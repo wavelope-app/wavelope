@@ -37,6 +37,10 @@ User interface mock and basic interactions, like writing an email, inbox, sent s
 - Spam and Trash (a new section, for deleted emails and drafts) should move to the three dots menu and out of main nav.
 - "Sent" should go right after "Inbox" in the top nav.
 - Let's prepare a HTML preview with ideas for the blue app frame. Variations on that color, including soft gradient ideas.
+- HTML preview of sans-serif Google Fonts we can use, I want something legible, elegant, relaxing. The base size should be quite a bit larger than what we have now in the app.
+- Home page: "New senders" should go after "New from verified senders". No Seen section on homepage.
+- Archive should have infinite scrolling and divider headings, like Today, Yesterday, Last week, October 2025, etc.
+- "/" shortcut to search.
 
 ## Phase 3
 
