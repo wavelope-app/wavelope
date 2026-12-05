@@ -1,11 +1,12 @@
-//! The main window: a toolbar with the mailboxes as tabs (as in the sketch: Inbox, News, Sent,
-//! …), and below it a mailbox's list, a message, or the settings.
+//! The main window: a toolbar with the mailboxes as tabs (Inbox, Sent, News, Archive, Spam;
+//! Drafts and Trash in the ⋮ menu), and below it a mailbox's list, a message, or the settings.
 //!
 //! Powering through goes through the new mail in the inbox, oldest first, one message at a
 //! time in full: marking one read, archiving it or moving it to spam goes on to the next.
 //!
 //! A message that leaves for another mailbox flies there (`flight.rs`): it folds into an
-//! envelope that flies to the mailbox's tab, or to the ⋮ menu for Spam and Trash.
+//! envelope that flies to the mailbox's tab, or to the ⋮ menu for Drafts and Trash. Undoing
+//! that flies it back out, to where the message shows again.
 
 use std::cell::RefCell;
 use std::collections::HashMap;
@@ -13,7 +14,8 @@ use std::rc::Rc;
 use std::time::{Duration, Instant};
 
 use gpui::{
-    AnyElement, App, Bounds, ClickEvent, ClipboardItem, Context, Entity, Focusable, MouseButton,
+    AnyElement, App, Bounds, ClickEvent, ClipboardItem, Context, Entity, Focusable, KeyDownEvent,
+    MouseButton,
     MouseDownEvent, Pixels, Point, SharedString, Subscription, Window, canvas, div, point,
     prelude::*, px, size, transparent_black,
 };
@@ -22,7 +24,7 @@ use crate::compose::{self, ComposeKind};
 use crate::debug_log;
 use crate::email_view::{EmailView, PowerProgress};
 use crate::email_window;
-use crate::flight::{self, Flight};
+use crate::flight::{self, Direction, Flight, Landing};
 use crate::help;
 use crate::keys::*;
 use crate::mail::{self, MailAction, MailEvent};
@@ -50,7 +52,7 @@ impl ToolbarMenu {
     }
 }
 
-/// What a flight can fly to: a tab, or the ⋮ button (Spam and Trash are in its menu).
+/// What a flight can fly to: a tab, or the ⋮ button (Drafts and Trash are in its menu).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 enum Anchor {
     Tab(Mailbox),
@@ -76,6 +78,25 @@ struct Toast {
     epoch: usize,
 }
 
+/// How long a flight back waits for its message to show before it lands in the middle.
+const RETURN_WAIT: Duration = Duration::from_millis(250);
+
+struct Returning {
+    id: i64,
+    /// The mailbox it comes back from: the flight starts at its tab.
+    from: Mailbox,
+    requested: Instant,
+}
+
+/// A letter-sized place in the middle of the window, for a flight with nowhere better.
+fn page_middle(window: &Window) -> Bounds<Pixels> {
+    let viewport = window.viewport_size();
+    Bounds::centered_at(
+        point(viewport.width / 2., viewport.height / 2.),
+        size(px(320.), px(200.)),
+    )
+}
+
 pub struct Root {
     tab: Mailbox,
     list: Entity<MailList>,
@@ -94,6 +115,12 @@ pub struct Root {
     should_move: bool,
     /// A message on its way to another mailbox.
     flight: Option<Flight>,
+    /// An undone action's message, to fly back to once it shows again (it's laid out in the
+    /// next frame).
+    returning: Option<Returning>,
+    /// The message `returning` or the flight back is for: hidden in the list or the open sheet
+    /// until it lands.
+    landing: Landing,
     /// Where the tabs and the ⋮ button were drawn last, for a flight to aim at.
     anchors: Rc<RefCell<HashMap<Anchor, Bounds<Pixels>>>>,
     _subscriptions: Vec<Subscription>,
@@ -123,6 +150,12 @@ impl Root {
                 this.mail_changed(event, window, cx)
             }),
             window.observe_window_appearance(theme::appearance_changed),
+            // Whatever had the keyboard went away: the page takes it back, so the shortcuts
+            // (which need something focused in the window) keep working.
+            cx.on_focus_lost(window, |this, window, cx| {
+                debug_log(format_args!("main window lost focus"));
+                this.focus_page(window, cx);
+            }),
         ];
         window.focus(&list.focus_handle(cx), cx);
         list.update(cx, |list, cx| list.select_first(cx));
@@ -140,9 +173,13 @@ impl Root {
             closed_menu: None,
             should_move: false,
             flight: None,
+            returning: None,
+            landing: Landing::default(),
             anchors: Rc::default(),
             _subscriptions: subscriptions,
         };
+        let landing = this.landing.clone();
+        this.list.update(cx, |list, _| list.landing = landing);
         this.refresh_counts(cx);
         this
     }
@@ -150,6 +187,18 @@ impl Root {
     fn mail_changed(&mut self, event: &MailEvent, window: &mut Window, cx: &mut Context<Self>) {
         if let MailEvent::Sent { to } = event {
             self.show_toast(format!("Sent to {to}"), false, cx);
+            // Its envelope flies up out of the compose window; the Sent tab swallows it.
+            if !cx.reduce_motion() && self.flight.is_none() {
+                self.start_flight(
+                    Flight {
+                        from: page_middle(window),
+                        to: Mailbox::Sent,
+                        started: Instant::now(),
+                        direction: Direction::Arrive,
+                    },
+                    cx,
+                );
+            }
         }
         self.list.update(cx, |list, cx| list.reload(cx));
         self.refresh_counts(cx);
@@ -164,7 +213,7 @@ impl Root {
     fn refresh_counts(&mut self, cx: &mut Context<Self>) {
         let store = cx.global::<Store>();
         let count = |result: anyhow::Result<usize>| result.unwrap_or(0);
-        // Spam's count shows in the ⋮ menu.
+        // Drafts' count shows in the ⋮ menu.
         self.counts = HashMap::from([
             (Mailbox::Inbox, count(store.unseen_count(Mailbox::Inbox))),
             (Mailbox::News, count(store.unseen_count(Mailbox::News))),
@@ -203,6 +252,8 @@ impl Root {
         cx: &mut Context<Self>,
     ) {
         window.focus(&view.focus_handle(cx), cx);
+        let landing = self.landing.clone();
+        view.update(cx, |view, _| view.set_landing(landing));
         self.page = Page::Email(view);
         self.open_menu = None;
         cx.notify();
@@ -328,28 +379,78 @@ impl Root {
         if cx.reduce_motion() {
             return;
         }
-        let from = from.unwrap_or_else(|| {
-            let viewport = window.viewport_size();
-            Bounds::centered_at(
-                point(viewport.width / 2., viewport.height / 2.),
-                size(px(320.), px(200.)),
-            )
-        });
-        self.flight = Some(Flight {
-            from,
-            to,
-            started: Instant::now(),
-        });
+        let from = from.unwrap_or_else(|| page_middle(window));
+        // A flight back still on lands at once.
+        self.returning = None;
+        self.landing.set(None);
+        self.start_flight(
+            Flight {
+                from,
+                to,
+                started: Instant::now(),
+                direction: Direction::Away,
+            },
+            cx,
+        );
         debug_log(format_args!("flew email {id} to {}", to.code()));
+    }
+
+    /// After an undo: the envelope comes back out of `from`'s tab to the message, once it
+    /// shows again (where, `render` finds out in the next frames).
+    fn fly_back(&mut self, id: i64, from: Mailbox, cx: &mut Context<Self>) {
+        if cx.reduce_motion() {
+            return;
+        }
+        self.flight = None;
+        self.returning = Some(Returning {
+            id,
+            from,
+            requested: Instant::now(),
+        });
+        self.landing.set(Some(id));
+        debug_log(format_args!("flew email {id} back from {}", from.code()));
+        cx.notify();
+    }
+
+    fn start_flight(&mut self, flight: Flight, cx: &mut Context<Self>) {
+        let duration = flight.duration();
+        self.flight = Some(flight);
         // Past its end, in case nothing else draws a frame: it's cleared in `render`.
         cx.spawn(async move |this, cx| {
             cx.background_executor()
-                .timer(Flight::duration() + Duration::from_millis(50))
+                .timer(duration + Duration::from_millis(50))
                 .await;
             this.update(cx, |_, cx| cx.notify()).ok();
         })
         .detach();
         cx.notify();
+    }
+
+    /// The flight back, once the message it's for has a place on screen (or it has waited
+    /// long enough: then it lands in the middle of the page).
+    fn resolve_return(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(returning) = &self.returning else {
+            return;
+        };
+        let place = self.bounds_of(returning.id, cx).or_else(|| {
+            (returning.requested.elapsed() > RETURN_WAIT).then(|| page_middle(window))
+        });
+        match place {
+            Some(place) => {
+                let to = returning.from;
+                self.returning = None;
+                self.start_flight(
+                    Flight {
+                        from: place,
+                        to,
+                        started: Instant::now(),
+                        direction: Direction::Back,
+                    },
+                    cx,
+                );
+            }
+            None => window.request_animation_frame(),
+        }
     }
 
     /// What the flight to `mailbox` aims at: its tab if it's showing, else the ⋮ button.
@@ -377,56 +478,6 @@ impl Root {
         .size_full()
     }
 
-    /// The envelope in flight, drawn over everything.
-    fn render_flight(frame: flight::Frame, theme: &Theme) -> AnyElement {
-        let bounds = frame.bounds;
-        let (width, height) = (bounds.size.width.as_f32(), bounds.size.height.as_f32());
-        // Lines of text on the letter, fading as it becomes an envelope.
-        let lines = (frame.letter > 0.).then(|| {
-            let line = |width: f32| {
-                div()
-                    .h(px((height * 0.03).clamp(1.5, 5.)))
-                    .w(gpui::relative(width))
-                    .rounded_full()
-                    .bg(theme.separator.opacity(frame.letter))
-            };
-            div()
-                .absolute()
-                .top(px(height * 0.14))
-                .bottom(px(height * 0.14))
-                .left(px(width * 0.1))
-                .right(px(width * 0.1))
-                .flex()
-                .flex_col()
-                .justify_between()
-                .child(line(0.55).h(px((height * 0.05).clamp(2., 9.))))
-                .children([0.95, 0.9, 0.97, 0.7, 0.92, 0.5].map(line))
-        });
-        let envelope = 1. - frame.letter;
-        div()
-            .absolute()
-            .left(bounds.origin.x)
-            .top(bounds.origin.y)
-            .w(bounds.size.width)
-            .h(bounds.size.height)
-            .opacity(frame.opacity)
-            .rounded(px(frame.radius))
-            .bg(theme.sheet)
-            .shadow(theme::sheet_shadow(theme))
-            .flex()
-            .items_center()
-            .justify_center()
-            .children(lines)
-            .when(envelope > 0., |this| {
-                this.child(icon(
-                    "icons/mail.svg",
-                    width.min(height * 1.35) * 0.78,
-                    theme.accent.opacity(envelope),
-                ))
-            })
-            .into_any_element()
-    }
-
     /// ⌘Z (outside a text field): puts back what the last action changed, and shows that
     /// message again.
     fn undo(&mut self, _: &text_field::Undo, window: &mut Window, cx: &mut Context<Self>) {
@@ -441,11 +492,16 @@ impl Root {
         };
         self.show_toast(format!("Undone: {}", done.label), false, cx);
         let id = done.email_id;
+        // It came back from another mailbox: its envelope flies back out of there.
+        let came_back = done.moved.then_some(done.to).flatten();
         if let Some(power) = &mut self.power
             && let Some(position) = power.queue.iter().position(|queued| *queued == id)
         {
             power.position = position;
             self.show_power_email(window, cx);
+            if let Some(from) = came_back {
+                self.fly_back(id, from, cx);
+            }
             return;
         }
         // Back in its list: select it there.
@@ -453,6 +509,12 @@ impl Root {
             list.reload(cx);
             list.select(id, cx);
         });
+        // Only when the list shows (another message may be open meanwhile).
+        if let Some(from) = came_back
+            && matches!(self.page, Page::List)
+        {
+            self.fly_back(id, from, cx);
+        }
     }
 
     fn copy_sender_address(
@@ -673,6 +735,43 @@ impl Root {
         }
     }
 
+    /// Gives the keyboard to what the page shows.
+    fn focus_page(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        match &self.page {
+            Page::List if self.searching => window.focus(&self.search.focus_handle(cx), cx),
+            Page::List => window.focus(&self.list.focus_handle(cx), cx),
+            Page::Email(view) => window.focus(&view.focus_handle(cx), cx),
+            Page::Settings(page) => window.focus(&page.focus_handle(cx), cx),
+        }
+    }
+
+    /// A key no binding took: on a layout like Slovak, the number row types letters (+ ľ š …),
+    /// so `1`…`7` and `⌘1`…`⌘7` are read here by position. Plain digits type in a text field.
+    fn number_row(&mut self, event: &KeyDownEvent, window: &mut Window, cx: &mut Context<Self>) {
+        let in_text_field = window
+            .context_stack()
+            .iter()
+            .any(|context| context.contains("TextField"));
+        if in_text_field && !event.keystroke.modifiers.platform {
+            return;
+        }
+        let key_equivalents: Vec<(char, char)> = cx
+            .keyboard_mapper()
+            .get_key_equivalents()
+            .into_iter()
+            .flatten()
+            .map(|(&us, &local)| (us, local))
+            .collect();
+        let Some(mailbox) = number_row_digit(&event.keystroke, key_equivalents)
+            .and_then(|digit| (digit as usize).checked_sub(1))
+            .and_then(|index| Mailbox::ALL.get(index).copied())
+        else {
+            return;
+        };
+        cx.stop_propagation();
+        self.set_tab(mailbox, window, cx);
+    }
+
     fn toggle_help(&mut self, _: &ToggleHelp, _: &mut Window, cx: &mut Context<Self>) {
         self.toggle_menu(ToolbarMenu::Help, cx);
     }
@@ -772,7 +871,7 @@ impl Root {
                     .on_mouse_down_out(cx.listener(Self::close_menu_from_outside)),
             )
         });
-        // The ⋮ button swallows what flies to Spam or Trash.
+        // The ⋮ button swallows what flies to Trash.
         let more_scale = gulp
             .filter(|(anchor, ..)| *anchor == Anchor::More)
             .map(|(_, scale, _)| scale);
@@ -813,7 +912,6 @@ impl Root {
             .items_center()
             .justify_center()
             .px(px(ui::TRAFFIC_LIGHTS_WIDTH + 110.))
-            .bg(theme.toolbar)
             .font_family(theme::SANS)
             .text_size(px(14.))
             .text_color(theme.toolbar_text)
@@ -881,7 +979,7 @@ impl Root {
             )
     }
 
-    /// The mailboxes as pills, the open one filled in, with their counts. Spam and Trash have
+    /// The mailboxes as pills, the open one filled in, with their counts. Drafts and Trash have
     /// no tabs (they're in the ⋮ menu), but while one is open, a pill for it shows at the end.
     fn render_tabs(
         &self,
@@ -1025,9 +1123,9 @@ impl Root {
             .into_any_element()
     }
 
-    /// The ⋮ menu: Spam and Trash, the appearance, the settings and the keyboard shortcuts.
+    /// The ⋮ menu: Drafts and Trash, the appearance, the settings and the keyboard shortcuts.
     fn render_more_menu(&self, theme: &Theme, cx: &mut Context<Self>) -> impl IntoElement + use<> {
-        let spam_count = self.counts.get(&Mailbox::Junk).copied().unwrap_or(0);
+        let drafts_count = self.counts.get(&Mailbox::Drafts).copied().unwrap_or(0);
         let mailbox_item = |mailbox: Mailbox,
                             path: &'static str,
                             shortcut: &'static str,
@@ -1061,7 +1159,7 @@ impl Root {
         ui::dropdown(
             theme::menu_panel(cx)
                 .min_w(px(MORE_MENU_WIDTH))
-                .child(mailbox_item(Mailbox::Junk, "icons/ban.svg", "⌘6", spam_count, cx))
+                .child(mailbox_item(Mailbox::Drafts, "icons/file.svg", "⌘6", drafts_count, cx))
                 .child(mailbox_item(Mailbox::Trash, "icons/trash-2.svg", "⌘7", 0, cx))
                 .child(ui::menu_separator(theme))
                 .child(ui::menu_label("Appearance", theme))
@@ -1145,22 +1243,27 @@ impl Render for Root {
         let theme = theme(cx).clone();
         // A flight on: where the envelope is, and how big the tab swallowing it is, from where
         // the tabs were last drawn.
+        self.resolve_return(window, cx);
         let now = Instant::now();
         let mut flight_frame = None;
         let mut gulp = None;
         if let Some(flight) = &self.flight {
-            let t = flight.elapsed(now);
             let anchor = self.anchor_for(flight.to);
             let target = self.anchors.borrow().get(&anchor).copied();
             let to = target.map_or_else(
                 || point(window.viewport_size().width / 2., px(ui::TOOLBAR_HEIGHT / 2.)),
                 |bounds| bounds.center(),
             );
-            flight_frame = flight::frame(flight.from, to, t);
-            gulp = flight::gulp_scale(t)
+            flight_frame = flight.frame(to, now);
+            gulp = flight
+                .gulp(now)
                 .zip(target)
                 .map(|(scale, bounds)| (anchor, scale, bounds));
             if flight.is_over(now) {
+                // Landed: the message it flew back to shows.
+                if flight.direction == Direction::Back {
+                    self.landing.set(None);
+                }
                 self.flight = None;
             } else {
                 window.request_animation_frame();
@@ -1177,6 +1280,7 @@ impl Render for Root {
         let on_mail = !matches!(self.page, Page::Settings(_));
         div()
             .key_context("Mail MainWindow")
+            .on_key_down(cx.listener(Self::number_row))
             .on_action(cx.listener(Self::dismiss))
             .on_action(cx.listener(Self::go_back))
             .on_action(cx.listener(Self::find))
@@ -1229,7 +1333,7 @@ impl Render for Root {
             .flex()
             .flex_col()
             // The toolbar's blue runs down the sides, and the page lies on it.
-            .bg(theme.toolbar)
+            .bg(theme::frame(&theme))
             .text_color(theme.text)
             .child(self.render_toolbar(gulp, window, cx))
             .child(
@@ -1244,6 +1348,6 @@ impl Render for Root {
                     .child(content)
                     .children(self.render_toast(&theme)),
             )
-            .children(flight_frame.map(|frame| Self::render_flight(frame, &theme)))
+            .children(flight_frame.map(|frame| flight::render(frame, &theme)))
     }
 }

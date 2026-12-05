@@ -92,6 +92,8 @@ pub struct MailList {
     selected: Option<i64>,
     list_state: ListState,
     focus_handle: FocusHandle,
+    /// A message an undone action is flying back to: its row is hidden until it lands.
+    pub landing: crate::flight::Landing,
 }
 
 impl EventEmitter<MailListEvent> for MailList {}
@@ -107,6 +109,7 @@ impl MailList {
             selected: None,
             list_state: ListState::new(0, ListAlignment::Top, px(1000.)),
             focus_handle: cx.focus_handle(),
+            landing: Default::default(),
         };
         this.reload(cx);
         this
@@ -330,11 +333,16 @@ impl MailList {
                 render_more(cx)
             }
         };
+        let landing = match self.rows[index] {
+            Row::Email(email) => self.landing.get() == Some(self.emails[email].id),
+            _ => false,
+        };
         div()
             .w_full()
             .flex()
             .justify_center()
             .px(px(ROW_INSET))
+            .when(landing, |this| this.opacity(0.))
             .child(div().w_full().max_w(px(COLUMN_WIDTH)).child(content))
             .into_any_element()
     }
@@ -349,7 +357,7 @@ impl MailList {
     ) -> AnyElement {
         let theme = theme(cx);
         div()
-            .pt(px(if index == 0 { 18. } else { 34. }))
+            .pt(px(if index == 0 { ui::PAGE_TOP } else { 34. }))
             .pb(px(6.))
             .flex()
             .items_end()
@@ -570,7 +578,7 @@ fn render_empty(headline: SharedString, detail: SharedString, cx: &App) -> AnyEl
 fn render_divider(index: usize, title: SharedString, cx: &App) -> AnyElement {
     let theme = theme(cx);
     div()
-        .pt(px(if index == 0 { 18. } else { 26. }))
+        .pt(px(if index == 0 { ui::PAGE_TOP } else { 26. }))
         .pb(px(4.))
         .flex()
         .items_center()
@@ -619,12 +627,12 @@ fn load(
 /// (read or not: they're waiting to be approved or marked as spam). Read mail from approved
 /// senders isn't listed. Once nothing is new, the latest news.
 fn inbox(store: &Store) -> (Vec<EmailSummary>, Vec<Row>) {
+    // Everything in the inbox stays listed, read or not, until it's archived (or moved): the
+    // way to inbox zero is archiving.
     let all = load(store, Mailbox::Inbox, None, INBOX_LIMIT);
-    let inbox_is_empty = all.is_empty();
+    let anything_new = all.iter().any(|email| !email.seen);
     let (new_senders, approved): (Vec<_>, Vec<_>) =
         all.into_iter().partition(|email| !email.sender_approved);
-    let unread: Vec<_> = approved.into_iter().filter(|email| !email.seen).collect();
-    let nothing_new = unread.is_empty() && new_senders.iter().all(|email| email.seen);
     let mut emails = Vec::new();
     let mut rows = Vec::new();
     let section = |emails: &mut Vec<EmailSummary>, rows: &mut Vec<Row>, header: Row, list| {
@@ -638,16 +646,18 @@ fn inbox(store: &Store) -> (Vec<EmailSummary>, Vec<Row>) {
             emails.push(email);
         }
     };
-    let unread_count = unread.len();
+    // Power through sits on the first section, while there's something new.
+    let approved_first = !approved.is_empty();
+    let approved_count = approved.len();
     section(
         &mut emails,
         &mut rows,
         Row::Header {
-            title: format!("New from approved senders · {unread_count}").into(),
+            title: format!("From approved senders · {approved_count}").into(),
             detail: None,
-            power_through: true,
+            power_through: anything_new,
         },
-        unread,
+        approved,
     );
     let new_count = new_senders.len();
     section(
@@ -660,30 +670,21 @@ fn inbox(store: &Store) -> (Vec<EmailSummary>, Vec<Row>) {
                  Y approves a sender, S marks the message as spam."
                     .into(),
             ),
-            power_through: false,
+            power_through: anything_new && !approved_first,
         },
         new_senders,
     );
     if emails.is_empty() {
-        rows.push(if inbox_is_empty {
-            Row::Empty {
-                headline: "Inbox zero".into(),
-                detail: "Nothing in the inbox. Here's the latest news.".into(),
-            }
-        } else {
-            Row::Empty {
-                headline: "All caught up".into(),
-                detail: "Nothing new in the inbox. Here's the latest news.".into(),
-            }
+        rows.push(Row::Empty {
+            headline: "Inbox zero".into(),
+            detail: "Everything's archived. Here's the latest news.".into(),
         });
-    }
-    if nothing_new {
         section(
             &mut emails,
             &mut rows,
             Row::Header {
                 title: "Latest news".into(),
-                detail: Some("All caught up, so here's what came in the news.".into()),
+                detail: None,
                 power_through: false,
             },
             load(store, Mailbox::News, None, LATEST_NEWS),
@@ -829,41 +830,59 @@ mod tests {
     use crate::sample;
 
     #[test]
-    fn inbox_lists_whats_new_then_new_senders_and_the_news_once_nothing_is_new() {
+    fn inbox_lists_approved_senders_then_new_senders_read_or_not_and_the_news_at_inbox_zero() {
         let store = Store::open_in_memory().unwrap();
         sample::seed(&store).unwrap();
+        let titles = |rows: &[Row]| -> Vec<String> {
+            rows.iter()
+                .filter_map(|row| match row {
+                    Row::Header { title, .. } => Some(title.to_string()),
+                    _ => None,
+                })
+                .collect()
+        };
         let (emails, rows) = inbox(&store);
-        let titles: Vec<String> = rows
-            .iter()
-            .filter_map(|row| match row {
-                Row::Header { title, .. } => Some(title.to_string()),
-                _ => None,
-            })
-            .collect();
-        assert_eq!(titles, ["New from approved senders · 5", "New senders · 2"]);
-        // No read mail from approved senders: it stays in the inbox, unlisted.
-        assert_eq!(emails.len(), 7);
-        assert!(emails.iter().take(5).all(|email| email.sender_approved && !email.seen));
-        assert!(emails.iter().skip(5).all(|email| !email.sender_approved));
+        let in_inbox = store.count(Mailbox::Inbox).unwrap();
+        assert_eq!(emails.len(), in_inbox);
+        let approved = emails.iter().filter(|email| email.sender_approved).count();
+        assert_eq!(
+            titles(&rows),
+            [
+                format!("From approved senders · {approved}"),
+                format!("New senders · {}", in_inbox - approved)
+            ]
+        );
+        assert!(emails.iter().any(|email| email.seen), "read mail is listed too");
+        assert!(matches!(rows[0], Row::Header { power_through: true, .. }));
 
+        // Reading everything leaves it all where it was, without Power through.
         for email in &emails {
             let state = store.email_state(email.id).unwrap().unwrap();
             store
                 .set_email_state(email.id, crate::store::EmailState { seen: true, ..state })
                 .unwrap();
         }
-        let (emails, rows) = inbox(&store);
-        assert!(matches!(rows.last(), Some(Row::Email(_))));
-        assert!(rows.iter().any(|row| matches!(
-            row,
-            Row::Header { title, .. } if title.as_ref() == "Latest news"
-        )));
-        assert_eq!(emails.last().unwrap().mailbox, Mailbox::News);
-        // The new senders' mail, read but not dealt with, is still there above the news.
-        assert!(rows.iter().any(|row| matches!(
-            row,
-            Row::Header { title, .. } if title.as_ref() == "New senders · 2"
-        )));
+        let (read, rows) = inbox(&store);
+        assert_eq!(
+            read.iter().map(|email| email.id).collect::<Vec<_>>(),
+            emails.iter().map(|email| email.id).collect::<Vec<_>>()
+        );
+        assert!(matches!(rows[0], Row::Header { power_through: false, .. }));
+
+        // Archiving everything is inbox zero, with the latest news under it.
+        for email in &emails {
+            let state = store.email_state(email.id).unwrap().unwrap();
+            store
+                .set_email_state(
+                    email.id,
+                    crate::store::EmailState { mailbox: Mailbox::Archive, ..state },
+                )
+                .unwrap();
+        }
+        let (news, rows) = inbox(&store);
+        assert!(matches!(&rows[0], Row::Empty { headline, .. } if headline.as_ref() == "Inbox zero"));
+        assert_eq!(titles(&rows), ["Latest news"]);
+        assert!(!news.is_empty() && news.iter().all(|email| email.mailbox == Mailbox::News));
     }
 
     #[test]

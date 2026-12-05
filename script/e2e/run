@@ -68,7 +68,7 @@ key() { "$helper" key "$@"; } # key <code> [cmd|shift|alt|ctrl]...
 type_text() { "$helper" type "$1"; }
 KEY_A=0 KEY_S=1 KEY_C=8 KEY_Z=6 KEY_Y=16 KEY_R=15 KEY_O=31 KEY_P=35 KEY_J=38 KEY_K=40
 KEY_M=46 KEY_N=45 KEY_F=3 KEY_W=13 KEY_Q=12 KEY_L=37 KEY_COMMA=43 KEY_SLASH=44
-KEY_D=2 KEY_1=18 KEY_2=19 KEY_3=20 KEY_5=23 KEY_6=22 KEY_7=26 KEY_TAB=48 KEY_RETURN=36 KEY_ESCAPE=53 KEY_DOWN=125 KEY_SPACE=49
+KEY_D=2 KEY_1=18 KEY_2=19 KEY_3=20 KEY_4=21 KEY_5=23 KEY_6=22 KEY_7=26 KEY_TAB=48 KEY_RETURN=36 KEY_ESCAPE=53 KEY_DOWN=125 KEY_SPACE=49
 KEY_BACKSPACE=51 # for ⇧⌘⌫
 
 # Window-relative points to screen points.
@@ -135,27 +135,27 @@ step "Launch on a new database: it starts with the sample mail"
 launch
 start_recording
 check "the sample mail is added" wait_for 5 log_has "added sample mail"
-check "the inbox lists what's new: 7 messages (read mail isn't listed)" \
-  wait_for 5 log_has "loaded 7 emails in inbox"
+check "the inbox lists all its mail, read or not: 10 messages" \
+  wait_for 5 log_has "loaded 10 emails in inbox"
 check "2 of them from senders not approved yet" \
   equals "$(sql "select count(*) from emails e join senders s on s.address = e.from_address
     where e.mailbox = 'inbox' and not s.approved")" 2
 check "the newest new message is selected" equals "$(selected_subject)" "[mail] Build failed on main"
 shot 01-inbox
 
-step "j and k move through the list, the new senders after the new mail; c copies the address"
+step "j and k move through the list, the new senders after the approved; c copies the address"
 key $KEY_J
 sleep 0.3
 check "j selects the next message" equals "$(selected_subject)" "Q4 numbers"
 key $KEY_K
 sleep 0.3
 check "k goes back" equals "$(selected_subject)" "[mail] Build failed on main"
-for _ in 1 2 3 4 5; do
+for _ in 1 2 3 4 5 6 7 8; do
   key $KEY_J
   sleep 0.15
 done
 sleep 0.3
-check "after the 5 new messages, the first new sender's" \
+check "after the 8 from approved senders (5 new, 3 read), the first new sender's" \
   equals "$(selected_subject)" "5 Rust roles that match your profile"
 recruiter=$(selected)
 key $KEY_C
@@ -168,6 +168,24 @@ check "Return opens it" wait_for 3 log_has "opened email $recruiter"
 check "opening marks it read" wait_for 2 equals "$(seen_of "$recruiter")" 1
 sleep 0.5
 shot 02-new-sender
+
+step "The message's text can be selected; the shortcuts still work while it's selected"
+check "its text is on screen" wait_for 3 log_has "text of email $recruiter at "
+position=$(grep -o "text of email $recruiter at [0-9]*,[0-9]*" "$log" | tail -1 | grep -o '[0-9]*,[0-9]*$')
+first_word=$(sql "select body from emails where id = $recruiter" | head -1 | grep -o '^[[:alpha:]]*')
+log_mark
+cliclick "dc:$(point "${position%,*}" "${position#*,}")"
+sleep 0.3
+key $KEY_C cmd
+sleep 0.3
+check "a double-click selects a word, and ⌘C copies it" equals "$(pbpaste)" "$first_word"
+check "rather than the sender's address" bash -c "! (tail -n +$log_start '$log' | grep -q 'copied sender address')"
+shot 02b-selected-word
+click "${position%,*}" "${position#*,}"
+sleep 0.3
+key $KEY_C cmd
+check "with nothing selected, ⌘C copies the sender's address" \
+  wait_for 3 log_since "copied sender address emma@talenthub.io"
 key $KEY_Y
 check "y approves the sender" wait_for 3 log_has "approved sender emma@talenthub.io"
 check "in the database" equals "$(sql "select approved from senders where address = 'emma@talenthub.io'")" 1
@@ -177,16 +195,18 @@ key $KEY_Z cmd
 check "⌘Z takes the approval back" wait_for 3 log_has "undid Approved emma@talenthub.io"
 check "in the database too" equals "$(sql "select approved from senders where address = 'emma@talenthub.io'")" 0
 key $KEY_S
+sleep 0.35
+shot 03b-spam-flying
 check "s moves it to spam" wait_for 3 log_has "moved email $recruiter to spam"
 check "it's in Spam" equals "$(mailbox_of "$recruiter")" junk
-check "and flies to the ⋮ menu, where Spam is" wait_for 3 log_has "flew email $recruiter to junk"
+check "and flies to the Spam tab, turning red" wait_for 3 log_has "flew email $recruiter to junk"
 check "and the list is back" wait_for 2 log_has "showed list"
 check "the change waits to be sent to the server" \
   equals "$(sql "select change from pending_changes where email_id = $recruiter order by id desc limit 1")" "mailbox=junk"
 
 step "Spam shows each sender's whole address"
-key $KEY_6 cmd
-check "⌘6 shows Spam" wait_for 3 log_has "showed tab junk"
+key $KEY_5 cmd
+check "⌘5 shows Spam" wait_for 3 log_has "showed tab junk"
 check "with the message just moved there" wait_for 2 log_has "loaded 5 emails in junk"
 sleep 0.5
 shot 04-spam
@@ -219,6 +239,8 @@ key $KEY_Z cmd
 check "⌘Z brings it back" wait_for 3 log_since "undid Archived of email $partnership"
 check "unread in the inbox again" equals "$(mailbox_of "$partnership") $(seen_of "$partnership")" "inbox 0"
 check "and shows it again" wait_for 3 log_since "power through: email $partnership (2 of 6)"
+check "its envelope flying back out of the Archive tab" \
+  wait_for 3 log_since "flew email $partnership back from archive"
 key $KEY_J
 check "j skips it" wait_for 3 log_since "power through: email $invoice (3 of 6)"
 check "leaving it unread" equals "$(seen_of "$partnership")" 0
@@ -252,6 +274,7 @@ key $KEY_R
 check "r opens a reply" wait_for 3 log_since "opened compose window (Reply"
 check "in a window of its own" wait_for 3 windows_are 2
 check "with the Slovak keyboard" wait_for 3 keyboard_is sk
+slovak_keyboard=$("$helper" keyboard | cut -d' ' -f1)
 sleep 0.5
 type_text "Ďakujeme, prídeme radi!"
 check "the reply is saved as a draft as it's written" wait_for 4 log_since "saved draft"
@@ -260,6 +283,8 @@ check "in Slovak" equals "$(sql "select language from emails where id = $reply")
 check "to Jana" equals "$(sql "select to_addresses from emails where id = $reply")" "Jana Nováková <jana.novakova@zoznam.sk>"
 shot_front 07-reply
 key $KEY_RETURN cmd
+sleep 0.35
+shot_front 07b-sending
 check "⌘Return sends it" wait_for 3 log_since "sent email $reply"
 check "it's in Sent" equals "$(mailbox_of "$reply")" sent
 check "with the Slovak signature" \
@@ -267,6 +292,15 @@ check "with the Slovak signature" \
 check "and the quote of Jana's message" \
   bash -c "sqlite3 '$db' 'select body from emails where id = $reply' | grep -q '^> Ahoj,'"
 check "the reply's window closed" wait_for 3 windows_are 1
+
+step "On the Slovak keyboard the number row types ľ, š, č…, and still shows the tabs"
+"$helper" keyboard "$slovak_keyboard" >/dev/null 2>&1
+check "the keyboard is Slovak" wait_for 3 keyboard_is sk
+log_mark
+key $KEY_2
+check "the key of 2 shows Sent" wait_for 3 log_since "showed tab sent"
+key $KEY_1
+check "the key of 1, the inbox" wait_for 3 log_since "showed tab inbox"
 
 step "A new message: the language follows the recipient; closing keeps the draft"
 "$helper" keyboard com.apple.keylayout.US >/dev/null 2>&1
@@ -372,7 +406,7 @@ sleep 1.3
 click $((WW - 29)) 28 # ⋮, the last button on the toolbar
 sleep 0.5
 shot 11-more-menu
-click $((WW - 137)) 100 # its second row: Trash, under Spam
+click $((WW - 137)) 100 # its second row: Trash, under Drafts
 check "Trash, from the ⋮ menu" wait_for 3 log_since "showed tab trash"
 check "has the discarded draft, the sample's two, and the message" \
   wait_for 3 log_since "loaded 4 emails in trash"
@@ -390,8 +424,8 @@ check "it's in the inbox again" equals "$(mailbox_of "$deleted")" inbox
 
 step "The archive: under date headings, a page at a time as it scrolls"
 log_mark
-key $KEY_5
-check "5 shows the archive" wait_for 3 log_since "showed tab archive"
+key $KEY_4
+check "4 shows the archive" wait_for 3 log_since "showed tab archive"
 check "its first page" wait_for 3 log_since "loaded 100 emails in archive"
 sleep 0.5
 shot 13-archive
@@ -421,9 +455,8 @@ key $KEY_ESCAPE
 step "Quit and relaunch: everything stays as it was"
 key $KEY_Q cmd
 check "⌘Q quits" wait_for 5 app_exited
-# What the inbox lists: new mail, and everything from senders not approved yet.
-inbox_count=$(sql "select count(*) from emails e left join senders s on s.address = e.from_address
-  where e.mailbox = 'inbox' and (not e.seen or not coalesce(s.approved, 1))")
+# The inbox lists everything in it.
+inbox_count=$(sql "select count(*) from emails where mailbox = 'inbox'")
 log_mark
 launch
 check "no sample mail added twice" bash -c "! (tail -n +$log_start '$log' | grep -q 'added sample mail')"

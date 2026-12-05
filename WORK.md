@@ -23,18 +23,15 @@ Newest first within each section. See TASK.md for the brief.
 
 ### Phase 2.1 follow-ups
 
-- [ ] Pick the frame's color (`references/frame.html`): solid or a two-stop gradient on the
-      window's background (`Root::render`), then the toolbar colors in `theme.rs`.
-- [ ] Pick the font (`references/fonts.html`): bundle the OFL font files in the binary and
-      register them with `cx.text_system().add_fonts`, then `theme::SANS`. Sizes may need a
-      look after (the body is 17/27 now).
+- [ ] Selected text: a right-click menu (Copy, Look Up), selecting with the keyboard (⇧ and
+      the arrows), and one selection across the header and the body (each is a field of
+      its own now).
 - [ ] Empty the Trash (and drop messages there after 30 days, as Fastmail does).
 - [ ] The flight for actions from a message's own window: it has no tabs, so nothing flies
       there now (the main window's tab doesn't gulp either).
 
 ### Later
 
-- [ ] Selectable message text (copy part of a body).
 - [ ] Threads: show a conversation together.
 - [ ] Spelling page (learned and ignored words), as in Self.
 - [ ] Rich text when writing (the text field supports markdown already).
@@ -42,6 +39,52 @@ Newest first within each section. See TASK.md for the brief.
       Slovak reply marks its words as misspelled).
 
 ## Done
+
+### 2026-12-05: Phase 2.1, after the operator's look
+
+- Albert Sans (OFL, Google Fonts): its four static weights (400–700) bundled in the binary and
+  registered at launch (`fonts.rs`), `theme::SANS`. The body is 18/28.
+- The frame: the "Lagoon to sea" gradient from `references/frame.html` (OKLCH, top to bottom,
+  interpolated in Oklab) on the window behind the pages, in the main window, a message's own
+  window and the compose window; the toolbars are transparent on it.
+- More room between the frame and each page's content (`ui::PAGE_TOP`, 40 px): the list's
+  first header, the message's sheet, the settings and the compose window.
+- Spam is a tab again (`5`, with its unread count). Drafts moved into the ⋮ menu (`6`, with
+  its count), above the Trash (`7`).
+- The inbox keeps what's read: everything in it is listed, from approved senders first, then
+  new senders, until it's archived (or moved). No Seen section. "Inbox zero" (with the latest
+  news) only when it's empty. Powering through still goes through the unread mail.
+- "Mark unread" is "Unread".
+- Undo flies too, backwards (`flight::Direction::Back`): the tab gives a gulp as it spits
+  the envelope out, the envelope flies back and unfolds into the message's row or sheet,
+  which stays hidden until it lands (`flight::Landing`, shared with the list and the open
+  message). Where it lands is found once the message is laid out again (`Root::returning`,
+  in the middle of the page after 250 ms). Logs `flew email N back from MAILBOX`.
+- Spam: the letter turns red as it folds, and so does the envelope (and back, undoing it).
+- Sending: the compose window's page folds into an envelope that flies up out of the window
+  past the Send button (`flight::send_frame`), and the window closes as it goes (0.82 s);
+  the main window's Sent tab swallows it on the same clock (`flight::Direction::Arrive`:
+  the gulp without an envelope). The drawing is shared (`flight::render`). Sending or
+  discarding twice in that time does nothing.
+- Selectable text: a message's subject, sender's address, Reply-To, recipients and body are
+  read-only text fields (`TextField::read_only`): drag, double-click for a word, triple-click
+  for a paragraph, ⇧-click to extend; `⌘C` copies the selection, or the sender's address with
+  nothing selected. Its key context is `SelectableText`, so the shortcuts keep working. The
+  body is one field, quotes and the signature muted, quoted lines indented past a bar, blank
+  lines half a line (as before). Logs `text of email N at X,Y` for the e2e test.
+- Bug: the digits stopped showing the tabs. It didn't happen in the VM on the U.S. layout
+  (powering through and approving the last new sender with `y`, four ways, twice). Two causes
+  are fixed: on the Slovak layout the number row types + ľ š č…, which the digit bindings
+  never match (the compose window switches the keyboard to Slovak for a Slovak message, so
+  it can stay that way), now read by position (`keys::number_row_digit`, `Root::number_row`);
+  and when the focused element leaves the tree no binding matches at all, so the main window
+  gives the keyboard back to its page (`on_focus_lost`, logs `main window lost focus`).
+- Decisions:
+  - `c` copies the sender's address even with text selected; `⌘C` copies the selection.
+  - `⌘A` still archives in a message's text (it isn't a text field you edit).
+- Tests: 67 unit tests; the e2e test (112 checks) passes in the `mail-macos` VM, with new checks
+  for double-clicking a word and copying it, ⌘C with nothing selected, the flight back on
+  undo, and the tabs from the number row on the Slovak keyboard.
 
 ### 2026-12-05: Phase 2.1
 

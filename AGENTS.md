@@ -35,6 +35,12 @@ phases.
   run again before blaming the change. If keys go nowhere from the start, macOS may be showing
   a permission dialog in the VM's window: ask the user to click Allow there. (Self's AGENTS.md
   has more on the VM's quirks.)
+- If the recording shows the lock screen (and no screenshots were saved), the VM's screen lock
+  or screen saver came back on: in the VM, `sysadminctl -screenLock off -password "$(cat
+  ~/password)"` and `defaults -currentHost write com.apple.screensaver idleTime -int 0` (Self's
+  README, setup steps 7 and 10). To unlock the screen, with the user's go-ahead, type
+  `~/password` from a `.command` opened in Terminal there, by key code (`uihelper key`):
+  `cliclick t:` doesn't reach the login field.
 - Never point a manual run at the real database: `--db <scratch path>` (a new one gets the
   sample mail). `MAIL_DEBUG=1` logs to stderr.
 - gpui comes from zed's git and has no stable docs. Read the source of the pinned revision
@@ -46,38 +52,52 @@ phases.
   `loaded N emails in MAILBOX`, `loaded N emails for search "Q"`, `selected email N`
   (`mail_list.rs`); `opened email N`, `showed list`, `showed tab MAILBOX`, `showed search`,
   `showed settings`, `copied sender address A`, `power through: email N (I of T)`, `power
-  through: stopped`, `flew email N to MAILBOX` (`root.rs`); `archived email N`, `marked email
+  through: stopped`, `flew email N to MAILBOX`, `flew email N back from MAILBOX` (`root.rs`); `archived email N`, `marked email
   N read`, `moved email N to spam`, `moved email N to trash`, `restored email N to MAILBOX`,
   `approved sender A`, `undid LABEL of email N` (`mail.rs`); `opened email N in a new window`,
   `closed the window of email N` (`email_window.rs`); `opened compose window (KIND)`, `compose
   language: CODE`, `saved draft N`, `discarded draft N`, `sent email N` (`compose.rs`); `left a
   spellchecked field: N misspelled` (`text_field.rs`); `downloaded attachment N`, `opened
-  attachment N` (`attachments.rs`); `attachment N at X,Y` (`email_view.rs`, where the test
-  clicks); `added sample mail` (`main.rs`).
+  attachment N` (`attachments.rs`); `attachment N at X,Y`, `text of email N at X,Y`
+  (`email_view.rs`, where the test clicks); `added sample mail` (`main.rs`).
 - The e2e script relies on the sample mail (`sample.rs`): subjects, senders, which are new and
   unread, and how many each mailbox holds (the archive has more than two pages of `PAGE`).
   Change them together.
-- The tabs and their digits: `Mailbox::TABS` (Inbox, Sent, News, Drafts, Archive) are `1`–`5`,
-  Spam and Trash (in the ⋮ menu) `6` and `7`. The e2e script presses them by key code and
-  clicks the ⋮ menu's rows by position.
+- The tabs and their digits: `Mailbox::TABS` (Inbox, Sent, News, Archive, Spam) are `1`–`5`,
+  Drafts and Trash (in the ⋮ menu) `6` and `7`, in `Mailbox::ALL`'s order. The e2e script
+  presses them by key code and clicks the ⋮ menu's rows by position. The bindings match the
+  digit characters; on a layout where the number row types letters (Slovak: + ľ š č…),
+  `Root::number_row` reads the keys by position (`keys::number_row_digit`).
 - Plain-letter shortcuts are bound in `Mail && !TextField`, their `⌘` versions in `Mail`; a
   text field's own `⌘A`/`⌘C`/`⌘Z` win there because its context is deeper. The ⌘ binding is
   registered first: a menu shows an action's first binding. No mail action goes in a menu (a
   plain-letter key equivalent would fire while typing).
+- A message's text (subject, addresses, body) is in read-only `TextField`s
+  (`TextField::read_only`). Their key context is `SelectableText`, not `TextField`, so the
+  plain-letter shortcuts work while one has the keyboard. `⌘C` there copies the selection;
+  with nothing selected, the handler calls `cx.propagate()` and gpui tries the next binding
+  (`CopySenderAddress`).
 - Mail from a sender who isn't approved never loads remote content. Attachments download only
   when opened.
 - Every change to a message goes through `Store::set_email_state` or `send_draft`, which also
   queue it in `pending_changes` for the sync. Undo (`mail::revert`) does the same. Moving to
   the Trash records `trashed_from`; Delete in the Trash puts the message back there.
 - An action that moves a message out of sight says where it went (`mail::Done::to`), and the
-  main window flies an envelope there (`flight.rs`); with Reduce Motion on, it doesn't.
+  main window flies an envelope there (`flight.rs`); undoing it flies the envelope back out
+  of that tab, to the message's row or sheet (hidden until it lands: `flight::Landing`).
+  Sending folds the compose window's page and flies it out of the window, which closes when
+  it's gone, and the Sent tab gulps. With Reduce Motion on, nothing flies.
+- The inbox lists everything in it, read or not (approved senders first, then new senders):
+  only archiving or moving a message takes it out.
 - Schema: `SCHEMA` is version 1 and runs only on a new database. A later change is a step at
   the end of `MIGRATIONS`; never edit `SCHEMA` or a step that has shipped.
 - The user's personal details (name, address) stay out of the code, sample data and tests:
   the sample identity is `Me <me@example.com>`.
 
-## Colors
+## Colors and type
 
+- The text is Albert Sans (`fonts.rs`, the OFL files in `assets/fonts/`), loaded before the
+  theme; `theme::SANS` names it. It has no ⌘ glyph, which falls back to the system font.
 - The window renders in Display P3 (`use_display_p3`). `theme.rs` gives every color in OKLCH
   through `color::oklch`. Don't use `rgb(0x…)`: those values are read as P3, not sRGB.
 
@@ -85,6 +105,9 @@ phases.
 
 - Mouse-down handlers bubble from the innermost element out. `TextField` focuses itself and
   stops propagation. Toolbar handlers call `prevent_default` to keep focus where it is.
+- Key bindings only match when something in the window has focus: with the focused element
+  gone from the tree, dispatch starts at the root, which has no key context. `Root` refocuses
+  its page when that happens (`on_focus_lost`).
 - `Not` in a key context predicate checks the whole context stack: `Mail && !TextField` is
   false anywhere inside a text field.
 - Escape: `TextField` binds it to `DismissMenu` and passes it on when no spelling menu is

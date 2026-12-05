@@ -78,6 +78,8 @@ actions!(
 const MAX_SUGGESTIONS: usize = 9;
 
 pub fn bind_keys(cx: &mut App) {
+    // A read-only field copies its selection and takes no other keys (see `read_only`).
+    cx.bind_keys([KeyBinding::new("cmd-c", Copy, Some("SelectableText"))]);
     let context = Some("TextField");
     cx.bind_keys([
         KeyBinding::new("backspace", Backspace, context),
@@ -287,6 +289,12 @@ pub struct TextField {
     spellcheck: bool,
     /// Sits on the toolbar's green: caret, selection and placeholder in the toolbar's colors.
     on_toolbar: bool,
+    /// Text to select and copy, not to edit (see `read_only`).
+    read_only: bool,
+    /// Read-only: parts shown in the secondary text color (a message's quotes and signature).
+    muted: Vec<Range<usize>>,
+    /// Read-only: hard lines, by index, indented past a bar at their left (quoted text).
+    barred: Vec<usize>,
     /// The text parsed as Markdown, for a Markdown field; kept up to date with every change.
     document: Option<Rc<Document>>,
     language: Language,
@@ -354,14 +362,57 @@ impl TextField {
             }
         })
         .detach();
+        Self::blank(focus_handle, placeholder.into())
+    }
+
+    /// Text to select and copy, not to edit: a message's subject, addresses and body. Drag,
+    /// double-click (a word) and triple-click (a paragraph) select; ⌘C copies, or passes on
+    /// with nothing selected. Its key context is `SelectableText`, not `TextField`, so the
+    /// one-letter shortcuts still work while it has the keyboard, and the keys of a text field
+    /// (arrows, typing) go past it.
+    ///
+    /// It wraps, and is as wide as its longest line, up to the room it has. Blank lines take
+    /// half a line: the space between paragraphs.
+    pub fn read_only(text: &str, cx: &mut Context<Self>) -> Self {
+        let mut this = Self::blank(cx.focus_handle(), SharedString::default());
+        this.read_only = true;
+        this.wrap = true;
+        this.content = text.to_owned();
+        this
+    }
+
+    /// Shows new text in a read-only field, with the parts to mute and the lines to draw with
+    /// a bar (see `read_only`). The selection stays if the text is the same.
+    pub fn set_read_only_text(
+        &mut self,
+        text: &str,
+        muted: Vec<Range<usize>>,
+        barred: Vec<usize>,
+        cx: &mut Context<Self>,
+    ) {
+        if self.content != text {
+            self.content = text.to_owned();
+            self.selected_range = 0..0;
+            self.selection_reversed = false;
+            self.content_changed();
+        }
+        self.muted = muted;
+        self.barred = barred;
+        cx.notify();
+    }
+
+    fn blank(focus_handle: FocusHandle, placeholder: SharedString) -> Self {
         Self {
             focus_handle,
             content: String::new(),
-            placeholder: placeholder.into(),
+            placeholder,
             wrap: false,
             newlines: false,
             spellcheck: false,
             on_toolbar: false,
+            read_only: false,
+            muted: Vec::new(),
+            barred: Vec::new(),
             document: None,
             language: Language::EnglishUs,
             selected_range: 0..0,
@@ -1031,6 +1082,12 @@ impl TextField {
     }
 
     fn copy(&mut self, _: &Copy, _: &mut Window, cx: &mut Context<Self>) {
+        // Nothing selected in a message's text: ⌘C does what it does elsewhere (copies the
+        // sender's address).
+        if self.read_only && self.selected_range.is_empty() {
+            cx.propagate();
+            return;
+        }
         if !self.selected_range.is_empty() {
             cx.write_to_clipboard(ClipboardItem::new_string(
                 self.content[self.selected_range.clone()].to_string(),
@@ -2025,6 +2082,8 @@ struct MarkupColors {
     list_marker: Hsla,
     code_background: Hsla,
     misspelling: Hsla,
+    /// Muted text in a read-only field.
+    muted: Hsla,
 }
 
 impl MarkupColors {
@@ -2035,9 +2094,14 @@ impl MarkupColors {
             list_marker: theme.secondary_text,
             code_background: theme.hover,
             misspelling: theme.misspelling,
+            muted: theme.secondary_text,
         }
     }
 }
+
+/// The bar left of a quoted line in a read-only field, and how far its text is indented.
+const BAR_WIDTH: f32 = 2.;
+const BAR_INDENT: f32 = 12.;
 
 /// How much larger than the text a heading of each level is.
 fn heading_scale(level: u8) -> f32 {
@@ -2069,7 +2133,7 @@ fn layout_lines(
 
     // Where runs may change: around misspellings, composed text and Markdown formatting.
     let mut boundaries = vec![0, content.len()];
-    for range in field.misspelled.iter().chain(marked) {
+    for range in field.misspelled.iter().chain(marked).chain(&field.muted) {
         boundaries.extend([range.start, range.end].map(|offset| offset.min(content.len())));
     }
     if let Some(document) = document {
@@ -2100,6 +2164,10 @@ fn layout_lines(
             Some(level) => {
                 let size = base.font_size * heading_scale(level);
                 (size, (size * 1.35).max(base.line_height))
+            }
+            // Between paragraphs of a message, half a line.
+            None if field.read_only && text.trim().is_empty() => {
+                (base.font_size, (base.line_height * 0.5).round())
             }
             None => (base.font_size, base.line_height),
         };
@@ -2159,6 +2227,7 @@ fn layout_lines(
         });
         let indent = match &prefix {
             Some(prefix) if heading.is_none() => prefix.shaped.width(),
+            _ if field.barred.contains(&index) => px(BAR_INDENT),
             _ => px(0.),
         };
 
@@ -2183,8 +2252,14 @@ fn layout_lines(
                 .misspelled
                 .iter()
                 .any(|m| m.start <= range.start && range.end <= m.end);
+            let is_muted = field
+                .muted
+                .iter()
+                .any(|m| m.start <= range.start && range.end <= m.end);
             let color = if style.marker {
                 colors.marker
+            } else if is_muted {
+                colors.muted
             } else {
                 base.color
             };
@@ -2295,6 +2370,31 @@ impl Element for TextFieldElement {
         cx: &mut App,
     ) -> (LayoutId, Self::RequestLayoutState) {
         let mut style = Style::default();
+        if self.field.read(cx).read_only {
+            // As wide as its longest line, up to the room it has, and wrapped to that.
+            let field = self.field.clone();
+            let base = BaseStyle::new(window);
+            let layout_id =
+                window.request_measured_layout(style, move |known, available, window, cx| {
+                    let field = field.read(cx);
+                    let colors = MarkupColors::new(cx);
+                    let width = known.width.unwrap_or_else(|| {
+                        let (lines, _) = layout_lines(field, &base, &colors, None, window);
+                        let natural = lines
+                            .iter()
+                            .map(|line| line.indent + line.wrapped.width())
+                            .fold(px(0.), Pixels::max)
+                            .ceil();
+                        match available.width {
+                            AvailableSpace::Definite(room) => natural.min(room),
+                            _ => natural,
+                        }
+                    });
+                    let (_, height) = layout_lines(field, &base, &colors, Some(width), window);
+                    size(width, height)
+                });
+            return (layout_id, ());
+        }
         style.size.width = relative(1.).into();
         if !self.field.read(cx).wrap {
             style.size.height = window.line_height().into();
@@ -2381,7 +2481,8 @@ impl Element for TextFieldElement {
         let row_height = cursor_line.line_height;
         let cursor_height = (cursor_line.font_size * 1.3).min(row_height);
         let cursor =
-            (focused && field.cursor_visible && field.selected_range.is_empty()).then(|| {
+            (focused && !field.read_only && field.cursor_visible && field.selected_range.is_empty())
+                .then(|| {
                 fill(
                     Bounds::new(
                         layout.text_origin
@@ -2451,12 +2552,18 @@ impl Element for TextFieldElement {
         window: &mut Window,
         cx: &mut App,
     ) {
-        let focus_handle = self.field.read(cx).focus_handle.clone();
-        window.handle_input(
-            &focus_handle,
-            ElementInputHandler::new(bounds, self.field.clone()),
-            cx,
-        );
+        let field = self.field.read(cx);
+        let focus_handle = field.focus_handle.clone();
+        // Typing goes to an editable field only; a read-only one leaves the keys to shortcuts.
+        if !field.read_only {
+            window.handle_input(
+                &focus_handle,
+                ElementInputHandler::new(bounds, self.field.clone()),
+                cx,
+            );
+        }
+        let bar_color = theme(cx).border;
+        let barred: Vec<usize> = self.field.read(cx).barred.clone();
         let layout = prepaint.layout.take().unwrap();
         // Let the selection, cursor, and descenders spill slightly past the field, and headings'
         // markers hang in the margin.
@@ -2473,6 +2580,14 @@ impl Element for TextFieldElement {
             }
             for selection in prepaint.selections.drain(..) {
                 window.paint_quad(selection);
+            }
+            for line in barred.iter().filter_map(|&index| layout.lines.get(index)) {
+                let top = layout.text_origin + point(px(0.), line.y);
+                let height = line.line_height * line.rows as f32;
+                window.paint_quad(fill(
+                    Bounds::new(top, size(px(BAR_WIDTH), height)),
+                    bar_color,
+                ));
             }
             if let Some(placeholder) = &prepaint.placeholder {
                 let line_height = layout.lines[0].line_height;
@@ -2532,6 +2647,19 @@ impl Focusable for TextField {
 
 impl Render for TextField {
     fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        if self.read_only {
+            return div()
+                .key_context("SelectableText")
+                .track_focus(&self.focus_handle)
+                .cursor(CursorStyle::IBeam)
+                .on_action(cx.listener(Self::copy))
+                .on_mouse_down(MouseButton::Left, cx.listener(Self::on_mouse_down))
+                .on_mouse_up(MouseButton::Left, cx.listener(Self::on_mouse_up))
+                .on_mouse_up_out(MouseButton::Left, cx.listener(Self::on_mouse_up))
+                .on_mouse_move(cx.listener(Self::on_mouse_move))
+                .child(TextFieldElement { field: cx.entity() })
+                .into_any_element();
+        }
         self.refresh_spelling(cx);
         div()
             .key_context("TextField")
@@ -2591,6 +2719,7 @@ impl Render for TextField {
             .on_mouse_move(cx.listener(Self::on_mouse_move))
             .child(TextFieldElement { field: cx.entity() })
             .children(self.render_context_menu(cx))
+            .into_any_element()
     }
 }
 

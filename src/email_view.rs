@@ -7,6 +7,7 @@
 
 use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
+use std::ops::Range;
 use std::rc::Rc;
 
 use gpui::{
@@ -23,6 +24,7 @@ use crate::keys::{
     ScrollDown, ScrollUp, ToggleNews, ToggleRead, ToggleSpam,
 };
 use crate::store::{Attachment, Email, Mailbox, Sender, Store};
+use crate::text_field::TextField;
 use crate::theme::{self, Theme, theme};
 use crate::ui::{self, Tooltip, icon};
 
@@ -37,10 +39,10 @@ const ACTIONS_COMPACT_WIDTH: f32 = 38.;
 const ACTIONS_GAP: f32 = 20.;
 const EDGE: f32 = 14.;
 /// The space above the sheet (or the power through bar).
-const TOP: f32 = 24.;
+const TOP: f32 = ui::PAGE_TOP;
 /// The text of a message.
-pub const BODY_SIZE: f32 = 17.;
-pub const BODY_LINE_HEIGHT: f32 = 27.;
+pub const BODY_SIZE: f32 = 18.;
+pub const BODY_LINE_HEIGHT: f32 = 28.;
 
 /// How the sheet and the buttons beside it fit in the width there is.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -85,7 +87,110 @@ pub struct EmailView {
     scroll: ScrollHandle,
     /// Where the sheet was drawn last, in the window: where it folds up from when it's archived.
     sheet_bounds: Rc<Cell<Option<Bounds<Pixels>>>>,
+    /// In the main window: the message an undone action is flying back to. While it's this
+    /// one, the sheet stays hidden until the envelope lands.
+    landing: Option<crate::flight::Landing>,
+    /// The text to select and copy: subject, the sender's address, where a reply goes, the
+    /// recipients, and the body.
+    texts: Texts,
     focus_handle: FocusHandle,
+}
+
+struct Texts {
+    subject: Entity<TextField>,
+    address: Entity<TextField>,
+    reply_to: Entity<TextField>,
+    recipients: Entity<TextField>,
+    body: Entity<TextField>,
+}
+
+impl Texts {
+    fn new(cx: &mut App) -> Self {
+        let mut field = || cx.new(|cx| TextField::read_only("", cx));
+        Self {
+            subject: field(),
+            address: field(),
+            reply_to: field(),
+            recipients: field(),
+            body: field(),
+        }
+    }
+
+    /// Shows `email`'s text (keeping a selection where it hasn't changed).
+    fn show(&self, email: &Email, cx: &mut App) {
+        let plain = |field: &Entity<TextField>, text: String, cx: &mut App| {
+            field.update(cx, |field, cx| field.set_read_only_text(&text, vec![], vec![], cx));
+        };
+        plain(&self.subject, subject_line(email), cx);
+        plain(&self.address, email.from.email.clone(), cx);
+        plain(&self.reply_to, reply_to_line(email).unwrap_or_default(), cx);
+        plain(&self.recipients, recipients_line(email), cx);
+        let body = BodyText::of(&email.body);
+        self.body.update(cx, |field, cx| {
+            field.set_read_only_text(&body.text, body.muted, body.barred, cx)
+        });
+    }
+}
+
+fn subject_line(email: &Email) -> String {
+    if email.subject.trim().is_empty() {
+        "(no subject)".to_string()
+    } else {
+        email.subject.clone()
+    }
+}
+
+/// A reply going somewhere other than the sender is worth seeing when reviewing spam.
+fn reply_to_line(email: &Email) -> Option<String> {
+    let reply_to = address::parse_list(&email.reply_to)
+        .into_iter()
+        .filter(|reply_to| !reply_to.email.eq_ignore_ascii_case(&email.from.email))
+        .map(|reply_to| reply_to.display())
+        .collect::<Vec<_>>();
+    (!reply_to.is_empty()).then(|| format!("Reply to {} (not the sender)", reply_to.join(", ")))
+}
+
+fn recipients_line(email: &Email) -> String {
+    let mut line = format!("To {}", or_none(&email.to));
+    if !email.cc.trim().is_empty() {
+        line.push_str(&format!(" · Cc {}", email.cc.trim()));
+    }
+    line
+}
+
+/// A message's text as its field shows it: quoted lines (`>`) and the signature (from "-- ")
+/// muted, the quoted lines with a bar at their left.
+#[derive(Debug, PartialEq)]
+struct BodyText {
+    text: String,
+    muted: Vec<Range<usize>>,
+    /// Lines, by index.
+    barred: Vec<usize>,
+}
+
+impl BodyText {
+    fn of(body: &str) -> Self {
+        let text = body.replace("\r\n", "\n").trim_end().to_string();
+        let mut muted = Vec::new();
+        let mut barred = Vec::new();
+        let mut in_signature = false;
+        let mut start = 0;
+        for (index, line) in text.split('\n').enumerate() {
+            let end = start + line.len();
+            if line == "-- " || line == "--" {
+                in_signature = true;
+            }
+            let quoted = line.starts_with('>');
+            if quoted {
+                barred.push(index);
+            }
+            if (quoted || in_signature) && end > start {
+                muted.push(start..end);
+            }
+            start = end + 1;
+        }
+        Self { text, muted, barred }
+    }
 }
 
 impl EmailView {
@@ -100,6 +205,8 @@ impl EmailView {
             }
         };
         let sender = sender_of(store, &email);
+        let texts = Texts::new(cx);
+        texts.show(&email, cx);
         Some(cx.new(|cx| Self {
             email,
             sender,
@@ -108,6 +215,8 @@ impl EmailView {
             notice: None,
             scroll: ScrollHandle::new(),
             sheet_bounds: Rc::default(),
+            landing: None,
+            texts,
             focus_handle: cx.focus_handle(),
         }))
     }
@@ -134,11 +243,16 @@ impl EmailView {
 
     /// Reads the message again (another window may have changed it). Returns `false` if it's
     /// gone.
+    pub fn set_landing(&mut self, landing: crate::flight::Landing) {
+        self.landing = Some(landing);
+    }
+
     pub fn reload(&mut self, cx: &mut Context<Self>) -> bool {
         let store = cx.global::<Store>();
         match store.email(self.email.id) {
             Ok(Some(email)) => {
                 self.sender = sender_of(store, &email);
+                self.texts.show(&email, cx);
                 self.email = email;
                 cx.notify();
                 true
@@ -247,7 +361,7 @@ impl EmailView {
                 add(group, "archive", "icons/archive.svg", "Archive", "A", Box::new(Archive));
             }
             if email.seen {
-                add(group, "read", "icons/mail.svg", "Mark unread", "M", Box::new(ToggleRead));
+                add(group, "read", "icons/mail.svg", "Unread", "M", Box::new(ToggleRead));
             } else {
                 add(group, "read", "icons/mail-open.svg", "Mark read", "M", Box::new(ToggleRead));
             }
@@ -306,11 +420,6 @@ impl EmailView {
         let theme = theme(cx);
         let email = &self.email;
         let outgoing = email.is_outgoing();
-        let subject = if email.subject.trim().is_empty() {
-            "(no subject)".to_string()
-        } else {
-            email.subject.clone()
-        };
         let name = email.from.short().to_string();
         let initial: String = name
             .chars()
@@ -343,26 +452,14 @@ impl EmailView {
             let domain = address::domain(&sender.address);
             let since = sender
                 .first_seen_at
-                .map(|time| format::short_date(time))
+                .map(format::short_date)
                 .unwrap_or_default();
             match sender.email_count {
                 0 | 1 => format!("First message from this sender · {domain}"),
                 count => format!("{count} messages since {since} · {domain}"),
             }
         });
-        // A reply going somewhere other than the sender is worth seeing when reviewing spam.
-        let reply_to = address::parse_list(&email.reply_to)
-            .into_iter()
-            .filter(|reply_to| !reply_to.email.eq_ignore_ascii_case(&email.from.email))
-            .map(|reply_to| reply_to.display())
-            .collect::<Vec<_>>();
-        let recipients = {
-            let mut line = format!("To {}", or_none(&email.to));
-            if !email.cc.trim().is_empty() {
-                line.push_str(&format!(" · Cc {}", email.cc.trim()));
-            }
-            line
-        };
+        let has_reply_to = reply_to_line(email).is_some();
 
         div()
             .flex()
@@ -373,7 +470,7 @@ impl EmailView {
                     .text_size(px(25.))
                     .line_height(px(32.))
                     .font_weight(gpui::FontWeight::BOLD)
-                    .child(subject),
+                    .child(self.texts.subject.clone()),
             )
             .child(
                 div()
@@ -447,7 +544,7 @@ impl EmailView {
                                             .text_size(px(14.))
                                             .line_height(px(20.))
                                             .text_color(theme.text)
-                                            .child(email.from.email.clone()),
+                                            .child(self.texts.address.clone()),
                                     )
                                     .child(
                                         div()
@@ -484,16 +581,13 @@ impl EmailView {
                                             .child(history)
                                     })),
                             )
-                            .when(!reply_to.is_empty(), |this| {
+                            .when(has_reply_to, |this| {
                                 this.child(
                                     div()
                                         .text_size(px(13.))
                                         .line_height(px(19.))
                                         .text_color(theme.danger)
-                                        .child(format!(
-                                            "Reply to {} (not the sender)",
-                                            reply_to.join(", ")
-                                        )),
+                                        .child(self.texts.reply_to.clone()),
                                 )
                             })
                             .child(
@@ -501,7 +595,7 @@ impl EmailView {
                                     .text_size(px(13.))
                                     .line_height(px(19.))
                                     .text_color(theme.secondary_text)
-                                    .child(recipients),
+                                    .child(self.texts.recipients.clone()),
                             ),
                     ),
             )
@@ -552,36 +646,27 @@ impl EmailView {
         )
     }
 
-    fn render_body(&self, theme: &Theme) -> AnyElement {
-        let mut in_signature = false;
-        let lines = self.email.body.lines().map(|line| {
-            if line == "-- " || line == "--" {
-                in_signature = true;
-            }
-            let quoted = line.starts_with('>');
-            let color = if quoted || in_signature {
-                theme.secondary_text
-            } else {
-                theme.text
-            };
-            if line.trim().is_empty() {
-                div().h(px(14.)).into_any_element()
-            } else {
-                div()
-                    .text_color(color)
-                    .when(quoted, |this| {
-                        this.pl(px(10.)).border_l_2().border_color(theme.border)
-                    })
-                    .child(line.to_string())
-                    .into_any_element()
-            }
-        });
+    fn render_body(&self) -> AnyElement {
+        let id = self.email.id;
         div()
+            .relative()
             .text_size(px(BODY_SIZE))
             .line_height(px(BODY_LINE_HEIGHT))
-            .flex()
-            .flex_col()
-            .children(lines)
+            .child(self.texts.body.clone())
+            // Where its first word is, for the e2e test to double-click.
+            .child(
+                canvas(
+                    move |bounds, _, _| {
+                        let first_word = bounds.origin + point(px(6.), px(BODY_LINE_HEIGHT / 2.));
+                        log_position(format!("text of email {id}"), first_word);
+                    },
+                    |_, _, _, _| {},
+                )
+                .absolute()
+                .top_0()
+                .left_0()
+                .size_full(),
+            )
             .into_any_element()
     }
 
@@ -620,7 +705,9 @@ impl EmailView {
                 // Where it is, for the e2e test to click (logged once per position).
                 .child(
                     canvas(
-                        move |bounds, _, _| log_position(attachment_id, bounds),
+                        move |bounds, _, _| {
+                            log_position(format!("attachment {attachment_id}"), bounds.center())
+                        },
                         |_, _, _, _| {},
                     )
                     .absolute()
@@ -701,20 +788,18 @@ fn sender_of(store: &Store, email: &Email) -> Option<Sender> {
 }
 
 thread_local! {
-    static LOGGED_POSITIONS: RefCell<HashMap<i64, (i32, i32)>> = RefCell::default();
+    static LOGGED_POSITIONS: RefCell<HashMap<String, (i32, i32)>> = RefCell::default();
 }
 
-/// `attachment N at X,Y`: the middle of its row, in the window's points.
-fn log_position(id: i64, bounds: Bounds<Pixels>) {
-    let center = bounds.center();
-    let position = (center.x.as_f32() as i32, center.y.as_f32() as i32);
+/// `WHAT at X,Y`, in the window's points, for the e2e test to click: `attachment N` (the
+/// middle of its row) and `text of email N` (in the first word of the body). Logged once per
+/// position.
+fn log_position(what: String, at: gpui::Point<Pixels>) {
+    let position = (at.x.as_f32() as i32, at.y.as_f32() as i32);
     let changed = LOGGED_POSITIONS
-        .with(|logged| logged.borrow_mut().insert(id, position) != Some(position));
+        .with(|logged| logged.borrow_mut().insert(what.clone(), position) != Some(position));
     if changed {
-        debug_log(format_args!(
-            "attachment {id} at {},{}",
-            position.0, position.1
-        ));
+        debug_log(format_args!("{what} at {},{}", position.0, position.1));
     }
 }
 
@@ -742,9 +827,13 @@ impl Render for EmailView {
         let actions = self.render_actions(layout.labels, cx);
         let header = self.render_header(cx);
         let remote = self.render_remote_notice(&theme);
-        let body = self.render_body(&theme);
+        let body = self.render_body();
         let attachments = self.render_attachments(cx);
         let sheet_bounds = self.sheet_bounds.clone();
+        let landing = self
+            .landing
+            .as_ref()
+            .is_some_and(|landing| landing.get() == Some(self.email.id));
         let actions_width = if layout.labels {
             ACTIONS_WIDTH
         } else {
@@ -781,6 +870,7 @@ impl Render for EmailView {
                                     div()
                                         .id("sheet")
                                         .relative()
+                                        .when(landing, |this| this.opacity(0.))
                                         .px(px(44.))
                                         .pt(px(34.))
                                         .pb(px(44.))
@@ -834,6 +924,15 @@ impl Render for EmailView {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_body_mutes_its_quotes_and_signature() {
+        let body = BodyText::of("Hi,\r\n\r\nYes.\n> Can you?\n>> Sure\n\n-- \nMe\n\n");
+        assert_eq!(body.text, "Hi,\n\nYes.\n> Can you?\n>> Sure\n\n-- \nMe");
+        let muted: Vec<&str> = body.muted.iter().map(|range| &body.text[range.clone()]).collect();
+        assert_eq!(muted, ["> Can you?", ">> Sure", "-- ", "Me"]);
+        assert_eq!(body.barred, [3, 4]);
+    }
 
     #[test]
     fn the_sheet_makes_room_for_the_buttons() {

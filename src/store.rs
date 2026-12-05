@@ -194,18 +194,18 @@ impl Mailbox {
         Mailbox::Inbox,
         Mailbox::Sent,
         Mailbox::News,
-        Mailbox::Drafts,
         Mailbox::Archive,
         Mailbox::Junk,
+        Mailbox::Drafts,
         Mailbox::Trash,
     ];
-    /// The tabs on the toolbar. Spam and Trash are in its ⋮ menu.
+    /// The tabs on the toolbar. Drafts and Trash are in its ⋮ menu.
     pub const TABS: [Mailbox; 5] = [
         Mailbox::Inbox,
         Mailbox::Sent,
         Mailbox::News,
-        Mailbox::Drafts,
         Mailbox::Archive,
+        Mailbox::Junk,
     ];
 
     pub fn code(self) -> &'static str {

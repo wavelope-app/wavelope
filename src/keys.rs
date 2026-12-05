@@ -12,7 +12,7 @@
 //! Deleting (to the trash) is `d` (⌘D in a text field), and ⌫ or ⌘⌫ outside one (a text field
 //! keeps its own: ⌘⌫ deletes to the start of the line there).
 
-use gpui::{App, KeyBinding, actions};
+use gpui::{App, KeyBinding, Keystroke, actions};
 
 use crate::text_field;
 
@@ -104,25 +104,71 @@ pub fn bind_keys(cx: &mut App) {
         KeyBinding::new("/", Find, tabs),
         KeyBinding::new("cmd-,", ShowSettings, None),
         KeyBinding::new("cmd-/", ToggleHelp, Some("MainWindow")),
-        // The tabs in their order, then Spam and Trash from the ⋮ menu (`Mailbox::ALL`).
+        // The tabs in their order, then Drafts and Trash from the ⋮ menu (`Mailbox::ALL`).
         KeyBinding::new("cmd-1", ShowInbox, None),
         KeyBinding::new("cmd-2", ShowSent, None),
         KeyBinding::new("cmd-3", ShowNews, None),
-        KeyBinding::new("cmd-4", ShowDrafts, None),
-        KeyBinding::new("cmd-5", ShowArchive, None),
-        KeyBinding::new("cmd-6", ShowSpam, None),
+        KeyBinding::new("cmd-4", ShowArchive, None),
+        KeyBinding::new("cmd-5", ShowSpam, None),
+        KeyBinding::new("cmd-6", ShowDrafts, None),
         KeyBinding::new("cmd-7", ShowTrash, None),
         // The same without ⌘ outside a text field. After the ⌘ versions, so the View menu shows
         // those.
         KeyBinding::new("1", ShowInbox, tabs),
         KeyBinding::new("2", ShowSent, tabs),
         KeyBinding::new("3", ShowNews, tabs),
-        KeyBinding::new("4", ShowDrafts, tabs),
-        KeyBinding::new("5", ShowArchive, tabs),
-        KeyBinding::new("6", ShowSpam, tabs),
+        KeyBinding::new("4", ShowArchive, tabs),
+        KeyBinding::new("5", ShowSpam, tabs),
+        KeyBinding::new("6", ShowDrafts, tabs),
         KeyBinding::new("7", ShowTrash, tabs),
         KeyBinding::new("cmd-q", Quit, None),
         KeyBinding::new("cmd-w", CloseWindow, None),
         KeyBinding::new("cmd-m", Minimize, None),
     ]);
+}
+
+/// The digit a number-row key is, by position, plain or with ⌘ alone: the digit itself, or what
+/// the key in its place types on the current layout (Slovak types + ľ š č ť ž ý á í é there, so
+/// the bindings for "1"…"7" never match). `key_equivalents` maps US characters to what the
+/// same keys type now (gpui's keyboard mapper).
+pub fn number_row_digit(
+    keystroke: &Keystroke,
+    key_equivalents: impl IntoIterator<Item = (char, char)>,
+) -> Option<u32> {
+    let modifiers = &keystroke.modifiers;
+    if modifiers.control || modifiers.alt || modifiers.shift || modifiers.function {
+        return None;
+    }
+    let mut chars = keystroke.key.chars();
+    let (Some(key), None) = (chars.next(), chars.next()) else {
+        return None;
+    };
+    key.to_digit(10).or_else(|| {
+        key_equivalents
+            .into_iter()
+            .find(|&(us, local)| local == key && us.is_ascii_digit())
+            .and_then(|(us, _)| us.to_digit(10))
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_number_row_goes_by_position_on_any_layout() {
+        let slovak = [('1', '+'), ('2', 'ľ'), ('5', 'ť'), ('7', 'ý'), ('@', '2')];
+        let digit = |source, pairs: &[(char, char)]| {
+            number_row_digit(&Keystroke::parse(source).unwrap(), pairs.iter().copied())
+        };
+        assert_eq!(digit("2", &[]), Some(2));
+        assert_eq!(digit("ľ", &slovak), Some(2));
+        assert_eq!(digit("cmd-ť", &slovak), Some(5));
+        assert_eq!(digit("ý", &slovak), Some(7));
+        // Letters, other layouts' keys, and other modifiers aren't tabs.
+        assert_eq!(digit("a", &slovak), None);
+        assert_eq!(digit("ľ", &[]), None);
+        assert_eq!(digit("ctrl-2", &[]), None);
+        assert_eq!(digit("shift-ľ", &slovak), None);
+    }
 }

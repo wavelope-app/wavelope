@@ -9,11 +9,12 @@
 //! What's written is saved as a draft as you type. Closing the window keeps the draft; ⇧⌘⌫
 //! discards it: it goes to the trash, and ⌘Z in the main window brings it back. ⌘Return sends.
 
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use chrono::Utc;
 use gpui::{
-    AnyElement, App, AppContext, ClickEvent, Context, Entity, Focusable, KeyBinding, MouseButton,
+    AnyElement, App, AppContext, Bounds, ClickEvent, Context, Entity, Focusable, KeyBinding,
+    MouseButton, Pixels,
     MouseDownEvent, ScrollHandle, SharedString, Subscription, Task, TitlebarOptions, Window,
     WindowBounds, WindowOptions, actions, div, point, prelude::*, px, size,
 };
@@ -21,6 +22,7 @@ use gpui::{
 use crate::address;
 use crate::debug_log;
 use crate::email_view::{BODY_LINE_HEIGHT, BODY_SIZE};
+use crate::flight;
 use crate::format;
 use crate::input_source;
 use crate::keys::CloseWindow;
@@ -237,6 +239,9 @@ pub struct ComposeView {
     error: Option<SharedString>,
     /// Sent or discarded: nothing more to save.
     finished: bool,
+    /// Sent, and folding up into an envelope that flies out of the window (which then closes):
+    /// where the page was, and since when.
+    sending: Option<(Bounds<Pixels>, Instant)>,
     scroll: ScrollHandle,
     should_move: bool,
     _save_task: Option<Task<()>>,
@@ -309,6 +314,7 @@ impl ComposeView {
             language_menu: false,
             error: None,
             finished: false,
+            sending: None,
             scroll,
             should_move: false,
             _save_task: None,
@@ -490,6 +496,9 @@ impl ComposeView {
 
     /// To the trash, with what's written since it was last saved.
     fn discard(&mut self, _: &DiscardDraft, window: &mut Window, cx: &mut Context<Self>) {
+        if self.finished {
+            return;
+        }
         self.save(cx);
         if let Some(id) = self.draft_id.take() {
             match mail::mail(cx).update(cx, |mail, cx| mail.perform(MailAction::Delete, id, cx)) {
@@ -502,6 +511,9 @@ impl ComposeView {
     }
 
     fn send(&mut self, _: &Send, window: &mut Window, cx: &mut Context<Self>) {
+        if self.finished {
+            return;
+        }
         let draft = self.draft(cx);
         let recipients = address::parse_list(&format!("{}, {}", draft.to, draft.cc));
         if address::parse_list(&draft.to).is_empty() {
@@ -535,7 +547,36 @@ impl ComposeView {
             .map(|to| to.short().to_string())
             .unwrap_or_default();
         mail::mail(cx).update(cx, |_, cx| cx.emit(MailEvent::Sent { to }));
-        window.remove_window();
+        self.fly_away(window, cx);
+    }
+
+    /// The page folds up into an envelope that flies out of the window, past Send; then the
+    /// window closes. With Reduce Motion on, it closes at once.
+    fn fly_away(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if cx.reduce_motion() {
+            window.remove_window();
+            return;
+        }
+        // The page itself, below the toolbar.
+        let viewport = window.viewport_size();
+        let top = px(ui::TOOLBAR_HEIGHT);
+        let page = Bounds::new(
+            point(px(ui::PAGE_INSET), top),
+            size(
+                viewport.width - px(2. * ui::PAGE_INSET),
+                (viewport.height - top).max(px(120.)),
+            ),
+        );
+        self.sending = Some((page, Instant::now()));
+        self.language_menu = false;
+        cx.spawn_in(window, async move |this, cx| {
+            cx.background_executor()
+                .timer(flight::send_duration())
+                .await;
+            this.update_in(cx, |_, window, _| window.remove_window()).ok();
+        })
+        .detach();
+        cx.notify();
     }
 
     fn render_toolbar(&mut self, cx: &mut Context<Self>) -> impl IntoElement {
@@ -568,7 +609,6 @@ impl ComposeView {
             .items_center()
             .justify_center()
             .px(px(ui::TRAFFIC_LIGHTS_WIDTH))
-            .bg(theme.toolbar)
             .font_family(theme::SANS)
             .text_size(px(14.))
             .text_color(theme.toolbar_text)
@@ -687,6 +727,13 @@ impl Render for ComposeView {
         self.update_title(window, cx);
         let theme = theme(cx).clone();
         let signature = cx.global::<Store>().signature(self.language);
+        // Sent: the page folding up and flying off as a letter.
+        let sending = self.sending.map(|(page, started)| {
+            let t = started.elapsed().as_secs_f32() * 1000.;
+            window.request_animation_frame();
+            flight::send_frame(page, window.viewport_size(), t)
+        });
+        let flying = sending.flatten().map(|frame| flight::render(frame, &theme));
         div()
             .key_context("Compose")
             .on_action(cx.listener(Self::send))
@@ -703,10 +750,11 @@ impl Render for ComposeView {
             .on_action(cx.listener(|this, _: &text_field::Newline, window, cx| {
                 this.next_field(&NextField, window, cx)
             }))
+            .relative()
             .size_full()
             .flex()
             .flex_col()
-            .bg(theme.toolbar)
+            .bg(theme::frame(&theme))
             .font_family(theme::SANS)
             .text_color(theme.text)
             .child(self.render_toolbar(cx))
@@ -725,12 +773,13 @@ impl Render for ComposeView {
                         MouseButton::Left,
                         cx.listener(|this, _, window, cx| this.focus(Field::Body, true, window, cx)),
                     )
+                    .when(sending.is_some(), |this| this.opacity(0.))
                     .child(
                         div().w_full().flex().justify_center().px(px(32.)).child(
                             div()
                                 .w_full()
                                 .max_w(px(COMPOSE_WIDTH))
-                                .pt(px(12.))
+                                .pt(px(ui::PAGE_TOP - 12.))
                                 .pb(px(160.))
                                 .child(self.render_row("To", Field::To, cx))
                                 .children(self.error.clone().map(|error| {
@@ -772,5 +821,6 @@ impl Render for ComposeView {
                         ),
                     ),
             )
+            .children(flying)
     }
 }

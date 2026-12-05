@@ -13,6 +13,8 @@ pub const TRAFFIC_LIGHTS_WIDTH: f32 = 84.;
 /// The toolbar's blue on each side of the page, and the page's top corners.
 pub const PAGE_INSET: f32 = 8.;
 pub const PAGE_RADIUS: f32 = 14.;
+/// The room between the top of the page (where the frame ends) and what's on it.
+pub const PAGE_TOP: f32 = 40.;
 /// The ⋮ menu's labels and separators; its rows are 30 px high, as every menu item is.
 pub const MENU_LABEL_HEIGHT: f32 = 24.;
 pub const MENU_SEPARATOR_HEIGHT: f32 = 9.;

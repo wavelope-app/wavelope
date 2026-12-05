@@ -3,15 +3,16 @@
 use std::borrow::Cow;
 
 use gpui::{
-    App, AssetSource, BoxShadow, Div, Global, Hsla, SharedString, Styled, Window,
-    WindowAppearance, div, point, prelude::*, px,
+    App, AssetSource, Background, BoxShadow, ColorSpace, Div, Global, Hsla, SharedString,
+    Styled, Window, WindowAppearance, div, linear_color_stop, linear_gradient, point,
+    prelude::*, px,
 };
 
 use crate::color::oklch;
 use crate::store::Store;
 
-/// The system font, for everything.
-pub const SANS: &str = ".SystemUIFont";
+/// The font for everything: Albert Sans, compiled in (`fonts.rs`).
+pub const SANS: &str = crate::fonts::FAMILY;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ThemeMode {
@@ -85,7 +86,11 @@ pub struct Theme {
     /// Spam, and anything else that warns.
     pub danger: Hsla,
     pub danger_background: Hsla,
-    /// The toolbar: the ocean blue of the icon, which also runs down the window's sides.
+    /// The frame around the page (the toolbar, and down the window's sides): a gradient from
+    /// lagoon cyan at the top to deep sea blue at the bottom (`frame`).
+    pub frame_top: Hsla,
+    pub frame_bottom: Hsla,
+    /// The frame's blue as one color, where text or a badge takes it: its deep end.
     pub toolbar: Hsla,
     /// Icons, labels, typed text and the caret on the toolbar.
     pub toolbar_text: Hsla,
@@ -123,7 +128,9 @@ impl Theme {
             new_sender_background: oklch(0.950, 0.050, 85.).into(),
             danger: oklch(0.560, 0.190, 25.).into(),
             danger_background: oklch(0.955, 0.025, 25.).into(),
-            toolbar: oklch(0.470, 0.140, 255.).into(),
+            frame_top: oklch(0.620, 0.120, 225.).into(),
+            frame_bottom: oklch(0.420, 0.140, 258.).into(),
+            toolbar: oklch(0.420, 0.140, 258.).into(),
             toolbar_text: oklch(0.970, 0.020, 230.).into(),
             toolbar_placeholder: oklch(0.970, 0.020, 230.).hsla().alpha(0.62),
             toolbar_field: oklch(1., 0., 0.).hsla().alpha(0.15),
@@ -155,7 +162,9 @@ impl Theme {
             new_sender_background: oklch(0.300, 0.050, 75.).into(),
             danger: oklch(0.720, 0.170, 25.).into(),
             danger_background: oklch(0.290, 0.050, 25.).into(),
-            toolbar: oklch(0.330, 0.090, 255.).into(),
+            frame_top: oklch(0.434, 0.077, 225.).into(),
+            frame_bottom: oklch(0.294, 0.090, 258.).into(),
+            toolbar: oklch(0.294, 0.090, 258.).into(),
             toolbar_text: oklch(0.920, 0.020, 230.).into(),
             toolbar_placeholder: oklch(0.920, 0.020, 230.).hsla().alpha(0.55),
             toolbar_field: oklch(1., 0., 0.).hsla().alpha(0.10),
@@ -219,6 +228,17 @@ fn native_appearance(mode: ThemeMode) -> Option<WindowAppearance> {
         ThemeMode::Light => Some(WindowAppearance::Light),
         ThemeMode::Dark => Some(WindowAppearance::Dark),
     }
+}
+
+/// The frame's background, for a window's outermost element: "Lagoon to sea", top to bottom,
+/// blended in Oklab (`references/frame.html`).
+pub fn frame(theme: &Theme) -> Background {
+    linear_gradient(
+        180.,
+        linear_color_stop(theme.frame_top, 0.),
+        linear_color_stop(theme.frame_bottom, 1.),
+    )
+    .color_space(ColorSpace::Oklab)
 }
 
 /// A sheet of paper's shadow: a hairline at its edge, a close soft shadow, and a wide faint

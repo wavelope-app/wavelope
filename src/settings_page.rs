@@ -350,7 +350,8 @@ impl Render for SettingsPage {
                     div()
                         .w_full()
                         .max_w(px(COLUMN_WIDTH))
-                        .pt(px(8.))
+                        // With the title's own margin, the page's room at the top.
+                        .pt(px(ui::PAGE_TOP - 24.))
                         .pb(px(120.))
                         .child(
                             div()

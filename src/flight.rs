@@ -3,14 +3,25 @@
 //! to the mailbox's tab, and the tab swallows it: it grows and shrinks back, as if it just ate
 //! something.
 //!
+//! Undo plays it backwards: the tab spits the envelope out, it flies back to where the message
+//! shows again, and unfolds into it. Spam turns the letter red as it folds.
+//!
+//! Sending folds the message being written the same way, in its own window, and the envelope
+//! flies up out of it (`send_frame`); the main window's Sent tab swallows it on the same clock
+//! (`Direction::Arrive`).
+//!
 //! All of it runs on one clock (`Flight::started`); `frame` and `gulp_scale` say where things
 //! are at a moment, and the main window draws that each frame while a flight is on.
 
+use std::cell::Cell;
+use std::rc::Rc;
 use std::time::{Duration, Instant};
 
-use gpui::{Bounds, Pixels, Point, point, px, size};
+use gpui::{AnyElement, Bounds, Pixels, Point, div, point, prelude::*, px, size};
 
 use crate::store::Mailbox;
+use crate::theme::{self, Theme};
+use crate::ui::icon;
 
 /// The letter folds in half its height first (the first crease), then into the envelope.
 const CREASE_END: f32 = 170.;
@@ -26,11 +37,28 @@ const GULP_GROWTH: f32 = 0.26;
 const ENVELOPE: (f32, f32) = (54., 40.);
 const ENVELOPE_ARRIVING: (f32, f32) = (24., 18.);
 
+/// The message an envelope is flying back to: its row or sheet stays hidden until it lands.
+/// Shared by the main window with its list and the message open in it.
+pub type Landing = Rc<Cell<Option<i64>>>;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Direction {
+    /// From the message to the tab.
+    Away,
+    /// Out of the tab, back to the message (undo).
+    Back,
+    /// Only the tab swallowing it: the envelope flew in another window (a message sent from
+    /// its compose window, to Sent).
+    Arrive,
+}
+
 pub struct Flight {
-    /// Where the message was, in the window.
+    /// Where the message is (or was), in the window.
     pub from: Bounds<Pixels>,
+    /// The mailbox whose tab it flies to (or back from).
     pub to: Mailbox,
     pub started: Instant,
+    pub direction: Direction,
 }
 
 /// The envelope at a moment.
@@ -41,6 +69,8 @@ pub struct Frame {
     pub letter: f32,
     pub opacity: f32,
     pub radius: f32,
+    /// How red it is, going to (or back from) Spam: 0 to 1 as it folds.
+    pub spam: f32,
 }
 
 impl Flight {
@@ -49,11 +79,45 @@ impl Flight {
     }
 
     pub fn is_over(&self, now: Instant) -> bool {
-        self.elapsed(now) >= GULP_END
+        self.elapsed(now) >= self.length()
     }
 
-    pub fn duration() -> Duration {
-        Duration::from_millis(GULP_END as u64)
+    /// How long it takes: away, until the tab has swallowed it; back, until it has unfolded.
+    pub fn duration(&self) -> Duration {
+        Duration::from_millis(self.length() as u64)
+    }
+
+    fn length(&self) -> f32 {
+        match self.direction {
+            Direction::Away | Direction::Arrive => GULP_END,
+            Direction::Back => FLY_END,
+        }
+    }
+
+    /// The envelope at `now`, between the message and `anchor` (the middle of the tab).
+    pub fn frame(&self, anchor: Point<Pixels>, now: Instant) -> Option<Frame> {
+        let t = self.elapsed(now);
+        let t = match self.direction {
+            Direction::Away => t,
+            // The same moves, last first.
+            Direction::Back if t < FLY_END => FLY_END - t,
+            Direction::Back | Direction::Arrive => return None,
+        };
+        let mut frame = frame(self.from, anchor, t)?;
+        if self.to == Mailbox::Junk {
+            frame.spam = (t / CREASE_END).clamp(0., 1.);
+        }
+        Some(frame)
+    }
+
+    /// How big the tab is at `now`: it swallows the envelope as it arrives, or spits it out
+    /// as the flight back starts.
+    pub fn gulp(&self, now: Instant) -> Option<f32> {
+        let t = self.elapsed(now);
+        match self.direction {
+            Direction::Away | Direction::Arrive => gulp_scale(t),
+            Direction::Back => gulp_scale(GULP_START + t),
+        }
     }
 }
 
@@ -79,6 +143,7 @@ pub fn frame(from: Bounds<Pixels>, to: Point<Pixels>, t: f32) -> Option<Frame> {
             letter: 1.,
             opacity: 1.,
             radius: lerp(10., 8., p),
+            spam: 0.,
         });
     }
     if t < FOLD_END {
@@ -95,6 +160,7 @@ pub fn frame(from: Bounds<Pixels>, to: Point<Pixels>, t: f32) -> Option<Frame> {
             letter: 1. - p,
             opacity: 1.,
             radius: lerp(8., 7., p),
+            spam: 0.,
         });
     }
     if t < FLY_END {
@@ -114,6 +180,7 @@ pub fn frame(from: Bounds<Pixels>, to: Point<Pixels>, t: f32) -> Option<Frame> {
             letter: 0.,
             opacity: 1. - fade,
             radius: lerp(7., 4., p),
+            spam: 0.,
         });
     }
     None
@@ -121,6 +188,19 @@ pub fn frame(from: Bounds<Pixels>, to: Point<Pixels>, t: f32) -> Option<Frame> {
 
 /// How big the tab is `t` ms in, while it swallows the envelope: it grows quickly, shrinks a
 /// little past its size, and settles. `None` before and after.
+/// A message being sent, at `t` ms: the page folds into an envelope that flies up out of the
+/// window's top right corner (`window` is its size), past the Send button. `None` once it's
+/// gone: the window closes then.
+pub fn send_frame(page: Bounds<Pixels>, window: gpui::Size<Pixels>, t: f32) -> Option<Frame> {
+    let exit = point(window.width - px(90.), px(-60.));
+    frame(page, exit, t)
+}
+
+/// How long the envelope takes to leave a compose window.
+pub fn send_duration() -> Duration {
+    Duration::from_millis(FLY_END as u64)
+}
+
 pub fn gulp_scale(t: f32) -> Option<f32> {
     if !(GULP_START..GULP_END).contains(&t) {
         return None;
@@ -161,6 +241,60 @@ fn quadratic_bezier(a: (f32, f32), c: (f32, f32), b: (f32, f32), p: f32) -> (f32
     )
 }
 
+/// The envelope in flight, drawn over everything (in the window's coordinates).
+pub fn render(frame: Frame, theme: &Theme) -> AnyElement {
+    let bounds = frame.bounds;
+    // On its way to Spam, the letter turns red, and so does the envelope.
+    let paper = theme.sheet.blend(theme.danger_background.opacity(frame.spam));
+    let ink = theme.separator.blend(theme.danger.opacity(0.45 * frame.spam));
+    let envelope_color = theme.accent.blend(theme.danger.opacity(frame.spam));
+    let (width, height) = (bounds.size.width.as_f32(), bounds.size.height.as_f32());
+    // Lines of text on the letter, fading as it becomes an envelope.
+    let lines = (frame.letter > 0.).then(|| {
+        let line = |width: f32| {
+            div()
+                .h(px((height * 0.03).clamp(1.5, 5.)))
+                .w(gpui::relative(width))
+                .rounded_full()
+                .bg(ink.opacity(frame.letter))
+        };
+        div()
+            .absolute()
+            .top(px(height * 0.14))
+            .bottom(px(height * 0.14))
+            .left(px(width * 0.1))
+            .right(px(width * 0.1))
+            .flex()
+            .flex_col()
+            .justify_between()
+            .child(line(0.55).h(px((height * 0.05).clamp(2., 9.))))
+            .children([0.95, 0.9, 0.97, 0.7, 0.92, 0.5].map(line))
+    });
+    let envelope = 1. - frame.letter;
+    div()
+        .absolute()
+        .left(bounds.origin.x)
+        .top(bounds.origin.y)
+        .w(bounds.size.width)
+        .h(bounds.size.height)
+        .opacity(frame.opacity)
+        .rounded(px(frame.radius))
+        .bg(paper)
+        .shadow(theme::sheet_shadow(theme))
+        .flex()
+        .items_center()
+        .justify_center()
+        .children(lines)
+        .when(envelope > 0., |this| {
+            this.child(icon(
+                "icons/mail.svg",
+                width.min(height * 1.35) * 0.78,
+                envelope_color.opacity(envelope),
+            ))
+        })
+        .into_any_element()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -196,6 +330,63 @@ mod tests {
         assert!(close(arriving.bounds.center().x, 500.) && close(arriving.bounds.center().y, 28.));
         assert!(arriving.opacity < 0.01);
         assert!(frame(sheet, tab, FLY_END).is_none());
+    }
+
+    #[test]
+    fn undo_flies_it_back_and_unfolds_it() {
+        let sheet = bounds(100., 200., 700., 600.);
+        let tab = point(px(500.), px(28.));
+        let started = Instant::now();
+        let at = |ms: u64| started + Duration::from_millis(ms);
+        let back = Flight { from: sheet, to: Mailbox::Archive, started, direction: Direction::Back };
+        // It starts at the tab, small and faint, and the tab gives it a push.
+        let leaving = back.frame(tab, at(10)).unwrap();
+        assert!(leaving.opacity < 0.2 && leaving.letter == 0.);
+        assert!((leaving.bounds.center().y.as_f32() - 28.).abs() < 5.);
+        assert!(back.gulp(at(80)).unwrap() > 1.);
+        // It ends unfolded where the message is, and then it's over.
+        let landing = back.frame(tab, at(FLY_END as u64 - 1)).unwrap();
+        assert!((landing.bounds.size.height.as_f32() - 600.).abs() < 5.);
+        assert!(back.is_over(at(FLY_END as u64)));
+        assert!(back.frame(tab, at(FLY_END as u64)).is_none());
+    }
+
+    #[test]
+    fn a_sent_message_flies_out_of_its_window_and_sent_swallows_it() {
+        let page = bounds(16., 56., 800., 700.);
+        let window = size(px(832.), px(760.));
+        let leaving = send_frame(page, window, FLY_END - 20.).unwrap();
+        assert!(leaving.bounds.center().y.as_f32() < 60., "near the top as it goes");
+        assert!(leaving.bounds.center().x.as_f32() > 600., "to the right, past Send");
+        assert!(send_frame(page, window, FLY_END).is_none());
+        // In the main window, only the Sent tab: no envelope, and the gulp as it gets there.
+        let started = Instant::now();
+        let at = |ms: u64| started + Duration::from_millis(ms);
+        let arrive = Flight {
+            from: page,
+            to: Mailbox::Sent,
+            started,
+            direction: Direction::Arrive,
+        };
+        let tab = point(px(500.), px(28.));
+        assert!(arrive.frame(tab, at(300)).is_none());
+        assert!(arrive.gulp(at(300)).is_none());
+        assert!(arrive.gulp(at(GULP_START as u64 + 120)).unwrap() > 1.);
+        assert!(arrive.is_over(at(GULP_END as u64)));
+    }
+
+    #[test]
+    fn spam_turns_the_letter_red() {
+        let row = bounds(100., 200., 700., 90.);
+        let tab = point(px(500.), px(28.));
+        let started = Instant::now();
+        let at = |ms: u64| started + Duration::from_millis(ms);
+        let spam = Flight { from: row, to: Mailbox::Junk, started, direction: Direction::Away };
+        assert_eq!(spam.frame(tab, at(0)).unwrap().spam, 0.);
+        assert!(spam.frame(tab, at(CREASE_END as u64 / 2)).unwrap().spam > 0.3);
+        assert_eq!(spam.frame(tab, at(500)).unwrap().spam, 1.);
+        let archive = Flight { to: Mailbox::Archive, ..spam };
+        assert_eq!(archive.frame(tab, at(500)).unwrap().spam, 0.);
     }
 
     #[test]

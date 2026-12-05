@@ -167,7 +167,7 @@ impl Render for EmailWindow {
             .size_full()
             .flex()
             .flex_col()
-            .bg(theme.toolbar)
+            .bg(theme::frame(&theme))
             .font_family(theme::SANS)
             .text_color(theme.text)
             .child(

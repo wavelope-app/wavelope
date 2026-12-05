@@ -8,6 +8,7 @@ mod compose;
 mod email_view;
 mod email_window;
 mod flight;
+mod fonts;
 mod format;
 mod help;
 mod input_source;
@@ -97,6 +98,7 @@ fn main() {
         .with_assets(theme::Assets)
         .run(move |cx: &mut App| {
             cx.set_global(store);
+            fonts::load(cx);
             theme::init(cx);
             mail::init(cx);
             text_field::bind_keys(cx);
@@ -132,10 +134,10 @@ fn main() {
                     MenuItem::action("Inbox", keys::ShowInbox),
                     MenuItem::action("Sent", keys::ShowSent),
                     MenuItem::action("News", keys::ShowNews),
-                    MenuItem::action("Drafts", keys::ShowDrafts),
                     MenuItem::action("Archive", keys::ShowArchive),
-                    MenuItem::separator(),
                     MenuItem::action("Spam", keys::ShowSpam),
+                    MenuItem::separator(),
+                    MenuItem::action("Drafts", keys::ShowDrafts),
                     MenuItem::action("Trash", keys::ShowTrash),
                 ]),
                 Menu::new("Window").items([
