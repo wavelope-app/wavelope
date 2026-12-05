@@ -71,6 +71,21 @@ pub fn back_button(label: SharedString, theme: &Theme) -> Stateful<Div> {
         .child(div().max_w(px(200.)).truncate().child(label))
 }
 
+/// A menu row lit when it's the one picked (with the keys, or the mouse over it): a menu that
+/// the keyboard moves through keeps which one that is itself.
+pub fn menu_row(id: impl Into<SharedString>, lit: bool, theme: &Theme) -> Stateful<Div> {
+    div()
+        .id(gpui::ElementId::Name(id.into()))
+        .flex()
+        .items_center()
+        .gap(px(8.))
+        .px(px(8.))
+        .py(px(5.))
+        .rounded(px(6.))
+        .cursor_pointer()
+        .when(lit, |this| this.bg(theme.selected_row))
+}
+
 pub fn menu_item(id: impl Into<SharedString>, theme: &Theme) -> Stateful<Div> {
     let hover = theme.hover;
     div()
@@ -83,25 +98,6 @@ pub fn menu_item(id: impl Into<SharedString>, theme: &Theme) -> Stateful<Div> {
         .rounded(px(6.))
         .cursor_pointer()
         .hover(move |style| style.bg(hover))
-}
-
-/// A menu row: an icon, the label, and the action's shortcut.
-pub fn menu_action(
-    id: &'static str,
-    path: &'static str,
-    label: impl Into<SharedString>,
-    shortcut: Option<&'static str>,
-    theme: &Theme,
-) -> Stateful<Div> {
-    menu_item(id, theme)
-        .child(icon(path, 16., theme.icon))
-        .child(div().flex_1().child(label.into()))
-        .children(shortcut.map(|shortcut| {
-            div()
-                .pl(px(16.))
-                .text_color(theme.secondary_text)
-                .child(shortcut)
-        }))
 }
 
 /// A heading over a group of menu rows.

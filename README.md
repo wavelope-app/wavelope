@@ -17,13 +17,17 @@ What it's for:
   archiving (or moving it elsewhere) takes it out. What you need to get back to can stay.
 - **Power through.** `p` (or the button beside the inbox) opens the oldest new message from an
   approved sender in full. Marking it read (`m`), archiving it (`a`) or moving it to spam (`s`)
-  goes on to the next; `j` skips; `⌘Z` undoes the last one and brings it back. After the last
-  one, a page says so and how many new messages are from new senders: Return goes on with them,
-  Escape goes back to the inbox.
+  goes on to the next; `l` goes on to the next thread without it, `h` back; `⌘Z` undoes the
+  last one and brings it back. After the last one, a page says so and how many new messages are
+  from new senders: Return goes on with them, Escape goes back to the inbox.
+- **Read when you've read it.** A message is marked read once it's been open for 3 seconds:
+  beside its date a green ring fills up, "Marking as read", then it says "Seen". Going on
+  sooner leaves it unread.
 - **Threads.** A reply goes into the thread of the message it answers. A message in a thread
-  shows with the others, oldest first, each on a sheet of its own (the others folded to a line
-  of their text; a click opens one), joined by a line with a dot at each one's date. A list
-  shows how many messages a thread has.
+  shows with the others, oldest first, every one in full on a sheet of its own, joined by a
+  line with a dot at each one's date. `j` and `k` go from message to message (the current one's
+  dot is blue, and what the keys do is done to it), `g` and `G` to the first and the last; a
+  click on a sheet picks it. A list shows how many messages a thread has, on a little stack.
 - **One-key shortcuts.** Plain letters when no text field has the keyboard; the same with `⌘`
   inside one (`⌘A` archives, except in a text field, where it selects all).
 - **Languages.** Spellchecking in English and Slovak (Hunspell dictionaries, as in Self), a
@@ -48,7 +52,10 @@ What it's for:
   the months). `h` and `l` jump from date to date, as they do between the inbox's sections
   (the approved senders' mail, then "New senders").
 - **Quiet lists.** The selected message has a dot beside it, not a background; mail already
-  read is dimmer. Picking a tab slides its pill over.
+  read is dimmer. `g` and `G` go to the first and the last. Picking a tab slides its pill over;
+  `Tab` and `⇧Tab` go from tab to tab (Drafts and Trash too). Only the inbox counts what's new.
+- **The ⋮ menu by keyboard.** `0` opens it; `j`/`k`, `h`/`l` (group by group), `g`/`G` and
+  Return work in it as in a list.
 - **When, in words.** Above a message's sheet: "3 hours ago". A click shows the date in full
   instead, for every message, until clicked again.
 
@@ -66,6 +73,9 @@ What it's for:
   done.
 - **Phase 2.3** (power through from a button beside the inbox, approved senders then new
   senders; big headings, by date in every mailbox; threads): done.
+- **Phase 2.4** (marked read after 3 seconds; threads in full, with j/k and g/G, h/l between
+  threads; Tab between tabs; `0` and the keys in the ⋮ menu; the stacked thread count; a dark
+  pill in dark mode; `references/dark.html`, ideas for an easier dark mode): done.
 - **Phase 3** (JMAP sync with Fastmail): next. Changes made while offline are already queued in
   `pending_changes`.
 
@@ -99,11 +109,14 @@ going back more than a year.
 | `r` / `⌘R`, `⇧R` / `⇧⌘R`, `f` | Reply, reply all, forward |
 | `p` / `⌘P` | Power through the new mail, oldest first: approved senders', then (Return) new senders' |
 | `⌘Z` | Undo the last of the above |
-| `j` / `k`, `↓` / `↑`, Return | Move through a list, open; while reading: next, previous |
-| `h` / `l` | The previous, next section of a list (the inbox's, the archive's dates) |
+| `j` / `k`, `↓` / `↑`, Return | Move through a list, open; while reading: the thread's next, previous message |
+| `h` / `l` | The previous, next section of a list (the inbox's, the archive's dates); while reading: the previous, next thread (powering through: back, on) |
+| `g` / `G` | The first, last message of a list or a thread |
 | Space / `⇧Space` | Scroll a message |
 | Escape, `⌘[` | Back to the list; stop powering through; close the search |
 | `1`…`7` / `⌘1`…`⌘7` | Inbox, Sent, News, Archive, Spam, Drafts, Trash (the number row by position, so on Slovak too) |
+| `Tab` / `⇧Tab` | The next, previous tab, Drafts and Trash included, around |
+| `0` / `⌘0` | The ⋮ menu; in it `j`/`k`, `h`/`l`, `g`/`G`, Return, Escape |
 | `/` / `⌘F`, `⌘N`, `⌘,`, `⌘/` | Search, new message, settings, these shortcuts |
 | `⌘Return`, `⌘L`, `⇧⌘⌫` | In a message being written: send, switch language, discard |
 
@@ -121,7 +134,7 @@ apart from the field's own `⌘A`, `⌘C` and `⌘Z` (select all, copy, undo typ
 | `root.rs` | the main window: toolbar, tabs, list or message, power through (and the page between approved and new senders), search |
 | `tab_pill.rs` | the open tab's pill sliding over to the next one |
 | `mail_list.rs` | the list of messages, with the inbox's sections and the archive's dates, paged |
-| `email_view.rs` | a message on its sheet: when it came above it, sender card, body, blocked remote content, attachments, the buttons beside it; its thread |
+| `email_view.rs` | a message on its sheet: when it came above it (and marking it read), sender card, body, blocked remote content, attachments, the buttons beside it; its thread, every message in full |
 | `flight.rs` | the envelope flying to a tab, and the tab gulping it (and backwards, for undo) |
 | `email_window.rs` | a message in a window of its own |
 | `compose.rs` | writing a message: drafts, language, signature, sending |
@@ -151,21 +164,24 @@ script/vm/e2e     # the app end to end, with a screen recording, in a macOS VM (
 ```
 
 `script/e2e/run` launches `Mail.app` on a throwaway database with the sample mail and drives it
-with real keyboard and mouse events: it moves through the inbox (and from section to section),
-copies a new sender's address, switches the message's date between "ago" and in full,
+with real keyboard and mouse events: it moves through the inbox (from section to section, to
+the last and the first), copies a new sender's address, sees a message marked read after 3
+seconds, switches the message's date between "ago" and in full,
 selects a word of a message by double-clicking it and copies it, approves the sender and
-undoes it, moves the message to spam (the envelope flying to the Spam tab), powers through the
-new mail from the button beside the inbox (a message in its thread, marking read, archiving,
-undoing with the envelope flying back, skipping), downloads and opens an attachment, replies in
+undoes it, moves the message to spam (the envelope flying to the Spam tab), goes from tab to tab
+with Tab, powers through the new mail from the button beside the inbox (a message in its
+thread, moving through it with j, k, g and G, marking read, archiving, undoing with the envelope
+flying back, going on to the next thread and back), downloads and opens an attachment, replies in
 Slovak (the language, keyboard and signature following the `.sk` address) and sees the reply
 join the thread, goes on from the approved senders to the new senders' mail, shows tabs with
-the number row on the Slovak keyboard, opens the reply in Sent and another message of its
-thread with a click, writes a new message (a misspelled last word in the subject underlined on
+the number row on the Slovak keyboard, opens the reply in Sent and moves through its
+thread with k and a click, writes a new message (a misspelled last word in the subject underlined on
 leaving it with Tab) and closes it as a draft, discards another (to the Trash), opens a news
 message in its own window and archives it there, searches (`/`, diacritics, BM25 order, `⌘A`
 in the field selecting rather than archiving), deletes a message and puts it back from the
-Trash (through the ⋮ menu), jumps through the archive's dates, scrolls it until it loads the next page, opens the
-settings and the shortcuts, and quits and relaunches. Each step is checked against the
+Trash (through the ⋮ menu, by keyboard), jumps through the archive's dates, scrolls it until it
+loads the next page and goes to its very end with G, moves through the ⋮ menu by keyboard,
+switches to dark mode and back, opens the settings and the shortcuts, and quits and relaunches. Each step is checked against the
 app's log (`MAIL_DEBUG`) and the database. Screenshots, the log and a recording go to
 `target/e2e/<timestamp>/`.
 

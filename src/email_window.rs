@@ -1,6 +1,7 @@
 //! A message in a window of its own (O, ⌘O or ⌘-click, from any list): handy for reading the
-//! news alongside the inbox. The same keys work in it; archiving the message, deleting it, or
-//! anything else that moves it, closes the window. Escape closes it too.
+//! news alongside the inbox. The same keys work in it (on the current message of its thread);
+//! archiving the message, deleting it, or anything else that moves it, closes the window.
+//! Escape closes it too. As in the main window, it's marked read once it's been open a while.
 
 use gpui::{
     App, AppContext, ClipboardItem, Context, Entity, Focusable, MouseButton, MouseDownEvent,
@@ -70,7 +71,6 @@ impl EmailWindow {
             }),
             window.observe_window_appearance(theme::appearance_changed),
         ];
-        mail::mail(cx).update(cx, |mail, cx| mail.mark_seen(id, cx));
         Self {
             id,
             view,
@@ -80,8 +80,15 @@ impl EmailWindow {
         }
     }
 
+    /// The message the keys act on: the current one of its thread.
+    fn current(&self, cx: &App) -> i64 {
+        self.view
+            .as_ref()
+            .map_or(self.id, |view| view.read(cx).id())
+    }
+
     fn act(&mut self, action: MailAction, window: &mut Window, cx: &mut Context<Self>) {
-        let id = self.id;
+        let id = self.current(cx);
         match mail::mail(cx).update(cx, |mail, cx| mail.perform(action, id, cx)) {
             Ok(Some(done)) if done.moved => self.close(&CloseWindow, window, cx),
             Ok(_) => {}
@@ -114,7 +121,7 @@ impl Render for EmailWindow {
                 .into_any_element(),
         };
         let can_undo = mail::mail(cx).read(cx).can_undo();
-        let id = self.id;
+        let id = self.current(cx);
         div()
             .key_context("Mail EmailWindow")
             .on_action(cx.listener(Self::close))

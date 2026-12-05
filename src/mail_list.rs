@@ -1,6 +1,7 @@
 //! A mailbox's messages, or search results. j/k (or ↓/↑) move a selection, Return opens it;
-//! h/l jump to the previous or next section (the inbox's, or the archive's dates). The message
-//! selected has a dot beside it; mail already read is dimmer.
+//! h/l jump to the previous or next section (the inbox's, or the archive's dates), g/G to the
+//! first and the last message. The message selected has a dot beside it; mail already read is
+//! dimmer. A message in a thread shows how many it has on a little stack of two cards.
 //!
 //! The inbox is the home page: everything in it, read or not, from approved senders first, then
 //! under "New senders" the mail from senders not approved yet. Archiving takes a message out.
@@ -30,7 +31,15 @@ use crate::ui::{self, Tooltip, icon};
 
 actions!(
     mail_list,
-    [SelectNext, SelectPrevious, SelectNextSection, SelectPreviousSection, OpenSelected]
+    [
+        SelectNext,
+        SelectPrevious,
+        SelectNextSection,
+        SelectPreviousSection,
+        SelectFirst,
+        SelectLast,
+        OpenSelected
+    ]
 );
 
 pub fn bind_keys(cx: &mut App) {
@@ -42,6 +51,8 @@ pub fn bind_keys(cx: &mut App) {
         KeyBinding::new("up", SelectPrevious, context),
         KeyBinding::new("l", SelectNextSection, context),
         KeyBinding::new("h", SelectPreviousSection, context),
+        KeyBinding::new("g", SelectFirst, context),
+        KeyBinding::new("shift-g", SelectLast, context),
         KeyBinding::new("enter", OpenSelected, context),
     ]);
 }
@@ -232,6 +243,25 @@ impl MailList {
         cx.notify();
     }
 
+    /// The rest of a paged mailbox, all of it: G goes to its very last message.
+    fn load_rest(&mut self, cx: &mut Context<Self>) {
+        let ListMode::Mailbox(mailbox) = self.mode else {
+            return;
+        };
+        if !self.has_more || mailbox == Mailbox::Inbox {
+            return;
+        }
+        let store = cx.global::<Store>();
+        let rest = load(store, mailbox, self.emails.last(), usize::MAX >> 1);
+        self.has_more = false;
+        self.loading_more = false;
+        self.emails.extend(rest);
+        self.rows = mailbox_rows(mailbox, &self.emails, false, Local::now());
+        self.list_state.reset(self.rows.len());
+        self.log_loaded();
+        cx.notify();
+    }
+
     /// Loads the next page when `index` is the last message loaded, so j and k go on past it.
     fn load_more_after(&mut self, index: usize, cx: &mut Context<Self>) {
         if index + 1 >= self.emails.len() && self.has_more {
@@ -357,6 +387,17 @@ impl MailList {
         if let Some(previous) = section_neighbor(&section_starts(&self.rows), index, false) {
             self.select_index(previous, cx);
         }
+    }
+
+    /// g: the first message.
+    fn select_first_action(&mut self, _: &SelectFirst, _: &mut Window, cx: &mut Context<Self>) {
+        self.select_index(0, cx);
+    }
+
+    /// G: the last message, loading what's left of a paged mailbox.
+    fn select_last(&mut self, _: &SelectLast, _: &mut Window, cx: &mut Context<Self>) {
+        self.load_rest(cx);
+        self.select_index(self.emails.len().saturating_sub(1), cx);
     }
 
     fn open_selected(&mut self, _: &OpenSelected, _: &mut Window, cx: &mut Context<Self>) {
@@ -547,23 +588,7 @@ impl MailList {
                             })
                             // In a thread: how many messages it has.
                             .when(email.thread_size > 1, |this| {
-                                this.child(
-                                    div()
-                                        .flex_none()
-                                        .min_w(px(22.))
-                                        .h(px(20.))
-                                        .px(px(6.))
-                                        .rounded_full()
-                                        .border_1()
-                                        .border_color(theme.border)
-                                        .flex()
-                                        .items_center()
-                                        .justify_center()
-                                        .text_size(px(12.))
-                                        .font_weight(gpui::FontWeight::SEMIBOLD)
-                                        .text_color(preview_color)
-                                        .child(email.thread_size.to_string()),
-                                )
+                                this.child(thread_stack(email.thread_size, preview_color, cx))
                             })
                             .when(email.attachments > 0, |this| {
                                 this.child(
@@ -601,6 +626,51 @@ impl MailList {
             )
             .into_any_element()
     }
+}
+
+/// How many messages a thread has, on a little stack of two cards: the count on the front one,
+/// another peeking out from behind it, up and to the right ("there's more").
+fn thread_stack(count: usize, color: gpui::Hsla, cx: &App) -> AnyElement {
+    let theme = theme(cx);
+    let offset = 3.;
+    let card = || {
+        div()
+            .min_w(px(20.))
+            .h(px(17.))
+            .px(px(5.))
+            .rounded(px(5.))
+            .border_1()
+            .border_color(color.opacity(0.55))
+    };
+    div()
+        .flex_none()
+        .relative()
+        .mt(px(-offset))
+        .pt(px(offset))
+        .pr(px(offset))
+        .child(
+            // The one behind, as wide as the front one.
+            card()
+                .absolute()
+                .top_0()
+                .right_0()
+                .bottom(px(offset))
+                .left(px(offset)),
+        )
+        .child(
+            card()
+                .relative()
+                .bg(theme.background)
+                .flex()
+                .items_center()
+                .justify_center()
+                .text_size(px(11.))
+                .line_height(px(15.))
+                .font_weight(gpui::FontWeight::SEMIBOLD)
+                .text_color(color)
+                .child(count.to_string()),
+        )
+        .into_any_element()
 }
 
 fn render_empty(headline: SharedString, detail: SharedString, cx: &App) -> AnyElement {
@@ -842,6 +912,8 @@ impl Render for MailList {
             .on_action(cx.listener(Self::select_previous))
             .on_action(cx.listener(Self::select_next_section))
             .on_action(cx.listener(Self::select_previous_section))
+            .on_action(cx.listener(Self::select_first_action))
+            .on_action(cx.listener(Self::select_last))
             .on_action(cx.listener(Self::open_selected))
             // A click in the list gives it the keyboard.
             .on_mouse_down(

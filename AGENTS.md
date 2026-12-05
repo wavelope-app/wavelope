@@ -53,11 +53,13 @@ phases.
   (`mail_list.rs`); `opened email N`, `showed list`, `showed tab MAILBOX`, `showed search`,
   `showed settings`, `copied sender address A`, `power through: email N (I of T)`, `power
   through: stopped`, `power through: done with approved senders, N from new senders`, `power
-  through: done`, `flew email N to MAILBOX`, `flew email N back from MAILBOX` (`root.rs`);
+  through: done`, `flew email N to MAILBOX`, `flew email N back from MAILBOX`, `opened the
+  more menu`, `more menu: ROW`, `closed the menu`, `appearance: MODE` (`root.rs`);
   `archived email N`, `marked email N read`, `moved email N to spam`, `moved email N to
   trash`, `restored email N to MAILBOX`, `approved sender A`, `undid LABEL of email N`
   (`mail.rs`); `showed dates in full`, `showed dates as time ago`, `showed thread of email N: K
-  messages`, `showed email N in its thread` (`email_view.rs`); `opened
+  messages`, `showed email N in its thread` (the current message of a thread changed),
+  `marking email N as read`, `email N seen after 3 s` (`email_view.rs`); `opened
   email N in a new window`, `closed the window of email N` (`email_window.rs`); `opened
   compose window (KIND)`, `compose language: CODE`, `saved draft N`, `discarded draft N`,
   `sent email N` (`compose.rs`); `left a spellchecked field: N misspelled` (`text_field.rs`);
@@ -69,7 +71,9 @@ phases.
   unread, how many each mailbox holds (the archive has more than two pages of `PAGE`), and its
   threads (the contract follows the proposal and the reply to it). Change them together.
 - The tabs and their digits: `Mailbox::TABS` (Inbox, Sent, News, Archive, Spam) are `1`–`5`,
-  Drafts and Trash (in the ⋮ menu) `6` and `7`, in `Mailbox::ALL`'s order. The e2e script
+  Drafts and Trash (in the ⋮ menu) `6` and `7`, in `Mailbox::ALL`'s order, which Tab and ⇧Tab
+  follow too. `0` opens the ⋮ menu (`MoreItem::GROUPS` are its rows, which the keys go through;
+  while it's open it has the keyboard, in the `MoreMenu` context). The e2e script
   presses them by key code and clicks the ⋮ menu's rows by position. The bindings match the
   digit characters; on a layout where the number row types letters (Slovak: + ľ š č…),
   `Root::number_row` reads the keys by position (`keys::number_row_digit`).
@@ -84,6 +88,13 @@ phases.
   (`CopySenderAddress`).
 - Mail from a sender who isn't approved never loads remote content. Attachments download only
   when opened.
+- A message is marked read only by being the current one in an `EmailView` for
+  `MARK_READ_AFTER` (3 s), in any window, powering through too; opening it doesn't. That isn't
+  an action to undo (`Mail::mark_seen`). Powering through, `m` is `MailAction::MarkRead`, which
+  never turns a message unread.
+- A thread shows every message in full, each a direct child of the scrolling column (so
+  `ScrollHandle::scroll_to_top_of_item` finds it). The buttons and the keys act on the current
+  one (`EmailView::id`).
 - Every change to a message goes through `Store::set_email_state` or `send_draft`, which also
   queue it in `pending_changes` for the sync. Undo (`mail::revert`) does the same. Moving to
   the Trash records `trashed_from`; Delete in the Trash puts the message back there.

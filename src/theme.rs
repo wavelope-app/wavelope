@@ -89,6 +89,8 @@ pub struct Theme {
     /// Spam, and anything else that warns.
     pub danger: Hsla,
     pub danger_background: Hsla,
+    /// Something done well: a message marked read after it's been open a while.
+    pub success: Hsla,
     /// The frame around the page (the toolbar, and down the window's sides): a gradient from
     /// lagoon cyan at the top to deep sea blue at the bottom (`frame`).
     pub frame_top: Hsla,
@@ -102,6 +104,9 @@ pub struct Theme {
     pub toolbar_field: Hsla,
     /// A toolbar button under the mouse.
     pub toolbar_hover: Hsla,
+    /// The open tab's pill, and its name on it: light on the frame's blue, or dark in the dark.
+    pub tab_pill: Hsla,
+    pub tab_pill_text: Hsla,
 }
 
 impl Global for Theme {}
@@ -133,6 +138,7 @@ impl Theme {
             new_sender_background: oklch(0.950, 0.050, 85.).into(),
             danger: oklch(0.560, 0.190, 25.).into(),
             danger_background: oklch(0.955, 0.025, 25.).into(),
+            success: oklch(0.560, 0.140, 150.).into(),
             frame_top: oklch(0.620, 0.120, 225.).into(),
             frame_bottom: oklch(0.420, 0.140, 258.).into(),
             toolbar: oklch(0.420, 0.140, 258.).into(),
@@ -140,6 +146,8 @@ impl Theme {
             toolbar_placeholder: oklch(0.970, 0.020, 230.).hsla().alpha(0.62),
             toolbar_field: oklch(1., 0., 0.).hsla().alpha(0.15),
             toolbar_hover: oklch(1., 0., 0.).hsla().alpha(0.14),
+            tab_pill: oklch(0.970, 0.020, 230.).into(),
+            tab_pill_text: oklch(0.420, 0.140, 258.).into(),
         }
     }
 
@@ -169,6 +177,7 @@ impl Theme {
             new_sender_background: oklch(0.300, 0.050, 75.).into(),
             danger: oklch(0.720, 0.170, 25.).into(),
             danger_background: oklch(0.290, 0.050, 25.).into(),
+            success: oklch(0.780, 0.140, 155.).into(),
             frame_top: oklch(0.434, 0.077, 225.).into(),
             frame_bottom: oklch(0.294, 0.090, 258.).into(),
             toolbar: oklch(0.294, 0.090, 258.).into(),
@@ -176,6 +185,9 @@ impl Theme {
             toolbar_placeholder: oklch(0.920, 0.020, 230.).hsla().alpha(0.55),
             toolbar_field: oklch(1., 0., 0.).hsla().alpha(0.10),
             toolbar_hover: oklch(1., 0., 0.).hsla().alpha(0.10),
+            // Nearly the page's own dark, a touch bluer: the open tab is a window onto it.
+            tab_pill: oklch(0.215, 0.030, 252.).into(),
+            tab_pill_text: oklch(0.920, 0.020, 230.).into(),
         }
     }
 

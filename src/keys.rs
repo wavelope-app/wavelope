@@ -34,6 +34,10 @@ actions!(
         ContinuePowerThrough,
         NextEmail,
         PreviousEmail,
+        NextThread,
+        PreviousThread,
+        FirstEmail,
+        LastEmail,
         ScrollDown,
         ScrollUp,
         GoBack,
@@ -48,6 +52,16 @@ actions!(
         ShowArchive,
         ShowSpam,
         ShowTrash,
+        NextTab,
+        PreviousTab,
+        ToggleMoreMenu,
+        MenuNext,
+        MenuPrevious,
+        MenuFirst,
+        MenuLast,
+        MenuNextGroup,
+        MenuPreviousGroup,
+        MenuConfirm,
         Quit,
         CloseWindow,
         Minimize,
@@ -61,6 +75,7 @@ pub fn bind_keys(cx: &mut App) {
     let any = Some("Mail");
     let reading = Some("EmailView && !TextField");
     let tabs = Some("MainWindow && !TextField");
+    let menu = Some("MoreMenu");
     cx.bind_keys([
         // ⌘ versions first: the first key bound to an action is the one a menu would show.
         KeyBinding::new("cmd-a", Archive, any),
@@ -89,8 +104,14 @@ pub fn bind_keys(cx: &mut App) {
         KeyBinding::new("p", PowerThrough, plain),
         // At the end of the approved senders' new mail: on with the new senders'.
         KeyBinding::new("enter", ContinuePowerThrough, Some("PowerDone")),
+        // Reading: j and k go from message to message of the thread, g and G to its first and
+        // last; h and l to the previous and next thread (in the list, or powering through).
         KeyBinding::new("j", NextEmail, reading),
         KeyBinding::new("k", PreviousEmail, reading),
+        KeyBinding::new("g", FirstEmail, reading),
+        KeyBinding::new("shift-g", LastEmail, reading),
+        KeyBinding::new("l", NextThread, reading),
+        KeyBinding::new("h", PreviousThread, reading),
         KeyBinding::new("space", ScrollDown, reading),
         KeyBinding::new("shift-space", ScrollUp, reading),
         KeyBinding::new("down", ScrollDown, reading),
@@ -124,6 +145,22 @@ pub fn bind_keys(cx: &mut App) {
         KeyBinding::new("5", ShowSpam, tabs),
         KeyBinding::new("6", ShowDrafts, tabs),
         KeyBinding::new("7", ShowTrash, tabs),
+        // Tab and ⇧Tab go from tab to tab, Drafts and Trash (in the ⋮ menu) included, around.
+        KeyBinding::new("tab", NextTab, tabs),
+        KeyBinding::new("shift-tab", PreviousTab, tabs),
+        // 0 opens the ⋮ menu; in it, the keys move as in a list.
+        KeyBinding::new("cmd-0", ToggleMoreMenu, Some("MainWindow")),
+        KeyBinding::new("0", ToggleMoreMenu, tabs),
+        KeyBinding::new("j", MenuNext, menu),
+        KeyBinding::new("down", MenuNext, menu),
+        KeyBinding::new("k", MenuPrevious, menu),
+        KeyBinding::new("up", MenuPrevious, menu),
+        KeyBinding::new("g", MenuFirst, menu),
+        KeyBinding::new("shift-g", MenuLast, menu),
+        KeyBinding::new("l", MenuNextGroup, menu),
+        KeyBinding::new("h", MenuPreviousGroup, menu),
+        KeyBinding::new("enter", MenuConfirm, menu),
+        KeyBinding::new("space", MenuConfirm, menu),
         KeyBinding::new("cmd-q", Quit, None),
         KeyBinding::new("cmd-w", CloseWindow, None),
         KeyBinding::new("cmd-m", Minimize, None),
@@ -132,7 +169,7 @@ pub fn bind_keys(cx: &mut App) {
 
 /// The digit a number-row key is, by position, plain or with ⌘ alone: the digit itself, or what
 /// the key in its place types on the current layout (Slovak types + ľ š č ť ž ý á í é there, so
-/// the bindings for "1"…"7" never match). `key_equivalents` maps US characters to what the
+/// the bindings for "0"…"7" never match). `key_equivalents` maps US characters to what the
 /// same keys type now (gpui's keyboard mapper).
 pub fn number_row_digit(
     keystroke: &Keystroke,
@@ -160,7 +197,7 @@ mod tests {
 
     #[test]
     fn the_number_row_goes_by_position_on_any_layout() {
-        let slovak = [('1', '+'), ('2', 'ľ'), ('5', 'ť'), ('7', 'ý'), ('@', '2')];
+        let slovak = [('1', '+'), ('2', 'ľ'), ('5', 'ť'), ('7', 'ý'), ('0', 'é'), ('@', '2')];
         let digit = |source, pairs: &[(char, char)]| {
             number_row_digit(&Keystroke::parse(source).unwrap(), pairs.iter().copied())
         };
@@ -168,6 +205,8 @@ mod tests {
         assert_eq!(digit("ľ", &slovak), Some(2));
         assert_eq!(digit("cmd-ť", &slovak), Some(5));
         assert_eq!(digit("ý", &slovak), Some(7));
+        // 0 opens the ⋮ menu.
+        assert_eq!(digit("é", &slovak), Some(0));
         // Letters, other layouts' keys, and other modifiers aren't tabs.
         assert_eq!(digit("a", &slovak), None);
         assert_eq!(digit("ľ", &[]), None);

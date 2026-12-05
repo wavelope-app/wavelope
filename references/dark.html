@@ -1,0 +1,833 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Mail: dark mode</title>
+<!--
+  Variations of the dark palette (Theme::dark in src/theme.rs) that are easier on the eyes. Light
+  mode stays as it is: the stage shows it only for reference.
+
+  Every colour is OKLCH, as in theme.rs. The app draws in Display P3, and so do Safari and Chrome
+  on a P3 display, so these look as they would in the app. The mock is in Albert Sans at the
+  app's sizes (mail_list.rs, email_view.rs, ui.rs, root.rs). It shows the list and a message side
+  by side; the app shows one at a time.
+
+  Contrast ratios are WCAG 2's, worked out here: OKLCH → OKLab → linear sRGB (clamped) →
+  relative luminance.
+-->
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Albert+Sans:wght@400;500;600;700&display=swap">
+<style>
+  /* The page around the mocks: neutral grey, so it doesn't tint what's judged. */
+  :root {
+    color-scheme: dark;
+    --bg: oklch(0.160 0 0);
+    --ink: oklch(0.880 0 0);
+    --muted: oklch(0.660 0 0);
+    --card: oklch(0.200 0 0);
+    --line: oklch(0.290 0 0);
+    --pick: oklch(0.720 0.140 240);
+    --warn: oklch(0.790 0.150 65);
+    --warn-bg: oklch(0.300 0.060 65);
+    font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", system-ui, sans-serif;
+  }
+  body.light-ui {
+    color-scheme: light;
+    --bg: oklch(0.965 0 0);
+    --ink: oklch(0.250 0 0);
+    --muted: oklch(0.500 0 0);
+    --card: oklch(0.995 0 0);
+    --line: oklch(0.890 0 0);
+    --pick: oklch(0.580 0.160 250);
+    --warn: oklch(0.520 0.150 50);
+    --warn-bg: oklch(0.950 0.050 75);
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--ink); }
+  header {
+    position: sticky; top: 0; z-index: 10;
+    display: flex; align-items: center; gap: 18px; flex-wrap: wrap;
+    padding: 14px 28px; background: color-mix(in oklab, var(--bg) 88%, transparent);
+    backdrop-filter: blur(12px); -webkit-backdrop-filter: blur(12px); border-bottom: 1px solid var(--line);
+  }
+  header h1 { margin: 0; font-size: 18px; font-weight: 650; }
+  header p { margin: 0; color: var(--muted); font-size: 13px; line-height: 1.45; flex: 1; min-width: 300px; }
+  code { font: 12px ui-monospace, "SF Mono", Menlo, monospace; }
+  .segmented { display: inline-flex; border: 1px solid var(--line); border-radius: 9px; overflow: hidden; }
+  .segmented button {
+    border: 0; background: transparent; color: var(--ink); font: inherit; font-size: 13px;
+    padding: 6px 12px; cursor: pointer;
+  }
+  .segmented button.on { background: var(--ink); color: var(--bg); }
+  main { padding: 24px 28px 80px; max-width: 2140px; margin: 0 auto; }
+  h2 { font-size: 15px; margin: 40px 0 4px; }
+  h2 + p { margin: 0 0 16px; color: var(--muted); font-size: 13px; max-width: 800px; line-height: 1.5; }
+
+  /* The big preview, and beside it (or under it) what it is. */
+  #stage { display: flex; flex-wrap: wrap; gap: 24px 32px; align-items: flex-start; }
+  #stage-window { flex: none; }
+  #stage.fit #stage-window { flex: 1 1 0; min-width: 560px; }
+  #stage-caption { margin: 10px 2px 0; color: var(--muted); font-size: 12.5px; min-height: 1.4em; }
+  #stage-caption b { color: var(--ink); font-weight: 600; }
+  #stage-info {
+    flex: 1 1 360px; min-width: 330px;
+    display: grid; grid-template-columns: repeat(auto-fit, minmax(330px, 1fr)); gap: 8px 32px; align-content: start;
+  }
+  #stage.fit #stage-info { flex: 0 0 420px; }
+  #stage-info h3 { margin: 4px 0 6px; font-size: 20px; display: flex; align-items: center; gap: 10px; }
+  #stage-info h4 { margin: 20px 0 8px; font-size: 13px; display: flex; align-items: center; gap: 10px; }
+  #stage-info p { color: var(--muted); font-size: 14px; line-height: 1.5; margin: 0 0 12px; }
+  #stage-info p.small { font-size: 12.5px; }
+  .tag {
+    font-size: 11px; font-weight: 600; letter-spacing: 0.02em; padding: 2px 7px; border-radius: 6px;
+    color: var(--pick); border: 1px solid color-mix(in oklab, var(--pick) 60%, transparent);
+  }
+  .button {
+    font: inherit; font-size: 12.5px; color: var(--ink); background: var(--card);
+    border: 1px solid var(--line); border-radius: 7px; padding: 4px 10px; cursor: pointer;
+    user-select: none; -webkit-user-select: none; touch-action: none;
+  }
+  .button:active, .button.on { background: var(--line); }
+  table.contrast { border-collapse: collapse; width: 100%; font-size: 13px; }
+  table.contrast td { padding: 5px 0; vertical-align: middle; border-top: 1px solid var(--line); }
+  table.contrast tr:first-child td { border-top: 0; }
+  table.contrast td:first-child { width: 46px; }
+  table.contrast td code { display: block; color: var(--muted); font-size: 11px; margin-top: 1px; }
+  table.contrast .aa {
+    display: inline-grid; place-items: center; width: 36px; height: 26px; border-radius: 6px;
+    font: 600 14px 'Albert Sans', system-ui, sans-serif; box-shadow: inset 0 0 0 1px oklch(0.5 0 0 / 0.25);
+  }
+  table.contrast .ratio { text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; font-weight: 600; padding-left: 10px; }
+  table.contrast .ratio small { font-weight: 400; color: var(--muted); }
+  table.contrast tr.low .ratio { color: var(--warn); }
+  table.contrast .ratio em { display: block; font-style: normal; font-weight: 500; font-size: 11px; }
+  table.contrast.extra { font-size: 12px; }
+  table.contrast.extra .aa { width: 32px; height: 22px; font-size: 12px; }
+  pre {
+    margin: 0; padding: 10px 12px; border-radius: 8px; background: var(--card);
+    border: 1px solid var(--line); font: 11px/1.5 ui-monospace, "SF Mono", Menlo, monospace;
+    white-space: pre; overflow-x: auto; color: var(--ink);
+  }
+
+  /* The grid of variants */
+  .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 520px), 1fr)); gap: 22px; }
+  .variant {
+    background: var(--card); border: 1px solid var(--line); border-radius: 14px; padding: 14px;
+    cursor: pointer; transition: border-color .15s, box-shadow .15s;
+  }
+  .variant:hover { box-shadow: 0 6px 24px oklch(0 0 0 / 0.25); }
+  .variant.on { border-color: var(--pick); box-shadow: 0 0 0 2px color-mix(in oklab, var(--pick) 40%, transparent); }
+  .variant h3 { margin: 12px 2px 3px; font-size: 14px; display: flex; align-items: center; gap: 8px; }
+  .variant p { margin: 0 2px; color: var(--muted); font-size: 12.5px; line-height: 1.45; }
+  .chips { display: flex; flex-wrap: wrap; gap: 5px; margin: 10px 2px 0; }
+  .chip {
+    font-size: 11.5px; padding: 2px 7px; border-radius: 6px; border: 1px solid var(--line);
+    color: var(--muted); font-variant-numeric: tabular-nums; white-space: nowrap;
+  }
+  .chip b { color: var(--ink); font-weight: 600; }
+  .chip.low { border-color: var(--warn); background: var(--warn-bg); }
+  .chip.low b { color: var(--warn); }
+  /* A thumbnail: the window at full size, zoomed to fit (see fit()). */
+  .thumb { overflow: hidden; border-radius: 8px; }
+
+  /* ---- A window of the app, at the app's sizes (px). Its colours come from the variables a
+     palette sets on it (see vars()). ---- */
+  .win {
+    width: 1400px; position: relative; overflow: hidden; border-radius: 12px;
+    display: flex; flex-direction: column;
+    background: linear-gradient(180deg in oklab, var(--frame-top), var(--frame-bottom));
+    color: var(--toolbar-text);
+    font-family: 'Albert Sans', system-ui, sans-serif; font-size: 14px;
+    box-shadow: 0 0 0 0.5px oklch(0 0 0 / 0.7), inset 0 0 0 0.5px oklch(1 0 0 / 0.12), 0 18px 50px oklch(0 0 0 / 0.35);
+  }
+  .win .bar {
+    position: relative; flex: none; height: 56px;
+    display: flex; align-items: center; justify-content: center;
+  }
+  .win .lights { position: absolute; left: 20px; top: 50%; transform: translateY(-50%); display: flex; gap: 8px; }
+  .win .lights i { width: 12px; height: 12px; border-radius: 50%; display: block; }
+  .win .lights i:nth-child(1) { background: oklch(0.694 0.196 26); }
+  .win .lights i:nth-child(2) { background: oklch(0.835 0.161 81); }
+  .win .lights i:nth-child(3) { background: oklch(0.728 0.217 145); }
+  .win .tabs { display: flex; gap: 4px; align-items: center; }
+  .win .tab {
+    height: 30px; padding: 0 12px; border-radius: 999px; white-space: nowrap;
+    display: inline-flex; align-items: center; gap: 6px; font-weight: 500; color: var(--toolbar-text);
+  }
+  .win .tab.open { background: var(--tab-pill); color: var(--tab-pill-text); }
+  .win .count {
+    min-width: 18px; height: 18px; padding: 0 5px; border-radius: 999px;
+    display: inline-flex; align-items: center; justify-content: center;
+    font-size: 11px; font-weight: 700; background: var(--toolbar-text); color: var(--toolbar);
+  }
+  .win .tab.open .count { background: var(--tab-pill-text); color: var(--tab-pill); }
+  .win .icons { position: absolute; right: 12px; top: 0; bottom: 0; display: flex; align-items: center; gap: 4px; }
+  .win .icons span { width: 34px; height: 32px; display: grid; place-items: center; }
+  .win .icons svg { width: 18px; height: 18px; }
+
+  .win .page {
+    margin: 0 8px; border-radius: 14px 14px 0 0; background: var(--background); color: var(--text);
+    padding: 40px 18px 44px 28px; display: flex; gap: 34px; align-items: flex-start;
+  }
+
+  /* The list (mail_list.rs: render_email, render_heading) */
+  .win .list { flex: none; width: 590px; }
+  .win .row { display: flex; gap: 10px; margin: 0 -16px; padding: 13px 16px; }
+  .win .dot { flex: none; width: 10px; padding-top: 9px; }
+  .win .dot i { display: block; width: 9px; height: 9px; border-radius: 50%; }
+  .win .row.selected .dot i { background: var(--accent); }
+  .win .row .main { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+  .win .row .top { display: flex; align-items: center; gap: 8px; min-width: 0; }
+  .win .row .subject {
+    flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+    font-size: 19px; line-height: 27px; font-weight: 700; color: var(--text);
+  }
+  .win .row .who {
+    flex: none; max-width: 300px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+    font-size: 15px;
+  }
+  .win .row .fill { flex: 1; }
+  .win .row .date { flex: none; font-size: 14px; }
+  .win .row .preview {
+    font-size: 17px; line-height: 25px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+  }
+  .win .row .who, .win .row .date, .win .row .preview, .win .row .stack { color: var(--secondary-text); }
+  .win .row.read .subject { font-weight: 500; color: var(--read-text); }
+  .win .row.read .who, .win .row.read .date, .win .row.read .preview, .win .row.read .stack { color: var(--read-secondary-text); }
+  .win .badge {
+    flex: none; padding: 1px 6px; border-radius: 5px; font-size: 11px; line-height: 16px; font-weight: 600;
+    color: var(--new-sender); background: var(--new-sender-background);
+  }
+  /* A thread: two boxes, one behind the other, the count on the front one. */
+  .win .stack { flex: none; position: relative; width: 22px; height: 20px; margin: 3px 3px 0 0; }
+  .win .stack i, .win .stack b {
+    position: absolute; inset: 0; border: 1px solid var(--border); border-radius: 5px; background: var(--background);
+  }
+  .win .stack i { transform: translate(3px, -3px); }
+  .win .stack b { display: grid; place-items: center; font-size: 12px; line-height: 1; font-weight: 600; }
+  .win .heading { padding: 36px 0 4px; font-size: 26px; line-height: 34px; font-weight: 700; color: var(--text); }
+
+  /* A message (email_view.rs: render_dateline, render_sheet, render_header; ui.rs: side_button) */
+  .win .message { flex: none; display: flex; gap: 18px; align-items: flex-start; }
+  .win .reading { width: 556px; }
+  .win .dateline {
+    height: 20px; margin-bottom: 10px; padding: 0 2px; display: flex; align-items: center; gap: 10px;
+    font-size: 14px; line-height: 20px; color: var(--secondary-text);
+  }
+  .win .dateline .seen { color: var(--success); font-weight: 500; }
+  .win .sheet {
+    background: var(--sheet); border-radius: 10px; padding: 34px 44px 44px;
+    box-shadow: var(--sheet-shadows); color: var(--text);
+  }
+  .win .sheet .subject { font-size: 25px; line-height: 32px; font-weight: 700; }
+  .win .sheet .from { display: flex; gap: 12px; margin-top: 14px; }
+  .win .avatar {
+    flex: none; width: 38px; height: 38px; margin-top: 2px; border-radius: 50%;
+    background: var(--selected-row); display: grid; place-items: center;
+    font-size: 17px; font-weight: 600; color: var(--secondary-text);
+  }
+  .win .who-block { display: flex; flex-direction: column; gap: 1px; min-width: 0; }
+  .win .name { font-size: 16px; line-height: 22px; font-weight: 600; }
+  .win .address { font-size: 14px; line-height: 20px; }
+  .win .recipients { font-size: 13px; line-height: 19px; color: var(--secondary-text); }
+  .win .rule { margin: 20px 0; height: 1px; background: var(--separator); }
+  .win .body { font-size: 18px; line-height: 28px; }
+  .win .body .gap { height: 28px; }
+  .win .body .muted { color: var(--secondary-text); }
+  .win .body .quote { position: relative; padding-left: 12px; color: var(--secondary-text); }
+  .win .body .quote::before { content: ""; position: absolute; left: 0; top: 0; bottom: 0; width: 2px; background: var(--border); }
+  .win .actions { flex: none; width: 140px; padding-top: 30px; display: flex; flex-direction: column; gap: 14px; }
+  .win .group { display: flex; flex-direction: column; gap: 2px; }
+  .win .side {
+    height: 34px; display: flex; align-items: center; gap: 10px; padding: 0 5px; border-radius: 8px;
+    font-size: 15px; color: var(--text); white-space: nowrap;
+  }
+  .win .side .key { flex: none; width: 34px; display: flex; justify-content: center; }
+  .win .side kbd {
+    min-width: 22px; height: 22px; padding: 0 5px; display: inline-flex; align-items: center; justify-content: center;
+    border-radius: 5px; border: 1px solid var(--border); background: var(--sheet);
+    font: 600 12px 'Albert Sans', system-ui, sans-serif; color: var(--secondary-text);
+  }
+</style>
+</head>
+<body>
+<header>
+  <h1>Dark mode</h1>
+  <p>Variations of the dark palette that are easier on the eyes. Light mode stays as it is. Click a variant to see it large, with its contrast ratios and the Rust for <code>theme.rs</code>. <b>←</b> and <b>→</b> step through them; hold <b>N</b> (or the button) to see Now in their place. The list and a message are side by side here; the app shows one at a time.</p>
+  <span class="segmented" id="mode">
+    <button data-mode="dark" class="on">Dark</button><button data-mode="light">Light, for reference</button>
+  </span>
+  <span class="segmented" id="size">
+    <button data-size="actual">Actual size</button><button data-size="fit">Fit</button>
+  </span>
+</header>
+<main>
+  <section id="stage">
+    <div id="stage-window"><div id="stage-win"></div><p id="stage-caption"></p></div>
+    <div id="stage-info"></div>
+  </section>
+
+  <h2>Variants</h2>
+  <p>The first is the app now. Each of the next five takes one direction; the last two put several together. The numbers are contrast ratios (WCAG 2): body text and secondary text on the sheet, a read message’s subject and preview on the page, the tabs on the frame, and the open tab. Under 4.5:1 is marked.</p>
+  <div class="grid" id="variants"></div>
+</main>
+
+<script>
+// The fields of Theme, in theme.rs's order (`mode` aside). success, tab_pill and tab_pill_text are
+// the new ones. A colour is [lightness, chroma, hue], with an alpha after it for the translucent ones.
+const FIELDS = [
+  'background', 'surface', 'sheet', 'sheet_shadow', 'text', 'secondary_text', 'read_text',
+  'read_secondary_text', 'placeholder', 'disabled', 'icon', 'separator', 'border', 'hover',
+  'selected_row', 'accent', 'accent_text', 'selection', 'misspelling', 'new_sender',
+  'new_sender_background', 'danger', 'danger_background', 'success', 'frame_top', 'frame_bottom',
+  'toolbar', 'toolbar_text', 'toolbar_placeholder', 'toolbar_field', 'toolbar_hover', 'tab_pill',
+  'tab_pill_text',
+];
+
+const VARIANTS = [
+  { id: 'now', name: 'Now',
+    note: 'The app as it is: near-white text on a near-black blue-grey under a bright lagoon frame; a read message’s preview falls under 4.5:1.',
+    c: {
+      background: [0.205, 0.012, 250], surface: [0.255, 0.014, 250], sheet: [0.240, 0.013, 250],
+      sheet_shadow: [0, 0, 0, 0.45],
+      text: [0.900, 0.010, 240], secondary_text: [0.680, 0.015, 245],
+      read_text: [0.740, 0.012, 242], read_secondary_text: [0.580, 0.013, 246],
+      placeholder: [0.500, 0.012, 245], disabled: [0.450, 0.010, 245], icon: [0.660, 0.015, 245],
+      separator: [0.280, 0.012, 250], border: [0.340, 0.012, 250], hover: [0.255, 0.014, 250],
+      selected_row: [0.290, 0.035, 250],
+      accent: [0.720, 0.140, 240], accent_text: [0.200, 0.030, 250], selection: [0.720, 0.140, 240, 0.25],
+      misspelling: [0.716, 0.227, 21],
+      new_sender: [0.800, 0.130, 80], new_sender_background: [0.300, 0.050, 75],
+      danger: [0.720, 0.170, 25], danger_background: [0.290, 0.050, 25],
+      success: [0.780, 0.140, 155],
+      frame_top: [0.434, 0.077, 225], frame_bottom: [0.294, 0.090, 258], toolbar: [0.294, 0.090, 258],
+      toolbar_text: [0.920, 0.020, 230], toolbar_placeholder: [0.920, 0.020, 230, 0.55],
+      toolbar_field: [1, 0, 0, 0.10], toolbar_hover: [1, 0, 0, 0.10],
+      tab_pill: [0.215, 0.030, 252], tab_pill_text: [0.920, 0.020, 230],
+    } },
+  { id: 'soft-ink', name: 'Soft ink',
+    note: 'Only the text changes: down from near-white to a soft grey, so letters glow less against the dark, with the read preview raised to pass 4.5:1.',
+    c: {
+      background: [0.205, 0.012, 250], surface: [0.255, 0.014, 250], sheet: [0.240, 0.013, 250],
+      sheet_shadow: [0, 0, 0, 0.45],
+      text: [0.855, 0.010, 240], secondary_text: [0.700, 0.014, 245],
+      read_text: [0.745, 0.012, 242], read_secondary_text: [0.605, 0.013, 246],
+      placeholder: [0.520, 0.012, 245], disabled: [0.450, 0.010, 245], icon: [0.650, 0.014, 245],
+      separator: [0.280, 0.012, 250], border: [0.340, 0.012, 250], hover: [0.255, 0.014, 250],
+      selected_row: [0.290, 0.035, 250],
+      accent: [0.710, 0.130, 240], accent_text: [0.200, 0.030, 250], selection: [0.710, 0.130, 240, 0.25],
+      misspelling: [0.700, 0.200, 21],
+      new_sender: [0.780, 0.120, 80], new_sender_background: [0.300, 0.050, 75],
+      danger: [0.710, 0.160, 25], danger_background: [0.290, 0.050, 25],
+      success: [0.760, 0.130, 155],
+      frame_top: [0.434, 0.077, 225], frame_bottom: [0.294, 0.090, 258], toolbar: [0.294, 0.090, 258],
+      toolbar_text: [0.890, 0.018, 230], toolbar_placeholder: [0.890, 0.018, 230, 0.55],
+      toolbar_field: [1, 0, 0, 0.10], toolbar_hover: [1, 0, 0, 0.10],
+      tab_pill: [0.215, 0.030, 252], tab_pill_text: [0.890, 0.018, 230],
+    } },
+  { id: 'lifted', name: 'Lifted',
+    note: 'No near-black: the page, the sheet and the frame a step lighter and the text a step softer, for the calmest contrast here, as GitHub’s dimmed theme does.',
+    c: {
+      background: [0.265, 0.011, 250], surface: [0.315, 0.012, 250], sheet: [0.300, 0.012, 250],
+      sheet_shadow: [0, 0, 0, 0.50],
+      text: [0.860, 0.009, 240], secondary_text: [0.740, 0.013, 245],
+      read_text: [0.755, 0.011, 242], read_secondary_text: [0.648, 0.012, 246],
+      placeholder: [0.570, 0.012, 245], disabled: [0.510, 0.010, 245], icon: [0.710, 0.013, 245],
+      separator: [0.345, 0.011, 250], border: [0.405, 0.011, 250], hover: [0.315, 0.012, 250],
+      selected_row: [0.355, 0.035, 250],
+      accent: [0.740, 0.130, 240], accent_text: [0.230, 0.030, 250], selection: [0.740, 0.130, 240, 0.25],
+      misspelling: [0.730, 0.200, 21],
+      new_sender: [0.810, 0.120, 80], new_sender_background: [0.360, 0.050, 75],
+      danger: [0.740, 0.160, 25], danger_background: [0.350, 0.050, 25],
+      success: [0.790, 0.130, 155],
+      frame_top: [0.440, 0.072, 225], frame_bottom: [0.320, 0.082, 258], toolbar: [0.320, 0.082, 258],
+      toolbar_text: [0.920, 0.020, 230], toolbar_placeholder: [0.920, 0.020, 230, 0.55],
+      toolbar_field: [1, 0, 0, 0.10], toolbar_hover: [1, 0, 0, 0.10],
+      tab_pill: [0.270, 0.026, 252], tab_pill_text: [0.920, 0.020, 230],
+    } },
+  { id: 'dim-paper', name: 'Dim paper',
+    note: 'The page stays dark and the sheet is clearly lighter, like paper under a dim lamp, so the message stands apart from everything around it.',
+    c: {
+      background: [0.195, 0.010, 250], surface: [0.290, 0.012, 250], sheet: [0.285, 0.010, 250],
+      sheet_shadow: [0, 0, 0, 0.60],
+      text: [0.870, 0.008, 240], secondary_text: [0.715, 0.012, 245],
+      read_text: [0.760, 0.011, 242], read_secondary_text: [0.610, 0.012, 246],
+      placeholder: [0.540, 0.012, 245], disabled: [0.470, 0.010, 245], icon: [0.680, 0.014, 245],
+      separator: [0.340, 0.010, 250], border: [0.370, 0.011, 250], hover: [0.265, 0.012, 250],
+      selected_row: [0.345, 0.035, 250],
+      accent: [0.720, 0.135, 240], accent_text: [0.200, 0.030, 250], selection: [0.720, 0.135, 240, 0.25],
+      misspelling: [0.716, 0.210, 21],
+      new_sender: [0.800, 0.125, 80], new_sender_background: [0.320, 0.050, 75],
+      danger: [0.720, 0.165, 25], danger_background: [0.310, 0.050, 25],
+      success: [0.780, 0.135, 155],
+      frame_top: [0.434, 0.077, 225], frame_bottom: [0.294, 0.090, 258], toolbar: [0.294, 0.090, 258],
+      toolbar_text: [0.920, 0.020, 230], toolbar_placeholder: [0.920, 0.020, 230, 0.55],
+      toolbar_field: [1, 0, 0, 0.10], toolbar_hover: [1, 0, 0, 0.10],
+      tab_pill: [0.205, 0.028, 252], tab_pill_text: [0.920, 0.020, 230],
+    } },
+  { id: 'graphite', name: 'Warm graphite',
+    note: 'A neutral grey with a trace of warmth in place of the blue-grey, so the page reads less like a screen and the blue stays in the frame.',
+    c: {
+      background: [0.215, 0.005, 70], surface: [0.265, 0.006, 70], sheet: [0.250, 0.006, 70],
+      sheet_shadow: [0, 0, 0, 0.45],
+      text: [0.880, 0.010, 85], secondary_text: [0.705, 0.011, 75],
+      read_text: [0.765, 0.009, 80], read_secondary_text: [0.615, 0.010, 75],
+      placeholder: [0.530, 0.009, 75], disabled: [0.460, 0.008, 75], icon: [0.680, 0.010, 75],
+      separator: [0.295, 0.006, 70], border: [0.355, 0.007, 70], hover: [0.265, 0.006, 70],
+      selected_row: [0.310, 0.025, 245],
+      accent: [0.720, 0.130, 240], accent_text: [0.210, 0.030, 250], selection: [0.720, 0.130, 240, 0.25],
+      misspelling: [0.716, 0.210, 21],
+      new_sender: [0.800, 0.125, 80], new_sender_background: [0.310, 0.050, 75],
+      danger: [0.720, 0.165, 25], danger_background: [0.300, 0.050, 25],
+      success: [0.780, 0.135, 155],
+      frame_top: [0.420, 0.070, 225], frame_bottom: [0.290, 0.080, 258], toolbar: [0.290, 0.080, 258],
+      toolbar_text: [0.910, 0.018, 230], toolbar_placeholder: [0.910, 0.018, 230, 0.55],
+      toolbar_field: [1, 0, 0, 0.10], toolbar_hover: [1, 0, 0, 0.10],
+      tab_pill: [0.225, 0.009, 70], tab_pill_text: [0.910, 0.018, 230],
+    } },
+  { id: 'quiet', name: 'Quiet',
+    note: 'The same lightness with much less colour: near-grey neutrals, softer accents and badges, and a slate frame that no longer glows.',
+    c: {
+      background: [0.205, 0.004, 250], surface: [0.255, 0.005, 250], sheet: [0.240, 0.005, 250],
+      sheet_shadow: [0, 0, 0, 0.45],
+      text: [0.885, 0.004, 240], secondary_text: [0.700, 0.006, 245],
+      read_text: [0.750, 0.005, 242], read_secondary_text: [0.605, 0.005, 246],
+      placeholder: [0.510, 0.005, 245], disabled: [0.450, 0.004, 245], icon: [0.660, 0.006, 245],
+      separator: [0.280, 0.004, 250], border: [0.340, 0.005, 250], hover: [0.255, 0.005, 250],
+      selected_row: [0.290, 0.020, 250],
+      accent: [0.700, 0.100, 240], accent_text: [0.200, 0.020, 250], selection: [0.700, 0.100, 240, 0.25],
+      misspelling: [0.700, 0.160, 21],
+      new_sender: [0.780, 0.090, 80], new_sender_background: [0.290, 0.030, 75],
+      danger: [0.700, 0.120, 25], danger_background: [0.280, 0.035, 25],
+      success: [0.760, 0.100, 155],
+      frame_top: [0.390, 0.045, 225], frame_bottom: [0.280, 0.050, 258], toolbar: [0.280, 0.050, 258],
+      toolbar_text: [0.900, 0.010, 230], toolbar_placeholder: [0.900, 0.010, 230, 0.55],
+      toolbar_field: [1, 0, 0, 0.10], toolbar_hover: [1, 0, 0, 0.10],
+      tab_pill: [0.210, 0.015, 252], tab_pill_text: [0.900, 0.010, 230],
+    } },
+  { id: 'evening', name: 'Evening', pick: true,
+    note: 'Lifted a little, softer text, a cool near-grey and a dimmer frame together, with read and unread still clearly apart: the one I’d pick.',
+    c: {
+      background: [0.235, 0.008, 250], surface: [0.285, 0.009, 250], sheet: [0.270, 0.009, 250],
+      sheet_shadow: [0, 0, 0, 0.50],
+      text: [0.865, 0.008, 240], secondary_text: [0.720, 0.011, 245],
+      read_text: [0.755, 0.009, 242], read_secondary_text: [0.625, 0.010, 246],
+      placeholder: [0.545, 0.010, 245], disabled: [0.480, 0.008, 245], icon: [0.690, 0.011, 245],
+      separator: [0.315, 0.008, 250], border: [0.375, 0.009, 250], hover: [0.285, 0.009, 250],
+      selected_row: [0.325, 0.030, 250],
+      accent: [0.720, 0.120, 240], accent_text: [0.220, 0.025, 250], selection: [0.720, 0.120, 240, 0.25],
+      misspelling: [0.710, 0.190, 21],
+      new_sender: [0.790, 0.110, 80], new_sender_background: [0.330, 0.045, 75],
+      danger: [0.715, 0.145, 25], danger_background: [0.320, 0.045, 25],
+      success: [0.770, 0.120, 155],
+      frame_top: [0.395, 0.060, 226], frame_bottom: [0.285, 0.070, 258], toolbar: [0.285, 0.070, 258],
+      toolbar_text: [0.890, 0.016, 230], toolbar_placeholder: [0.890, 0.016, 230, 0.55],
+      toolbar_field: [1, 0, 0, 0.10], toolbar_hover: [1, 0, 0, 0.10],
+      tab_pill: [0.240, 0.022, 252], tab_pill_text: [0.890, 0.016, 230],
+    } },
+  { id: 'lamplight', name: 'Lamplight',
+    note: 'Warm graphite with the sheet as dim, warm paper, softer text and a quieter frame: the cosiest, for reading late.',
+    c: {
+      background: [0.210, 0.006, 65], surface: [0.290, 0.008, 70], sheet: [0.280, 0.008, 75],
+      sheet_shadow: [0, 0, 0, 0.55],
+      text: [0.865, 0.012, 85], secondary_text: [0.715, 0.013, 75],
+      read_text: [0.755, 0.011, 80], read_secondary_text: [0.615, 0.011, 72],
+      placeholder: [0.540, 0.010, 72], disabled: [0.470, 0.008, 72], icon: [0.690, 0.012, 75],
+      separator: [0.330, 0.008, 75], border: [0.370, 0.008, 72], hover: [0.255, 0.007, 68],
+      selected_row: [0.340, 0.025, 245],
+      accent: [0.720, 0.115, 240], accent_text: [0.210, 0.025, 250], selection: [0.720, 0.115, 240, 0.25],
+      misspelling: [0.710, 0.190, 21],
+      new_sender: [0.800, 0.115, 80], new_sender_background: [0.330, 0.050, 75],
+      danger: [0.720, 0.150, 25], danger_background: [0.320, 0.045, 25],
+      success: [0.775, 0.120, 155],
+      frame_top: [0.390, 0.055, 228], frame_bottom: [0.275, 0.065, 258], toolbar: [0.275, 0.065, 258],
+      toolbar_text: [0.885, 0.016, 230], toolbar_placeholder: [0.885, 0.016, 230, 0.55],
+      toolbar_field: [1, 0, 0, 0.10], toolbar_hover: [1, 0, 0, 0.10],
+      tab_pill: [0.220, 0.009, 65], tab_pill_text: [0.885, 0.016, 230],
+    } },
+];
+
+// Light mode as it is (Theme::light), for reference.
+const LIGHT = {
+  background: [0.984, 0.005, 240], surface: [0.996, 0.003, 240], sheet: [1, 0, 0],
+  sheet_shadow: [0.300, 0.050, 255, 0.10],
+  text: [0.250, 0.020, 255], secondary_text: [0.520, 0.020, 250],
+  read_text: [0.450, 0.018, 252], read_secondary_text: [0.620, 0.016, 248],
+  placeholder: [0.700, 0.015, 245], disabled: [0.760, 0.012, 245], icon: [0.560, 0.022, 250],
+  separator: [0.925, 0.008, 240], border: [0.880, 0.010, 240], hover: [0.950, 0.010, 240],
+  selected_row: [0.935, 0.030, 240],
+  accent: [0.580, 0.160, 250], accent_text: [1, 0, 0], selection: [0.580, 0.160, 250, 0.20],
+  misspelling: [0.641, 0.229, 23],
+  new_sender: [0.560, 0.130, 65], new_sender_background: [0.950, 0.050, 85],
+  danger: [0.560, 0.190, 25], danger_background: [0.955, 0.025, 25],
+  success: [0.560, 0.140, 150],
+  frame_top: [0.620, 0.120, 225], frame_bottom: [0.420, 0.140, 258], toolbar: [0.420, 0.140, 258],
+  toolbar_text: [0.970, 0.020, 230], toolbar_placeholder: [0.970, 0.020, 230, 0.62],
+  toolbar_field: [1, 0, 0, 0.15], toolbar_hover: [1, 0, 0, 0.14],
+  tab_pill: [0.970, 0.020, 230], tab_pill_text: [0.420, 0.140, 258],
+};
+
+// Every palette must have every field, and nothing else.
+for (const [name, palette] of [...VARIANTS.map(v => [v.id, v.c]), ['light', LIGHT]]) {
+  const missing = FIELDS.filter(f => !Array.isArray(palette[f]));
+  const extra = Object.keys(palette).filter(f => !FIELDS.includes(f));
+  if (missing.length || extra.length) {
+    console.error(`${name}: missing [${missing.join(', ')}], unknown [${extra.join(', ')}]`);
+  }
+}
+
+// ---- Contrast: WCAG 2, from OKLCH via OKLab and linear sRGB (clamped to its gamut). ----
+function linearSrgb([l, c, h]) {
+  const r = h * Math.PI / 180, a = c * Math.cos(r), b = c * Math.sin(r);
+  const L = (l + 0.3963377774 * a + 0.2158037573 * b) ** 3;
+  const M = (l - 0.1055613458 * a - 0.0638541728 * b) ** 3;
+  const S = (l - 0.0894841775 * a - 1.2914855480 * b) ** 3;
+  return [
+    4.0767416621 * L - 3.3077115913 * M + 0.2309699292 * S,
+    -1.2684380046 * L + 2.6097574011 * M - 0.3413193965 * S,
+    -0.0041960863 * L - 0.7034186147 * M + 1.7076147010 * S,
+  ].map(v => Math.min(1, Math.max(0, v)));
+}
+function luminance(color) {
+  const [r, g, b] = linearSrgb(color);
+  return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+}
+function contrast(fg, bg) {
+  const a = luminance(fg), b = luminance(bg);
+  return (Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05);
+}
+
+// The pairs that matter most (on the cards and first on the stage), then the others.
+const KEY_PAIRS = [
+  { fg: 'text', bg: 'sheet', label: 'Body text on the sheet', short: 'Body' },
+  { fg: 'secondary_text', bg: 'sheet', label: 'Secondary text on the sheet (To, quotes, signature)', short: 'Secondary' },
+  { fg: 'read_text', bg: 'background', label: 'Read subject on the page', short: 'Read' },
+  { fg: 'read_secondary_text', bg: 'background', label: 'Read preview, sender and date on the page', short: 'Read preview' },
+  { fg: 'toolbar_text', bg: 'frame_top', label: 'Tabs on the frame, at its top', short: 'Tabs' },
+  { fg: 'tab_pill_text', bg: 'tab_pill', label: 'The open tab', short: 'Open tab' },
+];
+const MORE_PAIRS = [
+  { fg: 'text', bg: 'background', label: 'Unread subject on the page' },
+  { fg: 'secondary_text', bg: 'background', label: 'Unread preview on the page' },
+  { fg: 'success', bg: 'background', label: '“✓ Seen” on the page' },
+  { fg: 'new_sender', bg: 'new_sender_background', label: 'New sender badge' },
+  { fg: 'danger', bg: 'danger_background', label: 'Spam badge' },
+];
+const MIN_CONTRAST = 4.5;
+
+// ---- Colours as CSS and as Rust ----
+const css = ([l, c, h, a]) => `oklch(${l} ${c} ${h}${a === undefined ? '' : ` / ${+a.toFixed(4)}`})`;
+const withAlpha = ([l, c, h, a = 1], factor) => [l, c, h, a * factor];
+
+// The sheet's shadow, as theme::sheet_shadow layers it: alpha factor, y, blur, spread.
+const SHADOW_LAYERS = [[0.55, 0, 0, 0.5], [0.6, 1, 3, 0], [0.5, 8, 24, -4], [0.35, 24, 48, -12]];
+const sheetShadows = (p) => SHADOW_LAYERS
+  .map(([alpha, y, blur, spread]) => `0 ${y}px ${blur}px ${spread}px ${css(withAlpha(p.sheet_shadow, alpha))}`)
+  .join(', ');
+
+// As theme.rs writes them: `0.205`, `250.`, `1.`, and `.hsla().alpha(0.45)` for alpha.
+const rustNumber = (x) => Number.isInteger(x) ? `${x}.` : x.toFixed(3);
+function rustColor([l, c, h, a]) {
+  const base = `oklch(${rustNumber(l)}, ${rustNumber(c)}, ${Math.round(h)}.)`;
+  return a === undefined ? `${base}.into()` : `${base}.hsla().alpha(${a.toFixed(2)})`;
+}
+// The comments theme.rs has in fn dark, above their fields.
+function rustComment(field, p) {
+  if (field !== 'tab_pill') return '';
+  const bluer = p.tab_pill[2] > 200 && p.tab_pill[1] > p.background[1];
+  return `            // Nearly the page's own dark${bluer ? ', a touch bluer' : ''}: the open tab is a window onto it.\n`;
+}
+function rust(palette) {
+  const fields = FIELDS.map(f => `${rustComment(f, palette)}            ${f}: ${rustColor(palette[f])},`).join('\n');
+  return `    fn dark(mode: ThemeMode) -> Self {\n        Self {\n            mode,\n${fields}\n        }\n    }`;
+}
+
+// ---- The page ----
+const WIN_WIDTH = 1400;
+
+const ICONS = `
+  <span><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m21 21-4.34-4.34"/><circle cx="11" cy="11" r="8"/></svg></span>
+  <span><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3H5a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"/><path d="M18.375 2.625a1 1 0 0 1 3 3l-9.013 9.014a2 2 0 0 1-.853.505l-2.873.84a.5.5 0 0 1-.62-.62l.84-2.873a2 2 0 0 1 .506-.852z"/></svg></span>
+  <span><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="1"/><circle cx="12" cy="5" r="1"/><circle cx="12" cy="19" r="1"/></svg></span>`;
+
+// The inbox: approved senders, then the new senders under their heading.
+const ROWS = [
+  { subject: 'Contract for the redesign', from: 'maria@acme-design.com', date: '10:42', thread: 3, selected: true,
+    preview: 'Here’s the contract, with the two changes we agreed on Tuesday: payment in three parts, and the pricing page first.' },
+  { subject: 'Homepage wireframes, round two', from: 'jonas@acme-design.com', date: '09:15',
+    preview: 'I moved the pricing table above the fold and made the hero simpler. Have a look before Thursday’s call?' },
+  { subject: 'Kick-off call on Thursday', from: 'maria@acme-design.com', date: 'Yesterday', read: true,
+    preview: 'Thursday at 10 works for us. I’ll send an invite with the video link and a short agenda.' },
+  { subject: 'Your invoice for November', from: 'billing@example.com', date: 'Wed', read: true,
+    preview: 'Thanks for your payment. The receipt for invoice 2026-118 is attached as a PDF.' },
+];
+const NEW_SENDER_ROWS = [
+  { subject: 'Photos for your new site', from: 'anna@lumen.example', date: 'Tue', newSender: true,
+    preview: 'Maria at Acme Design gave me your address. I take product and team photos, and could do yours in January.' },
+];
+
+function rowHtml(r) {
+  return `
+    <div class="row${r.read ? ' read' : ''}${r.selected ? ' selected' : ''}">
+      <div class="dot"><i></i></div>
+      <div class="main">
+        <div class="top">
+          <span class="subject">${r.subject}</span>
+          <span class="who">&lt;${r.from}&gt;</span>
+          <span class="fill"></span>
+          ${r.newSender ? '<span class="badge">New sender</span>' : ''}
+          ${r.thread ? `<span class="stack"><i></i><b>${r.thread}</b></span>` : ''}
+          <span class="date">${r.date}</span>
+        </div>
+        <div class="preview">${r.preview}</div>
+      </div>
+    </div>`;
+}
+
+const side = (key, label) => `<div class="side"><span class="key"><kbd>${key}</kbd></span>${label}</div>`;
+
+const MESSAGE = `
+  <div class="reading">
+    <div class="dateline"><span>3 hours ago</span><span class="seen">✓ Seen</span></div>
+    <div class="sheet">
+      <div class="subject">Contract for the redesign</div>
+      <div class="from">
+        <div class="avatar">M</div>
+        <div class="who-block">
+          <div class="name">Maria Chen</div>
+          <div class="address">maria@acme-design.com</div>
+          <div class="recipients">To me@example.com</div>
+        </div>
+      </div>
+      <div class="rule"></div>
+      <div class="body">
+        <div>Hi,</div>
+        <div class="gap"></div>
+        <div>Here’s the contract for the website redesign, with the two changes we agreed on Tuesday: payment in three parts, and the pricing page in the first phase.</div>
+        <div class="gap"></div>
+        <div class="quote">&gt; Could the pricing page come first? It’s the one our customers ask about most.</div>
+        <div class="gap"></div>
+        <div>Yes, that works. Sign by Friday and we start on the 14th, with the first designs before the holidays.</div>
+        <div class="gap"></div>
+        <div class="muted">--&nbsp;</div>
+        <div class="muted">Maria Chen · Acme Design</div>
+      </div>
+    </div>
+  </div>
+  <div class="actions">
+    <div class="group">${side('A', 'Archive')}${side('M', 'Mark read')}${side('S', 'Spam')}${side('D', 'Delete')}</div>
+    <div class="group">${side('R', 'Reply')}${side('F', 'Forward')}</div>
+  </div>`;
+
+function vars(p) {
+  return FIELDS.map(f => `--${f.replace(/_/g, '-')}: ${css(p[f])}`).join('; ') + `; --sheet-shadows: ${sheetShadows(p)}`;
+}
+
+function windowHtml(p) {
+  return `
+  <div class="win" style="${vars(p)}">
+    <div class="bar">
+      <div class="lights"><i></i><i></i><i></i></div>
+      <div class="tabs">
+        <span class="tab open">Inbox <span class="count">3</span></span>
+        <span class="tab">Sent</span><span class="tab">News</span><span class="tab">Archive</span><span class="tab">Spam</span>
+      </div>
+      <div class="icons">${ICONS}</div>
+    </div>
+    <div class="page">
+      <div class="list">
+        ${ROWS.map(rowHtml).join('')}
+        <div class="heading">New senders</div>
+        ${NEW_SENDER_ROWS.map(rowHtml).join('')}
+      </div>
+      <div class="message">${MESSAGE}</div>
+    </div>
+  </div>`;
+}
+
+let selected = 'now';
+let mode = 'dark';
+let size = window.innerWidth >= WIN_WIDTH + 56 ? 'actual' : 'fit';
+let comparing = false;
+
+const variant = (id) => VARIANTS.find(v => v.id === id);
+const fromHash = () => {
+  const id = decodeURIComponent(location.hash.slice(1));
+  return variant(id) ? id : null;
+};
+const escapeHtml = (s) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+
+function contrastRows(palette, pairs) {
+  return pairs.map(({ fg, bg, label }) => {
+    const ratio = contrast(palette[fg], palette[bg]);
+    const low = ratio < MIN_CONTRAST;
+    return `
+      <tr class="${low ? 'low' : ''}">
+        <td><span class="aa" style="color: ${css(palette[fg])}; background: ${css(palette[bg])}">Aa</span></td>
+        <td>${label}<code>${fg} / ${bg}</code></td>
+        <td class="ratio">${ratio.toFixed(2)}<small>:1</small>${low ? '<em>under 4.5</em>' : ''}</td>
+      </tr>`;
+  }).join('');
+}
+
+// How far a read message's text is from an unread one's, in lightness (dimmer in dark mode,
+// lighter in light mode).
+function steps(p) {
+  const subject = Math.abs(p.text[0] - p.read_text[0]).toFixed(3);
+  const preview = Math.abs(p.secondary_text[0] - p.read_secondary_text[0]).toFixed(3);
+  return { subject, preview };
+}
+
+function renderStageWindow() {
+  const v = variant(selected);
+  const shown = mode === 'light' ? LIGHT : (comparing ? variant('now').c : v.c);
+  document.getElementById('stage-win').innerHTML = windowHtml(shown);
+  fit();
+}
+
+function renderStage() {
+  const v = variant(selected);
+  renderStageWindow();
+  const palette = mode === 'light' ? LIGHT : v.c;
+  const s = steps(palette), now = steps(variant('now').c);
+  const about = mode === 'light'
+    ? `<h3>Light mode, as it is</h3>
+       <p>For reference: light mode isn’t changing. The Rust is ${v.name}’s dark palette.</p>`
+    : `<h3>${v.name}${v.pick ? '<span class="tag">My pick</span>' : ''}</h3>
+       <p>${v.note}</p>
+       ${v.id === 'now' ? '' : '<button class="button" id="compare">Hold to see Now</button>'}`;
+  document.getElementById('stage-info').innerHTML = `
+    <div>
+      ${about}
+      <h4>Contrast</h4>
+      <table class="contrast">${contrastRows(palette, KEY_PAIRS)}</table>
+      <h4>And</h4>
+      <table class="contrast extra">${contrastRows(palette, MORE_PAIRS)}</table>
+      <p class="small" style="margin-top: 12px">From unread to read, a row’s text moves ${s.subject} in lightness for the subject (which also goes from bold to medium) and ${s.preview} for the preview, sender and date${mode === 'dark' && v.id !== 'now' ? `; now it’s ${now.subject} and ${now.preview}` : ''}.</p>
+    </div>
+    <div>
+      <h4>Rust for src/theme.rs <button class="button" id="copy">Copy</button></h4>
+      <p class="small">The whole <code>fn dark</code>, every field in the struct’s order, to replace the one there.</p>
+      <pre id="rust">${escapeHtml(rust(v.c))}</pre>
+    </div>`;
+}
+
+function chips(p) {
+  return KEY_PAIRS.map(({ fg, bg, short }) => {
+    const ratio = contrast(p[fg], p[bg]);
+    // Rounded down, so a ratio just under 4.5 doesn't show as 4.5.
+    const shown = (Math.floor(ratio * 10) / 10).toFixed(1);
+    return `<span class="chip${ratio < MIN_CONTRAST ? ' low' : ''}" title="${fg} on ${bg}: ${ratio.toFixed(2)}:1">${short} <b>${shown}</b></span>`;
+  }).join('');
+}
+
+function renderGrid() {
+  document.getElementById('variants').innerHTML = VARIANTS.map(v => `
+    <div class="variant${v.id === selected ? ' on' : ''}" data-id="${v.id}">
+      <div class="thumb">${windowHtml(v.c)}</div>
+      <h3>${v.name}${v.pick ? '<span class="tag">My pick</span>' : ''}</h3>
+      <p>${v.note}</p>
+      <div class="chips">${chips(v.c)}</div>
+    </div>`).join('');
+}
+
+function render() {
+  document.body.classList.toggle('light-ui', mode === 'light');
+  document.getElementById('stage').classList.toggle('fit', size === 'fit');
+  document.querySelectorAll('#mode button').forEach(b => b.classList.toggle('on', b.dataset.mode === mode));
+  document.querySelectorAll('#size button').forEach(b => b.classList.toggle('on', b.dataset.size === size));
+  renderStage();
+  renderGrid();
+  fit();
+}
+
+// Zooms each thumbnail's full-size window to the width it has, and the stage's in Fit.
+function fit() {
+  document.querySelectorAll('.thumb').forEach(thumb => {
+    thumb.firstElementChild.style.zoom = thumb.clientWidth / WIN_WIDTH;
+  });
+  const holder = document.getElementById('stage-win');
+  const win = holder.firstElementChild;
+  if (!win) return;
+  const zoom = size === 'fit' ? Math.min(1, holder.clientWidth / WIN_WIDTH) : 1;
+  win.style.zoom = zoom;
+  const caption = mode === 'light'
+    ? 'Light mode, as it is.'
+    : comparing ? '<b>Now</b>, in place of ' + variant(selected).name + '.'
+    : variant(selected).name + '.';
+  document.getElementById('stage-caption').innerHTML =
+    `${caption} ${zoom === 1 ? 'Actual size.' : `Shown at ${Math.round(zoom * 100)}%.`}`;
+}
+window.addEventListener('resize', fit);
+
+function select(id, scroll) {
+  if (!variant(id)) return;
+  selected = id;
+  history.replaceState(null, '', `#${id}`);
+  render();
+  if (scroll) window.scrollTo({ top: 0, behavior: 'smooth' });
+}
+
+function compare(on) {
+  if (comparing === on || mode === 'light' || selected === 'now') return;
+  comparing = on;
+  document.getElementById('compare')?.classList.toggle('on', on);
+  renderStageWindow();
+}
+
+document.addEventListener('click', (e) => {
+  const card = e.target.closest('.variant');
+  if (card) { select(card.dataset.id, true); return; }
+  const m = e.target.closest('[data-mode]');
+  if (m) { mode = m.dataset.mode; comparing = false; render(); return; }
+  const s = e.target.closest('[data-size]');
+  if (s) { size = s.dataset.size; render(); return; }
+  if (e.target.closest('#copy')) copyRust(e.target.closest('#copy'));
+});
+
+document.addEventListener('pointerdown', (e) => { if (e.target.closest('#compare')) compare(true); });
+document.addEventListener('pointerup', () => compare(false));
+document.addEventListener('pointercancel', () => compare(false));
+window.addEventListener('blur', () => compare(false));
+
+document.addEventListener('keydown', (e) => {
+  if (e.metaKey || e.ctrlKey || e.altKey) return;
+  if (e.key === 'n' || e.key === 'N') { compare(true); return; }
+  if (e.key === 'ArrowRight' || e.key === 'ArrowLeft') {
+    const index = VARIANTS.findIndex(v => v.id === selected);
+    const step = e.key === 'ArrowRight' ? 1 : -1;
+    select(VARIANTS[(index + step + VARIANTS.length) % VARIANTS.length].id, false);
+    e.preventDefault();
+  }
+});
+document.addEventListener('keyup', (e) => { if (e.key === 'n' || e.key === 'N') compare(false); });
+
+async function copyRust(button) {
+  const text = rust(variant(selected).c);
+  try {
+    await navigator.clipboard.writeText(text);
+  } catch {
+    // Without the clipboard API (some browsers on file://), copy the selected text instead.
+    const range = document.createRange();
+    range.selectNodeContents(document.getElementById('rust'));
+    const selection = window.getSelection();
+    selection.removeAllRanges();
+    selection.addRange(range);
+    document.execCommand('copy');
+    selection.removeAllRanges();
+  }
+  button.textContent = 'Copied';
+  setTimeout(() => { button.textContent = 'Copy'; }, 1400);
+}
+
+window.addEventListener('hashchange', () => { const id = fromHash(); if (id && id !== selected) select(id, false); });
+
+selected = fromHash() ?? 'now';
+render();
+// The thumbnails' widths settle once the font is in.
+document.fonts?.ready.then(fit);
+</script>
+</body>
+</html>

@@ -4,36 +4,43 @@
 //! beside the sheet, on the right, each button led by its key. In the main window or a window of
 //! its own.
 //!
-//! A message in a thread shows with the others, oldest first, each on a sheet of its own, the
-//! others folded to a line of their text (a click opens one instead). A line joins them, from
-//! one date to the next, with a dot on it at each: the open message's in the accent color.
-//! Before a long thread's open message, all but the last two fold into one row.
+//! A message in a thread shows with the others, oldest first, each in full on a sheet of its
+//! own. A line joins them, with a dot on it at each one's date: the current message's (the one
+//! the keys and the buttons act on) in the accent color. j and k go from one to the next, g and
+//! G to the first and the last; a click on a sheet makes it the current one.
+//!
+//! An unread message is marked read once it's been the current one for a few seconds
+//! (`MARK_READ_AFTER`): beside its date, a ring fills up in green, "Marking as read", and then
+//! it says "Seen". Going elsewhere sooner leaves it unread.
 //!
 //! Mail from a sender who isn't approved never loads images or other remote content. (Phase 2
 //! shows the text part only, so nothing remote loads for anyone yet; the notice says what would.)
 
 use std::cell::{Cell, RefCell};
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
+use std::f32::consts::{PI, TAU};
 use std::ops::Range;
 use std::rc::Rc;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
+use anyhow::Result;
 use chrono::{DateTime, Local, Utc};
 use gpui::{
     AnyElement, App, AppContext, Bounds, ClickEvent, Context, Entity, FocusHandle, Focusable,
-    Global, Hsla, MouseButton, Pixels, ScrollHandle, SharedString, Task, Window, canvas, div,
-    point, prelude::*, px,
+    Global, Hsla, MouseButton, PathBuilder, Pixels, ScrollHandle, SharedString, Task, Window,
+    canvas, div, point, prelude::*, px,
 };
 
 use crate::address;
 use crate::attachments;
 use crate::debug_log;
+use crate::flight::Landing;
 use crate::format;
-use crate::mail;
 use crate::keys::{
-    ApproveSender, Archive, Delete, Forward, OpenInNewWindow, Reply, ReplyAll, ScrollDown,
-    ScrollUp, ToggleNews, ToggleRead, ToggleSpam,
+    ApproveSender, Archive, Delete, FirstEmail, Forward, LastEmail, NextEmail, OpenInNewWindow,
+    PreviousEmail, Reply, ReplyAll, ScrollDown, ScrollUp, ToggleNews, ToggleRead, ToggleSpam,
 };
+use crate::mail;
 use crate::store::{Attachment, Email, EmailSummary, Mailbox, Sender, Store};
 use crate::text_field::TextField;
 use crate::theme::{self, Theme, theme};
@@ -60,18 +67,21 @@ const POWER_HEIGHT: f32 = 38.;
 const POWER_GAP: f32 = 14.;
 /// How often "3 minutes ago" is brought up to date.
 const DATELINE_REFRESH: Duration = Duration::from_secs(30);
+/// How long a message is the current one before it's marked read.
+pub const MARK_READ_AFTER: Duration = Duration::from_secs(3);
+/// The ring that fills up meanwhile, and its line.
+const RING_SIZE: f32 = 13.;
+const RING_STROKE: f32 = 2.;
 /// Inside a sheet, around what's on it.
 const SHEET_PADDING: f32 = 44.;
 /// The sender's initial, at the top left of a sheet.
 const AVATAR_SIZE: f32 = 38.;
 /// A thread: the room between one message's sheet and the next one's date; the line joining
-/// them, under the senders' initials; the dot on it at each date.
+/// them, near the sheets' left edge (it needn't line up with anything on them); the dot on it at
+/// each date.
 const THREAD_GAP: f32 = 26.;
-const LINE_X: f32 = SHEET_PADDING + AVATAR_SIZE / 2.;
+const LINE_X: f32 = 22.;
 const DOT_SIZE: f32 = 9.;
-/// Before the open message, at most this many others show; more fold into a row but the last
-/// two.
-const MAX_EARLIER: usize = 3;
 /// The text of a message.
 pub const BODY_SIZE: f32 = 18.;
 pub const BODY_LINE_HEIGHT: f32 = 28.;
@@ -189,28 +199,66 @@ pub struct PowerProgress {
     pub new_senders: bool,
 }
 
-pub struct EmailView {
-    /// The message open, in full.
+/// One message of the thread, in full.
+struct Message {
     email: Email,
     sender: Option<Sender>,
-    /// Its thread, oldest first, with it: just it when it's on its own.
-    thread: Vec<EmailSummary>,
-    /// A long thread's messages before the open one all show (they're folded into a row).
-    show_earlier: bool,
+    /// The text to select and copy.
+    texts: Texts,
+    /// Something went wrong opening one of its attachments.
+    notice: Option<SharedString>,
+    /// Where its sheet was drawn last, in the window: where it folds up from when it's archived.
+    sheet_bounds: Rc<Cell<Option<Bounds<Pixels>>>>,
+}
+
+impl Message {
+    fn new(email: Email, cx: &mut App) -> Self {
+        let sender = sender_of(cx.global::<Store>(), &email);
+        let texts = Texts::new(cx);
+        texts.show(&email, cx);
+        Self {
+            email,
+            sender,
+            texts,
+            notice: None,
+            sheet_bounds: Rc::default(),
+        }
+    }
+
+    /// The message as it is now, in the fields it had (keeping a selection where the text
+    /// hasn't changed).
+    fn update(&mut self, email: Email, cx: &mut App) {
+        self.sender = sender_of(cx.global::<Store>(), &email);
+        self.texts.show(&email, cx);
+        self.email = email;
+    }
+}
+
+/// The current message, unread, on its way to being marked read.
+struct Reading {
+    id: i64,
+    started: Instant,
+    _timer: Task<()>,
+}
+
+pub struct EmailView {
+    /// The message opened: the thread shown is its thread.
+    opened: i64,
+    /// The thread, oldest first, every message in full: just the one when it's on its own.
+    messages: Vec<Message>,
+    /// The message the keys and the buttons act on, by its place in `messages`: the one opened,
+    /// until j, k, g, G or a click picks another.
+    current: usize,
     /// Shown in a window of its own (no button to open it in one).
     in_window: bool,
     power: Option<PowerProgress>,
-    /// Something went wrong opening an attachment.
-    notice: Option<SharedString>,
     scroll: ScrollHandle,
-    /// Where the sheet was drawn last, in the window: where it folds up from when it's archived.
-    sheet_bounds: Rc<Cell<Option<Bounds<Pixels>>>>,
-    /// In the main window: the message an undone action is flying back to. While it's this
-    /// one, the sheet stays hidden until the envelope lands.
-    landing: Option<crate::flight::Landing>,
-    /// The text to select and copy: subject, the sender's address, where a reply goes, the
-    /// recipients, and the body.
-    texts: Texts,
+    /// In the main window: the message an undone action is flying back to. While it's one of
+    /// these, its sheet stays hidden until the envelope lands.
+    landing: Option<Landing>,
+    reading: Option<Reading>,
+    /// The messages marked read here, after a while as the current one: their date says "Seen".
+    seen_here: HashSet<i64>,
     focus_handle: FocusHandle,
     /// Keeps "3 minutes ago" up to date.
     _refresh: Task<()>,
@@ -314,58 +362,73 @@ impl BodyText {
 }
 
 impl EmailView {
-    /// A view of the message with `id`, or `None` if it's gone.
+    /// A view of the message with `id` in its thread, or `None` if it's gone.
     pub fn open(id: i64, in_window: bool, cx: &mut App) -> Option<Entity<Self>> {
-        let store = cx.global::<Store>();
-        let email = match store.email(id) {
-            Ok(email) => email?,
+        let emails = match load_thread(cx.global::<Store>(), id) {
+            Ok(emails) => emails?,
             Err(error) => {
                 eprintln!("failed to load message {id}: {error:#}");
                 return None;
             }
         };
-        let sender = sender_of(store, &email);
-        let thread = thread_of(store, id);
-        if thread.len() > 1 {
-            debug_log(format_args!("showed thread of email {id}: {} messages", thread.len()));
+        if emails.len() > 1 {
+            debug_log(format_args!("showed thread of email {id}: {} messages", emails.len()));
         }
-        let texts = Texts::new(cx);
-        texts.show(&email, cx);
-        Some(cx.new(|cx| Self {
-            email,
-            sender,
-            thread,
-            show_earlier: false,
-            in_window,
-            power: None,
-            notice: None,
-            scroll: ScrollHandle::new(),
-            sheet_bounds: Rc::default(),
-            landing: None,
-            texts,
-            focus_handle: cx.focus_handle(),
-            _refresh: cx.spawn(async move |this, cx| {
-                loop {
-                    cx.background_executor().timer(DATELINE_REFRESH).await;
-                    if this.update(cx, |_, cx| cx.notify()).is_err() {
-                        break;
+        let current = emails.iter().position(|email| email.id == id).unwrap_or(0);
+        let messages: Vec<Message> = emails
+            .into_iter()
+            .map(|email| Message::new(email, cx))
+            .collect();
+        Some(cx.new(|cx| {
+            let mut this = Self {
+                opened: id,
+                messages,
+                current,
+                in_window,
+                power: None,
+                scroll: ScrollHandle::new(),
+                landing: None,
+                reading: None,
+                seen_here: HashSet::new(),
+                focus_handle: cx.focus_handle(),
+                _refresh: cx.spawn(async move |this, cx| {
+                    loop {
+                        cx.background_executor().timer(DATELINE_REFRESH).await;
+                        if this.update(cx, |_, cx| cx.notify()).is_err() {
+                            break;
+                        }
                     }
-                }
-            }),
+                }),
+            };
+            // Further down a thread, the message opened is at the top of the page.
+            this.scroll_to(current, false);
+            this.start_reading(cx);
+            this
         }))
     }
 
+    /// The current message's id: what an action is about.
     pub fn id(&self) -> i64 {
-        self.email.id
+        self.current().id
     }
 
+    /// The current message.
     pub fn email(&self) -> &Email {
-        &self.email
+        self.current()
     }
 
-    /// The part of the sheet on screen, in the window.
+    fn current(&self) -> &Email {
+        &self.messages[self.current].email
+    }
+
+    /// The messages shown, the thread's (or just the one).
+    pub fn thread_ids(&self) -> Vec<i64> {
+        self.messages.iter().map(|message| message.email.id).collect()
+    }
+
+    /// The part of the current message's sheet on screen, in the window.
     pub fn visible_sheet_bounds(&self) -> Option<Bounds<Pixels>> {
-        let sheet = self.sheet_bounds.get()?;
+        let sheet = self.messages[self.current].sheet_bounds.get()?;
         let visible = sheet.intersect(&self.scroll.bounds());
         (visible.size.height > px(0.)).then_some(visible)
     }
@@ -375,56 +438,156 @@ impl EmailView {
         cx.notify();
     }
 
-    /// Reads the message again (another window may have changed it). Returns `false` if it's
-    /// gone.
-    pub fn set_landing(&mut self, landing: crate::flight::Landing) {
+    pub fn set_landing(&mut self, landing: Landing) {
         self.landing = Some(landing);
     }
 
+    /// Reads the thread again (another window may have changed it, or a reply joined it),
+    /// keeping the current message. Returns `false` if the message opened is gone.
     pub fn reload(&mut self, cx: &mut Context<Self>) -> bool {
-        let store = cx.global::<Store>();
-        match store.email(self.email.id) {
-            Ok(Some(email)) => {
-                self.sender = sender_of(store, &email);
-                let thread = thread_of(store, email.id);
-                if thread.len() != self.thread.len() && thread.len() > 1 {
-                    debug_log(format_args!(
-                        "showed thread of email {}: {} messages",
-                        email.id,
-                        thread.len()
-                    ));
-                }
-                self.thread = thread;
-                self.texts.show(&email, cx);
-                self.email = email;
-                cx.notify();
-                true
-            }
-            Ok(None) => false,
+        let emails = match load_thread(cx.global::<Store>(), self.opened) {
+            Ok(Some(emails)) => emails,
+            Ok(None) => return false,
             Err(error) => {
-                eprintln!("failed to reload message {}: {error:#}", self.email.id);
-                true
+                eprintln!("failed to reload message {}: {error:#}", self.opened);
+                return true;
             }
+        };
+        if emails.len() != self.messages.len() && emails.len() > 1 {
+            debug_log(format_args!(
+                "showed thread of email {}: {} messages",
+                self.opened,
+                emails.len()
+            ));
+        }
+        let current_id = self.id();
+        let mut kept: HashMap<i64, Message> = self
+            .messages
+            .drain(..)
+            .map(|message| (message.email.id, message))
+            .collect();
+        self.messages = emails
+            .into_iter()
+            .map(|email| match kept.remove(&email.id) {
+                Some(mut message) => {
+                    message.update(email, cx);
+                    message
+                }
+                None => Message::new(email, cx),
+            })
+            .collect();
+        let position = |id: i64| self.messages.iter().position(|message| message.email.id == id);
+        self.current = position(current_id)
+            .or_else(|| position(self.opened))
+            .unwrap_or(0);
+        // Marked read meanwhile (M, another window): nothing left to mark. Marked unread again:
+        // no longer "Seen".
+        let current = self.current();
+        if current.seen || self.reading.as_ref().is_some_and(|reading| reading.id != current.id) {
+            self.reading = None;
+        }
+        let read: HashSet<i64> = self
+            .messages
+            .iter()
+            .filter(|message| message.email.seen)
+            .map(|message| message.email.id)
+            .collect();
+        self.seen_here.retain(|id| read.contains(id));
+        cx.notify();
+        true
+    }
+
+    // MARK: The current message
+
+    /// Makes the message at `index` the current one, scrolled to the top of the page
+    /// (`scroll`), and marks it read in a while if it's unread.
+    fn select(&mut self, index: usize, scroll: bool, cx: &mut Context<Self>) {
+        if index >= self.messages.len() {
+            return;
+        }
+        if scroll {
+            self.scroll_to(index, false);
+        }
+        if index != self.current {
+            self.current = index;
+            debug_log(format_args!("showed email {} in its thread", self.id()));
+            self.start_reading(cx);
+        }
+        cx.notify();
+    }
+
+    /// The message at `index` at the top of the page (the first: the top of everything); or
+    /// its end, `to_end`.
+    fn scroll_to(&self, index: usize, to_end: bool) {
+        if to_end {
+            self.scroll.scroll_to_bottom();
+        } else if index == 0 {
+            self.scroll.set_offset(point(px(0.), px(0.)));
+        } else {
+            // Each message is a child of the scrolling column, its room above it included.
+            self.scroll.scroll_to_top_of_item(index);
         }
     }
 
-    /// Opens another message of the thread in full (a click on its folded sheet), and marks it
-    /// read, as opening it from a list does.
-    fn show_in_thread(&mut self, id: i64, cx: &mut Context<Self>) {
-        let store = cx.global::<Store>();
-        let email = match store.email(id) {
-            Ok(Some(email)) => email,
-            Ok(None) => return,
-            Err(error) => {
-                eprintln!("failed to load message {id}: {error:#}");
-                return;
-            }
-        };
-        self.sender = sender_of(store, &email);
-        self.texts.show(&email, cx);
-        self.email = email;
-        self.notice = None;
-        debug_log(format_args!("showed email {id} in its thread"));
+    fn next_email(&mut self, _: &NextEmail, _: &mut Window, cx: &mut Context<Self>) {
+        if self.current + 1 < self.messages.len() {
+            self.select(self.current + 1, true, cx);
+        }
+    }
+
+    fn previous_email(&mut self, _: &PreviousEmail, _: &mut Window, cx: &mut Context<Self>) {
+        if self.current > 0 {
+            self.select(self.current - 1, true, cx);
+        }
+    }
+
+    /// g: the first message, at the top.
+    fn first_email(&mut self, _: &FirstEmail, _: &mut Window, cx: &mut Context<Self>) {
+        self.select(0, true, cx);
+    }
+
+    /// G: the last message; on it already, its end.
+    fn last_email(&mut self, _: &LastEmail, _: &mut Window, cx: &mut Context<Self>) {
+        let last = self.messages.len() - 1;
+        if self.current == last {
+            self.scroll_to(last, true);
+            cx.notify();
+        } else {
+            self.select(last, true, cx);
+        }
+    }
+
+    /// The current message, if it's unread, is marked read after `MARK_READ_AFTER`, unless
+    /// another becomes the current one first (or the view goes: the timer goes with it).
+    fn start_reading(&mut self, cx: &mut Context<Self>) {
+        let email = self.current();
+        let id = email.id;
+        if email.seen || email.is_outgoing() {
+            self.reading = None;
+            return;
+        }
+        if self.reading.as_ref().is_some_and(|reading| reading.id == id) {
+            return;
+        }
+        debug_log(format_args!("marking email {id} as read"));
+        let timer = cx.spawn(async move |this, cx| {
+            cx.background_executor().timer(MARK_READ_AFTER).await;
+            this.update(cx, |this, cx| this.finish_reading(id, cx)).ok();
+        });
+        self.reading = Some(Reading {
+            id,
+            started: Instant::now(),
+            _timer: timer,
+        });
+    }
+
+    fn finish_reading(&mut self, id: i64, cx: &mut Context<Self>) {
+        if !self.reading.as_ref().is_some_and(|reading| reading.id == id) {
+            return;
+        }
+        self.reading = None;
+        self.seen_here.insert(id);
+        debug_log(format_args!("email {id} seen after {} s", MARK_READ_AFTER.as_secs()));
         cx.defer(move |cx| mail::mail(cx).update(cx, |mail, cx| mail.mark_seen(id, cx)));
         cx.notify();
     }
@@ -446,30 +609,31 @@ impl EmailView {
         self.scroll_by(-1., cx);
     }
 
-    fn open_attachment(&mut self, attachment: Attachment, cx: &mut Context<Self>) {
-        self.notice = None;
-        if let Err(error) = attachments::open(cx.global::<Store>(), &attachment) {
+    fn open_attachment(&mut self, index: usize, attachment: Attachment, cx: &mut Context<Self>) {
+        let Some(message) = self.messages.get_mut(index) else {
+            return;
+        };
+        message.notice = None;
+        let store = cx.global::<Store>();
+        if let Err(error) = attachments::open(store, &attachment) {
             eprintln!("failed to open {}: {error:#}", attachment.name);
-            self.notice = Some(format!("Couldn't open {}: {error:#}", attachment.name).into());
+            message.notice = Some(format!("Couldn't open {}: {error:#}", attachment.name).into());
         }
-        if let Ok(list) = cx.global::<Store>().attachments(self.email.id) {
-            self.email.attachments = list;
+        if let Ok(list) = store.attachments(message.email.id) {
+            message.email.attachments = list;
         }
         cx.notify();
     }
 
+    // MARK: Rendering
+
     fn render_power(&self, power: PowerProgress, theme: &Theme) -> AnyElement {
-        // From a new sender, the question is whether to approve them.
-        let hints = if power.new_senders {
-            [("Y", "approve"), ("A", "archive"), ("S", "spam"), ("J", "skip"), ("Esc", "stop")]
-        } else {
-            [("M", "read"), ("A", "archive"), ("S", "spam"), ("J", "skip"), ("Esc", "stop")]
-        };
         let title = if power.new_senders {
             "Powering through new senders"
         } else {
             "Powering through"
         };
+        // The keys are beside the sheet, on its buttons.
         div()
             .mb(px(POWER_GAP))
             .h(px(POWER_HEIGHT))
@@ -486,27 +650,18 @@ impl EmailView {
                     .font_weight(gpui::FontWeight::SEMIBOLD)
                     .child(format!("{title} · {} of {}", power.position, power.total)),
             )
-            .child(div().flex_1())
-            .children(hints.into_iter().map(|(key, label)| {
-                div()
-                    .flex()
-                    .items_center()
-                    .gap(px(4.))
-                    .text_color(theme.secondary_text)
-                    .child(ui::key_hint(key, theme))
-                    .child(label)
-            }))
             .into_any_element()
     }
 
-    /// What can be done to the message: a column of buttons beside the sheet, in groups (what
-    /// happens to it, answering it, opening it elsewhere), each led by its key.
+    /// What can be done to the current message: a column of buttons beside the sheet, in groups
+    /// (what happens to it, answering it, opening it elsewhere), each led by its key.
     fn render_actions(&self, labels: bool, cx: &mut Context<Self>) -> AnyElement {
         let theme = theme(cx);
-        let email = &self.email;
+        let message = &self.messages[self.current];
+        let email = &message.email;
         let outgoing = email.is_outgoing();
-        let approved = self.sender.as_ref().is_none_or(|sender| sender.approved);
-        let news = self.sender.as_ref().is_some_and(|sender| sender.news);
+        let approved = message.sender.as_ref().is_none_or(|sender| sender.approved);
+        let news = message.sender.as_ref().is_some_and(|sender| sender.news);
         // The groups: what happens to it, answering it, opening it elsewhere.
         let mut groups: [Vec<AnyElement>; 3] = Default::default();
         let mut group = 0;
@@ -533,7 +688,9 @@ impl EmailView {
             } else {
                 add(group, "archive", "Archive", "A", Box::new(Archive));
             }
-            if email.seen {
+            // Powering through, M marks read and goes on (it may be read already: it's been
+            // open a while).
+            if email.seen && self.power.is_none() {
                 add(group, "read", "Unread", "M", Box::new(ToggleRead));
             } else {
                 add(group, "read", "Mark read", "M", Box::new(ToggleRead));
@@ -586,14 +743,13 @@ impl EmailView {
             .into_any_element()
     }
 
-    /// The top of the sheet: the subject, and who it's from, compactly: the name and badges, the
+    /// The top of a sheet: the subject, and who it's from, compactly: the name and badges, the
     /// whole address, where a reply would go if not there, then the recipients.
-    fn render_header(&self, cx: &mut Context<Self>) -> AnyElement {
-        let theme = theme(cx);
-        let email = &self.email;
+    fn render_header(&self, message: &Message, theme: &Theme) -> AnyElement {
+        let email = &message.email;
         let outgoing = email.is_outgoing();
         let name = email.from.short().to_string();
-        let sender = &self.sender;
+        let sender = &message.sender;
         let mut badges: Vec<AnyElement> = Vec::new();
         if let Some(sender) = sender {
             if !sender.approved {
@@ -626,7 +782,7 @@ impl EmailView {
                     .text_size(px(25.))
                     .line_height(px(32.))
                     .font_weight(gpui::FontWeight::BOLD)
-                    .child(self.texts.subject.clone()),
+                    .child(message.texts.subject.clone()),
             )
             .child(
                 div()
@@ -672,11 +828,10 @@ impl EmailView {
                             // C (or ⌘C with nothing selected) copies it.
                             .child(
                                 div()
-                                    .id("sender-address")
                                     .text_size(px(14.))
                                     .line_height(px(20.))
                                     .text_color(theme.text)
-                                    .child(self.texts.address.clone()),
+                                    .child(message.texts.address.clone()),
                             )
                             .when(has_reply_to, |this| {
                                 this.child(
@@ -684,7 +839,7 @@ impl EmailView {
                                         .text_size(px(13.))
                                         .line_height(px(19.))
                                         .text_color(theme.danger)
-                                        .child(self.texts.reply_to.clone()),
+                                        .child(message.texts.reply_to.clone()),
                                 )
                             })
                             .child(
@@ -692,7 +847,7 @@ impl EmailView {
                                     .text_size(px(13.))
                                     .line_height(px(19.))
                                     .text_color(theme.secondary_text)
-                                    .child(self.texts.recipients.clone()),
+                                    .child(message.texts.recipients.clone()),
                             ),
                     ),
             )
@@ -701,15 +856,12 @@ impl EmailView {
 
     /// When it came, above the sheet: "3 hours ago", or in full. A click switches between the
     /// two (for every message); the mouse over it shows the other. In a thread, it's beside the
-    /// line, with a dot on the line (the open message's in the accent color).
-    fn render_dateline(
-        &self,
-        id: i64,
-        received: DateTime<Utc>,
-        dot: Option<Hsla>,
-        theme: &Theme,
-        cx: &App,
-    ) -> AnyElement {
+    /// line, with a dot on the line (the current message's in the accent color). After it, the
+    /// message being marked read, or marked here.
+    fn render_dateline(&self, index: usize, theme: &Theme, cx: &App) -> AnyElement {
+        let email = &self.messages[index].email;
+        let id = email.id;
+        let received = email.received_at;
         let shown = date_text(received, full_dates(cx));
         let hover = theme.text;
         let date = div()
@@ -741,28 +893,74 @@ impl EmailView {
             .mb(px(DATELINE_GAP))
             .flex()
             .items_center();
-        match dot {
-            Some(color) => row
-                .child(thread_dot(color, theme))
-                .child(date)
-                .into_any_element(),
-            None => row.px(px(2.)).child(date).into_any_element(),
-        }
+        let row = if self.messages.len() > 1 {
+            let dot = if index == self.current {
+                theme.accent
+            } else {
+                theme.placeholder
+            };
+            row.child(thread_dot(dot, theme))
+        } else {
+            row.px(px(2.))
+        };
+        row.child(date)
+            .children(self.render_reading(id, theme, cx))
+            .into_any_element()
     }
 
-    /// The open message's sheet: its header, text and attachments.
-    fn render_sheet(&self, theme: &Theme, cx: &mut Context<Self>) -> AnyElement {
-        let header = self.render_header(cx);
-        let remote = self.render_remote_notice(theme);
-        let body = self.render_body();
-        let attachments = self.render_attachments(cx);
-        let sheet_bounds = self.sheet_bounds.clone();
+    /// Beside the date of the message being marked read: a ring filling up, "Marking as read";
+    /// once it's done, "Seen".
+    fn render_reading(&self, id: i64, theme: &Theme, cx: &App) -> Option<AnyElement> {
+        let color = theme.success;
+        let note = || {
+            div()
+                .ml(px(12.))
+                .flex()
+                .items_center()
+                .gap(px(6.))
+                .text_size(px(13.))
+                .line_height(px(DATELINE_HEIGHT))
+                .font_weight(gpui::FontWeight::MEDIUM)
+                .text_color(color)
+        };
+        if let Some(reading) = self.reading.as_ref().filter(|reading| reading.id == id) {
+            let progress = if cx.reduce_motion() {
+                0.
+            } else {
+                reading.started.elapsed().as_secs_f32() / MARK_READ_AFTER.as_secs_f32()
+            };
+            return Some(
+                note()
+                    .child(progress_ring(progress.min(1.), color))
+                    .child("Marking as read")
+                    .into_any_element(),
+            );
+        }
+        self.seen_here.contains(&id).then(|| {
+            note()
+                .child(icon("icons/check.svg", 14., color))
+                .child("Seen")
+                .into_any_element()
+        })
+    }
+
+    /// A message's sheet: its header, text and attachments. In a thread, a click anywhere on it
+    /// (its text too) makes it the current message.
+    fn render_sheet(&self, index: usize, theme: &Theme, cx: &mut Context<Self>) -> AnyElement {
+        let message = &self.messages[index];
+        let id = message.email.id;
+        let header = self.render_header(message, theme);
+        let remote = render_remote_notice(message, theme);
+        let body = render_body(message);
+        let attachments = self.render_attachments(index, theme, cx);
+        let sheet_bounds = message.sheet_bounds.clone();
+        let in_thread = self.messages.len() > 1;
         let landing = self
             .landing
             .as_ref()
-            .is_some_and(|landing| landing.get() == Some(self.email.id));
+            .is_some_and(|landing| landing.get() == Some(id));
         div()
-            .id("sheet")
+            .id(("sheet", id as u64))
             .relative()
             .when(landing, |this| this.opacity(0.))
             .px(px(SHEET_PADDING))
@@ -771,9 +969,21 @@ impl EmailView {
             .rounded(px(10.))
             .bg(theme.sheet)
             .shadow(theme::sheet_shadow(theme))
+            .when(in_thread, |this| {
+                this.capture_any_mouse_down(cx.listener(move |this, _, _, cx| {
+                    this.select(index, false, cx)
+                }))
+            })
             .child(
                 canvas(
-                    move |bounds, _, _| sheet_bounds.set(Some(bounds)),
+                    move |bounds, _, _| {
+                        sheet_bounds.set(Some(bounds));
+                        // In its top margin, for the e2e test to click.
+                        if in_thread {
+                            let margin = point(bounds.center().x, bounds.top() + px(14.));
+                            log_position(format!("email {id} in its thread"), margin);
+                        }
+                    },
                     |_, _, _, _| {},
                 )
                 .absolute()
@@ -789,254 +999,65 @@ impl EmailView {
             .into_any_element()
     }
 
-    /// Another message of the thread, folded: who it's from and the start of its text. A click
-    /// opens it instead.
-    fn render_folded(&self, email: &EmailSummary, theme: &Theme, cx: &mut Context<Self>) -> AnyElement {
-        let id = email.id;
-        let outgoing = email.is_outgoing();
-        let name = if outgoing {
-            "You".to_string()
-        } else {
-            email.from.short().to_string()
+    /// A message in the column: the room above it, its date (on the line that joins a thread's
+    /// messages), and its sheet.
+    fn render_message(
+        &self,
+        index: usize,
+        layout: Layout,
+        theme: &Theme,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let first = index == 0;
+        let last = index + 1 == self.messages.len();
+        // Powering through, the bar above the column is the room above the first.
+        let above = match (first, self.power.is_some()) {
+            (true, true) => 0.,
+            (true, false) => TOP,
+            (false, _) => THREAD_GAP,
         };
-        let new_sender = !outgoing && !email.sender_approved;
-        let unread = !outgoing && !email.seen;
-        let preview = email.preview.split_whitespace().collect::<Vec<_>>().join(" ");
-        div()
-            .id(("thread-email", id as u64))
-            .relative()
-            .px(px(SHEET_PADDING))
-            .py(px(14.))
-            .rounded(px(10.))
-            .bg(theme.sheet)
-            .shadow(theme::sheet_shadow(theme))
-            .cursor_pointer()
-            .flex()
-            .items_center()
-            .gap(px(12.))
-            .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| this.show_in_thread(id, cx)))
-            .child(avatar(&name, new_sender, theme))
-            .child(
-                div()
-                    .flex_1()
-                    .min_w_0()
-                    .flex()
-                    .flex_col()
-                    .child(
-                        div()
-                            .flex()
-                            .items_center()
-                            .gap(px(8.))
-                            .child(
-                                div()
-                                    .flex_shrink(1.)
-                                    .min_w_0()
-                                    .truncate()
-                                    .text_size(px(16.))
-                                    .line_height(px(22.))
-                                    .font_weight(if unread {
-                                        gpui::FontWeight::BOLD
-                                    } else {
-                                        gpui::FontWeight::SEMIBOLD
-                                    })
-                                    .child(name),
-                            )
-                            .when(new_sender, |this| {
-                                this.child(ui::badge(
-                                    "New sender",
-                                    theme.new_sender,
-                                    theme.new_sender_background,
-                                ))
-                            })
-                            .child(div().flex_1())
-                            .when(email.attachments > 0, |this| {
-                                this.child(icon("icons/paperclip.svg", 14., theme.icon))
-                            }),
-                    )
-                    .when(!preview.is_empty(), |this| {
-                        this.child(
-                            div()
-                                .truncate()
-                                .text_size(px(15.))
-                                .line_height(px(22.))
-                                .text_color(theme.secondary_text)
-                                .child(preview),
-                        )
-                    }),
-            )
-            // Where it is, for the e2e test to click.
-            .child(
-                canvas(
-                    move |bounds, _, _| {
-                        log_position(format!("email {id} in its thread"), bounds.center())
-                    },
-                    |_, _, _, _| {},
-                )
+        // From the first dot down to the last, behind the sheets between them.
+        let dot = above + DATELINE_HEIGHT / 2.;
+        let line = (self.messages.len() > 1).then(|| {
+            let line = div()
                 .absolute()
-                .top_0()
-                .left_0()
-                .size_full(),
-            )
-            .into_any_element()
-    }
-
-    /// The thread, oldest first: each message's date on the line that joins them, then its
-    /// sheet, the open one in full. Before it in a long thread, all but the last two fold into
-    /// one row.
-    fn render_thread(&self, theme: &Theme, cx: &mut Context<Self>) -> Vec<AnyElement> {
-        let open = self
-            .thread
-            .iter()
-            .position(|email| email.id == self.email.id)
-            .unwrap_or(0);
-        let blocks = thread_blocks(self.thread.len(), open, self.show_earlier);
-        let last = blocks.len() - 1;
-        blocks
-            .into_iter()
-            .enumerate()
-            .map(|(position, block)| {
-                let gap = if position == 0 { 0. } else { THREAD_GAP };
-                // From the first dot down to the last, behind the sheets between them.
-                let top = if position == 0 { DATELINE_HEIGHT / 2. } else { 0. };
-                let line = div()
-                    .absolute()
-                    .left(px(LINE_X - 1.))
-                    .w(px(2.))
-                    .top(px(top))
-                    .bg(theme.border);
-                let line = if position == last {
-                    line.h(px(gap + DATELINE_HEIGHT / 2. - top))
-                } else {
-                    line.bottom_0()
-                };
-                let (dateline, sheet) = match block {
-                    Block::Folded(count) => (self.render_folded_row(count, theme, cx), None),
-                    Block::Message(index) => {
-                        let email = &self.thread[index];
-                        let is_open = email.id == self.email.id;
-                        let dot = if is_open { theme.accent } else { theme.placeholder };
-                        let dateline =
-                            self.render_dateline(email.id, email.received_at, Some(dot), theme, cx);
-                        let sheet = if is_open {
-                            self.render_sheet(theme, cx)
-                        } else {
-                            self.render_folded(email, theme, cx)
-                        };
-                        (dateline, Some(sheet))
-                    }
-                };
+                .left(px(LINE_X - 1.))
+                .w(px(2.))
+                .top(px(if first { dot } else { 0. }))
+                .bg(theme.border);
+            if last { line.h(px(dot)) } else { line.bottom_0() }
+        });
+        let dateline = self.render_dateline(index, theme, cx);
+        let sheet = self.render_sheet(index, theme, cx);
+        div()
+            .flex_none()
+            .w_full()
+            .flex()
+            .justify_center()
+            .child(
                 div()
                     .relative()
-                    .pt(px(gap))
-                    .child(line)
+                    .w(px(layout.sheet_width))
+                    .pt(px(above))
+                    .children(line)
                     .child(dateline)
-                    .children(sheet)
-                    .into_any_element()
-            })
-            .collect()
-    }
-
-    /// The messages folded away at the start of a long thread: how many, on the line. A click
-    /// shows them.
-    fn render_folded_row(&self, count: usize, theme: &Theme, cx: &mut Context<Self>) -> AnyElement {
-        let hover = theme.text;
-        div()
-            .h(px(DATELINE_HEIGHT))
-            .flex()
-            .items_center()
-            .child(thread_dot(theme.placeholder, theme))
-            .child(
-                div()
-                    .id("earlier")
-                    .cursor_pointer()
-                    .text_size(px(14.))
-                    .line_height(px(DATELINE_HEIGHT))
-                    .text_color(theme.secondary_text)
-                    .hover(move |style| style.text_color(hover))
-                    .on_click(cx.listener(|this, _: &ClickEvent, _, cx| {
-                        this.show_earlier = true;
-                        cx.notify();
-                    }))
-                    .child(format!("{count} earlier messages")),
+                    .child(sheet),
             )
             .into_any_element()
     }
 
-    /// Remote images and assets stay blocked for a sender who isn't approved.
-    fn render_remote_notice(&self, theme: &Theme) -> Option<AnyElement> {
-        let sender = self.sender.as_ref()?;
-        if sender.approved || self.email.remote_images == 0 {
+    fn render_attachments(
+        &self,
+        index: usize,
+        theme: &Theme,
+        cx: &mut Context<Self>,
+    ) -> Option<AnyElement> {
+        let message = &self.messages[index];
+        if message.email.attachments.is_empty() {
             return None;
         }
-        let count = self.email.remote_images;
-        let what = if count == 1 {
-            "1 remote image or other remote content".to_string()
-        } else {
-            format!("{count} remote images and other remote content")
-        };
-        Some(
-            div()
-                .mb(px(18.))
-                .px(px(14.))
-                .py(px(9.))
-                .rounded(px(10.))
-                .bg(theme.new_sender_background)
-                .flex()
-                .items_center()
-                .gap(px(10.))
-                .text_size(px(13.))
-                .text_color(theme.text)
-                .child(icon("icons/image-off.svg", 16., theme.new_sender))
-                .child(
-                    div()
-                        .flex_1()
-                        .min_w_0()
-                        .child(format!("Blocked {what}: this sender isn't approved yet.")),
-                )
-                .child(
-                    div()
-                        .flex_none()
-                        .flex()
-                        .items_center()
-                        .gap(px(6.))
-                        .child(ui::key_hint("Y", theme))
-                        .child(div().text_color(theme.secondary_text).child("approves")),
-                )
-                .into_any_element(),
-        )
-    }
-
-    fn render_body(&self) -> AnyElement {
-        let id = self.email.id;
-        div()
-            .relative()
-            .text_size(px(BODY_SIZE))
-            .line_height(px(BODY_LINE_HEIGHT))
-            .child(self.texts.body.clone())
-            // Where its first word is, for the e2e test to double-click.
-            .child(
-                canvas(
-                    move |bounds, _, _| {
-                        let first_word = bounds.origin + point(px(6.), px(BODY_LINE_HEIGHT / 2.));
-                        log_position(format!("text of email {id}"), first_word);
-                    },
-                    |_, _, _, _| {},
-                )
-                .absolute()
-                .top_0()
-                .left_0()
-                .size_full(),
-            )
-            .into_any_element()
-    }
-
-    fn render_attachments(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
-        let theme = theme(cx);
-        if self.email.attachments.is_empty() {
-            return None;
-        }
-        let count = self.email.attachments.len();
-        let rows = self.email.attachments.iter().map(|attachment| {
+        let count = message.email.attachments.len();
+        let rows = message.email.attachments.iter().map(|attachment| {
             let downloaded = attachment.path.as_ref().is_some_and(|path| path.exists());
             let state = if downloaded {
                 "Downloaded"
@@ -1060,7 +1081,7 @@ impl EmailView {
                 .cursor_pointer()
                 .hover(|style| style.bg(theme.hover))
                 .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
-                    this.open_attachment(attachment_for_click.clone(), cx)
+                    this.open_attachment(index, attachment_for_click.clone(), cx)
                 }))
                 // Where it is, for the e2e test to click (logged once per position).
                 .child(
@@ -1126,7 +1147,7 @@ impl EmailView {
                         }),
                 )
                 .children(rows)
-                .children(self.notice.clone().map(|notice| {
+                .children(message.notice.clone().map(|notice| {
                     div()
                         .text_size(px(13.))
                         .text_color(theme.danger)
@@ -1135,6 +1156,95 @@ impl EmailView {
                 .into_any_element(),
         )
     }
+}
+
+/// Remote images and assets stay blocked for a sender who isn't approved.
+fn render_remote_notice(message: &Message, theme: &Theme) -> Option<AnyElement> {
+    let sender = message.sender.as_ref()?;
+    if sender.approved || message.email.remote_images == 0 {
+        return None;
+    }
+    let count = message.email.remote_images;
+    let what = if count == 1 {
+        "1 remote image or other remote content".to_string()
+    } else {
+        format!("{count} remote images and other remote content")
+    };
+    Some(
+        div()
+            .mb(px(18.))
+            .px(px(14.))
+            .py(px(9.))
+            .rounded(px(10.))
+            .bg(theme.new_sender_background)
+            .flex()
+            .items_center()
+            .gap(px(10.))
+            .text_size(px(13.))
+            .text_color(theme.text)
+            .child(icon("icons/image-off.svg", 16., theme.new_sender))
+            .child(
+                div()
+                    .flex_1()
+                    .min_w_0()
+                    .child(format!("Blocked {what}: this sender isn't approved yet.")),
+            )
+            .child(
+                div()
+                    .flex_none()
+                    .flex()
+                    .items_center()
+                    .gap(px(6.))
+                    .child(ui::key_hint("Y", theme))
+                    .child(div().text_color(theme.secondary_text).child("approves")),
+            )
+            .into_any_element(),
+    )
+}
+
+fn render_body(message: &Message) -> AnyElement {
+    let id = message.email.id;
+    div()
+        .relative()
+        .text_size(px(BODY_SIZE))
+        .line_height(px(BODY_LINE_HEIGHT))
+        .child(message.texts.body.clone())
+        // Where its first word is, for the e2e test to double-click.
+        .child(
+            canvas(
+                move |bounds, _, _| {
+                    let first_word = bounds.origin + point(px(6.), px(BODY_LINE_HEIGHT / 2.));
+                    log_position(format!("text of email {id}"), first_word);
+                },
+                |_, _, _, _| {},
+            )
+            .absolute()
+            .top_0()
+            .left_0()
+            .size_full(),
+        )
+        .into_any_element()
+}
+
+/// The thread of the message with `id`, every message in full, oldest first (just it when it's
+/// on its own), or `None` if it's gone.
+fn load_thread(store: &Store, id: i64) -> Result<Option<Vec<Email>>> {
+    let Some(email) = store.email(id)? else {
+        return Ok(None);
+    };
+    let thread = thread_of(store, id);
+    if thread.len() <= 1 {
+        return Ok(Some(vec![email]));
+    }
+    let mut emails = Vec::with_capacity(thread.len());
+    for summary in thread {
+        if summary.id == id {
+            emails.push(email.clone());
+        } else if let Some(other) = store.email(summary.id)? {
+            emails.push(other);
+        }
+    }
+    Ok(Some(emails))
 }
 
 fn thread_of(store: &Store, id: i64) -> Vec<EmailSummary> {
@@ -1160,8 +1270,8 @@ thread_local! {
 
 /// `WHAT at X,Y`, in the window's points, for the e2e test to click: `attachment N` (the
 /// middle of its row), `text of email N` (in the first word of the body), `date of email N`
-/// (the date above the sheet), `email N in its thread` (a folded sheet of the thread), and the
-/// list's `power through button`. Logged once per position.
+/// (the date above the sheet), `email N in its thread` (the top margin of a sheet in a thread),
+/// and the list's `power through button`. Logged once per position.
 pub fn log_position(what: String, at: gpui::Point<Pixels>) {
     let position = (at.x.as_f32() as i32, at.y.as_f32() as i32);
     let changed = LOGGED_POSITIONS
@@ -1189,16 +1299,25 @@ impl Render for EmailView {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let theme = theme(cx).clone();
         let layout = Layout::for_window(window);
-        let power = self.power.map(|power| self.render_power(power, &theme));
+        // The ring beside the date fills up.
+        if self.reading.is_some() && !cx.reduce_motion() {
+            window.request_animation_frame();
+        }
         let actions = self.render_actions(layout.labels, cx);
-        let messages: Vec<AnyElement> = if self.thread.len() > 1 {
-            self.render_thread(&theme, cx)
-        } else {
-            vec![
-                self.render_dateline(self.email.id, self.email.received_at, None, &theme, cx),
-                self.render_sheet(&theme, cx),
-            ]
-        };
+        // Powering through, its bar stays above the column, however far down a thread the
+        // message is.
+        let power = self.power.map(|power| {
+            div()
+                .flex_none()
+                .w_full()
+                .flex()
+                .justify_center()
+                .pt(px(TOP))
+                .child(div().w(px(layout.sheet_width)).child(self.render_power(power, &theme)))
+        });
+        let messages: Vec<AnyElement> = (0..self.messages.len())
+            .map(|index| self.render_message(index, layout, &theme, cx))
+            .collect();
         // The buttons start level with the top of the (first) sheet.
         let sheet_top = TOP
             + DATELINE_HEIGHT
@@ -1214,59 +1333,38 @@ impl Render for EmailView {
             .track_focus(&self.focus_handle)
             .on_action(cx.listener(Self::scroll_down))
             .on_action(cx.listener(Self::scroll_up))
+            .on_action(cx.listener(Self::next_email))
+            .on_action(cx.listener(Self::previous_email))
+            .on_action(cx.listener(Self::first_email))
+            .on_action(cx.listener(Self::last_email))
             .on_mouse_down(
                 MouseButton::Left,
                 cx.listener(|this, _, window, cx| window.focus(&this.focus_handle, cx)),
             )
             .relative()
             .size_full()
+            .flex()
+            .flex_col()
             .font_family(theme::SANS)
             .text_color(theme.text)
+            .children(power)
             .child(
+                // Each message is a child of its own, for `scroll_to`.
                 div()
                     .id("email-scroll")
-                    .size_full()
+                    .flex_1()
+                    .min_h_0()
+                    .w_full()
                     .overflow_y_scroll()
                     .track_scroll(&self.scroll)
-                    .child(
-                        div().w_full().flex().justify_center().child(
-                            div()
-                                .w(px(layout.sheet_width))
-                                .pt(px(TOP))
-                                .pb(px(120.))
-                                .children(power)
-                                .children(messages),
-                        ),
-                    ),
+                    .flex()
+                    .flex_col()
+                    .children(messages)
+                    .child(div().flex_none().h(px(120.))),
             )
             // The buttons, beside the sheet on its right, stay where they are as it scrolls.
             .child(beside_column(layout, sheet_top, actions))
     }
-}
-
-/// What a thread shows, in order.
-#[derive(Clone, Copy, Debug, PartialEq)]
-enum Block {
-    /// The first this many messages, folded into one row.
-    Folded(usize),
-    /// A message, by its place in the thread.
-    Message(usize),
-}
-
-/// A thread of `len` messages with the one at `open` open: each message, but before the open
-/// one, when there are more than `MAX_EARLIER`, all but the last two fold into a row (unless
-/// they're to show, `show_earlier`).
-fn thread_blocks(len: usize, open: usize, show_earlier: bool) -> Vec<Block> {
-    let folded = if !show_earlier && open > MAX_EARLIER {
-        open - 2
-    } else {
-        0
-    };
-    (folded > 0)
-        .then_some(Block::Folded(folded))
-        .into_iter()
-        .chain((folded..len).map(Block::Message))
-        .collect()
 }
 
 /// A sender's initial in a circle, at the top left of a sheet: amber for a new sender.
@@ -1295,14 +1393,14 @@ fn avatar(name: &str, new_sender: bool, theme: &Theme) -> gpui::Div {
 }
 
 /// A dot on a thread's line, with a ring of the page around it so it sits on the line, and room
-/// after it for the date.
+/// after it for the date, which starts where the text on the sheets does.
 fn thread_dot(color: Hsla, theme: &Theme) -> impl IntoElement {
     let ring = 3.;
     let size = DOT_SIZE + 2. * ring;
     div()
         .flex_none()
         .ml(px(LINE_X - size / 2.))
-        .mr(px(10.))
+        .mr(px(SHEET_PADDING - LINE_X - size / 2.))
         .size(px(size))
         .rounded_full()
         .border(px(ring))
@@ -1310,9 +1408,46 @@ fn thread_dot(color: Hsla, theme: &Theme) -> impl IntoElement {
         .bg(color)
 }
 
+/// A ring filled clockwise from the top as far as `progress` (0 to 1), over a faint one.
+fn progress_ring(progress: f32, color: Hsla) -> impl IntoElement {
+    canvas(
+        |_, _, _| {},
+        move |bounds, _, window, _| {
+            let center = bounds.center();
+            let radius = bounds.size.width.min(bounds.size.height) / 2. - px(RING_STROKE / 2.);
+            let radii = point(radius, radius);
+            let top = point(center.x, center.y - radius);
+            let bottom = point(center.x, center.y + radius);
+            let mut track = PathBuilder::stroke(px(RING_STROKE));
+            track.move_to(top);
+            track.arc_to(radii, px(0.), false, true, bottom);
+            track.arc_to(radii, px(0.), false, true, top);
+            if let Ok(path) = track.build() {
+                window.paint_path(path, color.opacity(0.25));
+            }
+            if progress > 0. {
+                let angle = progress.min(0.999) * TAU;
+                let end = point(
+                    center.x + radius * angle.sin(),
+                    center.y - radius * angle.cos(),
+                );
+                let mut arc = PathBuilder::stroke(px(RING_STROKE));
+                arc.move_to(top);
+                arc.arc_to(radii, px(0.), angle > PI, true, end);
+                if let Ok(path) = arc.build() {
+                    window.paint_path(path, color);
+                }
+            }
+        },
+    )
+    .flex_none()
+    .size(px(RING_SIZE))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::sample;
 
     #[test]
     fn a_body_mutes_its_quotes_and_signature() {
@@ -1324,22 +1459,31 @@ mod tests {
     }
 
     #[test]
-    fn a_long_thread_folds_what_came_well_before_the_open_message() {
-        use Block::*;
-        // Short: everything shows.
-        assert_eq!(thread_blocks(3, 2, false), [Message(0), Message(1), Message(2)]);
+    fn a_thread_shows_every_message_in_full() {
+        let store = Store::open_in_memory().unwrap();
+        sample::seed(&store).unwrap();
+        let id = |subject: &str| {
+            store
+                .search(subject, 10)
+                .unwrap()
+                .into_iter()
+                .find(|email| email.subject == subject)
+                .unwrap()
+                .id
+        };
+        // The contract follows the proposal and the reply to it: all three, in full.
+        let contract = id("Contract for the redesign");
+        let thread = load_thread(&store, contract).unwrap().unwrap();
+        let subjects: Vec<&str> = thread.iter().map(|email| email.subject.as_str()).collect();
         assert_eq!(
-            thread_blocks(4, 3, false),
-            [Message(0), Message(1), Message(2), Message(3)]
+            subjects,
+            ["Proposal: website redesign", "Re: Proposal: website redesign", "Contract for the redesign"]
         );
-        // Long: the two before the open one show, the rest fold; what comes after shows.
-        assert_eq!(
-            thread_blocks(7, 5, false),
-            [Folded(3), Message(3), Message(4), Message(5), Message(6)]
-        );
-        // Unless they're to show, or the open one is early.
-        assert_eq!(thread_blocks(7, 5, true).len(), 7);
-        assert_eq!(thread_blocks(7, 0, false).len(), 7);
+        assert!(thread.iter().all(|email| !email.body.is_empty()));
+        // A message on its own is just itself; one that's gone, nothing.
+        let q4 = id("Q4 numbers");
+        assert_eq!(load_thread(&store, q4).unwrap().unwrap().len(), 1);
+        assert!(load_thread(&store, i64::MAX).unwrap().is_none());
     }
 
     #[test]

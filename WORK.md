@@ -32,14 +32,68 @@ Newest first within each section. See TASK.md for the brief.
 
 ### Later
 
-- [ ] Threads: keys to move from one message of a thread to the next; acting on a whole
-      thread at once (archiving a conversation); a draft reply shown in its thread.
+- [ ] Threads: acting on a whole thread at once (archiving a conversation); a draft reply
+      shown in its thread.
+- [ ] Dark mode: pick from `references/dark.html` and put its values in `Theme::dark`.
 - [ ] Spelling page (learned and ignored words), as in Self.
 - [ ] Rich text when writing (the text field supports markdown already).
 - [ ] The reply's "On …, X wrote:" line in the message's language (it's English now, and a
       Slovak reply marks its words as misspelled).
 
 ## Done
+
+### 2026-12-05: Phase 2.4
+
+- Marked read after 3 seconds (`email_view::MARK_READ_AFTER`): opening a message no longer
+  marks it. The current message of an `EmailView`, if unread, starts a timer (`Reading`); when
+  it's done, `Mail::mark_seen`. Another message becoming the current one, or the view going
+  (another message, the list, a tab), drops the timer, and it stays unread. Beside its date a
+  green ring (`progress_ring`, a `PathBuilder` arc) fills up, "Marking as read", then a check
+  and "Seen" (for the messages marked in that view). `theme.success`. Logs `marking email N as
+  read` and `email N seen after 3 s`. The same in a message's own window.
+- Threads in full: every message of a thread on its own sheet (`Message`: the email, its
+  sender, its selectable text fields), no folding. The current one (`EmailView::current`) has
+  the blue dot; the buttons and the keys act on it. `j`/`k` go from one to the next, `g`/`G` to
+  the first and the last (`G` on the last: its end), each scrolled to the top of the page
+  (`scroll_to_top_of_item`: each message is a direct child of the scrolling column). A mouse
+  down anywhere on a sheet (capture phase, so on its text too) makes it the current one. Opening
+  a message further down its thread starts with it at the top. The line moved left, to 22 px
+  from the sheets' edge (it doesn't line up with the avatars), and the dates start where the
+  sheets' text does.
+- `h`/`l` while reading: the previous and next thread. Powering through, the previous and next
+  message of the queue that isn't in the thread open (forward: still new; with none left, the
+  page at the end). Otherwise the list's neighbor past the messages of the thread open.
+- The power through bar has no keys (they're on the buttons beside the sheet), and stays above
+  the column, so it shows however far down a thread the message is.
+- Powering through, `m` is `MailAction::MarkRead`: it marks read and goes on, and if the message
+  is read already (open for 3 s) it just goes on. Its button says "Mark read" throughout.
+- Lists: `g`/`G` (`SelectFirst`, `SelectLast`); in a paged mailbox `G` loads the rest
+  (`MailList::load_rest`). The thread count is on a little stack of two cards (`thread_stack`).
+- Tabs: `Tab`/`⇧Tab` (`NextTab`, `PreviousTab`) go through `Mailbox::ALL` (the tabs, then
+  Drafts and Trash) and around. Only the inbox has a count (News and Spam don't). The open
+  tab's pill is `theme.tab_pill` on `theme.tab_pill_text`: as before in light mode, dark
+  (oklch 0.215 0.030 252, nearly the page) in dark mode.
+- The ⋮ menu by keyboard: `0` or `⌘0` (`ToggleMoreMenu`; `0` by position on Slovak, `é`)
+  opens it with its first row picked. Its rows are `MoreItem::GROUPS` (Drafts and Trash, the
+  appearance, the settings and the shortcuts); while it's open, it has the keyboard (the
+  `MoreMenu` context on the ⋮ button's box): `j`/`k`/↓/↑, `g`/`G`, `h`/`l` from group to group,
+  Return or Space picks, Escape closes and gives the keyboard back to the page. The mouse over a
+  row picks it too (`ui::menu_row`, lit with `selected_row`: `hover` is the menu's own color in
+  dark mode). Logs `opened the more menu`, `more menu: ROW`, `closed the menu`, and `appearance:
+  MODE` when the appearance changes.
+- `references/dark.html`: variations of the dark palette, easier on the eyes, with contrast
+  ratios and the Rust to paste (`Theme::dark`). Light mode stays.
+- Decisions:
+  - The 3 seconds count while powering through too, and while the window is behind another
+    (writing a reply to it, say): replying to it is reading it.
+  - `j`/`k` stay in the thread (at its ends they do nothing); `h`/`l` are for going on, so they
+    skip what's in the thread open.
+  - "Seen" stays beside the messages marked read in that view, until it's left.
+- Tests: 75 unit tests; the e2e test (182 checks) passes in the `mail-macos` VM, with new
+  checks for the 3 seconds (unread before, read after; left sooner, still unread), j/k/g/G in a
+  thread, h/l powering through, a click on another message of a thread, g/G in the inbox and
+  the archive (G loading the rest), Tab and ⇧Tab, the ⋮ menu by keyboard (and its `0` on the
+  Slovak keyboard), and dark mode screenshots.
 
 ### 2026-12-05: Phase 2.3
 

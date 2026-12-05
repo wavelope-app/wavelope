@@ -14,6 +14,8 @@ pub enum MailAction {
     Archive,
     /// Marks a message read, or unread again.
     ToggleRead,
+    /// Marks a message read (powering through: it may be read already, after a while open).
+    MarkRead,
     /// Moves a message to spam; in spam, back to the inbox.
     ToggleSpam,
     ApproveSender,
@@ -118,7 +120,8 @@ impl Mail {
         Ok(Some(done))
     }
 
-    /// Opening a message marks it read. That isn't an action to undo.
+    /// A message open for a while (`email_view::MARK_READ_AFTER`) is marked read. That isn't an
+    /// action to undo.
     pub fn mark_seen(&mut self, email_id: i64, cx: &mut Context<Self>) {
         let store = cx.global::<Store>();
         match store.email_state(email_id) {
@@ -176,8 +179,11 @@ pub fn apply(store: &Store, action: MailAction, email_id: i64) -> Result<Option<
                 revert: vec![Revert::Email(email_id, before)],
             }
         }
-        MailAction::ToggleRead => {
-            let seen = !email.seen;
+        MailAction::ToggleRead | MailAction::MarkRead => {
+            let seen = action == MailAction::MarkRead || !email.seen;
+            if seen == email.seen {
+                return Ok(None);
+            }
             store.set_email_state(
                 email_id,
                 EmailState {
@@ -450,5 +456,10 @@ mod tests {
         assert!(state(&store, id).seen);
         apply(&store, MailAction::ToggleRead, id).unwrap();
         assert!(!state(&store, id).seen);
+        // Marking read leaves read mail as it is: nothing to undo.
+        apply(&store, MailAction::MarkRead, id).unwrap().unwrap();
+        assert!(state(&store, id).seen);
+        assert!(apply(&store, MailAction::MarkRead, id).unwrap().is_none());
+        assert!(state(&store, id).seen);
     }
 }
