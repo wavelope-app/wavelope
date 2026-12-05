@@ -23,13 +23,13 @@ HEY.com is OK as an email service/client, but it's not fitting me precisely. Som
 
 ## Phase 1
 
-Logo.
+Logo. Done: `./references/logo.png`.
 
 ## Phase 2
 
 SQLite backend with mock data, no JAMP integration yet.
 
-User interface mock and basic interactions, like writing an email, inbox, sent section, drafts. See `./mail-mockup.jpg` for ideas.
+User interface mock and basic interactions, like writing an email, inbox, sent section, drafts. See `./references/mail-mockup.jpg` for ideas.
 
 ## Phase 3
 
