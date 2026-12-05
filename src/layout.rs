@@ -70,9 +70,13 @@ pub fn beside_column(layout: Layout, top: f32, buttons: AnyElement) -> AnyElemen
         .justify_center()
         .child(div().w(px(layout.sheet_width)))
         .child(
-            div()
-                .w(px(0.))
-                .child(div().w(px(width)).ml(px(ACTIONS_GAP)).pt(px(top)).child(buttons)),
+            div().w(px(0.)).child(
+                div()
+                    .w(px(width))
+                    .ml(px(ACTIONS_GAP))
+                    .pt(px(top))
+                    .child(buttons),
+            ),
         )
         .into_any_element()
 }
@@ -102,7 +106,13 @@ mod tests {
     fn the_sheet_makes_room_for_the_buttons() {
         // Wide: the sheet at its widest, the buttons with their labels.
         let wide = Layout::for_width(1400.);
-        assert_eq!(wide, Layout { sheet_width: SHEET_WIDTH, labels: true });
+        assert_eq!(
+            wide,
+            Layout {
+                sheet_width: SHEET_WIDTH,
+                labels: true
+            }
+        );
         // The default window: a little narrower sheet, labels still.
         let default = Layout::for_width(1100. - 2. * ui::PAGE_INSET);
         assert!(default.labels);

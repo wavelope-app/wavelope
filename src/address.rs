@@ -75,7 +75,10 @@ fn parse_one(part: &str) -> Option<Address> {
     {
         let email = part[open + 1..close].trim().to_string();
         let name = part[..open].trim();
-        let name = match name.strip_prefix('"').and_then(|name| name.strip_suffix('"')) {
+        let name = match name
+            .strip_prefix('"')
+            .and_then(|name| name.strip_suffix('"'))
+        {
             Some(quoted) => unescape(quoted),
             None => name.trim_matches('"').to_string(),
         };
@@ -147,7 +150,10 @@ mod tests {
 
     #[test]
     fn displays_and_round_trips() {
-        let list = vec![Address::new("Jana", "jana@example.sk"), Address::new("", "b@y.org")];
+        let list = vec![
+            Address::new("Jana", "jana@example.sk"),
+            Address::new("", "b@y.org"),
+        ];
         let text = format_list(&list);
         assert_eq!(text, "Jana <jana@example.sk>, b@y.org");
         assert_eq!(parse_list(&text), list);
@@ -173,7 +179,13 @@ mod tests {
     fn domains_and_validity() {
         assert_eq!(domain("Jana@Mail.Example.SK"), "mail.example.sk");
         assert!(is_valid("jana@example.sk"));
-        for bad in ["jana", "@example.sk", "jana@sk", "jana @example.sk", "jana@example."] {
+        for bad in [
+            "jana",
+            "@example.sk",
+            "jana@sk",
+            "jana @example.sk",
+            "jana@example.",
+        ] {
             assert!(!is_valid(bad), "{bad}");
         }
     }

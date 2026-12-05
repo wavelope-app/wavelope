@@ -17,8 +17,8 @@ mod languages;
 mod layout;
 mod mail;
 mod mail_list;
-mod power;
 mod markdown;
+mod power;
 mod root;
 mod sample;
 mod settings_page;
@@ -157,9 +157,7 @@ fn main() {
                 ]),
                 Menu::new("Help").items([MenuItem::action("Keyboard Shortcuts", keys::ToggleHelp)]),
             ]);
-            cx.on_action(|_: &keys::NewMessage, cx| {
-                compose::open(compose::ComposeKind::New, cx)
-            });
+            cx.on_action(|_: &keys::NewMessage, cx| compose::open(compose::ComposeKind::New, cx));
 
             Spelling::load_in_background(cx);
 
@@ -195,7 +193,9 @@ fn main() {
             // Minimize and Zoom act on the window in front.
             cx.on_action(move |_: &Minimize, cx| {
                 let front = cx.active_window().unwrap_or(window.into());
-                front.update(cx, |_, window, _| window.minimize_window()).ok();
+                front
+                    .update(cx, |_, window, _| window.minimize_window())
+                    .ok();
             });
             cx.on_action(move |_: &Zoom, cx| {
                 let front = cx.active_window().unwrap_or(window.into());

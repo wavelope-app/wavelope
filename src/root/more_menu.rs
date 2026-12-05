@@ -26,7 +26,10 @@ enum MoreItem {
 impl MoreItem {
     /// The rows in their groups, in order: what j and k go through, h and l group by group.
     const GROUPS: [&[MoreItem]; 3] = [
-        &[MoreItem::Mailbox(Mailbox::Drafts), MoreItem::Mailbox(Mailbox::Trash)],
+        &[
+            MoreItem::Mailbox(Mailbox::Drafts),
+            MoreItem::Mailbox(Mailbox::Trash),
+        ],
         &[
             MoreItem::Appearance(ThemeMode::System),
             MoreItem::Appearance(ThemeMode::Light),
@@ -102,7 +105,9 @@ impl Root {
     }
 
     fn menu_previous(&mut self, _: &MenuPrevious, _: &mut Window, cx: &mut Context<Self>) {
-        let previous = self.more_selection.map_or(0, |index| index.saturating_sub(1));
+        let previous = self
+            .more_selection
+            .map_or(0, |index| index.saturating_sub(1));
         self.select_more(previous, cx);
     }
 
@@ -165,7 +170,11 @@ impl Root {
         }
     }
 
-    pub(super) fn render_more_menu(&self, theme: &Theme, cx: &mut Context<Self>) -> impl IntoElement + use<> {
+    pub(super) fn render_more_menu(
+        &self,
+        theme: &Theme,
+        cx: &mut Context<Self>,
+    ) -> impl IntoElement + use<> {
         let drafts_count = self.counts.get(&Mailbox::Drafts).copied().unwrap_or(0);
         let mut index = 0;
         let mut groups: Vec<Vec<AnyElement>> = Vec::new();

@@ -245,8 +245,12 @@ fn quadratic_bezier(a: (f32, f32), c: (f32, f32), b: (f32, f32), p: f32) -> (f32
 pub fn render(frame: Frame, theme: &Theme) -> AnyElement {
     let bounds = frame.bounds;
     // On its way to Spam, the letter turns red, and so does the envelope.
-    let paper = theme.sheet.blend(theme.danger_background.opacity(frame.spam));
-    let ink = theme.separator.blend(theme.danger.opacity(0.45 * frame.spam));
+    let paper = theme
+        .sheet
+        .blend(theme.danger_background.opacity(frame.spam));
+    let ink = theme
+        .separator
+        .blend(theme.danger.opacity(0.45 * frame.spam));
     let envelope_color = theme.accent.blend(theme.danger.opacity(frame.spam));
     let (width, height) = (bounds.size.width.as_f32(), bounds.size.height.as_f32());
     // Lines of text on the letter, fading as it becomes an envelope.
@@ -338,7 +342,12 @@ mod tests {
         let tab = point(px(500.), px(28.));
         let started = Instant::now();
         let at = |ms: u64| started + Duration::from_millis(ms);
-        let back = Flight { from: sheet, to: Mailbox::Archive, started, direction: Direction::Back };
+        let back = Flight {
+            from: sheet,
+            to: Mailbox::Archive,
+            started,
+            direction: Direction::Back,
+        };
         // It starts at the tab, small and faint, and the tab gives it a push.
         let leaving = back.frame(tab, at(10)).unwrap();
         assert!(leaving.opacity < 0.2 && leaving.letter == 0.);
@@ -356,8 +365,14 @@ mod tests {
         let page = bounds(16., 56., 800., 700.);
         let window = size(px(832.), px(760.));
         let leaving = send_frame(page, window, FLY_END - 20.).unwrap();
-        assert!(leaving.bounds.center().y.as_f32() < 60., "near the top as it goes");
-        assert!(leaving.bounds.center().x.as_f32() > 600., "to the right, past Send");
+        assert!(
+            leaving.bounds.center().y.as_f32() < 60.,
+            "near the top as it goes"
+        );
+        assert!(
+            leaving.bounds.center().x.as_f32() > 600.,
+            "to the right, past Send"
+        );
         assert!(send_frame(page, window, FLY_END).is_none());
         // In the main window, only the Sent tab: no envelope, and the gulp as it gets there.
         let started = Instant::now();
@@ -381,11 +396,19 @@ mod tests {
         let tab = point(px(500.), px(28.));
         let started = Instant::now();
         let at = |ms: u64| started + Duration::from_millis(ms);
-        let spam = Flight { from: row, to: Mailbox::Junk, started, direction: Direction::Away };
+        let spam = Flight {
+            from: row,
+            to: Mailbox::Junk,
+            started,
+            direction: Direction::Away,
+        };
         assert_eq!(spam.frame(tab, at(0)).unwrap().spam, 0.);
         assert!(spam.frame(tab, at(CREASE_END as u64 / 2)).unwrap().spam > 0.3);
         assert_eq!(spam.frame(tab, at(500)).unwrap().spam, 1.);
-        let archive = Flight { to: Mailbox::Archive, ..spam };
+        let archive = Flight {
+            to: Mailbox::Archive,
+            ..spam
+        };
         assert_eq!(archive.frame(tab, at(500)).unwrap().spam, 0.);
     }
 

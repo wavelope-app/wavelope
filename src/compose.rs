@@ -57,7 +57,10 @@ pub const COMPOSE_WIDTH: f32 = 720.;
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum ComposeKind {
     New,
-    Reply { id: i64, all: bool },
+    Reply {
+        id: i64,
+        all: bool,
+    },
     Forward(i64),
     /// A draft, to go on writing.
     Draft(i64),
@@ -187,7 +190,9 @@ fn start(kind: ComposeKind, cx: &App) -> anyhow::Result<Start> {
                     .into_iter()
                     .filter(|address| {
                         !address.email.eq_ignore_ascii_case(&me.email)
-                            && !to.iter().any(|to| to.email.eq_ignore_ascii_case(&address.email))
+                            && !to
+                                .iter()
+                                .any(|to| to.email.eq_ignore_ascii_case(&address.email))
                     })
                     .collect()
             } else {
@@ -483,7 +488,8 @@ impl ComposeView {
             return Ok(());
         }
         let draft = self.draft(cx);
-        if self.saved.as_ref() == Some(&draft) || (self.draft_id.is_none() && Self::is_blank(&draft))
+        if self.saved.as_ref() == Some(&draft)
+            || (self.draft_id.is_none() && Self::is_blank(&draft))
         {
             return Ok(());
         }
@@ -537,7 +543,10 @@ impl ComposeView {
         let in_drafts = |id: i64, cx: &App| {
             matches!(
                 cx.global::<Store>().email_state(id),
-                Ok(Some(EmailState { mailbox: Mailbox::Drafts, .. }))
+                Ok(Some(EmailState {
+                    mailbox: Mailbox::Drafts,
+                    ..
+                }))
             )
         };
         if let Some(id) = self.draft_id.take()
@@ -621,7 +630,8 @@ impl ComposeView {
             cx.background_executor()
                 .timer(flight::send_duration())
                 .await;
-            this.update_in(cx, |_, window, _| window.remove_window()).ok();
+            this.update_in(cx, |_, window, _| window.remove_window())
+                .ok();
         })
         .detach();
         cx.notify();
@@ -661,15 +671,13 @@ impl ComposeView {
             .text_size(px(14.))
             .text_color(theme.toolbar_text)
             .map(|toolbar| self.title_bar.on(toolbar))
-            .child(
-                div()
-                    .font_weight(gpui::FontWeight::SEMIBOLD)
-                    .child(if self.in_reply_to.is_some() {
-                        "Reply"
-                    } else {
-                        "New Message"
-                    }),
-            )
+            .child(div().font_weight(gpui::FontWeight::SEMIBOLD).child(
+                if self.in_reply_to.is_some() {
+                    "Reply"
+                } else {
+                    "New Message"
+                },
+            ))
             .child(
                 div()
                     .absolute()
@@ -801,7 +809,9 @@ impl Render for ComposeView {
                     // Clicks below the text go to the end of the body.
                     .on_mouse_down(
                         MouseButton::Left,
-                        cx.listener(|this, _, window, cx| this.focus(Field::Body, true, window, cx)),
+                        cx.listener(|this, _, window, cx| {
+                            this.focus(Field::Body, true, window, cx)
+                        }),
                     )
                     .when(sending.is_some(), |this| this.opacity(0.))
                     .child(

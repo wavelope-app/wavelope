@@ -37,7 +37,9 @@ pub enum Block {
     /// 1–6.
     Heading(u8),
     /// The first line of an unordered list item; `depth` is 0 in the outermost list.
-    Bullet { depth: usize },
+    Bullet {
+        depth: usize,
+    },
     /// The first line of an ordered list item.
     Numbered,
     /// A line of a code block.
@@ -299,8 +301,7 @@ fn list_marker(line: &str, ordered: bool) -> Option<usize> {
     let rest = &line[indent..];
     let marker = if ordered {
         let digits = rest.bytes().take_while(u8::is_ascii_digit).count();
-        if !(1..=9).contains(&digits) || !matches!(rest.as_bytes().get(digits), Some(b'.' | b')'))
-        {
+        if !(1..=9).contains(&digits) || !matches!(rest.as_bytes().get(digits), Some(b'.' | b')')) {
             return None;
         }
         digits + 1
@@ -448,7 +449,11 @@ pub fn toggle_format(
 /// Whether the cursor is between two markers with nothing in between (`**|**`).
 fn is_empty_pair(text: &str, cursor: usize, marker: &str) -> bool {
     let byte = marker.as_bytes()[0];
-    let before = text[..cursor].bytes().rev().take_while(|&b| b == byte).count();
+    let before = text[..cursor]
+        .bytes()
+        .rev()
+        .take_while(|&b| b == byte)
+        .count();
     let after = leading(&text[cursor..], byte);
     before == marker.len() && after == marker.len()
 }
@@ -480,7 +485,12 @@ pub fn toggle_heading(text: &str, document: &Document, selection: Range<usize>, 
 
 /// ⌘⇧8 and ⌘⇧7: makes the selected lines bulleted or numbered list items, or paragraphs again
 /// if they are already. Blank lines between them stay as they are.
-pub fn toggle_list(text: &str, document: &Document, selection: Range<usize>, numbered: bool) -> Edit {
+pub fn toggle_list(
+    text: &str,
+    document: &Document,
+    selection: Range<usize>,
+    numbered: bool,
+) -> Edit {
     let lines = document.selected_lines(&selection);
     let several = lines.len() > 1;
     let blank = |line: &Line| several && text[line.range.clone()].trim().is_empty();
@@ -599,7 +609,10 @@ pub fn newline_in_list(text: &str, document: &Document, selection: &Range<usize>
             if next.block == Block::Numbered && next_indent == indent {
                 number += 1;
                 let start = next.range.start + indent;
-                let digits = next_text[indent..].bytes().take_while(u8::is_ascii_digit).count();
+                let digits = next_text[indent..]
+                    .bytes()
+                    .take_while(u8::is_ascii_digit)
+                    .count();
                 replacement.push_str(&text[copied..start]);
                 replacement.push_str(&number.to_string());
                 copied = start + digits;
@@ -717,17 +730,26 @@ mod tests {
 
     fn format(marked: &str, format: Format) -> String {
         let (text, selection) = selection(marked);
-        apply(&text, toggle_format(&text, &Document::parse(&text), selection, format))
+        apply(
+            &text,
+            toggle_format(&text, &Document::parse(&text), selection, format),
+        )
     }
 
     fn heading(marked: &str, level: u8) -> String {
         let (text, selection) = selection(marked);
-        apply(&text, toggle_heading(&text, &Document::parse(&text), selection, level))
+        apply(
+            &text,
+            toggle_heading(&text, &Document::parse(&text), selection, level),
+        )
     }
 
     fn list(marked: &str, numbered: bool) -> String {
         let (text, selection) = selection(marked);
-        apply(&text, toggle_list(&text, &Document::parse(&text), selection, numbered))
+        apply(
+            &text,
+            toggle_list(&text, &Document::parse(&text), selection, numbered),
+        )
     }
 
     fn newline(marked: &str) -> Option<String> {
@@ -817,12 +839,24 @@ mod tests {
 
     #[test]
     fn formats_the_selection_and_takes_it_away_again() {
-        assert_eq!(format("Say [hello] now", Format::Bold), "Say **[hello]** now");
-        assert_eq!(format("Say **[hello]** now", Format::Bold), "Say [hello] now");
+        assert_eq!(
+            format("Say [hello] now", Format::Bold),
+            "Say **[hello]** now"
+        );
+        assert_eq!(
+            format("Say **[hello]** now", Format::Bold),
+            "Say [hello] now"
+        );
         // Selecting the markers too.
-        assert_eq!(format("Say [**hello**] now", Format::Bold), "Say [hello] now");
+        assert_eq!(
+            format("Say [**hello**] now", Format::Bold),
+            "Say [hello] now"
+        );
         // Spaces at the ends stay outside.
-        assert_eq!(format("Say[ hello ]now", Format::Italic), "Say *[hello]* now");
+        assert_eq!(
+            format("Say[ hello ]now", Format::Italic),
+            "Say *[hello]* now"
+        );
         assert_eq!(format("[a\nb]", Format::Strikethrough), "~~[a~~\n~~b]~~");
         // Past a list marker.
         assert_eq!(format("[- one\n- two]", Format::Code), "- `[one`\n- `two]`");
@@ -861,7 +895,10 @@ mod tests {
         assert_eq!(list("It|em", false), "- It|em");
         assert_eq!(list("- It|em", false), "It|em");
         assert_eq!(list("|", false), "- |");
-        assert_eq!(list("[One\nTwo\n\nThree]", true), "[1. One\n2. Two\n\n3. Three]");
+        assert_eq!(
+            list("[One\nTwo\n\nThree]", true),
+            "[1. One\n2. Two\n\n3. Three]"
+        );
         assert_eq!(list("[1. One\n2. Two]", true), "[One\nTwo]");
         // Bullets become numbers, keeping their level.
         assert_eq!(list("[- One\n  - Two]", true), "[1. One\n  2. Two]");

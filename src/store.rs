@@ -282,7 +282,8 @@ impl EmailSummary {
 }
 
 fn is_outgoing(mailbox: Mailbox, trashed_from: Option<Mailbox>) -> bool {
-    mailbox.is_outgoing() || (mailbox == Mailbox::Trash && trashed_from.is_some_and(Mailbox::is_outgoing))
+    mailbox.is_outgoing()
+        || (mailbox == Mailbox::Trash && trashed_from.is_some_and(Mailbox::is_outgoing))
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -422,7 +423,8 @@ impl Store {
             bail!("the database is from a newer Mail (version {version}; this one knows {latest})");
         }
         if version < 1 {
-            connection.execute_batch(&format!("BEGIN; {SCHEMA} PRAGMA user_version = 1; COMMIT;"))?;
+            connection
+                .execute_batch(&format!("BEGIN; {SCHEMA} PRAGMA user_version = 1; COMMIT;"))?;
         }
         for (index, migration) in MIGRATIONS.iter().enumerate() {
             let to = index as i64 + 2;
@@ -464,7 +466,11 @@ impl Store {
         let (begin, commit, rollback) = if self.depth.get() == 0 {
             ("BEGIN IMMEDIATE", "COMMIT", "ROLLBACK")
         } else {
-            ("SAVEPOINT store", "RELEASE store", "ROLLBACK TO store; RELEASE store")
+            (
+                "SAVEPOINT store",
+                "RELEASE store",
+                "ROLLBACK TO store; RELEASE store",
+            )
         };
         self.connection.execute_batch(begin)?;
         self.depth.set(self.depth.get() + 1);
@@ -832,7 +838,13 @@ impl Store {
                 let Some(before) = store.email_state(id)? else {
                     continue;
                 };
-                store.set_email_state(id, EmailState { mailbox: to, ..before })?;
+                store.set_email_state(
+                    id,
+                    EmailState {
+                        mailbox: to,
+                        ..before
+                    },
+                )?;
                 moved.push((id, before));
             }
             Ok(moved)
@@ -894,9 +906,9 @@ impl Store {
 
     #[cfg(test)]
     pub fn pending_changes(&self, email_id: i64) -> Result<Vec<String>> {
-        let mut statement = self.connection.prepare_cached(
-            "SELECT change FROM pending_changes WHERE email_id = ?1 ORDER BY id",
-        )?;
+        let mut statement = self
+            .connection
+            .prepare_cached("SELECT change FROM pending_changes WHERE email_id = ?1 ORDER BY id")?;
         let rows = statement.query_map([email_id], |row| row.get(0))?;
         Ok(rows.collect::<rusqlite::Result<_>>()?)
     }
@@ -966,9 +978,10 @@ impl Store {
     /// server about it. Discarding one moves it to the trash instead (`MailAction::Delete`).
     pub fn delete_draft(&self, id: i64) -> Result<()> {
         self.in_transaction(|store| {
-            let deleted = store
-                .connection
-                .execute("DELETE FROM emails WHERE id = ?1 AND mailbox = 'drafts'", [id])?;
+            let deleted = store.connection.execute(
+                "DELETE FROM emails WHERE id = ?1 AND mailbox = 'drafts'",
+                [id],
+            )?;
             if deleted > 0 {
                 store
                     .connection
@@ -1078,7 +1091,8 @@ impl Store {
     /// Who mail is sent as. (Phase 5 takes it from the server's identities.)
     pub fn identity(&self) -> Result<Address> {
         Ok(Address::new(
-            self.setting("identity_name")?.unwrap_or_else(|| "Me".into()),
+            self.setting("identity_name")?
+                .unwrap_or_else(|| "Me".into()),
             self.setting("identity_email")?
                 .unwrap_or_else(|| "me@example.com".into()),
         ))
@@ -1364,11 +1378,17 @@ mod tests {
             bail!("something went wrong")
         });
         assert!(result.is_err());
-        assert_eq!(store.email_state(id).unwrap().unwrap().mailbox, Mailbox::Inbox);
+        assert_eq!(
+            store.email_state(id).unwrap().unwrap().mailbox,
+            Mailbox::Inbox
+        );
         assert!(store.pending_changes(id).unwrap().is_empty());
         // And the next one works.
         store.set_email_state(id, archived).unwrap();
-        assert_eq!(store.pending_changes(id).unwrap(), ["mailbox=archive", "seen=1"]);
+        assert_eq!(
+            store.pending_changes(id).unwrap(),
+            ["mailbox=archive", "seen=1"]
+        );
     }
 
     #[test]
@@ -1381,12 +1401,18 @@ mod tests {
             moved.into_iter().map(|(id, _)| id).collect()
         };
         let moved = store.set_sender_news("news@paper.sk", true).unwrap();
-        let inbox = EmailState { mailbox: Mailbox::Inbox, seen: false };
+        let inbox = EmailState {
+            mailbox: Mailbox::Inbox,
+            seen: false,
+        };
         assert_eq!(moved, [(old, inbox)]);
         let later = store
             .insert_incoming(&incoming("News@Paper.sk", "Tuesday", "", 10))
             .unwrap();
-        assert_eq!(subjects(&store.emails(Mailbox::News, 10).unwrap()), ["Tuesday", "Monday"]);
+        assert_eq!(
+            subjects(&store.emails(Mailbox::News, 10).unwrap()),
+            ["Tuesday", "Monday"]
+        );
         assert!(store.emails(Mailbox::Inbox, 10).unwrap().is_empty());
 
         let back = store.set_sender_news("news@paper.sk", false).unwrap();
@@ -1398,7 +1424,12 @@ mod tests {
     fn search_ranks_subject_matches_first_and_ignores_diacritics() {
         let store = Store::open_in_memory().unwrap();
         store
-            .insert_incoming(&incoming("a@x.com", "Weekly digest", "about the faktúra", 0))
+            .insert_incoming(&incoming(
+                "a@x.com",
+                "Weekly digest",
+                "about the faktúra",
+                0,
+            ))
             .unwrap();
         store
             .insert_incoming(&incoming("b@y.sk", "Faktúra 2026/11", "please pay", 5))
@@ -1408,7 +1439,10 @@ mod tests {
             .unwrap();
         let results = store.search("faktura", 10).unwrap();
         assert_eq!(subjects(&results), ["Faktúra 2026/11", "Weekly digest"]);
-        assert_eq!(subjects(&store.search("fakt pay", 10).unwrap()), ["Faktúra 2026/11"]);
+        assert_eq!(
+            subjects(&store.search("fakt pay", 10).unwrap()),
+            ["Faktúra 2026/11"]
+        );
         assert!(store.search("  ", 10).unwrap().is_empty());
         // The sender's address is searchable too.
         assert_eq!(subjects(&store.search("z.com", 10).unwrap()), ["Lunch"]);
@@ -1434,12 +1468,24 @@ mod tests {
         // Moved to the Trash from another window, it isn't saved over (nor lost quietly).
         let trashed = store.save_draft(None, &draft, at(2)).unwrap();
         store
-            .set_email_state(trashed, EmailState { mailbox: Mailbox::Trash, seen: true })
+            .set_email_state(
+                trashed,
+                EmailState {
+                    mailbox: Mailbox::Trash,
+                    seen: true,
+                },
+            )
             .unwrap();
         assert!(store.save_draft(Some(trashed), &draft, at(3)).is_err());
         // Put back and emptied, it's deleted with what was noted for the server about it.
         store
-            .set_email_state(trashed, EmailState { mailbox: Mailbox::Drafts, seen: true })
+            .set_email_state(
+                trashed,
+                EmailState {
+                    mailbox: Mailbox::Drafts,
+                    seen: true,
+                },
+            )
             .unwrap();
         store.delete_draft(trashed).unwrap();
         assert!(store.email(trashed).unwrap().is_none());
@@ -1473,9 +1519,16 @@ mod tests {
         assert_eq!(subjects(&first), ["e", "d"]);
         let second = store.emails_after(Mailbox::Inbox, first.last(), 2).unwrap();
         assert_eq!(subjects(&second), ["c", "b"]);
-        let third = store.emails_after(Mailbox::Inbox, second.last(), 2).unwrap();
+        let third = store
+            .emails_after(Mailbox::Inbox, second.last(), 2)
+            .unwrap();
         assert_eq!(subjects(&third), ["a"]);
-        assert!(store.emails_after(Mailbox::Inbox, third.last(), 2).unwrap().is_empty());
+        assert!(
+            store
+                .emails_after(Mailbox::Inbox, third.last(), 2)
+                .unwrap()
+                .is_empty()
+        );
     }
 
     #[test]
@@ -1503,7 +1556,15 @@ mod tests {
             in_reply_to: None,
         };
         let draft = store.save_draft(None, &draft, at(1)).unwrap();
-        store.set_email_state(draft, EmailState { seen: true, ..trashed }).unwrap();
+        store
+            .set_email_state(
+                draft,
+                EmailState {
+                    seen: true,
+                    ..trashed
+                },
+            )
+            .unwrap();
         let trash = store.emails(Mailbox::Trash, 10).unwrap();
         assert_eq!(subjects(&trash), ["Draft", "Hi"]);
         assert_eq!(trash[0].trashed_from, Some(Mailbox::Drafts));
@@ -1548,7 +1609,12 @@ mod tests {
         store.send_draft(again, "", at(6)).unwrap();
 
         let ids = |id: i64| -> Vec<i64> {
-            store.thread(id).unwrap().iter().map(|email| email.id).collect()
+            store
+                .thread(id)
+                .unwrap()
+                .iter()
+                .map(|email| email.id)
+                .collect()
         };
         assert_eq!(ids(first), [first, draft, answer, again], "oldest first");
         assert_eq!(ids(again), ids(first));
@@ -1556,7 +1622,13 @@ mod tests {
         assert_eq!(ids(other), [other]);
         // In the trash, it leaves the thread (but for itself).
         store
-            .set_email_state(answer, EmailState { mailbox: Mailbox::Trash, seen: true })
+            .set_email_state(
+                answer,
+                EmailState {
+                    mailbox: Mailbox::Trash,
+                    seen: true,
+                },
+            )
             .unwrap();
         assert_eq!(ids(first), [first, draft, again]);
         assert_eq!(ids(answer).len(), 4);
@@ -1566,7 +1638,10 @@ mod tests {
     fn a_version_2_database_gets_threads_for_the_replies_it_has() {
         let connection = Connection::open_in_memory().unwrap();
         connection
-            .execute_batch(&format!("{SCHEMA} {} PRAGMA user_version = 2;", MIGRATIONS[0]))
+            .execute_batch(&format!(
+                "{SCHEMA} {} PRAGMA user_version = 2;",
+                MIGRATIONS[0]
+            ))
             .unwrap();
         connection
             .execute_batch(
@@ -1580,7 +1655,12 @@ mod tests {
             .unwrap();
         let store = Store::with_connection(connection, None).unwrap();
         let ids = |id: i64| -> Vec<i64> {
-            store.thread(id).unwrap().iter().map(|email| email.id).collect()
+            store
+                .thread(id)
+                .unwrap()
+                .iter()
+                .map(|email| email.id)
+                .collect()
         };
         assert_eq!(ids(1), [1, 3]);
         assert_eq!(ids(4), [1, 3, 4]);
@@ -1608,7 +1688,13 @@ mod tests {
         assert_eq!(version, 1 + MIGRATIONS.len() as i64);
         let id = store.emails(Mailbox::Inbox, 1).unwrap()[0].id;
         store
-            .set_email_state(id, EmailState { mailbox: Mailbox::Trash, seen: false })
+            .set_email_state(
+                id,
+                EmailState {
+                    mailbox: Mailbox::Trash,
+                    seen: false,
+                },
+            )
             .unwrap();
         assert_eq!(store.count(Mailbox::Trash).unwrap(), 1);
     }

@@ -16,15 +16,15 @@
 
 use chrono::{DateTime, Local};
 use gpui::{
-    AnyElement, App, Bounds, ClickEvent, Context, EventEmitter, FocusHandle, Focusable,
-    KeyBinding, ListAlignment, ListState, MouseButton, Pixels, SharedString, Window, actions,
-    canvas, div, list, point, prelude::*, px, size,
+    AnyElement, App, Bounds, ClickEvent, Context, EventEmitter, FocusHandle, Focusable, KeyBinding,
+    ListAlignment, ListState, MouseButton, Pixels, SharedString, Window, actions, canvas, div,
+    list, point, prelude::*, px, size,
 };
 
 use crate::address;
 use crate::debug_log as log;
-use crate::layout::{self, Layout};
 use crate::format;
+use crate::layout::{self, Layout};
 use crate::store::{EmailSummary, Mailbox, Store};
 use crate::theme::{self, theme};
 use crate::ui::{self, Tooltip, icon};
@@ -243,7 +243,8 @@ impl MailList {
             .count();
         let old_len = self.rows.len();
         self.rows = rows;
-        self.list_state.splice(kept..old_len, self.rows.len() - kept);
+        self.list_state
+            .splice(kept..old_len, self.rows.len() - kept);
         self.log_loaded();
         cx.notify();
     }
@@ -348,7 +349,12 @@ impl MailList {
     }
 
     /// The message after (or before) `id`, loading the next page if it's the last one loaded.
-    pub fn neighbor_loading(&mut self, id: i64, forward: bool, cx: &mut Context<Self>) -> Option<i64> {
+    pub fn neighbor_loading(
+        &mut self,
+        id: i64,
+        forward: bool,
+        cx: &mut Context<Self>,
+    ) -> Option<i64> {
         if forward && let Some(index) = self.emails.iter().position(|email| email.id == id) {
             self.load_more_after(index, cx);
         }
@@ -364,7 +370,12 @@ impl MailList {
 
     /// l: the first message of the next section, loading pages until there's one (the archive's
     /// month may go on past the page).
-    fn select_next_section(&mut self, _: &SelectNextSection, _: &mut Window, cx: &mut Context<Self>) {
+    fn select_next_section(
+        &mut self,
+        _: &SelectNextSection,
+        _: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         let Some(index) = self.selected_index() else {
             return;
         };
@@ -467,7 +478,11 @@ impl MailList {
                 .left_0()
                 .size_full(),
             );
-        Some(layout::beside_column(layout, ui::PAGE_TOP, button.into_any_element()))
+        Some(layout::beside_column(
+            layout,
+            ui::PAGE_TOP,
+            button.into_any_element(),
+        ))
     }
 
     fn render_email(&self, index: usize, window: &Window, cx: &mut Context<Self>) -> AnyElement {
@@ -491,7 +506,11 @@ impl MailList {
         } else {
             email.subject.clone()
         };
-        let preview = email.preview.split_whitespace().collect::<Vec<_>>().join(" ");
+        let preview = email
+            .preview
+            .split_whitespace()
+            .collect::<Vec<_>>()
+            .join(" ");
         let new_sender = !email.sender_approved && !outgoing;
         let searching = matches!(self.mode, ListMode::Search(_));
         let unread = !email.seen && !outgoing;
@@ -530,14 +549,14 @@ impl MailList {
                     .w(px(10.))
                     .pt(px((SUBJECT_LINE_HEIGHT - 9.) / 2.))
                     .child(
-                    div()
-                        .size(px(9.))
-                        .rounded_full()
-                        .when(selected, |this| this.bg(theme.accent))
-                        .when(!selected, |this| {
-                            this.group_hover(group, |style| style.bg(theme.border))
-                        }),
-                ),
+                        div()
+                            .size(px(9.))
+                            .rounded_full()
+                            .when(selected, |this| this.bg(theme.accent))
+                            .when(!selected, |this| {
+                                this.group_hover(group, |style| style.bg(theme.border))
+                            }),
+                    ),
             )
             .child(
                 div()
@@ -970,14 +989,23 @@ mod tests {
         assert_eq!(inbox_now.rows[approved], Row::Heading("New senders".into()));
         assert_eq!(headings(&inbox_now.rows), ["New senders"]);
         assert!(emails[..approved].iter().all(|email| email.sender_approved));
-        assert!(emails.iter().any(|email| email.seen), "read mail is listed too");
+        assert!(
+            emails.iter().any(|email| email.seen),
+            "read mail is listed too"
+        );
         assert!(inbox_now.anything_new);
 
         // Reading everything leaves it all where it was, with nothing to power through.
         for email in &emails {
             let state = store.email_state(email.id).unwrap().unwrap();
             store
-                .set_email_state(email.id, crate::store::EmailState { seen: true, ..state })
+                .set_email_state(
+                    email.id,
+                    crate::store::EmailState {
+                        seen: true,
+                        ..state
+                    },
+                )
                 .unwrap();
         }
         let read = inbox(&store);
@@ -993,14 +1021,25 @@ mod tests {
             store
                 .set_email_state(
                     email.id,
-                    crate::store::EmailState { mailbox: Mailbox::Archive, ..state },
+                    crate::store::EmailState {
+                        mailbox: Mailbox::Archive,
+                        ..state
+                    },
                 )
                 .unwrap();
         }
         let zero = inbox(&store);
-        assert!(matches!(&zero.rows[0], Row::Empty { headline, .. } if headline.as_ref() == "Inbox zero"));
+        assert!(
+            matches!(&zero.rows[0], Row::Empty { headline, .. } if headline.as_ref() == "Inbox zero")
+        );
         assert_eq!(headings(&zero.rows), ["Latest news"]);
-        assert!(!zero.emails.is_empty() && zero.emails.iter().all(|email| email.mailbox == Mailbox::News));
+        assert!(
+            !zero.emails.is_empty()
+                && zero
+                    .emails
+                    .iter()
+                    .all(|email| email.mailbox == Mailbox::News)
+        );
     }
 
     #[test]
@@ -1019,11 +1058,20 @@ mod tests {
         assert_eq!(section_neighbor(&starts, 2, false), Some(0));
 
         // Every mailbox's dates are sections; a heading on the next page doesn't repeat.
-        for mailbox in [Mailbox::Archive, Mailbox::Sent, Mailbox::News, Mailbox::Junk] {
+        for mailbox in [
+            Mailbox::Archive,
+            Mailbox::Sent,
+            Mailbox::News,
+            Mailbox::Junk,
+        ] {
             let emails = load(&store, mailbox, None, PAGE);
             let rows = mailbox_rows(mailbox, &emails, true, Local::now());
             assert!(matches!(rows[0], Row::Heading(_)), "{mailbox:?}");
-            assert_eq!(section_starts(&rows).len(), headings(&rows).len(), "{mailbox:?}");
+            assert_eq!(
+                section_starts(&rows).len(),
+                headings(&rows).len(),
+                "{mailbox:?}"
+            );
         }
         // Search results are one section: nowhere to jump.
         let (_, rows) = search_rows(&store, "redesign");
@@ -1044,16 +1092,28 @@ mod tests {
         let dividers = headings;
         let headings = dividers(&rows);
         let unique: std::collections::HashSet<_> = headings.iter().collect();
-        assert_eq!(unique.len(), headings.len(), "each date heading once: {headings:?}");
+        assert_eq!(
+            unique.len(),
+            headings.len(),
+            "each date heading once: {headings:?}"
+        );
 
         // The next page continues below: the rows so far stay, but for the end.
         let mut all = first.clone();
         all.extend(load(&store, Mailbox::Archive, first.last(), PAGE));
         let more = mailbox_rows(Mailbox::Archive, &all, true, now);
         assert_eq!(more[..rows.len() - 1], rows[..rows.len() - 1]);
-        assert_eq!(all.iter().map(|email| email.id).collect::<std::collections::HashSet<_>>().len(), 2 * PAGE);
+        assert_eq!(
+            all.iter()
+                .map(|email| email.id)
+                .collect::<std::collections::HashSet<_>>()
+                .len(),
+            2 * PAGE
+        );
         // The sample goes back more than a year, so a heading names last year.
-        let last_year = (now.date_naive() - chrono::Days::new(366)).format("%Y").to_string();
+        let last_year = (now.date_naive() - chrono::Days::new(366))
+            .format("%Y")
+            .to_string();
         let mut everything = all;
         while let page = load(&store, Mailbox::Archive, everything.last(), PAGE)
             && !page.is_empty()
@@ -1062,6 +1122,10 @@ mod tests {
         }
         let rows = mailbox_rows(Mailbox::Archive, &everything, false, now);
         assert_ne!(rows.last(), Some(&Row::More));
-        assert!(dividers(&rows).iter().any(|title| title.ends_with(&last_year)));
+        assert!(
+            dividers(&rows)
+                .iter()
+                .any(|title| title.ends_with(&last_year))
+        );
     }
 }

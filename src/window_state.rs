@@ -3,8 +3,8 @@
 
 use gpui::{App, Bounds, Context, DisplayId, Pixels, Window, WindowBounds, point, px, size};
 
-use crate::ui::TOOLBAR_HEIGHT;
 use crate::store::Store;
+use crate::ui::TOOLBAR_HEIGHT;
 
 const SETTING: &str = "window";
 

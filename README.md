@@ -167,6 +167,8 @@ database from a newer Mail (a higher version than this one knows) isn't opened.
 
 ```sh
 cargo test        # storage, search, actions and undo, powering through, languages, addresses, formatting
+cargo fmt --check # the code is rustfmt's (rustfmt.toml); `cargo fmt` formats it
+cargo clippy --all-targets
 script/vm/e2e     # the app end to end, with a screen recording, in a macOS VM (below)
 ```
 

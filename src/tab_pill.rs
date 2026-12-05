@@ -45,7 +45,11 @@ pub fn between(from: Bounds<Pixels>, to: Bounds<Pixels>, t: f32) -> Bounds<Pixel
     let lead = ease_in_out(t / (1. - LAG));
     let trail = ease_in_out((t - LAG) / (1. - LAG));
     let rightwards = to.origin.x > from.origin.x;
-    let (left_p, right_p) = if rightwards { (trail, lead) } else { (lead, trail) };
+    let (left_p, right_p) = if rightwards {
+        (trail, lead)
+    } else {
+        (lead, trail)
+    };
     let lerp = |a: Pixels, b: Pixels, p: f32| a + (b - a) * p;
     let left = lerp(from.left(), to.left(), left_p);
     let right = lerp(from.right(), to.right(), right_p);

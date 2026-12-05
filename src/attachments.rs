@@ -59,7 +59,13 @@ pub fn download(store: &Store, attachment: &Attachment) -> Result<PathBuf> {
 fn file_name(name: &str) -> String {
     let name: String = name
         .chars()
-        .map(|c| if matches!(c, '/' | ':' | '\0') { '_' } else { c })
+        .map(|c| {
+            if matches!(c, '/' | ':' | '\0') {
+                '_'
+            } else {
+                c
+            }
+        })
         .collect();
     let name = name.trim().trim_start_matches('.');
     if name.is_empty() {

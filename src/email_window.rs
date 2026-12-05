@@ -4,9 +4,8 @@
 //! Escape closes it too. As in the main window, it's marked read once it's been open a while.
 
 use gpui::{
-    App, AppContext, Context, Entity, Focusable,
-    SharedString, Subscription, TitlebarOptions, Window, WindowBounds, WindowOptions, div, point,
-    prelude::*, px, size,
+    App, AppContext, Context, Entity, Focusable, SharedString, Subscription, TitlebarOptions,
+    Window, WindowBounds, WindowOptions, div, point, prelude::*, px, size,
 };
 
 use crate::compose::{self, ComposeKind};
@@ -126,12 +125,14 @@ impl Render for EmailWindow {
         div()
             .key_context("Mail EmailWindow")
             .on_action(cx.listener(Self::close))
-            .on_action(cx.listener(|this, _: &text_field::DismissMenu, window, cx| {
-                this.close(&CloseWindow, window, cx)
-            }))
-            .on_action(cx.listener(|this, _: &GoBack, window, cx| {
-                this.close(&CloseWindow, window, cx)
-            }))
+            .on_action(
+                cx.listener(|this, _: &text_field::DismissMenu, window, cx| {
+                    this.close(&CloseWindow, window, cx)
+                }),
+            )
+            .on_action(
+                cx.listener(|this, _: &GoBack, window, cx| this.close(&CloseWindow, window, cx)),
+            )
             .map(|this| on_mail_actions(this, cx, Self::act))
             .on_action(cx.listener(move |_, _: &CopySenderAddress, _, cx| {
                 mail::copy_sender_address(id, cx);

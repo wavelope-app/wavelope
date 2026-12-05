@@ -13,7 +13,10 @@ const SECTIONS: &[Section] = &[
     Section {
         title: "A message (in a list or open)",
         shortcuts: &[
-            (&["A", "⌘A"], "Archive (and mark read); in Archive, back to Inbox"),
+            (
+                &["A", "⌘A"],
+                "Archive (and mark read); in Archive, back to Inbox",
+            ),
             (&["M"], "Mark read, or unread"),
             (&["S", "⌘S"], "Spam; in Spam, not spam"),
             (&["Y", "⌘Y"], "Approve the sender"),
@@ -32,14 +35,26 @@ const SECTIONS: &[Section] = &[
         shortcuts: &[
             (&["j", "↓"], "Next message"),
             (&["k", "↑"], "Previous message"),
-            (&["h", "l"], "Previous, next section (the inbox's, the archive's dates)"),
+            (
+                &["h", "l"],
+                "Previous, next section (the inbox's, the archive's dates)",
+            ),
             (&["g", "G"], "First, last message"),
             (&["Return"], "Open the selected message"),
-            (&["P", "⌘P"], "Power through the new mail: approved senders', then new"),
+            (
+                &["P", "⌘P"],
+                "Power through the new mail: approved senders', then new",
+            ),
             (&["1–5", "⌘1–5"], "Inbox, Sent, News, Archive, Spam"),
             (&["6, 7", "⌘6, ⌘7"], "Drafts, Trash (in the ⋮ menu)"),
-            (&["Tab", "⇧Tab"], "Next, previous tab (Drafts and Trash too)"),
-            (&["0", "⌘0"], "The ⋮ menu: j, k, h, l, g, G and Return in it"),
+            (
+                &["Tab", "⇧Tab"],
+                "Next, previous tab (Drafts and Trash too)",
+            ),
+            (
+                &["0", "⌘0"],
+                "The ⋮ menu: j, k, h, l, g, G and Return in it",
+            ),
             (&["/", "⌘F"], "Search all mail"),
         ],
     },
@@ -48,7 +63,10 @@ const SECTIONS: &[Section] = &[
         shortcuts: &[
             (&["j", "k"], "Next, previous message of the thread"),
             (&["g", "G"], "First, last message of the thread"),
-            (&["h", "l"], "Previous, next thread (powering through: back, skip)"),
+            (
+                &["h", "l"],
+                "Previous, next thread (powering through: back, skip)",
+            ),
             (&["Space", "⇧Space"], "Scroll down, up"),
             (&["Esc", "⌘["], "Back to the list; stop powering through"),
             (&["Return"], "Powered through: go on with the new senders'"),
@@ -108,22 +126,17 @@ pub fn panel(max_height: Pixels, cx: &App) -> impl IntoElement {
                         .items_center()
                         .gap(px(12.))
                         .py(px(3.))
-                        .child(
-                            div()
-                                .w(px(124.))
-                                .flex_none()
-                                .flex()
-                                .gap(px(4.))
-                                .children(keys.iter().map(|key| {
-                                    div()
-                                        .px(px(5.))
-                                        .rounded(px(4.))
-                                        .border_1()
-                                        .border_color(theme.border)
-                                        .text_size(px(12.))
-                                        .child(*key)
-                                })),
-                        )
+                        .child(div().w(px(124.)).flex_none().flex().gap(px(4.)).children(
+                            keys.iter().map(|key| {
+                                div()
+                                    .px(px(5.))
+                                    .rounded(px(4.))
+                                    .border_1()
+                                    .border_color(theme.border)
+                                    .text_size(px(12.))
+                                    .child(*key)
+                            }),
+                        ))
                         .child(div().flex_1().min_w_0().text_size(px(13.)).child(*label))
                 }))
         }))

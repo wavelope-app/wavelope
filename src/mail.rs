@@ -28,7 +28,10 @@ pub enum MailAction {
 /// What changed, as it was before: an undo puts it back.
 #[derive(Clone, Debug)]
 enum Revert {
-    Email { id: i64, state: EmailState },
+    Email {
+        id: i64,
+        state: EmailState,
+    },
     Sender {
         address: String,
         approved: bool,
@@ -143,7 +146,10 @@ impl Mail {
         let store = cx.global::<Store>();
         match store.email_state(email_id) {
             Ok(Some(state)) if !state.seen => {
-                let seen = EmailState { seen: true, ..state };
+                let seen = EmailState {
+                    seen: true,
+                    ..state
+                };
                 if let Err(error) = store.set_email_state(email_id, seen) {
                     eprintln!("failed to mark message {email_id} read: {error:#}");
                     return;
@@ -196,7 +202,10 @@ fn change(store: &Store, action: MailAction, email_id: i64) -> Result<Option<Don
                 email_id,
                 label: label.into(),
                 to: Some(state.mailbox),
-                revert: vec![Revert::Email { id: email_id, state: before }],
+                revert: vec![Revert::Email {
+                    id: email_id,
+                    state: before,
+                }],
             }
         }
         MailAction::ToggleRead | MailAction::MarkRead => {
@@ -217,7 +226,10 @@ fn change(store: &Store, action: MailAction, email_id: i64) -> Result<Option<Don
                 email_id,
                 label: format!("Marked as {word}"),
                 to: None,
-                revert: vec![Revert::Email { id: email_id, state: before }],
+                revert: vec![Revert::Email {
+                    id: email_id,
+                    state: before,
+                }],
             }
         }
         MailAction::ToggleSpam => {
@@ -238,7 +250,10 @@ fn change(store: &Store, action: MailAction, email_id: i64) -> Result<Option<Don
                 email_id,
                 label: label.into(),
                 to: Some(mailbox),
-                revert: vec![Revert::Email { id: email_id, state: before }],
+                revert: vec![Revert::Email {
+                    id: email_id,
+                    state: before,
+                }],
             }
         }
         MailAction::ApproveSender => {
@@ -270,7 +285,11 @@ fn change(store: &Store, action: MailAction, email_id: i64) -> Result<Option<Don
                 store.set_sender_approved(&address, true)?;
             }
             let mut revert = vec![sender_revert(&sender)];
-            revert.extend(refiled.into_iter().map(|(id, state)| Revert::Email { id, state }));
+            revert.extend(
+                refiled
+                    .into_iter()
+                    .map(|(id, state)| Revert::Email { id, state }),
+            );
             let (label, log) = if news {
                 (format!("{address} goes to News now"), "news")
             } else {
@@ -289,7 +308,13 @@ fn change(store: &Store, action: MailAction, email_id: i64) -> Result<Option<Don
             let (state, label) = if email.mailbox == Mailbox::Trash {
                 let to = email.trashed_from.unwrap_or(Mailbox::Inbox);
                 debug_log(format_args!("restored email {email_id} to {}", to.code()));
-                (EmailState { mailbox: to, ..before }, format!("Put back in {}", to.name()))
+                (
+                    EmailState {
+                        mailbox: to,
+                        ..before
+                    },
+                    format!("Put back in {}", to.name()),
+                )
             } else {
                 debug_log(format_args!("moved email {email_id} to trash"));
                 (
@@ -305,7 +330,10 @@ fn change(store: &Store, action: MailAction, email_id: i64) -> Result<Option<Don
                 email_id,
                 label,
                 to: Some(state.mailbox),
-                revert: vec![Revert::Email { id: email_id, state: before }],
+                revert: vec![Revert::Email {
+                    id: email_id,
+                    state: before,
+                }],
             }
         }
     };
@@ -396,7 +424,11 @@ mod tests {
         apply(&store, MailAction::ToggleSpam, id).unwrap().unwrap();
         assert_eq!(state(&store, id).mailbox, Mailbox::Junk);
         let draft = first(&store, Mailbox::Drafts, |_| true);
-        assert!(apply(&store, MailAction::ToggleSpam, draft).unwrap().is_none());
+        assert!(
+            apply(&store, MailAction::ToggleSpam, draft)
+                .unwrap()
+                .is_none()
+        );
     }
 
     #[test]
@@ -421,9 +453,15 @@ mod tests {
     fn approving_a_new_sender_once_and_undoing_it() {
         let store = store();
         let id = first(&store, Mailbox::Inbox, |email| !email.sender_approved);
-        let done = apply(&store, MailAction::ApproveSender, id).unwrap().unwrap();
+        let done = apply(&store, MailAction::ApproveSender, id)
+            .unwrap()
+            .unwrap();
         assert!(store.summary(id).unwrap().unwrap().sender_approved);
-        assert!(apply(&store, MailAction::ApproveSender, id).unwrap().is_none());
+        assert!(
+            apply(&store, MailAction::ApproveSender, id)
+                .unwrap()
+                .is_none()
+        );
         revert(&store, &done).unwrap();
         assert!(!store.summary(id).unwrap().unwrap().sender_approved);
     }
@@ -434,12 +472,20 @@ mod tests {
         let sent = first(&store, Mailbox::Sent, |_| true);
         let draft = first(&store, Mailbox::Drafts, |_| true);
         for id in [sent, draft] {
-            assert!(apply(&store, MailAction::ApproveSender, id).unwrap().is_none());
+            assert!(
+                apply(&store, MailAction::ApproveSender, id)
+                    .unwrap()
+                    .is_none()
+            );
             assert!(apply(&store, MailAction::ToggleNews, id).unwrap().is_none());
         }
         // Nor in the trash.
         apply(&store, MailAction::Delete, sent).unwrap().unwrap();
-        assert!(apply(&store, MailAction::ToggleNews, sent).unwrap().is_none());
+        assert!(
+            apply(&store, MailAction::ToggleNews, sent)
+                .unwrap()
+                .is_none()
+        );
     }
 
     #[test]
@@ -457,7 +503,11 @@ mod tests {
         let draft = first(&store, Mailbox::Drafts, |_| true);
         apply(&store, MailAction::Delete, draft).unwrap().unwrap();
         assert!(apply(&store, MailAction::Archive, draft).unwrap().is_none());
-        assert!(apply(&store, MailAction::ToggleSpam, draft).unwrap().is_none());
+        assert!(
+            apply(&store, MailAction::ToggleSpam, draft)
+                .unwrap()
+                .is_none()
+        );
         let back = apply(&store, MailAction::Delete, draft).unwrap().unwrap();
         assert_eq!(back.label, "Put back in Drafts");
         assert_eq!(state(&store, draft).mailbox, Mailbox::Drafts);

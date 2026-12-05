@@ -36,13 +36,13 @@ use crate::attachments;
 use crate::debug_log;
 use crate::flight::Landing;
 use crate::format;
-use crate::layout::{Layout, beside_column, log_position};
-use crate::power::PowerProgress;
 use crate::keys::{
     ApproveSender, Archive, Delete, FirstEmail, Forward, LastEmail, NextEmail, OpenInNewWindow,
     PreviousEmail, Reply, ReplyAll, ScrollDown, ScrollUp, ToggleNews, ToggleRead, ToggleSpam,
 };
+use crate::layout::{Layout, beside_column, log_position};
 use crate::mail;
+use crate::power::PowerProgress;
 use crate::store::{Attachment, Email, EmailSummary, Mailbox, Sender, Store};
 use crate::text_field::TextField;
 use crate::theme::{self, Theme, theme};
@@ -219,7 +219,9 @@ impl Texts {
     /// Shows `email`'s text (keeping a selection where it hasn't changed).
     fn show(&self, email: &Email, cx: &mut App) {
         let plain = |field: &Entity<TextField>, text: String, cx: &mut App| {
-            field.update(cx, |field, cx| field.set_read_only_text(&text, vec![], vec![], cx));
+            field.update(cx, |field, cx| {
+                field.set_read_only_text(&text, vec![], vec![], cx)
+            });
         };
         plain(&self.subject, subject_line(email), cx);
         plain(&self.address, email.from.email.clone(), cx);
@@ -289,7 +291,11 @@ impl BodyText {
             }
             start = end + 1;
         }
-        Self { text, muted, barred }
+        Self {
+            text,
+            muted,
+            barred,
+        }
     }
 }
 
@@ -304,7 +310,10 @@ impl EmailView {
             }
         };
         if emails.len() > 1 {
-            debug_log(format_args!("showed thread of email {id}: {} messages", emails.len()));
+            debug_log(format_args!(
+                "showed thread of email {id}: {} messages",
+                emails.len()
+            ));
         }
         let current = emails.iter().position(|email| email.id == id).unwrap_or(0);
         let messages: Vec<Message> = emails
@@ -355,7 +364,10 @@ impl EmailView {
 
     /// The messages shown, the thread's (or just the one).
     pub fn thread_ids(&self) -> Vec<i64> {
-        self.messages.iter().map(|message| message.email.id).collect()
+        self.messages
+            .iter()
+            .map(|message| message.email.id)
+            .collect()
     }
 
     /// The part of the current message's sheet on screen, in the window.
@@ -408,14 +420,23 @@ impl EmailView {
                 None => Message::new(email, cx),
             })
             .collect();
-        let position = |id: i64| self.messages.iter().position(|message| message.email.id == id);
+        let position = |id: i64| {
+            self.messages
+                .iter()
+                .position(|message| message.email.id == id)
+        };
         self.current = position(current_id)
             .or_else(|| position(self.opened))
             .unwrap_or(0);
         // Marked read meanwhile (M, another window): nothing left to mark. Marked unread again:
         // no longer "Seen".
         let current = self.current();
-        if current.seen || self.reading.as_ref().is_some_and(|reading| reading.id != current.id) {
+        if current.seen
+            || self
+                .reading
+                .as_ref()
+                .is_some_and(|reading| reading.id != current.id)
+        {
             self.reading = None;
         }
         let read: HashSet<i64> = self
@@ -498,7 +519,11 @@ impl EmailView {
             self.reading = None;
             return;
         }
-        if self.reading.as_ref().is_some_and(|reading| reading.id == id) {
+        if self
+            .reading
+            .as_ref()
+            .is_some_and(|reading| reading.id == id)
+        {
             return;
         }
         debug_log(format_args!("marking email {id} as read"));
@@ -514,12 +539,19 @@ impl EmailView {
     }
 
     fn finish_reading(&mut self, id: i64, cx: &mut Context<Self>) {
-        if !self.reading.as_ref().is_some_and(|reading| reading.id == id) {
+        if !self
+            .reading
+            .as_ref()
+            .is_some_and(|reading| reading.id == id)
+        {
             return;
         }
         self.reading = None;
         self.seen_here.insert(id);
-        debug_log(format_args!("email {id} seen after {} s", MARK_READ_AFTER.as_secs()));
+        debug_log(format_args!(
+            "email {id} seen after {} s",
+            MARK_READ_AFTER.as_secs()
+        ));
         cx.defer(move |cx| mail::mail(cx).update(cx, |mail, cx| mail.mark_seen(id, cx)));
         cx.notify();
     }
@@ -602,10 +634,9 @@ impl EmailView {
                        label: &'static str,
                        key: &'static str,
                        action: Box<dyn gpui::Action>| {
-            let button = ui::side_button(id, label, key, labels, theme)
-                .on_click(move |_: &ClickEvent, window, cx| {
-                    window.dispatch_action(action.boxed_clone(), cx)
-                });
+            let button = ui::side_button(id, label, key, labels, theme).on_click(
+                move |_: &ClickEvent, window, cx| window.dispatch_action(action.boxed_clone(), cx),
+            );
             let button = if labels {
                 button
             } else {
@@ -695,12 +726,10 @@ impl EmailView {
             }
         }
         match email.mailbox {
-            Mailbox::Junk => badges.push(
-                ui::badge("Spam", theme.danger, theme.danger_background).into_any_element(),
-            ),
-            Mailbox::Trash => badges.push(
-                ui::badge("Trash", theme.secondary_text, theme.hover).into_any_element(),
-            ),
+            Mailbox::Junk => badges
+                .push(ui::badge("Spam", theme.danger, theme.danger_background).into_any_element()),
+            Mailbox::Trash => badges
+                .push(ui::badge("Trash", theme.secondary_text, theme.hover).into_any_element()),
             _ => {}
         }
         let has_reply_to = reply_to_line(email).is_some();
@@ -902,9 +931,9 @@ impl EmailView {
             .bg(theme.sheet)
             .shadow(theme::sheet_shadow(theme))
             .when(in_thread, |this| {
-                this.capture_any_mouse_down(cx.listener(move |this, _, _, cx| {
-                    this.select(index, false, cx)
-                }))
+                this.capture_any_mouse_down(
+                    cx.listener(move |this, _, _, cx| this.select(index, false, cx)),
+                )
             })
             .child(
                 canvas(
@@ -957,7 +986,11 @@ impl EmailView {
                 .w(px(2.))
                 .top(px(if first { dot } else { 0. }))
                 .bg(theme.border);
-            if last { line.h(px(dot)) } else { line.bottom_0() }
+            if last {
+                line.h(px(dot))
+            } else {
+                line.bottom_0()
+            }
         });
         let dateline = self.render_dateline(index, theme, cx);
         let sheet = self.render_sheet(index, theme, cx);
@@ -1054,7 +1087,11 @@ impl EmailView {
                         .flex_none()
                         .text_size(px(13.))
                         .text_color(theme.accent)
-                        .child(if downloaded { "Open" } else { "Download and open" }),
+                        .child(if downloaded {
+                            "Open"
+                        } else {
+                            "Download and open"
+                        }),
                 )
         });
         Some(
@@ -1228,7 +1265,11 @@ impl Render for EmailView {
                 .flex()
                 .justify_center()
                 .pt(px(TOP))
-                .child(div().w(px(layout.sheet_width)).child(self.render_power(power, &theme)))
+                .child(
+                    div()
+                        .w(px(layout.sheet_width))
+                        .child(self.render_power(power, &theme)),
+                )
         });
         let messages: Vec<AnyElement> = (0..self.messages.len())
             .map(|index| self.render_message(index, layout, &theme, cx))
@@ -1368,7 +1409,11 @@ mod tests {
     fn a_body_mutes_its_quotes_and_signature() {
         let body = BodyText::of("Hi,\r\n\r\nYes.\n> Can you?\n>> Sure\n\n-- \nMe\n\n");
         assert_eq!(body.text, "Hi,\n\nYes.\n> Can you?\n>> Sure\n\n-- \nMe");
-        let muted: Vec<&str> = body.muted.iter().map(|range| &body.text[range.clone()]).collect();
+        let muted: Vec<&str> = body
+            .muted
+            .iter()
+            .map(|range| &body.text[range.clone()])
+            .collect();
         assert_eq!(muted, ["> Can you?", ">> Sure", "-- ", "Me"]);
         assert_eq!(body.barred, [3, 4]);
     }
@@ -1392,7 +1437,11 @@ mod tests {
         let subjects: Vec<&str> = thread.iter().map(|email| email.subject.as_str()).collect();
         assert_eq!(
             subjects,
-            ["Proposal: website redesign", "Re: Proposal: website redesign", "Contract for the redesign"]
+            [
+                "Proposal: website redesign",
+                "Re: Proposal: website redesign",
+                "Contract for the redesign"
+            ]
         );
         assert!(thread.iter().all(|email| !email.body.is_empty()));
         // A message on its own is just itself; one that's gone, nothing.

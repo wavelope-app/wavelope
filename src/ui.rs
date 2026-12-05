@@ -39,14 +39,17 @@ impl TitleBar {
             self.pressed.clone(),
         );
         toolbar
-            .on_mouse_down(MouseButton::Left, move |event: &MouseDownEvent, window, _| {
-                window.prevent_default();
-                if event.click_count == 2 {
-                    window.titlebar_double_click();
-                } else {
-                    down.set(true);
-                }
-            })
+            .on_mouse_down(
+                MouseButton::Left,
+                move |event: &MouseDownEvent, window, _| {
+                    window.prevent_default();
+                    if event.click_count == 2 {
+                        window.titlebar_double_click();
+                    } else {
+                        down.set(true);
+                    }
+                },
+            )
             .on_mouse_up(MouseButton::Left, move |_, _, _| up.set(false))
             .on_mouse_down_out(move |_, _, _| out.set(false))
             .on_mouse_move(move |_, window, _| {
@@ -88,11 +91,7 @@ pub fn nav_button(id: impl Into<SharedString>) -> Stateful<Div> {
 }
 
 /// A square toolbar button with an icon.
-pub fn toolbar_icon_button(
-    id: &'static str,
-    path: &'static str,
-    theme: &Theme,
-) -> Stateful<Div> {
+pub fn toolbar_icon_button(id: &'static str, path: &'static str, theme: &Theme) -> Stateful<Div> {
     toolbar_button(id, theme)
         .w(px(34.))
         .justify_center()
@@ -314,7 +313,11 @@ pub struct Tooltip {
 }
 
 impl Tooltip {
-    pub fn view(label: impl Into<SharedString>, key: Option<&'static str>, cx: &mut App) -> AnyView {
+    pub fn view(
+        label: impl Into<SharedString>,
+        key: Option<&'static str>,
+        cx: &mut App,
+    ) -> AnyView {
         let label = label.into();
         cx.new(|_| Tooltip { label, key }).into()
     }

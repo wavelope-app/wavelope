@@ -1969,10 +1969,10 @@ impl FieldLayout {
             .unwrap_or_default();
         let next_row = position.y + line_height;
         if !upstream && next_row < line_height * line.rows as f32 {
-            let next_row_start = match line
-                .wrapped
-                .closest_index_for_position(point(px(-1.), next_row + line_height / 2.), line_height)
-            {
+            let next_row_start = match line.wrapped.closest_index_for_position(
+                point(px(-1.), next_row + line_height / 2.),
+                line_height,
+            ) {
                 Ok(index) | Err(index) => index,
             };
             if next_row_start == index {
@@ -2031,7 +2031,11 @@ impl FieldLayout {
             let last_row = ((end.y - line.y) / line_height).round() as usize;
             for row in first_row..=last_row {
                 let top = line.y + line_height * row as f32;
-                let left = if row == first_row { start.x } else { line.indent };
+                let left = if row == first_row {
+                    start.x
+                } else {
+                    line.indent
+                };
                 let right = if row == last_row { end.x } else { self.width };
                 if right > left {
                     rects.push(Bounds::from_corners(
@@ -2301,10 +2305,12 @@ fn layout_lines(
                 color,
                 background_color: style.code.then_some(colors.code_background),
                 underline,
-                strikethrough: (style.strikethrough && !style.marker).then_some(StrikethroughStyle {
-                    thickness: px(1.5),
-                    color: Some(color),
-                }),
+                strikethrough: (style.strikethrough && !style.marker).then_some(
+                    StrikethroughStyle {
+                        thickness: px(1.5),
+                        color: Some(color),
+                    },
+                ),
             });
             run_start = boundary;
         }
@@ -2480,19 +2486,21 @@ impl Element for TextFieldElement {
         let cursor_line = layout.line_for_offset(cursor_offset);
         let row_height = cursor_line.line_height;
         let cursor_height = (cursor_line.font_size * 1.3).min(row_height);
-        let cursor =
-            (focused && !field.read_only && field.cursor_visible && field.selected_range.is_empty())
-                .then(|| {
-                fill(
-                    Bounds::new(
-                        layout.text_origin
-                            + cursor_position
-                            + point(px(0.), (row_height - cursor_height) / 2.),
-                        size(px(2.), cursor_height),
-                    ),
-                    caret_color,
-                )
-            });
+        let cursor = (focused
+            && !field.read_only
+            && field.cursor_visible
+            && field.selected_range.is_empty())
+        .then(|| {
+            fill(
+                Bounds::new(
+                    layout.text_origin
+                        + cursor_position
+                        + point(px(0.), (row_height - cursor_height) / 2.),
+                    size(px(2.), cursor_height),
+                ),
+                caret_color,
+            )
+        });
         let placeholder = field.content.is_empty().then(|| {
             let run = TextRun {
                 len: field.placeholder.len(),

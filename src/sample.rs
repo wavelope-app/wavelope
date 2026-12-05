@@ -399,7 +399,10 @@ const SENT: &[SentSample] = &[
 
 /// Messages that came in the thread of another (subject, the subject of the thread's message
 /// it follows): Maria's contract answers the reply to her proposal.
-const THREADED: &[(&str, &str)] = &[("Contract for the redesign", "Re: Proposal: website redesign")];
+const THREADED: &[(&str, &str)] = &[(
+    "Contract for the redesign",
+    "Re: Proposal: website redesign",
+)];
 
 /// Archived notifications, for a long archive to page through and search.
 const NOTIFICATION_SUBJECTS: &[&str] = &[
@@ -527,7 +530,8 @@ pub fn seed_at(store: &Store, now: DateTime<Utc>) -> Result<()> {
             by_subject.insert(sent.subject, id);
         }
         for &(subject, follows) in THREADED {
-            if let (Some(&id), Some(&follows)) = (by_subject.get(subject), by_subject.get(follows)) {
+            if let (Some(&id), Some(&follows)) = (by_subject.get(subject), by_subject.get(follows))
+            {
                 store.join_thread(id, follows)?;
             }
         }
@@ -571,7 +575,10 @@ fn pdf(text: &str) -> Vec<u8> {
         "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Contents 4 0 R \
          /Resources << /Font << /F1 5 0 R >> >> >>"
             .to_string(),
-        format!("<< /Length {} >>\nstream\n{stream}\nendstream", stream.len()),
+        format!(
+            "<< /Length {} >>\nstream\n{stream}\nendstream",
+            stream.len()
+        ),
         "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>".to_string(),
     ];
     let mut out = b"%PDF-1.4\n".to_vec();
@@ -628,7 +635,11 @@ mod tests {
             .collect();
         assert_eq!(
             thread,
-            ["Proposal: website redesign", "Re: Proposal: website redesign", "Contract for the redesign"]
+            [
+                "Proposal: website redesign",
+                "Re: Proposal: website redesign",
+                "Contract for the redesign"
+            ]
         );
         assert_eq!(contract.thread_size, 3);
         assert_eq!(store.thread(to_jana.id).unwrap().len(), 2);

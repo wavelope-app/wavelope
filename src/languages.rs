@@ -82,11 +82,26 @@ mod tests {
     #[test]
     fn the_most_specific_rule_wins() {
         let rules = rules();
-        assert_eq!(language_for("jana@zoznam.sk", &rules), Some(Language::Slovak));
-        assert_eq!(language_for("boss@firma.sk", &rules), Some(Language::EnglishUs));
-        assert_eq!(language_for("boss@mail.firma.sk", &rules), Some(Language::EnglishUs));
-        assert_eq!(language_for("Mama@Firma.sk", &rules), Some(Language::Slovak));
-        assert_eq!(language_for("a@example.com", &rules), Some(Language::Slovak));
+        assert_eq!(
+            language_for("jana@zoznam.sk", &rules),
+            Some(Language::Slovak)
+        );
+        assert_eq!(
+            language_for("boss@firma.sk", &rules),
+            Some(Language::EnglishUs)
+        );
+        assert_eq!(
+            language_for("boss@mail.firma.sk", &rules),
+            Some(Language::EnglishUs)
+        );
+        assert_eq!(
+            language_for("Mama@Firma.sk", &rules),
+            Some(Language::Slovak)
+        );
+        assert_eq!(
+            language_for("a@example.com", &rules),
+            Some(Language::Slovak)
+        );
         assert_eq!(language_for("a@notexample.com", &rules), None);
         assert_eq!(language_for("a@example.org", &rules), None);
     }

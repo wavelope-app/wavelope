@@ -3,9 +3,8 @@
 use std::borrow::Cow;
 
 use gpui::{
-    App, AssetSource, Background, BoxShadow, ColorSpace, Div, Global, Hsla, SharedString,
-    Styled, Window, WindowAppearance, div, linear_color_stop, linear_gradient, point,
-    prelude::*, px,
+    App, AssetSource, Background, BoxShadow, ColorSpace, Div, Global, Hsla, SharedString, Styled,
+    Window, WindowAppearance, div, linear_color_stop, linear_gradient, point, prelude::*, px,
 };
 
 use crate::color::oklch;

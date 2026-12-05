@@ -42,7 +42,10 @@ impl SettingsPage {
             .into_iter()
             .map(|language| {
                 let signature = store.signature(language).unwrap_or_else(|error| {
-                    eprintln!("failed to read the {} signature: {error:#}", language.code());
+                    eprintln!(
+                        "failed to read the {} signature: {error:#}",
+                        language.code()
+                    );
                     String::new()
                 });
                 (language, signature)
@@ -50,14 +53,15 @@ impl SettingsPage {
             .collect();
         let rules = store.language_rules().unwrap_or_default();
 
-        let field = |placeholder: &'static str, text: &str, window: &mut Window, cx: &mut Context<Self>| {
-            let text = text.to_string();
-            cx.new(|cx| {
-                let mut field = TextField::new(placeholder, window, cx);
-                field.set_text(&text, text.len(), cx);
-                field
-            })
-        };
+        let field =
+            |placeholder: &'static str, text: &str, window: &mut Window, cx: &mut Context<Self>| {
+                let text = text.to_string();
+                cx.new(|cx| {
+                    let mut field = TextField::new(placeholder, window, cx);
+                    field.set_text(&text, text.len(), cx);
+                    field
+                })
+            };
         let name = field("Your name", &identity.name, window, cx);
         let email = field("you@example.com", &identity.email, window, cx);
         let new_pattern = field("jana@example.sk, example.com or .sk", "", window, cx);
@@ -375,7 +379,11 @@ impl Render for SettingsPage {
                             "The name and address your messages come from.",
                             &theme,
                         ))
-                        .child(field_box("Name", self.name.clone().into_any_element(), &theme))
+                        .child(field_box(
+                            "Name",
+                            self.name.clone().into_any_element(),
+                            &theme,
+                        ))
                         .child(field_box(
                             "Address",
                             self.email.clone().into_any_element(),

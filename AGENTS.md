@@ -22,7 +22,13 @@ phases.
   This is for the person to look at, not testing: don't drive it with synthetic input (that's
   the VM's job, below).
 - `cargo test` runs the unit tests. Most logic sits in plain functions over a `Store`
-  (`mail::apply`/`revert`, `store.rs`, `languages.rs`, `format.rs`) so it's tested without gpui.
+  (`mail::apply`/`revert`, `power.rs`, `store.rs`, `languages.rs`, `format.rs`) so it's tested
+  without gpui.
+- Before each commit: `cargo fmt` (rustfmt, set up in `rustfmt.toml`: the 2024 edition and
+  style, its defaults otherwise), so `cargo fmt --check` passes; and `cargo clippy
+  --all-targets` with no warnings. rustfmt doesn't rewrap comments: keep them within 100
+  columns yourself. Never format `SCHEMA` or a migration by hand (rustfmt leaves strings
+  alone).
 - End-to-end tests run in the `mail-macos` Lima VM, never right on this Mac unless the user
   asks: `script/vm/e2e [--no-build]`. It builds `Mail.app` here, runs `script/e2e/run` in the
   VM and copies the output to `target/e2e-vm/<timestamp>/`. Run it after UI changes and look

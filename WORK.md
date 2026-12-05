@@ -83,6 +83,15 @@ Newest first within each section. See TASK.md for the brief.
 
 ## Done
 
+### 2026-12-05: rustfmt
+
+- The code had never been through rustfmt (126 places differed). `rustfmt.toml` (the 2024
+  edition and style, so a plain `rustfmt` from an editor parses let chains as `cargo fmt`
+  does; defaults otherwise, 100 columns) and one `cargo fmt` over everything, the files from
+  Self too. `SCHEMA` and `MIGRATIONS` are byte for byte the same. AGENTS.md: `cargo fmt` and
+  `cargo clippy --all-targets` before each commit.
+- Self (`~/projects/self`) has no rustfmt setup either (33 places differ there); not changed.
+
 ### 2026-12-05: Code review, and what came of it
 
 A review of the whole project (architecture, idiomatic Rust, modularity, readiness for Phases

@@ -199,10 +199,18 @@ mod tests {
     #[test]
     fn time_ago_in_words() {
         let now = Local.with_ymd_and_hms(2026, 12, 5, 15, 0, 0).unwrap();
-        let ago = |minutes: i64| time_ago((now - chrono::Duration::minutes(minutes)).with_timezone(&Utc), now);
+        let ago = |minutes: i64| {
+            time_ago(
+                (now - chrono::Duration::minutes(minutes)).with_timezone(&Utc),
+                now,
+            )
+        };
         let at = |y, m, d, h| {
             time_ago(
-                Local.with_ymd_and_hms(y, m, d, h, 0, 0).unwrap().with_timezone(&Utc),
+                Local
+                    .with_ymd_and_hms(y, m, d, h, 0, 0)
+                    .unwrap()
+                    .with_timezone(&Utc),
                 now,
             )
         };

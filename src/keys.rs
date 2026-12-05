@@ -222,7 +222,14 @@ mod tests {
 
     #[test]
     fn the_number_row_goes_by_position_on_any_layout() {
-        let slovak = [('1', '+'), ('2', 'ľ'), ('5', 'ť'), ('7', 'ý'), ('0', 'é'), ('@', '2')];
+        let slovak = [
+            ('1', '+'),
+            ('2', 'ľ'),
+            ('5', 'ť'),
+            ('7', 'ý'),
+            ('0', 'é'),
+            ('@', '2'),
+        ];
         let digit = |source, pairs: &[(char, char)]| {
             number_row_digit(&Keystroke::parse(source).unwrap(), pairs.iter().copied())
         };

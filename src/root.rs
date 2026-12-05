@@ -20,9 +20,9 @@ use std::rc::Rc;
 use std::time::{Duration, Instant};
 
 use gpui::{
-    AnyElement, App, Bounds, ClickEvent, Context, Entity, FocusHandle, Focusable,
-    KeyDownEvent, MouseButton, MouseDownEvent, Pixels, Point, SharedString, Subscription, Window,
-    canvas, div, point, prelude::*, px, size, transparent_black,
+    AnyElement, App, Bounds, ClickEvent, Context, Entity, FocusHandle, Focusable, KeyDownEvent,
+    MouseButton, MouseDownEvent, Pixels, Point, SharedString, Subscription, Window, canvas, div,
+    point, prelude::*, px, size, transparent_black,
 };
 
 use crate::compose::{self, ComposeKind};
@@ -76,7 +76,9 @@ enum Page {
     Settings(Entity<SettingsPage>),
     /// Powering through got to the end of the approved senders' new mail (with this many new
     /// messages from new senders to go on with), or of everything.
-    PowerDone { new_senders: usize },
+    PowerDone {
+        new_senders: usize,
+    },
 }
 
 struct Toast {
@@ -154,16 +156,20 @@ impl Root {
                 MailListEvent::OpenInWindow(id) => this.open_in_window(*id, cx),
                 MailListEvent::PowerThrough => this.power_through(&PowerThrough, window, cx),
             }),
-            cx.subscribe_in(&search, window, |this, search, event, window, cx| match event {
-                TextFieldEvent::Changed => {
-                    let query = search.read(cx).text().to_string();
-                    this.list
-                        .update(cx, |list, cx| list.set_mode(ListMode::Search(query), cx));
-                }
-                // ↓ in the search moves on to the results.
-                TextFieldEvent::ExitDown => this.focus_results(window, cx),
-                TextFieldEvent::ExitUp | TextFieldEvent::SpellingResolved { .. } => {}
-            }),
+            cx.subscribe_in(
+                &search,
+                window,
+                |this, search, event, window, cx| match event {
+                    TextFieldEvent::Changed => {
+                        let query = search.read(cx).text().to_string();
+                        this.list
+                            .update(cx, |list, cx| list.set_mode(ListMode::Search(query), cx));
+                    }
+                    // ↓ in the search moves on to the results.
+                    TextFieldEvent::ExitDown => this.focus_results(window, cx),
+                    TextFieldEvent::ExitUp | TextFieldEvent::SpellingResolved { .. } => {}
+                },
+            ),
             cx.subscribe_in(&mail::mail(cx), window, |this, _, event, window, cx| {
                 this.mail_changed(event, window, cx)
             }),
@@ -457,9 +463,9 @@ impl Root {
         let Some(returning) = &self.returning else {
             return;
         };
-        let place = self.bounds_of(returning.id, cx).or_else(|| {
-            (returning.requested.elapsed() > RETURN_WAIT).then(|| page_middle(window))
-        });
+        let place = self
+            .bounds_of(returning.id, cx)
+            .or_else(|| (returning.requested.elapsed() > RETURN_WAIT).then(|| page_middle(window)));
         match place {
             Some(place) => {
                 let to = returning.from;
@@ -554,12 +560,7 @@ impl Root {
         }
     }
 
-    fn open_in_new_window(
-        &mut self,
-        _: &OpenInNewWindow,
-        _: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
+    fn open_in_new_window(&mut self, _: &OpenInNewWindow, _: &mut Window, cx: &mut Context<Self>) {
         if let Some(id) = self.target(cx) {
             self.open_in_window(id, cx);
         }
@@ -818,7 +819,12 @@ impl Root {
 
     /// Escape: closes a menu; else stops powering through, leaves a message or the settings
     /// for the list, or closes the search.
-    fn dismiss(&mut self, _: &text_field::DismissMenu, window: &mut Window, cx: &mut Context<Self>) {
+    fn dismiss(
+        &mut self,
+        _: &text_field::DismissMenu,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         if self.open_menu.take().is_some() {
             debug_log(format_args!("closed the menu"));
             self.focus_page(window, cx);
@@ -903,7 +909,12 @@ impl Root {
     }
 
     /// 0: the ⋮ menu, its first row picked, for the keys to go on from.
-    fn toggle_more_menu(&mut self, _: &ToggleMoreMenu, window: &mut Window, cx: &mut Context<Self>) {
+    fn toggle_more_menu(
+        &mut self,
+        _: &ToggleMoreMenu,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         self.toggle_menu(ToolbarMenu::More, window, cx);
         if self.open_menu == Some(ToolbarMenu::More) {
             self.select_more(0, cx);
@@ -960,7 +971,11 @@ impl Root {
         cx.spawn(async move |this, cx| {
             cx.background_executor().timer(TOAST_DURATION).await;
             this.update(cx, |this, cx| {
-                if this.toast.as_ref().is_some_and(|toast| toast.epoch == epoch) {
+                if this
+                    .toast
+                    .as_ref()
+                    .is_some_and(|toast| toast.epoch == epoch)
+                {
                     this.toast = None;
                     cx.notify();
                 }
@@ -987,9 +1002,9 @@ impl Root {
             (_, false) => Some(self.tab.name().into()),
         };
         let leading = back_label.map(|label| {
-            ui::back_button(label, &theme).on_click(cx.listener(
-                |this, _: &ClickEvent, window, cx| this.go_back(&GoBack, window, cx),
-            ))
+            ui::back_button(label, &theme).on_click(
+                cx.listener(|this, _: &ClickEvent, window, cx| this.go_back(&GoBack, window, cx)),
+            )
         });
         let center = if self.searching {
             self.slide = None;
@@ -999,8 +1014,8 @@ impl Root {
             self.render_tabs(gulp, drawn, &theme, window, cx)
         };
 
-        let more_menu = (self.open_menu == Some(ToolbarMenu::More))
-            .then(|| self.render_more_menu(&theme, cx));
+        let more_menu =
+            (self.open_menu == Some(ToolbarMenu::More)).then(|| self.render_more_menu(&theme, cx));
         let help_menu = (self.open_menu == Some(ToolbarMenu::Help)).then(|| {
             let max_height = window.viewport_size().height - px(ui::TOOLBAR_HEIGHT + 12.);
             ui::dropdown(
@@ -1034,7 +1049,8 @@ impl Root {
         let more = div()
             .when(more_open, |this| {
                 more_menu::on_keys(
-                    this.key_context("MoreMenu").track_focus(&self.more_menu_focus),
+                    this.key_context("MoreMenu")
+                        .track_focus(&self.more_menu_focus),
                     cx,
                 )
             })
@@ -1309,7 +1325,8 @@ impl Root {
         theme: &Theme,
         cx: &mut Context<Self>,
     ) -> AnyElement {
-        let (headline, detail) = match (new_senders, self.power.as_ref().map(|power| power.stage())) {
+        let (headline, detail) = match (new_senders, self.power.as_ref().map(|power| power.stage()))
+        {
             (0, Some(PowerStage::NewSenders)) => (
                 "All caught up".to_string(),
                 "That's all the new mail from new senders.".to_string(),
@@ -1342,9 +1359,9 @@ impl Root {
                 )),
             ]
         } else {
-            vec![button("stop", "Back to the inbox", "↩").on_click(cx.listener(
-                |this, _: &ClickEvent, window, cx| this.go_back(&GoBack, window, cx),
-            ))]
+            vec![button("stop", "Back to the inbox", "↩").on_click(
+                cx.listener(|this, _: &ClickEvent, window, cx| this.go_back(&GoBack, window, cx)),
+            )]
         };
         div()
             .id("power-done")
@@ -1450,7 +1467,12 @@ impl Render for Root {
             let anchor = self.anchor_for(flight.to);
             let target = self.anchors.borrow().get(&anchor).copied();
             let to = target.map_or_else(
-                || point(window.viewport_size().width / 2., px(ui::TOOLBAR_HEIGHT / 2.)),
+                || {
+                    point(
+                        window.viewport_size().width / 2.,
+                        px(ui::TOOLBAR_HEIGHT / 2.),
+                    )
+                },
                 |bounds| bounds.center(),
             );
             flight_frame = flight.frame(to, now);
@@ -1474,9 +1496,7 @@ impl Render for Root {
             Page::List => self.list.clone().into_any_element(),
             Page::Email(view) => view.clone().into_any_element(),
             Page::Settings(page) => page.clone().into_any_element(),
-            Page::PowerDone { new_senders } => {
-                self.render_power_done(*new_senders, &theme, cx)
-            }
+            Page::PowerDone { new_senders } => self.render_power_done(*new_senders, &theme, cx),
         };
         let can_undo = mail::mail(cx).read(cx).can_undo();
         let on_mail = !matches!(self.page, Page::Settings(_));
@@ -1491,27 +1511,33 @@ impl Render for Root {
             .on_action(cx.listener(Self::new_message))
             .on_action(cx.listener(Self::toggle_more_menu))
             .on_action(cx.listener(|this, _: &NextTab, window, cx| this.step_tab(true, window, cx)))
-            .on_action(cx.listener(|this, _: &PreviousTab, window, cx| {
-                this.step_tab(false, window, cx)
-            }))
+            .on_action(
+                cx.listener(|this, _: &PreviousTab, window, cx| this.step_tab(false, window, cx)),
+            )
             .on_action(cx.listener(|this, _: &ShowInbox, window, cx| {
                 this.set_tab(Mailbox::Inbox, window, cx)
             }))
-            .on_action(cx.listener(|this, _: &ShowNews, window, cx| {
-                this.set_tab(Mailbox::News, window, cx)
-            }))
-            .on_action(cx.listener(|this, _: &ShowSent, window, cx| {
-                this.set_tab(Mailbox::Sent, window, cx)
-            }))
+            .on_action(
+                cx.listener(|this, _: &ShowNews, window, cx| {
+                    this.set_tab(Mailbox::News, window, cx)
+                }),
+            )
+            .on_action(
+                cx.listener(|this, _: &ShowSent, window, cx| {
+                    this.set_tab(Mailbox::Sent, window, cx)
+                }),
+            )
             .on_action(cx.listener(|this, _: &ShowDrafts, window, cx| {
                 this.set_tab(Mailbox::Drafts, window, cx)
             }))
             .on_action(cx.listener(|this, _: &ShowArchive, window, cx| {
                 this.set_tab(Mailbox::Archive, window, cx)
             }))
-            .on_action(cx.listener(|this, _: &ShowSpam, window, cx| {
-                this.set_tab(Mailbox::Junk, window, cx)
-            }))
+            .on_action(
+                cx.listener(|this, _: &ShowSpam, window, cx| {
+                    this.set_tab(Mailbox::Junk, window, cx)
+                }),
+            )
             .on_action(cx.listener(|this, _: &ShowTrash, window, cx| {
                 this.set_tab(Mailbox::Trash, window, cx)
             }))

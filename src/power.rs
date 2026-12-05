@@ -144,7 +144,13 @@ mod tests {
 
     fn read(store: &Store, id: i64) {
         store
-            .set_email_state(id, EmailState { mailbox: Mailbox::Inbox, seen: true })
+            .set_email_state(
+                id,
+                EmailState {
+                    mailbox: Mailbox::Inbox,
+                    seen: true,
+                },
+            )
             .unwrap();
     }
 
@@ -181,7 +187,9 @@ mod tests {
     #[test]
     fn goes_on_to_what_is_still_new_and_then_ends() {
         let store = store();
-        let mut power = PowerQueue::of(&store, PowerStage::Approved).unwrap().unwrap();
+        let mut power = PowerQueue::of(&store, PowerStage::Approved)
+            .unwrap()
+            .unwrap();
         let queue = power.queue.clone();
         // The second one was read meanwhile: the first goes on to the third.
         read(&store, queue[1]);
@@ -200,7 +208,9 @@ mod tests {
     #[test]
     fn skipping_passes_the_thread_open() {
         let store = store();
-        let mut power = PowerQueue::of(&store, PowerStage::Approved).unwrap().unwrap();
+        let mut power = PowerQueue::of(&store, PowerStage::Approved)
+            .unwrap()
+            .unwrap();
         let queue = power.queue.clone();
         // The first two are in the thread open: on to the third.
         assert_eq!(power.skip(&queue[..2], true, &store), Step::Moved);
