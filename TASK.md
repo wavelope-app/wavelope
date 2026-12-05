@@ -65,6 +65,22 @@ User interface mock and basic interactions, like writing an email, inbox, sent s
 - Email subject with excerpt should have larger font still.
 - Add data and UI for threads. If I reply to an email, it should go into a thread. Mails in a thread should be connected using a line and the "time ago" should be next to that line with a little dot on that line.
 
+## Phase 2.4
+
+- The thread count icon on email excerpt should be two blocks overlaid on each other slightly offset to illustrate "more stuff".
+- Tab and Shift+Tab should navigate between top nav sections.
+- News and Spam should not have count indicators (top nav).
+- When viewing an email, it should be marked as read only after 3 seconds of viewing. If navigating elsewhere before that it stays unread. Next to the "time ago" there should be a little circular "Marking as read" animation that is replaced with "Seen" with a check icon, all in green.
+- I don't love the dark mode contrasts of text and various backgrounds. Let's prepare a HTML preview of variations that are more easy on the eyes. Light mode is great as is.
+- Dark mode top nav pill bg should be dark.
+- Powering through box doesn't need the keyboard shortcut explanations, they are already on top right side next to emails.
+- Powering through next/previous thread should be done by h/l shortcuts.
+- j/k on email view should move between the messages in the thread.
+- g/G should jump to the first/last message in a list or thread.
+- There should be no collapsing of messages in thread view.
+- Thread view: vertical lines should move a bit to the left, they don't have to be aligned with the profile photo.
+- "0" opens the 3 dot menu and you can navigate with the vim style navigation consistent with the above within this menu.
+
 ## Phase 3
 
 Email rendering - I want complex HTML emails to render well, but with automatic light/dark mode. Explore libraries and different approaches for this. Is there a well defined standard for a subset of HTML an email client should support?
@@ -72,6 +88,14 @@ Email rendering - I want complex HTML emails to render well, but with automatic 
 Provide a few newsletters from my real inbox into `./references/` so we can test the solution against real world stuff I'll be looking at.
 
 ## Phase 4
+
+Contacts section. Clicking on an email address or name takes you to details about this person/address, where you can configure whether the email arrive into Inbox or News.
+
+Ability to add new contact.
+
+Contacts sit in the 3 dot menu.
+
+## Phase 5
 
 - [Stalwart](https://stalw.art/) for local JMAP server to develop against. Test suite integration against it.
 - JMAP integration.
