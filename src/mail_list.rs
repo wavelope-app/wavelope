@@ -68,8 +68,13 @@ const SUBJECT_LINE_HEIGHT: f32 = 27.;
 const PREVIEW_SIZE: f32 = 17.;
 const PREVIEW_LINE_HEIGHT: f32 = 25.;
 /// How far a row reaches past the column on each side: room for the dot that marks the
-/// selected message, and where a row folds up from when it's archived.
-const CARD_BLEED: f32 = 16.;
+/// selected message, which hangs left of the column (the subjects line up with the headings),
+/// and where a row folds up from when it's archived.
+const CARD_BLEED: f32 = 24.;
+const ROW_PADDING: f32 = 13.;
+const DOT_SIZE: f32 = 9.;
+/// Between the dot and the subject.
+const DOT_GAP: f32 = 11.;
 /// The inbox is listed whole (it's divided into sections); more than anyone keeps there.
 const INBOX_LIMIT: usize = 2000;
 /// The other mailboxes load this many at a time, the next page as the list nears its end.
@@ -528,10 +533,9 @@ impl MailList {
             .group(group.clone())
             .relative()
             .flex()
-            .gap(px(10.))
             .mx(px(-CARD_BLEED))
             .px(px(CARD_BLEED))
-            .py(px(13.))
+            .py(px(ROW_PADDING))
             .cursor_pointer()
             .on_click(cx.listener(move |this, event: &ClickEvent, _, cx| {
                 this.set_selected(id);
@@ -541,22 +545,19 @@ impl MailList {
                     cx.emit(MailListEvent::Open(id));
                 }
             }))
-            // The dot marks the message selected, level with the subject; under the mouse, a
-            // faint one.
+            // The dot marks the message selected, level with the subject, out in the margin left
+            // of the column; under the mouse, a faint one.
             .child(
                 div()
-                    .flex_none()
-                    .w(px(10.))
-                    .pt(px((SUBJECT_LINE_HEIGHT - 9.) / 2.))
-                    .child(
-                        div()
-                            .size(px(9.))
-                            .rounded_full()
-                            .when(selected, |this| this.bg(theme.accent))
-                            .when(!selected, |this| {
-                                this.group_hover(group, |style| style.bg(theme.border))
-                            }),
-                    ),
+                    .absolute()
+                    .left(px(CARD_BLEED - DOT_GAP - DOT_SIZE))
+                    .top(px(ROW_PADDING + (SUBJECT_LINE_HEIGHT - DOT_SIZE) / 2.))
+                    .size(px(DOT_SIZE))
+                    .rounded_full()
+                    .when(selected, |this| this.bg(theme.accent))
+                    .when(!selected, |this| {
+                        this.group_hover(group, |style| style.bg(theme.border))
+                    }),
             )
             .child(
                 div()

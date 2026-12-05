@@ -51,9 +51,10 @@ What it's for:
   under big headings by date (Today, Yesterday, This week, Last week, Earlier this month, then
   the months). `h` and `l` jump from date to date, as they do between the inbox's sections
   (the approved senders' mail, then "New senders").
-- **Quiet lists.** The selected message has a dot beside it, not a background; mail already
-  read is dimmer. `g` and `G` go to the first and the last. Picking a tab slides its pill over;
-  `Tab` and `⇧Tab` go from tab to tab (Drafts and Trash too). Only the inbox counts what's new.
+- **Quiet lists.** The selected message has a dot beside it, not a background, out in the
+  margin: the subjects line up with the headings. Mail already read is dimmer. `g` and `G` go to
+  the first and the last. Picking a tab slides its pill over; `Tab` and `⇧Tab` go from tab to
+  tab (Drafts and Trash too). Only the inbox counts what's new.
 - **The ⋮ menu by keyboard.** `0` opens it; `j`/`k`, `h`/`l` (group by group), `g`/`G` and
   Return work in it as in a list.
 - **When, in words.** Above a message's sheet: "3 hours ago". A click shows the date in full

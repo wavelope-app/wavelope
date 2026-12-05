@@ -83,6 +83,14 @@ Newest first within each section. See TASK.md for the brief.
 
 ## Done
 
+### 2026-12-05: Subjects in line with the headings
+
+- A list's subjects and previews start at the column's left edge, under the headings ("New
+  senders", the dates); the selected message's dot hangs in the margin left of the column
+  (absolute, in the row's bleed, now 24 px a side: `CARD_BLEED`, `DOT_GAP`). The row still
+  takes the dot's hover, and the archive's fold starts from the same card, a little wider.
+- e2e: 182 passed; the inbox, the archive's dates and a flight looked at.
+
 ### 2026-12-05: Waterway
 
 - The app is Waterway (TASK.md's last to-do): `Waterway.app` (`sk.klevo.waterway`), the
