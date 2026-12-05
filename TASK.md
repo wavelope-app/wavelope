@@ -55,6 +55,16 @@ User interface mock and basic interactions, like writing an email, inbox, sent s
   - The timestamp of the email should be before the paper, as "3 hours ago". If clicked it toggles between a full date and time and "time ago" format.
   - The email actions on right hand side: get rid of the icons, and lead with the key shortcut
 
+## Phase 3.3
+
+- Power through on home screen should be a button on the right hand side, like the email view actions.
+- Power through should work on both approved senders and new senders. It starts on approved (if any) and once done with those, a blank screen with a done message is displayed, asking whether to continue with New senders, if any, giving the count. Esc/Enter to cancel or proceed.
+- Get rid of the "From approved senders" heading, that section should just start with emails, no heading. Don't forget margin from top of the page, so it breaths.
+- "New senders" should be the only content of that section's heading. No count, no legend. The heading itself should be bigger than the email subjects. The same goes for the other divider headings, like Today, November, etc. Once it's a large heading, there's no need for the divider line.
+- Add the same date headings/dividers from Archive to Sent, News, Spam.
+- Email subject with excerpt should have larger font still.
+- Add data and UI for threads. If I reply to an email, it should go into a thread. Mails in a thread should be connected using a line and the "time ago" should be next to that line with a little dot on that line.
+
 ## Phase 3
 
 Email rendering - I want complex HTML emails to render well, but with automatic light/dark mode. Explore libraries and different approaches for this. Is there a well defined standard for a subset of HTML an email client should support?
