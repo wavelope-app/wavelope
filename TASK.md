@@ -41,6 +41,9 @@ User interface mock and basic interactions, like writing an email, inbox, sent s
 - Home page: "New senders" should go after "New from verified senders". No Seen section on homepage.
 - Archive should have infinite scrolling and divider headings, like Today, Yesterday, Last week, October 2025, etc.
 - "/" shortcut to search.
+- When viewing an email, the email action buttons (Archive, Mark...) should be floating in the right hand side of the email (the email should still stay centered)
+- When writing a subject, the last word, if misspelled is not underlined if one presses Tab and goes to the next field. It only gets underlined if followed by space. Leaving the input with Tab should spell check the last word too.
+- The email view should be a white sheet of paper, including the header with sender info and the body, with an elegant shadow. The header should be more compact than now - not so much vertical white space.
 
 ## Phase 3
 
