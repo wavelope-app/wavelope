@@ -57,6 +57,12 @@ User interface mock and basic interactions, like writing an email, inbox, sent s
 
 ## Phase 3
 
+Email rendering - I want complex HTML emails to render well, but with automatic light/dark mode. Explore libraries and different approaches for this. Is there a well defined standard for a subset of HTML an email client should support?
+
+Provide a few newsletters from my real inbox into `./references/` so we can test the solution against real world stuff I'll be looking at.
+
+## Phase 4
+
 - [Stalwart](https://stalw.art/) for local JMAP server to develop against. Test suite integration against it.
 - JMAP integration.
 
