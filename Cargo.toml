@@ -1,12 +1,12 @@
 [package]
-name = "mail"
+name = "waterway"
 version = "0.1.0"
 edition = "2024"
 publish = false
-description = "Mail: a JMAP email client for macOS"
+description = "Waterway: a JMAP email client for macOS"
 
 [[bin]]
-name = "mail"
+name = "waterway"
 path = "src/main.rs"
 
 [dependencies]

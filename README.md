@@ -1,6 +1,6 @@
-# Mail
+# Waterway
 
-<img src="assets/app-icon/Mail-1024.png" width="96" alt="">
+<img src="assets/app-icon/Waterway-1024.png" width="96" alt="">
 
 A macOS email client for [JMAP](https://jmap.io) (Fastmail), written in Rust with
 [gpui](https://github.com/zed-industries/zed/tree/main/crates/gpui). Everything you do happens
@@ -83,12 +83,12 @@ What it's for:
 ## Running
 
 ```sh
-cargo run                         # the database in ~/Library/Application Support/Mail
+cargo run                         # the database in ~/Library/Application Support/Waterway
 cargo run -- --db /tmp/mail.db    # another database; a new one starts with sample mail
 cargo run -- --db /tmp/mail.db --empty   # a new one without sample mail
-MAIL_DEBUG=1 cargo run            # logs what it does to stderr (the e2e test reads this)
-script/bundle [--install]         # Mail.app in target/release/bundle.noindex/
-script/preview [--keep]           # build Mail.app and open it on a scratch database
+WATERWAY_DEBUG=1 cargo run        # logs what it does to stderr (the e2e test reads this)
+script/bundle [--install]         # Waterway.app in target/release/bundle.noindex/
+script/preview [--keep]           # build Waterway.app and open it on a scratch database
 ```
 
 Until there's a server, a new database is filled with sample mail (`src/sample.rs`): an inbox
@@ -152,7 +152,7 @@ apart from the field's own `⌘A`, `⌘C` and `⌘Z` (select all, copy, undo typ
 
 ## Storage
 
-One SQLite file (WAL), `~/Library/Application Support/Mail/mail.sqlite`, with downloaded
+One SQLite file (WAL), `~/Library/Application Support/Waterway/mail.sqlite`, with downloaded
 attachments in `Attachments/` next to it. `emails_search` is an FTS5 index kept up to date by
 triggers. Each change to a message (mailbox, read state, sending) is also written to
 `pending_changes` (`store::Change`), in the same transaction, for the sync to send to the
@@ -161,7 +161,7 @@ sync's own connection. `thread_id` groups a thread (a reply
 joins the thread of what it answers). `mock_blobs` stands in for the server's
 blob storage until then. A message in the Trash remembers where it was (`trashed_from`), to be
 put back there. The schema is version 1 (`SCHEMA`); later changes are steps in `MIGRATIONS`. A
-database from a newer Mail (a higher version than this one knows) isn't opened.
+database from a newer Waterway (a higher version than this one knows) isn't opened.
 
 ## Tests
 
@@ -172,7 +172,7 @@ cargo clippy --all-targets
 script/vm/e2e     # the app end to end, with a screen recording, in a macOS VM (below)
 ```
 
-`script/e2e/run` launches `Mail.app` on a throwaway database with the sample mail and drives it
+`script/e2e/run` launches `Waterway.app` on a throwaway database with the sample mail and drives it
 with real keyboard and mouse events: it moves through the inbox (from section to section, to
 the last and the first), copies a new sender's address, sees a message marked read after 3
 seconds, switches the message's date between "ago" and in full,
@@ -191,23 +191,23 @@ in the field selecting rather than archiving), deletes a message and puts it bac
 Trash (through the ⋮ menu, by keyboard), jumps through the archive's dates, scrolls it until it
 loads the next page and goes to its very end with G, moves through the ⋮ menu by keyboard,
 switches to dark mode and back, opens the settings and the shortcuts, and quits and relaunches. Each step is checked against the
-app's log (`MAIL_DEBUG`) and the database. Screenshots, the log and a recording go to
+app's log (`WATERWAY_DEBUG`) and the database. Screenshots, the log and a recording go to
 `target/e2e/<timestamp>/`.
 
 ## Testing in a macOS VM
 
-`script/vm/e2e [--no-build]` builds `Mail.app` here (`script/bundle`), copies the working tree
-and the app into the `mail-macos` [Lima](https://lima-vm.io) VM (`script/vm/sync`), runs
+`script/vm/e2e [--no-build]` builds `Waterway.app` here (`script/bundle`), copies the working tree
+and the app into the `waterway-macos` [Lima](https://lima-vm.io) VM (`script/vm/sync`), runs
 `script/e2e/run --no-build` in Terminal there, and copies the output to
 `target/e2e-vm/<timestamp>/`. The test takes over the VM's mouse and keyboard, not yours.
 
 The VM is a clone of Self's `self-macos` (`~/projects/self`, "Testing in a macOS VM" in its
 README), which is set up already: macOS 27 with automatic login, Homebrew with cliclick and
 ffmpeg, the U.S. and Slovak keyboard layouts, and Terminal allowed Accessibility and Screen
-Recording. `script/vm/mail-macos.yaml` describes it.
+Recording. `script/vm/waterway-macos.yaml` describes it.
 
 ```sh
-limactl clone self-macos mail-macos   # once (self-macos stopped)
-limactl start mail-macos              # script/vm/e2e does this when it's stopped
-limactl stop mail-macos               # when you're done: it holds 4 GiB of memory
+limactl clone self-macos waterway-macos   # once (self-macos stopped)
+limactl start waterway-macos              # script/vm/e2e does this when it's stopped
+limactl stop waterway-macos               # when you're done: it holds 4 GiB of memory
 ```

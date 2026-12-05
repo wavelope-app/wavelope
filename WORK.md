@@ -1,6 +1,6 @@
 # Work
 
-The history of the work on Mail: what's pending, what's done, and decisions worth keeping.
+The history of the work on Waterway: what's pending, what's done, and decisions worth keeping.
 Newest first within each section. See TASK.md for the brief.
 
 ## Pending
@@ -82,6 +82,24 @@ Newest first within each section. See TASK.md for the brief.
       Slovak reply marks its words as misspelled).
 
 ## Done
+
+### 2026-12-05: Waterway
+
+- The app is Waterway (TASK.md's last to-do): `Waterway.app` (`sk.klevo.waterway`), the
+  `waterway` crate and binary, the menu and the window's title, `WATERWAY_DEBUG` and
+  `WATERWAY_OPEN_IN_BACKGROUND`, and `~/Library/Application Support/Waterway/` (still
+  `mail.sqlite` in it, as Self keeps `journal.sqlite`). Nothing to move on this Mac: there was
+  no `Application Support/Mail` yet.
+- The project is `~/projects/waterway`, the repo `klevo/waterway` (GitHub redirects the old
+  name), and the VM `waterway-macos` (`limactl rename`; the tree in it is `~/waterway`,
+  `WATERWAY_VM` picks another).
+- `Mail` stays where it means mail, not the app: the `Mail` entity and its events, the `Mail`
+  key context the mail actions are bound in, `mail.rs`.
+- The sample notifications are about `[waterway]` now (the e2e test checks one by subject).
+- The new logo (`references/logo.png`, a wave around the envelope) made into the app icon,
+  `assets/app-icon/Waterway-1024.png` and `AppIcon.icns`, by `script/make-icon`. The corners
+  show no white.
+- e2e in `waterway-macos`: 182 passed.
 
 ### 2026-12-05: rustfmt
 

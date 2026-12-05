@@ -16,7 +16,7 @@ phases.
 ## Build and test
 
 - After implementing a new feature or a phase, once its tests pass, open the preview build for
-  the operator to check: `script/preview`. It builds `Mail.app` and opens it on this Mac on a
+  the operator to check: `script/preview`. It builds `Waterway.app` and opens it on this Mac on a
   fresh scratch database with the sample mail (`target/preview/mail.sqlite`; `--keep` keeps the
   last one), quitting a preview that's already open. Then tell the operator what to try in it.
   This is for the person to look at, not testing: don't drive it with synthetic input (that's
@@ -29,12 +29,12 @@ phases.
   --all-targets` with no warnings. rustfmt doesn't rewrap comments: keep them within 100
   columns yourself. Never format `SCHEMA` or a migration by hand (rustfmt leaves strings
   alone).
-- End-to-end tests run in the `mail-macos` Lima VM, never right on this Mac unless the user
-  asks: `script/vm/e2e [--no-build]`. It builds `Mail.app` here, runs `script/e2e/run` in the
+- End-to-end tests run in the `waterway-macos` Lima VM, never right on this Mac unless the user
+  asks: `script/vm/e2e [--no-build]`. It builds `Waterway.app` here, runs `script/e2e/run` in the
   VM and copies the output to `target/e2e-vm/<timestamp>/`. Run it after UI changes and look
   at the screenshots: checks can pass while something looks wrong.
 - `script/vm/e2e` starts the VM when it's stopped. Stop it when your work is done (not between
-  runs): `limactl stop mail-macos`. It holds 4 GiB of memory and doesn't fit next to the
+  runs): `limactl stop waterway-macos`. It holds 4 GiB of memory and doesn't fit next to the
   `other-project` VM: if `limactl list` shows `other-project` running, ask the user first.
 - The VM now and then drops a posted key or click, and the checks after it fail in a cascade.
   Find the first failed check, look in `app.log` for what that input should have logged, and
@@ -48,13 +48,13 @@ phases.
   `~/password` from a `.command` opened in Terminal there, by key code (`uihelper key`):
   `cliclick t:` doesn't reach the login field.
 - Never point a manual run at the real database: `--db <scratch path>` (a new one gets the
-  sample mail). `MAIL_DEBUG=1` logs to stderr.
+  sample mail). `WATERWAY_DEBUG=1` logs to stderr.
 - gpui comes from zed's git and has no stable docs. Read the source of the pinned revision
   (`Cargo.lock`) in `~/.cargo/git/checkouts/zed-*/<rev>/crates/gpui` (and `gpui_macos`).
 
 ## Invariants
 
-- The e2e script asserts on `MAIL_DEBUG` log lines (`crate::debug_log`). Keep their wording:
+- The e2e script asserts on `WATERWAY_DEBUG` log lines (`crate::debug_log`). Keep their wording:
   `loaded N emails in MAILBOX`, `loaded N emails for search "Q"`, `selected email N`
   (`mail_list.rs`); `opened email N`, `showed list`, `showed tab MAILBOX`, `showed search`,
   `showed settings`, `power through: email N (I of T)`, `power through: stopped`, `power

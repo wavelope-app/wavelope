@@ -1,10 +1,10 @@
 #!/usr/bin/env bash
-# End-to-end test of Mail.app: real mouse and keyboard events, a screen recording, screenshots,
+# End-to-end test of Waterway.app: real mouse and keyboard events, a screen recording, screenshots,
 # and checks against the app's log and its SQLite database.
 #
 #   script/e2e/run [--no-build]
 #
-# Normally run in the mail-macos VM by script/vm/e2e. Needs cliclick and ffmpeg (Homebrew),
+# Normally run in the waterway-macos VM by script/vm/e2e. Needs cliclick and ffmpeg (Homebrew),
 # sqlite3, and Accessibility + Screen Recording permission for the terminal. Uses a throwaway
 # database (which starts with the sample mail). Don't use the mouse or keyboard while it runs.
 # Output goes to target/e2e/<timestamp>/.
@@ -13,7 +13,7 @@ cd "$(dirname "$0")/../.."
 root=$(pwd)
 
 [[ "${1:-}" == "--no-build" ]] || script/bundle >/dev/null
-app="$root/target/release/bundle.noindex/Mail.app/Contents/MacOS/Mail"
+app="$root/target/release/bundle.noindex/Waterway.app/Contents/MacOS/Waterway"
 helper="$root/target/e2e/uihelper"
 mkdir -p target/e2e
 swiftc -O script/e2e/uihelper.swift -o "$helper"
@@ -84,7 +84,7 @@ shot_front() {
 }
 
 launch() { # launch [extra args...]
-  MAIL_DEBUG=1 MAIL_OPEN_IN_BACKGROUND=1 "$app" --db "$db" "$@" >>"$log" 2>&1 &
+  WATERWAY_DEBUG=1 WATERWAY_OPEN_IN_BACKGROUND=1 "$app" --db "$db" "$@" >>"$log" 2>&1 &
   app_pid=$!
   wait_for 15 window_found || { echo "the window never appeared"; exit 1; }
   sleep 0.8 # it zooms in as it opens, and its bounds are a few px off until that's done
@@ -124,7 +124,7 @@ cleanup() {
   cliclick ku:cmd,shift,alt,ctrl 2>/dev/null
   [[ -n "${keyboard_at_start:-}" ]] && "$helper" keyboard "$keyboard_at_start" 2>/dev/null
   # Launching the build registers it with Launch Services; only the installed app should be.
-  /System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister -u "$root/target/release/bundle.noindex/Mail.app" >/dev/null 2>&1
+  /System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister -u "$root/target/release/bundle.noindex/Waterway.app" >/dev/null 2>&1
 }
 trap cleanup EXIT
 
@@ -140,7 +140,7 @@ check "the inbox lists all its mail, read or not: 10 messages" \
 check "2 of them from senders not approved yet" \
   equals "$(sql "select count(*) from emails e join senders s on s.address = e.from_address
     where e.mailbox = 'inbox' and not s.approved")" 2
-check "the newest new message is selected" equals "$(selected_subject)" "[mail] Build failed on main"
+check "the newest new message is selected" equals "$(selected_subject)" "[waterway] Build failed on main"
 shot 01-inbox
 
 step "j and k move through the list, h and l from section to section; c copies the address"
@@ -149,7 +149,7 @@ sleep 0.3
 check "j selects the next message" equals "$(selected_subject)" "Q4 numbers"
 key $KEY_K
 sleep 0.3
-check "k goes back" equals "$(selected_subject)" "[mail] Build failed on main"
+check "k goes back" equals "$(selected_subject)" "[waterway] Build failed on main"
 key $KEY_L
 sleep 0.3
 check "l jumps to the next section: the new senders'" \
@@ -157,13 +157,13 @@ check "l jumps to the next section: the new senders'" \
 shot 01b-next-section
 key $KEY_H
 sleep 0.3
-check "h back to the approved senders'" equals "$(selected_subject)" "[mail] Build failed on main"
+check "h back to the approved senders'" equals "$(selected_subject)" "[waterway] Build failed on main"
 key $KEY_G shift
 sleep 0.3
 check "G jumps to the last message" equals "$(selected_subject)" "Partnership opportunity"
 key $KEY_G
 sleep 0.3
-check "g back to the first" equals "$(selected_subject)" "[mail] Build failed on main"
+check "g back to the first" equals "$(selected_subject)" "[waterway] Build failed on main"
 for _ in 1 2 3 4 5 6 7 8; do
   key $KEY_J
   sleep 0.15
@@ -269,7 +269,7 @@ partnership=$(id_of "Partnership opportunity")
 invoice=$(id_of "Faktúra 2026/11")
 dinner=$(id_of "Večera v sobotu?")
 q4=$(id_of "Q4 numbers")
-build=$(id_of "[mail] Build failed on main")
+build=$(id_of "[waterway] Build failed on main")
 proposal=$(id_of "Proposal: website redesign")
 proposal_reply=$(id_of "Re: Proposal: website redesign")
 check "the button is beside the list" wait_for 3 log_has "power through button at "
@@ -316,7 +316,7 @@ check "the database knows where" \
   equals "$(sql "select path from attachments where id = $attachment")" "$out/Attachments/$attachment/faktura-2026-11.pdf"
 check "open for 3 seconds, the invoice is read" wait_for 5 log_has "email $invoice seen after 3 s"
 sleep 1
-# It opened in the background (MAIL_OPEN_IN_BACKGROUND), so Mail is still in front. (Don't
+# It opened in the background (WATERWAY_OPEN_IN_BACKGROUND), so Waterway is still in front. (Don't
 # click the toolbar to make sure: next to the traffic lights is the back button.)
 killall Preview 2>/dev/null
 sleep 0.3

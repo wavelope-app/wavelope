@@ -1,6 +1,6 @@
-//! SQLite storage. Mail is offline first: every view reads this database and every action writes
-//! to it right away. Phase 5 syncs it with the server over JMAP in the background: it fills the
-//! tables from `Email/get` and pushes `pending_changes`.
+//! SQLite storage. Waterway is offline first: every view reads this database and every action
+//! writes to it right away. Phase 5 syncs it with the server over JMAP in the background: it fills
+//! the tables from `Email/get` and pushes `pending_changes`.
 //!
 //! Timestamps are RFC 3339 UTC strings with milliseconds (`2026-11-29T15:04:05.123Z`), so they
 //! read well in `sqlite3` and sort as text.
@@ -420,7 +420,9 @@ impl Store {
         let version: i64 = connection.pragma_query_value(None, "user_version", |row| row.get(0))?;
         let latest = MIGRATIONS.len() as i64 + 1;
         if version > latest {
-            bail!("the database is from a newer Mail (version {version}; this one knows {latest})");
+            bail!(
+                "the database is from a newer Waterway (version {version}; this one knows {latest})"
+            );
         }
         if version < 1 {
             connection
@@ -443,10 +445,10 @@ impl Store {
         })
     }
 
-    /// `~/Library/Application Support/Mail/mail.sqlite`
+    /// `~/Library/Application Support/Waterway/mail.sqlite`
     pub fn default_path() -> PathBuf {
         let home = std::env::var_os("HOME").unwrap_or_default();
-        PathBuf::from(home).join("Library/Application Support/Mail/mail.sqlite")
+        PathBuf::from(home).join("Library/Application Support/Waterway/mail.sqlite")
     }
 
     /// Where opened attachments are downloaded to: next to the database.
@@ -1700,14 +1702,14 @@ mod tests {
     }
 
     #[test]
-    fn a_database_from_a_newer_mail_isnt_opened() {
+    fn a_database_from_a_newer_waterway_isnt_opened() {
         let connection = Connection::open_in_memory().unwrap();
         let newer = MIGRATIONS.len() + 2;
         connection
             .execute_batch(&format!("PRAGMA user_version = {newer};"))
             .unwrap();
         let error = Store::with_connection(connection, None).err().unwrap();
-        assert!(error.to_string().contains("newer Mail"), "{error}");
+        assert!(error.to_string().contains("newer Waterway"), "{error}");
     }
 
     #[test]

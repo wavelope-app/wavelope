@@ -1,4 +1,4 @@
-//! Mail: a JMAP email client for macOS. Phase 2: everything works against the local SQLite
+//! Waterway: a JMAP email client for macOS. Phase 2: everything works against the local SQLite
 //! database, which starts with sample mail; syncing with a JMAP server comes in Phase 5.
 
 mod address;
@@ -66,11 +66,11 @@ impl Args {
     }
 }
 
-/// Set `MAIL_DEBUG=1` to see what the app does in the terminal (the end-to-end test checks
+/// Set `WATERWAY_DEBUG=1` to see what the app does in the terminal (the end-to-end test checks
 /// these lines).
 pub fn debug_log(message: std::fmt::Arguments) {
-    if std::env::var_os("MAIL_DEBUG").is_some() {
-        eprintln!("[mail] {message}");
+    if std::env::var_os("WATERWAY_DEBUG").is_some() {
+        eprintln!("[waterway] {message}");
     }
 }
 
@@ -79,7 +79,7 @@ fn main() {
     let store = match Store::open(&args.database) {
         Ok(store) => store,
         Err(error) => {
-            eprintln!("Mail can't open its database: {error:#}");
+            eprintln!("Waterway can't open its database: {error:#}");
             std::process::exit(1);
         }
     };
@@ -87,7 +87,7 @@ fn main() {
     let initialized = match store.setting("initialized") {
         Ok(initialized) => initialized.is_some(),
         Err(error) => {
-            eprintln!("Mail can't read its database: {error:#}");
+            eprintln!("Waterway can't read its database: {error:#}");
             std::process::exit(1);
         }
     };
@@ -120,10 +120,10 @@ fn main() {
             // ⌘W in the main window (other windows close themselves).
             cx.on_action(|_: &CloseWindow, cx| cx.quit());
             cx.set_menus([
-                Menu::new("Mail").items([
+                Menu::new("Waterway").items([
                     MenuItem::action("Settings…", keys::ShowSettings),
                     MenuItem::separator(),
-                    MenuItem::action("Quit Mail", Quit),
+                    MenuItem::action("Quit Waterway", Quit),
                 ]),
                 Menu::new("File").items([
                     MenuItem::action("New Message", keys::NewMessage),
@@ -168,7 +168,7 @@ fn main() {
                         window_bounds: Some(window_bounds),
                         display_id,
                         titlebar: Some(TitlebarOptions {
-                            title: Some("Mail".into()),
+                            title: Some("Waterway".into()),
                             appears_transparent: true,
                             traffic_light_position: Some(point(px(20.), px(21.))),
                         }),

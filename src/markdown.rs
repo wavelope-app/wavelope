@@ -2,7 +2,7 @@
 //! struck through, headings, list items) and the markers dimmed. This module works out that
 //! styling, the edits behind the formatting shortcuts, and the plain text the list previews.
 
-// Shared with Self, where all of the markdown support is used; Mail uses part of it so far.
+// Shared with Self, where all of the markdown support is used; Waterway uses part of it so far.
 #![allow(dead_code)]
 
 use std::ops::Range;

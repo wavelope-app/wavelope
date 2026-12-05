@@ -4,9 +4,10 @@
 # The VM is a clone of Self's `self-macos` (~/projects/self), which is set up already: automatic
 # login, Homebrew with cliclick and ffmpeg, Terminal allowed Accessibility and Screen Recording.
 #
-#   limactl clone self-macos mail-macos      # the usual way
-#   limactl create --name=mail-macos script/vm/mail-macos.yaml   # from scratch, then set it
-#                                            # up as README.md describes
+#   limactl clone self-macos waterway-macos   # the usual way
+#   limactl create --name=waterway-macos script/vm/waterway-macos.yaml
+#                                             # from scratch, then set it up as README.md
+#                                             # describes
 minimumLimaVersion: 2.1.0
 
 base:

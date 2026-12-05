@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Makes the app icon from references/logo.png: assets/app-icon/Mail-1024.png and AppIcon.icns.
+# Makes the app icon from references/logo.png: assets/app-icon/Waterway-1024.png and AppIcon.icns.
 # The logo is a squircle on white. It's cut out (trimmed to the squircle, 6 px more off each
 # edge for its soft rim, a rounded mask with transparent corners) and set at 824 px on a
 # 1024 px canvas, the size macOS icons are drawn at. The mask's corners are a little rounder
@@ -14,13 +14,13 @@ magick references/logo.png -fuzz 25% -trim +repage -shave 6x6 +repage -resize '8
   "$work/square.png"
 magick -size 824x824 xc:none -fill white -draw "roundrectangle 0,0 823,823 225,225" "$work/mask.png"
 magick "$work/square.png" "$work/mask.png" -alpha off -compose CopyOpacity -composite "$work/rounded.png"
-magick -size 1024x1024 xc:none "$work/rounded.png" -gravity center -composite assets/app-icon/Mail-1024.png
+magick -size 1024x1024 xc:none "$work/rounded.png" -gravity center -composite assets/app-icon/Waterway-1024.png
 
 iconset="$work/AppIcon.iconset"
 mkdir "$iconset"
 for size in 16 32 128 256 512; do
-  magick assets/app-icon/Mail-1024.png -resize "${size}x${size}" "$iconset/icon_${size}x${size}.png"
-  magick assets/app-icon/Mail-1024.png -resize "$((size * 2))x$((size * 2))" "$iconset/icon_${size}x${size}@2x.png"
+  magick assets/app-icon/Waterway-1024.png -resize "${size}x${size}" "$iconset/icon_${size}x${size}.png"
+  magick assets/app-icon/Waterway-1024.png -resize "$((size * 2))x$((size * 2))" "$iconset/icon_${size}x${size}@2x.png"
 done
 iconutil -c icns "$iconset" -o assets/app-icon/AppIcon.icns
 echo "wrote assets/app-icon/AppIcon.icns"

@@ -15,9 +15,9 @@ use crate::store::{Attachment, Store};
 /// Downloads the attachment if it isn't yet, then opens it in its app. Returns where it is.
 pub fn open(store: &Store, attachment: &Attachment) -> Result<PathBuf> {
     let path = download(store, attachment)?;
-    // The e2e test opens attachments without taking the keyboard away from Mail.
+    // The e2e test opens attachments without taking the keyboard away from Waterway.
     let mut command = Command::new("open");
-    if std::env::var_os("MAIL_OPEN_IN_BACKGROUND").is_some() {
+    if std::env::var_os("WATERWAY_OPEN_IN_BACKGROUND").is_some() {
         command.arg("-g");
     }
     command

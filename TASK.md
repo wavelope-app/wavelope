@@ -102,7 +102,7 @@ Contacts sit in the 3 dot menu.
 
 ## e2e testing
 
-End to end testing via lima's `mail-macos` VM. Duplicate the `self-macos` VM, as it includes macOS properly configured with screen recording and various permissions. This approach is already established within `~/projects/self/` which you can use as an example on how to set up the e2e tests.
+End to end testing via lima's `waterway-macos` VM. Duplicate the `self-macos` VM, as it includes macOS properly configured with screen recording and various permissions. This approach is already established within `~/projects/self/` which you can use as an example on how to set up the e2e tests.
 
 ## Agentic development
 
@@ -115,7 +115,3 @@ Create `AGENTS.md` based on these instructions.
 ## VIM inspired combos
 
 It would be nice to be able to do `4a` to archive the item under the cursor and the next 3 under it in the list. But that would clash with top navigation, so I have to figure different binds for that.
-
-## Misc To-dos
-
-- Rename the app to "Waterway", including the local project directory and GH repo.

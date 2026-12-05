@@ -6,7 +6,7 @@
 //! `input.rs` example from gpui's repository into something usable for writing. It started
 //! as the compose window's field in hey-client.
 
-// Shared with Self, where all of the text field is used; Mail uses part of it so far.
+// Shared with Self, where all of the text field is used; Waterway uses part of it so far.
 #![allow(dead_code)]
 
 use std::ops::Range;

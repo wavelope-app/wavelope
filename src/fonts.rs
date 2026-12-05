@@ -20,6 +20,6 @@ pub fn load(cx: &mut App) {
         Cow::Borrowed(include_bytes!("../assets/fonts/AlbertSans-Bold.ttf").as_slice()),
     ];
     if let Err(error) = cx.text_system().add_fonts(fonts) {
-        eprintln!("Mail couldn't load its fonts: {error:#}");
+        eprintln!("Waterway couldn't load its fonts: {error:#}");
     }
 }

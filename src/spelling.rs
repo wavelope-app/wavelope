@@ -2,7 +2,7 @@
 //! (a pure-Rust Hunspell-compatible engine). The words learned or ignored from the spelling menu
 //! are kept in the database, and count in every message.
 
-// Shared with Self, where all of spelling is used; Mail uses part of it so far.
+// Shared with Self, where all of spelling is used; Waterway uses part of it so far.
 #![allow(dead_code)]
 
 use std::collections::{HashMap, HashSet};
