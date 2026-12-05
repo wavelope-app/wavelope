@@ -233,37 +233,28 @@ shot 04-spam
 key $KEY_1
 check "1 back to the inbox" wait_for 3 log_has "showed tab inbox"
 
-step "Power through the new mail, oldest first"
+step "Power through, from the button beside the inbox: the approved senders' new mail, oldest first"
 contract=$(id_of "Contract for the redesign")
 partnership=$(id_of "Partnership opportunity")
 invoice=$(id_of "Faktúra 2026/11")
 dinner=$(id_of "Večera v sobotu?")
+q4=$(id_of "Q4 numbers")
+build=$(id_of "[mail] Build failed on main")
+check "the button is beside the list" wait_for 3 log_has "power through button at "
+position=$(grep -o "power through button at [0-9]*,[0-9]*" "$log" | tail -1 | grep -o '[0-9]*,[0-9]*$')
 log_mark
-key $KEY_P
-check "p starts with the oldest new message" wait_for 3 log_since "power through: email $contract (1 of 6)"
+click "${position%,*}" "${position#*,}"
+check "a click starts with the oldest, from an approved sender" \
+  wait_for 3 log_since "power through: email $contract (1 of 5)"
+check "in its thread: the proposal, the reply to it, then the contract" \
+  wait_for 3 log_since "showed thread of email $contract: 3 messages"
 sleep 0.5
-shot 05-power-through
+shot 05-power-through-thread
 key $KEY_M
 check "m marks it read" wait_for 3 log_since "marked email $contract read"
 check "it stays in the inbox, read" equals "$(mailbox_of "$contract") $(seen_of "$contract")" "inbox 1"
-check "and goes on to the next one" wait_for 3 log_since "power through: email $partnership (2 of 6)"
-key $KEY_A
-sleep 0.4
-shot 05b-archive-flying
-check "a archives it" wait_for 3 log_since "archived email $partnership"
-check "it flies to the Archive tab" wait_for 3 log_since "flew email $partnership to archive"
-check "archived and read" equals "$(mailbox_of "$partnership") $(seen_of "$partnership")" "archive 1"
-check "on to the next" wait_for 3 log_since "power through: email $invoice (3 of 6)"
-log_mark
-key $KEY_Z cmd
-check "⌘Z brings it back" wait_for 3 log_since "undid Archived of email $partnership"
-check "unread in the inbox again" equals "$(mailbox_of "$partnership") $(seen_of "$partnership")" "inbox 0"
-check "and shows it again" wait_for 3 log_since "power through: email $partnership (2 of 6)"
-check "its envelope flying back out of the Archive tab" \
-  wait_for 3 log_since "flew email $partnership back from archive"
-key $KEY_J
-check "j skips it" wait_for 3 log_since "power through: email $invoice (3 of 6)"
-check "leaving it unread" equals "$(seen_of "$partnership")" 0
+check "and goes on to the next one (not the new sender's, older as it is)" \
+  wait_for 3 log_since "power through: email $invoice (2 of 5)"
 
 step "Attachments download only when opened"
 attachment=$(sql "select id from attachments where email_id = $invoice")
@@ -282,13 +273,28 @@ sleep 1
 # click the toolbar to make sure: next to the traffic lights is the back button.)
 killall Preview 2>/dev/null
 sleep 0.3
-key $KEY_A
-check "a archives the invoice, on to the next" wait_for 3 log_since "power through: email $dinner (4 of 6)"
-key $KEY_ESCAPE
-check "Escape stops" wait_for 3 log_since "power through: stopped"
 
-step "Reply in Slovak: the language comes from the .sk address, and so does the signature"
-check "the message powered through last is selected" equals "$(selected)" "$dinner"
+step "Archiving while powering through goes on to the next; ⌘Z brings it back; j skips"
+log_mark
+key $KEY_A
+sleep 0.4
+shot 06b-archive-flying
+check "a archives the invoice" wait_for 3 log_since "archived email $invoice"
+check "it flies to the Archive tab" wait_for 3 log_since "flew email $invoice to archive"
+check "archived and read" equals "$(mailbox_of "$invoice") $(seen_of "$invoice")" "archive 1"
+check "on to the next" wait_for 3 log_since "power through: email $dinner (3 of 5)"
+log_mark
+key $KEY_Z cmd
+check "⌘Z brings it back" wait_for 3 log_since "undid Archived of email $invoice"
+check "unread in the inbox again" equals "$(mailbox_of "$invoice") $(seen_of "$invoice")" "inbox 0"
+check "and shows it again" wait_for 3 log_since "power through: email $invoice (2 of 5)"
+check "its envelope flying back out of the Archive tab" \
+  wait_for 3 log_since "flew email $invoice back from archive"
+key $KEY_J
+check "j skips it" wait_for 3 log_since "power through: email $dinner (3 of 5)"
+check "leaving it unread" equals "$(seen_of "$invoice")" 0
+
+step "Reply in Slovak while powering through: the language comes from the .sk address, and so does the signature"
 log_mark
 key $KEY_R
 check "r opens a reply" wait_for 3 log_since "opened compose window (Reply"
@@ -312,6 +318,39 @@ check "with the Slovak signature" \
 check "and the quote of Jana's message" \
   bash -c "sqlite3 '$db' 'select body from emails where id = $reply' | grep -q '^> Ahoj,'"
 check "the reply's window closed" wait_for 3 windows_are 1
+check "the reply is in the thread of Jana's message, which shows it under hers" \
+  wait_for 3 log_since "showed thread of email $dinner: 2 messages"
+check "in the database" \
+  equals "$(sql "select count(*) from emails where id in ($dinner, $reply) and thread_id = 'local:$dinner'")" 2
+sleep 0.8
+shot 07c-thread
+
+step "At the end of the approved senders' new mail, a page asks about the new senders'"
+"$helper" keyboard com.apple.keylayout.US >/dev/null 2>&1
+log_mark
+key $KEY_J
+check "j skips Jana's" wait_for 3 log_since "power through: email $q4 (4 of 5)"
+check "leaving it unread" equals "$(seen_of "$dinner")" 0
+key $KEY_J
+check "the last one from an approved sender" wait_for 3 log_since "power through: email $build (5 of 5)"
+key $KEY_J
+check "then the page: done, and 1 from a new sender" \
+  wait_for 3 log_since "power through: done with approved senders, 1 from new senders"
+sleep 0.5
+shot 08-done-with-approved
+log_mark
+key $KEY_RETURN
+check "Return goes on with the new senders'" \
+  wait_for 3 log_since "power through: email $partnership (1 of 1)"
+sleep 0.4
+shot 08b-new-sender
+key $KEY_A
+check "a archives it" wait_for 3 log_since "archived email $partnership"
+check "and that's all" wait_for 3 log_since "power through: done"
+sleep 0.5
+shot 08c-all-caught-up
+key $KEY_ESCAPE
+check "Escape goes back to the inbox" wait_for 3 log_since "showed list"
 
 step "On the Slovak keyboard the number row types ľ, š, č…, and still shows the tabs"
 "$helper" keyboard "$slovak_keyboard" >/dev/null 2>&1
@@ -319,6 +358,26 @@ check "the keyboard is Slovak" wait_for 3 keyboard_is sk
 log_mark
 key $KEY_2
 check "the key of 2 shows Sent" wait_for 3 log_since "showed tab sent"
+sleep 0.5
+shot 09-sent-by-date
+
+step "A sent reply shows in its thread; a click on another message of it opens that one"
+check "the reply just sent is first" equals "$(selected)" "$reply"
+key $KEY_RETURN
+check "Return opens it" wait_for 3 log_since "opened email $reply"
+check "under Jana's message, in their thread" \
+  wait_for 3 log_since "showed thread of email $reply: 2 messages"
+check "hers is on screen, folded" wait_for 3 log_has "email $dinner in its thread at "
+position=$(grep -o "email $dinner in its thread at [0-9]*,[0-9]*" "$log" | tail -1 | grep -o '[0-9]*,[0-9]*$')
+sleep 0.4
+shot 09b-sent-thread
+click "${position%,*}" "${position#*,}"
+check "a click opens hers instead" wait_for 3 log_since "showed email $dinner in its thread"
+check "and marks it read" wait_for 3 equals "$(seen_of "$dinner")" 1
+sleep 0.4
+shot 09c-thread-other
+key $KEY_ESCAPE
+check "Escape goes back" wait_for 3 log_since "showed list"
 key $KEY_1
 check "the key of 1, the inbox" wait_for 3 log_since "showed tab inbox"
 
@@ -491,7 +550,9 @@ log_mark
 launch
 check "no sample mail added twice" bash -c "! (tail -n +$log_start '$log' | grep -q 'added sample mail')"
 check "the inbox is as it was" wait_for 5 log_since "loaded $inbox_count emails in inbox"
-check "the invoice is archived" equals "$(mailbox_of "$invoice")" archive
+check "the new sender's message is archived" equals "$(mailbox_of "$partnership")" archive
+check "Jana's message and the reply are still a thread" \
+  equals "$(sql "select thread_id from emails where id = $reply")" "local:$dinner"
 shot 18-relaunched
 key $KEY_Q cmd
 wait_for 5 app_exited

@@ -4,6 +4,8 @@
 //!
 //! The people and companies are made up.
 
+use std::collections::HashMap;
+
 use anyhow::Result;
 use chrono::{DateTime, Duration, Utc};
 
@@ -355,14 +357,16 @@ const SAMPLES: &[Sample] = &[
     },
 ];
 
-/// Sent mail: (to, subject, body, language, hours ago).
-const SENT: &[(&str, &str, &str, Language, f64)] = &[
+/// Sent mail: (to, subject, body, language, hours ago, the subject of the message it answers).
+/// A reply is in the thread of what it answers.
+const SENT: &[(&str, &str, &str, Language, f64, Option<&str>)] = &[
     (
         "Jana Nováková <jana.novakova@zoznam.sk>",
         "Re: Fotky z výletu",
         "Ďakujeme, sú krásne! Ten kamzík je super.",
         Language::Slovak,
         24. * 8.,
+        Some("Fotky z výletu"),
     ),
     (
         "Maria Chen <maria@acme-design.com>",
@@ -370,6 +374,7 @@ const SENT: &[(&str, &str, &str, Language, f64)] = &[
         "Hi Maria,\n\nThanks, this looks great. Let's go with all three phases.",
         Language::EnglishUs,
         24. * 11.,
+        Some("Proposal: website redesign"),
     ),
     (
         "Sarah Miller <sarah@millerlabs.io>",
@@ -377,8 +382,13 @@ const SENT: &[(&str, &str, &str, Language, f64)] = &[
         "Hi Sarah,\n\nCould you check how many of the annual plans renew in January?",
         Language::EnglishUs,
         24. * 4.,
+        None,
     ),
 ];
+
+/// Messages that came in the thread of another (subject, the subject of the thread's message
+/// it follows): Maria's contract answers the reply to her proposal.
+const THREADED: &[(&str, &str)] = &[("Contract for the redesign", "Re: Proposal: website redesign")];
 
 /// Archived notifications, for a long archive to page through and search.
 const NOTIFICATION_SUBJECTS: &[&str] = &[
@@ -404,6 +414,8 @@ pub fn seed(store: &Store) -> Result<()> {
 pub fn seed_at(store: &Store, now: DateTime<Utc>) -> Result<()> {
     store.in_transaction(|store| {
         let ago = |hours: f64| now - Duration::minutes((hours * 60.) as i64);
+        // The messages by subject, to put replies in their threads.
+        let mut by_subject: HashMap<&str, i64> = HashMap::new();
         for (index, sample) in SAMPLES.iter().enumerate() {
             let id = store.insert_incoming(&Incoming {
                 mailbox: sample.mailbox,
@@ -417,6 +429,7 @@ pub fn seed_at(store: &Store, now: DateTime<Utc>) -> Result<()> {
                 remote_images: sample.remote_images,
                 received_at: ago(sample.hours_ago),
             })?;
+            by_subject.insert(sample.subject, id);
             for (number, (name, mime_type, content)) in sample.attachments.iter().enumerate() {
                 let data = match content {
                     Content::Pdf(text) => pdf(text),
@@ -478,7 +491,7 @@ pub fn seed_at(store: &Store, now: DateTime<Utc>) -> Result<()> {
                 subject: "Re: Q4 numbers".into(),
                 body: "Thanks Sarah, could you also".into(),
                 language: Language::EnglishUs,
-                in_reply_to: None,
+                in_reply_to: by_subject.get("Q4 numbers").copied(),
             },
             ago(2.),
         )?;
@@ -487,17 +500,23 @@ pub fn seed_at(store: &Store, now: DateTime<Utc>) -> Result<()> {
             store.set_sender_flags(address, true, news)?;
         }
 
-        for &(to, subject, body, language, hours) in SENT {
+        for &(to, subject, body, language, hours, answers) in SENT {
             let draft = Draft {
                 to: to.into(),
                 cc: String::new(),
                 subject: subject.into(),
                 body: body.into(),
                 language,
-                in_reply_to: None,
+                in_reply_to: answers.and_then(|answers| by_subject.get(answers).copied()),
             };
             let id = store.save_draft(None, &draft, ago(hours))?;
             store.send_draft(id, &store.signature(language), ago(hours))?;
+            by_subject.insert(subject, id);
+        }
+        for &(subject, follows) in THREADED {
+            if let (Some(&id), Some(&follows)) = (by_subject.get(subject), by_subject.get(follows)) {
+                store.join_thread(id, follows)?;
+            }
         }
         store.save_draft(
             None,
@@ -507,7 +526,7 @@ pub fn seed_at(store: &Store, now: DateTime<Utc>) -> Result<()> {
                 subject: "Re: Chata cez Silvestra".into(),
                 body: "Super, beriem aj sánky. Koľko nás bude?".into(),
                 language: Language::Slovak,
-                in_reply_to: None,
+                in_reply_to: by_subject.get("Chata cez Silvestra").copied(),
             },
             ago(5.),
         )?;
@@ -583,6 +602,23 @@ mod tests {
         let to_jana = sent.iter().find(|email| email.to.contains("jana")).unwrap();
         let body = store.email(to_jana.id).unwrap().unwrap().body;
         assert!(body.ends_with("-- \nS pozdravom\nJa"), "{body}");
+        // Threads: the proposal, the reply to it, and the contract in the inbox.
+        let contract = inbox
+            .iter()
+            .find(|email| email.subject == "Contract for the redesign")
+            .unwrap();
+        let thread: Vec<String> = store
+            .thread(contract.id)
+            .unwrap()
+            .into_iter()
+            .map(|email| email.subject)
+            .collect();
+        assert_eq!(
+            thread,
+            ["Proposal: website redesign", "Re: Proposal: website redesign", "Contract for the redesign"]
+        );
+        assert_eq!(contract.thread_size, 3);
+        assert_eq!(store.thread(to_jana.id).unwrap().len(), 2);
     }
 
     #[test]

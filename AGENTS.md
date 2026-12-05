@@ -52,19 +52,22 @@ phases.
   `loaded N emails in MAILBOX`, `loaded N emails for search "Q"`, `selected email N`
   (`mail_list.rs`); `opened email N`, `showed list`, `showed tab MAILBOX`, `showed search`,
   `showed settings`, `copied sender address A`, `power through: email N (I of T)`, `power
-  through: stopped`, `flew email N to MAILBOX`, `flew email N back from MAILBOX` (`root.rs`);
+  through: stopped`, `power through: done with approved senders, N from new senders`, `power
+  through: done`, `flew email N to MAILBOX`, `flew email N back from MAILBOX` (`root.rs`);
   `archived email N`, `marked email N read`, `moved email N to spam`, `moved email N to
   trash`, `restored email N to MAILBOX`, `approved sender A`, `undid LABEL of email N`
-  (`mail.rs`); `showed dates in full`, `showed dates as time ago` (`email_view.rs`); `opened
+  (`mail.rs`); `showed dates in full`, `showed dates as time ago`, `showed thread of email N: K
+  messages`, `showed email N in its thread` (`email_view.rs`); `opened
   email N in a new window`, `closed the window of email N` (`email_window.rs`); `opened
   compose window (KIND)`, `compose language: CODE`, `saved draft N`, `discarded draft N`,
   `sent email N` (`compose.rs`); `left a spellchecked field: N misspelled` (`text_field.rs`);
   `downloaded attachment N`, `opened attachment N` (`attachments.rs`); `attachment N at X,Y`,
-  `text of email N at X,Y`, `date of email N at X,Y` (`email_view.rs`, where the test
-  clicks); `added sample mail` (`main.rs`).
+  `text of email N at X,Y`, `date of email N at X,Y`, `email N in its thread at X,Y`, `power
+  through button at X,Y` (`email_view.rs`, `mail_list.rs`, where the test clicks); `added
+  sample mail` (`main.rs`).
 - The e2e script relies on the sample mail (`sample.rs`): subjects, senders, which are new and
-  unread, and how many each mailbox holds (the archive has more than two pages of `PAGE`).
-  Change them together.
+  unread, how many each mailbox holds (the archive has more than two pages of `PAGE`), and its
+  threads (the contract follows the proposal and the reply to it). Change them together.
 - The tabs and their digits: `Mailbox::TABS` (Inbox, Sent, News, Archive, Spam) are `1`–`5`,
   Drafts and Trash (in the ⋮ menu) `6` and `7`, in `Mailbox::ALL`'s order. The e2e script
   presses them by key code and clicks the ⋮ menu's rows by position. The bindings match the
@@ -90,7 +93,15 @@ phases.
   Sending folds the compose window's page and flies it out of the window, which closes when
   it's gone, and the Sent tab gulps. With Reduce Motion on, nothing flies.
 - The inbox lists everything in it, read or not (approved senders first, then new senders):
-  only archiving or moving a message takes it out.
+  only archiving or moving a message takes it out. Powering through goes through what's
+  unread: the approved senders' first, then (after the page that asks) the new senders'.
+- Threads: `emails.thread_id` (the server's thread id in Phase 3; `local:<id>` for one found
+  here). A reply joins the thread of what it answers when its draft is first saved
+  (`Store::join_thread`); a message on its own has none. A thread shows everything in it but
+  drafts and the trash (`Store::thread`). Which thread a message is in isn't a pending change:
+  the server works it out from the headers.
+- Lists and a message share a column (`email_view::Layout`), with the buttons beside it on its
+  right (`email_view::beside_column`): a message's, and the inbox's Power through.
 - Schema: `SCHEMA` is version 1 and runs only on a new database. A later change is a step at
   the end of `MIGRATIONS`; never edit `SCHEMA` or a step that has shipped.
 - The user's personal details (name, address) stay out of the code, sample data and tests:

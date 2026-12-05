@@ -32,13 +32,59 @@ Newest first within each section. See TASK.md for the brief.
 
 ### Later
 
-- [ ] Threads: show a conversation together.
+- [ ] Threads: keys to move from one message of a thread to the next; acting on a whole
+      thread at once (archiving a conversation); a draft reply shown in its thread.
 - [ ] Spelling page (learned and ignored words), as in Self.
 - [ ] Rich text when writing (the text field supports markdown already).
 - [ ] The reply's "On …, X wrote:" line in the message's language (it's English now, and a
       Slovak reply marks its words as misspelled).
 
 ## Done
+
+### 2026-12-05: Phase 2.3
+
+- Power through is a button beside the inbox, on its right, where a message's buttons are
+  (`email_view::beside_column`), led by `P`, while anything in the inbox is unread. Logs
+  `power through button at X,Y` for the e2e test. Lists now share the message's column and
+  layout (`email_view::Layout::for_window`): the column is as wide as the sheet, with room for
+  the buttons on its right; the side buttons are a little wider (164) so "Power through" fits.
+- Powering through goes through the approved senders' unread mail first, oldest first
+  (`Store::unseen_in_inbox(true)`), then a page (`Page::PowerDone`): "Done with your approved
+  senders", how many new messages are from new senders, Return to go on with them
+  (`ContinuePowerThrough`, bound in `PowerDone`), Escape back to the inbox. With none, or after
+  the new senders', "All caught up" (it replaces the toast). With nothing from approved senders,
+  it starts on the new senders'. Their bar says "Powering through new senders" and hints Y
+  to approve. ⌘Z on the page brings the last message back. Logs `power through: done with
+  approved senders, N from new senders` and `power through: done`.
+- The inbox: no heading over the approved senders' mail (the list has `PAGE_TOP` of padding
+  instead); "New senders" is a heading with nothing else. Headings (`Row::Heading`, which
+  replaces the header and the divider) are 26 px bold, bigger than the subjects, with no line.
+  Spam and Trash lost their header and explanation.
+- Every mailbox but the inbox is under headings by date: Sent, News, Spam, and Drafts and Trash
+  too. Search results under "N messages".
+- List rows: subject 17 → 19, preview 16 → 17, sender 14 → 15, date 13 → 14.
+- Threads (migration 3: an index on `thread_id`, and threads for the replies a database has):
+  a reply joins the thread of what it answers when its draft is first saved
+  (`Store::join_thread`; `local:<id of the first>` until the server's ids come in Phase 3).
+  `Store::thread` is everything in it but drafts and the trash, oldest first. A message in a
+  thread shows with the others, each on a sheet, the others folded to their sender and the
+  start of their text (a click opens one: `showed email N in its thread`, and marks it read).
+  A line under the senders' initials joins them, from the first date to the last, behind the
+  sheets; each date has a dot on it, the open message's in the accent color. Before the open
+  message, more than three fold into "N earlier messages" but the last two. A list row shows
+  how many messages its thread has. The sample mail has two threads: Maria's proposal, the
+  reply to it and the contract (in the inbox); Jana's photos and the reply.
+- Decisions:
+  - Lists stay one row per message (not per thread), and actions act on the open message, not
+    the thread: JMAP and the mailboxes are per message. The thread is for reading.
+  - A thread doesn't show drafts or what's in the trash (but for the message opened).
+  - Powering through still goes through unread mail only, from new senders too.
+  - Date headings in Drafts and Trash too, for one kind of list everywhere.
+  - The page at the end shows after the new senders' too ("All caught up"), instead of the
+    toast.
+- Tests: 74 unit tests; the e2e test (138 checks) passes in the `mail-macos` VM, with new checks
+  for the button, the order (approved senders' first), the page between them and its Return,
+  the reply joining the thread, and opening another message of a thread with a click.
 
 ### 2026-12-05: Phase 2.2
 

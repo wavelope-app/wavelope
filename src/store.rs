@@ -145,6 +145,17 @@ const MIGRATIONS: &[&str] = &[
     // 2: Trash, for deleted messages and drafts, and where each was, to put it back.
     "INSERT INTO mailboxes (role, name) VALUES ('trash', 'Trash');
      ALTER TABLE emails ADD COLUMN trashed_from TEXT;",
+    // 3: Threads. A reply joins the thread of the message it answers (`join_thread`); the
+    // messages answered so far get one, the first of each its own (`local:<id>`), in order, so
+    // a reply to a reply finds its thread already set.
+    "CREATE INDEX emails_by_thread ON emails (thread_id);
+     UPDATE emails SET thread_id = 'local:' || id
+     WHERE thread_id IS NULL AND in_reply_to IS NULL
+       AND id IN (SELECT in_reply_to FROM emails);
+     UPDATE emails SET thread_id = (SELECT o.thread_id FROM emails o WHERE o.id = emails.in_reply_to)
+     WHERE thread_id IS NULL AND in_reply_to IS NOT NULL;
+     UPDATE emails SET thread_id = 'local:' || in_reply_to
+     WHERE thread_id IS NULL AND in_reply_to IN (SELECT id FROM emails);",
 ];
 
 /// How much of the body a list row loads for its preview.
@@ -258,6 +269,8 @@ pub struct EmailSummary {
     pub sender_approved: bool,
     /// In the trash: where it was.
     pub trashed_from: Option<Mailbox>,
+    /// How many messages its thread shows (`Store::thread`): 1 for a message on its own.
+    pub thread_size: usize,
 }
 
 impl EmailSummary {
@@ -585,14 +598,54 @@ impl Store {
         Ok(rows.collect::<rusqlite::Result<_>>()?)
     }
 
-    /// The unread messages in a mailbox, oldest first: what powering through goes through.
-    pub fn unseen_oldest_first(&self, mailbox: Mailbox) -> Result<Vec<i64>> {
+    /// The unread messages in the inbox from approved senders, or from new senders (not
+    /// approved yet), oldest first: what powering through goes through, the approved senders'
+    /// first.
+    pub fn unseen_in_inbox(&self, approved: bool) -> Result<Vec<i64>> {
         let mut statement = self.connection.prepare_cached(
-            "SELECT id FROM emails WHERE mailbox = ?1 AND NOT seen
-             ORDER BY received_at ASC, id ASC",
+            "SELECT e.id FROM emails e
+             WHERE e.mailbox = 'inbox' AND NOT e.seen
+               AND coalesce((SELECT s.approved FROM senders s WHERE s.address = e.from_address), 1)
+                   = ?1
+             ORDER BY e.received_at ASC, e.id ASC",
         )?;
-        let rows = statement.query_map([mailbox.code()], |row| row.get(0))?;
+        let rows = statement.query_map([approved], |row| row.get(0))?;
         Ok(rows.collect::<rusqlite::Result<_>>()?)
+    }
+
+    /// The messages in the thread of the message with `id`, oldest first: it, and the others
+    /// that aren't drafts or in the trash. Just it when it's on its own.
+    pub fn thread(&self, id: i64) -> Result<Vec<EmailSummary>> {
+        let sql = format!(
+            "{} WHERE e.id = ?1
+                OR (e.thread_id = (SELECT thread_id FROM emails WHERE id = ?1)
+                    AND e.mailbox NOT IN ('drafts', 'trash'))
+             ORDER BY e.received_at ASC, e.id ASC",
+            summary_select()
+        );
+        let mut statement = self.connection.prepare_cached(&sql)?;
+        let rows = statement.query_map([id], summary_row)?;
+        Ok(rows.collect::<rusqlite::Result<_>>()?)
+    }
+
+    /// Puts the message with `id` in the thread of the one with `of` (a reply in the thread of
+    /// what it answers), starting one there if it's on its own. A thread found locally is
+    /// `local:<id of its first message>`; the server's thread ids replace them in Phase 3.
+    /// (Which thread a message is in isn't a change to send to the server: it works that out.)
+    pub fn join_thread(&self, id: i64, of: i64) -> Result<()> {
+        self.connection.execute(
+            "UPDATE emails SET thread_id = 'local:' || id WHERE id = ?1 AND thread_id IS NULL",
+            [of],
+        )?;
+        let changed = self.connection.execute(
+            "UPDATE emails SET thread_id = (SELECT thread_id FROM emails WHERE id = ?2)
+             WHERE id = ?1",
+            params![id, of],
+        )?;
+        if changed == 0 {
+            bail!("message {id} is gone");
+        }
+        Ok(())
     }
 
     pub fn unseen_count(&self, mailbox: Mailbox) -> Result<usize> {
@@ -845,7 +898,14 @@ impl Store {
                         draft.in_reply_to
                     ],
                 )?;
-                Ok(self.connection.last_insert_rowid())
+                let id = self.connection.last_insert_rowid();
+                // A reply goes in the thread of what it answers.
+                if let Some(original) = draft.in_reply_to
+                    && self.email_state(original)?.is_some()
+                {
+                    self.join_thread(id, original)?;
+                }
+                Ok(id)
             }
         }
     }
@@ -1061,7 +1121,11 @@ fn summary_select() -> String {
                 substr(e.body, 1, {PREVIEW_SOURCE_CHARS}), e.received_at,
                 (SELECT count(*) FROM attachments a WHERE a.email_id = e.id),
                 coalesce((SELECT s.approved FROM senders s WHERE s.address = e.from_address), 1),
-                e.trashed_from
+                e.trashed_from,
+                CASE WHEN e.thread_id IS NULL THEN 1
+                     ELSE (SELECT count(*) FROM emails t WHERE t.thread_id = e.thread_id
+                           AND (t.id = e.id OR t.mailbox NOT IN ('drafts', 'trash')))
+                END
          FROM emails e"
     )
 }
@@ -1079,6 +1143,7 @@ fn summary_row(row: &rusqlite::Row) -> rusqlite::Result<EmailSummary> {
         attachments: row.get::<_, i64>(9)? as usize,
         sender_approved: row.get(10)?,
         trashed_from: optional_mailbox_column(row, 11)?,
+        thread_size: row.get::<_, i64>(12)? as usize,
     })
 }
 
@@ -1191,7 +1256,9 @@ mod tests {
         assert!(inbox[1].sender_approved);
         assert!(!inbox[0].sender_approved);
         assert_eq!(store.unseen_count(Mailbox::Inbox).unwrap(), 2);
-        assert_eq!(store.unseen_oldest_first(Mailbox::Inbox).unwrap()[0], first);
+        // a@x.com is approved, b@y.sk isn't: powering through goes through theirs separately.
+        assert_eq!(store.unseen_in_inbox(true).unwrap(), [first]);
+        assert_eq!(store.unseen_in_inbox(false).unwrap().len(), 1);
 
         let email = store.email(first).unwrap().unwrap();
         assert_eq!(email.attachments[0].name, "plan.pdf");
@@ -1341,6 +1408,83 @@ mod tests {
         assert_eq!(subjects(&trash), ["Draft", "Hi"]);
         assert_eq!(trash[0].trashed_from, Some(Mailbox::Drafts));
         assert!(trash[0].is_outgoing());
+    }
+
+    #[test]
+    fn a_reply_goes_into_the_thread_of_what_it_answers() {
+        let store = Store::open_in_memory().unwrap();
+        let first = store
+            .insert_incoming(&incoming("a@x.com", "Plans", "Shall we?", 0))
+            .unwrap();
+        let other = store
+            .insert_incoming(&incoming("b@y.com", "Other", "", 1))
+            .unwrap();
+        // On its own: a thread of one.
+        assert_eq!(store.thread(first).unwrap().len(), 1);
+        assert_eq!(store.summary(first).unwrap().unwrap().thread_size, 1);
+
+        let reply = |to: i64, minutes: i64| {
+            let draft = Draft {
+                to: "a@x.com".into(),
+                cc: String::new(),
+                subject: "Re: Plans".into(),
+                body: "Yes".into(),
+                language: Language::EnglishUs,
+                in_reply_to: Some(to),
+            };
+            store.save_draft(None, &draft, at(minutes)).unwrap()
+        };
+        let draft = reply(first, 2);
+        // A draft isn't shown in the thread (but for itself).
+        assert_eq!(store.thread(first).unwrap().len(), 1);
+        assert_eq!(store.thread(draft).unwrap().len(), 2);
+        store.send_draft(draft, "", at(3)).unwrap();
+        let answer = store
+            .insert_incoming(&incoming("a@x.com", "Re: Plans", "Great", 4))
+            .unwrap();
+        store.join_thread(answer, draft).unwrap();
+        // A reply to the reply is in the same thread.
+        let again = reply(answer, 5);
+        store.send_draft(again, "", at(6)).unwrap();
+
+        let ids = |id: i64| -> Vec<i64> {
+            store.thread(id).unwrap().iter().map(|email| email.id).collect()
+        };
+        assert_eq!(ids(first), [first, draft, answer, again], "oldest first");
+        assert_eq!(ids(again), ids(first));
+        assert_eq!(store.summary(answer).unwrap().unwrap().thread_size, 4);
+        assert_eq!(ids(other), [other]);
+        // In the trash, it leaves the thread (but for itself).
+        store
+            .set_email_state(answer, EmailState { mailbox: Mailbox::Trash, seen: true })
+            .unwrap();
+        assert_eq!(ids(first), [first, draft, again]);
+        assert_eq!(ids(answer).len(), 4);
+    }
+
+    #[test]
+    fn a_version_2_database_gets_threads_for_the_replies_it_has() {
+        let connection = Connection::open_in_memory().unwrap();
+        connection
+            .execute_batch(&format!("{SCHEMA} {} PRAGMA user_version = 2;", MIGRATIONS[0]))
+            .unwrap();
+        connection
+            .execute_batch(
+                "INSERT INTO emails (id, mailbox, subject, received_at)
+                 VALUES (1, 'inbox', 'Plans', '2026-01-01T09:00:00.000Z'),
+                        (2, 'inbox', 'Alone', '2026-01-01T09:01:00.000Z');
+                 INSERT INTO emails (id, mailbox, subject, received_at, in_reply_to)
+                 VALUES (3, 'sent', 'Re: Plans', '2026-01-01T09:02:00.000Z', 1),
+                        (4, 'drafts', 'Re: Re: Plans', '2026-01-01T09:03:00.000Z', 3);",
+            )
+            .unwrap();
+        let store = Store::with_connection(connection, None).unwrap();
+        let ids = |id: i64| -> Vec<i64> {
+            store.thread(id).unwrap().iter().map(|email| email.id).collect()
+        };
+        assert_eq!(ids(1), [1, 3]);
+        assert_eq!(ids(4), [1, 3, 4]);
+        assert_eq!(ids(2), [2]);
     }
 
     #[test]

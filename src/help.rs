@@ -34,7 +34,7 @@ const SECTIONS: &[Section] = &[
             (&["k", "↑"], "Previous message"),
             (&["h", "l"], "Previous, next section (the inbox's, the archive's dates)"),
             (&["Return"], "Open the selected message"),
-            (&["P", "⌘P"], "Power through the new mail, oldest first"),
+            (&["P", "⌘P"], "Power through the new mail: approved senders', then new"),
             (&["1–5", "⌘1–5"], "Inbox, Sent, News, Archive, Spam"),
             (&["6, 7", "⌘6, ⌘7"], "Drafts, Trash (in the ⋮ menu)"),
             (&["/", "⌘F"], "Search all mail"),
@@ -46,6 +46,7 @@ const SECTIONS: &[Section] = &[
             (&["j", "k"], "Next, previous (powering through: skip, back)"),
             (&["Space", "⇧Space"], "Scroll down, up"),
             (&["Esc", "⌘["], "Back to the list; stop powering through"),
+            (&["Return"], "Powered through: go on with the new senders'"),
         ],
     },
     Section {

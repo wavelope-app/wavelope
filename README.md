@@ -15,9 +15,15 @@ What it's for:
   other external content. `y` approves the sender.
 - **Inbox zero by archiving.** Reading a message leaves it in the inbox, where it was: only
   archiving (or moving it elsewhere) takes it out. What you need to get back to can stay.
-- **Power through.** `p` opens the oldest new message in full. Marking it read (`m`), archiving
-  it (`a`) or moving it to spam (`s`) goes on to the next; `j` skips; `⌘Z` undoes the last one
-  and brings it back.
+- **Power through.** `p` (or the button beside the inbox) opens the oldest new message from an
+  approved sender in full. Marking it read (`m`), archiving it (`a`) or moving it to spam (`s`)
+  goes on to the next; `j` skips; `⌘Z` undoes the last one and brings it back. After the last
+  one, a page says so and how many new messages are from new senders: Return goes on with them,
+  Escape goes back to the inbox.
+- **Threads.** A reply goes into the thread of the message it answers. A message in a thread
+  shows with the others, oldest first, each on a sheet of its own (the others folded to a line
+  of their text; a click opens one), joined by a line with a dot at each one's date. A list
+  shows how many messages a thread has.
 - **One-key shortcuts.** Plain letters when no text field has the keyboard; the same with `⌘`
   inside one (`⌘A` archives, except in a text field, where it selects all).
 - **Languages.** Spellchecking in English and Slovak (Hunspell dictionaries, as in Self), a
@@ -37,9 +43,10 @@ What it's for:
   the Sent tab swallows it.
 - **Selectable text.** A message's subject, addresses and body select with the mouse (drag,
   double-click a word, triple-click a paragraph); `⌘C` copies the selection.
-- **The archive** loads as you scroll, under headings by date (Today, Yesterday, This week,
-  Last week, Earlier this month, then the months). `h` and `l` jump from date to date, as they
-  do between the inbox's sections.
+- **Mailboxes by date.** The archive, Sent, News, Spam, Drafts and Trash load as you scroll,
+  under big headings by date (Today, Yesterday, This week, Last week, Earlier this month, then
+  the months). `h` and `l` jump from date to date, as they do between the inbox's sections
+  (the approved senders' mail, then "New senders").
 - **Quiet lists.** The selected message has a dot beside it, not a background; mail already
   read is dimmer. Picking a tab slides its pill over.
 - **When, in words.** Above a message's sheet: "3 hours ago". A click shows the date in full
@@ -57,6 +64,8 @@ What it's for:
 - **Phase 2.2** (h/l between sections, the sliding tab pill, the dot for the selection and
   dimmer read mail, "3 hours ago" above the sheet, the buttons beside it led by their keys):
   done.
+- **Phase 2.3** (power through from a button beside the inbox, approved senders then new
+  senders; big headings, by date in every mailbox; threads): done.
 - **Phase 3** (JMAP sync with Fastmail): next. Changes made while offline are already queued in
   `pending_changes`.
 
@@ -88,7 +97,7 @@ going back more than a year.
 | `c` / `⌘C` | Copy the sender's address (`⌘C` copies selected text instead, when there is some) |
 | `o` / `⌘O` | Open in a new window (also ⌘-click) |
 | `r` / `⌘R`, `⇧R` / `⇧⌘R`, `f` | Reply, reply all, forward |
-| `p` / `⌘P` | Power through the new mail, oldest first |
+| `p` / `⌘P` | Power through the new mail, oldest first: approved senders', then (Return) new senders' |
 | `⌘Z` | Undo the last of the above |
 | `j` / `k`, `↓` / `↑`, Return | Move through a list, open; while reading: next, previous |
 | `h` / `l` | The previous, next section of a list (the inbox's, the archive's dates) |
@@ -109,10 +118,10 @@ apart from the field's own `⌘A`, `⌘C` and `⌘Z` (select all, copy, undo typ
 | `store.rs` | the SQLite database: schema, mail, senders, drafts, search, settings, pending changes |
 | `sample.rs` | sample mail for a new database (Phase 2) |
 | `mail.rs` | what the shortcuts do to mail (`apply`), and undoing it (`revert`) |
-| `root.rs` | the main window: toolbar, tabs, list or message, power through, search |
+| `root.rs` | the main window: toolbar, tabs, list or message, power through (and the page between approved and new senders), search |
 | `tab_pill.rs` | the open tab's pill sliding over to the next one |
 | `mail_list.rs` | the list of messages, with the inbox's sections and the archive's dates, paged |
-| `email_view.rs` | a message on its sheet: when it came above it, sender card, body, blocked remote content, attachments, the buttons beside it |
+| `email_view.rs` | a message on its sheet: when it came above it, sender card, body, blocked remote content, attachments, the buttons beside it; its thread |
 | `flight.rs` | the envelope flying to a tab, and the tab gulping it (and backwards, for undo) |
 | `email_window.rs` | a message in a window of its own |
 | `compose.rs` | writing a message: drafts, language, signature, sending |
@@ -129,7 +138,8 @@ apart from the field's own `⌘A`, `⌘C` and `⌘Z` (select all, copy, undo typ
 One SQLite file (WAL), `~/Library/Application Support/Mail/mail.sqlite`, with downloaded
 attachments in `Attachments/` next to it. `emails_search` is an FTS5 index kept up to date by
 triggers. Each change to a message (mailbox, read state, sending) is also written to
-`pending_changes`, for the sync to send to the server. `mock_blobs` stands in for the server's
+`pending_changes`, for the sync to send to the server. `thread_id` groups a thread (a reply
+joins the thread of what it answers). `mock_blobs` stands in for the server's
 blob storage until then. A message in the Trash remembers where it was (`trashed_from`), to be
 put back there. The schema is version 1 (`SCHEMA`); later changes are steps in `MIGRATIONS`.
 
@@ -145,9 +155,12 @@ with real keyboard and mouse events: it moves through the inbox (and from sectio
 copies a new sender's address, switches the message's date between "ago" and in full,
 selects a word of a message by double-clicking it and copies it, approves the sender and
 undoes it, moves the message to spam (the envelope flying to the Spam tab), powers through the
-new mail (marking read, archiving, undoing with the envelope flying back, skipping), downloads
-and opens an attachment, replies in Slovak (the language, keyboard and signature following the
-`.sk` address), shows tabs with the number row on the Slovak keyboard, writes a new message (a misspelled last word in the subject underlined on
+new mail from the button beside the inbox (a message in its thread, marking read, archiving,
+undoing with the envelope flying back, skipping), downloads and opens an attachment, replies in
+Slovak (the language, keyboard and signature following the `.sk` address) and sees the reply
+join the thread, goes on from the approved senders to the new senders' mail, shows tabs with
+the number row on the Slovak keyboard, opens the reply in Sent and another message of its
+thread with a click, writes a new message (a misspelled last word in the subject underlined on
 leaving it with Tab) and closes it as a draft, discards another (to the Trash), opens a news
 message in its own window and archives it there, searches (`/`, diacritics, BM25 order, `⌘A`
 in the field selecting rather than archiving), deletes a message and puts it back from the
