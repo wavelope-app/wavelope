@@ -61,3 +61,7 @@ Create `AGENTS.md` based on these instructions.
 - Keep a history of pending and complete work/goals in `WORK.md`, so a long interrupted work session can be resumed easily. File should be commited and pushed.
 - Work in `main` branch unless otherwise instructed.
 - Use the VM for e2e testing, never the host, unless specifically asked.
+
+## VIM inspired combos
+
+It would be nice to be able to do `4a` to archive the item under the cursor and the next 3 under it in the list. But that would clash with top navigation, so I have to figure different binds for that.
