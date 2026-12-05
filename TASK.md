@@ -19,7 +19,7 @@ HEY.com is OK as an email service/client, but it's not fitting me precisely. Som
 - No Screener, but mark new senders, I have not approved yet, on the inbox, and perhaps have a separate section for them. Such unapproved/unscreened senders email content never downloads any images or other external assets.
 - Attachments are never downloaded by default, only on demand, when I want to open one. File name and size are shown at all times.
 - BM25 full text search via https://sqlite.org/fts5.html
-
+- Offline first - all interactions are against local SQLite database and sync is done over JMAP in the background.
 
 ## Phase 1
 
@@ -29,13 +29,16 @@ Logo.
 
 SQLite backend with mock data, no JAMP integration yet.
 
-User interface mock and basic interactions, like writing an email, 
+User interface mock and basic interactions, like writing an email, inbox, sent section, drafts. See `./mail-mockup.jpg` for ideas.
 
 ## Phase 3
 
-### e2e testing
+- [Stalwart](https://stalw.art/) for local JMAP server to develop against. Test suite integration against it.
+- JMAP integration.
 
-End to end testing via lima's `mail-macos` VM. Duplicate the `self-macos` VM, as it includes macOS properly configured with screen recording and various permissions. Documented within `~/projects/self/` which you can use as an example on how to set up the e2e tests.
+## e2e testing
+
+End to end testing via lima's `mail-macos` VM. Duplicate the `self-macos` VM, as it includes macOS properly configured with screen recording and various permissions. This approach is already established within `~/projects/self/` which you can use as an example on how to set up the e2e tests.
 
 ## Agentic development
 
