@@ -27,10 +27,15 @@ pub fn icon(path: &'static str, size: f32, color: Hsla) -> impl IntoElement {
         .text_color(color)
 }
 
-/// A button on the toolbar. A click on it isn't the start of a window drag, and keeps the
-/// keyboard where it is.
+/// A button on the toolbar, lit up under the mouse. A click on it isn't the start of a window
+/// drag, and keeps the keyboard where it is.
 pub fn toolbar_button(id: impl Into<SharedString>, theme: &Theme) -> Stateful<Div> {
     let hover = theme.toolbar_hover;
+    nav_button(id).hover(move |style| style.bg(hover))
+}
+
+/// A toolbar button that doesn't change under the mouse: a tab.
+pub fn nav_button(id: impl Into<SharedString>) -> Stateful<Div> {
     div()
         .id(gpui::ElementId::Name(id.into()))
         .h(px(32.))
@@ -38,7 +43,6 @@ pub fn toolbar_button(id: impl Into<SharedString>, theme: &Theme) -> Stateful<Di
         .items_center()
         .rounded(px(8.))
         .cursor_pointer()
-        .hover(move |style| style.bg(hover))
         .on_mouse_down(MouseButton::Left, |_, window, cx| {
             window.prevent_default();
             cx.stop_propagation();
@@ -191,11 +195,10 @@ pub fn action_button(
         .on_mouse_down(MouseButton::Left, |_, window, _| window.prevent_default())
 }
 
-/// A button beside a message's sheet: an icon, and its label and key when there's room
-/// (`labels`); otherwise only the icon (give it a tooltip).
+/// A button beside a message's sheet: its key, then its label when there's room (`labels`);
+/// otherwise only the key (give it a tooltip). The keys line up in a column of their own.
 pub fn side_button(
     id: &'static str,
-    path: &'static str,
     label: &'static str,
     key: &'static str,
     labels: bool,
@@ -213,18 +216,46 @@ pub fn side_button(
         .hover(move |style| style.bg(hover))
         // Keep the keyboard where it is (the message, not the button).
         .on_mouse_down(MouseButton::Left, |_, window, _| window.prevent_default())
-        .child(icon(path, 17., theme.icon));
+        .child(
+            div()
+                .flex_none()
+                .w(px(SIDE_KEY_WIDTH))
+                .flex()
+                .justify_center()
+                .child(side_key(key, theme)),
+        );
     if labels {
         button
             .w_full()
             .gap(px(10.))
-            .px(px(10.))
-            .text_size(px(14.))
+            .px(px(5.))
+            .text_size(px(15.))
             .child(div().flex_1().min_w_0().truncate().child(label))
-            .child(key_hint(key, theme))
     } else {
         button.w(px(38.)).justify_center()
     }
+}
+
+/// The column the keys of the buttons beside a sheet are in.
+const SIDE_KEY_WIDTH: f32 = 34.;
+
+/// A side button's key: a keycap a little bigger than `key_hint`'s, leading the button.
+fn side_key(key: &'static str, theme: &Theme) -> impl IntoElement {
+    div()
+        .min_w(px(22.))
+        .h(px(22.))
+        .px(px(5.))
+        .flex()
+        .items_center()
+        .justify_center()
+        .rounded(px(5.))
+        .border_1()
+        .border_color(theme.border)
+        .bg(theme.sheet)
+        .text_size(px(12.))
+        .font_weight(gpui::FontWeight::SEMIBOLD)
+        .text_color(theme.secondary_text)
+        .child(key)
 }
 
 /// A key, drawn like a keycap: `A`, `⌘Z`.
@@ -257,24 +288,30 @@ impl Tooltip {
 
 impl Render for Tooltip {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let theme = theme::theme(cx);
-        // Out of the way of the mouse, below and to the right of it.
-        div().pl(px(12.)).pt(px(16.)).child(
-            div()
-                .flex()
-                .items_center()
-                .gap(px(8.))
-                .px(px(8.))
-                .py(px(4.))
-                .rounded(px(6.))
-                .bg(theme.text)
-                .text_color(theme.background)
-                .font_family(theme::SANS)
-                .text_size(px(12.))
-                .line_height(px(16.))
-                .shadow_md()
-                .child(self.label.clone())
-                .children(self.key.map(|key| div().opacity(0.7).child(key))),
-        )
+        tooltip_body(self.label.clone(), self.key, cx)
     }
+}
+
+/// What a tooltip shows, for a tooltip view of its own (one that reads what it says each time
+/// it's drawn).
+pub fn tooltip_body(label: SharedString, key: Option<&'static str>, cx: &App) -> impl IntoElement {
+    let theme = theme::theme(cx);
+    // Out of the way of the mouse, below and to the right of it.
+    div().pl(px(12.)).pt(px(16.)).child(
+        div()
+            .flex()
+            .items_center()
+            .gap(px(8.))
+            .px(px(8.))
+            .py(px(4.))
+            .rounded(px(6.))
+            .bg(theme.text)
+            .text_color(theme.background)
+            .font_family(theme::SANS)
+            .text_size(px(12.))
+            .line_height(px(16.))
+            .shadow_md()
+            .child(label)
+            .children(key.map(|key| div().opacity(0.7).child(key))),
+    )
 }

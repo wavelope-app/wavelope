@@ -8,8 +8,8 @@ on a local SQLite database first; syncing with the server runs in the background
 
 What it's for:
 
-- **Spam review that shows who it is.** The sender's whole address is always visible, its Copy
-  button (or `c`) copies it, and a Reply-To that differs from the sender is shown in red.
+- **Spam review that shows who it is.** The sender's whole address is always visible, `c` copies
+  it, and a Reply-To that differs from the sender is shown in red.
 - **No screener.** Mail from senders you haven't approved lands in the inbox anyway, in its own
   "New senders" section under the approved senders' mail, and never loads remote images or
   other external content. `y` approves the sender.
@@ -38,7 +38,12 @@ What it's for:
 - **Selectable text.** A message's subject, addresses and body select with the mouse (drag,
   double-click a word, triple-click a paragraph); `⌘C` copies the selection.
 - **The archive** loads as you scroll, under headings by date (Today, Yesterday, This week,
-  Last week, Earlier this month, then the months).
+  Last week, Earlier this month, then the months). `h` and `l` jump from date to date, as they
+  do between the inbox's sections.
+- **Quiet lists.** The selected message has a dot beside it, not a background; mail already
+  read is dimmer. Picking a tab slides its pill over.
+- **When, in words.** Above a message's sheet: "3 hours ago". A click shows the date in full
+  instead, for every message, until clicked again.
 
 ## Status
 
@@ -49,6 +54,9 @@ What it's for:
   paper with its buttons beside it): done, with the operator's picks from
   `references/frame.html` and `references/fonts.html`: the "Lagoon to sea" gradient around the
   pages, and Albert Sans.
+- **Phase 2.2** (h/l between sections, the sliding tab pill, the dot for the selection and
+  dimmer read mail, "3 hours ago" above the sheet, the buttons beside it led by their keys):
+  done.
 - **Phase 3** (JMAP sync with Fastmail): next. Changes made while offline are already queued in
   `pending_changes`.
 
@@ -83,6 +91,7 @@ going back more than a year.
 | `p` / `⌘P` | Power through the new mail, oldest first |
 | `⌘Z` | Undo the last of the above |
 | `j` / `k`, `↓` / `↑`, Return | Move through a list, open; while reading: next, previous |
+| `h` / `l` | The previous, next section of a list (the inbox's, the archive's dates) |
 | Space / `⇧Space` | Scroll a message |
 | Escape, `⌘[` | Back to the list; stop powering through; close the search |
 | `1`…`7` / `⌘1`…`⌘7` | Inbox, Sent, News, Archive, Spam, Drafts, Trash (the number row by position, so on Slovak too) |
@@ -101,8 +110,9 @@ apart from the field's own `⌘A`, `⌘C` and `⌘Z` (select all, copy, undo typ
 | `sample.rs` | sample mail for a new database (Phase 2) |
 | `mail.rs` | what the shortcuts do to mail (`apply`), and undoing it (`revert`) |
 | `root.rs` | the main window: toolbar, tabs, list or message, power through, search |
+| `tab_pill.rs` | the open tab's pill sliding over to the next one |
 | `mail_list.rs` | the list of messages, with the inbox's sections and the archive's dates, paged |
-| `email_view.rs` | a message on its sheet: sender card, body, blocked remote content, attachments, the buttons beside it |
+| `email_view.rs` | a message on its sheet: when it came above it, sender card, body, blocked remote content, attachments, the buttons beside it |
 | `flight.rs` | the envelope flying to a tab, and the tab gulping it (and backwards, for undo) |
 | `email_window.rs` | a message in a window of its own |
 | `compose.rs` | writing a message: drafts, language, signature, sending |
@@ -131,7 +141,8 @@ script/vm/e2e     # the app end to end, with a screen recording, in a macOS VM (
 ```
 
 `script/e2e/run` launches `Mail.app` on a throwaway database with the sample mail and drives it
-with real keyboard and mouse events: it moves through the inbox, copies a new sender's address,
+with real keyboard and mouse events: it moves through the inbox (and from section to section),
+copies a new sender's address, switches the message's date between "ago" and in full,
 selects a word of a message by double-clicking it and copies it, approves the sender and
 undoes it, moves the message to spam (the envelope flying to the Spam tab), powers through the
 new mail (marking read, archiving, undoing with the envelope flying back, skipping), downloads
@@ -140,7 +151,7 @@ and opens an attachment, replies in Slovak (the language, keyboard and signature
 leaving it with Tab) and closes it as a draft, discards another (to the Trash), opens a news
 message in its own window and archives it there, searches (`/`, diacritics, BM25 order, `⌘A`
 in the field selecting rather than archiving), deletes a message and puts it back from the
-Trash (through the ⋮ menu), scrolls the archive until it loads the next page, opens the
+Trash (through the ⋮ menu), jumps through the archive's dates, scrolls it until it loads the next page, opens the
 settings and the shortcuts, and quits and relaunches. Each step is checked against the
 app's log (`MAIL_DEBUG`) and the database. Screenshots, the log and a recording go to
 `target/e2e/<timestamp>/`.

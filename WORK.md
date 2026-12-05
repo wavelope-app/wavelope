@@ -40,6 +40,42 @@ Newest first within each section. See TASK.md for the brief.
 
 ## Done
 
+### 2026-12-05: Phase 2.2
+
+- h/l in a list: the first message of the previous or next section (`SelectPreviousSection`,
+  `SelectNextSection` in `MailList`). Sections are the inbox's (approved senders, new
+  senders) and the archive's dates, split by headers and date headings (`section_starts`);
+  `l` loads pages until the next date shows (a month can run past a page). In the first
+  section, `h` goes to its first message. Lists with one section: nothing to jump to.
+- Tabs: no hover. Picking another tab slides the pill over (`tab_pill.rs`, 360 ms): the
+  leading edge goes first and the trailing one follows, so it stretches and gathers itself up.
+  It's drawn under the row of tabs from where they were in the last frame (relative to the
+  row, which stays put as Drafts or Trash is added at its end), and each tab's text and count
+  darken as much as the pill is under them. When it's not sliding, the open tab draws its own
+  pill, as before (so the gulp still scales it). Reduce Motion: no slide.
+- Lists: no background for the selected message, or under the mouse. A dot beside it marks
+  it (accent), and a faint one the row under the mouse (`group_hover`). Unread is bold, read
+  is dimmer: `theme.read_text`, `theme.read_secondary_text` for the subject, then the
+  sender, preview and date. Sent and Drafts aren't dimmed (nothing there is unread).
+  Subject 16 → 17, preview 15 → 16 on one line.
+- A message: no Copy button by the address (`c` still copies it), and no "N messages since"
+  line. When it came is above the sheet, "3 hours ago" (`format::time_ago`, brought up to
+  date every 30 s); a click shows the full date instead, in every message and window, saved
+  as the `full_dates` setting (`FullDates` global). The mouse over it shows the other form.
+  Logs `showed dates in full` / `showed dates as time ago`, and `date of email N at X,Y`.
+- The buttons beside the sheet have no icons: each leads with its key in a keycap, in a
+  column of their own; in a narrow window, only the keys (with tooltips). They start level
+  with the sheet's top. Icons no longer used are gone.
+- Decisions:
+  - The dot is the selection only: unread shows as bold and full color, read as dimmer. (It
+    was the unread marker; the brief has it mark the current message instead.)
+  - "Top nav" is the tabs: the toolbar's icon buttons (search, compose, ⋮) keep their hover.
+  - h/l only in lists; while reading, j/k go on as before.
+  - The date's form is a preference, kept across messages and launches, not per message.
+- Tests: 71 unit tests; the e2e test (121 checks) passes in the `mail-macos` VM, with new
+  checks for h/l in the inbox and the archive and the date's click, and a screenshot of the
+  pill sliding.
+
 ### 2026-12-05: Phase 2.1, after the operator's look
 
 - Albert Sans (OFL, Google Fonts): its four static weights (400–700) bundled in the binary and

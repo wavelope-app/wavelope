@@ -1,6 +1,8 @@
-//! A message in full, on a sheet of paper: who sent it (name, full address, how long they've
-//! been writing, whether they're approved), its text, and its attachments. What can be done to
-//! it floats beside the sheet, on the right. In the main window or a window of its own.
+//! A message in full, on a sheet of paper: who sent it (name, full address, whether they're
+//! approved), its text, and its attachments. When it came is above the sheet, "3 hours ago" (a
+//! click shows the date in full, everywhere, until clicked again). What can be done to it floats
+//! beside the sheet, on the right, each button led by its key. In the main window or a window of
+//! its own.
 //!
 //! Mail from a sender who isn't approved never loads images or other remote content. (Phase 2
 //! shows the text part only, so nothing remote loads for anyone yet; the notice says what would.)
@@ -9,10 +11,13 @@ use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
 use std::ops::Range;
 use std::rc::Rc;
+use std::time::Duration;
 
+use chrono::{DateTime, Local, Utc};
 use gpui::{
     AnyElement, App, AppContext, Bounds, ClickEvent, Context, Entity, FocusHandle, Focusable,
-    MouseButton, Pixels, ScrollHandle, SharedString, Window, canvas, div, point, prelude::*, px,
+    Global, MouseButton, Pixels, ScrollHandle, SharedString, Task, Window, canvas, div, point,
+    prelude::*, px,
 };
 
 use crate::address;
@@ -20,8 +25,8 @@ use crate::attachments;
 use crate::debug_log;
 use crate::format;
 use crate::keys::{
-    ApproveSender, Archive, CopySenderAddress, Delete, Forward, OpenInNewWindow, Reply, ReplyAll,
-    ScrollDown, ScrollUp, ToggleNews, ToggleRead, ToggleSpam,
+    ApproveSender, Archive, Delete, Forward, OpenInNewWindow, Reply, ReplyAll, ScrollDown,
+    ScrollUp, ToggleNews, ToggleRead, ToggleSpam,
 };
 use crate::store::{Attachment, Email, Mailbox, Sender, Store};
 use crate::text_field::TextField;
@@ -32,7 +37,7 @@ use crate::ui::{self, Tooltip, icon};
 pub const SHEET_WIDTH: f32 = 760.;
 /// Narrower than this, the sheet doesn't get: the buttons beside it lose their labels first.
 const SHEET_MIN_WIDTH: f32 = 680.;
-/// The buttons beside the sheet, with their labels, or only their icons.
+/// The buttons beside the sheet, with their labels, or only their keys.
 const ACTIONS_WIDTH: f32 = 150.;
 const ACTIONS_COMPACT_WIDTH: f32 = 38.;
 /// Between the sheet and the buttons, and between the buttons and the window's edge.
@@ -40,6 +45,14 @@ const ACTIONS_GAP: f32 = 20.;
 const EDGE: f32 = 14.;
 /// The space above the sheet (or the power through bar).
 const TOP: f32 = ui::PAGE_TOP;
+/// When it came, above the sheet: its line, and the room under it.
+const DATELINE_HEIGHT: f32 = 20.;
+const DATELINE_GAP: f32 = 10.;
+/// The power through bar over a message being powered through, and the room under it.
+const POWER_HEIGHT: f32 = 38.;
+const POWER_GAP: f32 = 14.;
+/// How often "3 minutes ago" is brought up to date.
+const DATELINE_REFRESH: Duration = Duration::from_secs(30);
 /// The text of a message.
 pub const BODY_SIZE: f32 = 18.;
 pub const BODY_LINE_HEIGHT: f32 = 28.;
@@ -48,7 +61,7 @@ pub const BODY_LINE_HEIGHT: f32 = 28.;
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Layout {
     pub sheet_width: f32,
-    /// The buttons show their labels (otherwise only icons, with tooltips).
+    /// The buttons show their labels (otherwise only their keys, with tooltips).
     pub labels: bool,
 }
 
@@ -66,6 +79,55 @@ impl Layout {
                 labels: false,
             }
         }
+    }
+}
+
+/// Dates above messages in full ("Saturday, 5 December 2026 at 07:36") rather than how long ago.
+/// A click on one switches, in every window, and it's remembered.
+struct FullDates(bool);
+
+impl Global for FullDates {}
+
+const FULL_DATES_SETTING: &str = "full_dates";
+
+pub fn init(cx: &mut App) {
+    let full = cx.global::<Store>().setting(FULL_DATES_SETTING).as_deref() == Some("1");
+    cx.set_global(FullDates(full));
+}
+
+fn full_dates(cx: &App) -> bool {
+    cx.try_global::<FullDates>().is_some_and(|full| full.0)
+}
+
+fn toggle_full_dates(cx: &mut App) {
+    let full = !full_dates(cx);
+    cx.set_global(FullDates(full));
+    cx.global::<Store>()
+        .set_setting(FULL_DATES_SETTING, if full { "1" } else { "0" });
+    if full {
+        debug_log(format_args!("showed dates in full"));
+    } else {
+        debug_log(format_args!("showed dates as time ago"));
+    }
+    cx.refresh_windows();
+}
+
+/// A message's date, in full or as how long ago.
+fn date_text(time: DateTime<Utc>, full: bool) -> String {
+    if full {
+        format::full_date(time)
+    } else {
+        format::time_ago(time, Local::now())
+    }
+}
+
+/// The date in the form it isn't shown in, under the mouse. It reads which that is each time
+/// it's drawn, so a click that switches them switches it too.
+struct DateTooltip(DateTime<Utc>);
+
+impl Render for DateTooltip {
+    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        ui::tooltip_body(date_text(self.0, !full_dates(cx)).into(), None, cx)
     }
 }
 
@@ -94,6 +156,8 @@ pub struct EmailView {
     /// recipients, and the body.
     texts: Texts,
     focus_handle: FocusHandle,
+    /// Keeps "3 minutes ago" up to date.
+    _refresh: Task<()>,
 }
 
 struct Texts {
@@ -218,6 +282,14 @@ impl EmailView {
             landing: None,
             texts,
             focus_handle: cx.focus_handle(),
+            _refresh: cx.spawn(async move |this, cx| {
+                loop {
+                    cx.background_executor().timer(DATELINE_REFRESH).await;
+                    if this.update(cx, |_, cx| cx.notify()).is_err() {
+                        break;
+                    }
+                }
+            }),
         }))
     }
 
@@ -297,9 +369,9 @@ impl EmailView {
     fn render_power(&self, power: PowerProgress, theme: &Theme) -> AnyElement {
         let hints = [("M", "read"), ("A", "archive"), ("S", "spam"), ("J", "skip"), ("Esc", "stop")];
         div()
-            .mb(px(14.))
+            .mb(px(POWER_GAP))
+            .h(px(POWER_HEIGHT))
             .px(px(14.))
-            .py(px(9.))
             .rounded(px(10.))
             .bg(theme.selected_row)
             .flex()
@@ -326,7 +398,7 @@ impl EmailView {
     }
 
     /// What can be done to the message: a column of buttons beside the sheet, in groups (what
-    /// happens to it, answering it, opening it elsewhere). Each says its key.
+    /// happens to it, answering it, opening it elsewhere), each led by its key.
     fn render_actions(&self, labels: bool, cx: &mut Context<Self>) -> AnyElement {
         let theme = theme(cx);
         let email = &self.email;
@@ -338,11 +410,10 @@ impl EmailView {
         let mut group = 0;
         let mut add = |group: usize,
                        id: &'static str,
-                       path: &'static str,
                        label: &'static str,
                        key: &'static str,
                        action: Box<dyn gpui::Action>| {
-            let button = ui::side_button(id, path, label, key, labels, theme)
+            let button = ui::side_button(id, label, key, labels, theme)
                 .on_click(move |_: &ClickEvent, window, cx| {
                     window.dispatch_action(action.boxed_clone(), cx)
                 });
@@ -356,46 +427,45 @@ impl EmailView {
         let in_trash = email.mailbox == Mailbox::Trash;
         if !outgoing && !in_trash {
             if email.mailbox == Mailbox::Archive {
-                add(group, "archive", "icons/inbox.svg", "To Inbox", "A", Box::new(Archive));
+                add(group, "archive", "To Inbox", "A", Box::new(Archive));
             } else {
-                add(group, "archive", "icons/archive.svg", "Archive", "A", Box::new(Archive));
+                add(group, "archive", "Archive", "A", Box::new(Archive));
             }
             if email.seen {
-                add(group, "read", "icons/mail.svg", "Unread", "M", Box::new(ToggleRead));
+                add(group, "read", "Unread", "M", Box::new(ToggleRead));
             } else {
-                add(group, "read", "icons/mail-open.svg", "Mark read", "M", Box::new(ToggleRead));
+                add(group, "read", "Mark read", "M", Box::new(ToggleRead));
             }
             let spam = if email.mailbox == Mailbox::Junk {
                 "Not spam"
             } else {
                 "Spam"
             };
-            add(group, "spam", "icons/ban.svg", spam, "S", Box::new(ToggleSpam));
+            add(group, "spam", spam, "S", Box::new(ToggleSpam));
         }
         if in_trash {
-            add(group, "delete", "icons/undo-2.svg", "Put back", "D", Box::new(Delete));
+            add(group, "delete", "Put back", "D", Box::new(Delete));
         } else {
-            add(group, "delete", "icons/trash-2.svg", "Delete", "D", Box::new(Delete));
+            add(group, "delete", "Delete", "D", Box::new(Delete));
         }
         if !outgoing && !in_trash {
             if !approved {
-                add(group, "approve", "icons/user-check.svg", "Approve", "Y", Box::new(ApproveSender));
+                add(group, "approve", "Approve", "Y", Box::new(ApproveSender));
             }
             let news_label = if news { "Not News" } else { "To News" };
-            add(group, "news", "icons/newspaper.svg", news_label, "N", Box::new(ToggleNews));
+            add(group, "news", news_label, "N", Box::new(ToggleNews));
         }
         group += 1;
         if !outgoing {
-            add(group, "reply", "icons/reply.svg", "Reply", "R", Box::new(Reply));
-            add(group, "reply-all", "icons/reply-all.svg", "Reply all", "⇧R", Box::new(ReplyAll));
+            add(group, "reply", "Reply", "R", Box::new(Reply));
+            add(group, "reply-all", "Reply all", "⇧R", Box::new(ReplyAll));
         }
-        add(group, "forward", "icons/forward.svg", "Forward", "F", Box::new(Forward));
+        add(group, "forward", "Forward", "F", Box::new(Forward));
         if !self.in_window {
             group += 1;
             add(
                 group,
                 "open-in-window",
-                "icons/external-link.svg",
                 "New window",
                 "O",
                 Box::new(OpenInNewWindow),
@@ -414,8 +484,8 @@ impl EmailView {
             .into_any_element()
     }
 
-    /// The top of the sheet: the subject, and who it's from, compactly: the name and badges with
-    /// the date, the whole address with Copy and the sender's history, then the recipients.
+    /// The top of the sheet: the subject, and who it's from, compactly: the name and badges, the
+    /// whole address, where a reply would go if not there, then the recipients.
     fn render_header(&self, cx: &mut Context<Self>) -> AnyElement {
         let theme = theme(cx);
         let email = &self.email;
@@ -448,17 +518,6 @@ impl EmailView {
             ),
             _ => {}
         }
-        let history = sender.as_ref().map(|sender| {
-            let domain = address::domain(&sender.address);
-            let since = sender
-                .first_seen_at
-                .map(format::short_date)
-                .unwrap_or_default();
-            match sender.email_count {
-                0 | 1 => format!("First message from this sender · {domain}"),
-                count => format!("{count} messages since {since} · {domain}"),
-            }
-        });
         let has_reply_to = reply_to_line(email).is_some();
 
         div()
@@ -521,65 +580,17 @@ impl EmailView {
                                                 name.clone()
                                             }),
                                     )
-                                    .children(badges)
-                                    .child(div().flex_1())
-                                    .child(
-                                        div()
-                                            .flex_none()
-                                            .text_size(px(13.))
-                                            .text_color(theme.secondary_text)
-                                            .child(format::full_date(email.received_at)),
-                                    ),
+                                    .children(badges),
                             )
                             // The whole address, always: the first thing to check on spam.
+                            // C (or ⌘C with nothing selected) copies it.
                             .child(
                                 div()
-                                    .flex()
-                                    .items_center()
-                                    .gap(px(8.))
-                                    .child(
-                                        div()
-                                            .id("sender-address")
-                                            .flex_none()
-                                            .text_size(px(14.))
-                                            .line_height(px(20.))
-                                            .text_color(theme.text)
-                                            .child(self.texts.address.clone()),
-                                    )
-                                    .child(
-                                        div()
-                                            .id("copy-address")
-                                            .flex_none()
-                                            .flex()
-                                            .items_center()
-                                            .gap(px(4.))
-                                            .px(px(6.))
-                                            .rounded(px(5.))
-                                            .cursor_pointer()
-                                            .text_size(px(12.))
-                                            .text_color(theme.secondary_text)
-                                            .hover(|style| style.bg(theme.hover))
-                                            .on_mouse_down(MouseButton::Left, |_, window, _| {
-                                                window.prevent_default()
-                                            })
-                                            .on_click(|_: &ClickEvent, window, cx| {
-                                                window.dispatch_action(
-                                                    Box::new(CopySenderAddress),
-                                                    cx,
-                                                )
-                                            })
-                                            .child(icon("icons/copy.svg", 12., theme.icon))
-                                            .child("Copy")
-                                            .child(ui::key_hint("C", theme)),
-                                    )
-                                    .children(history.map(|history| {
-                                        div()
-                                            .min_w_0()
-                                            .truncate()
-                                            .text_size(px(12.))
-                                            .text_color(theme.secondary_text)
-                                            .child(history)
-                                    })),
+                                    .id("sender-address")
+                                    .text_size(px(14.))
+                                    .line_height(px(20.))
+                                    .text_color(theme.text)
+                                    .child(self.texts.address.clone()),
                             )
                             .when(has_reply_to, |this| {
                                 this.child(
@@ -597,6 +608,47 @@ impl EmailView {
                                     .text_color(theme.secondary_text)
                                     .child(self.texts.recipients.clone()),
                             ),
+                    ),
+            )
+            .into_any_element()
+    }
+
+    /// When it came, above the sheet: "3 hours ago", or in full. A click switches between the
+    /// two (for every message); the mouse over it shows the other.
+    fn render_dateline(&self, theme: &Theme, cx: &App) -> AnyElement {
+        let received = self.email.received_at;
+        let shown = date_text(received, full_dates(cx));
+        let id = self.email.id;
+        let hover = theme.text;
+        div()
+            .h(px(DATELINE_HEIGHT))
+            .mb(px(DATELINE_GAP))
+            .px(px(2.))
+            .flex()
+            .child(
+                div()
+                    .id("dateline")
+                    .relative()
+                    .cursor_pointer()
+                    .text_size(px(14.))
+                    .line_height(px(DATELINE_HEIGHT))
+                    .text_color(theme.secondary_text)
+                    .hover(move |style| style.text_color(hover))
+                    .on_click(|_: &ClickEvent, _, cx| toggle_full_dates(cx))
+                    .tooltip(move |_, cx| cx.new(|_| DateTooltip(received)).into())
+                    .child(shown)
+                    // Where it is, for the e2e test to click.
+                    .child(
+                        canvas(
+                            move |bounds, _, _| {
+                                log_position(format!("date of email {id}"), bounds.center())
+                            },
+                            |_, _, _, _| {},
+                        )
+                        .absolute()
+                        .top_0()
+                        .left_0()
+                        .size_full(),
                     ),
             )
             .into_any_element()
@@ -792,8 +844,8 @@ thread_local! {
 }
 
 /// `WHAT at X,Y`, in the window's points, for the e2e test to click: `attachment N` (the
-/// middle of its row) and `text of email N` (in the first word of the body). Logged once per
-/// position.
+/// middle of its row), `text of email N` (in the first word of the body) and `date of email N`
+/// (the date above the sheet). Logged once per position.
 fn log_position(what: String, at: gpui::Point<Pixels>) {
     let position = (at.x.as_f32() as i32, at.y.as_f32() as i32);
     let changed = LOGGED_POSITIONS
@@ -824,6 +876,7 @@ impl Render for EmailView {
         let available = window.viewport_size().width.as_f32() - 2. * ui::PAGE_INSET;
         let layout = Layout::for_width(available);
         let power = self.power.map(|power| self.render_power(power, &theme));
+        let dateline = self.render_dateline(&theme, cx);
         let actions = self.render_actions(layout.labels, cx);
         let header = self.render_header(cx);
         let remote = self.render_remote_notice(&theme);
@@ -839,6 +892,15 @@ impl Render for EmailView {
         } else {
             ACTIONS_COMPACT_WIDTH
         };
+        // The buttons start level with the top of the sheet.
+        let sheet_top = TOP
+            + DATELINE_HEIGHT
+            + DATELINE_GAP
+            + if self.power.is_some() {
+                POWER_HEIGHT + POWER_GAP
+            } else {
+                0.
+            };
         div()
             .id("email-view")
             .key_context("EmailView")
@@ -866,6 +928,7 @@ impl Render for EmailView {
                                 .pt(px(TOP))
                                 .pb(px(120.))
                                 .children(power)
+                                .child(dateline)
                                 .child(
                                     div()
                                         .id("sheet")
@@ -913,7 +976,7 @@ impl Render for EmailView {
                                 div()
                                     .w(px(actions_width))
                                     .ml(px(ACTIONS_GAP))
-                                    .pt(px(TOP))
+                                    .pt(px(sheet_top))
                                     .child(actions),
                             ),
                     ),

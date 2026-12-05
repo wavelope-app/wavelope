@@ -32,6 +32,7 @@ const SECTIONS: &[Section] = &[
         shortcuts: &[
             (&["j", "↓"], "Next message"),
             (&["k", "↑"], "Previous message"),
+            (&["h", "l"], "Previous, next section (the inbox's, the archive's dates)"),
             (&["Return"], "Open the selected message"),
             (&["P", "⌘P"], "Power through the new mail, oldest first"),
             (&["1–5", "⌘1–5"], "Inbox, Sent, News, Archive, Spam"),

@@ -51,9 +51,35 @@ pub fn full_date(time: DateTime<Utc>) -> String {
         .to_string()
 }
 
-/// `4 Dec 2026`
-pub fn short_date(time: DateTime<Utc>) -> String {
-    time.with_timezone(&Local).format("%-d %b %Y").to_string()
+/// How long ago, in words, to stand on its own: `Just now`, `5 minutes ago`, `3 hours ago`,
+/// `Yesterday`, `4 days ago`, `2 weeks ago`, `3 months ago`, `2 years ago`. Under a day it counts
+/// hours; past that, days on the calendar.
+pub fn time_ago(time: DateTime<Utc>, now: DateTime<Local>) -> String {
+    let plural = |count: i64, unit: &str| {
+        if count == 1 {
+            format!("1 {unit} ago")
+        } else {
+            format!("{count} {unit}s ago")
+        }
+    };
+    let elapsed = now.with_timezone(&Utc) - time;
+    if elapsed.num_seconds() < 45 {
+        return "Just now".into();
+    }
+    if elapsed.num_minutes() < 60 {
+        return plural(elapsed.num_minutes().max(1), "minute");
+    }
+    if elapsed.num_hours() < 24 {
+        return plural(elapsed.num_hours(), "hour");
+    }
+    let days = (now.date_naive() - time.with_timezone(&Local).date_naive()).num_days();
+    match days {
+        ..=1 => "Yesterday".into(),
+        2..7 => plural(days, "day"),
+        7..30 => plural(days / 7, "week"),
+        30..365 => plural((days / 30).max(1), "month"),
+        _ => plural(days / 365, "year"),
+    }
 }
 
 /// An attachment's size as Finder shows it (1 KB is 1000 bytes).
@@ -168,6 +194,36 @@ mod tests {
         let now = Local.with_ymd_and_hms(2026, 12, 7, 9, 0, 0).unwrap();
         assert_eq!(date_heading(at(2026, 12, 6), now), "Yesterday");
         assert_eq!(date_heading(at(2026, 12, 5), now), "Last week");
+    }
+
+    #[test]
+    fn time_ago_in_words() {
+        let now = Local.with_ymd_and_hms(2026, 12, 5, 15, 0, 0).unwrap();
+        let ago = |minutes: i64| time_ago((now - chrono::Duration::minutes(minutes)).with_timezone(&Utc), now);
+        let at = |y, m, d, h| {
+            time_ago(
+                Local.with_ymd_and_hms(y, m, d, h, 0, 0).unwrap().with_timezone(&Utc),
+                now,
+            )
+        };
+        assert_eq!(time_ago(now.with_timezone(&Utc), now), "Just now");
+        assert_eq!(ago(1), "1 minute ago");
+        assert_eq!(ago(59), "59 minutes ago");
+        assert_eq!(ago(60), "1 hour ago");
+        assert_eq!(ago(3 * 60 + 20), "3 hours ago");
+        assert_eq!(ago(23 * 60 + 59), "23 hours ago");
+        // A day or more: by the calendar.
+        assert_eq!(at(2026, 12, 4, 9), "Yesterday");
+        assert_eq!(at(2026, 12, 3, 20), "2 days ago");
+        assert_eq!(at(2026, 11, 29, 12), "6 days ago");
+        assert_eq!(at(2026, 11, 28, 12), "1 week ago");
+        assert_eq!(at(2026, 11, 10, 12), "3 weeks ago");
+        assert_eq!(at(2026, 11, 5, 12), "1 month ago");
+        assert_eq!(at(2026, 6, 1, 12), "6 months ago");
+        assert_eq!(at(2025, 12, 1, 12), "1 year ago");
+        assert_eq!(at(2023, 12, 1, 12), "3 years ago");
+        // In the future (a clock off): just now.
+        assert_eq!(ago(-5), "Just now");
     }
 
     #[test]

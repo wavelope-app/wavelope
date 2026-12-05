@@ -52,14 +52,16 @@ phases.
   `loaded N emails in MAILBOX`, `loaded N emails for search "Q"`, `selected email N`
   (`mail_list.rs`); `opened email N`, `showed list`, `showed tab MAILBOX`, `showed search`,
   `showed settings`, `copied sender address A`, `power through: email N (I of T)`, `power
-  through: stopped`, `flew email N to MAILBOX`, `flew email N back from MAILBOX` (`root.rs`); `archived email N`, `marked email
-  N read`, `moved email N to spam`, `moved email N to trash`, `restored email N to MAILBOX`,
-  `approved sender A`, `undid LABEL of email N` (`mail.rs`); `opened email N in a new window`,
-  `closed the window of email N` (`email_window.rs`); `opened compose window (KIND)`, `compose
-  language: CODE`, `saved draft N`, `discarded draft N`, `sent email N` (`compose.rs`); `left a
-  spellchecked field: N misspelled` (`text_field.rs`); `downloaded attachment N`, `opened
-  attachment N` (`attachments.rs`); `attachment N at X,Y`, `text of email N at X,Y`
-  (`email_view.rs`, where the test clicks); `added sample mail` (`main.rs`).
+  through: stopped`, `flew email N to MAILBOX`, `flew email N back from MAILBOX` (`root.rs`);
+  `archived email N`, `marked email N read`, `moved email N to spam`, `moved email N to
+  trash`, `restored email N to MAILBOX`, `approved sender A`, `undid LABEL of email N`
+  (`mail.rs`); `showed dates in full`, `showed dates as time ago` (`email_view.rs`); `opened
+  email N in a new window`, `closed the window of email N` (`email_window.rs`); `opened
+  compose window (KIND)`, `compose language: CODE`, `saved draft N`, `discarded draft N`,
+  `sent email N` (`compose.rs`); `left a spellchecked field: N misspelled` (`text_field.rs`);
+  `downloaded attachment N`, `opened attachment N` (`attachments.rs`); `attachment N at X,Y`,
+  `text of email N at X,Y`, `date of email N at X,Y` (`email_view.rs`, where the test
+  clicks); `added sample mail` (`main.rs`).
 - The e2e script relies on the sample mail (`sample.rs`): subjects, senders, which are new and
   unread, and how many each mailbox holds (the archive has more than two pages of `PAGE`).
   Change them together.

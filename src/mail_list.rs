@@ -1,8 +1,10 @@
-//! A mailbox's messages, or search results. j/k (or ↓/↑) move a selection, Return opens it.
+//! A mailbox's messages, or search results. j/k (or ↓/↑) move a selection, Return opens it;
+//! h/l jump to the previous or next section (the inbox's, or the archive's dates). The message
+//! selected has a dot beside it; mail already read is dimmer.
 //!
-//! The inbox is the home page, and shows only what's new: new mail from approved senders, then
-//! mail from new senders (not approved yet). Read mail stays in the inbox until it's archived,
-//! but isn't listed. Once nothing in it is new, the latest news shows underneath.
+//! The inbox is the home page: everything in it, read or not, from approved senders first, then
+//! from new senders (not approved yet). Archiving takes a message out. At inbox zero, the latest
+//! news shows instead.
 //!
 //! The other mailboxes load a page at a time as they scroll. The archive is divided by date:
 //! Today, Yesterday, Last week, October 2025.
@@ -21,7 +23,10 @@ use crate::store::{EmailSummary, Mailbox, Store};
 use crate::theme::{self, theme};
 use crate::ui::{self, icon};
 
-actions!(mail_list, [SelectNext, SelectPrevious, OpenSelected]);
+actions!(
+    mail_list,
+    [SelectNext, SelectPrevious, SelectNextSection, SelectPreviousSection, OpenSelected]
+);
 
 pub fn bind_keys(cx: &mut App) {
     let context = Some("MailList");
@@ -30,6 +35,8 @@ pub fn bind_keys(cx: &mut App) {
         KeyBinding::new("down", SelectNext, context),
         KeyBinding::new("k", SelectPrevious, context),
         KeyBinding::new("up", SelectPrevious, context),
+        KeyBinding::new("l", SelectNextSection, context),
+        KeyBinding::new("h", SelectPreviousSection, context),
         KeyBinding::new("enter", OpenSelected, context),
     ]);
 }
@@ -38,7 +45,8 @@ pub fn bind_keys(cx: &mut App) {
 pub const COLUMN_WIDTH: f32 = 780.;
 /// Room on each side of the column.
 const ROW_INSET: f32 = 40.;
-/// How far a row's card (its hover and selection) reaches past the column on each side.
+/// How far a row reaches past the column on each side: room for the dot that marks the
+/// selected message, and where a row folds up from when it's archived.
 const CARD_BLEED: f32 = 16.;
 /// The inbox is listed whole (it's divided into sections); more than anyone keeps there.
 const INBOX_LIMIT: usize = 2000;
@@ -305,6 +313,38 @@ impl MailList {
         self.select_index(previous, cx);
     }
 
+    /// l: the first message of the next section, loading pages until there's one (the archive's
+    /// month may go on past the page).
+    fn select_next_section(&mut self, _: &SelectNextSection, _: &mut Window, cx: &mut Context<Self>) {
+        let Some(index) = self.selected_index() else {
+            return;
+        };
+        loop {
+            if let Some(next) = section_neighbor(&section_starts(&self.rows), index, true) {
+                return self.select_index(next, cx);
+            }
+            if !self.has_more {
+                return;
+            }
+            self.load_more(cx);
+        }
+    }
+
+    /// h: the first message of the section before.
+    fn select_previous_section(
+        &mut self,
+        _: &SelectPreviousSection,
+        _: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let Some(index) = self.selected_index() else {
+            return;
+        };
+        if let Some(previous) = section_neighbor(&section_starts(&self.rows), index, false) {
+            self.select_index(previous, cx);
+        }
+    }
+
     fn open_selected(&mut self, _: &OpenSelected, _: &mut Window, cx: &mut Context<Self>) {
         if let Some(id) = self.selected() {
             cx.emit(MailListEvent::Open(id));
@@ -427,19 +467,25 @@ impl MailList {
         let new_sender = !email.sender_approved && !outgoing;
         let searching = matches!(self.mode, ListMode::Search(_));
         let unread = !email.seen && !outgoing;
+        // Mail already read is dimmer. What you sent or are writing has nothing to read.
+        let read = email.seen && !outgoing;
+        let (subject_color, preview_color) = if read {
+            (theme.read_text, theme.read_secondary_text)
+        } else {
+            (theme.text, theme.secondary_text)
+        };
+        let group: SharedString = format!("email-{id}").into();
 
         div()
             .id(("email", id as u64))
+            .group(group.clone())
             .relative()
             .flex()
             .gap(px(10.))
             .mx(px(-CARD_BLEED))
             .px(px(CARD_BLEED))
             .py(px(12.))
-            .rounded(px(10.))
             .cursor_pointer()
-            .when(selected, |this| this.bg(theme.selected_row))
-            .when(!selected, |this| this.hover(|style| style.bg(theme.hover)))
             .on_click(cx.listener(move |this, event: &ClickEvent, _, cx| {
                 this.set_selected(id);
                 if event.modifiers().platform {
@@ -448,15 +494,18 @@ impl MailList {
                     cx.emit(MailListEvent::Open(id));
                 }
             }))
-            // The unread dot, as in the sketch: level with the subject.
+            // The dot marks the message selected, level with the subject; under the mouse, a
+            // faint one.
             .child(
-                div()
-                    .flex_none()
-                    .w(px(10.))
-                    .pt(px(8.))
-                    .when(unread, |this| {
-                        this.child(div().size(px(8.)).rounded_full().bg(theme.accent))
-                    }),
+                div().flex_none().w(px(10.)).pt(px(8.)).child(
+                    div()
+                        .size(px(9.))
+                        .rounded_full()
+                        .when(selected, |this| this.bg(theme.accent))
+                        .when(!selected, |this| {
+                            this.group_hover(group, |style| style.bg(theme.border))
+                        }),
+                ),
             )
             .child(
                 div()
@@ -476,8 +525,9 @@ impl MailList {
                                     .flex_shrink(1.)
                                     .min_w_0()
                                     .truncate()
-                                    .text_size(px(16.))
-                                    .line_height(px(23.))
+                                    .text_size(px(17.))
+                                    .line_height(px(25.))
+                                    .text_color(subject_color)
                                     .font_weight(if unread {
                                         gpui::FontWeight::BOLD
                                     } else {
@@ -491,7 +541,7 @@ impl MailList {
                                     .max_w(px(320.))
                                     .truncate()
                                     .text_size(px(14.))
-                                    .text_color(theme.secondary_text)
+                                    .text_color(preview_color)
                                     .child(who),
                             )
                             .child(div().flex_1())
@@ -517,7 +567,7 @@ impl MailList {
                                         .items_center()
                                         .gap(px(2.))
                                         .text_size(px(12.))
-                                        .text_color(theme.secondary_text)
+                                        .text_color(preview_color)
                                         .child(icon("icons/paperclip.svg", 13., theme.icon))
                                         .when(email.attachments > 1, |this| {
                                             this.child(email.attachments.to_string())
@@ -528,18 +578,17 @@ impl MailList {
                                 div()
                                     .flex_none()
                                     .text_size(px(13.))
-                                    .text_color(theme.secondary_text)
+                                    .text_color(preview_color)
                                     .child(format::list_time(email.received_at, Local::now())),
                             ),
                     )
                     .when(!preview.is_empty(), |this| {
                         this.child(
                             div()
-                                .text_size(px(15.))
-                                .line_height(px(22.))
-                                .text_color(theme.secondary_text)
-                                .line_clamp(2)
-                                .text_ellipsis()
+                                .text_size(px(16.))
+                                .line_height(px(23.))
+                                .text_color(preview_color)
+                                .truncate()
                                 .child(preview),
                         )
                     }),
@@ -606,6 +655,37 @@ fn render_more(cx: &App) -> AnyElement {
         .text_color(theme.placeholder)
         .child("Loading more…")
         .into_any_element()
+}
+
+/// Where each section starts: the first message (its index in the list's messages) under each
+/// header or date heading.
+fn section_starts(rows: &[Row]) -> Vec<usize> {
+    let mut starts = Vec::new();
+    let mut new_section = true;
+    for row in rows {
+        match row {
+            Row::Header { .. } | Row::Divider(_) | Row::Empty { .. } => new_section = true,
+            Row::Email(index) => {
+                if new_section {
+                    starts.push(*index);
+                }
+                new_section = false;
+            }
+            Row::More => {}
+        }
+    }
+    starts
+}
+
+/// The first message of the section after (or before) the one the message at `index` is in.
+/// Before the first section is the first section's start.
+fn section_neighbor(starts: &[usize], index: usize, forward: bool) -> Option<usize> {
+    let current = starts.iter().rposition(|&start| start <= index)?;
+    if forward {
+        starts.get(current + 1).copied()
+    } else {
+        Some(starts[current.saturating_sub(1)])
+    }
 }
 
 /// A page of a mailbox's messages, after `after` (the last one loaded).
@@ -804,6 +884,8 @@ impl Render for MailList {
             .track_focus(&self.focus_handle)
             .on_action(cx.listener(Self::select_next))
             .on_action(cx.listener(Self::select_previous))
+            .on_action(cx.listener(Self::select_next_section))
+            .on_action(cx.listener(Self::select_previous_section))
             .on_action(cx.listener(Self::open_selected))
             // A click in the list gives it the keyboard.
             .on_mouse_down(
@@ -883,6 +965,33 @@ mod tests {
         assert!(matches!(&rows[0], Row::Empty { headline, .. } if headline.as_ref() == "Inbox zero"));
         assert_eq!(titles(&rows), ["Latest news"]);
         assert!(!news.is_empty() && news.iter().all(|email| email.mailbox == Mailbox::News));
+    }
+
+    #[test]
+    fn h_and_l_go_from_section_to_section() {
+        let store = Store::open_in_memory().unwrap();
+        sample::seed(&store).unwrap();
+        let (emails, rows) = inbox(&store);
+        let starts = section_starts(&rows);
+        let approved = emails.iter().filter(|email| email.sender_approved).count();
+        // The approved senders' mail, then the new senders'.
+        assert_eq!(starts, [0, approved]);
+        assert_eq!(section_neighbor(&starts, 0, true), Some(approved));
+        assert_eq!(section_neighbor(&starts, 3, true), Some(approved));
+        assert_eq!(section_neighbor(&starts, approved + 1, true), None);
+        assert_eq!(section_neighbor(&starts, approved + 1, false), Some(0));
+        assert_eq!(section_neighbor(&starts, 2, false), Some(0));
+
+        // The archive's dates are sections too; a heading on the next page doesn't repeat.
+        let archive = load(&store, Mailbox::Archive, None, PAGE);
+        let rows = mailbox_rows(&store, Mailbox::Archive, &archive, true, Local::now());
+        let dividers = rows.iter().filter(|row| matches!(row, Row::Divider(_))).count();
+        assert_eq!(section_starts(&rows).len(), dividers);
+        // Without headings (Sent), one section: nowhere to jump.
+        let sent = load(&store, Mailbox::Sent, None, PAGE);
+        let rows = mailbox_rows(&store, Mailbox::Sent, &sent, false, Local::now());
+        assert_eq!(section_starts(&rows), [0]);
+        assert_eq!(section_neighbor(&[0], 1, true), None);
     }
 
     #[test]

@@ -66,7 +66,7 @@ keyboard_is() { [[ "$("$helper" keyboard | cut -d' ' -f2)" == "$1" ]]; } # keybo
 
 key() { "$helper" key "$@"; } # key <code> [cmd|shift|alt|ctrl]...
 type_text() { "$helper" type "$1"; }
-KEY_A=0 KEY_S=1 KEY_C=8 KEY_Z=6 KEY_Y=16 KEY_R=15 KEY_O=31 KEY_P=35 KEY_J=38 KEY_K=40
+KEY_A=0 KEY_S=1 KEY_C=8 KEY_Z=6 KEY_Y=16 KEY_R=15 KEY_O=31 KEY_P=35 KEY_J=38 KEY_K=40 KEY_H=4
 KEY_M=46 KEY_N=45 KEY_F=3 KEY_W=13 KEY_Q=12 KEY_L=37 KEY_COMMA=43 KEY_SLASH=44
 KEY_D=2 KEY_1=18 KEY_2=19 KEY_3=20 KEY_4=21 KEY_5=23 KEY_6=22 KEY_7=26 KEY_TAB=48 KEY_RETURN=36 KEY_ESCAPE=53 KEY_DOWN=125 KEY_SPACE=49
 KEY_BACKSPACE=51 # for ⇧⌘⌫
@@ -143,13 +143,21 @@ check "2 of them from senders not approved yet" \
 check "the newest new message is selected" equals "$(selected_subject)" "[mail] Build failed on main"
 shot 01-inbox
 
-step "j and k move through the list, the new senders after the approved; c copies the address"
+step "j and k move through the list, h and l from section to section; c copies the address"
 key $KEY_J
 sleep 0.3
 check "j selects the next message" equals "$(selected_subject)" "Q4 numbers"
 key $KEY_K
 sleep 0.3
 check "k goes back" equals "$(selected_subject)" "[mail] Build failed on main"
+key $KEY_L
+sleep 0.3
+check "l jumps to the next section: the new senders'" \
+  equals "$(selected_subject)" "5 Rust roles that match your profile"
+shot 01b-next-section
+key $KEY_H
+sleep 0.3
+check "h back to the approved senders'" equals "$(selected_subject)" "[mail] Build failed on main"
 for _ in 1 2 3 4 5 6 7 8; do
   key $KEY_J
   sleep 0.15
@@ -168,6 +176,18 @@ check "Return opens it" wait_for 3 log_has "opened email $recruiter"
 check "opening marks it read" wait_for 2 equals "$(seen_of "$recruiter")" 1
 sleep 0.5
 shot 02-new-sender
+
+step "When it came is above the sheet, as how long ago; a click shows the date in full"
+check "its date is on screen" wait_for 3 log_has "date of email $recruiter at "
+position=$(grep -o "date of email $recruiter at [0-9]*,[0-9]*" "$log" | tail -1 | grep -o '[0-9]*,[0-9]*$')
+click "${position%,*}" "${position#*,}"
+check "a click shows dates in full" wait_for 3 log_has "showed dates in full"
+check "which is remembered" equals "$(sql "select value from settings where key = 'full_dates'")" 1
+sleep 0.4
+shot 02a-full-date
+click "${position%,*}" "${position#*,}"
+check "another click, how long ago again" wait_for 3 log_has "showed dates as time ago"
+check "remembered too" equals "$(sql "select value from settings where key = 'full_dates'")" 0
 
 step "The message's text can be selected; the shortcuts still work while it's selected"
 check "its text is on screen" wait_for 3 log_has "text of email $recruiter at "
@@ -422,13 +442,23 @@ check "d in the Trash puts it back" wait_for 3 log_since "restored email $delete
 check "flying to the Inbox tab" wait_for 3 log_since "flew email $deleted to inbox"
 check "it's in the inbox again" equals "$(mailbox_of "$deleted")" inbox
 
-step "The archive: under date headings, a page at a time as it scrolls"
+step "The archive: under date headings, a page at a time as it scrolls; l and h by date"
 log_mark
 key $KEY_4
+sleep 0.12
+shot 13a-tab-pill-sliding
 check "4 shows the archive" wait_for 3 log_since "showed tab archive"
 check "its first page" wait_for 3 log_since "loaded 100 emails in archive"
 sleep 0.5
 shot 13-archive
+newest_archived=$(selected)
+key $KEY_L
+sleep 0.3
+check "l jumps to the next date's first message" \
+  bash -c "[[ '$(selected)' != '$newest_archived' ]] && [[ -n '$(selected)' ]]"
+key $KEY_H
+sleep 0.3
+check "h back to the first date's" equals "$(selected)" "$newest_archived"
 key $KEY_RETURN
 check "Return opens a message, on its sheet" wait_for 3 log_since "opened email"
 sleep 0.5

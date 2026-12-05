@@ -7,6 +7,8 @@
 //! A message that leaves for another mailbox flies there (`flight.rs`): it folds into an
 //! envelope that flies to the mailbox's tab, or to the ⋮ menu for Drafts and Trash. Undoing
 //! that flies it back out, to where the message shows again.
+//!
+//! Picking another tab slides the open tab's pill over to it (`tab_pill.rs`).
 
 use std::cell::RefCell;
 use std::collections::HashMap;
@@ -31,6 +33,7 @@ use crate::mail::{self, MailAction, MailEvent};
 use crate::mail_list::{COLUMN_WIDTH, ListMode, MailList, MailListEvent};
 use crate::settings_page::SettingsPage;
 use crate::store::{EmailState, Mailbox, Store};
+use crate::tab_pill::{self, Slide};
 use crate::text_field::{self, TextField, TextFieldEvent};
 use crate::theme::{self, Theme, ThemeMode, theme};
 use crate::ui::{self, icon};
@@ -52,12 +55,16 @@ impl ToolbarMenu {
     }
 }
 
-/// What a flight can fly to: a tab, or the ⋮ button (Drafts and Trash are in its menu).
+/// What a flight can fly to: a tab, or the ⋮ button (Drafts and Trash are in its menu). And
+/// the row of tabs, which the open tab's pill slides along.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 enum Anchor {
     Tab(Mailbox),
     More,
+    Tabs,
 }
+
+type Anchors = HashMap<Anchor, Bounds<Pixels>>;
 
 enum Page {
     List,
@@ -122,7 +129,11 @@ pub struct Root {
     /// until it lands.
     landing: Landing,
     /// Where the tabs and the ⋮ button were drawn last, for a flight to aim at.
-    anchors: Rc<RefCell<HashMap<Anchor, Bounds<Pixels>>>>,
+    anchors: Rc<RefCell<Anchors>>,
+    /// The open tab's pill, sliding over from the tab open before.
+    slide: Option<Slide>,
+    /// Where the pill was drawn last, in the row of tabs: where the next slide starts.
+    pill_at: Option<Bounds<Pixels>>,
     _subscriptions: Vec<Subscription>,
 }
 
@@ -176,6 +187,8 @@ impl Root {
             returning: None,
             landing: Landing::default(),
             anchors: Rc::default(),
+            slide: None,
+            pill_at: None,
             _subscriptions: subscriptions,
         };
         let landing = this.landing.clone();
@@ -269,6 +282,14 @@ impl Root {
     }
 
     fn set_tab(&mut self, mailbox: Mailbox, window: &mut Window, cx: &mut Context<Self>) {
+        // The pill slides over from where it is (the tabs show unless searching).
+        if mailbox != self.tab
+            && !self.searching
+            && !cx.reduce_motion()
+            && let Some(from) = self.pill_at
+        {
+            self.slide = Some(Slide::new(from));
+        }
         self.tab = mailbox;
         self.searching = false;
         self.list.update(cx, |list, cx| {
@@ -840,6 +861,7 @@ impl Root {
     fn render_toolbar(
         &mut self,
         gulp: Option<(Anchor, f32, Bounds<Pixels>)>,
+        drawn: &Anchors,
         window: &Window,
         cx: &mut Context<Self>,
     ) -> impl IntoElement {
@@ -855,9 +877,11 @@ impl Root {
             ))
         });
         let center = if self.searching {
+            self.slide = None;
+            self.pill_at = None;
             self.render_search(&theme, window, cx)
         } else {
-            self.render_tabs(gulp, &theme, cx)
+            self.render_tabs(gulp, drawn, &theme, window, cx)
         };
 
         let more_menu = (self.open_menu == Some(ToolbarMenu::More))
@@ -979,25 +1003,74 @@ impl Root {
             )
     }
 
-    /// The mailboxes as pills, the open one filled in, with their counts. Drafts and Trash have
-    /// no tabs (they're in the ⋮ menu), but while one is open, a pill for it shows at the end.
+    /// The mailboxes as tabs, the open one in a pill, with their counts. Drafts and Trash have no
+    /// tabs (they're in the ⋮ menu), but while one is open, a tab for it shows at the end. After
+    /// another tab is picked, the pill slides over to it (`tab_pill`), drawn under the row from
+    /// where the tabs were in the last frame (`drawn`); otherwise the open tab draws its own.
     fn render_tabs(
-        &self,
+        &mut self,
         gulp: Option<(Anchor, f32, Bounds<Pixels>)>,
+        drawn: &Anchors,
         theme: &Theme,
+        window: &Window,
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let extra = (!Mailbox::TABS.contains(&self.tab)).then_some(self.tab);
+        // Where a tab was, in the row.
+        let row = drawn.get(&Anchor::Tabs).copied();
+        let in_row = |mailbox: Mailbox| {
+            drawn
+                .get(&Anchor::Tab(mailbox))
+                .zip(row)
+                .map(|(tab, row)| Bounds::new(tab.origin - row.origin, tab.size))
+        };
+        let target = in_row(self.tab);
+        let now = Instant::now();
+        let sliding = match &self.slide {
+            Some(slide) if slide.is_over(now) => {
+                self.slide = None;
+                None
+            }
+            Some(slide) => {
+                window.request_animation_frame();
+                // A tab just added at the end isn't laid out yet: the slide waits a frame.
+                Some(target.map_or(slide.from, |target| slide.at(target, now)))
+            }
+            None => None,
+        };
+        if sliding.is_some() || target.is_some() {
+            self.pill_at = sliding.or(target);
+        }
+        let open = self.tab;
+        // How dark a tab's text is: as much as the pill is under it.
+        let cover = |mailbox: Mailbox| match sliding {
+            Some(pill) => in_row(mailbox).map_or(0., |tab| tab_pill::coverage(pill, tab)),
+            None if mailbox == open => 1.,
+            None => 0.,
+        };
         let tab = |mailbox: Mailbox, cx: &mut Context<Self>| {
             let scale = gulp
                 .filter(|(anchor, ..)| *anchor == Anchor::Tab(mailbox))
                 .map(|(_, scale, bounds)| (scale, bounds));
-            self.render_tab(mailbox, scale, theme, cx)
+            let own_pill = sliding.is_none() && mailbox == open;
+            self.render_tab(mailbox, scale, cover(mailbox), own_pill, theme, cx)
         };
         div()
+            .relative()
             .flex()
             .items_center()
             .gap(px(4.))
+            .child(self.record_anchor(Anchor::Tabs))
+            .children(sliding.map(|pill| {
+                div()
+                    .absolute()
+                    .left(pill.origin.x)
+                    .top(pill.origin.y)
+                    .w(pill.size.width)
+                    .h(pill.size.height)
+                    .rounded_full()
+                    .bg(theme.toolbar_text)
+            }))
             .children(Mailbox::TABS.map(|mailbox| tab(mailbox, cx)))
             .children(extra.map(|mailbox| {
                 div()
@@ -1016,30 +1089,30 @@ impl Root {
             .into_any_element()
     }
 
-    /// One tab: a pill with the mailbox's name and count. While it swallows a flight it's drawn
-    /// bigger (`scale`), in a box the size it was, so the tabs beside it don't move.
+    /// One tab: the mailbox's name and count. Its text is dark as far as the pill is under it
+    /// (`cover`); the open tab draws the pill itself (`own_pill`) unless it's sliding. While it
+    /// swallows a flight it's drawn bigger (`scale`), in a box the size it was, so the tabs beside
+    /// it don't move.
     fn render_tab(
         &self,
         mailbox: Mailbox,
         scale: Option<(f32, Bounds<Pixels>)>,
+        cover: f32,
+        own_pill: bool,
         theme: &Theme,
         cx: &mut Context<Self>,
     ) -> AnyElement {
-        let active = mailbox == self.tab && !self.searching;
         let count = self.counts.get(&mailbox).copied().unwrap_or(0);
-        let (background, text) = if active {
-            (theme.toolbar_text, theme.toolbar)
-        } else {
-            (transparent_black(), theme.toolbar_text)
-        };
+        let on_pill = |light: gpui::Hsla, dark: gpui::Hsla| light.blend(dark.opacity(cover));
+        let text = on_pill(theme.toolbar_text, theme.toolbar);
         let s = scale.map_or(1., |(scale, _)| scale);
-        let pill = ui::toolbar_button(format!("tab-{}", mailbox.code()), theme)
+        let pill = ui::nav_button(format!("tab-{}", mailbox.code()))
             .flex_none()
             .h(px(30. * s))
             .px(px(12. * s))
             .gap(px(6. * s))
             .rounded_full()
-            .bg(background)
+            .when(own_pill, |this| this.bg(theme.toolbar_text))
             .text_color(text)
             .text_size(px(14. * s))
             .font_weight(gpui::FontWeight::MEDIUM)
@@ -1056,8 +1129,8 @@ impl Root {
                         .justify_center()
                         .text_size(px(11. * s))
                         .font_weight(gpui::FontWeight::BOLD)
-                        .bg(if active { theme.toolbar } else { theme.toolbar_text })
-                        .text_color(if active { theme.toolbar_text } else { theme.toolbar })
+                        .bg(on_pill(theme.toolbar_text, theme.toolbar))
+                        .text_color(on_pill(theme.toolbar, theme.toolbar_text))
                         .child(count.to_string()),
                 )
             })
@@ -1270,7 +1343,7 @@ impl Render for Root {
             }
         }
         // Drawing the toolbar records where everything is again.
-        self.anchors.borrow_mut().clear();
+        let drawn = std::mem::take(&mut *self.anchors.borrow_mut());
         let content: AnyElement = match &self.page {
             Page::List => self.list.clone().into_any_element(),
             Page::Email(view) => view.clone().into_any_element(),
@@ -1335,7 +1408,7 @@ impl Render for Root {
             // The toolbar's blue runs down the sides, and the page lies on it.
             .bg(theme::frame(&theme))
             .text_color(theme.text)
-            .child(self.render_toolbar(gulp, window, cx))
+            .child(self.render_toolbar(gulp, &drawn, window, cx))
             .child(
                 div()
                     .relative()

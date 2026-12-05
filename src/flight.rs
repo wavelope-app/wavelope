@@ -220,7 +220,7 @@ fn lerp(a: f32, b: f32, p: f32) -> f32 {
     a + (b - a) * p
 }
 
-fn ease_in_out(p: f32) -> f32 {
+pub(crate) fn ease_in_out(p: f32) -> f32 {
     let p = p.clamp(0., 1.);
     if p < 0.5 {
         4. * p * p * p

@@ -22,6 +22,7 @@ mod sample;
 mod settings_page;
 mod spelling;
 mod store;
+mod tab_pill;
 mod text_field;
 mod theme;
 mod ui;
@@ -101,6 +102,7 @@ fn main() {
             fonts::load(cx);
             theme::init(cx);
             mail::init(cx);
+            email_view::init(cx);
             text_field::bind_keys(cx);
             mail_list::bind_keys(cx);
             compose::bind_keys(cx);
