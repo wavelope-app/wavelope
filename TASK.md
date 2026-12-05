@@ -15,7 +15,7 @@ HEY.com is OK as an email service/client, but it's not fitting me precisely. Som
 - Signature per language.
 - "Power through all" in inbox missed shortcuts to archive and/or mark as seen and archive at the same time. Also the index view with all new emails open is a bad idea. Instead we enter the oldest new email in full, and marking that email (Read, Archive, Spam, etc.) moves to the next email. Cmd+Z for undo of the last action.
 - Open an email in a new window from anywhere, especially useful on the Feeds page.
-- One key shortcuts. For example, when viewing an email, "a" or "cmd+a" (to be determined) should archive the email, instead of HEY's m+v+p dance I have to do.
+- One key shortcuts. For example, when viewing an email, "a" or "cmd+a" (when there is no input focus, that captures the keys, then use plain letters, like "a" for shortcuts, otherwise when inside a text input field allow cmd+ prefix to trigger the same) should archive the email, instead of HEY's m+v+p dance I have to do.
 - No Screener, but mark new senders, I have not approved yet, on the inbox, and perhaps have a separate section for them. Such unapproved/unscreened senders email content never downloads any images or other external assets.
 - Attachments are never downloaded by default, only on demand, when I want to open one. File name and size are shown at all times.
 - BM25 full text search via https://sqlite.org/fts5.html
