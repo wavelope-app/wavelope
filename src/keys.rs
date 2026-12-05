@@ -12,8 +12,9 @@
 //! Deleting (to the trash) is `d` (⌘D in a text field), and ⌫ or ⌘⌫ outside one (a text field
 //! keeps its own: ⌘⌫ deletes to the start of the line there).
 
-use gpui::{App, KeyBinding, Keystroke, actions};
+use gpui::{Action, App, Context, InteractiveElement, KeyBinding, Keystroke, Window, actions};
 
+use crate::mail::MailAction;
 use crate::text_field;
 
 actions!(
@@ -68,6 +69,30 @@ actions!(
         Zoom,
     ]
 );
+
+/// The keys that do something to a message (`Archive`, `ToggleRead`, `ToggleSpam`,
+/// `ApproveSender`, `ToggleNews`, `Delete`), each calling `act` with its `MailAction`. The main
+/// window and a message's own window both take them.
+pub fn on_mail_actions<E: InteractiveElement, T: 'static>(
+    element: E,
+    cx: &mut Context<T>,
+    act: fn(&mut T, MailAction, &mut Window, &mut Context<T>),
+) -> E {
+    fn on<A: Action, T: 'static>(
+        cx: &mut Context<T>,
+        act: fn(&mut T, MailAction, &mut Window, &mut Context<T>),
+        action: MailAction,
+    ) -> impl Fn(&A, &mut Window, &mut App) + 'static {
+        cx.listener(move |this, _: &A, window, cx| act(this, action, window, cx))
+    }
+    element
+        .on_action(on::<Archive, T>(cx, act, MailAction::Archive))
+        .on_action(on::<ToggleRead, T>(cx, act, MailAction::ToggleRead))
+        .on_action(on::<ToggleSpam, T>(cx, act, MailAction::ToggleSpam))
+        .on_action(on::<ApproveSender, T>(cx, act, MailAction::ApproveSender))
+        .on_action(on::<ToggleNews, T>(cx, act, MailAction::ToggleNews))
+        .on_action(on::<Delete, T>(cx, act, MailAction::Delete))
+}
 
 pub fn bind_keys(cx: &mut App) {
     // A window with mail in it: the main window, and a message open in its own window.

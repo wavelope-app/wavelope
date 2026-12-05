@@ -1,5 +1,5 @@
 //! Mail: a JMAP email client for macOS. Phase 2: everything works against the local SQLite
-//! database, which starts with sample mail; syncing with a JMAP server comes in Phase 3.
+//! database, which starts with sample mail; syncing with a JMAP server comes in Phase 5.
 
 mod address;
 mod attachments;
@@ -14,8 +14,10 @@ mod help;
 mod input_source;
 mod keys;
 mod languages;
+mod layout;
 mod mail;
 mod mail_list;
+mod power;
 mod markdown;
 mod root;
 mod sample;
@@ -82,7 +84,14 @@ fn main() {
         }
     };
     // A new database: signatures to start with, and (until there's a server) sample mail.
-    if store.setting("initialized").is_none() {
+    let initialized = match store.setting("initialized") {
+        Ok(initialized) => initialized.is_some(),
+        Err(error) => {
+            eprintln!("Mail can't read its database: {error:#}");
+            std::process::exit(1);
+        }
+    };
+    if !initialized {
         if let Err(error) = sample::seed_signatures(&store) {
             eprintln!("failed to add the signatures: {error:#}");
         }

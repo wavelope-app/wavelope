@@ -4,7 +4,7 @@
 //! Escape closes it too. As in the main window, it's marked read once it's been open a while.
 
 use gpui::{
-    App, AppContext, ClipboardItem, Context, Entity, Focusable, MouseButton, MouseDownEvent,
+    App, AppContext, Context, Entity, Focusable,
     SharedString, Subscription, TitlebarOptions, Window, WindowBounds, WindowOptions, div, point,
     prelude::*, px, size,
 };
@@ -14,7 +14,6 @@ use crate::debug_log;
 use crate::email_view::EmailView;
 use crate::keys::*;
 use crate::mail::{self, MailAction, MailEvent};
-use crate::store::Store;
 use crate::text_field;
 use crate::theme::{self, theme};
 use crate::ui;
@@ -45,7 +44,7 @@ pub struct EmailWindow {
     id: i64,
     view: Option<Entity<EmailView>>,
     subject: SharedString,
-    should_move: bool,
+    title_bar: ui::TitleBar,
     _subscriptions: Vec<Subscription>,
 }
 
@@ -61,8 +60,9 @@ impl EmailWindow {
             window.focus(&view.focus_handle(cx), cx);
         }
         let subscriptions = vec![
+            // A draft saved doesn't change a thread (it shows no drafts); a reply sent does.
             cx.subscribe_in(&mail::mail(cx), window, |this, _, event, window, cx| {
-                if let MailEvent::Changed = event
+                if let MailEvent::Changed | MailEvent::Sent { .. } = event
                     && let Some(view) = &this.view
                     && !view.update(cx, |view, cx| view.reload(cx))
                 {
@@ -75,7 +75,7 @@ impl EmailWindow {
             id,
             view,
             subject: subject.into(),
-            should_move: false,
+            title_bar: ui::TitleBar::default(),
             _subscriptions: subscriptions,
         }
     }
@@ -90,8 +90,9 @@ impl EmailWindow {
     fn act(&mut self, action: MailAction, window: &mut Window, cx: &mut Context<Self>) {
         let id = self.current(cx);
         match mail::mail(cx).update(cx, |mail, cx| mail.perform(action, id, cx)) {
-            Ok(Some(done)) if done.moved => self.close(&CloseWindow, window, cx),
+            Ok(Some(done)) if done.moved() => self.close(&CloseWindow, window, cx),
             Ok(_) => {}
+            // This window has no toast to say so.
             Err(error) => eprintln!("failed to change message {id}: {error:#}"),
         }
     }
@@ -131,29 +132,9 @@ impl Render for EmailWindow {
             .on_action(cx.listener(|this, _: &GoBack, window, cx| {
                 this.close(&CloseWindow, window, cx)
             }))
-            .on_action(cx.listener(|this, _: &Archive, window, cx| {
-                this.act(MailAction::Archive, window, cx)
-            }))
-            .on_action(cx.listener(|this, _: &ToggleRead, window, cx| {
-                this.act(MailAction::ToggleRead, window, cx)
-            }))
-            .on_action(cx.listener(|this, _: &ToggleSpam, window, cx| {
-                this.act(MailAction::ToggleSpam, window, cx)
-            }))
-            .on_action(cx.listener(|this, _: &ApproveSender, window, cx| {
-                this.act(MailAction::ApproveSender, window, cx)
-            }))
-            .on_action(cx.listener(|this, _: &ToggleNews, window, cx| {
-                this.act(MailAction::ToggleNews, window, cx)
-            }))
-            .on_action(cx.listener(|this, _: &Delete, window, cx| {
-                this.act(MailAction::Delete, window, cx)
-            }))
+            .map(|this| on_mail_actions(this, cx, Self::act))
             .on_action(cx.listener(move |_, _: &CopySenderAddress, _, cx| {
-                if let Ok(Some(email)) = cx.global::<Store>().email(id) {
-                    debug_log(format_args!("copied sender address {}", email.from.email));
-                    cx.write_to_clipboard(ClipboardItem::new_string(email.from.email));
-                }
+                mail::copy_sender_address(id, cx);
             }))
             .on_action(cx.listener(move |this, _: &Reply, _, cx| {
                 this.compose(ComposeKind::Reply { id, all: false }, cx)
@@ -189,27 +170,7 @@ impl Render for EmailWindow {
                     .text_size(px(14.))
                     .font_weight(gpui::FontWeight::SEMIBOLD)
                     .text_color(theme.toolbar_text)
-                    .on_mouse_down(
-                        MouseButton::Left,
-                        cx.listener(|this, event: &MouseDownEvent, window, _| {
-                            window.prevent_default();
-                            if event.click_count == 2 {
-                                window.titlebar_double_click();
-                            } else {
-                                this.should_move = true;
-                            }
-                        }),
-                    )
-                    .on_mouse_up(
-                        MouseButton::Left,
-                        cx.listener(|this, _, _, _| this.should_move = false),
-                    )
-                    .on_mouse_move(cx.listener(|this, _, window, _| {
-                        if this.should_move {
-                            this.should_move = false;
-                            window.start_window_move();
-                        }
-                    }))
+                    .map(|toolbar| self.title_bar.on(toolbar))
                     .child(div().truncate().child(self.subject.clone())),
             )
             .child(

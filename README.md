@@ -4,7 +4,7 @@
 
 A macOS email client for [JMAP](https://jmap.io) (Fastmail), written in Rust with
 [gpui](https://github.com/zed-industries/zed/tree/main/crates/gpui). Everything you do happens
-on a local SQLite database first; syncing with the server runs in the background (Phase 3).
+on a local SQLite database first; syncing with the server runs in the background (Phase 5).
 
 What it's for:
 
@@ -76,8 +76,9 @@ What it's for:
 - **Phase 2.4** (marked read after 3 seconds; threads in full, with j/k and g/G, h/l between
   threads; Tab between tabs; `0` and the keys in the ⋮ menu; the stacked thread count; a dark
   pill in dark mode; `references/dark.html`, ideas for an easier dark mode): done.
-- **Phase 3** (JMAP sync with Fastmail): next. Changes made while offline are already queued in
-  `pending_changes`.
+- **Phase 3** (HTML email, in light and dark): next. Then **Phase 4** (contacts) and **Phase 5**
+  (JMAP sync with Fastmail; changes made while offline are already queued in
+  `pending_changes`).
 
 ## Running
 
@@ -130,36 +131,42 @@ apart from the field's own `⌘A`, `⌘C` and `⌘Z` (select all, copy, undo typ
 | `main.rs` | arguments, globals, key bindings, menus, the main window |
 | `store.rs` | the SQLite database: schema, mail, senders, drafts, search, settings, pending changes |
 | `sample.rs` | sample mail for a new database (Phase 2) |
-| `mail.rs` | what the shortcuts do to mail (`apply`), and undoing it (`revert`) |
+| `mail.rs` | what the shortcuts do to mail (`apply`, in one transaction), and undoing it (`revert`); the events every window listens to |
+| `power.rs` | powering through: the queue of new mail, what's next, skipping a thread (no gpui: unit tested) |
 | `root.rs` | the main window: toolbar, tabs, list or message, power through (and the page between approved and new senders), search |
+| `root/more_menu.rs` | the ⋮ menu and its keys |
 | `tab_pill.rs` | the open tab's pill sliding over to the next one |
 | `mail_list.rs` | the list of messages, with the inbox's sections and the archive's dates, paged |
 | `email_view.rs` | a message on its sheet: when it came above it (and marking it read), sender card, body, blocked remote content, attachments, the buttons beside it; its thread, every message in full |
+| `layout.rs` | the column lists and messages share, the buttons beside it, and positions logged for the e2e test |
 | `flight.rs` | the envelope flying to a tab, and the tab gulping it (and backwards, for undo) |
 | `email_window.rs` | a message in a window of its own |
 | `compose.rs` | writing a message: drafts, language, signature, sending |
 | `settings_page.rs` | identity, signatures, language rules |
 | `help.rs` | the keyboard shortcuts panel |
-| `keys.rs` | the mail actions and their key bindings |
+| `keys.rs` | the mail actions and their key bindings (`on_mail_actions` hooks them up in a window) |
 | `languages.rs` | language rules: address, domain, top-level domain |
 | `address.rs`, `format.rs`, `attachments.rs` | addresses, dates/sizes/quoting, downloading attachments |
 | `text_field.rs`, `spelling.rs`, `input_source.rs`, `markdown.rs`, `color.rs`, `window_state.rs` | from Self (`TextField::read_only` is new: a message's selectable text) |
-| `theme.rs`, `ui.rs`, `fonts.rs` | colors (OKLCH in Display P3) and the frame's gradient, shared UI pieces, the bundled Albert Sans (OFL, `assets/fonts/`) |
+| `theme.rs`, `ui.rs`, `fonts.rs` | colors (OKLCH in Display P3) and the frame's gradient, shared UI pieces (the toolbar as title bar, `TitleBar`), the bundled Albert Sans (OFL, `assets/fonts/`) |
 
 ## Storage
 
 One SQLite file (WAL), `~/Library/Application Support/Mail/mail.sqlite`, with downloaded
 attachments in `Attachments/` next to it. `emails_search` is an FTS5 index kept up to date by
 triggers. Each change to a message (mailbox, read state, sending) is also written to
-`pending_changes`, for the sync to send to the server. `thread_id` groups a thread (a reply
+`pending_changes` (`store::Change`), in the same transaction, for the sync to send to the
+server. A transaction takes the write lock from the start (`BEGIN IMMEDIATE`), ready for the
+sync's own connection. `thread_id` groups a thread (a reply
 joins the thread of what it answers). `mock_blobs` stands in for the server's
 blob storage until then. A message in the Trash remembers where it was (`trashed_from`), to be
-put back there. The schema is version 1 (`SCHEMA`); later changes are steps in `MIGRATIONS`.
+put back there. The schema is version 1 (`SCHEMA`); later changes are steps in `MIGRATIONS`. A
+database from a newer Mail (a higher version than this one knows) isn't opened.
 
 ## Tests
 
 ```sh
-cargo test        # storage, search, actions and undo, languages, addresses, formatting
+cargo test        # storage, search, actions and undo, powering through, languages, addresses, formatting
 script/vm/e2e     # the app end to end, with a screen recording, in a macOS VM (below)
 ```
 

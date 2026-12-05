@@ -6,6 +6,7 @@ use gpui::{
     ScrollHandle, SharedString, Subscription, Window, div, prelude::*, px,
 };
 
+use crate::address::Address;
 use crate::debug_log;
 use crate::languages::{self, Rule};
 use crate::spelling::Language;
@@ -33,10 +34,19 @@ impl SettingsPage {
     pub fn new(window: &mut Window, cx: &mut Context<Self>) -> Self {
         let scroll = ScrollHandle::new();
         let store = cx.global::<Store>();
-        let identity = store.identity();
+        let identity = store.identity().unwrap_or_else(|error| {
+            eprintln!("failed to read who mail is sent as: {error:#}");
+            Address::new("Me", "me@example.com")
+        });
         let signatures: Vec<(Language, String)> = Language::ALL
             .into_iter()
-            .map(|language| (language, store.signature(language)))
+            .map(|language| {
+                let signature = store.signature(language).unwrap_or_else(|error| {
+                    eprintln!("failed to read the {} signature: {error:#}", language.code());
+                    String::new()
+                });
+                (language, signature)
+            })
             .collect();
         let rules = store.language_rules().unwrap_or_default();
 

@@ -22,7 +22,7 @@ pub fn restore(cx: &App) -> (Option<DisplayId>, WindowBounds) {
 }
 
 fn saved(cx: &App) -> Option<(Option<DisplayId>, WindowBounds)> {
-    let saved = Saved::parse(&cx.global::<Store>().setting(SETTING)?)?;
+    let saved = Saved::parse(&cx.global::<Store>().setting(SETTING).ok()??)?;
     let display = cx.displays().into_iter().find(|display| {
         display
             .uuid()

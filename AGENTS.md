@@ -51,12 +51,12 @@ phases.
 - The e2e script asserts on `MAIL_DEBUG` log lines (`crate::debug_log`). Keep their wording:
   `loaded N emails in MAILBOX`, `loaded N emails for search "Q"`, `selected email N`
   (`mail_list.rs`); `opened email N`, `showed list`, `showed tab MAILBOX`, `showed search`,
-  `showed settings`, `copied sender address A`, `power through: email N (I of T)`, `power
-  through: stopped`, `power through: done with approved senders, N from new senders`, `power
-  through: done`, `flew email N to MAILBOX`, `flew email N back from MAILBOX`, `opened the
-  more menu`, `more menu: ROW`, `closed the menu`, `appearance: MODE` (`root.rs`);
-  `archived email N`, `marked email N read`, `moved email N to spam`, `moved email N to
-  trash`, `restored email N to MAILBOX`, `approved sender A`, `undid LABEL of email N`
+  `showed settings`, `power through: email N (I of T)`, `power through: stopped`, `power
+  through: done with approved senders, N from new senders`, `power through: done`, `flew email
+  N to MAILBOX`, `flew email N back from MAILBOX`, `opened the more menu`, `closed the menu`,
+  `appearance: MODE` (`root.rs`); `more menu: ROW` (`root/more_menu.rs`); `archived email N`,
+  `marked email N read`, `moved email N to spam`, `moved email N to trash`, `restored email N
+  to MAILBOX`, `approved sender A`, `undid LABEL of email N`, `copied sender address A`
   (`mail.rs`); `showed dates in full`, `showed dates as time ago`, `showed thread of email N: K
   messages`, `showed email N in its thread` (the current message of a thread changed),
   `marking email N as read`, `email N seen after 3 s` (`email_view.rs`); `opened
@@ -65,8 +65,8 @@ phases.
   `sent email N` (`compose.rs`); `left a spellchecked field: N misspelled` (`text_field.rs`);
   `downloaded attachment N`, `opened attachment N` (`attachments.rs`); `attachment N at X,Y`,
   `text of email N at X,Y`, `date of email N at X,Y`, `email N in its thread at X,Y`, `power
-  through button at X,Y` (`email_view.rs`, `mail_list.rs`, where the test clicks); `added
-  sample mail` (`main.rs`).
+  through button at X,Y` (`email_view.rs`, `mail_list.rs`, where the test clicks, through
+  `layout::log_position`); `added sample mail` (`main.rs`).
 - The e2e script relies on the sample mail (`sample.rs`): subjects, senders, which are new and
   unread, how many each mailbox holds (the archive has more than two pages of `PAGE`), and its
   threads (the contract follows the proposal and the reply to it). Change them together.
@@ -76,11 +76,14 @@ phases.
   while it's open it has the keyboard, in the `MoreMenu` context). The e2e script
   presses them by key code and clicks the ⋮ menu's rows by position. The bindings match the
   digit characters; on a layout where the number row types letters (Slovak: + ľ š č…),
-  `Root::number_row` reads the keys by position (`keys::number_row_digit`).
+  `Root::number_row` reads the keys by position (`keys::number_row_digit`). The ⋮ menu's rows
+  and keys are in `root/more_menu.rs`.
 - Plain-letter shortcuts are bound in `Mail && !TextField`, their `⌘` versions in `Mail`; a
   text field's own `⌘A`/`⌘C`/`⌘Z` win there because its context is deeper. The ⌘ binding is
   registered first: a menu shows an action's first binding. No mail action goes in a menu (a
-  plain-letter key equivalent would fire while typing).
+  plain-letter key equivalent would fire while typing). The main window and a message's own
+  window take the mail actions through `keys::on_mail_actions`: a new `MailAction` gets its
+  key there, once.
 - A message's text (subject, addresses, body) is in read-only `TextField`s
   (`TextField::read_only`). Their key context is `SelectableText`, not `TextField`, so the
   plain-letter shortcuts work while one has the keyboard. `⌘C` there copies the selection;
@@ -96,8 +99,16 @@ phases.
   `ScrollHandle::scroll_to_top_of_item` finds it). The buttons and the keys act on the current
   one (`EmailView::id`).
 - Every change to a message goes through `Store::set_email_state` or `send_draft`, which also
-  queue it in `pending_changes` for the sync. Undo (`mail::revert`) does the same. Moving to
-  the Trash records `trashed_from`; Delete in the Trash puts the message back there.
+  queue it in `pending_changes` (a `store::Change`) for the sync, in the same transaction.
+  Undo (`mail::revert`) does the same, and `mail::apply` runs an action in one transaction:
+  all of it or nothing. `Store::in_transaction` nests (savepoints inside); the outermost is
+  `BEGIN IMMEDIATE`. Moving to the Trash records `trashed_from`; Delete in the Trash puts the
+  message back there.
+- Windows listen to `Mail`'s events: `MailEvent::Changed` reads lists, counts and threads
+  again; `DraftChanged` (a draft saved as it's written, or emptied) only the drafts' list and
+  the counts; `Sent` is a change too. Emit `Changed` for anything a list or a thread shows.
+- Powering through's queue is `power::PowerQueue`, plain data over the `Store` (unit tested);
+  `Root` shows its messages and keeps the log lines.
 - An action that moves a message out of sight says where it went (`mail::Done::to`), and the
   main window flies an envelope there (`flight.rs`); undoing it flies the envelope back out
   of that tab, to the message's row or sheet (hidden until it lands: `flight::Landing`).
@@ -106,15 +117,17 @@ phases.
 - The inbox lists everything in it, read or not (approved senders first, then new senders):
   only archiving or moving a message takes it out. Powering through goes through what's
   unread: the approved senders' first, then (after the page that asks) the new senders'.
-- Threads: `emails.thread_id` (the server's thread id in Phase 3; `local:<id>` for one found
+- Threads: `emails.thread_id` (the server's thread id in Phase 5; `local:<id>` for one found
   here). A reply joins the thread of what it answers when its draft is first saved
   (`Store::join_thread`); a message on its own has none. A thread shows everything in it but
   drafts and the trash (`Store::thread`). Which thread a message is in isn't a pending change:
   the server works it out from the headers.
-- Lists and a message share a column (`email_view::Layout`), with the buttons beside it on its
-  right (`email_view::beside_column`): a message's, and the inbox's Power through.
+- Lists and a message share a column (`layout::Layout`), with the buttons beside it on its
+  right (`layout::beside_column`): a message's, and the inbox's Power through.
 - Schema: `SCHEMA` is version 1 and runs only on a new database. A later change is a step at
-  the end of `MIGRATIONS`; never edit `SCHEMA` or a step that has shipped.
+  the end of `MIGRATIONS`, with a test that upgrades a database from the version before; never
+  edit `SCHEMA` (its comments included) or a step that has shipped. A database newer than the
+  code isn't opened.
 - The user's personal details (name, address) stay out of the code, sample data and tests:
   the sample identity is `Me <me@example.com>`.
 

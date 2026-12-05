@@ -20,20 +20,21 @@ use std::rc::Rc;
 use std::time::{Duration, Instant};
 
 use gpui::{
-    AnyElement, App, Bounds, ClickEvent, ClipboardItem, Context, Entity, FocusHandle, Focusable,
+    AnyElement, App, Bounds, ClickEvent, Context, Entity, FocusHandle, Focusable,
     KeyDownEvent, MouseButton, MouseDownEvent, Pixels, Point, SharedString, Subscription, Window,
     canvas, div, point, prelude::*, px, size, transparent_black,
 };
 
 use crate::compose::{self, ComposeKind};
 use crate::debug_log;
-use crate::email_view::{EmailView, PowerProgress};
+use crate::email_view::EmailView;
 use crate::email_window;
 use crate::flight::{self, Direction, Flight, Landing};
 use crate::help;
 use crate::keys::*;
 use crate::mail::{self, MailAction, MailEvent};
 use crate::mail_list::{COLUMN_WIDTH, ListMode, MailList, MailListEvent};
+use crate::power::{PowerQueue, PowerStage, Step};
 use crate::settings_page::SettingsPage;
 use crate::store::{EmailState, Mailbox, Store};
 use crate::tab_pill::{self, Slide};
@@ -41,68 +42,9 @@ use crate::text_field::{self, TextField, TextFieldEvent};
 use crate::theme::{self, Theme, ThemeMode, theme};
 use crate::ui::{self, icon};
 
-/// The ⋮ menu's width. The e2e script clicks its items.
-const MORE_MENU_WIDTH: f32 = 250.;
+mod more_menu;
+
 const TOAST_DURATION: Duration = Duration::from_secs(5);
-
-/// A row of the ⋮ menu.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum MoreItem {
-    Mailbox(Mailbox),
-    Appearance(ThemeMode),
-    Settings,
-    Shortcuts,
-}
-
-impl MoreItem {
-    /// The rows in their groups, in order: what j and k go through, h and l group by group.
-    const GROUPS: [&[MoreItem]; 3] = [
-        &[MoreItem::Mailbox(Mailbox::Drafts), MoreItem::Mailbox(Mailbox::Trash)],
-        &[
-            MoreItem::Appearance(ThemeMode::System),
-            MoreItem::Appearance(ThemeMode::Light),
-            MoreItem::Appearance(ThemeMode::Dark),
-        ],
-        &[MoreItem::Settings, MoreItem::Shortcuts],
-    ];
-
-    fn all() -> Vec<MoreItem> {
-        Self::GROUPS.concat()
-    }
-
-    fn code(self) -> &'static str {
-        match self {
-            MoreItem::Mailbox(mailbox) => mailbox.code(),
-            MoreItem::Appearance(mode) => mode.code(),
-            MoreItem::Settings => "settings",
-            MoreItem::Shortcuts => "shortcuts",
-        }
-    }
-
-    /// Where each group starts, by row.
-    fn group_starts() -> Vec<usize> {
-        Self::GROUPS
-            .iter()
-            .scan(0, |start, group| {
-                let this = *start;
-                *start += group.len();
-                Some(this)
-            })
-            .collect()
-    }
-
-    /// The first row of the group after (or before) the row at `index`; before the first group,
-    /// its first row. `None` past the last.
-    fn group_neighbor(index: usize, forward: bool) -> Option<usize> {
-        let starts = Self::group_starts();
-        let current = starts.iter().rposition(|&start| start <= index)?;
-        if forward {
-            starts.get(current + 1).copied()
-        } else {
-            Some(starts[current.saturating_sub(1)])
-        }
-    }
-}
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum ToolbarMenu {
@@ -135,20 +77,6 @@ enum Page {
     /// Powering through got to the end of the approved senders' new mail (with this many new
     /// messages from new senders to go on with), or of everything.
     PowerDone { new_senders: usize },
-}
-
-/// Whose new mail is being powered through: the approved senders', then the new senders'.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum PowerStage {
-    Approved,
-    NewSenders,
-}
-
-/// The new messages being powered through, oldest first, as they were when it started.
-struct PowerQueue {
-    stage: PowerStage,
-    queue: Vec<i64>,
-    position: usize,
 }
 
 struct Toast {
@@ -191,8 +119,7 @@ pub struct Root {
     open_menu: Option<ToolbarMenu>,
     /// The menu last closed by a click outside it, and where (see `close_menu_from_outside`).
     closed_menu: Option<(ToolbarMenu, Point<Pixels>)>,
-    /// Set on mouse down in the toolbar; the window moves if the mouse then drags.
-    should_move: bool,
+    title_bar: ui::TitleBar,
     /// A message on its way to another mailbox.
     flight: Option<Flight>,
     /// An undone action's message, to fly back to once it shows again (it's laid out in the
@@ -262,7 +189,7 @@ impl Root {
             toast_epoch: 0,
             open_menu: None,
             closed_menu: None,
-            should_move: false,
+            title_bar: ui::TitleBar::default(),
             flight: None,
             returning: None,
             landing: Landing::default(),
@@ -281,6 +208,15 @@ impl Root {
     }
 
     fn mail_changed(&mut self, event: &MailEvent, window: &mut Window, cx: &mut Context<Self>) {
+        // A draft saved as it's written (every pause in the typing): only the drafts' list and
+        // the counts show it. Search leaves drafts out, and a thread shows none.
+        if let MailEvent::DraftChanged = event {
+            if self.list.read(cx).shows_drafts() {
+                self.list.update(cx, |list, cx| list.reload(cx));
+            }
+            self.refresh_counts(cx);
+            return;
+        }
         if let MailEvent::Sent { to } = event {
             self.show_toast(format!("Sent to {to}"), false, cx);
             // Its envelope flies up out of the compose window; the Sent tab swallows it.
@@ -432,9 +368,7 @@ impl Root {
             }
         };
         self.show_toast(done.label.clone(), true, cx);
-        if done.moved
-            && let Some(to) = done.to
-        {
+        if let Some(to) = done.to {
             self.fly(id, from, to, window, cx);
         }
         if self.power.is_some() {
@@ -442,34 +376,10 @@ impl Root {
             if action != MailAction::ApproveSender {
                 self.power_next(window, cx);
             }
-        } else if done.moved && matches!(self.page, Page::Email(_)) {
+        } else if done.moved() && matches!(self.page, Page::Email(_)) {
             // It left the list it was opened from: back there, with the next one selected.
             self.show_list(window, cx);
         }
-    }
-
-    fn archive(&mut self, _: &Archive, window: &mut Window, cx: &mut Context<Self>) {
-        self.act(MailAction::Archive, window, cx)
-    }
-
-    fn toggle_read(&mut self, _: &ToggleRead, window: &mut Window, cx: &mut Context<Self>) {
-        self.act(MailAction::ToggleRead, window, cx)
-    }
-
-    fn toggle_spam(&mut self, _: &ToggleSpam, window: &mut Window, cx: &mut Context<Self>) {
-        self.act(MailAction::ToggleSpam, window, cx)
-    }
-
-    fn approve_sender(&mut self, _: &ApproveSender, window: &mut Window, cx: &mut Context<Self>) {
-        self.act(MailAction::ApproveSender, window, cx)
-    }
-
-    fn toggle_news(&mut self, _: &ToggleNews, window: &mut Window, cx: &mut Context<Self>) {
-        self.act(MailAction::ToggleNews, window, cx)
-    }
-
-    fn delete(&mut self, _: &Delete, window: &mut Window, cx: &mut Context<Self>) {
-        self.act(MailAction::Delete, window, cx)
     }
 
     // MARK: Flights
@@ -608,11 +518,10 @@ impl Root {
         self.show_toast(format!("Undone: {}", done.label), false, cx);
         let id = done.email_id;
         // It came back from another mailbox: its envelope flies back out of there.
-        let came_back = done.moved.then_some(done.to).flatten();
+        let came_back = done.to;
         if let Some(power) = &mut self.power
-            && let Some(position) = power.queue.iter().position(|queued| *queued == id)
+            && power.go_to(id)
         {
-            power.position = position;
             self.show_power_email(window, cx);
             if let Some(from) = came_back {
                 self.fly_back(id, from, cx);
@@ -638,16 +547,11 @@ impl Root {
         _: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let Some(id) = self.target(cx) else {
-            return;
-        };
-        let Ok(Some(email)) = cx.global::<Store>().email(id) else {
-            return;
-        };
-        let address = email.from.email;
-        cx.write_to_clipboard(ClipboardItem::new_string(address.clone()));
-        debug_log(format_args!("copied sender address {address}"));
-        self.show_toast(format!("Copied {address}"), false, cx);
+        if let Some(id) = self.target(cx)
+            && let Some(address) = mail::copy_sender_address(id, cx)
+        {
+            self.show_toast(format!("Copied {address}"), false, cx);
+        }
     }
 
     fn open_in_new_window(
@@ -693,35 +597,27 @@ impl Root {
     /// P: the approved senders' new mail, oldest first, or the new senders' if there's none.
     fn power_through(&mut self, _: &PowerThrough, window: &mut Window, cx: &mut Context<Self>) {
         self.open_menu = None;
-        let store = cx.global::<Store>();
-        let queue = |approved: bool| store.unseen_in_inbox(approved).unwrap_or_default();
-        let (stage, queue) = match queue(true) {
-            approved if !approved.is_empty() => (PowerStage::Approved, approved),
-            _ => (PowerStage::NewSenders, queue(false)),
-        };
-        if queue.is_empty() {
+        let power = PowerQueue::start(cx.global::<Store>()).unwrap_or_else(|error| {
+            eprintln!("failed to read the new mail: {error:#}");
+            None
+        });
+        let Some(power) = power else {
             self.show_toast("Nothing new to power through".to_string(), false, cx);
             return;
-        }
+        };
         if self.tab != Mailbox::Inbox || self.searching {
             self.set_tab(Mailbox::Inbox, window, cx);
         }
-        self.start_power(stage, queue, window, cx);
+        self.start_power(power, window, cx);
     }
 
-    fn start_power(
-        &mut self,
-        stage: PowerStage,
-        queue: Vec<i64>,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
-        debug_log(format_args!("power through {} emails ({stage:?})", queue.len()));
-        self.power = Some(PowerQueue {
-            stage,
-            queue,
-            position: 0,
-        });
+    fn start_power(&mut self, power: PowerQueue, window: &mut Window, cx: &mut Context<Self>) {
+        debug_log(format_args!(
+            "power through {} emails ({:?})",
+            power.progress().total,
+            power.stage()
+        ));
+        self.power = Some(power);
         self.show_power_email(window, cx);
     }
 
@@ -729,20 +625,13 @@ impl Root {
         let Some(power) = &self.power else {
             return;
         };
-        let id = power.queue[power.position];
-        let progress = PowerProgress {
-            position: power.position + 1,
-            total: power.queue.len(),
-            new_senders: power.stage == PowerStage::NewSenders,
-        };
+        let (id, progress) = (power.current(), power.progress());
         let Some(view) = EmailView::open(id, false, cx) else {
             // Gone meanwhile: on to the next one.
             return self.power_next(window, cx);
         };
         view.update(cx, |view, cx| view.set_power(Some(progress), cx));
-        let power = self.power.take();
         self.show_email_view(view, window, cx);
-        self.power = power;
         self.list.update(cx, |list, cx| list.select(id, cx));
         debug_log(format_args!(
             "power through: email {id} ({} of {})",
@@ -752,20 +641,12 @@ impl Root {
 
     /// On to the next message that's still new in the inbox, or done.
     fn power_next(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let Some(power) = &self.power else {
+        let Some(power) = &mut self.power else {
             return;
         };
-        let store = cx.global::<Store>();
-        let next = (power.position + 1..power.queue.len())
-            .find(|&index| still_new(store, power.queue[index]));
-        match next {
-            Some(position) => {
-                if let Some(power) = &mut self.power {
-                    power.position = position;
-                }
-                self.show_power_email(window, cx);
-            }
-            None => self.power_done(window, cx),
+        match power.advance(cx.global::<Store>()) {
+            Step::Moved => self.show_power_email(window, cx),
+            Step::End | Step::Start => self.power_done(window, cx),
         }
     }
 
@@ -776,7 +657,7 @@ impl Root {
         let Some(power) = &self.power else {
             return;
         };
-        let new_senders = match power.stage {
+        let new_senders = match power.stage() {
             PowerStage::Approved => {
                 let count = cx
                     .global::<Store>()
@@ -809,16 +690,19 @@ impl Root {
         let Page::PowerDone { new_senders } = self.page else {
             return;
         };
-        let queue = if new_senders > 0 {
-            cx.global::<Store>().unseen_in_inbox(false).unwrap_or_default()
+        let power = if new_senders > 0 {
+            PowerQueue::of(cx.global::<Store>(), PowerStage::NewSenders).unwrap_or_else(|error| {
+                eprintln!("failed to read the new mail: {error:#}");
+                None
+            })
         } else {
-            Vec::new()
+            None
         };
-        if queue.is_empty() {
+        let Some(power) = power else {
             debug_log(format_args!("power through: stopped"));
             return self.show_list(window, cx);
-        }
-        self.start_power(PowerStage::NewSenders, queue, window, cx);
+        };
+        self.start_power(power, window, cx);
     }
 
     /// l while reading: the next thread. Powering through, the next new message that isn't in
@@ -852,26 +736,13 @@ impl Root {
     /// forward, a new one (or done); back, any.
     fn power_skip(&mut self, forward: bool, window: &mut Window, cx: &mut Context<Self>) {
         let thread = self.open_thread(cx);
-        let Some(power) = &self.power else {
+        let Some(power) = &mut self.power else {
             return;
         };
-        let store = cx.global::<Store>();
-        let elsewhere = |index: usize| !thread.contains(&power.queue[index]);
-        let target = if forward {
-            (power.position + 1..power.queue.len())
-                .find(|&index| elsewhere(index) && still_new(store, power.queue[index]))
-        } else {
-            (0..power.position).rev().find(|&index| elsewhere(index))
-        };
-        match target {
-            Some(position) => {
-                if let Some(power) = &mut self.power {
-                    power.position = position;
-                }
-                self.show_power_email(window, cx);
-            }
-            None if forward => self.power_done(window, cx),
-            None => {}
+        match power.skip(&thread, forward, cx.global::<Store>()) {
+            Step::Moved => self.show_power_email(window, cx),
+            Step::End => self.power_done(window, cx),
+            Step::Start => {}
         }
     }
 
@@ -1039,87 +910,6 @@ impl Root {
         }
     }
 
-    // MARK: The ⋮ menu by keyboard
-
-    fn select_more(&mut self, index: usize, cx: &mut Context<Self>) {
-        let items = MoreItem::all();
-        let index = index.min(items.len() - 1);
-        if self.more_selection != Some(index) {
-            debug_log(format_args!("more menu: {}", items[index].code()));
-        }
-        self.more_selection = Some(index);
-        cx.notify();
-    }
-
-    fn menu_next(&mut self, _: &MenuNext, _: &mut Window, cx: &mut Context<Self>) {
-        let next = self.more_selection.map_or(0, |index| index + 1);
-        self.select_more(next, cx);
-    }
-
-    fn menu_previous(&mut self, _: &MenuPrevious, _: &mut Window, cx: &mut Context<Self>) {
-        let previous = self.more_selection.map_or(0, |index| index.saturating_sub(1));
-        self.select_more(previous, cx);
-    }
-
-    fn menu_first(&mut self, _: &MenuFirst, _: &mut Window, cx: &mut Context<Self>) {
-        self.select_more(0, cx);
-    }
-
-    fn menu_last(&mut self, _: &MenuLast, _: &mut Window, cx: &mut Context<Self>) {
-        self.select_more(usize::MAX, cx);
-    }
-
-    fn menu_next_group(&mut self, _: &MenuNextGroup, _: &mut Window, cx: &mut Context<Self>) {
-        let next = match self.more_selection {
-            Some(index) => MoreItem::group_neighbor(index, true),
-            None => Some(0),
-        };
-        if let Some(next) = next {
-            self.select_more(next, cx);
-        }
-    }
-
-    fn menu_previous_group(
-        &mut self,
-        _: &MenuPreviousGroup,
-        _: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
-        let previous = self
-            .more_selection
-            .and_then(|index| MoreItem::group_neighbor(index, false))
-            .unwrap_or(0);
-        self.select_more(previous, cx);
-    }
-
-    /// Return: does what the row picked does.
-    fn menu_confirm(&mut self, _: &MenuConfirm, window: &mut Window, cx: &mut Context<Self>) {
-        let Some(item) = self
-            .more_selection
-            .and_then(|index| MoreItem::all().get(index).copied())
-        else {
-            return;
-        };
-        self.pick_more(item, window, cx);
-    }
-
-    /// A row of the ⋮ menu, clicked or picked with Return.
-    fn pick_more(&mut self, item: MoreItem, window: &mut Window, cx: &mut Context<Self>) {
-        match item {
-            MoreItem::Mailbox(mailbox) => self.set_tab(mailbox, window, cx),
-            MoreItem::Appearance(mode) => {
-                self.set_theme_mode(mode, window, cx);
-                self.focus_page(window, cx);
-            }
-            MoreItem::Settings => self.show_settings(&ShowSettings, window, cx),
-            MoreItem::Shortcuts => {
-                self.open_menu = Some(ToolbarMenu::Help);
-                self.focus_page(window, cx);
-                cx.notify();
-            }
-        }
-    }
-
     /// A click outside an open menu closes it. The mouse goes down before the click, so
     /// remember where: if it was on the menu's own button, that click shouldn't reopen it.
     fn close_menu_from_outside(
@@ -1243,15 +1033,10 @@ impl Root {
         let more_open = self.open_menu == Some(ToolbarMenu::More);
         let more = div()
             .when(more_open, |this| {
-                this.key_context("MoreMenu")
-                    .track_focus(&self.more_menu_focus)
-                    .on_action(cx.listener(Self::menu_next))
-                    .on_action(cx.listener(Self::menu_previous))
-                    .on_action(cx.listener(Self::menu_first))
-                    .on_action(cx.listener(Self::menu_last))
-                    .on_action(cx.listener(Self::menu_next_group))
-                    .on_action(cx.listener(Self::menu_previous_group))
-                    .on_action(cx.listener(Self::menu_confirm))
+                more_menu::on_keys(
+                    this.key_context("MoreMenu").track_focus(&self.more_menu_focus),
+                    cx,
+                )
             })
             .relative()
             .w(px(34.))
@@ -1277,29 +1062,7 @@ impl Root {
             .font_family(theme::SANS)
             .text_size(px(14.))
             .text_color(theme.toolbar_text)
-            // The toolbar is the title bar: drag to move the window, double-click to zoom.
-            .on_mouse_down(
-                MouseButton::Left,
-                cx.listener(|this, event: &MouseDownEvent, window, _| {
-                    window.prevent_default();
-                    if event.click_count == 2 {
-                        window.titlebar_double_click();
-                    } else {
-                        this.should_move = true;
-                    }
-                }),
-            )
-            .on_mouse_up(
-                MouseButton::Left,
-                cx.listener(|this, _, _, _| this.should_move = false),
-            )
-            .on_mouse_down_out(cx.listener(|this, _, _, _| this.should_move = false))
-            .on_mouse_move(cx.listener(|this, _, window, _| {
-                if this.should_move {
-                    this.should_move = false;
-                    window.start_window_move();
-                }
-            }))
+            .map(|toolbar| self.title_bar.on(toolbar))
             .children(leading.map(|button| {
                 div()
                     .absolute()
@@ -1537,86 +1300,6 @@ impl Root {
 
     /// The ⋮ menu: Drafts and Trash, the appearance, the settings and the keyboard shortcuts.
     /// The row picked with the keys (or under the mouse) is lit.
-    fn render_more_menu(&self, theme: &Theme, cx: &mut Context<Self>) -> impl IntoElement + use<> {
-        let drafts_count = self.counts.get(&Mailbox::Drafts).copied().unwrap_or(0);
-        let mut index = 0;
-        let mut groups: Vec<Vec<AnyElement>> = Vec::new();
-        for group in MoreItem::GROUPS {
-            let mut rows = Vec::new();
-            for &item in group {
-                let this_index = index;
-                index += 1;
-                let lit = self.more_selection == Some(this_index);
-                let row = ui::menu_row(item.code(), lit, theme)
-                    .on_hover(cx.listener(move |this, hovered: &bool, _, cx| {
-                        if *hovered {
-                            this.more_selection = Some(this_index);
-                            cx.notify();
-                        }
-                    }))
-                    .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| {
-                        this.pick_more(item, window, cx)
-                    }));
-                let shortcut = |key: &'static str| {
-                    div().pl(px(8.)).text_color(theme.secondary_text).child(key)
-                };
-                let row = match item {
-                    MoreItem::Mailbox(mailbox) => {
-                        let (path, key, count) = match mailbox {
-                            Mailbox::Drafts => ("icons/file.svg", "⌘6", drafts_count),
-                            _ => ("icons/trash-2.svg", "⌘7", 0),
-                        };
-                        row.child(icon(path, 16., theme.icon))
-                            .child(div().flex_1().child(mailbox.name()))
-                            .when(count > 0, |this| {
-                                this.child(
-                                    div()
-                                        .min_w(px(18.))
-                                        .h(px(18.))
-                                        .px(px(5.))
-                                        .rounded_full()
-                                        .flex()
-                                        .items_center()
-                                        .justify_center()
-                                        .text_size(px(11.))
-                                        .font_weight(gpui::FontWeight::BOLD)
-                                        .bg(theme.accent)
-                                        .text_color(theme.accent_text)
-                                        .child(count.to_string()),
-                                )
-                            })
-                            .child(shortcut(key))
-                    }
-                    MoreItem::Appearance(mode) => row
-                        .child(icon(mode.icon(), 16., theme.icon))
-                        .child(div().flex_1().child(mode.label()))
-                        .child(ui::check_mark(mode == theme.mode, theme)),
-                    MoreItem::Settings => row
-                        .child(icon("icons/settings.svg", 16., theme.icon))
-                        .child(div().flex_1().child("Settings…"))
-                        .child(shortcut("⌘,")),
-                    MoreItem::Shortcuts => row
-                        .child(icon("icons/circle-help.svg", 16., theme.icon))
-                        .child(div().flex_1().child("Keyboard Shortcuts"))
-                        .child(shortcut("⌘/")),
-                };
-                rows.push(row.into_any_element());
-            }
-            groups.push(rows);
-        }
-        let mut panel = theme::menu_panel(cx).min_w(px(MORE_MENU_WIDTH));
-        for (position, rows) in groups.into_iter().enumerate() {
-            if position > 0 {
-                panel = panel.child(ui::menu_separator(theme));
-            }
-            if position == 1 {
-                panel = panel.child(ui::menu_label("Appearance", theme));
-            }
-            panel = panel.children(rows);
-        }
-        ui::dropdown(panel.on_mouse_down_out(cx.listener(Self::close_menu_from_outside)))
-    }
-
     /// The page at the end of powering through: done with the approved senders, and how many
     /// new messages there are from new senders, to go on with (Return) or not (Escape). Or, at
     /// the very end, all caught up.
@@ -1626,7 +1309,7 @@ impl Root {
         theme: &Theme,
         cx: &mut Context<Self>,
     ) -> AnyElement {
-        let (headline, detail) = match (new_senders, self.power.as_ref().map(|power| power.stage)) {
+        let (headline, detail) = match (new_senders, self.power.as_ref().map(|power| power.stage())) {
             (0, Some(PowerStage::NewSenders)) => (
                 "All caught up".to_string(),
                 "That's all the new mail from new senders.".to_string(),
@@ -1754,17 +1437,6 @@ impl Root {
     }
 }
 
-/// Still new in the inbox: what powering through goes on to.
-fn still_new(store: &Store, id: i64) -> bool {
-    matches!(
-        store.email_state(id),
-        Ok(Some(EmailState {
-            mailbox: Mailbox::Inbox,
-            seen: false
-        }))
-    )
-}
-
 impl Render for Root {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let theme = theme(cx).clone();
@@ -1844,12 +1516,7 @@ impl Render for Root {
                 this.set_tab(Mailbox::Trash, window, cx)
             }))
             .when(on_mail, |this| {
-                this.on_action(cx.listener(Self::archive))
-                    .on_action(cx.listener(Self::toggle_read))
-                    .on_action(cx.listener(Self::toggle_spam))
-                    .on_action(cx.listener(Self::approve_sender))
-                    .on_action(cx.listener(Self::toggle_news))
-                    .on_action(cx.listener(Self::delete))
+                on_mail_actions(this, cx, Self::act)
                     .on_action(cx.listener(Self::copy_sender_address))
                     .on_action(cx.listener(Self::open_in_new_window))
                     .on_action(cx.listener(Self::reply))
@@ -1884,26 +1551,5 @@ impl Render for Root {
                     .children(self.render_toast(&theme)),
             )
             .children(flight_frame.map(|frame| flight::render(frame, &theme)))
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn the_more_menu_goes_row_by_row_and_group_by_group() {
-        let items = MoreItem::all();
-        assert_eq!(items.len(), 7);
-        assert_eq!(items[1], MoreItem::Mailbox(Mailbox::Trash));
-        assert_eq!(items[6], MoreItem::Shortcuts);
-        // Drafts and Trash, the appearance, then the settings and the shortcuts.
-        assert_eq!(MoreItem::group_starts(), [0, 2, 5]);
-        assert_eq!(MoreItem::group_neighbor(0, true), Some(2));
-        assert_eq!(MoreItem::group_neighbor(3, true), Some(5));
-        assert_eq!(MoreItem::group_neighbor(6, true), None);
-        assert_eq!(MoreItem::group_neighbor(6, false), Some(2));
-        // In the first group, back to its first row.
-        assert_eq!(MoreItem::group_neighbor(1, false), Some(0));
     }
 }

@@ -1,8 +1,11 @@
 //! Small pieces every window uses: icons, toolbar buttons, menus, badges, buttons.
 
+use std::cell::Cell;
+use std::rc::Rc;
+
 use gpui::{
-    Anchor, AnyElement, AnyView, App, AppContext, Context, Div, Hsla, MouseButton, SharedString,
-    Stateful, Window, anchored, deferred, div, prelude::*, px, svg,
+    Anchor, AnyElement, AnyView, App, AppContext, Context, Div, Hsla, MouseButton, MouseDownEvent,
+    SharedString, Stateful, Window, anchored, deferred, div, prelude::*, px, svg,
 };
 
 use crate::theme::{self, Theme};
@@ -18,6 +21,41 @@ pub const PAGE_TOP: f32 = 40.;
 /// The ⋮ menu's labels and separators; its rows are 30 px high, as every menu item is.
 pub const MENU_LABEL_HEIGHT: f32 = 24.;
 pub const MENU_SEPARATOR_HEIGHT: f32 = 9.;
+
+/// A window's toolbar is its title bar: dragging it moves the window, a double-click zooms it.
+/// Each window's view keeps one and puts it on its toolbar (`TitleBar::on`).
+#[derive(Clone, Default)]
+pub struct TitleBar {
+    /// The mouse went down on the toolbar: the window moves if it then drags.
+    pressed: Rc<Cell<bool>>,
+}
+
+impl TitleBar {
+    pub fn on<E: InteractiveElement>(&self, toolbar: E) -> E {
+        let (down, up, out, drag) = (
+            self.pressed.clone(),
+            self.pressed.clone(),
+            self.pressed.clone(),
+            self.pressed.clone(),
+        );
+        toolbar
+            .on_mouse_down(MouseButton::Left, move |event: &MouseDownEvent, window, _| {
+                window.prevent_default();
+                if event.click_count == 2 {
+                    window.titlebar_double_click();
+                } else {
+                    down.set(true);
+                }
+            })
+            .on_mouse_up(MouseButton::Left, move |_, _, _| up.set(false))
+            .on_mouse_down_out(move |_, _, _| out.set(false))
+            .on_mouse_move(move |_, window, _| {
+                if drag.replace(false) {
+                    window.start_window_move();
+                }
+            })
+    }
+}
 
 pub fn icon(path: &'static str, size: f32, color: Hsla) -> impl IntoElement {
     svg()

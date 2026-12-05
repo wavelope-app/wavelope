@@ -32,6 +32,18 @@ struct Sample {
     attachments: &'static [(&'static str, &'static str, Content)],
 }
 
+/// A message sent from here, with its language's signature.
+struct SentSample {
+    to: &'static str,
+    subject: &'static str,
+    body: &'static str,
+    language: Language,
+    /// How long ago it went, in hours.
+    hours_ago: f64,
+    /// The subject of the message it answers: it joins that one's thread.
+    answers: Option<&'static str>,
+}
+
 /// Approved senders, and whether their mail goes to the news. Everyone else who wrote is a new
 /// sender, not approved yet.
 const SENDERS: &[(&str, bool)] = &[
@@ -357,33 +369,32 @@ const SAMPLES: &[Sample] = &[
     },
 ];
 
-/// Sent mail: (to, subject, body, language, hours ago, the subject of the message it answers).
-/// A reply is in the thread of what it answers.
-const SENT: &[(&str, &str, &str, Language, f64, Option<&str>)] = &[
-    (
-        "Jana Nováková <jana.novakova@zoznam.sk>",
-        "Re: Fotky z výletu",
-        "Ďakujeme, sú krásne! Ten kamzík je super.",
-        Language::Slovak,
-        24. * 8.,
-        Some("Fotky z výletu"),
-    ),
-    (
-        "Maria Chen <maria@acme-design.com>",
-        "Re: Proposal: website redesign",
-        "Hi Maria,\n\nThanks, this looks great. Let's go with all three phases.",
-        Language::EnglishUs,
-        24. * 11.,
-        Some("Proposal: website redesign"),
-    ),
-    (
-        "Sarah Miller <sarah@millerlabs.io>",
-        "Annual plans",
-        "Hi Sarah,\n\nCould you check how many of the annual plans renew in January?",
-        Language::EnglishUs,
-        24. * 4.,
-        None,
-    ),
+/// Sent mail. A reply is in the thread of what it answers.
+const SENT: &[SentSample] = &[
+    SentSample {
+        to: "Jana Nováková <jana.novakova@zoznam.sk>",
+        subject: "Re: Fotky z výletu",
+        body: "Ďakujeme, sú krásne! Ten kamzík je super.",
+        language: Language::Slovak,
+        hours_ago: 24. * 8.,
+        answers: Some("Fotky z výletu"),
+    },
+    SentSample {
+        to: "Maria Chen <maria@acme-design.com>",
+        subject: "Re: Proposal: website redesign",
+        body: "Hi Maria,\n\nThanks, this looks great. Let's go with all three phases.",
+        language: Language::EnglishUs,
+        hours_ago: 24. * 11.,
+        answers: Some("Proposal: website redesign"),
+    },
+    SentSample {
+        to: "Sarah Miller <sarah@millerlabs.io>",
+        subject: "Annual plans",
+        body: "Hi Sarah,\n\nCould you check how many of the annual plans renew in January?",
+        language: Language::EnglishUs,
+        hours_ago: 24. * 4.,
+        answers: None,
+    },
 ];
 
 /// Messages that came in the thread of another (subject, the subject of the thread's message
@@ -500,18 +511,20 @@ pub fn seed_at(store: &Store, now: DateTime<Utc>) -> Result<()> {
             store.set_sender_flags(address, true, news)?;
         }
 
-        for &(to, subject, body, language, hours, answers) in SENT {
+        for sent in SENT {
             let draft = Draft {
-                to: to.into(),
+                to: sent.to.into(),
                 cc: String::new(),
-                subject: subject.into(),
-                body: body.into(),
-                language,
-                in_reply_to: answers.and_then(|answers| by_subject.get(answers).copied()),
+                subject: sent.subject.into(),
+                body: sent.body.into(),
+                language: sent.language,
+                in_reply_to: sent
+                    .answers
+                    .and_then(|answers| by_subject.get(answers).copied()),
             };
-            let id = store.save_draft(None, &draft, ago(hours))?;
-            store.send_draft(id, &store.signature(language), ago(hours))?;
-            by_subject.insert(subject, id);
+            let id = store.save_draft(None, &draft, ago(sent.hours_ago))?;
+            store.send_draft(id, &store.signature(sent.language)?, ago(sent.hours_ago))?;
+            by_subject.insert(sent.subject, id);
         }
         for &(subject, follows) in THREADED {
             if let (Some(&id), Some(&follows)) = (by_subject.get(subject), by_subject.get(follows)) {
@@ -536,10 +549,10 @@ pub fn seed_at(store: &Store, now: DateTime<Utc>) -> Result<()> {
 
 /// Signatures to start with, one per language.
 pub fn seed_signatures(store: &Store) -> Result<()> {
-    if store.signature(Language::EnglishUs).is_empty() {
+    if store.signature(Language::EnglishUs)?.is_empty() {
         store.set_signature(Language::EnglishUs, "Best regards,\nMe")?;
     }
-    if store.signature(Language::Slovak).is_empty() {
+    if store.signature(Language::Slovak)?.is_empty() {
         store.set_signature(Language::Slovak, "S pozdravom\nJa")?;
     }
     Ok(())

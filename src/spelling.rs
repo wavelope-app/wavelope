@@ -71,6 +71,8 @@ impl Language {
 pub fn default_language(cx: &App) -> Language {
     cx.global::<Store>()
         .setting("language")
+        .ok()
+        .flatten()
         .and_then(|code| Language::from_code(&code))
         .unwrap_or(Language::EnglishUs)
 }

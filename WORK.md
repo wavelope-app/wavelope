@@ -5,21 +5,62 @@ Newest first within each section. See TASK.md for the brief.
 
 ## Pending
 
-### Phase 3: JMAP (Fastmail)
+### Phase 3: HTML email (from the code review)
+
+- [ ] Keep `emails.body` the text part (search, previews, quoting and the selectable text read
+      it) and add the HTML beside it: a migration step with `html TEXT` and `preview TEXT`;
+      `Email::html`; `summary_select` reads `coalesce(preview, substr(body…))`, so the list
+      stops re-cutting previews each frame (`mail_list.rs`). Inline images need `cid` and
+      `disposition` on `attachments`. Settle this before picking a renderer.
+- [ ] Whether remote content loads, decided in one place that fails closed:
+      `Store::remote_content(&Email) -> RemoteContent { Allowed, Blocked }`, allowed only for
+      your own mail or a sender row with `approved = 1` (an error or a missing row blocks).
+      Today three places (`summary_select`'s `coalesce(…, 1)`, `email_view`'s
+      `is_none_or(approved)` and `render_remote_notice`) treat a missing sender as approved:
+      harmless with plain text, not with HTML.
+
+### Phase 4: Contacts
+
+- [ ] Contacts in the ⋮ menu (`root/more_menu.rs`, `MoreItem`), a page per person (Inbox or
+      News). `senders` fits as it is; a count of someone's mail is
+      `WHERE from_address = ? COLLATE NOCASE` (the index is NOCASE).
+
+### Phase 5: JMAP (Fastmail)
 
 - [ ] Account setup: Fastmail API token (Keychain), session discovery (`/.well-known/jmap`).
 - [ ] Initial sync: mailboxes by role (`mailboxes.jmap_id`), `Email/query` + `Email/get` for
       the recent mail, threads, senders' first-seen dates.
 - [ ] Incremental sync with `Email/changes` and `Mailbox/changes` (state strings in
       `settings`), and push (EventSource) while the app runs.
-- [ ] Send `pending_changes` (`mailbox=…`, `seen=…`, `send`) with `Email/set` and
-      `EmailSubmission/set`, then clear them; retry while offline.
+- [ ] Send `pending_changes` (`store::Change`: `mailbox=…`, `seen=…`, `send`) with `Email/set`
+      and `EmailSubmission/set`, then clear them; retry while offline. Read them back with a
+      `Change::parse` and `Store::pending()`; collapse each message's changes to its last
+      mailbox and read state (archive then undo queues two moves).
 - [ ] Bodies: fetch the text and HTML parts; render HTML safely, with remote content blocked
       for senders who aren't approved (the model is in place: `remote_images`).
-- [ ] Attachments from the blob download URL instead of `mock_blobs`.
+- [ ] Attachments from the blob download URL instead of `mock_blobs`, off the UI thread:
+      split `attachments::download` into a fetch (on `background_executor`) and storing the
+      file (main thread), with a "Downloading…" state on the row. The log lines stay.
 - [ ] Approved senders and News: decide where they live on the server (contacts group or
-      a Sieve rule), so other clients agree.
+      a Sieve rule), so other clients agree. `insert_incoming` files a news sender's mail in
+      News by writing `mailbox` directly, with no pending change: route it through
+      `set_email_state` if News is a server mailbox.
 - [ ] Drafts synced to the server's Drafts mailbox.
+- [ ] The sync on its own connection (`Store::open`) and thread, committing in small batches
+      (an `Email/get` page per transaction): the UI's writes wait up to rusqlite's 5 s busy
+      timeout behind a long one. One `MailEvent::Changed` per batch, through a channel that a
+      `cx.spawn` task drains (as `Spelling::load_in_background` does).
+- [ ] Ingest what the server sends: `Incoming` has no `jmap_id`, `thread_id`, `Message-ID` or
+      `References` (a reply needs them for `In-Reply-To`), HTML or attachments. New columns
+      (`message_id`, `references_header`, `sent_at`) and a `sync_state` table by migration;
+      `Store::upsert_from_server` keyed on `jmap_id`, keeping `mailbox` and `seen` of rows
+      with pending changes. One tested function maps a message's mailboxes (a set in JMAP)
+      to one of the seven (trash > junk > drafts > sent > inbox > archive; other folders
+      Archive). A row with an unknown mailbox code fails its whole list now
+      (`mailbox_column`): the mapping must make that impossible.
+- [ ] Reloads after a change: `MailList::reload` re-reads as many rows as are loaded (all of
+      them after `G` in the archive). Cap it near the selection (5 × `PAGE`) before real
+      mailboxes come in.
 
 ### Phase 2.1 follow-ups
 
@@ -41,6 +82,57 @@ Newest first within each section. See TASK.md for the brief.
       Slovak reply marks its words as misspelled).
 
 ## Done
+
+### 2026-12-05: Code review, and what came of it
+
+A review of the whole project (architecture, idiomatic Rust, modularity, readiness for Phases
+3–5) by a Fable 5.2 agent: 19 findings. Done now:
+
+- Atomic changes: `Store::set_email_state` (the change and its `pending_changes` row) and
+  `mail::apply` (a whole action, the sender and the messages of `n` included) each run in one
+  transaction. `in_transaction` starts the outermost one with `BEGIN IMMEDIATE` (a deferred
+  one would fail with `SQLITE_BUSY_SNAPSHOT` if the sync's connection wrote between its read
+  and its write) and keeps savepoints inside (`Store::depth`).
+- `store::Change` (`Mailbox`, `Seen`, `Send`) instead of strings built at each call. Deleting
+  an emptied draft deletes its pending changes too.
+- `Store::sender` no longer counts the sender's mail (a scan of every message on each call,
+  for a field nobody read: `Sender::email_count` is gone).
+- A name with a comma is quoted (`"Acme, Inc." <billing@acme.com>`), with `\"` and `\\`
+  escaped: Reply to such a sender used to split the name into a bad address.
+- Saving a draft that's no longer in Drafts (moved to the Trash from the main window while
+  it's written) fails, and the compose window says so, instead of saving nothing quietly.
+  `ComposeView::save` returns a `Result`: Send stops on a failed save; discarding a draft
+  that's in the Trash already doesn't put it back.
+- `y` and `n` on your own mail (sent, a draft, in the Trash too) do nothing; they showed "no
+  such sender". `sender_of` uses `Email::is_outgoing` too.
+- A message's own window reads its thread again after a reply is sent (it only listened to
+  `Changed`).
+- `MailEvent::DraftChanged`: a draft saved as it's written (every pause in the typing) reads
+  only the drafts' list and the counts again, not the list, the thread and every window.
+- `n` takes the moved messages' states from `Store::set_sender_news` (it read the whole inbox
+  to find them).
+- `power.rs`: the power through queue (`PowerQueue::start`, `advance`, `skip`, `go_to`), out of
+  `Root`, with unit tests. `root/more_menu.rs`: the ⋮ menu, its rows and its keys.
+  `layout.rs`: the column and the buttons beside it (and `log_position`), which the list used
+  to borrow from `email_view.rs`.
+- `keys::on_mail_actions` registers the six mail actions for the main window and a message's
+  window; `ui::TitleBar` is the toolbar's drag-to-move and double-click-to-zoom for all three
+  windows (only the main window stopped a drag on a mouse-down elsewhere);
+  `mail::copy_sender_address` is shared.
+- `Done::moved()` from `to` (the field repeated it); `Revert::Email { id, state }`.
+- `Store::signature`, `setting` and `identity` return `Result`: a failed read no longer sends
+  a message unsigned, or re-runs the first launch. Preferences with a default read an error
+  as unset (`.ok().flatten()`).
+- A database from a newer Mail isn't opened.
+- Clippy: `SentSample` for the sample's sent mail. JMAP is Phase 5 in the docs and comments, as
+  in TASK.md (but not in `SCHEMA`'s comments, which aren't edited).
+- Left for their phases (Pending, above): HTML beside the text and a fail-closed remote
+  content check (Phase 3); the sync's connection, ingest model, collapsing pending changes,
+  downloading off the UI thread, capped reloads (Phase 5).
+- Not done: `EmailWindow` still only logs a failed action (it has no toast).
+- Tests: 82 unit tests (`power.rs`'s, transactions, drafts gone, quoted names, your own mail,
+  a newer database); the e2e test (182 checks) passes in the `mail-macos` VM (the first run
+  lost a Tab in the new-message step, as the keyboard switched to Slovak; the rerun passed).
 
 ### 2026-12-05: Phase 2.4
 
@@ -119,7 +211,7 @@ Newest first within each section. See TASK.md for the brief.
 - List rows: subject 17 → 19, preview 16 → 17, sender 14 → 15, date 13 → 14.
 - Threads (migration 3: an index on `thread_id`, and threads for the replies a database has):
   a reply joins the thread of what it answers when its draft is first saved
-  (`Store::join_thread`; `local:<id of the first>` until the server's ids come in Phase 3).
+  (`Store::join_thread`; `local:<id of the first>` until the server's ids come in Phase 5).
   `Store::thread` is everything in it but drafts and the trash, oldest first. A message in a
   thread shows with the others, each on a sheet, the others folded to their sender and the
   start of their text (a click opens one: `showed email N in its thread`, and marks it read).

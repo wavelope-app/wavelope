@@ -11,11 +11,11 @@
 
 use std::time::{Duration, Instant};
 
+use anyhow::{Context as _, Result};
 use chrono::Utc;
 use gpui::{
     AnyElement, App, AppContext, Bounds, ClickEvent, Context, Entity, Focusable, KeyBinding,
-    MouseButton, Pixels,
-    MouseDownEvent, ScrollHandle, SharedString, Subscription, Task, TitlebarOptions, Window,
+    MouseButton, Pixels, ScrollHandle, SharedString, Subscription, Task, TitlebarOptions, Window,
     WindowBounds, WindowOptions, actions, div, point, prelude::*, px, size,
 };
 
@@ -29,7 +29,7 @@ use crate::keys::CloseWindow;
 use crate::languages;
 use crate::mail::{self, MailAction, MailEvent};
 use crate::spelling::{self, Language};
-use crate::store::{Draft, Email, Store};
+use crate::store::{Draft, Email, EmailState, Mailbox, Store};
 use crate::text_field::{self, TextField, TextFieldEvent};
 use crate::theme::{self, theme};
 use crate::ui::{self, icon};
@@ -83,6 +83,31 @@ enum Field {
 
 impl Field {
     const ALL: [Field; 4] = [Field::To, Field::Cc, Field::Subject, Field::Body];
+
+    /// The field below this one (`forward`), or above.
+    fn step(self, forward: bool) -> Option<Field> {
+        let index = Field::ALL.iter().position(|field| *field == self)?;
+        let index = if forward {
+            index + 1
+        } else {
+            index.checked_sub(1)?
+        };
+        Field::ALL.get(index).copied()
+    }
+
+    fn placeholder(self) -> &'static str {
+        match self {
+            Field::To => "Recipients",
+            Field::Cc => "",
+            Field::Subject => "Subject",
+            Field::Body => "Write your message…",
+        }
+    }
+
+    /// What's written is spellchecked; addresses aren't.
+    fn spellchecked(self) -> bool {
+        matches!(self, Field::Subject | Field::Body)
+    }
 }
 
 pub fn open(kind: ComposeKind, cx: &mut App) {
@@ -150,7 +175,7 @@ fn start(kind: ComposeKind, cx: &App) -> anyhow::Result<Start> {
         },
         ComposeKind::Reply { id, all } => {
             let email = original(id)?;
-            let me = store.identity();
+            let me = store.identity()?;
             let reply_to = address::parse_list(&email.reply_to);
             let to = if reply_to.is_empty() {
                 vec![email.from.clone()]
@@ -243,7 +268,7 @@ pub struct ComposeView {
     /// where the page was, and since when.
     sending: Option<(Bounds<Pixels>, Instant)>,
     scroll: ScrollHandle,
-    should_move: bool,
+    title_bar: ui::TitleBar,
     _save_task: Option<Task<()>>,
     _subscriptions: Vec<Subscription>,
 }
@@ -253,49 +278,49 @@ impl ComposeView {
         let scroll = ScrollHandle::new();
         let draft = start.draft;
         let language = draft.language;
-        let field = |placeholder: &'static str,
-                     text: &str,
-                     spellchecked: bool,
-                     window: &mut Window,
-                     cx: &mut Context<Self>| {
+        let new_field = |field: Field, text: &str, window: &mut Window, cx: &mut Context<Self>| {
             let text = text.to_string();
             let scroll = scroll.clone();
             cx.new(|cx| {
-                let mut field = TextField::new(placeholder, window, cx);
-                if placeholder == BODY_PLACEHOLDER {
-                    field = field.multiline(scroll);
+                let mut text_field = TextField::new(field.placeholder(), window, cx);
+                if field == Field::Body {
+                    text_field = text_field.multiline(scroll);
                 }
-                if spellchecked {
-                    field = field.spellchecked(language);
+                if field.spellchecked() {
+                    text_field = text_field.spellchecked(language);
                 }
-                field.set_text(&text, text.len(), cx);
-                field
+                text_field.set_text(&text, text.len(), cx);
+                text_field
             })
         };
-        let to = field("Recipients", &draft.to, false, window, cx);
-        let cc = field("", &draft.cc, false, window, cx);
-        let subject = field("Subject", &draft.subject, true, window, cx);
-        let body = field(BODY_PLACEHOLDER, &draft.body, true, window, cx);
+        let to = new_field(Field::To, &draft.to, window, cx);
+        let cc = new_field(Field::Cc, &draft.cc, window, cx);
+        let subject = new_field(Field::Subject, &draft.subject, window, cx);
+        let body = new_field(Field::Body, &draft.body, window, cx);
 
         let mut subscriptions = Vec::new();
-        for (index, field) in [&to, &cc, &subject, &body].into_iter().enumerate() {
+        for (field, entity) in Field::ALL.into_iter().zip([&to, &cc, &subject, &body]) {
             subscriptions.push(cx.subscribe_in(
-                field,
+                entity,
                 window,
                 move |this, _, event, window, cx| match event {
                     TextFieldEvent::Changed => {
-                        if index == 0 {
+                        if field == Field::To {
                             this.recipients_changed(window, cx);
                         }
                         this.edited(cx);
                     }
-                    TextFieldEvent::ExitDown if index < 3 => {
-                        this.focus(Field::ALL[index + 1], false, window, cx)
+                    TextFieldEvent::ExitDown => {
+                        if let Some(below) = field.step(true) {
+                            this.focus(below, false, window, cx)
+                        }
                     }
-                    TextFieldEvent::ExitUp if index > 0 => {
-                        this.focus(Field::ALL[index - 1], true, window, cx)
+                    TextFieldEvent::ExitUp => {
+                        if let Some(above) = field.step(false) {
+                            this.focus(above, true, window, cx)
+                        }
                     }
-                    _ => {}
+                    TextFieldEvent::SpellingResolved { .. } => {}
                 },
             ));
         }
@@ -316,7 +341,7 @@ impl ComposeView {
             finished: false,
             sending: None,
             scroll,
-            should_move: false,
+            title_bar: ui::TitleBar::default(),
             _save_task: None,
             _subscriptions: subscriptions,
         };
@@ -440,36 +465,39 @@ impl ComposeView {
     fn edited(&mut self, cx: &mut Context<Self>) {
         self._save_task = Some(cx.spawn(async move |this, cx| {
             cx.background_executor().timer(SAVE_DELAY).await;
-            this.update(cx, |this, cx| this.save(cx)).ok();
+            this.update(cx, |this, cx| {
+                if let Err(error) = this.save(cx) {
+                    this.error = Some(format!("{error:#}").into());
+                    cx.notify();
+                }
+            })
+            .ok();
         }));
         cx.notify();
     }
 
     /// Saves the draft if it changed. A message with nothing written isn't kept.
-    fn save(&mut self, cx: &mut Context<Self>) {
+    fn save(&mut self, cx: &mut Context<Self>) -> Result<()> {
         self._save_task = None;
         if self.finished {
-            return;
+            return Ok(());
         }
         let draft = self.draft(cx);
         if self.saved.as_ref() == Some(&draft) || (self.draft_id.is_none() && Self::is_blank(&draft))
         {
-            return;
+            return Ok(());
         }
-        match cx
+        let id = cx
             .global::<Store>()
             .save_draft(self.draft_id, &draft, Utc::now())
-        {
-            Ok(id) => {
-                if self.draft_id.is_none() {
-                    debug_log(format_args!("saved draft {id}"));
-                }
-                self.draft_id = Some(id);
-                self.saved = Some(draft);
-                mail::changed(cx);
-            }
-            Err(error) => eprintln!("failed to save the draft: {error:#}"),
+            .context("Couldn't save the draft")?;
+        if self.draft_id.is_none() {
+            debug_log(format_args!("saved draft {id}"));
         }
+        self.draft_id = Some(id);
+        self.saved = Some(draft);
+        mail::draft_changed(cx);
+        Ok(())
     }
 
     /// Closing: keeps what's written as a draft, and drops a draft that's been emptied.
@@ -480,11 +508,13 @@ impl ComposeView {
         let draft = self.draft(cx);
         if Self::is_blank(&draft) {
             if let Some(id) = self.draft_id.take() {
-                cx.global::<Store>().delete_draft(id).ok();
-                mail::changed(cx);
+                if let Err(error) = cx.global::<Store>().delete_draft(id) {
+                    eprintln!("failed to delete the emptied draft {id}: {error:#}");
+                }
+                mail::draft_changed(cx);
             }
-        } else {
-            self.save(cx);
+        } else if let Err(error) = self.save(cx) {
+            eprintln!("{error:#}");
         }
         self.finished = true;
     }
@@ -499,8 +529,20 @@ impl ComposeView {
         if self.finished {
             return;
         }
-        self.save(cx);
-        if let Some(id) = self.draft_id.take() {
+        if let Err(error) = self.save(cx) {
+            eprintln!("{error:#}");
+        }
+        // Not if it's in the Trash already (moved there from another window): Delete there
+        // would put it back.
+        let in_drafts = |id: i64, cx: &App| {
+            matches!(
+                cx.global::<Store>().email_state(id),
+                Ok(Some(EmailState { mailbox: Mailbox::Drafts, .. }))
+            )
+        };
+        if let Some(id) = self.draft_id.take()
+            && in_drafts(id, cx)
+        {
             match mail::mail(cx).update(cx, |mail, cx| mail.perform(MailAction::Delete, id, cx)) {
                 Ok(_) => debug_log(format_args!("discarded draft {id}")),
                 Err(error) => eprintln!("failed to discard draft {id}: {error:#}"),
@@ -529,13 +571,19 @@ impl ComposeView {
             cx.notify();
             return;
         }
-        self.save(cx);
+        if let Err(error) = self.save(cx) {
+            self.error = Some(format!("{error:#}").into());
+            cx.notify();
+            return;
+        }
         let Some(id) = self.draft_id else {
             return;
         };
         let store = cx.global::<Store>();
-        let signature = store.signature(self.language);
-        if let Err(error) = store.send_draft(id, &signature, Utc::now()) {
+        let sent = store
+            .signature(self.language)
+            .and_then(|signature| store.send_draft(id, &signature, Utc::now()));
+        if let Err(error) = sent {
             self.error = Some(format!("Couldn't send it: {error:#}").into());
             cx.notify();
             return;
@@ -612,27 +660,7 @@ impl ComposeView {
             .font_family(theme::SANS)
             .text_size(px(14.))
             .text_color(theme.toolbar_text)
-            .on_mouse_down(
-                MouseButton::Left,
-                cx.listener(|this, event: &MouseDownEvent, window, _| {
-                    window.prevent_default();
-                    if event.click_count == 2 {
-                        window.titlebar_double_click();
-                    } else {
-                        this.should_move = true;
-                    }
-                }),
-            )
-            .on_mouse_up(
-                MouseButton::Left,
-                cx.listener(|this, _, _, _| this.should_move = false),
-            )
-            .on_mouse_move(cx.listener(|this, _, window, _| {
-                if this.should_move {
-                    this.should_move = false;
-                    window.start_window_move();
-                }
-            }))
+            .map(|toolbar| self.title_bar.on(toolbar))
             .child(
                 div()
                     .font_weight(gpui::FontWeight::SEMIBOLD)
@@ -720,13 +748,15 @@ impl ComposeView {
     }
 }
 
-const BODY_PLACEHOLDER: &str = "Write your message…";
-
 impl Render for ComposeView {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         self.update_title(window, cx);
         let theme = theme(cx).clone();
-        let signature = cx.global::<Store>().signature(self.language);
+        // Only shown: a failed read shows none (sending reads it again, and says so).
+        let signature = cx
+            .global::<Store>()
+            .signature(self.language)
+            .unwrap_or_default();
         // Sent: the page folding up and flying off as a letter.
         let sending = self.sending.map(|(page, started)| {
             let t = started.elapsed().as_secs_f32() * 1000.;

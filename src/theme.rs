@@ -217,6 +217,8 @@ pub fn init(cx: &mut App) {
     let mode = cx
         .global::<Store>()
         .setting("theme")
+        .ok()
+        .flatten()
         .and_then(|code| ThemeMode::from_code(&code))
         .unwrap_or(ThemeMode::System);
     cx.set_window_appearance(native_appearance(mode));

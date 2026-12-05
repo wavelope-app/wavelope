@@ -1,10 +1,11 @@
 //! SQLite storage. Mail is offline first: every view reads this database and every action writes
-//! to it right away. Phase 3 syncs it with the server over JMAP in the background: it fills the
+//! to it right away. Phase 5 syncs it with the server over JMAP in the background: it fills the
 //! tables from `Email/get` and pushes `pending_changes`.
 //!
 //! Timestamps are RFC 3339 UTC strings with milliseconds (`2026-11-29T15:04:05.123Z`), so they
 //! read well in `sqlite3` and sort as text.
 
+use std::cell::Cell;
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 
@@ -330,8 +331,6 @@ pub struct Sender {
     pub approved: bool,
     pub news: bool,
     pub first_seen_at: Option<DateTime<Utc>>,
-    /// How many messages from them the database has, in any mailbox.
-    pub email_count: usize,
 }
 
 /// Where a message is and whether it's been read: what an action changes and its undo puts back.
@@ -339,6 +338,28 @@ pub struct Sender {
 pub struct EmailState {
     pub mailbox: Mailbox,
     pub seen: bool,
+}
+
+/// A change made here that the server doesn't have yet: a row of `pending_changes`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Change {
+    /// Moved to this mailbox.
+    Mailbox(Mailbox),
+    /// Marked read, or unread.
+    Seen(bool),
+    /// A draft sent.
+    Send,
+}
+
+impl Change {
+    /// As the table has it: `mailbox=archive`, `seen=1`, `send`. (The sync reads it back.)
+    fn code(self) -> String {
+        match self {
+            Change::Mailbox(mailbox) => format!("mailbox={}", mailbox.code()),
+            Change::Seen(seen) => format!("seen={}", u8::from(seen)),
+            Change::Send => "send".into(),
+        }
+    }
 }
 
 /// A message being written. The signature isn't part of the body: it's added when it's sent.
@@ -352,7 +373,7 @@ pub struct Draft {
     pub in_reply_to: Option<i64>,
 }
 
-/// A message coming in (sample mail now, the server's in Phase 3).
+/// A message coming in (sample mail now, the server's in Phase 5).
 pub struct Incoming<'a> {
     pub mailbox: Mailbox,
     pub seen: bool,
@@ -370,6 +391,8 @@ pub struct Store {
     connection: Connection,
     /// The database file; `None` in memory (tests).
     path: Option<PathBuf>,
+    /// How many `in_transaction`s are running, one inside the other.
+    depth: Cell<u32>,
 }
 
 impl Global for Store {}
@@ -394,6 +417,10 @@ impl Store {
     fn with_connection(connection: Connection, path: Option<PathBuf>) -> Result<Self> {
         connection.pragma_update(None, "foreign_keys", "ON")?;
         let version: i64 = connection.pragma_query_value(None, "user_version", |row| row.get(0))?;
+        let latest = MIGRATIONS.len() as i64 + 1;
+        if version > latest {
+            bail!("the database is from a newer Mail (version {version}; this one knows {latest})");
+        }
         if version < 1 {
             connection.execute_batch(&format!("BEGIN; {SCHEMA} PRAGMA user_version = 1; COMMIT;"))?;
         }
@@ -407,7 +434,11 @@ impl Store {
                     .with_context(|| format!("updating the database to version {to}"))?;
             }
         }
-        Ok(Self { connection, path })
+        Ok(Self {
+            connection,
+            path,
+            depth: Cell::new(0),
+        })
     }
 
     /// `~/Library/Application Support/Mail/mail.sqlite`
@@ -424,22 +455,29 @@ impl Store {
         }
     }
 
-    /// Runs `f` in one transaction: all of its writes happen, or none. A savepoint, so one can
-    /// run inside another (sending a draft while the sample mail is stored).
+    /// Runs `f` in one transaction: all of its writes happen, or none. The outermost one takes
+    /// the write lock from the start (`BEGIN IMMEDIATE`): otherwise a write from another
+    /// connection (the sync's, in Phase 5) between its first read and its first write would make
+    /// it fail. One inside another is a savepoint (sending a draft while the sample mail is
+    /// stored).
     pub fn in_transaction<T>(&self, f: impl FnOnce(&Self) -> Result<T>) -> Result<T> {
-        self.connection.execute_batch("SAVEPOINT store")?;
-        match f(self) {
-            Ok(value) => {
-                self.connection.execute_batch("RELEASE store")?;
-                Ok(value)
-            }
-            Err(error) => {
-                self.connection
-                    .execute_batch("ROLLBACK TO store; RELEASE store")
-                    .ok();
-                Err(error)
-            }
+        let (begin, commit, rollback) = if self.depth.get() == 0 {
+            ("BEGIN IMMEDIATE", "COMMIT", "ROLLBACK")
+        } else {
+            ("SAVEPOINT store", "RELEASE store", "ROLLBACK TO store; RELEASE store")
+        };
+        self.connection.execute_batch(begin)?;
+        self.depth.set(self.depth.get() + 1);
+        let result = f(self);
+        self.depth.set(self.depth.get() - 1);
+        let result = result.and_then(|value| {
+            self.connection.execute_batch(commit)?;
+            Ok(value)
+        });
+        if result.is_err() {
+            self.connection.execute_batch(rollback).ok();
         }
+        result
     }
 
     pub fn is_empty(&self) -> Result<bool> {
@@ -567,7 +605,8 @@ impl Store {
             .optional()?)
     }
 
-    /// A mailbox's messages, newest first.
+    /// A mailbox's messages, newest first. (The lists page through them: `emails_after`.)
+    #[cfg(test)]
     pub fn emails(&self, mailbox: Mailbox, limit: usize) -> Result<Vec<EmailSummary>> {
         self.emails_after(mailbox, None, limit)
     }
@@ -630,7 +669,7 @@ impl Store {
 
     /// Puts the message with `id` in the thread of the one with `of` (a reply in the thread of
     /// what it answers), starting one there if it's on its own. A thread found locally is
-    /// `local:<id of its first message>`; the server's thread ids replace them in Phase 3.
+    /// `local:<id of its first message>`; the server's thread ids replace them in Phase 5.
     /// (Which thread a message is in isn't a change to send to the server: it works that out.)
     pub fn join_thread(&self, id: i64, of: i64) -> Result<()> {
         self.connection.execute(
@@ -732,9 +771,8 @@ impl Store {
         Ok(self
             .connection
             .query_row(
-                "SELECT s.address, s.name, s.approved, s.news, s.first_seen_at,
-                        (SELECT count(*) FROM emails e WHERE e.from_address = s.address)
-                 FROM senders s WHERE s.address = ?1",
+                "SELECT address, name, approved, news, first_seen_at
+                 FROM senders WHERE address = ?1",
                 [address],
                 |row| {
                     let first_seen: Option<String> = row.get(4)?;
@@ -744,7 +782,6 @@ impl Store {
                         approved: row.get(2)?,
                         news: row.get(3)?,
                         first_seen_at: first_seen.as_deref().and_then(parse_timestamp),
-                        email_count: row.get::<_, i64>(5)? as usize,
                     })
                 },
             )
@@ -769,8 +806,9 @@ impl Store {
     }
 
     /// Puts a sender in the news, or takes them out: their mail in the inbox moves to News, or
-    /// back. Returns the messages moved. Their later mail follows (`insert_incoming`).
-    pub fn set_sender_news(&self, address: &str, news: bool) -> Result<Vec<i64>> {
+    /// back. Returns the messages moved, each as it was before (for an undo). Their later mail
+    /// follows (`insert_incoming`).
+    pub fn set_sender_news(&self, address: &str, news: bool) -> Result<Vec<(i64, EmailState)>> {
         self.in_transaction(|store| {
             store.connection.execute(
                 "UPDATE senders SET news = ?2 WHERE address = ?1",
@@ -789,11 +827,15 @@ impl Store {
                 )?
                 .query_map(params![address, from.code()], |row| row.get(0))?
                 .collect::<rusqlite::Result<_>>()?;
-            for &id in &ids {
-                let seen = store.email_state(id)?.map(|state| state.seen).unwrap_or(false);
-                store.set_email_state(id, EmailState { mailbox: to, seen })?;
+            let mut moved = Vec::with_capacity(ids.len());
+            for id in ids {
+                let Some(before) = store.email_state(id)? else {
+                    continue;
+                };
+                store.set_email_state(id, EmailState { mailbox: to, ..before })?;
+                moved.push((id, before));
             }
-            Ok(ids)
+            Ok(moved)
         })
     }
 
@@ -817,30 +859,35 @@ impl Store {
 
     /// Moves a message and marks it read or not, noting what changed for the server. A message
     /// moved to the trash remembers where it was (`trashed_from`).
+    /// The change and its note for the server happen together, or not at all.
     pub fn set_email_state(&self, id: i64, state: EmailState) -> Result<()> {
-        let Some(before) = self.email_state(id)? else {
-            bail!("message {id} is gone");
-        };
-        let trashed_from = (state.mailbox == Mailbox::Trash && before.mailbox != Mailbox::Trash)
-            .then(|| before.mailbox.code());
-        self.connection.execute(
-            "UPDATE emails SET mailbox = ?2, seen = ?3, trashed_from = coalesce(?4, trashed_from)
-             WHERE id = ?1",
-            params![id, state.mailbox.code(), state.seen, trashed_from],
-        )?;
-        if before.mailbox != state.mailbox {
-            self.record_change(id, &format!("mailbox={}", state.mailbox.code()))?;
-        }
-        if before.seen != state.seen {
-            self.record_change(id, &format!("seen={}", state.seen as u8))?;
-        }
-        Ok(())
+        self.in_transaction(|store| {
+            let Some(before) = store.email_state(id)? else {
+                bail!("message {id} is gone");
+            };
+            let trashed_from = (state.mailbox == Mailbox::Trash
+                && before.mailbox != Mailbox::Trash)
+                .then(|| before.mailbox.code());
+            store.connection.execute(
+                "UPDATE emails SET mailbox = ?2, seen = ?3,
+                     trashed_from = coalesce(?4, trashed_from)
+                 WHERE id = ?1",
+                params![id, state.mailbox.code(), state.seen, trashed_from],
+            )?;
+            if before.mailbox != state.mailbox {
+                store.record_change(id, Change::Mailbox(state.mailbox))?;
+            }
+            if before.seen != state.seen {
+                store.record_change(id, Change::Seen(state.seen))?;
+            }
+            Ok(())
+        })
     }
 
-    fn record_change(&self, email_id: i64, change: &str) -> Result<()> {
+    fn record_change(&self, email_id: i64, change: Change) -> Result<()> {
         self.connection.execute(
             "INSERT INTO pending_changes (email_id, change, created_at) VALUES (?1, ?2, ?3)",
-            params![email_id, change, timestamp(Utc::now())],
+            params![email_id, change.code(), timestamp(Utc::now())],
         )?;
         Ok(())
     }
@@ -857,11 +904,13 @@ impl Store {
     // MARK: Drafts and sending
 
     /// Saves a draft, new (`id` is `None`) or again. Returns its id.
+    /// Saving one that's no longer a draft (moved to the Trash from another window meanwhile)
+    /// fails, rather than lose what's written.
     pub fn save_draft(&self, id: Option<i64>, draft: &Draft, at: DateTime<Utc>) -> Result<i64> {
-        let me = self.identity();
+        let me = self.identity()?;
         match id {
             Some(id) => {
-                self.connection.execute(
+                let updated = self.connection.execute(
                     "UPDATE emails SET to_addresses = ?2, cc_addresses = ?3, subject = ?4,
                          body = ?5, language = ?6, received_at = ?7, from_name = ?8,
                          from_address = ?9
@@ -878,6 +927,9 @@ impl Store {
                         me.email
                     ],
                 )?;
+                if updated == 0 {
+                    bail!("it isn't in Drafts any more");
+                }
                 Ok(id)
             }
             None => {
@@ -910,16 +962,24 @@ impl Store {
         }
     }
 
-    /// Deletes a draft for good (one emptied before it was closed). Discarding one moves it to
-    /// the trash instead (`MailAction::Delete`).
+    /// Deletes a draft for good (one emptied before it was closed), and what was noted for the
+    /// server about it. Discarding one moves it to the trash instead (`MailAction::Delete`).
     pub fn delete_draft(&self, id: i64) -> Result<()> {
-        self.connection
-            .execute("DELETE FROM emails WHERE id = ?1 AND mailbox = 'drafts'", [id])?;
-        Ok(())
+        self.in_transaction(|store| {
+            let deleted = store
+                .connection
+                .execute("DELETE FROM emails WHERE id = ?1 AND mailbox = 'drafts'", [id])?;
+            if deleted > 0 {
+                store
+                    .connection
+                    .execute("DELETE FROM pending_changes WHERE email_id = ?1", [id])?;
+            }
+            Ok(())
+        })
     }
 
     /// Sends a saved draft: its body gets the signature, it moves to Sent, and the language it
-    /// was written in is remembered for its recipients. (Phase 3 submits it over JMAP.)
+    /// was written in is remembered for its recipients. (Phase 5 submits it over JMAP.)
     pub fn send_draft(&self, id: i64, signature: &str, at: DateTime<Utc>) -> Result<()> {
         self.in_transaction(|store| {
             let Some(email) = store.email(id)? else {
@@ -933,7 +993,7 @@ impl Store {
                 "UPDATE emails SET mailbox = 'sent', body = ?2, received_at = ?3 WHERE id = ?1",
                 params![id, body, timestamp(at)],
             )?;
-            store.record_change(id, "send")?;
+            store.record_change(id, Change::Send)?;
             if let Some(language) = email.language {
                 for recipient in address::parse_list(&email.to) {
                     store.remember_language(&recipient.email, language)?;
@@ -993,17 +1053,17 @@ impl Store {
         Ok(())
     }
 
-    pub fn signature(&self, language: Language) -> String {
-        self.connection
+    /// The signature for messages in `language`; empty when there's none.
+    pub fn signature(&self, language: Language) -> Result<String> {
+        Ok(self
+            .connection
             .query_row(
                 "SELECT body FROM signatures WHERE language = ?1",
                 [language.code()],
                 |row| row.get(0),
             )
-            .optional()
-            .ok()
-            .flatten()
-            .unwrap_or_default()
+            .optional()?
+            .unwrap_or_default())
     }
 
     pub fn set_signature(&self, language: Language, body: &str) -> Result<()> {
@@ -1015,25 +1075,26 @@ impl Store {
         Ok(())
     }
 
-    /// Who mail is sent as. (Phase 3 takes it from the server's identities.)
-    pub fn identity(&self) -> Address {
-        Address::new(
-            self.setting("identity_name").unwrap_or_else(|| "Me".into()),
-            self.setting("identity_email")
+    /// Who mail is sent as. (Phase 5 takes it from the server's identities.)
+    pub fn identity(&self) -> Result<Address> {
+        Ok(Address::new(
+            self.setting("identity_name")?.unwrap_or_else(|| "Me".into()),
+            self.setting("identity_email")?
                 .unwrap_or_else(|| "me@example.com".into()),
-        )
+        ))
     }
 
     // MARK: Settings
 
-    pub fn setting(&self, key: &str) -> Option<String> {
-        self.connection
+    /// A setting, `None` when it's never been set. A preference with a default anyway can read
+    /// an error as `None` (`.ok().flatten()`); what matters more shouldn't.
+    pub fn setting(&self, key: &str) -> Result<Option<String>> {
+        Ok(self
+            .connection
             .query_row("SELECT value FROM settings WHERE key = ?1", [key], |row| {
                 row.get(0)
             })
-            .optional()
-            .ok()
-            .flatten()
+            .optional()?)
     }
 
     pub fn set_setting(&self, key: &str, value: &str) {
@@ -1264,7 +1325,7 @@ mod tests {
         assert_eq!(email.attachments[0].name, "plan.pdf");
         assert_eq!(email.attachments[0].size, 2048);
         let sender = store.sender("a@x.com").unwrap().unwrap();
-        assert_eq!((sender.email_count, sender.first_seen_at), (1, Some(at(0))));
+        assert_eq!(sender.first_seen_at, Some(at(0)));
     }
 
     #[test]
@@ -1289,13 +1350,39 @@ mod tests {
     }
 
     #[test]
+    fn a_failed_transaction_changes_nothing_even_inside_another() {
+        let store = Store::open_in_memory().unwrap();
+        let id = store
+            .insert_incoming(&incoming("a@x.com", "Hi", "", 0))
+            .unwrap();
+        let archived = EmailState {
+            mailbox: Mailbox::Archive,
+            seen: true,
+        };
+        let result: Result<()> = store.in_transaction(|store| {
+            store.in_transaction(|store| store.set_email_state(id, archived))?;
+            bail!("something went wrong")
+        });
+        assert!(result.is_err());
+        assert_eq!(store.email_state(id).unwrap().unwrap().mailbox, Mailbox::Inbox);
+        assert!(store.pending_changes(id).unwrap().is_empty());
+        // And the next one works.
+        store.set_email_state(id, archived).unwrap();
+        assert_eq!(store.pending_changes(id).unwrap(), ["mailbox=archive", "seen=1"]);
+    }
+
+    #[test]
     fn a_sender_in_the_news_has_their_mail_filed_there() {
         let store = Store::open_in_memory().unwrap();
         let old = store
             .insert_incoming(&incoming("news@paper.sk", "Monday", "", 0))
             .unwrap();
+        let ids = |moved: Vec<(i64, EmailState)>| -> Vec<i64> {
+            moved.into_iter().map(|(id, _)| id).collect()
+        };
         let moved = store.set_sender_news("news@paper.sk", true).unwrap();
-        assert_eq!(moved, [old]);
+        let inbox = EmailState { mailbox: Mailbox::Inbox, seen: false };
+        assert_eq!(moved, [(old, inbox)]);
         let later = store
             .insert_incoming(&incoming("News@Paper.sk", "Tuesday", "", 10))
             .unwrap();
@@ -1303,7 +1390,7 @@ mod tests {
         assert!(store.emails(Mailbox::Inbox, 10).unwrap().is_empty());
 
         let back = store.set_sender_news("news@paper.sk", false).unwrap();
-        assert_eq!(back, [old, later]);
+        assert_eq!(ids(back), [old, later]);
         assert_eq!(store.count(Mailbox::Inbox).unwrap(), 2);
     }
 
@@ -1331,7 +1418,7 @@ mod tests {
     fn drafts_are_saved_then_sent_with_the_signature_and_language_remembered() {
         let store = Store::open_in_memory().unwrap();
         store
-            .set_signature(Language::Slovak, "S pozdravom\nRobo")
+            .set_signature(Language::Slovak, "S pozdravom\nJa")
             .unwrap();
         let mut draft = Draft {
             to: "Jana <jana@example.com>".into(),
@@ -1344,15 +1431,28 @@ mod tests {
         let id = store.save_draft(None, &draft, at(0)).unwrap();
         draft.body = "Ako sa máš?\n".into();
         assert_eq!(store.save_draft(Some(id), &draft, at(1)).unwrap(), id);
+        // Moved to the Trash from another window, it isn't saved over (nor lost quietly).
+        let trashed = store.save_draft(None, &draft, at(2)).unwrap();
+        store
+            .set_email_state(trashed, EmailState { mailbox: Mailbox::Trash, seen: true })
+            .unwrap();
+        assert!(store.save_draft(Some(trashed), &draft, at(3)).is_err());
+        // Put back and emptied, it's deleted with what was noted for the server about it.
+        store
+            .set_email_state(trashed, EmailState { mailbox: Mailbox::Drafts, seen: true })
+            .unwrap();
+        store.delete_draft(trashed).unwrap();
+        assert!(store.email(trashed).unwrap().is_none());
+        assert!(store.pending_changes(trashed).unwrap().is_empty());
         assert_eq!(store.count(Mailbox::Drafts).unwrap(), 1);
         // Drafts don't turn up in searches.
         assert!(store.search("ahoj", 10).unwrap().is_empty());
 
         assert_eq!(store.language_for("jana@example.com"), Language::EnglishUs);
-        store.send_draft(id, "S pozdravom\nRobo", at(2)).unwrap();
+        store.send_draft(id, "S pozdravom\nJa", at(2)).unwrap();
         let sent = store.email(id).unwrap().unwrap();
         assert_eq!(sent.mailbox, Mailbox::Sent);
-        assert_eq!(sent.body, "Ako sa máš?\n\n-- \nS pozdravom\nRobo");
+        assert_eq!(sent.body, "Ako sa máš?\n\n-- \nS pozdravom\nJa");
         assert_eq!(sent.received_at, at(2));
         assert_eq!(store.language_for("jana@example.com"), Language::Slovak);
         // .sk addresses are Slovak by default; writing to one in Slovak adds no rule.
@@ -1511,6 +1611,17 @@ mod tests {
             .set_email_state(id, EmailState { mailbox: Mailbox::Trash, seen: false })
             .unwrap();
         assert_eq!(store.count(Mailbox::Trash).unwrap(), 1);
+    }
+
+    #[test]
+    fn a_database_from_a_newer_mail_isnt_opened() {
+        let connection = Connection::open_in_memory().unwrap();
+        let newer = MIGRATIONS.len() + 2;
+        connection
+            .execute_batch(&format!("PRAGMA user_version = {newer};"))
+            .unwrap();
+        let error = Store::with_connection(connection, None).err().unwrap();
+        assert!(error.to_string().contains("newer Mail"), "{error}");
     }
 
     #[test]

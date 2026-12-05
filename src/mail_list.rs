@@ -11,7 +11,7 @@
 //! The other mailboxes load a page at a time as they scroll, under headings by date: Today,
 //! Yesterday, Last week, October 2025.
 //!
-//! The column is as wide as a message's sheet (`email_view::Layout`), with room on its right for
+//! The column is as wide as a message's sheet (`layout::Layout`), with room on its right for
 //! the buttons, as beside a message.
 
 use chrono::{DateTime, Local};
@@ -23,7 +23,7 @@ use gpui::{
 
 use crate::address;
 use crate::debug_log as log;
-use crate::email_view::{self, Layout};
+use crate::layout::{self, Layout};
 use crate::format;
 use crate::store::{EmailSummary, Mailbox, Store};
 use crate::theme::{self, theme};
@@ -58,7 +58,7 @@ pub fn bind_keys(cx: &mut App) {
 }
 
 /// The widest the reading column gets.
-pub const COLUMN_WIDTH: f32 = email_view::SHEET_WIDTH;
+pub const COLUMN_WIDTH: f32 = layout::SHEET_WIDTH;
 /// A heading over a section: bigger than the subjects under it, and room above it.
 const HEADING_SIZE: f32 = 26.;
 const HEADING_GAP: f32 = 36.;
@@ -164,6 +164,11 @@ impl MailList {
     /// Reads the list again (as many pages as were loaded), keeping the scroll position, and the
     /// selection on the same message, or on the one that took its place if it's gone (archived,
     /// say).
+    /// The drafts' list: the one a draft being written changes.
+    pub fn shows_drafts(&self) -> bool {
+        self.mode == ListMode::Mailbox(Mailbox::Drafts)
+    }
+
     pub fn reload(&mut self, cx: &mut Context<Self>) {
         let selected_index = self.selected_index();
         let scroll_top = self.list_state.logical_scroll_top();
@@ -453,7 +458,7 @@ impl MailList {
             .child(
                 canvas(
                     |bounds, _, _| {
-                        email_view::log_position("power through button".into(), bounds.center())
+                        layout::log_position("power through button".into(), bounds.center())
                     },
                     |_, _, _, _| {},
                 )
@@ -462,7 +467,7 @@ impl MailList {
                 .left_0()
                 .size_full(),
             );
-        Some(email_view::beside_column(layout, ui::PAGE_TOP, button.into_any_element()))
+        Some(layout::beside_column(layout, ui::PAGE_TOP, button.into_any_element()))
     }
 
     fn render_email(&self, index: usize, window: &Window, cx: &mut Context<Self>) -> AnyElement {

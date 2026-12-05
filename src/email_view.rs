@@ -16,7 +16,7 @@
 //! Mail from a sender who isn't approved never loads images or other remote content. (Phase 2
 //! shows the text part only, so nothing remote loads for anyone yet; the notice says what would.)
 
-use std::cell::{Cell, RefCell};
+use std::cell::Cell;
 use std::collections::{HashMap, HashSet};
 use std::f32::consts::{PI, TAU};
 use std::ops::Range;
@@ -36,6 +36,8 @@ use crate::attachments;
 use crate::debug_log;
 use crate::flight::Landing;
 use crate::format;
+use crate::layout::{Layout, beside_column, log_position};
+use crate::power::PowerProgress;
 use crate::keys::{
     ApproveSender, Archive, Delete, FirstEmail, Forward, LastEmail, NextEmail, OpenInNewWindow,
     PreviousEmail, Reply, ReplyAll, ScrollDown, ScrollUp, ToggleNews, ToggleRead, ToggleSpam,
@@ -46,17 +48,6 @@ use crate::text_field::TextField;
 use crate::theme::{self, Theme, theme};
 use crate::ui::{self, Tooltip, icon};
 
-/// The sheet's width, at most.
-pub const SHEET_WIDTH: f32 = 760.;
-/// Narrower than this, the sheet doesn't get: the buttons beside it lose their labels first.
-const SHEET_MIN_WIDTH: f32 = 680.;
-/// The buttons beside the sheet, with their labels (room for "Power through"), or only their
-/// keys.
-const ACTIONS_WIDTH: f32 = 164.;
-const ACTIONS_COMPACT_WIDTH: f32 = 38.;
-/// Between the sheet and the buttons, and between the buttons and the window's edge.
-const ACTIONS_GAP: f32 = 18.;
-const EDGE: f32 = 10.;
 /// The space above the sheet (or the power through bar).
 const TOP: f32 = ui::PAGE_TOP;
 /// When it came, above the sheet: its line, and the room under it.
@@ -86,61 +77,6 @@ const DOT_SIZE: f32 = 9.;
 pub const BODY_SIZE: f32 = 18.;
 pub const BODY_LINE_HEIGHT: f32 = 28.;
 
-/// How the sheet and the buttons beside it fit in the width there is.
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub struct Layout {
-    pub sheet_width: f32,
-    /// The buttons show their labels (otherwise only their keys, with tooltips).
-    pub labels: bool,
-}
-
-impl Layout {
-    /// For a window: its page is the window less the frame's blue down its sides.
-    pub fn for_window(window: &Window) -> Self {
-        Self::for_width(window.viewport_size().width.as_f32() - 2. * ui::PAGE_INSET)
-    }
-
-    pub fn for_width(available: f32) -> Self {
-        let side = |actions: f32| 2. * (actions + ACTIONS_GAP + EDGE);
-        if available - side(ACTIONS_WIDTH) >= SHEET_MIN_WIDTH {
-            Layout {
-                sheet_width: (available - side(ACTIONS_WIDTH)).min(SHEET_WIDTH),
-                labels: true,
-            }
-        } else {
-            Layout {
-                sheet_width: (available - side(ACTIONS_COMPACT_WIDTH)).clamp(320., SHEET_WIDTH),
-                labels: false,
-            }
-        }
-    }
-}
-
-/// Buttons beside a column of `layout.sheet_width` in the middle of the page, on its right,
-/// `top` down from the top. They stay where they are as the column scrolls. (A message's, and
-/// the inbox's Power through.)
-pub fn beside_column(layout: Layout, top: f32, buttons: AnyElement) -> AnyElement {
-    let width = if layout.labels {
-        ACTIONS_WIDTH
-    } else {
-        ACTIONS_COMPACT_WIDTH
-    };
-    div()
-        .absolute()
-        .top_0()
-        .left_0()
-        .size_full()
-        .flex()
-        .justify_center()
-        .child(div().w(px(layout.sheet_width)))
-        .child(
-            div()
-                .w(px(0.))
-                .child(div().w(px(width)).ml(px(ACTIONS_GAP)).pt(px(top)).child(buttons)),
-        )
-        .into_any_element()
-}
-
 /// Dates above messages in full ("Saturday, 5 December 2026 at 07:36") rather than how long ago.
 /// A click on one switches, in every window, and it's remembered.
 struct FullDates(bool);
@@ -150,7 +86,12 @@ impl Global for FullDates {}
 const FULL_DATES_SETTING: &str = "full_dates";
 
 pub fn init(cx: &mut App) {
-    let full = cx.global::<Store>().setting(FULL_DATES_SETTING).as_deref() == Some("1");
+    let full = cx
+        .global::<Store>()
+        .setting(FULL_DATES_SETTING)
+        .ok()
+        .flatten()
+        .is_some_and(|full| full == "1");
     cx.set_global(FullDates(full));
 }
 
@@ -188,15 +129,6 @@ impl Render for DateTooltip {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         ui::tooltip_body(date_text(self.0, !full_dates(cx)).into(), None, cx)
     }
-}
-
-/// Where powering through is: the message's place among the new ones from approved senders,
-/// or from new senders.
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub struct PowerProgress {
-    pub position: usize,
-    pub total: usize,
-    pub new_senders: bool,
 }
 
 /// One message of the thread, in full.
@@ -1255,30 +1187,13 @@ fn thread_of(store: &Store, id: i64) -> Vec<EmailSummary> {
 }
 
 fn sender_of(store: &Store, email: &Email) -> Option<Sender> {
-    if email.mailbox.is_outgoing() {
+    if email.is_outgoing() {
         return None;
     }
     store.sender(&email.from.email).unwrap_or_else(|error| {
         eprintln!("failed to load the sender: {error:#}");
         None
     })
-}
-
-thread_local! {
-    static LOGGED_POSITIONS: RefCell<HashMap<String, (i32, i32)>> = RefCell::default();
-}
-
-/// `WHAT at X,Y`, in the window's points, for the e2e test to click: `attachment N` (the
-/// middle of its row), `text of email N` (in the first word of the body), `date of email N`
-/// (the date above the sheet), `email N in its thread` (the top margin of a sheet in a thread),
-/// and the list's `power through button`. Logged once per position.
-pub fn log_position(what: String, at: gpui::Point<Pixels>) {
-    let position = (at.x.as_f32() as i32, at.y.as_f32() as i32);
-    let changed = LOGGED_POSITIONS
-        .with(|logged| logged.borrow_mut().insert(what.clone(), position) != Some(position));
-    if changed {
-        debug_log(format_args!("{what} at {},{}", position.0, position.1));
-    }
 }
 
 fn or_none(text: &str) -> String {
@@ -1484,20 +1399,5 @@ mod tests {
         let q4 = id("Q4 numbers");
         assert_eq!(load_thread(&store, q4).unwrap().unwrap().len(), 1);
         assert!(load_thread(&store, i64::MAX).unwrap().is_none());
-    }
-
-    #[test]
-    fn the_sheet_makes_room_for_the_buttons() {
-        // Wide: the sheet at its widest, the buttons with their labels.
-        let wide = Layout::for_width(1400.);
-        assert_eq!(wide, Layout { sheet_width: SHEET_WIDTH, labels: true });
-        // The default window: a little narrower sheet, labels still.
-        let default = Layout::for_width(1100. - 2. * ui::PAGE_INSET);
-        assert!(default.labels);
-        assert!(default.sheet_width >= SHEET_MIN_WIDTH && default.sheet_width < SHEET_WIDTH);
-        // Narrow (a message's own window): icons only, and the sheet keeps its room.
-        let narrow = Layout::for_width(860. - 2. * ui::PAGE_INSET);
-        assert!(!narrow.labels);
-        assert!(narrow.sheet_width > SHEET_MIN_WIDTH);
     }
 }
