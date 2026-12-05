@@ -1,0 +1,121 @@
+//! The keyboard shortcuts panel, opened from the toolbar's ⋮ menu or with ⌘/.
+
+use gpui::{App, Pixels, div, prelude::*, px};
+
+use crate::theme::{self, theme};
+
+struct Section {
+    title: &'static str,
+    shortcuts: &'static [(&'static [&'static str], &'static str)],
+}
+
+const SECTIONS: &[Section] = &[
+    Section {
+        title: "A message (in a list or open)",
+        shortcuts: &[
+            (&["A", "⌘A"], "Archive (and mark read); in Archive, back to Inbox"),
+            (&["M"], "Mark read, or unread"),
+            (&["S", "⌘S"], "Spam; in Spam, not spam"),
+            (&["Y", "⌘Y"], "Approve the sender"),
+            (&["N"], "The sender's mail to News, or back to Inbox"),
+            (&["C", "⌘C"], "Copy the sender's address"),
+            (&["O", "⌘O"], "Open in a new window (also ⌘-click)"),
+            (&["R", "⌘R"], "Reply"),
+            (&["⇧R", "⇧⌘R"], "Reply all"),
+            (&["F"], "Forward"),
+            (&["⌘Z"], "Undo the last of these"),
+        ],
+    },
+    Section {
+        title: "Lists",
+        shortcuts: &[
+            (&["j", "↓"], "Next message"),
+            (&["k", "↑"], "Previous message"),
+            (&["Return"], "Open the selected message"),
+            (&["P", "⌘P"], "Power through the new mail, oldest first"),
+            (&["⌘1–6"], "Inbox, News, Sent, Drafts, Archive, Spam"),
+            (&["⌘F"], "Search all mail"),
+        ],
+    },
+    Section {
+        title: "Reading",
+        shortcuts: &[
+            (&["j", "k"], "Next, previous (powering through: skip, back)"),
+            (&["Space", "⇧Space"], "Scroll down, up"),
+            (&["Esc", "⌘["], "Back to the list; stop powering through"),
+        ],
+    },
+    Section {
+        title: "Writing",
+        shortcuts: &[
+            (&["⌘N"], "New message"),
+            (&["⌘Return"], "Send"),
+            (&["⌘L"], "Switch the language"),
+            (&["Tab", "⇧Tab"], "Next, previous field"),
+            (&["⇧⌘⌫"], "Discard the draft"),
+            (&["⌘W"], "Close, keeping the draft"),
+        ],
+    },
+    Section {
+        title: "Anywhere",
+        shortcuts: &[
+            (&["⌘,"], "Settings: signatures, languages"),
+            (&["⌘/"], "These shortcuts"),
+        ],
+    },
+];
+
+/// Plain letters work when the keyboard isn't in a text field; in one, use them with ⌘.
+pub fn panel(max_height: Pixels, cx: &App) -> impl IntoElement {
+    let theme = theme(cx);
+    theme::menu_panel(cx)
+        .id("help")
+        .w(px(460.))
+        .max_h(max_height)
+        .overflow_y_scroll()
+        .px(px(14.))
+        .py(px(10.))
+        .child(
+            div()
+                .pb(px(6.))
+                .text_size(px(12.))
+                .text_color(theme.secondary_text)
+                .child("Letters work outside text fields; in a text field, add ⌘."),
+        )
+        .children(SECTIONS.iter().map(|section| {
+            div()
+                .pt(px(8.))
+                .child(
+                    div()
+                        .pb(px(4.))
+                        .text_size(px(12.))
+                        .font_weight(gpui::FontWeight::SEMIBOLD)
+                        .text_color(theme.secondary_text)
+                        .child(section.title),
+                )
+                .children(section.shortcuts.iter().map(|(keys, label)| {
+                    div()
+                        .flex()
+                        .items_center()
+                        .gap(px(12.))
+                        .py(px(3.))
+                        .child(
+                            div()
+                                .w(px(104.))
+                                .flex_none()
+                                .flex()
+                                .gap(px(4.))
+                                .children(keys.iter().map(|key| {
+                                    div()
+                                        .px(px(5.))
+                                        .rounded(px(4.))
+                                        .border_1()
+                                        .border_color(theme.border)
+                                        .text_size(px(12.))
+                                        .child(*key)
+                                })),
+                        )
+                        .child(div().flex_1().min_w_0().text_size(px(13.)).child(*label))
+                }))
+        }))
+}

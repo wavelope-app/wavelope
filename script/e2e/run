@@ -1,0 +1,355 @@
+#!/usr/bin/env bash
+# End-to-end test of Mail.app: real mouse and keyboard events, a screen recording, screenshots,
+# and checks against the app's log and its SQLite database.
+#
+#   script/e2e/run [--no-build]
+#
+# Normally run in the mail-macos VM by script/vm/e2e. Needs cliclick and ffmpeg (Homebrew),
+# sqlite3, and Accessibility + Screen Recording permission for the terminal. Uses a throwaway
+# database (which starts with the sample mail). Don't use the mouse or keyboard while it runs.
+# Output goes to target/e2e/<timestamp>/.
+set -uo pipefail
+cd "$(dirname "$0")/../.."
+root=$(pwd)
+
+[[ "${1:-}" == "--no-build" ]] || script/bundle >/dev/null
+app="$root/target/release/bundle.noindex/Mail.app/Contents/MacOS/Mail"
+helper="$root/target/e2e/uihelper"
+mkdir -p target/e2e
+swiftc -O script/e2e/uihelper.swift -o "$helper"
+# The compose window switches the keyboard to the message's language; cleanup puts back yours.
+keyboard_at_start=$("$helper" keyboard | cut -d' ' -f1)
+
+out="$root/target/e2e/$(date +%Y%m%d-%H%M%S)"
+mkdir -p "$out"
+db="$out/mail.sqlite"
+log="$out/app.log"
+passed=0
+failed=0
+
+# MARK: Helpers
+
+step() { printf '\n▸ %s\n' "$*"; }
+check() {
+  local description=$1
+  shift
+  if "$@"; then
+    printf '  ✓ %s\n' "$description"
+    passed=$((passed + 1))
+  else
+    printf '  ✗ %s\n' "$description"
+    failed=$((failed + 1))
+  fi
+}
+equals() { [[ "$1" == "$2" ]] || { printf '    expected %q, got %q\n' "$2" "$1"; return 1; }; }
+wait_for() { # wait_for <seconds> <command...>
+  local deadline=$((SECONDS + $1))
+  shift
+  until "$@"; do
+    ((SECONDS >= deadline)) && return 1
+    sleep 0.1
+  done
+}
+log_has() { grep -qF -- "$1" "$log"; }
+log_mark() { log_start=$(($(wc -l <"$log") + 1)); } # log_since looks only at lines after this
+log_since() { tail -n "+$log_start" "$log" | grep -qF -- "$1"; }
+: >"$log"
+log_mark
+sql() { sqlite3 "$db" "$1"; }
+id_of() { sql "select id from emails where subject = '$1' order by id limit 1"; } # id_of <subject>
+mailbox_of() { sql "select mailbox from emails where id = $1"; }
+seen_of() { sql "select seen from emails where id = $1"; }
+selected() { grep -o 'selected email [0-9]*' "$log" | tail -1 | grep -o '[0-9]*$'; }
+selected_subject() { sql "select subject from emails where id = $(selected)"; }
+windows_are() { [[ "$("$helper" count "$app_pid")" == "$1" ]]; } # windows_are <count>
+keyboard_is() { [[ "$("$helper" keyboard | cut -d' ' -f2)" == "$1" ]]; } # keyboard_is en|sk
+
+key() { "$helper" key "$@"; } # key <code> [cmd|shift|alt|ctrl]...
+type_text() { "$helper" type "$1"; }
+KEY_A=0 KEY_S=1 KEY_C=8 KEY_Z=6 KEY_Y=16 KEY_R=15 KEY_O=31 KEY_P=35 KEY_J=38 KEY_K=40
+KEY_M=46 KEY_N=45 KEY_F=3 KEY_W=13 KEY_Q=12 KEY_L=37 KEY_COMMA=43 KEY_SLASH=44
+KEY_1=18 KEY_2=19 KEY_6=22 KEY_TAB=48 KEY_RETURN=36 KEY_ESCAPE=53 KEY_DOWN=125 KEY_SPACE=49
+KEY_BACKSPACE=51 # for ⇧⌘⌫
+
+# Window-relative points to screen points.
+point() { echo "$((WX + $1)),$((WY + $2))"; }
+click() { cliclick "c:$(point "$1" "$2")"; }
+shot() { screencapture -x -R"$WX,$WY,$WW,$WH" "$out/$1.png"; }
+# The window in front (the compose window, a message's own window), for a screenshot.
+shot_front() {
+  local bounds
+  bounds=$("$helper" window "$app_pid" front) || bounds="$WX $WY $WW $WH"
+  read -r fx fy fw fh <<<"$bounds"
+  screencapture -x -R"$fx,$fy,$fw,$fh" "$out/$1.png"
+}
+
+launch() { # launch [extra args...]
+  MAIL_DEBUG=1 MAIL_OPEN_IN_BACKGROUND=1 "$app" --db "$db" "$@" >>"$log" 2>&1 &
+  app_pid=$!
+  wait_for 15 window_found || { echo "the window never appeared"; exit 1; }
+  sleep 0.8 # it zooms in as it opens, and its bounds are a few px off until that's done
+  read -r WX WY WW WH <<<"$("$helper" window "$app_pid")"
+  click 140 28 # activate (empty toolbar space next to the traffic lights)
+  sleep 0.3
+}
+window_found() { "$helper" window "$app_pid" >/dev/null 2>&1; }
+app_exited() { ! kill -0 "$app_pid" 2>/dev/null; }
+
+# MARK: Recording
+
+start_recording() {
+  local device scale
+  device=$(ffmpeg -hide_banner -f avfoundation -list_devices true -i "" 2>&1 |
+    sed -n 's/.*\[\([0-9]*\)\] Capture screen 0.*/\1/p')
+  scale=$("$helper" screen 2>/dev/null | cut -d' ' -f3)
+  [[ "$scale" =~ ^[1-9]$ ]] || scale=2
+  ffmpeg -hide_banner -loglevel error -f avfoundation -capture_cursor 1 -capture_mouse_clicks 1 \
+    -framerate 30 -i "${device}:none" \
+    -vf "scale=trunc(iw*3/8)*2:-2" \
+    -c:v libx264 -preset veryfast -crf 23 -pix_fmt yuv420p -movflags +faststart \
+    "$out/recording.mp4" </dev/null >"$out/ffmpeg.log" 2>&1 &
+  recorder_pid=$!
+  sleep 1.5
+}
+
+stop_recording() {
+  kill -INT "$recorder_pid" 2>/dev/null
+  wait "$recorder_pid" 2>/dev/null
+}
+
+cleanup() {
+  [[ -n "${recorder_pid:-}" ]] && kill -INT "$recorder_pid" 2>/dev/null
+  [[ -n "${app_pid:-}" ]] && kill "$app_pid" 2>/dev/null
+  killall Preview 2>/dev/null
+  cliclick ku:cmd,shift,alt,ctrl 2>/dev/null
+  [[ -n "${keyboard_at_start:-}" ]] && "$helper" keyboard "$keyboard_at_start" 2>/dev/null
+  # Launching the build registers it with Launch Services; only the installed app should be.
+  /System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister -u "$root/target/release/bundle.noindex/Mail.app" >/dev/null 2>&1
+}
+trap cleanup EXIT
+
+# MARK: Scenario
+
+step "Launch on a new database: it starts with the sample mail"
+"$helper" keyboard com.apple.keylayout.US >/dev/null 2>&1
+launch
+start_recording
+check "the sample mail is added" wait_for 5 log_has "added sample mail"
+check "the inbox loads its 10 messages" wait_for 5 log_has "loaded 10 emails in inbox"
+check "2 of them from senders not approved yet" \
+  equals "$(sql "select count(*) from emails e join senders s on s.address = e.from_address
+    where e.mailbox = 'inbox' and not s.approved")" 2
+check "the first new sender's message is selected" \
+  equals "$(selected_subject)" "5 Rust roles that match your profile"
+shot 01-inbox
+
+step "j and k move through the list; c copies the sender's address"
+key $KEY_J
+sleep 0.3
+check "j selects the next message" equals "$(selected_subject)" "Partnership opportunity"
+key $KEY_K
+sleep 0.3
+check "k goes back" equals "$(selected_subject)" "5 Rust roles that match your profile"
+recruiter=$(selected)
+key $KEY_C
+check "c copies the address" wait_for 3 log_has "copied sender address emma@talenthub.io"
+check "and it's on the clipboard" equals "$(pbpaste)" "emma@talenthub.io"
+
+step "A message from a new sender: its remote content is blocked until it's approved"
+key $KEY_RETURN
+check "Return opens it" wait_for 3 log_has "opened email $recruiter"
+check "opening marks it read" wait_for 2 equals "$(seen_of "$recruiter")" 1
+sleep 0.5
+shot 02-new-sender
+key $KEY_Y
+check "y approves the sender" wait_for 3 log_has "approved sender emma@talenthub.io"
+check "in the database" equals "$(sql "select approved from senders where address = 'emma@talenthub.io'")" 1
+sleep 0.4
+shot 03-approved
+key $KEY_Z cmd
+check "⌘Z takes the approval back" wait_for 3 log_has "undid Approved emma@talenthub.io"
+check "in the database too" equals "$(sql "select approved from senders where address = 'emma@talenthub.io'")" 0
+key $KEY_S
+check "s moves it to spam" wait_for 3 log_has "moved email $recruiter to spam"
+check "it's in Spam" equals "$(mailbox_of "$recruiter")" junk
+check "and the list is back" wait_for 2 log_has "showed list"
+check "the change waits to be sent to the server" \
+  equals "$(sql "select change from pending_changes where email_id = $recruiter order by id desc limit 1")" "mailbox=junk"
+
+step "Spam shows each sender's whole address"
+key $KEY_6 cmd
+check "⌘6 shows Spam" wait_for 3 log_has "showed tab junk"
+check "with the message just moved there" wait_for 2 log_has "loaded 5 emails in junk"
+sleep 0.5
+shot 04-spam
+key $KEY_1 cmd
+check "⌘1 back to the inbox" wait_for 3 log_has "showed tab inbox"
+
+step "Power through the new mail, oldest first"
+contract=$(id_of "Contract for the redesign")
+partnership=$(id_of "Partnership opportunity")
+invoice=$(id_of "Faktúra 2026/11")
+dinner=$(id_of "Večera v sobotu?")
+log_mark
+key $KEY_P
+check "p starts with the oldest new message" wait_for 3 log_since "power through: email $contract (1 of 6)"
+sleep 0.5
+shot 05-power-through
+key $KEY_M
+check "m marks it read" wait_for 3 log_since "marked email $contract read"
+check "it stays in the inbox, read" equals "$(mailbox_of "$contract") $(seen_of "$contract")" "inbox 1"
+check "and goes on to the next one" wait_for 3 log_since "power through: email $partnership (2 of 6)"
+key $KEY_A
+check "a archives it" wait_for 3 log_since "archived email $partnership"
+check "archived and read" equals "$(mailbox_of "$partnership") $(seen_of "$partnership")" "archive 1"
+check "on to the next" wait_for 3 log_since "power through: email $invoice (3 of 6)"
+log_mark
+key $KEY_Z cmd
+check "⌘Z brings it back" wait_for 3 log_since "undid Archived of email $partnership"
+check "unread in the inbox again" equals "$(mailbox_of "$partnership") $(seen_of "$partnership")" "inbox 0"
+check "and shows it again" wait_for 3 log_since "power through: email $partnership (2 of 6)"
+key $KEY_J
+check "j skips it" wait_for 3 log_since "power through: email $invoice (3 of 6)"
+check "leaving it unread" equals "$(seen_of "$partnership")" 0
+
+step "Attachments download only when opened"
+attachment=$(sql "select id from attachments where email_id = $invoice")
+check "the invoice's PDF isn't downloaded" equals "$(sql "select path is null from attachments where id = $attachment")" 1
+check "its row is on screen" wait_for 3 log_has "attachment $attachment at "
+position=$(grep -o "attachment $attachment at [0-9]*,[0-9]*" "$log" | tail -1 | grep -o '[0-9]*,[0-9]*$')
+shot 06-attachment
+click "${position%,*}" "${position#*,}"
+check "a click downloads it" wait_for 5 log_has "downloaded attachment $attachment"
+check "and opens it" wait_for 3 log_has "opened attachment $attachment"
+check "into the Attachments folder" test -s "$out/Attachments/$attachment/faktura-2026-11.pdf"
+check "the database knows where" \
+  equals "$(sql "select path from attachments where id = $attachment")" "$out/Attachments/$attachment/faktura-2026-11.pdf"
+sleep 1
+# It opened in the background (MAIL_OPEN_IN_BACKGROUND), so Mail is still in front. (Don't
+# click the toolbar to make sure: next to the traffic lights is the back button.)
+killall Preview 2>/dev/null
+sleep 0.3
+key $KEY_A
+check "a archives the invoice, on to the next" wait_for 3 log_since "power through: email $dinner (4 of 6)"
+key $KEY_ESCAPE
+check "Escape stops" wait_for 3 log_since "power through: stopped"
+
+step "Reply in Slovak: the language comes from the .sk address, and so does the signature"
+check "the message powered through last is selected" equals "$(selected)" "$dinner"
+log_mark
+key $KEY_R
+check "r opens a reply" wait_for 3 log_since "opened compose window (Reply"
+check "in a window of its own" wait_for 3 windows_are 2
+check "with the Slovak keyboard" wait_for 3 keyboard_is sk
+sleep 0.5
+type_text "Ďakujeme, prídeme radi!"
+check "the reply is saved as a draft as it's written" wait_for 4 log_since "saved draft"
+reply=$(sql "select id from emails where mailbox = 'drafts' order by id desc limit 1")
+check "in Slovak" equals "$(sql "select language from emails where id = $reply")" sk_SK
+check "to Jana" equals "$(sql "select to_addresses from emails where id = $reply")" "Jana Nováková <jana.novakova@zoznam.sk>"
+shot_front 07-reply
+key $KEY_RETURN cmd
+check "⌘Return sends it" wait_for 3 log_since "sent email $reply"
+check "it's in Sent" equals "$(mailbox_of "$reply")" sent
+check "with the Slovak signature" \
+  bash -c "sqlite3 '$db' 'select body from emails where id = $reply' | tail -2 | tr '\n' '|' | grep -q '^S pozdravom|Ja|$'"
+check "and the quote of Jana's message" \
+  bash -c "sqlite3 '$db' 'select body from emails where id = $reply' | grep -q '^> Ahoj,'"
+check "the reply's window closed" wait_for 3 windows_are 1
+
+step "A new message: the language follows the recipient; closing keeps the draft"
+"$helper" keyboard com.apple.keylayout.US >/dev/null 2>&1
+log_mark
+key $KEY_N cmd
+check "⌘N opens a new message" wait_for 3 log_since "opened compose window (New)"
+sleep 0.5
+type_text "peter@horvath.sk"
+check "a .sk recipient switches it to Slovak" wait_for 3 log_since "compose language: sk_SK"
+key $KEY_TAB
+key $KEY_TAB
+type_text "Silvester"
+key $KEY_TAB
+type_text "Beriem aj sánky."
+sleep 0.3
+shot_front 08-new-message
+key $KEY_W cmd
+check "⌘W closes it" wait_for 3 windows_are 1
+check "keeping the draft, in Slovak" \
+  equals "$(sql "select language, body from emails where mailbox = 'drafts' and subject = 'Silvester'")" "sk_SK|Beriem aj sánky."
+# The compose window switched the keyboard to Slovak: back to US for the shortcuts.
+"$helper" keyboard com.apple.keylayout.US >/dev/null 2>&1
+
+step "News: open a message in its own window, and archive it there"
+log_mark
+key $KEY_2 cmd
+check "⌘2 shows the news" wait_for 3 log_since "showed tab news"
+news=$(selected)
+key $KEY_O
+check "o opens it in a new window" wait_for 3 log_since "opened email $news in a new window"
+check "there are two windows" wait_for 3 windows_are 2
+sleep 0.6
+shot_front 09-news-window
+key $KEY_A
+check "a in that window archives it" wait_for 3 log_since "archived email $news"
+check "and closes the window" wait_for 3 log_since "closed the window of email $news"
+check "it's archived" equals "$(mailbox_of "$news")" archive
+check "the news list drops it" wait_for 3 log_since "loaded 3 emails in news"
+
+step "Search ranks with BM25, ignoring diacritics"
+log_mark
+key $KEY_F cmd
+check "⌘F opens the search" wait_for 3 log_since "showed search"
+type_text "faktura"
+check "“faktura” finds the Faktúra (diacritics don't matter), archived or not" \
+  wait_for 3 log_since 'loaded 1 emails for search "faktura"'
+log_mark
+key $KEY_A cmd # select the query (⌘A in a text field selects; it doesn't archive)
+type_text "redesign"
+# What BM25 makes of it, straight from the database (prefix match, as the app searches).
+search_sql="from emails_search s join emails e on e.id = s.rowid
+  where emails_search match '\"redesign\"*' and e.mailbox <> 'drafts'"
+check "“redesign” finds every message with it" \
+  wait_for 3 log_since "loaded $(sql "select count(*) $search_sql") emails for search \"redesign\""
+check "⌘A in the search field selected the text instead of archiving" \
+  bash -c "! (tail -n +$log_start '$log' | grep -q 'archived email')"
+key $KEY_DOWN
+sleep 0.3
+best=$(sql "select e.id $search_sql order by bm25(emails_search, 10.0, 4.0, 4.0, 2.0, 1.0), e.received_at desc limit 1")
+check "the best match (BM25, the subject weighing most) is first" equals "$(selected)" "$best"
+shot 10-search
+key $KEY_RETURN
+check "Return opens it" wait_for 3 log_since "opened email $best"
+key $KEY_ESCAPE
+sleep 0.3
+key $KEY_ESCAPE
+check "Escape twice: back to the news" wait_for 3 log_since "loaded 3 emails in news"
+
+step "Settings and shortcuts"
+key $KEY_COMMA cmd
+check "⌘, shows the settings" wait_for 3 log_has "showed settings"
+sleep 0.5
+shot 11-settings
+key $KEY_ESCAPE
+key $KEY_SLASH cmd
+sleep 0.5
+shot 12-shortcuts
+key $KEY_ESCAPE
+
+step "Quit and relaunch: everything stays as it was"
+key $KEY_Q cmd
+check "⌘Q quits" wait_for 5 app_exited
+inbox_count=$(sql "select count(*) from emails where mailbox = 'inbox'")
+log_mark
+launch
+check "no sample mail added twice" bash -c "! (tail -n +$log_start '$log' | grep -q 'added sample mail')"
+check "the inbox is as it was" wait_for 5 log_since "loaded $inbox_count emails in inbox"
+check "the invoice is archived" equals "$(mailbox_of "$invoice")" archive
+shot 13-relaunched
+key $KEY_Q cmd
+wait_for 5 app_exited
+stop_recording
+check "the screen recording is a playable video" \
+  bash -c "ffprobe -v error -show_entries format=duration -of csv=p=0 '$out/recording.mp4' | grep -Eq '^[1-9][0-9]+\.'"
+
+printf '\n%d passed, %d failed\nRecording, screenshots and log: %s\n' "$passed" "$failed" "$out"
+((failed == 0))

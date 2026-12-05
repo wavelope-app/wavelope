@@ -1,0 +1,1236 @@
+//! SQLite storage. Mail is offline first: every view reads this database and every action writes
+//! to it right away. Phase 3 syncs it with the server over JMAP in the background: it fills the
+//! tables from `Email/get` and pushes `pending_changes`.
+//!
+//! Timestamps are RFC 3339 UTC strings with milliseconds (`2026-11-29T15:04:05.123Z`), so they
+//! read well in `sqlite3` and sort as text.
+
+use std::collections::HashSet;
+use std::path::{Path, PathBuf};
+
+use anyhow::{Context as _, Result, bail};
+use chrono::{DateTime, SecondsFormat, Utc};
+use gpui::Global;
+use rusqlite::{Connection, OptionalExtension, params};
+
+use crate::address::{self, Address};
+use crate::languages::{self, Rule};
+use crate::spelling::{Language, WordList};
+
+/// The first version of the schema. A new database gets it, and then every migration.
+const SCHEMA: &str = r#"
+-- A message's mailbox is its role. Phase 3 maps each role to the server's mailbox id.
+CREATE TABLE mailboxes (
+    role    TEXT PRIMARY KEY,
+    name    TEXT NOT NULL,
+    jmap_id TEXT UNIQUE
+);
+INSERT INTO mailboxes (role, name) VALUES
+    ('inbox', 'Inbox'), ('news', 'News'), ('archive', 'Archive'),
+    ('sent', 'Sent'), ('drafts', 'Drafts'), ('junk', 'Spam');
+
+-- Everyone who has written. Mail from a sender who isn't approved yet is marked as new in the
+-- inbox, and its images and other remote content never load. A sender in the news has their
+-- mail filed in News instead of the inbox.
+CREATE TABLE senders (
+    address       TEXT PRIMARY KEY COLLATE NOCASE,
+    name          TEXT NOT NULL DEFAULT '',
+    approved      INTEGER NOT NULL DEFAULT 0,
+    news          INTEGER NOT NULL DEFAULT 0,
+    first_seen_at TEXT
+);
+
+CREATE TABLE emails (
+    id            INTEGER PRIMARY KEY,
+    jmap_id       TEXT UNIQUE,              -- NULL until the server has it
+    thread_id     TEXT,
+    mailbox       TEXT NOT NULL,            -- a role in mailboxes
+    seen          INTEGER NOT NULL DEFAULT 0,
+    from_name     TEXT NOT NULL DEFAULT '',
+    from_address  TEXT NOT NULL DEFAULT '',
+    reply_to      TEXT NOT NULL DEFAULT '', -- an address list, as written
+    to_addresses  TEXT NOT NULL DEFAULT '',
+    cc_addresses  TEXT NOT NULL DEFAULT '',
+    subject       TEXT NOT NULL DEFAULT '',
+    body          TEXT NOT NULL DEFAULT '', -- text/plain
+    remote_images INTEGER NOT NULL DEFAULT 0, -- remote images and assets its HTML refers to
+    language      TEXT,                     -- what a draft or sent message is written in
+    received_at   TEXT NOT NULL,            -- sent: when it went; drafts: last saved
+    in_reply_to   INTEGER                   -- the message a draft answers
+);
+CREATE INDEX emails_by_mailbox ON emails (mailbox, received_at DESC, id DESC);
+CREATE INDEX emails_by_sender ON emails (from_address COLLATE NOCASE);
+
+-- Full-text search, ranked with BM25. Prefix matches, ignoring case and diacritics.
+CREATE VIRTUAL TABLE emails_search USING fts5(
+    subject, from_name, from_address, to_addresses, body,
+    content = 'emails', content_rowid = 'id',
+    tokenize = 'unicode61 remove_diacritics 2'
+);
+CREATE TRIGGER emails_after_insert AFTER INSERT ON emails BEGIN
+    INSERT INTO emails_search (rowid, subject, from_name, from_address, to_addresses, body)
+    VALUES (new.id, new.subject, new.from_name, new.from_address, new.to_addresses, new.body);
+END;
+CREATE TRIGGER emails_after_delete AFTER DELETE ON emails BEGIN
+    INSERT INTO emails_search
+        (emails_search, rowid, subject, from_name, from_address, to_addresses, body)
+    VALUES ('delete', old.id, old.subject, old.from_name, old.from_address, old.to_addresses,
+            old.body);
+END;
+CREATE TRIGGER emails_after_update
+AFTER UPDATE OF subject, from_name, from_address, to_addresses, body ON emails BEGIN
+    INSERT INTO emails_search
+        (emails_search, rowid, subject, from_name, from_address, to_addresses, body)
+    VALUES ('delete', old.id, old.subject, old.from_name, old.from_address, old.to_addresses,
+            old.body);
+    INSERT INTO emails_search (rowid, subject, from_name, from_address, to_addresses, body)
+    VALUES (new.id, new.subject, new.from_name, new.from_address, new.to_addresses, new.body);
+END;
+
+-- Attachments are only described here. Their content is downloaded when one is opened, to
+-- `path` (in the Attachments folder next to the database).
+CREATE TABLE attachments (
+    id        INTEGER PRIMARY KEY,
+    email_id  INTEGER NOT NULL REFERENCES emails (id) ON DELETE CASCADE,
+    name      TEXT NOT NULL,
+    mime_type TEXT NOT NULL,
+    size      INTEGER NOT NULL,
+    blob_id   TEXT,
+    path      TEXT
+);
+CREATE INDEX attachments_by_email ON attachments (email_id);
+
+-- Stands in for the server's blob store until Phase 3: the sample attachments' content.
+CREATE TABLE mock_blobs (
+    blob_id TEXT PRIMARY KEY,
+    data    BLOB NOT NULL
+);
+
+-- The language a message starts in, for its first recipient (languages.rs).
+CREATE TABLE language_rules (
+    pattern  TEXT PRIMARY KEY COLLATE NOCASE,
+    language TEXT NOT NULL
+);
+INSERT INTO language_rules (pattern, language) VALUES ('.sk', 'sk_SK');
+
+CREATE TABLE signatures (
+    language TEXT PRIMARY KEY,
+    body     TEXT NOT NULL
+);
+
+-- Changes made here that the server doesn't have yet, oldest first. Phase 3 sends them.
+CREATE TABLE pending_changes (
+    id         INTEGER PRIMARY KEY,
+    email_id   INTEGER NOT NULL,
+    change     TEXT NOT NULL,               -- mailbox=archive, seen=1, send
+    created_at TEXT NOT NULL
+);
+
+CREATE TABLE settings (
+    key   TEXT PRIMARY KEY,
+    value TEXT NOT NULL
+);
+
+CREATE TABLE learned_words (
+    language TEXT NOT NULL,
+    word     TEXT NOT NULL,
+    PRIMARY KEY (language, word)
+);
+CREATE TABLE ignored_words (word TEXT PRIMARY KEY);
+"#;
+
+/// The changes since `SCHEMA`, in order: the first takes version 1 to 2, and so on. Add a new
+/// one at the end; never change one that has shipped.
+const MIGRATIONS: &[&str] = &[];
+
+/// How much of the body a list row loads for its preview.
+pub const PREVIEW_CHARS: usize = 300;
+/// How much of the body to read for a preview: quotes are left out, so it can take more.
+const PREVIEW_SOURCE_CHARS: usize = 2000;
+
+/// A message's text for the list: one line, without quoted text (and the "… wrote:" line
+/// before it) or the signature.
+pub fn preview(body: &str) -> String {
+    let lines: Vec<&str> = body.lines().collect();
+    let mut kept = Vec::new();
+    for (index, line) in lines.iter().enumerate() {
+        let trimmed = line.trim_end();
+        if trimmed == "--" {
+            break;
+        }
+        let quoted = |line: Option<&&str>| line.is_some_and(|line| line.starts_with('>'));
+        if trimmed.starts_with('>') || (trimmed.ends_with("wrote:") && quoted(lines.get(index + 1)))
+        {
+            continue;
+        }
+        kept.push(trimmed);
+    }
+    let text = kept.join(" ");
+    let mut preview = text.split_whitespace().collect::<Vec<_>>().join(" ");
+    if let Some((cut, _)) = preview.char_indices().nth(PREVIEW_CHARS) {
+        preview.truncate(cut);
+    }
+    preview
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum Mailbox {
+    Inbox,
+    News,
+    Archive,
+    Sent,
+    Drafts,
+    Junk,
+}
+
+impl Mailbox {
+    pub const ALL: [Mailbox; 6] = [
+        Mailbox::Inbox,
+        Mailbox::News,
+        Mailbox::Sent,
+        Mailbox::Drafts,
+        Mailbox::Archive,
+        Mailbox::Junk,
+    ];
+
+    pub fn code(self) -> &'static str {
+        match self {
+            Mailbox::Inbox => "inbox",
+            Mailbox::News => "news",
+            Mailbox::Archive => "archive",
+            Mailbox::Sent => "sent",
+            Mailbox::Drafts => "drafts",
+            Mailbox::Junk => "junk",
+        }
+    }
+
+    pub fn name(self) -> &'static str {
+        match self {
+            Mailbox::Inbox => "Inbox",
+            Mailbox::News => "News",
+            Mailbox::Archive => "Archive",
+            Mailbox::Sent => "Sent",
+            Mailbox::Drafts => "Drafts",
+            Mailbox::Junk => "Spam",
+        }
+    }
+
+    pub fn from_code(code: &str) -> Option<Self> {
+        Self::ALL.into_iter().find(|mailbox| mailbox.code() == code)
+    }
+
+    /// Sent mail and drafts are listed by whom they're to, not whom they're from.
+    pub fn is_outgoing(self) -> bool {
+        matches!(self, Mailbox::Sent | Mailbox::Drafts)
+    }
+}
+
+/// A list row: the message with only the start of its body.
+#[derive(Clone, Debug, PartialEq)]
+pub struct EmailSummary {
+    pub id: i64,
+    pub mailbox: Mailbox,
+    pub seen: bool,
+    pub from: Address,
+    pub to: String,
+    pub subject: String,
+    pub preview: String,
+    pub received_at: DateTime<Utc>,
+    pub attachments: usize,
+    /// Whether its sender is approved (always for mail without a sender, like drafts).
+    pub sender_approved: bool,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct Email {
+    pub id: i64,
+    pub mailbox: Mailbox,
+    pub seen: bool,
+    pub from: Address,
+    pub reply_to: String,
+    pub to: String,
+    pub cc: String,
+    pub subject: String,
+    pub body: String,
+    pub remote_images: usize,
+    pub language: Option<Language>,
+    pub received_at: DateTime<Utc>,
+    pub in_reply_to: Option<i64>,
+    pub attachments: Vec<Attachment>,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct Attachment {
+    pub id: i64,
+    pub email_id: i64,
+    pub name: String,
+    pub mime_type: String,
+    pub size: u64,
+    pub blob_id: Option<String>,
+    /// Where it was downloaded to, once it's been opened.
+    pub path: Option<PathBuf>,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct Sender {
+    pub address: String,
+    pub name: String,
+    pub approved: bool,
+    pub news: bool,
+    pub first_seen_at: Option<DateTime<Utc>>,
+    /// How many messages from them the database has, in any mailbox.
+    pub email_count: usize,
+}
+
+/// Where a message is and whether it's been read: what an action changes and its undo puts back.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct EmailState {
+    pub mailbox: Mailbox,
+    pub seen: bool,
+}
+
+/// A message being written. The signature isn't part of the body: it's added when it's sent.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Draft {
+    pub to: String,
+    pub cc: String,
+    pub subject: String,
+    pub body: String,
+    pub language: Language,
+    pub in_reply_to: Option<i64>,
+}
+
+/// A message coming in (sample mail now, the server's in Phase 3).
+pub struct Incoming<'a> {
+    pub mailbox: Mailbox,
+    pub seen: bool,
+    pub from: Address,
+    pub reply_to: &'a str,
+    pub to: &'a str,
+    pub cc: &'a str,
+    pub subject: &'a str,
+    pub body: &'a str,
+    pub remote_images: usize,
+    pub received_at: DateTime<Utc>,
+}
+
+pub struct Store {
+    connection: Connection,
+    /// The database file; `None` in memory (tests).
+    path: Option<PathBuf>,
+}
+
+impl Global for Store {}
+
+impl Store {
+    pub fn open(path: &Path) -> Result<Self> {
+        if let Some(dir) = path.parent() {
+            std::fs::create_dir_all(dir).with_context(|| format!("creating {}", dir.display()))?;
+        }
+        let connection =
+            Connection::open(path).with_context(|| format!("opening {}", path.display()))?;
+        connection.pragma_update(None, "journal_mode", "WAL")?;
+        connection.pragma_update(None, "synchronous", "NORMAL")?;
+        Self::with_connection(connection, Some(path.to_path_buf()))
+    }
+
+    #[cfg(test)]
+    pub fn open_in_memory() -> Result<Self> {
+        Self::with_connection(Connection::open_in_memory()?, None)
+    }
+
+    fn with_connection(connection: Connection, path: Option<PathBuf>) -> Result<Self> {
+        connection.pragma_update(None, "foreign_keys", "ON")?;
+        let version: i64 = connection.pragma_query_value(None, "user_version", |row| row.get(0))?;
+        if version < 1 {
+            connection.execute_batch(&format!("BEGIN; {SCHEMA} PRAGMA user_version = 1; COMMIT;"))?;
+        }
+        for (index, migration) in MIGRATIONS.iter().enumerate() {
+            let to = index as i64 + 2;
+            if version < to {
+                connection
+                    .execute_batch(&format!(
+                        "BEGIN; {migration} PRAGMA user_version = {to}; COMMIT;"
+                    ))
+                    .with_context(|| format!("updating the database to version {to}"))?;
+            }
+        }
+        Ok(Self { connection, path })
+    }
+
+    /// `~/Library/Application Support/Mail/mail.sqlite`
+    pub fn default_path() -> PathBuf {
+        let home = std::env::var_os("HOME").unwrap_or_default();
+        PathBuf::from(home).join("Library/Application Support/Mail/mail.sqlite")
+    }
+
+    /// Where opened attachments are downloaded to: next to the database.
+    pub fn attachments_dir(&self) -> PathBuf {
+        match &self.path {
+            Some(path) => path.with_file_name("Attachments"),
+            None => std::env::temp_dir().join("mail-attachments"),
+        }
+    }
+
+    /// Runs `f` in one transaction: all of its writes happen, or none. A savepoint, so one can
+    /// run inside another (sending a draft while the sample mail is stored).
+    pub fn in_transaction<T>(&self, f: impl FnOnce(&Self) -> Result<T>) -> Result<T> {
+        self.connection.execute_batch("SAVEPOINT store")?;
+        match f(self) {
+            Ok(value) => {
+                self.connection.execute_batch("RELEASE store")?;
+                Ok(value)
+            }
+            Err(error) => {
+                self.connection
+                    .execute_batch("ROLLBACK TO store; RELEASE store")
+                    .ok();
+                Err(error)
+            }
+        }
+    }
+
+    pub fn is_empty(&self) -> Result<bool> {
+        Ok(!self
+            .connection
+            .query_row("SELECT EXISTS (SELECT 1 FROM emails)", [], |row| row.get(0))?)
+    }
+
+    // MARK: Incoming mail
+
+    /// Stores a message that came in, and its sender if they're new. Mail from a sender in the
+    /// news goes to News instead of the inbox.
+    pub fn insert_incoming(&self, email: &Incoming) -> Result<i64> {
+        let sender = self.upsert_sender(&email.from, email.received_at)?;
+        let mailbox = match email.mailbox {
+            Mailbox::Inbox if sender.news => Mailbox::News,
+            mailbox => mailbox,
+        };
+        self.connection.execute(
+            "INSERT INTO emails (mailbox, seen, from_name, from_address, reply_to, to_addresses,
+                                 cc_addresses, subject, body, remote_images, received_at)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11)",
+            params![
+                mailbox.code(),
+                email.seen,
+                email.from.name,
+                email.from.email,
+                email.reply_to,
+                email.to,
+                email.cc,
+                email.subject,
+                email.body,
+                email.remote_images as i64,
+                timestamp(email.received_at),
+            ],
+        )?;
+        Ok(self.connection.last_insert_rowid())
+    }
+
+    fn upsert_sender(&self, from: &Address, at: DateTime<Utc>) -> Result<Sender> {
+        self.connection.execute(
+            "INSERT INTO senders (address, name, first_seen_at) VALUES (?1, ?2, ?3)
+             ON CONFLICT (address) DO UPDATE SET
+                 first_seen_at = min(coalesce(first_seen_at, excluded.first_seen_at),
+                                     excluded.first_seen_at),
+                 name = CASE WHEN excluded.name <> '' THEN excluded.name ELSE name END",
+            params![from.email.to_lowercase(), from.name, timestamp(at)],
+        )?;
+        self.sender(&from.email)?.context("the sender is gone")
+    }
+
+    pub fn add_attachment(
+        &self,
+        email_id: i64,
+        name: &str,
+        mime_type: &str,
+        size: u64,
+        blob_id: Option<&str>,
+    ) -> Result<i64> {
+        self.connection.execute(
+            "INSERT INTO attachments (email_id, name, mime_type, size, blob_id)
+             VALUES (?1, ?2, ?3, ?4, ?5)",
+            params![email_id, name, mime_type, size as i64, blob_id],
+        )?;
+        Ok(self.connection.last_insert_rowid())
+    }
+
+    pub fn add_mock_blob(&self, blob_id: &str, data: &[u8]) -> Result<()> {
+        self.connection.execute(
+            "INSERT OR REPLACE INTO mock_blobs (blob_id, data) VALUES (?1, ?2)",
+            params![blob_id, data],
+        )?;
+        Ok(())
+    }
+
+    // MARK: Reading
+
+    pub fn email(&self, id: i64) -> Result<Option<Email>> {
+        let email = self
+            .connection
+            .query_row(
+                "SELECT id, mailbox, seen, from_name, from_address, reply_to, to_addresses,
+                        cc_addresses, subject, body, remote_images, language, received_at,
+                        in_reply_to
+                 FROM emails WHERE id = ?1",
+                [id],
+                |row| {
+                    let language: Option<String> = row.get(11)?;
+                    Ok(Email {
+                        id: row.get(0)?,
+                        mailbox: mailbox_column(row, 1)?,
+                        seen: row.get(2)?,
+                        from: Address::new(row.get::<_, String>(3)?, row.get::<_, String>(4)?),
+                        reply_to: row.get(5)?,
+                        to: row.get(6)?,
+                        cc: row.get(7)?,
+                        subject: row.get(8)?,
+                        body: row.get(9)?,
+                        remote_images: row.get::<_, i64>(10)? as usize,
+                        language: language.as_deref().and_then(Language::from_code),
+                        received_at: timestamp_column(row, 12)?,
+                        in_reply_to: row.get(13)?,
+                        attachments: Vec::new(),
+                    })
+                },
+            )
+            .optional()?;
+        let Some(mut email) = email else {
+            return Ok(None);
+        };
+        email.attachments = self.attachments(id)?;
+        Ok(Some(email))
+    }
+
+    #[cfg(test)]
+    pub fn summary(&self, id: i64) -> Result<Option<EmailSummary>> {
+        Ok(self
+            .connection
+            .query_row(
+                &format!("{} WHERE e.id = ?1", summary_select()),
+                [id],
+                summary_row,
+            )
+            .optional()?)
+    }
+
+    /// A mailbox's messages, newest first.
+    pub fn emails(&self, mailbox: Mailbox, limit: usize) -> Result<Vec<EmailSummary>> {
+        let sql = format!(
+            "{} WHERE e.mailbox = ?1 ORDER BY e.received_at DESC, e.id DESC LIMIT ?2",
+            summary_select()
+        );
+        let mut statement = self.connection.prepare_cached(&sql)?;
+        let rows = statement.query_map(params![mailbox.code(), limit as i64], summary_row)?;
+        Ok(rows.collect::<rusqlite::Result<_>>()?)
+    }
+
+    /// The unread messages in a mailbox, oldest first: what powering through goes through.
+    pub fn unseen_oldest_first(&self, mailbox: Mailbox) -> Result<Vec<i64>> {
+        let mut statement = self.connection.prepare_cached(
+            "SELECT id FROM emails WHERE mailbox = ?1 AND NOT seen
+             ORDER BY received_at ASC, id ASC",
+        )?;
+        let rows = statement.query_map([mailbox.code()], |row| row.get(0))?;
+        Ok(rows.collect::<rusqlite::Result<_>>()?)
+    }
+
+    pub fn unseen_count(&self, mailbox: Mailbox) -> Result<usize> {
+        let count: i64 = self.connection.query_row(
+            "SELECT count(*) FROM emails WHERE mailbox = ?1 AND NOT seen",
+            [mailbox.code()],
+            |row| row.get(0),
+        )?;
+        Ok(count as usize)
+    }
+
+    pub fn count(&self, mailbox: Mailbox) -> Result<usize> {
+        let count: i64 = self.connection.query_row(
+            "SELECT count(*) FROM emails WHERE mailbox = ?1",
+            [mailbox.code()],
+            |row| row.get(0),
+        )?;
+        Ok(count as usize)
+    }
+
+    /// Messages matching every word of `query` (word prefixes, ignoring case and diacritics),
+    /// best match first by BM25: the subject weighs most, then the sender, the recipients, and
+    /// the body. Drafts are left out.
+    pub fn search(&self, query: &str, limit: usize) -> Result<Vec<EmailSummary>> {
+        let Some(expression) = search_expression(query) else {
+            return Ok(Vec::new());
+        };
+        let sql = format!(
+            "{} JOIN emails_search ON emails_search.rowid = e.id
+             WHERE emails_search MATCH ?1 AND e.mailbox <> 'drafts'
+             ORDER BY bm25(emails_search, 10.0, 4.0, 4.0, 2.0, 1.0), e.received_at DESC
+             LIMIT ?2",
+            summary_select()
+        );
+        let mut statement = self.connection.prepare_cached(&sql)?;
+        let rows = statement.query_map(params![expression, limit as i64], summary_row)?;
+        Ok(rows.collect::<rusqlite::Result<_>>()?)
+    }
+
+    pub fn attachments(&self, email_id: i64) -> Result<Vec<Attachment>> {
+        let mut statement = self.connection.prepare_cached(
+            "SELECT id, email_id, name, mime_type, size, blob_id, path
+             FROM attachments WHERE email_id = ?1 ORDER BY id",
+        )?;
+        let rows = statement.query_map([email_id], attachment_row)?;
+        Ok(rows.collect::<rusqlite::Result<_>>()?)
+    }
+
+    #[cfg(test)]
+    pub fn attachment(&self, id: i64) -> Result<Option<Attachment>> {
+        Ok(self
+            .connection
+            .query_row(
+                "SELECT id, email_id, name, mime_type, size, blob_id, path
+                 FROM attachments WHERE id = ?1",
+                [id],
+                attachment_row,
+            )
+            .optional()?)
+    }
+
+    pub fn mock_blob(&self, blob_id: &str) -> Result<Option<Vec<u8>>> {
+        Ok(self
+            .connection
+            .query_row(
+                "SELECT data FROM mock_blobs WHERE blob_id = ?1",
+                [blob_id],
+                |row| row.get(0),
+            )
+            .optional()?)
+    }
+
+    pub fn set_attachment_path(&self, id: i64, path: &Path) -> Result<()> {
+        self.connection.execute(
+            "UPDATE attachments SET path = ?2 WHERE id = ?1",
+            params![id, path.to_string_lossy()],
+        )?;
+        Ok(())
+    }
+
+    // MARK: Senders
+
+    pub fn sender(&self, address: &str) -> Result<Option<Sender>> {
+        Ok(self
+            .connection
+            .query_row(
+                "SELECT s.address, s.name, s.approved, s.news, s.first_seen_at,
+                        (SELECT count(*) FROM emails e WHERE e.from_address = s.address)
+                 FROM senders s WHERE s.address = ?1",
+                [address],
+                |row| {
+                    let first_seen: Option<String> = row.get(4)?;
+                    Ok(Sender {
+                        address: row.get(0)?,
+                        name: row.get(1)?,
+                        approved: row.get(2)?,
+                        news: row.get(3)?,
+                        first_seen_at: first_seen.as_deref().and_then(parse_timestamp),
+                        email_count: row.get::<_, i64>(5)? as usize,
+                    })
+                },
+            )
+            .optional()?)
+    }
+
+    /// Sets a sender's flags without moving their mail (for the sample mail).
+    pub fn set_sender_flags(&self, address: &str, approved: bool, news: bool) -> Result<()> {
+        self.connection.execute(
+            "UPDATE senders SET approved = ?2, news = ?3 WHERE address = ?1",
+            params![address, approved, news],
+        )?;
+        Ok(())
+    }
+
+    pub fn set_sender_approved(&self, address: &str, approved: bool) -> Result<()> {
+        self.connection.execute(
+            "UPDATE senders SET approved = ?2 WHERE address = ?1",
+            params![address, approved],
+        )?;
+        Ok(())
+    }
+
+    /// Puts a sender in the news, or takes them out: their mail in the inbox moves to News, or
+    /// back. Returns the messages moved. Their later mail follows (`insert_incoming`).
+    pub fn set_sender_news(&self, address: &str, news: bool) -> Result<Vec<i64>> {
+        self.in_transaction(|store| {
+            store.connection.execute(
+                "UPDATE senders SET news = ?2 WHERE address = ?1",
+                params![address, news],
+            )?;
+            let (from, to) = if news {
+                (Mailbox::Inbox, Mailbox::News)
+            } else {
+                (Mailbox::News, Mailbox::Inbox)
+            };
+            let ids: Vec<i64> = store
+                .connection
+                .prepare_cached(
+                    "SELECT id FROM emails WHERE from_address = ?1 COLLATE NOCASE
+                     AND mailbox = ?2 ORDER BY id",
+                )?
+                .query_map(params![address, from.code()], |row| row.get(0))?
+                .collect::<rusqlite::Result<_>>()?;
+            for &id in &ids {
+                let seen = store.email_state(id)?.map(|state| state.seen).unwrap_or(false);
+                store.set_email_state(id, EmailState { mailbox: to, seen })?;
+            }
+            Ok(ids)
+        })
+    }
+
+    // MARK: Changing messages
+
+    pub fn email_state(&self, id: i64) -> Result<Option<EmailState>> {
+        Ok(self
+            .connection
+            .query_row(
+                "SELECT mailbox, seen FROM emails WHERE id = ?1",
+                [id],
+                |row| {
+                    Ok(EmailState {
+                        mailbox: mailbox_column(row, 0)?,
+                        seen: row.get(1)?,
+                    })
+                },
+            )
+            .optional()?)
+    }
+
+    /// Moves a message and marks it read or not, noting what changed for the server.
+    pub fn set_email_state(&self, id: i64, state: EmailState) -> Result<()> {
+        let Some(before) = self.email_state(id)? else {
+            bail!("message {id} is gone");
+        };
+        self.connection.execute(
+            "UPDATE emails SET mailbox = ?2, seen = ?3 WHERE id = ?1",
+            params![id, state.mailbox.code(), state.seen],
+        )?;
+        if before.mailbox != state.mailbox {
+            self.record_change(id, &format!("mailbox={}", state.mailbox.code()))?;
+        }
+        if before.seen != state.seen {
+            self.record_change(id, &format!("seen={}", state.seen as u8))?;
+        }
+        Ok(())
+    }
+
+    fn record_change(&self, email_id: i64, change: &str) -> Result<()> {
+        self.connection.execute(
+            "INSERT INTO pending_changes (email_id, change, created_at) VALUES (?1, ?2, ?3)",
+            params![email_id, change, timestamp(Utc::now())],
+        )?;
+        Ok(())
+    }
+
+    #[cfg(test)]
+    pub fn pending_changes(&self, email_id: i64) -> Result<Vec<String>> {
+        let mut statement = self.connection.prepare_cached(
+            "SELECT change FROM pending_changes WHERE email_id = ?1 ORDER BY id",
+        )?;
+        let rows = statement.query_map([email_id], |row| row.get(0))?;
+        Ok(rows.collect::<rusqlite::Result<_>>()?)
+    }
+
+    // MARK: Drafts and sending
+
+    /// Saves a draft, new (`id` is `None`) or again. Returns its id.
+    pub fn save_draft(&self, id: Option<i64>, draft: &Draft, at: DateTime<Utc>) -> Result<i64> {
+        let me = self.identity();
+        match id {
+            Some(id) => {
+                self.connection.execute(
+                    "UPDATE emails SET to_addresses = ?2, cc_addresses = ?3, subject = ?4,
+                         body = ?5, language = ?6, received_at = ?7, from_name = ?8,
+                         from_address = ?9
+                     WHERE id = ?1 AND mailbox = 'drafts'",
+                    params![
+                        id,
+                        draft.to,
+                        draft.cc,
+                        draft.subject,
+                        draft.body,
+                        draft.language.code(),
+                        timestamp(at),
+                        me.name,
+                        me.email
+                    ],
+                )?;
+                Ok(id)
+            }
+            None => {
+                self.connection.execute(
+                    "INSERT INTO emails (mailbox, seen, from_name, from_address, to_addresses,
+                                         cc_addresses, subject, body, language, received_at,
+                                         in_reply_to)
+                     VALUES ('drafts', 1, ?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)",
+                    params![
+                        me.name,
+                        me.email,
+                        draft.to,
+                        draft.cc,
+                        draft.subject,
+                        draft.body,
+                        draft.language.code(),
+                        timestamp(at),
+                        draft.in_reply_to
+                    ],
+                )?;
+                Ok(self.connection.last_insert_rowid())
+            }
+        }
+    }
+
+    pub fn delete_draft(&self, id: i64) -> Result<()> {
+        self.connection
+            .execute("DELETE FROM emails WHERE id = ?1 AND mailbox = 'drafts'", [id])?;
+        Ok(())
+    }
+
+    /// Sends a saved draft: its body gets the signature, it moves to Sent, and the language it
+    /// was written in is remembered for its recipients. (Phase 3 submits it over JMAP.)
+    pub fn send_draft(&self, id: i64, signature: &str, at: DateTime<Utc>) -> Result<()> {
+        self.in_transaction(|store| {
+            let Some(email) = store.email(id)? else {
+                bail!("the draft is gone");
+            };
+            if email.mailbox != Mailbox::Drafts {
+                bail!("message {id} isn't a draft");
+            }
+            let body = with_signature(&email.body, signature);
+            store.connection.execute(
+                "UPDATE emails SET mailbox = 'sent', body = ?2, received_at = ?3 WHERE id = ?1",
+                params![id, body, timestamp(at)],
+            )?;
+            store.record_change(id, "send")?;
+            if let Some(language) = email.language {
+                for recipient in address::parse_list(&email.to) {
+                    store.remember_language(&recipient.email, language)?;
+                }
+            }
+            Ok(())
+        })
+    }
+
+    // MARK: Languages and signatures
+
+    pub fn language_rules(&self) -> Result<Vec<Rule>> {
+        let mut statement = self
+            .connection
+            .prepare_cached("SELECT pattern, language FROM language_rules ORDER BY pattern")?;
+        let rows = statement.query_map([], |row| {
+            let code: String = row.get(1)?;
+            Ok(Rule {
+                pattern: row.get(0)?,
+                language: Language::from_code(&code).unwrap_or(Language::EnglishUs),
+            })
+        })?;
+        Ok(rows.collect::<rusqlite::Result<_>>()?)
+    }
+
+    pub fn set_language_rule(&self, pattern: &str, language: Language) -> Result<()> {
+        self.connection.execute(
+            "INSERT INTO language_rules (pattern, language) VALUES (?1, ?2)
+             ON CONFLICT (pattern) DO UPDATE SET language = excluded.language",
+            params![pattern, language.code()],
+        )?;
+        Ok(())
+    }
+
+    pub fn remove_language_rule(&self, pattern: &str) -> Result<()> {
+        self.connection
+            .execute("DELETE FROM language_rules WHERE pattern = ?1", [pattern])?;
+        Ok(())
+    }
+
+    /// The language to write to `email` in: its rule's, or English.
+    pub fn language_for(&self, email: &str) -> Language {
+        let rules = self.language_rules().unwrap_or_else(|error| {
+            eprintln!("failed to load the language rules: {error:#}");
+            Vec::new()
+        });
+        languages::language_for(email, &rules).unwrap_or(Language::EnglishUs)
+    }
+
+    /// After writing to `email` in `language`: a rule for the address, unless the rules already
+    /// give that language.
+    fn remember_language(&self, email: &str, language: Language) -> Result<()> {
+        let email = email.trim().to_lowercase();
+        if address::is_valid(&email) && self.language_for(&email) != language {
+            self.set_language_rule(&email, language)?;
+        }
+        Ok(())
+    }
+
+    pub fn signature(&self, language: Language) -> String {
+        self.connection
+            .query_row(
+                "SELECT body FROM signatures WHERE language = ?1",
+                [language.code()],
+                |row| row.get(0),
+            )
+            .optional()
+            .ok()
+            .flatten()
+            .unwrap_or_default()
+    }
+
+    pub fn set_signature(&self, language: Language, body: &str) -> Result<()> {
+        self.connection.execute(
+            "INSERT INTO signatures (language, body) VALUES (?1, ?2)
+             ON CONFLICT (language) DO UPDATE SET body = excluded.body",
+            params![language.code(), body],
+        )?;
+        Ok(())
+    }
+
+    /// Who mail is sent as. (Phase 3 takes it from the server's identities.)
+    pub fn identity(&self) -> Address {
+        Address::new(
+            self.setting("identity_name").unwrap_or_else(|| "Me".into()),
+            self.setting("identity_email")
+                .unwrap_or_else(|| "me@example.com".into()),
+        )
+    }
+
+    // MARK: Settings
+
+    pub fn setting(&self, key: &str) -> Option<String> {
+        self.connection
+            .query_row("SELECT value FROM settings WHERE key = ?1", [key], |row| {
+                row.get(0)
+            })
+            .optional()
+            .ok()
+            .flatten()
+    }
+
+    pub fn set_setting(&self, key: &str, value: &str) {
+        let result = self.connection.execute(
+            "INSERT INTO settings (key, value) VALUES (?1, ?2)
+             ON CONFLICT (key) DO UPDATE SET value = excluded.value",
+            [key, value],
+        );
+        if let Err(error) = result {
+            eprintln!("failed to save setting {key}: {error}");
+        }
+    }
+
+    // MARK: Learned and ignored words
+
+    pub fn words(&self, list: WordList) -> HashSet<String> {
+        let words = || -> Result<HashSet<String>> {
+            let words = match list {
+                WordList::Learned(language) => self
+                    .connection
+                    .prepare_cached("SELECT word FROM learned_words WHERE language = ?1")?
+                    .query_map([language.code()], |row| row.get(0))?
+                    .collect::<rusqlite::Result<_>>()?,
+                WordList::Ignored => self
+                    .connection
+                    .prepare_cached("SELECT word FROM ignored_words")?
+                    .query_map([], |row| row.get(0))?
+                    .collect::<rusqlite::Result<_>>()?,
+            };
+            Ok(words)
+        };
+        words().unwrap_or_else(|error| {
+            eprintln!("failed to load the {} words: {error:#}", list.code());
+            HashSet::new()
+        })
+    }
+
+    pub fn add_word(&self, list: WordList, word: &str) {
+        let result = match list {
+            WordList::Learned(language) => self.connection.execute(
+                "INSERT OR IGNORE INTO learned_words (language, word) VALUES (?1, ?2)",
+                [language.code(), word],
+            ),
+            WordList::Ignored => self.connection.execute(
+                "INSERT OR IGNORE INTO ignored_words (word) VALUES (?1)",
+                [word],
+            ),
+        };
+        if let Err(error) = result {
+            eprintln!("failed to save the {} word: {error}", list.code());
+        }
+    }
+
+    pub fn remove_word(&self, list: WordList, word: &str) {
+        let result = match list {
+            WordList::Learned(language) => self.connection.execute(
+                "DELETE FROM learned_words WHERE language = ?1 AND word = ?2",
+                [language.code(), word],
+            ),
+            WordList::Ignored => self
+                .connection
+                .execute("DELETE FROM ignored_words WHERE word = ?1", [word]),
+        };
+        if let Err(error) = result {
+            eprintln!("failed to remove the {} word: {error}", list.code());
+        }
+    }
+}
+
+/// The body with the signature under the usual `-- ` separator (none without a signature).
+pub fn with_signature(body: &str, signature: &str) -> String {
+    let body = body.trim_end();
+    let signature = signature.trim();
+    if signature.is_empty() {
+        body.to_string()
+    } else {
+        format!("{body}\n\n-- \n{signature}")
+    }
+}
+
+/// `substr` counts characters, so the preview never splits a multi-byte character.
+fn summary_select() -> String {
+    format!(
+        "SELECT e.id, e.mailbox, e.seen, e.from_name, e.from_address, e.to_addresses, e.subject,
+                substr(e.body, 1, {PREVIEW_SOURCE_CHARS}), e.received_at,
+                (SELECT count(*) FROM attachments a WHERE a.email_id = e.id),
+                coalesce((SELECT s.approved FROM senders s WHERE s.address = e.from_address), 1)
+         FROM emails e"
+    )
+}
+
+fn summary_row(row: &rusqlite::Row) -> rusqlite::Result<EmailSummary> {
+    Ok(EmailSummary {
+        id: row.get(0)?,
+        mailbox: mailbox_column(row, 1)?,
+        seen: row.get(2)?,
+        from: Address::new(row.get::<_, String>(3)?, row.get::<_, String>(4)?),
+        to: row.get(5)?,
+        subject: row.get(6)?,
+        preview: preview(&row.get::<_, String>(7)?),
+        received_at: timestamp_column(row, 8)?,
+        attachments: row.get::<_, i64>(9)? as usize,
+        sender_approved: row.get(10)?,
+    })
+}
+
+fn attachment_row(row: &rusqlite::Row) -> rusqlite::Result<Attachment> {
+    let path: Option<String> = row.get(6)?;
+    Ok(Attachment {
+        id: row.get(0)?,
+        email_id: row.get(1)?,
+        name: row.get(2)?,
+        mime_type: row.get(3)?,
+        size: row.get::<_, i64>(4)? as u64,
+        blob_id: row.get(5)?,
+        path: path.map(PathBuf::from),
+    })
+}
+
+fn mailbox_column(row: &rusqlite::Row, index: usize) -> rusqlite::Result<Mailbox> {
+    let code: String = row.get(index)?;
+    Mailbox::from_code(&code).ok_or_else(|| {
+        rusqlite::Error::FromSqlConversionFailure(
+            index,
+            rusqlite::types::Type::Text,
+            format!("unknown mailbox {code}").into(),
+        )
+    })
+}
+
+fn timestamp_column(row: &rusqlite::Row, index: usize) -> rusqlite::Result<DateTime<Utc>> {
+    let text: String = row.get(index)?;
+    parse_timestamp(&text).ok_or_else(|| {
+        rusqlite::Error::FromSqlConversionFailure(
+            index,
+            rusqlite::types::Type::Text,
+            format!("bad timestamp {text}").into(),
+        )
+    })
+}
+
+fn parse_timestamp(text: &str) -> Option<DateTime<Utc>> {
+    DateTime::parse_from_rfc3339(text)
+        .ok()
+        .map(|time| time.with_timezone(&Utc))
+}
+
+pub fn timestamp(time: DateTime<Utc>) -> String {
+    time.to_rfc3339_opts(SecondsFormat::Millis, true)
+}
+
+/// Turns what the user typed into an FTS5 query: every word must match the start of a word
+/// in the message. Returns `None` when there's nothing searchable (empty or only punctuation).
+pub fn search_expression(query: &str) -> Option<String> {
+    let terms: Vec<String> = query
+        .split(|c: char| !c.is_alphanumeric())
+        .filter(|term| !term.is_empty())
+        .map(|term| format!("\"{term}\"*"))
+        .collect();
+    (!terms.is_empty()).then(|| terms.join(" "))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use chrono::{Duration, TimeZone};
+
+    fn at(minutes: i64) -> DateTime<Utc> {
+        Utc.with_ymd_and_hms(2026, 1, 1, 9, 0, 0).unwrap() + Duration::minutes(minutes)
+    }
+
+    fn incoming<'a>(from: &str, subject: &'a str, body: &'a str, minutes: i64) -> Incoming<'a> {
+        Incoming {
+            mailbox: Mailbox::Inbox,
+            seen: false,
+            from: Address::new("", from),
+            reply_to: "",
+            to: "me@example.com",
+            cc: "",
+            subject,
+            body,
+            remote_images: 0,
+            received_at: at(minutes),
+        }
+    }
+
+    fn subjects(emails: &[EmailSummary]) -> Vec<&str> {
+        emails.iter().map(|email| email.subject.as_str()).collect()
+    }
+
+    #[test]
+    fn lists_a_mailbox_newest_first_with_attachments_and_sender_state() {
+        let store = Store::open_in_memory().unwrap();
+        let first = store
+            .insert_incoming(&incoming("a@x.com", "First", "one", 0))
+            .unwrap();
+        store
+            .insert_incoming(&incoming("b@y.sk", "Second", "two", 5))
+            .unwrap();
+        store
+            .add_attachment(first, "plan.pdf", "application/pdf", 2048, None)
+            .unwrap();
+        store.set_sender_approved("A@X.com", true).unwrap();
+
+        let inbox = store.emails(Mailbox::Inbox, 10).unwrap();
+        assert_eq!(subjects(&inbox), ["Second", "First"]);
+        assert_eq!(inbox[1].attachments, 1);
+        assert!(inbox[1].sender_approved);
+        assert!(!inbox[0].sender_approved);
+        assert_eq!(store.unseen_count(Mailbox::Inbox).unwrap(), 2);
+        assert_eq!(store.unseen_oldest_first(Mailbox::Inbox).unwrap()[0], first);
+
+        let email = store.email(first).unwrap().unwrap();
+        assert_eq!(email.attachments[0].name, "plan.pdf");
+        assert_eq!(email.attachments[0].size, 2048);
+        let sender = store.sender("a@x.com").unwrap().unwrap();
+        assert_eq!((sender.email_count, sender.first_seen_at), (1, Some(at(0))));
+    }
+
+    #[test]
+    fn state_changes_are_queued_for_the_server_and_can_be_put_back() {
+        let store = Store::open_in_memory().unwrap();
+        let id = store
+            .insert_incoming(&incoming("a@x.com", "Hi", "", 0))
+            .unwrap();
+        let before = store.email_state(id).unwrap().unwrap();
+        let archived = EmailState {
+            mailbox: Mailbox::Archive,
+            seen: true,
+        };
+        store.set_email_state(id, archived).unwrap();
+        assert_eq!(store.email_state(id).unwrap(), Some(archived));
+        store.set_email_state(id, before).unwrap();
+        assert_eq!(store.email_state(id).unwrap(), Some(before));
+        assert_eq!(
+            store.pending_changes(id).unwrap(),
+            ["mailbox=archive", "seen=1", "mailbox=inbox", "seen=0"]
+        );
+    }
+
+    #[test]
+    fn a_sender_in_the_news_has_their_mail_filed_there() {
+        let store = Store::open_in_memory().unwrap();
+        let old = store
+            .insert_incoming(&incoming("news@paper.sk", "Monday", "", 0))
+            .unwrap();
+        let moved = store.set_sender_news("news@paper.sk", true).unwrap();
+        assert_eq!(moved, [old]);
+        let later = store
+            .insert_incoming(&incoming("News@Paper.sk", "Tuesday", "", 10))
+            .unwrap();
+        assert_eq!(subjects(&store.emails(Mailbox::News, 10).unwrap()), ["Tuesday", "Monday"]);
+        assert!(store.emails(Mailbox::Inbox, 10).unwrap().is_empty());
+
+        let back = store.set_sender_news("news@paper.sk", false).unwrap();
+        assert_eq!(back, [old, later]);
+        assert_eq!(store.count(Mailbox::Inbox).unwrap(), 2);
+    }
+
+    #[test]
+    fn search_ranks_subject_matches_first_and_ignores_diacritics() {
+        let store = Store::open_in_memory().unwrap();
+        store
+            .insert_incoming(&incoming("a@x.com", "Weekly digest", "about the faktúra", 0))
+            .unwrap();
+        store
+            .insert_incoming(&incoming("b@y.sk", "Faktúra 2026/11", "please pay", 5))
+            .unwrap();
+        store
+            .insert_incoming(&incoming("c@z.com", "Lunch", "nothing here", 10))
+            .unwrap();
+        let results = store.search("faktura", 10).unwrap();
+        assert_eq!(subjects(&results), ["Faktúra 2026/11", "Weekly digest"]);
+        assert_eq!(subjects(&store.search("fakt pay", 10).unwrap()), ["Faktúra 2026/11"]);
+        assert!(store.search("  ", 10).unwrap().is_empty());
+        // The sender's address is searchable too.
+        assert_eq!(subjects(&store.search("z.com", 10).unwrap()), ["Lunch"]);
+    }
+
+    #[test]
+    fn drafts_are_saved_then_sent_with_the_signature_and_language_remembered() {
+        let store = Store::open_in_memory().unwrap();
+        store
+            .set_signature(Language::Slovak, "S pozdravom\nRobo")
+            .unwrap();
+        let mut draft = Draft {
+            to: "Jana <jana@example.com>".into(),
+            cc: String::new(),
+            subject: "Ahoj".into(),
+            body: "Ako sa máš?".into(),
+            language: Language::Slovak,
+            in_reply_to: None,
+        };
+        let id = store.save_draft(None, &draft, at(0)).unwrap();
+        draft.body = "Ako sa máš?\n".into();
+        assert_eq!(store.save_draft(Some(id), &draft, at(1)).unwrap(), id);
+        assert_eq!(store.count(Mailbox::Drafts).unwrap(), 1);
+        // Drafts don't turn up in searches.
+        assert!(store.search("ahoj", 10).unwrap().is_empty());
+
+        assert_eq!(store.language_for("jana@example.com"), Language::EnglishUs);
+        store.send_draft(id, "S pozdravom\nRobo", at(2)).unwrap();
+        let sent = store.email(id).unwrap().unwrap();
+        assert_eq!(sent.mailbox, Mailbox::Sent);
+        assert_eq!(sent.body, "Ako sa máš?\n\n-- \nS pozdravom\nRobo");
+        assert_eq!(sent.received_at, at(2));
+        assert_eq!(store.language_for("jana@example.com"), Language::Slovak);
+        // .sk addresses are Slovak by default; writing to one in Slovak adds no rule.
+        assert_eq!(store.language_for("peter@zoznam.sk"), Language::Slovak);
+        assert_eq!(store.language_rules().unwrap().len(), 2);
+    }
+
+    #[test]
+    fn previews_leave_out_quotes_and_signatures() {
+        let body = "Thanks!\n\nOn Friday, Maria wrote:\n> Hi,\n>\n> The contract.\n\n-- \nMe";
+        assert_eq!(preview(body), "Thanks!");
+        assert_eq!(preview("Line one\n  line two\n\n"), "Line one line two");
+        assert_eq!(preview(&"word ".repeat(100)).chars().count(), PREVIEW_CHARS);
+    }
+
+    #[test]
+    fn signature_separator_only_with_a_signature() {
+        assert_eq!(with_signature("Hi\n\n", ""), "Hi");
+        assert_eq!(with_signature("Hi", "Bob\n"), "Hi\n\n-- \nBob");
+    }
+}

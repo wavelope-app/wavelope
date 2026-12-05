@@ -1,0 +1,2706 @@
+//! A text field for gpui: single-line, soft-wrapping, or multi-line, with selection, IME,
+//! undo, and spellchecking with wavy underlines plus a right-click menu of suggestions. A
+//! Markdown field (the body) styles its text and has shortcuts for formatting it.
+//!
+//! gpui ships no text input widget (Zed's editor is its own large crate), so this grows the
+//! `input.rs` example from gpui's repository into something usable for writing. It started
+//! as the compose window's field in hey-client.
+
+// Shared with Self, where all of the text field is used; Mail uses part of it so far.
+#![allow(dead_code)]
+
+use std::ops::Range;
+use std::rc::Rc;
+use std::time::Duration;
+
+use gpui::{
+    AnyElement, App, AvailableSpace, Bounds, ClickEvent, ClipboardItem, ContentMask, Context,
+    CursorStyle, ElementId, ElementInputHandler, Entity, EntityInputHandler, EventEmitter,
+    FocusHandle, Focusable, Font, FontStyle, FontWeight, GlobalElementId, Hsla, KeyBinding,
+    KeyDownEvent, Keystroke, LayoutId, MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent,
+    PaintQuad, Pixels, Point, ScrollHandle, ShapedLine, SharedString, StrikethroughStyle, Style,
+    Task, TextAlign, TextRun, UTF16Selection, UnderlineStyle, Window, WrappedLine, actions,
+    anchored, deferred, div, fill, point, prelude::*, px, relative, size,
+};
+use unicode_segmentation::UnicodeSegmentation;
+
+use crate::markdown::{self, Block, Document, Format};
+use crate::spelling::{Language, Spelling, WordList, words_to_check};
+use crate::theme::{self, theme};
+
+actions!(
+    text_field,
+    [
+        Backspace,
+        Delete,
+        DeleteWordLeft,
+        DeleteToLineStart,
+        DeleteToParagraphStart,
+        DeleteToParagraphEnd,
+        Left,
+        Right,
+        Up,
+        Down,
+        SelectLeft,
+        SelectRight,
+        SelectUp,
+        SelectDown,
+        WordLeft,
+        WordRight,
+        SelectWordLeft,
+        SelectWordRight,
+        LineStart,
+        LineEnd,
+        SelectLineStart,
+        SelectLineEnd,
+        ParagraphStart,
+        ParagraphEnd,
+        DocStart,
+        DocEnd,
+        SelectDocStart,
+        SelectDocEnd,
+        SelectAll,
+        Newline,
+        Copy,
+        Cut,
+        Paste,
+        Undo,
+        Redo,
+        DismissMenu,
+        ToggleBold,
+        ToggleItalic,
+        ToggleCode,
+        ToggleStrikethrough,
+    ]
+);
+
+/// How many suggestions the spelling menu lists: one for each of the keys 1–9.
+const MAX_SUGGESTIONS: usize = 9;
+
+pub fn bind_keys(cx: &mut App) {
+    let context = Some("TextField");
+    cx.bind_keys([
+        KeyBinding::new("backspace", Backspace, context),
+        KeyBinding::new("shift-backspace", Backspace, context),
+        KeyBinding::new("delete", Delete, context),
+        KeyBinding::new("alt-backspace", DeleteWordLeft, context),
+        KeyBinding::new("cmd-backspace", DeleteToLineStart, context),
+        KeyBinding::new("left", Left, context),
+        KeyBinding::new("right", Right, context),
+        KeyBinding::new("up", Up, context),
+        KeyBinding::new("down", Down, context),
+        KeyBinding::new("shift-left", SelectLeft, context),
+        KeyBinding::new("shift-right", SelectRight, context),
+        KeyBinding::new("shift-up", SelectUp, context),
+        KeyBinding::new("shift-down", SelectDown, context),
+        KeyBinding::new("alt-left", WordLeft, context),
+        KeyBinding::new("alt-right", WordRight, context),
+        KeyBinding::new("alt-shift-left", SelectWordLeft, context),
+        KeyBinding::new("alt-shift-right", SelectWordRight, context),
+        KeyBinding::new("cmd-left", LineStart, context),
+        KeyBinding::new("cmd-right", LineEnd, context),
+        KeyBinding::new("home", LineStart, context),
+        KeyBinding::new("end", LineEnd, context),
+        KeyBinding::new("cmd-shift-left", SelectLineStart, context),
+        KeyBinding::new("cmd-shift-right", SelectLineEnd, context),
+        KeyBinding::new("shift-home", SelectLineStart, context),
+        KeyBinding::new("shift-end", SelectLineEnd, context),
+        KeyBinding::new("cmd-up", DocStart, context),
+        KeyBinding::new("cmd-down", DocEnd, context),
+        KeyBinding::new("cmd-shift-up", SelectDocStart, context),
+        KeyBinding::new("cmd-shift-down", SelectDocEnd, context),
+        KeyBinding::new("cmd-a", SelectAll, context),
+        KeyBinding::new("enter", Newline, context),
+        KeyBinding::new("cmd-c", Copy, context),
+        KeyBinding::new("cmd-x", Cut, context),
+        KeyBinding::new("cmd-v", Paste, context),
+        KeyBinding::new("cmd-z", Undo, context),
+        KeyBinding::new("cmd-shift-z", Redo, context),
+        // No binding for ⌃⌘Space: macOS opens Emoji & Symbols for it by itself. Binding it to
+        // `window.show_character_palette()` (as gpui's input example does) opens a second picker.
+        KeyBinding::new("escape", DismissMenu, context),
+        // Readline (bash) keys. ⌃A, ⌃E, ⌃U and ⌃K work on paragraphs (as in macOS text views),
+        // where ⌘← and ⌘→ go to the ends of the row on screen.
+        KeyBinding::new("ctrl-a", ParagraphStart, context),
+        KeyBinding::new("ctrl-e", ParagraphEnd, context),
+        KeyBinding::new("ctrl-b", Left, context),
+        KeyBinding::new("ctrl-f", Right, context),
+        KeyBinding::new("ctrl-p", Up, context),
+        KeyBinding::new("ctrl-n", Down, context),
+        KeyBinding::new("ctrl-h", Backspace, context),
+        KeyBinding::new("ctrl-d", Delete, context),
+        KeyBinding::new("ctrl-w", DeleteWordLeft, context),
+        KeyBinding::new("ctrl-u", DeleteToParagraphStart, context),
+        KeyBinding::new("ctrl-k", DeleteToParagraphEnd, context),
+        // Formatting, in a Markdown field. Headings and lists are on the number row, which
+        // `format_key` reads by position.
+        KeyBinding::new("cmd-b", ToggleBold, context),
+        KeyBinding::new("cmd-i", ToggleItalic, context),
+        KeyBinding::new("cmd-e", ToggleCode, context),
+        KeyBinding::new("cmd-shift-x", ToggleStrikethrough, context),
+    ]);
+}
+
+/// A key that picks something in a spelling menu.
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum MenuKey {
+    /// A key of the number row: 1–9 pick a suggestion.
+    Digit(usize),
+    Learn,
+    Ignore,
+}
+
+/// What a key picks in a spelling menu: L learns the word, I ignores it, and the number row
+/// picks a suggestion. The number row goes by position: a digit, or the key in a digit's place
+/// on the US layout. On Slovak, for one, it types + ľ š č ť ž ý á í é without Shift.
+/// `key_equivalents` maps US characters to what the same keys type on the current layout.
+fn menu_key(
+    keystroke: &Keystroke,
+    key_equivalents: impl IntoIterator<Item = (char, char)>,
+) -> Option<MenuKey> {
+    let modifiers = &keystroke.modifiers;
+    if modifiers.control || modifiers.alt || modifiers.platform || modifiers.function {
+        return None;
+    }
+    let mut chars = keystroke.key.chars();
+    let (Some(key), None) = (chars.next(), chars.next()) else {
+        return None;
+    };
+    match key.to_ascii_lowercase() {
+        'l' => return Some(MenuKey::Learn),
+        'i' => return Some(MenuKey::Ignore),
+        _ => {}
+    }
+    let digit = key.to_digit(10).or_else(|| {
+        key_equivalents
+            .into_iter()
+            .find(|&(us, local)| local == key && us.is_ascii_digit())
+            .and_then(|(us, _)| us.to_digit(10))
+    })?;
+    Some(MenuKey::Digit(digit as usize))
+}
+
+/// A formatting shortcut on the number row.
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum FormatKey {
+    /// ⌘⌥1–3, and ⌘⌥0 for a paragraph again.
+    Heading(u8),
+    /// ⌘⇧7 numbered, ⌘⇧8 bulleted.
+    List { numbered: bool },
+}
+
+/// What a number-row shortcut formats. The keys go by position, as in `menu_key`. With ⌘⇧
+/// the US layout reports the shifted character (⌘& for ⌘⇧7) and Slovak the digit, and with
+/// ⌘ alone Slovak types its letters there (+ ľ š …), so all of those count.
+fn format_key(
+    keystroke: &Keystroke,
+    key_equivalents: impl IntoIterator<Item = (char, char)>,
+) -> Option<FormatKey> {
+    let modifiers = &keystroke.modifiers;
+    if !modifiers.platform || modifiers.control || modifiers.function {
+        return None;
+    }
+    let mut chars = keystroke.key.chars();
+    let (Some(key), None) = (chars.next(), chars.next()) else {
+        return None;
+    };
+    let position = |key: char| {
+        key.to_digit(10)
+            .or_else(|| ")!@#$%^&*(".find(key).map(|digit| digit as u32))
+    };
+    let digit = position(key).or_else(|| {
+        key_equivalents
+            .into_iter()
+            .find(|&(_, local)| local == key)
+            .and_then(|(us, _)| position(us))
+    })?;
+    match (modifiers.alt, digit) {
+        (true, 0..=3) => Some(FormatKey::Heading(digit as u8)),
+        (false, 7) => Some(FormatKey::List { numbered: true }),
+        (false, 8) => Some(FormatKey::List { numbered: false }),
+        _ => None,
+    }
+}
+
+pub enum TextFieldEvent {
+    /// The user changed the text (not emitted for `set_text`).
+    Changed,
+    /// Up was pressed on the first row: the field above may take focus.
+    ExitUp,
+    /// Down was pressed on the last row: the field below may take focus.
+    ExitDown,
+    /// The word a ⌘S menu opened on was dealt with from the menu: replaced, learned or
+    /// ignored. `range` is where it was; it now holds `new_len` bytes.
+    SpellingResolved { range: Range<usize>, new_len: usize },
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum EditKind {
+    Typing,
+    Deleting,
+    Other,
+}
+
+struct Snapshot {
+    content: String,
+    selection: Range<usize>,
+}
+
+#[derive(Clone, PartialEq)]
+struct SpellKey {
+    content_version: usize,
+    language: Language,
+    spelling_generation: usize,
+    typing_offset: Option<usize>,
+}
+
+struct ContextMenu {
+    anchor: MenuAnchor,
+    misspelling: Option<Misspelling>,
+    /// A message shown instead of any items (⌘S found nothing to fix).
+    notice: Option<&'static str>,
+    _suggestions_task: Option<Task<()>>,
+}
+
+#[derive(Clone, Copy)]
+enum MenuAnchor {
+    /// Right-click: at the mouse, with Cut, Copy and Paste below the spelling items.
+    Mouse(Point<Pixels>),
+    /// ⌘S: under the text at this offset, with only the spelling items.
+    Text(usize),
+}
+
+struct Misspelling {
+    range: Range<usize>,
+    word: String,
+    suggestions: Option<Vec<String>>,
+}
+
+pub struct TextField {
+    focus_handle: FocusHandle,
+    content: String,
+    placeholder: SharedString,
+    /// Soft-wrap to the field's width and grow with the text.
+    wrap: bool,
+    /// Enter inserts a line break (otherwise it bubbles up as `Newline`).
+    newlines: bool,
+    spellcheck: bool,
+    /// Sits on the toolbar's green: caret, selection and placeholder in the toolbar's colors.
+    on_toolbar: bool,
+    /// The text parsed as Markdown, for a Markdown field; kept up to date with every change.
+    document: Option<Rc<Document>>,
+    language: Language,
+
+    selected_range: Range<usize>,
+    selection_reversed: bool,
+    marked_range: Option<Range<usize>>,
+    is_selecting: bool,
+    /// x to aim for when moving up/down through lines of different length.
+    goal_x: Option<Pixels>,
+    /// The cursor is where a row wraps, and shows at the end of the row above rather than at
+    /// the start of its own: it got there from that row (⌘→, or a click or ↑/↓ past its end).
+    cursor_upstream: bool,
+
+    layout: Option<FieldLayout>,
+    scroll_x: Pixels,
+    /// The scroll container around a wrapping field, so it can keep the cursor visible.
+    scroll_handle: Option<ScrollHandle>,
+    autoscroll: bool,
+
+    content_version: usize,
+    misspelled: Vec<Range<usize>>,
+    spell_key: Option<SpellKey>,
+    /// Where the user is typing. The word ending here isn't flagged until they move on,
+    /// like native spellchecking, so half-typed words don't flash red.
+    typing_offset: Option<usize>,
+    context_menu: Option<ContextMenu>,
+    /// Goes up whenever the text or the selection changes, so the editor can tell when the
+    /// user has done something since its last ⌘S.
+    revision: usize,
+
+    undo_stack: Vec<Snapshot>,
+    redo_stack: Vec<Snapshot>,
+    last_edit: Option<EditKind>,
+
+    cursor_visible: bool,
+    blink_epoch: usize,
+    _blink_task: Option<Task<()>>,
+}
+
+impl TextField {
+    pub fn new(
+        placeholder: impl Into<SharedString>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Self {
+        cx.observe_global::<Spelling>(|_, cx| cx.notify()).detach();
+        let focus_handle = cx.focus_handle();
+        cx.on_focus(&focus_handle, window, |this, window, cx| {
+            this.restart_blink(window, cx)
+        })
+        .detach();
+        Self {
+            focus_handle,
+            content: String::new(),
+            placeholder: placeholder.into(),
+            wrap: false,
+            newlines: false,
+            spellcheck: false,
+            on_toolbar: false,
+            document: None,
+            language: Language::EnglishUs,
+            selected_range: 0..0,
+            selection_reversed: false,
+            marked_range: None,
+            is_selecting: false,
+            goal_x: None,
+            cursor_upstream: false,
+            layout: None,
+            scroll_x: px(0.),
+            scroll_handle: None,
+            autoscroll: false,
+            content_version: 0,
+            misspelled: Vec::new(),
+            spell_key: None,
+            typing_offset: None,
+            context_menu: None,
+            revision: 0,
+            undo_stack: Vec::new(),
+            redo_stack: Vec::new(),
+            last_edit: None,
+            cursor_visible: true,
+            blink_epoch: 0,
+            _blink_task: None,
+        }
+    }
+
+    /// Shows the cursor and blinks it while the field has focus, like a native text view.
+    fn restart_blink(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.cursor_visible = true;
+        self.blink_epoch += 1;
+        let epoch = self.blink_epoch;
+        self._blink_task = Some(cx.spawn_in(window, async move |this, cx| {
+            loop {
+                cx.background_executor()
+                    .timer(Duration::from_millis(530))
+                    .await;
+                let keep_blinking = this
+                    .update_in(cx, |this, window, cx| {
+                        if this.blink_epoch != epoch || !this.focus_handle.is_focused(window) {
+                            this.cursor_visible = true;
+                            return false;
+                        }
+                        this.cursor_visible = !this.cursor_visible;
+                        cx.notify();
+                        true
+                    })
+                    .unwrap_or(false);
+                if !keep_blinking {
+                    break;
+                }
+            }
+        }));
+    }
+
+    /// For a field on the toolbar (the search): its caret, selection and placeholder in the
+    /// toolbar's colors. The text takes the color of the element around it.
+    pub fn on_toolbar(mut self) -> Self {
+        self.on_toolbar = true;
+        self
+    }
+
+    /// Soft-wraps and grows with its text; Enter still bubbles up (for a title).
+    pub fn wrapping(mut self, scroll_handle: ScrollHandle) -> Self {
+        self.wrap = true;
+        self.scroll_handle = Some(scroll_handle);
+        self
+    }
+
+    /// Soft-wraps, grows with its text, and takes line breaks (for a body).
+    pub fn multiline(self, scroll_handle: ScrollHandle) -> Self {
+        let mut this = self.wrapping(scroll_handle);
+        this.newlines = true;
+        this
+    }
+
+    /// Styles the text as Markdown and takes the formatting shortcuts (for a body).
+    pub fn markdown(mut self) -> Self {
+        self.document = Some(Rc::new(Document::parse(&self.content)));
+        self
+    }
+
+    pub fn text(&self) -> &str {
+        &self.content
+    }
+
+    /// Parses the text again after a change, in a Markdown field.
+    fn content_changed(&mut self) {
+        self.content_version += 1;
+        if self.document.is_some() {
+            self.document = Some(Rc::new(Document::parse(&self.content)));
+        }
+    }
+
+    pub fn selection(&self) -> Range<usize> {
+        self.selected_range.clone()
+    }
+
+    /// Selects `range` (kept within the text) and scrolls it into view.
+    pub fn set_selection(
+        &mut self,
+        range: Range<usize>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let clamp = |mut offset: usize| {
+            offset = offset.min(self.content.len());
+            while !self.content.is_char_boundary(offset) {
+                offset -= 1;
+            }
+            offset
+        };
+        let end = clamp(range.end);
+        self.goal_x = None;
+        self.selected_range = clamp(range.start).min(end)..end;
+        self.selection_reversed = false;
+        self.selection_changed(window, cx);
+    }
+
+    /// Puts the cursor at the start or end of the text and scrolls it into view.
+    pub fn move_cursor_to(&mut self, end: bool, window: &mut Window, cx: &mut Context<Self>) {
+        self.goal_x = None;
+        let offset = if end { self.content.len() } else { 0 };
+        self.move_to(offset, window, cx);
+    }
+
+    pub fn select_all_text(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.select_all(&SelectAll, window, cx);
+    }
+
+    pub fn spellchecked(mut self, language: Language) -> Self {
+        self.spellcheck = true;
+        self.language = language;
+        self
+    }
+
+    pub fn set_language(&mut self, language: Language, cx: &mut Context<Self>) {
+        self.language = language;
+        self.refresh_spelling(cx);
+        cx.notify();
+    }
+
+    pub fn set_text(&mut self, text: &str, cursor: usize, cx: &mut Context<Self>) {
+        self.content = text.to_owned();
+        self.selected_range = cursor..cursor;
+        self.content_changed();
+        self.typing_offset = None;
+        self.context_menu = None;
+        self.revision += 1;
+        self.undo_stack.clear();
+        self.redo_stack.clear();
+        self.refresh_spelling(cx);
+        cx.notify();
+    }
+
+    // MARK: Selection and movement
+
+    fn cursor_offset(&self) -> usize {
+        if self.selection_reversed {
+            self.selected_range.start
+        } else {
+            self.selected_range.end
+        }
+    }
+
+    fn move_to(&mut self, offset: usize, window: &mut Window, cx: &mut Context<Self>) {
+        self.selected_range = offset..offset;
+        self.selection_reversed = false;
+        self.selection_changed(window, cx);
+    }
+
+    /// Moves the cursor to a place found from a position on screen (see `cursor_upstream`).
+    fn move_to_place(
+        &mut self,
+        (offset, upstream): (usize, bool),
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.move_to(offset, window, cx);
+        self.cursor_upstream = upstream;
+    }
+
+    fn select_to_place(
+        &mut self,
+        (offset, upstream): (usize, bool),
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.select_to(offset, window, cx);
+        self.cursor_upstream = upstream;
+    }
+
+    /// Where the cursor shows, relative to the text origin.
+    fn cursor_position(&self, layout: &FieldLayout) -> Point<Pixels> {
+        layout.position(self.cursor_offset(), self.cursor_upstream)
+    }
+
+    fn select_to(&mut self, offset: usize, window: &mut Window, cx: &mut Context<Self>) {
+        if self.selection_reversed {
+            self.selected_range.start = offset
+        } else {
+            self.selected_range.end = offset
+        };
+        if self.selected_range.end < self.selected_range.start {
+            self.selection_reversed = !self.selection_reversed;
+            self.selected_range = self.selected_range.end..self.selected_range.start;
+        }
+        self.selection_changed(window, cx);
+    }
+
+    fn selection_changed(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.cursor_upstream = false;
+        self.last_edit = None;
+        // A menu belongs to the word it opened on; moving away closes it.
+        self.context_menu = None;
+        self.revision += 1;
+        if self.typing_offset != Some(self.cursor_offset()) || !self.selected_range.is_empty() {
+            self.typing_offset = None;
+        }
+        self.autoscroll = true;
+        self.restart_blink(window, cx);
+        self.refresh_spelling(cx);
+        window.notify_text_selection_changed(&self.focus_handle);
+        cx.notify();
+    }
+
+    fn previous_boundary(&self, offset: usize) -> usize {
+        self.content
+            .grapheme_indices(true)
+            .rev()
+            .find_map(|(index, _)| (index < offset).then_some(index))
+            .unwrap_or(0)
+    }
+
+    fn next_boundary(&self, offset: usize) -> usize {
+        self.content
+            .grapheme_indices(true)
+            .find_map(|(index, _)| (index > offset).then_some(index))
+            .unwrap_or(self.content.len())
+    }
+
+    fn previous_word_start(&self, offset: usize) -> usize {
+        self.content[..offset]
+            .unicode_word_indices()
+            .next_back()
+            .map_or(0, |(index, _)| index)
+    }
+
+    fn next_word_end(&self, offset: usize) -> usize {
+        self.content[offset..]
+            .unicode_word_indices()
+            .next()
+            .map_or(self.content.len(), |(index, word)| {
+                offset + index + word.len()
+            })
+    }
+
+    fn word_range_at(&self, offset: usize) -> Range<usize> {
+        self.content
+            .split_word_bound_indices()
+            .map(|(start, segment)| start..start + segment.len())
+            .find(|range| range.start <= offset && offset < range.end)
+            .unwrap_or(offset..offset)
+    }
+
+    /// Start or end of the visual (wrapped) row the cursor is on.
+    fn row_boundary(&self, end: bool) -> (usize, bool) {
+        let Some(layout) = &self.layout else {
+            return (if end { self.content.len() } else { 0 }, false);
+        };
+        let position = self.cursor_position(layout);
+        // Far left: before a heading's marker too, which hangs left of the text.
+        let x = if end { px(1_000_000.) } else { px(-1_000_000.) };
+        let row_height = layout.row_height_at(self.cursor_offset());
+        layout.place_for_position(point(x, position.y + row_height / 2.))
+    }
+
+    /// Where ↑ (`rows` -1) or ↓ (1) goes: the row above or below, as close to the x the cursor
+    /// started from as it gets.
+    fn vertical_target(&mut self, rows: f32) -> (usize, bool) {
+        let Some(layout) = &self.layout else {
+            return (self.cursor_offset(), self.cursor_upstream);
+        };
+        let position = self.cursor_position(layout);
+        // Just past the edge of the row: rows differ in height (headings are taller).
+        let y = if rows < 0. {
+            position.y - px(1.)
+        } else {
+            position.y + layout.row_height_at(self.cursor_offset()) + px(1.)
+        };
+        if y < px(0.) {
+            (0, false)
+        } else if y >= layout.total_height {
+            (self.content.len(), false)
+        } else {
+            let x = *self.goal_x.get_or_insert(position.x);
+            layout.place_for_position(point(x, y))
+        }
+    }
+
+    fn left(&mut self, _: &Left, window: &mut Window, cx: &mut Context<Self>) {
+        self.goal_x = None;
+        let target = if self.selected_range.is_empty() {
+            self.previous_boundary(self.cursor_offset())
+        } else {
+            self.selected_range.start
+        };
+        self.move_to(target, window, cx)
+    }
+
+    fn right(&mut self, _: &Right, window: &mut Window, cx: &mut Context<Self>) {
+        self.goal_x = None;
+        let target = if self.selected_range.is_empty() {
+            self.next_boundary(self.selected_range.end)
+        } else {
+            self.selected_range.end
+        };
+        self.move_to(target, window, cx)
+    }
+
+    fn on_first_row(&self) -> bool {
+        self.layout
+            .as_ref()
+            .is_none_or(|layout| self.cursor_position(layout).y < px(1.))
+    }
+
+    fn on_last_row(&self) -> bool {
+        self.layout.as_ref().is_none_or(|layout| {
+            self.cursor_position(layout).y + layout.row_height_at(self.cursor_offset())
+                >= layout.total_height - px(1.)
+        })
+    }
+
+    fn up(&mut self, _: &Up, window: &mut Window, cx: &mut Context<Self>) {
+        if self.on_first_row() {
+            cx.emit(TextFieldEvent::ExitUp);
+        }
+        let target = self.vertical_target(-1.);
+        let goal = self.goal_x;
+        self.move_to_place(target, window, cx);
+        self.goal_x = goal;
+    }
+
+    fn down(&mut self, _: &Down, window: &mut Window, cx: &mut Context<Self>) {
+        if self.on_last_row() {
+            cx.emit(TextFieldEvent::ExitDown);
+        }
+        let target = self.vertical_target(1.);
+        let goal = self.goal_x;
+        self.move_to_place(target, window, cx);
+        self.goal_x = goal;
+    }
+
+    fn select_left(&mut self, _: &SelectLeft, window: &mut Window, cx: &mut Context<Self>) {
+        self.goal_x = None;
+        self.select_to(self.previous_boundary(self.cursor_offset()), window, cx);
+    }
+
+    fn select_right(&mut self, _: &SelectRight, window: &mut Window, cx: &mut Context<Self>) {
+        self.goal_x = None;
+        self.select_to(self.next_boundary(self.cursor_offset()), window, cx);
+    }
+
+    fn select_up(&mut self, _: &SelectUp, window: &mut Window, cx: &mut Context<Self>) {
+        let target = self.vertical_target(-1.);
+        let goal = self.goal_x;
+        self.select_to_place(target, window, cx);
+        self.goal_x = goal;
+    }
+
+    fn select_down(&mut self, _: &SelectDown, window: &mut Window, cx: &mut Context<Self>) {
+        let target = self.vertical_target(1.);
+        let goal = self.goal_x;
+        self.select_to_place(target, window, cx);
+        self.goal_x = goal;
+    }
+
+    fn word_left(&mut self, _: &WordLeft, window: &mut Window, cx: &mut Context<Self>) {
+        self.goal_x = None;
+        self.move_to(self.previous_word_start(self.cursor_offset()), window, cx);
+    }
+
+    fn word_right(&mut self, _: &WordRight, window: &mut Window, cx: &mut Context<Self>) {
+        self.goal_x = None;
+        self.move_to(self.next_word_end(self.cursor_offset()), window, cx);
+    }
+
+    fn select_word_left(
+        &mut self,
+        _: &SelectWordLeft,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.goal_x = None;
+        self.select_to(self.previous_word_start(self.cursor_offset()), window, cx);
+    }
+
+    fn select_word_right(
+        &mut self,
+        _: &SelectWordRight,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.goal_x = None;
+        self.select_to(self.next_word_end(self.cursor_offset()), window, cx);
+    }
+
+    fn line_start(&mut self, _: &LineStart, window: &mut Window, cx: &mut Context<Self>) {
+        self.goal_x = None;
+        self.move_to_place(self.row_boundary(false), window, cx);
+    }
+
+    fn line_end(&mut self, _: &LineEnd, window: &mut Window, cx: &mut Context<Self>) {
+        self.goal_x = None;
+        self.move_to_place(self.row_boundary(true), window, cx);
+    }
+
+    fn select_line_start(
+        &mut self,
+        _: &SelectLineStart,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.goal_x = None;
+        self.select_to_place(self.row_boundary(false), window, cx);
+    }
+
+    fn select_line_end(&mut self, _: &SelectLineEnd, window: &mut Window, cx: &mut Context<Self>) {
+        self.goal_x = None;
+        self.select_to_place(self.row_boundary(true), window, cx);
+    }
+
+    /// ⌃A: the start of the paragraph, or of the one before if already there.
+    fn paragraph_start(&mut self, _: &ParagraphStart, window: &mut Window, cx: &mut Context<Self>) {
+        self.goal_x = None;
+        self.move_to(
+            previous_paragraph_start(&self.content, self.cursor_offset()),
+            window,
+            cx,
+        );
+    }
+
+    /// ⌃E: the end of the paragraph, or of the one after if already there.
+    fn paragraph_end(&mut self, _: &ParagraphEnd, window: &mut Window, cx: &mut Context<Self>) {
+        self.goal_x = None;
+        self.move_to(
+            next_paragraph_end(&self.content, self.cursor_offset()),
+            window,
+            cx,
+        );
+    }
+
+    fn doc_start(&mut self, _: &DocStart, window: &mut Window, cx: &mut Context<Self>) {
+        self.goal_x = None;
+        self.move_to(0, window, cx);
+    }
+
+    fn doc_end(&mut self, _: &DocEnd, window: &mut Window, cx: &mut Context<Self>) {
+        self.goal_x = None;
+        self.move_to(self.content.len(), window, cx);
+    }
+
+    fn select_doc_start(
+        &mut self,
+        _: &SelectDocStart,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.select_to(0, window, cx);
+    }
+
+    fn select_doc_end(&mut self, _: &SelectDocEnd, window: &mut Window, cx: &mut Context<Self>) {
+        self.select_to(self.content.len(), window, cx);
+    }
+
+    fn select_all(&mut self, _: &SelectAll, window: &mut Window, cx: &mut Context<Self>) {
+        self.move_to(0, window, cx);
+        self.select_to(self.content.len(), window, cx)
+    }
+
+    // MARK: Editing
+
+    /// Every edit goes through here: undo bookkeeping, spelling state, notifications.
+    fn edit(
+        &mut self,
+        range: Range<usize>,
+        new_text: &str,
+        kind: EditKind,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let new_text = if self.newlines {
+            new_text.to_owned()
+        } else {
+            new_text.replace(['\n', '\r'], " ")
+        };
+        if kind == EditKind::Other || self.last_edit != Some(kind) {
+            self.push_undo();
+        }
+        self.last_edit = Some(kind);
+        self.redo_stack.clear();
+
+        self.content.replace_range(range.clone(), &new_text);
+        let cursor = range.start + new_text.len();
+        self.selected_range = cursor..cursor;
+        self.selection_reversed = false;
+        self.marked_range = None;
+        self.goal_x = None;
+        self.cursor_upstream = false;
+        self.content_changed();
+        self.typing_offset = (kind == EditKind::Typing
+            && new_text.chars().last().is_some_and(char::is_alphanumeric))
+        .then_some(cursor);
+        self.context_menu = None;
+        self.revision += 1;
+        self.autoscroll = true;
+        self.restart_blink(window, cx);
+        self.refresh_spelling(cx);
+        window.notify_text_input_changed(&self.focus_handle);
+        cx.emit(TextFieldEvent::Changed);
+        cx.notify();
+    }
+
+    fn push_undo(&mut self) {
+        self.undo_stack.push(Snapshot {
+            content: self.content.clone(),
+            selection: self.selected_range.clone(),
+        });
+        if self.undo_stack.len() > 500 {
+            self.undo_stack.remove(0);
+        }
+    }
+
+    fn restore(&mut self, snapshot: Snapshot, window: &mut Window, cx: &mut Context<Self>) {
+        self.content = snapshot.content;
+        self.selected_range = snapshot.selection;
+        self.selection_reversed = false;
+        self.marked_range = None;
+        self.cursor_upstream = false;
+        self.content_changed();
+        self.typing_offset = None;
+        self.last_edit = None;
+        self.context_menu = None;
+        self.revision += 1;
+        self.autoscroll = true;
+        self.refresh_spelling(cx);
+        window.notify_text_input_changed(&self.focus_handle);
+        cx.emit(TextFieldEvent::Changed);
+        cx.notify();
+    }
+
+    fn undo(&mut self, _: &Undo, window: &mut Window, cx: &mut Context<Self>) {
+        if let Some(snapshot) = self.undo_stack.pop() {
+            self.redo_stack.push(Snapshot {
+                content: self.content.clone(),
+                selection: self.selected_range.clone(),
+            });
+            self.restore(snapshot, window, cx);
+        }
+    }
+
+    fn redo(&mut self, _: &Redo, window: &mut Window, cx: &mut Context<Self>) {
+        if let Some(snapshot) = self.redo_stack.pop() {
+            self.undo_stack.push(Snapshot {
+                content: self.content.clone(),
+                selection: self.selected_range.clone(),
+            });
+            self.restore(snapshot, window, cx);
+        }
+    }
+
+    fn delete_selection_or(&mut self, target: usize, window: &mut Window, cx: &mut Context<Self>) {
+        let range = if self.selected_range.is_empty() {
+            let cursor = self.cursor_offset();
+            cursor.min(target)..cursor.max(target)
+        } else {
+            self.selected_range.clone()
+        };
+        if range.is_empty() {
+            return;
+        }
+        self.edit(range, "", EditKind::Deleting, window, cx);
+    }
+
+    fn backspace(&mut self, _: &Backspace, window: &mut Window, cx: &mut Context<Self>) {
+        if let Some(document) = &self.document
+            && let Some(edit) = markdown::backspace_list_marker(document, &self.selected_range)
+        {
+            return self.apply_edit(edit, window, cx);
+        }
+        self.delete_selection_or(self.previous_boundary(self.cursor_offset()), window, cx)
+    }
+
+    fn delete(&mut self, _: &Delete, window: &mut Window, cx: &mut Context<Self>) {
+        self.delete_selection_or(self.next_boundary(self.cursor_offset()), window, cx)
+    }
+
+    fn delete_word_left(
+        &mut self,
+        _: &DeleteWordLeft,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.delete_selection_or(self.previous_word_start(self.cursor_offset()), window, cx)
+    }
+
+    fn delete_to_line_start(
+        &mut self,
+        _: &DeleteToLineStart,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.delete_selection_or(self.row_boundary(false).0, window, cx)
+    }
+
+    fn delete_to_paragraph_start(
+        &mut self,
+        _: &DeleteToParagraphStart,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let cursor = self.cursor_offset();
+        self.delete_selection_or(paragraph_start(&self.content, cursor), window, cx)
+    }
+
+    fn delete_to_paragraph_end(
+        &mut self,
+        _: &DeleteToParagraphEnd,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let cursor = self.cursor_offset();
+        let mut end = paragraph_end(&self.content, cursor);
+        // At the end of a paragraph, ⌃K joins it with the next one (as in Emacs and macOS).
+        if end == cursor && self.content[cursor..].starts_with('\n') {
+            end = cursor + 1;
+        }
+        self.delete_selection_or(end, window, cx)
+    }
+
+    fn newline(&mut self, _: &Newline, window: &mut Window, cx: &mut Context<Self>) {
+        if let Some(document) = &self.document
+            && let Some(edit) =
+                markdown::newline_in_list(&self.content, document, &self.selected_range)
+        {
+            return self.apply_edit(edit, window, cx);
+        }
+        self.edit(
+            self.selected_range.clone(),
+            "\n",
+            EditKind::Other,
+            window,
+            cx,
+        );
+    }
+
+    fn paste(&mut self, _: &Paste, window: &mut Window, cx: &mut Context<Self>) {
+        if let Some(text) = cx.read_from_clipboard().and_then(|item| item.text()) {
+            self.edit(
+                self.selected_range.clone(),
+                &text,
+                EditKind::Other,
+                window,
+                cx,
+            );
+        }
+    }
+
+    fn copy(&mut self, _: &Copy, _: &mut Window, cx: &mut Context<Self>) {
+        if !self.selected_range.is_empty() {
+            cx.write_to_clipboard(ClipboardItem::new_string(
+                self.content[self.selected_range.clone()].to_string(),
+            ));
+        }
+    }
+
+    fn cut(&mut self, _: &Cut, window: &mut Window, cx: &mut Context<Self>) {
+        if !self.selected_range.is_empty() {
+            cx.write_to_clipboard(ClipboardItem::new_string(
+                self.content[self.selected_range.clone()].to_string(),
+            ));
+            self.edit(self.selected_range.clone(), "", EditKind::Other, window, cx)
+        }
+    }
+
+    // MARK: Formatting
+
+    /// Makes a Markdown edit (one step to undo) and selects what it says.
+    fn apply_edit(&mut self, edit: markdown::Edit, window: &mut Window, cx: &mut Context<Self>) {
+        if edit.range.is_empty() && edit.text.is_empty() {
+            return self.set_selection(edit.selection, window, cx);
+        }
+        self.edit(edit.range, &edit.text, EditKind::Other, window, cx);
+        self.selected_range = edit.selection;
+        window.notify_text_selection_changed(&self.focus_handle);
+    }
+
+    fn toggle_format(&mut self, format: Format, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(document) = &self.document else {
+            return cx.propagate();
+        };
+        let edit =
+            markdown::toggle_format(&self.content, document, self.selected_range.clone(), format);
+        self.apply_edit(edit, window, cx);
+    }
+
+    fn toggle_bold(&mut self, _: &ToggleBold, window: &mut Window, cx: &mut Context<Self>) {
+        self.toggle_format(Format::Bold, window, cx);
+    }
+
+    fn toggle_italic(&mut self, _: &ToggleItalic, window: &mut Window, cx: &mut Context<Self>) {
+        self.toggle_format(Format::Italic, window, cx);
+    }
+
+    fn toggle_code(&mut self, _: &ToggleCode, window: &mut Window, cx: &mut Context<Self>) {
+        self.toggle_format(Format::Code, window, cx);
+    }
+
+    fn toggle_strikethrough(
+        &mut self,
+        _: &ToggleStrikethrough,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.toggle_format(Format::Strikethrough, window, cx);
+    }
+
+    /// ⌘⌥1–3 and ⌘⌥0, ⌘⇧7 and ⌘⇧8, in a Markdown field.
+    fn format_lines(&mut self, key: FormatKey, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(document) = &self.document else {
+            return;
+        };
+        let selection = self.selected_range.clone();
+        let edit = match key {
+            FormatKey::Heading(level) => {
+                markdown::toggle_heading(&self.content, document, selection, level)
+            }
+            FormatKey::List { numbered } => {
+                markdown::toggle_list(&self.content, document, selection, numbered)
+            }
+        };
+        self.apply_edit(edit, window, cx);
+    }
+
+    // MARK: Mouse
+
+    /// The place in the text under the mouse (see `cursor_upstream`).
+    fn place_for_mouse_position(&self, position: Point<Pixels>) -> (usize, bool) {
+        match &self.layout {
+            Some(layout) => layout.place_for_position(position - layout.text_origin),
+            None => (0, false),
+        }
+    }
+
+    fn on_mouse_down(
+        &mut self,
+        event: &MouseDownEvent,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        // The click is the field's: containers (the editor's margins, the draggable toolbar)
+        // shouldn't act on it too.
+        window.focus(&self.focus_handle, cx);
+        cx.stop_propagation();
+        self.context_menu = None;
+        self.goal_x = None;
+        let place = self.place_for_mouse_position(event.position);
+        let offset = place.0;
+        match event.click_count {
+            2 => {
+                let word = self.word_range_at(offset);
+                self.move_to(word.start, window, cx);
+                self.select_to(word.end, window, cx);
+            }
+            3 => {
+                let start = self.content[..offset].rfind('\n').map_or(0, |i| i + 1);
+                let end = self.content[offset..]
+                    .find('\n')
+                    .map_or(self.content.len(), |i| offset + i);
+                self.move_to(start, window, cx);
+                self.select_to(end, window, cx);
+            }
+            _ => {
+                self.is_selecting = true;
+                if event.modifiers.shift {
+                    self.select_to_place(place, window, cx);
+                } else {
+                    self.move_to_place(place, window, cx)
+                }
+            }
+        }
+    }
+
+    fn on_mouse_up(&mut self, _: &MouseUpEvent, _: &mut Window, _: &mut Context<Self>) {
+        self.is_selecting = false;
+    }
+
+    fn on_mouse_move(
+        &mut self,
+        event: &MouseMoveEvent,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if self.is_selecting {
+            self.select_to_place(self.place_for_mouse_position(event.position), window, cx);
+        }
+    }
+
+    // MARK: Spelling
+
+    /// Re-checks the text if anything it depends on changed. Runs right after every edit (so the
+    /// ranges never go stale) and on render (dictionaries loaded, a word was learned elsewhere).
+    fn refresh_spelling(&mut self, cx: &mut Context<Self>) {
+        if !self.spellcheck {
+            return;
+        }
+        let Some(spelling) = cx.try_global::<Spelling>() else {
+            return;
+        };
+        let key = SpellKey {
+            content_version: self.content_version,
+            language: self.language,
+            spelling_generation: spelling.generation(),
+            typing_offset: self.typing_offset,
+        };
+        if self.spell_key.as_ref() == Some(&key) {
+            return;
+        }
+        self.misspelled = self.find_misspellings(spelling, true);
+        self.spell_key = Some(key);
+    }
+
+    /// The misspelled words; with `skip_typing`, not the word being typed.
+    fn find_misspellings(&self, spelling: &Spelling, skip_typing: bool) -> Vec<Range<usize>> {
+        let being_typed = self
+            .typing_offset
+            .filter(|_| skip_typing && self.selected_range.is_empty());
+        words_to_check(&self.content)
+            .into_iter()
+            .filter(|range| {
+                let word = &self.content[range.clone()];
+                let in_code = self
+                    .document
+                    .as_ref()
+                    .is_some_and(|document| document.is_code(range));
+                Some(range.end) != being_typed
+                    && !in_code
+                    && !spelling.is_correct(self.language, word)
+            })
+            .collect()
+    }
+
+    /// Every misspelled word, including the one being typed: what ⌘S goes through.
+    pub fn misspellings(&self, cx: &App) -> Vec<Range<usize>> {
+        match cx.try_global::<Spelling>() {
+            Some(spelling) if self.spellcheck => self.find_misspellings(spelling, false),
+            _ => Vec::new(),
+        }
+    }
+
+    pub fn revision(&self) -> usize {
+        self.revision
+    }
+
+    /// Selects a misspelled word and opens its menu underneath it (⌘S).
+    pub fn open_spelling_menu(
+        &mut self,
+        range: Range<usize>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.goal_x = None;
+        self.move_to(range.start, window, cx);
+        self.select_to(range.end, window, cx);
+        self.context_menu = Some(self.spelling_menu(MenuAnchor::Text(range.start), range, cx));
+        cx.notify();
+    }
+
+    /// A short message under the cursor, closed by the next key or click.
+    pub fn show_notice(&mut self, notice: &'static str, cx: &mut Context<Self>) {
+        self.context_menu = Some(ContextMenu {
+            anchor: MenuAnchor::Text(self.cursor_offset()),
+            misspelling: None,
+            notice: Some(notice),
+            _suggestions_task: None,
+        });
+        cx.notify();
+    }
+
+    pub fn close_menu(&mut self, cx: &mut Context<Self>) {
+        if self.context_menu.take().is_some() {
+            cx.notify();
+        }
+    }
+
+    /// A menu for the misspelled word at `range`; its suggestions arrive in the background.
+    fn spelling_menu(
+        &self,
+        anchor: MenuAnchor,
+        range: Range<usize>,
+        cx: &mut Context<Self>,
+    ) -> ContextMenu {
+        let word = self
+            .content
+            .get(range.clone())
+            .unwrap_or_default()
+            .to_string();
+        let suggestions = Spelling::suggest(cx, self.language, word.clone());
+        let task = cx.spawn({
+            let word = word.clone();
+            async move |this, cx| {
+                let suggestions = suggestions.await;
+                this.update(cx, |this, cx| {
+                    if let Some(misspelling) = this
+                        .context_menu
+                        .as_mut()
+                        .and_then(|menu| menu.misspelling.as_mut())
+                        .filter(|misspelling| misspelling.word == word)
+                    {
+                        misspelling.suggestions = Some(suggestions);
+                        cx.notify();
+                    }
+                })
+                .ok();
+            }
+        });
+        ContextMenu {
+            anchor,
+            misspelling: Some(Misspelling {
+                range,
+                word,
+                suggestions: None,
+            }),
+            notice: None,
+            _suggestions_task: Some(task),
+        }
+    }
+
+    fn on_right_mouse_down(
+        &mut self,
+        event: &MouseDownEvent,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        window.focus(&self.focus_handle, cx);
+        let offset = self.place_for_mouse_position(event.position).0;
+        let misspelled = self
+            .misspelled
+            .iter()
+            .find(|range| range.start <= offset && offset <= range.end)
+            .cloned();
+
+        let anchor = MenuAnchor::Mouse(event.position);
+        let menu = if let Some(range) = misspelled {
+            self.move_to(range.start, window, cx);
+            self.select_to(range.end, window, cx);
+            self.spelling_menu(anchor, range, cx)
+        } else {
+            if !(self.selected_range.start <= offset && offset <= self.selected_range.end) {
+                self.move_to(offset, window, cx);
+            }
+            ContextMenu {
+                anchor,
+                misspelling: None,
+                notice: None,
+                _suggestions_task: None,
+            }
+        };
+        self.context_menu = Some(menu);
+        cx.notify();
+    }
+
+    /// While a spelling menu is open, some keys pick from it instead of typing: 1–9 on the number
+    /// row a suggestion, L learns the word and I ignores it. (Not key bindings: they'd only match
+    /// the digit characters, which the number row doesn't type on layouts like Slovak.)
+    ///
+    /// In a Markdown field, the formatting shortcuts on the number row are read here too, for the
+    /// same reason.
+    fn on_key_down(&mut self, event: &KeyDownEvent, window: &mut Window, cx: &mut Context<Self>) {
+        let key_equivalents: Vec<(char, char)> = cx
+            .keyboard_mapper()
+            .get_key_equivalents()
+            .into_iter()
+            .flatten()
+            .map(|(&us, &local)| (us, local))
+            .collect();
+        if self.document.is_some()
+            && let Some(key) = format_key(&event.keystroke, key_equivalents.iter().copied())
+        {
+            cx.stop_propagation();
+            return self.format_lines(key, window, cx);
+        }
+        if !self
+            .context_menu
+            .as_ref()
+            .is_some_and(|menu| menu.misspelling.is_some())
+        {
+            return;
+        }
+        let Some(key) = menu_key(&event.keystroke, key_equivalents) else {
+            return;
+        };
+        cx.stop_propagation();
+        match key {
+            MenuKey::Learn => self.learn_misspelling(cx),
+            MenuKey::Ignore => self.ignore_misspelling(cx),
+            // The whole number row belongs to the menu, but there's no suggestion on 0.
+            MenuKey::Digit(0) => {}
+            MenuKey::Digit(digit) => self.apply_suggestion(digit - 1, window, cx),
+        }
+    }
+
+    fn apply_suggestion(&mut self, index: usize, window: &mut Window, cx: &mut Context<Self>) {
+        // A number with no suggestion (or pressed before they've arrived) does nothing.
+        let Some(replacement) = self
+            .context_menu
+            .as_ref()
+            .and_then(|menu| menu.misspelling.as_ref()?.suggestions.as_ref()?.get(index))
+            .cloned()
+        else {
+            return;
+        };
+        let Some(menu) = self.context_menu.take() else {
+            return;
+        };
+        let Some(misspelling) = menu.misspelling else {
+            return;
+        };
+        // The text may have changed while the menu was open.
+        if self.content.get(misspelling.range.clone()) == Some(misspelling.word.as_str()) {
+            self.edit(
+                misspelling.range.clone(),
+                &replacement,
+                EditKind::Other,
+                window,
+                cx,
+            );
+            resolved(menu.anchor, misspelling.range, replacement.len(), cx);
+        }
+        cx.notify();
+    }
+
+    /// Ignore Spelling: the word isn't marked in any message, whatever its language.
+    fn ignore_misspelling(&mut self, cx: &mut Context<Self>) {
+        self.add_misspelling_to(WordList::Ignored, cx);
+    }
+
+    /// Learn Spelling: the word is correct in every message in this language.
+    fn learn_misspelling(&mut self, cx: &mut Context<Self>) {
+        self.add_misspelling_to(WordList::Learned(self.language), cx);
+    }
+
+    fn add_misspelling_to(&mut self, list: WordList, cx: &mut Context<Self>) {
+        if let Some(menu) = self.context_menu.take()
+            && let Some(misspelling) = menu.misspelling
+        {
+            Spelling::add(cx, list, misspelling.word);
+            let len = misspelling.range.len();
+            resolved(menu.anchor, misspelling.range, len, cx);
+        }
+        self.refresh_spelling(cx);
+        cx.notify();
+    }
+
+    fn dismiss_menu(&mut self, _: &DismissMenu, _: &mut Window, cx: &mut Context<Self>) {
+        if self.context_menu.take().is_some() {
+            cx.notify();
+        } else {
+            cx.propagate();
+        }
+    }
+
+    fn render_context_menu(&self, cx: &mut Context<Self>) -> Option<impl IntoElement + use<>> {
+        let menu = self.context_menu.as_ref()?;
+        let position = match menu.anchor {
+            MenuAnchor::Mouse(position) => position,
+            MenuAnchor::Text(offset) => {
+                let layout = self.layout.as_ref()?;
+                layout.text_origin
+                    + layout.position_for_offset(offset)
+                    + point(px(-10.), layout.row_height_at(offset))
+            }
+        };
+        let mut items: Vec<AnyElement> = Vec::new();
+        let colors = MenuColors::new(cx);
+        if let Some(notice) = menu.notice {
+            items.push(menu_label(notice, false, &colors));
+        }
+
+        // With a misspelling, every row has a column for its key (1–9, I, L) so the labels line up.
+        let numbered = menu.misspelling.is_some();
+        if let Some(misspelling) = &menu.misspelling {
+            match &misspelling.suggestions {
+                None => items.push(menu_label("Looking for suggestions…", true, &colors)),
+                Some(suggestions) if suggestions.is_empty() => {
+                    items.push(menu_label("No Guesses Found", true, &colors))
+                }
+                Some(suggestions) => {
+                    for (index, suggestion) in suggestions.iter().take(MAX_SUGGESTIONS).enumerate()
+                    {
+                        items.push(
+                            menu_item(
+                                ("suggestion", index),
+                                Some(DIGITS[index + 1]),
+                                suggestion.clone(),
+                                true,
+                                &colors,
+                            )
+                            .font_weight(gpui::FontWeight::SEMIBOLD)
+                            .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| {
+                                this.apply_suggestion(index, window, cx)
+                            }))
+                            .into_any_element(),
+                        );
+                    }
+                }
+            }
+            items.push(menu_separator(&colors));
+            items.push(
+                menu_item("ignore", Some("I"), "Ignore Spelling", true, &colors)
+                    .on_click(
+                        cx.listener(|this, _: &ClickEvent, _, cx| this.ignore_misspelling(cx)),
+                    )
+                    .into_any_element(),
+            );
+            items.push(
+                menu_item("learn", Some("L"), "Learn Spelling", true, &colors)
+                    .on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.learn_misspelling(cx)))
+                    .into_any_element(),
+            );
+        }
+
+        if let MenuAnchor::Mouse(_) = menu.anchor {
+            if numbered {
+                items.push(menu_separator(&colors));
+            }
+            let key = numbered.then_some("");
+            let has_selection = !self.selected_range.is_empty();
+            let close_and = |action: fn(&mut Self, &mut Window, &mut Context<Self>)| {
+                cx.listener(move |this: &mut Self, _: &ClickEvent, window, cx| {
+                    this.context_menu = None;
+                    action(this, window, cx);
+                })
+            };
+            items.push(
+                menu_item("cut", key, "Cut", has_selection, &colors)
+                    .when(has_selection, |item| {
+                        item.on_click(close_and(|this, window, cx| this.cut(&Cut, window, cx)))
+                    })
+                    .into_any_element(),
+            );
+            items.push(
+                menu_item("copy", key, "Copy", has_selection, &colors)
+                    .when(has_selection, |item| {
+                        item.on_click(close_and(|this, window, cx| this.copy(&Copy, window, cx)))
+                    })
+                    .into_any_element(),
+            );
+            items.push(
+                menu_item("paste", key, "Paste", true, &colors)
+                    .on_click(close_and(|this, window, cx| this.paste(&Paste, window, cx)))
+                    .into_any_element(),
+            );
+        }
+
+        Some(
+            deferred(
+                anchored()
+                    .position(position)
+                    .snap_to_window_with_margin(px(8.))
+                    .child(
+                        theme::menu_panel(cx)
+                            .min_w(px(if menu.notice.is_some() { 0. } else { 220. }))
+                            .on_mouse_down_out(cx.listener(|this, _, _, cx| {
+                                this.context_menu = None;
+                                cx.notify();
+                            }))
+                            .children(items),
+                    ),
+            )
+            .priority(1),
+        )
+    }
+}
+
+const DIGITS: [&str; 10] = ["0", "1", "2", "3", "4", "5", "6", "7", "8", "9"];
+
+#[derive(Clone, Copy)]
+struct MenuColors {
+    text: Hsla,
+    disabled: Hsla,
+    accent: Hsla,
+    accent_text: Hsla,
+    separator: Hsla,
+}
+
+impl MenuColors {
+    fn new(cx: &App) -> Self {
+        let theme = theme(cx);
+        Self {
+            text: theme.text,
+            disabled: theme.disabled,
+            accent: theme.accent,
+            accent_text: theme.accent_text,
+            separator: theme.separator,
+        }
+    }
+}
+
+/// Width of the column on the left of a spelling menu that shows each row's key.
+const KEY_COLUMN: f32 = 18.;
+
+/// A menu row. `key` adds the key column: the key that picks the row, or `Some("")` for none.
+fn menu_item(
+    id: impl Into<ElementId>,
+    key: Option<&'static str>,
+    label: impl Into<SharedString>,
+    enabled: bool,
+    colors: &MenuColors,
+) -> gpui::Stateful<gpui::Div> {
+    let colors = *colors;
+    div()
+        .id(id)
+        .group("menu-item")
+        .flex()
+        .px_2()
+        .py(px(3.))
+        .rounded(px(5.))
+        .text_color(if enabled {
+            colors.text
+        } else {
+            colors.disabled
+        })
+        .when(enabled, |item| {
+            item.cursor_pointer()
+                .hover(move |style| style.bg(colors.accent).text_color(colors.accent_text))
+        })
+        .children(key.map(|key| {
+            div()
+                .w(px(KEY_COLUMN))
+                .flex_none()
+                .font_weight(gpui::FontWeight::NORMAL)
+                .text_color(colors.disabled)
+                .group_hover("menu-item", move |style| {
+                    style.text_color(colors.accent_text.opacity(0.75))
+                })
+                .child(key)
+        }))
+        .child(label.into())
+}
+
+fn menu_label(label: &'static str, indented: bool, colors: &MenuColors) -> AnyElement {
+    div()
+        .px_2()
+        .py(px(3.))
+        .when(indented, |label| label.pl(px(8. + KEY_COLUMN)))
+        .text_color(colors.disabled)
+        .child(label)
+        .into_any_element()
+}
+
+fn menu_separator(colors: &MenuColors) -> AnyElement {
+    div()
+        .my_1()
+        .mx_2()
+        .h(px(1.))
+        .bg(colors.separator)
+        .into_any_element()
+}
+
+// MARK: Platform text input (typing, IME, dictation, accent menu)
+
+impl TextField {
+    fn offset_from_utf16(&self, offset: usize) -> usize {
+        let mut utf8_offset = 0;
+        let mut utf16_count = 0;
+        for ch in self.content.chars() {
+            if utf16_count >= offset {
+                break;
+            }
+            utf16_count += ch.len_utf16();
+            utf8_offset += ch.len_utf8();
+        }
+        utf8_offset
+    }
+
+    fn offset_to_utf16(&self, offset: usize) -> usize {
+        self.content[..offset.min(self.content.len())]
+            .encode_utf16()
+            .count()
+    }
+
+    fn range_to_utf16(&self, range: &Range<usize>) -> Range<usize> {
+        self.offset_to_utf16(range.start)..self.offset_to_utf16(range.end)
+    }
+
+    fn range_from_utf16(&self, range_utf16: &Range<usize>) -> Range<usize> {
+        self.offset_from_utf16(range_utf16.start)..self.offset_from_utf16(range_utf16.end)
+    }
+}
+
+impl EntityInputHandler for TextField {
+    fn text_for_range(
+        &mut self,
+        range_utf16: Range<usize>,
+        actual_range: &mut Option<Range<usize>>,
+        _: &mut Window,
+        _: &mut Context<Self>,
+    ) -> Option<String> {
+        let range = self.range_from_utf16(&range_utf16);
+        actual_range.replace(self.range_to_utf16(&range));
+        Some(self.content[range].to_string())
+    }
+
+    fn selected_text_range(
+        &mut self,
+        _ignore_disabled_input: bool,
+        _: &mut Window,
+        _: &mut Context<Self>,
+    ) -> Option<UTF16Selection> {
+        Some(UTF16Selection {
+            range: self.range_to_utf16(&self.selected_range),
+            reversed: self.selection_reversed,
+        })
+    }
+
+    fn set_selected_text_range(
+        &mut self,
+        range_utf16: Range<usize>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.selected_range = self.range_from_utf16(&range_utf16);
+        self.selection_reversed = false;
+        self.selection_changed(window, cx);
+    }
+
+    fn text_length_utf16(&mut self, _: &mut Window, _: &mut Context<Self>) -> Option<usize> {
+        Some(self.content.encode_utf16().count())
+    }
+
+    fn marked_text_range(&self, _: &mut Window, _: &mut Context<Self>) -> Option<Range<usize>> {
+        self.marked_range
+            .as_ref()
+            .map(|range| self.range_to_utf16(range))
+    }
+
+    fn unmark_text(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.marked_range = None;
+        window.notify_text_input_changed(&self.focus_handle);
+        cx.notify();
+    }
+
+    fn replace_text_in_range(
+        &mut self,
+        range_utf16: Option<Range<usize>>,
+        new_text: &str,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let range = range_utf16
+            .as_ref()
+            .map(|range_utf16| self.range_from_utf16(range_utf16))
+            .or(self.marked_range.clone())
+            .unwrap_or(self.selected_range.clone());
+        self.edit(range, new_text, EditKind::Typing, window, cx);
+    }
+
+    fn replace_and_mark_text_in_range(
+        &mut self,
+        range_utf16: Option<Range<usize>>,
+        new_text: &str,
+        new_selected_range_utf16: Option<Range<usize>>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let range = range_utf16
+            .as_ref()
+            .map(|range_utf16| self.range_from_utf16(range_utf16))
+            .or(self.marked_range.clone())
+            .unwrap_or(self.selected_range.clone());
+        self.edit(range.clone(), new_text, EditKind::Typing, window, cx);
+        if !new_text.is_empty() {
+            self.marked_range = Some(range.start..range.start + new_text.len());
+        }
+        let insertion_start_utf16 = self.offset_to_utf16(range.start);
+        let inserted_length_utf16 = new_text.encode_utf16().count();
+        if let Some(selected) = new_selected_range_utf16 {
+            self.selected_range = self.range_from_utf16(
+                &(insertion_start_utf16 + selected.start.min(inserted_length_utf16)
+                    ..insertion_start_utf16 + selected.end.min(inserted_length_utf16)),
+            );
+        }
+        // Composing text (e.g. a dead key) isn't a word to check yet.
+        self.typing_offset = Some(self.selected_range.end);
+    }
+
+    fn bounds_for_range(
+        &mut self,
+        range_utf16: Range<usize>,
+        _element_bounds: Bounds<Pixels>,
+        _: &mut Window,
+        _: &mut Context<Self>,
+    ) -> Option<Bounds<Pixels>> {
+        let layout = self.layout.as_ref()?;
+        let range = self.range_from_utf16(&range_utf16);
+        let start = layout.position_for_offset(range.start);
+        let end = layout.position_for_offset(range.end);
+        let end_x = if end.y == start.y { end.x } else { start.x };
+        Some(Bounds::from_corners(
+            layout.text_origin + start,
+            layout.text_origin + point(end_x, start.y + layout.row_height_at(range.start)),
+        ))
+    }
+
+    fn selection_bounds_for_range(
+        &mut self,
+        range_utf16: Range<usize>,
+        _element_bounds: Bounds<Pixels>,
+        _: &mut Window,
+        _: &mut Context<Self>,
+    ) -> Vec<Bounds<Pixels>> {
+        let Some(layout) = self.layout.as_ref() else {
+            return Vec::new();
+        };
+        let range = self.range_from_utf16(&range_utf16);
+        layout
+            .selection_rects(range)
+            .into_iter()
+            .map(|rect| rect + layout.text_origin)
+            .collect()
+    }
+
+    fn character_index_for_point(
+        &mut self,
+        point: Point<Pixels>,
+        _: &mut Window,
+        _: &mut Context<Self>,
+    ) -> Option<usize> {
+        let layout = self.layout.as_ref()?;
+        let offset = layout.offset_for_position(point - layout.text_origin);
+        Some(self.offset_to_utf16(offset))
+    }
+}
+
+// MARK: Layout
+
+/// The shaped text from the last paint, one entry per hard line ("\n"-separated).
+struct FieldLayout {
+    lines: Vec<HardLine>,
+    /// Window position of the text's top-left corner (shifted left when a single-line field scrolls).
+    text_origin: Point<Pixels>,
+    total_height: Pixels,
+    width: Pixels,
+}
+
+/// A line of text, shaped on its own so a heading can be larger than the text around it.
+struct HardLine {
+    start: usize,
+    /// In bytes, without the line break.
+    len: usize,
+    y: Pixels,
+    rows: usize,
+    line_height: Pixels,
+    font_size: Pixels,
+    /// A heading's or list item's marker, laid out apart from the text after it.
+    prefix: Option<Prefix>,
+    /// Where the text after the prefix starts: right of a list item's marker, so every row of
+    /// the item lines up.
+    indent: Pixels,
+    /// The text after the prefix.
+    wrapped: WrappedLine,
+}
+
+/// A heading's `#`s hang in the margin, left of the text. A list item's marker indents the
+/// item, and shows a bullet for `-`, `*` or `+`.
+struct Prefix {
+    /// In bytes, in the text.
+    len: usize,
+    x: Pixels,
+    /// As drawn. Character for character the same as the text, so `offsets` pairs up the byte
+    /// offsets of each character boundary in the text and in `shaped`.
+    shaped: ShapedLine,
+    offsets: Vec<(usize, usize)>,
+}
+
+impl Prefix {
+    fn x_for_offset(&self, offset: usize) -> Pixels {
+        let index = self
+            .offsets
+            .iter()
+            .find(|(text, _)| *text >= offset)
+            .map_or(self.shaped.len(), |(_, shaped)| *shaped);
+        self.x + self.shaped.x_for_index(index)
+    }
+
+    fn offset_for_x(&self, x: Pixels) -> usize {
+        let index = self.shaped.closest_index_for_x(x - self.x);
+        self.offsets
+            .iter()
+            .find(|(_, shaped)| *shaped >= index)
+            .map_or(self.len, |(text, _)| *text)
+    }
+}
+
+impl HardLine {
+    fn prefix_len(&self) -> usize {
+        self.prefix.as_ref().map_or(0, |prefix| prefix.len)
+    }
+}
+
+impl FieldLayout {
+    fn line_for_offset(&self, offset: usize) -> &HardLine {
+        self.lines
+            .iter()
+            .rev()
+            .find(|line| line.start <= offset)
+            .unwrap_or(&self.lines[0])
+    }
+
+    /// The height of the row `offset` is on.
+    fn row_height_at(&self, offset: usize) -> Pixels {
+        self.line_for_offset(offset).line_height
+    }
+
+    /// Position relative to the text origin. An offset where a row wraps is at the start of
+    /// the row it begins.
+    fn position_for_offset(&self, offset: usize) -> Point<Pixels> {
+        self.position(offset, false)
+    }
+
+    /// Position relative to the text origin. `upstream` puts an offset where a row wraps at the
+    /// end of the row above instead (see `TextField::cursor_upstream`).
+    fn position(&self, offset: usize, upstream: bool) -> Point<Pixels> {
+        let line = self.line_for_offset(offset);
+        let local = (offset - line.start).min(line.len);
+        if let Some(prefix) = &line.prefix
+            && local < prefix.len
+        {
+            return point(prefix.x_for_offset(local), line.y);
+        }
+        let index = local - line.prefix_len();
+        let line_height = line.line_height;
+        // gpui gives an index where a row wraps the end of the row above.
+        let mut position = line
+            .wrapped
+            .position_for_index(index, line_height)
+            .unwrap_or_default();
+        let next_row = position.y + line_height;
+        if !upstream && next_row < line_height * line.rows as f32 {
+            let next_row_start = match line
+                .wrapped
+                .closest_index_for_position(point(px(-1.), next_row + line_height / 2.), line_height)
+            {
+                Ok(index) | Err(index) => index,
+            };
+            if next_row_start == index {
+                position = point(px(0.), next_row);
+            }
+        }
+        point(line.indent + position.x, line.y + position.y)
+    }
+
+    /// The offset closest to a position, and whether a cursor there belongs at the end of the
+    /// row above (the position is past the end of a row that wraps).
+    fn place_for_position(&self, position: Point<Pixels>) -> (usize, bool) {
+        let offset = self.offset_for_position(position);
+        (offset, self.position_for_offset(offset).y > position.y)
+    }
+
+    /// Text offset closest to a position relative to the text origin.
+    fn offset_for_position(&self, position: Point<Pixels>) -> usize {
+        let line = self
+            .lines
+            .iter()
+            .find(|line| position.y < line.y + line.line_height * line.rows as f32)
+            .unwrap_or_else(|| self.lines.last().unwrap());
+        let max_y = line.line_height * line.rows as f32 - px(1.);
+        let y = (position.y - line.y).clamp(px(0.), max_y);
+        if let Some(prefix) = &line.prefix
+            && y < line.line_height
+            && position.x < line.indent
+        {
+            return line.start + prefix.offset_for_x(position.x);
+        }
+        let index = match line
+            .wrapped
+            .closest_index_for_position(point(position.x - line.indent, y), line.line_height)
+        {
+            Ok(index) | Err(index) => index,
+        };
+        line.start + (line.prefix_len() + index).min(line.len)
+    }
+
+    /// Highlight rectangles for a selection, relative to the text origin.
+    fn selection_rects(&self, range: Range<usize>) -> Vec<Bounds<Pixels>> {
+        let mut rects = Vec::new();
+        for line in &self.lines {
+            let line_end = line.start + line.len;
+            if range.end < line.start || range.start > line_end {
+                continue;
+            }
+            let line_height = line.line_height;
+            let start = self.position_for_offset(range.start.max(line.start));
+            let mut end = self.position_for_offset(range.end.min(line_end));
+            if range.end > line_end {
+                end.x += px(6.); // show the selected newline
+            }
+            let first_row = ((start.y - line.y) / line_height).round() as usize;
+            let last_row = ((end.y - line.y) / line_height).round() as usize;
+            for row in first_row..=last_row {
+                let top = line.y + line_height * row as f32;
+                let left = if row == first_row { start.x } else { line.indent };
+                let right = if row == last_row { end.x } else { self.width };
+                if right > left {
+                    rects.push(Bounds::from_corners(
+                        point(left, top),
+                        point(right, top + line_height),
+                    ));
+                }
+            }
+        }
+        rects
+    }
+
+    /// How far headings' markers hang left of the text.
+    fn hang(&self) -> Pixels {
+        self.lines
+            .iter()
+            .filter_map(|line| line.prefix.as_ref())
+            .map(|prefix| -prefix.x)
+            .fold(px(0.), Pixels::max)
+    }
+}
+
+/// The look of plain text in the field, from the element's text style.
+struct BaseStyle {
+    font: Font,
+    color: Hsla,
+    font_size: Pixels,
+    line_height: Pixels,
+}
+
+impl BaseStyle {
+    fn new(window: &Window) -> Self {
+        let text_style = window.text_style();
+        Self {
+            font: text_style.font(),
+            color: text_style.color,
+            font_size: text_style.font_size.to_pixels(window.rem_size()),
+            line_height: window.line_height(),
+        }
+    }
+}
+
+/// Colors for what Markdown and spellchecking add to the text.
+struct MarkupColors {
+    /// Markdown markers (`**`, `#`).
+    marker: Hsla,
+    /// A list item's bullet or number.
+    list_marker: Hsla,
+    code_background: Hsla,
+    misspelling: Hsla,
+}
+
+impl MarkupColors {
+    fn new(cx: &App) -> Self {
+        let theme = theme(cx);
+        Self {
+            marker: theme.placeholder,
+            list_marker: theme.secondary_text,
+            code_background: theme.hover,
+            misspelling: theme.misspelling,
+        }
+    }
+}
+
+/// How much larger than the text a heading of each level is.
+fn heading_scale(level: u8) -> f32 {
+    match level {
+        1 => 1.45,
+        2 => 1.25,
+        3 => 1.1,
+        _ => 1.,
+    }
+}
+
+/// A bullet for each level of nesting.
+fn bullet(depth: usize) -> char {
+    ['•', '◦', '▪'][depth % 3]
+}
+
+/// Shapes the field's text line by line, wrapped to `width` if given. Returns the lines and
+/// their total height.
+fn layout_lines(
+    field: &TextField,
+    base: &BaseStyle,
+    colors: &MarkupColors,
+    width: Option<Pixels>,
+    window: &mut Window,
+) -> (Vec<HardLine>, Pixels) {
+    let content = field.content.as_str();
+    let document = field.document.as_deref();
+    let marked = field.marked_range.as_ref();
+
+    // Where runs may change: around misspellings, composed text and Markdown formatting.
+    let mut boundaries = vec![0, content.len()];
+    for range in field.misspelled.iter().chain(marked) {
+        boundaries.extend([range.start, range.end].map(|offset| offset.min(content.len())));
+    }
+    if let Some(document) = document {
+        document.boundaries(&mut boundaries);
+    }
+    boundaries.sort_unstable();
+    boundaries.dedup();
+
+    let text_system = window.text_system().clone();
+    let plain_line = markdown::Line {
+        range: 0..0,
+        block: Block::Paragraph,
+        prefix: 0,
+    };
+    let mut lines = Vec::new();
+    let mut start = 0;
+    let mut y = px(0.);
+    for (index, text) in content.split('\n').enumerate() {
+        let end = start + text.len();
+        let markdown_line = document
+            .and_then(|document| document.lines.get(index))
+            .unwrap_or(&plain_line);
+        let heading = match markdown_line.block {
+            Block::Heading(level) => Some(level),
+            _ => None,
+        };
+        let (font_size, line_height) = match heading {
+            Some(level) => {
+                let size = base.font_size * heading_scale(level);
+                (size, (size * 1.35).max(base.line_height))
+            }
+            None => (base.font_size, base.line_height),
+        };
+        let mut font = base.font.clone();
+        if heading.is_some() {
+            font.weight = FontWeight::BOLD;
+        }
+
+        let prefix_len = markdown_line.prefix.min(text.len());
+        let prefix = (prefix_len > 0).then(|| {
+            let source = &text[..prefix_len];
+            // Indentation in wider spaces, so nested items stand out; a bullet for the marker.
+            let shown: String = source
+                .chars()
+                .map(|c| match (c, markdown_line.block) {
+                    (' ', Block::Bullet { .. } | Block::Numbered) => '\u{2002}',
+                    ('\t', _) => '\u{2003}',
+                    ('-' | '*' | '+', Block::Bullet { depth }) => bullet(depth),
+                    (c, _) => c,
+                })
+                .collect();
+            let offsets = source
+                .char_indices()
+                .map(|(index, _)| index)
+                .chain([source.len()])
+                .zip(
+                    shown
+                        .char_indices()
+                        .map(|(index, _)| index)
+                        .chain([shown.len()]),
+                )
+                .collect();
+            let run = TextRun {
+                len: shown.len(),
+                font: font.clone(),
+                color: if heading.is_some() {
+                    colors.marker
+                } else {
+                    colors.list_marker
+                },
+                background_color: None,
+                underline: None,
+                strikethrough: None,
+            };
+            let shaped = text_system.shape_line(shown.into(), font_size, &[run], None);
+            let x = if heading.is_some() {
+                -shaped.width()
+            } else {
+                px(0.)
+            };
+            Prefix {
+                len: prefix_len,
+                x,
+                shaped,
+                offsets,
+            }
+        });
+        let indent = match &prefix {
+            Some(prefix) if heading.is_none() => prefix.shaped.width(),
+            _ => px(0.),
+        };
+
+        let text_start = start + prefix_len;
+        let mut runs = Vec::new();
+        let mut run_start = text_start;
+        let first = boundaries.partition_point(|&boundary| boundary <= text_start);
+        for &boundary in boundaries[first..]
+            .iter()
+            .take_while(|&&boundary| boundary < end)
+            .chain([&end])
+        {
+            if boundary <= run_start {
+                continue;
+            }
+            let range = run_start..boundary;
+            let style = document
+                .map(|document| document.style(&range, markdown_line))
+                .unwrap_or_default();
+            let is_marked = marked.is_some_and(|m| m.start <= range.start && range.end <= m.end);
+            let is_misspelled = field
+                .misspelled
+                .iter()
+                .any(|m| m.start <= range.start && range.end <= m.end);
+            let color = if style.marker {
+                colors.marker
+            } else {
+                base.color
+            };
+            let underline = if is_marked {
+                Some(UnderlineStyle {
+                    color: Some(base.color),
+                    thickness: px(1.),
+                    wavy: false,
+                })
+            } else if is_misspelled {
+                Some(UnderlineStyle {
+                    color: Some(colors.misspelling),
+                    thickness: px(1.5),
+                    wavy: true,
+                })
+            } else {
+                None
+            };
+            runs.push(TextRun {
+                len: range.len(),
+                font: Font {
+                    family: if style.code {
+                        "Menlo".into()
+                    } else {
+                        font.family.clone()
+                    },
+                    weight: if style.bold {
+                        FontWeight::BOLD
+                    } else {
+                        font.weight
+                    },
+                    style: if style.italic {
+                        FontStyle::Italic
+                    } else {
+                        font.style
+                    },
+                    ..font.clone()
+                },
+                color,
+                background_color: style.code.then_some(colors.code_background),
+                underline,
+                strikethrough: (style.strikethrough && !style.marker).then_some(StrikethroughStyle {
+                    thickness: px(1.5),
+                    color: Some(color),
+                }),
+            });
+            run_start = boundary;
+        }
+
+        let wrap_width = width.map(|width| (width - indent).max(px(1.)));
+        let wrapped = text_system
+            .shape_text(
+                content[text_start..end].to_string().into(),
+                font_size,
+                &runs,
+                wrap_width,
+                None,
+            )
+            .ok()
+            .and_then(|lines| lines.into_iter().next())
+            .unwrap_or_default();
+        let rows = wrapped.wrap_boundaries().len() + 1;
+        lines.push(HardLine {
+            start,
+            len: text.len(),
+            y,
+            rows,
+            line_height,
+            font_size,
+            prefix,
+            indent,
+            wrapped,
+        });
+        y += line_height * rows as f32;
+        start = end + 1;
+    }
+    (lines, y)
+}
+
+struct TextFieldElement {
+    field: Entity<TextField>,
+}
+
+struct PrepaintState {
+    layout: Option<FieldLayout>,
+    placeholder: Option<ShapedLine>,
+    cursor: Option<PaintQuad>,
+    selections: Vec<PaintQuad>,
+}
+
+impl Element for TextFieldElement {
+    type RequestLayoutState = ();
+    type PrepaintState = PrepaintState;
+
+    fn id(&self) -> Option<ElementId> {
+        None
+    }
+
+    fn source_location(&self) -> Option<&'static core::panic::Location<'static>> {
+        None
+    }
+
+    fn request_layout(
+        &mut self,
+        _id: Option<&GlobalElementId>,
+        _inspector_id: Option<&gpui::InspectorElementId>,
+        window: &mut Window,
+        cx: &mut App,
+    ) -> (LayoutId, Self::RequestLayoutState) {
+        let mut style = Style::default();
+        style.size.width = relative(1.).into();
+        if !self.field.read(cx).wrap {
+            style.size.height = window.line_height().into();
+            return (window.request_layout(style, [], cx), ());
+        }
+
+        // A wrapping field is as tall as its wrapped text.
+        let field = self.field.clone();
+        let base = BaseStyle::new(window);
+        let layout_id =
+            window.request_measured_layout(style, move |known, available, window, cx| {
+                let width = known.width.or(match available.width {
+                    AvailableSpace::Definite(width) => Some(width),
+                    _ => None,
+                });
+                let colors = MarkupColors::new(cx);
+                let (_, height) = layout_lines(field.read(cx), &base, &colors, width, window);
+                size(width.unwrap_or_default(), height)
+            });
+        (layout_id, ())
+    }
+
+    fn prepaint(
+        &mut self,
+        _id: Option<&GlobalElementId>,
+        _inspector_id: Option<&gpui::InspectorElementId>,
+        bounds: Bounds<Pixels>,
+        _request_layout: &mut Self::RequestLayoutState,
+        window: &mut Window,
+        cx: &mut App,
+    ) -> Self::PrepaintState {
+        let base = BaseStyle::new(window);
+        let field = self.field.read(cx);
+        let colors = theme(cx).clone();
+        let (caret_color, selection_color, placeholder_color) = if field.on_toolbar {
+            (
+                colors.toolbar_text,
+                colors.toolbar_text.opacity(0.3),
+                colors.toolbar_placeholder,
+            )
+        } else {
+            (colors.accent, colors.selection, colors.placeholder)
+        };
+
+        let wrap_width = field.wrap.then_some(bounds.size.width);
+        let (lines, total_height) =
+            layout_lines(field, &base, &MarkupColors::new(cx), wrap_width, window);
+        let mut layout = FieldLayout {
+            lines,
+            text_origin: bounds.origin,
+            total_height,
+            width: bounds.size.width,
+        };
+
+        let cursor_offset = field.cursor_offset();
+        let cursor_position = field.cursor_position(&layout);
+        let mut scroll_x = field.scroll_x;
+        if !field.wrap {
+            // Keep the cursor in view in a single-line field.
+            let visible = bounds.size.width - px(2.);
+            let text_width = layout.lines[0].wrapped.width();
+            if cursor_position.x - scroll_x > visible {
+                scroll_x = cursor_position.x - visible;
+            } else if cursor_position.x < scroll_x {
+                scroll_x = cursor_position.x;
+            }
+            scroll_x = scroll_x.min((text_width - visible).max(px(0.)));
+        }
+        layout.text_origin.x -= scroll_x;
+
+        // Like native text views, only the focused field shows its selection and cursor.
+        let focused = field.focus_handle.is_focused(window);
+        let selections = if focused {
+            layout
+                .selection_rects(field.selected_range.clone())
+                .into_iter()
+                .map(|rect| fill(rect + layout.text_origin, selection_color))
+                .collect()
+        } else {
+            Vec::new()
+        };
+        // With generous line spacing, a full-line caret looks too tall: size it to the font.
+        let cursor_line = layout.line_for_offset(cursor_offset);
+        let row_height = cursor_line.line_height;
+        let cursor_height = (cursor_line.font_size * 1.3).min(row_height);
+        let cursor =
+            (focused && field.cursor_visible && field.selected_range.is_empty()).then(|| {
+                fill(
+                    Bounds::new(
+                        layout.text_origin
+                            + cursor_position
+                            + point(px(0.), (row_height - cursor_height) / 2.),
+                        size(px(2.), cursor_height),
+                    ),
+                    caret_color,
+                )
+            });
+        let placeholder = field.content.is_empty().then(|| {
+            let run = TextRun {
+                len: field.placeholder.len(),
+                font: base.font.clone(),
+                color: placeholder_color,
+                background_color: None,
+                underline: None,
+                strikethrough: None,
+            };
+            window
+                .text_system()
+                .shape_line(field.placeholder.clone(), base.font_size, &[run], None)
+        });
+
+        let autoscroll = field
+            .autoscroll
+            .then(|| field.scroll_handle.clone())
+            .flatten();
+        self.field.update(cx, |field, _| {
+            field.scroll_x = scroll_x;
+            field.autoscroll = false;
+        });
+
+        // Keep the cursor visible in the scroll container around a wrapping field.
+        if let Some(scroll_handle) = autoscroll {
+            let viewport = scroll_handle.bounds();
+            let top = layout.text_origin.y + cursor_position.y;
+            let bottom = top + row_height;
+            let mut offset = scroll_handle.offset();
+            if bottom > viewport.bottom() {
+                offset.y -= bottom - viewport.bottom();
+            } else if top < viewport.top() {
+                offset.y += viewport.top() - top;
+            }
+            if offset != scroll_handle.offset() {
+                scroll_handle.set_offset(offset);
+                // The container has already been laid out for this frame; draw another.
+                window.request_animation_frame();
+            }
+        }
+
+        PrepaintState {
+            layout: Some(layout),
+            placeholder,
+            cursor,
+            selections,
+        }
+    }
+
+    fn paint(
+        &mut self,
+        _id: Option<&GlobalElementId>,
+        _inspector_id: Option<&gpui::InspectorElementId>,
+        bounds: Bounds<Pixels>,
+        _request_layout: &mut Self::RequestLayoutState,
+        prepaint: &mut Self::PrepaintState,
+        window: &mut Window,
+        cx: &mut App,
+    ) {
+        let focus_handle = self.field.read(cx).focus_handle.clone();
+        window.handle_input(
+            &focus_handle,
+            ElementInputHandler::new(bounds, self.field.clone()),
+            cx,
+        );
+        let layout = prepaint.layout.take().unwrap();
+        // Let the selection, cursor, and descenders spill slightly past the field, and headings'
+        // markers hang in the margin.
+        let mask = Bounds::from_corners(
+            bounds.origin - point(px(2.) + layout.hang(), px(0.)),
+            bounds.bottom_right() + point(px(2.), px(4.)),
+        );
+        window.with_content_mask(Some(ContentMask { bounds: mask }), |window| {
+            for line in &layout.lines {
+                let origin = layout.text_origin + point(line.indent, line.y);
+                line.wrapped
+                    .paint_background(origin, line.line_height, TextAlign::Left, None, window, cx)
+                    .ok();
+            }
+            for selection in prepaint.selections.drain(..) {
+                window.paint_quad(selection);
+            }
+            if let Some(placeholder) = &prepaint.placeholder {
+                let line_height = layout.lines[0].line_height;
+                placeholder
+                    .paint(
+                        layout.text_origin,
+                        line_height,
+                        TextAlign::Left,
+                        None,
+                        window,
+                        cx,
+                    )
+                    .ok();
+            }
+            for line in &layout.lines {
+                let origin = layout.text_origin + point(px(0.), line.y);
+                if let Some(prefix) = &line.prefix {
+                    prefix
+                        .shaped
+                        .paint(
+                            origin + point(prefix.x, px(0.)),
+                            line.line_height,
+                            TextAlign::Left,
+                            None,
+                            window,
+                            cx,
+                        )
+                        .ok();
+                }
+                line.wrapped
+                    .paint(
+                        origin + point(line.indent, px(0.)),
+                        line.line_height,
+                        TextAlign::Left,
+                        None,
+                        window,
+                        cx,
+                    )
+                    .ok();
+            }
+            if let Some(cursor) = prepaint.cursor.take() {
+                window.paint_quad(cursor);
+            }
+        });
+        self.field
+            .update(cx, |field, _| field.layout = Some(layout));
+    }
+}
+
+impl EventEmitter<TextFieldEvent> for TextField {}
+
+impl Focusable for TextField {
+    fn focus_handle(&self, _: &App) -> FocusHandle {
+        self.focus_handle.clone()
+    }
+}
+
+impl Render for TextField {
+    fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        self.refresh_spelling(cx);
+        div()
+            .key_context("TextField")
+            .track_focus(&self.focus_handle)
+            .cursor(CursorStyle::IBeam)
+            .w_full()
+            .on_action(cx.listener(Self::backspace))
+            .on_action(cx.listener(Self::delete))
+            .on_action(cx.listener(Self::delete_word_left))
+            .on_action(cx.listener(Self::delete_to_line_start))
+            .on_action(cx.listener(Self::delete_to_paragraph_start))
+            .on_action(cx.listener(Self::delete_to_paragraph_end))
+            .on_action(cx.listener(Self::left))
+            .on_action(cx.listener(Self::right))
+            .on_action(cx.listener(Self::up))
+            .on_action(cx.listener(Self::down))
+            .on_action(cx.listener(Self::select_left))
+            .on_action(cx.listener(Self::select_right))
+            .on_action(cx.listener(Self::select_up))
+            .on_action(cx.listener(Self::select_down))
+            .on_action(cx.listener(Self::word_left))
+            .on_action(cx.listener(Self::word_right))
+            .on_action(cx.listener(Self::select_word_left))
+            .on_action(cx.listener(Self::select_word_right))
+            .on_action(cx.listener(Self::line_start))
+            .on_action(cx.listener(Self::line_end))
+            .on_action(cx.listener(Self::paragraph_start))
+            .on_action(cx.listener(Self::paragraph_end))
+            .on_action(cx.listener(Self::select_line_start))
+            .on_action(cx.listener(Self::select_line_end))
+            .on_action(cx.listener(Self::doc_start))
+            .on_action(cx.listener(Self::doc_end))
+            .on_action(cx.listener(Self::select_doc_start))
+            .on_action(cx.listener(Self::select_doc_end))
+            .on_action(cx.listener(Self::select_all))
+            .on_action(cx.listener(Self::copy))
+            .on_action(cx.listener(Self::cut))
+            .on_action(cx.listener(Self::paste))
+            .on_action(cx.listener(Self::undo))
+            .on_action(cx.listener(Self::redo))
+            .on_action(cx.listener(Self::dismiss_menu))
+            .when(self.document.is_some(), |this| {
+                this.on_action(cx.listener(Self::toggle_bold))
+                    .on_action(cx.listener(Self::toggle_italic))
+                    .on_action(cx.listener(Self::toggle_code))
+                    .on_action(cx.listener(Self::toggle_strikethrough))
+            })
+            // Without line breaks, Enter bubbles up (the title moves on to the body).
+            .when(self.newlines, |this| {
+                this.on_action(cx.listener(Self::newline))
+            })
+            .on_key_down(cx.listener(Self::on_key_down))
+            .on_mouse_down(MouseButton::Left, cx.listener(Self::on_mouse_down))
+            .on_mouse_down(MouseButton::Right, cx.listener(Self::on_right_mouse_down))
+            .on_mouse_up(MouseButton::Left, cx.listener(Self::on_mouse_up))
+            .on_mouse_up_out(MouseButton::Left, cx.listener(Self::on_mouse_up))
+            .on_mouse_move(cx.listener(Self::on_mouse_move))
+            .child(TextFieldElement { field: cx.entity() })
+            .children(self.render_context_menu(cx))
+    }
+}
+
+/// A ⌘S menu's word was dealt with: lets the editor take the cursor back (see `SpellingResolved`).
+fn resolved(anchor: MenuAnchor, range: Range<usize>, new_len: usize, cx: &mut Context<TextField>) {
+    if let MenuAnchor::Text(_) = anchor {
+        cx.emit(TextFieldEvent::SpellingResolved { range, new_len });
+    }
+}
+
+/// Start of the paragraph (the text between line breaks) that `offset` is in.
+fn paragraph_start(text: &str, offset: usize) -> usize {
+    text[..offset].rfind('\n').map_or(0, |index| index + 1)
+}
+
+/// End of the paragraph that `offset` is in, before its line break.
+fn paragraph_end(text: &str, offset: usize) -> usize {
+    text[offset..]
+        .find('\n')
+        .map_or(text.len(), |index| offset + index)
+}
+
+/// Where ⌃A goes: the start of the paragraph, or of the previous one when already at a start.
+fn previous_paragraph_start(text: &str, offset: usize) -> usize {
+    match paragraph_start(text, offset) {
+        start if start == offset && offset > 0 => paragraph_start(text, offset - 1),
+        start => start,
+    }
+}
+
+/// Where ⌃E goes: the end of the paragraph, or of the next one when already at an end.
+fn next_paragraph_end(text: &str, offset: usize) -> usize {
+    match paragraph_end(text, offset) {
+        end if end == offset && offset < text.len() => paragraph_end(text, offset + 1),
+        end => end,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn ctrl_a_and_ctrl_e_go_on_to_the_next_paragraph() {
+        let text = "one two\n\nthree\nfour";
+        // Through "one two", the empty paragraph, "three" and "four".
+        let ends: Vec<usize> = std::iter::successors(Some(2), |&offset| {
+            let next = next_paragraph_end(text, offset);
+            (next != offset).then_some(next)
+        })
+        .collect();
+        assert_eq!(ends, [2, 7, 8, 14, 19]);
+        let starts: Vec<usize> = std::iter::successors(Some(17), |&offset| {
+            let next = previous_paragraph_start(text, offset);
+            (next != offset).then_some(next)
+        })
+        .collect();
+        assert_eq!(starts, [17, 15, 9, 8, 0]);
+        assert_eq!(next_paragraph_end("", 0), 0);
+        assert_eq!(previous_paragraph_start("", 0), 0);
+        assert_eq!(paragraph_start("ab\nčd", 5), 3);
+        assert_eq!(paragraph_end("ab\nčd", 3), 6);
+    }
+
+    #[test]
+    fn number_row_picks_by_position_on_any_layout() {
+        let key = |source: &'static str| Keystroke::parse(source).unwrap();
+        let digit = |source, slovak: bool| {
+            // What the US 1, 2 and 0 keys type on the Slovak layout.
+            let pairs = [('1', '+'), ('2', 'ľ'), ('0', 'é'), ('@', '2')];
+            menu_key(&key(source), pairs.into_iter().filter(|_| slovak))
+        };
+        assert_eq!(digit("1", false), Some(MenuKey::Digit(1)));
+        assert_eq!(digit("0", false), Some(MenuKey::Digit(0)));
+        assert_eq!(digit("+", true), Some(MenuKey::Digit(1)));
+        assert_eq!(digit("ľ", true), Some(MenuKey::Digit(2)));
+        assert_eq!(digit("é", true), Some(MenuKey::Digit(0)));
+        // Shift + the number row types the digits themselves there.
+        assert_eq!(digit("2", true), Some(MenuKey::Digit(2)));
+        // Letters elsewhere, other layouts' number rows, and shortcuts still type or run.
+        assert_eq!(digit("a", true), None);
+        assert_eq!(digit("ľ", false), None);
+        assert_eq!(digit("cmd-1", false), None);
+        assert_eq!(digit("ctrl-1", true), None);
+    }
+
+    #[test]
+    fn formatting_keys_on_the_number_row_work_on_any_layout() {
+        let key = |source: &'static str, slovak: bool| {
+            // What the US 1, 7, 8 and 0 keys type on the Slovak layout, and Shift + 7.
+            let pairs = [('1', '+'), ('7', 'ý'), ('8', 'á'), ('0', 'é'), ('&', '7')];
+            format_key(
+                &Keystroke::parse(source).unwrap(),
+                pairs.into_iter().filter(|_| slovak),
+            )
+        };
+        let numbered = Some(FormatKey::List { numbered: true });
+        let bulleted = Some(FormatKey::List { numbered: false });
+        // US: ⌘⌥1 is reported as cmd-alt-1, ⌘⇧7 as cmd-& and ⌘⇧8 as cmd-*.
+        assert_eq!(key("cmd-alt-1", false), Some(FormatKey::Heading(1)));
+        assert_eq!(key("cmd-alt-0", false), Some(FormatKey::Heading(0)));
+        assert_eq!(key("cmd-&", false), numbered);
+        assert_eq!(key("cmd-*", false), bulleted);
+        // Slovak: ⌘⌥1 as cmd-alt-+, ⌘⇧7 as cmd-7, and ⌘7 alone as cmd-ý.
+        assert_eq!(key("cmd-alt-+", true), Some(FormatKey::Heading(1)));
+        assert_eq!(key("cmd-alt-é", true), Some(FormatKey::Heading(0)));
+        assert_eq!(key("cmd-7", true), numbered);
+        assert_eq!(key("cmd-á", true), bulleted);
+        // Other numbers and modifiers aren't formatting.
+        assert_eq!(key("cmd-alt-7", false), None);
+        assert_eq!(key("cmd-1", false), None);
+        assert_eq!(key("alt-1", false), None);
+        assert_eq!(key("ctrl-alt-1", false), None);
+        assert_eq!(key("cmd-b", false), None);
+    }
+
+    #[test]
+    fn l_learns_and_i_ignores() {
+        let key = |source: &'static str| menu_key(&Keystroke::parse(source).unwrap(), []);
+        assert_eq!(key("l"), Some(MenuKey::Learn));
+        assert_eq!(key("i"), Some(MenuKey::Ignore));
+        assert_eq!(key("shift-l"), Some(MenuKey::Learn));
+        // ⌘L still runs its shortcut, and ⌃I or ⌥L aren't the menu's.
+        assert_eq!(key("cmd-l"), None);
+        assert_eq!(key("ctrl-i"), None);
+        assert_eq!(key("alt-l"), None);
+    }
+}

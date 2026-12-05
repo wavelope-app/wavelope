@@ -1,0 +1,205 @@
+//! Small pieces every window uses: icons, toolbar buttons, menus, badges, buttons.
+
+use gpui::{
+    Anchor, AnyElement, Div, Hsla, MouseButton, SharedString, Stateful, anchored, deferred, div,
+    prelude::*, px, svg,
+};
+
+use crate::theme::{self, Theme};
+
+pub const TOOLBAR_HEIGHT: f32 = 56.;
+/// Room on the left for the traffic lights.
+pub const TRAFFIC_LIGHTS_WIDTH: f32 = 84.;
+/// The toolbar's blue on each side of the page, and the page's top corners.
+pub const PAGE_INSET: f32 = 8.;
+pub const PAGE_RADIUS: f32 = 14.;
+/// The ⋮ menu's labels and separators; its rows are 30 px high, as every menu item is.
+pub const MENU_LABEL_HEIGHT: f32 = 24.;
+pub const MENU_SEPARATOR_HEIGHT: f32 = 9.;
+
+pub fn icon(path: &'static str, size: f32, color: Hsla) -> impl IntoElement {
+    svg()
+        .path(path)
+        .size(px(size))
+        .flex_none()
+        .text_color(color)
+}
+
+/// A button on the toolbar. A click on it isn't the start of a window drag, and keeps the
+/// keyboard where it is.
+pub fn toolbar_button(id: impl Into<SharedString>, theme: &Theme) -> Stateful<Div> {
+    let hover = theme.toolbar_hover;
+    div()
+        .id(gpui::ElementId::Name(id.into()))
+        .h(px(32.))
+        .flex()
+        .items_center()
+        .rounded(px(8.))
+        .cursor_pointer()
+        .hover(move |style| style.bg(hover))
+        .on_mouse_down(MouseButton::Left, |_, window, cx| {
+            window.prevent_default();
+            cx.stop_propagation();
+        })
+}
+
+/// A square toolbar button with an icon.
+pub fn toolbar_icon_button(
+    id: &'static str,
+    path: &'static str,
+    theme: &Theme,
+) -> Stateful<Div> {
+    toolbar_button(id, theme)
+        .w(px(34.))
+        .justify_center()
+        .child(icon(path, 18., theme.toolbar_text))
+}
+
+/// The toolbar's back button: a chevron and where it goes back to.
+pub fn back_button(label: SharedString, theme: &Theme) -> Stateful<Div> {
+    toolbar_button("back", theme)
+        .gap(px(2.))
+        .pl(px(4.))
+        .pr(px(10.))
+        .child(icon("icons/chevron-left.svg", 20., theme.toolbar_text))
+        .child(div().max_w(px(200.)).truncate().child(label))
+}
+
+pub fn menu_item(id: impl Into<SharedString>, theme: &Theme) -> Stateful<Div> {
+    let hover = theme.hover;
+    div()
+        .id(gpui::ElementId::Name(id.into()))
+        .flex()
+        .items_center()
+        .gap(px(8.))
+        .px(px(8.))
+        .py(px(5.))
+        .rounded(px(6.))
+        .cursor_pointer()
+        .hover(move |style| style.bg(hover))
+}
+
+/// A menu row: an icon, the label, and the action's shortcut.
+pub fn menu_action(
+    id: &'static str,
+    path: &'static str,
+    label: impl Into<SharedString>,
+    shortcut: Option<&'static str>,
+    theme: &Theme,
+) -> Stateful<Div> {
+    menu_item(id, theme)
+        .child(icon(path, 16., theme.icon))
+        .child(div().flex_1().child(label.into()))
+        .children(shortcut.map(|shortcut| {
+            div()
+                .pl(px(16.))
+                .text_color(theme.secondary_text)
+                .child(shortcut)
+        }))
+}
+
+/// A heading over a group of menu rows.
+pub fn menu_label(label: &'static str, theme: &Theme) -> impl IntoElement {
+    div()
+        .h(px(MENU_LABEL_HEIGHT))
+        .flex()
+        .items_end()
+        .px(px(8.))
+        .pb(px(3.))
+        .text_size(px(12.))
+        .line_height(px(16.))
+        .font_weight(gpui::FontWeight::SEMIBOLD)
+        .text_color(theme.secondary_text)
+        .child(label)
+}
+
+pub fn menu_separator(theme: &Theme) -> impl IntoElement {
+    div()
+        .h(px(MENU_SEPARATOR_HEIGHT))
+        .flex()
+        .items_center()
+        .px(px(8.))
+        .child(div().flex_1().h(px(1.)).bg(theme.separator))
+}
+
+pub fn check_mark(checked: bool, theme: &Theme) -> impl IntoElement {
+    div().size(px(16.)).flex_none().when(checked, |this| {
+        this.child(icon("icons/check.svg", 16., theme.accent))
+    })
+}
+
+/// A menu hanging below the right edge of its (relatively positioned) button.
+pub fn dropdown(menu: impl IntoElement) -> impl IntoElement {
+    div().absolute().top(px(38.)).right_0().child(
+        deferred(
+            anchored()
+                .anchor(Anchor::TopRight)
+                .snap_to_window_with_margin(px(8.))
+                .child(menu),
+        )
+        .priority(1),
+    )
+}
+
+/// A small rounded label: "New sender", "Spam", a mailbox's name in search results.
+pub fn badge(label: impl Into<SharedString>, color: Hsla, background: Hsla) -> Div {
+    div()
+        .flex_none()
+        .px(px(6.))
+        .py(px(1.))
+        .rounded(px(5.))
+        .bg(background)
+        .text_color(color)
+        .font_family(theme::SANS)
+        .text_size(px(11.))
+        .line_height(px(16.))
+        .font_weight(gpui::FontWeight::SEMIBOLD)
+        .child(label.into())
+}
+
+/// A button on the page: an icon, a label, and the key that does the same.
+pub fn action_button(
+    id: impl Into<SharedString>,
+    path: &'static str,
+    label: impl Into<SharedString>,
+    key: Option<&'static str>,
+    theme: &Theme,
+) -> Stateful<Div> {
+    let hover = theme.hover;
+    div()
+        .id(gpui::ElementId::Name(id.into()))
+        .flex_none()
+        .h(px(30.))
+        .flex()
+        .items_center()
+        .gap(px(6.))
+        .px(px(10.))
+        .rounded(px(7.))
+        .border_1()
+        .border_color(theme.border)
+        .bg(theme.surface)
+        .cursor_pointer()
+        .hover(move |style| style.bg(hover))
+        .text_size(px(13.))
+        .text_color(theme.text)
+        .child(icon(path, 15., theme.icon))
+        .child(label.into())
+        .children(key.map(|key| key_hint(key, theme)))
+        // Keep the keyboard where it is (the message, not the button).
+        .on_mouse_down(MouseButton::Left, |_, window, _| window.prevent_default())
+}
+
+/// A key, drawn like a keycap: `A`, `⌘Z`.
+pub fn key_hint(key: &'static str, theme: &Theme) -> AnyElement {
+    div()
+        .flex_none()
+        .px(px(4.))
+        .rounded(px(4.))
+        .border_1()
+        .border_color(theme.border)
+        .text_size(px(11.))
+        .line_height(px(15.))
+        .text_color(theme.secondary_text)
+        .child(key)
+        .into_any_element()
+}

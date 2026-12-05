@@ -1,0 +1,23 @@
+#!/usr/bin/env bash
+# Makes the app icon from references/logo.png: assets/app-icon/Mail-1024.png and AppIcon.icns.
+# The logo is a squircle on white. It's cut out (crop, rounded mask with transparent corners)
+# and set at 824 px on a 1024 px canvas, the size macOS icons are drawn at.
+# Needs ImageMagick (`brew install imagemagick`); iconutil ships with macOS.
+set -euo pipefail
+cd "$(dirname "$0")/.."
+
+work=$(mktemp -d)
+trap 'rm -rf "$work"' EXIT
+magick references/logo.png -crop 1089x1089+80+84 +repage -resize 824x824 "$work/square.png"
+magick -size 824x824 xc:none -fill white -draw "roundrectangle 0,0 823,823 215,215" "$work/mask.png"
+magick "$work/square.png" "$work/mask.png" -alpha off -compose CopyOpacity -composite "$work/rounded.png"
+magick -size 1024x1024 xc:none "$work/rounded.png" -gravity center -composite assets/app-icon/Mail-1024.png
+
+iconset="$work/AppIcon.iconset"
+mkdir "$iconset"
+for size in 16 32 128 256 512; do
+  magick assets/app-icon/Mail-1024.png -resize "${size}x${size}" "$iconset/icon_${size}x${size}.png"
+  magick assets/app-icon/Mail-1024.png -resize "$((size * 2))x$((size * 2))" "$iconset/icon_${size}x${size}@2x.png"
+done
+iconutil -c icns "$iconset" -o assets/app-icon/AppIcon.icns
+echo "wrote assets/app-icon/AppIcon.icns"

@@ -1,0 +1,954 @@
+//! The main window: a toolbar with the mailboxes as tabs (as in the sketch: Inbox, News, Sent,
+//! …), and below it a mailbox's list, a message, or the settings.
+//!
+//! Powering through goes through the new mail in the inbox, oldest first, one message at a
+//! time in full: marking one read, archiving it or moving it to spam goes on to the next.
+
+use std::collections::HashMap;
+use std::time::Duration;
+
+use gpui::{
+    AnyElement, App, ClickEvent, ClipboardItem, Context, Entity, Focusable, MouseButton,
+    MouseDownEvent, Pixels, Point, SharedString, Subscription, Window, div, prelude::*, px,
+    transparent_black,
+};
+
+use crate::compose::{self, ComposeKind};
+use crate::debug_log;
+use crate::email_view::{EmailView, PowerProgress};
+use crate::email_window;
+use crate::help;
+use crate::keys::*;
+use crate::mail::{self, MailAction, MailEvent};
+use crate::mail_list::{COLUMN_WIDTH, ListMode, MailList, MailListEvent};
+use crate::settings_page::SettingsPage;
+use crate::store::{EmailState, Mailbox, Store};
+use crate::text_field::{self, TextField, TextFieldEvent};
+use crate::theme::{self, Theme, ThemeMode, theme};
+use crate::ui::{self, icon};
+
+/// The ⋮ menu's width. The e2e script clicks its items.
+const MORE_MENU_WIDTH: f32 = 250.;
+const TOAST_DURATION: Duration = Duration::from_secs(5);
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum ToolbarMenu {
+    More,
+    Help,
+}
+
+impl ToolbarMenu {
+    /// The toolbar button the menu hangs from: the shortcuts hang from ⋮ too.
+    fn button(self) -> Self {
+        ToolbarMenu::More
+    }
+}
+
+enum Page {
+    List,
+    Email(Entity<EmailView>),
+    Settings(Entity<SettingsPage>),
+}
+
+/// The new messages being powered through, oldest first, as they were when it started.
+struct PowerQueue {
+    queue: Vec<i64>,
+    position: usize,
+}
+
+struct Toast {
+    message: SharedString,
+    /// Says ⌘Z undoes it.
+    undo: bool,
+    epoch: usize,
+}
+
+pub struct Root {
+    tab: Mailbox,
+    list: Entity<MailList>,
+    page: Page,
+    power: Option<PowerQueue>,
+    search: Entity<TextField>,
+    searching: bool,
+    /// The counts on the tabs: new mail in the inbox, the news and spam; drafts.
+    counts: HashMap<Mailbox, usize>,
+    toast: Option<Toast>,
+    toast_epoch: usize,
+    open_menu: Option<ToolbarMenu>,
+    /// The menu last closed by a click outside it, and where (see `close_menu_from_outside`).
+    closed_menu: Option<(ToolbarMenu, Point<Pixels>)>,
+    /// Set on mouse down in the toolbar; the window moves if the mouse then drags.
+    should_move: bool,
+    _subscriptions: Vec<Subscription>,
+}
+
+impl Root {
+    pub fn new(window: &mut Window, cx: &mut Context<Self>) -> Self {
+        let list = cx.new(|cx| MailList::new(ListMode::Mailbox(Mailbox::Inbox), cx));
+        let search = cx.new(|cx| TextField::new("Search all mail", window, cx).on_toolbar());
+        let subscriptions = vec![
+            cx.subscribe_in(&list, window, |this, _, event, window, cx| match event {
+                MailListEvent::Open(id) => this.open_email(*id, window, cx),
+                MailListEvent::OpenInWindow(id) => this.open_in_window(*id, cx),
+                MailListEvent::PowerThrough => this.power_through(&PowerThrough, window, cx),
+            }),
+            cx.subscribe_in(&search, window, |this, search, event, window, cx| match event {
+                TextFieldEvent::Changed => {
+                    let query = search.read(cx).text().to_string();
+                    this.list
+                        .update(cx, |list, cx| list.set_mode(ListMode::Search(query), cx));
+                }
+                // ↓ in the search moves on to the results.
+                TextFieldEvent::ExitDown => this.focus_results(window, cx),
+                TextFieldEvent::ExitUp | TextFieldEvent::SpellingResolved { .. } => {}
+            }),
+            cx.subscribe_in(&mail::mail(cx), window, |this, _, event, window, cx| {
+                this.mail_changed(event, window, cx)
+            }),
+            window.observe_window_appearance(theme::appearance_changed),
+        ];
+        window.focus(&list.focus_handle(cx), cx);
+        list.update(cx, |list, cx| list.select_first(cx));
+        let mut this = Self {
+            tab: Mailbox::Inbox,
+            list,
+            page: Page::List,
+            power: None,
+            search,
+            searching: false,
+            counts: HashMap::new(),
+            toast: None,
+            toast_epoch: 0,
+            open_menu: None,
+            closed_menu: None,
+            should_move: false,
+            _subscriptions: subscriptions,
+        };
+        this.refresh_counts(cx);
+        this
+    }
+
+    fn mail_changed(&mut self, event: &MailEvent, window: &mut Window, cx: &mut Context<Self>) {
+        if let MailEvent::Sent { to } = event {
+            self.show_toast(format!("Sent to {to}"), false, cx);
+        }
+        self.list.update(cx, |list, cx| list.reload(cx));
+        self.refresh_counts(cx);
+        if let Page::Email(view) = &self.page {
+            let present = view.update(cx, |view, cx| view.reload(cx));
+            if !present {
+                self.show_list(window, cx);
+            }
+        }
+    }
+
+    fn refresh_counts(&mut self, cx: &mut Context<Self>) {
+        let store = cx.global::<Store>();
+        let count = |result: anyhow::Result<usize>| result.unwrap_or(0);
+        self.counts = HashMap::from([
+            (Mailbox::Inbox, count(store.unseen_count(Mailbox::Inbox))),
+            (Mailbox::News, count(store.unseen_count(Mailbox::News))),
+            (Mailbox::Junk, count(store.unseen_count(Mailbox::Junk))),
+            (Mailbox::Drafts, count(store.count(Mailbox::Drafts))),
+        ]);
+        cx.notify();
+    }
+
+    // MARK: Pages
+
+    fn open_email(&mut self, id: i64, window: &mut Window, cx: &mut Context<Self>) {
+        let store = cx.global::<Store>();
+        if let Ok(Some(EmailState {
+            mailbox: Mailbox::Drafts,
+            ..
+        })) = store.email_state(id)
+        {
+            cx.defer(move |cx| compose::open(ComposeKind::Draft(id), cx));
+            return;
+        }
+        let Some(view) = EmailView::open(id, false, cx) else {
+            return;
+        };
+        self.power = None;
+        self.show_email_view(view, window, cx);
+        mail::mail(cx).update(cx, |mail, cx| mail.mark_seen(id, cx));
+        self.list.update(cx, |list, cx| list.select(id, cx));
+        debug_log(format_args!("opened email {id}"));
+    }
+
+    fn show_email_view(
+        &mut self,
+        view: Entity<EmailView>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        window.focus(&view.focus_handle(cx), cx);
+        self.page = Page::Email(view);
+        self.open_menu = None;
+        cx.notify();
+    }
+
+    fn show_list(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.page = Page::List;
+        self.power = None;
+        self.open_menu = None;
+        window.focus(&self.list.focus_handle(cx), cx);
+        debug_log(format_args!("showed list"));
+        cx.notify();
+    }
+
+    fn set_tab(&mut self, mailbox: Mailbox, window: &mut Window, cx: &mut Context<Self>) {
+        self.tab = mailbox;
+        self.searching = false;
+        self.list.update(cx, |list, cx| {
+            list.set_mode(ListMode::Mailbox(mailbox), cx);
+            list.select_first(cx);
+        });
+        debug_log(format_args!("showed tab {}", mailbox.code()));
+        self.show_list(window, cx);
+    }
+
+    fn show_settings(&mut self, _: &ShowSettings, window: &mut Window, cx: &mut Context<Self>) {
+        self.power = None;
+        self.open_menu = None;
+        let page = cx.new(|cx| SettingsPage::new(window, cx));
+        window.focus(&page.focus_handle(cx), cx);
+        self.page = Page::Settings(page);
+        debug_log(format_args!("showed settings"));
+        cx.notify();
+    }
+
+    /// The message an action is about: the one open, or the one selected in the list.
+    fn target(&self, cx: &App) -> Option<i64> {
+        match &self.page {
+            Page::Email(view) => Some(view.read(cx).id()),
+            Page::List => self.list.read(cx).selected(),
+            Page::Settings(_) => None,
+        }
+    }
+
+    // MARK: Actions on mail
+
+    fn act(&mut self, action: MailAction, window: &mut Window, cx: &mut Context<Self>) {
+        self.open_menu = None;
+        let Some(id) = self.target(cx) else {
+            return;
+        };
+        let result = mail::mail(cx).update(cx, |mail, cx| mail.perform(action, id, cx));
+        let done = match result {
+            Ok(Some(done)) => done,
+            Ok(None) => return,
+            Err(error) => {
+                self.show_toast(format!("Couldn't do that: {error:#}"), false, cx);
+                return;
+            }
+        };
+        self.show_toast(done.label.clone(), true, cx);
+        if self.power.is_some() {
+            // Approving a sender doesn't deal with the message: it stays open.
+            if action != MailAction::ApproveSender {
+                self.power_next(window, cx);
+            }
+        } else if done.moved && matches!(self.page, Page::Email(_)) {
+            // It left the list it was opened from: back there, with the next one selected.
+            self.show_list(window, cx);
+        }
+    }
+
+    fn archive(&mut self, _: &Archive, window: &mut Window, cx: &mut Context<Self>) {
+        self.act(MailAction::Archive, window, cx)
+    }
+
+    fn toggle_read(&mut self, _: &ToggleRead, window: &mut Window, cx: &mut Context<Self>) {
+        self.act(MailAction::ToggleRead, window, cx)
+    }
+
+    fn toggle_spam(&mut self, _: &ToggleSpam, window: &mut Window, cx: &mut Context<Self>) {
+        self.act(MailAction::ToggleSpam, window, cx)
+    }
+
+    fn approve_sender(&mut self, _: &ApproveSender, window: &mut Window, cx: &mut Context<Self>) {
+        self.act(MailAction::ApproveSender, window, cx)
+    }
+
+    fn toggle_news(&mut self, _: &ToggleNews, window: &mut Window, cx: &mut Context<Self>) {
+        self.act(MailAction::ToggleNews, window, cx)
+    }
+
+    /// ⌘Z (outside a text field): puts back what the last action changed, and shows that
+    /// message again.
+    fn undo(&mut self, _: &text_field::Undo, window: &mut Window, cx: &mut Context<Self>) {
+        self.open_menu = None;
+        let done = match mail::mail(cx).update(cx, |mail, cx| mail.undo(cx)) {
+            Ok(Some(done)) => done,
+            Ok(None) => return,
+            Err(error) => {
+                self.show_toast(format!("Couldn't undo: {error:#}"), false, cx);
+                return;
+            }
+        };
+        self.show_toast(format!("Undone: {}", done.label), false, cx);
+        let id = done.email_id;
+        if let Some(power) = &mut self.power
+            && let Some(position) = power.queue.iter().position(|queued| *queued == id)
+        {
+            power.position = position;
+            self.show_power_email(window, cx);
+            return;
+        }
+        // Back in its list: select it there.
+        self.list.update(cx, |list, cx| {
+            list.reload(cx);
+            list.select(id, cx);
+        });
+    }
+
+    fn copy_sender_address(
+        &mut self,
+        _: &CopySenderAddress,
+        _: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let Some(id) = self.target(cx) else {
+            return;
+        };
+        let Ok(Some(email)) = cx.global::<Store>().email(id) else {
+            return;
+        };
+        let address = email.from.email;
+        cx.write_to_clipboard(ClipboardItem::new_string(address.clone()));
+        debug_log(format_args!("copied sender address {address}"));
+        self.show_toast(format!("Copied {address}"), false, cx);
+    }
+
+    fn open_in_new_window(
+        &mut self,
+        _: &OpenInNewWindow,
+        _: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if let Some(id) = self.target(cx) {
+            self.open_in_window(id, cx);
+        }
+    }
+
+    fn open_in_window(&mut self, id: i64, cx: &mut Context<Self>) {
+        cx.defer(move |cx| email_window::open(id, cx));
+    }
+
+    fn compose(&mut self, kind: impl FnOnce(i64) -> ComposeKind, cx: &mut Context<Self>) {
+        if let Some(id) = self.target(cx) {
+            let kind = kind(id);
+            cx.defer(move |cx| compose::open(kind, cx));
+        }
+    }
+
+    fn reply(&mut self, _: &Reply, _: &mut Window, cx: &mut Context<Self>) {
+        self.compose(|id| ComposeKind::Reply { id, all: false }, cx)
+    }
+
+    fn reply_all(&mut self, _: &ReplyAll, _: &mut Window, cx: &mut Context<Self>) {
+        self.compose(|id| ComposeKind::Reply { id, all: true }, cx)
+    }
+
+    fn forward(&mut self, _: &Forward, _: &mut Window, cx: &mut Context<Self>) {
+        self.compose(ComposeKind::Forward, cx)
+    }
+
+    fn new_message(&mut self, _: &NewMessage, _: &mut Window, cx: &mut Context<Self>) {
+        cx.defer(|cx| compose::open(ComposeKind::New, cx));
+    }
+
+    // MARK: Powering through
+
+    fn power_through(&mut self, _: &PowerThrough, window: &mut Window, cx: &mut Context<Self>) {
+        self.open_menu = None;
+        let queue = cx
+            .global::<Store>()
+            .unseen_oldest_first(Mailbox::Inbox)
+            .unwrap_or_default();
+        if queue.is_empty() {
+            self.show_toast("Nothing new to power through".to_string(), false, cx);
+            return;
+        }
+        if self.tab != Mailbox::Inbox || self.searching {
+            self.set_tab(Mailbox::Inbox, window, cx);
+        }
+        debug_log(format_args!("power through {} emails", queue.len()));
+        self.power = Some(PowerQueue { queue, position: 0 });
+        self.show_power_email(window, cx);
+    }
+
+    fn show_power_email(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(power) = &self.power else {
+            return;
+        };
+        let id = power.queue[power.position];
+        let progress = PowerProgress {
+            position: power.position + 1,
+            total: power.queue.len(),
+        };
+        let Some(view) = EmailView::open(id, false, cx) else {
+            // Gone meanwhile: on to the next one.
+            return self.power_next(window, cx);
+        };
+        view.update(cx, |view, cx| view.set_power(Some(progress), cx));
+        let power = self.power.take();
+        self.show_email_view(view, window, cx);
+        self.power = power;
+        self.list.update(cx, |list, cx| list.select(id, cx));
+        debug_log(format_args!(
+            "power through: email {id} ({} of {})",
+            progress.position, progress.total
+        ));
+    }
+
+    /// On to the next message that's still new in the inbox, or done.
+    fn power_next(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(power) = &self.power else {
+            return;
+        };
+        let store = cx.global::<Store>();
+        let still_new = |id: i64| {
+            matches!(
+                store.email_state(id),
+                Ok(Some(EmailState {
+                    mailbox: Mailbox::Inbox,
+                    seen: false
+                }))
+            )
+        };
+        let next = (power.position + 1..power.queue.len()).find(|&index| still_new(power.queue[index]));
+        match next {
+            Some(position) => {
+                if let Some(power) = &mut self.power {
+                    power.position = position;
+                }
+                self.show_power_email(window, cx);
+            }
+            None => {
+                debug_log(format_args!("power through: done"));
+                self.show_list(window, cx);
+                self.show_toast("All caught up".to_string(), false, cx);
+            }
+        }
+    }
+
+    fn next_email(&mut self, _: &NextEmail, window: &mut Window, cx: &mut Context<Self>) {
+        if self.power.is_some() {
+            debug_log(format_args!("power through: skipped"));
+            return self.power_next(window, cx);
+        }
+        self.read_neighbor(true, window, cx);
+    }
+
+    fn previous_email(&mut self, _: &PreviousEmail, window: &mut Window, cx: &mut Context<Self>) {
+        if let Some(power) = &mut self.power {
+            if power.position > 0 {
+                power.position -= 1;
+                self.show_power_email(window, cx);
+            }
+            return;
+        }
+        self.read_neighbor(false, window, cx);
+    }
+
+    fn read_neighbor(&mut self, forward: bool, window: &mut Window, cx: &mut Context<Self>) {
+        let Page::Email(view) = &self.page else {
+            return;
+        };
+        let id = view.read(cx).id();
+        if let Some(next) = self.list.read(cx).neighbor(id, forward) {
+            self.open_email(next, window, cx);
+        }
+    }
+
+    // MARK: Search, menus, going back
+
+    fn find(&mut self, _: &Find, window: &mut Window, cx: &mut Context<Self>) {
+        self.open_menu = None;
+        self.power = None;
+        self.page = Page::List;
+        self.searching = true;
+        let query = self.search.read(cx).text().to_string();
+        self.list
+            .update(cx, |list, cx| list.set_mode(ListMode::Search(query), cx));
+        window.focus(&self.search.focus_handle(cx), cx);
+        self.search
+            .update(cx, |search, cx| search.select_all_text(window, cx));
+        debug_log(format_args!("showed search"));
+        cx.notify();
+    }
+
+    fn close_search(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.searching = false;
+        let tab = self.tab;
+        self.list
+            .update(cx, |list, cx| list.set_mode(ListMode::Mailbox(tab), cx));
+        self.show_list(window, cx);
+    }
+
+    /// Return or ↓ in the search: on to the results.
+    fn focus_results(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        window.focus(&self.list.focus_handle(cx), cx);
+        self.list.update(cx, |list, cx| list.select_first(cx));
+        cx.notify();
+    }
+
+    /// Escape: closes a menu; else stops powering through, leaves a message or the settings
+    /// for the list, or closes the search.
+    fn dismiss(&mut self, _: &text_field::DismissMenu, window: &mut Window, cx: &mut Context<Self>) {
+        if self.open_menu.take().is_some() {
+            cx.notify();
+        } else {
+            self.go_back(&GoBack, window, cx);
+        }
+    }
+
+    fn go_back(&mut self, _: &GoBack, window: &mut Window, cx: &mut Context<Self>) {
+        match &self.page {
+            Page::Email(_) | Page::Settings(_) => {
+                if self.power.is_some() {
+                    debug_log(format_args!("power through: stopped"));
+                }
+                self.show_list(window, cx);
+            }
+            Page::List if self.searching => self.close_search(window, cx),
+            Page::List => window.focus(&self.list.focus_handle(cx), cx),
+        }
+    }
+
+    fn toggle_help(&mut self, _: &ToggleHelp, _: &mut Window, cx: &mut Context<Self>) {
+        self.toggle_menu(ToolbarMenu::Help, cx);
+    }
+
+    fn toggle_menu(&mut self, menu: ToolbarMenu, cx: &mut Context<Self>) {
+        self.open_menu = (self.open_menu != Some(menu)).then_some(menu);
+        cx.notify();
+    }
+
+    /// A click outside an open menu closes it. The mouse goes down before the click, so
+    /// remember where: if it was on the menu's own button, that click shouldn't reopen it.
+    fn close_menu_from_outside(
+        &mut self,
+        event: &MouseDownEvent,
+        _: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if let Some(menu) = self.open_menu.take() {
+            self.closed_menu = Some((menu, event.position));
+            cx.notify();
+        }
+    }
+
+    fn click_menu_button(&mut self, menu: ToolbarMenu, event: &ClickEvent, cx: &mut Context<Self>) {
+        let closed = self.closed_menu.take();
+        if let ClickEvent::Mouse(click) = event
+            && let Some((closed, position)) = closed
+            && closed.button() == menu.button()
+            && position == click.down.position
+        {
+            return;
+        }
+        self.toggle_menu(menu, cx);
+    }
+
+    fn set_theme_mode(&mut self, mode: ThemeMode, window: &mut Window, cx: &mut Context<Self>) {
+        self.open_menu = None;
+        theme::set_mode(mode, window, cx);
+        cx.notify();
+    }
+
+    fn show_toast(&mut self, message: String, undo: bool, cx: &mut Context<Self>) {
+        self.toast_epoch += 1;
+        let epoch = self.toast_epoch;
+        self.toast = Some(Toast {
+            message: message.into(),
+            undo,
+            epoch,
+        });
+        cx.spawn(async move |this, cx| {
+            cx.background_executor().timer(TOAST_DURATION).await;
+            this.update(cx, |this, cx| {
+                if this.toast.as_ref().is_some_and(|toast| toast.epoch == epoch) {
+                    this.toast = None;
+                    cx.notify();
+                }
+            })
+            .ok();
+        })
+        .detach();
+        cx.notify();
+    }
+
+    // MARK: Rendering
+
+    fn render_toolbar(&mut self, window: &Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let theme = theme(cx).clone();
+        let back_label: Option<SharedString> = match (&self.page, self.searching) {
+            (Page::List, _) => None,
+            (_, true) => Some("Search".into()),
+            (_, false) => Some(self.tab.name().into()),
+        };
+        let leading = back_label.map(|label| {
+            ui::back_button(label, &theme).on_click(cx.listener(
+                |this, _: &ClickEvent, window, cx| this.go_back(&GoBack, window, cx),
+            ))
+        });
+        let center = if self.searching {
+            self.render_search(&theme, window, cx)
+        } else {
+            self.render_tabs(&theme, cx)
+        };
+
+        let more_menu = (self.open_menu == Some(ToolbarMenu::More))
+            .then(|| self.render_more_menu(&theme, cx));
+        let help_menu = (self.open_menu == Some(ToolbarMenu::Help)).then(|| {
+            let max_height = window.viewport_size().height - px(ui::TOOLBAR_HEIGHT + 12.);
+            ui::dropdown(
+                div()
+                    .occlude()
+                    .child(help::panel(max_height, cx))
+                    .on_mouse_down_out(cx.listener(Self::close_menu_from_outside)),
+            )
+        });
+        let more = div()
+            .relative()
+            .child(
+                ui::toolbar_icon_button("more", "icons/ellipsis-vertical.svg", &theme).on_click(
+                    cx.listener(|this, event: &ClickEvent, _, cx| {
+                        this.click_menu_button(ToolbarMenu::More, event, cx)
+                    }),
+                ),
+            )
+            .children(more_menu)
+            .children(help_menu);
+
+        div()
+            .id("toolbar")
+            .relative()
+            .flex_none()
+            .h(px(ui::TOOLBAR_HEIGHT))
+            .w_full()
+            .flex()
+            .items_center()
+            .justify_center()
+            .px(px(ui::TRAFFIC_LIGHTS_WIDTH + 110.))
+            .bg(theme.toolbar)
+            .font_family(theme::SANS)
+            .text_size(px(14.))
+            .text_color(theme.toolbar_text)
+            // The toolbar is the title bar: drag to move the window, double-click to zoom.
+            .on_mouse_down(
+                MouseButton::Left,
+                cx.listener(|this, event: &MouseDownEvent, window, _| {
+                    window.prevent_default();
+                    if event.click_count == 2 {
+                        window.titlebar_double_click();
+                    } else {
+                        this.should_move = true;
+                    }
+                }),
+            )
+            .on_mouse_up(
+                MouseButton::Left,
+                cx.listener(|this, _, _, _| this.should_move = false),
+            )
+            .on_mouse_down_out(cx.listener(|this, _, _, _| this.should_move = false))
+            .on_mouse_move(cx.listener(|this, _, window, _| {
+                if this.should_move {
+                    this.should_move = false;
+                    window.start_window_move();
+                }
+            }))
+            .children(leading.map(|button| {
+                div()
+                    .absolute()
+                    .left(px(ui::TRAFFIC_LIGHTS_WIDTH))
+                    .top_0()
+                    .h_full()
+                    .flex()
+                    .items_center()
+                    .child(button)
+            }))
+            .child(center)
+            .child(
+                div()
+                    .absolute()
+                    .right(px(12.))
+                    .top_0()
+                    .h_full()
+                    .flex()
+                    .items_center()
+                    .gap(px(4.))
+                    .child(
+                        ui::toolbar_icon_button("search-button", "icons/search.svg", &theme)
+                            .when(self.searching, |this| this.bg(theme.toolbar_hover))
+                            .on_click(cx.listener(|this, _: &ClickEvent, window, cx| {
+                                if this.searching {
+                                    this.close_search(window, cx)
+                                } else {
+                                    this.find(&Find, window, cx)
+                                }
+                            })),
+                    )
+                    .child(
+                        ui::toolbar_icon_button("compose", "icons/square-pen.svg", &theme)
+                            .on_click(cx.listener(|this, _: &ClickEvent, window, cx| {
+                                this.new_message(&NewMessage, window, cx)
+                            })),
+                    )
+                    .child(more),
+            )
+    }
+
+    /// The mailboxes as pills, the open one filled in, with their counts.
+    fn render_tabs(&self, theme: &Theme, cx: &mut Context<Self>) -> AnyElement {
+        div()
+            .flex()
+            .items_center()
+            .gap(px(4.))
+            .children(Mailbox::ALL.into_iter().map(|mailbox| {
+                let active = mailbox == self.tab && !self.searching;
+                let count = self.counts.get(&mailbox).copied().unwrap_or(0);
+                let (background, text) = if active {
+                    (theme.toolbar_text, theme.toolbar)
+                } else {
+                    (transparent_black(), theme.toolbar_text)
+                };
+                ui::toolbar_button(format!("tab-{}", mailbox.code()), theme)
+                    .h(px(30.))
+                    .px(px(12.))
+                    .gap(px(6.))
+                    .rounded_full()
+                    .bg(background)
+                    .text_color(text)
+                    .font_weight(gpui::FontWeight::MEDIUM)
+                    .child(mailbox.name())
+                    .when(count > 0, |this| {
+                        this.child(
+                            div()
+                                .min_w(px(18.))
+                                .h(px(18.))
+                                .px(px(5.))
+                                .rounded_full()
+                                .flex()
+                                .items_center()
+                                .justify_center()
+                                .text_size(px(11.))
+                                .font_weight(gpui::FontWeight::BOLD)
+                                .bg(if active { theme.toolbar } else { theme.toolbar_text })
+                                .text_color(if active { theme.toolbar_text } else { theme.toolbar })
+                                .child(count.to_string()),
+                        )
+                    })
+                    .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| {
+                        this.set_tab(mailbox, window, cx)
+                    }))
+            }))
+            .into_any_element()
+    }
+
+    fn render_search(&self, theme: &Theme, window: &Window, cx: &mut Context<Self>) -> AnyElement {
+        let focused = self.search.focus_handle(cx).is_focused(window);
+        div()
+            .id("search")
+            .flex_1()
+            .max_w(px(COLUMN_WIDTH - 160.))
+            .h(px(36.))
+            .flex()
+            .items_center()
+            .gap(px(10.))
+            .pl(px(12.))
+            .pr(px(6.))
+            .rounded(px(10.))
+            .bg(theme.toolbar_field)
+            .border_1()
+            .border_color(if focused {
+                theme.toolbar_text.opacity(0.5)
+            } else {
+                transparent_black()
+            })
+            .cursor_text()
+            .on_mouse_down(
+                MouseButton::Left,
+                cx.listener(move |this, _, window, cx| {
+                    window.focus(&this.search.focus_handle(cx), cx);
+                    this.search
+                        .update(cx, |search, cx| search.move_cursor_to(true, window, cx));
+                    cx.stop_propagation();
+                }),
+            )
+            .on_action(cx.listener(|this, _: &text_field::Newline, window, cx| {
+                this.focus_results(window, cx)
+            }))
+            .child(icon("icons/search.svg", 16., theme.toolbar_text))
+            .child(
+                div()
+                    .flex_1()
+                    .min_w_0()
+                    .text_size(px(15.))
+                    .line_height(px(20.))
+                    .text_color(theme.toolbar_text)
+                    .child(self.search.clone()),
+            )
+            .into_any_element()
+    }
+
+    /// The ⋮ menu: the appearance, the settings and the keyboard shortcuts.
+    fn render_more_menu(&self, theme: &Theme, cx: &mut Context<Self>) -> impl IntoElement + use<> {
+        ui::dropdown(
+            theme::menu_panel(cx)
+                .min_w(px(MORE_MENU_WIDTH))
+                .child(ui::menu_label("Appearance", theme))
+                .children(ThemeMode::ALL.into_iter().map(|mode| {
+                    ui::menu_item(mode.code(), theme)
+                        .child(icon(mode.icon(), 16., theme.icon))
+                        .child(div().flex_1().child(mode.label()))
+                        .child(ui::check_mark(mode == theme.mode, theme))
+                        .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| {
+                            this.set_theme_mode(mode, window, cx)
+                        }))
+                }))
+                .child(ui::menu_separator(theme))
+                .child(
+                    ui::menu_action("settings", "icons/settings.svg", "Settings…", Some("⌘,"), theme)
+                        .on_click(cx.listener(|this, _: &ClickEvent, window, cx| {
+                            this.show_settings(&ShowSettings, window, cx)
+                        })),
+                )
+                .child(
+                    ui::menu_action(
+                        "shortcuts",
+                        "icons/circle-help.svg",
+                        "Keyboard Shortcuts",
+                        Some("⌘/"),
+                        theme,
+                    )
+                    .on_click(cx.listener(|this, _: &ClickEvent, _, cx| {
+                        this.open_menu = Some(ToolbarMenu::Help);
+                        cx.notify();
+                    })),
+                )
+                .on_mouse_down_out(cx.listener(Self::close_menu_from_outside)),
+        )
+    }
+
+    fn render_toast(&self, theme: &Theme) -> Option<AnyElement> {
+        let toast = self.toast.as_ref()?;
+        Some(
+            div()
+                .absolute()
+                .bottom(px(24.))
+                .left_0()
+                .right_0()
+                .flex()
+                .justify_center()
+                .child(
+                    div()
+                        .id("toast")
+                        .occlude()
+                        .flex()
+                        .items_center()
+                        .gap(px(12.))
+                        .px(px(16.))
+                        .py(px(9.))
+                        .rounded_full()
+                        .bg(theme.text)
+                        .text_color(theme.background)
+                        .shadow_lg()
+                        .text_size(px(13.))
+                        .child(toast.message.clone())
+                        .when(toast.undo, |this| {
+                            this.child(
+                                div()
+                                    .flex()
+                                    .items_center()
+                                    .gap(px(4.))
+                                    .opacity(0.75)
+                                    .child(icon("icons/undo-2.svg", 13., theme.background))
+                                    .child("⌘Z"),
+                            )
+                        }),
+                )
+                .into_any_element(),
+        )
+    }
+}
+
+impl Render for Root {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let theme = theme(cx).clone();
+        let content: AnyElement = match &self.page {
+            Page::List => self.list.clone().into_any_element(),
+            Page::Email(view) => view.clone().into_any_element(),
+            Page::Settings(page) => page.clone().into_any_element(),
+        };
+        let can_undo = mail::mail(cx).read(cx).can_undo();
+        let on_mail = !matches!(self.page, Page::Settings(_));
+        div()
+            .key_context("Mail MainWindow")
+            .on_action(cx.listener(Self::dismiss))
+            .on_action(cx.listener(Self::go_back))
+            .on_action(cx.listener(Self::find))
+            .on_action(cx.listener(Self::toggle_help))
+            .on_action(cx.listener(Self::show_settings))
+            .on_action(cx.listener(Self::new_message))
+            .on_action(cx.listener(|this, _: &ShowInbox, window, cx| {
+                this.set_tab(Mailbox::Inbox, window, cx)
+            }))
+            .on_action(cx.listener(|this, _: &ShowNews, window, cx| {
+                this.set_tab(Mailbox::News, window, cx)
+            }))
+            .on_action(cx.listener(|this, _: &ShowSent, window, cx| {
+                this.set_tab(Mailbox::Sent, window, cx)
+            }))
+            .on_action(cx.listener(|this, _: &ShowDrafts, window, cx| {
+                this.set_tab(Mailbox::Drafts, window, cx)
+            }))
+            .on_action(cx.listener(|this, _: &ShowArchive, window, cx| {
+                this.set_tab(Mailbox::Archive, window, cx)
+            }))
+            .on_action(cx.listener(|this, _: &ShowSpam, window, cx| {
+                this.set_tab(Mailbox::Junk, window, cx)
+            }))
+            .when(on_mail, |this| {
+                this.on_action(cx.listener(Self::archive))
+                    .on_action(cx.listener(Self::toggle_read))
+                    .on_action(cx.listener(Self::toggle_spam))
+                    .on_action(cx.listener(Self::approve_sender))
+                    .on_action(cx.listener(Self::toggle_news))
+                    .on_action(cx.listener(Self::copy_sender_address))
+                    .on_action(cx.listener(Self::open_in_new_window))
+                    .on_action(cx.listener(Self::reply))
+                    .on_action(cx.listener(Self::reply_all))
+                    .on_action(cx.listener(Self::forward))
+                    .on_action(cx.listener(Self::power_through))
+                    .on_action(cx.listener(Self::next_email))
+                    .on_action(cx.listener(Self::previous_email))
+            })
+            // Only with something to undo, so Edit → Undo is greyed out otherwise.
+            .when(can_undo && on_mail, |this| {
+                this.on_action(cx.listener(Self::undo))
+            })
+            .size_full()
+            .flex()
+            .flex_col()
+            // The toolbar's blue runs down the sides, and the page lies on it.
+            .bg(theme.toolbar)
+            .text_color(theme.text)
+            .child(self.render_toolbar(window, cx))
+            .child(
+                div()
+                    .relative()
+                    .flex_1()
+                    .min_h_0()
+                    .mx(px(ui::PAGE_INSET))
+                    .rounded_t(px(ui::PAGE_RADIUS))
+                    .overflow_hidden()
+                    .bg(theme.background)
+                    .child(content)
+                    .children(self.render_toast(&theme)),
+            )
+    }
+}

@@ -1,0 +1,38 @@
+[package]
+name = "mail"
+version = "0.1.0"
+edition = "2024"
+publish = false
+description = "Mail: a JMAP email client for macOS"
+
+[[bin]]
+name = "mail"
+path = "src/main.rs"
+
+[dependencies]
+# gpui from git master (zed-industries/zed default branch). Cargo.lock pins the exact commit,
+# the same one Self uses.
+gpui = { git = "https://github.com/zed-industries/zed" }
+# `runtime_shaders` compiles the Metal shaders at launch, so the Command Line Tools are enough
+# (no full Xcode with the `metal` compiler needed).
+gpui_platform = { git = "https://github.com/zed-industries/zed", features = ["font-kit", "runtime_shaders"] }
+spellbook = "0.4"
+unicode-segmentation = "1.12"
+# `bundled` builds SQLite with FTS5, used for search (BM25 ranking).
+rusqlite = { version = "0.37", features = ["bundled"] }
+chrono = { version = "0.4", default-features = false, features = ["clock", "std"] }
+anyhow = "1"
+# The keyboard follows the message's language (input_source.rs): the window's
+# NSTextInputContext and the list of enabled input sources. The same versions gpui builds.
+objc2-app-kit = { version = "0.3", default-features = false, features = ["std", "NSResponder", "NSView", "NSTextInputContext"] }
+objc2-foundation = { version = "0.3", default-features = false, features = ["std", "NSString", "NSError"] }
+core-foundation = "0.10"
+raw-window-handle = "0.6"
+# The text field (from Self) can style Markdown; the compose window doesn't use that yet.
+pulldown-cmark = { version = "0.13", default-features = false }
+
+[dev-dependencies]
+tempfile = "3"
+
+[profile.dev.package."*"]
+opt-level = 2

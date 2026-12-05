@@ -1,0 +1,57 @@
+#!/usr/bin/env bash
+# Runs script/e2e/run in the mail-macos VM (see "Testing in a macOS VM" in README.md) and copies
+# its output to target/e2e-vm/<timestamp>/. Your own mouse and keyboard stay yours.
+#
+#   script/vm/e2e [--no-build]
+#
+# Mail.app is built here (script/bundle) and copied in: the VM runs on the same Mac, with fewer
+# cores and no warm target/. --no-build copies the Mail.app you already have.
+#
+# The test runs in Terminal in the VM's desktop session. Programs started over SSH aren't part
+# of that session, so they can't open windows or post events there, and Terminal is the app
+# that has Accessibility and Screen Recording permission in the VM.
+set -euo pipefail
+cd "$(dirname "$0")/../.."
+vm=${MAIL_VM:-mail-macos}
+ssh_config="$HOME/.lima/$vm/ssh.config"
+in_vm() { ssh -F "$ssh_config" "lima-$vm" "$@"; }
+app=target/release/bundle.noindex/Mail.app
+
+[[ "${1:-}" == "--no-build" ]] || script/bundle >/dev/null
+[[ -d "$app" ]] || { echo "no $app: run without --no-build" >&2; exit 1; }
+[[ "$(limactl list --format '{{.Status}}' "$vm")" == Running ]] || limactl start --tty=false "$vm"
+# SSH comes up a few seconds before the automatic login has started the desktop.
+in_vm 'for i in $(seq 90); do pgrep -x Dock >/dev/null && exit 0; sleep 1; done
+  echo "the VM never got to its desktop" >&2; exit 1'
+script/vm/sync
+in_vm "mkdir -p mail/$(dirname "$app")"
+rsync -a --delete -e "ssh -F $ssh_config" "$app/" "lima-$vm:mail/$app/"
+
+# A .command file opens in Terminal. This one leaves the test's exit status next to its output.
+in_vm 'cat > ~/e2e.command && chmod +x ~/e2e.command' <<'EOF'
+#!/bin/zsh -l
+cd ~/mail
+script/e2e/run --no-build 2>&1 | tee ~/e2e.log
+echo ${pipestatus[1]} > ~/e2e.status
+EOF
+# A fresh Terminal each run. Let the old one quit completely first: open fails with error -600
+# on a Terminal that's still quitting.
+in_vm 'rm -f ~/e2e.status; : > ~/e2e.log
+  killall Terminal 2>/dev/null
+  for i in $(seq 50); do pgrep -x Terminal >/dev/null || break; sleep 0.2; done
+  killall -9 Terminal 2>/dev/null
+  for i in 1 2 3 4 5; do open -a Terminal ~/e2e.command && exit 0; sleep 2; done; exit 1'
+
+# Show the output as it comes, until the status file appears (or 15 minutes pass).
+status=$(in_vm 'tail -n +1 -f ~/e2e.log >&2 & tailer=$!
+  for i in $(seq 900); do [ -e ~/e2e.status ] && break; sleep 1; done
+  sleep 0.5; kill $tailer
+  cat ~/e2e.status 2>/dev/null || echo "no result after 15 minutes: look at the VM window" >&2')
+
+run=$(in_vm 'ls -1d ~/mail/target/e2e/2*/ 2>/dev/null | tail -1')
+if [[ -n "$run" ]]; then
+  mkdir -p target/e2e-vm
+  rsync -a -e "ssh -F $ssh_config" "lima-$vm:$run" "target/e2e-vm/$(basename "$run")/"
+  echo "Output: target/e2e-vm/$(basename "$run")/"
+fi
+exit "${status:-1}"

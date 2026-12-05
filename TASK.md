@@ -27,7 +27,7 @@ Logo. Done: `./references/logo.png`.
 
 ## Phase 2
 
-SQLite backend with mock data, no JAMP integration yet.
+SQLite backend with mock data, no JMAP integration yet.
 
 User interface mock and basic interactions, like writing an email, inbox, sent section, drafts. See `./references/mail-mockup.jpg` for ideas.
 

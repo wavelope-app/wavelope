@@ -1,0 +1,294 @@
+//! Colors, fonts and the System / Light / Dark appearance setting.
+
+use std::borrow::Cow;
+
+use gpui::{
+    App, AssetSource, Div, Global, Hsla, SharedString, Styled, Window, WindowAppearance, div,
+    prelude::*, px,
+};
+
+use crate::color::oklch;
+use crate::store::Store;
+
+/// The system font, for everything.
+pub const SANS: &str = ".SystemUIFont";
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ThemeMode {
+    System,
+    Light,
+    Dark,
+}
+
+impl ThemeMode {
+    pub const ALL: [ThemeMode; 3] = [ThemeMode::System, ThemeMode::Light, ThemeMode::Dark];
+
+    pub fn label(self) -> &'static str {
+        match self {
+            ThemeMode::System => "System",
+            ThemeMode::Light => "Light",
+            ThemeMode::Dark => "Dark",
+        }
+    }
+
+    pub fn code(self) -> &'static str {
+        match self {
+            ThemeMode::System => "system",
+            ThemeMode::Light => "light",
+            ThemeMode::Dark => "dark",
+        }
+    }
+
+    pub fn icon(self) -> &'static str {
+        match self {
+            ThemeMode::System => "icons/contrast.svg",
+            ThemeMode::Light => "icons/sun.svg",
+            ThemeMode::Dark => "icons/moon.svg",
+        }
+    }
+
+    fn from_code(code: &str) -> Option<Self> {
+        Self::ALL.into_iter().find(|mode| mode.code() == code)
+    }
+}
+
+/// Every color is OKLCH (lightness, chroma, hue; see `color.rs`), drawn in Display P3. The blues
+/// come from the app icon: a deep ocean blue for the toolbar, a brighter one for the accent.
+#[derive(Clone, Debug)]
+pub struct Theme {
+    pub mode: ThemeMode,
+    pub background: Hsla,
+    /// Menus, popovers, cards.
+    pub surface: Hsla,
+    pub text: Hsla,
+    pub secondary_text: Hsla,
+    pub placeholder: Hsla,
+    pub disabled: Hsla,
+    pub icon: Hsla,
+    pub separator: Hsla,
+    pub border: Hsla,
+    pub hover: Hsla,
+    /// The selected row in a list.
+    pub selected_row: Hsla,
+    pub accent: Hsla,
+    /// Text on an accent background.
+    pub accent_text: Hsla,
+    pub selection: Hsla,
+    pub misspelling: Hsla,
+    /// A sender who isn't approved yet: their badge and section.
+    pub new_sender: Hsla,
+    pub new_sender_background: Hsla,
+    /// Spam, and anything else that warns.
+    pub danger: Hsla,
+    pub danger_background: Hsla,
+    /// The toolbar: the ocean blue of the icon, which also runs down the window's sides.
+    pub toolbar: Hsla,
+    /// Icons, labels, typed text and the caret on the toolbar.
+    pub toolbar_text: Hsla,
+    pub toolbar_placeholder: Hsla,
+    /// The search field's fill.
+    pub toolbar_field: Hsla,
+    /// A toolbar button under the mouse.
+    pub toolbar_hover: Hsla,
+}
+
+impl Global for Theme {}
+
+impl Theme {
+    fn light(mode: ThemeMode) -> Self {
+        Self {
+            mode,
+            background: oklch(0.984, 0.005, 240.).into(),
+            surface: oklch(0.996, 0.003, 240.).into(),
+            text: oklch(0.250, 0.020, 255.).into(),
+            secondary_text: oklch(0.520, 0.020, 250.).into(),
+            placeholder: oklch(0.700, 0.015, 245.).into(),
+            disabled: oklch(0.760, 0.012, 245.).into(),
+            icon: oklch(0.560, 0.022, 250.).into(),
+            separator: oklch(0.925, 0.008, 240.).into(),
+            border: oklch(0.880, 0.010, 240.).into(),
+            hover: oklch(0.950, 0.010, 240.).into(),
+            selected_row: oklch(0.935, 0.030, 240.).into(),
+            accent: oklch(0.580, 0.160, 250.).into(),
+            accent_text: oklch(1., 0., 0.).into(),
+            selection: oklch(0.580, 0.160, 250.).hsla().alpha(0.2),
+            misspelling: oklch(0.641, 0.229, 23.).into(),
+            new_sender: oklch(0.560, 0.130, 65.).into(),
+            new_sender_background: oklch(0.950, 0.050, 85.).into(),
+            danger: oklch(0.560, 0.190, 25.).into(),
+            danger_background: oklch(0.955, 0.025, 25.).into(),
+            toolbar: oklch(0.470, 0.140, 255.).into(),
+            toolbar_text: oklch(0.970, 0.020, 230.).into(),
+            toolbar_placeholder: oklch(0.970, 0.020, 230.).hsla().alpha(0.62),
+            toolbar_field: oklch(1., 0., 0.).hsla().alpha(0.15),
+            toolbar_hover: oklch(1., 0., 0.).hsla().alpha(0.14),
+        }
+    }
+
+    fn dark(mode: ThemeMode) -> Self {
+        Self {
+            mode,
+            background: oklch(0.205, 0.012, 250.).into(),
+            surface: oklch(0.255, 0.014, 250.).into(),
+            text: oklch(0.900, 0.010, 240.).into(),
+            secondary_text: oklch(0.680, 0.015, 245.).into(),
+            placeholder: oklch(0.500, 0.012, 245.).into(),
+            disabled: oklch(0.450, 0.010, 245.).into(),
+            icon: oklch(0.660, 0.015, 245.).into(),
+            separator: oklch(0.280, 0.012, 250.).into(),
+            border: oklch(0.340, 0.012, 250.).into(),
+            hover: oklch(0.255, 0.014, 250.).into(),
+            selected_row: oklch(0.290, 0.035, 250.).into(),
+            accent: oklch(0.720, 0.140, 240.).into(),
+            accent_text: oklch(0.200, 0.030, 250.).into(),
+            selection: oklch(0.720, 0.140, 240.).hsla().alpha(0.25),
+            misspelling: oklch(0.716, 0.227, 21.).into(),
+            new_sender: oklch(0.800, 0.130, 80.).into(),
+            new_sender_background: oklch(0.300, 0.050, 75.).into(),
+            danger: oklch(0.720, 0.170, 25.).into(),
+            danger_background: oklch(0.290, 0.050, 25.).into(),
+            toolbar: oklch(0.330, 0.090, 255.).into(),
+            toolbar_text: oklch(0.920, 0.020, 230.).into(),
+            toolbar_placeholder: oklch(0.920, 0.020, 230.).hsla().alpha(0.55),
+            toolbar_field: oklch(1., 0., 0.).hsla().alpha(0.10),
+            toolbar_hover: oklch(1., 0., 0.).hsla().alpha(0.10),
+        }
+    }
+
+    fn resolve(mode: ThemeMode, appearance: WindowAppearance) -> Self {
+        let dark = match mode {
+            ThemeMode::System => matches!(
+                appearance,
+                WindowAppearance::Dark | WindowAppearance::VibrantDark
+            ),
+            ThemeMode::Light => false,
+            ThemeMode::Dark => true,
+        };
+        if dark {
+            Self::dark(mode)
+        } else {
+            Self::light(mode)
+        }
+    }
+}
+
+pub fn theme(cx: &App) -> &Theme {
+    cx.global::<Theme>()
+}
+
+/// Reads the saved mode and sets the theme before the first window opens.
+pub fn init(cx: &mut App) {
+    let mode = cx
+        .global::<Store>()
+        .setting("theme")
+        .and_then(|code| ThemeMode::from_code(&code))
+        .unwrap_or(ThemeMode::System);
+    cx.set_window_appearance(native_appearance(mode));
+    let theme = Theme::resolve(mode, cx.window_appearance());
+    cx.set_global(theme);
+}
+
+/// Switches the mode, remembers it, and makes the native window chrome follow along.
+pub fn set_mode(mode: ThemeMode, window: &mut Window, cx: &mut App) {
+    cx.global::<Store>().set_setting("theme", mode.code());
+    cx.set_window_appearance(native_appearance(mode));
+    let theme = Theme::resolve(mode, window.appearance());
+    cx.set_global(theme);
+    cx.refresh_windows();
+}
+
+/// Called when the window's appearance changes (the system switched, or an override applied).
+pub fn appearance_changed(window: &mut Window, cx: &mut App) {
+    let mode = theme(cx).mode;
+    let theme = Theme::resolve(mode, window.appearance());
+    cx.set_global(theme);
+    window.refresh();
+}
+
+fn native_appearance(mode: ThemeMode) -> Option<WindowAppearance> {
+    match mode {
+        ThemeMode::System => None,
+        ThemeMode::Light => Some(WindowAppearance::Light),
+        ThemeMode::Dark => Some(WindowAppearance::Dark),
+    }
+}
+
+/// Rounded panel with a shadow, used for menus.
+pub fn menu_panel(cx: &App) -> Div {
+    let theme = theme(cx);
+    div()
+        .occlude()
+        .flex()
+        .flex_col()
+        .p_1()
+        .bg(theme.surface)
+        .rounded(px(9.))
+        .border_1()
+        .border_color(theme.border)
+        .shadow_lg()
+        .font_family(SANS)
+        .text_size(px(14.))
+        .line_height(px(20.))
+        .text_color(theme.text)
+}
+
+/// SVG icons compiled into the binary (Lucide, ISC license).
+pub struct Assets;
+
+macro_rules! icons {
+    ($($name:literal),* $(,)?) => {
+        fn icon_bytes(path: &str) -> Option<&'static [u8]> {
+            match path {
+                $(concat!("icons/", $name, ".svg") => {
+                    Some(include_bytes!(concat!("../assets/icons/", $name, ".svg")))
+                })*
+                _ => None,
+            }
+        }
+    };
+}
+
+icons!(
+    "archive",
+    "ban",
+    "check",
+    "chevron-down",
+    "chevron-left",
+    "circle-help",
+    "contrast",
+    "copy",
+    "ellipsis-vertical",
+    "external-link",
+    "file",
+    "forward",
+    "image-off",
+    "inbox",
+    "mail",
+    "mail-open",
+    "moon",
+    "newspaper",
+    "paperclip",
+    "reply",
+    "reply-all",
+    "search",
+    "send",
+    "settings",
+    "spell-check",
+    "square-pen",
+    "sun",
+    "trash-2",
+    "undo-2",
+    "user-check",
+    "x",
+    "zap",
+);
+
+impl AssetSource for Assets {
+    fn load(&self, path: &str) -> gpui::Result<Option<Cow<'static, [u8]>>> {
+        Ok(icon_bytes(path).map(Cow::Borrowed))
+    }
+
+    fn list(&self, _path: &str) -> gpui::Result<Vec<SharedString>> {
+        Ok(Vec::new())
+    }
+}

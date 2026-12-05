@@ -1,0 +1,400 @@
+//! What you do to mail (archive, mark read, spam, approve a sender, send a sender to the news),
+//! and undoing it. Every window shares one `Mail`, and listens to it to stay up to date: a
+//! message archived in its own window disappears from the main window's list.
+
+use anyhow::{Context as _, Result};
+use gpui::{App, AppContext, Context, Entity, EventEmitter, Global};
+
+use crate::debug_log;
+use crate::store::{EmailState, Mailbox, Store};
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum MailAction {
+    /// Archives a message (and marks it read); in the archive, moves it back to the inbox.
+    Archive,
+    /// Marks a message read, or unread again.
+    ToggleRead,
+    /// Moves a message to spam; in spam, back to the inbox.
+    ToggleSpam,
+    ApproveSender,
+    /// Files the sender's mail in News from now on (approving them), or in the inbox again.
+    ToggleNews,
+}
+
+/// What changed, as it was before: an undo puts it back.
+#[derive(Clone, Debug)]
+enum Revert {
+    Email(i64, EmailState),
+    Sender {
+        address: String,
+        approved: bool,
+        news: bool,
+    },
+}
+
+/// A done action, for the toast and its undo.
+#[derive(Clone, Debug)]
+pub struct Done {
+    pub email_id: i64,
+    /// "Archived", "Marked as read", …
+    pub label: String,
+    /// The message isn't where it was (archived, spam, moved to News), so a list drops it.
+    pub moved: bool,
+    revert: Vec<Revert>,
+}
+
+pub enum MailEvent {
+    /// Messages or senders changed: lists and counts read the database again.
+    Changed,
+    /// A message was sent from a compose window.
+    Sent { to: String },
+}
+
+#[derive(Default)]
+pub struct Mail {
+    /// Actions since launch, the last one last. ⌘Z undoes them one at a time.
+    undo_stack: Vec<Done>,
+}
+
+impl EventEmitter<MailEvent> for Mail {}
+
+struct MailGlobal(Entity<Mail>);
+
+impl Global for MailGlobal {}
+
+pub fn init(cx: &mut App) {
+    let mail = cx.new(|_| Mail::default());
+    cx.set_global(MailGlobal(mail));
+}
+
+pub fn mail(cx: &App) -> Entity<Mail> {
+    cx.global::<MailGlobal>().0.clone()
+}
+
+/// Tells every window that mail changed (a draft saved, a message read).
+pub fn changed(cx: &mut App) {
+    mail(cx).update(cx, |_, cx| cx.emit(MailEvent::Changed));
+}
+
+impl Mail {
+    pub fn can_undo(&self) -> bool {
+        !self.undo_stack.is_empty()
+    }
+
+    /// Does `action` to a message. Returns what was done, or `None` if there was nothing to
+    /// do (approving an approved sender, archiving a draft).
+    pub fn perform(
+        &mut self,
+        action: MailAction,
+        email_id: i64,
+        cx: &mut Context<Self>,
+    ) -> Result<Option<Done>> {
+        let done = apply(cx.global::<Store>(), action, email_id)?;
+        if let Some(done) = &done {
+            self.undo_stack.push(done.clone());
+            cx.emit(MailEvent::Changed);
+        }
+        Ok(done)
+    }
+
+    /// ⌘Z: puts back what the last action changed. Returns it.
+    pub fn undo(&mut self, cx: &mut Context<Self>) -> Result<Option<Done>> {
+        let Some(done) = self.undo_stack.pop() else {
+            return Ok(None);
+        };
+        if let Err(error) = revert(cx.global::<Store>(), &done) {
+            self.undo_stack.push(done);
+            return Err(error);
+        }
+        debug_log(format_args!(
+            "undid {} of email {}",
+            done.label, done.email_id
+        ));
+        cx.emit(MailEvent::Changed);
+        Ok(Some(done))
+    }
+
+    /// Opening a message marks it read. That isn't an action to undo.
+    pub fn mark_seen(&mut self, email_id: i64, cx: &mut Context<Self>) {
+        let store = cx.global::<Store>();
+        match store.email_state(email_id) {
+            Ok(Some(state)) if !state.seen => {
+                let seen = EmailState { seen: true, ..state };
+                if let Err(error) = store.set_email_state(email_id, seen) {
+                    eprintln!("failed to mark message {email_id} read: {error:#}");
+                    return;
+                }
+                cx.emit(MailEvent::Changed);
+            }
+            Ok(_) => {}
+            Err(error) => eprintln!("failed to read message {email_id}: {error:#}"),
+        }
+    }
+}
+
+/// Does `action` to a message. Returns what was done, or `None` if there was nothing to do
+/// (approving an approved sender, archiving a draft).
+pub fn apply(store: &Store, action: MailAction, email_id: i64) -> Result<Option<Done>> {
+    let email = store.email(email_id)?.context("the message is gone")?;
+    let before = EmailState {
+        mailbox: email.mailbox,
+        seen: email.seen,
+    };
+    let address = email.from.email.to_lowercase();
+    let done = match action {
+        MailAction::Archive => {
+            let (state, label, log) = match email.mailbox {
+                Mailbox::Inbox | Mailbox::News | Mailbox::Junk => (
+                    EmailState {
+                        mailbox: Mailbox::Archive,
+                        seen: true,
+                    },
+                    "Archived",
+                    "archived",
+                ),
+                Mailbox::Archive => (
+                    EmailState {
+                        mailbox: Mailbox::Inbox,
+                        seen: email.seen,
+                    },
+                    "Moved to the Inbox",
+                    "unarchived",
+                ),
+                Mailbox::Sent | Mailbox::Drafts => return Ok(None),
+            };
+            store.set_email_state(email_id, state)?;
+            debug_log(format_args!("{log} email {email_id}"));
+            Done {
+                email_id,
+                label: label.into(),
+                moved: true,
+                revert: vec![Revert::Email(email_id, before)],
+            }
+        }
+        MailAction::ToggleRead => {
+            let seen = !email.seen;
+            store.set_email_state(
+                email_id,
+                EmailState {
+                    mailbox: email.mailbox,
+                    seen,
+                },
+            )?;
+            let word = if seen { "read" } else { "unread" };
+            debug_log(format_args!("marked email {email_id} {word}"));
+            Done {
+                email_id,
+                label: format!("Marked as {word}"),
+                moved: false,
+                revert: vec![Revert::Email(email_id, before)],
+            }
+        }
+        MailAction::ToggleSpam => {
+            let (mailbox, label, log) = match email.mailbox {
+                Mailbox::Junk => (Mailbox::Inbox, "Not spam: moved to the Inbox", "out of"),
+                Mailbox::Sent | Mailbox::Drafts => return Ok(None),
+                _ => (Mailbox::Junk, "Moved to Spam", "to"),
+            };
+            store.set_email_state(
+                email_id,
+                EmailState {
+                    mailbox,
+                    seen: email.seen,
+                },
+            )?;
+            debug_log(format_args!("moved email {email_id} {log} spam"));
+            Done {
+                email_id,
+                label: label.into(),
+                moved: true,
+                revert: vec![Revert::Email(email_id, before)],
+            }
+        }
+        MailAction::ApproveSender => {
+            let sender = store.sender(&address)?.context("no such sender")?;
+            if sender.approved || email.mailbox.is_outgoing() {
+                return Ok(None);
+            }
+            store.set_sender_approved(&address, true)?;
+            debug_log(format_args!("approved sender {address}"));
+            Done {
+                email_id,
+                label: format!("Approved {address}"),
+                moved: false,
+                revert: vec![sender_revert(&sender)],
+            }
+        }
+        MailAction::ToggleNews => {
+            let sender = store.sender(&address)?.context("no such sender")?;
+            if email.mailbox.is_outgoing() {
+                return Ok(None);
+            }
+            let news = !sender.news;
+            let states: Vec<(i64, EmailState)> = store
+                .emails(if news { Mailbox::Inbox } else { Mailbox::News }, usize::MAX >> 1)?
+                .into_iter()
+                .filter(|email| email.from.email.eq_ignore_ascii_case(&address))
+                .map(|email| {
+                    let state = EmailState {
+                        mailbox: email.mailbox,
+                        seen: email.seen,
+                    };
+                    (email.id, state)
+                })
+                .collect();
+            store.set_sender_news(&address, news)?;
+            if news {
+                store.set_sender_approved(&address, true)?;
+            }
+            let mut revert = vec![sender_revert(&sender)];
+            revert.extend(
+                states
+                    .into_iter()
+                    .map(|(id, state)| Revert::Email(id, state)),
+            );
+            let (label, log) = if news {
+                (format!("{address} goes to News now"), "news")
+            } else {
+                (format!("{address} goes to the Inbox now"), "inbox")
+            };
+            debug_log(format_args!("moved sender {address} to {log}"));
+            Done {
+                email_id,
+                label,
+                moved: matches!(email.mailbox, Mailbox::Inbox | Mailbox::News),
+                revert,
+            }
+        }
+    };
+Ok(Some(done))
+}
+
+
+/// Puts back what an action changed, all of it or nothing.
+pub fn revert(store: &Store, done: &Done) -> Result<()> {
+    store.in_transaction(|store| {
+        // In reverse, so the messages a sender change moved go back after the sender.
+        for revert in done.revert.iter().rev() {
+            match revert {
+                Revert::Email(id, state) => store.set_email_state(*id, *state)?,
+                Revert::Sender {
+                    address,
+                    approved,
+                    news,
+                } => store.set_sender_flags(address, *approved, *news)?,
+            }
+        }
+        Ok(())
+    })
+}
+
+fn sender_revert(sender: &crate::store::Sender) -> Revert {
+    Revert::Sender {
+        address: sender.address.clone(),
+        approved: sender.approved,
+        news: sender.news,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::sample;
+    use crate::store::EmailSummary;
+
+    fn store() -> Store {
+        let store = Store::open_in_memory().unwrap();
+        sample::seed(&store).unwrap();
+        store
+    }
+
+    fn first(store: &Store, mailbox: Mailbox, pick: impl Fn(&EmailSummary) -> bool) -> i64 {
+        store
+            .emails(mailbox, 100)
+            .unwrap()
+            .into_iter()
+            .find(|email| pick(email))
+            .unwrap()
+            .id
+    }
+
+    fn state(store: &Store, id: i64) -> EmailState {
+        store.email_state(id).unwrap().unwrap()
+    }
+
+    #[test]
+    fn archive_and_undo() {
+        let store = store();
+        let id = first(&store, Mailbox::Inbox, |email| !email.seen);
+        let done = apply(&store, MailAction::Archive, id).unwrap().unwrap();
+        assert!(done.moved);
+        let archived = EmailState {
+            mailbox: Mailbox::Archive,
+            seen: true,
+        };
+        assert_eq!(state(&store, id), archived);
+        revert(&store, &done).unwrap();
+        let unread_in_inbox = EmailState {
+            mailbox: Mailbox::Inbox,
+            seen: false,
+        };
+        assert_eq!(state(&store, id), unread_in_inbox);
+        // In the archive, archiving moves it back to the inbox.
+        apply(&store, MailAction::Archive, id).unwrap();
+        apply(&store, MailAction::Archive, id).unwrap();
+        assert_eq!(state(&store, id).mailbox, Mailbox::Inbox);
+    }
+
+    #[test]
+    fn spam_and_back() {
+        let store = store();
+        let id = first(&store, Mailbox::Junk, |_| true);
+        apply(&store, MailAction::ToggleSpam, id).unwrap().unwrap();
+        assert_eq!(state(&store, id).mailbox, Mailbox::Inbox);
+        apply(&store, MailAction::ToggleSpam, id).unwrap().unwrap();
+        assert_eq!(state(&store, id).mailbox, Mailbox::Junk);
+        let draft = first(&store, Mailbox::Drafts, |_| true);
+        assert!(apply(&store, MailAction::ToggleSpam, draft).unwrap().is_none());
+    }
+
+    #[test]
+    fn news_moves_a_senders_mail_and_undo_moves_it_back() {
+        let store = store();
+        let id = first(&store, Mailbox::Inbox, |email| {
+            email.from.email == "maria@acme-design.com"
+        });
+        let inbox_before = store.count(Mailbox::Inbox).unwrap();
+        let done = apply(&store, MailAction::ToggleNews, id).unwrap().unwrap();
+        assert_eq!(store.count(Mailbox::Inbox).unwrap(), inbox_before - 2);
+        assert_eq!(state(&store, id).mailbox, Mailbox::News);
+
+        revert(&store, &done).unwrap();
+        assert_eq!(state(&store, id).mailbox, Mailbox::Inbox);
+        assert_eq!(store.count(Mailbox::Inbox).unwrap(), inbox_before);
+        let sender = store.sender("maria@acme-design.com").unwrap().unwrap();
+        assert!(!sender.news);
+    }
+
+    #[test]
+    fn approving_a_new_sender_once_and_undoing_it() {
+        let store = store();
+        let id = first(&store, Mailbox::Inbox, |email| !email.sender_approved);
+        let done = apply(&store, MailAction::ApproveSender, id).unwrap().unwrap();
+        assert!(store.summary(id).unwrap().unwrap().sender_approved);
+        assert!(apply(&store, MailAction::ApproveSender, id).unwrap().is_none());
+        revert(&store, &done).unwrap();
+        assert!(!store.summary(id).unwrap().unwrap().sender_approved);
+    }
+
+    #[test]
+    fn read_and_unread() {
+        let store = store();
+        let id = first(&store, Mailbox::Inbox, |email| !email.seen);
+        let done = apply(&store, MailAction::ToggleRead, id).unwrap().unwrap();
+        assert_eq!(done.label, "Marked as read");
+        assert!(!done.moved);
+        assert!(state(&store, id).seen);
+        apply(&store, MailAction::ToggleRead, id).unwrap();
+        assert!(!state(&store, id).seen);
+    }
+}

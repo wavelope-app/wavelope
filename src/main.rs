@@ -1,0 +1,190 @@
+//! Mail: a JMAP email client for macOS. Phase 2: everything works against the local SQLite
+//! database, which starts with sample mail; syncing with a JMAP server comes in Phase 3.
+
+mod address;
+mod attachments;
+mod color;
+mod compose;
+mod email_view;
+mod email_window;
+mod format;
+mod help;
+mod input_source;
+mod keys;
+mod languages;
+mod mail;
+mod mail_list;
+mod markdown;
+mod root;
+mod sample;
+mod settings_page;
+mod spelling;
+mod store;
+mod text_field;
+mod theme;
+mod ui;
+mod window_state;
+
+use std::path::PathBuf;
+
+use gpui::{
+    App, AppContext, Menu, MenuItem, OsAction, TitlebarOptions, WindowOptions, point, px, size,
+};
+
+use keys::{CloseWindow, Minimize, Quit, Zoom};
+use root::Root;
+use spelling::Spelling;
+use store::Store;
+
+struct Args {
+    database: PathBuf,
+    /// Start a new database without the sample mail.
+    empty: bool,
+}
+
+impl Args {
+    /// `--db PATH` picks the database (default: Application Support); `--empty` leaves a new
+    /// one without sample mail.
+    fn parse() -> Self {
+        let args: Vec<String> = std::env::args().collect();
+        let value = |flag: &str| {
+            args.iter()
+                .position(|arg| arg == flag)
+                .and_then(|index| args.get(index + 1))
+        };
+        Self {
+            database: value("--db")
+                .map(PathBuf::from)
+                .unwrap_or_else(Store::default_path),
+            empty: args.iter().any(|arg| arg == "--empty"),
+        }
+    }
+}
+
+/// Set `MAIL_DEBUG=1` to see what the app does in the terminal (the end-to-end test checks
+/// these lines).
+pub fn debug_log(message: std::fmt::Arguments) {
+    if std::env::var_os("MAIL_DEBUG").is_some() {
+        eprintln!("[mail] {message}");
+    }
+}
+
+fn main() {
+    let args = Args::parse();
+    let store = match Store::open(&args.database) {
+        Ok(store) => store,
+        Err(error) => {
+            eprintln!("Mail can't open its database: {error:#}");
+            std::process::exit(1);
+        }
+    };
+    // A new database: signatures to start with, and (until there's a server) sample mail.
+    if store.setting("initialized").is_none() {
+        if let Err(error) = sample::seed_signatures(&store) {
+            eprintln!("failed to add the signatures: {error:#}");
+        }
+        if !args.empty && store.is_empty().unwrap_or(false) {
+            match sample::seed(&store) {
+                Ok(()) => debug_log(format_args!("added sample mail")),
+                Err(error) => eprintln!("failed to add sample mail: {error:#}"),
+            }
+        }
+        store.set_setting("initialized", "1");
+    }
+
+    gpui_platform::application()
+        .with_assets(theme::Assets)
+        .run(move |cx: &mut App| {
+            cx.set_global(store);
+            theme::init(cx);
+            mail::init(cx);
+            text_field::bind_keys(cx);
+            mail_list::bind_keys(cx);
+            compose::bind_keys(cx);
+            keys::bind_keys(cx);
+            cx.on_action(|_: &Quit, cx| cx.quit());
+            // ⌘W in the main window (other windows close themselves).
+            cx.on_action(|_: &CloseWindow, cx| cx.quit());
+            cx.set_menus([
+                Menu::new("Mail").items([
+                    MenuItem::action("Settings…", keys::ShowSettings),
+                    MenuItem::separator(),
+                    MenuItem::action("Quit Mail", Quit),
+                ]),
+                Menu::new("File").items([
+                    MenuItem::action("New Message", keys::NewMessage),
+                    MenuItem::separator(),
+                    MenuItem::action("Close Window", CloseWindow),
+                ]),
+                Menu::new("Edit").items([
+                    MenuItem::os_action("Undo", text_field::Undo, OsAction::Undo),
+                    MenuItem::os_action("Redo", text_field::Redo, OsAction::Redo),
+                    MenuItem::separator(),
+                    MenuItem::os_action("Cut", text_field::Cut, OsAction::Cut),
+                    MenuItem::os_action("Copy", text_field::Copy, OsAction::Copy),
+                    MenuItem::os_action("Paste", text_field::Paste, OsAction::Paste),
+                    MenuItem::os_action("Select All", text_field::SelectAll, OsAction::SelectAll),
+                    MenuItem::separator(),
+                    MenuItem::action("Find…", keys::Find),
+                ]),
+                Menu::new("View").items([
+                    MenuItem::action("Inbox", keys::ShowInbox),
+                    MenuItem::action("News", keys::ShowNews),
+                    MenuItem::action("Sent", keys::ShowSent),
+                    MenuItem::action("Drafts", keys::ShowDrafts),
+                    MenuItem::action("Archive", keys::ShowArchive),
+                    MenuItem::action("Spam", keys::ShowSpam),
+                ]),
+                Menu::new("Window").items([
+                    MenuItem::action("Minimize", Minimize),
+                    MenuItem::action("Zoom", Zoom),
+                ]),
+                Menu::new("Help").items([MenuItem::action("Keyboard Shortcuts", keys::ToggleHelp)]),
+            ]);
+            cx.on_action(|_: &keys::NewMessage, cx| {
+                compose::open(compose::ComposeKind::New, cx)
+            });
+
+            Spelling::load_in_background(cx);
+
+            let (display_id, window_bounds) = window_state::restore(cx);
+            let window = cx
+                .open_window(
+                    WindowOptions {
+                        window_bounds: Some(window_bounds),
+                        display_id,
+                        titlebar: Some(TitlebarOptions {
+                            title: Some("Mail".into()),
+                            appears_transparent: true,
+                            traffic_light_position: Some(point(px(20.), px(21.))),
+                        }),
+                        window_min_size: Some(size(px(900.), px(480.))),
+                        // The theme's colors are converted to Display P3. Without this the
+                        // window isn't color-matched, and the values go to the display as they are.
+                        use_display_p3: true,
+                        ..Default::default()
+                    },
+                    |window, cx| {
+                        window.on_window_should_close(cx, |_, cx| {
+                            cx.quit();
+                            true
+                        });
+                        cx.new(|cx| {
+                            window_state::remember(window, cx);
+                            Root::new(window, cx)
+                        })
+                    },
+                )
+                .expect("failed to open the window");
+            // Minimize and Zoom act on the window in front.
+            cx.on_action(move |_: &Minimize, cx| {
+                let front = cx.active_window().unwrap_or(window.into());
+                front.update(cx, |_, window, _| window.minimize_window()).ok();
+            });
+            cx.on_action(move |_: &Zoom, cx| {
+                let front = cx.active_window().unwrap_or(window.into());
+                front.update(cx, |_, window, _| window.zoom_window()).ok();
+            });
+            cx.activate(true);
+        });
+}
