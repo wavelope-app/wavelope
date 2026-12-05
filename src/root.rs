@@ -3,20 +3,26 @@
 //!
 //! Powering through goes through the new mail in the inbox, oldest first, one message at a
 //! time in full: marking one read, archiving it or moving it to spam goes on to the next.
+//!
+//! A message that leaves for another mailbox flies there (`flight.rs`): it folds into an
+//! envelope that flies to the mailbox's tab, or to the ⋮ menu for Spam and Trash.
 
+use std::cell::RefCell;
 use std::collections::HashMap;
-use std::time::Duration;
+use std::rc::Rc;
+use std::time::{Duration, Instant};
 
 use gpui::{
-    AnyElement, App, ClickEvent, ClipboardItem, Context, Entity, Focusable, MouseButton,
-    MouseDownEvent, Pixels, Point, SharedString, Subscription, Window, div, prelude::*, px,
-    transparent_black,
+    AnyElement, App, Bounds, ClickEvent, ClipboardItem, Context, Entity, Focusable, MouseButton,
+    MouseDownEvent, Pixels, Point, SharedString, Subscription, Window, canvas, div, point,
+    prelude::*, px, size, transparent_black,
 };
 
 use crate::compose::{self, ComposeKind};
 use crate::debug_log;
 use crate::email_view::{EmailView, PowerProgress};
 use crate::email_window;
+use crate::flight::{self, Flight};
 use crate::help;
 use crate::keys::*;
 use crate::mail::{self, MailAction, MailEvent};
@@ -42,6 +48,13 @@ impl ToolbarMenu {
     fn button(self) -> Self {
         ToolbarMenu::More
     }
+}
+
+/// What a flight can fly to: a tab, or the ⋮ button (Spam and Trash are in its menu).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+enum Anchor {
+    Tab(Mailbox),
+    More,
 }
 
 enum Page {
@@ -79,6 +92,10 @@ pub struct Root {
     closed_menu: Option<(ToolbarMenu, Point<Pixels>)>,
     /// Set on mouse down in the toolbar; the window moves if the mouse then drags.
     should_move: bool,
+    /// A message on its way to another mailbox.
+    flight: Option<Flight>,
+    /// Where the tabs and the ⋮ button were drawn last, for a flight to aim at.
+    anchors: Rc<RefCell<HashMap<Anchor, Bounds<Pixels>>>>,
     _subscriptions: Vec<Subscription>,
 }
 
@@ -122,6 +139,8 @@ impl Root {
             open_menu: None,
             closed_menu: None,
             should_move: false,
+            flight: None,
+            anchors: Rc::default(),
             _subscriptions: subscriptions,
         };
         this.refresh_counts(cx);
@@ -145,6 +164,7 @@ impl Root {
     fn refresh_counts(&mut self, cx: &mut Context<Self>) {
         let store = cx.global::<Store>();
         let count = |result: anyhow::Result<usize>| result.unwrap_or(0);
+        // Spam's count shows in the ⋮ menu.
         self.counts = HashMap::from([
             (Mailbox::Inbox, count(store.unseen_count(Mailbox::Inbox))),
             (Mailbox::News, count(store.unseen_count(Mailbox::News))),
@@ -234,6 +254,8 @@ impl Root {
         let Some(id) = self.target(cx) else {
             return;
         };
+        // Where it is now, before it goes: where it flies from.
+        let from = self.bounds_of(id, cx);
         let result = mail::mail(cx).update(cx, |mail, cx| mail.perform(action, id, cx));
         let done = match result {
             Ok(Some(done)) => done,
@@ -244,6 +266,11 @@ impl Root {
             }
         };
         self.show_toast(done.label.clone(), true, cx);
+        if done.moved
+            && let Some(to) = done.to
+        {
+            self.fly(id, from, to, window, cx);
+        }
         if self.power.is_some() {
             // Approving a sender doesn't deal with the message: it stays open.
             if action != MailAction::ApproveSender {
@@ -273,6 +300,131 @@ impl Root {
 
     fn toggle_news(&mut self, _: &ToggleNews, window: &mut Window, cx: &mut Context<Self>) {
         self.act(MailAction::ToggleNews, window, cx)
+    }
+
+    fn delete(&mut self, _: &Delete, window: &mut Window, cx: &mut Context<Self>) {
+        self.act(MailAction::Delete, window, cx)
+    }
+
+    // MARK: Flights
+
+    /// Where a message is on screen: its sheet, or its row.
+    fn bounds_of(&self, id: i64, cx: &App) -> Option<Bounds<Pixels>> {
+        match &self.page {
+            Page::Email(view) if view.read(cx).id() == id => view.read(cx).visible_sheet_bounds(),
+            _ => self.list.read(cx).row_bounds(id),
+        }
+    }
+
+    /// Sends the message's envelope off to `to`, from where it was (or the middle of the page).
+    fn fly(
+        &mut self,
+        id: i64,
+        from: Option<Bounds<Pixels>>,
+        to: Mailbox,
+        window: &Window,
+        cx: &mut Context<Self>,
+    ) {
+        if cx.reduce_motion() {
+            return;
+        }
+        let from = from.unwrap_or_else(|| {
+            let viewport = window.viewport_size();
+            Bounds::centered_at(
+                point(viewport.width / 2., viewport.height / 2.),
+                size(px(320.), px(200.)),
+            )
+        });
+        self.flight = Some(Flight {
+            from,
+            to,
+            started: Instant::now(),
+        });
+        debug_log(format_args!("flew email {id} to {}", to.code()));
+        // Past its end, in case nothing else draws a frame: it's cleared in `render`.
+        cx.spawn(async move |this, cx| {
+            cx.background_executor()
+                .timer(Flight::duration() + Duration::from_millis(50))
+                .await;
+            this.update(cx, |_, cx| cx.notify()).ok();
+        })
+        .detach();
+        cx.notify();
+    }
+
+    /// What the flight to `mailbox` aims at: its tab if it's showing, else the ⋮ button.
+    fn anchor_for(&self, mailbox: Mailbox) -> Anchor {
+        let anchors = self.anchors.borrow();
+        if anchors.contains_key(&Anchor::Tab(mailbox)) {
+            Anchor::Tab(mailbox)
+        } else {
+            Anchor::More
+        }
+    }
+
+    /// Draws an anchor's place as it's laid out, for the next frame's flight.
+    fn record_anchor(&self, anchor: Anchor) -> impl IntoElement + use<> {
+        let anchors = self.anchors.clone();
+        canvas(
+            move |bounds, _, _| {
+                anchors.borrow_mut().insert(anchor, bounds);
+            },
+            |_, _, _, _| {},
+        )
+        .absolute()
+        .top_0()
+        .left_0()
+        .size_full()
+    }
+
+    /// The envelope in flight, drawn over everything.
+    fn render_flight(frame: flight::Frame, theme: &Theme) -> AnyElement {
+        let bounds = frame.bounds;
+        let (width, height) = (bounds.size.width.as_f32(), bounds.size.height.as_f32());
+        // Lines of text on the letter, fading as it becomes an envelope.
+        let lines = (frame.letter > 0.).then(|| {
+            let line = |width: f32| {
+                div()
+                    .h(px((height * 0.03).clamp(1.5, 5.)))
+                    .w(gpui::relative(width))
+                    .rounded_full()
+                    .bg(theme.separator.opacity(frame.letter))
+            };
+            div()
+                .absolute()
+                .top(px(height * 0.14))
+                .bottom(px(height * 0.14))
+                .left(px(width * 0.1))
+                .right(px(width * 0.1))
+                .flex()
+                .flex_col()
+                .justify_between()
+                .child(line(0.55).h(px((height * 0.05).clamp(2., 9.))))
+                .children([0.95, 0.9, 0.97, 0.7, 0.92, 0.5].map(line))
+        });
+        let envelope = 1. - frame.letter;
+        div()
+            .absolute()
+            .left(bounds.origin.x)
+            .top(bounds.origin.y)
+            .w(bounds.size.width)
+            .h(bounds.size.height)
+            .opacity(frame.opacity)
+            .rounded(px(frame.radius))
+            .bg(theme.sheet)
+            .shadow(theme::sheet_shadow(theme))
+            .flex()
+            .items_center()
+            .justify_center()
+            .children(lines)
+            .when(envelope > 0., |this| {
+                this.child(icon(
+                    "icons/mail.svg",
+                    width.min(height * 1.35) * 0.78,
+                    theme.accent.opacity(envelope),
+                ))
+            })
+            .into_any_element()
     }
 
     /// ⌘Z (outside a text field): puts back what the last action changed, and shows that
@@ -458,7 +610,10 @@ impl Root {
             return;
         };
         let id = view.read(cx).id();
-        if let Some(next) = self.list.read(cx).neighbor(id, forward) {
+        let next = self
+            .list
+            .update(cx, |list, cx| list.neighbor_loading(id, forward, cx));
+        if let Some(next) = next {
             self.open_email(next, window, cx);
         }
     }
@@ -583,7 +738,12 @@ impl Root {
 
     // MARK: Rendering
 
-    fn render_toolbar(&mut self, window: &Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render_toolbar(
+        &mut self,
+        gulp: Option<(Anchor, f32, Bounds<Pixels>)>,
+        window: &Window,
+        cx: &mut Context<Self>,
+    ) -> impl IntoElement {
         let theme = theme(cx).clone();
         let back_label: Option<SharedString> = match (&self.page, self.searching) {
             (Page::List, _) => None,
@@ -598,7 +758,7 @@ impl Root {
         let center = if self.searching {
             self.render_search(&theme, window, cx)
         } else {
-            self.render_tabs(&theme, cx)
+            self.render_tabs(gulp, &theme, cx)
         };
 
         let more_menu = (self.open_menu == Some(ToolbarMenu::More))
@@ -612,15 +772,34 @@ impl Root {
                     .on_mouse_down_out(cx.listener(Self::close_menu_from_outside)),
             )
         });
+        // The ⋮ button swallows what flies to Spam or Trash.
+        let more_scale = gulp
+            .filter(|(anchor, ..)| *anchor == Anchor::More)
+            .map(|(_, scale, _)| scale);
+        let more_button = ui::toolbar_button("more", &theme)
+            .w(px(34. * more_scale.unwrap_or(1.)))
+            .h(px(32. * more_scale.unwrap_or(1.)))
+            .justify_center()
+            .when(self.open_menu == Some(ToolbarMenu::More), |this| {
+                this.bg(theme.toolbar_hover)
+            })
+            .child(icon(
+                "icons/ellipsis-vertical.svg",
+                18. * more_scale.unwrap_or(1.),
+                theme.toolbar_text,
+            ))
+            .on_click(cx.listener(|this, event: &ClickEvent, _, cx| {
+                this.click_menu_button(ToolbarMenu::More, event, cx)
+            }));
         let more = div()
             .relative()
-            .child(
-                ui::toolbar_icon_button("more", "icons/ellipsis-vertical.svg", &theme).on_click(
-                    cx.listener(|this, event: &ClickEvent, _, cx| {
-                        this.click_menu_button(ToolbarMenu::More, event, cx)
-                    }),
-                ),
-            )
+            .w(px(34.))
+            .h(px(32.))
+            .flex()
+            .items_center()
+            .justify_center()
+            .child(self.record_anchor(Anchor::More))
+            .child(more_button)
             .children(more_menu)
             .children(help_menu);
 
@@ -702,50 +881,101 @@ impl Root {
             )
     }
 
-    /// The mailboxes as pills, the open one filled in, with their counts.
-    fn render_tabs(&self, theme: &Theme, cx: &mut Context<Self>) -> AnyElement {
+    /// The mailboxes as pills, the open one filled in, with their counts. Spam and Trash have
+    /// no tabs (they're in the ⋮ menu), but while one is open, a pill for it shows at the end.
+    fn render_tabs(
+        &self,
+        gulp: Option<(Anchor, f32, Bounds<Pixels>)>,
+        theme: &Theme,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let extra = (!Mailbox::TABS.contains(&self.tab)).then_some(self.tab);
+        let tab = |mailbox: Mailbox, cx: &mut Context<Self>| {
+            let scale = gulp
+                .filter(|(anchor, ..)| *anchor == Anchor::Tab(mailbox))
+                .map(|(_, scale, bounds)| (scale, bounds));
+            self.render_tab(mailbox, scale, theme, cx)
+        };
         div()
             .flex()
             .items_center()
             .gap(px(4.))
-            .children(Mailbox::ALL.into_iter().map(|mailbox| {
-                let active = mailbox == self.tab && !self.searching;
-                let count = self.counts.get(&mailbox).copied().unwrap_or(0);
-                let (background, text) = if active {
-                    (theme.toolbar_text, theme.toolbar)
-                } else {
-                    (transparent_black(), theme.toolbar_text)
-                };
-                ui::toolbar_button(format!("tab-{}", mailbox.code()), theme)
-                    .h(px(30.))
-                    .px(px(12.))
-                    .gap(px(6.))
-                    .rounded_full()
-                    .bg(background)
-                    .text_color(text)
-                    .font_weight(gpui::FontWeight::MEDIUM)
-                    .child(mailbox.name())
-                    .when(count > 0, |this| {
-                        this.child(
-                            div()
-                                .min_w(px(18.))
-                                .h(px(18.))
-                                .px(px(5.))
-                                .rounded_full()
-                                .flex()
-                                .items_center()
-                                .justify_center()
-                                .text_size(px(11.))
-                                .font_weight(gpui::FontWeight::BOLD)
-                                .bg(if active { theme.toolbar } else { theme.toolbar_text })
-                                .text_color(if active { theme.toolbar_text } else { theme.toolbar })
-                                .child(count.to_string()),
-                        )
-                    })
-                    .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| {
-                        this.set_tab(mailbox, window, cx)
-                    }))
+            .children(Mailbox::TABS.map(|mailbox| tab(mailbox, cx)))
+            .children(extra.map(|mailbox| {
+                div()
+                    .flex()
+                    .items_center()
+                    .gap(px(4.))
+                    .child(
+                        div()
+                            .mx(px(4.))
+                            .w(px(1.))
+                            .h(px(18.))
+                            .bg(theme.toolbar_text.opacity(0.3)),
+                    )
+                    .child(tab(mailbox, cx))
             }))
+            .into_any_element()
+    }
+
+    /// One tab: a pill with the mailbox's name and count. While it swallows a flight it's drawn
+    /// bigger (`scale`), in a box the size it was, so the tabs beside it don't move.
+    fn render_tab(
+        &self,
+        mailbox: Mailbox,
+        scale: Option<(f32, Bounds<Pixels>)>,
+        theme: &Theme,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let active = mailbox == self.tab && !self.searching;
+        let count = self.counts.get(&mailbox).copied().unwrap_or(0);
+        let (background, text) = if active {
+            (theme.toolbar_text, theme.toolbar)
+        } else {
+            (transparent_black(), theme.toolbar_text)
+        };
+        let s = scale.map_or(1., |(scale, _)| scale);
+        let pill = ui::toolbar_button(format!("tab-{}", mailbox.code()), theme)
+            .flex_none()
+            .h(px(30. * s))
+            .px(px(12. * s))
+            .gap(px(6. * s))
+            .rounded_full()
+            .bg(background)
+            .text_color(text)
+            .text_size(px(14. * s))
+            .font_weight(gpui::FontWeight::MEDIUM)
+            .child(mailbox.name())
+            .when(count > 0, |this| {
+                this.child(
+                    div()
+                        .min_w(px(18. * s))
+                        .h(px(18. * s))
+                        .px(px(5. * s))
+                        .rounded_full()
+                        .flex()
+                        .items_center()
+                        .justify_center()
+                        .text_size(px(11. * s))
+                        .font_weight(gpui::FontWeight::BOLD)
+                        .bg(if active { theme.toolbar } else { theme.toolbar_text })
+                        .text_color(if active { theme.toolbar_text } else { theme.toolbar })
+                        .child(count.to_string()),
+                )
+            })
+            .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| {
+                this.set_tab(mailbox, window, cx)
+            }));
+        div()
+            .relative()
+            .flex()
+            .items_center()
+            .justify_center()
+            .when_some(scale, |this, (_, bounds)| {
+                this.w(bounds.size.width).h(bounds.size.height)
+            })
+            .child(self.record_anchor(Anchor::Tab(mailbox)))
+            .child(pill)
             .into_any_element()
     }
 
@@ -795,11 +1025,45 @@ impl Root {
             .into_any_element()
     }
 
-    /// The ⋮ menu: the appearance, the settings and the keyboard shortcuts.
+    /// The ⋮ menu: Spam and Trash, the appearance, the settings and the keyboard shortcuts.
     fn render_more_menu(&self, theme: &Theme, cx: &mut Context<Self>) -> impl IntoElement + use<> {
+        let spam_count = self.counts.get(&Mailbox::Junk).copied().unwrap_or(0);
+        let mailbox_item = |mailbox: Mailbox,
+                            path: &'static str,
+                            shortcut: &'static str,
+                            count: usize,
+                            cx: &mut Context<Self>| {
+            ui::menu_item(mailbox.code(), theme)
+                .child(icon(path, 16., theme.icon))
+                .child(div().flex_1().child(mailbox.name()))
+                .when(count > 0, |this| {
+                    this.child(
+                        div()
+                            .min_w(px(18.))
+                            .h(px(18.))
+                            .px(px(5.))
+                            .rounded_full()
+                            .flex()
+                            .items_center()
+                            .justify_center()
+                            .text_size(px(11.))
+                            .font_weight(gpui::FontWeight::BOLD)
+                            .bg(theme.accent)
+                            .text_color(theme.accent_text)
+                            .child(count.to_string()),
+                    )
+                })
+                .child(div().pl(px(8.)).text_color(theme.secondary_text).child(shortcut))
+                .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| {
+                    this.set_tab(mailbox, window, cx)
+                }))
+        };
         ui::dropdown(
             theme::menu_panel(cx)
                 .min_w(px(MORE_MENU_WIDTH))
+                .child(mailbox_item(Mailbox::Junk, "icons/ban.svg", "⌘6", spam_count, cx))
+                .child(mailbox_item(Mailbox::Trash, "icons/trash-2.svg", "⌘7", 0, cx))
+                .child(ui::menu_separator(theme))
                 .child(ui::menu_label("Appearance", theme))
                 .children(ThemeMode::ALL.into_iter().map(|mode| {
                     ui::menu_item(mode.code(), theme)
@@ -879,6 +1143,31 @@ impl Root {
 impl Render for Root {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let theme = theme(cx).clone();
+        // A flight on: where the envelope is, and how big the tab swallowing it is, from where
+        // the tabs were last drawn.
+        let now = Instant::now();
+        let mut flight_frame = None;
+        let mut gulp = None;
+        if let Some(flight) = &self.flight {
+            let t = flight.elapsed(now);
+            let anchor = self.anchor_for(flight.to);
+            let target = self.anchors.borrow().get(&anchor).copied();
+            let to = target.map_or_else(
+                || point(window.viewport_size().width / 2., px(ui::TOOLBAR_HEIGHT / 2.)),
+                |bounds| bounds.center(),
+            );
+            flight_frame = flight::frame(flight.from, to, t);
+            gulp = flight::gulp_scale(t)
+                .zip(target)
+                .map(|(scale, bounds)| (anchor, scale, bounds));
+            if flight.is_over(now) {
+                self.flight = None;
+            } else {
+                window.request_animation_frame();
+            }
+        }
+        // Drawing the toolbar records where everything is again.
+        self.anchors.borrow_mut().clear();
         let content: AnyElement = match &self.page {
             Page::List => self.list.clone().into_any_element(),
             Page::Email(view) => view.clone().into_any_element(),
@@ -912,12 +1201,16 @@ impl Render for Root {
             .on_action(cx.listener(|this, _: &ShowSpam, window, cx| {
                 this.set_tab(Mailbox::Junk, window, cx)
             }))
+            .on_action(cx.listener(|this, _: &ShowTrash, window, cx| {
+                this.set_tab(Mailbox::Trash, window, cx)
+            }))
             .when(on_mail, |this| {
                 this.on_action(cx.listener(Self::archive))
                     .on_action(cx.listener(Self::toggle_read))
                     .on_action(cx.listener(Self::toggle_spam))
                     .on_action(cx.listener(Self::approve_sender))
                     .on_action(cx.listener(Self::toggle_news))
+                    .on_action(cx.listener(Self::delete))
                     .on_action(cx.listener(Self::copy_sender_address))
                     .on_action(cx.listener(Self::open_in_new_window))
                     .on_action(cx.listener(Self::reply))
@@ -931,13 +1224,14 @@ impl Render for Root {
             .when(can_undo && on_mail, |this| {
                 this.on_action(cx.listener(Self::undo))
             })
+            .relative()
             .size_full()
             .flex()
             .flex_col()
             // The toolbar's blue runs down the sides, and the page lies on it.
             .bg(theme.toolbar)
             .text_color(theme.text)
-            .child(self.render_toolbar(window, cx))
+            .child(self.render_toolbar(gulp, window, cx))
             .child(
                 div()
                     .relative()
@@ -950,5 +1244,6 @@ impl Render for Root {
                     .child(content)
                     .children(self.render_toast(&theme)),
             )
+            .children(flight_frame.map(|frame| Self::render_flight(frame, &theme)))
     }
 }

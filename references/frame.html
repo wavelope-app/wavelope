@@ -1,0 +1,349 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Mail: the blue frame</title>
+<!--
+  Ideas for the app's frame: the toolbar's blue, which also runs down the window's sides with the
+  page lying on it. Every colour is OKLCH, as in src/theme.rs (the app draws in Display P3, and
+  so do Safari and Chrome on a P3 display, so these look as they would in the app).
+
+  Gradients are only the kind gpui can draw: linear, two stops, at an angle (0° up, 90° right,
+  180° down), blended in Oklab. They'd go on the window's background (Root::render), so the
+  toolbar shows one end and the sides the rest.
+-->
+<style>
+  :root {
+    color-scheme: light;
+    --bg: oklch(0.965 0.006 240);
+    --ink: oklch(0.250 0.020 255);
+    --muted: oklch(0.520 0.020 250);
+    --card: oklch(0.996 0.003 240);
+    --line: oklch(0.900 0.008 240);
+    font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", system-ui, sans-serif;
+  }
+  body.dark-ui {
+    color-scheme: dark;
+    --bg: oklch(0.180 0.010 250);
+    --ink: oklch(0.900 0.010 240);
+    --muted: oklch(0.680 0.015 245);
+    --card: oklch(0.235 0.013 250);
+    --line: oklch(0.300 0.012 250);
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--ink); }
+  header {
+    position: sticky; top: 0; z-index: 10;
+    display: flex; align-items: center; gap: 18px; flex-wrap: wrap;
+    padding: 14px 28px; background: color-mix(in oklab, var(--bg) 88%, transparent);
+    backdrop-filter: blur(12px); border-bottom: 1px solid var(--line);
+  }
+  header h1 { margin: 0; font-size: 18px; font-weight: 650; }
+  header p { margin: 0; color: var(--muted); font-size: 13px; flex: 1; min-width: 280px; }
+  .segmented { display: inline-flex; border: 1px solid var(--line); border-radius: 9px; overflow: hidden; }
+  .segmented button {
+    border: 0; background: transparent; color: var(--ink); font: inherit; font-size: 13px;
+    padding: 6px 12px; cursor: pointer;
+  }
+  .segmented button.on { background: var(--ink); color: var(--bg); }
+  main { padding: 24px 28px 80px; max-width: 1500px; margin: 0 auto; }
+  h2 { font-size: 15px; margin: 34px 0 4px; }
+  h2 + p { margin: 0 0 16px; color: var(--muted); font-size: 13px; max-width: 760px; line-height: 1.5; }
+
+  /* The big preview */
+  #stage { display: grid; grid-template-columns: minmax(0, 1fr) 300px; gap: 24px; align-items: start; }
+  #stage-info h3 { margin: 4px 0 6px; font-size: 20px; }
+  #stage-info p { color: var(--muted); font-size: 14px; line-height: 1.5; margin: 0 0 14px; }
+  pre {
+    margin: 0; padding: 10px 12px; border-radius: 8px; background: var(--card);
+    border: 1px solid var(--line); font: 12px/1.5 ui-monospace, "SF Mono", Menlo, monospace;
+    white-space: pre-wrap; word-break: break-word; color: var(--ink);
+  }
+  @media (max-width: 1000px) { #stage { grid-template-columns: 1fr; } }
+
+  /* The grid of variants */
+  .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 560px), 1fr)); gap: 22px; }
+  .variant {
+    background: var(--card); border: 1px solid var(--line); border-radius: 14px; padding: 14px;
+    cursor: pointer; transition: border-color .15s, box-shadow .15s;
+  }
+  .variant:hover { box-shadow: 0 6px 24px oklch(0.3 0.05 255 / 0.12); }
+  .variant.on { border-color: oklch(0.580 0.160 250); box-shadow: 0 0 0 2px oklch(0.580 0.160 250 / 0.35); }
+  .variant .pair { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+  .variant.single .pair { grid-template-columns: 1fr; }
+  .variant h3 { margin: 12px 2px 2px; font-size: 14px; }
+  .variant p { margin: 0 2px; color: var(--muted); font-size: 12.5px; line-height: 1.45; }
+  .variant code { font: 11.5px ui-monospace, "SF Mono", Menlo, monospace; color: var(--muted); }
+
+  /* A window of the app */
+  .win {
+    --s: 1; /* scale */
+    position: relative; overflow: hidden; border-radius: calc(11px * var(--s));
+    box-shadow: 0 0 0 0.5px oklch(0 0 0 / 0.25), 0 calc(12px * var(--s)) calc(40px * var(--s)) oklch(0.2 0.05 255 / 0.25);
+    background: var(--frame); color: var(--frame-text);
+    font-size: calc(14px * var(--s));
+    height: calc(420px * var(--s));
+    display: flex; flex-direction: column;
+  }
+  /* A thumbnail: the window at full size, zoomed to fit (see fit()). */
+  .thumb { overflow: hidden; border-radius: 8px; }
+  .win.small { width: 720px; height: 440px; }
+  .win .bar {
+    position: relative; flex: none; height: calc(56px * var(--s));
+    display: flex; align-items: center; justify-content: center;
+  }
+  .win .lights { position: absolute; left: calc(20px * var(--s)); top: 50%; transform: translateY(-50%); display: flex; gap: calc(8px * var(--s)); }
+  .win .lights i { width: calc(12px * var(--s)); height: calc(12px * var(--s)); border-radius: 50%; display: block; }
+  .win .lights i:nth-child(1) { background: #ff5f57; }
+  .win .lights i:nth-child(2) { background: #febc2e; }
+  .win .lights i:nth-child(3) { background: #28c840; }
+  .win .tabs { display: flex; gap: calc(4px * var(--s)); align-items: center; }
+  .win .tab {
+    height: calc(30px * var(--s)); padding: 0 calc(12px * var(--s)); border-radius: 999px;
+    display: inline-flex; align-items: center; gap: calc(6px * var(--s)); font-weight: 500;
+    white-space: nowrap;
+  }
+  .win .tab.active { background: var(--frame-text); color: var(--frame-solid); }
+  .win .count {
+    min-width: calc(18px * var(--s)); height: calc(18px * var(--s)); padding: 0 calc(5px * var(--s));
+    border-radius: 999px; display: inline-flex; align-items: center; justify-content: center;
+    font-size: calc(11px * var(--s)); font-weight: 700;
+    background: var(--frame-text); color: var(--frame-solid);
+  }
+  .win .tab.active .count { background: var(--frame-solid); color: var(--frame-text); }
+  .win .icons { position: absolute; right: calc(12px * var(--s)); top: 0; bottom: 0; display: flex; align-items: center; gap: calc(4px * var(--s)); }
+  .win .icons svg { width: calc(18px * var(--s)); height: calc(18px * var(--s)); margin: 0 calc(8px * var(--s)); }
+  .win .page {
+    flex: 1; min-height: 0; margin: 0 calc(8px * var(--s)); border-radius: calc(14px * var(--s)) calc(14px * var(--s)) 0 0;
+    background: var(--page); color: var(--page-ink); overflow: hidden;
+    padding: calc(22px * var(--s)) calc(40px * var(--s)) 0;
+  }
+  .win .sheet {
+    max-width: calc(560px * var(--s)); margin: 0 auto; background: var(--sheet);
+    border-radius: calc(10px * var(--s)); padding: calc(26px * var(--s)) calc(34px * var(--s));
+    box-shadow: 0 0 0 0.5px var(--shadow), 0 1px 3px var(--shadow), 0 calc(8px * var(--s)) calc(24px * var(--s)) calc(-4px * var(--s)) var(--shadow);
+  }
+  .win .subject { font-size: calc(22px * var(--s)); font-weight: 700; margin-bottom: calc(12px * var(--s)); }
+  .win .from { display: flex; gap: calc(10px * var(--s)); align-items: center; margin-bottom: calc(16px * var(--s)); }
+  .win .avatar { width: calc(34px * var(--s)); height: calc(34px * var(--s)); border-radius: 50%; background: var(--avatar); display: grid; place-items: center; font-weight: 600; color: var(--page-muted); }
+  .win .from b { display: block; font-size: calc(15px * var(--s)); }
+  .win .from span { font-size: calc(13px * var(--s)); color: var(--page-muted); }
+  .win .text { font-size: calc(16px * var(--s)); line-height: 1.6; }
+  .win .text p { margin: 0 0 calc(12px * var(--s)); }
+
+  .light-page {
+    --page: oklch(0.984 0.005 240); --page-ink: oklch(0.250 0.020 255); --page-muted: oklch(0.520 0.020 250);
+    --sheet: oklch(1 0 0); --shadow: oklch(0.300 0.050 255 / 0.10); --avatar: oklch(0.935 0.030 240);
+  }
+  .dark-page {
+    --page: oklch(0.205 0.012 250); --page-ink: oklch(0.900 0.010 240); --page-muted: oklch(0.680 0.015 245);
+    --sheet: oklch(0.240 0.013 250); --shadow: oklch(0 0 0 / 0.45); --avatar: oklch(0.290 0.035 250);
+  }
+</style>
+</head>
+<body>
+<header>
+  <h1>The blue frame</h1>
+  <p>The toolbar's colour, which also runs down the window's sides. Click a variant to see it large. Values are OKLCH, as in <code>theme.rs</code>.</p>
+  <span class="segmented" id="mode">
+    <button data-mode="light" class="on">Light</button><button data-mode="dark">Dark</button>
+  </span>
+  <span class="segmented" id="ui">
+    <button data-ui="light" class="on">Light page</button><button data-ui="dark">Dark page</button>
+  </span>
+</header>
+<main>
+  <div id="stage">
+    <div id="stage-window"></div>
+    <div id="stage-info"></div>
+  </div>
+
+  <h2>Solid blues</h2>
+  <p>Variations on the current blue: lighter and darker, toward the icon's cyan or toward indigo, and quieter. Each shows the app in light and in dark mode.</p>
+  <div class="grid" id="solids"></div>
+
+  <h2>Soft gradients</h2>
+  <p>Two stops, blended in Oklab, over the whole window: the toolbar shows one end, the sides the rest (vertical ones), or the gradient runs across the toolbar (horizontal and diagonal ones). The active tab's text takes the deeper stop.</p>
+  <div class="grid" id="gradients"></div>
+</main>
+
+<script>
+// Light values; dark ones are derived unless given (as the app does now: 0.470/0.140 → 0.330/0.090).
+const TEXT_ON_BLUE = 'oklch(0.970 0.020 230)';
+const TEXT_ON_BLUE_DARK = 'oklch(0.920 0.020 230)';
+
+const solids = [
+  { id: 'now', name: 'Ocean (now)', note: 'The current frame: the deep blue of the icon’s lower waves.',
+    light: 'oklch(0.470 0.140 255)', dark: 'oklch(0.330 0.090 255)' },
+  { id: 'deep', name: 'Deep sea', note: 'Darker and a touch more violet: calmer, it steps back behind the page.',
+    light: 'oklch(0.400 0.125 260)' },
+  { id: 'icon', name: 'Icon blue', note: 'Brighter: the blue of the icon’s body. Cheerful, closest to the logo.',
+    light: 'oklch(0.585 0.165 248)' },
+  { id: 'lagoon', name: 'Lagoon', note: 'Toward the cyan of the wave crests: fresh, a little green.',
+    light: 'oklch(0.540 0.115 232)' },
+  { id: 'twilight', name: 'Twilight', note: 'Toward indigo: elegant, evening-like.',
+    light: 'oklch(0.440 0.135 270)' },
+  { id: 'slate', name: 'Slate', note: 'The same hue at half the colour: quiet, nearly grey, so the page stands out.',
+    light: 'oklch(0.470 0.060 255)' },
+  { id: 'midnight', name: 'Midnight', note: 'Nearly navy: very calm, and the white page stands out the most.',
+    light: 'oklch(0.320 0.085 262)' },
+  { id: 'mist', name: 'Mist', note: 'A pale blue frame with dark text: soft and airy, the frame and the page close together.',
+    light: 'oklch(0.900 0.040 240)', text: 'oklch(0.330 0.090 255)',
+    dark: 'oklch(0.300 0.050 250)' },
+];
+
+const gradients = [
+  { id: 'depth', name: 'Ocean depth', angle: 180,
+    note: 'Lighter at the top, deeper toward the bottom: the toolbar is the light end, and the sides darken as they go down.',
+    light: ['oklch(0.540 0.150 247)', 'oklch(0.400 0.135 262)'] },
+  { id: 'subtle', name: 'Barely there', angle: 180,
+    note: 'The current blue, a few steps lighter at the top: some depth, without looking like a gradient.',
+    light: ['oklch(0.505 0.145 252)', 'oklch(0.440 0.135 258)'] },
+  { id: 'wave', name: 'Wave', angle: 90,
+    note: 'Across the toolbar, from the cyan of the wave crests (behind the traffic lights) to deep sea blue.',
+    light: ['oklch(0.560 0.125 230)', 'oklch(0.430 0.150 262)'] },
+  { id: 'shore', name: 'Shore', angle: 90,
+    note: 'The other way: deep behind the traffic lights, lighter toward the search and ⋮ buttons.',
+    light: ['oklch(0.400 0.130 262)', 'oklch(0.560 0.135 240)'] },
+  { id: 'dusk', name: 'Dusk', angle: 135,
+    note: 'Diagonal, from twilight indigo at the top left to ocean blue.',
+    light: ['oklch(0.430 0.135 275)', 'oklch(0.520 0.145 245)'] },
+  { id: 'lagoon-sea', name: 'Lagoon to sea', angle: 180,
+    note: 'Cyan at the top, deep blue at the bottom: the most water-like.',
+    light: ['oklch(0.620 0.120 225)', 'oklch(0.420 0.140 258)'] },
+  { id: 'morning', name: 'Morning mist', angle: 180,
+    note: 'A pale frame with dark text, a little bluer toward the bottom.',
+    light: ['oklch(0.940 0.030 235)', 'oklch(0.840 0.065 245)'], text: 'oklch(0.330 0.090 255)',
+    dark: ['oklch(0.330 0.055 245)', 'oklch(0.260 0.050 255)'] },
+];
+
+function parse(c) {
+  const [l, ch, h] = c.match(/oklch\(([^)]+)\)/)[1].trim().split(/\s+/).map(Number);
+  return { l, c: ch, h };
+}
+const fmt = ({ l, c, h }) => `oklch(${l.toFixed(3)} ${c.toFixed(3)} ${Math.round(h)})`;
+// Dark mode, as the app's current pair: lightness × 0.7, chroma × 0.64.
+function darken(c) {
+  const v = parse(c);
+  if (v.l > 0.8) return fmt({ l: 0.300, c: 0.050, h: v.h });
+  return fmt({ l: v.l * 0.70, c: v.c * 0.64, h: v.h });
+}
+const rust = (c) => { const v = parse(c); return `oklch(${v.l.toFixed(3)}, ${v.c.toFixed(3)}, ${Math.round(v.h)}.)`; };
+
+let mode = 'light';
+let selected = 'now';
+
+function colors(v, m) {
+  const gradient = Array.isArray(v.light);
+  const pick = (m === 'dark')
+    ? (v.dark ?? (gradient ? v.light.map(darken) : darken(v.light)))
+    : v.light;
+  const text = (m === 'light' && v.text) ? v.text : (m === 'dark' ? TEXT_ON_BLUE_DARK : TEXT_ON_BLUE);
+  if (gradient) {
+    const [a, b] = pick;
+    // The deeper stop, for the active tab's text.
+    const solid = (m === 'light' && v.text) ? v.text : (parse(a).l < parse(b).l ? a : b);
+    return { frame: `linear-gradient(${v.angle}deg in oklab, ${a}, ${b})`, solid, text, stops: pick };
+  }
+  return { frame: pick, solid: (m === 'light' && v.text) ? v.text : pick, text, stops: [pick] };
+}
+
+const icons = `
+  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><path d="m21 21-4.3-4.3"/></svg>
+  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M12 3H5a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"/><path d="M18.4 2.6a2 2 0 0 1 3 3L12 15l-4 1 1-4Z"/></svg>
+  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="5" r="1"/><circle cx="12" cy="12" r="1"/><circle cx="12" cy="19" r="1"/></svg>`;
+
+function windowHtml(v, m, size, ui) {
+  const c = colors(v, m);
+  const page = (ui ?? m) === 'dark' ? 'dark-page' : 'light-page';
+  return `
+  <div class="win ${size} ${page}" style="--frame:${c.frame}; --frame-solid:${c.solid}; --frame-text:${c.text}">
+    <div class="bar">
+      <div class="lights"><i></i><i></i><i></i></div>
+      <div class="tabs">
+        <span class="tab active">Inbox <span class="count">5</span></span>
+        <span class="tab">Sent</span>
+        <span class="tab">News <span class="count">1</span></span>
+        <span class="tab">Drafts <span class="count">1</span></span>
+        <span class="tab">Archive</span>
+      </div>
+      <div class="icons">${icons}</div>
+    </div>
+    <div class="page">
+      <div class="sheet">
+        <div class="subject">Contract for the redesign</div>
+        <div class="from"><div class="avatar">M</div><div><b>Maria Chen</b><span>maria@acme-design.com</span></div></div>
+        <div class="text">
+          <p>Hi, attached is the contract for the website redesign we talked about on Tuesday.</p>
+          <p>Could you sign it by Friday? Then we can start on the 14th.</p>
+        </div>
+      </div>
+    </div>
+  </div>`;
+}
+
+function code(v) {
+  const light = colors(v, 'light'), dark = colors(v, 'dark');
+  if (!Array.isArray(v.light)) {
+    let out = `toolbar: ${rust(light.stops[0])}.into(), // light\ntoolbar: ${rust(dark.stops[0])}.into(), // dark`;
+    if (v.text) out += `\ntoolbar_text: ${rust(v.text)}.into(), // light`;
+    return out;
+  }
+  const g = (stops) => `linear_gradient(\n    ${v.angle}.,\n    linear_color_stop(${rust(stops[0])}, 0.),\n    linear_color_stop(${rust(stops[1])}, 1.),\n).color_space(ColorSpace::Oklab)`;
+  return `// Root::render: the window's background\n// light\n.bg(${g(light.stops)})\n// dark\n.bg(${g(dark.stops)})`;
+}
+
+function all() { return [...solids, ...gradients]; }
+
+function renderStage() {
+  const v = all().find(v => v.id === selected);
+  document.getElementById('stage-window').innerHTML = windowHtml(v, mode, '', mode);
+  document.getElementById('stage-info').innerHTML =
+    `<h3>${v.name}</h3><p>${v.note}</p><pre>${code(v)}</pre>`;
+}
+
+function renderGrid(id, list) {
+  document.getElementById(id).innerHTML = list.map(v => `
+    <div class="variant ${v.id === selected ? 'on' : ''}" data-id="${v.id}">
+      <div class="pair"><div class="thumb">${windowHtml(v, 'light', 'small', 'light')}</div><div class="thumb">${windowHtml(v, 'dark', 'small', 'dark')}</div></div>
+      <h3>${v.name}</h3>
+      <p>${v.note}</p>
+      <p><code>${Array.isArray(v.light) ? `${v.angle}° · ${v.light.join(' → ')}` : v.light}</code></p>
+    </div>`).join('');
+}
+
+function render() {
+  renderStage();
+  renderGrid('solids', solids);
+  renderGrid('gradients', gradients);
+  fit();
+}
+
+// Zooms each thumbnail's full-size window to the width it has.
+function fit() {
+  document.querySelectorAll('.thumb').forEach(thumb => {
+    thumb.firstElementChild.style.zoom = thumb.clientWidth / 720;
+  });
+}
+window.addEventListener('resize', fit);
+
+document.addEventListener('click', (e) => {
+  const card = e.target.closest('.variant');
+  if (card) { selected = card.dataset.id; render(); window.scrollTo({ top: 0, behavior: 'smooth' }); return; }
+  const m = e.target.closest('[data-mode]');
+  if (m) {
+    mode = m.dataset.mode;
+    document.querySelectorAll('#mode button').forEach(b => b.classList.toggle('on', b === m));
+    render();
+  }
+  const u = e.target.closest('[data-ui]');
+  if (u) {
+    document.body.classList.toggle('dark-ui', u.dataset.ui === 'dark');
+    document.querySelectorAll('#ui button').forEach(b => b.classList.toggle('on', b === u));
+  }
+});
+render();
+</script>
+</body>
+</html>

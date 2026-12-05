@@ -141,7 +141,11 @@ CREATE TABLE ignored_words (word TEXT PRIMARY KEY);
 
 /// The changes since `SCHEMA`, in order: the first takes version 1 to 2, and so on. Add a new
 /// one at the end; never change one that has shipped.
-const MIGRATIONS: &[&str] = &[];
+const MIGRATIONS: &[&str] = &[
+    // 2: Trash, for deleted messages and drafts, and where each was, to put it back.
+    "INSERT INTO mailboxes (role, name) VALUES ('trash', 'Trash');
+     ALTER TABLE emails ADD COLUMN trashed_from TEXT;",
+];
 
 /// How much of the body a list row loads for its preview.
 pub const PREVIEW_CHARS: usize = 300;
@@ -181,16 +185,27 @@ pub enum Mailbox {
     Sent,
     Drafts,
     Junk,
+    Trash,
 }
 
 impl Mailbox {
-    pub const ALL: [Mailbox; 6] = [
+    /// In the order of the tabs and then the ⋮ menu, which is the order of ⌘1…⌘7.
+    pub const ALL: [Mailbox; 7] = [
         Mailbox::Inbox,
-        Mailbox::News,
         Mailbox::Sent,
+        Mailbox::News,
         Mailbox::Drafts,
         Mailbox::Archive,
         Mailbox::Junk,
+        Mailbox::Trash,
+    ];
+    /// The tabs on the toolbar. Spam and Trash are in its ⋮ menu.
+    pub const TABS: [Mailbox; 5] = [
+        Mailbox::Inbox,
+        Mailbox::Sent,
+        Mailbox::News,
+        Mailbox::Drafts,
+        Mailbox::Archive,
     ];
 
     pub fn code(self) -> &'static str {
@@ -201,6 +216,7 @@ impl Mailbox {
             Mailbox::Sent => "sent",
             Mailbox::Drafts => "drafts",
             Mailbox::Junk => "junk",
+            Mailbox::Trash => "trash",
         }
     }
 
@@ -212,6 +228,7 @@ impl Mailbox {
             Mailbox::Sent => "Sent",
             Mailbox::Drafts => "Drafts",
             Mailbox::Junk => "Spam",
+            Mailbox::Trash => "Trash",
         }
     }
 
@@ -239,6 +256,19 @@ pub struct EmailSummary {
     pub attachments: usize,
     /// Whether its sender is approved (always for mail without a sender, like drafts).
     pub sender_approved: bool,
+    /// In the trash: where it was.
+    pub trashed_from: Option<Mailbox>,
+}
+
+impl EmailSummary {
+    /// Sent mail and drafts, in the trash too: listed by whom they're to.
+    pub fn is_outgoing(&self) -> bool {
+        is_outgoing(self.mailbox, self.trashed_from)
+    }
+}
+
+fn is_outgoing(mailbox: Mailbox, trashed_from: Option<Mailbox>) -> bool {
+    mailbox.is_outgoing() || (mailbox == Mailbox::Trash && trashed_from.is_some_and(Mailbox::is_outgoing))
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -257,6 +287,15 @@ pub struct Email {
     pub received_at: DateTime<Utc>,
     pub in_reply_to: Option<i64>,
     pub attachments: Vec<Attachment>,
+    /// In the trash: where it was.
+    pub trashed_from: Option<Mailbox>,
+}
+
+impl Email {
+    /// Sent mail and drafts, in the trash too: from me, not someone to approve.
+    pub fn is_outgoing(&self) -> bool {
+        is_outgoing(self.mailbox, self.trashed_from)
+    }
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -471,7 +510,7 @@ impl Store {
             .query_row(
                 "SELECT id, mailbox, seen, from_name, from_address, reply_to, to_addresses,
                         cc_addresses, subject, body, remote_images, language, received_at,
-                        in_reply_to
+                        in_reply_to, trashed_from
                  FROM emails WHERE id = ?1",
                 [id],
                 |row| {
@@ -491,6 +530,7 @@ impl Store {
                         received_at: timestamp_column(row, 12)?,
                         in_reply_to: row.get(13)?,
                         attachments: Vec::new(),
+                        trashed_from: optional_mailbox_column(row, 14)?,
                     })
                 },
             )
@@ -516,12 +556,32 @@ impl Store {
 
     /// A mailbox's messages, newest first.
     pub fn emails(&self, mailbox: Mailbox, limit: usize) -> Result<Vec<EmailSummary>> {
+        self.emails_after(mailbox, None, limit)
+    }
+
+    /// The next page of a mailbox: up to `limit` messages after `after` (one already listed),
+    /// newest first. A page starts where the last one ended, whatever came in meanwhile.
+    pub fn emails_after(
+        &self,
+        mailbox: Mailbox,
+        after: Option<&EmailSummary>,
+        limit: usize,
+    ) -> Result<Vec<EmailSummary>> {
         let sql = format!(
-            "{} WHERE e.mailbox = ?1 ORDER BY e.received_at DESC, e.id DESC LIMIT ?2",
+            "{} WHERE e.mailbox = ?1 AND (?2 IS NULL OR (e.received_at, e.id) < (?2, ?3))
+             ORDER BY e.received_at DESC, e.id DESC LIMIT ?4",
             summary_select()
         );
         let mut statement = self.connection.prepare_cached(&sql)?;
-        let rows = statement.query_map(params![mailbox.code(), limit as i64], summary_row)?;
+        let rows = statement.query_map(
+            params![
+                mailbox.code(),
+                after.map(|email| timestamp(email.received_at)),
+                after.map(|email| email.id),
+                limit as i64
+            ],
+            summary_row,
+        )?;
         Ok(rows.collect::<rusqlite::Result<_>>()?)
     }
 
@@ -702,14 +762,18 @@ impl Store {
             .optional()?)
     }
 
-    /// Moves a message and marks it read or not, noting what changed for the server.
+    /// Moves a message and marks it read or not, noting what changed for the server. A message
+    /// moved to the trash remembers where it was (`trashed_from`).
     pub fn set_email_state(&self, id: i64, state: EmailState) -> Result<()> {
         let Some(before) = self.email_state(id)? else {
             bail!("message {id} is gone");
         };
+        let trashed_from = (state.mailbox == Mailbox::Trash && before.mailbox != Mailbox::Trash)
+            .then(|| before.mailbox.code());
         self.connection.execute(
-            "UPDATE emails SET mailbox = ?2, seen = ?3 WHERE id = ?1",
-            params![id, state.mailbox.code(), state.seen],
+            "UPDATE emails SET mailbox = ?2, seen = ?3, trashed_from = coalesce(?4, trashed_from)
+             WHERE id = ?1",
+            params![id, state.mailbox.code(), state.seen, trashed_from],
         )?;
         if before.mailbox != state.mailbox {
             self.record_change(id, &format!("mailbox={}", state.mailbox.code()))?;
@@ -786,6 +850,8 @@ impl Store {
         }
     }
 
+    /// Deletes a draft for good (one emptied before it was closed). Discarding one moves it to
+    /// the trash instead (`MailAction::Delete`).
     pub fn delete_draft(&self, id: i64) -> Result<()> {
         self.connection
             .execute("DELETE FROM emails WHERE id = ?1 AND mailbox = 'drafts'", [id])?;
@@ -994,7 +1060,8 @@ fn summary_select() -> String {
         "SELECT e.id, e.mailbox, e.seen, e.from_name, e.from_address, e.to_addresses, e.subject,
                 substr(e.body, 1, {PREVIEW_SOURCE_CHARS}), e.received_at,
                 (SELECT count(*) FROM attachments a WHERE a.email_id = e.id),
-                coalesce((SELECT s.approved FROM senders s WHERE s.address = e.from_address), 1)
+                coalesce((SELECT s.approved FROM senders s WHERE s.address = e.from_address), 1),
+                e.trashed_from
          FROM emails e"
     )
 }
@@ -1011,6 +1078,7 @@ fn summary_row(row: &rusqlite::Row) -> rusqlite::Result<EmailSummary> {
         received_at: timestamp_column(row, 8)?,
         attachments: row.get::<_, i64>(9)? as usize,
         sender_approved: row.get(10)?,
+        trashed_from: optional_mailbox_column(row, 11)?,
     })
 }
 
@@ -1036,6 +1104,11 @@ fn mailbox_column(row: &rusqlite::Row, index: usize) -> rusqlite::Result<Mailbox
             format!("unknown mailbox {code}").into(),
         )
     })
+}
+
+fn optional_mailbox_column(row: &rusqlite::Row, index: usize) -> rusqlite::Result<Option<Mailbox>> {
+    let code: Option<String> = row.get(index)?;
+    Ok(code.as_deref().and_then(Mailbox::from_code))
 }
 
 fn timestamp_column(row: &rusqlite::Row, index: usize) -> rusqlite::Result<DateTime<Utc>> {
@@ -1218,6 +1291,82 @@ mod tests {
         // .sk addresses are Slovak by default; writing to one in Slovak adds no rule.
         assert_eq!(store.language_for("peter@zoznam.sk"), Language::Slovak);
         assert_eq!(store.language_rules().unwrap().len(), 2);
+    }
+
+    #[test]
+    fn pages_through_a_mailbox_newest_first() {
+        let store = Store::open_in_memory().unwrap();
+        // Two at the same time: the id breaks the tie, so neither is skipped or repeated.
+        for (subject, minutes) in [("a", 0), ("b", 1), ("c", 1), ("d", 2), ("e", 3)] {
+            store
+                .insert_incoming(&incoming("a@x.com", subject, "", minutes))
+                .unwrap();
+        }
+        let first = store.emails_after(Mailbox::Inbox, None, 2).unwrap();
+        assert_eq!(subjects(&first), ["e", "d"]);
+        let second = store.emails_after(Mailbox::Inbox, first.last(), 2).unwrap();
+        assert_eq!(subjects(&second), ["c", "b"]);
+        let third = store.emails_after(Mailbox::Inbox, second.last(), 2).unwrap();
+        assert_eq!(subjects(&third), ["a"]);
+        assert!(store.emails_after(Mailbox::Inbox, third.last(), 2).unwrap().is_empty());
+    }
+
+    #[test]
+    fn the_trash_remembers_where_a_message_was() {
+        let store = Store::open_in_memory().unwrap();
+        let id = store
+            .insert_incoming(&incoming("a@x.com", "Hi", "", 0))
+            .unwrap();
+        let trashed = EmailState {
+            mailbox: Mailbox::Trash,
+            seen: false,
+        };
+        store.set_email_state(id, trashed).unwrap();
+        let email = store.email(id).unwrap().unwrap();
+        assert_eq!(email.trashed_from, Some(Mailbox::Inbox));
+        assert!(!email.is_outgoing());
+        assert_eq!(store.pending_changes(id).unwrap(), ["mailbox=trash"]);
+
+        let draft = Draft {
+            to: "b@y.com".into(),
+            cc: String::new(),
+            subject: "Draft".into(),
+            body: String::new(),
+            language: Language::EnglishUs,
+            in_reply_to: None,
+        };
+        let draft = store.save_draft(None, &draft, at(1)).unwrap();
+        store.set_email_state(draft, EmailState { seen: true, ..trashed }).unwrap();
+        let trash = store.emails(Mailbox::Trash, 10).unwrap();
+        assert_eq!(subjects(&trash), ["Draft", "Hi"]);
+        assert_eq!(trash[0].trashed_from, Some(Mailbox::Drafts));
+        assert!(trash[0].is_outgoing());
+    }
+
+    #[test]
+    fn a_version_1_database_gets_the_trash() {
+        let connection = Connection::open_in_memory().unwrap();
+        connection
+            .execute_batch(&format!("{SCHEMA} PRAGMA user_version = 1;"))
+            .unwrap();
+        connection
+            .execute(
+                "INSERT INTO emails (mailbox, subject, received_at)
+                 VALUES ('inbox', 'Old', '2026-01-01T09:00:00.000Z')",
+                [],
+            )
+            .unwrap();
+        let store = Store::with_connection(connection, None).unwrap();
+        let version: i64 = store
+            .connection
+            .pragma_query_value(None, "user_version", |row| row.get(0))
+            .unwrap();
+        assert_eq!(version, 1 + MIGRATIONS.len() as i64);
+        let id = store.emails(Mailbox::Inbox, 1).unwrap()[0].id;
+        store
+            .set_email_state(id, EmailState { mailbox: Mailbox::Trash, seen: false })
+            .unwrap();
+        assert_eq!(store.count(Mailbox::Trash).unwrap(), 1);
     }
 
     #[test]

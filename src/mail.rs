@@ -1,5 +1,5 @@
-//! What you do to mail (archive, mark read, spam, approve a sender, send a sender to the news),
-//! and undoing it. Every window shares one `Mail`, and listens to it to stay up to date: a
+//! What you do to mail (archive, mark read, spam, delete, approve a sender, send a sender to the
+//! news), and undoing it. Every window shares one `Mail`, and listens to it to stay up to date: a
 //! message archived in its own window disappears from the main window's list.
 
 use anyhow::{Context as _, Result};
@@ -19,6 +19,8 @@ pub enum MailAction {
     ApproveSender,
     /// Files the sender's mail in News from now on (approving them), or in the inbox again.
     ToggleNews,
+    /// Moves a message or a draft to the trash; in the trash, back where it was.
+    Delete,
 }
 
 /// What changed, as it was before: an undo puts it back.
@@ -40,6 +42,8 @@ pub struct Done {
     pub label: String,
     /// The message isn't where it was (archived, spam, moved to News), so a list drops it.
     pub moved: bool,
+    /// Where it went, when it moved: the animation flies it there.
+    pub to: Option<Mailbox>,
     revert: Vec<Revert>,
 }
 
@@ -160,7 +164,7 @@ pub fn apply(store: &Store, action: MailAction, email_id: i64) -> Result<Option<
                     "Moved to the Inbox",
                     "unarchived",
                 ),
-                Mailbox::Sent | Mailbox::Drafts => return Ok(None),
+                Mailbox::Sent | Mailbox::Drafts | Mailbox::Trash => return Ok(None),
             };
             store.set_email_state(email_id, state)?;
             debug_log(format_args!("{log} email {email_id}"));
@@ -168,6 +172,7 @@ pub fn apply(store: &Store, action: MailAction, email_id: i64) -> Result<Option<
                 email_id,
                 label: label.into(),
                 moved: true,
+                to: Some(state.mailbox),
                 revert: vec![Revert::Email(email_id, before)],
             }
         }
@@ -186,13 +191,14 @@ pub fn apply(store: &Store, action: MailAction, email_id: i64) -> Result<Option<
                 email_id,
                 label: format!("Marked as {word}"),
                 moved: false,
+                to: None,
                 revert: vec![Revert::Email(email_id, before)],
             }
         }
         MailAction::ToggleSpam => {
             let (mailbox, label, log) = match email.mailbox {
                 Mailbox::Junk => (Mailbox::Inbox, "Not spam: moved to the Inbox", "out of"),
-                Mailbox::Sent | Mailbox::Drafts => return Ok(None),
+                Mailbox::Sent | Mailbox::Drafts | Mailbox::Trash => return Ok(None),
                 _ => (Mailbox::Junk, "Moved to Spam", "to"),
             };
             store.set_email_state(
@@ -207,6 +213,7 @@ pub fn apply(store: &Store, action: MailAction, email_id: i64) -> Result<Option<
                 email_id,
                 label: label.into(),
                 moved: true,
+                to: Some(mailbox),
                 revert: vec![Revert::Email(email_id, before)],
             }
         }
@@ -221,6 +228,7 @@ pub fn apply(store: &Store, action: MailAction, email_id: i64) -> Result<Option<
                 email_id,
                 label: format!("Approved {address}"),
                 moved: false,
+                to: None,
                 revert: vec![sender_revert(&sender)],
             }
         }
@@ -258,17 +266,42 @@ pub fn apply(store: &Store, action: MailAction, email_id: i64) -> Result<Option<
                 (format!("{address} goes to the Inbox now"), "inbox")
             };
             debug_log(format_args!("moved sender {address} to {log}"));
+            let moved = matches!(email.mailbox, Mailbox::Inbox | Mailbox::News);
             Done {
                 email_id,
                 label,
-                moved: matches!(email.mailbox, Mailbox::Inbox | Mailbox::News),
+                moved,
+                to: moved.then_some(if news { Mailbox::News } else { Mailbox::Inbox }),
                 revert,
             }
         }
+        MailAction::Delete => {
+            let (state, label) = if email.mailbox == Mailbox::Trash {
+                let to = email.trashed_from.unwrap_or(Mailbox::Inbox);
+                debug_log(format_args!("restored email {email_id} to {}", to.code()));
+                (EmailState { mailbox: to, ..before }, format!("Put back in {}", to.name()))
+            } else {
+                debug_log(format_args!("moved email {email_id} to trash"));
+                (
+                    EmailState {
+                        mailbox: Mailbox::Trash,
+                        ..before
+                    },
+                    "Moved to Trash".to_string(),
+                )
+            };
+            store.set_email_state(email_id, state)?;
+            Done {
+                email_id,
+                label,
+                moved: true,
+                to: Some(state.mailbox),
+                revert: vec![Revert::Email(email_id, before)],
+            }
+        }
     };
-Ok(Some(done))
+    Ok(Some(done))
 }
-
 
 /// Puts back what an action changed, all of it or nothing.
 pub fn revert(store: &Store, done: &Done) -> Result<()> {
@@ -384,6 +417,27 @@ mod tests {
         assert!(apply(&store, MailAction::ApproveSender, id).unwrap().is_none());
         revert(&store, &done).unwrap();
         assert!(!store.summary(id).unwrap().unwrap().sender_approved);
+    }
+
+    #[test]
+    fn delete_to_the_trash_and_back_where_it_was() {
+        let store = store();
+        let id = first(&store, Mailbox::Inbox, |email| !email.seen);
+        let done = apply(&store, MailAction::Delete, id).unwrap().unwrap();
+        assert_eq!((done.moved, done.to), (true, Some(Mailbox::Trash)));
+        assert_eq!(state(&store, id).mailbox, Mailbox::Trash);
+        assert!(!state(&store, id).seen);
+        revert(&store, &done).unwrap();
+        assert_eq!(state(&store, id).mailbox, Mailbox::Inbox);
+
+        // A draft goes back to the drafts; it can't be archived or marked as spam there.
+        let draft = first(&store, Mailbox::Drafts, |_| true);
+        apply(&store, MailAction::Delete, draft).unwrap().unwrap();
+        assert!(apply(&store, MailAction::Archive, draft).unwrap().is_none());
+        assert!(apply(&store, MailAction::ToggleSpam, draft).unwrap().is_none());
+        let back = apply(&store, MailAction::Delete, draft).unwrap().unwrap();
+        assert_eq!(back.label, "Put back in Drafts");
+        assert_eq!(state(&store, draft).mailbox, Mailbox::Drafts);
     }
 
     #[test]

@@ -18,6 +18,7 @@ const SECTIONS: &[Section] = &[
             (&["S", "⌘S"], "Spam; in Spam, not spam"),
             (&["Y", "⌘Y"], "Approve the sender"),
             (&["N"], "The sender's mail to News, or back to Inbox"),
+            (&["D", "⌘D"], "Delete (to Trash; ⌫ too); in Trash, put back"),
             (&["C", "⌘C"], "Copy the sender's address"),
             (&["O", "⌘O"], "Open in a new window (also ⌘-click)"),
             (&["R", "⌘R"], "Reply"),
@@ -33,8 +34,9 @@ const SECTIONS: &[Section] = &[
             (&["k", "↑"], "Previous message"),
             (&["Return"], "Open the selected message"),
             (&["P", "⌘P"], "Power through the new mail, oldest first"),
-            (&["1–6", "⌘1–6"], "Inbox, News, Sent, Drafts, Archive, Spam"),
-            (&["⌘F"], "Search all mail"),
+            (&["1–5", "⌘1–5"], "Inbox, Sent, News, Drafts, Archive"),
+            (&["6, 7", "⌘6, ⌘7"], "Spam, Trash (in the ⋮ menu)"),
+            (&["/", "⌘F"], "Search all mail"),
         ],
     },
     Section {
@@ -52,7 +54,7 @@ const SECTIONS: &[Section] = &[
             (&["⌘Return"], "Send"),
             (&["⌘L"], "Switch the language"),
             (&["Tab", "⇧Tab"], "Next, previous field"),
-            (&["⇧⌘⌫"], "Discard the draft"),
+            (&["⇧⌘⌫"], "Discard the draft (to Trash)"),
             (&["⌘W"], "Close, keeping the draft"),
         ],
     },
@@ -101,7 +103,7 @@ pub fn panel(max_height: Pixels, cx: &App) -> impl IntoElement {
                         .py(px(3.))
                         .child(
                             div()
-                                .w(px(104.))
+                                .w(px(124.))
                                 .flex_none()
                                 .flex()
                                 .gap(px(4.))

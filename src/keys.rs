@@ -8,6 +8,9 @@
 //!
 //! None of the one-key actions are in the menu bar: a menu item shows its first key, and a
 //! plain letter there would take that letter from every text field.
+//!
+//! Deleting (to the trash) is `d` (⌘D in a text field), and ⌫ or ⌘⌫ outside one (a text field
+//! keeps its own: ⌘⌫ deletes to the start of the line there).
 
 use gpui::{App, KeyBinding, actions};
 
@@ -21,6 +24,7 @@ actions!(
         ToggleSpam,
         ApproveSender,
         ToggleNews,
+        Delete,
         CopySenderAddress,
         OpenInNewWindow,
         Reply,
@@ -42,6 +46,7 @@ actions!(
         ShowDrafts,
         ShowArchive,
         ShowSpam,
+        ShowTrash,
         Quit,
         CloseWindow,
         Minimize,
@@ -65,6 +70,11 @@ pub fn bind_keys(cx: &mut App) {
         KeyBinding::new("cmd-y", ApproveSender, any),
         KeyBinding::new("y", ApproveSender, plain),
         KeyBinding::new("n", ToggleNews, plain),
+        KeyBinding::new("cmd-d", Delete, any),
+        KeyBinding::new("cmd-backspace", Delete, any),
+        KeyBinding::new("d", Delete, plain),
+        KeyBinding::new("backspace", Delete, plain),
+        KeyBinding::new("delete", Delete, plain),
         KeyBinding::new("cmd-c", CopySenderAddress, any),
         KeyBinding::new("c", CopySenderAddress, plain),
         KeyBinding::new("cmd-o", OpenInNewWindow, any),
@@ -91,22 +101,26 @@ pub fn bind_keys(cx: &mut App) {
         KeyBinding::new("escape", text_field::DismissMenu, any),
         KeyBinding::new("cmd-n", NewMessage, None),
         KeyBinding::new("cmd-f", Find, Some("MainWindow")),
+        KeyBinding::new("/", Find, tabs),
         KeyBinding::new("cmd-,", ShowSettings, None),
         KeyBinding::new("cmd-/", ToggleHelp, Some("MainWindow")),
+        // The tabs in their order, then Spam and Trash from the ⋮ menu (`Mailbox::ALL`).
         KeyBinding::new("cmd-1", ShowInbox, None),
-        KeyBinding::new("cmd-2", ShowNews, None),
-        KeyBinding::new("cmd-3", ShowSent, None),
+        KeyBinding::new("cmd-2", ShowSent, None),
+        KeyBinding::new("cmd-3", ShowNews, None),
         KeyBinding::new("cmd-4", ShowDrafts, None),
         KeyBinding::new("cmd-5", ShowArchive, None),
         KeyBinding::new("cmd-6", ShowSpam, None),
-        // The tabs by their place, without ⌘ outside a text field. After the ⌘ versions, so the
-        // View menu shows those.
+        KeyBinding::new("cmd-7", ShowTrash, None),
+        // The same without ⌘ outside a text field. After the ⌘ versions, so the View menu shows
+        // those.
         KeyBinding::new("1", ShowInbox, tabs),
-        KeyBinding::new("2", ShowNews, tabs),
-        KeyBinding::new("3", ShowSent, tabs),
+        KeyBinding::new("2", ShowSent, tabs),
+        KeyBinding::new("3", ShowNews, tabs),
         KeyBinding::new("4", ShowDrafts, tabs),
         KeyBinding::new("5", ShowArchive, tabs),
         KeyBinding::new("6", ShowSpam, tabs),
+        KeyBinding::new("7", ShowTrash, tabs),
         KeyBinding::new("cmd-q", Quit, None),
         KeyBinding::new("cmd-w", CloseWindow, None),
         KeyBinding::new("cmd-m", Minimize, None),

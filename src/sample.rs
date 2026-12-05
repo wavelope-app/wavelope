@@ -1,5 +1,6 @@
 //! Sample mail for Phase 2, before there's a server to sync with: a new database starts with it
-//! (unless `--empty`). Times are relative to now, so the lists show today and yesterday.
+//! (unless `--empty`). Times are relative to now, so the lists show today and yesterday. The
+//! archive goes back more than a year, to page through.
 //!
 //! The people and companies are made up.
 
@@ -8,7 +9,7 @@ use chrono::{DateTime, Duration, Utc};
 
 use crate::address::Address;
 use crate::spelling::Language;
-use crate::store::{Draft, Incoming, Mailbox, Store};
+use crate::store::{Draft, EmailState, Incoming, Mailbox, Store};
 
 /// An attachment's content, made when the sample is stored (the mock blob store serves it).
 enum Content {
@@ -379,7 +380,7 @@ const SENT: &[(&str, &str, &str, Language, f64)] = &[
     ),
 ];
 
-/// Archived notifications, for a longer archive to scroll and search.
+/// Archived notifications, for a long archive to page through and search.
 const NOTIFICATION_SUBJECTS: &[&str] = &[
     "[mail] Issue opened: Attachments should never download by default",
     "[mail] Issue opened: Spellcheck per language",
@@ -387,7 +388,14 @@ const NOTIFICATION_SUBJECTS: &[&str] = &[
     "[self] Issue closed: Window opens off screen",
     "[mail] Build passed on main",
     "[self] Pull request opened: Sensitive entries",
+    "[self] Release v0.4 published",
+    "[mail] Issue closed: Search ignores diacritics",
+    "[self] Build failed on main",
+    "[mail] Pull request merged: Power through",
 ];
+/// How many there are, and how far apart (in days): back more than a year.
+const NOTIFICATIONS: usize = 220;
+const NOTIFICATION_DAYS_APART: f64 = 1.8;
 
 pub fn seed(store: &Store) -> Result<()> {
     seed_at(store, Utc::now())
@@ -419,7 +427,12 @@ pub fn seed_at(store: &Store, now: DateTime<Utc>) -> Result<()> {
                 store.add_attachment(id, name, mime_type, data.len() as u64, Some(&blob_id))?;
             }
         }
-        for (index, subject) in NOTIFICATION_SUBJECTS.iter().cycle().take(36).enumerate() {
+        for (index, subject) in NOTIFICATION_SUBJECTS
+            .iter()
+            .cycle()
+            .take(NOTIFICATIONS)
+            .enumerate()
+        {
             let body = format!(
                 "{subject}\n\nYou're receiving this because you're watching the repository. \
                  Notification {} of the sample archive.",
@@ -435,9 +448,41 @@ pub fn seed_at(store: &Store, now: DateTime<Utc>) -> Result<()> {
                 subject,
                 body: &body,
                 remote_images: 1,
-                received_at: ago(24. * (5. + index as f64 * 1.7)),
+                received_at: ago(24. * (0.3 + index as f64 * NOTIFICATION_DAYS_APART)),
             })?;
         }
+        // The trash: a message deleted, and a draft discarded.
+        let deleted = store.insert_incoming(&Incoming {
+            mailbox: Mailbox::Inbox,
+            seen: true,
+            from: Address::new("Sarah Miller", "sarah@millerlabs.io"),
+            reply_to: "",
+            to: ME,
+            cc: "",
+            subject: "Lunch moved to Thursday",
+            body: "Hey,\n\nSomething came up on Wednesday, can we do Thursday instead? Same \
+                   place, 12:30.\n\nSarah",
+            remote_images: 0,
+            received_at: ago(24. * 6.),
+        })?;
+        let trashed = |seen| EmailState {
+            mailbox: Mailbox::Trash,
+            seen,
+        };
+        store.set_email_state(deleted, trashed(true))?;
+        let discarded = store.save_draft(
+            None,
+            &Draft {
+                to: "Sarah Miller <sarah@millerlabs.io>".into(),
+                cc: String::new(),
+                subject: "Re: Q4 numbers".into(),
+                body: "Thanks Sarah, could you also".into(),
+                language: Language::EnglishUs,
+                in_reply_to: None,
+            },
+            ago(2.),
+        )?;
+        store.set_email_state(discarded, trashed(true))?;
         for &(address, news) in SENDERS {
             store.set_sender_flags(address, true, news)?;
         }

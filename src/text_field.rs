@@ -339,6 +339,21 @@ impl TextField {
             this.restart_blink(window, cx)
         })
         .detach();
+        // Leaving the field (Tab to the next one, say) finishes the word being typed: it's
+        // checked now, as it would be after a space.
+        cx.on_blur(&focus_handle, window, |this, _, cx| {
+            if this.typing_offset.take().is_some() {
+                this.refresh_spelling(cx);
+                cx.notify();
+            }
+            if this.spellcheck {
+                crate::debug_log(format_args!(
+                    "left a spellchecked field: {} misspelled",
+                    this.misspelled.len()
+                ));
+            }
+        })
+        .detach();
         Self {
             focus_handle,
             content: String::new(),

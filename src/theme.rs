@@ -3,8 +3,8 @@
 use std::borrow::Cow;
 
 use gpui::{
-    App, AssetSource, Div, Global, Hsla, SharedString, Styled, Window, WindowAppearance, div,
-    prelude::*, px,
+    App, AssetSource, BoxShadow, Div, Global, Hsla, SharedString, Styled, Window,
+    WindowAppearance, div, point, prelude::*, px,
 };
 
 use crate::color::oklch;
@@ -60,6 +60,10 @@ pub struct Theme {
     pub background: Hsla,
     /// Menus, popovers, cards.
     pub surface: Hsla,
+    /// The sheet of paper a message is on.
+    pub sheet: Hsla,
+    /// The sheet's shadow: its darkest layer, the others fainter.
+    pub sheet_shadow: Hsla,
     pub text: Hsla,
     pub secondary_text: Hsla,
     pub placeholder: Hsla,
@@ -100,6 +104,8 @@ impl Theme {
             mode,
             background: oklch(0.984, 0.005, 240.).into(),
             surface: oklch(0.996, 0.003, 240.).into(),
+            sheet: oklch(1., 0., 0.).into(),
+            sheet_shadow: oklch(0.300, 0.050, 255.).hsla().alpha(0.10),
             text: oklch(0.250, 0.020, 255.).into(),
             secondary_text: oklch(0.520, 0.020, 250.).into(),
             placeholder: oklch(0.700, 0.015, 245.).into(),
@@ -130,6 +136,8 @@ impl Theme {
             mode,
             background: oklch(0.205, 0.012, 250.).into(),
             surface: oklch(0.255, 0.014, 250.).into(),
+            sheet: oklch(0.240, 0.013, 250.).into(),
+            sheet_shadow: oklch(0., 0., 0.).hsla().alpha(0.45),
             text: oklch(0.900, 0.010, 240.).into(),
             secondary_text: oklch(0.680, 0.015, 245.).into(),
             placeholder: oklch(0.500, 0.012, 245.).into(),
@@ -211,6 +219,25 @@ fn native_appearance(mode: ThemeMode) -> Option<WindowAppearance> {
         ThemeMode::Light => Some(WindowAppearance::Light),
         ThemeMode::Dark => Some(WindowAppearance::Dark),
     }
+}
+
+/// A sheet of paper's shadow: a hairline at its edge, a close soft shadow, and a wide faint
+/// one below, as if it lay a little above the page.
+pub fn sheet_shadow(theme: &Theme) -> Vec<BoxShadow> {
+    let color = theme.sheet_shadow;
+    let layer = |alpha: f32, y: f32, blur: f32, spread: f32| BoxShadow {
+        color: color.opacity(alpha),
+        offset: point(px(0.), px(y)),
+        blur_radius: px(blur),
+        spread_radius: px(spread),
+        inset: false,
+    };
+    vec![
+        layer(0.55, 0., 0., 0.5),
+        layer(0.6, 1., 3., 0.),
+        layer(0.5, 8., 24., -4.),
+        layer(0.35, 24., 48., -12.),
+    ]
 }
 
 /// Rounded panel with a shadow, used for menus.

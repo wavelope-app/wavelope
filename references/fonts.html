@@ -1,0 +1,264 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Mail: fonts</title>
+<!--
+  Sans-serif Google Fonts for the app, all with the Latin Extended set Slovak needs (ä ľ ĺ ŕ ť ď
+  ň ô). Each is shown as the app would use it: a row of the inbox, and a message on its sheet,
+  at a base size you set (the message body; the rest scales from it as in the app).
+
+  The fonts load from fonts.googleapis.com. All are under the SIL Open Font License, so the
+  chosen one can be bundled with the app (gpui's text_system().add_fonts) and not depend on what
+  the Mac has installed.
+-->
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<style>
+  :root {
+    color-scheme: light;
+    --frame: oklch(0.470 0.140 255);
+    --frame-text: oklch(0.970 0.020 230);
+    --page: oklch(0.984 0.005 240);
+    --sheet: oklch(1 0 0);
+    --ink: oklch(0.250 0.020 255);
+    --muted: oklch(0.520 0.020 250);
+    --faint: oklch(0.700 0.015 245);
+    --line: oklch(0.925 0.008 240);
+    --selected: oklch(0.935 0.030 240);
+    --accent: oklch(0.580 0.160 250);
+    --badge: oklch(0.560 0.130 65);
+    --badge-bg: oklch(0.950 0.050 85);
+    --shadow: oklch(0.300 0.050 255 / 0.10);
+    --chrome: -apple-system, BlinkMacSystemFont, "SF Pro Text", system-ui, sans-serif;
+    --base: 18px;
+  }
+  body.dark {
+    color-scheme: dark;
+    --frame: oklch(0.330 0.090 255);
+    --frame-text: oklch(0.920 0.020 230);
+    --page: oklch(0.205 0.012 250);
+    --sheet: oklch(0.240 0.013 250);
+    --ink: oklch(0.900 0.010 240);
+    --muted: oklch(0.680 0.015 245);
+    --faint: oklch(0.500 0.012 245);
+    --line: oklch(0.300 0.012 250);
+    --selected: oklch(0.290 0.035 250);
+    --accent: oklch(0.720 0.140 240);
+    --badge: oklch(0.800 0.130 80);
+    --badge-bg: oklch(0.300 0.050 75);
+    --shadow: oklch(0 0 0 / 0.45);
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--page); color: var(--ink); font-family: var(--chrome); }
+
+  header {
+    position: sticky; top: 0; z-index: 10; background: var(--frame); color: var(--frame-text);
+    padding: 12px 28px; display: flex; gap: 22px; align-items: center; flex-wrap: wrap;
+    font-size: 13px;
+  }
+  header h1 { margin: 0; font-size: 17px; font-weight: 650; }
+  header label { display: inline-flex; gap: 8px; align-items: center; }
+  header input[type=range] { width: 160px; accent-color: var(--frame-text); }
+  header output { min-width: 3.5em; font-variant-numeric: tabular-nums; font-weight: 600; }
+  .seg { display: inline-flex; border-radius: 8px; overflow: hidden; border: 1px solid oklch(1 0 0 / 0.35); }
+  .seg button { border: 0; background: transparent; color: var(--frame-text); font: inherit; padding: 5px 11px; cursor: pointer; }
+  .seg button.on { background: var(--frame-text); color: var(--frame); }
+  header .hint { opacity: 0.8; flex-basis: 100%; }
+
+  main { padding: 26px 28px 80px; max-width: 1640px; margin: 0 auto; }
+  .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 600px), 1fr)); gap: 28px; }
+  .grid.wide { grid-template-columns: 1fr; }
+
+  .card { display: flex; flex-direction: column; gap: 14px; }
+  .card .title { display: flex; align-items: baseline; gap: 10px; flex-wrap: wrap; font-family: var(--chrome); }
+  .card .title h2 { margin: 0; font-size: 15px; }
+  .card .title button {
+    margin-left: auto; font: 12px var(--chrome); color: var(--muted); background: transparent;
+    border: 1px solid var(--line); border-radius: 7px; padding: 3px 9px; cursor: pointer;
+  }
+  .card.pinned .title button { color: var(--accent); border-color: var(--accent); }
+  .card .why { margin: -8px 0 0; color: var(--muted); font: 13px/1.5 var(--chrome); max-width: 70ch; }
+  .reference .title h2::after { content: " (the app before this phase)"; font-weight: 400; color: var(--muted); }
+
+  /* The sample, in the font under test */
+  .sample { font-size: var(--base); }
+  .row {
+    background: var(--selected); border-radius: 12px; padding: 0.7em 1.4em 0.75em 2.2em; position: relative;
+  }
+  .row::before {
+    content: ""; position: absolute; left: 0.85em; top: 1.05em; width: 0.45em; height: 0.45em;
+    border-radius: 50%; background: var(--accent);
+  }
+  .row .top { display: flex; align-items: baseline; gap: 0.6em; }
+  .row .subject { font-weight: 650; font-size: 0.94em; }
+  .row .who { color: var(--muted); font-size: 0.82em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .row .time { margin-left: auto; color: var(--muted); font-size: 0.76em; white-space: nowrap; }
+  .row .preview { color: var(--muted); font-size: 0.88em; line-height: 1.45; margin-top: 0.2em;
+    display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+
+  .sheet {
+    background: var(--sheet); border-radius: 10px; padding: 1.7em 2.2em 1.9em;
+    box-shadow: 0 0 0 0.5px var(--shadow), 0 1px 3px var(--shadow), 0 8px 24px -4px var(--shadow), 0 24px 48px -12px var(--shadow);
+  }
+  .sheet h3 { margin: 0 0 0.55em; font-size: 1.47em; line-height: 1.28; font-weight: 700; letter-spacing: -0.01em; }
+  .sheet .from { display: flex; gap: 0.7em; align-items: center; margin-bottom: 1em; padding-bottom: 1em; border-bottom: 1px solid var(--line); }
+  .sheet .avatar { width: 2.2em; height: 2.2em; border-radius: 50%; background: var(--selected); display: grid; place-items: center; font-weight: 600; color: var(--muted); flex: none; }
+  .sheet .name { font-weight: 600; font-size: 0.94em; }
+  .sheet .badge { font-size: 0.7em; font-weight: 600; color: var(--badge); background: var(--badge-bg); border-radius: 5px; padding: 0.1em 0.45em; margin-left: 0.4em; }
+  .sheet .addr { color: var(--muted); font-size: 0.82em; }
+  .sheet .date { margin-left: auto; align-self: flex-start; color: var(--muted); font-size: 0.82em; white-space: nowrap; }
+  .sheet .body { line-height: 1.6; }
+  .sheet .body p { margin: 0 0 0.8em; }
+  .sheet .body p:last-child { margin: 0; }
+  .sheet .sig { color: var(--muted); }
+
+  .glyphs { font-size: calc(var(--base) * 1.05); color: var(--muted); letter-spacing: 0.02em; line-height: 1.5; }
+  .glyphs b { color: var(--ink); font-weight: 400; }
+</style>
+</head>
+<body>
+<header>
+  <h1>Fonts</h1>
+  <label>Body size <input id="size" type="range" min="14" max="24" step="0.5" value="18"><output id="size-out">18 px</output></label>
+  <span class="seg" id="lang"><button data-lang="en" class="on">English</button><button data-lang="sk">Slovenčina</button></span>
+  <span class="seg" id="mode"><button data-mode="light" class="on">Light</button><button data-mode="dark">Dark</button></span>
+  <span class="seg" id="cols"><button data-cols="grid" class="on">Side by side</button><button data-cols="wide">One per row</button></span>
+  <span class="hint">The app's message body was 15 px before this phase (now 17). Pin the ones you like to keep them at the top.</span>
+</header>
+<main>
+  <div class="grid" id="grid"></div>
+</main>
+
+<script>
+// name, weights to load, why
+const fonts = [
+  { name: 'Inter', why: 'Made for screens: very clear at any size, neutral and modern. The safe choice; close to the system font, a little warmer.' },
+  { name: 'Figtree', why: 'Friendly geometric with open, round letters. Clean and light-hearted without being childish.' },
+  { name: 'Nunito Sans', why: 'Soft, rounded terminals: the most relaxed of these, still clear for long reading.' },
+  { name: 'Source Sans 3', why: 'Adobe’s humanist sans for reading: calm, a bit narrow, very legible in paragraphs.' },
+  { name: 'IBM Plex Sans', why: 'Crisp with a little character in its curves; slightly technical, very readable.' },
+  { name: 'DM Sans', why: 'Low contrast geometric, elegant at larger sizes; light and airy in paragraphs.' },
+  { name: 'Plus Jakarta Sans', why: 'Modern and elegant, with a gentle geometric feel and generous width.' },
+  { name: 'Manrope', why: 'Semi-condensed and semi-rounded; neat and contemporary, a bit cooler in tone.' },
+  { name: 'Public Sans', why: 'Strong and neutral (from the U.S. Web Design System); plain and honest, very clear.' },
+  { name: 'Atkinson Hyperlegible Next', why: 'Designed for low vision: each letter as distinct as possible (Il1, O0). Legibility first, with a quirky charm.' },
+  { name: 'Lexend', why: 'Wide, designed to reduce visual stress and improve reading speed; spacious and calm.' },
+  { name: 'Albert Sans', why: 'Geometric with Scandinavian simplicity: clean, elegant, quiet.' },
+  { name: 'Red Hat Text', why: 'The text cut of Red Hat’s family: open apertures, warm and friendly at body sizes.' },
+  { name: 'Onest', why: 'Neutral grotesque with soft details; reads smoothly and looks current.' },
+  { name: 'Instrument Sans', why: 'Slightly condensed, refined grotesque: elegant headings, precise in text.' },
+  { name: 'Hanken Grotesk', why: 'Simple, slightly rounded grotesque: unfussy and relaxed.' },
+  { name: 'Mulish', why: 'Minimalist and light, with a soft touch; elegant, a bit delicate in long text.' },
+  { name: 'Karla', why: 'Grotesque with quirky, warm letterforms; informal and friendly.' },
+];
+
+const samples = {
+  en: {
+    subject: 'Contract for the redesign', who: 'Maria Chen', addr: 'maria@acme-design.com',
+    time: 'Yesterday', date: 'Friday, 4 December 2026 at 16:40', badge: 'New sender',
+    preview: 'Hi, attached is the contract for the website redesign we talked about on Tuesday. The scope is the same as in the proposal: the marketing site, the documentation and the new pricing page.',
+    body: [
+      'Hi,',
+      'Attached is the contract for the website redesign we talked about on Tuesday. The scope is the same as in the proposal: the marketing site, the documentation and the new pricing page.',
+      'Could you sign it by Friday? Then we can start on the 14th, and you’ll have the first designs before the holidays.',
+    ],
+    sig: 'Best,<br>Maria',
+  },
+  sk: {
+    subject: 'Večera v sobotu?', who: 'Jana Nováková', addr: 'jana.novakova@zoznam.sk',
+    time: '09:19', date: 'Sobota, 5. decembra 2026 o 9:19', badge: 'Nový odosielateľ',
+    preview: 'Ahoj, máte v sobotu večer čas? Chceli by sme vás pozvať na večeru, konečne sme dokončili tú terasu. Prineste len dobrú náladu, o víno sa postaráme.',
+    body: [
+      'Ahoj,',
+      'máte v sobotu večer čas? Chceli by sme vás pozvať na večeru, konečne sme dokončili tú terasu. Ďalšie ľadové noci už nám nevadia: ohnisko ťahá výborne.',
+      'Prineste len dobrú náladu, o víno a kôpor do šalátu sa postaráme. Príďte okolo šiestej, deti sa môžu hrať v záhrade.',
+    ],
+    sig: 'Teším sa,<br>Jana',
+  },
+};
+
+const GLYPHS = '<b>Il1 O0 rn m</b> · äáčďéíĺľňóôŕšťúýž ÄÁČĎÉÍĹĽŇÓÔŔŠŤÚÝŽ · 0123456789 · €@&?!';
+
+let lang = 'en';
+const pinned = new Set(JSON.parse(localStorage.getItem('mail-fonts-pinned') || '[]'));
+
+// A stylesheet per font, regular to bold (Google refuses one request for all of them).
+for (const font of fonts) {
+  const link = document.createElement('link');
+  link.rel = 'stylesheet';
+  link.href = `https://fonts.googleapis.com/css2?family=${font.name.replace(/ /g, '+')}:wght@400;500;600;700&display=swap`;
+  document.head.appendChild(link);
+}
+
+function card(font, reference) {
+  const s = samples[lang];
+  const family = reference ? 'var(--chrome)' : `'${font.name}', var(--chrome)`;
+  const style = `font-family: ${family};${reference ? ' --base: 15px;' : ''}`;
+  return `
+  <section class="card ${reference ? 'reference' : ''} ${pinned.has(font.name) ? 'pinned' : ''}" data-font="${font.name}">
+    <div class="title">
+      <h2>${font.name}</h2>
+      ${reference ? '' : `<button data-pin="${font.name}">${pinned.has(font.name) ? 'Pinned' : 'Pin'}</button>`}
+    </div>
+    <p class="why">${font.why}</p>
+    <div class="sample" style="${style}">
+      <div class="row">
+        <div class="top"><span class="subject">${s.subject}</span><span class="who">&lt;${s.addr}&gt;</span><span class="time">${s.time}</span></div>
+        <div class="preview">${s.preview}</div>
+      </div>
+    </div>
+    <div class="sample" style="${style}">
+      <div class="sheet">
+        <h3>${s.subject}</h3>
+        <div class="from">
+          <div class="avatar">${s.who[0]}</div>
+          <div><div class="name">${s.who}<span class="badge">${s.badge}</span></div><div class="addr">${s.addr}</div></div>
+          <div class="date">${s.date}</div>
+        </div>
+        <div class="body">${s.body.map(p => `<p>${p}</p>`).join('')}<p class="sig">${s.sig}</p></div>
+      </div>
+    </div>
+    <div class="glyphs" style="font-family: ${family}; ${reference ? 'font-size: 15.75px' : ''}">${GLYPHS}</div>
+  </section>`;
+}
+
+function render() {
+  const ordered = [...fonts.filter(f => pinned.has(f.name)), ...fonts.filter(f => !pinned.has(f.name))];
+  const reference = { name: 'System font, 15 px', why: 'San Francisco at the size the message body had: for comparison.' };
+  document.getElementById('grid').innerHTML = card(reference, true) + ordered.map(f => card(f, false)).join('');
+}
+
+const size = document.getElementById('size');
+const sizeOut = document.getElementById('size-out');
+size.addEventListener('input', () => {
+  document.documentElement.style.setProperty('--base', `${size.value}px`);
+  sizeOut.textContent = `${size.value} px`;
+});
+
+document.addEventListener('click', (e) => {
+  const pin = e.target.closest('[data-pin]');
+  if (pin) {
+    const name = pin.dataset.pin;
+    pinned.has(name) ? pinned.delete(name) : pinned.add(name);
+    localStorage.setItem('mail-fonts-pinned', JSON.stringify([...pinned]));
+    render();
+    return;
+  }
+  const l = e.target.closest('[data-lang]');
+  if (l) { lang = l.dataset.lang; select('#lang', l); render(); }
+  const m = e.target.closest('[data-mode]');
+  if (m) { document.body.classList.toggle('dark', m.dataset.mode === 'dark'); select('#mode', m); }
+  const c = e.target.closest('[data-cols]');
+  if (c) { document.getElementById('grid').classList.toggle('wide', c.dataset.cols === 'wide'); select('#cols', c); }
+});
+
+function select(group, button) {
+  document.querySelectorAll(`${group} button`).forEach(b => b.classList.toggle('on', b === button));
+}
+
+render();
+</script>
+</body>
+</html>

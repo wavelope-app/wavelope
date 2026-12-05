@@ -7,6 +7,7 @@ mod color;
 mod compose;
 mod email_view;
 mod email_window;
+mod flight;
 mod format;
 mod help;
 mod input_source;
@@ -129,11 +130,13 @@ fn main() {
                 ]),
                 Menu::new("View").items([
                     MenuItem::action("Inbox", keys::ShowInbox),
-                    MenuItem::action("News", keys::ShowNews),
                     MenuItem::action("Sent", keys::ShowSent),
+                    MenuItem::action("News", keys::ShowNews),
                     MenuItem::action("Drafts", keys::ShowDrafts),
                     MenuItem::action("Archive", keys::ShowArchive),
+                    MenuItem::separator(),
                     MenuItem::action("Spam", keys::ShowSpam),
+                    MenuItem::action("Trash", keys::ShowTrash),
                 ]),
                 Menu::new("Window").items([
                     MenuItem::action("Minimize", Minimize),

@@ -1,6 +1,6 @@
 //! A message in a window of its own (O, ⌘O or ⌘-click, from any list): handy for reading the
-//! news alongside the inbox. The same keys work in it; archiving the message, or anything else
-//! that moves it, closes the window. Escape closes it too.
+//! news alongside the inbox. The same keys work in it; archiving the message, deleting it, or
+//! anything else that moves it, closes the window. Escape closes it too.
 
 use gpui::{
     App, AppContext, ClipboardItem, Context, Entity, Focusable, MouseButton, MouseDownEvent,
@@ -138,6 +138,9 @@ impl Render for EmailWindow {
             }))
             .on_action(cx.listener(|this, _: &ToggleNews, window, cx| {
                 this.act(MailAction::ToggleNews, window, cx)
+            }))
+            .on_action(cx.listener(|this, _: &Delete, window, cx| {
+                this.act(MailAction::Delete, window, cx)
             }))
             .on_action(cx.listener(move |_, _: &CopySenderAddress, _, cx| {
                 if let Ok(Some(email)) = cx.global::<Store>().email(id) {

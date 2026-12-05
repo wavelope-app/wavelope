@@ -26,12 +26,21 @@ What it's for:
 - **Search** ranks with SQLite FTS5's BM25 (subject weighing most), ignoring diacritics.
 - **News.** Newsletters go to their own tab (`n` moves a sender's mail there). At inbox zero, the
   latest news shows on the inbox.
+- **Trash.** `d` (or `⌫`) moves a message to the Trash; there, `d` puts it back where it was.
+  A discarded draft goes there too. Spam and Trash live in the ⋮ menu, out of the tabs.
+- **Mail that goes somewhere shows it.** Archiving (or spam, trash, news) folds the message
+  into an envelope that flies into its tab, and the tab gulps it down.
+- **The archive** loads as you scroll, under headings by date (Today, Yesterday, This week,
+  Last week, Earlier this month, then the months).
 
 ## Status
 
 - **Phase 1** (the logo): done, `references/logo.png`, made into the app icon by
   `script/make-icon`.
 - **Phase 2** (the app on a local database with sample mail, no JMAP yet): done. See `WORK.md`.
+- **Phase 2.1** (the envelope animation, Trash, the archive's dates, the message on a sheet of
+  paper with its buttons beside it): done. The frame's color and the font are still to pick:
+  `references/frame.html` and `references/fonts.html` show the candidates.
 - **Phase 3** (JMAP sync with Fastmail): next. Changes made while offline are already queued in
   `pending_changes`.
 
@@ -47,7 +56,8 @@ script/preview [--keep]           # build Mail.app and open it on a scratch data
 ```
 
 Until there's a server, a new database is filled with sample mail (`src/sample.rs`): an inbox
-with two messages from new senders, news, spam, sent mail, a draft and an archive.
+with two messages from new senders, news, spam, sent mail, a draft, the trash and an archive
+going back more than a year.
 
 ## Keyboard
 
@@ -58,6 +68,7 @@ with two messages from new senders, news, spam, sent mail, a draft and an archiv
 | `s` / `⌘S` | Spam; in Spam, not spam |
 | `y` / `⌘Y` | Approve the sender (their remote content loads from then on) |
 | `n` | The sender's mail to News, or back to the inbox |
+| `d` / `⌘D`, `⌫` / `⌘⌫` | Delete (to the Trash); in Trash, put back where it was |
 | `c` / `⌘C` | Copy the sender's address |
 | `o` / `⌘O` | Open in a new window (also ⌘-click) |
 | `r` / `⌘R`, `⇧R` / `⇧⌘R`, `f` | Reply, reply all, forward |
@@ -66,8 +77,8 @@ with two messages from new senders, news, spam, sent mail, a draft and an archiv
 | `j` / `k`, `↓` / `↑`, Return | Move through a list, open; while reading: next, previous |
 | Space / `⇧Space` | Scroll a message |
 | Escape, `⌘[` | Back to the list; stop powering through; close the search |
-| `1`…`6` / `⌘1`…`⌘6` | Inbox, News, Sent, Drafts, Archive, Spam |
-| `⌘F`, `⌘N`, `⌘,`, `⌘/` | Search, new message, settings, these shortcuts |
+| `1`…`7` / `⌘1`…`⌘7` | Inbox, Sent, News, Drafts, Archive, Spam, Trash |
+| `/` / `⌘F`, `⌘N`, `⌘,`, `⌘/` | Search, new message, settings, these shortcuts |
 | `⌘Return`, `⌘L`, `⇧⌘⌫` | In a message being written: send, switch language, discard |
 
 Letters work when no text field has the keyboard. In a text field, the `⌘` versions do the same,
@@ -82,8 +93,9 @@ apart from the field's own `⌘A`, `⌘C` and `⌘Z` (select all, copy, undo typ
 | `sample.rs` | sample mail for a new database (Phase 2) |
 | `mail.rs` | what the shortcuts do to mail (`apply`), and undoing it (`revert`) |
 | `root.rs` | the main window: toolbar, tabs, list or message, power through, search |
-| `mail_list.rs` | the list of messages, with the inbox's sections |
-| `email_view.rs` | a message: sender card, body, blocked remote content, attachments |
+| `mail_list.rs` | the list of messages, with the inbox's sections and the archive's dates, paged |
+| `email_view.rs` | a message on its sheet: sender card, body, blocked remote content, attachments, the buttons beside it |
+| `flight.rs` | the envelope flying to a tab, and the tab gulping it |
 | `email_window.rs` | a message in a window of its own |
 | `compose.rs` | writing a message: drafts, language, signature, sending |
 | `settings_page.rs` | identity, signatures, language rules |
@@ -100,7 +112,8 @@ One SQLite file (WAL), `~/Library/Application Support/Mail/mail.sqlite`, with do
 attachments in `Attachments/` next to it. `emails_search` is an FTS5 index kept up to date by
 triggers. Each change to a message (mailbox, read state, sending) is also written to
 `pending_changes`, for the sync to send to the server. `mock_blobs` stands in for the server's
-blob storage until then.
+blob storage until then. A message in the Trash remembers where it was (`trashed_from`), to be
+put back there. The schema is version 1 (`SCHEMA`); later changes are steps in `MIGRATIONS`.
 
 ## Tests
 
@@ -111,12 +124,15 @@ script/vm/e2e     # the app end to end, with a screen recording, in a macOS VM (
 
 `script/e2e/run` launches `Mail.app` on a throwaway database with the sample mail and drives it
 with real keyboard and mouse events: it moves through the inbox, copies a new sender's address,
-approves the sender and undoes it, moves the message to spam, powers through the new mail
-(marking read, archiving, undoing, skipping), downloads and opens an attachment, replies in
-Slovak (the language, keyboard and signature following the `.sk` address), writes a new
-message and closes it as a draft, opens a news message in its own window and archives it there,
-searches (diacritics, BM25 order, `⌘A` in the field selecting rather than archiving), opens
-the settings and the shortcuts, and quits and relaunches. Each step is checked against the
+approves the sender and undoes it, moves the message to spam (the envelope flying to the
+Spam tab), powers through the new mail (marking read, archiving, undoing, skipping), downloads
+and opens an attachment, replies in Slovak (the language, keyboard and signature following the
+`.sk` address), writes a new message (a misspelled last word in the subject underlined on
+leaving it with Tab) and closes it as a draft, discards another (to the Trash), opens a news
+message in its own window and archives it there, searches (`/`, diacritics, BM25 order, `⌘A`
+in the field selecting rather than archiving), deletes a message and puts it back from the
+Trash (through the ⋮ menu), scrolls the archive until it loads the next page, opens the
+settings and the shortcuts, and quits and relaunches. Each step is checked against the
 app's log (`MAIL_DEBUG`) and the database. Screenshots, the log and a recording go to
 `target/e2e/<timestamp>/`.
 

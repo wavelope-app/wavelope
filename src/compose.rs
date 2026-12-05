@@ -7,7 +7,7 @@
 //! for the recipients.
 //!
 //! What's written is saved as a draft as you type. Closing the window keeps the draft; ⇧⌘⌫
-//! discards it. ⌘Return sends.
+//! discards it: it goes to the trash, and ⌘Z in the main window brings it back. ⌘Return sends.
 
 use std::time::Duration;
 
@@ -20,11 +20,12 @@ use gpui::{
 
 use crate::address;
 use crate::debug_log;
+use crate::email_view::{BODY_LINE_HEIGHT, BODY_SIZE};
 use crate::format;
 use crate::input_source;
 use crate::keys::CloseWindow;
 use crate::languages;
-use crate::mail::{self, MailEvent};
+use crate::mail::{self, MailAction, MailEvent};
 use crate::spelling::{self, Language};
 use crate::store::{Draft, Email, Store};
 use crate::text_field::{self, TextField, TextFieldEvent};
@@ -487,13 +488,14 @@ impl ComposeView {
         window.remove_window();
     }
 
+    /// To the trash, with what's written since it was last saved.
     fn discard(&mut self, _: &DiscardDraft, window: &mut Window, cx: &mut Context<Self>) {
+        self.save(cx);
         if let Some(id) = self.draft_id.take() {
-            if let Err(error) = cx.global::<Store>().delete_draft(id) {
-                eprintln!("failed to discard draft {id}: {error:#}");
+            match mail::mail(cx).update(cx, |mail, cx| mail.perform(MailAction::Delete, id, cx)) {
+                Ok(_) => debug_log(format_args!("discarded draft {id}")),
+                Err(error) => eprintln!("failed to discard draft {id}: {error:#}"),
             }
-            debug_log(format_args!("discarded draft {id}"));
-            mail::changed(cx);
         }
         self.finished = true;
         window.remove_window();
@@ -670,8 +672,8 @@ impl ComposeView {
                 div()
                     .flex_1()
                     .min_w_0()
-                    .text_size(px(15.))
-                    .line_height(px(22.))
+                    .text_size(px(16.))
+                    .line_height(px(23.))
                     .child(self.field(field).clone()),
             )
             .into_any_element()
@@ -743,15 +745,15 @@ impl Render for ComposeView {
                                 .child(
                                     div()
                                         .pt(px(18.))
-                                        .text_size(px(15.))
-                                        .line_height(px(23.))
+                                        .text_size(px(BODY_SIZE))
+                                        .line_height(px(BODY_LINE_HEIGHT))
                                         .child(self.body.clone()),
                                 )
                                 .child(
                                     div()
                                         .mt(px(18.))
-                                        .text_size(px(15.))
-                                        .line_height(px(23.))
+                                        .text_size(px(BODY_SIZE))
+                                        .line_height(px(BODY_LINE_HEIGHT))
                                         .text_color(theme.secondary_text)
                                         .when(signature.trim().is_empty(), |this| {
                                             this.text_color(theme.placeholder).child(format!(

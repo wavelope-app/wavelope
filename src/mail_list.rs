@@ -1,12 +1,17 @@
 //! A mailbox's messages, or search results. j/k (or ↓/↑) move a selection, Return opens it.
 //!
-//! The inbox comes in sections: mail from new senders (not approved yet), then new mail, then
-//! what's been read. Once nothing in it is new, the latest news shows underneath.
+//! The inbox is the home page, and shows only what's new: new mail from approved senders, then
+//! mail from new senders (not approved yet). Read mail stays in the inbox until it's archived,
+//! but isn't listed. Once nothing in it is new, the latest news shows underneath.
+//!
+//! The other mailboxes load a page at a time as they scroll. The archive is divided by date:
+//! Today, Yesterday, Last week, October 2025.
 
-use chrono::Local;
+use chrono::{DateTime, Local};
 use gpui::{
-    AnyElement, App, ClickEvent, Context, EventEmitter, FocusHandle, Focusable, KeyBinding,
-    ListAlignment, ListState, MouseButton, SharedString, Window, actions, div, list, prelude::*, px,
+    AnyElement, App, Bounds, ClickEvent, Context, EventEmitter, FocusHandle, Focusable,
+    KeyBinding, ListAlignment, ListState, MouseButton, Pixels, SharedString, Window, actions, div,
+    list, point, prelude::*, px, size,
 };
 
 use crate::address;
@@ -31,8 +36,14 @@ pub fn bind_keys(cx: &mut App) {
 
 /// Width of the reading column.
 pub const COLUMN_WIDTH: f32 = 780.;
-/// More than anyone keeps in one mailbox for now. (Phase 3 pages through big mailboxes.)
-const LIMIT: usize = 2000;
+/// Room on each side of the column.
+const ROW_INSET: f32 = 40.;
+/// How far a row's card (its hover and selection) reaches past the column on each side.
+const CARD_BLEED: f32 = 16.;
+/// The inbox is listed whole (it's divided into sections); more than anyone keeps there.
+const INBOX_LIMIT: usize = 2000;
+/// The other mailboxes load this many at a time, the next page as the list nears its end.
+const PAGE: usize = 100;
 const SEARCH_LIMIT: usize = 200;
 /// How many news messages show under an empty inbox.
 const LATEST_NEWS: usize = 5;
@@ -50,6 +61,7 @@ pub enum MailListEvent {
     PowerThrough,
 }
 
+#[derive(Clone, Debug, PartialEq)]
 enum Row {
     Header {
         title: SharedString,
@@ -57,11 +69,15 @@ enum Row {
         /// The new mail's header has a button to power through it.
         power_through: bool,
     },
+    /// A date over the archive's messages from then: Today, Last week, October 2025.
+    Divider(SharedString),
     Email(usize),
     Empty {
         headline: SharedString,
         detail: SharedString,
     },
+    /// The end of what's loaded, with more to come: showing it loads the next page.
+    More,
 }
 
 pub struct MailList {
@@ -69,6 +85,10 @@ pub struct MailList {
     /// In the order they show, which is the order j and k go.
     emails: Vec<EmailSummary>,
     rows: Vec<Row>,
+    /// A paged mailbox has more than what's loaded.
+    has_more: bool,
+    /// The next page is on its way.
+    loading_more: bool,
     selected: Option<i64>,
     list_state: ListState,
     focus_handle: FocusHandle,
@@ -82,6 +102,8 @@ impl MailList {
             mode,
             emails: Vec::new(),
             rows: Vec::new(),
+            has_more: false,
+            loading_more: false,
             selected: None,
             list_state: ListState::new(0, ListAlignment::Top, px(1000.)),
             focus_handle: cx.focus_handle(),
@@ -94,6 +116,7 @@ impl MailList {
         if mode != self.mode {
             self.mode = mode;
             self.selected = None;
+            self.emails.clear();
             self.reload(cx);
             self.list_state.scroll_to_reveal_item(0);
         }
@@ -104,19 +127,45 @@ impl MailList {
             .filter(|id| self.emails.iter().any(|email| email.id == *id))
     }
 
-    /// Reads the list again, keeping the selection on the same message, or on the one that
-    /// took its place if it's gone (archived, say).
+    /// Reads the list again (as many pages as were loaded), keeping the scroll position, and the
+    /// selection on the same message, or on the one that took its place if it's gone (archived,
+    /// say).
     pub fn reload(&mut self, cx: &mut Context<Self>) {
         let selected_index = self.selected_index();
+        let scroll_top = self.list_state.logical_scroll_top();
         let store = cx.global::<Store>();
-        let (emails, rows) = match &self.mode {
-            ListMode::Mailbox(Mailbox::Inbox) => inbox(store),
-            ListMode::Mailbox(mailbox) => mailbox_rows(store, *mailbox),
-            ListMode::Search(query) => search_rows(store, query),
+        let (emails, rows, has_more) = match &self.mode {
+            ListMode::Mailbox(Mailbox::Inbox) => {
+                let (emails, rows) = inbox(store);
+                (emails, rows, false)
+            }
+            ListMode::Mailbox(mailbox) => {
+                let limit = self.emails.len().max(PAGE);
+                let emails = load(store, *mailbox, None, limit);
+                let has_more = emails.len() == limit;
+                let rows = mailbox_rows(store, *mailbox, &emails, has_more, Local::now());
+                (emails, rows, has_more)
+            }
+            ListMode::Search(query) => {
+                let (emails, rows) = search_rows(store, query);
+                (emails, rows, false)
+            }
         };
         self.emails = emails;
         self.rows = rows;
+        self.has_more = has_more;
         self.list_state.reset(self.rows.len());
+        self.list_state.scroll_to(scroll_top);
+        self.log_loaded();
+        // Something is always selected, for the keyboard: the first message to start with.
+        if self.selected().is_none() && !self.emails.is_empty() {
+            let index = selected_index.unwrap_or(0).min(self.emails.len() - 1);
+            self.set_selected(self.emails[index].id);
+        }
+        cx.notify();
+    }
+
+    fn log_loaded(&self) {
         match &self.mode {
             ListMode::Mailbox(mailbox) => log(format_args!(
                 "loaded {} emails in {}",
@@ -128,12 +177,55 @@ impl MailList {
                 self.emails.len()
             )),
         }
-        // Something is always selected, for the keyboard: the first message to start with.
-        if self.selected().is_none() && !self.emails.is_empty() {
-            let index = selected_index.unwrap_or(0).min(self.emails.len() - 1);
-            self.set_selected(self.emails[index].id);
+    }
+
+    /// The next page of a paged mailbox, added below what's there.
+    fn load_more(&mut self, cx: &mut Context<Self>) {
+        self.loading_more = false;
+        let ListMode::Mailbox(mailbox) = self.mode else {
+            return;
+        };
+        if !self.has_more || mailbox == Mailbox::Inbox {
+            return;
         }
+        let store = cx.global::<Store>();
+        let more = load(store, mailbox, self.emails.last(), PAGE);
+        self.has_more = more.len() == PAGE;
+        self.emails.extend(more);
+        let rows = mailbox_rows(store, mailbox, &self.emails, self.has_more, Local::now());
+        // The rows so far stay as they are, but for the end, which moves down.
+        let kept = self
+            .rows
+            .iter()
+            .zip(&rows)
+            .take_while(|(old, new)| old == new)
+            .count();
+        let old_len = self.rows.len();
+        self.rows = rows;
+        self.list_state.splice(kept..old_len, self.rows.len() - kept);
+        self.log_loaded();
         cx.notify();
+    }
+
+    /// Loads the next page when `index` is the last message loaded, so j and k go on past it.
+    fn load_more_after(&mut self, index: usize, cx: &mut Context<Self>) {
+        if index + 1 >= self.emails.len() && self.has_more {
+            self.load_more(cx);
+        }
+    }
+
+    /// Where the message's row is on screen, in the window: where an animation of it starts.
+    pub fn row_bounds(&self, id: i64) -> Option<Bounds<Pixels>> {
+        let index = self.emails.iter().position(|email| email.id == id)?;
+        let row = self.list_state.bounds_for_item(self.row_of(index)?)?;
+        // The row's card: the column in the middle, and a little past it (see `render_email`).
+        let width = (row.size.width - px(2. * ROW_INSET)).min(px(COLUMN_WIDTH)) + px(2. * CARD_BLEED);
+        let card = Bounds::new(
+            point(row.center().x - width / 2., row.origin.y),
+            size(width, row.size.height),
+        );
+        let visible = card.intersect(&self.list_state.viewport_bounds());
+        (visible.size.height > px(0.)).then_some(visible)
     }
 
     fn selected_index(&self) -> Option<usize> {
@@ -189,7 +281,18 @@ impl MailList {
 
     fn select_next(&mut self, _: &SelectNext, _: &mut Window, cx: &mut Context<Self>) {
         let next = self.selected_index().map_or(0, |index| index + 1);
+        if let Some(index) = self.selected_index() {
+            self.load_more_after(index, cx);
+        }
         self.select_index(next.min(self.emails.len().saturating_sub(1)), cx);
+    }
+
+    /// The message after (or before) `id`, loading the next page if it's the last one loaded.
+    pub fn neighbor_loading(&mut self, id: i64, forward: bool, cx: &mut Context<Self>) -> Option<i64> {
+        if forward && let Some(index) = self.emails.iter().position(|email| email.id == id) {
+            self.load_more_after(index, cx);
+        }
+        self.neighbor(id, forward)
     }
 
     fn select_previous(&mut self, _: &SelectPrevious, _: &mut Window, cx: &mut Context<Self>) {
@@ -212,14 +315,26 @@ impl MailList {
                 detail,
                 power_through,
             } => self.render_header(index, title.clone(), detail.clone(), *power_through, cx),
+            Row::Divider(title) => render_divider(index, title.clone(), cx),
             Row::Email(email) => self.render_email(*email, window, cx),
             Row::Empty { headline, detail } => render_empty(headline.clone(), detail.clone(), cx),
+            Row::More => {
+                // Shown (or about to be: the list draws ahead of the scroll): load the next page.
+                if !self.loading_more {
+                    self.loading_more = true;
+                    cx.spawn(async move |this, cx| {
+                        this.update(cx, |this, cx| this.load_more(cx)).ok();
+                    })
+                    .detach();
+                }
+                render_more(cx)
+            }
         };
         div()
             .w_full()
             .flex()
             .justify_center()
-            .px(px(40.))
+            .px(px(ROW_INSET))
             .child(div().w_full().max_w(px(COLUMN_WIDTH)).child(content))
             .into_any_element()
     }
@@ -284,7 +399,7 @@ impl MailList {
         let email = &self.emails[index];
         let id = email.id;
         let selected = self.selected == Some(id) && self.focus_handle.is_focused(window);
-        let outgoing = email.mailbox.is_outgoing();
+        let outgoing = email.is_outgoing();
         let who = if outgoing {
             let recipients = address::parse_list(&email.to);
             match recipients.as_slice() {
@@ -310,8 +425,8 @@ impl MailList {
             .relative()
             .flex()
             .gap(px(10.))
-            .mx(px(-16.))
-            .px(px(16.))
+            .mx(px(-CARD_BLEED))
+            .px(px(CARD_BLEED))
             .py(px(12.))
             .rounded(px(10.))
             .cursor_pointer()
@@ -330,7 +445,7 @@ impl MailList {
                 div()
                     .flex_none()
                     .w(px(10.))
-                    .pt(px(7.))
+                    .pt(px(8.))
                     .when(unread, |this| {
                         this.child(div().size(px(8.)).rounded_full().bg(theme.accent))
                     }),
@@ -353,8 +468,8 @@ impl MailList {
                                     .flex_shrink(1.)
                                     .min_w_0()
                                     .truncate()
-                                    .text_size(px(15.))
-                                    .line_height(px(21.))
+                                    .text_size(px(16.))
+                                    .line_height(px(23.))
                                     .font_weight(if unread {
                                         gpui::FontWeight::BOLD
                                     } else {
@@ -367,7 +482,7 @@ impl MailList {
                                     .flex_shrink_0()
                                     .max_w(px(320.))
                                     .truncate()
-                                    .text_size(px(13.))
+                                    .text_size(px(14.))
                                     .text_color(theme.secondary_text)
                                     .child(who),
                             )
@@ -404,7 +519,7 @@ impl MailList {
                             .child(
                                 div()
                                     .flex_none()
-                                    .text_size(px(12.))
+                                    .text_size(px(13.))
                                     .text_color(theme.secondary_text)
                                     .child(format::list_time(email.received_at, Local::now())),
                             ),
@@ -412,8 +527,8 @@ impl MailList {
                     .when(!preview.is_empty(), |this| {
                         this.child(
                             div()
-                                .text_size(px(14.))
-                                .line_height(px(20.))
+                                .text_size(px(15.))
+                                .line_height(px(22.))
                                 .text_color(theme.secondary_text)
                                 .line_clamp(2)
                                 .text_ellipsis()
@@ -451,19 +566,64 @@ fn render_empty(headline: SharedString, detail: SharedString, cx: &App) -> AnyEl
         .into_any_element()
 }
 
-fn load(store: &Store, mailbox: Mailbox, limit: usize) -> Vec<EmailSummary> {
-    store.emails(mailbox, limit).unwrap_or_else(|error| {
-        eprintln!("failed to load {}: {error:#}", mailbox.code());
-        Vec::new()
-    })
+/// A date heading in the archive, with a line to the right.
+fn render_divider(index: usize, title: SharedString, cx: &App) -> AnyElement {
+    let theme = theme(cx);
+    div()
+        .pt(px(if index == 0 { 18. } else { 26. }))
+        .pb(px(4.))
+        .flex()
+        .items_center()
+        .gap(px(12.))
+        .child(
+            div()
+                .flex_none()
+                .text_size(px(13.))
+                .line_height(px(18.))
+                .font_weight(gpui::FontWeight::SEMIBOLD)
+                .text_color(theme.secondary_text)
+                .child(title),
+        )
+        .child(div().flex_1().h(px(1.)).bg(theme.separator))
+        .into_any_element()
 }
 
-/// The inbox's sections: new senders, new, read; and the latest news once nothing is new.
+fn render_more(cx: &App) -> AnyElement {
+    let theme = theme(cx);
+    div()
+        .py(px(16.))
+        .flex()
+        .justify_center()
+        .text_size(px(13.))
+        .text_color(theme.placeholder)
+        .child("Loading more…")
+        .into_any_element()
+}
+
+/// A page of a mailbox's messages, after `after` (the last one loaded).
+fn load(
+    store: &Store,
+    mailbox: Mailbox,
+    after: Option<&EmailSummary>,
+    limit: usize,
+) -> Vec<EmailSummary> {
+    store
+        .emails_after(mailbox, after, limit)
+        .unwrap_or_else(|error| {
+            eprintln!("failed to load {}: {error:#}", mailbox.code());
+            Vec::new()
+        })
+}
+
+/// The inbox, the home page: new mail from approved senders, then everything from new senders
+/// (read or not: they're waiting to be approved or marked as spam). Read mail from approved
+/// senders isn't listed. Once nothing is new, the latest news.
 fn inbox(store: &Store) -> (Vec<EmailSummary>, Vec<Row>) {
-    let all = load(store, Mailbox::Inbox, LIMIT);
+    let all = load(store, Mailbox::Inbox, None, INBOX_LIMIT);
+    let inbox_is_empty = all.is_empty();
     let (new_senders, approved): (Vec<_>, Vec<_>) =
         all.into_iter().partition(|email| !email.sender_approved);
-    let (unread, read): (Vec<_>, Vec<_>) = approved.into_iter().partition(|email| !email.seen);
+    let unread: Vec<_> = approved.into_iter().filter(|email| !email.seen).collect();
     let nothing_new = unread.is_empty() && new_senders.iter().all(|email| email.seen);
     let mut emails = Vec::new();
     let mut rows = Vec::new();
@@ -478,6 +638,17 @@ fn inbox(store: &Store) -> (Vec<EmailSummary>, Vec<Row>) {
             emails.push(email);
         }
     };
+    let unread_count = unread.len();
+    section(
+        &mut emails,
+        &mut rows,
+        Row::Header {
+            title: format!("New from approved senders · {unread_count}").into(),
+            detail: None,
+            power_through: true,
+        },
+        unread,
+    );
     let new_count = new_senders.len();
     section(
         &mut emails,
@@ -493,31 +664,17 @@ fn inbox(store: &Store) -> (Vec<EmailSummary>, Vec<Row>) {
         },
         new_senders,
     );
-    let unread_count = unread.len();
-    section(
-        &mut emails,
-        &mut rows,
-        Row::Header {
-            title: format!("New · {unread_count}").into(),
-            detail: None,
-            power_through: true,
-        },
-        unread,
-    );
-    section(
-        &mut emails,
-        &mut rows,
-        Row::Header {
-            title: "Seen".into(),
-            detail: None,
-            power_through: false,
-        },
-        read,
-    );
     if emails.is_empty() {
-        rows.push(Row::Empty {
-            headline: "Inbox zero".into(),
-            detail: "Nothing in the inbox. Here's the latest news.".into(),
+        rows.push(if inbox_is_empty {
+            Row::Empty {
+                headline: "Inbox zero".into(),
+                detail: "Nothing in the inbox. Here's the latest news.".into(),
+            }
+        } else {
+            Row::Empty {
+                headline: "All caught up".into(),
+                detail: "Nothing new in the inbox. Here's the latest news.".into(),
+            }
         });
     }
     if nothing_new {
@@ -529,45 +686,71 @@ fn inbox(store: &Store) -> (Vec<EmailSummary>, Vec<Row>) {
                 detail: Some("All caught up, so here's what came in the news.".into()),
                 power_through: false,
             },
-            load(store, Mailbox::News, LATEST_NEWS),
+            load(store, Mailbox::News, None, LATEST_NEWS),
         );
     }
     (emails, rows)
 }
 
-fn mailbox_rows(store: &Store, mailbox: Mailbox) -> (Vec<EmailSummary>, Vec<Row>) {
-    let emails = load(store, mailbox, LIMIT);
-    let rows = if emails.is_empty() {
+/// The rows of a mailbox other than the inbox: its messages (the archive's under date
+/// headings), and the end of what's loaded when there's more.
+fn mailbox_rows(
+    store: &Store,
+    mailbox: Mailbox,
+    emails: &[EmailSummary],
+    has_more: bool,
+    now: DateTime<Local>,
+) -> Vec<Row> {
+    if emails.is_empty() {
         let detail = match mailbox {
             Mailbox::News => "Press N on a message to send its sender's mail here.",
             Mailbox::Junk => "No spam. S on a message moves it here.",
+            Mailbox::Trash => "D on a message, or ⇧⌘⌫ on a draft, moves it here.",
             Mailbox::Drafts => "Messages you start writing are kept here until you send them.",
             Mailbox::Sent => "Nothing sent yet. ⌘N writes a new message.",
             _ => "Nothing here.",
         };
-        vec![Row::Empty {
+        return vec![Row::Empty {
             headline: format!("{} is empty", mailbox.name()).into(),
             detail: detail.into(),
-        }]
-    } else {
-        (0..emails.len()).map(Row::Email).collect()
-    };
-    let mut rows = rows;
-    if mailbox == Mailbox::Junk && !emails.is_empty() {
-        rows.insert(
-            0,
-            Row::Header {
-                title: format!("Spam · {}", emails.len()).into(),
-                detail: Some(
-                    "Check the sender's address before trusting a message. C copies it, \
-                     S moves a message back to the inbox."
-                        .into(),
-                ),
-                power_through: false,
-            },
-        );
+        }];
     }
-    (emails, rows)
+    let mut rows = Vec::new();
+    let total = || store.count(mailbox).unwrap_or(emails.len());
+    match mailbox {
+        Mailbox::Junk => rows.push(Row::Header {
+            title: format!("Spam · {}", total()).into(),
+            detail: Some(
+                "Check the sender's address before trusting a message. C copies it, \
+                 S moves a message back to the inbox."
+                    .into(),
+            ),
+            power_through: false,
+        }),
+        Mailbox::Trash => rows.push(Row::Header {
+            title: format!("Trash · {}", total()).into(),
+            detail: Some(
+                "Deleted messages and discarded drafts. D puts one back where it was.".into(),
+            ),
+            power_through: false,
+        }),
+        _ => {}
+    }
+    let mut heading: Option<String> = None;
+    for (index, email) in emails.iter().enumerate() {
+        if mailbox == Mailbox::Archive {
+            let this = format::date_heading(email.received_at, now);
+            if heading.as_ref() != Some(&this) {
+                rows.push(Row::Divider(this.clone().into()));
+                heading = Some(this);
+            }
+        }
+        rows.push(Row::Email(index));
+    }
+    if has_more {
+        rows.push(Row::More);
+    }
+    rows
 }
 
 fn search_rows(store: &Store, query: &str) -> (Vec<EmailSummary>, Vec<Row>) {
@@ -646,7 +829,7 @@ mod tests {
     use crate::sample;
 
     #[test]
-    fn inbox_sections_and_the_news_once_nothing_is_new() {
+    fn inbox_lists_whats_new_then_new_senders_and_the_news_once_nothing_is_new() {
         let store = Store::open_in_memory().unwrap();
         sample::seed(&store).unwrap();
         let (emails, rows) = inbox(&store);
@@ -657,8 +840,11 @@ mod tests {
                 _ => None,
             })
             .collect();
-        assert_eq!(titles, ["New senders · 2", "New · 5", "Seen"]);
-        assert!(emails.iter().take(2).all(|email| !email.sender_approved));
+        assert_eq!(titles, ["New from approved senders · 5", "New senders · 2"]);
+        // No read mail from approved senders: it stays in the inbox, unlisted.
+        assert_eq!(emails.len(), 7);
+        assert!(emails.iter().take(5).all(|email| email.sender_approved && !email.seen));
+        assert!(emails.iter().skip(5).all(|email| !email.sender_approved));
 
         for email in &emails {
             let state = store.email_state(email.id).unwrap().unwrap();
@@ -673,5 +859,51 @@ mod tests {
             Row::Header { title, .. } if title.as_ref() == "Latest news"
         )));
         assert_eq!(emails.last().unwrap().mailbox, Mailbox::News);
+        // The new senders' mail, read but not dealt with, is still there above the news.
+        assert!(rows.iter().any(|row| matches!(
+            row,
+            Row::Header { title, .. } if title.as_ref() == "New senders · 2"
+        )));
+    }
+
+    #[test]
+    fn the_archive_pages_under_date_headings() {
+        let store = Store::open_in_memory().unwrap();
+        sample::seed(&store).unwrap();
+        let now = Local::now();
+        let first = load(&store, Mailbox::Archive, None, PAGE);
+        assert_eq!(first.len(), PAGE);
+        let rows = mailbox_rows(&store, Mailbox::Archive, &first, true, now);
+        assert!(matches!(rows.first(), Some(Row::Divider(_))));
+        assert_eq!(rows.last(), Some(&Row::More));
+        let dividers = |rows: &[Row]| -> Vec<String> {
+            rows.iter()
+                .filter_map(|row| match row {
+                    Row::Divider(title) => Some(title.to_string()),
+                    _ => None,
+                })
+                .collect()
+        };
+        let headings = dividers(&rows);
+        let unique: std::collections::HashSet<_> = headings.iter().collect();
+        assert_eq!(unique.len(), headings.len(), "each date heading once: {headings:?}");
+
+        // The next page continues below: the rows so far stay, but for the end.
+        let mut all = first.clone();
+        all.extend(load(&store, Mailbox::Archive, first.last(), PAGE));
+        let more = mailbox_rows(&store, Mailbox::Archive, &all, true, now);
+        assert_eq!(more[..rows.len() - 1], rows[..rows.len() - 1]);
+        assert_eq!(all.iter().map(|email| email.id).collect::<std::collections::HashSet<_>>().len(), 2 * PAGE);
+        // The sample goes back more than a year, so a heading names last year.
+        let last_year = (now.date_naive() - chrono::Days::new(366)).format("%Y").to_string();
+        let mut everything = all;
+        while let page = load(&store, Mailbox::Archive, everything.last(), PAGE)
+            && !page.is_empty()
+        {
+            everything.extend(page);
+        }
+        let rows = mailbox_rows(&store, Mailbox::Archive, &everything, false, now);
+        assert_ne!(rows.last(), Some(&Row::More));
+        assert!(dividers(&rows).iter().any(|title| title.ends_with(&last_year)));
     }
 }

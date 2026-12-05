@@ -21,6 +21,17 @@ Newest first within each section. See TASK.md for the brief.
       a Sieve rule), so other clients agree.
 - [ ] Drafts synced to the server's Drafts mailbox.
 
+### Phase 2.1 follow-ups
+
+- [ ] Pick the frame's color (`references/frame.html`): solid or a two-stop gradient on the
+      window's background (`Root::render`), then the toolbar colors in `theme.rs`.
+- [ ] Pick the font (`references/fonts.html`): bundle the OFL font files in the binary and
+      register them with `cx.text_system().add_fonts`, then `theme::SANS`. Sizes may need a
+      look after (the body is 17/27 now).
+- [ ] Empty the Trash (and drop messages there after 30 days, as Fastmail does).
+- [ ] The flight for actions from a message's own window: it has no tabs, so nothing flies
+      there now (the main window's tab doesn't gulp either).
+
 ### Later
 
 - [ ] Selectable message text (copy part of a body).
@@ -31,6 +42,46 @@ Newest first within each section. See TASK.md for the brief.
       Slovak reply marks its words as misspelled).
 
 ## Done
+
+### 2026-12-05: Phase 2.1
+
+- The envelope (`flight.rs`): an action that moves a message out of sight (archive, spam,
+  trash, news, and back) folds its row or sheet in half, then into an envelope, which flies on
+  an arc to the tab (or the ⋮ button for Spam and Trash), fading as it goes in; the tab
+  grows by a quarter and shrinks back past its size, "as if it just ate something". One
+  clock (1.16 s), pure functions for where things are, the main window drawing them each
+  frame. The tab scales inside a box fixed to its normal size, so its neighbours don't
+  move. Skipped with Reduce Motion. Logs `flew email N to MAILBOX`.
+- Trash (migration 2: the `trash` mailbox and `emails.trashed_from`): `d`/`⌘D`/`⌫`/`⌘⌫`
+  deletes; in the Trash the same key puts the message back where it was. Discarding a draft
+  (⇧⌘⌫) moves it there, undoable with ⌘Z like the other actions.
+- Tabs: Inbox, Sent, News, Drafts, Archive (`1`–`5`); Spam and Trash in the ⋮ menu (`6`, `7`,
+  with Spam's unread count), and a pill of their own after the tabs while one is open.
+- Home: "New from approved senders", then "New senders" (all inbox mail from senders not
+  approved, read or not); no Seen section. The latest news only when nothing is new.
+- Archive: pages of 100 (keyset paging on `received_at, id`), the next loading when the list
+  reaches its end (scrolling, `j`, or reading on), under date headings: Today, Yesterday, This
+  week, Last week, Earlier this month, then "November", or "October 2025" for earlier years.
+  A reload keeps the scroll position (it used to jump to the top).
+- `/` opens the search (outside text fields).
+- The message on a white sheet of paper with a layered shadow, the header compact (subject,
+  then avatar, name, badges and date on one line, address with Copy and history on the
+  next, recipients). The buttons float beside the sheet, which stays centered; in a narrow
+  window they turn into icons with tooltips.
+- Spelling: leaving a spellchecked field (Tab, click) checks the word that was being typed.
+- Text sizes up a little (body 15 → 17, list subject 15 → 16, preview 14 → 15) until the font
+  is picked.
+- HTML previews: `references/frame.html` (8 solid blues and 7 soft gradients, light and dark,
+  with the Rust to paste) and `references/fonts.html` (18 Google sans-serifs with Slovak
+  diacritics, as a list row and a message, at a base size you set).
+- Decisions:
+  - "Verified" in the brief is "approved" in the app, as before.
+  - The flight goes to the ⋮ button when the mailbox has no tab showing.
+  - Date headings only in the Archive; the other mailboxes are short and newest-first anyway.
+  - `delete_draft` stays (sending removes the draft); discarding moves to the Trash instead.
+  - With a News sender's message open, `n`'s button says "Not News" (it said "To Inbox", the
+    same as `a`'s in the Archive).
+- Tests: 62 unit tests; the e2e test (104 checks) passes in the `mail-macos` VM.
 
 ### 2026-12-05: Digits for the tabs
 

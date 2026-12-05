@@ -68,7 +68,7 @@ key() { "$helper" key "$@"; } # key <code> [cmd|shift|alt|ctrl]...
 type_text() { "$helper" type "$1"; }
 KEY_A=0 KEY_S=1 KEY_C=8 KEY_Z=6 KEY_Y=16 KEY_R=15 KEY_O=31 KEY_P=35 KEY_J=38 KEY_K=40
 KEY_M=46 KEY_N=45 KEY_F=3 KEY_W=13 KEY_Q=12 KEY_L=37 KEY_COMMA=43 KEY_SLASH=44
-KEY_1=18 KEY_2=19 KEY_6=22 KEY_TAB=48 KEY_RETURN=36 KEY_ESCAPE=53 KEY_DOWN=125 KEY_SPACE=49
+KEY_D=2 KEY_1=18 KEY_2=19 KEY_3=20 KEY_5=23 KEY_6=22 KEY_7=26 KEY_TAB=48 KEY_RETURN=36 KEY_ESCAPE=53 KEY_DOWN=125 KEY_SPACE=49
 KEY_BACKSPACE=51 # for ⇧⌘⌫
 
 # Window-relative points to screen points.
@@ -135,21 +135,28 @@ step "Launch on a new database: it starts with the sample mail"
 launch
 start_recording
 check "the sample mail is added" wait_for 5 log_has "added sample mail"
-check "the inbox loads its 10 messages" wait_for 5 log_has "loaded 10 emails in inbox"
+check "the inbox lists what's new: 7 messages (read mail isn't listed)" \
+  wait_for 5 log_has "loaded 7 emails in inbox"
 check "2 of them from senders not approved yet" \
   equals "$(sql "select count(*) from emails e join senders s on s.address = e.from_address
     where e.mailbox = 'inbox' and not s.approved")" 2
-check "the first new sender's message is selected" \
-  equals "$(selected_subject)" "5 Rust roles that match your profile"
+check "the newest new message is selected" equals "$(selected_subject)" "[mail] Build failed on main"
 shot 01-inbox
 
-step "j and k move through the list; c copies the sender's address"
+step "j and k move through the list, the new senders after the new mail; c copies the address"
 key $KEY_J
 sleep 0.3
-check "j selects the next message" equals "$(selected_subject)" "Partnership opportunity"
+check "j selects the next message" equals "$(selected_subject)" "Q4 numbers"
 key $KEY_K
 sleep 0.3
-check "k goes back" equals "$(selected_subject)" "5 Rust roles that match your profile"
+check "k goes back" equals "$(selected_subject)" "[mail] Build failed on main"
+for _ in 1 2 3 4 5; do
+  key $KEY_J
+  sleep 0.15
+done
+sleep 0.3
+check "after the 5 new messages, the first new sender's" \
+  equals "$(selected_subject)" "5 Rust roles that match your profile"
 recruiter=$(selected)
 key $KEY_C
 check "c copies the address" wait_for 3 log_has "copied sender address emma@talenthub.io"
@@ -172,6 +179,7 @@ check "in the database too" equals "$(sql "select approved from senders where ad
 key $KEY_S
 check "s moves it to spam" wait_for 3 log_has "moved email $recruiter to spam"
 check "it's in Spam" equals "$(mailbox_of "$recruiter")" junk
+check "and flies to the ⋮ menu, where Spam is" wait_for 3 log_has "flew email $recruiter to junk"
 check "and the list is back" wait_for 2 log_has "showed list"
 check "the change waits to be sent to the server" \
   equals "$(sql "select change from pending_changes where email_id = $recruiter order by id desc limit 1")" "mailbox=junk"
@@ -200,7 +208,10 @@ check "m marks it read" wait_for 3 log_since "marked email $contract read"
 check "it stays in the inbox, read" equals "$(mailbox_of "$contract") $(seen_of "$contract")" "inbox 1"
 check "and goes on to the next one" wait_for 3 log_since "power through: email $partnership (2 of 6)"
 key $KEY_A
+sleep 0.4
+shot 05b-archive-flying
 check "a archives it" wait_for 3 log_since "archived email $partnership"
+check "it flies to the Archive tab" wait_for 3 log_since "flew email $partnership to archive"
 check "archived and read" equals "$(mailbox_of "$partnership") $(seen_of "$partnership")" "archive 1"
 check "on to the next" wait_for 3 log_since "power through: email $invoice (3 of 6)"
 log_mark
@@ -267,22 +278,41 @@ type_text "peter@horvath.sk"
 check "a .sk recipient switches it to Slovak" wait_for 3 log_since "compose language: sk_SK"
 key $KEY_TAB
 key $KEY_TAB
-type_text "Silvester"
+type_text "Silvester na chatee"
 key $KEY_TAB
+check "Tab out of the subject checks its last word too" \
+  wait_for 3 log_since "left a spellchecked field: 1 misspelled"
 type_text "Beriem aj sánky."
 sleep 0.3
 shot_front 08-new-message
 key $KEY_W cmd
 check "⌘W closes it" wait_for 3 windows_are 1
 check "keeping the draft, in Slovak" \
-  equals "$(sql "select language, body from emails where mailbox = 'drafts' and subject = 'Silvester'")" "sk_SK|Beriem aj sánky."
+  equals "$(sql "select language, body from emails where mailbox = 'drafts' and subject = 'Silvester na chatee'")" "sk_SK|Beriem aj sánky."
 # The compose window switched the keyboard to Slovak: back to US for the shortcuts.
+"$helper" keyboard com.apple.keylayout.US >/dev/null 2>&1
+
+step "Discarding a message being written moves its draft to the Trash"
+log_mark
+key $KEY_N cmd
+check "⌘N opens a new message" wait_for 3 log_since "opened compose window (New)"
+sleep 0.5
+type_text "nobody@example.com"
+key $KEY_TAB
+key $KEY_TAB
+type_text "Not this one"
+check "it's saved as a draft" wait_for 4 log_since "saved draft"
+discarded=$(sql "select id from emails where subject = 'Not this one'")
+key $KEY_BACKSPACE cmd shift
+check "⇧⌘⌫ discards it" wait_for 3 log_since "discarded draft $discarded"
+check "the window closes" wait_for 3 windows_are 1
+check "the draft is in the Trash" equals "$(mailbox_of "$discarded")" trash
 "$helper" keyboard com.apple.keylayout.US >/dev/null 2>&1
 
 step "News: open a message in its own window, and archive it there"
 log_mark
-key $KEY_2 cmd
-check "⌘2 shows the news" wait_for 3 log_since "showed tab news"
+key $KEY_3 cmd
+check "⌘3 shows the news" wait_for 3 log_since "showed tab news"
 news=$(selected)
 key $KEY_O
 check "o opens it in a new window" wait_for 3 log_since "opened email $news in a new window"
@@ -297,15 +327,15 @@ check "the news list drops it" wait_for 3 log_since "loaded 3 emails in news"
 
 step "Search ranks with BM25, ignoring diacritics"
 log_mark
-key $KEY_F cmd
-check "⌘F opens the search" wait_for 3 log_since "showed search"
+key $KEY_SLASH
+check "/ opens the search" wait_for 3 log_since "showed search"
 type_text "faktura"
 check "“faktura” finds the Faktúra (diacritics don't matter), archived or not" \
   wait_for 3 log_since 'loaded 1 emails for search "faktura"'
 log_mark
 key $KEY_2
 check "2 in the search field types a 2" wait_for 3 log_since 'emails for search "faktura2"'
-check "instead of showing the news" bash -c "! (tail -n +$log_start '$log' | grep -q 'showed tab')"
+check "instead of showing a tab" bash -c "! (tail -n +$log_start '$log' | grep -q 'showed tab')"
 log_mark
 key $KEY_A cmd # select the query (⌘A in a text field selects; it doesn't archive)
 type_text "redesign"
@@ -328,27 +358,78 @@ sleep 0.3
 key $KEY_ESCAPE
 check "Escape twice: back to the news" wait_for 3 log_since "loaded 3 emails in news"
 
+step "Delete: to the Trash, which is in the ⋮ menu, and back"
+log_mark
+key $KEY_1
+check "1 shows the inbox" wait_for 3 log_since "showed tab inbox"
+sleep 0.3
+deleted=$(selected)
+key $KEY_D
+check "d moves the message to the Trash" wait_for 3 log_since "moved email $deleted to trash"
+check "flying to the ⋮ menu" wait_for 3 log_since "flew email $deleted to trash"
+check "in the database" equals "$(mailbox_of "$deleted")" trash
+sleep 1.3
+click $((WW - 29)) 28 # ⋮, the last button on the toolbar
+sleep 0.5
+shot 11-more-menu
+click $((WW - 137)) 100 # its second row: Trash, under Spam
+check "Trash, from the ⋮ menu" wait_for 3 log_since "showed tab trash"
+check "has the discarded draft, the sample's two, and the message" \
+  wait_for 3 log_since "loaded 4 emails in trash"
+sleep 0.5
+shot 12-trash
+check "the draft discarded last is first (a draft's date is when it was saved)" \
+  equals "$(selected)" "$discarded"
+key $KEY_J
+sleep 0.3
+check "then the message" equals "$(selected)" "$deleted"
+key $KEY_D
+check "d in the Trash puts it back" wait_for 3 log_since "restored email $deleted to inbox"
+check "flying to the Inbox tab" wait_for 3 log_since "flew email $deleted to inbox"
+check "it's in the inbox again" equals "$(mailbox_of "$deleted")" inbox
+
+step "The archive: under date headings, a page at a time as it scrolls"
+log_mark
+key $KEY_5
+check "5 shows the archive" wait_for 3 log_since "showed tab archive"
+check "its first page" wait_for 3 log_since "loaded 100 emails in archive"
+sleep 0.5
+shot 13-archive
+key $KEY_RETURN
+check "Return opens a message, on its sheet" wait_for 3 log_since "opened email"
+sleep 0.5
+shot 14-archived-message
+key $KEY_ESCAPE
+check "Escape goes back" wait_for 3 log_since "showed list"
+cliclick "m:$(point $((WW / 2)) $((WH / 2)))"
+"$helper" scroll -1500 12 40
+check "scrolling down loads the next page" wait_for 5 log_since "loaded 200 emails in archive"
+sleep 0.5
+shot 15-archive-scrolled
+
 step "Settings and shortcuts"
 key $KEY_COMMA cmd
 check "⌘, shows the settings" wait_for 3 log_has "showed settings"
 sleep 0.5
-shot 11-settings
+shot 16-settings
 key $KEY_ESCAPE
 key $KEY_SLASH cmd
 sleep 0.5
-shot 12-shortcuts
+shot 17-shortcuts
 key $KEY_ESCAPE
 
 step "Quit and relaunch: everything stays as it was"
 key $KEY_Q cmd
 check "⌘Q quits" wait_for 5 app_exited
-inbox_count=$(sql "select count(*) from emails where mailbox = 'inbox'")
+# What the inbox lists: new mail, and everything from senders not approved yet.
+inbox_count=$(sql "select count(*) from emails e left join senders s on s.address = e.from_address
+  where e.mailbox = 'inbox' and (not e.seen or not coalesce(s.approved, 1))")
 log_mark
 launch
 check "no sample mail added twice" bash -c "! (tail -n +$log_start '$log' | grep -q 'added sample mail')"
 check "the inbox is as it was" wait_for 5 log_since "loaded $inbox_count emails in inbox"
 check "the invoice is archived" equals "$(mailbox_of "$invoice")" archive
-shot 13-relaunched
+shot 18-relaunched
 key $KEY_Q cmd
 wait_for 5 app_exited
 stop_recording

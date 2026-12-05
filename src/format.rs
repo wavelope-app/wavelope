@@ -1,6 +1,6 @@
 //! Dates, sizes, and the text of replies and forwards.
 
-use chrono::{DateTime, Datelike, Local, Utc};
+use chrono::{DateTime, Datelike, Days, Local, Utc};
 
 use crate::store::Email;
 
@@ -16,6 +16,31 @@ pub fn list_time(time: DateTime<Utc>, now: DateTime<Local>) -> String {
         local.format("%-d %b").to_string()
     } else {
         local.format("%-d %b %Y").to_string()
+    }
+}
+
+/// The heading a message falls under in the archive, by its date: `Today`, `Yesterday`,
+/// `This week`, `Last week` (weeks start on Monday), `Earlier this month`, then a month: `November`
+/// this year, `October 2025` before.
+pub fn date_heading(time: DateTime<Utc>, now: DateTime<Local>) -> String {
+    let day = time.with_timezone(&Local).date_naive();
+    let today = now.date_naive();
+    let this_week = today - Days::new(today.weekday().num_days_from_monday().into());
+    let last_week = this_week - Days::new(7);
+    if day >= today {
+        "Today".into()
+    } else if Some(day) == today.pred_opt() {
+        "Yesterday".into()
+    } else if day >= this_week {
+        "This week".into()
+    } else if day >= last_week {
+        "Last week".into()
+    } else if (day.year(), day.month()) == (today.year(), today.month()) {
+        "Earlier this month".into()
+    } else if day.year() == today.year() {
+        day.format("%B").to_string()
+    } else {
+        day.format("%B %Y").to_string()
     }
 }
 
@@ -111,6 +136,38 @@ mod tests {
         assert_eq!(list_time(at(2026, 12, 4, 23), now), "Yesterday");
         assert_eq!(list_time(at(2026, 3, 1, 9), now), "1 Mar");
         assert_eq!(list_time(at(2025, 12, 24, 9), now), "24 Dec 2025");
+    }
+
+    #[test]
+    fn date_headings_relative_to_now() {
+        let at = |y, m, d| {
+            Local
+                .with_ymd_and_hms(y, m, d, 12, 0, 0)
+                .unwrap()
+                .with_timezone(&Utc)
+        };
+        // Saturday, 5 December 2026: this week started on Monday the 30th.
+        let now = Local.with_ymd_and_hms(2026, 12, 5, 15, 0, 0).unwrap();
+        let heading = |y, m, d| date_heading(at(y, m, d), now);
+        assert_eq!(heading(2026, 12, 5), "Today");
+        assert_eq!(heading(2026, 12, 4), "Yesterday");
+        assert_eq!(heading(2026, 12, 2), "This week");
+        assert_eq!(heading(2026, 11, 30), "This week");
+        assert_eq!(heading(2026, 11, 29), "Last week");
+        assert_eq!(heading(2026, 11, 23), "Last week");
+        assert_eq!(heading(2026, 11, 22), "November");
+        assert_eq!(heading(2026, 1, 10), "January");
+        assert_eq!(heading(2025, 10, 15), "October 2025");
+        // Sunday the 20th: the 3rd is earlier this month.
+        let now = Local.with_ymd_and_hms(2026, 12, 20, 9, 0, 0).unwrap();
+        assert_eq!(date_heading(at(2026, 12, 19), now), "Yesterday");
+        assert_eq!(date_heading(at(2026, 12, 14), now), "This week");
+        assert_eq!(date_heading(at(2026, 12, 7), now), "Last week");
+        assert_eq!(date_heading(at(2026, 12, 3), now), "Earlier this month");
+        // On a Monday, yesterday is last week, and says so.
+        let now = Local.with_ymd_and_hms(2026, 12, 7, 9, 0, 0).unwrap();
+        assert_eq!(date_heading(at(2026, 12, 6), now), "Yesterday");
+        assert_eq!(date_heading(at(2026, 12, 5), now), "Last week");
     }
 
     #[test]
