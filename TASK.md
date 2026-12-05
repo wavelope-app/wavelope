@@ -3,3 +3,44 @@
 - Supports only [JMAP](https://jmap.io/)
 - Will be used together with [Fastmail](https://www.fastmail.com/)
 - Tech stack: Rust + GPUI. In a similar fashion as `~/projects/self/`
+
+## Motivation
+
+HEY.com is OK as an email service/client, but it's not fitting me precisely. Some things are plain annoying and I miss the delightful feeling of rolling my own solutions for my own problems, like I did with Self.
+
+## Features
+
+- Reviewing spam messages is a pain. I want to see the sender details easily, be able to copy the sender email address easily. HEY doesn't allow me.
+- Spellcheck and language selection as in Self writing app (`~/projects/self`). Defaults per sender and per domain (`.sk` = Slovak).
+- Signature per language.
+- "Power through all" in inbox missed shortcuts to archive and/or mark as seen and archive at the same time. Also the index view with all new emails open is a bad idea. Instead we enter the oldest new email in full, and marking that email (Read, Archive, Spam, etc.) moves to the next email. Cmd+Z for undo of the last action.
+- Open an email in a new window from anywhere, especially useful on the Feeds page.
+- One key shortcuts. For example, when viewing an email, "a" or "cmd+a" (to be determined) should archive the email, instead of HEY's m+v+p dance I have to do.
+- No Screener, but mark new senders, I have not approved yet, on the inbox, and perhaps have a separate section for them. Such unapproved/unscreened senders email content never downloads any images or other external assets.
+- Attachments are never downloaded by default, only on demand, when I want to open one. File name and size are shown at all times.
+- BM25 full text search via https://sqlite.org/fts5.html
+
+
+## Phase 1
+
+Logo.
+
+## Phase 2
+
+SQLite backend with mock data, no JAMP integration yet.
+
+User interface mock and basic interactions, like writing an email, 
+
+## Phase 3
+
+### e2e testing
+
+End to end testing via lima's `mail-macos` VM. Duplicate the `self-macos` VM, as it includes macOS properly configured with screen recording and various permissions. Documented within `~/projects/self/` which you can use as an example on how to set up the e2e tests.
+
+## Agentic development
+
+Create `AGENTS.md` based on these instructions.
+
+- Keep a history of pending and complete work/goals in `WORK.md`, so a long interrupted work session can be resumed easily. File should be commited and pushed.
+- Work in `main` branch unless otherwise instructed.
+- Use the VM for e2e testing, never the host, unless specifically asked.
