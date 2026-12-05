@@ -55,7 +55,7 @@ User interface mock and basic interactions, like writing an email, inbox, sent s
   - The timestamp of the email should be before the paper, as "3 hours ago". If clicked it toggles between a full date and time and "time ago" format.
   - The email actions on right hand side: get rid of the icons, and lead with the key shortcut
 
-## Phase 3.3
+## Phase 2.3
 
 - Power through on home screen should be a button on the right hand side, like the email view actions.
 - Power through should work on both approved senders and new senders. It starts on approved (if any) and once done with those, a blank screen with a done message is displayed, asking whether to continue with New senders, if any, giving the count. Esc/Enter to cancel or proceed.
