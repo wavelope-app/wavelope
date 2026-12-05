@@ -321,3 +321,7 @@ Newest first within each section. See TASK.md for the brief.
 ### 2026-12: Phase 1, the logo
 
 - `references/logo.png`; `script/make-icon` makes `assets/app-icon/` from it.
+- 2026-12-05: a new logo (a deeper blue, one wave curling over the envelope).
+  `script/make-icon` now finds the squircle itself (trimmed off the white, 6 px more off for
+  its rim) instead of a crop measured by hand, and the mask's corners are rounder (225 px of
+  824, was 215): at 215 the new logo's rim showed at the corners.

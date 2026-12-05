@@ -1,15 +1,18 @@
 #!/usr/bin/env bash
 # Makes the app icon from references/logo.png: assets/app-icon/Mail-1024.png and AppIcon.icns.
-# The logo is a squircle on white. It's cut out (crop, rounded mask with transparent corners)
-# and set at 824 px on a 1024 px canvas, the size macOS icons are drawn at.
+# The logo is a squircle on white. It's cut out (trimmed to the squircle, 6 px more off each
+# edge for its soft rim, a rounded mask with transparent corners) and set at 824 px on a
+# 1024 px canvas, the size macOS icons are drawn at. The mask's corners are a little rounder
+# than the logo's, so no white shows at them: look at the corners after a new logo.
 # Needs ImageMagick (`brew install imagemagick`); iconutil ships with macOS.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
-magick references/logo.png -crop 1089x1089+80+84 +repage -resize 824x824 "$work/square.png"
-magick -size 824x824 xc:none -fill white -draw "roundrectangle 0,0 823,823 215,215" "$work/mask.png"
+magick references/logo.png -fuzz 25% -trim +repage -shave 6x6 +repage -resize '824x824!' \
+  "$work/square.png"
+magick -size 824x824 xc:none -fill white -draw "roundrectangle 0,0 823,823 225,225" "$work/mask.png"
 magick "$work/square.png" "$work/mask.png" -alpha off -compose CopyOpacity -composite "$work/rounded.png"
 magick -size 1024x1024 xc:none "$work/rounded.png" -gravity center -composite assets/app-icon/Mail-1024.png
 
