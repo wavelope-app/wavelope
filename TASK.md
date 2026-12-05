@@ -45,6 +45,16 @@ User interface mock and basic interactions, like writing an email, inbox, sent s
 - When writing a subject, the last word, if misspelled is not underlined if one presses Tab and goes to the next field. It only gets underlined if followed by space. Leaving the input with Tab should spell check the last word too.
 - The email view should be a white sheet of paper, including the header with sender info and the body, with an elegant shadow. The header should be more compact than now - not so much vertical white space.
 
+## Phase 2.2
+
+- When there are multiple section on a screen that support j/k navigation, h/l should jump to the previous/next section.
+- Get rid of the mouse hover styling for top nav. Add sliding animation of the pill when switching menu items.
+- Get rid of the background color for selected emails. Instead use the unread dot as a selector of the current item.
+- Email list styling: make the subject and body excerpt slightly larger. The body excerpt should just be one line. The difference between unread and read email should also be a dimmer color of the subject and text.
+- Email view: Remove the Copy button next to sender's email. Also the X messages since that follows.
+  - The timestamp of the email should be before the paper, as "3 hours ago". If clicked it toggles between a full date and time and "time ago" format.
+  - The email actions on right hand side: get rid of the icons, and lead with the key shortcut
+
 ## Phase 3
 
 - [Stalwart](https://stalw.art/) for local JMAP server to develop against. Test suite integration against it.
