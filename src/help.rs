@@ -33,7 +33,7 @@ const SECTIONS: &[Section] = &[
             (&["k", "↑"], "Previous message"),
             (&["Return"], "Open the selected message"),
             (&["P", "⌘P"], "Power through the new mail, oldest first"),
-            (&["⌘1–6"], "Inbox, News, Sent, Drafts, Archive, Spam"),
+            (&["1–6", "⌘1–6"], "Inbox, News, Sent, Drafts, Archive, Spam"),
             (&["⌘F"], "Search all mail"),
         ],
     },

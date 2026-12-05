@@ -182,8 +182,8 @@ check "⌘6 shows Spam" wait_for 3 log_has "showed tab junk"
 check "with the message just moved there" wait_for 2 log_has "loaded 5 emails in junk"
 sleep 0.5
 shot 04-spam
-key $KEY_1 cmd
-check "⌘1 back to the inbox" wait_for 3 log_has "showed tab inbox"
+key $KEY_1
+check "1 back to the inbox" wait_for 3 log_has "showed tab inbox"
 
 step "Power through the new mail, oldest first"
 contract=$(id_of "Contract for the redesign")
@@ -302,6 +302,10 @@ check "⌘F opens the search" wait_for 3 log_since "showed search"
 type_text "faktura"
 check "“faktura” finds the Faktúra (diacritics don't matter), archived or not" \
   wait_for 3 log_since 'loaded 1 emails for search "faktura"'
+log_mark
+key $KEY_2
+check "2 in the search field types a 2" wait_for 3 log_since 'emails for search "faktura2"'
+check "instead of showing the news" bash -c "! (tail -n +$log_start '$log' | grep -q 'showed tab')"
 log_mark
 key $KEY_A cmd # select the query (⌘A in a text field selects; it doesn't archive)
 type_text "redesign"

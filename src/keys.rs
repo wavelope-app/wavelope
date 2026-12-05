@@ -54,6 +54,7 @@ pub fn bind_keys(cx: &mut App) {
     let plain = Some("Mail && !TextField");
     let any = Some("Mail");
     let reading = Some("EmailView && !TextField");
+    let tabs = Some("MainWindow && !TextField");
     cx.bind_keys([
         // ⌘ versions first: the first key bound to an action is the one a menu would show.
         KeyBinding::new("cmd-a", Archive, any),
@@ -98,6 +99,14 @@ pub fn bind_keys(cx: &mut App) {
         KeyBinding::new("cmd-4", ShowDrafts, None),
         KeyBinding::new("cmd-5", ShowArchive, None),
         KeyBinding::new("cmd-6", ShowSpam, None),
+        // The tabs by their place, without ⌘ outside a text field. After the ⌘ versions, so the
+        // View menu shows those.
+        KeyBinding::new("1", ShowInbox, tabs),
+        KeyBinding::new("2", ShowNews, tabs),
+        KeyBinding::new("3", ShowSent, tabs),
+        KeyBinding::new("4", ShowDrafts, tabs),
+        KeyBinding::new("5", ShowArchive, tabs),
+        KeyBinding::new("6", ShowSpam, tabs),
         KeyBinding::new("cmd-q", Quit, None),
         KeyBinding::new("cmd-w", CloseWindow, None),
         KeyBinding::new("cmd-m", Minimize, None),

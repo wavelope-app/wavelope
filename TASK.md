@@ -31,6 +31,13 @@ SQLite backend with mock data, no JMAP integration yet.
 
 User interface mock and basic interactions, like writing an email, inbox, sent section, drafts. See `./references/mail-mockup.jpg` for ideas.
 
+## Phase 2.1
+
+- Archiving an email animates it - it folds it into a small mail envelope icon and sends it into the Archive section. The Archive nav item grows and then shrinks again as if it just ate something. Other actions with similar semantics should work the same.
+- Spam and Trash (a new section, for deleted emails and drafts) should move to the three dots menu and out of main nav.
+- "Sent" should go right after "Inbox" in the top nav.
+- Let's prepare a HTML preview with ideas for the blue app frame. Variations on that color, including soft gradient ideas.
+
 ## Phase 3
 
 - [Stalwart](https://stalw.art/) for local JMAP server to develop against. Test suite integration against it.

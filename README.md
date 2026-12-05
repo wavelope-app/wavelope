@@ -66,7 +66,7 @@ with two messages from new senders, news, spam, sent mail, a draft and an archiv
 | `j` / `k`, `↓` / `↑`, Return | Move through a list, open; while reading: next, previous |
 | Space / `⇧Space` | Scroll a message |
 | Escape, `⌘[` | Back to the list; stop powering through; close the search |
-| `⌘1`…`⌘6` | Inbox, News, Sent, Drafts, Archive, Spam |
+| `1`…`6` / `⌘1`…`⌘6` | Inbox, News, Sent, Drafts, Archive, Spam |
 | `⌘F`, `⌘N`, `⌘,`, `⌘/` | Search, new message, settings, these shortcuts |
 | `⌘Return`, `⌘L`, `⇧⌘⌫` | In a message being written: send, switch language, discard |
 

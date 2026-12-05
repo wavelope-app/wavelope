@@ -32,6 +32,15 @@ Newest first within each section. See TASK.md for the brief.
 
 ## Done
 
+### 2026-12-05: Digits for the tabs
+
+- `1`…`6` show Inbox, News, Sent, Drafts, Archive, Spam (as `⌘1`…`⌘6` do), bound in
+  `MainWindow && !TextField`, so a digit in the search or a settings field types. Bound after
+  the ⌘ versions, so the View menu still shows `⌘1`…`⌘6` (gpui's macOS menus take the earliest
+  binding). `7`–`9` do nothing until there are more tabs.
+- e2e: `1` goes back to the inbox; `2` in the search field types instead of showing News
+  (79 checks pass in the VM).
+
 ### 2026-12-05: Phase 2, the app on a local database
 
 - Rust + gpui app, pinned to the same zed revision as Self (`9fa23a0`). Reused from Self:
