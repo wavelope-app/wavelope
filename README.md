@@ -43,6 +43,7 @@ cargo run -- --db /tmp/mail.db    # another database; a new one starts with samp
 cargo run -- --db /tmp/mail.db --empty   # a new one without sample mail
 MAIL_DEBUG=1 cargo run            # logs what it does to stderr (the e2e test reads this)
 script/bundle [--install]         # Mail.app in target/release/bundle.noindex/
+script/preview [--keep]           # build Mail.app and open it on a scratch database
 ```
 
 Until there's a server, a new database is filled with sample mail (`src/sample.rs`): an inbox

@@ -1,0 +1,34 @@
+#!/usr/bin/env bash
+# Builds Mail.app and opens it on this Mac for a person to try, on a scratch database with the
+# sample mail (target/preview/mail.sqlite), never the real one. A preview already open is quit
+# first.
+#   script/preview             a fresh database
+#   script/preview --keep      the database from the last preview, as it was left
+#   script/preview --no-build  the Mail.app you have
+set -euo pipefail
+cd "$(dirname "$0")/.."
+app="$PWD/target/release/bundle.noindex/Mail.app"
+db="$PWD/target/preview/mail.sqlite"
+build=1
+keep=0
+for arg in "$@"; do
+  case "$arg" in
+    --no-build) build=0 ;;
+    --keep) keep=1 ;;
+    *) echo "usage: script/preview [--keep] [--no-build]" >&2; exit 2 ;;
+  esac
+done
+
+((build)) && script/bundle >/dev/null
+[[ -d "$app" ]] || { echo "no $app: run without --no-build" >&2; exit 1; }
+
+pkill -f "$app/Contents/MacOS/Mail" 2>/dev/null && sleep 0.5 || true
+mkdir -p "$(dirname "$db")"
+if ((!keep)); then
+  rm -rf "$db" "$db-wal" "$db-shm" "$(dirname "$db")/Attachments"
+fi
+open -n "$app" --args --db "$db"
+# Opening registers the build with Launch Services; only an installed Mail.app should be.
+sleep 1
+/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister -u "$app" >/dev/null 2>&1 || true
+echo "opened $app on $db"
