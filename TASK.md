@@ -68,7 +68,7 @@ User interface mock and basic interactions, like writing an email, inbox, sent s
 ## Phase 2.4
 
 - The thread count icon on email excerpt should be two blocks overlaid on each other slightly offset to illustrate "more stuff".
-- Tab and Shift+Tab should navigate between top nav sections.
+- Tab and Shift+Tab should navigate between top nav sections, including section hidden under 3 dots menu.
 - News and Spam should not have count indicators (top nav).
 - When viewing an email, it should be marked as read only after 3 seconds of viewing. If navigating elsewhere before that it stays unread. Next to the "time ago" there should be a little circular "Marking as read" animation that is replaced with "Seen" with a check icon, all in green.
 - I don't love the dark mode contrasts of text and various backgrounds. Let's prepare a HTML preview of variations that are more easy on the eyes. Light mode is great as is.
