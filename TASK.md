@@ -83,7 +83,6 @@ User interface mock and basic interactions, like writing an email, inbox, sent s
 
 ## Phase 2.5
 
-- Headers (section dividers) should have different color. Let's get a HTML with some ideas.
 - Search input, when there is text inside, should have an "x" in the right corner to clear the search.
 - When action is taken on the last item in "Power through" go back to Inbox.
 - Write email and reply should be part of the UI, not a new window. Reply should happen on the bottom of the thread. Write email (without reply) should be it's own blank screen with just the email.
