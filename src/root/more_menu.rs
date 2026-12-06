@@ -1,5 +1,5 @@
-//! The ⋮ menu: Drafts and Trash, the appearance, the settings and the shortcuts. 0 opens it,
-//! and while it's open it has the keyboard (the `MoreMenu` context): j and k go from row to
+//! The ⋮ menu: Drafts, Trash and Blocked, the appearance, the settings and the shortcuts. 0 opens
+//! it, and while it's open it has the keyboard (the `MoreMenu` context): j and k go from row to
 //! row, g and G to the first and the last, h and l from group to group, Return picks.
 
 use gpui::{AnyElement, ClickEvent, Context, Div, Window, div, prelude::*, px};
@@ -29,6 +29,7 @@ impl MoreItem {
         &[
             MoreItem::Mailbox(Mailbox::Drafts),
             MoreItem::Mailbox(Mailbox::Trash),
+            MoreItem::Mailbox(Mailbox::Blocked),
         ],
         &[
             MoreItem::Appearance(ThemeMode::System),
@@ -201,6 +202,7 @@ impl Root {
                     MoreItem::Mailbox(mailbox) => {
                         let (path, key, count) = match mailbox {
                             Mailbox::Drafts => ("icons/file.svg", "⌘6", drafts_count),
+                            Mailbox::Blocked => ("icons/ban.svg", "⌘8", 0),
                             _ => ("icons/trash-2.svg", "⌘7", 0),
                         };
                         row.child(icon(path, 16., theme.icon))
@@ -262,15 +264,16 @@ mod tests {
     #[test]
     fn the_more_menu_goes_row_by_row_and_group_by_group() {
         let items = MoreItem::all();
-        assert_eq!(items.len(), 7);
+        assert_eq!(items.len(), 8);
         assert_eq!(items[1], MoreItem::Mailbox(Mailbox::Trash));
-        assert_eq!(items[6], MoreItem::Shortcuts);
-        // Drafts and Trash, the appearance, then the settings and the shortcuts.
-        assert_eq!(MoreItem::group_starts(), [0, 2, 5]);
-        assert_eq!(MoreItem::group_neighbor(0, true), Some(2));
-        assert_eq!(MoreItem::group_neighbor(3, true), Some(5));
-        assert_eq!(MoreItem::group_neighbor(6, true), None);
-        assert_eq!(MoreItem::group_neighbor(6, false), Some(2));
+        assert_eq!(items[2], MoreItem::Mailbox(Mailbox::Blocked));
+        assert_eq!(items[7], MoreItem::Shortcuts);
+        // Drafts, Trash and Blocked, the appearance, then the settings and the shortcuts.
+        assert_eq!(MoreItem::group_starts(), [0, 3, 6]);
+        assert_eq!(MoreItem::group_neighbor(0, true), Some(3));
+        assert_eq!(MoreItem::group_neighbor(4, true), Some(6));
+        assert_eq!(MoreItem::group_neighbor(7, true), None);
+        assert_eq!(MoreItem::group_neighbor(7, false), Some(3));
         // In the first group, back to its first row.
         assert_eq!(MoreItem::group_neighbor(1, false), Some(0));
     }

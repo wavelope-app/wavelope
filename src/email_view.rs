@@ -58,8 +58,8 @@ use crate::format;
 use crate::glide::Glide;
 use crate::keys::{
     ApproveSender, Archive, Delete, FirstEmail, Forward, HalfPageDown, HalfPageUp, LastEmail,
-    NextEmail, OpenInNewWindow, PreviousEmail, Reply, ReplyAll, ScrollDown, ScrollUp, ToggleNews,
-    ToggleRead, ToggleSpam,
+    NextEmail, OpenInNewWindow, PreviousEmail, Reply, ReplyAll, ScrollDown, ScrollUp, ToggleBlock,
+    ToggleNews, ToggleRead, ToggleSpam,
 };
 use crate::layout::{Layout, beside_column, log_position};
 use crate::lift::Lifts;
@@ -910,6 +910,7 @@ impl EmailView {
         let outgoing = email.is_outgoing();
         let approved = message.sender.as_ref().is_none_or(|sender| sender.approved);
         let news = message.sender.as_ref().is_some_and(|sender| sender.news);
+        let blocked = message.sender.as_ref().is_some_and(|sender| sender.blocked);
         // The groups: what happens to it, answering it, opening it elsewhere.
         let mut groups: [Vec<AnyElement>; 3] = Default::default();
         let mut group = 0;
@@ -955,8 +956,12 @@ impl EmailView {
             add(group, "delete", "Delete", "D", Box::new(Delete));
         }
         if !outgoing && !in_trash {
+            // A sender not approved yet is approved, or blocked (b next to y); blocked, they're
+            // let in, or unblocked.
             if !approved {
                 add(group, "approve", "Approve", "Y", Box::new(ApproveSender));
+                let block = if blocked { "Unblock" } else { "Block" };
+                add(group, "block", block, "B", Box::new(ToggleBlock));
             }
             let news_label = if news { "Not News" } else { "To News" };
             add(group, "news", news_label, "⇧N", Box::new(ToggleNews));
@@ -1002,7 +1007,12 @@ impl EmailView {
         let sender = &message.sender;
         let mut badges: Vec<AnyElement> = Vec::new();
         if let Some(sender) = sender {
-            if !sender.approved {
+            if sender.blocked {
+                badges.push(
+                    ui::scaled_badge("Blocked", theme.secondary_text, theme.hover, scale)
+                        .into_any_element(),
+                );
+            } else if !sender.approved {
                 badges.push(
                     ui::scaled_badge(
                         "New sender",
@@ -1206,9 +1216,10 @@ impl EmailView {
         )
     }
 
-    /// A message's sheet: its header, text and attachments (and being marked read, the countdown
-    /// in its bottom right corner), `scale` times as big, all of it, and as high as `lift` (a message on its own is 1). In a thread, a
-    /// click anywhere on it (its text too) makes it the current message.
+    /// A message's sheet: its header, text and attachments (and being marked read, the countdown in
+    /// its bottom right corner), `scale` times as big, all of it, and as high as `lift` (a message
+    /// on its own is 1). In a thread, a click anywhere on it (its text too) makes it the current
+    /// message.
     fn render_sheet(
         &self,
         index: usize,
@@ -1482,12 +1493,11 @@ fn render_remote_notice(message: &Message, scale: f32, theme: &Theme) -> Option<
             .text_size(z(13.))
             .text_color(theme.text)
             .child(icon("icons/image-off.svg", 16. * scale, theme.new_sender))
-            .child(
-                div()
-                    .flex_1()
-                    .min_w_0()
-                    .child(format!("Blocked {what}: this sender isn't approved yet.")),
-            )
+            .child(div().flex_1().min_w_0().child(if sender.blocked {
+                format!("Blocked {what}: this sender is blocked.")
+            } else {
+                format!("Blocked {what}: this sender isn't approved yet.")
+            }))
             .child(
                 div()
                     .flex_none()

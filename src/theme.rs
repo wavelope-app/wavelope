@@ -424,6 +424,7 @@ macro_rules! icons {
 }
 
 icons!(
+    "ban",
     "check",
     "chevron-down",
     "chevron-left",

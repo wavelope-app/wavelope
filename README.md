@@ -13,7 +13,7 @@ What it's for:
 - **No screener.** Mail from senders you haven't approved lands in the inbox anyway, marked "New
   sender", at the bottom of what's new (under the approved senders' unread mail, however new), where
   it stays once it's read, until the sender is approved (or it's moved), and never loads remote
-  images or other external content. `y` approves the sender.
+  images or other external content. `y` approves the sender; `b` blocks them instead.
 - **Inbox zero by archiving.** The inbox has two sections: "New", and "Seen", where an approved
   sender's message goes once it's read, newest first. Only archiving (or moving it elsewhere) takes
   it out of the inbox. What you need to get back to can stay.
@@ -62,7 +62,12 @@ What it's for:
   puts the sender back in the inbox, without asking. At inbox zero, the latest news shows on the
   inbox.
 - **Trash.** `d` (or `⌫`) moves a message to the Trash; there, `d` puts it back where it was.
-  A discarded draft goes there too. Drafts and Trash live in the ⋮ menu, out of the tabs.
+  A discarded draft goes there too. Drafts, Trash and Blocked live in the ⋮ menu, out of the tabs.
+- **Blocking.** `b` (beside `y` on a new sender's message) blocks the sender for good: their
+  mail in the inbox and News, and whatever they send later, goes to Blocked, in the ⋮ menu
+  (`8`), where none of it loads remote content. A blocked sender isn't approved or in the news
+  any more. In Blocked, `b` unblocks them (their mail back in the inbox, a new sender's again),
+  and `y` lets them in, approved. `⌘Z` undoes it.
 - **Mail that goes somewhere shows it.** Archiving (or spam, trash, news) folds the message
   into an envelope that flies into its tab, and the tab gulps it down. Spam turns it red on
   the way. Undo plays it backwards: the tab spits the envelope out and it unfolds where the
@@ -76,10 +81,10 @@ What it's for:
   `Jana Nováková <jana@example.sk>`, and so does the database). An address is always in a
   monospaced font (the system's SF Mono): in a list, a message's header and text, the fields
   where one's typed (from its first letter, where an address goes), a toast, a question.
-- **Mailboxes by date.** The archive, Sent, News, Spam, Drafts and Trash load as you scroll, under
-  big headings by date (Today, Yesterday, This week, Last week, Earlier this month, then the
-  months), a little gray, as every section's heading is (the inbox's, the settings'). `h` and `l`
-  jump from date to date, as they do between the inbox's sections (New, Seen).
+- **Mailboxes by date.** The archive, Sent, News, Spam, Drafts, Trash and Blocked load as you
+  scroll, under big headings by date (Today, Yesterday, This week, Last week, Earlier this month,
+  then the months), a little gray, as every section's heading is (the inbox's, the settings'). `h`
+  and `l` jump from date to date, as they do between the inbox's sections (New, Seen).
 - **Lists of paper.** Each message in a list is on a sheet of its own, as it is open, with square
   corners and no date. The selected one is lifted: a little bigger in place, with a bigger shadow,
   over the sheets around it, which stay where they are; it rises and the one before settles back as
@@ -88,7 +93,8 @@ What it's for:
   right corner folded down, showing a blue lining (open, its sheet too). Read, the corner unfolds,
   turning over on the fold, standing up and then lying flat as a piece of paper does; marked unread,
   it folds back down. `g` and `G` go to the first and the last. Picking a tab slides its pill over;
-  `Tab` and `⇧Tab` go from tab to tab (Drafts and Trash too). Only the inbox counts what's new.
+  `Tab` and `⇧Tab` go from tab to tab (the ⋮ menu's mailboxes too). Only the inbox counts what's
+  new.
 - **The ⋮ menu by keyboard.** `0` opens it; `j`/`k`, `h`/`l` (group by group), `g`/`G` and
   Return work in it as in a list.
 - **Light and dark.** System, Light or Dark, in the ⋮ menu. The dark is "Warm graphite" from
@@ -158,6 +164,7 @@ page (Sarah's roadmap for 2027, a question about it and her answer, unread).
 | `m` | Mark read or unread |
 | `s` / `⌘S` | Spam; in Spam, not spam |
 | `y` / `⌘Y` | Approve the sender (their remote content loads from then on) |
+| `b` | Block the sender (their mail to Blocked, from now on); blocked, unblock them |
 | `⇧N` | The sender's mail to News (it asks first: Return, Escape), or back to the inbox |
 | `d` / `⌘D`, `⌫` / `⌘⌫` | Delete (to the Trash); in Trash, put back where it was |
 | `c` / `⌘C` | Copy the sender's address (`⌘C` copies selected text instead, when there is some) |
@@ -171,8 +178,8 @@ page (Sarah's roadmap for 2027, a question about it and her answer, unread).
 | Space / `⇧Space` | Scroll a message |
 | `⌃D` / `⌃U` | Half a page down, up, gliding there (as Neovim with smooth scrolling); again on the way, it adds up |
 | Escape, `⌘[` | Back to the list; stop powering through; close the search |
-| `1`…`7` / `⌘1`…`⌘7` | Inbox, Sent, News, Archive, Spam, Drafts, Trash (the number row by position, so on Slovak too) |
-| `Tab` / `⇧Tab` | The next, previous tab, Drafts and Trash included, around |
+| `1`…`8` / `⌘1`…`⌘8` | Inbox, Sent, News, Archive, Spam, Drafts, Trash, Blocked (the number row by position, so on Slovak too) |
+| `Tab` / `⇧Tab` | The next, previous tab, Drafts, Trash and Blocked included, around |
 | `0` / `⌘0` | The ⋮ menu; in it `j`/`k`, `h`/`l`, `g`/`G`, Return, Escape |
 | `/` / `⌘F`, `n` / `⌘N`, `⌘,`, `⌘/` | Search, new message, settings, these shortcuts |
 | `⌘Return`, `⌘L`, `⇧⌘⌫`, Escape | In a message being written: send, switch language, discard, close (the draft kept) |
@@ -240,27 +247,29 @@ sees a message marked read after 3 seconds (counting down in its sheet's bottom 
 folded corner unfolding), finds its date in its sheet's top right corner and switches it between
 "ago" and in full, selects a word of a message by double-clicking it and copies it, approves the
 sender and undoes it, moves the message to spam (the envelope flying to the Spam tab), goes from tab
-to tab with Tab, powers through the new mail from the button beside the "New" heading (a message in
-its thread, moving through it with j, k, g and G, marking read, archiving, undoing with the envelope
-flying back, going on to the next thread and back), downloads and opens an attachment, replies in
-Slovak at the bottom of the thread (the language, keyboard and signature following the `.sk`
-address, the keyboard back to U.S. after) and sees the reply fly to Sent and join the thread, goes
-on from the approved senders to the new senders' mail, shows tabs with the number row on the Slovak
-keyboard, opens the reply in Sent and moves through its thread with k, the mouse moving over a
-message and a click, writes a new message on a page of its own (a misspelled last word in the
-subject underlined on leaving it with Tab) and closes it as a draft, discards another (started with
-`n`, to the Trash), opens a news message in its own window, starts a reply there and closes it (no
-draft kept), and archives it, searches (`/`, diacritics, BM25 order, `⌘A` in the field selecting
-rather than archiving, the × emptying it), deletes a message and puts it back from the Trash
-(through the ⋮ menu, by keyboard), moves a sender's mail to News with ⇧N (Escape at the question
-first, then Return) and undoes it, jumps through the archive's dates, opens its thread of long
-messages and moves through it with k and j (a short one a little above the middle of the page, the
-long ones at its top; the long unread answer marked read only once G has gone to its end; ⌃U and ⌃D
-gliding half a page up and back down; in the archive's list, m folding its corner back down and up
-again), scrolls the archive until it loads the next page and goes to its very end with G, moves
-through the ⋮ menu by keyboard, switches to dark mode and back, opens the settings and the
-shortcuts, and quits and relaunches. Each step is checked against the app's log (`WATERWAY_DEBUG`)
-and the database. Screenshots, the log and a recording go to `target/e2e/<timestamp>/`.
+to tab with Tab (Blocked too), powers through the new mail from the button beside the "New" heading
+(a message in its thread, moving through it with j, k, g and G, marking read, archiving, undoing
+with the envelope flying back, going on to the next thread and back), downloads and opens an
+attachment, replies in Slovak at the bottom of the thread (the language, keyboard and signature
+following the `.sk` address, the keyboard back to U.S. after) and sees the reply fly to Sent and
+join the thread, goes on from the approved senders to the new senders' mail (marked read, it stays
+under "New"), blocks a new sender (the envelope flying to the ⋮ menu, Blocked there with `8`),
+undoes it and blocks them again, shows tabs with the number row on the Slovak keyboard, opens the
+reply in Sent and moves through its thread with k, the mouse moving over a message and a click,
+writes a new message on a page of its own (a misspelled last word in the subject underlined on
+leaving it with Tab) and closes it as a draft, discards another (started with `n`, to the Trash),
+opens a news message in its own window, starts a reply there and closes it (no draft kept), and
+archives it, searches (`/`, diacritics, BM25 order, `⌘A` in the field selecting rather than
+archiving, the × emptying it), deletes a message and puts it back from the Trash (through the ⋮
+menu, by keyboard), moves a sender's mail to News with ⇧N (Escape at the question first, then
+Return) and undoes it, jumps through the archive's dates, opens its thread of long messages and
+moves through it with k and j (a short one a little above the middle of the page, the long ones at
+its top; the long unread answer marked read only once G has gone to its end; ⌃U and ⌃D gliding half
+a page up and back down; in the archive's list, m folding its corner back down and up again),
+scrolls the archive until it loads the next page and goes to its very end with G, moves through the
+⋮ menu by keyboard, switches to dark mode and back, opens the settings and the shortcuts, and quits
+and relaunches. Each step is checked against the app's log (`WATERWAY_DEBUG`) and the database.
+Screenshots, the log and a recording go to `target/e2e/<timestamp>/`.
 
 ## Testing in a macOS VM
 

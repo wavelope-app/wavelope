@@ -1085,7 +1085,7 @@ impl Root {
     }
 
     /// A key no binding took: on a layout like Slovak, the number row types letters (+ ľ š …),
-    /// so `1`…`7` and `⌘1`…`⌘7` are read here by position. Plain digits type in a text field.
+    /// so `1`…`8` and `⌘1`…`⌘8` are read here by position. Plain digits type in a text field.
     fn number_row(&mut self, event: &KeyDownEvent, window: &mut Window, cx: &mut Context<Self>) {
         // A question over the page keeps the keys.
         if self.asking.is_some() {
@@ -1831,6 +1831,9 @@ impl Render for Root {
             )
             .on_action(cx.listener(|this, _: &ShowTrash, window, cx| {
                 this.set_tab(Mailbox::Trash, window, cx)
+            }))
+            .on_action(cx.listener(|this, _: &ShowBlocked, window, cx| {
+                this.set_tab(Mailbox::Blocked, window, cx)
             }))
             .when(on_mail, |this| {
                 on_mail_actions(this, cx, Self::act)

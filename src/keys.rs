@@ -31,6 +31,7 @@ actions!(
         ToggleSpam,
         ApproveSender,
         ToggleNews,
+        ToggleBlock,
         Delete,
         CopySenderAddress,
         OpenInNewWindow,
@@ -61,6 +62,7 @@ actions!(
         ShowArchive,
         ShowSpam,
         ShowTrash,
+        ShowBlocked,
         NextTab,
         PreviousTab,
         ToggleMoreMenu,
@@ -79,7 +81,8 @@ actions!(
 );
 
 /// The keys that do something to a message (`Archive`, `ToggleRead`, `ToggleSpam`,
-/// `ApproveSender`, `ToggleNews`, `Delete`), each calling `act` with its `MailAction`. The main
+/// `ApproveSender`, `ToggleNews`, `ToggleBlock`, `Delete`), each calling `act` with its
+/// `MailAction`. The main
 /// window and a message's own window both take them.
 pub fn on_mail_actions<E: InteractiveElement, T: 'static>(
     element: E,
@@ -99,6 +102,7 @@ pub fn on_mail_actions<E: InteractiveElement, T: 'static>(
         .on_action(on::<ToggleSpam, T>(cx, act, MailAction::ToggleSpam))
         .on_action(on::<ApproveSender, T>(cx, act, MailAction::ApproveSender))
         .on_action(on::<ToggleNews, T>(cx, act, MailAction::ToggleNews))
+        .on_action(on::<ToggleBlock, T>(cx, act, MailAction::ToggleBlock))
         .on_action(on::<Delete, T>(cx, act, MailAction::Delete))
 }
 
@@ -120,6 +124,8 @@ pub fn bind_keys(cx: &mut App) {
         KeyBinding::new("cmd-y", ApproveSender, any),
         KeyBinding::new("y", ApproveSender, plain),
         KeyBinding::new("shift-n", ToggleNews, plain),
+        // No ⌘B: in a text field, that's bold.
+        KeyBinding::new("b", ToggleBlock, plain),
         KeyBinding::new("cmd-d", Delete, any),
         KeyBinding::new("cmd-backspace", Delete, any),
         KeyBinding::new("d", Delete, plain),
@@ -166,7 +172,8 @@ pub fn bind_keys(cx: &mut App) {
         KeyBinding::new("/", Find, tabs),
         KeyBinding::new("cmd-,", ShowSettings, None),
         KeyBinding::new("cmd-/", ToggleHelp, Some("MainWindow")),
-        // The tabs in their order, then Drafts and Trash from the ⋮ menu (`Mailbox::ALL`).
+        // The tabs in their order, then Drafts, Trash and Blocked from the ⋮ menu
+        // (`Mailbox::ALL`).
         KeyBinding::new("cmd-1", ShowInbox, None),
         KeyBinding::new("cmd-2", ShowSent, None),
         KeyBinding::new("cmd-3", ShowNews, None),
@@ -174,6 +181,7 @@ pub fn bind_keys(cx: &mut App) {
         KeyBinding::new("cmd-5", ShowSpam, None),
         KeyBinding::new("cmd-6", ShowDrafts, None),
         KeyBinding::new("cmd-7", ShowTrash, None),
+        KeyBinding::new("cmd-8", ShowBlocked, None),
         // The same without ⌘ outside a text field. After the ⌘ versions, so the View menu shows
         // those.
         KeyBinding::new("1", ShowInbox, tabs),
@@ -183,7 +191,9 @@ pub fn bind_keys(cx: &mut App) {
         KeyBinding::new("5", ShowSpam, tabs),
         KeyBinding::new("6", ShowDrafts, tabs),
         KeyBinding::new("7", ShowTrash, tabs),
-        // Tab and ⇧Tab go from tab to tab, Drafts and Trash (in the ⋮ menu) included, around.
+        KeyBinding::new("8", ShowBlocked, tabs),
+        // Tab and ⇧Tab go from tab to tab, Drafts, Trash and Blocked (in the ⋮ menu) included,
+        // around.
         KeyBinding::new("tab", NextTab, tabs),
         KeyBinding::new("shift-tab", PreviousTab, tabs),
         // 0 opens the ⋮ menu; in it, the keys move as in a list.

@@ -118,7 +118,7 @@ KEY_A=0 KEY_S=1 KEY_C=8 KEY_Z=6 KEY_Y=16 KEY_R=15 KEY_O=31 KEY_P=35 KEY_J=38 KEY
 KEY_M=46 KEY_N=45 KEY_F=3 KEY_W=13 KEY_Q=12 KEY_L=37 KEY_COMMA=43 KEY_SLASH=44
 KEY_G=5 KEY_0=29 KEY_D=2 KEY_1=18 KEY_2=19 KEY_3=20 KEY_4=21 KEY_5=23 KEY_6=22 KEY_7=26 KEY_TAB=48 KEY_RETURN=36 KEY_ESCAPE=53 KEY_DOWN=125 KEY_SPACE=49
 KEY_BACKSPACE=51 # for ⇧⌘⌫
-KEY_I=34 KEY_U=32
+KEY_I=34 KEY_U=32 KEY_B=11 KEY_8=28
 
 # Window-relative points to screen points.
 point() { echo "$((WX + $1)),$((WY + $2))"; }
@@ -299,22 +299,26 @@ check "with the message just moved there" wait_for 2 log_has "loaded 5 emails in
 sleep 0.5
 shot 04-spam
 
-step "Tab and ⇧Tab go from tab to tab, on to Drafts and Trash, and around"
+step "Tab and ⇧Tab go from tab to tab, on to Drafts, Trash and Blocked, and around"
 log_mark
 key $KEY_TAB
 check "Tab from Spam: Drafts" wait_for 3 log_since "showed tab drafts"
 key $KEY_TAB
 check "then Trash" wait_for 3 log_since "showed tab trash"
+key $KEY_TAB
+check "then Blocked" wait_for 3 log_since "showed tab blocked"
+check "with the sample's blocked sender's message" wait_for 3 log_since "loaded 1 emails in blocked"
 log_mark
 key $KEY_TAB
 check "then around to the inbox" wait_for 3 log_since "showed tab inbox"
 log_mark
 key $KEY_TAB shift
-check "⇧Tab back to Trash" wait_for 3 log_since "showed tab trash"
+check "⇧Tab back to Blocked" wait_for 3 log_since "showed tab blocked"
 log_mark
 key $KEY_TAB shift
 key $KEY_TAB shift
-check "and Spam before Drafts" wait_for 3 log_since "showed tab junk"
+key $KEY_TAB shift
+check "and Spam before Drafts and Trash" wait_for 3 log_since "showed tab junk"
 sleep 0.4
 shot 04b-spam-by-tab
 key $KEY_1
@@ -492,9 +496,48 @@ key $KEY_K
 sleep 0.3
 check "k: the new sender's, read, is still at the bottom of New: not approved yet" \
   equals "$(selected_subject)" "Partnership opportunity"
+
+step "b blocks a sender: their mail goes to Blocked, in the ⋮ menu"
+blocked_sender="select blocked from senders where address = 'lukas@bergerconsulting.de'"
 log_mark
-key $KEY_A
-check "a archives it" wait_for 3 log_since "archived email $partnership"
+key $KEY_B
+check "b blocks its sender" wait_for 3 log_since "blocked sender lukas@bergerconsulting.de"
+check "the message flies to the ⋮ menu" wait_for 3 log_since "flew email $partnership to blocked"
+check "it's in Blocked" equals "$(mailbox_of "$partnership")" blocked
+check "the sender is blocked" equals "$(sql "$blocked_sender")" 1
+check "the change waits to be sent to the server" \
+  equals "$(sql "select change from pending_changes where email_id = $partnership order by id desc limit 1")" "mailbox=blocked"
+sleep 1.3
+log_mark
+key $KEY_Z cmd
+check "⌘Z unblocks them" \
+  wait_for 3 log_since "undid Blocked lukas@bergerconsulting.de of email $partnership"
+check "the message is back in the inbox" equals "$(mailbox_of "$partnership")" inbox
+check "the sender isn't blocked" equals "$(sql "$blocked_sender")" 0
+check "and it's selected again" wait_for 3 selected_is "$partnership"
+sleep 1.3
+log_mark
+key $KEY_B
+check "b blocks them again" wait_for 3 log_since "blocked sender lukas@bergerconsulting.de"
+check "in Blocked again" equals "$(mailbox_of "$partnership")" blocked
+sleep 1.3
+log_mark
+key $KEY_8
+check "8 shows Blocked" wait_for 3 log_since "showed tab blocked"
+check "with their message and the sample's" wait_for 3 log_since "loaded 2 emails in blocked"
+sleep 0.5
+shot 08d-blocked
+kevin=$(id_of "Quick question about your signups")
+key $KEY_RETURN
+check "Return opens the newest, the sample's" wait_for 3 log_since "opened email $kevin"
+sleep 0.5
+shot 08e-blocked-message
+key $KEY_ESCAPE
+check "Escape goes back" wait_for 3 log_since "showed list"
+log_mark
+key $KEY_1
+check "1 back to the inbox" wait_for 3 log_since "showed tab inbox"
+sleep 0.3
 key $KEY_G
 sleep 0.3
 check "g: New starts with what's still unread, the build" \
@@ -972,7 +1015,7 @@ log_mark
 launch
 check "no sample mail added twice" bash -c "! (tail -n +$log_start '$log' | grep -q 'added sample mail')"
 check "the inbox is as it was" wait_for 5 log_since "loaded $inbox_count emails in inbox"
-check "the new sender's message is archived" equals "$(mailbox_of "$partnership")" archive
+check "the blocked sender's message is in Blocked" equals "$(mailbox_of "$partnership")" blocked
 check "Jana's message and the reply are still a thread" \
   equals "$(sql "select thread_id from emails where id = $reply")" "local:$dinner"
 shot 18-relaunched

@@ -21,6 +21,10 @@ const SECTIONS: &[Section] = &[
             (&["S", "⌘S"], "Spam; in Spam, not spam"),
             (&["Y", "⌘Y"], "Approve the sender"),
             (
+                &["B"],
+                "Block the sender (their mail to Blocked); blocked, unblock",
+            ),
+            (
                 &["⇧N"],
                 "The sender's mail to News (it asks first), or back to Inbox",
             ),
@@ -49,11 +53,8 @@ const SECTIONS: &[Section] = &[
                 "Power through the new mail: approved senders', then new",
             ),
             (&["1–5", "⌘1–5"], "Inbox, Sent, News, Archive, Spam"),
-            (&["6, 7", "⌘6, ⌘7"], "Drafts, Trash (in the ⋮ menu)"),
-            (
-                &["Tab", "⇧Tab"],
-                "Next, previous tab (Drafts and Trash too)",
-            ),
+            (&["6–8", "⌘6–8"], "Drafts, Trash, Blocked (in the ⋮ menu)"),
+            (&["Tab", "⇧Tab"], "Next, previous tab (the ⋮ menu's too)"),
             (
                 &["0", "⌘0"],
                 "The ⋮ menu: j, k, h, l, g, G and Return in it",

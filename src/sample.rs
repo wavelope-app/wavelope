@@ -59,6 +59,9 @@ const SENDERS: &[(&str, bool)] = &[
     ("daily@launchpad.example", true),
 ];
 
+/// Blocked senders: their mail is in Blocked.
+const BLOCKED: &[&str] = &["kevin@growthloop-mail.com"];
+
 const ME: &str = "Me <me@example.com>";
 
 const SAMPLES: &[Sample] = &[
@@ -326,6 +329,20 @@ const SAMPLES: &[Sample] = &[
             "application/pdf",
             Content::Pdf("Not a real invoice."),
         )],
+    },
+    // MARK: Blocked
+    Sample {
+        mailbox: Mailbox::Blocked,
+        seen: false,
+        from: ("Kevin from GrowthLoop", "kevin@growthloop-mail.com"),
+        to: ME,
+        subject: "Quick question about your signups",
+        body: "Hi,\n\nI came across your project and had to ask: who handles your growth? We \
+               help indie apps triple their signups in 90 days, or you don't pay.\n\nWorth a \
+               15-minute call this week?\n\nKevin",
+        hours_ago: 20.,
+        remote_images: 3,
+        attachments: &[],
     },
     // MARK: Archive
     Sample {
@@ -629,7 +646,10 @@ pub fn seed_at(store: &Store, now: DateTime<Utc>) -> Result<()> {
         )?;
         store.set_email_state(discarded, trashed(true))?;
         for &(address, news) in SENDERS {
-            store.set_sender_flags(address, true, news)?;
+            store.set_sender_flags(address, true, news, false)?;
+        }
+        for &address in BLOCKED {
+            store.set_sender_flags(address, false, false, true)?;
         }
         let came_in = by_subject.clone();
 

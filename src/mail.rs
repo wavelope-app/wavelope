@@ -1,6 +1,6 @@
 //! What you do to mail (archive, mark read, spam, delete, approve a sender, send a sender to the
-//! news), and undoing it. Every window shares one `Mail`, and listens to it to stay up to date: a
-//! message archived in its own window disappears from the main window's list.
+//! news, block a sender), and undoing it. Every window shares one `Mail`, and listens to it to stay
+//! up to date: a message archived in its own window disappears from the main window's list.
 
 use anyhow::{Context as _, Result};
 use gpui::{App, AppContext, ClipboardItem, Context, Entity, EventEmitter, Global};
@@ -19,9 +19,13 @@ pub enum MailAction {
     MarkRead,
     /// Moves a message to spam; in spam, back to the inbox.
     ToggleSpam,
+    /// Approves the sender (unblocking them, if they're blocked).
     ApproveSender,
     /// Files the sender's mail in News from now on (approving them), or in the inbox again.
     ToggleNews,
+    /// Blocks the sender: their mail goes to Blocked from now on, and what's in the inbox and
+    /// News already; blocked, unblocks them, their mail back in the inbox.
+    ToggleBlock,
     /// Moves a message or a draft to the trash; in the trash, back where it was.
     Delete,
 }
@@ -37,6 +41,7 @@ enum Revert {
         address: String,
         approved: bool,
         news: bool,
+        blocked: bool,
     },
 }
 
@@ -200,7 +205,7 @@ fn change(store: &Store, action: MailAction, email_id: i64) -> Result<Option<Don
     let done = match action {
         MailAction::Archive => {
             let (state, label, log) = match email.mailbox {
-                Mailbox::Inbox | Mailbox::News | Mailbox::Junk => (
+                Mailbox::Inbox | Mailbox::News | Mailbox::Junk | Mailbox::Blocked => (
                     EmailState {
                         mailbox: Mailbox::Archive,
                         seen: true,
@@ -287,13 +292,16 @@ fn change(store: &Store, action: MailAction, email_id: i64) -> Result<Option<Don
             if sender.approved {
                 return Ok(None);
             }
+            let mut revert = vec![sender_revert(&sender)];
+            // Blocked, they're let in: their mail goes back to the inbox.
+            let unblocked = unblock(store, &sender, &mut revert)?;
             store.set_sender_approved(&address, true)?;
             debug_log(format_args!("approved sender {address}"));
             Done {
                 email_id,
                 label: format!("Approved {address}"),
-                to: None,
-                revert: vec![sender_revert(&sender)],
+                to: (unblocked && email.mailbox == Mailbox::Blocked).then_some(Mailbox::Inbox),
+                revert,
             }
         }
         MailAction::ToggleNews => {
@@ -302,11 +310,13 @@ fn change(store: &Store, action: MailAction, email_id: i64) -> Result<Option<Don
             }
             let sender = store.sender(&address)?.context("no such sender")?;
             let news = !sender.news;
+            let mut revert = vec![sender_revert(&sender)];
+            // Blocked, their mail goes to the inbox first, and on to News with the rest.
+            unblock(store, &sender, &mut revert)?;
             let refiled = store.set_sender_news(&address, news)?;
             if news {
                 store.set_sender_approved(&address, true)?;
             }
-            let mut revert = vec![sender_revert(&sender)];
             revert.extend(
                 refiled
                     .into_iter()
@@ -318,11 +328,50 @@ fn change(store: &Store, action: MailAction, email_id: i64) -> Result<Option<Don
                 (format!("{address} goes to the Inbox now"), "inbox")
             };
             debug_log(format_args!("moved sender {address} to {log}"));
-            let moved = matches!(email.mailbox, Mailbox::Inbox | Mailbox::News);
+            let moved = matches!(
+                email.mailbox,
+                Mailbox::Inbox | Mailbox::News | Mailbox::Blocked
+            );
             Done {
                 email_id,
                 label,
                 to: moved.then_some(if news { Mailbox::News } else { Mailbox::Inbox }),
+                revert,
+            }
+        }
+        MailAction::ToggleBlock => {
+            if email.is_outgoing() {
+                return Ok(None);
+            }
+            let sender = store.sender(&address)?.context("no such sender")?;
+            let blocked = !sender.blocked;
+            let refiled = store.set_sender_blocked(&address, blocked)?;
+            let mut revert = vec![sender_revert(&sender)];
+            revert.extend(
+                refiled
+                    .into_iter()
+                    .map(|(id, state)| Revert::Email { id, state }),
+            );
+            let (label, log, to) = if blocked {
+                let moved = matches!(email.mailbox, Mailbox::Inbox | Mailbox::News);
+                (
+                    format!("Blocked {address}"),
+                    "blocked",
+                    moved.then_some(Mailbox::Blocked),
+                )
+            } else {
+                let moved = email.mailbox == Mailbox::Blocked;
+                (
+                    format!("Unblocked {address}"),
+                    "unblocked",
+                    moved.then_some(Mailbox::Inbox),
+                )
+            };
+            debug_log(format_args!("{log} sender {address}"));
+            Done {
+                email_id,
+                label,
+                to,
                 revert,
             }
         }
@@ -373,7 +422,8 @@ pub fn revert(store: &Store, done: &Done) -> Result<()> {
                     address,
                     approved,
                     news,
-                } => store.set_sender_flags(address, *approved, *news)?,
+                    blocked,
+                } => store.set_sender_flags(address, *approved, *news, *blocked)?,
             }
         }
         Ok(())
@@ -385,7 +435,23 @@ fn sender_revert(sender: &crate::store::Sender) -> Revert {
         address: sender.address.clone(),
         approved: sender.approved,
         news: sender.news,
+        blocked: sender.blocked,
     }
+}
+
+/// Unblocks a blocked sender, their mail back in the inbox, noting what moved in `revert`.
+/// Returns whether they were blocked.
+fn unblock(store: &Store, sender: &crate::store::Sender, revert: &mut Vec<Revert>) -> Result<bool> {
+    if !sender.blocked {
+        return Ok(false);
+    }
+    let moved = store.set_sender_blocked(&sender.address, false)?;
+    revert.extend(
+        moved
+            .into_iter()
+            .map(|(id, state)| Revert::Email { id, state }),
+    );
+    Ok(true)
 }
 
 #[cfg(test)]
@@ -514,7 +580,59 @@ mod tests {
     }
 
     #[test]
-    fn your_own_mail_has_no_sender_to_approve_or_file_in_the_news() {
+    fn blocking_moves_a_senders_mail_to_blocked_and_undoing_or_unblocking_moves_it_back() {
+        let store = store();
+        let id = first(&store, Mailbox::Inbox, |email| !email.sender_approved);
+        let address = store.email(id).unwrap().unwrap().from.email;
+        let sender = |store: &Store| store.sender(&address).unwrap().unwrap();
+        let done = apply(&store, MailAction::ToggleBlock, id).unwrap().unwrap();
+        assert_eq!(done.to, Some(Mailbox::Blocked));
+        assert_eq!(done.label, format!("Blocked {address}"));
+        assert_eq!(state(&store, id).mailbox, Mailbox::Blocked);
+        assert!(sender(&store).blocked);
+        revert(&store, &done).unwrap();
+        assert_eq!(state(&store, id).mailbox, Mailbox::Inbox);
+        assert!(!sender(&store).blocked);
+
+        // In Blocked, b unblocks: back in the inbox, a new sender's.
+        apply(&store, MailAction::ToggleBlock, id).unwrap().unwrap();
+        let back = apply(&store, MailAction::ToggleBlock, id).unwrap().unwrap();
+        assert_eq!(back.to, Some(Mailbox::Inbox));
+        assert_eq!(state(&store, id).mailbox, Mailbox::Inbox);
+        assert!(!sender(&store).blocked && !sender(&store).approved);
+
+        // Approving a blocked sender lets them in; undone, they're blocked again.
+        apply(&store, MailAction::ToggleBlock, id).unwrap().unwrap();
+        let approved = apply(&store, MailAction::ApproveSender, id)
+            .unwrap()
+            .unwrap();
+        assert_eq!(approved.to, Some(Mailbox::Inbox));
+        assert_eq!(state(&store, id).mailbox, Mailbox::Inbox);
+        assert!(sender(&store).approved && !sender(&store).blocked);
+        revert(&store, &approved).unwrap();
+        assert_eq!(state(&store, id).mailbox, Mailbox::Blocked);
+        assert!(sender(&store).blocked && !sender(&store).approved);
+        // So does filing them in the news: through the inbox to News.
+        let news = apply(&store, MailAction::ToggleNews, id).unwrap().unwrap();
+        assert_eq!(news.to, Some(Mailbox::News));
+        assert_eq!(state(&store, id).mailbox, Mailbox::News);
+        assert!(sender(&store).news && !sender(&store).blocked);
+        revert(&store, &news).unwrap();
+        assert_eq!(state(&store, id).mailbox, Mailbox::Blocked);
+        assert!(sender(&store).blocked && !sender(&store).news);
+
+        // An approved sender, blocked, isn't approved any more.
+        let q4 = first(&store, Mailbox::Inbox, |email| {
+            email.subject == "Q4 numbers"
+        });
+        apply(&store, MailAction::ToggleBlock, q4).unwrap().unwrap();
+        let sarah = store.sender("sarah@millerlabs.io").unwrap().unwrap();
+        assert!(sarah.blocked && !sarah.approved);
+        assert_eq!(state(&store, q4).mailbox, Mailbox::Blocked);
+    }
+
+    #[test]
+    fn your_own_mail_has_no_sender_to_approve_file_in_the_news_or_block() {
         let store = store();
         let sent = first(&store, Mailbox::Sent, |_| true);
         let draft = first(&store, Mailbox::Drafts, |_| true);
@@ -525,6 +643,11 @@ mod tests {
                     .is_none()
             );
             assert!(apply(&store, MailAction::ToggleNews, id).unwrap().is_none());
+            assert!(
+                apply(&store, MailAction::ToggleBlock, id)
+                    .unwrap()
+                    .is_none()
+            );
         }
         // Nor in the trash.
         apply(&store, MailAction::Delete, sent).unwrap().unwrap();

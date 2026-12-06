@@ -156,6 +156,7 @@ fn main() {
                     MenuItem::separator(),
                     MenuItem::action("Drafts", keys::ShowDrafts),
                     MenuItem::action("Trash", keys::ShowTrash),
+                    MenuItem::action("Blocked", keys::ShowBlocked),
                 ]),
                 Menu::new("Window").items([
                     MenuItem::action("Minimize", Minimize),

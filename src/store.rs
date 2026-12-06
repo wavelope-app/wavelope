@@ -157,6 +157,9 @@ const MIGRATIONS: &[&str] = &[
      WHERE thread_id IS NULL AND in_reply_to IS NOT NULL;
      UPDATE emails SET thread_id = 'local:' || in_reply_to
      WHERE thread_id IS NULL AND in_reply_to IN (SELECT id FROM emails);",
+    // 4: Blocked senders: their mail goes to Blocked (in the ⋮ menu), not the inbox or News.
+    "INSERT INTO mailboxes (role, name) VALUES ('blocked', 'Blocked');
+     ALTER TABLE senders ADD COLUMN blocked INTEGER NOT NULL DEFAULT 0;",
 ];
 
 /// How much of the body a list row loads for its preview.
@@ -198,11 +201,13 @@ pub enum Mailbox {
     Drafts,
     Junk,
     Trash,
+    /// Blocked senders' mail.
+    Blocked,
 }
 
 impl Mailbox {
-    /// In the order of the tabs and then the ⋮ menu, which is the order of ⌘1…⌘7.
-    pub const ALL: [Mailbox; 7] = [
+    /// In the order of the tabs and then the ⋮ menu, which is the order of ⌘1…⌘8.
+    pub const ALL: [Mailbox; 8] = [
         Mailbox::Inbox,
         Mailbox::Sent,
         Mailbox::News,
@@ -210,8 +215,9 @@ impl Mailbox {
         Mailbox::Junk,
         Mailbox::Drafts,
         Mailbox::Trash,
+        Mailbox::Blocked,
     ];
-    /// The tabs on the toolbar. Drafts and Trash are in its ⋮ menu.
+    /// The tabs on the toolbar. Drafts, Trash and Blocked are in its ⋮ menu.
     pub const TABS: [Mailbox; 5] = [
         Mailbox::Inbox,
         Mailbox::Sent,
@@ -229,6 +235,7 @@ impl Mailbox {
             Mailbox::Drafts => "drafts",
             Mailbox::Junk => "junk",
             Mailbox::Trash => "trash",
+            Mailbox::Blocked => "blocked",
         }
     }
 
@@ -241,6 +248,7 @@ impl Mailbox {
             Mailbox::Drafts => "Drafts",
             Mailbox::Junk => "Spam",
             Mailbox::Trash => "Trash",
+            Mailbox::Blocked => "Blocked",
         }
     }
 
@@ -331,6 +339,8 @@ pub struct Sender {
     pub name: String,
     pub approved: bool,
     pub news: bool,
+    /// Blocked: their mail goes to Blocked. (Never approved nor in the news meanwhile.)
+    pub blocked: bool,
     pub first_seen_at: Option<DateTime<Utc>>,
 }
 
@@ -497,10 +507,11 @@ impl Store {
     // MARK: Incoming mail
 
     /// Stores a message that came in, and its sender if they're new. Mail from a sender in the
-    /// news goes to News instead of the inbox.
+    /// news goes to News instead of the inbox; a blocked sender's, to Blocked.
     pub fn insert_incoming(&self, email: &Incoming) -> Result<i64> {
         let sender = self.upsert_sender(&email.from, email.received_at)?;
         let mailbox = match email.mailbox {
+            Mailbox::Inbox | Mailbox::News if sender.blocked => Mailbox::Blocked,
             Mailbox::Inbox if sender.news => Mailbox::News,
             mailbox => mailbox,
         };
@@ -780,16 +791,17 @@ impl Store {
         Ok(self
             .connection
             .query_row(
-                "SELECT address, name, approved, news, first_seen_at
+                "SELECT address, name, approved, news, blocked, first_seen_at
                  FROM senders WHERE address = ?1",
                 [address],
                 |row| {
-                    let first_seen: Option<String> = row.get(4)?;
+                    let first_seen: Option<String> = row.get(5)?;
                     Ok(Sender {
                         address: row.get(0)?,
                         name: row.get(1)?,
                         approved: row.get(2)?,
                         news: row.get(3)?,
+                        blocked: row.get(4)?,
                         first_seen_at: first_seen.as_deref().and_then(parse_timestamp),
                     })
                 },
@@ -797,11 +809,17 @@ impl Store {
             .optional()?)
     }
 
-    /// Sets a sender's flags without moving their mail (for the sample mail).
-    pub fn set_sender_flags(&self, address: &str, approved: bool, news: bool) -> Result<()> {
+    /// Sets a sender's flags without moving their mail (for the sample mail, and an undo).
+    pub fn set_sender_flags(
+        &self,
+        address: &str,
+        approved: bool,
+        news: bool,
+        blocked: bool,
+    ) -> Result<()> {
         self.connection.execute(
-            "UPDATE senders SET approved = ?2, news = ?3 WHERE address = ?1",
-            params![address, approved, news],
+            "UPDATE senders SET approved = ?2, news = ?3, blocked = ?4 WHERE address = ?1",
+            params![address, approved, news, blocked],
         )?;
         Ok(())
     }
@@ -828,7 +846,40 @@ impl Store {
             } else {
                 (Mailbox::News, Mailbox::Inbox)
             };
-            let ids: Vec<i64> = store
+            store.move_senders_mail(address, &[from], to)
+        })
+    }
+
+    /// Blocks a sender, or unblocks them. Blocked, they're no longer approved nor in the news,
+    /// and their mail in the inbox and News moves to Blocked; unblocked, it's back in the inbox,
+    /// a new sender's. Returns the messages moved, each as it was before (for an undo). Their
+    /// later mail follows (`insert_incoming`).
+    pub fn set_sender_blocked(
+        &self,
+        address: &str,
+        blocked: bool,
+    ) -> Result<Vec<(i64, EmailState)>> {
+        self.in_transaction(|store| {
+            store.set_sender_flags(address, false, false, blocked)?;
+            if blocked {
+                store.move_senders_mail(address, &[Mailbox::Inbox, Mailbox::News], Mailbox::Blocked)
+            } else {
+                store.move_senders_mail(address, &[Mailbox::Blocked], Mailbox::Inbox)
+            }
+        })
+    }
+
+    /// Moves a sender's mail in any of the mailboxes `from` to `to`. Returns the messages
+    /// moved, each as it was before.
+    fn move_senders_mail(
+        &self,
+        address: &str,
+        from: &[Mailbox],
+        to: Mailbox,
+    ) -> Result<Vec<(i64, EmailState)>> {
+        let mut moved = Vec::new();
+        for from in from {
+            let ids: Vec<i64> = self
                 .connection
                 .prepare_cached(
                     "SELECT id FROM emails WHERE from_address = ?1 COLLATE NOCASE
@@ -836,12 +887,11 @@ impl Store {
                 )?
                 .query_map(params![address, from.code()], |row| row.get(0))?
                 .collect::<rusqlite::Result<_>>()?;
-            let mut moved = Vec::with_capacity(ids.len());
             for id in ids {
-                let Some(before) = store.email_state(id)? else {
+                let Some(before) = self.email_state(id)? else {
                     continue;
                 };
-                store.set_email_state(
+                self.set_email_state(
                     id,
                     EmailState {
                         mailbox: to,
@@ -850,8 +900,8 @@ impl Store {
                 )?;
                 moved.push((id, before));
             }
-            Ok(moved)
-        })
+        }
+        Ok(moved)
     }
 
     // MARK: Changing messages
@@ -1434,6 +1484,61 @@ mod tests {
     }
 
     #[test]
+    fn a_blocked_sender_has_their_mail_filed_in_blocked() {
+        let store = Store::open_in_memory().unwrap();
+        let inbox = store
+            .insert_incoming(&incoming("offers@spammy.biz", "Deal", "", 0))
+            .unwrap();
+        let news = store
+            .insert_incoming(&incoming("offers@spammy.biz", "Digest", "", 5))
+            .unwrap();
+        store.set_sender_news("offers@spammy.biz", true).unwrap();
+        store
+            .set_sender_approved("offers@spammy.biz", true)
+            .unwrap();
+        store
+            .set_email_state(
+                inbox,
+                EmailState {
+                    mailbox: Mailbox::Inbox,
+                    seen: false,
+                },
+            )
+            .unwrap();
+
+        // Blocked: no longer approved nor in the news, their mail in the inbox and News moves.
+        let moved = store.set_sender_blocked("Offers@Spammy.biz", true).unwrap();
+        let ids: Vec<i64> = moved.iter().map(|(id, _)| *id).collect();
+        assert_eq!(ids, [inbox, news]);
+        assert_eq!(moved[1].1.mailbox, Mailbox::News);
+        let sender = store.sender("offers@spammy.biz").unwrap().unwrap();
+        assert!(sender.blocked && !sender.approved && !sender.news);
+        assert_eq!(store.count(Mailbox::Blocked).unwrap(), 2);
+        // Their later mail goes there too.
+        let later = store
+            .insert_incoming(&incoming("offers@spammy.biz", "Again", "", 10))
+            .unwrap();
+        assert_eq!(
+            subjects(&store.emails(Mailbox::Blocked, 10).unwrap()),
+            ["Again", "Digest", "Deal"]
+        );
+        assert_eq!(
+            store.pending_changes(news).unwrap().last().unwrap(),
+            "mailbox=blocked"
+        );
+
+        // Unblocked, it's all in the inbox, a new sender's.
+        let back = store
+            .set_sender_blocked("offers@spammy.biz", false)
+            .unwrap();
+        assert_eq!(back.len(), 3);
+        assert_eq!(store.count(Mailbox::Inbox).unwrap(), 3);
+        assert!(!store.summary(later).unwrap().unwrap().sender_approved);
+        let sender = store.sender("offers@spammy.biz").unwrap().unwrap();
+        assert!(!sender.blocked && !sender.approved);
+    }
+
+    #[test]
     fn search_ranks_subject_matches_first_and_ignores_diacritics() {
         let store = Store::open_in_memory().unwrap();
         store
@@ -1678,6 +1783,36 @@ mod tests {
         assert_eq!(ids(1), [1, 3]);
         assert_eq!(ids(4), [1, 3, 4]);
         assert_eq!(ids(2), [2]);
+    }
+
+    #[test]
+    fn a_version_3_database_gets_blocked_senders() {
+        let connection = Connection::open_in_memory().unwrap();
+        connection
+            .execute_batch(&format!(
+                "{SCHEMA} {} {} PRAGMA user_version = 3;",
+                MIGRATIONS[0], MIGRATIONS[1]
+            ))
+            .unwrap();
+        connection
+            .execute(
+                "INSERT INTO senders (address, approved) VALUES ('a@x.com', 1)",
+                [],
+            )
+            .unwrap();
+        let store = Store::with_connection(connection, None).unwrap();
+        let sender = store.sender("a@x.com").unwrap().unwrap();
+        assert!(sender.approved && !sender.blocked);
+        assert_eq!(store.count(Mailbox::Blocked).unwrap(), 0);
+        let blocked: String = store
+            .connection
+            .query_row(
+                "SELECT name FROM mailboxes WHERE role = 'blocked'",
+                [],
+                |row| row.get(0),
+            )
+            .unwrap();
+        assert_eq!(blocked, "Blocked");
     }
 
     #[test]

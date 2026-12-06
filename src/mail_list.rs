@@ -572,7 +572,8 @@ impl MailList {
             .split_whitespace()
             .collect::<Vec<_>>()
             .join(" ");
-        let new_sender = !email.sender_approved && !outgoing;
+        // In Blocked, everyone's blocked: none of them is new.
+        let new_sender = !email.sender_approved && !outgoing && email.mailbox != Mailbox::Blocked;
         let searching = matches!(self.mode, ListMode::Search(_));
         // Read or not, every sheet's text is alike, bold and in full color: easier to read. What's
         // unread has its corner folded down. What you sent or are writing has nothing to read.
@@ -979,6 +980,9 @@ fn mailbox_rows(
             Mailbox::News => "Press ⇧N on a message to send its sender's mail here.",
             Mailbox::Junk => "No spam. S on a message moves it here.",
             Mailbox::Trash => "D on a message, or ⇧⌘⌫ on a draft, moves it here.",
+            Mailbox::Blocked => {
+                "B on a message blocks its sender: their mail comes here, and none of it loads."
+            }
             Mailbox::Drafts => "Messages you start writing are kept here until you send them.",
             Mailbox::Sent => "Nothing sent yet. ⌘N writes a new message.",
             _ => "Nothing here.",
