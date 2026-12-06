@@ -29,8 +29,9 @@ What it's for:
   shows with the others, oldest first, every one in full on a sheet of its own, joined by a
   line down the middle from sheet to sheet, with a dot on it at each one's date, the date on its
   right; the dot sits nearer the sheet it's for than the one before. The thread's subject (its first message's) is a heading in
-  the middle of the page above them all, and the sheets don't repeat it; a message on its own
-  has its subject above it the same way. The current one (what the keys do is done to it) is as big
+  the middle of the page above them all, and the sheets don't repeat it. A message on its own
+  looks the same: its subject above it, and a dot at its date starting a short line down to
+  its sheet. The current one (what the keys do is done to it) is as big
   as a message on its own, lifted, as a list's selected one; the others are a touch smaller.
   `j` and `k` go from message to message, the next one growing as the one before shrinks back
   while the page glides up or down to it, `g` and `G` to the first and the last; a click on a

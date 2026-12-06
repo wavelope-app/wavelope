@@ -8,7 +8,7 @@
 //! A message in a thread shows with the others, oldest first, each in full on a sheet of its
 //! own. A line down the middle of the column joins them, from one sheet to the next, with a dot
 //! on it at each one's date (the date beside it, on its right), nearer the sheet it's for than
-//! the one before. The current message (the one the
+//! the one before. The first dot starts the line; a message on its own has it too. The current message (the one the
 //! keys and the buttons act on) is lifted, as a list's selected one is: as big as a message on
 //! its own, while the others are a touch smaller (`SMALLER`), all of each, about its middle.
 //! j and k go from one to the next, g and G to the first and the last, the column gliding up or
@@ -982,9 +982,9 @@ impl EmailView {
     }
 
     /// When it came, above the sheet: "3 hours ago", or in full. A click switches between the
-    /// two (for every message); the mouse over it shows the other. In a thread, it's on the
-    /// right of a dot on the line, in the middle of the column (`width` wide). After it, the
-    /// message being marked read, or marked here.
+    /// two (for every message); the mouse over it shows the other. It's on the right of a dot on
+    /// the line, in the middle of the column (`width` wide). After it, the message being marked
+    /// read, or marked here.
     fn render_dateline(&self, index: usize, width: f32, theme: &Theme, cx: &App) -> AnyElement {
         let email = &self.messages[index].email;
         let id = email.id;
@@ -1020,12 +1020,8 @@ impl EmailView {
             .mb(px(LINE_BELOW))
             .flex()
             .items_center();
-        let row = if self.items() > 1 {
-            dot_row(row, width, theme)
-        } else {
-            row.mb(px(DATELINE_GAP)).px(px(2.))
-        };
-        row.child(date)
+        dot_row(row, width, theme)
+            .child(date)
             .children(self.render_reading(id, theme, cx))
             .into_any_element()
     }
@@ -1148,11 +1144,10 @@ impl EmailView {
         let width = layout.sheet_width;
         let first = index == 0;
         let above = if first { 0. } else { LINE_ABOVE };
-        // From the sheet before (the first: from its dot) down to its own sheet.
-        let line = (self.items() > 1).then(|| {
-            let top = if first { DATELINE_HEIGHT / 2. } else { 0. };
-            thread_line(top, above + DATELINE_HEIGHT + LINE_BELOW, width, theme)
-        });
+        // From the sheet before (the first, a message on its own too: from its dot, which
+        // starts the line) down to its own sheet.
+        let top = if first { DATELINE_HEIGHT / 2. } else { 0. };
+        let line = thread_line(top, above + DATELINE_HEIGHT + LINE_BELOW, width, theme);
         let dateline = self.render_dateline(index, width, theme, cx);
         let sheet = self.render_sheet(index, scale, lift, width, theme, cx);
         let heading = first.then(|| {
@@ -1176,7 +1171,7 @@ impl EmailView {
                     div()
                         .relative()
                         .pt(px(above))
-                        .children(line)
+                        .child(line)
                         .child(dateline)
                         .child(sheet),
                 ),
@@ -1509,12 +1504,7 @@ impl Render for EmailView {
             .as_ref()
             .map(|reply| self.render_reply(reply, layout, &theme, cx));
         // The buttons start level with the top of the (first) sheet, under a subject on one line.
-        let below = if self.items() > 1 {
-            LINE_BELOW
-        } else {
-            DATELINE_GAP
-        };
-        let sheet_top = TOP + HEADING_LINE_HEIGHT + HEADING_GAP + DATELINE_HEIGHT + below;
+        let sheet_top = TOP + HEADING_LINE_HEIGHT + HEADING_GAP + DATELINE_HEIGHT + LINE_BELOW;
         div()
             .id("email-view")
             .key_context("EmailView")
