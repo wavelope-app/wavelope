@@ -19,10 +19,38 @@ app=target/release/bundle.noindex/Waterway.app
 
 [[ "${1:-}" == "--no-build" ]] || script/bundle >/dev/null
 [[ -d "$app" ]] || { echo "no $app: run without --no-build" >&2; exit 1; }
-[[ "$(limactl list --format '{{.Status}}' "$vm")" == Running ]] || limactl start --tty=false "$vm"
+
+# Starting the VM opens its screen in a window on this Mac (limactl's, with a Dock icon), which
+# comes to the front. It's hidden as it opens, as ⌘H would, until the VM's desktop is up: the
+# VM goes on drawing its screen, and limactl in the Dock shows the window. WATERWAY_VM_WINDOW=show
+# leaves it be.
+hider=
+hide_vm_window() {
+  osascript -l JavaScript - "$HOME/.lima/$vm/ha.pid" >/dev/null 2>&1 <<'EOF' &
+ObjC.import('AppKit')
+function run([pidfile]) {
+  for (;;) {
+    const pid = $.NSString.stringWithContentsOfFileEncodingError(pidfile, $.NSUTF8StringEncoding, null)
+    if (!pid.isNil()) {
+      const app = $.NSRunningApplication.runningApplicationWithProcessIdentifier(parseInt(pid.js))
+      if (!app.isNil() && app.localizedName.js === 'limactl' && !app.hidden) app.hide
+    }
+    delay(0.2)
+  }
+}
+EOF
+  hider=$!
+  trap 'kill $hider 2>/dev/null || true' EXIT
+}
+if [[ "$(limactl list --format '{{.Status}}' "$vm")" != Running ]]; then
+  [[ "${WATERWAY_VM_WINDOW:-}" == show ]] || hide_vm_window
+  limactl start --tty=false "$vm"
+fi
 # SSH comes up a few seconds before the automatic login has started the desktop.
 in_vm 'for i in $(seq 90); do pgrep -x Dock >/dev/null && exit 0; sleep 1; done
   echo "the VM never got to its desktop" >&2; exit 1'
+# Whatever the window does as the desktop comes up, then it's yours.
+[[ -z "$hider" ]] || { sleep 3; kill "$hider" 2>/dev/null || true; }
 script/vm/sync
 in_vm "mkdir -p waterway/$(dirname "$app")"
 rsync -a --delete -e "ssh -F $ssh_config" "$app/" "lima-$vm:waterway/$app/"
@@ -46,7 +74,8 @@ in_vm 'rm -f ~/e2e.status; : > ~/e2e.log
 status=$(in_vm 'tail -n +1 -f ~/e2e.log >&2 & tailer=$!
   for i in $(seq 900); do [ -e ~/e2e.status ] && break; sleep 1; done
   sleep 0.5; kill $tailer
-  cat ~/e2e.status 2>/dev/null || echo "no result after 15 minutes: look at the VM window" >&2')
+  cat ~/e2e.status 2>/dev/null ||
+    echo "no result after 15 minutes: look at the VM window (limactl in the Dock)" >&2')
 
 run=$(in_vm 'ls -1d ~/waterway/target/e2e/2*/ 2>/dev/null | tail -1')
 if [[ -n "$run" ]]; then

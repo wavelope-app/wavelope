@@ -33,7 +33,8 @@ phases.
   asks: `script/vm/e2e [--no-build]`. It builds `Waterway.app` here, runs `script/e2e/run` in the
   VM and copies the output to `target/e2e-vm/<timestamp>/`. Run it after UI changes and look
   at the screenshots: checks can pass while something looks wrong.
-- `script/vm/e2e` starts the VM when it's stopped. Stop it when your work is done (not between
+- `script/vm/e2e` starts the VM when it's stopped, hiding its window (`limactl` in the Dock) so
+  it doesn't come up over the user's work. Stop it when your work is done (not between
   runs): `limactl stop waterway-macos`. It holds 6 GiB of memory and doesn't fit next to the
   `other-project` VM: if `limactl list` shows `other-project` running, ask the user first. (With
   4 GiB it swapped and dropped input in most runs: keep it at 6.)

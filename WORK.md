@@ -109,6 +109,10 @@ Newest first within each section. See TASK.md for the brief.
   taking 630 MB. With 6 GiB (`limactl edit --memory 6`, and `script/vm/waterway-macos.yaml`),
   5 runs of 5 passed, 58–68 % free and no swap, the first one right after boot at a load of
   23: memory, not CPU. AGENTS.md and the README say 6 GiB now.
+- `script/vm/e2e` hides the VM's window on the Mac as it starts the VM (`NSRunningApplication`
+  `hide` on limactl's app from `ha.pid`, in JXA, every 0.2 s until the VM's desktop is up), so
+  it doesn't come up over the user's work; `WATERWAY_VM_WINDOW=show` keeps it. Hidden, the VM
+  still draws its screen: 182 passed, screenshots and the recording as usual.
 - Decisions:
   - Sheets as wide as the column, with the headings indented, not sheets bleeding past the
     column: a message's sheet open is the same width, and its date above it lines up with the

@@ -202,7 +202,9 @@ app's log (`WATERWAY_DEBUG`) and the database. Screenshots, the log and a record
 `script/vm/e2e [--no-build]` builds `Waterway.app` here (`script/bundle`), copies the working tree
 and the app into the `waterway-macos` [Lima](https://lima-vm.io) VM (`script/vm/sync`), runs
 `script/e2e/run --no-build` in Terminal there, and copies the output to
-`target/e2e-vm/<timestamp>/`. The test takes over the VM's mouse and keyboard, not yours.
+`target/e2e-vm/<timestamp>/`. The test takes over the VM's mouse and keyboard, not yours. When
+it starts the VM, it hides the VM's window as it opens (`limactl` in the Dock shows it again;
+`WATERWAY_VM_WINDOW=show` keeps it), so it doesn't come up over your work.
 
 The VM is a clone of Self's `self-macos` (`~/projects/self`, "Testing in a macOS VM" in its
 README), which is set up already: macOS 27 with automatic login, Homebrew with cliclick and
