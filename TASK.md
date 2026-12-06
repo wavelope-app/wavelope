@@ -125,6 +125,10 @@ Move the Seen countdown to the bottom of the email as the last line. It should o
 
 The blue corner indicating and unread email should be on the email/thread view as well. It should also be animated when email seen status is changed - it should flatten or bend naturally as you'd do with a piece of paper.
 
+Email in a thread view should be a little bit closer together.
+
+Email thread view: mouse should enlarge and select the email it's over, similar to email list on Inbox for example.
+
 ### Inbox sections rework
 
 To have sections: Unread, Seen. New senders is gone, those emails still keep their label, and go to the Unread section, but on the bottom of it - if there are unread messages from known senders they always are on top of the New Senders. Emails that have been marked read/seen move to the Seen section, unless Archived of course. The section headers should be slightly gray, all across the app.
