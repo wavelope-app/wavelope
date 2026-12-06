@@ -58,24 +58,23 @@ phases.
 
 - The e2e script asserts on `WATERWAY_DEBUG` log lines (`crate::debug_log`). Keep their wording:
   `loaded N emails in MAILBOX`, `loaded N emails for search "Q"`, `selected email N`
-  (`mail_list.rs`); `opened email N`, `showed list`, `showed tab MAILBOX`, `showed search`,
-  `cleared the search`, `showed settings`, `power through: email N (I of T)`, `power through:
-  stopped`, `power through: done with approved senders, N from new senders`, `power through:
-  done`, `flew email N to MAILBOX`, `flew email N back from MAILBOX`, `opened the more menu`, `closed the menu`,
+  (`mail_list.rs`); `opened email N`, `showed list`, `showed tab MAILBOX`, `showed search`, `cleared
+  the search`, `showed settings`, `power through: email N (I of T)`, `power through: stopped`,
+  `power through: done with approved senders, N from new senders`, `power through: done`, `flew
+  email N to MAILBOX`, `flew email N back from MAILBOX`, `opened the more menu`, `closed the menu`,
   `appearance: MODE` (`root.rs`); `more menu: ROW` (`root/more_menu.rs`); `archived email N`,
-  `marked email N read`, `moved email N to spam`, `moved email N to trash`, `restored email N
-  to MAILBOX`, `approved sender A`, `undid LABEL of email N`, `copied sender address A`
-  (`mail.rs`); `showed dates in full`, `showed dates as time ago`, `showed thread of email N: K
-  messages`, `showed email N in its thread` (the current message of a thread changed),
-  `marking email N as read`, `email N seen after 3 s` (`email_view.rs`); `opened
-  email N in a new window`, `closed the window of email N` (`email_window.rs`); `opened
-  compose window (KIND)`, `compose language: CODE`, `saved draft N`, `discarded draft N`,
-  `sent email N` (`compose.rs`); `left a spellchecked field: N misspelled` (`text_field.rs`);
-  `downloaded attachment N`, `opened attachment N` (`attachments.rs`); `attachment N at X,Y`,
-  `text of email N at X,Y`, `date of email N at X,Y`, `email N in its thread at X,Y`, `power
-  through button at X,Y`, `clear search button at X,Y` (`email_view.rs`, `mail_list.rs`,
-  `root.rs`, where the test clicks, through `layout::log_position`); `added sample mail`
-  (`main.rs`).
+  `marked email N read`, `moved email N to spam`, `moved email N to trash`, `restored email N to
+  MAILBOX`, `approved sender A`, `undid LABEL of email N`, `copied sender address A` (`mail.rs`);
+  `showed dates in full`, `showed dates as time ago`, `showed thread of email N: K messages`,
+  `showed email N in its thread` (the current message of a thread changed), `marking email N as
+  read`, `email N seen after 3 s` (`email_view.rs`); `opened email N in a new window`, `closed the
+  window of email N` (`email_window.rs`); `opened compose window (KIND)`, `compose language: CODE`,
+  `saved draft N`, `discarded draft N`, `sent email N` (`compose.rs`); `left a spellchecked field: N
+  misspelled` (`text_field.rs`); `downloaded attachment N`, `opened attachment N`
+  (`attachments.rs`); `attachment N at X,Y`, `text of email N at X,Y`, `date of email N at X,Y`,
+  `email N in its thread at X,Y`, `power through button at X,Y`, `clear search button at X,Y`
+  (`email_view.rs`, `mail_list.rs`, `root.rs`, where the test clicks, through
+  `layout::log_position`); `added sample mail` (`main.rs`).
 - The e2e script relies on the sample mail (`sample.rs`): subjects, senders, which are new and
   unread, how many each mailbox holds (the archive has more than two pages of `PAGE`), and its
   threads (the contract follows the proposal and the reply to it). Change them together.
