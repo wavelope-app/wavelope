@@ -7,6 +7,14 @@ Newest first within each section. See TASK.md for the brief.
 
 ### Phase 2.5 (branch `phase-2.5`, a commit per feature)
 
+- [ ] Powering through: a yellow strip of glass at the bottom of the window, not a bar at the
+      top.
+- [ ] The mouse over a list's message selects it (it lifts).
+- [ ] A new message sent goes to Sent, selected there; a reply sent is the current message of
+      its thread.
+- [ ] ⌘S while writing goes through the misspelled words, as in Self.
+- [ ] A thread: the current message as big as a message on its own, the others smaller,
+      instead of the blue dot.
 
 ### Phase 3: HTML email (from the code review)
 
@@ -91,7 +99,8 @@ Newest first within each section. See TASK.md for the brief.
 On the branch `phase-2.5`, a commit for each feature.
 
 - The window opens bigger the first time (and in `script/preview`, on a new database): 1280 ×
-  900 (was 1100 × 820), room for the widest column with the buttons' labels beside it.
+  1050 (was 1100 × 820; the height is the operator's, read from the preview's `window`
+  setting after resizing it), room for the widest column with the buttons' labels beside it.
   `Bounds::centered` keeps it within the display's visible area.
 - The content is wider everywhere: the column lists and messages share is 880 at its widest
   (was 760), and the buttons beside it drop their labels before it gets narrower than 760

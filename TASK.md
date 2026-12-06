@@ -89,12 +89,22 @@ User interface mock and basic interactions, like writing an email, inbox, sent s
 - Write email and reply should be part of the UI, not a new window. Reply should happen on the bottom of the thread. Write email (without reply) should be it's own blank screen with just the email.
 - Make the content wider everywhere.
 - Smaller gap between email list items, as well as the emails in a thread view.
+- When inside "Powering through" mode the notification about it should be a yellow strip on the bottom of the window, with light see through/glass effect.
+- Default window size: read it from the open preview, I resized it to how I want it.
+- Mouse hover should select the list entries, i.e. trigger the enlargement animation.
+- Writing a new email, sending it, should take you to Sent section. The current behavior when replying is good, remains, with the tweak that when a reply is send it should be selected.
+- Implement cmd+s behavior from ~/projects/self
+- Thread selected email change: Instead of blue dot, let's use the same enlarged selected email approach. The enlarged email should be the current size of the email in the email view and the rest of the items in the thread should just be smaller.
 
 ## Phase 3
 
 Email rendering - I want complex HTML emails to render well, but with automatic light/dark mode. Explore libraries and different approaches for this. Is there a well defined standard for a subset of HTML an email client should support?
 
 Provide a few newsletters from my real inbox into `./references/` so we can test the solution against real world stuff I'll be looking at.
+
+Quoted reply hiding by default, to clean up threads and make them look more like a seamless conversation. The hidden (duplicate) part of the email is hidden under a dim box that says something like "Reveal quoted text".
+
+"Re: ..." subjects (that repeat) should not be displayed at all. Only if the Subject is unique in the thread, display it.
 
 ## Phase 4
 

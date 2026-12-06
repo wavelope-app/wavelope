@@ -10,8 +10,8 @@ const SETTING: &str = "window";
 
 /// The first time, the window opens at this size (smaller on a display without room for it),
 /// centered on the main display: room for the widest column and the buttons beside it
-/// (`layout::Layout`).
-pub const DEFAULT_SIZE: (f32, f32) = (1280., 900.);
+/// (`layout::Layout`), and tall (the operator's pick, from the preview).
+pub const DEFAULT_SIZE: (f32, f32) = (1280., 1050.);
 
 /// Where to open the window: where it was, if its display is still connected and the toolbar
 /// would still be on it; otherwise at the default size on the main display (`Bounds::centered`
