@@ -601,7 +601,7 @@ impl Store {
         Ok(Some(email))
     }
 
-    #[cfg(test)]
+    /// A message as a list shows it (whether its sender's approved, too).
     pub fn summary(&self, id: i64) -> Result<Option<EmailSummary>> {
         Ok(self
             .connection
@@ -645,15 +645,16 @@ impl Store {
         Ok(rows.collect::<rusqlite::Result<_>>()?)
     }
 
-    /// The unread messages in the inbox from approved senders, or from new senders (not
-    /// approved yet), oldest first: what powering through goes through, the approved senders'
-    /// first.
-    pub fn unseen_in_inbox(&self, approved: bool) -> Result<Vec<i64>> {
+    /// What's new in the inbox, oldest first: what powering through goes through, and the
+    /// inbox's "New". From approved senders, what's unread; from new senders (not approved yet),
+    /// everything, read or not: it waits there for them to be approved, or not.
+    pub fn new_in_inbox(&self, approved: bool) -> Result<Vec<i64>> {
         let mut statement = self.connection.prepare_cached(
             "SELECT e.id FROM emails e
-             WHERE e.mailbox = 'inbox' AND NOT e.seen
+             WHERE e.mailbox = 'inbox'
                AND coalesce((SELECT s.approved FROM senders s WHERE s.address = e.from_address), 1)
                    = ?1
+               AND (NOT e.seen OR NOT ?1)
              ORDER BY e.received_at ASC, e.id ASC",
         )?;
         let rows = statement.query_map([approved], |row| row.get(0))?;
@@ -1334,8 +1335,18 @@ mod tests {
         assert!(!inbox[0].sender_approved);
         assert_eq!(store.unseen_count(Mailbox::Inbox).unwrap(), 2);
         // a@x.com is approved, b@y.sk isn't: powering through goes through theirs separately.
-        assert_eq!(store.unseen_in_inbox(true).unwrap(), [first]);
-        assert_eq!(store.unseen_in_inbox(false).unwrap().len(), 1);
+        assert_eq!(store.new_in_inbox(true).unwrap(), [first]);
+        assert_eq!(store.new_in_inbox(false).unwrap().len(), 1);
+        // Read, an approved sender's is no longer new; a new sender's still is.
+        for email in &inbox {
+            let seen = EmailState {
+                mailbox: Mailbox::Inbox,
+                seen: true,
+            };
+            store.set_email_state(email.id, seen).unwrap();
+        }
+        assert!(store.new_in_inbox(true).unwrap().is_empty());
+        assert_eq!(store.new_in_inbox(false).unwrap(), [inbox[0].id]);
 
         let email = store.email(first).unwrap().unwrap();
         assert_eq!(email.attachments[0].name, "plan.pdf");

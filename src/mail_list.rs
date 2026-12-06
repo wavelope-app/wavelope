@@ -87,6 +87,8 @@ const SHEET_GAP: f32 = 8.;
 const LIFTED_SCALE: f32 = 1.03;
 /// The inbox is listed whole (it's divided into sections); more than anyone keeps there.
 const INBOX_LIMIT: usize = 2000;
+/// The inbox's first section: what's new (what powering through goes through).
+const NEW: &str = "New";
 /// The other mailboxes load this many at a time, the next page as the list nears its end.
 const PAGE: usize = 100;
 const SEARCH_LIMIT: usize = 200;
@@ -108,7 +110,7 @@ pub enum MailListEvent {
 
 #[derive(Clone, Debug, PartialEq)]
 enum Row {
-    /// A heading over a section: the inbox's "Unread" and "Seen", or a date over the messages
+    /// A heading over a section: the inbox's "New" and "Seen", or a date over the messages
     /// from then: Today, Last week, October 2025.
     Heading(SharedString),
     Email(usize),
@@ -903,21 +905,22 @@ fn load(
 struct Inbox {
     emails: Vec<EmailSummary>,
     rows: Vec<Row>,
-    /// Something in it is unread: there's something to power through.
+    /// "New" has something in it: there's something to power through.
     anything_new: bool,
 }
 
-/// The inbox, the home page: under "Unread", what's unread from approved senders, then from
-/// senders not approved yet (waiting to be approved or marked as spam), each newest first; under
-/// "Seen", what's been read, newest first. Once it's empty, the latest news.
+/// The inbox, the home page: under "New", what's unread from approved senders, then everything
+/// from senders not approved yet, read or not (it stays until they're approved, or it's moved),
+/// each newest first; under "Seen", the approved senders' read mail, newest first. Once it's
+/// empty, the latest news. "New" is what powering through goes through (`Store::new_in_inbox`).
 fn inbox(store: &Store) -> Inbox {
     // Everything in the inbox stays listed, read or not, until it's archived (or moved): the
     // way to inbox zero is archiving.
     let all = load(store, Mailbox::Inbox, None, INBOX_LIMIT);
-    let anything_new = all.iter().any(|email| !email.seen);
-    let (unread, seen): (Vec<_>, Vec<_>) = all.into_iter().partition(|email| !email.seen);
     let (approved, new_senders): (Vec<_>, Vec<_>) =
-        unread.into_iter().partition(|email| email.sender_approved);
+        all.into_iter().partition(|email| email.sender_approved);
+    let (unread, seen): (Vec<_>, Vec<_>) = approved.into_iter().partition(|email| !email.seen);
+    let anything_new = !unread.is_empty() || !new_senders.is_empty();
     let mut emails = Vec::new();
     let mut rows = Vec::new();
     let section = |emails: &mut Vec<EmailSummary>,
@@ -933,9 +936,9 @@ fn inbox(store: &Store) -> Inbox {
             emails.push(email);
         }
     };
-    // New senders' mail, waiting to be looked at, is at the bottom of what's unread.
-    let unread = approved.into_iter().chain(new_senders).collect();
-    section(&mut emails, &mut rows, Some("Unread"), unread);
+    // New senders' mail, waiting to be looked at, is at the bottom of what's new.
+    let new = unread.into_iter().chain(new_senders).collect();
+    section(&mut emails, &mut rows, Some(NEW), new);
     section(&mut emails, &mut rows, Some("Seen"), seen);
     if emails.is_empty() {
         rows.push(Row::Empty {
@@ -1083,45 +1086,52 @@ mod tests {
     }
 
     #[test]
-    fn inbox_lists_unread_then_seen_new_senders_last_and_the_news_at_inbox_zero() {
+    fn inbox_lists_whats_new_new_senders_last_read_or_not_then_seen_and_the_news_at_inbox_zero() {
         let store = Store::open_in_memory().unwrap();
         sample::seed(&store).unwrap();
         let inbox_now = inbox(&store);
         let emails = inbox_now.emails;
         let in_inbox = store.count(Mailbox::Inbox).unwrap();
         assert_eq!(emails.len(), in_inbox);
-        let unread = emails.iter().filter(|email| !email.seen).count();
-        // "Unread", then "Seen", read mail listed too.
-        assert_eq!(headings(&inbox_now.rows), ["Unread", "Seen"]);
-        assert_eq!(inbox_now.rows[0], Row::Heading("Unread".into()));
+        // "New" lists what powering through goes through.
+        let new =
+            store.new_in_inbox(true).unwrap().len() + store.new_in_inbox(false).unwrap().len();
+        // "New", then "Seen", read mail listed too.
+        assert_eq!(headings(&inbox_now.rows), [NEW, "Seen"]);
+        assert_eq!(inbox_now.rows[0], Row::Heading(NEW.into()));
         assert_eq!(inbox_now.rows[1], Row::Email(0));
-        assert_eq!(inbox_now.rows[unread + 1], Row::Heading("Seen".into()));
-        assert!(emails[..unread].iter().all(|email| !email.seen));
-        assert!(unread < emails.len() && emails[unread..].iter().all(|email| email.seen));
-        // What's unread from new senders is at the bottom of the unread, under the approved
-        // senders' (even when it's newer); each newest first.
-        let approved = emails[..unread]
+        assert_eq!(inbox_now.rows[new + 1], Row::Heading("Seen".into()));
+        // What's from new senders is at the bottom of what's new, under the approved senders'
+        // unread mail (even when it's newer); each newest first.
+        let approved = emails[..new]
             .iter()
             .take_while(|email| email.sender_approved)
             .count();
-        assert!(approved > 0 && approved < unread);
+        assert!(approved > 0 && approved < new);
+        assert!(emails[..approved].iter().all(|email| !email.seen));
         assert!(
-            emails[approved..unread]
+            emails[approved..new]
                 .iter()
                 .all(|email| !email.sender_approved)
+        );
+        assert!(new < emails.len());
+        assert!(
+            emails[new..]
+                .iter()
+                .all(|email| email.seen && email.sender_approved)
         );
         let newest_first = |list: &[EmailSummary]| {
             list.windows(2)
                 .all(|pair| pair[0].received_at >= pair[1].received_at)
         };
         assert!(newest_first(&emails[..approved]));
-        assert!(newest_first(&emails[approved..unread]));
-        assert!(newest_first(&emails[unread..]));
+        assert!(newest_first(&emails[approved..new]));
+        assert!(newest_first(&emails[new..]));
         assert!(emails[approved].received_at > emails[approved - 1].received_at);
         assert!(inbox_now.anything_new);
 
-        // Reading everything moves it all under "Seen", newest first, with nothing to power
-        // through.
+        // Reading everything moves the approved senders' mail under "Seen", newest first. The
+        // new senders' stays in "New", read, waiting for them to be approved (or not).
         for email in &emails {
             let state = store.email_state(email.id).unwrap().unwrap();
             store
@@ -1135,10 +1145,26 @@ mod tests {
                 .unwrap();
         }
         let read = inbox(&store);
-        assert_eq!(headings(&read.rows), ["Seen"]);
-        assert_eq!(read.emails.len(), emails.len());
-        assert!(newest_first(&read.emails));
-        assert!(!read.anything_new);
+        let new_senders = new - approved;
+        assert_eq!(headings(&read.rows), [NEW, "Seen"]);
+        assert_eq!(read.rows[new_senders + 1], Row::Heading("Seen".into()));
+        assert!(
+            read.emails[..new_senders]
+                .iter()
+                .all(|email| email.seen && !email.sender_approved)
+        );
+        assert!(newest_first(&read.emails[new_senders..]));
+        assert!(read.anything_new);
+
+        // Approved, theirs is seen too, with nothing to power through.
+        for email in &read.emails[..new_senders] {
+            store.set_sender_approved(&email.from.email, true).unwrap();
+        }
+        let approved_all = inbox(&store);
+        assert_eq!(headings(&approved_all.rows), ["Seen"]);
+        assert_eq!(approved_all.emails.len(), emails.len());
+        assert!(newest_first(&approved_all.emails));
+        assert!(!approved_all.anything_new);
 
         // Archiving everything is inbox zero, with the latest news under it.
         for email in &emails {
@@ -1180,13 +1206,16 @@ mod tests {
         sample::seed(&store).unwrap();
         let Inbox { emails, rows, .. } = inbox(&store);
         let starts = section_starts(&rows);
-        let unread = emails.iter().filter(|email| !email.seen).count();
-        // The unread, then what's been read.
-        assert_eq!(starts, [0, unread]);
-        assert_eq!(section_neighbor(&starts, 0, true), Some(unread));
-        assert_eq!(section_neighbor(&starts, 3, true), Some(unread));
-        assert_eq!(section_neighbor(&starts, unread + 1, true), None);
-        assert_eq!(section_neighbor(&starts, unread + 1, false), Some(0));
+        let new = emails
+            .iter()
+            .filter(|email| !email.seen || !email.sender_approved)
+            .count();
+        // What's new, then what's been read.
+        assert_eq!(starts, [0, new]);
+        assert_eq!(section_neighbor(&starts, 0, true), Some(new));
+        assert_eq!(section_neighbor(&starts, 3, true), Some(new));
+        assert_eq!(section_neighbor(&starts, new + 1, true), None);
+        assert_eq!(section_neighbor(&starts, new + 1, false), Some(0));
         assert_eq!(section_neighbor(&starts, 2, false), Some(0));
 
         // Every mailbox's dates are sections; a heading on the next page doesn't repeat.

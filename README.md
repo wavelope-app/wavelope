@@ -11,18 +11,19 @@ What it's for:
 - **Spam review that shows who it is.** The sender's whole address is always visible, `c` copies
   it, and a Reply-To that differs from the sender is shown in red.
 - **No screener.** Mail from senders you haven't approved lands in the inbox anyway, marked "New
-  sender", at the bottom of what's unread (under the approved senders' unread mail, however new),
-  and never loads remote images or other external content. `y` approves the sender.
-- **Inbox zero by archiving.** The inbox has two sections: "Unread", and "Seen", where a message
-  goes once it's read, newest first. Only archiving (or moving it elsewhere) takes it out of the
-  inbox. What you need to get back to can stay.
-- **Power through.** `p` (or the button beside the inbox) opens the oldest new message from an
-  approved sender in full. Marking it read (`m`), archiving it (`a`) or moving it to spam (`s`)
-  goes on to the next; `l` goes on to the next thread without it, `h` back; `⌘Z` undoes the
-  last one and brings it back. A strip of yellow glass along the bottom of the window says so,
-  and how far through it is. After the last one, if any new messages are from new senders, a
-  page says how many: Return goes on with them, Escape goes back to the inbox. At the end of
-  them all, it's back to the inbox.
+  sender", at the bottom of what's new (under the approved senders' unread mail, however new), where
+  it stays once it's read, until the sender is approved (or it's moved), and never loads remote
+  images or other external content. `y` approves the sender.
+- **Inbox zero by archiving.** The inbox has two sections: "New", and "Seen", where an approved
+  sender's message goes once it's read, newest first. Only archiving (or moving it elsewhere) takes
+  it out of the inbox. What you need to get back to can stay.
+- **Power through.** `p` (or the button beside the inbox) goes through what's in "New": it opens the
+  oldest new message from an approved sender in full. Marking it read (`m`), archiving it (`a`) or
+  moving it to spam (`s`) goes on to the next; `l` goes on to the next thread without it, `h` back;
+  `⌘Z` undoes the last one and brings it back. A strip of yellow glass along the bottom of the
+  window says so, and how far through it is. After the last one, if any new messages are from new
+  senders, a page says how many: Return goes on with them, Escape goes back to the inbox. At the end
+  of them all, it's back to the inbox.
 - **Read when you've read it.** A message is marked read once it's been read to its end: 3 seconds
   after the bottom of its sheet is on the page. In its bottom right corner a green ring fills up,
   "Marking as read"; then it's gone, and the folded corner unfolds. Going on sooner, or never
@@ -78,7 +79,7 @@ What it's for:
 - **Mailboxes by date.** The archive, Sent, News, Spam, Drafts and Trash load as you scroll, under
   big headings by date (Today, Yesterday, This week, Last week, Earlier this month, then the
   months), a little gray, as every section's heading is (the inbox's, the settings'). `h` and `l`
-  jump from date to date, as they do between the inbox's sections (Unread, Seen).
+  jump from date to date, as they do between the inbox's sections (New, Seen).
 - **Lists of paper.** Each message in a list is on a sheet of its own, as it is open, with square
   corners and no date. The selected one is lifted: a little bigger in place, with a bigger shadow,
   over the sheets around it, which stay where they are; it rises and the one before settles back as
@@ -234,7 +235,7 @@ script/vm/e2e     # the app end to end, with a screen recording, in a macOS VM (
 
 `script/e2e/run` launches `Waterway.app` on a throwaway database with the sample mail and drives it
 with real keyboard and mouse events: it moves through the inbox (from section to section, to the
-last and the first, the new senders' at the bottom of the unread), copies a new sender's address,
+last and the first, the new senders' at the bottom of what's new), copies a new sender's address,
 sees a message marked read after 3 seconds (counting down in its sheet's bottom right corner, its
 folded corner unfolding), finds its date in its sheet's top right corner and switches it between
 "ago" and in full, selects a word of a message by double-clicking it and copies it, approves the

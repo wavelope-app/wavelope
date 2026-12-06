@@ -68,7 +68,7 @@ pub struct Theme {
     /// The sheet's shadow: its darkest layer, the others fainter.
     pub sheet_shadow: Hsla,
     pub text: Hsla,
-    /// A section's heading (the inbox's Unread, a date in the archive, a part of the settings):
+    /// A section's heading (the inbox's New, a date in the archive, a part of the settings):
     /// a little grayer than the text, so the sheets under it come first.
     pub heading: Hsla,
     pub secondary_text: Hsla,

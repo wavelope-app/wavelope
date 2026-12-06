@@ -1,6 +1,7 @@
-//! Powering through (P): the inbox's new mail, oldest first, one message at a time. The approved
-//! senders' first; at the end of theirs, a page asks whether to go on with the new senders' (if
-//! there's any). At the end of everything, it's back to the inbox.
+//! Powering through (P): the inbox's new mail (what its "New" lists: the approved senders' unread
+//! mail, and the new senders' mail, read or not), oldest first, one message at a time. The
+//! approved senders' first; at the end of theirs, a page asks whether to go on with the new
+//! senders' (if there's any). At the end of everything, it's back to the inbox.
 //! Dealing with a message (archiving it, marking it read…) goes on to the next one that's still
 //! new; l skips the rest of the thread open, h goes back.
 //!
@@ -9,7 +10,7 @@
 
 use anyhow::Result;
 
-use crate::store::{EmailState, Mailbox, Store};
+use crate::store::{Mailbox, Store};
 
 /// Whose new mail is being powered through: the approved senders', then the new senders'.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -58,7 +59,7 @@ impl PowerQueue {
 
     /// The new mail from approved senders, or from new senders. `None` when there's none.
     pub fn of(store: &Store, stage: PowerStage) -> Result<Option<Self>> {
-        let queue = store.unseen_in_inbox(stage == PowerStage::Approved)?;
+        let queue = store.new_in_inbox(stage == PowerStage::Approved)?;
         Ok((!queue.is_empty()).then_some(Self {
             stage,
             queue,
@@ -84,7 +85,7 @@ impl PowerQueue {
     }
 
     /// On to the next message that's still new in the inbox (dealt with elsewhere meanwhile,
-    /// or read along with its thread, one isn't).
+    /// or an approved sender's read along with its thread, one isn't).
     pub fn advance(&mut self, store: &Store) -> Step {
         let next = (self.position + 1..self.queue.len())
             .find(|&index| still_new(store, self.queue[index]));
@@ -121,14 +122,12 @@ impl PowerQueue {
     }
 }
 
-/// Still new in the inbox: what powering through goes on to.
+/// Still new in the inbox, in its "New": what powering through goes on to. Unread, or from a
+/// new sender, read or not.
 fn still_new(store: &Store, id: i64) -> bool {
     matches!(
-        store.email_state(id),
-        Ok(Some(EmailState {
-            mailbox: Mailbox::Inbox,
-            seen: false
-        }))
+        store.summary(id),
+        Ok(Some(email)) if email.mailbox == Mailbox::Inbox && (!email.seen || !email.sender_approved)
     )
 }
 
@@ -136,6 +135,7 @@ fn still_new(store: &Store, id: i64) -> bool {
 mod tests {
     use super::*;
     use crate::sample;
+    use crate::store::EmailState;
 
     fn store() -> Store {
         let store = Store::open_in_memory().unwrap();
@@ -158,8 +158,8 @@ mod tests {
     #[test]
     fn approved_senders_first_then_new_senders_then_nothing() {
         let store = store();
-        let approved = store.unseen_in_inbox(true).unwrap();
-        let new_senders = store.unseen_in_inbox(false).unwrap();
+        let approved = store.new_in_inbox(true).unwrap();
+        let new_senders = store.new_in_inbox(false).unwrap();
         assert!(approved.len() > 2 && !new_senders.is_empty());
 
         let power = PowerQueue::start(&store).unwrap().unwrap();
@@ -179,9 +179,18 @@ mod tests {
         assert_eq!(power.stage(), PowerStage::NewSenders);
         assert!(power.progress().new_senders);
 
+        // A new sender's mail is new until they're approved, read or not.
         for &id in &new_senders {
             read(&store, id);
         }
+        let power = PowerQueue::start(&store).unwrap().unwrap();
+        assert_eq!(power.stage(), PowerStage::NewSenders);
+        assert_eq!(power.progress().total, new_senders.len());
+        assert!(still_new(&store, new_senders[0]));
+        for &id in &new_senders {
+            crate::mail::apply(&store, crate::mail::MailAction::ApproveSender, id).unwrap();
+        }
+        assert!(!still_new(&store, new_senders[0]));
         assert!(PowerQueue::start(&store).unwrap().is_none());
     }
 

@@ -189,11 +189,11 @@ check "the inbox lists all its mail, read or not: 10 messages" \
 check "2 of them from senders not approved yet" \
   equals "$(sql "select count(*) from emails e join senders s on s.address = e.from_address
     where e.mailbox = 'inbox' and not s.approved")" 2
-check "under Unread, the newest from an approved sender is selected" \
+check "under New, the newest unread from an approved sender is selected" \
   equals "$(selected_subject)" "[waterway] Build failed on main"
 shot 01-inbox
 
-step "j and k move through the list, h and l from section to section (Unread, Seen); c copies the address"
+step "j and k move through the list, h and l from section to section (New, Seen); c copies the address"
 key $KEY_J
 sleep 0.3
 check "j selects the next message" equals "$(selected_subject)" "Q4 numbers"
@@ -207,7 +207,7 @@ check "l jumps to the next section: Seen, the newest read" \
 shot 01b-next-section
 key $KEY_H
 sleep 0.3
-check "h back to Unread" equals "$(selected_subject)" "[waterway] Build failed on main"
+check "h back to New" equals "$(selected_subject)" "[waterway] Build failed on main"
 key $KEY_G shift
 sleep 0.3
 check "G jumps to the last message, the oldest read" \
@@ -220,7 +220,7 @@ for _ in 1 2 3 4 5; do
   sleep 0.15
 done
 sleep 0.3
-check "after the 5 unread from approved senders, at the bottom of Unread, the new senders'" \
+check "after the 5 unread from approved senders, at the bottom of New, the new senders'" \
   equals "$(selected_subject)" "5 Rust roles that match your profile"
 recruiter=$(selected)
 key $KEY_C
@@ -476,19 +476,26 @@ check "Return goes on with the new senders'" \
   wait_for 3 log_since "power through: email $partnership (1 of 1)"
 sleep 0.4
 shot 08b-new-sender
-key $KEY_A
-check "a archives it" wait_for 3 log_since "archived email $partnership"
+key $KEY_M
+check "m marks it read" wait_for 3 log_since "marked email $partnership read"
 check "and that's all" wait_for 3 log_since "power through: done"
 check "the last one dealt with, it's back to the inbox" wait_for 3 log_since "showed list"
 sleep 0.5
 shot 08c-back-to-inbox
 key $KEY_L
 sleep 0.3
-check "l: what was read powering through is under Seen now, the newest first, Jana's" \
+check "l: what an approved sender wrote, read powering through, is under Seen now, newest first" \
   equals "$(selected_subject)" "Večera v sobotu?"
+key $KEY_K
+sleep 0.3
+check "k: the new sender's, read, is still at the bottom of New: not approved yet" \
+  equals "$(selected_subject)" "Partnership opportunity"
+log_mark
+key $KEY_A
+check "a archives it" wait_for 3 log_since "archived email $partnership"
 key $KEY_G
 sleep 0.3
-check "g: Unread starts with what's still unread, the build" \
+check "g: New starts with what's still unread, the build" \
   equals "$(selected_subject)" "[waterway] Build failed on main"
 
 step "On the Slovak keyboard the number row types ľ, š, č…, and still shows the tabs"

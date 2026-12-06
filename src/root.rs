@@ -873,7 +873,7 @@ impl Root {
         let new_senders = match power.stage() {
             PowerStage::Approved => cx
                 .global::<Store>()
-                .unseen_in_inbox(false)
+                .new_in_inbox(false)
                 .map_or(0, |queue| queue.len()),
             PowerStage::NewSenders => 0,
         };
