@@ -52,14 +52,11 @@ use crate::text_field::TextField;
 use crate::theme::{self, Theme, theme};
 use crate::ui::{self, Tooltip, icon};
 
-/// The space above the sheet (or the power through bar).
+/// The space above the sheet.
 pub const TOP: f32 = ui::PAGE_TOP;
 /// When it came, above the sheet: its line, and the room under it.
 pub const DATELINE_HEIGHT: f32 = 20.;
 pub const DATELINE_GAP: f32 = 10.;
-/// The power through bar over a message being powered through, and the room under it.
-const POWER_HEIGHT: f32 = 38.;
-const POWER_GAP: f32 = 14.;
 /// How often "3 minutes ago" is brought up to date.
 const DATELINE_REFRESH: Duration = Duration::from_secs(30);
 /// How long a message is the current one before it's marked read.
@@ -187,6 +184,7 @@ pub struct EmailView {
     current: usize,
     /// Shown in a window of its own (no button to open it in one).
     in_window: bool,
+    /// Powering through (the strip at the bottom of the window says how far): M marks read.
     power: Option<PowerProgress>,
     scroll: ScrollHandle,
     /// In the main window: the message an undone action is flying back to. While it's one of
@@ -648,32 +646,6 @@ impl EmailView {
 
     // MARK: Rendering
 
-    fn render_power(&self, power: PowerProgress, theme: &Theme) -> AnyElement {
-        let title = if power.new_senders {
-            "Powering through new senders"
-        } else {
-            "Powering through"
-        };
-        // The keys are beside the sheet, on its buttons.
-        div()
-            .mb(px(POWER_GAP))
-            .h(px(POWER_HEIGHT))
-            .px(px(14.))
-            .rounded(px(10.))
-            .bg(theme.selected_row)
-            .flex()
-            .items_center()
-            .gap(px(10.))
-            .text_size(px(13.))
-            .child(icon("icons/zap.svg", 16., theme.accent))
-            .child(
-                div()
-                    .font_weight(gpui::FontWeight::SEMIBOLD)
-                    .child(format!("{title} · {} of {}", power.position, power.total)),
-            )
-            .into_any_element()
-    }
-
     /// What can be done to the current message: a column of buttons beside the sheet, in groups
     /// (what happens to it, answering it, opening it elsewhere), each led by its key.
     fn render_actions(&self, labels: bool, cx: &mut Context<Self>) -> AnyElement {
@@ -1027,12 +999,7 @@ impl EmailView {
     ) -> AnyElement {
         let first = index == 0;
         let last = index + 1 == self.items();
-        // Powering through, the bar above the column is the room above the first.
-        let above = match (first, self.power.is_some()) {
-            (true, true) => 0.,
-            (true, false) => TOP,
-            (false, _) => THREAD_GAP,
-        };
+        let above = if first { TOP } else { THREAD_GAP };
         // From the first dot down to the last, behind the sheets between them.
         let dot = above + DATELINE_HEIGHT / 2.;
         let line = (self.items() > 1).then(|| {
@@ -1374,21 +1341,6 @@ impl Render for EmailView {
             }
             _ => self.render_actions(layout.labels, cx),
         };
-        // Powering through, its bar stays above the column, however far down a thread the
-        // message is.
-        let power = self.power.map(|power| {
-            div()
-                .flex_none()
-                .w_full()
-                .flex()
-                .justify_center()
-                .pt(px(TOP))
-                .child(
-                    div()
-                        .w(px(layout.sheet_width))
-                        .child(self.render_power(power, &theme)),
-                )
-        });
         let messages: Vec<AnyElement> = (0..self.messages.len())
             .map(|index| self.render_message(index, layout, &theme, cx))
             .collect();
@@ -1397,14 +1349,7 @@ impl Render for EmailView {
             .as_ref()
             .map(|reply| self.render_reply(reply, layout, &theme, cx));
         // The buttons start level with the top of the (first) sheet.
-        let sheet_top = TOP
-            + DATELINE_HEIGHT
-            + DATELINE_GAP
-            + if self.power.is_some() {
-                POWER_HEIGHT + POWER_GAP
-            } else {
-                0.
-            };
+        let sheet_top = TOP + DATELINE_HEIGHT + DATELINE_GAP;
         div()
             .id("email-view")
             .key_context("EmailView")
@@ -1425,7 +1370,6 @@ impl Render for EmailView {
             .flex_col()
             .font_family(theme::SANS)
             .text_color(theme.text)
-            .children(power)
             .child(
                 // Each message is a child of its own, for `scroll_to`.
                 div()

@@ -7,8 +7,6 @@ Newest first within each section. See TASK.md for the brief.
 
 ### Phase 2.5 (branch `phase-2.5`, a commit per feature)
 
-- [ ] Powering through: a yellow strip of glass at the bottom of the window, not a bar at the
-      top.
 - [ ] The mouse over a list's message selects it (it lifts).
 - [ ] A new message sent goes to Sent, selected there; a reply sent is the current message of
       its thread.
@@ -98,6 +96,13 @@ Newest first within each section. See TASK.md for the brief.
 
 On the branch `phase-2.5`, a commit for each feature.
 
+- Powering through, a strip of yellow glass along the bottom of the window says so, "Powering
+  through · 3 of 5" (the bar above the message is gone, and the message starts where any
+  other does). Glass without a blur behind it (gpui has none for an element): a translucent
+  yellow, lighter at its top (`theme::power_strip`), a bright top edge over a fine darker line,
+  and a soft shadow up onto the page; what's under it shows through as it scrolls (it lets
+  scrolling through, not clicks). Only over a message (not the page between approved and new
+  senders, nor writing). The toast rises above it.
 - The window opens bigger the first time (and in `script/preview`, on a new database): 1280 ×
   1050 (was 1100 × 820; the height is the operator's, read from the preview's `window`
   setting after resizing it), room for the widest column with the buttons' labels beside it.

@@ -150,6 +150,9 @@ fn answered(kind: ComposeKind, store: &Store) -> Option<i64> {
     }
 }
 
+/// The power through strip along the bottom of the window.
+const POWER_STRIP_HEIGHT: f32 = 46.;
+
 pub struct Root {
     tab: Mailbox,
     list: Entity<MailList>,
@@ -1581,12 +1584,58 @@ impl Root {
             .into_any_element()
     }
 
+    /// Powering through a message: a strip of yellow glass along the bottom of the window, how
+    /// far through it is on it. The keys are beside the sheet, on its buttons.
+    fn render_power_strip(&self, theme: &Theme) -> Option<AnyElement> {
+        if !matches!(self.page, Page::Email(_)) {
+            return None;
+        }
+        let progress = self.power.as_ref()?.progress();
+        let title = if progress.new_senders {
+            "Powering through new senders"
+        } else {
+            "Powering through"
+        };
+        Some(
+            div()
+                .id("power-strip")
+                .absolute()
+                .left_0()
+                .right_0()
+                .bottom_0()
+                .h(px(POWER_STRIP_HEIGHT))
+                // What's under it scrolls on under the glass; clicks stop at it.
+                .block_mouse_except_scroll()
+                .bg(theme::power_strip(theme))
+                .border_t_1()
+                .border_color(theme.power_strip_edge)
+                .shadow(theme::power_strip_shadow(theme))
+                .flex()
+                .items_center()
+                .justify_center()
+                .gap(px(10.))
+                .text_size(px(15.))
+                .text_color(theme.power_strip_text)
+                .child(icon("icons/zap.svg", 17., theme.power_strip_icon))
+                .child(div().font_weight(gpui::FontWeight::SEMIBOLD).child(title))
+                .child(div().opacity(0.6).child("·"))
+                .child(format!("{} of {}", progress.position, progress.total))
+                .into_any_element(),
+        )
+    }
+
     fn render_toast(&self, theme: &Theme) -> Option<AnyElement> {
         let toast = self.toast.as_ref()?;
+        // Above the power through strip, if it's there.
+        let bottom = if self.power.is_some() && matches!(self.page, Page::Email(_)) {
+            POWER_STRIP_HEIGHT + 16.
+        } else {
+            24.
+        };
         Some(
             div()
                 .absolute()
-                .bottom(px(24.))
+                .bottom(px(bottom))
                 .left_0()
                 .right_0()
                 .flex()
@@ -1744,6 +1793,7 @@ impl Render for Root {
                     .overflow_hidden()
                     .bg(theme.background)
                     .child(content)
+                    .children(self.render_power_strip(&theme))
                     // Over a list's lifted sheet (`ui::on_top`), as the envelope is.
                     .children(
                         self.render_toast(&theme)
