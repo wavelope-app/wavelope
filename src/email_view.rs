@@ -1,8 +1,9 @@
 //! A message in full, on a sheet of paper: who sent it (name, full address, whether they're
-//! approved), its text, and its attachments. When it came is above the sheet, "3 hours ago" (a
-//! click shows the date in full, everywhere, until clicked again). What can be done to it floats
-//! beside the sheet, on the right, each button led by its key. In the main window or a window of
-//! its own.
+//! approved), its text, and its attachments. Its subject is a heading in the middle of the page,
+//! above the sheet (a thread's, its first message's, above them all: the sheets don't repeat
+//! it). When it came is above the sheet, "3 hours ago" (a click shows the date in full,
+//! everywhere, until clicked again). What can be done to it floats beside the sheet, on the
+//! right, each button led by its key. In the main window or a window of its own.
 //!
 //! A message in a thread shows with the others, oldest first, each in full on a sheet of its
 //! own. A line joins them, with a dot on it at each one's date. The current message (the one the
@@ -58,8 +59,12 @@ use crate::text_field::TextField;
 use crate::theme::{self, Theme, theme};
 use crate::ui::{self, Tooltip, icon};
 
-/// The space above the sheet.
+/// The space above the subject.
 pub const TOP: f32 = ui::PAGE_TOP;
+/// The subject, a heading above the sheets: its size, its line, and the room under it.
+const HEADING_SIZE: f32 = 30.;
+const HEADING_LINE_HEIGHT: f32 = 38.;
+const HEADING_GAP: f32 = 24.;
 /// When it came, above the sheet: its line, and the room under it.
 pub const DATELINE_HEIGHT: f32 = 20.;
 pub const DATELINE_GAP: f32 = 10.;
@@ -192,6 +197,9 @@ pub struct EmailView {
     opened: i64,
     /// The thread, oldest first, every message in full: just the one when it's on its own.
     messages: Vec<Message>,
+    /// The thread's subject, its first message's: the heading above the sheets, to select and
+    /// copy.
+    subject: Entity<TextField>,
     /// The message the keys and the buttons act on, by its place in `messages`: the one opened,
     /// until j, k, g, G or a click picks another.
     current: usize,
@@ -223,7 +231,6 @@ pub struct EmailView {
 }
 
 struct Texts {
-    subject: Entity<TextField>,
     address: Entity<TextField>,
     reply_to: Entity<TextField>,
     recipients: Entity<TextField>,
@@ -234,7 +241,6 @@ impl Texts {
     fn new(cx: &mut App) -> Self {
         let mut field = || cx.new(|cx| TextField::read_only("", cx));
         Self {
-            subject: field(),
             address: field(),
             reply_to: field(),
             recipients: field(),
@@ -249,7 +255,6 @@ impl Texts {
                 field.set_read_only_text(&text, vec![], vec![], cx)
             });
         };
-        plain(&self.subject, subject_line(email), cx);
         plain(&self.address, email.from.email.clone(), cx);
         plain(&self.reply_to, reply_to_line(email).unwrap_or_default(), cx);
         plain(&self.recipients, recipients_line(email), cx);
@@ -346,10 +351,12 @@ impl EmailView {
             .into_iter()
             .map(|email| Message::new(email, cx))
             .collect();
+        let subject = cx.new(|cx| TextField::read_only("", cx).centered());
         Some(cx.new(|cx| {
             let mut this = Self {
                 opened: id,
                 messages,
+                subject,
                 current,
                 in_window,
                 power: None,
@@ -372,6 +379,7 @@ impl EmailView {
                     }
                 }),
             };
+            this.show_subject(cx);
             // Further down a thread, the message opened is at the top of the page.
             this.jump_to(current, false);
             this.start_reading(cx);
@@ -455,6 +463,7 @@ impl EmailView {
             .position(current_id)
             .or_else(|| self.position(self.opened))
             .unwrap_or(0);
+        self.show_subject(cx);
         // Marked read meanwhile (M, another window): nothing left to mark. Marked unread again:
         // no longer "Seen".
         let current = self.current();
@@ -593,6 +602,15 @@ impl EmailView {
             }
         };
         Some(target.clamp(-end, px(0.)))
+    }
+
+    /// The heading: the subject of the thread's first message (keeping a selection while it's
+    /// the same).
+    fn show_subject(&self, cx: &mut App) {
+        let subject = subject_line(&self.messages[0].email);
+        self.subject.update(cx, |field, cx| {
+            field.set_read_only_text(&subject, vec![], vec![], cx)
+        });
     }
 
     /// Where the message `id` is in the thread, if it's there.
@@ -861,8 +879,9 @@ impl EmailView {
             .into_any_element()
     }
 
-    /// The top of a sheet: the subject, and who it's from, compactly: the name and badges, the
-    /// whole address, where a reply would go if not there, then the recipients.
+    /// The top of a sheet: who it's from, compactly: the name and badges, the whole address,
+    /// where a reply would go if not there, then the recipients. (The subject is the page's
+    /// heading.)
     fn render_header(&self, message: &Message, scale: f32, theme: &Theme) -> AnyElement {
         let z = move |value: f32| px(value * scale);
         let email = &message.email;
@@ -905,14 +924,6 @@ impl EmailView {
         div()
             .flex()
             .flex_col()
-            .gap(z(14.))
-            .child(
-                div()
-                    .text_size(z(25.))
-                    .line_height(z(32.))
-                    .font_weight(gpui::FontWeight::BOLD)
-                    .child(message.texts.subject.clone()),
-            )
             .child(
                 div()
                     .flex()
@@ -1136,8 +1147,9 @@ impl EmailView {
             .into_any_element()
     }
 
-    /// A message in the column: the room above it, its date (on the line that joins a thread's
-    /// messages), and its sheet, as high as `lift` (and as big).
+    /// A message in the column: the room above it (the first, the subject: the thread's
+    /// heading), its date (on the line that joins a thread's messages), and its sheet, as high
+    /// as `lift` (and as big).
     fn render_message(
         &self,
         index: usize,
@@ -1152,7 +1164,7 @@ impl EmailView {
         let date_x = width * (1. - scale) / 2. + SHEET_PADDING * scale;
         let first = index == 0;
         let last = index + 1 == self.items();
-        let above = if first { TOP } else { THREAD_GAP };
+        let above = if first { 0. } else { THREAD_GAP };
         // From the first dot down to the last, behind the sheets between them.
         let dot = above + DATELINE_HEIGHT / 2.;
         let line = (self.items() > 1).then(|| {
@@ -1170,19 +1182,31 @@ impl EmailView {
         });
         let dateline = self.render_dateline(index, date_x, theme, cx);
         let sheet = self.render_sheet(index, scale, lift, width, theme, cx);
+        let heading = first.then(|| {
+            div()
+                .pt(px(TOP))
+                .pb(px(HEADING_GAP))
+                .flex()
+                .justify_center()
+                .text_size(px(HEADING_SIZE))
+                .line_height(px(HEADING_LINE_HEIGHT))
+                .font_weight(gpui::FontWeight::BOLD)
+                .child(self.subject.clone())
+        });
         div()
             .flex_none()
             .w_full()
             .flex()
             .justify_center()
             .child(
-                div()
-                    .relative()
-                    .w(px(width))
-                    .pt(px(above))
-                    .children(line)
-                    .child(dateline)
-                    .child(sheet),
+                div().w(px(width)).children(heading).child(
+                    div()
+                        .relative()
+                        .pt(px(above))
+                        .children(line)
+                        .child(dateline)
+                        .child(sheet),
+                ),
             )
             .into_any_element()
     }
@@ -1517,8 +1541,8 @@ impl Render for EmailView {
             .reply
             .as_ref()
             .map(|reply| self.render_reply(reply, layout, &theme, cx));
-        // The buttons start level with the top of the (first) sheet.
-        let sheet_top = TOP + DATELINE_HEIGHT + DATELINE_GAP;
+        // The buttons start level with the top of the (first) sheet, under a subject on one line.
+        let sheet_top = TOP + HEADING_LINE_HEIGHT + HEADING_GAP + DATELINE_HEIGHT + DATELINE_GAP;
         div()
             .id("email-view")
             .key_context("EmailView")

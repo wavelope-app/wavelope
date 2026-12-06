@@ -295,6 +295,8 @@ pub struct TextField {
     muted: Vec<Range<usize>>,
     /// Read-only: hard lines, by index, indented past a bar at their left (quoted text).
     barred: Vec<usize>,
+    /// Read-only: each row in the middle of the field (a heading), wrapped or not.
+    centered: bool,
     /// The text parsed as Markdown, for a Markdown field; kept up to date with every change.
     document: Option<Rc<Document>>,
     language: Language,
@@ -411,6 +413,7 @@ impl TextField {
             spellcheck: false,
             on_toolbar: false,
             read_only: false,
+            centered: false,
             muted: Vec::new(),
             barred: Vec::new(),
             document: None,
@@ -472,6 +475,13 @@ impl TextField {
     /// toolbar's colors. The text takes the color of the element around it.
     pub fn on_toolbar(mut self) -> Self {
         self.on_toolbar = true;
+        self
+    }
+
+    /// Read-only, each row in the middle of the field: a heading. As wide as the room it has
+    /// once it wraps, so every row, the last one too, is centered in it.
+    pub fn centered(mut self) -> Self {
+        self.centered = true;
         self
     }
 
@@ -1900,6 +1910,8 @@ struct HardLine {
     indent: Pixels,
     /// The text after the prefix.
     wrapped: WrappedLine,
+    /// In a centered field, how far right of `indent` each row starts; empty otherwise.
+    shifts: Vec<Pixels>,
 }
 
 /// A heading's `#`s hang in the margin, left of the text. A list item's marker indents the
@@ -1937,6 +1949,42 @@ impl HardLine {
     fn prefix_len(&self) -> usize {
         self.prefix.as_ref().map_or(0, |prefix| prefix.len)
     }
+
+    /// How far right of `indent` the row starts: in a centered field, half the room it leaves.
+    fn shift(&self, row: usize) -> Pixels {
+        self.shifts.get(row).copied().unwrap_or_default()
+    }
+
+    /// How its rows are painted: centered in the width it wrapped to, in a centered field.
+    fn align(&self) -> TextAlign {
+        if self.shifts.is_empty() {
+            TextAlign::Left
+        } else {
+            TextAlign::Center
+        }
+    }
+}
+
+/// Where each row of `wrapped` starts, centered in `room`: half of what's left of it. (As gpui
+/// centers a row when it paints it: from the x of the glyph it wraps at to the next one's.)
+fn centered_shifts(wrapped: &WrappedLine, room: Pixels) -> Vec<Pixels> {
+    let layout = &wrapped.unwrapped_layout;
+    let mut start = px(0.);
+    wrapped
+        .wrap_boundaries()
+        .iter()
+        .map(|boundary| {
+            layout.runs[boundary.run_ix].glyphs[boundary.glyph_ix]
+                .position
+                .x
+        })
+        .chain([layout.width])
+        .map(|end| {
+            let shift = (room - (end - start)) / 2.;
+            start = end;
+            shift
+        })
+        .collect()
 }
 
 impl FieldLayout {
@@ -1988,7 +2036,11 @@ impl FieldLayout {
                 position = point(px(0.), next_row);
             }
         }
-        point(line.indent + position.x, line.y + position.y)
+        let row = (position.y / line_height).round() as usize;
+        point(
+            line.indent + line.shift(row) + position.x,
+            line.y + position.y,
+        )
     }
 
     /// The offset closest to a position, and whether a cursor there belongs at the end of the
@@ -2013,9 +2065,11 @@ impl FieldLayout {
         {
             return line.start + prefix.offset_for_x(position.x);
         }
+        let row = (y / line.line_height).floor() as usize;
+        let x = position.x - line.indent - line.shift(row);
         let index = match line
             .wrapped
-            .closest_index_for_position(point(position.x - line.indent, y), line.line_height)
+            .closest_index_for_position(point(x, y), line.line_height)
         {
             Ok(index) | Err(index) => index,
         };
@@ -2043,9 +2097,14 @@ impl FieldLayout {
                 let left = if row == first_row {
                     start.x
                 } else {
-                    line.indent
+                    line.indent + line.shift(row)
                 };
-                let right = if row == last_row { end.x } else { self.width };
+                // A centered row ends as far from the right as it starts from the left.
+                let right = if row == last_row {
+                    end.x
+                } else {
+                    self.width - line.shift(row)
+                };
                 if right > left {
                     rects.push(Bounds::from_corners(
                         point(left, top),
@@ -2337,6 +2396,10 @@ fn layout_lines(
             .and_then(|lines| lines.into_iter().next())
             .unwrap_or_default();
         let rows = wrapped.wrap_boundaries().len() + 1;
+        let shifts = match wrap_width {
+            Some(room) if field.centered => centered_shifts(&wrapped, room),
+            _ => Vec::new(),
+        };
         lines.push(HardLine {
             start,
             len: text.len(),
@@ -2347,6 +2410,7 @@ fn layout_lines(
             prefix,
             indent,
             wrapped,
+            shifts,
         });
         y += line_height * rows as f32;
         start = end + 1;
@@ -2592,7 +2656,7 @@ impl Element for TextFieldElement {
             for line in &layout.lines {
                 let origin = layout.text_origin + point(line.indent, line.y);
                 line.wrapped
-                    .paint_background(origin, line.line_height, TextAlign::Left, None, window, cx)
+                    .paint_background(origin, line.line_height, line.align(), None, window, cx)
                     .ok();
             }
             for selection in prepaint.selections.drain(..) {
@@ -2638,7 +2702,7 @@ impl Element for TextFieldElement {
                     .paint(
                         origin + point(line.indent, px(0.)),
                         line.line_height,
-                        TextAlign::Left,
+                        line.align(),
                         None,
                         window,
                         cx,
