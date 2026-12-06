@@ -22,9 +22,10 @@ What it's for:
   and how far through it is. After the last one, if any new messages are from new senders, a
   page says how many: Return goes on with them, Escape goes back to the inbox. At the end of
   them all, it's back to the inbox.
-- **Read when you've read it.** A message is marked read once it's been open for 3 seconds:
-  beside its date a green ring fills up, "Marking as read", then it says "Seen". Going on
-  sooner leaves it unread.
+- **Read when you've read it.** A message is marked read once it's been read to its end: 3
+  seconds after the last line of its sheet is on the page. On that line a green ring fills up,
+  "Marking as read"; then it says "Seen", as it does on every message read. Going on sooner, or
+  never getting to the end of a long one, leaves it unread.
 - **Threads.** A reply goes into the thread of the message it answers. A message in a thread shows
   with the others, oldest first, every one in full on a sheet of its own, one under the other. The
   thread's subject (its first message's) is a heading in the middle of the page above them all, and
@@ -141,7 +142,7 @@ script/preview [--keep]           # build Waterway.app and open it on a scratch 
 Until there's a server, a new database is filled with sample mail (`src/sample.rs`): an inbox
 with two messages from new senders, news, spam, sent mail, a draft, the trash and an archive
 going back more than a year. The newest in the archive is a thread of messages longer than the
-page (Sarah's roadmap for 2027, a question about it and her answer).
+page (Sarah's roadmap for 2027, a question about it and her answer, unread).
 
 ## Keyboard
 
@@ -226,7 +227,8 @@ script/vm/e2e     # the app end to end, with a screen recording, in a macOS VM (
 
 `script/e2e/run` launches `Waterway.app` on a throwaway database with the sample mail and drives it
 with real keyboard and mouse events: it moves through the inbox (from section to section, to the
-last and the first), copies a new sender's address, sees a message marked read after 3 seconds,
+last and the first), copies a new sender's address, sees a message marked read after 3 seconds
+(the last line of its sheet saying so),
 finds its date in its sheet's top right corner and switches it between "ago" and in full, selects a word of a message by
 double-clicking it and copies it, approves the sender and undoes it, moves the message to spam (the
 envelope flying to the Spam tab), goes from tab to tab with Tab, powers through the new mail from
@@ -244,7 +246,7 @@ rather than archiving, the × emptying it), deletes a message and puts it back f
 (through the ⋮ menu, by keyboard), moves a sender's mail to News with ⇧N (Escape at the question
 first, then Return) and undoes it, jumps through the archive's dates, opens its thread of long
 messages and moves through it with k and j (a short one a little above the middle of the page, the
-long ones at its top), scrolls the archive until it loads the next page and goes to its very end
+long ones at its top; the long unread answer marked read only once G has gone to its end), scrolls the archive until it loads the next page and goes to its very end
 with G, moves through the ⋮ menu by keyboard, switches to dark mode and back, opens the settings and
 the shortcuts, and quits and relaunches. Each step is checked against the app's log
 (`WATERWAY_DEBUG`) and the database. Screenshots, the log and a recording go to

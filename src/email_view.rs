@@ -18,8 +18,9 @@
 //! keeps it where it is meanwhile, or on its way (`keep_in_place`).
 //!
 //! An unread message is marked read once it's been the current one for a few seconds
-//! (`MARK_READ_AFTER`): beside its date, a ring fills up in green, "Marking as read", and then
-//! it says "Seen". Going elsewhere sooner leaves it unread.
+//! (`MARK_READ_AFTER`), from when the last line of its sheet is on the page (read to its end):
+//! on that line, a ring fills up in green, "Marking as read", and then it says "Seen", as it does
+//! on every message read. Going elsewhere sooner leaves it unread.
 //!
 //! A reply is written at the bottom of the thread (`reply`), on a sheet under the others; while
 //! it has the keyboard, the buttons beside the sheet are its own (`compose::side_buttons`).
@@ -28,7 +29,7 @@
 //! shows the text part only, so nothing remote loads for anyone yet; the notice says what would.)
 
 use std::cell::Cell;
-use std::collections::{HashMap, HashSet};
+use std::collections::HashMap;
 use std::f32::consts::{PI, TAU};
 use std::ops::Range;
 use std::rc::Rc;
@@ -187,10 +188,17 @@ impl Message {
     }
 }
 
-/// The current message, unread, on its way to being marked read.
+/// The current message, unread, on its way to being marked read: from when the last line of its
+/// sheet is on the page, `MARK_READ_AFTER`.
 struct Reading {
     id: i64,
+    /// Since its last line showed; `None` until then.
+    countdown: Option<Countdown>,
+}
+
+struct Countdown {
     started: Instant,
+    /// Marks it read, when it's done.
     _timer: Task<()>,
 }
 
@@ -214,8 +222,6 @@ pub struct EmailView {
     /// these, its sheet stays hidden until the envelope lands.
     landing: Option<Landing>,
     reading: Option<Reading>,
-    /// The messages marked read here, after a while as the current one: their date says "Seen".
-    seen_here: HashSet<i64>,
     /// A reply being written, at the bottom of the thread.
     reply: Option<Entity<ComposeView>>,
     /// The reply has the keyboard (as of the last frame): no message is lifted then, and the
@@ -359,7 +365,6 @@ impl EmailView {
                 scroll: ScrollHandle::new(),
                 landing: None,
                 reading: None,
-                seen_here: HashSet::new(),
                 reply: None,
                 reply_focused: false,
                 lifts: Lifts::at_rest(Some(id)),
@@ -379,7 +384,7 @@ impl EmailView {
             this.show_subject(cx);
             // Further down a thread, the message opened is at the top of the page.
             this.jump_to(current, false);
-            this.start_reading(cx);
+            this.start_reading();
             this
         }))
     }
@@ -465,8 +470,7 @@ impl EmailView {
             .or_else(|| self.position(self.opened))
             .unwrap_or(0);
         self.show_subject(cx);
-        // Marked read meanwhile (M, another window): nothing left to mark. Marked unread again:
-        // no longer "Seen".
+        // Marked read meanwhile (M, another window): nothing left to mark.
         let current = self.current();
         if current.seen
             || self
@@ -476,13 +480,6 @@ impl EmailView {
         {
             self.reading = None;
         }
-        let read: HashSet<i64> = self
-            .messages
-            .iter()
-            .filter(|message| message.email.seen)
-            .map(|message| message.email.id)
-            .collect();
-        self.seen_here.retain(|id| read.contains(id));
         cx.notify();
         true
     }
@@ -671,7 +668,7 @@ impl EmailView {
         if index != self.current {
             self.current = index;
             debug_log(format_args!("showed email {} in its thread", self.id()));
-            self.start_reading(cx);
+            self.start_reading();
         }
         if scroll {
             self.glide_to(Destination::Current, cx);
@@ -743,9 +740,10 @@ impl EmailView {
         }
     }
 
-    /// The current message, if it's unread, is marked read after `MARK_READ_AFTER`, unless
-    /// another becomes the current one first (or the view goes: the timer goes with it).
-    fn start_reading(&mut self, cx: &mut Context<Self>) {
+    /// The current message, if it's unread, is to be marked read: `MARK_READ_AFTER` from when
+    /// the last line of its sheet is on the page (`last_line_shown`), unless another becomes the
+    /// current one first (or the view goes: the timer goes with it).
+    fn start_reading(&mut self) {
         let email = self.current();
         let id = email.id;
         if email.seen || email.is_outgoing() {
@@ -759,28 +757,48 @@ impl EmailView {
         {
             return;
         }
+        self.reading = Some(Reading {
+            id,
+            countdown: None,
+        });
+    }
+
+    /// The last line of the sheet of `id`, to be marked read, is on the page: the countdown
+    /// starts, if it hasn't. It goes on if the line goes out of sight again: it's been read to
+    /// its end.
+    fn last_line_shown(&mut self, id: i64, cx: &mut Context<Self>) {
+        let Some(reading) = self
+            .reading
+            .as_mut()
+            .filter(|reading| reading.id == id && reading.countdown.is_none())
+        else {
+            return;
+        };
         debug_log(format_args!("marking email {id} as read"));
         let timer = cx.spawn(async move |this, cx| {
             cx.background_executor().timer(MARK_READ_AFTER).await;
             this.update(cx, |this, cx| this.finish_reading(id, cx)).ok();
         });
-        self.reading = Some(Reading {
-            id,
+        reading.countdown = Some(Countdown {
             started: Instant::now(),
             _timer: timer,
         });
+        cx.notify();
     }
 
     fn finish_reading(&mut self, id: i64, cx: &mut Context<Self>) {
         if !self
             .reading
             .as_ref()
-            .is_some_and(|reading| reading.id == id)
+            .is_some_and(|reading| reading.id == id && reading.countdown.is_some())
         {
             return;
         }
         self.reading = None;
-        self.seen_here.insert(id);
+        // Read here and now; the store follows (and the reload after it says the same).
+        if let Some(index) = self.position(id) {
+            self.messages[index].email.seen = true;
+        }
         debug_log(format_args!(
             "email {id} seen after {} s",
             MARK_READ_AFTER.as_secs()
@@ -1019,8 +1037,7 @@ impl EmailView {
     }
 
     /// When it came, in the sheet's top right corner: "3 hours ago", or in full. A click
-    /// switches between the two (for every message); the mouse over it shows the other. Before
-    /// it, the message being marked read, or marked here.
+    /// switches between the two (for every message); the mouse over it shows the other.
     fn render_date(&self, index: usize, scale: f32, theme: &Theme, cx: &App) -> AnyElement {
         let z = move |value: f32| px(value * scale);
         let email = &self.messages[index].email;
@@ -1028,8 +1045,9 @@ impl EmailView {
         let received = email.received_at;
         let shown = date_text(received, full_dates(cx));
         let hover = theme.text;
-        let date = div()
+        div()
             .id(("date", id as u64))
+            .flex_none()
             .relative()
             .cursor_pointer()
             .text_size(z(CORNER_SIZE))
@@ -1051,24 +1069,63 @@ impl EmailView {
                 .top_0()
                 .left_0()
                 .size_full(),
-            );
-        div()
-            .flex_none()
-            .flex()
-            .items_center()
-            .gap(z(12.))
-            .children(self.render_reading(id, scale, theme, cx))
-            .child(date)
+            )
             .into_any_element()
     }
 
-    /// Beside the date of the message being marked read: a ring filling up, "Marking as read";
-    /// once it's done, "Seen".
-    fn render_reading(&self, id: i64, scale: f32, theme: &Theme, cx: &App) -> Option<AnyElement> {
+    /// The last line on the sheet of a message that came in: "Seen", with a check, once it's
+    /// read. Before that, as the current message: a ring filling up, "Marking as read", from when
+    /// this line is on the page, all of it (`watch`: the column is where it'll stay, not on its
+    /// way somewhere or laid out hidden), and not under the power-through strip. Unread and not
+    /// the current one, the line is there, empty, so a sheet stays as tall either way.
+    fn render_last_line(
+        &self,
+        index: usize,
+        scale: f32,
+        watch: bool,
+        theme: &Theme,
+        cx: &mut Context<Self>,
+    ) -> Option<AnyElement> {
         let z = move |value: f32| px(value * scale);
+        let email = &self.messages[index].email;
+        if email.is_outgoing() {
+            return None;
+        }
+        let id = email.id;
         let color = theme.success;
-        let note = || {
+        let reading = self.reading.as_ref().filter(|reading| reading.id == id);
+        let content: Option<[AnyElement; 2]> = if let Some(reading) = reading {
+            let progress = match &reading.countdown {
+                Some(countdown) if !cx.reduce_motion() => {
+                    countdown.started.elapsed().as_secs_f32() / MARK_READ_AFTER.as_secs_f32()
+                }
+                _ => 0.,
+            };
+            Some([
+                progress_ring(progress.min(1.), RING_SIZE * scale, color).into_any_element(),
+                "Marking as read".into_any_element(),
+            ])
+        } else if email.seen {
+            Some([
+                icon("icons/check.svg", 14. * scale, color).into_any_element(),
+                "Seen".into_any_element(),
+            ])
+        } else {
+            None
+        };
+        let current = index == self.current;
+        let waiting = watch && reading.is_some_and(|reading| reading.countdown.is_none());
+        let covered = if self.power.is_some() {
+            px(root::POWER_STRIP_HEIGHT)
+        } else {
+            px(0.)
+        };
+        let this = cx.entity().downgrade();
+        Some(
             div()
+                .relative()
+                .mt(z(28.))
+                .h(z(HEADER_LINE_HEIGHT))
                 .flex()
                 .items_center()
                 .gap(z(6.))
@@ -1076,40 +1133,53 @@ impl EmailView {
                 .line_height(z(HEADER_LINE_HEIGHT))
                 .font_weight(gpui::FontWeight::MEDIUM)
                 .text_color(color)
-        };
-        if let Some(reading) = self.reading.as_ref().filter(|reading| reading.id == id) {
-            let progress = if cx.reduce_motion() {
-                0.
-            } else {
-                reading.started.elapsed().as_secs_f32() / MARK_READ_AFTER.as_secs_f32()
-            };
-            return Some(
-                note()
-                    .child(progress_ring(progress.min(1.), RING_SIZE * scale, color))
-                    .child("Marking as read")
-                    .into_any_element(),
-            );
-        }
-        self.seen_here.contains(&id).then(|| {
-            note()
-                .child(icon("icons/check.svg", 14. * scale, color))
-                .child("Seen")
-                .into_any_element()
-        })
+                .children(content.into_iter().flatten())
+                .child(
+                    canvas(
+                        move |bounds, window, cx| {
+                            // Where it is, for the e2e test.
+                            if current {
+                                log_position(format!("last line of email {id}"), bounds.center());
+                            }
+                            // On the page, all of it: read to its end.
+                            let page = window.content_mask().bounds;
+                            if waiting
+                                && bounds.top() >= page.top()
+                                && bounds.bottom() <= page.bottom() - covered
+                            {
+                                cx.defer(move |cx| {
+                                    this.update(cx, |this, cx| this.last_line_shown(id, cx))
+                                        .ok();
+                                });
+                            }
+                        },
+                        |_, _, _, _| {},
+                    )
+                    .absolute()
+                    .top_0()
+                    .left_0()
+                    .size_full(),
+                )
+                .into_any_element(),
+        )
     }
 
-    /// A message's sheet: its header, text and attachments, `scale` times as big, all of it, and
-    /// as high as `lift` (a message on its own is 1). In a thread, a click anywhere on it (its
-    /// text too) makes it the current message.
+    /// A message's sheet: its header, text and attachments, and the last line ("Seen"), `scale`
+    /// times as big, all of it, and as high as `lift` (a message on its own is 1). In a thread, a
+    /// click anywhere on it (its text too) makes it the current message.
     fn render_sheet(
         &self,
         index: usize,
-        scale: f32,
-        lift: f32,
-        width: f32,
+        sheet: SheetStyle,
         theme: &Theme,
         cx: &mut Context<Self>,
     ) -> AnyElement {
+        let SheetStyle {
+            scale,
+            lift,
+            width,
+            watch,
+        } = sheet;
         let z = move |value: f32| px(value * scale);
         let message = &self.messages[index];
         let id = message.email.id;
@@ -1117,6 +1187,7 @@ impl EmailView {
         let remote = render_remote_notice(message, scale, theme);
         let body = render_body(message, scale);
         let attachments = self.render_attachments(index, scale, theme, cx);
+        let last_line = self.render_last_line(index, scale, watch, theme, cx);
         let sheet_bounds = message.sheet_bounds.clone();
         let in_thread = self.messages.len() > 1;
         let landing = self
@@ -1162,6 +1233,7 @@ impl EmailView {
             .children(remote)
             .child(body)
             .children(attachments)
+            .children(last_line)
             .into_any_element()
     }
 
@@ -1172,14 +1244,20 @@ impl EmailView {
         &self,
         index: usize,
         lift: f32,
+        watch: bool,
         layout: Layout,
         theme: &Theme,
         cx: &mut Context<Self>,
     ) -> AnyElement {
-        let scale = scale_for(lift);
         let width = layout.sheet_width;
         let first = index == 0;
-        let sheet = self.render_sheet(index, scale, lift, width, theme, cx);
+        let style = SheetStyle {
+            scale: scale_for(lift),
+            lift,
+            width,
+            watch,
+        };
+        let sheet = self.render_sheet(index, style, theme, cx);
         let heading = first.then(|| {
             div()
                 .pt(px(TOP))
@@ -1459,8 +1537,13 @@ impl Render for EmailView {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let theme = theme(cx).clone();
         let layout = Layout::for_window(window);
-        // The ring beside the date fills up.
-        if self.reading.is_some() && !cx.reduce_motion() {
+        // The ring on the last line fills up.
+        if self
+            .reading
+            .as_ref()
+            .is_some_and(|reading| reading.countdown.is_some())
+            && !cx.reduce_motion()
+        {
             window.request_animation_frame();
         }
         self.reply_focused = self
@@ -1490,10 +1573,13 @@ impl Render for EmailView {
         if self.settle() || self.keep_in_place(&lifts, now) {
             window.request_animation_frame();
         }
+        // Whether a message's last line is on the page counts once the column is where it'll
+        // stay: not laid out hidden, nor on its way to another message.
+        let watch = self.settling == 0 && self.glide.is_none();
         let messages: Vec<AnyElement> = lifts
             .iter()
             .enumerate()
-            .map(|(index, &lift)| self.render_message(index, lift, layout, &theme, cx))
+            .map(|(index, &lift)| self.render_message(index, lift, watch, layout, &theme, cx))
             .collect();
         let reply = self
             .reply
@@ -1542,6 +1628,16 @@ impl Render for EmailView {
             // The buttons, beside the sheet on its right, stay where they are as it scrolls.
             .child(beside_column(layout, sheet_top, actions))
     }
+}
+
+/// How a message's sheet is drawn: `scale` times as big as a message on its own, as high as
+/// `lift`, in a column `width` wide; `watch`, whether its last line being on the page counts.
+#[derive(Clone, Copy)]
+struct SheetStyle {
+    scale: f32,
+    lift: f32,
+    width: f32,
+    watch: bool,
 }
 
 /// How much taller the sheets get in a frame (lifted or settling back) than they were drawn

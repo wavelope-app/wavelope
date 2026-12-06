@@ -80,8 +80,8 @@ phases.
   misspelling: WORD`, `next misspelling: none` (`spelling_walk.rs`); `left a spellchecked field: N
   misspelled` (`text_field.rs`); `downloaded attachment N`, `opened attachment N`
   (`attachments.rs`); `attachment N at X,Y`, `text of email N at X,Y`, `date of email N at X,Y`,
-  `email N in its thread at X,Y`, `power through button at X,Y`, `clear search button at X,Y`
-  (`email_view.rs`, `mail_list.rs`, `root.rs`, where the test clicks, through
+  `email N in its thread at X,Y`, `last line of email N at X,Y`, `power through button at X,Y`,
+  `clear search button at X,Y` (`email_view.rs`, `mail_list.rs`, `root.rs`, where the test clicks, through
   `layout::log_position`); `added sample mail` (`main.rs`).
 - The e2e script relies on the sample mail (`sample.rs`): subjects, senders, which are new and
   unread, how many each mailbox holds (the archive has more than two pages of `PAGE`), and its
@@ -109,8 +109,10 @@ phases.
 - Mail from a sender who isn't approved never loads remote content. Attachments download only
   when opened.
 - A message is marked read only by being the current one in an `EmailView` for
-  `MARK_READ_AFTER` (3 s), in any window, powering through too; opening it doesn't. That isn't
-  an action to undo (`Mail::mark_seen`). Powering through, `m` is `MailAction::MarkRead`, which
+  `MARK_READ_AFTER` (3 s) from when the last line of its sheet is on the page, all of it
+  (`EmailView::last_line_shown`, from the line's canvas as it's drawn), in any window, powering
+  through too; opening it doesn't. `marking email N as read` is logged when that starts. That
+  isn't an action to undo (`Mail::mark_seen`). Powering through, `m` is `MailAction::MarkRead`, which
   never turns a message unread.
 - A thread shows every message in full, each a direct child of the scrolling column (so
   `ScrollHandle::scroll_to_top_of_item` finds it). The buttons and the keys act on the current

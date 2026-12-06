@@ -421,9 +421,10 @@ const SAMPLES: &[Sample] = &[
         remote_images: 0,
         attachments: &[],
     },
+    // Unread, archived as it came: it's marked read only once it's been read to its end.
     Sample {
         mailbox: Mailbox::Archive,
-        seen: true,
+        seen: false,
         from: ("Sarah Miller", "sarah@millerlabs.io"),
         to: ME,
         subject: "Re: Roadmap for 2027",
@@ -761,9 +762,10 @@ mod tests {
         assert_eq!(contract.thread_size, 3);
         assert_eq!(store.thread(to_jana.id).unwrap().len(), 2);
         // Sarah's roadmap, the question about it and her answer, the newest in the archive: the
-        // roadmap and the answer each longer than a page.
+        // roadmap and the answer each longer than a page, the answer unread.
         let answer = &store.emails(Mailbox::Archive, 1).unwrap()[0];
         assert_eq!(answer.subject, "Re: Roadmap for 2027");
+        assert!(!answer.seen);
         let roadmap: Vec<(Mailbox, usize)> = store
             .thread(answer.id)
             .unwrap()
