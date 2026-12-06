@@ -69,9 +69,6 @@ pub struct Theme {
     pub sheet_shadow: Hsla,
     pub text: Hsla,
     pub secondary_text: Hsla,
-    /// A message already read, in a list: its subject, then its preview, sender and date.
-    pub read_text: Hsla,
-    pub read_secondary_text: Hsla,
     pub placeholder: Hsla,
     pub disabled: Hsla,
     pub icon: Hsla,
@@ -131,8 +128,6 @@ impl Theme {
             sheet_shadow: oklch(0.300, 0.050, 255.).hsla().alpha(0.10),
             text: oklch(0.250, 0.020, 255.).into(),
             secondary_text: oklch(0.520, 0.020, 250.).into(),
-            read_text: oklch(0.450, 0.018, 252.).into(),
-            read_secondary_text: oklch(0.620, 0.016, 248.).into(),
             placeholder: oklch(0.700, 0.015, 245.).into(),
             disabled: oklch(0.760, 0.012, 245.).into(),
             icon: oklch(0.560, 0.022, 250.).into(),
@@ -167,8 +162,7 @@ impl Theme {
     }
 
     /// "Warm graphite" (`references/dark.html`): a neutral grey with a trace of warmth in place
-    /// of the blue-grey, the blue left to the frame. A read message's preview is a step lighter
-    /// than there: a list's messages are on sheets now, not on the page, and it keeps 4.5:1 on one.
+    /// of the blue-grey, the blue left to the frame.
     fn dark(mode: ThemeMode) -> Self {
         Self {
             mode,
@@ -178,8 +172,6 @@ impl Theme {
             sheet_shadow: oklch(0., 0., 0.).hsla().alpha(0.45),
             text: oklch(0.880, 0.010, 85.).into(),
             secondary_text: oklch(0.705, 0.011, 75.).into(),
-            read_text: oklch(0.765, 0.009, 80.).into(),
-            read_secondary_text: oklch(0.635, 0.010, 75.).into(),
             placeholder: oklch(0.530, 0.009, 75.).into(),
             disabled: oklch(0.460, 0.008, 75.).into(),
             icon: oklch(0.680, 0.010, 75.).into(),

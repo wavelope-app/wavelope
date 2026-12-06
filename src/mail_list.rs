@@ -561,14 +561,8 @@ impl MailList {
             .join(" ");
         let new_sender = !email.sender_approved && !outgoing;
         let searching = matches!(self.mode, ListMode::Search(_));
-        let unread = !email.seen && !outgoing;
-        // Mail already read is dimmer. What you sent or are writing has nothing to read.
-        let read = email.seen && !outgoing;
-        let (subject_color, preview_color) = if read {
-            (theme.read_text, theme.read_secondary_text)
-        } else {
-            (theme.text, theme.secondary_text)
-        };
+        // Read or not, every sheet's text is alike, bold and in full color: easier to read.
+        let (subject_color, preview_color) = (theme.text, theme.secondary_text);
         // An envelope flying back to it: hidden until it lands.
         let landing = self.landing.get() == Some(id);
         let (width, height) = (self.column_width, SHEET_HEIGHT);
@@ -587,11 +581,7 @@ impl MailList {
                     .text_size(z(SUBJECT_SIZE))
                     .line_height(z(SUBJECT_LINE_HEIGHT))
                     .text_color(subject_color)
-                    .font_weight(if unread {
-                        gpui::FontWeight::BOLD
-                    } else {
-                        gpui::FontWeight::MEDIUM
-                    })
+                    .font_weight(gpui::FontWeight::BOLD)
                     .child(subject),
             )
             .child(
