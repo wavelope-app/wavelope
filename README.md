@@ -100,6 +100,8 @@ What it's for:
   new message, a reply at the bottom of its thread; powering through on a strip of yellow
   glass, the mouse selecting in lists, Sent after sending, ⌘S through the misspellings, a
   thread's current message bigger than the others): done, on the branch `phase-2.5`.
+- **Phase 2.6** (a thread's page glides from message to message; the others a touch smaller):
+  done, on the branch `phase-2.6`.
 - **Phase 3** (HTML email, in light and dark): next. Then **Phase 4** (contacts) and **Phase 5**
   (JMAP sync with Fastmail; changes made while offline are already queued in
   `pending_changes`).

@@ -83,6 +83,29 @@ Newest first within each section. See TASK.md for the brief.
 
 ## Done
 
+### 2026-12-06: Phase 2.6
+
+On the branch `phase-2.6`, a commit for each feature.
+
+- Threads: j, k, g and G glide the page to the message (or the end, G on the last) instead
+  of jumping (`glide::Glide`). It's the distance still to go that eases out (`flight::ease_out`),
+  not a fixed end: the end moves as the current message grows and the one before shrinks, and
+  the glide follows it. The time grows with the distance, 200 ms plus 0.1 ms a pixel, at most
+  400 ms (longer than the lift's 180 ms, so the sizes settle first).
+  - `keep_in_place` works out each frame how much the sheets above the current message grow,
+    and all of them: gliding, the end is the item's top from the column drawn last
+    (`ScrollHandle::bounds_for_item`, which is from before scrolling) less how much the sheets
+    above it grow this frame, within the end of the column (`max_offset` plus all of the
+    growth); otherwise the column scrolls by the growth above, as before.
+  - Scrolling by hand (`on_scroll`), Space, a click on a sheet or the reply having the keyboard
+    stop it where it is. With Reduce Motion, or before the column's been drawn, it jumps
+    (`jump_to`, the old `scroll_to`). Another j on the way starts from where it got to.
+  - The e2e test presses j from the top of the power-through thread and checks the reply was
+    drawn at least twice more than 40 px below where it ended up (`glided`).
+- Threads: the messages but the current one are 0.98 of its size (`SMALLER`, was 0.96).
+- The mouse moving over a list's message still selects it and lifts it: Phase 2.6's first
+  draft took it out, and the operator took that item back after seeing it gone.
+
 ### 2026-12-06: Phase 2.5
 
 On the branch `phase-2.5`, a commit for each feature.
