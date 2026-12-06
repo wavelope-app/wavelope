@@ -47,6 +47,8 @@ actions!(
         LastEmail,
         ScrollDown,
         ScrollUp,
+        HalfPageDown,
+        HalfPageUp,
         GoBack,
         NewMessage,
         Find,
@@ -148,6 +150,9 @@ pub fn bind_keys(cx: &mut App) {
         KeyBinding::new("shift-space", ScrollUp, reading),
         KeyBinding::new("down", ScrollDown, reading),
         KeyBinding::new("up", ScrollUp, reading),
+        // Half a page, gliding there, as Neovim does with smooth scrolling.
+        KeyBinding::new("ctrl-d", HalfPageDown, reading),
+        KeyBinding::new("ctrl-u", HalfPageUp, reading),
         KeyBinding::new("cmd-[", GoBack, any),
         // ⌘Z outside a text field undoes the last thing done to a message. In a field the
         // field's own binding runs, and undoes typing.

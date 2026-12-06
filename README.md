@@ -168,6 +168,7 @@ page (Sarah's roadmap for 2027, a question about it and her answer, unread).
 | `h` / `l` | The previous, next section of a list (the inbox's, the archive's dates); while reading: the previous, next thread (powering through: back, on) |
 | `g` / `G` | The first, last message of a list or a thread |
 | Space / `⇧Space` | Scroll a message |
+| `⌃D` / `⌃U` | Half a page down, up, gliding there (as Neovim with smooth scrolling); again on the way, it adds up |
 | Escape, `⌘[` | Back to the list; stop powering through; close the search |
 | `1`…`7` / `⌘1`…`⌘7` | Inbox, Sent, News, Archive, Spam, Drafts, Trash (the number row by position, so on Slovak too) |
 | `Tab` / `⇧Tab` | The next, previous tab, Drafts and Trash included, around |
@@ -253,12 +254,12 @@ rather than archiving, the × emptying it), deletes a message and puts it back f
 (through the ⋮ menu, by keyboard), moves a sender's mail to News with ⇧N (Escape at the question
 first, then Return) and undoes it, jumps through the archive's dates, opens its thread of long
 messages and moves through it with k and j (a short one a little above the middle of the page, the
-long ones at its top; the long unread answer marked read only once G has gone to its end; in the
-archive's list, m folding its corner back down and up again), scrolls the archive until it loads the
-next page and goes to its very end with G, moves through the ⋮ menu by keyboard, switches to dark
-mode and back, opens the settings and the shortcuts, and quits and relaunches. Each step is checked
-against the app's log (`WATERWAY_DEBUG`) and the database. Screenshots, the log and a recording go
-to `target/e2e/<timestamp>/`.
+long ones at its top; the long unread answer marked read only once G has gone to its end; ⌃U and ⌃D
+gliding half a page up and back down; in the archive's list, m folding its corner back down and up
+again), scrolls the archive until it loads the next page and goes to its very end with G, moves
+through the ⋮ menu by keyboard, switches to dark mode and back, opens the settings and the
+shortcuts, and quits and relaunches. Each step is checked against the app's log (`WATERWAY_DEBUG`)
+and the database. Screenshots, the log and a recording go to `target/e2e/<timestamp>/`.
 
 ## Testing in a macOS VM
 

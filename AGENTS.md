@@ -75,15 +75,16 @@ phases.
   `cancelled moving sender A to news` (`root.rs`, `email_window.rs`); `showed dates in full`,
   `showed dates as time ago`, `showed thread of email N: K messages`, `showed email N in its thread`
   (the current message of a thread changed), `marking email N as read`, `email N seen after 3 s`,
-  `replying at the bottom of the thread of email N` (`email_view.rs`); `opened email N in a new
-  window`, `closed the window of email N` (`email_window.rs`); `opened compose (KIND)`, `closed
-  compose`, `compose language: CODE`, `saved draft N`, `discarded draft N`, `sent email N`
-  (`compose.rs`); `next misspelling: WORD`, `next misspelling: none` (`spelling_walk.rs`); `left a
-  spellchecked field: N misspelled` (`text_field.rs`); `downloaded attachment N`, `opened attachment
-  N` (`attachments.rs`); `attachment N at X,Y`, `text of email N at X,Y`, `date of email N at X,Y`,
-  `email N in its thread at X,Y`, `countdown of email N at X,Y`, `power through button at X,Y`,
-  `clear search button at X,Y` (`email_view.rs`, `mail_list.rs`, `root.rs`, where the test clicks,
-  through `layout::log_position`); `added sample mail` (`main.rs`).
+  `replying at the bottom of the thread of email N`, `scrolled half a page down`, `scrolled half a
+  page up` (`email_view.rs`); `opened email N in a new window`, `closed the window of email N`
+  (`email_window.rs`); `opened compose (KIND)`, `closed compose`, `compose language: CODE`, `saved
+  draft N`, `discarded draft N`, `sent email N` (`compose.rs`); `next misspelling: WORD`, `next
+  misspelling: none` (`spelling_walk.rs`); `left a spellchecked field: N misspelled`
+  (`text_field.rs`); `downloaded attachment N`, `opened attachment N` (`attachments.rs`);
+  `attachment N at X,Y`, `text of email N at X,Y`, `date of email N at X,Y`, `email N in its thread
+  at X,Y`, `countdown of email N at X,Y`, `power through button at X,Y`, `clear search button at
+  X,Y` (`email_view.rs`, `mail_list.rs`, `root.rs`, where the test clicks, through
+  `layout::log_position`); `added sample mail` (`main.rs`).
 - The e2e script relies on the sample mail (`sample.rs`): subjects, senders, which are new and
   unread, how many each mailbox holds (the archive has more than two pages of `PAGE`), and its
   threads (the contract follows the proposal and the reply to it). Change them together.

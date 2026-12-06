@@ -76,6 +76,20 @@ glided() {
 sheet_y() { grep -o "email $1 in its thread at [0-9]*,[0-9]*" "$log" | tail -1 | grep -o '[0-9]*$'; }
 sheet_lower_than() { local y; y=$(sheet_y "$1"); [[ -n "$y" ]] && ((y > $2)) || { echo "    at y=$y"; return 1; }; }
 sheet_higher_than() { local y; y=$(sheet_y "$1"); [[ -n "$y" ]] && ((y < $2)) || { echo "    at y=$y"; return 1; }; }
+# sheet_at <id>: where a message of a thread was drawn last (the top margin of its sheet), y in
+# the window, negative above it.
+sheet_at() {
+  grep -oE "email $1 in its thread at -?[0-9]+,-?[0-9]+" "$log" | tail -1 | grep -oE -- '-?[0-9]+$'
+}
+# moved_smoothly <id>: since the mark, a message of the thread was drawn in two frames or more well
+# away from where it ended up, up or down: on its way there, not there at once.
+moved_smoothly() {
+  local ys
+  ys=$(tail -n "+$log_start" "$log" | grep -oE "email $1 in its thread at -?[0-9]+,-?[0-9]+" |
+    grep -oE -- '-?[0-9]+$')
+  [[ -n "$ys" ]] &&
+    (($(awk -v end="$(tail -1 <<<"$ys")" '$1 > end + 40 || $1 < end - 40' <<<"$ys" | wc -l) >= 2))
+}
 # at <what>: where the app last logged it was drawn, "x,y" in the window ("date of email 3").
 at() { grep -o "$1 at [0-9]*,[0-9]*" "$log" | tail -1 | grep -o '[0-9]*,[0-9]*$'; }
 # in_top_right <id>: the message's date is in its sheet's top right corner: above the first line
@@ -104,7 +118,7 @@ KEY_A=0 KEY_S=1 KEY_C=8 KEY_Z=6 KEY_Y=16 KEY_R=15 KEY_O=31 KEY_P=35 KEY_J=38 KEY
 KEY_M=46 KEY_N=45 KEY_F=3 KEY_W=13 KEY_Q=12 KEY_L=37 KEY_COMMA=43 KEY_SLASH=44
 KEY_G=5 KEY_0=29 KEY_D=2 KEY_1=18 KEY_2=19 KEY_3=20 KEY_4=21 KEY_5=23 KEY_6=22 KEY_7=26 KEY_TAB=48 KEY_RETURN=36 KEY_ESCAPE=53 KEY_DOWN=125 KEY_SPACE=49
 KEY_BACKSPACE=51 # for ⇧⌘⌫
-KEY_I=34
+KEY_I=34 KEY_U=32
 
 # Window-relative points to screen points.
 point() { echo "$((WX + $1)),$((WY + $2))"; }
@@ -825,6 +839,26 @@ check "its countdown was low on the page, in its sheet's bottom right corner" \
   bash -c "((${countdown#*,} > $((WH / 2)) && ${countdown#*,} < $WH && ${countdown%,*} > $((WW / 2))))"
 sleep 0.5
 shot 14d-thread-end-seen
+
+step "⌃U and ⌃D glide half a page up and down, as Neovim does with smooth scrolling"
+before=$(sheet_at "$answer")
+log_mark
+key $KEY_U ctrl
+check "⌃U: half a page up" wait_for 3 log_since "scrolled half a page up"
+sleep 0.6
+check "gliding there, not jumping" moved_smoothly "$answer"
+after=$(sheet_at "$answer")
+check "by half the page" \
+  bash -c "((${after:-0} - ${before:-0} > $((WH / 4)) && ${after:-0} - ${before:-0} < $((WH * 3 / 4))))"
+shot 14e-half-page-up
+log_mark
+key $KEY_D ctrl
+check "⌃D: half a page down" wait_for 3 log_since "scrolled half a page down"
+sleep 0.6
+check "gliding there too" moved_smoothly "$answer"
+check "back to the end, where it was" equals "$(sheet_at "$answer")" "$before"
+check "the answer is still the current message" \
+  bash -c "! (tail -n +$log_start '$log' | grep -q 'in its thread$')"
 key $KEY_ESCAPE
 check "Escape goes back" wait_for 3 log_since "showed list"
 check "to the answer, selected" equals "$(selected)" "$answer"
@@ -833,7 +867,7 @@ key $KEY_M
 check "m marks it unread again" wait_for 3 log_since "marked email $answer unread"
 check "and its corner folds back down" wait_for 3 log_since "folded the corner of email $answer"
 sleep 0.2
-shot 14e-archive-corner-folding
+shot 14f-archive-corner-folding
 sleep 0.6
 log_mark
 key $KEY_M

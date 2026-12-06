@@ -57,8 +57,9 @@ use crate::fold::{self, Folding};
 use crate::format;
 use crate::glide::Glide;
 use crate::keys::{
-    ApproveSender, Archive, Delete, FirstEmail, Forward, LastEmail, NextEmail, OpenInNewWindow,
-    PreviousEmail, Reply, ReplyAll, ScrollDown, ScrollUp, ToggleNews, ToggleRead, ToggleSpam,
+    ApproveSender, Archive, Delete, FirstEmail, Forward, HalfPageDown, HalfPageUp, LastEmail,
+    NextEmail, OpenInNewWindow, PreviousEmail, Reply, ReplyAll, ScrollDown, ScrollUp, ToggleNews,
+    ToggleRead, ToggleSpam,
 };
 use crate::layout::{Layout, beside_column, log_position};
 use crate::lift::Lifts;
@@ -604,6 +605,7 @@ impl EmailView {
         let end = (self.scroll.max_offset().y + growth.all).max(px(0.));
         let target = match destination {
             Destination::End => -end,
+            Destination::Offset(offset) => offset,
             Destination::Current if self.current == 0 => px(0.),
             Destination::Current => {
                 let item = self.scroll.bounds_for_item(self.current)?;
@@ -700,9 +702,15 @@ impl EmailView {
                     destination,
                 ));
             }
-            _ => {
+            target => {
                 self.glide = None;
-                self.jump_to(self.current, destination == Destination::End);
+                match (destination, target) {
+                    (Destination::Offset(_), Some(target)) => {
+                        let x = self.scroll.offset().x;
+                        self.scroll.set_offset(point(x, target));
+                    }
+                    _ => self.jump_to(self.current, destination == Destination::End),
+                }
             }
         }
     }
@@ -840,6 +848,39 @@ impl EmailView {
 
     fn scroll_up(&mut self, _: &ScrollUp, _: &mut Window, cx: &mut Context<Self>) {
         self.scroll_by(-1., cx);
+    }
+
+    /// ⌃D and ⌃U: half a page down (`halves` 1) or up (-1), the column gliding there, as Neovim
+    /// does with smooth scrolling. Again on the way, it goes on from where it was going, so a
+    /// few in a row add up. The current message stays the current one.
+    fn scroll_half_pages(&mut self, halves: f32, cx: &mut Context<Self>) {
+        // Powering through, the strip along the bottom of the window covers some of the page.
+        let covered = if self.power.is_some() {
+            px(root::POWER_STRIP_HEIGHT)
+        } else {
+            px(0.)
+        };
+        let half = (self.scroll.bounds().size.height - covered) / 2.;
+        let from = match self.glide {
+            Some((_, Destination::Offset(target))) => target,
+            _ => self.scroll.offset().y,
+        };
+        let max = self.scroll.max_offset().y.max(px(0.));
+        let target = (from - half * halves).clamp(-max, px(0.));
+        debug_log(format_args!(
+            "scrolled half a page {}",
+            if halves > 0. { "down" } else { "up" }
+        ));
+        self.glide_to(Destination::Offset(target), cx);
+        cx.notify();
+    }
+
+    fn half_page_down(&mut self, _: &HalfPageDown, _: &mut Window, cx: &mut Context<Self>) {
+        self.scroll_half_pages(1., cx);
+    }
+
+    fn half_page_up(&mut self, _: &HalfPageUp, _: &mut Window, cx: &mut Context<Self>) {
+        self.scroll_half_pages(-1., cx);
     }
 
     fn open_attachment(&mut self, index: usize, attachment: Attachment, cx: &mut Context<Self>) {
@@ -1608,6 +1649,8 @@ impl Render for EmailView {
             .track_focus(&self.focus_handle)
             .on_action(cx.listener(Self::scroll_down))
             .on_action(cx.listener(Self::scroll_up))
+            .on_action(cx.listener(Self::half_page_down))
+            .on_action(cx.listener(Self::half_page_up))
             .on_action(cx.listener(Self::next_email))
             .on_action(cx.listener(Self::previous_email))
             .on_action(cx.listener(Self::first_email))
@@ -1692,6 +1735,8 @@ enum Destination {
     Current,
     /// The end of the thread (G on the last message).
     End,
+    /// The column's offset (⌃D and ⌃U, half a page down or up).
+    Offset(Pixels),
 }
 
 /// How big a message in a thread is, lifted as high as `lift` (0 to 1): the current one as big
