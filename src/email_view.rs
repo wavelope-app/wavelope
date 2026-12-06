@@ -91,8 +91,8 @@ const HEADER_LINE_HEIGHT: f32 = 24.;
 pub const CORNER_SIZE: f32 = 14.;
 /// An unread message's folded corner, along each edge (a list's is a little smaller).
 const FOLD: f32 = 24.;
-/// Between a thread's sheets.
-const GAP: f32 = 24.;
+/// Between a thread's sheets: close, as a conversation.
+const GAP: f32 = 16.;
 /// Opened further down a thread, how many frames the column may stay hidden waiting to be laid
 /// out, before the message opened is put a little above the middle of the page (one, normally).
 const SETTLE_FRAMES: u8 = 4;
