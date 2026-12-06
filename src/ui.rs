@@ -348,8 +348,41 @@ pub fn side_button(
     labels: bool,
     theme: &Theme,
 ) -> Stateful<Div> {
+    let button = keyed_button(id, key, theme);
+    if labels {
+        button
+            .w_full()
+            .gap(px(10.))
+            .px(px(5.))
+            .text_size(px(15.))
+            .child(div().flex_1().min_w_0().truncate().child(label))
+    } else {
+        button.w(px(38.)).justify_center()
+    }
+}
+
+/// A side button in a line of its own (beside a heading): its key, then its label, as wide as
+/// they are.
+pub fn inline_side_button(
+    id: &'static str,
+    label: &'static str,
+    key: &'static str,
+    theme: &Theme,
+) -> Stateful<Div> {
+    keyed_button(id, key, theme)
+        .flex_none()
+        .gap(px(10.))
+        .pl(px(5.))
+        .pr(px(12.))
+        .text_size(px(15.))
+        .font_weight(gpui::FontWeight::NORMAL)
+        .child(label)
+}
+
+/// What a side button is: led by its key, lit under the mouse.
+fn keyed_button(id: &'static str, key: &'static str, theme: &Theme) -> Stateful<Div> {
     let hover = theme.hover;
-    let button = div()
+    div()
         .id(id)
         .h(px(34.))
         .flex()
@@ -367,17 +400,7 @@ pub fn side_button(
                 .flex()
                 .justify_center()
                 .child(side_key(key, theme)),
-        );
-    if labels {
-        button
-            .w_full()
-            .gap(px(10.))
-            .px(px(5.))
-            .text_size(px(15.))
-            .child(div().flex_1().min_w_0().truncate().child(label))
-    } else {
-        button.w(px(38.)).justify_center()
-    }
+        )
 }
 
 /// The column the keys of the buttons beside a sheet are in.

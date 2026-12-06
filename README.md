@@ -17,13 +17,13 @@ What it's for:
 - **Inbox zero by archiving.** The inbox has two sections: "New", and "Seen", where an approved
   sender's message goes once it's read, newest first. Only archiving (or moving it elsewhere) takes
   it out of the inbox. What you need to get back to can stay.
-- **Power through.** `p` (or the button beside the inbox) goes through what's in "New": it opens the
-  oldest new message from an approved sender in full. Marking it read (`m`), archiving it (`a`) or
-  moving it to spam (`s`) goes on to the next; `l` goes on to the next thread without it, `h` back;
-  `⌘Z` undoes the last one and brings it back. A strip of yellow glass along the bottom of the
-  window says so, and how far through it is. After the last one, if any new messages are from new
-  senders, a page says how many: Return goes on with them, Escape goes back to the inbox. At the end
-  of them all, it's back to the inbox.
+- **Power through.** `p` (or the button on the right of the "New" heading) goes through what's under
+  it: it opens the oldest new message from an approved sender in full. Marking it read (`m`),
+  archiving it (`a`) or moving it to spam (`s`) goes on to the next; `l` goes on to the next thread
+  without it, `h` back; `⌘Z` undoes the last one and brings it back. A strip of yellow glass along
+  the bottom of the window says so, and how far through it is. After the last one, if any new
+  messages are from new senders, a page says how many: Return goes on with them, Escape goes back to
+  the inbox. At the end of them all, it's back to the inbox.
 - **Read when you've read it.** A message is marked read once it's been read to its end: 3 seconds
   after the bottom of its sheet is on the page. In its bottom right corner a green ring fills up,
   "Marking as read"; then it's gone, and the folded corner unfolds. Going on sooner, or never
@@ -240,8 +240,8 @@ sees a message marked read after 3 seconds (counting down in its sheet's bottom 
 folded corner unfolding), finds its date in its sheet's top right corner and switches it between
 "ago" and in full, selects a word of a message by double-clicking it and copies it, approves the
 sender and undoes it, moves the message to spam (the envelope flying to the Spam tab), goes from tab
-to tab with Tab, powers through the new mail from the button beside the inbox (a message in its
-thread, moving through it with j, k, g and G, marking read, archiving, undoing with the envelope
+to tab with Tab, powers through the new mail from the button beside the "New" heading (a message in
+its thread, moving through it with j, k, g and G, marking read, archiving, undoing with the envelope
 flying back, going on to the next thread and back), downloads and opens an attachment, replies in
 Slovak at the bottom of the thread (the language, keyboard and signature following the `.sk`
 address, the keyboard back to U.S. after) and sees the reply fly to Sent and join the thread, goes

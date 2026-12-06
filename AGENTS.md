@@ -156,8 +156,9 @@ phases.
   (`Store::join_thread`); a message on its own has none. A thread shows everything in it but
   drafts and the trash (`Store::thread`). Which thread a message is in isn't a pending change:
   the server works it out from the headers.
-- Lists and a message share a column (`layout::Layout`), with the buttons beside it on its
-  right (`layout::beside_column`): a message's, and the inbox's Power through.
+- Lists and a message share a column (`layout::Layout`), with a message's buttons beside it on
+  its right (`layout::beside_column`). The inbox's Power through is on the right of its "New"
+  heading (`ui::inline_side_button`).
 - Schema: `SCHEMA` is version 1 and runs only on a new database. A later change is a step at
   the end of `MIGRATIONS`, with a test that upgrades a database from the version before; never
   edit `SCHEMA` (its comments included) or a step that has shipped. A database newer than the

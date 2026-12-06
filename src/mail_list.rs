@@ -7,10 +7,11 @@
 //! as the selection moves. An unread message's sheet has its corner folded down (`fold.rs`). A
 //! message in a thread shows how many it has on a little stack of two cards.
 //!
-//! The inbox is the home page: everything in it, read or not, under two headings. "Unread": from
-//! approved senders first, then from senders not approved yet (each marked "New sender"). "Seen":
-//! what's been read, newest first. Archiving takes a message out. At inbox zero, the latest news
-//! shows instead. While there's something new, a button beside the list powers through it.
+//! The inbox is the home page: everything in it, read or not, under two headings. "New": what's
+//! unread from approved senders first, then everything from senders not approved yet (each marked
+//! "New sender"), read or not. "Seen": the approved senders' read mail, newest first. Archiving
+//! takes a message out. At inbox zero, the latest news shows instead. Power through, on the right
+//! of the "New" heading, goes through what's under it.
 //!
 //! The other mailboxes load a page at a time as they scroll, under headings by date: Today,
 //! Yesterday, Last week, October 2025.
@@ -35,7 +36,7 @@ use crate::layout::{self, Layout};
 use crate::lift::Lifts;
 use crate::store::{EmailSummary, Mailbox, Store};
 use crate::theme::{self, Theme, theme};
-use crate::ui::{self, Tooltip, icon};
+use crate::ui::{self, icon};
 
 actions!(
     mail_list,
@@ -72,6 +73,8 @@ pub const COLUMN_WIDTH: f32 = layout::SHEET_WIDTH;
 const HEADING_SIZE: f32 = 26.;
 const HEADING_GAP: f32 = 26.;
 const HEADING_BOTTOM: f32 = 12.;
+/// Between a heading and what's beside it.
+const HEADING_BESIDE_GAP: f32 = 20.;
 /// A message's subject and the start of its text.
 const SUBJECT_SIZE: f32 = 19.;
 const SUBJECT_LINE_HEIGHT: f32 = 27.;
@@ -490,7 +493,13 @@ impl MailList {
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let content = match &self.rows[index] {
-            Row::Heading(title) => render_heading(index, title.clone(), cx),
+            Row::Heading(title) => {
+                // Power through goes through what's new: its button is beside the heading.
+                let inbox = self.mode == ListMode::Mailbox(Mailbox::Inbox);
+                let power_through = (inbox && title.as_ref() == NEW && self.anything_new)
+                    .then(|| self.render_power_through(cx));
+                render_heading(index, title.clone(), power_through, cx)
+            }
             Row::Email(email) => self.render_email(*email, window, cx),
             Row::Empty { headline, detail } => render_empty(headline.clone(), detail.clone(), cx),
             Row::More => {
@@ -513,19 +522,12 @@ impl MailList {
             .into_any_element()
     }
 
-    /// Power through, beside the inbox on its right (where a message's buttons are), while
-    /// there's something new.
-    fn render_power_through(&self, layout: Layout, cx: &mut Context<Self>) -> Option<AnyElement> {
-        if self.mode != ListMode::Mailbox(Mailbox::Inbox) || !self.anything_new {
-            return None;
-        }
+    /// Power through, on the right of the inbox's "New" heading: what it goes through.
+    fn render_power_through(&self, cx: &mut Context<Self>) -> AnyElement {
         let theme = theme(cx);
-        let button = ui::side_button("power-through", "Power through", "P", layout.labels, theme)
+        ui::inline_side_button("power-through", "Power through", "P", theme)
             .relative()
             .on_click(cx.listener(|_, _: &ClickEvent, _, cx| cx.emit(MailListEvent::PowerThrough)))
-            .when(!layout.labels, |this| {
-                this.tooltip(|_, cx| Tooltip::view("Power through", Some("P"), cx))
-            })
             // Where it is, for the e2e test to click.
             .child(
                 canvas(
@@ -538,12 +540,8 @@ impl MailList {
                 .top_0()
                 .left_0()
                 .size_full(),
-            );
-        Some(layout::beside_column(
-            layout,
-            ui::PAGE_TOP,
-            button.into_any_element(),
-        ))
+            )
+            .into_any_element()
     }
 
     /// A message's sheet, at the top of its row, which is as tall as the sheet lying flat:
@@ -829,17 +827,30 @@ fn render_empty(headline: SharedString, detail: SharedString, cx: &App) -> AnyEl
 
 /// A section's heading: the inbox's "Unread", a date. Big enough not to need a line, a little
 /// gray; it starts where the text on the sheets does.
-fn render_heading(index: usize, title: SharedString, cx: &App) -> AnyElement {
+/// A section's heading, and what's `beside` it on its right (the inbox's Power through).
+fn render_heading(
+    index: usize,
+    title: SharedString,
+    beside: Option<AnyElement>,
+    cx: &App,
+) -> AnyElement {
     let theme = theme(cx);
     div()
         .pt(px(if index == 0 { 0. } else { HEADING_GAP }))
         .pb(px(HEADING_BOTTOM))
         .px(px(SHEET_PADDING_X))
-        .text_size(px(HEADING_SIZE))
-        .line_height(px(34.))
-        .font_weight(gpui::FontWeight::BOLD)
-        .text_color(theme.heading)
-        .child(title)
+        .flex()
+        .items_center()
+        .gap(px(HEADING_BESIDE_GAP))
+        .child(
+            div()
+                .text_size(px(HEADING_SIZE))
+                .line_height(px(34.))
+                .font_weight(gpui::FontWeight::BOLD)
+                .text_color(theme.heading)
+                .child(title),
+        )
+        .children(beside)
         .into_any_element()
 }
 
@@ -1038,7 +1049,6 @@ impl Render for MailList {
         let layout = Layout::for_window(window);
         self.column_width = layout.sheet_width;
         self.update_lift(window, cx);
-        let power_through = self.render_power_through(layout, cx);
         div()
             .key_context("MailList")
             .track_focus(&self.focus_handle)
@@ -1067,7 +1077,6 @@ impl Render for MailList {
                 .pt(px(ui::PAGE_TOP))
                 .pb(px(48.)),
             )
-            .children(power_through)
     }
 }
 

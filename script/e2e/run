@@ -320,7 +320,7 @@ shot 04b-spam-by-tab
 key $KEY_1
 check "1 back to the inbox" wait_for 3 log_since "showed tab inbox"
 
-step "Power through, from the button beside the inbox: the approved senders' new mail, oldest first"
+step "Power through, from the button beside the New heading: the approved senders' new mail, oldest first"
 contract=$(id_of "Contract for the redesign")
 partnership=$(id_of "Partnership opportunity")
 invoice=$(id_of "Faktúra 2026/11")
@@ -329,8 +329,10 @@ q4=$(id_of "Q4 numbers")
 build=$(id_of "[waterway] Build failed on main")
 proposal=$(id_of "Proposal: website redesign")
 proposal_reply=$(id_of "Re: Proposal: website redesign")
-check "the button is beside the list" wait_for 3 log_has "power through button at "
+check "the button is on the page" wait_for 3 log_has "power through button at "
 position=$(grep -o "power through button at [0-9]*,[0-9]*" "$log" | tail -1 | grep -o '[0-9]*,[0-9]*$')
+check "on the right of the New heading, at the top of the list, on its left" \
+  bash -c "((${position#*,} < 200 && ${position%,*} < $((WW / 2))))"
 log_mark
 click "${position%,*}" "${position#*,}"
 check "a click starts with the oldest, from an approved sender" \
