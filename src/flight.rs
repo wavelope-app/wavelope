@@ -142,7 +142,8 @@ pub fn frame(from: Bounds<Pixels>, to: Point<Pixels>, t: f32) -> Option<Frame> {
             bounds: centered(cx, cy, w, lerp(h, folded_h, p)),
             letter: 1.,
             opacity: 1.,
-            radius: lerp(10., 8., p),
+            // From a sheet's square corners to the envelope's rounded ones.
+            radius: lerp(0., 8., p),
             spam: 0.,
         });
     }
@@ -229,7 +230,7 @@ pub(crate) fn ease_in_out(p: f32) -> f32 {
     }
 }
 
-fn ease_out(p: f32) -> f32 {
+pub(crate) fn ease_out(p: f32) -> f32 {
     1. - (1. - p.clamp(0., 1.)).powi(3)
 }
 

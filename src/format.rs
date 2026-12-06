@@ -4,21 +4,6 @@ use chrono::{DateTime, Datelike, Days, Local, Utc};
 
 use crate::store::Email;
 
-/// A list row's time: `14:05` today, `Yesterday`, `3 Dec` this year, `3 Dec 2025` before.
-pub fn list_time(time: DateTime<Utc>, now: DateTime<Local>) -> String {
-    let local = time.with_timezone(&Local);
-    let (day, today) = (local.date_naive(), now.date_naive());
-    if day == today {
-        local.format("%H:%M").to_string()
-    } else if Some(day) == today.pred_opt() {
-        "Yesterday".into()
-    } else if day.year() == today.year() {
-        local.format("%-d %b").to_string()
-    } else {
-        local.format("%-d %b %Y").to_string()
-    }
-}
-
 /// The heading a message falls under in the archive, by its date: `Today`, `Yesterday`,
 /// `This week`, `Last week` (weeks start on Monday), `Earlier this month`, then a month: `November`
 /// this year, `October 2025` before.
@@ -148,21 +133,6 @@ pub fn forward_body(email: &Email) -> String {
 mod tests {
     use super::*;
     use chrono::TimeZone;
-
-    #[test]
-    fn list_times_relative_to_now() {
-        let now = Local.with_ymd_and_hms(2026, 12, 5, 15, 0, 0).unwrap();
-        let at = |y, m, d, h| {
-            Local
-                .with_ymd_and_hms(y, m, d, h, 4, 0)
-                .unwrap()
-                .with_timezone(&Utc)
-        };
-        assert_eq!(list_time(at(2026, 12, 5, 9), now), "09:04");
-        assert_eq!(list_time(at(2026, 12, 4, 23), now), "Yesterday");
-        assert_eq!(list_time(at(2026, 3, 1, 9), now), "1 Mar");
-        assert_eq!(list_time(at(2025, 12, 24, 9), now), "24 Dec 2025");
-    }
 
     #[test]
     fn date_headings_relative_to_now() {

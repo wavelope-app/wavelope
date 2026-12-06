@@ -264,20 +264,60 @@ pub fn frame(theme: &Theme) -> Background {
 /// A sheet of paper's shadow: a hairline at its edge, a close soft shadow, and a wide faint
 /// one below, as if it lay a little above the page.
 pub fn sheet_shadow(theme: &Theme) -> Vec<BoxShadow> {
-    let color = theme.sheet_shadow;
-    let layer = |alpha: f32, y: f32, blur: f32, spread: f32| BoxShadow {
-        color: color.opacity(alpha),
-        offset: point(px(0.), px(y)),
-        blur_radius: px(blur),
-        spread_radius: px(spread),
-        inset: false,
-    };
-    vec![
-        layer(0.55, 0., 0., 0.5),
-        layer(0.6, 1., 3., 0.),
-        layer(0.5, 8., 24., -4.),
-        layer(0.35, 24., 48., -12.),
-    ]
+    shadow(theme, &SHEET_SHADOW)
+}
+
+/// A shadow's layers: how dark (of `Theme::sheet_shadow`), how far down, blur and spread.
+type ShadowLayers = [(f32, f32, f32, f32); 4];
+
+const SHEET_SHADOW: ShadowLayers = [
+    (0.55, 0., 0., 0.5),
+    (0.6, 1., 3., 0.),
+    (0.5, 8., 24., -4.),
+    (0.35, 24., 48., -12.),
+];
+/// A message's sheet in a list, lying with the others: the hairline and a close shadow.
+const CARD_SHADOW: ShadowLayers = [
+    (0.55, 0., 0., 0.5),
+    (0.6, 1., 3., 0.),
+    (0.4, 3., 8., -2.),
+    (0., 24., 48., -12.),
+];
+/// The selected one, lifted: higher than a message open lies.
+const LIFTED_CARD_SHADOW: ShadowLayers = [
+    (0.55, 0., 0., 0.5),
+    (0.6, 1., 3., 0.),
+    (0.8, 10., 28., -4.),
+    (0.55, 26., 56., -12.),
+];
+
+/// A message's sheet in a list: lying with the others (`lift` 0), lifted (1, the selected one),
+/// or on its way between.
+pub fn card_shadow(theme: &Theme, lift: f32) -> Vec<BoxShadow> {
+    let lerp = |a: f32, b: f32| a + (b - a) * lift;
+    let mut layers = CARD_SHADOW;
+    for (layer, lifted) in layers.iter_mut().zip(LIFTED_CARD_SHADOW) {
+        *layer = (
+            lerp(layer.0, lifted.0),
+            lerp(layer.1, lifted.1),
+            lerp(layer.2, lifted.2),
+            lerp(layer.3, lifted.3),
+        );
+    }
+    shadow(theme, &layers)
+}
+
+fn shadow(theme: &Theme, layers: &ShadowLayers) -> Vec<BoxShadow> {
+    layers
+        .iter()
+        .map(|&(alpha, y, blur, spread)| BoxShadow {
+            color: theme.sheet_shadow.opacity(alpha),
+            offset: point(px(0.), px(y)),
+            blur_radius: px(blur),
+            spread_radius: px(spread),
+            inset: false,
+        })
+        .collect()
 }
 
 /// Rounded panel with a shadow, used for menus.

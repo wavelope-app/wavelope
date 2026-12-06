@@ -21,8 +21,8 @@ use std::time::{Duration, Instant};
 
 use gpui::{
     AnyElement, App, Bounds, ClickEvent, Context, Entity, FocusHandle, Focusable, KeyDownEvent,
-    MouseButton, MouseDownEvent, Pixels, Point, SharedString, Subscription, Window, canvas, div,
-    point, prelude::*, px, size, transparent_black,
+    MouseButton, MouseDownEvent, Pixels, Point, SharedString, Subscription, Window, canvas,
+    deferred, div, point, prelude::*, px, size, transparent_black,
 };
 
 use crate::compose::{self, ComposeKind};
@@ -1574,8 +1574,12 @@ impl Render for Root {
                     .overflow_hidden()
                     .bg(theme.background)
                     .child(content)
-                    .children(self.render_toast(&theme)),
+                    // Over a list's lifted sheet (`ui::on_top`), as the envelope is.
+                    .children(
+                        self.render_toast(&theme)
+                            .map(|toast| deferred(toast).priority(1)),
+                    ),
             )
-            .children(flight_frame.map(|frame| flight::render(frame, &theme)))
+            .children(flight_frame.map(|frame| deferred(flight::render(frame, &theme)).priority(1)))
     }
 }

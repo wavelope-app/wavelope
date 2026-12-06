@@ -927,7 +927,6 @@ impl EmailView {
             .px(px(SHEET_PADDING))
             .pt(px(34.))
             .pb(px(SHEET_PADDING))
-            .rounded(px(10.))
             .bg(theme.sheet)
             .shadow(theme::sheet_shadow(theme))
             .when(in_thread, |this| {

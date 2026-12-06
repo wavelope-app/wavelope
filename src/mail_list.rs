@@ -1,7 +1,10 @@
 //! A mailbox's messages, or search results. j/k (or ↓/↑) move a selection, Return opens it;
 //! h/l jump to the previous or next section (the inbox's, or the archive's dates), g/G to the
-//! first and the last message. The message selected has a dot beside it; mail already read is
-//! dimmer. A message in a thread shows how many it has on a little stack of two cards.
+//! first and the last message. Each message is on a sheet of paper, as it is open, with square
+//! corners. The one selected is lifted: a little bigger in place, with a bigger shadow, over
+//! the sheets around it, which stay where they are; it rises and the one before settles back
+//! as the selection moves. Mail already read is dimmer. A message in a thread shows how many it
+//! has on a little stack of two cards.
 //!
 //! The inbox is the home page: everything in it, read or not, from approved senders first, then
 //! under "New senders" the mail from senders not approved yet. Archiving takes a message out.
@@ -14,6 +17,8 @@
 //! The column is as wide as a message's sheet (`layout::Layout`), with room on its right for
 //! the buttons, as beside a message.
 
+use std::time::{Duration, Instant};
+
 use chrono::{DateTime, Local};
 use gpui::{
     AnyElement, App, Bounds, ClickEvent, Context, EventEmitter, FocusHandle, Focusable, KeyBinding,
@@ -23,6 +28,7 @@ use gpui::{
 
 use crate::address;
 use crate::debug_log as log;
+use crate::flight::ease_out;
 use crate::format;
 use crate::layout::{self, Layout};
 use crate::store::{EmailSummary, Mailbox, Store};
@@ -59,22 +65,26 @@ pub fn bind_keys(cx: &mut App) {
 
 /// The widest the reading column gets.
 pub const COLUMN_WIDTH: f32 = layout::SHEET_WIDTH;
-/// A heading over a section: bigger than the subjects under it, and room above it.
+/// A heading over a section: bigger than the subjects under it, room above it, and in line
+/// with the text on the sheets.
 const HEADING_SIZE: f32 = 26.;
-const HEADING_GAP: f32 = 36.;
+const HEADING_GAP: f32 = 26.;
+const HEADING_BOTTOM: f32 = 12.;
 /// A message's subject and the start of its text.
 const SUBJECT_SIZE: f32 = 19.;
 const SUBJECT_LINE_HEIGHT: f32 = 27.;
 const PREVIEW_SIZE: f32 = 17.;
 const PREVIEW_LINE_HEIGHT: f32 = 25.;
-/// How far a row reaches past the column on each side: room for the dot that marks the
-/// selected message, which hangs left of the column (the subjects line up with the headings),
-/// and where a row folds up from when it's archived.
-const CARD_BLEED: f32 = 24.;
-const ROW_PADDING: f32 = 13.;
-const DOT_SIZE: f32 = 9.;
-/// Between the dot and the subject.
-const DOT_GAP: f32 = 11.;
+const LINE_GAP: f32 = 2.;
+/// A message's sheet, as wide as the column: the room inside it, around the text, and between
+/// one sheet and the next.
+const SHEET_PADDING_X: f32 = 28.;
+const SHEET_PADDING_Y: f32 = 16.;
+const SHEET_GAP: f32 = 14.;
+/// The selected message's sheet, lifted: this much bigger, all of it, about its middle.
+const LIFTED_SCALE: f32 = 1.03;
+/// How long a sheet takes to rise, or to settle back.
+const LIFT_DURATION: Duration = Duration::from_millis(180);
 /// The inbox is listed whole (it's divided into sections); more than anyone keeps there.
 const INBOX_LIMIT: usize = 2000;
 /// The other mailboxes load this many at a time, the next page as the list nears its end.
@@ -128,6 +138,31 @@ pub struct MailList {
     focus_handle: FocusHandle,
     /// A message an undone action is flying back to: its row is hidden until it lands.
     pub landing: crate::flight::Landing,
+    /// The message whose sheet is lifted: the one selected, while the list has the keyboard.
+    lifted: Option<i64>,
+    /// Sheets on their way up, or back down.
+    lifts: Vec<Lift>,
+}
+
+/// A sheet rising (`to` 1) or settling back (`to` 0), from as high as it was.
+#[derive(Clone, Copy, Debug, PartialEq)]
+struct Lift {
+    id: i64,
+    from: f32,
+    to: f32,
+    started: Instant,
+}
+
+impl Lift {
+    fn at(&self, now: Instant) -> f32 {
+        let t =
+            now.saturating_duration_since(self.started).as_secs_f32() / LIFT_DURATION.as_secs_f32();
+        self.from + (self.to - self.from) * ease_out(t)
+    }
+
+    fn is_over(&self, now: Instant) -> bool {
+        now.saturating_duration_since(self.started) >= LIFT_DURATION
+    }
 }
 
 impl EventEmitter<MailListEvent> for MailList {}
@@ -146,6 +181,8 @@ impl MailList {
             list_state: ListState::new(0, ListAlignment::Top, px(1000.)),
             focus_handle: cx.focus_handle(),
             landing: Default::default(),
+            lifted: None,
+            lifts: Vec::new(),
         };
         this.reload(cx);
         this
@@ -280,18 +317,64 @@ impl MailList {
         }
     }
 
-    /// Where the message's row is on screen, in the window: where an animation of it starts.
+    /// Where the message's sheet is on screen, in the window, as big as it's drawn (lifted, if
+    /// it's selected): where an animation of it starts.
     pub fn row_bounds(&self, id: i64) -> Option<Bounds<Pixels>> {
         let index = self.emails.iter().position(|email| email.id == id)?;
         let row = self.list_state.bounds_for_item(self.row_of(index)?)?;
-        // The row's card: the column in the middle, and a little past it (see `render_email`).
-        let width = px(self.column_width + 2. * CARD_BLEED);
-        let card = Bounds::new(
-            point(row.center().x - width / 2., row.origin.y),
-            size(width, row.size.height),
+        // The sheet is the column in the middle, at the top of its row (see `render_email`).
+        let scale = lift_scale(self.lift_of(id, Instant::now()));
+        let (width, height) = (px(self.column_width * scale), px(SHEET_HEIGHT * scale));
+        let middle = point(row.center().x, row.origin.y + px(SHEET_HEIGHT / 2.));
+        let sheet = Bounds::new(
+            point(middle.x - width / 2., middle.y - height / 2.),
+            size(width, height),
         );
-        let visible = card.intersect(&self.list_state.viewport_bounds());
+        let visible = sheet.intersect(&self.list_state.viewport_bounds());
         (visible.size.height > px(0.)).then_some(visible)
+    }
+
+    /// How high a message's sheet is lifted now: 0 lying with the others, 1 selected.
+    fn lift_of(&self, id: i64, now: Instant) -> f32 {
+        match self.lifts.iter().find(|lift| lift.id == id) {
+            Some(lift) => lift.at(now),
+            None if self.lifted == Some(id) => 1.,
+            None => 0.,
+        }
+    }
+
+    /// Lifts the selected message's sheet, and lets the one lifted before settle back, when the
+    /// selection moves, or the list gets or loses the keyboard. With Reduce Motion, at once.
+    fn update_lift(&mut self, window: &mut Window, cx: &App) {
+        let lifted = self
+            .selected()
+            .filter(|_| self.focus_handle.is_focused(window));
+        let now = Instant::now();
+        if lifted != self.lifted {
+            let moves: Vec<Lift> = [(self.lifted, 0.), (lifted, 1.)]
+                .into_iter()
+                .filter_map(|(id, to)| {
+                    let id = id?;
+                    Some(Lift {
+                        id,
+                        from: self.lift_of(id, now),
+                        to,
+                        started: now,
+                    })
+                })
+                .collect();
+            self.lifts
+                .retain(|lift| moves.iter().all(|moving| moving.id != lift.id));
+            self.lifts.extend(moves);
+            self.lifted = lifted;
+        }
+        if cx.reduce_motion() {
+            self.lifts.clear();
+        }
+        self.lifts.retain(|lift| !lift.is_over(now));
+        if !self.lifts.is_empty() {
+            window.request_animation_frame();
+        }
     }
 
     fn selected_index(&self) -> Option<usize> {
@@ -427,10 +510,10 @@ impl MailList {
         }
     }
 
-    fn render_row(&mut self, index: usize, window: &Window, cx: &mut Context<Self>) -> AnyElement {
+    fn render_row(&mut self, index: usize, cx: &mut Context<Self>) -> AnyElement {
         let content = match &self.rows[index] {
             Row::Heading(title) => render_heading(index, title.clone(), cx),
-            Row::Email(email) => self.render_email(*email, window, cx),
+            Row::Email(email) => self.render_email(*email, cx),
             Row::Empty { headline, detail } => render_empty(headline.clone(), detail.clone(), cx),
             Row::More => {
                 // Shown (or about to be: the list draws ahead of the scroll): load the next page.
@@ -444,15 +527,10 @@ impl MailList {
                 render_more(cx)
             }
         };
-        let landing = match self.rows[index] {
-            Row::Email(email) => self.landing.get() == Some(self.emails[email].id),
-            _ => false,
-        };
         div()
             .w_full()
             .flex()
             .justify_center()
-            .when(landing, |this| this.opacity(0.))
             .child(div().w(px(self.column_width)).child(content))
             .into_any_element()
     }
@@ -490,11 +568,16 @@ impl MailList {
         ))
     }
 
-    fn render_email(&self, index: usize, window: &Window, cx: &mut Context<Self>) -> AnyElement {
+    /// A message's sheet, at the top of its row, which is as tall as the sheet lying flat:
+    /// lifted, it grows about its middle over what's around it, and nothing else moves.
+    fn render_email(&self, index: usize, cx: &mut Context<Self>) -> AnyElement {
         let theme = theme(cx);
         let email = &self.emails[index];
         let id = email.id;
-        let selected = self.selected == Some(id) && self.focus_handle.is_focused(window);
+        let lift = self.lift_of(id, Instant::now());
+        // Everything on the sheet grows with it, in proportion.
+        let scale = lift_scale(lift);
+        let z = |value: f32| px(value * scale);
         let outgoing = email.is_outgoing();
         let who = if outgoing {
             let recipients = address::parse_list(&email.to);
@@ -526,16 +609,101 @@ impl MailList {
         } else {
             (theme.text, theme.secondary_text)
         };
-        let group: SharedString = format!("email-{id}").into();
+        // An envelope flying back to it: hidden until it lands.
+        let landing = self.landing.get() == Some(id);
+        let (width, height) = (self.column_width, SHEET_HEIGHT);
 
-        div()
-            .id(("email", id as u64))
-            .group(group.clone())
-            .relative()
+        let subject_line = div()
+            .h(z(SUBJECT_LINE_HEIGHT))
             .flex()
-            .mx(px(-CARD_BLEED))
-            .px(px(CARD_BLEED))
-            .py(px(ROW_PADDING))
+            .items_center()
+            .gap(z(8.))
+            .min_w_0()
+            .child(
+                div()
+                    .flex_shrink(1.)
+                    .min_w_0()
+                    .truncate()
+                    .text_size(z(SUBJECT_SIZE))
+                    .line_height(z(SUBJECT_LINE_HEIGHT))
+                    .text_color(subject_color)
+                    .font_weight(if unread {
+                        gpui::FontWeight::BOLD
+                    } else {
+                        gpui::FontWeight::MEDIUM
+                    })
+                    .child(subject),
+            )
+            .child(
+                div()
+                    .flex_shrink_0()
+                    .max_w(z(300.))
+                    .truncate()
+                    .text_size(z(15.))
+                    .line_height(z(SUBJECT_LINE_HEIGHT))
+                    .text_color(preview_color)
+                    .child(who),
+            )
+            .child(div().flex_1())
+            .when(new_sender, |this| {
+                this.child(ui::scaled_badge(
+                    "New sender",
+                    theme.new_sender,
+                    theme.new_sender_background,
+                    scale,
+                ))
+            })
+            .when(searching, |this| {
+                this.child(ui::scaled_badge(
+                    email.mailbox.name(),
+                    theme.secondary_text,
+                    theme.hover,
+                    scale,
+                ))
+            })
+            // In a thread: how many messages it has.
+            .when(email.thread_size > 1, |this| {
+                this.child(thread_stack(email.thread_size, preview_color, scale, cx))
+            })
+            .when(email.attachments > 0, |this| {
+                this.child(
+                    div()
+                        .flex_none()
+                        .flex()
+                        .items_center()
+                        .gap(z(2.))
+                        .text_size(z(12.))
+                        .text_color(preview_color)
+                        .child(icon("icons/paperclip.svg", 13. * scale, theme.icon))
+                        .when(email.attachments > 1, |this| {
+                            this.child(email.attachments.to_string())
+                        }),
+                )
+            });
+        // Every sheet has room for the start of the text, so they're all the same size.
+        let preview_line = div()
+            .h(z(PREVIEW_LINE_HEIGHT))
+            .text_size(z(PREVIEW_SIZE))
+            .line_height(z(PREVIEW_LINE_HEIGHT))
+            .text_color(preview_color)
+            .truncate()
+            .child(preview);
+
+        let sheet = div()
+            .id(("email", id as u64))
+            .absolute()
+            .left(px(-width * (scale - 1.) / 2.))
+            .top(px(-height * (scale - 1.) / 2.))
+            .w(px(width * scale))
+            .h(px(height * scale))
+            .px(z(SHEET_PADDING_X))
+            .py(z(SHEET_PADDING_Y))
+            .flex()
+            .flex_col()
+            .gap(z(LINE_GAP))
+            .bg(theme.sheet)
+            .shadow(theme::card_shadow(theme, lift))
+            .when(landing, |this| this.opacity(0.))
             .cursor_pointer()
             .on_click(cx.listener(move |this, event: &ClickEvent, _, cx| {
                 this.set_selected(id);
@@ -545,152 +713,71 @@ impl MailList {
                     cx.emit(MailListEvent::Open(id));
                 }
             }))
-            // The dot marks the message selected, level with the subject, out in the margin left
-            // of the column; under the mouse, a faint one.
-            .child(
-                div()
-                    .absolute()
-                    .left(px(CARD_BLEED - DOT_GAP - DOT_SIZE))
-                    .top(px(ROW_PADDING + (SUBJECT_LINE_HEIGHT - DOT_SIZE) / 2.))
-                    .size(px(DOT_SIZE))
-                    .rounded_full()
-                    .when(selected, |this| this.bg(theme.accent))
-                    .when(!selected, |this| {
-                        this.group_hover(group, |style| style.bg(theme.border))
-                    }),
-            )
-            .child(
-                div()
-                    .flex_1()
-                    .min_w_0()
-                    .flex()
-                    .flex_col()
-                    .gap(px(2.))
-                    .child(
-                        div()
-                            .flex()
-                            .items_center()
-                            .gap(px(8.))
-                            .min_w_0()
-                            .child(
-                                div()
-                                    .flex_shrink(1.)
-                                    .min_w_0()
-                                    .truncate()
-                                    .text_size(px(SUBJECT_SIZE))
-                                    .line_height(px(SUBJECT_LINE_HEIGHT))
-                                    .text_color(subject_color)
-                                    .font_weight(if unread {
-                                        gpui::FontWeight::BOLD
-                                    } else {
-                                        gpui::FontWeight::MEDIUM
-                                    })
-                                    .child(subject),
-                            )
-                            .child(
-                                div()
-                                    .flex_shrink_0()
-                                    .max_w(px(300.))
-                                    .truncate()
-                                    .text_size(px(15.))
-                                    .text_color(preview_color)
-                                    .child(who),
-                            )
-                            .child(div().flex_1())
-                            .when(new_sender, |this| {
-                                this.child(ui::badge(
-                                    "New sender",
-                                    theme.new_sender,
-                                    theme.new_sender_background,
-                                ))
-                            })
-                            .when(searching, |this| {
-                                this.child(ui::badge(
-                                    email.mailbox.name(),
-                                    theme.secondary_text,
-                                    theme.hover,
-                                ))
-                            })
-                            // In a thread: how many messages it has.
-                            .when(email.thread_size > 1, |this| {
-                                this.child(thread_stack(email.thread_size, preview_color, cx))
-                            })
-                            .when(email.attachments > 0, |this| {
-                                this.child(
-                                    div()
-                                        .flex_none()
-                                        .flex()
-                                        .items_center()
-                                        .gap(px(2.))
-                                        .text_size(px(12.))
-                                        .text_color(preview_color)
-                                        .child(icon("icons/paperclip.svg", 13., theme.icon))
-                                        .when(email.attachments > 1, |this| {
-                                            this.child(email.attachments.to_string())
-                                        }),
-                                )
-                            })
-                            .child(
-                                div()
-                                    .flex_none()
-                                    .text_size(px(14.))
-                                    .text_color(preview_color)
-                                    .child(format::list_time(email.received_at, Local::now())),
-                            ),
-                    )
-                    .when(!preview.is_empty(), |this| {
-                        this.child(
-                            div()
-                                .text_size(px(PREVIEW_SIZE))
-                                .line_height(px(PREVIEW_LINE_HEIGHT))
-                                .text_color(preview_color)
-                                .truncate()
-                                .child(preview),
-                        )
-                    }),
-            )
+            .child(subject_line)
+            .child(preview_line);
+        div()
+            .relative()
+            .h(px(height))
+            .mb(px(SHEET_GAP))
+            // Lifted, it's drawn after the sheets below it, over their tops.
+            .child(if lift > 0. {
+                ui::on_top(sheet).into_any_element()
+            } else {
+                sheet.into_any_element()
+            })
             .into_any_element()
     }
 }
 
+/// How much bigger a sheet is, lifted as high as `lift` (0 to 1).
+fn lift_scale(lift: f32) -> f32 {
+    1. + (LIFTED_SCALE - 1.) * lift
+}
+
+/// A message's sheet lying flat: the subject's line and the preview's, and the room around them.
+const SHEET_HEIGHT: f32 =
+    2. * SHEET_PADDING_Y + SUBJECT_LINE_HEIGHT + LINE_GAP + PREVIEW_LINE_HEIGHT;
+
 /// How many messages a thread has, on a little stack of two cards: the count on the front one,
-/// another peeking out from behind it, up and to the right ("there's more").
-fn thread_stack(count: usize, color: gpui::Hsla, cx: &App) -> AnyElement {
+/// another peeking out from behind it, up and to the right ("there's more"). `scale` times as
+/// big, on a lifted sheet.
+fn thread_stack(count: usize, color: gpui::Hsla, scale: f32, cx: &App) -> AnyElement {
     let theme = theme(cx);
+    let z = |value: f32| px(value * scale);
     let offset = 3.;
     let card = || {
         div()
-            .min_w(px(20.))
-            .h(px(17.))
-            .px(px(5.))
-            .rounded(px(5.))
+            .min_w(z(20.))
+            .h(z(17.))
+            .px(z(5.))
+            .rounded(z(5.))
             .border_1()
             .border_color(color.opacity(0.55))
     };
     div()
         .flex_none()
         .relative()
-        .mt(px(-offset))
-        .pt(px(offset))
-        .pr(px(offset))
+        .mt(z(-offset))
+        .pt(z(offset))
+        .pr(z(offset))
         .child(
             // The one behind, as wide as the front one.
             card()
                 .absolute()
                 .top_0()
                 .right_0()
-                .bottom(px(offset))
-                .left(px(offset)),
+                .bottom(z(offset))
+                .left(z(offset)),
         )
         .child(
             card()
                 .relative()
-                .bg(theme.background)
+                .bg(theme.sheet)
                 .flex()
                 .items_center()
                 .justify_center()
-                .text_size(px(11.))
-                .line_height(px(15.))
+                .text_size(z(11.))
+                .line_height(z(15.))
                 .font_weight(gpui::FontWeight::SEMIBOLD)
                 .text_color(color)
                 .child(count.to_string()),
@@ -724,12 +811,14 @@ fn render_empty(headline: SharedString, detail: SharedString, cx: &App) -> AnyEl
         .into_any_element()
 }
 
-/// A section's heading: "New senders", a date. Big enough not to need a line.
+/// A section's heading: "New senders", a date. Big enough not to need a line; it starts where
+/// the text on the sheets does.
 fn render_heading(index: usize, title: SharedString, cx: &App) -> AnyElement {
     let theme = theme(cx);
     div()
         .pt(px(if index == 0 { 0. } else { HEADING_GAP }))
-        .pb(px(4.))
+        .pb(px(HEADING_BOTTOM))
+        .px(px(SHEET_PADDING_X))
         .text_size(px(HEADING_SIZE))
         .line_height(px(34.))
         .font_weight(gpui::FontWeight::BOLD)
@@ -929,6 +1018,7 @@ impl Render for MailList {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let layout = Layout::for_window(window);
         self.column_width = layout.sheet_width;
+        self.update_lift(window, cx);
         let power_through = self.render_power_through(layout, cx);
         div()
             .key_context("MailList")
@@ -952,7 +1042,7 @@ impl Render for MailList {
             .child(
                 list(
                     self.list_state.clone(),
-                    cx.processor(|this, index, window, cx| this.render_row(index, window, cx)),
+                    cx.processor(|this, index, _, cx| this.render_row(index, cx)),
                 )
                 .size_full()
                 .pt(px(ui::PAGE_TOP))
@@ -1041,6 +1131,33 @@ mod tests {
                     .iter()
                     .all(|email| email.mailbox == Mailbox::News)
         );
+    }
+
+    #[test]
+    fn a_sheet_rises_and_settles_back_from_as_high_as_it_got() {
+        let started = Instant::now();
+        let rise = Lift {
+            id: 1,
+            from: 0.,
+            to: 1.,
+            started,
+        };
+        assert_eq!(rise.at(started), 0.);
+        let halfway = rise.at(started + LIFT_DURATION / 2);
+        assert!(halfway > 0.5 && halfway < 1., "it eases out: {halfway}");
+        assert_eq!(rise.at(started + LIFT_DURATION), 1.);
+        assert!(rise.is_over(started + LIFT_DURATION));
+        // Selected again on its way back down: it rises from where it was.
+        let back = Lift {
+            from: halfway,
+            to: 0.,
+            ..rise
+        };
+        assert_eq!(back.at(started), halfway);
+        assert_eq!(back.at(started + 2 * LIFT_DURATION), 0.);
+        // Lifted, it's bigger; lying flat, as wide as the column.
+        assert_eq!(lift_scale(0.), 1.);
+        assert_eq!(lift_scale(1.), LIFTED_SCALE);
     }
 
     #[test]

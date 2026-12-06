@@ -4,7 +4,8 @@ use std::cell::Cell;
 use std::rc::Rc;
 
 use gpui::{
-    Anchor, AnyElement, AnyView, App, AppContext, Context, Div, Hsla, MouseButton, MouseDownEvent,
+    Anchor, AnyElement, AnyView, App, AppContext, Bounds, Context, Div, Element, ElementId,
+    GlobalElementId, Hsla, InspectorElementId, LayoutId, MouseButton, MouseDownEvent, Pixels,
     SharedString, Stateful, Window, anchored, deferred, div, prelude::*, px, svg,
 };
 
@@ -182,18 +183,94 @@ pub fn dropdown(menu: impl IntoElement) -> impl IntoElement {
 
 /// A small rounded label: "New sender", "Spam", a mailbox's name in search results.
 pub fn badge(label: impl Into<SharedString>, color: Hsla, background: Hsla) -> Div {
+    scaled_badge(label, color, background, 1.)
+}
+
+/// A badge `scale` times as big: on a list's lifted sheet.
+pub fn scaled_badge(
+    label: impl Into<SharedString>,
+    color: Hsla,
+    background: Hsla,
+    scale: f32,
+) -> Div {
+    let z = |value: f32| px(value * scale);
     div()
         .flex_none()
-        .px(px(6.))
-        .py(px(1.))
-        .rounded(px(5.))
+        .px(z(6.))
+        .py(z(1.))
+        .rounded(z(5.))
         .bg(background)
         .text_color(color)
         .font_family(theme::SANS)
-        .text_size(px(11.))
-        .line_height(px(16.))
+        .text_size(z(11.))
+        .line_height(z(16.))
         .font_weight(gpui::FontWeight::SEMIBOLD)
         .child(label.into())
+}
+
+/// Draws its child after the rest of the window, over what's beside it (a list's lifted sheet
+/// over the next one's top), but clipped as it would be where it is, unlike gpui's `deferred`:
+/// a sheet scrolled up under the toolbar doesn't show over it. Menus, the toast and a flying
+/// envelope are drawn later still (`deferred` with priority 1).
+pub fn on_top(child: impl IntoElement) -> OnTop {
+    OnTop {
+        child: Some(child.into_any_element()),
+    }
+}
+
+pub struct OnTop {
+    child: Option<AnyElement>,
+}
+
+impl Element for OnTop {
+    type RequestLayoutState = ();
+    type PrepaintState = ();
+
+    fn id(&self) -> Option<ElementId> {
+        None
+    }
+
+    fn source_location(&self) -> Option<&'static core::panic::Location<'static>> {
+        None
+    }
+
+    fn request_layout(
+        &mut self,
+        _: Option<&GlobalElementId>,
+        _: Option<&InspectorElementId>,
+        window: &mut Window,
+        cx: &mut App,
+    ) -> (LayoutId, ()) {
+        let child = self.child.as_mut().expect("laid out before it's drawn");
+        (child.request_layout(window, cx), ())
+    }
+
+    fn prepaint(
+        &mut self,
+        _: Option<&GlobalElementId>,
+        _: Option<&InspectorElementId>,
+        _: Bounds<Pixels>,
+        _: &mut (),
+        window: &mut Window,
+        _: &mut App,
+    ) {
+        let child = self.child.take().expect("drawn once");
+        let offset = window.element_offset();
+        let mask = window.content_mask();
+        window.defer_draw(child, offset, 0, Some(mask));
+    }
+
+    fn paint(
+        &mut self,
+        _: Option<&GlobalElementId>,
+        _: Option<&InspectorElementId>,
+        _: Bounds<Pixels>,
+        _: &mut (),
+        _: &mut (),
+        _: &mut Window,
+        _: &mut App,
+    ) {
+    }
 }
 
 /// A button on the page: an icon, a label, and the key that does the same.

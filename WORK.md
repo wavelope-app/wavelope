@@ -83,6 +83,37 @@ Newest first within each section. See TASK.md for the brief.
 
 ## Done
 
+### 2026-12-06: Lists on sheets of paper, the selected one lifted; square sheets
+
+- Each message in a list is on a sheet (`theme.sheet`) as wide as the column, as a message
+  open is, with square corners: 28 × 16 px inside, 14 px between sheets
+  (`SHEET_PADDING_X`/`_Y`, `SHEET_GAP`). No date on it (`format::list_time` is gone). Every
+  sheet has the preview's line, so they're all one height (`SHEET_HEIGHT`). The headings are
+  indented to start where the text on the sheets does.
+- No dot. The selected message's sheet is lifted while the list has the keyboard: 3 % bigger,
+  all of it (text, badges, the thread stack, in proportion), about its middle, with a bigger
+  shadow (`theme::card_shadow`, between `CARD_SHADOW` and `LIFTED_CARD_SHADOW`). Its row keeps
+  the flat sheet's height and the sheet is absolute in it, so nothing around it moves. It rises
+  over 180 ms (ease out) and the one before settles back from as high as it got (`Lift`,
+  `MailList::update_lift`, checked in `render`, so focus changes animate too). Reduce Motion:
+  at once.
+- A lifted sheet is drawn after the rest of the window (`ui::on_top`, like gpui's `deferred`
+  but keeping the list's clip), so its shadow lies over the next sheet. The toast and the
+  flying envelope are now `deferred` with priority 1 to stay above it, as menus are.
+- The archive's fold starts from the sheet, as big as it's drawn (`row_bounds`).
+- e2e: 182 passed (twice); the inbox, the archive, search, dark mode, the ⋮ menu and the toast
+  over a lifted sheet looked at. Three runs in between lost input in the VM (a dropped Tab;
+  the app drawing but getting no keys or clicks, ⌘Q included), each in a different place, with
+  the app idle at 0 % CPU on this Mac. Mid-run the VM had 28 % memory free and 65 MB of swap
+  used, with ffmpeg at ~2 cores; just after boot macOS's cache cleanup took more. Worth trying
+  the VM with more memory if it keeps happening.
+- Decisions:
+  - Sheets as wide as the column, with the headings indented, not sheets bleeding past the
+    column: a message's sheet open is the same width, and its date above it lines up with the
+    text in the same way.
+  - A message open is on a square sheet too, for consistency (the operator's call), and the
+    envelope's fold starts from square corners (`flight::frame`).
+
 ### 2026-12-05: Subjects in line with the headings
 
 - A list's subjects and previews start at the column's left edge, under the headings ("New
