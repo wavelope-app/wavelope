@@ -25,19 +25,18 @@ What it's for:
 - **Read when you've read it.** A message is marked read once it's been open for 3 seconds:
   beside its date a green ring fills up, "Marking as read", then it says "Seen". Going on
   sooner leaves it unread.
-- **Threads.** A reply goes into the thread of the message it answers. A message in a thread
-  shows with the others, oldest first, every one in full on a sheet of its own, joined by a
-  line down the middle from sheet to sheet, with a dot on it at each one's date, the date on its
-  right; the dot sits nearer the sheet it's for than the one before. The thread's subject (its first message's) is a heading in
-  the middle of the page above them all, and the sheets don't repeat it. A message on its own
-  looks the same: its subject above it, and a dot at its date starting a short line down to
-  its sheet. The current one (what the keys do is done to it) is as big as a message on its
-  own, lifted, as a list's selected one; the others are a touch smaller. `j` and `k` go from
-  message to message, the next one growing as the one before shrinks back while the page
-  glides up or down until it's in the middle of the page (or at its top, if it's taller than
-  the page), `g` and `G` to the first and the last; a click on a sheet picks it. A message
-  opened further down a thread is in the middle of the page too. A list shows how many
-  messages a thread has, on a little stack.
+- **Threads.** A reply goes into the thread of the message it answers. A message in a thread shows
+  with the others, oldest first, every one in full on a sheet of its own, joined by a line down the
+  middle from sheet to sheet, with a dot on it at each one's date, the date on its right; the dot
+  sits nearer the sheet it's for than the one before. The thread's subject (its first message's) is
+  a heading in the middle of the page above them all, and the sheets don't repeat it. A message on
+  its own looks the same: its subject above it, and a dot at its date starting a short line down to
+  its sheet. The current one (what the keys do is done to it) is as big as a message on its own,
+  lifted, as a list's selected one; the others are a touch smaller. `j` and `k` go from message to
+  message, the next one growing as the one before shrinks back while the page glides up or down
+  until it's in the middle of the page (or at its top, if it's taller than the page), `g` and `G` to
+  the first and the last; a click on a sheet picks it. A message opened further down a thread is in
+  the middle of the page too. A list shows how many messages a thread has, on a little stack.
 - **One-key shortcuts.** Plain letters when no text field has the keyboard; the same with `⌘`
   inside one (`⌘A` archives, except in a text field, where it selects all).
 - **Languages.** Spellchecking in English and Slovak (Hunspell dictionaries, as in Self), a
