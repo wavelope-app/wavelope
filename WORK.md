@@ -71,15 +71,6 @@ Newest first within each section. See TASK.md for the brief.
 - [ ] The flight for actions from a message's own window: it has no tabs, so nothing flies
       there now (the main window's tab doesn't gulp either).
 
-### Phase 2.8: waiting on the operator
-
-- [ ] The sample's identity as the operator's own name and address (TASK.md, Phase 2.8's second
-      bullet): `sample::ME`, the identity settings seeded with the sample, the signatures'
-      names, the tests and the e2e check on the Slovak signature. Auto mode's classifier
-      refused writing a real person's name and address into the code; AGENTS.md said to keep
-      them out too. Needs the operator's go-ahead (or their edit), and AGENTS.md's last
-      invariant changed with it.
-
 ### Later
 
 - [ ] Threads: acting on a whole thread at once (archiving a conversation); a draft reply
@@ -90,6 +81,29 @@ Newest first within each section. See TASK.md for the brief.
       Slovak reply marks its words as misspelled).
 
 ## Done
+
+### 2026-12-06: Unread mail's folded corner; read mail as legible as unread
+
+On `main`.
+
+- The operator picked "Folded corner with a blue lining" from a canvas of ideas for telling
+  unread mail from read in a list (a Claude Design canvas, not in the repo: an ink dot in the
+  margin, read mail lying flat on the page, a tinted sheet, a bookmark ribbon, the fold, an
+  airmail edge, a blue glow, a blend), a little smaller than drawn there (20 px, was 24).
+- An unread message's sheet in a list has its top right corner folded down over it
+  (`folded_corner`, `FOLD`). A triangle in the page's color cuts the corner away, a pixel past
+  the sheet's edges to hide its shadow's hairline there (`Fold::cut`). The corner turned down
+  (`Fold::flap`, the cut mirrored in the fold) is lined blue, a gradient in Oklab from
+  `fold_lining_light` at the fold to `fold_lining` at the tip, over a shadow of two layers down
+  and to the left (`FOLD_SHADOW`, `fold_shadow`). gpui paints them as paths (`paint_path`
+  takes a gradient too). It grows with a lifted sheet. What's sent or a draft never has one.
+- Read mail isn't dimmer any more: every sheet in a list has its subject bold and its text in
+  `theme.text` and `secondary_text` (the operator's call, for reading). `read_text` and
+  `read_secondary_text` are gone, and the dark theme's note on them.
+- The sample's identity: TASK.md's Phase 2.8 bullet asks for `Me <me@example.com>` now, which is
+  what the sample has, so Phase 2.8 is done. The operator redacted their name and address
+  from TASK.md and from `main`'s history (rewritten and force-pushed; the last ten commits got
+  new hashes) and deleted the phase branches, all merged into `main`, here and on GitHub.
 
 ### 2026-12-06: Phase 2.8
 

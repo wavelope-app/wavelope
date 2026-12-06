@@ -114,16 +114,15 @@ What it's for:
   search, back to the inbox after powering through, writing in the main window: a page for a
   new message, a reply at the bottom of its thread; powering through on a strip of yellow
   glass, the mouse selecting in lists, Sent after sending, ⌘S through the misspellings, a
-  thread's current message bigger than the others): done, on the branch `phase-2.5`.
+  thread's current message bigger than the others): done.
 - **Phase 2.6** (a thread's page glides from message to message; the others a touch smaller):
-  done, on the branch `phase-2.6`.
+  done.
 - **Phase 2.7** (the subject a heading in the middle of the page, the sender on one line, the
   thread's line down the middle, a message glided to a little above the middle of the page, `n` for
-  a new message and `⇧N` for News after a question): done, on the branch `phase-2.7`.
+  a new message and `⇧N` for News after a question): done.
 - **Phase 2.8** (no line joining a thread's sheets, the date in a sheet's top right corner, no
   To line; `Name · address`, with no angle brackets; addresses in a monospaced font; the dark
-  mode "Warm graphite"): done, on the branch `phase-2.8`, but for the sample's identity as the
-  operator's own (see `WORK.md`).
+  mode "Warm graphite"): done.
 - **Phase 3** (HTML email, in light and dark): next. Then **Phase 4** (contacts) and **Phase 5**
   (JMAP sync with Fastmail; changes made while offline are already queued in
   `pending_changes`).
