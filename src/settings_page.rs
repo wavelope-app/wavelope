@@ -9,13 +9,12 @@ use gpui::{
 use crate::address::Address;
 use crate::debug_log;
 use crate::languages::{self, Rule};
+use crate::layout::Layout;
 use crate::spelling::Language;
 use crate::store::Store;
 use crate::text_field::{self, TextField, TextFieldEvent};
 use crate::theme::{self, Theme, theme};
 use crate::ui::{self, icon};
-
-const COLUMN_WIDTH: f32 = 680.;
 
 pub struct SettingsPage {
     name: Entity<TextField>,
@@ -343,7 +342,7 @@ impl Focusable for SettingsPage {
 }
 
 impl Render for SettingsPage {
-    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let theme = theme(cx).clone();
         let rules = self.render_rules(&theme, cx);
         div()
@@ -360,10 +359,10 @@ impl Render for SettingsPage {
             .font_family(theme::SANS)
             .text_color(theme.text)
             .child(
-                div().w_full().flex().justify_center().px(px(40.)).child(
+                // In the lists' and messages' column.
+                div().w_full().flex().justify_center().child(
                     div()
-                        .w_full()
-                        .max_w(px(COLUMN_WIDTH))
+                        .w(px(Layout::for_window(window).sheet_width))
                         // With the title's own margin, the page's room at the top.
                         .pt(px(ui::PAGE_TOP - 24.))
                         .pb(px(120.))

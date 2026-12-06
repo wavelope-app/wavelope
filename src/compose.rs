@@ -27,6 +27,7 @@ use crate::format;
 use crate::input_source;
 use crate::keys::CloseWindow;
 use crate::languages;
+use crate::layout;
 use crate::mail::{self, MailAction, MailEvent};
 use crate::spelling::{self, Language};
 use crate::store::{Draft, Email, EmailState, Mailbox, Store};
@@ -52,7 +53,7 @@ pub fn bind_keys(cx: &mut App) {
 
 /// Wait this long after the last keystroke before saving the draft.
 const SAVE_DELAY: Duration = Duration::from_millis(600);
-pub const COMPOSE_WIDTH: f32 = 720.;
+pub const COMPOSE_WIDTH: f32 = layout::SHEET_WIDTH;
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum ComposeKind {
@@ -121,7 +122,7 @@ pub fn open(kind: ComposeKind, cx: &mut App) {
             return;
         }
     };
-    let bounds = gpui::Bounds::centered(None, size(px(780.), px(760.)), cx);
+    let bounds = gpui::Bounds::centered(None, size(px(COMPOSE_WIDTH + 80.), px(800.)), cx);
     let result = cx.open_window(
         WindowOptions {
             window_bounds: Some(WindowBounds::Windowed(bounds)),

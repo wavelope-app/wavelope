@@ -11,7 +11,6 @@ Newest first within each section. See TASK.md for the brief.
 - [ ] Powering through: an action on the last message goes back to the inbox.
 - [ ] Writing in the main window: a new message on a page of its own, a reply at the bottom
       of its thread.
-- [ ] The content wider everywhere.
 - [ ] Smaller gaps between a list's sheets, and between a thread's messages.
 
 ### Phase 3: HTML email (from the code review)
@@ -99,6 +98,11 @@ On the branch `phase-2.5`, a commit for each feature.
 - The window opens bigger the first time (and in `script/preview`, on a new database): 1280 ×
   900 (was 1100 × 820), room for the widest column with the buttons' labels beside it.
   `Bounds::centered` keeps it within the display's visible area.
+- The content is wider everywhere: the column lists and messages share is 880 at its widest
+  (was 760), and the buttons beside it drop their labels before it gets narrower than 760
+  (was 680). The settings are in the same column (they were 680 wide). A message's own window
+  is 1000 × 820 (was 860 × 780), a sheet of 852 beside the buttons' keys; the compose window
+  as wide as the column.
 
 ### 2026-12-06: The toolbar owns its drag
 

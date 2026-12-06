@@ -17,8 +17,12 @@ use crate::text_field;
 use crate::theme::{self, theme};
 use crate::ui;
 
+/// A message's window: as wide as the widest sheet and a little room, with the buttons beside
+/// it by their keys only (`layout::Layout`).
+pub const SIZE: (f32, f32) = (1000., 820.);
+
 pub fn open(id: i64, cx: &mut App) {
-    let bounds = gpui::Bounds::centered(None, size(px(860.), px(780.)), cx);
+    let bounds = gpui::Bounds::centered(None, size(px(SIZE.0), px(SIZE.1)), cx);
     let result = cx.open_window(
         WindowOptions {
             window_bounds: Some(WindowBounds::Windowed(bounds)),
