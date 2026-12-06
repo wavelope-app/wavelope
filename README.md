@@ -126,6 +126,9 @@ What it's for:
 - **Phase 2.8** (no line joining a thread's sheets, the date in a sheet's top right corner, no
   To line; `Name · address`, with no angle brackets; addresses in a monospaced font; the dark
   mode "Warm graphite"): done.
+- **Phase 2.9** ("Seen" on the last line of a sheet, counting down once it's on the page; the
+  folded corner on a message open, turning over as it's read; a thread's sheets closer, the mouse
+  picking one; the inbox's Unread and Seen; a little gray headings): done.
 - **Phase 3** (HTML email, in light and dark): next. Then **Phase 4** (contacts) and **Phase 5**
   (JMAP sync with Fastmail; changes made while offline are already queued in
   `pending_changes`).

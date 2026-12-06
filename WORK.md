@@ -82,6 +82,49 @@ Newest first within each section. See TASK.md for the brief.
 
 ## Done
 
+### 2026-12-06: Phase 2.9
+
+On the branch `phase-2.9`, a commit for each feature (the inbox's sections and the gray headings
+apart).
+
+- "Marking as read" and "Seen" are the last line of a message's sheet, under its text and
+  attachments (`render_last_line`), not beside the date. The countdown starts only once that
+  line is on the page, all of it, and not under the power-through strip: the line's canvas
+  checks its bounds against the content mask as it's drawn (`window.content_mask()`: the
+  scrolling column's clip) and defers `EmailView::last_line_shown`, which logs `marking email N
+  as read` and starts the timer. Not while the column is laid out hidden (`settling`) or gliding
+  (a glide up through a long message would show its end on the way). Once started it goes on if
+  the line scrolls away again: it's been read to its end. `Reading` has a `countdown` (`None`
+  until the line shows); `seen_here` is gone: every message read says "Seen" there, wherever it
+  shows (the local copy is marked read when the countdown ends, the store follows). An unread
+  message that isn't the current one has the line empty, so a sheet doesn't change height as
+  it becomes the current one; what you sent has none. Writing a reply scrolls the thread past
+  the message's end, so the e2e test waits for its countdown to start before `r`.
+- The sample's long answer about the roadmap (the newest in the archive) is unread: the e2e
+  test sees it isn't marked read while its end is off the page, and is once `G` gets there.
+- The folded corner moved to `fold.rs` and is on a message open too (24 px, a list's is 20).
+  Read, it unfolds, unread again it folds back down (`Folds`, a global keyed by message id,
+  shared by every view, so a change plays once, wherever it's drawn first; first drawn, a corner
+  is as it is). The corner turns over on the fold, seen from above: a point of the paper that
+  far from the fold is seen as far across it as the integral of the cosine of its angle, the
+  tip turned furthest and the paper at the fold up to 0.5 rad behind (`CURL`, most standing
+  up), so the edges curve as paper curls; sampled, 8 points an edge. A first try bowed each
+  edge through a control point; near standing up it made an S-shaped notch, seen in a contact
+  sheet of frames drawn from the same maths (SVG, through `magick`). Past standing up, the
+  paper's front (the sheet's color) shows; it darkens as it stands up, and its shadow draws away
+  and fades. 520 ms all the way, eased in and out. Logged: `unfolded the corner of email N`,
+  `folded the corner of email N`.
+- A thread's sheets are 16 apart (`GAP`, was 24).
+- In a thread the mouse moving over a sheet makes it the current message (`EmailView::hover`,
+  `on_mouse_move`, as in a list), not while a reply has the keyboard; a click still does too.
+  gpui sends no mouse move when the page glides under a still mouse, so `j`/`k` aren't undone.
+- The inbox's sections are "Unread" (the approved senders', then the new senders', each newest
+  first) and "Seen" (newest first); "New senders" is gone, each such message keeps its badge.
+  Both sections have a heading. `h`/`l` go between them.
+- Section headings are `theme.heading`, a little grayer than the text (light 0.44, dark 0.77):
+  a list's and the settings' parts. Menu group labels and the shortcuts' sections were gray
+  already (`secondary_text`).
+
 ### 2026-12-06: Unread mail's folded corner; read mail as legible as unread
 
 On `main`.
