@@ -34,6 +34,10 @@ What it's for:
 - **Languages.** Spellchecking in English and Slovak (Hunspell dictionaries, as in Self), a
   message's language picked from its recipient (`.sk` is Slovak; rules per address, domain and
   top-level domain in Settings), the keyboard following it, and a signature for each language.
+- **Writing in place.** A new message (`⌘N`), a forward or a draft is a page of its own, a sheet
+  like a message's with its buttons beside it. A reply is written at the bottom of the thread
+  it answers, joined to it by the thread's line (in a message's own window too). Escape or `⌘W`
+  closes it and keeps the draft; a reply only opened, with nothing written, isn't kept.
 - **Messages in windows of their own**, from anywhere: `o`, or ⌘-click a row.
 - **Attachments on demand.** Their names and sizes are always shown; they download when opened.
 - **Search** ranks with SQLite FTS5's BM25 (subject weighing most), ignoring diacritics. The ×
@@ -45,7 +49,7 @@ What it's for:
 - **Mail that goes somewhere shows it.** Archiving (or spam, trash, news) folds the message
   into an envelope that flies into its tab, and the tab gulps it down. Spam turns it red on
   the way. Undo plays it backwards: the tab spits the envelope out and it unfolds where the
-  message shows again. A message sent folds up in its window and flies out past Send, and
+  message shows again. A message sent folds up the same way, from where it was written, and
   the Sent tab swallows it.
 - **Selectable text.** A message's subject, addresses and body select with the mouse (drag,
   double-click a word, triple-click a paragraph); `⌘C` copies the selection.
@@ -124,7 +128,7 @@ going back more than a year.
 | `Tab` / `⇧Tab` | The next, previous tab, Drafts and Trash included, around |
 | `0` / `⌘0` | The ⋮ menu; in it `j`/`k`, `h`/`l`, `g`/`G`, Return, Escape |
 | `/` / `⌘F`, `⌘N`, `⌘,`, `⌘/` | Search, new message, settings, these shortcuts |
-| `⌘Return`, `⌘L`, `⇧⌘⌫` | In a message being written: send, switch language, discard |
+| `⌘Return`, `⌘L`, `⇧⌘⌫`, Escape | In a message being written: send, switch language, discard, close (the draft kept) |
 
 Letters work when no text field has the keyboard. In a text field, the `⌘` versions do the same,
 apart from the field's own `⌘A`, `⌘C` and `⌘Z` (select all, copy, undo typing).
@@ -146,7 +150,7 @@ apart from the field's own `⌘A`, `⌘C` and `⌘Z` (select all, copy, undo typ
 | `layout.rs` | the column lists and messages share, the buttons beside it, and positions logged for the e2e test |
 | `flight.rs` | the envelope flying to a tab, and the tab gulping it (and backwards, for undo) |
 | `email_window.rs` | a message in a window of its own |
-| `compose.rs` | writing a message: drafts, language, signature, sending |
+| `compose.rs` | writing a message, on a page of its own or at the bottom of a thread: drafts, language (and the keyboard), signature, sending, its buttons |
 | `settings_page.rs` | identity, signatures, language rules |
 | `help.rs` | the keyboard shortcuts panel |
 | `keys.rs` | the mail actions and their key bindings (`on_mail_actions` hooks them up in a window) |
@@ -186,12 +190,12 @@ undoes it, moves the message to spam (the envelope flying to the Spam tab), goes
 with Tab, powers through the new mail from the button beside the inbox (a message in its
 thread, moving through it with j, k, g and G, marking read, archiving, undoing with the envelope
 flying back, going on to the next thread and back), downloads and opens an attachment, replies in
-Slovak (the language, keyboard and signature following the `.sk` address) and sees the reply
-join the thread, goes on from the approved senders to the new senders' mail, shows tabs with
+Slovak at the bottom of the thread (the language, keyboard and signature following the `.sk`
+address, the keyboard back to U.S. after) and sees the reply fly to Sent and join the thread, goes on from the approved senders to the new senders' mail, shows tabs with
 the number row on the Slovak keyboard, opens the reply in Sent and moves through its
-thread with k and a click, writes a new message (a misspelled last word in the subject underlined on
+thread with k and a click, writes a new message on a page of its own (a misspelled last word in the subject underlined on
 leaving it with Tab) and closes it as a draft, discards another (to the Trash), opens a news
-message in its own window and archives it there, searches (`/`, diacritics, BM25 order, `⌘A`
+message in its own window, starts a reply there and closes it (no draft kept), and archives it, searches (`/`, diacritics, BM25 order, `⌘A`
 in the field selecting rather than archiving, the × emptying it), deletes a message and puts it back from the
 Trash (through the ⋮ menu, by keyboard), jumps through the archive's dates, scrolls it until it
 loads the next page and goes to its very end with G, moves through the ⋮ menu by keyboard,

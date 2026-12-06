@@ -64,8 +64,13 @@ pub enum MailEvent {
     /// Only a draft changed (saved while it's written, or emptied): only what shows drafts
     /// reads again, and the counts.
     DraftChanged,
-    /// A message was sent from a compose window. It's a change too.
-    Sent { to: String },
+    /// Message `id` was sent (to `to`, the first recipient), from its sheet at `from`. It's a
+    /// change too.
+    Sent {
+        id: i64,
+        to: String,
+        from: Option<crate::flight::Origin>,
+    },
 }
 
 #[derive(Default)]
@@ -91,7 +96,11 @@ pub fn mail(cx: &App) -> Entity<Mail> {
 
 /// Tells every window that a draft changed.
 pub fn draft_changed(cx: &mut App) {
-    mail(cx).update(cx, |_, cx| cx.emit(MailEvent::DraftChanged));
+    // A draft is saved as its view goes, which may be as the app quits.
+    if let Some(MailGlobal(mail)) = cx.try_global::<MailGlobal>() {
+        mail.clone()
+            .update(cx, |_, cx| cx.emit(MailEvent::DraftChanged));
+    }
 }
 
 /// Puts the address of message `id`'s sender on the clipboard. Returns it.

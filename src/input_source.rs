@@ -1,11 +1,12 @@
-//! Switches the keyboard to the language of the message being written, when a compose window
-//! opens or its language changes.
+//! Switches the keyboard to the language of the message being written, when writing starts or
+//! its language changes, and back to the keyboard there was when writing ends.
 //!
 //! The layout is set on the window's text input context
 //! (`NSTextInputContext.selectedKeyboardInputSource`). With "Automatically switch to a
 //! document's input source" on in System Settings, macOS keeps it to that window and gives
 //! other apps back their own layouts; with it off, the change is system-wide. gpui draws a
-//! window with one view, so all the fields in a compose window share one context.
+//! window with one view, so all the fields in a window share one context: the main window's
+//! shortcuts go back to the keyboard they had once writing there ends.
 
 use std::ffi::c_void;
 
@@ -15,43 +16,64 @@ use core_foundation::boolean::CFBoolean;
 use core_foundation::dictionary::{CFDictionary, CFDictionaryRef};
 use core_foundation::string::{CFString, CFStringRef};
 use gpui::Window;
-use objc2_app_kit::NSView;
+use objc2_app_kit::{NSTextInputContext, NSView};
 use objc2_foundation::NSString;
 use raw_window_handle::{HasWindowHandle, RawWindowHandle};
 
 use crate::debug_log;
 use crate::spelling::Language;
 
-/// Selects an enabled keyboard layout for `language` in the window. The current layout stays if
-/// it's already for that language, so one picked by hand among several isn't replaced. Without
-/// an enabled layout for the language, nothing changes.
-pub fn select_for(language: Language, window: &Window) {
+/// `f` with the window's text input context, where its keyboard layout is.
+fn with_input_context<R>(window: &Window, f: impl FnOnce(&NSTextInputContext) -> R) -> Option<R> {
     // `Window` also has an inherent `window_handle`, so call the trait's explicitly.
-    let Ok(handle) = HasWindowHandle::window_handle(window) else {
-        return;
-    };
+    let handle = HasWindowHandle::window_handle(window).ok()?;
     let RawWindowHandle::AppKit(handle) = handle.as_raw() else {
-        return;
+        return None;
     };
     // SAFETY: gpui's macOS window hands out its content view, an NSView that lives as long as
     // the window, which `window` borrows.
     let view = unsafe { handle.ns_view.cast::<NSView>().as_ref() };
-    let Some(context) = view.inputContext() else {
-        return;
-    };
-    let keyboards = enabled_keyboards();
-    let current = context
+    Some(f(&*view.inputContext()?))
+}
+
+fn selected(context: &NSTextInputContext) -> Option<String> {
+    context
         .selectedKeyboardInputSource()
-        .map(|id| id.to_string());
-    match choose(primary_language(language), current.as_deref(), &keyboards) {
-        Some(id) => {
-            if current.as_deref() != Some(id) {
-                context.setSelectedKeyboardInputSource(Some(&NSString::from_str(id)));
-            }
-            debug_log(format_args!("keyboard for {}: {id}", language.code()));
+        .map(|id| id.to_string())
+}
+
+/// The window's keyboard layout now (its input source id), to go back to later.
+pub fn current(window: &Window) -> Option<String> {
+    with_input_context(window, selected).flatten()
+}
+
+/// Selects the keyboard layout `id` (from `current`) in the window again.
+pub fn restore(id: &str, window: &Window) {
+    with_input_context(window, |context| {
+        if selected(context).as_deref() != Some(id) {
+            context.setSelectedKeyboardInputSource(Some(&NSString::from_str(id)));
+            debug_log(format_args!("keyboard back to {id}"));
         }
-        None => debug_log(format_args!("no keyboard enabled for {}", language.code())),
-    }
+    });
+}
+
+/// Selects an enabled keyboard layout for `language` in the window. The current layout stays if
+/// it's already for that language, so one picked by hand among several isn't replaced. Without
+/// an enabled layout for the language, nothing changes.
+pub fn select_for(language: Language, window: &Window) {
+    with_input_context(window, |context| {
+        let keyboards = enabled_keyboards();
+        let current = selected(context);
+        match choose(primary_language(language), current.as_deref(), &keyboards) {
+            Some(id) => {
+                if current.as_deref() != Some(id) {
+                    context.setSelectedKeyboardInputSource(Some(&NSString::from_str(id)));
+                }
+                debug_log(format_args!("keyboard for {}: {id}", language.code()));
+            }
+            None => debug_log(format_args!("no keyboard enabled for {}", language.code())),
+        }
+    });
 }
 
 /// An enabled keyboard layout (or input method mode) and the language it's mainly for.

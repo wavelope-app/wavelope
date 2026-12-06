@@ -1,39 +1,51 @@
-//! Writing a message, in a window of its own: To, Cc, Subject and the text, spellchecked in the
-//! message's language, with that language's signature under it.
+//! Writing a message, in the main window: To, Cc, Subject and the text, on a sheet of paper,
+//! spellchecked in the message's language, with that language's signature under it. A new
+//! message (or a forward, or a draft) is on a page of its own; a reply is at the bottom of the
+//! thread it answers (`EmailView::reply`). Beside the sheet, what can be done to it, each led
+//! by its key (`side_buttons`).
 //!
 //! The language starts as the first recipient's (the language rules: their address, their
 //! domain, or its top-level domain, `.sk` being Slovak), and follows the recipient until it's
-//! picked by hand (⌘L or the toolbar). The keyboard switches to it too. Sending remembers it
-//! for the recipients.
+//! picked by hand (⌘L, or its button). The keyboard switches to it too, and back to the one
+//! there was when writing ends. Sending remembers the language for the recipients.
 //!
-//! What's written is saved as a draft as you type. Closing the window keeps the draft; ⇧⌘⌫
-//! discards it: it goes to the trash, and ⌘Z in the main window brings it back. ⌘Return sends.
+//! What's written is saved as a draft as you type. Closing it (Escape, ⌘W) keeps the draft; ⇧⌘⌫
+//! discards it: it goes to the trash, and ⌘Z brings it back. ⌘Return sends: the sheet folds into
+//! an envelope that flies to the Sent tab. Going elsewhere keeps the draft too (it's saved when
+//! the view goes).
+//!
+//! While writing, the mail actions' ⌘ keys don't act on the message answered (`Mail &&
+//! !Compose`): ⌘S, say, isn't spam there.
 
-use std::time::{Duration, Instant};
+use std::cell::Cell;
+use std::rc::Rc;
+use std::time::Duration;
 
 use anyhow::{Context as _, Result};
 use chrono::Utc;
 use gpui::{
-    AnyElement, App, AppContext, Bounds, ClickEvent, Context, Entity, Focusable, KeyBinding,
-    MouseButton, Pixels, ScrollHandle, SharedString, Subscription, Task, TitlebarOptions, Window,
-    WindowBounds, WindowOptions, actions, div, point, prelude::*, px, size,
+    Action, AnyElement, AnyWindowHandle, App, Bounds, ClickEvent, Context, Entity, EventEmitter,
+    FocusHandle, Focusable, KeyBinding, MouseButton, Pixels, ScrollHandle, SharedString,
+    Subscription, Task, Window, actions, canvas, div, prelude::*, px,
 };
 
 use crate::address;
 use crate::debug_log;
-use crate::email_view::{BODY_LINE_HEIGHT, BODY_SIZE};
+use crate::email_view::{
+    BODY_LINE_HEIGHT, BODY_SIZE, DATELINE_GAP, DATELINE_HEIGHT, SHEET_PADDING, TOP,
+};
 use crate::flight;
 use crate::format;
 use crate::input_source;
 use crate::keys::CloseWindow;
 use crate::languages;
-use crate::layout;
+use crate::layout::{Layout, beside_column};
 use crate::mail::{self, MailAction, MailEvent};
 use crate::spelling::{self, Language};
 use crate::store::{Draft, Email, EmailState, Mailbox, Store};
 use crate::text_field::{self, TextField, TextFieldEvent};
-use crate::theme::{self, theme};
-use crate::ui::{self, icon};
+use crate::theme::{self, Theme, theme};
+use crate::ui::{self, Tooltip};
 
 actions!(
     compose,
@@ -48,12 +60,13 @@ pub fn bind_keys(cx: &mut App) {
         KeyBinding::new("shift-tab", PreviousField, context),
         KeyBinding::new("cmd-l", ToggleLanguage, context),
         KeyBinding::new("cmd-shift-backspace", DiscardDraft, context),
+        // In a field, the field's own Escape runs first (and passes it on here).
+        KeyBinding::new("escape", text_field::DismissMenu, context),
     ]);
 }
 
 /// Wait this long after the last keystroke before saving the draft.
 const SAVE_DELAY: Duration = Duration::from_millis(600);
-pub const COMPOSE_WIDTH: f32 = layout::SHEET_WIDTH;
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum ComposeKind {
@@ -67,7 +80,7 @@ pub enum ComposeKind {
     Draft(i64),
 }
 
-/// What a compose window starts with.
+/// What writing starts with.
 struct Start {
     draft_id: Option<i64>,
     draft: Draft,
@@ -111,47 +124,6 @@ impl Field {
     /// What's written is spellchecked; addresses aren't.
     fn spellchecked(self) -> bool {
         matches!(self, Field::Subject | Field::Body)
-    }
-}
-
-pub fn open(kind: ComposeKind, cx: &mut App) {
-    let start = match start(kind, cx) {
-        Ok(start) => start,
-        Err(error) => {
-            eprintln!("can't write that message: {error:#}");
-            return;
-        }
-    };
-    let bounds = gpui::Bounds::centered(None, size(px(COMPOSE_WIDTH + 80.), px(800.)), cx);
-    let result = cx.open_window(
-        WindowOptions {
-            window_bounds: Some(WindowBounds::Windowed(bounds)),
-            titlebar: Some(TitlebarOptions {
-                title: Some("New Message".into()),
-                appears_transparent: true,
-                traffic_light_position: Some(point(px(20.), px(21.))),
-            }),
-            window_min_size: Some(size(px(560.), px(420.))),
-            use_display_p3: true,
-            // The toolbar moves the window itself (`ui::TitleBar`): AppKit doesn't drag it from
-            // the title bar's strip, or hold clicks there back to tell a double-click (macOS 27).
-            app_owns_titlebar_drag: true,
-            ..Default::default()
-        },
-        |window, cx| {
-            let view = cx.new(|cx| ComposeView::new(start, window, cx));
-            let weak = view.downgrade();
-            // The red button: keep what's written.
-            window.on_window_should_close(cx, move |_, cx| {
-                weak.update(cx, |view, cx| view.finish(cx)).ok();
-                true
-            });
-            view
-        },
-    );
-    match result {
-        Ok(_) => debug_log(format_args!("opened compose window ({kind:?})")),
-        Err(error) => eprintln!("failed to open the compose window: {error:#}"),
     }
 }
 
@@ -257,7 +229,26 @@ fn start(kind: ComposeKind, cx: &App) -> anyhow::Result<Start> {
     })
 }
 
+/// What became of the message being written, for what shows it (the main window's page, or the
+/// thread a reply is at the bottom of), which then takes it away.
+pub enum ComposeEvent {
+    /// Closed: what's written is kept as a draft (or dropped, if there's nothing).
+    Closed,
+    /// Discarded: its draft went to the trash.
+    Discarded,
+    /// Sent (`MailEvent::Sent` says where its sheet was, for the envelope).
+    Sent,
+}
+
+/// Where a message is written: on a page of its own, which scrolls; or at the bottom of a
+/// thread, in the thread's column (`ScrollHandle` is the column's).
+pub enum Place {
+    Page,
+    Thread(ScrollHandle),
+}
+
 pub struct ComposeView {
+    kind: ComposeKind,
     draft_id: Option<i64>,
     in_reply_to: Option<i64>,
     /// What the database holds for the draft.
@@ -269,22 +260,56 @@ pub struct ComposeView {
     language: Language,
     /// Picked by hand (or the draft's): no longer follows the recipient.
     language_fixed: bool,
-    language_menu: bool,
     error: Option<SharedString>,
-    /// Sent or discarded: nothing more to save.
+    /// Something was written (or the language picked): a reply or a forward isn't kept as a
+    /// draft before, with only what it started with.
+    touched: bool,
+    /// Sent, discarded or closed: nothing more to save.
     finished: bool,
-    /// Sent, and folding up into an envelope that flies out of the window (which then closes):
-    /// where the page was, and since when.
-    sending: Option<(Bounds<Pixels>, Instant)>,
+    /// On a page of its own, with its own scrolling and its buttons beside it; otherwise in a
+    /// thread, which has both.
+    on_page: bool,
+    /// The column that scrolls: the page's, or the thread's.
     scroll: ScrollHandle,
-    title_bar: ui::TitleBar,
+    /// The field that had the keyboard last, to give it back to.
+    last_field: Field,
+    /// The keyboard there was when writing started, to go back to, in this window.
+    keyboard_before: Option<String>,
+    window: AnyWindowHandle,
+    /// Where the sheet was drawn last, in the window: where it folds up from when it's sent.
+    sheet_bounds: Rc<Cell<Option<Bounds<Pixels>>>>,
+    focus_handle: FocusHandle,
     _save_task: Option<Task<()>>,
     _subscriptions: Vec<Subscription>,
 }
 
+impl EventEmitter<ComposeEvent> for ComposeView {}
+
 impl ComposeView {
-    fn new(start: Start, window: &mut Window, cx: &mut Context<Self>) -> Self {
-        let scroll = ScrollHandle::new();
+    /// Writing `kind`, in `place`, with the keyboard in it. `Err` if what it answers or
+    /// forwards (or the draft) is gone.
+    pub fn open(
+        kind: ComposeKind,
+        place: Place,
+        window: &mut Window,
+        cx: &mut App,
+    ) -> Result<Entity<Self>> {
+        let start = start(kind, cx)?;
+        debug_log(format_args!("opened compose ({kind:?})"));
+        Ok(cx.new(|cx| Self::new(kind, start, place, window, cx)))
+    }
+
+    fn new(
+        kind: ComposeKind,
+        start: Start,
+        place: Place,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Self {
+        let (on_page, scroll) = match place {
+            Place::Page => (true, ScrollHandle::new()),
+            Place::Thread(scroll) => (false, scroll),
+        };
         let draft = start.draft;
         let language = draft.language;
         let new_field = |field: Field, text: &str, window: &mut Window, cx: &mut Context<Self>| {
@@ -321,21 +346,36 @@ impl ComposeView {
                     }
                     TextFieldEvent::ExitDown => {
                         if let Some(below) = field.step(true) {
-                            this.focus(below, false, window, cx)
+                            this.focus_field(below, false, window, cx)
                         }
                     }
                     TextFieldEvent::ExitUp => {
                         if let Some(above) = field.step(false) {
-                            this.focus(above, true, window, cx)
+                            this.focus_field(above, true, window, cx)
                         }
                     }
                     TextFieldEvent::SpellingResolved { .. } => {}
                 },
             ));
         }
-        subscriptions.push(window.observe_window_appearance(theme::appearance_changed));
+        // However it goes (another page, another thread), what's written is kept, and the
+        // keyboard goes back.
+        cx.on_release(|this, cx| {
+            this.finish(cx);
+            if let Some(id) = this.keyboard_before.take() {
+                let window = this.window;
+                cx.defer(move |cx| {
+                    window
+                        .update(cx, |_, window, _| input_source::restore(&id, window))
+                        .ok();
+                });
+            }
+        })
+        .detach();
 
+        let keyboard_before = input_source::current(window);
         let mut this = Self {
+            kind,
             draft_id: start.draft_id,
             in_reply_to: draft.in_reply_to,
             saved: start.draft_id.map(|_| draft.clone()),
@@ -345,21 +385,49 @@ impl ComposeView {
             body,
             language,
             language_fixed: start.language_fixed,
-            language_menu: false,
             error: None,
+            touched: false,
             finished: false,
-            sending: None,
+            on_page,
             scroll,
-            title_bar: ui::TitleBar::default(),
+            last_field: start.focus,
+            keyboard_before,
+            window: window.window_handle(),
+            sheet_bounds: Rc::default(),
+            focus_handle: cx.focus_handle(),
             _save_task: None,
             _subscriptions: subscriptions,
         };
         // A reply starts above the quoted text.
         let at_end = start.focus != Field::Body || start.draft_id.is_some();
-        this.focus(start.focus, at_end, window, cx);
+        this.focus_field(start.focus, at_end, window, cx);
         input_source::select_for(language, window);
-        this.update_title(window, cx);
         this
+    }
+
+    /// What's being written, above its sheet.
+    pub fn heading(&self) -> &'static str {
+        match self.kind {
+            ComposeKind::New => "New message",
+            ComposeKind::Reply { all: false, .. } => "Reply",
+            ComposeKind::Reply { all: true, .. } => "Reply to all",
+            ComposeKind::Forward(_) => "Forward",
+            ComposeKind::Draft(_) => "Draft",
+        }
+    }
+
+    pub fn language(&self) -> Language {
+        self.language
+    }
+
+    /// Whether the keyboard is in it (its buttons show beside a thread then).
+    pub fn has_focus(&self, window: &Window, cx: &App) -> bool {
+        self.focus_handle.contains_focused(window, cx)
+    }
+
+    /// Gives the keyboard back to the field that had it last, as it was.
+    pub fn focus(&self, window: &mut Window, cx: &mut App) {
+        window.focus(&self.field(self.last_field).focus_handle(cx), cx);
     }
 
     fn field(&self, field: Field) -> &Entity<TextField> {
@@ -377,7 +445,14 @@ impl ComposeView {
             .find(|field| self.field(*field).focus_handle(cx).is_focused(window))
     }
 
-    fn focus(&mut self, field: Field, at_end: bool, window: &mut Window, cx: &mut Context<Self>) {
+    fn focus_field(
+        &mut self,
+        field: Field,
+        at_end: bool,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.last_field = field;
         let field = self.field(field).clone();
         window.focus(&field.focus_handle(cx), cx);
         field.update(cx, |field, cx| field.move_cursor_to(at_end, window, cx));
@@ -389,7 +464,7 @@ impl ComposeView {
             Some(Field::Cc) => Field::Subject,
             _ => Field::Body,
         };
-        self.focus(next, next != Field::Body, window, cx);
+        self.focus_field(next, next != Field::Body, window, cx);
     }
 
     fn previous_field(&mut self, _: &PreviousField, window: &mut Window, cx: &mut Context<Self>) {
@@ -398,7 +473,7 @@ impl ComposeView {
             Some(Field::Subject) => Field::Cc,
             _ => Field::To,
         };
-        self.focus(previous, true, window, cx);
+        self.focus_field(previous, true, window, cx);
     }
 
     fn draft(&self, cx: &App) -> Draft {
@@ -449,29 +524,17 @@ impl ComposeView {
         cx.notify();
     }
 
-    /// Picked by hand: it stays, and new messages start in it.
-    fn pick_language(&mut self, language: Language, window: &mut Window, cx: &mut Context<Self>) {
-        self.language_menu = false;
+    /// ⌘L (or its button): the next language. Picked by hand, it stays, and new messages
+    /// start in it.
+    fn toggle_language(&mut self, _: &ToggleLanguage, window: &mut Window, cx: &mut Context<Self>) {
+        let language = self.language.next();
         self.language_fixed = true;
         spelling::set_default_language(language, cx);
         self.apply_language(language, window, cx);
     }
 
-    fn toggle_language(&mut self, _: &ToggleLanguage, window: &mut Window, cx: &mut Context<Self>) {
-        let next = self.language.next();
-        self.pick_language(next, window, cx);
-    }
-
-    fn update_title(&self, window: &mut Window, cx: &App) {
-        let subject = self.subject.read(cx).text().trim().to_string();
-        window.set_window_title(if subject.is_empty() {
-            "New Message"
-        } else {
-            &subject
-        });
-    }
-
     fn edited(&mut self, cx: &mut Context<Self>) {
+        self.touched = true;
         self._save_task = Some(cx.spawn(async move |this, cx| {
             cx.background_executor().timer(SAVE_DELAY).await;
             this.update(cx, |this, cx| {
@@ -485,15 +548,16 @@ impl ComposeView {
         cx.notify();
     }
 
-    /// Saves the draft if it changed. A message with nothing written isn't kept.
-    fn save(&mut self, cx: &mut Context<Self>) -> Result<()> {
+    /// Saves the draft if it changed. A message with nothing written isn't kept, nor one that's
+    /// as it started (a reply that was only opened).
+    fn save(&mut self, cx: &mut App) -> Result<()> {
         self._save_task = None;
         if self.finished {
             return Ok(());
         }
         let draft = self.draft(cx);
         if self.saved.as_ref() == Some(&draft)
-            || (self.draft_id.is_none() && Self::is_blank(&draft))
+            || (self.draft_id.is_none() && (Self::is_blank(&draft) || !self.touched))
         {
             return Ok(());
         }
@@ -510,8 +574,8 @@ impl ComposeView {
         Ok(())
     }
 
-    /// Closing: keeps what's written as a draft, and drops a draft that's been emptied.
-    fn finish(&mut self, cx: &mut Context<Self>) {
+    /// Done for now: keeps what's written as a draft, and drops a draft that's been emptied.
+    fn finish(&mut self, cx: &mut App) {
         if self.finished {
             return;
         }
@@ -529,9 +593,28 @@ impl ComposeView {
         self.finished = true;
     }
 
-    fn close(&mut self, _: &CloseWindow, window: &mut Window, cx: &mut Context<Self>) {
+    /// The keyboard back to the one there was when writing started.
+    fn restore_keyboard(&mut self, window: &Window) {
+        if let Some(id) = self.keyboard_before.take() {
+            input_source::restore(&id, window);
+        }
+    }
+
+    /// Escape, ⌘W: closed, the draft kept.
+    pub fn close(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.finished {
+            return;
+        }
+        self.leave(window, cx);
+        debug_log(format_args!("closed compose"));
+        cx.emit(ComposeEvent::Closed);
+    }
+
+    /// Done here, quietly (another message is written in its place): the draft kept, and the
+    /// keyboard back.
+    pub fn leave(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.finish(cx);
-        window.remove_window();
+        self.restore_keyboard(window);
     }
 
     /// To the trash, with what's written since it was last saved.
@@ -542,8 +625,8 @@ impl ComposeView {
         if let Err(error) = self.save(cx) {
             eprintln!("{error:#}");
         }
-        // Not if it's in the Trash already (moved there from another window): Delete there
-        // would put it back.
+        // Not if it's in the Trash already (moved there meanwhile): Delete there would put it
+        // back.
         let in_drafts = |id: i64, cx: &App| {
             matches!(
                 cx.global::<Store>().email_state(id),
@@ -562,7 +645,8 @@ impl ComposeView {
             }
         }
         self.finished = true;
-        window.remove_window();
+        self.restore_keyboard(window);
+        cx.emit(ComposeEvent::Discarded);
     }
 
     fn send(&mut self, _: &Send, window: &mut Window, cx: &mut Context<Self>) {
@@ -584,6 +668,8 @@ impl ComposeView {
             cx.notify();
             return;
         }
+        // Sent as it started, it's saved first all the same.
+        self.touched = true;
         if let Err(error) = self.save(cx) {
             self.error = Some(format!("{error:#}").into());
             cx.notify();
@@ -607,131 +693,24 @@ impl ComposeView {
             .first()
             .map(|to| to.short().to_string())
             .unwrap_or_default();
-        mail::mail(cx).update(cx, |_, cx| cx.emit(MailEvent::Sent { to }));
-        self.fly_away(window, cx);
-    }
-
-    /// The page folds up into an envelope that flies out of the window, past Send; then the
-    /// window closes. With Reduce Motion on, it closes at once.
-    fn fly_away(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if cx.reduce_motion() {
-            window.remove_window();
-            return;
-        }
-        // The page itself, below the toolbar.
-        let viewport = window.viewport_size();
-        let top = px(ui::TOOLBAR_HEIGHT);
-        let page = Bounds::new(
-            point(px(ui::PAGE_INSET), top),
-            size(
-                viewport.width - px(2. * ui::PAGE_INSET),
-                (viewport.height - top).max(px(120.)),
-            ),
-        );
-        self.sending = Some((page, Instant::now()));
-        self.language_menu = false;
-        cx.spawn_in(window, async move |this, cx| {
-            cx.background_executor()
-                .timer(flight::send_duration())
-                .await;
-            this.update_in(cx, |_, window, _| window.remove_window())
-                .ok();
-        })
-        .detach();
-        cx.notify();
-    }
-
-    fn render_toolbar(&mut self, cx: &mut Context<Self>) -> impl IntoElement {
-        let theme = theme(cx).clone();
-        let language = self.language;
-        let menu = self.language_menu.then(|| {
-            ui::dropdown(
-                theme::menu_panel(cx)
-                    .min_w(px(190.))
-                    .children(Language::ALL.into_iter().map(|option| {
-                        ui::menu_item(option.code(), &theme)
-                            .child(ui::check_mark(option == language, &theme))
-                            .child(option.label())
-                            .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| {
-                                this.pick_language(option, window, cx)
-                            }))
-                    }))
-                    .on_mouse_down_out(cx.listener(|this, _, _, cx| {
-                        this.language_menu = false;
-                        cx.notify();
-                    })),
-            )
+        // Its sheet folds up into an envelope that flies to Sent, from where it is.
+        let from = self.visible_sheet_bounds().map(|bounds| flight::Origin {
+            window: window.window_handle(),
+            bounds,
         });
-        div()
-            .id("toolbar")
-            .relative()
-            .flex_none()
-            .h(px(ui::TOOLBAR_HEIGHT))
-            .flex()
-            .items_center()
-            .justify_center()
-            .px(px(ui::TRAFFIC_LIGHTS_WIDTH))
-            .font_family(theme::SANS)
-            .text_size(px(14.))
-            .text_color(theme.toolbar_text)
-            .map(|toolbar| self.title_bar.on(toolbar))
-            .child(div().font_weight(gpui::FontWeight::SEMIBOLD).child(
-                if self.in_reply_to.is_some() {
-                    "Reply"
-                } else {
-                    "New Message"
-                },
-            ))
-            .child(
-                div()
-                    .absolute()
-                    .right(px(12.))
-                    .top_0()
-                    .h_full()
-                    .flex()
-                    .items_center()
-                    .gap(px(6.))
-                    .child(
-                        div()
-                            .relative()
-                            .child(
-                                ui::toolbar_button("language", &theme)
-                                    .gap(px(6.))
-                                    .px(px(10.))
-                                    .on_click(cx.listener(|this, _: &ClickEvent, _, cx| {
-                                        this.language_menu = !this.language_menu;
-                                        cx.notify();
-                                    }))
-                                    .child(language.label())
-                                    .child(icon("icons/chevron-down.svg", 14., theme.toolbar_text)),
-                            )
-                            .children(menu),
-                    )
-                    .child(
-                        ui::toolbar_icon_button("discard", "icons/trash-2.svg", &theme).on_click(
-                            cx.listener(|this, _: &ClickEvent, window, cx| {
-                                this.discard(&DiscardDraft, window, cx)
-                            }),
-                        ),
-                    )
-                    .child(
-                        ui::toolbar_button("send", &theme)
-                            .px(px(12.))
-                            .gap(px(6.))
-                            .bg(theme.toolbar_text)
-                            .text_color(theme.toolbar)
-                            .font_weight(gpui::FontWeight::SEMIBOLD)
-                            .on_click(cx.listener(|this, _: &ClickEvent, window, cx| {
-                                this.send(&Send, window, cx)
-                            }))
-                            .child(icon("icons/send.svg", 15., theme.toolbar))
-                            .child("Send")
-                            .child(div().opacity(0.6).child("⌘↩")),
-                    ),
-            )
+        mail::mail(cx).update(cx, |_, cx| cx.emit(MailEvent::Sent { id, to, from }));
+        self.restore_keyboard(window);
+        cx.emit(ComposeEvent::Sent);
     }
 
-    fn render_row(&self, label: &'static str, field: Field, cx: &App) -> AnyElement {
+    /// The part of the sheet on screen, in the window.
+    fn visible_sheet_bounds(&self) -> Option<Bounds<Pixels>> {
+        let sheet = self.sheet_bounds.get()?;
+        let visible = sheet.intersect(&self.scroll.bounds());
+        (visible.size.height > px(0.)).then_some(visible)
+    }
+
+    fn render_row(&self, label: &'static str, field: Field, cx: &mut Context<Self>) -> AnyElement {
         let theme = theme(cx);
         div()
             .flex()
@@ -740,6 +719,14 @@ impl ComposeView {
             .py(px(10.))
             .border_b_1()
             .border_color(theme.separator)
+            // Its label too: a click there goes to the field.
+            .on_mouse_down(
+                MouseButton::Left,
+                cx.listener(move |this, _, window, cx| {
+                    this.focus_field(field, true, window, cx);
+                    cx.stop_propagation();
+                }),
+            )
             .child(
                 div()
                     .flex_none()
@@ -758,113 +745,205 @@ impl ComposeView {
             )
             .into_any_element()
     }
-}
 
-impl Render for ComposeView {
-    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        self.update_title(window, cx);
-        let theme = theme(cx).clone();
+    /// The sheet: the addresses and the subject, the text, and the signature under it.
+    fn render_sheet(&self, theme: &Theme, cx: &mut Context<Self>) -> AnyElement {
         // Only shown: a failed read shows none (sending reads it again, and says so).
         let signature = cx
             .global::<Store>()
             .signature(self.language)
             .unwrap_or_default();
-        // Sent: the page folding up and flying off as a letter.
-        let sending = self.sending.map(|(page, started)| {
-            let t = started.elapsed().as_secs_f32() * 1000.;
-            window.request_animation_frame();
-            flight::send_frame(page, window.viewport_size(), t)
-        });
-        let flying = sending.flatten().map(|frame| flight::render(frame, &theme));
+        let sheet_bounds = self.sheet_bounds.clone();
         div()
+            .id("compose-sheet")
+            .relative()
+            .px(px(SHEET_PADDING))
+            .pt(px(18.))
+            .pb(px(SHEET_PADDING))
+            .bg(theme.sheet)
+            .shadow(theme::sheet_shadow(theme))
+            .cursor_text()
+            // A click on the sheet away from the fields goes to the end of the text.
+            .on_mouse_down(
+                MouseButton::Left,
+                cx.listener(|this, _, window, cx| {
+                    this.focus_field(Field::Body, true, window, cx);
+                    cx.stop_propagation();
+                }),
+            )
+            .child(
+                canvas(
+                    move |bounds, _, _| sheet_bounds.set(Some(bounds)),
+                    |_, _, _, _| {},
+                )
+                .absolute()
+                .top_0()
+                .left_0()
+                .size_full(),
+            )
+            .child(self.render_row("To", Field::To, cx))
+            .children(self.error.clone().map(|error| {
+                div()
+                    .pt(px(6.))
+                    .text_size(px(13.))
+                    .text_color(theme.danger)
+                    .child(error)
+            }))
+            .child(self.render_row("Cc", Field::Cc, cx))
+            .child(self.render_row("Subject", Field::Subject, cx))
+            .child(
+                div()
+                    .pt(px(22.))
+                    .text_size(px(BODY_SIZE))
+                    .line_height(px(BODY_LINE_HEIGHT))
+                    .child(self.body.clone()),
+            )
+            .child(
+                div()
+                    .mt(px(18.))
+                    .text_size(px(BODY_SIZE))
+                    .line_height(px(BODY_LINE_HEIGHT))
+                    .text_color(theme.secondary_text)
+                    .when(signature.trim().is_empty(), |this| {
+                        this.text_color(theme.placeholder).child(format!(
+                            "No signature for {} (Settings, ⌘,)",
+                            self.language.label()
+                        ))
+                    })
+                    .when(!signature.trim().is_empty(), |this| {
+                        this.child("-- ")
+                            .children(signature.lines().map(|line| div().child(line.to_string())))
+                    }),
+            )
+            .into_any_element()
+    }
+}
+
+/// What can be done to the message being written, beside its sheet, each led by its key: send
+/// it, switch its language, close it (the draft kept), discard it. They act on the message that
+/// has the keyboard (their clicks leave it there).
+pub fn side_buttons(language: Language, labels: bool, theme: &Theme) -> AnyElement {
+    let button =
+        |id: &'static str, label: &'static str, key: &'static str, action: Box<dyn Action>| {
+            let button = ui::side_button(id, label, key, labels, theme).on_click(
+                move |_: &ClickEvent, window, cx| window.dispatch_action(action.boxed_clone(), cx),
+            );
+            if labels {
+                button.into_any_element()
+            } else {
+                button
+                    .tooltip(move |_, cx| Tooltip::view(label, Some(key), cx))
+                    .into_any_element()
+            }
+        };
+    let group = || div().flex().flex_col().gap(px(2.));
+    div()
+        .flex()
+        .flex_col()
+        .gap(px(14.))
+        .child(group().child(button("send", "Send", "⌘↩", Box::new(Send))))
+        .child(
+            group()
+                .child(button(
+                    "language",
+                    language.label(),
+                    "⌘L",
+                    Box::new(ToggleLanguage),
+                ))
+                .child(button(
+                    "close",
+                    "Close",
+                    "Esc",
+                    Box::new(text_field::DismissMenu),
+                ))
+                .child(button("discard", "Discard", "⇧⌘⌫", Box::new(DiscardDraft))),
+        )
+        .into_any_element()
+}
+
+impl Focusable for ComposeView {
+    fn focus_handle(&self, _: &App) -> FocusHandle {
+        self.focus_handle.clone()
+    }
+}
+
+impl Render for ComposeView {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        if let Some(field) = self.focused_field(window, cx) {
+            self.last_field = field;
+        }
+        let theme = theme(cx).clone();
+        let sheet = self.render_sheet(&theme, cx);
+        let view = div()
             .key_context("Compose")
+            .track_focus(&self.focus_handle)
             .on_action(cx.listener(Self::send))
             .on_action(cx.listener(Self::next_field))
             .on_action(cx.listener(Self::previous_field))
             .on_action(cx.listener(Self::toggle_language))
             .on_action(cx.listener(Self::discard))
-            .on_action(cx.listener(Self::close))
-            .on_action(cx.listener(|this, _: &text_field::DismissMenu, _, cx| {
-                this.language_menu = false;
-                cx.notify();
-            }))
+            .on_action(cx.listener(|this, _: &CloseWindow, window, cx| this.close(window, cx)))
+            .on_action(
+                cx.listener(|this, _: &text_field::DismissMenu, window, cx| this.close(window, cx)),
+            )
             // Return in a one-line field goes on to the next one.
             .on_action(cx.listener(|this, _: &text_field::Newline, window, cx| {
                 this.next_field(&NextField, window, cx)
             }))
-            .relative()
+            .font_family(theme::SANS)
+            .text_color(theme.text);
+        if !self.on_page {
+            // In a thread, which has the line, the heading and the buttons.
+            return view.w_full().child(sheet).into_any_element();
+        }
+        let layout = Layout::for_window(window);
+        let heading = div()
+            .h(px(DATELINE_HEIGHT))
+            .mb(px(DATELINE_GAP))
+            .px(px(2.))
+            .flex()
+            .items_center()
+            .text_size(px(14.))
+            .line_height(px(DATELINE_HEIGHT))
+            .text_color(theme.secondary_text)
+            .child(self.heading());
+        view.relative()
             .size_full()
             .flex()
             .flex_col()
-            .bg(theme::frame(&theme))
-            .font_family(theme::SANS)
-            .text_color(theme.text)
-            .child(self.render_toolbar(cx))
             .child(
                 div()
-                    .id("compose")
+                    .id("compose-page")
                     .flex_1()
                     .min_h_0()
-                    .mx(px(ui::PAGE_INSET))
-                    .rounded_t(px(ui::PAGE_RADIUS))
-                    .bg(theme.background)
+                    .w_full()
                     .overflow_y_scroll()
                     .track_scroll(&self.scroll)
-                    // Clicks below the text go to the end of the body.
+                    .flex()
+                    .flex_col()
+                    // Clicks below the sheet go to the end of the text.
                     .on_mouse_down(
                         MouseButton::Left,
                         cx.listener(|this, _, window, cx| {
-                            this.focus(Field::Body, true, window, cx)
+                            this.focus_field(Field::Body, true, window, cx)
                         }),
                     )
-                    .when(sending.is_some(), |this| this.opacity(0.))
                     .child(
-                        div().w_full().flex().justify_center().px(px(32.)).child(
+                        div().flex_none().w_full().flex().justify_center().child(
                             div()
-                                .w_full()
-                                .max_w(px(COMPOSE_WIDTH))
-                                .pt(px(ui::PAGE_TOP - 12.))
-                                .pb(px(160.))
-                                .child(self.render_row("To", Field::To, cx))
-                                .children(self.error.clone().map(|error| {
-                                    div()
-                                        .pt(px(6.))
-                                        .text_size(px(13.))
-                                        .text_color(theme.danger)
-                                        .child(error)
-                                }))
-                                .child(self.render_row("Cc", Field::Cc, cx))
-                                .child(self.render_row("Subject", Field::Subject, cx))
-                                .child(
-                                    div()
-                                        .pt(px(18.))
-                                        .text_size(px(BODY_SIZE))
-                                        .line_height(px(BODY_LINE_HEIGHT))
-                                        .child(self.body.clone()),
-                                )
-                                .child(
-                                    div()
-                                        .mt(px(18.))
-                                        .text_size(px(BODY_SIZE))
-                                        .line_height(px(BODY_LINE_HEIGHT))
-                                        .text_color(theme.secondary_text)
-                                        .when(signature.trim().is_empty(), |this| {
-                                            this.text_color(theme.placeholder).child(format!(
-                                                "No signature for {} (Settings, ⌘,)",
-                                                self.language.label()
-                                            ))
-                                        })
-                                        .when(!signature.trim().is_empty(), |this| {
-                                            this.child("-- ").children(
-                                                signature
-                                                    .lines()
-                                                    .map(|line| div().child(line.to_string())),
-                                            )
-                                        }),
-                                ),
+                                .w(px(layout.sheet_width))
+                                .pt(px(TOP))
+                                .child(heading)
+                                .child(sheet),
                         ),
-                    ),
+                    )
+                    .child(div().flex_none().h(px(160.))),
             )
-            .children(flying)
+            .child(beside_column(
+                layout,
+                TOP + DATELINE_HEIGHT + DATELINE_GAP,
+                side_buttons(self.language, layout.labels, &theme),
+            ))
+            .into_any_element()
     }
 }

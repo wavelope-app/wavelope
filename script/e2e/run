@@ -17,7 +17,8 @@ app="$root/target/release/bundle.noindex/Waterway.app/Contents/MacOS/Waterway"
 helper="$root/target/e2e/uihelper"
 mkdir -p target/e2e
 swiftc -O script/e2e/uihelper.swift -o "$helper"
-# The compose window switches the keyboard to the message's language; cleanup puts back yours.
+# Writing switches the keyboard to the message's language (and back after); cleanup puts back
+# yours.
 keyboard_at_start=$("$helper" keyboard | cut -d' ' -f1)
 
 out="$root/target/e2e/$(date +%Y%m%d-%H%M%S)"
@@ -75,7 +76,7 @@ KEY_BACKSPACE=51 # for ⇧⌘⌫
 point() { echo "$((WX + $1)),$((WY + $2))"; }
 click() { cliclick "c:$(point "$1" "$2")"; }
 shot() { screencapture -x -R"$WX,$WY,$WW,$WH" "$out/$1.png"; }
-# The window in front (the compose window, a message's own window), for a screenshot.
+# The window in front (a message's own window), for a screenshot.
 shot_front() {
   local bounds
   bounds=$("$helper" window "$app_pid" front) || bounds="$WX $WY $WW $WH"
@@ -341,11 +342,13 @@ log_mark
 key $KEY_L
 check "l goes on to the next thread" wait_for 3 log_since "power through: email $dinner (3 of 5)"
 
-step "Reply in Slovak while powering through: the language comes from the .sk address, and so does the signature"
+step "Reply in Slovak while powering through, at the bottom of the thread: the language comes from the .sk address, and so does the signature"
 log_mark
 key $KEY_R
-check "r opens a reply" wait_for 3 log_since "opened compose window (Reply"
-check "in a window of its own" wait_for 3 windows_are 2
+check "r starts a reply" wait_for 3 log_since "opened compose (Reply"
+check "at the bottom of the thread of Jana's message" \
+  wait_for 3 log_since "replying at the bottom of the thread of email $dinner"
+check "in the main window, not one of its own" windows_are 1
 check "with the Slovak keyboard" wait_for 3 keyboard_is sk
 slovak_keyboard=$("$helper" keyboard | cut -d' ' -f1)
 sleep 0.5
@@ -354,17 +357,18 @@ check "the reply is saved as a draft as it's written" wait_for 4 log_since "save
 reply=$(sql "select id from emails where mailbox = 'drafts' order by id desc limit 1")
 check "in Slovak" equals "$(sql "select language from emails where id = $reply")" sk_SK
 check "to Jana" equals "$(sql "select to_addresses from emails where id = $reply")" "Jana Nováková <jana.novakova@zoznam.sk>"
-shot_front 07-reply
+shot 07-reply
 key $KEY_RETURN cmd
 sleep 0.35
-shot_front 07b-sending
+shot 07b-sending
 check "⌘Return sends it" wait_for 3 log_since "sent email $reply"
+check "its sheet folds up and flies to the Sent tab" wait_for 3 log_since "flew email $reply to sent"
 check "it's in Sent" equals "$(mailbox_of "$reply")" sent
 check "with the Slovak signature" \
   bash -c "sqlite3 '$db' 'select body from emails where id = $reply' | tail -2 | tr '\n' '|' | grep -q '^S pozdravom|Ja|$'"
 check "and the quote of Jana's message" \
   bash -c "sqlite3 '$db' 'select body from emails where id = $reply' | grep -q '^> Ahoj,'"
-check "the reply's window closed" wait_for 3 windows_are 1
+check "the keyboard is back to the one before: U.S." wait_for 3 keyboard_is en
 check "the reply is in the thread of Jana's message, which shows it under hers" \
   wait_for 3 log_since "showed thread of email $dinner: 2 messages"
 check "in the database" \
@@ -447,11 +451,13 @@ check "Escape goes back" wait_for 3 log_since "showed list"
 key $KEY_1
 check "the key of 1, the inbox" wait_for 3 log_since "showed tab inbox"
 
-step "A new message: the language follows the recipient; closing keeps the draft"
+step "A new message, on a page of its own: the language follows the recipient; closing keeps the draft"
 "$helper" keyboard com.apple.keylayout.US >/dev/null 2>&1
 log_mark
 key $KEY_N cmd
-check "⌘N opens a new message" wait_for 3 log_since "opened compose window (New)"
+check "⌘N starts a new message" wait_for 3 log_since "opened compose (New)"
+check "on a page of its own, in the main window" wait_for 3 log_since "showed compose"
+check "not a window of its own" windows_are 1
 sleep 0.5
 type_text "peter@horvath.sk"
 check "a .sk recipient switches it to Slovak" wait_for 3 log_since "compose language: sk_SK"
@@ -463,18 +469,18 @@ check "Tab out of the subject checks its last word too" \
   wait_for 3 log_since "left a spellchecked field: 1 misspelled"
 type_text "Beriem aj sánky."
 sleep 0.3
-shot_front 08-new-message
+shot 08-new-message
 key $KEY_W cmd
-check "⌘W closes it" wait_for 3 windows_are 1
+check "⌘W closes it" wait_for 3 log_since "closed compose"
+check "back to the inbox" wait_for 3 log_since "showed list"
+check "with the keyboard it had: U.S." wait_for 3 keyboard_is en
 check "keeping the draft, in Slovak" \
   equals "$(sql "select language, body from emails where mailbox = 'drafts' and subject = 'Silvester na chatee'")" "sk_SK|Beriem aj sánky."
-# The compose window switched the keyboard to Slovak: back to US for the shortcuts.
-"$helper" keyboard com.apple.keylayout.US >/dev/null 2>&1
 
 step "Discarding a message being written moves its draft to the Trash"
 log_mark
 key $KEY_N cmd
-check "⌘N opens a new message" wait_for 3 log_since "opened compose window (New)"
+check "⌘N starts a new message" wait_for 3 log_since "opened compose (New)"
 sleep 0.5
 type_text "nobody@example.com"
 key $KEY_TAB
@@ -484,9 +490,8 @@ check "it's saved as a draft" wait_for 4 log_since "saved draft"
 discarded=$(sql "select id from emails where subject = 'Not this one'")
 key $KEY_BACKSPACE cmd shift
 check "⇧⌘⌫ discards it" wait_for 3 log_since "discarded draft $discarded"
-check "the window closes" wait_for 3 windows_are 1
+check "back to the inbox" wait_for 3 log_since "showed list"
 check "the draft is in the Trash" equals "$(mailbox_of "$discarded")" trash
-"$helper" keyboard com.apple.keylayout.US >/dev/null 2>&1
 
 step "News: open a message in its own window, and archive it there"
 log_mark
@@ -498,6 +503,18 @@ check "o opens it in a new window" wait_for 3 log_since "opened email $news in a
 check "there are two windows" wait_for 3 windows_are 2
 sleep 0.6
 shot_front 09-news-window
+log_mark
+key $KEY_R
+check "r there starts a reply at the bottom of its thread, in that window" \
+  wait_for 3 log_since "replying at the bottom of the thread of email $news"
+check "still two windows" windows_are 2
+sleep 0.5
+shot_front 09a-news-window-reply
+key $KEY_ESCAPE
+check "Escape closes the reply" wait_for 3 log_since "closed compose"
+check "and not the window" windows_are 2
+check "nothing written, no draft kept" \
+  equals "$(sql "select count(*) from emails where mailbox = 'drafts' and in_reply_to = $news")" 0
 key $KEY_A
 check "a in that window archives it" wait_for 3 log_since "archived email $news"
 check "and closes the window" wait_for 3 log_since "closed the window of email $news"

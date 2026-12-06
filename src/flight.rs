@@ -6,9 +6,9 @@
 //! Undo plays it backwards: the tab spits the envelope out, it flies back to where the message
 //! shows again, and unfolds into it. Spam turns the letter red as it folds.
 //!
-//! Sending folds the message being written the same way, in its own window, and the envelope
-//! flies up out of it (`send_frame`); the main window's Sent tab swallows it on the same clock
-//! (`Direction::Arrive`).
+//! Sending folds the message being written the same way, from its sheet, and the envelope flies
+//! to the Sent tab. A reply sent from a message's own window flies nowhere there (it has no
+//! tabs); the main window's Sent tab swallows it all the same (`Direction::Arrive`).
 //!
 //! All of it runs on one clock (`Flight::started`); `frame` and `gulp_scale` say where things
 //! are at a moment, and the main window draws that each frame while a flight is on.
@@ -17,7 +17,7 @@ use std::cell::Cell;
 use std::rc::Rc;
 use std::time::{Duration, Instant};
 
-use gpui::{AnyElement, Bounds, Pixels, Point, div, point, prelude::*, px, size};
+use gpui::{AnyElement, AnyWindowHandle, Bounds, Pixels, Point, div, point, prelude::*, px, size};
 
 use crate::store::Mailbox;
 use crate::theme::{self, Theme};
@@ -37,6 +37,13 @@ const GULP_GROWTH: f32 = 0.26;
 const ENVELOPE: (f32, f32) = (54., 40.);
 const ENVELOPE_ARRIVING: (f32, f32) = (24., 18.);
 
+/// Where a message's envelope starts from: its sheet, where it was in a window.
+#[derive(Clone, Copy, Debug)]
+pub struct Origin {
+    pub window: AnyWindowHandle,
+    pub bounds: Bounds<Pixels>,
+}
+
 /// The message an envelope is flying back to: its row or sheet stays hidden until it lands.
 /// Shared by the main window with its list and the message open in it.
 pub type Landing = Rc<Cell<Option<i64>>>;
@@ -47,8 +54,8 @@ pub enum Direction {
     Away,
     /// Out of the tab, back to the message (undo).
     Back,
-    /// Only the tab swallowing it: the envelope flew in another window (a message sent from
-    /// its compose window, to Sent).
+    /// Only the tab swallowing it: the message left from another window (a reply sent from a
+    /// message's own window, to Sent).
     Arrive,
 }
 
@@ -189,19 +196,6 @@ pub fn frame(from: Bounds<Pixels>, to: Point<Pixels>, t: f32) -> Option<Frame> {
 
 /// How big the tab is `t` ms in, while it swallows the envelope: it grows quickly, shrinks a
 /// little past its size, and settles. `None` before and after.
-/// A message being sent, at `t` ms: the page folds into an envelope that flies up out of the
-/// window's top right corner (`window` is its size), past the Send button. `None` once it's
-/// gone: the window closes then.
-pub fn send_frame(page: Bounds<Pixels>, window: gpui::Size<Pixels>, t: f32) -> Option<Frame> {
-    let exit = point(window.width - px(90.), px(-60.));
-    frame(page, exit, t)
-}
-
-/// How long the envelope takes to leave a compose window.
-pub fn send_duration() -> Duration {
-    Duration::from_millis(FLY_END as u64)
-}
-
 pub fn gulp_scale(t: f32) -> Option<f32> {
     if !(GULP_START..GULP_END).contains(&t) {
         return None;
@@ -362,19 +356,8 @@ mod tests {
     }
 
     #[test]
-    fn a_sent_message_flies_out_of_its_window_and_sent_swallows_it() {
+    fn sent_from_another_window_the_sent_tab_swallows_it() {
         let page = bounds(16., 56., 800., 700.);
-        let window = size(px(832.), px(760.));
-        let leaving = send_frame(page, window, FLY_END - 20.).unwrap();
-        assert!(
-            leaving.bounds.center().y.as_f32() < 60.,
-            "near the top as it goes"
-        );
-        assert!(
-            leaving.bounds.center().x.as_f32() > 600.,
-            "to the right, past Send"
-        );
-        assert!(send_frame(page, window, FLY_END).is_none());
         // In the main window, only the Sent tab: no envelope, and the gulp as it gets there.
         let started = Instant::now();
         let at = |ms: u64| started + Duration::from_millis(ms);

@@ -58,18 +58,19 @@ phases.
 
 - The e2e script asserts on `WATERWAY_DEBUG` log lines (`crate::debug_log`). Keep their wording:
   `loaded N emails in MAILBOX`, `loaded N emails for search "Q"`, `selected email N`
-  (`mail_list.rs`); `opened email N`, `showed list`, `showed tab MAILBOX`, `showed search`, `cleared
-  the search`, `showed settings`, `power through: email N (I of T)`, `power through: stopped`,
-  `power through: done with approved senders, N from new senders`, `power through: done`, `flew
-  email N to MAILBOX`, `flew email N back from MAILBOX`, `opened the more menu`, `closed the menu`,
-  `appearance: MODE` (`root.rs`); `more menu: ROW` (`root/more_menu.rs`); `archived email N`,
-  `marked email N read`, `moved email N to spam`, `moved email N to trash`, `restored email N to
-  MAILBOX`, `approved sender A`, `undid LABEL of email N`, `copied sender address A` (`mail.rs`);
-  `showed dates in full`, `showed dates as time ago`, `showed thread of email N: K messages`,
-  `showed email N in its thread` (the current message of a thread changed), `marking email N as
-  read`, `email N seen after 3 s` (`email_view.rs`); `opened email N in a new window`, `closed the
-  window of email N` (`email_window.rs`); `opened compose window (KIND)`, `compose language: CODE`,
-  `saved draft N`, `discarded draft N`, `sent email N` (`compose.rs`); `left a spellchecked field: N
+  (`mail_list.rs`); `opened email N`, `showed list`, `showed tab MAILBOX`, `showed search`, `showed
+  compose`, `cleared the search`, `showed settings`, `power through: email N (I of T)`, `power
+  through: stopped`, `power through: done with approved senders, N from new senders`, `power
+  through: done`, `flew email N to MAILBOX`, `flew email N back from MAILBOX`, `opened the more
+  menu`, `closed the menu`, `appearance: MODE` (`root.rs`); `more menu: ROW` (`root/more_menu.rs`);
+  `archived email N`, `marked email N read`, `moved email N to spam`, `moved email N to trash`,
+  `restored email N to MAILBOX`, `approved sender A`, `undid LABEL of email N`, `copied sender
+  address A` (`mail.rs`); `showed dates in full`, `showed dates as time ago`, `showed thread of
+  email N: K messages`, `showed email N in its thread` (the current message of a thread changed),
+  `marking email N as read`, `email N seen after 3 s`, `replying at the bottom of the thread of
+  email N` (`email_view.rs`); `opened email N in a new window`, `closed the window of email N`
+  (`email_window.rs`); `opened compose (KIND)`, `closed compose`, `compose language: CODE`, `saved
+  draft N`, `discarded draft N`, `sent email N` (`compose.rs`); `left a spellchecked field: N
   misspelled` (`text_field.rs`); `downloaded attachment N`, `opened attachment N`
   (`attachments.rs`); `attachment N at X,Y`, `text of email N at X,Y`, `date of email N at X,Y`,
   `email N in its thread at X,Y`, `power through button at X,Y`, `clear search button at X,Y`
@@ -86,8 +87,9 @@ phases.
   digit characters; on a layout where the number row types letters (Slovak: + ľ š č…),
   `Root::number_row` reads the keys by position (`keys::number_row_digit`). The ⋮ menu's rows
   and keys are in `root/more_menu.rs`.
-- Plain-letter shortcuts are bound in `Mail && !TextField`, their `⌘` versions in `Mail`; a
-  text field's own `⌘A`/`⌘C`/`⌘Z` win there because its context is deeper. The ⌘ binding is
+- Plain-letter shortcuts are bound in `Mail && !TextField && !Compose`, their `⌘` versions in
+  `Mail && !Compose` (not while writing); a text field's own `⌘A`/`⌘C`/`⌘Z` win there because
+  its context is deeper. The ⌘ binding is
   registered first: a menu shows an action's first binding. No mail action goes in a menu (a
   plain-letter key equivalent would fire while typing). The main window and a message's own
   window take the mail actions through `keys::on_mail_actions`: a new `MailAction` gets its
@@ -120,8 +122,15 @@ phases.
 - An action that moves a message out of sight says where it went (`mail::Done::to`), and the
   main window flies an envelope there (`flight.rs`); undoing it flies the envelope back out
   of that tab, to the message's row or sheet (hidden until it lands: `flight::Landing`).
-  Sending folds the compose window's page and flies it out of the window, which closes when
-  it's gone, and the Sent tab gulps. With Reduce Motion on, nothing flies.
+  Sending folds the message's sheet into an envelope that flies to the Sent tab, from where
+  `MailEvent::Sent` says the sheet was (`flight::Origin`); sent from a message's own window,
+  the Sent tab only gulps. With Reduce Motion on, nothing flies.
+- Writing happens in the main window: a new message, a forward or a draft on a page of its own
+  (`Page::Compose`, which goes back to the page before), a reply at the bottom of the thread it
+  answers (`EmailView::reply`; a draft of one too), in a message's own window as well. While
+  a reply has the keyboard, the buttons beside the thread are its own. A `ComposeView` keeps
+  its draft however it goes (`on_release`), and not before something's written in it. The ⌘
+  mail keys don't reach the message answered while writing (`Mail && !Compose`).
 - The inbox lists everything in it, read or not (approved senders first, then new senders):
   only archiving or moving a message takes it out. Powering through goes through what's
   unread: the approved senders' first, then (after the page that asks) the new senders'. The
@@ -158,6 +167,6 @@ phases.
   false anywhere inside a text field.
 - Escape: `TextField` binds it to `DismissMenu` and passes it on when no spelling menu is
   open; `Root`, `EmailWindow` and `ComposeView` handle it next.
-- The e2e script presses keys by key code. The compose window switches the keyboard to the
-  message's language (Slovak is QWERTZ-ish: `Z`/`Y` and the number row differ), so the script
-  switches back to U.S. after writing.
+- The e2e script presses keys by key code. Writing switches the keyboard to the message's
+  language (Slovak is QWERTZ-ish: `Z`/`Y` and the number row differ) and back to the one there
+  was when it ends (`input_source::restore`); the script checks that it's U.S. again.

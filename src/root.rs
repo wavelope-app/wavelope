@@ -1,5 +1,8 @@
 //! The main window: a toolbar with the mailboxes as tabs (Inbox, Sent, News, Archive, Spam;
-//! Drafts and Trash in the ⋮ menu), and below it a mailbox's list, a message, or the settings.
+//! Drafts and Trash in the ⋮ menu), and below it a mailbox's list, a message, the settings, or
+//! a message being written. Writing happens here: a new message (or a forward, or a draft) on a
+//! page of its own, a reply at the bottom of its thread (`write`). Other windows write here too
+//! (`write_in_main_window`).
 //!
 //! Powering through goes through the new mail in the inbox, oldest first, one message at a
 //! time in full: marking one read, archiving it or moving it to spam goes on to the next. First
@@ -21,12 +24,12 @@ use std::rc::Rc;
 use std::time::{Duration, Instant};
 
 use gpui::{
-    AnyElement, App, Bounds, ClickEvent, Context, Entity, FocusHandle, Focusable, KeyDownEvent,
-    MouseButton, MouseDownEvent, Pixels, Point, SharedString, Subscription, Window, canvas,
-    deferred, div, point, prelude::*, px, size, transparent_black,
+    AnyElement, App, Bounds, ClickEvent, Context, Entity, FocusHandle, Focusable, Global,
+    KeyDownEvent, MouseButton, MouseDownEvent, Pixels, Point, SharedString, Subscription, Window,
+    WindowHandle, canvas, deferred, div, point, prelude::*, px, size, transparent_black,
 };
 
-use crate::compose::{self, ComposeKind};
+use crate::compose::{ComposeEvent, ComposeKind, ComposeView, Place};
 use crate::debug_log;
 use crate::email_view::EmailView;
 use crate::email_window;
@@ -81,6 +84,31 @@ enum Page {
     PowerDone {
         new_senders: usize,
     },
+    /// A message being written (not a reply: that's at the bottom of its thread), and the page
+    /// to go back to once it's sent, closed or discarded.
+    Compose {
+        view: Entity<ComposeView>,
+        back: Box<Page>,
+    },
+}
+
+/// The main window, for writing from another one: ⌘N, or forwarding from a message's own
+/// window.
+pub struct MainWindow(pub WindowHandle<Root>);
+
+impl Global for MainWindow {}
+
+/// Writes `kind` in the main window, brought to the front.
+pub fn write_in_main_window(kind: ComposeKind, cx: &mut App) {
+    let Some(handle) = cx.try_global::<MainWindow>().map(|main| main.0) else {
+        return;
+    };
+    handle
+        .update(cx, |root, window, cx| {
+            window.activate_window();
+            root.write(kind, window, cx);
+        })
+        .ok();
 }
 
 struct Toast {
@@ -107,6 +135,19 @@ fn page_middle(window: &Window) -> Bounds<Pixels> {
         point(viewport.width / 2., viewport.height / 2.),
         size(px(320.), px(200.)),
     )
+}
+
+/// The message a reply (or a draft of one) answers, if it's there to show it under.
+fn answered(kind: ComposeKind, store: &Store) -> Option<i64> {
+    let original = match kind {
+        ComposeKind::Reply { id, .. } => id,
+        ComposeKind::Draft(id) => store.email(id).ok().flatten()?.in_reply_to?,
+        ComposeKind::New | ComposeKind::Forward(_) => return None,
+    };
+    match store.email_state(original) {
+        Ok(Some(state)) if state.mailbox != Mailbox::Drafts => Some(original),
+        _ => None,
+    }
 }
 
 pub struct Root {
@@ -146,6 +187,8 @@ pub struct Root {
     /// The ⋮ menu's row picked with the keyboard (or under the mouse), by its place in
     /// `MoreItem::all`.
     more_selection: Option<usize>,
+    /// The compose page's events (`Page::Compose`).
+    _compose_subscription: Option<Subscription>,
     _subscriptions: Vec<Subscription>,
 }
 
@@ -208,6 +251,7 @@ impl Root {
             power_done_focus: cx.focus_handle(),
             more_menu_focus: cx.focus_handle(),
             more_selection: None,
+            _compose_subscription: None,
             _subscriptions: subscriptions,
         };
         let landing = this.landing.clone();
@@ -226,11 +270,13 @@ impl Root {
             self.refresh_counts(cx);
             return;
         }
-        if let MailEvent::Sent { to } = event {
+        if let MailEvent::Sent { id, to, from } = event {
             self.show_toast(format!("Sent to {to}"), false, cx);
-            // Its envelope flies up out of the compose window; the Sent tab swallows it.
-            if !cx.reduce_motion() && self.flight.is_none() {
-                self.start_flight(
+            match from.filter(|from| from.window == window.window_handle()) {
+                // Its sheet folds up into an envelope that flies to the Sent tab.
+                Some(from) => self.fly(*id, Some(from.bounds), Mailbox::Sent, window, cx),
+                // Sent from another window: the Sent tab swallows it all the same.
+                None if !cx.reduce_motion() && self.flight.is_none() => self.start_flight(
                     Flight {
                         from: page_middle(window),
                         to: Mailbox::Sent,
@@ -238,7 +284,8 @@ impl Root {
                         direction: Direction::Arrive,
                     },
                     cx,
-                );
+                ),
+                None => {}
             }
         }
         self.list.update(cx, |list, cx| list.reload(cx));
@@ -272,8 +319,7 @@ impl Root {
             ..
         })) = store.email_state(id)
         {
-            cx.defer(move |cx| compose::open(ComposeKind::Draft(id), cx));
-            return;
+            return self.write(ComposeKind::Draft(id), window, cx);
         }
         let Some(view) = EmailView::open(id, false, cx) else {
             return;
@@ -342,7 +388,7 @@ impl Root {
         match &self.page {
             Page::Email(view) => Some(view.read(cx).id()),
             Page::List => self.list.read(cx).selected(),
-            Page::Settings(_) | Page::PowerDone { .. } => None,
+            Page::Settings(_) | Page::PowerDone { .. } | Page::Compose { .. } => None,
         }
     }
 
@@ -573,27 +619,123 @@ impl Root {
         cx.defer(move |cx| email_window::open(id, cx));
     }
 
-    fn compose(&mut self, kind: impl FnOnce(i64) -> ComposeKind, cx: &mut Context<Self>) {
-        if let Some(id) = self.target(cx) {
-            let kind = kind(id);
-            cx.defer(move |cx| compose::open(kind, cx));
+    // MARK: Writing
+
+    /// Writing: a reply (or a draft of one) at the bottom of the thread it answers, open
+    /// already or opened for it; anything else on a page of its own.
+    pub fn write(&mut self, kind: ComposeKind, window: &mut Window, cx: &mut Context<Self>) {
+        self.open_menu = None;
+        match answered(kind, cx.global::<Store>()) {
+            Some(original) => self.reply_in_thread(original, kind, window, cx),
+            None => self.show_compose_page(kind, window, cx),
         }
     }
 
-    fn reply(&mut self, _: &Reply, _: &mut Window, cx: &mut Context<Self>) {
-        self.compose(|id| ComposeKind::Reply { id, all: false }, cx)
+    /// A reply at the bottom of the thread of `original`: the thread open, if it's there, or
+    /// opened.
+    fn reply_in_thread(
+        &mut self,
+        original: i64,
+        kind: ComposeKind,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let open = match &self.page {
+            Page::Email(view) if view.read(cx).thread_ids().contains(&original) => {
+                Some(view.clone())
+            }
+            _ => None,
+        };
+        let view = match open {
+            Some(view) => view,
+            None => {
+                self.open_email(original, window, cx);
+                let Page::Email(view) = &self.page else {
+                    return;
+                };
+                view.clone()
+            }
+        };
+        if let Err(error) = view.update(cx, |view, cx| view.reply(kind, window, cx)) {
+            self.show_toast(format!("Couldn't write that: {error:#}"), false, cx);
+        }
     }
 
-    fn reply_all(&mut self, _: &ReplyAll, _: &mut Window, cx: &mut Context<Self>) {
-        self.compose(|id| ComposeKind::Reply { id, all: true }, cx)
+    /// A new message, a forward or a draft, on a page of its own. Writing another one meanwhile
+    /// keeps the first as a draft.
+    fn show_compose_page(
+        &mut self,
+        kind: ComposeKind,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        // The one written before is done first: the new one starts from the keyboard it had.
+        if let Page::Compose { view, .. } = &self.page {
+            view.clone().update(cx, |view, cx| view.leave(window, cx));
+        }
+        let view = match ComposeView::open(kind, Place::Page, window, cx) {
+            Ok(view) => view,
+            Err(error) => {
+                return self.show_toast(format!("Couldn't write that: {error:#}"), false, cx);
+            }
+        };
+        self._compose_subscription = Some(cx.subscribe_in(
+            &view,
+            window,
+            |this, _, _: &ComposeEvent, window, cx| this.close_compose_page(window, cx),
+        ));
+        let back = match std::mem::replace(&mut self.page, Page::List) {
+            Page::Compose { back, .. } => back,
+            page => Box::new(page),
+        };
+        self.page = Page::Compose { view, back };
+        debug_log(format_args!("showed compose"));
+        cx.notify();
     }
 
-    fn forward(&mut self, _: &Forward, _: &mut Window, cx: &mut Context<Self>) {
-        self.compose(ComposeKind::Forward, cx)
+    /// Sent, closed or discarded: back to the page there was before.
+    fn close_compose_page(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let Page::Compose { back, .. } = std::mem::replace(&mut self.page, Page::List) else {
+            return;
+        };
+        match *back {
+            Page::Email(view) => {
+                // It may have changed meanwhile, or gone.
+                if view.update(cx, |view, cx| view.reload(cx)) {
+                    self.show_email_view(view, window, cx);
+                } else {
+                    self.show_list(window, cx);
+                }
+            }
+            Page::List | Page::Compose { .. } => self.show_list(window, cx),
+            page => {
+                self.page = page;
+                self.focus_page(window, cx);
+                cx.notify();
+            }
+        }
     }
 
-    fn new_message(&mut self, _: &NewMessage, _: &mut Window, cx: &mut Context<Self>) {
-        cx.defer(|cx| compose::open(ComposeKind::New, cx));
+    fn reply(&mut self, _: &Reply, window: &mut Window, cx: &mut Context<Self>) {
+        if let Some(id) = self.target(cx) {
+            self.write(ComposeKind::Reply { id, all: false }, window, cx);
+        }
+    }
+
+    fn reply_all(&mut self, _: &ReplyAll, window: &mut Window, cx: &mut Context<Self>) {
+        if let Some(id) = self.target(cx) {
+            self.write(ComposeKind::Reply { id, all: true }, window, cx);
+        }
+    }
+
+    fn forward(&mut self, _: &Forward, window: &mut Window, cx: &mut Context<Self>) {
+        if let Some(id) = self.target(cx) {
+            self.write(ComposeKind::Forward(id), window, cx);
+        }
+    }
+
+    fn new_message(&mut self, _: &NewMessage, window: &mut Window, cx: &mut Context<Self>) {
+        self.write(ComposeKind::New, window, cx);
     }
 
     // MARK: Powering through
@@ -847,6 +989,10 @@ impl Root {
 
     fn go_back(&mut self, _: &GoBack, window: &mut Window, cx: &mut Context<Self>) {
         match &self.page {
+            // Closed (the draft kept): it says so, and the page before comes back.
+            Page::Compose { view, .. } => {
+                view.clone().update(cx, |view, cx| view.close(window, cx));
+            }
             Page::Email(_) | Page::Settings(_) | Page::PowerDone { .. } => {
                 if self.power.is_some() {
                     debug_log(format_args!("power through: stopped"));
@@ -866,6 +1012,9 @@ impl Root {
             Page::Email(view) => window.focus(&view.focus_handle(cx), cx),
             Page::Settings(page) => window.focus(&page.focus_handle(cx), cx),
             Page::PowerDone { .. } => window.focus(&self.power_done_focus, cx),
+            Page::Compose { view, .. } => {
+                view.clone().update(cx, |view, cx| view.focus(window, cx))
+            }
         }
     }
 
@@ -1517,9 +1666,10 @@ impl Render for Root {
             Page::Email(view) => view.clone().into_any_element(),
             Page::Settings(page) => page.clone().into_any_element(),
             Page::PowerDone { new_senders } => self.render_power_done(*new_senders, &theme, cx),
+            Page::Compose { view, .. } => view.clone().into_any_element(),
         };
         let can_undo = mail::mail(cx).read(cx).can_undo();
-        let on_mail = !matches!(self.page, Page::Settings(_));
+        let on_mail = !matches!(self.page, Page::Settings(_) | Page::Compose { .. });
         div()
             .key_context("Mail MainWindow")
             .on_key_down(cx.listener(Self::number_row))
@@ -1601,5 +1751,57 @@ impl Render for Root {
                     ),
             )
             .children(flight_frame.map(|frame| deferred(flight::render(frame, &theme)).priority(1)))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use chrono::Utc;
+
+    use super::*;
+    use crate::sample;
+    use crate::spelling::Language;
+    use crate::store::Draft;
+
+    #[test]
+    fn a_reply_is_written_under_what_it_answers_anything_else_on_a_page() {
+        let store = Store::open_in_memory().unwrap();
+        sample::seed(&store).unwrap();
+        let dinner = store
+            .search("Večera v sobotu", 10)
+            .unwrap()
+            .into_iter()
+            .find(|email| email.subject == "Večera v sobotu?")
+            .unwrap()
+            .id;
+        let draft = |in_reply_to: Option<i64>| Draft {
+            to: "jana.novakova@zoznam.sk".into(),
+            cc: String::new(),
+            subject: "Re: Večera v sobotu?".into(),
+            body: "Prídeme.".into(),
+            language: Language::Slovak,
+            in_reply_to,
+        };
+        let reply = store
+            .save_draft(None, &draft(Some(dinner)), Utc::now())
+            .unwrap();
+        let new = store.save_draft(None, &draft(None), Utc::now()).unwrap();
+
+        let all = false;
+        assert_eq!(
+            answered(ComposeKind::Reply { id: dinner, all }, &store),
+            Some(dinner)
+        );
+        // A draft of a reply goes on under the message it answers; another draft on a page.
+        assert_eq!(answered(ComposeKind::Draft(reply), &store), Some(dinner));
+        assert_eq!(answered(ComposeKind::Draft(new), &store), None);
+        assert_eq!(answered(ComposeKind::New, &store), None);
+        assert_eq!(answered(ComposeKind::Forward(dinner), &store), None);
+        // What it answered is gone: on a page.
+        store.delete_draft(reply).unwrap();
+        let orphan = store
+            .save_draft(None, &draft(Some(i64::MAX)), Utc::now())
+            .unwrap();
+        assert_eq!(answered(ComposeKind::Draft(orphan), &store), None);
     }
 }

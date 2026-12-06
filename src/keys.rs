@@ -11,6 +11,9 @@
 //!
 //! Deleting (to the trash) is `d` (⌘D in a text field), and ⌫ or ⌘⌫ outside one (a text field
 //! keeps its own: ⌘⌫ deletes to the start of the line there).
+//!
+//! While a message is being written (in its `Compose` context), none of them act on the message
+//! open: ⌘S there isn't spam, ⌘Z undoes typing, Escape closes what's being written.
 
 use gpui::{Action, App, Context, InteractiveElement, KeyBinding, Keystroke, Window, actions};
 
@@ -95,9 +98,10 @@ pub fn on_mail_actions<E: InteractiveElement, T: 'static>(
 }
 
 pub fn bind_keys(cx: &mut App) {
-    // A window with mail in it: the main window, and a message open in its own window.
-    let plain = Some("Mail && !TextField");
-    let any = Some("Mail");
+    // A window with mail in it: the main window, and a message open in its own window. Not while
+    // writing a message there.
+    let plain = Some("Mail && !TextField && !Compose");
+    let any = Some("Mail && !Compose");
     let reading = Some("EmailView && !TextField");
     let tabs = Some("MainWindow && !TextField");
     let menu = Some("MoreMenu");

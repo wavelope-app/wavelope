@@ -13,6 +13,9 @@
 //! (`MARK_READ_AFTER`): beside its date, a ring fills up in green, "Marking as read", and then
 //! it says "Seen". Going elsewhere sooner leaves it unread.
 //!
+//! A reply is written at the bottom of the thread (`reply`), joined to it by the line; while it
+//! has the keyboard, the buttons beside the sheet are its own (`compose::side_buttons`).
+//!
 //! Mail from a sender who isn't approved never loads images or other remote content. (Phase 2
 //! shows the text part only, so nothing remote loads for anyone yet; the notice says what would.)
 
@@ -27,12 +30,13 @@ use anyhow::Result;
 use chrono::{DateTime, Local, Utc};
 use gpui::{
     AnyElement, App, AppContext, Bounds, ClickEvent, Context, Entity, FocusHandle, Focusable,
-    Global, Hsla, MouseButton, PathBuilder, Pixels, ScrollHandle, SharedString, Task, Window,
-    canvas, div, point, prelude::*, px,
+    Global, Hsla, MouseButton, PathBuilder, Pixels, ScrollHandle, SharedString, Subscription, Task,
+    Window, canvas, div, point, prelude::*, px,
 };
 
 use crate::address;
 use crate::attachments;
+use crate::compose::{self, ComposeEvent, ComposeKind, ComposeView, Place};
 use crate::debug_log;
 use crate::flight::Landing;
 use crate::format;
@@ -49,10 +53,10 @@ use crate::theme::{self, Theme, theme};
 use crate::ui::{self, Tooltip, icon};
 
 /// The space above the sheet (or the power through bar).
-const TOP: f32 = ui::PAGE_TOP;
+pub const TOP: f32 = ui::PAGE_TOP;
 /// When it came, above the sheet: its line, and the room under it.
-const DATELINE_HEIGHT: f32 = 20.;
-const DATELINE_GAP: f32 = 10.;
+pub const DATELINE_HEIGHT: f32 = 20.;
+pub const DATELINE_GAP: f32 = 10.;
 /// The power through bar over a message being powered through, and the room under it.
 const POWER_HEIGHT: f32 = 38.;
 const POWER_GAP: f32 = 14.;
@@ -64,7 +68,7 @@ pub const MARK_READ_AFTER: Duration = Duration::from_secs(3);
 const RING_SIZE: f32 = 13.;
 const RING_STROKE: f32 = 2.;
 /// Inside a sheet, around what's on it.
-const SHEET_PADDING: f32 = 44.;
+pub const SHEET_PADDING: f32 = 44.;
 /// The sender's initial, at the top left of a sheet.
 const AVATAR_SIZE: f32 = 38.;
 /// A thread: the room between one message's sheet and the next one's date; the line joining
@@ -191,6 +195,12 @@ pub struct EmailView {
     reading: Option<Reading>,
     /// The messages marked read here, after a while as the current one: their date says "Seen".
     seen_here: HashSet<i64>,
+    /// A reply being written, at the bottom of the thread.
+    reply: Option<Entity<ComposeView>>,
+    /// The reply has the keyboard (as of the last frame): its dot is the lit one, and the
+    /// buttons beside the sheet are its own.
+    reply_focused: bool,
+    _reply_subscription: Option<Subscription>,
     focus_handle: FocusHandle,
     /// Keeps "3 minutes ago" up to date.
     _refresh: Task<()>,
@@ -331,6 +341,9 @@ impl EmailView {
                 landing: None,
                 reading: None,
                 seen_here: HashSet::new(),
+                reply: None,
+                reply_focused: false,
+                _reply_subscription: None,
                 focus_handle: cx.focus_handle(),
                 _refresh: cx.spawn(async move |this, cx| {
                     loop {
@@ -448,6 +461,50 @@ impl EmailView {
         self.seen_here.retain(|id| read.contains(id));
         cx.notify();
         true
+    }
+
+    // MARK: Replying
+
+    /// Writing a reply (or going on with a draft of one), at the bottom of the thread, scrolled
+    /// to, with the keyboard in it. One at a time: with one there already, the keyboard goes to
+    /// it. `Err` if what it answers is gone.
+    pub fn reply(
+        &mut self,
+        kind: ComposeKind,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Result<()> {
+        if let Some(reply) = self.reply.clone() {
+            reply.update(cx, |reply, cx| reply.focus(window, cx));
+        } else {
+            let reply = ComposeView::open(kind, Place::Thread(self.scroll.clone()), window, cx)?;
+            self._reply_subscription = Some(cx.subscribe_in(
+                &reply,
+                window,
+                // Sent (it's in the thread now), closed or discarded: it goes, and the thread
+                // has the keyboard again.
+                |this, _, _: &ComposeEvent, window, cx| {
+                    this.reply = None;
+                    window.focus(&this.focus_handle, cx);
+                    cx.notify();
+                },
+            ));
+            self.reply = Some(reply);
+            debug_log(format_args!(
+                "replying at the bottom of the thread of email {}",
+                self.id()
+            ));
+        }
+        // It's the column's child after the messages: its top at the top of the page.
+        self.scroll.scroll_to_top_of_item(self.messages.len());
+        cx.notify();
+        Ok(())
+    }
+
+    /// The messages and the reply being written: a thread's line joins them when there's more
+    /// than one.
+    fn items(&self) -> usize {
+        self.messages.len() + usize::from(self.reply.is_some())
     }
 
     // MARK: The current message
@@ -854,8 +911,8 @@ impl EmailView {
             .mb(px(DATELINE_GAP))
             .flex()
             .items_center();
-        let row = if self.messages.len() > 1 {
-            let dot = if index == self.current {
+        let row = if self.items() > 1 {
+            let dot = if index == self.current && !self.reply_focused {
                 theme.accent
             } else {
                 theme.placeholder
@@ -969,7 +1026,7 @@ impl EmailView {
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let first = index == 0;
-        let last = index + 1 == self.messages.len();
+        let last = index + 1 == self.items();
         // Powering through, the bar above the column is the room above the first.
         let above = match (first, self.power.is_some()) {
             (true, true) => 0.,
@@ -978,7 +1035,7 @@ impl EmailView {
         };
         // From the first dot down to the last, behind the sheets between them.
         let dot = above + DATELINE_HEIGHT / 2.;
-        let line = (self.messages.len() > 1).then(|| {
+        let line = (self.items() > 1).then(|| {
             let line = div()
                 .absolute()
                 .left(px(LINE_X - 1.))
@@ -1006,6 +1063,57 @@ impl EmailView {
                     .children(line)
                     .child(dateline)
                     .child(sheet),
+            )
+            .into_any_element()
+    }
+
+    /// The reply being written, at the bottom of the thread: the line comes down to its dot,
+    /// and what it is is beside it, where a message's date is.
+    fn render_reply(
+        &self,
+        reply: &Entity<ComposeView>,
+        layout: Layout,
+        theme: &Theme,
+        cx: &App,
+    ) -> AnyElement {
+        let dot = if self.reply_focused {
+            theme.accent
+        } else {
+            theme.placeholder
+        };
+        let line = div()
+            .absolute()
+            .left(px(LINE_X - 1.))
+            .w(px(2.))
+            .top_0()
+            .h(px(THREAD_GAP + DATELINE_HEIGHT / 2.))
+            .bg(theme.border);
+        let heading = div()
+            .h(px(DATELINE_HEIGHT))
+            .mb(px(DATELINE_GAP))
+            .flex()
+            .items_center()
+            .child(thread_dot(dot, theme))
+            .child(
+                div()
+                    .text_size(px(14.))
+                    .line_height(px(DATELINE_HEIGHT))
+                    .text_color(theme.secondary_text)
+                    .child(reply.read(cx).heading()),
+            );
+        div()
+            .flex_none()
+            .w_full()
+            .flex()
+            .justify_center()
+            .child(
+                div()
+                    .relative()
+                    .w(px(layout.sheet_width))
+                    .pt(px(THREAD_GAP))
+                    .child(line)
+                    .child(heading)
+                    .child(reply.clone()),
             )
             .into_any_element()
     }
@@ -1254,7 +1362,18 @@ impl Render for EmailView {
         if self.reading.is_some() && !cx.reduce_motion() {
             window.request_animation_frame();
         }
-        let actions = self.render_actions(layout.labels, cx);
+        self.reply_focused = self
+            .reply
+            .as_ref()
+            .is_some_and(|reply| reply.read(cx).has_focus(window, cx));
+        // The buttons beside the sheet are for what has the keyboard: the reply being written,
+        // or the current message.
+        let actions = match &self.reply {
+            Some(reply) if self.reply_focused => {
+                compose::side_buttons(reply.read(cx).language(), layout.labels, &theme)
+            }
+            _ => self.render_actions(layout.labels, cx),
+        };
         // Powering through, its bar stays above the column, however far down a thread the
         // message is.
         let power = self.power.map(|power| {
@@ -1273,6 +1392,10 @@ impl Render for EmailView {
         let messages: Vec<AnyElement> = (0..self.messages.len())
             .map(|index| self.render_message(index, layout, &theme, cx))
             .collect();
+        let reply = self
+            .reply
+            .as_ref()
+            .map(|reply| self.render_reply(reply, layout, &theme, cx));
         // The buttons start level with the top of the (first) sheet.
         let sheet_top = TOP
             + DATELINE_HEIGHT
@@ -1315,6 +1438,7 @@ impl Render for EmailView {
                     .flex()
                     .flex_col()
                     .children(messages)
+                    .children(reply)
                     .child(div().flex_none().h(px(120.))),
             )
             // The buttons, beside the sheet on its right, stay where they are as it scrolls.

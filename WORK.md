@@ -7,8 +7,6 @@ Newest first within each section. See TASK.md for the brief.
 
 ### Phase 2.5 (branch `phase-2.5`, a commit per feature)
 
-- [ ] Writing in the main window: a new message on a page of its own, a reply at the bottom
-      of its thread.
 
 ### Phase 3: HTML email (from the code review)
 
@@ -111,6 +109,46 @@ On the branch `phase-2.5`, a commit for each feature.
   list, with the action's toast (⌘Z brings the message back to its row). The page between the
   approved senders' and the new senders' new mail stays, only when there is new mail from new
   senders; the "All caught up" page is gone. Logs `power through: done`, then `showed list`.
+- Writing happens in the main window, not a window of its own. A new message (⌘N, from any
+  window), a forward or a draft is a page of its own (`Page::Compose`): "New message" above a
+  sheet like a message's, To, Cc, Subject, the text and the signature on it, and beside it its
+  buttons led by their keys (Send ⌘↩, the language ⌘L, Close Esc, Discard ⇧⌘⌫:
+  `compose::side_buttons`). Sent, closed or discarded, the page before comes back (a message
+  open, the power through included). A reply (or a draft of one, from Drafts) is at the bottom
+  of the thread it answers (`EmailView::reply`), joined by the thread's line to a dot with
+  "Reply" beside it, scrolled to and with the keyboard in it; while it has the keyboard, its dot
+  is the lit one and the buttons beside the thread are its own. The same in a message's own
+  window; a forward from there goes to the main window (`root::write_in_main_window`, through
+  the `MainWindow` global).
+- Sending folds the sheet into an envelope that flies to the Sent tab, from where it was
+  written (`MailEvent::Sent` carries `flight::Origin`, the window and the sheet's bounds); sent
+  from a message's own window, the main window's Sent tab only gulps (`Direction::Arrive`, as
+  before). `flight::send_frame` is gone.
+- The keyboard: writing switches it to the message's language, as before, and now back to the
+  one there was when writing ends (sent, closed, discarded, or the view gone:
+  `input_source::current`, `restore`), since it's the main window's keyboard: the shortcuts
+  would have been on Slovak's QWERTZ after a Slovak reply.
+- A `ComposeView` saves its draft however it goes (`cx.on_release`): another tab, the search,
+  another thread. A reply or a forward isn't kept as a draft until something's written in it
+  (`touched`): `r` then Escape leaves nothing behind.
+- While writing, the mail keys don't act on the message open: the ⌘ versions are bound in
+  `Mail && !Compose` (⌘S was spam, ⌘D delete, ⌘Z undo of the last action), the plain letters
+  in `Mail && !TextField && !Compose`. Escape in the `Compose` context closes it (a field's own
+  Escape first closes its spelling menu).
+- Logs: `opened compose (KIND)` (was `opened compose window (KIND)`), `showed compose`,
+  `closed compose`, `replying at the bottom of the thread of email N`; the e2e test checks the
+  reply in the thread, its flight to Sent, the keyboard back to U.S., the new message's page,
+  and a reply started and closed in a news message's own window (no draft kept).
+- Decisions:
+  - The compose buttons beside the sheet, led by their keys, as a message's are: the app's
+    one place for what can be done, rather than a bar on the sheet. In a thread they're the
+    reply's only while it has the keyboard (what the keys act on).
+  - A forward is a new message (its own page), not a reply in the thread.
+  - The language menu is gone: with two languages, its button switches (⌘L as before).
+- A side button's key of three symbols (⇧⌘⌫) is in smaller type, to fit the column of keys.
+  The shortcuts panel says Escape closes too.
+- Tests: 83 unit tests (`root::answered`: a reply, and a draft of one, under what it answers;
+  anything else on a page); e2e 202 passed in the VM.
 
 ### 2026-12-06: The toolbar owns its drag
 

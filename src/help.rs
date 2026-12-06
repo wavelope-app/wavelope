@@ -80,7 +80,7 @@ const SECTIONS: &[Section] = &[
             (&["⌘L"], "Switch the language"),
             (&["Tab", "⇧Tab"], "Next, previous field"),
             (&["⇧⌘⌫"], "Discard the draft (to Trash)"),
-            (&["⌘W"], "Close, keeping the draft"),
+            (&["Esc", "⌘W"], "Close, keeping the draft"),
         ],
     },
     Section {

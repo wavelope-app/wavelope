@@ -131,20 +131,6 @@ pub fn menu_row(id: impl Into<SharedString>, lit: bool, theme: &Theme) -> Statef
         .when(lit, |this| this.bg(theme.selected_row))
 }
 
-pub fn menu_item(id: impl Into<SharedString>, theme: &Theme) -> Stateful<Div> {
-    let hover = theme.hover;
-    div()
-        .id(gpui::ElementId::Name(id.into()))
-        .flex()
-        .items_center()
-        .gap(px(8.))
-        .px(px(8.))
-        .py(px(5.))
-        .rounded(px(6.))
-        .cursor_pointer()
-        .hover(move |style| style.bg(hover))
-}
-
 /// A heading over a group of menu rows.
 pub fn menu_label(label: &'static str, theme: &Theme) -> impl IntoElement {
     div()
@@ -356,12 +342,14 @@ pub fn side_button(
 /// The column the keys of the buttons beside a sheet are in.
 const SIDE_KEY_WIDTH: f32 = 34.;
 
-/// A side button's key: a keycap a little bigger than `key_hint`'s, leading the button.
+/// A side button's key: a keycap a little bigger than `key_hint`'s, leading the button. A key of
+/// three symbols (⇧⌘⌫) is in smaller type, to fit the column of keys.
 fn side_key(key: &'static str, theme: &Theme) -> impl IntoElement {
+    let long = key.chars().filter(|c| !c.is_ascii()).count() > 2;
     div()
         .min_w(px(22.))
         .h(px(22.))
-        .px(px(5.))
+        .px(px(if long { 3. } else { 5. }))
         .flex()
         .items_center()
         .justify_center()
@@ -369,7 +357,7 @@ fn side_key(key: &'static str, theme: &Theme) -> impl IntoElement {
         .border_1()
         .border_color(theme.border)
         .bg(theme.sheet)
-        .text_size(px(12.))
+        .text_size(px(if long { 9.5 } else { 12. }))
         .font_weight(gpui::FontWeight::SEMIBOLD)
         .text_color(theme.secondary_text)
         .child(key)

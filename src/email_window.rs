@@ -2,17 +2,19 @@
 //! news alongside the inbox. The same keys work in it (on the current message of its thread);
 //! archiving the message, deleting it, or anything else that moves it, closes the window.
 //! Escape closes it too. As in the main window, it's marked read once it's been open a while.
+//! A reply is written at the bottom of the thread, here; a forward in the main window.
 
 use gpui::{
     App, AppContext, Context, Entity, Focusable, SharedString, Subscription, TitlebarOptions,
     Window, WindowBounds, WindowOptions, div, point, prelude::*, px, size,
 };
 
-use crate::compose::{self, ComposeKind};
+use crate::compose::ComposeKind;
 use crate::debug_log;
 use crate::email_view::EmailView;
 use crate::keys::*;
 use crate::mail::{self, MailAction, MailEvent};
+use crate::root;
 use crate::text_field;
 use crate::theme::{self, theme};
 use crate::ui;
@@ -108,8 +110,17 @@ impl EmailWindow {
         window.remove_window();
     }
 
-    fn compose(&mut self, kind: ComposeKind, cx: &mut Context<Self>) {
-        cx.defer(move |cx| compose::open(kind, cx));
+    /// A reply at the bottom of the thread here; anything else in the main window.
+    fn write(&mut self, kind: ComposeKind, window: &mut Window, cx: &mut Context<Self>) {
+        if let ComposeKind::Reply { .. } = kind
+            && let Some(view) = &self.view
+        {
+            if let Err(error) = view.update(cx, |view, cx| view.reply(kind, window, cx)) {
+                eprintln!("can't write that reply: {error:#}");
+            }
+            return;
+        }
+        cx.defer(move |cx| root::write_in_main_window(kind, cx));
     }
 }
 
@@ -144,14 +155,14 @@ impl Render for EmailWindow {
             .on_action(cx.listener(move |_, _: &CopySenderAddress, _, cx| {
                 mail::copy_sender_address(id, cx);
             }))
-            .on_action(cx.listener(move |this, _: &Reply, _, cx| {
-                this.compose(ComposeKind::Reply { id, all: false }, cx)
+            .on_action(cx.listener(move |this, _: &Reply, window, cx| {
+                this.write(ComposeKind::Reply { id, all: false }, window, cx)
             }))
-            .on_action(cx.listener(move |this, _: &ReplyAll, _, cx| {
-                this.compose(ComposeKind::Reply { id, all: true }, cx)
+            .on_action(cx.listener(move |this, _: &ReplyAll, window, cx| {
+                this.write(ComposeKind::Reply { id, all: true }, window, cx)
             }))
-            .on_action(cx.listener(move |this, _: &Forward, _, cx| {
-                this.compose(ComposeKind::Forward(id), cx)
+            .on_action(cx.listener(move |this, _: &Forward, window, cx| {
+                this.write(ComposeKind::Forward(id), window, cx)
             }))
             .when(can_undo, |this| {
                 this.on_action(cx.listener(|_, _: &text_field::Undo, _, cx| {

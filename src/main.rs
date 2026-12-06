@@ -157,7 +157,6 @@ fn main() {
                 ]),
                 Menu::new("Help").items([MenuItem::action("Keyboard Shortcuts", keys::ToggleHelp)]),
             ]);
-            cx.on_action(|_: &keys::NewMessage, cx| compose::open(compose::ComposeKind::New, cx));
 
             Spelling::load_in_background(cx);
 
@@ -194,6 +193,11 @@ fn main() {
                     },
                 )
                 .expect("failed to open the window");
+            // Writing happens in the main window, ⌘N from another one too.
+            cx.set_global(root::MainWindow(window));
+            cx.on_action(|_: &keys::NewMessage, cx| {
+                cx.defer(|cx| root::write_in_main_window(compose::ComposeKind::New, cx))
+            });
             // Minimize and Zoom act on the window in front.
             cx.on_action(move |_: &Minimize, cx| {
                 let front = cx.active_window().unwrap_or(window.into());
