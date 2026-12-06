@@ -119,6 +119,10 @@ User interface mock and basic interactions, like writing an email, inbox, sent s
 - Email addresses should always be displayed in a monospace font.
 - Apply the `graphite` dark theme variant from `references/dark.html`, adjusting for the changes in layout and styling we did since that artifact was generated.
 
+## Phase 2.9
+
+Move the Seen countdown to the bottom of the email as the last line. It should only start if that line is visible. After it's Seen, leave that label there, everywhere on all emails.
+
 ## Phase 3
 
 Email rendering - I want complex HTML emails to render well, but with automatic light/dark mode. Explore libraries and different approaches for this. Is there a well defined standard for a subset of HTML an email client should support?
