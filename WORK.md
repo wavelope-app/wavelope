@@ -7,7 +7,6 @@ Newest first within each section. See TASK.md for the brief.
 
 ### Phase 2.5 (branch `phase-2.5`, a commit per feature)
 
-- [ ] The mouse over a list's message selects it (it lifts).
 - [ ] A new message sent goes to Sent, selected there; a reply sent is the current message of
       its thread.
 - [ ] ⌘S while writing goes through the misspelled words, as in Self.
@@ -96,6 +95,10 @@ Newest first within each section. See TASK.md for the brief.
 
 On the branch `phase-2.5`, a commit for each feature.
 
+- The mouse moving over a list's message selects it, and it lifts, as with j and k (the list
+  doesn't scroll for it). Only a move does it (`on_mouse_move`): the list scrolling under a
+  mouse at rest, or j and k, leave the selection where the keys put it. Without the keyboard
+  (the search field has it, over its results), the sheet under the mouse lifts all the same.
 - Powering through, a strip of yellow glass along the bottom of the window says so, "Powering
   through · 3 of 5" (the bar above the message is gone, and the message starts where any
   other does). Glass without a blur behind it (gpui has none for an element): a translucent

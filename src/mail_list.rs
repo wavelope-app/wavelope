@@ -1,4 +1,5 @@
-//! A mailbox's messages, or search results. j/k (or ↓/↑) move a selection, Return opens it;
+//! A mailbox's messages, or search results. j/k (or ↓/↑) move a selection, and so does the
+//! mouse moving over a message; Return opens it;
 //! h/l jump to the previous or next section (the inbox's, or the archive's dates), g/G to the
 //! first and the last message. Each message is on a sheet of paper, as it is open, with square
 //! corners. The one selected is lifted: a little bigger in place, with a bigger shadow, over
@@ -138,7 +139,10 @@ pub struct MailList {
     focus_handle: FocusHandle,
     /// A message an undone action is flying back to: its row is hidden until it lands.
     pub landing: crate::flight::Landing,
-    /// The message whose sheet is lifted: the one selected, while the list has the keyboard.
+    /// The message under the mouse (which selected it as it moved over it).
+    hovered: Option<i64>,
+    /// The message whose sheet is lifted: the one selected, while the list has the keyboard;
+    /// otherwise the one under the mouse.
     lifted: Option<i64>,
     /// Sheets on their way up, or back down.
     lifts: Vec<Lift>,
@@ -181,6 +185,7 @@ impl MailList {
             list_state: ListState::new(0, ListAlignment::Top, px(1000.)),
             focus_handle: cx.focus_handle(),
             landing: Default::default(),
+            hovered: None,
             lifted: None,
             lifts: Vec::new(),
         };
@@ -343,12 +348,16 @@ impl MailList {
         }
     }
 
-    /// Lifts the selected message's sheet, and lets the one lifted before settle back, when the
-    /// selection moves, or the list gets or loses the keyboard. With Reduce Motion, at once.
+    /// Lifts the selected message's sheet (or without the keyboard, the one under the mouse),
+    /// and lets the one lifted before settle back, when the selection moves, or the list gets or
+    /// loses the keyboard. With Reduce Motion, at once.
     fn update_lift(&mut self, window: &mut Window, cx: &App) {
-        let lifted = self
-            .selected()
-            .filter(|_| self.focus_handle.is_focused(window));
+        let lifted = if self.focus_handle.is_focused(window) {
+            self.selected()
+        } else {
+            self.hovered
+                .filter(|id| self.emails.iter().any(|email| email.id == *id))
+        };
         let now = Instant::now();
         if lifted != self.lifted {
             let moves: Vec<Lift> = [(self.lifted, 0.), (lifted, 1.)]
@@ -401,6 +410,17 @@ impl MailList {
         if let Some(row) = self.row_of(index) {
             self.list_state.scroll_to_reveal_item(row);
         }
+        cx.notify();
+    }
+
+    /// The mouse moved over a message's sheet: it's selected, and lifts, as with j and k (but
+    /// the list stays where it is).
+    fn hover(&mut self, id: i64, cx: &mut Context<Self>) {
+        if self.hovered == Some(id) && self.selected == Some(id) {
+            return;
+        }
+        self.hovered = Some(id);
+        self.set_selected(id);
         cx.notify();
     }
 
@@ -705,6 +725,13 @@ impl MailList {
             .shadow(theme::card_shadow(theme, lift))
             .when(landing, |this| this.opacity(0.))
             .cursor_pointer()
+            .on_mouse_move(cx.listener(move |this, _, _, cx| this.hover(id, cx)))
+            .on_hover(cx.listener(move |this, hovered: &bool, _, cx| {
+                if !hovered && this.hovered == Some(id) {
+                    this.hovered = None;
+                    cx.notify();
+                }
+            }))
             .on_click(cx.listener(move |this, event: &ClickEvent, _, cx| {
                 this.set_selected(id);
                 if event.modifiers().platform {

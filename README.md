@@ -61,7 +61,8 @@ What it's for:
 - **Lists of paper.** Each message in a list is on a sheet of its own, as it is open, with
   square corners and no date. The selected one is lifted: a little bigger in place, with a
   bigger shadow, over the sheets around it, which stay where they are; it rises and the one
-  before settles back as the selection moves. Mail already read is dimmer. `g` and `G` go to
+  before settles back as the selection moves, with `j` and `k` or the mouse moving over the
+  sheets. Mail already read is dimmer. `g` and `G` go to
   the first and the last. Picking a tab slides its pill over; `Tab` and `⇧Tab` go from tab to
   tab (Drafts and Trash too). Only the inbox counts what's new.
 - **The ⋮ menu by keyboard.** `0` opens it; `j`/`k`, `h`/`l` (group by group), `g`/`G` and
