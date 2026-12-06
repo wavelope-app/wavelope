@@ -5,8 +5,9 @@ use std::rc::Rc;
 
 use gpui::{
     Anchor, AnyElement, AnyView, App, AppContext, Bounds, Context, Div, Element, ElementId,
-    GlobalElementId, Hsla, InspectorElementId, LayoutId, MouseButton, MouseDownEvent, Pixels,
-    SharedString, Stateful, Window, anchored, deferred, div, prelude::*, px, svg,
+    GlobalElementId, Hsla, InspectorElementId, LayoutId, MouseButton, MouseDownEvent,
+    MouseMoveEvent, Pixels, SharedString, Stateful, Window, anchored, deferred, div, prelude::*,
+    px, svg,
 };
 
 use crate::theme::{self, Theme};
@@ -33,7 +34,8 @@ pub struct TitleBar {
 
 impl TitleBar {
     pub fn on<E: InteractiveElement>(&self, toolbar: E) -> E {
-        let (down, up, out, drag) = (
+        let (down, up, up_out, out, drag) = (
+            self.pressed.clone(),
             self.pressed.clone(),
             self.pressed.clone(),
             self.pressed.clone(),
@@ -51,10 +53,15 @@ impl TitleBar {
                     }
                 },
             )
+            // Let go over the toolbar or off it, the press is over.
             .on_mouse_up(MouseButton::Left, move |_, _, _| up.set(false))
+            .on_mouse_up_out(MouseButton::Left, move |_, _, _| up_out.set(false))
             .on_mouse_down_out(move |_, _, _| out.set(false))
-            .on_mouse_move(move |_, window, _| {
-                if drag.replace(false) {
+            // Only a drag moves the window. A move with the button up means the press ended
+            // where the toolbar didn't see it (dragged off it fast, or its mouse-up lost): forget
+            // it, or the window would start moving with the mouse as it next passes over here.
+            .on_mouse_move(move |event: &MouseMoveEvent, window, _| {
+                if drag.replace(false) && event.pressed_button == Some(MouseButton::Left) {
                     window.start_window_move();
                 }
             })

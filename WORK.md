@@ -83,6 +83,23 @@ Newest first within each section. See TASK.md for the brief.
 
 ## Done
 
+### 2026-12-06: The toolbar owns its drag
+
+- Every window has `app_owns_titlebar_drag: true` (main, compose, a message's own): the toolbar
+  moves the window itself (`ui::TitleBar`, `start_window_move`), so AppKit no longer drags it
+  from the title bar's strip or holds clicks there back to tell a double-click (gpui's docs:
+  first seen on macOS 27). The ⋮ button sits in that strip: a click on it now and then showed
+  its hover and opened nothing, in the VM, here and in Self, and once the window ended up
+  moving with the mouse and every check after it failed.
+- `TitleBar` starts a move only while the left button is held (`pressed_button`), and forgets
+  the press on a mouse-up off the toolbar too (`on_mouse_up_out`). Before, a press whose
+  mouse-up it never saw stayed set, and the next move over the toolbar started a move with the
+  button up. With AppKit out of the strip that did nothing visible, but it's what the code means.
+- e2e: dragging the toolbar moves the window (only our code does it now), and a press dragged
+  off the toolbar and let go on the page leaves ⋮ working and the window where it is. Without
+  `app_owns_titlebar_drag` that step failed: AppKit dragged the window from its strip, the ⋮
+  click landed on the desktop and Finder took the keyboard. 186 passed.
+
 ### 2026-12-06: Lists on sheets of paper, the selected one lifted; square sheets
 
 - Each message in a list is on a sheet (`theme.sheet`) as wide as the column, as a message

@@ -538,6 +538,29 @@ sleep 0.3
 key $KEY_ESCAPE
 check "Escape twice: back to the news" wait_for 3 log_since "loaded 3 emails in news"
 
+step "Dragging the toolbar moves the window; a press let go off it doesn't, later"
+log_mark
+# The toolbar's empty space, left of the tabs: a few points over it, then down and to the right.
+cliclick "dd:$(point 200 28)" "dm:$(point 206 30)" "dm:$(point 230 50)" "dm:$(point 260 68)" \
+  "du:$(point 260 68)"
+sleep 0.5
+read -r nx ny _ _ <<<"$("$helper" window "$app_pid")"
+check "dragging the toolbar moves the window" test "$nx,$ny" != "$WX,$WY"
+read -r WX WY WW WH <<<"$("$helper" window "$app_pid")"
+# Down on the toolbar, dragged straight onto the page and let go there: the toolbar sees no move
+# over it in between, as when the mouse leaves it fast (or a mouse-up is lost). Then back over
+# the toolbar with the button up, and a click on ⋮.
+cliclick "dd:$(point 140 28)" "dm:$(point $((WW / 2)) $((WH / 2)))" \
+  "du:$(point $((WW / 2)) $((WH / 2)))"
+sleep 0.3
+cliclick "m:$(point $((WW - 120)) 28)" "m:$(point $((WW - 29)) 28)"
+sleep 0.3
+click $((WW - 29)) 28 # ⋮
+check "a click on ⋮ then opens its menu" wait_for 3 log_since "opened the more menu"
+check "and the window stays where it is" equals "$("$helper" window "$app_pid")" "$WX $WY $WW $WH"
+key $KEY_ESCAPE
+check "Escape closes it" wait_for 3 log_since "closed the menu"
+
 step "Delete: to the Trash, which is in the ⋮ menu, and back"
 log_mark
 key $KEY_1

@@ -132,6 +132,9 @@ pub fn open(kind: ComposeKind, cx: &mut App) {
             }),
             window_min_size: Some(size(px(560.), px(420.))),
             use_display_p3: true,
+            // The toolbar moves the window itself (`ui::TitleBar`): AppKit doesn't drag it from
+            // the title bar's strip, or hold clicks there back to tell a double-click (macOS 27).
+            app_owns_titlebar_drag: true,
             ..Default::default()
         },
         |window, cx| {

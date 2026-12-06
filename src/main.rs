@@ -176,6 +176,10 @@ fn main() {
                         // The theme's colors are converted to Display P3. Without this the
                         // window isn't color-matched, and the values go to the display as they are.
                         use_display_p3: true,
+                        // The toolbar moves the window itself (`ui::TitleBar`): AppKit doesn't
+                        // drag it from the title bar's strip, or hold clicks there back to tell a
+                        // double-click (macOS 27).
+                        app_owns_titlebar_drag: true,
                         ..Default::default()
                     },
                     |window, cx| {

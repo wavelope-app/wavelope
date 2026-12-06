@@ -29,6 +29,9 @@ pub fn open(id: i64, cx: &mut App) {
             }),
             window_min_size: Some(size(px(520.), px(400.))),
             use_display_p3: true,
+            // The toolbar moves the window itself (`ui::TitleBar`): AppKit doesn't drag it from
+            // the title bar's strip, or hold clicks there back to tell a double-click (macOS 27).
+            app_owns_titlebar_drag: true,
             ..Default::default()
         },
         |window, cx| cx.new(|cx| EmailWindow::new(id, window, cx)),
