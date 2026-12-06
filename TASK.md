@@ -96,6 +96,10 @@ User interface mock and basic interactions, like writing an email, inbox, sent s
 - Implement cmd+s behavior from ~/projects/self
 - Thread selected email change: Instead of blue dot, let's use the same enlarged selected email approach. The enlarged email should be the current size of the email in the email view and the rest of the items in the thread should just be smaller.
 
+## Phase 2.6
+
+- Thread view: smooth scroll when selecting the next email; the non-selected emails should be slightly larger
+
 ## Phase 3
 
 Email rendering - I want complex HTML emails to render well, but with automatic light/dark mode. Explore libraries and different approaches for this. Is there a well defined standard for a subset of HTML an email client should support?
