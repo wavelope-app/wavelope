@@ -32,6 +32,7 @@ use crate::email_window;
 use crate::flight::{self, Direction, Flight, Landing};
 use crate::help;
 use crate::keys::*;
+use crate::layout;
 use crate::mail::{self, MailAction, MailEvent};
 use crate::mail_list::{COLUMN_WIDTH, ListMode, MailList, MailListEvent};
 use crate::power::{PowerQueue, PowerStage, Step};
@@ -802,6 +803,18 @@ impl Root {
         cx.notify();
     }
 
+    /// The × in the search: empties it (the list follows, as for any change), and the keyboard
+    /// goes to it, for the next search.
+    fn clear_search(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.page = Page::List;
+        self.power = None;
+        window.focus(&self.search.focus_handle(cx), cx);
+        self.search
+            .update(cx, |search, cx| search.clear(window, cx));
+        debug_log(format_args!("cleared the search"));
+        cx.notify();
+    }
+
     fn close_search(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.searching = false;
         let tab = self.tab;
@@ -1270,6 +1283,7 @@ impl Root {
 
     fn render_search(&self, theme: &Theme, window: &Window, cx: &mut Context<Self>) -> AnyElement {
         let focused = self.search.focus_handle(cx).is_focused(window);
+        let has_query = !self.search.read(cx).text().is_empty();
         div()
             .id("search")
             .flex_1()
@@ -1311,6 +1325,35 @@ impl Root {
                     .text_color(theme.toolbar_text)
                     .child(self.search.clone()),
             )
+            .children(has_query.then(|| {
+                // In the right corner: × empties the search, and the keyboard stays in it.
+                ui::nav_button("clear-search")
+                    .flex_none()
+                    .size(px(24.))
+                    .justify_center()
+                    .rounded_full()
+                    .hover(|style| style.bg(theme.toolbar_hover))
+                    .relative()
+                    .child(icon("icons/x.svg", 14., theme.toolbar_text))
+                    .on_click(
+                        cx.listener(|this, _: &ClickEvent, window, cx| {
+                            this.clear_search(window, cx)
+                        }),
+                    )
+                    // Where it is, for the e2e test to click.
+                    .child(
+                        canvas(
+                            |bounds, _, _| {
+                                layout::log_position("clear search button".into(), bounds.center())
+                            },
+                            |_, _, _, _| {},
+                        )
+                        .absolute()
+                        .top_0()
+                        .left_0()
+                        .size_full(),
+                    )
+            }))
             .into_any_element()
     }
 

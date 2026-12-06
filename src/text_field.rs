@@ -543,6 +543,13 @@ impl TextField {
         self.select_all(&SelectAll, window, cx);
     }
 
+    /// Empties the field, as an edit (⌘Z brings the text back).
+    pub fn clear(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if !self.content.is_empty() {
+            self.edit(0..self.content.len(), "", EditKind::Other, window, cx);
+        }
+    }
+
     pub fn spellchecked(mut self, language: Language) -> Self {
         self.spellcheck = true;
         self.language = language;

@@ -7,7 +7,6 @@ Newest first within each section. See TASK.md for the brief.
 
 ### Phase 2.5 (branch `phase-2.5`, a commit per feature)
 
-- [ ] Search: an × in the field clears it.
 - [ ] Powering through: an action on the last message goes back to the inbox.
 - [ ] Writing in the main window: a new message on a page of its own, a reply at the bottom
       of its thread.
@@ -104,6 +103,11 @@ On the branch `phase-2.5`, a commit for each feature.
   as wide as the column.
 - Smaller gaps: 8 between a list's sheets (was 14), and 12 between a thread's sheet and the
   next message's date (was 26).
+- Search: with something in the field, an × in its right corner empties it
+  (`TextField::clear`, an edit, so ⌘Z in the field brings it back), and the list with it; the
+  keyboard goes to the field, and a message open from the results goes back to them. Logs
+  `cleared the search`, and `clear search button at X,Y` for the e2e test, which clicks it and
+  searches again.
 
 ### 2026-12-06: The toolbar owns its drag
 

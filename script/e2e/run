@@ -533,10 +533,21 @@ check "the best match (BM25, the subject weighing most) is first" equals "$(sele
 shot 10-search
 key $KEY_RETURN
 check "Return opens it" wait_for 3 log_since "opened email $best"
+log_mark
 key $KEY_ESCAPE
+check "Escape goes back to the results" wait_for 3 log_since "showed list"
+check "the search has an × in its corner" wait_for 3 log_has "clear search button at "
+position=$(grep -o "clear search button at [0-9]*,[0-9]*" "$log" | tail -1 | grep -o '[0-9]*,[0-9]*$')
+click "${position%,*}" "${position#*,}"
+check "a click on it empties the search" wait_for 3 log_since "cleared the search"
+check "and the results with it" wait_for 3 log_since 'loaded 0 emails for search ""'
 sleep 0.3
+shot 10b-search-cleared
+type_text "faktura"
+check "the keyboard is in the search, for the next one" \
+  wait_for 3 log_since 'loaded 1 emails for search "faktura"'
 key $KEY_ESCAPE
-check "Escape twice: back to the news" wait_for 3 log_since "loaded 3 emails in news"
+check "Escape: back to the news" wait_for 3 log_since "loaded 3 emails in news"
 
 step "Dragging the toolbar moves the window; a press let go off it doesn't, later"
 log_mark

@@ -35,7 +35,8 @@ What it's for:
   top-level domain in Settings), the keyboard following it, and a signature for each language.
 - **Messages in windows of their own**, from anywhere: `o`, or ⌘-click a row.
 - **Attachments on demand.** Their names and sizes are always shown; they download when opened.
-- **Search** ranks with SQLite FTS5's BM25 (subject weighing most), ignoring diacritics.
+- **Search** ranks with SQLite FTS5's BM25 (subject weighing most), ignoring diacritics. The ×
+  in the field's corner empties it.
 - **News.** Newsletters go to their own tab (`n` moves a sender's mail there). At inbox zero, the
   latest news shows on the inbox.
 - **Trash.** `d` (or `⌫`) moves a message to the Trash; there, `d` puts it back where it was.
@@ -190,7 +191,7 @@ the number row on the Slovak keyboard, opens the reply in Sent and moves through
 thread with k and a click, writes a new message (a misspelled last word in the subject underlined on
 leaving it with Tab) and closes it as a draft, discards another (to the Trash), opens a news
 message in its own window and archives it there, searches (`/`, diacritics, BM25 order, `⌘A`
-in the field selecting rather than archiving), deletes a message and puts it back from the
+in the field selecting rather than archiving, the × emptying it), deletes a message and puts it back from the
 Trash (through the ⋮ menu, by keyboard), jumps through the archive's dates, scrolls it until it
 loads the next page and goes to its very end with G, moves through the ⋮ menu by keyboard,
 switches to dark mode and back, opens the settings and the shortcuts, and quits and relaunches. Each step is checked against the
