@@ -129,6 +129,10 @@ Email in a thread view should be a little bit closer together.
 
 Email thread view: mouse should enlarge and select the email it's over, similar to email list on Inbox for example.
 
+## Phase 2.10
+
+Screening new senders out. New section "Screened out" or "Blocked". "b" next to "y" approves for permanent blocking. Blocked senders go to that section. This new section is hidden under 3 dots menu.
+
 ### Inbox sections rework
 
 To have sections: Unread, Seen. New senders is gone, those emails still keep their label, and go to the Unread section, but on the bottom of it - if there are unread messages from known senders they always are on top of the New Senders. Emails that have been marked read/seen move to the Seen section, unless Archived of course. The section headers should be slightly gray, all across the app.
