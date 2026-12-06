@@ -5,9 +5,6 @@ Newest first within each section. See TASK.md for the brief.
 
 ## Pending
 
-### Phase 2.5 (branch `phase-2.5`, a commit per feature)
-
-
 ### Phase 3: HTML email (from the code review)
 
 - [ ] Keep `emails.body` the text part (search, previews, quoting and the selectable text read
@@ -191,6 +188,12 @@ On the branch `phase-2.5`, a commit for each feature.
   The shortcuts panel says Escape closes too.
 - Tests: 83 unit tests (`root::answered`: a reply, and a draft of one, under what it answers;
   anything else on a page); e2e 202 passed in the VM.
+- The rest of Phase 2.5 (the second round): 87 unit tests (`lift`: a sheet rising as the other
+  settles; `spelling_walk`: neighbors through the fields, the cursor shifting with a fixed
+  word); e2e 217 passed in the VM. One run before that hung in a window drag that never ended
+  (the drag step's mouse-up lost, it looks like): AppKit logged "Window move completed without
+  beginning" and the app took no more input, ⌘Q included. The next two runs passed it. If it
+  comes back, sample the app in the VM (`sample Waterway 2`) while it's stuck.
 
 ### 2026-12-06: The toolbar owns its drag
 
