@@ -104,6 +104,10 @@ Contacts sit in the 3 dot menu.
 
 To/Cc/Bcc fields contact autocomplete using a dropdown menu of matches.
 
+### Phase 4.1
+
+Contact profile picture. Figure out a way to not have the placeholders displayed when a contact doesn't have the picture. Maybe pictures can be absolutely positioned to the left of the email paper on both lists and full view, only if they are available. First create HTML mockup with a few variations and other ideas to resolve the UI problem of useless profile picture placeholders.
+
 ## Phase 5
 
 - [Stalwart](https://stalw.art/) for local JMAP server to develop against. Test suite integration against it.
