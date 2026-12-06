@@ -17,6 +17,10 @@
 //! the middle of the page the same way. It grows as the one before shrinks back, and the column
 //! keeps it where it is meanwhile, or on its way (`keep_in_place`).
 //!
+//! An unread message's sheet has its top right corner folded down, lined blue, as in a list; read,
+//! it unfolds, turning over on the fold until it lies flat (marked unread, it folds back down:
+//! `fold.rs`).
+//!
 //! An unread message is marked read once it's been the current one for a few seconds
 //! (`MARK_READ_AFTER`), from when the last line of its sheet is on the page (read to its end):
 //! on that line, a ring fills up in green, "Marking as read", and then it says "Seen", as it does
@@ -48,6 +52,7 @@ use crate::attachments;
 use crate::compose::{self, ComposeEvent, ComposeKind, ComposeView, Place};
 use crate::debug_log;
 use crate::flight::Landing;
+use crate::fold::{self, Folding};
 use crate::format;
 use crate::glide::Glide;
 use crate::keys::{
@@ -84,6 +89,8 @@ const SHEET_PADDING_TOP: f32 = 34.;
 const HEADER_LINE_HEIGHT: f32 = 24.;
 /// When it came, in the sheet's corner (what's being written, in a message being written).
 pub const CORNER_SIZE: f32 = 14.;
+/// An unread message's folded corner, along each edge (a list's is a little smaller).
+const FOLD: f32 = 24.;
 /// Between a thread's sheets.
 const GAP: f32 = 24.;
 /// Opened further down a thread, how many frames the column may stay hidden waiting to be laid
@@ -1179,6 +1186,7 @@ impl EmailView {
             lift,
             width,
             watch,
+            folding,
         } = sheet;
         let z = move |value: f32| px(value * scale);
         let message = &self.messages[index];
@@ -1234,6 +1242,7 @@ impl EmailView {
             .child(body)
             .children(attachments)
             .children(last_line)
+            .children(folding.and_then(|folding| fold::corner(folding, FOLD, scale, theme)))
             .into_any_element()
     }
 
@@ -1243,20 +1252,12 @@ impl EmailView {
     fn render_message(
         &self,
         index: usize,
-        lift: f32,
-        watch: bool,
-        layout: Layout,
+        style: SheetStyle,
         theme: &Theme,
         cx: &mut Context<Self>,
     ) -> AnyElement {
-        let width = layout.sheet_width;
+        let width = style.width;
         let first = index == 0;
-        let style = SheetStyle {
-            scale: scale_for(lift),
-            lift,
-            width,
-            watch,
-        };
         let sheet = self.render_sheet(index, style, theme, cx);
         let heading = first.then(|| {
             div()
@@ -1576,10 +1577,29 @@ impl Render for EmailView {
         // Whether a message's last line is on the page counts once the column is where it'll
         // stay: not laid out hidden, nor on its way to another message.
         let watch = self.settling == 0 && self.glide.is_none();
+        // Unread, a message's corner is folded down; read, it unfolds. (Sent, it has none.)
+        let foldings: Vec<Option<Folding>> = self
+            .messages
+            .iter()
+            .map(|message| {
+                let email = &message.email;
+                (!email.is_outgoing()).then(|| fold::folding(email.id, !email.seen, window, cx))
+            })
+            .collect();
         let messages: Vec<AnyElement> = lifts
             .iter()
+            .zip(foldings)
             .enumerate()
-            .map(|(index, &lift)| self.render_message(index, lift, watch, layout, &theme, cx))
+            .map(|(index, (&lift, folding))| {
+                let style = SheetStyle {
+                    scale: scale_for(lift),
+                    lift,
+                    width: layout.sheet_width,
+                    watch,
+                    folding,
+                };
+                self.render_message(index, style, &theme, cx)
+            })
             .collect();
         let reply = self
             .reply
@@ -1631,13 +1651,15 @@ impl Render for EmailView {
 }
 
 /// How a message's sheet is drawn: `scale` times as big as a message on its own, as high as
-/// `lift`, in a column `width` wide; `watch`, whether its last line being on the page counts.
+/// `lift`, in a column `width` wide; `watch`, whether its last line being on the page counts;
+/// and how far its corner is folded down (`None`: sent, it has none).
 #[derive(Clone, Copy)]
 struct SheetStyle {
     scale: f32,
     lift: f32,
     width: f32,
     watch: bool,
+    folding: Option<Folding>,
 }
 
 /// How much taller the sheets get in a frame (lifted or settling back) than they were drawn

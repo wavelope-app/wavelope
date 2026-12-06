@@ -220,7 +220,10 @@ shot 02-new-sender-marking
 check "after 3 seconds open, it's read" wait_for 5 log_has "email $recruiter seen after 3 s"
 check "in the database too" wait_for 2 equals "$(seen_of "$recruiter")" 1
 check "which the last line of its sheet says, below its text" below_text "$recruiter"
-sleep 0.3
+check "its folded corner unfolds" wait_for 3 log_has "unfolded the corner of email $recruiter"
+sleep 0.15
+shot 02-new-sender-unfolding
+sleep 0.6
 shot 02-new-sender
 
 step "When it came is in the sheet's top right corner, as how long ago; a click shows it in full"
@@ -797,6 +800,18 @@ sleep 0.5
 shot 14d-thread-end-seen
 key $KEY_ESCAPE
 check "Escape goes back" wait_for 3 log_since "showed list"
+check "to the answer, selected" equals "$(selected)" "$answer"
+log_mark
+key $KEY_M
+check "m marks it unread again" wait_for 3 log_since "marked email $answer unread"
+check "and its corner folds back down" wait_for 3 log_since "folded the corner of email $answer"
+sleep 0.2
+shot 14e-archive-corner-folding
+sleep 0.6
+log_mark
+key $KEY_M
+check "m: read again, its corner unfolding" wait_for 3 log_since "unfolded the corner of email $answer"
+check "in the database too" equals "$(seen_of "$answer")" 1
 cliclick "m:$(point $((WW / 2)) $((WH / 2)))"
 "$helper" scroll -1500 12 40
 check "scrolling down loads the next page" wait_for 5 log_since "loaded 200 emails in archive"

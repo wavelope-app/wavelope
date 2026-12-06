@@ -78,14 +78,15 @@ What it's for:
   under big headings by date (Today, Yesterday, This week, Last week, Earlier this month, then
   the months). `h` and `l` jump from date to date, as they do between the inbox's sections
   (the approved senders' mail, then "New senders").
-- **Lists of paper.** Each message in a list is on a sheet of its own, as it is open, with
-  square corners and no date. The selected one is lifted: a little bigger in place, with a
-  bigger shadow, over the sheets around it, which stay where they are; it rises and the one
-  before settles back as the selection moves, with `j` and `k` or the mouse moving over the
-  sheets. Read or not, every sheet's subject is bold and its text in full color; an unread
-  message's sheet has its top right corner folded down, showing a blue lining. `g` and `G` go
-  to the first and the last. Picking a tab slides its pill over; `Tab` and `⇧Tab` go from tab to
-  tab (Drafts and Trash too). Only the inbox counts what's new.
+- **Lists of paper.** Each message in a list is on a sheet of its own, as it is open, with square
+  corners and no date. The selected one is lifted: a little bigger in place, with a bigger shadow,
+  over the sheets around it, which stay where they are; it rises and the one before settles back as
+  the selection moves, with `j` and `k` or the mouse moving over the sheets. Read or not, every
+  sheet's subject is bold and its text in full color; an unread message's sheet has its top right
+  corner folded down, showing a blue lining (open, its sheet too). Read, the corner unfolds, turning
+  over on the fold, standing up and then lying flat as a piece of paper does; marked unread, it
+  folds back down. `g` and `G` go to the first and the last. Picking a tab slides its pill over;
+  `Tab` and `⇧Tab` go from tab to tab (Drafts and Trash too). Only the inbox counts what's new.
 - **The ⋮ menu by keyboard.** `0` opens it; `j`/`k`, `h`/`l` (group by group), `g`/`G` and
   Return work in it as in a list.
 - **Light and dark.** System, Light or Dark, in the ⋮ menu. The dark is "Warm graphite" from
@@ -189,6 +190,7 @@ apart from the field's own `⌘A`, `⌘C` and `⌘Z` (select all, copy, undo typ
 | `mail_list.rs` | the list of messages, with the inbox's sections and the archive's dates, paged |
 | `email_view.rs` | a message on its sheet: when it came in its corner (and marking it read), sender card, body, blocked remote content, attachments, the buttons beside it; its thread, every message in full, the current one lifted |
 | `lift.rs` | a sheet rising and settling back: a list's selected message, a thread's current one |
+| `fold.rs` | an unread message's folded corner, in a list and open, turning over as it's read or unread (shared by every view: `Folds`) |
 | `layout.rs` | the column lists and messages share, the buttons beside it, and positions logged for the e2e test |
 | `flight.rs` | the envelope flying to a tab, and the tab gulping it (and backwards, for undo) |
 | `email_window.rs` | a message in a window of its own |
@@ -227,9 +229,9 @@ script/vm/e2e     # the app end to end, with a screen recording, in a macOS VM (
 
 `script/e2e/run` launches `Waterway.app` on a throwaway database with the sample mail and drives it
 with real keyboard and mouse events: it moves through the inbox (from section to section, to the
-last and the first), copies a new sender's address, sees a message marked read after 3 seconds
-(the last line of its sheet saying so),
-finds its date in its sheet's top right corner and switches it between "ago" and in full, selects a word of a message by
+last and the first), copies a new sender's address, sees a message marked read after 3 seconds (the
+last line of its sheet saying so, its folded corner unfolding), finds its date in its sheet's top
+right corner and switches it between "ago" and in full, selects a word of a message by
 double-clicking it and copies it, approves the sender and undoes it, moves the message to spam (the
 envelope flying to the Spam tab), goes from tab to tab with Tab, powers through the new mail from
 the button beside the inbox (a message in its thread, moving through it with j, k, g and G, marking
@@ -246,11 +248,12 @@ rather than archiving, the × emptying it), deletes a message and puts it back f
 (through the ⋮ menu, by keyboard), moves a sender's mail to News with ⇧N (Escape at the question
 first, then Return) and undoes it, jumps through the archive's dates, opens its thread of long
 messages and moves through it with k and j (a short one a little above the middle of the page, the
-long ones at its top; the long unread answer marked read only once G has gone to its end), scrolls the archive until it loads the next page and goes to its very end
-with G, moves through the ⋮ menu by keyboard, switches to dark mode and back, opens the settings and
-the shortcuts, and quits and relaunches. Each step is checked against the app's log
-(`WATERWAY_DEBUG`) and the database. Screenshots, the log and a recording go to
-`target/e2e/<timestamp>/`.
+long ones at its top; the long unread answer marked read only once G has gone to its end; in the
+archive's list, m folding its corner back down and up again), scrolls the archive until it loads the
+next page and goes to its very end with G, moves through the ⋮ menu by keyboard, switches to dark
+mode and back, opens the settings and the shortcuts, and quits and relaunches. Each step is checked
+against the app's log (`WATERWAY_DEBUG`) and the database. Screenshots, the log and a recording go
+to `target/e2e/<timestamp>/`.
 
 ## Testing in a macOS VM
 

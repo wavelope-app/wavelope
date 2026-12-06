@@ -85,8 +85,9 @@ pub struct Theme {
     /// A sender who isn't approved yet: their badge and section.
     pub new_sender: Hsla,
     pub new_sender_background: Hsla,
-    /// An unread message's folded corner in a list: its lining, light at the fold and deep at
-    /// the corner's tip, and the shadow the corner casts on the sheet.
+    /// An unread message's folded corner (`fold.rs`): its lining, light at the fold and deep at
+    /// the corner's tip, and the shadow the corner casts on the sheet (and how dark it gets
+    /// standing up, as it turns over).
     pub fold_lining_light: Hsla,
     pub fold_lining: Hsla,
     pub fold_shadow: Hsla,

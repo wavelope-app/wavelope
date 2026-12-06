@@ -9,6 +9,7 @@ mod confirm;
 mod email_view;
 mod email_window;
 mod flight;
+mod fold;
 mod fonts;
 mod format;
 mod glide;

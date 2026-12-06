@@ -70,19 +70,20 @@ phases.
   menu`, `closed the menu`, `appearance: MODE` (`root.rs`); `more menu: ROW` (`root/more_menu.rs`);
   `archived email N`, `marked email N read`, `moved email N to spam`, `moved email N to trash`,
   `restored email N to MAILBOX`, `approved sender A`, `moved sender A to news`, `undid LABEL of
-  email N`, `copied sender address A` (`mail.rs`); `asked about moving sender A to news`, `cancelled
-  moving sender A to news` (`root.rs`, `email_window.rs`); `showed dates in full`, `showed dates as
-  time ago`, `showed thread of email N: K messages`, `showed email N in its thread` (the current
-  message of a thread changed), `marking email N as read`, `email N seen after 3 s`, `replying at
-  the bottom of the thread of email N` (`email_view.rs`); `opened email N in a new window`, `closed
-  the window of email N` (`email_window.rs`); `opened compose (KIND)`, `closed compose`, `compose
-  language: CODE`, `saved draft N`, `discarded draft N`, `sent email N` (`compose.rs`); `next
-  misspelling: WORD`, `next misspelling: none` (`spelling_walk.rs`); `left a spellchecked field: N
-  misspelled` (`text_field.rs`); `downloaded attachment N`, `opened attachment N`
-  (`attachments.rs`); `attachment N at X,Y`, `text of email N at X,Y`, `date of email N at X,Y`,
+  email N`, `copied sender address A` (`mail.rs`); `folded the corner of email N`, `unfolded the
+  corner of email N` (`fold.rs`, as a view draws the change); `asked about moving sender A to news`,
+  `cancelled moving sender A to news` (`root.rs`, `email_window.rs`); `showed dates in full`,
+  `showed dates as time ago`, `showed thread of email N: K messages`, `showed email N in its thread`
+  (the current message of a thread changed), `marking email N as read`, `email N seen after 3 s`,
+  `replying at the bottom of the thread of email N` (`email_view.rs`); `opened email N in a new
+  window`, `closed the window of email N` (`email_window.rs`); `opened compose (KIND)`, `closed
+  compose`, `compose language: CODE`, `saved draft N`, `discarded draft N`, `sent email N`
+  (`compose.rs`); `next misspelling: WORD`, `next misspelling: none` (`spelling_walk.rs`); `left a
+  spellchecked field: N misspelled` (`text_field.rs`); `downloaded attachment N`, `opened attachment
+  N` (`attachments.rs`); `attachment N at X,Y`, `text of email N at X,Y`, `date of email N at X,Y`,
   `email N in its thread at X,Y`, `last line of email N at X,Y`, `power through button at X,Y`,
-  `clear search button at X,Y` (`email_view.rs`, `mail_list.rs`, `root.rs`, where the test clicks, through
-  `layout::log_position`); `added sample mail` (`main.rs`).
+  `clear search button at X,Y` (`email_view.rs`, `mail_list.rs`, `root.rs`, where the test clicks,
+  through `layout::log_position`); `added sample mail` (`main.rs`).
 - The e2e script relies on the sample mail (`sample.rs`): subjects, senders, which are new and
   unread, how many each mailbox holds (the archive has more than two pages of `PAGE`), and its
   threads (the contract follows the proposal and the reply to it). Change them together.
@@ -108,11 +109,11 @@ phases.
   (`CopySenderAddress`).
 - Mail from a sender who isn't approved never loads remote content. Attachments download only
   when opened.
-- A message is marked read only by being the current one in an `EmailView` for
-  `MARK_READ_AFTER` (3 s) from when the last line of its sheet is on the page, all of it
+- A message is marked read only by being the current one in an `EmailView` for `MARK_READ_AFTER`
+  (3 s) from when the last line of its sheet is on the page, all of it
   (`EmailView::last_line_shown`, from the line's canvas as it's drawn), in any window, powering
-  through too; opening it doesn't. `marking email N as read` is logged when that starts. That
-  isn't an action to undo (`Mail::mark_seen`). Powering through, `m` is `MailAction::MarkRead`, which
+  through too; opening it doesn't. `marking email N as read` is logged when that starts. That isn't
+  an action to undo (`Mail::mark_seen`). Powering through, `m` is `MailAction::MarkRead`, which
   never turns a message unread.
 - A thread shows every message in full, each a direct child of the scrolling column (so
   `ScrollHandle::scroll_to_top_of_item` finds it). The buttons and the keys act on the current
@@ -126,6 +127,9 @@ phases.
 - Windows listen to `Mail`'s events: `MailEvent::Changed` reads lists, counts and threads
   again; `DraftChanged` (a draft saved as it's written, or emptied) only the drafts' list and
   the counts; `Sent` is a change too. Emit `Changed` for anything a list or a thread shows.
+- An unread message's folded corner is drawn with `fold::folding` (how far it's folded now) and
+  `fold::corner`, in every view: `fold::Folds`, a global, keeps how far each has got, so a change
+  of read state turns it over once, wherever it's drawn first, and not again in another view.
 - Powering through's queue is `power::PowerQueue`, plain data over the `Store` (unit tested);
   `Root` shows its messages and keeps the log lines.
 - An action that moves a message out of sight says where it went (`mail::Done::to`), and the
