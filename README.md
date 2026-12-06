@@ -67,6 +67,10 @@ What it's for:
   the Sent tab swallows it.
 - **Selectable text.** A message's subject, addresses and body select with the mouse (drag,
   double-click a word, triple-click a paragraph); `⌘C` copies the selection.
+- **Names and addresses.** A name and its address on one line have a faint dot between them,
+  `Jana Nováková · jana@example.sk`, with no angle brackets: a message's sender, a sent message's
+  row in a list, the To and Cc fields (which take either; a message's header has the usual
+  `Jana Nováková <jana@example.sk>`, and so does the database).
 - **Mailboxes by date.** The archive, Sent, News, Spam, Drafts and Trash load as you scroll,
   under big headings by date (Today, Yesterday, This week, Last week, Earlier this month, then
   the months). `h` and `l` jump from date to date, as they do between the inbox's sections

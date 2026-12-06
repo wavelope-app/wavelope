@@ -153,6 +153,11 @@ phases.
   the end of `MIGRATIONS`, with a test that upgrades a database from the version before; never
   edit `SCHEMA` (its comments included) or a step that has shipped. A database newer than the
   code isn't opened.
+- Addresses: what the app shows is `Address::display`, `Name · email` (the dot faint where it can
+  be: `ui::name_dot`, `TextField::addresses`), never with angle brackets; what's stored, sent and
+  written into a message (the "wrote:" line of a quote) is `Address::header`, `Name <email>`. The
+  To and Cc fields show the one and save the other (`ComposeView::draft`); `parse_list` reads
+  both.
 - The user's personal details (name, address) stay out of the code, sample data and tests:
   the sample identity is `Me <me@example.com>`.
 

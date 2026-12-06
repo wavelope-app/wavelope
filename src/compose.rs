@@ -132,6 +132,11 @@ impl Field {
     fn spellchecked(self) -> bool {
         matches!(self, Field::Subject | Field::Body)
     }
+
+    /// Addresses, shown as the app shows them (`TextField::addresses`).
+    fn addresses(self) -> bool {
+        matches!(self, Field::To | Field::Cc)
+    }
 }
 
 fn start(kind: ComposeKind, cx: &App) -> anyhow::Result<Start> {
@@ -188,8 +193,8 @@ fn start(kind: ComposeKind, cx: &App) -> anyhow::Result<Start> {
             Start {
                 draft_id: None,
                 draft: Draft {
-                    to: address::format_list(&to),
-                    cc: address::format_list(&cc),
+                    to: address::header_list(&to),
+                    cc: address::header_list(&cc),
                     subject: format::reply_subject(&email.subject),
                     body: format::reply_body(&email),
                     language,
@@ -333,6 +338,14 @@ impl ComposeView {
                 if field.spellchecked() {
                     text_field = text_field.spellchecked(language);
                 }
+                // Addresses as the app shows them, `Jana · jana@example.sk` (the draft keeps them
+                // as a header has them: `draft`).
+                let text = if field.addresses() {
+                    text_field = text_field.addresses();
+                    address::display_list(&address::parse_list(&text))
+                } else {
+                    text
+                };
                 text_field.set_text(&text, text.len(), cx);
                 text_field
             })
@@ -518,10 +531,14 @@ impl ComposeView {
         self.focus_field(previous, true, window, cx);
     }
 
+    /// What's written, the addresses as a message's header has them.
     fn draft(&self, cx: &App) -> Draft {
+        let header = |field: &Entity<TextField>| {
+            address::header_list(&address::parse_list(field.read(cx).text()))
+        };
         Draft {
-            to: self.to.read(cx).text().trim().to_string(),
-            cc: self.cc.read(cx).text().trim().to_string(),
+            to: header(&self.to),
+            cc: header(&self.cc),
             subject: self.subject.read(cx).text().to_string(),
             body: self.body.read(cx).text().to_string(),
             language: self.language,

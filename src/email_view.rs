@@ -246,7 +246,7 @@ struct Texts {
 
 impl Texts {
     fn new(cx: &mut App) -> Self {
-        let mut field = || cx.new(|cx| TextField::read_only("", cx));
+        let mut field = || cx.new(|cx| TextField::read_only("", cx).addresses());
         Self {
             address: field(),
             reply_to: field(),
@@ -967,9 +967,9 @@ impl EmailView {
             .flex()
             .flex_col()
             .gap(z(2.))
-            // Who it's from on one line: the name, then the whole address, always (the first
-            // thing to check on spam: C, or ⌘C with nothing selected, copies it), then what
-            // they are; and in the corner, when it came.
+            // Who it's from on one line: the name, a faint dot, then the whole address, always
+            // (the first thing to check on spam: C, or ⌘C with nothing selected, copies it),
+            // then what they are; and in the corner, when it came.
             .child(
                 div()
                     .flex()
@@ -979,20 +979,29 @@ impl EmailView {
                         div()
                             .flex_shrink(1.)
                             .min_w_0()
-                            .text_size(z(17.))
-                            .line_height(z(HEADER_LINE_HEIGHT))
-                            .font_weight(gpui::FontWeight::SEMIBOLD)
-                            .truncate()
-                            .child(who),
-                    )
-                    .child(
-                        div()
-                            .flex_shrink(1.)
-                            .min_w_0()
-                            .text_size(z(15.))
-                            .line_height(z(HEADER_LINE_HEIGHT))
-                            .text_color(theme.secondary_text)
-                            .child(message.texts.address.clone()),
+                            .flex()
+                            .items_center()
+                            .gap(z(7.))
+                            .child(
+                                div()
+                                    .flex_shrink(1.)
+                                    .min_w_0()
+                                    .text_size(z(17.))
+                                    .line_height(z(HEADER_LINE_HEIGHT))
+                                    .font_weight(gpui::FontWeight::SEMIBOLD)
+                                    .truncate()
+                                    .child(who),
+                            )
+                            .child(ui::name_dot(theme).text_size(z(15.)))
+                            .child(
+                                div()
+                                    .flex_shrink(1.)
+                                    .min_w_0()
+                                    .text_size(z(15.))
+                                    .line_height(z(HEADER_LINE_HEIGHT))
+                                    .text_color(theme.secondary_text)
+                                    .child(message.texts.address.clone()),
+                            ),
                     )
                     .children(badges)
                     .child(div().flex_1().min_w(z(12.)))

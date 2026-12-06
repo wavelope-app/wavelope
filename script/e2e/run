@@ -386,7 +386,7 @@ type_text "Ďakujeme, prídeme radi!"
 check "the reply is saved as a draft as it's written" wait_for 4 log_since "saved draft"
 reply=$(sql "select id from emails where mailbox = 'drafts' order by id desc limit 1")
 check "in Slovak" equals "$(sql "select language from emails where id = $reply")" sk_SK
-check "to Jana" equals "$(sql "select to_addresses from emails where id = $reply")" "Jana Nováková <jana.novakova@zoznam.sk>"
+check "to Jana, as a message's header has it (the field shows Jana Nováková · jana…)" equals "$(sql "select to_addresses from emails where id = $reply")" "Jana Nováková <jana.novakova@zoznam.sk>"
 # Hers is still the current message while the reply is written: 3 seconds of it, and it's read.
 check "open for more than 3 seconds while replying, Jana's is read" \
   wait_for 4 log_since "email $dinner seen after 3 s"

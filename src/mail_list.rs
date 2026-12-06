@@ -33,7 +33,7 @@ use crate::format;
 use crate::layout::{self, Layout};
 use crate::lift::Lifts;
 use crate::store::{EmailSummary, Mailbox, Store};
-use crate::theme::{self, theme};
+use crate::theme::{self, Theme, theme};
 use crate::ui::{self, Tooltip, icon};
 
 actions!(
@@ -549,16 +549,6 @@ impl MailList {
         let scale = lift_scale(lift);
         let z = |value: f32| px(value * scale);
         let outgoing = email.is_outgoing();
-        let who = if outgoing {
-            let recipients = address::parse_list(&email.to);
-            match recipients.as_slice() {
-                [] => "No recipients".to_string(),
-                [one] => format!("To {}", one.display()),
-                [first, rest @ ..] => format!("To {} and {} more", first.display(), rest.len()),
-            }
-        } else {
-            format!("<{}>", email.from.email)
-        };
         let subject = if email.subject.trim().is_empty() {
             "(no subject)".to_string()
         } else {
@@ -605,14 +595,10 @@ impl MailList {
                     .child(subject),
             )
             .child(
-                div()
-                    .flex_shrink_0()
-                    .max_w(z(300.))
-                    .truncate()
+                render_who(email, theme, scale)
                     .text_size(z(15.))
                     .line_height(z(SUBJECT_LINE_HEIGHT))
-                    .text_color(preview_color)
-                    .child(who),
+                    .text_color(preview_color),
             )
             .child(div().flex_1())
             .when(new_sender, |this| {
@@ -704,6 +690,40 @@ impl MailList {
             })
             .into_any_element()
     }
+}
+
+/// Who a message in a list is from, beside its subject: the sender's address; or, sent, whom
+/// it's to: `To Jana · jana@example.sk and 2 more` (the dot faint). At most 300 wide (`scale`
+/// times), cut short with an ellipsis.
+fn render_who(email: &EmailSummary, theme: &Theme, scale: f32) -> gpui::Div {
+    let z = |value: f32| px(value * scale);
+    let part = |text: String| div().flex_shrink(1.).min_w_0().truncate().child(text);
+    let fixed = |text: String| div().flex_none().child(text);
+    let who = div()
+        .flex_shrink_0()
+        .max_w(z(300.))
+        .min_w_0()
+        .overflow_hidden()
+        .flex()
+        .items_center()
+        .gap(z(5.));
+    if !email.is_outgoing() {
+        return who.child(part(email.from.email.clone()));
+    }
+    let recipients = address::parse_list(&email.to);
+    let Some((first, rest)) = recipients.split_first() else {
+        return who.child(fixed("No recipients".into()));
+    };
+    let name = first.name.trim();
+    who.child(fixed("To".into()))
+        .when(!name.is_empty(), |this| {
+            this.child(part(name.to_string()))
+                .child(ui::name_dot(theme))
+        })
+        .child(part(first.email.clone()))
+        .when(!rest.is_empty(), |this| {
+            this.child(fixed(format!("and {} more", rest.len())))
+        })
 }
 
 /// How much bigger a sheet is, lifted as high as `lift` (0 to 1).

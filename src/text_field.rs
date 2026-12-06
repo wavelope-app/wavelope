@@ -24,6 +24,7 @@ use gpui::{
 };
 use unicode_segmentation::UnicodeSegmentation;
 
+use crate::address;
 use crate::markdown::{self, Block, Document, Format};
 use crate::spelling::{Language, Spelling, WordList, words_to_check};
 use crate::theme::{self, theme};
@@ -297,6 +298,13 @@ pub struct TextField {
     barred: Vec<usize>,
     /// Read-only: each row in the middle of the field (a heading), wrapped or not.
     centered: bool,
+    /// Has e-mail addresses: the dot between a name and its address (`Jana ·
+    /// jana@example.sk`) is faint (`addresses`).
+    addresses: bool,
+    /// With `addresses`: where they are in the text, and the dots before them; kept up to date
+    /// with every change.
+    found_addresses: Vec<Range<usize>>,
+    name_dots: Vec<Range<usize>>,
     /// The text parsed as Markdown, for a Markdown field; kept up to date with every change.
     document: Option<Rc<Document>>,
     language: Language,
@@ -414,6 +422,9 @@ impl TextField {
             on_toolbar: false,
             read_only: false,
             centered: false,
+            addresses: false,
+            found_addresses: Vec::new(),
+            name_dots: Vec::new(),
             muted: Vec::new(),
             barred: Vec::new(),
             document: None,
@@ -485,6 +496,14 @@ impl TextField {
         self
     }
 
+    /// Has e-mail addresses (an address field, a message's text): the dot between a name and its
+    /// address is faint.
+    pub fn addresses(mut self) -> Self {
+        self.addresses = true;
+        self.content_changed();
+        self
+    }
+
     /// Soft-wraps and grows with its text; Enter still bubbles up (for a title).
     pub fn wrapping(mut self, scroll_handle: ScrollHandle) -> Self {
         self.wrap = true;
@@ -509,11 +528,16 @@ impl TextField {
         &self.content
     }
 
-    /// Parses the text again after a change, in a Markdown field.
+    /// Parses the text again after a change, in a Markdown field, and finds its addresses, in
+    /// a field that has them.
     fn content_changed(&mut self) {
         self.content_version += 1;
         if self.document.is_some() {
             self.document = Some(Rc::new(Document::parse(&self.content)));
+        }
+        if self.addresses {
+            self.found_addresses = address::find(&self.content);
+            self.name_dots = address::name_dots(&self.content, &self.found_addresses);
         }
     }
 
@@ -2156,6 +2180,8 @@ struct MarkupColors {
     misspelling: Hsla,
     /// Muted text in a read-only field.
     muted: Hsla,
+    /// The dot between a name and its address.
+    name_dot: Hsla,
 }
 
 impl MarkupColors {
@@ -2167,6 +2193,7 @@ impl MarkupColors {
             code_background: theme.hover,
             misspelling: theme.misspelling,
             muted: theme.secondary_text,
+            name_dot: theme.placeholder,
         }
     }
 }
@@ -2205,7 +2232,8 @@ fn layout_lines(
 
     // Where runs may change: around misspellings, composed text and Markdown formatting.
     let mut boundaries = vec![0, content.len()];
-    for range in field.misspelled.iter().chain(marked).chain(&field.muted) {
+    for range in (field.misspelled.iter().chain(marked).chain(&field.muted)).chain(&field.name_dots)
+    {
         boundaries.extend([range.start, range.end].map(|offset| offset.min(content.len())));
     }
     if let Some(document) = document {
@@ -2328,8 +2356,14 @@ fn layout_lines(
                 .muted
                 .iter()
                 .any(|m| m.start <= range.start && range.end <= m.end);
+            let is_name_dot = field
+                .name_dots
+                .iter()
+                .any(|dot| dot.start <= range.start && range.end <= dot.end);
             let color = if style.marker {
                 colors.marker
+            } else if is_name_dot {
+                colors.name_dot
             } else if is_muted {
                 colors.muted
             } else {

@@ -113,7 +113,7 @@ pub fn reply_body(email: &Email) -> String {
     format!(
         "\n\nOn {}, {} wrote:\n{}",
         full_date(email.received_at),
-        email.from.display(),
+        email.from.header(),
         quoted.join("\n")
     )
 }
@@ -121,7 +121,7 @@ pub fn reply_body(email: &Email) -> String {
 pub fn forward_body(email: &Email) -> String {
     format!(
         "\n\n---------- Forwarded message ----------\nFrom: {}\nDate: {}\nSubject: {}\nTo: {}\n\n{}",
-        email.from.display(),
+        email.from.header(),
         full_date(email.received_at),
         email.subject,
         email.to,

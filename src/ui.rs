@@ -174,6 +174,15 @@ pub fn dropdown(menu: impl IntoElement) -> impl IntoElement {
     )
 }
 
+/// The dot between a name and its address, where they're shown together on one line: faint,
+/// the space around it the gap of the row it's in.
+pub fn name_dot(theme: &Theme) -> Div {
+    div()
+        .flex_none()
+        .text_color(theme.placeholder)
+        .child(SharedString::new_static("·"))
+}
+
 /// A small rounded label: "New sender", "Spam", a mailbox's name in search results; `scale`
 /// times as big, on a sheet drawn bigger or smaller (a list's lifted one, a thread's others).
 pub fn scaled_badge(
