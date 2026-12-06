@@ -71,17 +71,61 @@ Newest first within each section. See TASK.md for the brief.
 - [ ] The flight for actions from a message's own window: it has no tabs, so nothing flies
       there now (the main window's tab doesn't gulp either).
 
+### Phase 2.8: waiting on the operator
+
+- [ ] The sample's identity as the operator's own name and address (TASK.md, Phase 2.8's second
+      bullet): `sample::ME`, the identity settings seeded with the sample, the signatures'
+      names, the tests and the e2e check on the Slovak signature. Auto mode's classifier
+      refused writing a real person's name and address into the code; AGENTS.md said to keep
+      them out too. Needs the operator's go-ahead (or their edit), and AGENTS.md's last
+      invariant changed with it.
+
 ### Later
 
 - [ ] Threads: acting on a whole thread at once (archiving a conversation); a draft reply
       shown in its thread.
-- [ ] Dark mode: pick from `references/dark.html` and put its values in `Theme::dark`.
 - [ ] Spelling page (learned and ignored words), as in Self.
 - [ ] Rich text when writing (the text field supports markdown already).
 - [ ] The reply's "On …, X wrote:" line in the message's language (it's English now, and a
       Slovak reply marks its words as misspelled).
 
 ## Done
+
+### 2026-12-06: Phase 2.8
+
+On the branch `phase-2.8`, a commit for each feature but the sample identity (pending, above).
+
+- No line joining a thread's sheets, nor a dot at each date: the sheets are `GAP` (24) apart,
+  and the first is under the subject. When a message came is in its sheet's top right corner,
+  on the sender's line (`render_date`, `CORNER_SIZE`), scaled with the sheet; "Marking as read"
+  and "Seen" go before it, so the date stays in the corner. A message being written has what
+  it is ("Reply", "New message") in the same corner, at the end of its To row, so a new
+  message's page starts with its sheet (`DATELINE_HEIGHT`, `DATELINE_GAP`, `dot_row` and
+  `thread_line` are gone). `offset_to_show` counts the gap above a sheet where it counted the
+  line. The e2e test checks the date is above the message's text and far right of it
+  (`in_top_right`).
+- No To line under the sender (`recipients_line` is gone): who else it went to isn't shown.
+- A name and its address on one line: `Name · address`, the dot faint (`ui::name_dot`, the
+  placeholder color), no angle brackets anywhere. `Address::display` is that form;
+  `Address::header` is `Name <address>`, for what's stored and sent and the "wrote:" line of a
+  quote (`format.rs`: it's the message's text, which other mail programs read). The To and Cc
+  fields show the one and save the other (`ComposeView::draft`), and `parse_list` reads both
+  (what's after a name's last dot, if it's an address with no space in it). A list's row
+  shows an incoming message's address bare, a sent one's `To Name · address and 2 more`, up to
+  380 wide (`WHO_WIDTH`, was 300: both the name and the address were cut short), the address
+  cut short before the name (up to 170).
+- E-mail addresses are always in a monospaced font: `theme::MONO`, the system's SF Mono by its
+  CoreText name `.AppleSystemUIFontMonospaced` (font-kit loads it with all its weights; the
+  `SF Mono` family name is only there with Apple's fonts installed by hand). `TextField`
+  finds them in its text (`addresses`: `address::find`, a message's text, its address and
+  Reply-To lines, a message being written) or treats what's typed where an address goes as one
+  (`address_list`: `address::list_spans`, the To and Cc fields, settings), so the font doesn't
+  change once an address is whole; the dots before them are faint there too.
+  `ui::text_with_addresses` does it for a label (toasts, the News question, a signature, the
+  settings' error). Markdown code uses `MONO` too (it was Menlo).
+- Dark mode is "Warm graphite" from `references/dark.html`. Its read preview went from 0.615 to
+  0.635: a list's messages are on sheets since that page was made, and on the sheet 0.615 was
+  4.31:1; 0.635 is 4.66:1. The power-through strip kept its colors (it wasn't in that page).
 
 ### 2026-12-06: Phase 2.7
 

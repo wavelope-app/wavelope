@@ -119,6 +119,10 @@ What it's for:
 - **Phase 2.7** (the subject a heading in the middle of the page, the sender on one line, the
   thread's line down the middle, a message glided to a little above the middle of the page, `n` for
   a new message and `⇧N` for News after a question): done, on the branch `phase-2.7`.
+- **Phase 2.8** (no line joining a thread's sheets, the date in a sheet's top right corner, no
+  To line; `Name · address`, with no angle brackets; addresses in a monospaced font; the dark
+  mode "Warm graphite"): done, on the branch `phase-2.8`, but for the sample's identity as the
+  operator's own (see `WORK.md`).
 - **Phase 3** (HTML email, in light and dark): next. Then **Phase 4** (contacts) and **Phase 5**
   (JMAP sync with Fastmail; changes made while offline are already queued in
   `pending_changes`).
