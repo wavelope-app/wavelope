@@ -77,8 +77,6 @@ const RING_SIZE: f32 = 13.;
 const RING_STROKE: f32 = 2.;
 /// Inside a sheet, around what's on it.
 pub const SHEET_PADDING: f32 = 44.;
-/// The sender's initial, at the top left of a sheet.
-const AVATAR_SIZE: f32 = 38.;
 /// A thread: the room between one message's sheet and the next one's date; the line joining
 /// them, near the sheets' left edge (it needn't line up with anything on them); the dot on it at
 /// each date.
@@ -879,9 +877,9 @@ impl EmailView {
             .into_any_element()
     }
 
-    /// The top of a sheet: who it's from, compactly: the name and badges, the whole address,
-    /// where a reply would go if not there, then the recipients. (The subject is the page's
-    /// heading.)
+    /// The top of a sheet: who it's from, compactly: the name, the whole address and the badges
+    /// on one line, where a reply would go if not there, then the recipients. (The subject is
+    /// the page's heading.)
     fn render_header(&self, message: &Message, scale: f32, theme: &Theme) -> AnyElement {
         let z = move |value: f32| px(value * scale);
         let email = &message.email;
@@ -920,77 +918,60 @@ impl EmailView {
             _ => {}
         }
         let has_reply_to = reply_to_line(email).is_some();
+        let who = if outgoing {
+            format!("From you ({name})")
+        } else {
+            name
+        };
 
         div()
             .flex()
             .flex_col()
+            .gap(z(2.))
+            // Who it's from on one line: the name, then the whole address, always (the first
+            // thing to check on spam: C, or ⌘C with nothing selected, copies it), then what
+            // they are.
             .child(
                 div()
                     .flex()
-                    .gap(z(12.))
+                    .items_center()
+                    .gap(z(10.))
                     .child(
-                        avatar(
-                            &name,
-                            sender.as_ref().is_some_and(|sender| !sender.approved),
-                            scale,
-                            theme,
-                        )
-                        .mt(z(2.)),
+                        div()
+                            .flex_shrink(1.)
+                            .min_w_0()
+                            .text_size(z(17.))
+                            .line_height(z(24.))
+                            .font_weight(gpui::FontWeight::SEMIBOLD)
+                            .truncate()
+                            .child(who),
                     )
                     .child(
                         div()
-                            .flex_1()
+                            .flex_shrink(1.)
                             .min_w_0()
-                            .flex()
-                            .flex_col()
-                            .gap(z(1.))
-                            .child(
-                                div()
-                                    .flex()
-                                    .items_center()
-                                    .gap(z(8.))
-                                    .child(
-                                        div()
-                                            .flex_shrink(1.)
-                                            .min_w_0()
-                                            .text_size(z(16.))
-                                            .line_height(z(22.))
-                                            .font_weight(gpui::FontWeight::SEMIBOLD)
-                                            .truncate()
-                                            .child(if outgoing {
-                                                format!("From you ({name})")
-                                            } else {
-                                                name.clone()
-                                            }),
-                                    )
-                                    .children(badges),
-                            )
-                            // The whole address, always: the first thing to check on spam.
-                            // C (or ⌘C with nothing selected) copies it.
-                            .child(
-                                div()
-                                    .text_size(z(14.))
-                                    .line_height(z(20.))
-                                    .text_color(theme.text)
-                                    .child(message.texts.address.clone()),
-                            )
-                            .when(has_reply_to, |this| {
-                                this.child(
-                                    div()
-                                        .text_size(z(13.))
-                                        .line_height(z(19.))
-                                        .text_color(theme.danger)
-                                        .child(message.texts.reply_to.clone()),
-                                )
-                            })
-                            .child(
-                                div()
-                                    .text_size(z(13.))
-                                    .line_height(z(19.))
-                                    .text_color(theme.secondary_text)
-                                    .child(message.texts.recipients.clone()),
-                            ),
-                    ),
+                            .text_size(z(15.))
+                            .line_height(z(24.))
+                            .text_color(theme.secondary_text)
+                            .child(message.texts.address.clone()),
+                    )
+                    .children(badges),
+            )
+            .when(has_reply_to, |this| {
+                this.child(
+                    div()
+                        .text_size(z(13.))
+                        .line_height(z(19.))
+                        .text_color(theme.danger)
+                        .child(message.texts.reply_to.clone()),
+                )
+            })
+            .child(
+                div()
+                    .text_size(z(13.))
+                    .line_height(z(19.))
+                    .text_color(theme.secondary_text)
+                    .child(message.texts.recipients.clone()),
             )
             .into_any_element()
     }
@@ -1583,32 +1564,6 @@ impl Render for EmailView {
             // The buttons, beside the sheet on its right, stay where they are as it scrolls.
             .child(beside_column(layout, sheet_top, actions))
     }
-}
-
-/// A sender's initial in a circle, at the top left of a sheet: amber for a new sender.
-fn avatar(name: &str, new_sender: bool, scale: f32, theme: &Theme) -> gpui::Div {
-    let z = move |value: f32| px(value * scale);
-    let initial: String = name
-        .chars()
-        .find(|c| c.is_alphanumeric())
-        .map(|c| c.to_uppercase().collect())
-        .unwrap_or_else(|| "?".into());
-    div()
-        .flex_none()
-        .size(z(AVATAR_SIZE))
-        .rounded_full()
-        .bg(if new_sender {
-            theme.new_sender_background
-        } else {
-            theme.selected_row
-        })
-        .flex()
-        .items_center()
-        .justify_center()
-        .text_size(z(17.))
-        .font_weight(gpui::FontWeight::SEMIBOLD)
-        .text_color(theme.secondary_text)
-        .child(initial)
 }
 
 /// A dot on a thread's line, with a ring of the page around it so it sits on the line, and room
