@@ -86,6 +86,9 @@ What it's for:
   tab (Drafts and Trash too). Only the inbox counts what's new.
 - **The ⋮ menu by keyboard.** `0` opens it; `j`/`k`, `h`/`l` (group by group), `g`/`G` and
   Return work in it as in a list.
+- **Light and dark.** System, Light or Dark, in the ⋮ menu. The dark is "Warm graphite" from
+  `references/dark.html`: a neutral grey with a trace of warmth, the sheets a step lighter than the
+  page, and the blue left to the frame.
 - **When, in words.** In a message's sheet, its top right corner: "3 hours ago". A click shows the
   date in full instead, for every message, until clicked again.
 
