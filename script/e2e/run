@@ -63,6 +63,14 @@ seen_of() { sql "select seen from emails where id = $1"; }
 selected() { grep -o 'selected email [0-9]*' "$log" | tail -1 | grep -o '[0-9]*$'; }
 selected_is() { [[ "$(selected)" == "$1" ]]; }
 selected_subject() { sql "select subject from emails where id = $(selected)"; }
+# glided <id>: since the mark, a message of the thread was drawn on its way up the page (in two
+# frames or more well below where it ended up), not where it ended up at once.
+glided() {
+  local ys
+  ys=$(tail -n "+$log_start" "$log" | grep -o "email $1 in its thread at [0-9]*,[0-9]*" |
+    grep -o '[0-9]*$')
+  [[ -n "$ys" ]] && (($(awk -v end="$(tail -1 <<<"$ys")" '$1 > end + 40' <<<"$ys" | wc -l) >= 2))
+}
 windows_are() { [[ "$("$helper" count "$app_pid")" == "$1" ]]; } # windows_are <count>
 keyboard_is() { [[ "$("$helper" keyboard | cut -d' ' -f2)" == "$1" ]]; } # keyboard_is en|sk
 
@@ -293,8 +301,12 @@ sleep 0.5
 shot 05b-thread-previous
 key $KEY_G
 check "g: the first, the proposal" wait_for 3 log_since "showed email $proposal in its thread"
+sleep 0.6
+log_mark
 key $KEY_J
 check "j: the reply again" wait_for 3 log_since "showed email $proposal_reply in its thread"
+sleep 0.6
+check "the column glides down to it rather than jumping" glided "$proposal_reply"
 log_mark
 key $KEY_G shift
 check "G: the last, the contract" wait_for 3 log_since "showed email $contract in its thread"

@@ -8,9 +8,10 @@
 //! own. A line joins them, with a dot on it at each one's date. The current message (the one the
 //! keys and the buttons act on) is lifted, as a list's selected one is: as big as a message on
 //! its own, while the others are a touch smaller (`SMALLER`), all of each, about its middle.
-//! j and k go from one to the next, g and G to the first and the last; a click on a sheet makes
-//! it the current one. It grows as the one before shrinks back, and the column keeps it where
-//! it is meanwhile (`keep_in_place`).
+//! j and k go from one to the next, g and G to the first and the last, the column gliding up or
+//! down until it's at the top of the page (`glide::Glide`); a click on a sheet makes it the
+//! current one. It grows as the one before shrinks back, and the column keeps it where it is
+//! meanwhile, or on its way (`keep_in_place`).
 //!
 //! An unread message is marked read once it's been the current one for a few seconds
 //! (`MARK_READ_AFTER`): beside its date, a ring fills up in green, "Marking as read", and then
@@ -33,8 +34,8 @@ use anyhow::Result;
 use chrono::{DateTime, Local, Utc};
 use gpui::{
     AnyElement, App, AppContext, Bounds, ClickEvent, Context, Entity, FocusHandle, Focusable,
-    Global, Hsla, MouseButton, PathBuilder, Pixels, ScrollHandle, SharedString, Subscription, Task,
-    Window, canvas, div, point, prelude::*, px,
+    Global, Hsla, MouseButton, PathBuilder, Pixels, ScrollEvent, ScrollHandle, SharedString,
+    Subscription, Task, Window, canvas, div, point, prelude::*, px,
 };
 
 use crate::address;
@@ -43,6 +44,7 @@ use crate::compose::{self, ComposeEvent, ComposeKind, ComposeView, Place};
 use crate::debug_log;
 use crate::flight::Landing;
 use crate::format;
+use crate::glide::Glide;
 use crate::keys::{
     ApproveSender, Archive, Delete, FirstEmail, Forward, LastEmail, NextEmail, OpenInNewWindow,
     PreviousEmail, Reply, ReplyAll, ScrollDown, ScrollUp, ToggleNews, ToggleRead, ToggleSpam,
@@ -211,6 +213,9 @@ pub struct EmailView {
     reply_focused: bool,
     /// In a thread, the current message is lifted (`SMALLER` says how the others look).
     lifts: Lifts,
+    /// The column on its way to the current message (or the end), after j, k, g or G. Scrolling
+    /// by hand, Space, a click on a sheet or the reply having the keyboard stop it where it is.
+    glide: Option<(Glide, Destination)>,
     _reply_subscription: Option<Subscription>,
     focus_handle: FocusHandle,
     /// Keeps "3 minutes ago" up to date.
@@ -355,6 +360,7 @@ impl EmailView {
                 reply: None,
                 reply_focused: false,
                 lifts: Lifts::at_rest(Some(id)),
+                glide: None,
                 _reply_subscription: None,
                 focus_handle: cx.focus_handle(),
                 _refresh: cx.spawn(async move |this, cx| {
@@ -367,7 +373,7 @@ impl EmailView {
                 }),
             };
             // Further down a thread, the message opened is at the top of the page.
-            this.scroll_to(current, false);
+            this.jump_to(current, false);
             this.start_reading(cx);
             this
         }))
@@ -510,6 +516,7 @@ impl EmailView {
             ));
         }
         // It's the column's child after the messages: its top at the top of the page.
+        self.glide = None;
         self.scroll.scroll_to_top_of_item(self.messages.len());
         cx.notify();
         Ok(())
@@ -527,30 +534,65 @@ impl EmailView {
 
     /// Sheets above the one with the keyboard (the current message, or the reply) growing or
     /// shrinking would move it down or up: the column scrolls by as much, so it stays where it
-    /// is. How tall each sheet was drawn last, and how big, say how much it changes. (j and k
-    /// scroll the new current message to the top first: `scroll_to` wins in that frame.)
-    fn keep_in_place(&mut self, lifts: &[f32]) {
+    /// is. How tall each sheet was drawn last, and how big, say how much it changes. Gliding to
+    /// it, the column goes on its way there instead, as far as it is now. Returns whether it's
+    /// still on its way (for another frame).
+    fn keep_in_place(&mut self, lifts: &[f32], now: Instant) -> bool {
         let anchor = if self.reply_focused {
             self.messages.len()
         } else {
             self.current
         };
-        let mut moved = px(0.);
+        // How much taller the sheets above it get, and all of them.
+        let (mut above, mut all) = (px(0.), px(0.));
         for (index, (message, &lift)) in self.messages.iter_mut().zip(lifts).enumerate() {
             let scale = scale_for(lift);
-            if index < anchor
-                && scale != message.drawn_scale
+            if scale != message.drawn_scale
                 && let Some(sheet) = message.sheet_bounds.get()
             {
-                moved += sheet.size.height * (scale / message.drawn_scale - 1.);
+                let grows = sheet.size.height * (scale / message.drawn_scale - 1.);
+                all += grows;
+                if index < anchor {
+                    above += grows;
+                }
             }
             message.drawn_scale = scale;
         }
-        if moved != px(0.) {
-            let offset = self.scroll.offset();
+        let offset = self.scroll.offset();
+        if let Some((glide, destination)) = self.glide {
+            match self.offset_of(destination, above, all) {
+                Some(target) => {
+                    let y = glide.offset(target.as_f32(), now);
+                    self.scroll.set_offset(point(offset.x, px(y)));
+                    if !glide.is_over(now) {
+                        return true;
+                    }
+                }
+                // It isn't in the column drawn last: there at once.
+                None => self.jump_to(self.current, destination == Destination::End),
+            }
+            self.glide = None;
+        } else if above != px(0.) {
             self.scroll
-                .set_offset(point(offset.x, (offset.y - moved).min(px(0.))));
+                .set_offset(point(offset.x, (offset.y - above).min(px(0.))));
         }
+        false
+    }
+
+    /// The column's offset with the current message at the top of the page (the first: the top
+    /// of everything), or at the end, once the sheets above it are `above` taller than they were
+    /// drawn last, and all of them `all` taller. None before the column's been drawn.
+    fn offset_of(&self, destination: Destination, above: Pixels, all: Pixels) -> Option<Pixels> {
+        let end = (self.scroll.max_offset().y + all).max(px(0.));
+        let target = match destination {
+            Destination::End => -end,
+            Destination::Current if self.current == 0 => px(0.),
+            Destination::Current => {
+                let item = self.scroll.bounds_for_item(self.current)?;
+                self.scroll.bounds().top() - item.top() - above
+            }
+        };
+        Some(target.clamp(-end, px(0.)))
     }
 
     /// Where the message `id` is in the thread, if it's there.
@@ -568,26 +610,48 @@ impl EmailView {
 
     // MARK: The current message
 
-    /// Makes the message at `index` the current one, scrolled to the top of the page
-    /// (`scroll`), and marks it read in a while if it's unread.
+    /// Makes the message at `index` the current one, the column gliding until it's at the top
+    /// of the page (`scroll`; otherwise it stops where it is), and marks it read in a while if
+    /// it's unread.
     fn select(&mut self, index: usize, scroll: bool, cx: &mut Context<Self>) {
         if index >= self.messages.len() {
             return;
-        }
-        if scroll {
-            self.scroll_to(index, false);
         }
         if index != self.current {
             self.current = index;
             debug_log(format_args!("showed email {} in its thread", self.id()));
             self.start_reading(cx);
         }
+        if scroll {
+            self.glide_to(Destination::Current, cx);
+        } else {
+            self.glide = None;
+        }
         cx.notify();
     }
 
-    /// The message at `index` at the top of the page (the first: the top of everything); or
-    /// its end, `to_end`.
-    fn scroll_to(&self, index: usize, to_end: bool) {
+    /// The column glides to the current message (or the end), from where it is now, on the way
+    /// to another already or not. With Reduce Motion, or before it's been drawn, it jumps.
+    fn glide_to(&mut self, destination: Destination, cx: &App) {
+        let now = Instant::now();
+        let offset = self.scroll.offset().y;
+        match self.offset_of(destination, px(0.), px(0.)) {
+            Some(target) if !cx.reduce_motion() => {
+                self.glide = Some((
+                    Glide::new(offset.as_f32(), target.as_f32(), now),
+                    destination,
+                ));
+            }
+            _ => {
+                self.glide = None;
+                self.jump_to(self.current, destination == Destination::End);
+            }
+        }
+    }
+
+    /// The message at `index` at the top of the page at once (the first: the top of
+    /// everything); or its end, `to_end`.
+    fn jump_to(&self, index: usize, to_end: bool) {
         if to_end {
             self.scroll.scroll_to_bottom();
         } else if index == 0 {
@@ -619,7 +683,7 @@ impl EmailView {
     fn last_email(&mut self, _: &LastEmail, _: &mut Window, cx: &mut Context<Self>) {
         let last = self.messages.len() - 1;
         if self.current == last {
-            self.scroll_to(last, true);
+            self.glide_to(Destination::End, cx);
             cx.notify();
         } else {
             self.select(last, true, cx);
@@ -673,6 +737,7 @@ impl EmailView {
     }
 
     fn scroll_by(&mut self, pages: f32, cx: &mut Context<Self>) {
+        self.glide = None;
         let page = self.scroll.bounds().size.height * 0.85;
         let max = self.scroll.max_offset().y;
         let offset = self.scroll.offset();
@@ -1437,7 +1502,12 @@ impl Render for EmailView {
         let lifts: Vec<f32> = (0..self.messages.len())
             .map(|index| self.lift_at(index, now))
             .collect();
-        self.keep_in_place(&lifts);
+        if self.reply_focused {
+            self.glide = None;
+        }
+        if self.keep_in_place(&lifts, now) {
+            window.request_animation_frame();
+        }
         let messages: Vec<AnyElement> = lifts
             .iter()
             .enumerate()
@@ -1478,6 +1548,8 @@ impl Render for EmailView {
                     .w_full()
                     .overflow_y_scroll()
                     .track_scroll(&self.scroll)
+                    // Scrolled by hand: it's where it should be.
+                    .on_scroll(cx.listener(|this, _: &ScrollEvent, _, _| this.glide = None))
                     .flex()
                     .flex_col()
                     .children(messages)
@@ -1529,6 +1601,15 @@ fn thread_dot(date_x: f32, theme: &Theme) -> impl IntoElement {
         .border(px(ring))
         .border_color(theme.background)
         .bg(theme.placeholder)
+}
+
+/// Where the column glides to.
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum Destination {
+    /// The current message at the top of the page.
+    Current,
+    /// The end of the thread (G on the last message).
+    End,
 }
 
 /// How big a message in a thread is, lifted as high as `lift` (0 to 1): the current one as big

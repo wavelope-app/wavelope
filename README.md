@@ -29,8 +29,9 @@ What it's for:
   shows with the others, oldest first, every one in full on a sheet of its own, joined by a
   line with a dot at each one's date. The current one (what the keys do is done to it) is as big
   as a message on its own, lifted, as a list's selected one; the others are a touch smaller.
-  `j` and `k` go from message to message, the next one growing as the one before shrinks back,
-  `g` and `G` to the first and the last; a click on a sheet picks it. A list shows how many
+  `j` and `k` go from message to message, the next one growing as the one before shrinks back
+  while the page glides up or down to it, `g` and `G` to the first and the last; a click on a
+  sheet picks it. A list shows how many
   messages a thread has, on a little stack.
 - **One-key shortcuts.** Plain letters when no text field has the keyboard; the same with `⌘`
   inside one (`⌘A` archives, except in a text field, where it selects all).

@@ -10,6 +10,7 @@ mod email_window;
 mod flight;
 mod fonts;
 mod format;
+mod glide;
 mod help;
 mod input_source;
 mod keys;
