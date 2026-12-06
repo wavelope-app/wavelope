@@ -75,10 +75,10 @@ What it's for:
   `Jana Nováková <jana@example.sk>`, and so does the database). An address is always in a
   monospaced font (the system's SF Mono): in a list, a message's header and text, the fields
   where one's typed (from its first letter, where an address goes), a toast, a question.
-- **Mailboxes by date.** The archive, Sent, News, Spam, Drafts and Trash load as you scroll,
-  under big headings by date (Today, Yesterday, This week, Last week, Earlier this month, then
-  the months). `h` and `l` jump from date to date, as they do between the inbox's sections
-  (Unread, Seen).
+- **Mailboxes by date.** The archive, Sent, News, Spam, Drafts and Trash load as you scroll, under
+  big headings by date (Today, Yesterday, This week, Last week, Earlier this month, then the
+  months), a little gray, as every section's heading is (the inbox's, the settings'). `h` and `l`
+  jump from date to date, as they do between the inbox's sections (Unread, Seen).
 - **Lists of paper.** Each message in a list is on a sheet of its own, as it is open, with square
   corners and no date. The selected one is lifted: a little bigger in place, with a bigger shadow,
   over the sheets around it, which stay where they are; it rises and the one before settles back as

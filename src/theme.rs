@@ -68,6 +68,9 @@ pub struct Theme {
     /// The sheet's shadow: its darkest layer, the others fainter.
     pub sheet_shadow: Hsla,
     pub text: Hsla,
+    /// A section's heading (the inbox's Unread, a date in the archive, a part of the settings):
+    /// a little grayer than the text, so the sheets under it come first.
+    pub heading: Hsla,
     pub secondary_text: Hsla,
     pub placeholder: Hsla,
     pub disabled: Hsla,
@@ -133,6 +136,7 @@ impl Theme {
             sheet: oklch(1., 0., 0.).into(),
             sheet_shadow: oklch(0.300, 0.050, 255.).hsla().alpha(0.10),
             text: oklch(0.250, 0.020, 255.).into(),
+            heading: oklch(0.440, 0.020, 252.).into(),
             secondary_text: oklch(0.520, 0.020, 250.).into(),
             placeholder: oklch(0.700, 0.015, 245.).into(),
             disabled: oklch(0.760, 0.012, 245.).into(),
@@ -180,6 +184,7 @@ impl Theme {
             sheet: oklch(0.250, 0.006, 70.).into(),
             sheet_shadow: oklch(0., 0., 0.).hsla().alpha(0.45),
             text: oklch(0.880, 0.010, 85.).into(),
+            heading: oklch(0.770, 0.010, 80.).into(),
             secondary_text: oklch(0.705, 0.011, 75.).into(),
             placeholder: oklch(0.530, 0.009, 75.).into(),
             disabled: oklch(0.460, 0.008, 75.).into(),

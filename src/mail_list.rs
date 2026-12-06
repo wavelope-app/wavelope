@@ -825,8 +825,8 @@ fn render_empty(headline: SharedString, detail: SharedString, cx: &App) -> AnyEl
         .into_any_element()
 }
 
-/// A section's heading: the inbox's "Unread", a date. Big enough not to need a line; it starts
-/// where the text on the sheets does.
+/// A section's heading: the inbox's "Unread", a date. Big enough not to need a line, a little
+/// gray; it starts where the text on the sheets does.
 fn render_heading(index: usize, title: SharedString, cx: &App) -> AnyElement {
     let theme = theme(cx);
     div()
@@ -836,7 +836,7 @@ fn render_heading(index: usize, title: SharedString, cx: &App) -> AnyElement {
         .text_size(px(HEADING_SIZE))
         .line_height(px(34.))
         .font_weight(gpui::FontWeight::BOLD)
-        .text_color(theme.text)
+        .text_color(theme.heading)
         .child(title)
         .into_any_element()
 }

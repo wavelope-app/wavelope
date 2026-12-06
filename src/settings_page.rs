@@ -310,6 +310,7 @@ fn section(title: &'static str, detail: &'static str, theme: &Theme) -> gpui::Di
             div()
                 .text_size(px(15.))
                 .font_weight(gpui::FontWeight::SEMIBOLD)
+                .text_color(theme.heading)
                 .child(title),
         )
         .child(
