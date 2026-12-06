@@ -123,6 +123,12 @@ User interface mock and basic interactions, like writing an email, inbox, sent s
 
 Move the Seen countdown to the bottom of the email as the last line. It should only start if that line is visible. After it's Seen, leave that label there, everywhere on all emails.
 
+The blue corner indicating and unread email should be on the email/thread view as well. It should also be animated when email seen status is changed - it should flatten or bend naturally as you'd do with a piece of paper.
+
+### Inbox sections rework
+
+To have sections: Unread, Seen. New senders is gone, those emails still keep their label, and go to the Unread section, but on the bottom of it - if there are unread messages from known senders they always are on top of the New Senders. Emails that have been marked read/seen move to the Seen section, unless Archived of course. The section headers should be slightly gray, all across the app.
+
 ## Phase 3
 
 Email rendering - I want complex HTML emails to render well, but with automatic light/dark mode. Explore libraries and different approaches for this. Is there a well defined standard for a subset of HTML an email client should support?
@@ -165,3 +171,4 @@ Create `AGENTS.md` based on these instructions.
 ## VIM inspired combos
 
 It would be nice to be able to do `4a` to archive the item under the cursor and the next 3 under it in the list. But that would clash with top navigation, so I have to figure different binds for that.
+
