@@ -34,9 +34,9 @@ What it's for:
   lifted, as a list's selected one; the others are a touch smaller. `j` and `k` go from message to
   message, the next one growing as the one before shrinks back while the page glides up or down
   until it's a little above the middle of the page (or at its top, if it's taller than the page),
-  `g` and `G` to the first and the last; a click on a sheet picks it. A message opened further down
-  a thread is a little above the middle of the page too. A list shows how many messages a thread
-  has, on a little stack.
+  `g` and `G` to the first and the last; the mouse moving over a sheet picks it, as in a list (a
+  click too). A message opened further down a thread is a little above the middle of the page too. A
+  list shows how many messages a thread has, on a little stack.
 - **One-key shortcuts.** Plain letters when no text field has the keyboard; the same with `⌘`
   inside one (`⌘A` archives, except in a text field, where it selects all).
 - **Languages.** Spellchecking in English and Slovak (Hunspell dictionaries, as in Self), a
@@ -240,20 +240,20 @@ downloads and opens an attachment, replies in Slovak at the bottom of the thread
 keyboard and signature following the `.sk` address, the keyboard back to U.S. after) and sees the
 reply fly to Sent and join the thread, goes on from the approved senders to the new senders' mail,
 shows tabs with the number row on the Slovak keyboard, opens the reply in Sent and moves through its
-thread with k and a click, writes a new message on a page of its own (a misspelled last word in the
-subject underlined on leaving it with Tab) and closes it as a draft, discards another (started with
-`n`, to the Trash), opens a news message in its own window, starts a reply there and closes it (no
-draft kept), and archives it, searches (`/`, diacritics, BM25 order, `⌘A` in the field selecting
-rather than archiving, the × emptying it), deletes a message and puts it back from the Trash
-(through the ⋮ menu, by keyboard), moves a sender's mail to News with ⇧N (Escape at the question
-first, then Return) and undoes it, jumps through the archive's dates, opens its thread of long
-messages and moves through it with k and j (a short one a little above the middle of the page, the
-long ones at its top; the long unread answer marked read only once G has gone to its end; in the
-archive's list, m folding its corner back down and up again), scrolls the archive until it loads the
-next page and goes to its very end with G, moves through the ⋮ menu by keyboard, switches to dark
-mode and back, opens the settings and the shortcuts, and quits and relaunches. Each step is checked
-against the app's log (`WATERWAY_DEBUG`) and the database. Screenshots, the log and a recording go
-to `target/e2e/<timestamp>/`.
+thread with k, the mouse moving over a message and a click, writes a new message on a page of its
+own (a misspelled last word in the subject underlined on leaving it with Tab) and closes it as a
+draft, discards another (started with `n`, to the Trash), opens a news message in its own window,
+starts a reply there and closes it (no draft kept), and archives it, searches (`/`, diacritics, BM25
+order, `⌘A` in the field selecting rather than archiving, the × emptying it), deletes a message and
+puts it back from the Trash (through the ⋮ menu, by keyboard), moves a sender's mail to News with ⇧N
+(Escape at the question first, then Return) and undoes it, jumps through the archive's dates, opens
+its thread of long messages and moves through it with k and j (a short one a little above the middle
+of the page, the long ones at its top; the long unread answer marked read only once G has gone to
+its end; in the archive's list, m folding its corner back down and up again), scrolls the archive
+until it loads the next page and goes to its very end with G, moves through the ⋮ menu by keyboard,
+switches to dark mode and back, opens the settings and the shortcuts, and quits and relaunches. Each
+step is checked against the app's log (`WATERWAY_DEBUG`) and the database. Screenshots, the log and
+a recording go to `target/e2e/<timestamp>/`.
 
 ## Testing in a macOS VM
 

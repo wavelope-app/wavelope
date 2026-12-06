@@ -478,7 +478,7 @@ check "the key of 2 shows Sent" wait_for 3 log_since "showed tab sent"
 sleep 0.5
 shot 09-sent-by-date
 
-step "A sent reply shows in its thread, every message in full; a click on another makes it the current one"
+step "A sent reply shows in its thread, every message in full; the mouse over another makes it the current one"
 check "the reply just sent is first" equals "$(selected)" "$reply"
 key $KEY_RETURN
 check "Return opens it" wait_for 3 log_since "opened email $reply"
@@ -494,8 +494,22 @@ check "the reply is on screen below it" wait_for 3 log_has "email $reply in its 
 position=$(grep -o "email $reply in its thread at [0-9]*,[0-9]*" "$log" | tail -1 | grep -o '[0-9]*,[0-9]*$')
 shot 09c-thread-other
 log_mark
+cliclick "m:$(point "${position%,*}" "${position#*,}")"
+check "the mouse moving over the reply makes it the current one again, as in a list" \
+  wait_for 3 log_since "showed email $reply in its thread"
+sleep 0.5
+shot 09d-thread-hover
+log_mark
+key $KEY_K
+check "k goes up to hers again, the mouse still where it was" \
+  wait_for 3 log_since "showed email $dinner in its thread"
+sleep 0.6
+check "and she stays the current one: the mouse didn't move" \
+  bash -c "! (tail -n +$log_start '$log' | grep -q 'showed email $reply in its thread')"
+position=$(at "email $reply in its thread")
+log_mark
 click "${position%,*}" "${position#*,}"
-check "a click on the reply makes it the current one again" \
+check "a click on the reply makes it the current one too" \
   wait_for 3 log_since "showed email $reply in its thread"
 key $KEY_ESCAPE
 check "Escape goes back" wait_for 3 log_since "showed list"

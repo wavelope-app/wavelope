@@ -15,7 +15,8 @@
 //! it's taller than the page (the first message: the top of everything) (`glide::Glide`); a click
 //! on a sheet makes it the current one. Opened further down a thread, a message is a little above
 //! the middle of the page the same way. It grows as the one before shrinks back, and the column
-//! keeps it where it is meanwhile, or on its way (`keep_in_place`).
+//! keeps it where it is meanwhile, or on its way (`keep_in_place`). The mouse moving over a sheet
+//! makes it the current one too, as in a list (`hover`).
 //!
 //! An unread message's sheet has its top right corner folded down, lined blue, as in a list; read,
 //! it unfolds, turning over on the fold until it lies flat (marked unread, it folds back down:
@@ -719,6 +720,15 @@ impl EmailView {
         }
     }
 
+    /// The mouse moved over the sheet of the message at `index`: it's the current one, lifted,
+    /// as in a list (and the column stops where it is). Not while a reply's being written: the
+    /// mouse goes over the thread on its way.
+    fn hover(&mut self, index: usize, cx: &mut Context<Self>) {
+        if index != self.current && !self.reply_focused {
+            self.select(index, false, cx);
+        }
+    }
+
     fn next_email(&mut self, _: &NextEmail, _: &mut Window, cx: &mut Context<Self>) {
         if self.current + 1 < self.messages.len() {
             self.select(self.current + 1, true, cx);
@@ -1215,9 +1225,10 @@ impl EmailView {
             .bg(theme.sheet)
             .shadow(theme::thread_shadow(theme, lift))
             .when(in_thread, |this| {
-                this.capture_any_mouse_down(
-                    cx.listener(move |this, _, _, cx| this.select(index, false, cx)),
-                )
+                this.on_mouse_move(cx.listener(move |this, _, _, cx| this.hover(index, cx)))
+                    .capture_any_mouse_down(
+                        cx.listener(move |this, _, _, cx| this.select(index, false, cx)),
+                    )
             })
             .child(
                 canvas(
