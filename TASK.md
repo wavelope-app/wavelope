@@ -110,6 +110,15 @@ User interface mock and basic interactions, like writing an email, inbox, sent s
 - Keyboard navigation on thread with j/k should center the selected email on the screen, instead of moving the scroll all the way so it's on top. Only do the top move, like it's now, if the email is taller than the screen. Add a thread do the seed data that has got such long emails.
 - "n" should be a shortcut for write new email, "N" should be the move to News. Move to News should have a confirmation dialog, asking whether you want to receive emails from this sender into News from now on.
 
+## Phase 2.8
+
+- Thread/email view: Let's remove the connecting lines. The date/time ago moves to top right of the email paper.
+  - Remove the "To:" line from the email display.
+- In the test data, my name and email should be "Me <me@example.com>"
+- Add a gentle dot between name and email address, where they are displayed together on one line. Let's make the display consistent and remove "<>" characters where they are still present.
+- Email addresses should always be displayed in a monospace font.
+- Apply the `graphite` dark theme variant from `references/dark.html`, adjusting for the changes in layout and styling we did since that artifact was generated.
+
 ## Phase 3
 
 Email rendering - I want complex HTML emails to render well, but with automatic light/dark mode. Explore libraries and different approaches for this. Is there a well defined standard for a subset of HTML an email client should support?
