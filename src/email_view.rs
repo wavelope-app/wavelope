@@ -78,11 +78,10 @@ const RING_SIZE: f32 = 13.;
 const RING_STROKE: f32 = 2.;
 /// Inside a sheet, around what's on it, and above its first line.
 pub const SHEET_PADDING: f32 = 44.;
-pub const SHEET_PADDING_TOP: f32 = 34.;
-/// The first line on a sheet: who it's from, and when, in its top right corner (a message being
-/// written: its addresses, and what it is).
-pub const HEADER_LINE_HEIGHT: f32 = 24.;
-/// When it came, in the sheet's corner.
+const SHEET_PADDING_TOP: f32 = 34.;
+/// The first line on a sheet: who it's from, and when, in its top right corner.
+const HEADER_LINE_HEIGHT: f32 = 24.;
+/// When it came, in the sheet's corner (what's being written, in a message being written).
 pub const CORNER_SIZE: f32 = 14.;
 /// Between a thread's sheets.
 const GAP: f32 = 24.;
