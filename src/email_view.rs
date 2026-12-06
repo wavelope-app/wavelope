@@ -431,13 +431,9 @@ impl EmailView {
                 None => Message::new(email, cx),
             })
             .collect();
-        let position = |id: i64| {
-            self.messages
-                .iter()
-                .position(|message| message.email.id == id)
-        };
-        self.current = position(current_id)
-            .or_else(|| position(self.opened))
+        self.current = self
+            .position(current_id)
+            .or_else(|| self.position(self.opened))
             .unwrap_or(0);
         // Marked read meanwhile (M, another window): nothing left to mark. Marked unread again:
         // no longer "Seen".
@@ -479,11 +475,17 @@ impl EmailView {
             self._reply_subscription = Some(cx.subscribe_in(
                 &reply,
                 window,
-                // Sent (it's in the thread now), closed or discarded: it goes, and the thread
-                // has the keyboard again.
-                |this, _, _: &ComposeEvent, window, cx| {
+                // Sent, closed or discarded: it goes, and the thread has the keyboard again.
+                // Sent, it's in the thread now, the current message.
+                |this, _, event: &ComposeEvent, window, cx| {
                     this.reply = None;
                     window.focus(&this.focus_handle, cx);
+                    if let ComposeEvent::Sent { id } = event
+                        && this.reload(cx)
+                        && let Some(index) = this.position(*id)
+                    {
+                        this.select(index, false, cx);
+                    }
                     cx.notify();
                 },
             ));
@@ -497,6 +499,13 @@ impl EmailView {
         self.scroll.scroll_to_top_of_item(self.messages.len());
         cx.notify();
         Ok(())
+    }
+
+    /// Where the message `id` is in the thread, if it's there.
+    fn position(&self, id: i64) -> Option<usize> {
+        self.messages
+            .iter()
+            .position(|message| message.email.id == id)
     }
 
     /// The messages and the reply being written: a thread's line joins them when there's more

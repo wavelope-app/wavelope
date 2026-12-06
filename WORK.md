@@ -7,8 +7,6 @@ Newest first within each section. See TASK.md for the brief.
 
 ### Phase 2.5 (branch `phase-2.5`, a commit per feature)
 
-- [ ] A new message sent goes to Sent, selected there; a reply sent is the current message of
-      its thread.
 - [ ] ⌘S while writing goes through the misspelled words, as in Self.
 - [ ] A thread: the current message as big as a message on its own, the others smaller,
       instead of the blue dot.
@@ -95,6 +93,11 @@ Newest first within each section. See TASK.md for the brief.
 
 On the branch `phase-2.5`, a commit for each feature.
 
+- Sent from its page, a new message (or a forward, or a draft) goes on to the Sent tab, where
+  it's first and selected (`Root::sent_from_page`), instead of back to the page before. While
+  powering through, it goes back to the message all the same, to go on. A reply sent stays in
+  its thread, and becomes its current message (`ComposeEvent::Sent { id }`). The e2e test
+  sends the Silvester draft from Drafts and checks Sent selects it.
 - The mouse moving over a list's message selects it, and it lifts, as with j and k (the list
   doesn't scroll for it). Only a move does it (`on_mouse_move`): the list scrolling under a
   mouse at rest, or j and k, leave the selection where the keys put it. Without the keyboard

@@ -38,7 +38,9 @@ What it's for:
 - **Writing in place.** A new message (`⌘N`), a forward or a draft is a page of its own, a sheet
   like a message's with its buttons beside it. A reply is written at the bottom of the thread
   it answers, joined to it by the thread's line (in a message's own window too). Escape or `⌘W`
-  closes it and keeps the draft; a reply only opened, with nothing written, isn't kept.
+  closes it and keeps the draft; a reply only opened, with nothing written, isn't kept. Sent, a
+  new message goes on to Sent, where it's selected (powering through, back to the message); a
+  reply stays in its thread, the current message.
 - **Messages in windows of their own**, from anywhere: `o`, or ⌘-click a row.
 - **Attachments on demand.** Their names and sizes are always shown; they download when opened.
 - **Search** ranks with SQLite FTS5's BM25 (subject weighing most), ignoring diacritics. The ×

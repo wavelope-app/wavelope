@@ -236,8 +236,9 @@ pub enum ComposeEvent {
     Closed,
     /// Discarded: its draft went to the trash.
     Discarded,
-    /// Sent (`MailEvent::Sent` says where its sheet was, for the envelope).
-    Sent,
+    /// Sent, as the message `id` (`MailEvent::Sent` says where its sheet was, for the
+    /// envelope).
+    Sent { id: i64 },
 }
 
 /// Where a message is written: on a page of its own, which scrolls; or at the bottom of a
@@ -700,7 +701,7 @@ impl ComposeView {
         });
         mail::mail(cx).update(cx, |_, cx| cx.emit(MailEvent::Sent { id, to, from }));
         self.restore_keyboard(window);
-        cx.emit(ComposeEvent::Sent);
+        cx.emit(ComposeEvent::Sent { id });
     }
 
     /// The part of the sheet on screen, in the window.

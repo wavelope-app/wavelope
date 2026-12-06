@@ -61,6 +61,7 @@ id_of() { sql "select id from emails where subject = '$1' order by id limit 1"; 
 mailbox_of() { sql "select mailbox from emails where id = $1"; }
 seen_of() { sql "select seen from emails where id = $1"; }
 selected() { grep -o 'selected email [0-9]*' "$log" | tail -1 | grep -o '[0-9]*$'; }
+selected_is() { [[ "$(selected)" == "$1" ]]; }
 selected_subject() { sql "select subject from emails where id = $(selected)"; }
 windows_are() { [[ "$("$helper" count "$app_pid")" == "$1" ]]; } # windows_are <count>
 keyboard_is() { [[ "$("$helper" keyboard | cut -d' ' -f2)" == "$1" ]]; } # keyboard_is en|sk
@@ -371,6 +372,7 @@ check "and the quote of Jana's message" \
 check "the keyboard is back to the one before: U.S." wait_for 3 keyboard_is en
 check "the reply is in the thread of Jana's message, which shows it under hers" \
   wait_for 3 log_since "showed thread of email $dinner: 2 messages"
+check "the current message of the thread now" wait_for 3 log_since "showed email $reply in its thread"
 check "in the database" \
   equals "$(sql "select count(*) from emails where id in ($dinner, $reply) and thread_id = 'local:$dinner'")" 2
 check "open for more than 3 seconds while replying, Jana's is read" equals "$(seen_of "$dinner")" 1
@@ -380,8 +382,11 @@ shot 07c-thread
 step "At the end of the approved senders' new mail, a page asks about the new senders'"
 "$helper" keyboard com.apple.keylayout.US >/dev/null 2>&1
 log_mark
+key $KEY_K
+check "k goes up the thread, to Jana's" wait_for 3 log_since "showed email $dinner in its thread"
+log_mark
 key $KEY_J
-check "j goes down the thread, to the reply" wait_for 3 log_since "showed email $reply in its thread"
+check "and j back down to the reply" wait_for 3 log_since "showed email $reply in its thread"
 sleep 0.4
 shot 07d-thread-reply
 key $KEY_L
@@ -476,6 +481,25 @@ check "back to the inbox" wait_for 3 log_since "showed list"
 check "with the keyboard it had: U.S." wait_for 3 keyboard_is en
 check "keeping the draft, in Slovak" \
   equals "$(sql "select language, body from emails where mailbox = 'drafts' and subject = 'Silvester na chatee'")" "sk_SK|Beriem aj sánky."
+
+step "A new message sent goes to Sent, where it's selected"
+silvester=$(sql "select id from emails where mailbox = 'drafts' and subject = 'Silvester na chatee'")
+log_mark
+key $KEY_6
+check "the key of 6 shows the drafts" wait_for 3 log_since "showed tab drafts"
+check "the one just written first" equals "$(selected)" "$silvester"
+key $KEY_RETURN
+check "Return goes on with it" wait_for 3 log_since "opened compose (Draft($silvester))"
+check "on its page" wait_for 3 log_since "showed compose"
+sleep 0.5
+key $KEY_RETURN cmd
+check "⌘Return sends it" wait_for 3 log_since "sent email $silvester"
+check "its sheet flies to the Sent tab" wait_for 3 log_since "flew email $silvester to sent"
+check "and Sent shows" wait_for 3 log_since "showed tab sent"
+check "with it selected" wait_for 3 selected_is "$silvester"
+check "the keyboard back to U.S." wait_for 3 keyboard_is en
+sleep 0.6
+shot 08e-new-message-sent
 
 step "Discarding a message being written moves its draft to the Trash"
 log_mark
