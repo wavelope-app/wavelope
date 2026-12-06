@@ -100,6 +100,16 @@ User interface mock and basic interactions, like writing an email, inbox, sent s
 
 - Thread view: smooth scroll when selecting the next email; the non-selected emails should be slightly larger
 
+## Phase 2.7
+
+- Thread/email view: the subject should be a centered heading before the list of the cards start. The email in the thread do not display the subject anymore.
+  - Remove the profile photo/circle.
+  - Sender should be on one line: Name (slighly larger) email (slight gray)
+  - The connecting lines should move to the center. The date/ago remains to the right of the dot. The dot and the date/ago should move a little closer to the email paper it belongs to, leaving the line above a bit taller compared to the line below the dot.
+- Single email view should have the same starting dot and line as a thread does. Same goes for the centered subject.
+- Keyboard navigation on thread with j/k should center the selected email on the screen, instead of moving the scroll all the way so it's on top. Only do the top move, like it's now, if the email is taller than the screen. Add a thread do the seed data that has got such long emails.
+- "n" should be a shortcut for write new email, "N" should be the move to News. Move to News should have a confirmation dialog, asking whether you want to receive emails from this sender into News from now on.
+
 ## Phase 3
 
 Email rendering - I want complex HTML emails to render well, but with automatic light/dark mode. Explore libraries and different approaches for this. Is there a well defined standard for a subset of HTML an email client should support?
@@ -107,8 +117,6 @@ Email rendering - I want complex HTML emails to render well, but with automatic 
 Provide a few newsletters from my real inbox into `./references/` so we can test the solution against real world stuff I'll be looking at.
 
 Quoted reply hiding by default, to clean up threads and make them look more like a seamless conversation. The hidden (duplicate) part of the email is hidden under a dim box that says something like "Reveal quoted text".
-
-"Re: ..." subjects (that repeat) should not be displayed at all. Only if the Subject is unique in the thread, display it.
 
 ## Phase 4
 
