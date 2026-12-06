@@ -27,7 +27,8 @@ What it's for:
   sooner leaves it unread.
 - **Threads.** A reply goes into the thread of the message it answers. A message in a thread
   shows with the others, oldest first, every one in full on a sheet of its own, joined by a
-  line with a dot at each one's date. The thread's subject (its first message's) is a heading in
+  line down the middle from sheet to sheet, with a dot on it at each one's date, the date on its
+  right; the dot sits nearer the sheet it's for than the one before. The thread's subject (its first message's) is a heading in
   the middle of the page above them all, and the sheets don't repeat it; a message on its own
   has its subject above it the same way. The current one (what the keys do is done to it) is as big
   as a message on its own, lifted, as a list's selected one; the others are a touch smaller.

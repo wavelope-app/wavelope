@@ -6,7 +6,9 @@
 //! right, each button led by its key. In the main window or a window of its own.
 //!
 //! A message in a thread shows with the others, oldest first, each in full on a sheet of its
-//! own. A line joins them, with a dot on it at each one's date. The current message (the one the
+//! own. A line down the middle of the column joins them, from one sheet to the next, with a dot
+//! on it at each one's date (the date beside it, on its right), nearer the sheet it's for than
+//! the one before. The current message (the one the
 //! keys and the buttons act on) is lifted, as a list's selected one is: as big as a message on
 //! its own, while the others are a touch smaller (`SMALLER`), all of each, about its middle.
 //! j and k go from one to the next, g and G to the first and the last, the column gliding up or
@@ -65,7 +67,8 @@ pub const TOP: f32 = ui::PAGE_TOP;
 const HEADING_SIZE: f32 = 30.;
 const HEADING_LINE_HEIGHT: f32 = 38.;
 const HEADING_GAP: f32 = 24.;
-/// When it came, above the sheet: its line, and the room under it.
+/// When it came, above the sheet: its line, and the room under it (on a page of its own: a
+/// message being written).
 pub const DATELINE_HEIGHT: f32 = 20.;
 pub const DATELINE_GAP: f32 = 10.;
 /// How often "3 minutes ago" is brought up to date.
@@ -77,15 +80,17 @@ const RING_SIZE: f32 = 13.;
 const RING_STROKE: f32 = 2.;
 /// Inside a sheet, around what's on it.
 pub const SHEET_PADDING: f32 = 44.;
-/// A thread: the room between one message's sheet and the next one's date; the line joining
-/// them, near the sheets' left edge (it needn't line up with anything on them); the dot on it at
-/// each date.
-const THREAD_GAP: f32 = 12.;
-const LINE_X: f32 = 22.;
-/// In a thread, the messages but the current one are this much smaller (their line runs behind
-/// them all the same: `LINE_X` is inside the smaller sheets).
-const SMALLER: f32 = 0.98;
+/// A thread: the line joining its messages runs down the middle of the column, from one sheet
+/// to the next, through a dot at each one's date. The dot (and the date) is nearer the sheet it's
+/// for: the line above it (from the sheet before) is longer than the line below it.
+const LINE_ABOVE: f32 = 18.;
+const LINE_BELOW: f32 = 8.;
 const DOT_SIZE: f32 = 9.;
+/// The ring of the page around a dot, so it sits on the line; the room between it and the date.
+const DOT_RING: f32 = 3.;
+const DATE_GAP: f32 = 8.;
+/// In a thread, the messages but the current one are this much smaller.
+const SMALLER: f32 = 0.98;
 /// The text of a message.
 pub const BODY_SIZE: f32 = 18.;
 pub const BODY_LINE_HEIGHT: f32 = 28.;
@@ -977,10 +982,10 @@ impl EmailView {
     }
 
     /// When it came, above the sheet: "3 hours ago", or in full. A click switches between the
-    /// two (for every message); the mouse over it shows the other. In a thread, it's beside the
-    /// line, with a dot on the line, and starts where the text on its sheet does (`date_x`).
-    /// After it, the message being marked read, or marked here.
-    fn render_dateline(&self, index: usize, date_x: f32, theme: &Theme, cx: &App) -> AnyElement {
+    /// two (for every message); the mouse over it shows the other. In a thread, it's on the
+    /// right of a dot on the line, in the middle of the column (`width` wide). After it, the
+    /// message being marked read, or marked here.
+    fn render_dateline(&self, index: usize, width: f32, theme: &Theme, cx: &App) -> AnyElement {
         let email = &self.messages[index].email;
         let id = email.id;
         let received = email.received_at;
@@ -1012,13 +1017,13 @@ impl EmailView {
             );
         let row = div()
             .h(px(DATELINE_HEIGHT))
-            .mb(px(DATELINE_GAP))
+            .mb(px(LINE_BELOW))
             .flex()
             .items_center();
         let row = if self.items() > 1 {
-            row.child(thread_dot(date_x, theme))
+            dot_row(row, width, theme)
         } else {
-            row.px(px(2.))
+            row.mb(px(DATELINE_GAP)).px(px(2.))
         };
         row.child(date)
             .children(self.render_reading(id, theme, cx))
@@ -1141,27 +1146,14 @@ impl EmailView {
     ) -> AnyElement {
         let scale = scale_for(lift);
         let width = layout.sheet_width;
-        // Where the text on the sheet starts, and the date above it.
-        let date_x = width * (1. - scale) / 2. + SHEET_PADDING * scale;
         let first = index == 0;
-        let last = index + 1 == self.items();
-        let above = if first { 0. } else { THREAD_GAP };
-        // From the first dot down to the last, behind the sheets between them.
-        let dot = above + DATELINE_HEIGHT / 2.;
+        let above = if first { 0. } else { LINE_ABOVE };
+        // From the sheet before (the first: from its dot) down to its own sheet.
         let line = (self.items() > 1).then(|| {
-            let line = div()
-                .absolute()
-                .left(px(LINE_X - 1.))
-                .w(px(2.))
-                .top(px(if first { dot } else { 0. }))
-                .bg(theme.border);
-            if last {
-                line.h(px(dot))
-            } else {
-                line.bottom_0()
-            }
+            let top = if first { DATELINE_HEIGHT / 2. } else { 0. };
+            thread_line(top, above + DATELINE_HEIGHT + LINE_BELOW, width, theme)
         });
-        let dateline = self.render_dateline(index, date_x, theme, cx);
+        let dateline = self.render_dateline(index, width, theme, cx);
         let sheet = self.render_sheet(index, scale, lift, width, theme, cx);
         let heading = first.then(|| {
             div()
@@ -1201,26 +1193,20 @@ impl EmailView {
         theme: &Theme,
         cx: &App,
     ) -> AnyElement {
-        let line = div()
-            .absolute()
-            .left(px(LINE_X - 1.))
-            .w(px(2.))
-            .top_0()
-            .h(px(THREAD_GAP + DATELINE_HEIGHT / 2.))
-            .bg(theme.border);
+        let width = layout.sheet_width;
+        let line = thread_line(0., LINE_ABOVE + DATELINE_HEIGHT + LINE_BELOW, width, theme);
         let heading = div()
             .h(px(DATELINE_HEIGHT))
-            .mb(px(DATELINE_GAP))
+            .mb(px(LINE_BELOW))
             .flex()
-            .items_center()
-            .child(thread_dot(SHEET_PADDING, theme))
-            .child(
-                div()
-                    .text_size(px(14.))
-                    .line_height(px(DATELINE_HEIGHT))
-                    .text_color(theme.secondary_text)
-                    .child(reply.read(cx).heading()),
-            );
+            .items_center();
+        let heading = dot_row(heading, width, theme).child(
+            div()
+                .text_size(px(14.))
+                .line_height(px(DATELINE_HEIGHT))
+                .text_color(theme.secondary_text)
+                .child(reply.read(cx).heading()),
+        );
         div()
             .flex_none()
             .w_full()
@@ -1229,8 +1215,8 @@ impl EmailView {
             .child(
                 div()
                     .relative()
-                    .w(px(layout.sheet_width))
-                    .pt(px(THREAD_GAP))
+                    .w(px(width))
+                    .pt(px(LINE_ABOVE))
                     .child(line)
                     .child(heading)
                     .child(reply.clone()),
@@ -1523,7 +1509,12 @@ impl Render for EmailView {
             .as_ref()
             .map(|reply| self.render_reply(reply, layout, &theme, cx));
         // The buttons start level with the top of the (first) sheet, under a subject on one line.
-        let sheet_top = TOP + HEADING_LINE_HEIGHT + HEADING_GAP + DATELINE_HEIGHT + DATELINE_GAP;
+        let below = if self.items() > 1 {
+            LINE_BELOW
+        } else {
+            DATELINE_GAP
+        };
+        let sheet_top = TOP + HEADING_LINE_HEIGHT + HEADING_GAP + DATELINE_HEIGHT + below;
         div()
             .id("email-view")
             .key_context("EmailView")
@@ -1566,20 +1557,31 @@ impl Render for EmailView {
     }
 }
 
-/// A dot on a thread's line, with a ring of the page around it so it sits on the line, and room
-/// after it for the date, which starts at `date_x`, where the text on its sheet does.
-fn thread_dot(date_x: f32, theme: &Theme) -> impl IntoElement {
-    let ring = 3.;
-    let size = DOT_SIZE + 2. * ring;
+/// A row with a dot on a thread's line, in the middle of a column `width` wide, for the date
+/// (or what's being written) to follow on its right.
+fn dot_row(row: gpui::Div, width: f32, theme: &Theme) -> gpui::Div {
+    let size = DOT_SIZE + 2. * DOT_RING;
+    row.pl(px((width - size) / 2.)).child(
+        div()
+            .flex_none()
+            .mr(px(DATE_GAP))
+            .size(px(size))
+            .rounded_full()
+            .border(px(DOT_RING))
+            .border_color(theme.background)
+            .bg(theme.placeholder),
+    )
+}
+
+/// A thread's line, down the middle of a column `width` wide, from `top` down to `bottom`.
+fn thread_line(top: f32, bottom: f32, width: f32, theme: &Theme) -> gpui::Div {
     div()
-        .flex_none()
-        .ml(px(LINE_X - size / 2.))
-        .mr(px(date_x - LINE_X - size / 2.))
-        .size(px(size))
-        .rounded_full()
-        .border(px(ring))
-        .border_color(theme.background)
-        .bg(theme.placeholder)
+        .absolute()
+        .left(px(width / 2. - 1.))
+        .w(px(2.))
+        .top(px(top))
+        .h(px(bottom - top))
+        .bg(theme.border)
 }
 
 /// Where the column glides to.
