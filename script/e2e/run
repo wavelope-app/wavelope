@@ -359,6 +359,9 @@ check "the reply is saved as a draft as it's written" wait_for 4 log_since "save
 reply=$(sql "select id from emails where mailbox = 'drafts' order by id desc limit 1")
 check "in Slovak" equals "$(sql "select language from emails where id = $reply")" sk_SK
 check "to Jana" equals "$(sql "select to_addresses from emails where id = $reply")" "Jana Nováková <jana.novakova@zoznam.sk>"
+# Hers is still the current message while the reply is written: 3 seconds of it, and it's read.
+check "open for more than 3 seconds while replying, Jana's is read" \
+  wait_for 4 log_since "email $dinner seen after 3 s"
 shot 07-reply
 key $KEY_RETURN cmd
 sleep 0.35
@@ -376,7 +379,7 @@ check "the reply is in the thread of Jana's message, which shows it under hers" 
 check "the current message of the thread now" wait_for 3 log_since "showed email $reply in its thread"
 check "in the database" \
   equals "$(sql "select count(*) from emails where id in ($dinner, $reply) and thread_id = 'local:$dinner'")" 2
-check "open for more than 3 seconds while replying, Jana's is read" equals "$(seen_of "$dinner")" 1
+check "and stays read" equals "$(seen_of "$dinner")" 1
 sleep 0.8
 shot 07c-thread
 
@@ -736,6 +739,8 @@ shot 16a-dark-inbox
 log_mark
 key $KEY_2
 check "2 shows Sent" wait_for 3 log_since "showed tab sent"
+key $KEY_J
+check "j: the reply, under the new message sent after it" wait_for 3 selected_is "$reply"
 key $KEY_RETURN
 check "the reply in its thread" wait_for 3 log_since "showed thread of email $reply: 2 messages"
 sleep 0.6
