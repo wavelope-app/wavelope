@@ -136,6 +136,9 @@ What it's for:
 - **Phase 2.9** (marking read in a sheet's bottom right corner, once it's on the page; the folded
   corner on a message open, turning over as it's read; a thread's sheets closer, the mouse picking
   one; the inbox's Unread and Seen; a little gray headings): done.
+- **Phase 2.10** (`b` blocks a sender, their mail in Blocked, in the ⋮ menu; the inbox's "New",
+  where a new sender's mail stays read or not, with Power through beside its heading; a list's
+  subjects semibold): done.
 - **Phase 3** (HTML email, in light and dark): next. Then **Phase 4** (contacts) and **Phase 5**
   (JMAP sync with Fastmail; changes made while offline are already queued in
   `pending_changes`).

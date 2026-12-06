@@ -82,6 +82,41 @@ Newest first within each section. See TASK.md for the brief.
 
 ## Done
 
+### 2026-12-06: Phase 2.10
+
+`phase-2.9` merged into `main` first (a fast-forward, with the operator's spec commit on it). On
+the branch `phase-2.10`, a commit for each feature: the operator's asks (the inbox's "New", Power
+through beside it, the subjects a weight lighter), then TASK.md's blocking.
+
+- The inbox's first section is "New" (was "Unread"): the approved senders' unread mail, then the
+  new senders' mail, read or not: it stays there until the sender is approved (or blocked, or
+  it's moved). "Seen" has only the approved senders' read mail. `Store::new_in_inbox` (was
+  `unseen_in_inbox`) is what powering through goes through, so it's what "New" lists:
+  a new sender's read message comes up again when powering through, until it's dealt with
+  (`power::still_new` reads the summary: in the inbox, and unread or a new sender's).
+  `Store::summary` isn't test-only any more. The e2e test marks the partnership read powering
+  through and finds it still at the bottom of "New".
+- Power through is on the right of the "New" heading (`render_heading` takes what's `beside` it;
+  `ui::inline_side_button`, a side button as wide as its key and label), not beside the column.
+  It's there while "New" is. Always with its label: there's room by the heading.
+- A list's subjects are semibold (were bold).
+- Blocking (TASK.md's Phase 2.10, "Blocked" rather than "Screened out", for `b`): migration 4
+  adds the `blocked` mailbox and `senders.blocked`. `Store::set_sender_blocked` sets the flags
+  (blocked: not approved, not in the news, so nothing loads) and moves their mail: blocked, from
+  the inbox and News to Blocked; unblocked, from Blocked to the inbox, a new sender's again
+  (`move_senders_mail`, shared with `set_sender_news`). Later mail follows (`insert_incoming`).
+  `MailAction::ToggleBlock` is `b` (no `⌘B`: that's bold in a text field), undone with `⌘Z`
+  (`Revert::Sender` has `blocked` now). Approving a blocked sender, or filing them in the news,
+  unblocks them first (`mail::unblock`), their mail on to the inbox or News. No question first
+  (unlike News: TASK.md doesn't ask for one, and it's undone with `⌘Z`). Blocked is `8`/`⌘8`,
+  last in `Mailbox::ALL` (Tab goes through it), the third row of the ⋮ menu (Lucide's `ban`).
+  A message's buttons: Block beside Approve for a sender not approved, Unblock when blocked; its
+  header says "Blocked" (not "New sender"), and so does the remote content notice; in Blocked's
+  list there's no "New sender" badge (a blocked sender's mail elsewhere, archived, still has one:
+  a list's summary doesn't know who's blocked). The sample has a blocked sender (Kevin from
+  GrowthLoop) with a message in Blocked. Logged: `blocked sender A`, `unblocked sender A`.
+- A comment over 100 columns from the countdown's commit (`render_sheet`'s) rewrapped.
+
 ### 2026-12-06: Phase 2.9
 
 On the branch `phase-2.9`, a commit for each feature (the inbox's sections and the gray headings
