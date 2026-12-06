@@ -102,6 +102,8 @@ Ability to add new contact.
 
 Contacts sit in the 3 dot menu.
 
+To/Cc/Bcc fields contact autocomplete using a dropdown menu of matches.
+
 ## Phase 5
 
 - [Stalwart](https://stalw.art/) for local JMAP server to develop against. Test suite integration against it.
