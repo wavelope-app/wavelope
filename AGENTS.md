@@ -12,6 +12,11 @@ phases.
 ## Git
 
 - Work on `main`: commit there and push. Don't make a branch unless you're told to.
+- A phase from TASK.md (Phase 2.7, say) is the exception: work on it in a new branch, named
+  after it (`phase-2.7`), made from `main`, and push that. Each feature in the phase's spec
+  (a bullet, or a sub-bullet that stands on its own) is a separate commit, with its tests, its
+  e2e checks and its README lines in the same commit; `WORK.md` gets a commit of its own at
+  the end.
 
 ## Build and test
 
