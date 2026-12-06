@@ -22,9 +22,10 @@ use std::time::Instant;
 
 use chrono::{DateTime, Local};
 use gpui::{
-    AnyElement, App, Bounds, ClickEvent, Context, EventEmitter, FocusHandle, Focusable, KeyBinding,
-    ListAlignment, ListState, MouseButton, Pixels, SharedString, Window, actions, canvas, div,
-    list, point, prelude::*, px, size,
+    AnyElement, App, Background, Bounds, ClickEvent, ColorSpace, Context, EventEmitter,
+    FocusHandle, Focusable, KeyBinding, ListAlignment, ListState, MouseButton, PathBuilder, Pixels,
+    Point, SharedString, Window, actions, canvas, div, linear_color_stop, linear_gradient, list,
+    point, prelude::*, px, size,
 };
 
 use crate::address;
@@ -561,8 +562,10 @@ impl MailList {
             .join(" ");
         let new_sender = !email.sender_approved && !outgoing;
         let searching = matches!(self.mode, ListMode::Search(_));
-        // Read or not, every sheet's text is alike, bold and in full color: easier to read.
+        // Read or not, every sheet's text is alike, bold and in full color: easier to read. What's
+        // unread has its corner folded down. What you sent or are writing has nothing to read.
         let (subject_color, preview_color) = (theme.text, theme.secondary_text);
+        let unread = !email.seen && !outgoing;
         // An envelope flying back to it: hidden until it lands.
         let landing = self.landing.get() == Some(id);
         let (width, height) = (self.column_width, SHEET_HEIGHT);
@@ -667,7 +670,8 @@ impl MailList {
                 }
             }))
             .child(subject_line)
-            .child(preview_line);
+            .child(preview_line)
+            .when(unread, |this| this.child(folded_corner(scale, theme)));
         div()
             .relative()
             .h(px(height))
@@ -727,6 +731,81 @@ const WHO_NAME_WIDTH: f32 = 170.;
 /// How much bigger a sheet is, lifted as high as `lift` (0 to 1).
 fn lift_scale(lift: f32) -> f32 {
     1. + (LIFTED_SCALE - 1.) * lift
+}
+
+/// An unread message's sheet has its top right corner folded down over it, this far along each
+/// edge (`scale` times, lifted), showing the paper's blue lining.
+const FOLD: f32 = 20.;
+/// The shadow the turned-down corner casts on the sheet, down and to the left: two layers of
+/// `Theme::fold_shadow`, how far (`scale` times) and how dark.
+const FOLD_SHADOW: [(f32, f32, f32); 2] = [(-0.5, 1., 0.6), (-1., 2., 0.3)];
+
+/// The folded corner, over the sheet's top right corner: the corner cut away (painted in the
+/// page's color), its shadow, and the corner turned down, its lining from light at the fold to
+/// deep at the tip.
+fn folded_corner(scale: f32, theme: &Theme) -> impl IntoElement {
+    let (page, shadow) = (theme.background, theme.fold_shadow);
+    let lining = linear_gradient(
+        225.,
+        linear_color_stop(theme.fold_lining_light, 0.),
+        linear_color_stop(theme.fold_lining, 1.),
+    )
+    .color_space(ColorSpace::Oklab);
+    canvas(
+        |_, _, _| {},
+        move |bounds, _, window, _| {
+            let fold = Fold::new(bounds);
+            paint_triangle(fold.cut, page, window);
+            for (x, y, alpha) in FOLD_SHADOW {
+                let offset = point(px(x * scale), px(y * scale));
+                let flap = fold.flap.map(|corner| corner + offset);
+                paint_triangle(flap, shadow.opacity(alpha), window);
+            }
+            paint_triangle(fold.flap, lining, window);
+        },
+    )
+    .absolute()
+    .top_0()
+    .right_0()
+    .size(px(FOLD * scale))
+}
+
+/// A folded corner's two triangles, in its square (`bounds`), on either side of the fold, which
+/// goes from the square's top left to its bottom right.
+#[derive(Debug, PartialEq)]
+struct Fold {
+    /// What's folded away, above the fold: a pixel past the sheet's top and right edges, over
+    /// the hairline of its shadow there.
+    cut: [Point<Pixels>; 3],
+    /// The corner turned down, below the fold: the cut mirrored in it.
+    flap: [Point<Pixels>; 3],
+}
+
+impl Fold {
+    fn new(bounds: Bounds<Pixels>) -> Self {
+        let (left, top) = (bounds.left(), bounds.top());
+        let (right, bottom) = (bounds.right(), bounds.bottom());
+        let edge = px(1.);
+        Self {
+            cut: [
+                point(left - edge, top - edge),
+                point(right + edge, top - edge),
+                point(right + edge, bottom + edge),
+            ],
+            flap: [point(left, top), point(left, bottom), point(right, bottom)],
+        }
+    }
+}
+
+fn paint_triangle(corners: [Point<Pixels>; 3], color: impl Into<Background>, window: &mut Window) {
+    let mut path = PathBuilder::fill();
+    path.move_to(corners[0]);
+    path.line_to(corners[1]);
+    path.line_to(corners[2]);
+    path.close();
+    if let Ok(path) = path.build() {
+        window.paint_path(path, color);
+    }
 }
 
 /// A message's sheet lying flat: the subject's line and the preview's, and the room around them.
@@ -1133,6 +1212,36 @@ mod tests {
         // Lifted, it's bigger; lying flat, as wide as the column (`lift.rs` tests the rising).
         assert_eq!(lift_scale(0.), 1.);
         assert_eq!(lift_scale(1.), LIFTED_SCALE);
+    }
+
+    #[test]
+    fn a_folded_corner_turns_the_corner_down_over_the_sheet() {
+        let bounds = Bounds::new(point(px(860.), px(40.)), size(px(FOLD), px(FOLD)));
+        let fold = Fold::new(bounds);
+        // Which side of the fold (top left to bottom right) a point is on: above it, negative.
+        let side = |p: Point<Pixels>| (p.y - bounds.top()) - (p.x - bounds.left());
+        assert!(fold.cut.iter().all(|&p| side(p) <= px(0.)));
+        assert!(fold.flap.iter().all(|&p| side(p) >= px(0.)));
+        // The flap is the sheet's corner mirrored in the fold: its tip is at the bottom left.
+        let mirrored = |p: Point<Pixels>| {
+            point(
+                bounds.left() + (p.y - bounds.top()),
+                bounds.top() + (p.x - bounds.left()),
+            )
+        };
+        assert!(fold.flap.contains(&mirrored(bounds.top_right())));
+        assert!(fold.flap.contains(&bounds.bottom_left()));
+        // The cut reaches past the sheet's top and right edges.
+        assert!(
+            fold.cut
+                .iter()
+                .all(|p| p.y < bounds.top() || p.x > bounds.right())
+        );
+        assert!(
+            fold.cut
+                .iter()
+                .any(|p| p.y < bounds.top() && p.x > bounds.right())
+        );
     }
 
     #[test]

@@ -85,6 +85,11 @@ pub struct Theme {
     /// A sender who isn't approved yet: their badge and section.
     pub new_sender: Hsla,
     pub new_sender_background: Hsla,
+    /// An unread message's folded corner in a list: its lining, light at the fold and deep at
+    /// the corner's tip, and the shadow the corner casts on the sheet.
+    pub fold_lining_light: Hsla,
+    pub fold_lining: Hsla,
+    pub fold_shadow: Hsla,
     /// Spam, and anything else that warns.
     pub danger: Hsla,
     pub danger_background: Hsla,
@@ -141,6 +146,9 @@ impl Theme {
             misspelling: oklch(0.641, 0.229, 23.).into(),
             new_sender: oklch(0.560, 0.130, 65.).into(),
             new_sender_background: oklch(0.950, 0.050, 85.).into(),
+            fold_lining_light: oklch(0.780, 0.100, 240.).into(),
+            fold_lining: oklch(0.580, 0.160, 250.).into(),
+            fold_shadow: oklch(0.300, 0.050, 255.).hsla().alpha(0.30),
             danger: oklch(0.560, 0.190, 25.).into(),
             danger_background: oklch(0.955, 0.025, 25.).into(),
             success: oklch(0.560, 0.140, 150.).into(),
@@ -185,6 +193,9 @@ impl Theme {
             misspelling: oklch(0.716, 0.210, 21.).into(),
             new_sender: oklch(0.800, 0.125, 80.).into(),
             new_sender_background: oklch(0.310, 0.050, 75.).into(),
+            fold_lining_light: oklch(0.800, 0.090, 235.).into(),
+            fold_lining: oklch(0.620, 0.130, 245.).into(),
+            fold_shadow: oklch(0., 0., 0.).hsla().alpha(0.50),
             danger: oklch(0.720, 0.165, 25.).into(),
             danger_background: oklch(0.300, 0.050, 25.).into(),
             success: oklch(0.780, 0.135, 155.).into(),
