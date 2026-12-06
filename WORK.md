@@ -105,8 +105,10 @@ The e2e test passes in the VM (240 checks), and its screenshots look right in li
   gone.
 - A message on its own has the dot at its date and the short line from it down to the sheet,
   as the first message of a thread does.
-- j, k, g and G glide a message to the middle of the page (its date and sheet, without the line
-  above), or to its top if it's taller than the page (`offset_to_show`, unit tested); the first
+- j, k, g and G glide a message to a little above the middle of the page (its date and sheet,
+  without the line above: 40% of the room left above it, 60% below, `ROOM_ABOVE`; the
+  operator found the exact middle too low), or to its top if it's taller than the page
+  (`offset_to_show`, unit tested); the first
   message still goes to the top of everything, and the last can't go further than the column's
   end. Powering through, the middle is above the yellow strip. The current message's own growth
   as it lifts counts (`Growth::own`). Opened further down a thread, the message is in the

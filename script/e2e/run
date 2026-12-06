@@ -736,7 +736,7 @@ check "Return opens a message, on its sheet" wait_for 3 log_since "opened email"
 sleep 0.5
 shot 14-archived-message
 
-step "A thread of long messages: j and k put a message in the middle of the page, or at its top if it's taller"
+step "A thread of long messages: j and k put a message a little above the middle of the page, or at its top if it's taller"
 roadmap=$(sql "select id from emails where subject = 'Roadmap for 2027'")
 question=$(sql "select id from emails where subject = 'Re: Roadmap for 2027' and mailbox = 'sent'")
 answer=$(sql "select id from emails where subject = 'Re: Roadmap for 2027' and mailbox = 'archive'")
@@ -746,7 +746,7 @@ log_mark
 key $KEY_K
 check "k: the question before it" wait_for 3 log_since "showed email $question in its thread"
 sleep 0.8
-check "shorter than the page, it's in the middle of it" sheet_lower_than "$question" $((WH / 4))
+check "shorter than the page, it's a little above the middle of it" sheet_lower_than "$question" $((WH / 4))
 shot 14b-thread-middle
 log_mark
 key $KEY_K

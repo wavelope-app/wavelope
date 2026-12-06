@@ -11,12 +11,12 @@
 //! the one before. The first dot starts the line; a message on its own has it too.
 //!
 //! The current message (the one the keys and the buttons act on) is lifted, as a list's selected
-//! one is: as big as a message on its own, while the others are a touch smaller (`SMALLER`), all
-//! of each, about its middle. j and k go from one to the next, g and G to the first and the
-//! last, the column gliding up or down until it's in the middle of the page, or at its top if
-//! it's taller than the page (the first message: the top of everything) (`glide::Glide`); a
-//! click on a sheet makes it the current one. Opened further down a thread, a message is in the
-//! middle of the page the same way. It grows as the one before shrinks back, and the column
+//! one is: as big as a message on its own, while the others are a touch smaller (`SMALLER`), all of
+//! each, about its middle. j and k go from one to the next, g and G to the first and the last, the
+//! column gliding up or down until it's a little above the middle of the page, or at its top if
+//! it's taller than the page (the first message: the top of everything) (`glide::Glide`); a click
+//! on a sheet makes it the current one. Opened further down a thread, a message is a little above
+//! the middle of the page the same way. It grows as the one before shrinks back, and the column
 //! keeps it where it is meanwhile, or on its way (`keep_in_place`).
 //!
 //! An unread message is marked read once it's been the current one for a few seconds
@@ -94,7 +94,7 @@ const DOT_SIZE: f32 = 9.;
 const DOT_RING: f32 = 3.;
 const DATE_GAP: f32 = 8.;
 /// Opened further down a thread, how many frames the column may stay hidden waiting to be laid
-/// out, before the message opened is put in the middle of the page (one, normally).
+/// out, before the message opened is put a little above the middle of the page (one, normally).
 const SETTLE_FRAMES: u8 = 4;
 /// In a thread, the messages but the current one are this much smaller.
 const SMALLER: f32 = 0.98;
@@ -234,9 +234,10 @@ pub struct EmailView {
     /// The column on its way to the current message (or the end), after j, k, g or G. Scrolling
     /// by hand, Space, a click on a sheet or the reply having the keyboard stop it where it is.
     glide: Option<(Glide, Destination)>,
-    /// Opened further down a thread: the first frame lays the column out, hidden, and the next
-    /// one shows it with the message opened in the middle of the page (`offset_of` needs the
-    /// sizes). How many frames it may still wait for them (0: settled), in case they never come.
+    /// Opened further down a thread: the first frame lays the column out, hidden, and the next one
+    /// shows it with the message opened a little above the middle of the page (`offset_of` needs
+    /// the sizes). How many frames it may still wait for them (0: settled), in case they never
+    /// come.
     settling: u8,
     _reply_subscription: Option<Subscription>,
     focus_handle: FocusHandle,
@@ -609,10 +610,10 @@ impl EmailView {
         false
     }
 
-    /// The column's offset with the current message in the middle of the page, or at its top if
-    /// it's taller than the page (the first: the top of everything); or at the end. As the sheets
-    /// will be once they've grown by `growth` since they were drawn last. None before the
-    /// column's been drawn.
+    /// The column's offset with the current message a little above the middle of the page, or at
+    /// its top if it's taller than the page (the first: the top of everything); or at the end. As
+    /// the sheets will be once they've grown by `growth` since they were drawn last. None before
+    /// the column's been drawn.
     fn offset_of(&self, destination: Destination, growth: Growth) -> Option<Pixels> {
         let end = (self.scroll.max_offset().y + growth.all).max(px(0.));
         let target = match destination {
@@ -638,8 +639,9 @@ impl EmailView {
         Some(target.clamp(-end, px(0.)))
     }
 
-    /// The message opened further down a thread, in the middle of the page, once the column's
-    /// been laid out (hidden meanwhile). Returns whether it's still to do (in the next frame).
+    /// The message opened further down a thread, a little above the middle of the page, once the
+    /// column's been laid out (hidden meanwhile). Returns whether it's still to do (in the next
+    /// frame).
     fn settle(&mut self) -> bool {
         if self.settling == 0 {
             return false;
@@ -679,9 +681,9 @@ impl EmailView {
 
     // MARK: The current message
 
-    /// Makes the message at `index` the current one, the column gliding until it's in the middle
-    /// of the page (or at its top: `offset_of`) with `scroll`, otherwise stopping where it is,
-    /// and marks it read in a while if it's unread.
+    /// Makes the message at `index` the current one, the column gliding until it's a little above
+    /// the middle of the page (or at its top: `offset_of`) with `scroll`, otherwise stopping where
+    /// it is, and marks it read in a while if it's unread.
     fn select(&mut self, index: usize, scroll: bool, cx: &mut Context<Self>) {
         if index >= self.messages.len() {
             return;
@@ -1634,15 +1636,20 @@ struct Growth {
     all: Pixels,
 }
 
+/// How much of the room a message leaves on the page goes above it: a little less than half, so
+/// it sits a little above the middle, where the eye expects it.
+const ROOM_ABOVE: f32 = 0.4;
+
 /// The column's offset that shows a message (`top` in the column as it's laid out, unscrolled,
-/// and `height` tall, the line above its date included) in the middle of a page `room` tall from
-/// `page_top`: its date and its sheet. Taller than that, it's at the top of the page, the line
-/// above it with it. (Not yet within what the column can scroll: `offset_of` sees to that.)
+/// and `height` tall, the line above its date included) a little above the middle of a page
+/// `room` tall from `page_top` (`ROOM_ABOVE`): its date and its sheet. Taller than that, it's at
+/// the top of the page, the line above it with it. (Not yet within what the column can scroll:
+/// `offset_of` sees to that.)
 fn offset_to_show(page_top: Pixels, room: Pixels, top: Pixels, height: Pixels) -> Pixels {
     let at_top = page_top - top;
     let shown = height - px(LINE_ABOVE);
     if shown <= room {
-        at_top - px(LINE_ABOVE) + (room - shown) / 2.
+        at_top - px(LINE_ABOVE) + (room - shown) * ROOM_ABOVE
     } else {
         at_top
     }
@@ -1651,7 +1658,7 @@ fn offset_to_show(page_top: Pixels, room: Pixels, top: Pixels, height: Pixels) -
 /// Where the column glides to.
 #[derive(Clone, Copy, Debug, PartialEq)]
 enum Destination {
-    /// The current message in the middle of the page (or at its top).
+    /// The current message a little above the middle of the page (or at its top).
     Current,
     /// The end of the thread (G on the last message).
     End,
@@ -1718,15 +1725,20 @@ mod tests {
     }
 
     #[test]
-    fn a_message_shows_in_the_middle_of_the_page_or_at_its_top() {
+    fn a_message_shows_a_little_above_the_middle_of_the_page_or_at_its_top() {
         let (page_top, room) = (px(56.), px(800.));
         // 300 tall at 1000 in the column, the line above its date included: its date and its
-        // sheet in the middle of the page, as much room above them as below.
+        // sheet a little above the middle of the page, 40% of the room left above them, 60%
+        // below.
         let (top, height) = (px(1000.), px(300.));
         let offset = offset_to_show(page_top, room, top, height);
-        let shown_top = top + px(LINE_ABOVE) + offset - page_top;
-        let shown_bottom = top + height + offset - page_top;
-        assert_eq!(shown_top, room - shown_bottom);
+        let above = (top + px(LINE_ABOVE) + offset - page_top).as_f32();
+        let below = (room - (top + height + offset - page_top)).as_f32();
+        assert!(
+            (above / (above + below) - ROOM_ABOVE).abs() < 1e-4,
+            "{above} {below}"
+        );
+        assert!(above < below);
         // Taller than the page: at its top, the line above it too.
         let offset = offset_to_show(page_top, room, top, px(1200.));
         assert_eq!(top + offset, page_top);

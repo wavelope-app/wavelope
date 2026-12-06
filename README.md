@@ -34,9 +34,10 @@ What it's for:
   its sheet. The current one (what the keys do is done to it) is as big as a message on its own,
   lifted, as a list's selected one; the others are a touch smaller. `j` and `k` go from message to
   message, the next one growing as the one before shrinks back while the page glides up or down
-  until it's in the middle of the page (or at its top, if it's taller than the page), `g` and `G` to
-  the first and the last; a click on a sheet picks it. A message opened further down a thread is in
-  the middle of the page too. A list shows how many messages a thread has, on a little stack.
+  until it's a little above the middle of the page (or at its top, if it's taller than the page),
+  `g` and `G` to the first and the last; a click on a sheet picks it. A message opened further down
+  a thread is a little above the middle of the page too. A list shows how many messages a thread
+  has, on a little stack.
 - **One-key shortcuts.** Plain letters when no text field has the keyboard; the same with `⌘`
   inside one (`⌘A` archives, except in a text field, where it selects all).
 - **Languages.** Spellchecking in English and Slovak (Hunspell dictionaries, as in Self), a
@@ -109,8 +110,8 @@ What it's for:
 - **Phase 2.6** (a thread's page glides from message to message; the others a touch smaller):
   done, on the branch `phase-2.6`.
 - **Phase 2.7** (the subject a heading in the middle of the page, the sender on one line, the
-  thread's line down the middle, a message glided to the middle of the page, `n` for a new
-  message and `⇧N` for News after a question): done, on the branch `phase-2.7`.
+  thread's line down the middle, a message glided to a little above the middle of the page, `n` for
+  a new message and `⇧N` for News after a question): done, on the branch `phase-2.7`.
 - **Phase 3** (HTML email, in light and dark): next. Then **Phase 4** (contacts) and **Phase 5**
   (JMAP sync with Fastmail; changes made while offline are already queued in
   `pending_changes`).
@@ -231,11 +232,12 @@ draft kept), and archives it, searches (`/`, diacritics, BM25 order, `⌘A` in t
 rather than archiving, the × emptying it), deletes a message and puts it back from the Trash
 (through the ⋮ menu, by keyboard), moves a sender's mail to News with ⇧N (Escape at the question
 first, then Return) and undoes it, jumps through the archive's dates, opens its thread of long
-messages and moves through it with k and j (a short one in the middle of the page, the long ones at
-its top), scrolls the archive until it loads the next page and goes to its very end with G, moves
-through the ⋮ menu by keyboard, switches to dark mode and back, opens the settings and the
-shortcuts, and quits and relaunches. Each step is checked against the app's log (`WATERWAY_DEBUG`)
-and the database. Screenshots, the log and a recording go to `target/e2e/<timestamp>/`.
+messages and moves through it with k and j (a short one a little above the middle of the page, the
+long ones at its top), scrolls the archive until it loads the next page and goes to its very end
+with G, moves through the ⋮ menu by keyboard, switches to dark mode and back, opens the settings and
+the shortcuts, and quits and relaunches. Each step is checked against the app's log
+(`WATERWAY_DEBUG`) and the database. Screenshots, the log and a recording go to
+`target/e2e/<timestamp>/`.
 
 ## Testing in a macOS VM
 
