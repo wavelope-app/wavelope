@@ -595,7 +595,7 @@ impl MailList {
                     .text_size(z(SUBJECT_SIZE))
                     .line_height(z(SUBJECT_LINE_HEIGHT))
                     .text_color(subject_color)
-                    .font_weight(gpui::FontWeight::BOLD)
+                    .font_weight(gpui::FontWeight::SEMIBOLD)
                     .child(subject),
             )
             .child(

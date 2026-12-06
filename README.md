@@ -84,10 +84,10 @@ What it's for:
   corners and no date. The selected one is lifted: a little bigger in place, with a bigger shadow,
   over the sheets around it, which stay where they are; it rises and the one before settles back as
   the selection moves, with `j` and `k` or the mouse moving over the sheets. Read or not, every
-  sheet's subject is bold and its text in full color; an unread message's sheet has its top right
-  corner folded down, showing a blue lining (open, its sheet too). Read, the corner unfolds, turning
-  over on the fold, standing up and then lying flat as a piece of paper does; marked unread, it
-  folds back down. `g` and `G` go to the first and the last. Picking a tab slides its pill over;
+  sheet's subject is semibold and its text in full color; an unread message's sheet has its top
+  right corner folded down, showing a blue lining (open, its sheet too). Read, the corner unfolds,
+  turning over on the fold, standing up and then lying flat as a piece of paper does; marked unread,
+  it folds back down. `g` and `G` go to the first and the last. Picking a tab slides its pill over;
   `Tab` and `⇧Tab` go from tab to tab (Drafts and Trash too). Only the inbox counts what's new.
 - **The ⋮ menu by keyboard.** `0` opens it; `j`/`k`, `h`/`l` (group by group), `g`/`G` and
   Return work in it as in a list.
