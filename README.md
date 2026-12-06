@@ -85,6 +85,9 @@ What it's for:
 - **Phase 2.4** (marked read after 3 seconds; threads in full, with j/k and g/G, h/l between
   threads; Tab between tabs; `0` and the keys in the ⋮ menu; the stacked thread count; a dark
   pill in dark mode; `references/dark.html`, ideas for an easier dark mode): done.
+- **Phase 2.5** (a bigger window to start with, wider content, smaller gaps, the × in the
+  search, back to the inbox after powering through, writing in the main window: a page for a
+  new message, a reply at the bottom of its thread): done, on the branch `phase-2.5`.
 - **Phase 3** (HTML email, in light and dark): next. Then **Phase 4** (contacts) and **Phase 5**
   (JMAP sync with Fastmail; changes made while offline are already queued in
   `pending_changes`).
