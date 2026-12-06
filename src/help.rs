@@ -78,6 +78,14 @@ const SECTIONS: &[Section] = &[
             (&["⌘N"], "New message"),
             (&["⌘Return"], "Send"),
             (&["⌘L"], "Switch the language"),
+            (
+                &["⌘S"],
+                "The misspelled word behind the cursor, then the one before",
+            ),
+            (
+                &["1–9", "L", "I"],
+                "In its menu: a suggestion, learn it, ignore it",
+            ),
             (&["Tab", "⇧Tab"], "Next, previous field"),
             (&["⇧⌘⌫"], "Discard the draft (to Trash)"),
             (&["Esc", "⌘W"], "Close, keeping the draft"),

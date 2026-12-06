@@ -1278,6 +1278,12 @@ impl TextField {
             .collect()
     }
 
+    /// The misspelled word whose menu is open (from ⌘S or a right-click), if one is.
+    pub fn spelling_menu_word(&self) -> Option<Range<usize>> {
+        let misspelling = self.context_menu.as_ref()?.misspelling.as_ref()?;
+        Some(misspelling.range.clone())
+    }
+
     /// Every misspelled word, including the one being typed: what ⌘S goes through.
     pub fn misspellings(&self, cx: &App) -> Vec<Range<usize>> {
         match cx.try_global::<Spelling>() {
@@ -1418,11 +1424,7 @@ impl TextField {
             cx.stop_propagation();
             return self.format_lines(key, window, cx);
         }
-        if !self
-            .context_menu
-            .as_ref()
-            .is_some_and(|menu| menu.misspelling.is_some())
-        {
+        if self.spelling_menu_word().is_none() {
             return;
         }
         let Some(key) = menu_key(&event.keystroke, key_equivalents) else {

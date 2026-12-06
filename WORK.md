@@ -7,7 +7,6 @@ Newest first within each section. See TASK.md for the brief.
 
 ### Phase 2.5 (branch `phase-2.5`, a commit per feature)
 
-- [ ] ⌘S while writing goes through the misspelled words, as in Self.
 - [ ] A thread: the current message as big as a message on its own, the others smaller,
       instead of the blue dot.
 
@@ -93,6 +92,17 @@ Newest first within each section. See TASK.md for the brief.
 
 On the branch `phase-2.5`, a commit for each feature.
 
+- ⌘S while writing, as in Self's editor: the closest misspelled word behind the cursor,
+  selected, its suggestions open under it; again, the one before, back through the fields (the
+  text, then the subject; the addresses aren't spellchecked) and round to the last. Tab and ⇧Tab
+  in its menu go to the next and the one before; 1–9, L and I (the text field's, from Self
+  already) go on the way the last key went, and with none left the cursor goes back to where
+  it was. The walk is `spelling_walk::SpellingWalk`, over the compose view's fields in their
+  order (Self's `editor.rs` had it over its title and body; `neighbor`, `shift_offset` and
+  their tests came along); `TextField::spelling_menu_word` came from Self too. ⌘S is free
+  while writing: Spam's ⌘S is bound in `Mail && !Compose`. Logs `next misspelling: WORD` and
+  `next misspelling: none`; the e2e test goes back from the text to "chatee" in the subject,
+  ignores it, and ⌘S then finds none. The shortcuts panel lists it.
 - Sent from its page, a new message (or a forward, or a draft) goes on to the Sent tab, where
   it's first and selected (`Root::sent_from_page`), instead of back to the page before. While
   powering through, it goes back to the message all the same, to go on. A reply sent stays in

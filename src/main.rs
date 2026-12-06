@@ -23,6 +23,7 @@ mod root;
 mod sample;
 mod settings_page;
 mod spelling;
+mod spelling_walk;
 mod store;
 mod tab_pill;
 mod text_field;

@@ -35,6 +35,9 @@ What it's for:
 - **Languages.** Spellchecking in English and Slovak (Hunspell dictionaries, as in Self), a
   message's language picked from its recipient (`.sk` is Slovak; rules per address, domain and
   top-level domain in Settings), the keyboard following it, and a signature for each language.
+  While writing, `⌘S` goes to the misspelled word behind the cursor and opens its suggestions,
+  as in Self: again, the one before; Tab and ⇧Tab in its menu, the next and the one before;
+  1–9 picks a suggestion, `L` learns the word, `I` ignores it, each going on to the next.
 - **Writing in place.** A new message (`⌘N`), a forward or a draft is a page of its own, a sheet
   like a message's with its buttons beside it. A reply is written at the bottom of the thread
   it answers, joined to it by the thread's line (in a message's own window too). Escape or `⌘W`
@@ -136,6 +139,7 @@ going back more than a year.
 | `0` / `⌘0` | The ⋮ menu; in it `j`/`k`, `h`/`l`, `g`/`G`, Return, Escape |
 | `/` / `⌘F`, `⌘N`, `⌘,`, `⌘/` | Search, new message, settings, these shortcuts |
 | `⌘Return`, `⌘L`, `⇧⌘⌫`, Escape | In a message being written: send, switch language, discard, close (the draft kept) |
+| `⌘S` | In a message being written: the misspelled word behind the cursor, then the one before it; then 1–9 picks a suggestion, `L` learns the word and `I` ignores it, each going on the same way |
 
 Letters work when no text field has the keyboard. In a text field, the `⌘` versions do the same,
 apart from the field's own `⌘A`, `⌘C` and `⌘Z` (select all, copy, undo typing).
@@ -164,6 +168,7 @@ apart from the field's own `⌘A`, `⌘C` and `⌘Z` (select all, copy, undo typ
 | `languages.rs` | language rules: address, domain, top-level domain |
 | `address.rs`, `format.rs`, `attachments.rs` | addresses, dates/sizes/quoting, downloading attachments |
 | `text_field.rs`, `spelling.rs`, `input_source.rs`, `markdown.rs`, `color.rs`, `window_state.rs` | from Self (`TextField::read_only` is new: a message's selectable text) |
+| `spelling_walk.rs` | ⌘S through the misspelled words of a message being written, as Self's editor does it |
 | `theme.rs`, `ui.rs`, `fonts.rs` | colors (OKLCH in Display P3) and the frame's gradient, shared UI pieces (the toolbar as title bar, `TitleBar`), the bundled Albert Sans (OFL, `assets/fonts/`) |
 
 ## Storage

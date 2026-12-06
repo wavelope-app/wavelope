@@ -42,6 +42,7 @@ use crate::languages;
 use crate::layout::{Layout, beside_column};
 use crate::mail::{self, MailAction, MailEvent};
 use crate::spelling::{self, Language};
+use crate::spelling_walk::{Direction, SpellingWalk};
 use crate::store::{Draft, Email, EmailState, Mailbox, Store};
 use crate::text_field::{self, TextField, TextFieldEvent};
 use crate::theme::{self, Theme, theme};
@@ -49,7 +50,14 @@ use crate::ui::{self, Tooltip};
 
 actions!(
     compose,
-    [Send, NextField, PreviousField, ToggleLanguage, DiscardDraft]
+    [
+        Send,
+        NextField,
+        PreviousField,
+        ToggleLanguage,
+        DiscardDraft,
+        PreviousMisspelling
+    ]
 );
 
 pub fn bind_keys(cx: &mut App) {
@@ -60,6 +68,7 @@ pub fn bind_keys(cx: &mut App) {
         KeyBinding::new("shift-tab", PreviousField, context),
         KeyBinding::new("cmd-l", ToggleLanguage, context),
         KeyBinding::new("cmd-shift-backspace", DiscardDraft, context),
+        KeyBinding::new("cmd-s", PreviousMisspelling, context),
         // In a field, the field's own Escape runs first (and passes it on here).
         KeyBinding::new("escape", text_field::DismissMenu, context),
     ]);
@@ -274,6 +283,8 @@ pub struct ComposeView {
     scroll: ScrollHandle,
     /// The field that had the keyboard last, to give it back to.
     last_field: Field,
+    /// ⌘S going through the misspelled words.
+    spelling: SpellingWalk,
     /// The keyboard there was when writing started, to go back to, in this window.
     keyboard_before: Option<String>,
     window: AnyWindowHandle,
@@ -355,7 +366,12 @@ impl ComposeView {
                             this.focus_field(above, true, window, cx)
                         }
                     }
-                    TextFieldEvent::SpellingResolved { .. } => {}
+                    TextFieldEvent::SpellingResolved { range, new_len } => {
+                        let index = field as usize;
+                        let fields = this.fields();
+                        this.spelling
+                            .resolved(&fields, index, range, *new_len, window, cx);
+                    }
                 },
             ));
         }
@@ -392,6 +408,7 @@ impl ComposeView {
             on_page,
             scroll,
             last_field: start.focus,
+            spelling: SpellingWalk::default(),
             keyboard_before,
             window: window.window_handle(),
             sheet_bounds: Rc::default(),
@@ -459,7 +476,28 @@ impl ComposeView {
         field.update(cx, |field, cx| field.move_cursor_to(at_end, window, cx));
     }
 
+    /// The fields in their order, as ⌘S goes through them (`Field as usize`).
+    fn fields(&self) -> [Entity<TextField>; 4] {
+        Field::ALL.map(|field| self.field(field).clone())
+    }
+
+    /// ⌘S: the closest misspelled word behind the cursor, then the one before it.
+    fn previous_misspelling(
+        &mut self,
+        _: &PreviousMisspelling,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let fields = self.fields();
+        self.spelling.go(&fields, Direction::Back, window, cx);
+    }
+
+    /// Tab: the next field, or in a spelling menu, the next misspelled word.
     fn next_field(&mut self, _: &NextField, window: &mut Window, cx: &mut Context<Self>) {
+        let fields = self.fields();
+        if SpellingWalk::menu_open(&fields, window, cx) {
+            return self.spelling.go(&fields, Direction::Forward, window, cx);
+        }
         let next = match self.focused_field(window, cx) {
             Some(Field::To) => Field::Cc,
             Some(Field::Cc) => Field::Subject,
@@ -468,7 +506,12 @@ impl ComposeView {
         self.focus_field(next, next != Field::Body, window, cx);
     }
 
+    /// ⇧Tab: the field before, or in a spelling menu, the misspelled word before.
     fn previous_field(&mut self, _: &PreviousField, window: &mut Window, cx: &mut Context<Self>) {
+        let fields = self.fields();
+        if SpellingWalk::menu_open(&fields, window, cx) {
+            return self.spelling.go(&fields, Direction::Back, window, cx);
+        }
         let previous = match self.focused_field(window, cx) {
             Some(Field::Body) => Field::Subject,
             Some(Field::Subject) => Field::Cc,
@@ -883,6 +926,7 @@ impl Render for ComposeView {
             .on_action(cx.listener(Self::previous_field))
             .on_action(cx.listener(Self::toggle_language))
             .on_action(cx.listener(Self::discard))
+            .on_action(cx.listener(Self::previous_misspelling))
             .on_action(cx.listener(|this, _: &CloseWindow, window, cx| this.close(window, cx)))
             .on_action(
                 cx.listener(|this, _: &text_field::DismissMenu, window, cx| this.close(window, cx)),
