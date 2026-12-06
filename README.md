@@ -28,7 +28,7 @@ What it's for:
 - **Threads.** A reply goes into the thread of the message it answers. A message in a thread
   shows with the others, oldest first, every one in full on a sheet of its own, joined by a
   line with a dot at each one's date. The current one (what the keys do is done to it) is as big
-  as a message on its own, lifted, as a list's selected one; the others are a little smaller.
+  as a message on its own, lifted, as a list's selected one; the others are a touch smaller.
   `j` and `k` go from message to message, the next one growing as the one before shrinks back,
   `g` and `G` to the first and the last; a click on a sheet picks it. A list shows how many
   messages a thread has, on a little stack.

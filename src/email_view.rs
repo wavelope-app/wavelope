@@ -7,7 +7,7 @@
 //! A message in a thread shows with the others, oldest first, each in full on a sheet of its
 //! own. A line joins them, with a dot on it at each one's date. The current message (the one the
 //! keys and the buttons act on) is lifted, as a list's selected one is: as big as a message on
-//! its own, while the others are a little smaller (`SMALLER`), all of each, about its middle.
+//! its own, while the others are a touch smaller (`SMALLER`), all of each, about its middle.
 //! j and k go from one to the next, g and G to the first and the last; a click on a sheet makes
 //! it the current one. It grows as the one before shrinks back, and the column keeps it where
 //! it is meanwhile (`keep_in_place`).
@@ -79,7 +79,7 @@ const THREAD_GAP: f32 = 12.;
 const LINE_X: f32 = 22.;
 /// In a thread, the messages but the current one are this much smaller (their line runs behind
 /// them all the same: `LINE_X` is inside the smaller sheets).
-const SMALLER: f32 = 0.96;
+const SMALLER: f32 = 0.98;
 const DOT_SIZE: f32 = 9.;
 /// The text of a message.
 pub const BODY_SIZE: f32 = 18.;
