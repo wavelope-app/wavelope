@@ -81,6 +81,12 @@ User interface mock and basic interactions, like writing an email, inbox, sent s
 - Thread view: vertical lines should move a bit to the left, they don't have to be aligned with the profile photo.
 - "0" opens the 3 dot menu and you can navigate with the vim style navigation consistent with the above within this menu.
 
+## Phase 2.5
+
+- Headers (section dividers) should have different color. Let's get a HTML with some ideas.
+- Search input, when there is text inside, should have an "x" in the right corner to clear the search.
+- When action is taken on the last item in "Power through" go back to Inbox.
+
 ## Phase 3
 
 Email rendering - I want complex HTML emails to render well, but with automatic light/dark mode. Explore libraries and different approaches for this. Is there a well defined standard for a subset of HTML an email client should support?
