@@ -71,6 +71,11 @@ glided() {
     grep -o '[0-9]*$')
   [[ -n "$ys" ]] && (($(awk -v end="$(tail -1 <<<"$ys")" '$1 > end + 40' <<<"$ys" | wc -l) >= 2))
 }
+# sheet_lower_than / sheet_higher_than <id> <y>: where a message of a thread was drawn last
+# (the top margin of its sheet), below or above y in the window.
+sheet_y() { grep -o "email $1 in its thread at [0-9]*,[0-9]*" "$log" | tail -1 | grep -o '[0-9]*$'; }
+sheet_lower_than() { local y; y=$(sheet_y "$1"); [[ -n "$y" ]] && ((y > $2)) || { echo "    at y=$y"; return 1; }; }
+sheet_higher_than() { local y; y=$(sheet_y "$1"); [[ -n "$y" ]] && ((y < $2)) || { echo "    at y=$y"; return 1; }; }
 windows_are() { [[ "$("$helper" count "$app_pid")" == "$1" ]]; } # windows_are <count>
 keyboard_is() { [[ "$("$helper" keyboard | cut -d' ' -f2)" == "$1" ]]; } # keyboard_is en|sk
 
@@ -692,6 +697,31 @@ key $KEY_RETURN
 check "Return opens a message, on its sheet" wait_for 3 log_since "opened email"
 sleep 0.5
 shot 14-archived-message
+
+step "A thread of long messages: j and k put a message in the middle of the page, or at its top if it's taller"
+roadmap=$(sql "select id from emails where subject = 'Roadmap for 2027'")
+question=$(sql "select id from emails where subject = 'Re: Roadmap for 2027' and mailbox = 'sent'")
+answer=$(sql "select id from emails where subject = 'Re: Roadmap for 2027' and mailbox = 'archive'")
+check "the newest in the archive is Sarah's answer, in its thread" \
+  wait_for 3 log_since "showed thread of email $answer: 3 messages"
+log_mark
+key $KEY_K
+check "k: the question before it" wait_for 3 log_since "showed email $question in its thread"
+sleep 0.8
+check "shorter than the page, it's in the middle of it" sheet_lower_than "$question" $((WH / 4))
+shot 14b-thread-middle
+log_mark
+key $KEY_K
+check "k: the roadmap, the first" wait_for 3 log_since "showed email $roadmap in its thread"
+sleep 0.8
+check "at the top of everything" sheet_higher_than "$roadmap" $((WH / 4))
+log_mark
+key $KEY_J
+key $KEY_J
+check "j j: the answer again" wait_for 3 log_since "showed email $answer in its thread"
+sleep 0.8
+check "taller than the page, it's at its top" sheet_higher_than "$answer" 150
+shot 14c-thread-top
 key $KEY_ESCAPE
 check "Escape goes back" wait_for 3 log_since "showed list"
 cliclick "m:$(point $((WW / 2)) $((WH / 2)))"

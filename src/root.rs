@@ -150,8 +150,9 @@ fn answered(kind: ComposeKind, store: &Store) -> Option<i64> {
     }
 }
 
-/// The power through strip along the bottom of the window.
-const POWER_STRIP_HEIGHT: f32 = 46.;
+/// The power through strip along the bottom of the window (a message centered on the page is
+/// centered above it).
+pub const POWER_STRIP_HEIGHT: f32 = 46.;
 
 pub struct Root {
     tab: Mailbox,

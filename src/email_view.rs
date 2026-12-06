@@ -8,13 +8,16 @@
 //! A message in a thread shows with the others, oldest first, each in full on a sheet of its
 //! own. A line down the middle of the column joins them, from one sheet to the next, with a dot
 //! on it at each one's date (the date beside it, on its right), nearer the sheet it's for than
-//! the one before. The first dot starts the line; a message on its own has it too. The current message (the one the
-//! keys and the buttons act on) is lifted, as a list's selected one is: as big as a message on
-//! its own, while the others are a touch smaller (`SMALLER`), all of each, about its middle.
-//! j and k go from one to the next, g and G to the first and the last, the column gliding up or
-//! down until it's at the top of the page (`glide::Glide`); a click on a sheet makes it the
-//! current one. It grows as the one before shrinks back, and the column keeps it where it is
-//! meanwhile, or on its way (`keep_in_place`).
+//! the one before. The first dot starts the line; a message on its own has it too.
+//!
+//! The current message (the one the keys and the buttons act on) is lifted, as a list's selected
+//! one is: as big as a message on its own, while the others are a touch smaller (`SMALLER`), all
+//! of each, about its middle. j and k go from one to the next, g and G to the first and the
+//! last, the column gliding up or down until it's in the middle of the page, or at its top if
+//! it's taller than the page (the first message: the top of everything) (`glide::Glide`); a
+//! click on a sheet makes it the current one. Opened further down a thread, a message is in the
+//! middle of the page the same way. It grows as the one before shrinks back, and the column
+//! keeps it where it is meanwhile, or on its way (`keep_in_place`).
 //!
 //! An unread message is marked read once it's been the current one for a few seconds
 //! (`MARK_READ_AFTER`): beside its date, a ring fills up in green, "Marking as read", and then
@@ -56,6 +59,7 @@ use crate::layout::{Layout, beside_column, log_position};
 use crate::lift::Lifts;
 use crate::mail;
 use crate::power::PowerProgress;
+use crate::root;
 use crate::store::{Attachment, Email, EmailSummary, Mailbox, Sender, Store};
 use crate::text_field::TextField;
 use crate::theme::{self, Theme, theme};
@@ -89,6 +93,9 @@ const DOT_SIZE: f32 = 9.;
 /// The ring of the page around a dot, so it sits on the line; the room between it and the date.
 const DOT_RING: f32 = 3.;
 const DATE_GAP: f32 = 8.;
+/// Opened further down a thread, how many frames the column may stay hidden waiting to be laid
+/// out, before the message opened is put in the middle of the page (one, normally).
+const SETTLE_FRAMES: u8 = 4;
 /// In a thread, the messages but the current one are this much smaller.
 const SMALLER: f32 = 0.98;
 /// The text of a message.
@@ -227,6 +234,10 @@ pub struct EmailView {
     /// The column on its way to the current message (or the end), after j, k, g or G. Scrolling
     /// by hand, Space, a click on a sheet or the reply having the keyboard stop it where it is.
     glide: Option<(Glide, Destination)>,
+    /// Opened further down a thread: the first frame lays the column out, hidden, and the next
+    /// one shows it with the message opened in the middle of the page (`offset_of` needs the
+    /// sizes). How many frames it may still wait for them (0: settled), in case they never come.
+    settling: u8,
     _reply_subscription: Option<Subscription>,
     focus_handle: FocusHandle,
     /// Keeps "3 minutes ago" up to date.
@@ -371,6 +382,7 @@ impl EmailView {
                 reply_focused: false,
                 lifts: Lifts::at_rest(Some(id)),
                 glide: None,
+                settling: if current > 0 { SETTLE_FRAMES } else { 0 },
                 _reply_subscription: None,
                 focus_handle: cx.focus_handle(),
                 _refresh: cx.spawn(async move |this, cx| {
@@ -412,8 +424,12 @@ impl EmailView {
             .collect()
     }
 
-    /// The part of the current message's sheet on screen, in the window.
+    /// The part of the current message's sheet on screen, in the window. None until it's where
+    /// it shows (`settling`).
     pub fn visible_sheet_bounds(&self) -> Option<Bounds<Pixels>> {
+        if self.settling > 0 {
+            return None;
+        }
         let sheet = self.messages[self.current].sheet_bounds.get()?;
         let visible = sheet.intersect(&self.scroll.bounds());
         (visible.size.height > px(0.)).then_some(visible)
@@ -555,24 +571,26 @@ impl EmailView {
         } else {
             self.current
         };
-        // How much taller the sheets above it get, and all of them.
-        let (mut above, mut all) = (px(0.), px(0.));
+        // How much taller the sheets above it get, it, and all of them.
+        let mut growth = Growth::default();
         for (index, (message, &lift)) in self.messages.iter_mut().zip(lifts).enumerate() {
             let scale = scale_for(lift);
             if scale != message.drawn_scale
                 && let Some(sheet) = message.sheet_bounds.get()
             {
                 let grows = sheet.size.height * (scale / message.drawn_scale - 1.);
-                all += grows;
+                growth.all += grows;
                 if index < anchor {
-                    above += grows;
+                    growth.above += grows;
+                } else if index == anchor {
+                    growth.own = grows;
                 }
             }
             message.drawn_scale = scale;
         }
         let offset = self.scroll.offset();
         if let Some((glide, destination)) = self.glide {
-            match self.offset_of(destination, above, all) {
+            match self.offset_of(destination, growth) {
                 Some(target) => {
                     let y = glide.offset(target.as_f32(), now);
                     self.scroll.set_offset(point(offset.x, px(y)));
@@ -584,27 +602,57 @@ impl EmailView {
                 None => self.jump_to(self.current, destination == Destination::End),
             }
             self.glide = None;
-        } else if above != px(0.) {
+        } else if growth.above != px(0.) {
             self.scroll
-                .set_offset(point(offset.x, (offset.y - above).min(px(0.))));
+                .set_offset(point(offset.x, (offset.y - growth.above).min(px(0.))));
         }
         false
     }
 
-    /// The column's offset with the current message at the top of the page (the first: the top
-    /// of everything), or at the end, once the sheets above it are `above` taller than they were
-    /// drawn last, and all of them `all` taller. None before the column's been drawn.
-    fn offset_of(&self, destination: Destination, above: Pixels, all: Pixels) -> Option<Pixels> {
-        let end = (self.scroll.max_offset().y + all).max(px(0.));
+    /// The column's offset with the current message in the middle of the page, or at its top if
+    /// it's taller than the page (the first: the top of everything); or at the end. As the sheets
+    /// will be once they've grown by `growth` since they were drawn last. None before the
+    /// column's been drawn.
+    fn offset_of(&self, destination: Destination, growth: Growth) -> Option<Pixels> {
+        let end = (self.scroll.max_offset().y + growth.all).max(px(0.));
         let target = match destination {
             Destination::End => -end,
             Destination::Current if self.current == 0 => px(0.),
             Destination::Current => {
                 let item = self.scroll.bounds_for_item(self.current)?;
-                self.scroll.bounds().top() - item.top() - above
+                let page = self.scroll.bounds();
+                // Powering through, the strip along the bottom of the window covers some of it.
+                let covered = if self.power.is_some() {
+                    px(root::POWER_STRIP_HEIGHT)
+                } else {
+                    px(0.)
+                };
+                offset_to_show(
+                    page.top(),
+                    page.size.height - covered,
+                    item.top() + growth.above,
+                    item.size.height + growth.own,
+                )
             }
         };
         Some(target.clamp(-end, px(0.)))
+    }
+
+    /// The message opened further down a thread, in the middle of the page, once the column's
+    /// been laid out (hidden meanwhile). Returns whether it's still to do (in the next frame).
+    fn settle(&mut self) -> bool {
+        if self.settling == 0 {
+            return false;
+        }
+        match self.offset_of(Destination::Current, Growth::default()) {
+            Some(target) => {
+                self.scroll.set_offset(point(px(0.), target));
+                self.settling = 0;
+            }
+            // Not laid out yet: another frame (shown as it is after a few).
+            None => self.settling -= 1,
+        }
+        self.settling > 0
     }
 
     /// The heading: the subject of the thread's first message (keeping a selection while it's
@@ -631,9 +679,9 @@ impl EmailView {
 
     // MARK: The current message
 
-    /// Makes the message at `index` the current one, the column gliding until it's at the top
-    /// of the page (`scroll`; otherwise it stops where it is), and marks it read in a while if
-    /// it's unread.
+    /// Makes the message at `index` the current one, the column gliding until it's in the middle
+    /// of the page (or at its top: `offset_of`) with `scroll`, otherwise stopping where it is,
+    /// and marks it read in a while if it's unread.
     fn select(&mut self, index: usize, scroll: bool, cx: &mut Context<Self>) {
         if index >= self.messages.len() {
             return;
@@ -652,11 +700,13 @@ impl EmailView {
     }
 
     /// The column glides to the current message (or the end), from where it is now, on the way
-    /// to another already or not. With Reduce Motion, or before it's been drawn, it jumps.
+    /// to another already or not. With Reduce Motion, or before it's been drawn, it jumps (to
+    /// the top of the message: the middle needs its size).
     fn glide_to(&mut self, destination: Destination, cx: &App) {
         let now = Instant::now();
         let offset = self.scroll.offset().y;
-        match self.offset_of(destination, px(0.), px(0.)) {
+        self.settling = 0;
+        match self.offset_of(destination, Growth::default()) {
             Some(target) if !cx.reduce_motion() => {
                 self.glide = Some((
                     Glide::new(offset.as_f32(), target.as_f32(), now),
@@ -1491,7 +1541,7 @@ impl Render for EmailView {
         if self.reply_focused {
             self.glide = None;
         }
-        if self.keep_in_place(&lifts, now) {
+        if self.settle() || self.keep_in_place(&lifts, now) {
             window.request_animation_frame();
         }
         let messages: Vec<AnyElement> = lifts
@@ -1536,6 +1586,7 @@ impl Render for EmailView {
                     .track_scroll(&self.scroll)
                     // Scrolled by hand: it's where it should be.
                     .on_scroll(cx.listener(|this, _: &ScrollEvent, _, _| this.glide = None))
+                    .when(self.settling > 0, |this| this.opacity(0.))
                     .flex()
                     .flex_col()
                     .children(messages)
@@ -1574,10 +1625,33 @@ fn thread_line(top: f32, bottom: f32, width: f32, theme: &Theme) -> gpui::Div {
         .bg(theme.border)
 }
 
+/// How much taller the sheets get in a frame (lifted or settling back) than they were drawn
+/// last: those above the current message (or the reply with the keyboard), it, and all of them.
+#[derive(Clone, Copy, Debug, Default)]
+struct Growth {
+    above: Pixels,
+    own: Pixels,
+    all: Pixels,
+}
+
+/// The column's offset that shows a message (`top` in the column as it's laid out, unscrolled,
+/// and `height` tall, the line above its date included) in the middle of a page `room` tall from
+/// `page_top`: its date and its sheet. Taller than that, it's at the top of the page, the line
+/// above it with it. (Not yet within what the column can scroll: `offset_of` sees to that.)
+fn offset_to_show(page_top: Pixels, room: Pixels, top: Pixels, height: Pixels) -> Pixels {
+    let at_top = page_top - top;
+    let shown = height - px(LINE_ABOVE);
+    if shown <= room {
+        at_top - px(LINE_ABOVE) + (room - shown) / 2.
+    } else {
+        at_top
+    }
+}
+
 /// Where the column glides to.
 #[derive(Clone, Copy, Debug, PartialEq)]
 enum Destination {
-    /// The current message at the top of the page.
+    /// The current message in the middle of the page (or at its top).
     Current,
     /// The end of the thread (G on the last message).
     End,
@@ -1641,6 +1715,27 @@ mod tests {
             .collect();
         assert_eq!(muted, ["> Can you?", ">> Sure", "-- ", "Me"]);
         assert_eq!(body.barred, [3, 4]);
+    }
+
+    #[test]
+    fn a_message_shows_in_the_middle_of_the_page_or_at_its_top() {
+        let (page_top, room) = (px(56.), px(800.));
+        // 300 tall at 1000 in the column, the line above its date included: its date and its
+        // sheet in the middle of the page, as much room above them as below.
+        let (top, height) = (px(1000.), px(300.));
+        let offset = offset_to_show(page_top, room, top, height);
+        let shown_top = top + px(LINE_ABOVE) + offset - page_top;
+        let shown_bottom = top + height + offset - page_top;
+        assert_eq!(shown_top, room - shown_bottom);
+        // Taller than the page: at its top, the line above it too.
+        let offset = offset_to_show(page_top, room, top, px(1200.));
+        assert_eq!(top + offset, page_top);
+        // As tall as the page: the same either way.
+        let fits = px(800. + LINE_ABOVE);
+        assert_eq!(
+            offset_to_show(page_top, room, top, fits),
+            page_top - top - px(LINE_ABOVE)
+        );
     }
 
     #[test]

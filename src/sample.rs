@@ -367,6 +367,106 @@ const SAMPLES: &[Sample] = &[
             Content::Pdf("Proposal: website redesign in three phases."),
         )],
     },
+    // A thread of long messages, longer than the page: Sarah's roadmap, a question about it
+    // (sent) and her answer, the newest in the archive.
+    Sample {
+        mailbox: Mailbox::Archive,
+        seen: true,
+        from: ("Sarah Miller", "sarah@millerlabs.io"),
+        to: ME,
+        subject: "Roadmap for 2027",
+        body: "Hi,\n\nHere's the first full draft of the roadmap for next year, as promised \
+               after Thursday's call. It's long, sorry: I'd rather we argue about it now than in \
+               March. Read it when you have a quiet hour, not between meetings.\n\nWhere we \
+               are\n\nWe end the year with revenue up about 30% on last year, almost all of it \
+               from the annual plans. Churn is flat at a little under 2% a month, which is fine \
+               but not great: most of the people who leave do it in their first six weeks, and \
+               most of them never set up sync on a second device. Support grew faster than \
+               revenue, mainly questions about sync conflicts and about importing from other \
+               apps. We answered almost all of them within a day, but only because you and I \
+               kept answering them at night.\n\nThe big themes\n\n1. Sync that nobody has to \
+               think about. Right now sync is good when it works and confusing when it doesn't. \
+               The conflict dialog is the most complained-about screen in the app, by far. I \
+               want the first half of the year to go into a rewrite of the sync engine on top of \
+               the new storage layer, with conflicts resolved on their own wherever we can and \
+               explained plainly where we can't.\n\n2. The first week. If people who set up a \
+               second device stay, then the first week should get them there. That means an \
+               onboarding that's about their data, not a tour of the toolbar: import first, then \
+               sync, then the rest, with a person to write to when it goes wrong.\n\n3. Pricing. \
+               The monthly plan is cheap next to the annual one, and the team plan is a \
+               spreadsheet and three emails. I'd like a proper team plan, with invoices, by the \
+               summer.\n\n4. Platform. Windows keeps coming up in sales calls. I don't think we \
+               should build it next year, but I think we should decide, with numbers, whether we \
+               build it in 2028.\n\nThe quarters\n\nQ1: the sync rewrite starts; the storage \
+               migration ships first, on its own. The new onboarding designed and tried with ten \
+               customers. The second support person hired.\n\nQ2: the new sync engine in beta \
+               with the people who complain about it most (they've earned it). Onboarding ships. \
+               Pricing research: interviews and a survey.\n\nQ3: the new sync for everyone, the \
+               old one switched off by the end of the quarter. The team plan with invoices.\n\n\
+               Q4: the Windows decision, the year in review, and whatever we got wrong above.\n\n\
+               What I'm not sure about\n\nThe sync rewrite is the riskiest part by far. If it \
+               slips, everything after it slips. One way to make it safer is to do it in two \
+               steps: the storage layer and conflicts resolved on their own first, the new \
+               protocol later. It's slower overall, but each step can ship by itself and we \
+               learn from the first before we start the second. I lean that way, but you know \
+               the code better than I do.\n\nI'm also not sure we can do onboarding and pricing \
+               at the same time with the people we have. If something has to wait, I'd let \
+               pricing wait: it's money, but the first week is where we lose people, and every \
+               month we wait there costs us more than the cheap monthly plan does.\n\nNext \
+               steps\n\nCould you go through it and mark what you disagree with? A rough \
+               estimate for the sync work would help too, even a range. I'd like a version we \
+               both believe in before the planning day on the 15th, so the team gets one plan \
+               and not two opinions.\n\nThanks,\nSarah",
+        hours_ago: 30.,
+        remote_images: 0,
+        attachments: &[],
+    },
+    Sample {
+        mailbox: Mailbox::Archive,
+        seen: true,
+        from: ("Sarah Miller", "sarah@millerlabs.io"),
+        to: ME,
+        subject: "Re: Roadmap for 2027",
+        body: "Hi,\n\nGood questions, and the answers got long, so here they are with everything \
+               else I've been thinking about since Thursday.\n\nThe storage migration\n\nThe end \
+               of January is fine. Better than fine: I'd rather it went out after the holidays, \
+               when people are back and we're all here to answer them. Shipping a migration just \
+               before Christmas and then leaving for two weeks is how we spent last Christmas, \
+               and I'm not doing that again. So: code complete before the break, a beta with the \
+               volunteers in the second week of January, and everyone by the end of the month if \
+               the beta is quiet. If it isn't quiet, it waits, and nothing else in Q1 depends on \
+               it but the sync work.\n\nPricing\n\nI own the pricing page until the research is \
+               done, and then whoever does the team plan owns it with me. I don't want to change \
+               prices in the middle of the interviews: the people we talk to would see the page \
+               change under them and we'd learn nothing. So the page stays as it is until the \
+               summer, apart from the comparison table, which is wrong about the storage limits \
+               and has been since August.\n\nThe sync estimate\n\nI asked around about how other \
+               teams did their sync rewrites. Everyone I talked to said the same two things: it \
+               took about twice as long as they planned, and what took longest wasn't the \
+               protocol but moving the old data and the old clients over. That matches what you \
+               said on Thursday. So my plan is to assume the two steps, and plan for the first \
+               one to take the whole of Q1 and half of Q2, with the second in Q3. If the first \
+               goes faster, we bring the second forward. If it goes slower, we move the Windows \
+               decision to 2028 and tell the sales team now, not in October.\n\nHiring\n\nWe \
+               need the second support person in January at the latest, before the migration \
+               goes out. I'd like someone who can read a crash log and write a good bug report, \
+               not only answer emails. The job post is in the shared folder: could you add a \
+               paragraph about the kind of questions they'd see about sync? You know them better \
+               than anyone.\n\nI'd also like to start looking for a designer for the onboarding, \
+               even part time. The last onboarding was designed by the two of us in a weekend, \
+               and it shows.\n\nWhat success looks like\n\nBy the end of the year: churn in the \
+               first six weeks halved, sync conflicts a support topic we see once a week instead \
+               of every day, a team plan that a team can buy without writing to us, and a clear \
+               yes or no on Windows. If we get three of those four, I'll be happy. If we get all \
+               four, the planning day next year is on me, somewhere with a view.\n\nNext\n\nI'll \
+               fold your answers and these into the document over the weekend and send round the \
+               version for the planning day on Monday. If anything here is wrong, tell me before \
+               then: it's much easier to change a draft than a plan the whole team has read.\n\n\
+               Sarah",
+        hours_ago: 2.,
+        remote_images: 0,
+        attachments: &[],
+    },
 ];
 
 /// Sent mail. A reply is in the thread of what it answers.
@@ -395,14 +495,30 @@ const SENT: &[SentSample] = &[
         hours_ago: 24. * 4.,
         answers: None,
     },
+    SentSample {
+        to: "Sarah Miller <sarah@millerlabs.io>",
+        subject: "Re: Roadmap for 2027",
+        body: "Hi Sarah,\n\nThanks, that's a lot to take in, in a good way. Two quick questions \
+               before I read it properly tonight: does the storage migration have to ship before \
+               the holidays, or is the end of January fine? And who owns the pricing page while \
+               you're doing the interviews?",
+        language: Language::EnglishUs,
+        hours_ago: 29.,
+        answers: Some("Roadmap for 2027"),
+    },
 ];
 
 /// Messages that came in the thread of another (subject, the subject of the thread's message
-/// it follows): Maria's contract answers the reply to her proposal.
-const THREADED: &[(&str, &str)] = &[(
-    "Contract for the redesign",
-    "Re: Proposal: website redesign",
-)];
+/// it follows): Maria's contract answers the reply to her proposal, and Sarah's answer the
+/// question about her roadmap. The first is one that came in; the second is the one sent, when
+/// both have it ("Re: Roadmap for 2027").
+const THREADED: &[(&str, &str)] = &[
+    (
+        "Contract for the redesign",
+        "Re: Proposal: website redesign",
+    ),
+    ("Re: Roadmap for 2027", "Re: Roadmap for 2027"),
+];
 
 /// Archived notifications, for a long archive to page through and search.
 const NOTIFICATION_SUBJECTS: &[&str] = &[
@@ -428,7 +544,8 @@ pub fn seed(store: &Store) -> Result<()> {
 pub fn seed_at(store: &Store, now: DateTime<Utc>) -> Result<()> {
     store.in_transaction(|store| {
         let ago = |hours: f64| now - Duration::minutes((hours * 60.) as i64);
-        // The messages by subject, to put replies in their threads.
+        // The messages by subject, to put replies in their threads: all of them (one sent
+        // after one that came in with the same subject takes its place), and those that came in.
         let mut by_subject: HashMap<&str, i64> = HashMap::new();
         for (index, sample) in SAMPLES.iter().enumerate() {
             let id = store.insert_incoming(&Incoming {
@@ -513,6 +630,7 @@ pub fn seed_at(store: &Store, now: DateTime<Utc>) -> Result<()> {
         for &(address, news) in SENDERS {
             store.set_sender_flags(address, true, news)?;
         }
+        let came_in = by_subject.clone();
 
         for sent in SENT {
             let draft = Draft {
@@ -530,8 +648,7 @@ pub fn seed_at(store: &Store, now: DateTime<Utc>) -> Result<()> {
             by_subject.insert(sent.subject, id);
         }
         for &(subject, follows) in THREADED {
-            if let (Some(&id), Some(&follows)) = (by_subject.get(subject), by_subject.get(follows))
-            {
+            if let (Some(&id), Some(&follows)) = (came_in.get(subject), by_subject.get(follows)) {
                 store.join_thread(id, follows)?;
             }
         }
@@ -643,6 +760,27 @@ mod tests {
         );
         assert_eq!(contract.thread_size, 3);
         assert_eq!(store.thread(to_jana.id).unwrap().len(), 2);
+        // Sarah's roadmap, the question about it and her answer, the newest in the archive: the
+        // roadmap and the answer each longer than a page.
+        let answer = &store.emails(Mailbox::Archive, 1).unwrap()[0];
+        assert_eq!(answer.subject, "Re: Roadmap for 2027");
+        let roadmap: Vec<(Mailbox, usize)> = store
+            .thread(answer.id)
+            .unwrap()
+            .into_iter()
+            .map(|email| {
+                let body = store.email(email.id).unwrap().unwrap().body;
+                (email.mailbox, body.len())
+            })
+            .collect();
+        assert_eq!(
+            roadmap
+                .iter()
+                .map(|(mailbox, _)| *mailbox)
+                .collect::<Vec<_>>(),
+            [Mailbox::Archive, Mailbox::Sent, Mailbox::Archive]
+        );
+        assert!(roadmap[0].1 > 2500 && roadmap[2].1 > 2500 && roadmap[1].1 < 500);
     }
 
     #[test]

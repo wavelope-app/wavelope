@@ -31,11 +31,12 @@ What it's for:
   right; the dot sits nearer the sheet it's for than the one before. The thread's subject (its first message's) is a heading in
   the middle of the page above them all, and the sheets don't repeat it. A message on its own
   looks the same: its subject above it, and a dot at its date starting a short line down to
-  its sheet. The current one (what the keys do is done to it) is as big
-  as a message on its own, lifted, as a list's selected one; the others are a touch smaller.
-  `j` and `k` go from message to message, the next one growing as the one before shrinks back
-  while the page glides up or down to it, `g` and `G` to the first and the last; a click on a
-  sheet picks it. A list shows how many
+  its sheet. The current one (what the keys do is done to it) is as big as a message on its
+  own, lifted, as a list's selected one; the others are a touch smaller. `j` and `k` go from
+  message to message, the next one growing as the one before shrinks back while the page
+  glides up or down until it's in the middle of the page (or at its top, if it's taller than
+  the page), `g` and `G` to the first and the last; a click on a sheet picks it. A message
+  opened further down a thread is in the middle of the page too. A list shows how many
   messages a thread has, on a little stack.
 - **One-key shortcuts.** Plain letters when no text field has the keyboard; the same with `⌘`
   inside one (`⌘A` archives, except in a text field, where it selects all).
@@ -123,7 +124,8 @@ script/preview [--keep]           # build Waterway.app and open it on a scratch 
 
 Until there's a server, a new database is filled with sample mail (`src/sample.rs`): an inbox
 with two messages from new senders, news, spam, sent mail, a draft, the trash and an archive
-going back more than a year.
+going back more than a year. The newest in the archive is a thread of messages longer than the
+page (Sarah's roadmap for 2027, a question about it and her answer).
 
 ## Keyboard
 
