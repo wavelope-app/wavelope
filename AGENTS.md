@@ -34,8 +34,9 @@ phases.
   VM and copies the output to `target/e2e-vm/<timestamp>/`. Run it after UI changes and look
   at the screenshots: checks can pass while something looks wrong.
 - `script/vm/e2e` starts the VM when it's stopped. Stop it when your work is done (not between
-  runs): `limactl stop waterway-macos`. It holds 4 GiB of memory and doesn't fit next to the
-  `other-project` VM: if `limactl list` shows `other-project` running, ask the user first.
+  runs): `limactl stop waterway-macos`. It holds 6 GiB of memory and doesn't fit next to the
+  `other-project` VM: if `limactl list` shows `other-project` running, ask the user first. (With
+  4 GiB it swapped and dropped input in most runs: keep it at 6.)
 - The VM now and then drops a posted key or click, and the checks after it fail in a cascade.
   Find the first failed check, look in `app.log` for what that input should have logged, and
   run again before blaming the change. If keys go nowhere from the start, macOS may be showing

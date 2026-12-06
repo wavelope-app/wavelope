@@ -211,6 +211,7 @@ Recording. `script/vm/waterway-macos.yaml` describes it.
 
 ```sh
 limactl clone self-macos waterway-macos   # once (self-macos stopped)
+limactl edit --memory 6 waterway-macos    # once: Self's 4 GiB drops input under the recording
 limactl start waterway-macos              # script/vm/e2e does this when it's stopped
-limactl stop waterway-macos               # when you're done: it holds 4 GiB of memory
+limactl stop waterway-macos               # when you're done: it holds 6 GiB of memory
 ```

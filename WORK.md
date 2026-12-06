@@ -101,12 +101,14 @@ Newest first within each section. See TASK.md for the brief.
   but keeping the list's clip), so its shadow lies over the next sheet. The toast and the
   flying envelope are now `deferred` with priority 1 to stay above it, as menus are.
 - The archive's fold starts from the sheet, as big as it's drawn (`row_bounds`).
-- e2e: 182 passed (twice); the inbox, the archive, search, dark mode, the ⋮ menu and the toast
-  over a lifted sheet looked at. Three runs in between lost input in the VM (a dropped Tab;
-  the app drawing but getting no keys or clicks, ⌘Q included), each in a different place, with
-  the app idle at 0 % CPU on this Mac. Mid-run the VM had 28 % memory free and 65 MB of swap
-  used, with ffmpeg at ~2 cores; just after boot macOS's cache cleanup took more. Worth trying
-  the VM with more memory if it keeps happening.
+- e2e: 182 passed; the inbox, the archive, search, dark mode, the ⋮ menu and the toast over a
+  lifted sheet looked at.
+- The VM: with 4 GiB, 3 runs of 5 lost input (a dropped Tab; the app drawing but getting no
+  keys or clicks, ⌘Q included; keys going nowhere from the start), each in a different place.
+  Mid-run it had 28 % memory free, 65 MB of swap used and 13.5k pageouts, ffmpeg's recording
+  taking 630 MB. With 6 GiB (`limactl edit --memory 6`, and `script/vm/waterway-macos.yaml`),
+  5 runs of 5 passed, 58–68 % free and no swap, the first one right after boot at a load of
+  23: memory, not CPU. AGENTS.md and the README say 6 GiB now.
 - Decisions:
   - Sheets as wide as the column, with the headings indented, not sheets bleeding past the
     column: a message's sheet open is the same width, and its date above it lines up with the
