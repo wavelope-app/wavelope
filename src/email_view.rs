@@ -1,14 +1,12 @@
 //! A message in full, on a sheet of paper: who sent it (name, full address, whether they're
 //! approved), its text, and its attachments. Its subject is a heading in the middle of the page,
 //! above the sheet (a thread's, its first message's, above them all: the sheets don't repeat
-//! it). When it came is above the sheet, "3 hours ago" (a click shows the date in full,
-//! everywhere, until clicked again). What can be done to it floats beside the sheet, on the
-//! right, each button led by its key. In the main window or a window of its own.
+//! it). When it came is in the sheet's top right corner, "3 hours ago" (a click shows the date
+//! in full, everywhere, until clicked again). What can be done to it floats beside the sheet, on
+//! the right, each button led by its key. In the main window or a window of its own.
 //!
 //! A message in a thread shows with the others, oldest first, each in full on a sheet of its
-//! own. A line down the middle of the column joins them, from one sheet to the next, with a dot
-//! on it at each one's date (the date beside it, on its right), nearer the sheet it's for than
-//! the one before. The first dot starts the line; a message on its own has it too.
+//! own, one under the other (`GAP` apart).
 //!
 //! The current message (the one the keys and the buttons act on) is lifted, as a list's selected
 //! one is: as big as a message on its own, while the others are a touch smaller (`SMALLER`), all of
@@ -23,8 +21,8 @@
 //! (`MARK_READ_AFTER`): beside its date, a ring fills up in green, "Marking as read", and then
 //! it says "Seen". Going elsewhere sooner leaves it unread.
 //!
-//! A reply is written at the bottom of the thread (`reply`), joined to it by the line; while it
-//! has the keyboard, the buttons beside the sheet are its own (`compose::side_buttons`).
+//! A reply is written at the bottom of the thread (`reply`), on a sheet under the others; while
+//! it has the keyboard, the buttons beside the sheet are its own (`compose::side_buttons`).
 //!
 //! Mail from a sender who isn't approved never loads images or other remote content. (Phase 2
 //! shows the text part only, so nothing remote loads for anyone yet; the notice says what would.)
@@ -71,28 +69,23 @@ pub const TOP: f32 = ui::PAGE_TOP;
 const HEADING_SIZE: f32 = 30.;
 const HEADING_LINE_HEIGHT: f32 = 38.;
 const HEADING_GAP: f32 = 24.;
-/// When it came, above the sheet: its line, and the room under it (on a page of its own: a
-/// message being written).
-pub const DATELINE_HEIGHT: f32 = 20.;
-pub const DATELINE_GAP: f32 = 10.;
 /// How often "3 minutes ago" is brought up to date.
-const DATELINE_REFRESH: Duration = Duration::from_secs(30);
+const DATE_REFRESH: Duration = Duration::from_secs(30);
 /// How long a message is the current one before it's marked read.
 pub const MARK_READ_AFTER: Duration = Duration::from_secs(3);
 /// The ring that fills up meanwhile, and its line.
 const RING_SIZE: f32 = 13.;
 const RING_STROKE: f32 = 2.;
-/// Inside a sheet, around what's on it.
+/// Inside a sheet, around what's on it, and above its first line.
 pub const SHEET_PADDING: f32 = 44.;
-/// A thread: the line joining its messages runs down the middle of the column, from one sheet
-/// to the next, through a dot at each one's date. The dot (and the date) is nearer the sheet it's
-/// for: the line above it (from the sheet before) is longer than the line below it.
-const LINE_ABOVE: f32 = 18.;
-const LINE_BELOW: f32 = 8.;
-const DOT_SIZE: f32 = 9.;
-/// The ring of the page around a dot, so it sits on the line; the room between it and the date.
-const DOT_RING: f32 = 3.;
-const DATE_GAP: f32 = 8.;
+pub const SHEET_PADDING_TOP: f32 = 34.;
+/// The first line on a sheet: who it's from, and when, in its top right corner (a message being
+/// written: its addresses, and what it is).
+pub const HEADER_LINE_HEIGHT: f32 = 24.;
+/// When it came, in the sheet's corner.
+pub const CORNER_SIZE: f32 = 14.;
+/// Between a thread's sheets.
+const GAP: f32 = 24.;
 /// Opened further down a thread, how many frames the column may stay hidden waiting to be laid
 /// out, before the message opened is put a little above the middle of the page (one, normally).
 const SETTLE_FRAMES: u8 = 4;
@@ -388,7 +381,7 @@ impl EmailView {
                 focus_handle: cx.focus_handle(),
                 _refresh: cx.spawn(async move |this, cx| {
                     loop {
-                        cx.background_executor().timer(DATELINE_REFRESH).await;
+                        cx.background_executor().timer(DATE_REFRESH).await;
                         if this.update(cx, |_, cx| cx.notify()).is_err() {
                             break;
                         }
@@ -673,8 +666,7 @@ impl EmailView {
             .position(|message| message.email.id == id)
     }
 
-    /// The messages and the reply being written: a thread's line joins them when there's more
-    /// than one.
+    /// The messages and the reply being written: a thread when there's more than one.
     fn items(&self) -> usize {
         self.messages.len() + usize::from(self.reply.is_some())
     }
@@ -935,10 +927,11 @@ impl EmailView {
     }
 
     /// The top of a sheet: who it's from, compactly: the name, the whole address and the badges
-    /// on one line, where a reply would go if not there, then the recipients. (The subject is
-    /// the page's heading.)
-    fn render_header(&self, message: &Message, scale: f32, theme: &Theme) -> AnyElement {
+    /// on one line, when it came in the corner on their right; where a reply would go if not
+    /// there, then the recipients. (The subject is the page's heading.)
+    fn render_header(&self, index: usize, scale: f32, theme: &Theme, cx: &App) -> AnyElement {
         let z = move |value: f32| px(value * scale);
+        let message = &self.messages[index];
         let email = &message.email;
         let outgoing = email.is_outgoing();
         let name = email.from.short().to_string();
@@ -987,7 +980,7 @@ impl EmailView {
             .gap(z(2.))
             // Who it's from on one line: the name, then the whole address, always (the first
             // thing to check on spam: C, or ⌘C with nothing selected, copies it), then what
-            // they are.
+            // they are; and in the corner, when it came.
             .child(
                 div()
                     .flex()
@@ -998,7 +991,7 @@ impl EmailView {
                             .flex_shrink(1.)
                             .min_w_0()
                             .text_size(z(17.))
-                            .line_height(z(24.))
+                            .line_height(z(HEADER_LINE_HEIGHT))
                             .font_weight(gpui::FontWeight::SEMIBOLD)
                             .truncate()
                             .child(who),
@@ -1008,11 +1001,13 @@ impl EmailView {
                             .flex_shrink(1.)
                             .min_w_0()
                             .text_size(z(15.))
-                            .line_height(z(24.))
+                            .line_height(z(HEADER_LINE_HEIGHT))
                             .text_color(theme.secondary_text)
                             .child(message.texts.address.clone()),
                     )
-                    .children(badges),
+                    .children(badges)
+                    .child(div().flex_1().min_w(z(12.)))
+                    .child(self.render_date(index, scale, theme, cx)),
             )
             .when(has_reply_to, |this| {
                 this.child(
@@ -1033,22 +1028,22 @@ impl EmailView {
             .into_any_element()
     }
 
-    /// When it came, above the sheet: "3 hours ago", or in full. A click switches between the
-    /// two (for every message); the mouse over it shows the other. It's on the right of a dot on
-    /// the line, in the middle of the column (`width` wide). After it, the message being marked
-    /// read, or marked here.
-    fn render_dateline(&self, index: usize, width: f32, theme: &Theme, cx: &App) -> AnyElement {
+    /// When it came, in the sheet's top right corner: "3 hours ago", or in full. A click
+    /// switches between the two (for every message); the mouse over it shows the other. Before
+    /// it, the message being marked read, or marked here.
+    fn render_date(&self, index: usize, scale: f32, theme: &Theme, cx: &App) -> AnyElement {
+        let z = move |value: f32| px(value * scale);
         let email = &self.messages[index].email;
         let id = email.id;
         let received = email.received_at;
         let shown = date_text(received, full_dates(cx));
         let hover = theme.text;
         let date = div()
-            .id(("dateline", id as u64))
+            .id(("date", id as u64))
             .relative()
             .cursor_pointer()
-            .text_size(px(14.))
-            .line_height(px(DATELINE_HEIGHT))
+            .text_size(z(CORNER_SIZE))
+            .line_height(z(HEADER_LINE_HEIGHT))
             .text_color(theme.secondary_text)
             .hover(move |style| style.text_color(hover))
             .on_click(|_: &ClickEvent, _, cx| toggle_full_dates(cx))
@@ -1067,29 +1062,28 @@ impl EmailView {
                 .left_0()
                 .size_full(),
             );
-        let row = div()
-            .h(px(DATELINE_HEIGHT))
-            .mb(px(LINE_BELOW))
+        div()
+            .flex_none()
             .flex()
-            .items_center();
-        dot_row(row, width, theme)
+            .items_center()
+            .gap(z(12.))
+            .children(self.render_reading(id, scale, theme, cx))
             .child(date)
-            .children(self.render_reading(id, theme, cx))
             .into_any_element()
     }
 
     /// Beside the date of the message being marked read: a ring filling up, "Marking as read";
     /// once it's done, "Seen".
-    fn render_reading(&self, id: i64, theme: &Theme, cx: &App) -> Option<AnyElement> {
+    fn render_reading(&self, id: i64, scale: f32, theme: &Theme, cx: &App) -> Option<AnyElement> {
+        let z = move |value: f32| px(value * scale);
         let color = theme.success;
         let note = || {
             div()
-                .ml(px(12.))
                 .flex()
                 .items_center()
-                .gap(px(6.))
-                .text_size(px(13.))
-                .line_height(px(DATELINE_HEIGHT))
+                .gap(z(6.))
+                .text_size(z(13.))
+                .line_height(z(HEADER_LINE_HEIGHT))
                 .font_weight(gpui::FontWeight::MEDIUM)
                 .text_color(color)
         };
@@ -1101,14 +1095,14 @@ impl EmailView {
             };
             return Some(
                 note()
-                    .child(progress_ring(progress.min(1.), color))
+                    .child(progress_ring(progress.min(1.), RING_SIZE * scale, color))
                     .child("Marking as read")
                     .into_any_element(),
             );
         }
         self.seen_here.contains(&id).then(|| {
             note()
-                .child(icon("icons/check.svg", 14., color))
+                .child(icon("icons/check.svg", 14. * scale, color))
                 .child("Seen")
                 .into_any_element()
         })
@@ -1129,7 +1123,7 @@ impl EmailView {
         let z = move |value: f32| px(value * scale);
         let message = &self.messages[index];
         let id = message.email.id;
-        let header = self.render_header(message, scale, theme);
+        let header = self.render_header(index, scale, theme, cx);
         let remote = render_remote_notice(message, scale, theme);
         let body = render_body(message, scale);
         let attachments = self.render_attachments(index, scale, theme, cx);
@@ -1147,7 +1141,7 @@ impl EmailView {
             .ml(px(width * (1. - scale) / 2.))
             .w(px(width * scale))
             .px(z(SHEET_PADDING))
-            .pt(z(34.))
+            .pt(z(SHEET_PADDING_TOP))
             .pb(z(SHEET_PADDING))
             .bg(theme.sheet)
             .shadow(theme::thread_shadow(theme, lift))
@@ -1181,9 +1175,9 @@ impl EmailView {
             .into_any_element()
     }
 
-    /// A message in the column: the room above it (the first, the subject: the thread's
-    /// heading), its date (on the line that joins a thread's messages), and its sheet, as high
-    /// as `lift` (and as big).
+    /// A message in the column: the room above it (the first: the subject, the thread's
+    /// heading; the others: the gap after the sheet before), and its sheet, as high as `lift`
+    /// (and as big).
     fn render_message(
         &self,
         index: usize,
@@ -1195,12 +1189,6 @@ impl EmailView {
         let scale = scale_for(lift);
         let width = layout.sheet_width;
         let first = index == 0;
-        let above = if first { 0. } else { LINE_ABOVE };
-        // From the sheet before (the first, a message on its own too: from its dot, which
-        // starts the line) down to its own sheet.
-        let top = if first { DATELINE_HEIGHT / 2. } else { 0. };
-        let line = thread_line(top, above + DATELINE_HEIGHT + LINE_BELOW, width, theme);
-        let dateline = self.render_dateline(index, width, theme, cx);
         let sheet = self.render_sheet(index, scale, lift, width, theme, cx);
         let heading = first.then(|| {
             div()
@@ -1219,41 +1207,18 @@ impl EmailView {
             .flex()
             .justify_center()
             .child(
-                div().w(px(width)).children(heading).child(
-                    div()
-                        .relative()
-                        .pt(px(above))
-                        .child(line)
-                        .child(dateline)
-                        .child(sheet),
-                ),
+                div()
+                    .w(px(width))
+                    .when(!first, |this| this.pt(px(GAP)))
+                    .children(heading)
+                    .child(sheet),
             )
             .into_any_element()
     }
 
-    /// The reply being written, at the bottom of the thread: the line comes down to its dot,
-    /// and what it is is beside it, where a message's date is.
-    fn render_reply(
-        &self,
-        reply: &Entity<ComposeView>,
-        layout: Layout,
-        theme: &Theme,
-        cx: &App,
-    ) -> AnyElement {
-        let width = layout.sheet_width;
-        let line = thread_line(0., LINE_ABOVE + DATELINE_HEIGHT + LINE_BELOW, width, theme);
-        let heading = div()
-            .h(px(DATELINE_HEIGHT))
-            .mb(px(LINE_BELOW))
-            .flex()
-            .items_center();
-        let heading = dot_row(heading, width, theme).child(
-            div()
-                .text_size(px(14.))
-                .line_height(px(DATELINE_HEIGHT))
-                .text_color(theme.secondary_text)
-                .child(reply.read(cx).heading()),
-        );
+    /// The reply being written, at the bottom of the thread, on a sheet under the others (what
+    /// it is in its corner, where a message's date is).
+    fn render_reply(&self, reply: &Entity<ComposeView>, layout: Layout) -> AnyElement {
         div()
             .flex_none()
             .w_full()
@@ -1261,11 +1226,8 @@ impl EmailView {
             .justify_center()
             .child(
                 div()
-                    .relative()
-                    .w(px(width))
-                    .pt(px(LINE_ABOVE))
-                    .child(line)
-                    .child(heading)
+                    .w(px(layout.sheet_width))
+                    .pt(px(GAP))
                     .child(reply.clone()),
             )
             .into_any_element()
@@ -1554,9 +1516,9 @@ impl Render for EmailView {
         let reply = self
             .reply
             .as_ref()
-            .map(|reply| self.render_reply(reply, layout, &theme, cx));
+            .map(|reply| self.render_reply(reply, layout));
         // The buttons start level with the top of the (first) sheet, under a subject on one line.
-        let sheet_top = TOP + HEADING_LINE_HEIGHT + HEADING_GAP + DATELINE_HEIGHT + LINE_BELOW;
+        let sheet_top = TOP + HEADING_LINE_HEIGHT + HEADING_GAP;
         div()
             .id("email-view")
             .key_context("EmailView")
@@ -1600,33 +1562,6 @@ impl Render for EmailView {
     }
 }
 
-/// A row with a dot on a thread's line, in the middle of a column `width` wide, for the date
-/// (or what's being written) to follow on its right.
-fn dot_row(row: gpui::Div, width: f32, theme: &Theme) -> gpui::Div {
-    let size = DOT_SIZE + 2. * DOT_RING;
-    row.pl(px((width - size) / 2.)).child(
-        div()
-            .flex_none()
-            .mr(px(DATE_GAP))
-            .size(px(size))
-            .rounded_full()
-            .border(px(DOT_RING))
-            .border_color(theme.background)
-            .bg(theme.placeholder),
-    )
-}
-
-/// A thread's line, down the middle of a column `width` wide, from `top` down to `bottom`.
-fn thread_line(top: f32, bottom: f32, width: f32, theme: &Theme) -> gpui::Div {
-    div()
-        .absolute()
-        .left(px(width / 2. - 1.))
-        .w(px(2.))
-        .top(px(top))
-        .h(px(bottom - top))
-        .bg(theme.border)
-}
-
 /// How much taller the sheets get in a frame (lifted or settling back) than they were drawn
 /// last: those above the current message (or the reply with the keyboard), it, and all of them.
 #[derive(Clone, Copy, Debug, Default)]
@@ -1641,15 +1576,15 @@ struct Growth {
 const ROOM_ABOVE: f32 = 0.4;
 
 /// The column's offset that shows a message (`top` in the column as it's laid out, unscrolled,
-/// and `height` tall, the line above its date included) a little above the middle of a page
-/// `room` tall from `page_top` (`ROOM_ABOVE`): its date and its sheet. Taller than that, it's at
-/// the top of the page, the line above it with it. (Not yet within what the column can scroll:
-/// `offset_of` sees to that.)
+/// and `height` tall, the gap above its sheet included) a little above the middle of a page
+/// `room` tall from `page_top` (`ROOM_ABOVE`): its sheet. Taller than that, it's at the top of
+/// the page, the gap above it with it. (Not yet within what the column can scroll: `offset_of`
+/// sees to that.)
 fn offset_to_show(page_top: Pixels, room: Pixels, top: Pixels, height: Pixels) -> Pixels {
     let at_top = page_top - top;
-    let shown = height - px(LINE_ABOVE);
+    let shown = height - px(GAP);
     if shown <= room {
-        at_top - px(LINE_ABOVE) + (room - shown) * ROOM_ABOVE
+        at_top - px(GAP) + (room - shown) * ROOM_ABOVE
     } else {
         at_top
     }
@@ -1670,8 +1605,9 @@ fn scale_for(lift: f32) -> f32 {
     SMALLER + (1. - SMALLER) * lift
 }
 
-/// A ring filled clockwise from the top as far as `progress` (0 to 1), over a faint one.
-fn progress_ring(progress: f32, color: Hsla) -> impl IntoElement {
+/// A ring `size` across, filled clockwise from the top as far as `progress` (0 to 1), over a
+/// faint one.
+fn progress_ring(progress: f32, size: f32, color: Hsla) -> impl IntoElement {
     canvas(
         |_, _, _| {},
         move |bounds, _, window, _| {
@@ -1703,7 +1639,7 @@ fn progress_ring(progress: f32, color: Hsla) -> impl IntoElement {
         },
     )
     .flex_none()
-    .size(px(RING_SIZE))
+    .size(px(size))
 }
 
 #[cfg(test)]
@@ -1727,26 +1663,25 @@ mod tests {
     #[test]
     fn a_message_shows_a_little_above_the_middle_of_the_page_or_at_its_top() {
         let (page_top, room) = (px(56.), px(800.));
-        // 300 tall at 1000 in the column, the line above its date included: its date and its
-        // sheet a little above the middle of the page, 40% of the room left above them, 60%
-        // below.
+        // 300 tall at 1000 in the column, the gap above its sheet included: the sheet a little
+        // above the middle of the page, 40% of the room left above it, 60% below.
         let (top, height) = (px(1000.), px(300.));
         let offset = offset_to_show(page_top, room, top, height);
-        let above = (top + px(LINE_ABOVE) + offset - page_top).as_f32();
+        let above = (top + px(GAP) + offset - page_top).as_f32();
         let below = (room - (top + height + offset - page_top)).as_f32();
         assert!(
             (above / (above + below) - ROOM_ABOVE).abs() < 1e-4,
             "{above} {below}"
         );
         assert!(above < below);
-        // Taller than the page: at its top, the line above it too.
+        // Taller than the page: at its top, the gap above it too.
         let offset = offset_to_show(page_top, room, top, px(1200.));
         assert_eq!(top + offset, page_top);
         // As tall as the page: the same either way.
-        let fits = px(800. + LINE_ABOVE);
+        let fits = px(800. + GAP);
         assert_eq!(
             offset_to_show(page_top, room, top, fits),
-            page_top - top - px(LINE_ABOVE)
+            page_top - top - px(GAP)
         );
     }
 

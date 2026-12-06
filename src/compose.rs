@@ -31,9 +31,7 @@ use gpui::{
 
 use crate::address;
 use crate::debug_log;
-use crate::email_view::{
-    BODY_LINE_HEIGHT, BODY_SIZE, DATELINE_GAP, DATELINE_HEIGHT, SHEET_PADDING, TOP,
-};
+use crate::email_view::{BODY_LINE_HEIGHT, BODY_SIZE, CORNER_SIZE, SHEET_PADDING, TOP};
 use crate::flight;
 use crate::format;
 use crate::input_source;
@@ -423,8 +421,8 @@ impl ComposeView {
         this
     }
 
-    /// What's being written, above its sheet.
-    pub fn heading(&self) -> &'static str {
+    /// What's being written, in its sheet's top right corner (where a message's date is).
+    fn heading(&self) -> &'static str {
         match self.kind {
             ComposeKind::New => "New message",
             ComposeKind::Reply { all: false, .. } => "Reply",
@@ -787,6 +785,16 @@ impl ComposeView {
                     .line_height(px(23.))
                     .child(self.field(field).clone()),
             )
+            .when(field == Field::To, |this| {
+                this.child(
+                    div()
+                        .flex_none()
+                        .text_size(px(CORNER_SIZE))
+                        .line_height(px(23.))
+                        .text_color(theme.secondary_text)
+                        .child(self.heading()),
+                )
+            })
             .into_any_element()
     }
 
@@ -938,20 +946,10 @@ impl Render for ComposeView {
             .font_family(theme::SANS)
             .text_color(theme.text);
         if !self.on_page {
-            // In a thread, which has the line, the heading and the buttons.
+            // In a thread, which has the buttons.
             return view.w_full().child(sheet).into_any_element();
         }
         let layout = Layout::for_window(window);
-        let heading = div()
-            .h(px(DATELINE_HEIGHT))
-            .mb(px(DATELINE_GAP))
-            .px(px(2.))
-            .flex()
-            .items_center()
-            .text_size(px(14.))
-            .line_height(px(DATELINE_HEIGHT))
-            .text_color(theme.secondary_text)
-            .child(self.heading());
         view.relative()
             .size_full()
             .flex()
@@ -974,19 +972,18 @@ impl Render for ComposeView {
                         }),
                     )
                     .child(
-                        div().flex_none().w_full().flex().justify_center().child(
-                            div()
-                                .w(px(layout.sheet_width))
-                                .pt(px(TOP))
-                                .child(heading)
-                                .child(sheet),
-                        ),
+                        div()
+                            .flex_none()
+                            .w_full()
+                            .flex()
+                            .justify_center()
+                            .child(div().w(px(layout.sheet_width)).pt(px(TOP)).child(sheet)),
                     )
                     .child(div().flex_none().h(px(160.))),
             )
             .child(beside_column(
                 layout,
-                TOP + DATELINE_HEIGHT + DATELINE_GAP,
+                TOP,
                 side_buttons(self.language, layout.labels, &theme),
             ))
             .into_any_element()

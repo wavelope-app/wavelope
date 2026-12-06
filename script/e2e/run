@@ -76,6 +76,16 @@ glided() {
 sheet_y() { grep -o "email $1 in its thread at [0-9]*,[0-9]*" "$log" | tail -1 | grep -o '[0-9]*$'; }
 sheet_lower_than() { local y; y=$(sheet_y "$1"); [[ -n "$y" ]] && ((y > $2)) || { echo "    at y=$y"; return 1; }; }
 sheet_higher_than() { local y; y=$(sheet_y "$1"); [[ -n "$y" ]] && ((y < $2)) || { echo "    at y=$y"; return 1; }; }
+# at <what>: where the app last logged it was drawn, "x,y" in the window ("date of email 3").
+at() { grep -o "$1 at [0-9]*,[0-9]*" "$log" | tail -1 | grep -o '[0-9]*,[0-9]*$'; }
+# in_top_right <id>: the message's date is in its sheet's top right corner: above the first line
+# of its text, and far to the right of where that starts.
+in_top_right() {
+  local date text
+  date=$(at "date of email $1") text=$(at "text of email $1")
+  [[ -n "$date" && -n "$text" ]] && ((${date#*,} < ${text#*,} && ${date%,*} > ${text%,*} + 400)) ||
+    { echo "    date at $date, text at $text"; return 1; }
+}
 windows_are() { [[ "$("$helper" count "$app_pid")" == "$1" ]]; } # windows_are <count>
 keyboard_is() { [[ "$("$helper" keyboard | cut -d' ' -f2)" == "$1" ]]; } # keyboard_is en|sk
 
@@ -204,9 +214,10 @@ check "in the database too" wait_for 2 equals "$(seen_of "$recruiter")" 1
 sleep 0.3
 shot 02-new-sender
 
-step "When it came is above the sheet, as how long ago; a click shows the date in full"
+step "When it came is in the sheet's top right corner, as how long ago; a click shows it in full"
 check "its date is on screen" wait_for 3 log_has "date of email $recruiter at "
-position=$(grep -o "date of email $recruiter at [0-9]*,[0-9]*" "$log" | tail -1 | grep -o '[0-9]*,[0-9]*$')
+check "in the sheet's top right corner, above its text" in_top_right "$recruiter"
+position=$(at "date of email $recruiter")
 click "${position%,*}" "${position#*,}"
 check "a click shows dates in full" wait_for 3 log_has "showed dates in full"
 check "which is remembered" equals "$(sql "select value from settings where key = 'full_dates'")" 1

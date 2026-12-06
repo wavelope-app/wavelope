@@ -26,18 +26,16 @@ What it's for:
   beside its date a green ring fills up, "Marking as read", then it says "Seen". Going on
   sooner leaves it unread.
 - **Threads.** A reply goes into the thread of the message it answers. A message in a thread shows
-  with the others, oldest first, every one in full on a sheet of its own, joined by a line down the
-  middle from sheet to sheet, with a dot on it at each one's date, the date on its right; the dot
-  sits nearer the sheet it's for than the one before. The thread's subject (its first message's) is
-  a heading in the middle of the page above them all, and the sheets don't repeat it. A message on
-  its own looks the same: its subject above it, and a dot at its date starting a short line down to
-  its sheet. The current one (what the keys do is done to it) is as big as a message on its own,
-  lifted, as a list's selected one; the others are a touch smaller. `j` and `k` go from message to
-  message, the next one growing as the one before shrinks back while the page glides up or down
-  until it's a little above the middle of the page (or at its top, if it's taller than the page),
-  `g` and `G` to the first and the last; a click on a sheet picks it. A message opened further down
-  a thread is a little above the middle of the page too. A list shows how many messages a thread
-  has, on a little stack.
+  with the others, oldest first, every one in full on a sheet of its own, one under the other. The
+  thread's subject (its first message's) is a heading in the middle of the page above them all, and
+  the sheets don't repeat it. A message on its own looks the same: its subject above its sheet. The
+  current one (what the keys do is done to it) is as big as a message on its own, lifted, as a
+  list's selected one; the others are a touch smaller. `j` and `k` go from message to message, the
+  next one growing as the one before shrinks back while the page glides up or down until it's a
+  little above the middle of the page (or at its top, if it's taller than the page), `g` and `G` to
+  the first and the last; a click on a sheet picks it. A message opened further down a thread is a
+  little above the middle of the page too. A list shows how many messages a thread has, on a little
+  stack.
 - **One-key shortcuts.** Plain letters when no text field has the keyboard; the same with `⌘`
   inside one (`⌘A` archives, except in a text field, where it selects all).
 - **Languages.** Spellchecking in English and Slovak (Hunspell dictionaries, as in Self), a
@@ -47,11 +45,11 @@ What it's for:
   as in Self: again, the one before; Tab and ⇧Tab in its menu, the next and the one before;
   1–9 picks a suggestion, `L` learns the word, `I` ignores it, each going on to the next.
 - **Writing in place.** A new message (`n`, `⌘N` anywhere), a forward or a draft is a page of its
-  own, a sheet like a message's with its buttons beside it. A reply is written at the bottom of the
-  thread it answers, joined to it by the thread's line (in a message's own window too). Escape or
-  `⌘W` closes it and keeps the draft; a reply only opened, with nothing written, isn't kept. Sent, a
-  new message goes on to Sent, where it's selected (powering through, back to the message); a reply
-  stays in its thread, the current message.
+  own, a sheet like a message's with its buttons beside it, and what it is in its top right corner.
+  A reply is written on a sheet at the bottom of the thread it answers (in a message's own window
+  too). Escape or `⌘W` closes it and keeps the draft; a reply only opened, with nothing written,
+  isn't kept. Sent, a new message goes on to Sent, where it's selected (powering through, back to
+  the message); a reply stays in its thread, the current message.
 - **Messages in windows of their own**, from anywhere: `o`, or ⌘-click a row.
 - **Attachments on demand.** Their names and sizes are always shown; they download when opened.
 - **Search** ranks with SQLite FTS5's BM25 (subject weighing most), ignoring diacritics. The ×
@@ -82,8 +80,8 @@ What it's for:
   tab (Drafts and Trash too). Only the inbox counts what's new.
 - **The ⋮ menu by keyboard.** `0` opens it; `j`/`k`, `h`/`l` (group by group), `g`/`G` and
   Return work in it as in a list.
-- **When, in words.** Above a message's sheet: "3 hours ago". A click shows the date in full
-  instead, for every message, until clicked again.
+- **When, in words.** In a message's sheet, its top right corner: "3 hours ago". A click shows the
+  date in full instead, for every message, until clicked again.
 
 ## Status
 
@@ -175,7 +173,7 @@ apart from the field's own `⌘A`, `⌘C` and `⌘Z` (select all, copy, undo typ
 | `root/more_menu.rs` | the ⋮ menu and its keys |
 | `tab_pill.rs` | the open tab's pill sliding over to the next one |
 | `mail_list.rs` | the list of messages, with the inbox's sections and the archive's dates, paged |
-| `email_view.rs` | a message on its sheet: when it came above it (and marking it read), sender card, body, blocked remote content, attachments, the buttons beside it; its thread, every message in full, the current one lifted |
+| `email_view.rs` | a message on its sheet: when it came in its corner (and marking it read), sender card, body, blocked remote content, attachments, the buttons beside it; its thread, every message in full, the current one lifted |
 | `lift.rs` | a sheet rising and settling back: a list's selected message, a thread's current one |
 | `layout.rs` | the column lists and messages share, the buttons beside it, and positions logged for the e2e test |
 | `flight.rs` | the envelope flying to a tab, and the tab gulping it (and backwards, for undo) |
@@ -216,7 +214,7 @@ script/vm/e2e     # the app end to end, with a screen recording, in a macOS VM (
 `script/e2e/run` launches `Waterway.app` on a throwaway database with the sample mail and drives it
 with real keyboard and mouse events: it moves through the inbox (from section to section, to the
 last and the first), copies a new sender's address, sees a message marked read after 3 seconds,
-switches the message's date between "ago" and in full, selects a word of a message by
+finds its date in its sheet's top right corner and switches it between "ago" and in full, selects a word of a message by
 double-clicking it and copies it, approves the sender and undoes it, moves the message to spam (the
 envelope flying to the Spam tab), goes from tab to tab with Tab, powers through the new mail from
 the button beside the inbox (a message in its thread, moving through it with j, k, g and G, marking
