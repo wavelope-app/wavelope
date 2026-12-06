@@ -83,10 +83,12 @@ User interface mock and basic interactions, like writing an email, inbox, sent s
 
 ## Phase 2.5
 
+- Make the default size of the app when opened (like in the preview) a bit wider and taller.
 - Search input, when there is text inside, should have an "x" in the right corner to clear the search.
 - When action is taken on the last item in "Power through" go back to Inbox.
 - Write email and reply should be part of the UI, not a new window. Reply should happen on the bottom of the thread. Write email (without reply) should be it's own blank screen with just the email.
 - Make the content wider everywhere.
+- Smaller gap between email list items, as well as the emails in a thread view.
 
 ## Phase 3
 
