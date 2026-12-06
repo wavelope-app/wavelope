@@ -694,15 +694,17 @@ impl MailList {
 
 /// Who a message in a list is from, beside its subject: the sender's address; or, sent, whom
 /// it's to: `To Jana · jana@example.sk and 2 more` (the dot faint, the address in the monospaced
-/// font). At most 300 wide (`scale` times), cut short with an ellipsis.
+/// font). At most `WHO_WIDTH` wide (`scale` times), the address cut short with an ellipsis
+/// first (a name, only past `WHO_NAME_WIDTH`).
 fn render_who(email: &EmailSummary, theme: &Theme, scale: f32) -> gpui::Div {
     let z = |value: f32| px(value * scale);
     let part = |text: String| div().flex_shrink(1.).min_w_0().truncate().child(text);
     let fixed = |text: String| div().flex_none().child(text);
+    let name = |text: String| fixed(text).max_w(z(WHO_NAME_WIDTH)).truncate();
     let address = |text: String| part(text).font_family(theme::MONO);
     let who = div()
         .flex_shrink_0()
-        .max_w(z(300.))
+        .max_w(z(WHO_WIDTH))
         .min_w_0()
         .overflow_hidden()
         .flex()
@@ -715,10 +717,10 @@ fn render_who(email: &EmailSummary, theme: &Theme, scale: f32) -> gpui::Div {
     let Some((first, rest)) = recipients.split_first() else {
         return who.child(fixed("No recipients".into()));
     };
-    let name = first.name.trim();
+    let name_text = first.name.trim();
     who.child(fixed("To".into()))
-        .when(!name.is_empty(), |this| {
-            this.child(part(name.to_string()))
+        .when(!name_text.is_empty(), |this| {
+            this.child(name(name_text.to_string()))
                 .child(ui::name_dot(theme))
         })
         .child(address(first.email.clone()))
@@ -726,6 +728,11 @@ fn render_who(email: &EmailSummary, theme: &Theme, scale: f32) -> gpui::Div {
             this.child(fixed(format!("and {} more", rest.len())))
         })
 }
+
+/// Who a message in a list is from (or to), beside its subject: at most this wide, a name in it
+/// at most `WHO_NAME_WIDTH`.
+const WHO_WIDTH: f32 = 380.;
+const WHO_NAME_WIDTH: f32 = 170.;
 
 /// How much bigger a sheet is, lifted as high as `lift` (0 to 1).
 fn lift_scale(lift: f32) -> f32 {
