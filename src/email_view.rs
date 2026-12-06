@@ -70,7 +70,7 @@ const AVATAR_SIZE: f32 = 38.;
 /// A thread: the room between one message's sheet and the next one's date; the line joining
 /// them, near the sheets' left edge (it needn't line up with anything on them); the dot on it at
 /// each date.
-const THREAD_GAP: f32 = 26.;
+const THREAD_GAP: f32 = 12.;
 const LINE_X: f32 = 22.;
 const DOT_SIZE: f32 = 9.;
 /// The text of a message.

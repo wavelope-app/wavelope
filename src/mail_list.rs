@@ -80,7 +80,7 @@ const LINE_GAP: f32 = 2.;
 /// one sheet and the next.
 const SHEET_PADDING_X: f32 = 28.;
 const SHEET_PADDING_Y: f32 = 16.;
-const SHEET_GAP: f32 = 14.;
+const SHEET_GAP: f32 = 8.;
 /// The selected message's sheet, lifted: this much bigger, all of it, about its middle.
 const LIFTED_SCALE: f32 = 1.03;
 /// How long a sheet takes to rise, or to settle back.

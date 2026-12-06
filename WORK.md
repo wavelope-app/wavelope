@@ -11,7 +11,6 @@ Newest first within each section. See TASK.md for the brief.
 - [ ] Powering through: an action on the last message goes back to the inbox.
 - [ ] Writing in the main window: a new message on a page of its own, a reply at the bottom
       of its thread.
-- [ ] Smaller gaps between a list's sheets, and between a thread's messages.
 
 ### Phase 3: HTML email (from the code review)
 
@@ -103,6 +102,8 @@ On the branch `phase-2.5`, a commit for each feature.
   (was 680). The settings are in the same column (they were 680 wide). A message's own window
   is 1000 × 820 (was 860 × 780), a sheet of 852 beside the buttons' keys; the compose window
   as wide as the column.
+- Smaller gaps: 8 between a list's sheets (was 14), and 12 between a thread's sheet and the
+  next message's date (was 26).
 
 ### 2026-12-06: The toolbar owns its drag
 
