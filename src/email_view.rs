@@ -241,7 +241,6 @@ pub struct EmailView {
 struct Texts {
     address: Entity<TextField>,
     reply_to: Entity<TextField>,
-    recipients: Entity<TextField>,
     body: Entity<TextField>,
 }
 
@@ -251,7 +250,6 @@ impl Texts {
         Self {
             address: field(),
             reply_to: field(),
-            recipients: field(),
             body: field(),
         }
     }
@@ -265,7 +263,6 @@ impl Texts {
         };
         plain(&self.address, email.from.email.clone(), cx);
         plain(&self.reply_to, reply_to_line(email).unwrap_or_default(), cx);
-        plain(&self.recipients, recipients_line(email), cx);
         let body = BodyText::of(&email.body);
         self.body.update(cx, |field, cx| {
             field.set_read_only_text(&body.text, body.muted, body.barred, cx)
@@ -289,14 +286,6 @@ fn reply_to_line(email: &Email) -> Option<String> {
         .map(|reply_to| reply_to.display())
         .collect::<Vec<_>>();
     (!reply_to.is_empty()).then(|| format!("Reply to {} (not the sender)", reply_to.join(", ")))
-}
-
-fn recipients_line(email: &Email) -> String {
-    let mut line = format!("To {}", or_none(&email.to));
-    if !email.cc.trim().is_empty() {
-        line.push_str(&format!(" · Cc {}", email.cc.trim()));
-    }
-    line
 }
 
 /// A message's text as its field shows it: quoted lines (`>`) and the signature (from "-- ")
@@ -927,8 +916,8 @@ impl EmailView {
     }
 
     /// The top of a sheet: who it's from, compactly: the name, the whole address and the badges
-    /// on one line, when it came in the corner on their right; where a reply would go if not
-    /// there, then the recipients. (The subject is the page's heading.)
+    /// on one line, when it came in the corner on their right; and where a reply would go if
+    /// not there. (The subject is the page's heading; who else it went to isn't shown.)
     fn render_header(&self, index: usize, scale: f32, theme: &Theme, cx: &App) -> AnyElement {
         let z = move |value: f32| px(value * scale);
         let message = &self.messages[index];
@@ -1018,13 +1007,6 @@ impl EmailView {
                         .child(message.texts.reply_to.clone()),
                 )
             })
-            .child(
-                div()
-                    .text_size(z(13.))
-                    .line_height(z(19.))
-                    .text_color(theme.secondary_text)
-                    .child(message.texts.recipients.clone()),
-            )
             .into_any_element()
     }
 
@@ -1457,14 +1439,6 @@ fn sender_of(store: &Store, email: &Email) -> Option<Sender> {
         eprintln!("failed to load the sender: {error:#}");
         None
     })
-}
-
-fn or_none(text: &str) -> String {
-    if text.trim().is_empty() {
-        "(nobody)".into()
-    } else {
-        text.to_string()
-    }
 }
 
 impl Focusable for EmailView {
