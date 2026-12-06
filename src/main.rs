@@ -5,6 +5,7 @@ mod address;
 mod attachments;
 mod color;
 mod compose;
+mod confirm;
 mod email_view;
 mod email_window;
 mod flight;
@@ -118,6 +119,7 @@ fn main() {
             text_field::bind_keys(cx);
             mail_list::bind_keys(cx);
             compose::bind_keys(cx);
+            confirm::bind_keys(cx);
             keys::bind_keys(cx);
             cx.on_action(|_: &Quit, cx| cx.quit());
             // ⌘W in the main window (other windows close themselves).

@@ -923,7 +923,7 @@ fn mailbox_rows(
 ) -> Vec<Row> {
     if emails.is_empty() {
         let detail = match mailbox {
-            Mailbox::News => "Press N on a message to send its sender's mail here.",
+            Mailbox::News => "Press ⇧N on a message to send its sender's mail here.",
             Mailbox::Junk => "No spam. S on a message moves it here.",
             Mailbox::Trash => "D on a message, or ⇧⌘⌫ on a draft, moves it here.",
             Mailbox::Drafts => "Messages you start writing are kept here until you send them.",

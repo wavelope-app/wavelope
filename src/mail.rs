@@ -5,6 +5,7 @@
 use anyhow::{Context as _, Result};
 use gpui::{App, AppContext, ClipboardItem, Context, Entity, EventEmitter, Global};
 
+use crate::address::Address;
 use crate::debug_log;
 use crate::store::{EmailState, Mailbox, Store};
 
@@ -101,6 +102,18 @@ pub fn draft_changed(cx: &mut App) {
         mail.clone()
             .update(cx, |_, cx| cx.emit(MailEvent::DraftChanged));
     }
+}
+
+/// Who `ToggleNews` on message `id` would move to News (their mail goes there from now on: it
+/// asks first), or `None` if it wouldn't: they're in News already (it takes them out), or it's
+/// your own mail, or it's gone.
+pub fn moving_to_news(store: &Store, id: i64) -> Option<Address> {
+    let email = store.email(id).ok().flatten()?;
+    if email.is_outgoing() {
+        return None;
+    }
+    let sender = store.sender(&email.from.email).ok().flatten()?;
+    (!sender.news).then_some(email.from)
 }
 
 /// Puts the address of message `id`'s sender on the clipboard. Returns it.
@@ -473,6 +486,31 @@ mod tests {
         );
         revert(&store, &done).unwrap();
         assert!(!store.summary(id).unwrap().unwrap().sender_approved);
+    }
+
+    #[test]
+    fn moving_a_sender_to_news_asks_first_taking_them_out_doesnt() {
+        let store = Store::open_in_memory().unwrap();
+        sample::seed(&store).unwrap();
+        let id = |subject: &str| {
+            store
+                .search(subject, 10)
+                .unwrap()
+                .into_iter()
+                .find(|email| email.subject == subject)
+                .unwrap()
+                .id
+        };
+        let q4 = id("Q4 numbers");
+        let sarah = moving_to_news(&store, q4).unwrap();
+        assert_eq!(sarah.email, "sarah@millerlabs.io");
+        apply(&store, MailAction::ToggleNews, q4).unwrap().unwrap();
+        // In News now: taking her out again doesn't ask.
+        assert!(moving_to_news(&store, q4).is_none());
+        // Your own mail has no sender to move; nor has a message that's gone.
+        let sent = store.emails(Mailbox::Sent, 1).unwrap()[0].id;
+        assert!(moving_to_news(&store, sent).is_none());
+        assert!(moving_to_news(&store, i64::MAX).is_none());
     }
 
     #[test]

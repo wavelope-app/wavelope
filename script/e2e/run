@@ -532,8 +532,8 @@ shot 08e-new-message-sent
 
 step "Discarding a message being written moves its draft to the Trash"
 log_mark
-key $KEY_N cmd
-check "⌘N starts a new message" wait_for 3 log_since "opened compose (New)"
+key $KEY_N
+check "n starts a new message" wait_for 3 log_since "opened compose (New)"
 sleep 0.5
 type_text "nobody@example.com"
 key $KEY_TAB
@@ -675,6 +675,44 @@ key $KEY_D
 check "d in the Trash puts it back" wait_for 3 log_since "restored email $deleted to inbox"
 check "flying to the Inbox tab" wait_for 3 log_since "flew email $deleted to inbox"
 check "it's in the inbox again" equals "$(mailbox_of "$deleted")" inbox
+
+step "⇧N moves a sender's mail to News from now on, after asking"
+log_mark
+key $KEY_1
+check "1 shows the inbox" wait_for 3 log_since "showed tab inbox"
+sleep 0.3
+forge=$(selected)
+forge_address=$(sql "select from_address from emails where id = $forge")
+key $KEY_N shift
+check "⇧N asks first" wait_for 3 log_since "asked about moving sender $forge_address to news"
+sleep 0.4
+shot 12b-news-question
+key $KEY_A
+sleep 0.3
+check "the question keeps the keys: a doesn't archive under it" \
+  bash -c "! (tail -n +$log_start '$log' | grep -q 'archived email')"
+key $KEY_ESCAPE
+check "Escape: no" wait_for 3 log_since "cancelled moving sender $forge_address to news"
+check "the sender isn't in News" \
+  equals "$(sql "select news from senders where address = '$forge_address'")" 0
+check "nor is the message" equals "$(mailbox_of "$forge")" inbox
+log_mark
+key $KEY_N shift
+check "⇧N asks again" wait_for 3 log_since "asked about moving sender $forge_address to news"
+key $KEY_RETURN
+check "Return: yes" wait_for 3 log_since "moved sender $forge_address to news"
+check "the sender's mail goes to News now" \
+  equals "$(sql "select news from senders where address = '$forge_address'")" 1
+check "and the message is there" equals "$(mailbox_of "$forge")" news
+check "flying to the News tab" wait_for 3 log_since "flew email $forge to news"
+check "nothing of theirs left in the inbox" \
+  equals "$(sql "select count(*) from emails where from_address = '$forge_address' and mailbox = 'inbox'")" 0
+log_mark
+key $KEY_Z cmd
+check "⌘Z takes it back" wait_for 3 log_since "undid"
+check "the sender out of News" \
+  equals "$(sql "select news from senders where address = '$forge_address'")" 0
+check "and the message in the inbox again" equals "$(mailbox_of "$forge")" inbox
 
 step "The archive: under date headings, a page at a time as it scrolls; l and h by date"
 log_mark

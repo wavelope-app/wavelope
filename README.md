@@ -45,18 +45,20 @@ What it's for:
   While writing, `⌘S` goes to the misspelled word behind the cursor and opens its suggestions,
   as in Self: again, the one before; Tab and ⇧Tab in its menu, the next and the one before;
   1–9 picks a suggestion, `L` learns the word, `I` ignores it, each going on to the next.
-- **Writing in place.** A new message (`⌘N`), a forward or a draft is a page of its own, a sheet
-  like a message's with its buttons beside it. A reply is written at the bottom of the thread
-  it answers, joined to it by the thread's line (in a message's own window too). Escape or `⌘W`
-  closes it and keeps the draft; a reply only opened, with nothing written, isn't kept. Sent, a
-  new message goes on to Sent, where it's selected (powering through, back to the message); a
-  reply stays in its thread, the current message.
+- **Writing in place.** A new message (`n`, `⌘N` anywhere), a forward or a draft is a page of its
+  own, a sheet like a message's with its buttons beside it. A reply is written at the bottom of the
+  thread it answers, joined to it by the thread's line (in a message's own window too). Escape or
+  `⌘W` closes it and keeps the draft; a reply only opened, with nothing written, isn't kept. Sent, a
+  new message goes on to Sent, where it's selected (powering through, back to the message); a reply
+  stays in its thread, the current message.
 - **Messages in windows of their own**, from anywhere: `o`, or ⌘-click a row.
 - **Attachments on demand.** Their names and sizes are always shown; they download when opened.
 - **Search** ranks with SQLite FTS5's BM25 (subject weighing most), ignoring diacritics. The ×
   in the field's corner empties it.
-- **News.** Newsletters go to their own tab (`n` moves a sender's mail there). At inbox zero, the
-  latest news shows on the inbox.
+- **News.** Newsletters go to their own tab: `⇧N` moves a sender's mail there, from now on, once
+  you've said yes to a question over the page (Return; Escape doesn't). `⇧N` on mail in News
+  puts the sender back in the inbox, without asking. At inbox zero, the latest news shows on the
+  inbox.
 - **Trash.** `d` (or `⌫`) moves a message to the Trash; there, `d` puts it back where it was.
   A discarded draft goes there too. Drafts and Trash live in the ⋮ menu, out of the tabs.
 - **Mail that goes somewhere shows it.** Archiving (or spam, trash, news) folds the message
@@ -134,7 +136,7 @@ page (Sarah's roadmap for 2027, a question about it and her answer).
 | `m` | Mark read or unread |
 | `s` / `⌘S` | Spam; in Spam, not spam |
 | `y` / `⌘Y` | Approve the sender (their remote content loads from then on) |
-| `n` | The sender's mail to News, or back to the inbox |
+| `⇧N` | The sender's mail to News (it asks first: Return, Escape), or back to the inbox |
 | `d` / `⌘D`, `⌫` / `⌘⌫` | Delete (to the Trash); in Trash, put back where it was |
 | `c` / `⌘C` | Copy the sender's address (`⌘C` copies selected text instead, when there is some) |
 | `o` / `⌘O` | Open in a new window (also ⌘-click) |
@@ -149,7 +151,7 @@ page (Sarah's roadmap for 2027, a question about it and her answer).
 | `1`…`7` / `⌘1`…`⌘7` | Inbox, Sent, News, Archive, Spam, Drafts, Trash (the number row by position, so on Slovak too) |
 | `Tab` / `⇧Tab` | The next, previous tab, Drafts and Trash included, around |
 | `0` / `⌘0` | The ⋮ menu; in it `j`/`k`, `h`/`l`, `g`/`G`, Return, Escape |
-| `/` / `⌘F`, `⌘N`, `⌘,`, `⌘/` | Search, new message, settings, these shortcuts |
+| `/` / `⌘F`, `n` / `⌘N`, `⌘,`, `⌘/` | Search, new message, settings, these shortcuts |
 | `⌘Return`, `⌘L`, `⇧⌘⌫`, Escape | In a message being written: send, switch language, discard, close (the draft kept) |
 | `⌘S` | In a message being written: the misspelled word behind the cursor, then the one before it; then 1–9 picks a suggestion, `L` learns the word and `I` ignores it, each going on the same way |
 
@@ -178,6 +180,7 @@ apart from the field's own `⌘A`, `⌘C` and `⌘Z` (select all, copy, undo typ
 | `settings_page.rs` | identity, signatures, language rules |
 | `help.rs` | the keyboard shortcuts panel |
 | `keys.rs` | the mail actions and their key bindings (`on_mail_actions` hooks them up in a window) |
+| `confirm.rs` | a question over the page before something that lasts (moving a sender to News), Return or Escape |
 | `languages.rs` | language rules: address, domain, top-level domain |
 | `address.rs`, `format.rs`, `attachments.rs` | addresses, dates/sizes/quoting, downloading attachments |
 | `text_field.rs`, `spelling.rs`, `input_source.rs`, `markdown.rs`, `color.rs`, `window_state.rs` | from Self (`TextField::read_only` is new: a message's selectable text) |

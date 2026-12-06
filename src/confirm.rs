@@ -1,0 +1,200 @@
+//! A question before doing something that lasts: moving a sender to News files their mail there
+//! from now on (`⇧N`). Over the page, a sheet with the question and its two answers, each led by
+//! its key: Return does it, Escape doesn't (nor does a click beside the sheet, or the keyboard
+//! going elsewhere: another tab, ⌘N). While it's open it has the keyboard, in the `Modal` key
+//! context, where the mail shortcuts don't work (`keys::bind_keys`).
+
+use gpui::{
+    App, AppContext, ClickEvent, Context, Entity, EventEmitter, FocusHandle, KeyBinding,
+    MouseButton, SharedString, Subscription, Window, actions, black, deferred, div, prelude::*, px,
+};
+
+use crate::address::Address;
+use crate::theme::{self, theme};
+use crate::ui;
+
+actions!(confirm, [Yes, No]);
+
+pub fn bind_keys(cx: &mut App) {
+    cx.bind_keys([
+        KeyBinding::new("enter", Yes, Some("Modal")),
+        KeyBinding::new("escape", No, Some("Modal")),
+    ]);
+}
+
+/// The question's sheet, and the room around it.
+const WIDTH: f32 = 500.;
+const PADDING: f32 = 32.;
+
+/// The answer: yes, or no (Escape, a click beside it, or the keyboard gone elsewhere).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Answer {
+    Yes,
+    No,
+}
+
+pub struct Question {
+    title: SharedString,
+    detail: SharedString,
+    /// What the yes button says (the no button says "Cancel").
+    yes: &'static str,
+    focus_handle: FocusHandle,
+    answered: bool,
+    _blur: Subscription,
+}
+
+impl EventEmitter<Answer> for Question {}
+
+impl Question {
+    fn new(
+        title: String,
+        detail: String,
+        yes: &'static str,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Self {
+        let focus_handle = cx.focus_handle();
+        // The keyboard gone elsewhere (another tab, a new message): no.
+        let blur = cx.on_blur(&focus_handle, window, |this, _, cx| {
+            this.answer(Answer::No, cx)
+        });
+        Self {
+            title: title.into(),
+            detail: detail.into(),
+            yes,
+            focus_handle,
+            answered: false,
+            _blur: blur,
+        }
+    }
+
+    /// Answers it, once.
+    fn answer(&mut self, answer: Answer, cx: &mut Context<Self>) {
+        if !self.answered {
+            self.answered = true;
+            cx.emit(answer);
+        }
+    }
+}
+
+impl Render for Question {
+    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let theme = theme(cx).clone();
+        let button = |id: &'static str, label: &'static str, key: &'static str| {
+            ui::side_button(id, label, key, true, &theme)
+        };
+        div()
+            .id("question")
+            .key_context("Modal")
+            .track_focus(&self.focus_handle)
+            .on_action(cx.listener(|this, _: &Yes, _, cx| this.answer(Answer::Yes, cx)))
+            .on_action(cx.listener(|this, _: &No, _, cx| this.answer(Answer::No, cx)))
+            .absolute()
+            .top_0()
+            .left_0()
+            .size_full()
+            // Nothing under it takes the mouse; a click beside the sheet is a no.
+            .occlude()
+            .on_mouse_down(
+                MouseButton::Left,
+                cx.listener(|this, _, _, cx| this.answer(Answer::No, cx)),
+            )
+            .bg(black().opacity(0.2))
+            .flex()
+            .items_center()
+            .justify_center()
+            .pb(px(80.))
+            .font_family(theme::SANS)
+            .text_color(theme.text)
+            .child(
+                div()
+                    .id("question-sheet")
+                    .w(px(WIDTH))
+                    .p(px(PADDING))
+                    .bg(theme.sheet)
+                    .shadow(theme::sheet_shadow(&theme))
+                    .flex()
+                    .flex_col()
+                    .gap(px(10.))
+                    // A click on the sheet stays there (and keeps the keyboard here).
+                    .on_mouse_down(MouseButton::Left, |_, window, cx| {
+                        window.prevent_default();
+                        cx.stop_propagation();
+                    })
+                    .child(
+                        div()
+                            .text_size(px(24.))
+                            .line_height(px(32.))
+                            .font_weight(gpui::FontWeight::BOLD)
+                            .child(self.title.clone()),
+                    )
+                    .child(
+                        div()
+                            .text_size(px(16.))
+                            .line_height(px(24.))
+                            .text_color(theme.secondary_text)
+                            .child(self.detail.clone()),
+                    )
+                    .child(
+                        div()
+                            .mt(px(14.))
+                            .w(px(240.))
+                            .flex()
+                            .flex_col()
+                            .gap(px(2.))
+                            .child(button("yes", self.yes, "↩").on_click(cx.listener(
+                                |this, _: &ClickEvent, _, cx| this.answer(Answer::Yes, cx),
+                            )))
+                            .child(button("no", "Cancel", "Esc").on_click(cx.listener(
+                                |this, _: &ClickEvent, _, cx| this.answer(Answer::No, cx),
+                            ))),
+                    ),
+            )
+    }
+}
+
+/// A question open over a page, and what's done with its answer.
+pub struct Asking {
+    question: Entity<Question>,
+    _subscription: Subscription,
+}
+
+impl Asking {
+    /// Asks whether mail from `sender` goes to News from now on, with the keyboard. `answered`
+    /// gets the answer, and whether the question still had the keyboard (to give it back to the
+    /// page: no if something else took it).
+    pub fn news<T: 'static>(
+        sender: &Address,
+        window: &mut Window,
+        cx: &mut Context<T>,
+        answered: impl Fn(&mut T, Answer, bool, &mut Window, &mut Context<T>) + 'static,
+    ) -> Self {
+        let name = sender.short().to_string();
+        let title = format!("Move {name} to News?");
+        let detail = format!(
+            "Mail from {} will arrive in News from now on, not in the inbox. What's in the \
+             inbox from them moves there now.",
+            sender.email
+        );
+        let question = cx.new(|cx| Question::new(title, detail, "Move to News", window, cx));
+        let focus_handle = question.read(cx).focus_handle.clone();
+        window.focus(&focus_handle, cx);
+        let subscription = cx.subscribe_in(
+            &question,
+            window,
+            move |this, question, answer: &Answer, window, cx| {
+                let had_keyboard = question.read(cx).focus_handle.is_focused(window);
+                answered(this, *answer, had_keyboard, window, cx);
+            },
+        );
+        Self {
+            question,
+            _subscription: subscription,
+        }
+    }
+
+    /// Over the page (its parent is `relative`), above a list's lifted sheet and the toast.
+    pub fn render(&self) -> impl IntoElement + use<> {
+        deferred(self.question.clone()).priority(2)
+    }
+}

@@ -10,11 +10,13 @@ use gpui::{
 };
 
 use crate::compose::ComposeKind;
+use crate::confirm::{Answer, Asking};
 use crate::debug_log;
 use crate::email_view::EmailView;
 use crate::keys::*;
 use crate::mail::{self, MailAction, MailEvent};
 use crate::root;
+use crate::store::Store;
 use crate::text_field;
 use crate::theme::{self, theme};
 use crate::ui;
@@ -53,6 +55,8 @@ pub struct EmailWindow {
     view: Option<Entity<EmailView>>,
     subject: SharedString,
     title_bar: ui::TitleBar,
+    /// A question over the page (moving a sender to News), with the keyboard.
+    asking: Option<Asking>,
     _subscriptions: Vec<Subscription>,
 }
 
@@ -84,6 +88,7 @@ impl EmailWindow {
             view,
             subject: subject.into(),
             title_bar: ui::TitleBar::default(),
+            asking: None,
             _subscriptions: subscriptions,
         }
     }
@@ -95,8 +100,44 @@ impl EmailWindow {
             .map_or(self.id, |view| view.read(cx).id())
     }
 
+    /// Does `action` to the current message (moving its sender to News, once asked, as in the
+    /// main window).
     fn act(&mut self, action: MailAction, window: &mut Window, cx: &mut Context<Self>) {
         let id = self.current(cx);
+        if action == MailAction::ToggleNews
+            && let Some(sender) = mail::moving_to_news(cx.global::<Store>(), id)
+        {
+            debug_log(format_args!(
+                "asked about moving sender {} to news",
+                sender.email
+            ));
+            let address = sender.email.clone();
+            let asking = Asking::news(
+                &sender,
+                window,
+                cx,
+                move |this, answer, had_keyboard, window, cx| {
+                    this.asking = None;
+                    if had_keyboard && let Some(view) = &this.view {
+                        window.focus(&view.focus_handle(cx), cx);
+                    }
+                    match answer {
+                        Answer::Yes => this.act_on(MailAction::ToggleNews, id, window, cx),
+                        Answer::No => {
+                            debug_log(format_args!("cancelled moving sender {address} to news"))
+                        }
+                    }
+                    cx.notify();
+                },
+            );
+            self.asking = Some(asking);
+            cx.notify();
+            return;
+        }
+        self.act_on(action, id, window, cx);
+    }
+
+    fn act_on(&mut self, action: MailAction, id: i64, window: &mut Window, cx: &mut Context<Self>) {
         match mail::mail(cx).update(cx, |mail, cx| mail.perform(action, id, cx)) {
             Ok(Some(done)) if done.moved() => self.close(&CloseWindow, window, cx),
             Ok(_) => {}
@@ -194,13 +235,15 @@ impl Render for EmailWindow {
             )
             .child(
                 div()
+                    .relative()
                     .flex_1()
                     .min_h_0()
                     .mx(px(ui::PAGE_INSET))
                     .rounded_t(px(ui::PAGE_RADIUS))
                     .overflow_hidden()
                     .bg(theme.background)
-                    .child(content),
+                    .child(content)
+                    .children(self.asking.as_ref().map(Asking::render)),
             )
     }
 }

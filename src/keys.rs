@@ -12,8 +12,11 @@
 //! Deleting (to the trash) is `d` (⌘D in a text field), and ⌫ or ⌘⌫ outside one (a text field
 //! keeps its own: ⌘⌫ deletes to the start of the line there).
 //!
+//! `n` writes a new message (⌘N anywhere); `⇧N` moves the sender's mail to News, after asking.
+//!
 //! While a message is being written (in its `Compose` context), none of them act on the message
-//! open: ⌘S there isn't spam, ⌘Z undoes typing, Escape closes what's being written.
+//! open: ⌘S there isn't spam, ⌘Z undoes typing, Escape closes what's being written. Nor while a
+//! question is open over the page (`Modal`: `confirm.rs`), which has its own Return and Escape.
 
 use gpui::{Action, App, Context, InteractiveElement, KeyBinding, Keystroke, Window, actions};
 
@@ -99,11 +102,11 @@ pub fn on_mail_actions<E: InteractiveElement, T: 'static>(
 
 pub fn bind_keys(cx: &mut App) {
     // A window with mail in it: the main window, and a message open in its own window. Not while
-    // writing a message there.
-    let plain = Some("Mail && !TextField && !Compose");
-    let any = Some("Mail && !Compose");
+    // writing a message there, or while a question is open.
+    let plain = Some("Mail && !TextField && !Compose && !Modal");
+    let any = Some("Mail && !Compose && !Modal");
     let reading = Some("EmailView && !TextField");
-    let tabs = Some("MainWindow && !TextField");
+    let tabs = Some("MainWindow && !TextField && !Modal");
     let menu = Some("MoreMenu");
     cx.bind_keys([
         // ⌘ versions first: the first key bound to an action is the one a menu would show.
@@ -114,7 +117,7 @@ pub fn bind_keys(cx: &mut App) {
         KeyBinding::new("s", ToggleSpam, plain),
         KeyBinding::new("cmd-y", ApproveSender, any),
         KeyBinding::new("y", ApproveSender, plain),
-        KeyBinding::new("n", ToggleNews, plain),
+        KeyBinding::new("shift-n", ToggleNews, plain),
         KeyBinding::new("cmd-d", Delete, any),
         KeyBinding::new("cmd-backspace", Delete, any),
         KeyBinding::new("d", Delete, plain),
@@ -153,6 +156,7 @@ pub fn bind_keys(cx: &mut App) {
         // the field's own binding runs first and this one only if the field let it through.
         KeyBinding::new("escape", text_field::DismissMenu, any),
         KeyBinding::new("cmd-n", NewMessage, None),
+        KeyBinding::new("n", NewMessage, plain),
         KeyBinding::new("cmd-f", Find, Some("MainWindow")),
         KeyBinding::new("/", Find, tabs),
         KeyBinding::new("cmd-,", ShowSettings, None),

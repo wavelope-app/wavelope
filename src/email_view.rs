@@ -901,7 +901,7 @@ impl EmailView {
                 add(group, "approve", "Approve", "Y", Box::new(ApproveSender));
             }
             let news_label = if news { "Not News" } else { "To News" };
-            add(group, "news", news_label, "N", Box::new(ToggleNews));
+            add(group, "news", news_label, "⇧N", Box::new(ToggleNews));
         }
         group += 1;
         if !outgoing {

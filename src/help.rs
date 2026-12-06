@@ -20,7 +20,10 @@ const SECTIONS: &[Section] = &[
             (&["M"], "Mark read, or unread"),
             (&["S", "⌘S"], "Spam; in Spam, not spam"),
             (&["Y", "⌘Y"], "Approve the sender"),
-            (&["N"], "The sender's mail to News, or back to Inbox"),
+            (
+                &["⇧N"],
+                "The sender's mail to News (it asks first), or back to Inbox",
+            ),
             (&["D", "⌘D"], "Delete (to Trash; ⌫ too); in Trash, put back"),
             (&["C", "⌘C"], "Copy the sender's address"),
             (&["O", "⌘O"], "Open in a new window (also ⌘-click)"),
@@ -75,7 +78,7 @@ const SECTIONS: &[Section] = &[
     Section {
         title: "Writing",
         shortcuts: &[
-            (&["⌘N"], "New message"),
+            (&["N", "⌘N"], "New message"),
             (&["⌘Return"], "Send"),
             (&["⌘L"], "Switch the language"),
             (

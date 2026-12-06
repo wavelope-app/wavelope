@@ -29,7 +29,9 @@ use gpui::{
     WindowHandle, canvas, deferred, div, point, prelude::*, px, size, transparent_black,
 };
 
+use crate::address::Address;
 use crate::compose::{ComposeEvent, ComposeKind, ComposeView, Place};
+use crate::confirm::{Answer, Asking};
 use crate::debug_log;
 use crate::email_view::EmailView;
 use crate::email_window;
@@ -191,6 +193,8 @@ pub struct Root {
     /// The ⋮ menu's row picked with the keyboard (or under the mouse), by its place in
     /// `MoreItem::all`.
     more_selection: Option<usize>,
+    /// A question over the page (moving a sender to News), with the keyboard.
+    asking: Option<Asking>,
     /// The compose page's events (`Page::Compose`).
     _compose_subscription: Option<Subscription>,
     _subscriptions: Vec<Subscription>,
@@ -255,6 +259,7 @@ impl Root {
             power_done_focus: cx.focus_handle(),
             more_menu_focus: cx.focus_handle(),
             more_selection: None,
+            asking: None,
             _compose_subscription: None,
             _subscriptions: subscriptions,
         };
@@ -398,11 +403,52 @@ impl Root {
 
     // MARK: Actions on mail
 
+    /// Does `action` to the message the page is about (moving its sender to News, once asked).
     fn act(&mut self, action: MailAction, window: &mut Window, cx: &mut Context<Self>) {
         self.open_menu = None;
         let Some(id) = self.target(cx) else {
             return;
         };
+        if action == MailAction::ToggleNews
+            && let Some(sender) = mail::moving_to_news(cx.global::<Store>(), id)
+        {
+            return self.ask_news(id, sender, window, cx);
+        }
+        self.act_on(action, id, window, cx);
+    }
+
+    /// Moving `sender` to News files their mail there from now on: it asks first, over the page.
+    /// Yes moves them (`act_on`, the message flying to News); no leaves everything as it was.
+    fn ask_news(&mut self, id: i64, sender: Address, window: &mut Window, cx: &mut Context<Self>) {
+        debug_log(format_args!(
+            "asked about moving sender {} to news",
+            sender.email
+        ));
+        let address = sender.email.clone();
+        let asking = Asking::news(
+            &sender,
+            window,
+            cx,
+            move |this, answer, had_keyboard, window, cx| {
+                this.asking = None;
+                if had_keyboard {
+                    this.focus_page(window, cx);
+                }
+                match answer {
+                    Answer::Yes => this.act_on(MailAction::ToggleNews, id, window, cx),
+                    Answer::No => {
+                        debug_log(format_args!("cancelled moving sender {address} to news"))
+                    }
+                }
+                cx.notify();
+            },
+        );
+        self.asking = Some(asking);
+        cx.notify();
+    }
+
+    /// Does `action` to message `id`: says so, flies it where it went, and goes on.
+    fn act_on(&mut self, action: MailAction, id: i64, window: &mut Window, cx: &mut Context<Self>) {
         // Powering through, M marks read and goes on: the message may be read already, after
         // a while open, and shouldn't turn unread.
         let action = if self.power.is_some() && action == MailAction::ToggleRead {
@@ -1041,6 +1087,10 @@ impl Root {
     /// A key no binding took: on a layout like Slovak, the number row types letters (+ ľ š …),
     /// so `1`…`7` and `⌘1`…`⌘7` are read here by position. Plain digits type in a text field.
     fn number_row(&mut self, event: &KeyDownEvent, window: &mut Window, cx: &mut Context<Self>) {
+        // A question over the page keeps the keys.
+        if self.asking.is_some() {
+            return;
+        }
         let in_text_field = window
             .context_stack()
             .iter()
@@ -1815,7 +1865,8 @@ impl Render for Root {
                     .children(
                         self.render_toast(&theme)
                             .map(|toast| deferred(toast).priority(1)),
-                    ),
+                    )
+                    .children(self.asking.as_ref().map(Asking::render)),
             )
             .children(flight_frame.map(|frame| deferred(flight::render(frame, &theme)).priority(1)))
     }
