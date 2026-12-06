@@ -298,9 +298,9 @@ pub struct TextField {
     barred: Vec<usize>,
     /// Read-only: each row in the middle of the field (a heading), wrapped or not.
     centered: bool,
-    /// Has e-mail addresses: the dot between a name and its address (`Jana ·
-    /// jana@example.sk`) is faint (`addresses`).
-    addresses: bool,
+    /// Has e-mail addresses: they're in the monospaced font (`theme::MONO`), and the dot
+    /// between a name and its address (`Jana · jana@example.sk`) is faint.
+    addresses: Option<Addresses>,
     /// With `addresses`: where they are in the text, and the dots before them; kept up to date
     /// with every change.
     found_addresses: Vec<Range<usize>>,
@@ -422,7 +422,7 @@ impl TextField {
             on_toolbar: false,
             read_only: false,
             centered: false,
-            addresses: false,
+            addresses: None,
             found_addresses: Vec::new(),
             name_dots: Vec::new(),
             muted: Vec::new(),
@@ -496,10 +496,19 @@ impl TextField {
         self
     }
 
-    /// Has e-mail addresses (an address field, a message's text): the dot between a name and its
-    /// address is faint.
+    /// Has e-mail addresses in its text (a message's, a line about one): they're in the
+    /// monospaced font, and the dot between a name and its address is faint.
     pub fn addresses(mut self) -> Self {
-        self.addresses = true;
+        self.addresses = Some(Addresses::InText);
+        self.content_changed();
+        self
+    }
+
+    /// Is a list of addresses (To, Cc), or one: as `addresses`, but what's being typed where an
+    /// address goes is one already (`address::list_spans`), so it doesn't change font when it's
+    /// whole.
+    pub fn address_list(mut self) -> Self {
+        self.addresses = Some(Addresses::List);
         self.content_changed();
         self
     }
@@ -535,9 +544,15 @@ impl TextField {
         if self.document.is_some() {
             self.document = Some(Rc::new(Document::parse(&self.content)));
         }
-        if self.addresses {
-            self.found_addresses = address::find(&self.content);
-            self.name_dots = address::name_dots(&self.content, &self.found_addresses);
+        match self.addresses {
+            Some(Addresses::InText) => {
+                self.found_addresses = address::find(&self.content);
+                self.name_dots = address::name_dots(&self.content, &self.found_addresses);
+            }
+            Some(Addresses::List) => {
+                (self.found_addresses, self.name_dots) = address::list_spans(&self.content);
+            }
+            None => {}
         }
     }
 
@@ -2170,6 +2185,15 @@ impl BaseStyle {
     }
 }
 
+/// How a field finds the e-mail addresses in its text (`TextField::addresses`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Addresses {
+    /// Wherever they are in text: `address::find`.
+    InText,
+    /// A list of them being written: `address::list_spans`.
+    List,
+}
+
 /// Colors for what Markdown and spellchecking add to the text.
 struct MarkupColors {
     /// Markdown markers (`**`, `#`).
@@ -2230,10 +2254,11 @@ fn layout_lines(
     let document = field.document.as_deref();
     let marked = field.marked_range.as_ref();
 
-    // Where runs may change: around misspellings, composed text and Markdown formatting.
+    // Where runs may change: around misspellings, composed text, Markdown formatting and
+    // addresses.
     let mut boundaries = vec![0, content.len()];
-    for range in (field.misspelled.iter().chain(marked).chain(&field.muted)).chain(&field.name_dots)
-    {
+    let addresses = field.name_dots.iter().chain(&field.found_addresses);
+    for range in (field.misspelled.iter().chain(marked).chain(&field.muted)).chain(addresses) {
         boundaries.extend([range.start, range.end].map(|offset| offset.min(content.len())));
     }
     if let Some(document) = document {
@@ -2360,6 +2385,10 @@ fn layout_lines(
                 .name_dots
                 .iter()
                 .any(|dot| dot.start <= range.start && range.end <= dot.end);
+            let is_address = field
+                .found_addresses
+                .iter()
+                .any(|address| address.start <= range.start && range.end <= address.end);
             let color = if style.marker {
                 colors.marker
             } else if is_name_dot {
@@ -2387,8 +2416,8 @@ fn layout_lines(
             runs.push(TextRun {
                 len: range.len(),
                 font: Font {
-                    family: if style.code {
-                        "Menlo".into()
+                    family: if style.code || is_address {
+                        theme::MONO.into()
                     } else {
                         font.family.clone()
                     },

@@ -693,12 +693,13 @@ impl MailList {
 }
 
 /// Who a message in a list is from, beside its subject: the sender's address; or, sent, whom
-/// it's to: `To Jana · jana@example.sk and 2 more` (the dot faint). At most 300 wide (`scale`
-/// times), cut short with an ellipsis.
+/// it's to: `To Jana · jana@example.sk and 2 more` (the dot faint, the address in the monospaced
+/// font). At most 300 wide (`scale` times), cut short with an ellipsis.
 fn render_who(email: &EmailSummary, theme: &Theme, scale: f32) -> gpui::Div {
     let z = |value: f32| px(value * scale);
     let part = |text: String| div().flex_shrink(1.).min_w_0().truncate().child(text);
     let fixed = |text: String| div().flex_none().child(text);
+    let address = |text: String| part(text).font_family(theme::MONO);
     let who = div()
         .flex_shrink_0()
         .max_w(z(300.))
@@ -708,7 +709,7 @@ fn render_who(email: &EmailSummary, theme: &Theme, scale: f32) -> gpui::Div {
         .items_center()
         .gap(z(5.));
     if !email.is_outgoing() {
-        return who.child(part(email.from.email.clone()));
+        return who.child(address(email.from.email.clone()));
     }
     let recipients = address::parse_list(&email.to);
     let Some((first, rest)) = recipients.split_first() else {
@@ -720,7 +721,7 @@ fn render_who(email: &EmailSummary, theme: &Theme, scale: f32) -> gpui::Div {
             this.child(part(name.to_string()))
                 .child(ui::name_dot(theme))
         })
-        .child(part(first.email.clone()))
+        .child(address(first.email.clone()))
         .when(!rest.is_empty(), |this| {
             this.child(fixed(format!("and {} more", rest.len())))
         })

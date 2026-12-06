@@ -1721,7 +1721,12 @@ impl Root {
                         .text_color(theme.background)
                         .shadow_lg()
                         .text_size(px(13.))
-                        .child(toast.message.clone())
+                        // "Copied jana@example.sk": the address in the monospaced font.
+                        .child(ui::text_with_addresses(
+                            toast.message.clone(),
+                            theme.background,
+                            gpui::FontWeight::NORMAL,
+                        ))
                         .when(toast.undo, |this| {
                             this.child(
                                 div()

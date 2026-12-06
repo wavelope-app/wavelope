@@ -128,13 +128,13 @@ impl Render for Question {
                             .font_weight(gpui::FontWeight::BOLD)
                             .child(self.title.clone()),
                     )
-                    .child(
-                        div()
-                            .text_size(px(16.))
-                            .line_height(px(24.))
-                            .text_color(theme.secondary_text)
-                            .child(self.detail.clone()),
-                    )
+                    .child(div().text_size(px(16.)).line_height(px(24.)).child(
+                        ui::text_with_addresses(
+                            self.detail.clone(),
+                            theme.secondary_text,
+                            gpui::FontWeight::NORMAL,
+                        ),
+                    ))
                     .child(
                         div()
                             .mt(px(14.))

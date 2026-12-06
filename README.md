@@ -70,7 +70,9 @@ What it's for:
 - **Names and addresses.** A name and its address on one line have a faint dot between them,
   `Jana Nováková · jana@example.sk`, with no angle brackets: a message's sender, a sent message's
   row in a list, the To and Cc fields (which take either; a message's header has the usual
-  `Jana Nováková <jana@example.sk>`, and so does the database).
+  `Jana Nováková <jana@example.sk>`, and so does the database). An address is always in a
+  monospaced font (the system's SF Mono): in a list, a message's header and text, the fields
+  where one's typed (from its first letter, where an address goes), a toast, a question.
 - **Mailboxes by date.** The archive, Sent, News, Spam, Drafts and Trash load as you scroll,
   under big headings by date (Today, Yesterday, This week, Last week, Earlier this month, then
   the months). `h` and `l` jump from date to date, as they do between the inbox's sections

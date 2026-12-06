@@ -65,13 +65,20 @@ impl Address {
 /// Each part is `Name <email>`, `Name · email` (as `display` has it), `"Name, Quoted" <email>`
 /// or a bare address. In quotes, `\"` is a quote and `\\` a backslash.
 pub fn parse_list(text: &str) -> Vec<Address> {
+    parts(text)
+        .into_iter()
+        .filter_map(|part| parse_one(&text[part]))
+        .collect()
+}
+
+/// Where each part of a list is (`parse_list`).
+fn parts(text: &str) -> Vec<Range<usize>> {
     let mut parts = Vec::new();
-    let mut current = String::new();
+    let mut start = 0;
     let (mut quoted, mut bracketed, mut escaped) = (false, false, false);
-    for ch in text.chars() {
+    for (index, ch) in text.char_indices() {
         if escaped {
             escaped = false;
-            current.push(ch);
             continue;
         }
         match ch {
@@ -80,15 +87,14 @@ pub fn parse_list(text: &str) -> Vec<Address> {
             '<' if !quoted => bracketed = true,
             '>' if !quoted => bracketed = false,
             ',' | ';' if !quoted && !bracketed => {
-                parts.push(std::mem::take(&mut current));
-                continue;
+                parts.push(start..index);
+                start = index + ch.len_utf8();
             }
             _ => {}
         }
-        current.push(ch);
     }
-    parts.push(current);
-    parts.iter().filter_map(|part| parse_one(part)).collect()
+    parts.push(start..text.len());
+    parts
 }
 
 fn parse_one(part: &str) -> Option<Address> {
@@ -189,6 +195,51 @@ pub fn find(text: &str) -> Vec<Range<usize>> {
     found
 }
 
+/// Where the addresses are in a list as a field has it, being written (`parse_list` reads it),
+/// and the dots between names and their addresses: each part's address, after its `<` or its
+/// dot; or all of a part without a name, a quote or a space (what's typed there is an address,
+/// before it's whole).
+pub fn list_spans(text: &str) -> (Vec<Range<usize>>, Vec<Range<usize>>) {
+    let trimmed = |range: Range<usize>| {
+        let part = &text[range.clone()];
+        let start = range.start + (part.len() - part.trim_start().len());
+        start..start + part.trim().len()
+    };
+    let mut addresses = Vec::new();
+    let mut dots = Vec::new();
+    for part in parts(text) {
+        let part = trimmed(part);
+        let words = &text[part.clone()];
+        if words.is_empty() {
+            continue;
+        }
+        let address = if let Some(open) = words.rfind('<') {
+            let after = part.start + open + 1;
+            let close = text[after..part.end]
+                .find('>')
+                .map_or(part.end, |close| after + close);
+            trimmed(after..close)
+        } else if let Some(dot) = words.rfind(DOT) {
+            let dot = part.start + dot;
+            let address = trimmed(dot + DOT.len_utf8()..part.end);
+            let typed = &text[address.clone()];
+            if typed.is_empty() || typed.contains(|c: char| c.is_whitespace() || c == '"') {
+                continue;
+            }
+            dots.push(dot..dot + DOT.len_utf8());
+            address
+        } else if words.contains(|c: char| c.is_whitespace() || c == '"') {
+            continue;
+        } else {
+            part
+        };
+        if !address.is_empty() {
+            addresses.push(address);
+        }
+    }
+    (addresses, dots)
+}
+
 /// The dots between names and their addresses in `text` (`Jana · jana@example.sk`), given where
 /// its addresses are (`find`): a dot an address follows.
 pub fn name_dots(text: &str, addresses: &[Range<usize>]) -> Vec<Range<usize>> {
@@ -281,6 +332,22 @@ mod tests {
         let dotted = [Address::new("Café · Bar", "hi@cafe.sk")];
         assert_eq!(display_list(&dotted), r#""Café · Bar" · hi@cafe.sk"#);
         assert_eq!(parse_list(&display_list(&dotted)), dotted);
+    }
+
+    #[test]
+    fn finds_addresses_in_a_list_being_written() {
+        let text =
+            r#"Jana · jana@example.sk, Bob <bob@x.com>; "Doe, J" · j@d.org, kat, Ann Lee, Al <al@"#;
+        let (addresses, dots) = list_spans(text);
+        let found: Vec<&str> = addresses.iter().map(|range| &text[range.clone()]).collect();
+        assert_eq!(
+            found,
+            ["jana@example.sk", "bob@x.com", "j@d.org", "kat", "al@"]
+        );
+        assert_eq!(dots.len(), 2);
+        assert!(dots.iter().all(|dot| &text[dot.clone()] == "·"));
+        // A dot with no address after it yet isn't one.
+        assert_eq!(list_spans("Jana ·"), (vec![], vec![]));
     }
 
     #[test]

@@ -133,7 +133,7 @@ impl Field {
         matches!(self, Field::Subject | Field::Body)
     }
 
-    /// Addresses, shown as the app shows them (`TextField::addresses`).
+    /// Addresses, shown as the app shows them (`TextField::address_list`).
     fn addresses(self) -> bool {
         matches!(self, Field::To | Field::Cc)
     }
@@ -333,7 +333,8 @@ impl ComposeView {
             cx.new(|cx| {
                 let mut text_field = TextField::new(field.placeholder(), window, cx);
                 if field == Field::Body {
-                    text_field = text_field.multiline(scroll);
+                    // A quote's "Jana <jana@example.sk> wrote:", say: the address in mono.
+                    text_field = text_field.multiline(scroll).addresses();
                 }
                 if field.spellchecked() {
                     text_field = text_field.spellchecked(language);
@@ -341,7 +342,7 @@ impl ComposeView {
                 // Addresses as the app shows them, `Jana · jana@example.sk` (the draft keeps them
                 // as a header has them: `draft`).
                 let text = if field.addresses() {
-                    text_field = text_field.addresses();
+                    text_field = text_field.address_list();
                     address::display_list(&address::parse_list(&text))
                 } else {
                     text
@@ -880,8 +881,14 @@ impl ComposeView {
                         ))
                     })
                     .when(!signature.trim().is_empty(), |this| {
-                        this.child("-- ")
-                            .children(signature.lines().map(|line| div().child(line.to_string())))
+                        let color = theme.secondary_text;
+                        this.child("-- ").children(signature.lines().map(|line| {
+                            div().child(ui::text_with_addresses(
+                                line.to_string(),
+                                color,
+                                gpui::FontWeight::NORMAL,
+                            ))
+                        }))
                     }),
             )
             .into_any_element()

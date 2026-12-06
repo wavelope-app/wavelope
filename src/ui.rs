@@ -4,12 +4,13 @@ use std::cell::Cell;
 use std::rc::Rc;
 
 use gpui::{
-    Anchor, AnyElement, AnyView, App, AppContext, Bounds, Context, Div, Element, ElementId,
-    GlobalElementId, Hsla, InspectorElementId, LayoutId, MouseButton, MouseDownEvent,
-    MouseMoveEvent, Pixels, SharedString, Stateful, Window, anchored, deferred, div, prelude::*,
-    px, svg,
+    Anchor, AnyElement, AnyView, App, AppContext, Bounds, Context, Div, Element, ElementId, Font,
+    FontWeight, GlobalElementId, Hsla, InspectorElementId, LayoutId, MouseButton, MouseDownEvent,
+    MouseMoveEvent, Pixels, SharedString, Stateful, StyledText, TextRun, Window, anchored,
+    deferred, div, prelude::*, px, svg,
 };
 
+use crate::address;
 use crate::theme::{self, Theme};
 
 pub const TOOLBAR_HEIGHT: f32 = 56.;
@@ -172,6 +173,41 @@ pub fn dropdown(menu: impl IntoElement) -> impl IntoElement {
         )
         .priority(1),
     )
+}
+
+/// Text with the e-mail addresses in it in the monospaced font (`theme::MONO`), the rest in
+/// `theme::SANS`, `color` and `weight` (its runs say so; its size is its element's): a toast, a
+/// question, a signature.
+pub fn text_with_addresses(
+    text: impl Into<SharedString>,
+    color: Hsla,
+    weight: FontWeight,
+) -> StyledText {
+    let text = text.into();
+    let run = |len: usize, family: &'static str| TextRun {
+        len,
+        font: Font {
+            weight,
+            ..gpui::font(family)
+        },
+        color,
+        background_color: None,
+        underline: None,
+        strikethrough: None,
+    };
+    let mut runs = Vec::new();
+    let mut at = 0;
+    for found in address::find(&text) {
+        if found.start > at {
+            runs.push(run(found.start - at, theme::SANS));
+        }
+        runs.push(run(found.len(), theme::MONO));
+        at = found.end;
+    }
+    if at < text.len() {
+        runs.push(run(text.len() - at, theme::SANS));
+    }
+    StyledText::new(text).with_runs(runs)
 }
 
 /// The dot between a name and its address, where they're shown together on one line: faint,

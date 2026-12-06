@@ -12,6 +12,9 @@ use crate::store::Store;
 
 /// The font for everything: Albert Sans, compiled in (`fonts.rs`).
 pub const SANS: &str = crate::fonts::FAMILY;
+/// For e-mail addresses, wherever they show (and code in a message being written): the
+/// system's monospaced font, SF Mono.
+pub const MONO: &str = ".AppleSystemUIFontMonospaced";
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ThemeMode {

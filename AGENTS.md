@@ -165,6 +165,10 @@ phases.
 
 - The text is Albert Sans (`fonts.rs`, the OFL files in `assets/fonts/`), loaded before the
   theme; `theme::SANS` names it. It has no ⌘ glyph, which falls back to the system font.
+- E-mail addresses are in `theme::MONO` (`.AppleSystemUIFontMonospaced`, the system's SF Mono,
+  there on every Mac), wherever they show: `TextField::addresses` (in text) or `address_list`
+  (a field where they're typed), `ui::text_with_addresses` in a label, `font_family(theme::MONO)`
+  on an element that holds just one.
 - The window renders in Display P3 (`use_display_p3`). `theme.rs` gives every color in OKLCH
   through `color::oklch`. Don't use `rgb(0x…)`: those values are read as P3, not sRGB.
 
