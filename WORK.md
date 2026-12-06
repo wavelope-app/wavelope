@@ -5,6 +5,15 @@ Newest first within each section. See TASK.md for the brief.
 
 ## Pending
 
+### Phase 2.5 (branch `phase-2.5`, a commit per feature)
+
+- [ ] Search: an × in the field clears it.
+- [ ] Powering through: an action on the last message goes back to the inbox.
+- [ ] Writing in the main window: a new message on a page of its own, a reply at the bottom
+      of its thread.
+- [ ] The content wider everywhere.
+- [ ] Smaller gaps between a list's sheets, and between a thread's messages.
+
 ### Phase 3: HTML email (from the code review)
 
 - [ ] Keep `emails.body` the text part (search, previews, quoting and the selectable text read
@@ -82,6 +91,14 @@ Newest first within each section. See TASK.md for the brief.
       Slovak reply marks its words as misspelled).
 
 ## Done
+
+### 2026-12-06: Phase 2.5
+
+On the branch `phase-2.5`, a commit for each feature.
+
+- The window opens bigger the first time (and in `script/preview`, on a new database): 1280 ×
+  900 (was 1100 × 820), room for the widest column with the buttons' labels beside it.
+  `Bounds::centered` keeps it within the display's visible area.
 
 ### 2026-12-06: The toolbar owns its drag
 

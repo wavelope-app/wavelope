@@ -101,6 +101,7 @@ pub fn log_position(what: String, at: gpui::Point<Pixels>) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::window_state;
 
     #[test]
     fn the_sheet_makes_room_for_the_buttons() {
@@ -113,10 +114,13 @@ mod tests {
                 labels: true
             }
         );
-        // The default window: a little narrower sheet, labels still.
-        let default = Layout::for_width(1100. - 2. * ui::PAGE_INSET);
-        assert!(default.labels);
-        assert!(default.sheet_width >= SHEET_MIN_WIDTH && default.sheet_width < SHEET_WIDTH);
+        // The default window: the widest sheet, with labels.
+        let default = Layout::for_width(window_state::DEFAULT_SIZE.0 - 2. * ui::PAGE_INSET);
+        assert_eq!(default, wide);
+        // A little narrower: a narrower sheet, labels still.
+        let smaller = Layout::for_width(1100. - 2. * ui::PAGE_INSET);
+        assert!(smaller.labels);
+        assert!(smaller.sheet_width >= SHEET_MIN_WIDTH && smaller.sheet_width < SHEET_WIDTH);
         // Narrow (a message's own window): icons only, and the sheet keeps its room.
         let narrow = Layout::for_width(860. - 2. * ui::PAGE_INSET);
         assert!(!narrow.labels);
