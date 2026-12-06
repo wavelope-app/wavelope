@@ -125,6 +125,22 @@ apart).
   a list's and the settings' parts. Menu group labels and the shortcuts' sections were gray
   already (`secondary_text`).
 
+Asked for after the phase, on the same branch:
+
+- No "Seen" label any more, and no last line: "Marking as read" counts down absolutely
+  positioned in the sheet's bottom right corner, under the text (`render_countdown`), so the
+  sheet doesn't grow a line for it. The countdown starts once that corner is on the page, all of
+  it (`EmailView::end_shown`, from its canvas, as before); until the countdown starts it's there
+  unseen (opacity 0), to be measured. Read, it's gone, and the folded corner unfolds. Logged
+  `countdown of email N at X,Y`, which the e2e test checks is right and below the text.
+- `⌃D`/`⌃U` glide half a page (what's not under the power-through strip) down and up, as
+  Neovim does with smooth scrolling (`scroll_half_pages`, a `Glide` to `Destination::Offset`;
+  at once with Reduce Motion). Pressed again on the way, it goes on from where the glide was
+  going, so a few in a row add up. The current message doesn't change. In a reading view only
+  (`EmailView && !TextField`): in a field being written, `⌃D` and `⌃U` stay the field's (delete
+  forward, delete to the start of the line). Logged `scrolled half a page down|up`; the e2e test
+  sees the answer drawn on its way there, half a page, and back.
+
 ### 2026-12-06: Unread mail's folded corner; read mail as legible as unread
 
 On `main`.
