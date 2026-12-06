@@ -144,8 +144,9 @@ phases.
   a reply has the keyboard, the buttons beside the thread are its own. A `ComposeView` keeps
   its draft however it goes (`on_release`), and not before something's written in it. The ⌘
   mail keys don't reach the message answered while writing (`Mail && !Compose`).
-- The inbox lists everything in it, read or not (approved senders first, then new senders):
-  only archiving or moving a message takes it out. Powering through goes through what's
+- The inbox lists everything in it, read or not: under "Unread", the approved senders' first,
+  then the new senders'; under "Seen", what's read, newest first (`mail_list::inbox`). Only
+  archiving or moving a message takes it out. Powering through goes through what's
   unread: the approved senders' first, then (after the page that asks) the new senders'. The
   end of everything goes back to the inbox list (the page is only for going on).
 - Threads: `emails.thread_id` (the server's thread id in Phase 5; `local:<id>` for one found

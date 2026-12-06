@@ -10,11 +10,12 @@ What it's for:
 
 - **Spam review that shows who it is.** The sender's whole address is always visible, `c` copies
   it, and a Reply-To that differs from the sender is shown in red.
-- **No screener.** Mail from senders you haven't approved lands in the inbox anyway, in its own
-  "New senders" section under the approved senders' mail, and never loads remote images or
-  other external content. `y` approves the sender.
-- **Inbox zero by archiving.** Reading a message leaves it in the inbox, where it was: only
-  archiving (or moving it elsewhere) takes it out. What you need to get back to can stay.
+- **No screener.** Mail from senders you haven't approved lands in the inbox anyway, marked "New
+  sender", at the bottom of what's unread (under the approved senders' unread mail, however new),
+  and never loads remote images or other external content. `y` approves the sender.
+- **Inbox zero by archiving.** The inbox has two sections: "Unread", and "Seen", where a message
+  goes once it's read, newest first. Only archiving (or moving it elsewhere) takes it out of the
+  inbox. What you need to get back to can stay.
 - **Power through.** `p` (or the button beside the inbox) opens the oldest new message from an
   approved sender in full. Marking it read (`m`), archiving it (`a`) or moving it to spam (`s`)
   goes on to the next; `l` goes on to the next thread without it, `h` back; `⌘Z` undoes the
@@ -77,7 +78,7 @@ What it's for:
 - **Mailboxes by date.** The archive, Sent, News, Spam, Drafts and Trash load as you scroll,
   under big headings by date (Today, Yesterday, This week, Last week, Earlier this month, then
   the months). `h` and `l` jump from date to date, as they do between the inbox's sections
-  (the approved senders' mail, then "New senders").
+  (Unread, Seen).
 - **Lists of paper.** Each message in a list is on a sheet of its own, as it is open, with square
   corners and no date. The selected one is lifted: a little bigger in place, with a bigger shadow,
   over the sheets around it, which stay where they are; it rises and the one before settles back as
@@ -229,31 +230,32 @@ script/vm/e2e     # the app end to end, with a screen recording, in a macOS VM (
 
 `script/e2e/run` launches `Waterway.app` on a throwaway database with the sample mail and drives it
 with real keyboard and mouse events: it moves through the inbox (from section to section, to the
-last and the first), copies a new sender's address, sees a message marked read after 3 seconds (the
-last line of its sheet saying so, its folded corner unfolding), finds its date in its sheet's top
-right corner and switches it between "ago" and in full, selects a word of a message by
-double-clicking it and copies it, approves the sender and undoes it, moves the message to spam (the
-envelope flying to the Spam tab), goes from tab to tab with Tab, powers through the new mail from
-the button beside the inbox (a message in its thread, moving through it with j, k, g and G, marking
-read, archiving, undoing with the envelope flying back, going on to the next thread and back),
-downloads and opens an attachment, replies in Slovak at the bottom of the thread (the language,
-keyboard and signature following the `.sk` address, the keyboard back to U.S. after) and sees the
-reply fly to Sent and join the thread, goes on from the approved senders to the new senders' mail,
-shows tabs with the number row on the Slovak keyboard, opens the reply in Sent and moves through its
-thread with k, the mouse moving over a message and a click, writes a new message on a page of its
-own (a misspelled last word in the subject underlined on leaving it with Tab) and closes it as a
-draft, discards another (started with `n`, to the Trash), opens a news message in its own window,
-starts a reply there and closes it (no draft kept), and archives it, searches (`/`, diacritics, BM25
-order, `⌘A` in the field selecting rather than archiving, the × emptying it), deletes a message and
-puts it back from the Trash (through the ⋮ menu, by keyboard), moves a sender's mail to News with ⇧N
-(Escape at the question first, then Return) and undoes it, jumps through the archive's dates, opens
-its thread of long messages and moves through it with k and j (a short one a little above the middle
-of the page, the long ones at its top; the long unread answer marked read only once G has gone to
-its end; in the archive's list, m folding its corner back down and up again), scrolls the archive
-until it loads the next page and goes to its very end with G, moves through the ⋮ menu by keyboard,
-switches to dark mode and back, opens the settings and the shortcuts, and quits and relaunches. Each
-step is checked against the app's log (`WATERWAY_DEBUG`) and the database. Screenshots, the log and
-a recording go to `target/e2e/<timestamp>/`.
+last and the first, the new senders' at the bottom of the unread), copies a new sender's address,
+sees a message marked read after 3 seconds (the last line of its sheet saying so, its folded corner
+unfolding), finds its date in its sheet's top right corner and switches it between "ago" and in
+full, selects a word of a message by double-clicking it and copies it, approves the sender and
+undoes it, moves the message to spam (the envelope flying to the Spam tab), goes from tab to tab
+with Tab, powers through the new mail from the button beside the inbox (a message in its thread,
+moving through it with j, k, g and G, marking read, archiving, undoing with the envelope flying
+back, going on to the next thread and back), downloads and opens an attachment, replies in Slovak at
+the bottom of the thread (the language, keyboard and signature following the `.sk` address, the
+keyboard back to U.S. after) and sees the reply fly to Sent and join the thread, goes on from the
+approved senders to the new senders' mail, shows tabs with the number row on the Slovak keyboard,
+opens the reply in Sent and moves through its thread with k, the mouse moving over a message and a
+click, writes a new message on a page of its own (a misspelled last word in the subject underlined
+on leaving it with Tab) and closes it as a draft, discards another (started with `n`, to the Trash),
+opens a news message in its own window, starts a reply there and closes it (no draft kept), and
+archives it, searches (`/`, diacritics, BM25 order, `⌘A` in the field selecting rather than
+archiving, the × emptying it), deletes a message and puts it back from the Trash (through the ⋮
+menu, by keyboard), moves a sender's mail to News with ⇧N (Escape at the question first, then
+Return) and undoes it, jumps through the archive's dates, opens its thread of long messages and
+moves through it with k and j (a short one a little above the middle of the page, the long ones at
+its top; the long unread answer marked read only once G has gone to its end; in the archive's list,
+m folding its corner back down and up again), scrolls the archive until it loads the next page and
+goes to its very end with G, moves through the ⋮ menu by keyboard, switches to dark mode and back,
+opens the settings and the shortcuts, and quits and relaunches. Each step is checked against the
+app's log (`WATERWAY_DEBUG`) and the database. Screenshots, the log and a recording go to
+`target/e2e/<timestamp>/`.
 
 ## Testing in a macOS VM
 

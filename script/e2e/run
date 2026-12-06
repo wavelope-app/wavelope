@@ -173,10 +173,11 @@ check "the inbox lists all its mail, read or not: 10 messages" \
 check "2 of them from senders not approved yet" \
   equals "$(sql "select count(*) from emails e join senders s on s.address = e.from_address
     where e.mailbox = 'inbox' and not s.approved")" 2
-check "the newest new message is selected" equals "$(selected_subject)" "[waterway] Build failed on main"
+check "under Unread, the newest from an approved sender is selected" \
+  equals "$(selected_subject)" "[waterway] Build failed on main"
 shot 01-inbox
 
-step "j and k move through the list, h and l from section to section; c copies the address"
+step "j and k move through the list, h and l from section to section (Unread, Seen); c copies the address"
 key $KEY_J
 sleep 0.3
 check "j selects the next message" equals "$(selected_subject)" "Q4 numbers"
@@ -185,24 +186,25 @@ sleep 0.3
 check "k goes back" equals "$(selected_subject)" "[waterway] Build failed on main"
 key $KEY_L
 sleep 0.3
-check "l jumps to the next section: the new senders'" \
-  equals "$(selected_subject)" "5 Rust roles that match your profile"
+check "l jumps to the next section: Seen, the newest read" \
+  equals "$(selected_subject)" "Chata cez Silvestra"
 shot 01b-next-section
 key $KEY_H
 sleep 0.3
-check "h back to the approved senders'" equals "$(selected_subject)" "[waterway] Build failed on main"
+check "h back to Unread" equals "$(selected_subject)" "[waterway] Build failed on main"
 key $KEY_G shift
 sleep 0.3
-check "G jumps to the last message" equals "$(selected_subject)" "Partnership opportunity"
+check "G jumps to the last message, the oldest read" \
+  equals "$(selected_subject)" "[self] Pull request merged: Spelling page"
 key $KEY_G
 sleep 0.3
 check "g back to the first" equals "$(selected_subject)" "[waterway] Build failed on main"
-for _ in 1 2 3 4 5 6 7 8; do
+for _ in 1 2 3 4 5; do
   key $KEY_J
   sleep 0.15
 done
 sleep 0.3
-check "after the 8 from approved senders (5 new, 3 read), the first new sender's" \
+check "after the 5 unread from approved senders, at the bottom of Unread, the new senders'" \
   equals "$(selected_subject)" "5 Rust roles that match your profile"
 recruiter=$(selected)
 key $KEY_C
@@ -464,6 +466,14 @@ check "and that's all" wait_for 3 log_since "power through: done"
 check "the last one dealt with, it's back to the inbox" wait_for 3 log_since "showed list"
 sleep 0.5
 shot 08c-back-to-inbox
+key $KEY_L
+sleep 0.3
+check "l: what was read powering through is under Seen now, the newest first, Jana's" \
+  equals "$(selected_subject)" "Večera v sobotu?"
+key $KEY_G
+sleep 0.3
+check "g: Unread starts with what's still unread, the build" \
+  equals "$(selected_subject)" "[waterway] Build failed on main"
 
 step "On the Slovak keyboard the number row types ľ, š, č…, and still shows the tabs"
 "$helper" keyboard "$slovak_keyboard" >/dev/null 2>&1
