@@ -18,8 +18,9 @@ What it's for:
 - **Power through.** `p` (or the button beside the inbox) opens the oldest new message from an
   approved sender in full. Marking it read (`m`), archiving it (`a`) or moving it to spam (`s`)
   goes on to the next; `l` goes on to the next thread without it, `h` back; `⌘Z` undoes the
-  last one and brings it back. After the last one, a page says so and how many new messages are
-  from new senders: Return goes on with them, Escape goes back to the inbox.
+  last one and brings it back. After the last one, if any new messages are from new senders, a
+  page says how many: Return goes on with them, Escape goes back to the inbox. At the end of
+  them all, it's back to the inbox.
 - **Read when you've read it.** A message is marked read once it's been open for 3 seconds:
   beside its date a green ring fills up, "Marking as read", then it says "Seen". Going on
   sooner leaves it unread.

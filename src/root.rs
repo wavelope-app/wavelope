@@ -3,8 +3,9 @@
 //!
 //! Powering through goes through the new mail in the inbox, oldest first, one message at a
 //! time in full: marking one read, archiving it or moving it to spam goes on to the next. First
-//! the approved senders' mail; then a page says that's done and asks whether to go on with the
-//! new senders' (Return) or not (Escape), and how many there are.
+//! the approved senders' mail; then, if there's new mail from new senders, a page says that's
+//! done and asks whether to go on with theirs (Return) or not (Escape), and how many there are.
+//! At the end of everything, it's back to the inbox.
 //!
 //! A message that leaves for another mailbox flies there (`flight.rs`): it folds into an
 //! envelope that flies to the mailbox's tab, or to the ⋮ menu for Drafts and Trash. Undoing
@@ -75,8 +76,8 @@ enum Page {
     List,
     Email(Entity<EmailView>),
     Settings(Entity<SettingsPage>),
-    /// Powering through got to the end of the approved senders' new mail (with this many new
-    /// messages from new senders to go on with), or of everything.
+    /// Powering through got to the end of the approved senders' new mail, with this many new
+    /// messages from new senders to go on with.
     PowerDone {
         new_senders: usize,
     },
@@ -137,7 +138,8 @@ pub struct Root {
     slide: Option<Slide>,
     /// Where the pill was drawn last, in the row of tabs: where the next slide starts.
     pill_at: Option<Bounds<Pixels>>,
-    /// The page at the end of powering through has the keyboard (Return goes on).
+    /// The page between the approved senders' new mail and the new senders' has the keyboard
+    /// (Return goes on).
     power_done_focus: FocusHandle,
     /// The ⋮ menu has the keyboard while it's open.
     more_menu_focus: FocusHandle,
@@ -652,54 +654,50 @@ impl Root {
         }
     }
 
-    /// The end of the approved senders' new mail, or of the new senders': a page that says so,
-    /// and after the approved senders' asks whether to go on with the new senders' (if there's
-    /// any). Powering through isn't over yet: ⌘Z brings back the last message.
+    /// The end of the approved senders' new mail: with new mail from new senders, a page that
+    /// says so and asks whether to go on with it (powering through isn't over yet: ⌘Z there
+    /// brings back the last message). The end of everything: back to the inbox, where ⌘Z
+    /// brings the last message back to its list.
     fn power_done(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let Some(power) = &self.power else {
             return;
         };
         let new_senders = match power.stage() {
-            PowerStage::Approved => {
-                let count = cx
-                    .global::<Store>()
-                    .unseen_in_inbox(false)
-                    .map_or(0, |queue| queue.len());
-                debug_log(format_args!(
-                    "power through: done with approved senders, {count} from new senders"
-                ));
-                count
-            }
-            PowerStage::NewSenders => {
-                debug_log(format_args!("power through: done"));
-                0
-            }
+            PowerStage::Approved => cx
+                .global::<Store>()
+                .unseen_in_inbox(false)
+                .map_or(0, |queue| queue.len()),
+            PowerStage::NewSenders => 0,
         };
+        if new_senders == 0 {
+            debug_log(format_args!("power through: done"));
+            return self.show_list(window, cx);
+        }
+        debug_log(format_args!(
+            "power through: done with approved senders, {new_senders} from new senders"
+        ));
         self.page = Page::PowerDone { new_senders };
         self.open_menu = None;
         window.focus(&self.power_done_focus, cx);
         cx.notify();
     }
 
-    /// Return on the page at the end: on with the new senders' new mail, or back to the inbox
-    /// when there's none.
+    /// Return on the page between the approved senders' new mail and the new senders': on with
+    /// the new senders' (or back to the inbox, if it's gone meanwhile).
     fn continue_power_through(
         &mut self,
         _: &ContinuePowerThrough,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let Page::PowerDone { new_senders } = self.page else {
+        if !matches!(self.page, Page::PowerDone { .. }) {
             return;
-        };
-        let power = if new_senders > 0 {
+        }
+        let power =
             PowerQueue::of(cx.global::<Store>(), PowerStage::NewSenders).unwrap_or_else(|error| {
                 eprintln!("failed to read the new mail: {error:#}");
                 None
-            })
-        } else {
-            None
-        };
+            });
         let Some(power) = power else {
             debug_log(format_args!("power through: stopped"));
             return self.show_list(window, cx);
@@ -1357,55 +1355,34 @@ impl Root {
             .into_any_element()
     }
 
-    /// The ⋮ menu: Drafts and Trash, the appearance, the settings and the keyboard shortcuts.
-    /// The row picked with the keys (or under the mouse) is lit.
-    /// The page at the end of powering through: done with the approved senders, and how many
-    /// new messages there are from new senders, to go on with (Return) or not (Escape). Or, at
-    /// the very end, all caught up.
+    /// The page between the approved senders' new mail and the new senders': done with the
+    /// approved senders, and how many new messages there are from new senders, to go on with
+    /// (Return) or not (Escape).
     fn render_power_done(
         &self,
         new_senders: usize,
         theme: &Theme,
         cx: &mut Context<Self>,
     ) -> AnyElement {
-        let (headline, detail) = match (new_senders, self.power.as_ref().map(|power| power.stage()))
-        {
-            (0, Some(PowerStage::NewSenders)) => (
-                "All caught up".to_string(),
-                "That's all the new mail from new senders.".to_string(),
-            ),
-            (0, _) => (
-                "All caught up".to_string(),
-                "That's all the new mail, and none is from new senders.".to_string(),
-            ),
-            (count, _) => (
-                "Done with your approved senders".to_string(),
-                if count == 1 {
-                    "1 new message is from a new sender. Go on with it?".to_string()
-                } else {
-                    format!("{count} new messages are from new senders. Go on with them?")
-                },
-            ),
+        let headline = "Done with your approved senders";
+        let detail = if new_senders == 1 {
+            "1 new message is from a new sender. Go on with it?".to_string()
+        } else {
+            format!("{new_senders} new messages are from new senders. Go on with them?")
         };
         let button = |id: &'static str, label: &'static str, key: &'static str| {
             ui::side_button(id, label, key, true, theme)
         };
-        let buttons = if new_senders > 0 {
-            vec![
-                button("continue", "Go on with new senders", "↩").on_click(cx.listener(
-                    |this, _: &ClickEvent, window, cx| {
-                        this.continue_power_through(&ContinuePowerThrough, window, cx)
-                    },
-                )),
-                button("stop", "Back to the inbox", "Esc").on_click(cx.listener(
-                    |this, _: &ClickEvent, window, cx| this.go_back(&GoBack, window, cx),
-                )),
-            ]
-        } else {
-            vec![button("stop", "Back to the inbox", "↩").on_click(
+        let buttons = [
+            button("continue", "Go on with new senders", "↩").on_click(cx.listener(
+                |this, _: &ClickEvent, window, cx| {
+                    this.continue_power_through(&ContinuePowerThrough, window, cx)
+                },
+            )),
+            button("stop", "Back to the inbox", "Esc").on_click(
                 cx.listener(|this, _: &ClickEvent, window, cx| this.go_back(&GoBack, window, cx)),
-            )]
-        };
+            ),
+        ];
         div()
             .id("power-done")
             .key_context("PowerDone")

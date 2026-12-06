@@ -406,10 +406,9 @@ shot 08b-new-sender
 key $KEY_A
 check "a archives it" wait_for 3 log_since "archived email $partnership"
 check "and that's all" wait_for 3 log_since "power through: done"
+check "the last one dealt with, it's back to the inbox" wait_for 3 log_since "showed list"
 sleep 0.5
-shot 08c-all-caught-up
-key $KEY_ESCAPE
-check "Escape goes back to the inbox" wait_for 3 log_since "showed list"
+shot 08c-back-to-inbox
 
 step "On the Slovak keyboard the number row types ľ, š, č…, and still shows the tabs"
 "$helper" keyboard "$slovak_keyboard" >/dev/null 2>&1

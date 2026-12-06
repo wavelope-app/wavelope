@@ -1,5 +1,6 @@
 //! Powering through (P): the inbox's new mail, oldest first, one message at a time. The approved
-//! senders' first; at the end of theirs, a page asks whether to go on with the new senders'.
+//! senders' first; at the end of theirs, a page asks whether to go on with the new senders' (if
+//! there's any). At the end of everything, it's back to the inbox.
 //! Dealing with a message (archiving it, marking it read…) goes on to the next one that's still
 //! new; l skips the rest of the thread open, h goes back.
 //!

@@ -7,7 +7,6 @@ Newest first within each section. See TASK.md for the brief.
 
 ### Phase 2.5 (branch `phase-2.5`, a commit per feature)
 
-- [ ] Powering through: an action on the last message goes back to the inbox.
 - [ ] Writing in the main window: a new message on a page of its own, a reply at the bottom
       of its thread.
 
@@ -108,6 +107,10 @@ On the branch `phase-2.5`, a commit for each feature.
   keyboard goes to the field, and a message open from the results goes back to them. Logs
   `cleared the search`, and `clear search button at X,Y` for the e2e test, which clicks it and
   searches again.
+- Powering through: dealing with the last message (or `l` past it) goes back to the inbox
+  list, with the action's toast (⌘Z brings the message back to its row). The page between the
+  approved senders' and the new senders' new mail stays, only when there is new mail from new
+  senders; the "All caught up" page is gone. Logs `power through: done`, then `showed list`.
 
 ### 2026-12-06: The toolbar owns its drag
 

@@ -124,7 +124,8 @@ phases.
   it's gone, and the Sent tab gulps. With Reduce Motion on, nothing flies.
 - The inbox lists everything in it, read or not (approved senders first, then new senders):
   only archiving or moving a message takes it out. Powering through goes through what's
-  unread: the approved senders' first, then (after the page that asks) the new senders'.
+  unread: the approved senders' first, then (after the page that asks) the new senders'. The
+  end of everything goes back to the inbox list (the page is only for going on).
 - Threads: `emails.thread_id` (the server's thread id in Phase 5; `local:<id>` for one found
   here). A reply joins the thread of what it answers when its draft is first saved
   (`Store::join_thread`); a message on its own has none. A thread shows everything in it but
