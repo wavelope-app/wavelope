@@ -5,9 +5,12 @@
 //! its own.
 //!
 //! A message in a thread shows with the others, oldest first, each in full on a sheet of its
-//! own. A line joins them, with a dot on it at each one's date: the current message's (the one
-//! the keys and the buttons act on) in the accent color. j and k go from one to the next, g and
-//! G to the first and the last; a click on a sheet makes it the current one.
+//! own. A line joins them, with a dot on it at each one's date. The current message (the one the
+//! keys and the buttons act on) is lifted, as a list's selected one is: as big as a message on
+//! its own, while the others are a little smaller (`SMALLER`), all of each, about its middle.
+//! j and k go from one to the next, g and G to the first and the last; a click on a sheet makes
+//! it the current one. It grows as the one before shrinks back, and the column keeps it where
+//! it is meanwhile (`keep_in_place`).
 //!
 //! An unread message is marked read once it's been the current one for a few seconds
 //! (`MARK_READ_AFTER`): beside its date, a ring fills up in green, "Marking as read", and then
@@ -45,6 +48,7 @@ use crate::keys::{
     PreviousEmail, Reply, ReplyAll, ScrollDown, ScrollUp, ToggleNews, ToggleRead, ToggleSpam,
 };
 use crate::layout::{Layout, beside_column, log_position};
+use crate::lift::Lifts;
 use crate::mail;
 use crate::power::PowerProgress;
 use crate::store::{Attachment, Email, EmailSummary, Mailbox, Sender, Store};
@@ -73,6 +77,9 @@ const AVATAR_SIZE: f32 = 38.;
 /// each date.
 const THREAD_GAP: f32 = 12.;
 const LINE_X: f32 = 22.;
+/// In a thread, the messages but the current one are this much smaller (their line runs behind
+/// them all the same: `LINE_X` is inside the smaller sheets).
+const SMALLER: f32 = 0.96;
 const DOT_SIZE: f32 = 9.;
 /// The text of a message.
 pub const BODY_SIZE: f32 = 18.;
@@ -142,6 +149,9 @@ struct Message {
     notice: Option<SharedString>,
     /// Where its sheet was drawn last, in the window: where it folds up from when it's archived.
     sheet_bounds: Rc<Cell<Option<Bounds<Pixels>>>>,
+    /// How big it was drawn last (1 as big as a message on its own): with `sheet_bounds`, how
+    /// much a change of size moves what's below it.
+    drawn_scale: f32,
 }
 
 impl Message {
@@ -155,6 +165,7 @@ impl Message {
             texts,
             notice: None,
             sheet_bounds: Rc::default(),
+            drawn_scale: 1.,
         }
     }
 
@@ -195,9 +206,11 @@ pub struct EmailView {
     seen_here: HashSet<i64>,
     /// A reply being written, at the bottom of the thread.
     reply: Option<Entity<ComposeView>>,
-    /// The reply has the keyboard (as of the last frame): its dot is the lit one, and the
+    /// The reply has the keyboard (as of the last frame): no message is lifted then, and the
     /// buttons beside the sheet are its own.
     reply_focused: bool,
+    /// In a thread, the current message is lifted (`SMALLER` says how the others look).
+    lifts: Lifts,
     _reply_subscription: Option<Subscription>,
     focus_handle: FocusHandle,
     /// Keeps "3 minutes ago" up to date.
@@ -341,6 +354,7 @@ impl EmailView {
                 seen_here: HashSet::new(),
                 reply: None,
                 reply_focused: false,
+                lifts: Lifts::at_rest(Some(id)),
                 _reply_subscription: None,
                 focus_handle: cx.focus_handle(),
                 _refresh: cx.spawn(async move |this, cx| {
@@ -499,6 +513,44 @@ impl EmailView {
         self.scroll.scroll_to_top_of_item(self.messages.len());
         cx.notify();
         Ok(())
+    }
+
+    /// How high the message at `index` is lifted now: in a thread, 1 the current one, 0 the
+    /// others; on its own, 1.
+    fn lift_at(&self, index: usize, now: Instant) -> f32 {
+        if self.items() > 1 {
+            self.lifts.of(self.messages[index].email.id, now)
+        } else {
+            1.
+        }
+    }
+
+    /// Sheets above the one with the keyboard (the current message, or the reply) growing or
+    /// shrinking would move it down or up: the column scrolls by as much, so it stays where it
+    /// is. How tall each sheet was drawn last, and how big, say how much it changes. (j and k
+    /// scroll the new current message to the top first: `scroll_to` wins in that frame.)
+    fn keep_in_place(&mut self, lifts: &[f32]) {
+        let anchor = if self.reply_focused {
+            self.messages.len()
+        } else {
+            self.current
+        };
+        let mut moved = px(0.);
+        for (index, (message, &lift)) in self.messages.iter_mut().zip(lifts).enumerate() {
+            let scale = scale_for(lift);
+            if index < anchor
+                && scale != message.drawn_scale
+                && let Some(sheet) = message.sheet_bounds.get()
+            {
+                moved += sheet.size.height * (scale / message.drawn_scale - 1.);
+            }
+            message.drawn_scale = scale;
+        }
+        if moved != px(0.) {
+            let offset = self.scroll.offset();
+            self.scroll
+                .set_offset(point(offset.x, (offset.y - moved).min(px(0.))));
+        }
     }
 
     /// Where the message `id` is in the thread, if it's there.
@@ -746,7 +798,8 @@ impl EmailView {
 
     /// The top of a sheet: the subject, and who it's from, compactly: the name and badges, the
     /// whole address, where a reply would go if not there, then the recipients.
-    fn render_header(&self, message: &Message, theme: &Theme) -> AnyElement {
+    fn render_header(&self, message: &Message, scale: f32, theme: &Theme) -> AnyElement {
+        let z = move |value: f32| px(value * scale);
         let email = &message.email;
         let outgoing = email.is_outgoing();
         let name = email.from.short().to_string();
@@ -755,19 +808,31 @@ impl EmailView {
         if let Some(sender) = sender {
             if !sender.approved {
                 badges.push(
-                    ui::badge("New sender", theme.new_sender, theme.new_sender_background)
-                        .into_any_element(),
+                    ui::scaled_badge(
+                        "New sender",
+                        theme.new_sender,
+                        theme.new_sender_background,
+                        scale,
+                    )
+                    .into_any_element(),
                 );
             }
             if sender.news {
-                badges.push(ui::badge("News", theme.accent, theme.selected_row).into_any_element());
+                badges.push(
+                    ui::scaled_badge("News", theme.accent, theme.selected_row, scale)
+                        .into_any_element(),
+                );
             }
         }
         match email.mailbox {
-            Mailbox::Junk => badges
-                .push(ui::badge("Spam", theme.danger, theme.danger_background).into_any_element()),
-            Mailbox::Trash => badges
-                .push(ui::badge("Trash", theme.secondary_text, theme.hover).into_any_element()),
+            Mailbox::Junk => badges.push(
+                ui::scaled_badge("Spam", theme.danger, theme.danger_background, scale)
+                    .into_any_element(),
+            ),
+            Mailbox::Trash => badges.push(
+                ui::scaled_badge("Trash", theme.secondary_text, theme.hover, scale)
+                    .into_any_element(),
+            ),
             _ => {}
         }
         let has_reply_to = reply_to_line(email).is_some();
@@ -775,25 +840,26 @@ impl EmailView {
         div()
             .flex()
             .flex_col()
-            .gap(px(14.))
+            .gap(z(14.))
             .child(
                 div()
-                    .text_size(px(25.))
-                    .line_height(px(32.))
+                    .text_size(z(25.))
+                    .line_height(z(32.))
                     .font_weight(gpui::FontWeight::BOLD)
                     .child(message.texts.subject.clone()),
             )
             .child(
                 div()
                     .flex()
-                    .gap(px(12.))
+                    .gap(z(12.))
                     .child(
                         avatar(
                             &name,
                             sender.as_ref().is_some_and(|sender| !sender.approved),
+                            scale,
                             theme,
                         )
-                        .mt(px(2.)),
+                        .mt(z(2.)),
                     )
                     .child(
                         div()
@@ -801,18 +867,18 @@ impl EmailView {
                             .min_w_0()
                             .flex()
                             .flex_col()
-                            .gap(px(1.))
+                            .gap(z(1.))
                             .child(
                                 div()
                                     .flex()
                                     .items_center()
-                                    .gap(px(8.))
+                                    .gap(z(8.))
                                     .child(
                                         div()
                                             .flex_shrink(1.)
                                             .min_w_0()
-                                            .text_size(px(16.))
-                                            .line_height(px(22.))
+                                            .text_size(z(16.))
+                                            .line_height(z(22.))
                                             .font_weight(gpui::FontWeight::SEMIBOLD)
                                             .truncate()
                                             .child(if outgoing {
@@ -827,24 +893,24 @@ impl EmailView {
                             // C (or ⌘C with nothing selected) copies it.
                             .child(
                                 div()
-                                    .text_size(px(14.))
-                                    .line_height(px(20.))
+                                    .text_size(z(14.))
+                                    .line_height(z(20.))
                                     .text_color(theme.text)
                                     .child(message.texts.address.clone()),
                             )
                             .when(has_reply_to, |this| {
                                 this.child(
                                     div()
-                                        .text_size(px(13.))
-                                        .line_height(px(19.))
+                                        .text_size(z(13.))
+                                        .line_height(z(19.))
                                         .text_color(theme.danger)
                                         .child(message.texts.reply_to.clone()),
                                 )
                             })
                             .child(
                                 div()
-                                    .text_size(px(13.))
-                                    .line_height(px(19.))
+                                    .text_size(z(13.))
+                                    .line_height(z(19.))
                                     .text_color(theme.secondary_text)
                                     .child(message.texts.recipients.clone()),
                             ),
@@ -855,9 +921,9 @@ impl EmailView {
 
     /// When it came, above the sheet: "3 hours ago", or in full. A click switches between the
     /// two (for every message); the mouse over it shows the other. In a thread, it's beside the
-    /// line, with a dot on the line (the current message's in the accent color). After it, the
-    /// message being marked read, or marked here.
-    fn render_dateline(&self, index: usize, theme: &Theme, cx: &App) -> AnyElement {
+    /// line, with a dot on the line, and starts where the text on its sheet does (`date_x`).
+    /// After it, the message being marked read, or marked here.
+    fn render_dateline(&self, index: usize, date_x: f32, theme: &Theme, cx: &App) -> AnyElement {
         let email = &self.messages[index].email;
         let id = email.id;
         let received = email.received_at;
@@ -893,12 +959,7 @@ impl EmailView {
             .flex()
             .items_center();
         let row = if self.items() > 1 {
-            let dot = if index == self.current && !self.reply_focused {
-                theme.accent
-            } else {
-                theme.placeholder
-            };
-            row.child(thread_dot(dot, theme))
+            row.child(thread_dot(date_x, theme))
         } else {
             row.px(px(2.))
         };
@@ -943,30 +1004,43 @@ impl EmailView {
         })
     }
 
-    /// A message's sheet: its header, text and attachments. In a thread, a click anywhere on it
-    /// (its text too) makes it the current message.
-    fn render_sheet(&self, index: usize, theme: &Theme, cx: &mut Context<Self>) -> AnyElement {
+    /// A message's sheet: its header, text and attachments, `scale` times as big, all of it, and
+    /// as high as `lift` (a message on its own is 1). In a thread, a click anywhere on it (its
+    /// text too) makes it the current message.
+    fn render_sheet(
+        &self,
+        index: usize,
+        scale: f32,
+        lift: f32,
+        width: f32,
+        theme: &Theme,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let z = move |value: f32| px(value * scale);
         let message = &self.messages[index];
         let id = message.email.id;
-        let header = self.render_header(message, theme);
-        let remote = render_remote_notice(message, theme);
-        let body = render_body(message);
-        let attachments = self.render_attachments(index, theme, cx);
+        let header = self.render_header(message, scale, theme);
+        let remote = render_remote_notice(message, scale, theme);
+        let body = render_body(message, scale);
+        let attachments = self.render_attachments(index, scale, theme, cx);
         let sheet_bounds = message.sheet_bounds.clone();
         let in_thread = self.messages.len() > 1;
         let landing = self
             .landing
             .as_ref()
             .is_some_and(|landing| landing.get() == Some(id));
+        // Smaller, it stays in the middle of the column.
         div()
             .id(("sheet", id as u64))
             .relative()
             .when(landing, |this| this.opacity(0.))
-            .px(px(SHEET_PADDING))
-            .pt(px(34.))
-            .pb(px(SHEET_PADDING))
+            .ml(px(width * (1. - scale) / 2.))
+            .w(px(width * scale))
+            .px(z(SHEET_PADDING))
+            .pt(z(34.))
+            .pb(z(SHEET_PADDING))
             .bg(theme.sheet)
-            .shadow(theme::sheet_shadow(theme))
+            .shadow(theme::thread_shadow(theme, lift))
             .when(in_thread, |this| {
                 this.capture_any_mouse_down(
                     cx.listener(move |this, _, _, cx| this.select(index, false, cx)),
@@ -978,7 +1052,7 @@ impl EmailView {
                         sheet_bounds.set(Some(bounds));
                         // In its top margin, for the e2e test to click.
                         if in_thread {
-                            let margin = point(bounds.center().x, bounds.top() + px(14.));
+                            let margin = point(bounds.center().x, bounds.top() + px(14. * scale));
                             log_position(format!("email {id} in its thread"), margin);
                         }
                     },
@@ -990,7 +1064,7 @@ impl EmailView {
                 .size_full(),
             )
             .child(header)
-            .child(div().my(px(20.)).h(px(1.)).bg(theme.separator))
+            .child(div().my(z(20.)).h(px(1.)).bg(theme.separator))
             .children(remote)
             .child(body)
             .children(attachments)
@@ -998,14 +1072,19 @@ impl EmailView {
     }
 
     /// A message in the column: the room above it, its date (on the line that joins a thread's
-    /// messages), and its sheet.
+    /// messages), and its sheet, as high as `lift` (and as big).
     fn render_message(
         &self,
         index: usize,
+        lift: f32,
         layout: Layout,
         theme: &Theme,
         cx: &mut Context<Self>,
     ) -> AnyElement {
+        let scale = scale_for(lift);
+        let width = layout.sheet_width;
+        // Where the text on the sheet starts, and the date above it.
+        let date_x = width * (1. - scale) / 2. + SHEET_PADDING * scale;
         let first = index == 0;
         let last = index + 1 == self.items();
         let above = if first { TOP } else { THREAD_GAP };
@@ -1024,8 +1103,8 @@ impl EmailView {
                 line.bottom_0()
             }
         });
-        let dateline = self.render_dateline(index, theme, cx);
-        let sheet = self.render_sheet(index, theme, cx);
+        let dateline = self.render_dateline(index, date_x, theme, cx);
+        let sheet = self.render_sheet(index, scale, lift, width, theme, cx);
         div()
             .flex_none()
             .w_full()
@@ -1034,7 +1113,7 @@ impl EmailView {
             .child(
                 div()
                     .relative()
-                    .w(px(layout.sheet_width))
+                    .w(px(width))
                     .pt(px(above))
                     .children(line)
                     .child(dateline)
@@ -1052,11 +1131,6 @@ impl EmailView {
         theme: &Theme,
         cx: &App,
     ) -> AnyElement {
-        let dot = if self.reply_focused {
-            theme.accent
-        } else {
-            theme.placeholder
-        };
         let line = div()
             .absolute()
             .left(px(LINE_X - 1.))
@@ -1069,7 +1143,7 @@ impl EmailView {
             .mb(px(DATELINE_GAP))
             .flex()
             .items_center()
-            .child(thread_dot(dot, theme))
+            .child(thread_dot(SHEET_PADDING, theme))
             .child(
                 div()
                     .text_size(px(14.))
@@ -1097,9 +1171,11 @@ impl EmailView {
     fn render_attachments(
         &self,
         index: usize,
+        scale: f32,
         theme: &Theme,
         cx: &mut Context<Self>,
     ) -> Option<AnyElement> {
+        let z = move |value: f32| px(value * scale);
         let message = &self.messages[index];
         if message.email.attachments.is_empty() {
             return None;
@@ -1119,10 +1195,10 @@ impl EmailView {
                 .relative()
                 .flex()
                 .items_center()
-                .gap(px(12.))
-                .px(px(12.))
-                .py(px(9.))
-                .rounded(px(9.))
+                .gap(z(12.))
+                .px(z(12.))
+                .py(z(9.))
+                .rounded(z(9.))
                 .border_1()
                 .border_color(theme.separator)
                 .bg(theme.sheet)
@@ -1144,7 +1220,7 @@ impl EmailView {
                     .left_0()
                     .size_full(),
                 )
-                .child(icon("icons/file.svg", 20., theme.icon))
+                .child(icon("icons/file.svg", 20. * scale, theme.icon))
                 .child(
                     div()
                         .flex_1()
@@ -1153,14 +1229,14 @@ impl EmailView {
                         .flex_col()
                         .child(
                             div()
-                                .text_size(px(14.))
+                                .text_size(z(14.))
                                 .font_weight(gpui::FontWeight::MEDIUM)
                                 .truncate()
                                 .child(attachment.name.clone()),
                         )
                         .child(
                             div()
-                                .text_size(px(12.))
+                                .text_size(z(12.))
                                 .text_color(theme.secondary_text)
                                 .child(format!("{} · {state}", format::size(attachment.size))),
                         ),
@@ -1168,7 +1244,7 @@ impl EmailView {
                 .child(
                     div()
                         .flex_none()
-                        .text_size(px(13.))
+                        .text_size(z(13.))
                         .text_color(theme.accent)
                         .child(if downloaded {
                             "Open"
@@ -1179,19 +1255,19 @@ impl EmailView {
         });
         Some(
             div()
-                .mt(px(28.))
+                .mt(z(28.))
                 .flex()
                 .flex_col()
-                .gap(px(8.))
+                .gap(z(8.))
                 .child(
                     div()
                         .flex()
                         .items_center()
-                        .gap(px(6.))
-                        .text_size(px(13.))
+                        .gap(z(6.))
+                        .text_size(z(13.))
                         .font_weight(gpui::FontWeight::SEMIBOLD)
                         .text_color(theme.secondary_text)
-                        .child(icon("icons/paperclip.svg", 14., theme.icon))
+                        .child(icon("icons/paperclip.svg", 14. * scale, theme.icon))
                         .child(if count == 1 {
                             "1 attachment".to_string()
                         } else {
@@ -1201,7 +1277,7 @@ impl EmailView {
                 .children(rows)
                 .children(message.notice.clone().map(|notice| {
                     div()
-                        .text_size(px(13.))
+                        .text_size(z(13.))
                         .text_color(theme.danger)
                         .child(notice)
                 }))
@@ -1211,7 +1287,8 @@ impl EmailView {
 }
 
 /// Remote images and assets stay blocked for a sender who isn't approved.
-fn render_remote_notice(message: &Message, theme: &Theme) -> Option<AnyElement> {
+fn render_remote_notice(message: &Message, scale: f32, theme: &Theme) -> Option<AnyElement> {
+    let z = move |value: f32| px(value * scale);
     let sender = message.sender.as_ref()?;
     if sender.approved || message.email.remote_images == 0 {
         return None;
@@ -1224,17 +1301,17 @@ fn render_remote_notice(message: &Message, theme: &Theme) -> Option<AnyElement> 
     };
     Some(
         div()
-            .mb(px(18.))
-            .px(px(14.))
-            .py(px(9.))
-            .rounded(px(10.))
+            .mb(z(18.))
+            .px(z(14.))
+            .py(z(9.))
+            .rounded(z(10.))
             .bg(theme.new_sender_background)
             .flex()
             .items_center()
-            .gap(px(10.))
-            .text_size(px(13.))
+            .gap(z(10.))
+            .text_size(z(13.))
             .text_color(theme.text)
-            .child(icon("icons/image-off.svg", 16., theme.new_sender))
+            .child(icon("icons/image-off.svg", 16. * scale, theme.new_sender))
             .child(
                 div()
                     .flex_1()
@@ -1246,26 +1323,27 @@ fn render_remote_notice(message: &Message, theme: &Theme) -> Option<AnyElement> 
                     .flex_none()
                     .flex()
                     .items_center()
-                    .gap(px(6.))
-                    .child(ui::key_hint("Y", theme))
+                    .gap(z(6.))
+                    .child(ui::scaled_key_hint("Y", theme, scale))
                     .child(div().text_color(theme.secondary_text).child("approves")),
             )
             .into_any_element(),
     )
 }
 
-fn render_body(message: &Message) -> AnyElement {
+fn render_body(message: &Message, scale: f32) -> AnyElement {
+    let z = move |value: f32| px(value * scale);
     let id = message.email.id;
     div()
         .relative()
-        .text_size(px(BODY_SIZE))
-        .line_height(px(BODY_LINE_HEIGHT))
+        .text_size(z(BODY_SIZE))
+        .line_height(z(BODY_LINE_HEIGHT))
         .child(message.texts.body.clone())
         // Where its first word is, for the e2e test to double-click.
         .child(
             canvas(
                 move |bounds, _, _| {
-                    let first_word = bounds.origin + point(px(6.), px(BODY_LINE_HEIGHT / 2.));
+                    let first_word = bounds.origin + point(z(6.), z(BODY_LINE_HEIGHT / 2.));
                     log_position(format!("text of email {id}"), first_word);
                 },
                 |_, _, _, _| {},
@@ -1350,8 +1428,20 @@ impl Render for EmailView {
             }
             _ => self.render_actions(layout.labels, cx),
         };
-        let messages: Vec<AnyElement> = (0..self.messages.len())
-            .map(|index| self.render_message(index, layout, &theme, cx))
+        // In a thread, the current message is lifted; none while the reply has the keyboard.
+        let now = Instant::now();
+        let lifted = (self.items() > 1 && !self.reply_focused).then(|| self.id());
+        if self.lifts.update(lifted, now, cx.reduce_motion()) {
+            window.request_animation_frame();
+        }
+        let lifts: Vec<f32> = (0..self.messages.len())
+            .map(|index| self.lift_at(index, now))
+            .collect();
+        self.keep_in_place(&lifts);
+        let messages: Vec<AnyElement> = lifts
+            .iter()
+            .enumerate()
+            .map(|(index, &lift)| self.render_message(index, lift, layout, &theme, cx))
             .collect();
         let reply = self
             .reply
@@ -1400,7 +1490,8 @@ impl Render for EmailView {
 }
 
 /// A sender's initial in a circle, at the top left of a sheet: amber for a new sender.
-fn avatar(name: &str, new_sender: bool, theme: &Theme) -> gpui::Div {
+fn avatar(name: &str, new_sender: bool, scale: f32, theme: &Theme) -> gpui::Div {
+    let z = move |value: f32| px(value * scale);
     let initial: String = name
         .chars()
         .find(|c| c.is_alphanumeric())
@@ -1408,7 +1499,7 @@ fn avatar(name: &str, new_sender: bool, theme: &Theme) -> gpui::Div {
         .unwrap_or_else(|| "?".into());
     div()
         .flex_none()
-        .size(px(AVATAR_SIZE))
+        .size(z(AVATAR_SIZE))
         .rounded_full()
         .bg(if new_sender {
             theme.new_sender_background
@@ -1418,26 +1509,32 @@ fn avatar(name: &str, new_sender: bool, theme: &Theme) -> gpui::Div {
         .flex()
         .items_center()
         .justify_center()
-        .text_size(px(17.))
+        .text_size(z(17.))
         .font_weight(gpui::FontWeight::SEMIBOLD)
         .text_color(theme.secondary_text)
         .child(initial)
 }
 
 /// A dot on a thread's line, with a ring of the page around it so it sits on the line, and room
-/// after it for the date, which starts where the text on the sheets does.
-fn thread_dot(color: Hsla, theme: &Theme) -> impl IntoElement {
+/// after it for the date, which starts at `date_x`, where the text on its sheet does.
+fn thread_dot(date_x: f32, theme: &Theme) -> impl IntoElement {
     let ring = 3.;
     let size = DOT_SIZE + 2. * ring;
     div()
         .flex_none()
         .ml(px(LINE_X - size / 2.))
-        .mr(px(SHEET_PADDING - LINE_X - size / 2.))
+        .mr(px(date_x - LINE_X - size / 2.))
         .size(px(size))
         .rounded_full()
         .border(px(ring))
         .border_color(theme.background)
-        .bg(color)
+        .bg(theme.placeholder)
+}
+
+/// How big a message in a thread is, lifted as high as `lift` (0 to 1): the current one as big
+/// as a message on its own, the others `SMALLER`.
+fn scale_for(lift: f32) -> f32 {
+    SMALLER + (1. - SMALLER) * lift
 }
 
 /// A ring filled clockwise from the top as far as `progress` (0 to 1), over a faint one.

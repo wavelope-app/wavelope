@@ -18,7 +18,7 @@
 //! The column is as wide as a message's sheet (`layout::Layout`), with room on its right for
 //! the buttons, as beside a message.
 
-use std::time::{Duration, Instant};
+use std::time::Instant;
 
 use chrono::{DateTime, Local};
 use gpui::{
@@ -29,9 +29,9 @@ use gpui::{
 
 use crate::address;
 use crate::debug_log as log;
-use crate::flight::ease_out;
 use crate::format;
 use crate::layout::{self, Layout};
+use crate::lift::Lifts;
 use crate::store::{EmailSummary, Mailbox, Store};
 use crate::theme::{self, theme};
 use crate::ui::{self, Tooltip, icon};
@@ -84,8 +84,6 @@ const SHEET_PADDING_Y: f32 = 16.;
 const SHEET_GAP: f32 = 8.;
 /// The selected message's sheet, lifted: this much bigger, all of it, about its middle.
 const LIFTED_SCALE: f32 = 1.03;
-/// How long a sheet takes to rise, or to settle back.
-const LIFT_DURATION: Duration = Duration::from_millis(180);
 /// The inbox is listed whole (it's divided into sections); more than anyone keeps there.
 const INBOX_LIMIT: usize = 2000;
 /// The other mailboxes load this many at a time, the next page as the list nears its end.
@@ -141,32 +139,9 @@ pub struct MailList {
     pub landing: crate::flight::Landing,
     /// The message under the mouse (which selected it as it moved over it).
     hovered: Option<i64>,
-    /// The message whose sheet is lifted: the one selected, while the list has the keyboard;
-    /// otherwise the one under the mouse.
-    lifted: Option<i64>,
-    /// Sheets on their way up, or back down.
-    lifts: Vec<Lift>,
-}
-
-/// A sheet rising (`to` 1) or settling back (`to` 0), from as high as it was.
-#[derive(Clone, Copy, Debug, PartialEq)]
-struct Lift {
-    id: i64,
-    from: f32,
-    to: f32,
-    started: Instant,
-}
-
-impl Lift {
-    fn at(&self, now: Instant) -> f32 {
-        let t =
-            now.saturating_duration_since(self.started).as_secs_f32() / LIFT_DURATION.as_secs_f32();
-        self.from + (self.to - self.from) * ease_out(t)
-    }
-
-    fn is_over(&self, now: Instant) -> bool {
-        now.saturating_duration_since(self.started) >= LIFT_DURATION
-    }
+    /// The selected message's sheet is lifted, while the list has the keyboard; otherwise the
+    /// one under the mouse.
+    lifts: Lifts,
 }
 
 impl EventEmitter<MailListEvent> for MailList {}
@@ -186,8 +161,7 @@ impl MailList {
             focus_handle: cx.focus_handle(),
             landing: Default::default(),
             hovered: None,
-            lifted: None,
-            lifts: Vec::new(),
+            lifts: Lifts::default(),
         };
         this.reload(cx);
         this
@@ -341,11 +315,7 @@ impl MailList {
 
     /// How high a message's sheet is lifted now: 0 lying with the others, 1 selected.
     fn lift_of(&self, id: i64, now: Instant) -> f32 {
-        match self.lifts.iter().find(|lift| lift.id == id) {
-            Some(lift) => lift.at(now),
-            None if self.lifted == Some(id) => 1.,
-            None => 0.,
-        }
+        self.lifts.of(id, now)
     }
 
     /// Lifts the selected message's sheet (or without the keyboard, the one under the mouse),
@@ -358,30 +328,10 @@ impl MailList {
             self.hovered
                 .filter(|id| self.emails.iter().any(|email| email.id == *id))
         };
-        let now = Instant::now();
-        if lifted != self.lifted {
-            let moves: Vec<Lift> = [(self.lifted, 0.), (lifted, 1.)]
-                .into_iter()
-                .filter_map(|(id, to)| {
-                    let id = id?;
-                    Some(Lift {
-                        id,
-                        from: self.lift_of(id, now),
-                        to,
-                        started: now,
-                    })
-                })
-                .collect();
-            self.lifts
-                .retain(|lift| moves.iter().all(|moving| moving.id != lift.id));
-            self.lifts.extend(moves);
-            self.lifted = lifted;
-        }
-        if cx.reduce_motion() {
-            self.lifts.clear();
-        }
-        self.lifts.retain(|lift| !lift.is_over(now));
-        if !self.lifts.is_empty() {
+        if self
+            .lifts
+            .update(lifted, Instant::now(), cx.reduce_motion())
+        {
             window.request_animation_frame();
         }
     }
@@ -1161,28 +1111,8 @@ mod tests {
     }
 
     #[test]
-    fn a_sheet_rises_and_settles_back_from_as_high_as_it_got() {
-        let started = Instant::now();
-        let rise = Lift {
-            id: 1,
-            from: 0.,
-            to: 1.,
-            started,
-        };
-        assert_eq!(rise.at(started), 0.);
-        let halfway = rise.at(started + LIFT_DURATION / 2);
-        assert!(halfway > 0.5 && halfway < 1., "it eases out: {halfway}");
-        assert_eq!(rise.at(started + LIFT_DURATION), 1.);
-        assert!(rise.is_over(started + LIFT_DURATION));
-        // Selected again on its way back down: it rises from where it was.
-        let back = Lift {
-            from: halfway,
-            to: 0.,
-            ..rise
-        };
-        assert_eq!(back.at(started), halfway);
-        assert_eq!(back.at(started + 2 * LIFT_DURATION), 0.);
-        // Lifted, it's bigger; lying flat, as wide as the column.
+    fn a_lifted_sheet_is_bigger() {
+        // Lifted, it's bigger; lying flat, as wide as the column (`lift.rs` tests the rising).
         assert_eq!(lift_scale(0.), 1.);
         assert_eq!(lift_scale(1.), LIFTED_SCALE);
     }

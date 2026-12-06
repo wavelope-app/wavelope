@@ -15,6 +15,7 @@ mod input_source;
 mod keys;
 mod languages;
 mod layout;
+mod lift;
 mod mail;
 mod mail_list;
 mod markdown;

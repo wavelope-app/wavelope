@@ -7,8 +7,6 @@ Newest first within each section. See TASK.md for the brief.
 
 ### Phase 2.5 (branch `phase-2.5`, a commit per feature)
 
-- [ ] A thread: the current message as big as a message on its own, the others smaller,
-      instead of the blue dot.
 
 ### Phase 3: HTML email (from the code review)
 
@@ -92,6 +90,20 @@ Newest first within each section. See TASK.md for the brief.
 
 On the branch `phase-2.5`, a commit for each feature.
 
+- A thread's current message is lifted instead of having a blue dot: as big as a message on its
+  own (and with its shadow), the others `SMALLER` (0.96), all of each, text included, about
+  the middle of the column, with a list's lower shadow (`theme::thread_shadow`). It rises as
+  the one before settles back, as in a list: the animation is `lift::Lifts`, shared with the
+  list now. No message is lifted while the reply has the keyboard. The dots are all grey, and
+  each date starts where the text on its sheet does.
+  - The sizes change the layout (gpui has no scale transform for an element), so the messages
+    below move. `EmailView::keep_in_place` scrolls the column by as much as the sheets above
+    the current message (or the reply with the keyboard) grow or shrink in a frame, from how
+    tall each was drawn last and how big (`Message::drawn_scale`): a click on a message under
+    a longer one keeps it under the mouse. j and k scroll it to the top as before (gpui's
+    `scroll_to_top_of_item` applies after layout, so it wins in the first frame).
+  - 0.96 keeps the line (`LINE_X` 22) behind the smaller sheets: their edge is 17.6 in at the
+    widest column.
 - ⌘S while writing, as in Self's editor: the closest misspelled word behind the cursor,
   selected, its suggestions open under it; again, the one before, back through the fields (the
   text, then the subject; the addresses aren't spellchecked) and round to the last. Tab and ⇧Tab

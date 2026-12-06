@@ -27,9 +27,11 @@ What it's for:
   sooner leaves it unread.
 - **Threads.** A reply goes into the thread of the message it answers. A message in a thread
   shows with the others, oldest first, every one in full on a sheet of its own, joined by a
-  line with a dot at each one's date. `j` and `k` go from message to message (the current one's
-  dot is blue, and what the keys do is done to it), `g` and `G` to the first and the last; a
-  click on a sheet picks it. A list shows how many messages a thread has, on a little stack.
+  line with a dot at each one's date. The current one (what the keys do is done to it) is as big
+  as a message on its own, lifted, as a list's selected one; the others are a little smaller.
+  `j` and `k` go from message to message, the next one growing as the one before shrinks back,
+  `g` and `G` to the first and the last; a click on a sheet picks it. A list shows how many
+  messages a thread has, on a little stack.
 - **One-key shortcuts.** Plain letters when no text field has the keyboard; the same with `⌘`
   inside one (`⌘A` archives, except in a text field, where it selects all).
 - **Languages.** Spellchecking in English and Slovak (Hunspell dictionaries, as in Self), a
@@ -94,7 +96,9 @@ What it's for:
   pill in dark mode; `references/dark.html`, ideas for an easier dark mode): done.
 - **Phase 2.5** (a bigger window to start with, wider content, smaller gaps, the × in the
   search, back to the inbox after powering through, writing in the main window: a page for a
-  new message, a reply at the bottom of its thread): done, on the branch `phase-2.5`.
+  new message, a reply at the bottom of its thread; powering through on a strip of yellow
+  glass, the mouse selecting in lists, Sent after sending, ⌘S through the misspellings, a
+  thread's current message bigger than the others): done, on the branch `phase-2.5`.
 - **Phase 3** (HTML email, in light and dark): next. Then **Phase 4** (contacts) and **Phase 5**
   (JMAP sync with Fastmail; changes made while offline are already queued in
   `pending_changes`).
@@ -157,7 +161,8 @@ apart from the field's own `⌘A`, `⌘C` and `⌘Z` (select all, copy, undo typ
 | `root/more_menu.rs` | the ⋮ menu and its keys |
 | `tab_pill.rs` | the open tab's pill sliding over to the next one |
 | `mail_list.rs` | the list of messages, with the inbox's sections and the archive's dates, paged |
-| `email_view.rs` | a message on its sheet: when it came above it (and marking it read), sender card, body, blocked remote content, attachments, the buttons beside it; its thread, every message in full |
+| `email_view.rs` | a message on its sheet: when it came above it (and marking it read), sender card, body, blocked remote content, attachments, the buttons beside it; its thread, every message in full, the current one lifted |
+| `lift.rs` | a sheet rising and settling back: a list's selected message, a thread's current one |
 | `layout.rs` | the column lists and messages share, the buttons beside it, and positions logged for the e2e test |
 | `flight.rs` | the envelope flying to a tab, and the tab gulping it (and backwards, for undo) |
 | `email_window.rs` | a message in a window of its own |

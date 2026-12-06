@@ -336,17 +336,28 @@ const LIFTED_CARD_SHADOW: ShadowLayers = [
 /// A message's sheet in a list: lying with the others (`lift` 0), lifted (1, the selected one),
 /// or on its way between.
 pub fn card_shadow(theme: &Theme, lift: f32) -> Vec<BoxShadow> {
-    let lerp = |a: f32, b: f32| a + (b - a) * lift;
-    let mut layers = CARD_SHADOW;
-    for (layer, lifted) in layers.iter_mut().zip(LIFTED_CARD_SHADOW) {
+    shadow(theme, &between(CARD_SHADOW, LIFTED_CARD_SHADOW, lift))
+}
+
+/// A message's sheet in a thread: the current one (`lift` 1) lies as a message on its own does,
+/// the others (0) as low as a list's.
+pub fn thread_shadow(theme: &Theme, lift: f32) -> Vec<BoxShadow> {
+    shadow(theme, &between(CARD_SHADOW, SHEET_SHADOW, lift))
+}
+
+/// Layers `t` of the way from `from` to `to`.
+fn between(from: ShadowLayers, to: ShadowLayers, t: f32) -> ShadowLayers {
+    let lerp = |a: f32, b: f32| a + (b - a) * t;
+    let mut layers = from;
+    for (layer, to) in layers.iter_mut().zip(to) {
         *layer = (
-            lerp(layer.0, lifted.0),
-            lerp(layer.1, lifted.1),
-            lerp(layer.2, lifted.2),
-            lerp(layer.3, lifted.3),
+            lerp(layer.0, to.0),
+            lerp(layer.1, to.1),
+            lerp(layer.2, to.2),
+            lerp(layer.3, to.3),
         );
     }
-    shadow(theme, &layers)
+    layers
 }
 
 fn shadow(theme: &Theme, layers: &ShadowLayers) -> Vec<BoxShadow> {

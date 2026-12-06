@@ -174,12 +174,8 @@ pub fn dropdown(menu: impl IntoElement) -> impl IntoElement {
     )
 }
 
-/// A small rounded label: "New sender", "Spam", a mailbox's name in search results.
-pub fn badge(label: impl Into<SharedString>, color: Hsla, background: Hsla) -> Div {
-    scaled_badge(label, color, background, 1.)
-}
-
-/// A badge `scale` times as big: on a list's lifted sheet.
+/// A small rounded label: "New sender", "Spam", a mailbox's name in search results; `scale`
+/// times as big, on a sheet drawn bigger or smaller (a list's lifted one, a thread's others).
 pub fn scaled_badge(
     label: impl Into<SharedString>,
     color: Hsla,
@@ -365,14 +361,20 @@ fn side_key(key: &'static str, theme: &Theme) -> impl IntoElement {
 
 /// A key, drawn like a keycap: `A`, `⌘Z`.
 pub fn key_hint(key: &'static str, theme: &Theme) -> AnyElement {
+    scaled_key_hint(key, theme, 1.)
+}
+
+/// A key hint `scale` times as big: on a sheet drawn smaller.
+pub fn scaled_key_hint(key: &'static str, theme: &Theme, scale: f32) -> AnyElement {
+    let z = |value: f32| px(value * scale);
     div()
         .flex_none()
-        .px(px(4.))
-        .rounded(px(4.))
+        .px(z(4.))
+        .rounded(z(4.))
         .border_1()
         .border_color(theme.border)
-        .text_size(px(11.))
-        .line_height(px(15.))
+        .text_size(z(11.))
+        .line_height(z(15.))
         .text_color(theme.secondary_text)
         .child(key)
         .into_any_element()
