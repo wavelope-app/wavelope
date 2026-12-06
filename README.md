@@ -108,6 +108,9 @@ What it's for:
   thread's current message bigger than the others): done, on the branch `phase-2.5`.
 - **Phase 2.6** (a thread's page glides from message to message; the others a touch smaller):
   done, on the branch `phase-2.6`.
+- **Phase 2.7** (the subject a heading in the middle of the page, the sender on one line, the
+  thread's line down the middle, a message glided to the middle of the page, `n` for a new
+  message and `⇧N` for News after a question): done, on the branch `phase-2.7`.
 - **Phase 3** (HTML email, in light and dark): next. Then **Phase 4** (contacts) and **Phase 5**
   (JMAP sync with Fastmail; changes made while offline are already queued in
   `pending_changes`).
@@ -210,26 +213,29 @@ script/vm/e2e     # the app end to end, with a screen recording, in a macOS VM (
 ```
 
 `script/e2e/run` launches `Waterway.app` on a throwaway database with the sample mail and drives it
-with real keyboard and mouse events: it moves through the inbox (from section to section, to
-the last and the first), copies a new sender's address, sees a message marked read after 3
-seconds, switches the message's date between "ago" and in full,
-selects a word of a message by double-clicking it and copies it, approves the sender and
-undoes it, moves the message to spam (the envelope flying to the Spam tab), goes from tab to tab
-with Tab, powers through the new mail from the button beside the inbox (a message in its
-thread, moving through it with j, k, g and G, marking read, archiving, undoing with the envelope
-flying back, going on to the next thread and back), downloads and opens an attachment, replies in
-Slovak at the bottom of the thread (the language, keyboard and signature following the `.sk`
-address, the keyboard back to U.S. after) and sees the reply fly to Sent and join the thread, goes on from the approved senders to the new senders' mail, shows tabs with
-the number row on the Slovak keyboard, opens the reply in Sent and moves through its
-thread with k and a click, writes a new message on a page of its own (a misspelled last word in the subject underlined on
-leaving it with Tab) and closes it as a draft, discards another (to the Trash), opens a news
-message in its own window, starts a reply there and closes it (no draft kept), and archives it, searches (`/`, diacritics, BM25 order, `⌘A`
-in the field selecting rather than archiving, the × emptying it), deletes a message and puts it back from the
-Trash (through the ⋮ menu, by keyboard), jumps through the archive's dates, scrolls it until it
-loads the next page and goes to its very end with G, moves through the ⋮ menu by keyboard,
-switches to dark mode and back, opens the settings and the shortcuts, and quits and relaunches. Each step is checked against the
-app's log (`WATERWAY_DEBUG`) and the database. Screenshots, the log and a recording go to
-`target/e2e/<timestamp>/`.
+with real keyboard and mouse events: it moves through the inbox (from section to section, to the
+last and the first), copies a new sender's address, sees a message marked read after 3 seconds,
+switches the message's date between "ago" and in full, selects a word of a message by
+double-clicking it and copies it, approves the sender and undoes it, moves the message to spam (the
+envelope flying to the Spam tab), goes from tab to tab with Tab, powers through the new mail from
+the button beside the inbox (a message in its thread, moving through it with j, k, g and G, marking
+read, archiving, undoing with the envelope flying back, going on to the next thread and back),
+downloads and opens an attachment, replies in Slovak at the bottom of the thread (the language,
+keyboard and signature following the `.sk` address, the keyboard back to U.S. after) and sees the
+reply fly to Sent and join the thread, goes on from the approved senders to the new senders' mail,
+shows tabs with the number row on the Slovak keyboard, opens the reply in Sent and moves through its
+thread with k and a click, writes a new message on a page of its own (a misspelled last word in the
+subject underlined on leaving it with Tab) and closes it as a draft, discards another (started with
+`n`, to the Trash), opens a news message in its own window, starts a reply there and closes it (no
+draft kept), and archives it, searches (`/`, diacritics, BM25 order, `⌘A` in the field selecting
+rather than archiving, the × emptying it), deletes a message and puts it back from the Trash
+(through the ⋮ menu, by keyboard), moves a sender's mail to News with ⇧N (Escape at the question
+first, then Return) and undoes it, jumps through the archive's dates, opens its thread of long
+messages and moves through it with k and j (a short one in the middle of the page, the long ones at
+its top), scrolls the archive until it loads the next page and goes to its very end with G, moves
+through the ⋮ menu by keyboard, switches to dark mode and back, opens the settings and the
+shortcuts, and quits and relaunches. Each step is checked against the app's log (`WATERWAY_DEBUG`)
+and the database. Screenshots, the log and a recording go to `target/e2e/<timestamp>/`.
 
 ## Testing in a macOS VM
 

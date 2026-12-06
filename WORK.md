@@ -83,6 +83,53 @@ Newest first within each section. See TASK.md for the brief.
 
 ## Done
 
+### 2026-12-06: Phase 2.7
+
+On the branch `phase-2.7`, a commit for each feature (AGENTS.md says so now for every phase).
+The e2e test passes in the VM (240 checks), and its screenshots look right in light and dark.
+
+- The subject is a heading in the middle of the page above the sheets (`EmailView::subject`), a
+  thread's the first message's, and the sheets don't repeat it. It stays selectable: a read-only
+  `TextField` learned to center its rows (`TextField::centered`): `HardLine::shifts` holds how
+  far right each wrapped row starts (from the glyph positions at the wrap boundaries, as gpui
+  centers a row when it paints it with `TextAlign::Center`), and the positions, hit-testing and
+  selection rectangles add it. A contract opened in its thread shows "Proposal: website
+  redesign" above it: its own subject isn't shown anywhere now.
+- No circle with the sender's initial; the sender on one line: the name (17, semibold), the
+  whole address beside it in grey (15, still the selectable field `c` and ⌘C copy), then the
+  badges.
+- The thread's line runs down the middle of the column, from the bottom of one sheet to the top
+  of the next, through a dot at each date, the date on the dot's right. The dot is nearer the
+  sheet it's for: 18 of line above its row, 8 below (`LINE_ABOVE`, `LINE_BELOW`). The reply
+  being written joins it the same way. `LINE_X` and the date lined up with the sheet's text are
+  gone.
+- A message on its own has the dot at its date and the short line from it down to the sheet,
+  as the first message of a thread does.
+- j, k, g and G glide a message to the middle of the page (its date and sheet, without the line
+  above), or to its top if it's taller than the page (`offset_to_show`, unit tested); the first
+  message still goes to the top of everything, and the last can't go further than the column's
+  end. Powering through, the middle is above the yellow strip. The current message's own growth
+  as it lifts counts (`Growth::own`). Opened further down a thread, the message is in the
+  middle too: the first frame is laid out hidden (`settling`, at most `SETTLE_FRAMES`), and the
+  next shows it in place; the flight back after an undo waits for that
+  (`visible_sheet_bounds` is `None` meanwhile).
+  - The sample has a thread of long messages, the newest in the archive: Sarah's "Roadmap for
+    2027" (about 3,200 characters), a short question about it (sent) and her answer (about
+    2,800). `THREADED` looks up the message that came in among those that came in, and what it
+    follows among all of them, since the question and the answer share a subject. The e2e test
+    opens it from the archive: k to the question checks it's drawn below a quarter of the window,
+    k to the roadmap and j j back to the answer that they're at the top.
+- `n` writes a new message (⌘N as before); `⇧N` moves the sender to News, after a question over
+  the page (`confirm.rs`: a sheet with "Move NAME to News?", what it means, and its two answers
+  led by their keys). Return says yes; Escape, a click beside the sheet or the keyboard going
+  elsewhere (`on_blur`) say no. Taking a sender out of News doesn't ask (`mail::moving_to_news`
+  decides). While it's open it has the keyboard in the `Modal` context: the plain and ⌘ mail
+  keys and the tab keys are bound with `!Modal`, and `Root::number_row` leaves the keys alone.
+  The main window and a message's own window both ask. Logs `asked about moving sender A to
+  news` and `cancelled moving sender A to news`; the e2e test presses ⇧N on Forge's message,
+  checks `a` does nothing under the question, Escape, then ⇧N and Return, and ⌘Z; and `n` starts
+  the message it discards.
+
 ### 2026-12-06: Phase 2.6
 
 On the branch `phase-2.6`, a commit for each feature.
