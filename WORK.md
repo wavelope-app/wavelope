@@ -76,8 +76,6 @@ Newest first within each section. See TASK.md for the brief.
 
 ### Later
 
-- [ ] A font for the whole app, less formal than Albert Sans, and the sizes of the text and the
-      interface with it: the operator's pick from `references/message-fonts.html`.
 - [ ] Threads: acting on a whole thread at once (archiving a conversation); a draft reply
       shown in its thread.
 - [ ] Spelling page (learned and ignored words), as in Self.
@@ -86,6 +84,26 @@ Newest first within each section. See TASK.md for the brief.
       Slovak reply marks its words as misspelled).
 
 ## Done
+
+### 2026-12-07: Atkinson Hyperlegible Next, a message's text at 20, the interface at 105%
+
+The operator's pick from `references/message-fonts.html`: Atkinson Hyperlegible Next, at Albert
+Sans's x-height (its own is 0.496 of its size, Albert Sans's 0.5: the sizes carry over as they
+are), a message's text at 20 px, the interface at 105%.
+
+- The font: Google Fonts' four static weights (400–700) and its OFL in `assets/fonts/`, in place
+  of Albert Sans's, from the same place (Albert Sans's files were byte for byte what the API
+  serves). `fonts::FAMILY` is "Atkinson Hyperlegible Next". Like Albert Sans it has every Slovak
+  letter and no ⌘, ⇧, ↩ or arrows (the system font draws those).
+- A message's text, and one being written: `BODY_SIZE` 20, `BODY_LINE_HEIGHT` 31 (18/28 before,
+  the same proportion as the mockup's).
+- Everything else in `theme::UI_SCALE` (1.05), one knob: a text size, a line height, or the
+  height of what holds a line (a button, a keycap, a tab's pill and its count, a list's sheet
+  through its lines, the compose labels' column) through `theme::ui_px`, constants times
+  `UI_SCALE`, and `z(n * UI_SCALE)` on sheets drawn bigger or smaller. Each window's rem (gpui's
+  16 px, the size where nothing sets one, as on the pages) is in it too
+  (`theme::scale_window`). The room around (padding, gaps), icons, the toolbar's height, the
+  search field's and the power strip's stay as they were. AGENTS.md has the rule.
 
 ### 2026-12-07: A font for the app, a mockup
 
