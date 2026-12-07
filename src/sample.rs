@@ -46,9 +46,22 @@ struct SentSample {
 }
 
 /// HTML parts, by subject: a newsletter in layout tables (a hidden preview line, headings, a list,
-/// links, images and a tracking pixel), an invoice with a table, a list of launches. The other
-/// samples are text only.
+/// links, images and a tracking pixel), an invoice with a table, a list of launches, a reply in
+/// Gmail's style with the quote at the end. The other samples are text only.
 const HTML_PARTS: &[(&str, &str)] = &[
+    (
+        "Contract for the redesign",
+        r#"<div dir="ltr"><div>Hi,</div><div><br></div><div>Attached is the contract for the
+website redesign we talked about on Tuesday. The scope is the same as in the proposal: the
+marketing site, the documentation and the new pricing page.</div><div><br></div><div>Could you
+sign it by Friday? Then we can start on the 14th.</div><div><br></div><div>Thanks,</div>
+<div>Maria</div><div><br></div><div>--</div><div>Maria Chen</div><div>Acme Design Studio</div>
+</div><br><div class="gmail_quote"><div dir="ltr" class="gmail_attr">On Mon, Nov 23, 2026 at
+9:14 AM Me &lt;<a href="mailto:me@example.com">me@example.com</a>&gt; wrote:<br></div>
+<blockquote class="gmail_quote" style="margin:0px 0px 0px 0.8ex;border-left:1px solid
+rgb(204,204,204);padding-left:1ex"><div dir="ltr">Hi Maria,<div><br></div><div>Thanks, this
+looks great. Let's go with all three phases.</div></div></blockquote></div>"#,
+    ),
     (
         "Issue #212: Local-first software, five years on",
         r#"<!DOCTYPE html><html><head><title>The Weekly Byte</title><style>
@@ -157,7 +170,9 @@ const SAMPLES: &[Sample] = &[
         body: "Hi,\n\nAttached is the contract for the website redesign we talked about on \
                Tuesday. The scope is the same as in the proposal: the marketing site, the \
                documentation and the new pricing page.\n\nCould you sign it by Friday? Then we \
-               can start on the 14th.\n\nThanks,\nMaria\n\n--\nMaria Chen\nAcme Design Studio",
+               can start on the 14th.\n\nThanks,\nMaria\n\n--\nMaria Chen\nAcme Design Studio\n\n\
+               On Mon, Nov 23, 2026 at 9:14 AM Me <me@example.com> wrote:\n> Hi Maria,\n>\n> \
+               Thanks, this looks great. Let's go with all three phases.\n",
         hours_ago: 30.,
         remote_images: 2,
         attachments: &[(
@@ -921,6 +936,14 @@ mod tests {
             .filter(|p| matches!(p.kind, rich::Kind::Row { .. }))
             .count();
         assert_eq!(rows, 4);
+        // Maria's reply hides the quote at the end, and who wrote it; her signature stays.
+        let contract = rich::shown(&email("Contract for the redesign"));
+        let shown = contract.without_end_quote().unwrap();
+        assert!(
+            shown.text.ends_with("Maria Chen\nAcme Design Studio"),
+            "{}",
+            shown.text
+        );
         // The list's preview is the text, without the image's alt text.
         let summary = store.summary(issue.id).unwrap().unwrap();
         assert!(

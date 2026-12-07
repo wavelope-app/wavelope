@@ -207,6 +207,87 @@ impl Rich {
         }
     }
 
+    /// The quote at the end of a reply, to hide until it's asked for: its lines (as `lines()`
+    /// counts them), from the line before it that says who wrote it ("On …, … wrote:", which
+    /// Gmail's text part wraps over two lines when it's long), if there's one, to its last. Only
+    /// blank lines or a signature may follow it. None when there's no such quote, when there's
+    /// nothing above it (the message is all quote), or when it's a forward.
+    pub fn end_quote(&self) -> Option<Range<usize>> {
+        let lines: Vec<Range<usize>> = self.lines().collect();
+        let blank = |index: usize| self.text[lines[index].clone()].trim().is_empty();
+        let quoted = |index: usize| self.paragraphs[index].quote > 0;
+        // From the end: blank lines, and a signature with no quote in it.
+        let mut end = lines.len();
+        if let Some(signature) = (0..lines.len()).rev().find(|&index| {
+            self.text[lines[index].clone()].trim_end() == "--" && !(index..lines.len()).any(quoted)
+        }) {
+            end = signature;
+        }
+        while end > 0 && blank(end - 1) && !quoted(end - 1) {
+            end -= 1;
+        }
+        if end == 0 || !quoted(end - 1) {
+            return None;
+        }
+        let mut start = end - 1;
+        while start > 0 && quoted(start - 1) {
+            start -= 1;
+        }
+        // Who wrote it, on the line before (past blank lines).
+        let mut before = start;
+        while before > 0 && blank(before - 1) {
+            before -= 1;
+        }
+        if before > 0
+            && self.text[lines[before - 1].clone()]
+                .trim_end()
+                .ends_with(':')
+        {
+            before -= 1;
+            if before > 0
+                && self.text[lines[before - 1].clone()]
+                    .trim_end()
+                    .ends_with('<')
+            {
+                before -= 1;
+            }
+            start = before;
+        }
+        let forward = (start.saturating_sub(2)..end)
+            .any(|index| from_text::is_forward_marker(&self.text[lines[index].clone()]));
+        let above = (0..start).any(|index| !blank(index));
+        (above && !forward).then_some(start..end)
+    }
+
+    /// Without the quote at the end (`end_quote`), and the blank lines before it: what a reply
+    /// shows until its quote is asked for. Its signature, after the quote, stays.
+    pub fn without_end_quote(&self) -> Option<Rich> {
+        let quote = self.end_quote()?;
+        let lines: Vec<Range<usize>> = self.lines().collect();
+        let mut end = quote.start;
+        while end > 0 && self.text[lines[end - 1].clone()].trim().is_empty() {
+            end -= 1;
+        }
+        let mut shown = self.slice(0..end);
+        let rest = self.slice(quote.end..lines.len());
+        if rest.has_text() {
+            shown.append(&rest);
+        }
+        Some(shown)
+    }
+
+    /// `other` after this, from a new paragraph.
+    fn append(&mut self, other: &Rich) {
+        let offset = self.text.len() + 1;
+        self.text.push('\n');
+        self.text.push_str(&other.text);
+        self.paragraphs.extend(other.paragraphs.iter().cloned());
+        self.spans.extend(other.spans.iter().map(|span| Span {
+            range: span.range.start + offset..span.range.end + offset,
+            style: span.style.clone(),
+        }));
+    }
+
     /// The line a list shows for it, up to `limit` characters: its text, without quotes (and the
     /// line before one that says who wrote it), the signature, images and a table's tabs.
     pub fn preview(&self, limit: usize) -> String {
@@ -944,6 +1025,44 @@ impl Builder {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_quote_at_the_end_of_a_reply_is_hidden_with_who_wrote_it() {
+        let text = |text: &str| from_text(text, TextFormat::default());
+        let hidden = |text: &str| {
+            let rich = from_text(text, TextFormat::default());
+            rich.end_quote().map(|lines| {
+                let ranges: Vec<_> = rich.lines().collect();
+                rich.text[ranges[lines.start].start..ranges[lines.end - 1].end].to_string()
+            })
+        };
+        // Gmail, in Slovak: the line saying who wrote it goes with the quote.
+        let reply = "Ahoj,\n\nv sobotu môžem.\n\nDňa po 7. 12. 2026 o 10:00 Jana \
+                     <jana@example.sk> napísal(a):\n> Máš čas?\n>\n> Jana\n";
+        let quote = hidden(reply).unwrap();
+        assert!(quote.starts_with("Dňa po 7. 12. 2026"), "{quote}");
+        assert!(quote.ends_with("Máš čas?\n\nJana"), "{quote}");
+        let shown = text(reply).without_end_quote().unwrap();
+        assert_eq!(shown.text, "Ahoj,\n\nv sobotu môžem.");
+        // Gmail wraps a long line over two.
+        let wrapped = "Sure.\n\nOn Mon, Dec 7, 2026 at 10:00 AM Jana Nováková <\n\
+                       jana@example.sk> wrote:\n> Lunch?\n";
+        let shown = text(wrapped).without_end_quote().unwrap();
+        assert_eq!(shown.text, "Sure.");
+        // A signature after the quote stays.
+        let signed = "Yes.\n\nOn Monday, Jana wrote:\n> Lunch?\n\n-- \nMe\n";
+        let shown = text(signed).without_end_quote().unwrap();
+        assert_eq!(shown.text, "Yes.\n\n-- \nMe");
+        // A quote with the reply under it isn't at the end; all quote, nothing to hide;
+        // a forward is never hidden.
+        assert_eq!(hidden("> Lunch?\n\nYes.\n"), None);
+        assert_eq!(hidden("On Monday, Jana wrote:\n> Lunch?\n"), None);
+        assert_eq!(hidden("FYI\n\nBegin forwarded message:\n> Lunch?\n"), None);
+        assert_eq!(hidden("Just text.\n"), None);
+        // Inline replies: only the last quote, after the last answer, is at the end.
+        let inline = "> One?\nYes.\n> Two?\n";
+        assert_eq!(hidden(inline).unwrap(), "Two?");
+    }
 
     fn rich(text: &str, kinds: &[(Kind, u8)], spans: &[(Range<usize>, Style)]) -> Rich {
         let mut rich = Rich::plain(text);

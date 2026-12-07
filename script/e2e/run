@@ -367,6 +367,11 @@ check "in its thread: the proposal, the reply to it, then the contract" \
   wait_for 3 log_since "showed thread of email $contract: 3 messages"
 sleep 0.5
 shot 05-power-through-thread
+check "the quote at the end of Maria's reply is hidden: a box under it shows it" \
+  wait_for 3 log_has "quote of email $contract at "
+log_mark
+key $KEY_Q
+check "q shows it" wait_for 3 log_since "showed the quote of email $contract"
 
 step "In a thread, j and k go from message to message, g and G to the first and the last"
 key $KEY_K

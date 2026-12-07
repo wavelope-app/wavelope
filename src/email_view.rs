@@ -61,7 +61,7 @@ use crate::format;
 use crate::glide::Glide;
 use crate::keys::{
     ApproveSender, FirstEmail, HalfPageDown, HalfPageUp, LastEmail, NextEmail, PreviousEmail,
-    ScrollDown, ScrollUp, ToggleBlock,
+    ScrollDown, ScrollUp, ShowQuote, ToggleBlock,
 };
 use crate::layout::{Layout, log_position};
 use crate::lift::Lifts;
@@ -170,6 +170,10 @@ struct Message {
     sender: Option<Sender>,
     /// The text to select and copy.
     texts: Texts,
+    /// The quote at the end of a reply (`Rich::end_quote`) was asked for (`q`): it shows.
+    quote_shown: bool,
+    /// It has a quote at the end, hidden: a box under the text reveals it.
+    quote_hidden: bool,
     /// Something went wrong opening one of its attachments.
     notice: Option<SharedString>,
     /// Where its sheet was drawn last, in the window: where it folds up from when it's archived.
@@ -183,11 +187,13 @@ impl Message {
     fn new(email: Email, cx: &mut App) -> Self {
         let sender = sender_of(cx.global::<Store>(), &email);
         let texts = Texts::new(cx);
-        texts.show(&email, cx);
+        let quote_hidden = texts.show(&email, false, cx);
         Self {
             email,
             sender,
             texts,
+            quote_shown: false,
+            quote_hidden,
             notice: None,
             sheet_bounds: Rc::default(),
             drawn_scale: 1.,
@@ -198,7 +204,7 @@ impl Message {
     /// hasn't changed).
     fn update(&mut self, email: Email, cx: &mut App) {
         self.sender = sender_of(cx.global::<Store>(), &email);
-        self.texts.show(&email, cx);
+        self.quote_hidden = self.texts.show(&email, self.quote_shown, cx);
         self.email = email;
     }
 }
@@ -298,16 +304,22 @@ impl Texts {
         }
     }
 
-    /// Shows `email`'s text (keeping a selection where it hasn't changed).
-    fn show(&self, email: &Email, cx: &mut App) {
+    /// Shows `email`'s text (keeping a selection where it hasn't changed): without the quote at
+    /// the end of a reply unless `quote` (`Rich::without_end_quote`). Returns whether it hid one.
+    fn show(&self, email: &Email, quote: bool, cx: &mut App) -> bool {
         self.email_id.set(email.id);
         let address = email.from.email.clone();
         self.address
             .update(cx, |field, cx| field.set_read_only_text(&address, cx));
-        let body = rich::shown(email);
+        let shown = rich::shown(email);
+        let (body, hidden) = match (!quote).then(|| shown.without_end_quote()).flatten() {
+            Some(body) => (body, true),
+            None => (shown, false),
+        };
         let muted = signature(&body);
         self.body
             .update(cx, |field, cx| field.set_rich_text(&body, muted, cx));
+        hidden
     }
 }
 
@@ -791,6 +803,26 @@ impl EmailView {
         if index != self.current && !self.reply_focused {
             self.select(index, false, cx);
         }
+    }
+
+    /// q: the quote at the end of the current message, hidden until now.
+    fn show_quote(&mut self, _: &ShowQuote, _: &mut Window, cx: &mut Context<Self>) {
+        self.reveal_quote(self.current, cx);
+    }
+
+    /// Shows the quote at the end of the message `index`, for as long as the view lasts.
+    fn reveal_quote(&mut self, index: usize, cx: &mut Context<Self>) {
+        let Some(message) = self.messages.get_mut(index) else {
+            return;
+        };
+        if !message.quote_hidden {
+            return;
+        }
+        message.quote_shown = true;
+        let email = message.email.clone();
+        message.quote_hidden = message.texts.show(&email, true, cx);
+        debug_log(format_args!("showed the quote of email {}", email.id));
+        cx.notify();
     }
 
     fn next_email(&mut self, _: &NextEmail, _: &mut Window, cx: &mut Context<Self>) {
@@ -1299,6 +1331,9 @@ impl EmailView {
         let message = &self.messages[index];
         let id = message.email.id;
         let body = render_body(message, scale);
+        let quote = message
+            .quote_hidden
+            .then(|| render_quote_button(index, id, scale, theme, cx));
         let attachments = self.render_attachments(index, scale, theme, cx);
         let countdown = self.render_countdown(index, scale, watch, theme, cx);
         let sheet_bounds = message.sheet_bounds.clone();
@@ -1342,6 +1377,7 @@ impl EmailView {
                 .size_full(),
             )
             .child(body)
+            .children(quote)
             .children(attachments)
             .children(countdown)
             .children(folding.and_then(|folding| fold::corner(folding, FOLD, scale, theme)))
@@ -1566,6 +1602,56 @@ impl EmailView {
     }
 }
 
+/// Under a reply's text, the box that shows the quote at the end, hidden until it's asked for: a
+/// click, or `q`.
+fn render_quote_button(
+    index: usize,
+    id: i64,
+    scale: f32,
+    theme: &Theme,
+    cx: &mut Context<EmailView>,
+) -> AnyElement {
+    let z = move |value: f32| px(value * scale);
+    div()
+        .flex()
+        .mt(z(14.))
+        .child(
+            div()
+                .id(("quote", id as u64))
+                .relative()
+                .flex()
+                .items_center()
+                .gap(z(8.))
+                .px(z(10.))
+                .py(z(4.))
+                .rounded(z(6.))
+                .bg(theme.hover)
+                .text_size(z(13.))
+                .text_color(theme.secondary_text)
+                .cursor_pointer()
+                .hover(|style| style.text_color(theme.text))
+                .on_click(
+                    cx.listener(move |this, _: &ClickEvent, _, cx| this.reveal_quote(index, cx)),
+                )
+                // Where it is, for the e2e test to click.
+                .child(
+                    canvas(
+                        move |bounds, _, _| {
+                            log_position(format!("quote of email {id}"), bounds.center())
+                        },
+                        |_, _, _, _| {},
+                    )
+                    .absolute()
+                    .top_0()
+                    .left_0()
+                    .size_full(),
+                )
+                .child("Reveal quoted text")
+                .child(ui::scaled_key_hint("Q", theme, scale)),
+        )
+        .into_any_element()
+}
+
 fn render_body(message: &Message, scale: f32) -> AnyElement {
     let z = move |value: f32| px(value * scale);
     let id = message.email.id;
@@ -1715,6 +1801,7 @@ impl Render for EmailView {
             .on_action(cx.listener(Self::scroll_up))
             .on_action(cx.listener(Self::half_page_down))
             .on_action(cx.listener(Self::half_page_up))
+            .on_action(cx.listener(Self::show_quote))
             .on_action(cx.listener(Self::next_email))
             .on_action(cx.listener(Self::previous_email))
             .on_action(cx.listener(Self::first_email))

@@ -95,6 +95,11 @@ What it's for:
   the text: a little colorful picture and its alt text; a click opens it (or its link) in the
   browser, and nothing loads before that. Tracking pixels, small icons and decorative images
   leave nothing.
+- **The quote at the end of a reply is hidden.** What the reply quotes, under the line saying who
+  wrote it (Gmail's, Apple Mail's, Outlook's, in Slovak too), is left out when it's at the end:
+  the messages before it are in the thread anyway. A box under the text, "Reveal quoted text",
+  shows it, or `q`. A quote between the reply's own lines stays (muted, with its bar), and a
+  forward is never hidden.
 - **Selectable text.** A message's subject, the band's address and the body select with the mouse
   (drag, double-click a word, triple-click a paragraph); `⌘C` copies the selection.
 - **Names and addresses.** A name and its address on one line have a faint dot between them,
