@@ -9,11 +9,14 @@ keeps what's done.
 - A message is shown in Waterway's own type, size and colors, light and dark, never the
   sender's layout. It comes from one of three routes, in this order:
   1. **Its HTML, through a simple subset**: links, bold, italics, headings, lists, quotes,
-     paragraphs and line breaks (tables taken apart: see below). When at least 90% of the
-     HTML part's visible text is in what the subset understands, that's what's shown.
-  2. **Its text part**, when the HTML doesn't pass (or there's none), tidied (below).
-  3. **Neither**: the sheet says the message can't be shown here, with the button that opens
-     the original.
+     paragraphs, line breaks, tables (in columns) and images (as their alt text, beside a
+     colorful image icon). Whenever the HTML part has text to show.
+  2. **Its text part**, when there's no HTML, tidied (below).
+  3. **Its HTML anyway**, when it has images and no text (each image's chip, below); and when
+     there's nothing at all, the sheet says so, with the button that opens the original.
+
+  No threshold: an earlier idea took the HTML only when 90% of its text was in the subset;
+  with tables and images in it, 99% of HTML parts are entirely in it (below).
 - Any message with HTML can open its **original** in a window of its own, a web view: with
   JavaScript off, links opening in the browser, remote content only for approved senders, and
   not at all for a blocked sender. A button, and a key.
@@ -39,22 +42,30 @@ notifications, people) 37%: payments, invoices, deliveries, tickets, government 
 notices. Plain text alone can't show a third of that mail.
 
 **The subset.** 95% of the HTML parts are entirely in the subset as planned here (2,014 of
-2,124), 4% at 90–99% and 1% under 90%. By route:
+2,124), and 99% are 90% or more in it. By route:
 
-| | HTML | Text | Neither |
+| | HTML | Text | HTML, images only |
 |---|---|---|---|
-| Newsletters and lists (539) | 97% | 2% | 0 |
-| Everything else received (1,574) | 91% | 7% | 4 messages |
-| Of which written by people in a mail program (151) | 71% | 26% | 3 messages |
-| Sent (142) | 88% (100% leaving quotes out) | 12% | 0 |
+| Newsletters and lists (539) | 98% | 2% | 0 |
+| Everything else received (1,574) | 92% | 8% | 4 messages |
+| Of which written by people in a mail program (151) | 74% | 25% | 3 messages |
+| Sent (142) | 100% | 0 | 0 |
 
-People's mail goes to text when they write plain text only (37 of the 151 had no HTML).
-Everything under "neither" is a picture with no text.
+The text route is the mail with no HTML: people who write plain text (37 of the 151), and a
+few services. None has nothing to show.
 
 **Tables decide it.** Without tables, the subset takes only 15% of the commercial mail and
 leaves a third of it for the web view: nearly all of it is laid out in tables. Most tables
 are layout (a column of blocks); 18% of the commercial HTML parts have a tenth or more of their
-text in data rows (two or more cells with text, as a receipt's "Order no. | 1066…").
+text in data rows (two or more cells with text, as a receipt's "Order no. | 1066…"). Those rows'
+cells are short: the longest cell is under 40 characters in 84% of the 2,594 rows, under 120 in
+99%; 10 rows (7 messages) have a cell over 300 characters, articles side by side.
+
+**Images.** Of 10,790 images: 1,832 tracking pixels (3 px or less, or hidden), 2,492 with an
+empty `alt` (decorative, by HTML's rule), 1,570 icons of 32 px or less with alt text (mostly
+social links), 3,309 others with alt text and 1,458 with no `alt` at all; two thirds are links;
+129 are inline (`cid:`). As chips (below), a message gets 1 (the median), 8 (the 90th
+percentile), 46 at most.
 
 **What else is in the HTML.** Hidden text (the line a list shows as a preview, padded out,
 with `display:none` and the like) in 31% of HTML parts: it must not show. Images in 76% (logos,
@@ -79,7 +90,7 @@ reply. The HTML marks the quote (`blockquote`, Gmail's `gmail_quote`, Outlook's
 
 ### 1. The HTML subset
 
-A real HTML parser (`html5ever`: mail HTML leaves `p`, `li` and `td` unclosed), then a walk that
+The HTML parsed as a browser would (`scraper`: see "The parser"), then a walk over the tree that
 builds the rich text (below):
 
 - **Kept**: `p`, `div`, `section`, `article`, `header`, `footer`, `center` and the like as
@@ -89,20 +100,25 @@ builds the rich text (below):
   as bold, italic, struck through; `code`, `tt`, `kbd`, `pre` in the monospaced font.
 - **Taken as their contents**: `span`, `font`, `small`, `big`, `sup`, `sub`, `u`, `label`,
   `time`, `nobr`, `details`, `summary`.
-- **Tables**: a row with one cell holding text is a block per cell (layout). A row with two or
-  more cells holding text is one line, its cells joined by a faint dot (as `ui::name_dot` joins a
-  name and an address). The innermost row decides, in nested tables.
+- **Tables**: a row with one cell holding text is a block per cell (layout). Rows with two or
+  more cells holding text are a table, shown in columns: as wide as their cells (a long cell
+  wraps), aligned as the HTML says (`align`, `text-align`; left otherwise), `th` cells bold. A row
+  with a cell over 300 characters is layout again (articles side by side): its cells one under
+  the other. In nested tables, the innermost row decides.
 - **Dropped, with what's in them**: `head`, `style`, `script`, `title`, `template`, `svg`,
   `video`, `audio`, `iframe`, `object`, form controls; anything hidden: `display:none`,
-  `visibility:hidden`, `mso-hide:all`, `max-height:0`, `opacity:0`, the `hidden` attribute.
-  Not `font-size:0` or `line-height:0`: tables set them on a wrapper and reset them inside.
-- **Images**: not shown. A linked image with alt text becomes the link, the alt its text.
-  Inline (`cid:`) images are listed with the attachments.
+  `visibility:hidden`, `mso-hide:all`, `max-height:0`, `opacity:0`, the `hidden` attribute, in
+  the element's `style` or by a rule of the message's own `<style>` (outside `@media`). Not
+  `font-size:0` or `line-height:0`: tables set them on a wrapper and reset them inside.
+- **Images**: each is a chip in the text, a colorful image icon and its alt text ("Image" when
+  it has no `alt`). A click opens its link, or, when it isn't in one, the image itself in the
+  browser; an inline (`cid:`) image's chip opens the attachment (downloading it then). No chip
+  for a tracking pixel (3 px or less, or hidden), an image with an empty `alt` (decorative, by
+  HTML's rule) or an icon of 32 px or less with no `alt`. Nothing loads for a chip: the image
+  is only fetched when it's opened, by the browser.
 - **Whitespace** collapses as HTML's does; empty blocks go; one empty line at most between
   blocks; invisible padding characters are stripped (U+034F, U+200B–U+200D, U+2060, U+FEFF,
   U+00AD).
-- **The measure**: the share of the visible text (characters, hidden text left out) inside
-  elements the walk knows. Under 90%, or no text at all, and the route fails.
 - **Quotes**: `blockquote` (Apple Mail's `type="cite"`, Gmail's inside `gmail_quote`) is a
   quote, and its attribution line (`gmail_attr`, Thunderbird's `moz-cite-prefix`, the paragraph
   just before) goes with it. Outlook marks no quote: everything after `divRplyFwdMsg` or
@@ -110,7 +126,8 @@ builds the rich text (below):
 
 ### 2. The text part
 
-When the HTML fails, or there's none. Into the same rich text:
+When there's no HTML part, or the HTML has no text of its own and a text part has some. Into the
+same rich text:
 
 - Each line a line (no reflowing), but `format=flowed` (RFC 3676, `DelSp`) joined into
   paragraphs.
@@ -122,10 +139,42 @@ When the HTML fails, or there's none. Into the same rich text:
   wraps over two lines when it's long) goes with the quote after it. A forward ("Begin
   forwarded message:", "---------- Forwarded message ---------") is never a quote.
 
-### 3. Neither
+### 3. Images only, or nothing
 
-An HTML part with no text the walk can show, and no text part: the sheet says the message
-can't be shown here, with the button that opens the original.
+An HTML part with images and no text, and no text part: route 1 all the same, its images'
+chips (4 messages of the 2,255). Nothing at all to show: the sheet says so, with the button
+that opens the original (none of the 2,255).
+
+## The parser
+
+`scraper` (0.29: html5ever 0.40 inside, Servo's `selectors` and `cssparser`; ISC licence):
+
+- **It parses as a browser does.** Mail HTML leaves `p`, `li` and `td` unclosed, nests tags
+  wrongly, closes what it never opened and carries Outlook's `o:p`; html5ever recovers from all
+  of it by the HTML standard's rules, as the browsers the senders tested in do.
+- **A tree to walk**, read-only, with parents, children and siblings: the tables (rows, cells,
+  the innermost row), the attribution line before a quote, everything after Outlook's
+  `divRplyFwdMsg`.
+- **CSS selectors**: the quote markers (`.gmail_quote`, `.gmail_attr`, `#divRplyFwdMsg`,
+  `#appendonsend`, `blockquote[type=cite]`, `.moz-cite-prefix`), and the message's own
+  `<style>` rules that hide something (`.preheader { display: none }`), applied by selecting
+  their selectors (`cssparser`, which comes with it, reads the rules).
+- The cost: html5ever, `selectors`, `cssparser` and `ego-tree` to build, all of them Servo's
+  or long-standing.
+
+Not these:
+
+- **`html5ever` alone**: the leanest, but it needs a DOM of our own; `markup5ever_rcdom` says
+  it's "basic, unsupported… for use by tests", and the selectors would be by hand. Only if
+  `scraper`'s dependencies come to matter.
+- **`kuchikiki`** (Brave's `kuchiki`): html5ever too, with a tree to change; nothing here changes
+  the HTML.
+- **`lol_html`** (Cloudflare): streams HTML through CSS-selector handlers, without a tree;
+  tables and "what comes after" need one.
+- **`ammonia`**: a sanitizer, for showing HTML; the sheet never shows HTML, and what's sent is
+  written by `to_html`.
+- **`tl`, `html5gum`**: fast, but neither builds a tree the standard's way (`tl` guesses,
+  `html5gum` only tokenizes): mail HTML would come out wrong.
 
 ## The original, in a window of its own
 
@@ -150,9 +199,11 @@ can't be shown here, with the button that opens the original.
 - **The model**: the text as one string, paragraphs separated by `\n` (so the text field's
   editing, IME, undo, selection and spellchecking keep working on a string), each paragraph's
   kind (text, heading 1–3, list item with its depth and whether it's numbered, quote with its
-  depth, a data row), and spans over the text: bold, italic, struck through, monospaced, a link
-  with its URL.
-- **In**: `from_html` (route 1, with its measure) and `from_text` (route 2).
+  depth, a table's row: its cells separated by `\t`, which text never holds once whitespace is
+  collapsed, with each cell's alignment and whether it's a header), and spans over the text:
+  bold, italic, struck through, monospaced, a link with its URL, an image (over its alt text)
+  with its source and its link.
+- **In**: `from_html` (route 1) and `from_text` (route 2).
 - **Out**: `to_html`, our subset as HTML (only our tags, `href` the only attribute): what's
   stored, what a draft holds and what's sent; `to_text`, the plain text: the text part sent
   (list items as `- ` and `1. `, quotes as `> `, links as `text <URL>`), previews, search,
@@ -169,7 +220,11 @@ run when a message comes in (`insert_incoming`; the sync in Phase 5), never as i
 
 **Reading**: the read-only text field draws the model: headings larger, list items with their
 markers hanging left, quotes with the bar quotes have now, links in the accent color; a click
-on a link (not a drag) opens it in the browser. `⌘C` copies the text.
+on a link (not a drag) opens it in the browser. A table's rows are laid out in columns, each
+column as wide as its widest cell (a long cell wraps, within the sheet). An image's chip is its
+alt text with a colorful image icon before it, drawn in code in the theme's colors (as the
+envelope in `flight.rs` and the folded corner are, light and dark; gpui's `svg()` tints an icon
+one color); a click opens it, as a link's does. `⌘C` copies the text.
 
 **Writing**, in the same field, editable, with no markers ever:
 
@@ -181,6 +236,8 @@ on a link (not a drag) opens it in the browser. `⌘C` copies the text.
   text; Tab and ⇧Tab indent an item (elsewhere they still go from field to field).
 - A URL typed or pasted becomes a link. Pasted HTML (from a browser, another message) goes
   through `from_html`; plain text through `from_text`.
+- Tables and images aren't made while writing (no keys for them); one pasted, or in the message
+  a reply quotes, stays as it is, whole: it can be deleted, not edited cell by cell.
 - Sending: `multipart/alternative`, `to_text` and `to_html`. A reply quotes the message it
   answers as a quote (`blockquote type="cite"` in the HTML, `> ` in the text) under its "On …,
   … wrote:" line. Signatures stay plain text, a paragraph each line.
@@ -204,8 +261,9 @@ Self's, so Self keeps its own.
 
 - Unit tests for `rich.rs` on made-up HTML and text, written after the patterns above: a Gmail
   reply in Slovak, an Outlook reply, Apple Mail's quote, a newsletter in layout tables with a
-  hidden preview line and an image-only button, a receipt with data rows, a text part with
-  `text ( URL )` links, leftover codes and flowed lines, a picture with no text. No real mail.
+  hidden preview line (inline, and by a `<style>` rule), social icons and a tracking pixel, a
+  receipt with data rows aligned right, articles side by side, a text part with `text ( URL )`
+  links, leftover codes and flowed lines, a picture with no text. No real mail.
 - The sample mail (`sample.rs`) gets HTML parts for the same cases, changed together with the
   e2e script.
 - Real mail is for checking by hand, on this Mac, outside the repo: never committed, and not
@@ -223,21 +281,22 @@ On the branch `phase-3`, a commit for each, with its tests, its e2e checks and i
 - [ ] Storage: the migration (`html`, `rich`, `preview`), `Email::html` and `Email::rich`,
       `summary_select`'s preview, `insert_incoming` taking the parts.
 - [ ] `rich.rs`: the model, `to_text`, `to_html`, and `from_text` with the tidying (route 2).
-- [ ] `from_html` and its measure (route 1); `insert_incoming` picks the route.
+- [ ] `from_html` (route 1), with `scraper`; `insert_incoming` picks the route.
 - [ ] Reading: the read-only field draws the model; links open in the browser.
+- [ ] Tables in columns.
+- [ ] Images' chips, and their icon.
 - [ ] Hiding the quote at the end, and `q`.
-- [ ] The original in its window, `⇧O`; `Store::remote_content`; the sheet for "neither".
+- [ ] The original in its window, `⇧O`; `Store::remote_content`; the sheet for a message with nothing to show.
 - [ ] Writing: the editable field on the model, its keys, pasting.
 - [ ] Sending the text and the HTML; a reply's quote.
 - [ ] The Markdown leftovers gone.
 - [ ] WORK.md.
 
-## Open questions
+## Decided
 
-- The HTML parser: `html5ever` with `markup5ever_rcdom`, or `scraper` (built on it) for
-  convenience. `lol_html` streams, without a tree: the measure and the tables need one.
-- Images' alt text: shown faint, or not at all (only a linked image's, as its link's text)?
-- Data rows as a line with dots, or a real grid (cells in columns, in a field that's one string
-  today)?
-- 90% is the operator's figure; on the mailbox measured, only 1% of HTML parts fall under it,
-  so the threshold matters less than what the walk understands.
+- No threshold for the HTML route (it was to be 90% of the text in the subset): with tables and
+  images in the subset, 99% of HTML parts pass it anyway.
+- The parser: `scraper` (above).
+- Images: a chip, a colorful icon and the alt text, opening the image (or its link).
+- Tables: real columns.
+- Not Markdown: one rich-text model of our own.

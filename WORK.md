@@ -8,11 +8,12 @@ Newest first within each section. See TASK.md for the brief.
 ### Phase 3: showing mail, and writing it
 
 The plan, the decisions and the work list are in `phase3-plan.md`: a message shown from a simple
-subset of its HTML (tables taken apart), or its text part (tidied), or its original in a web
-view; the quote at the end of a reply hidden; WYSIWYG writing on the same rich text, sent as
-HTML and text. No Markdown: the text field's Markdown is a leftover from Self. Earlier ideas,
-dropped after measuring real mail: plain text only (a third of the mail received is HTML only),
-and the HTML converted to text only when there's no text part.
+subset of its HTML (tables in columns, images as chips, parsed with `scraper`), or its text part
+(tidied), with its original in a web view; the quote at the end of a reply hidden; WYSIWYG
+writing on the same rich text, sent as HTML and text. No Markdown: the text field's Markdown is a
+leftover from Self. Earlier ideas, dropped after measuring real mail: plain text only (a third
+of the mail received is HTML only), the HTML converted to text only when there's no text part,
+and taking the HTML only when 90% of its text is in the subset (99% of HTML parts are).
 
 ### Phase 4: Contacts
 
