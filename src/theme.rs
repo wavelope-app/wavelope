@@ -125,6 +125,12 @@ pub struct Theme {
     pub power_strip_edge: Hsla,
     pub power_strip_text: Hsla,
     pub power_strip_icon: Hsla,
+    /// An image in a message's text (`text_field.rs`): the chip around its icon and alt text,
+    /// and the icon, a little picture: sky, sun and a green hill.
+    pub image_chip: Hsla,
+    pub image_sky: Hsla,
+    pub image_sun: Hsla,
+    pub image_hill: Hsla,
 }
 
 impl Global for Theme {}
@@ -174,6 +180,10 @@ impl Theme {
             power_strip_edge: oklch(1., 0.020, 100.).hsla().alpha(0.85),
             power_strip_text: oklch(0.360, 0.070, 75.).into(),
             power_strip_icon: oklch(0.560, 0.150, 68.).into(),
+            image_chip: oklch(0.955, 0.012, 240.).into(),
+            image_sky: oklch(0.800, 0.095, 228.).into(),
+            image_sun: oklch(0.880, 0.165, 92.).into(),
+            image_hill: oklch(0.640, 0.165, 148.).into(),
         }
     }
 
@@ -224,6 +234,10 @@ impl Theme {
             power_strip_edge: oklch(0.950, 0.120, 100.).hsla().alpha(0.30),
             power_strip_text: oklch(0.960, 0.050, 100.).into(),
             power_strip_icon: oklch(0.890, 0.160, 96.).into(),
+            image_chip: oklch(0.300, 0.008, 70.).into(),
+            image_sky: oklch(0.620, 0.100, 232.).into(),
+            image_sun: oklch(0.860, 0.150, 92.).into(),
+            image_hill: oklch(0.600, 0.140, 150.).into(),
         }
     }
 

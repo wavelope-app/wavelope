@@ -17,9 +17,9 @@ use gpui::{
     CursorStyle, ElementId, ElementInputHandler, Entity, EntityInputHandler, EventEmitter,
     FocusHandle, Focusable, Font, FontStyle, FontWeight, GlobalElementId, Hsla, KeyBinding,
     KeyDownEvent, Keystroke, LayoutId, MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent,
-    PaintQuad, Pixels, Point, ScrollHandle, ShapedLine, SharedString, StrikethroughStyle, Style,
-    Task, TextAlign, TextRun, UTF16Selection, UnderlineStyle, Window, WrappedLine, actions,
-    anchored, deferred, div, fill, point, prelude::*, px, relative, size,
+    PaintQuad, PathBuilder, Pixels, Point, ScrollHandle, ShapedLine, SharedString,
+    StrikethroughStyle, Style, Task, TextAlign, TextRun, UTF16Selection, UnderlineStyle, Window,
+    WrappedLine, actions, anchored, deferred, div, fill, point, prelude::*, px, relative, size,
 };
 use unicode_segmentation::UnicodeSegmentation;
 
@@ -2241,6 +2241,8 @@ struct RunStyle {
     strike: bool,
     mono: bool,
     link: bool,
+    /// An image's alt text, with nothing to open.
+    image: bool,
 }
 
 /// Shapes the field's text line by line, wrapped to `width` if given. Returns the lines and
@@ -2265,6 +2267,12 @@ fn layout_lines(
         .chain(spans)
     {
         boundaries.extend([range.start, range.end].map(|offset| offset.min(content.len())));
+    }
+    // An image's character is a run of its own (`shape`).
+    for span in &field.spans {
+        if matches!(span.style, rich::Style::Image(_)) {
+            boundaries.push((span.range.start + rich::IMAGE.len_utf8()).min(content.len()));
+        }
     }
     boundaries.sort_unstable();
     boundaries.dedup();
@@ -2421,6 +2429,74 @@ fn layout_lines(
     (lines, y)
 }
 
+/// The colors of an image's chip (`Theme::image_chip` and the rest).
+struct ChipColors {
+    chip: Hsla,
+    sky: Hsla,
+    sun: Hsla,
+    hill: Hsla,
+}
+
+impl ChipColors {
+    fn new(cx: &App) -> Self {
+        let theme = theme(cx);
+        Self {
+            chip: theme.image_chip,
+            sky: theme.image_sky,
+            sun: theme.image_sun,
+            hill: theme.image_hill,
+        }
+    }
+}
+
+/// An image in rich text (`rich::IMAGE` and its alt text, `range`): a chip around it, and a
+/// little picture where the image's character is (shaped as an em space: `shape`), sky, sun and
+/// a green hill.
+fn paint_chip(layout: &FieldLayout, range: Range<usize>, colors: &ChipColors, window: &mut Window) {
+    let line = layout.line_for_offset(range.start);
+    let em = line.font_size;
+    let height = (em * 1.45).min(line.line_height);
+    for rect in layout.selection_rects(range.clone()) {
+        let top = rect.origin.y + (rect.size.height - height) / 2.;
+        let chip = Bounds::from_corners(
+            point(rect.left() - px(3.), top),
+            point(rect.right() + px(4.), top + height),
+        );
+        window.paint_quad(fill(chip + layout.text_origin, colors.chip).corner_radii(px(4.)));
+    }
+    let at = layout.position_for_offset(range.start);
+    // As wide as the em space it's over, a little gap after it.
+    let next = layout.position_for_offset(range.start + rich::IMAGE.len_utf8());
+    let advance = if next.y == at.y { next.x - at.x } else { em };
+    let width = (advance - em * 0.25).clamp(em * 0.5, em * 0.9);
+    let height = width * 0.78;
+    let origin = layout.text_origin + at + point(px(0.), (line.line_height - height) / 2.);
+    let sky = Bounds::new(origin, size(width, height));
+    window.paint_quad(fill(sky, colors.sky).corner_radii(px(2.5)));
+    let radius = height * 0.15;
+    let sun = point(origin.x + width * 0.72, origin.y + height * 0.32);
+    let sun = Bounds::new(sun - point(radius, radius), size(radius * 2., radius * 2.));
+    window.paint_quad(fill(sun, colors.sun).corner_radii(radius));
+    // The hill, its feet inside the sky's rounded corners.
+    let at = |x: f32, y: f32| point(origin.x + width * x, origin.y + height * y);
+    let corner = 0.08;
+    let mut hill = PathBuilder::fill();
+    hill.move_to(at(0., 1. - corner * 1.3));
+    hill.line_to(at(0., 0.78));
+    hill.curve_to(at(0.62, 0.70), at(0.30, 0.30));
+    hill.curve_to(at(1., 0.74), at(0.82, 0.55));
+    hill.line_to(at(1., 1. - corner * 1.3));
+    hill.line_to(at(1. - corner, 1.));
+    hill.line_to(at(corner, 1.));
+    hill.close();
+    if let Ok(hill) = hill.build() {
+        window.paint_path(hill, colors.hill);
+    }
+}
+
+/// The system's font, for an image's em space.
+const SYSTEM_FONT: &str = ".AppleSystemUIFont";
+
 /// How far apart a table's columns are, in ems.
 const COLUMN_GAP: f32 = 1.5;
 
@@ -2573,20 +2649,28 @@ fn runs(
             ..RunStyle::default()
         };
         for span in field.spans.iter().filter(|span| within(&span.range)) {
-            match span.style {
+            match &span.style {
                 rich::Style::Bold => style.bold = true,
                 rich::Style::Italic => style.italic = true,
                 rich::Style::Strike => style.strike = true,
                 rich::Style::Mono => style.mono = true,
                 rich::Style::Link(_) => style.link = true,
-                rich::Style::Image(_) => {}
+                // A click opens its image: the color of a link. Nothing to open: muted.
+                rich::Style::Image(source) if !source.is_empty() => style.link = true,
+                rich::Style::Image(_) => style.image = true,
             }
         }
         let is_marked = marked.is_some_and(within);
         let is_misspelled = field.misspelled.iter().any(within);
-        let is_muted = muted || field.muted.iter().any(within);
+        let is_muted = muted || style.image || field.muted.iter().any(within);
         let is_name_dot = field.name_dots.iter().any(within);
         let is_address = field.found_addresses.iter().any(within);
+        // The em space an image's picture is drawn over: in the system's font, where it's an em
+        // wide (Albert Sans' is narrower).
+        let is_picture = run.len() == rich::IMAGE.len_utf8()
+            && field.spans.iter().any(|span| {
+                matches!(span.style, rich::Style::Image(_)) && span.range.start == run.start
+            });
         let color = if style.link {
             colors.link
         } else if is_name_dot {
@@ -2616,6 +2700,8 @@ fn runs(
             font: Font {
                 family: if style.mono || is_address {
                     theme::MONO.into()
+                } else if is_picture {
+                    SYSTEM_FONT.into()
                 } else {
                     font.family.clone()
                 },
@@ -2888,11 +2974,17 @@ impl Element for TextFieldElement {
             );
         }
         let bar_color = theme(cx).border;
+        let chip_colors = ChipColors::new(cx);
+        let images: Vec<Range<usize>> = (self.field.read(cx).spans.iter())
+            .filter(|span| matches!(span.style, rich::Style::Image(_)))
+            .map(|span| span.range.clone())
+            .collect();
         let layout = prepaint.layout.take().unwrap();
-        // Let the selection, cursor, and descenders spill slightly past the field.
+        // Let the selection, cursor, and descenders spill slightly past the field (and an image's
+        // chip past its text).
         let mask = Bounds::from_corners(
-            bounds.origin - point(px(2.), px(0.)),
-            bounds.bottom_right() + point(px(2.), px(4.)),
+            bounds.origin - point(px(4.), px(0.)),
+            bounds.bottom_right() + point(px(4.), px(4.)),
         );
         window.with_content_mask(Some(ContentMask { bounds: mask }), |window| {
             for line in &layout.lines {
@@ -2911,6 +3003,9 @@ impl Element for TextFieldElement {
                         )
                         .ok();
                 }
+            }
+            for image in &images {
+                paint_chip(&layout, image.clone(), &chip_colors, window);
             }
             for selection in prepaint.selections.drain(..) {
                 window.paint_quad(selection);

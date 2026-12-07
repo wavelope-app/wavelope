@@ -91,7 +91,10 @@ What it's for:
   accent color; a click on a link (not a drag) opens it in the browser. A table's data (a
   receipt's items, say) is in columns, each as wide as its widest cell (when they don't fit,
   the wide ones share the room and wrap), aligned as the HTML says, its header cells bold;
-  tables that only lay a newsletter out are taken apart into paragraphs.
+  tables that only lay a newsletter out are taken apart into paragraphs. An image is a chip in
+  the text: a little colorful picture and its alt text; a click opens it (or its link) in the
+  browser, and nothing loads before that. Tracking pixels, small icons and decorative images
+  leave nothing.
 - **Selectable text.** A message's subject, the band's address and the body select with the mouse
   (drag, double-click a word, triple-click a paragraph); `⌘C` copies the selection.
 - **Names and addresses.** A name and its address on one line have a faint dot between them,
