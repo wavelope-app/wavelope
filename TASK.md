@@ -137,10 +137,6 @@ Screening new senders out. New section "Screened out" or "Blocked". "b" next to 
 
 - Power through should go seamlessly through all emails in New section, including new senders. There's no need for the "continue with new senders?" special screen.
 
-### Inbox sections rework
-
-To have sections: Unread, Seen. New senders is gone, those emails still keep their label, and go to the Unread section, but on the bottom of it - if there are unread messages from known senders they always are on top of the New Senders. Emails that have been marked read/seen move to the Seen section, unless Archived of course. The section headers should be slightly gray, all across the app.
-
 ## Phase 3
 
 Email rendering - I want complex HTML emails to render well, but with automatic light/dark mode. Explore libraries and different approaches for this. Is there a well defined standard for a subset of HTML an email client should support?
