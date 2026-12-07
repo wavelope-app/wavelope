@@ -112,7 +112,8 @@ phases.
   because its context is deeper. The ⌘ binding is registered first: a menu shows an action's first
   binding. No mail action goes in a menu (a plain-letter key equivalent would fire while typing).
   The main window and a message's own window take the mail actions through `keys::on_mail_actions`:
-  a new `MailAction` gets its key there, once.
+  a new `MailAction` gets its key there, once. On a message open, Archive is `ArchiveThread`
+  (`Root::act`, `EmailWindow::act`): the whole thread, whichever message is the current one.
 - A message's text (subject, the band's address, body) is in read-only `TextField`s
   (`TextField::read_only`). Their key context is `SelectableText`, not `TextField`, so the
   plain-letter shortcuts work while one has the keyboard. `⌘C` there copies the selection;

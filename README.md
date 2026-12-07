@@ -45,7 +45,8 @@ What it's for:
   at its top, if it's taller than the page), `g` and `G` to the first and the last; the mouse moving
   over a sheet picks it, as in a list (a click too). A message opened further down a thread is a
   little above the middle of the page too. A list shows how many messages a thread has, on a little
-  stack.
+  stack. `a` there archives the whole thread, whichever message is the current one, mine too (mine
+  stay in Sent); with all of it archived, it goes back to the inbox.
 - **One-key shortcuts.** Plain letters when no text field has the keyboard; the same with `⌘`
   inside one (`⌘A` archives, except in a text field, where it selects all).
 - **Languages.** Spellchecking in English and Slovak (Hunspell dictionaries, as in Self), a
@@ -221,7 +222,7 @@ outside the repo, each message in the mailbox the file gives it.
 
 | Key | |
 |---|---|
-| `a` / `⌘A` | Archive (and mark read); in Archive, back to the inbox |
+| `a` / `⌘A` | Archive (and mark read); in Archive, back to the inbox; while reading, the whole thread |
 | `m` | Mark read or unread |
 | `s` / `⌘S` | Spam; in Spam, not spam |
 | `y` / `⌘Y` | Approve the sender (their remote content loads from then on) |

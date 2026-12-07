@@ -505,7 +505,7 @@ check "and stays read" equals "$(seen_of "$dinner")" 1
 sleep 0.8
 shot 07c-thread
 
-step "After the approved senders' new mail, straight on to the new senders'"
+step "In a thread, a archives all of it, from my reply too; ⌘Z brings it back"
 "$helper" keyboard com.apple.keylayout.US >/dev/null 2>&1
 log_mark
 key $KEY_K
@@ -515,6 +515,21 @@ key $KEY_J
 check "and j back down to the reply" wait_for 3 log_since "showed email $reply in its thread"
 sleep 0.4
 shot 07d-thread-reply
+log_mark
+key $KEY_A
+check "a on my reply archives Jana's message" wait_for 3 log_since "archived email $dinner"
+check "it flies to the Archive tab" wait_for 3 log_since "flew email $dinner to archive"
+check "mine stays in Sent" equals "$(mailbox_of "$reply")" sent
+check "on to the next thread" wait_for 3 log_since "power through: email $q4 (4 of 6)"
+log_mark
+key $KEY_Z cmd
+check "⌘Z brings it back" wait_for 3 log_since "undid Archived of email $dinner"
+check "in the inbox again, read as it was" \
+  equals "$(mailbox_of "$dinner") $(seen_of "$dinner")" "inbox 1"
+check "and shows its thread again" wait_for 3 log_since "power through: email $dinner (3 of 6)"
+sleep 0.4
+
+step "After the approved senders' new mail, straight on to the new senders'"
 key $KEY_L
 check "l goes on to the next thread" wait_for 3 log_since "power through: email $q4 (4 of 6)"
 key $KEY_L

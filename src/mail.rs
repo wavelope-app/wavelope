@@ -13,6 +13,10 @@ use crate::store::{EmailState, Mailbox, Store};
 pub enum MailAction {
     /// Archives a message (and marks it read); in the archive, moves it back to the inbox.
     Archive,
+    /// `a` in a thread: archives all of it, whichever message is the current one (mine too):
+    /// its mail in the inbox and News, and the message itself from wherever `Archive` takes
+    /// it. With none of that left, moves what's in the archive back to the inbox.
+    ArchiveThread,
     /// Marks a message read, or unread again.
     ToggleRead,
     /// Marks a message read (powering through: it may be read already, after a while open).
@@ -232,6 +236,57 @@ fn change(store: &Store, action: MailAction, email_id: i64) -> Result<Option<Don
                     id: email_id,
                     state: before,
                 }],
+            }
+        }
+        MailAction::ArchiveThread => {
+            let thread = store.thread(email_id)?;
+            let archiving: Vec<_> = thread
+                .iter()
+                .filter(|other| match other.mailbox {
+                    Mailbox::Inbox | Mailbox::News => true,
+                    Mailbox::Junk | Mailbox::Blocked => other.id == email_id,
+                    _ => false,
+                })
+                .collect();
+            let (moving, to, label, log) = if archiving.is_empty() {
+                let archived: Vec<_> = thread
+                    .iter()
+                    .filter(|other| other.mailbox == Mailbox::Archive)
+                    .collect();
+                (archived, Mailbox::Inbox, "Moved to the Inbox", "unarchived")
+            } else {
+                (archiving, Mailbox::Archive, "Archived", "archived")
+            };
+            // What it's about, for undo to show again: this message if it moved, or else the
+            // newest that did (mine stays in Sent).
+            let Some(shown) = moving
+                .iter()
+                .find(|other| other.id == email_id)
+                .or(moving.last())
+                .map(|other| other.id)
+            else {
+                return Ok(None);
+            };
+            let mut revert = Vec::new();
+            for other in moving {
+                let before = EmailState {
+                    mailbox: other.mailbox,
+                    seen: other.seen,
+                };
+                // Archived, it's read; back in the inbox, as it was.
+                let seen = to == Mailbox::Archive || other.seen;
+                store.set_email_state(other.id, EmailState { mailbox: to, seen })?;
+                debug_log(format_args!("{log} email {}", other.id));
+                revert.push(Revert::Email {
+                    id: other.id,
+                    state: before,
+                });
+            }
+            Done {
+                email_id: shown,
+                label: label.into(),
+                to: Some(to),
+                revert,
             }
         }
         MailAction::ToggleRead | MailAction::MarkRead => {
@@ -500,6 +555,50 @@ mod tests {
         apply(&store, MailAction::Archive, id).unwrap();
         apply(&store, MailAction::Archive, id).unwrap();
         assert_eq!(state(&store, id).mailbox, Mailbox::Inbox);
+    }
+
+    #[test]
+    fn a_thread_is_archived_whole_from_any_of_its_messages() {
+        let store = store();
+        let contract = first(&store, Mailbox::Inbox, |email| {
+            email.subject == "Contract for the redesign"
+        });
+        let thread = store.thread(contract).unwrap();
+        let states = |store: &Store| -> Vec<EmailState> {
+            thread.iter().map(|email| state(store, email.id)).collect()
+        };
+        let before = states(&store);
+        let mine = thread
+            .iter()
+            .find(|email| email.mailbox == Mailbox::Sent)
+            .unwrap()
+            .id;
+        // Archive alone leaves my message where it is.
+        assert!(apply(&store, MailAction::Archive, mine).unwrap().is_none());
+        let done = apply(&store, MailAction::ArchiveThread, mine)
+            .unwrap()
+            .unwrap();
+        assert_eq!(done.to, Some(Mailbox::Archive));
+        // Undo shows the contract again: mine didn't move.
+        assert_eq!(done.email_id, contract);
+        assert_eq!(
+            state(&store, contract),
+            EmailState {
+                mailbox: Mailbox::Archive,
+                seen: true,
+            }
+        );
+        assert_eq!(state(&store, mine).mailbox, Mailbox::Sent);
+        // All of it archived: again, it's back in the inbox (mine stays in Sent).
+        let back = apply(&store, MailAction::ArchiveThread, contract)
+            .unwrap()
+            .unwrap();
+        assert_eq!(back.to, Some(Mailbox::Inbox));
+        assert_eq!(state(&store, contract).mailbox, Mailbox::Inbox);
+        assert_eq!(state(&store, mine).mailbox, Mailbox::Sent);
+        revert(&store, &back).unwrap();
+        revert(&store, &done).unwrap();
+        assert_eq!(states(&store), before);
     }
 
     #[test]

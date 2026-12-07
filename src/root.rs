@@ -377,6 +377,11 @@ impl Root {
         let Some(id) = self.target(cx) else {
             return;
         };
+        // A message open is its thread: `a` archives all of it.
+        let action = match (&self.page, action) {
+            (Page::Email(_), MailAction::Archive) => MailAction::ArchiveThread,
+            _ => action,
+        };
         if action == MailAction::ToggleNews
             && let Some(sender) = mail::moving_to_news(cx.global::<Store>(), id)
         {
@@ -440,8 +445,9 @@ impl Root {
                 return;
             }
         };
+        // From the sheet the page shows, the envelope of what moved (a thread's: maybe not it).
         if let Some(to) = done.to {
-            self.fly(id, from, to, window, cx);
+            self.fly(done.email_id, from, to, window, cx);
         }
         if self.power.is_some() {
             // Approving a sender doesn't deal with the message: it stays open.

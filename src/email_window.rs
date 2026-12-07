@@ -104,6 +104,11 @@ impl EmailWindow {
     /// main window).
     fn act(&mut self, action: MailAction, window: &mut Window, cx: &mut Context<Self>) {
         let id = self.current(cx);
+        // Its thread: `a` archives all of it, as in the main window.
+        let action = match action {
+            MailAction::Archive => MailAction::ArchiveThread,
+            action => action,
+        };
         if action == MailAction::ToggleNews
             && let Some(sender) = mail::moving_to_news(cx.global::<Store>(), id)
         {
