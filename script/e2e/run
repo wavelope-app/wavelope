@@ -1121,7 +1121,18 @@ key $KEY_RETURN
 check "the reply in its thread" wait_for 3 log_since "showed thread of email $reply: 2 messages"
 sleep 0.6
 shot 16b-dark-thread
+log_mark
 key $KEY_ESCAPE
+check "Escape back to Sent's list, my reply selected" wait_for 3 log_since "showed list"
+log_mark
+key $KEY_A
+check "a on it there archives its thread too: Jana's message" \
+  wait_for 3 log_since "archived email $dinner"
+check "mine stays in Sent" equals "$(mailbox_of "$reply")" sent
+log_mark
+key $KEY_Z cmd
+check "⌘Z brings hers back" wait_for 3 log_since "undid Archived of email $dinner"
+check "to the inbox" equals "$(mailbox_of "$dinner")" inbox
 log_mark
 key $KEY_0
 key $KEY_L

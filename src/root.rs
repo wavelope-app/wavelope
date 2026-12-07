@@ -377,11 +377,6 @@ impl Root {
         let Some(id) = self.target(cx) else {
             return;
         };
-        // A message open is its thread: `a` archives all of it.
-        let action = match (&self.page, action) {
-            (Page::Email(_), MailAction::Archive) => MailAction::ArchiveThread,
-            _ => action,
-        };
         if action == MailAction::ToggleNews
             && let Some(sender) = mail::moving_to_news(cx.global::<Store>(), id)
         {

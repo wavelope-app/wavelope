@@ -15,7 +15,7 @@ const SECTIONS: &[Section] = &[
         shortcuts: &[
             (
                 &["A", "⌘A"],
-                "Archive (and mark read), open: its whole thread; in Archive, back to Inbox",
+                "Archive the whole thread (and mark read); in Archive, back to Inbox",
             ),
             (&["M"], "Mark read, or unread"),
             (&["S", "⌘S"], "Spam; in Spam, not spam"),

@@ -11,12 +11,11 @@ use crate::store::{EmailState, Mailbox, Store};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum MailAction {
-    /// Archives a message (and marks it read); in the archive, moves it back to the inbox.
+    /// Archives a message's whole thread (and marks it read), from any of its messages, mine
+    /// too: its mail in the inbox and News, and the message itself from spam or Blocked. With
+    /// none of that left, moves what's in the archive back to the inbox. Not a draft, nor what's
+    /// in the trash.
     Archive,
-    /// `a` in a thread: archives all of it, whichever message is the current one (mine too):
-    /// its mail in the inbox and News, and the message itself from wherever `Archive` takes
-    /// it. With none of that left, moves what's in the archive back to the inbox.
-    ArchiveThread,
     /// Marks a message read, or unread again.
     ToggleRead,
     /// Marks a message read (powering through: it may be read already, after a while open).
@@ -207,38 +206,10 @@ fn change(store: &Store, action: MailAction, email_id: i64) -> Result<Option<Don
     let address = email.from.email.to_lowercase();
     let done = match action {
         MailAction::Archive => {
-            let (state, label, log) = match email.mailbox {
-                Mailbox::Inbox | Mailbox::News | Mailbox::Junk | Mailbox::Blocked => (
-                    EmailState {
-                        mailbox: Mailbox::Archive,
-                        seen: true,
-                    },
-                    "Archived",
-                    "archived",
-                ),
-                Mailbox::Archive => (
-                    EmailState {
-                        mailbox: Mailbox::Inbox,
-                        seen: email.seen,
-                    },
-                    "Moved to the Inbox",
-                    "unarchived",
-                ),
-                Mailbox::Sent | Mailbox::Drafts | Mailbox::Trash => return Ok(None),
-            };
-            store.set_email_state(email_id, state)?;
-            debug_log(format_args!("{log} email {email_id}"));
-            Done {
-                email_id,
-                label: label.into(),
-                to: Some(state.mailbox),
-                revert: vec![Revert::Email {
-                    id: email_id,
-                    state: before,
-                }],
+            // A draft (a reply's is in the thread it answers) or what's in the trash isn't.
+            if matches!(email.mailbox, Mailbox::Drafts | Mailbox::Trash) {
+                return Ok(None);
             }
-        }
-        MailAction::ArchiveThread => {
             let thread = store.thread(email_id)?;
             let archiving: Vec<_> = thread
                 .iter()
@@ -573,11 +544,7 @@ mod tests {
             .find(|email| email.mailbox == Mailbox::Sent)
             .unwrap()
             .id;
-        // Archive alone leaves my message where it is.
-        assert!(apply(&store, MailAction::Archive, mine).unwrap().is_none());
-        let done = apply(&store, MailAction::ArchiveThread, mine)
-            .unwrap()
-            .unwrap();
+        let done = apply(&store, MailAction::Archive, mine).unwrap().unwrap();
         assert_eq!(done.to, Some(Mailbox::Archive));
         // Undo shows the contract again: mine didn't move.
         assert_eq!(done.email_id, contract);
@@ -590,7 +557,7 @@ mod tests {
         );
         assert_eq!(state(&store, mine).mailbox, Mailbox::Sent);
         // All of it archived: again, it's back in the inbox (mine stays in Sent).
-        let back = apply(&store, MailAction::ArchiveThread, contract)
+        let back = apply(&store, MailAction::Archive, contract)
             .unwrap()
             .unwrap();
         assert_eq!(back.to, Some(Mailbox::Inbox));
