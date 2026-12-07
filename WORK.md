@@ -120,6 +120,12 @@ On the branch `phase-2.12`, from `main`.
   was lifted while the reply had the keyboard, since Phase 2.5): at the operator's word, after
   their look at the preview. A message on its own is kept lifted too, so a reply opening under
   it doesn't shrink it to lift it again.
+- No toasts, at the operator's word: with the envelopes flying, the band and the sheets moving,
+  they said nothing new. Gone with them: "Copied ADDRESS" (the log line stays), "Undone: …",
+  "Sent to …" (`MailEvent::Sent` has no `to` now), "Nothing new to power through" (`p` does
+  nothing then; the button isn't there), and the ⌘Z hint (the `undo-2` icon). An error they showed
+  ("Couldn't do that", "Couldn't undo", "Couldn't write that") goes to stderr now, as a message's
+  own window already did; writing still shows its own ("Couldn't send it").
 - The countdown is in the sheet's bottom left corner now (was the right), where the eye is at
   the end of the text. A green bar along the bottom of the sheet instead, filling up from the left
   with "Marking as read" in its middle, was made at the operator's word and then taken back at
