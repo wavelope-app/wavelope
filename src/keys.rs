@@ -160,6 +160,8 @@ pub fn bind_keys(cx: &mut App) {
         KeyBinding::new("ctrl-u", HalfPageUp, reading),
         // The quote at the end of a reply, hidden until it's asked for.
         KeyBinding::new("q", ToggleQuote, reading),
+        // As while writing a reply (where q is typed): one key for both.
+        KeyBinding::new("ctrl-q", ToggleQuote, reading),
         // The original: the message's HTML as it came, in a window of its own.
         KeyBinding::new("shift-o", OpenOriginal, reading),
         KeyBinding::new("cmd-[", GoBack, any),

@@ -383,6 +383,12 @@ position=$(at "quote of email $contract")
 log_mark
 click "${position%,*}" "${position#*,}"
 check "a click on the box shows it again" wait_for 3 log_since "showed the quote of email $contract"
+log_mark
+key $KEY_Q ctrl
+check "⌃Q hides it too, as it does while writing" wait_for 3 log_since "hid the quote of email $contract"
+log_mark
+key $KEY_Q ctrl
+check "and shows it again" wait_for 3 log_since "showed the quote of email $contract"
 
 step "In a thread, j and k go from message to message, g and G to the first and the last"
 key $KEY_K
