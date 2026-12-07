@@ -742,6 +742,7 @@ pub fn seed_at(store: &Store, now: DateTime<Utc>) -> Result<()> {
                 cc: String::new(),
                 subject: "Re: Q4 numbers".into(),
                 body: "Thanks Sarah, could you also".into(),
+                rich: None,
                 language: Language::EnglishUs,
                 in_reply_to: by_subject.get("Q4 numbers").copied(),
             },
@@ -762,6 +763,7 @@ pub fn seed_at(store: &Store, now: DateTime<Utc>) -> Result<()> {
                 cc: String::new(),
                 subject: sent.subject.into(),
                 body: sent.body.into(),
+                rich: None,
                 language: sent.language,
                 in_reply_to: sent
                     .answers
@@ -783,6 +785,7 @@ pub fn seed_at(store: &Store, now: DateTime<Utc>) -> Result<()> {
                 cc: String::new(),
                 subject: "Re: Chata cez Silvestra".into(),
                 body: "Super, beriem aj sánky. Koľko nás bude?".into(),
+                rich: None,
                 language: Language::Slovak,
                 in_reply_to: by_subject.get("Chata cez Silvestra").copied(),
             },

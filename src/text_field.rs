@@ -24,6 +24,7 @@ use gpui::{
 use unicode_segmentation::UnicodeSegmentation;
 
 use crate::address;
+use crate::pasteboard;
 use crate::rich::{self, Kind, Paragraph, Rich, Span};
 use crate::spelling::{Language, Spelling, WordList, words_to_check};
 use crate::theme::{self, theme};
@@ -71,8 +72,34 @@ actions!(
         ToggleItalic,
         ToggleCode,
         ToggleStrikethrough,
+        ToggleLink,
+        Indent,
+        Outdent,
     ]
 );
+
+/// How deep a list goes: Tab no further.
+const MAX_DEPTH: u8 = 4;
+
+/// A link's URL, from what's on the clipboard or selected: a web address, or an e-mail
+/// address (`mailto:`).
+fn link_url(text: &str) -> Option<String> {
+    let text = text.trim();
+    if text.is_empty() || text.contains(char::is_whitespace) {
+        None
+    } else if ["https://", "http://", "mailto:"]
+        .iter()
+        .any(|scheme| text.starts_with(scheme))
+    {
+        Some(text.to_string())
+    } else if text.starts_with("www.") {
+        Some(format!("https://{text}"))
+    } else if address::is_valid(text) {
+        Some(format!("mailto:{text}"))
+    } else {
+        None
+    }
+}
 
 /// How many suggestions the spelling menu lists: one for each of the keys 1–9.
 const MAX_SUGGESTIONS: usize = 9;
@@ -140,6 +167,11 @@ pub fn bind_keys(cx: &mut App) {
         KeyBinding::new("cmd-i", ToggleItalic, context),
         KeyBinding::new("cmd-e", ToggleCode, context),
         KeyBinding::new("cmd-shift-x", ToggleStrikethrough, context),
+        KeyBinding::new("cmd-k", ToggleLink, context),
+        // A list item's level; anywhere else, they go on to the compose window's (the next
+        // field).
+        KeyBinding::new("tab", Indent, context),
+        KeyBinding::new("shift-tab", Outdent, context),
     ]);
 }
 
@@ -248,6 +280,9 @@ enum EditKind {
 struct Snapshot {
     content: String,
     selection: Range<usize>,
+    /// Rich text's (`TextField::rich`): what it's styled with.
+    paragraphs: Vec<Paragraph>,
+    spans: Vec<Span>,
 }
 
 #[derive(Clone, PartialEq)]
@@ -299,6 +334,12 @@ pub struct TextField {
     /// spans over the text (bold, a link…). None: plain text.
     paragraphs: Vec<Paragraph>,
     spans: Vec<Span>,
+    /// Written as rich text (`rich`): edits keep `paragraphs` and `spans` in step, and the
+    /// formatting keys work.
+    rich: bool,
+    /// ⌘B and the rest with nothing selected: what's typed next is styled so (until the cursor
+    /// moves). None: as the text before the cursor is (`Rich::typing_styles`).
+    typing_styles: Option<Vec<rich::Style>>,
     /// Read-only: a link pressed, where (a click on it opens it, a drag selects).
     link_press: Option<usize>,
     /// Read-only: the mouse is over a link.
@@ -471,6 +512,8 @@ impl TextField {
             muted: Vec::new(),
             paragraphs: Vec::new(),
             spans: Vec::new(),
+            rich: false,
+            typing_styles: None,
             link_press: None,
             over_link: false,
             language: Language::EnglishUs,
@@ -576,6 +619,52 @@ impl TextField {
         &self.content
     }
 
+    /// Written as rich text: bold, italics, headings, lists, quotes and links, with no markers
+    /// (⌘B, ⌘I, ⌘⇧X, ⌘E, ⌘⌥1–3 and ⌘⌥0, ⌘⇧7 and ⌘⇧8, ⌘K; `- `, `1. ` and `> ` at a paragraph's
+    /// start; Tab and ⇧Tab in a list).
+    pub fn rich(mut self) -> Self {
+        self.rich = true;
+        self.paragraphs = vec![Paragraph::default(); self.content.split('\n').count()];
+        self
+    }
+
+    /// What's written, as rich text.
+    pub fn rich_text(&self) -> Rich {
+        let mut rich = Rich {
+            text: self.content.clone(),
+            paragraphs: self.paragraphs.clone(),
+            spans: self.spans.clone(),
+        };
+        let lines = rich.text.split('\n').count();
+        rich.paragraphs.resize(lines, Paragraph::default());
+        rich
+    }
+
+    /// Starts over with `rich` (as `set_text`).
+    pub fn set_rich(&mut self, rich: &Rich, cursor: usize, cx: &mut Context<Self>) {
+        self.set_text(&rich.text, cursor, cx);
+        self.paragraphs = rich.paragraphs.clone();
+        self.paragraphs
+            .resize(rich.text.split('\n').count(), Paragraph::default());
+        self.spans = rich.spans.clone();
+    }
+
+    /// Runs `change` on the text as rich text, then takes it back.
+    fn with_rich<R>(&mut self, change: impl FnOnce(&mut Rich) -> R) -> R {
+        let mut rich = Rich {
+            text: std::mem::take(&mut self.content),
+            paragraphs: std::mem::take(&mut self.paragraphs),
+            spans: std::mem::take(&mut self.spans),
+        };
+        let lines = rich.text.split('\n').count();
+        rich.paragraphs.resize(lines, Paragraph::default());
+        let result = change(&mut rich);
+        self.content = rich.text;
+        self.paragraphs = rich.paragraphs;
+        self.spans = rich.spans;
+        result
+    }
+
     /// Finds the text's addresses again after a change, in a field that has them.
     fn content_changed(&mut self) {
         self.content_version += 1;
@@ -648,6 +737,10 @@ impl TextField {
 
     pub fn set_text(&mut self, text: &str, cursor: usize, cx: &mut Context<Self>) {
         self.content = text.to_owned();
+        if self.rich {
+            self.paragraphs = vec![Paragraph::default(); text.split('\n').count()];
+            self.spans.clear();
+        }
         self.selected_range = cursor..cursor;
         self.content_changed();
         self.typing_offset = None;
@@ -723,6 +816,7 @@ impl TextField {
         if self.typing_offset != Some(self.cursor_offset()) || !self.selected_range.is_empty() {
             self.typing_offset = None;
         }
+        self.typing_styles = None;
         self.autoscroll = true;
         self.restart_blink(window, cx);
         self.refresh_spelling(cx);
@@ -1006,7 +1100,19 @@ impl TextField {
         self.last_edit = Some(kind);
         self.redo_stack.clear();
 
-        self.content.replace_range(range.clone(), &new_text);
+        if self.rich {
+            let styles = self.typing_styles.clone();
+            self.with_rich(|rich| {
+                let styles = styles.unwrap_or_else(|| rich.typing_styles(range.start));
+                rich.replace(range.clone(), &new_text, &styles);
+                // A URL typed, ended by a space or a line break, is a link.
+                if new_text.chars().next().is_some_and(char::is_whitespace) {
+                    rich.link_url_before(range.start);
+                }
+            });
+        } else {
+            self.content.replace_range(range.clone(), &new_text);
+        }
         let cursor = range.start + new_text.len();
         self.selected_range = cursor..cursor;
         self.selection_reversed = false;
@@ -1025,13 +1131,64 @@ impl TextField {
         window.notify_text_input_changed(&self.focus_handle);
         cx.emit(TextFieldEvent::Changed);
         cx.notify();
+        if self.rich && kind == EditKind::Typing && new_text == " " {
+            self.autoformat(cursor, window, cx);
+        }
+    }
+
+    /// `- ` (or `* `) at the start of a paragraph of text makes it a bulleted list's item, `1. `
+    /// a numbered one's, `> ` a quote, as Notes and Pages do. ⌘Z puts the characters back.
+    fn autoformat(&mut self, cursor: usize, window: &mut Window, cx: &mut Context<Self>) {
+        let start = paragraph_start(&self.content, cursor);
+        let line = self.content[..cursor].split('\n').count() - 1;
+        let Some(paragraph) = self.paragraphs.get(line).cloned() else {
+            return;
+        };
+        let typed = &self.content[start..cursor];
+        let numbered = typed.len() > 2
+            && typed.ends_with(". ")
+            && typed[..typed.len() - 2]
+                .bytes()
+                .all(|byte| byte.is_ascii_digit());
+        let kind = match typed {
+            "- " | "* " | "• " => Some(Kind::Item {
+                depth: 0,
+                numbered: false,
+                continued: false,
+            }),
+            "> " => None,
+            _ if numbered => Some(Kind::Item {
+                depth: 0,
+                numbered: true,
+                continued: false,
+            }),
+            _ => return,
+        };
+        if kind.is_some() && !paragraph.kind.is_text() {
+            return;
+        }
+        self.edit(start..cursor, "", EditKind::Other, window, cx);
+        if let Some(paragraph) = self.paragraphs.get_mut(line) {
+            match kind {
+                Some(kind) => paragraph.kind = kind,
+                None => paragraph.quote += 1,
+            }
+        }
+        self.last_edit = None;
+        cx.notify();
+    }
+
+    fn snapshot(&self) -> Snapshot {
+        Snapshot {
+            content: self.content.clone(),
+            selection: self.selected_range.clone(),
+            paragraphs: self.paragraphs.clone(),
+            spans: self.spans.clone(),
+        }
     }
 
     fn push_undo(&mut self) {
-        self.undo_stack.push(Snapshot {
-            content: self.content.clone(),
-            selection: self.selected_range.clone(),
-        });
+        self.undo_stack.push(self.snapshot());
         if self.undo_stack.len() > 500 {
             self.undo_stack.remove(0);
         }
@@ -1039,6 +1196,8 @@ impl TextField {
 
     fn restore(&mut self, snapshot: Snapshot, window: &mut Window, cx: &mut Context<Self>) {
         self.content = snapshot.content;
+        self.paragraphs = snapshot.paragraphs;
+        self.spans = snapshot.spans;
         self.selected_range = snapshot.selection;
         self.selection_reversed = false;
         self.marked_range = None;
@@ -1057,20 +1216,14 @@ impl TextField {
 
     fn undo(&mut self, _: &Undo, window: &mut Window, cx: &mut Context<Self>) {
         if let Some(snapshot) = self.undo_stack.pop() {
-            self.redo_stack.push(Snapshot {
-                content: self.content.clone(),
-                selection: self.selected_range.clone(),
-            });
+            self.redo_stack.push(self.snapshot());
             self.restore(snapshot, window, cx);
         }
     }
 
     fn redo(&mut self, _: &Redo, window: &mut Window, cx: &mut Context<Self>) {
         if let Some(snapshot) = self.redo_stack.pop() {
-            self.undo_stack.push(Snapshot {
-                content: self.content.clone(),
-                selection: self.selected_range.clone(),
-            });
+            self.undo_stack.push(self.snapshot());
             self.restore(snapshot, window, cx);
         }
     }
@@ -1089,7 +1242,70 @@ impl TextField {
     }
 
     fn backspace(&mut self, _: &Backspace, window: &mut Window, cx: &mut Context<Self>) {
-        self.delete_selection_or(self.previous_boundary(self.cursor_offset()), window, cx)
+        // At the start of a list's item, a heading or a quote, ⌫ makes it text first.
+        let cursor = self.cursor_offset();
+        if self.rich
+            && self.selected_range.is_empty()
+            && paragraph_start(&self.content, cursor) == cursor
+            && self.unformat_paragraph(cursor, window, cx)
+        {
+            return;
+        }
+        self.delete_selection_or(self.previous_boundary(cursor), window, cx)
+    }
+
+    /// The paragraph at `offset` a little less formatted: an item or a heading made text, or a
+    /// quote one level less deep. Returns whether there was something to take off.
+    fn unformat_paragraph(
+        &mut self,
+        offset: usize,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> bool {
+        let line = self.content[..offset].split('\n').count() - 1;
+        let Some(paragraph) = self.paragraphs.get(line).cloned() else {
+            return false;
+        };
+        if paragraph.kind.is_text() && paragraph.quote == 0 {
+            return false;
+        }
+        self.change_paragraphs(line..line + 1, window, cx, |paragraph| {
+            if paragraph.kind.is_text() {
+                paragraph.quote -= 1;
+            } else {
+                paragraph.kind = Kind::Text;
+            }
+        });
+        true
+    }
+
+    /// Changes the paragraphs `lines` (an edit ⌘Z undoes).
+    fn change_paragraphs(
+        &mut self,
+        lines: Range<usize>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+        change: impl FnMut(&mut Paragraph),
+    ) {
+        self.push_undo();
+        self.redo_stack.clear();
+        self.last_edit = None;
+        let count = self.content.split('\n').count();
+        self.paragraphs.resize(count, Paragraph::default());
+        let end = lines.end.min(count);
+        self.paragraphs[lines.start.min(end)..end]
+            .iter_mut()
+            .for_each(change);
+        self.revision += 1;
+        window.notify_text_input_changed(&self.focus_handle);
+        cx.emit(TextFieldEvent::Changed);
+        cx.notify();
+    }
+
+    /// The paragraphs the selection is in.
+    fn selected_lines(&self) -> Range<usize> {
+        let line = |offset: usize| self.content[..offset].split('\n').count() - 1;
+        line(self.selected_range.start)..line(self.selected_range.end) + 1
     }
 
     fn delete(&mut self, _: &Delete, window: &mut Window, cx: &mut Context<Self>) {
@@ -1140,6 +1356,16 @@ impl TextField {
     }
 
     fn newline(&mut self, _: &Newline, window: &mut Window, cx: &mut Context<Self>) {
+        // Return on an empty item ends the list; in an empty quoted paragraph, the quote.
+        let cursor = self.cursor_offset();
+        if self.rich
+            && self.selected_range.is_empty()
+            && paragraph_start(&self.content, cursor) == cursor
+            && paragraph_end(&self.content, cursor) == cursor
+            && self.unformat_paragraph(cursor, window, cx)
+        {
+            return;
+        }
         self.edit(
             self.selected_range.clone(),
             "\n",
@@ -1150,7 +1376,17 @@ impl TextField {
     }
 
     fn paste(&mut self, _: &Paste, window: &mut Window, cx: &mut Context<Self>) {
+        // Rich text from a browser or a message: through our subset of HTML.
+        if self.rich
+            && let Some(html) = pasteboard::html()
+        {
+            let fragment = rich::from_html(&html);
+            if fragment.has_text() {
+                return self.paste_rich(&fragment, window, cx);
+            }
+        }
         if let Some(text) = cx.read_from_clipboard().and_then(|item| item.text()) {
+            let start = self.selected_range.start;
             self.edit(
                 self.selected_range.clone(),
                 &text,
@@ -1158,7 +1394,36 @@ impl TextField {
                 window,
                 cx,
             );
+            // Its URLs are links.
+            if self.rich {
+                let end = self.cursor_offset();
+                self.with_rich(|rich| rich.link_urls(start..end));
+                cx.notify();
+            }
         }
+    }
+
+    /// Puts `fragment` where the selection is, its formatting and its paragraphs' kinds too.
+    fn paste_rich(&mut self, fragment: &Rich, window: &mut Window, cx: &mut Context<Self>) {
+        let range = self.selected_range.clone();
+        self.push_undo();
+        self.last_edit = None;
+        self.redo_stack.clear();
+        self.with_rich(|rich| rich.replace_with(range.clone(), fragment, true));
+        let cursor = range.start + fragment.text.len();
+        self.selected_range = cursor..cursor;
+        self.selection_reversed = false;
+        self.marked_range = None;
+        self.goal_x = None;
+        self.content_changed();
+        self.context_menu = None;
+        self.revision += 1;
+        self.autoscroll = true;
+        self.restart_blink(window, cx);
+        self.refresh_spelling(cx);
+        window.notify_text_input_changed(&self.focus_handle);
+        cx.emit(TextFieldEvent::Changed);
+        cx.notify();
     }
 
     fn copy(&mut self, _: &Copy, _: &mut Window, cx: &mut Context<Self>) {
@@ -1172,6 +1437,23 @@ impl TextField {
             cx.write_to_clipboard(ClipboardItem::new_string(
                 self.content[self.selected_range.clone()].to_string(),
             ));
+            self.copy_html();
+        }
+    }
+
+    /// What's copied as HTML too, beside its text, so it's pasted with its formatting.
+    fn copy_html(&self) {
+        if self.paragraphs.is_empty() {
+            return;
+        }
+        let rich = self.rich_text().fragment(self.selected_range.clone());
+        let formatted = !rich.spans.is_empty()
+            || rich
+                .paragraphs
+                .iter()
+                .any(|paragraph| *paragraph != Paragraph::default());
+        if formatted {
+            pasteboard::add_html(&rich.to_html());
         }
     }
 
@@ -1180,8 +1462,191 @@ impl TextField {
             cx.write_to_clipboard(ClipboardItem::new_string(
                 self.content[self.selected_range.clone()].to_string(),
             ));
+            self.copy_html();
             self.edit(self.selected_range.clone(), "", EditKind::Other, window, cx)
         }
+    }
+
+    // MARK: Formatting
+
+    /// ⌘B, ⌘I, ⌘⇧X, ⌘E: the selection (or what's typed next) bold, italic, struck through or
+    /// monospaced, or not any more.
+    fn toggle_style(&mut self, style: rich::Style, cx: &mut Context<Self>) {
+        if !self.rich || self.read_only {
+            cx.propagate();
+            return;
+        }
+        let range = self.selected_range.clone();
+        if range.is_empty() {
+            let mut styles = self
+                .typing_styles
+                .clone()
+                .unwrap_or_else(|| self.rich_text().typing_styles(range.start));
+            match styles.iter().position(|other| *other == style) {
+                Some(at) => {
+                    styles.remove(at);
+                }
+                None => styles.push(style),
+            }
+            self.typing_styles = Some(styles);
+            return;
+        }
+        self.push_undo();
+        self.redo_stack.clear();
+        self.last_edit = None;
+        self.with_rich(|rich| rich.toggle_style(range, style));
+        self.revision += 1;
+        cx.emit(TextFieldEvent::Changed);
+        cx.notify();
+    }
+
+    fn toggle_bold(&mut self, _: &ToggleBold, _: &mut Window, cx: &mut Context<Self>) {
+        self.toggle_style(rich::Style::Bold, cx);
+    }
+
+    fn toggle_italic(&mut self, _: &ToggleItalic, _: &mut Window, cx: &mut Context<Self>) {
+        self.toggle_style(rich::Style::Italic, cx);
+    }
+
+    fn toggle_strikethrough(
+        &mut self,
+        _: &ToggleStrikethrough,
+        _: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.toggle_style(rich::Style::Strike, cx);
+    }
+
+    fn toggle_code(&mut self, _: &ToggleCode, _: &mut Window, cx: &mut Context<Self>) {
+        self.toggle_style(rich::Style::Mono, cx);
+    }
+
+    /// The link at `offset` (touching it counts), if there's one.
+    fn link_around(&self, offset: usize) -> Option<Range<usize>> {
+        self.spans
+            .iter()
+            .find(|span| {
+                matches!(span.style, rich::Style::Link(_))
+                    && span.range.start <= offset
+                    && offset <= span.range.end
+            })
+            .map(|span| span.range.clone())
+    }
+
+    /// ⌘K: the selection a link, to the URL on the clipboard (or to the URL or address it is);
+    /// on a link, the link taken off.
+    fn toggle_link(&mut self, _: &ToggleLink, _: &mut Window, cx: &mut Context<Self>) {
+        if !self.rich || self.read_only {
+            cx.propagate();
+            return;
+        }
+        let selected = self.selected_range.clone();
+        let on_link = if selected.is_empty() {
+            self.link_around(selected.start)
+        } else {
+            self.spans
+                .iter()
+                .find(|span| {
+                    matches!(span.style, rich::Style::Link(_))
+                        && span.range.start < selected.end
+                        && selected.start < span.range.end
+                })
+                .map(|_| selected.clone())
+        };
+        let (range, url) = match on_link {
+            Some(range) => (range, String::new()),
+            None if selected.is_empty() => return,
+            None => {
+                let clipboard = cx.read_from_clipboard().and_then(|item| item.text());
+                let url = [clipboard.as_deref(), Some(&self.content[selected.clone()])]
+                    .into_iter()
+                    .flatten()
+                    .find_map(link_url);
+                match url {
+                    Some(url) => (selected, url),
+                    None => return,
+                }
+            }
+        };
+        self.push_undo();
+        self.redo_stack.clear();
+        self.last_edit = None;
+        self.with_rich(|rich| rich.toggle_style(range, rich::Style::Link(url)));
+        self.revision += 1;
+        cx.emit(TextFieldEvent::Changed);
+        cx.notify();
+    }
+
+    /// ⌘⌥1–3 a heading (again: text), ⌘⌥0 text, ⌘⇧7 and ⌘⇧8 a numbered or bulleted list (again:
+    /// text), over the paragraphs the selection is in.
+    fn format(&mut self, key: FormatKey, window: &mut Window, cx: &mut Context<Self>) {
+        let lines = self.selected_lines();
+        let target = match key {
+            FormatKey::Heading(0) => Kind::Text,
+            FormatKey::Heading(level) => Kind::Heading(level),
+            FormatKey::List { numbered } => Kind::Item {
+                depth: 0,
+                numbered,
+                continued: false,
+            },
+        };
+        let same = |kind: &Kind| match (kind, &target) {
+            (Kind::Item { numbered: a, .. }, Kind::Item { numbered: b, .. }) => a == b,
+            (kind, target) => kind == target,
+        };
+        let count = self.content.split('\n').count();
+        self.paragraphs.resize(count, Paragraph::default());
+        let all = self.paragraphs[lines.start..lines.end.min(count)]
+            .iter()
+            .all(|paragraph| same(&paragraph.kind));
+        self.change_paragraphs(lines, window, cx, |paragraph| {
+            paragraph.kind = match (&paragraph.kind, &target) {
+                _ if all => Kind::Text,
+                // An item keeps its level as its list changes.
+                (Kind::Item { depth, .. }, Kind::Item { numbered, .. }) => Kind::Item {
+                    depth: *depth,
+                    numbered: *numbered,
+                    continued: false,
+                },
+                _ => target.clone(),
+            };
+        });
+    }
+
+    /// Tab and ⇧Tab in a list's items: a level deeper or shallower. Anywhere else, the key goes
+    /// on (to the next field).
+    fn indent(&mut self, _: &Indent, window: &mut Window, cx: &mut Context<Self>) {
+        self.change_depth(true, window, cx);
+    }
+
+    fn outdent(&mut self, _: &Outdent, window: &mut Window, cx: &mut Context<Self>) {
+        self.change_depth(false, window, cx);
+    }
+
+    fn change_depth(&mut self, deeper: bool, window: &mut Window, cx: &mut Context<Self>) {
+        let lines = self.selected_lines();
+        let in_list = self.rich
+            && !self.read_only
+            && self.spelling_menu_word().is_none()
+            && lines.clone().all(|line| {
+                matches!(
+                    self.paragraphs.get(line).map(|paragraph| &paragraph.kind),
+                    Some(Kind::Item { .. })
+                )
+            });
+        if !in_list {
+            cx.propagate();
+            return;
+        }
+        self.change_paragraphs(lines, window, cx, |paragraph| {
+            if let Kind::Item { depth, .. } = &mut paragraph.kind {
+                *depth = if deeper {
+                    (*depth + 1).min(MAX_DEPTH)
+                } else {
+                    depth.saturating_sub(1)
+                };
+            }
+        });
     }
 
     // MARK: Mouse
@@ -1456,6 +1921,13 @@ impl TextField {
             .map(|(&us, &local)| (us, local))
             .collect();
         if self.spelling_menu_word().is_none() {
+            if self.rich
+                && !self.read_only
+                && let Some(key) = format_key(&event.keystroke, key_equivalents)
+            {
+                cx.stop_propagation();
+                self.format(key, window, cx);
+            }
             return;
         }
         let Some(key) = menu_key(&event.keystroke, key_equivalents) else {
@@ -3140,6 +3612,13 @@ impl Render for TextField {
             .on_action(cx.listener(Self::undo))
             .on_action(cx.listener(Self::redo))
             .on_action(cx.listener(Self::dismiss_menu))
+            .on_action(cx.listener(Self::toggle_bold))
+            .on_action(cx.listener(Self::toggle_italic))
+            .on_action(cx.listener(Self::toggle_strikethrough))
+            .on_action(cx.listener(Self::toggle_code))
+            .on_action(cx.listener(Self::toggle_link))
+            .on_action(cx.listener(Self::indent))
+            .on_action(cx.listener(Self::outdent))
             // Without line breaks, Enter bubbles up (the title moves on to the body).
             .when(self.newlines, |this| {
                 this.on_action(cx.listener(Self::newline))

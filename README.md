@@ -61,6 +61,14 @@ What it's for:
   keeps the draft; a reply only opened, with nothing written, isn't kept. Sent, a new message's
   envelope flies to the Sent tab, and the page goes back to where it was written from, as closing
   it does; a reply stays in its thread, the current message.
+- **Writing in rich text**, with no markers: what's written looks as it will. `⌘B`, `⌘I`, `⌘⇧X`
+  and `⌘E` make the selection (or what's typed next) bold, italic, struck through or monospaced;
+  `⌘⌥1`–`⌘⌥3` a heading and `⌘⌥0` text again; `⌘⇧8` and `⌘⇧7` a bulleted or numbered list, as
+  `- ` and `1. ` do at the start of a paragraph (`> ` a quote). In a list, Return on an empty item
+  ends it, `⌫` at an item's start makes it text, and Tab and `⇧Tab` change its level. `⌘K` links
+  the selection to the URL on the clipboard (or the URL it is), or takes a link off; a URL typed
+  or pasted is a link. Rich text pasted from a browser (or a message) keeps what our subset has,
+  and what's copied keeps its formatting. A draft keeps it.
 - **Messages in windows of their own**, from anywhere: `o`, or ⌘-click a row.
 - **Attachments on demand.** Their names and sizes are always shown; they download when opened.
 - **Search** ranks with SQLite FTS5's BM25 (subject weighing most), ignoring diacritics. The ×
@@ -231,7 +239,10 @@ outside the repo, each message in the mailbox the file gives it.
 | `Tab` / `⇧Tab` | The next, previous tab, Drafts, Trash and Blocked included, around |
 | `0` / `⌘0` | The ⋮ menu; in it `j`/`k`, `h`/`l`, `g`/`G`, Return, Escape |
 | `/` / `⌘F`, `n` / `⌘N`, `⌘,`, `⌘/` | Search, new message, settings, these shortcuts |
+| `q`, `⇧O` | While reading: the quote at the end of a reply, the original in a window of its own |
 | `⌘Return`, `⌘L`, `⇧⌘⌫`, Escape | In a message being written: send, switch language, discard, close (the draft kept) |
+| `⌘B`, `⌘I`, `⌘⇧X`, `⌘E`, `⌘K` | In a message being written: bold, italic, struck through, monospaced, a link |
+| `⌘⌥1`…`⌘⌥3`, `⌘⌥0`, `⌘⇧8`, `⌘⇧7` | In a message being written: a heading, text, a bulleted or numbered list (Tab and `⇧Tab` its level) |
 | `⌘S` | In a message being written: the misspelled word behind the cursor, then the one before it; then 1–9 picks a suggestion, `L` learns the word and `I` ignores it, each going on the same way |
 
 Letters work when no text field has the keyboard. In a text field, the `⌘` versions do the same,
@@ -266,10 +277,12 @@ apart from the field's own `⌘A`, `⌘C` and `⌘Z` (select all, copy, undo typ
 | `languages.rs` | language rules: address, domain, top-level domain |
 | `rich.rs` | rich text, what a message's sheet shows and what's written: paragraphs (text, headings, list items, a table's rows; quoted or not) and spans (bold, italic, struck through, monospaced, links, images); plain text and our subset of HTML out (no gpui: unit tested) |
 | `rich/from_text.rs` | a text part as rich text, tidied: `format=flowed` joined, `>` quotes, links written out by newsletters (`text ( URL )`, `<URL>`, `[URL]`) shown as their text, `**bold**`, leftover HTML codes decoded, invisible padding gone, Outlook's unquoted original made a quote |
+| `rich/edit.rs` | rich text as it's written: spans and paragraphs kept in step with each edit, the typing style, styles toggled, URLs made links (no gpui: unit tested) |
 | `rich/from_html.rs` | an HTML part as rich text, parsed as a browser does (`scraper`): our subset kept, layout tables as blocks, a table's rows with two or more cells with text as columns, images as chips (not tracking pixels or decoration), anything hidden left out (by its `style` or the message's own style sheet), Outlook's original made a quote |
 | `original.rs` | a message's original in a window of its own: a web view (gpui's `NativeView`) with no JavaScript, links to the browser, remote content only when `Store::remote_content` allows it |
+| `pasteboard.rs` | HTML on the pasteboard beside the text: copied with its formatting, pasted through our subset |
 | `address.rs`, `format.rs`, `attachments.rs` | addresses, dates/sizes/quoting, downloading attachments |
-| `text_field.rs`, `spelling.rs`, `input_source.rs`, `color.rs`, `window_state.rs` | from Self (`TextField::read_only` is new: a message's selectable text; rich text, drawn and clicked, instead of Self's Markdown) |
+| `text_field.rs`, `spelling.rs`, `input_source.rs`, `color.rs`, `window_state.rs` | from Self (`TextField::read_only` is new: a message's selectable text; rich text, drawn and clicked, and written (`TextField::rich`), instead of Self's Markdown) |
 | `spelling_walk.rs` | ⌘S through the misspelled words of a message being written, as Self's editor does it |
 | `theme.rs`, `ui.rs`, `fonts.rs` | colors (OKLCH in Display P3) and the frame's gradient, shared UI pieces (the toolbar as title bar, `TitleBar`), the bundled Albert Sans (OFL, `assets/fonts/`) |
 

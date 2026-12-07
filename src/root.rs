@@ -1657,6 +1657,7 @@ mod tests {
             cc: String::new(),
             subject: "Re: Večera v sobotu?".into(),
             body: "Prídeme.".into(),
+            rich: None,
             language: Language::Slovak,
             in_reply_to,
         };

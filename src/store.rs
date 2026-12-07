@@ -162,7 +162,7 @@ const MIGRATIONS: &[&str] = &[
     "INSERT INTO mailboxes (role, name) VALUES ('blocked', 'Blocked');
      ALTER TABLE senders ADD COLUMN blocked INTEGER NOT NULL DEFAULT 0;",
     // 5: A message's parts. `html`: its HTML part as it came, for the original's window. `rich`:
-    // what its sheet shows, as `rich::to_html` writes it (NULL: its body, as text). `preview`: the
+    // what its sheet shows, as `Rich::to_json` writes it (NULL: its body, as text). `preview`: the
     // line a list shows (NULL: cut from the body when it's listed). `body` is the plain text of
     // what's shown: search and quoting read it. An attachment's `content_id`: an inline image's,
     // which the HTML refers to as `cid:`.
@@ -404,7 +404,10 @@ pub struct Draft {
     pub to: String,
     pub cc: String,
     pub subject: String,
+    /// What's written, as text (`Rich::to_text`): searched, and what a list shows.
     pub body: String,
+    /// What's written, as rich text (`Rich::to_json`). None: `body` is all of it.
+    pub rich: Option<String>,
     pub language: Language,
     pub in_reply_to: Option<i64>,
 }
@@ -1045,7 +1048,7 @@ impl Store {
                 let updated = self.connection.execute(
                     "UPDATE emails SET to_addresses = ?2, cc_addresses = ?3, subject = ?4,
                          body = ?5, language = ?6, received_at = ?7, from_name = ?8,
-                         from_address = ?9, preview = ?10
+                         from_address = ?9, preview = ?10, rich = ?11
                      WHERE id = ?1 AND mailbox = 'drafts'",
                     params![
                         id,
@@ -1058,6 +1061,7 @@ impl Store {
                         me.name,
                         me.email,
                         preview(&draft.body),
+                        draft.rich,
                     ],
                 )?;
                 if updated == 0 {
@@ -1069,8 +1073,8 @@ impl Store {
                 self.connection.execute(
                     "INSERT INTO emails (mailbox, seen, from_name, from_address, to_addresses,
                                          cc_addresses, subject, body, language, received_at,
-                                         in_reply_to, preview)
-                     VALUES ('drafts', 1, ?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)",
+                                         in_reply_to, preview, rich)
+                     VALUES ('drafts', 1, ?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11)",
                     params![
                         me.name,
                         me.email,
@@ -1082,6 +1086,7 @@ impl Store {
                         timestamp(at),
                         draft.in_reply_to,
                         preview(&draft.body),
+                        draft.rich,
                     ],
                 )?;
                 let id = self.connection.last_insert_rowid();
@@ -1695,6 +1700,7 @@ mod tests {
             cc: String::new(),
             subject: "Ahoj".into(),
             body: "Ako sa máš?".into(),
+            rich: None,
             language: Language::Slovak,
             in_reply_to: None,
         };
@@ -1788,6 +1794,7 @@ mod tests {
             cc: String::new(),
             subject: "Draft".into(),
             body: String::new(),
+            rich: None,
             language: Language::EnglishUs,
             in_reply_to: None,
         };
@@ -1826,6 +1833,7 @@ mod tests {
                 cc: String::new(),
                 subject: "Re: Plans".into(),
                 body: "Yes".into(),
+                rich: None,
                 language: Language::EnglishUs,
                 in_reply_to: Some(to),
             };
@@ -2044,6 +2052,7 @@ mod tests {
             cc: String::new(),
             subject: "Plans".into(),
             body: "First go.".into(),
+            rich: None,
             language: Language::EnglishUs,
             in_reply_to: None,
         };

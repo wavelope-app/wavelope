@@ -11,6 +11,7 @@
 // What reading, writing and sending use comes in their commits (Phase 3).
 #![allow(dead_code)]
 
+mod edit;
 mod from_html;
 mod from_text;
 

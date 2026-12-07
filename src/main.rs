@@ -24,6 +24,7 @@ mod mail_file;
 mod mail_list;
 mod margin;
 mod original;
+mod pasteboard;
 mod power;
 mod rich;
 mod root;

@@ -678,9 +678,25 @@ key $KEY_RETURN
 check "Return goes on with it" wait_for 3 log_since "opened compose (Draft($silvester))"
 check "on its page" wait_for 3 log_since "showed compose"
 sleep 0.5
+# Written as rich text: "- " starts a list, Return on its empty item ends it, ⌘B is bold.
+key $KEY_DOWN cmd
+key $KEY_RETURN
+type_text "- chlieb"
+key $KEY_RETURN
+type_text "mlieko"
+key $KEY_RETURN
+key $KEY_RETURN
+key $KEY_B cmd
+type_text "Pozor"
+key $KEY_B cmd
+type_text " na cestu."
+sleep 0.4
+shot 08f-written-rich
 drafts=$(sql "select count(*) from emails where mailbox = 'drafts'")
 key $KEY_RETURN cmd
 check "⌘Return sends it" wait_for 3 log_since "sent email $silvester"
+check "its text has the list as text" \
+  bash -c "sqlite3 '$db' 'select body from emails where id = $silvester' | head -4 | tr '\\n' '|' | grep -q '^Beriem aj sánky.|- chlieb|- mlieko|Pozor na cestu.|$'"
 check "its sheet flies to the Sent tab" wait_for 3 log_since "flew email $silvester to sent"
 check "it's in Sent" equals "$(mailbox_of "$silvester")" sent
 check "and the page is the one it was written from: the drafts' list" \

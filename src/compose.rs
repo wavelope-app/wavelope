@@ -40,6 +40,7 @@ use crate::languages;
 use crate::layout::Layout;
 use crate::mail::{self, MailAction, MailEvent};
 use crate::margin::{self, Side, Who};
+use crate::rich::Rich;
 use crate::spelling::{self, Language};
 use crate::spelling_walk::{Direction, SpellingWalk};
 use crate::store::{Draft, Email, EmailState, Mailbox, Store};
@@ -181,6 +182,7 @@ fn start(kind: ComposeKind, cx: &App) -> anyhow::Result<Start> {
                 cc: String::new(),
                 subject: String::new(),
                 body: String::new(),
+                rich: None,
                 language: spelling::default_language(cx),
                 in_reply_to: None,
             },
@@ -220,6 +222,7 @@ fn start(kind: ComposeKind, cx: &App) -> anyhow::Result<Start> {
                     cc: address::header_list(&cc),
                     subject: format::reply_subject(&email.subject),
                     body: format::reply_body(&email),
+                    rich: None,
                     language,
                     in_reply_to: Some(id),
                 },
@@ -236,6 +239,7 @@ fn start(kind: ComposeKind, cx: &App) -> anyhow::Result<Start> {
                     cc: String::new(),
                     subject: format::forward_subject(&email.subject),
                     body: format::forward_body(&email),
+                    rich: None,
                     language: spelling::default_language(cx),
                     in_reply_to: None,
                 },
@@ -252,6 +256,7 @@ fn start(kind: ComposeKind, cx: &App) -> anyhow::Result<Start> {
                     cc: email.cc,
                     subject: email.subject,
                     body: email.body,
+                    rich: email.rich,
                     language: email
                         .language
                         .unwrap_or_else(|| spelling::default_language(cx)),
@@ -357,7 +362,7 @@ impl ComposeView {
                 let mut text_field = TextField::new(field.placeholder(), window, cx);
                 if field == Field::Body {
                     // A quote's "Jana <jana@example.sk> wrote:", say: the address in mono.
-                    text_field = text_field.multiline(scroll).addresses();
+                    text_field = text_field.multiline(scroll).addresses().rich();
                 }
                 if field.spellchecked() {
                     text_field = text_field.spellchecked(language);
@@ -378,6 +383,10 @@ impl ComposeView {
         let cc = new_field(Field::Cc, &draft.cc, window, cx);
         let subject = new_field(Field::Subject, &draft.subject, window, cx);
         let body = new_field(Field::Body, &draft.body, window, cx);
+        // Written as rich text: a reply's quote, a draft's formatting.
+        if let Some(rich) = draft.rich.as_deref().and_then(Rich::from_json) {
+            body.update(cx, |field, cx| field.set_rich(&rich, rich.text.len(), cx));
+        }
 
         let mut subscriptions = Vec::new();
         for (field, entity) in Field::ALL.into_iter().zip([&to, &cc, &subject, &body]) {
@@ -556,6 +565,7 @@ impl ComposeView {
 
     /// What's written, the addresses as a message's header has them.
     fn draft(&self, cx: &App) -> Draft {
+        let body = self.body.read(cx).rich_text();
         let header = |field: &Entity<TextField>| {
             address::header_list(&address::parse_list(field.read(cx).text()))
         };
@@ -563,7 +573,8 @@ impl ComposeView {
             to: header(&self.to),
             cc: header(&self.cc),
             subject: self.subject.read(cx).text().to_string(),
-            body: self.body.read(cx).text().to_string(),
+            body: body.to_text(),
+            rich: Some(body.to_json()),
             language: self.language,
             in_reply_to: self.in_reply_to,
         }
