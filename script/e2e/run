@@ -60,6 +60,7 @@ sql() { sqlite3 "$db" "$1"; }
 id_of() { sql "select id from emails where subject = '$1' order by id limit 1"; } # id_of <subject>
 mailbox_of() { sql "select mailbox from emails where id = $1"; }
 seen_of() { sql "select seen from emails where id = $1"; }
+draft_titled() { [[ -n "$(sql "select id from emails where mailbox = 'drafts' and subject = '$1'")" ]]; }
 selected() { grep -o 'selected email [0-9]*' "$log" | tail -1 | grep -o '[0-9]*$'; }
 selected_is() { [[ "$(selected)" == "$1" ]]; }
 selected_subject() { sql "select subject from emails where id = $(selected)"; }
@@ -754,7 +755,8 @@ type_text "nobody@example.com"
 key $KEY_TAB
 key $KEY_TAB
 type_text "Not this one"
-check "it's saved as a draft" wait_for 4 log_since "saved draft"
+# Saved as soon as the address is typed: wait for the save with the subject.
+check "it's saved as a draft" wait_for 4 draft_titled "Not this one"
 discarded=$(sql "select id from emails where subject = 'Not this one'")
 key $KEY_BACKSPACE cmd shift
 check "⇧⌘⌫ discards it" wait_for 3 log_since "discarded draft $discarded"
