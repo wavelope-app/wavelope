@@ -16,8 +16,6 @@ Newest first within each section. See TASK.md for the brief.
 - [ ] The e2e check "the page didn't move" after a reply is sent failed once by 14 px, and
       passed in the runs after it: watch for it. (It failed by 7 px every time once a reply's
       quote was hidden while it's written, until the room below it: `reply_room`.)
-- [ ] `a` in a list archives the selected message only; a thread's other messages stay where they
-      are. Whether it should take the whole thread there too is the operator's call.
 
 ### Phase 4: Contacts
 
@@ -126,14 +124,16 @@ are in `phase3-plan.md`.
 - After the operator's look: a long subject over a thread wraps, each line in the middle, no
   wider than a sheet (the read-only field in a flex row kept its longest line's width: a box with
   `min_w(0)` around it). The sample newsletter's subject is long enough to show it.
-- After the operator's look: `a` on a message open archives its whole thread
-  (`MailAction::ArchiveThread`, which `Root::act` and `EmailWindow::act` make of Archive), not only
-  the current message: on my own message it did nothing (Sent isn't archived). It takes the
-  thread's mail in the inbox and News, and the current message from wherever Archive would (spam,
-  Blocked); a spam message further up the thread stays. With none of that left, what's archived
-  goes back to the inbox. Mine stay in Sent. `Done::email_id` is then a message that moved (the
-  current one, or the thread's newest that did), so undo shows it again and the envelope is its.
-  A list's `a` is still the selected message only.
+- After the operator's look: `a` archives a message's whole thread (`MailAction::Archive`), in a
+  list as on a message open, not only the message: on my own message it did nothing (Sent isn't
+  archived). It takes the thread's mail in the inbox and News, and the message itself from spam or
+  Blocked; a spam message elsewhere in the thread stays. With none of that left, what's archived
+  goes back to the inbox. Mine stay in Sent. A draft (a reply's is in the thread it answers) or a
+  message in the trash isn't archived, nor its thread. `Done::email_id` is then a message that
+  moved (this one, or the thread's newest that did), so undo shows it again and the envelope is
+  its. (First only on a message open, as `ArchiveThread`; the operator wanted lists the same.)
+- After the operator's look: `⌃Q` shows and hides the quote while reading too, as `q` does, so
+  one key does it while reading and writing.
 - The original (`original.rs`, `⇧O` or the Original button): the HTML part in a `WKWebView`, in a
   window of its own, through gpui's `NativeView` (a subview added beside gpui's own view didn't
   show: gpui composites native views under its content and orders them itself). No JavaScript;
