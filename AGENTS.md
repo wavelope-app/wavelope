@@ -20,11 +20,14 @@ phases.
 
 ## Build and test
 
-- After implementing a new feature or a phase, once its tests pass, open the preview build for
-  the operator to check: `script/preview`. It builds `Waterway.app` and opens it on this Mac on a
+- When the work you were asked for is done (a feature, or a whole phase: not after each of its
+  commits while you're still working), once its tests pass, open the preview build for the
+  operator to check: `script/preview`. It builds `Waterway.app` and opens it on this Mac on a
   fresh scratch database with the sample mail (`target/preview/mail.sqlite`; `--keep` keeps the
   last one; `--mail FILE` fills it from a JSON file instead, `mail_file.rs`), quitting a preview
-  that's already open. Then tell the operator what to try in it.
+  that's already open. Then tell the operator what to try in it. Don't open it while you're
+  still working: it comes up over what the operator is doing, and quits the one they're
+  looking at.
   This is for the person to look at, not testing: don't drive it with synthetic input (that's
   the VM's job, below).
 - `cargo test` runs the unit tests. Most logic sits in plain functions over a `Store`
