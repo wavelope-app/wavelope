@@ -76,8 +76,8 @@ Newest first within each section. See TASK.md for the brief.
 
 ### Later
 
-- [ ] A font for the messages, less formal than Albert Sans: the operator's pick from
-      `references/message-fonts.html`.
+- [ ] A font for the whole app, less formal than Albert Sans, and the sizes of the text and the
+      interface with it: the operator's pick from `references/message-fonts.html`.
 - [ ] Threads: acting on a whole thread at once (archiving a conversation); a draft reply
       shown in its thread.
 - [ ] Spelling page (learned and ignored words), as in Self.
@@ -87,15 +87,20 @@ Newest first within each section. See TASK.md for the brief.
 
 ## Done
 
-### 2026-12-07: Fonts for the messages, a mockup
+### 2026-12-07: A font for the app, a mockup
 
-- `references/message-fonts.html`: ideas for a message's font a little less formal than Albert
-  Sans, still sans-serif and made to be read, for the operator to pick from. 18 of them in three
-  groups (open and warm, soft and rounded, a hand in it), each in the app's window at 1:1 with
-  the contract thread, a long letter or a Slovak one, light and dark, or all at once in a grid.
-  The font goes on a message's text, the page or the whole window; "Same x-height" sizes each
-  to Albert Sans's lowercase and says the size it took (gpui has no font-size-adjust, so
-  `BODY_SIZE` would change with the font).
+- `references/message-fonts.html`: ideas for the app's font, in place of Albert Sans for the
+  whole UI (`theme::SANS`), a little less formal, still sans-serif and made to be read, for the
+  operator to pick from. 18 of them in three groups (open and warm, soft and rounded, a hand in
+  it), each in the app's window at 1:1, everything in it in that font but the addresses (SF
+  Mono): the inbox ("New" and "Seen", Power through, the sheets with their badges), the contract
+  thread with a reply being written (its fields and buttons), a long letter, a Slovak thread;
+  light and dark; or all at once in a grid. First asked for a message's text only; the operator
+  then wanted the whole UI in it.
+- "Same x-height" sizes each to Albert Sans's lowercase. Two sliders on top: a message's text
+  (18/28 in the app) and the interface, everything else, with its line heights. The font's
+  details say what the sizes come to (the text, a list's subject and preview, a button's label):
+  gpui has no font-size-adjust, so they'd change with the font.
 - All but two are Google Fonts, every one with the Slovak letters (checked against their cmaps:
   ľ ĺ ŕ ť ď ň ô ä), so the pick can be bundled as Albert Sans is. Recursive's Casual and Shantell
   Sans's Informal are axes: the app would bundle static instances at the setting picked. Seravek
