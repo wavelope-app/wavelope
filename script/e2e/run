@@ -454,18 +454,13 @@ shot 07-reply
 check "the reply's place is on screen" wait_for 3 log_has "reply in its thread at "
 reply_at=$(at "reply in its thread")
 key $KEY_RETURN cmd
-sleep 0.3
-shot 07b-sending
-sleep 0.25
-shot 07b-unfolding
 check "⌘Return sends it" wait_for 3 log_since "sent email $reply"
-check "its sheet folds up where it was" wait_for 3 log_since "folding email $reply in its thread"
-check "and unfolds there, as the message sent" wait_for 3 log_since "unfolded email $reply in its thread"
-check "without flying to the Sent tab: a reply stays in its thread" \
-  bash -c "! (tail -n +$log_start '$log' | grep -q 'flew email $reply to sent')"
 sleep 0.3
+shot 07b-sent
+check "nothing flies to the Sent tab: a reply stays in its thread" \
+  bash -c "! (tail -n +$log_start '$log' | grep -q 'flew email $reply to sent')"
 sent_at=$(at "email $reply in its thread")
-check "in the reply's place: the page didn't move" \
+check "the message sent shows at once in the reply's place: the page didn't move" \
   bash -c "[[ -n '$sent_at' && -n '$reply_at' ]] &&
     (( ${sent_at#*,} - ${reply_at#*,} <= 6 && ${reply_at#*,} - ${sent_at#*,} <= 6 )) ||
     { echo '    reply at $reply_at, sent at $sent_at'; exit 1; }"

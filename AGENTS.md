@@ -76,7 +76,6 @@ phases.
   `email_window.rs`); `showed dates in full`, `showed dates as time ago`, `showed thread of email N:
   K messages`, `showed email N in its thread` (the current message of a thread changed), `marking
   email N as read`, `email N seen after 3 s`, `replying at the bottom of the thread of email N`,
-  `folding email N in its thread`, `unfolded email N in its thread` (a reply sent),
   `scrolled half a page down`, `scrolled half a page up` (`email_view.rs`); `opened email N in a new
   window`, `closed the window of email N` (`email_window.rs`); `opened compose (KIND)`, `closed
   compose`, `compose language: CODE`, `saved draft N`, `discarded draft N`, `sent email N`
@@ -141,10 +140,9 @@ phases.
   of that tab, to the message's row or sheet (hidden until it lands: `flight::Landing`).
   Sending a message written on a page of its own folds its sheet into an envelope that flies to
   the Sent tab, from where `MailEvent::Sent` says the sheet was (`flight::Origin`). A reply
-  stays in its thread (`from` is `None`): the thread folds its sheet up and unfolds it in the
-  same place as the message sent (`flight::refold`, drawn by `EmailView`, in either window),
-  keeping the room it took below it (`EmailView::room_below`) so the page doesn't move. With
-  Reduce Motion on, nothing flies or folds.
+  stays in its thread (`from` is `None`): the message sent shows at once in its place, with no
+  animation, and the thread keeps the room the reply took below it (`EmailView::room_below`), so
+  the page doesn't move. With Reduce Motion on, nothing flies.
 - Writing happens in the main window: a new message, a forward or a draft on a page of its own
   (`Page::Compose`, which goes back to the page before, sent too), a reply at the bottom of the thread it
   answers (`EmailView::reply`; a draft of one too), in a message's own window as well. Its

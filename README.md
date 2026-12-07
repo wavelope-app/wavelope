@@ -81,8 +81,8 @@ What it's for:
   into an envelope that flies into its tab, and the tab gulps it down. Spam turns it red on
   the way. Undo plays it backwards: the tab spits the envelope out and it unfolds where the
   message shows again. A message sent folds up the same way, from where it was written, and
-  the Sent tab swallows it. A reply stays in its thread: its sheet folds up into the envelope
-  and unfolds again in the same place, as the message sent, and the page doesn't move.
+  the Sent tab swallows it. A reply stays in its thread: the message sent shows at once where it
+  was written, and the page doesn't move.
 - **Selectable text.** A message's subject, the band's address and the body select with the mouse
   (drag, double-click a word, triple-click a paragraph); `⌘C` copies the selection.
 - **Names and addresses.** A name and its address on one line have a faint dot between them,
@@ -273,8 +273,8 @@ powers through the new mail from the button beside the "New" heading (a message 
 moving through it with j, k, g and G, marking read, archiving, undoing with the envelope flying
 back, going on to the next thread and back), downloads and opens an attachment, replies in Slovak at
 the bottom of the thread (the language, keyboard and signature following the `.sk` address, the
-keyboard back to U.S. after) and sees the reply fold up and unfold in its place in the thread, the
-page not moving, goes straight on from the approved senders to the new senders' mail (marked read,
+keyboard back to U.S. after) and sees the reply show at once in its place in the thread, the page
+not moving, goes straight on from the approved senders to the new senders' mail (marked read,
 it stays under "New"), blocks a new sender (the envelope flying to the ⋮ menu, Blocked there with
 `8`), undoes it and blocks them again, shows tabs with the number row on the Slovak keyboard, opens
 the reply in Sent and moves through its thread with k, the mouse moving over a message and a click,

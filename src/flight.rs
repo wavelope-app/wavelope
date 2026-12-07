@@ -7,9 +7,8 @@
 //! shows again, and unfolds into it. Spam turns the letter red as it folds.
 //!
 //! Sending folds the message being written the same way, from its sheet, and the envelope flies
-//! to the Sent tab. A reply, written at the bottom of its thread, stays there: its sheet folds up
-//! into the envelope and unfolds again in the same place as the message sent (`refold`, which
-//! the thread draws, in either window).
+//! to the Sent tab. A reply, written at the bottom of its thread, stays there: the message sent
+//! shows in its place at once (`EmailView`), with nothing flying.
 //!
 //! All of it runs on one clock (`Flight::started`); `frame` and `gulp_scale` say where things
 //! are at a moment, and the main window draws that each frame while a flight is on.
@@ -27,9 +26,6 @@ use crate::ui::icon;
 /// The letter folds in half its height first (the first crease), then into the envelope.
 const CREASE_END: f32 = 170.;
 const FOLD_END: f32 = 340.;
-/// A reply sent: folded, it's an envelope for a moment before it unfolds as the message sent.
-const REFOLD_HOLD: f32 = 120.;
-pub const REFOLD_END: f32 = 2. * FOLD_END + REFOLD_HOLD;
 const FLY_END: f32 = 820.;
 /// The tab starts to swallow as the envelope reaches it.
 const GULP_START: f32 = 760.;
@@ -195,36 +191,6 @@ pub fn frame(from: Bounds<Pixels>, to: Point<Pixels>, t: f32) -> Option<Frame> {
     None
 }
 
-/// A reply sent, `t` ms in: its sheet (`from`, as it was) folds up into the envelope, which moves
-/// to the middle of the message sent (`into`, where the sheet was) and unfolds into it. `None`
-/// once it's open.
-pub fn refold(from: Bounds<Pixels>, into: Bounds<Pixels>, t: f32) -> Option<Frame> {
-    let anywhere = into.center();
-    if t < FOLD_END {
-        return frame(from, anywhere, t);
-    }
-    if t < FOLD_END + REFOLD_HOLD {
-        let p = ease_in_out((t - FOLD_END) / REFOLD_HOLD);
-        let (a, b) = (from.center(), into.center());
-        let center = point(
-            px(lerp(a.x.as_f32(), b.x.as_f32(), p)),
-            px(lerp(a.y.as_f32(), b.y.as_f32(), p)),
-        );
-        return Some(Frame {
-            bounds: Bounds::centered_at(center, size(px(ENVELOPE.0), px(ENVELOPE.1))),
-            letter: 0.,
-            opacity: 1.,
-            radius: 7.,
-            spam: 0.,
-        });
-    }
-    if t < REFOLD_END {
-        // The fold, backwards.
-        return frame(into, anywhere, REFOLD_END - t);
-    }
-    None
-}
-
 /// How big the tab is `t` ms in, while it swallows the envelope: it grows quickly, shrinks a
 /// little past its size, and settles. `None` before and after.
 pub fn gulp_scale(t: f32) -> Option<f32> {
@@ -384,34 +350,6 @@ mod tests {
         assert!((landing.bounds.size.height.as_f32() - 600.).abs() < 5.);
         assert!(back.is_over(at(FLY_END as u64)));
         assert!(back.frame(tab, at(FLY_END as u64)).is_none());
-    }
-
-    #[test]
-    fn a_reply_sent_folds_up_and_unfolds_in_its_place() {
-        // The reply's sheet, and the shorter message sent where it was (the same top).
-        let reply = bounds(0., 0., 880., 700.);
-        let sent = bounds(0., 0., 880., 400.);
-        let start = refold(reply, sent, 0.).unwrap();
-        assert_eq!(start.bounds, reply);
-        assert_eq!(start.letter, 1.);
-        // An envelope in the middle of the reply, then of the message sent.
-        let folded = refold(reply, sent, FOLD_END + 1.).unwrap();
-        assert!(close(folded.bounds.size.width, ENVELOPE.0));
-        assert!(close(folded.bounds.center().y, 350.));
-        assert_eq!(folded.letter, 0.);
-        let moved = refold(reply, sent, FOLD_END + REFOLD_HOLD - 0.01).unwrap();
-        assert!(close(moved.bounds.center().y, 200.));
-        // It never leaves: not above the reply's top, nor off to a side.
-        for step in 0..100 {
-            let frame = refold(reply, sent, REFOLD_END * step as f32 / 100.).unwrap();
-            assert!(frame.bounds.top().as_f32() >= -0.5);
-            assert!(close(frame.bounds.center().x, 440.));
-        }
-        // Open, as the message sent: then it's gone, the sheet shows.
-        let open = refold(reply, sent, REFOLD_END - 0.01).unwrap();
-        assert!((open.bounds.size.height.as_f32() - 400.).abs() < 1.);
-        assert_eq!(open.letter, 1.);
-        assert!(refold(reply, sent, REFOLD_END).is_none());
     }
 
     #[test]

@@ -48,14 +48,14 @@ use chrono::{DateTime, Local, Utc};
 use gpui::{
     Action, AnyElement, App, AppContext, Bounds, ClickEvent, Context, Entity, FocusHandle,
     Focusable, Global, Hsla, MouseButton, PathBuilder, Pixels, ScrollEvent, ScrollHandle,
-    SharedString, Subscription, Task, Window, canvas, div, point, prelude::*, px, size,
+    SharedString, Subscription, Task, Window, canvas, div, point, prelude::*, px,
 };
 
 use crate::address;
 use crate::attachments;
 use crate::compose::{self, ComposeEvent, ComposeKind, ComposeView, Place};
 use crate::debug_log;
-use crate::flight::{self, Landing};
+use crate::flight::Landing;
 use crate::fold::{self, Folding};
 use crate::format;
 use crate::glide::Glide;
@@ -210,17 +210,12 @@ struct Reading {
     countdown: Option<Countdown>,
 }
 
-/// A reply just sent, the message `id` now, where the reply was written. Its sheet folds up and
-/// unfolds again there as the message sent (`flight::refold`), and the column keeps the room the
-/// reply took (`EmailView::room_below`), so nothing moves.
+/// A reply just sent, the message `id` now, where the reply was written: the column keeps the
+/// room the reply took (`EmailView::room_below`), so nothing moves.
 struct JustSent {
     id: i64,
     /// How tall the reply's sheet was.
     height: f32,
-    /// When it started folding (`None` once it's open, or with Reduce Motion).
-    folding: Option<Instant>,
-    /// The room below has been made up to the reply's height (once the message sent is drawn).
-    measured: bool,
 }
 
 struct Countdown {
@@ -249,7 +244,7 @@ pub struct EmailView {
     reading: Option<Reading>,
     /// A reply being written, at the bottom of the thread.
     reply: Option<Entity<ComposeView>>,
-    /// The reply just sent, folding and unfolding where it was.
+    /// The reply just sent, until the message it is now has been drawn (to measure it).
     just_sent: Option<JustSent>,
     /// Below the last message, past the usual room: what a reply sent took more than the message
     /// it is now, so the column needn't move up when it goes.
@@ -543,7 +538,7 @@ impl EmailView {
                     {
                         this.select(index, false, cx);
                         if let Some(height) = height {
-                            this.unfold_sent(*id, height, cx);
+                            this.keep_room_of_reply(*id, height);
                         }
                     }
                     cx.notify();
@@ -563,63 +558,33 @@ impl EmailView {
         Ok(())
     }
 
-    /// The reply just sent is the message `id` now, in its place at the bottom of the thread: its
-    /// sheet, `height` tall, folds up and unfolds there as the message sent, and the room it took
-    /// stays below it (all of it until the message sent is drawn), so the column doesn't move.
-    fn unfold_sent(&mut self, id: i64, height: f32, cx: &App) {
+    /// The reply just sent is the message `id` now, in its place at the bottom of the thread: the
+    /// room its sheet took (`height`) stays below it (all of it until the message sent is drawn),
+    /// so the column doesn't move.
+    fn keep_room_of_reply(&mut self, id: i64, height: f32) {
         self.room_below = height + GAP;
-        let folding = (!cx.reduce_motion()).then(Instant::now);
-        if folding.is_some() {
-            debug_log(format_args!("folding email {id} in its thread"));
-        }
-        self.just_sent = Some(JustSent {
-            id,
-            height,
-            folding,
-            measured: false,
-        });
+        self.just_sent = Some(JustSent { id, height });
     }
 
-    /// The reply just sent, folding up or unfolding as the message `id` (whose sheet stays hidden
-    /// meanwhile), `ms` in.
-    fn unfolding(&self, id: i64, now: Instant) -> Option<(&JustSent, f32)> {
-        let sent = self.just_sent.as_ref().filter(|sent| sent.id == id)?;
-        let started = sent.folding?;
-        Some((
-            sent,
-            now.saturating_duration_since(started).as_secs_f32() * 1000.,
-        ))
-    }
-
-    /// The room a reply sent took, as much as the message it is now is shorter (once that's
-    /// drawn), and its folding up and unfolding: over once it's open. Returns whether there's
-    /// more to come (for another frame).
-    fn follow_sent(&mut self, now: Instant) -> bool {
-        let Some(sent) = &mut self.just_sent else {
+    /// The room a reply sent took, made up to as much as the message it is now is shorter, once
+    /// that's drawn. Returns whether it's still to be drawn (for another frame).
+    fn follow_sent(&mut self) -> bool {
+        let Some(sent) = &self.just_sent else {
             return false;
         };
-        if !sent.measured {
-            let drawn = self
-                .messages
-                .iter()
-                .find(|message| message.email.id == sent.id)
-                .and_then(|message| message.sheet_bounds.get());
-            if let Some(sheet) = drawn {
+        let drawn = self
+            .messages
+            .iter()
+            .find(|message| message.email.id == sent.id)
+            .and_then(|message| message.sheet_bounds.get());
+        match drawn {
+            Some(sheet) => {
                 self.room_below = (sent.height - sheet.size.height.as_f32()).max(0.);
-                sent.measured = true;
+                self.just_sent = None;
+                false
             }
+            None => true,
         }
-        if let Some(started) = sent.folding
-            && now.saturating_duration_since(started).as_secs_f32() * 1000. >= flight::REFOLD_END
-        {
-            sent.folding = None;
-            debug_log(format_args!("unfolded email {} in its thread", sent.id));
-        }
-        let more = !sent.measured || sent.folding.is_some();
-        if !more {
-            self.just_sent = None;
-        }
-        more
     }
 
     /// How high the message at `index` is lifted now: in a thread, 1 the current one, 0 the
@@ -1331,12 +1296,11 @@ impl EmailView {
         let countdown = self.render_countdown(index, scale, watch, theme, cx);
         let sheet_bounds = message.sheet_bounds.clone();
         let in_thread = self.messages.len() > 1;
-        // Hidden while an envelope flies back to it, or while it unfolds as a reply sent.
+        // Hidden while an envelope flies back to it.
         let landing = self
             .landing
             .as_ref()
-            .is_some_and(|landing| landing.get() == Some(id))
-            || self.unfolding(id, Instant::now()).is_some();
+            .is_some_and(|landing| landing.get() == Some(id));
         div()
             .id(("sheet", id as u64))
             .relative()
@@ -1391,25 +1355,6 @@ impl EmailView {
         let width = layout.sheet_width;
         let first = index == 0;
         let sheet = self.render_sheet(index, style, theme, cx);
-        // A reply just sent, folding up and unfolding over its sheet, from its top left.
-        let letter = self
-            .unfolding(self.messages[index].email.id, Instant::now())
-            .and_then(|(sent, ms)| {
-                let sheet_width = width * style.scale;
-                let drawn = self.messages[index].sheet_bounds.get();
-                let into = drawn.map_or(sent.height, |sheet| sheet.size.height.as_f32());
-                let at = |height: f32| {
-                    Bounds::new(point(px(0.), px(0.)), size(px(sheet_width), px(height)))
-                };
-                flight::refold(at(sent.height), at(into), ms)
-            })
-            .map(|frame| flight::render(frame, theme));
-        let sheet = div()
-            .relative()
-            .w_full()
-            .child(sheet)
-            .children(letter)
-            .into_any_element();
         let band = if first {
             self.render_band(theme, cx)
         } else {
@@ -1717,7 +1662,7 @@ impl Render for EmailView {
         if self.settle() || self.keep_in_place(&lifts, now) {
             window.request_animation_frame();
         }
-        if self.follow_sent(now) {
+        if self.follow_sent() {
             window.request_animation_frame();
         }
         // Whether the bottom of a message's sheet is on the page counts once the column is where
