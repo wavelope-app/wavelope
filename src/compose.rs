@@ -31,7 +31,7 @@ use gpui::{
 
 use crate::address;
 use crate::debug_log;
-use crate::email_view::{BODY_LINE_HEIGHT, BODY_SIZE, SHEET_PADDING, TOP};
+use crate::email_view::{self, BODY_LINE_HEIGHT, BODY_SIZE, SHEET_PADDING, TOP};
 use crate::flight;
 use crate::format;
 use crate::input_source;
@@ -56,7 +56,8 @@ actions!(
         PreviousField,
         ToggleLanguage,
         DiscardDraft,
-        PreviousMisspelling
+        PreviousMisspelling,
+        ToggleReplyQuote
     ]
 );
 
@@ -69,6 +70,8 @@ pub fn bind_keys(cx: &mut App) {
         KeyBinding::new("cmd-l", ToggleLanguage, context),
         KeyBinding::new("cmd-shift-backspace", DiscardDraft, context),
         KeyBinding::new("cmd-s", PreviousMisspelling, context),
+        // A reply's quote, as q shows and hides it while reading (q itself is typed).
+        KeyBinding::new("ctrl-q", ToggleReplyQuote, context),
         // In a field, the field's own Escape runs first (and passes it on here).
         KeyBinding::new("escape", text_field::DismissMenu, context),
     ]);
@@ -298,6 +301,11 @@ pub struct ComposeView {
     cc: Entity<TextField>,
     subject: Entity<TextField>,
     body: Entity<TextField>,
+    /// A reply's quote at the end (with "On …, … wrote:"), kept out of the text while it's
+    /// hidden, as it starts (`Rich::split_reply_quote`); the draft has it after the text.
+    quote: Option<Rich>,
+    /// The quote was asked for (⌃Q): it's in the text, to edit, until it's hidden again.
+    quote_shown: bool,
     language: Language,
     /// Picked by hand (or the draft's): no longer follows the recipient.
     language_fixed: bool,
@@ -387,6 +395,14 @@ impl ComposeView {
         if let Some(rich) = draft.rich.as_deref().and_then(Rich::from_json) {
             body.update(cx, |field, cx| field.set_rich(&rich, rich.text.len(), cx));
         }
+        // A reply's quote is hidden until it's asked for, as when it's read.
+        let quote = draft.in_reply_to.and_then(|_| {
+            body.update(cx, |field, cx| {
+                let (written, quote) = field.rich_text().split_reply_quote()?;
+                field.set_rich(&written, written.text.len(), cx);
+                Some(quote)
+            })
+        });
 
         let mut subscriptions = Vec::new();
         for (field, entity) in Field::ALL.into_iter().zip([&to, &cc, &subject, &body]) {
@@ -445,6 +461,8 @@ impl ComposeView {
             cc,
             subject,
             body,
+            quote,
+            quote_shown: false,
             language,
             language_fixed: start.language_fixed,
             error: None,
@@ -565,7 +583,11 @@ impl ComposeView {
 
     /// What's written, the addresses as a message's header has them.
     fn draft(&self, cx: &App) -> Draft {
-        let body = self.body.read(cx).rich_text();
+        let written = self.body.read(cx).rich_text();
+        let body = match &self.quote {
+            Some(quote) => written.with_quote(quote),
+            None => written,
+        };
         let header = |field: &Entity<TextField>| {
             address::header_list(&address::parse_list(field.read(cx).text()))
         };
@@ -896,6 +918,7 @@ impl ComposeView {
                     .line_height(px(BODY_LINE_HEIGHT))
                     .child(self.body.clone()),
             )
+            .children(self.render_quote_button(theme, cx))
             .child(
                 div()
                     .mt(px(18.))
@@ -921,6 +944,51 @@ impl ComposeView {
             )
             .child(self.render_buttons(theme))
             .into_any_element()
+    }
+
+    /// ⌃Q: a reply's quote, hidden, put back in the text (to edit), or taken out of it again
+    /// (what's at its end, as `Rich::reply_quote` finds it). The text's undo starts over.
+    fn toggle_quote(&mut self, _: &ToggleReplyQuote, _: &mut Window, cx: &mut Context<Self>) {
+        if let Some(quote) = self.quote.take() {
+            self.body.update(cx, |field, cx| {
+                let cursor = field.selection().end;
+                field.set_rich(&field.rich_text().with_quote(&quote), cursor, cx);
+            });
+            self.quote_shown = true;
+            debug_log(format_args!("compose quote: shown"));
+        } else if self.quote_shown {
+            self.quote = self.body.update(cx, |field, cx| {
+                let (written, quote) = field.rich_text().split_reply_quote()?;
+                let cursor = field.selection().end.min(written.text.len());
+                field.set_rich(&written, cursor, cx);
+                Some(quote)
+            });
+            self.quote_shown = false;
+            if self.quote.is_some() {
+                debug_log(format_args!("compose quote: hidden"));
+            }
+        }
+        cx.notify();
+    }
+
+    /// Under a reply's text, the box that shows its quote, and hides it again (⌃Q), as a
+    /// message's does while it's read.
+    fn render_quote_button(&self, theme: &Theme, cx: &mut Context<Self>) -> Option<AnyElement> {
+        let label = match (&self.quote, self.quote_shown) {
+            (Some(_), _) => "Reveal quoted text",
+            (None, true) => "Hide quoted text",
+            (None, false) => return None,
+        };
+        let button = email_view::footer_button(("compose-quote", 0), label, "⌃Q", 1., theme)
+            // The keyboard stays where it is (the sheet would take a click to the text's end).
+            .on_mouse_down(MouseButton::Left, |_, window, cx| {
+                window.prevent_default();
+                cx.stop_propagation();
+            })
+            .on_click(cx.listener(|this, _: &ClickEvent, window, cx| {
+                this.toggle_quote(&ToggleReplyQuote, window, cx)
+            }));
+        Some(div().mt(px(14.)).flex().child(button).into_any_element())
     }
 
     /// What can be done to the message being written, along the bottom of its sheet, each led
@@ -997,6 +1065,7 @@ impl Render for ComposeView {
             .on_action(cx.listener(Self::toggle_language))
             .on_action(cx.listener(Self::discard))
             .on_action(cx.listener(Self::previous_misspelling))
+            .on_action(cx.listener(Self::toggle_quote))
             .on_action(cx.listener(|this, _: &CloseWindow, window, cx| this.close(window, cx)))
             .on_action(
                 cx.listener(|this, _: &text_field::DismissMenu, window, cx| this.close(window, cx)),

@@ -468,6 +468,15 @@ check "to Jana, as a message's header has it (the field shows Jana Nováková ·
 check "open for more than 3 seconds while replying, Jana's is read" \
   wait_for 4 log_since "email $dinner seen after 3 s"
 shot 07-reply
+check "the draft has the quote of Jana's message, hidden as the reply's written" \
+  bash -c "sqlite3 '$db' 'select body from emails where id = $reply' | grep -q '^> Ahoj,'"
+log_mark
+key $KEY_Q ctrl
+check "⌃Q shows it, in the reply's text" wait_for 3 log_since "compose quote: shown"
+sleep 0.3
+shot 07a-reply-quote
+key $KEY_Q ctrl
+check "⌃Q again hides it" wait_for 3 log_since "compose quote: hidden"
 check "the reply's place is on screen" wait_for 3 log_has "reply in its thread at "
 reply_at=$(at "reply in its thread")
 key $KEY_RETURN cmd

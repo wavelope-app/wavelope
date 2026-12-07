@@ -189,6 +189,35 @@ impl Rich {
     /// blank lines or a signature may follow it. None when there's no such quote, when there's
     /// nothing above it (the message is all quote), or when it's a forward.
     pub fn end_quote(&self) -> Option<Range<usize>> {
+        self.quote_at_end(true)
+    }
+
+    /// The quote at the end of a reply being written (as `end_quote`), even with nothing written
+    /// above it yet.
+    pub fn reply_quote(&self) -> Option<Range<usize>> {
+        self.quote_at_end(false)
+    }
+
+    /// What's written of a reply, and its quote at the end (`reply_quote`) with what follows it:
+    /// the quote kept aside, hidden, while the reply is written. `with_quote` joins them again.
+    pub fn split_reply_quote(&self) -> Option<(Rich, Rich)> {
+        let quote = self.reply_quote()?;
+        let written = self.slice(0..quote.start);
+        Some((written, self.slice(quote.start..self.paragraphs.len())))
+    }
+
+    /// This, with `quote` (from `split_reply_quote`) after it again.
+    pub fn with_quote(&self, quote: &Rich) -> Rich {
+        if self.text.is_empty() {
+            return quote.clone();
+        }
+        let mut rich = self.clone();
+        rich.append(quote);
+        rich
+    }
+
+    /// The quote at the end, with text above it (`text_above`) or not.
+    fn quote_at_end(&self, text_above: bool) -> Option<Range<usize>> {
         let lines: Vec<Range<usize>> = self.lines().collect();
         let blank = |index: usize| self.text[lines[index].clone()].trim().is_empty();
         let quoted = |index: usize| self.paragraphs[index].quote > 0;
@@ -232,7 +261,7 @@ impl Rich {
         let forward = (start.saturating_sub(2)..end)
             .any(|index| from_text::is_forward_marker(&self.text[lines[index].clone()]));
         let above = (0..start).any(|index| !blank(index));
-        (above && !forward).then_some(start..end)
+        ((above || !text_above) && !forward).then_some(start..end)
     }
 
     /// Without the quote at the end (`end_quote`), and the blank lines before it: what a reply
@@ -1036,6 +1065,33 @@ impl Builder {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_reply_being_written_keeps_its_quote_aside() {
+        let mut reply = Rich::plain("\n\nOn Friday, Jana <jana@example.sk> wrote:\nAhoj,\n\nako?");
+        for paragraph in &mut reply.paragraphs[3..] {
+            paragraph.quote = 1;
+        }
+        // Nothing written yet: still a quote to keep aside.
+        assert!(reply.end_quote().is_none());
+        let (written, quote) = reply.split_reply_quote().unwrap();
+        assert_eq!(written.text, "\n");
+        assert!(quote.text.starts_with("On Friday"));
+        assert_eq!(written.with_quote(&quote), reply);
+        // Written above it, and joined again.
+        let mut written = written;
+        written.replace(0..0, "Dobre.", &[]);
+        let joined = written.with_quote(&quote);
+        assert_eq!(
+            joined.to_text(),
+            "Dobre.\n\nOn Friday, Jana <jana@example.sk> wrote:\n\
+             > Ahoj,\n>\n> ako?"
+        );
+        assert_eq!(joined.split_reply_quote().unwrap().1, quote);
+        // All of it deleted but the quote: no line is added before it.
+        let (empty, _) = quote.split_reply_quote().unwrap();
+        assert_eq!(empty.with_quote(&quote), quote);
+    }
 
     #[test]
     fn the_quote_at_the_end_of_a_reply_is_hidden_with_who_wrote_it() {

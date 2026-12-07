@@ -78,6 +78,8 @@ use crate::ui::{self, ButtonKind, icon};
 
 /// The space above the subject.
 pub const TOP: f32 = ui::PAGE_TOP;
+/// The room under the last sheet.
+const BOTTOM_ROOM: f32 = 120.;
 /// The subject, a heading above the sheets: its size, its line, and the room under it.
 const HEADING_SIZE: f32 = 30.;
 const HEADING_LINE_HEIGHT: f32 = 38.;
@@ -257,6 +259,10 @@ pub struct EmailView {
     /// Below the last message, past the usual room: what a reply sent took more than the message
     /// it is now, so the column needn't move up when it goes.
     room_below: f32,
+    /// Below a reply being written, past the usual room: as much as its top needs to reach the
+    /// top of the page (a reply with its quote hidden is short). Kept when it's sent, so the
+    /// column doesn't shrink then, and dropped when it's closed.
+    reply_room: f32,
     /// The reply has the keyboard (as of the last frame): the current message, the one answered,
     /// stays lifted, and the mouse over the thread doesn't change it.
     reply_focused: bool,
@@ -422,6 +428,7 @@ impl EmailView {
                 reply: None,
                 just_sent: None,
                 room_below: 0.,
+                reply_room: 0.,
                 reply_focused: false,
                 lifts: Lifts::at_rest(Some(id)),
                 glide: None,
@@ -563,6 +570,9 @@ impl EmailView {
                 |this, reply, event: &ComposeEvent, window, cx| {
                     let height = reply.read(cx).sheet_height();
                     this.reply = None;
+                    if !matches!(event, ComposeEvent::Sent { .. }) {
+                        this.reply_room = 0.;
+                    }
                     window.focus(&this.focus_handle, cx);
                     if let ComposeEvent::Sent { id } = event
                         && this.reload(cx)
@@ -1691,8 +1701,8 @@ fn render_original_button(
         .into_any_element()
 }
 
-/// A quiet button under a message's text, with its key.
-fn footer_button(
+/// A quiet button under a message's text (or a reply's being written), with its key.
+pub fn footer_button(
     id: (&'static str, u64),
     label: &'static str,
     key: &'static str,
@@ -1808,6 +1818,15 @@ impl Render for EmailView {
             .reply
             .as_ref()
             .is_some_and(|reply| reply.read(cx).has_focus(window, cx));
+        // Room for the reply's top to reach the top of the page, as it was drawn last.
+        if self.reply.is_some()
+            && let Some(reply) = self.scroll.bounds_for_item(self.messages.len())
+        {
+            let page = self.scroll.bounds().size.height;
+            self.reply_room = (page - reply.size.height - px(BOTTOM_ROOM))
+                .max(px(0.))
+                .as_f32();
+        }
         // In a thread, the current message is lifted, while a reply's written too: it stays the
         // one answered. (On its own it's as big, but kept lifted, so a reply opening under it
         // doesn't shrink it to lift it again.)
@@ -1899,7 +1918,11 @@ impl Render for EmailView {
                     .flex_col()
                     .children(messages)
                     .children(reply)
-                    .child(div().flex_none().h(px(120. + self.room_below))),
+                    .child(
+                        div()
+                            .flex_none()
+                            .h(px(BOTTOM_ROOM + self.room_below + self.reply_room)),
+                    ),
             )
     }
 }

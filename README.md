@@ -105,10 +105,12 @@ What it's for:
   browser, and nothing loads before that. Tracking pixels, small icons and decorative images
   leave nothing.
 - **The quote at the end of a reply is hidden.** What the reply quotes, under the line saying who
-  wrote it (Gmail's, Apple Mail's, Outlook's, in Slovak too), is left out when it's at the end:
-  the messages before it are in the thread anyway. A box under the text, "Reveal quoted text",
-  shows it, or `q`; then it's "Hide quoted text", and `q` hides it again. A quote between the reply's own lines stays (muted, with its bar), and a
-  forward is never hidden.
+  wrote it (Gmail's, Apple Mail's, Outlook's, in Slovak too), is left out when it's at the end: the
+  messages before it are in the thread anyway. A box under the text, "Reveal quoted text", shows it,
+  or `q`; then it's "Hide quoted text", and `q` hides it again. A reply being written starts with
+  its quote hidden too, under the same box: `⌃Q` (`q` is typed) puts it in the text, to edit, and
+  takes it out again; the draft and what's sent have it. A quote between the reply's own lines stays
+  (muted, with its bar), and a forward is never hidden.
 - **The original, as it came.** A message's HTML, laid out as its sender made it, opens in a
   window of its own (`⇧O`, or the Original button under its text), in a web view where nothing
   runs (no JavaScript) and a click on a link opens it in the browser. Images and anything else
@@ -242,6 +244,7 @@ outside the repo, each message in the mailbox the file gives it.
 | `/` / `⌘F`, `n` / `⌘N`, `⌘,`, `⌘/` | Search, new message, settings, these shortcuts |
 | `q`, `⇧O` | While reading: the quote at the end of a reply shown or hidden, the original in a window of its own |
 | `⌘Return`, `⌘L`, `⇧⌘⌫`, Escape | In a message being written: send, switch language, discard, close (the draft kept) |
+| `⌃Q` | In a reply being written: its quote shown (in the text) or hidden |
 | `⌘B`, `⌘I`, `⌘⇧X`, `⌘E`, `⌘K` | In a message being written: bold, italic, struck through, monospaced, a link |
 | `⌘⌥1`…`⌘⌥3`, `⌘⌥0`, `⌘⇧8`, `⌘⇧7` | In a message being written: a heading, text, a bulleted or numbered list (Tab and `⇧Tab` its level) |
 | `⌘S` | In a message being written: the misspelled word behind the cursor, then the one before it; then 1–9 picks a suggestion, `L` learns the word and `I` ignores it, each going on the same way |

@@ -100,6 +100,7 @@ const SECTIONS: &[Section] = &[
             (&["⌘E", "⌘K"], "Monospaced, a link (to the URL copied)"),
             (&["⌘⌥1–3", "⌘⌥0"], "A heading, text again"),
             (&["⌘⇧8", "⌘⇧7"], "A bulleted, numbered list"),
+            (&["⌃Q"], "Show or hide a reply's quote"),
             (&["⇧⌘⌫"], "Discard the draft (to Trash)"),
             (&["Esc", "⌘W"], "Close, keeping the draft"),
         ],
