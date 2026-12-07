@@ -243,6 +243,7 @@ apart from the field's own `⌘A`, `⌘C` and `⌘Z` (select all, copy, undo typ
 | `languages.rs` | language rules: address, domain, top-level domain |
 | `rich.rs` | rich text, what a message's sheet shows and what's written: paragraphs (text, headings, list items, a table's rows; quoted or not) and spans (bold, italic, struck through, monospaced, links, images); plain text and our subset of HTML out (no gpui: unit tested) |
 | `rich/from_text.rs` | a text part as rich text, tidied: `format=flowed` joined, `>` quotes, links written out by newsletters (`text ( URL )`, `<URL>`, `[URL]`) shown as their text, `**bold**`, leftover HTML codes decoded, invisible padding gone, Outlook's unquoted original made a quote |
+| `rich/from_html.rs` | an HTML part as rich text, parsed as a browser does (`scraper`): our subset kept, layout tables as blocks, a table's rows with two or more cells with text as columns, images as chips (not tracking pixels or decoration), anything hidden left out (by its `style` or the message's own style sheet), Outlook's original made a quote |
 | `address.rs`, `format.rs`, `attachments.rs` | addresses, dates/sizes/quoting, downloading attachments |
 | `text_field.rs`, `spelling.rs`, `input_source.rs`, `markdown.rs`, `color.rs`, `window_state.rs` | from Self (`TextField::read_only` is new: a message's selectable text) |
 | `spelling_walk.rs` | ⌘S through the misspelled words of a message being written, as Self's editor does it |

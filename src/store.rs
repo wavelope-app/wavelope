@@ -558,7 +558,10 @@ impl Store {
                 body,
                 html,
                 shown.as_ref().map(rich::Rich::to_json),
-                preview(&body),
+                shown
+                    .as_ref()
+                    .map(|shown| shown.preview(PREVIEW_CHARS))
+                    .unwrap_or_default(),
                 email.remote_images as i64,
                 timestamp(email.received_at),
             ],
@@ -1934,7 +1937,9 @@ mod tests {
         let id = store.insert_incoming(&new).unwrap();
         let email = store.email(id).unwrap().unwrap();
         assert_eq!(email.html.as_deref(), Some("<p>Rich.</p>"));
-        assert_eq!(rich::shown(&email).text, "Plain.");
+        // The HTML has text: it's what shows.
+        assert_eq!(rich::shown(&email).text, "Rich.");
+        assert_eq!(email.body, "Rich.");
         let id = store
             .insert_incoming(&incoming("a@x.com", "Text", "Plain.", 2))
             .unwrap();
@@ -1965,9 +1970,10 @@ mod tests {
         let shown = rich::shown(&email);
         assert_eq!(shown.text, "Read more\nTom\u{2019}s flowed.");
         assert_eq!(store.search("flowed", 10).unwrap().len(), 1);
+        // Links as their text.
         assert_eq!(
             store.summary(id).unwrap().unwrap().preview,
-            "Read more <https://x.com/a> Tom\u{2019}s flowed."
+            "Read more Tom\u{2019}s flowed."
         );
     }
 

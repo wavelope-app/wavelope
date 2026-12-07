@@ -11,6 +11,7 @@
 // What reading, writing and sending use comes in their commits (Phase 3).
 #![allow(dead_code)]
 
+mod from_html;
 mod from_text;
 
 use std::ops::Range;
@@ -19,6 +20,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::store::Email;
 
+pub use from_html::from_html;
 pub use from_text::{TextFormat, from_text};
 
 /// Stands for an image in the text: its chip's icon, drawn over it, with its alt text after it.
@@ -163,6 +165,22 @@ impl Rich {
         self.text.chars().all(char::is_whitespace)
     }
 
+    /// Has text of its own, not only images' chips.
+    pub fn has_text(&self) -> bool {
+        let mut text = self.text.clone();
+        let mut images: Vec<&Range<usize>> = self
+            .spans
+            .iter()
+            .filter(|span| matches!(span.style, Style::Image(_)))
+            .map(|span| &span.range)
+            .collect();
+        images.sort_by_key(|range| std::cmp::Reverse(range.start));
+        for range in images {
+            text.replace_range(range.clone(), "");
+        }
+        !text.trim().is_empty()
+    }
+
     /// What a click at `offset` opens: the link there, or the image's source.
     pub fn link_at(&self, offset: usize) -> Option<&str> {
         let at = |span: &&Span| span.range.start <= offset && offset < span.range.end;
@@ -207,6 +225,55 @@ impl Rich {
             paragraphs: self.paragraphs[lines.start..end].to_vec(),
             spans,
         }
+    }
+
+    /// The line a list shows for it, up to `limit` characters: its text, without quotes (and the
+    /// line before one that says who wrote it), the signature, images and a table's tabs.
+    pub fn preview(&self, limit: usize) -> String {
+        let lines: Vec<Range<usize>> = self.lines().collect();
+        let mut kept: Vec<String> = Vec::new();
+        for (index, (line, paragraph)) in lines.iter().zip(&self.paragraphs).enumerate() {
+            let text = self.shown_text(line.clone());
+            if text.trim_end() == "--" {
+                break;
+            }
+            let quote_next = self.paragraphs[index + 1..]
+                .iter()
+                .zip(&lines[index + 1..])
+                .find(|(_, line)| !self.text[(*line).clone()].trim().is_empty())
+                .is_some_and(|(next, _)| next.quote > paragraph.quote);
+            if paragraph.quote > 0 || (quote_next && text.trim_end().ends_with(':')) {
+                continue;
+            }
+            kept.push(text);
+        }
+        let mut preview = kept
+            .join(" ")
+            .split_whitespace()
+            .collect::<Vec<_>>()
+            .join(" ");
+        if let Some((cut, _)) = preview.char_indices().nth(limit) {
+            preview.truncate(cut);
+        }
+        preview
+    }
+
+    /// A line's text as it shows, without images.
+    fn shown_text(&self, line: Range<usize>) -> String {
+        let mut out = String::new();
+        let mut at = line.start;
+        for span in &self.spans {
+            if matches!(span.style, Style::Image(_))
+                && line.start <= span.range.start
+                && span.range.end <= line.end
+                && span.range.start >= at
+            {
+                out.push_str(&self.text[at..span.range.start]);
+                at = span.range.end;
+            }
+        }
+        out.push_str(&self.text[at..line.end]);
+        out.replace('\t', " ")
     }
 
     /// As the database keeps it (`emails.rich`).
@@ -601,11 +668,21 @@ impl Html {
     }
 }
 
-/// What the sheet of a message that came in shows, from its parts: its text part, tidied
-/// (`from_text`). `None` when it has no text.
-pub fn incoming(text: &str, _html: &str, format: TextFormat) -> Option<Rich> {
-    let rich = from_text(text, format);
-    (!rich.is_blank()).then_some(rich)
+/// What the sheet of a message that came in shows, from its parts: its HTML part through our
+/// subset (`from_html`) when it has text to show; otherwise its text part, tidied (`from_text`);
+/// otherwise the HTML's images, if it has any. `None` when there's nothing to show.
+pub fn incoming(text: &str, html: &str, format: TextFormat) -> Option<Rich> {
+    let from_html = (!html.trim().is_empty()).then(|| from_html(html));
+    if let Some(rich) = &from_html
+        && rich.has_text()
+    {
+        return from_html;
+    }
+    let from_text = from_text(text, format);
+    if !from_text.is_blank() {
+        return Some(from_text);
+    }
+    from_html.filter(|rich| !rich.is_blank())
 }
 
 /// What `email`'s sheet shows: its rich text, or its body as text.
@@ -679,9 +756,12 @@ impl Builder {
     /// Text, its white space collapsed to one space (as HTML shows it) or kept.
     pub fn text(&mut self, text: &str, collapse: bool) {
         for c in text.chars() {
+            // A no-break space keeps its place in a line, but doesn't start one: a paragraph of
+            // `&nbsp;` is empty.
+            let starts_line = self.breaks > 0 || self.line_is_empty();
             if c == '\n' && !collapse {
                 self.line_break();
-            } else if collapse && (c.is_whitespace() && c != '\u{a0}') {
+            } else if collapse && c.is_whitespace() && (c != '\u{a0}' || starts_line) {
                 self.space = true;
             } else {
                 self.flush(false);
@@ -697,7 +777,7 @@ impl Builder {
 
     /// The `\t` between a row's cells.
     pub fn cell_break(&mut self) {
-        self.flush(true);
+        self.flush(false);
         self.space = false;
         // No span crosses from one cell to the next.
         self.end_line_spans();
@@ -710,7 +790,6 @@ impl Builder {
         if self.space && !self.line_is_empty() {
             self.rich.text.push(' ');
         }
-        self.space = true;
         let start = self.rich.text.len();
         self.rich.text.push(IMAGE);
         self.rich
@@ -720,7 +799,8 @@ impl Builder {
         for (_, open_at) in &mut self.open {
             open_at.get_or_insert(start);
         }
-        self.space = false;
+        // A chip and what comes after it, another chip say, have a space between them.
+        self.space = true;
         self.rich.spans.push(Span {
             range: start..end,
             style: Style::Image(source.to_string()),
@@ -1032,6 +1112,30 @@ mod tests {
              </tr></table><p><a href=\"https://x.sk\"><img src=\"cid:logo\" alt=\"Logo\"></a></p>"
         );
         assert_eq!(rich.item_number(2), 2);
+    }
+
+    #[test]
+    fn a_preview_is_the_text_without_quotes_signature_or_images() {
+        let text = format!(
+            "{IMAGE}Logo Thanks,\nsee you.\n\nOn Friday, Jana wrote:\nHi\n\nName\tValue\n-- \nMe"
+        );
+        let image = text.find(IMAGE).unwrap();
+        let rich = rich(
+            &text,
+            &[
+                (Kind::Text, 0),
+                (Kind::Text, 0),
+                (Kind::Text, 0),
+                (Kind::Text, 0),
+                (Kind::Text, 1),
+            ],
+            &[(
+                image..image + IMAGE.len_utf8() + 4,
+                Style::Image(String::new()),
+            )],
+        );
+        assert_eq!(rich.preview(300), "Thanks, see you. Name Value");
+        assert_eq!(rich.preview(6), "Thanks");
     }
 
     #[test]
