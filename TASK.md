@@ -150,6 +150,10 @@ Provide a few newsletters from my real inbox into `./references/` so we can test
 
 Quoted reply hiding by default, to clean up threads and make them look more like a seamless conversation. The hidden (duplicate) part of the email is hidden under a dim box that says something like "Reveal quoted text".
 
+### Alternative rendering approach: Plain text by default
+
+What if I just render plain text by default? That is both secure, fast, zero-dependency and fully supports the dark mode, font size - it's completely consistent on all fronts. Opening the email in the browser for emails with HTML can just be a button. It can even be a native webview window if supported by Rust/GPUI. The webview should be disabled for blocked senders.
+
 ## Phase 4
 
 Contacts section. Clicking on an email address or name takes you to details about this person/address, where you can configure whether the email arrive into Inbox or News.
