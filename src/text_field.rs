@@ -2270,6 +2270,7 @@ fn layout_lines(
     boundaries.dedup();
 
     let text_system = window.text_system().clone();
+    let columns = table_columns(field, base, colors, &boundaries, width, &text_system);
     let plain = Paragraph::default();
     let mut lines = Vec::new();
     let mut start = 0;
@@ -2341,32 +2342,66 @@ fn layout_lines(
             )
         };
         let wrap_width = width.map(|width| (width - indent).max(px(1.)));
-        let runs = runs_for(start..end, false);
-        let wrapped = shape(
-            &text_system,
-            &content[start..end],
-            font_size,
-            &runs,
-            wrap_width,
-        );
-        let align = if field.centered {
-            TextAlign::Center
-        } else {
-            TextAlign::Left
-        };
-        let shifts = match wrap_width {
-            Some(room) => align_shifts(&wrapped, room, align),
-            None => Vec::new(),
-        };
-        let pieces = vec![Piece {
-            start,
-            len: text.len(),
-            x: px(0.),
-            width: wrap_width.unwrap_or_else(|| wrapped.width()),
-            wrapped,
-            align,
-            shifts,
-        }];
+        let pieces =
+            if let (Kind::Row { cells, .. }, Some(widths)) = (&paragraph.kind, &columns[index]) {
+                // A table's row: a piece for each cell, in its column.
+                let gap = font_size * COLUMN_GAP;
+                let mut x = px(0.);
+                let mut cell_start = start;
+                let mut pieces = Vec::new();
+                for (column, cell_text) in text.split('\t').enumerate() {
+                    let cell = cells.get(column).cloned().unwrap_or_default();
+                    let room = widths.get(column).copied().unwrap_or_default();
+                    let range = cell_start..cell_start + cell_text.len();
+                    let runs = runs_for(range.clone(), cell.header);
+                    let wrap = wrap_width.map(|_| room.max(px(1.)));
+                    let wrapped = shape(&text_system, cell_text, font_size, &runs, wrap);
+                    let align = match cell.align {
+                        rich::Align::Left => TextAlign::Left,
+                        rich::Align::Center => TextAlign::Center,
+                        rich::Align::Right => TextAlign::Right,
+                    };
+                    pieces.push(Piece {
+                        start: range.start,
+                        len: range.len(),
+                        x,
+                        width: room,
+                        shifts: align_shifts(&wrapped, room, align),
+                        wrapped,
+                        align,
+                    });
+                    x += room + gap;
+                    cell_start = range.end + 1;
+                }
+                pieces
+            } else {
+                let runs = runs_for(start..end, false);
+                let wrapped = shape(
+                    &text_system,
+                    &content[start..end],
+                    font_size,
+                    &runs,
+                    wrap_width,
+                );
+                let align = if field.centered {
+                    TextAlign::Center
+                } else {
+                    TextAlign::Left
+                };
+                let shifts = match wrap_width {
+                    Some(room) => align_shifts(&wrapped, room, align),
+                    None => Vec::new(),
+                };
+                vec![Piece {
+                    start,
+                    len: text.len(),
+                    x: px(0.),
+                    width: wrap_width.unwrap_or_else(|| wrapped.width()),
+                    wrapped,
+                    align,
+                    shifts,
+                }]
+            };
         let rows = pieces.iter().map(Piece::rows).max().unwrap_or(1);
         lines.push(HardLine {
             start,
@@ -2384,6 +2419,113 @@ fn layout_lines(
         start = end + 1;
     }
     (lines, y)
+}
+
+/// How far apart a table's columns are, in ems.
+const COLUMN_GAP: f32 = 1.5;
+
+/// The widths of the columns of each table in the field's rich text (rows in a row, the first
+/// marked `first`), for each of its lines: none for a line that isn't a table's row.
+fn table_columns(
+    field: &TextField,
+    base: &BaseStyle,
+    colors: &MarkupColors,
+    boundaries: &[usize],
+    width: Option<Pixels>,
+    text_system: &Rc<gpui::WindowTextSystem>,
+) -> Vec<Option<Rc<Vec<Pixels>>>> {
+    let content = field.content.as_str();
+    let mut lines = Vec::new();
+    let mut start = 0;
+    for text in content.split('\n') {
+        lines.push(start..start + text.len());
+        start += text.len() + 1;
+    }
+    let mut columns = vec![None; lines.len()];
+    let row_of = |index: usize| match field.paragraphs.get(index) {
+        Some(Paragraph {
+            kind: Kind::Row { cells, first },
+            quote,
+        }) => Some((cells, *first, *quote)),
+        _ => None,
+    };
+    let mut index = 0;
+    while index < lines.len() {
+        let Some((_, _, quote)) = row_of(index) else {
+            index += 1;
+            continue;
+        };
+        let mut end = index + 1;
+        while row_of(end).is_some_and(|(_, first, other)| !first && other == quote) {
+            end += 1;
+        }
+        // Each column as wide as its widest cell, unwrapped.
+        let mut natural: Vec<Pixels> = Vec::new();
+        for line in index..end {
+            let (cells, _, _) = row_of(line).unwrap();
+            let mut cell_start = lines[line].start;
+            for (column, cell_text) in content[lines[line].clone()].split('\t').enumerate() {
+                let range = cell_start..cell_start + cell_text.len();
+                cell_start = range.end + 1;
+                let context = RunContext {
+                    font: &base.font,
+                    base,
+                    colors,
+                    muted: quote > 0,
+                    bold: cells.get(column).is_some_and(|cell| cell.header),
+                };
+                let runs = runs(field, boundaries, range, context);
+                let shaped = shape(text_system, cell_text, base.font_size, &runs, None);
+                // A pixel more, so the text fits when it's wrapped to the column.
+                let needed = shaped.width().ceil() + px(1.);
+                if natural.len() <= column {
+                    natural.resize(column + 1, px(0.));
+                }
+                natural[column] = natural[column].max(needed);
+            }
+        }
+        let widths = match width {
+            Some(width) => {
+                let room = width - px(BAR_INDENT) * quote as f32;
+                column_widths(&natural, room, base.font_size * COLUMN_GAP)
+            }
+            None => natural,
+        };
+        let widths = Rc::new(widths);
+        for column in &mut columns[index..end] {
+            *column = Some(widths.clone());
+        }
+        index = end;
+    }
+    columns
+}
+
+/// The widths of a table's columns in `room`, `gap` apart: as wide as they need (`natural`) if
+/// they fit; if not, the ones narrower than an equal share of what's left keep their width,
+/// and the others share the rest equally (wrapping their text).
+fn column_widths(natural: &[Pixels], room: Pixels, gap: Pixels) -> Vec<Pixels> {
+    let gaps = gap * natural.len().saturating_sub(1) as f32;
+    let mut left = (room - gaps).max(px(0.));
+    if natural.iter().fold(px(0.), |sum, width| sum + *width) <= left {
+        return natural.to_vec();
+    }
+    let mut widths = natural.to_vec();
+    let mut wide: Vec<usize> = (0..natural.len()).collect();
+    loop {
+        let share = left / wide.len() as f32;
+        let (narrow, rest): (Vec<usize>, Vec<usize>) =
+            wide.iter().partition(|&&column| natural[column] <= share);
+        if narrow.is_empty() || rest.is_empty() {
+            for column in rest {
+                widths[column] = share.max(px(1.));
+            }
+            return widths;
+        }
+        for column in narrow {
+            left -= natural[column];
+        }
+        wide = rest;
+    }
 }
 
 /// What `runs` styles a stretch of a line with.
@@ -2957,6 +3099,24 @@ fn next_paragraph_end(text: &str, offset: usize) -> usize {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_tables_columns_are_as_wide_as_they_need_or_share_the_room() {
+        let widths = |natural: &[f32], room: f32| -> Vec<f32> {
+            let natural: Vec<Pixels> = natural.iter().map(|width| px(*width)).collect();
+            column_widths(&natural, px(room), px(10.))
+                .into_iter()
+                .map(|width| width.as_f32())
+                .collect()
+        };
+        // They fit: as wide as they need.
+        assert_eq!(widths(&[100., 40., 60.], 300.), [100., 40., 60.]);
+        // They don't: the narrow ones keep theirs, the others share what's left.
+        assert_eq!(widths(&[400., 40., 60.], 300.), [180., 40., 60.]);
+        assert_eq!(widths(&[400., 300., 50.], 300.), [115., 115., 50.]);
+        // All wide: equal shares.
+        assert_eq!(widths(&[500., 500.], 210.), [100., 100.]);
+    }
 
     #[test]
     fn ctrl_a_and_ctrl_e_go_on_to_the_next_paragraph() {

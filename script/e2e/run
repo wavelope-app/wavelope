@@ -390,6 +390,8 @@ check "m marks it read" wait_for 3 log_since "marked email $contract read"
 check "it stays in the inbox, read" equals "$(mailbox_of "$contract") $(seen_of "$contract")" "inbox 1"
 check "and goes on to the next one (not the new sender's, older as it is)" \
   wait_for 3 log_since "power through: email $invoice (2 of 6)"
+check "its HTML has a table, four rows in columns (see 06-attachment)" \
+  equals "$(sql "select (length(rich) - length(replace(rich, '\"Row\"', ''))) / 5 from emails where id = $invoice")" 4
 
 step "Attachments download only when opened"
 attachment=$(sql "select id from attachments where email_id = $invoice")

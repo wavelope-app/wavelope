@@ -88,7 +88,10 @@ What it's for:
   headings, lists, quotes, links, bold, italics), or from its text part when it has no HTML,
   tidied (links a newsletter wrote out as `text ( URL )` show as their text). Headings are
   larger, list items have their bullets and numbers, quotes a bar and muted text, links the
-  accent color; a click on a link (not a drag) opens it in the browser.
+  accent color; a click on a link (not a drag) opens it in the browser. A table's data (a
+  receipt's items, say) is in columns, each as wide as its widest cell (when they don't fit,
+  the wide ones share the room and wrap), aligned as the HTML says, its header cells bold;
+  tables that only lay a newsletter out are taken apart into paragraphs.
 - **Selectable text.** A message's subject, the band's address and the body select with the mouse
   (drag, double-click a word, triple-click a paragraph); `⌘C` copies the selection.
 - **Names and addresses.** A name and its address on one line have a faint dot between them,
