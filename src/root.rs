@@ -4,11 +4,10 @@
 //! page of its own, a reply at the bottom of its thread (`write`). Other windows write here too
 //! (`write_in_main_window`).
 //!
-//! Powering through goes through the new mail in the inbox, oldest first, one message at a
-//! time in full: marking one read, archiving it or moving it to spam goes on to the next. First
-//! the approved senders' mail; then, if there's new mail from new senders, a page says that's
-//! done and asks whether to go on with theirs (Return) or not (Escape), and how many there are.
-//! At the end of everything, it's back to the inbox.
+//! Powering through goes through the new mail in the inbox (what its "New" lists), one message at
+//! a time in full: marking one read, archiving it or moving it to spam goes on to the next. The
+//! approved senders' unread mail first, oldest first, then straight on to the new senders'. At the
+//! end of everything, it's back to the inbox.
 //!
 //! A message that leaves for another mailbox flies there (`flight.rs`): it folds into an
 //! envelope that flies to the mailbox's tab, or to the ⋮ menu for Drafts and Trash. Undoing
@@ -41,7 +40,7 @@ use crate::keys::*;
 use crate::layout;
 use crate::mail::{self, MailAction, MailEvent};
 use crate::mail_list::{COLUMN_WIDTH, ListMode, MailList, MailListEvent};
-use crate::power::{PowerQueue, PowerStage, Step};
+use crate::power::{PowerQueue, Step};
 use crate::settings_page::SettingsPage;
 use crate::store::{EmailState, Mailbox, Store};
 use crate::tab_pill::{self, Slide};
@@ -81,11 +80,6 @@ enum Page {
     List,
     Email(Entity<EmailView>),
     Settings(Entity<SettingsPage>),
-    /// Powering through got to the end of the approved senders' new mail, with this many new
-    /// messages from new senders to go on with.
-    PowerDone {
-        new_senders: usize,
-    },
     /// A message being written (not a reply: that's at the bottom of its thread), and the page
     /// to go back to once it's sent, closed or discarded.
     Compose {
@@ -185,9 +179,6 @@ pub struct Root {
     slide: Option<Slide>,
     /// Where the pill was drawn last, in the row of tabs: where the next slide starts.
     pill_at: Option<Bounds<Pixels>>,
-    /// The page between the approved senders' new mail and the new senders' has the keyboard
-    /// (Return goes on).
-    power_done_focus: FocusHandle,
     /// The ⋮ menu has the keyboard while it's open.
     more_menu_focus: FocusHandle,
     /// The ⋮ menu's row picked with the keyboard (or under the mouse), by its place in
@@ -256,7 +247,6 @@ impl Root {
             anchors: Rc::default(),
             slide: None,
             pill_at: None,
-            power_done_focus: cx.focus_handle(),
             more_menu_focus: cx.focus_handle(),
             more_selection: None,
             asking: None,
@@ -397,7 +387,7 @@ impl Root {
         match &self.page {
             Page::Email(view) => Some(view.read(cx).id()),
             Page::List => self.list.read(cx).selected(),
-            Page::Settings(_) | Page::PowerDone { .. } | Page::Compose { .. } => None,
+            Page::Settings(_) | Page::Compose { .. } => None,
         }
     }
 
@@ -806,7 +796,7 @@ impl Root {
 
     // MARK: Powering through
 
-    /// P: the approved senders' new mail, oldest first, or the new senders' if there's none.
+    /// P: the new mail in the inbox, the approved senders' first, then the new senders'.
     fn power_through(&mut self, _: &PowerThrough, window: &mut Window, cx: &mut Context<Self>) {
         self.open_menu = None;
         let power = PowerQueue::start(cx.global::<Store>()).unwrap_or_else(|error| {
@@ -820,14 +810,9 @@ impl Root {
         if self.tab != Mailbox::Inbox || self.searching {
             self.set_tab(Mailbox::Inbox, window, cx);
         }
-        self.start_power(power, window, cx);
-    }
-
-    fn start_power(&mut self, power: PowerQueue, window: &mut Window, cx: &mut Context<Self>) {
         debug_log(format_args!(
-            "power through {} emails ({:?})",
-            power.progress().total,
-            power.stage()
+            "power through {} emails",
+            power.progress().total
         ));
         self.power = Some(power);
         self.show_power_email(window, cx);
@@ -862,55 +847,14 @@ impl Root {
         }
     }
 
-    /// The end of the approved senders' new mail: with new mail from new senders, a page that
-    /// says so and asks whether to go on with it (powering through isn't over yet: ⌘Z there
-    /// brings back the last message). The end of everything: back to the inbox, where ⌘Z
-    /// brings the last message back to its list.
+    /// The end of everything: back to the inbox, where ⌘Z brings the last message back to its
+    /// list.
     fn power_done(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let Some(power) = &self.power else {
-            return;
-        };
-        let new_senders = match power.stage() {
-            PowerStage::Approved => cx
-                .global::<Store>()
-                .new_in_inbox(false)
-                .map_or(0, |queue| queue.len()),
-            PowerStage::NewSenders => 0,
-        };
-        if new_senders == 0 {
-            debug_log(format_args!("power through: done"));
-            return self.show_list(window, cx);
-        }
-        debug_log(format_args!(
-            "power through: done with approved senders, {new_senders} from new senders"
-        ));
-        self.page = Page::PowerDone { new_senders };
-        self.open_menu = None;
-        window.focus(&self.power_done_focus, cx);
-        cx.notify();
-    }
-
-    /// Return on the page between the approved senders' new mail and the new senders': on with
-    /// the new senders' (or back to the inbox, if it's gone meanwhile).
-    fn continue_power_through(
-        &mut self,
-        _: &ContinuePowerThrough,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
-        if !matches!(self.page, Page::PowerDone { .. }) {
+        if self.power.is_none() {
             return;
         }
-        let power =
-            PowerQueue::of(cx.global::<Store>(), PowerStage::NewSenders).unwrap_or_else(|error| {
-                eprintln!("failed to read the new mail: {error:#}");
-                None
-            });
-        let Some(power) = power else {
-            debug_log(format_args!("power through: stopped"));
-            return self.show_list(window, cx);
-        };
-        self.start_power(power, window, cx);
+        debug_log(format_args!("power through: done"));
+        self.show_list(window, cx);
     }
 
     /// l while reading: the next thread. Powering through, the next new message that isn't in
@@ -1059,7 +1003,7 @@ impl Root {
             Page::Compose { view, .. } => {
                 view.clone().update(cx, |view, cx| view.close(window, cx));
             }
-            Page::Email(_) | Page::Settings(_) | Page::PowerDone { .. } => {
+            Page::Email(_) | Page::Settings(_) => {
                 if self.power.is_some() {
                     debug_log(format_args!("power through: stopped"));
                 }
@@ -1077,7 +1021,6 @@ impl Root {
             Page::List => window.focus(&self.list.focus_handle(cx), cx),
             Page::Email(view) => window.focus(&view.focus_handle(cx), cx),
             Page::Settings(page) => window.focus(&page.focus_handle(cx), cx),
-            Page::PowerDone { .. } => window.focus(&self.power_done_focus, cx),
             Page::Compose { view, .. } => {
                 view.clone().update(cx, |view, cx| view.focus(window, cx))
             }
@@ -1574,83 +1517,6 @@ impl Root {
             .into_any_element()
     }
 
-    /// The page between the approved senders' new mail and the new senders': done with the
-    /// approved senders, and how many new messages there are from new senders, to go on with
-    /// (Return) or not (Escape).
-    fn render_power_done(
-        &self,
-        new_senders: usize,
-        theme: &Theme,
-        cx: &mut Context<Self>,
-    ) -> AnyElement {
-        let headline = "Done with your approved senders";
-        let detail = if new_senders == 1 {
-            "1 new message is from a new sender. Go on with it?".to_string()
-        } else {
-            format!("{new_senders} new messages are from new senders. Go on with them?")
-        };
-        let button = |id: &'static str, label: &'static str, key: &'static str| {
-            ui::side_button(id, label, key, true, theme)
-        };
-        let buttons = [
-            button("continue", "Go on with new senders", "↩").on_click(cx.listener(
-                |this, _: &ClickEvent, window, cx| {
-                    this.continue_power_through(&ContinuePowerThrough, window, cx)
-                },
-            )),
-            button("stop", "Back to the inbox", "Esc").on_click(
-                cx.listener(|this, _: &ClickEvent, window, cx| this.go_back(&GoBack, window, cx)),
-            ),
-        ];
-        div()
-            .id("power-done")
-            .key_context("PowerDone")
-            .track_focus(&self.power_done_focus)
-            .on_action(cx.listener(Self::continue_power_through))
-            .size_full()
-            .flex()
-            .flex_col()
-            .items_center()
-            .justify_center()
-            .pb(px(80.))
-            .font_family(theme::SANS)
-            .child(
-                div()
-                    .w(px(640.))
-                    .flex()
-                    .flex_col()
-                    .items_center()
-                    .gap(px(10.))
-                    .child(
-                        div()
-                            .text_center()
-                            .text_size(px(30.))
-                            .line_height(px(38.))
-                            .font_weight(gpui::FontWeight::BOLD)
-                            .text_color(theme.text)
-                            .child(headline),
-                    )
-                    .child(
-                        div()
-                            .text_center()
-                            .text_size(px(18.))
-                            .line_height(px(26.))
-                            .text_color(theme.secondary_text)
-                            .child(detail),
-                    )
-                    .child(
-                        div()
-                            .mt(px(22.))
-                            .w(px(280.))
-                            .flex()
-                            .flex_col()
-                            .gap(px(2.))
-                            .children(buttons),
-                    ),
-            )
-            .into_any_element()
-    }
-
     /// Powering through a message: a strip of yellow glass along the bottom of the window, how
     /// far through it is on it. The keys are beside the sheet, on its buttons.
     fn render_power_strip(&self, theme: &Theme) -> Option<AnyElement> {
@@ -1658,11 +1524,6 @@ impl Root {
             return None;
         }
         let progress = self.power.as_ref()?.progress();
-        let title = if progress.new_senders {
-            "Powering through new senders"
-        } else {
-            "Powering through"
-        };
         Some(
             div()
                 .id("power-strip")
@@ -1684,7 +1545,11 @@ impl Root {
                 .text_size(px(15.))
                 .text_color(theme.power_strip_text)
                 .child(icon("icons/zap.svg", 17., theme.power_strip_icon))
-                .child(div().font_weight(gpui::FontWeight::SEMIBOLD).child(title))
+                .child(
+                    div()
+                        .font_weight(gpui::FontWeight::SEMIBOLD)
+                        .child("Powering through"),
+                )
                 .child(div().opacity(0.6).child("·"))
                 .child(format!("{} of {}", progress.position, progress.total))
                 .into_any_element(),
@@ -1786,7 +1651,6 @@ impl Render for Root {
             Page::List => self.list.clone().into_any_element(),
             Page::Email(view) => view.clone().into_any_element(),
             Page::Settings(page) => page.clone().into_any_element(),
-            Page::PowerDone { new_senders } => self.render_power_done(*new_senders, &theme, cx),
             Page::Compose { view, .. } => view.clone().into_any_element(),
         };
         let can_undo = mail::mail(cx).read(cx).can_undo();

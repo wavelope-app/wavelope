@@ -20,10 +20,10 @@ What it's for:
 - **Power through.** `p` (or the button on the right of the "New" heading) goes through what's under
   it: it opens the oldest new message from an approved sender in full. Marking it read (`m`),
   archiving it (`a`) or moving it to spam (`s`) goes on to the next; `l` goes on to the next thread
-  without it, `h` back; `⌘Z` undoes the last one and brings it back. A strip of yellow glass along
-  the bottom of the window says so, and how far through it is. After the last one, if any new
-  messages are from new senders, a page says how many: Return goes on with them, Escape goes back to
-  the inbox. At the end of them all, it's back to the inbox.
+  without it, `h` back; `⌘Z` undoes the last one and brings it back. After the approved senders'
+  last, it goes straight on to the new senders', oldest first, with nothing between. A strip of
+  yellow glass along the bottom of the window says so, and how far through it all it is. At the
+  end, it's back to the inbox.
 - **Read when you've read it.** A message is marked read once it's been read to its end: 3 seconds
   after the bottom of its sheet is on the page. In its bottom right corner a green ring fills up,
   "Marking as read"; then it's gone, and the folded corner unfolds. Going on sooner, or never
@@ -173,7 +173,7 @@ page (Sarah's roadmap for 2027, a question about it and her answer, unread).
 | `c` / `⌘C` | Copy the sender's address (`⌘C` copies selected text instead, when there is some) |
 | `o` / `⌘O` | Open in a new window (also ⌘-click) |
 | `r` / `⌘R`, `⇧R` / `⇧⌘R`, `f` | Reply, reply all, forward |
-| `p` / `⌘P` | Power through the new mail, oldest first: approved senders', then (Return) new senders' |
+| `p` / `⌘P` | Power through the new mail, oldest first: approved senders', then straight on to new senders' |
 | `⌘Z` | Undo the last of the above |
 | `j` / `k`, `↓` / `↑`, Return | Move through a list, open; while reading: the thread's next, previous message |
 | `h` / `l` | The previous, next section of a list (the inbox's, the archive's dates); while reading: the previous, next thread (powering through: back, on) |
@@ -200,7 +200,7 @@ apart from the field's own `⌘A`, `⌘C` and `⌘Z` (select all, copy, undo typ
 | `sample.rs` | sample mail for a new database (Phase 2) |
 | `mail.rs` | what the shortcuts do to mail (`apply`, in one transaction), and undoing it (`revert`); the events every window listens to |
 | `power.rs` | powering through: the queue of new mail, what's next, skipping a thread (no gpui: unit tested) |
-| `root.rs` | the main window: toolbar, tabs, list or message, power through (and the page between approved and new senders), search |
+| `root.rs` | the main window: toolbar, tabs, list or message, power through, search |
 | `root/more_menu.rs` | the ⋮ menu and its keys |
 | `tab_pill.rs` | the open tab's pill sliding over to the next one |
 | `mail_list.rs` | the list of messages, with the inbox's sections and the archive's dates, paged |
@@ -255,10 +255,10 @@ to tab with Tab (Blocked too), powers through the new mail from the button besid
 with the envelope flying back, going on to the next thread and back), downloads and opens an
 attachment, replies in Slovak at the bottom of the thread (the language, keyboard and signature
 following the `.sk` address, the keyboard back to U.S. after) and sees the reply fly to Sent and
-join the thread, goes on from the approved senders to the new senders' mail (marked read, it stays
-under "New"), blocks a new sender (the envelope flying to the ⋮ menu, Blocked there with `8`),
-undoes it and blocks them again, shows tabs with the number row on the Slovak keyboard, opens the
-reply in Sent and moves through its thread with k, the mouse moving over a message and a click,
+join the thread, goes straight on from the approved senders to the new senders' mail (marked read,
+it stays under "New"), blocks a new sender (the envelope flying to the ⋮ menu, Blocked there with
+`8`), undoes it and blocks them again, shows tabs with the number row on the Slovak keyboard, opens
+the reply in Sent and moves through its thread with k, the mouse moving over a message and a click,
 writes a new message on a page of its own (a misspelled last word in the subject underlined on
 leaving it with Tab) and closes it as a draft, discards another (started with `n`, to the Trash),
 opens a news message in its own window, starts a reply there and closes it (no draft kept), and

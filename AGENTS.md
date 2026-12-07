@@ -65,9 +65,9 @@ phases.
   `loaded N emails in MAILBOX`, `loaded N emails for search "Q"`, `selected email N`
   (`mail_list.rs`); `opened email N`, `showed list`, `showed tab MAILBOX`, `showed search`, `showed
   compose`, `cleared the search`, `showed settings`, `power through: email N (I of T)`, `power
-  through: stopped`, `power through: done with approved senders, N from new senders`, `power
-  through: done`, `flew email N to MAILBOX`, `flew email N back from MAILBOX`, `opened the more
-  menu`, `closed the menu`, `appearance: MODE` (`root.rs`); `more menu: ROW` (`root/more_menu.rs`);
+  through: stopped`, `power through: done`, `flew email N to MAILBOX`, `flew email N back from
+  MAILBOX`, `opened the more menu`, `closed the menu`, `appearance: MODE` (`root.rs`); `more menu:
+  ROW` (`root/more_menu.rs`);
   `archived email N`, `marked email N read`, `moved email N to spam`, `moved email N to trash`,
   `restored email N to MAILBOX`, `approved sender A`, `moved sender A to news`, `blocked sender A`,
   `unblocked sender A`, `undid LABEL of email N`, `copied sender address A` (`mail.rs`); `folded the
@@ -149,8 +149,8 @@ phases.
   first, then the new senders' mail, read or not (it stays there until they're approved, or it's
   moved); under "Seen", the approved senders' read mail, newest first (`mail_list::inbox`). Only
   archiving or moving a message takes it out. Powering through goes through what "New" lists
-  (`Store::new_in_inbox`): the approved senders' first, then (after the page that asks) the new
-  senders'. The end of everything goes back to the inbox list (the page is only for going on).
+  (`Store::new_in_inbox`), one queue: the approved senders' first, then straight on to the new
+  senders', with nothing between. The end goes back to the inbox list.
 - Threads: `emails.thread_id` (the server's thread id in Phase 5; `local:<id>` for one found
   here). A reply joins the thread of what it answers when its draft is first saved
   (`Store::join_thread`); a message on its own has none. A thread shows everything in it but

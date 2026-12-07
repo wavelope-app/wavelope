@@ -39,7 +39,6 @@ actions!(
         ReplyAll,
         Forward,
         PowerThrough,
-        ContinuePowerThrough,
         NextEmail,
         PreviousEmail,
         NextThread,
@@ -142,8 +141,6 @@ pub fn bind_keys(cx: &mut App) {
         KeyBinding::new("f", Forward, plain),
         KeyBinding::new("cmd-p", PowerThrough, any),
         KeyBinding::new("p", PowerThrough, plain),
-        // At the end of the approved senders' new mail: on with the new senders'.
-        KeyBinding::new("enter", ContinuePowerThrough, Some("PowerDone")),
         // Reading: j and k go from message to message of the thread, g and G to its first and
         // last; h and l to the previous and next thread (in the list, or powering through).
         KeyBinding::new("j", NextEmail, reading),

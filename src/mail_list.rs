@@ -1115,8 +1115,7 @@ mod tests {
         let in_inbox = store.count(Mailbox::Inbox).unwrap();
         assert_eq!(emails.len(), in_inbox);
         // "New" lists what powering through goes through.
-        let new =
-            store.new_in_inbox(true).unwrap().len() + store.new_in_inbox(false).unwrap().len();
+        let new = store.new_in_inbox().unwrap().len();
         // "New", then "Seen", read mail listed too.
         assert_eq!(headings(&inbox_now.rows), [NEW, "Seen"]);
         assert_eq!(inbox_now.rows[0], Row::Heading(NEW.into()));

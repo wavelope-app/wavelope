@@ -340,7 +340,7 @@ check "on the right of the New heading, at the top of the list, on its left" \
 log_mark
 click "${position%,*}" "${position#*,}"
 check "a click starts with the oldest, from an approved sender" \
-  wait_for 3 log_since "power through: email $contract (1 of 5)"
+  wait_for 3 log_since "power through: email $contract (1 of 6)"
 check "in its thread: the proposal, the reply to it, then the contract" \
   wait_for 3 log_since "showed thread of email $contract: 3 messages"
 sleep 0.5
@@ -367,7 +367,7 @@ key $KEY_M
 check "m marks it read" wait_for 3 log_since "marked email $contract read"
 check "it stays in the inbox, read" equals "$(mailbox_of "$contract") $(seen_of "$contract")" "inbox 1"
 check "and goes on to the next one (not the new sender's, older as it is)" \
-  wait_for 3 log_since "power through: email $invoice (2 of 5)"
+  wait_for 3 log_since "power through: email $invoice (2 of 6)"
 
 step "Attachments download only when opened"
 attachment=$(sql "select id from attachments where email_id = $invoice")
@@ -396,17 +396,17 @@ shot 06b-archive-flying
 check "a archives the invoice" wait_for 3 log_since "archived email $invoice"
 check "it flies to the Archive tab" wait_for 3 log_since "flew email $invoice to archive"
 check "archived and read" equals "$(mailbox_of "$invoice") $(seen_of "$invoice")" "archive 1"
-check "on to the next" wait_for 3 log_since "power through: email $dinner (3 of 5)"
+check "on to the next" wait_for 3 log_since "power through: email $dinner (3 of 6)"
 log_mark
 key $KEY_Z cmd
 check "⌘Z brings it back" wait_for 3 log_since "undid Archived of email $invoice"
 check "in the inbox again, as read as it was" equals "$(mailbox_of "$invoice") $(seen_of "$invoice")" "inbox 1"
-check "and shows it again" wait_for 3 log_since "power through: email $invoice (2 of 5)"
+check "and shows it again" wait_for 3 log_since "power through: email $invoice (2 of 6)"
 check "its envelope flying back out of the Archive tab" \
   wait_for 3 log_since "flew email $invoice back from archive"
 log_mark
 key $KEY_L
-check "l goes on to the next thread" wait_for 3 log_since "power through: email $dinner (3 of 5)"
+check "l goes on to the next thread" wait_for 3 log_since "power through: email $dinner (3 of 6)"
 check "Jana's is on the page to its end: it starts marking it read" \
   wait_for 3 log_since "marking email $dinner as read"
 
@@ -449,7 +449,7 @@ check "and stays read" equals "$(seen_of "$dinner")" 1
 sleep 0.8
 shot 07c-thread
 
-step "At the end of the approved senders' new mail, a page asks about the new senders'"
+step "After the approved senders' new mail, straight on to the new senders'"
 "$helper" keyboard com.apple.keylayout.US >/dev/null 2>&1
 log_mark
 key $KEY_K
@@ -460,28 +460,30 @@ check "and j back down to the reply" wait_for 3 log_since "showed email $reply i
 sleep 0.4
 shot 07d-thread-reply
 key $KEY_L
-check "l goes on to the next thread" wait_for 3 log_since "power through: email $q4 (4 of 5)"
+check "l goes on to the next thread" wait_for 3 log_since "power through: email $q4 (4 of 6)"
 key $KEY_L
-check "the last one from an approved sender" wait_for 3 log_since "power through: email $build (5 of 5)"
+check "the last one from an approved sender" wait_for 3 log_since "power through: email $build (5 of 6)"
 check "the Q4 numbers, left within 3 seconds, are still unread" equals "$(seen_of "$q4")" 0
 log_mark
 key $KEY_H
-check "h goes back a thread" wait_for 3 log_since "power through: email $q4 (4 of 5)"
+check "h goes back a thread" wait_for 3 log_since "power through: email $q4 (4 of 6)"
 log_mark
 key $KEY_L
-check "and l on again" wait_for 3 log_since "power through: email $build (5 of 5)"
+check "and l on again" wait_for 3 log_since "power through: email $build (5 of 6)"
 log_mark
 key $KEY_L
-check "then the page: done, and 1 from a new sender" \
-  wait_for 3 log_since "power through: done with approved senders, 1 from new senders"
-sleep 0.5
-shot 08-done-with-approved
-log_mark
-key $KEY_RETURN
-check "Return goes on with the new senders'" \
-  wait_for 3 log_since "power through: email $partnership (1 of 1)"
+check "l goes straight on to the new sender's, older as it is" \
+  wait_for 3 log_since "power through: email $partnership (6 of 6)"
+check "with no page between" bash -c "! (tail -n +$log_start '$log' | grep -q 'showed list')"
 sleep 0.4
-shot 08b-new-sender
+shot 08-power-through-new-sender
+log_mark
+key $KEY_H
+check "h goes back to the approved senders' last" \
+  wait_for 3 log_since "power through: email $build (5 of 6)"
+log_mark
+key $KEY_L
+check "and l on again" wait_for 3 log_since "power through: email $partnership (6 of 6)"
 key $KEY_M
 check "m marks it read" wait_for 3 log_since "marked email $partnership read"
 check "and that's all" wait_for 3 log_since "power through: done"

@@ -74,7 +74,6 @@ const SECTIONS: &[Section] = &[
             (&["Space", "⇧Space"], "Scroll down, up"),
             (&["⌃D", "⌃U"], "Half a page down, up, gliding"),
             (&["Esc", "⌘["], "Back to the list; stop powering through"),
-            (&["Return"], "Powered through: go on with the new senders'"),
         ],
     },
     Section {
