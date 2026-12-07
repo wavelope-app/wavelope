@@ -110,6 +110,8 @@ are in `phase3-plan.md`.
   it, under a "Reveal quoted text" box, or `q` (a reading action of `EmailView`, not a
   `MailAction`: it changes nothing to undo). A quote between the reply's lines stays, a forward
   is never hidden. List previews already left every quote out.
+  After the operator's look at the preview: the quote shown hides again, the box saying "Hide
+  quoted text" then, and `q` a toggle (`ToggleQuote`; `hid the quote of email N`).
 - The original (`original.rs`, `⇧O` or the Original button): the HTML part in a `WKWebView`, in a
   window of its own, through gpui's `NativeView` (a subview added beside gpui's own view didn't
   show: gpui composites native views under its content and orders them itself). No JavaScript;
