@@ -468,7 +468,6 @@ icons!(
     "square-pen",
     "sun",
     "trash-2",
-    "undo-2",
     "user-round",
     "user-round-search",
     "x",

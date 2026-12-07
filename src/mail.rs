@@ -45,7 +45,7 @@ enum Revert {
     },
 }
 
-/// A done action, for the toast and its undo.
+/// A done action, for its undo.
 #[derive(Clone, Debug)]
 pub struct Done {
     pub email_id: i64,
@@ -70,11 +70,9 @@ pub enum MailEvent {
     /// Only a draft changed (saved while it's written, or emptied): only what shows drafts
     /// reads again, and the counts.
     DraftChanged,
-    /// Message `id` was sent (to `to`, the first recipient), from its sheet at `from`. It's a
-    /// change too.
+    /// Message `id` was sent, from its sheet at `from`. It's a change too.
     Sent {
         id: i64,
-        to: String,
         from: Option<crate::flight::Origin>,
     },
 }

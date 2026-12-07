@@ -141,7 +141,6 @@ impl EmailWindow {
         match mail::mail(cx).update(cx, |mail, cx| mail.perform(action, id, cx)) {
             Ok(Some(done)) if done.moved() => self.close(&CloseWindow, window, cx),
             Ok(_) => {}
-            // This window has no toast to say so.
             Err(error) => eprintln!("failed to change message {id}: {error:#}"),
         }
     }

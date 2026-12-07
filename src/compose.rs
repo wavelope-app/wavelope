@@ -770,16 +770,12 @@ impl ComposeView {
         }
         debug_log(format_args!("sent email {id}"));
         self.finished = true;
-        let to = address::parse_list(&draft.to)
-            .first()
-            .map(|to| to.short().to_string())
-            .unwrap_or_default();
         // Its sheet folds up into an envelope that flies to Sent, from where it is.
         let from = self.visible_sheet_bounds().map(|bounds| flight::Origin {
             window: window.window_handle(),
             bounds,
         });
-        mail::mail(cx).update(cx, |_, cx| cx.emit(MailEvent::Sent { id, to, from }));
+        mail::mail(cx).update(cx, |_, cx| cx.emit(MailEvent::Sent { id, from }));
         self.restore_keyboard(window);
         cx.emit(ComposeEvent::Sent { id });
     }

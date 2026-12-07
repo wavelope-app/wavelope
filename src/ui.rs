@@ -176,8 +176,8 @@ pub fn dropdown(menu: impl IntoElement) -> impl IntoElement {
 }
 
 /// Text with the e-mail addresses in it in the monospaced font (`theme::MONO`), the rest in
-/// `theme::SANS`, `color` and `weight` (its runs say so; its size is its element's): a toast, a
-/// question, a signature.
+/// `theme::SANS`, `color` and `weight` (its runs say so; its size is its element's): a question,
+/// a Reply-To, a signature.
 pub fn text_with_addresses(
     text: impl Into<SharedString>,
     color: Hsla,
@@ -243,8 +243,8 @@ pub fn scaled_badge(
 }
 
 /// What's drawn after the rest of the window, over it (gpui's `deferred`, by priority), from the
-/// bottom up: what `on_top` draws (a list's raised sheets' shadows); menus, the toast and a flying
-/// envelope; a question over the page.
+/// bottom up: what `on_top` draws (a list's raised sheets' shadows); menus and a flying envelope; a
+/// question over the page.
 pub mod layer {
     pub const ON_TOP: usize = 0;
     pub const MENUS: usize = 1;
@@ -253,8 +253,8 @@ pub mod layer {
 
 /// Draws its child after the rest of the window, over what's beside it (a list's raised sheet's
 /// shadow over the sheets around it), but clipped as it would be where it is, unlike gpui's
-/// `deferred`: a shadow scrolled up under the toolbar doesn't show over it. Menus, the toast and
-/// a flying envelope are drawn later still (`layer::MENUS`).
+/// `deferred`: a shadow scrolled up under the toolbar doesn't show over it. Menus and a flying
+/// envelope are drawn later still (`layer::MENUS`).
 pub fn on_top(child: impl IntoElement) -> OnTop {
     OnTop {
         child: Some(child.into_any_element()),

@@ -50,8 +50,6 @@ use crate::ui::{self, icon};
 
 mod more_menu;
 
-const TOAST_DURATION: Duration = Duration::from_secs(5);
-
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum ToolbarMenu {
     More,
@@ -107,13 +105,6 @@ pub fn write_in_main_window(kind: ComposeKind, cx: &mut App) {
         .ok();
 }
 
-struct Toast {
-    message: SharedString,
-    /// Says ⌘Z undoes it.
-    undo: bool,
-    epoch: usize,
-}
-
 /// How long a flight back waits for its message to show before it lands in the middle.
 const RETURN_WAIT: Duration = Duration::from_millis(250);
 
@@ -159,8 +150,6 @@ pub struct Root {
     searching: bool,
     /// The counts on the tabs: new mail in the inbox, the news and spam; drafts.
     counts: HashMap<Mailbox, usize>,
-    toast: Option<Toast>,
-    toast_epoch: usize,
     open_menu: Option<ToolbarMenu>,
     /// The menu last closed by a click outside it, and where (see `close_menu_from_outside`).
     closed_menu: Option<(ToolbarMenu, Point<Pixels>)>,
@@ -236,8 +225,6 @@ impl Root {
             search,
             searching: false,
             counts: HashMap::new(),
-            toast: None,
-            toast_epoch: 0,
             open_menu: None,
             closed_menu: None,
             title_bar: ui::TitleBar::default(),
@@ -269,8 +256,7 @@ impl Root {
             self.refresh_counts(cx);
             return;
         }
-        if let MailEvent::Sent { id, to, from } = event {
-            self.show_toast(format!("Sent to {to}"), false, cx);
+        if let MailEvent::Sent { id, from } = event {
             match from.filter(|from| from.window == window.window_handle()) {
                 // Its sheet folds up into an envelope that flies to the Sent tab.
                 Some(from) => self.fly(*id, Some(from.bounds), Mailbox::Sent, window, cx),
@@ -458,11 +444,10 @@ impl Root {
                 return;
             }
             Err(error) => {
-                self.show_toast(format!("Couldn't do that: {error:#}"), false, cx);
+                eprintln!("failed to change message {id}: {error:#}");
                 return;
             }
         };
-        self.show_toast(done.label.clone(), true, cx);
         if let Some(to) = done.to {
             self.fly(id, from, to, window, cx);
         }
@@ -606,11 +591,10 @@ impl Root {
             Ok(Some(done)) => done,
             Ok(None) => return,
             Err(error) => {
-                self.show_toast(format!("Couldn't undo: {error:#}"), false, cx);
+                eprintln!("failed to undo: {error:#}");
                 return;
             }
         };
-        self.show_toast(format!("Undone: {}", done.label), false, cx);
         let id = done.email_id;
         // It came back from another mailbox: its envelope flies back out of there.
         let came_back = done.to;
@@ -642,10 +626,8 @@ impl Root {
         _: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        if let Some(id) = self.target(cx)
-            && let Some(address) = mail::copy_sender_address(id, cx)
-        {
-            self.show_toast(format!("Copied {address}"), false, cx);
+        if let Some(id) = self.target(cx) {
+            mail::copy_sender_address(id, cx);
         }
     }
 
@@ -697,7 +679,7 @@ impl Root {
             }
         };
         if let Err(error) = view.update(cx, |view, cx| view.reply(kind, window, cx)) {
-            self.show_toast(format!("Couldn't write that: {error:#}"), false, cx);
+            eprintln!("failed to start a reply: {error:#}");
         }
     }
 
@@ -716,7 +698,8 @@ impl Root {
         let view = match ComposeView::open(kind, Place::Page, window, cx) {
             Ok(view) => view,
             Err(error) => {
-                return self.show_toast(format!("Couldn't write that: {error:#}"), false, cx);
+                eprintln!("failed to start a message: {error:#}");
+                return;
             }
         };
         self._compose_subscription = Some(cx.subscribe_in(
@@ -803,8 +786,8 @@ impl Root {
             eprintln!("failed to read the new mail: {error:#}");
             None
         });
+        // Nothing new: nothing happens (the button isn't there then).
         let Some(power) = power else {
-            self.show_toast("Nothing new to power through".to_string(), false, cx);
             return;
         };
         if self.tab != Mailbox::Inbox || self.searching {
@@ -1130,32 +1113,6 @@ impl Root {
         self.open_menu = None;
         theme::set_mode(mode, window, cx);
         debug_log(format_args!("appearance: {}", mode.code()));
-        cx.notify();
-    }
-
-    fn show_toast(&mut self, message: String, undo: bool, cx: &mut Context<Self>) {
-        self.toast_epoch += 1;
-        let epoch = self.toast_epoch;
-        self.toast = Some(Toast {
-            message: message.into(),
-            undo,
-            epoch,
-        });
-        cx.spawn(async move |this, cx| {
-            cx.background_executor().timer(TOAST_DURATION).await;
-            this.update(cx, |this, cx| {
-                if this
-                    .toast
-                    .as_ref()
-                    .is_some_and(|toast| toast.epoch == epoch)
-                {
-                    this.toast = None;
-                    cx.notify();
-                }
-            })
-            .ok();
-        })
-        .detach();
         cx.notify();
     }
 
@@ -1555,58 +1512,6 @@ impl Root {
                 .into_any_element(),
         )
     }
-
-    fn render_toast(&self, theme: &Theme) -> Option<AnyElement> {
-        let toast = self.toast.as_ref()?;
-        // Above the power through strip, if it's there.
-        let bottom = if self.power.is_some() && matches!(self.page, Page::Email(_)) {
-            POWER_STRIP_HEIGHT + 16.
-        } else {
-            24.
-        };
-        Some(
-            div()
-                .absolute()
-                .bottom(px(bottom))
-                .left_0()
-                .right_0()
-                .flex()
-                .justify_center()
-                .child(
-                    div()
-                        .id("toast")
-                        .occlude()
-                        .flex()
-                        .items_center()
-                        .gap(px(12.))
-                        .px(px(16.))
-                        .py(px(9.))
-                        .rounded_full()
-                        .bg(theme.text)
-                        .text_color(theme.background)
-                        .shadow_lg()
-                        .text_size(px(13.))
-                        // "Copied jana@example.sk": the address in the monospaced font.
-                        .child(ui::text_with_addresses(
-                            toast.message.clone(),
-                            theme.background,
-                            gpui::FontWeight::NORMAL,
-                        ))
-                        .when(toast.undo, |this| {
-                            this.child(
-                                div()
-                                    .flex()
-                                    .items_center()
-                                    .gap(px(4.))
-                                    .opacity(0.75)
-                                    .child(icon("icons/undo-2.svg", 13., theme.background))
-                                    .child("⌘Z"),
-                            )
-                        }),
-                )
-                .into_any_element(),
-        )
-    }
 }
 
 impl Render for Root {
@@ -1733,11 +1638,6 @@ impl Render for Root {
                     .bg(theme.background)
                     .child(content)
                     .children(self.render_power_strip(&theme))
-                    // Over a list's lifted sheet's shadow (`ui::on_top`), as the envelope is.
-                    .children(
-                        self.render_toast(&theme)
-                            .map(|toast| deferred(toast).priority(ui::layer::MENUS)),
-                    )
                     .children(self.asking.as_ref().map(Asking::render)),
             )
             .children(

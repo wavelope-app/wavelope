@@ -89,7 +89,7 @@ What it's for:
   `Jana Nováková <jana@example.sk>`, and so does the database). An address is always in a
   monospaced font (the system's SF Mono): in a list, the band over a new sender's message, a
   message's text, the fields where one's typed (from its first letter, where an address goes), a
-  toast, a question.
+  question.
 - **Mailboxes by date.** The archive, Sent, News, Spam, Drafts, Trash and Blocked load as you
   scroll, under big headings by date (Today, Yesterday, This week, Last week, Earlier this month,
   then the months), a little gray, as every section's heading is (the inbox's, the settings'). `h`
