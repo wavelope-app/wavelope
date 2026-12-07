@@ -71,8 +71,9 @@ phases.
   ROW` (`root/more_menu.rs`);
   `archived email N`, `marked email N read`, `moved email N to spam`, `moved email N to trash`,
   `restored email N to MAILBOX`, `approved sender A`, `moved sender A to news`, `blocked sender A`,
-  `unblocked sender A`, `undid LABEL of email N`, `copied sender address A` (`mail.rs`); `folded the
-  corner of email N`, `unfolded the corner of email N` (`fold.rs`, as a view draws the change);
+  `unblocked sender A`, `undid LABEL of email N`, `copied sender address A` (`mail.rs`); `opened
+  link URL` (`email_view.rs`, a link clicked in a message); `folded the corner of email N`,
+  `unfolded the corner of email N` (`fold.rs`, as a view draws the change);
   `asked about moving sender A to news`, `cancelled moving sender A to news` (`root.rs`,
   `email_window.rs`); `showed dates in full`, `showed dates as time ago`, `showed thread of email N:
   K messages`, `showed email N in its thread` (the current message of a thread changed), `marking
@@ -83,7 +84,7 @@ phases.
   (`compose.rs`); `next misspelling: WORD`, `next misspelling: none` (`spelling_walk.rs`); `left a
   spellchecked field: N misspelled` (`text_field.rs`); `downloaded attachment N`, `opened attachment
   N` (`attachments.rs`); `attachment N at X,Y`, `text of email N at X,Y`, `date of email N at X,Y`,
-  `email N in its thread at X,Y`, `reply in its thread at X,Y`, `countdown of email N at X,Y`, `band of email N at X,Y`, `approve
+  `link of email N at X,Y`, `email N in its thread at X,Y`, `reply in its thread at X,Y`, `countdown of email N at X,Y`, `band of email N at X,Y`, `approve
   button at X,Y`, `block button at X,Y`, `power through button at X,Y`, `clear search button at
   X,Y` (`email_view.rs`, `mail_list.rs`, `root.rs`, where the test clicks, through
   `layout::log_position`); `added sample mail` (`main.rs`).

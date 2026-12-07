@@ -201,7 +201,9 @@ impl Root {
                     }
                     // ↓ in the search moves on to the results.
                     TextFieldEvent::ExitDown => this.focus_results(window, cx),
-                    TextFieldEvent::ExitUp | TextFieldEvent::SpellingResolved { .. } => {}
+                    TextFieldEvent::ExitUp
+                    | TextFieldEvent::SpellingResolved { .. }
+                    | TextFieldEvent::OpenLink(_) => {}
                 },
             ),
             cx.subscribe_in(&mail::mail(cx), window, |this, _, event, window, cx| {

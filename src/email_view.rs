@@ -68,9 +68,10 @@ use crate::lift::Lifts;
 use crate::mail;
 use crate::margin::{self, Side, Who};
 use crate::power::PowerProgress;
+use crate::rich::{self, Rich};
 use crate::root;
 use crate::store::{Attachment, Email, EmailSummary, Mailbox, Sender, Store};
-use crate::text_field::TextField;
+use crate::text_field::{TextField, TextFieldEvent};
 use crate::theme::{self, Theme, theme};
 use crate::ui::{self, ButtonKind, icon};
 
@@ -272,29 +273,67 @@ struct Texts {
     /// The sender's address, in the band over a new or blocked sender's mail.
     address: Entity<TextField>,
     body: Entity<TextField>,
+    /// The message the body is: a click on one of its inline images opens its attachment.
+    email_id: Rc<Cell<i64>>,
+    _links: Subscription,
 }
 
 impl Texts {
     fn new(cx: &mut App) -> Self {
         let mut field = || cx.new(|cx| TextField::read_only("", cx).addresses());
+        let address = field();
+        let body = field();
+        let email_id = Rc::new(Cell::new(0));
+        let id = email_id.clone();
+        let _links = cx.subscribe(&body, move |_, event, cx| {
+            if let TextFieldEvent::OpenLink(url) = event {
+                open_link(id.get(), url, cx);
+            }
+        });
         Self {
-            address: field(),
-            body: field(),
+            address,
+            body,
+            email_id,
+            _links,
         }
     }
 
     /// Shows `email`'s text (keeping a selection where it hasn't changed).
     fn show(&self, email: &Email, cx: &mut App) {
-        let plain = |field: &Entity<TextField>, text: String, cx: &mut App| {
-            field.update(cx, |field, cx| {
-                field.set_read_only_text(&text, vec![], vec![], cx)
-            });
-        };
-        plain(&self.address, email.from.email.clone(), cx);
-        let body = BodyText::of(&email.body);
-        self.body.update(cx, |field, cx| {
-            field.set_read_only_text(&body.text, body.muted, body.barred, cx)
+        self.email_id.set(email.id);
+        let address = email.from.email.clone();
+        self.address
+            .update(cx, |field, cx| field.set_read_only_text(&address, cx));
+        let body = rich::shown(email);
+        let muted = signature(&body);
+        self.body
+            .update(cx, |field, cx| field.set_rich_text(&body, muted, cx));
+    }
+}
+
+/// Opens a link clicked in a message: in the browser (in the background for the e2e test, which
+/// sets `WATERWAY_OPEN_IN_BACKGROUND`), or for an inline image (`cid:`), its attachment.
+fn open_link(email_id: i64, url: &str, cx: &mut App) {
+    debug_log(format_args!("opened link {url}"));
+    if let Some(content_id) = url.strip_prefix("cid:") {
+        let store = cx.global::<Store>();
+        let attachment = store.attachments(email_id).ok().and_then(|attachments| {
+            attachments
+                .into_iter()
+                .find(|attachment| attachment.content_id.as_deref() == Some(content_id))
         });
+        match attachment.map(|attachment| attachments::open(store, &attachment)) {
+            Some(Ok(_)) => {}
+            Some(Err(error)) => eprintln!("failed to open {url}: {error:#}"),
+            None => eprintln!("no attachment for {url}"),
+        }
+    } else if std::env::var_os("WATERWAY_OPEN_IN_BACKGROUND").is_some() {
+        std::process::Command::new("open")
+            .args(["-g", url])
+            .spawn()
+            .ok();
+    } else {
+        cx.open_url(url);
     }
 }
 
@@ -316,43 +355,12 @@ fn reply_to_line(email: &Email) -> Option<String> {
     (!reply_to.is_empty()).then(|| format!("Reply to {} (not the sender)", reply_to.join(", ")))
 }
 
-/// A message's text as its field shows it: quoted lines (`>`) and the signature (from "-- ")
-/// muted, the quoted lines with a bar at their left.
-#[derive(Debug, PartialEq)]
-struct BodyText {
-    text: String,
-    muted: Vec<Range<usize>>,
-    /// Lines, by index.
-    barred: Vec<usize>,
-}
-
-impl BodyText {
-    fn of(body: &str) -> Self {
-        let text = body.replace("\r\n", "\n").trim_end().to_string();
-        let mut muted = Vec::new();
-        let mut barred = Vec::new();
-        let mut in_signature = false;
-        let mut start = 0;
-        for (index, line) in text.split('\n').enumerate() {
-            let end = start + line.len();
-            if line == "-- " || line == "--" {
-                in_signature = true;
-            }
-            let quoted = line.starts_with('>');
-            if quoted {
-                barred.push(index);
-            }
-            if (quoted || in_signature) && end > start {
-                muted.push(start..end);
-            }
-            start = end + 1;
-        }
-        Self {
-            text,
-            muted,
-            barred,
-        }
-    }
+/// A message's signature, muted: from its `-- ` line to the end.
+fn signature(rich: &Rich) -> Vec<Range<usize>> {
+    rich.lines()
+        .find(|line| matches!(rich.text[line.clone()].trim_end(), "--"))
+        .map(|line| std::iter::once(line.start..rich.text.len()).collect())
+        .unwrap_or_default()
 }
 
 impl EmailView {
@@ -698,9 +706,8 @@ impl EmailView {
     /// the same).
     fn show_subject(&self, cx: &mut App) {
         let subject = subject_line(&self.messages[0].email);
-        self.subject.update(cx, |field, cx| {
-            field.set_read_only_text(&subject, vec![], vec![], cx)
-        });
+        self.subject
+            .update(cx, |field, cx| field.set_read_only_text(&subject, cx));
     }
 
     /// Where the message `id` is in the thread, if it's there.
@@ -1562,17 +1569,21 @@ impl EmailView {
 fn render_body(message: &Message, scale: f32) -> AnyElement {
     let z = move |value: f32| px(value * scale);
     let id = message.email.id;
+    let body = message.texts.body.clone();
     div()
         .relative()
         .text_size(z(BODY_SIZE))
         .line_height(z(BODY_LINE_HEIGHT))
         .child(message.texts.body.clone())
-        // Where its first word is, for the e2e test to double-click.
+        // Where its first word is, for the e2e test to double-click, and its first link.
         .child(
             canvas(
-                move |bounds, _, _| {
+                move |bounds, _, cx| {
                     let first_word = bounds.origin + point(z(6.), z(BODY_LINE_HEIGHT / 2.));
                     log_position(format!("text of email {id}"), first_word);
+                    if let Some(link) = body.read(cx).first_link_position() {
+                        log_position(format!("link of email {id}"), link);
+                    }
                 },
                 |_, _, _, _| {},
             )
@@ -1839,16 +1850,14 @@ mod tests {
     use crate::sample;
 
     #[test]
-    fn a_body_mutes_its_quotes_and_signature() {
-        let body = BodyText::of("Hi,\r\n\r\nYes.\n> Can you?\n>> Sure\n\n-- \nMe\n\n");
-        assert_eq!(body.text, "Hi,\n\nYes.\n> Can you?\n>> Sure\n\n-- \nMe");
-        let muted: Vec<&str> = body
-            .muted
+    fn a_body_mutes_its_signature() {
+        let body = rich::from_text("Hi,\n\nYes.\n> Can you?\n\n-- \nMe\n\n", Default::default());
+        let muted: Vec<&str> = signature(&body)
             .iter()
             .map(|range| &body.text[range.clone()])
             .collect();
-        assert_eq!(muted, ["> Can you?", ">> Sure", "-- ", "Me"]);
-        assert_eq!(body.barred, [3, 4]);
+        assert_eq!(muted, ["-- \nMe"]);
+        assert!(signature(&rich::from_text("No -- signature", Default::default())).is_empty());
     }
 
     #[test]

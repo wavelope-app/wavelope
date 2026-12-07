@@ -407,6 +407,7 @@ impl ComposeView {
                         this.spelling
                             .resolved(&fields, index, range, *new_len, window, cx);
                     }
+                    TextFieldEvent::OpenLink(_) => {}
                 },
             ));
         }

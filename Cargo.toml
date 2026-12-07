@@ -38,8 +38,6 @@ objc2-app-kit = { version = "0.3", default-features = false, features = ["std", 
 objc2-foundation = { version = "0.3", default-features = false, features = ["std", "NSString", "NSError"] }
 core-foundation = "0.10"
 raw-window-handle = "0.6"
-# The text field (from Self) can style Markdown; the compose window doesn't use that yet.
-pulldown-cmark = { version = "0.13", default-features = false }
 
 [dev-dependencies]
 tempfile = "3"

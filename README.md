@@ -83,6 +83,12 @@ What it's for:
   message shows again. A message sent folds up the same way, from where it was written, and
   the Sent tab swallows it. A reply stays in its thread: the message sent shows at once where it
   was written, and the page doesn't move.
+- **Mail in Waterway's own type.** A message shows in the app's font, size and colors, light and
+  dark, never the sender's layout: from its HTML, through a simple subset of it (paragraphs,
+  headings, lists, quotes, links, bold, italics), or from its text part when it has no HTML,
+  tidied (links a newsletter wrote out as `text ( URL )` show as their text). Headings are
+  larger, list items have their bullets and numbers, quotes a bar and muted text, links the
+  accent color; a click on a link (not a drag) opens it in the browser.
 - **Selectable text.** A message's subject, the band's address and the body select with the mouse
   (drag, double-click a word, triple-click a paragraph); `⌘C` copies the selection.
 - **Names and addresses.** A name and its address on one line have a faint dot between them,
@@ -245,7 +251,7 @@ apart from the field's own `⌘A`, `⌘C` and `⌘Z` (select all, copy, undo typ
 | `rich/from_text.rs` | a text part as rich text, tidied: `format=flowed` joined, `>` quotes, links written out by newsletters (`text ( URL )`, `<URL>`, `[URL]`) shown as their text, `**bold**`, leftover HTML codes decoded, invisible padding gone, Outlook's unquoted original made a quote |
 | `rich/from_html.rs` | an HTML part as rich text, parsed as a browser does (`scraper`): our subset kept, layout tables as blocks, a table's rows with two or more cells with text as columns, images as chips (not tracking pixels or decoration), anything hidden left out (by its `style` or the message's own style sheet), Outlook's original made a quote |
 | `address.rs`, `format.rs`, `attachments.rs` | addresses, dates/sizes/quoting, downloading attachments |
-| `text_field.rs`, `spelling.rs`, `input_source.rs`, `markdown.rs`, `color.rs`, `window_state.rs` | from Self (`TextField::read_only` is new: a message's selectable text) |
+| `text_field.rs`, `spelling.rs`, `input_source.rs`, `color.rs`, `window_state.rs` | from Self (`TextField::read_only` is new: a message's selectable text; rich text, drawn and clicked, instead of Self's Markdown) |
 | `spelling_walk.rs` | ⌘S through the misspelled words of a message being written, as Self's editor does it |
 | `theme.rs`, `ui.rs`, `fonts.rs` | colors (OKLCH in Display P3) and the frame's gradient, shared UI pieces (the toolbar as title bar, `TitleBar`), the bundled Albert Sans (OFL, `assets/fonts/`) |
 

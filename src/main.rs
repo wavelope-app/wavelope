@@ -23,7 +23,6 @@ mod mail;
 mod mail_file;
 mod mail_list;
 mod margin;
-mod markdown;
 mod power;
 mod rich;
 mod root;

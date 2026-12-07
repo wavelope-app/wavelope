@@ -1,6 +1,5 @@
 //! A text field for gpui: single-line, soft-wrapping, or multi-line, with selection, IME,
-//! undo, and spellchecking with wavy underlines plus a right-click menu of suggestions. A
-//! Markdown field (the body) styles its text and has shortcuts for formatting it.
+//! undo, and spellchecking with wavy underlines plus a right-click menu of suggestions.
 //!
 //! gpui ships no text input widget (Zed's editor is its own large crate), so this grows the
 //! `input.rs` example from gpui's repository into something usable for writing. It started
@@ -25,7 +24,7 @@ use gpui::{
 use unicode_segmentation::UnicodeSegmentation;
 
 use crate::address;
-use crate::markdown::{self, Block, Document, Format};
+use crate::rich::{self, Kind, Paragraph, Rich, Span};
 use crate::spelling::{Language, Spelling, WordList, words_to_check};
 use crate::theme::{self, theme};
 
@@ -135,7 +134,7 @@ pub fn bind_keys(cx: &mut App) {
         KeyBinding::new("ctrl-w", DeleteWordLeft, context),
         KeyBinding::new("ctrl-u", DeleteToParagraphStart, context),
         KeyBinding::new("ctrl-k", DeleteToParagraphEnd, context),
-        // Formatting, in a Markdown field. Headings and lists are on the number row, which
+        // Formatting, in a rich text field. Headings and lists are on the number row, which
         // `format_key` reads by position.
         KeyBinding::new("cmd-b", ToggleBold, context),
         KeyBinding::new("cmd-i", ToggleItalic, context),
@@ -235,6 +234,8 @@ pub enum TextFieldEvent {
     /// The word a ⌘S menu opened on was dealt with from the menu: replaced, learned or
     /// ignored. `range` is where it was; it now holds `new_len` bytes.
     SpellingResolved { range: Range<usize>, new_len: usize },
+    /// A link (or an image) in read-only rich text was clicked: its URL.
+    OpenLink(String),
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -294,8 +295,14 @@ pub struct TextField {
     read_only: bool,
     /// Read-only: parts shown in the secondary text color (a message's quotes and signature).
     muted: Vec<Range<usize>>,
-    /// Read-only: hard lines, by index, indented past a bar at their left (quoted text).
-    barred: Vec<usize>,
+    /// Rich text: each line's kind and how many quotes it's in (`rich::Paragraph`), and the
+    /// spans over the text (bold, a link…). None: plain text.
+    paragraphs: Vec<Paragraph>,
+    spans: Vec<Span>,
+    /// Read-only: a link pressed, where (a click on it opens it, a drag selects).
+    link_press: Option<usize>,
+    /// Read-only: the mouse is over a link.
+    over_link: bool,
     /// Read-only: each row in the middle of the field (a heading), wrapped or not.
     centered: bool,
     /// Has e-mail addresses: they're in the monospaced font (`theme::MONO`), and the dot
@@ -305,8 +312,6 @@ pub struct TextField {
     /// with every change.
     found_addresses: Vec<Range<usize>>,
     name_dots: Vec<Range<usize>>,
-    /// The text parsed as Markdown, for a Markdown field; kept up to date with every change.
-    document: Option<Rc<Document>>,
     language: Language,
 
     selected_range: Range<usize>,
@@ -391,24 +396,62 @@ impl TextField {
         this
     }
 
-    /// Shows new text in a read-only field, with the parts to mute and the lines to draw with
-    /// a bar (see `read_only`). The selection stays if the text is the same.
-    pub fn set_read_only_text(
-        &mut self,
-        text: &str,
-        muted: Vec<Range<usize>>,
-        barred: Vec<usize>,
-        cx: &mut Context<Self>,
-    ) {
-        if self.content != text {
-            self.content = text.to_owned();
+    /// Shows new text in a read-only field (see `read_only`). The selection stays if the text
+    /// is the same.
+    pub fn set_read_only_text(&mut self, text: &str, cx: &mut Context<Self>) {
+        self.set_rich_text(&Rich::plain(text), Vec::new(), cx);
+        self.paragraphs.clear();
+    }
+
+    /// Shows rich text in a read-only field, with the parts to mute (a signature): its headings,
+    /// list items, quotes (muted, with a bar), links (a click opens one: `OpenLink`), bold and
+    /// the rest. The selection stays if the text is the same.
+    pub fn set_rich_text(&mut self, rich: &Rich, muted: Vec<Range<usize>>, cx: &mut Context<Self>) {
+        if self.content != rich.text {
+            self.content = rich.text.clone();
             self.selected_range = 0..0;
             self.selection_reversed = false;
             self.content_changed();
         }
+        self.paragraphs = rich.paragraphs.clone();
+        self.spans = rich.spans.clone();
         self.muted = muted;
-        self.barred = barred;
         cx.notify();
+    }
+
+    /// Where the first link is on screen (in the window, a little into its text), as it was
+    /// drawn last: for the e2e test to click.
+    pub fn first_link_position(&self) -> Option<Point<Pixels>> {
+        let layout = self.layout.as_ref()?;
+        let link = self
+            .spans
+            .iter()
+            .find(|span| matches!(span.style, rich::Style::Link(_)))?;
+        let at = layout.position_for_offset(link.range.start);
+        let height = layout.row_height_at(link.range.start);
+        Some(layout.text_origin + at + point(px(4.), height / 2.))
+    }
+
+    /// The link or image at `offset`: what a click there opens.
+    fn link_at(&self, offset: usize) -> Option<String> {
+        let at = |span: &&Span| span.range.start <= offset && offset < span.range.end;
+        let link = self
+            .spans
+            .iter()
+            .filter(at)
+            .find_map(|span| match &span.style {
+                rich::Style::Link(url) => Some(url.clone()),
+                _ => None,
+            });
+        link.or_else(|| {
+            self.spans
+                .iter()
+                .filter(at)
+                .find_map(|span| match &span.style {
+                    rich::Style::Image(source) if !source.is_empty() => Some(source.clone()),
+                    _ => None,
+                })
+        })
     }
 
     fn blank(focus_handle: FocusHandle, placeholder: SharedString) -> Self {
@@ -426,8 +469,10 @@ impl TextField {
             found_addresses: Vec::new(),
             name_dots: Vec::new(),
             muted: Vec::new(),
-            barred: Vec::new(),
-            document: None,
+            paragraphs: Vec::new(),
+            spans: Vec::new(),
+            link_press: None,
+            over_link: false,
             language: Language::EnglishUs,
             selected_range: 0..0,
             selection_reversed: false,
@@ -527,23 +572,13 @@ impl TextField {
         this
     }
 
-    /// Styles the text as Markdown and takes the formatting shortcuts (for a body).
-    pub fn markdown(mut self) -> Self {
-        self.document = Some(Rc::new(Document::parse(&self.content)));
-        self
-    }
-
     pub fn text(&self) -> &str {
         &self.content
     }
 
-    /// Parses the text again after a change, in a Markdown field, and finds its addresses, in
-    /// a field that has them.
+    /// Finds the text's addresses again after a change, in a field that has them.
     fn content_changed(&mut self) {
         self.content_version += 1;
-        if self.document.is_some() {
-            self.document = Some(Rc::new(Document::parse(&self.content)));
-        }
         match self.addresses {
             Some(Addresses::InText) => {
                 self.found_addresses = address::find(&self.content);
@@ -1054,11 +1089,6 @@ impl TextField {
     }
 
     fn backspace(&mut self, _: &Backspace, window: &mut Window, cx: &mut Context<Self>) {
-        if let Some(document) = &self.document
-            && let Some(edit) = markdown::backspace_list_marker(document, &self.selected_range)
-        {
-            return self.apply_edit(edit, window, cx);
-        }
         self.delete_selection_or(self.previous_boundary(self.cursor_offset()), window, cx)
     }
 
@@ -1110,12 +1140,6 @@ impl TextField {
     }
 
     fn newline(&mut self, _: &Newline, window: &mut Window, cx: &mut Context<Self>) {
-        if let Some(document) = &self.document
-            && let Some(edit) =
-                markdown::newline_in_list(&self.content, document, &self.selected_range)
-        {
-            return self.apply_edit(edit, window, cx);
-        }
         self.edit(
             self.selected_range.clone(),
             "\n",
@@ -1160,65 +1184,6 @@ impl TextField {
         }
     }
 
-    // MARK: Formatting
-
-    /// Makes a Markdown edit (one step to undo) and selects what it says.
-    fn apply_edit(&mut self, edit: markdown::Edit, window: &mut Window, cx: &mut Context<Self>) {
-        if edit.range.is_empty() && edit.text.is_empty() {
-            return self.set_selection(edit.selection, window, cx);
-        }
-        self.edit(edit.range, &edit.text, EditKind::Other, window, cx);
-        self.selected_range = edit.selection;
-        window.notify_text_selection_changed(&self.focus_handle);
-    }
-
-    fn toggle_format(&mut self, format: Format, window: &mut Window, cx: &mut Context<Self>) {
-        let Some(document) = &self.document else {
-            return cx.propagate();
-        };
-        let edit =
-            markdown::toggle_format(&self.content, document, self.selected_range.clone(), format);
-        self.apply_edit(edit, window, cx);
-    }
-
-    fn toggle_bold(&mut self, _: &ToggleBold, window: &mut Window, cx: &mut Context<Self>) {
-        self.toggle_format(Format::Bold, window, cx);
-    }
-
-    fn toggle_italic(&mut self, _: &ToggleItalic, window: &mut Window, cx: &mut Context<Self>) {
-        self.toggle_format(Format::Italic, window, cx);
-    }
-
-    fn toggle_code(&mut self, _: &ToggleCode, window: &mut Window, cx: &mut Context<Self>) {
-        self.toggle_format(Format::Code, window, cx);
-    }
-
-    fn toggle_strikethrough(
-        &mut self,
-        _: &ToggleStrikethrough,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
-        self.toggle_format(Format::Strikethrough, window, cx);
-    }
-
-    /// ⌘⌥1–3 and ⌘⌥0, ⌘⇧7 and ⌘⇧8, in a Markdown field.
-    fn format_lines(&mut self, key: FormatKey, window: &mut Window, cx: &mut Context<Self>) {
-        let Some(document) = &self.document else {
-            return;
-        };
-        let selection = self.selected_range.clone();
-        let edit = match key {
-            FormatKey::Heading(level) => {
-                markdown::toggle_heading(&self.content, document, selection, level)
-            }
-            FormatKey::List { numbered } => {
-                markdown::toggle_list(&self.content, document, selection, numbered)
-            }
-        };
-        self.apply_edit(edit, window, cx);
-    }
-
     // MARK: Mouse
 
     /// The place in the text under the mouse (see `cursor_upstream`).
@@ -1259,6 +1224,9 @@ impl TextField {
             }
             _ => {
                 self.is_selecting = true;
+                self.link_press = (self.read_only && !event.modifiers.shift)
+                    .then(|| self.link_at(offset).map(|_| offset))
+                    .flatten();
                 if event.modifiers.shift {
                     self.select_to_place(place, window, cx);
                 } else {
@@ -1268,8 +1236,18 @@ impl TextField {
         }
     }
 
-    fn on_mouse_up(&mut self, _: &MouseUpEvent, _: &mut Window, _: &mut Context<Self>) {
+    fn on_mouse_up(&mut self, event: &MouseUpEvent, _: &mut Window, cx: &mut Context<Self>) {
         self.is_selecting = false;
+        // A click on a link (not a drag from it) opens it.
+        if let Some(pressed) = self.link_press.take() {
+            let (offset, _) = self.place_for_mouse_position(event.position);
+            if let Some(link) = self.link_at(pressed)
+                && self.selected_range.is_empty()
+                && self.link_at(offset).as_ref() == Some(&link)
+            {
+                cx.emit(TextFieldEvent::OpenLink(link));
+            }
+        }
     }
 
     fn on_mouse_move(
@@ -1280,6 +1258,22 @@ impl TextField {
     ) {
         if self.is_selecting {
             self.select_to_place(self.place_for_mouse_position(event.position), window, cx);
+        }
+        if self.read_only && !self.spans.is_empty() {
+            let over = self.layout.as_ref().is_some_and(|layout| {
+                let position = event.position - layout.text_origin;
+                let offset = layout.offset_for_position(position);
+                // Over the text, not past the end of its line.
+                let line = layout.line_for_offset(offset);
+                let at = layout.position_for_offset(offset);
+                (at.y - position.y).abs() < line.line_height * line.rows as f32
+                    && self.link_at(offset).is_some()
+                    && position.x <= layout.position_for_offset(offset + 1).x.max(at.x) + px(2.)
+            });
+            if over != self.over_link {
+                self.over_link = over;
+                cx.notify();
+            }
         }
     }
 
@@ -1316,13 +1310,7 @@ impl TextField {
             .into_iter()
             .filter(|range| {
                 let word = &self.content[range.clone()];
-                let in_code = self
-                    .document
-                    .as_ref()
-                    .is_some_and(|document| document.is_code(range));
-                Some(range.end) != being_typed
-                    && !in_code
-                    && !spelling.is_correct(self.language, word)
+                Some(range.end) != being_typed && !spelling.is_correct(self.language, word)
             })
             .collect()
     }
@@ -1457,7 +1445,7 @@ impl TextField {
     /// row a suggestion, L learns the word and I ignores it. (Not key bindings: they'd only match
     /// the digit characters, which the number row doesn't type on layouts like Slovak.)
     ///
-    /// In a Markdown field, the formatting shortcuts on the number row are read here too, for the
+    /// In a rich text field, the formatting shortcuts on the number row are read here too, for the
     /// same reason.
     fn on_key_down(&mut self, event: &KeyDownEvent, window: &mut Window, cx: &mut Context<Self>) {
         let key_equivalents: Vec<(char, char)> = cx
@@ -1467,12 +1455,6 @@ impl TextField {
             .flatten()
             .map(|(&us, &local)| (us, local))
             .collect();
-        if self.document.is_some()
-            && let Some(key) = format_key(&event.keystroke, key_equivalents.iter().copied())
-        {
-            cx.stop_propagation();
-            return self.format_lines(key, window, cx);
-        }
         if self.spelling_menu_word().is_none() {
             return;
         }
@@ -1933,7 +1915,8 @@ struct FieldLayout {
     width: Pixels,
 }
 
-/// A line of text, shaped on its own so a heading can be larger than the text around it.
+/// A line of text (a paragraph of rich text), shaped on its own so a heading can be larger than
+/// the text around it. A table's row is in pieces, a cell each, in their columns.
 struct HardLine {
     start: usize,
     /// In bytes, without the line break.
@@ -1942,71 +1925,83 @@ struct HardLine {
     rows: usize,
     line_height: Pixels,
     font_size: Pixels,
-    /// A heading's or list item's marker, laid out apart from the text after it.
-    prefix: Option<Prefix>,
-    /// Where the text after the prefix starts: right of a list item's marker, so every row of
-    /// the item lines up.
+    /// Where its text starts: right of a quote's bars, and a list item's marker.
     indent: Pixels,
-    /// The text after the prefix.
+    /// Its text: one piece, or a table row's cells, left to right.
+    pieces: Vec<Piece>,
+    /// A list item's bullet or number, and where it starts.
+    marker: Option<(ShapedLine, Pixels)>,
+    /// How many quotes it's in: a bar for each, left of it.
+    bars: u8,
+}
+
+/// A stretch of a line shaped and wrapped together: all of it, or a cell of a table's row.
+struct Piece {
+    /// In the text.
+    start: usize,
+    len: usize,
+    /// Right of the line's indent.
+    x: Pixels,
+    /// The room it has: what's left of the field after the indent, or its column.
+    width: Pixels,
     wrapped: WrappedLine,
-    /// In a centered field, how far right of `indent` each row starts; empty otherwise.
+    align: TextAlign,
+    /// How far right of `x` each row starts, centered or aligned right; empty for left.
     shifts: Vec<Pixels>,
 }
 
-/// A heading's `#`s hang in the margin, left of the text. A list item's marker indents the
-/// item, and shows a bullet for `-`, `*` or `+`.
-struct Prefix {
-    /// In bytes, in the text.
-    len: usize,
-    x: Pixels,
-    /// As drawn. Character for character the same as the text, so `offsets` pairs up the byte
-    /// offsets of each character boundary in the text and in `shaped`.
-    shaped: ShapedLine,
-    offsets: Vec<(usize, usize)>,
-}
-
-impl Prefix {
-    fn x_for_offset(&self, offset: usize) -> Pixels {
-        let index = self
-            .offsets
-            .iter()
-            .find(|(text, _)| *text >= offset)
-            .map_or(self.shaped.len(), |(_, shaped)| *shaped);
-        self.x + self.shaped.x_for_index(index)
+impl Piece {
+    fn end(&self) -> usize {
+        self.start + self.len
     }
 
-    fn offset_for_x(&self, x: Pixels) -> usize {
-        let index = self.shaped.closest_index_for_x(x - self.x);
-        self.offsets
-            .iter()
-            .find(|(_, shaped)| *shaped >= index)
-            .map_or(self.len, |(text, _)| *text)
-    }
-}
-
-impl HardLine {
-    fn prefix_len(&self) -> usize {
-        self.prefix.as_ref().map_or(0, |prefix| prefix.len)
-    }
-
-    /// How far right of `indent` the row starts: in a centered field, half the room it leaves.
     fn shift(&self, row: usize) -> Pixels {
         self.shifts.get(row).copied().unwrap_or_default()
     }
 
-    /// How its rows are painted: centered in the width it wrapped to, in a centered field.
-    fn align(&self) -> TextAlign {
-        if self.shifts.is_empty() {
-            TextAlign::Left
-        } else {
-            TextAlign::Center
+    /// Where a row (one but the last of a selection) ends, right of `x`.
+    fn row_end(&self, row: usize) -> Pixels {
+        match self.align {
+            TextAlign::Center => self.width - self.shift(row),
+            _ => self.width,
         }
+    }
+
+    fn rows(&self) -> usize {
+        self.wrapped.wrap_boundaries().len() + 1
     }
 }
 
-/// Where each row of `wrapped` starts, centered in `room`: half of what's left of it. (As gpui
-/// centers a row when it paints it: from the x of the glyph it wraps at to the next one's.)
-fn centered_shifts(wrapped: &WrappedLine, room: Pixels) -> Vec<Pixels> {
+impl HardLine {
+    /// The piece `offset` is in: the last one starting at or before it.
+    fn piece_for_offset(&self, offset: usize) -> &Piece {
+        self.pieces
+            .iter()
+            .rev()
+            .find(|piece| piece.start <= offset)
+            .unwrap_or(&self.pieces[0])
+    }
+
+    /// As wide as its text needs: its indent, and its last piece's end.
+    fn natural_width(&self) -> Pixels {
+        self.pieces
+            .iter()
+            .map(|piece| match self.pieces.len() {
+                1 => piece.x + piece.wrapped.width(),
+                _ => piece.x + piece.width,
+            })
+            .fold(px(0.), Pixels::max)
+            + self.indent
+    }
+}
+
+/// Where each row of `wrapped` starts, aligned in `room`: for the center, half of what's left
+/// of it, for the right, all of it. (As gpui aligns a row when it paints it: from the x of the
+/// glyph it wraps at to the next one's.)
+fn align_shifts(wrapped: &WrappedLine, room: Pixels, align: TextAlign) -> Vec<Pixels> {
+    if align == TextAlign::Left {
+        return Vec::new();
+    }
     let layout = &wrapped.unwrapped_layout;
     let mut start = px(0.);
     wrapped
@@ -2019,9 +2014,12 @@ fn centered_shifts(wrapped: &WrappedLine, room: Pixels) -> Vec<Pixels> {
         })
         .chain([layout.width])
         .map(|end| {
-            let shift = (room - (end - start)) / 2.;
+            let left = room - (end - start);
             start = end;
-            shift
+            match align {
+                TextAlign::Center => left / 2.,
+                _ => left,
+            }
         })
         .collect()
 }
@@ -2050,22 +2048,17 @@ impl FieldLayout {
     /// end of the row above instead (see `TextField::cursor_upstream`).
     fn position(&self, offset: usize, upstream: bool) -> Point<Pixels> {
         let line = self.line_for_offset(offset);
-        let local = (offset - line.start).min(line.len);
-        if let Some(prefix) = &line.prefix
-            && local < prefix.len
-        {
-            return point(prefix.x_for_offset(local), line.y);
-        }
-        let index = local - line.prefix_len();
+        let piece = line.piece_for_offset(offset);
+        let index = offset.saturating_sub(piece.start).min(piece.len);
         let line_height = line.line_height;
         // gpui gives an index where a row wraps the end of the row above.
-        let mut position = line
+        let mut position = piece
             .wrapped
             .position_for_index(index, line_height)
             .unwrap_or_default();
         let next_row = position.y + line_height;
-        if !upstream && next_row < line_height * line.rows as f32 {
-            let next_row_start = match line.wrapped.closest_index_for_position(
+        if !upstream && next_row < line_height * piece.rows() as f32 {
+            let next_row_start = match piece.wrapped.closest_index_for_position(
                 point(px(-1.), next_row + line_height / 2.),
                 line_height,
             ) {
@@ -2077,7 +2070,7 @@ impl FieldLayout {
         }
         let row = (position.y / line_height).round() as usize;
         point(
-            line.indent + line.shift(row) + position.x,
+            line.indent + piece.x + piece.shift(row) + position.x,
             line.y + position.y,
         )
     }
@@ -2096,23 +2089,24 @@ impl FieldLayout {
             .iter()
             .find(|line| position.y < line.y + line.line_height * line.rows as f32)
             .unwrap_or_else(|| self.lines.last().unwrap());
-        let max_y = line.line_height * line.rows as f32 - px(1.);
+        let x = position.x - line.indent;
+        let piece = line
+            .pieces
+            .iter()
+            .rev()
+            .find(|piece| piece.x <= x)
+            .unwrap_or(&line.pieces[0]);
+        let max_y = line.line_height * piece.rows() as f32 - px(1.);
         let y = (position.y - line.y).clamp(px(0.), max_y);
-        if let Some(prefix) = &line.prefix
-            && y < line.line_height
-            && position.x < line.indent
-        {
-            return line.start + prefix.offset_for_x(position.x);
-        }
         let row = (y / line.line_height).floor() as usize;
-        let x = position.x - line.indent - line.shift(row);
-        let index = match line
+        let x = x - piece.x - piece.shift(row);
+        let index = match piece
             .wrapped
             .closest_index_for_position(point(x, y), line.line_height)
         {
             Ok(index) | Err(index) => index,
         };
-        line.start + (line.prefix_len() + index).min(line.len)
+        piece.start + index.min(piece.len)
     }
 
     /// Highlight rectangles for a selection, relative to the text origin.
@@ -2124,44 +2118,41 @@ impl FieldLayout {
                 continue;
             }
             let line_height = line.line_height;
-            let start = self.position_for_offset(range.start.max(line.start));
-            let mut end = self.position_for_offset(range.end.min(line_end));
-            if range.end > line_end {
-                end.x += px(6.); // show the selected newline
-            }
-            let first_row = ((start.y - line.y) / line_height).round() as usize;
-            let last_row = ((end.y - line.y) / line_height).round() as usize;
-            for row in first_row..=last_row {
-                let top = line.y + line_height * row as f32;
-                let left = if row == first_row {
-                    start.x
-                } else {
-                    line.indent + line.shift(row)
-                };
-                // A centered row ends as far from the right as it starts from the left.
-                let right = if row == last_row {
-                    end.x
-                } else {
-                    self.width - line.shift(row)
-                };
-                if right > left {
-                    rects.push(Bounds::from_corners(
-                        point(left, top),
-                        point(right, top + line_height),
-                    ));
+            for (number, piece) in line.pieces.iter().enumerate() {
+                if range.end < piece.start || range.start > piece.end() {
+                    continue;
+                }
+                let start = self.position_for_offset(range.start.max(piece.start));
+                let mut end = self.position_for_offset(range.end.min(piece.end()));
+                if range.end > piece.end() {
+                    // The selected line break, or tab to the next cell.
+                    let last = number + 1 == line.pieces.len();
+                    end.x += if last { px(6.) } else { px(3.) };
+                }
+                let first_row = ((start.y - line.y) / line_height).round() as usize;
+                let last_row = ((end.y - line.y) / line_height).round() as usize;
+                for row in first_row..=last_row {
+                    let top = line.y + line_height * row as f32;
+                    let left = if row == first_row {
+                        start.x
+                    } else {
+                        line.indent + piece.x + piece.shift(row)
+                    };
+                    let right = if row == last_row {
+                        end.x
+                    } else {
+                        line.indent + piece.x + piece.row_end(row)
+                    };
+                    if right > left {
+                        rects.push(Bounds::from_corners(
+                            point(left, top),
+                            point(right, top + line_height),
+                        ));
+                    }
                 }
             }
         }
         rects
-    }
-
-    /// How far headings' markers hang left of the text.
-    fn hang(&self) -> Pixels {
-        self.lines
-            .iter()
-            .filter_map(|line| line.prefix.as_ref())
-            .map(|prefix| -prefix.x)
-            .fold(px(0.), Pixels::max)
     }
 }
 
@@ -2194,37 +2185,38 @@ enum Addresses {
     List,
 }
 
-/// Colors for what Markdown and spellchecking add to the text.
+/// Colors for what rich text and spellchecking add to the text.
 struct MarkupColors {
-    /// Markdown markers (`**`, `#`).
-    marker: Hsla,
     /// A list item's bullet or number.
     list_marker: Hsla,
     code_background: Hsla,
     misspelling: Hsla,
-    /// Muted text in a read-only field.
+    /// Muted text (quotes, a signature).
     muted: Hsla,
     /// The dot between a name and its address.
     name_dot: Hsla,
+    link: Hsla,
 }
 
 impl MarkupColors {
     fn new(cx: &App) -> Self {
         let theme = theme(cx);
         Self {
-            marker: theme.placeholder,
             list_marker: theme.secondary_text,
             code_background: theme.hover,
             misspelling: theme.misspelling,
             muted: theme.secondary_text,
             name_dot: theme.placeholder,
+            link: theme.accent,
         }
     }
 }
 
-/// The bar left of a quoted line in a read-only field, and how far its text is indented.
+/// The bar left of a quoted line, and how far its text is indented, for each quote it's in.
 const BAR_WIDTH: f32 = 2.;
 const BAR_INDENT: f32 = 12.;
+/// How far a list item is indented for each level, in ems.
+const ITEM_INDENT: f32 = 1.5;
 
 /// How much larger than the text a heading of each level is.
 fn heading_scale(level: u8) -> f32 {
@@ -2237,8 +2229,18 @@ fn heading_scale(level: u8) -> f32 {
 }
 
 /// A bullet for each level of nesting.
-fn bullet(depth: usize) -> char {
-    ['•', '◦', '▪'][depth % 3]
+fn bullet(depth: u8) -> char {
+    ['•', '◦', '▪'][depth as usize % 3]
+}
+
+/// What a stretch of rich text is styled as.
+#[derive(Default)]
+struct RunStyle {
+    bold: bool,
+    italic: bool,
+    strike: bool,
+    mono: bool,
+    link: bool,
 }
 
 /// Shapes the field's text line by line, wrapped to `width` if given. Returns the lines and
@@ -2251,38 +2253,32 @@ fn layout_lines(
     window: &mut Window,
 ) -> (Vec<HardLine>, Pixels) {
     let content = field.content.as_str();
-    let document = field.document.as_deref();
     let marked = field.marked_range.as_ref();
 
-    // Where runs may change: around misspellings, composed text, Markdown formatting and
+    // Where runs may change: around misspellings, composed text, rich text's spans and
     // addresses.
     let mut boundaries = vec![0, content.len()];
     let addresses = field.name_dots.iter().chain(&field.found_addresses);
-    for range in (field.misspelled.iter().chain(marked).chain(&field.muted)).chain(addresses) {
+    let spans = field.spans.iter().map(|span| &span.range);
+    for range in (field.misspelled.iter().chain(marked).chain(&field.muted))
+        .chain(addresses)
+        .chain(spans)
+    {
         boundaries.extend([range.start, range.end].map(|offset| offset.min(content.len())));
-    }
-    if let Some(document) = document {
-        document.boundaries(&mut boundaries);
     }
     boundaries.sort_unstable();
     boundaries.dedup();
 
     let text_system = window.text_system().clone();
-    let plain_line = markdown::Line {
-        range: 0..0,
-        block: Block::Paragraph,
-        prefix: 0,
-    };
+    let plain = Paragraph::default();
     let mut lines = Vec::new();
     let mut start = 0;
     let mut y = px(0.);
     for (index, text) in content.split('\n').enumerate() {
         let end = start + text.len();
-        let markdown_line = document
-            .and_then(|document| document.lines.get(index))
-            .unwrap_or(&plain_line);
-        let heading = match markdown_line.block {
-            Block::Heading(level) => Some(level),
+        let paragraph = field.paragraphs.get(index).unwrap_or(&plain);
+        let heading = match paragraph.kind {
+            Kind::Heading(level) => Some(level),
             _ => None,
         };
         let (font_size, line_height) = match heading {
@@ -2301,168 +2297,77 @@ fn layout_lines(
             font.weight = FontWeight::BOLD;
         }
 
-        let prefix_len = markdown_line.prefix.min(text.len());
-        let prefix = (prefix_len > 0).then(|| {
-            let source = &text[..prefix_len];
-            // Indentation in wider spaces, so nested items stand out; a bullet for the marker.
-            let shown: String = source
-                .chars()
-                .map(|c| match (c, markdown_line.block) {
-                    (' ', Block::Bullet { .. } | Block::Numbered) => '\u{2002}',
-                    ('\t', _) => '\u{2003}',
-                    ('-' | '*' | '+', Block::Bullet { depth }) => bullet(depth),
-                    (c, _) => c,
-                })
-                .collect();
-            let offsets = source
-                .char_indices()
-                .map(|(index, _)| index)
-                .chain([source.len()])
-                .zip(
-                    shown
-                        .char_indices()
-                        .map(|(index, _)| index)
-                        .chain([shown.len()]),
-                )
-                .collect();
-            let run = TextRun {
-                len: shown.len(),
-                font: font.clone(),
-                color: if heading.is_some() {
-                    colors.marker
-                } else {
-                    colors.list_marker
-                },
-                background_color: None,
-                underline: None,
-                strikethrough: None,
-            };
-            let shaped = text_system.shape_line(shown.into(), font_size, &[run], None);
-            let x = if heading.is_some() {
-                -shaped.width()
-            } else {
-                px(0.)
-            };
-            Prefix {
-                len: prefix_len,
-                x,
-                shaped,
-                offsets,
-            }
-        });
-        let indent = match &prefix {
-            Some(prefix) if heading.is_none() => prefix.shaped.width(),
-            _ if field.barred.contains(&index) => px(BAR_INDENT),
-            _ => px(0.),
-        };
-
-        let text_start = start + prefix_len;
-        let mut runs = Vec::new();
-        let mut run_start = text_start;
-        let first = boundaries.partition_point(|&boundary| boundary <= text_start);
-        for &boundary in boundaries[first..]
-            .iter()
-            .take_while(|&&boundary| boundary < end)
-            .chain([&end])
+        let mut indent = px(BAR_INDENT) * paragraph.quote as f32;
+        let mut marker = None;
+        if let Kind::Item {
+            depth,
+            numbered,
+            continued,
+        } = paragraph.kind
         {
-            if boundary <= run_start {
-                continue;
+            indent += font_size * ITEM_INDENT * (depth as f32 + 1.);
+            if !continued {
+                let shown: SharedString = if numbered {
+                    format!("{}.", rich::item_number(&field.paragraphs, index)).into()
+                } else {
+                    bullet(depth).to_string().into()
+                };
+                let run = TextRun {
+                    len: shown.len(),
+                    font: font.clone(),
+                    color: colors.list_marker,
+                    background_color: None,
+                    underline: None,
+                    strikethrough: None,
+                };
+                let shaped = text_system.shape_line(shown, font_size, &[run], None);
+                let x = indent - shaped.width() - font_size * 0.4;
+                marker = Some((shaped, x));
             }
-            let range = run_start..boundary;
-            let style = document
-                .map(|document| document.style(&range, markdown_line))
-                .unwrap_or_default();
-            let is_marked = marked.is_some_and(|m| m.start <= range.start && range.end <= m.end);
-            let is_misspelled = field
-                .misspelled
-                .iter()
-                .any(|m| m.start <= range.start && range.end <= m.end);
-            let is_muted = field
-                .muted
-                .iter()
-                .any(|m| m.start <= range.start && range.end <= m.end);
-            let is_name_dot = field
-                .name_dots
-                .iter()
-                .any(|dot| dot.start <= range.start && range.end <= dot.end);
-            let is_address = field
-                .found_addresses
-                .iter()
-                .any(|address| address.start <= range.start && range.end <= address.end);
-            let color = if style.marker {
-                colors.marker
-            } else if is_name_dot {
-                colors.name_dot
-            } else if is_muted {
-                colors.muted
-            } else {
-                base.color
-            };
-            let underline = if is_marked {
-                Some(UnderlineStyle {
-                    color: Some(base.color),
-                    thickness: px(1.),
-                    wavy: false,
-                })
-            } else if is_misspelled {
-                Some(UnderlineStyle {
-                    color: Some(colors.misspelling),
-                    thickness: px(1.5),
-                    wavy: true,
-                })
-            } else {
-                None
-            };
-            runs.push(TextRun {
-                len: range.len(),
-                font: Font {
-                    family: if style.code || is_address {
-                        theme::MONO.into()
-                    } else {
-                        font.family.clone()
-                    },
-                    weight: if style.bold {
-                        FontWeight::BOLD
-                    } else {
-                        font.weight
-                    },
-                    style: if style.italic {
-                        FontStyle::Italic
-                    } else {
-                        font.style
-                    },
-                    ..font.clone()
-                },
-                color,
-                background_color: style.code.then_some(colors.code_background),
-                underline,
-                strikethrough: (style.strikethrough && !style.marker).then_some(
-                    StrikethroughStyle {
-                        thickness: px(1.5),
-                        color: Some(color),
-                    },
-                ),
-            });
-            run_start = boundary;
         }
-
-        let wrap_width = width.map(|width| (width - indent).max(px(1.)));
-        let wrapped = text_system
-            .shape_text(
-                content[text_start..end].to_string().into(),
-                font_size,
-                &runs,
-                wrap_width,
-                None,
+        let muted = paragraph.quote > 0;
+        let runs_for = |range: Range<usize>, bold: bool| {
+            runs(
+                field,
+                &boundaries,
+                range,
+                RunContext {
+                    font: &font,
+                    base,
+                    colors,
+                    muted,
+                    bold,
+                },
             )
-            .ok()
-            .and_then(|lines| lines.into_iter().next())
-            .unwrap_or_default();
-        let rows = wrapped.wrap_boundaries().len() + 1;
-        let shifts = match wrap_width {
-            Some(room) if field.centered => centered_shifts(&wrapped, room),
-            _ => Vec::new(),
         };
+        let wrap_width = width.map(|width| (width - indent).max(px(1.)));
+        let runs = runs_for(start..end, false);
+        let wrapped = shape(
+            &text_system,
+            &content[start..end],
+            font_size,
+            &runs,
+            wrap_width,
+        );
+        let align = if field.centered {
+            TextAlign::Center
+        } else {
+            TextAlign::Left
+        };
+        let shifts = match wrap_width {
+            Some(room) => align_shifts(&wrapped, room, align),
+            None => Vec::new(),
+        };
+        let pieces = vec![Piece {
+            start,
+            len: text.len(),
+            x: px(0.),
+            width: wrap_width.unwrap_or_else(|| wrapped.width()),
+            wrapped,
+            align,
+            shifts,
+        }];
+        let rows = pieces.iter().map(Piece::rows).max().unwrap_or(1);
         lines.push(HardLine {
             start,
             len: text.len(),
@@ -2470,15 +2375,149 @@ fn layout_lines(
             rows,
             line_height,
             font_size,
-            prefix,
             indent,
-            wrapped,
-            shifts,
+            pieces,
+            marker,
+            bars: paragraph.quote,
         });
         y += line_height * rows as f32;
         start = end + 1;
     }
     (lines, y)
+}
+
+/// What `runs` styles a stretch of a line with.
+struct RunContext<'a> {
+    font: &'a Font,
+    base: &'a BaseStyle,
+    colors: &'a MarkupColors,
+    /// Quoted.
+    muted: bool,
+    /// All of it bold (a table's header cell).
+    bold: bool,
+}
+
+/// The text runs over `range` of the field's text: its spans, misspellings, composed text,
+/// muted parts and addresses.
+fn runs(
+    field: &TextField,
+    boundaries: &[usize],
+    range: Range<usize>,
+    context: RunContext,
+) -> Vec<TextRun> {
+    let RunContext {
+        font,
+        base,
+        colors,
+        muted,
+        bold,
+    } = context;
+    let marked = field.marked_range.as_ref();
+    let mut runs = Vec::new();
+    let mut run_start = range.start;
+    let first = boundaries.partition_point(|&boundary| boundary <= range.start);
+    for &boundary in boundaries[first..]
+        .iter()
+        .take_while(|&&boundary| boundary < range.end)
+        .chain([&range.end])
+    {
+        if boundary <= run_start {
+            continue;
+        }
+        let run = run_start..boundary;
+        let within = |other: &Range<usize>| other.start <= run.start && run.end <= other.end;
+        let mut style = RunStyle {
+            bold,
+            ..RunStyle::default()
+        };
+        for span in field.spans.iter().filter(|span| within(&span.range)) {
+            match span.style {
+                rich::Style::Bold => style.bold = true,
+                rich::Style::Italic => style.italic = true,
+                rich::Style::Strike => style.strike = true,
+                rich::Style::Mono => style.mono = true,
+                rich::Style::Link(_) => style.link = true,
+                rich::Style::Image(_) => {}
+            }
+        }
+        let is_marked = marked.is_some_and(within);
+        let is_misspelled = field.misspelled.iter().any(within);
+        let is_muted = muted || field.muted.iter().any(within);
+        let is_name_dot = field.name_dots.iter().any(within);
+        let is_address = field.found_addresses.iter().any(within);
+        let color = if style.link {
+            colors.link
+        } else if is_name_dot {
+            colors.name_dot
+        } else if is_muted {
+            colors.muted
+        } else {
+            base.color
+        };
+        let underline = if is_marked {
+            Some(UnderlineStyle {
+                color: Some(base.color),
+                thickness: px(1.),
+                wavy: false,
+            })
+        } else if is_misspelled {
+            Some(UnderlineStyle {
+                color: Some(colors.misspelling),
+                thickness: px(1.5),
+                wavy: true,
+            })
+        } else {
+            None
+        };
+        runs.push(TextRun {
+            len: run.len(),
+            font: Font {
+                family: if style.mono || is_address {
+                    theme::MONO.into()
+                } else {
+                    font.family.clone()
+                },
+                weight: if style.bold {
+                    FontWeight::BOLD
+                } else {
+                    font.weight
+                },
+                style: if style.italic {
+                    FontStyle::Italic
+                } else {
+                    font.style
+                },
+                ..font.clone()
+            },
+            color,
+            background_color: style.mono.then_some(colors.code_background),
+            underline,
+            strikethrough: style.strike.then_some(StrikethroughStyle {
+                thickness: px(1.5),
+                color: Some(color),
+            }),
+        });
+        run_start = boundary;
+    }
+    runs
+}
+
+/// Shapes a stretch of text, wrapped to `width` if given. An image's character (`rich::IMAGE`)
+/// is shaped as an em space, where its icon is drawn, and a tab between cells as a space: the
+/// same length in bytes, so offsets stay as they are.
+fn shape(
+    text_system: &Rc<gpui::WindowTextSystem>,
+    text: &str,
+    font_size: Pixels,
+    runs: &[TextRun],
+    width: Option<Pixels>,
+) -> WrappedLine {
+    let shown = text.replace(rich::IMAGE, "\u{2003}").replace('\t', " ");
+    text_system
+        .shape_text(shown.into(), font_size, runs, width, None)
+        .ok()
+        .and_then(|lines| lines.into_iter().next())
+        .unwrap_or_default()
 }
 
 struct TextFieldElement {
@@ -2524,7 +2563,7 @@ impl Element for TextFieldElement {
                         let (lines, _) = layout_lines(field, &base, &colors, None, window);
                         let natural = lines
                             .iter()
-                            .map(|line| line.indent + line.wrapped.width())
+                            .map(HardLine::natural_width)
                             .fold(px(0.), Pixels::max)
                             .ceil();
                         match available.width {
@@ -2597,7 +2636,7 @@ impl Element for TextFieldElement {
         if !field.wrap {
             // Keep the cursor in view in a single-line field.
             let visible = bounds.size.width - px(2.);
-            let text_width = layout.lines[0].wrapped.width();
+            let text_width = layout.lines[0].pieces[0].wrapped.width();
             if cursor_position.x - scroll_x > visible {
                 scroll_x = cursor_position.x - visible;
             } else if cursor_position.x < scroll_x {
@@ -2707,31 +2746,42 @@ impl Element for TextFieldElement {
             );
         }
         let bar_color = theme(cx).border;
-        let barred: Vec<usize> = self.field.read(cx).barred.clone();
         let layout = prepaint.layout.take().unwrap();
-        // Let the selection, cursor, and descenders spill slightly past the field, and headings'
-        // markers hang in the margin.
+        // Let the selection, cursor, and descenders spill slightly past the field.
         let mask = Bounds::from_corners(
-            bounds.origin - point(px(2.) + layout.hang(), px(0.)),
+            bounds.origin - point(px(2.), px(0.)),
             bounds.bottom_right() + point(px(2.), px(4.)),
         );
         window.with_content_mask(Some(ContentMask { bounds: mask }), |window| {
             for line in &layout.lines {
-                let origin = layout.text_origin + point(line.indent, line.y);
-                line.wrapped
-                    .paint_background(origin, line.line_height, line.align(), None, window, cx)
-                    .ok();
+                for piece in &line.pieces {
+                    let origin = layout.text_origin + point(line.indent + piece.x, line.y);
+                    let room = Bounds::new(origin, size(piece.width, px(0.)));
+                    piece
+                        .wrapped
+                        .paint_background(
+                            origin,
+                            line.line_height,
+                            piece.align,
+                            Some(room),
+                            window,
+                            cx,
+                        )
+                        .ok();
+                }
             }
             for selection in prepaint.selections.drain(..) {
                 window.paint_quad(selection);
             }
-            for line in barred.iter().filter_map(|&index| layout.lines.get(index)) {
-                let top = layout.text_origin + point(px(0.), line.y);
+            for line in &layout.lines {
                 let height = line.line_height * line.rows as f32;
-                window.paint_quad(fill(
-                    Bounds::new(top, size(px(BAR_WIDTH), height)),
-                    bar_color,
-                ));
+                for depth in 0..line.bars {
+                    let top = layout.text_origin + point(px(BAR_INDENT) * depth as f32, line.y);
+                    window.paint_quad(fill(
+                        Bounds::new(top, size(px(BAR_WIDTH), height)),
+                        bar_color,
+                    ));
+                }
             }
             if let Some(placeholder) = &prepaint.placeholder {
                 let line_height = layout.lines[0].line_height;
@@ -2748,11 +2798,10 @@ impl Element for TextFieldElement {
             }
             for line in &layout.lines {
                 let origin = layout.text_origin + point(px(0.), line.y);
-                if let Some(prefix) = &line.prefix {
-                    prefix
-                        .shaped
+                if let Some((marker, x)) = &line.marker {
+                    marker
                         .paint(
-                            origin + point(prefix.x, px(0.)),
+                            origin + point(*x, px(0.)),
                             line.line_height,
                             TextAlign::Left,
                             None,
@@ -2761,16 +2810,21 @@ impl Element for TextFieldElement {
                         )
                         .ok();
                 }
-                line.wrapped
-                    .paint(
-                        origin + point(line.indent, px(0.)),
-                        line.line_height,
-                        line.align(),
-                        None,
-                        window,
-                        cx,
-                    )
-                    .ok();
+                for piece in &line.pieces {
+                    let origin = origin + point(line.indent + piece.x, px(0.));
+                    let room = Bounds::new(origin, size(piece.width, px(0.)));
+                    piece
+                        .wrapped
+                        .paint(
+                            origin,
+                            line.line_height,
+                            piece.align,
+                            Some(room),
+                            window,
+                            cx,
+                        )
+                        .ok();
+                }
             }
             if let Some(cursor) = prepaint.cursor.take() {
                 window.paint_quad(cursor);
@@ -2795,7 +2849,11 @@ impl Render for TextField {
             return div()
                 .key_context("SelectableText")
                 .track_focus(&self.focus_handle)
-                .cursor(CursorStyle::IBeam)
+                .cursor(if self.over_link {
+                    CursorStyle::PointingHand
+                } else {
+                    CursorStyle::IBeam
+                })
                 .on_action(cx.listener(Self::copy))
                 .on_mouse_down(MouseButton::Left, cx.listener(Self::on_mouse_down))
                 .on_mouse_up(MouseButton::Left, cx.listener(Self::on_mouse_up))
@@ -2845,12 +2903,6 @@ impl Render for TextField {
             .on_action(cx.listener(Self::undo))
             .on_action(cx.listener(Self::redo))
             .on_action(cx.listener(Self::dismiss_menu))
-            .when(self.document.is_some(), |this| {
-                this.on_action(cx.listener(Self::toggle_bold))
-                    .on_action(cx.listener(Self::toggle_italic))
-                    .on_action(cx.listener(Self::toggle_code))
-                    .on_action(cx.listener(Self::toggle_strikethrough))
-            })
             // Without line breaks, Enter bubbles up (the title moves on to the body).
             .when(self.newlines, |this| {
                 this.on_action(cx.listener(Self::newline))

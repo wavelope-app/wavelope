@@ -135,29 +135,9 @@ impl Rich {
             .count()
     }
 
-    /// The number a numbered list item shows: one more than the item before it at its depth,
-    /// in the same list.
+    /// The number a numbered list item shows (`item_number`).
     pub fn item_number(&self, index: usize) -> usize {
-        let Some(Kind::Item { depth, .. }) = self.paragraphs.get(index).map(|p| &p.kind) else {
-            return 0;
-        };
-        let mut number = 1;
-        for paragraph in self.paragraphs[..index].iter().rev() {
-            match paragraph.kind {
-                Kind::Item {
-                    depth: other,
-                    continued,
-                    ..
-                } if other == *depth => {
-                    if !continued {
-                        number += 1;
-                    }
-                }
-                Kind::Item { depth: other, .. } if other > *depth => {}
-                _ => break,
-            }
-        }
-        number
+        item_number(&self.paragraphs, index)
     }
 
     /// Nothing but white space.
@@ -533,6 +513,31 @@ impl Rich {
         }
         out
     }
+}
+
+/// The number the numbered list item `index` shows: one more than the item before it at its
+/// depth, in the same list.
+pub fn item_number(paragraphs: &[Paragraph], index: usize) -> usize {
+    let Some(Kind::Item { depth, .. }) = paragraphs.get(index).map(|p| &p.kind) else {
+        return 0;
+    };
+    let mut number = 1;
+    for paragraph in paragraphs[..index].iter().rev() {
+        match paragraph.kind {
+            Kind::Item {
+                depth: other,
+                continued,
+                ..
+            } if other == *depth => {
+                if !continued {
+                    number += 1;
+                }
+            }
+            Kind::Item { depth: other, .. } if other > *depth => {}
+            _ => break,
+        }
+    }
+    number
 }
 
 /// A link written as its own URL (or as the start of it, cut short): written out once in text.

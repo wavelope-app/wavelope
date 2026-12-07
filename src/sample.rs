@@ -45,6 +45,87 @@ struct SentSample {
     answers: Option<&'static str>,
 }
 
+/// HTML parts, by subject: a newsletter in layout tables (a hidden preview line, headings, a list,
+/// links, images and a tracking pixel), an invoice with a table, a list of launches. The other
+/// samples are text only.
+const HTML_PARTS: &[(&str, &str)] = &[
+    (
+        "Issue #212: Local-first software, five years on",
+        r#"<!DOCTYPE html><html><head><title>The Weekly Byte</title><style>
+.preheader { display: none !important; }
+@media (max-width: 600px) { .wide { width: 100% !important; } }
+</style></head><body>
+<div class="preheader">Local-first, five years on &zwnj;&nbsp;&zwnj;&nbsp;&zwnj;&nbsp;&zwnj;</div>
+<table width="100%" cellpadding="0" cellspacing="0"><tr><td align="center">
+<table class="wide" width="600" cellpadding="0" cellspacing="0">
+<tr><td><a href="https://weeklybyte.news/"><img src="https://weeklybyte.news/logo.png"
+  alt="The Weekly Byte" width="160" height="40"></a></td>
+<td align="right"><a href="https://weeklybyte.news/212">View in the browser</a></td></tr>
+<tr><td colspan="2"><h1>Local-first software, five years on</h1>
+<p>This week: what local-first apps got right, where sync still hurts, and three libraries
+worth a look.</p></td></tr>
+<tr><td colspan="2"><a href="https://weeklybyte.news/212/crdts"><img
+  src="https://weeklybyte.news/212/hero.jpg" alt="Two laptops syncing over a plane's wifi"
+  width="600" height="300"></a></td></tr>
+<tr><td colspan="2">
+<h2>1. CRDTs in practice</h2>
+<p>Teams shipping <a href="https://weeklybyte.news/212/crdts">CRDT-based sync</a> report fewer
+conflicts than they feared, and <b>more trouble with schema migrations</b>.</p>
+<h2>2. SQLite everywhere</h2>
+<p>From phones to edge servers, SQLite keeps turning up as the default store.</p>
+<h2>3. Offline by default</h2>
+<p><i>If it works on a plane, it works everywhere.</i></p>
+<p>Libraries worth a look:</p>
+<ul><li><a href="https://automerge.org/">Automerge</a>, CRDTs for JSON</li>
+<li><a href="https://vlcn.io/">cr-sqlite</a>, CRDTs inside SQLite</li>
+<li>Electric, sync for Postgres</li></ul>
+</td></tr>
+<tr><td colspan="2" align="center">
+<a href="https://weeklybyte.news/mastodon"><img src="https://weeklybyte.news/m.png" width="24"
+  height="24"></a>
+<p><a href="https://weeklybyte.news/unsubscribe">Unsubscribe</a> ·
+<a href="https://weeklybyte.news/preferences">Preferences</a></p></td></tr>
+</table></td></tr></table>
+<img src="https://t.weeklybyte.news/open.gif" width="1" height="1" alt="">
+</body></html>"#,
+    ),
+    (
+        "Faktúra 2026/11",
+        r#"<div>Dobrý deň,</div><div><br></div>
+<div>v prílohe posielam faktúru za vedenie účtovníctva za november. Splatnosť je
+<b>14 dní</b>.</div><div><br></div>
+<table cellpadding="4">
+<tr><th align="left">Položka</th><th align="right">Počet</th><th align="right">Cena</th></tr>
+<tr><td>Vedenie účtovníctva, november</td><td align="right">1</td>
+<td align="right">180,00 €</td></tr>
+<tr><td>Spracovanie miezd</td><td align="right">3</td><td align="right">45,00 €</td></tr>
+<tr><td><b>Spolu</b></td><td></td><td align="right"><b>225,00 €</b></td></tr>
+</table><div><br></div>
+<div>Zároveň pripomínam, že do konca decembra potrebujem doklady za posledný štvrťrok.</div>
+<div><br></div><div>S pozdravom<br>Tomáš Kováč</div>"#,
+    ),
+    (
+        "Today's top launches: a calmer email client, and more",
+        r#"<p>Top launches today:</p>
+<ol><li><a href="https://launchpad.example/tidewater"><b>Tidewater</b></a>: an email client
+that hides the noise</li>
+<li><a href="https://launchpad.example/shelf"><b>Shelf</b></a>: a bookmark manager for people
+who never read their bookmarks</li>
+<li><a href="https://launchpad.example/quiet-hours"><b>Quiet Hours</b></a>: Do Not Disturb that
+learns your week</li></ol>
+<p style="color:#888">You're getting this because you signed up at
+<a href="https://launchpad.example/">launchpad.example</a>.</p>"#,
+    ),
+];
+
+/// A sample's HTML part, if it has one.
+fn html_part(subject: &str) -> &'static str {
+    HTML_PARTS
+        .iter()
+        .find(|(of, _)| *of == subject)
+        .map_or("", |(_, html)| html)
+}
+
 /// Approved senders, and whether their mail goes to the news. Everyone else who wrote is a new
 /// sender, not approved yet.
 const SENDERS: &[(&str, bool)] = &[
@@ -576,7 +657,7 @@ pub fn seed_at(store: &Store, now: DateTime<Utc>) -> Result<()> {
                 cc: "",
                 subject: sample.subject,
                 text: sample.body,
-                html: "",
+                html: html_part(sample.subject),
                 format: TextFormat::default(),
                 remote_images: sample.remote_images,
                 received_at: ago(sample.hours_ago),
@@ -750,6 +831,7 @@ fn pdf(text: &str) -> Vec<u8> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::rich;
 
     #[test]
     fn seeds_every_mailbox() {
@@ -810,6 +892,42 @@ mod tests {
             [Mailbox::Archive, Mailbox::Sent, Mailbox::Archive]
         );
         assert!(roadmap[0].1 > 2500 && roadmap[2].1 > 2500 && roadmap[1].1 < 500);
+    }
+
+    #[test]
+    fn html_parts_show_through_our_subset() {
+        let store = Store::open_in_memory().unwrap();
+        seed_at(&store, Utc::now()).unwrap();
+        let email = |subject: &str| {
+            let id = store.search(subject, 1).unwrap()[0].id;
+            store.email(id).unwrap().unwrap()
+        };
+        let issue = email("Local-first software, five years on");
+        assert!(issue.html.is_some());
+        let shown = rich::shown(&issue);
+        // The preview line and the tracking pixel don't show; the logo and the hero image do.
+        assert!(!shown.text.contains("Local-first, five years on"));
+        assert_eq!(shown.text.matches(rich::IMAGE).count(), 2);
+        assert!(
+            shown
+                .paragraphs
+                .iter()
+                .any(|p| p.kind == rich::Kind::Heading(1))
+        );
+        let invoice = rich::shown(&email("Faktúra 2026/11"));
+        let rows = invoice
+            .paragraphs
+            .iter()
+            .filter(|p| matches!(p.kind, rich::Kind::Row { .. }))
+            .count();
+        assert_eq!(rows, 4);
+        // The list's preview is the text, without the image's alt text.
+        let summary = store.summary(issue.id).unwrap().unwrap();
+        assert!(
+            summary
+                .preview
+                .starts_with("View in the browser Local-first software")
+        );
     }
 
     #[test]

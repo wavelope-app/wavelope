@@ -700,6 +700,26 @@ check "⇧⌘⌫ discards it" wait_for 3 log_since "discarded draft $discarded"
 check "back to the list" wait_for 3 log_since "showed list"
 check "the draft is in the Trash" equals "$(mailbox_of "$discarded")" trash
 
+step "An HTML newsletter shows through Waterway's own subset of HTML; a click on a link opens it"
+log_mark
+key $KEY_3 cmd
+check "⌘3 shows the news" wait_for 3 log_since "showed tab news"
+byte=$(id_of "Issue #212: Local-first software, five years on")
+check "the newsletter is first" selected_is "$byte"
+key $KEY_RETURN
+check "Return opens it" wait_for 3 log_since "opened email $byte"
+check "its first link is on the page" wait_for 3 log_has "link of email $byte at "
+sleep 0.5
+shot 10-html-newsletter
+position=$(grep -o "link of email $byte at [0-9]*,[0-9]*" "$log" | tail -1 | grep -o '[0-9]*,[0-9]*$')
+log_mark
+click "${position%,*}" "${position#*,}"
+check "a click on the link opens it in the browser" \
+  wait_for 3 log_since "opened link https://weeklybyte.news/"
+killall Safari 2>/dev/null
+key $KEY_ESCAPE
+check "Escape goes back to the list" wait_for 3 log_since "showed list"
+
 step "News: open a message in its own window, and archive it there"
 log_mark
 key $KEY_3 cmd
