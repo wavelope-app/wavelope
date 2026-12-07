@@ -139,6 +139,8 @@ What it's for:
 - **Phase 2.10** (`b` blocks a sender, their mail in Blocked, in the ⋮ menu; the inbox's "New",
   where a new sender's mail stays read or not, with Power through beside its heading; a list's
   subjects semibold): done.
+- **Phase 2.11** (powering through all of "New" in one go, from the approved senders' straight on
+  to the new senders'): done.
 - **Phase 3** (HTML email, in light and dark): next. Then **Phase 4** (contacts) and **Phase 5**
   (JMAP sync with Fastmail; changes made while offline are already queued in
   `pending_changes`).

@@ -82,6 +82,26 @@ Newest first within each section. See TASK.md for the brief.
 
 ## Done
 
+### 2026-12-07: Phase 2.11
+
+On the branch `phase-2.11`, from `main`.
+
+- Power through goes through all of the inbox's "New" in one queue: `Store::new_in_inbox()` has
+  the approved senders' unread mail first, then the new senders' (read or not, as "New" lists
+  them), each oldest first (`ORDER BY approved DESC, received_at`). `PowerStage`,
+  `PowerQueue::of` and `Page::PowerDone` (its page, its focus, and `ContinuePowerThrough` on
+  Return) are gone, and so is the log line `power through: done with approved senders, N from new
+  senders`. The strip says "Powering through" all along, counting the whole queue (6 in the e2e
+  run: 5 and 1); a new sender's message says so in its header, with Approve and Block beside it.
+  `h` and `l` cross between the two as between any threads. The shortcuts panel's Return line for
+  the page is gone. e2e in the VM: 289 passed.
+- TASK.md's Phase 2.11 had an inbox rework too (sections "Unread" and "Seen", a new sender's mail
+  under Seen once read, the section headings a little gray), which the operator took out of the
+  spec while it was being done (their "spec" commit on the branch). It had been committed and
+  pushed; the branch was rebuilt from `main` without it, and the first try is kept on the local
+  branch `backup/phase-2.11-unread-seen`. (The headings were gray all across the app already,
+  since Phase 2.9.)
+
 ### 2026-12-07: A list's raised sheets' shadows
 
 - Two sheets moving at once (one rising, one settling, as the mouse or `j`/`k` goes from one to
