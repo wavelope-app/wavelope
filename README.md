@@ -168,15 +168,19 @@ What it's for:
 cargo run                         # the database in ~/Library/Application Support/Waterway
 cargo run -- --db /tmp/mail.db    # another database; a new one starts with sample mail
 cargo run -- --db /tmp/mail.db --empty   # a new one without sample mail
+cargo run -- --db /tmp/mail.db --mail FILE.json   # a new one with the mail in a JSON file
 WATERWAY_DEBUG=1 cargo run        # logs what it does to stderr (the e2e test reads this)
 script/bundle [--install]         # Waterway.app in target/release/bundle.noindex/
 script/preview [--keep]           # build Waterway.app and open it on a scratch database
+script/preview --mail FILE.json   # the same, with the mail in a JSON file
 ```
 
 Until there's a server, a new database is filled with sample mail (`src/sample.rs`): an inbox
 with two messages from new senders, news, spam, sent mail, a draft, the trash and an archive
 going back more than a year. The newest in the archive is a thread of messages longer than the
-page (Sarah's roadmap for 2027, a question about it and her answer, unread).
+page (Sarah's roadmap for 2027, a question about it and her answer, unread). Or, with `--mail`,
+with the mail in a JSON file (its format is in `src/mail_file.rs`): real mail, say, kept
+outside the repo, each message in the mailbox the file gives it.
 
 ## Keyboard
 
@@ -217,6 +221,7 @@ apart from the field's own `⌘A`, `⌘C` and `⌘Z` (select all, copy, undo typ
 | `main.rs` | arguments, globals, key bindings, menus, the main window |
 | `store.rs` | the SQLite database: schema, mail, senders, drafts, search, settings, pending changes |
 | `sample.rs` | sample mail for a new database (Phase 2) |
+| `mail_file.rs` | mail from a JSON file for a new database instead (`--mail`) |
 | `mail.rs` | what the shortcuts do to mail (`apply`, in one transaction), and undoing it (`revert`); the events every window listens to |
 | `power.rs` | powering through: the queue of new mail, what's next, skipping a thread (no gpui: unit tested) |
 | `root.rs` | the main window: toolbar, tabs, list or message, power through, search |

@@ -1,0 +1,302 @@
+//! Mail from a JSON file, to try the app on real mail before there's a server (Phase 5):
+//! `--mail FILE` fills a new database from it instead of the sample mail. The file is kept
+//! outside the repo, with what it refers to.
+//!
+//! ```json
+//! {
+//!   "format": 1,
+//!   "identity": { "name": "Me", "email": "me@example.com" },
+//!   "senders": [{ "address": "a@b.sk", "approved": true, "news": false, "blocked": false }],
+//!   "messages": [{
+//!     "mailbox": "inbox", "seen": false,
+//!     "from": "Name <a@b.sk>", "reply_to": "", "to": "Me <me@example.com>", "cc": "",
+//!     "subject": "…", "received_at": "2026-11-25T07:41:00Z",
+//!     "thread": "t1", "text": "…", "remote_images": 0,
+//!     "attachments": [{ "name": "a.pdf", "type": "application/pdf", "file": "a/a.pdf" }]
+//!   }]
+//! }
+//! ```
+//!
+//! - `mailbox` is a mailbox's code (`inbox`, `news`, `archive`, `sent`, `junk` or `spam`,
+//!   `drafts`, `trash`, `blocked`), and the message goes there as it is: a sender's flags don't
+//!   move it.
+//! - Messages with the same `thread` are one thread (none: on its own).
+//! - `text` is the body. An attachment's `file` is relative to the JSON file.
+//! - A sender's flags apply to whoever sent one of the messages; anyone else is left out.
+//! - Fields it doesn't know are skipped.
+
+use std::collections::HashMap;
+use std::path::Path;
+
+use anyhow::{Context, Result, bail};
+use chrono::{DateTime, Utc};
+use serde::Deserialize;
+
+use crate::address;
+use crate::store::{Incoming, Mailbox, Store};
+
+#[derive(Deserialize)]
+struct MailFile {
+    format: u32,
+    identity: Option<Identity>,
+    #[serde(default)]
+    senders: Vec<SenderFlags>,
+    messages: Vec<Message>,
+}
+
+#[derive(Deserialize)]
+struct Identity {
+    name: String,
+    email: String,
+}
+
+#[derive(Deserialize)]
+struct SenderFlags {
+    address: String,
+    #[serde(default)]
+    approved: bool,
+    #[serde(default)]
+    news: bool,
+    #[serde(default)]
+    blocked: bool,
+}
+
+#[derive(Deserialize)]
+struct Message {
+    mailbox: String,
+    #[serde(default)]
+    seen: bool,
+    from: String,
+    #[serde(default)]
+    reply_to: String,
+    #[serde(default)]
+    to: String,
+    #[serde(default)]
+    cc: String,
+    #[serde(default)]
+    subject: String,
+    received_at: DateTime<Utc>,
+    thread: Option<String>,
+    #[serde(default)]
+    text: String,
+    #[serde(default)]
+    remote_images: usize,
+    #[serde(default)]
+    attachments: Vec<AttachmentFile>,
+}
+
+#[derive(Deserialize)]
+struct AttachmentFile {
+    name: String,
+    #[serde(rename = "type")]
+    mime_type: String,
+    file: String,
+}
+
+/// Adds the mail in the file at `path` to the store, all of it or nothing. How many messages.
+pub fn load(store: &Store, path: &Path) -> Result<usize> {
+    let json =
+        std::fs::read_to_string(path).with_context(|| format!("reading {}", path.display()))?;
+    let file: MailFile =
+        serde_json::from_str(&json).with_context(|| format!("reading {}", path.display()))?;
+    if file.format != 1 {
+        bail!("{} is format {}, not 1", path.display(), file.format);
+    }
+    let folder = path.parent().unwrap_or(Path::new("."));
+    store.in_transaction(|store| {
+        if let Some(identity) = &file.identity {
+            store.set_setting("identity_name", &identity.name);
+            store.set_setting("identity_email", &identity.email);
+        }
+        let mut threads: HashMap<&str, i64> = HashMap::new();
+        for (index, message) in file.messages.iter().enumerate() {
+            let mailbox = mailbox(&message.mailbox)
+                .with_context(|| format!("message {index}: no mailbox {:?}", message.mailbox))?;
+            let from = address::parse_list(&message.from)
+                .into_iter()
+                .next()
+                .with_context(|| format!("message {index}: no sender in {:?}", message.from))?;
+            let id = store.insert_incoming(&Incoming {
+                mailbox,
+                seen: message.seen,
+                from,
+                reply_to: &message.reply_to,
+                to: &message.to,
+                cc: &message.cc,
+                subject: &message.subject,
+                body: &message.text,
+                remote_images: message.remote_images,
+                received_at: message.received_at,
+            })?;
+            for (number, attachment) in message.attachments.iter().enumerate() {
+                let file = folder.join(&attachment.file);
+                let data =
+                    std::fs::read(&file).with_context(|| format!("reading {}", file.display()))?;
+                let blob_id = format!("file-{index}-{number}");
+                store.add_mock_blob(&blob_id, &data)?;
+                store.add_attachment(
+                    id,
+                    &attachment.name,
+                    &attachment.mime_type,
+                    data.len() as u64,
+                    Some(&blob_id),
+                )?;
+            }
+            if let Some(thread) = &message.thread {
+                match threads.get(thread.as_str()) {
+                    Some(&first) => store.join_thread(id, first)?,
+                    None => {
+                        threads.insert(thread, id);
+                    }
+                }
+            }
+        }
+        // Flags after the mail: a sender's row is made by their first message.
+        for sender in &file.senders {
+            store.set_sender_flags(
+                &sender.address,
+                sender.approved,
+                sender.news,
+                sender.blocked,
+            )?;
+        }
+        if let Some(identity) = &file.identity {
+            store.set_sender_flags(&identity.email, true, false, false)?;
+        }
+        Ok(file.messages.len())
+    })
+}
+
+/// A mailbox by its code; Spam's is `junk`, and `spam` is taken too.
+fn mailbox(code: &str) -> Option<Mailbox> {
+    match code {
+        "spam" => Some(Mailbox::Junk),
+        code => Mailbox::from_code(code),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const FILE: &str = r#"{
+      "format": 1,
+      "built_at": "2026-12-07T12:00:00Z",
+      "identity": { "name": "Me", "email": "me@example.com" },
+      "senders": [
+        { "address": "jana@example.sk", "approved": true, "news": false, "blocked": false },
+        { "address": "weekly@news.example", "approved": true, "news": true, "blocked": false },
+        { "address": "nobody@example.com", "approved": true }
+      ],
+      "messages": [
+        { "mailbox": "archive", "seen": true, "from": "Jana Nováková <jana@example.sk>",
+          "to": "Me <me@example.com>", "subject": "Chata", "received_at": "2026-11-01T08:00:00Z",
+          "thread": "t1", "text": "Ideme na chatu?", "eml": "eml/0001.eml",
+          "attachments": [{ "name": "mapa.pdf", "type": "application/pdf", "size": 3,
+                            "file": "files/mapa.pdf" }] },
+        { "mailbox": "sent", "seen": true, "from": "Me <me@example.com>",
+          "to": "Jana Nováková <jana@example.sk>", "subject": "Re: Chata",
+          "received_at": "2026-11-01T09:00:00Z", "thread": "t1", "text": "Jasné." },
+        { "mailbox": "inbox", "seen": false, "from": "Jana Nováková <jana@example.sk>",
+          "to": "Me <me@example.com>", "subject": "Re: Chata",
+          "received_at": "2026-11-02T10:00:00Z", "thread": "t1", "text": "Super!",
+          "html": "<p>Super!</p>" },
+        { "mailbox": "news", "seen": false, "from": "Weekly <weekly@news.example>",
+          "to": "me@example.com", "subject": "Issue 1", "received_at": "2026-11-03T06:00:00Z",
+          "thread": null, "text": "News.", "remote_images": 4 },
+        { "mailbox": "inbox", "seen": false, "from": "stranger@example.org",
+          "to": "me@example.com", "subject": "Hello", "received_at": "2026-11-04T06:00:00Z",
+          "text": "Hi." },
+        { "mailbox": "spam", "from": "Offers <offers@spammy.example>", "to": "me@example.com",
+          "subject": "You won", "received_at": "2026-11-05T06:00:00Z", "text": "Click." }
+      ]
+    }"#;
+
+    fn loaded() -> (Store, tempfile::TempDir) {
+        let folder = tempfile::tempdir().unwrap();
+        std::fs::create_dir(folder.path().join("files")).unwrap();
+        std::fs::write(folder.path().join("files/mapa.pdf"), b"PDF").unwrap();
+        let path = folder.path().join("mail.json");
+        std::fs::write(&path, FILE).unwrap();
+        let store = Store::open_in_memory().unwrap();
+        assert_eq!(load(&store, &path).unwrap(), 6);
+        (store, folder)
+    }
+
+    #[test]
+    fn messages_go_where_the_file_says() {
+        let (store, _folder) = loaded();
+        let inbox = store.emails(Mailbox::Inbox, 10).unwrap();
+        assert_eq!(inbox.len(), 2);
+        assert!(inbox.iter().all(|email| !email.seen));
+        assert_eq!(store.emails(Mailbox::Archive, 10).unwrap().len(), 1);
+        assert_eq!(store.emails(Mailbox::Sent, 10).unwrap().len(), 1);
+        assert_eq!(
+            store.emails(Mailbox::Junk, 10).unwrap()[0].subject,
+            "You won"
+        );
+        let news = store.emails(Mailbox::News, 10).unwrap();
+        assert_eq!(news[0].subject, "Issue 1");
+        let issue = store.email(news[0].id).unwrap().unwrap();
+        assert_eq!(issue.body, "News.");
+        assert_eq!(issue.remote_images, 4);
+        assert_eq!(issue.received_at.to_rfc3339(), "2026-11-03T06:00:00+00:00");
+    }
+
+    #[test]
+    fn a_thread_is_the_messages_with_its_key() {
+        let (store, _folder) = loaded();
+        let reply = store.emails(Mailbox::Inbox, 10).unwrap();
+        let reply = reply
+            .iter()
+            .find(|email| email.subject == "Re: Chata")
+            .unwrap();
+        let thread = store.thread(reply.id).unwrap();
+        let subjects: Vec<_> = thread.iter().map(|email| email.subject.as_str()).collect();
+        assert_eq!(subjects, ["Chata", "Re: Chata", "Re: Chata"]);
+        let hello = store.emails(Mailbox::Inbox, 10).unwrap();
+        let hello = hello.iter().find(|email| email.subject == "Hello").unwrap();
+        assert_eq!(store.thread(hello.id).unwrap().len(), 1);
+    }
+
+    #[test]
+    fn senders_get_their_flags_and_the_rest_are_new() {
+        let (store, _folder) = loaded();
+        let jana = store.sender("jana@example.sk").unwrap().unwrap();
+        assert!(jana.approved && !jana.news);
+        assert!(store.sender("weekly@news.example").unwrap().unwrap().news);
+        assert!(
+            !store
+                .sender("stranger@example.org")
+                .unwrap()
+                .unwrap()
+                .approved
+        );
+        assert!(store.sender("nobody@example.com").unwrap().is_none());
+        assert!(store.sender("me@example.com").unwrap().unwrap().approved);
+        assert_eq!(store.identity().unwrap().header(), "Me <me@example.com>");
+    }
+
+    #[test]
+    fn attachments_come_from_their_files() {
+        let (store, _folder) = loaded();
+        let archive = store.emails(Mailbox::Archive, 10).unwrap();
+        let attachments = store.attachments(archive[0].id).unwrap();
+        assert_eq!(attachments.len(), 1);
+        assert_eq!(attachments[0].name, "mapa.pdf");
+        assert_eq!(attachments[0].size, 3);
+    }
+
+    #[test]
+    fn a_bad_file_adds_nothing() {
+        let folder = tempfile::tempdir().unwrap();
+        let path = folder.path().join("mail.json");
+        // The attachment's file isn't there: the messages before it go too.
+        std::fs::write(&path, FILE).unwrap();
+        let store = Store::open_in_memory().unwrap();
+        assert!(load(&store, &path).is_err());
+        assert!(store.is_empty().unwrap());
+        std::fs::write(&path, FILE.replace(r#""format": 1"#, r#""format": 2"#)).unwrap();
+        assert!(load(&store, &path).is_err());
+    }
+}

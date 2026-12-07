@@ -4991,6 +4991,8 @@ dependencies = [
  "pulldown-cmark",
  "raw-window-handle",
  "rusqlite",
+ "serde",
+ "serde_json",
  "spellbook",
  "tempfile",
  "unicode-segmentation",

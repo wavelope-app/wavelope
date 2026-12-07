@@ -20,6 +20,7 @@ mod languages;
 mod layout;
 mod lift;
 mod mail;
+mod mail_file;
 mod mail_list;
 mod margin;
 mod markdown;
@@ -51,11 +52,14 @@ struct Args {
     database: PathBuf,
     /// Start a new database without the sample mail.
     empty: bool,
+    /// Fill a new database from this JSON file instead of the sample mail.
+    mail: Option<PathBuf>,
 }
 
 impl Args {
     /// `--db PATH` picks the database (default: Application Support); `--empty` leaves a new
-    /// one without sample mail.
+    /// one without sample mail; `--mail FILE` fills a new one from a JSON file instead
+    /// (`mail_file.rs`).
     fn parse() -> Self {
         let args: Vec<String> = std::env::args().collect();
         let value = |flag: &str| {
@@ -68,6 +72,7 @@ impl Args {
                 .map(PathBuf::from)
                 .unwrap_or_else(Store::default_path),
             empty: args.iter().any(|arg| arg == "--empty"),
+            mail: value("--mail").map(PathBuf::from),
         }
     }
 }
@@ -102,12 +107,22 @@ fn main() {
             eprintln!("failed to add the signatures: {error:#}");
         }
         if !args.empty && store.is_empty().unwrap_or(false) {
-            match sample::seed(&store) {
-                Ok(()) => debug_log(format_args!("added sample mail")),
-                Err(error) => eprintln!("failed to add sample mail: {error:#}"),
+            match &args.mail {
+                Some(path) => match mail_file::load(&store, path) {
+                    Ok(count) => {
+                        debug_log(format_args!("added {count} emails from {}", path.display()))
+                    }
+                    Err(error) => eprintln!("failed to add the mail: {error:#}"),
+                },
+                None => match sample::seed(&store) {
+                    Ok(()) => debug_log(format_args!("added sample mail")),
+                    Err(error) => eprintln!("failed to add sample mail: {error:#}"),
+                },
             }
         }
         store.set_setting("initialized", "1");
+    } else if args.mail.is_some() {
+        eprintln!("--mail fills only a new database: this one has mail already");
     }
 
     gpui_platform::application()

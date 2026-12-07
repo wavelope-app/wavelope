@@ -5,19 +5,34 @@
 #   script/preview             a fresh database
 #   script/preview --keep      the database from the last preview, as it was left
 #   script/preview --no-build  the Waterway.app you have
+#   script/preview --mail FILE a fresh database with the mail in a JSON file instead of the
+#                              sample mail (src/mail_file.rs)
 set -euo pipefail
 cd "$(dirname "$0")/.."
 app="$PWD/target/release/bundle.noindex/Waterway.app"
 db="$PWD/target/preview/mail.sqlite"
 build=1
 keep=0
-for arg in "$@"; do
-  case "$arg" in
+mail=""
+usage="usage: script/preview [--keep] [--no-build] [--mail FILE]"
+while (($#)); do
+  case "$1" in
     --no-build) build=0 ;;
     --keep) keep=1 ;;
-    *) echo "usage: script/preview [--keep] [--no-build]" >&2; exit 2 ;;
+    --mail)
+      [[ $# -ge 2 && -f "$2" ]] || { echo "$usage: no file ${2:-}" >&2; exit 2; }
+      # The app starts elsewhere: an absolute path.
+      mail="$(cd "$(dirname "$2")" && pwd)/$(basename "$2")"
+      shift
+      ;;
+    *) echo "$usage" >&2; exit 2 ;;
   esac
+  shift
 done
+if ((keep)) && [[ -n "$mail" ]]; then
+  echo "--mail fills only a new database: with --keep it's left out" >&2
+  mail=""
+fi
 
 ((build)) && script/bundle >/dev/null
 [[ -d "$app" ]] || { echo "no $app: run without --no-build" >&2; exit 1; }
@@ -27,7 +42,11 @@ mkdir -p "$(dirname "$db")"
 if ((!keep)); then
   rm -rf "$db" "$db-wal" "$db-shm" "$(dirname "$db")/Attachments"
 fi
-open -n "$app" --args --db "$db"
+if [[ -n "$mail" ]]; then
+  open -n "$app" --args --db "$db" --mail "$mail"
+else
+  open -n "$app" --args --db "$db"
+fi
 # Opening registers the build with Launch Services; only an installed Waterway.app should be.
 sleep 1
 /System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister -u "$app" >/dev/null 2>&1 || true

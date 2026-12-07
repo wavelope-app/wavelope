@@ -20,8 +20,12 @@ spellbook = "0.4"
 unicode-segmentation = "1.12"
 # `bundled` builds SQLite with FTS5, used for search (BM25 ranking).
 rusqlite = { version = "0.37", features = ["bundled"] }
-chrono = { version = "0.4", default-features = false, features = ["clock", "std"] }
+# `serde`: dates in the JSON mail file (`--mail`).
+chrono = { version = "0.4", default-features = false, features = ["clock", "std", "serde"] }
 anyhow = "1"
+# Reading mail from a JSON file into a new database (`--mail`, mail_file.rs).
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
 # The keyboard follows the message's language (input_source.rs): the window's
 # NSTextInputContext and the list of enabled input sources. The same versions gpui builds.
 objc2-app-kit = { version = "0.3", default-features = false, features = ["std", "NSResponder", "NSView", "NSTextInputContext"] }
