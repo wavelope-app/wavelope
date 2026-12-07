@@ -1,0 +1,381 @@
+//! The original of a message: its HTML part as it came, in a window of its own, for when what the
+//! sheet shows (our subset of it: `rich.rs`) isn't enough: a `WKWebView` filling the window, as a
+//! gpui `NativeView` (composited under gpui's own content, where its element is).
+//!
+//! Nothing runs and nothing calls home unless it may: JavaScript is off; the page's
+//! Content-Security-Policy (`page`) loads images, fonts and styles from the web only when the
+//! sender's remote content is allowed (`Store::remote_content`, which fails closed), and its
+//! inline images (`cid:`) then come from its attachments, as data URLs. A click on a link opens
+//! it in the browser (`Navigation`); the page itself never goes anywhere.
+
+use std::ptr::NonNull;
+
+use anyhow::{Context as _, Result};
+use gpui::{
+    App, AppContext, Context, FocusHandle, Focusable, NativeView, Render, SharedString,
+    TitlebarOptions, Window, WindowBounds, WindowOptions, div, prelude::*, px, size,
+};
+use objc2::rc::Retained;
+use objc2::runtime::{NSObject, ProtocolObject};
+use objc2::{DefinedClass, MainThreadMarker, MainThreadOnly, define_class, msg_send};
+use objc2_foundation::{NSError, NSObjectProtocol, NSPoint, NSRect, NSSize, NSString};
+use objc2_web_kit::{
+    WKNavigation, WKNavigationAction, WKNavigationActionPolicy, WKNavigationDelegate,
+    WKNavigationType, WKWebView, WKWebViewConfiguration,
+};
+
+use crate::attachments;
+use crate::debug_log;
+use crate::keys::CloseWindow;
+use crate::store::{Email, RemoteContent, Store};
+use crate::theme::theme;
+
+/// The window's size when it opens: about as wide as mail is laid out for.
+const SIZE: (f32, f32) = (820., 900.);
+
+/// Opens the original of `email` (its HTML part) in a window of its own. Nothing happens for a
+/// message with no HTML part.
+pub fn open(email: &Email, cx: &mut App) {
+    let Some(html) = email.html.clone() else {
+        return;
+    };
+    let store = cx.global::<Store>();
+    let remote = store.remote_content(email);
+    let images = match remote {
+        RemoteContent::Allowed => inline_images(store, email.id),
+        RemoteContent::Blocked => Vec::new(),
+    };
+    let page = page(&html, remote, &images);
+    let id = email.id;
+    let title: SharedString = email.subject.clone().into();
+    let bounds = gpui::Bounds::centered(None, size(px(SIZE.0), px(SIZE.1)), cx);
+    let result = cx.open_window(
+        WindowOptions {
+            window_bounds: Some(WindowBounds::Windowed(bounds)),
+            titlebar: Some(TitlebarOptions {
+                title: Some(title.clone()),
+                appears_transparent: false,
+                traffic_light_position: None,
+            }),
+            window_min_size: Some(size(px(360.), px(300.))),
+            ..Default::default()
+        },
+        |window, cx| cx.new(|cx| OriginalWindow::new(id, &page, window, cx)),
+    );
+    match result {
+        Ok(_) => debug_log(format_args!(
+            "opened the original of email {id} (remote content {})",
+            match remote {
+                RemoteContent::Allowed => "allowed",
+                RemoteContent::Blocked => "blocked",
+            }
+        )),
+        Err(error) => eprintln!("failed to open the original: {error:#}"),
+    }
+}
+
+/// The message's inline images (attachments with a content id), downloaded now if they weren't:
+/// their content id, type and bytes.
+fn inline_images(store: &Store, email_id: i64) -> Vec<(String, String, Vec<u8>)> {
+    let attachments = store.attachments(email_id).unwrap_or_else(|error| {
+        eprintln!("failed to read the attachments: {error:#}");
+        Vec::new()
+    });
+    attachments
+        .into_iter()
+        .filter_map(|attachment| {
+            let content_id = attachment.content_id.clone()?;
+            let read = || -> Result<Vec<u8>> {
+                let path = attachments::download(store, &attachment)?;
+                std::fs::read(&path).with_context(|| format!("reading {}", path.display()))
+            };
+            match read() {
+                Ok(data) => Some((content_id, attachment.mime_type.clone(), data)),
+                Err(error) => {
+                    eprintln!("failed to read inline image {content_id}: {error:#}");
+                    None
+                }
+            }
+        })
+        .collect()
+}
+
+/// The page the web view loads: the HTML as it came, after a Content-Security-Policy that lets
+/// nothing run, and loads nothing from the web unless `remote` allows it (images, fonts, styles,
+/// media; never frames or anything else). Its inline images (`cid:`, given in `images`) become
+/// data URLs.
+fn page(html: &str, remote: RemoteContent, images: &[(String, String, Vec<u8>)]) -> String {
+    let policy = match remote {
+        RemoteContent::Allowed => {
+            "default-src 'none'; style-src * 'unsafe-inline'; img-src * data:; font-src * data:; \
+             media-src *"
+        }
+        RemoteContent::Blocked => {
+            "default-src 'none'; style-src 'unsafe-inline'; img-src data:; font-src data:"
+        }
+    };
+    let mut body = html.to_string();
+    for (content_id, mime_type, data) in images {
+        let url = format!("data:{mime_type};base64,{}", base64(data));
+        body = body.replace(&format!("cid:{content_id}"), &url);
+    }
+    // Before anything in the HTML: the parser puts it in the head, whatever follows.
+    format!(
+        "<meta http-equiv=\"Content-Security-Policy\" content=\"{policy}\">\
+         <meta name=\"referrer\" content=\"no-referrer\">\n{body}"
+    )
+}
+
+/// Standard base64, with padding.
+fn base64(data: &[u8]) -> String {
+    const ALPHABET: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+    let mut out = String::with_capacity(data.len().div_ceil(3) * 4);
+    for chunk in data.chunks(3) {
+        let bytes = [
+            chunk[0],
+            *chunk.get(1).unwrap_or(&0),
+            *chunk.get(2).unwrap_or(&0),
+        ];
+        let n = u32::from_be_bytes([0, bytes[0], bytes[1], bytes[2]]);
+        for (index, shift) in [18, 12, 6, 0].into_iter().enumerate() {
+            if index <= chunk.len() {
+                out.push(ALPHABET[(n >> shift & 63) as usize] as char);
+            } else {
+                out.push('=');
+            }
+        }
+    }
+    out
+}
+
+/// What a click on a link in the original does: one to the web or an address opens in the
+/// browser (or the mail app); the page itself only ever loads the HTML it was given.
+fn allows(url: &str, link: bool) -> Option<bool> {
+    if url == "about:blank" && !link {
+        return Some(true);
+    }
+    let opens = ["http://", "https://", "mailto:"]
+        .iter()
+        .any(|scheme| url.starts_with(scheme));
+    (link && opens).then_some(false)
+}
+
+pub struct OriginalWindow {
+    id: i64,
+    focus_handle: FocusHandle,
+    /// The web view, in the window: gpui keeps it there while this is kept.
+    view: Option<NativeView>,
+    /// Kept for as long as the window: the web view's delegate (which it holds weakly).
+    _navigation: Option<Retained<Navigation>>,
+}
+
+impl OriginalWindow {
+    fn new(id: i64, page: &str, window: &mut Window, cx: &mut Context<Self>) -> Self {
+        let focus_handle = cx.focus_handle();
+        let (view, navigation) = match web_view(id, page, window, cx) {
+            Ok((view, navigation)) => (Some(view), Some(navigation)),
+            Err(error) => {
+                eprintln!("failed to show the original of email {id}: {error:#}");
+                (None, None)
+            }
+        };
+        // The web view has the keyboard (arrows and space scroll it), but ⌘W is the window's.
+        match &view {
+            Some(view) => {
+                view.reserve_action::<CloseWindow>();
+                window.focus(&view.focus_handle(cx), cx);
+            }
+            None => window.focus(&focus_handle, cx),
+        }
+        Self {
+            id,
+            focus_handle,
+            view,
+            _navigation: navigation,
+        }
+    }
+
+    fn close(&mut self, _: &CloseWindow, window: &mut Window, _: &mut Context<Self>) {
+        debug_log(format_args!("closed the original of email {}", self.id));
+        window.remove_window();
+    }
+}
+
+/// A web view loading `page`, attached to `window` (the element `NativeView` makes shows it).
+fn web_view(
+    id: i64,
+    page: &str,
+    window: &mut Window,
+    cx: &mut App,
+) -> Result<(NativeView, Retained<Navigation>)> {
+    let mtm = MainThreadMarker::new().context("not on the main thread")?;
+    let (web_view, navigation) = unsafe {
+        let configuration = WKWebViewConfiguration::new(mtm);
+        configuration
+            .defaultWebpagePreferences()
+            .setAllowsContentJavaScript(false);
+        let frame = NSRect::new(
+            NSPoint::new(0., 0.),
+            NSSize::new(SIZE.0.into(), SIZE.1.into()),
+        );
+        let web_view =
+            WKWebView::initWithFrame_configuration(WKWebView::alloc(mtm), frame, &configuration);
+        let navigation = Navigation::new(id, mtm);
+        web_view.setNavigationDelegate(Some(ProtocolObject::from_ref(&*navigation)));
+        web_view.loadHTMLString_baseURL(&NSString::from_str(page), None);
+        (web_view, navigation)
+    };
+    let pointer = NonNull::from(&*web_view).cast();
+    // SAFETY: a live NSView in no view hierarchy; gpui retains it, and decides its frame.
+    let view = unsafe { NativeView::new(pointer, window, cx) }?;
+    Ok((view, navigation))
+}
+
+impl Focusable for OriginalWindow {
+    fn focus_handle(&self, _: &App) -> FocusHandle {
+        self.focus_handle.clone()
+    }
+}
+
+impl Render for OriginalWindow {
+    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        div()
+            .key_context("Original")
+            .track_focus(&self.focus_handle)
+            .on_action(cx.listener(Self::close))
+            .size_full()
+            .bg(theme(cx).sheet)
+            .children(self.view.clone())
+    }
+}
+
+define_class!(
+    /// The web view's navigation delegate: the page loads what it was given, and a link
+    /// clicked opens in the browser instead (`allows`).
+    #[unsafe(super(NSObject))]
+    #[thread_kind = MainThreadOnly]
+    #[name = "WaterwayOriginalNavigation"]
+    #[ivars = i64]
+    struct Navigation;
+
+    unsafe impl NSObjectProtocol for Navigation {}
+
+    unsafe impl WKNavigationDelegate for Navigation {
+        #[unsafe(method(webView:decidePolicyForNavigationAction:decisionHandler:))]
+        fn decide_policy(
+            &self,
+            _web_view: &WKWebView,
+            action: &WKNavigationAction,
+            decision_handler: &block2::DynBlock<dyn Fn(WKNavigationActionPolicy)>,
+        ) {
+            let (url, link) = unsafe {
+                let url = action.request().URL().and_then(|url| url.absoluteString());
+                let link = action.navigationType() == WKNavigationType::LinkActivated;
+                (url.map(|url| url.to_string()).unwrap_or_default(), link)
+            };
+            let policy = match allows(&url, link) {
+                Some(true) => WKNavigationActionPolicy::Allow,
+                Some(false) => {
+                    open_in_browser(&url);
+                    WKNavigationActionPolicy::Cancel
+                }
+                None => WKNavigationActionPolicy::Cancel,
+            };
+            decision_handler.call((policy,));
+        }
+
+        #[unsafe(method(webView:didFinishNavigation:))]
+        fn did_finish(&self, _web_view: &WKWebView, _navigation: Option<&WKNavigation>) {
+            debug_log(format_args!(
+                "loaded the original of email {}",
+                self.ivars()
+            ));
+        }
+
+        #[unsafe(method(webView:didFailProvisionalNavigation:withError:))]
+        fn did_fail_provisional(
+            &self,
+            _web_view: &WKWebView,
+            _navigation: Option<&WKNavigation>,
+            error: &NSError,
+        ) {
+            eprintln!("the original's web view failed to load: {error:?}");
+        }
+
+        #[unsafe(method(webView:didFailNavigation:withError:))]
+        fn did_fail(
+            &self,
+            _web_view: &WKWebView,
+            _navigation: Option<&WKNavigation>,
+            error: &NSError,
+        ) {
+            eprintln!("the original's web view failed: {error:?}");
+        }
+
+        #[unsafe(method(webViewWebContentProcessDidTerminate:))]
+        fn content_process_terminated(&self, _web_view: &WKWebView) {
+            eprintln!("the original's web view: its content process ended");
+        }
+    }
+);
+
+impl Navigation {
+    /// For the original of email `id`.
+    fn new(id: i64, mtm: MainThreadMarker) -> Retained<Self> {
+        let this = Self::alloc(mtm).set_ivars(id);
+        unsafe { msg_send![super(this), init] }
+    }
+}
+
+/// A link from the original, in the browser (in the background for the e2e test, which sets
+/// `WATERWAY_OPEN_IN_BACKGROUND`).
+fn open_in_browser(url: &str) {
+    debug_log(format_args!("opened link {url}"));
+    let mut command = std::process::Command::new("open");
+    if std::env::var_os("WATERWAY_OPEN_IN_BACKGROUND").is_some() {
+        command.arg("-g");
+    }
+    if let Err(error) = command.arg(url).spawn() {
+        eprintln!("failed to open {url}: {error}");
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_page_runs_nothing_and_loads_from_the_web_only_when_allowed() {
+        let html = r#"<html><head><title>Hi</title></head><body><img src="cid:logo@x">
+            <img src="https://example.com/pixel.gif"></body></html>"#;
+        let images = [("logo@x".to_string(), "image/png".into(), b"PNG".to_vec())];
+        let blocked = page(html, RemoteContent::Blocked, &[]);
+        assert!(blocked.starts_with("<meta http-equiv=\"Content-Security-Policy\""));
+        assert!(blocked.contains("default-src 'none'; style-src 'unsafe-inline'; img-src data:"));
+        assert!(blocked.contains("cid:logo@x"));
+        let allowed = page(html, RemoteContent::Allowed, &images);
+        assert!(allowed.contains("img-src * data:"));
+        assert!(!allowed.contains("script-src"));
+        assert!(allowed.contains(r#"src="data:image/png;base64,UE5H""#));
+    }
+
+    #[test]
+    fn base64_pads_to_four() {
+        assert_eq!(base64(b""), "");
+        assert_eq!(base64(b"M"), "TQ==");
+        assert_eq!(base64(b"Ma"), "TWE=");
+        assert_eq!(base64(b"Man"), "TWFu");
+        assert_eq!(base64(b"hello world"), "aGVsbG8gd29ybGQ=");
+    }
+
+    #[test]
+    fn a_link_opens_in_the_browser_and_the_page_goes_nowhere() {
+        assert_eq!(allows("about:blank", false), Some(true));
+        assert_eq!(allows("https://example.com/", true), Some(false));
+        assert_eq!(allows("mailto:jana@example.sk", true), Some(false));
+        // Not a click: a redirect, a form, a frame.
+        assert_eq!(allows("https://example.com/", false), None);
+        assert_eq!(allows("file:///etc/passwd", true), None);
+        assert_eq!(allows("javascript:alert(1)", true), None);
+    }
+}

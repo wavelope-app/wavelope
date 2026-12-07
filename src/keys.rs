@@ -50,6 +50,7 @@ actions!(
         HalfPageDown,
         HalfPageUp,
         ShowQuote,
+        OpenOriginal,
         GoBack,
         NewMessage,
         Find,
@@ -159,6 +160,8 @@ pub fn bind_keys(cx: &mut App) {
         KeyBinding::new("ctrl-u", HalfPageUp, reading),
         // The quote at the end of a reply, hidden until it's asked for.
         KeyBinding::new("q", ShowQuote, reading),
+        // The original: the message's HTML as it came, in a window of its own.
+        KeyBinding::new("shift-o", OpenOriginal, reading),
         KeyBinding::new("cmd-[", GoBack, any),
         // ⌘Z outside a text field undoes the last thing done to a message. In a field the
         // field's own binding runs, and undoes typing.

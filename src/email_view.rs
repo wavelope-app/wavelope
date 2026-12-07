@@ -60,13 +60,14 @@ use crate::fold::{self, Folding};
 use crate::format;
 use crate::glide::Glide;
 use crate::keys::{
-    ApproveSender, FirstEmail, HalfPageDown, HalfPageUp, LastEmail, NextEmail, PreviousEmail,
-    ScrollDown, ScrollUp, ShowQuote, ToggleBlock,
+    ApproveSender, FirstEmail, HalfPageDown, HalfPageUp, LastEmail, NextEmail, OpenOriginal,
+    PreviousEmail, ScrollDown, ScrollUp, ShowQuote, ToggleBlock,
 };
 use crate::layout::{Layout, log_position};
 use crate::lift::Lifts;
 use crate::mail;
 use crate::margin::{self, Side, Who};
+use crate::original;
 use crate::power::PowerProgress;
 use crate::rich::{self, Rich};
 use crate::root;
@@ -316,7 +317,15 @@ impl Texts {
             Some(body) => (body, true),
             None => (shown, false),
         };
-        let muted = signature(&body);
+        // Nothing in it shows as text (a picture, say): its original has it.
+        let (body, muted) = if body.has_text() || email.html.is_none() {
+            let muted = signature(&body);
+            (body, muted)
+        } else {
+            let note = Rich::plain("Nothing in this message shows as text: its original has it.");
+            let all = std::iter::once(0..note.text.len()).collect();
+            (note, all)
+        };
         self.body
             .update(cx, |field, cx| field.set_rich_text(&body, muted, cx));
         hidden
@@ -805,6 +814,16 @@ impl EmailView {
         }
     }
 
+    /// ⇧O: the current message's original, its HTML as it came, in a window of its own. Not for
+    /// a blocked sender's.
+    fn open_original(&mut self, _: &OpenOriginal, _: &mut Window, cx: &mut Context<Self>) {
+        if let Some(message) = self.messages.get(self.current)
+            && has_original(message)
+        {
+            original::open(&message.email, cx);
+        }
+    }
+
     /// q: the quote at the end of the current message, hidden until now.
     fn show_quote(&mut self, _: &ShowQuote, _: &mut Window, cx: &mut Context<Self>) {
         self.reveal_quote(self.current, cx);
@@ -1086,7 +1105,7 @@ impl EmailView {
             (false, 0) => {
                 "Nothing remote loads from their mail until you approve them.".to_string()
             }
-            (false, _) => format!("Blocked {what} until you approve them."),
+            (false, _) => format!("Its original loads no {what} until you approve them."),
             (true, 0) => "Nothing remote loads from their mail: they're blocked.".to_string(),
             (true, _) => format!("Blocked {what}: they're blocked."),
         };
@@ -1334,6 +1353,17 @@ impl EmailView {
         let quote = message
             .quote_hidden
             .then(|| render_quote_button(index, id, scale, theme, cx));
+        let original =
+            has_original(message).then(|| render_original_button(index, id, scale, theme, cx));
+        let footer = (quote.is_some() || original.is_some()).then(|| {
+            div()
+                .flex()
+                .items_center()
+                .justify_between()
+                .mt(z(14.))
+                .child(div().flex().children(quote))
+                .children(original)
+        });
         let attachments = self.render_attachments(index, scale, theme, cx);
         let countdown = self.render_countdown(index, scale, watch, theme, cx);
         let sheet_bounds = message.sheet_bounds.clone();
@@ -1377,7 +1407,7 @@ impl EmailView {
                 .size_full(),
             )
             .child(body)
-            .children(quote)
+            .children(footer)
             .children(attachments)
             .children(countdown)
             .children(folding.and_then(|folding| fold::corner(folding, FOLD, scale, theme)))
@@ -1611,45 +1641,76 @@ fn render_quote_button(
     theme: &Theme,
     cx: &mut Context<EmailView>,
 ) -> AnyElement {
+    footer_button(
+        ("quote", id as u64),
+        "Reveal quoted text",
+        "Q",
+        scale,
+        theme,
+    )
+    .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| this.reveal_quote(index, cx)))
+    // Where it is, for the e2e test to click.
+    .child(
+        canvas(
+            move |bounds, _, _| log_position(format!("quote of email {id}"), bounds.center()),
+            |_, _, _, _| {},
+        )
+        .absolute()
+        .top_0()
+        .left_0()
+        .size_full(),
+    )
+    .into_any_element()
+}
+
+/// Whether a message has an original to show (`original.rs`): an HTML part, and a sender who
+/// isn't blocked.
+fn has_original(message: &Message) -> bool {
+    message.email.html.is_some() && !message.sender.as_ref().is_some_and(|sender| sender.blocked)
+}
+
+/// Under the text, on the right: the button that opens the message's original, or `⇧O`.
+fn render_original_button(
+    index: usize,
+    id: i64,
+    scale: f32,
+    theme: &Theme,
+    cx: &mut Context<EmailView>,
+) -> AnyElement {
+    footer_button(("original", id as u64), "Original", "⇧O", scale, theme)
+        .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
+            if let Some(message) = this.messages.get(index) {
+                original::open(&message.email, cx);
+            }
+        }))
+        .into_any_element()
+}
+
+/// A quiet button under a message's text, with its key.
+fn footer_button(
+    id: (&'static str, u64),
+    label: &'static str,
+    key: &'static str,
+    scale: f32,
+    theme: &Theme,
+) -> gpui::Stateful<gpui::Div> {
     let z = move |value: f32| px(value * scale);
     div()
+        .id(id)
+        .relative()
         .flex()
-        .mt(z(14.))
-        .child(
-            div()
-                .id(("quote", id as u64))
-                .relative()
-                .flex()
-                .items_center()
-                .gap(z(8.))
-                .px(z(10.))
-                .py(z(4.))
-                .rounded(z(6.))
-                .bg(theme.hover)
-                .text_size(z(13.))
-                .text_color(theme.secondary_text)
-                .cursor_pointer()
-                .hover(|style| style.text_color(theme.text))
-                .on_click(
-                    cx.listener(move |this, _: &ClickEvent, _, cx| this.reveal_quote(index, cx)),
-                )
-                // Where it is, for the e2e test to click.
-                .child(
-                    canvas(
-                        move |bounds, _, _| {
-                            log_position(format!("quote of email {id}"), bounds.center())
-                        },
-                        |_, _, _, _| {},
-                    )
-                    .absolute()
-                    .top_0()
-                    .left_0()
-                    .size_full(),
-                )
-                .child("Reveal quoted text")
-                .child(ui::scaled_key_hint("Q", theme, scale)),
-        )
-        .into_any_element()
+        .items_center()
+        .gap(z(8.))
+        .px(z(10.))
+        .py(z(4.))
+        .rounded(z(6.))
+        .bg(theme.hover)
+        .text_size(z(13.))
+        .text_color(theme.secondary_text)
+        .cursor_pointer()
+        .hover(|style| style.text_color(theme.text))
+        .child(label)
+        .child(ui::scaled_key_hint(key, theme, scale))
 }
 
 fn render_body(message: &Message, scale: f32) -> AnyElement {
@@ -1802,6 +1863,7 @@ impl Render for EmailView {
             .on_action(cx.listener(Self::half_page_down))
             .on_action(cx.listener(Self::half_page_up))
             .on_action(cx.listener(Self::show_quote))
+            .on_action(cx.listener(Self::open_original))
             .on_action(cx.listener(Self::next_email))
             .on_action(cx.listener(Self::previous_email))
             .on_action(cx.listener(Self::first_email))

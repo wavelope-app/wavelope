@@ -726,6 +726,17 @@ click "${position%,*}" "${position#*,}"
 check "a click on the link opens it in the browser" \
   wait_for 3 log_since "opened link https://weeklybyte.news/"
 killall Safari 2>/dev/null
+log_mark
+key $KEY_O shift
+check "⇧O opens its original, its HTML as it came, in a window of its own" \
+  wait_for 3 log_since "opened the original of email $byte (remote content allowed)"
+check "there are two windows" wait_for 3 windows_are 2
+check "its page loads" wait_for 5 log_since "loaded the original of email $byte"
+sleep 0.5
+shot_front 10b-original
+key $KEY_W cmd
+check "⌘W closes it" wait_for 3 log_since "closed the original of email $byte"
+check "one window again" wait_for 3 windows_are 1
 key $KEY_ESCAPE
 check "Escape goes back to the list" wait_for 3 log_since "showed list"
 

@@ -100,6 +100,12 @@ What it's for:
   the messages before it are in the thread anyway. A box under the text, "Reveal quoted text",
   shows it, or `q`. A quote between the reply's own lines stays (muted, with its bar), and a
   forward is never hidden.
+- **The original, as it came.** A message's HTML, laid out as its sender made it, opens in a
+  window of its own (`⇧O`, or the Original button under its text), in a web view where nothing
+  runs (no JavaScript) and a click on a link opens it in the browser. Images and anything else
+  from the web load there only for an approved sender's mail (or your own), and its inline
+  images then come from its attachments; for anyone else, nothing calls home. A blocked sender's
+  mail has no original to open. A message with nothing in it that shows as text says so.
 - **Selectable text.** A message's subject, the band's address and the body select with the mouse
   (drag, double-click a word, triple-click a paragraph); `⌘C` copies the selection.
 - **Names and addresses.** A name and its address on one line have a faint dot between them,
@@ -261,6 +267,7 @@ apart from the field's own `⌘A`, `⌘C` and `⌘Z` (select all, copy, undo typ
 | `rich.rs` | rich text, what a message's sheet shows and what's written: paragraphs (text, headings, list items, a table's rows; quoted or not) and spans (bold, italic, struck through, monospaced, links, images); plain text and our subset of HTML out (no gpui: unit tested) |
 | `rich/from_text.rs` | a text part as rich text, tidied: `format=flowed` joined, `>` quotes, links written out by newsletters (`text ( URL )`, `<URL>`, `[URL]`) shown as their text, `**bold**`, leftover HTML codes decoded, invisible padding gone, Outlook's unquoted original made a quote |
 | `rich/from_html.rs` | an HTML part as rich text, parsed as a browser does (`scraper`): our subset kept, layout tables as blocks, a table's rows with two or more cells with text as columns, images as chips (not tracking pixels or decoration), anything hidden left out (by its `style` or the message's own style sheet), Outlook's original made a quote |
+| `original.rs` | a message's original in a window of its own: a web view (gpui's `NativeView`) with no JavaScript, links to the browser, remote content only when `Store::remote_content` allows it |
 | `address.rs`, `format.rs`, `attachments.rs` | addresses, dates/sizes/quoting, downloading attachments |
 | `text_field.rs`, `spelling.rs`, `input_source.rs`, `color.rs`, `window_state.rs` | from Self (`TextField::read_only` is new: a message's selectable text; rich text, drawn and clicked, instead of Self's Markdown) |
 | `spelling_walk.rs` | ⌘S through the misspelled words of a message being written, as Self's editor does it |

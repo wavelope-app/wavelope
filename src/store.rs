@@ -361,6 +361,14 @@ pub struct Sender {
     pub first_seen_at: Option<DateTime<Utc>>,
 }
 
+/// Whether a message's remote content (images, fonts and styles from the web, in its original:
+/// `original.rs`) may load: `Store::remote_content`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum RemoteContent {
+    Allowed,
+    Blocked,
+}
+
 /// Where a message is and whether it's been read: what an action changes and its undo puts back.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct EmailState {
@@ -832,6 +840,19 @@ impl Store {
     }
 
     // MARK: Senders
+
+    /// Whether `email`'s remote content may load: only for my own mail, or a sender who's
+    /// approved and not blocked. Anything else blocks it: a new sender, no sender at all, an
+    /// error reading it.
+    pub fn remote_content(&self, email: &Email) -> RemoteContent {
+        if email.is_outgoing() {
+            return RemoteContent::Allowed;
+        }
+        match self.sender(&email.from.email) {
+            Ok(Some(sender)) if sender.approved && !sender.blocked => RemoteContent::Allowed,
+            _ => RemoteContent::Blocked,
+        }
+    }
 
     pub fn sender(&self, address: &str) -> Result<Option<Sender>> {
         Ok(self
@@ -1398,6 +1419,44 @@ mod tests {
 
     fn at(minutes: i64) -> DateTime<Utc> {
         Utc.with_ymd_and_hms(2026, 1, 1, 9, 0, 0).unwrap() + Duration::minutes(minutes)
+    }
+
+    #[test]
+    fn remote_content_loads_only_for_my_own_mail_and_approved_senders() {
+        let store = Store::open_in_memory().unwrap();
+        crate::sample::seed_at(&store, Utc::now()).unwrap();
+        let from = |address: &str| {
+            let id: i64 = store
+                .connection
+                .query_row(
+                    "SELECT id FROM emails WHERE from_address = ?1 LIMIT 1",
+                    [address],
+                    |row| row.get(0),
+                )
+                .unwrap();
+            store.email(id).unwrap().unwrap()
+        };
+        let remote = |email: &Email| store.remote_content(email);
+        assert_eq!(
+            remote(&from("maria@acme-design.com")),
+            RemoteContent::Allowed
+        );
+        // A new sender, a blocked one.
+        assert_eq!(remote(&from("emma@talenthub.io")), RemoteContent::Blocked);
+        assert_eq!(
+            remote(&from("kevin@growthloop-mail.com")),
+            RemoteContent::Blocked
+        );
+        // No sender row at all: blocked too.
+        let mut stranger = from("emma@talenthub.io");
+        stranger.from = Address::new("", "nobody@example.org");
+        assert_eq!(remote(&stranger), RemoteContent::Blocked);
+        // Mine.
+        let sent = store.emails(Mailbox::Sent, 1).unwrap()[0].id;
+        assert_eq!(
+            remote(&store.email(sent).unwrap().unwrap()),
+            RemoteContent::Allowed
+        );
     }
 
     fn incoming<'a>(from: &str, subject: &'a str, body: &'a str, minutes: i64) -> Incoming<'a> {

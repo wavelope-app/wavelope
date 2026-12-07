@@ -74,6 +74,7 @@ const SECTIONS: &[Section] = &[
             (&["Space", "⇧Space"], "Scroll down, up"),
             (&["⌃D", "⌃U"], "Half a page down, up, gliding"),
             (&["q"], "Show the quote at the end of a reply"),
+            (&["⇧O"], "The original, as it came, in a window of its own"),
             (&["Esc", "⌘["], "Back to the list; stop powering through"),
         ],
     },
