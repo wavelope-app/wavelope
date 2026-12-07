@@ -100,13 +100,15 @@ in_top_right() {
   [[ -n "$date" && -n "$text" ]] && ((${date#*,} < ${text#*,} && ${date%,*} > ${text%,*} + 400)) ||
     { echo "    date at $date, text at $text"; return 1; }
 }
-# in_bottom_right <id>: the message's countdown (marking it read) was in its sheet's bottom
-# right corner: below the first line of its text, and far to the right of where that starts.
-in_bottom_right() {
+# in_bottom_left <id>: the message's countdown (marking it read) was in its sheet's bottom left
+# corner: below the first line of its text, and starting where that starts (its middle a little
+# to the right of it).
+in_bottom_left() {
   local countdown text
   countdown=$(at "countdown of email $1") text=$(at "text of email $1")
   [[ -n "$countdown" && -n "$text" ]] &&
-    ((${countdown#*,} > ${text#*,} && ${countdown%,*} > ${text%,*} + 400)) ||
+    ((${countdown#*,} > ${text#*,} && ${countdown%,*} > ${text%,*} &&
+      ${countdown%,*} < ${text%,*} + 150)) ||
     { echo "    countdown at $countdown, text at $text"; return 1; }
 }
 windows_are() { [[ "$("$helper" count "$app_pid")" == "$1" ]]; } # windows_are <count>
@@ -237,7 +239,7 @@ sleep 0.8
 shot 02-new-sender-marking
 check "after 3 seconds open, it's read" wait_for 5 log_has "email $recruiter seen after 3 s"
 check "in the database too" wait_for 2 equals "$(seen_of "$recruiter")" 1
-check "it counted down in its sheet's bottom right corner" in_bottom_right "$recruiter"
+check "it counted down in its sheet's bottom left corner" in_bottom_left "$recruiter"
 check "its folded corner unfolds" wait_for 3 log_has "unfolded the corner of email $recruiter"
 sleep 0.15
 shot 02-new-sender-unfolding
@@ -889,8 +891,8 @@ check "G on the last message goes to its end: on the page, it starts marking it 
 check "3 seconds later, it's read" wait_for 5 log_since "email $answer seen after 3 s"
 check "in the database too" wait_for 2 equals "$(seen_of "$answer")" 1
 countdown=$(at "countdown of email $answer")
-check "its countdown was low on the page, in its sheet's bottom right corner" \
-  bash -c "((${countdown#*,} > $((WH / 2)) && ${countdown#*,} < $WH && ${countdown%,*} > $((WW / 2))))"
+check "its countdown was low on the page, in its sheet's bottom left corner" \
+  bash -c "((${countdown#*,} > $((WH / 2)) && ${countdown#*,} < $WH && ${countdown%,*} < $((WW / 2))))"
 sleep 0.5
 shot 14d-thread-end-seen
 

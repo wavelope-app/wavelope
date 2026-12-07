@@ -24,8 +24,9 @@
 //!
 //! An unread message is marked read once it's been the current one for a few seconds
 //! (`MARK_READ_AFTER`), from when the bottom of its sheet is on the page (read to its end): in
-//! its bottom right corner, a ring fills up in green, "Marking as read", and then it's gone, the
-//! folded corner unfolding. Going elsewhere sooner leaves it unread.
+//! its bottom left corner, where the eye is at the end of the text, a ring fills up in green,
+//! "Marking as read", and then it's gone, the folded corner unfolding. Going elsewhere sooner
+//! leaves it unread.
 //!
 //! A reply is written at the bottom of the thread (`reply`), on a sheet under the others; while
 //! it has the keyboard, the buttons beside the sheet are its own (`compose::side_buttons`).
@@ -1141,8 +1142,8 @@ impl EmailView {
             .into_any_element()
     }
 
-    /// The current message being marked read, in its sheet's bottom right corner, under its
-    /// text (where the date is in its top right): a ring filling up, "Marking as read". It's
+    /// The current message being marked read, in its sheet's bottom left corner, under its text
+    /// (where the eye is when it gets to the end): a ring filling up, "Marking as read". It's
     /// counted down from when this corner is on the page, all of it (`watch`: the column is where
     /// it'll stay, not on its way somewhere or laid out hidden), and not under the power-through
     /// strip; until then it's there, unseen, to be measured. Read, it's gone (the folded corner
@@ -1176,7 +1177,7 @@ impl EmailView {
         Some(
             div()
                 .absolute()
-                .right(z(SHEET_PADDING))
+                .left(z(SHEET_PADDING))
                 .bottom(z((SHEET_PADDING - HEADER_LINE_HEIGHT) / 2.))
                 .h(z(HEADER_LINE_HEIGHT))
                 .flex()
@@ -1217,7 +1218,7 @@ impl EmailView {
     }
 
     /// A message's sheet: its header, text and attachments (and being marked read, the countdown in
-    /// its bottom right corner), `scale` times as big, all of it, and as high as `lift` (a message
+    /// its bottom left corner), `scale` times as big, all of it, and as high as `lift` (a message
     /// on its own is 1). In a thread, a click anywhere on it (its text too) makes it the current
     /// message.
     fn render_sheet(

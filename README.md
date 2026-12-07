@@ -25,9 +25,9 @@ What it's for:
   yellow glass along the bottom of the window says so, and how far through it all it is. At the
   end, it's back to the inbox.
 - **Read when you've read it.** A message is marked read once it's been read to its end: 3 seconds
-  after the bottom of its sheet is on the page. In its bottom right corner a green ring fills up,
-  "Marking as read"; then it's gone, and the folded corner unfolds. Going on sooner, or never
-  getting to the end of a long one, leaves it unread.
+  after the bottom of its sheet is on the page. In its bottom left corner, where the eye is at the
+  end of the text, a green ring fills up, "Marking as read"; then it's gone, and the folded corner
+  unfolds. Going on sooner, or never getting to the end of a long one, leaves it unread.
 - **Threads.** A reply goes into the thread of the message it answers. A message in a thread shows
   with the others, oldest first, every one in full on a sheet of its own, one under the other, close
   together. The thread's subject (its first message's) is a heading in the middle of the page above
@@ -248,7 +248,7 @@ script/vm/e2e     # the app end to end, with a screen recording, in a macOS VM (
 `script/e2e/run` launches `Waterway.app` on a throwaway database with the sample mail and drives it
 with real keyboard and mouse events: it moves through the inbox (from section to section, to the
 last and the first, the new senders' at the bottom of what's new), copies a new sender's address,
-sees a message marked read after 3 seconds (counting down in its sheet's bottom right corner, its
+sees a message marked read after 3 seconds (counting down in its sheet's bottom left corner, its
 folded corner unfolding), finds its date in its sheet's top right corner and switches it between
 "ago" and in full, selects a word of a message by double-clicking it and copies it, approves the
 sender and undoes it, moves the message to spam (the envelope flying to the Spam tab), goes from tab
