@@ -35,7 +35,7 @@ use crate::format;
 use crate::layout::{self, Layout};
 use crate::lift::Lifts;
 use crate::store::{EmailSummary, Mailbox, Store};
-use crate::theme::{self, Theme, theme};
+use crate::theme::{self, Theme, UI_SCALE, theme, ui_px};
 use crate::ui::{self, icon};
 
 actions!(
@@ -70,16 +70,16 @@ pub fn bind_keys(cx: &mut App) {
 pub const COLUMN_WIDTH: f32 = layout::SHEET_WIDTH;
 /// A heading over a section: bigger than the subjects under it, room above it, and in line
 /// with the text on the sheets.
-const HEADING_SIZE: f32 = 26.;
+const HEADING_SIZE: f32 = 26. * UI_SCALE;
 const HEADING_GAP: f32 = 26.;
 const HEADING_BOTTOM: f32 = 12.;
 /// Between a heading and what's beside it.
 const HEADING_BESIDE_GAP: f32 = 20.;
-/// A message's subject and the start of its text.
-const SUBJECT_SIZE: f32 = 19.;
-const SUBJECT_LINE_HEIGHT: f32 = 27.;
-const PREVIEW_SIZE: f32 = 17.;
-const PREVIEW_LINE_HEIGHT: f32 = 25.;
+/// A message's subject and the start of its text, in the interface's scale.
+const SUBJECT_SIZE: f32 = 19. * UI_SCALE;
+const SUBJECT_LINE_HEIGHT: f32 = 27. * UI_SCALE;
+const PREVIEW_SIZE: f32 = 17. * UI_SCALE;
+const PREVIEW_LINE_HEIGHT: f32 = 25. * UI_SCALE;
 const LINE_GAP: f32 = 2.;
 /// A message's sheet, as wide as the column: the room inside it, around the text, and between
 /// one sheet and the next.
@@ -601,7 +601,7 @@ impl MailList {
             )
             .child(
                 render_who(email, theme, scale)
-                    .text_size(z(15.))
+                    .text_size(z(15. * UI_SCALE))
                     .line_height(z(SUBJECT_LINE_HEIGHT))
                     .text_color(preview_color),
             )
@@ -633,7 +633,7 @@ impl MailList {
                         .flex()
                         .items_center()
                         .gap(z(2.))
-                        .text_size(z(12.))
+                        .text_size(z(12. * UI_SCALE))
                         .text_color(preview_color)
                         .child(icon("icons/paperclip.svg", 13. * scale, theme.icon))
                         .when(email.attachments > 1, |this| {
@@ -770,8 +770,8 @@ fn thread_stack(count: usize, color: gpui::Hsla, scale: f32, cx: &App) -> AnyEle
     let offset = 3.;
     let card = || {
         div()
-            .min_w(z(20.))
-            .h(z(17.))
+            .min_w(z(20. * UI_SCALE))
+            .h(z(17. * UI_SCALE))
             .px(z(5.))
             .rounded(z(5.))
             .border_1()
@@ -799,8 +799,8 @@ fn thread_stack(count: usize, color: gpui::Hsla, scale: f32, cx: &App) -> AnyEle
                 .flex()
                 .items_center()
                 .justify_center()
-                .text_size(z(11.))
-                .line_height(z(15.))
+                .text_size(z(11. * UI_SCALE))
+                .line_height(z(15. * UI_SCALE))
                 .font_weight(gpui::FontWeight::SEMIBOLD)
                 .text_color(color)
                 .child(count.to_string()),
@@ -819,15 +819,15 @@ fn render_empty(headline: SharedString, detail: SharedString, cx: &App) -> AnyEl
         .gap(px(6.))
         .child(
             div()
-                .text_size(px(22.))
-                .line_height(px(30.))
+                .text_size(ui_px(22.))
+                .line_height(ui_px(30.))
                 .font_weight(gpui::FontWeight::SEMIBOLD)
                 .text_color(theme.text)
                 .child(headline),
         )
         .child(
             div()
-                .text_size(px(14.))
+                .text_size(ui_px(14.))
                 .text_color(theme.secondary_text)
                 .child(detail),
         )
@@ -854,7 +854,7 @@ fn render_heading(
         .child(
             div()
                 .text_size(px(HEADING_SIZE))
-                .line_height(px(34.))
+                .line_height(ui_px(34.))
                 .font_weight(gpui::FontWeight::BOLD)
                 .text_color(theme.heading)
                 .child(title),
@@ -869,7 +869,7 @@ fn render_more(cx: &App) -> AnyElement {
         .py(px(16.))
         .flex()
         .justify_center()
-        .text_size(px(13.))
+        .text_size(ui_px(13.))
         .text_color(theme.placeholder)
         .child("Loading more…")
         .into_any_element()

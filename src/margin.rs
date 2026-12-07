@@ -8,13 +8,13 @@
 use gpui::{AnyElement, Div, FontWeight, SharedString, div, prelude::*, px};
 
 use crate::layout::{Layout, MARGIN_COMPACT_GAP, MARGIN_COMPACT_WIDTH, MARGIN_GAP};
-use crate::theme::Theme;
+use crate::theme::{Theme, UI_SCALE, ui_px};
 use crate::ui::{self, icon};
 
 /// The picture beside a sheet, across.
 const PICTURE: f32 = 44.;
 /// The line above a sheet, without room in the margin: its height, and the room under it.
-const LINE_HEIGHT: f32 = 24.;
+const LINE_HEIGHT: f32 = 24. * UI_SCALE;
 const LINE_GAP: f32 = 8.;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -76,13 +76,13 @@ pub fn beside(
         } else {
             theme.heading
         })
-        .text_size(px(16.))
+        .text_size(ui_px(16.))
         .child(who.name);
     let when = div().text_color(theme.secondary_text).child(who.when);
     let warning = who.warning.map(|warning| {
         div()
-            .text_size(px(13.))
-            .line_height(px(18.))
+            .text_size(ui_px(13.))
+            .line_height(ui_px(18.))
             .text_color(theme.danger)
             .child(warning)
     });
@@ -104,8 +104,12 @@ pub fn beside(
             .when(mine, |this| this.items_start())
             .when(!mine, |this| this.items_end().text_right())
             .child(picture(PICTURE, theme).mb(px(10.)))
-            .child(name.line_height(px(21.)))
-            .child(when.mt(px(2.)).text_size(px(14.)).line_height(px(20.)))
+            .child(name.line_height(ui_px(21.)))
+            .child(
+                when.mt(px(2.))
+                    .text_size(ui_px(14.))
+                    .line_height(ui_px(20.)),
+            )
             .when(!who.badges.is_empty(), |this| {
                 this.child(
                     div()
@@ -136,7 +140,7 @@ pub fn beside(
             .line_height(px(LINE_HEIGHT))
             .child(name.min_w_0().truncate())
             .child(ui::name_dot(theme))
-            .child(when.flex_none().text_size(px(14.)))
+            .child(when.flex_none().text_size(ui_px(14.)))
             .children(who.badges);
         place
             .child(line)

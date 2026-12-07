@@ -207,6 +207,7 @@ fn main() {
                         ..Default::default()
                     },
                     |window, cx| {
+                        theme::scale_window(window);
                         window.on_window_should_close(cx, |_, cx| {
                             cx.quit();
                             true

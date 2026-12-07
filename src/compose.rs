@@ -45,7 +45,7 @@ use crate::spelling::{self, Language};
 use crate::spelling_walk::{Direction, SpellingWalk};
 use crate::store::{Draft, Email, EmailState, Mailbox, Store};
 use crate::text_field::{self, TextField, TextFieldEvent};
-use crate::theme::{self, Theme, theme};
+use crate::theme::{self, Theme, theme, ui_px};
 use crate::ui::{self, ButtonKind};
 
 actions!(
@@ -850,8 +850,8 @@ impl ComposeView {
             .child(
                 div()
                     .flex_none()
-                    .w(px(64.))
-                    .text_size(px(14.))
+                    .w(ui_px(64.))
+                    .text_size(ui_px(14.))
                     .text_color(theme.secondary_text)
                     .child(label),
             )
@@ -859,8 +859,8 @@ impl ComposeView {
                 div()
                     .flex_1()
                     .min_w_0()
-                    .text_size(px(16.))
-                    .line_height(px(23.))
+                    .text_size(ui_px(16.))
+                    .line_height(ui_px(23.))
                     .child(self.field(field).clone()),
             )
             .into_any_element()
@@ -905,7 +905,7 @@ impl ComposeView {
             .children(self.error.clone().map(|error| {
                 div()
                     .pt(px(6.))
-                    .text_size(px(13.))
+                    .text_size(ui_px(13.))
                     .text_color(theme.danger)
                     .child(error)
             }))

@@ -3,8 +3,9 @@
 use std::borrow::Cow;
 
 use gpui::{
-    App, AssetSource, Background, BoxShadow, ColorSpace, Div, Global, Hsla, SharedString, Styled,
-    Window, WindowAppearance, div, linear_color_stop, linear_gradient, point, prelude::*, px,
+    App, AssetSource, Background, BoxShadow, ColorSpace, Div, Global, Hsla, Pixels, SharedString,
+    Styled, Window, WindowAppearance, div, linear_color_stop, linear_gradient, point, prelude::*,
+    px,
 };
 
 use crate::color::oklch;
@@ -15,6 +16,24 @@ pub const SANS: &str = crate::fonts::FAMILY;
 /// For e-mail addresses, wherever they show (and code in a message being written): the
 /// system's monospaced font, SF Mono.
 pub const MONO: &str = ".AppleSystemUIFontMonospaced";
+
+/// How big the interface is against the sizes the code gives it: everything but a message's
+/// text, which has a size of its own (`email_view::BODY_SIZE`). Its type, its line heights and
+/// what holds a line (a button, a tab's pill, a keycap) grow with it; the room around them
+/// stays. 105%, picked with the font in `references/message-fonts.html`.
+pub const UI_SCALE: f32 = 1.05;
+
+/// `size` in the interface (`UI_SCALE`), in pixels: a text size, a line height, the height of
+/// what holds a line.
+pub fn ui_px(size: f32) -> Pixels {
+    px(size * UI_SCALE)
+}
+
+/// A window's rem, the text size where nothing sets one (gpui's is 16 px), in the interface's
+/// scale. Set as the window opens.
+pub fn scale_window(window: &mut Window) {
+    window.set_rem_size(ui_px(16.));
+}
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ThemeMode {
@@ -441,8 +460,8 @@ pub fn menu_panel(cx: &App) -> Div {
         .border_color(theme.border)
         .shadow_lg()
         .font_family(SANS)
-        .text_size(px(14.))
-        .line_height(px(20.))
+        .text_size(ui_px(14.))
+        .line_height(ui_px(20.))
         .text_color(theme.text)
 }
 

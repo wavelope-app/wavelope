@@ -11,7 +11,7 @@ use gpui::{
 };
 
 use crate::address;
-use crate::theme::{self, Theme};
+use crate::theme::{self, Theme, UI_SCALE, ui_px};
 
 pub const TOOLBAR_HEIGHT: f32 = 56.;
 /// Room on the left for the traffic lights.
@@ -21,8 +21,9 @@ pub const PAGE_INSET: f32 = 8.;
 pub const PAGE_RADIUS: f32 = 14.;
 /// The room between the top of the page (where the frame ends) and what's on it.
 pub const PAGE_TOP: f32 = 40.;
-/// The ⋮ menu's labels and separators; its rows are 30 px high, as every menu item is.
-pub const MENU_LABEL_HEIGHT: f32 = 24.;
+/// The ⋮ menu's labels and separators; its rows are 30 px high (in the interface's scale, as
+/// the labels are), as every menu item is.
+pub const MENU_LABEL_HEIGHT: f32 = 24. * UI_SCALE;
 pub const MENU_SEPARATOR_HEIGHT: f32 = 9.;
 
 /// A window's toolbar is its title bar: dragging it moves the window, a double-click zooms it.
@@ -140,8 +141,8 @@ pub fn menu_label(label: &'static str, theme: &Theme) -> impl IntoElement {
         .items_end()
         .px(px(8.))
         .pb(px(3.))
-        .text_size(px(12.))
-        .line_height(px(16.))
+        .text_size(ui_px(12.))
+        .line_height(ui_px(16.))
         .font_weight(gpui::FontWeight::SEMIBOLD)
         .text_color(theme.secondary_text)
         .child(label)
@@ -236,8 +237,8 @@ pub fn scaled_badge(
         .bg(background)
         .text_color(color)
         .font_family(theme::SANS)
-        .text_size(z(11.))
-        .line_height(z(16.))
+        .text_size(z(11. * UI_SCALE))
+        .line_height(z(16. * UI_SCALE))
         .font_weight(gpui::FontWeight::SEMIBOLD)
         .child(label.into())
 }
@@ -370,7 +371,7 @@ pub fn action_button(
     div()
         .id(gpui::ElementId::Name(id.into()))
         .flex_none()
-        .h(px(30.))
+        .h(ui_px(30.))
         .flex()
         .items_center()
         .gap(px(6.))
@@ -381,7 +382,7 @@ pub fn action_button(
         .bg(theme.surface)
         .cursor_pointer()
         .hover(move |style| style.bg(hover))
-        .text_size(px(13.))
+        .text_size(ui_px(13.))
         .text_color(theme.text)
         .child(icon(path, 15., theme.icon))
         .child(label.into())
@@ -405,7 +406,7 @@ pub fn side_button(
             .w_full()
             .gap(px(10.))
             .px(px(5.))
-            .text_size(px(15.))
+            .text_size(ui_px(15.))
             .child(div().flex_1().min_w_0().truncate().child(label))
     } else {
         button.w(px(38.)).justify_center()
@@ -425,7 +426,7 @@ pub fn inline_side_button(
         .gap(px(10.))
         .pl(px(5.))
         .pr(px(12.))
-        .text_size(px(15.))
+        .text_size(ui_px(15.))
         .font_weight(gpui::FontWeight::NORMAL)
         .child(label)
 }
@@ -435,7 +436,7 @@ fn keyed_button(id: &'static str, key: &'static str, theme: &Theme) -> Stateful<
     let hover = theme.hover;
     div()
         .id(id)
-        .h(px(34.))
+        .h(ui_px(34.))
         .flex()
         .items_center()
         .rounded(px(8.))
@@ -455,7 +456,7 @@ fn keyed_button(id: &'static str, key: &'static str, theme: &Theme) -> Stateful<
 }
 
 /// The column the keys of the buttons beside a sheet are in.
-const SIDE_KEY_WIDTH: f32 = 34.;
+const SIDE_KEY_WIDTH: f32 = 34. * UI_SCALE;
 
 /// A side button's key: a keycap a little bigger than `key_hint`'s, leading the button. A key of
 /// three symbols (⇧⌘⌫) is in smaller type, to fit the column of keys.
@@ -467,8 +468,8 @@ fn keycap(key: &'static str, background: Hsla, border: Hsla, color: Hsla) -> Div
     let long = key.chars().filter(|c| !c.is_ascii()).count() > 2;
     div()
         .flex_none()
-        .min_w(px(22.))
-        .h(px(22.))
+        .min_w(ui_px(22.))
+        .h(ui_px(22.))
         .px(px(if long { 3. } else { 5. }))
         .flex()
         .items_center()
@@ -477,7 +478,7 @@ fn keycap(key: &'static str, background: Hsla, border: Hsla, color: Hsla) -> Div
         .border_1()
         .border_color(border)
         .bg(background)
-        .text_size(px(if long { 9.5 } else { 12. }))
+        .text_size(ui_px(if long { 9.5 } else { 12. }))
         .font_weight(gpui::FontWeight::SEMIBOLD)
         .text_color(color)
         .child(key)
@@ -525,7 +526,7 @@ pub fn key_button(
     div()
         .id(id.into())
         .flex_none()
-        .h(px(34.))
+        .h(ui_px(34.))
         .flex()
         .items_center()
         .gap(px(8.))
@@ -536,8 +537,8 @@ pub fn key_button(
         .border_color(border)
         .bg(background)
         .cursor_pointer()
-        .text_size(px(15.))
-        .line_height(px(20.))
+        .text_size(ui_px(15.))
+        .line_height(ui_px(20.))
         .font_weight(gpui::FontWeight::MEDIUM)
         .text_color(color)
         .hover(move |style| style.bg(hover))
@@ -563,8 +564,8 @@ pub fn scaled_key_hint(key: &'static str, theme: &Theme, scale: f32) -> AnyEleme
         .rounded(z(4.))
         .border_1()
         .border_color(theme.border)
-        .text_size(z(11.))
-        .line_height(z(15.))
+        .text_size(z(11. * UI_SCALE))
+        .line_height(z(15. * UI_SCALE))
         .text_color(theme.secondary_text)
         .child(key)
         .into_any_element()
@@ -586,8 +587,8 @@ pub fn tooltip_body(label: SharedString, key: Option<&'static str>, cx: &App) ->
             .bg(theme.text)
             .text_color(theme.background)
             .font_family(theme::SANS)
-            .text_size(px(12.))
-            .line_height(px(16.))
+            .text_size(ui_px(12.))
+            .line_height(ui_px(16.))
             .shadow_md()
             .child(label)
             .children(key.map(|key| div().opacity(0.7).child(key))),

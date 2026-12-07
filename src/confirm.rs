@@ -10,7 +10,7 @@ use gpui::{
 };
 
 use crate::address::Address;
-use crate::theme::{self, theme};
+use crate::theme::{self, theme, ui_px};
 use crate::ui;
 
 actions!(confirm, [Yes, No]);
@@ -123,12 +123,12 @@ impl Render for Question {
                     })
                     .child(
                         div()
-                            .text_size(px(24.))
-                            .line_height(px(32.))
+                            .text_size(ui_px(24.))
+                            .line_height(ui_px(32.))
                             .font_weight(gpui::FontWeight::BOLD)
                             .child(self.title.clone()),
                     )
-                    .child(div().text_size(px(16.)).line_height(px(24.)).child(
+                    .child(div().text_size(ui_px(16.)).line_height(ui_px(24.)).child(
                         ui::text_with_addresses(
                             self.detail.clone(),
                             theme.secondary_text,

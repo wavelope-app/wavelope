@@ -8,7 +8,7 @@ use super::{Root, ToolbarMenu};
 use crate::debug_log;
 use crate::keys::*;
 use crate::store::Mailbox;
-use crate::theme::{self, Theme, ThemeMode};
+use crate::theme::{self, Theme, ThemeMode, ui_px};
 use crate::ui::{self, icon};
 
 /// The ⋮ menu's width. The e2e script clicks its items.
@@ -210,14 +210,14 @@ impl Root {
                             .when(count > 0, |this| {
                                 this.child(
                                     div()
-                                        .min_w(px(18.))
-                                        .h(px(18.))
+                                        .min_w(ui_px(18.))
+                                        .h(ui_px(18.))
                                         .px(px(5.))
                                         .rounded_full()
                                         .flex()
                                         .items_center()
                                         .justify_center()
-                                        .text_size(px(11.))
+                                        .text_size(ui_px(11.))
                                         .font_weight(gpui::FontWeight::BOLD)
                                         .bg(theme.accent)
                                         .text_color(theme.accent_text)

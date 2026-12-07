@@ -13,7 +13,7 @@ use crate::layout::Layout;
 use crate::spelling::Language;
 use crate::store::Store;
 use crate::text_field::{self, TextField, TextFieldEvent};
-use crate::theme::{self, Theme, theme};
+use crate::theme::{self, Theme, theme, ui_px};
 use crate::ui::{self, icon};
 
 pub struct SettingsPage {
@@ -201,13 +201,13 @@ impl SettingsPage {
                         // An address or a domain, as typed in the field.
                         .child(
                             div()
-                                .text_size(px(14.))
+                                .text_size(ui_px(14.))
                                 .font_family(theme::MONO)
                                 .child(pattern.clone()),
                         )
                         .child(
                             div()
-                                .text_size(px(12.))
+                                .text_size(ui_px(12.))
                                 .text_color(theme.secondary_text)
                                 .child(languages::describe(&pattern)),
                         ),
@@ -256,8 +256,8 @@ impl SettingsPage {
                         div()
                             .flex_1()
                             .min_w_0()
-                            .text_size(px(14.))
-                            .line_height(px(20.))
+                            .text_size(ui_px(14.))
+                            .line_height(ui_px(20.))
                             .child(self.new_pattern.clone()),
                     )
                     .child(
@@ -294,7 +294,7 @@ fn language_button(id: String, language: Language, theme: &Theme) -> gpui::State
         .border_color(theme.border)
         .cursor_pointer()
         .hover(|style| style.bg(theme.hover))
-        .text_size(px(13.))
+        .text_size(ui_px(13.))
         .child(language.label())
         .child(icon("icons/chevron-down.svg", 12., theme.icon))
 }
@@ -308,14 +308,14 @@ fn section(title: &'static str, detail: &'static str, theme: &Theme) -> gpui::Di
         .gap(px(3.))
         .child(
             div()
-                .text_size(px(15.))
+                .text_size(ui_px(15.))
                 .font_weight(gpui::FontWeight::SEMIBOLD)
                 .text_color(theme.heading)
                 .child(title),
         )
         .child(
             div()
-                .text_size(px(13.))
+                .text_size(ui_px(13.))
                 .text_color(theme.secondary_text)
                 .child(detail),
         )
@@ -329,7 +329,7 @@ fn field_box(label: impl Into<SharedString>, field: AnyElement, theme: &Theme) -
         .gap(px(5.))
         .child(
             div()
-                .text_size(px(12.))
+                .text_size(ui_px(12.))
                 .font_weight(gpui::FontWeight::MEDIUM)
                 .text_color(theme.secondary_text)
                 .child(label.into()),
@@ -342,8 +342,8 @@ fn field_box(label: impl Into<SharedString>, field: AnyElement, theme: &Theme) -
                 .border_1()
                 .border_color(theme.border)
                 .bg(theme.surface)
-                .text_size(px(14.))
-                .line_height(px(21.))
+                .text_size(ui_px(14.))
+                .line_height(ui_px(21.))
                 .child(field),
         )
         .into_any_element()
@@ -383,7 +383,7 @@ impl Render for SettingsPage {
                         .child(
                             div()
                                 .mt(px(24.))
-                                .text_size(px(26.))
+                                .text_size(ui_px(26.))
                                 .font_weight(gpui::FontWeight::BOLD)
                                 .child("Settings"),
                         )
@@ -421,7 +421,7 @@ impl Render for SettingsPage {
                         .children(self.error.clone().map(|error| {
                             div()
                                 .mt(px(8.))
-                                .text_size(px(13.))
+                                .text_size(ui_px(13.))
                                 .child(ui::text_with_addresses(
                                     error,
                                     theme.danger,

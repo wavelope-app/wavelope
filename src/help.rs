@@ -2,7 +2,7 @@
 
 use gpui::{App, Pixels, div, prelude::*, px};
 
-use crate::theme::{self, theme};
+use crate::theme::{self, theme, ui_px};
 
 struct Section {
     title: &'static str,
@@ -127,7 +127,7 @@ pub fn panel(max_height: Pixels, cx: &App) -> impl IntoElement {
         .child(
             div()
                 .pb(px(6.))
-                .text_size(px(12.))
+                .text_size(ui_px(12.))
                 .text_color(theme.secondary_text)
                 .child("Letters work outside text fields; in a text field, add ⌘."),
         )
@@ -137,7 +137,7 @@ pub fn panel(max_height: Pixels, cx: &App) -> impl IntoElement {
                 .child(
                     div()
                         .pb(px(4.))
-                        .text_size(px(12.))
+                        .text_size(ui_px(12.))
                         .font_weight(gpui::FontWeight::SEMIBOLD)
                         .text_color(theme.secondary_text)
                         .child(section.title),
@@ -155,11 +155,11 @@ pub fn panel(max_height: Pixels, cx: &App) -> impl IntoElement {
                                     .rounded(px(4.))
                                     .border_1()
                                     .border_color(theme.border)
-                                    .text_size(px(12.))
+                                    .text_size(ui_px(12.))
                                     .child(*key)
                             }),
                         ))
-                        .child(div().flex_1().min_w_0().text_size(px(13.)).child(*label))
+                        .child(div().flex_1().min_w_0().text_size(ui_px(13.)).child(*label))
                 }))
         }))
 }

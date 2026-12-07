@@ -18,7 +18,7 @@ use crate::mail::{self, MailAction, MailEvent};
 use crate::root;
 use crate::store::Store;
 use crate::text_field;
-use crate::theme::{self, theme};
+use crate::theme::{self, theme, ui_px};
 use crate::ui;
 
 /// A message's window: as wide as the widest sheet and a little room, with the buttons beside
@@ -42,7 +42,10 @@ pub fn open(id: i64, cx: &mut App) {
             app_owns_titlebar_drag: true,
             ..Default::default()
         },
-        |window, cx| cx.new(|cx| EmailWindow::new(id, window, cx)),
+        |window, cx| {
+            theme::scale_window(window);
+            cx.new(|cx| EmailWindow::new(id, window, cx))
+        },
     );
     match result {
         Ok(_) => debug_log(format_args!("opened email {id} in a new window")),
@@ -226,7 +229,7 @@ impl Render for EmailWindow {
                     .items_center()
                     .justify_center()
                     .px(px(ui::TRAFFIC_LIGHTS_WIDTH))
-                    .text_size(px(14.))
+                    .text_size(ui_px(14.))
                     .font_weight(gpui::FontWeight::SEMIBOLD)
                     .text_color(theme.toolbar_text)
                     .map(|toolbar| self.title_bar.on(toolbar))

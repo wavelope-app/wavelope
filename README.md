@@ -290,7 +290,7 @@ apart from the field's own `⌘A`, `⌘C` and `⌘Z` (select all, copy, undo typ
 | `address.rs`, `format.rs`, `attachments.rs` | addresses, dates/sizes/quoting, downloading attachments |
 | `text_field.rs`, `spelling.rs`, `input_source.rs`, `color.rs`, `window_state.rs` | from Self (`TextField::read_only` is new: a message's selectable text; rich text, drawn and clicked, and written (`TextField::rich`), instead of Self's Markdown) |
 | `spelling_walk.rs` | ⌘S through the misspelled words of a message being written, as Self's editor does it |
-| `theme.rs`, `ui.rs`, `fonts.rs` | colors (OKLCH in Display P3) and the frame's gradient, shared UI pieces (the toolbar as title bar, `TitleBar`), the bundled Atkinson Hyperlegible Next (OFL, `assets/fonts/`) |
+| `theme.rs`, `ui.rs`, `fonts.rs` | colors (OKLCH in Display P3) and the frame's gradient, shared UI pieces (the toolbar as title bar, `TitleBar`), the bundled Atkinson Hyperlegible Next (OFL, `assets/fonts/`), the interface's scale (`UI_SCALE`, `ui_px`) |
 
 ## Storage
 

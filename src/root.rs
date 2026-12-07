@@ -45,7 +45,7 @@ use crate::settings_page::SettingsPage;
 use crate::store::{EmailState, Mailbox, Store};
 use crate::tab_pill::{self, Slide};
 use crate::text_field::{self, TextField, TextFieldEvent};
-use crate::theme::{self, Theme, ThemeMode, theme};
+use crate::theme::{self, Theme, ThemeMode, theme, ui_px};
 use crate::ui::{self, icon};
 
 mod more_menu;
@@ -1191,7 +1191,7 @@ impl Root {
             .justify_center()
             .px(px(ui::TRAFFIC_LIGHTS_WIDTH + 110.))
             .font_family(theme::SANS)
-            .text_size(px(14.))
+            .text_size(ui_px(14.))
             .text_color(theme.toolbar_text)
             .map(|toolbar| self.title_bar.on(toolbar))
             .children(leading.map(|button| {
@@ -1341,26 +1341,26 @@ impl Root {
         let s = scale.map_or(1., |(scale, _)| scale);
         let pill = ui::nav_button(format!("tab-{}", mailbox.code()))
             .flex_none()
-            .h(px(30. * s))
+            .h(ui_px(30. * s))
             .px(px(12. * s))
             .gap(px(6. * s))
             .rounded_full()
             .when(own_pill, |this| this.bg(theme.tab_pill))
             .text_color(text)
-            .text_size(px(14. * s))
+            .text_size(ui_px(14. * s))
             .font_weight(gpui::FontWeight::MEDIUM)
             .child(mailbox.name())
             .when(count > 0, |this| {
                 this.child(
                     div()
-                        .min_w(px(18. * s))
-                        .h(px(18. * s))
+                        .min_w(ui_px(18. * s))
+                        .h(ui_px(18. * s))
                         .px(px(5. * s))
                         .rounded_full()
                         .flex()
                         .items_center()
                         .justify_center()
-                        .text_size(px(11. * s))
+                        .text_size(ui_px(11. * s))
                         .font_weight(gpui::FontWeight::BOLD)
                         .bg(on_pill(theme.toolbar_text, theme.tab_pill_text))
                         .text_color(on_pill(theme.toolbar, theme.tab_pill))
@@ -1422,8 +1422,8 @@ impl Root {
                 div()
                     .flex_1()
                     .min_w_0()
-                    .text_size(px(15.))
-                    .line_height(px(20.))
+                    .text_size(ui_px(15.))
+                    .line_height(ui_px(20.))
                     .text_color(theme.toolbar_text)
                     .child(self.search.clone()),
             )
@@ -1484,7 +1484,7 @@ impl Root {
                 .items_center()
                 .justify_center()
                 .gap(px(10.))
-                .text_size(px(15.))
+                .text_size(ui_px(15.))
                 .text_color(theme.power_strip_text)
                 .child(icon("icons/zap.svg", 17., theme.power_strip_icon))
                 .child(

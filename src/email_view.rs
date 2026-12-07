@@ -73,16 +73,17 @@ use crate::rich::{self, Rich};
 use crate::root;
 use crate::store::{Attachment, Email, EmailSummary, Mailbox, Sender, Store};
 use crate::text_field::{TextField, TextFieldEvent};
-use crate::theme::{self, Theme, theme};
+use crate::theme::{self, Theme, UI_SCALE, theme, ui_px};
 use crate::ui::{self, ButtonKind, icon};
 
 /// The space above the subject.
 pub const TOP: f32 = ui::PAGE_TOP;
 /// The room under the last sheet.
 const BOTTOM_ROOM: f32 = 120.;
-/// The subject, a heading above the sheets: its size, its line, and the room under it.
-const HEADING_SIZE: f32 = 30.;
-const HEADING_LINE_HEIGHT: f32 = 38.;
+/// The subject, a heading above the sheets: its size and its line (in the interface's scale),
+/// and the room under it.
+const HEADING_SIZE: f32 = 30. * UI_SCALE;
+const HEADING_LINE_HEIGHT: f32 = 38. * UI_SCALE;
 const HEADING_GAP: f32 = 24.;
 /// How often "3 minutes ago" is brought up to date.
 const DATE_REFRESH: Duration = Duration::from_secs(30);
@@ -94,8 +95,8 @@ const RING_STROKE: f32 = 2.;
 /// Inside a sheet, around what's on it, and above its first line.
 pub const SHEET_PADDING: f32 = 44.;
 const SHEET_PADDING_TOP: f32 = 34.;
-/// The countdown's line, in the sheet's bottom left corner.
-const HEADER_LINE_HEIGHT: f32 = 24.;
+/// The countdown's line, in the sheet's bottom left corner (in the interface's scale).
+const HEADER_LINE_HEIGHT: f32 = 24. * UI_SCALE;
 /// Who wrote it, beside the sheet: how far down from its top.
 const MARGIN_TOP: f32 = 30.;
 /// Under the band about a sender who isn't approved, before the first sheet.
@@ -109,9 +110,10 @@ const GAP: f32 = 16.;
 const SETTLE_FRAMES: u8 = 4;
 /// In a thread, the messages but the current one are this much smaller.
 const SMALLER: f32 = 0.98;
-/// The text of a message.
-pub const BODY_SIZE: f32 = 18.;
-pub const BODY_LINE_HEIGHT: f32 = 28.;
+/// The text of a message (and of one being written): its own size, not the interface's
+/// (`theme::UI_SCALE`). 20/31, picked with the font in `references/message-fonts.html`.
+pub const BODY_SIZE: f32 = 20.;
+pub const BODY_LINE_HEIGHT: f32 = 31.;
 
 /// Dates above messages in full ("Saturday, 5 December 2026 at 07:36") rather than how long ago.
 /// A click on one switches, in every window, and it's remembered.
@@ -1126,8 +1128,8 @@ impl EmailView {
         };
         let reply_to = reply_to_line(email).map(|line| {
             div()
-                .text_size(px(13.))
-                .line_height(px(18.))
+                .text_size(ui_px(13.))
+                .line_height(ui_px(18.))
                 .child(ui::text_with_addresses(
                     line,
                     theme.danger,
@@ -1195,8 +1197,8 @@ impl EmailView {
                                 .flex_wrap()
                                 .items_center()
                                 .gap_x(px(7.))
-                                .text_size(px(16.))
-                                .line_height(px(22.))
+                                .text_size(ui_px(16.))
+                                .line_height(ui_px(22.))
                                 .child(
                                     div()
                                         .flex_none()
@@ -1208,14 +1210,14 @@ impl EmailView {
                                 .child(
                                     div()
                                         .min_w_0()
-                                        .text_size(px(15.))
+                                        .text_size(ui_px(15.))
                                         .child(message.texts.address.clone()),
                                 ),
                         )
                         .child(
                             div()
-                                .text_size(px(14.))
-                                .line_height(px(20.))
+                                .text_size(ui_px(14.))
+                                .line_height(ui_px(20.))
                                 .text_color(theme.secondary_text)
                                 .child(note),
                         )
@@ -1309,7 +1311,7 @@ impl EmailView {
                 .flex()
                 .items_center()
                 .gap(z(6.))
-                .text_size(z(13.))
+                .text_size(z(13. * UI_SCALE))
                 .line_height(z(HEADER_LINE_HEIGHT))
                 .font_weight(gpui::FontWeight::MEDIUM)
                 .text_color(color)
@@ -1592,14 +1594,14 @@ impl EmailView {
                         .flex_col()
                         .child(
                             div()
-                                .text_size(z(14.))
+                                .text_size(z(14. * UI_SCALE))
                                 .font_weight(gpui::FontWeight::MEDIUM)
                                 .truncate()
                                 .child(attachment.name.clone()),
                         )
                         .child(
                             div()
-                                .text_size(z(12.))
+                                .text_size(z(12. * UI_SCALE))
                                 .text_color(theme.secondary_text)
                                 .child(format!("{} · {state}", format::size(attachment.size))),
                         ),
@@ -1607,7 +1609,7 @@ impl EmailView {
                 .child(
                     div()
                         .flex_none()
-                        .text_size(z(13.))
+                        .text_size(z(13. * UI_SCALE))
                         .text_color(theme.accent)
                         .child(if downloaded {
                             "Open"
@@ -1627,7 +1629,7 @@ impl EmailView {
                         .flex()
                         .items_center()
                         .gap(z(6.))
-                        .text_size(z(13.))
+                        .text_size(z(13. * UI_SCALE))
                         .font_weight(gpui::FontWeight::SEMIBOLD)
                         .text_color(theme.secondary_text)
                         .child(icon("icons/paperclip.svg", 14. * scale, theme.icon))
@@ -1640,7 +1642,7 @@ impl EmailView {
                 .children(rows)
                 .children(message.notice.clone().map(|notice| {
                     div()
-                        .text_size(z(13.))
+                        .text_size(z(13. * UI_SCALE))
                         .text_color(theme.danger)
                         .child(notice)
                 }))
@@ -1722,7 +1724,7 @@ pub fn footer_button(
         .py(z(4.))
         .rounded(z(6.))
         .bg(theme.hover)
-        .text_size(z(13.))
+        .text_size(z(13. * UI_SCALE))
         .text_color(theme.secondary_text)
         .cursor_pointer()
         .hover(|style| style.text_color(theme.text))
