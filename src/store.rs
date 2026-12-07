@@ -16,7 +16,7 @@ use rusqlite::{Connection, OptionalExtension, params};
 
 use crate::address::{self, Address};
 use crate::languages::{self, Rule};
-use crate::rich::{self, TextFormat};
+use crate::rich::{self, Rich, TextFormat};
 use crate::spelling::{Language, WordList};
 
 /// The first version of the schema. A new database gets it, and then every migration.
@@ -1128,11 +1128,24 @@ impl Store {
             if email.mailbox != Mailbox::Drafts {
                 bail!("message {id} isn't a draft");
             }
-            let body = with_signature(&email.body, signature);
+            // Written as rich text, it goes as HTML too (our subset), and its text from that.
+            let rich = email.rich.as_deref().and_then(Rich::from_json);
+            let (body, html, rich) = match rich {
+                Some(rich) => {
+                    let rich = rich.with_signature(signature);
+                    (
+                        rich.to_text(),
+                        Some(rich.to_html_document()),
+                        Some(rich.to_json()),
+                    )
+                }
+                None => (with_signature(&email.body, signature), None, None),
+            };
             store.connection.execute(
-                "UPDATE emails SET mailbox = 'sent', body = ?2, received_at = ?3, preview = ?4
+                "UPDATE emails SET mailbox = 'sent', body = ?2, received_at = ?3, preview = ?4,
+                     html = ?5, rich = ?6
                  WHERE id = ?1",
-                params![id, body, timestamp(at), preview(&body)],
+                params![id, body, timestamp(at), preview(&body), html, rich],
             )?;
             store.record_change(id, Change::Send)?;
             if let Some(language) = email.language {
@@ -2063,6 +2076,41 @@ mod tests {
         assert_eq!(store.summary(id).unwrap().unwrap().preview, "Second go.");
         store.send_draft(id, "Me", at(2)).unwrap();
         assert_eq!(store.summary(id).unwrap().unwrap().preview, "Second go.");
+    }
+
+    #[test]
+    fn a_draft_written_as_rich_text_goes_as_html_too() {
+        let store = Store::open_in_memory().unwrap();
+        let mut body = Rich::plain("Hi,\nmilk\nbread");
+        body.toggle_style(0..2, rich::Style::Bold);
+        for paragraph in &mut body.paragraphs[1..] {
+            paragraph.kind = rich::Kind::Item {
+                depth: 0,
+                numbered: false,
+                continued: false,
+            };
+        }
+        let draft = Draft {
+            to: "a@x.com".into(),
+            cc: String::new(),
+            subject: "Shopping".into(),
+            body: body.to_text(),
+            rich: Some(body.to_json()),
+            language: Language::EnglishUs,
+            in_reply_to: None,
+        };
+        let id = store.save_draft(None, &draft, at(0)).unwrap();
+        assert_eq!(store.email(id).unwrap().unwrap().rich, draft.rich);
+        store.send_draft(id, "Me", at(1)).unwrap();
+        let sent = store.email(id).unwrap().unwrap();
+        assert_eq!(sent.body, "Hi,\n- milk\n- bread\n\n-- \nMe");
+        let html = sent.html.unwrap();
+        assert!(html.contains("<p><b>Hi</b>,</p>"), "{html}");
+        assert!(html.contains("<li>milk</li>"), "{html}");
+        assert!(html.contains("<p>-- <br>Me</p>"), "{html}");
+        // Its signature is in its rich text too, outside the list.
+        let rich = Rich::from_json(&sent.rich.unwrap()).unwrap();
+        assert_eq!(rich.paragraphs.last().unwrap().kind, rich::Kind::Text);
     }
 
     #[test]

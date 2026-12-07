@@ -8,9 +8,6 @@
 //! work on a string. Between blocks there's an empty line, as there's a gap between paragraphs
 //! in a browser; a line break in a paragraph is a line of its own, of the same kind.
 
-// What reading, writing and sending use comes in their commits (Phase 3).
-#![allow(dead_code)]
-
 mod edit;
 mod from_html;
 mod from_text;
@@ -162,28 +159,6 @@ impl Rich {
         !text.trim().is_empty()
     }
 
-    /// What a click at `offset` opens: the link there, or the image's source.
-    pub fn link_at(&self, offset: usize) -> Option<&str> {
-        let at = |span: &&Span| span.range.start <= offset && offset < span.range.end;
-        let link = self
-            .spans
-            .iter()
-            .filter(at)
-            .find_map(|span| match &span.style {
-                Style::Link(url) => Some(url.as_str()),
-                _ => None,
-            });
-        link.or_else(|| {
-            self.spans
-                .iter()
-                .filter(at)
-                .find_map(|span| match &span.style {
-                    Style::Image(source) => Some(source.as_str()),
-                    _ => None,
-                })
-        })
-    }
-
     /// The paragraphs in `lines`, on their own.
     pub fn slice(&self, lines: Range<usize>) -> Rich {
         let ranges: Vec<Range<usize>> = self.lines().collect();
@@ -278,7 +253,7 @@ impl Rich {
     }
 
     /// `other` after this, from a new paragraph.
-    fn append(&mut self, other: &Rich) {
+    pub fn append(&mut self, other: &Rich) {
         let offset = self.text.len() + 1;
         self.text.push('\n');
         self.text.push_str(&other.text);
@@ -287,6 +262,29 @@ impl Rich {
             range: span.range.start + offset..span.range.end + offset,
             style: span.style.clone(),
         }));
+    }
+
+    /// What's sent: this with `signature` at the end, after `-- `, in paragraphs of their own
+    /// (not in a list or a quote the text ends in). Blank lines at the end go.
+    pub fn with_signature(&self, signature: &str) -> Rich {
+        let mut rich = self.clone();
+        while rich.paragraphs.len() > 1
+            && rich
+                .text
+                .rsplit('\n')
+                .next()
+                .is_some_and(|line| line.trim().is_empty())
+        {
+            let at = rich.text.rfind('\n').unwrap_or(0);
+            rich.text.truncate(at);
+            rich.paragraphs.pop();
+        }
+        rich.normalize();
+        let signature = signature.trim();
+        if !signature.is_empty() {
+            rich.append(&Rich::plain(&format!("\n-- \n{signature}")));
+        }
+        rich
     }
 
     /// The line a list shows for it, up to `limit` characters: its text, without quotes (and the
@@ -772,6 +770,22 @@ pub fn incoming(text: &str, html: &str, format: TextFormat) -> Option<Rich> {
     from_html.filter(|rich| !rich.is_blank())
 }
 
+/// What a click at `offset` in text with `spans` opens: the link there, or the image's source
+/// (none for an image with none).
+pub fn link_at(spans: &[Span], offset: usize) -> Option<&str> {
+    let at = |span: &&Span| span.range.start <= offset && offset < span.range.end;
+    let link = spans.iter().filter(at).find_map(|span| match &span.style {
+        Style::Link(url) => Some(url.as_str()),
+        _ => None,
+    });
+    link.or_else(|| {
+        spans.iter().filter(at).find_map(|span| match &span.style {
+            Style::Image(source) if !source.is_empty() => Some(source.as_str()),
+            _ => None,
+        })
+    })
+}
+
 /// What `email`'s sheet shows: its rich text, or its body as text.
 pub fn shown(email: &Email) -> Rich {
     email
@@ -814,10 +828,6 @@ impl Builder {
     /// What a line started from now on is.
     pub fn set_next(&mut self, paragraph: Paragraph) {
         self.next = paragraph;
-    }
-
-    pub fn next(&self) -> &Paragraph {
-        &self.next
     }
 
     /// At least `breaks` line breaks before the next text: 1 for a new line, 2 for a new
@@ -1289,7 +1299,7 @@ mod tests {
         assert_eq!(slice.spans.len(), 1);
         assert_eq!(slice.spans[0].range, 0..3);
         assert_eq!(rich.line_at(5), 1);
-        assert_eq!(rich.link_at(5), None);
+        assert_eq!(link_at(&rich.spans, 5), None);
     }
 
     #[test]

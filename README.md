@@ -68,7 +68,8 @@ What it's for:
   ends it, `⌫` at an item's start makes it text, and Tab and `⇧Tab` change its level. `⌘K` links
   the selection to the URL on the clipboard (or the URL it is), or takes a link off; a URL typed
   or pasted is a link. Rich text pasted from a browser (or a message) keeps what our subset has,
-  and what's copied keeps its formatting. A draft keeps it.
+  and what's copied keeps its formatting. A reply quotes what the message shows, a quote deeper.
+  Sent, it goes as HTML (our subset) and as text, from the same rich text; a draft keeps it.
 - **Messages in windows of their own**, from anywhere: `o`, or ⌘-click a row.
 - **Attachments on demand.** Their names and sizes are always shown; they download when opened.
 - **Search** ranks with SQLite FTS5's BM25 (subject weighing most), ignoring diacritics. The ×

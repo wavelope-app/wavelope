@@ -475,24 +475,7 @@ impl TextField {
 
     /// The link or image at `offset`: what a click there opens.
     fn link_at(&self, offset: usize) -> Option<String> {
-        let at = |span: &&Span| span.range.start <= offset && offset < span.range.end;
-        let link = self
-            .spans
-            .iter()
-            .filter(at)
-            .find_map(|span| match &span.style {
-                rich::Style::Link(url) => Some(url.clone()),
-                _ => None,
-            });
-        link.or_else(|| {
-            self.spans
-                .iter()
-                .filter(at)
-                .find_map(|span| match &span.style {
-                    rich::Style::Image(source) if !source.is_empty() => Some(source.clone()),
-                    _ => None,
-                })
-        })
+        rich::link_at(&self.spans, offset).map(str::to_string)
     }
 
     fn blank(focus_handle: FocusHandle, placeholder: SharedString) -> Self {

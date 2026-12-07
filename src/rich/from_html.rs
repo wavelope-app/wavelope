@@ -660,7 +660,7 @@ fn outlook_forward(document: &Html) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::rich::IMAGE;
+    use crate::rich::{IMAGE, link_at};
 
     fn spans(rich: &Rich, pick: impl Fn(&Style) -> bool) -> Vec<&str> {
         rich.spans
@@ -824,9 +824,9 @@ mod tests {
         assert_eq!(images[2].1, "cid:logo@x");
         assert_eq!(images[3].1, "");
         let start = rich.text.find("Our").unwrap() - IMAGE.len_utf8();
-        assert_eq!(rich.link_at(start), Some("https://x.sk"));
+        assert_eq!(link_at(&rich.spans, start), Some("https://x.sk"));
         assert_eq!(
-            rich.link_at(rich.text.find("Image").unwrap()),
+            link_at(&rich.spans, rich.text.find("Image").unwrap()),
             Some("cid:logo@x")
         );
     }

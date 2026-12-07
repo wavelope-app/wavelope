@@ -2,6 +2,7 @@
 
 use chrono::{DateTime, Datelike, Days, Local, Utc};
 
+use crate::rich::{self, Rich};
 use crate::store::Email;
 
 /// The heading a message falls under in the archive, by its date: `Today`, `Yesterday`,
@@ -97,42 +98,82 @@ fn prefixed(prefix: &str, subject: &str) -> String {
 }
 
 /// The body of a reply: room to write, then the message quoted.
-pub fn reply_body(email: &Email) -> String {
-    let quoted: Vec<String> = email
-        .body
-        .trim_end()
-        .lines()
-        .map(|line| {
-            if line.is_empty() {
-                ">".to_string()
-            } else {
-                format!("> {line}")
-            }
-        })
-        .collect();
-    format!(
-        "\n\nOn {}, {} wrote:\n{}",
+/// A reply's text when it's started: room to write in, then who wrote the message and when, and
+/// what it shows (`rich::shown`), a quote deeper (`> ` in its text, `<blockquote>` in its HTML).
+pub fn reply_body(email: &Email) -> Rich {
+    let mut body = Rich::plain(&format!(
+        "\n\nOn {}, {} wrote:",
         full_date(email.received_at),
-        email.from.header(),
-        quoted.join("\n")
-    )
+        email.from.header()
+    ));
+    let mut quoted = rich::shown(email);
+    for paragraph in &mut quoted.paragraphs {
+        paragraph.quote += 1;
+    }
+    body.append(&quoted.with_signature(""));
+    body
 }
 
-pub fn forward_body(email: &Email) -> String {
-    format!(
-        "\n\n---------- Forwarded message ----------\nFrom: {}\nDate: {}\nSubject: {}\nTo: {}\n\n{}",
+/// A forward's text when it's started: room to write in, the message's header, and what it
+/// shows, as it shows it (not quoted).
+pub fn forward_body(email: &Email) -> Rich {
+    let mut body = Rich::plain(&format!(
+        "\n\n---------- Forwarded message ----------\nFrom: {}\nDate: {}\nSubject: {}\nTo: {}\n",
         email.from.header(),
         full_date(email.received_at),
         email.subject,
         email.to,
-        email.body.trim_end()
-    )
+    ));
+    body.append(&rich::shown(email).with_signature(""));
+    body
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
     use chrono::TimeZone;
+
+    #[test]
+    fn a_reply_quotes_what_the_message_shows_and_a_forward_doesnt() {
+        let store = crate::store::Store::open_in_memory().unwrap();
+        let id = store
+            .insert_incoming(&crate::store::Incoming {
+                mailbox: crate::store::Mailbox::Inbox,
+                seen: true,
+                from: crate::address::Address {
+                    name: "Jana".into(),
+                    email: "jana@example.sk".into(),
+                },
+                reply_to: "",
+                to: "",
+                cc: "",
+                subject: "Ahoj",
+                text: "Ahoj,\n\nako sa máš?",
+                html: "",
+                format: rich::TextFormat::default(),
+                remote_images: 0,
+                received_at: Utc::now(),
+            })
+            .unwrap();
+        let email = store.email(id).unwrap().unwrap();
+        let reply = reply_body(&email);
+        let text = reply.to_text();
+        assert!(text.starts_with("\n\nOn "), "{text}");
+        assert!(
+            text.ends_with("Jana <jana@example.sk> wrote:\n> Ahoj,\n>\n> ako sa máš?"),
+            "{text}"
+        );
+        assert_eq!(reply.paragraphs[0].quote, 0);
+        assert_eq!(reply.paragraphs.last().unwrap().quote, 1);
+        let forward = forward_body(&email);
+        assert!(forward.to_text().ends_with("\n\nAhoj,\n\nako sa máš?"));
+        assert!(
+            forward
+                .paragraphs
+                .iter()
+                .all(|paragraph| paragraph.quote == 0)
+        );
+    }
 
     #[test]
     fn date_headings_relative_to_now() {

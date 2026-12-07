@@ -695,7 +695,11 @@ shot 08f-written-rich
 drafts=$(sql "select count(*) from emails where mailbox = 'drafts'")
 key $KEY_RETURN cmd
 check "⌘Return sends it" wait_for 3 log_since "sent email $silvester"
-check "its text has the list as text" \
+check "with its HTML part: the list" \
+  bash -c "sqlite3 '$db' 'select html from emails where id = $silvester' | grep -q '<p>Beriem aj sánky.</p><ul><li>chlieb</li><li>mlieko</li></ul>'"
+check "and what's bold, after it" \
+  bash -c "sqlite3 '$db' 'select html from emails where id = $silvester' | grep -q '</ul><p><b>Pozor</b> na cestu.</p>'"
+check "and its text part has them as text" \
   bash -c "sqlite3 '$db' 'select body from emails where id = $silvester' | head -4 | tr '\\n' '|' | grep -q '^Beriem aj sánky.|- chlieb|- mlieko|Pozor na cestu.|$'"
 check "its sheet flies to the Sent tab" wait_for 3 log_since "flew email $silvester to sent"
 check "it's in Sent" equals "$(mailbox_of "$silvester")" sent
