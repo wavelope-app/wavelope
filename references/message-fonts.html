@@ -3,21 +3,27 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Waterway: fonts for the messages</title>
+<title>Waterway: a font for the app</title>
 <!--
-  Ideas for the messages' font: a little less formal than Albert Sans, still a sans-serif, and
-  made to be read. Each is shown in the app's window as it is now (the conversation layout of
-  references/thread.html: who wrote it in the margin, theirs on the left, mine on the right), at
-  the app's sizes (email_view.rs, margin.rs: the text 18/28, the subject 30/38, a name 16/21, a
-  date 14/20; a sheet at most 880 wide, 44 in from its sides), at 1:1, never scaled, since this
-  is about how the letters read. Colours are theme.rs's (light and "Warm graphite"), addresses
-  in SF Mono.
+  Ideas for the app's font, in place of Albert Sans for the whole UI (theme::SANS): a little less
+  formal, still a sans-serif, and made to be read. Each is shown in the app's window as it is
+  now, everything in it in that font but the addresses (SF Mono), at 1:1, never scaled, since
+  this is about how the letters read. The pages: the inbox (mail_list.rs: "New" and "Seen", Power
+  through beside "New", a sheet for each message with its subject 19/27, address, badges and
+  preview 17/25), and threads in the conversation layout of references/thread.html (who wrote
+  it in the margin, theirs on the left, mine on the right; email_view.rs, margin.rs: the text
+  18/28, the subject 30/38, a name 16/21, a date 14/20; a sheet at most 880 wide, 44 in from its
+  sides), the contract's with a reply being written at the bottom, its buttons along the bottom
+  of its sheet. Colours are theme.rs's (light and "Warm graphite"). The mail is the sample's
+  (sample.rs), with a little more in it.
 
-  "In this font" picks what the font is tried on: a message's text only (the rest stays Albert
-  Sans), the page (the subject, who wrote it, the attachments too), or the whole window. "Same
-  x-height" sets each font's size so its lowercase is as tall as Albert Sans's at the size set,
-  since fonts differ a lot in how big they look at one size; the size it took is in the font's
-  details on the left, for the Rust (gpui has no font-size-adjust, so BODY_SIZE would change).
+  "Same x-height" sets each font's size so its lowercase is as tall as Albert Sans's, since fonts
+  differ a lot in how big they look at one size: everything in the window is that much bigger or
+  smaller (the line heights stay). Two sliders on top of that: a message's text (and a reply's),
+  18/28 in the app, and the interface, everything else (lists, headings, names, buttons, the
+  toolbar), as a share of the app's sizes, its line heights with it. What they come to (the text,
+  a list's subject and preview, a button's label) is in the font's details on the left, for the
+  Rust (gpui has no font-size-adjust, so the sizes would change with the font).
 
   The fonts come from fonts.googleapis.com, so this needs the network. Every one has the Latin
   Extended letters Slovak needs (ľ ĺ ŕ ť ď ň ô ä; checked against the fonts' cmaps). Google Fonts
@@ -129,23 +135,25 @@
   .card .top span { font-size: 12px; color: var(--secondary); }
   .card .top .star { margin-left: auto; font-size: 15px; color: var(--secondary); opacity: 0.5; }
   .card.pinned .top .star { color: var(--star); opacity: 1; }
-  .card .sheet { padding: 26px 32px 28px; box-shadow: var(--shadow-current); }
+  .card .sheet { margin-top: 8px; padding: 26px 32px 28px; box-shadow: var(--shadow-current); transform: none; }
+  .card .row { margin-bottom: 0; }
+  .card .row + .row { margin-top: 8px; }
   .card .letters { color: var(--secondary); font-size: 17px; }
   .card:hover { outline: 2px solid color-mix(in oklab, var(--pick) 45%, transparent); }
 
   /* ---- The app's window (its colours are set on it: see THEMES) ---- */
   .win {
-    --k: 1;
     position: relative; overflow: hidden; border-radius: 12px;
     display: flex; flex-direction: column;
     background: linear-gradient(180deg in oklab, var(--frame-top), var(--frame-bottom));
-    font-family: 'Albert Sans', system-ui, sans-serif; color: var(--text);
+    color: var(--text);
     box-shadow: 0 0 0 0.5px oklch(0 0 0 / 0.6), 0 18px 50px oklch(0 0 0 / 0.30);
   }
-  /* What's in the font tried: the text, the page, or everything. --k is its size against
-     Albert Sans's (1, or what makes the x-heights the same). */
-  .win.scope-text .body, .win.scope-page .page, .win.scope-all, .grid .body, .grid .letters {
-    --k: var(--fk); font-family: var(--font); font-variation-settings: var(--axes);
+  /* Everything in the font tried. --k is its size against Albert Sans's (1, or what makes the
+     x-heights the same); --s that times the interface's size (--ui), for all but a message's text,
+     whose size is --body (the sliders). */
+  .win, .card {
+    --k: var(--fk); --s: calc(var(--fk) * var(--ui)); font-family: var(--font); font-variation-settings: var(--axes);
   }
   .bar { position: relative; flex: none; height: 56px; display: flex; align-items: center; justify-content: center; color: var(--toolbar-text); }
   .lights { position: absolute; left: 20px; top: 50%; transform: translateY(-50%); display: flex; gap: 8px; }
@@ -153,14 +161,14 @@
   .lights i:nth-child(1) { background: oklch(0.694 0.196 26); }
   .lights i:nth-child(2) { background: oklch(0.835 0.161 81); }
   .lights i:nth-child(3) { background: oklch(0.728 0.217 145); }
-  .back { position: absolute; left: 92px; top: 50%; transform: translateY(-50%); display: flex; align-items: center; gap: 4px; font-size: calc(15px * var(--k)); font-weight: 500; }
+  .back { position: absolute; left: 92px; top: 50%; transform: translateY(-50%); display: flex; align-items: center; gap: 4px; font-size: calc(15px * var(--s)); font-weight: 500; }
   .back svg { width: 16px; height: 16px; }
   .tabs { display: flex; gap: 4px; align-items: center; }
-  .tab { height: 30px; padding: 0 12px; border-radius: 999px; display: inline-flex; align-items: center; gap: 6px; font-size: calc(15px * var(--k)); font-weight: 500; }
+  .tab { height: calc(30px * var(--ui)); padding: 0 12px; border-radius: 999px; display: inline-flex; align-items: center; gap: 6px; font-size: calc(15px * var(--s)); font-weight: 500; }
   .tab.open { background: var(--tab-pill); color: var(--tab-pill-text); }
   .count {
-    min-width: 18px; height: 18px; padding: 0 5px; border-radius: 999px; display: inline-flex; align-items: center; justify-content: center;
-    font-size: calc(11px * var(--k)); font-weight: 700; background: var(--toolbar-text); color: var(--frame-bottom);
+    min-width: calc(18px * var(--ui)); height: calc(18px * var(--ui)); padding: 0 5px; border-radius: 999px; display: inline-flex; align-items: center; justify-content: center;
+    font-size: calc(11px * var(--s)); font-weight: 700; background: var(--toolbar-text); color: var(--frame-bottom);
   }
   .tab.open .count { background: var(--tab-pill-text); color: var(--tab-pill); }
   .icons { position: absolute; right: 12px; top: 0; bottom: 0; display: flex; align-items: center; gap: 4px; }
@@ -168,7 +176,7 @@
   .icons svg { width: 18px; height: 18px; }
 
   .page { margin: 0 8px; border-radius: 14px 14px 0 0; background: var(--background); padding-bottom: 120px; }
-  .subject { padding: 40px 0 24px; text-align: center; font-size: calc(30px * var(--k)); line-height: 38px; font-weight: 700; text-wrap: balance; }
+  .subject { padding: 40px 0 24px; text-align: center; font-size: calc(30px * var(--s)); line-height: calc(38px * var(--ui)); font-weight: 700; text-wrap: balance; }
   .msg { position: relative; }
   .msg + .msg { margin-top: 16px; }
   .msg.tagged + .msg.tagged { margin-top: 24px; }
@@ -189,13 +197,13 @@
   .ndot { color: var(--placeholder); }
 
   .attachments { margin-top: 30px; }
-  .attachments .label { display: flex; align-items: center; gap: 6px; font-size: calc(14px * var(--k)); font-weight: 600; color: var(--secondary); margin-bottom: 10px; }
+  .attachments .label { display: flex; align-items: center; gap: 6px; font-size: calc(14px * var(--s)); font-weight: 600; color: var(--secondary); margin-bottom: 10px; }
   .attachments .label svg { width: 14px; height: 14px; }
   .file { display: flex; align-items: center; gap: 14px; padding: 11px 14px; border: 1px solid var(--border); border-radius: 10px; }
   .file svg { flex: none; width: 20px; height: 20px; color: var(--secondary); }
-  .file .fname { font-size: calc(16px * var(--k)); line-height: 22px; font-weight: 500; }
-  .file .fsize { font-size: calc(13px * var(--k)); line-height: 18px; color: var(--secondary); }
-  .file .open { margin-left: auto; font-size: calc(14.5px * var(--k)); color: var(--accent); }
+  .file .fname { font-size: calc(16px * var(--s)); line-height: calc(22px * var(--ui)); font-weight: 500; }
+  .file .fsize { font-size: calc(13px * var(--s)); line-height: calc(18px * var(--ui)); color: var(--secondary); }
+  .file .open { margin-left: auto; font-size: calc(14.5px * var(--s)); color: var(--accent); }
 
   /* An unread message's folded corner, lined blue */
   .fold { position: absolute; top: -1px; right: -1px; width: 25px; height: 25px; }
@@ -216,26 +224,82 @@
   .gutter.theirs .who { align-items: flex-end; text-align: right; }
   .gutter.mine .who { align-items: flex-start; text-align: left; }
   .who .avatar { margin-bottom: 10px; }
-  .who .name { font-size: calc(16px * var(--k)); line-height: 21px; font-weight: 600; }
-  .who .date { margin-top: 2px; font-size: calc(14px * var(--k)); line-height: 20px; color: var(--secondary); }
+  .who .name { font-size: calc(16px * var(--s)); line-height: calc(21px * var(--ui)); font-weight: 600; }
+  .who .date { margin-top: 2px; font-size: calc(14px * var(--s)); line-height: calc(20px * var(--ui)); color: var(--secondary); }
   .msg:not(.current) .who .name { color: color-mix(in oklab, var(--text) 82%, var(--background)); }
   /* Too narrow for names: only the picture in the margin, the name and date on a line above */
   .compact .gutter.theirs { right: calc(100% + 14px); }
   .compact .gutter.mine { left: calc(100% + 14px); }
   .compact .who { padding-top: 0; }
-  .tag { display: flex; align-items: center; gap: 7px; height: 24px; margin: 0 2px 8px; }
+  .tag { display: flex; align-items: center; gap: 7px; height: calc(24px * var(--ui)); margin: 0 2px 8px; }
   .tag.right { justify-content: flex-end; }
-  .tag .name { font-size: calc(16px * var(--k)); font-weight: 600; white-space: nowrap; }
-  .tag .date { font-size: calc(14px * var(--k)); color: var(--secondary); white-space: nowrap; }
+  .tag .name { font-size: calc(16px * var(--s)); font-weight: 600; white-space: nowrap; }
+  .tag .date { font-size: calc(14px * var(--s)); color: var(--secondary); white-space: nowrap; }
+
+  /* A key, drawn as a keycap (ui.rs: keycap) */
+  kbd.kb {
+    flex: none; min-width: calc(22px * var(--ui)); height: calc(22px * var(--ui)); padding: 0 5px; display: inline-flex; align-items: center; justify-content: center;
+    border-radius: 5px; border: 1px solid var(--border); background: var(--sheet);
+    font-family: inherit; font-size: calc(12px * var(--s)); font-weight: 600; color: var(--secondary);
+  }
+  .badge { flex: none; padding: 1px 6px; border-radius: 5px; font-size: calc(11px * var(--s)); line-height: calc(16px * var(--ui)); font-weight: 600; white-space: nowrap; }
+  .badge.new { color: var(--new-sender); background: var(--new-sender-bg); }
+
+  /* The inbox (mail_list.rs): headings, and a sheet for each message */
+  .list { padding-top: 40px; }
+  .heading { display: flex; align-items: center; gap: 20px; padding: 0 28px 12px; }
+  .heading.later { padding-top: 26px; }
+  .heading h3 { margin: 0; font-size: calc(26px * var(--s)); line-height: calc(34px * var(--ui)); font-weight: 700; color: var(--heading); }
+  .side-button { height: calc(34px * var(--ui)); display: inline-flex; align-items: center; gap: 10px; padding: 0 12px 0 5px; border-radius: 8px; font-size: calc(15px * var(--s)); color: var(--text); }
+  .side-button .key { width: calc(34px * var(--ui)); margin-left: -5px; display: flex; justify-content: center; }
+  .row {
+    position: relative; margin-bottom: 8px; padding: 16px 28px; display: flex; flex-direction: column; gap: 2px;
+    background: var(--sheet); box-shadow: var(--shadow-other);
+  }
+  .row .line { height: calc(27px * var(--ui)); display: flex; align-items: center; gap: 8px; min-width: 0; }
+  .row .subj { flex: 0 1 auto; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-size: calc(19px * var(--s)); line-height: calc(27px * var(--ui)); font-weight: 600; }
+  .row .from { flex: none; max-width: 380px; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-size: calc(15px * var(--ui)); color: var(--secondary); }
+  .row .fill { flex: 1; }
+  .row .preview { height: calc(25px * var(--ui)); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-size: calc(17px * var(--s)); line-height: calc(25px * var(--ui)); color: var(--secondary); }
+  .row .fold { width: 20px; height: 20px; }
+  .clip { flex: none; display: flex; align-items: center; gap: 2px; font-size: calc(12px * var(--s)); color: var(--secondary); }
+  .clip svg { width: 13px; height: 13px; color: var(--icon); }
+  /* How many messages a thread has, on a little stack of two cards */
+  .stack { position: relative; flex: none; margin-top: -3px; padding: 3px 3px 0 0; }
+  .stack i, .stack b {
+    border: 1px solid color-mix(in oklab, var(--secondary) 55%, transparent); border-radius: 5px;
+  }
+  .stack i { position: absolute; top: 0; right: 0; bottom: 3px; left: 3px; }
+  .stack b {
+    position: relative; min-width: calc(20px * var(--ui)); height: calc(17px * var(--ui)); padding: 0 5px; display: flex; align-items: center; justify-content: center;
+    background: var(--sheet); font-size: calc(11px * var(--s)); line-height: calc(15px * var(--ui)); font-weight: 600; color: var(--secondary);
+  }
+
+  /* A reply being written, at the bottom of its thread: its buttons along the bottom of its sheet */
+  .compose .field { display: flex; align-items: center; min-height: calc(44px * var(--ui)); border-bottom: 1px solid var(--separator); font-size: calc(17px * var(--s)); }
+  .compose .flabel { flex: none; width: calc(77px * var(--ui)); color: var(--secondary); font-size: calc(15px * var(--s)); }
+  .compose .field .addr { font-size: calc(16px * var(--ui)); color: var(--text); }
+  .compose .body { margin-top: 24px; }
+  .caret { display: inline-block; width: 2px; height: 22px; margin-left: 1px; vertical-align: -4px; background: var(--accent); animation: blink 1s steps(1) infinite; }
+  @keyframes blink { 50% { opacity: 0; } }
+  .compose-bar { display: flex; align-items: center; gap: 8px; margin-top: 32px; }
+  .compose-bar .fill { flex: 1; }
+  .pill {
+    display: inline-flex; align-items: center; gap: 8px; height: calc(34px * var(--ui)); padding: 0 12px 0 6px; border-radius: 9px;
+    border: 1px solid var(--border); background: var(--sheet); font-size: calc(15px * var(--s)); line-height: calc(20px * var(--ui)); font-weight: 500; color: var(--text); white-space: nowrap;
+  }
+  .pill.danger { color: var(--danger); }
+  .pill.primary { background: var(--accent); border-color: var(--accent); color: var(--accent-text); }
+  .pill.primary kbd.kb { background: transparent; border-color: color-mix(in oklab, var(--accent-text) 45%, transparent); color: var(--accent-text); }
 </style>
 </head>
 <body>
 <header>
-  <h1>Fonts for the messages</h1>
-  <span class="control">Mail <span class="segmented" id="mail"><button data-v="contract">The contract</button><button data-v="roadmap">A long letter</button><button data-v="dinner">Po slovensky</button></span></span>
-  <span class="control">In this font <span class="segmented" id="scope"><button data-v="text">The text</button><button data-v="page">The page</button><button data-v="all">Everything</button></span></span>
+  <h1>A font for the app</h1>
+  <span class="control">Page <span class="segmented" id="page"><button data-v="inbox">Inbox</button><button data-v="contract">The contract, replying</button><button data-v="roadmap">A long letter</button><button data-v="dinner">Po slovensky</button></span></span>
   <span class="control">Size <span class="segmented" id="size"><button data-v="same-x">Same x-height</button><button data-v="same">Same size</button></span></span>
-  <span class="control">Text <input id="body" type="range" min="15" max="22" step="0.5"><output id="body-out"></output></span>
+  <span class="control" title="A message's text (and a reply's)">Message text <input id="body" type="range" min="15" max="22" step="0.5"><output id="body-out"></output></span>
+  <span class="control" title="Everything but a message's text: lists, headings, names, buttons, the toolbar">Interface <input id="ui" type="range" min="80" max="130" step="2.5"><output id="ui-out"></output></span>
   <span class="control"><span class="segmented" id="theme"><button data-v="light">Light</button><button data-v="dark">Dark</button></span></span>
   <span class="control">View <span class="segmented" id="view"><button data-v="app">In the app</button><button data-v="all">All at once</button></span></span>
 </header>
@@ -343,6 +407,9 @@ const MAIL = {
         body: "Hi,\n\nAttached is the contract for the website redesign we talked about on Tuesday. The scope is the same as in the proposal: the marketing site, the documentation and the new pricing page, which now comes first.\n\nCould you sign it by **Friday**? Then we can start on the 14th, and you'll have the first designs before the holidays.\n\nThanks,\nMaria\n\n--\nMaria Chen\nAcme Design Studio",
         files: [['Contract-Redesign-2026.pdf', '647 bytes']] },
     ],
+    // Being written, at the bottom of the thread.
+    reply: { to: ['Maria Chen', 'maria@acme-design.com'], subject: 'Re: Contract for the redesign',
+      body: 'Hi Maria,\n\nSigned and attached. See you on the 14th!' },
   },
   roadmap: {
     subject: 'Roadmap for 2027', tab: 'Archive', back: 'Archive',
@@ -364,6 +431,34 @@ const MAIL = {
   },
 };
 
+// The inbox (sample.rs, as mail_list::inbox lists it): under "New", the approved senders' unread
+// mail, then the new senders'; under "Seen", the rest. thread: how many messages; files: how
+// many attachments.
+const INBOX = [
+  { heading: 'New' },
+  { subject: '[waterway] Build failed on main', from: 'notifications@forge.dev',
+    preview: 'The build for commit 232e3e1 on main failed. cargo test: 1 failed, 41 passed store::tests::search_ranks_subject_matches_first View the log: https://forge.dev/me/waterway' },
+  { subject: 'Q4 numbers', from: 'sarah@millerlabs.io', files: 1,
+    preview: 'Hey, Here are the Q4 numbers so far. Revenue is up 12% on Q3, mostly from the annual plans. Churn is flat. I put the breakdown per month in the attached CSV.' },
+  { subject: 'Večera v sobotu?', from: 'jana.novakova@zoznam.sk', thread: 3,
+    preview: 'Jasné, nech príde aj Ľuba, miesta je dosť. Ak pôjdete autom, zaparkujte radšej na ulici pri vŕbe: na dvore ešte leží štrk z terasy a kĺže sa.' },
+  { subject: 'Faktúra 2026/11', from: 'tomas@kovac-uctovnictvo.sk', files: 1,
+    preview: 'Dobrý deň, v prílohe posielam faktúru za vedenie účtovníctva za november. Splatnosť je 14 dní. Zároveň pripomínam, že do konca decembra potrebujem doklady za posledný štvrťrok.' },
+  { subject: 'Contract for the redesign', from: 'maria@acme-design.com', thread: 3, files: 1,
+    preview: 'Hi, Attached is the contract for the website redesign we talked about on Tuesday. The scope is the same as in the proposal: the marketing site, the documentation and the new pricing page.' },
+  { subject: '5 Rust roles that match your profile', from: 'emma@talenthub.io', newSender: true,
+    preview: 'Hi there! We found 5 new Rust roles that match your profile: - Senior Rust Engineer, remote (EU) - Systems Engineer, Berlin - Staff Engineer, Vienna' },
+  { subject: 'Partnership opportunity', from: 'lukas@bergerconsulting.de', newSender: true,
+    preview: "Hello, I came across your work and I think there's a good fit with a client of ours who needs a native macOS app. Would you be open to a short call next week?" },
+  { heading: 'Seen' },
+  { subject: 'Chata cez Silvestra', from: 'peter@horvath.sk', seen: true,
+    preview: 'Čau, chata je na Silvestra voľná, takže to platí. Kľúče si vyzdvihnem v piatok. Mapu s cestou posielam v prílohe, posledný úsek je bez signálu.' },
+  { subject: 'Moodboard for the new site', from: 'maria@acme-design.com', seen: true,
+    preview: 'Hi, I put together a first moodboard for the redesign: calm blues, lots of white space, and the wave from your new logo as the main motif. Have a look when you have a minute.' },
+  { subject: '[self] Pull request merged: Spelling page', from: 'notifications@forge.dev', seen: true,
+    preview: 'Your pull request #48 "Spelling page" was merged into main.' },
+];
+
 // The letters that tell fonts apart, and Slovak's.
 const LETTERS = 'Il1| O0 rn m a g y Q &amp; <span>·</span> äáčďéíĺľňóôŕšťúýž ÄČĎĹĽŇÔŔŠŤŽ <span>·</span> 0123456789 €18,400 „Áno“ – …?!';
 
@@ -376,6 +471,9 @@ const THEMES = {
     background: 'oklch(0.984 0.005 240)', sheet: 'oklch(1 0 0)',
     text: 'oklch(0.250 0.020 255)', secondary: 'oklch(0.520 0.020 250)', placeholder: 'oklch(0.700 0.015 245)',
     border: 'oklch(0.880 0.010 240)', accent: 'oklch(0.580 0.160 250)', picture: 'oklch(0.925 0.010 245)',
+    heading: 'oklch(0.440 0.020 252)', separator: 'oklch(0.925 0.008 240)', icon: 'oklch(0.560 0.022 250)',
+    'new-sender': 'oklch(0.560 0.130 65)', 'new-sender-bg': 'oklch(0.950 0.050 85)',
+    danger: 'oklch(0.560 0.190 25)', 'accent-text': 'oklch(1 0 0)',
     'fold-light': 'oklch(0.780 0.100 240)', fold: 'oklch(0.580 0.160 250)', 'fold-shadow': 'oklch(0.300 0.050 255 / 0.30)',
     shadowColor: [0.300, 0.050, 255, 0.10],
   },
@@ -385,6 +483,9 @@ const THEMES = {
     background: 'oklch(0.215 0.005 70)', sheet: 'oklch(0.250 0.006 70)',
     text: 'oklch(0.880 0.010 85)', secondary: 'oklch(0.705 0.011 75)', placeholder: 'oklch(0.530 0.009 75)',
     border: 'oklch(0.355 0.007 70)', accent: 'oklch(0.720 0.130 240)', picture: 'oklch(0.320 0.007 70)',
+    heading: 'oklch(0.770 0.010 80)', separator: 'oklch(0.295 0.006 70)', icon: 'oklch(0.680 0.010 75)',
+    'new-sender': 'oklch(0.800 0.125 80)', 'new-sender-bg': 'oklch(0.310 0.050 75)',
+    danger: 'oklch(0.720 0.165 25)', 'accent-text': 'oklch(0.210 0.030 250)',
     'fold-light': 'oklch(0.800 0.090 235)', fold: 'oklch(0.620 0.130 245)', 'fold-shadow': 'oklch(0 0 0 / 0.50)',
     shadowColor: [0, 0, 0, 0.45],
   },
@@ -416,7 +517,7 @@ const ICON = {
 
 const KEY = 'waterway-message-fonts';
 const state = Object.assign({
-  font: 'Atkinson Hyperlegible Next', mail: 'contract', scope: 'text', size: 'same-x', body: 18,
+  font: 'Atkinson Hyperlegible Next', page: 'inbox', size: 'same-x', body: 18, ui: 100,
   theme: 'light', view: 'app', pinned: [], axes: {},
 }, JSON.parse(localStorage.getItem(KEY) || '{}'));
 let peeking = false;
@@ -524,37 +625,82 @@ function layoutFor(page) {
   return { sheet: Math.min(Math.max(page - 2 * (36 + 14 + 10), 320), 880), names: false };
 }
 
+// A sheet in a list: its subject, whom it's from, its badges, and the start of its text.
+function rowHtml(r) {
+  const stack = r.thread ? `<span class="stack"><i></i><b>${r.thread}</b></span>` : '';
+  const clip = r.files ? `<span class="clip">${ICON.clip}${r.files > 1 ? r.files : ''}</span>` : '';
+  return `<div class="row"><div class="line"><span class="subj">${esc(r.subject)}</span>` +
+    `<span class="from addr">${esc(r.from)}</span><span class="fill"></span>` +
+    `${r.newSender ? '<span class="badge new">New sender</span>' : ''}${stack}${clip}</div>` +
+    `<div class="preview">${esc(r.preview)}</div>${r.seen ? '' : FOLD}</div>`;
+}
+
+function headingHtml(title, later) {
+  const beside = title === 'New'
+    ? '<span class="side-button"><span class="key"><kbd class="kb">P</kbd></span>Power through</span>' : '';
+  return `<div class="heading${later ? ' later' : ''}"><h3>${title}</h3>${beside}</div>`;
+}
+
+function inboxHtml() {
+  let headings = 0;
+  return '<div class="list">' + INBOX.map(r => r.heading ? headingHtml(r.heading, headings++ > 0) : rowHtml(r)).join('') + '</div>';
+}
+
+// A reply being written: To, Cc, Subject, its text, and its buttons along the bottom.
+function replyHtml(reply) {
+  const text = reply.body.split('\n\n').map(esc);
+  const paragraphs = text.map((t, n) => `<p>${t}${n === text.length - 1 ? '<span class="caret"></span>' : ''}</p>`).join('');
+  return '<div class="sheet compose">' +
+    `<div class="field"><span class="flabel">To</span><span>${esc(reply.to[0])} <span class="ndot">·</span> <span class="addr">${esc(reply.to[1])}</span></span></div>` +
+    '<div class="field"><span class="flabel">Cc</span></div>' +
+    `<div class="field"><span class="flabel">Subject</span><span>${esc(reply.subject)}</span></div>` +
+    `<div class="body">${paragraphs}<p class="muted">--<br>Best regards,<br>Me</p></div>` +
+    '<div class="compose-bar"><span class="pill"><kbd class="kb">⌘L</kbd>English</span>' +
+    '<span class="pill"><kbd class="kb">Esc</kbd>Close</span><span class="pill danger"><kbd class="kb">⇧⌘⌫</kbd>Discard</span>' +
+    '<span class="fill"></span><span class="pill primary"><kbd class="kb">⌘↩</kbd>Send</span></div></div>';
+}
+
+function threadHtml(mail, L, gutter) {
+  const message = (m, sheet, when, current) => {
+    const mine = isMine(m);
+    const side = mine ? 'mine' : 'theirs';
+    const inner = L.names
+      ? `<div class="gutter ${side}" style="width:${gutter}px"><div class="who">${avatar(44)}<div class="name">${esc(m.from[0])}</div><div class="date">${when}</div></div></div>${sheet}`
+      : `<div class="gutter ${side}"><div class="who">${avatar(36)}</div></div><div class="tag${mine ? ' right' : ''}"><span class="name">${esc(m.from[0])}</span><span class="ndot">·</span><span class="date">${when}</span></div>${sheet}`;
+    return `<div class="msg ${mine ? 'mine' : ''} ${current ? 'current' : ''} ${L.names ? '' : 'tagged'}"><div class="sheetwrap">${inner}</div></div>`;
+  };
+  const last = mail.messages.length - 1;
+  const messages = mail.messages.map((m, i) => message(m,
+    `<div class="sheet"><div class="body">${bodyHtml(m.body)}</div>${filesHtml(m)}${m.seen || isMine(m) ? '' : FOLD}</div>`,
+    m.date, i === last && !mail.reply)).join('');
+  const reply = mail.reply ? message({ from: ME }, replyHtml(mail.reply), 'Reply', true) : '';
+  return `<div class="subject" style="margin:0 auto;width:${L.sheet}px">${esc(mail.subject)}</div>` +
+    `<div style="margin:0 auto;width:${L.sheet}px">${messages}${reply}</div>`;
+}
+
 function windowHtml(width) {
-  const mail = MAIL[state.mail];
+  const inbox = state.page === 'inbox';
+  const mail = MAIL[state.page];
   const page = width - 16;
   const L = layoutFor(page);
   const gutter = (page - L.sheet) / 2 - 30;
-  const current = mail.messages.length - 1;
-  const messages = mail.messages.map((m, i) => {
-    const mine = isMine(m);
-    const side = mine ? 'mine' : 'theirs';
-    const sheet = `<div class="sheet"><div class="body">${bodyHtml(m.body)}</div>${filesHtml(m)}${m.seen || mine ? '' : FOLD}</div>`;
-    const inner = L.names
-      ? `<div class="gutter ${side}" style="width:${gutter}px"><div class="who">${avatar(44)}<div class="name">${esc(m.from[0])}</div><div class="date">${m.date}</div></div></div>${sheet}`
-      : `<div class="gutter ${side}"><div class="who">${avatar(36)}</div></div><div class="tag${mine ? ' right' : ''}"><span class="name">${esc(m.from[0])}</span><span class="ndot">·</span><span class="date">${m.date}</span></div>${sheet}`;
-    return `<div class="msg ${mine ? 'mine' : ''} ${i === current ? 'current' : ''} ${L.names ? '' : 'tagged'}"><div class="sheetwrap">${inner}</div></div>`;
-  }).join('');
+  const open = inbox ? 'Inbox' : mail.tab;
   const tabs = ['Inbox', 'Sent', 'News', 'Archive', 'Spam'].map(t =>
-    `<span class="tab${t === mail.tab ? ' open' : ''}">${t}${t === 'Inbox' ? '<span class="count">2</span>' : ''}</span>`).join('');
-  return `<div class="win scope-${state.scope}${L.names ? '' : ' compact'}" style="width:${width}px;${themeVars()};${fontVars(shown())}">
-    <div class="bar"><div class="lights"><i></i><i></i><i></i></div><div class="back">${ICON.back}${mail.back}</div>
+    `<span class="tab${t === open ? ' open' : ''}">${t}${t === 'Inbox' ? '<span class="count">7</span>' : ''}</span>`).join('');
+  const back = inbox ? '' : `<div class="back">${ICON.back}${mail.back}</div>`;
+  return `<div class="win${L.names ? '' : ' compact'}" style="width:${width}px;${themeVars()};${fontVars(shown())}">
+    <div class="bar"><div class="lights"><i></i><i></i><i></i></div>${back}
       <div class="tabs">${tabs}</div><div class="icons"><span>${ICON.search}</span><span>${ICON.compose}</span><span>${ICON.more}</span></div></div>
-    <div class="page">
-      <div class="subject" style="margin:0 auto;width:${L.sheet}px">${esc(mail.subject)}</div>
-      <div style="margin:0 auto;width:${L.sheet}px">${messages}</div>
-    </div>
+    <div class="page">${inbox ? `<div style="margin:0 auto;width:${L.sheet}px">${inboxHtml()}</div>` : threadHtml(mail, L, gutter)}</div>
   </div>`;
 }
 
-// The font's variables: its family, axes, size against Albert Sans, and the text's size.
+// The font's variables: its family, axes and size against Albert Sans, a message's text's size,
+// and the interface's (everything else) against the app's.
 function fontVars(f) {
   const body = Number(state.body);
-  return `--font:${familyOf(f)};--axes:${variationOf(f)};--fk:${factor(f)};--body:${body}px;--line-height:${Math.round(body * 28 / 18)}px`;
+  return `--font:${familyOf(f)};--axes:${variationOf(f)};--fk:${factor(f)};--body:${body}px;` +
+    `--line-height:${Math.round(body * 28 / 18)}px;--ui:${Number(state.ui) / 100}`;
 }
 
 // The font shown: the one picked, or Albert Sans while Space is held.
@@ -576,8 +722,11 @@ function sizeNote(f) {
   const body = Number(state.body);
   const parts = [`x-height ${fmt(m.x * 100, 0)}% of its size (Albert Sans ${fmt(r.x * 100, 0)}%)`,
     `a line ${fmt(m.width / r.width * 100, 0)}% as wide at one size`];
-  if (state.size === 'same-x') parts.push(`the text here at <b>${fmt(body * k, 2)} px</b>`);
+  const ui = Number(state.ui) / 100;
+  if (state.size === 'same-x') parts.push(`set <b>${fmt(k * 100, 0)}%</b> as big as Albert Sans`);
   else parts.push(`as big as Albert Sans at ${fmt(body * m.x / r.x, 1)} px`);
+  parts.push(`a message’s text <b>${fmt(body * k, 2)} px</b>, a list’s subject <b>${fmt(19 * k * ui, 2)} px</b>, ` +
+    `its preview ${fmt(17 * k * ui, 2)} px, a button’s label ${fmt(15 * k * ui, 2)} px`);
   return parts.join(' · ');
 }
 
@@ -591,7 +740,7 @@ function warning(f) {
 
 function renderNav() {
   const nav = document.getElementById('fonts');
-  let html = '<p class="intro">Fonts for a message’s text: a little less formal than Albert Sans, still sans-serif, made to be read. Each in the app’s window at 1:1. <b>←</b> <b>→</b> go through them, holding <b>Space</b> shows Albert Sans in its place, <b>P</b> stars one for the shortlist.</p>';
+  let html = '<p class="intro">Fonts for the whole app, in place of Albert Sans: a little less formal, still sans-serif, made to be read. Each in the app’s window at 1:1, everything in it but the addresses (SF Mono). <b>←</b> <b>→</b> go through them, holding <b>Space</b> shows Albert Sans in its place, <b>P</b> stars one for the shortlist.</p>';
   let group = null;
   for (const { f, g } of ordered()) {
     if (g !== group) {
@@ -627,14 +776,16 @@ function renderStage() {
   const stage = document.getElementById('stage');
   document.getElementById('fonts').style.display = state.view === 'all' ? 'none' : '';
   if (state.view === 'all') {
-    const mail = MAIL[state.mail];
+    const mail = MAIL[state.page] || MAIL.contract;
     const message = mail.messages[mail.messages.length - 1];
+    const rows = headingHtml('New', false) + rowHtml(INBOX[5]) + rowHtml(INBOX[6]);
     const text = message.body.split('\n\n').slice(0, 3).join('\n\n');
     stage.innerHTML = `<div class="grid" style="${themeVars()}">` + ordered().map(({ f }) => {
       const pinned = state.pinned.includes(f.name);
       const warn = warning(f);
       return `<section class="card${pinned ? ' pinned' : ''}" data-open="${f.name}" style="${fontVars(f)}">
         <div class="top"><b>${label(f)}</b><span>${f.tagline}</span><span class="star">${pinned ? '★' : '☆'}</span></div>
+        <div>${rows}</div>
         <div class="sheet"><div class="body">${bodyHtml(text)}</div></div>
         <div class="letters">${LETTERS}</div>
         ${warn ? `<div class="top"><span>${warn}</span></div>` : ''}
@@ -650,11 +801,13 @@ function renderStage() {
 
 function render() {
   document.body.classList.toggle('dark-ui', state.theme === 'dark');
-  for (const id of ['mail', 'scope', 'size', 'theme', 'view']) {
+  for (const id of ['page', 'size', 'theme', 'view']) {
     document.querySelectorAll(`#${id} button`).forEach(b => b.classList.toggle('on', b.dataset.v === state[id]));
   }
   document.getElementById('body').value = state.body;
   document.getElementById('body-out').textContent = `${state.body} px`;
+  document.getElementById('ui').value = state.ui;
+  document.getElementById('ui-out').textContent = `${state.ui}%`;
   renderNav();
   renderStage();
 }
@@ -698,10 +851,11 @@ document.addEventListener('click', e => {
 });
 
 document.addEventListener('input', e => {
-  if (e.target.id === 'body') {
-    state.body = Number(e.target.value);
+  if (e.target.id === 'body' || e.target.id === 'ui') {
+    state[e.target.id] = Number(e.target.value);
     save();
     document.getElementById('body-out').textContent = `${state.body} px`;
+    document.getElementById('ui-out').textContent = `${state.ui}%`;
     if (state.view === 'all') renderStage(); else refreshFont();
     const metricsLine = document.querySelector('.item.on .metrics');
     if (metricsLine) metricsLine.innerHTML = sizeNote(byName(state.font));
