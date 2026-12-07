@@ -160,6 +160,15 @@ const MIGRATIONS: &[&str] = &[
     // 4: Blocked senders: their mail goes to Blocked (in the ⋮ menu), not the inbox or News.
     "INSERT INTO mailboxes (role, name) VALUES ('blocked', 'Blocked');
      ALTER TABLE senders ADD COLUMN blocked INTEGER NOT NULL DEFAULT 0;",
+    // 5: A message's parts. `html`: its HTML part as it came, for the original's window. `rich`:
+    // what its sheet shows, as `rich::to_html` writes it (NULL: its body, as text). `preview`: the
+    // line a list shows (NULL: cut from the body when it's listed). `body` is the plain text of
+    // what's shown: search and quoting read it. An attachment's `content_id`: an inline image's,
+    // which the HTML refers to as `cid:`.
+    "ALTER TABLE emails ADD COLUMN html TEXT;
+     ALTER TABLE emails ADD COLUMN rich TEXT;
+     ALTER TABLE emails ADD COLUMN preview TEXT;
+     ALTER TABLE attachments ADD COLUMN content_id TEXT;",
 ];
 
 /// How much of the body a list row loads for its preview.
@@ -304,7 +313,12 @@ pub struct Email {
     pub to: String,
     pub cc: String,
     pub subject: String,
+    /// The plain text of what its sheet shows.
     pub body: String,
+    /// Its HTML part as it came: what the original's window shows.
+    pub html: Option<String>,
+    /// What its sheet shows, as `rich::to_html` writes it; `None`: its body, as text.
+    pub rich: Option<String>,
     pub remote_images: usize,
     pub language: Option<Language>,
     pub received_at: DateTime<Utc>,
@@ -331,6 +345,8 @@ pub struct Attachment {
     pub blob_id: Option<String>,
     /// Where it was downloaded to, once it's been opened.
     pub path: Option<PathBuf>,
+    /// An inline image's, which the HTML refers to as `cid:`.
+    pub content_id: Option<String>,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -393,7 +409,10 @@ pub struct Incoming<'a> {
     pub to: &'a str,
     pub cc: &'a str,
     pub subject: &'a str,
-    pub body: &'a str,
+    /// Its text/plain part; empty when it has none.
+    pub text: &'a str,
+    /// Its text/html part; empty when it has none.
+    pub html: &'a str,
     pub remote_images: usize,
     pub received_at: DateTime<Utc>,
 }
@@ -515,10 +534,12 @@ impl Store {
             Mailbox::Inbox if sender.news => Mailbox::News,
             mailbox => mailbox,
         };
+        let html = (!email.html.is_empty()).then_some(email.html);
         self.connection.execute(
             "INSERT INTO emails (mailbox, seen, from_name, from_address, reply_to, to_addresses,
-                                 cc_addresses, subject, body, remote_images, received_at)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11)",
+                                 cc_addresses, subject, body, html, preview, remote_images,
+                                 received_at)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13)",
             params![
                 mailbox.code(),
                 email.seen,
@@ -528,7 +549,9 @@ impl Store {
                 email.to,
                 email.cc,
                 email.subject,
-                email.body,
+                email.text,
+                html,
+                preview(email.text),
                 email.remote_images as i64,
                 timestamp(email.received_at),
             ],
@@ -564,6 +587,15 @@ impl Store {
         Ok(self.connection.last_insert_rowid())
     }
 
+    /// Marks an attachment as an inline image, which the HTML refers to as `cid:<content_id>`.
+    pub fn set_content_id(&self, attachment_id: i64, content_id: &str) -> Result<()> {
+        self.connection.execute(
+            "UPDATE attachments SET content_id = ?2 WHERE id = ?1",
+            params![attachment_id, content_id],
+        )?;
+        Ok(())
+    }
+
     pub fn add_mock_blob(&self, blob_id: &str, data: &[u8]) -> Result<()> {
         self.connection.execute(
             "INSERT OR REPLACE INTO mock_blobs (blob_id, data) VALUES (?1, ?2)",
@@ -580,7 +612,7 @@ impl Store {
             .query_row(
                 "SELECT id, mailbox, seen, from_name, from_address, reply_to, to_addresses,
                         cc_addresses, subject, body, remote_images, language, received_at,
-                        in_reply_to, trashed_from
+                        in_reply_to, trashed_from, html, rich
                  FROM emails WHERE id = ?1",
                 [id],
                 |row| {
@@ -601,6 +633,8 @@ impl Store {
                         in_reply_to: row.get(13)?,
                         attachments: Vec::new(),
                         trashed_from: optional_mailbox_column(row, 14)?,
+                        html: row.get(15)?,
+                        rich: row.get(16)?,
                     })
                 },
             )
@@ -748,7 +782,7 @@ impl Store {
 
     pub fn attachments(&self, email_id: i64) -> Result<Vec<Attachment>> {
         let mut statement = self.connection.prepare_cached(
-            "SELECT id, email_id, name, mime_type, size, blob_id, path
+            "SELECT id, email_id, name, mime_type, size, blob_id, path, content_id
              FROM attachments WHERE email_id = ?1 ORDER BY id",
         )?;
         let rows = statement.query_map([email_id], attachment_row)?;
@@ -760,7 +794,7 @@ impl Store {
         Ok(self
             .connection
             .query_row(
-                "SELECT id, email_id, name, mime_type, size, blob_id, path
+                "SELECT id, email_id, name, mime_type, size, blob_id, path, content_id
                  FROM attachments WHERE id = ?1",
                 [id],
                 attachment_row,
@@ -980,7 +1014,7 @@ impl Store {
                 let updated = self.connection.execute(
                     "UPDATE emails SET to_addresses = ?2, cc_addresses = ?3, subject = ?4,
                          body = ?5, language = ?6, received_at = ?7, from_name = ?8,
-                         from_address = ?9
+                         from_address = ?9, preview = ?10
                      WHERE id = ?1 AND mailbox = 'drafts'",
                     params![
                         id,
@@ -991,7 +1025,8 @@ impl Store {
                         draft.language.code(),
                         timestamp(at),
                         me.name,
-                        me.email
+                        me.email,
+                        preview(&draft.body),
                     ],
                 )?;
                 if updated == 0 {
@@ -1003,8 +1038,8 @@ impl Store {
                 self.connection.execute(
                     "INSERT INTO emails (mailbox, seen, from_name, from_address, to_addresses,
                                          cc_addresses, subject, body, language, received_at,
-                                         in_reply_to)
-                     VALUES ('drafts', 1, ?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)",
+                                         in_reply_to, preview)
+                     VALUES ('drafts', 1, ?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)",
                     params![
                         me.name,
                         me.email,
@@ -1014,7 +1049,8 @@ impl Store {
                         draft.body,
                         draft.language.code(),
                         timestamp(at),
-                        draft.in_reply_to
+                        draft.in_reply_to,
+                        preview(&draft.body),
                     ],
                 )?;
                 let id = self.connection.last_insert_rowid();
@@ -1058,8 +1094,9 @@ impl Store {
             }
             let body = with_signature(&email.body, signature);
             store.connection.execute(
-                "UPDATE emails SET mailbox = 'sent', body = ?2, received_at = ?3 WHERE id = ?1",
-                params![id, body, timestamp(at)],
+                "UPDATE emails SET mailbox = 'sent', body = ?2, received_at = ?3, preview = ?4
+                 WHERE id = ?1",
+                params![id, body, timestamp(at), preview(&body)],
             )?;
             store.record_change(id, Change::Send)?;
             if let Some(language) = email.language {
@@ -1248,14 +1285,16 @@ pub fn with_signature(body: &str, signature: &str) -> String {
 fn summary_select() -> String {
     format!(
         "SELECT e.id, e.mailbox, e.seen, e.from_name, e.from_address, e.to_addresses, e.subject,
-                substr(e.body, 1, {PREVIEW_SOURCE_CHARS}), e.received_at,
+                CASE WHEN e.preview IS NULL THEN substr(e.body, 1, {PREVIEW_SOURCE_CHARS}) END,
+                e.received_at,
                 (SELECT count(*) FROM attachments a WHERE a.email_id = e.id),
                 coalesce((SELECT s.approved FROM senders s WHERE s.address = e.from_address), 1),
                 e.trashed_from,
                 CASE WHEN e.thread_id IS NULL THEN 1
                      ELSE (SELECT count(*) FROM emails t WHERE t.thread_id = e.thread_id
                            AND (t.id = e.id OR t.mailbox NOT IN ('drafts', 'trash')))
-                END
+                END,
+                e.preview
          FROM emails e"
     )
 }
@@ -1268,7 +1307,10 @@ fn summary_row(row: &rusqlite::Row) -> rusqlite::Result<EmailSummary> {
         from: Address::new(row.get::<_, String>(3)?, row.get::<_, String>(4)?),
         to: row.get(5)?,
         subject: row.get(6)?,
-        preview: preview(&row.get::<_, String>(7)?),
+        preview: match row.get::<_, Option<String>>(13)? {
+            Some(preview) => preview,
+            None => preview(&row.get::<_, Option<String>>(7)?.unwrap_or_default()),
+        },
         received_at: timestamp_column(row, 8)?,
         attachments: row.get::<_, i64>(9)? as usize,
         sender_approved: row.get(10)?,
@@ -1287,6 +1329,7 @@ fn attachment_row(row: &rusqlite::Row) -> rusqlite::Result<Attachment> {
         size: row.get::<_, i64>(4)? as u64,
         blob_id: row.get(5)?,
         path: path.map(PathBuf::from),
+        content_id: row.get(7)?,
     })
 }
 
@@ -1356,7 +1399,8 @@ mod tests {
             to: "me@example.com",
             cc: "",
             subject,
-            body,
+            text: body,
+            html: "",
             remote_images: 0,
             received_at: at(minutes),
         }
@@ -1849,6 +1893,69 @@ mod tests {
             )
             .unwrap();
         assert_eq!(store.count(Mailbox::Trash).unwrap(), 1);
+    }
+
+    #[test]
+    fn a_version_4_database_gets_the_parts_of_messages() {
+        let connection = Connection::open_in_memory().unwrap();
+        connection
+            .execute_batch(&format!(
+                "{SCHEMA} {} {} {} PRAGMA user_version = 4;",
+                MIGRATIONS[0], MIGRATIONS[1], MIGRATIONS[2]
+            ))
+            .unwrap();
+        connection
+            .execute_batch(
+                "INSERT INTO emails (id, mailbox, subject, body, received_at)
+                 VALUES (1, 'inbox', 'Old', 'Hi,\n\nIt came before.', '2026-01-01T09:00:00.000Z');
+                 INSERT INTO attachments (email_id, name, mime_type, size)
+                 VALUES (1, 'a.pdf', 'application/pdf', 3);",
+            )
+            .unwrap();
+        let store = Store::with_connection(connection, None).unwrap();
+        // No parts and no preview: its body is all it has, and the list cuts its preview.
+        let old = store.email(1).unwrap().unwrap();
+        assert_eq!((old.html, old.rich), (None, None));
+        assert_eq!(old.attachments[0].content_id, None);
+        assert_eq!(
+            store.summary(1).unwrap().unwrap().preview,
+            "Hi, It came before."
+        );
+        let mut new = incoming("a@x.com", "New", "Plain.", 1);
+        new.html = "<p>Rich.</p>";
+        let id = store.insert_incoming(&new).unwrap();
+        let email = store.email(id).unwrap().unwrap();
+        assert_eq!(email.html.as_deref(), Some("<p>Rich.</p>"));
+        let id = store
+            .insert_incoming(&incoming("a@x.com", "Text", "Plain.", 2))
+            .unwrap();
+        assert_eq!(store.email(id).unwrap().unwrap().html, None);
+        let attachment = store
+            .add_attachment(id, "logo.png", "image/png", 4, None)
+            .unwrap();
+        store.set_content_id(attachment, "logo@x").unwrap();
+        let attachments = store.attachments(id).unwrap();
+        assert_eq!(attachments[0].content_id.as_deref(), Some("logo@x"));
+    }
+
+    #[test]
+    fn a_draft_keeps_its_preview_up_to_date() {
+        let store = Store::open_in_memory().unwrap();
+        let mut draft = Draft {
+            to: "a@x.com".into(),
+            cc: String::new(),
+            subject: "Plans".into(),
+            body: "First go.".into(),
+            language: Language::EnglishUs,
+            in_reply_to: None,
+        };
+        let id = store.save_draft(None, &draft, at(0)).unwrap();
+        assert_eq!(store.summary(id).unwrap().unwrap().preview, "First go.");
+        draft.body = "Second go.\n\nOn Friday, A wrote:\n> Hi".into();
+        store.save_draft(Some(id), &draft, at(1)).unwrap();
+        assert_eq!(store.summary(id).unwrap().unwrap().preview, "Second go.");
+        store.send_draft(id, "Me", at(2)).unwrap();
+        assert_eq!(store.summary(id).unwrap().unwrap().preview, "Second go.");
     }
 
     #[test]

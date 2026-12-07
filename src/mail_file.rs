@@ -11,8 +11,9 @@
 //!     "mailbox": "inbox", "seen": false,
 //!     "from": "Name <a@b.sk>", "reply_to": "", "to": "Me <me@example.com>", "cc": "",
 //!     "subject": "…", "received_at": "2026-11-25T07:41:00Z",
-//!     "thread": "t1", "text": "…", "remote_images": 0,
-//!     "attachments": [{ "name": "a.pdf", "type": "application/pdf", "file": "a/a.pdf" }]
+//!     "thread": "t1", "text": "…", "html": "<p>…</p>", "remote_images": 0,
+//!     "attachments": [{ "name": "a.pdf", "type": "application/pdf", "file": "a/a.pdf",
+//!                       "cid": "logo@x" }]
 //!   }]
 //! }
 //! ```
@@ -21,7 +22,8 @@
 //!   `drafts`, `trash`, `blocked`), and the message goes there as it is: a sender's flags don't
 //!   move it.
 //! - Messages with the same `thread` are one thread (none: on its own).
-//! - `text` is the body. An attachment's `file` is relative to the JSON file.
+//! - `text` and `html` are its parts (either may be left out). An attachment's `file` is
+//!   relative to the JSON file; `cid`, an inline image's content id, which the HTML refers to.
 //! - A sender's flags apply to whoever sent one of the messages; anyone else is left out.
 //! - Fields it doesn't know are skipped.
 
@@ -77,8 +79,8 @@ struct Message {
     subject: String,
     received_at: DateTime<Utc>,
     thread: Option<String>,
-    #[serde(default)]
-    text: String,
+    text: Option<String>,
+    html: Option<String>,
     #[serde(default)]
     remote_images: usize,
     #[serde(default)]
@@ -91,6 +93,7 @@ struct AttachmentFile {
     #[serde(rename = "type")]
     mime_type: String,
     file: String,
+    cid: Option<String>,
 }
 
 /// Adds the mail in the file at `path` to the store, all of it or nothing. How many messages.
@@ -124,7 +127,8 @@ pub fn load(store: &Store, path: &Path) -> Result<usize> {
                 to: &message.to,
                 cc: &message.cc,
                 subject: &message.subject,
-                body: &message.text,
+                text: message.text.as_deref().unwrap_or_default(),
+                html: message.html.as_deref().unwrap_or_default(),
                 remote_images: message.remote_images,
                 received_at: message.received_at,
             })?;
@@ -134,13 +138,16 @@ pub fn load(store: &Store, path: &Path) -> Result<usize> {
                     std::fs::read(&file).with_context(|| format!("reading {}", file.display()))?;
                 let blob_id = format!("file-{index}-{number}");
                 store.add_mock_blob(&blob_id, &data)?;
-                store.add_attachment(
+                let attachment_id = store.add_attachment(
                     id,
                     &attachment.name,
                     &attachment.mime_type,
                     data.len() as u64,
                     Some(&blob_id),
                 )?;
+                if let Some(cid) = &attachment.cid {
+                    store.set_content_id(attachment_id, cid)?;
+                }
             }
             if let Some(thread) = &message.thread {
                 match threads.get(thread.as_str()) {
@@ -193,7 +200,9 @@ mod tests {
           "to": "Me <me@example.com>", "subject": "Chata", "received_at": "2026-11-01T08:00:00Z",
           "thread": "t1", "text": "Ideme na chatu?", "eml": "eml/0001.eml",
           "attachments": [{ "name": "mapa.pdf", "type": "application/pdf", "size": 3,
-                            "file": "files/mapa.pdf" }] },
+                            "file": "files/mapa.pdf" },
+                          { "name": "logo.png", "type": "image/png", "file": "files/logo.png",
+                            "cid": "logo@example" }] },
         { "mailbox": "sent", "seen": true, "from": "Me <me@example.com>",
           "to": "Jana Nováková <jana@example.sk>", "subject": "Re: Chata",
           "received_at": "2026-11-01T09:00:00Z", "thread": "t1", "text": "Jasné." },
@@ -203,7 +212,7 @@ mod tests {
           "html": "<p>Super!</p>" },
         { "mailbox": "news", "seen": false, "from": "Weekly <weekly@news.example>",
           "to": "me@example.com", "subject": "Issue 1", "received_at": "2026-11-03T06:00:00Z",
-          "thread": null, "text": "News.", "remote_images": 4 },
+          "thread": null, "text": "News.", "html": null, "remote_images": 4 },
         { "mailbox": "inbox", "seen": false, "from": "stranger@example.org",
           "to": "me@example.com", "subject": "Hello", "received_at": "2026-11-04T06:00:00Z",
           "text": "Hi." },
@@ -216,6 +225,7 @@ mod tests {
         let folder = tempfile::tempdir().unwrap();
         std::fs::create_dir(folder.path().join("files")).unwrap();
         std::fs::write(folder.path().join("files/mapa.pdf"), b"PDF").unwrap();
+        std::fs::write(folder.path().join("files/logo.png"), b"PNG!").unwrap();
         let path = folder.path().join("mail.json");
         std::fs::write(&path, FILE).unwrap();
         let store = Store::open_in_memory().unwrap();
@@ -239,6 +249,7 @@ mod tests {
         assert_eq!(news[0].subject, "Issue 1");
         let issue = store.email(news[0].id).unwrap().unwrap();
         assert_eq!(issue.body, "News.");
+        assert_eq!(issue.html, None);
         assert_eq!(issue.remote_images, 4);
         assert_eq!(issue.received_at.to_rfc3339(), "2026-11-03T06:00:00+00:00");
     }
@@ -282,9 +293,11 @@ mod tests {
         let (store, _folder) = loaded();
         let archive = store.emails(Mailbox::Archive, 10).unwrap();
         let attachments = store.attachments(archive[0].id).unwrap();
-        assert_eq!(attachments.len(), 1);
+        assert_eq!(attachments.len(), 2);
         assert_eq!(attachments[0].name, "mapa.pdf");
         assert_eq!(attachments[0].size, 3);
+        assert_eq!(attachments[0].content_id, None);
+        assert_eq!(attachments[1].content_id.as_deref(), Some("logo@example"));
     }
 
     #[test]

@@ -574,7 +574,8 @@ pub fn seed_at(store: &Store, now: DateTime<Utc>) -> Result<()> {
                 to: sample.to,
                 cc: "",
                 subject: sample.subject,
-                body: sample.body,
+                text: sample.body,
+                html: "",
                 remote_images: sample.remote_images,
                 received_at: ago(sample.hours_ago),
             })?;
@@ -608,7 +609,8 @@ pub fn seed_at(store: &Store, now: DateTime<Utc>) -> Result<()> {
                 to: ME,
                 cc: "",
                 subject,
-                body: &body,
+                text: &body,
+                html: "",
                 remote_images: 1,
                 received_at: ago(24. * (0.3 + index as f64 * NOTIFICATION_DAYS_APART)),
             })?;
@@ -622,8 +624,9 @@ pub fn seed_at(store: &Store, now: DateTime<Utc>) -> Result<()> {
             to: ME,
             cc: "",
             subject: "Lunch moved to Thursday",
-            body: "Hey,\n\nSomething came up on Wednesday, can we do Thursday instead? Same \
+            text: "Hey,\n\nSomething came up on Wednesday, can we do Thursday instead? Same \
                    place, 12:30.\n\nSarah",
+            html: "",
             remote_images: 0,
             received_at: ago(24. * 6.),
         })?;

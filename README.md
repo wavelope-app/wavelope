@@ -219,7 +219,7 @@ apart from the field's own `⌘A`, `⌘C` and `⌘Z` (select all, copy, undo typ
 | File | |
 |---|---|
 | `main.rs` | arguments, globals, key bindings, menus, the main window |
-| `store.rs` | the SQLite database: schema, mail, senders, drafts, search, settings, pending changes |
+| `store.rs` | the SQLite database: schema, mail (its text, its HTML as it came, what its sheet shows, its preview), senders, drafts, search, settings, pending changes |
 | `sample.rs` | sample mail for a new database (Phase 2) |
 | `mail_file.rs` | mail from a JSON file for a new database instead (`--mail`) |
 | `mail.rs` | what the shortcuts do to mail (`apply`, in one transaction), and undoing it (`revert`); the events every window listens to |
