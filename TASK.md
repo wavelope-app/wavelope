@@ -137,6 +137,11 @@ Screening new senders out. New section "Screened out" or "Blocked". "b" next to 
 
 - Power through should go seamlessly through all emails in New section, including new senders. There's no need for the "continue with new senders?" special screen.
 
+## Phase 2.12
+
+- Redesign thread view with the sender name and email address moving to the left, outside of the email paper, together with a profile image placeholder. The idea is to make it look more like a conversation. Let's start with a HTML artefact with variations we can try.
+- The message read countdown should move from right corner to the left corner, so it's more naturally in the line of sight.
+
 ## Phase 3
 
 Email rendering - I want complex HTML emails to render well, but with automatic light/dark mode. Explore libraries and different approaches for this. Is there a well defined standard for a subset of HTML an email client should support?
