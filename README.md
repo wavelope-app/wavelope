@@ -54,12 +54,13 @@ What it's for:
   as in Self: again, the one before; Tab and ⇧Tab in its menu, the next and the one before;
   1–9 picks a suggestion, `L` learns the word, `I` ignores it, each going on to the next.
 - **Writing in place.** A new message (`n`, `⌘N` anywhere), a forward or a draft is a page of its
-  own, a sheet like a message's with me beside it on the right, what it is under my name. A reply
-  is written on a sheet at the bottom of the thread it answers (in a message's own window too),
-  the message it answers staying lifted meanwhile. Along the bottom of the sheet, its buttons, led
-  by their keys: the language, Close, Discard, and Send on the right. Escape or `⌘W` closes it and
-  keeps the draft; a reply only opened, with nothing written, isn't kept. Sent, a new message goes on to Sent, where it's selected (powering through, back to
-  the message); a reply stays in its thread, the current message.
+  own, a sheet like a message's with me beside it on the right, what it is under my name. A reply is
+  written on a sheet at the bottom of the thread it answers (in a message's own window too), the
+  message it answers staying lifted meanwhile. Along the bottom of the sheet, its buttons, led by
+  their keys: the language, Close, Discard, and Send on the right. Escape or `⌘W` closes it and
+  keeps the draft; a reply only opened, with nothing written, isn't kept. Sent, a new message goes
+  on to Sent, where it's selected (powering through, back to the message); a reply stays in its
+  thread, the current message.
 - **Messages in windows of their own**, from anywhere: `o`, or ⌘-click a row.
 - **Attachments on demand.** Their names and sizes are always shown; they download when opened.
 - **Search** ranks with SQLite FTS5's BM25 (subject weighing most), ignoring diacritics. The ×
@@ -80,9 +81,10 @@ What it's for:
   into an envelope that flies into its tab, and the tab gulps it down. Spam turns it red on
   the way. Undo plays it backwards: the tab spits the envelope out and it unfolds where the
   message shows again. A message sent folds up the same way, from where it was written, and
-  the Sent tab swallows it.
-- **Selectable text.** A message's subject, the band's address and the body select with the mouse (drag,
-  double-click a word, triple-click a paragraph); `⌘C` copies the selection.
+  the Sent tab swallows it. A reply stays in its thread: its sheet folds up into the envelope
+  and unfolds again in the same place, as the message sent, and the page doesn't move.
+- **Selectable text.** A message's subject, the band's address and the body select with the mouse
+  (drag, double-click a word, triple-click a paragraph); `⌘C` copies the selection.
 - **Names and addresses.** A name and its address on one line have a faint dot between them,
   `Jana Nováková · jana@example.sk`, with no angle brackets: a sent message's row in a list, the
   To and Cc fields (which take either; a message's header has the usual
@@ -265,13 +267,14 @@ last and the first, the new senders' at the bottom of what's new), copies a new 
 sees the band over their message, sees it marked read after 3 seconds (counting down in its sheet's
 bottom left corner, its folded corner unfolding), finds its date in the margin on the left of its
 sheet and switches it between "ago" and in full, selects a word of a message by double-clicking it
-and copies it, approves the sender and undoes it (by key, and by the band's button), moves the message to spam (the envelope flying to the Spam tab), goes from tab
-to tab with Tab (Blocked too), powers through the new mail from the button beside the "New" heading
-(a message in its thread, moving through it with j, k, g and G, marking read, archiving, undoing
-with the envelope flying back, going on to the next thread and back), downloads and opens an
-attachment, replies in Slovak at the bottom of the thread (the language, keyboard and signature
-following the `.sk` address, the keyboard back to U.S. after) and sees the reply fly to Sent and
-join the thread, goes straight on from the approved senders to the new senders' mail (marked read,
+and copies it, approves the sender and undoes it (by key, and by the band's button), moves the
+message to spam (the envelope flying to the Spam tab), goes from tab to tab with Tab (Blocked too),
+powers through the new mail from the button beside the "New" heading (a message in its thread,
+moving through it with j, k, g and G, marking read, archiving, undoing with the envelope flying
+back, going on to the next thread and back), downloads and opens an attachment, replies in Slovak at
+the bottom of the thread (the language, keyboard and signature following the `.sk` address, the
+keyboard back to U.S. after) and sees the reply fold up and unfold in its place in the thread, the
+page not moving, goes straight on from the approved senders to the new senders' mail (marked read,
 it stays under "New"), blocks a new sender (the envelope flying to the ⋮ menu, Blocked there with
 `8`), undoes it and blocks them again, shows tabs with the number row on the Slovak keyboard, opens
 the reply in Sent and moves through its thread with k, the mouse moving over a message and a click,

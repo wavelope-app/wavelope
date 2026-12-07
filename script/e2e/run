@@ -451,11 +451,24 @@ check "to Jana, as a message's header has it (the field shows Jana Nováková ·
 check "open for more than 3 seconds while replying, Jana's is read" \
   wait_for 4 log_since "email $dinner seen after 3 s"
 shot 07-reply
+check "the reply's place is on screen" wait_for 3 log_has "reply in its thread at "
+reply_at=$(at "reply in its thread")
 key $KEY_RETURN cmd
-sleep 0.35
+sleep 0.3
 shot 07b-sending
+sleep 0.25
+shot 07b-unfolding
 check "⌘Return sends it" wait_for 3 log_since "sent email $reply"
-check "its sheet folds up and flies to the Sent tab" wait_for 3 log_since "flew email $reply to sent"
+check "its sheet folds up where it was" wait_for 3 log_since "folding email $reply in its thread"
+check "and unfolds there, as the message sent" wait_for 3 log_since "unfolded email $reply in its thread"
+check "without flying to the Sent tab: a reply stays in its thread" \
+  bash -c "! (tail -n +$log_start '$log' | grep -q 'flew email $reply to sent')"
+sleep 0.3
+sent_at=$(at "email $reply in its thread")
+check "in the reply's place: the page didn't move" \
+  bash -c "[[ -n '$sent_at' && -n '$reply_at' ]] &&
+    (( ${sent_at#*,} - ${reply_at#*,} <= 6 && ${reply_at#*,} - ${sent_at#*,} <= 6 )) ||
+    { echo '    reply at $reply_at, sent at $sent_at'; exit 1; }"
 check "it's in Sent" equals "$(mailbox_of "$reply")" sent
 check "with the Slovak signature" \
   bash -c "sqlite3 '$db' 'select body from emails where id = $reply' | tail -2 | tr '\n' '|' | grep -q '^S pozdravom|Ja|$'"

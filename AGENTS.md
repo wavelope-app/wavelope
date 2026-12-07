@@ -76,13 +76,14 @@ phases.
   `email_window.rs`); `showed dates in full`, `showed dates as time ago`, `showed thread of email N:
   K messages`, `showed email N in its thread` (the current message of a thread changed), `marking
   email N as read`, `email N seen after 3 s`, `replying at the bottom of the thread of email N`,
+  `folding email N in its thread`, `unfolded email N in its thread` (a reply sent),
   `scrolled half a page down`, `scrolled half a page up` (`email_view.rs`); `opened email N in a new
   window`, `closed the window of email N` (`email_window.rs`); `opened compose (KIND)`, `closed
   compose`, `compose language: CODE`, `saved draft N`, `discarded draft N`, `sent email N`
   (`compose.rs`); `next misspelling: WORD`, `next misspelling: none` (`spelling_walk.rs`); `left a
   spellchecked field: N misspelled` (`text_field.rs`); `downloaded attachment N`, `opened attachment
   N` (`attachments.rs`); `attachment N at X,Y`, `text of email N at X,Y`, `date of email N at X,Y`,
-  `email N in its thread at X,Y`, `countdown of email N at X,Y`, `band of email N at X,Y`, `approve
+  `email N in its thread at X,Y`, `reply in its thread at X,Y`, `countdown of email N at X,Y`, `band of email N at X,Y`, `approve
   button at X,Y`, `block button at X,Y`, `power through button at X,Y`, `clear search button at
   X,Y` (`email_view.rs`, `mail_list.rs`, `root.rs`, where the test clicks, through
   `layout::log_position`); `added sample mail` (`main.rs`).
@@ -138,9 +139,12 @@ phases.
 - An action that moves a message out of sight says where it went (`mail::Done::to`), and the
   main window flies an envelope there (`flight.rs`); undoing it flies the envelope back out
   of that tab, to the message's row or sheet (hidden until it lands: `flight::Landing`).
-  Sending folds the message's sheet into an envelope that flies to the Sent tab, from where
-  `MailEvent::Sent` says the sheet was (`flight::Origin`); sent from a message's own window,
-  the Sent tab only gulps. With Reduce Motion on, nothing flies.
+  Sending a message written on a page of its own folds its sheet into an envelope that flies to
+  the Sent tab, from where `MailEvent::Sent` says the sheet was (`flight::Origin`). A reply
+  stays in its thread (`from` is `None`): the thread folds its sheet up and unfolds it in the
+  same place as the message sent (`flight::refold`, drawn by `EmailView`, in either window),
+  keeping the room it took below it (`EmailView::room_below`) so the page doesn't move. With
+  Reduce Motion on, nothing flies or folds.
 - Writing happens in the main window: a new message, a forward or a draft on a page of its own
   (`Page::Compose`, which goes back to the page before), a reply at the bottom of the thread it
   answers (`EmailView::reply`; a draft of one too), in a message's own window as well. Its

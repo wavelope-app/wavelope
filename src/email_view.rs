@@ -48,14 +48,14 @@ use chrono::{DateTime, Local, Utc};
 use gpui::{
     Action, AnyElement, App, AppContext, Bounds, ClickEvent, Context, Entity, FocusHandle,
     Focusable, Global, Hsla, MouseButton, PathBuilder, Pixels, ScrollEvent, ScrollHandle,
-    SharedString, Subscription, Task, Window, canvas, div, point, prelude::*, px,
+    SharedString, Subscription, Task, Window, canvas, div, point, prelude::*, px, size,
 };
 
 use crate::address;
 use crate::attachments;
 use crate::compose::{self, ComposeEvent, ComposeKind, ComposeView, Place};
 use crate::debug_log;
-use crate::flight::Landing;
+use crate::flight::{self, Landing};
 use crate::fold::{self, Folding};
 use crate::format;
 use crate::glide::Glide;
@@ -210,6 +210,19 @@ struct Reading {
     countdown: Option<Countdown>,
 }
 
+/// A reply just sent, the message `id` now, where the reply was written. Its sheet folds up and
+/// unfolds again there as the message sent (`flight::refold`), and the column keeps the room the
+/// reply took (`EmailView::room_below`), so nothing moves.
+struct JustSent {
+    id: i64,
+    /// How tall the reply's sheet was.
+    height: f32,
+    /// When it started folding (`None` once it's open, or with Reduce Motion).
+    folding: Option<Instant>,
+    /// The room below has been made up to the reply's height (once the message sent is drawn).
+    measured: bool,
+}
+
 struct Countdown {
     started: Instant,
     /// Marks it read, when it's done.
@@ -236,6 +249,11 @@ pub struct EmailView {
     reading: Option<Reading>,
     /// A reply being written, at the bottom of the thread.
     reply: Option<Entity<ComposeView>>,
+    /// The reply just sent, folding and unfolding where it was.
+    just_sent: Option<JustSent>,
+    /// Below the last message, past the usual room: what a reply sent took more than the message
+    /// it is now, so the column needn't move up when it goes.
+    room_below: f32,
     /// The reply has the keyboard (as of the last frame): the current message, the one answered,
     /// stays lifted, and the mouse over the thread doesn't change it.
     reply_focused: bool,
@@ -375,6 +393,8 @@ impl EmailView {
                 landing: None,
                 reading: None,
                 reply: None,
+                just_sent: None,
+                room_below: 0.,
                 reply_focused: false,
                 lifts: Lifts::at_rest(Some(id)),
                 glide: None,
@@ -512,8 +532,9 @@ impl EmailView {
                 &reply,
                 window,
                 // Sent, closed or discarded: it goes, and the thread has the keyboard again.
-                // Sent, it's in the thread now, the current message.
-                |this, _, event: &ComposeEvent, window, cx| {
+                // Sent, it's in the thread now, the current message, where the reply was.
+                |this, reply, event: &ComposeEvent, window, cx| {
+                    let height = reply.read(cx).sheet_height();
                     this.reply = None;
                     window.focus(&this.focus_handle, cx);
                     if let ComposeEvent::Sent { id } = event
@@ -521,6 +542,9 @@ impl EmailView {
                         && let Some(index) = this.position(*id)
                     {
                         this.select(index, false, cx);
+                        if let Some(height) = height {
+                            this.unfold_sent(*id, height, cx);
+                        }
                     }
                     cx.notify();
                 },
@@ -532,10 +556,70 @@ impl EmailView {
             ));
         }
         // It's the column's child after the messages: its top at the top of the page.
+        self.room_below = 0.;
         self.glide = None;
         self.scroll.scroll_to_top_of_item(self.messages.len());
         cx.notify();
         Ok(())
+    }
+
+    /// The reply just sent is the message `id` now, in its place at the bottom of the thread: its
+    /// sheet, `height` tall, folds up and unfolds there as the message sent, and the room it took
+    /// stays below it (all of it until the message sent is drawn), so the column doesn't move.
+    fn unfold_sent(&mut self, id: i64, height: f32, cx: &App) {
+        self.room_below = height + GAP;
+        let folding = (!cx.reduce_motion()).then(Instant::now);
+        if folding.is_some() {
+            debug_log(format_args!("folding email {id} in its thread"));
+        }
+        self.just_sent = Some(JustSent {
+            id,
+            height,
+            folding,
+            measured: false,
+        });
+    }
+
+    /// The reply just sent, folding up or unfolding as the message `id` (whose sheet stays hidden
+    /// meanwhile), `ms` in.
+    fn unfolding(&self, id: i64, now: Instant) -> Option<(&JustSent, f32)> {
+        let sent = self.just_sent.as_ref().filter(|sent| sent.id == id)?;
+        let started = sent.folding?;
+        Some((
+            sent,
+            now.saturating_duration_since(started).as_secs_f32() * 1000.,
+        ))
+    }
+
+    /// The room a reply sent took, as much as the message it is now is shorter (once that's
+    /// drawn), and its folding up and unfolding: over once it's open. Returns whether there's
+    /// more to come (for another frame).
+    fn follow_sent(&mut self, now: Instant) -> bool {
+        let Some(sent) = &mut self.just_sent else {
+            return false;
+        };
+        if !sent.measured {
+            let drawn = self
+                .messages
+                .iter()
+                .find(|message| message.email.id == sent.id)
+                .and_then(|message| message.sheet_bounds.get());
+            if let Some(sheet) = drawn {
+                self.room_below = (sent.height - sheet.size.height.as_f32()).max(0.);
+                sent.measured = true;
+            }
+        }
+        if let Some(started) = sent.folding
+            && now.saturating_duration_since(started).as_secs_f32() * 1000. >= flight::REFOLD_END
+        {
+            sent.folding = None;
+            debug_log(format_args!("unfolded email {} in its thread", sent.id));
+        }
+        let more = !sent.measured || sent.folding.is_some();
+        if !more {
+            self.just_sent = None;
+        }
+        more
     }
 
     /// How high the message at `index` is lifted now: in a thread, 1 the current one, 0 the
@@ -1247,10 +1331,12 @@ impl EmailView {
         let countdown = self.render_countdown(index, scale, watch, theme, cx);
         let sheet_bounds = message.sheet_bounds.clone();
         let in_thread = self.messages.len() > 1;
+        // Hidden while an envelope flies back to it, or while it unfolds as a reply sent.
         let landing = self
             .landing
             .as_ref()
-            .is_some_and(|landing| landing.get() == Some(id));
+            .is_some_and(|landing| landing.get() == Some(id))
+            || self.unfolding(id, Instant::now()).is_some();
         div()
             .id(("sheet", id as u64))
             .relative()
@@ -1305,6 +1391,25 @@ impl EmailView {
         let width = layout.sheet_width;
         let first = index == 0;
         let sheet = self.render_sheet(index, style, theme, cx);
+        // A reply just sent, folding up and unfolding over its sheet, from its top left.
+        let letter = self
+            .unfolding(self.messages[index].email.id, Instant::now())
+            .and_then(|(sent, ms)| {
+                let sheet_width = width * style.scale;
+                let drawn = self.messages[index].sheet_bounds.get();
+                let into = drawn.map_or(sent.height, |sheet| sheet.size.height.as_f32());
+                let at = |height: f32| {
+                    Bounds::new(point(px(0.), px(0.)), size(px(sheet_width), px(height)))
+                };
+                flight::refold(at(sent.height), at(into), ms)
+            })
+            .map(|frame| flight::render(frame, theme));
+        let sheet = div()
+            .relative()
+            .w_full()
+            .child(sheet)
+            .children(letter)
+            .into_any_element();
         let band = if first {
             self.render_band(theme, cx)
         } else {
@@ -1362,7 +1467,25 @@ impl EmailView {
                     .w(px(layout.sheet_width))
                     .pt(px(GAP))
                     .child(margin::beside(
-                        reply.clone().into_any_element(),
+                        div()
+                            .relative()
+                            .child(reply.clone())
+                            // In its top margin, as a message's in its thread, for the e2e test.
+                            .child(
+                                canvas(
+                                    |bounds, _, _| {
+                                        let margin =
+                                            point(bounds.center().x, bounds.top() + px(14.));
+                                        log_position("reply in its thread".into(), margin);
+                                    },
+                                    |_, _, _, _| {},
+                                )
+                                .absolute()
+                                .top_0()
+                                .left_0()
+                                .size_full(),
+                            )
+                            .into_any_element(),
                         layout.sheet_width,
                         who,
                         layout,
@@ -1594,6 +1717,9 @@ impl Render for EmailView {
         if self.settle() || self.keep_in_place(&lifts, now) {
             window.request_animation_frame();
         }
+        if self.follow_sent(now) {
+            window.request_animation_frame();
+        }
         // Whether the bottom of a message's sheet is on the page counts once the column is where
         // it'll stay: not laid out hidden, nor on its way to another message.
         let watch = self.settling == 0 && self.glide.is_none();
@@ -1663,7 +1789,7 @@ impl Render for EmailView {
                     .flex_col()
                     .children(messages)
                     .children(reply)
-                    .child(div().flex_none().h(px(120.))),
+                    .child(div().flex_none().h(px(120. + self.room_below))),
             )
     }
 }

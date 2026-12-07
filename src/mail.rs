@@ -70,7 +70,8 @@ pub enum MailEvent {
     /// Only a draft changed (saved while it's written, or emptied): only what shows drafts
     /// reads again, and the counts.
     DraftChanged,
-    /// Message `id` was sent, from its sheet at `from`. It's a change too.
+    /// Message `id` was sent, from its sheet at `from` on a page of its own (`None`: a reply, at
+    /// the bottom of its thread, where it stays). It's a change too.
     Sent {
         id: i64,
         from: Option<crate::flight::Origin>,

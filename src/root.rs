@@ -256,22 +256,12 @@ impl Root {
             self.refresh_counts(cx);
             return;
         }
-        if let MailEvent::Sent { id, from } = event {
-            match from.filter(|from| from.window == window.window_handle()) {
-                // Its sheet folds up into an envelope that flies to the Sent tab.
-                Some(from) => self.fly(*id, Some(from.bounds), Mailbox::Sent, window, cx),
-                // Sent from another window: the Sent tab swallows it all the same.
-                None if !cx.reduce_motion() && self.flight.is_none() => self.start_flight(
-                    Flight {
-                        from: page_middle(window),
-                        to: Mailbox::Sent,
-                        started: Instant::now(),
-                        direction: Direction::Arrive,
-                    },
-                    cx,
-                ),
-                None => {}
-            }
+        // Written on a page of its own, its sheet folds up into an envelope that flies to the Sent
+        // tab. (A reply stays in its thread, which folds and unfolds it in place.)
+        if let MailEvent::Sent { id, from } = event
+            && let Some(from) = from.filter(|from| from.window == window.window_handle())
+        {
+            self.fly(*id, Some(from.bounds), Mailbox::Sent, window, cx);
         }
         self.list.update(cx, |list, cx| list.reload(cx));
         self.refresh_counts(cx);

@@ -770,17 +770,26 @@ impl ComposeView {
         }
         debug_log(format_args!("sent email {id}"));
         self.finished = true;
-        // Its sheet folds up into an envelope that flies to Sent, from where it is.
-        let from = self.visible_sheet_bounds().map(|bounds| flight::Origin {
-            window: window.window_handle(),
-            bounds,
-        });
+        // On a page of its own, its sheet folds up into an envelope that flies to Sent, from where
+        // it is. A reply stays in its thread: the thread folds it up and unfolds it in place.
+        let from = self
+            .visible_sheet_bounds()
+            .filter(|_| self.on_page)
+            .map(|bounds| flight::Origin {
+                window: window.window_handle(),
+                bounds,
+            });
         mail::mail(cx).update(cx, |_, cx| cx.emit(MailEvent::Sent { id, from }));
         self.restore_keyboard(window);
         cx.emit(ComposeEvent::Sent { id });
     }
 
     /// The part of the sheet on screen, in the window.
+    /// How tall its sheet was drawn last (a reply's, to fold up in its thread once it's sent).
+    pub fn sheet_height(&self) -> Option<f32> {
+        Some(self.sheet_bounds.get()?.size.height.as_f32())
+    }
+
     fn visible_sheet_bounds(&self) -> Option<Bounds<Pixels>> {
         let sheet = self.sheet_bounds.get()?;
         let visible = sheet.intersect(&self.scroll.bounds());
