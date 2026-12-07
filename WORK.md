@@ -5,19 +5,53 @@ Newest first within each section. See TASK.md for the brief.
 
 ## Pending
 
-### Phase 3: HTML email (from the code review)
+### Phase 3: plain text, the quote at the end hidden
 
-- [ ] Keep `emails.body` the text part (search, previews, quoting and the selectable text read
-      it) and add the HTML beside it: a migration step with `html TEXT` and `preview TEXT`;
-      `Email::html`; `summary_select` reads `coalesce(preview, substr(body…))`, so the list
-      stops re-cutting previews each frame (`mail_list.rs`). Inline images need `cid` and
-      `disposition` on `attachments`. Settle this before picking a renderer.
+Decided: a message shows its `text/plain` part, with no HTML to text conversion for now. Most
+mail is `multipart/alternative` (mail programs and newsletter services write a text part; spam
+filters count against HTML-only mail), so what the sender wrote as text is there. gpui renders
+no HTML, and the body as a `TextField` keeps our type, size, dark theme, selection and the
+countdown at the end of the sheet. The HTML is kept only for the original, opened in a webview
+window of its own. Converting HTML-only mail can come later, if real mail asks for it.
+
+- [ ] Storage: `emails.body` stays the text part (search, previews, quoting and the selectable
+      text read it); a migration step adds `html TEXT` (only the original's window reads it)
+      and `preview TEXT`; `Email::html`; `summary_select` reads
+      `coalesce(preview, substr(body…))`, so the list stops re-cutting previews each frame
+      (`mail_list.rs`). An HTML-only message has an empty `body`: its words aren't searchable,
+      and its row has no preview until Phase 5 fills `preview` from JMAP's own.
+- [ ] Sample mail for it (`sample.rs` and the e2e script together): an HTML-only message, a
+      newsletter whose text part writes its links as `text ( URL )`, replies quoted the Gmail
+      and Outlook ways and in Slovak, an inline reply, a forward.
+- [ ] Links: a URL in a body is clickable (the default browser opens it) in the read-only
+      `TextField`, which has no links yet. `text ( URL )`, `text <URL>` and `text [URL]`, as
+      newsletter services write a link into a text part, show the text alone, clickable.
+- [ ] Hiding the quote at the end of a reply, and only that: the attribution line ("On …
+      wrote:", Slovak "… napísal(a):") and the `>` lines after it to the end (a signature
+      after them too), or Outlook's original, unquoted, under its "From:/Sent:/To:" lines
+      (Slovak "Od:/Odoslané:/Komu:"). Quotes between the reply's own lines stay muted with
+      their bar (`format.rs`). A forward ("Begin forwarded message:", "---------- Forwarded
+      message ---------") is never hidden. A plain function over the text, unit tested, that
+      `store::preview` can share (it leaves the quotes out already). The body's field gets the
+      text without it; under it a dim box, "Reveal quoted text", shows it (a click, or a key:
+      a `MailAction` through `keys::on_mail_actions`). New log lines for the e2e script, in
+      AGENTS.md's list.
+- [ ] The original in a window of its own: a `WKWebView` (`objc2-web-kit`, or `wry`; gpui has
+      no webview) with JavaScript off (`WKWebpagePreferences`), links out to the default
+      browser, and remote loads blocked by a `WKContentRuleList` unless remote content is
+      allowed (below). A button and a key on any message with HTML; not for a blocked sender.
+      An HTML-only message says so in place of its body, with that button. Inline images
+      (`cid:`) need `cid` and `disposition` on `attachments`; until then they're attachments.
 - [ ] Whether remote content loads, decided in one place that fails closed:
       `Store::remote_content(&Email) -> RemoteContent { Allowed, Blocked }`, allowed only for
       your own mail or a sender row with `approved = 1` (an error or a missing row blocks).
-      Today three places (`summary_select`'s `coalesce(…, 1)`, `email_view`'s
-      `is_none_or(approved)` and `render_remote_notice`) treat a missing sender as approved:
-      harmless with plain text, not with HTML.
+      It gates the original's webview. Today a missing sender row counts as approved
+      (`summary_select`'s `coalesce(…, 1)`; `email_view`'s band shows only for a row with
+      `approved = 0`): harmless with plain text, not in a webview. The band's note ("Blocked
+      N remote images…") then speaks of the original.
+- [ ] Real mail to test on, from the operator: a few messages as `.eml` in `references/mail/`,
+      personal details removed (newsletters, replies from Gmail, Apple Mail and Outlook, an
+      HTML-only one).
 
 ### Phase 4: Contacts
 
@@ -38,8 +72,11 @@ Newest first within each section. See TASK.md for the brief.
       and `EmailSubmission/set`, then clear them; retry while offline. Read them back with a
       `Change::parse` and `Store::pending()`; collapse each message's changes to its last
       mailbox and read state (archive then undo queues two moves).
-- [ ] Bodies: fetch the text and HTML parts; render HTML safely, with remote content blocked
-      for senders who aren't approved (the model is in place: `remote_images`).
+- [ ] Bodies (Phase 3 shows the text only): `textBody` with `fetchTextBodyValues` into `body`,
+      but `textBody` falls back to the `text/html` part in HTML-only mail (RFC 8621): HTML
+      there leaves `body` empty. `htmlBody` into `html`, JMAP's `preview` into `preview`.
+      Unwrap `format=flowed` text (RFC 3676) when the part's Content-Type says so. Count
+      `remote_images` from the HTML.
 - [ ] Attachments from the blob download URL instead of `mock_blobs`, off the UI thread:
       split `attachments::download` into a fetch (on `background_executor`) and storing the
       file (main thread), with a "Downloading…" state on the row. The log lines stay.
