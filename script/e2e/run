@@ -372,6 +372,16 @@ check "the quote at the end of Maria's reply is hidden: a box under it shows it"
 log_mark
 key $KEY_Q
 check "q shows it" wait_for 3 log_since "showed the quote of email $contract"
+sleep 0.4
+shot 05a-quote-shown
+log_mark
+key $KEY_Q
+check "q again hides it" wait_for 3 log_since "hid the quote of email $contract"
+check "its box back where it was" wait_for 3 log_since "quote of email $contract at "
+position=$(at "quote of email $contract")
+log_mark
+click "${position%,*}" "${position#*,}"
+check "a click on the box shows it again" wait_for 3 log_since "showed the quote of email $contract"
 
 step "In a thread, j and k go from message to message, g and G to the first and the last"
 key $KEY_K

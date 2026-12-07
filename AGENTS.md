@@ -80,12 +80,12 @@ phases.
   `asked about moving sender A to news`, `cancelled moving sender A to news` (`root.rs`,
   `email_window.rs`); `showed dates in full`, `showed dates as time ago`, `showed thread of email N:
   K messages`, `showed email N in its thread` (the current message of a thread changed), `showed
-  the quote of email N`, `marking email N as read`, `email N seen after 3 s`, `replying at the
-  bottom of the thread of email N`, `scrolled half a page down`, `scrolled half a page up`
-  (`email_view.rs`); `opened the original of email N (remote content allowed)` (or `blocked`),
-  `loaded the original of email N`, `closed the original of email N` (`original.rs`); `opened
-  email N in a new window`, `closed the window of email N` (`email_window.rs`); `opened compose
-  (KIND)`, `closed compose`, `compose language: CODE`, `saved draft N`, `discarded draft N`,
+  the quote of email N`, `hid the quote of email N`, `marking email N as read`, `email N seen after
+  3 s`, `replying at the bottom of the thread of email N`, `scrolled half a page down`, `scrolled
+  half a page up` (`email_view.rs`); `opened the original of email N (remote content allowed)` (or
+  `blocked`), `loaded the original of email N`, `closed the original of email N` (`original.rs`);
+  `opened email N in a new window`, `closed the window of email N` (`email_window.rs`); `opened
+  compose (KIND)`, `closed compose`, `compose language: CODE`, `saved draft N`, `discarded draft N`,
   `sent email N` (`compose.rs`); `next misspelling: WORD`, `next misspelling: none`
   (`spelling_walk.rs`); `left a spellchecked field: N misspelled` (`text_field.rs`); `downloaded
   attachment N`, `opened attachment N` (`attachments.rs`); `attachment N at X,Y`, `text of email N

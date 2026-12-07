@@ -49,7 +49,7 @@ actions!(
         ScrollUp,
         HalfPageDown,
         HalfPageUp,
-        ShowQuote,
+        ToggleQuote,
         OpenOriginal,
         GoBack,
         NewMessage,
@@ -159,7 +159,7 @@ pub fn bind_keys(cx: &mut App) {
         KeyBinding::new("ctrl-d", HalfPageDown, reading),
         KeyBinding::new("ctrl-u", HalfPageUp, reading),
         // The quote at the end of a reply, hidden until it's asked for.
-        KeyBinding::new("q", ShowQuote, reading),
+        KeyBinding::new("q", ToggleQuote, reading),
         // The original: the message's HTML as it came, in a window of its own.
         KeyBinding::new("shift-o", OpenOriginal, reading),
         KeyBinding::new("cmd-[", GoBack, any),
