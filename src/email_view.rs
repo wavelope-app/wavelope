@@ -1462,7 +1462,9 @@ impl EmailView {
                 .text_size(px(HEADING_SIZE))
                 .line_height(px(HEADING_LINE_HEIGHT))
                 .font_weight(gpui::FontWeight::BOLD)
-                .child(self.subject.clone())
+                // No wider than the sheet: a long subject wraps, each line in the middle. (On its
+                // own, the field would keep the width of its longest line in a flex row.)
+                .child(div().min_w(px(0.)).child(self.subject.clone()))
         });
         div()
             .flex_none()

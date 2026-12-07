@@ -750,7 +750,7 @@ step "An HTML newsletter shows through Waterway's own subset of HTML; a click on
 log_mark
 key $KEY_3 cmd
 check "⌘3 shows the news" wait_for 3 log_since "showed tab news"
-byte=$(id_of "Issue #212: Local-first software, five years on")
+byte=$(id_of "Issue #212: Local-first software, five years on, where sync still hurts, and three libraries worth a look")
 check "the newsletter is first" selected_is "$byte"
 key $KEY_RETURN
 check "Return opens it" wait_for 3 log_since "opened email $byte"

@@ -63,7 +63,8 @@ rgb(204,204,204);padding-left:1ex"><div dir="ltr">Hi Maria,<div><br></div><div>T
 looks great. Let's go with all three phases.</div></div></blockquote></div>"#,
     ),
     (
-        "Issue #212: Local-first software, five years on",
+        "Issue #212: Local-first software, five years on, where sync still hurts, and three \
+         libraries worth a look",
         r#"<!DOCTYPE html><html><head><title>The Weekly Byte</title><style>
 .preheader { display: none !important; }
 @media (max-width: 600px) { .wide { width: 100% !important; } }
@@ -323,7 +324,8 @@ const SAMPLES: &[Sample] = &[
         seen: false,
         from: ("The Weekly Byte", "hello@weeklybyte.news"),
         to: ME,
-        subject: "Issue #212: Local-first software, five years on",
+        subject: "Issue #212: Local-first software, five years on, where sync still hurts, \
+                  and three libraries worth a look",
         body: "This week: what local-first apps got right, where sync still hurts, and three \
                libraries worth a look.\n\n1. CRDTs in practice\nTeams shipping CRDT-based sync \
                report fewer conflicts than they feared, and more trouble with schema \
