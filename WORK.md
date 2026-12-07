@@ -84,6 +84,12 @@ Newest first within each section. See TASK.md for the brief.
 
 ## Done
 
+### 2026-12-07: A new logo
+
+- `references/logo.png` replaced: the same envelope and waves, a brighter blue, the waves
+  drawn flat and clean. `script/make-icon` made `assets/app-icon/` from it as it was: no white
+  at the corners or along the edges. The theme's blues stay as they are.
+
 ### 2026-12-07: Phase 2.12
 
 On the branch `phase-2.12`, from `main`.
@@ -948,6 +954,7 @@ A review of the whole project (architecture, idiomatic Rust, modularity, readine
 ### 2026-12: Phase 1, the logo
 
 - `references/logo.png`; `script/make-icon` makes `assets/app-icon/` from it.
+- 2026-12-07: another (a brighter blue, flat waves); `script/make-icon` unchanged.
 - 2026-12-05: a new logo (a deeper blue, one wave curling over the envelope).
   `script/make-icon` now finds the squircle itself (trimmed off the white, 6 px more off for
   its rim) instead of a crop measured by hand, and the mask's corners are rounder (225 px of
