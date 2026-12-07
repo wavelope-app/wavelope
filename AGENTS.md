@@ -190,8 +190,9 @@ phases.
 
 ## Colors and type
 
-- The text is Albert Sans (`fonts.rs`, the OFL files in `assets/fonts/`), loaded before the
-  theme; `theme::SANS` names it. It has no ⌘ glyph, which falls back to the system font.
+- The text is Atkinson Hyperlegible Next (`fonts.rs`, the OFL files in `assets/fonts/`), loaded
+  before the theme; `theme::SANS` names it. It has no ⌘ glyph (nor ⇧, ↩, arrows), which falls
+  back to the system font.
 - E-mail addresses are in `theme::MONO` (`.AppleSystemUIFontMonospaced`, the system's SF Mono,
   there on every Mac), wherever they show: `TextField::addresses` (in text) or `address_list`
   (a field where they're typed), `ui::text_with_addresses` in a label, `font_family(theme::MONO)`

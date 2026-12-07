@@ -3121,7 +3121,7 @@ fn runs(
         let is_name_dot = field.name_dots.iter().any(within);
         let is_address = field.found_addresses.iter().any(within);
         // The em space an image's picture is drawn over: in the system's font, where it's an em
-        // wide (Albert Sans' is narrower).
+        // wide (the app's font has none).
         let is_picture = run.len() == rich::IMAGE.len_utf8()
             && field.spans.iter().any(|span| {
                 matches!(span.style, rich::Style::Image(_)) && span.range.start == run.start
