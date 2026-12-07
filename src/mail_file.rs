@@ -22,7 +22,8 @@
 //!   `drafts`, `trash`, `blocked`), and the message goes there as it is: a sender's flags don't
 //!   move it.
 //! - Messages with the same `thread` are one thread (none: on its own).
-//! - `text` and `html` are its parts (either may be left out). An attachment's `file` is
+//! - `text` and `html` are its parts (either may be left out); `text_format_flowed` and
+//!   `text_delsp`, how its text part is written (`format=flowed`). An attachment's `file` is
 //!   relative to the JSON file; `cid`, an inline image's content id, which the HTML refers to.
 //! - A sender's flags apply to whoever sent one of the messages; anyone else is left out.
 //! - Fields it doesn't know are skipped.
@@ -35,6 +36,7 @@ use chrono::{DateTime, Utc};
 use serde::Deserialize;
 
 use crate::address;
+use crate::rich::TextFormat;
 use crate::store::{Incoming, Mailbox, Store};
 
 #[derive(Deserialize)]
@@ -81,6 +83,10 @@ struct Message {
     thread: Option<String>,
     text: Option<String>,
     html: Option<String>,
+    #[serde(default)]
+    text_format_flowed: bool,
+    #[serde(default)]
+    text_delsp: bool,
     #[serde(default)]
     remote_images: usize,
     #[serde(default)]
@@ -129,6 +135,10 @@ pub fn load(store: &Store, path: &Path) -> Result<usize> {
                 subject: &message.subject,
                 text: message.text.as_deref().unwrap_or_default(),
                 html: message.html.as_deref().unwrap_or_default(),
+                format: TextFormat {
+                    flowed: message.text_format_flowed,
+                    delsp: message.text_delsp,
+                },
                 remote_images: message.remote_images,
                 received_at: message.received_at,
             })?;

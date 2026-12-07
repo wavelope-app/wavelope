@@ -10,6 +10,7 @@ use anyhow::Result;
 use chrono::{DateTime, Duration, Utc};
 
 use crate::address::Address;
+use crate::rich::TextFormat;
 use crate::spelling::Language;
 use crate::store::{Draft, EmailState, Incoming, Mailbox, Store};
 
@@ -576,6 +577,7 @@ pub fn seed_at(store: &Store, now: DateTime<Utc>) -> Result<()> {
                 subject: sample.subject,
                 text: sample.body,
                 html: "",
+                format: TextFormat::default(),
                 remote_images: sample.remote_images,
                 received_at: ago(sample.hours_ago),
             })?;
@@ -611,6 +613,7 @@ pub fn seed_at(store: &Store, now: DateTime<Utc>) -> Result<()> {
                 subject,
                 text: &body,
                 html: "",
+                format: TextFormat::default(),
                 remote_images: 1,
                 received_at: ago(24. * (0.3 + index as f64 * NOTIFICATION_DAYS_APART)),
             })?;
@@ -627,6 +630,7 @@ pub fn seed_at(store: &Store, now: DateTime<Utc>) -> Result<()> {
             text: "Hey,\n\nSomething came up on Wednesday, can we do Thursday instead? Same \
                    place, 12:30.\n\nSarah",
             html: "",
+            format: TextFormat::default(),
             remote_images: 0,
             received_at: ago(24. * 6.),
         })?;

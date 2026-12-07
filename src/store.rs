@@ -16,6 +16,7 @@ use rusqlite::{Connection, OptionalExtension, params};
 
 use crate::address::{self, Address};
 use crate::languages::{self, Rule};
+use crate::rich::{self, TextFormat};
 use crate::spelling::{Language, WordList};
 
 /// The first version of the schema. A new database gets it, and then every migration.
@@ -413,6 +414,8 @@ pub struct Incoming<'a> {
     pub text: &'a str,
     /// Its text/html part; empty when it has none.
     pub html: &'a str,
+    /// How its text part is written (`format=flowed`).
+    pub format: TextFormat,
     pub remote_images: usize,
     pub received_at: DateTime<Utc>,
 }
@@ -535,11 +538,14 @@ impl Store {
             mailbox => mailbox,
         };
         let html = (!email.html.is_empty()).then_some(email.html);
+        // What the sheet shows, and as plain text, what search and quoting read.
+        let shown = rich::incoming(email.text, email.html, email.format);
+        let body = shown.as_ref().map(rich::Rich::to_text).unwrap_or_default();
         self.connection.execute(
             "INSERT INTO emails (mailbox, seen, from_name, from_address, reply_to, to_addresses,
-                                 cc_addresses, subject, body, html, preview, remote_images,
+                                 cc_addresses, subject, body, html, rich, preview, remote_images,
                                  received_at)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13)",
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14)",
             params![
                 mailbox.code(),
                 email.seen,
@@ -549,9 +555,10 @@ impl Store {
                 email.to,
                 email.cc,
                 email.subject,
-                email.text,
+                body,
                 html,
-                preview(email.text),
+                shown.as_ref().map(rich::Rich::to_json),
+                preview(&body),
                 email.remote_images as i64,
                 timestamp(email.received_at),
             ],
@@ -1401,6 +1408,7 @@ mod tests {
             subject,
             text: body,
             html: "",
+            format: TextFormat::default(),
             remote_images: 0,
             received_at: at(minutes),
         }
@@ -1926,6 +1934,7 @@ mod tests {
         let id = store.insert_incoming(&new).unwrap();
         let email = store.email(id).unwrap().unwrap();
         assert_eq!(email.html.as_deref(), Some("<p>Rich.</p>"));
+        assert_eq!(rich::shown(&email).text, "Plain.");
         let id = store
             .insert_incoming(&incoming("a@x.com", "Text", "Plain.", 2))
             .unwrap();
@@ -1936,6 +1945,30 @@ mod tests {
         store.set_content_id(attachment, "logo@x").unwrap();
         let attachments = store.attachments(id).unwrap();
         assert_eq!(attachments[0].content_id.as_deref(), Some("logo@x"));
+    }
+
+    #[test]
+    fn mail_that_comes_in_is_tidied_and_its_body_is_what_shows() {
+        let store = Store::open_in_memory().unwrap();
+        let text = "Read more ( https://x.com/a )\r\nTom&#8217;s \r\nflowed.";
+        let mut email = incoming("a@x.com", "News", text, 1);
+        email.format = TextFormat {
+            flowed: true,
+            delsp: false,
+        };
+        let id = store.insert_incoming(&email).unwrap();
+        let email = store.email(id).unwrap().unwrap();
+        assert_eq!(
+            email.body,
+            "Read more <https://x.com/a>\nTom\u{2019}s flowed."
+        );
+        let shown = rich::shown(&email);
+        assert_eq!(shown.text, "Read more\nTom\u{2019}s flowed.");
+        assert_eq!(store.search("flowed", 10).unwrap().len(), 1);
+        assert_eq!(
+            store.summary(id).unwrap().unwrap().preview,
+            "Read more <https://x.com/a> Tom\u{2019}s flowed."
+        );
     }
 
     #[test]

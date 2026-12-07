@@ -25,6 +25,7 @@ mod mail_list;
 mod margin;
 mod markdown;
 mod power;
+mod rich;
 mod root;
 mod sample;
 mod settings_page;

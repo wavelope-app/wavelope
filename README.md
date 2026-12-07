@@ -241,6 +241,8 @@ apart from the field's own `⌘A`, `⌘C` and `⌘Z` (select all, copy, undo typ
 | `keys.rs` | the mail actions and their key bindings (`on_mail_actions` hooks them up in a window) |
 | `confirm.rs` | a question over the page before something that lasts (moving a sender to News), Return or Escape |
 | `languages.rs` | language rules: address, domain, top-level domain |
+| `rich.rs` | rich text, what a message's sheet shows and what's written: paragraphs (text, headings, list items, a table's rows; quoted or not) and spans (bold, italic, struck through, monospaced, links, images); plain text and our subset of HTML out (no gpui: unit tested) |
+| `rich/from_text.rs` | a text part as rich text, tidied: `format=flowed` joined, `>` quotes, links written out by newsletters (`text ( URL )`, `<URL>`, `[URL]`) shown as their text, `**bold**`, leftover HTML codes decoded, invisible padding gone, Outlook's unquoted original made a quote |
 | `address.rs`, `format.rs`, `attachments.rs` | addresses, dates/sizes/quoting, downloading attachments |
 | `text_field.rs`, `spelling.rs`, `input_source.rs`, `markdown.rs`, `color.rs`, `window_state.rs` | from Self (`TextField::read_only` is new: a message's selectable text) |
 | `spelling_walk.rs` | ⌘S through the misspelled words of a message being written, as Self's editor does it |
@@ -256,7 +258,9 @@ server. A transaction takes the write lock from the start (`BEGIN IMMEDIATE`), r
 sync's own connection. `thread_id` groups a thread (a reply
 joins the thread of what it answers). `mock_blobs` stands in for the server's
 blob storage until then. A message in the Trash remembers where it was (`trashed_from`), to be
-put back there. The schema is version 1 (`SCHEMA`); later changes are steps in `MIGRATIONS`. A
+put back there. A message keeps its HTML part as it came (`html`, for the original's window),
+what its sheet shows (`rich`, `rich::Rich` as JSON), its plain text (`body`, for search and
+quoting) and its list's line (`preview`). The schema is version 1 (`SCHEMA`); later changes are steps in `MIGRATIONS`. A
 database from a newer Waterway (a higher version than this one knows) isn't opened.
 
 ## Tests

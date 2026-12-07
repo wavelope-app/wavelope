@@ -1,0 +1,1090 @@
+//! Rich text: what a message's sheet shows, and what's written. One string, its paragraphs
+//! between line breaks, each with its kind (text, a heading, a list item, a table's row) and how
+//! many quotes it's in, and spans over the text: bold, italic, struck through, monospaced, a link,
+//! an image. Mail comes in as HTML (`from_html`) or as text (`from_text`), and goes out as both
+//! (`to_html`, `to_text`): there's no Markdown between them.
+//!
+//! A paragraph of the text is a line of the text field, so its editing, selection and spelling
+//! work on a string. Between blocks there's an empty line, as there's a gap between paragraphs
+//! in a browser; a line break in a paragraph is a line of its own, of the same kind.
+
+// What reading, writing and sending use comes in their commits (Phase 3).
+#![allow(dead_code)]
+
+mod from_text;
+
+use std::ops::Range;
+
+use serde::{Deserialize, Serialize};
+
+use crate::store::Email;
+
+pub use from_text::{TextFormat, from_text};
+
+/// Stands for an image in the text: its chip's icon, drawn over it, with its alt text after it.
+pub const IMAGE: char = '\u{FFFC}';
+
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct Rich {
+    pub text: String,
+    /// One for each line of `text` (`text.split('\n')`).
+    pub paragraphs: Vec<Paragraph>,
+    /// In order of where they start. None crosses a line break.
+    pub spans: Vec<Span>,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Paragraph {
+    #[serde(default, skip_serializing_if = "Kind::is_text")]
+    pub kind: Kind,
+    /// How many quotes it's in: 0 for none.
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub quote: u8,
+}
+
+fn is_zero(value: &u8) -> bool {
+    *value == 0
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub enum Kind {
+    #[default]
+    Text,
+    /// 1–3: `h1`, `h2`, and the rest.
+    Heading(u8),
+    /// A list item: how deep (0 in the outermost list), numbered or not. `continued`: a line
+    /// after a line break in it, with no marker.
+    Item {
+        depth: u8,
+        numbered: bool,
+        continued: bool,
+    },
+    /// A table's row, its cells separated by `\t` (which text never holds otherwise). `first`:
+    /// the first row of its table; the rows after it, to the next first, share its columns.
+    Row { cells: Vec<Cell>, first: bool },
+}
+
+impl Kind {
+    pub fn is_text(&self) -> bool {
+        *self == Kind::Text
+    }
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Cell {
+    pub align: Align,
+    /// A header cell (`th`): bold.
+    #[serde(default)]
+    pub header: bool,
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub enum Align {
+    #[default]
+    Left,
+    Center,
+    Right,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Span {
+    pub range: Range<usize>,
+    pub style: Style,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum Style {
+    Bold,
+    Italic,
+    Strike,
+    Mono,
+    /// Its URL: `http`, `https` or `mailto`.
+    Link(String),
+    /// Its source: an `http(s)` URL, or `cid:` for one of the message's attachments. Over
+    /// `IMAGE` and the alt text after it. A link over it is what a click on it opens.
+    Image(String),
+}
+
+impl Rich {
+    /// Text with no formatting: each line a paragraph.
+    pub fn plain(text: &str) -> Self {
+        Self {
+            text: text.to_string(),
+            paragraphs: vec![Paragraph::default(); text.split('\n').count()],
+            spans: Vec::new(),
+        }
+    }
+
+    /// Where each paragraph is in the text, without its line break.
+    pub fn lines(&self) -> impl Iterator<Item = Range<usize>> + '_ {
+        let mut start = 0;
+        self.text.split('\n').map(move |line| {
+            let range = start..start + line.len();
+            start = range.end + 1;
+            range
+        })
+    }
+
+    /// The paragraph `offset` is in.
+    pub fn line_at(&self, offset: usize) -> usize {
+        self.text[..offset.min(self.text.len())]
+            .bytes()
+            .filter(|&byte| byte == b'\n')
+            .count()
+    }
+
+    /// The number a numbered list item shows: one more than the item before it at its depth,
+    /// in the same list.
+    pub fn item_number(&self, index: usize) -> usize {
+        let Some(Kind::Item { depth, .. }) = self.paragraphs.get(index).map(|p| &p.kind) else {
+            return 0;
+        };
+        let mut number = 1;
+        for paragraph in self.paragraphs[..index].iter().rev() {
+            match paragraph.kind {
+                Kind::Item {
+                    depth: other,
+                    continued,
+                    ..
+                } if other == *depth => {
+                    if !continued {
+                        number += 1;
+                    }
+                }
+                Kind::Item { depth: other, .. } if other > *depth => {}
+                _ => break,
+            }
+        }
+        number
+    }
+
+    /// Nothing but white space.
+    pub fn is_blank(&self) -> bool {
+        self.text.chars().all(char::is_whitespace)
+    }
+
+    /// What a click at `offset` opens: the link there, or the image's source.
+    pub fn link_at(&self, offset: usize) -> Option<&str> {
+        let at = |span: &&Span| span.range.start <= offset && offset < span.range.end;
+        let link = self
+            .spans
+            .iter()
+            .filter(at)
+            .find_map(|span| match &span.style {
+                Style::Link(url) => Some(url.as_str()),
+                _ => None,
+            });
+        link.or_else(|| {
+            self.spans
+                .iter()
+                .filter(at)
+                .find_map(|span| match &span.style {
+                    Style::Image(source) => Some(source.as_str()),
+                    _ => None,
+                })
+        })
+    }
+
+    /// The paragraphs in `lines`, on their own.
+    pub fn slice(&self, lines: Range<usize>) -> Rich {
+        let ranges: Vec<Range<usize>> = self.lines().collect();
+        if lines.is_empty() || lines.start >= ranges.len() {
+            return Rich::default();
+        }
+        let end = lines.end.min(ranges.len());
+        let text_range = ranges[lines.start].start..ranges[end - 1].end;
+        let spans = self
+            .spans
+            .iter()
+            .filter(|span| text_range.start <= span.range.start && span.range.end <= text_range.end)
+            .map(|span| Span {
+                range: span.range.start - text_range.start..span.range.end - text_range.start,
+                style: span.style.clone(),
+            })
+            .collect();
+        Rich {
+            text: self.text[text_range].to_string(),
+            paragraphs: self.paragraphs[lines.start..end].to_vec(),
+            spans,
+        }
+    }
+
+    /// As the database keeps it (`emails.rich`).
+    pub fn to_json(&self) -> String {
+        serde_json::to_string(self).unwrap_or_default()
+    }
+
+    pub fn from_json(json: &str) -> Option<Self> {
+        let rich: Rich = serde_json::from_str(json).ok()?;
+        (rich.paragraphs.len() == rich.text.split('\n').count()).then_some(rich)
+    }
+
+    // MARK: Out
+
+    /// The plain text: the text part of a message sent, and what search, previews and quoting
+    /// read. List items as `- ` and `1. `, quotes as `> `, a table's cells between ` | `, links
+    /// as `text <URL>`, images as `[alt]`.
+    pub fn to_text(&self) -> String {
+        let mut out = String::new();
+        for (index, (line, paragraph)) in self.lines().zip(&self.paragraphs).enumerate() {
+            if index > 0 {
+                out.push('\n');
+            }
+            let text = self.inline_text(line.clone());
+            if paragraph.quote > 0 {
+                out.push_str(&">".repeat(paragraph.quote as usize));
+                if !text.is_empty() {
+                    out.push(' ');
+                }
+            }
+            match &paragraph.kind {
+                Kind::Item {
+                    depth,
+                    numbered,
+                    continued,
+                } => {
+                    out.push_str(&"  ".repeat(*depth as usize));
+                    let marker = if *numbered {
+                        format!("{}. ", self.item_number(index))
+                    } else {
+                        "- ".to_string()
+                    };
+                    if *continued {
+                        out.push_str(&" ".repeat(marker.len()));
+                    } else {
+                        out.push_str(&marker);
+                    }
+                    out.push_str(&text);
+                }
+                Kind::Row { .. } => out.push_str(&text.replace('\t', " | ")),
+                Kind::Text | Kind::Heading(_) => out.push_str(&text),
+            }
+        }
+        out.trim_end().to_string()
+    }
+
+    /// A line's text with its links and images written out.
+    fn inline_text(&self, line: Range<usize>) -> String {
+        let mut out = String::new();
+        let mut at = line.start;
+        let spans = self.spans.iter().filter(|span| {
+            line.start <= span.range.start
+                && span.range.end <= line.end
+                && matches!(span.style, Style::Link(_) | Style::Image(_))
+        });
+        for span in spans {
+            if span.range.start < at {
+                continue;
+            }
+            out.push_str(&self.text[at..span.range.start]);
+            let text = self.text[span.range.clone()].replace(IMAGE, "");
+            match &span.style {
+                Style::Image(_) => out.push_str(&format!("[{}]", text.trim())),
+                Style::Link(url) => {
+                    // An image's link: the image says what it is.
+                    let images = self.spans.iter().any(|image| {
+                        matches!(image.style, Style::Image(_)) && image.range == span.range
+                    });
+                    if images {
+                        out.push_str(&format!("[{}]", text.trim()));
+                    } else if shows_url(&text, url) {
+                        out.push_str(url.strip_prefix("mailto:").unwrap_or(url));
+                    } else {
+                        out.push_str(&format!("{text} <{url}>"));
+                    }
+                }
+                _ => {}
+            }
+            at = span.range.end;
+        }
+        out.push_str(&self.text[at..line.end]);
+        out.replace(IMAGE, "")
+    }
+
+    /// Our subset of HTML: only our tags, and of attributes `href`, and an image's `src` and
+    /// `alt`, a cell's `align`, a quote's `type="cite"`. What's sent, as the body of
+    /// `to_html_document`.
+    pub fn to_html(&self) -> String {
+        let mut html = Html::default();
+        let lines: Vec<Range<usize>> = self.lines().collect();
+        for (index, (line, paragraph)) in lines.iter().zip(&self.paragraphs).enumerate() {
+            let empty = self.text[line.clone()].trim().is_empty();
+            if paragraph.kind.is_text() && empty {
+                // A paragraph's end. Another empty line after it: an empty paragraph.
+                let blank_before = index > 0
+                    && self.paragraphs[index - 1].kind.is_text()
+                    && self.text[lines[index - 1].clone()].trim().is_empty();
+                html.close_blocks();
+                html.quote(paragraph.quote);
+                if blank_before {
+                    html.out.push_str("<p><br></p>");
+                }
+                continue;
+            }
+            html.quote(paragraph.quote);
+            let inline = self.inline_html(line.clone());
+            match &paragraph.kind {
+                Kind::Text => {
+                    html.close_lists();
+                    html.close_table();
+                    if html.paragraph {
+                        html.out.push_str("<br>");
+                    } else {
+                        html.out.push_str("<p>");
+                        html.paragraph = true;
+                    }
+                    html.out.push_str(&inline);
+                }
+                Kind::Heading(level) => {
+                    html.close_blocks();
+                    html.out
+                        .push_str(&format!("<h{level}>{inline}</h{level}>", level = level));
+                }
+                Kind::Item {
+                    depth,
+                    numbered,
+                    continued,
+                } => {
+                    html.close_paragraph();
+                    html.close_table();
+                    html.item(*depth as usize, *numbered, *continued);
+                    html.out.push_str(&inline);
+                }
+                Kind::Row { cells, first } => {
+                    html.close_paragraph();
+                    html.close_lists();
+                    if *first {
+                        html.close_table();
+                    }
+                    if !html.table {
+                        html.out.push_str("<table>");
+                        html.table = true;
+                    }
+                    html.out.push_str("<tr>");
+                    for (number, text) in inline.split('\t').enumerate() {
+                        let cell = cells.get(number).copied().unwrap_or_default();
+                        let tag = if cell.header { "th" } else { "td" };
+                        let align = match cell.align {
+                            Align::Left => "",
+                            Align::Center => " align=\"center\"",
+                            Align::Right => " align=\"right\"",
+                        };
+                        html.out.push_str(&format!("<{tag}{align}>{text}</{tag}>"));
+                    }
+                    html.out.push_str("</tr>");
+                }
+            }
+        }
+        html.close_blocks();
+        html.quote(0);
+        html.out
+    }
+
+    /// A whole HTML document with `to_html` as its body.
+    pub fn to_html_document(&self) -> String {
+        format!(
+            "<!DOCTYPE html><html><head><meta charset=\"utf-8\"></head><body>{}</body></html>",
+            self.to_html()
+        )
+    }
+
+    /// A line's text as HTML, its spans as tags, nested.
+    fn inline_html(&self, line: Range<usize>) -> String {
+        let spans: Vec<&Span> = self
+            .spans
+            .iter()
+            .filter(|span| line.start <= span.range.start && span.range.end <= line.end)
+            .filter(|span| !span.range.is_empty())
+            .collect();
+        let mut boundaries: Vec<usize> = spans
+            .iter()
+            .flat_map(|span| [span.range.start, span.range.end])
+            .chain([line.start, line.end])
+            .collect();
+        boundaries.sort_unstable();
+        boundaries.dedup();
+        let mut out = String::new();
+        let mut open: Vec<&Span> = Vec::new();
+        let mut previous_space = true;
+        for pair in boundaries.windows(2) {
+            let (start, end) = (pair[0], pair[1]);
+            // The spans over this stretch, outermost first: links (so a link is one tag), then
+            // the first, the longest.
+            let mut active: Vec<&Span> = spans
+                .iter()
+                .copied()
+                .filter(|span| span.range.start <= start && end <= span.range.end)
+                .collect();
+            active.sort_by_key(|span| {
+                (
+                    !matches!(span.style, Style::Link(_)),
+                    span.range.start,
+                    std::cmp::Reverse(span.range.end),
+                )
+            });
+            let keep = open
+                .iter()
+                .zip(&active)
+                .take_while(|(open, active)| std::ptr::eq(**open, **active))
+                .count();
+            while open.len() > keep {
+                let span = open.pop().unwrap();
+                out.push_str(close_tag(&span.style));
+            }
+            let mut image = None;
+            for span in &active[keep..] {
+                match &span.style {
+                    Style::Image(source) => image = Some((*span, source)),
+                    style => out.push_str(&open_tag(style)),
+                }
+                open.push(span);
+            }
+            if let Some((span, source)) = image {
+                // Its whole text at once, as `alt`.
+                if span.range.start == start {
+                    let alt = self.text[span.range.clone()].replace(IMAGE, "");
+                    out.push_str(&format!(
+                        "<img src=\"{}\" alt=\"{}\">",
+                        escape(source, true),
+                        escape(alt.trim(), true)
+                    ));
+                }
+                continue;
+            }
+            for c in self.text[start..end].chars() {
+                match c {
+                    // Spaces one after another, or at the start: as HTML keeps them.
+                    ' ' if previous_space => out.push_str("&nbsp;"),
+                    '\u{a0}' => out.push_str("&nbsp;"),
+                    c => out.push_str(&escape(&c.to_string(), false)),
+                }
+                previous_space = c == ' ';
+            }
+        }
+        while let Some(span) = open.pop() {
+            out.push_str(close_tag(&span.style));
+        }
+        out
+    }
+}
+
+/// A link written as its own URL (or as the start of it, cut short): written out once in text.
+fn shows_url(text: &str, url: &str) -> bool {
+    let bare = |url: &str| {
+        let url = url
+            .strip_prefix("https://")
+            .or_else(|| url.strip_prefix("http://"))
+            .or_else(|| url.strip_prefix("mailto:"))
+            .unwrap_or(url);
+        url.strip_prefix("www.").unwrap_or(url).to_string()
+    };
+    let text = text.trim();
+    let shown = bare(text);
+    let shown = shown.strip_suffix('…').unwrap_or(&shown);
+    text == url || bare(url).starts_with(shown) && !shown.is_empty()
+}
+
+fn open_tag(style: &Style) -> String {
+    match style {
+        Style::Bold => "<b>".into(),
+        Style::Italic => "<i>".into(),
+        Style::Strike => "<s>".into(),
+        Style::Mono => "<code>".into(),
+        Style::Link(url) => format!("<a href=\"{}\">", escape(url, true)),
+        Style::Image(_) => String::new(),
+    }
+}
+
+fn close_tag(style: &Style) -> &'static str {
+    match style {
+        Style::Bold => "</b>",
+        Style::Italic => "</i>",
+        Style::Strike => "</s>",
+        Style::Mono => "</code>",
+        Style::Link(_) => "</a>",
+        Style::Image(_) => "",
+    }
+}
+
+fn escape(text: &str, attribute: bool) -> String {
+    let mut out = String::with_capacity(text.len());
+    for c in text.chars() {
+        match c {
+            '&' => out.push_str("&amp;"),
+            '<' => out.push_str("&lt;"),
+            '>' => out.push_str("&gt;"),
+            '"' if attribute => out.push_str("&quot;"),
+            c => out.push(c),
+        }
+    }
+    out
+}
+
+/// What `to_html` has open as it goes.
+#[derive(Default)]
+struct Html {
+    out: String,
+    quotes: u8,
+    paragraph: bool,
+    /// The lists open, outermost first: numbered or not.
+    lists: Vec<bool>,
+    table: bool,
+}
+
+impl Html {
+    fn quote(&mut self, depth: u8) {
+        if depth != self.quotes {
+            self.close_blocks();
+        }
+        while self.quotes < depth {
+            self.out.push_str("<blockquote type=\"cite\">");
+            self.quotes += 1;
+        }
+        while self.quotes > depth {
+            self.out.push_str("</blockquote>");
+            self.quotes -= 1;
+        }
+    }
+
+    fn close_paragraph(&mut self) {
+        if self.paragraph {
+            self.out.push_str("</p>");
+            self.paragraph = false;
+        }
+    }
+
+    fn close_lists(&mut self) {
+        while let Some(numbered) = self.lists.pop() {
+            self.out
+                .push_str(if numbered { "</li></ol>" } else { "</li></ul>" });
+        }
+    }
+
+    fn close_table(&mut self) {
+        if self.table {
+            self.out.push_str("</table>");
+            self.table = false;
+        }
+    }
+
+    fn close_blocks(&mut self) {
+        self.close_paragraph();
+        self.close_lists();
+        self.close_table();
+    }
+
+    /// Opens a list item at `depth` (its lists too), or goes on with the one open.
+    fn item(&mut self, depth: usize, numbered: bool, continued: bool) {
+        if continued && self.lists.len() == depth + 1 {
+            self.out.push_str("<br>");
+            return;
+        }
+        while self.lists.len() > depth + 1 {
+            let numbered = self.lists.pop().unwrap();
+            self.out
+                .push_str(if numbered { "</li></ol>" } else { "</li></ul>" });
+        }
+        if self.lists.len() == depth + 1 {
+            if self.lists[depth] == numbered {
+                self.out.push_str("</li><li>");
+                return;
+            }
+            let other = self.lists.pop().unwrap();
+            self.out
+                .push_str(if other { "</li></ol>" } else { "</li></ul>" });
+        }
+        while self.lists.len() < depth + 1 {
+            let tag = if numbered { "<ol><li>" } else { "<ul><li>" };
+            self.out.push_str(tag);
+            self.lists.push(numbered);
+        }
+    }
+}
+
+/// What the sheet of a message that came in shows, from its parts: its text part, tidied
+/// (`from_text`). `None` when it has no text.
+pub fn incoming(text: &str, _html: &str, format: TextFormat) -> Option<Rich> {
+    let rich = from_text(text, format);
+    (!rich.is_blank()).then_some(rich)
+}
+
+/// What `email`'s sheet shows: its rich text, or its body as text.
+pub fn shown(email: &Email) -> Rich {
+    email
+        .rich
+        .as_deref()
+        .and_then(Rich::from_json)
+        .unwrap_or_else(|| from_text(&email.body, TextFormat::default()))
+}
+
+// MARK: Building
+
+/// Builds rich text from what's read in order (an HTML tree, the lines of a text part): text
+/// with its white space collapsed or not, line breaks and blocks, spans opened and closed.
+pub(crate) struct Builder {
+    rich: Rich,
+    /// Whether any text has been written: line breaks before it are dropped.
+    started: bool,
+    /// Line breaks owed before the next text: 1 a new line, 2 an empty line between too.
+    breaks: u8,
+    /// A space owed before the next text, from white space collapsed.
+    space: bool,
+    /// What a new line started now is.
+    next: Paragraph,
+    /// The styles open, and where each started in the line written to (`None`: not yet).
+    open: Vec<(Style, Option<usize>)>,
+}
+
+impl Builder {
+    pub fn new() -> Self {
+        Self {
+            rich: Rich::default(),
+            started: false,
+            breaks: 0,
+            space: false,
+            next: Paragraph::default(),
+            open: Vec::new(),
+        }
+    }
+
+    /// What a line started from now on is.
+    pub fn set_next(&mut self, paragraph: Paragraph) {
+        self.next = paragraph;
+    }
+
+    pub fn next(&self) -> &Paragraph {
+        &self.next
+    }
+
+    /// At least `breaks` line breaks before the next text: 1 for a new line, 2 for a new
+    /// block, an empty line between.
+    pub fn block(&mut self, breaks: u8) {
+        self.breaks = self.breaks.max(breaks);
+        self.space = false;
+    }
+
+    /// A line break (`<br>`): one more, to an empty line at most.
+    pub fn line_break(&mut self) {
+        self.breaks = (self.breaks + 1).min(2);
+        self.space = false;
+    }
+
+    /// Starts a line for what comes next even if there's no text in it yet (a table's row, an
+    /// empty cell first).
+    pub fn begin_line(&mut self) {
+        self.flush(true);
+        self.space = false;
+    }
+
+    /// Text, its white space collapsed to one space (as HTML shows it) or kept.
+    pub fn text(&mut self, text: &str, collapse: bool) {
+        for c in text.chars() {
+            if c == '\n' && !collapse {
+                self.line_break();
+            } else if collapse && (c.is_whitespace() && c != '\u{a0}') {
+                self.space = true;
+            } else {
+                self.flush(false);
+                if self.space && !self.line_is_empty() {
+                    self.rich.text.push(' ');
+                }
+                self.space = false;
+                self.mark_open();
+                self.rich.text.push(c);
+            }
+        }
+    }
+
+    /// The `\t` between a row's cells.
+    pub fn cell_break(&mut self) {
+        self.flush(true);
+        self.space = false;
+        // No span crosses from one cell to the next.
+        self.end_line_spans();
+        self.rich.text.push('\t');
+    }
+
+    /// An image's chip: `IMAGE`, then its alt text.
+    pub fn image(&mut self, alt: &str, source: &str) {
+        self.flush(false);
+        if self.space && !self.line_is_empty() {
+            self.rich.text.push(' ');
+        }
+        self.space = true;
+        let start = self.rich.text.len();
+        self.rich.text.push(IMAGE);
+        self.rich
+            .text
+            .push_str(&alt.split_whitespace().collect::<Vec<_>>().join(" "));
+        let end = self.rich.text.len();
+        for (_, open_at) in &mut self.open {
+            open_at.get_or_insert(start);
+        }
+        self.space = false;
+        self.rich.spans.push(Span {
+            range: start..end,
+            style: Style::Image(source.to_string()),
+        });
+    }
+
+    pub fn open(&mut self, style: Style) {
+        self.open.push((style, None));
+    }
+
+    /// Text with spans over it (by offsets in `text`), kept as it is.
+    pub fn styled(&mut self, text: &str, spans: &[(Range<usize>, Style)]) {
+        let mut boundaries: Vec<usize> = spans
+            .iter()
+            .flat_map(|(range, _)| [range.start, range.end])
+            .chain([0, text.len()])
+            .collect();
+        boundaries.sort_unstable();
+        boundaries.dedup();
+        for pair in boundaries.windows(2) {
+            for (range, style) in spans {
+                if range.start == pair[0] {
+                    self.open(style.clone());
+                }
+            }
+            self.text(&text[pair[0]..pair[1]], false);
+            for (range, style) in spans.iter().rev() {
+                if range.end == pair[1] {
+                    self.close(style);
+                }
+            }
+        }
+    }
+
+    /// Closes the last style opened that's `style` (by kind, for a link whatever its URL).
+    pub fn close(&mut self, style: &Style) {
+        let same = |open: &Style| std::mem::discriminant(open) == std::mem::discriminant(style);
+        if let Some(index) = self.open.iter().rposition(|(open, _)| same(open)) {
+            let (style, start) = self.open.remove(index);
+            if let Some(start) = start {
+                self.push_span(start, style);
+            }
+        }
+    }
+
+    pub fn finish(mut self) -> Rich {
+        self.end_line_spans();
+        // A paragraph for an empty text too.
+        if self.rich.paragraphs.is_empty() {
+            self.rich.paragraphs.push(Paragraph::default());
+        }
+        let mut rich = self.rich;
+        rich.spans.sort_by_key(|span| span.range.start);
+        rich
+    }
+
+    fn line_is_empty(&self) -> bool {
+        self.rich.text.is_empty() || self.rich.text.ends_with(['\n', '\t'])
+    }
+
+    /// Writes the line breaks owed, if any, starting the next line; `force`: starts the first
+    /// line, or a new one where there's text already, even without breaks owed.
+    fn flush(&mut self, force: bool) {
+        if !self.started {
+            self.started = true;
+            self.breaks = 0;
+            self.rich.paragraphs.push(self.next.clone());
+        } else if self.breaks > 0 || (force && !self.line_is_empty()) {
+            self.end_line_spans();
+            let next_quote = self.next.quote;
+            if self.breaks >= 2 {
+                let quote = self
+                    .rich
+                    .paragraphs
+                    .last()
+                    .map_or(0, |last| last.quote.min(next_quote));
+                self.rich.text.push('\n');
+                self.rich.paragraphs.push(Paragraph {
+                    kind: Kind::Text,
+                    quote,
+                });
+            }
+            self.rich.text.push('\n');
+            self.rich.paragraphs.push(self.next.clone());
+            self.breaks = 0;
+        } else {
+            return;
+        }
+        self.space = false;
+        if let Kind::Item { continued, .. } = &mut self.next.kind {
+            // The item's later lines have no marker.
+            *continued = true;
+        }
+        if let Kind::Row { first, .. } = &mut self.next.kind {
+            *first = false;
+        }
+    }
+
+    /// At a line's end, the spans open end there; they go on in the next line.
+    fn end_line_spans(&mut self) {
+        let open = std::mem::take(&mut self.open);
+        for (style, start) in &open {
+            if let Some(start) = start {
+                self.push_span(*start, style.clone());
+            }
+        }
+        self.open = open.into_iter().map(|(style, _)| (style, None)).collect();
+    }
+
+    fn push_span(&mut self, start: usize, style: Style) {
+        let end = self.rich.text.len();
+        if start < end && !self.rich.text[start..end].trim().is_empty() {
+            let text = &self.rich.text[start..end];
+            // Not over the white space at its ends.
+            let start = start + (text.len() - text.trim_start().len());
+            let end = end - (text.len() - text.trim_end().len());
+            self.rich.spans.push(Span {
+                range: start..end,
+                style,
+            });
+        }
+    }
+}
+
+impl Builder {
+    /// Marks where text written from here on starts, for the styles open (called before each
+    /// piece of text: a style opened before any text starts where its text does).
+    fn mark_open(&mut self) {
+        let at = self.rich.text.len();
+        for (_, open_at) in &mut self.open {
+            open_at.get_or_insert(at);
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn rich(text: &str, kinds: &[(Kind, u8)], spans: &[(Range<usize>, Style)]) -> Rich {
+        let mut rich = Rich::plain(text);
+        for (paragraph, (kind, quote)) in rich.paragraphs.iter_mut().zip(kinds) {
+            paragraph.kind = kind.clone();
+            paragraph.quote = *quote;
+        }
+        rich.spans = spans
+            .iter()
+            .map(|(range, style)| Span {
+                range: range.clone(),
+                style: style.clone(),
+            })
+            .collect();
+        rich
+    }
+
+    fn item(depth: u8, numbered: bool) -> Kind {
+        Kind::Item {
+            depth,
+            numbered,
+            continued: false,
+        }
+    }
+
+    #[test]
+    fn text_has_markers_for_lists_quotes_links_and_images() {
+        let text = format!(
+            "Hi\n\nFirst\nSecond\nInner\nThird\n\nQuoted\n\nSee the site\n{IMAGE}Logo\nA\tB"
+        );
+        let link = text.find("the site").unwrap();
+        let image = text.find(IMAGE).unwrap();
+        let rich = rich(
+            &text,
+            &[
+                (Kind::Heading(1), 0),
+                (Kind::Text, 0),
+                (item(0, true), 0),
+                (item(0, true), 0),
+                (item(1, false), 0),
+                (item(0, true), 0),
+                (Kind::Text, 0),
+                (Kind::Text, 1),
+                (Kind::Text, 0),
+                (Kind::Text, 0),
+                (Kind::Text, 0),
+                (
+                    Kind::Row {
+                        cells: vec![Cell::default(); 2],
+                        first: true,
+                    },
+                    0,
+                ),
+            ],
+            &[
+                (link..link + 8, Style::Link("https://x.sk".into())),
+                (
+                    image..image + IMAGE.len_utf8() + 4,
+                    Style::Image("https://x.sk/logo.png".into()),
+                ),
+            ],
+        );
+        assert_eq!(
+            rich.to_text(),
+            "Hi\n\n1. First\n2. Second\n  - Inner\n3. Third\n\n> Quoted\n\n\
+             See the site <https://x.sk>\n[Logo]\nA | B"
+        );
+    }
+
+    #[test]
+    fn a_link_that_is_its_url_is_written_once() {
+        let text = "go to x.sk/a/b… now";
+        let end = text.find(" now").unwrap();
+        let rich = rich(
+            text,
+            &[],
+            &[(6..end, Style::Link("https://x.sk/a/b/c".into()))],
+        );
+        assert_eq!(rich.to_text(), "go to https://x.sk/a/b/c now");
+    }
+
+    #[test]
+    fn html_nests_spans_and_blocks() {
+        let text = "Title\n\nSome bold and linked text\nnext line\n\nOne\nTwo\nmore\n\nQuoted";
+        let bold = text.find("bold and").unwrap();
+        let link = text.find("and linked").unwrap();
+        let rich = rich(
+            text,
+            &[
+                (Kind::Heading(2), 0),
+                (Kind::Text, 0),
+                (Kind::Text, 0),
+                (Kind::Text, 0),
+                (Kind::Text, 0),
+                (item(0, false), 0),
+                (item(0, false), 0),
+                (
+                    Kind::Item {
+                        depth: 0,
+                        numbered: false,
+                        continued: true,
+                    },
+                    0,
+                ),
+                (Kind::Text, 0),
+                (Kind::Text, 1),
+            ],
+            &[
+                (bold..bold + 8, Style::Bold),
+                (link..link + 10, Style::Link("https://x.sk/?a=1&b=2".into())),
+            ],
+        );
+        assert_eq!(
+            rich.to_html(),
+            "<h2>Title</h2><p>Some <b>bold </b><a href=\"https://x.sk/?a=1&amp;b=2\"><b>and</b> \
+             linked</a> text<br>next line</p><ul><li>One</li><li>Two<br>more</li></ul>\
+             <blockquote type=\"cite\"><p>Quoted</p></blockquote>"
+        );
+    }
+
+    #[test]
+    fn html_keeps_spaces_and_escapes() {
+        let rich = Rich::plain("a  b <c> & \u{a0}d");
+        assert_eq!(rich.to_html(), "<p>a &nbsp;b &lt;c&gt; &amp; &nbsp;d</p>");
+    }
+
+    #[test]
+    fn html_of_nested_lists_tables_and_images() {
+        let text = format!("A\nB\nC\n\nName\tPrice\nTea\t2 €\n\n{IMAGE}Logo");
+        let image = text.find(IMAGE).unwrap();
+        let cells = vec![
+            Cell::default(),
+            Cell {
+                align: Align::Right,
+                header: false,
+            },
+        ];
+        let rich = rich(
+            &text,
+            &[
+                (item(0, true), 0),
+                (item(1, false), 0),
+                (item(0, true), 0),
+                (Kind::Text, 0),
+                (
+                    Kind::Row {
+                        cells: cells.clone(),
+                        first: true,
+                    },
+                    0,
+                ),
+                (
+                    Kind::Row {
+                        cells,
+                        first: false,
+                    },
+                    0,
+                ),
+                (Kind::Text, 0),
+                (Kind::Text, 0),
+            ],
+            &[
+                (image..text.len(), Style::Link("https://x.sk".into())),
+                (image..text.len(), Style::Image("cid:logo".into())),
+            ],
+        );
+        assert_eq!(
+            rich.to_html(),
+            "<ol><li>A<ul><li>B</li></ul></li><li>C</li></ol><table><tr><td>Name</td>\
+             <td align=\"right\">Price</td></tr><tr><td>Tea</td><td align=\"right\">2 €</td>\
+             </tr></table><p><a href=\"https://x.sk\"><img src=\"cid:logo\" alt=\"Logo\"></a></p>"
+        );
+        assert_eq!(rich.item_number(2), 2);
+    }
+
+    #[test]
+    fn json_keeps_everything() {
+        let rich = rich(
+            "Hi\nthere",
+            &[(Kind::Heading(1), 0), (item(2, true), 1)],
+            &[(3..8, Style::Italic)],
+        );
+        assert_eq!(Rich::from_json(&rich.to_json()), Some(rich));
+        assert_eq!(
+            Rich::from_json("{\"text\":\"a\\nb\",\"paragraphs\":[{}]}"),
+            None
+        );
+    }
+
+    #[test]
+    fn a_slice_is_its_paragraphs_and_their_spans() {
+        let rich = rich(
+            "One\nTwo two\nThree",
+            &[],
+            &[(4..7, Style::Bold), (12..17, Style::Bold)],
+        );
+        let slice = rich.slice(1..2);
+        assert_eq!(slice.text, "Two two");
+        assert_eq!(slice.spans.len(), 1);
+        assert_eq!(slice.spans[0].range, 0..3);
+        assert_eq!(rich.line_at(5), 1);
+        assert_eq!(rich.link_at(5), None);
+    }
+
+    #[test]
+    fn the_builder_collapses_white_space_and_owes_line_breaks() {
+        let mut builder = Builder::new();
+        builder.text("  Hello \n  world ", true);
+        builder.block(2);
+        builder.open(Style::Bold);
+        builder.text("bold", true);
+        builder.line_break();
+        builder.text(" on", true);
+        builder.close(&Style::Bold);
+        builder.line_break();
+        builder.line_break();
+        builder.line_break();
+        builder.text("end", true);
+        let rich = builder.finish();
+        assert_eq!(rich.text, "Hello world\n\nbold\non\n\nend");
+        let bold: Vec<&str> = rich
+            .spans
+            .iter()
+            .map(|span| &rich.text[span.range.clone()])
+            .collect();
+        assert_eq!(bold, ["bold", "on"]);
+        assert_eq!(rich.paragraphs.len(), 6);
+    }
+}

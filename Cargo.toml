@@ -26,6 +26,8 @@ anyhow = "1"
 # Reading mail from a JSON file into a new database (`--mail`, mail_file.rs).
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
+# The HTML codes left in a text part (rich/from_text.rs): its table of named characters.
+html5ever = "0.40"
 # The keyboard follows the message's language (input_source.rs): the window's
 # NSTextInputContext and the list of enabled input sources. The same versions gpui builds.
 objc2-app-kit = { version = "0.3", default-features = false, features = ["std", "NSResponder", "NSView", "NSTextInputContext"] }
