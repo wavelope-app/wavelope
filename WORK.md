@@ -116,6 +116,10 @@ On the branch `phase-2.12`, from `main`.
   the language, Close, Discard; Send on the right). A message being written has me beside it
   (`compose::me`, the identity's name) with what it is under the name ("Reply", "New message"),
   where the To row had it.
+- While a reply's written, the message it answers stays lifted, its name in full color (none
+  was lifted while the reply had the keyboard, since Phase 2.5): at the operator's word, after
+  their look at the preview. A message on its own is kept lifted too, so a reply opening under
+  it doesn't shrink it to lift it again.
 - The countdown is in the sheet's bottom left corner now (was the right), where the eye is at
   the end of the text. A green bar along the bottom of the sheet instead, filling up from the left
   with "Marking as read" in its middle, was made at the operator's word and then taken back at
