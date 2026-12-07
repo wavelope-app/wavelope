@@ -24,6 +24,8 @@ Newest first within each section. See TASK.md for the brief.
 - [ ] Contacts in the ⋮ menu (`root/more_menu.rs`, `MoreItem`), a page per person (Inbox or
       News). `senders` fits as it is; a count of someone's mail is
       `WHERE from_address = ? COLLATE NOCASE` (the index is NOCASE).
+- [ ] Pictures beside a message: a silhouette on a grey circle now (`margin::picture`, for
+      everyone, me too).
 
 ### Phase 5: JMAP (Fastmail)
 
@@ -81,6 +83,51 @@ Newest first within each section. See TASK.md for the brief.
       Slovak reply marks its words as misspelled).
 
 ## Done
+
+### 2026-12-07: Phase 2.12
+
+On the branch `phase-2.12`, from `main`.
+
+- A mockup first, `references/thread.html`: five ideas for a thread as a conversation (Now, In
+  the margin, Name tag, Sides, Two columns), with toggles for light and dark, a message's own
+  window (1000 wide), a long thread, a new sender, the picture's placeholder, scrolling and
+  replying. The operator picked In the margin with the silhouette, and asked for no address
+  there; a new sender's yellow notice as a band of its own under the subject, with the address
+  and Block; no buttons beside the sheet; and mine on the right, as in Messages. That's
+  "Conversation", the first variant in the file now. Asked then, they said yes to: the compose
+  page's buttons along the bottom of its sheet, as a reply's; a Reply-To that isn't the sender in
+  red under the name (in the band for a new sender); a blocked sender's mail getting the band
+  too ("Blocked", Unblock and Approve).
+- `margin.rs`: `margin::beside` puts who wrote a message (`Who`: side, name, when, badges, a
+  warning) in the margin on their side, theirs on the left (lined up with the sheet's edge), mine
+  on the right, the picture `MARGIN_TOP` down from the sheet's top. `layout::Layout` has the
+  margins now (`names`, `margin`): 140 at least for a name; narrower (a message's own window),
+  a 36 px picture alone and the name · when on a line above the sheet, on its side. The default
+  window keeps the 880 sheet. Gone: `layout::beside_column`, `EmailView::render_actions` and
+  `in_window`, `compose::side_buttons`, `ui::Tooltip`, the sheet's header and its rule, the
+  remote-content notice in the sheet, the `reply_to` field (the warning is a label now).
+- The band (`EmailView::render_band`), under the heading, for the thread's first message from a
+  sender who isn't approved: what they are, their address (the read-only field, selectable), what
+  doesn't load, a Reply-To that isn't them, and Approve and Block (Unblock). A button makes their
+  message the current one and then dispatches `ApproveSender` or `ToggleBlock`
+  (`Window::dispatch_action` is deferred, so the select comes first).
+- `ui::key_button` (`ButtonKind`: plain, danger, primary), a button led by its keycap: the band's,
+  and a message being written's along the bottom of its sheet (`ComposeView::render_buttons`:
+  the language, Close, Discard; Send on the right). A message being written has me beside it
+  (`compose::me`, the identity's name) with what it is under the name ("Reply", "New message"),
+  where the To row had it.
+- The countdown is in the sheet's bottom left corner now (was the right), where the eye is at
+  the end of the text. A green bar along the bottom of the sheet instead, filling up from the left
+  with "Marking as read" in its middle, was made at the operator's word and then taken back at
+  theirs before it was pushed: it's on the local branch `backup/phase-2.12-countdown-bar`.
+- e2e: new positions `band of email N`, `approve button` and `block button`. It checks the band
+  over the new sender's message (above its text), a click on its Approve (and ⌘Z), the band
+  while powering through to the new sender's, the date in the left margin (`in_left_margin`), and
+  the countdown in the bottom left corner (`in_bottom_left`). In the VM: 296 passed.
+- The VM came up with its screen locked (the screen lock was on again), and a run saw only the
+  lock screen: 242 failed from the first key. `sysadminctl -screenLock off` and the screen
+  saver's idle time again, and, with the operator's go-ahead, the password typed by key code from
+  a `.command` in Terminal there (it reads `~/password` itself).
 
 ### 2026-12-07: Phase 2.11
 

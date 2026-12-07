@@ -150,6 +150,10 @@ What it's for:
   subjects semibold): done.
 - **Phase 2.11** (powering through all of "New" in one go, from the approved senders' straight on
   to the new senders'): done.
+- **Phase 2.12** (a thread as a conversation, from `references/thread.html`: who wrote each
+  message beside its sheet, theirs on the left and mine on the right, no buttons beside it; a new
+  or blocked sender's address in a band under the subject; "Marking as read" in the sheet's bottom
+  left corner): done.
 - **Phase 3** (HTML email, in light and dark): next. Then **Phase 4** (contacts) and **Phase 5**
   (JMAP sync with Fastmail; changes made while offline are already queued in
   `pending_changes`).
