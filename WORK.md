@@ -76,6 +76,8 @@ Newest first within each section. See TASK.md for the brief.
 
 ### Later
 
+- [ ] A font for the messages, less formal than Albert Sans: the operator's pick from
+      `references/message-fonts.html`.
 - [ ] Threads: acting on a whole thread at once (archiving a conversation); a draft reply
       shown in its thread.
 - [ ] Spelling page (learned and ignored words), as in Self.
@@ -84,6 +86,21 @@ Newest first within each section. See TASK.md for the brief.
       Slovak reply marks its words as misspelled).
 
 ## Done
+
+### 2026-12-07: Fonts for the messages, a mockup
+
+- `references/message-fonts.html`: ideas for a message's font a little less formal than Albert
+  Sans, still sans-serif and made to be read, for the operator to pick from. 18 of them in three
+  groups (open and warm, soft and rounded, a hand in it), each in the app's window at 1:1 with
+  the contract thread, a long letter or a Slovak one, light and dark, or all at once in a grid.
+  The font goes on a message's text, the page or the whole window; "Same x-height" sizes each
+  to Albert Sans's lowercase and says the size it took (gpui has no font-size-adjust, so
+  `BODY_SIZE` would change with the font).
+- All but two are Google Fonts, every one with the Slovak letters (checked against their cmaps:
+  ľ ĺ ŕ ť ď ň ô ä), so the pick can be bundled as Albert Sans is. Recursive's Casual and Shantell
+  Sans's Informal are axes: the app would bundle static instances at the setting picked. Seravek
+  and SF Pro Rounded are the Mac's own, by name as SF Mono is; SF Pro Rounded shows in a browser
+  only in Safari (`ui-rounded`), and its CoreText name is still to be found.
 
 ### 2026-12-07: Phase 3
 
