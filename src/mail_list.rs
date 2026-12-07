@@ -342,17 +342,6 @@ impl MailList {
         }
     }
 
-    /// The layer a raised sheet is drawn on, over the rest of the list (`ui::on_top`): the higher
-    /// in the list over the lower, so as one rises and the one below it settles, its shadow
-    /// grows over that one (drawn after it, the one below hid the shadow until it was down).
-    fn layer_of(&self, index: usize) -> usize {
-        let raised = self
-            .lifts
-            .raised()
-            .filter_map(|id| self.emails.iter().position(|email| email.id == id));
-        crate::lift::layer(index, raised, ui::layer::SHEETS)
-    }
-
     fn selected_index(&self) -> Option<usize> {
         let id = self.selected?;
         self.emails.iter().position(|email| email.id == id)
@@ -695,16 +684,24 @@ impl MailList {
             .child(subject_line)
             .child(preview_line)
             .children(fold::corner(folding, FOLD, scale, theme));
+        // Raised, it casts its shadow over the sheets around it, the one after it too, which is
+        // drawn over its own.
+        let cast_shadow = (lift > 0. && !landing).then(|| {
+            ui::on_top(
+                ui::cast_shadow(theme::cast_card_shadow(theme, lift))
+                    .absolute()
+                    .left(px(-width * (scale - 1.) / 2.))
+                    .top(px(-height * (scale - 1.) / 2.))
+                    .w(px(width * scale))
+                    .h(px(height * scale)),
+            )
+        });
         div()
             .relative()
             .h(px(height))
             .mb(px(SHEET_GAP))
-            // Lifted, it's drawn after the sheets below it, over their tops.
-            .child(if lift > 0. {
-                ui::on_top(sheet, self.layer_of(index)).into_any_element()
-            } else {
-                sheet.into_any_element()
-            })
+            .child(sheet)
+            .children(cast_shadow)
             .into_any_element()
     }
 }

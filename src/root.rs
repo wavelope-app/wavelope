@@ -1869,7 +1869,7 @@ impl Render for Root {
                     .bg(theme.background)
                     .child(content)
                     .children(self.render_power_strip(&theme))
-                    // Over a list's lifted sheet (`ui::on_top`), as the envelope is.
+                    // Over a list's lifted sheet's shadow (`ui::on_top`), as the envelope is.
                     .children(
                         self.render_toast(&theme)
                             .map(|toast| deferred(toast).priority(ui::layer::MENUS)),

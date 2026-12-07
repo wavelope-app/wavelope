@@ -82,16 +82,23 @@ Newest first within each section. See TASK.md for the brief.
 
 ## Done
 
-### 2026-12-07: A list's raised sheets in order
+### 2026-12-07: A list's raised sheets' shadows
 
-- Going up a list (hover or `k`), the sheet rising had no shadow on the one below it until
-  that one had settled, then the shadow popped in: both were drawn on top (`ui::on_top`) in
-  the list's order, the lower over the higher. Now each raised sheet is on a layer of its own,
-  the higher in the list over the lower (`lift::layer`, `Lifts::raised`), so its shadow grows
-  and fades over the one below as they move, either way. Lifted, a sheet grows ~1.3 px into the
-  8 px gap: sheets never overlap, only shadows, which fall downward. gpui orders deferred draws
-  by priority, so the priorities are named now (`ui::layer`): the sheets' `0..SHEETS` (8), then
-  menus, the toast and a flying envelope (`MENUS`, was 1), then a question (`QUESTION`, was 2).
+- Two sheets moving at once (one rising, one settling, as the mouse or `j`/`k` goes from one to
+  the next) hid each other's shadow until one was down, then it popped in: a raised sheet was
+  drawn whole after the rest (`ui::on_top`), so one of the two covered the other's shadow,
+  whichever was drawn last. Putting the higher in the list on top (`lift::layer`, the first try)
+  fixed going up and broke going down: the lifted sheet's shadow reaches the one above it too
+  (gpui's blur radius is a sigma: the shadow's drawn 3 of it out). Now a raised sheet is drawn in
+  its place with the rest, its shadow's near layers with it (the hairline and the close shadow,
+  the same lying or lifted), and the far ones fade as it rises (`theme::card_shadow`); what it
+  casts (`theme::cast_card_shadow`, the far layers fading in) is drawn over everything, around
+  the sheet and not on it (`ui::cast_shadow`: four content-mask bands, their inner edges rounded
+  away from the sheet's, as a mask covers whole device pixels). Shadows blend the same in any
+  order, so two sheets cast theirs on each other however high each is, and at rest (0) or lifted
+  (1) the two parts make the shadow there was. Lifted, a sheet grows ~1.3 px into the 8 px gap:
+  sheets never overlap, only shadows. The deferred draws' priorities are named
+  (`ui::layer`: `ON_TOP`, `MENUS`, `QUESTION`; 0, 1, 2 as they were).
 
 ### 2026-12-06: Phase 2.10
 

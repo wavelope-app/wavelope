@@ -4,10 +4,10 @@ use std::cell::Cell;
 use std::rc::Rc;
 
 use gpui::{
-    Anchor, AnyElement, AnyView, App, AppContext, Bounds, Context, Div, Element, ElementId, Font,
-    FontWeight, GlobalElementId, Hsla, InspectorElementId, LayoutId, MouseButton, MouseDownEvent,
-    MouseMoveEvent, Pixels, SharedString, Stateful, StyledText, TextRun, Window, anchored,
-    deferred, div, prelude::*, px, svg,
+    Anchor, AnyElement, AnyView, App, AppContext, Bounds, BoxShadow, Canvas, ContentMask, Context,
+    Corners, Div, Element, ElementId, Font, FontWeight, GlobalElementId, Hsla, InspectorElementId,
+    LayoutId, MouseButton, MouseDownEvent, MouseMoveEvent, Pixels, SharedString, Stateful,
+    StyledText, TextRun, Window, anchored, canvas, deferred, div, point, prelude::*, px, svg,
 };
 
 use crate::address;
@@ -243,32 +243,26 @@ pub fn scaled_badge(
 }
 
 /// What's drawn after the rest of the window, over it (gpui's `deferred`, by priority), from the
-/// bottom up: a list's raised sheets (`on_top`), each on a layer of its own; menus, the toast and
-/// a flying envelope; a question over the page.
+/// bottom up: what `on_top` draws (a list's raised sheets' shadows); menus, the toast and a flying
+/// envelope; a question over the page.
 pub mod layer {
-    /// How many raised sheets are kept in order, one over another (it's two, mostly: one rising,
-    /// one settling). Their layers are `0..SHEETS`.
-    pub const SHEETS: usize = 8;
-    pub const MENUS: usize = SHEETS;
-    pub const QUESTION: usize = MENUS + 1;
+    pub const ON_TOP: usize = 0;
+    pub const MENUS: usize = 1;
+    pub const QUESTION: usize = 2;
 }
 
-/// Draws its child after the rest of the window, over what's beside it (a list's lifted sheet
-/// over the next one's top), but clipped as it would be where it is, unlike gpui's `deferred`:
-/// a sheet scrolled up under the toolbar doesn't show over it. On `layer` (below
-/// `layer::SHEETS`), over what's on the layers below it; menus, the toast and a flying envelope
-/// are over all of them (`layer::MENUS`).
-pub fn on_top(child: impl IntoElement, layer: usize) -> OnTop {
-    debug_assert!(layer < layer::SHEETS);
+/// Draws its child after the rest of the window, over what's beside it (a list's raised sheet's
+/// shadow over the sheets around it), but clipped as it would be where it is, unlike gpui's
+/// `deferred`: a shadow scrolled up under the toolbar doesn't show over it. Menus, the toast and
+/// a flying envelope are drawn later still (`layer::MENUS`).
+pub fn on_top(child: impl IntoElement) -> OnTop {
     OnTop {
         child: Some(child.into_any_element()),
-        layer,
     }
 }
 
 pub struct OnTop {
     child: Option<AnyElement>,
-    layer: usize,
 }
 
 impl Element for OnTop {
@@ -306,7 +300,7 @@ impl Element for OnTop {
         let child = self.child.take().expect("drawn once");
         let offset = window.element_offset();
         let mask = window.content_mask();
-        window.defer_draw(child, offset, self.layer, Some(mask));
+        window.defer_draw(child, offset, layer::ON_TOP, Some(mask));
     }
 
     fn paint(
@@ -320,6 +314,48 @@ impl Element for OnTop {
         _: &mut App,
     ) {
     }
+}
+
+/// A shadow cast by what's in its bounds, around them and not in them: drawn over what's beside
+/// it (`on_top`), the shadow falls on that, and the sheet casting it (drawn where it is, with the
+/// rest) shows through. Shadows blend the same in any order, so two sheets beside each other cast
+/// theirs on each other, however high each is.
+pub fn cast_shadow(shadows: Vec<BoxShadow>) -> Canvas<()> {
+    canvas(
+        |_, _, _| {},
+        move |bounds, _, window, _| {
+            for band in around(bounds, window.scale_factor()) {
+                window.with_content_mask(Some(ContentMask { bounds: band }), |window| {
+                    window.paint_drop_shadows(bounds, Corners::default(), &shadows);
+                });
+            }
+        },
+    )
+}
+
+/// How far around its bounds a shadow is drawn: farther than any sheet's reaches.
+const SHADOW_REACH: f32 = 400.;
+
+/// Four bands around `bounds` (above, below, left, right), as far as `SHADOW_REACH`, that don't
+/// overlap them. A content mask covers whole device pixels (at `scale` to a point), rounding
+/// out, so the bands' edges at `bounds` are rounded away from them: the pixel `bounds`' edge is
+/// in is left to the sheet (its edge, and the hairline of its shadow there).
+fn around(bounds: Bounds<Pixels>, scale: f32) -> [Bounds<Pixels>; 4] {
+    let floor = |value: Pixels| px((value.as_f32() * scale).floor() / scale);
+    let ceil = |value: Pixels| px((value.as_f32() * scale).ceil() / scale);
+    let reach = px(SHADOW_REACH);
+    let (left, right) = (floor(bounds.left()), ceil(bounds.right()));
+    let (top, bottom) = (floor(bounds.top()), ceil(bounds.bottom()));
+    let (far_left, far_right) = (bounds.left() - reach, bounds.right() + reach);
+    let from = |x0: Pixels, y0: Pixels, x1: Pixels, y1: Pixels| {
+        Bounds::from_corners(point(x0, y0), point(x1, y1))
+    };
+    [
+        from(far_left, bounds.top() - reach, far_right, top),
+        from(far_left, bottom, far_right, bounds.bottom() + reach),
+        from(far_left, top, left, bottom),
+        from(right, top, far_right, bottom),
+    ]
 }
 
 /// A button on the page: an icon, a label, and the key that does the same.
@@ -508,4 +544,29 @@ pub fn tooltip_body(label: SharedString, key: Option<&'static str>, cx: &App) ->
             .child(label)
             .children(key.map(|key| div().opacity(0.7).child(key))),
     )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_shadow_is_cast_around_its_bounds_not_on_them() {
+        // A sheet at a fraction of a pixel, on a Retina screen.
+        let sheet = Bounds::from_corners(point(px(10.3), px(20.6)), point(px(110.3), px(80.6)));
+        let bands = around(sheet, 2.);
+        for band in &bands {
+            assert!(
+                band.intersect(&sheet).is_empty(),
+                "{band:?} is on the sheet"
+            );
+        }
+        // All around it, but for the pixels its edges are in (in whole device pixels, as the
+        // content mask will be).
+        let [above, below, left, right] = bands;
+        assert_eq!(above.bottom(), px(20.5));
+        assert_eq!(below.top(), px(81.));
+        assert_eq!((left.right(), right.left()), (px(10.), px(110.5)));
+        assert_eq!((left.top(), left.bottom()), (above.bottom(), below.top()));
+    }
 }

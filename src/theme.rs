@@ -348,10 +348,31 @@ const LIFTED_CARD_SHADOW: ShadowLayers = [
     (0.55, 26., 56., -12.),
 ];
 
-/// A message's sheet in a list: lying with the others (`lift` 0), lifted (1, the selected one),
-/// or on its way between.
+/// A list's sheet's shadow has two parts: the near layers (the hairline and a close shadow), the
+/// same lying or lifted, and the far ones, which lifting it changes.
+const NEAR: usize = 2;
+
+/// A message's sheet in a list, lying with the others (`lift` 0), lifted (1, the selected one) or
+/// on its way between: the shadow drawn with it, under the sheet after it. Its far layers fade as
+/// it rises, for the ones it casts on the sheets around it (`cast_card_shadow`).
 pub fn card_shadow(theme: &Theme, lift: f32) -> Vec<BoxShadow> {
-    shadow(theme, &between(CARD_SHADOW, LIFTED_CARD_SHADOW, lift))
+    let mut layers = CARD_SHADOW;
+    for layer in &mut layers[NEAR..] {
+        layer.0 *= 1. - lift;
+    }
+    shadow(theme, &layers)
+}
+
+/// The shadow a raised sheet in a list casts on the sheets around it (`ui::cast_shadow`): its far
+/// layers, from none lying with the others (`lift` 0) to a lifted sheet's (1). With what
+/// `card_shadow` draws with it, it's the lifted sheet's shadow at the top, and the others' when
+/// it's down.
+pub fn cast_card_shadow(theme: &Theme, lift: f32) -> Vec<BoxShadow> {
+    let mut layers = between(CARD_SHADOW, LIFTED_CARD_SHADOW, lift);
+    for (layer, lifted) in layers.iter_mut().zip(LIFTED_CARD_SHADOW).skip(NEAR) {
+        layer.0 = lifted.0 * lift;
+    }
+    shadow(theme, &layers[NEAR..])
 }
 
 /// A message's sheet in a thread: the current one (`lift` 1) lies as a message on its own does,
@@ -375,7 +396,7 @@ fn between(from: ShadowLayers, to: ShadowLayers, t: f32) -> ShadowLayers {
     layers
 }
 
-fn shadow(theme: &Theme, layers: &ShadowLayers) -> Vec<BoxShadow> {
+fn shadow(theme: &Theme, layers: &[(f32, f32, f32, f32)]) -> Vec<BoxShadow> {
     layers
         .iter()
         .map(|&(alpha, y, blur, spread)| BoxShadow {
@@ -455,5 +476,32 @@ impl AssetSource for Assets {
 
     fn list(&self, _path: &str) -> gpui::Result<Vec<SharedString>> {
         Ok(Vec::new())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_cards_shadow_and_the_one_it_casts_make_the_lifted_one() {
+        let theme = Theme::light(ThemeMode::Light);
+        // The near layers are the same lying or lifted: only the far ones are cast.
+        assert_eq!(CARD_SHADOW[..NEAR], LIFTED_CARD_SHADOW[..NEAR]);
+        // Lying with the others, it casts nothing, and its shadow is what it always was.
+        assert_eq!(card_shadow(&theme, 0.), shadow(&theme, &CARD_SHADOW));
+        assert!(
+            cast_card_shadow(&theme, 0.)
+                .iter()
+                .all(|layer| layer.color.a == 0.)
+        );
+        // Lifted, the two together are the lifted shadow.
+        let lifted = [card_shadow(&theme, 1.), cast_card_shadow(&theme, 1.)];
+        assert_eq!(
+            lifted[0][..NEAR],
+            shadow(&theme, &LIFTED_CARD_SHADOW)[..NEAR]
+        );
+        assert!(lifted[0][NEAR..].iter().all(|layer| layer.color.a == 0.));
+        assert_eq!(lifted[1], shadow(&theme, &LIFTED_CARD_SHADOW)[NEAR..]);
     }
 }
