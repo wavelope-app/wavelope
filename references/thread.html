@@ -1,0 +1,669 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Waterway: a thread as a conversation</title>
+<!--
+  Phase 2.12: ideas for a thread with who wrote each message outside its sheet, on the left,
+  with a placeholder for their picture, so the thread reads more like a conversation.
+
+  The window is the app's at its sizes (email_view.rs, layout.rs, ui.rs): 1280 × 1050 (the
+  default) or 1000 × 820 (a message's own window), a sheet at most 880 wide, the buttons beside
+  it on the right. Colours are theme.rs's, in OKLCH (light and "Warm graphite"), the shadows
+  its layers (gpui's blur is a sigma: twice that here). Albert Sans from Google Fonts, the
+  addresses in SF Mono. In every variant "Marking as read" counts down in the sheet's bottom
+  left corner (the phase's second bullet). The messages are the sample mail's (sample.rs).
+-->
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Albert+Sans:wght@400;500;600;700&display=swap">
+<style>
+  /* The page around the window: neutral grey, so it doesn't tint what's judged. */
+  :root {
+    color-scheme: light;
+    --bg: oklch(0.955 0 0);
+    --ink: oklch(0.250 0 0);
+    --muted: oklch(0.500 0 0);
+    --card: oklch(0.995 0 0);
+    --line: oklch(0.880 0 0);
+    --pick: oklch(0.580 0.160 250);
+    font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", system-ui, sans-serif;
+  }
+  body.dark-ui {
+    color-scheme: dark;
+    --bg: oklch(0.160 0 0);
+    --ink: oklch(0.880 0 0);
+    --muted: oklch(0.660 0 0);
+    --card: oklch(0.200 0 0);
+    --line: oklch(0.300 0 0);
+    --pick: oklch(0.720 0.140 240);
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--ink); }
+  header {
+    position: sticky; top: 0; z-index: 10;
+    display: flex; align-items: center; gap: 10px 16px; flex-wrap: wrap;
+    padding: 12px 24px; background: color-mix(in oklab, var(--bg) 90%, transparent);
+    backdrop-filter: blur(12px); -webkit-backdrop-filter: blur(12px); border-bottom: 1px solid var(--line);
+  }
+  header h1 { margin: 0 8px 0 0; font-size: 17px; font-weight: 650; }
+  .control { display: inline-flex; align-items: center; gap: 7px; font-size: 12px; color: var(--muted); }
+  .segmented { display: inline-flex; border: 1px solid var(--line); border-radius: 8px; overflow: hidden; }
+  .segmented button {
+    border: 0; background: transparent; color: var(--ink); font: inherit; font-size: 12.5px;
+    padding: 5px 10px; cursor: pointer; white-space: nowrap;
+  }
+  .segmented button + button { border-left: 1px solid var(--line); }
+  .segmented button.on { background: var(--ink); color: var(--bg); }
+  .button {
+    font: inherit; font-size: 12.5px; color: var(--ink); background: var(--card);
+    border: 1px solid var(--line); border-radius: 8px; padding: 5px 10px; cursor: pointer;
+  }
+  main { display: flex; gap: 24px; padding: 20px 24px 60px; align-items: flex-start; }
+  nav { flex: 0 0 300px; display: flex; flex-direction: column; gap: 10px; position: sticky; top: 76px; }
+  nav p.intro { margin: 0 2px 6px; font-size: 13px; line-height: 1.5; color: var(--muted); }
+  nav p.intro b { color: var(--ink); font-weight: 600; }
+  .variant {
+    text-align: left; font: inherit; color: inherit; background: var(--card);
+    border: 1px solid var(--line); border-radius: 12px; padding: 11px 13px; cursor: pointer;
+  }
+  .variant.on { border-color: var(--pick); box-shadow: 0 0 0 2px color-mix(in oklab, var(--pick) 35%, transparent); }
+  .variant h3 { margin: 0 0 4px; font-size: 14px; display: flex; align-items: baseline; gap: 8px; }
+  .variant h3 small { font-weight: 500; color: var(--muted); font-size: 11.5px; }
+  .variant p { margin: 0; font-size: 12.5px; line-height: 1.45; color: var(--muted); }
+  #stage { flex: 1; min-width: 0; }
+  #caption { margin: 10px 2px 0; font-size: 12.5px; color: var(--muted); line-height: 1.5; max-width: 1100px; }
+  #caption b { color: var(--ink); font-weight: 600; }
+  kbd.k { font: 600 11px ui-monospace, "SF Mono", monospace; border: 1px solid var(--line); border-radius: 4px; padding: 0 4px; }
+
+  /* ---- The app's window (its colours are set on it: see THEMES) ---- */
+  .win {
+    position: relative; overflow: hidden; border-radius: 12px; flex: none;
+    display: flex; flex-direction: column;
+    background: linear-gradient(180deg in oklab, var(--frame-top), var(--frame-bottom));
+    font-family: 'Albert Sans', system-ui, sans-serif; color: var(--text);
+    box-shadow: 0 0 0 0.5px oklch(0 0 0 / 0.6), 0 18px 50px oklch(0 0 0 / 0.30);
+  }
+  .bar { position: relative; flex: none; height: 56px; display: flex; align-items: center; justify-content: center; color: var(--toolbar-text); }
+  .lights { position: absolute; left: 20px; top: 50%; transform: translateY(-50%); display: flex; gap: 8px; }
+  .lights i { width: 12px; height: 12px; border-radius: 50%; display: block; }
+  .lights i:nth-child(1) { background: oklch(0.694 0.196 26); }
+  .lights i:nth-child(2) { background: oklch(0.835 0.161 81); }
+  .lights i:nth-child(3) { background: oklch(0.728 0.217 145); }
+  .back { position: absolute; left: 92px; top: 50%; transform: translateY(-50%); display: flex; align-items: center; gap: 4px; font-size: 15px; font-weight: 500; }
+  .back svg { width: 16px; height: 16px; }
+  .tabs { display: flex; gap: 4px; align-items: center; }
+  .tab { height: 30px; padding: 0 12px; border-radius: 999px; display: inline-flex; align-items: center; gap: 6px; font-size: 15px; font-weight: 500; }
+  .tab.open { background: var(--tab-pill); color: var(--tab-pill-text); }
+  .count {
+    min-width: 18px; height: 18px; padding: 0 5px; border-radius: 999px; display: inline-flex; align-items: center; justify-content: center;
+    font-size: 11px; font-weight: 700; background: var(--toolbar-text); color: var(--frame-bottom);
+  }
+  .tab.open .count { background: var(--tab-pill-text); color: var(--tab-pill); }
+  .icons { position: absolute; right: 12px; top: 0; bottom: 0; display: flex; align-items: center; gap: 4px; }
+  .icons span { width: 34px; height: 32px; display: grid; place-items: center; }
+  .icons svg { width: 18px; height: 18px; }
+
+  .page-wrap { position: relative; flex: 1; min-height: 0; margin: 0 8px; border-radius: 14px 14px 0 0; background: var(--background); overflow: hidden; }
+  .page { position: absolute; inset: 0; overflow-y: auto; scrollbar-width: none; }
+  .page::-webkit-scrollbar { display: none; }
+  .subject { padding: 40px 0 24px; text-align: center; font-size: 30px; line-height: 38px; font-weight: 700; }
+  .col { position: relative; }
+  .msg { position: relative; }
+  .msg + .msg { margin-top: 16px; }
+  .sheetwrap { position: relative; }
+  .sheet {
+    position: relative; background: var(--sheet); padding: 34px 44px 44px;
+    box-shadow: var(--shadow-other); transform: scale(0.98); transform-origin: 50% 50%;
+    transition: transform .22s ease, box-shadow .22s ease;
+  }
+  .msg.current .sheet { transform: none; box-shadow: var(--shadow-current); z-index: 1; }
+  .single .sheet { transform: none; box-shadow: var(--shadow-current); }
+  .mine .sheet.tinted { background: var(--sheet-mine); }
+
+  /* The sheet's own header (the app now) */
+  .header { display: flex; align-items: center; gap: 10px; }
+  .header .who-line { display: flex; align-items: center; gap: 7px; min-width: 0; }
+  .header .name { font-size: 17px; line-height: 24px; font-weight: 600; white-space: nowrap; }
+  .header .addr { font-size: 15px; }
+  .fill { flex: 1; }
+  .date { font-size: 14px; line-height: 24px; color: var(--secondary); white-space: nowrap; }
+  .rule { margin: 20px 0; height: 1px; background: var(--separator); }
+  .addr { font-family: ui-monospace, "SF Mono", Menlo, monospace; color: var(--secondary); }
+  .ndot { color: var(--placeholder); }
+  .badge { flex: none; padding: 1px 6px; border-radius: 5px; font-size: 12px; line-height: 17px; font-weight: 600; white-space: nowrap; }
+  .badge.new { color: var(--new-sender); background: var(--new-sender-bg); }
+
+  /* The letter */
+  .body { font-size: 18px; line-height: 28px; }
+  .body p { margin: 0; }
+  .body p + p { margin-top: 13px; }
+  .body .muted { color: var(--secondary); }
+  .body .quote { position: relative; padding-left: 12px; color: var(--secondary); }
+  .body .quote::before { content: ""; position: absolute; left: 0; top: 2px; bottom: 2px; width: 2px; background: var(--border); }
+  .remote {
+    display: flex; align-items: center; gap: 10px; margin: 0 0 22px; padding: 10px 14px; border-radius: 10px;
+    background: var(--new-sender-bg); color: var(--text); font-size: 14.5px; line-height: 20px;
+  }
+  .remote svg { flex: none; width: 17px; height: 17px; color: var(--new-sender); }
+  .remote kbd { margin-left: auto; }
+  .attachments { margin-top: 30px; }
+  .attachments .label { display: flex; align-items: center; gap: 6px; font-size: 14px; font-weight: 600; color: var(--secondary); margin-bottom: 10px; }
+  .attachments .label svg { width: 14px; height: 14px; }
+  .file { display: flex; align-items: center; gap: 14px; padding: 11px 14px; border: 1px solid var(--border); border-radius: 10px; }
+  .file svg { flex: none; width: 20px; height: 20px; color: var(--secondary); }
+  .file .fname { font-size: 16px; line-height: 22px; font-weight: 500; }
+  .file .fsize { font-size: 13px; line-height: 18px; color: var(--secondary); }
+  .file .open { margin-left: auto; font-size: 14.5px; color: var(--accent); }
+
+  /* "Marking as read", in the bottom left corner */
+  .countdown {
+    position: absolute; left: 44px; bottom: 10px; height: 24px; display: flex; align-items: center; gap: 6px;
+    font-size: 13px; font-weight: 500; color: var(--success); opacity: 0; transition: opacity .2s;
+  }
+  .countdown.counting { opacity: 1; }
+  .countdown svg { width: 13px; height: 13px; transform: rotate(-90deg); }
+  .countdown .track { stroke: color-mix(in oklab, var(--success) 25%, transparent); }
+  .countdown .fill-ring { stroke: var(--success); stroke-dasharray: 34.56; stroke-dashoffset: 34.56; }
+  .countdown.counting .fill-ring { animation: ring 3s linear forwards; }
+  @keyframes ring { to { stroke-dashoffset: 0; } }
+
+  /* An unread message's folded corner, lined blue */
+  .fold { position: absolute; top: -1px; right: -1px; width: 25px; height: 25px; transition: opacity .52s, transform .52s; transform-origin: 0 100%; }
+  .fold .cut { position: absolute; inset: 0; background: var(--background); clip-path: polygon(0 0, 100% 0, 100% 100%); }
+  .fold .flap-shadow { position: absolute; inset: 0; filter: drop-shadow(-1.5px 2px 1.5px var(--fold-shadow)); }
+  .fold .flap {
+    position: absolute; inset: 0 1px 1px 0; clip-path: polygon(0 0, 100% 100%, 0 100%);
+    background: linear-gradient(225deg in oklab, var(--fold-light) 50%, var(--fold) 100%);
+  }
+  .read .fold { opacity: 0; transform: scale(0.2); }
+
+  /* A picture's placeholder */
+  .avatar { flex: none; border-radius: 50%; display: grid; place-items: center; font-weight: 600; letter-spacing: 0.01em; user-select: none; }
+  .avatar svg { width: 58%; height: 58%; }
+
+  /* Who wrote it, outside the sheet */
+  .gutter { position: absolute; top: 0; bottom: 0; }
+  .who { display: flex; flex-direction: column; }
+  .sticky .gutter .who { position: sticky; top: 20px; }
+  .who .name { font-size: 16px; line-height: 21px; font-weight: 600; }
+  .who .addr { font-size: 13px; line-height: 18px; overflow-wrap: anywhere; }
+  .who .addr .nw { white-space: nowrap; }
+  .who .date { font-size: 13.5px; line-height: 20px; }
+  .who .badges { display: flex; flex-wrap: wrap; gap: 4px; }
+  .msg:not(.current) .who .name { color: color-mix(in oklab, var(--text) 82%, var(--background)); }
+
+  /* Margin: the gutter left of the sheet, right-aligned to it */
+  .v-margin .gutter { right: calc(100% + 20px); align-items: flex-end; }
+  .v-margin .who { align-items: flex-end; text-align: right; padding-top: 30px; }
+  .v-margin .who .avatar { margin-bottom: 10px; }
+  .v-margin .who .date { margin-top: 6px; }
+  .v-margin .who .badges { justify-content: flex-end; margin-top: 8px; }
+
+  /* Name tag (and Sides): a line above the sheet; the picture in the gutter */
+  .tag { display: flex; align-items: center; gap: 7px; height: 24px; margin: 0 2px 8px; }
+  .tag .name { font-size: 16px; font-weight: 600; white-space: nowrap; }
+  .tag .addr { font-size: 14px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+  .tag .date { font-size: 14px; }
+  .msg.tagged + .msg.tagged { margin-top: 24px; }
+  .v-tag .gutter, .v-sides .gutter { right: calc(100% + 14px); top: 0; }
+  .v-tag .who, .v-sides .who { padding-top: 0; }
+  .msg:not(.current) .tag .name { color: color-mix(in oklab, var(--text) 82%, var(--background)); }
+
+  /* Two columns: who and when in a column of their own */
+  .v-columns .gutter { right: calc(100% + 20px); }
+  .v-columns .who { align-items: flex-start; padding-top: 30px; }
+  .v-columns .who .avatar { margin-bottom: 12px; }
+  .v-columns .who .name { font-size: 17px; line-height: 23px; }
+  .v-columns .who .date { margin-top: 6px; }
+  .v-columns .who .badges { margin-top: 8px; }
+
+  /* The buttons beside the sheet */
+  .beside { position: absolute; display: flex; flex-direction: column; gap: 14px; }
+  .group { display: flex; flex-direction: column; gap: 2px; }
+  .side { height: 34px; display: flex; align-items: center; gap: 10px; padding: 0 5px; font-size: 15px; white-space: nowrap; color: var(--text); }
+  .side .key { flex: none; width: 34px; display: flex; justify-content: center; }
+  kbd.kb {
+    min-width: 22px; height: 22px; padding: 0 5px; display: inline-flex; align-items: center; justify-content: center;
+    border-radius: 5px; border: 1px solid var(--border); background: var(--sheet);
+    font: 600 12px 'Albert Sans', system-ui, sans-serif; color: var(--secondary);
+  }
+</style>
+</head>
+<body>
+<header>
+  <h1>A thread as a conversation</h1>
+  <span class="control"><span class="segmented" id="theme"><button data-v="light" class="on">Light</button><button data-v="dark">Dark</button></span></span>
+  <span class="control">Window <span class="segmented" id="width"><button data-v="1280" class="on">Main, 1280</button><button data-v="1000">Own window, 1000</button></span></span>
+  <span class="control">Thread <span class="segmented" id="thread"><button data-v="contract" class="on">The contract</button><button data-v="roadmap">The roadmap (long)</button><button data-v="lukas">A new sender</button></span></span>
+  <span class="control">Picture <span class="segmented" id="avatar"><button data-v="tint" class="on">Initials, tinted</button><button data-v="grey">Initials, grey</button><button data-v="person">Silhouette</button></span></span>
+  <span class="control">Scrolling <span class="segmented" id="sticky"><button data-v="no" class="on">In place</button><button data-v="yes">Stays in view</button></span></span>
+  <span class="control">Size <span class="segmented" id="size"><button data-v="fit" class="on">Fit</button><button data-v="actual">Actual</button></span></span>
+  <button class="button" id="unread">Unread again</button>
+</header>
+<main>
+  <nav id="variants">
+    <p class="intro">Who wrote each message moves out of its sheet to the left, with a placeholder for their picture. Pick a variant (<b>←</b> <b>→</b>), and try them with the toggles above. In the window, <b>j</b> and <b>k</b> (or the mouse) move through the thread as in the app; an unread message counts down in its bottom left corner once its end is on the page.</p>
+  </nav>
+  <section id="stage"><div id="holder"></div><p id="caption"></p></section>
+</main>
+
+<script>
+const THEMES = {
+  light: {
+    'frame-top': 'oklch(0.620 0.120 225)', 'frame-bottom': 'oklch(0.420 0.140 258)',
+    'toolbar-text': 'oklch(0.970 0.020 230)', 'tab-pill': 'oklch(0.970 0.020 230)', 'tab-pill-text': 'oklch(0.420 0.140 258)',
+    background: 'oklch(0.984 0.005 240)', sheet: 'oklch(1 0 0)', 'sheet-mine': 'oklch(0.982 0.012 240)',
+    text: 'oklch(0.250 0.020 255)', secondary: 'oklch(0.520 0.020 250)', placeholder: 'oklch(0.700 0.015 245)',
+    separator: 'oklch(0.925 0.008 240)', border: 'oklch(0.880 0.010 240)', accent: 'oklch(0.580 0.160 250)',
+    'new-sender': 'oklch(0.560 0.130 65)', 'new-sender-bg': 'oklch(0.950 0.050 85)',
+    'fold-light': 'oklch(0.780 0.100 240)', fold: 'oklch(0.580 0.160 250)', 'fold-shadow': 'oklch(0.300 0.050 255 / 0.30)',
+    success: 'oklch(0.560 0.140 150)',
+    shadowColor: [0.300, 0.050, 255, 0.10],
+    avatarGrey: ['oklch(0.925 0.010 245)', 'oklch(0.520 0.020 250)'],
+    avatarTint: h => [`oklch(0.910 0.050 ${h})`, `oklch(0.450 0.100 ${h})`],
+  },
+  dark: {
+    'frame-top': 'oklch(0.420 0.070 225)', 'frame-bottom': 'oklch(0.290 0.080 258)',
+    'toolbar-text': 'oklch(0.910 0.018 230)', 'tab-pill': 'oklch(0.225 0.009 70)', 'tab-pill-text': 'oklch(0.910 0.018 230)',
+    background: 'oklch(0.215 0.005 70)', sheet: 'oklch(0.250 0.006 70)', 'sheet-mine': 'oklch(0.262 0.014 240)',
+    text: 'oklch(0.880 0.010 85)', secondary: 'oklch(0.705 0.011 75)', placeholder: 'oklch(0.530 0.009 75)',
+    separator: 'oklch(0.295 0.006 70)', border: 'oklch(0.355 0.007 70)', accent: 'oklch(0.720 0.130 240)',
+    'new-sender': 'oklch(0.800 0.125 80)', 'new-sender-bg': 'oklch(0.310 0.050 75)',
+    'fold-light': 'oklch(0.800 0.090 235)', fold: 'oklch(0.620 0.130 245)', 'fold-shadow': 'oklch(0 0 0 / 0.50)',
+    success: 'oklch(0.780 0.135 155)',
+    shadowColor: [0, 0, 0, 0.45],
+    avatarGrey: ['oklch(0.320 0.007 70)', 'oklch(0.705 0.011 75)'],
+    avatarTint: h => [`oklch(0.360 0.055 ${h})`, `oklch(0.870 0.060 ${h})`],
+  },
+};
+// theme.rs's shadow layers: [how dark, down, blur (a sigma), spread].
+const SHEET_SHADOW = [[0.55, 0, 0, 0.5], [0.6, 1, 3, 0], [0.5, 8, 24, -4], [0.35, 24, 48, -12]];
+const CARD_SHADOW = [[0.55, 0, 0, 0.5], [0.6, 1, 3, 0], [0.4, 3, 8, -2], [0, 24, 48, -12]];
+const shadow = (layers, [l, c, h, a]) => layers
+  .map(([alpha, y, blur, spread]) => `0 ${y}px ${blur * 2}px ${spread}px oklch(${l} ${c} ${h} / ${(a * alpha).toFixed(3)})`)
+  .join(', ');
+
+const ME = ['Me', 'me@example.com'];
+const SIGNATURE = '--\nBest regards,\nMe';
+const THREADS = {
+  contract: {
+    subject: 'Proposal: website redesign', back: 'Inbox', tab: 'Inbox',
+    messages: [
+      { from: ['Maria Chen', 'maria@acme-design.com'], date: '1 week ago', mailbox: 'archive', seen: true,
+        body: "Hi,\n\nAs promised, here's our proposal for the redesign. It covers the marketing site, the docs and the pricing page, in three phases.\n\nMaria",
+        files: [['Proposal-Redesign.pdf', '612 bytes']] },
+      { from: ME, date: '1 week ago', mailbox: 'sent', seen: true,
+        body: "Hi Maria,\n\nThanks, this looks great. Let's go with all three phases.\n\n" + SIGNATURE },
+      { from: ['Maria Chen', 'maria@acme-design.com'], date: 'Yesterday', mailbox: 'inbox', seen: false,
+        body: 'Hi,\n\nAttached is the contract for the website redesign we talked about on Tuesday. The scope is the same as in the proposal: the marketing site, the documentation and the new pricing page.\n\nCould you sign it by Friday? Then we can start on the 14th.\n\nThanks,\nMaria\n\n--\nMaria Chen\nAcme Design Studio',
+        files: [['Contract-Redesign-2026.pdf', '647 bytes']] },
+    ],
+  },
+  roadmap: {
+    subject: 'Roadmap for 2027', back: 'Archive', tab: 'Archive',
+    messages: [
+      { from: ['Sarah Miller', 'sarah@millerlabs.io'], date: 'Yesterday', mailbox: 'archive', seen: true,
+        body: "Hi,\n\nHere's the first full draft of the roadmap for next year, as promised after Thursday's call. It's long, sorry: I'd rather we argue about it now than in March. Read it when you have a quiet hour, not between meetings.\n\nWhere we are\n\nWe end the year with revenue up about 30% on last year, almost all of it from the annual plans. Churn is flat at a little under 2% a month, which is fine but not great: most of the people who leave do it in their first six weeks, and most of them never set up sync on a second device. Support grew faster than revenue, mainly questions about sync conflicts and about importing from other apps. We answered almost all of them within a day, but only because you and I kept answering them at night.\n\nThe big themes\n\n1. Sync that nobody has to think about. Right now sync is good when it works and confusing when it doesn't. The conflict dialog is the most complained-about screen in the app, by far. I want the first half of the year to go into a rewrite of the sync engine on top of the new storage layer, with conflicts resolved on their own wherever we can and explained plainly where we can't.\n\n2. The first week. If people who set up a second device stay, then the first week should get them there. That means an onboarding that's about their data, not a tour of the toolbar: import first, then sync, then the rest, with a person to write to when it goes wrong.\n\n3. Pricing. The monthly plan is cheap next to the annual one, and the team plan is a spreadsheet and three emails. I'd like a proper team plan, with invoices, by the summer.\n\n4. Platform. Windows keeps coming up in sales calls. I don't think we should build it next year, but I think we should decide, with numbers, whether we build it in 2028.\n\nThe quarters\n\nQ1: the sync rewrite starts; the storage migration ships first, on its own. The new onboarding designed and tried with ten customers. The second support person hired.\n\nQ2: the new sync engine in beta with the people who complain about it most (they've earned it). Onboarding ships. Pricing research: interviews and a survey.\n\nQ3: the new sync for everyone, the old one switched off by the end of the quarter. The team plan with invoices.\n\nQ4: the Windows decision, the year in review, and whatever we got wrong above.\n\nWhat I'm not sure about\n\nThe sync rewrite is the riskiest part by far. If it slips, everything after it slips. One way to make it safer is to do it in two steps: the storage layer and conflicts resolved on their own first, the new protocol later. It's slower overall, but each step can ship by itself and we learn from the first before we start the second. I lean that way, but you know the code better than I do.\n\nI'm also not sure we can do onboarding and pricing at the same time with the people we have. If something has to wait, I'd let pricing wait: it's money, but the first week is where we lose people, and every month we wait there costs us more than the cheap monthly plan does.\n\nNext steps\n\nCould you go through it and mark what you disagree with? A rough estimate for the sync work would help too, even a range. I'd like a version we both believe in before the planning day on the 15th, so the team gets one plan and not two opinions.\n\nThanks,\nSarah" },
+      { from: ME, date: 'Yesterday', mailbox: 'sent', seen: true,
+        body: "Hi Sarah,\n\nThanks, that's a lot to take in, in a good way. Two quick questions before I read it properly tonight: does the storage migration have to ship before the holidays, or is the end of January fine? And who owns the pricing page while you're doing the interviews?\n\n" + SIGNATURE },
+      { from: ['Sarah Miller', 'sarah@millerlabs.io'], date: '2 hours ago', mailbox: 'archive', seen: false,
+        body: "Hi,\n\nGood questions, and the answers got long, so here they are with everything else I've been thinking about since Thursday.\n\nThe storage migration\n\nThe end of January is fine. Better than fine: I'd rather it went out after the holidays, when people are back and we're all here to answer them. Shipping a migration just before Christmas and then leaving for two weeks is how we spent last Christmas, and I'm not doing that again. So: code complete before the break, a beta with the volunteers in the second week of January, and everyone by the end of the month if the beta is quiet. If it isn't quiet, it waits, and nothing else in Q1 depends on it but the sync work.\n\nPricing\n\nI own the pricing page until the research is done, and then whoever does the team plan owns it with me. I don't want to change prices in the middle of the interviews: the people we talk to would see the page change under them and we'd learn nothing. So the page stays as it is until the summer, apart from the comparison table, which is wrong about the storage limits and has been since August.\n\nThe sync estimate\n\nI asked around about how other teams did their sync rewrites. Everyone I talked to said the same two things: it took about twice as long as they planned, and what took longest wasn't the protocol but moving the old data and the old clients over. That matches what you said on Thursday. So my plan is to assume the two steps, and plan for the first one to take the whole of Q1 and half of Q2, with the second in Q3. If the first goes faster, we bring the second forward. If it goes slower, we move the Windows decision to 2028 and tell the sales team now, not in October.\n\nHiring\n\nWe need the second support person in January at the latest, before the migration goes out. I'd like someone who can read a crash log and write a good bug report, not only answer emails. The job post is in the shared folder: could you add a paragraph about the kind of questions they'd see about sync? You know them better than anyone.\n\nI'd also like to start looking for a designer for the onboarding, even part time. The last onboarding was designed by the two of us in a weekend, and it shows.\n\nWhat success looks like\n\nBy the end of the year: churn in the first six weeks halved, sync conflicts a support topic we see once a week instead of every day, a team plan that a team can buy without writing to us, and a clear yes or no on Windows. If we get three of those four, I'll be happy. If we get all four, the planning day next year is on me, somewhere with a view.\n\nNext\n\nI'll fold your answers and these into the document over the weekend and send round the version for the planning day on Monday. If anything here is wrong, tell me before then: it's much easier to change a draft than a plan the whole team has read.\n\nSarah" },
+    ],
+  },
+  lukas: {
+    subject: 'Partnership opportunity', back: 'Inbox', tab: 'Inbox',
+    messages: [
+      { from: ['Lukas Berger', 'lukas@bergerconsulting.de'], date: 'Yesterday', mailbox: 'inbox', seen: false, newSender: true, remote: 3,
+        body: "Hello,\n\nI came across your work and I think there's a good fit with a client of ours who needs a native macOS app. Would you be open to a short call next week?\n\nBest regards,\nLukas Berger\nBerger Consulting GmbH" },
+    ],
+  },
+};
+
+const VARIANTS = [
+  { id: 'now', name: 'Now', short: 'the app today',
+    note: 'For reference: who sent it on the sheet’s first line, the date in its corner, a rule under them.' },
+  { id: 'margin', name: 'In the margin', short: 'beside the sheet',
+    note: 'The picture, name, address and date in the margin left of the sheet, set against its edge like a note in a letter’s margin. The sheet is only the letter. Where the margin is too narrow (a message’s own window) it falls back to Name tag.' },
+  { id: 'tag', name: 'Name tag', short: 'a line above',
+    note: 'The picture in the margin, the name, address and date on a line above the sheet, as a group chat labels a message. The sheet is only the letter. Fits in any window: the line has the column’s width.' },
+  { id: 'sides', name: 'Sides', short: 'theirs left, mine right',
+    note: 'A chat: sheets a little narrower, theirs on the left with their picture, mine on the right on a faintly blue sheet, without one. Who said what shows from afar.' },
+  { id: 'columns', name: 'Two columns', short: 'a column for who',
+    note: 'Who and when in a column of their own, left-aligned, the sheet narrower beside it and the two centred together with the buttons. Long addresses fit (wrapped) at any width.' },
+];
+
+const state = {
+  variant: 'margin', theme: 'light', width: 1280, thread: 'contract', avatar: 'tint', sticky: 'no', size: 'fit',
+  current: 0, read: {},
+};
+
+// MARK: Pieces
+
+const esc = s => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+const ICON = {
+  back: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m15 18-6-6 6-6"/></svg>',
+  search: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></svg>',
+  compose: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3H5a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"/><path d="M18.4 2.6a2.1 2.1 0 0 1 3 3L12 15l-4 1 1-4Z"/></svg>',
+  more: '<svg viewBox="0 0 24 24" fill="currentColor"><circle cx="12" cy="5" r="1.6"/><circle cx="12" cy="12" r="1.6"/><circle cx="12" cy="19" r="1.6"/></svg>',
+  clip: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m21.4 11.1-9.2 9.2a6 6 0 0 1-8.5-8.5l8.6-8.6a4 4 0 0 1 5.7 5.7l-8.6 8.6a2 2 0 0 1-2.9-2.9l8.5-8.5"/></svg>',
+  file: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M15 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7Z"/><path d="M14 2v4a2 2 0 0 0 2 2h4"/></svg>',
+  noImage: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m2 2 20 20"/><path d="M10.4 4H19a2 2 0 0 1 2 2v8.6M21 19a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5"/><path d="m3 16 5-5 6 6"/></svg>',
+  person: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="8" r="4.5"/><path d="M20 21a8 8 0 0 0-16 0"/></svg>',
+};
+
+function hue(text) {
+  let h = 0;
+  for (const c of text) h = (h * 31 + c.charCodeAt(0)) >>> 0;
+  return h % 360;
+}
+
+function avatar([name, address], size) {
+  const theme = THEMES[state.theme];
+  const initials = name.split(/\s+/).filter(Boolean).slice(0, 2).map(w => w[0].toUpperCase()).join('');
+  const [bg, fg] = state.avatar === 'tint' ? theme.avatarTint(hue(address)) : theme.avatarGrey;
+  const inner = state.avatar === 'person' ? ICON.person : esc(initials);
+  const font = Math.round(size * (initials.length > 1 ? 0.38 : 0.44));
+  return `<div class="avatar" style="width:${size}px;height:${size}px;background:${bg};color:${fg};font-size:${font}px">${inner}</div>`;
+}
+
+// Wrapped, before the @ (each half whole where it fits).
+const addressHtml = a => {
+  const at = a.indexOf('@');
+  return `<span class="nw">${esc(a.slice(0, at))}</span><wbr><span class="nw">${esc(a.slice(at))}</span>`;
+};
+
+function badges(m) {
+  return m.newSender ? '<span class="badge new">New sender</span>' : '';
+}
+
+function body(m) {
+  let signature = false;
+  return m.body.split('\n\n').map(paragraph => {
+    const lines = paragraph.split('\n');
+    if (lines[0] === '--') signature = true;
+    if (lines.every(l => l.startsWith('>'))) {
+      return `<p class="quote">${lines.map(esc).join('<br>')}</p>`;
+    }
+    return `<p class="${signature ? 'muted' : ''}">${lines.map(esc).join('<br>')}</p>`;
+  }).join('');
+}
+
+function files(m) {
+  if (!m.files) return '';
+  const n = m.files.length;
+  return `<div class="attachments"><div class="label">${ICON.clip}${n} attachment${n > 1 ? 's' : ''}</div>` +
+    m.files.map(([name, size]) => `<div class="file">${ICON.file}<div><div class="fname">${esc(name)}</div>` +
+      `<div class="fsize">${size} · Not downloaded</div></div><span class="open">Download and open</span></div>`).join('') +
+    '</div>';
+}
+
+function remote(m) {
+  if (!m.remote) return '';
+  return `<div class="remote">${ICON.noImage}<span>Blocked ${m.remote} remote images and other remote content: this sender isn’t approved yet.</span>` +
+    `<kbd class="kb">Y</kbd><span style="color:var(--secondary)">approves</span></div>`;
+}
+
+const isMine = m => m.mailbox === 'sent';
+const seen = (m, i) => m.seen || state.read[`${state.thread}:${i}`];
+
+const FOLD = '<div class="fold"><div class="cut"></div><div class="flap-shadow"><div class="flap"></div></div></div>';
+const COUNTDOWN = '<div class="countdown"><svg viewBox="0 0 13 13"><circle class="track" cx="6.5" cy="6.5" r="5.5" fill="none" stroke-width="2"/>' +
+  '<circle class="fill-ring" cx="6.5" cy="6.5" r="5.5" fill="none" stroke-width="2"/></svg>Marking as read</div>';
+
+function sheet(m, i, { header = false, tinted = false } = {}) {
+  const head = header ? `<div class="header"><div class="who-line"><span class="name">${esc(isMine(m) ? `From you (${m.from[0]})` : m.from[0])}</span>` +
+    `<span class="ndot">·</span><span class="addr">${esc(m.from[1])}</span></div>${badges(m)}<span class="fill"></span>` +
+    `<span class="date">${m.date}</span></div><div class="rule"></div>` : '';
+  return `<div class="sheet${tinted ? ' tinted' : ''}">${head}${remote(m)}<div class="body">${body(m)}</div>${files(m)}` +
+    `${isMine(m) ? '' : FOLD}${seen(m, i) || isMine(m) ? '' : COUNTDOWN}</div>`;
+}
+
+function tag(m, { right = false } = {}) {
+  const who = `<span class="name">${esc(m.from[0])}</span><span class="ndot">·</span>` +
+    `<span class="addr">${esc(m.from[1])}</span>${badges(m)}`;
+  const date = `<span class="date">${m.date}</span>`;
+  return `<div class="tag">${right ? date : who}<span class="fill"></span>${right ? who : date}</div>`;
+}
+
+// MARK: Layout (layout.rs: Layout::for_width)
+
+function layoutFor(width) {
+  const page = width - 16;
+  const side = actions => 2 * (actions + 18 + 10);
+  if (page - side(164) >= 760) return { page, sheet: Math.min(page - side(164), 880), labels: true, actions: 164 };
+  return { page, sheet: Math.min(Math.max(page - side(38), 320), 880), labels: false, actions: 38 };
+}
+
+function render() {
+  const thread = THREADS[state.thread];
+  const theme = THEMES[state.theme];
+  const L = layoutFor(state.width);
+  const height = state.width === 1280 ? 1050 : 820;
+  let variant = state.variant;
+  const margin = (L.page - L.sheet) / 2;
+  let fellBack = false;
+  if (variant === 'margin' && margin < 170) { variant = 'tag'; fellBack = true; }
+
+  // Where the column is, how wide, and where the buttons go.
+  let colLeft = margin, colWidth = L.sheet, beside = margin + L.sheet + 18, gutter = margin - 30;
+  if (variant === 'columns') {
+    const g = L.labels ? 210 : 176;
+    const sheetW = Math.min(780, L.page - 40 - g - 20 - 18 - L.actions);
+    const total = g + 20 + sheetW + 18 + L.actions;
+    colLeft = (L.page - total) / 2 + g + 20;
+    colWidth = sheetW;
+    beside = colLeft + sheetW + 18;
+    gutter = g;
+  }
+  const sidesWidth = Math.round(L.sheet * 0.86);
+
+  const messages = thread.messages.map((m, i) => {
+    const mine = isMine(m);
+    const classes = ['msg', mine ? 'mine' : '', seen(m, i) ? 'read' : '', i === state.current ? 'current' : ''];
+    let html;
+    if (variant === 'now') {
+      html = `<div class="sheetwrap">${sheet(m, i, { header: true })}</div>`;
+    } else if (variant === 'margin' || variant === 'columns') {
+      const size = variant === 'margin' ? 44 : 48;
+      const who = `<div class="who">${avatar(m.from, size)}<div class="name">${esc(m.from[0])}</div>` +
+        `<div class="addr">${addressHtml(m.from[1])}</div><div class="date">${m.date}</div>` +
+        (badges(m) ? `<div class="badges">${badges(m)}</div>` : '') + '</div>';
+      html = `<div class="sheetwrap"><div class="gutter" style="width:${gutter}px">${who}</div>${sheet(m, i)}</div>`;
+    } else if (variant === 'tag') {
+      classes.push('tagged');
+      html = `<div class="sheetwrap"><div class="gutter"><div class="who">${avatar(m.from, 40)}</div></div>` +
+        `${tag(m)}${sheet(m, i)}</div>`;
+    } else if (variant === 'sides') {
+      classes.push('tagged');
+      const left = mine ? L.sheet - sidesWidth : 0;
+      html = `<div class="sheetwrap" style="width:${sidesWidth}px;margin-left:${left}px">` +
+        (mine ? '' : `<div class="gutter"><div class="who">${avatar(m.from, 40)}</div></div>`) +
+        `${tag(m, { right: mine })}${sheet(m, i, { tinted: mine })}</div>`;
+    }
+    return `<div class="${classes.filter(Boolean).join(' ')}" data-i="${i}">${html}</div>`;
+  }).join('');
+
+  const subjectLeft = colLeft, subjectWidth = colWidth;
+  const vars = Object.entries(theme).filter(([, v]) => typeof v === 'string').map(([k, v]) => `--${k}:${v}`).join(';') +
+    `;--shadow-current:${shadow(SHEET_SHADOW, theme.shadowColor)};--shadow-other:${shadow(CARD_SHADOW, theme.shadowColor)}`;
+  const tabs = ['Inbox', 'Sent', 'News', 'Archive', 'Spam'].map(t =>
+    `<span class="tab${t === thread.tab ? ' open' : ''}">${t}${t === 'Inbox' ? '<span class="count">2</span>' : ''}</span>`).join('');
+
+  const single = thread.messages.length === 1;
+  const holder = document.getElementById('holder');
+  holder.innerHTML = `<div class="win v-${variant}${state.sticky === 'yes' ? ' sticky' : ''}${single ? ' single' : ''}" style="width:${state.width}px;height:${height}px;${vars}">
+    <div class="bar"><div class="lights"><i></i><i></i><i></i></div><div class="back">${ICON.back}${thread.back}</div>
+      <div class="tabs">${tabs}</div><div class="icons"><span>${ICON.search}</span><span>${ICON.compose}</span><span>${ICON.more}</span></div></div>
+    <div class="page-wrap">
+      <div class="page" id="page">
+        <div class="subject" style="margin-left:${subjectLeft}px;width:${subjectWidth}px">${esc(thread.subject)}</div>
+        <div class="col" style="margin-left:${colLeft}px;width:${colWidth}px">${messages}</div>
+        <div style="height:120px"></div>
+      </div>
+      <div class="beside" style="left:${beside}px;top:${40 + 38 + 24 + (variant === 'tag' || variant === 'sides' ? 32 : 0)}px">${actions(L.labels)}</div>
+    </div>
+  </div>`;
+  fit();
+
+  const v = VARIANTS.find(v => v.id === state.variant);
+  document.getElementById('caption').innerHTML = `<b>${v.name}.</b> ${v.note}` +
+    (fellBack ? ' <b>Here, in a message’s own window, the margin is too narrow: this is Name tag.</b>' : '') +
+    (state.sticky === 'yes' && state.variant !== 'now' ? ' What’s beside a sheet stays in view while a long one scrolls by (try the roadmap).' : '');
+
+  const page = document.getElementById('page');
+  page.querySelectorAll('.msg').forEach(el => {
+    const i = Number(el.dataset.i);
+    el.addEventListener('mousemove', () => { if (state.current !== i) select(i, false); });
+  });
+  page.addEventListener('scroll', watchCountdown);
+  scrollToCurrent(false);
+  watchCountdown();
+}
+
+function actions(labels) {
+  const m = THREADS[state.thread].messages[state.current];
+  const mine = isMine(m);
+  const groups = [[], [], []];
+  const add = (g, label, key) => groups[g].push(`<div class="side"><span class="key"><kbd class="kb">${key}</kbd></span>${labels ? label : ''}</div>`);
+  if (!mine) {
+    add(0, m.mailbox === 'archive' ? 'To Inbox' : 'Archive', 'A');
+    add(0, seen(m, state.current) ? 'Unread' : 'Mark read', 'M');
+    add(0, 'Spam', 'S');
+  }
+  add(0, 'Delete', 'D');
+  if (!mine) {
+    if (m.newSender) { add(0, 'Approve', 'Y'); add(0, 'Block', 'B'); }
+    add(0, 'To News', '⇧N');
+    add(1, 'Reply', 'R');
+    add(1, 'Reply all', '⇧R');
+  }
+  add(1, 'Forward', 'F');
+  add(2, 'New window', 'O');
+  return groups.map(g => `<div class="group">${g.join('')}</div>`).join('');
+}
+
+// MARK: The current message, and reading it
+
+let countdown = null;
+
+function select(i, scroll) {
+  const count = THREADS[state.thread].messages.length;
+  i = Math.max(0, Math.min(count - 1, i));
+  stopCountdown();
+  state.current = i;
+  document.querySelectorAll('#page .msg').forEach(el => el.classList.toggle('current', Number(el.dataset.i) === i));
+  const L = layoutFor(state.width);
+  document.querySelector('.beside').innerHTML = actions(L.labels);
+  if (scroll) scrollToCurrent(true);
+  watchCountdown();
+}
+
+// A little above the middle of the page, or at its top if it's taller (email_view.rs's ROOM_ABOVE).
+function scrollToCurrent(smooth) {
+  const page = document.getElementById('page');
+  const el = page.querySelector(`.msg[data-i="${state.current}"]`);
+  if (!el || THREADS[state.thread].messages.length === 1) return;
+  const room = page.clientHeight;
+  const top = el.offsetTop, height = el.offsetHeight;
+  const target = height <= room ? top - (room - height) * 0.4 : top - 16;
+  page.scrollTo({ top: Math.max(0, target), behavior: smooth ? 'smooth' : 'auto' });
+}
+
+function stopCountdown() {
+  if (countdown) { clearTimeout(countdown.timer); countdown.el.classList.remove('counting'); countdown = null; }
+}
+
+function watchCountdown() {
+  if (countdown) return;
+  const page = document.getElementById('page');
+  const el = page.querySelector(`.msg[data-i="${state.current}"] .countdown`);
+  if (!el) return;
+  const box = el.getBoundingClientRect(), view = page.getBoundingClientRect();
+  if (box.top < view.top || box.bottom > view.bottom) return;
+  el.classList.add('counting');
+  const i = state.current, thread = state.thread;
+  countdown = { el, timer: setTimeout(() => {
+    state.read[`${thread}:${i}`] = true;
+    const msg = el.closest('.msg');
+    msg.classList.add('read');
+    el.remove();
+    countdown = null;
+    document.querySelector('.beside').innerHTML = actions(layoutFor(state.width).labels);
+  }, 3000) };
+}
+
+// MARK: Controls
+
+function fit() {
+  const win = document.querySelector('.win');
+  if (!win) return;
+  let zoom = 1;
+  if (state.size === 'fit') {
+    const stage = document.getElementById('stage');
+    const room = stage.clientWidth;
+    const height = window.innerHeight - 76 - 70;
+    zoom = Math.min(1, room / state.width, height / win.offsetHeight);
+  }
+  win.style.zoom = zoom;
+}
+
+function nav() {
+  const navEl = document.getElementById('variants');
+  navEl.querySelectorAll('.variant').forEach(el => el.remove());
+  for (const v of VARIANTS) {
+    const b = document.createElement('button');
+    b.className = 'variant' + (v.id === state.variant ? ' on' : '');
+    b.innerHTML = `<h3>${v.name} <small>${v.short}</small></h3><p>${v.note}</p>`;
+    b.addEventListener('click', () => { state.variant = v.id; nav(); render(); });
+    navEl.appendChild(b);
+  }
+}
+
+for (const id of ['theme', 'width', 'thread', 'avatar', 'sticky', 'size']) {
+  document.getElementById(id).addEventListener('click', e => {
+    const b = e.target.closest('button');
+    if (!b) return;
+    const value = id === 'width' ? Number(b.dataset.v) : b.dataset.v;
+    if (id === 'thread' && value !== state.thread) {
+      state.current = THREADS[value].messages.length - 1;
+    }
+    state[id] = value;
+    for (const other of e.currentTarget.children) other.classList.toggle('on', other === b);
+    if (id === 'theme') document.body.classList.toggle('dark-ui', value === 'dark');
+    stopCountdown();
+    render();
+  });
+}
+document.getElementById('unread').addEventListener('click', () => { state.read = {}; stopCountdown(); render(); });
+
+document.addEventListener('keydown', e => {
+  if (e.metaKey || e.ctrlKey || e.altKey) return;
+  const at = VARIANTS.findIndex(v => v.id === state.variant);
+  if (e.key === 'ArrowRight' || e.key === 'ArrowLeft') {
+    const next = (at + (e.key === 'ArrowRight' ? 1 : VARIANTS.length - 1)) % VARIANTS.length;
+    state.variant = VARIANTS[next].id;
+    stopCountdown(); nav(); render();
+    e.preventDefault();
+  } else if (e.key === 'j') select(state.current + 1, true);
+  else if (e.key === 'k') select(state.current - 1, true);
+  else if (e.key === 'g') select(0, true);
+  else if (e.key === 'G') select(1e9, true);
+});
+window.addEventListener('resize', fit);
+
+// The toggles from the address too: thread.html?variant=tag&theme=dark&width=1000&thread=roadmap
+for (const [key, value] of new URLSearchParams(location.search)) {
+  if (!(key in state)) continue;
+  state[key] = key === 'width' ? Number(value) : value;
+  document.querySelectorAll(`#${key} button`).forEach(b => b.classList.toggle('on', b.dataset.v === value));
+}
+document.body.classList.toggle('dark-ui', state.theme === 'dark');
+state.current = THREADS[state.thread].messages.length - 1;
+nav();
+render();
+document.fonts?.ready.then(() => { scrollToCurrent(false); watchCountdown(); });
+</script>
+</body>
+</html>
