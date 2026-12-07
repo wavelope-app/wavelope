@@ -273,27 +273,32 @@ Self's, so Self keeps its own.
 
 On the branch `phase-3`, a commit for each, with its tests, its e2e checks and its README lines:
 
-- [ ] Preview mail from a file: `--mail PATH` loads a JSON file of messages (identity,
+- [x] Preview mail from a file: `--mail PATH` loads a JSON file of messages (identity,
       senders and their flags, and each message's mailbox, read state, thread, headers, text
       and HTML parts and attachment files) into a new database instead of the sample mail;
       `script/preview --mail PATH` passes it on. For trying Phase 3 on real mail kept outside
       the repo.
-- [ ] Storage: the migration (`html`, `rich`, `preview`), `Email::html` and `Email::rich`,
+- [x] Storage: the migration (`html`, `rich`, `preview`), `Email::html` and `Email::rich`,
       `summary_select`'s preview, `insert_incoming` taking the parts.
-- [ ] `rich.rs`: the model, `to_text`, `to_html`, and `from_text` with the tidying (route 2).
-- [ ] `from_html` (route 1), with `scraper`; `insert_incoming` picks the route.
-- [ ] Reading: the read-only field draws the model; links open in the browser.
-- [ ] Tables in columns.
-- [ ] Images' chips, and their icon.
-- [ ] Hiding the quote at the end, and `q`.
-- [ ] The original in its window, `⇧O`; `Store::remote_content`; the sheet for a message with nothing to show.
-- [ ] Writing: the editable field on the model, its keys, pasting.
-- [ ] Sending the text and the HTML; a reply's quote.
-- [ ] The Markdown leftovers gone.
-- [ ] WORK.md.
+- [x] `rich.rs`: the model, `to_text`, `to_html`, and `from_text` with the tidying (route 2).
+- [x] `from_html` (route 1), with `scraper`; `insert_incoming` picks the route.
+- [x] Reading: the read-only field draws the model; links open in the browser.
+- [x] Tables in columns.
+- [x] Images' chips, and their icon.
+- [x] Hiding the quote at the end, and `q`.
+- [x] The original in its window, `⇧O`; `Store::remote_content`; the sheet for a message with nothing to show.
+- [x] Writing: the editable field on the model, its keys, pasting.
+- [x] Sending the text and the HTML; a reply's quote.
+- [x] The Markdown leftovers gone (in the Reading commit).
+- [x] WORK.md.
 
 ## Decided
 
+- Built differently from the plan: the rich text is stored as JSON (`Rich::to_json`), not as
+  HTML; the original's remote content is kept out by a Content-Security-Policy `<meta>`, not a
+  `WKContentRuleList`, and its inline images are data URLs, not a URL scheme handler; its web view
+  is a gpui `NativeView`; `⌘K` takes the URL from the clipboard or the selection and doesn't ask
+  yet (WORK.md); plain text pasted isn't tidied by `from_text`, only its URLs linked.
 - No threshold for the HTML route (it was to be 90% of the text in the subset): with tables and
   images in the subset, 99% of HTML parts pass it anyway.
 - The parser: `scraper` (above).

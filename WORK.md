@@ -5,15 +5,16 @@ Newest first within each section. See TASK.md for the brief.
 
 ## Pending
 
-### Phase 3: showing mail, and writing it
+### Phase 3 follow-ups
 
-The plan, the decisions and the work list are in `phase3-plan.md`: a message shown from a simple
-subset of its HTML (tables in columns, images as chips, parsed with `scraper`), or its text part
-(tidied), with its original in a web view; the quote at the end of a reply hidden; WYSIWYG
-writing on the same rich text, sent as HTML and text. No Markdown: the text field's Markdown is a
-leftover from Self. Earlier ideas, dropped after measuring real mail: plain text only (a third
-of the mail received is HTML only), the HTML converted to text only when there's no text part,
-and taking the HTML only when 90% of its text is in the subset (99% of HTML parts are).
+- [ ] `⌘K` with nothing usable on the clipboard (or selected) does nothing: it should ask for the
+      address, in a small field over the selection (the plan's way).
+- [ ] The signature goes after a reply's quote (as before Phase 3, and the e2e checks it there):
+      above "On …, … wrote:" is where mail programs put it.
+- [ ] A reply quotes all its message shows, a newsletter's images and tables too; a long quote
+      might be cut, as Gmail cuts it ("…").
+- [ ] The e2e check "the page didn't move" after a reply is sent failed once by 14 px, and
+      passed in the runs after it: watch for it.
 
 ### Phase 4: Contacts
 
@@ -82,6 +83,60 @@ and taking the HTML only when 90% of its text is in the subset (99% of HTML part
       Slovak reply marks its words as misspelled).
 
 ## Done
+
+### 2026-12-07: Phase 3
+
+On the branch `phase-3`, from `main`. The plan, its decisions and its measurements of real mail
+are in `phase3-plan.md`.
+
+- `--mail FILE` (and `script/preview --mail FILE`) fills a new database from a JSON file
+  (`mail_file.rs`) instead of the sample mail: the operator's real mail, kept outside the repo
+  (in a folder git ignores through `.git/info/exclude`, so nothing in the repo names it).
+- Storage (migration 5): `emails.html` (the HTML part as it came, for the original's window
+  only), `emails.rich` (what the sheet shows, the model as JSON: `Rich::to_json`, not HTML as the
+  plan had it, so nothing has to be parsed again as it's drawn), `emails.preview` (cut when the
+  message comes in, so lists don't cut it every frame), `attachments.content_id`. `body` is the
+  text of what's shown (`Rich::to_text`): search and quoting read it, HTML-only mail too.
+- `rich.rs`: one model for reading and writing. A message comes in through `rich::incoming`: its
+  HTML part through our subset (`from_html`, `scraper`) when that has text, its text part tidied
+  (`from_text`) otherwise, its images only after that. 99% of HTML parts go through the subset.
+- Reading: the read-only text field draws the model (headings, lists with their markers, quotes
+  with a bar, muted; links in the accent color, a click opens one: `opened link URL`); tables in
+  columns, each as wide as its widest cell, the wide ones sharing the room; images as chips, a
+  little picture drawn in the theme's colors (`theme::image_*`) and the alt text. The sheet mutes
+  a signature. The Markdown leftovers from Self are gone (`markdown.rs`, `pulldown-cmark`, the
+  field's Markdown mode), in the same commit.
+- The quote at the end of a reply is hidden (`Rich::end_quote`), with the line saying who wrote
+  it, under a "Reveal quoted text" box, or `q` (a reading action of `EmailView`, not a
+  `MailAction`: it changes nothing to undo). A quote between the reply's lines stays, a forward
+  is never hidden. List previews already left every quote out.
+- The original (`original.rs`, `⇧O` or the Original button): the HTML part in a `WKWebView`, in a
+  window of its own, through gpui's `NativeView` (a subview added beside gpui's own view didn't
+  show: gpui composites native views under its content and orders them itself). No JavaScript;
+  a link clicked opens in the browser (`mailto:` in the mail app); the page itself goes nowhere.
+  Remote content: a Content-Security-Policy `<meta>` put first in the page (`default-src 'none'`
+  unless `Store::remote_content` says Allowed, which fails closed), simpler than a
+  `WKContentRuleList`; inline images (`cid:`) become data URLs from the attachments, rather than
+  a URL scheme handler. Not offered for a blocked sender's mail. `loaded the original of email N`
+  is logged when the page has loaded (the e2e waits for it before its screenshot).
+- Writing: the compose body is a rich field (`TextField::rich`). `rich/edit.rs` keeps the spans
+  and paragraphs in step with each edit of the string (`Rich::replace`, `replace_with` for rich
+  text pasted), so the field's editing, IME, undo (its snapshots hold them too), selection and
+  spelling still work on a string. `⌘B`, `⌘I`, `⌘⇧X`, `⌘E` (with nothing selected: what's typed
+  next), `⌘⌥1–3`, `⌘⌥0`, `⌘⇧7`, `⌘⇧8`, `⌘K` (the URL on the clipboard, or the selection's own;
+  on a link, off); `- `, `* `, `1. `, `> ` at a paragraph's start; Return on an empty item ends
+  the list, `⌫` at an item's start makes it text, Tab and `⇧Tab` its level (elsewhere they go on
+  to the fields). A URL typed (ended by a space or Return) or pasted is a link. HTML on the
+  pasteboard (`pasteboard.rs`) is pasted through `from_html`, and what's copied puts our HTML
+  there too. Plain text pasted stays as it is, its URLs linked: not `from_text`, whose tidying
+  is for mail coming in (a pasted `> ` or `**` would turn into formatting).
+- Sending: a draft keeps its rich text (`Draft::rich`, `emails.rich`); sent, the signature is
+  added in paragraphs of its own (`Rich::with_signature`), and the message gets its HTML part
+  (`Rich::to_html_document`, our subset) and its text (`to_text`) from the same rich text. A
+  reply quotes what its message shows, a quote deeper (`format::reply_body`); a forward has it
+  unquoted. The e2e writes a list and a bold word in a draft and checks both parts.
+- `rich.rs`'s `#![allow(dead_code)]`, there while the model came in before what uses it, is gone;
+  one link lookup (`rich::link_at`) for the model and the field.
 
 ### 2026-12-07: A new logo
 
