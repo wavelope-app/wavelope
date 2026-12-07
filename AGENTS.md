@@ -182,6 +182,13 @@ phases.
 - The window renders in Display P3 (`use_display_p3`). `theme.rs` gives every color in OKLCH
   through `color::oklch`. Don't use `rgb(0x…)`: those values are read as P3, not sRGB.
 
+## Design mockups
+
+- An HTML mockup or preview (ideas for a design, variations to pick from) is a plain HTML file
+  made for the purpose, in `references/` as `frame.html`, `fonts.html` and `dark.html` are, that
+  opens in a browser on its own. Don't make it with Claude's design tools or as a Claude artifact
+  (no design canvases, artifact types or published pages), even when the session offers them.
+
 ## gpui gotchas
 
 - Mouse-down handlers bubble from the innermost element out. `TextField` focuses itself and
