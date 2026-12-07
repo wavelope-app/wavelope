@@ -14,7 +14,10 @@ Newest first within each section. See TASK.md for the brief.
 - [ ] A reply quotes all its message shows, a newsletter's images and tables too; a long quote
       might be cut, as Gmail cuts it ("…").
 - [ ] The e2e check "the page didn't move" after a reply is sent failed once by 14 px, and
-      passed in the runs after it: watch for it.
+      passed in the runs after it: watch for it. (It failed by 7 px every time once a reply's
+      quote was hidden while it's written, until the room below it: `reply_room`.)
+- [ ] `a` in a list archives the selected message only; a thread's other messages stay where they
+      are. Whether it should take the whole thread there too is the operator's call.
 
 ### Phase 4: Contacts
 
@@ -112,6 +115,25 @@ are in `phase3-plan.md`.
   is never hidden. List previews already left every quote out.
   After the operator's look at the preview: the quote shown hides again, the box saying "Hide
   quoted text" then, and `q` a toggle (`ToggleQuote`; `hid the quote of email N`).
+  Then a reply being written too: its quote starts hidden (`Rich::split_reply_quote`, as
+  `end_quote` but with no text needed above it, since there's none yet), kept beside the text
+  (`ComposeView::quote`) and joined to it in the draft and what's sent (`Rich::with_quote`).
+  `⌃Q` (`ToggleReplyQuote`, in the Compose context: `q` is typed there and `⌘Q` quits) or the
+  same box under the text puts it in the text, to edit, and takes what's at its end out again;
+  the text's undo starts over then (`set_rich`). `compose quote: shown`, `compose quote: hidden`.
+  A reply with its quote hidden is short: room below it (`EmailView::reply_room`, kept when it's
+  sent) lets its top still reach the top of the page, and the message sent shows where it was.
+- After the operator's look: a long subject over a thread wraps, each line in the middle, no
+  wider than a sheet (the read-only field in a flex row kept its longest line's width: a box with
+  `min_w(0)` around it). The sample newsletter's subject is long enough to show it.
+- After the operator's look: `a` on a message open archives its whole thread
+  (`MailAction::ArchiveThread`, which `Root::act` and `EmailWindow::act` make of Archive), not only
+  the current message: on my own message it did nothing (Sent isn't archived). It takes the
+  thread's mail in the inbox and News, and the current message from wherever Archive would (spam,
+  Blocked); a spam message further up the thread stays. With none of that left, what's archived
+  goes back to the inbox. Mine stay in Sent. `Done::email_id` is then a message that moved (the
+  current one, or the thread's newest that did), so undo shows it again and the envelope is its.
+  A list's `a` is still the selected message only.
 - The original (`original.rs`, `⇧O` or the Original button): the HTML part in a `WKWebView`, in a
   window of its own, through gpui's `NativeView` (a subview added beside gpui's own view didn't
   show: gpui composites native views under its content and orders them itself). No JavaScript;
