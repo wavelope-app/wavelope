@@ -120,18 +120,21 @@ On the branch `phase-2.12`, from `main`.
   was lifted while the reply had the keyboard, since Phase 2.5): at the operator's word, after
   their look at the preview. A message on its own is kept lifted too, so a reply opening under
   it doesn't shrink it to lift it again.
-- A reply sent stays in its thread, at the operator's word: its sheet folds up into the envelope
-  where it was written and unfolds again in the same place as the message sent
-  (`flight::refold`: the fold, 120 ms as an envelope moving to the middle of the message sent,
-  the fold backwards; 800 ms), and the page doesn't move. `EmailView` draws it over the message
-  sent, whose sheet is hidden meanwhile (`JustSent`), so it scrolls with the thread and works
-  in a message's own window too. The column keeps the room the reply took (`room_below`: the
-  reply's height at first, then what it had more than the message sent, once that's drawn), so
-  the scroll offset needn't shrink. `MailEvent::Sent`'s `from` is `None` for a reply: nothing
-  flies to Sent, and the Sent tab doesn't gulp (`Direction::Arrive` is gone: only replies were
-  sent from a message's own window). e2e: the reply's place (`reply in its thread at X,Y`) and
-  the message sent's (`email N in its thread`) within 6 points; `folding email N in its thread`,
-  `unfolded email N in its thread`, and no `flew email N to sent`.
+- A new message (or a forward, or a draft) sent from its page goes back to the page it was
+  written from, as closing it does, at the operator's word: not on to Sent with it selected
+  (`Root::sent_from_page` is gone; `ComposeEvent::Sent` closes the page). Its envelope still
+  flies to the Sent tab. The e2e sends the draft from Drafts and finds the drafts' list again,
+  empty, and no `showed tab sent`.
+- A reply sent stays in its thread: the message sent shows at once where the reply was written,
+  and the page doesn't move (the operator's word, twice: first a fold in place, its sheet folding
+  up into the envelope and unfolding again as the message sent, `flight::refold`; then "too
+  complicated", no animation at all). The column keeps the room the reply took (`room_below`:
+  the reply's height at first, then what it had more than the message sent, once that's drawn:
+  `JustSent`, `follow_sent`), so the scroll offset needn't shrink. `MailEvent::Sent`'s `from` is
+  `None` for a reply: nothing flies to Sent, and the Sent tab doesn't gulp (`Direction::Arrive`
+  is gone: only replies were sent from a message's own window). e2e: the reply's place (`reply in
+  its thread at X,Y`) and the message sent's (`email N in its thread`) within 6 points, and no
+  `flew email N to sent`.
 - No toasts, at the operator's word: with the envelopes flying, the band and the sheets moving,
   they said nothing new. Gone with them: "Copied ADDRESS" (the log line stays), "Undone: …",
   "Sent to …" (`MailEvent::Sent` has no `to` now), "Nothing new to power through" (`p` does
