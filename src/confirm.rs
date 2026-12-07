@@ -195,6 +195,6 @@ impl Asking {
 
     /// Over the page (its parent is `relative`), above a list's lifted sheet and the toast.
     pub fn render(&self) -> impl IntoElement + use<> {
-        deferred(self.question.clone()).priority(2)
+        deferred(self.question.clone()).priority(ui::layer::QUESTION)
     }
 }

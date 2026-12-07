@@ -1872,11 +1872,15 @@ impl Render for Root {
                     // Over a list's lifted sheet (`ui::on_top`), as the envelope is.
                     .children(
                         self.render_toast(&theme)
-                            .map(|toast| deferred(toast).priority(1)),
+                            .map(|toast| deferred(toast).priority(ui::layer::MENUS)),
                     )
                     .children(self.asking.as_ref().map(Asking::render)),
             )
-            .children(flight_frame.map(|frame| deferred(flight::render(frame, &theme)).priority(1)))
+            .children(
+                flight_frame.map(|frame| {
+                    deferred(flight::render(frame, &theme)).priority(ui::layer::MENUS)
+                }),
+            )
     }
 }
 

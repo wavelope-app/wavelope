@@ -82,6 +82,23 @@ impl Lifts {
         self.moving.retain(|lift| !lift.is_over(now));
         !self.moving.is_empty()
     }
+
+    /// The sheets off the page: the one lifted, and the ones on their way up or down.
+    pub fn raised(&self) -> impl Iterator<Item = i64> + '_ {
+        let moving = self.moving.iter().map(|lift| lift.id);
+        self.lifted
+            .into_iter()
+            .chain(moving.filter(|id| Some(*id) != self.lifted))
+    }
+}
+
+/// Which of `layers` (each drawn over the ones below it) the raised sheet at `index` in its list
+/// is drawn on, of the raised ones at `raised`: the higher in the list over the lower, so a
+/// sheet's shadow falls on the one below it however high each is, as one rises and the other
+/// settles. With `layers` of them above it already, the lowest.
+pub fn layer(index: usize, raised: impl IntoIterator<Item = usize>, layers: usize) -> usize {
+    let above = raised.into_iter().filter(|&other| other < index).count();
+    (layers - 1).saturating_sub(above)
 }
 
 #[cfg(test)]
@@ -119,5 +136,32 @@ mod tests {
         // With Reduce Motion, at once.
         assert!(!lifts.update(Some(3), start, true));
         assert_eq!(lifts.of(3, start), 1.);
+    }
+
+    #[test]
+    fn raised_are_the_lifted_and_the_moving() {
+        let start = Instant::now();
+        let mut lifts = Lifts::at_rest(Some(1));
+        assert_eq!(lifts.raised().collect::<Vec<_>>(), [1]);
+        lifts.update(Some(2), start, false);
+        // 2 rising is lifted already: it's there once.
+        assert_eq!(lifts.raised().collect::<Vec<_>>(), [2, 1]);
+        lifts.update(Some(2), start + DURATION, false);
+        assert_eq!(lifts.raised().collect::<Vec<_>>(), [2]);
+        lifts.update(None, start + DURATION, false);
+        lifts.update(None, start + DURATION * 2, false);
+        assert_eq!(lifts.raised().count(), 0);
+    }
+
+    #[test]
+    fn the_higher_in_the_list_over_the_lower() {
+        // The mouse went up from the sheet at 5 to the one at 4: 4 rises over 5 settling, and
+        // the other way down too.
+        assert!(layer(4, [5, 4], 8) > layer(5, [5, 4], 8));
+        assert!(layer(4, [4, 5], 8) > layer(5, [4, 5], 8));
+        // On its own, the top layer.
+        assert_eq!(layer(9, [9], 8), 7);
+        // Past as many as there are layers, the lowest.
+        assert_eq!(layer(3, [0, 1, 2, 3], 3), 0);
     }
 }

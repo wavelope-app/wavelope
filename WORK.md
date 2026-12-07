@@ -82,6 +82,17 @@ Newest first within each section. See TASK.md for the brief.
 
 ## Done
 
+### 2026-12-07: A list's raised sheets in order
+
+- Going up a list (hover or `k`), the sheet rising had no shadow on the one below it until
+  that one had settled, then the shadow popped in: both were drawn on top (`ui::on_top`) in
+  the list's order, the lower over the higher. Now each raised sheet is on a layer of its own,
+  the higher in the list over the lower (`lift::layer`, `Lifts::raised`), so its shadow grows
+  and fades over the one below as they move, either way. Lifted, a sheet grows ~1.3 px into the
+  8 px gap: sheets never overlap, only shadows, which fall downward. gpui orders deferred draws
+  by priority, so the priorities are named now (`ui::layer`): the sheets' `0..SHEETS` (8), then
+  menus, the toast and a flying envelope (`MENUS`, was 1), then a question (`QUESTION`, was 2).
+
 ### 2026-12-06: Phase 2.10
 
 `phase-2.9` merged into `main` first (a fast-forward, with the operator's spec commit on it). On

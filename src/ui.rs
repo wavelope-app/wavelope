@@ -171,7 +171,7 @@ pub fn dropdown(menu: impl IntoElement) -> impl IntoElement {
                 .snap_to_window_with_margin(px(8.))
                 .child(menu),
         )
-        .priority(1),
+        .priority(layer::MENUS),
     )
 }
 
@@ -242,18 +242,33 @@ pub fn scaled_badge(
         .child(label.into())
 }
 
+/// What's drawn after the rest of the window, over it (gpui's `deferred`, by priority), from the
+/// bottom up: a list's raised sheets (`on_top`), each on a layer of its own; menus, the toast and
+/// a flying envelope; a question over the page.
+pub mod layer {
+    /// How many raised sheets are kept in order, one over another (it's two, mostly: one rising,
+    /// one settling). Their layers are `0..SHEETS`.
+    pub const SHEETS: usize = 8;
+    pub const MENUS: usize = SHEETS;
+    pub const QUESTION: usize = MENUS + 1;
+}
+
 /// Draws its child after the rest of the window, over what's beside it (a list's lifted sheet
 /// over the next one's top), but clipped as it would be where it is, unlike gpui's `deferred`:
-/// a sheet scrolled up under the toolbar doesn't show over it. Menus, the toast and a flying
-/// envelope are drawn later still (`deferred` with priority 1).
-pub fn on_top(child: impl IntoElement) -> OnTop {
+/// a sheet scrolled up under the toolbar doesn't show over it. On `layer` (below
+/// `layer::SHEETS`), over what's on the layers below it; menus, the toast and a flying envelope
+/// are over all of them (`layer::MENUS`).
+pub fn on_top(child: impl IntoElement, layer: usize) -> OnTop {
+    debug_assert!(layer < layer::SHEETS);
     OnTop {
         child: Some(child.into_any_element()),
+        layer,
     }
 }
 
 pub struct OnTop {
     child: Option<AnyElement>,
+    layer: usize,
 }
 
 impl Element for OnTop {
@@ -291,7 +306,7 @@ impl Element for OnTop {
         let child = self.child.take().expect("drawn once");
         let offset = window.element_offset();
         let mask = window.content_mask();
-        window.defer_draw(child, offset, 0, Some(mask));
+        window.defer_draw(child, offset, self.layer, Some(mask));
     }
 
     fn paint(

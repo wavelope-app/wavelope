@@ -1657,7 +1657,7 @@ impl TextField {
                             .children(items),
                     ),
             )
-            .priority(1),
+            .priority(crate::ui::layer::MENUS),
         )
     }
 }
