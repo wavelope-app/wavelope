@@ -1,0 +1,760 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Waterway: fonts for the messages</title>
+<!--
+  Ideas for the messages' font: a little less formal than Albert Sans, still a sans-serif, and
+  made to be read. Each is shown in the app's window as it is now (the conversation layout of
+  references/thread.html: who wrote it in the margin, theirs on the left, mine on the right), at
+  the app's sizes (email_view.rs, margin.rs: the text 18/28, the subject 30/38, a name 16/21, a
+  date 14/20; a sheet at most 880 wide, 44 in from its sides), at 1:1, never scaled, since this
+  is about how the letters read. Colours are theme.rs's (light and "Warm graphite"), addresses
+  in SF Mono.
+
+  "In this font" picks what the font is tried on: a message's text only (the rest stays Albert
+  Sans), the page (the subject, who wrote it, the attachments too), or the whole window. "Same
+  x-height" sets each font's size so its lowercase is as tall as Albert Sans's at the size set,
+  since fonts differ a lot in how big they look at one size; the size it took is in the font's
+  details on the left, for the Rust (gpui has no font-size-adjust, so BODY_SIZE would change).
+
+  The fonts come from fonts.googleapis.com, so this needs the network. Every one has the Latin
+  Extended letters Slovak needs (ľ ĺ ŕ ť ď ň ô ä; checked against the fonts' cmaps). Google Fonts
+  only lists fonts under open licences, so the chosen one can be bundled as Albert Sans is
+  (fonts.rs; a font with an extra axis, Recursive's Casual or Shantell Sans's Informal, as
+  static instances at the setting chosen, cut with fontTools). Two are the Mac's own, used by
+  name as SF Mono is: Seravek (in /System/Library/Fonts/Supplemental), and SF Pro Rounded
+  (SFNSRounded.ttf, its CoreText name still to be found), which a browser shows only in Safari
+  (`ui-rounded`).
+
+  ← → go through the fonts, holding Space shows Albert Sans in its place, P adds the font to the
+  shortlist (kept in localStorage, as is what's picked).
+-->
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<style>
+  /* The page around the window: neutral grey, so it doesn't tint what's judged. */
+  :root {
+    color-scheme: light;
+    --bg: oklch(0.955 0 0);
+    --ink: oklch(0.250 0 0);
+    --muted: oklch(0.500 0 0);
+    --card: oklch(0.995 0 0);
+    --line: oklch(0.880 0 0);
+    --pick: oklch(0.580 0.160 250);
+    --star: oklch(0.720 0.160 75);
+    font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", system-ui, sans-serif;
+  }
+  body.dark-ui {
+    color-scheme: dark;
+    --bg: oklch(0.160 0 0);
+    --ink: oklch(0.880 0 0);
+    --muted: oklch(0.660 0 0);
+    --card: oklch(0.200 0 0);
+    --line: oklch(0.300 0 0);
+    --pick: oklch(0.720 0.140 240);
+    --star: oklch(0.800 0.140 80);
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--ink); }
+  header {
+    position: sticky; top: 0; z-index: 10;
+    display: flex; align-items: center; gap: 10px 16px; flex-wrap: wrap;
+    padding: 12px 24px; background: color-mix(in oklab, var(--bg) 90%, transparent);
+    backdrop-filter: blur(12px); -webkit-backdrop-filter: blur(12px); border-bottom: 1px solid var(--line);
+  }
+  header h1 { margin: 0 8px 0 0; font-size: 17px; font-weight: 650; }
+  .control { display: inline-flex; align-items: center; gap: 7px; font-size: 12px; color: var(--muted); }
+  .control output { min-width: 3.2em; color: var(--ink); font-variant-numeric: tabular-nums; }
+  .control input[type=range] { width: 110px; accent-color: var(--pick); }
+  .segmented { display: inline-flex; border: 1px solid var(--line); border-radius: 8px; overflow: hidden; }
+  .segmented button {
+    border: 0; background: transparent; color: var(--ink); font: inherit; font-size: 12.5px;
+    padding: 5px 10px; cursor: pointer; white-space: nowrap;
+  }
+  .segmented button + button { border-left: 1px solid var(--line); }
+  .segmented button.on { background: var(--ink); color: var(--bg); }
+
+  main { display: flex; gap: 24px; padding: 20px 24px 60px; align-items: flex-start; }
+  nav {
+    flex: 0 0 300px; display: flex; flex-direction: column; gap: 8px;
+    position: sticky; top: calc(var(--header, 56px) + 20px); max-height: calc(100vh - var(--header, 56px) - 40px);
+    overflow-y: auto; padding: 2px 4px 20px 2px;
+    scrollbar-width: thin;
+  }
+  nav p.intro { margin: 0 2px 6px; font-size: 13px; line-height: 1.5; color: var(--muted); }
+  nav p.intro b { color: var(--ink); font-weight: 600; }
+  .group-label { margin: 12px 2px 0; font-size: 11.5px; font-weight: 600; letter-spacing: 0.04em; text-transform: uppercase; color: var(--muted); }
+  .group-note { margin: 0 2px 2px; font-size: 12px; line-height: 1.45; color: var(--muted); }
+  .item {
+    position: relative; text-align: left; font: inherit; color: inherit; background: var(--card);
+    border: 1px solid var(--line); border-radius: 12px; padding: 10px 13px 11px; cursor: pointer;
+  }
+  .item.on { border-color: var(--pick); box-shadow: 0 0 0 2px color-mix(in oklab, var(--pick) 35%, transparent); cursor: default; }
+  .item .top { display: flex; align-items: baseline; gap: 8px; padding-right: 24px; }
+  .item .name { font-size: 18px; line-height: 24px; font-weight: 500; }
+  .item small { font-size: 11px; font-weight: 600; color: var(--muted); border: 1px solid var(--line); border-radius: 5px; padding: 0 5px; white-space: nowrap; }
+  .item .tagline { margin: 2px 0 0; font-size: 12.5px; line-height: 1.45; color: var(--muted); }
+  .item .star {
+    position: absolute; top: 8px; right: 8px; width: 26px; height: 26px; border: 0; border-radius: 6px; background: transparent;
+    color: var(--muted); font-size: 16px; line-height: 26px; cursor: pointer; opacity: 0.45;
+  }
+  .item .star:hover { opacity: 1; background: color-mix(in oklab, var(--line) 50%, transparent); }
+  .item.pinned .star { color: var(--star); opacity: 1; }
+  .details { display: none; margin-top: 8px; cursor: auto; }
+  .item.on .details { display: block; }
+  .details p { margin: 0 0 8px; font-size: 12.5px; line-height: 1.5; }
+  .details .by { color: var(--muted); }
+  .details .metrics { color: var(--muted); font-variant-numeric: tabular-nums; }
+  .details .warn { color: oklch(0.560 0.150 45); font-weight: 500; }
+  body.dark-ui .details .warn { color: oklch(0.800 0.120 70); }
+  .axis { display: flex; align-items: center; gap: 8px; margin: 0 0 8px; font-size: 12px; color: var(--muted); }
+  .axis input { flex: 1; accent-color: var(--pick); }
+  .axis output { width: 2.6em; text-align: right; color: var(--ink); font-variant-numeric: tabular-nums; }
+  .letters { font-size: 18px; line-height: 1.55; color: var(--ink); overflow-wrap: anywhere; }
+  .letters span { color: var(--muted); }
+
+  #stage { flex: 1; min-width: 0; }
+  .stage-title { display: flex; align-items: baseline; gap: 10px; height: 28px; margin: 0 2px 10px; white-space: nowrap; overflow: hidden; }
+  .stage-title h2 { margin: 0; font-size: 19px; font-weight: 600; }
+  .stage-title .by { font-size: 12.5px; color: var(--muted); overflow: hidden; text-overflow: ellipsis; }
+  .peek { font-size: 12px; font-weight: 600; color: var(--bg); background: var(--ink); border-radius: 6px; padding: 2px 7px; }
+
+  /* All at once: a card for each font */
+  .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 560px), 1fr)); gap: 22px; }
+  .card { display: flex; flex-direction: column; gap: 10px; border-radius: 14px; padding: 16px 16px 18px; background: var(--background); cursor: pointer; }
+  .card .top { display: flex; align-items: baseline; gap: 8px; color: var(--text); font-family: -apple-system, BlinkMacSystemFont, system-ui, sans-serif; }
+  .card .top b { font-size: 15px; font-weight: 600; }
+  .card .top span { font-size: 12px; color: var(--secondary); }
+  .card .top .star { margin-left: auto; font-size: 15px; color: var(--secondary); opacity: 0.5; }
+  .card.pinned .top .star { color: var(--star); opacity: 1; }
+  .card .sheet { padding: 26px 32px 28px; box-shadow: var(--shadow-current); }
+  .card .letters { color: var(--secondary); font-size: 17px; }
+  .card:hover { outline: 2px solid color-mix(in oklab, var(--pick) 45%, transparent); }
+
+  /* ---- The app's window (its colours are set on it: see THEMES) ---- */
+  .win {
+    --k: 1;
+    position: relative; overflow: hidden; border-radius: 12px;
+    display: flex; flex-direction: column;
+    background: linear-gradient(180deg in oklab, var(--frame-top), var(--frame-bottom));
+    font-family: 'Albert Sans', system-ui, sans-serif; color: var(--text);
+    box-shadow: 0 0 0 0.5px oklch(0 0 0 / 0.6), 0 18px 50px oklch(0 0 0 / 0.30);
+  }
+  /* What's in the font tried: the text, the page, or everything. --k is its size against
+     Albert Sans's (1, or what makes the x-heights the same). */
+  .win.scope-text .body, .win.scope-page .page, .win.scope-all, .grid .body, .grid .letters {
+    --k: var(--fk); font-family: var(--font); font-variation-settings: var(--axes);
+  }
+  .bar { position: relative; flex: none; height: 56px; display: flex; align-items: center; justify-content: center; color: var(--toolbar-text); }
+  .lights { position: absolute; left: 20px; top: 50%; transform: translateY(-50%); display: flex; gap: 8px; }
+  .lights i { width: 12px; height: 12px; border-radius: 50%; display: block; }
+  .lights i:nth-child(1) { background: oklch(0.694 0.196 26); }
+  .lights i:nth-child(2) { background: oklch(0.835 0.161 81); }
+  .lights i:nth-child(3) { background: oklch(0.728 0.217 145); }
+  .back { position: absolute; left: 92px; top: 50%; transform: translateY(-50%); display: flex; align-items: center; gap: 4px; font-size: calc(15px * var(--k)); font-weight: 500; }
+  .back svg { width: 16px; height: 16px; }
+  .tabs { display: flex; gap: 4px; align-items: center; }
+  .tab { height: 30px; padding: 0 12px; border-radius: 999px; display: inline-flex; align-items: center; gap: 6px; font-size: calc(15px * var(--k)); font-weight: 500; }
+  .tab.open { background: var(--tab-pill); color: var(--tab-pill-text); }
+  .count {
+    min-width: 18px; height: 18px; padding: 0 5px; border-radius: 999px; display: inline-flex; align-items: center; justify-content: center;
+    font-size: calc(11px * var(--k)); font-weight: 700; background: var(--toolbar-text); color: var(--frame-bottom);
+  }
+  .tab.open .count { background: var(--tab-pill-text); color: var(--tab-pill); }
+  .icons { position: absolute; right: 12px; top: 0; bottom: 0; display: flex; align-items: center; gap: 4px; }
+  .icons span { width: 34px; height: 32px; display: grid; place-items: center; }
+  .icons svg { width: 18px; height: 18px; }
+
+  .page { margin: 0 8px; border-radius: 14px 14px 0 0; background: var(--background); padding-bottom: 120px; }
+  .subject { padding: 40px 0 24px; text-align: center; font-size: calc(30px * var(--k)); line-height: 38px; font-weight: 700; text-wrap: balance; }
+  .msg { position: relative; }
+  .msg + .msg { margin-top: 16px; }
+  .msg.tagged + .msg.tagged { margin-top: 24px; }
+  .sheetwrap { position: relative; }
+  .sheet { position: relative; background: var(--sheet); padding: 34px 44px 44px; box-shadow: var(--shadow-other); transform: scale(0.98); }
+  .msg.current .sheet { transform: none; box-shadow: var(--shadow-current); z-index: 1; }
+
+  /* The letter */
+  .body { font-size: calc(var(--body) * var(--k)); line-height: var(--line-height); }
+  .body p { margin: 0; }
+  .body p + p { margin-top: var(--line-height); }
+  .body .muted, .body .quote { color: var(--secondary); }
+  .body .quote { position: relative; padding-left: 12px; }
+  .body .quote::before { content: ""; position: absolute; left: 0; top: 2px; bottom: 2px; width: 2px; background: var(--border); }
+  .body a { color: var(--accent); text-decoration: none; }
+  .body b { font-weight: 700; }
+  .addr { font-family: ui-monospace, "SF Mono", Menlo, monospace; color: var(--secondary); }
+  .ndot { color: var(--placeholder); }
+
+  .attachments { margin-top: 30px; }
+  .attachments .label { display: flex; align-items: center; gap: 6px; font-size: calc(14px * var(--k)); font-weight: 600; color: var(--secondary); margin-bottom: 10px; }
+  .attachments .label svg { width: 14px; height: 14px; }
+  .file { display: flex; align-items: center; gap: 14px; padding: 11px 14px; border: 1px solid var(--border); border-radius: 10px; }
+  .file svg { flex: none; width: 20px; height: 20px; color: var(--secondary); }
+  .file .fname { font-size: calc(16px * var(--k)); line-height: 22px; font-weight: 500; }
+  .file .fsize { font-size: calc(13px * var(--k)); line-height: 18px; color: var(--secondary); }
+  .file .open { margin-left: auto; font-size: calc(14.5px * var(--k)); color: var(--accent); }
+
+  /* An unread message's folded corner, lined blue */
+  .fold { position: absolute; top: -1px; right: -1px; width: 25px; height: 25px; }
+  .fold .cut { position: absolute; inset: 0; background: var(--background); clip-path: polygon(0 0, 100% 0, 100% 100%); }
+  .fold .flap-shadow { position: absolute; inset: 0; filter: drop-shadow(-1.5px 2px 1.5px var(--fold-shadow)); }
+  .fold .flap {
+    position: absolute; inset: 0 1px 1px 0; clip-path: polygon(0 0, 100% 100%, 0 100%);
+    background: linear-gradient(225deg in oklab, var(--fold-light) 50%, var(--fold) 100%);
+  }
+
+  /* Who wrote it, in the margin on their side: theirs left, mine right */
+  .avatar { flex: none; border-radius: 50%; display: grid; place-items: center; background: var(--picture); color: var(--secondary); }
+  .avatar svg { width: 58%; height: 58%; }
+  .gutter { position: absolute; top: 0; bottom: 0; }
+  .gutter.theirs { right: calc(100% + 20px); }
+  .gutter.mine { left: calc(100% + 20px); }
+  .who { display: flex; flex-direction: column; padding-top: 30px; }
+  .gutter.theirs .who { align-items: flex-end; text-align: right; }
+  .gutter.mine .who { align-items: flex-start; text-align: left; }
+  .who .avatar { margin-bottom: 10px; }
+  .who .name { font-size: calc(16px * var(--k)); line-height: 21px; font-weight: 600; }
+  .who .date { margin-top: 2px; font-size: calc(14px * var(--k)); line-height: 20px; color: var(--secondary); }
+  .msg:not(.current) .who .name { color: color-mix(in oklab, var(--text) 82%, var(--background)); }
+  /* Too narrow for names: only the picture in the margin, the name and date on a line above */
+  .compact .gutter.theirs { right: calc(100% + 14px); }
+  .compact .gutter.mine { left: calc(100% + 14px); }
+  .compact .who { padding-top: 0; }
+  .tag { display: flex; align-items: center; gap: 7px; height: 24px; margin: 0 2px 8px; }
+  .tag.right { justify-content: flex-end; }
+  .tag .name { font-size: calc(16px * var(--k)); font-weight: 600; white-space: nowrap; }
+  .tag .date { font-size: calc(14px * var(--k)); color: var(--secondary); white-space: nowrap; }
+</style>
+</head>
+<body>
+<header>
+  <h1>Fonts for the messages</h1>
+  <span class="control">Mail <span class="segmented" id="mail"><button data-v="contract">The contract</button><button data-v="roadmap">A long letter</button><button data-v="dinner">Po slovensky</button></span></span>
+  <span class="control">In this font <span class="segmented" id="scope"><button data-v="text">The text</button><button data-v="page">The page</button><button data-v="all">Everything</button></span></span>
+  <span class="control">Size <span class="segmented" id="size"><button data-v="same-x">Same x-height</button><button data-v="same">Same size</button></span></span>
+  <span class="control">Text <input id="body" type="range" min="15" max="22" step="0.5"><output id="body-out"></output></span>
+  <span class="control"><span class="segmented" id="theme"><button data-v="light">Light</button><button data-v="dark">Dark</button></span></span>
+  <span class="control">View <span class="segmented" id="view"><button data-v="app">In the app</button><button data-v="all">All at once</button></span></span>
+</header>
+<main>
+  <nav id="fonts"></nav>
+  <section id="stage"></section>
+</main>
+
+<script>
+// MARK: The fonts
+
+const GROUPS = [
+  { id: 'shortlist', name: 'Shortlist', note: 'The ones starred (☆ or P).' },
+  { id: 'now', name: 'Now' },
+  { id: 'open', name: 'Open and warm', note: 'Humanist: open letters with a little of the pen in them. Friendlier than Albert Sans, still calm.' },
+  { id: 'soft', name: 'Soft and rounded', note: 'Rounded ends and corners: the friendliest, without being childish.' },
+  { id: 'hand', name: 'A hand in it', note: 'Quirks and a little handwriting, still drawn for reading. The most informal.' },
+];
+
+// google: the css2 family parameter (weights 400 to 700 at least, or the ones there are).
+// family: a font on the Mac, by name. axes: an axis of its own, with a slider.
+const FONTS = [
+  { name: 'Albert Sans', group: 'now', google: 'Albert+Sans:wght@400..700', by: 'Andreas Rasmussen',
+    tagline: 'The app’s font now, for comparison.',
+    why: 'Geometric, with Scandinavian simplicity: clean, elegant and quiet. A little cool for a letter from a friend.' },
+
+  { name: 'Atkinson Hyperlegible Next', group: 'open', google: 'Atkinson+Hyperlegible+Next:wght@200..800', by: 'Braille Institute',
+    tagline: 'Made for low vision: legibility first.',
+    why: 'Drawn for readers with low vision: every letter as unlike the others as it can be (I l 1, O 0, rn m), which gives it a quirky, friendly hand. Next is the 2024 redesign, with more weights and languages.' },
+  { name: 'Inclusive Sans', group: 'open', google: 'Inclusive+Sans:wght@300..700', by: 'Olivia King',
+    tagline: 'Made for accessibility: open and calm.',
+    why: 'Made to be read by as many people as it can: open shapes, generous spacing, letters that can’t be mistaken. Friendly and a little rounder than Albert Sans, without calling attention to itself.' },
+  { name: 'Fira Sans', group: 'open', google: 'Fira+Sans:wght@400;500;600;700', by: 'Carrois and Erik Spiekermann, for Mozilla',
+    tagline: 'Mozilla’s humanist sans: warm, with character.',
+    why: 'Spiekermann’s humanist sans for Firefox OS: warm and full of small details, made to read on screens. A bit narrow, so a line holds more words.' },
+  { name: 'Ubuntu Sans', group: 'open', google: 'Ubuntu+Sans:wght@100..800', by: 'Dalton Maag, for Canonical',
+    tagline: 'Curves with a flick: personal and clear.',
+    why: 'Ubuntu’s font, redrawn in 2023: curves that end in a little flick, round and open. Personal and friendly, and very clear in paragraphs.' },
+  { name: 'Reddit Sans', group: 'open', google: 'Reddit+Sans:wght@200..900', by: 'Reddit',
+    tagline: 'Plain, open and friendly.',
+    why: 'Reddit’s own, made for small text on screens: plain and open, with a friendly tone and nothing in the way.' },
+  { name: 'Red Hat Text', group: 'open', google: 'Red+Hat+Text:wght@300..700', by: 'MCKL, for Red Hat',
+    tagline: 'The text cut of Red Hat’s family: warm.',
+    why: 'The cut of Red Hat’s family for paragraphs: open apertures, generous spacing, warm and friendly at body sizes.' },
+  { name: 'Merriweather Sans', group: 'open', google: 'Merriweather+Sans:wght@300..800', by: 'Sorkin Type',
+    tagline: 'Sturdy and open, a touch of the hand.',
+    why: 'The sans to Merriweather, made to read comfortably on screens: sturdy, open, with a little of the pen in its curves. Large and dark for its size.' },
+  { name: 'Seravek', group: 'open', family: 'Seravek', system: true, by: 'Eric Olson (Process Type Foundry): on every Mac',
+    tagline: 'On every Mac (Books offers it): relaxed.',
+    why: 'A humanist sans that comes with macOS, one of the reading fonts in Books: warm, relaxed, a little wide. The app would use it from the system, by name, as it does SF Mono. Regular, medium and bold (no semibold).' },
+
+  { name: 'SF Pro Rounded', group: 'soft', family: 'ui-rounded', system: true, safariOnly: true, by: 'Apple: on every Mac',
+    tagline: 'The system font, rounded off.',
+    why: 'San Francisco with its ends rounded: as clear as the system font, softer in tone. On every Mac (SFNSRounded.ttf); the app would load it by its CoreText name.' },
+  { name: 'Nunito', group: 'soft', google: 'Nunito:wght@200..1000', by: 'Vernon Adams',
+    tagline: 'Rounded ends on a balanced sans.',
+    why: 'A well-balanced sans with rounded ends: the softest here that still reads like text and not like a label.' },
+  { name: 'Rubik', group: 'soft', google: 'Rubik:wght@300..900', by: 'Hubert & Fischer',
+    tagline: 'Slightly rounded corners, a little square.',
+    why: 'Slightly rounded corners on squarish letters: friendly and solid, easy on the eyes. Heavier than the others at one weight.' },
+  { name: 'Signika', group: 'soft', google: 'Signika:wght@300..700', by: 'Anna Giedryś',
+    tagline: 'Made for signs: soft and very clear.',
+    why: 'Drawn for wayfinding, where it has to be read at a glance: low contrast, softened corners, a tall x-height. Friendly and unpretentious.' },
+  { name: 'Asap', group: 'soft', google: 'Asap:wght@100..900', by: 'Omnibus-Type',
+    tagline: 'Rounded corners on a sturdy sans.',
+    why: 'A sturdy sans with gently rounded corners: relaxed, a little narrow, very readable.' },
+
+  { name: 'Karla', group: 'hand', google: 'Karla:wght@200..800', by: 'Jonny Pinhorn',
+    tagline: 'A grotesque with quirky letters.',
+    why: 'A grotesque with slightly quirky, wobbly letters: informal and warm, without being a joke.' },
+  { name: 'Alegreya Sans', group: 'hand', google: 'Alegreya+Sans:wght@400;500;700', by: 'Juan Pablo del Peral (Huerta Tipográfica)',
+    tagline: 'A sans that remembers the pen.',
+    why: 'A sans drawn from calligraphy, made for long reading: lively, literary, small for its size. No semibold (medium, then bold).' },
+  { name: 'Andika', group: 'hand', google: 'Andika:wght@400;700', by: 'SIL International',
+    tagline: 'For people learning to read: unmistakable.',
+    why: 'Made by SIL for people learning to read: simple letters that can’t be confused with each other, plain and friendly. Regular and bold only.' },
+  { name: 'Recursive', label: 'Recursive Casual', group: 'hand', google: 'Recursive:wght,CASL@300..1000,0..1', by: 'Arrow Type (Stephen Nixon)',
+    tagline: 'A Casual axis, from brush lettering.',
+    axes: [{ tag: 'CASL', name: 'Casual', min: 0, max: 1, step: 0.05, value: 1 }],
+    why: 'A sans with a Casual axis, from single-stroke brush lettering on signs: at 1 loose and friendly, at 0 crisp and plain. Try the slider: somewhere in between may be the one.' },
+  { name: 'Shantell Sans', group: 'hand', google: 'Shantell+Sans:wght,BNCE,INFM@300..800,-100..100,0..100', by: 'Shantell Martin, with Arrow Type',
+    tagline: 'An artist’s marker hand, made to read.',
+    axes: [{ tag: 'INFM', name: 'Informal', min: 0, max: 100, step: 5, value: 0 },
+           { tag: 'BNCE', name: 'Bounce', min: 0, max: 100, step: 5, value: 0 }],
+    why: 'From the artist Shantell Martin’s handwriting, made into a font for reading: marker-like, personal, still tidy. Informal and Bounce take it further.' },
+];
+
+const REFERENCE = FONTS[0];
+const byName = name => FONTS.find(f => f.name === name) || REFERENCE;
+const label = f => f.label || f.name;
+
+// MARK: The mail (the sample mail's, sample.rs, with a little more in it)
+
+const ME = ['Me', 'me@example.com'];
+const MAIL = {
+  contract: {
+    subject: 'Contract for the redesign', tab: 'Inbox', back: 'Inbox',
+    messages: [
+      { from: ['Maria Chen', 'maria@acme-design.com'], date: '2 weeks ago', seen: true,
+        body: "Hi,\n\nAs promised, here's our proposal for the redesign. It covers the marketing site, the docs and the pricing page, in three phases:\n\n1. The marketing site: 4 weeks, from mid-December\n2. The documentation: 3 weeks\n3. The new pricing page: 1 week\n\nThe total is **€18,400**, invoiced per phase. There's more about how we work on [acme-design.com/process](https://acme-design.com/process).\n\nMaria",
+        files: [['Proposal-Redesign.pdf', '612 bytes']] },
+      { from: ME, date: '2 weeks ago', seen: true,
+        body: "Hi Maria,\n\nThanks, this looks great. Let's go with all three phases. Could the pricing page go first? It's the one our customers ask about.\n\n--\nBest regards,\nMe" },
+      { from: ['Maria Chen', 'maria@acme-design.com'], date: 'Yesterday', seen: false,
+        body: "Hi,\n\nAttached is the contract for the website redesign we talked about on Tuesday. The scope is the same as in the proposal: the marketing site, the documentation and the new pricing page, which now comes first.\n\nCould you sign it by **Friday**? Then we can start on the 14th, and you'll have the first designs before the holidays.\n\nThanks,\nMaria\n\n--\nMaria Chen\nAcme Design Studio",
+        files: [['Contract-Redesign-2026.pdf', '647 bytes']] },
+    ],
+  },
+  roadmap: {
+    subject: 'Roadmap for 2027', tab: 'Archive', back: 'Archive',
+    messages: [
+      { from: ['Sarah Miller', 'sarah@millerlabs.io'], date: 'Yesterday', seen: false,
+        body: "Hi,\n\nHere's the first full draft of the roadmap for next year, as promised after Thursday's call. It's long, sorry: I'd rather we argue about it now than in March. Read it when you have a quiet hour, not between meetings.\n\n**Where we are**\n\nWe end the year with revenue up about 30% on last year, almost all of it from the annual plans. Churn is flat at a little under 2% a month, which is fine but not great: most of the people who leave do it in their first six weeks, and most of them never set up sync on a second device. Support grew faster than revenue, mainly questions about sync conflicts and about importing from other apps. We answered almost all of them within a day, but only because you and I kept answering them at night.\n\n**The big themes**\n\n1. Sync that nobody has to think about. Right now sync is good when it works and confusing when it doesn't. The conflict dialog is the most complained-about screen in the app, by far. I want the first half of the year to go into a rewrite of the sync engine on top of the new storage layer, with conflicts resolved on their own wherever we can and explained plainly where we can't.\n\n2. The first week. If people who set up a second device stay, then the first week should get them there. That means an onboarding that's about their data, not a tour of the toolbar: import first, then sync, then the rest, with a person to write to when it goes wrong.\n\n3. Pricing. The monthly plan is cheap next to the annual one, and the team plan is a spreadsheet and three emails. I'd like a proper team plan, with invoices, by the summer.\n\n4. Platform. Windows keeps coming up in sales calls. I don't think we should build it next year, but I think we should decide, with numbers, whether we build it in 2028.\n\n**The quarters**\n\nQ1: the sync rewrite starts; the storage migration ships first, on its own. The new onboarding designed and tried with ten customers. The second support person hired.\n\nQ2: the new sync engine in beta with the people who complain about it most (they've earned it). Onboarding ships. Pricing research: interviews and a survey.\n\nQ3: the new sync for everyone, the old one switched off by the end of the quarter. The team plan with invoices.\n\nQ4: the Windows decision, the year in review, and whatever we got wrong above.\n\n**What I'm not sure about**\n\nThe sync rewrite is the riskiest part by far. If it slips, everything after it slips. One way to make it safer is to do it in two steps: the storage layer and conflicts resolved on their own first, the new protocol later. It's slower overall, but each step can ship by itself and we learn from the first before we start the second. I lean that way, but you know the code better than I do.\n\nI'm also not sure we can do onboarding and pricing at the same time with the people we have. If something has to wait, I'd let pricing wait: it's money, but the first week is where we lose people, and every month we wait there costs us more than the cheap monthly plan does.\n\n**Next steps**\n\nCould you go through it and mark what you disagree with? A rough estimate for the sync work would help too, even a range. I'd like a version we both believe in before the planning day on the 15th, so the team gets one plan and not two opinions.\n\nThanks,\nSarah" },
+    ],
+  },
+  dinner: {
+    subject: 'Večera v sobotu?', tab: 'Inbox', back: 'Inbox',
+    messages: [
+      { from: ['Jana Nováková', 'jana.novakova@zoznam.sk'], date: 'Yesterday', seen: true,
+        body: "Ahoj,\n\nmáte v sobotu večer čas? Chceli by sme vás pozvať na večeru, konečne sme dokončili tú terasu. Ďalšie ľadové noci nám už nevadia: ohnisko ťahá výborne.\n\nPrineste len dobrú náladu, o víno, mäso a kôpor do šalátu sa postaráme. Príďte okolo šiestej, deti sa môžu hrať v záhrade.\n\nTeším sa,\nJana" },
+      { from: ME, date: 'Yesterday', seen: true,
+        body: "Ahoj Jana,\n\nďakujeme, radi prídeme! Donesieme jablkový koláč a fľašu tokajského, nech to nie je všetko len na vás.\n\nMôžeme vziať aj Ľubu? Je u nás cez víkend a určite by sa jej u vás páčilo.\n\n--\nS pozdravom\nJa" },
+      { from: ['Jana Nováková', 'jana.novakova@zoznam.sk'], date: '2 hours ago', seen: false,
+        body: "Jasné, nech príde aj Ľuba, miesta je dosť. Ak pôjdete autom, zaparkujte radšej na ulici pri vŕbe: na dvore ešte leží štrk z terasy a kĺže sa.\n\nNa sobotu hlásia pekný deň. A keby predsa len pršalo, nič sa nedeje: ohnisko je pod strieškou a v obývačke sa zmestíme všetci, aj keby nás bolo **dvanásť**.\n\nUvidíme sa v sobotu o 18:00,\nJana" },
+    ],
+  },
+};
+
+// The letters that tell fonts apart, and Slovak's.
+const LETTERS = 'Il1| O0 rn m a g y Q &amp; <span>·</span> äáčďéíĺľňóôŕšťúýž ÄČĎĹĽŇÔŔŠŤŽ <span>·</span> 0123456789 €18,400 „Áno“ – …?!';
+
+// MARK: The app's colours (theme.rs), light and "Warm graphite"
+
+const THEMES = {
+  light: {
+    'frame-top': 'oklch(0.620 0.120 225)', 'frame-bottom': 'oklch(0.420 0.140 258)',
+    'toolbar-text': 'oklch(0.970 0.020 230)', 'tab-pill': 'oklch(0.970 0.020 230)', 'tab-pill-text': 'oklch(0.420 0.140 258)',
+    background: 'oklch(0.984 0.005 240)', sheet: 'oklch(1 0 0)',
+    text: 'oklch(0.250 0.020 255)', secondary: 'oklch(0.520 0.020 250)', placeholder: 'oklch(0.700 0.015 245)',
+    border: 'oklch(0.880 0.010 240)', accent: 'oklch(0.580 0.160 250)', picture: 'oklch(0.925 0.010 245)',
+    'fold-light': 'oklch(0.780 0.100 240)', fold: 'oklch(0.580 0.160 250)', 'fold-shadow': 'oklch(0.300 0.050 255 / 0.30)',
+    shadowColor: [0.300, 0.050, 255, 0.10],
+  },
+  dark: {
+    'frame-top': 'oklch(0.420 0.070 225)', 'frame-bottom': 'oklch(0.290 0.080 258)',
+    'toolbar-text': 'oklch(0.910 0.018 230)', 'tab-pill': 'oklch(0.225 0.009 70)', 'tab-pill-text': 'oklch(0.910 0.018 230)',
+    background: 'oklch(0.215 0.005 70)', sheet: 'oklch(0.250 0.006 70)',
+    text: 'oklch(0.880 0.010 85)', secondary: 'oklch(0.705 0.011 75)', placeholder: 'oklch(0.530 0.009 75)',
+    border: 'oklch(0.355 0.007 70)', accent: 'oklch(0.720 0.130 240)', picture: 'oklch(0.320 0.007 70)',
+    'fold-light': 'oklch(0.800 0.090 235)', fold: 'oklch(0.620 0.130 245)', 'fold-shadow': 'oklch(0 0 0 / 0.50)',
+    shadowColor: [0, 0, 0, 0.45],
+  },
+};
+// theme.rs's shadow layers: [how dark, down, blur (a sigma), spread].
+const SHEET_SHADOW = [[0.55, 0, 0, 0.5], [0.6, 1, 3, 0], [0.5, 8, 24, -4], [0.35, 24, 48, -12]];
+const CARD_SHADOW = [[0.55, 0, 0, 0.5], [0.6, 1, 3, 0], [0.4, 3, 8, -2], [0, 24, 48, -12]];
+const shadow = (layers, [l, c, h, a]) => layers
+  .map(([alpha, y, blur, spread]) => `0 ${y}px ${blur * 2}px ${spread}px oklch(${l} ${c} ${h} / ${(a * alpha).toFixed(3)})`)
+  .join(', ');
+
+function themeVars() {
+  const theme = THEMES[state.theme];
+  return Object.entries(theme).filter(([, v]) => typeof v === 'string').map(([k, v]) => `--${k}:${v}`).join(';') +
+    `;--shadow-current:${shadow(SHEET_SHADOW, theme.shadowColor)};--shadow-other:${shadow(CARD_SHADOW, theme.shadowColor)}`;
+}
+
+const ICON = {
+  back: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m15 18-6-6 6-6"/></svg>',
+  search: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></svg>',
+  compose: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3H5a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"/><path d="M18.4 2.6a2.1 2.1 0 0 1 3 3L12 15l-4 1 1-4Z"/></svg>',
+  more: '<svg viewBox="0 0 24 24" fill="currentColor"><circle cx="12" cy="5" r="1.6"/><circle cx="12" cy="12" r="1.6"/><circle cx="12" cy="19" r="1.6"/></svg>',
+  clip: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m21.4 11.1-9.2 9.2a6 6 0 0 1-8.5-8.5l8.6-8.6a4 4 0 0 1 5.7 5.7l-8.6 8.6a2 2 0 0 1-2.9-2.9l8.5-8.5"/></svg>',
+  file: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M15 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7Z"/><path d="M14 2v4a2 2 0 0 0 2 2h4"/></svg>',
+  person: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="8" r="4.5"/><path d="M20 21a8 8 0 0 0-16 0"/></svg>',
+};
+
+// MARK: State (what's picked is kept)
+
+const KEY = 'waterway-message-fonts';
+const state = Object.assign({
+  font: 'Atkinson Hyperlegible Next', mail: 'contract', scope: 'text', size: 'same-x', body: 18,
+  theme: 'light', view: 'app', pinned: [], axes: {},
+}, JSON.parse(localStorage.getItem(KEY) || '{}'));
+let peeking = false;
+const save = () => localStorage.setItem(KEY, JSON.stringify(state));
+
+// What's measured of each font once it's loaded: x-height and width against its size, and
+// whether it's there at all.
+const metrics = {};
+
+// MARK: Fonts: loading and measuring
+
+const fallback = "system-ui, sans-serif";
+const familyOf = f => f.family ? `${f.family}, 'Albert Sans', ${fallback}` : `'${f.name}', ${fallback}`;
+const axisValue = (f, a) => state.axes[`${f.name}:${a.tag}`] ?? a.value;
+// Single quotes: it goes into style attributes.
+const variationOf = f => f.axes ? f.axes.map(a => `'${a.tag}' ${axisValue(f, a)}`).join(', ') : 'normal';
+
+function loadStylesheets() {
+  return Promise.all(FONTS.filter(f => f.google).map(f => new Promise(resolve => {
+    const link = document.createElement('link');
+    link.rel = 'stylesheet';
+    link.href = `https://fonts.googleapis.com/css2?family=${f.google}&display=swap`;
+    link.onload = link.onerror = resolve;
+    document.head.appendChild(link);
+  })));
+}
+
+// A system font is there if text in it isn't as wide as in the fallback.
+function systemFontThere(family) {
+  const probe = (fam) => {
+    const span = document.createElement('span');
+    span.textContent = 'mmmmmmmmmmlliiWWWW äľťô 0123';
+    span.style.cssText = `position:absolute;visibility:hidden;font:72px ${fam};white-space:nowrap`;
+    document.body.appendChild(span);
+    const width = span.getBoundingClientRect().width;
+    span.remove();
+    return width;
+  };
+  return probe(`${family}, monospace`) !== probe('monospace');
+}
+
+const PANGRAM = 'The quick brown fox jumps over the lazy dog, and then it naps in the sun.';
+async function measure(f) {
+  const family = familyOf(f);
+  let there;
+  if (f.system) {
+    there = systemFontThere(f.family);
+  } else {
+    try { await document.fonts.load(`400 100px ${family}`, 'xHamburg'); await document.fonts.load(`700 100px ${family}`, 'xHamburg'); } catch {}
+    there = [...document.fonts].some(face => face.family.replace(/["']/g, '') === f.name && face.status === 'loaded');
+  }
+  const ctx = document.createElement('canvas').getContext('2d');
+  ctx.font = `400 100px ${family}`;
+  metrics[f.name] = {
+    there,
+    x: ctx.measureText('x').actualBoundingBoxAscent / 100,
+    width: ctx.measureText(PANGRAM).width / 100,
+  };
+}
+
+// How big it's set against Albert Sans: 1, or what makes the x-heights the same.
+function factor(f) {
+  const m = metrics[f.name], r = metrics[REFERENCE.name];
+  if (state.size !== 'same-x' || !m || !r || !m.there || !m.x) return 1;
+  return r.x / m.x;
+}
+
+const fmt = (n, digits = 1) => Number(n.toFixed(digits)).toString();
+
+// MARK: Pieces of the window
+
+const esc = s => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+const inline = s => esc(s)
+  .replace(/\*\*(.+?)\*\*/g, '<b>$1</b>')
+  .replace(/\[(.+?)\]\((.+?)\)/g, '<a href="$2" onclick="return false">$1</a>');
+
+function bodyHtml(text) {
+  let signature = false;
+  return text.split('\n\n').map(paragraph => {
+    const lines = paragraph.split('\n');
+    if (lines[0] === '--') signature = true;
+    const quote = lines.every(l => l.startsWith('>'));
+    return `<p class="${quote ? 'quote' : signature ? 'muted' : ''}">${lines.map(inline).join('<br>')}</p>`;
+  }).join('');
+}
+
+function filesHtml(m) {
+  if (!m.files) return '';
+  const n = m.files.length;
+  return `<div class="attachments"><div class="label">${ICON.clip}${n} attachment${n > 1 ? 's' : ''}</div>` +
+    m.files.map(([name, size]) => `<div class="file">${ICON.file}<div><div class="fname">${esc(name)}</div>` +
+      `<div class="fsize">${size} · Not downloaded</div></div><span class="open">Download and open</span></div>`).join('') +
+    '</div>';
+}
+
+const FOLD = '<div class="fold"><div class="cut"></div><div class="flap-shadow"><div class="flap"></div></div></div>';
+const avatar = size => `<div class="avatar" style="width:${size}px;height:${size}px">${ICON.person}</div>`;
+const isMine = m => m.from === ME;
+
+// layout.rs: the sheet at most 880, with room beside it for a picture, a name and a date (140
+// and 20 to the sheet, 10 to the edge, each side); narrower, only the picture (36 and 14).
+function layoutFor(page) {
+  const roomy = page - 2 * (140 + 20 + 10);
+  if (roomy >= 760) return { sheet: Math.min(roomy, 880), names: true };
+  return { sheet: Math.min(Math.max(page - 2 * (36 + 14 + 10), 320), 880), names: false };
+}
+
+function windowHtml(width) {
+  const mail = MAIL[state.mail];
+  const page = width - 16;
+  const L = layoutFor(page);
+  const gutter = (page - L.sheet) / 2 - 30;
+  const current = mail.messages.length - 1;
+  const messages = mail.messages.map((m, i) => {
+    const mine = isMine(m);
+    const side = mine ? 'mine' : 'theirs';
+    const sheet = `<div class="sheet"><div class="body">${bodyHtml(m.body)}</div>${filesHtml(m)}${m.seen || mine ? '' : FOLD}</div>`;
+    const inner = L.names
+      ? `<div class="gutter ${side}" style="width:${gutter}px"><div class="who">${avatar(44)}<div class="name">${esc(m.from[0])}</div><div class="date">${m.date}</div></div></div>${sheet}`
+      : `<div class="gutter ${side}"><div class="who">${avatar(36)}</div></div><div class="tag${mine ? ' right' : ''}"><span class="name">${esc(m.from[0])}</span><span class="ndot">·</span><span class="date">${m.date}</span></div>${sheet}`;
+    return `<div class="msg ${mine ? 'mine' : ''} ${i === current ? 'current' : ''} ${L.names ? '' : 'tagged'}"><div class="sheetwrap">${inner}</div></div>`;
+  }).join('');
+  const tabs = ['Inbox', 'Sent', 'News', 'Archive', 'Spam'].map(t =>
+    `<span class="tab${t === mail.tab ? ' open' : ''}">${t}${t === 'Inbox' ? '<span class="count">2</span>' : ''}</span>`).join('');
+  return `<div class="win scope-${state.scope}${L.names ? '' : ' compact'}" style="width:${width}px;${themeVars()};${fontVars(shown())}">
+    <div class="bar"><div class="lights"><i></i><i></i><i></i></div><div class="back">${ICON.back}${mail.back}</div>
+      <div class="tabs">${tabs}</div><div class="icons"><span>${ICON.search}</span><span>${ICON.compose}</span><span>${ICON.more}</span></div></div>
+    <div class="page">
+      <div class="subject" style="margin:0 auto;width:${L.sheet}px">${esc(mail.subject)}</div>
+      <div style="margin:0 auto;width:${L.sheet}px">${messages}</div>
+    </div>
+  </div>`;
+}
+
+// The font's variables: its family, axes, size against Albert Sans, and the text's size.
+function fontVars(f) {
+  const body = Number(state.body);
+  return `--font:${familyOf(f)};--axes:${variationOf(f)};--fk:${factor(f)};--body:${body}px;--line-height:${Math.round(body * 28 / 18)}px`;
+}
+
+// The font shown: the one picked, or Albert Sans while Space is held.
+const shown = () => peeking ? REFERENCE : byName(state.font);
+
+// MARK: The list of fonts
+
+function ordered() {
+  const pinned = FONTS.filter(f => state.pinned.includes(f.name));
+  const rest = FONTS.filter(f => !state.pinned.includes(f.name));
+  return GROUPS.flatMap(g => (g.id === 'shortlist' ? pinned : rest.filter(f => f.group === g.id)).map(f => ({ f, g })));
+}
+
+function sizeNote(f) {
+  const m = metrics[f.name], r = metrics[REFERENCE.name];
+  if (!m || !r) return 'Measuring…';
+  if (!m.there) return '';
+  const k = factor(f);
+  const body = Number(state.body);
+  const parts = [`x-height ${fmt(m.x * 100, 0)}% of its size (Albert Sans ${fmt(r.x * 100, 0)}%)`,
+    `a line ${fmt(m.width / r.width * 100, 0)}% as wide at one size`];
+  if (state.size === 'same-x') parts.push(`the text here at <b>${fmt(body * k, 2)} px</b>`);
+  else parts.push(`as big as Albert Sans at ${fmt(body * m.x / r.x, 1)} px`);
+  return parts.join(' · ');
+}
+
+function warning(f) {
+  const m = metrics[f.name];
+  if (!m || m.there) return '';
+  if (f.safariOnly) return 'This browser can’t show it: open this page in Safari. Albert Sans stands in.';
+  if (f.system) return 'Not on this Mac. Albert Sans stands in.';
+  return 'Didn’t load (is the network there?). The system font stands in.';
+}
+
+function renderNav() {
+  const nav = document.getElementById('fonts');
+  let html = '<p class="intro">Fonts for a message’s text: a little less formal than Albert Sans, still sans-serif, made to be read. Each in the app’s window at 1:1. <b>←</b> <b>→</b> go through them, holding <b>Space</b> shows Albert Sans in its place, <b>P</b> stars one for the shortlist.</p>';
+  let group = null;
+  for (const { f, g } of ordered()) {
+    if (g !== group) {
+      group = g;
+      html += `<div class="group-label">${g.name}</div>` + (g.note ? `<p class="group-note">${g.note}</p>` : '');
+    }
+    const on = f.name === state.font;
+    const pinned = state.pinned.includes(f.name);
+    const chip = f.safariOnly ? '<small>Mac · Safari</small>' : f.system ? '<small>Mac</small>' : '';
+    const axes = (f.axes || []).map(a =>
+      `<label class="axis">${a.name}<input type="range" data-axis="${a.tag}" min="${a.min}" max="${a.max}" step="${a.step}" value="${axisValue(f, a)}"><output>${axisValue(f, a)}</output></label>`).join('');
+    const warn = warning(f);
+    html += `<div class="item${on ? ' on' : ''}${pinned ? ' pinned' : ''}" data-font="${f.name}" role="button" tabindex="-1">
+      <div class="top"><span class="name" style="font-family:${familyOf(f)};font-variation-settings:${variationOf(f)}">${label(f)}</span>${chip}</div>
+      <p class="tagline">${f.tagline}</p>
+      <button class="star" data-pin="${f.name}" title="Shortlist (P)">${pinned ? '★' : '☆'}</button>
+      ${on ? `<div class="details">
+        <p>${f.why}</p>
+        <p class="by">${f.by}</p>
+        ${warn ? `<p class="warn">${warn}</p>` : ''}
+        ${axes}
+        <p class="metrics">${sizeNote(f)}</p>
+        <div class="letters" style="font-family:${familyOf(f)};font-variation-settings:${variationOf(f)}">${LETTERS}</div>
+      </div>` : ''}
+    </div>`;
+  }
+  nav.innerHTML = html;
+}
+
+// MARK: The stage: the window, or every font at once
+
+function renderStage() {
+  const stage = document.getElementById('stage');
+  document.getElementById('fonts').style.display = state.view === 'all' ? 'none' : '';
+  if (state.view === 'all') {
+    const mail = MAIL[state.mail];
+    const message = mail.messages[mail.messages.length - 1];
+    const text = message.body.split('\n\n').slice(0, 3).join('\n\n');
+    stage.innerHTML = `<div class="grid" style="${themeVars()}">` + ordered().map(({ f }) => {
+      const pinned = state.pinned.includes(f.name);
+      const warn = warning(f);
+      return `<section class="card${pinned ? ' pinned' : ''}" data-open="${f.name}" style="${fontVars(f)}">
+        <div class="top"><b>${label(f)}</b><span>${f.tagline}</span><span class="star">${pinned ? '★' : '☆'}</span></div>
+        <div class="sheet"><div class="body">${bodyHtml(text)}</div></div>
+        <div class="letters">${LETTERS}</div>
+        ${warn ? `<div class="top"><span>${warn}</span></div>` : ''}
+      </section>`;
+    }).join('') + '</div>';
+    return;
+  }
+  const f = shown();
+  const width = Math.min(1280, stage.clientWidth || 1280);
+  stage.innerHTML = `<div class="stage-title"><h2>${label(f)}</h2><span class="by">${f.by}</span>` +
+    `${peeking ? '<span class="peek">Space: Albert Sans</span>' : ''}</div>` + windowHtml(width);
+}
+
+function render() {
+  document.body.classList.toggle('dark-ui', state.theme === 'dark');
+  for (const id of ['mail', 'scope', 'size', 'theme', 'view']) {
+    document.querySelectorAll(`#${id} button`).forEach(b => b.classList.toggle('on', b.dataset.v === state[id]));
+  }
+  document.getElementById('body').value = state.body;
+  document.getElementById('body-out').textContent = `${state.body} px`;
+  renderNav();
+  renderStage();
+}
+
+// The window's font only (an axis moved, Space held): the rest stays as it is.
+function refreshFont() {
+  const win = document.querySelector('.win');
+  if (!win) return render();
+  const f = shown();
+  win.style.cssText = `width:${win.style.width};${themeVars()};${fontVars(f)}`;
+  const title = document.querySelector('.stage-title');
+  title.innerHTML = `<h2>${label(f)}</h2><span class="by">${f.by}</span>${peeking ? '<span class="peek">Space: Albert Sans</span>' : ''}`;
+}
+
+// MARK: Input
+
+function step(by) {
+  const list = ordered().map(({ f }) => f.name);
+  const at = list.indexOf(state.font);
+  state.font = list[(at + by + list.length) % list.length];
+  save();
+  render();
+  document.querySelector('.item.on')?.scrollIntoView({ block: 'nearest' });
+}
+
+function togglePin(name) {
+  state.pinned = state.pinned.includes(name) ? state.pinned.filter(n => n !== name) : [...state.pinned, name];
+  save();
+  render();
+}
+
+document.addEventListener('click', e => {
+  const pin = e.target.closest('[data-pin]');
+  if (pin) { togglePin(pin.dataset.pin); return; }
+  const seg = e.target.closest('.segmented button');
+  if (seg) { state[seg.parentElement.id] = seg.dataset.v; save(); render(); return; }
+  const open = e.target.closest('[data-open]');
+  if (open) { state.font = open.dataset.open; state.view = 'app'; save(); render(); window.scrollTo(0, 0); return; }
+  const item = e.target.closest('.item');
+  if (item && !e.target.closest('.details') && item.dataset.font !== state.font) { state.font = item.dataset.font; save(); render(); }
+});
+
+document.addEventListener('input', e => {
+  if (e.target.id === 'body') {
+    state.body = Number(e.target.value);
+    save();
+    document.getElementById('body-out').textContent = `${state.body} px`;
+    if (state.view === 'all') renderStage(); else refreshFont();
+    const metricsLine = document.querySelector('.item.on .metrics');
+    if (metricsLine) metricsLine.innerHTML = sizeNote(byName(state.font));
+    return;
+  }
+  const axis = e.target.dataset.axis;
+  if (axis) {
+    const f = byName(state.font);
+    state.axes[`${f.name}:${axis}`] = Number(e.target.value);
+    save();
+    e.target.nextElementSibling.textContent = e.target.value;
+    const variation = variationOf(f);
+    document.querySelectorAll('.item.on .name, .item.on .letters').forEach(el => { el.style.fontVariationSettings = variation; });
+    refreshFont();
+  }
+});
+
+document.addEventListener('keydown', e => {
+  if (e.metaKey || e.ctrlKey || e.altKey || e.target.matches('input')) return;
+  if (e.key === 'ArrowRight') { e.preventDefault(); step(1); }
+  else if (e.key === 'ArrowLeft') { e.preventDefault(); step(-1); }
+  else if (e.key === 'p' || e.key === 'P') togglePin(state.font);
+  else if (e.key === ' ') {
+    e.preventDefault();
+    if (e.target.matches('button')) e.target.blur();
+    if (!e.repeat && state.view === 'app' && !peeking) { peeking = true; refreshFont(); }
+  }
+});
+document.addEventListener('keyup', e => {
+  if (e.key === ' ' && peeking) { peeking = false; refreshFont(); }
+});
+window.addEventListener('blur', () => { if (peeking) { peeking = false; refreshFont(); } });
+
+// The list stays in view under the header, however many lines that takes.
+const header = document.querySelector('header');
+new ResizeObserver(() => {
+  document.documentElement.style.setProperty('--header', `${header.offsetHeight}px`);
+}).observe(header);
+
+let resizing;
+window.addEventListener('resize', () => {
+  clearTimeout(resizing);
+  resizing = setTimeout(() => { if (state.view === 'app') renderStage(); }, 100);
+});
+
+// MARK: Start: draw at once, then again as each font is measured
+
+render();
+document.querySelector('.item.on')?.scrollIntoView({ block: 'nearest' });
+loadStylesheets()
+  .then(() => measure(REFERENCE))
+  .then(() => Promise.all(FONTS.slice(1).map(measure)))
+  .then(render);
+</script>
+</body>
+</html>
