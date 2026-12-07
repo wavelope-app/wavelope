@@ -4,10 +4,10 @@ use std::cell::Cell;
 use std::rc::Rc;
 
 use gpui::{
-    Anchor, AnyElement, AnyView, App, AppContext, Bounds, BoxShadow, Canvas, ContentMask, Context,
-    Corners, Div, Element, ElementId, Font, FontWeight, GlobalElementId, Hsla, InspectorElementId,
-    LayoutId, MouseButton, MouseDownEvent, MouseMoveEvent, Pixels, SharedString, Stateful,
-    StyledText, TextRun, Window, anchored, canvas, deferred, div, point, prelude::*, px, svg,
+    Anchor, AnyElement, App, Bounds, BoxShadow, Canvas, ContentMask, Corners, Div, Element,
+    ElementId, Font, FontWeight, GlobalElementId, Hsla, InspectorElementId, LayoutId, MouseButton,
+    MouseDownEvent, MouseMoveEvent, Pixels, SharedString, Stateful, StyledText, TextRun, Window,
+    anchored, canvas, deferred, div, point, prelude::*, px, svg,
 };
 
 use crate::address;
@@ -460,8 +460,13 @@ const SIDE_KEY_WIDTH: f32 = 34.;
 /// A side button's key: a keycap a little bigger than `key_hint`'s, leading the button. A key of
 /// three symbols (⇧⌘⌫) is in smaller type, to fit the column of keys.
 fn side_key(key: &'static str, theme: &Theme) -> impl IntoElement {
+    keycap(key, theme.sheet, theme.border, theme.secondary_text)
+}
+
+fn keycap(key: &'static str, background: Hsla, border: Hsla, color: Hsla) -> Div {
     let long = key.chars().filter(|c| !c.is_ascii()).count() > 2;
     div()
+        .flex_none()
         .min_w(px(22.))
         .h(px(22.))
         .px(px(if long { 3. } else { 5. }))
@@ -470,12 +475,78 @@ fn side_key(key: &'static str, theme: &Theme) -> impl IntoElement {
         .justify_center()
         .rounded(px(5.))
         .border_1()
-        .border_color(theme.border)
-        .bg(theme.sheet)
+        .border_color(border)
+        .bg(background)
         .text_size(px(if long { 9.5 } else { 12. }))
         .font_weight(gpui::FontWeight::SEMIBOLD)
-        .text_color(theme.secondary_text)
+        .text_color(color)
         .child(key)
+}
+
+/// What a `key_button` does: something ordinary, something that loses what's there (in red),
+/// or what the row is for (in the accent's blue).
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum ButtonKind {
+    Plain,
+    Danger,
+    Primary,
+}
+
+/// A button in a row, led by its key on a keycap, as wide as they are: a message being written
+/// has them along the bottom of its sheet, a new sender's band its Approve and Block. A click on
+/// it keeps the keyboard where it is, and doesn't reach what it's on (a sheet that takes the
+/// cursor to the end of its text).
+pub fn key_button(
+    id: impl Into<ElementId>,
+    label: impl Into<SharedString>,
+    key: &'static str,
+    kind: ButtonKind,
+    theme: &Theme,
+) -> Stateful<Div> {
+    let (background, border, color, hover) = match kind {
+        ButtonKind::Plain => (theme.sheet, theme.border, theme.text, theme.hover),
+        ButtonKind::Danger => (theme.sheet, theme.border, theme.danger, theme.hover),
+        ButtonKind::Primary => (
+            theme.accent,
+            theme.accent,
+            theme.accent_text,
+            theme.accent.opacity(0.88),
+        ),
+    };
+    let cap = match kind {
+        ButtonKind::Primary => keycap(
+            key,
+            theme.accent,
+            theme.accent_text.opacity(0.45),
+            theme.accent_text,
+        ),
+        _ => keycap(key, theme.sheet, theme.border, theme.secondary_text),
+    };
+    div()
+        .id(id.into())
+        .flex_none()
+        .h(px(34.))
+        .flex()
+        .items_center()
+        .gap(px(8.))
+        .pl(px(6.))
+        .pr(px(12.))
+        .rounded(px(9.))
+        .border_1()
+        .border_color(border)
+        .bg(background)
+        .cursor_pointer()
+        .text_size(px(15.))
+        .line_height(px(20.))
+        .font_weight(gpui::FontWeight::MEDIUM)
+        .text_color(color)
+        .hover(move |style| style.bg(hover))
+        .on_mouse_down(MouseButton::Left, |_, window, cx| {
+            window.prevent_default();
+            cx.stop_propagation();
+        })
+        .child(cap)
+        .child(label.into())
 }
 
 /// A key, drawn like a keycap: `A`, `⌘Z`.
@@ -499,31 +570,8 @@ pub fn scaled_key_hint(key: &'static str, theme: &Theme, scale: f32) -> AnyEleme
         .into_any_element()
 }
 
-/// A label shown under the mouse after a moment: what an icon button does, and its key.
-pub struct Tooltip {
-    label: SharedString,
-    key: Option<&'static str>,
-}
-
-impl Tooltip {
-    pub fn view(
-        label: impl Into<SharedString>,
-        key: Option<&'static str>,
-        cx: &mut App,
-    ) -> AnyView {
-        let label = label.into();
-        cx.new(|_| Tooltip { label, key }).into()
-    }
-}
-
-impl Render for Tooltip {
-    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        tooltip_body(self.label.clone(), self.key, cx)
-    }
-}
-
 /// What a tooltip shows, for a tooltip view of its own (one that reads what it says each time
-/// it's drawn).
+/// it's drawn: a message's date).
 pub fn tooltip_body(label: SharedString, key: Option<&'static str>, cx: &App) -> impl IntoElement {
     let theme = theme::theme(cx);
     // Out of the way of the mouse, below and to the right of it.

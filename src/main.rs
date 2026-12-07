@@ -21,6 +21,7 @@ mod layout;
 mod lift;
 mod mail;
 mod mail_list;
+mod margin;
 mod markdown;
 mod power;
 mod root;

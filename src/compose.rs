@@ -1,8 +1,8 @@
 //! Writing a message, in the main window: To, Cc, Subject and the text, on a sheet of paper,
 //! spellchecked in the message's language, with that language's signature under it. A new
 //! message (or a forward, or a draft) is on a page of its own; a reply is at the bottom of the
-//! thread it answers (`EmailView::reply`). Beside the sheet, what can be done to it, each led
-//! by its key (`side_buttons`).
+//! thread it answers (`EmailView::reply`). Along the bottom of the sheet, what can be done to it,
+//! each led by its key (`render_buttons`).
 //!
 //! The language starts as the first recipient's (the language rules: their address, their
 //! domain, or its top-level domain, `.sk` being Slovak), and follows the recipient until it's
@@ -31,20 +31,21 @@ use gpui::{
 
 use crate::address;
 use crate::debug_log;
-use crate::email_view::{BODY_LINE_HEIGHT, BODY_SIZE, CORNER_SIZE, SHEET_PADDING, TOP};
+use crate::email_view::{BODY_LINE_HEIGHT, BODY_SIZE, SHEET_PADDING, TOP};
 use crate::flight;
 use crate::format;
 use crate::input_source;
 use crate::keys::CloseWindow;
 use crate::languages;
-use crate::layout::{Layout, beside_column};
+use crate::layout::Layout;
 use crate::mail::{self, MailAction, MailEvent};
+use crate::margin::{self, Side, Who};
 use crate::spelling::{self, Language};
 use crate::spelling_walk::{Direction, SpellingWalk};
 use crate::store::{Draft, Email, EmailState, Mailbox, Store};
 use crate::text_field::{self, TextField, TextFieldEvent};
 use crate::theme::{self, Theme, theme};
-use crate::ui::{self, Tooltip};
+use crate::ui::{self, ButtonKind};
 
 actions!(
     compose,
@@ -70,6 +71,28 @@ pub fn bind_keys(cx: &mut App) {
         // In a field, the field's own Escape runs first (and passes it on here).
         KeyBinding::new("escape", text_field::DismissMenu, context),
     ]);
+}
+
+/// Me, beside a message being written (on the right, as mine are in a thread): how far down from
+/// the top of its sheet.
+pub const MARGIN_TOP: f32 = 18.;
+
+/// Me, writing `what` ("Reply", "New message"), for the margin beside the sheet: my name, from
+/// the identity in the settings.
+pub fn me(what: &'static str, cx: &App) -> Who {
+    let name = cx
+        .global::<Store>()
+        .identity()
+        .map(|me| me.short().to_string())
+        .unwrap_or_default();
+    Who {
+        side: Side::Mine,
+        name: name.into(),
+        when: div().child(what).into_any_element(),
+        badges: Vec::new(),
+        warning: None,
+        current: true,
+    }
 }
 
 /// Wait this long after the last keystroke before saving the draft.
@@ -436,7 +459,8 @@ impl ComposeView {
     }
 
     /// What's being written, in its sheet's top right corner (where a message's date is).
-    fn heading(&self) -> &'static str {
+    /// What's being written, under my name beside its sheet.
+    pub fn heading(&self) -> &'static str {
         match self.kind {
             ComposeKind::New => "New message",
             ComposeKind::Reply { all: false, .. } => "Reply",
@@ -446,11 +470,7 @@ impl ComposeView {
         }
     }
 
-    pub fn language(&self) -> Language {
-        self.language
-    }
-
-    /// Whether the keyboard is in it (its buttons show beside a thread then).
+    /// Whether the keyboard is in it (no message in the thread is lifted then).
     pub fn has_focus(&self, window: &Window, cx: &App) -> bool {
         self.focus_handle.contains_focused(window, cx)
     }
@@ -803,16 +823,6 @@ impl ComposeView {
                     .line_height(px(23.))
                     .child(self.field(field).clone()),
             )
-            .when(field == Field::To, |this| {
-                this.child(
-                    div()
-                        .flex_none()
-                        .text_size(px(CORNER_SIZE))
-                        .line_height(px(23.))
-                        .text_color(theme.secondary_text)
-                        .child(self.heading()),
-                )
-            })
             .into_any_element()
     }
 
@@ -891,50 +901,60 @@ impl ComposeView {
                         }))
                     }),
             )
+            .child(self.render_buttons(theme))
             .into_any_element()
     }
-}
 
-/// What can be done to the message being written, beside its sheet, each led by its key: send
-/// it, switch its language, close it (the draft kept), discard it. They act on the message that
-/// has the keyboard (their clicks leave it there).
-pub fn side_buttons(language: Language, labels: bool, theme: &Theme) -> AnyElement {
-    let button =
-        |id: &'static str, label: &'static str, key: &'static str, action: Box<dyn Action>| {
-            let button = ui::side_button(id, label, key, labels, theme).on_click(
+    /// What can be done to the message being written, along the bottom of its sheet, each led
+    /// by its key: switch its language, close it (the draft kept), discard it; and on the right,
+    /// send it. They act on the message that has the keyboard (their clicks leave it there).
+    fn render_buttons(&self, theme: &Theme) -> AnyElement {
+        let button = |id: &'static str,
+                      label: SharedString,
+                      key: &'static str,
+                      kind: ButtonKind,
+                      action: Box<dyn Action>| {
+            ui::key_button(id, label, key, kind, theme).on_click(
                 move |_: &ClickEvent, window, cx| window.dispatch_action(action.boxed_clone(), cx),
-            );
-            if labels {
-                button.into_any_element()
-            } else {
-                button
-                    .tooltip(move |_, cx| Tooltip::view(label, Some(key), cx))
-                    .into_any_element()
-            }
+            )
         };
-    let group = || div().flex().flex_col().gap(px(2.));
-    div()
-        .flex()
-        .flex_col()
-        .gap(px(14.))
-        .child(group().child(button("send", "Send", "⌘↩", Box::new(Send))))
-        .child(
-            group()
-                .child(button(
-                    "language",
-                    language.label(),
-                    "⌘L",
-                    Box::new(ToggleLanguage),
-                ))
-                .child(button(
-                    "close",
-                    "Close",
-                    "Esc",
-                    Box::new(text_field::DismissMenu),
-                ))
-                .child(button("discard", "Discard", "⇧⌘⌫", Box::new(DiscardDraft))),
-        )
-        .into_any_element()
+        div()
+            .mt(px(30.))
+            .flex()
+            .flex_wrap()
+            .items_center()
+            .gap(px(8.))
+            .child(button(
+                "language",
+                self.language.label().into(),
+                "⌘L",
+                ButtonKind::Plain,
+                Box::new(ToggleLanguage),
+            ))
+            .child(button(
+                "close",
+                "Close".into(),
+                "Esc",
+                ButtonKind::Plain,
+                Box::new(text_field::DismissMenu),
+            ))
+            .child(button(
+                "discard",
+                "Discard".into(),
+                "⇧⌘⌫",
+                ButtonKind::Danger,
+                Box::new(DiscardDraft),
+            ))
+            .child(div().flex_1())
+            .child(button(
+                "send",
+                "Send".into(),
+                "⌘↩",
+                ButtonKind::Primary,
+                Box::new(Send),
+            ))
+            .into_any_element()
+    }
 }
 
 impl Focusable for ComposeView {
@@ -970,7 +990,7 @@ impl Render for ComposeView {
             .font_family(theme::SANS)
             .text_color(theme.text);
         if !self.on_page {
-            // In a thread, which has the buttons.
+            // At the bottom of a thread.
             return view.w_full().child(sheet).into_any_element();
         }
         let layout = Layout::for_window(window);
@@ -996,20 +1016,22 @@ impl Render for ComposeView {
                         }),
                     )
                     .child(
-                        div()
-                            .flex_none()
-                            .w_full()
-                            .flex()
-                            .justify_center()
-                            .child(div().w(px(layout.sheet_width)).pt(px(TOP)).child(sheet)),
+                        div().flex_none().w_full().flex().justify_center().child(
+                            div()
+                                .w(px(layout.sheet_width))
+                                .pt(px(TOP))
+                                .child(margin::beside(
+                                    sheet,
+                                    layout.sheet_width,
+                                    me(self.heading(), cx),
+                                    layout,
+                                    MARGIN_TOP,
+                                    &theme,
+                                )),
+                        ),
                     )
                     .child(div().flex_none().h(px(160.))),
             )
-            .child(beside_column(
-                layout,
-                TOP,
-                side_buttons(self.language, layout.labels, &theme),
-            ))
             .into_any_element()
     }
 }

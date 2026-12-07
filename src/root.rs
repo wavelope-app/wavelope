@@ -320,7 +320,7 @@ impl Root {
         {
             return self.write(ComposeKind::Draft(id), window, cx);
         }
-        let Some(view) = EmailView::open(id, false, cx) else {
+        let Some(view) = EmailView::open(id, cx) else {
             return;
         };
         self.power = None;
@@ -823,7 +823,7 @@ impl Root {
             return;
         };
         let (id, progress) = (power.current(), power.progress());
-        let Some(view) = EmailView::open(id, false, cx) else {
+        let Some(view) = EmailView::open(id, cx) else {
             // Gone meanwhile: on to the next one.
             return self.power_next(window, cx);
         };

@@ -82,9 +82,10 @@ phases.
   (`compose.rs`); `next misspelling: WORD`, `next misspelling: none` (`spelling_walk.rs`); `left a
   spellchecked field: N misspelled` (`text_field.rs`); `downloaded attachment N`, `opened attachment
   N` (`attachments.rs`); `attachment N at X,Y`, `text of email N at X,Y`, `date of email N at X,Y`,
-  `email N in its thread at X,Y`, `countdown of email N at X,Y`, `power through button at X,Y`,
-  `clear search button at X,Y` (`email_view.rs`, `mail_list.rs`, `root.rs`, where the test clicks,
-  through `layout::log_position`); `added sample mail` (`main.rs`).
+  `email N in its thread at X,Y`, `countdown of email N at X,Y`, `band of email N at X,Y`, `approve
+  button at X,Y`, `block button at X,Y`, `power through button at X,Y`, `clear search button at
+  X,Y` (`email_view.rs`, `mail_list.rs`, `root.rs`, where the test clicks, through
+  `layout::log_position`); `added sample mail` (`main.rs`).
 - The e2e script relies on the sample mail (`sample.rs`): subjects, senders, which are new and
   unread, who's blocked, how many each mailbox holds (the archive has more than two pages of
   `PAGE`), and its threads (the contract follows the proposal and the reply to it). Change them
@@ -103,7 +104,7 @@ phases.
   binding. No mail action goes in a menu (a plain-letter key equivalent would fire while typing).
   The main window and a message's own window take the mail actions through `keys::on_mail_actions`:
   a new `MailAction` gets its key there, once.
-- A message's text (subject, addresses, body) is in read-only `TextField`s
+- A message's text (subject, the band's address, body) is in read-only `TextField`s
   (`TextField::read_only`). Their key context is `SelectableText`, not `TextField`, so the
   plain-letter shortcuts work while one has the keyboard. `⌘C` there copies the selection;
   with nothing selected, the handler calls `cx.propagate()` and gpui tries the next binding
@@ -117,8 +118,9 @@ phases.
   an action to undo (`Mail::mark_seen`). Powering through, `m` is `MailAction::MarkRead`, which
   never turns a message unread.
 - A thread shows every message in full, each a direct child of the scrolling column (so
-  `ScrollHandle::scroll_to_top_of_item` finds it). The buttons and the keys act on the current
-  one (`EmailView::id`).
+  `ScrollHandle::scroll_to_top_of_item` finds it). The keys act on the current one
+  (`EmailView::id`); a button in the band over a new or blocked sender's makes theirs the current
+  one first.
 - Every change to a message goes through `Store::set_email_state` or `send_draft`, which also
   queue it in `pending_changes` (a `store::Change`) for the sync, in the same transaction.
   Undo (`mail::revert`) does the same, and `mail::apply` runs an action in one transaction:
@@ -141,8 +143,8 @@ phases.
   the Sent tab only gulps. With Reduce Motion on, nothing flies.
 - Writing happens in the main window: a new message, a forward or a draft on a page of its own
   (`Page::Compose`, which goes back to the page before), a reply at the bottom of the thread it
-  answers (`EmailView::reply`; a draft of one too), in a message's own window as well. While
-  a reply has the keyboard, the buttons beside the thread are its own. A `ComposeView` keeps
+  answers (`EmailView::reply`; a draft of one too), in a message's own window as well. Its
+  buttons are along the bottom of its sheet (`ComposeView::render_buttons`). A `ComposeView` keeps
   its draft however it goes (`on_release`), and not before something's written in it. The ⌘
   mail keys don't reach the message answered while writing (`Mail && !Compose`).
 - The inbox lists everything in it, read or not: under "New", the approved senders' unread mail
@@ -156,9 +158,11 @@ phases.
   (`Store::join_thread`); a message on its own has none. A thread shows everything in it but
   drafts and the trash (`Store::thread`). Which thread a message is in isn't a pending change:
   the server works it out from the headers.
-- Lists and a message share a column (`layout::Layout`), with a message's buttons beside it on
-  its right (`layout::beside_column`). The inbox's Power through is on the right of its "New"
-  heading (`ui::inline_side_button`).
+- Lists and a message share a column (`layout::Layout`). Beside a message's sheet, in the
+  margins, is who wrote it (`margin::beside`): theirs on the left, mine on the right (a message
+  being written too); no address there and no buttons beside a message. A new or blocked sender's
+  address, with Approve and Block, is in a band under the subject (`EmailView::render_band`). The
+  inbox's Power through is on the right of its "New" heading (`ui::inline_side_button`).
 - Schema: `SCHEMA` is version 1 and runs only on a new database. A later change is a step at
   the end of `MIGRATIONS`, with a test that upgrades a database from the version before; never
   edit `SCHEMA` (its comments included) or a step that has shipped. A database newer than the

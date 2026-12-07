@@ -92,13 +92,22 @@ moved_smoothly() {
 }
 # at <what>: where the app last logged it was drawn, "x,y" in the window ("date of email 3").
 at() { grep -o "$1 at [0-9]*,[0-9]*" "$log" | tail -1 | grep -o '[0-9]*,[0-9]*$'; }
-# in_top_right <id>: the message's date is in its sheet's top right corner: above the first line
-# of its text, and far to the right of where that starts.
-in_top_right() {
+# in_left_margin <id>: the message's date is in the margin on the left of its sheet, under who
+# wrote it: left of where its text starts by more than the sheet's padding, and not far below
+# the first line of it.
+in_left_margin() {
   local date text
   date=$(at "date of email $1") text=$(at "text of email $1")
-  [[ -n "$date" && -n "$text" ]] && ((${date#*,} < ${text#*,} && ${date%,*} > ${text%,*} + 400)) ||
+  [[ -n "$date" && -n "$text" ]] &&
+    ((${date%,*} < ${text%,*} - 60 && ${date#*,} < ${text#*,} + 200)) ||
     { echo "    date at $date, text at $text"; return 1; }
+}
+# above <what> <id>: what the app logged at <what> is above the first line of the message's text.
+above() {
+  local thing text
+  thing=$(at "$1") text=$(at "text of email $2")
+  [[ -n "$thing" && -n "$text" ]] && ((${thing#*,} < ${text#*,})) ||
+    { echo "    $1 at $thing, text at $text"; return 1; }
 }
 # in_bottom_left <id>: the message's countdown (marking it read) was in its sheet's bottom left
 # corner: below the first line of its text, and starting where that starts (its middle a little
@@ -229,9 +238,11 @@ key $KEY_C
 check "c copies the address" wait_for 3 log_has "copied sender address emma@talenthub.io"
 check "and it's on the clipboard" equals "$(pbpaste)" "emma@talenthub.io"
 
-step "A message from a new sender: its remote content is blocked until it's approved"
+step "A message from a new sender: a band over it says so, with the address; remote content is blocked until it's approved"
 key $KEY_RETURN
 check "Return opens it" wait_for 3 log_has "opened email $recruiter"
+check "a band about the new sender is on screen" wait_for 3 log_has "band of email $recruiter at "
+check "over the message, under its subject" above "band of email $recruiter" "$recruiter"
 check "short, it's on the page to its end: it starts marking it read" \
   wait_for 2 log_has "marking email $recruiter as read"
 check "but it's unread for now" equals "$(seen_of "$recruiter")" 0
@@ -246,9 +257,9 @@ shot 02-new-sender-unfolding
 sleep 0.6
 shot 02-new-sender
 
-step "When it came is in the sheet's top right corner, as how long ago; a click shows it in full"
+step "Who wrote it is beside the sheet, on the left, and when, as how long ago; a click shows it in full"
 check "its date is on screen" wait_for 3 log_has "date of email $recruiter at "
-check "in the sheet's top right corner, above its text" in_top_right "$recruiter"
+check "in the margin on the left of the sheet" in_left_margin "$recruiter"
 position=$(at "date of email $recruiter")
 click "${position%,*}" "${position#*,}"
 check "a click shows dates in full" wait_for 3 log_has "showed dates in full"
@@ -284,6 +295,15 @@ shot 03-approved
 key $KEY_Z cmd
 check "⌘Z takes the approval back" wait_for 3 log_has "undid Approved emma@talenthub.io"
 check "in the database too" equals "$(sql "select approved from senders where address = 'emma@talenthub.io'")" 0
+check "the band's Approve button is on screen" wait_for 3 log_has "approve button at "
+position=$(at "approve button")
+log_mark
+click "${position%,*}" "${position#*,}"
+check "a click on it approves the sender too" wait_for 3 log_since "approved sender emma@talenthub.io"
+log_mark
+key $KEY_Z cmd
+check "⌘Z takes that back" wait_for 3 log_since "undid Approved emma@talenthub.io"
+check "in the database" equals "$(sql "select approved from senders where address = 'emma@talenthub.io'")" 0
 key $KEY_S
 sleep 0.35
 shot 03b-spam-flying
@@ -477,6 +497,7 @@ key $KEY_L
 check "l goes straight on to the new sender's, older as it is" \
   wait_for 3 log_since "power through: email $partnership (6 of 6)"
 check "with no page between" bash -c "! (tail -n +$log_start '$log' | grep -q 'showed list')"
+check "a band over it says it's from a new sender" wait_for 3 log_has "band of email $partnership at "
 sleep 0.4
 shot 08-power-through-new-sender
 log_mark

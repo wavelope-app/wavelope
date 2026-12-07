@@ -1,22 +1,24 @@
-//! A message in full, on a sheet of paper: who sent it (name, full address, whether they're
-//! approved), its text, and its attachments. Its subject is a heading in the middle of the page,
-//! above the sheet (a thread's, its first message's, above them all: the sheets don't repeat
-//! it). When it came is in the sheet's top right corner, "3 hours ago" (a click shows the date
-//! in full, everywhere, until clicked again). What can be done to it floats beside the sheet, on
-//! the right, each button led by its key. In the main window or a window of its own.
+//! A message in full, on a sheet of paper: its text and its attachments, with who wrote it beside
+//! the sheet, as in a conversation (`margin.rs`): their picture, name and when, on the left; mine
+//! on the right. Its subject is a heading in the middle of the page, above the sheet (a thread's,
+//! its first message's, above them all: the sheets don't repeat it). When it came is under the
+//! name, "3 hours ago" (a click shows the date in full, everywhere, until clicked again). A new or
+//! blocked sender's whole address is in a band under the subject, with Approve and Block
+//! (`render_band`). What's done to a message is done with the keys (⌘/ lists them): there are no
+//! buttons beside it. In the main window or a window of its own.
 //!
 //! A message in a thread shows with the others, oldest first, each in full on a sheet of its
 //! own, one under the other (`GAP` apart).
 //!
-//! The current message (the one the keys and the buttons act on) is lifted, as a list's selected
-//! one is: as big as a message on its own, while the others are a touch smaller (`SMALLER`), all of
-//! each, about its middle. j and k go from one to the next, g and G to the first and the last, the
-//! column gliding up or down until it's a little above the middle of the page, or at its top if
-//! it's taller than the page (the first message: the top of everything) (`glide::Glide`); a click
-//! on a sheet makes it the current one. Opened further down a thread, a message is a little above
-//! the middle of the page the same way. It grows as the one before shrinks back, and the column
-//! keeps it where it is meanwhile, or on its way (`keep_in_place`). The mouse moving over a sheet
-//! makes it the current one too, as in a list (`hover`).
+//! The current message (the one the keys act on) is lifted, as a list's selected one is: as big as
+//! a message on its own, while the others are a touch smaller (`SMALLER`), all of each, about its
+//! middle. j and k go from one to the next, g and G to the first and the last, the column gliding
+//! up or down until it's a little above the middle of the page, or at its top if it's taller than
+//! the page (the first message: the top of everything) (`glide::Glide`); a click on a sheet makes
+//! it the current one. Opened further down a thread, a message is a little above the middle of
+//! the page the same way. It grows as the one before shrinks back, and the column keeps it where
+//! it is meanwhile, or on its way (`keep_in_place`). The mouse moving over a sheet makes it the
+//! current one too, as in a list (`hover`).
 //!
 //! An unread message's sheet has its top right corner folded down, lined blue, as in a list; read,
 //! it unfolds, turning over on the fold until it lies flat (marked unread, it folds back down:
@@ -28,11 +30,11 @@
 //! "Marking as read", and then it's gone, the folded corner unfolding. Going elsewhere sooner
 //! leaves it unread.
 //!
-//! A reply is written at the bottom of the thread (`reply`), on a sheet under the others; while
-//! it has the keyboard, the buttons beside the sheet are its own (`compose::side_buttons`).
+//! A reply is written at the bottom of the thread (`reply`), on a sheet under the others, with its
+//! buttons along the bottom of its sheet.
 //!
 //! Mail from a sender who isn't approved never loads images or other remote content. (Phase 2
-//! shows the text part only, so nothing remote loads for anyone yet; the notice says what would.)
+//! shows the text part only, so nothing remote loads for anyone yet; the band says what would.)
 
 use std::cell::Cell;
 use std::collections::HashMap;
@@ -44,9 +46,9 @@ use std::time::{Duration, Instant};
 use anyhow::Result;
 use chrono::{DateTime, Local, Utc};
 use gpui::{
-    AnyElement, App, AppContext, Bounds, ClickEvent, Context, Entity, FocusHandle, Focusable,
-    Global, Hsla, MouseButton, PathBuilder, Pixels, ScrollEvent, ScrollHandle, SharedString,
-    Subscription, Task, Window, canvas, div, point, prelude::*, px,
+    Action, AnyElement, App, AppContext, Bounds, ClickEvent, Context, Entity, FocusHandle,
+    Focusable, Global, Hsla, MouseButton, PathBuilder, Pixels, ScrollEvent, ScrollHandle,
+    SharedString, Subscription, Task, Window, canvas, div, point, prelude::*, px,
 };
 
 use crate::address;
@@ -58,19 +60,19 @@ use crate::fold::{self, Folding};
 use crate::format;
 use crate::glide::Glide;
 use crate::keys::{
-    ApproveSender, Archive, Delete, FirstEmail, Forward, HalfPageDown, HalfPageUp, LastEmail,
-    NextEmail, OpenInNewWindow, PreviousEmail, Reply, ReplyAll, ScrollDown, ScrollUp, ToggleBlock,
-    ToggleNews, ToggleRead, ToggleSpam,
+    ApproveSender, FirstEmail, HalfPageDown, HalfPageUp, LastEmail, NextEmail, PreviousEmail,
+    ScrollDown, ScrollUp, ToggleBlock,
 };
-use crate::layout::{Layout, beside_column, log_position};
+use crate::layout::{Layout, log_position};
 use crate::lift::Lifts;
 use crate::mail;
+use crate::margin::{self, Side, Who};
 use crate::power::PowerProgress;
 use crate::root;
 use crate::store::{Attachment, Email, EmailSummary, Mailbox, Sender, Store};
 use crate::text_field::TextField;
 use crate::theme::{self, Theme, theme};
-use crate::ui::{self, Tooltip, icon};
+use crate::ui::{self, ButtonKind, icon};
 
 /// The space above the subject.
 pub const TOP: f32 = ui::PAGE_TOP;
@@ -88,10 +90,12 @@ const RING_STROKE: f32 = 2.;
 /// Inside a sheet, around what's on it, and above its first line.
 pub const SHEET_PADDING: f32 = 44.;
 const SHEET_PADDING_TOP: f32 = 34.;
-/// The first line on a sheet: who it's from, and when, in its top right corner.
+/// The countdown's line, in the sheet's bottom left corner.
 const HEADER_LINE_HEIGHT: f32 = 24.;
-/// When it came, in the sheet's corner (what's being written, in a message being written).
-pub const CORNER_SIZE: f32 = 14.;
+/// Who wrote it, beside the sheet: how far down from its top.
+const MARGIN_TOP: f32 = 30.;
+/// Under the band about a sender who isn't approved, before the first sheet.
+const BAND_GAP: f32 = 24.;
 /// An unread message's folded corner, along each edge (a list's is a little smaller).
 const FOLD: f32 = 24.;
 /// Between a thread's sheets: close, as a conversation.
@@ -220,11 +224,9 @@ pub struct EmailView {
     /// The thread's subject, its first message's: the heading above the sheets, to select and
     /// copy.
     subject: Entity<TextField>,
-    /// The message the keys and the buttons act on, by its place in `messages`: the one opened,
+    /// The message the keys act on, by its place in `messages`: the one opened,
     /// until j, k, g, G or a click picks another.
     current: usize,
-    /// Shown in a window of its own (no button to open it in one).
-    in_window: bool,
     /// Powering through (the strip at the bottom of the window says how far): M marks read.
     power: Option<PowerProgress>,
     scroll: ScrollHandle,
@@ -234,8 +236,7 @@ pub struct EmailView {
     reading: Option<Reading>,
     /// A reply being written, at the bottom of the thread.
     reply: Option<Entity<ComposeView>>,
-    /// The reply has the keyboard (as of the last frame): no message is lifted then, and the
-    /// buttons beside the sheet are its own.
+    /// The reply has the keyboard (as of the last frame): no message is lifted then.
     reply_focused: bool,
     /// In a thread, the current message is lifted (`SMALLER` says how the others look).
     lifts: Lifts,
@@ -254,8 +255,8 @@ pub struct EmailView {
 }
 
 struct Texts {
+    /// The sender's address, in the band over a new or blocked sender's mail.
     address: Entity<TextField>,
-    reply_to: Entity<TextField>,
     body: Entity<TextField>,
 }
 
@@ -264,7 +265,6 @@ impl Texts {
         let mut field = || cx.new(|cx| TextField::read_only("", cx).addresses());
         Self {
             address: field(),
-            reply_to: field(),
             body: field(),
         }
     }
@@ -277,7 +277,6 @@ impl Texts {
             });
         };
         plain(&self.address, email.from.email.clone(), cx);
-        plain(&self.reply_to, reply_to_line(email).unwrap_or_default(), cx);
         let body = BodyText::of(&email.body);
         self.body.update(cx, |field, cx| {
             field.set_read_only_text(&body.text, body.muted, body.barred, cx)
@@ -344,7 +343,7 @@ impl BodyText {
 
 impl EmailView {
     /// A view of the message with `id` in its thread, or `None` if it's gone.
-    pub fn open(id: i64, in_window: bool, cx: &mut App) -> Option<Entity<Self>> {
+    pub fn open(id: i64, cx: &mut App) -> Option<Entity<Self>> {
         let emails = match load_thread(cx.global::<Store>(), id) {
             Ok(emails) => emails?,
             Err(error) => {
@@ -370,7 +369,6 @@ impl EmailView {
                 messages,
                 subject,
                 current,
-                in_window,
                 power: None,
                 scroll: ScrollHandle::new(),
                 landing: None,
@@ -902,213 +900,47 @@ impl EmailView {
 
     // MARK: Rendering
 
-    /// What can be done to the current message: a column of buttons beside the sheet, in groups
-    /// (what happens to it, answering it, opening it elsewhere), each led by its key.
-    fn render_actions(&self, labels: bool, cx: &mut Context<Self>) -> AnyElement {
-        let theme = theme(cx);
-        let message = &self.messages[self.current];
-        let email = &message.email;
-        let outgoing = email.is_outgoing();
-        let approved = message.sender.as_ref().is_none_or(|sender| sender.approved);
-        let news = message.sender.as_ref().is_some_and(|sender| sender.news);
-        let blocked = message.sender.as_ref().is_some_and(|sender| sender.blocked);
-        // The groups: what happens to it, answering it, opening it elsewhere.
-        let mut groups: [Vec<AnyElement>; 3] = Default::default();
-        let mut group = 0;
-        let mut add = |group: usize,
-                       id: &'static str,
-                       label: &'static str,
-                       key: &'static str,
-                       action: Box<dyn gpui::Action>| {
-            let button = ui::side_button(id, label, key, labels, theme).on_click(
-                move |_: &ClickEvent, window, cx| window.dispatch_action(action.boxed_clone(), cx),
-            );
-            let button = if labels {
-                button
-            } else {
-                button.tooltip(move |_, cx| Tooltip::view(label, Some(key), cx))
-            };
-            groups[group].push(button.into_any_element());
-        };
-        let in_trash = email.mailbox == Mailbox::Trash;
-        if !outgoing && !in_trash {
-            if email.mailbox == Mailbox::Archive {
-                add(group, "archive", "To Inbox", "A", Box::new(Archive));
-            } else {
-                add(group, "archive", "Archive", "A", Box::new(Archive));
-            }
-            // Powering through, M marks read and goes on (it may be read already: it's been
-            // open a while).
-            if email.seen && self.power.is_none() {
-                add(group, "read", "Unread", "M", Box::new(ToggleRead));
-            } else {
-                add(group, "read", "Mark read", "M", Box::new(ToggleRead));
-            }
-            let spam = if email.mailbox == Mailbox::Junk {
-                "Not spam"
-            } else {
-                "Spam"
-            };
-            add(group, "spam", spam, "S", Box::new(ToggleSpam));
-        }
-        if in_trash {
-            add(group, "delete", "Put back", "D", Box::new(Delete));
-        } else {
-            add(group, "delete", "Delete", "D", Box::new(Delete));
-        }
-        if !outgoing && !in_trash {
-            // A sender not approved yet is approved, or blocked (b next to y); blocked, they're
-            // let in, or unblocked.
-            if !approved {
-                add(group, "approve", "Approve", "Y", Box::new(ApproveSender));
-                let block = if blocked { "Unblock" } else { "Block" };
-                add(group, "block", block, "B", Box::new(ToggleBlock));
-            }
-            let news_label = if news { "Not News" } else { "To News" };
-            add(group, "news", news_label, "⇧N", Box::new(ToggleNews));
-        }
-        group += 1;
-        if !outgoing {
-            add(group, "reply", "Reply", "R", Box::new(Reply));
-            add(group, "reply-all", "Reply all", "⇧R", Box::new(ReplyAll));
-        }
-        add(group, "forward", "Forward", "F", Box::new(Forward));
-        if !self.in_window {
-            group += 1;
-            add(
-                group,
-                "open-in-window",
-                "New window",
-                "O",
-                Box::new(OpenInNewWindow),
-            );
-        }
-        div()
-            .flex()
-            .flex_col()
-            .gap(px(14.))
-            .children(
-                groups
-                    .into_iter()
-                    .filter(|group| !group.is_empty())
-                    .map(|group| div().flex().flex_col().gap(px(2.)).children(group)),
-            )
-            .into_any_element()
-    }
-
-    /// The top of a sheet: who it's from, compactly: the name, the whole address and the badges
-    /// on one line, when it came in the corner on their right; and where a reply would go if
-    /// not there. (The subject is the page's heading; who else it went to isn't shown.)
-    fn render_header(&self, index: usize, scale: f32, theme: &Theme, cx: &App) -> AnyElement {
-        let z = move |value: f32| px(value * scale);
+    /// Who wrote the message at `index`, for the margin beside its sheet: theirs on the left,
+    /// mine on the right; the name, when it came, badges (News, Spam, Trash), and a Reply-To
+    /// that isn't the sender, in red (a new or blocked sender's is in the band instead). Not the
+    /// address: the band has a new or blocked sender's.
+    fn who(&self, index: usize, theme: &Theme, cx: &App) -> Who {
         let message = &self.messages[index];
         let email = &message.email;
-        let outgoing = email.is_outgoing();
-        let name = email.from.short().to_string();
-        let sender = &message.sender;
+        let sender = message.sender.as_ref();
         let mut badges: Vec<AnyElement> = Vec::new();
-        if let Some(sender) = sender {
-            if sender.blocked {
-                badges.push(
-                    ui::scaled_badge("Blocked", theme.secondary_text, theme.hover, scale)
-                        .into_any_element(),
-                );
-            } else if !sender.approved {
-                badges.push(
-                    ui::scaled_badge(
-                        "New sender",
-                        theme.new_sender,
-                        theme.new_sender_background,
-                        scale,
-                    )
-                    .into_any_element(),
-                );
-            }
-            if sender.news {
-                badges.push(
-                    ui::scaled_badge("News", theme.accent, theme.selected_row, scale)
-                        .into_any_element(),
-                );
-            }
+        let badge = |label: &'static str, color: Hsla, background: Hsla| {
+            ui::scaled_badge(label, color, background, 1.).into_any_element()
+        };
+        if sender.is_some_and(|sender| sender.news) {
+            badges.push(badge("News", theme.accent, theme.selected_row));
         }
         match email.mailbox {
-            Mailbox::Junk => badges.push(
-                ui::scaled_badge("Spam", theme.danger, theme.danger_background, scale)
-                    .into_any_element(),
-            ),
-            Mailbox::Trash => badges.push(
-                ui::scaled_badge("Trash", theme.secondary_text, theme.hover, scale)
-                    .into_any_element(),
-            ),
+            Mailbox::Junk => badges.push(badge("Spam", theme.danger, theme.danger_background)),
+            Mailbox::Trash => badges.push(badge("Trash", theme.secondary_text, theme.hover)),
             _ => {}
         }
-        let has_reply_to = reply_to_line(email).is_some();
-        let who = if outgoing {
-            format!("From you ({name})")
-        } else {
-            name
-        };
-
-        div()
-            .flex()
-            .flex_col()
-            .gap(z(2.))
-            // Who it's from on one line: the name, a faint dot, then the whole address, always
-            // (the first thing to check on spam: C, or ⌘C with nothing selected, copies it),
-            // then what they are; and in the corner, when it came.
-            .child(
-                div()
-                    .flex()
-                    .items_center()
-                    .gap(z(10.))
-                    .child(
-                        div()
-                            .flex_shrink(1.)
-                            .min_w_0()
-                            .flex()
-                            .items_center()
-                            .gap(z(7.))
-                            .child(
-                                div()
-                                    .flex_shrink(1.)
-                                    .min_w_0()
-                                    .text_size(z(17.))
-                                    .line_height(z(HEADER_LINE_HEIGHT))
-                                    .font_weight(gpui::FontWeight::SEMIBOLD)
-                                    .truncate()
-                                    .child(who),
-                            )
-                            .child(ui::name_dot(theme).text_size(z(15.)))
-                            .child(
-                                div()
-                                    .flex_shrink(1.)
-                                    .min_w_0()
-                                    .text_size(z(15.))
-                                    .line_height(z(HEADER_LINE_HEIGHT))
-                                    .text_color(theme.secondary_text)
-                                    .child(message.texts.address.clone()),
-                            ),
-                    )
-                    .children(badges)
-                    .child(div().flex_1().min_w(z(12.)))
-                    .child(self.render_date(index, scale, theme, cx)),
-            )
-            .when(has_reply_to, |this| {
-                this.child(
-                    div()
-                        .text_size(z(13.))
-                        .line_height(z(19.))
-                        .text_color(theme.danger)
-                        .child(message.texts.reply_to.clone()),
-                )
-            })
-            .into_any_element()
+        let in_band = sender.is_some_and(|sender| !sender.approved);
+        let warning = reply_to_line(email).filter(|_| !in_band).map(|line| {
+            ui::text_with_addresses(line, theme.danger, gpui::FontWeight::NORMAL).into_any_element()
+        });
+        Who {
+            side: if email.is_outgoing() {
+                Side::Mine
+            } else {
+                Side::Theirs
+            },
+            name: email.from.short().to_string().into(),
+            when: self.render_date(index, theme, cx),
+            badges,
+            warning,
+            current: index == self.current && !self.reply_focused,
+        }
     }
 
-    /// When it came, in the sheet's top right corner: "3 hours ago", or in full. A click
-    /// switches between the two (for every message); the mouse over it shows the other.
-    fn render_date(&self, index: usize, scale: f32, theme: &Theme, cx: &App) -> AnyElement {
-        let z = move |value: f32| px(value * scale);
+    /// When it came, in the margin under the name: "3 hours ago", or in full. A click switches
+    /// between the two (for every message); the mouse over it shows the other.
+    fn render_date(&self, index: usize, theme: &Theme, cx: &App) -> AnyElement {
         let email = &self.messages[index].email;
         let id = email.id;
         let received = email.received_at;
@@ -1116,12 +948,8 @@ impl EmailView {
         let hover = theme.text;
         div()
             .id(("date", id as u64))
-            .flex_none()
             .relative()
             .cursor_pointer()
-            .text_size(z(CORNER_SIZE))
-            .line_height(z(HEADER_LINE_HEIGHT))
-            .text_color(theme.secondary_text)
             .hover(move |style| style.text_color(hover))
             .on_click(|_: &ClickEvent, _, cx| toggle_full_dates(cx))
             .tooltip(move |_, cx| cx.new(|_| DateTooltip(received)).into())
@@ -1140,6 +968,181 @@ impl EmailView {
                 .size_full(),
             )
             .into_any_element()
+    }
+
+    /// Over a thread with a message from a sender who isn't approved (new, or blocked), under its
+    /// subject: who it is, their whole address (the first thing to check on spam: C, or ⌘C with
+    /// nothing selected, copies it), what of theirs doesn't load, a Reply-To that isn't them, and
+    /// Approve and Block (or Unblock). A button acts on their message (it becomes the current
+    /// one).
+    fn render_band(&self, theme: &Theme, cx: &mut Context<Self>) -> Option<AnyElement> {
+        let index = self.messages.iter().position(|message| {
+            !message.email.is_outgoing()
+                && message
+                    .sender
+                    .as_ref()
+                    .is_some_and(|sender| !sender.approved)
+        })?;
+        let message = &self.messages[index];
+        let email = &message.email;
+        let id = email.id;
+        let blocked = message.sender.as_ref().is_some_and(|sender| sender.blocked);
+        let count = email.remote_images;
+        let what = if count == 1 {
+            "1 remote image or other remote content".to_string()
+        } else {
+            format!("{count} remote images and other remote content")
+        };
+        let note = match (blocked, count) {
+            (false, 0) => {
+                "Nothing remote loads from their mail until you approve them.".to_string()
+            }
+            (false, _) => format!("Blocked {what} until you approve them."),
+            (true, 0) => "Nothing remote loads from their mail: they're blocked.".to_string(),
+            (true, _) => format!("Blocked {what}: they're blocked."),
+        };
+        let reply_to = reply_to_line(email).map(|line| {
+            div()
+                .text_size(px(13.))
+                .line_height(px(18.))
+                .child(ui::text_with_addresses(
+                    line,
+                    theme.danger,
+                    gpui::FontWeight::NORMAL,
+                ))
+        });
+        let button = |id: &'static str, label: &'static str, key, kind, action: Box<dyn Action>| {
+            ui::key_button(id, label, key, kind, theme)
+                .relative()
+                .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| {
+                    this.select(index, false, cx);
+                    window.dispatch_action(action.boxed_clone(), cx);
+                }))
+                // Where it is, for the e2e test to click: `approve button`, `block button`.
+                .child(
+                    canvas(
+                        move |bounds, _, _| log_position(format!("{id} button"), bounds.center()),
+                        |_, _, _, _| {},
+                    )
+                    .absolute()
+                    .top_0()
+                    .left_0()
+                    .size_full(),
+                )
+        };
+        let (what_they_are, color, background, symbol) = if blocked {
+            (
+                "Blocked",
+                theme.secondary_text,
+                theme.hover,
+                "icons/ban.svg",
+            )
+        } else {
+            (
+                "New sender",
+                theme.new_sender,
+                theme.new_sender_background,
+                "icons/user-round-search.svg",
+            )
+        };
+        Some(
+            div()
+                .id("sender-band")
+                .relative()
+                .mb(px(BAND_GAP))
+                .pl(px(18.))
+                .pr(px(16.))
+                .py(px(14.))
+                .rounded(px(12.))
+                .bg(background)
+                .flex()
+                .items_center()
+                .gap(px(14.))
+                .child(icon(symbol, 22., color))
+                .child(
+                    div()
+                        .flex_1()
+                        .min_w_0()
+                        .flex()
+                        .flex_col()
+                        .gap(px(2.))
+                        .child(
+                            div()
+                                .flex()
+                                .flex_wrap()
+                                .items_center()
+                                .gap_x(px(7.))
+                                .text_size(px(16.))
+                                .line_height(px(22.))
+                                .child(
+                                    div()
+                                        .flex_none()
+                                        .font_weight(gpui::FontWeight::SEMIBOLD)
+                                        .text_color(color)
+                                        .child(what_they_are),
+                                )
+                                .child(ui::name_dot(theme))
+                                .child(
+                                    div()
+                                        .min_w_0()
+                                        .text_size(px(15.))
+                                        .child(message.texts.address.clone()),
+                                ),
+                        )
+                        .child(
+                            div()
+                                .text_size(px(14.))
+                                .line_height(px(20.))
+                                .text_color(theme.secondary_text)
+                                .child(note),
+                        )
+                        .children(reply_to),
+                )
+                .child(
+                    div()
+                        .flex_none()
+                        .flex()
+                        .gap(px(8.))
+                        .child(button(
+                            "approve",
+                            "Approve",
+                            "Y",
+                            ButtonKind::Plain,
+                            Box::new(ApproveSender),
+                        ))
+                        .child(if blocked {
+                            button(
+                                "block",
+                                "Unblock",
+                                "B",
+                                ButtonKind::Plain,
+                                Box::new(ToggleBlock),
+                            )
+                        } else {
+                            button(
+                                "block",
+                                "Block",
+                                "B",
+                                ButtonKind::Danger,
+                                Box::new(ToggleBlock),
+                            )
+                        }),
+                )
+                // Where it is, for the e2e test.
+                .child(
+                    canvas(
+                        move |bounds, _, _| {
+                            log_position(format!("band of email {id}"), bounds.center())
+                        },
+                        |_, _, _, _| {},
+                    )
+                    .absolute()
+                    .top_0()
+                    .left_0()
+                    .size_full(),
+                )
+                .into_any_element(),
+        )
     }
 
     /// The current message being marked read, in its sheet's bottom left corner, under its text
@@ -1217,10 +1220,10 @@ impl EmailView {
         )
     }
 
-    /// A message's sheet: its header, text and attachments (and being marked read, the countdown in
-    /// its bottom left corner), `scale` times as big, all of it, and as high as `lift` (a message
-    /// on its own is 1). In a thread, a click anywhere on it (its text too) makes it the current
-    /// message.
+    /// A message's sheet: its text and attachments (and being marked read, the countdown in its
+    /// bottom left corner), `scale` times as big, all of it, and as high as `lift` (a message on
+    /// its own is 1), as wide as what it's in. In a thread, a click anywhere on it (its text too)
+    /// makes it the current message.
     fn render_sheet(
         &self,
         index: usize,
@@ -1231,15 +1234,13 @@ impl EmailView {
         let SheetStyle {
             scale,
             lift,
-            width,
             watch,
             folding,
+            ..
         } = sheet;
         let z = move |value: f32| px(value * scale);
         let message = &self.messages[index];
         let id = message.email.id;
-        let header = self.render_header(index, scale, theme, cx);
-        let remote = render_remote_notice(message, scale, theme);
         let body = render_body(message, scale);
         let attachments = self.render_attachments(index, scale, theme, cx);
         let countdown = self.render_countdown(index, scale, watch, theme, cx);
@@ -1249,13 +1250,11 @@ impl EmailView {
             .landing
             .as_ref()
             .is_some_and(|landing| landing.get() == Some(id));
-        // Smaller, it stays in the middle of the column.
         div()
             .id(("sheet", id as u64))
             .relative()
             .when(landing, |this| this.opacity(0.))
-            .ml(px(width * (1. - scale) / 2.))
-            .w(px(width * scale))
+            .w_full()
             .px(z(SHEET_PADDING))
             .pt(z(SHEET_PADDING_TOP))
             .pb(z(SHEET_PADDING))
@@ -1284,9 +1283,6 @@ impl EmailView {
                 .left_0()
                 .size_full(),
             )
-            .child(header)
-            .child(div().my(z(20.)).h(px(1.)).bg(theme.separator))
-            .children(remote)
             .child(body)
             .children(attachments)
             .children(countdown)
@@ -1295,8 +1291,8 @@ impl EmailView {
     }
 
     /// A message in the column: the room above it (the first: the subject, the thread's
-    /// heading; the others: the gap after the sheet before), and its sheet, as high as `lift`
-    /// (and as big).
+    /// heading, and the band about a sender who isn't approved; the others: the gap after the
+    /// sheet before), and its sheet, as high as `lift` (and as big), with who wrote it beside it.
     fn render_message(
         &self,
         index: usize,
@@ -1304,9 +1300,20 @@ impl EmailView {
         theme: &Theme,
         cx: &mut Context<Self>,
     ) -> AnyElement {
-        let width = style.width;
+        let layout = style.layout;
+        let width = layout.sheet_width;
         let first = index == 0;
         let sheet = self.render_sheet(index, style, theme, cx);
+        let band = if first {
+            self.render_band(theme, cx)
+        } else {
+            None
+        };
+        // Smaller, it stays in the middle of the column.
+        let scale = style.scale;
+        let who = self.who(index, theme, cx);
+        let sheet = margin::beside(sheet, width * scale, who, layout, MARGIN_TOP * scale, theme)
+            .ml(px(width * (1. - scale) / 2.));
         let heading = first.then(|| {
             div()
                 .pt(px(TOP))
@@ -1328,14 +1335,22 @@ impl EmailView {
                     .w(px(width))
                     .when(!first, |this| this.pt(px(GAP)))
                     .children(heading)
+                    .children(band)
                     .child(sheet),
             )
             .into_any_element()
     }
 
-    /// The reply being written, at the bottom of the thread, on a sheet under the others (what
-    /// it is in its corner, where a message's date is).
-    fn render_reply(&self, reply: &Entity<ComposeView>, layout: Layout) -> AnyElement {
+    /// The reply being written, at the bottom of the thread, on a sheet under the others, with me
+    /// beside it on the right (what it is under my name, where a message's date is).
+    fn render_reply(
+        &self,
+        reply: &Entity<ComposeView>,
+        layout: Layout,
+        theme: &Theme,
+        cx: &App,
+    ) -> AnyElement {
+        let who = compose::me(reply.read(cx).heading(), cx);
         div()
             .flex_none()
             .w_full()
@@ -1345,7 +1360,14 @@ impl EmailView {
                 div()
                     .w(px(layout.sheet_width))
                     .pt(px(GAP))
-                    .child(reply.clone()),
+                    .child(margin::beside(
+                        reply.clone().into_any_element(),
+                        layout.sheet_width,
+                        who,
+                        layout,
+                        compose::MARGIN_TOP,
+                        theme,
+                    )),
             )
             .into_any_element()
     }
@@ -1468,50 +1490,6 @@ impl EmailView {
     }
 }
 
-/// Remote images and assets stay blocked for a sender who isn't approved.
-fn render_remote_notice(message: &Message, scale: f32, theme: &Theme) -> Option<AnyElement> {
-    let z = move |value: f32| px(value * scale);
-    let sender = message.sender.as_ref()?;
-    if sender.approved || message.email.remote_images == 0 {
-        return None;
-    }
-    let count = message.email.remote_images;
-    let what = if count == 1 {
-        "1 remote image or other remote content".to_string()
-    } else {
-        format!("{count} remote images and other remote content")
-    };
-    Some(
-        div()
-            .mb(z(18.))
-            .px(z(14.))
-            .py(z(9.))
-            .rounded(z(10.))
-            .bg(theme.new_sender_background)
-            .flex()
-            .items_center()
-            .gap(z(10.))
-            .text_size(z(13.))
-            .text_color(theme.text)
-            .child(icon("icons/image-off.svg", 16. * scale, theme.new_sender))
-            .child(div().flex_1().min_w_0().child(if sender.blocked {
-                format!("Blocked {what}: this sender is blocked.")
-            } else {
-                format!("Blocked {what}: this sender isn't approved yet.")
-            }))
-            .child(
-                div()
-                    .flex_none()
-                    .flex()
-                    .items_center()
-                    .gap(z(6.))
-                    .child(ui::scaled_key_hint("Y", theme, scale))
-                    .child(div().text_color(theme.secondary_text).child("approves")),
-            )
-            .into_any_element(),
-    )
-}
-
 fn render_body(message: &Message, scale: f32) -> AnyElement {
     let z = move |value: f32| px(value * scale);
     let id = message.email.id;
@@ -1598,14 +1576,6 @@ impl Render for EmailView {
             .reply
             .as_ref()
             .is_some_and(|reply| reply.read(cx).has_focus(window, cx));
-        // The buttons beside the sheet are for what has the keyboard: the reply being written,
-        // or the current message.
-        let actions = match &self.reply {
-            Some(reply) if self.reply_focused => {
-                compose::side_buttons(reply.read(cx).language(), layout.labels, &theme)
-            }
-            _ => self.render_actions(layout.labels, cx),
-        };
         // In a thread, the current message is lifted; none while the reply has the keyboard.
         let now = Instant::now();
         let lifted = (self.items() > 1 && !self.reply_focused).then(|| self.id());
@@ -1641,7 +1611,7 @@ impl Render for EmailView {
                 let style = SheetStyle {
                     scale: scale_for(lift),
                     lift,
-                    width: layout.sheet_width,
+                    layout,
                     watch,
                     folding,
                 };
@@ -1651,9 +1621,7 @@ impl Render for EmailView {
         let reply = self
             .reply
             .as_ref()
-            .map(|reply| self.render_reply(reply, layout));
-        // The buttons start level with the top of the (first) sheet, under a subject on one line.
-        let sheet_top = TOP + HEADING_LINE_HEIGHT + HEADING_GAP;
+            .map(|reply| self.render_reply(reply, layout, &theme, cx));
         div()
             .id("email-view")
             .key_context("EmailView")
@@ -1694,19 +1662,17 @@ impl Render for EmailView {
                     .children(reply)
                     .child(div().flex_none().h(px(120.))),
             )
-            // The buttons, beside the sheet on its right, stay where they are as it scrolls.
-            .child(beside_column(layout, sheet_top, actions))
     }
 }
 
 /// How a message's sheet is drawn: `scale` times as big as a message on its own, as high as
-/// `lift`, in a column `width` wide; `watch`, whether its bottom being on the page counts;
+/// `lift`, in a column as `layout` has it; `watch`, whether its bottom being on the page counts;
 /// and how far its corner is folded down (`None`: sent, it has none).
 #[derive(Clone, Copy)]
 struct SheetStyle {
     scale: f32,
     lift: f32,
-    width: f32,
+    layout: Layout,
     watch: bool,
     folding: Option<Folding>,
 }

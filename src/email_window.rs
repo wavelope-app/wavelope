@@ -62,7 +62,7 @@ pub struct EmailWindow {
 
 impl EmailWindow {
     fn new(id: i64, window: &mut Window, cx: &mut Context<Self>) -> Self {
-        let view = EmailView::open(id, true, cx);
+        let view = EmailView::open(id, cx);
         let subject = view
             .as_ref()
             .map(|view| view.read(cx).email().subject.clone())

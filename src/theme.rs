@@ -85,9 +85,11 @@ pub struct Theme {
     pub accent_text: Hsla,
     pub selection: Hsla,
     pub misspelling: Hsla,
-    /// A sender who isn't approved yet: their badge and section.
+    /// A sender who isn't approved yet: their badge and section, the band over their mail.
     pub new_sender: Hsla,
     pub new_sender_background: Hsla,
+    /// The circle a picture of who wrote a message is a placeholder on (`margin.rs`).
+    pub picture: Hsla,
     /// An unread message's folded corner (`fold.rs`): its lining, light at the fold and deep at
     /// the corner's tip, and the shadow the corner casts on the sheet (and how dark it gets
     /// standing up, as it turns over).
@@ -151,6 +153,7 @@ impl Theme {
             misspelling: oklch(0.641, 0.229, 23.).into(),
             new_sender: oklch(0.560, 0.130, 65.).into(),
             new_sender_background: oklch(0.950, 0.050, 85.).into(),
+            picture: oklch(0.925, 0.010, 245.).into(),
             fold_lining_light: oklch(0.780, 0.100, 240.).into(),
             fold_lining: oklch(0.580, 0.160, 250.).into(),
             fold_shadow: oklch(0.300, 0.050, 255.).hsla().alpha(0.30),
@@ -199,6 +202,7 @@ impl Theme {
             misspelling: oklch(0.716, 0.210, 21.).into(),
             new_sender: oklch(0.800, 0.125, 80.).into(),
             new_sender_background: oklch(0.310, 0.050, 75.).into(),
+            picture: oklch(0.320, 0.007, 70.).into(),
             fold_lining_light: oklch(0.800, 0.090, 235.).into(),
             fold_lining: oklch(0.620, 0.130, 245.).into(),
             fold_shadow: oklch(0., 0., 0.).hsla().alpha(0.50),
@@ -465,6 +469,8 @@ icons!(
     "sun",
     "trash-2",
     "undo-2",
+    "user-round",
+    "user-round-search",
     "x",
     "zap",
 );

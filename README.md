@@ -8,8 +8,9 @@ on a local SQLite database first; syncing with the server runs in the background
 
 What it's for:
 
-- **Spam review that shows who it is.** The sender's whole address is always visible, `c` copies
-  it, and a Reply-To that differs from the sender is shown in red.
+- **Spam review that shows who it is.** A new (or blocked) sender's whole address is in a band over
+  their message, under its subject, with Approve and Block; `c` copies any sender's, and a Reply-To
+  that differs from the sender is shown in red (in the band, or beside the sheet).
 - **No screener.** Mail from senders you haven't approved lands in the inbox anyway, marked "New
   sender", at the bottom of what's new (under the approved senders' unread mail, however new), where
   it stays once it's read, until the sender is approved (or it's moved), and never loads remote
@@ -28,6 +29,11 @@ What it's for:
   after the bottom of its sheet is on the page. In its bottom left corner, where the eye is at the
   end of the text, a green ring fills up, "Marking as read"; then it's gone, and the folded corner
   unfolds. Going on sooner, or never getting to the end of a long one, leaves it unread.
+- **A conversation.** Who wrote a message is beside its sheet, as in Messages: their picture (a
+  silhouette for now), name and when, in the margin on the left of theirs; mine on the right of
+  mine, and of what I'm writing. No address there, and no buttons beside a message: the keys do
+  it all (`⌘/` lists them). In a narrow window (a message's own) the margins have only the
+  picture, and the name and when are on a line above the sheet, on its side.
 - **Threads.** A reply goes into the thread of the message it answers. A message in a thread shows
   with the others, oldest first, every one in full on a sheet of its own, one under the other, close
   together. The thread's subject (its first message's) is a heading in the middle of the page above
@@ -48,9 +54,10 @@ What it's for:
   as in Self: again, the one before; Tab and ⇧Tab in its menu, the next and the one before;
   1–9 picks a suggestion, `L` learns the word, `I` ignores it, each going on to the next.
 - **Writing in place.** A new message (`n`, `⌘N` anywhere), a forward or a draft is a page of its
-  own, a sheet like a message's with its buttons beside it, and what it is in its top right corner.
-  A reply is written on a sheet at the bottom of the thread it answers (in a message's own window
-  too). Escape or `⌘W` closes it and keeps the draft; a reply only opened, with nothing written,
+  own, a sheet like a message's with me beside it on the right, what it is under my name. A reply
+  is written on a sheet at the bottom of the thread it answers (in a message's own window too).
+  Along the bottom of the sheet, its buttons, led by their keys: the language, Close, Discard, and
+  Send on the right. Escape or `⌘W` closes it and keeps the draft; a reply only opened, with nothing written,
   isn't kept. Sent, a new message goes on to Sent, where it's selected (powering through, back to
   the message); a reply stays in its thread, the current message.
 - **Messages in windows of their own**, from anywhere: `o`, or ⌘-click a row.
@@ -67,20 +74,22 @@ What it's for:
   mail in the inbox and News, and whatever they send later, goes to Blocked, in the ⋮ menu
   (`8`), where none of it loads remote content. A blocked sender isn't approved or in the news
   any more. In Blocked, `b` unblocks them (their mail back in the inbox, a new sender's again),
-  and `y` lets them in, approved. `⌘Z` undoes it.
+  and `y` lets them in, approved: the band over their message says Blocked, with those two.
+  `⌘Z` undoes it.
 - **Mail that goes somewhere shows it.** Archiving (or spam, trash, news) folds the message
   into an envelope that flies into its tab, and the tab gulps it down. Spam turns it red on
   the way. Undo plays it backwards: the tab spits the envelope out and it unfolds where the
   message shows again. A message sent folds up the same way, from where it was written, and
   the Sent tab swallows it.
-- **Selectable text.** A message's subject, addresses and body select with the mouse (drag,
+- **Selectable text.** A message's subject, the band's address and the body select with the mouse (drag,
   double-click a word, triple-click a paragraph); `⌘C` copies the selection.
 - **Names and addresses.** A name and its address on one line have a faint dot between them,
-  `Jana Nováková · jana@example.sk`, with no angle brackets: a message's sender, a sent message's
-  row in a list, the To and Cc fields (which take either; a message's header has the usual
+  `Jana Nováková · jana@example.sk`, with no angle brackets: a sent message's row in a list, the
+  To and Cc fields (which take either; a message's header has the usual
   `Jana Nováková <jana@example.sk>`, and so does the database). An address is always in a
-  monospaced font (the system's SF Mono): in a list, a message's header and text, the fields
-  where one's typed (from its first letter, where an address goes), a toast, a question.
+  monospaced font (the system's SF Mono): in a list, the band over a new sender's message, a
+  message's text, the fields where one's typed (from its first letter, where an address goes), a
+  toast, a question.
 - **Mailboxes by date.** The archive, Sent, News, Spam, Drafts, Trash and Blocked load as you
   scroll, under big headings by date (Today, Yesterday, This week, Last week, Earlier this month,
   then the months), a little gray, as every section's heading is (the inbox's, the settings'). `h`
@@ -100,7 +109,7 @@ What it's for:
 - **Light and dark.** System, Light or Dark, in the ⋮ menu. The dark is "Warm graphite" from
   `references/dark.html`: a neutral grey with a trace of warmth, the sheets a step lighter than the
   page, and the blue left to the frame.
-- **When, in words.** In a message's sheet, its top right corner: "3 hours ago". A click shows the
+- **When, in words.** Beside a message's sheet, under who wrote it: "3 hours ago". A click shows the
   date in full instead, for every message, until clicked again.
 
 ## Status
@@ -206,13 +215,14 @@ apart from the field's own `⌘A`, `⌘C` and `⌘Z` (select all, copy, undo typ
 | `root/more_menu.rs` | the ⋮ menu and its keys |
 | `tab_pill.rs` | the open tab's pill sliding over to the next one |
 | `mail_list.rs` | the list of messages, with the inbox's sections and the archive's dates, paged |
-| `email_view.rs` | a message on its sheet: when it came in its corner (and marking it read), sender card, body, blocked remote content, attachments, the buttons beside it; its thread, every message in full, the current one lifted |
+| `email_view.rs` | a message on its sheet: body, attachments, marking it read in its corner; the band over a new or blocked sender's (their address, what doesn't load, Approve and Block); its thread, every message in full, the current one lifted |
+| `margin.rs` | who wrote a message, beside its sheet: their picture, name and when, theirs on the left, mine on the right |
 | `lift.rs` | a sheet rising and settling back: a list's selected message, a thread's current one |
 | `fold.rs` | an unread message's folded corner, in a list and open, turning over as it's read or unread (shared by every view: `Folds`) |
-| `layout.rs` | the column lists and messages share, the buttons beside it, and positions logged for the e2e test |
+| `layout.rs` | the column lists and messages share, the margins beside it, and positions logged for the e2e test |
 | `flight.rs` | the envelope flying to a tab, and the tab gulping it (and backwards, for undo) |
 | `email_window.rs` | a message in a window of its own |
-| `compose.rs` | writing a message, on a page of its own or at the bottom of a thread: drafts, language (and the keyboard), signature, sending, its buttons |
+| `compose.rs` | writing a message, on a page of its own or at the bottom of a thread: drafts, language (and the keyboard), signature, sending, its buttons along the bottom of its sheet |
 | `settings_page.rs` | identity, signatures, language rules |
 | `help.rs` | the keyboard shortcuts panel |
 | `keys.rs` | the mail actions and their key bindings (`on_mail_actions` hooks them up in a window) |
@@ -248,10 +258,10 @@ script/vm/e2e     # the app end to end, with a screen recording, in a macOS VM (
 `script/e2e/run` launches `Waterway.app` on a throwaway database with the sample mail and drives it
 with real keyboard and mouse events: it moves through the inbox (from section to section, to the
 last and the first, the new senders' at the bottom of what's new), copies a new sender's address,
-sees a message marked read after 3 seconds (counting down in its sheet's bottom left corner, its
-folded corner unfolding), finds its date in its sheet's top right corner and switches it between
-"ago" and in full, selects a word of a message by double-clicking it and copies it, approves the
-sender and undoes it, moves the message to spam (the envelope flying to the Spam tab), goes from tab
+sees the band over their message, sees it marked read after 3 seconds (counting down in its sheet's
+bottom left corner, its folded corner unfolding), finds its date in the margin on the left of its
+sheet and switches it between "ago" and in full, selects a word of a message by double-clicking it
+and copies it, approves the sender and undoes it (by key, and by the band's button), moves the message to spam (the envelope flying to the Spam tab), goes from tab
 to tab with Tab (Blocked too), powers through the new mail from the button beside the "New" heading
 (a message in its thread, moving through it with j, k, g and G, marking read, archiving, undoing
 with the envelope flying back, going on to the next thread and back), downloads and opens an
