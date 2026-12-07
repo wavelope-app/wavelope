@@ -146,7 +146,7 @@ phases.
   keeping the room it took below it (`EmailView::room_below`) so the page doesn't move. With
   Reduce Motion on, nothing flies or folds.
 - Writing happens in the main window: a new message, a forward or a draft on a page of its own
-  (`Page::Compose`, which goes back to the page before), a reply at the bottom of the thread it
+  (`Page::Compose`, which goes back to the page before, sent too), a reply at the bottom of the thread it
   answers (`EmailView::reply`; a draft of one too), in a message's own window as well. Its
   buttons are along the bottom of its sheet (`ComposeView::render_buttons`). A `ComposeView` keeps
   its draft however it goes (`on_release`), and not before something's written in it. The ⌘

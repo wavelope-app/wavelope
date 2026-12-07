@@ -58,9 +58,9 @@ What it's for:
   written on a sheet at the bottom of the thread it answers (in a message's own window too), the
   message it answers staying lifted meanwhile. Along the bottom of the sheet, its buttons, led by
   their keys: the language, Close, Discard, and Send on the right. Escape or `⌘W` closes it and
-  keeps the draft; a reply only opened, with nothing written, isn't kept. Sent, a new message goes
-  on to Sent, where it's selected (powering through, back to the message); a reply stays in its
-  thread, the current message.
+  keeps the draft; a reply only opened, with nothing written, isn't kept. Sent, a new message's
+  envelope flies to the Sent tab, and the page goes back to where it was written from, as closing
+  it does; a reply stays in its thread, the current message.
 - **Messages in windows of their own**, from anywhere: `o`, or ⌘-click a row.
 - **Attachments on demand.** Their names and sizes are always shown; they download when opened.
 - **Search** ranks with SQLite FTS5's BM25 (subject weighing most), ignoring diacritics. The ×
@@ -279,19 +279,20 @@ it stays under "New"), blocks a new sender (the envelope flying to the ⋮ menu,
 `8`), undoes it and blocks them again, shows tabs with the number row on the Slovak keyboard, opens
 the reply in Sent and moves through its thread with k, the mouse moving over a message and a click,
 writes a new message on a page of its own (a misspelled last word in the subject underlined on
-leaving it with Tab) and closes it as a draft, discards another (started with `n`, to the Trash),
-opens a news message in its own window, starts a reply there and closes it (no draft kept), and
-archives it, searches (`/`, diacritics, BM25 order, `⌘A` in the field selecting rather than
-archiving, the × emptying it), deletes a message and puts it back from the Trash (through the ⋮
-menu, by keyboard), moves a sender's mail to News with ⇧N (Escape at the question first, then
-Return) and undoes it, jumps through the archive's dates, opens its thread of long messages and
-moves through it with k and j (a short one a little above the middle of the page, the long ones at
-its top; the long unread answer marked read only once G has gone to its end; ⌃U and ⌃D gliding half
-a page up and back down; in the archive's list, m folding its corner back down and up again),
-scrolls the archive until it loads the next page and goes to its very end with G, moves through the
-⋮ menu by keyboard, switches to dark mode and back, opens the settings and the shortcuts, and quits
-and relaunches. Each step is checked against the app's log (`WATERWAY_DEBUG`) and the database.
-Screenshots, the log and a recording go to `target/e2e/<timestamp>/`.
+leaving it with Tab) and closes it as a draft, goes on with it from Drafts and sends it (back to
+Drafts after, not to Sent), discards another (started with `n`, to the Trash), opens a news message
+in its own window, starts a reply there and closes it (no draft kept), and archives it, searches
+(`/`, diacritics, BM25 order, `⌘A` in the field selecting rather than archiving, the × emptying it),
+deletes a message and puts it back from the Trash (through the ⋮ menu, by keyboard), moves a
+sender's mail to News with ⇧N (Escape at the question first, then Return) and undoes it, jumps
+through the archive's dates, opens its thread of long messages and moves through it with k and j (a
+short one a little above the middle of the page, the long ones at its top; the long unread answer
+marked read only once G has gone to its end; ⌃U and ⌃D gliding half a page up and back down; in the
+archive's list, m folding its corner back down and up again), scrolls the archive until it loads the
+next page and goes to its very end with G, moves through the ⋮ menu by keyboard, switches to dark
+mode and back, opens the settings and the shortcuts, and quits and relaunches. Each step is checked
+against the app's log (`WATERWAY_DEBUG`) and the database. Screenshots, the log and a recording go
+to `target/e2e/<timestamp>/`.
 
 ## Testing in a macOS VM
 

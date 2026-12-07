@@ -666,7 +666,7 @@ check "with the keyboard it had: U.S." wait_for 3 keyboard_is en
 check "keeping the draft, in Slovak" \
   equals "$(sql "select language, body from emails where mailbox = 'drafts' and subject = 'Silvester na chatee'")" "sk_SK|Beriem aj sánky."
 
-step "A new message sent goes to Sent, where it's selected"
+step "A new message sent goes back to where it was written from (Drafts here), not to Sent"
 silvester=$(sql "select id from emails where mailbox = 'drafts' and subject = 'Silvester na chatee'")
 log_mark
 key $KEY_6
@@ -676,11 +676,15 @@ key $KEY_RETURN
 check "Return goes on with it" wait_for 3 log_since "opened compose (Draft($silvester))"
 check "on its page" wait_for 3 log_since "showed compose"
 sleep 0.5
+drafts=$(sql "select count(*) from emails where mailbox = 'drafts'")
 key $KEY_RETURN cmd
 check "⌘Return sends it" wait_for 3 log_since "sent email $silvester"
 check "its sheet flies to the Sent tab" wait_for 3 log_since "flew email $silvester to sent"
-check "and Sent shows" wait_for 3 log_since "showed tab sent"
-check "with it selected" wait_for 3 selected_is "$silvester"
+check "it's in Sent" equals "$(mailbox_of "$silvester")" sent
+check "and the page is the one it was written from: the drafts' list" \
+  wait_for 3 log_since "showed list"
+check "not Sent" bash -c "! (tail -n +$log_start '$log' | grep -q 'showed tab sent')"
+check "which doesn't list it any more" wait_for 3 log_since "loaded $((drafts - 1)) emails in drafts"
 check "the keyboard back to U.S." wait_for 3 keyboard_is en
 sleep 0.6
 shot 08e-new-message-sent
@@ -698,7 +702,7 @@ check "it's saved as a draft" wait_for 4 log_since "saved draft"
 discarded=$(sql "select id from emails where subject = 'Not this one'")
 key $KEY_BACKSPACE cmd shift
 check "⇧⌘⌫ discards it" wait_for 3 log_since "discarded draft $discarded"
-check "back to the inbox" wait_for 3 log_since "showed list"
+check "back to the list" wait_for 3 log_since "showed list"
 check "the draft is in the Trash" equals "$(mailbox_of "$discarded")" trash
 
 step "News: open a message in its own window, and archive it there"

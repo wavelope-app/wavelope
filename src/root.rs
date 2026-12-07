@@ -696,8 +696,9 @@ impl Root {
             &view,
             window,
             |this, _, event: &ComposeEvent, window, cx| match event {
-                ComposeEvent::Sent { id } => this.sent_from_page(*id, window, cx),
-                ComposeEvent::Closed | ComposeEvent::Discarded => {
+                // Sent too (its envelope on its way to the Sent tab), it's back to where it was
+                // written from.
+                ComposeEvent::Sent { .. } | ComposeEvent::Closed | ComposeEvent::Discarded => {
                     this.close_compose_page(window, cx)
                 }
             },
@@ -713,16 +714,7 @@ impl Root {
 
     /// Sent from its page: on to Sent, where it's first, and selected. Powering through, back
     /// to the message instead, to go on.
-    fn sent_from_page(&mut self, id: i64, window: &mut Window, cx: &mut Context<Self>) {
-        if self.power.is_some() {
-            return self.close_compose_page(window, cx);
-        }
-        self.page = Page::List;
-        self.set_tab(Mailbox::Sent, window, cx);
-        self.list.update(cx, |list, cx| list.select(id, cx));
-    }
-
-    /// Closed or discarded (or sent while powering through): back to the page there was before.
+    /// Sent, closed or discarded: back to the page there was before.
     fn close_compose_page(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let Page::Compose { back, .. } = std::mem::replace(&mut self.page, Page::List) else {
             return;
