@@ -236,7 +236,8 @@ pub struct EmailView {
     reading: Option<Reading>,
     /// A reply being written, at the bottom of the thread.
     reply: Option<Entity<ComposeView>>,
-    /// The reply has the keyboard (as of the last frame): no message is lifted then.
+    /// The reply has the keyboard (as of the last frame): the current message, the one answered,
+    /// stays lifted, and the mouse over the thread doesn't change it.
     reply_focused: bool,
     /// In a thread, the current message is lifted (`SMALLER` says how the others look).
     lifts: Lifts,
@@ -934,7 +935,7 @@ impl EmailView {
             when: self.render_date(index, theme, cx),
             badges,
             warning,
-            current: index == self.current && !self.reply_focused,
+            current: index == self.current,
         }
     }
 
@@ -1576,9 +1577,11 @@ impl Render for EmailView {
             .reply
             .as_ref()
             .is_some_and(|reply| reply.read(cx).has_focus(window, cx));
-        // In a thread, the current message is lifted; none while the reply has the keyboard.
+        // In a thread, the current message is lifted, while a reply's written too: it stays the
+        // one answered. (On its own it's as big, but kept lifted, so a reply opening under it
+        // doesn't shrink it to lift it again.)
         let now = Instant::now();
-        let lifted = (self.items() > 1 && !self.reply_focused).then(|| self.id());
+        let lifted = Some(self.id());
         if self.lifts.update(lifted, now, cx.reduce_motion()) {
             window.request_animation_frame();
         }

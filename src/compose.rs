@@ -470,7 +470,8 @@ impl ComposeView {
         }
     }
 
-    /// Whether the keyboard is in it (no message in the thread is lifted then).
+    /// Whether the keyboard is in it (the mouse over the thread doesn't change its current
+    /// message then).
     pub fn has_focus(&self, window: &Window, cx: &App) -> bool {
         self.focus_handle.contains_focused(window, cx)
     }

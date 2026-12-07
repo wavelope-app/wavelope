@@ -55,10 +55,10 @@ What it's for:
   1–9 picks a suggestion, `L` learns the word, `I` ignores it, each going on to the next.
 - **Writing in place.** A new message (`n`, `⌘N` anywhere), a forward or a draft is a page of its
   own, a sheet like a message's with me beside it on the right, what it is under my name. A reply
-  is written on a sheet at the bottom of the thread it answers (in a message's own window too).
-  Along the bottom of the sheet, its buttons, led by their keys: the language, Close, Discard, and
-  Send on the right. Escape or `⌘W` closes it and keeps the draft; a reply only opened, with nothing written,
-  isn't kept. Sent, a new message goes on to Sent, where it's selected (powering through, back to
+  is written on a sheet at the bottom of the thread it answers (in a message's own window too),
+  the message it answers staying lifted meanwhile. Along the bottom of the sheet, its buttons, led
+  by their keys: the language, Close, Discard, and Send on the right. Escape or `⌘W` closes it and
+  keeps the draft; a reply only opened, with nothing written, isn't kept. Sent, a new message goes on to Sent, where it's selected (powering through, back to
   the message); a reply stays in its thread, the current message.
 - **Messages in windows of their own**, from anywhere: `o`, or ⌘-click a row.
 - **Attachments on demand.** Their names and sizes are always shown; they download when opened.
