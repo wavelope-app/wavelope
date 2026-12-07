@@ -14,6 +14,11 @@
   its layers (gpui's blur is a sigma: twice that here). Albert Sans from Google Fonts, the
   addresses in SF Mono. In every variant "Marking as read" counts down in the sheet's bottom
   left corner (the phase's second bullet). The messages are the sample mail's (sample.rs).
+
+  The operator picked "In the margin" with the silhouette, and asked for more: no address, no
+  buttons beside the sheet, their messages on the left and mine on the right as in Messages, and
+  a new sender's band under the subject with their address, Approve and Block. That's
+  "Conversation", the first variant; the first five ideas are under it.
 -->
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -68,6 +73,7 @@
     text-align: left; font: inherit; color: inherit; background: var(--card);
     border: 1px solid var(--line); border-radius: 12px; padding: 11px 13px; cursor: pointer;
   }
+  .nav-label { margin: 10px 2px 0; font-size: 11.5px; font-weight: 600; letter-spacing: 0.04em; text-transform: uppercase; color: var(--muted); }
   .variant.on { border-color: var(--pick); box-shadow: 0 0 0 2px color-mix(in oklab, var(--pick) 35%, transparent); }
   .variant h3 { margin: 0 0 4px; font-size: 14px; display: flex; align-items: baseline; gap: 8px; }
   .variant h3 small { font-weight: 500; color: var(--muted); font-size: 11.5px; }
@@ -219,6 +225,49 @@
   .v-columns .who .date { margin-top: 6px; }
   .v-columns .who .badges { margin-top: 8px; }
 
+  /* Conversation (the pick): who wrote it in the margin on their side, theirs left, mine right */
+  .v-conversation .gutter.theirs { right: calc(100% + 20px); }
+  .v-conversation .gutter.mine { left: calc(100% + 20px); }
+  .v-conversation .who { padding-top: 30px; }
+  .v-conversation .gutter.theirs .who { align-items: flex-end; text-align: right; }
+  .v-conversation .gutter.mine .who { align-items: flex-start; text-align: left; }
+  .v-conversation .who .avatar { margin-bottom: 10px; }
+  .v-conversation .who .date { margin-top: 2px; }
+  .v-conversation.compact .gutter.theirs { right: calc(100% + 14px); }
+  .v-conversation.compact .gutter.mine { left: calc(100% + 14px); }
+  .v-conversation.compact .who { padding-top: 0; }
+  .tag.right { justify-content: flex-end; }
+  .tag .date { white-space: nowrap; }
+
+  /* A new sender: a band under the subject, before the first sheet */
+  .screen {
+    display: flex; align-items: center; gap: 14px; margin-bottom: 24px; padding: 14px 16px 14px 18px;
+    border-radius: 12px; background: var(--new-sender-bg); color: var(--text);
+  }
+  .screen > svg { flex: none; width: 22px; height: 22px; color: var(--new-sender); }
+  .screen-text { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+  .screen-who { display: flex; align-items: baseline; flex-wrap: wrap; gap: 0 7px; font-size: 16px; line-height: 22px; }
+  .screen-who b { font-weight: 600; color: var(--new-sender); }
+  .screen-who .addr { font-size: 15px; color: var(--text); }
+  .screen-note { font-size: 14px; line-height: 20px; color: var(--secondary); }
+  .screen-buttons { flex: none; display: flex; gap: 8px; }
+  .pill {
+    display: inline-flex; align-items: center; gap: 8px; height: 34px; padding: 0 12px 0 6px; border-radius: 9px;
+    border: 1px solid var(--border); background: var(--sheet); font-size: 15px; font-weight: 500; color: var(--text); white-space: nowrap;
+  }
+  .pill.danger { color: var(--danger); }
+  .pill.primary { background: var(--accent); border-color: var(--accent); color: var(--accent-text); }
+  .pill.primary kbd.kb { background: transparent; border-color: color-mix(in oklab, var(--accent-text) 45%, transparent); color: var(--accent-text); }
+
+  /* A reply being written, at the bottom of the thread: its buttons along the bottom of its sheet */
+  .compose .field { display: flex; align-items: center; min-height: 44px; border-bottom: 1px solid var(--separator); font-size: 17px; }
+  .compose .flabel { flex: none; width: 77px; color: var(--secondary); font-size: 15px; }
+  .compose .field .addr { font-size: 16px; color: var(--text); }
+  .compose .body { margin-top: 24px; }
+  .caret { display: inline-block; width: 2px; height: 22px; margin-left: 1px; vertical-align: -4px; background: var(--accent); animation: blink 1s steps(1) infinite; }
+  @keyframes blink { 50% { opacity: 0; } }
+  .compose-bar { display: flex; align-items: center; gap: 8px; margin-top: 32px; }
+
   /* The buttons beside the sheet */
   .beside { position: absolute; display: flex; flex-direction: column; gap: 14px; }
   .group { display: flex; flex-direction: column; gap: 2px; }
@@ -237,14 +286,16 @@
   <span class="control"><span class="segmented" id="theme"><button data-v="light" class="on">Light</button><button data-v="dark">Dark</button></span></span>
   <span class="control">Window <span class="segmented" id="width"><button data-v="1280" class="on">Main, 1280</button><button data-v="1000">Own window, 1000</button></span></span>
   <span class="control">Thread <span class="segmented" id="thread"><button data-v="contract" class="on">The contract</button><button data-v="roadmap">The roadmap (long)</button><button data-v="lukas">A new sender</button></span></span>
-  <span class="control">Picture <span class="segmented" id="avatar"><button data-v="tint" class="on">Initials, tinted</button><button data-v="grey">Initials, grey</button><button data-v="person">Silhouette</button></span></span>
+  <span class="control">Picture <span class="segmented" id="avatar"><button data-v="tint">Initials, tinted</button><button data-v="grey">Initials, grey</button><button data-v="person" class="on">Silhouette</button></span></span>
   <span class="control">Scrolling <span class="segmented" id="sticky"><button data-v="no" class="on">In place</button><button data-v="yes">Stays in view</button></span></span>
+  <span class="control">Sheets <span class="segmented" id="lean"><button data-v="no" class="on">In the middle</button><button data-v="yes">To their side</button></span></span>
+  <span class="control">Replying <span class="segmented" id="reply"><button data-v="no" class="on">No</button><button data-v="yes">Yes</button></span></span>
   <span class="control">Size <span class="segmented" id="size"><button data-v="fit" class="on">Fit</button><button data-v="actual">Actual</button></span></span>
   <button class="button" id="unread">Unread again</button>
 </header>
 <main>
   <nav id="variants">
-    <p class="intro">Who wrote each message moves out of its sheet to the left, with a placeholder for their picture. Pick a variant (<b>←</b> <b>→</b>), and try them with the toggles above. In the window, <b>j</b> and <b>k</b> (or the mouse) move through the thread as in the app; an unread message counts down in its bottom left corner once its end is on the page.</p>
+    <p class="intro">Who wrote each message moves out of its sheet, with a placeholder for their picture. <b>Conversation</b> is the pick from the first ideas, with the changes asked for. Pick a variant (<b>←</b> <b>→</b>), and try them with the toggles above. In the window, <b>j</b> and <b>k</b> (or the mouse) move through the thread as in the app; an unread message counts down in its bottom left corner once its end is on the page.</p>
   </nav>
   <section id="stage"><div id="holder"></div><p id="caption"></p></section>
 </main>
@@ -259,7 +310,7 @@ const THEMES = {
     separator: 'oklch(0.925 0.008 240)', border: 'oklch(0.880 0.010 240)', accent: 'oklch(0.580 0.160 250)',
     'new-sender': 'oklch(0.560 0.130 65)', 'new-sender-bg': 'oklch(0.950 0.050 85)',
     'fold-light': 'oklch(0.780 0.100 240)', fold: 'oklch(0.580 0.160 250)', 'fold-shadow': 'oklch(0.300 0.050 255 / 0.30)',
-    success: 'oklch(0.560 0.140 150)',
+    success: 'oklch(0.560 0.140 150)', danger: 'oklch(0.560 0.190 25)', 'accent-text': 'oklch(1 0 0)',
     shadowColor: [0.300, 0.050, 255, 0.10],
     avatarGrey: ['oklch(0.925 0.010 245)', 'oklch(0.520 0.020 250)'],
     avatarTint: h => [`oklch(0.910 0.050 ${h})`, `oklch(0.450 0.100 ${h})`],
@@ -272,7 +323,7 @@ const THEMES = {
     separator: 'oklch(0.295 0.006 70)', border: 'oklch(0.355 0.007 70)', accent: 'oklch(0.720 0.130 240)',
     'new-sender': 'oklch(0.800 0.125 80)', 'new-sender-bg': 'oklch(0.310 0.050 75)',
     'fold-light': 'oklch(0.800 0.090 235)', fold: 'oklch(0.620 0.130 245)', 'fold-shadow': 'oklch(0 0 0 / 0.50)',
-    success: 'oklch(0.780 0.135 155)',
+    success: 'oklch(0.780 0.135 155)', danger: 'oklch(0.720 0.165 25)', 'accent-text': 'oklch(0.210 0.030 250)',
     shadowColor: [0, 0, 0, 0.45],
     avatarGrey: ['oklch(0.320 0.007 70)', 'oklch(0.705 0.011 75)'],
     avatarTint: h => [`oklch(0.360 0.055 ${h})`, `oklch(0.870 0.060 ${h})`],
@@ -321,7 +372,19 @@ const THREADS = {
   },
 };
 
+// A reply being written, at the bottom of each thread.
+const REPLIES = {
+  contract: { to: ['Maria Chen', 'maria@acme-design.com'], subject: 'Re: Contract for the redesign',
+    body: 'Hi Maria,\n\nSigned and attached. See you on the 14th!' },
+  roadmap: { to: ['Sarah Miller', 'sarah@millerlabs.io'], subject: 'Re: Roadmap for 2027',
+    body: "Hi Sarah,\n\nTwo steps it is. I'll add the paragraph about sync to the job post tonight." },
+  lukas: { to: ['Lukas Berger', 'lukas@bergerconsulting.de'], subject: 'Re: Partnership opportunity',
+    body: 'Hi Lukas,\n\nThanks for thinking of me. Next week is busy, but Thursday afternoon could work.' },
+};
+
 const VARIANTS = [
+  { id: 'conversation', name: 'Conversation', short: 'the pick', picked: true,
+    note: 'In the margin, without the address: their picture, name and date on the left of their sheets, mine on the right of mine, as in Messages. No buttons beside the sheet: the keys do it all (⌘/ lists them). A new sender’s mail has a band under the subject, with their address, Approve and Block. In a message’s own window, only the picture is in the margin, the name and date on a line above the sheet on its side.' },
   { id: 'now', name: 'Now', short: 'the app today',
     note: 'For reference: who sent it on the sheet’s first line, the date in its corner, a rule under them.' },
   { id: 'margin', name: 'In the margin', short: 'beside the sheet',
@@ -335,7 +398,8 @@ const VARIANTS = [
 ];
 
 const state = {
-  variant: 'margin', theme: 'light', width: 1280, thread: 'contract', avatar: 'tint', sticky: 'no', size: 'fit',
+  variant: 'conversation', theme: 'light', width: 1280, thread: 'contract', avatar: 'person', sticky: 'no', size: 'fit',
+  lean: 'no', reply: 'no',
   current: 0, read: {},
 };
 
@@ -350,6 +414,7 @@ const ICON = {
   clip: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m21.4 11.1-9.2 9.2a6 6 0 0 1-8.5-8.5l8.6-8.6a4 4 0 0 1 5.7 5.7l-8.6 8.6a2 2 0 0 1-2.9-2.9l8.5-8.5"/></svg>',
   file: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M15 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7Z"/><path d="M14 2v4a2 2 0 0 0 2 2h4"/></svg>',
   noImage: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m2 2 20 20"/><path d="M10.4 4H19a2 2 0 0 1 2 2v8.6M21 19a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5"/><path d="m3 16 5-5 6 6"/></svg>',
+  userQuestion: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="10" cy="7" r="4"/><path d="M10.3 15H7a4 4 0 0 0-4 4v2"/><path d="M15 15.5a2.5 2.5 0 1 1 3.5 2.3c-.5.2-1 .7-1 1.2v.5"/><path d="M17.5 22.5h.01"/></svg>',
   person: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="8" r="4.5"/><path d="M20 21a8 8 0 0 0-16 0"/></svg>',
 };
 
@@ -412,11 +477,11 @@ const FOLD = '<div class="fold"><div class="cut"></div><div class="flap-shadow">
 const COUNTDOWN = '<div class="countdown"><svg viewBox="0 0 13 13"><circle class="track" cx="6.5" cy="6.5" r="5.5" fill="none" stroke-width="2"/>' +
   '<circle class="fill-ring" cx="6.5" cy="6.5" r="5.5" fill="none" stroke-width="2"/></svg>Marking as read</div>';
 
-function sheet(m, i, { header = false, tinted = false } = {}) {
+function sheet(m, i, { header = false, tinted = false, notice = true } = {}) {
   const head = header ? `<div class="header"><div class="who-line"><span class="name">${esc(isMine(m) ? `From you (${m.from[0]})` : m.from[0])}</span>` +
     `<span class="ndot">·</span><span class="addr">${esc(m.from[1])}</span></div>${badges(m)}<span class="fill"></span>` +
     `<span class="date">${m.date}</span></div><div class="rule"></div>` : '';
-  return `<div class="sheet${tinted ? ' tinted' : ''}">${head}${remote(m)}<div class="body">${body(m)}</div>${files(m)}` +
+  return `<div class="sheet${tinted ? ' tinted' : ''}">${head}${notice ? remote(m) : ''}<div class="body">${body(m)}</div>${files(m)}` +
     `${isMine(m) ? '' : FOLD}${seen(m, i) || isMine(m) ? '' : COUNTDOWN}</div>`;
 }
 
@@ -425,6 +490,35 @@ function tag(m, { right = false } = {}) {
     `<span class="addr">${esc(m.from[1])}</span>${badges(m)}`;
   const date = `<span class="date">${m.date}</span>`;
   return `<div class="tag">${right ? date : who}<span class="fill"></span>${right ? who : date}</div>`;
+}
+
+// A new sender's band under the subject: who it is (the only place the address shows), what's
+// held back, and Approve or Block.
+function screen(thread) {
+  const m = thread.messages.find(m => m.newSender);
+  if (!m) return '';
+  const note = m.remote
+    ? `Blocked ${m.remote} remote images and other remote content until you approve them.`
+    : 'Nothing remote loads from their mail until you approve them.';
+  return `<div class="screen">${ICON.userQuestion}<div class="screen-text">` +
+    `<div class="screen-who"><b>New sender</b><span class="ndot">·</span><span class="addr">${esc(m.from[1])}</span></div>` +
+    `<div class="screen-note">${note}</div></div>` +
+    '<div class="screen-buttons"><span class="pill"><kbd class="kb">Y</kbd>Approve</span>' +
+    '<span class="pill danger"><kbd class="kb">B</kbd>Block</span></div></div>';
+}
+
+// A reply being written: To, Cc, Subject, its text, and its buttons along the bottom.
+function replySheet(reply) {
+  const text = reply.body.split('\n\n').map(esc);
+  const paragraphs = text.map((t, n) => `<p>${t}${n === text.length - 1 ? '<span class="caret"></span>' : ''}</p>`).join('');
+  return '<div class="sheet compose">' +
+    `<div class="field"><span class="flabel">To</span><span>${esc(reply.to[0])} <span class="ndot">·</span> <span class="addr">${esc(reply.to[1])}</span></span></div>` +
+    '<div class="field"><span class="flabel">Cc</span></div>' +
+    `<div class="field"><span class="flabel">Subject</span><span>${esc(reply.subject)}</span></div>` +
+    `<div class="body">${paragraphs}<p class="muted">--<br>Best regards,<br>Me</p></div>` +
+    '<div class="compose-bar"><span class="pill"><kbd class="kb">⌘L</kbd>English</span>' +
+    '<span class="pill"><kbd class="kb">Esc</kbd>Close</span><span class="pill danger"><kbd class="kb">⇧⌘⌫</kbd>Discard</span>' +
+    '<span class="fill"></span><span class="pill primary"><kbd class="kb">⌘↩</kbd>Send</span></div></div>';
 }
 
 // MARK: Layout (layout.rs: Layout::for_width)
@@ -458,12 +552,40 @@ function render() {
     gutter = g;
   }
   const sidesWidth = Math.round(L.sheet * 0.86);
+  // Conversation: no buttons beside the sheet, so the margins are for who wrote it, 150 each at
+  // least; narrower than that, only the picture's in the margin (`compact`).
+  const conversation = variant === 'conversation';
+  const compact = conversation && L.page - 300 < 760;
+  if (conversation) {
+    colWidth = compact ? Math.min(Math.max(L.page - 132, 320), 880) : Math.min(880, L.page - 300);
+    colLeft = (L.page - colWidth) / 2;
+    gutter = colLeft - 30;
+  }
+  const replying = conversation && state.reply === 'yes';
+  const lean = conversation && state.lean === 'yes' ? 56 : 0;
+  // Who wrote it, on their side: in the margin, or (compact) the picture there and a line above.
+  const conversationMessage = (m, sheetHtml, classes, what) => {
+    const mine = m === null || isMine(m);
+    const from = m ? m.from : ME;
+    const side = mine ? 'mine' : 'theirs';
+    const place = `width:${colWidth - lean}px;margin-left:${mine ? lean : 0}px`;
+    if (compact) {
+      classes.push('tagged');
+      return `<div class="sheetwrap" style="${place}"><div class="gutter ${side}"><div class="who">${avatar(from, 36)}</div></div>` +
+        `<div class="tag${mine ? ' right' : ''}"><span class="name">${esc(from[0])}</span><span class="ndot">·</span>` +
+        `<span class="date">${what}</span></div>${sheetHtml}</div>`;
+    }
+    const who = `<div class="who">${avatar(from, 44)}<div class="name">${esc(from[0])}</div><div class="date">${what}</div></div>`;
+    return `<div class="sheetwrap" style="${place}"><div class="gutter ${side}" style="width:${gutter}px">${who}</div>${sheetHtml}</div>`;
+  };
 
   const messages = thread.messages.map((m, i) => {
     const mine = isMine(m);
-    const classes = ['msg', mine ? 'mine' : '', seen(m, i) ? 'read' : '', i === state.current ? 'current' : ''];
+    const classes = ['msg', mine ? 'mine' : '', seen(m, i) ? 'read' : '', i === state.current && !replying ? 'current' : ''];
     let html;
-    if (variant === 'now') {
+    if (conversation) {
+      html = conversationMessage(m, sheet(m, i, { notice: false }), classes, m.date);
+    } else if (variant === 'now') {
       html = `<div class="sheetwrap">${sheet(m, i, { header: true })}</div>`;
     } else if (variant === 'margin' || variant === 'columns') {
       const size = variant === 'margin' ? 44 : 48;
@@ -483,7 +605,11 @@ function render() {
         `${tag(m, { right: mine })}${sheet(m, i, { tinted: mine })}</div>`;
     }
     return `<div class="${classes.filter(Boolean).join(' ')}" data-i="${i}">${html}</div>`;
-  }).join('');
+  }).join('') + (replying ? (() => {
+    const classes = ['msg', 'mine', 'reply', 'current'];
+    const html = conversationMessage(null, replySheet(REPLIES[state.thread]), classes, 'Reply');
+    return `<div class="${classes.join(' ')}">${html}</div>`;
+  })() : '');
 
   const subjectLeft = colLeft, subjectWidth = colWidth;
   const vars = Object.entries(theme).filter(([, v]) => typeof v === 'string').map(([k, v]) => `--${k}:${v}`).join(';') +
@@ -493,16 +619,16 @@ function render() {
 
   const single = thread.messages.length === 1;
   const holder = document.getElementById('holder');
-  holder.innerHTML = `<div class="win v-${variant}${state.sticky === 'yes' ? ' sticky' : ''}${single ? ' single' : ''}" style="width:${state.width}px;height:${height}px;${vars}">
+  holder.innerHTML = `<div class="win v-${variant}${compact ? ' compact' : ''}${state.sticky === 'yes' ? ' sticky' : ''}${single ? ' single' : ''}" style="width:${state.width}px;height:${height}px;${vars}">
     <div class="bar"><div class="lights"><i></i><i></i><i></i></div><div class="back">${ICON.back}${thread.back}</div>
       <div class="tabs">${tabs}</div><div class="icons"><span>${ICON.search}</span><span>${ICON.compose}</span><span>${ICON.more}</span></div></div>
     <div class="page-wrap">
       <div class="page" id="page">
         <div class="subject" style="margin-left:${subjectLeft}px;width:${subjectWidth}px">${esc(thread.subject)}</div>
-        <div class="col" style="margin-left:${colLeft}px;width:${colWidth}px">${messages}</div>
+        <div class="col" style="margin-left:${colLeft}px;width:${colWidth}px">${conversation ? screen(thread) : ''}${messages}</div>
         <div style="height:120px"></div>
       </div>
-      <div class="beside" style="left:${beside}px;top:${40 + 38 + 24 + (variant === 'tag' || variant === 'sides' ? 32 : 0)}px">${actions(L.labels)}</div>
+      ${conversation ? '' : `<div class="beside" style="left:${beside}px;top:${40 + 38 + 24 + (variant === 'tag' || variant === 'sides' ? 32 : 0)}px">${actions(L.labels)}</div>`}
     </div>
   </div>`;
   fit();
@@ -510,16 +636,24 @@ function render() {
   const v = VARIANTS.find(v => v.id === state.variant);
   document.getElementById('caption').innerHTML = `<b>${v.name}.</b> ${v.note}` +
     (fellBack ? ' <b>Here, in a message’s own window, the margin is too narrow: this is Name tag.</b>' : '') +
-    (state.sticky === 'yes' && state.variant !== 'now' ? ' What’s beside a sheet stays in view while a long one scrolls by (try the roadmap).' : '');
+    (state.sticky === 'yes' && state.variant !== 'now' ? ' What’s beside a sheet stays in view while a long one scrolls by (try the roadmap).' : '') +
+    (!conversation && (state.lean === 'yes' || state.reply === 'yes') ? ' (Sheets and Replying are for Conversation.)' : '') +
+    (replying ? ' A reply being written has its buttons along the bottom of its sheet, as the margin on its right is mine.' : '');
 
   const page = document.getElementById('page');
-  page.querySelectorAll('.msg').forEach(el => {
+  page.querySelectorAll('.msg[data-i]').forEach(el => {
     const i = Number(el.dataset.i);
-    el.addEventListener('mousemove', () => { if (state.current !== i) select(i, false); });
+    el.addEventListener('mousemove', () => { if (state.current !== i && !replying) select(i, false); });
   });
   page.addEventListener('scroll', watchCountdown);
-  scrollToCurrent(false);
-  watchCountdown();
+  place();
+}
+
+// Where the page starts: at the reply being written, or the current message.
+function place() {
+  const page = document.getElementById('page');
+  if (state.variant === 'conversation' && state.reply === 'yes') page.scrollTop = page.scrollHeight;
+  else { scrollToCurrent(false); watchCountdown(); }
 }
 
 function actions(labels) {
@@ -546,16 +680,21 @@ function actions(labels) {
 
 // MARK: The current message, and reading it
 
+function updateActions() {
+  const beside = document.querySelector('.beside');
+  if (beside) beside.innerHTML = actions(layoutFor(state.width).labels);
+}
+
 let countdown = null;
 
 function select(i, scroll) {
+  if (state.variant === 'conversation' && state.reply === 'yes') return;
   const count = THREADS[state.thread].messages.length;
   i = Math.max(0, Math.min(count - 1, i));
   stopCountdown();
   state.current = i;
   document.querySelectorAll('#page .msg').forEach(el => el.classList.toggle('current', Number(el.dataset.i) === i));
-  const L = layoutFor(state.width);
-  document.querySelector('.beside').innerHTML = actions(L.labels);
+  updateActions();
   if (scroll) scrollToCurrent(true);
   watchCountdown();
 }
@@ -576,7 +715,7 @@ function stopCountdown() {
 }
 
 function watchCountdown() {
-  if (countdown) return;
+  if (countdown || (state.variant === 'conversation' && state.reply === 'yes')) return;
   const page = document.getElementById('page');
   const el = page.querySelector(`.msg[data-i="${state.current}"] .countdown`);
   if (!el) return;
@@ -590,7 +729,7 @@ function watchCountdown() {
     msg.classList.add('read');
     el.remove();
     countdown = null;
-    document.querySelector('.beside').innerHTML = actions(layoutFor(state.width).labels);
+    updateActions();
   }, 3000) };
 }
 
@@ -612,7 +751,14 @@ function fit() {
 function nav() {
   const navEl = document.getElementById('variants');
   navEl.querySelectorAll('.variant').forEach(el => el.remove());
+  navEl.querySelectorAll('.nav-label').forEach(el => el.remove());
   for (const v of VARIANTS) {
+    if (v.id === 'now') {
+      const label = document.createElement('p');
+      label.className = 'nav-label';
+      label.textContent = 'The first ideas';
+      navEl.appendChild(label);
+    }
     const b = document.createElement('button');
     b.className = 'variant' + (v.id === state.variant ? ' on' : '');
     b.innerHTML = `<h3>${v.name} <small>${v.short}</small></h3><p>${v.note}</p>`;
@@ -621,7 +767,7 @@ function nav() {
   }
 }
 
-for (const id of ['theme', 'width', 'thread', 'avatar', 'sticky', 'size']) {
+for (const id of ['theme', 'width', 'thread', 'avatar', 'sticky', 'size', 'lean', 'reply']) {
   document.getElementById(id).addEventListener('click', e => {
     const b = e.target.closest('button');
     if (!b) return;
@@ -663,7 +809,7 @@ document.body.classList.toggle('dark-ui', state.theme === 'dark');
 state.current = THREADS[state.thread].messages.length - 1;
 nav();
 render();
-document.fonts?.ready.then(() => { scrollToCurrent(false); watchCountdown(); });
+document.fonts?.ready.then(place);
 </script>
 </body>
 </html>
