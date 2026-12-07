@@ -156,7 +156,9 @@ What it's for:
   message beside its sheet, theirs on the left and mine on the right, no buttons beside it; a new
   or blocked sender's address in a band under the subject; "Marking as read" in the sheet's bottom
   left corner): done.
-- **Phase 3** (HTML email, in light and dark): next. Then **Phase 4** (contacts) and **Phase 5**
+- **Phase 3** (mail as plain text, the text part it was sent with; the original HTML in a window
+  of its own; the quote at the end of a reply hidden): next. Then **Phase 4** (contacts) and
+  **Phase 5**
   (JMAP sync with Fastmail; changes made while offline are already queued in
   `pending_changes`).
 
