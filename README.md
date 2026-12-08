@@ -148,7 +148,8 @@ What it's for:
   shadow following the fold. Read, the corner unfolds, turning over on the fold, standing up and
   then lying flat as a piece of paper does; marked unread, it folds back down. `g` and `G` go to the
   first and the last. Picking a tab slides its pill over; `Tab` and `⇧Tab` go from drawer to drawer
-  of the inbox's, around (from another tab, to Sort through). The Inbox tab counts what's to sort through, as its drawer does.
+  of the inbox's, around (from another tab, to Sort through). The Inbox tab counts what's to sort through, as its drawer does, in a
+  circle of its yellow.
 - **The ⋮ menu by keyboard.** `0` opens it; `j`/`k`, `h`/`l` (group by group), `g`/`G` and
   Return work in it as in a list.
 - **Light and dark.** System, Light or Dark, in the ⋮ menu. The dark is "Warm graphite" from

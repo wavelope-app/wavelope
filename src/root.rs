@@ -32,6 +32,7 @@ use crate::debug_log;
 use crate::email_view::EmailView;
 use crate::email_window;
 use crate::flight::{self, Direction, Flight, Landing};
+use crate::format;
 use crate::help;
 use crate::keys::*;
 use crate::layout;
@@ -1209,6 +1210,17 @@ impl Root {
         // Off the pill, on the frame's blue; on it, the pill's colors.
         let on_pill = |off: gpui::Hsla, on: gpui::Hsla| off.blend(on.opacity(cover));
         let text = on_pill(theme.toolbar_text, theme.tab_pill_text);
+        // The Inbox's count is what's to sort through, in its drawer's yellow, on the pill or off
+        // it; another's (Drafts') in the tab's own colors.
+        let (count_fill, count_text) = if mailbox == Mailbox::Inbox {
+            let drawer = theme.drawer(Mailbox::Inbox);
+            (drawer.open, drawer.text)
+        } else {
+            (
+                on_pill(theme.toolbar_text, theme.tab_pill_text),
+                on_pill(theme.toolbar, theme.tab_pill),
+            )
+        };
         let s = scale.map_or(1., |(scale, _)| scale);
         let pill = ui::nav_button(format!("tab-{}", mailbox.code()))
             .flex_none()
@@ -1233,9 +1245,9 @@ impl Root {
                         .justify_center()
                         .text_size(ui_px(11. * s))
                         .font_weight(gpui::FontWeight::BOLD)
-                        .bg(on_pill(theme.toolbar_text, theme.tab_pill_text))
-                        .text_color(on_pill(theme.toolbar, theme.tab_pill))
-                        .child(count.to_string()),
+                        .bg(count_fill)
+                        .text_color(count_text)
+                        .child(format::count(count)),
                 )
             })
             .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| {
