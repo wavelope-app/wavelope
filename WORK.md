@@ -88,6 +88,36 @@ Newest first within each section. See TASK.md for the brief.
 
 ## Done
 
+### 2026-12-08: The folded corner cut away, its shadow following the fold (branch `folded-corner`)
+
+The operator: a folded corner showed a "fake" corner. A triangle in the page's color was painted
+over the sheet's corner, a pixel past its edges, and the sheet's box shadow stayed square around
+it: a faint square outline, and a flat patch where the page wasn't quite that color. The page and
+the shadow should follow the corner's shape, turning too, without artifacts.
+
+- `fold::sheet` gives a sheet (a list's, a message's) its background and shadow: with the corner
+  flat, the div's own; folded or turning, a canvas under what's on it. Its paper is the sheet
+  with the corner cut away along the fold, so whatever's behind shows there. Folded down, it
+  leaves out the corner's whole square, so the fold's edge is drawn once, by the corner turned
+  over (drawn twice, it left a light line along it). `Fold::cut` is gone.
+- The shadow follows the paper seen from above (`Fold::outline`): the corner cut away and, where
+  the corner turned over is beyond the fold, that too (the hull of both, so it's convex). As the
+  corner comes down over the page, the shadow grows back to the whole sheet's.
+- gpui only blurs boxes, so `fold/paper.rs` (plain functions, unit tested) splits each layer. Away
+  from the corner it's gpui's box shadow, masked off. Around the corner it's drawn as bands: the
+  shape (moved, spread and out to whole pixels, as gpui does it) shrunk by a rounding (1.15 σ√2,
+  gpui's `r0`), then grown by more and more. Between two bands' edges it's as dark as gpui's
+  profile there (its `erf7`), each band at most 0.003 darker than the next, 16 at most. A band is
+  a ring, painted once: laid over each other, the dark theme's bands showed nothing in the VM.
+  Each was a third of an 8-bit step darker than the one under it, so each rounded back to it
+  (the window's colors are 8-bit). The light theme's had got away with it. The masks
+  are on whole device pixels, so the two parts meet exactly. The banded part reaches past where
+  gpui's shadow differs from its edges' (its `r1`, 2 σ√2), so where they meet they agree, within
+  an 8-bit step. A layer the cut makes no difference to (an open message's two widest, far softer
+  than the corner) stays gpui's alone.
+- Checked offline first, with a render of the plan at 8× (gpui's shadow shader ported): folded,
+  turning, over the page, nearly flat, folding back down, and in the dark. Then in the VM.
+
 ### 2026-12-08: A gold dot for the selection, nothing lifted (branch `selection-dot`)
 
 The operator: no more enlarging what's selected, anywhere; a golden dot beside its first line
