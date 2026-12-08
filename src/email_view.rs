@@ -99,7 +99,7 @@ const SHEET_PADDING_TOP: f32 = 34.;
 /// The countdown's line, in the sheet's bottom left corner (in the interface's scale).
 const HEADER_LINE_HEIGHT: f32 = 24. * UI_SCALE;
 /// Who wrote it, beside the sheet: how far down from its top (a little above its first line).
-const MARGIN_TOP: f32 = 22.;
+const MARGIN_TOP: f32 = 16.;
 /// Under the band about a sender who isn't approved, before the first sheet.
 const BAND_GAP: f32 = 24.;
 /// An unread message's folded corner, along each edge (a list's is a little smaller).
