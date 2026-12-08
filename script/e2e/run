@@ -91,10 +91,23 @@ moved_smoothly() {
   [[ -n "$ys" ]] &&
     (($(awk -v end="$(tail -1 <<<"$ys")" '$1 > end + 40 || $1 < end - 40' <<<"$ys" | wc -l) >= 2))
 }
+# list_moved_smoothly <id>: since the mark, the selected message of a list was drawn in two frames
+# or more well away from where it ended up: on its way there, not there at once.
+list_moved_smoothly() {
+  local ys
+  ys=$(tail -n "+$log_start" "$log" | grep -oE "email $1 in the list at -?[0-9]+,-?[0-9]+" |
+    grep -oE -- '-?[0-9]+$')
+  [[ -n "$ys" ]] &&
+    (($(awk -v end="$(tail -1 <<<"$ys")" '$1 > end + 40 || $1 < end - 40' <<<"$ys" | wc -l) >= 2))
+}
 # close_to <y> <y before>: within a pixel of where it was (positions are logged in whole pixels).
 close_to() { local d=$(($1 - $2)); ((d <= 1 && d >= -1)) || { echo "    at $1, was $2"; return 1; }; }
 # at <what>: where the app last logged it was drawn, "x,y" in the window ("date of email 3").
 at() { grep -o "$1 at [0-9]*,[0-9]*" "$log" | tail -1 | grep -o '[0-9]*,[0-9]*$'; }
+# at_since <what>: the same, logged since the mark.
+at_since() {
+  tail -n "+$log_start" "$log" | grep -o "$1 at [0-9]*,[0-9]*" | tail -1 | grep -o '[0-9]*,[0-9]*$'
+}
 # in_left_margin <id>: the message's date is in the margin on the left of its sheet, under who
 # wrote it: left of where its text starts by more than the sheet's padding, and not far below
 # the first line of it.
@@ -1094,6 +1107,29 @@ shot 15b-archive-end
 key $KEY_G
 sleep 0.3
 check "g back to the first" equals "$(selected)" "$newest_archived"
+
+step "⌃D and ⌃U in a list: half a page down and up, gliding, the selection going along"
+sleep 0.3
+before=$(at "email $newest_archived in the list")
+log_mark
+key $KEY_D ctrl
+check "⌃D: half a page down" wait_for 3 log_since "scrolled half a page down"
+sleep 0.6
+lower=$(selected)
+check "the selection goes down the list with it" \
+  bash -c "[[ -n '$lower' && '$lower' != '$newest_archived' ]]"
+check "gliding there, not jumping" list_moved_smoothly "$lower"
+after=$(at_since "email $lower in the list")
+check "about where the first one was on the page (within half a sheet or so)" \
+  bash -c "((${after#*,} - ${before#*,} < 100 && ${after#*,} - ${before#*,} > -100))"
+shot 15c-archive-half-page-down
+log_mark
+key $KEY_U ctrl
+check "⌃U: half a page up" wait_for 3 log_since "scrolled half a page up"
+sleep 0.6
+check "back to the first message" equals "$(selected)" "$newest_archived"
+back=$(at_since "email $newest_archived in the list")
+check "where it was on the page" close_to "${back#*,}" "${before#*,}"
 
 step "The ⋮ menu by keyboard: 0 opens it, and the keys move through it as through a list"
 log_mark

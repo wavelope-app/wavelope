@@ -47,6 +47,10 @@ const SECTIONS: &[Section] = &[
                 "Previous, next section (the inbox's, the archive's dates)",
             ),
             (&["g", "G"], "First, last message"),
+            (
+                &["⌃D", "⌃U"],
+                "Half a page down, up, the selection going along",
+            ),
             (&["Return"], "Open the selected message"),
             (
                 &["P", "⌘P"],

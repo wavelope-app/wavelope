@@ -84,19 +84,20 @@ phases.
   K messages`, `showed email N in its thread` (the current message of a thread changed), `showed
   the quote of email N`, `hid the quote of email N`, `marking email N as read`, `email N seen after
   3 s`, `replying at the bottom of the thread of email N`, `scrolled half a page down`, `scrolled
-  half a page up` (`email_view.rs`); `opened the original of email N (remote content allowed)` (or
-  `blocked`), `loaded the original of email N`, `closed the original of email N` (`original.rs`);
+  half a page up` (`email_view.rs`; `mail_list.rs` too); `opened the original of email N (remote
+  content allowed)` (or `blocked`), `loaded the original of email N`, `closed the original of email
+  N` (`original.rs`);
   `opened email N in a new window`, `closed the window of email N` (`email_window.rs`); `opened
   compose (KIND)`, `closed compose`, `compose language: CODE`, `compose quote: shown`, `compose
   quote: hidden`, `saved draft N`, `discarded draft N`, `sent email N` (`compose.rs`); `next
   misspelling: WORD`, `next misspelling: none` (`spelling_walk.rs`); `left a spellchecked field: N
   misspelled` (`text_field.rs`); `downloaded attachment N`, `opened attachment N`
   (`attachments.rs`); `attachment N at X,Y`, `text of email N at X,Y`, `date of email N at X,Y`,
-  `link of email N at X,Y`, `quote of email N at X,Y`, `email N in its thread at X,Y`, `reply in its
-  thread at X,Y`, `countdown of email N at X,Y`, `band of email N at X,Y`, `approve button at X,Y`,
-  `block button at X,Y`, `power through button at X,Y`, `clear search button at X,Y`
-  (`email_view.rs`, `mail_list.rs`, `root.rs`, where the test clicks, through
-  `layout::log_position`); `added sample mail` (`main.rs`).
+  `link of email N at X,Y`, `quote of email N at X,Y`, `email N in its thread at X,Y`, `email N in
+  the list at X,Y` (the selected one), `reply in its thread at X,Y`, `countdown of email N at X,Y`,
+  `band of email N at X,Y`, `approve button at X,Y`, `block button at X,Y`, `power through button
+  at X,Y`, `clear search button at X,Y` (`email_view.rs`, `mail_list.rs`, `root.rs`, where the test
+  clicks, through `layout::log_position`); `added sample mail` (`main.rs`).
 - The e2e script relies on the sample mail (`sample.rs`): subjects, senders, which are new and
   unread, who's blocked, how many each mailbox holds (the archive has more than two pages of
   `PAGE`), and its threads (the contract follows the proposal and the reply to it). Change them
