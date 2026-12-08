@@ -1111,28 +1111,43 @@ key $KEY_G
 sleep 0.3
 check "g back to the first" equals "$(selected)" "$newest_archived"
 
-step "⌃D and ⌃U in a list: half a page down and up, gliding, the selection going along"
+step "⌃D and ⌃U in a list: half a page down and up, gliding, the selection staying where it is"
+for _ in 1 2 3 4 5; do
+  key $KEY_J
+  sleep 0.15
+done
+sleep 0.5
+lower=$(selected)
+check "j five times: a message lower on the page" \
+  bash -c "[[ -n '$lower' && '$lower' != '$newest_archived' ]]"
+before=$(at "email $lower in the list")
+# The mouse over it: it's already selected.
+cliclick "m:$(point "${before%,*}" "${before#*,}")"
 sleep 0.3
-before=$(at "email $newest_archived in the list")
 log_mark
 key $KEY_D ctrl
 check "⌃D: half a page down" wait_for 3 log_since "scrolled half a page down"
 sleep 0.6
-lower=$(selected)
-check "the selection goes down the list with it" \
-  bash -c "[[ -n '$lower' && '$lower' != '$newest_archived' ]]"
+check "the same message is still selected" equals "$(selected)" "$lower"
 check "gliding there, not jumping" list_moved_smoothly "$lower"
 after=$(at_since "email $lower in the list")
-check "about where the first one was on the page (within half a sheet or so)" \
-  bash -c "((${after#*,} - ${before#*,} < 100 && ${after#*,} - ${before#*,} > -100))"
+check "it went up the page by half of it" \
+  bash -c "((${before#*,} - ${after#*,} > $((WH / 4)) && ${before#*,} - ${after#*,} < $((WH * 3 / 4))))"
 shot 15c-archive-half-page-down
+cliclick "m:$(point "${before%,*}" "$((${before#*,} + 3))")"
+sleep 0.3
+check "a nudge of the mouse doesn't select the message that went by under it" \
+  bash -c "! (tail -n +$log_start '$log' | grep -q 'selected email')"
 log_mark
 key $KEY_U ctrl
 check "⌃U: half a page up" wait_for 3 log_since "scrolled half a page up"
 sleep 0.6
-check "back to the first message" equals "$(selected)" "$newest_archived"
-back=$(at_since "email $newest_archived in the list")
+check "the same message still" equals "$(selected)" "$lower"
+back=$(at_since "email $lower in the list")
 check "where it was on the page" close_to "${back#*,}" "${before#*,}"
+key $KEY_G
+sleep 0.3
+check "g: back to the first" equals "$(selected)" "$newest_archived"
 
 step "The ⋮ menu by keyboard: 0 opens it, and the keys move through it as through a list"
 log_mark

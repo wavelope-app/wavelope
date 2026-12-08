@@ -3,8 +3,13 @@
 //! the distance (`duration_for`). Where it's going may move meanwhile (what's above it laid out
 //! anew), and the glide follows it: it's the distance still to go that eases out, not a fixed
 //! end. With Reduce Motion the view jumps instead.
+//!
+//! While the keyboard scrolls a page under the mouse (⌃D, ⌃U), the mouse stays out of it: it
+//! picks the message under it only once it's moved (`StillMouse`).
 
 use std::time::{Duration, Instant};
+
+use gpui::{Pixels, Point};
 
 use crate::flight::ease_out;
 
@@ -48,6 +53,38 @@ impl Glide {
 }
 
 /// How long a glide over `distance` pixels takes.
+/// How far the mouse goes before it counts as moved: further than a nudge, or a hand resting
+/// on the trackpad.
+const STILL: f32 = 8.;
+
+/// Where the mouse was when the keyboard scrolled the page under it (⌃D, ⌃U). Until it's moved
+/// from there, the page going by under it picks nothing: a message is made the current one, or
+/// selected, by the mouse moving over it, not by it moving under the mouse.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct StillMouse(Option<Point<Pixels>>);
+
+impl StillMouse {
+    /// The keyboard scrolled the page, the mouse at `position`.
+    pub fn hold(&mut self, position: Point<Pixels>) {
+        self.0 = Some(position);
+    }
+
+    /// Whether the mouse, at `position` now, has moved since (and from then on, it has).
+    pub fn moved(&mut self, position: Point<Pixels>) -> bool {
+        if let Some(still) = self.0 {
+            let (x, y) = (
+                (position.x - still.x).as_f32(),
+                (position.y - still.y).as_f32(),
+            );
+            if x.hypot(y) < STILL {
+                return false;
+            }
+            self.0 = None;
+        }
+        true
+    }
+}
+
 fn duration_for(distance: f32) -> Duration {
     (SHORTEST + PER_PIXEL.mul_f32(distance)).min(LONGEST)
 }
@@ -96,5 +133,20 @@ mod tests {
         assert!(duration_for(300.) < duration_for(1000.));
         assert_eq!(duration_for(1000.), Duration::from_millis(300));
         assert_eq!(duration_for(10_000.), LONGEST);
+    }
+
+    #[test]
+    fn a_still_mouse_picks_nothing_until_it_moves() {
+        let at = |x: f32, y: f32| gpui::point(gpui::px(x), gpui::px(y));
+        let mut mouse = StillMouse::default();
+        // Nothing held: every move counts.
+        assert!(mouse.moved(at(10., 10.)));
+        mouse.hold(at(100., 200.));
+        // Where it was, or nudged: still.
+        assert!(!mouse.moved(at(100., 200.)));
+        assert!(!mouse.moved(at(103., 196.)));
+        // Moved: it counts, and from then on every move does, back where it was too.
+        assert!(mouse.moved(at(100., 212.)));
+        assert!(mouse.moved(at(100., 200.)));
     }
 }

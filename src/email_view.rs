@@ -46,8 +46,8 @@ use anyhow::Result;
 use chrono::{DateTime, Local, Utc};
 use gpui::{
     Action, AnyElement, App, AppContext, Bounds, ClickEvent, Context, Entity, FocusHandle,
-    Focusable, Global, Hsla, MouseButton, PathBuilder, Pixels, ScrollEvent, ScrollHandle,
-    SharedString, Subscription, Task, Window, canvas, div, point, prelude::*, px,
+    Focusable, Global, Hsla, MouseButton, MouseMoveEvent, PathBuilder, Pixels, Point, ScrollEvent,
+    ScrollHandle, SharedString, Subscription, Task, Window, canvas, div, point, prelude::*, px,
 };
 
 use crate::address;
@@ -57,7 +57,7 @@ use crate::debug_log;
 use crate::flight::Landing;
 use crate::fold::{self, Folding};
 use crate::format;
-use crate::glide::Glide;
+use crate::glide::{Glide, StillMouse};
 use crate::keys::{
     ApproveSender, FirstEmail, HalfPageDown, HalfPageUp, LastEmail, NextEmail, OpenOriginal,
     PreviousEmail, ScrollDown, ScrollUp, ToggleBlock, ToggleQuote,
@@ -263,6 +263,9 @@ pub struct EmailView {
     /// The column on its way to the current message (or the end), after j, k, g or G. Scrolling
     /// by hand, Space, a click on a sheet or the reply having the keyboard stop it where it is.
     glide: Option<(Glide, Destination)>,
+    /// Where the mouse was as ⌃D or ⌃U scrolled the column under it: the messages going by under
+    /// it don't become the current one.
+    still_mouse: StillMouse,
     /// A thread opened: the first frame lays the column out, hidden, and the next one shows it
     /// with, further down, the message opened a little above the middle of the page (`offset_of`
     /// needs the sheets measured). How many frames it may still wait for them (0: settled), in
@@ -424,6 +427,7 @@ impl EmailView {
                 reply_room: 0.,
                 reply_focused: false,
                 glide: None,
+                still_mouse: StillMouse::default(),
                 settling,
                 _reply_subscription: None,
                 focus_handle: cx.focus_handle(),
@@ -771,11 +775,11 @@ impl EmailView {
         }
     }
 
-    /// The mouse moved over the sheet of the message at `index`: it's the current one, as in a
-    /// list (and the column stops where it is). Not while a reply's being written: the
-    /// mouse goes over the thread on its way.
-    fn hover(&mut self, index: usize, cx: &mut Context<Self>) {
-        if index != self.current && !self.reply_focused {
+    /// The mouse moved over the sheet of the message at `index`, to `position`: it's the current
+    /// one, as in a list (and the column stops where it is). Not while a reply's being written:
+    /// the mouse goes over the thread on its way; nor if it's only been nudged since ⌃D or ⌃U.
+    fn hover(&mut self, index: usize, position: Point<Pixels>, cx: &mut Context<Self>) {
+        if index != self.current && !self.reply_focused && self.still_mouse.moved(position) {
             self.select(index, false, cx);
         }
     }
@@ -927,8 +931,9 @@ impl EmailView {
 
     /// ⌃D and ⌃U: half a page down (`halves` 1) or up (-1), the column gliding there, as Neovim
     /// does with smooth scrolling. Again on the way, it goes on from where it was going, so a
-    /// few in a row add up. The current message stays the current one.
-    fn scroll_half_pages(&mut self, halves: f32, cx: &mut Context<Self>) {
+    /// few in a row add up. The current message stays the current one, and the mouse picks none
+    /// as they go by under it.
+    fn scroll_half_pages(&mut self, halves: f32, window: &Window, cx: &mut Context<Self>) {
         // Powering through, the strip along the bottom of the window covers some of the page.
         let covered = if self.power.is_some() {
             px(root::POWER_STRIP_HEIGHT)
@@ -946,16 +951,17 @@ impl EmailView {
             "scrolled half a page {}",
             if halves > 0. { "down" } else { "up" }
         ));
+        self.still_mouse.hold(window.mouse_position());
         self.glide_to(Destination::Offset(target), cx);
         cx.notify();
     }
 
-    fn half_page_down(&mut self, _: &HalfPageDown, _: &mut Window, cx: &mut Context<Self>) {
-        self.scroll_half_pages(1., cx);
+    fn half_page_down(&mut self, _: &HalfPageDown, window: &mut Window, cx: &mut Context<Self>) {
+        self.scroll_half_pages(1., window, cx);
     }
 
-    fn half_page_up(&mut self, _: &HalfPageUp, _: &mut Window, cx: &mut Context<Self>) {
-        self.scroll_half_pages(-1., cx);
+    fn half_page_up(&mut self, _: &HalfPageUp, window: &mut Window, cx: &mut Context<Self>) {
+        self.scroll_half_pages(-1., window, cx);
     }
 
     fn open_attachment(&mut self, index: usize, attachment: Attachment, cx: &mut Context<Self>) {
@@ -1355,10 +1361,12 @@ impl EmailView {
             .pb(px(SHEET_PADDING))
             .map(|this| fold::sheet(this, folding, FOLD, theme::sheet_shadow(theme), theme))
             .when(in_thread, |this| {
-                this.on_mouse_move(cx.listener(move |this, _, _, cx| this.hover(index, cx)))
-                    .capture_any_mouse_down(
-                        cx.listener(move |this, _, _, cx| this.select(index, false, cx)),
-                    )
+                this.on_mouse_move(cx.listener(move |this, event: &MouseMoveEvent, _, cx| {
+                    this.hover(index, event.position, cx)
+                }))
+                .capture_any_mouse_down(
+                    cx.listener(move |this, _, _, cx| this.select(index, false, cx)),
+                )
             })
             .child(
                 canvas(

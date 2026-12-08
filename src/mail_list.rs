@@ -1,8 +1,8 @@
 //! A mailbox's messages, or search results. j/k (or ↓/↑) move a selection, and so does the
 //! mouse moving over a message; Return opens it;
 //! h/l jump to the previous or next section (the inbox's, or the archive's dates), g/G to the
-//! first and the last message. ⌃D/⌃U glide half a page down or up, the selection going as far
-//! (`half_page`), as in Neovim. Each message is on a sheet of paper, as it is open, with square
+//! first and the last message. ⌃D/⌃U glide half a page down or up (`half_page`), the selection
+//! staying where it is. Each message is on a sheet of paper, as it is open, with square
 //! corners, all of them alike: the one selected has a gold dot beside its first line, in the
 //! sheet's padding (`ui::selection_dot`). An unread message's sheet has its corner folded down
 //! (`fold.rs`). On its first line, the subject, and after it how many messages its thread has,
@@ -25,15 +25,15 @@ use std::time::Instant;
 use chrono::{DateTime, Local};
 use gpui::{
     AnyElement, App, Bounds, ClickEvent, Context, EventEmitter, FocusHandle, Focusable, KeyBinding,
-    ListAlignment, ListOffset, ListState, MouseButton, Pixels, ScrollEvent, SharedString, Window,
-    actions, canvas, div, list, point, prelude::*, px, size,
+    ListAlignment, ListOffset, ListState, MouseButton, MouseMoveEvent, Pixels, ScrollEvent,
+    SharedString, Window, actions, canvas, div, list, point, prelude::*, px, size,
 };
 
 use crate::address;
 use crate::debug_log as log;
 use crate::fold;
 use crate::format;
-use crate::glide::Glide;
+use crate::glide::{Glide, StillMouse};
 use crate::keys::{HalfPageDown, HalfPageUp};
 use crate::layout::{self, Layout};
 use crate::store::{EmailSummary, Mailbox, Store};
@@ -151,8 +151,9 @@ pub struct MailList {
     hovered: Option<i64>,
     /// ⌃D or ⌃U: the list on its way half a page down or up, to that far down (`scroll_of`).
     glide: Option<(Glide, f32)>,
-    /// The message the last ⌃D or ⌃U selected, and where it aimed (`half_page`).
-    half_page_aim: Option<(i64, f32)>,
+    /// Where the mouse was as ⌃D or ⌃U scrolled the list under it: the messages going by
+    /// under it aren't selected.
+    still_mouse: StillMouse,
 }
 
 impl EventEmitter<MailListEvent> for MailList {}
@@ -173,7 +174,7 @@ impl MailList {
             landing: Default::default(),
             hovered: None,
             glide: None,
-            half_page_aim: None,
+            still_mouse: StillMouse::default(),
         };
         this.reload(cx);
         this
@@ -229,7 +230,6 @@ impl MailList {
         self.emails = emails;
         self.rows = rows;
         self.has_more = has_more;
-        self.half_page_aim = None;
         self.list_state.reset(self.rows.len());
         self.list_state.scroll_to(scroll_top);
         self.log_loaded();
@@ -364,10 +364,12 @@ impl MailList {
         cx.notify();
     }
 
-    /// The mouse moved over a message's sheet: it's selected, as with j and k (but the list stays
-    /// where it is).
-    fn hover(&mut self, id: i64, cx: &mut Context<Self>) {
-        if self.hovered == Some(id) && self.selected == Some(id) {
+    /// The mouse moved over a message's sheet, to `position`: it's selected, as with j and k (but
+    /// the list stays where it is). Not if it's only been nudged since ⌃D or ⌃U.
+    fn hover(&mut self, id: i64, position: gpui::Point<Pixels>, cx: &mut Context<Self>) {
+        if self.hovered == Some(id) && self.selected == Some(id)
+            || !self.still_mouse.moved(position)
+        {
             return;
         }
         self.hovered = Some(id);
@@ -481,46 +483,37 @@ impl MailList {
         }
     }
 
-    /// ⌃D and ⌃U: half a page down or up, the list gliding there and the selection going as far
-    /// (`half_page`). Again on the way, it goes on from where it was going, so a few add up.
-    fn scroll_half_page(&mut self, down: bool, cx: &mut Context<Self>) {
+    /// ⌃D and ⌃U: half a page down or up, the list gliding there (`half_page`), the selection
+    /// staying where it is, on the page or off it. Again on the way, it goes on from where it was
+    /// going, so a few add up. The mouse picks nothing as the list goes by under it.
+    fn scroll_half_page(&mut self, down: bool, window: &Window, cx: &mut Context<Self>) {
         let page = self.list_state.viewport_bounds().size.height.as_f32() - ui::PAGE_TOP;
         if page <= 0. {
             return;
         }
         let now = scroll_of(&self.rows, self.list_state.logical_scroll_top());
         let from = self.glide.map_or(now, |(_, target)| target);
-        let selected = self.selected_index().and_then(|index| self.row_of(index));
-        let aimed = self
-            .half_page_aim
-            .filter(|(id, _)| self.selected() == Some(*id))
-            .map(|(_, aim)| aim);
-        let to = half_page(&self.rows, from, page, selected, aimed, down);
+        let to = half_page(&self.rows, from, page, down);
         log(format_args!(
             "scrolled half a page {}",
             if down { "down" } else { "up" }
         ));
-        if let Some(&Row::Email(index)) = to.selected.and_then(|row| self.rows.get(row)) {
-            let id = self.emails[index].id;
-            self.set_selected(id);
-            self.half_page_aim = Some((id, to.aim));
-        }
+        self.still_mouse.hold(window.mouse_position());
         if cx.reduce_motion() {
             self.glide = None;
-            self.list_state
-                .scroll_to(list_offset(&self.rows, to.scroll));
+            self.list_state.scroll_to(list_offset(&self.rows, to));
         } else {
-            self.glide = Some((Glide::new(now, to.scroll, Instant::now()), to.scroll));
+            self.glide = Some((Glide::new(now, to, Instant::now()), to));
         }
         cx.notify();
     }
 
-    fn half_page_down(&mut self, _: &HalfPageDown, _: &mut Window, cx: &mut Context<Self>) {
-        self.scroll_half_page(true, cx);
+    fn half_page_down(&mut self, _: &HalfPageDown, window: &mut Window, cx: &mut Context<Self>) {
+        self.scroll_half_page(true, window, cx);
     }
 
-    fn half_page_up(&mut self, _: &HalfPageUp, _: &mut Window, cx: &mut Context<Self>) {
-        self.scroll_half_page(false, cx);
+    fn half_page_up(&mut self, _: &HalfPageUp, window: &mut Window, cx: &mut Context<Self>) {
+        self.scroll_half_page(false, window, cx);
     }
 
     /// On its way half a page down or up, the list goes on as far as it's got by now.
@@ -739,7 +732,9 @@ impl MailList {
             .map(|this| fold::sheet(this, Some(folding), FOLD, theme::card_shadow(theme), theme))
             .when(landing, |this| this.opacity(0.))
             .cursor_pointer()
-            .on_mouse_move(cx.listener(move |this, _, _, cx| this.hover(id, cx)))
+            .on_mouse_move(cx.listener(move |this, event: &MouseMoveEvent, _, cx| {
+                this.hover(id, event.position, cx)
+            }))
             .on_hover(cx.listener(move |this, hovered: &bool, _, cx| {
                 if !hovered && this.hovered == Some(id) {
                     this.hovered = None;
@@ -919,60 +914,12 @@ fn list_offset(rows: &[Row], scroll: f32) -> ListOffset {
     }
 }
 
-/// Where ⌃D or ⌃U takes a list: how far down it's scrolled (`scroll_of`), the row selected, and
-/// where the selection was aimed (`half_page`).
-#[derive(Debug, PartialEq)]
-struct HalfPage {
-    scroll: f32,
-    selected: Option<usize>,
-    aim: f32,
-}
-
-/// ⌃D (`down`) or ⌃U, as in Neovim: a list scrolled `scroll` down, on a `page` that tall (under the
-/// room at its top), goes half a page down or up (as far as it goes), and the selection (the row
-/// `selected`) goes as far, staying where it was on the page. Where the list can't go on, the
-/// selection goes on alone, to the first or the last message at most. A selection off the page
-/// starts from its top. It ends on the message whose sheet is whole on the page nearest to where
-/// it was aimed. The next ⌃D or ⌃U goes on from that aim (`aimed`), not from the sheet, while the
-/// selection is still the one it picked: down and back up, it's the same message again.
-fn half_page(
-    rows: &[Row],
-    scroll: f32,
-    page: f32,
-    selected: Option<usize>,
-    aimed: Option<f32>,
-    down: bool,
-) -> HalfPage {
-    let tops = row_tops(rows);
-    let end = (tops[rows.len()] + LIST_BOTTOM - page).max(0.);
+/// ⌃D (`down`) or ⌃U: how far down (`scroll_of`) a list scrolled `scroll` down, on a `page` that
+/// tall (under the room at its top), goes: half a page down or up, as far as it goes.
+fn half_page(rows: &[Row], scroll: f32, page: f32, down: bool) -> f32 {
+    let end = (row_tops(rows)[rows.len()] + LIST_BOTTOM - page).max(0.);
     let half = if down { page / 2. } else { -page / 2. };
-    let to = (scroll + half).clamp(0., end);
-    let messages: Vec<usize> = (0..rows.len())
-        .filter(|row| matches!(rows[*row], Row::Email(_)))
-        .collect();
-    let aim = match selected {
-        // On the page, some of it at least.
-        Some(row) if tops[row] < scroll + page && tops[row] + SHEET_HEIGHT > scroll => {
-            aimed.unwrap_or(tops[row]) + half
-        }
-        _ => to,
-    };
-    // No further than the first message, or the last.
-    let aim = match (messages.first(), messages.last()) {
-        (Some(&first), Some(&last)) => aim.clamp(tops[first], tops[last]),
-        _ => aim,
-    };
-    let whole = |row: usize| tops[row] >= to && tops[row] + SHEET_HEIGHT <= to + page;
-    let selected = messages
-        .into_iter()
-        .filter(|row| whole(*row))
-        .min_by(|a, b| (tops[*a] - aim).abs().total_cmp(&(tops[*b] - aim).abs()))
-        .or(selected);
-    HalfPage {
-        scroll: to,
-        selected,
-        aim,
-    }
+    (scroll + half).clamp(0., end)
 }
 
 /// How many messages a thread has, on a little stack of two cards: the count on the front one,
@@ -1523,69 +1470,23 @@ mod tests {
     }
 
     #[test]
-    fn half_a_page_takes_the_selection_as_far_as_the_page_goes() {
+    fn half_a_page_down_or_up_as_far_as_the_list_goes() {
         let rows: Vec<Row> = (0..40).map(Row::Email).collect();
         let row = SHEET_HEIGHT + SHEET_GAP;
         let page = 8. * row;
-        let go = |scroll, selected, down| {
-            let to = half_page(&rows, scroll, page, Some(selected), None, down);
-            (to.scroll, to.selected.unwrap())
-        };
-        // Down from the top, the selection on the third message: four messages on, where it was
-        // on the page. And back up.
-        assert_eq!(go(0., 2, true), (4. * row, 6));
-        assert_eq!(go(4. * row, 6, false), (0., 2));
-        // At the top, the list can't go up: the selection goes on alone, to the first at most.
-        assert_eq!(go(0., 2, false), (0., 0));
-        // At the end, down: the list stops at its end (and the room under it), the selection
-        // goes on to the last.
+        // Down from the top: four messages on. And back up.
+        assert_eq!(half_page(&rows, 0., page, true), 4. * row);
+        assert_eq!(half_page(&rows, 4. * row, page, false), 0.);
+        // At the top, the list can't go up.
+        assert_eq!(half_page(&rows, 0., page, false), 0.);
+        assert_eq!(half_page(&rows, row, page, false), 0.);
+        // At the end, down: it stops at its end, the room under it on the page.
         let end = row_tops(&rows)[40] + LIST_BOTTOM - page;
-        assert_eq!(go(end - row, 36, true), (end, 39));
-        // A selection off the page (scrolled away by hand) starts from the page's top.
-        assert_eq!(go(0., 30, true), (4. * row, 4));
-        // A list with no messages has nothing to select.
-        assert_eq!(half_page(&[], 0., page, None, None, true).selected, None);
-        // Up at the top again and again, then down: down from the first, no further.
-        let mut to = half_page(&rows, 0., page, Some(2), None, false);
-        for _ in 0..3 {
-            to = half_page(&rows, to.scroll, page, to.selected, Some(to.aim), false);
-        }
-        assert_eq!(to.selected, Some(0));
-        let down = half_page(&rows, to.scroll, page, to.selected, Some(to.aim), true);
-        assert_eq!(down.selected, Some(4));
-    }
-
-    #[test]
-    fn half_a_page_in_the_archive_keeps_the_selection_on_the_page_and_comes_back() {
-        let store = Store::open_in_memory().unwrap();
-        sample::seed(&store).unwrap();
-        let emails = load(&store, Mailbox::Archive, None, PAGE);
-        let rows = mailbox_rows(Mailbox::Archive, &emails, true, Local::now());
-        let tops = row_tops(&rows);
-        let first = rows.iter().position(|row| matches!(row, Row::Email(_)));
-        // Pages of many heights, so date headings fall everywhere: where a heading is where the
-        // selection aims, the nearest sheet is further than half a message from it.
-        for page in (600..1200).step_by(23).map(|page| page as f32) {
-            let (mut scroll, mut selected, mut aimed) = (tops[1], first, None);
-            let mut downs = Vec::new();
-            for _ in 0..6 {
-                let to = half_page(&rows, scroll, page, selected, aimed, true);
-                let row = to.selected.unwrap();
-                assert!(matches!(rows[row], Row::Email(_)));
-                // Its sheet whole on the page, further down the list.
-                assert!(tops[row] >= to.scroll && tops[row] + SHEET_HEIGHT <= to.scroll + page);
-                assert!(row > selected.unwrap(), "{page}");
-                downs.push((scroll, selected));
-                (scroll, selected, aimed) = (to.scroll, to.selected, Some(to.aim));
-            }
-            // Back up as many times: back where it started, the first message selected.
-            for (scroll_before, selected_before) in downs.into_iter().rev() {
-                let to = half_page(&rows, scroll, page, selected, aimed, false);
-                assert!((to.scroll - scroll_before).abs() < 0.01);
-                assert_eq!(to.selected, selected_before, "{page}");
-                (scroll, selected, aimed) = (to.scroll, to.selected, Some(to.aim));
-            }
-        }
+        assert_eq!(half_page(&rows, end - row, page, true), end);
+        assert_eq!(half_page(&rows, end, page, true), end);
+        // Shorter than the page: nowhere to go.
+        assert_eq!(half_page(&rows[..3], 0., page, true), 0.);
+        assert_eq!(half_page(&[], 0., page, true), 0.);
     }
 
     #[test]
