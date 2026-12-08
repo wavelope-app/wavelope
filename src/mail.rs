@@ -1,6 +1,7 @@
 //! What you do to mail (archive, put it in Get back to or back in the inbox, mark read, spam,
-//! delete, approve a sender, send a sender to the news, block a sender), and undoing it. Every window shares one `Mail`, and listens to it to stay
-//! up to date: a message archived in its own window disappears from the main window's list.
+//! delete, approve a sender, send a sender to the news, block a sender), and undoing it. Every
+//! window shares one `Mail`, and listens to it to stay up to date: a message archived in its own
+//! window disappears from the main window's list.
 
 use std::time::Duration;
 
@@ -19,10 +20,10 @@ pub enum MailAction {
     /// Blocked. With none of that left, moves what's in the archive back to the inbox. Not a
     /// draft, nor what's in the trash.
     Archive,
-    /// E: puts a message's whole thread in Get back to, as `Archive` archives it (its mail in the
+    /// `s`: puts a message's whole thread in Get back to, as `Archive` archives it (its mail in the
     /// inbox, the archive and News), read or not as it was.
     GetBackTo,
-    /// I: puts a message's whole thread back in the inbox, to sort through (its mail in Get back
+    /// `a`: puts a message's whole thread back in the inbox, to sort through (its mail in Get back
     /// to, the archive and News), read or not as it was.
     SortThrough,
     /// Marks a message read, or unread again.

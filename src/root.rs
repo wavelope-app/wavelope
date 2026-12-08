@@ -191,7 +191,7 @@ pub struct Root {
     /// The ⋮ menu's row picked with the keyboard (or under the mouse), by its place in
     /// `MoreItem::all`.
     more_selection: Option<usize>,
-    /// A question over the page (moving a sender to News), with the keyboard.
+    /// A question over the page (`confirm.rs`: before something that lasts), with the keyboard.
     asking: Option<Asking>,
     /// The compose page's events (`Page::Compose`).
     _compose_subscription: Option<Subscription>,

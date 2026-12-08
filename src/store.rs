@@ -227,7 +227,7 @@ pub enum Mailbox {
 }
 
 impl Mailbox {
-    /// Every mailbox: first those with a digit, in the order of ⌘1…⌘8, then Get back to.
+    /// Every mailbox: first those with a digit, in their order (`NUMBERED`), then Get back to.
     pub const ALL: [Mailbox; 9] = [
         Mailbox::Inbox,
         Mailbox::Sent,

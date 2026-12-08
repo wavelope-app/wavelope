@@ -13,10 +13,9 @@
 //! drawer's name, centered and underlined in its color (`underline.rs`, drawn in as the drawer
 //! opens). Sort through: everything in the inbox, read or not, newest first; a sender not approved
 //! yet is no different but for their name in purple, a question mark in a circle before it. Get
-//! back to: what E put there, newest first. Archive: as the other mailboxes, by date. Empty, a
+//! back to: what `s` put there, newest first. Archive: as the other mailboxes, by date. Empty, a
 //! drawer says so, and nothing more. The drawers are over every list whose mail can go into them
-//! (all but the Drafts' and the Trash's, search results too): it leaves room at its bottom for
-//! them.
+//! (all but the Drafts', search results too): it leaves room at its bottom for them.
 //!
 //! The other mailboxes load a page at a time as they scroll, under headings by date: Today,
 //! Yesterday, Last week, October 2025.
@@ -173,8 +172,7 @@ pub struct MailList {
     /// Where the mouse was as ⌃D or ⌃U scrolled the list under it: the messages going by
     /// under it aren't selected.
     still_mouse: StillMouse,
-    /// When the drawer it lists was opened: the line under its name is drawn in from then.
-    /// When the list's name showed, its line drawing in from then.
+    /// When the list's name showed: the line under it is drawn in from then.
     title_shown: Option<Instant>,
 }
 
@@ -228,9 +226,6 @@ impl MailList {
         self.emails.iter().map(|email| email.id).collect()
     }
 
-    /// Reads the list again (as many pages as were loaded), keeping the scroll position, and the
-    /// selection on the same message, or on the one that took its place if it's gone (archived,
-    /// say).
     /// The drafts' list: the one a draft being written changes.
     pub fn shows_drafts(&self) -> bool {
         self.mode == ListMode::Mailbox(Mailbox::Drafts)
@@ -249,6 +244,9 @@ impl MailList {
         }
     }
 
+    /// Reads the list again (as many pages as were loaded), keeping the scroll position, and the
+    /// selection on the same message, or on the one that took its place if it's gone (archived,
+    /// say).
     pub fn reload(&mut self, cx: &mut Context<Self>) {
         let selected_index = self.selected_index();
         let scroll_top = self.list_state.logical_scroll_top();

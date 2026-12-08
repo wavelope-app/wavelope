@@ -1,4 +1,4 @@
-//! Sample mail for Phase 2, before there's a server to sync with: a new database starts with it
+//! Sample mail, before there's a server to sync with: a new database starts with it
 //! (unless `--empty`). Times are relative to now, so the lists show today and yesterday. The
 //! archive goes back more than a year, to page through.
 //!

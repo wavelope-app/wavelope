@@ -32,8 +32,9 @@
 //! A reply is written at the bottom of the thread (`reply`), on a sheet under the others, with its
 //! buttons along the bottom of its sheet.
 //!
-//! Mail from a sender who isn't approved never loads images or other remote content. (Phase 2
-//! shows the text part only, so nothing remote loads for anyone yet; the band says what would.)
+//! Mail from a sender who isn't approved never loads images or other remote content. The sheet
+//! never loads any (an image is a chip); the original's window does, for my own mail and an
+//! approved sender's (`Store::remote_content`).
 
 use std::cell::Cell;
 use std::collections::HashMap;

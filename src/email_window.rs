@@ -58,7 +58,7 @@ pub struct EmailWindow {
     view: Option<Entity<EmailView>>,
     subject: SharedString,
     title_bar: ui::TitleBar,
-    /// A question over the page (moving a sender to News), with the keyboard.
+    /// A question over the page (`confirm.rs`: before something that lasts), with the keyboard.
     asking: Option<Asking>,
     _subscriptions: Vec<Subscription>,
 }
