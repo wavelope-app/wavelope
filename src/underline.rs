@@ -1,7 +1,8 @@
 //! The line under the open drawer's name over its list (`mail_list`), as "Your data comes along"
 //! is underlined on the OK10 page (`references/inbox-mist.html`): the top edge of a flattened
-//! ellipse, thickest in the middle and thinning out to nothing at its ends, turned a degree, in the
-//! drawer's color. It's drawn in from the left as the drawer opens (`drawn_in`).
+//! ellipse, thickest in the middle, thinning out to a point at its left end and to a soft, round
+//! tip at its right, turned a degree, in the drawer's color. It's drawn in from the left as the
+//! drawer opens (`drawn_in`), its end round as it goes, as a pen's tip.
 //!
 //! Its outline is plain geometry (`outline`), unit tested; `paint` fills it.
 
@@ -12,8 +13,9 @@ use gpui::{Bounds, Hsla, PathBuilder, Pixels, Window, point, px};
 
 /// How far past the name the line goes, each side.
 pub const OVERHANG: f32 = 3.;
-/// How thick it is in the middle.
+/// How thick it is in the middle, and at its right end, which is round.
 const THICKNESS: f32 = 3.5;
+const TIP: f32 = 1.8;
 /// The box it's drawn in, under the name: as tall as the ellipse whose top edge it is, reaching
 /// `BELOW` under the name's line, so its top is `THICKNESS` above that line's bottom.
 pub const HEIGHT: f32 = BELOW + THICKNESS;
@@ -22,28 +24,51 @@ pub const BELOW: f32 = 8.;
 const TURN: f32 = -PI / 180.;
 /// How long drawing it in takes.
 pub const DRAW_IN: Duration = Duration::from_millis(550);
-/// How many points each of its edges has.
+/// How many points each of its edges has, and its round end between them.
 const STEPS: usize = 48;
+const CAP: usize = 8;
 
 /// The line's outline in a box `width` wide and `HEIGHT` tall (from its top left corner), drawn
 /// as far as `drawn` (0 to 1) of its width from the left: along its top edge, the outer one, from
-/// its left end to where it's drawn to, and back along its bottom edge, the inner one; turned
-/// about the middle of the box. Where it's cut off, the cut is square to it.
+/// its left end to where it's drawn to, round its end there, and back along its bottom edge, the
+/// inner one; turned about the middle of the box. Its end, where it's drawn to, is half a circle
+/// as wide as the line is there, past it (by `TIP / 2` once it's drawn in).
 pub fn outline(width: f32, drawn: f32) -> Vec<(f32, f32)> {
-    let (rx, outer, inner) = (width / 2., HEIGHT / 2., HEIGHT / 2. - THICKNESS);
+    let (rx, ry) = (width / 2., HEIGHT / 2. - THICKNESS / 2.);
     let (cx, cy) = (width / 2., HEIGHT / 2.);
-    // A point of the ellipse by its angle, from 0 at its left end to π at its right, on its top
-    // half (an edge's vertical radius).
-    let at = |angle: f32, ry: f32| (cx - rx * angle.cos(), cy - ry * angle.sin());
+    // A point of its middle, halfway between the ellipse's top edge and its inner one, by its
+    // angle, from 0 at its left end to π at its right.
+    let middle = |angle: f32| (cx - rx * angle.cos(), cy - ry * angle.sin());
+    // How thick it is there: as thick as the ellipse's edges make it on the left, to nothing at
+    // its end; on the right, thinning out only to `TIP`.
+    let thickness = |angle: f32| {
+        if angle <= PI / 2. {
+            THICKNESS * angle.sin()
+        } else {
+            TIP + (THICKNESS - TIP) * angle.sin()
+        }
+    };
+    let edge = |angle: f32, side: f32| {
+        let (x, y) = middle(angle);
+        (x, y + side * thickness(angle) / 2.)
+    };
     // How far round it's drawn, from where it's cut off.
     let cut = drawn.clamp(0., 1.) * width;
     let end = ((cx - cut) / rx).clamp(-1., 1.).acos();
     let angle = |step: usize| end * step as f32 / STEPS as f32;
-    let top = (0..=STEPS).map(|step| at(angle(step), outer));
+    let top = (0..=STEPS).map(|step| edge(angle(step), -1.));
+    // Round its end, from the top edge's last point to the bottom one's first.
+    let (x, y) = middle(end);
+    let radius = thickness(end) / 2.;
+    let round = (1..CAP).map(|step| {
+        let turn = PI * step as f32 / CAP as f32 - PI / 2.;
+        (x + radius * turn.cos(), y + radius * turn.sin())
+    });
     // Back along the bottom edge, which meets the top one at the left end: not that point twice.
-    let bottom = (1..=STEPS).rev().map(|step| at(angle(step), inner));
+    let bottom = (1..=STEPS).rev().map(|step| edge(angle(step), 1.));
     let (sin, cos) = TURN.sin_cos();
-    top.chain(bottom)
+    top.chain(round)
+        .chain(bottom)
         .map(|(x, y)| {
             let (dx, dy) = (x - cx, y - cy);
             (cx + dx * cos - dy * sin, cy + dx * sin + dy * cos)
@@ -103,9 +128,11 @@ pub fn paint(bounds: Bounds<Pixels>, drawn: f32, color: Hsla, window: &mut Windo
 mod tests {
     use super::*;
 
-    /// How thick the line is at `x`: between its edges there (top: the first half of the points).
+    /// How thick the line is at `x`: between its edges there (the top one first, then its round
+    /// end and the bottom one).
     fn thickness_at(points: &[(f32, f32)], x: f32) -> f32 {
-        let (top, bottom) = points.split_at(STEPS + 1);
+        let (top, rest) = points.split_at(STEPS + 1);
+        let bottom = &rest[CAP - 1..];
         let nearest = |edge: &[(f32, f32)]| {
             edge.iter()
                 .min_by(|a, b| (a.0 - x).abs().total_cmp(&(b.0 - x).abs()))
@@ -116,16 +143,24 @@ mod tests {
     }
 
     #[test]
-    fn the_line_is_thickest_in_the_middle_and_thins_out_to_its_ends() {
+    fn the_line_is_thickest_in_the_middle_and_thins_out_to_a_point_and_a_soft_tip() {
         let width = 200.;
         let line = outline(width, 1.);
-        assert_eq!(line.len(), 2 * STEPS + 1);
+        assert_eq!(line.len(), 2 * STEPS + CAP);
         let middle = thickness_at(&line, width / 2.);
         assert!((middle - THICKNESS).abs() < 0.1, "{middle}");
         assert!(thickness_at(&line, width / 8.) < middle);
-        // Its ends are points, at either side of the box.
+        // It thins out more softly on the right.
+        assert!(thickness_at(&line, width * 7. / 8.) > thickness_at(&line, width / 8.) + 0.5);
+        // Its left end is a point at the box's side; its right end is round, `TIP` thick, and
+        // goes past the box by half that.
         let (left, right) = (line[0], line[STEPS]);
         assert!(left.0.abs() < 0.1 && (right.0 - width).abs() < 0.1);
+        let bottom_right = line[STEPS + CAP];
+        let tip = (right.0 - bottom_right.0).hypot(right.1 - bottom_right.1);
+        assert!((tip - TIP).abs() < 0.05, "{tip}");
+        let furthest = line.iter().map(|point| point.0).fold(0., f32::max);
+        assert!((furthest - (width + TIP / 2.)).abs() < 0.1, "{furthest}");
         // Turned counterclockwise: its right end is higher than its left.
         assert!(right.1 < left.1 - 2.);
         // It stays in its box (but for the turn's little more at the ends).
@@ -133,11 +168,15 @@ mod tests {
     }
 
     #[test]
-    fn drawn_in_part_way_it_stops_where_it_is_drawn_to() {
+    fn drawn_in_part_way_it_stops_where_it_is_drawn_to_its_end_round() {
         let width = 200.;
         let half = outline(width, 0.5);
+        // Round, its end goes past where it's drawn to by half its thickness there.
         let furthest = half.iter().map(|point| point.0).fold(0., f32::max);
-        assert!((furthest - width / 2.).abs() < 1., "{furthest}");
+        assert!(
+            (furthest - (width + THICKNESS) / 2.).abs() < 0.1,
+            "{furthest}"
+        );
         // Not drawn at all, it's a point.
         let none = outline(width, 0.);
         assert!(none.iter().all(|point| point.0.abs() < 0.1));

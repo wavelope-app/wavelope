@@ -23,10 +23,10 @@ What it's for:
   many messages it holds (a check when it's empty) and the key that moves one into it, an arrow
   pointing into it in its keycap. A click opens one. They stand in a mist of the page's color, the
   list fading into it as it scrolls under them. The open drawer's name heads its list, centered,
-  underlined in its color by a stroke thinning out at its ends, a degree off, drawn in from the left
-  as the drawer opens (`references/inbox-mist.html`, Centered). The toolbar's tabs are the Inbox
-  (with its drawers), Sent, News and Spam. Only archiving (or moving it elsewhere) takes a message
-  out of the inbox.
+  underlined in its color by a stroke thinning out to a point at its left end and to a soft, round
+  tip at its right, a degree off, drawn in from the left as the drawer opens
+  (`references/inbox-mist.html`, Centered). The toolbar's tabs are the Inbox (with its drawers),
+  Sent, News and Spam. Only archiving (or moving it elsewhere) takes a message out of the inbox.
 - **Read when you've read it.** A message is marked read once it's been read to its end: 3 seconds
   after the bottom of its sheet is on the page. In its bottom left corner, where the eye is at the
   end of the text, a green ring fills up, "Marking as read"; then it's gone, and the folded corner
@@ -278,7 +278,7 @@ apart from the field's own `⌘A`, `⌘C` and `⌘Z` (select all, copy, undo typ
 | `root/drawers.rs` | the inbox's drawers along the bottom of its page, in a mist: Sort through, Get back to, the archive; their counts and keys |
 | `tab_pill.rs` | the open tab's pill sliding over to the next one |
 | `mail_list.rs` | the list of messages: the drawer's name over the inbox's, Get back to's and the archive's, and the dates over a mailbox's, paged |
-| `underline.rs` | the line under the open drawer's name, thinning out at its ends, drawn in as it opens (its outline unit tested) |
+| `underline.rs` | the line under the open drawer's name, thinning out to a point on the left and a soft tip on the right, drawn in as it opens (its outline unit tested) |
 | `email_view.rs` | a message on its sheet: body, attachments, marking it read in its corner; the band over a new or blocked sender's (their address, what doesn't load, Approve and Block); its thread, every message in full, the current one with the gold dot |
 | `margin.rs` | who wrote a message, beside its sheet: their picture, name and when, theirs on the left, mine on the right |
 | `fold.rs` | an unread message's folded corner, in a list and open, turning over as it's read or unread (shared by every view: `Folds`); the sheet's paper and shadow while it's folded |
