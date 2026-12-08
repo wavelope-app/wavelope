@@ -56,9 +56,16 @@ Newest first within each section. See TASK.md for the brief.
 - [ ] Incremental sync with `Email/changes` and `Mailbox/changes` (state strings in
       `settings`), and push (EventSource) while the app runs.
 - [ ] Send `pending_changes` (`store::Change`: `mailbox=…`, `seen=…`, `send`, `destroy=<jmap
-      id>`) with `Email/set` and `EmailSubmission/set`, then clear them; retry while offline.
-      Read them back with a `Change::parse` and `Store::pending()`; collapse each message's
-      changes to its last mailbox and read state (archive then undo queues two moves).
+      id>`, read back with `FromStr`) with `Email/set` and `EmailSubmission/set`, then clear
+      them; retry while offline. Before the sync is written (review finding 5): a migration
+      adding `attempts` and `error` to `pending_changes`, so a `notFound` or `invalidProperties`
+      doesn't stop the queue; and a pure, tested `coalesce` of a message's changes into one
+      patch (the last `mailbox=` and `seen=` win, `send` first: archive then ⌘Z is nothing), its
+      keys being what's dirty here, which an incoming change mustn't overwrite.
+- [ ] Sending twice after a timeout: `send_draft` gives the message its Message-ID; before
+      creating it again, look it up on the server (`Email/query` by its header). A reply sends
+      `inReplyTo` and `references` from `message_id` and `references_header`, and queues
+      `$answered` on what it answers.
 - [ ] Bodies: the text part (`textBody`, `fetchTextBodyValues`) and the HTML part
       (`htmlBody`, `fetchHTMLBodyValues`) go to `insert_incoming`, which picks Phase 3's route
       (`phase3-plan.md`). `textBody` falls back to the `text/html` part in HTML-only mail (RFC
@@ -68,25 +75,52 @@ Newest first within each section. See TASK.md for the brief.
       split `attachments::download` into a fetch (on `background_executor`) and storing the
       file (main thread), with a "Downloading…" state on the row. The log lines stay.
 - [ ] Approved senders and News: decide where they live on the server (contacts group or
-      a Sieve rule), so other clients agree. `insert_incoming` files a news sender's mail in
-      News by writing `mailbox` directly, with no pending change: route it through
-      `set_email_state` if News is a server mailbox.
+      a Sieve rule), so other clients agree. `insert_incoming` files a news or blocked sender's
+      mail there by writing `mailbox` directly, with no pending change: once the row has a
+      `jmap_id` and that isn't the server's mailbox, record a `Change::Mailbox` in the same
+      transaction (review finding 4), or the next sync puts it back.
+- [ ] Senders: my own mail (and mail without an address) makes none now (Phase 4's review).
+      The people I've written to could start approved, from my Sent mail on the first sync.
 - [ ] Drafts synced to the server's Drafts mailbox.
 - [ ] The sync on its own connection (`Store::open`) and thread, committing in small batches
       (an `Email/get` page per transaction): the UI's writes wait up to rusqlite's 5 s busy
       timeout behind a long one. One `MailEvent::Changed` per batch, through a channel that a
       `cx.spawn` task drains (as `Spelling::load_in_background` does).
-- [ ] Ingest what the server sends: `Incoming` has no `jmap_id`, `thread_id`, `Message-ID` or
-      `References` (a reply needs them for `In-Reply-To`), HTML or attachments. New columns
-      (`message_id`, `references_header`, `sent_at`) and a `sync_state` table by migration;
-      `Store::upsert_from_server` keyed on `jmap_id`, keeping `mailbox` and `seen` of rows
-      with pending changes. One tested function maps a message's mailboxes (a set in JMAP)
-      to one of the seven (trash > junk > drafts > sent > inbox > archive; other folders
-      Archive). A row with an unknown mailbox code fails its whole list now
-      (`mailbox_column`): the mapping must make that impossible.
+- [ ] Ingest what the server sends: `Incoming` has its Message-ID and References now
+      (`message_id`, `references_header`, migration 8), but no `jmap_id`, `thread_id` or
+      attachments: one `insert_incoming` should store all of a message, in one transaction (the
+      caller adds attachments and joins threads on its own now). Columns still to add:
+      `sent_at` (`received_at` is also when a draft was saved; JMAP has both) and `blob_id` (the
+      raw message). `Store::upsert_from_server` keyed on `jmap_id`, keeping `mailbox` and `seen`
+      of rows with pending changes.
+- [ ] Sync state (review finding 8): a `sync_state (key, value)` table for the account id, the
+      session and each type's state string, the `identityId` sending needs, and push's cursor,
+      written in the transaction of the rows a `/changes` response made (or a crash replays or
+      skips them). Drop `mock_blobs` in the migration where blobs download for real.
+- [ ] Mailboxes (review finding 6, decide before the sync): a message is in a set of mailboxes
+      in JMAP, here in one. Keep the server's set as last seen in an `email_mailboxes (email_id,
+      mailbox_jmap_id)` table, `emails.mailbox` the one shown, by priority (trash > junk >
+      drafts > blocked > later > news > inbox > sent > archive), so a move patches
+      `mailboxIds/<old>: null, mailboxIds/<new>: true` and keeps labels. News, Get back to and
+      Blocked have no JMAP role: create them by name (`Mailbox/set`), their ids in
+      `mailboxes.jmap_id`. Mail in a folder Waterway doesn't know: shown in the archive, never
+      moved unless sorted. The database refuses a mailbox code it doesn't know now (a foreign
+      key, migration 8), and reading one is an error: the mapping must never write one.
+- [ ] Keywords (review finding 7): only `$seen` has a column. `emails.keywords` (the server's
+      object), `Change::Keyword { name, set }` with `seen=` as one of them: `$answered` and
+      `$forwarded` on what's answered or forwarded (a forward needs a `forward_of`), `$flagged`,
+      and `$junk`/`$notjunk` with Spam and Not spam, which the server's filter learns from.
+- [ ] Threads (review finding 9): when a message first gets its `jmap_id`, it and everything
+      still in its `local:` thread take the server's `threadId` (`Store::adopt_server_thread`,
+      tested), or a second reply not yet sent stays in a thread of its own.
+- [ ] Ids from the server get types of their own as the sync adds them (`JmapId`, `BlobId`,
+      `ThreadId`, and `AttachmentId`), as a message's id here is an `EmailId`: never one for
+      another.
 - [ ] Reloads after a change: `MailList::reload` re-reads as many rows as are loaded (all of
       them after `G` in the archive). Cap it near the selection (5 × `PAGE`) before real
-      mailboxes come in.
+      mailboxes come in. Sort through and Get back to are loaded whole, up to `INBOX_LIMIT`
+      (2000), while their drawers count all of it: with a real inbox, page them too, or say
+      there's more (review finding 16).
 
 ### Phase 2.1 follow-ups
 
@@ -111,6 +145,38 @@ Newest first within each section. See TASK.md for the brief.
       Slovak reply marks its words as misspelled).
 
 ## Done
+
+### 2026-12-08: The review, and its fixes (branch `review-fixes`)
+
+A review of the code (by Fable 5.2, in a subagent) for idiomatic Rust, modularity, what to clean
+up, and a data model fit for the JMAP sync. Fixed, a commit each (or a few together):
+
+- The database ready for the sync (1–5): migration 8 builds `emails` again, its ids never given
+  again (AUTOINCREMENT, past any id a pending change names), `mailbox` and `trashed_from` must
+  be mailboxes there are and `in_reply_to` a message there is (a foreign key empties it), with
+  `message_id` and `references_header`; the steps run with foreign keys off, each committed only
+  if every key still finds its row. Emptying the Trash keeps what's waiting to be sent. Sending
+  gives a message a Message-ID and a reply its References. My own mail makes no sender. A
+  `Change` reads back from its code; `pending_changes` has an index by message.
+- Mailboxes and languages are stored and read as themselves (`ToSql`, `FromSql`), an unknown code
+  an error; rows are read by column name (19, 22).
+- Errors (14): the `Store` returns a `Result` from everything; a view logs what it can only go
+  on from with `LogErr::log_err` (Zed's idiom).
+- `mail::change` is a function per action (15); Sort through and Get back to one `whole_list`
+  (16); the actions that show a mailbox one table, `show_actions!`, the digits from
+  `Mailbox::NUMBERED` (17); asking first is `confirm::act`/`confirm::ask`, for either window
+  (`Asks`, 13); writing starts from a pure `compose::start`, unit tested (11).
+- A thread loads in two queries; a message's HTML only when the original's window opens it
+  (`has_html`, `Store::html`); a message read or moved keeps its text, and its selection (10).
+- No module-wide `allow(dead_code)` (20): it hid three things. `store.rs` is in parts, and where
+  a mailbox is in the window is `navigation.rs` (12). A message's id is an `EmailId` (21).
+  Queries built once, fewer copies, narrower visibility (23). Comments left from renames (18).
+
+Not done, and why: `text_field.rs` stays one file (3,650 lines, in MARK sections), to stay in
+step with Self's copy. Findings 3 (the rest), 4–9 and 16 are about the sync, and wait for it:
+they're under Phase 5 above. The review judged these fine: the queue's design, `in_transaction`,
+migrations, paging, senders and `remote_content`, `address.rs`, `mail::apply`/`revert`, FTS5,
+`attachments.rs`, the key contexts, `MailEvent`, `root.rs`'s size, `log_keystrokes`.
 
 ### 2026-12-08: Phase 4.6, every list's name in its color; quiet dates; the Trash empties (branch `phase-4.6`)
 
