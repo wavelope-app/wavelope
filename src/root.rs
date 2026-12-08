@@ -1,11 +1,13 @@
-//! The main window: a toolbar with the mailboxes as tabs (Inbox, Sent, News, Archive, Spam;
-//! Drafts and Trash in the ⋮ menu), and below it a mailbox's list, a message, the settings, or
-//! a message being written. Writing happens here: a new message (or a forward, or a draft) on a
+//! The main window: a toolbar with the mailboxes as tabs (Inbox, Sent, News, Spam; Drafts, Trash
+//! and Blocked in the ⋮ menu), and below it a mailbox's list, a message, the settings, or a message
+//! being written. The inbox's list has drawers along the bottom of the page (`drawers.rs`): Sort
+//! through (the inbox itself), Get back to and the archive, one of them open. Writing happens here: a new message (or a forward, or a draft) on a
 //! page of its own, a reply at the bottom of its thread (`write`). Other windows write here too
 //! (`write_in_main_window`).
 //!
 //! A message that leaves for another mailbox flies there (`flight.rs`): it folds into an
-//! envelope that flies to the mailbox's tab, or to the ⋮ menu for Drafts and Trash. Undoing
+//! envelope that flies to the mailbox's tab, its drawer (or the Inbox tab, with the drawers out of
+//! sight), or the ⋮ menu for Drafts, Trash and Blocked. Undoing
 //! that flies it back out, to where the message shows again.
 //!
 //! Picking another tab slides the open tab's pill over to it (`tab_pill.rs`). Tab and ⇧Tab go
@@ -42,6 +44,7 @@ use crate::text_field::{self, TextField, TextFieldEvent};
 use crate::theme::{self, Theme, ThemeMode, theme, ui_px};
 use crate::ui::{self, icon};
 
+mod drawers;
 mod more_menu;
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -57,13 +60,23 @@ impl ToolbarMenu {
     }
 }
 
-/// What a flight can fly to: a tab, or the ⋮ button (Drafts and Trash are in its menu). And
-/// the row of tabs, which the open tab's pill slides along.
+/// What a flight can fly to: a tab, one of the inbox's drawers, or the ⋮ button (Drafts, Trash
+/// and Blocked are in its menu). And the row of tabs, which the open tab's pill slides along.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 enum Anchor {
     Tab(Mailbox),
+    Drawer(Mailbox),
     More,
     Tabs,
+}
+
+/// The toolbar's tab a mailbox shows under: the inbox's drawers, under the Inbox tab.
+fn toolbar_tab(mailbox: Mailbox) -> Mailbox {
+    if mailbox.is_drawer() {
+        Mailbox::Inbox
+    } else {
+        mailbox
+    }
 }
 
 type Anchors = HashMap<Anchor, Bounds<Pixels>>;
@@ -137,7 +150,8 @@ pub struct Root {
     page: Page,
     search: Entity<TextField>,
     searching: bool,
-    /// The counts on the tabs: new mail in the inbox, the news and spam; drafts.
+    /// The counts on the tabs and the drawers: what's in each drawer (the Inbox tab has Sort
+    /// through's), and the drafts.
     counts: HashMap<Mailbox, usize>,
     open_menu: Option<ToolbarMenu>,
     /// The menu last closed by a click outside it, and where (see `close_menu_from_outside`).
@@ -265,12 +279,13 @@ impl Root {
     fn refresh_counts(&mut self, cx: &mut Context<Self>) {
         let store = cx.global::<Store>();
         let count = |result: anyhow::Result<usize>| result.unwrap_or(0);
-        // Only the inbox counts what's new (the news and spam can wait); Drafts' count shows in
-        // the ⋮ menu.
-        self.counts = HashMap::from([
-            (Mailbox::Inbox, count(store.unseen_count(Mailbox::Inbox))),
-            (Mailbox::Drafts, count(store.count(Mailbox::Drafts))),
-        ]);
+        // The drawers count all they hold, read or not, and the Inbox tab what's to sort through
+        // (the news and spam can wait); Drafts' count shows in the ⋮ menu.
+        self.counts = Mailbox::DRAWERS
+            .into_iter()
+            .chain([Mailbox::Drafts])
+            .map(|mailbox| (mailbox, count(store.count(mailbox))))
+            .collect();
         cx.notify();
     }
 
@@ -317,8 +332,9 @@ impl Root {
     }
 
     fn set_tab(&mut self, mailbox: Mailbox, window: &mut Window, cx: &mut Context<Self>) {
-        // The pill slides over from where it is (the tabs show unless searching).
-        if mailbox != self.tab
+        // The pill slides over from where it is (the tabs show unless searching), to another tab
+        // (from drawer to drawer, it stays on the Inbox tab).
+        if toolbar_tab(mailbox) != toolbar_tab(self.tab)
             && !self.searching
             && !cx.reduce_motion()
             && let Some(from) = self.pill_at
@@ -518,14 +534,18 @@ impl Root {
         }
     }
 
-    /// What the flight to `mailbox` aims at: its tab if it's showing, else the ⋮ button.
+    /// What the flight to `mailbox` aims at: its drawer or its tab if it's showing; a drawer out
+    /// of sight, the Inbox tab; else the ⋮ button.
     fn anchor_for(&self, mailbox: Mailbox) -> Anchor {
         let anchors = self.anchors.borrow();
-        if anchors.contains_key(&Anchor::Tab(mailbox)) {
-            Anchor::Tab(mailbox)
-        } else {
-            Anchor::More
-        }
+        [
+            Anchor::Drawer(mailbox),
+            Anchor::Tab(mailbox),
+            Anchor::Tab(toolbar_tab(mailbox)),
+        ]
+        .into_iter()
+        .find(|anchor| anchors.contains_key(anchor))
+        .unwrap_or(Anchor::More)
     }
 
     /// Draws an anchor's place as it's laid out, for the next frame's flight.
@@ -1091,8 +1111,9 @@ impl Root {
             )
     }
 
-    /// The mailboxes as tabs, the open one in a pill, with their counts. Drafts and Trash have no
-    /// tabs (they're in the ⋮ menu), but while one is open, a tab for it shows at the end. After
+    /// The mailboxes as tabs, the open one in a pill, with their counts (the Inbox tab's open
+    /// with any of its drawers). Drafts, Trash and Blocked have no tabs (they're in the ⋮ menu),
+    /// but while one is open, a tab for it shows at the end. After
     /// another tab is picked, the pill slides over to it (`tab_pill`), drawn under the row from
     /// where the tabs were in the last frame (`drawn`); otherwise the open tab draws its own.
     fn render_tabs(
@@ -1103,7 +1124,8 @@ impl Root {
         window: &Window,
         cx: &mut Context<Self>,
     ) -> AnyElement {
-        let extra = (!Mailbox::TABS.contains(&self.tab)).then_some(self.tab);
+        let open = toolbar_tab(self.tab);
+        let extra = (!Mailbox::TABS.contains(&open)).then_some(open);
         // Where a tab was, in the row.
         let row = drawn.get(&Anchor::Tabs).copied();
         let in_row = |mailbox: Mailbox| {
@@ -1112,7 +1134,7 @@ impl Root {
                 .zip(row)
                 .map(|(tab, row)| Bounds::new(tab.origin - row.origin, tab.size))
         };
-        let target = in_row(self.tab);
+        let target = in_row(open);
         let now = Instant::now();
         let sliding = match &self.slide {
             Some(slide) if slide.is_over(now) => {
@@ -1129,7 +1151,6 @@ impl Root {
         if sliding.is_some() || target.is_some() {
             self.pill_at = sliding.or(target);
         }
-        let open = self.tab;
         // How dark a tab's text is: as much as the pill is under it.
         let cover = |mailbox: Mailbox| match sliding {
             Some(pill) => in_row(mailbox).map_or(0., |tab| tab_pill::coverage(pill, tab)),
@@ -1438,6 +1459,10 @@ impl Render for Root {
                     .overflow_hidden()
                     .bg(theme.background)
                     .child(content)
+                    .children(
+                        self.shows_drawers()
+                            .then(|| self.render_drawers(gulp, &theme, cx)),
+                    )
                     .children(self.asking.as_ref().map(Asking::render)),
             )
             .children(

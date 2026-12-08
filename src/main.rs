@@ -35,6 +35,7 @@ mod tab_pill;
 mod text_field;
 mod theme;
 mod ui;
+mod underline;
 mod window_state;
 
 use std::path::PathBuf;

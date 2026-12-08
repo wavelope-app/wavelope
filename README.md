@@ -16,9 +16,17 @@ What it's for:
   rest by its date, the sender's name in purple with a glowing question mark in a circle before
   it until they're approved, and never loads remote images or other external content. `y`
   approves the sender; `b` blocks them instead.
-- **Inbox zero by archiving.** The inbox has two sections, each newest first: "New", what's unread,
-  and "Seen", where a message goes once it's read. Only archiving (or moving it elsewhere) takes it
-  out of the inbox. What you need to get back to can stay.
+- **An inbox in drawers.** Along the bottom of the inbox's page, over its list, are three drawers:
+  Sort through (yellow), everything in the inbox, read or not, newest first (a message read stays
+  where it is); Get back to (red), where `e` puts a thread; and the archive (gray), where `a` does.
+  `i` puts one back to sort through. The open one is pulled out, in its full color; on each, how
+  many messages it holds (a check when it's empty) and the key that moves one into it, an arrow
+  pointing into it in its keycap. A click opens one. They stand in a mist of the page's color, the
+  list fading into it as it scrolls under them. The open drawer's name heads its list, centered,
+  underlined in its color by a stroke thinning out at its ends, a degree off, drawn in from the left
+  as the drawer opens (`references/inbox-mist.html`, Centered). The toolbar's tabs are the Inbox
+  (with its drawers), Sent, News and Spam. Only archiving (or moving it elsewhere) takes a message
+  out of the inbox.
 - **Read when you've read it.** A message is marked read once it's been read to its end: 3 seconds
   after the bottom of its sheet is on the page. In its bottom left corner, where the eye is at the
   end of the text, a green ring fills up, "Marking as read"; then it's gone, and the folded corner
@@ -126,8 +134,8 @@ What it's for:
   typed (from its first letter, where an address goes), a question.
 - **Mailboxes by date.** The archive, Sent, News, Spam, Drafts, Trash and Blocked load as you
   scroll, under big headings by date (Today, Yesterday, This week, Last week, Earlier this month,
-  then the months), a little gray, as every section's heading is (the inbox's, the settings'). `h`
-  and `l` jump from date to date, as they do between the inbox's sections (New, Seen).
+  then the months), a little gray, as every section's heading is (the settings' too). `h` and `l`
+  jump from date to date.
 - **Lists of paper.** Each message in a list is on a sheet of its own, as it is open, with square
   corners and no date, all of them alike. On its first line, its subject, then how many messages its
   thread has (on a little stack) and a paperclip for its attachments; on the second, who it's from
@@ -140,7 +148,7 @@ What it's for:
   shadow following the fold. Read, the corner unfolds, turning over on the fold, standing up and
   then lying flat as a piece of paper does; marked unread, it folds back down. `g` and `G` go to the
   first and the last. Picking a tab slides its pill over; `Tab` and `⇧Tab` go from tab to tab (the ⋮
-  menu's mailboxes too). Only the inbox counts what's new.
+  menu's mailboxes too). The Inbox tab counts what's to sort through, as its drawer does.
 - **The ⋮ menu by keyboard.** `0` opens it; `j`/`k`, `h`/`l` (group by group), `g`/`G` and
   Return work in it as in a list.
 - **Light and dark.** System, Light or Dark, in the ⋮ menu. The dark is "Warm graphite" from
@@ -236,12 +244,12 @@ outside the repo, each message in the mailbox the file gives it.
 | `r` / `⌘R`, `⇧R` / `⇧⌘R`, `f` | Reply, reply all, forward |
 | `⌘Z` | Undo the last of the above |
 | `j` / `k`, `↓` / `↑`, Return | Move through a list, open; while reading: the thread's next, previous message |
-| `h` / `l` | The previous, next section of a list (the inbox's, the archive's dates); while reading: the previous, next thread in the list |
+| `h` / `l` | The previous, next section of a list (a mailbox's dates); while reading: the previous, next thread in the list |
 | `g` / `G` | The first, last message of a list or a thread |
 | Space / `⇧Space` | Scroll a message |
 | `⌃D` / `⌃U` | Half a page down, up, gliding there (as Neovim with smooth scrolling); again on the way, it adds up. The selection (in a thread, the current message) stays where it is, and the mouse picks nothing as the page goes by under it, until it's moved |
 | Escape, `⌘[` | Back to the list; close the search |
-| `1`…`8` / `⌘1`…`⌘8` | Inbox, Sent, News, Archive, Spam, Drafts, Trash, Blocked (the number row by position, so on Slovak too) |
+| `1`…`8` / `⌘1`…`⌘8` | Inbox, Sent, News, the Archive drawer, Spam, Drafts, Trash, Blocked (the number row by position, so on Slovak too) |
 | `Tab` / `⇧Tab` | The next, previous tab, Drafts, Trash and Blocked included, around |
 | `0` / `⌘0` | The ⋮ menu; in it `j`/`k`, `h`/`l`, `g`/`G`, Return, Escape |
 | `/` / `⌘F`, `n` / `⌘N`, `⌘,`, `⌘/` | Search, new message, settings, these shortcuts |
@@ -266,8 +274,10 @@ apart from the field's own `⌘A`, `⌘C` and `⌘Z` (select all, copy, undo typ
 | `mail.rs` | what the shortcuts do to mail (`apply`, in one transaction), and undoing it (`revert`); the events every window listens to |
 | `root.rs` | the main window: toolbar, tabs, list or message, search |
 | `root/more_menu.rs` | the ⋮ menu and its keys |
+| `root/drawers.rs` | the inbox's drawers along the bottom of its page, in a mist: Sort through, Get back to, the archive; their counts and keys |
 | `tab_pill.rs` | the open tab's pill sliding over to the next one |
-| `mail_list.rs` | the list of messages, with the inbox's sections and the archive's dates, paged |
+| `mail_list.rs` | the list of messages: the drawer's name over the inbox's, Get back to's and the archive's, and the dates over a mailbox's, paged |
+| `underline.rs` | the line under the open drawer's name, thinning out at its ends, drawn in as it opens (its outline unit tested) |
 | `email_view.rs` | a message on its sheet: body, attachments, marking it read in its corner; the band over a new or blocked sender's (their address, what doesn't load, Approve and Block); its thread, every message in full, the current one with the gold dot |
 | `margin.rs` | who wrote a message, beside its sheet: their picture, name and when, theirs on the left, mine on the right |
 | `fold.rs` | an unread message's folded corner, in a list and open, turning over as it's read or unread (shared by every view: `Folds`); the sheet's paper and shadow while it's folded |
@@ -318,8 +328,9 @@ script/vm/e2e     # the app end to end, with a screen recording, in a macOS VM (
 ```
 
 `script/e2e/run` launches `Waterway.app` on a throwaway database with the sample mail and drives it
-with real keyboard and mouse events: it moves through the inbox (from section to section, to the
-last and the first, a new sender's among the rest by date), copies a new sender's address,
+with real keyboard and mouse events: it moves through the inbox, Sort through (to the last and the
+first, a new sender's among the rest by date, read and unread in one list), copies a new sender's
+address,
 sees the band over their message, sees it marked read after 3 seconds (counting down in its sheet's
 bottom left corner, its folded corner unfolding), finds its date in the margin on the left of its
 sheet and switches it between "ago" and in full, selects a word of a message by double-clicking it
@@ -331,7 +342,9 @@ skipped, archiving, undoing with the envelope flying back to its row), downloads
 attachment, replies in Slovak at
 the bottom of the thread (the language, keyboard and signature following the `.sk` address, the
 keyboard back to U.S. after) and sees the reply show at once in its place in the thread, then the
-page glide to it (where j puts it), blocks the new sender skipped (the envelope flying to the ⋮
+page glide to it (where j puts it), puts a message in Get back to with `e` (flying to its drawer),
+opens that drawer with a click, puts it back with `i` and undoes that, opens Sort through again
+with a click, blocks the new sender skipped (the envelope flying to the ⋮
 menu, Blocked there with `8`), undoes it and blocks them again, shows tabs with the number row on
 the Slovak keyboard, opens the reply in Sent and moves through its thread with k, the mouse moving
 over a message and a click, writes a new message on a page of its own (a misspelled last word in the

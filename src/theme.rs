@@ -9,7 +9,7 @@ use gpui::{
 };
 
 use crate::color::oklch;
-use crate::store::Store;
+use crate::store::{Mailbox, Store};
 
 /// The font for everything: Atkinson Hyperlegible Next, compiled in (`fonts.rs`).
 pub const SANS: &str = crate::fonts::FAMILY;
@@ -143,6 +143,12 @@ pub struct Theme {
     /// The open tab's pill, and its name on it: light on the frame's blue, or dark in the dark.
     pub tab_pill: Hsla,
     pub tab_pill_text: Hsla,
+    /// The inbox's drawers along the bottom of its page (`root/drawers.rs`), and the shadow the
+    /// open one casts on the page.
+    pub sort_through: DrawerColors,
+    pub get_back_to: DrawerColors,
+    pub archive: DrawerColors,
+    pub drawer_shadow: Hsla,
     /// An image in a message's text (`text_field.rs`): the chip around its icon and alt text,
     /// and the icon, a little picture: sky, sun and a green hill.
     pub image_chip: Hsla,
@@ -153,7 +159,39 @@ pub struct Theme {
 
 impl Global for Theme {}
 
+/// One of the inbox's drawers, in its color (yellow, red, gray): its front, pulled out (the open
+/// one) and pushed in, a shade darker; what's written on it; and the line under its name over its
+/// list.
+#[derive(Clone, Copy, Debug)]
+pub struct DrawerColors {
+    pub open: Hsla,
+    pub closed: Hsla,
+    pub text: Hsla,
+    pub stroke: Hsla,
+}
+
+/// A drawer's colors from its front's: pushed in, it's as the mockup's `brightness(0.86)` makes
+/// it, which takes about a tenth off the lightness and the chroma.
+fn drawer(front: (f32, f32, f32), text: (f32, f32, f32), stroke: (f32, f32, f32)) -> DrawerColors {
+    let (l, c, h) = front;
+    DrawerColors {
+        open: oklch(l, c, h).into(),
+        closed: oklch(l * 0.895, c * 0.895, h).into(),
+        text: oklch(text.0, text.1, text.2).into(),
+        stroke: oklch(stroke.0, stroke.1, stroke.2).into(),
+    }
+}
+
 impl Theme {
+    /// The colors of a drawer of the inbox's (`Mailbox::DRAWERS`).
+    pub fn drawer(&self, mailbox: Mailbox) -> DrawerColors {
+        match mailbox {
+            Mailbox::Later => self.get_back_to,
+            Mailbox::Archive => self.archive,
+            _ => self.sort_through,
+        }
+    }
+
     fn light(mode: ThemeMode) -> Self {
         Self {
             mode,
@@ -196,6 +234,23 @@ impl Theme {
             toolbar_hover: oklch(1., 0., 0.).hsla().alpha(0.14),
             tab_pill: oklch(0.970, 0.020, 230.).into(),
             tab_pill_text: oklch(0.420, 0.140, 258.).into(),
+            // From `references/inbox-mist.html`.
+            sort_through: drawer(
+                (0.880, 0.155, 93.),
+                (0.360, 0.080, 75.),
+                (0.840, 0.165, 88.),
+            ),
+            get_back_to: drawer(
+                (0.635, 0.195, 27.),
+                (0.990, 0.010, 25.),
+                (0.635, 0.195, 27.),
+            ),
+            archive: drawer(
+                (0.790, 0.012, 250.),
+                (0.280, 0.015, 250.),
+                (0.740, 0.014, 250.),
+            ),
+            drawer_shadow: oklch(0.300, 0.050, 255.).hsla().alpha(0.40),
             image_chip: oklch(0.955, 0.012, 240.).into(),
             image_sky: oklch(0.800, 0.095, 228.).into(),
             image_sun: oklch(0.880, 0.165, 92.).into(),
@@ -248,6 +303,23 @@ impl Theme {
             // Nearly the page's own dark: the open tab is a window onto it.
             tab_pill: oklch(0.225, 0.009, 70.).into(),
             tab_pill_text: oklch(0.910, 0.018, 230.).into(),
+            // The mockup's, toned down: a little darker and less bright on the dark page.
+            sort_through: drawer(
+                (0.760, 0.125, 90.),
+                (0.240, 0.045, 80.),
+                (0.740, 0.120, 90.),
+            ),
+            get_back_to: drawer(
+                (0.580, 0.140, 27.),
+                (0.950, 0.012, 25.),
+                (0.600, 0.145, 27.),
+            ),
+            archive: drawer(
+                (0.500, 0.009, 70.),
+                (0.940, 0.005, 70.),
+                (0.540, 0.009, 70.),
+            ),
+            drawer_shadow: oklch(0., 0., 0.).hsla().alpha(0.45),
             image_chip: oklch(0.300, 0.008, 70.).into(),
             image_sky: oklch(0.620, 0.100, 232.).into(),
             image_sun: oklch(0.860, 0.150, 92.).into(),
@@ -398,8 +470,10 @@ macro_rules! icons {
 }
 
 icons!(
+    "arrow-down",
     "ban",
     "check",
+    "check-bold",
     "chevron-down",
     "chevron-left",
     "chevron-right",
@@ -421,7 +495,6 @@ icons!(
     "user-round",
     "user-round-search",
     "x",
-    "zap",
 );
 
 impl AssetSource for Assets {

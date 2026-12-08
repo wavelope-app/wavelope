@@ -95,16 +95,20 @@ phases.
   (`attachments.rs`); `attachment N at X,Y`, `text of email N at X,Y`, `date of email N at X,Y`,
   `link of email N at X,Y`, `quote of email N at X,Y`, `email N in its thread at X,Y`, `email N in
   the list at X,Y` (the selected one), `reply in its thread at X,Y`, `countdown of email N at X,Y`,
-  `band of email N at X,Y`, `approve button at X,Y`, `block button at X,Y`, `clear search button
+  `band of email N at X,Y`, `approve button at X,Y`, `block button at X,Y`, `drawer MAILBOX at
+  X,Y` (`root/drawers.rs`), `clear search button
   at X,Y` (`email_view.rs`, `mail_list.rs`, `root.rs`, where the test
   clicks, through `layout::log_position`); `added sample mail` (`main.rs`).
 - The e2e script relies on the sample mail (`sample.rs`): subjects, senders, which are new and
   unread, who's blocked, how many each mailbox holds (the archive has more than two pages of
   `PAGE`), and its threads (the contract follows the proposal and the reply to it). Change them
   together.
-- The tabs and their digits: `Mailbox::TABS` (Inbox, Sent, News, Archive, Spam) are `1`–`5`, Drafts,
-  Trash and Blocked (in the ⋮ menu) `6`, `7` and `8`, in `Mailbox::NUMBERED`'s order, which Tab
-  and ⇧Tab follow too (`Mailbox::ALL` adds Get back to, which has no digit). `0` opens the ⋮ menu (`MoreItem::GROUPS` are its rows, which the keys go through;
+- The tabs and their digits: `Mailbox::TABS` (Inbox, Sent, News, Spam) are on the toolbar; the
+  inbox's drawers, `Mailbox::DRAWERS` (Sort through, which is the inbox, Get back to, Archive),
+  along the bottom of its page (`root/drawers.rs`), the Inbox tab open with any of them
+  (`root::toolbar_tab`). The digits go in `Mailbox::NUMBERED`'s order: Inbox, Sent, News, Archive
+  (its drawer) and Spam `1`–`5`, Drafts, Trash and Blocked (in the ⋮ menu) `6`, `7` and `8`, which
+  Tab and ⇧Tab follow too (`Mailbox::ALL` adds Get back to, which has no digit). `0` opens the ⋮ menu (`MoreItem::GROUPS` are its rows, which the keys go through;
   while it's open it has the keyboard, in the `MoreMenu` context). The e2e script presses them by
   key code and clicks the ⋮ menu's rows by position. The bindings match the digit characters; on a
   layout where the number row types letters (Slovak: + ľ š č…), `Root::number_row` reads the keys by
@@ -165,9 +169,11 @@ phases.
   buttons are along the bottom of its sheet (`ComposeView::render_buttons`). A `ComposeView` keeps
   its draft however it goes (`on_release`), and not before something's written in it. The ⌘
   mail keys don't reach the message answered while writing (`Mail && !Compose`).
-- The inbox lists everything in it, read or not: under "New", the unread mail; under "Seen", the
-  read mail; each newest first (`mail_list::inbox`). A new sender's mail is no different there but
-  for its badge. Only archiving or moving a message takes it out.
+- Sort through lists everything in the inbox, read or not, in one list, newest first
+  (`mail_list::inbox`): a message read stays where it is. A new sender's mail is no different there
+  but for its badge. Only archiving or moving a message takes it out. Each drawer's list starts with
+  its name (`Row::Drawer`, underlined by `underline.rs`) and leaves `ui::DRAWERS_HEIGHT` under its
+  last row for the drawers over it.
 - Threads: `emails.thread_id` (the server's thread id in Phase 5; `local:<id>` for one found
   here). A reply joins the thread of what it answers when its draft is first saved
   (`Store::join_thread`); a message on its own has none. A thread shows everything in it but

@@ -78,6 +78,19 @@ pub fn size(bytes: u64) -> String {
     }
 }
 
+/// A count with its thousands apart, as a drawer shows it: `1,284`.
+pub fn count(n: usize) -> String {
+    let digits = n.to_string();
+    let mut out = String::with_capacity(digits.len() + digits.len() / 3);
+    for (index, digit) in digits.chars().enumerate() {
+        if index > 0 && (digits.len() - index).is_multiple_of(3) {
+            out.push(',');
+        }
+        out.push(digit);
+    }
+    out
+}
+
 /// `Re: Subject`, without piling up `Re: Re:`.
 pub fn reply_subject(subject: &str) -> String {
     prefixed("Re:", subject)
@@ -132,6 +145,15 @@ pub fn forward_body(email: &Email) -> Rich {
 mod tests {
     use super::*;
     use chrono::TimeZone;
+
+    #[test]
+    fn a_count_has_its_thousands_apart() {
+        assert_eq!(count(0), "0");
+        assert_eq!(count(7), "7");
+        assert_eq!(count(999), "999");
+        assert_eq!(count(1284), "1,284");
+        assert_eq!(count(12_345_678), "12,345,678");
+    }
 
     #[test]
     fn a_reply_quotes_what_the_message_shows_and_a_forward_doesnt() {

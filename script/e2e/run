@@ -164,7 +164,7 @@ KEY_A=0 KEY_S=1 KEY_C=8 KEY_Z=6 KEY_Y=16 KEY_R=15 KEY_O=31 KEY_P=35 KEY_J=38 KEY
 KEY_M=46 KEY_N=45 KEY_F=3 KEY_W=13 KEY_Q=12 KEY_L=37 KEY_COMMA=43 KEY_SLASH=44
 KEY_G=5 KEY_0=29 KEY_D=2 KEY_1=18 KEY_2=19 KEY_3=20 KEY_4=21 KEY_5=23 KEY_6=22 KEY_7=26 KEY_TAB=48 KEY_RETURN=36 KEY_ESCAPE=53 KEY_DOWN=125 KEY_SPACE=49
 KEY_BACKSPACE=51 # for ⇧⌘⌫
-KEY_I=34 KEY_U=32 KEY_B=11 KEY_8=28
+KEY_I=34 KEY_U=32 KEY_B=11 KEY_8=28 KEY_E=14
 
 # Window-relative points to screen points.
 point() { echo "$((WX + $1)),$((WY + $2))"; }
@@ -235,11 +235,13 @@ check "the inbox lists all its mail, read or not: 10 messages" \
 check "2 of them from senders not approved yet" \
   equals "$(sql "select count(*) from emails e join senders s on s.address = e.from_address
     where e.mailbox = 'inbox' and not s.approved")" 2
-check "under New, the newest unread is selected" \
+check "in Sort through, the newest is selected" \
   equals "$(selected_subject)" "[waterway] Build failed on main"
+check "the drawers are along the bottom of the page" wait_for 3 log_has "drawer archive at "
+sleep 0.6
 shot 01-inbox
 
-step "j and k move through the list, h and l from section to section (New, Seen); c copies the address"
+step "j and k move through the list (Sort through is one, read or not: h and l have nowhere to jump); c copies the address"
 key $KEY_J
 sleep 0.3
 check "j selects the next message" equals "$(selected_subject)" "Q4 numbers"
@@ -248,12 +250,8 @@ sleep 0.3
 check "k goes back" equals "$(selected_subject)" "[waterway] Build failed on main"
 key $KEY_L
 sleep 0.3
-check "l jumps to the next section: Seen, the newest read" \
-  equals "$(selected_subject)" "Chata cez Silvestra"
-shot 01b-next-section
-key $KEY_H
-sleep 0.3
-check "h back to New" equals "$(selected_subject)" "[waterway] Build failed on main"
+check "l stays: no section after this one" \
+  equals "$(selected_subject)" "[waterway] Build failed on main"
 key $KEY_G shift
 sleep 0.3
 check "G jumps to the last message, the oldest read" \
@@ -381,7 +379,7 @@ shot 04b-spam-by-tab
 key $KEY_1
 check "1 back to the inbox" wait_for 3 log_since "showed tab inbox"
 
-step "Read through the new mail from the oldest: the last under New, in its thread"
+step "Read through the new mail from the oldest unread, in its thread"
 contract=$(id_of "Contract for the redesign")
 partnership=$(id_of "Partnership opportunity")
 invoice=$(id_of "Faktúra 2026/11")
@@ -390,11 +388,14 @@ q4=$(id_of "Q4 numbers")
 build=$(id_of "[waterway] Build failed on main")
 proposal=$(id_of "Proposal: website redesign")
 proposal_reply=$(id_of "Re: Proposal: website redesign")
-key $KEY_L
+key $KEY_G shift
 sleep 0.3
-key $KEY_K
+for _ in 1 2 3; do
+  key $KEY_K
+  sleep 0.15
+done
 sleep 0.3
-check "l to Seen and k back: the last under New, the oldest new message" \
+check "G and k three times: the oldest unread (the read mail is older)" \
   equals "$(selected_subject)" "Contract for the redesign"
 log_mark
 key $KEY_RETURN
@@ -497,7 +498,7 @@ key $KEY_A
 sleep 0.4
 shot 06b-archive-flying
 check "a archives the invoice" wait_for 3 log_since "archived email $invoice"
-check "it flies to the Archive tab" wait_for 3 log_since "flew email $invoice to archive"
+check "it flies to the Archive drawer" wait_for 3 log_since "flew email $invoice to archive"
 check "archived and read" equals "$(mailbox_of "$invoice") $(seen_of "$invoice")" "archive 1"
 check "back to the list" wait_for 3 log_since "showed list"
 log_mark
@@ -505,7 +506,7 @@ key $KEY_Z cmd
 check "⌘Z brings it back" wait_for 3 log_since "undid Archived of email $invoice"
 check "in the inbox again, as read as it was" equals "$(mailbox_of "$invoice") $(seen_of "$invoice")" "inbox 1"
 check "selected in the list again" wait_for 3 selected_is "$invoice"
-check "its envelope flying back out of the Archive tab" \
+check "its envelope flying back out of the Archive drawer" \
   wait_for 3 log_since "flew email $invoice back from archive"
 key $KEY_G
 sleep 0.3
@@ -513,7 +514,7 @@ key $KEY_J
 sleep 0.3
 key $KEY_J
 sleep 0.3
-check "g, j, j: Jana's, the third under New" equals "$(selected_subject)" "Večera v sobotu?"
+check "g, j, j: Jana's, the third" equals "$(selected_subject)" "Večera v sobotu?"
 log_mark
 key $KEY_RETURN
 check "Return opens it" wait_for 3 log_since "opened email $dinner"
@@ -594,7 +595,7 @@ shot 07d-thread-reply
 log_mark
 key $KEY_A
 check "a on my reply archives Jana's message" wait_for 3 log_since "archived email $dinner"
-check "it flies to the Archive tab" wait_for 3 log_since "flew email $dinner to archive"
+check "it flies to the Archive drawer" wait_for 3 log_since "flew email $dinner to archive"
 check "mine stays in Sent" equals "$(mailbox_of "$reply")" sent
 check "back to the list" wait_for 3 log_since "showed list"
 log_mark
@@ -626,17 +627,57 @@ key $KEY_ESCAPE
 check "Escape goes back to the inbox" wait_for 3 log_since "showed list"
 sleep 0.5
 shot 08c-back-to-inbox
-check "the build, read now, is selected: the newest under Seen" \
+check "the build, read now, stays where it was, selected: the newest" \
   equals "$(selected_subject)" "[waterway] Build failed on main"
 key $KEY_J
 sleep 0.3
-check "j: under Seen, newest first, what else was read" \
-  equals "$(selected_subject)" "Večera v sobotu?"
-key $KEY_K
+check "j: the Q4 numbers" equals "$(selected_subject)" "Q4 numbers"
+
+step "E puts a message in Get back to, a drawer of its own; I back in Sort through"
+log_mark
+key $KEY_E
+check "E moves the Q4 numbers to Get back to" wait_for 3 log_since "moved email $q4 to later"
+check "it flies to its drawer" wait_for 3 log_since "flew email $q4 to later"
+check "it's there, unread as it was" equals "$(mailbox_of "$q4") $(seen_of "$q4")" "later 0"
+check "the change waits to be sent to the server" \
+  equals "$(sql "select change from pending_changes where email_id = $q4 order by id desc limit 1")" "mailbox=later"
+sleep 1.3
+check "the Get back to drawer is on screen" wait_for 3 log_has "drawer later at "
+position=$(at "drawer later")
+log_mark
+click "${position%,*}" "${position#*,}"
+check "a click on it opens it" wait_for 3 log_since "showed tab later"
+check "with the sample's message waiting there" wait_for 3 log_since "loaded 2 emails in later"
+check "the Q4 numbers first, the newest" wait_for 3 selected_is "$q4"
+sleep 0.8
+shot 08c-get-back-to
+log_mark
+key $KEY_I
+check "I moves it back to the inbox" wait_for 3 log_since "moved email $q4 to inbox"
+check "flying to Sort through's drawer" wait_for 3 log_since "flew email $q4 to inbox"
+check "it's in the inbox" equals "$(mailbox_of "$q4")" inbox
+sleep 1.3
+log_mark
+key $KEY_Z cmd
+check "⌘Z puts it back in Get back to" wait_for 3 log_since "undid Moved to Sort through of email $q4"
+check "in the database too" equals "$(mailbox_of "$q4")" later
+sleep 1.3
+log_mark
+key $KEY_I
+check "I again" wait_for 3 log_since "moved email $q4 to inbox"
+sleep 1.3
+position=$(at "drawer inbox")
+log_mark
+click "${position%,*}" "${position#*,}"
+check "a click on Sort through's drawer opens it" wait_for 3 log_since "showed tab inbox"
+key $KEY_G
 sleep 0.3
-key $KEY_K
+for _ in 1 2 3 4; do
+  key $KEY_J
+  sleep 0.15
+done
 sleep 0.3
-check "k twice: the last under New, the new sender's, skipped and unread, oldest" \
+check "g and j four times: the new sender's, unread" \
   equals "$(selected_subject)" "Partnership opportunity"
 
 step "b blocks a sender: their mail goes to Blocked, in the ⋮ menu"
@@ -682,8 +723,8 @@ check "1 back to the inbox" wait_for 3 log_since "showed tab inbox"
 sleep 0.3
 key $KEY_G
 sleep 0.3
-check "g: New starts with what's still unread, the Q4 numbers" \
-  equals "$(selected_subject)" "Q4 numbers"
+check "g: the newest, the build, read or not" \
+  equals "$(selected_subject)" "[waterway] Build failed on main"
 
 step "On the Slovak keyboard the number row types ľ, š, č…, and still shows the tabs"
 "$helper" keyboard "$slovak_keyboard" >/dev/null 2>&1

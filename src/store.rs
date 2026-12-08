@@ -244,14 +244,12 @@ impl Mailbox {
         Mailbox::Trash,
         Mailbox::Blocked,
     ];
-    /// The tabs on the toolbar. Drafts, Trash and Blocked are in its ⋮ menu.
-    pub const TABS: [Mailbox; 5] = [
-        Mailbox::Inbox,
-        Mailbox::Sent,
-        Mailbox::News,
-        Mailbox::Archive,
-        Mailbox::Junk,
-    ];
+    /// The tabs on the toolbar. Drafts, Trash and Blocked are in its ⋮ menu; Get back to and the
+    /// archive are drawers of the inbox's (`DRAWERS`).
+    pub const TABS: [Mailbox; 4] = [Mailbox::Inbox, Mailbox::Sent, Mailbox::News, Mailbox::Junk];
+    /// The inbox's drawers, along the bottom of its page: Sort through (the inbox itself), Get
+    /// back to and the archive.
+    pub const DRAWERS: [Mailbox; 3] = [Mailbox::Inbox, Mailbox::Later, Mailbox::Archive];
 
     pub fn code(self) -> &'static str {
         match self {
@@ -278,6 +276,19 @@ impl Mailbox {
             Mailbox::Trash => "Trash",
             Mailbox::Blocked => "Blocked",
             Mailbox::Later => "Get back to",
+        }
+    }
+
+    /// One of the inbox's drawers (`DRAWERS`).
+    pub fn is_drawer(self) -> bool {
+        Self::DRAWERS.contains(&self)
+    }
+
+    /// The name on its drawer, and over its list: the inbox's is Sort through.
+    pub fn drawer_name(self) -> &'static str {
+        match self {
+            Mailbox::Inbox => "Sort through",
+            mailbox => mailbox.name(),
         }
     }
 
@@ -766,6 +777,7 @@ impl Store {
         Ok(())
     }
 
+    #[cfg(test)]
     pub fn unseen_count(&self, mailbox: Mailbox) -> Result<usize> {
         let count: i64 = self.connection.query_row(
             "SELECT count(*) FROM emails WHERE mailbox = ?1 AND NOT seen",

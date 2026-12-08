@@ -47,14 +47,14 @@ const SECTIONS: &[Section] = &[
         shortcuts: &[
             (&["j", "↓"], "Next message"),
             (&["k", "↑"], "Previous message"),
-            (
-                &["h", "l"],
-                "Previous, next section (the inbox's, the archive's dates)",
-            ),
+            (&["h", "l"], "Previous, next section (a mailbox's dates)"),
             (&["g", "G"], "First, last message"),
             (&["⌃D", "⌃U"], "Half a page down, up, gliding"),
             (&["Return"], "Open the selected message"),
-            (&["1–5", "⌘1–5"], "Inbox, Sent, News, Archive, Spam"),
+            (
+                &["1–5", "⌘1–5"],
+                "Inbox, Sent, News, the Archive drawer, Spam",
+            ),
             (&["6–8", "⌘6–8"], "Drafts, Trash, Blocked (in the ⋮ menu)"),
             (&["Tab", "⇧Tab"], "Next, previous tab (the ⋮ menu's too)"),
             (

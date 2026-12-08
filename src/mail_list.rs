@@ -9,10 +9,13 @@
 //! on a little stack of two cards, and its attachments; on the second, who it's from (their name,
 //! or their address without one), a faint chevron and the start of its text.
 //!
-//! The inbox is the home page: everything in it, read or not, under two headings, each newest
-//! first. "New": what's unread. "Seen": what's read. A sender not approved yet is no different but
-//! for their name in purple, a question mark in a circle before it. Archiving takes a message
-//! out. At inbox zero, the latest news shows instead.
+//! The inbox is the home page, in three drawers (`root/drawers.rs`), each list headed by its
+//! drawer's name, centered and underlined in its color (`underline.rs`, drawn in as the drawer
+//! opens). Sort through: everything in the inbox, read or not, newest first; a sender not approved
+//! yet is no different but for their name in purple, a question mark in a circle before it. Get
+//! back to: what E put there, newest first. Archive: as the other mailboxes, by date. At inbox
+//! zero, the latest news shows instead. A drawer's list leaves room at its bottom for the drawers
+//! over it.
 //!
 //! The other mailboxes load a page at a time as they scroll, under headings by date: Today,
 //! Yesterday, Last week, October 2025.
@@ -39,6 +42,7 @@ use crate::layout::{self, Layout};
 use crate::store::{EmailSummary, Mailbox, Store};
 use crate::theme::{self, Theme, UI_SCALE, theme, ui_px};
 use crate::ui::{self, icon};
+use crate::underline;
 
 actions!(
     mail_list,
@@ -79,6 +83,13 @@ const HEADING_SIZE: f32 = 26. * UI_SCALE;
 const HEADING_LINE_HEIGHT: f32 = 34. * UI_SCALE;
 const HEADING_GAP: f32 = 26.;
 const HEADING_BOTTOM: f32 = 12.;
+/// The open drawer's name over its list: bigger than a date (a size up), in the middle of the
+/// column, with room under it for its line (`underline.rs`); a date under it has a little more.
+const DRAWER_NAME_SIZE: f32 = 32. * UI_SCALE;
+const DRAWER_NAME_LINE_HEIGHT: f32 = 40. * UI_SCALE;
+const DRAWER_NAME_TOP: f32 = 4.;
+const DRAWER_NAME_BOTTOM: f32 = 30.;
+const HEADING_UNDER_DRAWER_NAME: f32 = 4.;
 /// A message's subject and the start of its text, in the interface's scale.
 const SUBJECT_SIZE: f32 = 19. * UI_SCALE;
 const SUBJECT_LINE_HEIGHT: f32 = 27. * UI_SCALE;
@@ -90,10 +101,8 @@ const LINE_GAP: f32 = 2.;
 const SHEET_PADDING_X: f32 = 28.;
 const SHEET_PADDING_Y: f32 = 16.;
 const SHEET_GAP: f32 = 8.;
-/// The inbox is listed whole (it's divided into sections); more than anyone keeps there.
+/// The inbox and Get back to are listed whole; more than anyone keeps there.
 const INBOX_LIMIT: usize = 2000;
-/// The inbox's first section: what's new.
-const NEW: &str = "New";
 /// The other mailboxes load this many at a time, the next page as the list nears its end.
 const PAGE: usize = 100;
 const SEARCH_LIMIT: usize = 200;
@@ -114,8 +123,11 @@ pub enum MailListEvent {
 
 #[derive(Clone, Debug, PartialEq)]
 enum Row {
-    /// A heading over a section: the inbox's "New" and "Seen", or a date over the messages
-    /// from then: Today, Last week, October 2025.
+    /// The open drawer's name over its list, one of the inbox's (`Mailbox::DRAWERS`): Sort
+    /// through, Get back to, Archive.
+    Drawer(Mailbox),
+    /// A heading over a section: a date over the messages from then (Today, Last week, October
+    /// 2025), or the inbox's "Latest news" at inbox zero.
     Heading(SharedString),
     Email(usize),
     Empty {
@@ -149,6 +161,8 @@ pub struct MailList {
     /// Where the mouse was as ⌃D or ⌃U scrolled the list under it: the messages going by
     /// under it aren't selected.
     still_mouse: StillMouse,
+    /// When the drawer it lists was opened: the line under its name is drawn in from then.
+    drawer_opened: Option<Instant>,
 }
 
 impl EventEmitter<MailListEvent> for MailList {}
@@ -169,6 +183,7 @@ impl MailList {
             hovered: None,
             glide: None,
             still_mouse: StillMouse::default(),
+            drawer_opened: None,
         };
         this.reload(cx);
         this
@@ -176,6 +191,8 @@ impl MailList {
 
     pub fn set_mode(&mut self, mode: ListMode, cx: &mut Context<Self>) {
         if mode != self.mode {
+            self.drawer_opened = matches!(mode, ListMode::Mailbox(mailbox) if mailbox.is_drawer())
+                .then(Instant::now);
             self.mode = mode;
             self.selected = None;
             self.glide = None;
@@ -198,6 +215,14 @@ impl MailList {
         self.mode == ListMode::Mailbox(Mailbox::Drafts)
     }
 
+    /// The room under the last row: a drawer's list leaves room for the drawers over it.
+    fn bottom(&self) -> f32 {
+        match self.mode {
+            ListMode::Mailbox(mailbox) if mailbox.is_drawer() => ui::DRAWERS_HEIGHT,
+            _ => LIST_BOTTOM,
+        }
+    }
+
     pub fn reload(&mut self, cx: &mut Context<Self>) {
         let selected_index = self.selected_index();
         let scroll_top = self.list_state.logical_scroll_top();
@@ -205,6 +230,10 @@ impl MailList {
         let (emails, rows, has_more) = match &self.mode {
             ListMode::Mailbox(Mailbox::Inbox) => {
                 let (emails, rows) = inbox(store);
+                (emails, rows, false)
+            }
+            ListMode::Mailbox(Mailbox::Later) => {
+                let (emails, rows) = later(store);
                 (emails, rows, false)
             }
             ListMode::Mailbox(mailbox) => {
@@ -253,7 +282,7 @@ impl MailList {
         let ListMode::Mailbox(mailbox) = self.mode else {
             return;
         };
-        if !self.has_more || mailbox == Mailbox::Inbox {
+        if !self.has_more || matches!(mailbox, Mailbox::Inbox | Mailbox::Later) {
             return;
         }
         let store = cx.global::<Store>();
@@ -281,7 +310,7 @@ impl MailList {
         let ListMode::Mailbox(mailbox) = self.mode else {
             return;
         };
-        if !self.has_more || mailbox == Mailbox::Inbox {
+        if !self.has_more || matches!(mailbox, Mailbox::Inbox | Mailbox::Later) {
             return;
         }
         let store = cx.global::<Store>();
@@ -485,7 +514,7 @@ impl MailList {
         }
         let now = scroll_of(&self.rows, self.list_state.logical_scroll_top());
         let from = self.glide.map_or(now, |(_, target)| target);
-        let to = half_page(&self.rows, from, page, down);
+        let to = half_page(&self.rows, from, page, self.bottom(), down);
         log(format_args!(
             "scrolled half a page {}",
             if down { "down" } else { "up" }
@@ -530,7 +559,10 @@ impl MailList {
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let content = match &self.rows[index] {
-            Row::Heading(title) => render_heading(index, title.clone(), cx),
+            Row::Drawer(mailbox) => self.render_drawer_name(*mailbox, window, cx),
+            Row::Heading(title) => {
+                render_heading(heading_above(&self.rows, index), title.clone(), cx)
+            }
             Row::Email(email) => self.render_email(*email, window, cx),
             Row::Empty { headline, detail } => render_empty(headline.clone(), detail.clone(), cx),
             Row::More => {
@@ -552,10 +584,54 @@ impl MailList {
             .justify_center()
             // A message's or a heading's row is as tall as `row_height` says (as its parts make
             // it anyway), so where each is in the list is known without laying it out.
-            .when(matches!(row, Row::Email(_) | Row::Heading(_)), |this| {
-                this.h(px(row_height(row, index)))
-            })
+            .when(
+                matches!(row, Row::Email(_) | Row::Heading(_) | Row::Drawer(_)),
+                |this| this.h(px(row_height(&self.rows, index))),
+            )
             .child(div().w(px(self.column_width)).child(content))
+            .into_any_element()
+    }
+
+    /// The open drawer's name over its list, in the middle of the column, a little gray (as a
+    /// heading is), underlined in the drawer's color; the line drawn in from the left as the
+    /// drawer opens.
+    fn render_drawer_name(&self, mailbox: Mailbox, window: &mut Window, cx: &App) -> AnyElement {
+        let theme = theme(cx);
+        let color = theme.drawer(mailbox).stroke;
+        let drawn = match self.drawer_opened {
+            Some(opened) if !cx.reduce_motion() && opened.elapsed() < underline::DRAW_IN => {
+                window.request_animation_frame();
+                underline::drawn_in(opened.elapsed())
+            }
+            _ => 1.,
+        };
+        div()
+            .pt(px(DRAWER_NAME_TOP))
+            .pb(px(DRAWER_NAME_BOTTOM))
+            .flex()
+            .justify_center()
+            .child(
+                div()
+                    .relative()
+                    .text_size(px(DRAWER_NAME_SIZE))
+                    .line_height(px(DRAWER_NAME_LINE_HEIGHT))
+                    .font_weight(gpui::FontWeight::BOLD)
+                    .text_color(theme.heading)
+                    .child(mailbox.drawer_name())
+                    .child(
+                        canvas(
+                            |_, _, _| {},
+                            move |bounds, _, window, _| {
+                                underline::paint(bounds, drawn, color, window)
+                            },
+                        )
+                        .absolute()
+                        .left(px(-underline::OVERHANG))
+                        .right(px(-underline::OVERHANG))
+                        .bottom(px(-underline::BELOW))
+                        .h(px(underline::HEIGHT)),
+                    ),
+            )
             .into_any_element()
     }
 
@@ -870,24 +946,34 @@ const FOLD: f32 = 20.;
 const SHEET_HEIGHT: f32 =
     2. * SHEET_PADDING_Y + SUBJECT_LINE_HEIGHT + LINE_GAP + PREVIEW_LINE_HEIGHT;
 
-/// The room at the bottom of the list, below its last row (at its top it's `ui::PAGE_TOP`).
+/// The room at the bottom of the list, below its last row (at its top it's `ui::PAGE_TOP`); a
+/// drawer's list leaves room for the drawers instead (`ui::DRAWERS_HEIGHT`).
 const LIST_BOTTOM: f32 = 48.;
 /// About how tall an empty list's message is, and "Loading more…": they're alone at the start or
 /// the end, so being out by a little doesn't move the messages around them.
 const EMPTY_HEIGHT: f32 = 140.;
 const MORE_HEIGHT: f32 = 54.;
 
-/// How tall a row of a list is: a message's sheet and the gap under it; a heading, with the room
-/// above it (none over the first row) and under it.
-fn row_height(row: &Row, index: usize) -> f32 {
-    match row {
+/// How tall row `index` of a list is: a message's sheet and the gap under it; a heading, with
+/// the room above it (`heading_above`) and under it; a drawer's name, with the room under it for
+/// its line.
+fn row_height(rows: &[Row], index: usize) -> f32 {
+    match &rows[index] {
         Row::Email(_) => SHEET_HEIGHT + SHEET_GAP,
-        Row::Heading(_) => {
-            let above = if index == 0 { 0. } else { HEADING_GAP };
-            above + HEADING_LINE_HEIGHT + HEADING_BOTTOM
-        }
+        Row::Heading(_) => heading_above(rows, index) + HEADING_LINE_HEIGHT + HEADING_BOTTOM,
+        Row::Drawer(_) => DRAWER_NAME_TOP + DRAWER_NAME_LINE_HEIGHT + DRAWER_NAME_BOTTOM,
         Row::Empty { .. } => EMPTY_HEIGHT,
         Row::More => MORE_HEIGHT,
+    }
+}
+
+/// The room above a heading: none over the first row, a little under a drawer's name (which has
+/// room under it already, for its line).
+fn heading_above(rows: &[Row], index: usize) -> f32 {
+    match index.checked_sub(1).map(|before| &rows[before]) {
+        None => 0.,
+        Some(Row::Drawer(_)) => HEADING_UNDER_DRAWER_NAME,
+        Some(_) => HEADING_GAP,
     }
 }
 
@@ -896,8 +982,8 @@ fn row_tops(rows: &[Row]) -> Vec<f32> {
     let mut tops = Vec::with_capacity(rows.len() + 1);
     let mut top = 0.;
     tops.push(top);
-    for (index, row) in rows.iter().enumerate() {
-        top += row_height(row, index);
+    for index in 0..rows.len() {
+        top += row_height(rows, index);
         tops.push(top);
     }
     tops
@@ -924,9 +1010,10 @@ fn list_offset(rows: &[Row], scroll: f32) -> ListOffset {
 }
 
 /// ⌃D (`down`) or ⌃U: how far down (`scroll_of`) a list scrolled `scroll` down, on a `page` that
-/// tall (under the room at its top), goes: half a page down or up, as far as it goes.
-fn half_page(rows: &[Row], scroll: f32, page: f32, down: bool) -> f32 {
-    let end = (row_tops(rows)[rows.len()] + LIST_BOTTOM - page).max(0.);
+/// tall (under the room at its top), with `bottom` under its last row, goes: half a page down or
+/// up, as far as it goes.
+fn half_page(rows: &[Row], scroll: f32, page: f32, bottom: f32, down: bool) -> f32 {
+    let end = (row_tops(rows)[rows.len()] + bottom - page).max(0.);
     let half = if down { page / 2. } else { -page / 2. };
     (scroll + half).clamp(0., end)
 }
@@ -1002,12 +1089,12 @@ fn render_empty(headline: SharedString, detail: SharedString, cx: &App) -> AnyEl
         .into_any_element()
 }
 
-/// A section's heading: the inbox's "New", a date. Big enough not to need a line, a little
-/// gray; it starts where the text on the sheets does.
-fn render_heading(index: usize, title: SharedString, cx: &App) -> AnyElement {
+/// A section's heading: a date, "Latest news". Big enough not to need a line, a little gray; it
+/// starts where the text on the sheets does, `above` under the row before.
+fn render_heading(above: f32, title: SharedString, cx: &App) -> AnyElement {
     let theme = theme(cx);
     div()
-        .pt(px(if index == 0 { 0. } else { HEADING_GAP }))
+        .pt(px(above))
         .pb(px(HEADING_BOTTOM))
         .px(px(SHEET_PADDING_X))
         .text_size(px(HEADING_SIZE))
@@ -1037,7 +1124,7 @@ fn section_starts(rows: &[Row]) -> Vec<usize> {
     let mut new_section = true;
     for row in rows {
         match row {
-            Row::Heading(_) | Row::Empty { .. } => new_section = true,
+            Row::Drawer(_) | Row::Heading(_) | Row::Empty { .. } => new_section = true,
             Row::Email(index) => {
                 if new_section {
                     starts.push(*index);
@@ -1076,38 +1163,41 @@ fn load(
         })
 }
 
-/// The inbox, the home page: under "New", what's unread; under "Seen", what's read; each newest
-/// first, a new sender's mail (not approved yet) like anyone's. Once it's empty, the latest news.
+/// Sort through, the inbox's first drawer and the home page: everything in the inbox, read or
+/// not, newest first, a new sender's mail (not approved yet) like anyone's. Once it's empty, the
+/// latest news.
 fn inbox(store: &Store) -> (Vec<EmailSummary>, Vec<Row>) {
-    // Everything in the inbox stays listed, read or not, until it's archived (or moved): the
-    // way to inbox zero is archiving.
-    let all = load(store, Mailbox::Inbox, None, INBOX_LIMIT);
-    let (new, seen): (Vec<_>, Vec<_>) = all.into_iter().partition(|email| !email.seen);
-    let mut emails = Vec::new();
-    let mut rows = Vec::new();
-    let section = |emails: &mut Vec<EmailSummary>,
-                   rows: &mut Vec<Row>,
-                   heading: Option<&str>,
-                   list: Vec<EmailSummary>| {
-        if list.is_empty() {
-            return;
-        }
-        rows.extend(heading.map(|heading| Row::Heading(heading.to_string().into())));
-        for email in list {
-            rows.push(Row::Email(emails.len()));
-            emails.push(email);
-        }
-    };
-    section(&mut emails, &mut rows, Some(NEW), new);
-    section(&mut emails, &mut rows, Some("Seen"), seen);
+    // Everything in the inbox stays listed, read or not, until it's moved out (archived, or put
+    // in Get back to).
+    let emails = load(store, Mailbox::Inbox, None, INBOX_LIMIT);
+    let mut rows = vec![Row::Drawer(Mailbox::Inbox)];
+    if !emails.is_empty() {
+        rows.extend((0..emails.len()).map(Row::Email));
+        return (emails, rows);
+    }
+    rows.push(Row::Empty {
+        headline: "Inbox zero".into(),
+        detail: "Nothing to sort through. Here's the latest news.".into(),
+    });
+    let news = load(store, Mailbox::News, None, LATEST_NEWS);
+    if !news.is_empty() {
+        rows.push(Row::Heading("Latest news".into()));
+        rows.extend((0..news.len()).map(Row::Email));
+    }
+    (news, rows)
+}
+
+/// Get back to, the inbox's second drawer: what's there, newest first, all of it.
+fn later(store: &Store) -> (Vec<EmailSummary>, Vec<Row>) {
+    let emails = load(store, Mailbox::Later, None, INBOX_LIMIT);
+    let mut rows = vec![Row::Drawer(Mailbox::Later)];
     if emails.is_empty() {
         rows.push(Row::Empty {
-            headline: "Inbox zero".into(),
-            detail: "Everything's archived. Here's the latest news.".into(),
+            headline: "Nothing to get back to".into(),
+            detail: "E on a message puts it here.".into(),
         });
-        let news = load(store, Mailbox::News, None, LATEST_NEWS);
-        section(&mut emails, &mut rows, Some("Latest news"), news);
     }
+    rows.extend((0..emails.len()).map(Row::Email));
     (emails, rows)
 }
 
@@ -1119,6 +1209,12 @@ fn mailbox_rows(
     has_more: bool,
     now: DateTime<Local>,
 ) -> Vec<Row> {
+    // The archive is a drawer of the inbox's: its name heads it.
+    let mut rows: Vec<Row> = mailbox
+        .is_drawer()
+        .then_some(Row::Drawer(mailbox))
+        .into_iter()
+        .collect();
     if emails.is_empty() {
         let detail = match mailbox {
             Mailbox::News => "Press ⇧N on a message to send its sender's mail here.",
@@ -1129,14 +1225,15 @@ fn mailbox_rows(
             }
             Mailbox::Drafts => "Messages you start writing are kept here until you send them.",
             Mailbox::Sent => "Nothing sent yet. ⌘N writes a new message.",
+            Mailbox::Archive => "A on a message puts it here.",
             _ => "Nothing here.",
         };
-        return vec![Row::Empty {
+        rows.push(Row::Empty {
             headline: format!("{} is empty", mailbox.name()).into(),
             detail: detail.into(),
-        }];
+        });
+        return rows;
     }
-    let mut rows = Vec::new();
     let mut heading: Option<String> = None;
     for (index, email) in emails.iter().enumerate() {
         let this = format::date_heading(email.received_at, now);
@@ -1227,7 +1324,7 @@ impl Render for MailList {
                 )
                 .size_full()
                 .pt(px(ui::PAGE_TOP))
-                .pb(px(LIST_BOTTOM)),
+                .pb(px(self.bottom())),
             )
     }
 }
@@ -1301,99 +1398,86 @@ mod tests {
     }
 
     #[test]
-    fn inbox_lists_whats_new_then_seen_each_newest_first_and_the_news_at_inbox_zero() {
+    fn sort_through_lists_the_inbox_newest_first_read_or_not_and_the_news_at_inbox_zero() {
         let store = Store::open_in_memory().unwrap();
         sample::seed(&store).unwrap();
         let (emails, rows) = inbox(&store);
-        let in_inbox = store.count(Mailbox::Inbox).unwrap();
-        assert_eq!(emails.len(), in_inbox);
-        // "New" lists what's unread.
-        let new = store.unseen_count(Mailbox::Inbox).unwrap();
-        // "New", then "Seen", read mail listed too.
-        assert_eq!(headings(&rows), [NEW, "Seen"]);
-        assert_eq!(rows[0], Row::Heading(NEW.into()));
-        assert_eq!(rows[1], Row::Email(0));
-        assert_eq!(rows[new + 1], Row::Heading("Seen".into()));
-        assert!(new > 0 && new < emails.len());
-        assert!(emails[..new].iter().all(|email| !email.seen));
-        assert!(emails[new..].iter().all(|email| email.seen));
-        let newest_first = |list: &[EmailSummary]| {
-            list.windows(2)
-                .all(|pair| pair[0].received_at >= pair[1].received_at)
-        };
-        assert!(newest_first(&emails[..new]));
-        assert!(newest_first(&emails[new..]));
-        // A new sender's mail is among the rest by its date: newer than an approved sender's
-        // under it.
-        let new_sender = emails[..new]
-            .iter()
-            .position(|email| !email.sender_approved)
-            .unwrap();
-        assert!(
-            emails[new_sender + 1..new]
-                .iter()
-                .any(|email| email.sender_approved)
+        assert_eq!(emails.len(), store.count(Mailbox::Inbox).unwrap());
+        // Its drawer's name, then one list: unread and read, a new sender's among them.
+        assert_eq!(rows[0], Row::Drawer(Mailbox::Inbox));
+        assert!(headings(&rows).is_empty());
+        assert_eq!(
+            rows[1..],
+            (0..emails.len()).map(Row::Email).collect::<Vec<_>>()
         );
+        assert!(emails.iter().any(|email| email.seen));
+        assert!(emails.iter().any(|email| !email.seen));
+        assert!(emails.iter().any(|email| !email.sender_approved));
+        assert!(
+            emails
+                .windows(2)
+                .all(|pair| pair[0].received_at >= pair[1].received_at)
+        );
+        // Read, a message stays where it is.
+        let state = store.email_state(emails[0].id).unwrap().unwrap();
+        let read = crate::store::EmailState {
+            seen: true,
+            ..state
+        };
+        store.set_email_state(emails[0].id, read).unwrap();
+        assert_eq!(inbox(&store).0[0].id, emails[0].id);
 
-        // Reading everything moves it all under "Seen", newest first, a new sender's too.
+        // Moving everything out is inbox zero, with the latest news under it.
         for email in &emails {
             let state = store.email_state(email.id).unwrap().unwrap();
-            store
-                .set_email_state(
-                    email.id,
-                    crate::store::EmailState {
-                        seen: true,
-                        ..state
-                    },
-                )
-                .unwrap();
-        }
-        let (read, read_rows) = inbox(&store);
-        assert_eq!(headings(&read_rows), ["Seen"]);
-        assert_eq!(read.len(), emails.len());
-        assert!(newest_first(&read));
-        assert!(read.iter().any(|email| !email.sender_approved));
-
-        // Archiving everything is inbox zero, with the latest news under it.
-        for email in &emails {
-            let state = store.email_state(email.id).unwrap().unwrap();
-            store
-                .set_email_state(
-                    email.id,
-                    crate::store::EmailState {
-                        mailbox: Mailbox::Archive,
-                        ..state
-                    },
-                )
-                .unwrap();
+            let moved = crate::store::EmailState {
+                mailbox: Mailbox::Later,
+                ..state
+            };
+            store.set_email_state(email.id, moved).unwrap();
         }
         let (zero, zero_rows) = inbox(&store);
+        assert_eq!(zero_rows[0], Row::Drawer(Mailbox::Inbox));
         assert!(
-            matches!(&zero_rows[0], Row::Empty { headline, .. } if headline.as_ref() == "Inbox zero")
+            matches!(&zero_rows[1], Row::Empty { headline, .. } if headline.as_ref() == "Inbox zero")
         );
         assert_eq!(headings(&zero_rows), ["Latest news"]);
         assert!(!zero.is_empty() && zero.iter().all(|email| email.mailbox == Mailbox::News));
+        // All of it is in Get back to now, newest first, under its drawer's name.
+        let (later_emails, later_rows) = later(&store);
+        assert_eq!(later_rows[0], Row::Drawer(Mailbox::Later));
+        assert_eq!(later_emails.len(), emails.len() + 1);
+        assert!(
+            later_emails
+                .windows(2)
+                .all(|pair| pair[0].received_at >= pair[1].received_at)
+        );
+    }
+
+    #[test]
+    fn get_back_to_empty_says_how_to_put_something_there() {
+        let store = Store::open_in_memory().unwrap();
+        let (emails, rows) = later(&store);
+        assert!(emails.is_empty());
+        assert_eq!(rows[0], Row::Drawer(Mailbox::Later));
+        assert!(
+            matches!(&rows[1], Row::Empty { detail, .. } if detail.as_ref() == "E on a message puts it here.")
+        );
     }
 
     #[test]
     fn h_and_l_go_from_section_to_section() {
         let store = Store::open_in_memory().unwrap();
         sample::seed(&store).unwrap();
-        let (emails, rows) = inbox(&store);
+        // Sort through is one list: nowhere to jump.
+        let (_, rows) = inbox(&store);
         let starts = section_starts(&rows);
-        let new = emails
-            .iter()
-            .filter(|email| !email.seen || !email.sender_approved)
-            .count();
-        // What's new, then what's been read.
-        assert_eq!(starts, [0, new]);
-        assert_eq!(section_neighbor(&starts, 0, true), Some(new));
-        assert_eq!(section_neighbor(&starts, 3, true), Some(new));
-        assert_eq!(section_neighbor(&starts, new + 1, true), None);
-        assert_eq!(section_neighbor(&starts, new + 1, false), Some(0));
-        assert_eq!(section_neighbor(&starts, 2, false), Some(0));
+        assert_eq!(starts, [0]);
+        assert_eq!(section_neighbor(&starts, 3, true), None);
+        assert_eq!(section_neighbor(&starts, 3, false), Some(0));
 
-        // Every mailbox's dates are sections; a heading on the next page doesn't repeat.
+        // Every mailbox's dates are sections (the archive's under its drawer's name); a heading
+        // on the next page doesn't repeat.
         for mailbox in [
             Mailbox::Archive,
             Mailbox::Sent,
@@ -1402,12 +1486,17 @@ mod tests {
         ] {
             let emails = load(&store, mailbox, None, PAGE);
             let rows = mailbox_rows(mailbox, &emails, true, Local::now());
-            assert!(matches!(rows[0], Row::Heading(_)), "{mailbox:?}");
-            assert_eq!(
-                section_starts(&rows).len(),
-                headings(&rows).len(),
-                "{mailbox:?}"
-            );
+            let first = if mailbox == Mailbox::Archive {
+                assert_eq!(rows[0], Row::Drawer(Mailbox::Archive));
+                1
+            } else {
+                0
+            };
+            assert!(matches!(rows[first], Row::Heading(_)), "{mailbox:?}");
+            let starts = section_starts(&rows);
+            assert_eq!(starts.len(), headings(&rows).len(), "{mailbox:?}");
+            assert_eq!(starts[0], 0, "{mailbox:?}");
+            assert!(starts.len() > 1, "{mailbox:?}");
         }
         // Search results are one section: nowhere to jump.
         let (_, rows) = search_rows(&store, "redesign");
@@ -1423,9 +1512,21 @@ mod tests {
         let rows = mailbox_rows(Mailbox::Archive, &emails, true, Local::now());
         let tops = row_tops(&rows);
         assert_eq!(tops.len(), rows.len() + 1);
-        // A message's row is its sheet and the gap; the first heading has no room above it.
-        assert!((tops[2] - tops[1] - (SHEET_HEIGHT + SHEET_GAP)).abs() < 0.01);
-        assert!((tops[1] - (HEADING_LINE_HEIGHT + HEADING_BOTTOM)).abs() < 0.01);
+        // The drawer's name and the room under it for its line; a date under it with a little
+        // room above it; a message's row is its sheet and the gap.
+        let name = DRAWER_NAME_TOP + DRAWER_NAME_LINE_HEIGHT + DRAWER_NAME_BOTTOM;
+        assert!((tops[1] - name).abs() < 0.01);
+        let date = HEADING_UNDER_DRAWER_NAME + HEADING_LINE_HEIGHT + HEADING_BOTTOM;
+        assert!((tops[2] - tops[1] - date).abs() < 0.01);
+        assert!((tops[3] - tops[2] - (SHEET_HEIGHT + SHEET_GAP)).abs() < 0.01);
+        // A date after a message has the whole gap above it.
+        let next_date = rows
+            .iter()
+            .skip(2)
+            .position(|row| matches!(row, Row::Heading(_)));
+        let next_date = next_date.unwrap() + 2;
+        let height = tops[next_date + 1] - tops[next_date];
+        assert!((height - (HEADING_GAP + HEADING_LINE_HEIGHT + HEADING_BOTTOM)).abs() < 0.01);
         for scroll in [
             0.,
             10.,
@@ -1446,19 +1547,24 @@ mod tests {
         let rows: Vec<Row> = (0..40).map(Row::Email).collect();
         let row = SHEET_HEIGHT + SHEET_GAP;
         let page = 8. * row;
+        let bottom = LIST_BOTTOM;
         // Down from the top: four messages on. And back up.
-        assert_eq!(half_page(&rows, 0., page, true), 4. * row);
-        assert_eq!(half_page(&rows, 4. * row, page, false), 0.);
+        assert_eq!(half_page(&rows, 0., page, bottom, true), 4. * row);
+        assert_eq!(half_page(&rows, 4. * row, page, bottom, false), 0.);
         // At the top, the list can't go up.
-        assert_eq!(half_page(&rows, 0., page, false), 0.);
-        assert_eq!(half_page(&rows, row, page, false), 0.);
+        assert_eq!(half_page(&rows, 0., page, bottom, false), 0.);
+        assert_eq!(half_page(&rows, row, page, bottom, false), 0.);
         // At the end, down: it stops at its end, the room under it on the page.
-        let end = row_tops(&rows)[40] + LIST_BOTTOM - page;
-        assert_eq!(half_page(&rows, end - row, page, true), end);
-        assert_eq!(half_page(&rows, end, page, true), end);
+        let end = row_tops(&rows)[40] + bottom - page;
+        assert_eq!(half_page(&rows, end - row, page, bottom, true), end);
+        assert_eq!(half_page(&rows, end, page, bottom, true), end);
+        // Under the drawers, its end goes further up the page, out from under them.
+        let drawers = ui::DRAWERS_HEIGHT;
+        let above_drawers = end + drawers - bottom;
+        assert_eq!(half_page(&rows, end, page, drawers, true), above_drawers);
         // Shorter than the page: nowhere to go.
-        assert_eq!(half_page(&rows[..3], 0., page, true), 0.);
-        assert_eq!(half_page(&[], 0., page, true), 0.);
+        assert_eq!(half_page(&rows[..3], 0., page, bottom, true), 0.);
+        assert_eq!(half_page(&[], 0., page, bottom, true), 0.);
     }
 
     #[test]
@@ -1469,7 +1575,8 @@ mod tests {
         let first = load(&store, Mailbox::Archive, None, PAGE);
         assert_eq!(first.len(), PAGE);
         let rows = mailbox_rows(Mailbox::Archive, &first, true, now);
-        assert!(matches!(rows.first(), Some(Row::Heading(_))));
+        assert_eq!(rows.first(), Some(&Row::Drawer(Mailbox::Archive)));
+        assert!(matches!(rows.get(1), Some(Row::Heading(_))));
         assert_eq!(rows.last(), Some(&Row::More));
         let dividers = headings;
         let headings = dividers(&rows);

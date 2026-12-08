@@ -1,0 +1,216 @@
+//! The inbox's drawers, along the bottom of its page over the list (`references/inbox-mist.html`,
+//! "Mist"): Sort through (the inbox, yellow), Get back to (red) and the archive (gray). The open
+//! one is pulled out, taller and in its full color, a shadow under it on the page; the others are
+//! pushed in, a shade darker, a shadow inside along their top. On each, its name, how many
+//! messages it holds, read or not (a check when it's empty), and on its right the key that moves
+//! the selected message into it, with an arrow pointing down into it in its keycap. A click opens
+//! it (Tab and ⇧Tab go from one to the next too).
+//!
+//! They stand in a mist, the page's own color thickening from nothing at its top: the list fades
+//! into it as it scrolls under them, and stops there for the mouse but for scrolling.
+
+use gpui::{
+    AnyElement, Bounds, BoxShadow, ClickEvent, Context, MouseButton, Pixels, canvas, div,
+    linear_color_stop, linear_gradient, point, prelude::*, px,
+};
+
+use super::{Anchor, Page, Root};
+use crate::format;
+use crate::layout;
+use crate::store::Mailbox;
+use crate::theme::{Theme, ui_px};
+use crate::ui::{self, icon};
+
+/// The row of drawers: as tall as the open one, this far in from the page's sides and up from its
+/// bottom, this far apart.
+const ROW_HEIGHT: f32 = 45.;
+const SIDE: f32 = 14.;
+const BOTTOM: f32 = 10.;
+const GAP: f32 = 8.;
+/// How much lower (and shorter) a drawer pushed in is than one pulled out.
+const PUSHED_IN: f32 = 5.;
+/// How much a drawer swallowing an envelope comes out, at most (`flight::gulp_scale`'s growth,
+/// 0.26 at most, times this): about as far as from pushed in to pulled out.
+const GULP_PULL: f32 = 20.;
+/// The mist is clear at its top, and as thick as it gets from this far down it on.
+const MIST_THICK_FROM: f32 = 0.6;
+const MIST_THICKNESS: f32 = 0.94;
+
+/// The key that moves a message into the drawer.
+fn key(mailbox: Mailbox) -> &'static str {
+    match mailbox {
+        Mailbox::Later => "E",
+        Mailbox::Archive => "A",
+        _ => "I",
+    }
+}
+
+impl Root {
+    /// The drawers show on the inbox's list, one of them open, not while searching.
+    pub(super) fn shows_drawers(&self) -> bool {
+        matches!(self.page, Page::List) && !self.searching && self.tab.is_drawer()
+    }
+
+    /// The mist along the bottom of the page and the drawers in it. While one swallows an
+    /// envelope (`gulp`), it comes out a little further.
+    pub(super) fn render_drawers(
+        &self,
+        gulp: Option<(Anchor, f32, Bounds<Pixels>)>,
+        theme: &Theme,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let mist = linear_gradient(
+            180.,
+            linear_color_stop(theme.background.opacity(0.), 0.),
+            linear_color_stop(theme.background.opacity(MIST_THICKNESS), MIST_THICK_FROM),
+        );
+        div()
+            .id("drawers")
+            .absolute()
+            .left_0()
+            .right_0()
+            .bottom_0()
+            .h(px(ui::DRAWERS_HEIGHT))
+            // The list scrolls on under it; clicks stop at it.
+            .block_mouse_except_scroll()
+            .bg(mist)
+            .child(
+                div()
+                    .absolute()
+                    .left(px(SIDE))
+                    .right(px(SIDE))
+                    .bottom(px(BOTTOM))
+                    .h(px(ROW_HEIGHT))
+                    .flex()
+                    .items_start()
+                    .gap(px(GAP))
+                    .children(Mailbox::DRAWERS.map(|mailbox| {
+                        let pull = gulp
+                            .filter(|(anchor, ..)| *anchor == Anchor::Drawer(mailbox))
+                            .map_or(0., |(_, scale, _)| ((scale - 1.) * GULP_PULL).max(0.));
+                        self.render_drawer(mailbox, pull, theme, cx)
+                    })),
+            )
+            .into_any_element()
+    }
+
+    /// One drawer: open (pulled out) or not, and `pull` further out than that.
+    fn render_drawer(
+        &self,
+        mailbox: Mailbox,
+        pull: f32,
+        theme: &Theme,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let open = mailbox == self.tab;
+        let colors = theme.drawer(mailbox);
+        let pushed_in = if open { 0. } else { PUSHED_IN };
+        let count = self.counts.get(&mailbox).copied().unwrap_or(0);
+        let text = colors.text;
+        let inset = |alpha: f32, y: f32, blur: f32, spread: f32, light: bool| BoxShadow {
+            color: if light {
+                gpui::white().opacity(alpha)
+            } else {
+                gpui::black().opacity(alpha)
+            },
+            offset: point(px(0.), px(y)),
+            blur_radius: px(blur),
+            spread_radius: px(spread),
+            inset: true,
+        };
+        // Lit along its top edge, a darker line along its bottom; pulled out, a shadow under it
+        // on the page; pushed in, the shadow of the cabinet inside along its top.
+        let shadows = if open {
+            vec![
+                inset(0.40, 1., 0., 0., true),
+                inset(0.10, -2., 0., 0., false),
+                BoxShadow {
+                    color: theme.drawer_shadow,
+                    offset: point(px(0.), px(5.)),
+                    blur_radius: px(9.),
+                    spread_radius: px(-4.),
+                    inset: false,
+                },
+            ]
+        } else {
+            vec![
+                inset(0.22, 1., 0., 0., true),
+                inset(0.12, -2., 0., 0., false),
+                inset(0.30, 9., 12., -8., false),
+            ]
+        };
+        let how_many = if count == 0 {
+            icon("icons/check-bold.svg", 17., text.opacity(0.9)).into_any_element()
+        } else {
+            div()
+                .flex_none()
+                .font_weight(gpui::FontWeight::SEMIBOLD)
+                .text_color(text.opacity(0.75))
+                .child(format::count(count))
+                .into_any_element()
+        };
+        // Its key, an arrow pointing down into it in the keycap: it moves a message here.
+        let keycap = div()
+            .flex_none()
+            .min_w(ui_px(22.))
+            .h(ui_px(22.))
+            .pl(px(4.))
+            .pr(px(6.))
+            .flex()
+            .items_center()
+            .justify_center()
+            .gap(px(2.))
+            .rounded(px(5.))
+            .border_1()
+            .border_color(text.opacity(0.40))
+            .bg(text.opacity(0.10))
+            .text_size(ui_px(12.))
+            .font_weight(gpui::FontWeight::SEMIBOLD)
+            .child(icon("icons/arrow-down.svg", 12., text))
+            .child(key(mailbox));
+        div()
+            .id(format!("drawer-{}", mailbox.code()))
+            .relative()
+            .flex_1()
+            .min_w_0()
+            .mt(px(pushed_in - pull))
+            .h(px(ROW_HEIGHT - pushed_in + pull))
+            .flex()
+            .items_center()
+            .gap(px(9.))
+            .pl(px(18.))
+            .pr(px(9.))
+            .rounded(px(9.))
+            .bg(if open { colors.open } else { colors.closed })
+            .shadow(shadows)
+            .text_color(text)
+            .text_size(ui_px(16.))
+            .font_weight(gpui::FontWeight::BOLD)
+            .cursor_pointer()
+            // The keyboard stays with the list.
+            .on_mouse_down(MouseButton::Left, |_, window, _| window.prevent_default())
+            .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| {
+                this.set_tab(mailbox, window, cx)
+            }))
+            .child(self.record_anchor(Anchor::Drawer(mailbox)))
+            // Where it is, for the e2e test to click.
+            .child(
+                canvas(
+                    move |bounds, _, _| {
+                        let what = format!("drawer {}", mailbox.code());
+                        layout::log_position(what, bounds.center());
+                    },
+                    |_, _, _, _| {},
+                )
+                .absolute()
+                .top_0()
+                .left_0()
+                .size_full(),
+            )
+            .child(div().min_w_0().truncate().child(mailbox.drawer_name()))
+            .child(how_many)
+            .child(div().flex_1())
+            .child(keycap)
+            .into_any_element()
+    }
+}
