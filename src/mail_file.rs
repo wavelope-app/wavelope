@@ -22,7 +22,8 @@
 //!   `junk` or `spam`, `drafts`, `trash`, `blocked`), and the message goes there as it is: a
 //!   sender's flags don't move it.
 //! - Messages with the same `thread` are one thread (none: on its own). `message_id` and
-//!   `references` are its Message-ID and References headers, if it had them (`"<a@b.sk>"`).
+//!   `references` are its Message-ID header and the message ids of its References header, if it
+//!   had them (`"<b@b.sk>"`, `["<a@b.sk>"]`).
 //! - `text` and `html` are its parts (either may be left out); `text_format_flowed` and
 //!   `text_delsp`, how its text part is written (`format=flowed`). An attachment's `file` is
 //!   relative to the JSON file; `cid`, an inline image's content id, which the HTML refers to.
@@ -94,7 +95,7 @@ struct Message {
     attachments: Vec<AttachmentFile>,
     message_id: Option<String>,
     #[serde(default)]
-    references: String,
+    references: Vec<String>,
 }
 
 #[derive(Deserialize)]
@@ -146,7 +147,7 @@ pub fn load(store: &Store, path: &Path) -> Result<usize> {
                 remote_images: message.remote_images,
                 received_at: message.received_at,
                 message_id: message.message_id.as_deref(),
-                references: &message.references,
+                references: &message.references.join(" "),
             })?;
             for (number, attachment) in message.attachments.iter().enumerate() {
                 let file = folder.join(&attachment.file);
@@ -225,7 +226,8 @@ mod tests {
         { "mailbox": "inbox", "seen": false, "from": "Jana Nováková <jana@example.sk>",
           "to": "Me <me@example.com>", "subject": "Re: Chata",
           "received_at": "2026-11-02T10:00:00Z", "thread": "t1", "text": "Super!",
-          "html": "<p>Super!</p>" },
+          "html": "<p>Super!</p>", "message_id": "<3@example.sk>",
+          "references": ["<1@example.sk>", "<2@example.com>"] },
         { "mailbox": "news", "seen": false, "from": "Weekly <weekly@news.example>",
           "to": "me@example.com", "subject": "Issue 1", "received_at": "2026-11-03T06:00:00Z",
           "thread": null, "text": "News.", "html": null, "remote_images": 4 },
@@ -315,6 +317,41 @@ mod tests {
         assert_eq!(attachments[0].size, 3);
         assert_eq!(attachments[0].content_id, None);
         assert_eq!(attachments[1].content_id.as_deref(), Some("logo@example"));
+    }
+
+    #[test]
+    fn message_ids_and_references_are_kept() {
+        let (_store, folder) = loaded();
+        let db = folder.path().join("mail.sqlite");
+        let store = Store::open(&db).unwrap();
+        load(&store, &folder.path().join("mail.json")).unwrap();
+        let headers: Vec<(Option<String>, String)> = rusqlite::Connection::open(&db)
+            .unwrap()
+            .prepare("SELECT message_id, references_header FROM emails WHERE body = 'Super!'")
+            .unwrap()
+            .query_map([], |row| Ok((row.get(0)?, row.get(1)?)))
+            .unwrap()
+            .collect::<Result<_, _>>()
+            .unwrap();
+        assert_eq!(
+            headers,
+            [(
+                Some("<3@example.sk>".to_string()),
+                "<1@example.sk> <2@example.com>".to_string()
+            )]
+        );
+    }
+
+    /// The operator's mail, where it's there (git ignores it): a file `references/mail/build.py`
+    /// wrote reads here as it is.
+    #[test]
+    fn the_operators_mail_file_loads() {
+        let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("references/mail/mail.json");
+        if !path.exists() {
+            return;
+        }
+        let store = Store::open_in_memory().unwrap();
+        assert!(load(&store, &path).unwrap() > 0);
     }
 
     #[test]

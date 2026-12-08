@@ -188,6 +188,10 @@ they're under Phase 5 above. The review judged these fine: the queue's design, `
 migrations, paging, senders and `remote_content`, `address.rs`, `mail::apply`/`revert`, FTS5,
 `attachments.rs`, the key contexts, `MailEvent`, `root.rs`'s size, `log_keystrokes`.
 
+The mail file's `references` (findings 1–5) was read as a string, but `build.py` writes a list:
+the operator's file didn't load and the preview opened empty, the error only on stderr, which
+`open` drops. It's a list now, and a test loads the operator's file when it's there.
+
 ### 2026-12-08: Phase 4.6, every list's name in its color; quiet dates; the Trash empties (branch `phase-4.6`)
 
 On the branch `phase-4.6`, from `phase-4.5`.
