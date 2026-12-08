@@ -1,0 +1,876 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Waterway: the inbox in three sections</title>
+<!--
+  Ideas for the inbox as three sections, each with a tab in its color:
+
+  - Sort through (yellow): what "New" and "Seen" are now, as one list, newest first. A message
+    read stays in it, its corner flat. I moves a message back into it.
+  - Get back to (red): new. E moves a message into it.
+  - Archive (gray): the archive as it is now (A), with its date headings. It leaves the toolbar,
+    whose tabs are Inbox, Sent, News, Spam.
+
+  The key on a tab moves the selected message into that section, with a little arrow beside it
+  (or in its keycap) to say so. Going to a section is a click on its tab, or h and l. Ten ways
+  to draw the tabs: 1–5 along the bottom of the window (1 is the sketch: the page and the tab it
+  hangs from are one piece), 6–10 at the top.
+
+  It works: j and k (or the mouse) pick a message, I E A move it (its sheet folds into an
+  envelope that flies to the tab), ⌘Z puts it back, h and l or a click go to a section, ← → go
+  through the variations. Light and dark are theme.rs's (light and Warm graphite), the sizes the
+  app's (mail_list.rs, in the interface's scale, 105%), the font Atkinson Hyperlegible Next (from
+  Google Fonts, or ../assets/fonts). The variation and the theme are kept in localStorage; #3 or
+  #3-dark in the address opens one.
+-->
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Atkinson+Hyperlegible+Next:wght@400..700&display=swap">
+<style>
+  @font-face { font-family: 'Waterway Sans'; src: url('../assets/fonts/AtkinsonHyperlegibleNext-Regular.ttf'); font-weight: 400; }
+  @font-face { font-family: 'Waterway Sans'; src: url('../assets/fonts/AtkinsonHyperlegibleNext-Medium.ttf'); font-weight: 500; }
+  @font-face { font-family: 'Waterway Sans'; src: url('../assets/fonts/AtkinsonHyperlegibleNext-SemiBold.ttf'); font-weight: 600; }
+  @font-face { font-family: 'Waterway Sans'; src: url('../assets/fonts/AtkinsonHyperlegibleNext-Bold.ttf'); font-weight: 700; }
+
+  /* The page around the window: neutral grey, so it doesn't tint what's judged. */
+  :root {
+    color-scheme: light;
+    --bg: oklch(0.955 0 0);
+    --ink: oklch(0.250 0 0);
+    --muted: oklch(0.500 0 0);
+    --card: oklch(0.995 0 0);
+    --line: oklch(0.880 0 0);
+    --pick: oklch(0.580 0.160 250);
+    font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", system-ui, sans-serif;
+  }
+  body.dark-ui {
+    color-scheme: dark;
+    --bg: oklch(0.160 0 0);
+    --ink: oklch(0.880 0 0);
+    --muted: oklch(0.660 0 0);
+    --card: oklch(0.200 0 0);
+    --line: oklch(0.300 0 0);
+    --pick: oklch(0.720 0.140 240);
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--ink); }
+  header {
+    position: sticky; top: 0; z-index: 10;
+    display: flex; align-items: center; gap: 10px 18px; flex-wrap: wrap;
+    padding: 12px 24px; background: color-mix(in oklab, var(--bg) 90%, transparent);
+    backdrop-filter: blur(12px); -webkit-backdrop-filter: blur(12px); border-bottom: 1px solid var(--line);
+  }
+  header h1 { margin: 0 6px 0 0; font-size: 17px; font-weight: 650; }
+  .segmented { display: inline-flex; border: 1px solid var(--line); border-radius: 8px; overflow: hidden; }
+  .segmented button {
+    border: 0; background: transparent; color: var(--ink); font: inherit; font-size: 12.5px;
+    padding: 5px 10px; cursor: pointer; white-space: nowrap;
+  }
+  .segmented button + button { border-left: 1px solid var(--line); }
+  .segmented button.on { background: var(--ink); color: var(--bg); }
+  .plain { border: 1px solid var(--line); background: transparent; color: var(--ink); font: inherit; font-size: 12.5px; padding: 5px 10px; border-radius: 8px; cursor: pointer; }
+  .hint { font-size: 12.5px; color: var(--muted); display: flex; align-items: center; gap: 5px; flex-wrap: wrap; }
+  .hint kbd {
+    font: inherit; font-size: 11.5px; font-weight: 600; color: var(--ink); min-width: 19px; height: 19px; padding: 0 4px;
+    display: inline-flex; align-items: center; justify-content: center; border: 1px solid var(--line); border-radius: 4px; background: var(--card);
+  }
+  .hint i { font-style: normal; margin: 0 4px; opacity: 0.5; }
+
+  main { display: flex; gap: 24px; padding: 20px 24px 60px; align-items: flex-start; }
+  nav {
+    flex: 0 0 290px; display: flex; flex-direction: column; gap: 7px;
+    position: sticky; top: calc(var(--header, 56px) + 20px); max-height: calc(100vh - var(--header, 56px) - 40px);
+    overflow-y: auto; padding: 2px 4px 20px 2px; scrollbar-width: thin;
+  }
+  nav p.intro { margin: 0 2px 4px; font-size: 13px; line-height: 1.5; color: var(--muted); }
+  nav p.intro b { color: var(--ink); font-weight: 600; }
+  .swatch { display: inline-block; width: 9px; height: 9px; border-radius: 50%; margin-right: 4px; vertical-align: 0; }
+  .group-label { margin: 12px 2px 0; font-size: 11.5px; font-weight: 600; letter-spacing: 0.04em; text-transform: uppercase; color: var(--muted); }
+  .item {
+    position: relative; text-align: left; font: inherit; color: inherit; background: var(--card);
+    border: 1px solid var(--line); border-radius: 12px; padding: 9px 13px 10px; cursor: pointer;
+  }
+  .item.on { border-color: var(--pick); box-shadow: 0 0 0 2px color-mix(in oklab, var(--pick) 35%, transparent); cursor: default; }
+  .item .top { display: flex; align-items: baseline; gap: 8px; }
+  .item .num { font-size: 12px; font-weight: 700; color: var(--muted); font-variant-numeric: tabular-nums; }
+  .item .name { font-size: 15px; line-height: 21px; font-weight: 600; }
+  .item .tagline { display: none; margin: 4px 0 0; font-size: 12.5px; line-height: 1.45; color: var(--muted); }
+  .item.on .tagline { display: block; }
+
+  #stage { flex: 1; min-width: 0; }
+  .stage-title { display: flex; align-items: baseline; gap: 10px; min-height: 28px; margin: 0 2px 12px; }
+  .stage-title h2 { margin: 0; font-size: 19px; font-weight: 600; white-space: nowrap; }
+  .stage-title .where { font-size: 11.5px; font-weight: 600; color: var(--muted); border: 1px solid var(--line); border-radius: 5px; padding: 0 5px; white-space: nowrap; }
+  .stage-title .by { font-size: 13px; line-height: 1.45; color: var(--muted); }
+
+  /* ---- The app's window (its colours are set on it: see THEMES) ---- */
+  .win {
+    position: relative; overflow: hidden; border-radius: 12px;
+    display: flex; flex-direction: column;
+    background: linear-gradient(180deg in oklab, var(--frame-top), var(--frame-bottom));
+    color: var(--text);
+    font-family: 'Atkinson Hyperlegible Next', 'Waterway Sans', -apple-system, system-ui, sans-serif;
+    box-shadow: 0 0 0 0.5px oklch(0 0 0 / 0.6), 0 18px 50px oklch(0 0 0 / 0.30);
+    user-select: none; -webkit-user-select: none;
+  }
+  .bar { position: relative; flex: none; height: 56px; display: flex; align-items: center; justify-content: center; color: var(--toolbar-text); }
+  .lights { position: absolute; left: 20px; top: 50%; transform: translateY(-50%); display: flex; gap: 8px; }
+  .lights i { width: 12px; height: 12px; border-radius: 50%; display: block; }
+  .lights i:nth-child(1) { background: oklch(0.694 0.196 26); }
+  .lights i:nth-child(2) { background: oklch(0.835 0.161 81); }
+  .lights i:nth-child(3) { background: oklch(0.728 0.217 145); }
+  .tabs { display: flex; gap: 4px; align-items: center; }
+  .tab { height: 31.5px; padding: 0 12px; border-radius: 999px; display: inline-flex; align-items: center; gap: 6px; font-size: 15.75px; font-weight: 500; white-space: nowrap; }
+  .tab.open { background: var(--tab-pill); color: var(--tab-pill-text); }
+  .count {
+    min-width: 18.9px; height: 18.9px; padding: 0 5px; border-radius: 999px; display: inline-flex; align-items: center; justify-content: center;
+    font-size: 11.55px; font-weight: 700; background: var(--toolbar-text); color: var(--frame-bottom);
+  }
+  .tab.open .count { background: var(--tab-pill-text); color: var(--tab-pill); }
+  .icons { position: absolute; right: 12px; top: 0; bottom: 0; display: flex; align-items: center; gap: 4px; }
+  .icons span { width: 34px; height: 32px; display: grid; place-items: center; }
+  .icons svg { width: 18px; height: 18px; }
+
+  .page {
+    --page-bg: var(--background);
+    position: relative; z-index: 1; flex: 1; min-height: 0; margin: 0 8px; border-radius: 14px 14px 0 0;
+    background: var(--page-bg); display: flex; flex-direction: column; overflow: hidden;
+  }
+  .scroll { flex: 1; min-height: 0; overflow-y: auto; scrollbar-width: none; scroll-padding: 24px 0; }
+  .scroll::-webkit-scrollbar { display: none; }
+  .col { margin: 0 auto; padding: 40px 0 48px; }
+
+  /* A key, drawn as a keycap (ui.rs: keycap), and the arrow that says it moves a message there */
+  kbd.kb {
+    flex: none; min-width: 23.1px; height: 23.1px; padding: 0 5px; display: inline-flex; align-items: center; justify-content: center; gap: 2px;
+    border-radius: 5px; border: 1px solid var(--border); background: var(--sheet);
+    font-family: inherit; font-size: 12.6px; line-height: 1; font-weight: 600; color: var(--secondary);
+  }
+  .mv { flex: none; display: inline-flex; align-items: center; gap: 3px; }
+  .mv .arr { flex: none; width: 14px; height: 14px; color: var(--ink, var(--secondary)); }
+  kbd.cap { padding: 0 6px 0 4px; }
+  kbd.cap .arr { width: 12px; height: 12px; color: inherit; }
+  /* On a tab filled with its color */
+  .solid kbd.kb { background: color-mix(in oklab, var(--on) 10%, transparent); border-color: color-mix(in oklab, var(--on) 40%, transparent); color: var(--on); }
+  .solid .arr { color: var(--on); }
+
+  /* The inbox's rows (mail_list.rs): a sheet for each message */
+  .ptop { height: 35.7px; margin: -4px 0 12px; display: flex; justify-content: flex-end; align-items: center; }
+  .side { height: 35.7px; display: inline-flex; align-items: center; gap: 10px; padding: 0 12px 0 5px; border-radius: 8px; font-size: 15.75px; color: var(--text); white-space: nowrap; }
+  .side .k { width: 35.7px; margin-left: -5px; display: flex; justify-content: center; }
+  .row {
+    position: relative; margin-bottom: 8px; padding: 16px 28px; display: flex; flex-direction: column; gap: 2px;
+    background: var(--sheet); box-shadow: var(--shadow-card); cursor: pointer;
+  }
+  .row .line { height: 28.35px; display: flex; align-items: center; gap: 8px; min-width: 0; }
+  .row .subj { flex: 0 1 auto; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-size: 19.95px; line-height: 28.35px; font-weight: 400; }
+  .row.unread .subj { font-weight: 600; }
+  .row .pv { height: 26.25px; display: flex; align-items: center; gap: 2px; min-width: 0; font-size: 17.85px; line-height: 26.25px; color: var(--secondary); }
+  .row .who { flex: none; max-width: 300px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--heading); }
+  .row .who.new { color: var(--new-sender); }
+  .row .chev { flex: none; width: 15.75px; height: 15.75px; color: var(--placeholder); }
+  .row .txt { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .mark { flex: none; width: 18.9px; height: 18.9px; margin: 2px 4px 0 0; border-radius: 50%; color: var(--new-sender); animation: glow 2.4s ease-in-out infinite; }
+  .mark svg { width: 100%; height: 100%; display: block; }
+  @keyframes glow { 0%, 100% { box-shadow: 0 0 1px var(--new-sender-glow); } 50% { box-shadow: 0 0 5px 1px var(--new-sender-glow); } }
+  .row.sel::before {
+    content: ""; position: absolute; left: 10px; top: calc(16px + (28.35px - 8px) / 2);
+    width: 8px; height: 8px; border-radius: 50%; background: var(--selection-dot);
+  }
+  .clip { flex: none; display: flex; align-items: center; gap: 2px; font-size: 12.6px; color: var(--secondary); }
+  .clip svg { width: 13px; height: 13px; color: var(--icon); }
+  .stack { position: relative; flex: none; margin-top: -3px; padding: 3px 3px 0 0; }
+  .stack i, .stack b { border: 1px solid color-mix(in oklab, var(--secondary) 55%, transparent); border-radius: 5px; }
+  .stack i { position: absolute; top: 0; right: 0; bottom: 3px; left: 3px; }
+  .stack b {
+    position: relative; min-width: 21px; height: 17.85px; padding: 0 5px; display: flex; align-items: center; justify-content: center;
+    background: var(--sheet); font-size: 11.55px; line-height: 15.75px; font-weight: 600; color: var(--secondary);
+  }
+  /* An unread message's folded corner, lined blue */
+  .fold { position: absolute; top: 0; right: 0; width: 20px; height: 20px; }
+  .fold .cut { position: absolute; inset: 0; background: var(--page-bg); clip-path: polygon(0 0, 100% 0, 100% 100%); }
+  .fold .flap-shadow { position: absolute; inset: 0; filter: drop-shadow(-1.5px 2px 1.5px var(--fold-shadow)); }
+  .fold .flap { position: absolute; inset: 0 1px 1px 0; clip-path: polygon(0 0, 100% 100%, 0 100%); background: linear-gradient(225deg in oklab, var(--fold-light) 50%, var(--fold) 100%); }
+  /* The archive's dates */
+  .dh { padding: 26px 28px 12px; font-size: 27.3px; line-height: 35.7px; font-weight: 700; color: var(--heading); }
+  .dh.first { padding-top: 0; }
+  .empty { padding: 50px 0 30px; text-align: center; }
+  .empty b { display: block; font-size: 23.1px; line-height: 31.5px; font-weight: 600; }
+  .empty span { font-size: 14.7px; color: var(--secondary); }
+
+  /* A sheet folding into an envelope, which flies to the tab */
+  .ghost { position: absolute; left: 0; top: 0; z-index: 19; pointer-events: none; transform-origin: 50% 50%; }
+  .ghost .row { margin: 0; }
+  .env { position: absolute; left: 0; top: 0; z-index: 20; pointer-events: none; filter: drop-shadow(0 4px 5px oklch(0.300 0.050 255 / 0.30)); }
+  .env svg { display: block; }
+
+  /* ---- 1. Folder tab, as sketched: the page and its tab one piece, outlined in its color ---- */
+  .v1 .page { margin-bottom: 66px; border-radius: 14px; box-shadow: inset 0 0 0 2px var(--a); }
+  .v1.on-sort .page { border-bottom-left-radius: 0; }
+  .v1 .ftabs { position: absolute; left: 8px; bottom: 0; height: 66px; display: flex; align-items: flex-start; gap: 10px; z-index: 2; }
+  .v1 .ft {
+    height: 44px; margin-top: 11px; padding: 0 10px 0 18px; display: flex; align-items: center; gap: 14px; cursor: pointer; white-space: nowrap;
+    border: 2px solid var(--c); border-radius: 12px; background: var(--pale); color: var(--ink); font-size: 16.8px; font-weight: 600;
+  }
+  .v1 .ft.on { height: 56px; margin-top: -2px; padding-top: 2px; border-top: 0; border-radius: 0 0 14px 14px; background: var(--background); }
+
+  /* ---- 2. Tinted folder: the page takes its section's tint; the others' tabs peek from behind ---- */
+  .v2 .page { --page-bg: var(--a-pale); margin-bottom: 62px; border-radius: 14px; }
+  .v2.on-sort .page { border-bottom-left-radius: 0; }
+  .v2 .ftabs { position: absolute; left: 8px; bottom: 0; height: 62px; display: flex; gap: 5px; z-index: 2; }
+  .v2 .ft {
+    height: 44px; padding: 0 10px 0 18px; display: flex; align-items: center; gap: 14px; cursor: pointer; white-space: nowrap;
+    border-radius: 0 0 12px 12px; background: var(--c); color: var(--on); font-size: 16.8px; font-weight: 600;
+    box-shadow: inset 0 8px 7px -7px oklch(0 0 0 / 0.35);
+  }
+  .v2 .ft.on { height: 54px; margin-top: -1px; background: var(--pale); color: var(--ink); box-shadow: none; }
+
+  /* ---- 3. Glass dock: three pills floating over the list ---- */
+  .v3 .col { padding-bottom: 110px; }
+  .v3 .scroll { scroll-padding-bottom: 100px; }
+  .v3 .dock {
+    position: absolute; left: 50%; bottom: 20px; translate: -50% 0; z-index: 3; display: flex; gap: 4px; padding: 5px; border-radius: 999px;
+    background: color-mix(in oklab, var(--sheet) 62%, transparent);
+    -webkit-backdrop-filter: blur(18px) saturate(1.5); backdrop-filter: blur(18px) saturate(1.5);
+    box-shadow: 0 0 0 0.5px color-mix(in oklab, var(--text) 20%, transparent), 0 14px 34px -10px oklch(0.300 0.050 255 / 0.40);
+  }
+  .v3 .seg { height: 40px; padding: 0 7px 0 14px; display: flex; align-items: center; gap: 9px; border-radius: 999px; font-size: 15.75px; font-weight: 600; color: var(--text); cursor: pointer; white-space: nowrap; }
+  .v3 .seg .dot { width: 10px; height: 10px; border-radius: 50%; background: var(--c); }
+  .v3 .seg .n { font-size: 13px; font-weight: 700; color: var(--secondary); margin-left: -3px; }
+  .v3 .seg.on { background: var(--c); color: var(--on); }
+  .v3 .seg.on .dot { display: none; }
+  .v3 .seg.on .n { color: var(--on); opacity: 0.75; }
+
+  /* ---- 4. Drawers: the window stands on three of them ---- */
+  .v4 .page { border-radius: 14px 14px 10px 10px; }
+  .v4 .drawers { flex: none; display: grid; grid-template-columns: repeat(3, 1fr); align-items: start; gap: 6px; height: 80px; padding: 6px 8px 0; }
+  .v4 .dr {
+    position: relative; display: flex; align-items: center; gap: 12px; padding: 0 14px 0 20px; border-radius: 10px; cursor: pointer; white-space: nowrap;
+    background: var(--c); color: var(--on); font-size: 18.9px; font-weight: 700;
+    margin-top: 8px; height: 56px; box-shadow: inset 0 1px 0 oklch(1 0 0 / 0.22), inset 0 -2px 0 oklch(0 0 0 / 0.12), inset 0 10px 14px -8px oklch(0 0 0 / 0.30);
+    filter: brightness(0.86); transition: margin-top 0.2s, height 0.2s, filter 0.2s;
+  }
+  /* Pulled out: taller, lit, and a shadow under it */
+  .v4 .dr.on { margin-top: 0; height: 64px; filter: none; box-shadow: inset 0 1px 0 oklch(1 0 0 / 0.40), inset 0 -2px 0 oklch(0 0 0 / 0.12), 0 6px 10px -4px oklch(0 0 0 / 0.45); }
+  .v4 .dr .pull {
+    position: absolute; left: 50%; top: 50%; width: 60px; height: 10px; translate: -50% -50%; border-radius: 5px;
+    background: oklch(0 0 0 / 0.14); box-shadow: inset 0 1px 2px oklch(0 0 0 / 0.30), 0 1px 0 oklch(1 0 0 / 0.30);
+  }
+  .v4 .dr .mv { margin-left: auto; }
+
+  /* ---- 5. Sticky notes, tucked under the page's bottom edge ---- */
+  .v5 .page { margin-bottom: 58px; border-radius: 14px; box-shadow: 0 3px 8px oklch(0 0 0 / 0.20); }
+  .v5 .notes { position: absolute; bottom: 0; height: 100px; display: flex; gap: 18px; z-index: 0; }
+  .v5 .note {
+    position: relative; width: 176px; height: 92px; padding: 0 12px 12px 16px; display: flex; align-items: flex-end; gap: 10px; cursor: pointer; white-space: nowrap;
+    background: var(--c); color: var(--on); font-size: 16.8px; font-weight: 600;
+    background-image: linear-gradient(172deg, transparent 50%, oklch(0 0 0 / 0.07));
+    box-shadow: 0 1px 1px oklch(0 0 0 / 0.10), 0 9px 12px -7px oklch(0 0 0 / 0.40);
+    translate: 0 -10px; rotate: var(--tilt); transition: translate 0.25s, rotate 0.25s;
+  }
+  .v5 .note.on { translate: 0 6px; rotate: 0deg; z-index: 1; }
+  .v5 .note .mv { margin-left: auto; }
+
+  /* ---- 6. Folder tabs on top, between the toolbar and the page ---- */
+  .v6 .ttabs { flex: none; position: relative; z-index: 2; height: 42px; display: flex; align-items: flex-end; gap: 4px; }
+  .v6 .tt {
+    position: relative; height: 36px; padding: 0 9px 0 16px; display: flex; align-items: center; gap: 12px; cursor: pointer; white-space: nowrap;
+    border-radius: 11px 11px 0 0; background: var(--c); color: var(--on); font-size: 15.75px; font-weight: 600;
+    box-shadow: inset 0 -7px 7px -7px oklch(0 0 0 / 0.35);
+  }
+  .v6 .tt.on { height: 42px; background: var(--background); color: var(--ink); box-shadow: inset 0 4px 0 var(--c); }
+  .v6 .tt.on::before, .v6 .tt.on::after { content: ""; position: absolute; bottom: 0; width: 12px; height: 12px; }
+  .v6 .tt.on::before { left: -12px; background: radial-gradient(circle at 0 0, transparent 11.5px, var(--background) 12px); }
+  .v6 .tt.on::after { right: -12px; background: radial-gradient(circle at 100% 0, transparent 11.5px, var(--background) 12px); }
+
+  /* ---- 7. Highlighted headings: the sections' names are the list's heading ---- */
+  .v7 .hrow { display: flex; align-items: center; flex-wrap: wrap; gap: 8px 30px; padding: 0 0 16px 28px; }
+  .v7 .ht { display: inline-flex; align-items: center; gap: 9px; cursor: pointer; white-space: nowrap; }
+  .v7 .ht .name {
+    font-size: 27.3px; line-height: 35.7px; font-weight: 700; color: var(--placeholder); padding: 0 4px; margin: 0 -4px; border-radius: 2px;
+    background: linear-gradient(transparent 52%, color-mix(in oklab, var(--hl) 50%, transparent) 52%, color-mix(in oklab, var(--hl) 50%, transparent) 88%, transparent 88%);
+  }
+  .v7 .ht.on .name { color: var(--heading); background: linear-gradient(transparent 46%, var(--hl) 46%, var(--hl) 90%, transparent 90%); }
+  .v7 .ht .mv { opacity: 0.8; }
+  .v7 .ht.on .mv { opacity: 1; }
+  .v7 .hrow .fill { flex: 1; }
+
+  /* ---- 8. Segmented control at the top of the column ---- */
+  .v8 .srow { display: flex; align-items: center; gap: 16px; margin-bottom: 18px; }
+  .v8 .srow .fill { flex: 1; }
+  .v8 .ctl { display: flex; gap: 3px; padding: 3px; border-radius: 12px; background: var(--hover); box-shadow: inset 0 0 0 1px var(--border); }
+  .v8 .sg { height: 38px; padding: 0 7px 0 12px; display: flex; align-items: center; gap: 8px; border-radius: 9px; font-size: 15.75px; font-weight: 600; color: var(--text); cursor: pointer; white-space: nowrap; }
+  .v8 .sg .dot { width: 9px; height: 9px; border-radius: 50%; background: var(--c); }
+  .v8 .sg .n {
+    min-width: 20px; height: 19px; padding: 0 6px; border-radius: 999px; display: inline-flex; align-items: center; justify-content: center;
+    font-size: 12px; font-weight: 700; background: color-mix(in oklab, var(--c) 28%, transparent); color: var(--ink);
+  }
+  .v8 .sg.on { background: var(--c); color: var(--on); box-shadow: 0 1px 3px oklch(0 0 0 / 0.20); }
+  .v8 .sg.on .dot { display: none; }
+  .v8 .sg.on .n { background: color-mix(in oklab, var(--on) 16%, transparent); color: var(--on); }
+
+  /* ---- 9. In the toolbar: the Inbox tab opens into its three sections ---- */
+  .v9 .stab { height: 31.5px; padding: 0 4px 0 12px; border-radius: 999px; display: inline-flex; align-items: center; gap: 8px; font-size: 15.75px; font-weight: 500; color: var(--toolbar-text); cursor: pointer; white-space: nowrap; }
+  .v9 .stab .dot { width: 9px; height: 9px; border-radius: 50%; background: var(--c); box-shadow: 0 0 0 1.5px oklch(1 0 0 / 0.25); }
+  .v9 .stab kbd.kb { height: 21px; min-width: 21px; background: oklch(1 0 0 / 0.10); border-color: oklch(1 0 0 / 0.28); color: var(--toolbar-text); }
+  .v9 .stab .arr { color: var(--toolbar-text); opacity: 0.75; }
+  .v9 .stab.on { background: var(--c); color: var(--on); }
+  .v9 .stab.on .dot { display: none; }
+  .v9 .stab.on kbd.kb { background: color-mix(in oklab, var(--on) 10%, transparent); border-color: color-mix(in oklab, var(--on) 40%, transparent); color: var(--on); }
+  .v9 .stab.on .arr { color: var(--on); opacity: 1; }
+  .v9 .stab.on .count { background: var(--on); color: var(--c); }
+  .v9 .sep { width: 1px; height: 18px; margin: 0 8px; background: oklch(1 0 0 / 0.28); }
+
+  /* ---- 10. Bookmark ribbons hanging from the top of the page ---- */
+  .v10 .scroll { scroll-padding-top: 110px; }
+  .v10 .ptop { height: 78px; margin: 0; align-items: flex-start; }
+  .v10 .ribbons { position: absolute; top: 0; z-index: 3; display: flex; gap: 10px; }
+  .v10 .rbw { filter: drop-shadow(0 3px 3px oklch(0 0 0 / 0.22)); cursor: pointer; }
+  .v10 .rb {
+    width: 130px; height: 76px; padding-top: 13px; display: flex; flex-direction: column; align-items: center; gap: 7px; white-space: nowrap;
+    background: var(--c); color: var(--on); font-size: 15.75px; font-weight: 700;
+    background-image: linear-gradient(180deg, oklch(0 0 0 / 0.20), transparent 9px);
+    clip-path: polygon(0 0, 100% 0, 100% 100%, 50% calc(100% - 13px), 0 100%); transition: height 0.25s;
+  }
+  .v10 .rbw.on .rb { height: 100px; }
+</style>
+</head>
+<body>
+<header>
+  <h1>The inbox in three sections</h1>
+  <span class="segmented" id="theme"><button data-v="light">Light</button><button data-v="dark">Dark</button></span>
+  <button class="plain" id="reset" title="Put every message back where it was">Put the mail back</button>
+  <span class="hint">
+    <kbd>J</kbd><kbd>K</kbd> pick a message <i>·</i>
+    <kbd>I</kbd><kbd>E</kbd><kbd>A</kbd> move it into a section <i>·</i>
+    <kbd>⌘Z</kbd> undo <i>·</i>
+    a click on a tab, or <kbd>H</kbd><kbd>L</kbd>, goes there <i>·</i>
+    <kbd>←</kbd><kbd>→</kbd> variations
+  </span>
+</header>
+<main>
+  <nav id="nav"></nav>
+  <section id="stage">
+    <div class="stage-title" id="title"></div>
+    <div id="win"></div>
+  </section>
+</main>
+<script>
+// MARK: The sections, and their colors (light and Warm graphite)
+
+const SECTIONS = [
+  { id: 'sort', name: 'Sort through', key: 'I' },
+  { id: 'back', name: 'Get back to', key: 'E' },
+  { id: 'archive', name: 'Archive', key: 'A' },
+];
+const BY_KEY = { i: 'sort', e: 'back', a: 'archive' };
+const section = id => SECTIONS.find(s => s.id === id);
+
+// c: the color itself; on: what's written on it; ink: the color as text on the page; pale: a tint
+// of the page; hl: a highlighter's.
+const SECTION_COLORS = {
+  light: {
+    sort: { c: 'oklch(0.880 0.155 93)', on: 'oklch(0.360 0.080 75)', ink: 'oklch(0.520 0.115 75)', pale: 'oklch(0.977 0.038 98)', hl: 'oklch(0.925 0.150 100)' },
+    back: { c: 'oklch(0.635 0.195 27)', on: 'oklch(0.990 0.010 25)', ink: 'oklch(0.540 0.190 27)', pale: 'oklch(0.972 0.020 25)', hl: 'oklch(0.860 0.095 25)' },
+    archive: { c: 'oklch(0.790 0.012 250)', on: 'oklch(0.280 0.015 250)', ink: 'oklch(0.470 0.015 250)', pale: 'oklch(0.962 0.005 250)', hl: 'oklch(0.880 0.008 250)' },
+  },
+  dark: {
+    sort: { c: 'oklch(0.830 0.150 90)', on: 'oklch(0.260 0.050 80)', ink: 'oklch(0.860 0.130 92)', pale: 'oklch(0.255 0.028 90)', hl: 'oklch(0.500 0.105 92)' },
+    back: { c: 'oklch(0.640 0.175 27)', on: 'oklch(0.985 0.010 25)', ink: 'oklch(0.760 0.140 27)', pale: 'oklch(0.250 0.030 27)', hl: 'oklch(0.470 0.130 27)' },
+    archive: { c: 'oklch(0.560 0.010 70)', on: 'oklch(0.975 0.005 70)', ink: 'oklch(0.780 0.010 75)', pale: 'oklch(0.238 0.005 70)', hl: 'oklch(0.420 0.010 70)' },
+  },
+};
+
+// MARK: The app's colours (theme.rs), light and "Warm graphite"
+
+const THEMES = {
+  light: {
+    'frame-top': 'oklch(0.620 0.120 225)', 'frame-bottom': 'oklch(0.420 0.140 258)',
+    'toolbar-text': 'oklch(0.970 0.020 230)', 'tab-pill': 'oklch(0.970 0.020 230)', 'tab-pill-text': 'oklch(0.420 0.140 258)',
+    background: 'oklch(0.984 0.005 240)', sheet: 'oklch(1 0 0)', hover: 'oklch(0.950 0.010 240)',
+    text: 'oklch(0.250 0.020 255)', secondary: 'oklch(0.520 0.020 250)', placeholder: 'oklch(0.700 0.015 245)',
+    border: 'oklch(0.880 0.010 240)', heading: 'oklch(0.440 0.020 252)', icon: 'oklch(0.560 0.022 250)',
+    'new-sender': 'oklch(0.540 0.200 305)', 'new-sender-glow': 'oklch(0.620 0.230 305 / 0.55)',
+    'selection-dot': 'oklch(0.760 0.150 82)',
+    'fold-light': 'oklch(0.780 0.100 240)', fold: 'oklch(0.580 0.160 250)', 'fold-shadow': 'oklch(0.300 0.050 255 / 0.30)',
+    shadowColor: [0.300, 0.050, 255, 0.10],
+  },
+  dark: {
+    'frame-top': 'oklch(0.420 0.070 225)', 'frame-bottom': 'oklch(0.290 0.080 258)',
+    'toolbar-text': 'oklch(0.910 0.018 230)', 'tab-pill': 'oklch(0.225 0.009 70)', 'tab-pill-text': 'oklch(0.910 0.018 230)',
+    background: 'oklch(0.215 0.005 70)', sheet: 'oklch(0.250 0.006 70)', hover: 'oklch(0.265 0.006 70)',
+    text: 'oklch(0.880 0.010 85)', secondary: 'oklch(0.705 0.011 75)', placeholder: 'oklch(0.530 0.009 75)',
+    border: 'oklch(0.355 0.007 70)', heading: 'oklch(0.770 0.010 80)', icon: 'oklch(0.680 0.010 75)',
+    'new-sender': 'oklch(0.740 0.150 305)', 'new-sender-glow': 'oklch(0.680 0.200 305 / 0.60)',
+    'selection-dot': 'oklch(0.820 0.140 86)',
+    'fold-light': 'oklch(0.800 0.090 235)', fold: 'oklch(0.620 0.130 245)', 'fold-shadow': 'oklch(0 0 0 / 0.50)',
+    shadowColor: [0, 0, 0, 0.45],
+  },
+};
+// theme.rs's card shadow: [how dark, down, blur (a sigma), spread].
+const CARD_SHADOW = [[0.55, 0, 0, 0.5], [0.6, 1, 3, 0], [0.4, 3, 8, -2], [0, 24, 48, -12]];
+const shadow = (layers, [l, c, h, a]) => layers
+  .map(([alpha, y, blur, spread]) => `0 ${y}px ${blur * 2}px ${spread}px oklch(${l} ${c} ${h} / ${(a * alpha).toFixed(3)})`)
+  .join(', ');
+
+const themeVars = () => {
+  const theme = THEMES[state.theme];
+  return Object.entries(theme).filter(([, v]) => typeof v === 'string').map(([k, v]) => `--${k}:${v}`).join(';') +
+    `;--shadow-card:${shadow(CARD_SHADOW, theme.shadowColor)}`;
+};
+// A section's, on its tab: --c, --on, --ink, --pale, --hl.
+const sectionVars = s => Object.entries(SECTION_COLORS[state.theme][s.id]).map(([k, v]) => `--${k}:${v}`).join(';');
+// The open section's, on the window: --a, --a-on, --a-ink, --a-pale.
+const activeVars = () => Object.entries(SECTION_COLORS[state.theme][nav.section])
+  .map(([k, v]) => `--a${k === 'c' ? '' : '-' + k}:${v}`).join(';');
+
+// MARK: The mail (sample.rs's, a little more of it). t: minutes ago.
+
+const MAIL = [
+  { id: 1, box: 'sort', t: 12, unread: true, s: '[waterway] Build failed on main', who: 'Forge',
+    p: 'The build for commit 232e3e1 on main failed. cargo test: 1 failed, 41 passed. View the log on forge.dev.' },
+  { id: 2, box: 'sort', t: 48, unread: true, files: 1, s: 'Q4 numbers', who: 'Sarah Miller',
+    p: 'Hey, Here are the Q4 numbers so far. Revenue is up 12% on Q3, mostly from the annual plans. Churn is flat.' },
+  { id: 3, box: 'sort', t: 95, s: 'Chata cez Silvestra', who: 'Peter Horváth',
+    p: 'Čau, chata je na Silvestra voľná, takže to platí. Kľúče si vyzdvihnem v piatok, mapu posielam v prílohe.' },
+  { id: 4, box: 'sort', t: 130, unread: true, thread: 3, s: 'Večera v sobotu?', who: 'Jana Nováková',
+    p: 'Jasné, nech príde aj Ľuba, miesta je dosť. Ak pôjdete autom, zaparkujte radšej na ulici pri vŕbe.' },
+  { id: 5, box: 'sort', t: 200, unread: true, newSender: true, s: '5 Rust roles that match your profile', who: 'Emma Clarke',
+    p: 'Hi there! We found 5 new Rust roles that match your profile: Senior Rust Engineer, remote (EU), Systems Engineer…' },
+  { id: 6, box: 'sort', t: 340, s: 'Moodboard for the new site', who: 'Maria Rossi',
+    p: 'Hi, I put together a first moodboard for the redesign: calm blues, lots of white space, and the wave from your logo.' },
+  { id: 7, box: 'sort', t: 610, unread: true, files: 1, s: 'Faktúra 2026/11', who: 'Tomáš Kováč',
+    p: 'Dobrý deň, v prílohe posielam faktúru za vedenie účtovníctva za november. Splatnosť je 14 dní.' },
+  { id: 8, box: 'sort', t: 980, unread: true, newSender: true, s: 'Partnership opportunity', who: 'Lukas Berger',
+    p: "Hello, I came across your work and I think there's a good fit with a client of ours who needs a native macOS app." },
+  { id: 9, box: 'sort', t: 1320, s: '[self] Pull request merged: Spelling page', who: 'Forge',
+    p: 'Your pull request #48 "Spelling page" was merged into main.' },
+
+  { id: 10, box: 'back', t: 1500, thread: 3, files: 1, s: 'Contract for the redesign', who: 'Maria Rossi',
+    p: 'Hi, Attached is the contract for the website redesign we talked about on Tuesday. The scope is the same as in the proposal.' },
+  { id: 11, box: 'back', t: 4200, s: 'Daňové priznanie: doklady', who: 'Tomáš Kováč',
+    p: 'Dobrý deň, do konca januára potrebujem potvrdenie o príjmoch a výpisy z účtu za celý rok.' },
+  { id: 12, box: 'back', t: 6100, thread: 2, s: 'Flat viewing on Saturday', who: 'Anna Kráľová',
+    p: 'Saturday at 10 works for us. The keys are with the neighbour, ring at number 4.' },
+
+  { id: 13, box: 'archive', t: 300, s: 'Your parcel is on its way', who: 'Parcelo',
+    p: 'Your order 2026-118842 has shipped and should arrive on Thursday between 9 and 13.' },
+  { id: 14, box: 'archive', t: 1700, thread: 4, s: 'Lunch on Friday?', who: 'Martin Kučera',
+    p: 'Perfect, see you at 12:30 at the usual place.' },
+  { id: 15, box: 'archive', t: 2000, s: '[waterway] Release 0.4 published', who: 'Forge',
+    p: 'Release 0.4 is out: threads, the folded corner, and blocking senders.' },
+  { id: 16, box: 'archive', t: 5200, files: 1, s: 'Invoice for December', who: 'Mailhost',
+    p: 'Thanks for your payment. Your invoice for December is attached.' },
+  { id: 17, box: 'archive', t: 30000, files: 1, s: 'Boarding pass: BTS → LIS', who: 'Skyline Air',
+    p: 'Your boarding pass for flight SK 2214 on 17 November is attached. Boarding closes 20 minutes before departure.' },
+  { id: 18, box: 'archive', t: 36000, thread: 2, s: 'Fotky z výletu', who: 'Peter Horváth',
+    p: 'Tu sú fotky z výletu, tie z hrebeňa sú najlepšie. Pošli mi aj tvoje, keď budeš mať chvíľu.' },
+  { id: 19, box: 'archive', t: 80000, s: 'Welcome to Mailhost', who: 'Mailhost',
+    p: 'Your account is ready. Here is how to bring your old mail over.' },
+];
+const clone = mail => mail.map(m => ({ ...m }));
+let mail = clone(MAIL);
+
+// It's 15:00 on 8 December 2026.
+const NOW = new Date(2026, 11, 8, 15, 0);
+const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
+function dateHeading(t) {
+  const sinceMidnight = NOW.getHours() * 60 + NOW.getMinutes();
+  if (t < sinceMidnight) return 'Today';
+  if (t < sinceMidnight + 1440) return 'Yesterday';
+  if (t < sinceMidnight + 7 * 1440) return 'Last week';
+  const d = new Date(NOW.getTime() - t * 60000);
+  return `${MONTHS[d.getMonth()]} ${d.getFullYear()}`;
+}
+
+// MARK: State (the variation and the theme are kept)
+
+const KEY = 'waterway-inbox-sections';
+const state = Object.assign({ v: 1, theme: 'light' }, JSON.parse(localStorage.getItem(KEY) || '{}'));
+const hash = location.hash.match(/^#(\d+)(?:-(light|dark))?$/);
+if (hash) { state.v = Math.min(10, Math.max(1, +hash[1])); if (hash[2]) state.theme = hash[2]; }
+const save = () => localStorage.setItem(KEY, JSON.stringify(state));
+const nav = { section: 'sort', sel: {}, undo: [], scroll: {} };
+
+const list = id => mail.filter(m => m.box === id).sort((a, b) => a.t - b.t);
+const unread = () => list('sort').filter(m => m.unread).length;
+function selectedId() {
+  const l = list(nav.section);
+  const id = nav.sel[nav.section];
+  return l.some(m => m.id === id) ? id : l[0]?.id;
+}
+
+// MARK: Pieces
+
+const esc = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+const svg = (paths, cls = '', width = 2) => `<svg class="${cls}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="${width}" stroke-linecap="round" stroke-linejoin="round">${paths}</svg>`;
+const ICON = {
+  search: svg('<path d="m21 21-4.34-4.34"/><circle cx="11" cy="11" r="8"/>'),
+  compose: svg('<path d="M12 3H5a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"/><path d="M18.375 2.625a1 1 0 0 1 3 3l-9.013 9.014a2 2 0 0 1-.853.505l-2.873.84a.5.5 0 0 1-.62-.62l.84-2.873a2 2 0 0 1 .506-.852z"/>'),
+  more: svg('<circle cx="12" cy="12" r="1"/><circle cx="12" cy="5" r="1"/><circle cx="12" cy="19" r="1"/>'),
+  clip: svg('<path d="m16 6-8.414 8.586a2 2 0 0 0 2.829 2.829l8.414-8.586a4 4 0 1 0-5.657-5.657l-8.379 8.551a6 6 0 1 0 8.485 8.485l8.379-8.551"/>'),
+  help: svg('<circle cx="12" cy="12" r="10"/><path d="M9.09 9a3 3 0 0 1 5.83 1c0 2-3 3-3 3"/><path d="M12 17h.01"/>'),
+  chev: svg('<path d="m9 18 6-6-6-6"/>', 'chev'),
+};
+// The arrows beside a key: it moves the message into the tab, it doesn't go there.
+const ARROW = {
+  down: '<path d="M12 5v14"/><path d="m19 12-7 7-7-7"/>',
+  up: '<path d="m5 12 7-7 7 7"/><path d="M12 19V5"/>',
+  'down-line': '<path d="M12 17V3"/><path d="m6 11 6 6 6-6"/><path d="M19 21H5"/>',
+  'up-line': '<path d="M5 3h14"/><path d="m18 13-6-6-6 6"/><path d="M12 7v14"/>',
+  left: '<path d="m12 19-7-7 7-7"/><path d="M19 12H5"/>',
+  corner: '<path d="m10 15 5 5 5-5"/><path d="M4 4h7a4 4 0 0 1 4 4v12"/>',
+};
+function mv(s, kind, inCap = false) {
+  const arrow = svg(ARROW[kind], 'arr', 2.5);
+  return inCap
+    ? `<span class="mv"><kbd class="kb cap">${arrow}${s.key}</kbd></span>`
+    : `<span class="mv">${arrow}<kbd class="kb">${s.key}</kbd></span>`;
+}
+const FOLD = '<div class="fold"><div class="cut"></div><div class="flap-shadow"><div class="flap"></div></div></div>';
+const ENVELOPE = '<svg viewBox="0 0 34 24" width="34" height="24"><rect x="0.75" y="0.75" width="32.5" height="22.5" rx="3.5" fill="var(--sheet)" stroke="var(--border)" stroke-width="1.5"/><path d="M2.5 3.5 17 14 31.5 3.5" fill="none" stroke="var(--secondary)" stroke-width="1.5" stroke-linejoin="round"/></svg>';
+
+const isOpen = s => s.id === nav.section;
+// A tab: which section it is, its colors, and what it does.
+const tabAttrs = (s, cls, style = '') =>
+  `class="${cls}${isOpen(s) ? ' on' : ''}" data-sec="${s.id}" style="${sectionVars(s)};${style}" ` +
+  `title="A click goes to ${s.name}. ${s.key} moves the selected message into it."`;
+// How many: Sort through's unread, Get back to's all; the archive's none.
+const countOf = s => s.id === 'sort' ? unread() : s.id === 'back' ? list('back').length : 0;
+
+function rowHtml(m, sel) {
+  const stack = m.thread ? `<span class="stack"><i></i><b>${m.thread}</b></span>` : '';
+  const clip = m.files ? `<span class="clip">${ICON.clip}${m.files > 1 ? m.files : ''}</span>` : '';
+  const mark = m.newSender ? `<span class="mark">${ICON.help}</span>` : '';
+  return `<div class="row${m.unread ? ' unread' : ''}${sel ? ' sel' : ''}" data-id="${m.id}">` +
+    `<div class="line"><span class="subj">${esc(m.s)}</span>${stack}${clip}</div>` +
+    `<div class="pv">${mark}<span class="who${m.newSender ? ' new' : ''}">${esc(m.who)}</span>${ICON.chev}<span class="txt">${esc(m.p)}</span></div>` +
+    `${m.unread ? FOLD : ''}</div>`;
+}
+
+const EMPTY = {
+  sort: ['All sorted', 'Nothing new to sort through.'],
+  back: ['Nothing to get back to', 'E on a message puts it here.'],
+  archive: ['The archive is empty', 'A on a message puts it here.'],
+};
+function listHtml() {
+  const l = list(nav.section);
+  if (!l.length) return `<div class="empty"><b>${EMPTY[nav.section][0]}</b><span>${EMPTY[nav.section][1]}</span></div>`;
+  const sel = selectedId();
+  if (nav.section !== 'archive') return l.map(m => rowHtml(m, m.id === sel)).join('');
+  let heading = null;
+  return l.map(m => {
+    const h = dateHeading(m.t);
+    const head = h !== heading ? `<div class="dh${heading === null ? ' first' : ''}">${h}</div>` : '';
+    heading = h;
+    return head + rowHtml(m, m.id === sel);
+  }).join('');
+}
+
+const power = () => nav.section === 'sort' && unread()
+  ? '<span class="side"><span class="k"><kbd class="kb">P</kbd></span>Power through</span>' : '';
+const ptop = () => `<div class="ptop">${power()}</div>`;
+const defaultTabs = () => `<span class="tab open">Inbox<span class="count">${unread()}</span></span><span class="tab">Sent</span><span class="tab">News</span><span class="tab">Spam</span>`;
+
+// MARK: The variations. Each says where its tabs go: in the toolbar (tabs), between it and the
+// page (before), over the page (overlay), at the top of the column (colTop), under the page (after).
+
+const TILT = { sort: '-1.6deg', back: '1.1deg', archive: '-0.5deg' };
+const VARIATIONS = [
+  { n: 1, where: 'bottom', name: 'Folder tab, as sketched',
+    note: 'The page and the tab it hangs from are one piece, outlined in the section’s color; the other sections wait beside it, outlined in theirs. The arrow points down, into the tab.',
+    build: () => ({ after: `<div class="ftabs">${SECTIONS.map(s => `<div ${tabAttrs(s, 'ft')}>${s.name}${mv(s, 'down')}</div>`).join('')}</div>` }) },
+  { n: 2, where: 'bottom', name: 'Tinted folder',
+    note: 'The page takes a tint of its section’s color and hangs from its tab; the other sections are solid tabs peeking out from behind it. A curved arrow drops into the tab.',
+    build: () => ({ after: `<div class="ftabs">${SECTIONS.map(s => `<div ${tabAttrs(s, 'ft' + (isOpen(s) ? '' : ' solid'))}>${s.name}${mv(s, 'corner')}</div>`).join('')}</div>` }) },
+  { n: 3, where: 'bottom', name: 'Glass dock',
+    note: 'Three pills floating over the bottom of the list, frosted like the Power through strip; the open one filled with its color. Counts for what’s unread and what’s to get back to; the arrow drops onto a line.',
+    build: () => ({ overlay: `<div class="dock">${SECTIONS.map(s => {
+      const n = countOf(s);
+      return `<div ${tabAttrs(s, 'seg' + (isOpen(s) ? ' solid' : ''))}><i class="dot"></i>${s.name}${n ? `<span class="n">${n}</span>` : ''}${mv(s, 'down-line')}</div>`;
+    }).join('')}</div>` }) },
+  { n: 4, where: 'bottom', name: 'Drawers',
+    note: 'The window stands on three drawers, one for each section, a pull in the middle of each; the open one pulled out, the others pushed in, a shade darker. The arrow is in the keycap.',
+    build: () => ({ after: `<div class="drawers">${SECTIONS.map(s => `<div ${tabAttrs(s, 'dr solid')}>${s.name}<i class="pull"></i>${mv(s, 'down', true)}</div>`).join('')}</div>` }) },
+  { n: 5, where: 'bottom', name: 'Sticky notes',
+    note: 'Notes tucked under the page’s bottom edge, a little askew; the open one pulled out further and straightened.',
+    build: c => ({ after: `<div class="notes" style="left:${c.colLeft + 4}px">${SECTIONS.map(s => `<div ${tabAttrs(s, 'note solid', `--tilt:${TILT[s.id]}`)}>${s.name}${mv(s, 'down')}</div>`).join('')}</div>` }) },
+  { n: 6, where: 'top', name: 'Folder tabs on top',
+    note: 'Folder tabs rising from the top of the page, in line with the sheets; the open one is the page’s paper with an edge of its color, the others solid behind it. The arrow points up, into the tab.',
+    build: c => ({ before: `<div class="ttabs" style="padding-left:${c.colLeft}px">${SECTIONS.map(s => `<div ${tabAttrs(s, 'tt' + (isOpen(s) ? '' : ' solid'))}>${s.name}${mv(s, 'up')}</div>`).join('')}</div>` }) },
+  { n: 7, where: 'top', name: 'Highlighted headings',
+    note: 'The sections’ names are the list’s heading, where “New” is now, each swiped with a highlighter in its color, the open one darker. The arrow points at the name: the key sends it there.',
+    build: () => ({ colTop: `<div class="hrow">${SECTIONS.map(s => `<span ${tabAttrs(s, 'ht')}><span class="name">${s.name}</span>${mv(s, 'left')}</span>`).join('')}<span class="fill"></span>${power()}</div>` }) },
+  { n: 8, where: 'top', name: 'Segmented control',
+    note: 'A segmented control at the top of the column, Power through on its right; counts in each, the open one filled with its color, the arrow in the keycap.',
+    build: () => ({ colTop: `<div class="srow"><div class="ctl">${SECTIONS.map(s => {
+      const n = countOf(s);
+      return `<div ${tabAttrs(s, 'sg' + (isOpen(s) ? ' solid' : ''))}><i class="dot"></i>${s.name}${n ? `<span class="n">${n}</span>` : ''}${mv(s, 'up', true)}</div>`;
+    }).join('')}</div><span class="fill"></span>${power()}</div>` }) },
+  { n: 9, where: 'top', name: 'In the toolbar',
+    note: 'The Inbox tab opens into its three sections, in the toolbar beside Sent, News and Spam; a dot of its color on each, the open one filled with it. Nothing on the page but the list.',
+    build: () => ({ tabs: SECTIONS.map(s => {
+      const n = s.id === 'sort' ? unread() : 0;
+      return `<span ${tabAttrs(s, 'stab')}><i class="dot"></i>${s.name}${n ? `<span class="count">${n}</span>` : ''}${mv(s, 'up')}</span>`;
+    }).join('') + '<span class="sep"></span><span class="tab">Sent</span><span class="tab">News</span><span class="tab">Spam</span>' }) },
+  { n: 10, where: 'top', name: 'Bookmark ribbons',
+    note: 'Ribbons hanging from the top of the page, like a book’s bookmarks, the list passing under them as it scrolls; the open one hangs longer. The arrow goes up to a line, into the ribbon.',
+    build: c => ({
+      overlay: `<div class="ribbons" style="left:${c.colLeft - 8}px">${SECTIONS.map(s => `<div ${tabAttrs(s, 'rbw')}><div class="rb solid">${s.name}${mv(s, 'up-line')}</div></div>`).join('')}</div>`,
+      colTop: ptop(),
+    }) },
+];
+const variation = () => VARIATIONS[state.v - 1];
+
+// MARK: Rendering
+
+function windowSize() {
+  const stage = document.getElementById('stage');
+  const W = Math.round(Math.min(1200, Math.max(900, stage.clientWidth)));
+  const top = document.getElementById('win').getBoundingClientRect().top + scrollY;
+  const H = Math.round(Math.min(840, Math.max(640, innerHeight - top - 24)));
+  return { W, H };
+}
+
+function windowHtml(v, W, H) {
+  const pageW = W - 16;
+  const colW = Math.min(880, pageW - 140);
+  const c = { W, H, colW, colLeft: Math.round(8 + (pageW - colW) / 2) };
+  const p = v.build(c);
+  return `<div class="win v${v.n} on-${nav.section}" style="width:${W}px;height:${H}px;${themeVars()};${activeVars()}">` +
+    `<div class="bar"><div class="lights"><i></i><i></i><i></i></div><div class="tabs">${p.tabs ?? defaultTabs()}</div>` +
+    `<div class="icons"><span>${ICON.search}</span><span>${ICON.compose}</span><span>${ICON.more}</span></div></div>` +
+    (p.before ?? '') +
+    `<div class="page"><div class="scroll"><div class="col" style="width:${colW}px">${p.colTop ?? ptop()}${listHtml()}</div></div>${p.overlay ?? ''}</div>` +
+    (p.after ?? '') + '</div>';
+}
+
+const scrollKey = () => `${state.v}:${nav.section}`;
+function render() {
+  const old = document.querySelector('#win .scroll');
+  if (old && old.dataset.key) nav.scroll[old.dataset.key] = old.scrollTop;
+  document.body.classList.toggle('dark-ui', state.theme === 'dark');
+  const { W, H } = windowSize();
+  document.getElementById('win').innerHTML = windowHtml(variation(), W, H);
+  const scroll = document.querySelector('#win .scroll');
+  scroll.dataset.key = scrollKey();
+  scroll.scrollTop = nav.scroll[scrollKey()] || 0;
+  renderChrome();
+}
+
+function renderChrome() {
+  const v = variation();
+  document.getElementById('title').innerHTML =
+    `<h2>${v.n}. ${v.name}</h2><span class="where">${v.where === 'top' ? 'Tabs on top' : 'Tabs at the bottom'}</span><span class="by">${v.note}</span>`;
+  document.querySelectorAll('#theme button').forEach(b => b.classList.toggle('on', b.dataset.v === state.theme));
+  document.querySelectorAll('#nav .item').forEach(b => b.classList.toggle('on', +b.dataset.n === state.v));
+  history.replaceState(null, '', `#${state.v}${state.theme === 'dark' ? '-dark' : ''}`);
+}
+
+function renderNav() {
+  const sw = id => `<span class="swatch" style="background:${SECTION_COLORS.light[id].c}"></span>`;
+  const item = v => `<button class="item" data-n="${v.n}"><div class="top"><span class="num">${v.n}</span><span class="name">${v.name}</span></div><p class="tagline">${v.note}</p></button>`;
+  document.getElementById('nav').innerHTML =
+    `<p class="intro">${sw('sort')}<b>Sort through</b>: New and Seen as one list; what’s read stays, its corner flat. <b>I</b> puts a message back.<br>` +
+    `${sw('back')}<b>Get back to</b>: new, with <b>E</b>.<br>${sw('archive')}<b>Archive</b>: as it is now, with <b>A</b>; it leaves the toolbar.</p>` +
+    '<div class="group-label">Tabs at the bottom</div>' + VARIATIONS.filter(v => v.where === 'bottom').map(item).join('') +
+    '<div class="group-label">Tabs on top</div>' + VARIATIONS.filter(v => v.where === 'top').map(item).join('');
+}
+
+// MARK: What the keys and the mouse do
+
+function select(id, scroll) {
+  nav.sel[nav.section] = id;
+  document.querySelectorAll('#win .row.sel').forEach(r => r.classList.remove('sel'));
+  const row = document.querySelector(`#win .row[data-id="${id}"]`);
+  if (!row) return;
+  row.classList.add('sel');
+  if (scroll) row.scrollIntoView({ block: 'nearest' });
+}
+
+function step(by) {
+  const l = list(nav.section);
+  if (!l.length) return;
+  const i = l.findIndex(m => m.id === selectedId());
+  const next = by === Infinity ? l.length - 1 : by === -Infinity ? 0 : Math.min(l.length - 1, Math.max(0, i + by));
+  select(l[next].id, true);
+}
+
+function go(id) {
+  if (id === nav.section) return;
+  const old = document.querySelector('#win .scroll');
+  if (old) nav.scroll[old.dataset.key] = old.scrollTop;
+  nav.section = id;
+  render();
+}
+
+const winRect = () => document.querySelector('#win .win').getBoundingClientRect();
+const tabEl = id => document.querySelector(`#win [data-sec="${id}"]`);
+const reduceMotion = matchMedia('(prefers-reduced-motion: reduce)');
+
+// Where a tab takes a message in: its keycap.
+function tabPoint(id) {
+  const tab = tabEl(id);
+  const r = (tab.querySelector('kbd') || tab).getBoundingClientRect();
+  const w = winRect();
+  return { x: r.left - w.left + r.width / 2, y: r.top - w.top + r.height / 2 };
+}
+
+function bump(id) {
+  const tab = tabEl(id);
+  if (tab) tab.animate([{ scale: '1' }, { scale: '1.09' }, { scale: '1' }], { duration: 320, easing: 'ease-out' });
+}
+
+// An envelope from a point to another, along a curve.
+function flyEnvelope(from, to, done, landing = false) {
+  const win = document.querySelector('#win .win');
+  const env = document.createElement('div');
+  env.className = 'env';
+  env.innerHTML = ENVELOPE;
+  win.appendChild(env);
+  const lift = Math.min(90, Math.abs(to.y - from.y) * 0.4 + 30);
+  const ctrl = { x: (from.x + to.x) / 2, y: Math.max(12, Math.min(from.y, to.y) - lift) };
+  const frames = [];
+  for (let i = 0; i <= 16; i++) {
+    const t = i / 16;
+    const x = (1 - t) ** 2 * from.x + 2 * (1 - t) * t * ctrl.x + t * t * to.x;
+    const y = (1 - t) ** 2 * from.y + 2 * (1 - t) * t * ctrl.y + t * t * to.y;
+    const s = landing ? 0.6 + 0.6 * t : 1.2 - 0.65 * t;
+    frames.push({ transform: `translate(${x - 17}px, ${y - 12}px) scale(${s})`, opacity: i === 0 ? 0.2 : 1 });
+  }
+  env.animate(frames, { duration: 620, easing: 'cubic-bezier(.45,0,.3,1)' }).onfinish = () => { env.remove(); done(); };
+}
+
+// The sheet folds away where it was, as the envelope leaves: measured before the window is drawn
+// again, drawn in the new one.
+function measureRow(row) {
+  const w = winRect();
+  const r = row.getBoundingClientRect();
+  return { left: r.left - w.left, top: r.top - w.top, width: r.width, height: r.height, html: row.outerHTML };
+}
+function foldGhost(at) {
+  const ghost = document.createElement('div');
+  ghost.className = 'ghost';
+  ghost.style.cssText = `left:${at.left}px;top:${at.top}px;width:${at.width}px`;
+  ghost.innerHTML = at.html;
+  document.querySelector('#win .win').appendChild(ghost);
+  ghost.animate([{ transform: 'scale(1)', opacity: 1 }, { transform: 'scale(0.06, 0.25)', opacity: 0 }],
+    { duration: 240, easing: 'ease-in', fill: 'forwards' }).onfinish = () => ghost.remove();
+  return { x: at.left + at.width / 2, y: at.top + at.height / 2 };
+}
+
+function move(to) {
+  const id = selectedId();
+  if (!id) return;
+  const m = mail.find(m => m.id === id);
+  if (m.box === to) { bump(to); return; }
+  const row = document.querySelector(`#win .row[data-id="${id}"]`);
+  const l = list(nav.section);
+  const i = l.findIndex(x => x.id === id);
+  nav.sel[nav.section] = (l[i + 1] || l[i - 1])?.id;
+  nav.undo.push({ id, from: m.box, to });
+  const scroll = document.querySelector('#win .scroll').scrollTop;
+  const at = row && !reduceMotion.matches ? measureRow(row) : null;
+  m.box = to;
+  nav.scroll[scrollKey()] = scroll;
+  render();
+  if (at) flyEnvelope(foldGhost(at), tabPoint(to), () => bump(to));
+  else bump(to);
+}
+
+function undo() {
+  const last = nav.undo.pop();
+  if (!last) return;
+  const m = mail.find(m => m.id === last.id);
+  m.box = last.from;
+  if (nav.section !== last.from) {
+    const old = document.querySelector('#win .scroll');
+    nav.scroll[old.dataset.key] = old.scrollTop;
+    nav.section = last.from;
+  }
+  nav.sel[nav.section] = m.id;
+  render();
+  const row = document.querySelector(`#win .row[data-id="${m.id}"]`);
+  if (!row) return;
+  row.scrollIntoView({ block: 'nearest' });
+  if (reduceMotion.matches || !tabEl(last.to)) return;
+  // Out of the tab it went into, back to its row, which shows when it lands.
+  bump(last.to);
+  row.style.opacity = '0';
+  const w = winRect();
+  const r = row.getBoundingClientRect();
+  flyEnvelope(tabPoint(last.to), { x: r.left - w.left + r.width / 2, y: r.top - w.top + r.height / 2 }, () => {
+    row.animate([{ opacity: 0, transform: 'scale(0.96)' }, { opacity: 1, transform: 'scale(1)' }], { duration: 180, easing: 'ease-out' });
+    row.style.opacity = '';
+  }, true);
+}
+
+function setVariation(n) {
+  state.v = ((n - 1 + VARIATIONS.length) % VARIATIONS.length) + 1;
+  save();
+  render();
+}
+
+document.addEventListener('keydown', e => {
+  if (e.target.closest?.('input, textarea, select')) return;
+  if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'z') { e.preventDefault(); undo(); return; }
+  if (e.metaKey || e.ctrlKey || e.altKey) return;
+  const at = SECTIONS.findIndex(s => s.id === nav.section);
+  switch (e.key) {
+    case 'ArrowRight': setVariation(state.v + 1); break;
+    case 'ArrowLeft': setVariation(state.v - 1); break;
+    case 'j': case 'ArrowDown': step(1); break;
+    case 'k': case 'ArrowUp': step(-1); break;
+    case 'g': step(-Infinity); break;
+    case 'G': step(Infinity); break;
+    case 'h': if (at > 0) go(SECTIONS[at - 1].id); break;
+    case 'l': if (at < SECTIONS.length - 1) go(SECTIONS[at + 1].id); break;
+    default:
+      if (BY_KEY[e.key]) { move(BY_KEY[e.key]); break; }
+      return;
+  }
+  e.preventDefault();
+});
+
+document.getElementById('win').addEventListener('click', e => {
+  const tab = e.target.closest('[data-sec]');
+  if (tab) { go(tab.dataset.sec); return; }
+  const row = e.target.closest('.row');
+  if (row) select(+row.dataset.id);
+});
+// The mouse picks what it's over, as in the app.
+document.getElementById('win').addEventListener('mouseover', e => {
+  const row = e.target.closest('.scroll .row');
+  if (row && +row.dataset.id !== nav.sel[nav.section]) select(+row.dataset.id);
+});
+document.getElementById('nav').addEventListener('click', e => {
+  const item = e.target.closest('.item');
+  if (item) setVariation(+item.dataset.n);
+});
+document.getElementById('theme').addEventListener('click', e => {
+  const b = e.target.closest('button');
+  if (!b) return;
+  state.theme = b.dataset.v;
+  save();
+  renderNav();
+  render();
+});
+document.getElementById('reset').addEventListener('click', () => {
+  mail = clone(MAIL);
+  nav.sel = {};
+  nav.undo = [];
+  render();
+});
+let resizing;
+addEventListener('resize', () => { clearTimeout(resizing); resizing = setTimeout(render, 80); });
+const measureHeader = () => document.documentElement.style.setProperty('--header', `${document.querySelector('header').offsetHeight}px`);
+addEventListener('resize', measureHeader);
+measureHeader();
+renderNav();
+render();
+document.fonts.ready.then(render);
+</script>
+</body>
+</html>

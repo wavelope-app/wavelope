@@ -96,6 +96,22 @@ Newest first within each section. See TASK.md for the brief.
 
 ## Done
 
+### 2026-12-08: The inbox in three sections, a mockup
+
+- `references/inbox-sections.html`: ideas for the inbox as three sections, each with a tab in
+  its color, from the operator's sketch (the page and its tab one piece, hanging at the bottom
+  of the window): Sort through (yellow), what "New" and "Seen" are now as one list, newest
+  first, a message read staying in it; Get back to (red), new; Archive (gray), the archive as
+  it is, leaving the toolbar (Inbox, Sent, News, Spam). The key on each tab moves the selected
+  message into it, an arrow with the key saying so: I (free now; picked for Sort through), E
+  (free), A. Going to a section is a click on its tab, or h and l.
+- Ten variations: along the bottom, the folder tab as sketched (outlined in the section's
+  color), a tinted folder (the page in its section's tint), a glass dock (pills floating over
+  the list), drawers, sticky notes; on top, folder tabs, highlighted headings (where "New" is
+  now), a segmented control, the toolbar (the Inbox tab opening into the three), bookmark
+  ribbons. Light and dark (theme.rs's), the app's sizes and font. It works: j/k, I E A (the
+  sheet folds into an envelope that flies to the tab), ⌘Z, h/l.
+
 ### 2026-12-08: A new sender in purple; a reply sent, the page glides to it
 
 On the branch `new-sender-mark-and-reply-glide` (the operator asked for a branch partway through;
