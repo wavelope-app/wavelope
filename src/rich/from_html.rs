@@ -10,7 +10,7 @@ use std::collections::HashSet;
 use ego_tree::NodeId;
 use scraper::{ElementRef, Html, Node, Selector};
 
-use super::from_text::strip_padding;
+use super::from_text::{outlook_original, strip_padding};
 use super::{Align, Builder, Cell, Kind, Paragraph, Rich, Style};
 
 /// A row with a cell longer than this isn't data, but articles side by side.
@@ -34,7 +34,26 @@ pub fn from_html(html: &str) -> Rich {
         last_row: None,
     };
     walker.children(document.root_element());
-    walker.builder.finish()
+    let mut rich = walker.builder.finish();
+    mark_outlook_original(&mut rich);
+    rich
+}
+
+/// An original that isn't quoted, under a block of its headers that no element marks (Outlook
+/// on the desktop: `From:`, `Sent:`, `To:`, `Subject:` in a box of their own; centrum.sk: `> Od:`
+/// … under a line of underscores): from there on, it's a quote, as in a text part
+/// (`from_text::outlook_original`). Only with an address in its `From:`.
+fn mark_outlook_original(rich: &mut Rich) {
+    let lines: Vec<(u8, &str)> = rich
+        .lines()
+        .zip(&rich.paragraphs)
+        .map(|(line, paragraph)| (paragraph.quote, &rich.text[line]))
+        .collect();
+    if let Some(start) = outlook_original(&lines, true) {
+        for paragraph in &mut rich.paragraphs[start..] {
+            paragraph.quote += 1;
+        }
+    }
 }
 
 struct Walker {
@@ -846,6 +865,45 @@ mod tests {
         let forward = reply.replace("Stretnutie", "FW: Stretnutie");
         let rich = from_html(&forward);
         assert!(rich.paragraphs.iter().all(|paragraph| paragraph.quote == 0));
+    }
+
+    #[test]
+    fn an_original_under_headers_no_element_marks_is_a_quote() {
+        let quoted = |html: &str| {
+            let rich = from_html(html);
+            rich.lines()
+                .zip(&rich.paragraphs)
+                .filter(|(_, paragraph)| paragraph.quote > 0)
+                .map(|(line, _)| rich.text[line].to_string())
+                .collect::<Vec<_>>()
+        };
+        // Outlook on the desktop: its headers in a box of their own, the original under them.
+        let outlook = "<p>Ďakujeme.</p><div style=\"border:none;border-top:solid #E1E1E1 1.0pt\">\
+                       <p class=MsoNormal><b>From:</b> Obchod &lt;obchod@example.sk&gt;<br>\
+                       <b>Sent:</b> Saturday, June 20, 2026 1:20 PM<br><b>To:</b> \
+                       obchod@example.sk<br><b>Subject:</b> Objednávka</p></div>\
+                       <p>Vážený zákazník</p>";
+        assert_eq!(
+            quoted(outlook)[..2],
+            [
+                "From: Obchod <obchod@example.sk>",
+                "Sent: Saturday, June 20, 2026 1:20 PM"
+            ]
+        );
+        assert_eq!(quoted(outlook).last().unwrap(), "Vážený zákazník");
+        let rich = from_html(outlook);
+        assert!(rich.end_quote().is_some());
+        // centrum.sk: under a line of underscores, its headers written as quoted text.
+        let centrum = "<p>S pozdravom</p><p>______________________________<br>\
+                       &gt; Od: \"Jana\" &lt;jana@example.sk&gt;<br>&gt; Komu: eva@example.sk<br>\
+                       &gt; Dátum: 15.06.2026 10:34<br>&gt; Predmet: Fotky<br>&gt;</p>\
+                       <p>Dobrý deň</p>";
+        assert_eq!(quoted(centrum)[0], "______________________________");
+        assert_eq!(quoted(centrum).last().unwrap(), "Dobrý deň");
+        // A ticket's From and To are places, not a message's headers.
+        let ticket = "<p>Váš lístok</p><p>From: Bratislava<br>Date: 20. 6. 2026<br>\
+                      To: Wien</p><p>Šťastnú cestu</p>";
+        assert!(quoted(ticket).is_empty());
     }
 
     #[test]

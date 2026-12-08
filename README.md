@@ -109,12 +109,15 @@ What it's for:
   browser, and nothing loads before that. Tracking pixels, small icons and decorative images
   leave nothing.
 - **The quote at the end of a reply is hidden.** What the reply quotes, under the line saying who
-  wrote it (Gmail's, Apple Mail's, Outlook's, in Slovak too), is left out when it's at the end: the
+  wrote it (Gmail's, Apple Mail's, HEY's, Thunderbird's, in Slovak and Czech too: "On …, … wrote:",
+  "Dňa … napísal(a):", even wrapped over two lines in a text part), or under the original's headers
+  where nothing marks it as a quote (Outlook's, centrum.sk's), is left out when it's at the end: the
   messages before it are in the thread anyway. A box under the text, "Reveal quoted text", shows it,
   or `q` (or `⌃Q`, the key while writing too); then it's "Hide quoted text", and `q` hides it again.
   A reply being written starts with its quote hidden too, under the same box: `⌃Q` (`q` is typed)
   puts it in the text, to edit, and takes it out again; the draft and what's sent have it. A quote
-  between the reply's own lines stays (muted, with its bar), and a forward is never hidden.
+  between the reply's own lines stays (muted, with its bar), and a forward is never hidden (a
+  forward further down, in a message the quote quotes, doesn't count).
 - **The original, as it came.** A message's HTML, laid out as its sender made it, opens in a
   window of its own (`⇧O`, or the Original button under its text), in a web view where nothing
   runs (no JavaScript) and a click on a link opens it in the browser. Images and anything else

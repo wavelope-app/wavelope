@@ -184,10 +184,11 @@ impl Rich {
     }
 
     /// The quote at the end of a reply, to hide until it's asked for: its lines (as `lines()`
-    /// counts them), from the line before it that says who wrote it ("On …, … wrote:", which
-    /// Gmail's text part wraps over two lines when it's long), if there's one, to its last. Only
-    /// blank lines or a signature may follow it. None when there's no such quote, when there's
-    /// nothing above it (the message is all quote), or when it's a forward.
+    /// counts them), from the line before it that says who wrote it ("On …, … wrote:", "Dňa …
+    /// napísal(a):", which a text part may wrap over two lines when it's long: `wraps_into`), if
+    /// there's one, to its last. Only blank lines or a signature may follow it. None when there's
+    /// no such quote, when there's nothing above it (the message is all quote), or when it's a
+    /// forward (a forward deeper in the quote, in a message it quotes, doesn't count).
     pub fn end_quote(&self) -> Option<Range<usize>> {
         self.quote_at_end(true)
     }
@@ -219,7 +220,8 @@ impl Rich {
     /// The quote at the end, with text above it (`text_above`) or not.
     fn quote_at_end(&self, text_above: bool) -> Option<Range<usize>> {
         let lines: Vec<Range<usize>> = self.lines().collect();
-        let blank = |index: usize| self.text[lines[index].clone()].trim().is_empty();
+        let line = |index: usize| &self.text[lines[index].clone()];
+        let blank = |index: usize| is_blank_line(line(index));
         let quoted = |index: usize| self.paragraphs[index].quote > 0;
         // From the end: blank lines, and a signature with no quote in it.
         let mut end = lines.len();
@@ -231,37 +233,88 @@ impl Rich {
         while end > 0 && blank(end - 1) && !quoted(end - 1) {
             end -= 1;
         }
-        if end == 0 || !quoted(end - 1) {
-            return None;
+        // The names of the quoted message's attachments, after the quote, go with it (HEY's
+        // `<photo.jpg>`).
+        let mut last = end;
+        while last > 0 && !quoted(last - 1) && (blank(last - 1) || is_file_name(line(last - 1))) {
+            last -= 1;
         }
-        let mut start = end - 1;
-        while start > 0 && quoted(start - 1) {
-            start -= 1;
+        if last == 0 || !quoted(last - 1) {
+            // Not while writing: a line typed last isn't taken away.
+            return if text_above {
+                self.attribution_at_end(end)
+            } else {
+                None
+            };
+        }
+        let mut start = last - 1;
+        loop {
+            while start > 0 && quoted(start - 1) {
+                start -= 1;
+            }
+            // Parts of the quote with only blank lines between them are one (a mark a tracker
+            // leaves between two blockquotes, say); a line of text between them is an answer.
+            let mut above = start;
+            while above > 0 && blank(above - 1) && !quoted(above - 1) {
+                above -= 1;
+            }
+            if above < start && above > 0 && quoted(above - 1) {
+                start = above - 1;
+            } else {
+                break;
+            }
         }
         // Who wrote it, on the line before (past blank lines).
         let mut before = start;
         while before > 0 && blank(before - 1) {
             before -= 1;
         }
-        if before > 0
-            && self.text[lines[before - 1].clone()]
-                .trim_end()
-                .ends_with(':')
-        {
+        if before > 0 && line(before - 1).trim_end().ends_with(':') {
             before -= 1;
             if before > 0
-                && self.text[lines[before - 1].clone()]
-                    .trim_end()
-                    .ends_with('<')
+                && !quoted(before - 1)
+                && !blank(before - 1)
+                && wraps_into(line(before - 1), line(before))
             {
                 before -= 1;
             }
             start = before;
         }
-        let forward = (start.saturating_sub(2)..end)
-            .any(|index| from_text::is_forward_marker(&self.text[lines[index].clone()]));
+        // A forward: its marker just above the quote, in the block of lines that says who wrote
+        // it (Gmail's From, Date, Subject and To under it), or in the quote's first lines. One
+        // further down is in a message the quote quotes.
+        let mut top = start;
+        while top > 0 && start - top < FORWARD_HEADER && !blank(top - 1) && !quoted(top - 1) {
+            top -= 1;
+        }
+        let forward = (top.min(start.saturating_sub(2))..(start + 3).min(end))
+            .any(|index| from_text::is_forward_marker(line(index)));
         let above = (0..start).any(|index| !blank(index));
         ((above || !text_above) && !forward).then_some(start..end)
+    }
+
+    /// The line that says who wrote a quote at the end (before `end`), with no quote under it
+    /// (HEY's, quoting a message with nothing in it), and text above it: it's hidden as a quote
+    /// would be.
+    fn attribution_at_end(&self, end: usize) -> Option<Range<usize>> {
+        let lines: Vec<Range<usize>> = self.lines().collect();
+        let line = |index: usize| &self.text[lines[index].clone()];
+        let last = end.checked_sub(1)?;
+        if self.paragraphs[last].quote > 0
+            || !says_who_wrote(line(last))
+            || !(opens_attribution(line(last))
+                || last > 0 && wraps_into(line(last - 1), line(last)))
+        {
+            return None;
+        }
+        let start = if last > 0 && wraps_into(line(last - 1), line(last)) {
+            last - 1
+        } else {
+            last
+        };
+        (0..start)
+            .any(|index| !is_blank_line(line(index)))
+            .then_some(start..end)
     }
 
     /// Without the quote at the end (`end_quote`), and the blank lines before it: what a reply
@@ -270,7 +323,7 @@ impl Rich {
         let quote = self.end_quote()?;
         let lines: Vec<Range<usize>> = self.lines().collect();
         let mut end = quote.start;
-        while end > 0 && self.text[lines[end - 1].clone()].trim().is_empty() {
+        while end > 0 && is_blank_line(&self.text[lines[end - 1].clone()]) {
             end -= 1;
         }
         let mut shown = self.slice(0..end);
@@ -321,17 +374,26 @@ impl Rich {
     pub fn preview(&self, limit: usize) -> String {
         let lines: Vec<Range<usize>> = self.lines().collect();
         let mut kept: Vec<String> = Vec::new();
+        // The next line with text after `index`.
+        let next = |index: usize| {
+            (index + 1..lines.len()).find(|&next| !self.text[lines[next].clone()].trim().is_empty())
+        };
+        // Who wrote a quote: a line ending in `:` with a quote under it.
+        let says_who = |index: usize| {
+            self.text[lines[index].clone()].trim_end().ends_with(':')
+                && next(index)
+                    .is_some_and(|next| self.paragraphs[next].quote > self.paragraphs[index].quote)
+        };
         for (index, (line, paragraph)) in lines.iter().zip(&self.paragraphs).enumerate() {
             let text = self.shown_text(line.clone());
             if text.trim_end() == "--" {
                 break;
             }
-            let quote_next = self.paragraphs[index + 1..]
-                .iter()
-                .zip(&lines[index + 1..])
-                .find(|(_, line)| !self.text[(*line).clone()].trim().is_empty())
-                .is_some_and(|(next, _)| next.quote > paragraph.quote);
-            if paragraph.quote > 0 || (quote_next && text.trim_end().ends_with(':')) {
+            // Its first half, when it's wrapped over two lines (`wraps_into`).
+            let first_half = index + 1 < lines.len()
+                && says_who(index + 1)
+                && wraps_into(&text, &self.text[lines[index + 1].clone()]);
+            if paragraph.quote > 0 || says_who(index) || first_half {
                 continue;
             }
             kept.push(text);
@@ -785,6 +847,87 @@ impl Html {
 /// What the sheet of a message that came in shows, from its parts: its HTML part through our
 /// subset (`from_html`) when it has text to show; otherwise its text part, tidied (`from_text`);
 /// otherwise the HTML's images, if it has any. `None` when there's nothing to show.
+/// How many lines above a quote may say what it is: a forward's marker over its From, Date,
+/// Subject, To and Cc.
+const FORWARD_HEADER: usize = 6;
+
+/// Nothing to read on the line: white space, or the mark Gmail's read-tracking extensions leave
+/// in a message (Mailtrack's `ᐧ`, in white).
+fn is_blank_line(line: &str) -> bool {
+    line.chars().all(|c| c.is_whitespace() || c == 'ᐧ')
+}
+
+/// A file's name in angle brackets, as HEY writes an attachment it leaves out: `<photo.jpg>`
+/// (not an address).
+fn is_file_name(line: &str) -> bool {
+    let Some(name) = line
+        .trim()
+        .strip_prefix('<')
+        .and_then(|line| line.strip_suffix('>'))
+    else {
+        return false;
+    };
+    let extension = name.rsplit_once('.').map_or("", |(_, extension)| extension);
+    !name.contains(['<', '>', '@'])
+        && (1..=5).contains(&extension.len())
+        && extension.chars().all(|c| c.is_ascii_alphanumeric())
+}
+
+/// The line that says who wrote a quote, wrapped over two in a text part: `first` is its start
+/// and `second` (ending in `:`) its end. Gmail breaks in the address, after `<`; others after
+/// the address (`… <jana@example.sk>` / `napísal(a):`) or before it (`… "Jana"` / `<jana@…>
+/// wrote:`), or leave the verb alone (`wrote:`). Unless it's Gmail's, the first half starts as
+/// such a line does (`On`, `Dňa`, a date) and the second ends in its verb (`says_who_wrote`).
+fn wraps_into(first: &str, second: &str) -> bool {
+    let (first, second) = (first.trim(), second.trim());
+    if first.ends_with('<') {
+        return true;
+    }
+    let broken =
+        first.ends_with('>') || second.starts_with('<') || second.split_whitespace().count() == 1;
+    broken && says_who_wrote(second) && opens_attribution(first) && !opens_attribution(second)
+}
+
+/// The end of the line that says who wrote a quote: its verb and the colon, in the languages
+/// mail comes in here (English, Slovak, Czech) and a few more.
+fn says_who_wrote(line: &str) -> bool {
+    let line = line.trim_end().to_lowercase();
+    [
+        "wrote:",
+        "napísal(a):",
+        "napísala(a):",
+        "napísal:",
+        "napísala:",
+        "napsal(a):",
+        "napsal:",
+        "napsala:",
+        "schrieb:",
+        "écrit :",
+        "écrit:",
+        "escribió:",
+        "scrisse:",
+        "schreef:",
+    ]
+    .iter()
+    .any(|verb| line.ends_with(verb))
+}
+
+/// How the line that says who wrote a quote starts: "On …", "Dňa …", "Dne …", "Am …", "Le …",
+/// or a date in its first words ("st 14. 10. 2026 o 15:02 …", "14. 10. 2026 v 9:30, …").
+fn opens_attribution(line: &str) -> bool {
+    let line = line.trim_start().to_lowercase();
+    let opener = [
+        "on ", "dňa ", "dna ", "dne ", "am ", "le ", "el ", "il ", "op ",
+    ]
+    .iter()
+    .any(|opener| line.starts_with(opener));
+    opener
+        || line
+            .split_whitespace()
+            .take(3)
+            .any(|word| word.starts_with(|c: char| c.is_ascii_digit()))
+}
+
 pub fn incoming(text: &str, html: &str, format: TextFormat) -> Option<Rich> {
     let from_html = (!html.trim().is_empty()).then(|| from_html(html));
     if let Some(rich) = &from_html
@@ -1131,6 +1274,74 @@ mod tests {
         assert_eq!(hidden(inline).unwrap(), "Two?");
     }
 
+    #[test]
+    fn who_wrote_it_starts_the_quote_however_it_is_written() {
+        let hidden = |text: &str| {
+            let rich = from_text(text, TextFormat::default());
+            rich.end_quote().map(|lines| {
+                let ranges: Vec<_> = rich.lines().collect();
+                rich.text[ranges[lines.start].start..ranges[lines.end - 1].end].to_string()
+            })
+        };
+        // Wrapped over two lines in a text part: after the address, the verb alone; before it;
+        // Gmail's app, with only the verb under it.
+        for attribution in [
+            "Dňa st 14. 10. 2026 o 15:02 Jana Nováková <jana@example.sk>\nnapísala(a):",
+            "On October 14, 2026, \"Jana Nováková\"\n<jana@example.sk> wrote:",
+            "On Sat, Dec 20, 2025, 11:49 Jana Nováková <jana@example.sk>\nwrote:",
+            "Dňa 14. 10. 2026 o 16:07 Jana Nováková napísal(a):",
+        ] {
+            let reply = format!("Platí.\n\n{attribution}\n> Máš čas?\n");
+            assert_eq!(hidden(&reply).unwrap(), format!("{attribution}\nMáš čas?"));
+        }
+        // A line of the reply above one that only ends like it stays.
+        let answer = "On Monday I'll call her.\nShe wrote:\n> Lunch?\n";
+        assert_eq!(hidden(answer).unwrap(), "She wrote:\nLunch?");
+        // A forward in a message it quotes doesn't make it one.
+        let nested = "Dobre.\n\nDňa 14. 10. 2026 o 16:07 Jana napísal(a):\n> Tiež.\n>\n\
+                      > On October 14, 2026, Eva <eva@example.sk> wrote:\n>> Ahojte,\n>>\n\
+                      >> -------- Preposlaná správa --- Forwarded Message --------\n\
+                      >> Predmet: Darček\n>> Ahoj\n";
+        assert!(hidden(nested).unwrap().starts_with("Dňa 14. 10. 2026"));
+        // Gmail's forward header is a forward, its empty To: no attribution.
+        let forward = "Pozri.\n\n---------- Forwarded message ---------\n\
+                       From: info@example.sk\nDate: Tue, Jul 14, 2026 at 4:44 PM\n\
+                       Subject: Oznámenie\nTo: \n\n> Dobrý deň\n";
+        assert_eq!(hidden(forward), None);
+        // A tracker's mark between two parts of the quote: one quote.
+        let tracked = "Thanks.\n\nOn December 23, 2025, Jana <jana@example.sk> wrote:\n\
+                       > Hi,\n\nᐧ\n\n> On Sat, Dec 20, 2025 at 11:46 PM Me <me@example.com> \
+                       wrote:\n>> Hello\n";
+        assert!(hidden(tracked).unwrap().starts_with("On December 23"));
+        let shown = from_text(tracked, TextFormat::default())
+            .without_end_quote()
+            .unwrap();
+        assert_eq!(shown.text, "Thanks.");
+        // The quoted message's attachments, by name after it (HEY), go with it.
+        let named = "Fajn.\n\nOn September 23, 2025, Jana <jana@example.sk> wrote:\n> Ahoj\n\n\
+                     <photo 2.jpg>\n<scan.pdf>\n";
+        assert!(hidden(named).unwrap().ends_with("<scan.pdf>"));
+        let shown = from_text(named, TextFormat::default())
+            .without_end_quote()
+            .unwrap();
+        assert_eq!(shown.text, "Fajn.");
+        // Who wrote a message with nothing in it, at the end, is hidden as its quote would be.
+        let empty = "+421 900 000 000\n\nOn March 20, 2026, \"Jana\" <jana@example.sk> wrote:\n";
+        assert_eq!(
+            hidden(empty).unwrap(),
+            "On March 20, 2026, \"Jana\" <jana@example.sk> wrote:"
+        );
+        assert_eq!(hidden("See you.\n\nShe wrote:\n"), None);
+    }
+
+    #[test]
+    fn a_file_name_in_angle_brackets_is_not_an_address() {
+        assert!(is_file_name("<DESKTOP 2 nový.jpg>"));
+        assert!(!is_file_name("<jana@example.sk>"));
+        assert!(!is_file_name("<b>bold</b>"));
+        assert!(!is_file_name("photo.jpg"));
+    }
+
     fn rich(text: &str, kinds: &[(Kind, u8)], spans: &[(Range<usize>, Style)]) -> Rich {
         let mut rich = Rich::plain(text);
         for (paragraph, (kind, quote)) in rich.paragraphs.iter_mut().zip(kinds) {
@@ -1327,6 +1538,12 @@ mod tests {
         );
         assert_eq!(rich.preview(300), "Thanks, see you. Name Value");
         assert_eq!(rich.preview(6), "Thanks");
+        // Who wrote the quote, wrapped over two lines: both left out.
+        let wrapped = from_text(
+            "Platí.\n\nDňa st 14. 10. 2026 o 15:02 Jana <jana@example.sk>\nnapísala(a):\n> Ahoj\n",
+            TextFormat::default(),
+        );
+        assert_eq!(wrapped.preview(300), "Platí.");
     }
 
     #[test]

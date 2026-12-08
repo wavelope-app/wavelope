@@ -92,8 +92,27 @@ fn join_flowed(lines: Vec<(u8, String)>, delsp: bool) -> Vec<(u8, String)> {
 /// headers (`From:`, `Sent:`, `To:`, `Subject:`, or in Slovak `Od:`, `Odoslané:`…). From
 /// there on, it's a quote. Not in a forward.
 fn mark_outlook_quote(lines: &mut [(u8, String)]) {
+    let view: Vec<(u8, &str)> = lines
+        .iter()
+        .map(|(depth, line)| (*depth, line.as_str()))
+        .collect();
+    if let Some(start) = outlook_original(&view, false) {
+        for (depth, _) in &mut lines[start..] {
+            *depth += 1;
+        }
+    }
+}
+
+/// Where an original that isn't quoted starts, under its headers (`mark_outlook_quote`), in
+/// `lines` (each with its quote depth): the line of underscores (or `-----Original
+/// Message-----`) over them, or the `From:` they start with. Headers written as quoted text, `>
+/// Od:` (centrum.sk's webmail), count too. `with_address`: only where the `From:` has an address
+/// (in HTML, where a ticket's "From: Bratislava, To: Vienna, Date: …" would look like one).
+pub(crate) fn outlook_original(lines: &[(u8, &str)], with_address: bool) -> Option<usize> {
     let starts = |line: &str, names: &[&str]| {
-        let line = line.trim_start().to_lowercase();
+        let line = line
+            .trim_start_matches(|c: char| c == '>' || c.is_whitespace())
+            .to_lowercase();
         names.iter().any(|name| line.starts_with(name))
     };
     const FROM: &[&str] = &["from:", "od:", "von:", "de:"];
@@ -109,9 +128,8 @@ fn mark_outlook_quote(lines: &mut [(u8, String)]) {
     ];
     const TO: &[&str] = &["to:", "komu:", "an:", "à:", "cc:"];
     const SUBJECT: &[&str] = &["subject:", "predmet:", "betreff:", "objet:"];
-    let next_line = |from: usize, lines: &[(u8, String)]| {
-        (from..lines.len()).find(|&index| !lines[index].1.trim().is_empty())
-    };
+    let next_line =
+        |from: usize| (from..lines.len()).find(|&index| !lines[index].1.trim().is_empty());
     for index in 0..lines.len() {
         if lines[index].0 != 0 {
             continue;
@@ -120,14 +138,14 @@ fn mark_outlook_quote(lines: &mut [(u8, String)]) {
         let rule = (line.chars().count() >= 8 && line.chars().all(|c| c == '_'))
             || is_original_marker(line);
         let from = if rule {
-            match next_line(index + 1, lines) {
+            match next_line(index + 1) {
                 Some(from) => from,
                 None => continue,
             }
         } else {
             index
         };
-        if !starts(&lines[from].1, FROM) {
+        if !starts(lines[from].1, FROM) || (with_address && !lines[from].1.contains('@')) {
             continue;
         }
         let block = &lines[from + 1..(from + 6).min(lines.len())];
@@ -152,13 +170,11 @@ fn mark_outlook_quote(lines: &mut [(u8, String)]) {
             .take(2)
             .any(|(_, line)| is_forward_marker(line));
         if forwarded_subject || marker_before || is_forward_marker(line) {
-            return;
+            return None;
         }
-        for (depth, _) in &mut lines[index..] {
-            *depth += 1;
-        }
-        return;
+        return Some(index);
     }
+    None
 }
 
 /// `-----Original Message-----`, and so on.
