@@ -192,3 +192,5 @@ The same goes for the enlargement effect. It introduces complexity and all kinds
 ### Forwarded messages style
 
 Forwarded messages blocks should render as their own sheet of paper attached to the main message, connected with a line to the mail message and a label "Forwarded".
+
+Started in the `forwarded-sheets` branch (not merged): the forward found and shown on a sheet of its own. It needs more work: the styling, and the handling of the forwarded message's signature.
