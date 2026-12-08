@@ -102,6 +102,11 @@ address only where there's no name.
   more); then `icons/chevron-right.svg` (Lucide, new) in `theme.placeholder` and the start of the
   text, cut short. At most 300 px for who; with no text, no chevron. The address no longer shows
   in a list beside a name: a new sender's is in the band when the message is open.
+- Asked after a look: who it's from a little darker than the text after it (`theme.heading`, between
+  the subject's color and the text's in both themes); less room around the chevron, 2 px each side
+  (`CHEVRON_GAP`, was 6: the icon's own blank sides add about 6 more). Two more e2e runs after
+  them, 338 of 341 each, the failures again dropped input elsewhere (typed text cut short, a `j` in
+  a thread and a `1` that never came), passing in the runs before.
 - The subject is semibold while unread (as the folded corner: `!seen && !is_outgoing()`), regular
   once read, and for what you sent or are writing.
 - e2e in the VM: 320 of 341, then 339 of 341. Each run's failures were dropped input away from the
