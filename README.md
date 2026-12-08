@@ -125,26 +125,27 @@ What it's for:
 - **Selectable text.** A message's subject, the band's address and the body select with the mouse
   (drag, double-click a word, triple-click a paragraph); `⌘C` copies the selection.
 - **Names and addresses.** A name and its address on one line have a faint dot between them,
-  `Jana Nováková · jana@example.sk`, with no angle brackets: a sent message's row in a list, the
-  To and Cc fields (which take either; a message's header has the usual
-  `Jana Nováková <jana@example.sk>`, and so does the database). An address is always in a
-  monospaced font (the system's SF Mono): in a list, the band over a new sender's message, a
-  message's text, the fields where one's typed (from its first letter, where an address goes), a
-  question.
+  `Jana Nováková · jana@example.sk`, with no angle brackets: the To and Cc fields (which take
+  either; a message's header has the usual `Jana Nováková <jana@example.sk>`, and so does the
+  database). An address is always in a monospaced font (the system's SF Mono): in a list (a sender
+  without a name), the band over a new sender's message, a message's text, the fields where one's
+  typed (from its first letter, where an address goes), a question.
 - **Mailboxes by date.** The archive, Sent, News, Spam, Drafts, Trash and Blocked load as you
   scroll, under big headings by date (Today, Yesterday, This week, Last week, Earlier this month,
   then the months), a little gray, as every section's heading is (the inbox's, the settings'). `h`
   and `l` jump from date to date, as they do between the inbox's sections (New, Seen).
 - **Lists of paper.** Each message in a list is on a sheet of its own, as it is open, with square
-  corners and no date, all of them alike. The selected one has a gold dot beside its first line, in
-  the sheet's padding; it moves with the selection, with `j` and `k` or the mouse moving over the
-  sheets. Read or not, every sheet's subject is semibold and its text in full color; an unread
-  message's sheet has its top right corner folded down, showing a blue lining (open, its sheet too),
-  the page showing where the corner was and the sheet's shadow following the fold. Read, the corner
-  unfolds, turning over on the fold, standing up and then lying flat as a piece of paper does;
-  marked unread, it folds back down. `g` and `G` go to the first and the last. Picking a tab slides
-  its pill over; `Tab` and `⇧Tab` go from tab to tab (the ⋮ menu's mailboxes too). Only the inbox
-  counts what's new.
+  corners and no date, all of them alike. On its first line, its subject, then how many messages its
+  thread has (on a little stack) and a paperclip for its attachments; on the second, who it's from
+  (their name, their address only without one; sent, whom it's to), a faint chevron and the start of
+  its text. The selected one has a gold dot beside its first line, in the sheet's padding; it moves
+  with the selection, with `j` and `k` or the mouse moving over the sheets. Read or not, every
+  sheet's subject is semibold and its text in full color; an unread message's sheet has its top
+  right corner folded down, showing a blue lining (open, its sheet too), the page showing where the
+  corner was and the sheet's shadow following the fold. Read, the corner unfolds, turning over on
+  the fold, standing up and then lying flat as a piece of paper does; marked unread, it folds back
+  down. `g` and `G` go to the first and the last. Picking a tab slides its pill over; `Tab` and
+  `⇧Tab` go from tab to tab (the ⋮ menu's mailboxes too). Only the inbox counts what's new.
 - **The ⋮ menu by keyboard.** `0` opens it; `j`/`k`, `h`/`l` (group by group), `g`/`G` and
   Return work in it as in a list.
 - **Light and dark.** System, Light or Dark, in the ⋮ menu. The dark is "Warm graphite" from

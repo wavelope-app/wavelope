@@ -4,7 +4,9 @@
 //! first and the last message. Each message is on a sheet of paper, as it is open, with square
 //! corners, all of them alike: the one selected has a gold dot beside its first line, in the
 //! sheet's padding (`ui::selection_dot`). An unread message's sheet has its corner folded down
-//! (`fold.rs`). A message in a thread shows how many it has on a little stack of two cards.
+//! (`fold.rs`). On its first line, the subject, and after it how many messages its thread has,
+//! on a little stack of two cards, and its attachments; on the second, who it's from (their name,
+//! or their address without one), a faint chevron and the start of its text.
 //!
 //! The inbox is the home page: everything in it, read or not, under two headings. "New": what's
 //! unread from approved senders first, then everything from senders not approved yet (each marked
@@ -31,7 +33,7 @@ use crate::fold;
 use crate::format;
 use crate::layout::{self, Layout};
 use crate::store::{EmailSummary, Mailbox, Store};
-use crate::theme::{self, Theme, UI_SCALE, theme, ui_px};
+use crate::theme::{self, UI_SCALE, theme, ui_px};
 use crate::ui::{self, icon};
 
 actions!(
@@ -571,28 +573,7 @@ impl MailList {
                     .font_weight(gpui::FontWeight::SEMIBOLD)
                     .child(subject),
             )
-            .child(
-                render_who(email, theme)
-                    .text_size(ui_px(15.))
-                    .line_height(px(SUBJECT_LINE_HEIGHT))
-                    .text_color(preview_color),
-            )
-            .child(div().flex_1())
-            .when(new_sender, |this| {
-                this.child(ui::badge(
-                    "New sender",
-                    theme.new_sender,
-                    theme.new_sender_background,
-                ))
-            })
-            .when(searching, |this| {
-                this.child(ui::badge(
-                    email.mailbox.name(),
-                    theme.secondary_text,
-                    theme.hover,
-                ))
-            })
-            // In a thread: how many messages it has.
+            // Right after the subject: in a thread, how many messages it has; its attachments.
             .when(email.thread_size > 1, |this| {
                 this.child(thread_stack(email.thread_size, preview_color, cx))
             })
@@ -610,15 +591,42 @@ impl MailList {
                             this.child(email.attachments.to_string())
                         }),
                 )
+            })
+            .child(div().flex_1())
+            .when(new_sender, |this| {
+                this.child(ui::badge(
+                    "New sender",
+                    theme.new_sender,
+                    theme.new_sender_background,
+                ))
+            })
+            .when(searching, |this| {
+                this.child(ui::badge(
+                    email.mailbox.name(),
+                    theme.secondary_text,
+                    theme.hover,
+                ))
             });
-        // Every sheet has room for the start of the text, so they're all the same size.
+        // Who it's from, a faint chevron and the start of its text. Every sheet has room for
+        // the line, so they're all the same size.
         let preview_line = div()
             .h(px(PREVIEW_LINE_HEIGHT))
+            .flex()
+            .items_center()
+            .gap(px(6.))
+            .min_w_0()
             .text_size(px(PREVIEW_SIZE))
             .line_height(px(PREVIEW_LINE_HEIGHT))
             .text_color(preview_color)
-            .truncate()
-            .child(preview);
+            .child(render_who(email))
+            .when(!preview.is_empty(), |this| {
+                this.child(icon(
+                    "icons/chevron-right.svg",
+                    CHEVRON_SIZE,
+                    theme.placeholder,
+                ))
+                .child(div().flex_1().min_w_0().truncate().child(preview))
+            });
 
         // Beside the subject's line, in the middle of the padding on its left.
         let dot = dotted.then(|| {
@@ -665,46 +673,84 @@ impl MailList {
     }
 }
 
-/// Who a message in a list is from, beside its subject: the sender's address; or, sent, whom
-/// it's to: `To Jana · jana@example.sk and 2 more` (the dot faint, the address in the monospaced
-/// font). At most `WHO_WIDTH` wide, the address cut short with an ellipsis first (a name, only
-/// past `WHO_NAME_WIDTH`).
-fn render_who(email: &EmailSummary, theme: &Theme) -> gpui::Div {
-    let part = |text: String| div().flex_shrink(1.).min_w_0().truncate().child(text);
+/// Who a message in a list is from, at the start of the line under its subject: the sender's
+/// name, or their address when there's no name; or, sent, whom it's to: `To Jana and 2 more`.
+#[derive(Debug, PartialEq)]
+struct Who {
+    /// Sent (or being written): "To" first.
+    to: bool,
+    /// The name; without one, the address (`address`); "No recipients" for a draft without any.
+    label: String,
+    /// The label is an address: in the monospaced font.
+    address: bool,
+    /// How many more it's to.
+    more: usize,
+}
+
+fn who(email: &EmailSummary) -> Who {
+    let of = |to: bool, address: &address::Address, more: usize| {
+        let name = address.name.trim();
+        Who {
+            to,
+            label: if name.is_empty() {
+                address.email.clone()
+            } else {
+                name.to_string()
+            },
+            address: name.is_empty(),
+            more,
+        }
+    };
+    if !email.is_outgoing() {
+        return of(false, &email.from, 0);
+    }
+    match address::parse_list(&email.to).split_first() {
+        Some((first, rest)) => of(true, first, rest.len()),
+        None => Who {
+            to: false,
+            label: "No recipients".into(),
+            address: false,
+            more: 0,
+        },
+    }
+}
+
+/// `who` it's from, at most `WHO_WIDTH` wide, the name cut short with an ellipsis.
+fn render_who(email: &EmailSummary) -> gpui::Div {
+    let Who {
+        to,
+        label,
+        address,
+        more,
+    } = who(email);
     let fixed = |text: String| div().flex_none().child(text);
-    let name = |text: String| fixed(text).max_w(px(WHO_NAME_WIDTH)).truncate();
-    let address = |text: String| part(text).font_family(theme::MONO);
-    let who = div()
-        .flex_shrink_0()
+    div()
+        .flex_none()
         .max_w(px(WHO_WIDTH))
         .min_w_0()
         .overflow_hidden()
         .flex()
         .items_center()
-        .gap(px(5.));
-    if !email.is_outgoing() {
-        return who.child(address(email.from.email.clone()));
-    }
-    let recipients = address::parse_list(&email.to);
-    let Some((first, rest)) = recipients.split_first() else {
-        return who.child(fixed("No recipients".into()));
-    };
-    let name_text = first.name.trim();
-    who.child(fixed("To".into()))
-        .when(!name_text.is_empty(), |this| {
-            this.child(name(name_text.to_string()))
-                .child(ui::name_dot(theme))
-        })
-        .child(address(first.email.clone()))
-        .when(!rest.is_empty(), |this| {
-            this.child(fixed(format!("and {} more", rest.len())))
+        .gap(px(5.))
+        .when(to, |this| this.child(fixed("To".into())))
+        .child(
+            div()
+                .flex_shrink(1.)
+                .min_w_0()
+                .truncate()
+                .when(address, |this| this.font_family(theme::MONO))
+                .child(label),
+        )
+        .when(more > 0, |this| {
+            this.child(fixed(format!("and {more} more")))
         })
 }
 
-/// Who a message in a list is from (or to), beside its subject: at most this wide, a name in it
-/// at most `WHO_NAME_WIDTH`.
-const WHO_WIDTH: f32 = 380.;
-const WHO_NAME_WIDTH: f32 = 170.;
+/// Who a message in a list is from (or to), at the start of the line under its subject: at most
+/// this wide.
+const WHO_WIDTH: f32 = 300.;
+/// The faint chevron between who it's from and the start of its text.
+const CHEVRON_SIZE: f32 = 15. * UI_SCALE;
 
 /// An unread message's sheet has its top right corner folded down over it, this far along each
 /// edge, showing the paper's blue lining (`fold.rs`).
@@ -1054,6 +1100,60 @@ mod tests {
                 _ => None,
             })
             .collect()
+    }
+
+    #[test]
+    fn a_row_shows_who_its_from_by_name_the_address_only_without_one() {
+        let email = |mailbox, from: address::Address, to: &str| EmailSummary {
+            id: 1,
+            mailbox,
+            seen: true,
+            from,
+            to: to.into(),
+            subject: "Hello".into(),
+            preview: String::new(),
+            received_at: chrono::Utc::now(),
+            attachments: 0,
+            sender_approved: true,
+            trashed_from: None,
+            thread_size: 1,
+        };
+        let who_of = |mailbox, from, to| who(&email(mailbox, from, to));
+        let jana = || address::Address::new("Jana Nováková", "jana@example.sk");
+        let nameless = || address::Address::new("  ", "bob@example.com");
+        let me = || address::Address::new("Me", "me@example.com");
+        let shown = |to, label: &str, address, more| Who {
+            to,
+            label: label.into(),
+            address,
+            more,
+        };
+
+        assert_eq!(
+            who_of(Mailbox::Inbox, jana(), "Me <me@example.com>"),
+            shown(false, "Jana Nováková", false, 0)
+        );
+        assert_eq!(
+            who_of(Mailbox::Inbox, nameless(), "Me <me@example.com>"),
+            shown(false, "bob@example.com", true, 0)
+        );
+        // Sent: whom it's to, the first of them.
+        assert_eq!(
+            who_of(
+                Mailbox::Sent,
+                me(),
+                "Jana Nováková <jana@example.sk>, bob@example.com, c@example.com"
+            ),
+            shown(true, "Jana Nováková", false, 2)
+        );
+        assert_eq!(
+            who_of(Mailbox::Drafts, me(), "bob@example.com"),
+            shown(true, "bob@example.com", true, 0)
+        );
+        assert_eq!(
+            who_of(Mailbox::Drafts, me(), ""),
+            shown(false, "No recipients", false, 0)
+        );
     }
 
     #[test]

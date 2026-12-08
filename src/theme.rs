@@ -436,6 +436,7 @@ icons!(
     "check",
     "chevron-down",
     "chevron-left",
+    "chevron-right",
     "circle-help",
     "contrast",
     "ellipsis-vertical",
