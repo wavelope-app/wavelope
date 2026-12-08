@@ -40,13 +40,15 @@ What it's for:
   them all (a long one on more lines, no wider than a sheet), and the sheets don't repeat it. A
   message on its own looks the same: its subject above its sheet. The current one (what the keys do
   is done to it) is as big as a message on its own, lifted, as a list's selected one; the others are
-  a touch smaller. `j` and `k` go from message to message, the next one growing as the one before
-  shrinks back while the page glides up or down until it's a little above the middle of the page (or
-  at its top, if it's taller than the page), `g` and `G` to the first and the last; the mouse moving
-  over a sheet picks it, as in a list (a click too). A message opened further down a thread is a
-  little above the middle of the page too. A list shows how many messages a thread has, on a little
-  stack. `a` archives the whole thread, whichever of its messages is selected in a list or current
-  in a thread, mine too (mine stay in Sent); with all of it archived, it goes back to the inbox.
+  a touch smaller. As in a list, a message keeps its place on the page whichever is the current one:
+  lifted, its sheet grows about its middle over the gaps around it, and nothing else moves. `j` and
+  `k` go from message to message, the next one growing as the one before shrinks back while the page
+  glides up or down until it's a little above the middle of the page (or at its top, if it's taller
+  than the page), `g` and `G` to the first and the last; the mouse moving over a sheet picks it, as
+  in a list (a click too). A message opened further down a thread is a little above the middle of
+  the page too. A list shows how many messages a thread has, on a little stack. `a` archives the
+  whole thread, whichever of its messages is selected in a list or current in a thread, mine too
+  (mine stay in Sent); with all of it archived, it goes back to the inbox.
 - **One-key shortcuts.** Plain letters when no text field has the keyboard; the same with `⌘`
   inside one (`⌘A` archives, except in a text field, where it selects all).
 - **Languages.** Spellchecking in English and Slovak (Hunspell dictionaries, as in Self), a

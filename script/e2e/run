@@ -91,6 +91,8 @@ moved_smoothly() {
   [[ -n "$ys" ]] &&
     (($(awk -v end="$(tail -1 <<<"$ys")" '$1 > end + 40 || $1 < end - 40' <<<"$ys" | wc -l) >= 2))
 }
+# close_to <y> <y before>: within a pixel of where it was (positions are logged in whole pixels).
+close_to() { local d=$(($1 - $2)); ((d <= 1 && d >= -1)) || { echo "    at $1, was $2"; return 1; }; }
 # at <what>: where the app last logged it was drawn, "x,y" in the window ("date of email 3").
 at() { grep -o "$1 at [0-9]*,[0-9]*" "$log" | tail -1 | grep -o '[0-9]*,[0-9]*$'; }
 # in_left_margin <id>: the message's date is in the margin on the left of its sheet, under who
@@ -403,6 +405,18 @@ key $KEY_J
 check "j: the reply again" wait_for 3 log_since "showed email $proposal_reply in its thread"
 sleep 0.6
 check "the column glides down to it rather than jumping" glided "$proposal_reply"
+proposal_attachment=$(sql "select id from attachments where email_id = $proposal")
+check "the proposal's attachment is on the page, above it" \
+  wait_for 3 log_has "attachment $proposal_attachment at "
+position=$(at "attachment $proposal_attachment")
+contract_y=$(sheet_at "$contract")
+log_mark
+cliclick "m:$(point "${position%,*}" "${position#*,}")"
+check "the mouse moving over the proposal makes it the current one" \
+  wait_for 3 log_since "showed email $proposal in its thread"
+sleep 0.5
+check "it grows in its place and the reply shrinks in its: the contract under them doesn't move" \
+  close_to "$(sheet_at "$contract")" "$contract_y"
 log_mark
 key $KEY_G shift
 check "G: the last, the contract" wait_for 3 log_since "showed email $contract in its thread"

@@ -12,13 +12,14 @@
 //!
 //! The current message (the one the keys act on) is lifted, as a list's selected one is: as big as
 //! a message on its own, while the others are a touch smaller (`SMALLER`), all of each, about its
-//! middle. j and k go from one to the next, g and G to the first and the last, the column gliding
-//! up or down until it's a little above the middle of the page, or at its top if it's taller than
-//! the page (the first message: the top of everything) (`glide::Glide`); a click on a sheet makes
-//! it the current one. Opened further down a thread, a message is a little above the middle of
-//! the page the same way. It grows as the one before shrinks back, and the column keeps it where
-//! it is meanwhile, or on its way (`keep_in_place`). The mouse moving over a sheet makes it the
-//! current one too, as in a list (`hover`).
+//! middle. As in a list, each message's place in the column is as tall as its sheet lying with
+//! the others, and lifted it grows over the gaps around it (`Sizing`): it grows as the one before
+//! shrinks back, and nothing else moves. j and k go from one to the next, g and G to the first and
+//! the last, the column gliding up or down until it's a little above the middle of the page, or
+//! at its top if it's taller than the page (the first message: the top of everything)
+//! (`glide::Glide`); a click on a sheet makes it the current one. Opened further down a thread, a
+//! message is a little above the middle of the page the same way. The mouse moving over a sheet
+//! makes it the current one too, as in a list (`hover`).
 //!
 //! An unread message's sheet has its top right corner folded down, lined blue, as in a list; read,
 //! it unfolds, turning over on the fold until it lies flat (marked unread, it folds back down:
@@ -108,8 +109,12 @@ const GAP: f32 = 16.;
 /// Opened further down a thread, how many frames the column may stay hidden waiting to be laid
 /// out, before the message opened is put a little above the middle of the page (one, normally).
 const SETTLE_FRAMES: u8 = 4;
-/// In a thread, the messages but the current one are this much smaller.
+/// In a thread, the messages but the current one are this much smaller (a very tall one less:
+/// `Sizing`).
 const SMALLER: f32 = 0.98;
+/// How far, at most, the current message's sheet in a thread reaches past its place in the
+/// column, above and below, into the gaps around it: half of one.
+const REACH: f32 = GAP / 2.;
 /// The text of a message (and of one being written): its own size, not the interface's
 /// (`theme::UI_SCALE`). 20/31, picked with the font in `references/message-fonts.html`.
 pub const BODY_SIZE: f32 = 20.;
@@ -183,9 +188,9 @@ struct Message {
     notice: Option<SharedString>,
     /// Where its sheet was drawn last, in the window: where it folds up from when it's archived.
     sheet_bounds: Rc<Cell<Option<Bounds<Pixels>>>>,
-    /// How big it was drawn last (1 as big as a message on its own): with `sheet_bounds`, how
-    /// much a change of size moves what's below it.
-    drawn_scale: f32,
+    /// How big it was drawn last, and how far past its place: with `sheet_bounds`, how tall it is
+    /// as big as a message on its own, and how much a change of its place moves what's below it.
+    drawn: Sizing,
 }
 
 impl Message {
@@ -201,8 +206,15 @@ impl Message {
             has_quote,
             notice: None,
             sheet_bounds: Rc::default(),
-            drawn_scale: 1.,
+            drawn: Sizing::ON_ITS_OWN,
         }
+    }
+
+    /// How tall its sheet is as big as a message on its own, from how it was drawn last. None
+    /// before it's been drawn.
+    fn full_height(&self) -> Option<f32> {
+        let sheet = self.sheet_bounds.get()?;
+        Some(sheet.size.height.as_f32() / self.drawn.scale)
     }
 
     /// The message as it is now, in the fields it had (keeping a selection where the text
@@ -273,10 +285,10 @@ pub struct EmailView {
     /// The column on its way to the current message (or the end), after j, k, g or G. Scrolling
     /// by hand, Space, a click on a sheet or the reply having the keyboard stop it where it is.
     glide: Option<(Glide, Destination)>,
-    /// Opened further down a thread: the first frame lays the column out, hidden, and the next one
-    /// shows it with the message opened a little above the middle of the page (`offset_of` needs
-    /// the sizes). How many frames it may still wait for them (0: settled), in case they never
-    /// come.
+    /// A thread opened: the first frame lays the column out, hidden, and the next one shows it
+    /// with the sheets measured (their places in the column: `Sizing`) and, further down, the
+    /// message opened a little above the middle of the page (`offset_of` needs the sizes). How
+    /// many frames it may still wait for them (0: settled), in case they never come.
     settling: u8,
     _reply_subscription: Option<Subscription>,
     focus_handle: FocusHandle,
@@ -417,6 +429,7 @@ impl EmailView {
             .map(|email| Message::new(email, cx))
             .collect();
         let subject = cx.new(|cx| TextField::read_only("", cx).centered());
+        let settling = if messages.len() > 1 { SETTLE_FRAMES } else { 0 };
         Some(cx.new(|cx| {
             let mut this = Self {
                 opened: id,
@@ -434,7 +447,7 @@ impl EmailView {
                 reply_focused: false,
                 lifts: Lifts::at_rest(Some(id)),
                 glide: None,
-                settling: if current > 0 { SETTLE_FRAMES } else { 0 },
+                settling,
                 _reply_subscription: None,
                 focus_handle: cx.focus_handle(),
                 _refresh: cx.spawn(async move |this, cx| {
@@ -641,25 +654,32 @@ impl EmailView {
         }
     }
 
-    /// Sheets above the one with the keyboard (the current message, or the reply) growing or
-    /// shrinking would move it down or up: the column scrolls by as much, so it stays where it
-    /// is. How tall each sheet was drawn last, and how big, say how much it changes. Gliding to
-    /// it, the column goes on its way there instead, as far as it is now. Returns whether it's
-    /// still on its way (for another frame).
-    fn keep_in_place(&mut self, lifts: &[f32], now: Instant) -> bool {
+    /// How each message's sheet is drawn in this frame, lifted as high as `lifts` has it, and how
+    /// much taller their places in the column get than they were drawn last: those above the one
+    /// with the keyboard (the current message, or the reply), its own, and all of them. A place
+    /// keeps its height as a sheet is lifted or settles back (`Sizing`): it changes when a sheet
+    /// is first measured, or as a reply opens under a message on its own or closes unsent.
+    fn size_sheets(&mut self, lifts: &[f32]) -> (Vec<Sizing>, Growth) {
         let anchor = if self.reply_focused {
             self.messages.len()
         } else {
             self.current
         };
-        // How much taller the sheets above it get, it, and all of them.
+        // A reply under a message on its own makes a thread already: sent, it's the second
+        // message, and the first one's place stays as it was (the page at its top couldn't
+        // scroll to make up for it).
+        let in_thread = self.items() > 1;
         let mut growth = Growth::default();
+        let mut sizes = Vec::with_capacity(self.messages.len());
         for (index, (message, &lift)) in self.messages.iter_mut().zip(lifts).enumerate() {
-            let scale = scale_for(lift);
-            if scale != message.drawn_scale
-                && let Some(sheet) = message.sheet_bounds.get()
-            {
-                let grows = sheet.size.height * (scale / message.drawn_scale - 1.);
+            let full_height = message.full_height();
+            let sizing = if in_thread {
+                Sizing::in_thread(lift, full_height)
+            } else {
+                Sizing::ON_ITS_OWN
+            };
+            if let Some(full_height) = full_height {
+                let grows = px(sizing.place(full_height) - message.drawn.place(full_height));
                 growth.all += grows;
                 if index < anchor {
                     growth.above += grows;
@@ -667,8 +687,17 @@ impl EmailView {
                     growth.own = grows;
                 }
             }
-            message.drawn_scale = scale;
+            message.drawn = sizing;
+            sizes.push(sizing);
         }
+        (sizes, growth)
+    }
+
+    /// Places above the one with the keyboard (the current message, or the reply) growing or
+    /// shrinking by `growth` would move it down or up: the column scrolls by as much, so it stays
+    /// where it is. Gliding to it, the column goes on its way there instead, as far as it is now.
+    /// Returns whether it's still on its way (for another frame).
+    fn keep_in_place(&mut self, growth: Growth, now: Instant) -> bool {
         let offset = self.scroll.offset();
         if let Some((glide, destination)) = self.glide {
             match self.offset_of(destination, growth) {
@@ -720,14 +749,22 @@ impl EmailView {
         Some(target.clamp(-end, px(0.)))
     }
 
-    /// The message opened further down a thread, a little above the middle of the page, once the
-    /// column's been laid out (hidden meanwhile). Returns whether it's still to do (in the next
-    /// frame).
-    fn settle(&mut self) -> bool {
+    /// The thread shown once the column's been laid out and its sheets measured (hidden
+    /// meanwhile), as they'll be in this frame (`growth` since the frame before); the message
+    /// opened further down it a little above the middle of the page. Returns whether it's still
+    /// to do (in the next frame).
+    fn settle(&mut self, growth: Growth) -> bool {
         if self.settling == 0 {
             return false;
         }
-        match self.offset_of(Destination::Current, Growth::default()) {
+        let measured = self
+            .messages
+            .iter()
+            .all(|message| message.sheet_bounds.get().is_some());
+        match self
+            .offset_of(Destination::Current, growth)
+            .filter(|_| measured)
+        {
             Some(target) => {
                 self.scroll.set_offset(point(px(0.), target));
                 self.settling = 0;
@@ -1450,11 +1487,13 @@ impl EmailView {
         } else {
             None
         };
-        // Smaller, it stays in the middle of the column.
+        // Smaller, it stays in the middle of the column; lifted, it grows about the middle of its
+        // place, over the gaps around it.
         let scale = style.scale;
         let who = self.who(index, theme, cx);
         let sheet = margin::beside(sheet, width * scale, who, layout, MARGIN_TOP * scale, theme)
-            .ml(px(width * (1. - scale) / 2.));
+            .ml(px(width * (1. - scale) / 2.))
+            .my(px(-style.reach));
         let heading = first.then(|| {
             div()
                 .pt(px(TOP))
@@ -1474,8 +1513,11 @@ impl EmailView {
             .flex()
             .justify_center()
             .child(
+                // A column of its own: the sheet's margins, reaching past its place, stay in it.
                 div()
                     .w(px(width))
+                    .flex()
+                    .flex_col()
                     .when(!first, |this| this.pt(px(GAP)))
                     .children(heading)
                     .children(band)
@@ -1845,7 +1887,8 @@ impl Render for EmailView {
         if self.reply_focused {
             self.glide = None;
         }
-        if self.settle() || self.keep_in_place(&lifts, now) {
+        let (sizes, growth) = self.size_sheets(&lifts);
+        if self.settle(growth) || self.keep_in_place(growth, now) {
             window.request_animation_frame();
         }
         if self.follow_sent() {
@@ -1865,11 +1908,13 @@ impl Render for EmailView {
             .collect();
         let messages: Vec<AnyElement> = lifts
             .iter()
+            .zip(sizes)
             .zip(foldings)
             .enumerate()
-            .map(|(index, (&lift, folding))| {
+            .map(|(index, ((&lift, sizing), folding))| {
                 let style = SheetStyle {
-                    scale: scale_for(lift),
+                    scale: sizing.scale,
+                    reach: sizing.reach,
                     lift,
                     layout,
                     watch,
@@ -1931,20 +1976,22 @@ impl Render for EmailView {
     }
 }
 
-/// How a message's sheet is drawn: `scale` times as big as a message on its own, as high as
-/// `lift`, in a column as `layout` has it; `watch`, whether its bottom being on the page counts;
-/// and how far its corner is folded down (`None`: sent, it has none).
+/// How a message's sheet is drawn: `scale` times as big as a message on its own, reaching
+/// `reach` past its place (`Sizing`), as high as `lift`, in a column as `layout` has it; `watch`,
+/// whether its bottom being on the page counts; and how far its corner is folded down (`None`:
+/// sent, it has none).
 #[derive(Clone, Copy)]
 struct SheetStyle {
     scale: f32,
+    reach: f32,
     lift: f32,
     layout: Layout,
     watch: bool,
     folding: Option<Folding>,
 }
 
-/// How much taller the sheets get in a frame (lifted or settling back) than they were drawn
-/// last: those above the current message (or the reply with the keyboard), it, and all of them.
+/// How much taller the messages' places in the column get in a frame than they were drawn last:
+/// those above the current message (or the reply with the keyboard), its own, and all of them.
 #[derive(Clone, Copy, Debug, Default)]
 struct Growth {
     above: Pixels,
@@ -1982,10 +2029,42 @@ enum Destination {
     Offset(Pixels),
 }
 
-/// How big a message in a thread is, lifted as high as `lift` (0 to 1): the current one as big
-/// as a message on its own, the others `SMALLER`.
-fn scale_for(lift: f32) -> f32 {
-    SMALLER + (1. - SMALLER) * lift
+/// How a message's sheet is drawn: `scale` times as big as a message on its own, and reaching
+/// `reach` past its place in the column, above and below (into the gaps around it).
+///
+/// In a thread, as in a list, a message's place keeps its height whichever message is the current
+/// one: as tall as its sheet lying with the others, `SMALLER` times as big. Lifted, the sheet grows
+/// over the gaps around it, about its middle, and nothing else moves. A sheet so tall that it'd
+/// then reach more than `REACH` past its place is smaller by less, as much as gets it there.
+#[derive(Clone, Copy, Debug, PartialEq)]
+struct Sizing {
+    scale: f32,
+    reach: f32,
+}
+
+impl Sizing {
+    /// A message on its own: as big as it gets, in its place.
+    const ON_ITS_OWN: Sizing = Sizing {
+        scale: 1.,
+        reach: 0.,
+    };
+
+    /// A message in a thread, lifted as high as `lift` (0 to 1): the current one as big as a
+    /// message on its own, the others smaller. `full_height` is how tall its sheet is as big as
+    /// that, once it's been drawn (before, it's as a short one's, in its place).
+    fn in_thread(lift: f32, full_height: Option<f32>) -> Sizing {
+        let full_height = full_height.filter(|&height| height > 0.);
+        let smaller = full_height.map_or(SMALLER, |height| SMALLER.max(1. - 2. * REACH / height));
+        let scale = smaller + (1. - smaller) * lift;
+        let reach = full_height.map_or(0., |height| height * (scale - smaller) / 2.);
+        Sizing { scale, reach }
+    }
+
+    /// How tall its place in the column is, for a sheet `full_height` tall as big as a message on
+    /// its own.
+    fn place(self, full_height: f32) -> f32 {
+        full_height * self.scale - 2. * self.reach
+    }
 }
 
 /// A ring `size` across, filled clockwise from the top as far as `progress` (0 to 1), over a
@@ -2064,6 +2143,37 @@ mod tests {
             offset_to_show(page_top, room, top, fits),
             page_top - top - px(GAP)
         );
+    }
+
+    #[test]
+    fn a_sheet_in_a_thread_grows_over_the_gaps_and_its_place_keeps_its_height() {
+        // Lying with the others, `SMALLER`; lifted, as big as a message on its own.
+        let short = 500.;
+        let lying = Sizing::in_thread(0., Some(short));
+        let lifted = Sizing::in_thread(1., Some(short));
+        assert_eq!((lying.scale, lying.reach), (SMALLER, 0.));
+        assert_eq!(lifted.scale, 1.);
+        // It grows about its middle, as much above as below: its place is as tall either way,
+        // and on its way up too, so nothing around it moves.
+        let place = lying.place(short);
+        for lift in [0.25, 0.5, 1.] {
+            let sizing = Sizing::in_thread(lift, Some(short));
+            assert!((sizing.place(short) - place).abs() < 1e-3, "{lift}");
+        }
+        assert!((lifted.reach - short * (1. - SMALLER) / 2.).abs() < 1e-3);
+        assert!(lifted.reach < REACH);
+        // A very tall one is smaller by less: lifted, it reaches no further than `REACH` past
+        // its place, into the gaps around it, and its place still keeps its height.
+        let tall = 4000.;
+        let lying = Sizing::in_thread(0., Some(tall));
+        let lifted = Sizing::in_thread(1., Some(tall));
+        assert!(lying.scale > SMALLER && lying.scale < 1.);
+        assert!((lifted.reach - REACH).abs() < 1e-3);
+        assert!((lifted.place(tall) - lying.place(tall)).abs() < 1e-2);
+        // Not drawn yet, it can't reach past its place: it's measured first (`settling`).
+        assert_eq!(Sizing::in_thread(1., None).reach, 0.);
+        // On its own, as big as it gets, in its place.
+        assert_eq!(Sizing::ON_ITS_OWN.place(short), short);
     }
 
     #[test]
