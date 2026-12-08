@@ -265,7 +265,7 @@ mod tests {
         assert_eq!(news[0].subject, "Issue 1");
         let issue = store.email(news[0].id).unwrap().unwrap();
         assert_eq!(issue.body, "News.");
-        assert_eq!(issue.html, None);
+        assert!(!issue.has_html);
         assert_eq!(issue.remote_images, 4);
         assert_eq!(issue.received_at.to_rfc3339(), "2026-11-03T06:00:00+00:00");
     }

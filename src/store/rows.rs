@@ -18,7 +18,7 @@ pub(super) const IN_THREAD: &str = "(e.id = ?1
 pub(super) const EMAIL_SELECT: &str =
     "SELECT e.id, e.mailbox, e.seen, e.from_name, e.from_address, e.reply_to,
         e.to_addresses, e.cc_addresses, e.subject, e.body, e.remote_images, e.language,
-        e.received_at, e.in_reply_to, e.trashed_from, e.html, e.rich
+        e.received_at, e.in_reply_to, e.trashed_from, e.html IS NOT NULL AS has_html, e.rich
      FROM emails e";
 
 pub(super) fn email_row(row: &Row) -> rusqlite::Result<Email> {
@@ -41,7 +41,7 @@ pub(super) fn email_row(row: &Row) -> rusqlite::Result<Email> {
         in_reply_to: row.get("in_reply_to")?,
         attachments: Vec::new(),
         trashed_from: row.get("trashed_from")?,
-        html: row.get("html")?,
+        has_html: row.get("has_html")?,
         rich: row.get("rich")?,
     })
 }

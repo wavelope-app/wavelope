@@ -87,8 +87,9 @@ pub struct Email {
     pub subject: String,
     /// The plain text of what its sheet shows.
     pub body: String,
-    /// Its HTML part as it came: what the original's window shows.
-    pub html: Option<String>,
+    /// It has an HTML part, as it came: the original's window shows it (`Store::html`, read only
+    /// then: it can be large).
+    pub has_html: bool,
     /// What its sheet shows, as `rich::to_html` writes it; `None`: its body, as text.
     pub rich: Option<String>,
     pub remote_images: usize,

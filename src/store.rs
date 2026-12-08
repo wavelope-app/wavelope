@@ -283,6 +283,16 @@ impl Store {
         Ok(Some(email))
     }
 
+    /// The HTML part of the message with `id`, as it came: none without one.
+    pub fn html(&self, id: EmailId) -> Result<Option<String>> {
+        let html = self
+            .connection
+            .prepare_cached("SELECT html FROM emails WHERE id = ?1")?
+            .query_row([id], |row| row.get(0))
+            .optional()?;
+        Ok(html.flatten())
+    }
+
     /// The thread of the message with `id`, whole, as `thread` lists it, oldest first: in two
     /// queries, the messages and their attachments. `None` if the message is gone.
     pub fn thread_emails(&self, id: EmailId) -> Result<Option<Vec<Email>>> {

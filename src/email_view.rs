@@ -211,7 +211,7 @@ impl Message {
             && email.from.email == old.from.email
             && email.body == old.body
             && email.rich == old.rich
-            && email.html == old.html;
+            && email.has_html == old.has_html;
         if !same {
             self.has_quote = self.texts.show(&email, self.quote_shown, cx);
         }
@@ -341,7 +341,7 @@ impl Texts {
             None => shown,
         };
         // Nothing in it shows as text (a picture, say): its original has it.
-        let (body, muted) = if body.has_text() || email.html.is_none() {
+        let (body, muted) = if body.has_text() || !email.has_html {
             let muted = signature(&body);
             (body, muted)
         } else {
@@ -1683,7 +1683,7 @@ fn render_quote_button(
 /// Whether a message has an original to show (`original.rs`): an HTML part, and a sender who
 /// isn't blocked.
 fn has_original(message: &Message) -> bool {
-    message.email.html.is_some() && !message.sender.as_ref().is_some_and(|sender| sender.blocked)
+    message.email.has_html && !message.sender.as_ref().is_some_and(|sender| sender.blocked)
 }
 
 /// Under the text, on the right: the button that opens the message's original, or `⇧O`.

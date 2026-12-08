@@ -37,10 +37,11 @@ const SIZE: (f32, f32) = (820., 900.);
 /// Opens the original of `email` (its HTML part) in a window of its own. Nothing happens for a
 /// message with no HTML part.
 pub fn open(email: &Email, cx: &mut App) {
-    let Some(html) = email.html.clone() else {
+    let store = cx.global::<Store>();
+    let html = store.html(email.id).log_err("read the original");
+    let Some(html) = html.flatten() else {
         return;
     };
-    let store = cx.global::<Store>();
     let remote = store.remote_content(email);
     let images = match remote {
         RemoteContent::Allowed => inline_images(store, email.id),

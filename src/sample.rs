@@ -943,7 +943,7 @@ mod tests {
             store.email(id).unwrap().unwrap()
         };
         let issue = email("Local-first software, five years on");
-        assert!(issue.html.is_some());
+        assert!(issue.has_html);
         let shown = rich::shown(&issue);
         // The preview line and the tracking pixel don't show; the logo and the hero image do.
         assert!(!shown.text.contains("Local-first, five years on"));

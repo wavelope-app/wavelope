@@ -575,7 +575,7 @@ fn a_version_4_database_gets_the_parts_of_messages() {
     let store = Store::with_connection(connection, None).unwrap();
     // No parts and no preview: its body is all it has, and the list cuts its preview.
     let old = store.email(EmailId(1)).unwrap().unwrap();
-    assert_eq!((old.html, old.rich), (None, None));
+    assert_eq!((old.has_html, old.rich), (false, None));
     assert_eq!(old.attachments[0].content_id, None);
     assert_eq!(
         store.summary(EmailId(1)).unwrap().unwrap().preview,
@@ -585,14 +585,17 @@ fn a_version_4_database_gets_the_parts_of_messages() {
     new.html = "<p>Rich.</p>";
     let id = store.insert_incoming(&new).unwrap();
     let email = store.email(id).unwrap().unwrap();
-    assert_eq!(email.html.as_deref(), Some("<p>Rich.</p>"));
+    assert_eq!(store.html(id).unwrap().as_deref(), Some("<p>Rich.</p>"));
+    assert!(email.has_html);
     // The HTML has text: it's what shows.
     assert_eq!(rich::shown(&email).text, "Rich.");
     assert_eq!(email.body, "Rich.");
     let id = store
         .insert_incoming(&incoming("a@x.com", "Text", "Plain.", 2))
         .unwrap();
-    assert_eq!(store.email(id).unwrap().unwrap().html, None);
+    assert!(!store.email(id).unwrap().unwrap().has_html);
+    assert_eq!(store.html(id).unwrap(), None);
+    assert_eq!(store.html(EmailId(i64::MAX)).unwrap(), None);
     let attachment = store
         .add_attachment(id, "logo.png", "image/png", 4, None)
         .unwrap();
@@ -824,7 +827,7 @@ fn a_draft_written_as_rich_text_goes_as_html_too() {
     store.send_draft(id, "Me", at(1)).unwrap();
     let sent = store.email(id).unwrap().unwrap();
     assert_eq!(sent.body, "Hi,\n- milk\n- bread\n\n-- \nMe");
-    let html = sent.html.unwrap();
+    let html = store.html(id).unwrap().unwrap();
     assert!(html.contains("<p><b>Hi</b>,</p>"), "{html}");
     assert!(html.contains("<li>milk</li>"), "{html}");
     assert!(html.contains("<p>-- <br>Me</p>"), "{html}");
