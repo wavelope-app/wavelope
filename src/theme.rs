@@ -131,8 +131,6 @@ pub struct Theme {
     /// lagoon cyan at the top to deep sea blue at the bottom (`frame`).
     pub frame_top: Hsla,
     pub frame_bottom: Hsla,
-    /// The frame's blue as one color, where text or a badge takes it: its deep end.
-    pub toolbar: Hsla,
     /// Icons, labels, typed text and the caret on the toolbar.
     pub toolbar_text: Hsla,
     pub toolbar_placeholder: Hsla,
@@ -266,7 +264,6 @@ impl Theme {
             success: oklch(0.560, 0.140, 150.).into(),
             frame_top: oklch(0.620, 0.120, 225.).into(),
             frame_bottom: oklch(0.420, 0.140, 258.).into(),
-            toolbar: oklch(0.420, 0.140, 258.).into(),
             toolbar_text: oklch(0.970, 0.020, 230.).into(),
             toolbar_placeholder: oklch(0.970, 0.020, 230.).hsla().alpha(0.62),
             toolbar_field: oklch(1., 0., 0.).hsla().alpha(0.15),
@@ -341,7 +338,6 @@ impl Theme {
             success: oklch(0.780, 0.135, 155.).into(),
             frame_top: oklch(0.420, 0.070, 225.).into(),
             frame_bottom: oklch(0.290, 0.080, 258.).into(),
-            toolbar: oklch(0.290, 0.080, 258.).into(),
             toolbar_text: oklch(0.910, 0.018, 230.).into(),
             toolbar_placeholder: oklch(0.910, 0.018, 230.).hsla().alpha(0.55),
             toolbar_field: oklch(1., 0., 0.).hsla().alpha(0.10),

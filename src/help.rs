@@ -55,10 +55,7 @@ const SECTIONS: &[Section] = &[
                 &["1–5", "⌘1–5"],
                 "Inbox, Sent, News, the Archive drawer, the Spam drawer",
             ),
-            (
-                &["6–8", "⌘6–8"],
-                "Drafts (in the ⋮ menu), the Trash and Blocked drawers",
-            ),
+            (&["6–8", "⌘6–8"], "Drafts, the Trash and Blocked drawers"),
             (&["Tab", "⇧Tab"], "Next, previous drawer of the inbox's"),
             (
                 &["0", "⌘0"],

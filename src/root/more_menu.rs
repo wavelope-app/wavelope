@@ -1,6 +1,5 @@
-//! The ⋮ menu: Drafts, the appearance, the settings and the shortcuts (Spam, Blocked and the Trash
-//! are drawers, `drawers.rs`). 0 opens
-//! it, and while it's open it has the keyboard (the `MoreMenu` context): j and k go from row to
+//! The ⋮ menu: the appearance, the settings and the shortcuts (every mailbox is a tab or a drawer).
+//! 0 opens it, and while it's open it has the keyboard (the `MoreMenu` context): j and k go from row to
 //! row, g and G to the first and the last, h and l from group to group, Return picks.
 
 use gpui::{AnyElement, ClickEvent, Context, Div, Window, div, prelude::*, px};
@@ -8,8 +7,7 @@ use gpui::{AnyElement, ClickEvent, Context, Div, Window, div, prelude::*, px};
 use super::{Root, ToolbarMenu};
 use crate::debug_log;
 use crate::keys::*;
-use crate::store::Mailbox;
-use crate::theme::{self, Theme, ThemeMode, ui_px};
+use crate::theme::{self, Theme, ThemeMode};
 use crate::ui::{self, icon};
 
 /// The ⋮ menu's width. The e2e script clicks its items.
@@ -18,7 +16,6 @@ const MORE_MENU_WIDTH: f32 = 250.;
 /// A row of the ⋮ menu.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum MoreItem {
-    Mailbox(Mailbox),
     Appearance(ThemeMode),
     Settings,
     Shortcuts,
@@ -26,8 +23,7 @@ enum MoreItem {
 
 impl MoreItem {
     /// The rows in their groups, in order: what j and k go through, h and l group by group.
-    const GROUPS: [&[MoreItem]; 3] = [
-        &[MoreItem::Mailbox(Mailbox::Drafts)],
+    const GROUPS: [&[MoreItem]; 2] = [
         &[
             MoreItem::Appearance(ThemeMode::System),
             MoreItem::Appearance(ThemeMode::Light),
@@ -42,7 +38,6 @@ impl MoreItem {
 
     fn code(self) -> &'static str {
         match self {
-            MoreItem::Mailbox(mailbox) => mailbox.code(),
             MoreItem::Appearance(mode) => mode.code(),
             MoreItem::Settings => "settings",
             MoreItem::Shortcuts => "shortcuts",
@@ -154,7 +149,6 @@ impl Root {
     /// A row of the ⋮ menu, clicked or picked with Return.
     fn pick_more(&mut self, item: MoreItem, window: &mut Window, cx: &mut Context<Self>) {
         match item {
-            MoreItem::Mailbox(mailbox) => self.set_tab(mailbox, window, cx),
             MoreItem::Appearance(mode) => {
                 self.set_theme_mode(mode, window, cx);
                 self.focus_page(window, cx);
@@ -173,7 +167,6 @@ impl Root {
         theme: &Theme,
         cx: &mut Context<Self>,
     ) -> impl IntoElement + use<> {
-        let drafts_count = self.counts.get(&Mailbox::Drafts).copied().unwrap_or(0);
         let mut index = 0;
         let mut groups: Vec<Vec<AnyElement>> = Vec::new();
         for group in MoreItem::GROUPS {
@@ -196,29 +189,6 @@ impl Root {
                     div().pl(px(8.)).text_color(theme.secondary_text).child(key)
                 };
                 let row = match item {
-                    MoreItem::Mailbox(mailbox) => {
-                        let (path, key, count) = ("icons/file.svg", "⌘6", drafts_count);
-                        row.child(icon(path, 16., theme.icon))
-                            .child(div().flex_1().child(mailbox.name()))
-                            .when(count > 0, |this| {
-                                this.child(
-                                    div()
-                                        .min_w(ui_px(18.))
-                                        .h(ui_px(18.))
-                                        .px(px(5.))
-                                        .rounded_full()
-                                        .flex()
-                                        .items_center()
-                                        .justify_center()
-                                        .text_size(ui_px(11.))
-                                        .font_weight(gpui::FontWeight::BOLD)
-                                        .bg(theme.accent)
-                                        .text_color(theme.accent_text)
-                                        .child(count.to_string()),
-                                )
-                            })
-                            .child(shortcut(key))
-                    }
                     MoreItem::Appearance(mode) => row
                         .child(icon(mode.icon(), 16., theme.icon))
                         .child(div().flex_1().child(mode.label()))
@@ -241,7 +211,7 @@ impl Root {
             if position > 0 {
                 panel = panel.child(ui::menu_separator(theme));
             }
-            if position == 1 {
+            if position == 0 {
                 panel = panel.child(ui::menu_label("Appearance", theme));
             }
             panel = panel.children(rows);
@@ -257,17 +227,16 @@ mod tests {
     #[test]
     fn the_more_menu_goes_row_by_row_and_group_by_group() {
         let items = MoreItem::all();
-        assert_eq!(items.len(), 6);
-        assert_eq!(items[0], MoreItem::Mailbox(Mailbox::Drafts));
-        assert_eq!(items[5], MoreItem::Shortcuts);
-        // Drafts, the appearance, then the settings and the shortcuts.
-        assert_eq!(MoreItem::group_starts(), [0, 1, 4]);
-        assert_eq!(MoreItem::group_neighbor(0, true), Some(1));
-        assert_eq!(MoreItem::group_neighbor(2, true), Some(4));
-        assert_eq!(MoreItem::group_neighbor(5, true), None);
-        assert_eq!(MoreItem::group_neighbor(5, false), Some(1));
-        // Back a group, to its first row; from the first, its first row.
-        assert_eq!(MoreItem::group_neighbor(3, false), Some(0));
-        assert_eq!(MoreItem::group_neighbor(0, false), Some(0));
+        assert_eq!(items.len(), 5);
+        assert_eq!(items[0], MoreItem::Appearance(ThemeMode::System));
+        assert_eq!(items[4], MoreItem::Shortcuts);
+        // The appearance, then the settings and the shortcuts.
+        assert_eq!(MoreItem::group_starts(), [0, 3]);
+        assert_eq!(MoreItem::group_neighbor(0, true), Some(3));
+        assert_eq!(MoreItem::group_neighbor(2, true), Some(3));
+        assert_eq!(MoreItem::group_neighbor(4, true), None);
+        assert_eq!(MoreItem::group_neighbor(4, false), Some(0));
+        // From the first group, its first row.
+        assert_eq!(MoreItem::group_neighbor(1, false), Some(0));
     }
 }

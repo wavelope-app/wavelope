@@ -887,7 +887,9 @@ step "A new message sent goes back to where it was written from (Drafts here), n
 silvester=$(sql "select id from emails where mailbox = 'drafts' and subject = 'Silvester na chatee'")
 log_mark
 key $KEY_6
-check "the key of 6 shows the drafts" wait_for 3 log_since "showed tab drafts"
+check "the key of 6 shows the drafts, the last tab" wait_for 3 log_since "showed tab drafts"
+check "its tab is on the toolbar, after News" \
+  bash -c "grep -q 'tab drafts at ' '$log'"
 check "the one just written first" equals "$(selected)" "$silvester"
 key $KEY_RETURN
 check "Return goes on with it" wait_for 3 log_since "opened compose (Draft($silvester))"
@@ -1305,13 +1307,12 @@ step "The ⋮ menu by keyboard: 0 opens it, and the keys move through it as thro
 log_mark
 key $KEY_0
 check "0 opens the ⋮ menu" wait_for 3 log_since "opened the more menu"
-check "its first row picked" wait_for 3 log_since "more menu: drafts"
+check "its first row picked: the appearance, as the system has it" \
+  wait_for 3 log_since "more menu: system"
 sleep 0.4
 shot 11-more-menu
 key $KEY_L
-check "l: the next group, the appearance" wait_for 3 log_since "more menu: system"
-key $KEY_L
-check "l: the settings" wait_for 3 log_since "more menu: settings"
+check "l: the next group, the settings" wait_for 3 log_since "more menu: settings"
 log_mark
 key $KEY_H
 check "h: back to the appearance" wait_for 3 log_since "more menu: system"
@@ -1319,7 +1320,7 @@ key $KEY_G shift
 check "G: the last row, the shortcuts" wait_for 3 log_since "more menu: shortcuts"
 log_mark
 key $KEY_G
-check "g: the first row" wait_for 3 log_since "more menu: drafts"
+check "g: the first row" wait_for 3 log_since "more menu: system"
 key $KEY_ESCAPE
 check "Escape closes it" wait_for 3 log_since "closed the menu"
 log_mark
@@ -1331,7 +1332,6 @@ log_mark
 key $KEY_1
 check "1 shows the inbox" wait_for 3 log_since "showed tab inbox"
 key $KEY_0
-key $KEY_L
 key $KEY_J
 key $KEY_J
 check "the Dark row" wait_for 3 log_since "more menu: dark"
@@ -1363,9 +1363,9 @@ check "⌘Z brings hers back" wait_for 3 log_since "undid Archived of email $din
 check "to the inbox" equals "$(mailbox_of "$dinner")" inbox
 log_mark
 key $KEY_0
-key $KEY_L
 key $KEY_RETURN
-check "back to the system's appearance" wait_for 3 log_since "appearance: system"
+check "back to the system's appearance, the ⋮ menu's first row" \
+  wait_for 3 log_since "appearance: system"
 
 step "Settings and shortcuts"
 key $KEY_COMMA cmd

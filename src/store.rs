@@ -243,9 +243,14 @@ impl Mailbox {
         Mailbox::Trash,
         Mailbox::Blocked,
     ];
-    /// The tabs on the toolbar. Drafts is in its ⋮ menu; Get back to, the archive, Spam, Blocked
-    /// and the Trash are drawers of the inbox's (`DRAWERS`).
-    pub const TABS: [Mailbox; 3] = [Mailbox::Inbox, Mailbox::Sent, Mailbox::News];
+    /// The tabs on the toolbar, Drafts last. Get back to, the archive, Spam, Blocked and the Trash
+    /// are drawers of the inbox's (`DRAWERS`).
+    pub const TABS: [Mailbox; 4] = [
+        Mailbox::Inbox,
+        Mailbox::Sent,
+        Mailbox::News,
+        Mailbox::Drafts,
+    ];
     /// The inbox's drawers, along the bottom of its page: Sort through (the inbox itself), Get
     /// back to and the archive, by name; then Spam, Blocked and the Trash, each an icon.
     pub const DRAWERS: [Mailbox; 6] = [
@@ -2119,6 +2124,17 @@ mod tests {
             assert!(mailbox.is_drawer() && !Mailbox::TABS.contains(&mailbox));
             assert!(!mailbox.counted());
         }
+        // Every mailbox is a tab or a drawer (the inbox both, Sort through under its tab), Drafts
+        // the last tab.
+        for mailbox in Mailbox::ALL {
+            let tab = Mailbox::TABS.contains(&mailbox);
+            assert!(tab || mailbox.is_drawer(), "{mailbox:?}");
+            assert!(
+                !(tab && mailbox.is_drawer()) || mailbox == Inbox,
+                "{mailbox:?}"
+            );
+        }
+        assert_eq!(Mailbox::TABS.last(), Some(&Drafts));
     }
 
     #[test]

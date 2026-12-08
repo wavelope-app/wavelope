@@ -32,7 +32,8 @@ What it's for:
   underlined in its color by a stroke thinning out to a point at its left end and to a soft, round
   tip at its right, a degree off, drawn in from the left as the drawer opens
   (`references/inbox-mist.html`, Centered). The toolbar's tabs are the Inbox (with its drawers),
-  Sent and News. Only archiving (or moving it elsewhere) takes a message out of the inbox.
+  Sent, News and Drafts, the last with how many drafts there are in a gray circle (the archive
+  drawer's, as the Inbox's count is in Sort through's yellow). Only archiving (or moving it elsewhere) takes a message out of the inbox.
 - **Sorting.** Moving a message into another drawer or mailbox is sorting it: `a`, `e` and `i`,
   spam, the Trash, News, blocking its sender. Sorted from its page, the page goes on to the
   message under it in the list it was opened from (with none under it, to the list's first), as
@@ -102,7 +103,7 @@ What it's for:
   puts the sender back in the inbox, without asking. At inbox zero, Sort through says so and
   shows nothing else (not the news).
 - **Trash.** `d` (or `⌫`) moves a message to the Trash; there, `d` puts it back where it was.
-  A discarded draft goes there too. The Trash is a drawer; Drafts lives in the ⋮ menu.
+  A discarded draft goes there too. The Trash is a drawer; Drafts is the last tab.
 - **Blocking.** `b` (beside `y` on a new sender's message) blocks the sender for good: their
   mail in the inbox and News, and whatever they send later, goes to Blocked, a drawer (`8`),
   where none of it loads remote content. A blocked sender isn't approved or in the news

@@ -1,5 +1,5 @@
-//! The main window: a toolbar with the mailboxes as tabs (Inbox, Sent, News; Drafts in the ⋮
-//! menu), and below it a mailbox's list, a message, the settings, or a message being written. The
+//! The main window: a toolbar with the mailboxes as tabs (Inbox, Sent, News, Drafts), and below
+//! it a mailbox's list, a message, the settings, or a message being written. The
 //! inbox's drawers are along the bottom of the page (`drawers.rs`): Sort through (the inbox
 //! itself), Get back to, the archive, Spam, Blocked and the Trash, one of them open under the
 //! Inbox tab. Writing happens here: a new message (or a forward, or a draft) on a page of its own,
@@ -8,7 +8,7 @@
 //!
 //! A message that leaves for another mailbox flies there (`flight.rs`): it folds into an
 //! envelope that flies to the mailbox's tab, its drawer (or the Inbox tab, with the drawers out of
-//! sight), or the ⋮ menu for Drafts. Undoing
+//! sight). Undoing
 //! that flies it back out, to where the message shows again. Sorting the message open (moving it
 //! into another drawer or mailbox) goes on to the next one in the list it was opened from
 //! (`go_on`), and undoing it goes back to it.
@@ -64,8 +64,8 @@ impl ToolbarMenu {
     }
 }
 
-/// What a flight can fly to: a tab, one of the inbox's drawers, or the ⋮ button (Drafts is in
-/// its menu). And the row of tabs, which the open tab's pill slides along.
+/// What a flight can fly to: a tab, one of the inbox's drawers, or the ⋮ button (with nothing
+/// else to aim at). And the row of tabs, which the open tab's pill slides along.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 enum Anchor {
     Tab(Mailbox),
@@ -296,8 +296,8 @@ impl Root {
         let store = cx.global::<Store>();
         let count = |result: anyhow::Result<usize>| result.unwrap_or(0);
         // Sort through and Get back to count all they hold, read or not (not the archive), and
-        // the Inbox tab what's to sort through (the news and spam can wait); Drafts' count shows
-        // in the ⋮ menu.
+        // the Inbox tab what's to sort through (the news and spam can wait); Drafts' tab its
+        // drafts.
         self.counts = Mailbox::DRAWERS
             .into_iter()
             .filter(|mailbox| mailbox.counted())
@@ -1187,9 +1187,7 @@ impl Root {
     }
 
     /// The mailboxes as tabs, the open one in a pill, with their counts (the Inbox tab's open
-    /// with any of its drawers). Drafts has no tab (it's in the ⋮ menu),
-    /// but while one is open, a tab for it shows at the end. After
-    /// another tab is picked, the pill slides over to it (`tab_pill`), drawn under the row from
+    /// with any of its drawers). After another tab is picked, the pill slides over to it (`tab_pill`), drawn under the row from
     /// where the tabs were in the last frame (`drawn`); otherwise the open tab draws its own.
     fn render_tabs(
         &mut self,
@@ -1200,7 +1198,6 @@ impl Root {
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let open = toolbar_tab(self.tab);
-        let extra = (!Mailbox::TABS.contains(&open)).then_some(open);
         // Where a tab was, in the row.
         let row = drawn.get(&Anchor::Tabs).copied();
         let in_row = |mailbox: Mailbox| {
@@ -1256,20 +1253,6 @@ impl Root {
                     .bg(theme.tab_pill)
             }))
             .children(Mailbox::TABS.map(|mailbox| tab(mailbox, cx)))
-            .children(extra.map(|mailbox| {
-                div()
-                    .flex()
-                    .items_center()
-                    .gap(px(4.))
-                    .child(
-                        div()
-                            .mx(px(4.))
-                            .w(px(1.))
-                            .h(px(18.))
-                            .bg(theme.toolbar_text.opacity(0.3)),
-                    )
-                    .child(tab(mailbox, cx))
-            }))
             .into_any_element()
     }
 
@@ -1290,17 +1273,14 @@ impl Root {
         // Off the pill, on the frame's blue; on it, the pill's colors.
         let on_pill = |off: gpui::Hsla, on: gpui::Hsla| off.blend(on.opacity(cover));
         let text = on_pill(theme.toolbar_text, theme.tab_pill_text);
-        // The Inbox's count is what's to sort through, in its drawer's yellow, on the pill or off
-        // it; another's (Drafts') in the tab's own colors.
-        let (count_fill, count_text) = if mailbox == Mailbox::Inbox {
-            let drawer = theme.drawer(Mailbox::Inbox);
-            (drawer.open, drawer.text)
+        // The Inbox's count is what's to sort through, in its drawer's yellow; Drafts' in a
+        // neutral gray, the archive drawer's; on the pill or off it.
+        let drawer = theme.drawer(if mailbox == Mailbox::Inbox {
+            Mailbox::Inbox
         } else {
-            (
-                on_pill(theme.toolbar_text, theme.tab_pill_text),
-                on_pill(theme.toolbar, theme.tab_pill),
-            )
-        };
+            Mailbox::Archive
+        });
+        let (count_fill, count_text) = (drawer.open, drawer.text);
         let s = scale.map_or(1., |(scale, _)| scale);
         let pill = ui::nav_button(format!("tab-{}", mailbox.code()))
             .flex_none()
@@ -1342,6 +1322,19 @@ impl Root {
                 this.w(bounds.size.width).h(bounds.size.height)
             })
             .child(self.record_anchor(Anchor::Tab(mailbox)))
+            // Where it is, for the e2e test.
+            .child(
+                canvas(
+                    move |bounds, _, _| {
+                        layout::log_position(format!("tab {}", mailbox.code()), bounds.center())
+                    },
+                    |_, _, _, _| {},
+                )
+                .absolute()
+                .top_0()
+                .left_0()
+                .size_full(),
+            )
             .child(pill)
             .into_any_element()
     }
