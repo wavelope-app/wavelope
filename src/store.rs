@@ -1529,17 +1529,20 @@ impl Store {
         Ok(())
     }
 
-    /// The language to write to `email` in: its rule's, or English.
-    pub fn language_for(&self, email: &str) -> Result<Language> {
-        let rules = self.language_rules()?;
-        Ok(languages::language_for(email, &rules).unwrap_or(Language::EnglishUs))
+    /// The language of the rule for `email`, if one matches it.
+    pub fn language_rule_for(&self, email: &str) -> Result<Option<Language>> {
+        Ok(languages::language_for(email, &self.language_rules()?))
     }
 
     /// After writing to `email` in `language`: a rule for the address, unless the rules already
     /// give that language.
     fn remember_language(&self, email: &str, language: Language) -> Result<()> {
         let email = email.trim().to_lowercase();
-        if address::is_valid(&email) && self.language_for(&email)? != language {
+        // A rule only for what isn't English: with no rule, it's that.
+        let was = self
+            .language_rule_for(&email)?
+            .unwrap_or(Language::EnglishUs);
+        if address::is_valid(&email) && was != language {
             self.set_language_rule(&email, language)?;
         }
         Ok(())
@@ -2076,23 +2079,20 @@ mod tests {
         // Drafts don't turn up in searches.
         assert!(store.search("ahoj", 10).unwrap().is_empty());
 
-        assert_eq!(
-            store.language_for("jana@example.com").unwrap(),
-            Language::EnglishUs
-        );
+        assert_eq!(store.language_rule_for("jana@example.com").unwrap(), None);
         store.send_draft(id, "S pozdravom\nJa", at(2)).unwrap();
         let sent = store.email(id).unwrap().unwrap();
         assert_eq!(sent.mailbox, Mailbox::Sent);
         assert_eq!(sent.body, "Ako sa máš?\n\n-- \nS pozdravom\nJa");
         assert_eq!(sent.received_at, at(2));
         assert_eq!(
-            store.language_for("jana@example.com").unwrap(),
-            Language::Slovak
+            store.language_rule_for("jana@example.com").unwrap(),
+            Some(Language::Slovak)
         );
         // .sk addresses are Slovak by default; writing to one in Slovak adds no rule.
         assert_eq!(
-            store.language_for("peter@zoznam.sk").unwrap(),
-            Language::Slovak
+            store.language_rule_for("peter@zoznam.sk").unwrap(),
+            Some(Language::Slovak)
         );
         assert_eq!(store.language_rules().unwrap().len(), 2);
     }

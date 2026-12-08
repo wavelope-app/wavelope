@@ -167,16 +167,13 @@ impl Field {
     }
 }
 
-fn start(kind: ComposeKind, cx: &App) -> anyhow::Result<Start> {
-    let store = cx.global::<Store>();
+/// What writing `kind` starts with: a new message, a forward and a reply in `default` (the
+/// language picked last), a reply in its recipient's if a rule says, a draft in its own.
+fn start(store: &Store, default: Language, kind: ComposeKind) -> anyhow::Result<Start> {
     let original = |id: i64| -> anyhow::Result<Email> {
         store
             .email(id)?
             .ok_or_else(|| anyhow::anyhow!("message {id} is gone"))
-    };
-    let language_for = |email: &str| {
-        let rules = store.language_rules().unwrap_or_default();
-        languages::language_for(email, &rules).unwrap_or_else(|| spelling::default_language(cx))
     };
     Ok(match kind {
         ComposeKind::New => Start {
@@ -187,7 +184,7 @@ fn start(kind: ComposeKind, cx: &App) -> anyhow::Result<Start> {
                 subject: String::new(),
                 body: String::new(),
                 rich: None,
-                language: spelling::default_language(cx),
+                language: default,
                 in_reply_to: None,
             },
             language_fixed: false,
@@ -215,10 +212,10 @@ fn start(kind: ComposeKind, cx: &App) -> anyhow::Result<Start> {
             } else {
                 Vec::new()
             };
-            let language = to
-                .first()
-                .map(|to| language_for(&to.email))
-                .unwrap_or_else(|| spelling::default_language(cx));
+            let language = match to.first() {
+                Some(to) => store.language_rule_for(&to.email)?.unwrap_or(default),
+                None => default,
+            };
             Start {
                 draft_id: None,
                 draft: Draft {
@@ -244,7 +241,7 @@ fn start(kind: ComposeKind, cx: &App) -> anyhow::Result<Start> {
                     subject: format::forward_subject(&email.subject),
                     body: String::new(),
                     rich: Some(format::forward_body(&email).to_json()),
-                    language: spelling::default_language(cx),
+                    language: default,
                     in_reply_to: None,
                 },
                 language_fixed: false,
@@ -261,9 +258,7 @@ fn start(kind: ComposeKind, cx: &App) -> anyhow::Result<Start> {
                     subject: email.subject,
                     body: email.body,
                     rich: email.rich,
-                    language: email
-                        .language
-                        .unwrap_or_else(|| spelling::default_language(cx)),
+                    language: email.language.unwrap_or(default),
                     in_reply_to: email.in_reply_to,
                 },
                 language_fixed: true,
@@ -346,7 +341,7 @@ impl ComposeView {
         window: &mut Window,
         cx: &mut App,
     ) -> Result<Entity<Self>> {
-        let start = start(kind, cx)?;
+        let start = start(cx.global::<Store>(), spelling::default_language(cx), kind)?;
         debug_log(format_args!("opened compose ({kind:?})"));
         Ok(cx.new(|cx| Self::new(kind, start, place, window, cx)))
     }
@@ -617,7 +612,8 @@ impl ComposeView {
             return;
         }
         let to = self.to.read(cx).text().to_string();
-        let rules = cx.global::<Store>().language_rules().unwrap_or_default();
+        let rules = cx.global::<Store>().language_rules();
+        let rules = rules.log_err("read the language rules").unwrap_or_default();
         let language = address::parse_list(&to)
             .iter()
             .filter(|recipient| address::is_valid(&recipient.email))
@@ -1129,5 +1125,112 @@ impl Render for ComposeView {
                     .child(div().flex_none().h(px(160.))),
             )
             .into_any_element()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use chrono::Utc;
+
+    use super::*;
+    use crate::address::Address;
+    use crate::rich::TextFormat;
+    use crate::store::{Incoming, Mailbox};
+
+    /// A message from Jana to me and Peter, Eva copied.
+    fn store_with_message(reply_to: &str) -> (Store, i64) {
+        let store = Store::open_in_memory().unwrap();
+        let id = store
+            .insert_incoming(&Incoming {
+                mailbox: Mailbox::Inbox,
+                seen: false,
+                from: Address::new("Jana", "jana@example.com"),
+                reply_to,
+                to: "Me <me@example.com>, Peter <peter@example.com>",
+                cc: "Jana <jana@example.com>, Eva <eva@example.com>",
+                subject: "Lunch",
+                text: "Tomorrow at noon?",
+                html: "",
+                format: TextFormat::default(),
+                remote_images: 0,
+                received_at: Utc::now(),
+                message_id: None,
+                references: "",
+            })
+            .unwrap();
+        (store, id)
+    }
+
+    #[test]
+    fn a_new_message_and_a_forward_start_in_the_language_picked_last() {
+        let (store, id) = store_with_message("");
+        let new = start(&store, Language::Slovak, ComposeKind::New).unwrap();
+        assert_eq!(new.draft.language, Language::Slovak);
+        assert_eq!((new.draft_id, new.focus), (None, Field::To));
+        assert!(!new.language_fixed);
+
+        let forward = start(&store, Language::Slovak, ComposeKind::Forward(id)).unwrap();
+        assert_eq!(forward.draft.subject, "Fwd: Lunch");
+        assert_eq!((forward.draft.to.as_str(), forward.focus), ("", Field::To));
+        assert_eq!(forward.draft.language, Language::Slovak);
+        assert_eq!(forward.draft.in_reply_to, None);
+    }
+
+    #[test]
+    fn a_reply_goes_to_the_sender_and_to_all_but_me() {
+        let (store, id) = store_with_message("");
+        let one = start(&store, Language::EnglishUs, reply(id, false)).unwrap();
+        assert_eq!(one.draft.to, "Jana <jana@example.com>");
+        assert_eq!(one.draft.cc, "");
+        assert_eq!(one.draft.subject, "Re: Lunch");
+        assert_eq!(one.draft.in_reply_to, Some(id));
+        assert_eq!(one.focus, Field::Body);
+
+        // Everyone else it was to or copied to, but me and Jana (who it's to already).
+        let all = start(&store, Language::EnglishUs, reply(id, true)).unwrap();
+        assert_eq!(all.draft.to, "Jana <jana@example.com>");
+        assert_eq!(
+            all.draft.cc,
+            "Peter <peter@example.com>, Eva <eva@example.com>"
+        );
+    }
+
+    #[test]
+    fn a_reply_goes_to_its_reply_to_in_its_recipients_language() {
+        let (store, id) = store_with_message("List <list@example.com>");
+        store
+            .set_language_rule("list@example.com", Language::Slovak)
+            .unwrap();
+        let answer = start(&store, Language::EnglishUs, reply(id, false)).unwrap();
+        assert_eq!(answer.draft.to, "List <list@example.com>");
+        assert_eq!(answer.draft.language, Language::Slovak);
+        assert!(!answer.language_fixed);
+    }
+
+    #[test]
+    fn a_draft_goes_on_in_its_own_language_and_whats_gone_cant_be_answered() {
+        let (store, id) = store_with_message("");
+        let draft = Draft {
+            to: "Jana <jana@example.com>".into(),
+            cc: String::new(),
+            subject: "Re: Lunch".into(),
+            body: "Áno".into(),
+            rich: None,
+            language: Language::Slovak,
+            in_reply_to: Some(id),
+        };
+        let draft_id = store.save_draft(None, &draft, Utc::now()).unwrap();
+        let going_on = start(&store, Language::EnglishUs, ComposeKind::Draft(draft_id)).unwrap();
+        assert_eq!(going_on.draft_id, Some(draft_id));
+        assert_eq!(going_on.draft, draft);
+        assert!(going_on.language_fixed);
+        assert_eq!(going_on.focus, Field::Body);
+
+        let gone = start(&store, Language::EnglishUs, reply(i64::MAX, false));
+        assert!(gone.is_err());
+    }
+
+    fn reply(id: i64, all: bool) -> ComposeKind {
+        ComposeKind::Reply { id, all }
     }
 }
