@@ -5,10 +5,12 @@
 //! gpui only blurs boxes. Away from the corner the shape is the sheet's box, so there each layer
 //! of its shadow is gpui's own, masked off around the corner. Around the corner it's drawn here:
 //! how dark a blurred shadow is near a straight edge depends only on how far it is, so the layer
-//! is a stack of bands, each the shape grown by a little more (its corners round), together
-//! as dark as gpui's shadow that far out. Its corners are rounded a little first (by `ROUNDING`
-//! of the blur), as gpui does a box's, so a corner's shadow is as light as a blurred one is.
-//! Far enough from the corner, the bands and gpui's shadow are the same, so they meet unseen.
+//! is bands around the shape, each between the shape grown by some and by a little more (its
+//! corners round), as dark as gpui's shadow that far out. Its corners are rounded a little first
+//! (by `ROUNDING` of the blur), as gpui does a box's, so a corner's shadow is as light as a
+//! blurred one is. Far enough from the corner, the bands and gpui's shadow are the same, so they
+//! meet unseen. A band is a ring, not laid over the ones inside it: the window's colors are 8-bit,
+//! and a faint shadow laid over another, a fraction of a step darker, would round back to it.
 
 use std::f32::consts::{PI, SQRT_2};
 use std::ops::{Add, Mul, Sub};
@@ -40,9 +42,10 @@ pub enum Paint {
         shadow: BoxShadow,
         mask: Bounds<Pixels>,
     },
-    /// A polygon, filled with `color` within `mask` (or all of it).
+    /// A polygon, filled with `color` within `mask` (or all of it), but for what's inside `hole`.
     Fill {
         polygon: Vec<Point<Pixels>>,
+        hole: Option<Vec<Point<Pixels>>>,
         color: Hsla,
         mask: Option<Bounds<Pixels>>,
     },
@@ -73,6 +76,7 @@ pub fn paints(
     }
     paints.push(Paint::Fill {
         polygon: body,
+        hole: None,
         color,
         mask: None,
     });
@@ -113,6 +117,7 @@ fn layer(sheet: Rect, cuts: &[Plane], shadow: &BoxShadow, snap: Snap, paints: &m
         zone.push_shadow(shadow, paints);
         paints.push(Paint::Fill {
             polygon: zone.clip(&shape),
+            hole: None,
             color: shadow.color,
             mask: Some(zone.mask()),
         });
@@ -168,21 +173,19 @@ fn layer(sheet: Rect, cuts: &[Plane], shadow: &BoxShadow, snap: Snap, paints: &m
             (t, value)
         })
         .collect();
-    // From the outside in, each band over the ones around it, so that between two edges it's as
-    // dark as halfway between theirs (and inside the first, as the first).
-    let mut around = 0.;
-    for index in (0..=count).rev() {
+    // Between two edges, as dark as halfway between theirs; inside the first, as the first.
+    let mut inside = None;
+    for (index, &(t, value)) in edges.iter().enumerate() {
         let value = match index {
-            0 => edges[0].1,
-            _ => (edges[index - 1].1 + edges[index].1) / 2.,
+            0 => value,
+            _ => (edges[index - 1].1 + value) / 2.,
         };
-        let target = alpha * value;
-        let band_alpha = 1. - (1. - target) / (1. - around);
-        around = target;
+        let polygon = zone.clip(&grown(&core, t));
         paints.push(Paint::Fill {
-            polygon: zone.clip(&grown(&core, edges[index].0)),
+            polygon: polygon.clone(),
+            hole: inside.replace(polygon),
             color: Hsla {
-                a: band_alpha,
+                a: alpha * value,
                 ..shadow.color
             },
             mask: Some(zone.mask()),
@@ -677,11 +680,37 @@ mod tests {
         paints.iter().fold(0., |dark, paint| match paint {
             Paint::Fill {
                 polygon,
+                hole,
                 color,
                 mask: Some(mask),
-            } if masked(mask, p) && inside(polygon, p) => 1. - (1. - dark) * (1. - color.a),
+            } if masked(mask, p)
+                && inside(polygon, p)
+                && !hole.as_ref().is_some_and(|hole| inside(hole, p)) =>
+            {
+                1. - (1. - dark) * (1. - color.a)
+            }
             _ => dark,
         })
+    }
+
+    /// How many of the bands drawn for a layer are at `p`.
+    fn bands_at(paints: &[Paint], p: V) -> usize {
+        paints
+            .iter()
+            .filter(|paint| match paint {
+                Paint::Fill {
+                    polygon,
+                    hole,
+                    mask: Some(mask),
+                    ..
+                } => {
+                    masked(mask, p)
+                        && inside(polygon, p)
+                        && !hole.as_ref().is_some_and(|hole| inside(hole, p))
+                }
+                _ => false,
+            })
+            .count()
     }
 
     /// Where gpui draws a layer's box shadow at `p`.
@@ -767,6 +796,9 @@ mod tests {
                         gpui_draws(&paints, p) != masked(&zone, p),
                         "layer {index} at {p:?}"
                     );
+                    // Each band is a ring around the ones inside it: drawn over each other, a
+                    // faint one would round back to the color under it (8-bit).
+                    assert!(bands_at(&paints, p) <= 1, "layer {index} at {p:?}");
                 }
             }
             // Over the cut, the shadow is that of the edge along the fold.

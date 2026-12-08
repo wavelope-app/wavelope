@@ -200,11 +200,15 @@ pub fn sheet<E: Styled + ParentElement>(
                         }
                         paper::Paint::Fill {
                             polygon,
+                            hole,
                             color,
                             mask,
                         } => window.with_content_mask(
                             mask.map(|bounds| ContentMask { bounds }),
-                            |window| paint_polygon(&polygon, color, window),
+                            |window| {
+                                let contours = [Some(&polygon), hole.as_ref()];
+                                paint_polygon(contours.into_iter().flatten(), color, window)
+                            },
                         ),
                     }
                 }
@@ -388,16 +392,24 @@ fn paint_flap(
     }
 }
 
-fn paint_polygon(corners: &[Point<Pixels>], color: impl Into<Background>, window: &mut Window) {
-    let Some((&first, rest)) = corners.split_first() else {
-        return;
-    };
+/// Polygons filled with `color` where they don't overlap (one inside another, the ring
+/// between).
+fn paint_polygon<'a>(
+    contours: impl IntoIterator<Item = &'a Vec<Point<Pixels>>>,
+    color: impl Into<Background>,
+    window: &mut Window,
+) {
     let mut path = PathBuilder::fill();
-    path.move_to(first);
-    for &corner in rest {
-        path.line_to(corner);
+    for corners in contours {
+        let Some((&first, rest)) = corners.split_first() else {
+            continue;
+        };
+        path.move_to(first);
+        for &corner in rest {
+            path.line_to(corner);
+        }
+        path.close();
     }
-    path.close();
     if let Ok(path) = path.build() {
         window.paint_path(path, color);
     }
