@@ -88,6 +88,27 @@ Newest first within each section. See TASK.md for the brief.
 
 ## Done
 
+### 2026-12-08: A gold dot for the selection, nothing lifted (branch `selection-dot`)
+
+The operator: no more enlarging what's selected, anywhere; a golden dot beside its first line
+instead. Asked, they had the raised shadow go too (every sheet lies alike), and the dot inside the
+sheet, in the middle of its left padding.
+
+- A list: every sheet lies alike (`theme::card_shadow`, the hairline and a close shadow: the
+  lifted one's far layers are gone). The selected one (the one under the mouse while the list
+  hasn't the keyboard, as was lifted: `MailList::dotted`) has `ui::selection_dot`, 8 px across,
+  `Theme::selection_dot` (gold, `oklch(0.76 0.15 82)`, `0.82 0.14 86` in the dark), level with
+  the subject's line. `lift.rs` is gone, and with it the shadow a raised sheet cast over the ones
+  around it (`ui::on_top`, `ui::cast_shadow`, `layer::ON_TOP`).
+- A thread: every sheet is as big as a message on its own, with its shadow
+  (`theme::sheet_shadow`); the current one has the dot, level with its text's first line (in a
+  thread only: a message on its own has none). The one answered keeps it while a reply's written.
+  `Sizing`, `Growth`, `SMALLER` and `REACH` are gone, and what kept the column still as a place grew
+  (`keep_in_place` is `keep_gliding`): a place doesn't change with the current message now.
+- Nothing is drawn at a scale any more: `ui::badge`, `ui::key_hint`, `fold::corner`,
+  `email_view::footer_button` and the sheets' parts lost their `scale` (and AGENTS.md its
+  `z(n * UI_SCALE)`).
+
 ### 2026-12-08: Who wrote a message, higher beside its sheet
 
 The operator: in a thread, the picture and the name should sit a little higher beside the sheet
