@@ -979,7 +979,7 @@ impl ComposeView {
             (None, true) => "Hide quoted text",
             (None, false) => return None,
         };
-        let button = email_view::footer_button(("compose-quote", 0), label, "⌃Q", 1., theme)
+        let button = email_view::footer_button(("compose-quote", 0), label, "⌃Q", theme)
             // The keyboard stays where it is (the sheet would take a click to the text's end).
             .on_mouse_down(MouseButton::Left, |_, window, cx| {
                 window.prevent_default();

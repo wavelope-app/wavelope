@@ -10,14 +10,12 @@
 //! A message in a thread shows with the others, oldest first, each in full on a sheet of its
 //! own, one under the other (`GAP` apart).
 //!
-//! The current message (the one the keys act on) is lifted, as a list's selected one is: as big as
-//! a message on its own, while the others are a touch smaller (`SMALLER`), all of each, about its
-//! middle. As in a list, each message's place in the column is as tall as its sheet lying with
-//! the others, and lifted it grows over the gaps around it (`Sizing`): it grows as the one before
-//! shrinks back, and nothing else moves. j and k go from one to the next, g and G to the first and
-//! the last, the column gliding up or down until it's a little above the middle of the page, or
-//! at its top if it's taller than the page (the first message: the top of everything)
-//! (`glide::Glide`); a click on a sheet makes it the current one. Opened further down a thread, a
+//! Every sheet is as big as a message on its own. The current message (the one the keys act on)
+//! has a gold dot beside its first line, in its sheet's padding, as a list's selected one has
+//! (`ui::selection_dot`). j and k go from one to the next, g and G to the first and the last, the
+//! column gliding up or down until it's a little above the middle of the page, or at its top if
+//! it's taller than the page (the first message: the top of everything) (`glide::Glide`); a click
+//! on a sheet makes it the current one. Opened further down a thread, a
 //! message is a little above the middle of the page the same way. The mouse moving over a sheet
 //! makes it the current one too, as in a list (`hover`).
 //!
@@ -65,7 +63,6 @@ use crate::keys::{
     PreviousEmail, ScrollDown, ScrollUp, ToggleBlock, ToggleQuote,
 };
 use crate::layout::{Layout, log_position};
-use crate::lift::Lifts;
 use crate::mail;
 use crate::margin::{self, Side, Who};
 use crate::original;
@@ -109,12 +106,6 @@ const GAP: f32 = 16.;
 /// Opened further down a thread, how many frames the column may stay hidden waiting to be laid
 /// out, before the message opened is put a little above the middle of the page (one, normally).
 const SETTLE_FRAMES: u8 = 4;
-/// In a thread, the messages but the current one are this much smaller (a very tall one less:
-/// `Sizing`).
-const SMALLER: f32 = 0.98;
-/// How far, at most, the current message's sheet in a thread reaches past its place in the
-/// column, above and below, into the gaps around it: half of one.
-const REACH: f32 = GAP / 2.;
 /// The text of a message (and of one being written): its own size, not the interface's
 /// (`theme::UI_SCALE`). 20/31, picked with the font in `references/message-fonts.html`.
 pub const BODY_SIZE: f32 = 20.;
@@ -188,9 +179,6 @@ struct Message {
     notice: Option<SharedString>,
     /// Where its sheet was drawn last, in the window: where it folds up from when it's archived.
     sheet_bounds: Rc<Cell<Option<Bounds<Pixels>>>>,
-    /// How big it was drawn last, and how far past its place: with `sheet_bounds`, how tall it is
-    /// as big as a message on its own, and how much a change of its place moves what's below it.
-    drawn: Sizing,
 }
 
 impl Message {
@@ -206,15 +194,7 @@ impl Message {
             has_quote,
             notice: None,
             sheet_bounds: Rc::default(),
-            drawn: Sizing::ON_ITS_OWN,
         }
-    }
-
-    /// How tall its sheet is as big as a message on its own, from how it was drawn last. None
-    /// before it's been drawn.
-    fn full_height(&self) -> Option<f32> {
-        let sheet = self.sheet_bounds.get()?;
-        Some(sheet.size.height.as_f32() / self.drawn.scale)
     }
 
     /// The message as it is now, in the fields it had (keeping a selection where the text
@@ -278,17 +258,15 @@ pub struct EmailView {
     /// column doesn't shrink then, and dropped when it's closed.
     reply_room: f32,
     /// The reply has the keyboard (as of the last frame): the current message, the one answered,
-    /// stays lifted, and the mouse over the thread doesn't change it.
+    /// stays the current one (its dot too), and the mouse over the thread doesn't change it.
     reply_focused: bool,
-    /// In a thread, the current message is lifted (`SMALLER` says how the others look).
-    lifts: Lifts,
     /// The column on its way to the current message (or the end), after j, k, g or G. Scrolling
     /// by hand, Space, a click on a sheet or the reply having the keyboard stop it where it is.
     glide: Option<(Glide, Destination)>,
     /// A thread opened: the first frame lays the column out, hidden, and the next one shows it
-    /// with the sheets measured (their places in the column: `Sizing`) and, further down, the
-    /// message opened a little above the middle of the page (`offset_of` needs the sizes). How
-    /// many frames it may still wait for them (0: settled), in case they never come.
+    /// with, further down, the message opened a little above the middle of the page (`offset_of`
+    /// needs the sheets measured). How many frames it may still wait for them (0: settled), in
+    /// case they never come.
     settling: u8,
     _reply_subscription: Option<Subscription>,
     focus_handle: FocusHandle,
@@ -445,7 +423,6 @@ impl EmailView {
                 room_below: 0.,
                 reply_room: 0.,
                 reply_focused: false,
-                lifts: Lifts::at_rest(Some(id)),
                 glide: None,
                 settling,
                 _reply_subscription: None,
@@ -644,87 +621,33 @@ impl EmailView {
         }
     }
 
-    /// How high the message at `index` is lifted now: in a thread, 1 the current one, 0 the
-    /// others; on its own, 1.
-    fn lift_at(&self, index: usize, now: Instant) -> f32 {
-        if self.items() > 1 {
-            self.lifts.of(self.messages[index].email.id, now)
-        } else {
-            1.
-        }
-    }
-
-    /// How each message's sheet is drawn in this frame, lifted as high as `lifts` has it, and how
-    /// much taller their places in the column get than they were drawn last: those above the one
-    /// with the keyboard (the current message, or the reply), its own, and all of them. A place
-    /// keeps its height as a sheet is lifted or settles back (`Sizing`): it changes when a sheet
-    /// is first measured, or as a reply opens under a message on its own or closes unsent.
-    fn size_sheets(&mut self, lifts: &[f32]) -> (Vec<Sizing>, Growth) {
-        let anchor = if self.reply_focused {
-            self.messages.len()
-        } else {
-            self.current
+    /// Gliding to the current message (or the end), the column goes on its way there, as far as
+    /// it is now. Returns whether it's still on its way (for another frame).
+    fn keep_gliding(&mut self, now: Instant) -> bool {
+        let Some((glide, destination)) = self.glide else {
+            return false;
         };
-        // A reply under a message on its own makes a thread already: sent, it's the second
-        // message, and the first one's place stays as it was (the page at its top couldn't
-        // scroll to make up for it).
-        let in_thread = self.items() > 1;
-        let mut growth = Growth::default();
-        let mut sizes = Vec::with_capacity(self.messages.len());
-        for (index, (message, &lift)) in self.messages.iter_mut().zip(lifts).enumerate() {
-            let full_height = message.full_height();
-            let sizing = if in_thread {
-                Sizing::in_thread(lift, full_height)
-            } else {
-                Sizing::ON_ITS_OWN
-            };
-            if let Some(full_height) = full_height {
-                let grows = px(sizing.place(full_height) - message.drawn.place(full_height));
-                growth.all += grows;
-                if index < anchor {
-                    growth.above += grows;
-                } else if index == anchor {
-                    growth.own = grows;
+        match self.offset_of(destination) {
+            Some(target) => {
+                let offset = self.scroll.offset();
+                let y = glide.offset(target.as_f32(), now);
+                self.scroll.set_offset(point(offset.x, px(y)));
+                if !glide.is_over(now) {
+                    return true;
                 }
             }
-            message.drawn = sizing;
-            sizes.push(sizing);
+            // It isn't in the column drawn last: there at once.
+            None => self.jump_to(self.current, destination == Destination::End),
         }
-        (sizes, growth)
-    }
-
-    /// Places above the one with the keyboard (the current message, or the reply) growing or
-    /// shrinking by `growth` would move it down or up: the column scrolls by as much, so it stays
-    /// where it is. Gliding to it, the column goes on its way there instead, as far as it is now.
-    /// Returns whether it's still on its way (for another frame).
-    fn keep_in_place(&mut self, growth: Growth, now: Instant) -> bool {
-        let offset = self.scroll.offset();
-        if let Some((glide, destination)) = self.glide {
-            match self.offset_of(destination, growth) {
-                Some(target) => {
-                    let y = glide.offset(target.as_f32(), now);
-                    self.scroll.set_offset(point(offset.x, px(y)));
-                    if !glide.is_over(now) {
-                        return true;
-                    }
-                }
-                // It isn't in the column drawn last: there at once.
-                None => self.jump_to(self.current, destination == Destination::End),
-            }
-            self.glide = None;
-        } else if growth.above != px(0.) {
-            self.scroll
-                .set_offset(point(offset.x, (offset.y - growth.above).min(px(0.))));
-        }
+        self.glide = None;
         false
     }
 
     /// The column's offset with the current message a little above the middle of the page, or at
-    /// its top if it's taller than the page (the first: the top of everything); or at the end. As
-    /// the sheets will be once they've grown by `growth` since they were drawn last. None before
-    /// the column's been drawn.
-    fn offset_of(&self, destination: Destination, growth: Growth) -> Option<Pixels> {
-        let end = (self.scroll.max_offset().y + growth.all).max(px(0.));
+    /// its top if it's taller than the page (the first: the top of everything); or at the end.
+    /// None before the column's been drawn.
+    fn offset_of(&self, destination: Destination) -> Option<Pixels> {
+        let end = self.scroll.max_offset().y.max(px(0.));
         let target = match destination {
             Destination::End => -end,
             Destination::Offset(offset) => offset,
@@ -741,8 +664,8 @@ impl EmailView {
                 offset_to_show(
                     page.top(),
                     page.size.height - covered,
-                    item.top() + growth.above,
-                    item.size.height + growth.own,
+                    item.top(),
+                    item.size.height,
                 )
             }
         };
@@ -750,10 +673,9 @@ impl EmailView {
     }
 
     /// The thread shown once the column's been laid out and its sheets measured (hidden
-    /// meanwhile), as they'll be in this frame (`growth` since the frame before); the message
-    /// opened further down it a little above the middle of the page. Returns whether it's still
-    /// to do (in the next frame).
-    fn settle(&mut self, growth: Growth) -> bool {
+    /// meanwhile); the message opened further down it a little above the middle of the page.
+    /// Returns whether it's still to do (in the next frame).
+    fn settle(&mut self) -> bool {
         if self.settling == 0 {
             return false;
         }
@@ -761,10 +683,7 @@ impl EmailView {
             .messages
             .iter()
             .all(|message| message.sheet_bounds.get().is_some());
-        match self
-            .offset_of(Destination::Current, growth)
-            .filter(|_| measured)
-        {
+        match self.offset_of(Destination::Current).filter(|_| measured) {
             Some(target) => {
                 self.scroll.set_offset(point(px(0.), target));
                 self.settling = 0;
@@ -788,11 +707,6 @@ impl EmailView {
         self.messages
             .iter()
             .position(|message| message.email.id == id)
-    }
-
-    /// The messages and the reply being written: a thread when there's more than one.
-    fn items(&self) -> usize {
-        self.messages.len() + usize::from(self.reply.is_some())
     }
 
     // MARK: The current message
@@ -824,7 +738,7 @@ impl EmailView {
         let now = Instant::now();
         let offset = self.scroll.offset().y;
         self.settling = 0;
-        match self.offset_of(destination, Growth::default()) {
+        match self.offset_of(destination) {
             Some(target) if !cx.reduce_motion() => {
                 self.glide = Some((
                     Glide::new(offset.as_f32(), target.as_f32(), now),
@@ -857,8 +771,8 @@ impl EmailView {
         }
     }
 
-    /// The mouse moved over the sheet of the message at `index`: it's the current one, lifted,
-    /// as in a list (and the column stops where it is). Not while a reply's being written: the
+    /// The mouse moved over the sheet of the message at `index`: it's the current one, as in a
+    /// list (and the column stops where it is). Not while a reply's being written: the
     /// mouse goes over the thread on its way.
     fn hover(&mut self, index: usize, cx: &mut Context<Self>) {
         if index != self.current && !self.reply_focused {
@@ -1072,7 +986,7 @@ impl EmailView {
         let sender = message.sender.as_ref();
         let mut badges: Vec<AnyElement> = Vec::new();
         let badge = |label: &'static str, color: Hsla, background: Hsla| {
-            ui::scaled_badge(label, color, background, 1.).into_any_element()
+            ui::badge(label, color, background).into_any_element()
         };
         if sender.is_some_and(|sender| sender.news) {
             badges.push(badge("News", theme.accent, theme.selected_row));
@@ -1316,12 +1230,10 @@ impl EmailView {
     fn render_countdown(
         &self,
         index: usize,
-        scale: f32,
         watch: bool,
         theme: &Theme,
         cx: &mut Context<Self>,
     ) -> Option<AnyElement> {
-        let z = move |value: f32| px(value * scale);
         let id = self.messages[index].email.id;
         let reading = self.reading.as_ref().filter(|reading| reading.id == id)?;
         let color = theme.success;
@@ -1342,18 +1254,18 @@ impl EmailView {
         Some(
             div()
                 .absolute()
-                .left(z(SHEET_PADDING))
-                .bottom(z((SHEET_PADDING - HEADER_LINE_HEIGHT) / 2.))
-                .h(z(HEADER_LINE_HEIGHT))
+                .left(px(SHEET_PADDING))
+                .bottom(px((SHEET_PADDING - HEADER_LINE_HEIGHT) / 2.))
+                .h(px(HEADER_LINE_HEIGHT))
                 .flex()
                 .items_center()
-                .gap(z(6.))
-                .text_size(z(13. * UI_SCALE))
-                .line_height(z(HEADER_LINE_HEIGHT))
+                .gap(px(6.))
+                .text_size(ui_px(13.))
+                .line_height(px(HEADER_LINE_HEIGHT))
                 .font_weight(gpui::FontWeight::MEDIUM)
                 .text_color(color)
                 .when(!counting, |this| this.opacity(0.))
-                .child(progress_ring(progress.min(1.), RING_SIZE * scale, color))
+                .child(progress_ring(progress.min(1.), RING_SIZE, color))
                 .child("Marking as read")
                 .child(
                     canvas(
@@ -1383,9 +1295,9 @@ impl EmailView {
     }
 
     /// A message's sheet: its text and attachments (and being marked read, the countdown in its
-    /// bottom left corner), `scale` times as big, all of it, and as high as `lift` (a message on
-    /// its own is 1), as wide as what it's in. In a thread, a click anywhere on it (its text too)
-    /// makes it the current message.
+    /// bottom left corner), as wide as what it's in; the current one in a thread, with the gold
+    /// dot beside its first line. In a thread, a click anywhere on it (its text too) makes it the
+    /// current message.
     fn render_sheet(
         &self,
         index: usize,
@@ -1394,32 +1306,38 @@ impl EmailView {
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let SheetStyle {
-            scale,
-            lift,
+            dot,
             watch,
             folding,
             ..
         } = sheet;
-        let z = move |value: f32| px(value * scale);
         let message = &self.messages[index];
         let id = message.email.id;
-        let body = render_body(message, scale);
+        let body = render_body(message);
         let quote = message
             .has_quote
-            .then(|| render_quote_button(index, id, message.quote_shown, scale, theme, cx));
-        let original =
-            has_original(message).then(|| render_original_button(index, id, scale, theme, cx));
+            .then(|| render_quote_button(index, id, message.quote_shown, theme, cx));
+        let original = has_original(message).then(|| render_original_button(index, id, theme, cx));
         let footer = (quote.is_some() || original.is_some()).then(|| {
             div()
                 .flex()
                 .items_center()
                 .justify_between()
-                .mt(z(14.))
+                .mt(px(14.))
                 .child(div().flex().children(quote))
                 .children(original)
         });
-        let attachments = self.render_attachments(index, scale, theme, cx);
-        let countdown = self.render_countdown(index, scale, watch, theme, cx);
+        let attachments = self.render_attachments(index, theme, cx);
+        let countdown = self.render_countdown(index, watch, theme, cx);
+        // Beside the first line of the text, in the middle of the padding on its left.
+        let dot = dot.then(|| {
+            ui::selection_dot(theme)
+                .absolute()
+                .left(px((SHEET_PADDING - ui::SELECTION_DOT) / 2.))
+                .top(px(
+                    SHEET_PADDING_TOP + (BODY_LINE_HEIGHT - ui::SELECTION_DOT) / 2.
+                ))
+        });
         let sheet_bounds = message.sheet_bounds.clone();
         let in_thread = self.messages.len() > 1;
         // Hidden while an envelope flies back to it.
@@ -1432,11 +1350,11 @@ impl EmailView {
             .relative()
             .when(landing, |this| this.opacity(0.))
             .w_full()
-            .px(z(SHEET_PADDING))
-            .pt(z(SHEET_PADDING_TOP))
-            .pb(z(SHEET_PADDING))
+            .px(px(SHEET_PADDING))
+            .pt(px(SHEET_PADDING_TOP))
+            .pb(px(SHEET_PADDING))
             .bg(theme.sheet)
-            .shadow(theme::thread_shadow(theme, lift))
+            .shadow(theme::sheet_shadow(theme))
             .when(in_thread, |this| {
                 this.on_mouse_move(cx.listener(move |this, _, _, cx| this.hover(index, cx)))
                     .capture_any_mouse_down(
@@ -1449,7 +1367,7 @@ impl EmailView {
                         sheet_bounds.set(Some(bounds));
                         // In its top margin, for the e2e test to click.
                         if in_thread {
-                            let margin = point(bounds.center().x, bounds.top() + px(14. * scale));
+                            let margin = point(bounds.center().x, bounds.top() + px(14.));
                             log_position(format!("email {id} in its thread"), margin);
                         }
                     },
@@ -1464,13 +1382,14 @@ impl EmailView {
             .children(footer)
             .children(attachments)
             .children(countdown)
-            .children(folding.and_then(|folding| fold::corner(folding, FOLD, scale, theme)))
+            .children(dot)
+            .children(folding.and_then(|folding| fold::corner(folding, FOLD, theme)))
             .into_any_element()
     }
 
     /// A message in the column: the room above it (the first: the subject, the thread's
     /// heading, and the band about a sender who isn't approved; the others: the gap after the
-    /// sheet before), and its sheet, as high as `lift` (and as big), with who wrote it beside it.
+    /// sheet before), and its sheet, with who wrote it beside it.
     fn render_message(
         &self,
         index: usize,
@@ -1487,13 +1406,8 @@ impl EmailView {
         } else {
             None
         };
-        // Smaller, it stays in the middle of the column; lifted, it grows about the middle of its
-        // place, over the gaps around it.
-        let scale = style.scale;
         let who = self.who(index, theme, cx);
-        let sheet = margin::beside(sheet, width * scale, who, layout, MARGIN_TOP * scale, theme)
-            .ml(px(width * (1. - scale) / 2.))
-            .my(px(-style.reach));
+        let sheet = margin::beside(sheet, width, who, layout, MARGIN_TOP, theme);
         let heading = first.then(|| {
             div()
                 .pt(px(TOP))
@@ -1513,7 +1427,7 @@ impl EmailView {
             .flex()
             .justify_center()
             .child(
-                // A column of its own: the sheet's margins, reaching past its place, stay in it.
+                // A column of its own: the sheet's margins stay in it.
                 div()
                     .w(px(width))
                     .flex()
@@ -1578,11 +1492,9 @@ impl EmailView {
     fn render_attachments(
         &self,
         index: usize,
-        scale: f32,
         theme: &Theme,
         cx: &mut Context<Self>,
     ) -> Option<AnyElement> {
-        let z = move |value: f32| px(value * scale);
         let message = &self.messages[index];
         if message.email.attachments.is_empty() {
             return None;
@@ -1602,10 +1514,10 @@ impl EmailView {
                 .relative()
                 .flex()
                 .items_center()
-                .gap(z(12.))
-                .px(z(12.))
-                .py(z(9.))
-                .rounded(z(9.))
+                .gap(px(12.))
+                .px(px(12.))
+                .py(px(9.))
+                .rounded(px(9.))
                 .border_1()
                 .border_color(theme.separator)
                 .bg(theme.sheet)
@@ -1627,7 +1539,7 @@ impl EmailView {
                     .left_0()
                     .size_full(),
                 )
-                .child(icon("icons/file.svg", 20. * scale, theme.icon))
+                .child(icon("icons/file.svg", 20., theme.icon))
                 .child(
                     div()
                         .flex_1()
@@ -1636,14 +1548,14 @@ impl EmailView {
                         .flex_col()
                         .child(
                             div()
-                                .text_size(z(14. * UI_SCALE))
+                                .text_size(ui_px(14.))
                                 .font_weight(gpui::FontWeight::MEDIUM)
                                 .truncate()
                                 .child(attachment.name.clone()),
                         )
                         .child(
                             div()
-                                .text_size(z(12. * UI_SCALE))
+                                .text_size(ui_px(12.))
                                 .text_color(theme.secondary_text)
                                 .child(format!("{} · {state}", format::size(attachment.size))),
                         ),
@@ -1651,7 +1563,7 @@ impl EmailView {
                 .child(
                     div()
                         .flex_none()
-                        .text_size(z(13. * UI_SCALE))
+                        .text_size(ui_px(13.))
                         .text_color(theme.accent)
                         .child(if downloaded {
                             "Open"
@@ -1662,19 +1574,19 @@ impl EmailView {
         });
         Some(
             div()
-                .mt(z(28.))
+                .mt(px(28.))
                 .flex()
                 .flex_col()
-                .gap(z(8.))
+                .gap(px(8.))
                 .child(
                     div()
                         .flex()
                         .items_center()
-                        .gap(z(6.))
-                        .text_size(z(13. * UI_SCALE))
+                        .gap(px(6.))
+                        .text_size(ui_px(13.))
                         .font_weight(gpui::FontWeight::SEMIBOLD)
                         .text_color(theme.secondary_text)
-                        .child(icon("icons/paperclip.svg", 14. * scale, theme.icon))
+                        .child(icon("icons/paperclip.svg", 14., theme.icon))
                         .child(if count == 1 {
                             "1 attachment".to_string()
                         } else {
@@ -1684,7 +1596,7 @@ impl EmailView {
                 .children(rows)
                 .children(message.notice.clone().map(|notice| {
                     div()
-                        .text_size(z(13. * UI_SCALE))
+                        .text_size(ui_px(13.))
                         .text_color(theme.danger)
                         .child(notice)
                 }))
@@ -1699,7 +1611,6 @@ fn render_quote_button(
     index: usize,
     id: i64,
     shown: bool,
-    scale: f32,
     theme: &Theme,
     cx: &mut Context<EmailView>,
 ) -> AnyElement {
@@ -1708,7 +1619,7 @@ fn render_quote_button(
     } else {
         "Reveal quoted text"
     };
-    footer_button(("quote", id as u64), label, "Q", scale, theme)
+    footer_button(("quote", id as u64), label, "Q", theme)
         .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| this.flip_quote(index, cx)))
         // Where it is, for the e2e test to click.
         .child(
@@ -1734,11 +1645,10 @@ fn has_original(message: &Message) -> bool {
 fn render_original_button(
     index: usize,
     id: i64,
-    scale: f32,
     theme: &Theme,
     cx: &mut Context<EmailView>,
 ) -> AnyElement {
-    footer_button(("original", id as u64), "Original", "⇧O", scale, theme)
+    footer_button(("original", id as u64), "Original", "⇧O", theme)
         .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
             if let Some(message) = this.messages.get(index) {
                 original::open(&message.email, cx);
@@ -1752,42 +1662,39 @@ pub fn footer_button(
     id: (&'static str, u64),
     label: &'static str,
     key: &'static str,
-    scale: f32,
     theme: &Theme,
 ) -> gpui::Stateful<gpui::Div> {
-    let z = move |value: f32| px(value * scale);
     div()
         .id(id)
         .relative()
         .flex()
         .items_center()
-        .gap(z(8.))
-        .px(z(10.))
-        .py(z(4.))
-        .rounded(z(6.))
+        .gap(px(8.))
+        .px(px(10.))
+        .py(px(4.))
+        .rounded(px(6.))
         .bg(theme.hover)
-        .text_size(z(13. * UI_SCALE))
+        .text_size(ui_px(13.))
         .text_color(theme.secondary_text)
         .cursor_pointer()
         .hover(|style| style.text_color(theme.text))
         .child(label)
-        .child(ui::scaled_key_hint(key, theme, scale))
+        .child(ui::key_hint(key, theme))
 }
 
-fn render_body(message: &Message, scale: f32) -> AnyElement {
-    let z = move |value: f32| px(value * scale);
+fn render_body(message: &Message) -> AnyElement {
     let id = message.email.id;
     let body = message.texts.body.clone();
     div()
         .relative()
-        .text_size(z(BODY_SIZE))
-        .line_height(z(BODY_LINE_HEIGHT))
+        .text_size(px(BODY_SIZE))
+        .line_height(px(BODY_LINE_HEIGHT))
         .child(message.texts.body.clone())
         // Where its first word is, for the e2e test to double-click, and its first link.
         .child(
             canvas(
                 move |bounds, _, cx| {
-                    let first_word = bounds.origin + point(z(6.), z(BODY_LINE_HEIGHT / 2.));
+                    let first_word = bounds.origin + point(px(6.), px(BODY_LINE_HEIGHT / 2.));
                     log_position(format!("text of email {id}"), first_word);
                     if let Some(link) = body.read(cx).first_link_position() {
                         log_position(format!("link of email {id}"), link);
@@ -1873,22 +1780,10 @@ impl Render for EmailView {
                 .max(px(0.))
                 .as_f32();
         }
-        // In a thread, the current message is lifted, while a reply's written too: it stays the
-        // one answered. (On its own it's as big, but kept lifted, so a reply opening under it
-        // doesn't shrink it to lift it again.)
-        let now = Instant::now();
-        let lifted = Some(self.id());
-        if self.lifts.update(lifted, now, cx.reduce_motion()) {
-            window.request_animation_frame();
-        }
-        let lifts: Vec<f32> = (0..self.messages.len())
-            .map(|index| self.lift_at(index, now))
-            .collect();
         if self.reply_focused {
             self.glide = None;
         }
-        let (sizes, growth) = self.size_sheets(&lifts);
-        if self.settle(growth) || self.keep_in_place(growth, now) {
+        if self.settle() || self.keep_gliding(Instant::now()) {
             window.request_animation_frame();
         }
         if self.follow_sent() {
@@ -1906,16 +1801,15 @@ impl Render for EmailView {
                 (!email.is_outgoing()).then(|| fold::folding(email.id, !email.seen, window, cx))
             })
             .collect();
-        let messages: Vec<AnyElement> = lifts
-            .iter()
-            .zip(sizes)
-            .zip(foldings)
+        // In a thread, the current message has the dot, while a reply's written too: it stays the
+        // one answered.
+        let in_thread = self.messages.len() > 1;
+        let messages: Vec<AnyElement> = foldings
+            .into_iter()
             .enumerate()
-            .map(|(index, ((&lift, sizing), folding))| {
+            .map(|(index, folding)| {
                 let style = SheetStyle {
-                    scale: sizing.scale,
-                    reach: sizing.reach,
-                    lift,
+                    dot: in_thread && index == self.current,
                     layout,
                     watch,
                     folding,
@@ -1976,27 +1870,15 @@ impl Render for EmailView {
     }
 }
 
-/// How a message's sheet is drawn: `scale` times as big as a message on its own, reaching
-/// `reach` past its place (`Sizing`), as high as `lift`, in a column as `layout` has it; `watch`,
-/// whether its bottom being on the page counts; and how far its corner is folded down (`None`:
-/// sent, it has none).
+/// How a message's sheet is drawn: with the gold dot (`dot`: the current one in a thread), in a
+/// column as `layout` has it; `watch`, whether its bottom being on the page counts; and how far
+/// its corner is folded down (`None`: sent, it has none).
 #[derive(Clone, Copy)]
 struct SheetStyle {
-    scale: f32,
-    reach: f32,
-    lift: f32,
+    dot: bool,
     layout: Layout,
     watch: bool,
     folding: Option<Folding>,
-}
-
-/// How much taller the messages' places in the column get in a frame than they were drawn last:
-/// those above the current message (or the reply with the keyboard), its own, and all of them.
-#[derive(Clone, Copy, Debug, Default)]
-struct Growth {
-    above: Pixels,
-    own: Pixels,
-    all: Pixels,
 }
 
 /// How much of the room a message leaves on the page goes above it: a little less than half, so
@@ -2027,44 +1909,6 @@ enum Destination {
     End,
     /// The column's offset (⌃D and ⌃U, half a page down or up).
     Offset(Pixels),
-}
-
-/// How a message's sheet is drawn: `scale` times as big as a message on its own, and reaching
-/// `reach` past its place in the column, above and below (into the gaps around it).
-///
-/// In a thread, as in a list, a message's place keeps its height whichever message is the current
-/// one: as tall as its sheet lying with the others, `SMALLER` times as big. Lifted, the sheet grows
-/// over the gaps around it, about its middle, and nothing else moves. A sheet so tall that it'd
-/// then reach more than `REACH` past its place is smaller by less, as much as gets it there.
-#[derive(Clone, Copy, Debug, PartialEq)]
-struct Sizing {
-    scale: f32,
-    reach: f32,
-}
-
-impl Sizing {
-    /// A message on its own: as big as it gets, in its place.
-    const ON_ITS_OWN: Sizing = Sizing {
-        scale: 1.,
-        reach: 0.,
-    };
-
-    /// A message in a thread, lifted as high as `lift` (0 to 1): the current one as big as a
-    /// message on its own, the others smaller. `full_height` is how tall its sheet is as big as
-    /// that, once it's been drawn (before, it's as a short one's, in its place).
-    fn in_thread(lift: f32, full_height: Option<f32>) -> Sizing {
-        let full_height = full_height.filter(|&height| height > 0.);
-        let smaller = full_height.map_or(SMALLER, |height| SMALLER.max(1. - 2. * REACH / height));
-        let scale = smaller + (1. - smaller) * lift;
-        let reach = full_height.map_or(0., |height| height * (scale - smaller) / 2.);
-        Sizing { scale, reach }
-    }
-
-    /// How tall its place in the column is, for a sheet `full_height` tall as big as a message on
-    /// its own.
-    fn place(self, full_height: f32) -> f32 {
-        full_height * self.scale - 2. * self.reach
-    }
 }
 
 /// A ring `size` across, filled clockwise from the top as far as `progress` (0 to 1), over a
@@ -2143,37 +1987,6 @@ mod tests {
             offset_to_show(page_top, room, top, fits),
             page_top - top - px(GAP)
         );
-    }
-
-    #[test]
-    fn a_sheet_in_a_thread_grows_over_the_gaps_and_its_place_keeps_its_height() {
-        // Lying with the others, `SMALLER`; lifted, as big as a message on its own.
-        let short = 500.;
-        let lying = Sizing::in_thread(0., Some(short));
-        let lifted = Sizing::in_thread(1., Some(short));
-        assert_eq!((lying.scale, lying.reach), (SMALLER, 0.));
-        assert_eq!(lifted.scale, 1.);
-        // It grows about its middle, as much above as below: its place is as tall either way,
-        // and on its way up too, so nothing around it moves.
-        let place = lying.place(short);
-        for lift in [0.25, 0.5, 1.] {
-            let sizing = Sizing::in_thread(lift, Some(short));
-            assert!((sizing.place(short) - place).abs() < 1e-3, "{lift}");
-        }
-        assert!((lifted.reach - short * (1. - SMALLER) / 2.).abs() < 1e-3);
-        assert!(lifted.reach < REACH);
-        // A very tall one is smaller by less: lifted, it reaches no further than `REACH` past
-        // its place, into the gaps around it, and its place still keeps its height.
-        let tall = 4000.;
-        let lying = Sizing::in_thread(0., Some(tall));
-        let lifted = Sizing::in_thread(1., Some(tall));
-        assert!(lying.scale > SMALLER && lying.scale < 1.);
-        assert!((lifted.reach - REACH).abs() < 1e-3);
-        assert!((lifted.place(tall) - lying.place(tall)).abs() < 1e-2);
-        // Not drawn yet, it can't reach past its place: it's measured first (`settling`).
-        assert_eq!(Sizing::in_thread(1., None).reach, 0.);
-        // On its own, as big as it gets, in its place.
-        assert_eq!(Sizing::ON_ITS_OWN.place(short), short);
     }
 
     #[test]

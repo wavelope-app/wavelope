@@ -99,6 +99,9 @@ pub struct Theme {
     pub hover: Hsla,
     /// The selected row in a list.
     pub selected_row: Hsla,
+    /// The dot beside the first line of the selected message's sheet in a list, and of the
+    /// current one's in a thread: gold.
+    pub selection_dot: Hsla,
     pub accent: Hsla,
     /// Text on an accent background.
     pub accent_text: Hsla,
@@ -172,6 +175,7 @@ impl Theme {
             border: oklch(0.880, 0.010, 240.).into(),
             hover: oklch(0.950, 0.010, 240.).into(),
             selected_row: oklch(0.935, 0.030, 240.).into(),
+            selection_dot: oklch(0.760, 0.150, 82.).into(),
             accent: oklch(0.580, 0.160, 250.).into(),
             accent_text: oklch(1., 0., 0.).into(),
             selection: oklch(0.580, 0.160, 250.).hsla().alpha(0.2),
@@ -225,6 +229,7 @@ impl Theme {
             border: oklch(0.355, 0.007, 70.).into(),
             hover: oklch(0.265, 0.006, 70.).into(),
             selected_row: oklch(0.310, 0.025, 245.).into(),
+            selection_dot: oklch(0.820, 0.140, 86.).into(),
             accent: oklch(0.720, 0.130, 240.).into(),
             accent_text: oklch(0.210, 0.030, 250.).into(),
             selection: oklch(0.720, 0.130, 240.).hsla().alpha(0.25),
@@ -362,78 +367,23 @@ pub fn sheet_shadow(theme: &Theme) -> Vec<BoxShadow> {
 }
 
 /// A shadow's layers: how dark (of `Theme::sheet_shadow`), how far down, blur and spread.
-type ShadowLayers = [(f32, f32, f32, f32); 4];
+type ShadowLayer = (f32, f32, f32, f32);
 
-const SHEET_SHADOW: ShadowLayers = [
+const SHEET_SHADOW: [ShadowLayer; 4] = [
     (0.55, 0., 0., 0.5),
     (0.6, 1., 3., 0.),
     (0.5, 8., 24., -4.),
     (0.35, 24., 48., -12.),
 ];
-/// A message's sheet in a list, lying with the others: the hairline and a close shadow.
-const CARD_SHADOW: ShadowLayers = [
-    (0.55, 0., 0., 0.5),
-    (0.6, 1., 3., 0.),
-    (0.4, 3., 8., -2.),
-    (0., 24., 48., -12.),
-];
-/// The selected one, lifted: higher than a message open lies.
-const LIFTED_CARD_SHADOW: ShadowLayers = [
-    (0.55, 0., 0., 0.5),
-    (0.6, 1., 3., 0.),
-    (0.8, 10., 28., -4.),
-    (0.55, 26., 56., -12.),
-];
+/// A message's sheet in a list: the hairline and a close shadow, lower than a message open lies.
+const CARD_SHADOW: [ShadowLayer; 3] = [(0.55, 0., 0., 0.5), (0.6, 1., 3., 0.), (0.4, 3., 8., -2.)];
 
-/// A list's sheet's shadow has two parts: the near layers (the hairline and a close shadow), the
-/// same lying or lifted, and the far ones, which lifting it changes.
-const NEAR: usize = 2;
-
-/// A message's sheet in a list, lying with the others (`lift` 0), lifted (1, the selected one) or
-/// on its way between: the shadow drawn with it, under the sheet after it. Its far layers fade as
-/// it rises, for the ones it casts on the sheets around it (`cast_card_shadow`).
-pub fn card_shadow(theme: &Theme, lift: f32) -> Vec<BoxShadow> {
-    let mut layers = CARD_SHADOW;
-    for layer in &mut layers[NEAR..] {
-        layer.0 *= 1. - lift;
-    }
-    shadow(theme, &layers)
+/// A message's sheet in a list: lying close to the page, all of them alike.
+pub fn card_shadow(theme: &Theme) -> Vec<BoxShadow> {
+    shadow(theme, &CARD_SHADOW)
 }
 
-/// The shadow a raised sheet in a list casts on the sheets around it (`ui::cast_shadow`): its far
-/// layers, from none lying with the others (`lift` 0) to a lifted sheet's (1). With what
-/// `card_shadow` draws with it, it's the lifted sheet's shadow at the top, and the others' when
-/// it's down.
-pub fn cast_card_shadow(theme: &Theme, lift: f32) -> Vec<BoxShadow> {
-    let mut layers = between(CARD_SHADOW, LIFTED_CARD_SHADOW, lift);
-    for (layer, lifted) in layers.iter_mut().zip(LIFTED_CARD_SHADOW).skip(NEAR) {
-        layer.0 = lifted.0 * lift;
-    }
-    shadow(theme, &layers[NEAR..])
-}
-
-/// A message's sheet in a thread: the current one (`lift` 1) lies as a message on its own does,
-/// the others (0) as low as a list's.
-pub fn thread_shadow(theme: &Theme, lift: f32) -> Vec<BoxShadow> {
-    shadow(theme, &between(CARD_SHADOW, SHEET_SHADOW, lift))
-}
-
-/// Layers `t` of the way from `from` to `to`.
-fn between(from: ShadowLayers, to: ShadowLayers, t: f32) -> ShadowLayers {
-    let lerp = |a: f32, b: f32| a + (b - a) * t;
-    let mut layers = from;
-    for (layer, to) in layers.iter_mut().zip(to) {
-        *layer = (
-            lerp(layer.0, to.0),
-            lerp(layer.1, to.1),
-            lerp(layer.2, to.2),
-            lerp(layer.3, to.3),
-        );
-    }
-    layers
-}
-
-fn shadow(theme: &Theme, layers: &[(f32, f32, f32, f32)]) -> Vec<BoxShadow> {
+fn shadow(theme: &Theme, layers: &[ShadowLayer]) -> Vec<BoxShadow> {
     layers
         .iter()
         .map(|&(alpha, y, blur, spread)| BoxShadow {
@@ -514,32 +464,5 @@ impl AssetSource for Assets {
 
     fn list(&self, _path: &str) -> gpui::Result<Vec<SharedString>> {
         Ok(Vec::new())
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn a_cards_shadow_and_the_one_it_casts_make_the_lifted_one() {
-        let theme = Theme::light(ThemeMode::Light);
-        // The near layers are the same lying or lifted: only the far ones are cast.
-        assert_eq!(CARD_SHADOW[..NEAR], LIFTED_CARD_SHADOW[..NEAR]);
-        // Lying with the others, it casts nothing, and its shadow is what it always was.
-        assert_eq!(card_shadow(&theme, 0.), shadow(&theme, &CARD_SHADOW));
-        assert!(
-            cast_card_shadow(&theme, 0.)
-                .iter()
-                .all(|layer| layer.color.a == 0.)
-        );
-        // Lifted, the two together are the lifted shadow.
-        let lifted = [card_shadow(&theme, 1.), cast_card_shadow(&theme, 1.)];
-        assert_eq!(
-            lifted[0][..NEAR],
-            shadow(&theme, &LIFTED_CARD_SHADOW)[..NEAR]
-        );
-        assert!(lifted[0][NEAR..].iter().all(|layer| layer.color.a == 0.));
-        assert_eq!(lifted[1], shadow(&theme, &LIFTED_CARD_SHADOW)[NEAR..]);
     }
 }

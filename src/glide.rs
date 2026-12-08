@@ -1,8 +1,8 @@
 //! A column scrolling smoothly to where it's going: a thread's to its current message, as j, k,
 //! g and G pick another. What's left of the way shrinks, easing out, over a time that grows with
-//! the distance (`duration_for`). Where it's going may move meanwhile (the sheets above it grow
-//! and shrink as one lifts and the other settles), and the glide follows it: it's the distance
-//! still to go that eases out, not a fixed end. With Reduce Motion the view jumps instead.
+//! the distance (`duration_for`). Where it's going may move meanwhile (what's above it laid out
+//! anew), and the glide follows it: it's the distance still to go that eases out, not a fixed
+//! end. With Reduce Motion the view jumps instead.
 
 use std::time::{Duration, Instant};
 

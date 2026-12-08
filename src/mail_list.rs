@@ -2,10 +2,9 @@
 //! mouse moving over a message; Return opens it;
 //! h/l jump to the previous or next section (the inbox's, or the archive's dates), g/G to the
 //! first and the last message. Each message is on a sheet of paper, as it is open, with square
-//! corners. The one selected is lifted: a little bigger in place, with a bigger shadow, over
-//! the sheets around it, which stay where they are; it rises and the one before settles back
-//! as the selection moves. An unread message's sheet has its corner folded down (`fold.rs`). A
-//! message in a thread shows how many it has on a little stack of two cards.
+//! corners, all of them alike: the one selected has a gold dot beside its first line, in the
+//! sheet's padding (`ui::selection_dot`). An unread message's sheet has its corner folded down
+//! (`fold.rs`). A message in a thread shows how many it has on a little stack of two cards.
 //!
 //! The inbox is the home page: everything in it, read or not, under two headings. "New": what's
 //! unread from approved senders first, then everything from senders not approved yet (each marked
@@ -19,8 +18,6 @@
 //! The column is as wide as a message's sheet (`layout::Layout`), with room on its right for
 //! the buttons, as beside a message.
 
-use std::time::Instant;
-
 use chrono::{DateTime, Local};
 use gpui::{
     AnyElement, App, Bounds, ClickEvent, Context, EventEmitter, FocusHandle, Focusable, KeyBinding,
@@ -33,7 +30,6 @@ use crate::debug_log as log;
 use crate::fold;
 use crate::format;
 use crate::layout::{self, Layout};
-use crate::lift::Lifts;
 use crate::store::{EmailSummary, Mailbox, Store};
 use crate::theme::{self, Theme, UI_SCALE, theme, ui_px};
 use crate::ui::{self, icon};
@@ -86,8 +82,6 @@ const LINE_GAP: f32 = 2.;
 const SHEET_PADDING_X: f32 = 28.;
 const SHEET_PADDING_Y: f32 = 16.;
 const SHEET_GAP: f32 = 8.;
-/// The selected message's sheet, lifted: this much bigger, all of it, about its middle.
-const LIFTED_SCALE: f32 = 1.03;
 /// The inbox is listed whole (it's divided into sections); more than anyone keeps there.
 const INBOX_LIMIT: usize = 2000;
 /// The inbox's first section: what's new (what powering through goes through).
@@ -145,9 +139,6 @@ pub struct MailList {
     pub landing: crate::flight::Landing,
     /// The message under the mouse (which selected it as it moved over it).
     hovered: Option<i64>,
-    /// The selected message's sheet is lifted, while the list has the keyboard; otherwise the
-    /// one under the mouse.
-    lifts: Lifts,
 }
 
 impl EventEmitter<MailListEvent> for MailList {}
@@ -167,7 +158,6 @@ impl MailList {
             focus_handle: cx.focus_handle(),
             landing: Default::default(),
             hovered: None,
-            lifts: Lifts::default(),
         };
         this.reload(cx);
         this
@@ -302,14 +292,12 @@ impl MailList {
         }
     }
 
-    /// Where the message's sheet is on screen, in the window, as big as it's drawn (lifted, if
-    /// it's selected): where an animation of it starts.
+    /// Where the message's sheet is on screen, in the window: where an animation of it starts.
     pub fn row_bounds(&self, id: i64) -> Option<Bounds<Pixels>> {
         let index = self.emails.iter().position(|email| email.id == id)?;
         let row = self.list_state.bounds_for_item(self.row_of(index)?)?;
         // The sheet is the column in the middle, at the top of its row (see `render_email`).
-        let scale = lift_scale(self.lift_of(id, Instant::now()));
-        let (width, height) = (px(self.column_width * scale), px(SHEET_HEIGHT * scale));
+        let (width, height) = (px(self.column_width), px(SHEET_HEIGHT));
         let middle = point(row.center().x, row.origin.y + px(SHEET_HEIGHT / 2.));
         let sheet = Bounds::new(
             point(middle.x - width / 2., middle.y - height / 2.),
@@ -319,26 +307,13 @@ impl MailList {
         (visible.size.height > px(0.)).then_some(visible)
     }
 
-    /// How high a message's sheet is lifted now: 0 lying with the others, 1 selected.
-    fn lift_of(&self, id: i64, now: Instant) -> f32 {
-        self.lifts.of(id, now)
-    }
-
-    /// Lifts the selected message's sheet (or without the keyboard, the one under the mouse),
-    /// and lets the one lifted before settle back, when the selection moves, or the list gets or
-    /// loses the keyboard. With Reduce Motion, at once.
-    fn update_lift(&mut self, window: &mut Window, cx: &App) {
-        let lifted = if self.focus_handle.is_focused(window) {
+    /// The message with the gold dot: the selected one while the list has the keyboard;
+    /// otherwise the one under the mouse.
+    fn dotted(&self, window: &Window) -> Option<i64> {
+        if self.focus_handle.is_focused(window) {
             self.selected()
         } else {
             self.hovered
-                .filter(|id| self.emails.iter().any(|email| email.id == *id))
-        };
-        if self
-            .lifts
-            .update(lifted, Instant::now(), cx.reduce_motion())
-        {
-            window.request_animation_frame();
         }
     }
 
@@ -369,8 +344,8 @@ impl MailList {
         cx.notify();
     }
 
-    /// The mouse moved over a message's sheet: it's selected, and lifts, as with j and k (but
-    /// the list stays where it is).
+    /// The mouse moved over a message's sheet: it's selected, as with j and k (but the list stays
+    /// where it is).
     fn hover(&mut self, id: i64, cx: &mut Context<Self>) {
         if self.hovered == Some(id) && self.selected == Some(id) {
             return;
@@ -544,8 +519,8 @@ impl MailList {
             .into_any_element()
     }
 
-    /// A message's sheet, at the top of its row, which is as tall as the sheet lying flat:
-    /// lifted, it grows about its middle over what's around it, and nothing else moves.
+    /// A message's sheet, at the top of its row; selected, with the gold dot beside its first
+    /// line.
     fn render_email(
         &self,
         index: usize,
@@ -557,10 +532,7 @@ impl MailList {
         // Read, its corner unfolds; unread again, it folds back down.
         let folding = fold::folding(id, !email.seen && !email.is_outgoing(), window, cx);
         let theme = theme(cx);
-        let lift = self.lift_of(id, Instant::now());
-        // Everything on the sheet grows with it, in proportion.
-        let scale = lift_scale(lift);
-        let z = |value: f32| px(value * scale);
+        let dotted = self.dotted(window) == Some(id);
         let outgoing = email.is_outgoing();
         let subject = if email.subject.trim().is_empty() {
             "(no subject)".to_string()
@@ -583,48 +555,46 @@ impl MailList {
         let (width, height) = (self.column_width, SHEET_HEIGHT);
 
         let subject_line = div()
-            .h(z(SUBJECT_LINE_HEIGHT))
+            .h(px(SUBJECT_LINE_HEIGHT))
             .flex()
             .items_center()
-            .gap(z(8.))
+            .gap(px(8.))
             .min_w_0()
             .child(
                 div()
                     .flex_shrink(1.)
                     .min_w_0()
                     .truncate()
-                    .text_size(z(SUBJECT_SIZE))
-                    .line_height(z(SUBJECT_LINE_HEIGHT))
+                    .text_size(px(SUBJECT_SIZE))
+                    .line_height(px(SUBJECT_LINE_HEIGHT))
                     .text_color(subject_color)
                     .font_weight(gpui::FontWeight::SEMIBOLD)
                     .child(subject),
             )
             .child(
-                render_who(email, theme, scale)
-                    .text_size(z(15. * UI_SCALE))
-                    .line_height(z(SUBJECT_LINE_HEIGHT))
+                render_who(email, theme)
+                    .text_size(ui_px(15.))
+                    .line_height(px(SUBJECT_LINE_HEIGHT))
                     .text_color(preview_color),
             )
             .child(div().flex_1())
             .when(new_sender, |this| {
-                this.child(ui::scaled_badge(
+                this.child(ui::badge(
                     "New sender",
                     theme.new_sender,
                     theme.new_sender_background,
-                    scale,
                 ))
             })
             .when(searching, |this| {
-                this.child(ui::scaled_badge(
+                this.child(ui::badge(
                     email.mailbox.name(),
                     theme.secondary_text,
                     theme.hover,
-                    scale,
                 ))
             })
             // In a thread: how many messages it has.
             .when(email.thread_size > 1, |this| {
-                this.child(thread_stack(email.thread_size, preview_color, scale, cx))
+                this.child(thread_stack(email.thread_size, preview_color, cx))
             })
             .when(email.attachments > 0, |this| {
                 this.child(
@@ -632,10 +602,10 @@ impl MailList {
                         .flex_none()
                         .flex()
                         .items_center()
-                        .gap(z(2.))
-                        .text_size(z(12. * UI_SCALE))
+                        .gap(px(2.))
+                        .text_size(ui_px(12.))
                         .text_color(preview_color)
-                        .child(icon("icons/paperclip.svg", 13. * scale, theme.icon))
+                        .child(icon("icons/paperclip.svg", 13., theme.icon))
                         .when(email.attachments > 1, |this| {
                             this.child(email.attachments.to_string())
                         }),
@@ -643,27 +613,34 @@ impl MailList {
             });
         // Every sheet has room for the start of the text, so they're all the same size.
         let preview_line = div()
-            .h(z(PREVIEW_LINE_HEIGHT))
-            .text_size(z(PREVIEW_SIZE))
-            .line_height(z(PREVIEW_LINE_HEIGHT))
+            .h(px(PREVIEW_LINE_HEIGHT))
+            .text_size(px(PREVIEW_SIZE))
+            .line_height(px(PREVIEW_LINE_HEIGHT))
             .text_color(preview_color)
             .truncate()
             .child(preview);
 
+        // Beside the subject's line, in the middle of the padding on its left.
+        let dot = dotted.then(|| {
+            ui::selection_dot(theme)
+                .absolute()
+                .left(px((SHEET_PADDING_X - ui::SELECTION_DOT) / 2.))
+                .top(px(
+                    SHEET_PADDING_Y + (SUBJECT_LINE_HEIGHT - ui::SELECTION_DOT) / 2.
+                ))
+        });
         let sheet = div()
             .id(("email", id as u64))
-            .absolute()
-            .left(px(-width * (scale - 1.) / 2.))
-            .top(px(-height * (scale - 1.) / 2.))
-            .w(px(width * scale))
-            .h(px(height * scale))
-            .px(z(SHEET_PADDING_X))
-            .py(z(SHEET_PADDING_Y))
+            .relative()
+            .w(px(width))
+            .h(px(height))
+            .px(px(SHEET_PADDING_X))
+            .py(px(SHEET_PADDING_Y))
             .flex()
             .flex_col()
-            .gap(z(LINE_GAP))
+            .gap(px(LINE_GAP))
             .bg(theme.sheet)
-            .shadow(theme::card_shadow(theme, lift))
+            .shadow(theme::card_shadow(theme))
             .when(landing, |this| this.opacity(0.))
             .cursor_pointer()
             .on_mouse_move(cx.listener(move |this, _, _, cx| this.hover(id, cx)))
@@ -683,47 +660,29 @@ impl MailList {
             }))
             .child(subject_line)
             .child(preview_line)
-            .children(fold::corner(folding, FOLD, scale, theme));
-        // Raised, it casts its shadow over the sheets around it, the one after it too, which is
-        // drawn over its own.
-        let cast_shadow = (lift > 0. && !landing).then(|| {
-            ui::on_top(
-                ui::cast_shadow(theme::cast_card_shadow(theme, lift))
-                    .absolute()
-                    .left(px(-width * (scale - 1.) / 2.))
-                    .top(px(-height * (scale - 1.) / 2.))
-                    .w(px(width * scale))
-                    .h(px(height * scale)),
-            )
-        });
-        div()
-            .relative()
-            .h(px(height))
-            .mb(px(SHEET_GAP))
-            .child(sheet)
-            .children(cast_shadow)
-            .into_any_element()
+            .children(dot)
+            .children(fold::corner(folding, FOLD, theme));
+        div().mb(px(SHEET_GAP)).child(sheet).into_any_element()
     }
 }
 
 /// Who a message in a list is from, beside its subject: the sender's address; or, sent, whom
 /// it's to: `To Jana · jana@example.sk and 2 more` (the dot faint, the address in the monospaced
-/// font). At most `WHO_WIDTH` wide (`scale` times), the address cut short with an ellipsis
-/// first (a name, only past `WHO_NAME_WIDTH`).
-fn render_who(email: &EmailSummary, theme: &Theme, scale: f32) -> gpui::Div {
-    let z = |value: f32| px(value * scale);
+/// font). At most `WHO_WIDTH` wide, the address cut short with an ellipsis first (a name, only
+/// past `WHO_NAME_WIDTH`).
+fn render_who(email: &EmailSummary, theme: &Theme) -> gpui::Div {
     let part = |text: String| div().flex_shrink(1.).min_w_0().truncate().child(text);
     let fixed = |text: String| div().flex_none().child(text);
-    let name = |text: String| fixed(text).max_w(z(WHO_NAME_WIDTH)).truncate();
+    let name = |text: String| fixed(text).max_w(px(WHO_NAME_WIDTH)).truncate();
     let address = |text: String| part(text).font_family(theme::MONO);
     let who = div()
         .flex_shrink_0()
-        .max_w(z(WHO_WIDTH))
+        .max_w(px(WHO_WIDTH))
         .min_w_0()
         .overflow_hidden()
         .flex()
         .items_center()
-        .gap(z(5.));
+        .gap(px(5.));
     if !email.is_outgoing() {
         return who.child(address(email.from.email.clone()));
     }
@@ -748,13 +707,8 @@ fn render_who(email: &EmailSummary, theme: &Theme, scale: f32) -> gpui::Div {
 const WHO_WIDTH: f32 = 380.;
 const WHO_NAME_WIDTH: f32 = 170.;
 
-/// How much bigger a sheet is, lifted as high as `lift` (0 to 1).
-fn lift_scale(lift: f32) -> f32 {
-    1. + (LIFTED_SCALE - 1.) * lift
-}
-
 /// An unread message's sheet has its top right corner folded down over it, this far along each
-/// edge (`scale` times, lifted), showing the paper's blue lining (`fold.rs`).
+/// edge, showing the paper's blue lining (`fold.rs`).
 const FOLD: f32 = 20.;
 
 /// A message's sheet lying flat: the subject's line and the preview's, and the room around them.
@@ -762,35 +716,33 @@ const SHEET_HEIGHT: f32 =
     2. * SHEET_PADDING_Y + SUBJECT_LINE_HEIGHT + LINE_GAP + PREVIEW_LINE_HEIGHT;
 
 /// How many messages a thread has, on a little stack of two cards: the count on the front one,
-/// another peeking out from behind it, up and to the right ("there's more"). `scale` times as
-/// big, on a lifted sheet.
-fn thread_stack(count: usize, color: gpui::Hsla, scale: f32, cx: &App) -> AnyElement {
+/// another peeking out from behind it, up and to the right ("there's more").
+fn thread_stack(count: usize, color: gpui::Hsla, cx: &App) -> AnyElement {
     let theme = theme(cx);
-    let z = |value: f32| px(value * scale);
     let offset = 3.;
     let card = || {
         div()
-            .min_w(z(20. * UI_SCALE))
-            .h(z(17. * UI_SCALE))
-            .px(z(5.))
-            .rounded(z(5.))
+            .min_w(ui_px(20.))
+            .h(ui_px(17.))
+            .px(px(5.))
+            .rounded(px(5.))
             .border_1()
             .border_color(color.opacity(0.55))
     };
     div()
         .flex_none()
         .relative()
-        .mt(z(-offset))
-        .pt(z(offset))
-        .pr(z(offset))
+        .mt(px(-offset))
+        .pt(px(offset))
+        .pr(px(offset))
         .child(
             // The one behind, as wide as the front one.
             card()
                 .absolute()
                 .top_0()
                 .right_0()
-                .bottom(z(offset))
-                .left(z(offset)),
+                .bottom(px(offset))
+                .left(px(offset)),
         )
         .child(
             card()
@@ -799,8 +751,8 @@ fn thread_stack(count: usize, color: gpui::Hsla, scale: f32, cx: &App) -> AnyEle
                 .flex()
                 .items_center()
                 .justify_center()
-                .text_size(z(11. * UI_SCALE))
-                .line_height(z(15. * UI_SCALE))
+                .text_size(ui_px(11.))
+                .line_height(ui_px(15.))
                 .font_weight(gpui::FontWeight::SEMIBOLD)
                 .text_color(color)
                 .child(count.to_string()),
@@ -1060,7 +1012,6 @@ impl Render for MailList {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let layout = Layout::for_window(window);
         self.column_width = layout.sheet_width;
-        self.update_lift(window, cx);
         div()
             .key_context("MailList")
             .track_focus(&self.focus_handle)
@@ -1211,13 +1162,6 @@ mod tests {
                     .iter()
                     .all(|email| email.mailbox == Mailbox::News)
         );
-    }
-
-    #[test]
-    fn a_lifted_sheet_is_bigger() {
-        // Lifted, it's bigger; lying flat, as wide as the column (`lift.rs` tests the rising).
-        assert_eq!(lift_scale(0.), 1.);
-        assert_eq!(lift_scale(1.), LIFTED_SCALE);
     }
 
     #[test]

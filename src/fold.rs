@@ -25,8 +25,7 @@ use crate::theme::Theme;
 /// How long the corner takes to turn over all the way (less from part of the way).
 pub const DURATION: Duration = Duration::from_millis(520);
 /// The shadow the turned-down corner casts on the sheet, down and to the left: two layers of
-/// `Theme::fold_shadow`, how far (`scale` times) and how dark. Standing up, it's cast further,
-/// and fainter.
+/// `Theme::fold_shadow`, how far and how dark. Standing up, it's cast further, and fainter.
 const SHADOW: [(f32, f32, f32); 2] = [(-0.5, 1., 0.6), (-1., 2., 0.3)];
 /// How much further the shadow is cast with the corner standing up.
 const SHADOW_REACH: f32 = 2.;
@@ -150,11 +149,11 @@ pub fn folding(id: i64, folded: bool, window: &mut Window, cx: &mut App) -> Fold
     folding
 }
 
-/// The corner, over the sheet's top right corner, `size` along each edge (scaled with the
-/// sheet: `scale`): the corner cut away (painted in the page's color), its shadow, and the
-/// corner turned over, its lining from light at the fold to deep at the tip, or its front as it
-/// comes over. `None` when it lies flat. The sheet is positioned relatively.
-pub fn corner(folding: Folding, size: f32, scale: f32, theme: &Theme) -> Option<impl IntoElement> {
+/// The corner, over the sheet's top right corner, `size` along each edge: the corner cut away
+/// (painted in the page's color), its shadow, and the corner turned over, its lining from light
+/// at the fold to deep at the tip, or its front as it comes over. `None` when it lies flat. The
+/// sheet is positioned relatively.
+pub fn corner(folding: Folding, size: f32, theme: &Theme) -> Option<impl IntoElement> {
     if folding.is_flat() {
         return None;
     }
@@ -175,7 +174,7 @@ pub fn corner(folding: Folding, size: f32, scale: f32, theme: &Theme) -> Option<
                 // Down on the sheet, it casts a shadow there; past standing up, it's over the
                 // page.
                 if lying > 0. {
-                    let reach = scale * (1. + SHADOW_REACH * standing);
+                    let reach = 1. + SHADOW_REACH * standing;
                     for (x, y, alpha) in SHADOW {
                         let offset = point(px(x * reach), px(y * reach));
                         paint_flap(&fold, offset, shadow.opacity(alpha * lying), window);
@@ -195,7 +194,7 @@ pub fn corner(folding: Folding, size: f32, scale: f32, theme: &Theme) -> Option<
         .absolute()
         .top_0()
         .right_0()
-        .size(px(size * scale)),
+        .size(px(size)),
     )
 }
 

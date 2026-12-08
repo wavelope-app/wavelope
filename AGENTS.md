@@ -196,8 +196,7 @@ phases.
 - Sizes: a message's text (and one being written) is `email_view::BODY_SIZE`/`BODY_LINE_HEIGHT`
   (20/31). Everything else is in the interface's scale, `theme::UI_SCALE` (105%): a text size, a
   line height or the height of what holds a line goes through `theme::ui_px(n)` (a constant: `n *
-  UI_SCALE`; on a sheet drawn bigger or smaller, `z(n * UI_SCALE)`), and a window's rem too
-  (`theme::scale_window`, as it opens). The room around them (padding, gaps) stays in plain `px`.
+  UI_SCALE`), and a window's rem too (`theme::scale_window`, as it opens). The room around them (padding, gaps) stays in plain `px`.
 - E-mail addresses are in `theme::MONO` (`.AppleSystemUIFontMonospaced`, the system's SF Mono,
   there on every Mac), wherever they show: `TextField::addresses` (in text) or `address_list`
   (a field where they're typed), `ui::text_with_addresses` in a label, `font_family(theme::MONO)`

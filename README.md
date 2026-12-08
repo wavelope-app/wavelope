@@ -38,13 +38,11 @@ What it's for:
   with the others, oldest first, every one in full on a sheet of its own, one under the other, close
   together. The thread's subject (its first message's) is a heading in the middle of the page above
   them all (a long one on more lines, no wider than a sheet), and the sheets don't repeat it. A
-  message on its own looks the same: its subject above its sheet. The current one (what the keys do
-  is done to it) is as big as a message on its own, lifted, as a list's selected one; the others are
-  a touch smaller. As in a list, a message keeps its place on the page whichever is the current one:
-  lifted, its sheet grows about its middle over the gaps around it, and nothing else moves. `j` and
-  `k` go from message to message, the next one growing as the one before shrinks back while the page
-  glides up or down until it's a little above the middle of the page (or at its top, if it's taller
-  than the page), `g` and `G` to the first and the last; the mouse moving over a sheet picks it, as
+  message on its own looks the same: its subject above its sheet. Every sheet is as big as a message
+  on its own; the current one (what the keys do is done to it) has a gold dot beside its first line,
+  in the sheet's padding, as a list's selected one has. `j` and `k` go from message to message, the
+  dot going with them while the page glides up or down until it's a little above the middle of the
+  page (or at its top, if it's taller than the page), `g` and `G` to the first and the last; the mouse moving over a sheet picks it, as
   in a list (a click too). A message opened further down a thread is a little above the middle of
   the page too. A list shows how many messages a thread has, on a little stack. `a` archives the
   whole thread, whichever of its messages is selected in a list or current in a thread, mine too
@@ -60,7 +58,7 @@ What it's for:
 - **Writing in place.** A new message (`n`, `⌘N` anywhere), a forward or a draft is a page of its
   own, a sheet like a message's with me beside it on the right, what it is under my name. A reply is
   written on a sheet at the bottom of the thread it answers (in a message's own window too), the
-  message it answers staying lifted meanwhile. Along the bottom of the sheet, its buttons, led by
+  message it answers keeping its dot meanwhile. Along the bottom of the sheet, its buttons, led by
   their keys: the language, Close, Discard, and Send on the right. Escape or `⌘W` closes it and
   keeps the draft; a reply only opened, with nothing written, isn't kept. Sent, a new message's
   envelope flies to the Sent tab, and the page goes back to where it was written from, as closing
@@ -138,15 +136,14 @@ What it's for:
   then the months), a little gray, as every section's heading is (the inbox's, the settings'). `h`
   and `l` jump from date to date, as they do between the inbox's sections (New, Seen).
 - **Lists of paper.** Each message in a list is on a sheet of its own, as it is open, with square
-  corners and no date. The selected one is lifted: a little bigger in place, with a bigger shadow,
-  over the sheets around it, which stay where they are; it rises and the one before settles back as
-  the selection moves, with `j` and `k` or the mouse moving over the sheets. Read or not, every
-  sheet's subject is semibold and its text in full color; an unread message's sheet has its top
-  right corner folded down, showing a blue lining (open, its sheet too). Read, the corner unfolds,
-  turning over on the fold, standing up and then lying flat as a piece of paper does; marked unread,
-  it folds back down. `g` and `G` go to the first and the last. Picking a tab slides its pill over;
-  `Tab` and `⇧Tab` go from tab to tab (the ⋮ menu's mailboxes too). Only the inbox counts what's
-  new.
+  corners and no date, all of them alike. The selected one has a gold dot beside its first line, in
+  the sheet's padding; it moves with the selection, with `j` and `k` or the mouse moving over the
+  sheets. Read or not, every sheet's subject is semibold and its text in full color; an unread
+  message's sheet has its top right corner folded down, showing a blue lining (open, its sheet too).
+  Read, the corner unfolds, turning over on the fold, standing up and then lying flat as a piece of
+  paper does; marked unread, it folds back down. `g` and `G` go to the first and the last. Picking a
+  tab slides its pill over; `Tab` and `⇧Tab` go from tab to tab (the ⋮ menu's mailboxes too). Only
+  the inbox counts what's new.
 - **The ⋮ menu by keyboard.** `0` opens it; `j`/`k`, `h`/`l` (group by group), `g`/`G` and
   Return work in it as in a list.
 - **Light and dark.** System, Light or Dark, in the ⋮ menu. The dark is "Warm graphite" from
@@ -273,9 +270,8 @@ apart from the field's own `⌘A`, `⌘C` and `⌘Z` (select all, copy, undo typ
 | `root/more_menu.rs` | the ⋮ menu and its keys |
 | `tab_pill.rs` | the open tab's pill sliding over to the next one |
 | `mail_list.rs` | the list of messages, with the inbox's sections and the archive's dates, paged |
-| `email_view.rs` | a message on its sheet: body, attachments, marking it read in its corner; the band over a new or blocked sender's (their address, what doesn't load, Approve and Block); its thread, every message in full, the current one lifted |
+| `email_view.rs` | a message on its sheet: body, attachments, marking it read in its corner; the band over a new or blocked sender's (their address, what doesn't load, Approve and Block); its thread, every message in full, the current one with the gold dot |
 | `margin.rs` | who wrote a message, beside its sheet: their picture, name and when, theirs on the left, mine on the right |
-| `lift.rs` | a sheet rising and settling back: a list's selected message, a thread's current one |
 | `fold.rs` | an unread message's folded corner, in a list and open, turning over as it's read or unread (shared by every view: `Folds`) |
 | `layout.rs` | the column lists and messages share, the margins beside it, and positions logged for the e2e test |
 | `flight.rs` | the envelope flying to a tab, and the tab gulping it (and backwards, for undo) |

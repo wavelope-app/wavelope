@@ -18,7 +18,6 @@ mod input_source;
 mod keys;
 mod languages;
 mod layout;
-mod lift;
 mod mail;
 mod mail_file;
 mod mail_list;
