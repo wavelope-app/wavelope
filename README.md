@@ -30,12 +30,13 @@ What it's for:
   moves one into it, an arrow pointing into it in its keycap. Empty, Sort through and Get back to
   lose their color: in the page's own, a hairline round them, only their check is green. A click
   opens one. They stand in a mist of the page's color, the mail fading into it as it scrolls under
-  them. The open drawer's name heads its list, centered, underlined in its color by a stroke
-  thinning out to a point at its left end and to a soft, round tip at its right, a degree off, drawn
-  in from the left as the drawer opens (`references/inbox-mist.html`, Centered). The toolbar's tabs
-  are the Inbox (with its drawers), Sent, News and Drafts, the last with how many drafts there are
-  in a gray circle (the archive drawer's, as the Inbox's count is in Sort through's yellow). Only
-  archiving (or moving it elsewhere) takes a message out of the inbox.
+  them. Every list's name heads it, a drawer's or a tab's, centered, underlined in its own color
+  (the named drawers' own; Spam brown, Blocked purple, the Trash white, Sent green, News blue,
+  Drafts teal) by a stroke thinning out to a point at its left end and to a soft, round tip at its
+  right, a degree off, drawn in from the left as the list opens (`references/inbox-mist.html`,
+  Centered). The toolbar's tabs are the Inbox (with its drawers), Sent, News and Drafts, the last
+  with how many drafts there are in a gray circle (the archive drawer's, as the Inbox's count is in
+  Sort through's yellow). Only archiving (or moving it elsewhere) takes a message out of the inbox.
 - **Sorting.** Moving a message into another drawer or mailbox is sorting it: `a`, `s` and `d`,
   spam, the Trash, News, blocking its sender. Moving an approved sender's message to Spam, or
   blocking them, asks first (Return, Escape), as moving a sender to News does. Sorted from its page,
@@ -304,7 +305,7 @@ and `q` have none (`⌘E` is monospaced while writing, `⌘Q` quits), nor has `w
 | `root/more_menu.rs` | the ⋮ menu and its keys |
 | `root/drawers.rs` | the inbox's drawers along the bottom of every page with mail, in a mist: Sort through, Get back to, the archive; pulled out, pushed in or level; their counts and keys |
 | `tab_pill.rs` | the open tab's pill sliding over to the next one |
-| `mail_list.rs` | the list of messages: the drawer's name over the inbox's, Get back to's and the archive's, and the dates over a mailbox's, paged |
+| `mail_list.rs` | the list of messages: its name over it, and the dates over a mailbox's, paged |
 | `underline.rs` | the line under the open drawer's name, thinning out to a point on the left and a soft tip on the right, drawn in as it opens (its outline unit tested) |
 | `email_view.rs` | a message on its sheet: body, attachments, marking it read in its corner; the band over a new or blocked sender's (their address, what doesn't load, Approve and Block); its thread, every message in full, the current one with the gold dot |
 | `margin.rs` | who wrote a message, beside its sheet: their picture, name and when, theirs on the left, mine on the right |

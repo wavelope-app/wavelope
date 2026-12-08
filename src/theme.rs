@@ -147,6 +147,8 @@ pub struct Theme {
     pub get_back_to: DrawerColors,
     pub archive: DrawerColors,
     pub empty_drawer: DrawerColors,
+    /// The line under the name over each list that isn't a named drawer's (`Theme::section`).
+    pub sections: Sections,
     pub drawer_shadow: Hsla,
     /// An image in a message's text (`text_field.rs`): the chip around its icon and alt text,
     /// and the icon, a little picture: sky, sun and a green hill.
@@ -169,6 +171,20 @@ pub struct DrawerColors {
     pub check: Hsla,
     pub edge: Option<Hsla>,
     pub stroke: Hsla,
+}
+
+/// The line under a list's name, a color of its own for each (the named drawers have theirs):
+/// Sent green, News blue, Drafts teal, Spam brown, Blocked purple, the Trash white, with a faint
+/// shadow under it where the page is nearly white too (`trash_shadow`).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Sections {
+    pub sent: Hsla,
+    pub news: Hsla,
+    pub drafts: Hsla,
+    pub spam: Hsla,
+    pub blocked: Hsla,
+    pub trash: Hsla,
+    pub trash_shadow: Option<Hsla>,
 }
 
 /// A drawer's colors from its front's: pushed in, it's as the mockup's `brightness(0.86)` makes
@@ -204,6 +220,29 @@ fn empty_drawer(
 }
 
 impl Theme {
+    /// A list's own color: the line under its name over it, and its empty drawing's (`empty.rs`).
+    /// The named drawers' is their line's; the others' their own (`Sections`).
+    pub fn section(&self, mailbox: Mailbox) -> Hsla {
+        match mailbox {
+            Mailbox::Inbox => self.sort_through.stroke,
+            Mailbox::Later => self.get_back_to.stroke,
+            Mailbox::Archive => self.archive.stroke,
+            Mailbox::Sent => self.sections.sent,
+            Mailbox::News => self.sections.news,
+            Mailbox::Drafts => self.sections.drafts,
+            Mailbox::Junk => self.sections.spam,
+            Mailbox::Blocked => self.sections.blocked,
+            Mailbox::Trash => self.sections.trash,
+        }
+    }
+
+    /// The shadow under a list's line, where it's as light as the page (the Trash's white).
+    pub fn section_shadow(&self, mailbox: Mailbox) -> Option<Hsla> {
+        (mailbox == Mailbox::Trash)
+            .then_some(self.sections.trash_shadow)
+            .flatten()
+    }
+
     /// The colors of a drawer of the inbox's (`Mailbox::DRAWERS`): Spam, Blocked and the Trash
     /// are the archive's gray.
     pub fn drawer(&self, mailbox: Mailbox) -> DrawerColors {
@@ -293,6 +332,15 @@ impl Theme {
                 (0.600, 0.170, 142.),
                 (0.880, 0.010, 240.),
             ),
+            sections: Sections {
+                sent: oklch(0.660, 0.160, 148.).into(),
+                news: oklch(0.640, 0.140, 240.).into(),
+                drafts: oklch(0.700, 0.110, 190.).into(),
+                spam: oklch(0.540, 0.085, 55.).into(),
+                blocked: oklch(0.580, 0.190, 305.).into(),
+                trash: oklch(1., 0., 0.).into(),
+                trash_shadow: Some(oklch(0.300, 0.050, 255.).hsla().alpha(0.30)),
+            },
             drawer_shadow: oklch(0.300, 0.050, 255.).hsla().alpha(0.40),
             image_chip: oklch(0.955, 0.012, 240.).into(),
             image_sky: oklch(0.800, 0.095, 228.).into(),
@@ -369,6 +417,16 @@ impl Theme {
                 (0.760, 0.150, 142.),
                 (0.355, 0.007, 70.),
             ),
+            // A little darker and calmer on the dark page; the Trash's white as the text's.
+            sections: Sections {
+                sent: oklch(0.700, 0.140, 150.).into(),
+                news: oklch(0.680, 0.120, 240.).into(),
+                drafts: oklch(0.720, 0.100, 190.).into(),
+                spam: oklch(0.620, 0.080, 60.).into(),
+                blocked: oklch(0.660, 0.150, 305.).into(),
+                trash: oklch(0.960, 0.005, 70.).into(),
+                trash_shadow: None,
+            },
             drawer_shadow: oklch(0., 0., 0.).hsla().alpha(0.45),
             image_chip: oklch(0.300, 0.008, 70.).into(),
             image_sky: oklch(0.620, 0.100, 232.).into(),
@@ -561,6 +619,29 @@ impl AssetSource for Assets {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn every_list_has_a_color_of_its_own() {
+        for theme in [Theme::light(ThemeMode::Light), Theme::dark(ThemeMode::Dark)] {
+            let colors: Vec<Hsla> = Mailbox::ALL.map(|mailbox| theme.section(mailbox)).to_vec();
+            for (index, color) in colors.iter().enumerate() {
+                assert!(
+                    !colors[..index].contains(color),
+                    "{:?}",
+                    Mailbox::ALL[index]
+                );
+            }
+            // The named drawers' lines are theirs.
+            assert_eq!(
+                theme.section(Mailbox::Later),
+                theme.drawer(Mailbox::Later).stroke
+            );
+        }
+        // White on the light page gets a shadow; nothing else needs one.
+        let light = Theme::light(ThemeMode::Light);
+        assert!(light.section_shadow(Mailbox::Trash).is_some());
+        assert!(light.section_shadow(Mailbox::Junk).is_none());
+    }
 
     #[test]
     fn every_icon_in_the_folder_is_compiled_in() {

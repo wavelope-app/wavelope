@@ -101,27 +101,44 @@ fn cubic_bezier(p1: (f32, f32), p2: (f32, f32), x: f32) -> f32 {
     bezier(p1.1, p2.1, (low + high) / 2.)
 }
 
+/// How far under the line its shadow is, where it has one.
+const SHADOW_DROP: f32 = 1.;
+
 /// Fills the line in `bounds` (`OVERHANG` wider than the name each side, `HEIGHT` tall, its
-/// bottom `BELOW` under the name's line), drawn as far as `drawn`.
-pub fn paint(bounds: Bounds<Pixels>, drawn: f32, color: Hsla, window: &mut Window) {
+/// bottom `BELOW` under the name's line), drawn as far as `drawn`; over a `shadow` a little under
+/// it, for a line as light as the page (the Trash's white).
+pub fn paint(
+    bounds: Bounds<Pixels>,
+    drawn: f32,
+    color: Hsla,
+    shadow: Option<Hsla>,
+    window: &mut Window,
+) {
     if drawn <= 0. {
         return;
     }
-    let mut points = outline(bounds.size.width.as_f32(), drawn)
-        .into_iter()
-        .map(|(x, y)| bounds.origin + point(px(x), px(y)));
-    let Some(first) = points.next() else {
-        return;
+    let outline = outline(bounds.size.width.as_f32(), drawn);
+    let fill = |drop: f32, color: Hsla, window: &mut Window| {
+        let mut points = outline
+            .iter()
+            .map(|&(x, y)| bounds.origin + point(px(x), px(y + drop)));
+        let Some(first) = points.next() else {
+            return;
+        };
+        let mut path = PathBuilder::fill();
+        path.move_to(first);
+        for next in points {
+            path.line_to(next);
+        }
+        path.close();
+        if let Ok(path) = path.build() {
+            window.paint_path(path, color);
+        }
     };
-    let mut path = PathBuilder::fill();
-    path.move_to(first);
-    for next in points {
-        path.line_to(next);
+    if let Some(shadow) = shadow {
+        fill(SHADOW_DROP, shadow, window);
     }
-    path.close();
-    if let Ok(path) = path.build() {
-        window.paint_path(path, color);
-    }
+    fill(0., color, window);
 }
 
 #[cfg(test)]

@@ -85,8 +85,8 @@ const HEADING_SIZE: f32 = 26. * UI_SCALE;
 const HEADING_LINE_HEIGHT: f32 = 34. * UI_SCALE;
 const HEADING_GAP: f32 = 26.;
 const HEADING_BOTTOM: f32 = 12.;
-/// The open drawer's name over its list: bigger than a date (a size up), in the middle of the
-/// column, with room under it for its line (`underline.rs`); a date under it has a little more.
+/// The list's name over it: big, in the middle of the column, with room under it for its line
+/// (`underline.rs`); a date under it has a little more.
 const DRAWER_NAME_SIZE: f32 = 32. * UI_SCALE;
 const DRAWER_NAME_LINE_HEIGHT: f32 = 40. * UI_SCALE;
 const DRAWER_NAME_TOP: f32 = 4.;
@@ -123,9 +123,9 @@ pub enum MailListEvent {
 
 #[derive(Clone, Debug, PartialEq)]
 enum Row {
-    /// The open drawer's name over its list, one of the inbox's (`Mailbox::DRAWERS`): Sort
-    /// through, Get back to, Archive.
-    Drawer(Mailbox),
+    /// The list's name over it, a drawer's or a tab's (not a search's), underlined in its color
+    /// (`Theme::section`).
+    Title(Mailbox),
     /// A heading over a section: a date over the messages from then (Today, Last week, October
     /// 2025).
     Heading(SharedString),
@@ -164,7 +164,8 @@ pub struct MailList {
     /// under it aren't selected.
     still_mouse: StillMouse,
     /// When the drawer it lists was opened: the line under its name is drawn in from then.
-    drawer_opened: Option<Instant>,
+    /// When the list's name showed, its line drawing in from then.
+    title_shown: Option<Instant>,
 }
 
 impl EventEmitter<MailListEvent> for MailList {}
@@ -185,7 +186,7 @@ impl MailList {
             hovered: None,
             glide: None,
             still_mouse: StillMouse::default(),
-            drawer_opened: None,
+            title_shown: None,
         };
         this.reload(cx);
         this
@@ -193,8 +194,7 @@ impl MailList {
 
     pub fn set_mode(&mut self, mode: ListMode, cx: &mut Context<Self>) {
         if mode != self.mode {
-            self.drawer_opened = matches!(mode, ListMode::Mailbox(mailbox) if mailbox.is_drawer())
-                .then(Instant::now);
+            self.title_shown = matches!(mode, ListMode::Mailbox(_)).then(Instant::now);
             self.mode = mode;
             self.selected = None;
             self.glide = None;
@@ -575,7 +575,7 @@ impl MailList {
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let content = match &self.rows[index] {
-            Row::Drawer(mailbox) => self.render_drawer_name(*mailbox, window, cx),
+            Row::Title(mailbox) => self.render_title(*mailbox, window, cx),
             Row::Heading(title) => {
                 render_heading(heading_above(&self.rows, index), title.clone(), cx)
             }
@@ -605,27 +605,31 @@ impl MailList {
             // A message's or a heading's row is as tall as `row_height` says (as its parts make
             // it anyway), so where each is in the list is known without laying it out.
             .when(
-                matches!(row, Row::Email(_) | Row::Heading(_) | Row::Drawer(_)),
+                matches!(row, Row::Email(_) | Row::Heading(_) | Row::Title(_)),
                 |this| this.h(px(row_height(&self.rows, index))),
             )
             .child(div().w(px(self.column_width)).child(content))
             .into_any_element()
     }
 
-    /// The open drawer's name over its list, in the middle of the column, a little gray (as a
-    /// heading is), underlined in the drawer's color; the line drawn in from the left as the
-    /// drawer opens.
-    fn render_drawer_name(&self, mailbox: Mailbox, window: &mut Window, cx: &App) -> AnyElement {
+    /// The list's name over it, in the middle of the column, a little gray (as a heading is),
+    /// underlined in its color; the line drawn in from the left as the list opens.
+    fn render_title(
+        &self,
+        mailbox: Mailbox,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
         let theme = theme(cx);
-        let color = theme.drawer(mailbox).stroke;
-        let drawn = match self.drawer_opened {
-            Some(opened) if !cx.reduce_motion() && opened.elapsed() < underline::DRAW_IN => {
+        let (color, shadow) = (theme.section(mailbox), theme.section_shadow(mailbox));
+        let drawn = match self.title_shown {
+            Some(shown) if !cx.reduce_motion() && shown.elapsed() < underline::DRAW_IN => {
                 window.request_animation_frame();
-                underline::drawn_in(opened.elapsed())
+                underline::drawn_in(shown.elapsed())
             }
             _ => 1.,
         };
-        div()
+        let name = div()
             .pt(px(DRAWER_NAME_TOP))
             .pb(px(DRAWER_NAME_BOTTOM))
             .flex()
@@ -640,9 +644,12 @@ impl MailList {
                     .child(mailbox.drawer_name())
                     .child(
                         canvas(
-                            |_, _, _| {},
+                            move |bounds, _, _| {
+                                let what = format!("title {}", mailbox.code());
+                                layout::log_position(what, bounds.center());
+                            },
                             move |bounds, _, window, _| {
-                                underline::paint(bounds, drawn, color, window)
+                                underline::paint(bounds, drawn, color, shadow, window)
                             },
                         )
                         .absolute()
@@ -651,8 +658,8 @@ impl MailList {
                         .bottom(px(-underline::BELOW))
                         .h(px(underline::HEIGHT)),
                     ),
-            )
-            .into_any_element()
+            );
+        div().relative().child(name).into_any_element()
     }
 
     /// A message's sheet, at the top of its row; selected, with the gold dot beside its first
@@ -979,13 +986,13 @@ const EMPTY_DRAWING_GAP: f32 = 14.;
 const MORE_HEIGHT: f32 = 54.;
 
 /// How tall row `index` of a list is: a message's sheet and the gap under it; a heading, with
-/// the room above it (`heading_above`) and under it; a drawer's name, with the room under it for
+/// the room above it (`heading_above`) and under it; a list's name, with the room under it for
 /// its line.
 fn row_height(rows: &[Row], index: usize) -> f32 {
     match &rows[index] {
         Row::Email(_) => SHEET_HEIGHT + SHEET_GAP,
         Row::Heading(_) => heading_above(rows, index) + HEADING_LINE_HEIGHT + HEADING_BOTTOM,
-        Row::Drawer(_) => DRAWER_NAME_TOP + DRAWER_NAME_LINE_HEIGHT + DRAWER_NAME_BOTTOM,
+        Row::Title(_) => DRAWER_NAME_TOP + DRAWER_NAME_LINE_HEIGHT + DRAWER_NAME_BOTTOM,
         Row::Empty { drawing: None, .. } => EMPTY_HEIGHT,
         Row::Empty { .. } => EMPTY_DRAWN_HEIGHT,
         Row::More => MORE_HEIGHT,
@@ -997,7 +1004,7 @@ fn row_height(rows: &[Row], index: usize) -> f32 {
 fn heading_above(rows: &[Row], index: usize) -> f32 {
     match index.checked_sub(1).map(|before| &rows[before]) {
         None => 0.,
-        Some(Row::Drawer(_)) => HEADING_UNDER_DRAWER_NAME,
+        Some(Row::Title(_)) => HEADING_UNDER_DRAWER_NAME,
         Some(_) => HEADING_GAP,
     }
 }
@@ -1168,7 +1175,7 @@ fn section_starts(rows: &[Row]) -> Vec<usize> {
     let mut new_section = true;
     for row in rows {
         match row {
-            Row::Drawer(_) | Row::Heading(_) | Row::Empty { .. } => new_section = true,
+            Row::Title(_) | Row::Heading(_) | Row::Empty { .. } => new_section = true,
             Row::Email(index) => {
                 if new_section {
                     starts.push(*index);
@@ -1247,7 +1254,7 @@ fn inbox(store: &Store) -> (Vec<EmailSummary>, Vec<Row>) {
     // Everything in the inbox stays listed, read or not, until it's moved out (archived, or put
     // in Get back to).
     let emails = load(store, Mailbox::Inbox, None, INBOX_LIMIT);
-    let mut rows = vec![Row::Drawer(Mailbox::Inbox)];
+    let mut rows = vec![Row::Title(Mailbox::Inbox)];
     if emails.is_empty() {
         rows.push(empty_row(Mailbox::Inbox));
     }
@@ -1268,7 +1275,7 @@ fn empty_row(mailbox: Mailbox) -> Row {
 /// Get back to, the inbox's second drawer: what's there, newest first, all of it.
 fn later(store: &Store) -> (Vec<EmailSummary>, Vec<Row>) {
     let emails = load(store, Mailbox::Later, None, INBOX_LIMIT);
-    let mut rows = vec![Row::Drawer(Mailbox::Later)];
+    let mut rows = vec![Row::Title(Mailbox::Later)];
     if emails.is_empty() {
         rows.push(empty_row(Mailbox::Later));
     }
@@ -1284,12 +1291,8 @@ fn mailbox_rows(
     has_more: bool,
     now: DateTime<Local>,
 ) -> Vec<Row> {
-    // The archive is a drawer of the inbox's: its name heads it.
-    let mut rows: Vec<Row> = mailbox
-        .is_drawer()
-        .then_some(Row::Drawer(mailbox))
-        .into_iter()
-        .collect();
+    // Its name heads it.
+    let mut rows = vec![Row::Title(mailbox)];
     if emails.is_empty() {
         rows.push(empty_row(mailbox));
         return rows;
@@ -1466,7 +1469,7 @@ mod tests {
         let (emails, rows) = inbox(&store);
         assert_eq!(emails.len(), store.count(Mailbox::Inbox).unwrap());
         // Its drawer's name, then one list: unread and read, a new sender's among them.
-        assert_eq!(rows[0], Row::Drawer(Mailbox::Inbox));
+        assert_eq!(rows[0], Row::Title(Mailbox::Inbox));
         assert!(headings(&rows).is_empty());
         assert_eq!(
             rows[1..],
@@ -1502,14 +1505,14 @@ mod tests {
         let (zero, zero_rows) = inbox(&store);
         assert!(zero.is_empty());
         assert_eq!(zero_rows.len(), 2);
-        assert_eq!(zero_rows[0], Row::Drawer(Mailbox::Inbox));
+        assert_eq!(zero_rows[0], Row::Title(Mailbox::Inbox));
         assert!(
             matches!(&zero_rows[1], Row::Empty { headline, drawing: Some(Mailbox::Inbox), .. }
                 if headline.as_ref() == "All sorted")
         );
         // All of it is in Get back to now, newest first, under its drawer's name.
         let (later_emails, later_rows) = later(&store);
-        assert_eq!(later_rows[0], Row::Drawer(Mailbox::Later));
+        assert_eq!(later_rows[0], Row::Title(Mailbox::Later));
         assert_eq!(later_emails.len(), emails.len() + 1);
         assert!(
             later_emails
@@ -1523,7 +1526,7 @@ mod tests {
         let store = Store::open_in_memory().unwrap();
         let (emails, rows) = later(&store);
         assert!(emails.is_empty());
-        assert_eq!(rows[0], Row::Drawer(Mailbox::Later));
+        assert_eq!(rows[0], Row::Title(Mailbox::Later));
         assert!(matches!(
             &rows[1],
             Row::Empty { headline, detail, drawing: Some(Mailbox::Later) }
@@ -1606,13 +1609,8 @@ mod tests {
         ] {
             let emails = load(&store, mailbox, None, PAGE);
             let rows = mailbox_rows(mailbox, &emails, true, Local::now());
-            let first = if mailbox.is_drawer() {
-                assert_eq!(rows[0], Row::Drawer(mailbox));
-                1
-            } else {
-                0
-            };
-            assert!(matches!(rows[first], Row::Heading(_)), "{mailbox:?}");
+            assert_eq!(rows[0], Row::Title(mailbox));
+            assert!(matches!(rows[1], Row::Heading(_)), "{mailbox:?}");
             let starts = section_starts(&rows);
             assert_eq!(starts.len(), headings(&rows).len(), "{mailbox:?}");
             assert_eq!(starts[0], 0, "{mailbox:?}");
@@ -1695,7 +1693,7 @@ mod tests {
         let first = load(&store, Mailbox::Archive, None, PAGE);
         assert_eq!(first.len(), PAGE);
         let rows = mailbox_rows(Mailbox::Archive, &first, true, now);
-        assert_eq!(rows.first(), Some(&Row::Drawer(Mailbox::Archive)));
+        assert_eq!(rows.first(), Some(&Row::Title(Mailbox::Archive)));
         assert!(matches!(rows.get(1), Some(Row::Heading(_))));
         assert_eq!(rows.last(), Some(&Row::More));
         let dividers = headings;

@@ -356,6 +356,8 @@ check "its drawer is along the bottom, with Blocked's and the Trash's" \
     grep -q 'drawer trash at ' '$log'"
 key $KEY_5 cmd
 check "⌘5 shows Spam" wait_for 3 log_has "showed tab junk"
+# A place is logged once (layout::log_position): a list seen before has logged its name already.
+check "its name over it, as every list has" wait_for 3 log_has "title junk at "
 check "with the message just moved there" wait_for 2 log_has "loaded 5 emails in junk"
 sleep 0.5
 shot 04-spam
@@ -905,6 +907,7 @@ key $KEY_6
 check "the key of 6 shows the drafts, the last tab" wait_for 3 log_since "showed tab drafts"
 check "its tab is on the toolbar, after News" \
   bash -c "grep -q 'tab drafts at ' '$log'"
+check "its name over its list" wait_for 3 log_has "title drafts at "
 check "the one just written first" equals "$(selected)" "$silvester"
 key $KEY_RETURN
 check "Return goes on with it" wait_for 3 log_since "opened compose (Draft($silvester))"
@@ -964,6 +967,7 @@ step "An HTML newsletter shows through Waterway's own subset of HTML; a click on
 log_mark
 key $KEY_3 cmd
 check "⌘3 shows the news" wait_for 3 log_since "showed tab news"
+check "its name over it" wait_for 3 log_has "title news at "
 byte=$(id_of "Issue #212: Local-first software, five years on, where sync still hurts, and three libraries worth a look")
 check "the newsletter is first" selected_is "$byte"
 key $KEY_RETURN
@@ -1394,6 +1398,7 @@ shot 16a-dark-inbox
 log_mark
 key $KEY_2
 check "2 shows Sent" wait_for 3 log_since "showed tab sent"
+check "its name over it" wait_for 3 log_has "title sent at "
 key $KEY_J
 check "j: the reply, under the new message sent after it" wait_for 3 selected_is "$reply"
 key $KEY_RETURN

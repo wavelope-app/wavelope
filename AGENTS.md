@@ -99,9 +99,9 @@ phases.
   the list at X,Y` (the selected one), `reply in its thread at X,Y`, `countdown of email N at X,Y`,
   `band of email N at X,Y`, `approve button at X,Y`, `block button at X,Y`, `drawer MAILBOX at
   X,Y` (`root/drawers.rs`), `tab MAILBOX at X,Y` (`root.rs`), `drawing of empty MAILBOX at X,Y`
-  (`empty.rs`), `clear search button
-  at X,Y` (`email_view.rs`, `mail_list.rs`, `root.rs`, where the test
-  clicks, through `layout::log_position`); `added sample mail` (`main.rs`).
+  (`empty.rs`), `title MAILBOX at X,Y` (`mail_list.rs`), `clear search button at X,Y`
+  (`email_view.rs`, `mail_list.rs`, `root.rs`, where the test clicks, through
+  `layout::log_position`); `added sample mail` (`main.rs`).
 - The e2e script relies on the sample mail (`sample.rs`): subjects, senders, which are new and
   unread, who's blocked, how many each mailbox holds (the archive has more than two pages of
   `PAGE`), and its threads (the contract follows the proposal and the reply to it). Change them

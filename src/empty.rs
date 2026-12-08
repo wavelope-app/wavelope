@@ -59,15 +59,12 @@ impl Ink {
     }
 }
 
-/// A mailbox's own color: a drawer's, the frame's blue for what's mine and the news, red for what
-/// keeps mail out.
+/// A mailbox's own color, the line's under its name (`Theme::section`); but the Trash's white,
+/// which wouldn't show on the paper, is the archive's gray.
 fn accent(mailbox: Mailbox, theme: &Theme) -> Hsla {
     match mailbox {
-        Mailbox::Inbox => theme.sort_through.stroke,
-        Mailbox::Later => theme.get_back_to.stroke,
-        Mailbox::Archive | Mailbox::Trash => theme.archive.stroke,
-        Mailbox::Junk | Mailbox::Blocked => theme.danger,
-        Mailbox::Sent | Mailbox::News | Mailbox::Drafts => theme.accent,
+        Mailbox::Trash => theme.archive.stroke,
+        mailbox => theme.section(mailbox),
     }
 }
 
