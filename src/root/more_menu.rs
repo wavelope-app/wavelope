@@ -5,6 +5,7 @@
 use gpui::{AnyElement, ClickEvent, Context, Div, Window, div, prelude::*, px};
 
 use super::{Root, ToolbarMenu};
+use crate::confirm::Asks;
 use crate::debug_log;
 use crate::keys::*;
 use crate::theme::{self, Theme, ThemeMode};

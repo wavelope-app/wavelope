@@ -29,9 +29,9 @@ use gpui::{
 };
 
 use crate::LogErr;
-use crate::address::Address;
+
 use crate::compose::{ComposeEvent, ComposeKind, ComposeView, Place};
-use crate::confirm::{Answer, Asking};
+use crate::confirm::{self, Asking, Asks, Words};
 use crate::debug_log;
 use crate::email_view::EmailView;
 use crate::email_window;
@@ -40,7 +40,7 @@ use crate::format;
 use crate::help;
 use crate::keys::*;
 use crate::layout;
-use crate::mail::{self, Ask, MailAction, MailEvent};
+use crate::mail::{self, MailAction, MailEvent};
 use crate::mail_list::{self, COLUMN_WIDTH, ListMode, MailList, MailListEvent};
 use crate::settings_page::SettingsPage;
 use crate::store::{EmailState, Mailbox, Store};
@@ -403,50 +403,12 @@ impl Root {
     // MARK: Actions on mail
 
     /// Does `action` to the message the page is about (once asked, if it asks first:
-    /// `mail::asks_first`).
+    /// `confirm::act`).
     fn act(&mut self, action: MailAction, window: &mut Window, cx: &mut Context<Self>) {
         self.open_menu = None;
-        let Some(id) = self.target(cx) else {
-            return;
-        };
-        if let Some((ask, sender)) = mail::asks_first(cx.global::<Store>(), action, id) {
-            return self.ask(ask, id, sender, window, cx);
+        if let Some(id) = self.target(cx) {
+            confirm::act(self, action, id, window, cx);
         }
-        self.act_on(action, id, window, cx);
-    }
-
-    /// Moving `sender` to News, or an approved sender's message to spam, or blocking them: it
-    /// asks first, over the page. Yes does it (`act_on`, the message flying where it went); no
-    /// leaves everything as it was.
-    fn ask(
-        &mut self,
-        ask: Ask,
-        id: i64,
-        sender: Address,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
-        let what = ask.what(id, &sender);
-        debug_log(format_args!("asked about {what}"));
-        let asking = Asking::new(
-            ask,
-            &sender,
-            window,
-            cx,
-            move |this, answer, had_keyboard, window, cx| {
-                this.asking = None;
-                if had_keyboard {
-                    this.focus_page(window, cx);
-                }
-                match answer {
-                    Answer::Yes => this.act_on(ask.action(), id, window, cx),
-                    Answer::No => debug_log(format_args!("cancelled {what}")),
-                }
-                cx.notify();
-            },
-        );
-        self.asking = Some(asking);
-        cx.notify();
     }
 
     /// The Trash's Empty: it asks first, over the page; yes deletes all of it for good (but what's
@@ -461,58 +423,12 @@ impl Root {
         if count == 0 {
             return;
         }
-        let staying = all.saturating_sub(count);
-        debug_log(format_args!("asked about emptying the trash"));
-        let asking = Asking::empty_trash(
-            count,
-            staying,
-            window,
-            cx,
-            |this, answer, had_keyboard, window, cx| {
-                this.asking = None;
-                if had_keyboard {
-                    this.focus_page(window, cx);
-                }
-                match answer {
-                    Answer::Yes => {
-                        let result = mail::mail(cx).update(cx, |mail, cx| mail.empty_trash(cx));
-                        result.log_err("empty the trash");
-                    }
-                    Answer::No => debug_log(format_args!("cancelled emptying the trash")),
-                }
-                cx.notify();
-            },
-        );
-        self.asking = Some(asking);
-        cx.notify();
-    }
-
-    /// Does `action` to message `id`: says so, flies it where it went, and goes on.
-    fn act_on(&mut self, action: MailAction, id: i64, window: &mut Window, cx: &mut Context<Self>) {
-        // Where it is now, before it goes: where it flies from.
-        let from = self.bounds_of(id, cx);
-        // Sorted from its page, the page goes on from where it was in the list.
-        let open = match &self.page {
-            Page::Email(view) => Some(view.read(cx).thread_ids()),
-            _ => None,
-        };
-        let (listed, at) = {
-            let list = self.list.read(cx);
-            (list.ids(), list.selected())
-        };
-        let result = mail::mail(cx).update(cx, |mail, cx| mail.perform(action, id, cx));
-        let Some(Some(done)) = result.log_err(format_args!("change message {id}")) else {
-            return;
-        };
-        // From the sheet the page shows, the envelope of what moved (a thread's: maybe not it).
-        if let Some(to) = done.to {
-            self.fly(done.email_id, from, to, window, cx);
-        }
-        if done.moved()
-            && let Some(thread) = open
-        {
-            self.go_on(done.email_id, &thread, &listed, at, window, cx);
-        }
+        let question = Words::empty_trash(count, all.saturating_sub(count));
+        let what = "emptying the trash".to_string();
+        confirm::ask(self, question, what, window, cx, |_, _, cx| {
+            let result = mail::mail(cx).update(cx, |mail, cx| mail.empty_trash(cx));
+            result.log_err("empty the trash");
+        });
     }
 
     /// The message open (its thread) was sorted, `sorted` the one undo shows again: on to the
@@ -967,19 +883,6 @@ impl Root {
             Page::Email(_) | Page::Settings(_) => self.show_list(window, cx),
             Page::List if self.searching => self.close_search(window, cx),
             Page::List => window.focus(&self.list.focus_handle(cx), cx),
-        }
-    }
-
-    /// Gives the keyboard to what the page shows.
-    fn focus_page(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        match &self.page {
-            Page::List if self.searching => window.focus(&self.search.focus_handle(cx), cx),
-            Page::List => window.focus(&self.list.focus_handle(cx), cx),
-            Page::Email(view) => window.focus(&view.focus_handle(cx), cx),
-            Page::Settings(page) => window.focus(&page.focus_handle(cx), cx),
-            Page::Compose { view, .. } => {
-                view.clone().update(cx, |view, cx| view.focus(window, cx))
-            }
         }
     }
 
@@ -1451,6 +1354,53 @@ impl Root {
                     )
             }))
             .into_any_element()
+    }
+}
+
+impl Asks for Root {
+    fn asking(&mut self) -> &mut Option<Asking> {
+        &mut self.asking
+    }
+
+    /// Gives the keyboard to what the page shows.
+    fn focus_page(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        match &self.page {
+            Page::List if self.searching => window.focus(&self.search.focus_handle(cx), cx),
+            Page::List => window.focus(&self.list.focus_handle(cx), cx),
+            Page::Email(view) => window.focus(&view.focus_handle(cx), cx),
+            Page::Settings(page) => window.focus(&page.focus_handle(cx), cx),
+            Page::Compose { view, .. } => {
+                view.clone().update(cx, |view, cx| view.focus(window, cx))
+            }
+        }
+    }
+
+    /// Does `action` to message `id`: says so, flies it where it went, and goes on.
+    fn act_on(&mut self, action: MailAction, id: i64, window: &mut Window, cx: &mut Context<Self>) {
+        // Where it is now, before it goes: where it flies from.
+        let from = self.bounds_of(id, cx);
+        // Sorted from its page, the page goes on from where it was in the list.
+        let open = match &self.page {
+            Page::Email(view) => Some(view.read(cx).thread_ids()),
+            _ => None,
+        };
+        let (listed, at) = {
+            let list = self.list.read(cx);
+            (list.ids(), list.selected())
+        };
+        let result = mail::mail(cx).update(cx, |mail, cx| mail.perform(action, id, cx));
+        let Some(Some(done)) = result.log_err(format_args!("change message {id}")) else {
+            return;
+        };
+        // From the sheet the page shows, the envelope of what moved (a thread's: maybe not it).
+        if let Some(to) = done.to {
+            self.fly(done.email_id, from, to, window, cx);
+        }
+        if done.moved()
+            && let Some(thread) = open
+        {
+            self.go_on(done.email_id, &thread, &listed, at, window, cx);
+        }
     }
 }
 

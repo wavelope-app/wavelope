@@ -12,7 +12,9 @@ use gpui::{
 };
 
 use crate::address::Address;
-use crate::mail::Ask;
+use crate::debug_log;
+use crate::mail::{self, Ask, MailAction};
+use crate::store::Store;
 use crate::theme::{self, theme, ui_px};
 use crate::ui;
 
@@ -162,62 +164,122 @@ pub struct Asking {
     _subscription: Subscription,
 }
 
-/// What's asked: the title, what it does, and the yes button.
-fn words(ask: Ask, sender: &Address) -> (String, String, &'static str) {
-    let name = sender.short();
-    let email = &sender.email;
-    match ask {
-        Ask::News => (
-            format!("Move {name} to News?"),
-            format!(
-                "Mail from {email} will arrive in News from now on, not in the inbox. What's in \
-                 the inbox from them moves there now."
-            ),
-            "Move to News",
-        ),
-        Ask::Spam => (
-            "Move to Spam?".to_string(),
-            format!(
-                "You approved {email}. This message of theirs moves to Spam; the rest of their \
-                 mail stays where it is."
-            ),
-            "Move to Spam",
-        ),
-        Ask::Block => (
-            format!("Block {name}?"),
-            format!(
-                "You approved {email}. Blocked, all their mail goes to Blocked, now and from \
-                 now on, and none of it loads from the web."
-            ),
-            "Block",
-        ),
-    }
+/// A window that asks over its page: the main window and a message's own window.
+pub trait Asks: Sized + 'static {
+    /// Where its open question is kept (`Asking::render` draws it).
+    fn asking(&mut self) -> &mut Option<Asking>;
+    /// The keyboard back to the page, from the question.
+    fn focus_page(&mut self, window: &mut Window, cx: &mut Context<Self>);
+    /// Does `action` to message `id`, asked or not.
+    fn act_on(&mut self, action: MailAction, id: i64, window: &mut Window, cx: &mut Context<Self>);
 }
 
-impl Asking {
-    /// Asks `ask` about `sender`'s mail, with the keyboard. `answered` gets the answer, and
-    /// whether the question still had the keyboard (to give it back to the page: no if
-    /// something else took it).
-    pub fn new<T: 'static>(
-        ask: Ask,
-        sender: &Address,
-        window: &mut Window,
-        cx: &mut Context<T>,
-        answered: impl Fn(&mut T, Answer, bool, &mut Window, &mut Context<T>) + 'static,
-    ) -> Self {
-        let (title, detail, yes) = words(ask, sender);
-        Self::with_words(title, detail, yes, window, cx, answered)
+/// Does `action` to message `id`, once asked, if it asks first (`mail::asks_first`): moving a
+/// sender to News, an approved sender's message to spam, blocking them.
+pub fn act<T: Asks>(
+    this: &mut T,
+    action: MailAction,
+    id: i64,
+    window: &mut Window,
+    cx: &mut Context<T>,
+) {
+    let Some((ask, sender)) = mail::asks_first(cx.global::<Store>(), action, id) else {
+        return this.act_on(action, id, window, cx);
+    };
+    let what = ask.what(id, &sender);
+    let question = Words::about(ask, &sender);
+    self::ask(this, question, what, window, cx, move |this, window, cx| {
+        this.act_on(ask.action(), id, window, cx)
+    });
+}
+
+/// Asks `question` over the page, with the keyboard, and logs `asked about WHAT`. Yes calls
+/// `yes`; no logs `cancelled WHAT`. Either way the question goes, and the keyboard back to the
+/// page if the question still had it (no if something else took it).
+pub fn ask<T: Asks>(
+    this: &mut T,
+    question: Words,
+    what: String,
+    window: &mut Window,
+    cx: &mut Context<T>,
+    yes: impl Fn(&mut T, &mut Window, &mut Context<T>) + 'static,
+) {
+    debug_log(format_args!("asked about {what}"));
+    let Words {
+        title,
+        detail,
+        yes: yes_label,
+    } = question;
+    let question = cx.new(|cx| Question::new(title, detail, yes_label, window, cx));
+    let focus_handle = question.read(cx).focus_handle.clone();
+    window.focus(&focus_handle, cx);
+    let subscription = cx.subscribe_in(
+        &question,
+        window,
+        move |this, question, answer: &Answer, window, cx| {
+            let had_keyboard = question.read(cx).focus_handle.is_focused(window);
+            *this.asking() = None;
+            if had_keyboard {
+                this.focus_page(window, cx);
+            }
+            match answer {
+                Answer::Yes => yes(this, window, cx),
+                Answer::No => debug_log(format_args!("cancelled {what}")),
+            }
+            cx.notify();
+        },
+    );
+    *this.asking() = Some(Asking {
+        question,
+        _subscription: subscription,
+    });
+    cx.notify();
+}
+
+/// What's asked: the title, what it does, and the yes button.
+pub struct Words {
+    title: String,
+    detail: String,
+    yes: &'static str,
+}
+
+impl Words {
+    /// About `sender`'s mail (`mail::asks_first`).
+    fn about(ask: Ask, sender: &Address) -> Self {
+        let name = sender.short();
+        let email = &sender.email;
+        let (title, detail, yes) = match ask {
+            Ask::News => (
+                format!("Move {name} to News?"),
+                format!(
+                    "Mail from {email} will arrive in News from now on, not in the inbox. What's \
+                     in the inbox from them moves there now."
+                ),
+                "Move to News",
+            ),
+            Ask::Spam => (
+                "Move to Spam?".to_string(),
+                format!(
+                    "You approved {email}. This message of theirs moves to Spam; the rest of \
+                     their mail stays where it is."
+                ),
+                "Move to Spam",
+            ),
+            Ask::Block => (
+                format!("Block {name}?"),
+                format!(
+                    "You approved {email}. Blocked, all their mail goes to Blocked, now and from \
+                     now on, and none of it loads from the web."
+                ),
+                "Block",
+            ),
+        };
+        Words { title, detail, yes }
     }
 
-    /// Asks whether to empty the Trash, `count` messages deleted for good, as `new` asks;
-    /// `staying` are waiting to be sent, and stay until they've gone.
-    pub fn empty_trash<T: 'static>(
-        count: usize,
-        staying: usize,
-        window: &mut Window,
-        cx: &mut Context<T>,
-        answered: impl Fn(&mut T, Answer, bool, &mut Window, &mut Context<T>) + 'static,
-    ) -> Self {
+    /// Whether to empty the Trash, `count` messages deleted for good; `staying` are waiting to
+    /// be sent, and stay until they've gone.
+    pub fn empty_trash(count: usize, staying: usize) -> Self {
         let messages = match (count, staying) {
             (1, 0) => "the message".to_string(),
             (1, _) => "one message".to_string(),
@@ -233,43 +295,56 @@ impl Asking {
                 " The {staying} waiting to be sent stay until they've gone."
             )),
         }
-        Self::with_words(
-            "Empty the Trash?".into(),
+        Words {
+            title: "Empty the Trash?".into(),
             detail,
-            "Empty",
-            window,
-            cx,
-            answered,
-        )
-    }
-
-    fn with_words<T: 'static>(
-        title: String,
-        detail: String,
-        yes: &'static str,
-        window: &mut Window,
-        cx: &mut Context<T>,
-        answered: impl Fn(&mut T, Answer, bool, &mut Window, &mut Context<T>) + 'static,
-    ) -> Self {
-        let question = cx.new(|cx| Question::new(title, detail, yes, window, cx));
-        let focus_handle = question.read(cx).focus_handle.clone();
-        window.focus(&focus_handle, cx);
-        let subscription = cx.subscribe_in(
-            &question,
-            window,
-            move |this, question, answer: &Answer, window, cx| {
-                let had_keyboard = question.read(cx).focus_handle.is_focused(window);
-                answered(this, *answer, had_keyboard, window, cx);
-            },
-        );
-        Self {
-            question,
-            _subscription: subscription,
+            yes: "Empty",
         }
     }
+}
 
+impl Asking {
     /// Over the page (its parent is `relative`), above menus and a flying envelope.
     pub fn render(&self) -> impl IntoElement + use<> {
         deferred(self.question.clone()).priority(ui::layer::QUESTION)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn emptying_the_trash_says_how_many_go_and_which_stay() {
+        let detail = |count, staying| Words::empty_trash(count, staying).detail;
+        assert_eq!(
+            detail(1, 0),
+            "This permanently deletes the message in the Trash. It can't be undone."
+        );
+        assert_eq!(
+            detail(3, 0),
+            "This permanently deletes all 3 messages in the Trash. It can't be undone."
+        );
+        assert_eq!(
+            detail(1, 1),
+            "This permanently deletes one message in the Trash. It can't be undone. The one \
+             waiting to be sent stays until it's gone."
+        );
+        assert_eq!(
+            detail(3, 2),
+            "This permanently deletes 3 messages in the Trash. It can't be undone. The 2 \
+             waiting to be sent stay until they've gone."
+        );
+    }
+
+    #[test]
+    fn a_question_about_a_sender_names_them() {
+        let sender = Address::new("Jana Nováková", "jana@example.com");
+        let news = Words::about(Ask::News, &sender);
+        assert_eq!(news.title, format!("Move {} to News?", sender.short()));
+        assert!(news.detail.contains("jana@example.com"));
+        assert_eq!(news.yes, "Move to News");
+        assert_eq!(Words::about(Ask::Spam, &sender).yes, "Move to Spam");
+        assert_eq!(Words::about(Ask::Block, &sender).yes, "Block");
     }
 }

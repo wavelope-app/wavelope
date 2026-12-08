@@ -84,7 +84,7 @@ phases.
   `unfolded the corner of email N` (`fold.rs`, as a view draws the change);
   `asked about moving sender A to news`, `cancelled moving sender A to news`, `asked about moving
   email N to spam`, `cancelled moving email N to spam`, `asked about blocking sender A`, `cancelled
-  blocking sender A` (`root.rs`, `email_window.rs`, from `mail::Ask::what`);
+  blocking sender A` (`confirm::ask`, from `mail::Ask::what`);
   `showed dates in full`, `showed dates as time ago`, `showed thread of email N:
   K messages`, `showed email N in its thread` (the current message of a thread changed), `showed
   the quote of email N`, `hid the quote of email N`, `marking email N as read`, `email N seen after
@@ -105,7 +105,7 @@ phases.
   (`empty.rs`), `title MAILBOX at X,Y`, `empty trash button at X,Y` (`mail_list.rs`), `clear search
   button at X,Y` (`email_view.rs`, `mail_list.rs`, `root.rs`, where the test clicks, through
   `layout::log_position`); `added sample mail` (`main.rs`); `asked about emptying the trash`,
-  `cancelled emptying the trash` (`root.rs`); `emptied the trash: N emails`, `deleted N emails after
+  `cancelled emptying the trash` (`confirm::ask`); `emptied the trash: N emails`, `deleted N emails after
   30 days in the trash` (`mail.rs`).
 - The e2e script relies on the sample mail (`sample.rs`): subjects, senders, which are new and
   unread, who's blocked, how many each mailbox holds (the archive has more than two pages of

@@ -323,7 +323,7 @@ and `q` have none (`⌘E` is monospaced while writing, `⌘Q` quits), nor has `w
 | `settings_page.rs` | identity, signatures, language rules |
 | `help.rs` | the keyboard shortcuts panel |
 | `keys.rs` | the mail actions and their key bindings (`on_mail_actions` hooks them up in a window) |
-| `confirm.rs` | a question over the page before something that lasts (moving a sender to News, an approved sender's message to Spam, blocking them, emptying the Trash), Return or Escape |
+| `confirm.rs` | a question over the page before something that lasts (moving a sender to News, an approved sender's message to Spam, blocking them, emptying the Trash), Return or Escape; `confirm::act` asks before a mail action that asks first, in either window (`Asks`) |
 | `languages.rs` | language rules: address, domain, top-level domain |
 | `rich.rs` | rich text, what a message's sheet shows and what's written: paragraphs (text, headings, list items, a table's rows; quoted or not) and spans (bold, italic, struck through, monospaced, links, images); plain text and our subset of HTML out (no gpui: unit tested) |
 | `rich/from_text.rs` | a text part as rich text, tidied: `format=flowed` joined, `>` quotes, links written out by newsletters (`text ( URL )`, `<URL>`, `[URL]`) shown as their text, `**bold**`, leftover HTML codes decoded, invisible padding gone, Outlook's unquoted original made a quote |

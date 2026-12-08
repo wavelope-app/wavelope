@@ -11,13 +11,12 @@ use gpui::{
 
 use crate::LogErr;
 use crate::compose::ComposeKind;
-use crate::confirm::{Answer, Asking};
+use crate::confirm::{self, Asking, Asks};
 use crate::debug_log;
 use crate::email_view::EmailView;
 use crate::keys::*;
 use crate::mail::{self, MailAction, MailEvent};
 use crate::root;
-use crate::store::Store;
 use crate::text_field;
 use crate::theme::{self, theme, ui_px};
 use crate::ui;
@@ -107,42 +106,8 @@ impl EmailWindow {
     /// window).
     fn act(&mut self, action: MailAction, window: &mut Window, cx: &mut Context<Self>) {
         let id = self.current(cx);
-        if let Some((ask, sender)) = mail::asks_first(cx.global::<Store>(), action, id) {
-            let what = ask.what(id, &sender);
-            debug_log(format_args!("asked about {what}"));
-            let asking = Asking::new(
-                ask,
-                &sender,
-                window,
-                cx,
-                move |this, answer, had_keyboard, window, cx| {
-                    this.asking = None;
-                    if had_keyboard && let Some(view) = &this.view {
-                        window.focus(&view.focus_handle(cx), cx);
-                    }
-                    match answer {
-                        Answer::Yes => this.act_on(ask.action(), id, window, cx),
-                        Answer::No => debug_log(format_args!("cancelled {what}")),
-                    }
-                    cx.notify();
-                },
-            );
-            self.asking = Some(asking);
-            cx.notify();
-            return;
-        }
-        self.act_on(action, id, window, cx);
+        confirm::act(self, action, id, window, cx);
     }
-
-    fn act_on(&mut self, action: MailAction, id: i64, window: &mut Window, cx: &mut Context<Self>) {
-        let result = mail::mail(cx).update(cx, |mail, cx| mail.perform(action, id, cx));
-        if let Some(Some(done)) = result.log_err(format_args!("change message {id}"))
-            && done.moved()
-        {
-            self.close(&CloseWindow, window, cx);
-        }
-    }
-
     fn close(&mut self, _: &CloseWindow, window: &mut Window, _: &mut Context<Self>) {
         debug_log(format_args!("closed the window of email {}", self.id));
         window.remove_window();
@@ -159,6 +124,28 @@ impl EmailWindow {
             return;
         }
         cx.defer(move |cx| root::write_in_main_window(kind, cx));
+    }
+}
+
+impl Asks for EmailWindow {
+    fn asking(&mut self) -> &mut Option<Asking> {
+        &mut self.asking
+    }
+
+    fn focus_page(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if let Some(view) = &self.view {
+            window.focus(&view.focus_handle(cx), cx);
+        }
+    }
+
+    /// Done, a message moved out of sight closes its window.
+    fn act_on(&mut self, action: MailAction, id: i64, window: &mut Window, cx: &mut Context<Self>) {
+        let result = mail::mail(cx).update(cx, |mail, cx| mail.perform(action, id, cx));
+        if let Some(Some(done)) = result.log_err(format_args!("change message {id}"))
+            && done.moved()
+        {
+            self.close(&CloseWindow, window, cx);
+        }
     }
 }
 
