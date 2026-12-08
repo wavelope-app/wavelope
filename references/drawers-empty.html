@@ -1,0 +1,1133 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Waterway: the drawers, empty and everywhere</title>
+<!--
+  Two things about the inbox's drawers (root/drawers.rs, the Centered variant of
+  references/inbox-mist.html):
+
+  1. Sort through and Get back to turn green when they're empty, each green with a slight
+     tinge of its own color (yellow, red). Four ways to tinge it: a drop of its color mixed in
+     (OKLab), its weight (as light as its color, the same kind of text on it, the hue leaning
+     toward it), a rim of its color along its top edge, a blush of it toward its key. The
+     sliders set how much tinge and which green; the values are under the window, to go into
+     theme.rs. The archive stays gray. The heading's line over an empty drawer's list is its
+     green too.
+
+  2. The drawers everywhere there's mail, not only on the inbox's lists: on a message's page
+     (from any list), on Sent, News and Spam, so a message can go into a drawer from anywhere.
+     Three ways for them to sit off the inbox's lists: where you are (the drawer a message is
+     in pulled out on its page, the others and every drawer elsewhere pushed in), level (none
+     pulled out nor pushed in), low (as the first, lower and slimmer).
+
+  The window is the app's (theme.rs's colors, light and "Warm graphite", its sizes and font).
+  It starts with both drawers empty: "Empty" puts the mail back or takes it out. j and k (or
+  the mouse) pick a message, Return or a click opens it, Escape goes back; I, E and A move it
+  into a drawer, ⌘Z puts it back; 1–5 and the toolbar's tabs go to a list (4 the archive's
+  drawer), Tab and ⇧Tab from drawer to drawer; ← → go through the greens. "All" compares the
+  greens, light and dark, with mail in the other drawer and without. What's picked is kept in
+  localStorage.
+-->
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Atkinson+Hyperlegible+Next:wght@400..800&display=swap">
+<style>
+  @font-face { font-family: 'Waterway Sans'; src: url('../assets/fonts/AtkinsonHyperlegibleNext-Regular.ttf'); font-weight: 400; }
+  @font-face { font-family: 'Waterway Sans'; src: url('../assets/fonts/AtkinsonHyperlegibleNext-Medium.ttf'); font-weight: 500; }
+  @font-face { font-family: 'Waterway Sans'; src: url('../assets/fonts/AtkinsonHyperlegibleNext-SemiBold.ttf'); font-weight: 600; }
+  @font-face { font-family: 'Waterway Sans'; src: url('../assets/fonts/AtkinsonHyperlegibleNext-Bold.ttf'); font-weight: 700; }
+
+  /* The page around the window: neutral grey, so it doesn't tint what's judged. */
+  :root {
+    color-scheme: light;
+    --bg: oklch(0.955 0 0);
+    --ink: oklch(0.250 0 0);
+    --muted: oklch(0.500 0 0);
+    --card: oklch(0.995 0 0);
+    --line: oklch(0.880 0 0);
+    --pick: oklch(0.580 0.160 250);
+    font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", system-ui, sans-serif;
+  }
+  body.dark-ui {
+    color-scheme: dark;
+    --bg: oklch(0.160 0 0);
+    --ink: oklch(0.880 0 0);
+    --muted: oklch(0.660 0 0);
+    --card: oklch(0.200 0 0);
+    --line: oklch(0.300 0 0);
+    --pick: oklch(0.720 0.140 240);
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--ink); }
+  header {
+    position: sticky; top: 0; z-index: 10;
+    display: flex; align-items: center; gap: 10px 18px; flex-wrap: wrap;
+    padding: 12px 24px; background: color-mix(in oklab, var(--bg) 90%, transparent);
+    backdrop-filter: blur(12px); -webkit-backdrop-filter: blur(12px); border-bottom: 1px solid var(--line);
+  }
+  header h1 { margin: 0 6px 0 0; font-size: 17px; font-weight: 650; }
+  .segmented { display: inline-flex; border: 1px solid var(--line); border-radius: 8px; overflow: hidden; }
+  .segmented button {
+    border: 0; background: transparent; color: var(--ink); font: inherit; font-size: 12.5px;
+    padding: 5px 10px; cursor: pointer; white-space: nowrap;
+  }
+  .segmented button + button { border-left: 1px solid var(--line); }
+  .segmented button.on { background: var(--ink); color: var(--bg); }
+  .label { font-size: 12.5px; color: var(--muted); }
+  .slider { display: inline-flex; align-items: center; gap: 7px; font-size: 12.5px; }
+  .slider input { width: 110px; accent-color: var(--pick); }
+  .slider output { min-width: 34px; font-variant-numeric: tabular-nums; font-weight: 600; }
+  .hint { font-size: 12.5px; color: var(--muted); display: flex; align-items: center; gap: 5px; flex-wrap: wrap; }
+  .hint kbd {
+    font: inherit; font-size: 11.5px; font-weight: 600; color: var(--ink); min-width: 19px; height: 19px; padding: 0 4px;
+    display: inline-flex; align-items: center; justify-content: center; border: 1px solid var(--line); border-radius: 4px; background: var(--card);
+  }
+  .hint i { font-style: normal; margin: 0 4px; opacity: 0.5; }
+
+  main { display: flex; gap: 24px; padding: 20px 24px 60px; align-items: flex-start; }
+  nav {
+    flex: 0 0 290px; display: flex; flex-direction: column; gap: 7px;
+    position: sticky; top: calc(var(--header, 56px) + 20px); max-height: calc(100vh - var(--header, 56px) - 40px);
+    overflow-y: auto; padding: 2px 4px 20px 2px; scrollbar-width: thin;
+  }
+  nav p.intro { margin: 0 2px 4px; font-size: 13px; line-height: 1.5; color: var(--muted); }
+  nav p.intro b { color: var(--ink); font-weight: 600; }
+  .group-label { margin: 12px 2px 0; font-size: 11.5px; font-weight: 600; letter-spacing: 0.04em; text-transform: uppercase; color: var(--muted); }
+  .item {
+    position: relative; text-align: left; font: inherit; color: inherit; background: var(--card);
+    border: 1px solid var(--line); border-radius: 12px; padding: 9px 13px 10px; cursor: pointer;
+  }
+  .item.on { border-color: var(--pick); box-shadow: 0 0 0 2px color-mix(in oklab, var(--pick) 35%, transparent); cursor: default; }
+  .item .top { display: flex; align-items: center; gap: 8px; }
+  .item .num { font-size: 12px; font-weight: 700; color: var(--muted); font-variant-numeric: tabular-nums; }
+  .item .name { flex: 1; font-size: 15px; line-height: 21px; font-weight: 600; }
+  .item .chips { display: flex; gap: 4px; }
+  .item .chips i { width: 26px; height: 14px; border-radius: 4px; box-shadow: inset 0 0 0 0.5px oklch(0 0 0 / 0.15); }
+  .item .tagline { display: none; margin: 4px 0 0; font-size: 12.5px; line-height: 1.45; color: var(--muted); }
+  .item.on .tagline { display: block; }
+
+  #stage { flex: 1; min-width: 0; }
+  .stage-title { display: flex; align-items: baseline; gap: 10px; min-height: 28px; margin: 0 2px 12px; }
+  .stage-title h2 { margin: 0; font-size: 19px; font-weight: 600; white-space: nowrap; }
+  .stage-title .by { font-size: 13px; line-height: 1.45; color: var(--muted); }
+  .values { margin: 12px 2px 0; font-size: 12px; line-height: 1.7; color: var(--muted); }
+  .values code { font: 11.5px ui-monospace, "SF Mono", Menlo, monospace; color: var(--ink); }
+  .values .sw { display: inline-block; width: 11px; height: 11px; border-radius: 3px; margin: 0 4px -1px 0; box-shadow: inset 0 0 0 0.5px oklch(0 0 0 / 0.2); }
+
+  /* ---- The app's window (its colours are set on it: see THEMES) ---- */
+  .win {
+    position: relative; overflow: hidden; border-radius: 12px;
+    display: flex; flex-direction: column;
+    background: linear-gradient(180deg in oklab, var(--frame-top), var(--frame-bottom));
+    color: var(--text);
+    font-family: 'Atkinson Hyperlegible Next', 'Waterway Sans', -apple-system, system-ui, sans-serif;
+    box-shadow: 0 0 0 0.5px oklch(0 0 0 / 0.6), 0 18px 50px oklch(0 0 0 / 0.30);
+    user-select: none; -webkit-user-select: none;
+  }
+  .bar { position: relative; flex: none; height: 56px; display: flex; align-items: center; justify-content: center; color: var(--toolbar-text); }
+  .lights { position: absolute; left: 20px; top: 50%; transform: translateY(-50%); display: flex; gap: 8px; }
+  .lights i { width: 12px; height: 12px; border-radius: 50%; display: block; }
+  .lights i:nth-child(1) { background: oklch(0.694 0.196 26); }
+  .lights i:nth-child(2) { background: oklch(0.835 0.161 81); }
+  .lights i:nth-child(3) { background: oklch(0.728 0.217 145); }
+  .back { position: absolute; left: 84px; top: 50%; transform: translateY(-50%); display: flex; align-items: center; gap: 4px; height: 31.5px; padding: 0 10px 0 4px; border-radius: 8px; font-size: 15.75px; font-weight: 500; cursor: pointer; }
+  .back:hover { background: oklch(1 0 0 / 0.14); }
+  .back svg { width: 17px; height: 17px; }
+  .tabs { display: flex; gap: 4px; align-items: center; }
+  .tab { height: 31.5px; padding: 0 12px; border-radius: 999px; display: inline-flex; align-items: center; gap: 6px; font-size: 15.75px; font-weight: 600; white-space: nowrap; cursor: pointer; }
+  .tab:not(.open):hover { background: oklch(1 0 0 / 0.14); }
+  .tab.open { background: var(--tab-pill); color: var(--tab-pill-text); cursor: default; }
+  /* The Inbox's count: what's to sort through, in Sort through's yellow */
+  .count {
+    min-width: 18.9px; height: 18.9px; padding: 0 5px; border-radius: 999px; display: inline-flex; align-items: center; justify-content: center;
+    font-size: 11.55px; font-weight: 700; background: var(--sort-c); color: var(--sort-on);
+  }
+  .icons { position: absolute; right: 12px; top: 0; bottom: 0; display: flex; align-items: center; gap: 4px; }
+  .icons span { width: 34px; height: 32px; display: grid; place-items: center; }
+  .icons svg { width: 18px; height: 18px; }
+
+  .page {
+    --page-bg: var(--background);
+    position: relative; z-index: 1; flex: 1; min-height: 0; margin: 0 8px; border-radius: 14px 14px 0 0;
+    background: var(--page-bg); display: flex; flex-direction: column; overflow: hidden;
+  }
+  .scroll { flex: 1; min-height: 0; overflow-y: auto; scrollbar-width: none; scroll-padding: 24px 0 120px; }
+  .scroll::-webkit-scrollbar { display: none; }
+  /* Every page with mail leaves room under its last row for the drawers */
+  .col { margin: 0 auto; padding: 40px 0 120px; }
+
+  /* A key, drawn as a keycap (ui.rs: keycap), and the arrow that says it moves a message there */
+  kbd.kb {
+    flex: none; min-width: 23.1px; height: 23.1px; padding: 0 6px 0 4px; display: inline-flex; align-items: center; justify-content: center; gap: 2px;
+    border-radius: 5px; border: 1px solid var(--border); background: var(--sheet);
+    font-family: inherit; font-size: 12.6px; line-height: 1; font-weight: 600; color: var(--secondary);
+  }
+  kbd.kb .arr { width: 12px; height: 12px; }
+
+  /* The rows (mail_list.rs): a sheet for each message */
+  .row {
+    position: relative; margin-bottom: 8px; padding: 16px 28px; display: flex; flex-direction: column; gap: 2px;
+    background: var(--sheet); box-shadow: var(--shadow-card); cursor: pointer;
+  }
+  .row .line { height: 28.35px; display: flex; align-items: center; gap: 8px; min-width: 0; }
+  .row .subj { flex: 0 1 auto; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-size: 19.95px; line-height: 28.35px; font-weight: 400; }
+  .row.unread .subj { font-weight: 600; }
+  .row .pv { height: 26.25px; display: flex; align-items: center; gap: 2px; min-width: 0; font-size: 17.85px; line-height: 26.25px; color: var(--secondary); }
+  .row .who { flex: none; max-width: 300px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--heading); }
+  .row .who.new { color: var(--new-sender); }
+  .row .chev { flex: none; width: 15.75px; height: 15.75px; color: var(--placeholder); }
+  .row .txt { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .mark { flex: none; width: 18.9px; height: 18.9px; margin: 2px 4px 0 0; color: var(--new-sender); }
+  .mark svg { width: 100%; height: 100%; display: block; }
+  .row.sel::before {
+    content: ""; position: absolute; left: 10px; top: calc(16px + (28.35px - 8px) / 2);
+    width: 8px; height: 8px; border-radius: 50%; background: var(--selection-dot);
+  }
+  .clip { flex: none; display: flex; align-items: center; gap: 2px; font-size: 12.6px; color: var(--secondary); }
+  .clip svg { width: 13px; height: 13px; color: var(--icon); }
+  .stack { position: relative; flex: none; margin-top: -3px; padding: 3px 3px 0 0; }
+  .stack i, .stack b { border: 1px solid color-mix(in oklab, var(--secondary) 55%, transparent); border-radius: 5px; }
+  .stack i { position: absolute; top: 0; right: 0; bottom: 3px; left: 3px; }
+  .stack b {
+    position: relative; min-width: 21px; height: 17.85px; padding: 0 5px; display: flex; align-items: center; justify-content: center;
+    background: var(--sheet); font-size: 11.55px; line-height: 15.75px; font-weight: 600; color: var(--secondary);
+  }
+  /* An unread message's folded corner, lined blue */
+  .fold { position: absolute; top: 0; right: 0; width: 20px; height: 20px; }
+  .fold .cut { position: absolute; inset: 0; background: var(--page-bg); clip-path: polygon(0 0, 100% 0, 100% 100%); }
+  .fold .flap-shadow { position: absolute; inset: 0; filter: drop-shadow(-1.5px 2px 1.5px var(--fold-shadow)); }
+  .fold .flap { position: absolute; inset: 0 1px 1px 0; clip-path: polygon(0 0, 100% 100%, 0 100%); background: linear-gradient(225deg in oklab, var(--fold-light) 50%, var(--fold) 100%); }
+  .dh { padding: 26px 28px 12px; font-size: 27.3px; line-height: 35.7px; font-weight: 700; color: var(--heading); }
+  .dh.first { padding-top: 4px; }
+  .empty { padding: 50px 0 30px; text-align: center; }
+  .empty b { display: block; font-size: 23.1px; line-height: 31.5px; font-weight: 600; }
+  .empty span { font-size: 14.7px; color: var(--secondary); }
+
+  /* A drawer's name heading its list, underlined in its color (underline.rs: its outline, drawn
+     by underlineOutline, a point at its left end and a soft, round tip at its right) */
+  .sh { display: flex; justify-content: center; padding: 4px 0 30px; }
+  .sh h2 { margin: 0; font-size: 33.6px; line-height: 42px; font-weight: 700; letter-spacing: -0.3px; color: var(--heading); white-space: nowrap; }
+  .u { position: relative; display: inline-block; }
+  .u svg.line { position: absolute; left: -3px; bottom: -8px; width: calc(100% + 6px); height: 11.5px; overflow: visible; }
+  .u svg.line path { fill: var(--stroke); }
+
+  /* A message's page (email_view.rs): the subject over it, who wrote it in the margin */
+  .mp h1 { margin: 0 0 28px; text-align: center; font-size: 33.6px; line-height: 42px; font-weight: 700; letter-spacing: -0.3px; color: var(--text); }
+  .band {
+    display: flex; align-items: center; gap: 14px; margin-bottom: 22px; padding: 13px 14px 13px 16px; border-radius: 10px;
+    border: 1px solid var(--new-sender-border); background: var(--new-sender-background);
+  }
+  .band > svg { flex: none; width: 22px; height: 22px; color: var(--new-sender); }
+  .band .what { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+  .band .what b { font-size: 16.8px; line-height: 23px; color: var(--new-sender); }
+  .band .what b code { font: 400 15.75px ui-monospace, "SF Mono", Menlo, monospace; color: var(--text); }
+  .band .what b i { font-style: normal; opacity: 0.5; margin: 0 4px; }
+  .band .what span { font-size: 14.7px; color: var(--secondary); }
+  .band .btn { flex: none; display: inline-flex; align-items: center; gap: 8px; height: 34px; padding: 0 12px 0 6px; border-radius: 8px; border: 1px solid var(--border); background: var(--sheet); font-size: 16.8px; font-weight: 600; }
+  .band .btn kbd.kb { min-width: 21px; height: 21px; padding: 0 5px; font-size: 11.5px; }
+  .band .btn.block { color: var(--danger); }
+  .sw { position: relative; margin-bottom: 22px; }
+  .sw .who { position: absolute; top: 14px; right: calc(100% + 20px); width: 140px; display: flex; flex-direction: column; align-items: flex-end; text-align: right; gap: 2px; }
+  .sw.mine .who { right: auto; left: calc(100% + 20px); align-items: flex-start; text-align: left; }
+  .pic { width: 44px; height: 44px; margin-bottom: 8px; border-radius: 50%; background: var(--picture); display: grid; place-items: center; color: var(--icon); }
+  .pic svg { width: 24px; height: 24px; }
+  .sw .who b { font-size: 16.8px; line-height: 23px; font-weight: 700; color: var(--heading); }
+  .sw .who span { font-size: 14.7px; line-height: 20px; color: var(--secondary); }
+  .sheet { position: relative; padding: 38px 44px 42px; background: var(--sheet); box-shadow: var(--shadow-card); font-size: 20px; line-height: 31px; user-select: text; -webkit-user-select: text; }
+  .sheet p { margin: 0 0 15.5px; }
+  .sheet p:last-child { margin-bottom: 0; }
+
+  /* A sheet folding into an envelope, which flies to the drawer: over everything, in the
+     viewport's coordinates, so a window drawn again doesn't stop it */
+  .ghost { position: fixed; left: 0; top: 0; z-index: 30; pointer-events: none; transform-origin: 50% 50%; }
+  .ghost .row, .ghost .sheet { margin: 0; }
+  .env { position: fixed; left: 0; top: 0; z-index: 31; pointer-events: none; filter: drop-shadow(0 4px 5px oklch(0.300 0.050 255 / 0.30)); }
+  .env svg { display: block; }
+
+  /* ---- The drawers (root/drawers.rs) ---- */
+  .mist {
+    position: absolute; z-index: 2; left: 0; right: 0; bottom: 0; height: 120px; pointer-events: none;
+    -webkit-backdrop-filter: blur(16px) saturate(1.6); backdrop-filter: blur(16px) saturate(1.6);
+    background: linear-gradient(to bottom, transparent, color-mix(in oklab, var(--background) 80%, transparent) 60%);
+    -webkit-mask-image: linear-gradient(to bottom, transparent, black 55%); mask-image: linear-gradient(to bottom, transparent, black 55%);
+  }
+  .float { position: absolute; z-index: 3; left: 14px; right: 14px; bottom: 10px; }
+  .drawers { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; height: 45px; align-items: start; }
+  /* Pushed in: a shade darker, a shadow inside along its top. The rim, a band of the drawer's own
+     color along its top edge, is there only in the third green. */
+  .dr {
+    position: relative; min-width: 0; display: flex; align-items: center; gap: 9px; white-space: nowrap; cursor: pointer;
+    margin-top: 5px; height: 40px; padding: 0 9px 0 18px; border-radius: 9px;
+    font-size: 16.8px; font-weight: 700; background: var(--bg); color: var(--on);
+    box-shadow: inset 0 var(--rim-w, 0px) 0 var(--rim-c, transparent), inset 0 1px 0 oklch(1 0 0 / 0.22), inset 0 -2px 0 oklch(0 0 0 / 0.12), inset 0 9px 12px -8px oklch(0 0 0 / 0.30);
+    filter: brightness(0.86); transition: margin-top 0.22s, height 0.22s, filter 0.22s, color 0.5s;
+  }
+  /* Pulled out: taller, lit, a shadow under it on the page */
+  .dr.on {
+    margin-top: 0; height: 45px; filter: none;
+    box-shadow: inset 0 var(--rim-w, 0px) 0 var(--rim-c, transparent), inset 0 1px 0 oklch(1 0 0 / 0.40), inset 0 -2px 0 oklch(0 0 0 / 0.10), 0 5px 9px -4px var(--drawer-shadow);
+  }
+  /* Level: neither, as tall as one pushed in, in its full color, a little shadow under it */
+  .dr.level {
+    filter: none;
+    box-shadow: inset 0 var(--rim-w, 0px) 0 var(--rim-c, transparent), inset 0 1px 0 oklch(1 0 0 / 0.32), inset 0 -2px 0 oklch(0 0 0 / 0.10), 0 3px 6px -3px var(--drawer-shadow);
+  }
+  .dr .name { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+  .dr .mv { margin-left: auto; display: inline-flex; }
+  .dr kbd.kb { background: color-mix(in oklab, var(--on) 10%, transparent); border-color: color-mix(in oklab, var(--on) 40%, transparent); color: var(--on); }
+  .cnt { flex: none; font-variant-numeric: tabular-nums; font-weight: 600; opacity: 0.75; }
+  .cnt.done { opacity: 0.9; }
+  .cnt.done svg { display: block; width: 17px; height: 17px; }
+  /* Low: off the inbox's lists, lower and slimmer, the mist shorter */
+  .low .mist { height: 84px; }
+  .low .float { bottom: 8px; }
+  .low .drawers { height: 34px; gap: 7px; }
+  .low .dr { margin-top: 4px; height: 30px; padding: 0 6px 0 14px; border-radius: 8px; font-size: 15px; gap: 7px; }
+  .low .dr.on { margin-top: 0; height: 34px; }
+  .low .dr kbd.kb { min-width: 20px; height: 20px; font-size: 11.5px; padding: 0 5px 0 3px; }
+  .low .dr kbd.kb .arr { width: 11px; height: 11px; }
+  .low .cnt.done svg { width: 15px; height: 15px; }
+
+  /* ---- All: the greens side by side ---- */
+  .board { display: flex; flex-direction: column; gap: 26px; }
+  .board h3 { display: flex; align-items: baseline; gap: 10px; margin: 0 2px 8px; font-size: 15px; font-weight: 600; cursor: pointer; }
+  .board h3 span { font-size: 12.5px; font-weight: 400; color: var(--muted); }
+  .board h3:hover { color: var(--pick); }
+  .pair { display: grid; grid-template-columns: repeat(auto-fit, minmax(520px, 1fr)); gap: 10px; }
+  .strip {
+    border-radius: 12px; padding: 22px 14px 10px; background: var(--background); color: var(--text);
+    font-family: 'Atkinson Hyperlegible Next', 'Waterway Sans', -apple-system, system-ui, sans-serif;
+    box-shadow: 0 0 0 0.5px oklch(0 0 0 / 0.25); display: flex; flex-direction: column; gap: 12px;
+  }
+  .strip .drawers { cursor: default; }
+  .strip .dr { cursor: default; }
+  .strip .note { font: 11.5px -apple-system, system-ui, sans-serif; color: var(--secondary); margin: -4px 4px 0; }
+
+  @media (prefers-reduced-motion: reduce) { .dr { transition: none; } }
+</style>
+</head>
+<body>
+<header>
+  <h1>The drawers, empty and everywhere</h1>
+  <span class="segmented" id="view"><button data-v="one">One</button><button data-v="all">All</button></span>
+  <span class="segmented" id="theme"><button data-v="light">Light</button><button data-v="dark">Dark</button></span>
+  <span class="label">Empty:</span>
+  <span class="segmented" id="empty"><button data-v="none">Neither</button><button data-v="sort">Sort through</button><button data-v="back">Get back to</button><button data-v="both">Both</button></span>
+  <label class="slider" title="How much of the drawer's own color is in its green">Tinge <input type="range" id="tinge" min="0" max="40" step="1"><output id="tinge-out"></output></label>
+  <label class="slider" title="The green's hue (OKLCH)">Green <input type="range" id="hue" min="125" max="175" step="1"><output id="hue-out"></output></label>
+  <span class="hint">
+    <kbd>J</kbd><kbd>K</kbd> pick <i>·</i> <kbd>↩</kbd> open, <kbd>esc</kbd> back <i>·</i>
+    <kbd>I</kbd><kbd>E</kbd><kbd>A</kbd> into a drawer <i>·</i> <kbd>⌘Z</kbd> undo <i>·</i>
+    <kbd>1</kbd>–<kbd>5</kbd> lists, <kbd>⇥</kbd> drawers <i>·</i> <kbd>←</kbd><kbd>→</kbd> greens
+  </span>
+</header>
+<main>
+  <nav id="nav"></nav>
+  <section id="stage">
+    <div class="stage-title" id="title"></div>
+    <div id="win"></div>
+    <div class="values" id="values"></div>
+  </section>
+</main>
+<script>
+// MARK: Colors in OKLCH, and mixing them in OKLab
+
+const rad = d => d * Math.PI / 180;
+const toLab = ([L, C, h]) => [L, C * Math.cos(rad(h)), C * Math.sin(rad(h))];
+function toLch([L, a, b]) {
+  let h = Math.atan2(b, a) * 180 / Math.PI;
+  if (h < 0) h += 360;
+  return [L, Math.hypot(a, b), h];
+}
+const mix = (x, y, t) => { const a = toLab(x), b = toLab(y); return toLch(a.map((v, i) => v * (1 - t) + b[i] * t)); };
+// From hue h toward hue to, by t of the shorter way round.
+const lean = (h, to, t) => (h + t * ((((to - h) % 360) + 540) % 360 - 180) + 360) % 360;
+const css = ([L, C, h]) => `oklch(${L.toFixed(3)} ${C.toFixed(3)} ${h.toFixed(1)})`;
+
+// The drawers' own colors, theme.rs's: the front, what's written on it, the heading's line.
+const OWN = {
+  light: {
+    sort: { c: [0.880, 0.155, 93], on: [0.360, 0.080, 75], stroke: [0.840, 0.165, 88] },
+    back: { c: [0.635, 0.195, 27], on: [0.990, 0.010, 25], stroke: [0.635, 0.195, 27] },
+    archive: { c: [0.790, 0.012, 250], on: [0.280, 0.015, 250], stroke: [0.740, 0.014, 250] },
+  },
+  dark: {
+    sort: { c: [0.760, 0.125, 90], on: [0.240, 0.045, 80], stroke: [0.740, 0.120, 90] },
+    back: { c: [0.580, 0.140, 27], on: [0.950, 0.012, 25], stroke: [0.600, 0.145, 27] },
+    archive: { c: [0.500, 0.009, 70], on: [0.940, 0.005, 70], stroke: [0.540, 0.009, 70] },
+  },
+};
+// The green, before its tinge: lightness and chroma (the hue is the slider's). In the dark,
+// toned down as the other drawers are.
+const GREEN = { light: [0.760, 0.165], dark: [0.640, 0.130] };
+
+const GREENS = [
+  { n: 1, name: 'A drop of its color', short: 'one green, mixed with a little of the drawer’s color',
+    note: 'One green for both, mixed (in OKLab) with a little of the drawer’s own color: Sort through’s a touch yellower and lighter, Get back to’s a touch warmer and duller. Tinge: how much of its color goes in.' },
+  { n: 2, name: 'Its weight', short: 'as light as its color, the same text on it, the hue leaning to it',
+    note: 'Each green as light as the drawer’s own color, with the same kind of text on it: Sort through a light spring green with dark text, Get back to a deep green with white text. Tinge: how far the hue leans toward its color.' },
+  { n: 3, name: 'A rim of its color', short: 'one green, its color along the top edge',
+    note: 'One green for both, the drawer’s own color along its top edge, where the light catches it. Tinge: how thick the rim is.' },
+  { n: 4, name: 'A blush', short: 'one green, turning to its color around its key',
+    note: 'One green for both, turning toward the drawer’s color at its right end, around its key. Tinge: how far it turns.' },
+];
+const OFF = [
+  { n: 1, name: 'Where you are', short: 'a message’s drawer pulled out on its page, the rest pushed in',
+    note: 'On a message’s page, the drawer it’s in stays pulled out, as on its list. On Sent, News and Spam, and on a message from them, all three are pushed in.' },
+  { n: 2, name: 'Level', short: 'off the inbox’s lists, none pulled out nor pushed in',
+    note: 'Off the drawers’ own lists, none pulled out and none pushed in: all three level, in their full colors, a little shadow under each, ready to take a message. Only a drawer’s list pulls one out.' },
+  { n: 3, name: 'Low', short: 'as 1, lower and slimmer off the inbox’s lists',
+    note: 'As 1, but off the drawers’ lists they sit lower and slimmer (34 px, the mist shorter), so they take less of a message’s page and of Sent, News and Spam.' },
+];
+
+// A drawer's look: its own colors, or its green when it's empty (not the archive's).
+function look(theme, id, empty, g = state.g) {
+  const own = OWN[theme][id];
+  if (!empty || id === 'archive') return { bg: css(own.c), on: css(own.on), stroke: css(own.stroke), front: own.c, textL: own.on };
+  const t = state.tinge / 100;
+  const G = [...GREEN[theme], state.hue];
+  let front = G;
+  if (g === 1) front = mix(G, own.c, t);
+  if (g === 2) front = [own.c[0], G[1], lean(state.hue, own.c[2], t)];
+  let bg = css(front);
+  let rim = null;
+  if (g === 3) rim = { c: css(own.c), w: +(2 + 8 * t).toFixed(1) };
+  let blush = null;
+  if (g === 4) {
+    blush = mix(G, own.c, Math.min(1, 2.5 * t));
+    bg = `linear-gradient(100deg in oklab, ${css(G)} 30%, ${css(blush)})`;
+  }
+  // Dark text on a light green, as on the yellow; light on a deep one, as on the red.
+  const text = front[0] >= 0.68 ? [0.300, 0.075, front[2]] : [0.985, 0.015, front[2]];
+  return { bg, on: css(text), stroke: css(front), front, text, rim, blush, empty: true };
+}
+
+// MARK: The app's colours (theme.rs), light and "Warm graphite"
+
+const THEMES = {
+  light: {
+    'frame-top': 'oklch(0.620 0.120 225)', 'frame-bottom': 'oklch(0.420 0.140 258)',
+    'toolbar-text': 'oklch(0.970 0.020 230)', 'tab-pill': 'oklch(0.970 0.020 230)', 'tab-pill-text': 'oklch(0.420 0.140 258)',
+    background: 'oklch(0.984 0.005 240)', sheet: 'oklch(1 0 0)', hover: 'oklch(0.950 0.010 240)',
+    text: 'oklch(0.250 0.020 255)', secondary: 'oklch(0.520 0.020 250)', placeholder: 'oklch(0.700 0.015 245)',
+    border: 'oklch(0.880 0.010 240)', heading: 'oklch(0.440 0.020 252)', icon: 'oklch(0.560 0.022 250)',
+    picture: 'oklch(0.925 0.010 245)', danger: 'oklch(0.560 0.190 25)',
+    'new-sender': 'oklch(0.540 0.200 305)', 'new-sender-background': 'oklch(0.955 0.035 305)', 'new-sender-border': 'oklch(0.760 0.120 305)',
+    'selection-dot': 'oklch(0.760 0.150 82)',
+    'fold-light': 'oklch(0.780 0.100 240)', fold: 'oklch(0.580 0.160 250)', 'fold-shadow': 'oklch(0.300 0.050 255 / 0.30)',
+    'drawer-shadow': 'oklch(0.300 0.050 255 / 0.40)',
+    shadowColor: [0.300, 0.050, 255, 0.10],
+  },
+  dark: {
+    'frame-top': 'oklch(0.420 0.070 225)', 'frame-bottom': 'oklch(0.290 0.080 258)',
+    'toolbar-text': 'oklch(0.910 0.018 230)', 'tab-pill': 'oklch(0.225 0.009 70)', 'tab-pill-text': 'oklch(0.910 0.018 230)',
+    background: 'oklch(0.215 0.005 70)', sheet: 'oklch(0.250 0.006 70)', hover: 'oklch(0.265 0.006 70)',
+    text: 'oklch(0.880 0.010 85)', secondary: 'oklch(0.705 0.011 75)', placeholder: 'oklch(0.530 0.009 75)',
+    border: 'oklch(0.355 0.007 70)', heading: 'oklch(0.770 0.010 80)', icon: 'oklch(0.680 0.010 75)',
+    picture: 'oklch(0.320 0.007 70)', danger: 'oklch(0.720 0.165 25)',
+    'new-sender': 'oklch(0.740 0.150 305)', 'new-sender-background': 'oklch(0.300 0.060 305)', 'new-sender-border': 'oklch(0.440 0.110 305)',
+    'selection-dot': 'oklch(0.820 0.140 86)',
+    'fold-light': 'oklch(0.800 0.090 235)', fold: 'oklch(0.620 0.130 245)', 'fold-shadow': 'oklch(0 0 0 / 0.50)',
+    'drawer-shadow': 'oklch(0 0 0 / 0.45)',
+    shadowColor: [0, 0, 0, 0.45],
+  },
+};
+// theme.rs's card shadow: [how dark, down, blur (a sigma), spread].
+const CARD_SHADOW = [[0.55, 0, 0, 0.5], [0.6, 1, 3, 0], [0.4, 3, 8, -2], [0, 24, 48, -12]];
+const shadow = (layers, [l, c, h, a]) => layers
+  .map(([alpha, y, blur, spread]) => `0 ${y}px ${blur * 2}px ${spread}px oklch(${l} ${c} ${h} / ${(a * alpha).toFixed(3)})`)
+  .join(', ');
+function themeVars(theme) {
+  const t = THEMES[theme];
+  const sort = OWN[theme].sort;
+  return Object.entries(t).filter(([, v]) => typeof v === 'string').map(([k, v]) => `--${k}:${v}`).join(';') +
+    `;--shadow-card:${shadow(CARD_SHADOW, t.shadowColor)};--sort-c:${css(sort.c)};--sort-on:${css(sort.on)}`;
+}
+
+// MARK: The lists and the mail (sample.rs's, more of it). t: minutes ago.
+
+const DRAWERS = [
+  { id: 'sort', name: 'Sort through', key: 'I' },
+  { id: 'back', name: 'Get back to', key: 'E' },
+  { id: 'archive', name: 'Archive', key: 'A' },
+];
+const TABS = [{ id: 'inbox', name: 'Inbox' }, { id: 'sent', name: 'Sent' }, { id: 'news', name: 'News' }, { id: 'spam', name: 'Spam' }];
+const LIST_NAMES = { sort: 'Inbox', back: 'Inbox', archive: 'Inbox', sent: 'Sent', news: 'News', spam: 'Spam' };
+const BY_KEY = { i: 'sort', e: 'back', a: 'archive' };
+const isDrawer = id => DRAWERS.some(d => d.id === id);
+
+const MAIL = [
+  { id: 1, box: 'sort', t: 12, unread: true, s: '[waterway] Build failed on main', who: 'Forge',
+    p: 'The build for commit 232e3e1 on main failed. cargo test: 1 failed, 41 passed. View the log on forge.dev.',
+    b: ['The build for commit 232e3e1 on main failed.', 'cargo test: 1 failed, 41 passed<br>store::tests::search_finds_words_in_the_body … FAILED', 'View the log on forge.dev.'] },
+  { id: 2, box: 'sort', t: 48, unread: true, files: 1, s: 'Q4 numbers', who: 'Sarah Miller',
+    p: 'Hey, Here are the Q4 numbers so far. Revenue is up 12% on Q3, mostly from the annual plans. Churn is flat.',
+    b: ['Hey,', 'Here are the Q4 numbers so far. Revenue is up 12% on Q3, mostly from the annual plans. Churn is flat, which is better than we feared after the price change in October.',
+      'New signups are down a little in November, but the trial-to-paid rate went up from 18% to 23%, so we’re ahead overall. The spreadsheet has it by month and by plan.',
+      'Two things I’d like your take on before Friday: whether we keep the discount on the annual plan into January, and whether to move the support hire up to Q1.',
+      'Can we go through it on Thursday? Anything after 2 works for me.', 'Sarah'] },
+  { id: 3, box: 'sort', t: 95, s: 'Chata cez Silvestra', who: 'Peter Horváth', files: 1,
+    p: 'Čau, chata je na Silvestra voľná, takže to platí. Kľúče si vyzdvihnem v piatok, mapu posielam v prílohe.',
+    b: ['Čau,', 'chata je na Silvestra voľná, takže to platí. Kľúče si vyzdvihnem v piatok, mapu posielam v prílohe.',
+      'Drevo tam je, ale zober si spacák, v podkroví býva zima. Do obchodu pôjdeme v sobotu ráno, kým nezavrú.', 'Peter'] },
+  { id: 4, box: 'sort', t: 130, unread: true, s: 'Večera v sobotu?', who: 'Jana Nováková',
+    p: 'Ahoj, máte v sobotu večer čas? Chceli by sme vás pozvať na večeru, konečne sme dokončili kuchyňu.',
+    b: ['Ahoj,', 'máte v sobotu večer čas? Chceli by sme vás pozvať na večeru, konečne sme dokončili kuchyňu.',
+      'Nech príde aj Ľuba, miesta je dosť. Ak pôjdete autom, zaparkujte radšej na ulici pri vŕbe.', 'Jana'] },
+  { id: 5, box: 'sort', t: 200, unread: true, newSender: 'emma@talenthub.io', s: '5 Rust roles that match your profile', who: 'Emma from TalentHub',
+    p: 'Hi there! We found 5 new Rust roles that match your profile: Senior Rust Engineer, remote (EU), Systems Engineer…',
+    b: ['Hi there!', 'We found 5 new Rust roles that match your profile:', '- Senior Rust Engineer, remote (EU)<br>- Systems Engineer, Berlin<br>- Staff Engineer, Vienna',
+      'Click through to see the salaries. Tracking pixels and logos aren’t loaded until you approve this sender.', 'Emma'] },
+  { id: 6, box: 'sort', t: 340, s: 'Moodboard for the new site', who: 'Maria Rossi',
+    p: 'Hi, I put together a first moodboard for the redesign: calm blues, lots of white space, and the wave from your logo.' },
+  { id: 7, box: 'sort', t: 610, unread: true, files: 1, s: 'Faktúra 2026/11', who: 'Tomáš Kováč',
+    p: 'Dobrý deň, v prílohe posielam faktúru za vedenie účtovníctva za november. Splatnosť je 14 dní.' },
+  { id: 8, box: 'sort', t: 980, unread: true, newSender: 'lukas@example.com', s: 'Partnership opportunity', who: 'Lukas Berger',
+    p: "Hello, I came across your work and I think there's a good fit with a client of ours who needs a native macOS app." },
+
+  { id: 10, box: 'back', t: 1500, thread: 3, files: 1, s: 'Contract for the redesign', who: 'Maria Rossi',
+    p: 'Hi, Attached is the contract for the website redesign we talked about on Tuesday. The scope is the same as in the proposal.',
+    before: [
+      { who: 'Maria Rossi', when: '3 days ago', b: ['Hi,', 'Here’s the proposal for the website redesign: a new home page, the pricing page, and the docs moved over to the new look. Six weeks, in three steps, each with a review.', 'Let me know what you think.', 'Maria'] },
+      { who: 'Me', mine: true, when: '2 days ago', b: ['Looks good. Can we do the docs last, after the launch? The rest is as I’d want it.'] },
+    ],
+    b: ['Hi,', 'Attached is the contract for the website redesign we talked about on Tuesday. The scope is the same as in the proposal, with the docs moved to the end as you asked.',
+      'If it looks right, sign it and send it back, and I’ll start on Monday.', 'Maria'] },
+  { id: 11, box: 'back', t: 4200, s: 'Daňové priznanie: doklady', who: 'Tomáš Kováč',
+    p: 'Dobrý deň, do konca januára potrebujem potvrdenie o príjmoch a výpisy z účtu za celý rok.' },
+
+  { id: 13, box: 'archive', t: 300, s: 'Your parcel is on its way', who: 'Parcelo',
+    p: 'Your order 2026-118842 has shipped and should arrive on Thursday between 9 and 13.' },
+  { id: 14, box: 'archive', t: 1700, thread: 4, s: 'Lunch on Friday?', who: 'Martin Kučera', p: 'Perfect, see you at 12:30 at the usual place.' },
+  { id: 15, box: 'archive', t: 2000, s: '[waterway] Release 0.4 published', who: 'Forge', p: 'Release 0.4 is out: threads, the folded corner, and blocking senders.' },
+  { id: 16, box: 'archive', t: 5200, files: 1, s: 'Invoice for December', who: 'Mailhost', p: 'Thanks for your payment. Your invoice for December is attached.' },
+  { id: 17, box: 'archive', t: 30000, files: 1, s: 'Boarding pass: BTS → LIS', who: 'Skyline Air',
+    p: 'Your boarding pass for flight SK 2214 on 17 November is attached. Boarding closes 20 minutes before departure.' },
+  { id: 18, box: 'archive', t: 36000, thread: 2, s: 'Fotky z výletu', who: 'Peter Horváth',
+    p: 'Tu sú fotky z výletu, tie z hrebeňa sú najlepšie. Pošli mi aj tvoje, keď budeš mať chvíľu.' },
+
+  { id: 20, box: 'news', t: 70, unread: true, s: 'This Week in Systems #212', who: 'Systems Weekly',
+    p: 'A faster allocator for small objects, async drop at last, and a long read on writing a text editor from scratch.',
+    b: ['Hello, and welcome to issue 212.', 'This week: a faster allocator for small objects, async drop at last, and a long read on writing a text editor from scratch, from the rope to the undo history.',
+      'Also: why your build cache misses more than you think, a tour of a database’s write-ahead log, and twelve small crates worth knowing.',
+      'Quote of the week: “The best code is the code you deleted on purpose.”', 'See you next week.'] },
+  { id: 21, box: 'news', t: 900, s: 'Winter trails are open', who: 'Tatra Hiking Club',
+    p: 'The winter trails above the valley are open from Saturday. Crampons are a must past the second hut.' },
+  { id: 22, box: 'news', t: 4000, s: 'Twelve books for the long nights', who: 'The Reading Room',
+    p: 'Our picks for December: three thick novels, a slim book of essays, and the history of the lighthouse.' },
+
+  { id: 24, box: 'sent', t: 40, s: 'Re: Q4 numbers', who: 'Sarah Miller', p: 'Thursday at 3 works. I’ll bring the churn by cohort.' },
+  { id: 25, box: 'sent', t: 2900, s: 'Re: Proposal for the redesign', who: 'Maria Rossi', p: 'Looks good. Can we do the docs last, after the launch?' },
+  { id: 26, box: 'sent', t: 36500, s: 'Re: Fotky z výletu', who: 'Peter Horváth', p: 'Super, ďakujem! Moje pošlem cez víkend.' },
+
+  { id: 27, box: 'spam', t: 150, s: 'You have (1) package waiting', who: 'Parce1 Delivery', p: 'We tried to deliver your package. Confirm your address within 24 hours to avoid return.' },
+  { id: 28, box: 'spam', t: 2500, s: 'Congratulations! Claim your reward', who: 'Rewards Center', p: 'You have been selected for an exclusive reward. Click here to claim it now.' },
+];
+const ORIGINAL = Object.fromEntries(MAIL.map(m => [m.id, m.box]));
+const clone = mail => mail.map(m => ({ ...m }));
+let mail = clone(MAIL);
+// The archive's older mail, which this mockup doesn't list.
+const OLDER = 1277;
+
+const NOW = new Date(2026, 11, 8, 15, 0);
+const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
+function dateHeading(t) {
+  const sinceMidnight = NOW.getHours() * 60 + NOW.getMinutes();
+  if (t < sinceMidnight) return 'Today';
+  if (t < sinceMidnight + 1440) return 'Yesterday';
+  if (t < sinceMidnight + 7 * 1440) return 'Last week';
+  const d = new Date(NOW.getTime() - t * 60000);
+  return `${MONTHS[d.getMonth()]} ${d.getFullYear()}`;
+}
+function ago(t) {
+  const n = (k, unit) => `${k} ${unit}${k === 1 ? '' : 's'} ago`;
+  if (t < 60) return n(t, 'minute');
+  if (t < 1440) return n(Math.round(t / 60), 'hour');
+  return n(Math.round(t / 1440), 'day');
+}
+
+// MARK: State (what's picked is kept)
+
+const KEY = 'waterway-drawers-empty';
+const state = Object.assign({ g: 1, o: 1, tinge: 15, hue: 150, theme: 'light', view: 'one' }, JSON.parse(localStorage.getItem(KEY) || '{}'));
+const save = () => localStorage.setItem(KEY, JSON.stringify(state));
+// list: the list shown, or the one the open message is from; drawer: the inbox's last one;
+// open: the message whose page is shown; shown: while a drawer opens, the one that was open;
+// flying: a message on its way into a drawer, which doesn't count there until it lands.
+const nav = { list: 'sort', drawer: 'sort', open: null, sel: {}, undo: [], scroll: {}, shown: null, flying: null };
+
+const list = id => mail.filter(m => m.box === id).sort((a, b) => a.t - b.t);
+const countOf = id => mail.filter(m => m.box === id && m.id !== nav.flying).length + (id === 'archive' ? OLDER : 0);
+const isEmpty = id => countOf(id) === 0;
+function selectedId() {
+  const l = list(nav.list);
+  const id = nav.sel[nav.list];
+  return l.some(m => m.id === id) ? id : l[0]?.id;
+}
+
+// Empty: the drawers' mail into the archive, or back where it was.
+function setEmpty(which) {
+  for (const id of ['sort', 'back']) {
+    const empty = which === 'both' || which === id;
+    mail.forEach(m => {
+      if (ORIGINAL[m.id] !== id) return;
+      if (empty && m.box === id) m.box = 'archive';
+      if (!empty && m.box === 'archive') m.box = id;
+    });
+  }
+  nav.undo = [];
+}
+setEmpty('both');
+
+// MARK: Pieces
+
+const esc = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+const svg = (paths, cls = '', width = 2) => `<svg class="${cls}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="${width}" stroke-linecap="round" stroke-linejoin="round">${paths}</svg>`;
+const ICON = {
+  search: svg('<path d="m21 21-4.34-4.34"/><circle cx="11" cy="11" r="8"/>'),
+  compose: svg('<path d="M12 3H5a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"/><path d="M18.375 2.625a1 1 0 0 1 3 3l-9.013 9.014a2 2 0 0 1-.853.505l-2.873.84a.5.5 0 0 1-.62-.62l.84-2.873a2 2 0 0 1 .506-.852z"/>'),
+  more: svg('<circle cx="12" cy="12" r="1"/><circle cx="12" cy="5" r="1"/><circle cx="12" cy="19" r="1"/>'),
+  clip: svg('<path d="m16 6-8.414 8.586a2 2 0 0 0 2.829 2.829l8.414-8.586a4 4 0 1 0-5.657-5.657l-8.379 8.551a6 6 0 1 0 8.485 8.485l8.379-8.551"/>'),
+  help: svg('<circle cx="12" cy="12" r="10"/><path d="M9.09 9a3 3 0 0 1 5.83 1c0 2-3 3-3 3"/><path d="M12 17h.01"/>'),
+  chev: svg('<path d="m9 18 6-6-6-6"/>', 'chev'),
+  back: svg('<path d="m15 18-6-6 6-6"/>', '', 2.2),
+  person: svg('<circle cx="12" cy="8" r="4.5"/><path d="M4 21a8 8 0 0 1 16 0"/>', '', 1.8),
+  newSender: svg('<circle cx="10" cy="8" r="4.5"/><path d="M2.5 21a7.5 7.5 0 0 1 11-6.6"/><circle cx="18" cy="18" r="2.5"/><path d="m20 20 1.5 1.5"/>', '', 1.8),
+};
+const ARROW = svg('<path d="M12 5v14"/><path d="m19 12-7 7-7-7"/>', 'arr', 2.5);
+const CHECK = svg('<path d="M20 6 9 17l-5-5"/>', '', 3);
+const FOLD = '<div class="fold"><div class="cut"></div><div class="flap-shadow"><div class="flap"></div></div></div>';
+const ENVELOPE = '<svg viewBox="0 0 34 24" width="34" height="24"><rect x="0.75" y="0.75" width="32.5" height="22.5" rx="3.5" fill="var(--sheet)" stroke="var(--border)" stroke-width="1.5"/><path d="M2.5 3.5 17 14 31.5 3.5" fill="none" stroke="var(--secondary)" stroke-width="1.5" stroke-linejoin="round"/></svg>';
+
+// underline.rs's outline, in a box `width` wide and 11.5 tall, drawn as far as `drawn` (0 to 1):
+// the top edge of a flattened ellipse, thinning out to a point on the left and to a round tip
+// 1.8 thick on the right, turned a degree; its end round as it's drawn in.
+const UL = { height: 11.5, thickness: 3.5, tip: 1.8, turn: -Math.PI / 180, steps: 48, cap: 8, drawIn: 550 };
+function underlineOutline(width, drawn) {
+  const { height, thickness, tip, turn, steps, cap } = UL;
+  const rx = width / 2, ry = height / 2 - thickness / 2, cx = width / 2, cy = height / 2;
+  const middle = a => [cx - rx * Math.cos(a), cy - ry * Math.sin(a)];
+  const thick = a => a <= Math.PI / 2 ? thickness * Math.sin(a) : tip + (thickness - tip) * Math.sin(a);
+  const edge = (a, side) => { const [x, y] = middle(a); return [x, y + side * thick(a) / 2]; };
+  const cut = Math.min(1, Math.max(0, drawn)) * width;
+  const end = Math.acos(Math.min(1, Math.max(-1, (cx - cut) / rx)));
+  const points = [];
+  for (let s = 0; s <= steps; s++) points.push(edge(end * s / steps, -1));
+  const [x, y] = middle(end), r = thick(end) / 2;
+  for (let s = 1; s < cap; s++) {
+    const a = Math.PI * s / cap - Math.PI / 2;
+    points.push([x + r * Math.cos(a), y + r * Math.sin(a)]);
+  }
+  for (let s = steps; s >= 1; s--) points.push(edge(end * s / steps, 1));
+  const sin = Math.sin(turn), cos = Math.cos(turn);
+  return points.map(([px, py]) => [cx + (px - cx) * cos - (py - cy) * sin, cy + (px - cx) * sin + (py - cy) * cos]);
+}
+const pathOf = points => 'M' + points.map(([x, y]) => `${x.toFixed(2)} ${y.toFixed(2)}`).join('L') + 'Z';
+// CSS's cubic-bezier(x1, y1, x2, y2) at x.
+function bezier(x1, y1, x2, y2, x) {
+  const b = (a, c, t) => 3 * (1 - t) ** 2 * t * a + 3 * (1 - t) * t * t * c + t ** 3;
+  let lo = 0, hi = 1;
+  for (let i = 0; i < 32; i++) { const m = (lo + hi) / 2; if (b(x1, x2, m) < x) lo = m; else hi = m; }
+  return b(y1, y2, (lo + hi) / 2);
+}
+// The headings' lines, drawn in from the left as a drawer opens.
+function drawUnderlines(drawIn) {
+  document.querySelectorAll('#win .u').forEach(u => {
+    const w = u.offsetWidth + 6;
+    u.querySelector('svg')?.remove();
+    u.insertAdjacentHTML('beforeend', `<svg class="line" viewBox="0 0 ${w} ${UL.height}"><path/></svg>`);
+    const path = u.querySelector('path');
+    if (!drawIn || reduceMotion.matches) { path.setAttribute('d', pathOf(underlineOutline(w, 1))); return; }
+    const start = performance.now();
+    const frame = now => {
+      const x = Math.min(1, (now - start) / UL.drawIn);
+      path.setAttribute('d', pathOf(underlineOutline(w, bezier(0.3, 0.7, 0.3, 1, x))));
+      if (x < 1) requestAnimationFrame(frame);
+    };
+    path.setAttribute('d', pathOf(underlineOutline(w, 0)));
+    requestAnimationFrame(frame);
+  });
+}
+
+function countHtml(n) {
+  return n ? `<span class="cnt">${n.toLocaleString('en-US')}</span>` : `<span class="cnt done" title="Nothing in it">${CHECK}</span>`;
+}
+// One drawer: st is '' (pushed in), 'on' (pulled out) or 'level'.
+function drawerHtml(d, st, lk, n) {
+  const rim = lk.rim ? `;--rim-c:${lk.rim.c};--rim-w:${lk.rim.w}px` : '';
+  return `<div class="dr ${st}" data-sec="${d.id}" data-bg="${lk.bg}" style="--bg:${lk.bg};--on:${lk.on};--stroke:${lk.stroke}${rim}" ` +
+    `title="A click opens ${d.name}. ${d.key} moves the selected message into it.">` +
+    `<span class="name">${d.name}</span>${countHtml(n)}<span class="mv"><kbd class="kb">${ARROW}${d.key}</kbd></span></div>`;
+}
+
+// Whether a list of the inbox's drawers is what the page shows.
+const onDrawerList = () => !nav.open && isDrawer(nav.list);
+function drawerStates() {
+  const st = {};
+  const inIt = nav.open ? mail.find(m => m.id === nav.open)?.box : null;
+  for (const d of DRAWERS) {
+    if (onDrawerList()) st[d.id] = d.id === (nav.shown ?? nav.list) ? 'on' : '';
+    else if (state.o === 2) st[d.id] = 'level';
+    else st[d.id] = d.id === inIt ? 'on' : '';
+  }
+  return st;
+}
+function drawersRow(theme) {
+  const st = drawerStates();
+  return `<div class="drawers">${DRAWERS.map(d => drawerHtml(d, st[d.id], look(theme, d.id, isEmpty(d.id)), countOf(d.id))).join('')}</div>`;
+}
+
+function rowHtml(m, sel) {
+  const stack = m.thread ? `<span class="stack"><i></i><b>${m.thread}</b></span>` : '';
+  const clip = m.files ? `<span class="clip">${ICON.clip}</span>` : '';
+  const mark = m.newSender ? `<span class="mark">${ICON.help}</span>` : '';
+  const who = m.box === 'sent' ? `To ${m.who}` : m.who;
+  return `<div class="row${m.unread ? ' unread' : ''}${sel ? ' sel' : ''}" data-id="${m.id}">` +
+    `<div class="line"><span class="subj">${esc(m.s)}</span>${stack}${clip}</div>` +
+    `<div class="pv">${mark}<span class="who${m.newSender ? ' new' : ''}">${esc(who)}</span>${ICON.chev}<span class="txt">${esc(m.p)}</span></div>` +
+    `${m.unread ? FOLD : ''}</div>`;
+}
+
+const EMPTY = {
+  sort: ['Inbox zero', 'Nothing to sort through.'],
+  back: ['Nothing to get back to', 'E on a message puts it here.'],
+  archive: ['The archive is empty', 'A on a message puts it here.'],
+  sent: ['Nothing sent', ''], news: ['No news', ''], spam: ['No spam', ''],
+};
+function listPage() {
+  const id = nav.list;
+  const l = list(id);
+  let head = '';
+  if (isDrawer(id)) {
+    const d = DRAWERS.find(x => x.id === id);
+    const lk = look(state.theme, id, isEmpty(id));
+    head = `<div class="sh" style="--stroke:${lk.stroke}" data-stroke="${lk.stroke}"><h2><span class="u">${d.name}</span></h2></div>`;
+  }
+  if (!l.length) return head + `<div class="empty"><b>${EMPTY[id][0]}</b><span>${EMPTY[id][1]}</span></div>`;
+  const sel = selectedId();
+  if (id !== 'archive' && id !== 'sent') return head + l.map(m => rowHtml(m, m.id === sel)).join('');
+  let heading = null;
+  return head + l.map(m => {
+    const h = dateHeading(m.t);
+    const dh = h !== heading ? `<div class="dh${heading === null ? ' first' : ''}">${h}</div>` : '';
+    heading = h;
+    return dh + rowHtml(m, m.id === sel);
+  }).join('') + (id === 'archive' ? `<div class="empty"><span>${OLDER.toLocaleString('en-US')} older messages, not in this mockup</span></div>` : '');
+}
+
+function sheetHtml(who, when, body, mine) {
+  const name = mine ? 'Me' : who;
+  return `<div class="sw${mine ? ' mine' : ''}"><div class="who"><div class="pic">${ICON.person}</div><b>${esc(name)}</b><span>${when}</span></div>` +
+    `<div class="sheet">${body.map(p => `<p>${p}</p>`).join('')}</div></div>`;
+}
+function messagePage() {
+  const m = mail.find(x => x.id === nav.open);
+  const first = m.who.split(' ')[0];
+  const body = m.b || [m.p, first];
+  const band = m.newSender
+    ? `<div class="band">${ICON.newSender}<div class="what"><b>New sender<i>·</i><code>${m.newSender}</code></b>` +
+      '<span>Nothing remote loads from their mail until you approve them.</span></div>' +
+      '<span class="btn"><kbd class="kb">Y</kbd>Approve</span><span class="btn block"><kbd class="kb">B</kbd>Block</span></div>'
+    : '';
+  const before = (m.before || []).map(x => sheetHtml(x.who, x.when, x.b, x.mine)).join('');
+  return `<div class="mp"><h1>${esc(m.s)}</h1>${band}${before}${sheetHtml(m.box === 'sent' ? 'Me' : m.who, ago(m.t), body, m.box === 'sent')}</div>`;
+}
+
+function barHtml() {
+  const openTab = isDrawer(nav.list) ? 'inbox' : nav.list;
+  const sorting = countOf('sort');
+  const tabs = TABS.map(t => `<span class="tab${t.id === openTab ? ' open' : ''}" data-tab="${t.id}">${t.name}` +
+    `${t.id === 'inbox' && sorting ? `<span class="count">${sorting}</span>` : ''}</span>`).join('');
+  const back = nav.open ? `<span class="back" data-back>${ICON.back}${LIST_NAMES[nav.list]}</span>` : '';
+  return `<div class="bar"><div class="lights"><i></i><i></i><i></i></div>${back}<div class="tabs">${tabs}</div>` +
+    `<div class="icons"><span>${ICON.search}</span><span>${ICON.compose}</span><span>${ICON.more}</span></div></div>`;
+}
+
+// MARK: Rendering
+
+function windowSize() {
+  const stage = document.getElementById('stage');
+  const W = Math.round(Math.min(1200, Math.max(900, stage.clientWidth)));
+  const top = document.getElementById('win').getBoundingClientRect().top + scrollY;
+  const H = Math.round(Math.min(840, Math.max(620, innerHeight - top - 80)));
+  return { W, H };
+}
+
+function windowHtml(W, H) {
+  const pageW = W - 16;
+  const colW = Math.min(880, pageW - 2 * 160);
+  const low = state.o === 3 && !onDrawerList();
+  return `<div class="win${low ? ' low' : ''}" style="width:${W}px;height:${H}px;${themeVars(state.theme)}">${barHtml()}` +
+    `<div class="page"><div class="scroll"><div class="col" style="width:${colW}px">${nav.open ? messagePage() : listPage()}</div></div>` +
+    `<div class="mist"></div><div class="float">${drawersRow(state.theme)}</div></div></div>`;
+}
+
+// All: each green, light and dark, with both drawers empty and with only one of them.
+const SAMPLE_COUNTS = { sort: 9, back: 3, archive: 1284 };
+function stripHtml(theme, g, openId, empty, note) {
+  const row = DRAWERS.map(d => drawerHtml(d, d.id === openId ? 'on' : '',
+    look(theme, d.id, empty.includes(d.id), g), empty.includes(d.id) ? 0 : SAMPLE_COUNTS[d.id])).join('');
+  return `<div class="strip" style="${themeVars(theme)}"><div class="drawers">${row}</div><div class="note">${note}</div></div>`;
+}
+function boardHtml() {
+  const both = ['sort', 'back'];
+  const ref = `<div><h3>As now<span>with mail in them</span></h3><div class="pair">` +
+    stripHtml('light', 1, 'sort', [], 'Light') + stripHtml('dark', 1, 'sort', [], 'Dark') + '</div></div>';
+  return `<div class="board">${ref}${GREENS.map(g => `<div><h3 data-g="${g.n}">${g.n}. ${g.name}<span>${g.short}</span></h3><div class="pair">` +
+    stripHtml('light', g.n, 'sort', both, 'Light: both empty, Sort through open') +
+    stripHtml('dark', g.n, 'sort', both, 'Dark: both empty, Sort through open') +
+    stripHtml('light', g.n, 'back', ['back'], 'Light: only Get back to empty, open') +
+    stripHtml('dark', g.n, 'back', ['back'], 'Dark: only Get back to empty, open') +
+    stripHtml('light', g.n, 'archive', ['sort'], 'Light: only Sort through empty, the archive open') +
+    stripHtml('dark', g.n, 'archive', ['sort'], 'Dark: only Sort through empty, the archive open') +
+    '</div></div>').join('')}</div>`;
+}
+
+const allView = () => state.view === 'all';
+const scrollKey = () => nav.open ? `m${nav.open}` : nav.list;
+function keepScroll() {
+  const old = document.querySelector('#win .scroll');
+  if (old && old.dataset.key) nav.scroll[old.dataset.key] = old.scrollTop;
+}
+// What the drawers looked like, so a change of color fades rather than jumps (not when the
+// theme, the green or the sliders changed).
+let lastLooks = {};
+let lastKey = '';
+let lastStroke = {};
+function render() {
+  if (!allView()) keepScroll();
+  document.body.classList.toggle('dark-ui', state.theme === 'dark');
+  const win = document.getElementById('win');
+  if (allView()) {
+    win.innerHTML = boardHtml();
+    lastLooks = {};
+  } else {
+    const { W, H } = windowSize();
+    win.innerHTML = windowHtml(W, H);
+    const scroll = win.querySelector('.scroll');
+    scroll.dataset.key = scrollKey();
+    scroll.scrollTop = nav.scroll[scrollKey()] || 0;
+    drawUnderlines(false);
+    fadeLooks();
+  }
+  renderChrome();
+}
+function fadeLooks() {
+  const key = `${state.theme}-${state.g}-${state.tinge}-${state.hue}`;
+  const looks = {};
+  document.querySelectorAll('#win .float .dr').forEach(dr => {
+    const id = dr.dataset.sec;
+    const bg = dr.dataset.bg;
+    looks[id] = bg;
+    const was = lastLooks[id];
+    if (key === lastKey && was && was !== bg && !reduceMotion.matches) {
+      // A gradient doesn't fade: it crossfades from a flat color at least.
+      const from = was.includes('gradient') ? was.match(/oklch\([^)]*\)/)[0] : was;
+      const to = bg.includes('gradient') ? bg.match(/oklch\([^)]*\)/)[0] : bg;
+      dr.animate([{ background: from }, { background: to }], { duration: 600, easing: 'ease-in-out' });
+    }
+  });
+  // The heading's line changes with its drawer.
+  const sh = document.querySelector('#win .sh');
+  const path = sh?.querySelector('path');
+  const was = lastStroke[nav.list];
+  if (path && key === lastKey && was && was !== sh.dataset.stroke && !reduceMotion.matches) {
+    path.animate([{ fill: was }, { fill: sh.dataset.stroke }], { duration: 600, easing: 'ease-in-out' });
+  }
+  if (sh) lastStroke[nav.list] = sh.dataset.stroke;
+  lastLooks = looks;
+  lastKey = key;
+}
+
+function renderChrome() {
+  const g = GREENS[state.g - 1], o = OFF[state.o - 1];
+  document.getElementById('title').innerHTML = allView()
+    ? '<h2>All four greens</h2><span class="by">Light and dark, pulled out and pushed in, beside the other drawers’ colors. The sliders set the tinge and the green here too; a title opens that green in the window.</span>'
+    : `<h2>${g.n}. ${g.name} · ${o.name}</h2><span class="by">${g.note}</span>`;
+  document.querySelectorAll('#view button').forEach(b => b.classList.toggle('on', b.dataset.v === state.view));
+  document.querySelectorAll('#theme button').forEach(b => b.classList.toggle('on', b.dataset.v === state.theme));
+  const emptyNow = isEmpty('sort') && isEmpty('back') ? 'both' : isEmpty('sort') ? 'sort' : isEmpty('back') ? 'back' : 'none';
+  document.querySelectorAll('#empty button').forEach(b => b.classList.toggle('on', b.dataset.v === emptyNow));
+  document.getElementById('tinge').value = state.tinge;
+  document.getElementById('tinge-out').textContent = `${state.tinge}%`;
+  document.getElementById('hue').value = state.hue;
+  document.getElementById('hue-out').textContent = `${state.hue}°`;
+  renderNav();
+  renderValues();
+}
+
+function renderNav() {
+  const chips = n => ['sort', 'back'].map(id => `<i style="background:${look(state.theme, id, true, n).bg}"></i>`).join('');
+  const item = (v, kind, on) => `<button class="item${on ? ' on' : ''}" data-${kind}="${v.n}"><div class="top"><span class="num">${v.n}</span>` +
+    `<span class="name">${v.name}</span>${kind === 'g' ? `<span class="chips">${chips(v.n)}</span>` : ''}</div><p class="tagline">${v.note}</p></button>`;
+  document.getElementById('nav').innerHTML =
+    '<p class="intro"><b>Sort through</b> and <b>Get back to</b> turn green when there’s nothing in them, each green with a tinge of its own color. ' +
+    'The <b>drawers</b> show wherever there’s mail: on a message’s page, on Sent, News and Spam, so a message goes into one from anywhere.</p>' +
+    '<div class="group-label">The empty green</div>' + GREENS.map(v => item(v, 'g', !allView() && v.n === state.g)).join('') +
+    '<div class="group-label">Off the inbox’s lists</div>' + OFF.map(v => item(v, 'o', v.n === state.o)).join('');
+}
+
+// The greens' values, for theme.rs.
+function renderValues() {
+  const line = theme => DRAWERS.slice(0, 2).map(d => {
+    const lk = look(theme, d.id, true);
+    const sw = c => `<span class="sw" style="background:${c}"></span>`;
+    let extra = '';
+    if (lk.rim) extra = `, its rim ${lk.rim.w} px of ${lk.rim.c}`;
+    if (lk.blush) extra = `, blushing to <code>${css(lk.blush)}</code>`;
+    return `${d.name}: ${sw(css(lk.front))}<code>${css(lk.front)}</code>, text <code>${lk.on}</code>${extra}`;
+  }).join(' · ');
+  document.getElementById('values').innerHTML = allView() ? '' :
+    `Empty, light: ${line('light')}<br>Empty, dark: ${line('dark')}`;
+}
+
+// MARK: What the keys and the mouse do
+
+function select(id, scroll) {
+  nav.sel[nav.list] = id;
+  document.querySelectorAll('#win .row.sel').forEach(r => r.classList.remove('sel'));
+  const row = document.querySelector(`#win .row[data-id="${id}"]`);
+  if (!row) return;
+  row.classList.add('sel');
+  if (scroll) row.scrollIntoView({ block: 'nearest' });
+}
+function step(by) {
+  if (nav.open) { document.querySelector('#win .scroll')?.scrollBy({ top: by * 120, behavior: 'smooth' }); return; }
+  const l = list(nav.list);
+  if (!l.length) return;
+  const i = l.findIndex(m => m.id === selectedId());
+  select(l[Math.min(l.length - 1, Math.max(0, i + by))].id, true);
+}
+
+function openMessage(id) {
+  keepScroll();
+  const m = mail.find(x => x.id === id);
+  nav.sel[nav.list] = id;
+  nav.open = id;
+  m.unread = false;
+  nav.scroll[scrollKey()] = 0;
+  render();
+}
+function back() {
+  if (!nav.open) return;
+  keepScroll();
+  nav.open = null;
+  render();
+  select(nav.sel[nav.list], true);
+}
+
+// Going to a list. Between the inbox's drawers, drawn first as it was, then changed, so the
+// drawers move and the heading's line draws in.
+function go(id) {
+  if (id === 'inbox') id = nav.drawer;
+  if (id === nav.list && !nav.open) return;
+  keepScroll();
+  const between = onDrawerList() && isDrawer(id);
+  nav.shown = between ? nav.list : null;
+  nav.list = id;
+  nav.open = null;
+  if (isDrawer(id)) nav.drawer = id;
+  render();
+  if (!between) return;
+  nav.shown = null;
+  void document.getElementById('win').offsetWidth;
+  document.querySelectorAll('#win .float .dr').forEach(d => d.classList.toggle('on', d.dataset.sec === id));
+  drawUnderlines(true);
+}
+
+const reduceMotion = matchMedia('(prefers-reduced-motion: reduce)');
+const animate = () => !allView() && !reduceMotion.matches;
+const drawerEl = id => document.querySelector(`#win .float [data-sec="${id}"]`);
+const centre = r => ({ x: r.left + r.width / 2, y: r.top + r.height / 2 });
+// Where a drawer takes a message in: its keycap.
+const drawerPoint = id => centre((drawerEl(id).querySelector('kbd') || drawerEl(id)).getBoundingClientRect());
+
+function bump(id) {
+  drawerEl(id)?.animate([{ translate: '0 0' }, { translate: '0 -6px' }, { translate: '0 0' }], { duration: 320, easing: 'ease-out' });
+}
+function shake(el) {
+  el?.animate([{ translate: '0 0' }, { translate: '-6px 0' }, { translate: '5px 0' }, { translate: '-3px 0' }, { translate: '0 0' }], { duration: 300 });
+}
+
+// An envelope from a point to another, along a curve (in the viewport's coordinates).
+function flyEnvelope(from, to, done, landing = false) {
+  const env = document.createElement('div');
+  env.className = 'env';
+  env.setAttribute('style', themeVars(state.theme));
+  env.innerHTML = ENVELOPE;
+  document.body.appendChild(env);
+  const lift = Math.min(90, Math.abs(to.y - from.y) * 0.4 + 30);
+  const ctrl = { x: (from.x + to.x) / 2, y: Math.min(from.y, to.y) - lift };
+  const frames = [];
+  for (let i = 0; i <= 16; i++) {
+    const t = i / 16;
+    const x = (1 - t) ** 2 * from.x + 2 * (1 - t) * t * ctrl.x + t * t * to.x;
+    const y = (1 - t) ** 2 * from.y + 2 * (1 - t) * t * ctrl.y + t * t * to.y;
+    const s = landing ? 0.6 + 0.6 * t : 1.2 - 0.65 * t;
+    frames.push({ transform: `translate(${x - 17}px, ${y - 12}px) scale(${s})`, opacity: i === 0 ? 0.2 : 1 });
+  }
+  env.animate(frames, { duration: 620, easing: 'cubic-bezier(.45,0,.3,1)' }).onfinish = () => { env.remove(); done(); };
+}
+// The sheet folds away where it was as the envelope leaves.
+function foldGhost(el) {
+  const r = el.getBoundingClientRect();
+  const ghost = document.createElement('div');
+  ghost.className = 'ghost';
+  ghost.setAttribute('style', `${themeVars(state.theme)};left:${r.left}px;top:${r.top}px;width:${r.width}px;font-family:'Atkinson Hyperlegible Next','Waterway Sans',system-ui;color:var(--text)`);
+  ghost.innerHTML = el.outerHTML;
+  document.body.appendChild(ghost);
+  ghost.animate([{ transform: 'scale(1)', opacity: 1 }, { transform: 'scale(0.06, 0.25)', opacity: 0 }],
+    { duration: 240, easing: 'ease-in', fill: 'forwards' }).onfinish = () => ghost.remove();
+  return centre(r);
+}
+// The part of the open message's page that shows: its last sheet, clipped to the page.
+function visibleSheet() {
+  const sheets = document.querySelectorAll('#win .sheet');
+  return sheets[sheets.length - 1];
+}
+
+function move(to) {
+  const id = nav.open ?? selectedId();
+  if (!id) return;
+  const m = mail.find(x => x.id === id);
+  const el = nav.open ? visibleSheet() : document.querySelector(`#win .row[data-id="${id}"]`);
+  // What's sent stays in Sent (the app moves only the rest of its thread).
+  if (m.box === 'sent') { shake(el); return; }
+  if (m.box === to) { bump(to); return; }
+  const l = list(nav.list);
+  const i = l.findIndex(x => x.id === id);
+  nav.sel[nav.list] = (l[i + 1] || l[i - 1])?.id;
+  nav.undo.push({ id, from: m.box, to, open: nav.open });
+  const from = el && animate() ? foldGhost(el) : null;
+  keepScroll();
+  m.box = to;
+  // Off its page: back to the list it was opened from.
+  nav.open = null;
+  nav.flying = from ? id : null;
+  render();
+  if (!from) { bump(to); return; }
+  flyEnvelope(from, drawerPoint(to), () => {
+    if (nav.flying === id) nav.flying = null;
+    render();
+    bump(to);
+  });
+}
+
+function undo() {
+  const last = nav.undo.pop();
+  if (!last) return;
+  const m = mail.find(x => x.id === last.id);
+  keepScroll();
+  m.box = last.from;
+  nav.list = last.from;
+  if (isDrawer(last.from)) nav.drawer = last.from;
+  nav.sel[nav.list] = m.id;
+  nav.open = last.open;
+  render();
+  const el = nav.open ? visibleSheet() : document.querySelector(`#win .row[data-id="${m.id}"]`);
+  if (!el || !animate()) { bump(last.to); return; }
+  if (!nav.open) el.scrollIntoView({ block: 'nearest' });
+  // Out of the drawer it went into, back to its row or sheet, which shows when it lands.
+  bump(last.to);
+  el.style.opacity = '0';
+  const r = el.getBoundingClientRect();
+  const page = document.querySelector('#win .page').getBoundingClientRect();
+  const y = Math.min(r.top + r.height / 2, page.top + page.height / 2);
+  flyEnvelope(drawerPoint(last.to), { x: r.left + r.width / 2, y }, () => {
+    el.animate([{ opacity: 0, transform: 'scale(0.96)' }, { opacity: 1, transform: 'scale(1)' }], { duration: 180, easing: 'ease-out' });
+    el.style.opacity = '';
+  }, true);
+}
+
+function stepDrawer(by) {
+  const at = DRAWERS.findIndex(d => d.id === nav.list);
+  const next = at < 0 ? 0 : (at + by + DRAWERS.length) % DRAWERS.length;
+  go(DRAWERS[next].id);
+}
+
+function setGreen(n) {
+  state.g = ((n - 1 + GREENS.length) % GREENS.length) + 1;
+  state.view = 'one';
+  save();
+  render();
+}
+
+document.addEventListener('keydown', e => {
+  if (e.target.closest?.('input, textarea, select')) {
+    if (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight') return;
+    e.target.blur();
+  }
+  if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'z') { e.preventDefault(); undo(); return; }
+  if (e.metaKey || e.ctrlKey || e.altKey) return;
+  switch (e.key) {
+    case 'ArrowRight': setGreen(state.g + 1); break;
+    case 'ArrowLeft': setGreen(state.g - 1); break;
+    case 'j': case 'ArrowDown': step(1); break;
+    case 'k': case 'ArrowUp': step(-1); break;
+    case 'Enter': case 'o': if (!nav.open && selectedId()) openMessage(selectedId()); break;
+    case 'Escape': case 'u': back(); break;
+    case 'Tab': stepDrawer(e.shiftKey ? -1 : 1); break;
+    case '1': go('inbox'); break;
+    case '2': go('sent'); break;
+    case '3': go('news'); break;
+    case '4': go('archive'); break;
+    case '5': go('spam'); break;
+    default:
+      if (BY_KEY[e.key] && !allView()) { move(BY_KEY[e.key]); break; }
+      return;
+  }
+  e.preventDefault();
+});
+
+document.getElementById('win').addEventListener('click', e => {
+  const title = e.target.closest('h3[data-g]');
+  if (title) { setGreen(+title.dataset.g); return; }
+  if (allView()) return;
+  if (e.target.closest('[data-back]')) { back(); return; }
+  const tab = e.target.closest('[data-tab]');
+  if (tab) { go(tab.dataset.tab); return; }
+  const dr = e.target.closest('.float [data-sec]');
+  if (dr) { go(dr.dataset.sec); return; }
+  const row = e.target.closest('.row');
+  if (row) openMessage(+row.dataset.id);
+});
+// The mouse picks what it's over, as in the app.
+document.getElementById('win').addEventListener('mouseover', e => {
+  const row = e.target.closest('.scroll .row');
+  if (row && +row.dataset.id !== nav.sel[nav.list]) select(+row.dataset.id);
+});
+document.getElementById('nav').addEventListener('click', e => {
+  const item = e.target.closest('.item');
+  if (!item) return;
+  if (item.dataset.g) { setGreen(+item.dataset.g); return; }
+  state.o = +item.dataset.o;
+  save();
+  render();
+});
+const segmented = (id, set) => document.getElementById(id).addEventListener('click', e => {
+  const b = e.target.closest('button');
+  if (!b) return;
+  set(b.dataset.v);
+  render();
+});
+segmented('view', v => { state.view = v; save(); });
+segmented('theme', v => { state.theme = v; save(); });
+segmented('empty', v => setEmpty(v));
+const slider = (id, key) => document.getElementById(id).addEventListener('input', e => {
+  state[key] = +e.target.value;
+  save();
+  render();
+});
+slider('tinge', 'tinge');
+slider('hue', 'hue');
+
+let resizing;
+addEventListener('resize', () => { clearTimeout(resizing); resizing = setTimeout(render, 80); });
+const measureHeader = () => document.documentElement.style.setProperty('--header', `${document.querySelector('header').offsetHeight}px`);
+addEventListener('resize', measureHeader);
+measureHeader();
+render();
+document.fonts.ready.then(render);
+</script>
+</body>
+</html>
