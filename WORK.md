@@ -110,6 +110,14 @@ Newest first within each section. See TASK.md for the brief.
 
 ## Done
 
+### 2026-12-08: Phase 4.1, the archive's drawer without a count (branch `phase-4.1`)
+
+On the branch `phase-4.1`, from `main` (after `inbox-drawers` was merged into it).
+
+- The archive's drawer shows no count, nor a check: only Sort through and Get back to, which are
+  emptied, say how many they hold (`Mailbox::counted`). The archive's count isn't read at all
+  now (`Root::refresh_counts`).
+
 ### 2026-12-08: An empty drawer in the page's color; the drawers over every page with mail (branch `inbox-drawers`)
 
 - The operator's pick in `references/drawers-empty.html`: 5, Empty, no tinge, the green at 142.
