@@ -55,10 +55,10 @@ Newest first within each section. See TASK.md for the brief.
       the recent mail, threads, senders' first-seen dates.
 - [ ] Incremental sync with `Email/changes` and `Mailbox/changes` (state strings in
       `settings`), and push (EventSource) while the app runs.
-- [ ] Send `pending_changes` (`store::Change`: `mailbox=…`, `seen=…`, `send`) with `Email/set`
-      and `EmailSubmission/set`, then clear them; retry while offline. Read them back with a
-      `Change::parse` and `Store::pending()`; collapse each message's changes to its last
-      mailbox and read state (archive then undo queues two moves).
+- [ ] Send `pending_changes` (`store::Change`: `mailbox=…`, `seen=…`, `send`, `destroy=<jmap
+      id>`) with `Email/set` and `EmailSubmission/set`, then clear them; retry while offline.
+      Read them back with a `Change::parse` and `Store::pending()`; collapse each message's
+      changes to its last mailbox and read state (archive then undo queues two moves).
 - [ ] Bodies: the text part (`textBody`, `fetchTextBodyValues`) and the HTML part
       (`htmlBody`, `fetchHTMLBodyValues`) go to `insert_incoming`, which picks Phase 3's route
       (`phase3-plan.md`). `textBody` falls back to the `text/html` part in HTML-only mail (RFC
@@ -93,7 +93,6 @@ Newest first within each section. See TASK.md for the brief.
 - [ ] Selected text: a right-click menu (Copy, Look Up), selecting with the keyboard (⇧ and
       the arrows), and one selection across the header and the body (each is a field of
       its own now).
-- [ ] Empty the Trash (and drop messages there after 30 days, as Fastmail does).
 - [ ] The flight for actions from a message's own window: it has no tabs, so nothing flies
       there now (the main window's tab doesn't gulp either).
 
@@ -112,6 +111,36 @@ Newest first within each section. See TASK.md for the brief.
       Slovak reply marks its words as misspelled).
 
 ## Done
+
+### 2026-12-08: Phase 4.6, every list's name in its color; quiet dates; the Trash empties (branch `phase-4.6`)
+
+On the branch `phase-4.6`, from `phase-4.5`.
+
+- Every list has its name over it, as the inbox's drawers had (`Row::Title`, was `Row::Drawer`),
+  underlined in a color of its own (`Theme::section`): Spam brown, Blocked purple, the Trash
+  white, Sent green (the brief's); News blue and Drafts teal (mine: the brief named none); the
+  named drawers keep theirs. The Trash's white has a faint shadow under it in light mode
+  (`underline::paint`), or it wouldn't show on the paper. The empty lists' drawings take the
+  same colors, but the Trash's, which stays the archive's gray.
+- The date dividers are quiet: in capitals, the interface's size, regular, a little gray, a faint
+  line (`theme.separator`) going on from each to the column's right edge, through its middle.
+- The Trash keeps a message 30 days (`store::TRASH_DAYS`), as it says under its name, then
+  deletes it for good: as the app starts and every hour while it runs (`Mail`'s purge). When it
+  went there is `emails.trashed_at` (migration 7: what was there already starts its days at the
+  upgrade). `Store::destroy_trash` deletes the rows (their attachments' rows by cascade, and
+  their downloaded files), drops what was queued about them and queues `destroy=<jmap id>`
+  instead (nothing, if the server never had it); `Mail` drops their ⌘Z entries.
+- Empty, red, on the right of the Trash's name while it has mail, asks first (`confirm.rs`,
+  `Asking::empty_trash`): Return deletes all of it for good.
+- The e2e test sees the lists' names (logged once per place, as every position is: a list seen
+  before has logged it already), empties the Trash (no, then yes), and sets a message's time in
+  the Trash back 31 days by hand to see it gone at relaunch.
+- The log has every keystroke the app gets and what it ran (`keys::log_keystrokes`), but what's
+  typed in a text field: in the run on this build, the first `e` of "e blocks a sender" is
+  missing from it, so the VM dropped it (and the ⌘Z after it undid the step before).
+- The e2e run (2026-12-08 21:02) failed 12 checks: the dropped `e` (6), the drafts discard that
+  fails in about half the runs (3, Pending), and three of my own (a list's name and Empty looked
+  for since the mark, when they'd been logged before), fixed in the commits they came in.
 
 ### 2026-12-08: Phase 4.5, new keys for sorting, along the left of the keyboard (branch `phase-4.5`)
 
