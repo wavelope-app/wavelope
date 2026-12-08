@@ -73,7 +73,7 @@ phases.
   compose`, `cleared the search`, `showed settings`, `flew email N to MAILBOX`, `flew email N back
   from MAILBOX`, `opened the more menu`, `closed the menu`, `appearance: MODE` (`root.rs`); `more
   menu: ROW` (`root/more_menu.rs`);
-  `archived email N`, `moved email N to later` (`E`), `moved email N to inbox` (`I`), `marked email
+  `archived email N`, `moved email N to later` (`S`), `moved email N to inbox` (`A`), `marked email
   N read`, `moved email N to spam`, `moved email N to trash`,
   `restored email N to MAILBOX`, `approved sender A`, `moved sender A to news`, `blocked sender A`,
   `unblocked sender A`, `undid LABEL of email N`, `copied sender address A` (`mail.rs`); `opened
@@ -119,9 +119,10 @@ phases.
   position (`keys::number_row_digit`). The ⋮ menu's rows and keys are in `root/more_menu.rs`.
 - Plain-letter shortcuts are bound in `Mail && !TextField && !Compose && !Modal`, their `⌘` versions
   in `Mail && !Compose && !Modal` (not while writing, nor while a question is open over the page:
-  `confirm.rs`, which has its own Return and Escape); a text field's own `⌘A`/`⌘C`/`⌘Z` win there
-  because its context is deeper. The ⌘ binding is registered first: a menu shows an action's first
-  binding. No mail action goes in a menu (a plain-letter key equivalent would fire while typing).
+  `confirm.rs`, which has its own Return and Escape); a text field's own `⌘A`/`⌘C`/`⌘X`/`⌘Z` win
+  there because its context is deeper. The ⌘ binding is registered first: a menu shows an action's
+  first binding. No mail action goes in a menu (a plain-letter key equivalent would fire while
+  typing).
   The main window and a message's own window take the mail actions through `keys::on_mail_actions`:
   a new `MailAction` gets its key there, once. `MailAction::Archive` takes a message's whole thread,
   from any of its messages (in a list too).

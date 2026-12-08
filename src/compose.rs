@@ -70,7 +70,7 @@ pub fn bind_keys(cx: &mut App) {
         KeyBinding::new("cmd-l", ToggleLanguage, context),
         KeyBinding::new("cmd-shift-backspace", DiscardDraft, context),
         KeyBinding::new("cmd-s", PreviousMisspelling, context),
-        // A reply's quote, as q shows and hides it while reading (q itself is typed).
+        // A reply's quote, as ⌃Q shows and hides it while reading too.
         KeyBinding::new("ctrl-q", ToggleReplyQuote, context),
         // In a field, the field's own Escape runs first (and passes it on here).
         KeyBinding::new("escape", text_field::DismissMenu, context),

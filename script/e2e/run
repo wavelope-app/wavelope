@@ -164,7 +164,7 @@ KEY_A=0 KEY_S=1 KEY_C=8 KEY_Z=6 KEY_Y=16 KEY_R=15 KEY_O=31 KEY_P=35 KEY_J=38 KEY
 KEY_M=46 KEY_N=45 KEY_F=3 KEY_W=13 KEY_Q=12 KEY_L=37 KEY_COMMA=43 KEY_SLASH=44
 KEY_G=5 KEY_0=29 KEY_D=2 KEY_1=18 KEY_2=19 KEY_3=20 KEY_4=21 KEY_5=23 KEY_6=22 KEY_7=26 KEY_TAB=48 KEY_RETURN=36 KEY_ESCAPE=53 KEY_DOWN=125 KEY_SPACE=49
 KEY_BACKSPACE=51 # for ⇧⌘⌫
-KEY_I=34 KEY_U=32 KEY_B=11 KEY_8=28 KEY_E=14
+KEY_I=34 KEY_U=32 KEY_B=11 KEY_8=28 KEY_E=14 KEY_X=7
 
 # Window-relative points to screen points.
 point() { echo "$((WX + $1)),$((WY + $2))"; }
@@ -320,8 +320,8 @@ sleep 0.3
 key $KEY_C cmd
 check "with nothing selected, ⌘C copies the sender's address" \
   wait_for 3 log_since "copied sender address emma@talenthub.io"
-key $KEY_Y
-check "y approves the sender" wait_for 3 log_has "approved sender emma@talenthub.io"
+key $KEY_Q
+check "q approves the sender" wait_for 3 log_has "approved sender emma@talenthub.io"
 check "in the database" equals "$(sql "select approved from senders where address = 'emma@talenthub.io'")" 1
 sleep 0.4
 shot 03-approved
@@ -337,10 +337,10 @@ log_mark
 key $KEY_Z cmd
 check "⌘Z takes that back" wait_for 3 log_since "undid Approved emma@talenthub.io"
 check "in the database" equals "$(sql "select approved from senders where address = 'emma@talenthub.io'")" 0
-key $KEY_S
+key $KEY_X
 sleep 0.35
 shot 03b-spam-flying
-check "s moves it to spam" wait_for 3 log_has "moved email $recruiter to spam"
+check "x moves it to spam" wait_for 3 log_has "moved email $recruiter to spam"
 check "it's in Spam" equals "$(mailbox_of "$recruiter")" junk
 check "and flies to the Spam drawer, turning red" wait_for 3 log_has "flew email $recruiter to junk"
 check "the page goes on to the message under it in Sort through, the invoice" \
@@ -419,12 +419,16 @@ check "the quote at the end of Maria's reply is hidden: a box under it shows it"
   wait_for 3 log_has "quote of email $contract at "
 log_mark
 key $KEY_Q
-check "q shows it" wait_for 3 log_since "showed the quote of email $contract"
+sleep 0.3
+check "q doesn't show it (it approves a sender)" \
+  bash -c "! (tail -n +$log_start '$log' | grep -q 'showed the quote')"
+key $KEY_Q ctrl
+check "⌃Q shows it" wait_for 3 log_since "showed the quote of email $contract"
 sleep 0.4
 shot 05a-quote-shown
 log_mark
-key $KEY_Q
-check "q again hides it" wait_for 3 log_since "hid the quote of email $contract"
+key $KEY_Q ctrl
+check "⌃Q again hides it" wait_for 3 log_since "hid the quote of email $contract"
 check "its box back where it was" wait_for 3 log_since "quote of email $contract at "
 position=$(at "quote of email $contract")
 log_mark
@@ -432,10 +436,8 @@ click "${position%,*}" "${position#*,}"
 check "a click on the box shows it again" wait_for 3 log_since "showed the quote of email $contract"
 log_mark
 key $KEY_Q ctrl
-check "⌃Q hides it too, as it does while writing" wait_for 3 log_since "hid the quote of email $contract"
-log_mark
-key $KEY_Q ctrl
-check "and shows it again" wait_for 3 log_since "showed the quote of email $contract"
+check "⌃Q hides it again, as it does while writing" \
+  wait_for 3 log_since "hid the quote of email $contract"
 
 step "In a thread, j and k go from message to message, g and G to the first and the last"
 key $KEY_K
@@ -505,10 +507,10 @@ sleep 0.3
 
 step "Archiving from its page goes on to the message under it; ⌘Z brings it back, and its page, its envelope flying back to its sheet"
 log_mark
-key $KEY_A
+key $KEY_D
 sleep 0.4
 shot 06b-archive-flying
-check "a archives the invoice" wait_for 3 log_since "archived email $invoice"
+check "d archives the invoice" wait_for 3 log_since "archived email $invoice"
 check "it flies to the Archive drawer" wait_for 3 log_since "flew email $invoice to archive"
 check "archived and read" equals "$(mailbox_of "$invoice") $(seen_of "$invoice")" "archive 1"
 check "the page goes on to the message under it in the list, the new sender's" \
@@ -598,7 +600,7 @@ shot 07c-thread
 check "then the page glides to it, as j and k go to a message" glided_away "$reply"
 sent_end=$(sheet_at "$reply")
 
-step "In a thread, a archives all of it, from my reply too; ⌘Z brings it back"
+step "In a thread, d archives all of it, from my reply too; ⌘Z brings it back"
 "$helper" keyboard com.apple.keylayout.US >/dev/null 2>&1
 log_mark
 key $KEY_K
@@ -610,8 +612,8 @@ check "where sending it put it" wait_for 3 sheet_near "$reply" "$sent_end"
 sleep 0.4
 shot 07d-thread-reply
 log_mark
-key $KEY_A
-check "a on my reply archives Jana's message" wait_for 3 log_since "archived email $dinner"
+key $KEY_D
+check "d on my reply archives Jana's message" wait_for 3 log_since "archived email $dinner"
 check "it flies to the Archive drawer" wait_for 3 log_since "flew email $dinner to archive"
 check "mine stays in Sent" equals "$(mailbox_of "$reply")" sent
 check "the page goes on to the message under it in the list, the invoice" \
@@ -655,10 +657,10 @@ key $KEY_J
 sleep 0.3
 check "j: the Q4 numbers" equals "$(selected_subject)" "Q4 numbers"
 
-step "E puts a message in Get back to, a drawer of its own; I back in Sort through"
+step "S puts a message in Get back to, a drawer of its own; A back in Sort through"
 log_mark
-key $KEY_E
-check "E moves the Q4 numbers to Get back to" wait_for 3 log_since "moved email $q4 to later"
+key $KEY_S
+check "S moves the Q4 numbers to Get back to" wait_for 3 log_since "moved email $q4 to later"
 check "it flies to its drawer" wait_for 3 log_since "flew email $q4 to later"
 check "it's there, unread as it was" equals "$(mailbox_of "$q4") $(seen_of "$q4")" "later 0"
 check "the change waits to be sent to the server" \
@@ -674,8 +676,8 @@ check "the Q4 numbers first, the newest" wait_for 3 selected_is "$q4"
 sleep 0.8
 shot 08c-get-back-to
 log_mark
-key $KEY_I
-check "I moves it back to the inbox" wait_for 3 log_since "moved email $q4 to inbox"
+key $KEY_A
+check "A moves it back to the inbox" wait_for 3 log_since "moved email $q4 to inbox"
 check "flying to Sort through's drawer" wait_for 3 log_since "flew email $q4 to inbox"
 check "it's in the inbox" equals "$(mailbox_of "$q4")" inbox
 sleep 1.3
@@ -695,16 +697,16 @@ key $KEY_RETURN
 check "Return opens it" wait_for 3 log_since "opened email $waiting"
 sleep 0.5
 log_mark
-key $KEY_I
-check "I moves it to the inbox" wait_for 3 log_since "moved email $waiting to inbox"
+key $KEY_A
+check "A moves it to the inbox" wait_for 3 log_since "moved email $waiting to inbox"
 check "with nothing under it, the page goes on to Get back to's first, the Q4 numbers" \
   wait_for 3 log_since "opened email $q4"
 sleep 1.3
-# I on the last message there empties the drawer, which loses its red (the page's color, only its
+# A on the last message there empties the drawer, which loses its red (the page's color, only its
 # check green), and its list says so (see the screenshot).
 log_mark
-key $KEY_I
-check "I on the Q4 numbers, the last one there" wait_for 3 log_since "moved email $q4 to inbox"
+key $KEY_A
+check "A on the Q4 numbers, the last one there" wait_for 3 log_since "moved email $q4 to inbox"
 check "empties it" equals "$(sql "select count(*) from emails where mailbox = 'later'")" 0
 check "the page goes back to its list, empty" wait_for 3 log_since "loaded 0 emails in later"
 check "a list, not a message" wait_for 3 log_since "showed list"
@@ -733,8 +735,8 @@ check "Escape: Get back to's list" wait_for 3 log_since "showed list"
 key $KEY_K
 check "k: the Q4 numbers" wait_for 3 selected_is "$q4"
 log_mark
-key $KEY_I
-check "I in the list moves it to the inbox" wait_for 3 log_since "moved email $q4 to inbox"
+key $KEY_A
+check "A in the list moves it to the inbox" wait_for 3 log_since "moved email $q4 to inbox"
 sleep 0.5
 check "and the list stays" bash -c "! (tail -n +$log_start '$log' | grep -q 'opened email')"
 sleep 0.8
@@ -752,11 +754,11 @@ sleep 0.3
 check "g and j four times: the new sender's, unread" \
   equals "$(selected_subject)" "Partnership opportunity"
 
-step "b blocks a sender: their mail goes to Blocked, a drawer"
+step "e blocks a sender: their mail goes to Blocked, a drawer"
 blocked_sender="select blocked from senders where address = 'lukas@bergerconsulting.de'"
 log_mark
-key $KEY_B
-check "b blocks its sender" wait_for 3 log_since "blocked sender lukas@bergerconsulting.de"
+key $KEY_E
+check "e blocks its sender" wait_for 3 log_since "blocked sender lukas@bergerconsulting.de"
 check "the message flies to Blocked's drawer" wait_for 3 log_since "flew email $partnership to blocked"
 check "it's in Blocked" equals "$(mailbox_of "$partnership")" blocked
 check "the sender is blocked" equals "$(sql "$blocked_sender")" 1
@@ -772,8 +774,8 @@ check "the sender isn't blocked" equals "$(sql "$blocked_sender")" 0
 check "and it's selected again" wait_for 3 selected_is "$partnership"
 sleep 1.3
 log_mark
-key $KEY_B
-check "b blocks them again" wait_for 3 log_since "blocked sender lukas@bergerconsulting.de"
+key $KEY_E
+check "e blocks them again" wait_for 3 log_since "blocked sender lukas@bergerconsulting.de"
 check "in Blocked again" equals "$(mailbox_of "$partnership")" blocked
 sleep 1.3
 log_mark
@@ -933,8 +935,8 @@ shot 08e-new-message-sent
 
 step "Discarding a message being written moves its draft to the Trash"
 log_mark
-key $KEY_N
-check "n starts a new message" wait_for 3 log_since "opened compose (New)"
+key $KEY_W
+check "w starts a new message" wait_for 3 log_since "opened compose (New)"
 sleep 0.5
 type_text "nobody@example.com"
 key $KEY_TAB
@@ -1010,8 +1012,8 @@ check "Escape closes the reply" wait_for 3 log_since "closed compose"
 check "and not the window" windows_are 2
 check "nothing written, no draft kept" \
   equals "$(sql "select count(*) from emails where mailbox = 'drafts' and in_reply_to = $news")" 0
-key $KEY_A
-check "a in that window archives it" wait_for 3 log_since "archived email $news"
+key $KEY_D
+check "d in that window archives it" wait_for 3 log_since "archived email $news"
 check "and closes the window" wait_for 3 log_since "closed the window of email $news"
 check "it's archived" equals "$(mailbox_of "$news")" archive
 check "the news list drops it" wait_for 3 log_since "loaded 3 emails in news"
@@ -1089,8 +1091,8 @@ key $KEY_1
 check "1 shows the inbox" wait_for 3 log_since "showed tab inbox"
 sleep 0.3
 deleted=$(selected)
-key $KEY_D
-check "d moves the message to the Trash" wait_for 3 log_since "moved email $deleted to trash"
+key $KEY_BACKSPACE
+check "⌫ moves the message to the Trash" wait_for 3 log_since "moved email $deleted to trash"
 check "flying to the Trash's drawer" wait_for 3 log_since "flew email $deleted to trash"
 check "in the database" equals "$(mailbox_of "$deleted")" trash
 sleep 1.3
@@ -1114,8 +1116,8 @@ for ((i = 0; i < newer; i++)); do
   sleep 0.3
 done
 check "then, by its date, the message" equals "$(selected)" "$deleted"
-key $KEY_D
-check "d in the Trash puts it back" wait_for 3 log_since "restored email $deleted to inbox"
+key $KEY_BACKSPACE
+check "⌫ in the Trash puts it back" wait_for 3 log_since "restored email $deleted to inbox"
 check "flying to Sort through's drawer" wait_for 3 log_since "flew email $deleted to inbox"
 check "it's in the inbox again" equals "$(mailbox_of "$deleted")" inbox
 
@@ -1130,9 +1132,9 @@ key $KEY_N shift
 check "⇧N asks first" wait_for 3 log_since "asked about moving sender $forge_address to news"
 sleep 0.4
 shot 12b-news-question
-key $KEY_A
+key $KEY_D
 sleep 0.3
-check "the question keeps the keys: a doesn't archive under it" \
+check "the question keeps the keys: d doesn't archive under it" \
   bash -c "! (tail -n +$log_start '$log' | grep -q 'archived email')"
 key $KEY_ESCAPE
 check "Escape: no" wait_for 3 log_since "cancelled moving sender $forge_address to news"
@@ -1356,8 +1358,8 @@ log_mark
 key $KEY_ESCAPE
 check "Escape back to Sent's list, my reply selected" wait_for 3 log_since "showed list"
 log_mark
-key $KEY_A
-check "a on it there archives its thread too: Jana's message" \
+key $KEY_D
+check "d on it there archives its thread too: Jana's message" \
   wait_for 3 log_since "archived email $dinner"
 check "mine stays in Sent" equals "$(mailbox_of "$reply")" sent
 log_mark

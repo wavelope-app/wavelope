@@ -48,15 +48,16 @@ const GULP_PULL: f32 = 20.;
 const MIST_THICK_FROM: f32 = 0.6;
 const MIST_THICKNESS: f32 = 0.94;
 
-/// The key that moves a message into the drawer.
+/// The key that moves a message into the drawer, left to right on the keyboard as the drawers
+/// are along the page.
 fn key(mailbox: Mailbox) -> &'static str {
     match mailbox {
-        Mailbox::Later => "E",
-        Mailbox::Archive => "A",
-        Mailbox::Junk => "S",
-        Mailbox::Blocked => "B",
-        Mailbox::Trash => "D",
-        _ => "I",
+        Mailbox::Later => "S",
+        Mailbox::Archive => "D",
+        Mailbox::Junk => "X",
+        Mailbox::Blocked => "E",
+        Mailbox::Trash => "⌫",
+        _ => "A",
     }
 }
 

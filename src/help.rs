@@ -15,25 +15,28 @@ const SECTIONS: &[Section] = &[
         shortcuts: &[
             (
                 &["A", "⌘A"],
-                "Archive the whole thread (and mark read); in Archive, back to Inbox",
+                "Sort through: the whole thread back in the inbox",
             ),
             (
-                &["E"],
+                &["S", "⌘S"],
                 "Get back to: the whole thread there, out of the inbox",
             ),
-            (&["I"], "Sort through: the whole thread back in the inbox"),
-            (&["M"], "Mark read, or unread"),
-            (&["S", "⌘S"], "Spam; in Spam, not spam"),
-            (&["Y", "⌘Y"], "Approve the sender"),
             (
-                &["B"],
+                &["D", "⌘D"],
+                "Archive the whole thread (and mark read); in Archive, back to Inbox",
+            ),
+            (&["X", "⌘X"], "Spam; in Spam, not spam"),
+            (
+                &["E"],
                 "Block the sender (their mail to Blocked); blocked, unblock",
             ),
+            (&["⌫", "⌘⌫"], "Delete (to Trash); in Trash, put back"),
+            (&["Q"], "Approve the sender"),
+            (&["M"], "Mark read, or unread"),
             (
                 &["⇧N"],
                 "The sender's mail to News (it asks first), or back to Inbox",
             ),
-            (&["D", "⌘D"], "Delete (to Trash; ⌫ too); in Trash, put back"),
             (&["C", "⌘C"], "Copy the sender's address"),
             (&["O", "⌘O"], "Open in a new window (also ⌘-click)"),
             (&["R", "⌘R"], "Reply"),
@@ -72,7 +75,7 @@ const SECTIONS: &[Section] = &[
             (&["h", "l"], "Previous, next thread (the list's)"),
             (&["Space", "⇧Space"], "Scroll down, up"),
             (&["⌃D", "⌃U"], "Half a page down, up, gliding"),
-            (&["q", "⌃Q"], "Show or hide the quote at the end of a reply"),
+            (&["⌃Q"], "Show or hide the quote at the end of a reply"),
             (&["⇧O"], "The original, as it came, in a window of its own"),
             (&["Esc", "⌘["], "Back to the list"),
         ],
@@ -80,7 +83,7 @@ const SECTIONS: &[Section] = &[
     Section {
         title: "Writing",
         shortcuts: &[
-            (&["N", "⌘N"], "New message"),
+            (&["W", "⌘N"], "New message"),
             (&["⌘Return"], "Send"),
             (&["⌘L"], "Switch the language"),
             (

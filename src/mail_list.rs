@@ -1528,7 +1528,7 @@ mod tests {
             &rows[1],
             Row::Empty { headline, detail, drawing: Some(Mailbox::Later) }
                 if headline.as_ref() == "Nothing to get back to"
-                    && detail.as_ref() == "E on a message puts it here."
+                    && detail.as_ref() == "S on a message puts it here."
         ));
     }
 

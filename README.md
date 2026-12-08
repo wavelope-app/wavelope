@@ -14,33 +14,33 @@ What it's for:
   in red (in the band, or beside the sheet).
 - **No screener.** Mail from senders you haven't approved lands in the inbox anyway, among the
   rest by its date, the sender's name in purple with a glowing question mark in a circle before
-  it until they're approved, and never loads remote images or other external content. `y`
-  approves the sender; `b` blocks them instead.
+  it until they're approved, and never loads remote images or other external content. `q`
+  approves the sender; `e` blocks them instead.
 - **An inbox in drawers.** Along the bottom of the page, over the mail, are the drawers: Sort
   through (yellow), everything in the inbox, read or not, newest first (a message read stays where
-  it is); Get back to (red), where `e` puts a thread; and the archive (gray), where `a` does. `i`
-  puts one back to sort through. A little apart, three more, as gray as the archive, each only an
-  icon and its key: Spam (a shield, `s`), Blocked (a ban, `b`) and the Trash (a bin, `d`). They're
-  wherever there's mail, so a message goes into one from anywhere: the drawers' lists, Sent, News,
-  search results and a message's page (not the Drafts, nor while a reply's being written). On a
-  drawer's list, the open one is pulled out, in its full color, the others pushed in; anywhere
-  else, they're level. On Sort through and Get back to, how many messages each holds (not on the
-  others: the archive only fills up); on each, the key that moves one into it, an arrow pointing
-  into it in its keycap. Empty, Sort through and Get back to lose their color: in the page's own, a
-  hairline round them, only their check is green. A click opens one. They stand in a mist of the
-  page's color, the mail fading into it as it scrolls under them. The open drawer's name heads its
-  list, centered, underlined in its color by a stroke thinning out to a point at its left end and to
-  a soft, round tip at its right, a degree off, drawn in from the left as the drawer opens
-  (`references/inbox-mist.html`, Centered). The toolbar's tabs are the Inbox (with its drawers),
-  Sent, News and Drafts, the last with how many drafts there are in a gray circle (the archive
-  drawer's, as the Inbox's count is in Sort through's yellow). Only archiving (or moving it
-  elsewhere) takes a message out of the inbox.
-- **Sorting.** Moving a message into another drawer or mailbox is sorting it: `a`, `e` and `i`,
-  spam, the Trash, News, blocking its sender. Sorted from its page, the page goes on to the
-  message under it in the list it was opened from (with none under it, to the list's first), as
-  its envelope flies off; with nothing left there, back to the list, which says it's empty. `⌘Z`
-  puts it back, and the page goes back to it, the envelope flying back to its sheet. (In a
-  message's own window, sorting it closes the window.)
+  it is), where `a` puts a thread back; Get back to (red), where `s` puts one; and the archive
+  (gray), where `d` does. A little apart, three more, as gray as the archive, each only an icon
+  and its key: Spam (a shield, `x`), Blocked (a ban, `e`) and the Trash (a bin, `⌫`). Their keys are
+  along the left of the keyboard as the drawers are along the page. They're wherever there's mail,
+  so a message goes into one from anywhere: the drawers' lists, Sent, News, search results and a
+  message's page (not the Drafts, nor while a reply's being written). On a drawer's list, the open
+  one is pulled out, in its full color, the others pushed in; anywhere else, they're level. On Sort
+  through and Get back to, how many messages each holds (not on the others: the archive only fills
+  up); on each, the key that moves one into it, an arrow pointing into it in its keycap. Empty, Sort
+  through and Get back to lose their color: in the page's own, a hairline round them, only their
+  check is green. A click opens one. They stand in a mist of the page's color, the mail fading into
+  it as it scrolls under them. The open drawer's name heads its list, centered, underlined in its
+  color by a stroke thinning out to a point at its left end and to a soft, round tip at its right, a
+  degree off, drawn in from the left as the drawer opens (`references/inbox-mist.html`, Centered).
+  The toolbar's tabs are the Inbox (with its drawers), Sent, News and Drafts, the last with how many
+  drafts there are in a gray circle (the archive drawer's, as the Inbox's count is in Sort through's
+  yellow). Only archiving (or moving it elsewhere) takes a message out of the inbox.
+- **Sorting.** Moving a message into another drawer or mailbox is sorting it: `a`, `s` and `d`,
+  spam, the Trash, News, blocking its sender. Sorted from its page, the page goes on to the message
+  under it in the list it was opened from (with none under it, to the list's first), as its envelope
+  flies off; with nothing left there, back to the list, which says it's empty. `⌘Z` puts it back,
+  and the page goes back to it, the envelope flying back to its sheet. (In a message's own window,
+  sorting it closes the window.)
 - **Empty, and glad of it.** An empty drawer's or mailbox's list has a little drawing of what it's
   for with nothing in it, in its color, over a friendly line and what puts mail there: an in-tray
   swept clean for Sort through ("All sorted", with a green check), an alarm clock asleep for Get
@@ -67,18 +67,18 @@ What it's for:
   dot going with them while the page glides up or down until it's a little above the middle of the
   page (or at its top, if it's taller than the page), `g` and `G` to the first and the last; the mouse moving over a sheet picks it, as
   in a list (a click too). A message opened further down a thread is a little above the middle of
-  the page too. A list shows how many messages a thread has, on a little stack. `a` archives the
+  the page too. A list shows how many messages a thread has, on a little stack. `d` archives the
   whole thread, whichever of its messages is selected in a list or current in a thread, mine too
   (mine stay in Sent); with all of it archived, it goes back to the inbox.
 - **One-key shortcuts.** Plain letters when no text field has the keyboard; the same with `⌘`
-  inside one (`⌘A` archives, except in a text field, where it selects all).
+  inside one (`⌘D` archives; `⌘A` sorts through, except in a text field, where it selects all).
 - **Languages.** Spellchecking in English and Slovak (Hunspell dictionaries, as in Self), a
   message's language picked from its recipient (`.sk` is Slovak; rules per address, domain and
   top-level domain in Settings), the keyboard following it, and a signature for each language.
   While writing, `⌘S` goes to the misspelled word behind the cursor and opens its suggestions,
   as in Self: again, the one before; Tab and ⇧Tab in its menu, the next and the one before;
   1–9 picks a suggestion, `L` learns the word, `I` ignores it, each going on to the next.
-- **Writing in place.** A new message (`n`, `⌘N` anywhere), a forward or a draft is a page of its
+- **Writing in place.** A new message (`w`, `⌘N` anywhere), a forward or a draft is a page of its
   own, a sheet like a message's with me beside it on the right, what it is under my name. A reply is
   written on a sheet at the bottom of the thread it answers (in a message's own window too), the
   message it answers keeping its dot meanwhile. Along the bottom of the sheet, its buttons, led by
@@ -104,13 +104,13 @@ What it's for:
   you've said yes to a question over the page (Return; Escape doesn't). `⇧N` on mail in News
   puts the sender back in the inbox, without asking. At inbox zero, Sort through says so and
   shows nothing else (not the news).
-- **Trash.** `d` (or `⌫`) moves a message to the Trash; there, `d` puts it back where it was.
+- **Trash.** `⌫` moves a message to the Trash; there, `⌫` puts it back where it was.
   A discarded draft goes there too. The Trash is a drawer; Drafts is the last tab.
-- **Blocking.** `b` (beside `y` on a new sender's message) blocks the sender for good: their
+- **Blocking.** `e` (beside `q` on a new sender's message) blocks the sender for good: their
   mail in the inbox and News, and whatever they send later, goes to Blocked, a drawer (`8`),
   where none of it loads remote content. A blocked sender isn't approved or in the news
-  any more. In Blocked, `b` unblocks them (their mail back in the inbox, a new sender's again),
-  and `y` lets them in, approved: the band over their message says Blocked, with those two.
+  any more. In Blocked, `e` unblocks them (their mail back in the inbox, a new sender's again),
+  and `q` lets them in, approved: the band over their message says Blocked, with those two.
   `⌘Z` undoes it.
 - **Mail that goes somewhere shows it.** Archiving (or spam, trash, news) folds the message
   into an envelope that flies into its drawer or tab, which gulps it down. Spam turns it red on
@@ -136,11 +136,11 @@ What it's for:
   "Dňa … napísal(a):", even wrapped over two lines in a text part), or under the original's headers
   where nothing marks it as a quote (Outlook's, centrum.sk's), is left out when it's at the end: the
   messages before it are in the thread anyway. A box under the text, "Reveal quoted text", shows it,
-  or `q` (or `⌃Q`, the key while writing too); then it's "Hide quoted text", and `q` hides it again.
-  A reply being written starts with its quote hidden too, under the same box: `⌃Q` (`q` is typed)
-  puts it in the text, to edit, and takes it out again; the draft and what's sent have it. A quote
-  between the reply's own lines stays (muted, with its bar), and a forward is never hidden (a
-  forward further down, in a message the quote quotes, doesn't count).
+  or `⌃Q` (the key while writing too); then it's "Hide quoted text", and `⌃Q` hides it again.
+  A reply being written starts with its quote hidden too, under the same box: `⌃Q` puts it in the
+  text, to edit, and takes it out again; the draft and what's sent have it. A quote between the
+  reply's own lines stays (muted, with its bar), and a forward is never hidden (a forward further
+  down, in a message the quote quotes, doesn't count).
 - **The original, as it came.** A message's HTML, laid out as its sender made it, opens in a
   window of its own (`⇧O`, or the Original button under its text), in a web view where nothing
   runs (no JavaScript) and a click on a link opens it in the browser. Images and anything else
@@ -254,15 +254,15 @@ outside the repo, each message in the mailbox the file gives it.
 
 | Key | |
 |---|---|
-| `a` / `⌘A` | Archive the whole thread (and mark read); in Archive, back to the inbox |
-| `e` | Get back to: the whole thread there, out of the inbox (read or not, as it was) |
-| `i` | Sort through: the whole thread back in the inbox, from Get back to or the archive |
+| `a` / `⌘A` | Sort through: the whole thread back in the inbox, from Get back to or the archive |
+| `s` / `⌘S` | Get back to: the whole thread there, out of the inbox (read or not, as it was) |
+| `d` / `⌘D` | Archive the whole thread (and mark read); in Archive, back to the inbox |
+| `x` / `⌘X` | Spam; in Spam, not spam |
+| `e` | Block the sender (their mail to Blocked, from now on); blocked, unblock them |
+| `⌫` / `⌘⌫` | Delete (to the Trash); in Trash, put back where it was |
+| `q` | Approve the sender (their remote content loads from then on) |
 | `m` | Mark read or unread |
-| `s` / `⌘S` | Spam; in Spam, not spam |
-| `y` / `⌘Y` | Approve the sender (their remote content loads from then on) |
-| `b` | Block the sender (their mail to Blocked, from now on); blocked, unblock them |
 | `⇧N` | The sender's mail to News (it asks first: Return, Escape), or back to the inbox |
-| `d` / `⌘D`, `⌫` / `⌘⌫` | Delete (to the Trash); in Trash, put back where it was |
 | `c` / `⌘C` | Copy the sender's address (`⌘C` copies selected text instead, when there is some) |
 | `o` / `⌘O` | Open in a new window (also ⌘-click) |
 | `r` / `⌘R`, `⇧R` / `⇧⌘R`, `f` | Reply, reply all, forward |
@@ -276,16 +276,17 @@ outside the repo, each message in the mailbox the file gives it.
 | `1`…`8` / `⌘1`…`⌘8` | Inbox, Sent, News, the Archive drawer, the Spam drawer, Drafts, the Trash and Blocked drawers (the number row by position, so on Slovak too) |
 | `Tab` / `⇧Tab` | The inbox's next, previous drawer, around (from another tab, Sort through) |
 | `0` / `⌘0` | The ⋮ menu; in it `j`/`k`, `h`/`l`, `g`/`G`, Return, Escape |
-| `/` / `⌘F`, `n` / `⌘N`, `⌘,`, `⌘/` | Search, new message, settings, these shortcuts |
-| `q` / `⌃Q`, `⇧O` | While reading: the quote at the end of a reply shown or hidden, the original in a window of its own |
+| `/` / `⌘F`, `w` / `⌘N`, `⌘,`, `⌘/` | Search, new message, settings, these shortcuts |
+| `⌃Q`, `⇧O` | While reading: the quote at the end of a reply shown or hidden, the original in a window of its own |
 | `⌘Return`, `⌘L`, `⇧⌘⌫`, Escape | In a message being written: send, switch language, discard, close (the draft kept) |
-| `⌃Q` | In a reply being written too (where `q` is typed): its quote shown (in the text) or hidden |
+| `⌃Q` | In a reply being written too: its quote shown (in the text) or hidden |
 | `⌘B`, `⌘I`, `⌘⇧X`, `⌘E`, `⌘K` | In a message being written: bold, italic, struck through, monospaced, a link |
 | `⌘⌥1`…`⌘⌥3`, `⌘⌥0`, `⌘⇧8`, `⌘⇧7` | In a message being written: a heading, text, a bulleted or numbered list (Tab and `⇧Tab` its level) |
 | `⌘S` | In a message being written: the misspelled word behind the cursor, then the one before it; then 1–9 picks a suggestion, `L` learns the word and `I` ignores it, each going on the same way |
 
 Letters work when no text field has the keyboard. In a text field, the `⌘` versions do the same,
-apart from the field's own `⌘A`, `⌘C` and `⌘Z` (select all, copy, undo typing).
+apart from the field's own `⌘A`, `⌘C`, `⌘X` and `⌘Z` (select all, copy, cut, undo typing). `e`
+and `q` have none (`⌘E` is monospaced while writing, `⌘Q` quits), nor has `w` (`⌘N` instead).
 
 ## Code
 
@@ -366,14 +367,14 @@ its date and skipped, archiving, undoing with the envelope flying back to its ro
 opens an attachment, replies in Slovak at the bottom of the thread (the language, keyboard and
 signature following the `.sk` address, the keyboard back to U.S. after) and sees the reply show at
 once in its place in the thread, then the page glide to it (where j puts it), puts a message in Get
-back to with `e` (flying to its drawer), opens that drawer with a click, puts it back with `i` and
+back to with `s` (flying to its drawer), opens that drawer with a click, puts it back with `a` and
 undoes that, opens Sort through again with a click, blocks the new sender skipped (the envelope
 flying to Blocked's drawer, Blocked shown with `8`), undoes it and blocks them again, shows tabs
 with the number row on the Slovak keyboard, opens the reply in Sent and moves through its thread
 with k, the mouse moving over a message and a click, writes a new message on a page of its own (a
 misspelled last word in the subject underlined on leaving it with Tab) and closes it as a draft,
 goes on with it from Drafts and sends it (back to Drafts after, not to Sent), discards another
-(started with `n`, to the Trash), opens a news message in its own window, starts a reply there and
+(started with `w`, to the Trash), opens a news message in its own window, starts a reply there and
 closes it (no draft kept), and archives it, searches (`/`, diacritics, BM25 order, `⌘A` in the field
 selecting rather than archiving, the × emptying it), deletes a message and puts it back from the
 Trash (a click on its drawer), moves a sender's mail to News with ⇧N (Escape at the question first,

@@ -1,18 +1,19 @@
 //! Actions and their keys.
 //!
-//! One key does each thing to a message: `a` archives, `s` marks as spam, and so on. Plain
-//! letters work wherever the keyboard isn't in a text field. In a text field the letters type,
-//! so there the same keys with ⌘ do it (⌘A, ⌘S, …), except where the field uses that shortcut
-//! itself: ⌘A selects all and ⌘C copies there. A few have no ⌘ version because macOS uses it for
-//! something else: ⌘M minimizes, ⌘N writes a new message, ⌘F searches.
+//! One key does each thing to a message. Sorting it into a drawer is a key on the left of the
+//! keyboard each, as its drawer shows: `a` Sort through, `s` Get back to, `d` the archive, `x`
+//! Spam, `e` Blocked (blocking its sender) and ⌫ the Trash. `q` approves a new sender, `w` writes
+//! a new message (⌘N anywhere), `⇧N` moves the sender's mail to News, after asking.
+//!
+//! Plain letters work wherever the keyboard isn't in a text field. In a text field the letters
+//! type, so there the same keys with ⌘ do it (⌘S, ⌘D, …), except where the field uses that
+//! shortcut itself: ⌘A selects all, ⌘C copies and ⌘X cuts there. A few have no ⌘ version because
+//! macOS uses it for something else: ⌘Q quits, ⌘W closes, ⌘M minimizes, ⌘F searches; nor does
+//! `e` (⌘E is monospaced while writing).
 //!
 //! None of the one-key actions are in the menu bar: a menu item shows its first key, and a
-//! plain letter there would take that letter from every text field.
-//!
-//! Deleting (to the trash) is `d` (⌘D in a text field), and ⌫ or ⌘⌫ outside one (a text field
-//! keeps its own: ⌘⌫ deletes to the start of the line there).
-//!
-//! `n` writes a new message (⌘N anywhere); `⇧N` moves the sender's mail to News, after asking.
+//! plain letter there would take that letter from every text field. ⌫ outside a text field (⌘⌫
+//! too: a text field keeps its own, deleting to the start of the line).
 //!
 //! While a message is being written (in its `Compose` context), none of them act on the message
 //! open: ⌘S there isn't spam, ⌘Z undoes typing, Escape closes what's being written. Nor while a
@@ -119,24 +120,25 @@ pub fn bind_keys(cx: &mut App) {
     let menu = Some("MoreMenu");
     cx.bind_keys([
         // ⌘ versions first: the first key bound to an action is the one a menu would show.
-        KeyBinding::new("cmd-a", Archive, any),
-        KeyBinding::new("a", Archive, plain),
-        // The inbox's other drawers: E puts a message in Get back to, I back to sort through.
-        KeyBinding::new("e", GetBackTo, plain),
-        KeyBinding::new("i", SortThrough, plain),
-        KeyBinding::new("m", ToggleRead, plain),
-        KeyBinding::new("cmd-s", ToggleSpam, any),
-        KeyBinding::new("s", ToggleSpam, plain),
-        KeyBinding::new("cmd-y", ApproveSender, any),
-        KeyBinding::new("y", ApproveSender, plain),
-        KeyBinding::new("shift-n", ToggleNews, plain),
-        // No ⌘B: in a text field, that's bold.
-        KeyBinding::new("b", ToggleBlock, plain),
-        KeyBinding::new("cmd-d", Delete, any),
+        // Sorting, into the drawers along the bottom, left to right: A Sort through, S Get back
+        // to, D the archive, X Spam, E Blocked, ⌫ the Trash.
+        KeyBinding::new("cmd-a", SortThrough, any),
+        KeyBinding::new("a", SortThrough, plain),
+        KeyBinding::new("cmd-s", GetBackTo, any),
+        KeyBinding::new("s", GetBackTo, plain),
+        KeyBinding::new("cmd-d", Archive, any),
+        KeyBinding::new("d", Archive, plain),
+        KeyBinding::new("cmd-x", ToggleSpam, any),
+        KeyBinding::new("x", ToggleSpam, plain),
+        // No ⌘E: in a text field, that's monospaced.
+        KeyBinding::new("e", ToggleBlock, plain),
         KeyBinding::new("cmd-backspace", Delete, any),
-        KeyBinding::new("d", Delete, plain),
         KeyBinding::new("backspace", Delete, plain),
         KeyBinding::new("delete", Delete, plain),
+        KeyBinding::new("m", ToggleRead, plain),
+        // No ⌘Q: that quits.
+        KeyBinding::new("q", ApproveSender, plain),
+        KeyBinding::new("shift-n", ToggleNews, plain),
         KeyBinding::new("cmd-c", CopySenderAddress, any),
         KeyBinding::new("c", CopySenderAddress, plain),
         KeyBinding::new("cmd-o", OpenInNewWindow, any),
@@ -161,9 +163,8 @@ pub fn bind_keys(cx: &mut App) {
         // Half a page, gliding there, as Neovim does with smooth scrolling.
         KeyBinding::new("ctrl-d", HalfPageDown, reading),
         KeyBinding::new("ctrl-u", HalfPageUp, reading),
-        // The quote at the end of a reply, hidden until it's asked for.
-        KeyBinding::new("q", ToggleQuote, reading),
-        // As while writing a reply (where q is typed): one key for both.
+        // The quote at the end of a reply, hidden until it's asked for: as while writing a
+        // reply, one key for both (q approves a sender).
         KeyBinding::new("ctrl-q", ToggleQuote, reading),
         // The original: the message's HTML as it came, in a window of its own.
         KeyBinding::new("shift-o", OpenOriginal, reading),
@@ -175,7 +176,7 @@ pub fn bind_keys(cx: &mut App) {
         // the field's own binding runs first and this one only if the field let it through.
         KeyBinding::new("escape", text_field::DismissMenu, any),
         KeyBinding::new("cmd-n", NewMessage, None),
-        KeyBinding::new("n", NewMessage, plain),
+        KeyBinding::new("w", NewMessage, plain),
         KeyBinding::new("cmd-f", Find, Some("MainWindow")),
         KeyBinding::new("/", Find, tabs),
         KeyBinding::new("cmd-,", ShowSettings, None),

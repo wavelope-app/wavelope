@@ -171,9 +171,9 @@ struct Message {
     sender: Option<Sender>,
     /// The text to select and copy.
     texts: Texts,
-    /// The quote at the end of a reply (`Rich::end_quote`) was asked for (`q`): it shows.
+    /// The quote at the end of a reply (`Rich::end_quote`) was asked for (`⌃Q`): it shows.
     quote_shown: bool,
-    /// It has a quote at the end, which `q` (or the box under the text) shows and hides.
+    /// It has a quote at the end, which `⌃Q` (or the box under the text) shows and hides.
     has_quote: bool,
     /// Something went wrong opening one of its attachments.
     notice: Option<SharedString>,
@@ -818,7 +818,7 @@ impl EmailView {
         }
     }
 
-    /// q: the quote at the end of the current message shown, or hidden again.
+    /// ⌃Q: the quote at the end of the current message shown, or hidden again.
     fn toggle_quote(&mut self, _: &ToggleQuote, _: &mut Window, cx: &mut Context<Self>) {
         self.flip_quote(self.current, cx);
     }
@@ -1205,7 +1205,7 @@ impl EmailView {
                         .child(button(
                             "approve",
                             "Approve",
-                            "Y",
+                            "Q",
                             ButtonKind::Plain,
                             Box::new(ApproveSender),
                         ))
@@ -1213,7 +1213,7 @@ impl EmailView {
                             button(
                                 "block",
                                 "Unblock",
-                                "B",
+                                "E",
                                 ButtonKind::Plain,
                                 Box::new(ToggleBlock),
                             )
@@ -1221,7 +1221,7 @@ impl EmailView {
                             button(
                                 "block",
                                 "Block",
-                                "B",
+                                "E",
                                 ButtonKind::Danger,
                                 Box::new(ToggleBlock),
                             )
@@ -1631,7 +1631,7 @@ impl EmailView {
 }
 
 /// Under a reply's text, the box that shows the quote at the end, hidden until it's asked for,
-/// and hides it again: a click, or `q`.
+/// and hides it again: a click, or `⌃Q`.
 fn render_quote_button(
     index: usize,
     id: i64,
@@ -1644,7 +1644,7 @@ fn render_quote_button(
     } else {
         "Reveal quoted text"
     };
-    footer_button(("quote", id as u64), label, "Q", theme)
+    footer_button(("quote", id as u64), label, "⌃Q", theme)
         .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| this.flip_quote(index, cx)))
         // Where it is, for the e2e test to click.
         .child(
