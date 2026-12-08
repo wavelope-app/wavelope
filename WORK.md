@@ -88,6 +88,56 @@ Newest first within each section. See TASK.md for the brief.
 
 ## Done
 
+### 2026-12-08: A new sender's mail like anyone's in the inbox
+
+The operator: new senders' mail should have no special place in the inbox, ordered as the rest,
+newest to oldest. Asked, they had it go under Seen once read, as anyone's, and power through take
+it by its date.
+
+- `mail_list::inbox`: "New" is the unread mail, "Seen" the read, each newest first; a new sender's
+  is only marked ("New sender"). It used to come after the approved senders' unread mail, however
+  new, and stay under New, read, until they were approved.
+- `Store::new_in_inbox` (what powering through goes through, and "New"): the inbox's unread mail,
+  oldest first. `power::still_new` is unread in the inbox. It used to go through the approved
+  senders' first, then straight on to the new senders', read or not.
+- The e2e scenario follows: three `j` down to the recruiter's (a new sender's, by its date);
+  powering through goes contract, then the new sender's partnership (2 of 6, its band checked,
+  skipped with `l`, unread), the invoice, Jana's, the Q4 numbers and the build (6 of 6), which
+  `m` marks read, the end. Back in the inbox the build is first under Seen, then Jana's; the
+  partnership, still unread, is last under New, and `b` blocks it there. `g` then finds the Q4
+  numbers first, so they're what `d` deletes later; the Trash step goes down past what's newer
+  there (the sample's trashed reply to them is) rather than one row.
+
+### 2026-12-08: ⌃D and ⌃U in a list
+
+The operator: ⌃D and ⌃U should work on the lists too (they did only while reading).
+
+- In a list (`MailList` context) they glide half a page down or up (`glide::Glide`, as in a
+  thread; with Reduce Motion, there at once), and the selection goes as far, staying where it was
+  on the page, as Neovim's cursor does. Where the list can't go on (its top or end), the selection
+  goes on alone, to the first or the last message at most. A selection scrolled off the page by
+  hand starts from the page's top. It always ends on a message whose sheet is whole on the page
+  (the nearest to where it was aimed), so Return opens what's seen. Again on the way, it adds up.
+- Back and forth, it comes back to the same message, as in Neovim: the next ⌃D or ⌃U aims from
+  where the last one aimed (`MailList::half_page_aim`, while the selection is still the one it
+  picked; a reload forgets it), not from the sheet it landed on, and the aim stays between the
+  first message and the last. The first e2e run without it: a date heading where ⌃D aimed put the
+  nearest sheet 57 px off, more than half a message, and ⌃U then came back to the second message.
+- gpui's list is virtualized: it knows a row's height only once it's drawn, and gives no place
+  for a row above its scroll top. So where each row is comes from `row_height`, a plain
+  function: a message's row and a heading are drawn exactly that tall (their `h` is set to it);
+  an empty list's message and "Loading more…" are guesses, harmless at the start or the end.
+  `scroll_of` and `list_offset` turn gpui's `ListOffset` (a row, how far into it) into how far
+  down the list is and back; `half_page` works out where it goes and what's selected (all
+  unit tested, on rows of messages and on the sample archive with its date headings, at page
+  heights from 600 to 1200: six ⌃D and six ⌃U come back to the first message; without the aim,
+  that fails at 600). gpui draws the scroll-top row `ui::PAGE_TOP` below the
+  page's top, less how far into it, so a sheet is whole on the page from there to the bottom.
+- The glide stops when the list is scrolled by hand, a tab is picked, or `j`/`k`/`g`/`G`/`h`/`l`
+  move the selection (they reveal it at once). The selected sheet logs where it's drawn (`email N
+  in the list at X,Y`) for the e2e test: ⌃D in the archive moves the selection on, gliding, to
+  about where the first one was; ⌃U brings back the first, exactly where it was.
+
 ### 2026-12-08: A list's rows: who it's from before the text, read subjects regular (branch `list-rows`)
 
 The operator, with a screenshot of another mail program's row (its picture left out: we have
