@@ -699,6 +699,8 @@ check "I on the Q4 numbers, the last one there" wait_for 3 log_since "moved emai
 check "empties it" equals "$(sql "select count(*) from emails where mailbox = 'later'")" 0
 check "the page goes back to its list, empty" wait_for 3 log_since "loaded 0 emails in later"
 check "a list, not a message" wait_for 3 log_since "showed list"
+check "which has its drawing, an alarm clock asleep: nothing to get back to" \
+  wait_for 3 log_has "drawing of empty later at "
 sleep 1.3
 shot 08c-get-back-to-empty
 log_mark

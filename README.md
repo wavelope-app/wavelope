@@ -37,6 +37,13 @@ What it's for:
   its envelope flies off; with nothing left there, back to the list, which says it's empty. `⌘Z`
   puts it back, and the page goes back to it, the envelope flying back to its sheet. (In a
   message's own window, sorting it closes the window.)
+- **Empty, and glad of it.** An empty drawer's or mailbox's list has a little drawing of what it's
+  for with nothing in it, in its color, over a friendly line and what puts mail there: an in-tray
+  swept clean for Sort through ("All sorted", with a green check), an alarm clock asleep for Get
+  back to ("Nothing to get back to"), a box for the archive, a paper plane for Sent, a newspaper
+  for News, a shield for Spam, a bin for the Trash, a door hanger for Blocked, a blank sheet and a
+  pencil for Drafts. Each is an SVG in `assets/empty/`, a group for each of its inks, drawn one
+  over the other in the theme's colors (`empty.rs`).
 - **Read when you've read it.** A message is marked read once it's been read to its end: 3 seconds
   after the bottom of its sheet is on the page. In its bottom left corner, where the eye is at the
   end of the text, a green ring fills up, "Marking as read"; then it's gone, and the folded corner
@@ -91,7 +98,7 @@ What it's for:
 - **News.** Newsletters go to their own tab: `⇧N` moves a sender's mail there, from now on, once
   you've said yes to a question over the page (Return; Escape doesn't). `⇧N` on mail in News
   puts the sender back in the inbox, without asking. At inbox zero, Sort through says so and
-  shows nothing else.
+  shows nothing else (not the news).
 - **Trash.** `d` (or `⌫`) moves a message to the Trash; there, `d` puts it back where it was.
   A discarded draft goes there too. Drafts, Trash and Blocked live in the ⋮ menu, out of the tabs.
 - **Blocking.** `b` (beside `y` on a new sender's message) blocks the sender for good: their

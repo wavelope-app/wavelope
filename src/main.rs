@@ -8,6 +8,7 @@ mod compose;
 mod confirm;
 mod email_view;
 mod email_window;
+mod empty;
 mod flight;
 mod fold;
 mod fonts;
