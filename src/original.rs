@@ -28,7 +28,7 @@ use crate::LogErr;
 use crate::attachments;
 use crate::debug_log;
 use crate::keys::CloseWindow;
-use crate::store::{Email, RemoteContent, Store};
+use crate::store::{Email, EmailId, RemoteContent, Store};
 use crate::theme::theme;
 
 /// The window's size when it opens: about as wide as mail is laid out for.
@@ -76,7 +76,7 @@ pub fn open(email: &Email, cx: &mut App) {
 
 /// The message's inline images (attachments with a content id), downloaded now if they weren't:
 /// their content id, type and bytes.
-fn inline_images(store: &Store, email_id: i64) -> Vec<(String, String, Vec<u8>)> {
+fn inline_images(store: &Store, email_id: EmailId) -> Vec<(String, String, Vec<u8>)> {
     let attachments = store
         .attachments(email_id)
         .log_err("read the attachments")
@@ -156,7 +156,7 @@ fn allows(url: &str, link: bool) -> Option<bool> {
 }
 
 pub struct OriginalWindow {
-    id: i64,
+    id: EmailId,
     focus_handle: FocusHandle,
     /// The web view, in the window: gpui keeps it there while this is kept.
     view: Option<NativeView>,
@@ -165,7 +165,7 @@ pub struct OriginalWindow {
 }
 
 impl OriginalWindow {
-    fn new(id: i64, page: &str, window: &mut Window, cx: &mut Context<Self>) -> Self {
+    fn new(id: EmailId, page: &str, window: &mut Window, cx: &mut Context<Self>) -> Self {
         let focus_handle = cx.focus_handle();
         let (view, navigation) = web_view(id, page, window, cx)
             .log_err(format_args!("show the original of email {id}"))
@@ -194,7 +194,7 @@ impl OriginalWindow {
 
 /// A web view loading `page`, attached to `window` (the element `NativeView` makes shows it).
 fn web_view(
-    id: i64,
+    id: EmailId,
     page: &str,
     window: &mut Window,
     cx: &mut App,
@@ -312,8 +312,8 @@ define_class!(
 
 impl Navigation {
     /// For the original of email `id`.
-    fn new(id: i64, mtm: MainThreadMarker) -> Retained<Self> {
-        let this = Self::alloc(mtm).set_ivars(id);
+    fn new(id: EmailId, mtm: MainThreadMarker) -> Retained<Self> {
+        let this = Self::alloc(mtm).set_ivars(id.0);
         unsafe { msg_send![super(this), init] }
     }
 }

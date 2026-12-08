@@ -12,7 +12,7 @@ use chrono::{DateTime, Duration, Utc};
 use crate::address::Address;
 use crate::rich::TextFormat;
 use crate::spelling::Language;
-use crate::store::{Draft, EmailState, Incoming, Mailbox, Store};
+use crate::store::{Draft, EmailId, EmailState, Incoming, Mailbox, Store};
 
 /// An attachment's content, made when the sample is stored (the mock blob store serves it).
 enum Content {
@@ -677,7 +677,7 @@ pub fn seed_at(store: &Store, now: DateTime<Utc>) -> Result<()> {
         let ago = |hours: f64| now - Duration::minutes((hours * 60.) as i64);
         // The messages by subject, to put replies in their threads: all of them (one sent
         // after one that came in with the same subject takes its place), and those that came in.
-        let mut by_subject: HashMap<&str, i64> = HashMap::new();
+        let mut by_subject: HashMap<&str, EmailId> = HashMap::new();
         for (index, sample) in SAMPLES.iter().enumerate() {
             let id = store.insert_incoming(&Incoming {
                 mailbox: sample.mailbox,

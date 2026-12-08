@@ -69,7 +69,7 @@ use crate::mail;
 use crate::margin::{self, Side, Who};
 use crate::original;
 use crate::rich::{self, Rich};
-use crate::store::{Attachment, Email, Mailbox, Sender, Store};
+use crate::store::{Attachment, Email, EmailId, Mailbox, Sender, Store};
 use crate::text_field::{TextField, TextFieldEvent};
 use crate::theme::{self, Theme, UI_SCALE, theme, ui_px};
 use crate::ui::{self, ButtonKind, icon};
@@ -222,7 +222,7 @@ impl Message {
 /// The current message, unread, on its way to being marked read: from when the bottom of its
 /// sheet is on the page, `MARK_READ_AFTER`.
 struct Reading {
-    id: i64,
+    id: EmailId,
     /// Since the bottom of its sheet showed; `None` until then.
     countdown: Option<Countdown>,
 }
@@ -232,7 +232,7 @@ struct Reading {
 /// glides to it, as j and k do (`EmailView::follow_sent`).
 #[derive(Clone, Copy)]
 struct JustSent {
-    id: i64,
+    id: EmailId,
     /// Drawn, with the room below it made what it needs: the column glides to it once it's laid
     /// out with that room.
     room_made: bool,
@@ -246,7 +246,7 @@ struct Countdown {
 
 pub struct EmailView {
     /// The message opened: the thread shown is its thread.
-    opened: i64,
+    opened: EmailId,
     /// The thread, oldest first, every message in full: just the one when it's on its own.
     messages: Vec<Message>,
     /// The thread's subject, its first message's: the heading above the sheets, to select and
@@ -301,7 +301,7 @@ struct Texts {
     address: Entity<TextField>,
     body: Entity<TextField>,
     /// The message the body is: a click on one of its inline images opens its attachment.
-    email_id: Rc<Cell<i64>>,
+    email_id: Rc<Cell<EmailId>>,
     _links: Subscription,
 }
 
@@ -310,7 +310,7 @@ impl Texts {
         let mut field = || cx.new(|cx| TextField::read_only("", cx).addresses());
         let address = field();
         let body = field();
-        let email_id = Rc::new(Cell::new(0));
+        let email_id = Rc::new(Cell::new(EmailId(0)));
         let id = email_id.clone();
         let _links = cx.subscribe(&body, move |_, event, cx| {
             if let TextFieldEvent::OpenLink(url) = event {
@@ -357,7 +357,7 @@ impl Texts {
 
 /// Opens a link clicked in a message: in the browser (in the background for the e2e test, which
 /// sets `WATERWAY_OPEN_IN_BACKGROUND`), or for an inline image (`cid:`), its attachment.
-fn open_link(email_id: i64, url: &str, cx: &mut App) {
+fn open_link(email_id: EmailId, url: &str, cx: &mut App) {
     debug_log(format_args!("opened link {url}"));
     if let Some(content_id) = url.strip_prefix("cid:") {
         let store = cx.global::<Store>();
@@ -411,7 +411,7 @@ fn signature(rich: &Rich) -> Vec<Range<usize>> {
 
 impl EmailView {
     /// A view of the message with `id` in its thread, or `None` if it's gone.
-    pub fn open(id: i64, cx: &mut App) -> Option<Entity<Self>> {
+    pub fn open(id: EmailId, cx: &mut App) -> Option<Entity<Self>> {
         let emails = match cx.global::<Store>().thread_emails(id) {
             Ok(emails) => emails?,
             Err(error) => {
@@ -470,7 +470,7 @@ impl EmailView {
     }
 
     /// The current message's id: what an action is about.
-    pub fn id(&self) -> i64 {
+    pub fn id(&self) -> EmailId {
         self.current().id
     }
 
@@ -484,7 +484,7 @@ impl EmailView {
     }
 
     /// The messages shown, the thread's (or just the one).
-    pub fn thread_ids(&self) -> Vec<i64> {
+    pub fn thread_ids(&self) -> Vec<EmailId> {
         self.messages
             .iter()
             .map(|message| message.email.id)
@@ -535,7 +535,7 @@ impl EmailView {
             ));
         }
         let current_id = self.id();
-        let mut kept: HashMap<i64, Message> = self
+        let mut kept: HashMap<EmailId, Message> = self
             .messages
             .drain(..)
             .map(|message| (message.email.id, message))
@@ -626,7 +626,7 @@ impl EmailView {
     /// The reply just sent is the message `id` now, in its place at the bottom of the thread: the
     /// room its sheet took (`height`) stays below it until the message sent is drawn, so the
     /// column doesn't move before it glides to it (`follow_sent`).
-    fn keep_room_of_reply(&mut self, id: i64, height: f32) {
+    fn keep_room_of_reply(&mut self, id: EmailId, height: f32) {
         self.room_below = height + GAP;
         self.just_sent = Some(JustSent {
             id,
@@ -746,7 +746,7 @@ impl EmailView {
     }
 
     /// Where the message `id` is in the thread, if it's there.
-    fn position(&self, id: i64) -> Option<usize> {
+    fn position(&self, id: EmailId) -> Option<usize> {
         self.messages
             .iter()
             .position(|message| message.email.id == id)
@@ -909,7 +909,7 @@ impl EmailView {
     /// The bottom of the sheet of `id`, to be marked read, is on the page (its countdown, in
     /// the corner, all of it): the countdown starts, if it hasn't. It goes on if it goes out of
     /// sight again: it's been read to its end.
-    fn end_shown(&mut self, id: i64, cx: &mut Context<Self>) {
+    fn end_shown(&mut self, id: EmailId, cx: &mut Context<Self>) {
         let Some(reading) = self
             .reading
             .as_mut()
@@ -929,7 +929,7 @@ impl EmailView {
         cx.notify();
     }
 
-    fn finish_reading(&mut self, id: i64, cx: &mut Context<Self>) {
+    fn finish_reading(&mut self, id: EmailId, cx: &mut Context<Self>) {
         if !self
             .reading
             .as_ref()
@@ -1062,7 +1062,7 @@ impl EmailView {
         let shown = date_text(received, full_dates(cx));
         let hover = theme.text;
         div()
-            .id(("date", id as u64))
+            .id(("date", id.0 as u64))
             .relative()
             .cursor_pointer()
             .hover(move |style| style.text_color(hover))
@@ -1385,7 +1385,7 @@ impl EmailView {
             .as_ref()
             .is_some_and(|landing| landing.get() == Some(id));
         div()
-            .id(("sheet", id as u64))
+            .id(("sheet", id.0 as u64))
             .relative()
             .when(landing, |this| this.opacity(0.))
             .w_full()
@@ -1649,7 +1649,7 @@ impl EmailView {
 /// and hides it again: a click, or `⌃Q`.
 fn render_quote_button(
     index: usize,
-    id: i64,
+    id: EmailId,
     shown: bool,
     theme: &Theme,
     cx: &mut Context<EmailView>,
@@ -1659,7 +1659,7 @@ fn render_quote_button(
     } else {
         "Reveal quoted text"
     };
-    footer_button(("quote", id as u64), label, "⌃Q", theme)
+    footer_button(("quote", id.0 as u64), label, "⌃Q", theme)
         .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| this.flip_quote(index, cx)))
         // Where it is, for the e2e test to click.
         .child(
@@ -1684,11 +1684,11 @@ fn has_original(message: &Message) -> bool {
 /// Under the text, on the right: the button that opens the message's original, or `⇧O`.
 fn render_original_button(
     index: usize,
-    id: i64,
+    id: EmailId,
     theme: &Theme,
     cx: &mut Context<EmailView>,
 ) -> AnyElement {
-    footer_button(("original", id as u64), "Original", "⇧O", theme)
+    footer_button(("original", id.0 as u64), "Original", "⇧O", theme)
         .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
             if let Some(message) = this.messages.get(index) {
                 original::open(&message.email, cx);
@@ -2037,6 +2037,6 @@ mod tests {
         // A message on its own is just itself; one that's gone, nothing.
         let q4 = id("Q4 numbers");
         assert_eq!(store.thread_emails(q4).unwrap().unwrap().len(), 1);
-        assert!(store.thread_emails(i64::MAX).unwrap().is_none());
+        assert!(store.thread_emails(EmailId(i64::MAX)).unwrap().is_none());
     }
 }

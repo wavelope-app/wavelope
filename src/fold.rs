@@ -24,6 +24,7 @@ use gpui::{
 
 use crate::debug_log;
 use crate::flight::ease_in_out;
+use crate::store::EmailId;
 use crate::theme::Theme;
 
 mod paper;
@@ -60,7 +61,7 @@ impl Folding {
 
 /// Every message's corner as drawn last, by its id.
 #[derive(Debug, Default)]
-pub struct Folds(HashMap<i64, Corner>);
+pub struct Folds(HashMap<EmailId, Corner>);
 
 impl Global for Folds {}
 
@@ -112,7 +113,7 @@ impl Folds {
     /// Motion, at once. Returns whether it's still on its way (for another frame).
     pub fn update(
         &mut self,
-        id: i64,
+        id: EmailId,
         folded: bool,
         now: Instant,
         reduce_motion: bool,
@@ -144,7 +145,7 @@ impl Folds {
 
 /// How far the corner of the sheet of `id` is folded now, as the message is unread (`folded`) or
 /// not (`Folds::update`), asking for another frame while it turns.
-pub fn folding(id: i64, folded: bool, window: &mut Window, cx: &mut App) -> Folding {
+pub fn folding(id: EmailId, folded: bool, window: &mut Window, cx: &mut App) -> Folding {
     let reduce_motion = cx.reduce_motion();
     let (folding, turning) =
         cx.default_global::<Folds>()
@@ -566,7 +567,7 @@ mod tests {
         let mut folds = Folds::default();
         // First drawn, as it is.
         assert_eq!(
-            folds.update(1, true, start, false),
+            folds.update(EmailId(1), true, start, false),
             (
                 Folding {
                     folded: 1.,
@@ -575,27 +576,30 @@ mod tests {
                 false
             )
         );
-        assert_eq!(folds.update(2, false, start, false).0.folded, 0.);
+        assert_eq!(folds.update(EmailId(2), false, start, false).0.folded, 0.);
         // Read: it unfolds, slowly at first and last.
-        let (now, turning) = folds.update(1, false, start, false);
+        let (now, turning) = folds.update(EmailId(1), false, start, false);
         assert_eq!((now.folded, now.unfolding, turning), (1., true, true));
         let early = folds
-            .update(1, false, start + DURATION / 10, false)
+            .update(EmailId(1), false, start + DURATION / 10, false)
             .0
             .folded;
-        let halfway = folds.update(1, false, start + DURATION / 2, false).0.folded;
+        let halfway = folds
+            .update(EmailId(1), false, start + DURATION / 2, false)
+            .0
+            .folded;
         assert!(
             early > 0.95 && (halfway - 0.5).abs() < 0.01,
             "{early} {halfway}"
         );
         // Unread again halfway: it folds back down from there, in half the time.
         let back = start + DURATION / 2;
-        let (now, turning) = folds.update(1, true, back, false);
+        let (now, turning) = folds.update(EmailId(1), true, back, false);
         assert!(turning && !now.unfolding && (now.folded - 0.5).abs() < 0.01);
-        let (end, turning) = folds.update(1, true, back + DURATION / 2, false);
+        let (end, turning) = folds.update(EmailId(1), true, back + DURATION / 2, false);
         assert_eq!((end.folded, turning), (1., false));
         // With Reduce Motion, at once.
-        let (flat, turning) = folds.update(1, false, back + DURATION, true);
+        let (flat, turning) = folds.update(EmailId(1), false, back + DURATION, true);
         assert_eq!((flat.folded, turning), (0., false));
         assert!(flat.is_flat());
     }

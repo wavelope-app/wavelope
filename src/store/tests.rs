@@ -13,7 +13,7 @@ fn remote_content_loads_only_for_my_own_mail_and_approved_senders() {
     let store = Store::open_in_memory().unwrap();
     crate::sample::seed_at(&store, Utc::now()).unwrap();
     let from = |address: &str| {
-        let id: i64 = store
+        let id: EmailId = store
             .connection
             .query_row(
                 "SELECT id FROM emails WHERE from_address = ?1 LIMIT 1",
@@ -159,7 +159,7 @@ fn a_sender_in_the_news_has_their_mail_filed_there() {
     let old = store
         .insert_incoming(&incoming("news@paper.sk", "Monday", "", 0))
         .unwrap();
-    let ids = |moved: Vec<(i64, EmailState)>| -> Vec<i64> {
+    let ids = |moved: Vec<(EmailId, EmailState)>| -> Vec<EmailId> {
         moved.into_iter().map(|(id, _)| id).collect()
     };
     let moved = store.set_sender_news("news@paper.sk", true).unwrap();
@@ -207,7 +207,7 @@ fn a_blocked_sender_has_their_mail_filed_in_blocked() {
 
     // Blocked: no longer approved nor in the news, their mail in the inbox and News moves.
     let moved = store.set_sender_blocked("Offers@Spammy.biz", true).unwrap();
-    let ids: Vec<i64> = moved.iter().map(|(id, _)| *id).collect();
+    let ids: Vec<EmailId> = moved.iter().map(|(id, _)| *id).collect();
     assert_eq!(ids, [inbox, news]);
     assert_eq!(moved[1].1.mailbox, Mailbox::News);
     let sender = store.sender("offers@spammy.biz").unwrap().unwrap();
@@ -409,7 +409,7 @@ fn a_reply_goes_into_the_thread_of_what_it_answers() {
     assert_eq!(store.thread(first).unwrap().len(), 1);
     assert_eq!(store.summary(first).unwrap().unwrap().thread_size, 1);
 
-    let reply = |to: i64, minutes: i64| {
+    let reply = |to: EmailId, minutes: i64| {
         let draft = Draft {
             to: "a@x.com".into(),
             cc: String::new(),
@@ -434,7 +434,7 @@ fn a_reply_goes_into_the_thread_of_what_it_answers() {
     let again = reply(answer, 5);
     store.send_draft(again, "", at(6)).unwrap();
 
-    let ids = |id: i64| -> Vec<i64> {
+    let ids = |id: EmailId| -> Vec<EmailId> {
         store
             .thread(id)
             .unwrap()
@@ -482,10 +482,10 @@ fn a_version_2_database_gets_threads_for_the_replies_it_has() {
     let store = Store::with_connection(connection, None).unwrap();
     let ids = |id: i64| -> Vec<i64> {
         store
-            .thread(id)
+            .thread(EmailId(id))
             .unwrap()
             .iter()
-            .map(|email| email.id)
+            .map(|email| email.id.0)
             .collect()
     };
     assert_eq!(ids(1), [1, 3]);
@@ -574,11 +574,11 @@ fn a_version_4_database_gets_the_parts_of_messages() {
         .unwrap();
     let store = Store::with_connection(connection, None).unwrap();
     // No parts and no preview: its body is all it has, and the list cuts its preview.
-    let old = store.email(1).unwrap().unwrap();
+    let old = store.email(EmailId(1)).unwrap().unwrap();
     assert_eq!((old.html, old.rich), (None, None));
     assert_eq!(old.attachments[0].content_id, None);
     assert_eq!(
-        store.summary(1).unwrap().unwrap().preview,
+        store.summary(EmailId(1)).unwrap().unwrap().preview,
         "Hi, It came before."
     );
     let mut new = incoming("a@x.com", "New", "Plain.", 1);
@@ -630,10 +630,13 @@ fn a_version_5_database_gets_get_back_to() {
         mailbox: Mailbox::Later,
         seen: false,
     };
-    store.set_email_state(1, later).unwrap();
+    store.set_email_state(EmailId(1), later).unwrap();
     assert_eq!(store.count(Mailbox::Later).unwrap(), 1);
     assert_eq!(store.emails(Mailbox::Later, 10).unwrap()[0].subject, "Old");
-    assert_eq!(store.pending_changes(1).unwrap(), ["mailbox=later"]);
+    assert_eq!(
+        store.pending_changes(EmailId(1)).unwrap(),
+        ["mailbox=later"]
+    );
 }
 
 #[test]
@@ -698,7 +701,7 @@ fn the_trash_deletes_for_good_after_its_days_or_all_at_once_telling_the_server()
         seen: true,
     };
     store.set_email_state(restored, inbox).unwrap();
-    let trashed_at = |id: i64| -> Option<String> {
+    let trashed_at = |id: EmailId| -> Option<String> {
         store
             .connection
             .query_row("SELECT trashed_at FROM emails WHERE id = ?1", [id], |row| {
@@ -880,7 +883,10 @@ fn a_version_7_database_never_gives_an_id_again_and_checks_what_rows_name() {
     let new = store
         .insert_incoming(&incoming("a@x.com", "Leek", "Leek soup", 0))
         .unwrap();
-    assert!(new > 5, "not an id a change for the server names: {new}");
+    assert!(
+        new > EmailId(5),
+        "not an id a change for the server names: {new}"
+    );
     assert_eq!(subjects(&store.search("leek", 10).unwrap()), ["Leek"]);
     // A mailbox there isn't is refused.
     let refused = store

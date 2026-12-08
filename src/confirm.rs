@@ -14,7 +14,7 @@ use gpui::{
 use crate::address::Address;
 use crate::debug_log;
 use crate::mail::{self, Ask, MailAction};
-use crate::store::Store;
+use crate::store::{EmailId, Store};
 use crate::theme::{self, theme, ui_px};
 use crate::ui;
 
@@ -171,7 +171,13 @@ pub trait Asks: Sized + 'static {
     /// The keyboard back to the page, from the question.
     fn focus_page(&mut self, window: &mut Window, cx: &mut Context<Self>);
     /// Does `action` to message `id`, asked or not.
-    fn act_on(&mut self, action: MailAction, id: i64, window: &mut Window, cx: &mut Context<Self>);
+    fn act_on(
+        &mut self,
+        action: MailAction,
+        id: EmailId,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    );
 }
 
 /// Does `action` to message `id`, once asked, if it asks first (`mail::asks_first`): moving a
@@ -179,7 +185,7 @@ pub trait Asks: Sized + 'static {
 pub fn act<T: Asks>(
     this: &mut T,
     action: MailAction,
-    id: i64,
+    id: EmailId,
     window: &mut Window,
     cx: &mut Context<T>,
 ) {

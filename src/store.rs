@@ -176,7 +176,7 @@ impl Store {
 
     /// Stores a message that came in, and its sender if they're new. Mail from a sender in the
     /// news goes to News instead of the inbox; a blocked sender's, to Blocked.
-    pub fn insert_incoming(&self, email: &Incoming) -> Result<i64> {
+    pub fn insert_incoming(&self, email: &Incoming) -> Result<EmailId> {
         // Mine (sent, a draft) has no sender to approve, nor has mail without an address.
         let sender = if email.mailbox.is_outgoing() || email.from.email.trim().is_empty() {
             None
@@ -222,7 +222,7 @@ impl Store {
                 email.references,
             ],
         )?;
-        Ok(self.connection.last_insert_rowid())
+        Ok(EmailId(self.connection.last_insert_rowid()))
     }
 
     fn upsert_sender(&self, from: &Address, at: DateTime<Utc>) -> Result<Sender> {
@@ -239,7 +239,7 @@ impl Store {
 
     pub fn add_attachment(
         &self,
-        email_id: i64,
+        email_id: EmailId,
         name: &str,
         mime_type: &str,
         size: u64,
@@ -272,7 +272,7 @@ impl Store {
 
     // MARK: Reading
 
-    pub fn email(&self, id: i64) -> Result<Option<Email>> {
+    pub fn email(&self, id: EmailId) -> Result<Option<Email>> {
         let sql = format!("{EMAIL_SELECT} WHERE e.id = ?1");
         let email = self
             .connection
@@ -287,7 +287,7 @@ impl Store {
 
     /// The thread of the message with `id`, whole, as `thread` lists it, oldest first: in two
     /// queries, the messages and their attachments. `None` if the message is gone.
-    pub fn thread_emails(&self, id: i64) -> Result<Option<Vec<Email>>> {
+    pub fn thread_emails(&self, id: EmailId) -> Result<Option<Vec<Email>>> {
         let sql = format!("{EMAIL_SELECT} WHERE {IN_THREAD} ORDER BY e.received_at, e.id");
         let mut statement = self.connection.prepare_cached(&sql)?;
         let mut emails: Vec<Email> = statement
@@ -316,7 +316,7 @@ impl Store {
 
     /// A message as a list shows it (whether its sender's approved, too).
     #[cfg(test)]
-    pub fn summary(&self, id: i64) -> Result<Option<EmailSummary>> {
+    pub fn summary(&self, id: EmailId) -> Result<Option<EmailSummary>> {
         Ok(self
             .connection
             .query_row(
@@ -361,7 +361,7 @@ impl Store {
 
     /// The messages in the thread of the message with `id`, oldest first: it, and the others
     /// that aren't drafts or in the trash. Just it when it's on its own.
-    pub fn thread(&self, id: i64) -> Result<Vec<EmailSummary>> {
+    pub fn thread(&self, id: EmailId) -> Result<Vec<EmailSummary>> {
         let sql = format!(
             "{} WHERE {IN_THREAD} ORDER BY e.received_at, e.id",
             summary_select()
@@ -375,7 +375,7 @@ impl Store {
     /// what it answers), starting one there if it's on its own. A thread found locally is
     /// `local:<id of its first message>`; the server's thread ids replace them in Phase 5.
     /// (Which thread a message is in isn't a change to send to the server: it works that out.)
-    pub fn join_thread(&self, id: i64, of: i64) -> Result<()> {
+    pub fn join_thread(&self, id: EmailId, of: EmailId) -> Result<()> {
         self.connection.execute(
             "UPDATE emails SET thread_id = 'local:' || id WHERE id = ?1 AND thread_id IS NULL",
             [of],
@@ -429,7 +429,7 @@ impl Store {
         Ok(rows.collect::<rusqlite::Result<_>>()?)
     }
 
-    pub fn attachments(&self, email_id: i64) -> Result<Vec<Attachment>> {
+    pub fn attachments(&self, email_id: EmailId) -> Result<Vec<Attachment>> {
         let mut statement = self.connection.prepare_cached(
             "SELECT id, email_id, name, mime_type, size, blob_id, path, content_id
              FROM attachments WHERE email_id = ?1 ORDER BY id",
@@ -533,7 +533,7 @@ impl Store {
     /// Puts a sender in the news, or takes them out: their mail in the inbox moves to News, or
     /// back. Returns the messages moved, each as it was before (for an undo). Their later mail
     /// follows (`insert_incoming`).
-    pub fn set_sender_news(&self, address: &str, news: bool) -> Result<Vec<(i64, EmailState)>> {
+    pub fn set_sender_news(&self, address: &str, news: bool) -> Result<Vec<(EmailId, EmailState)>> {
         self.in_transaction(|store| {
             store.connection.execute(
                 "UPDATE senders SET news = ?2 WHERE address = ?1",
@@ -556,7 +556,7 @@ impl Store {
         &self,
         address: &str,
         blocked: bool,
-    ) -> Result<Vec<(i64, EmailState)>> {
+    ) -> Result<Vec<(EmailId, EmailState)>> {
         self.in_transaction(|store| {
             store.set_sender_flags(address, false, false, blocked)?;
             if blocked {
@@ -574,10 +574,10 @@ impl Store {
         address: &str,
         from: &[Mailbox],
         to: Mailbox,
-    ) -> Result<Vec<(i64, EmailState)>> {
+    ) -> Result<Vec<(EmailId, EmailState)>> {
         let mut moved = Vec::new();
         for from in from {
-            let ids: Vec<i64> = self
+            let ids: Vec<EmailId> = self
                 .connection
                 .prepare_cached(
                     "SELECT id FROM emails WHERE from_address = ?1 COLLATE NOCASE
@@ -607,7 +607,12 @@ impl Store {
     /// Saves a draft, new (`id` is `None`) or again. Returns its id.
     /// Saving one that's no longer a draft (moved to the Trash from another window meanwhile)
     /// fails, rather than lose what's written.
-    pub fn save_draft(&self, id: Option<i64>, draft: &Draft, at: DateTime<Utc>) -> Result<i64> {
+    pub fn save_draft(
+        &self,
+        id: Option<EmailId>,
+        draft: &Draft,
+        at: DateTime<Utc>,
+    ) -> Result<EmailId> {
         let me = self.identity()?;
         match id {
             Some(id) => {
@@ -660,7 +665,7 @@ impl Store {
                         draft.rich,
                     ],
                 )?;
-                let id = self.connection.last_insert_rowid();
+                let id = EmailId(self.connection.last_insert_rowid());
                 // A reply goes in the thread of what it answers.
                 if let Some(original) = in_reply_to {
                     self.join_thread(id, original)?;
@@ -672,7 +677,7 @@ impl Store {
 
     /// Deletes a draft for good (one emptied before it was closed), and what was noted for the
     /// server about it. Discarding one moves it to the trash instead (`MailAction::Delete`).
-    pub fn delete_draft(&self, id: i64) -> Result<()> {
+    pub fn delete_draft(&self, id: EmailId) -> Result<()> {
         self.in_transaction(|store| {
             let deleted = store.connection.execute(
                 "DELETE FROM emails WHERE id = ?1 AND mailbox = 'drafts'",
@@ -691,7 +696,7 @@ impl Store {
     /// was written in is remembered for its recipients. It gets a Message-ID of its own (so the
     /// sync can tell whether the server has it already, after a send that timed out), and a
     /// reply the References of what it answers. (Phase 5 submits it over JMAP.)
-    pub fn send_draft(&self, id: i64, signature: &str, at: DateTime<Utc>) -> Result<()> {
+    pub fn send_draft(&self, id: EmailId, signature: &str, at: DateTime<Utc>) -> Result<()> {
         self.in_transaction(|store| {
             let Some(email) = store.email(id)? else {
                 bail!("the draft is gone");
@@ -743,7 +748,7 @@ impl Store {
     }
 
     /// The References of a reply to `original` (RFC 5322): its References, then its Message-ID.
-    fn references_after(&self, original: i64) -> Result<String> {
+    fn references_after(&self, original: EmailId) -> Result<String> {
         let found: Option<(Option<String>, String)> = self
             .connection
             .query_row(
@@ -762,7 +767,7 @@ impl Store {
 
 /// A Message-ID for a message sent from `from`, unique without asking anyone: when, its id
 /// here and a random number, at the sender's domain.
-fn new_message_id(from: &str, id: i64, at: DateTime<Utc>) -> String {
+fn new_message_id(from: &str, id: EmailId, at: DateTime<Utc>) -> String {
     use std::hash::{BuildHasher, RandomState};
     let random = RandomState::new().hash_one((id, at));
     let domain = match address::domain(from) {

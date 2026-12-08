@@ -1,19 +1,52 @@
 //! What the database holds, as the rest of the app sees it: messages (whole, or as a list shows
 //! them), their attachments, senders, drafts, and mail coming in.
 
+use std::fmt;
 use std::path::PathBuf;
 
 use chrono::{DateTime, Utc};
+use rusqlite::ToSql;
+use rusqlite::types::{FromSql, FromSqlResult, ToSqlOutput, ValueRef};
 
 use super::Mailbox;
 use crate::address::Address;
 use crate::rich::TextFormat;
 use crate::spelling::Language;
 
+/// A message's id here (`emails.id`), never given to another once it's gone (AUTOINCREMENT):
+/// changes for the server, undo, threads and replies name a message by it. Not the server's id
+/// (`jmap_id`, Phase 5). It's written as its number (`email 12` in the log), `Debug` too.
+#[derive(Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
+pub struct EmailId(pub i64);
+
+impl fmt::Display for EmailId {
+    fn fmt(&self, f: &mut fmt::Formatter) -> fmt::Result {
+        self.0.fmt(f)
+    }
+}
+
+impl fmt::Debug for EmailId {
+    fn fmt(&self, f: &mut fmt::Formatter) -> fmt::Result {
+        self.0.fmt(f)
+    }
+}
+
+impl ToSql for EmailId {
+    fn to_sql(&self) -> rusqlite::Result<ToSqlOutput<'_>> {
+        self.0.to_sql()
+    }
+}
+
+impl FromSql for EmailId {
+    fn column_result(value: ValueRef<'_>) -> FromSqlResult<Self> {
+        i64::column_result(value).map(EmailId)
+    }
+}
+
 /// A list row: the message with only the start of its body.
 #[derive(Clone, Debug, PartialEq)]
 pub struct EmailSummary {
-    pub id: i64,
+    pub id: EmailId,
     pub mailbox: Mailbox,
     pub seen: bool,
     pub from: Address,
@@ -44,7 +77,7 @@ pub(super) fn is_outgoing(mailbox: Mailbox, trashed_from: Option<Mailbox>) -> bo
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct Email {
-    pub id: i64,
+    pub id: EmailId,
     pub mailbox: Mailbox,
     pub seen: bool,
     pub from: Address,
@@ -61,7 +94,7 @@ pub struct Email {
     pub remote_images: usize,
     pub language: Option<Language>,
     pub received_at: DateTime<Utc>,
-    pub in_reply_to: Option<i64>,
+    pub in_reply_to: Option<EmailId>,
     pub attachments: Vec<Attachment>,
     /// In the trash: where it was.
     pub trashed_from: Option<Mailbox>,
@@ -77,7 +110,7 @@ impl Email {
 #[derive(Clone, Debug, PartialEq)]
 pub struct Attachment {
     pub id: i64,
-    pub email_id: i64,
+    pub email_id: EmailId,
     pub name: String,
     pub mime_type: String,
     pub size: u64,
@@ -125,7 +158,7 @@ pub struct Draft {
     /// What's written, as rich text (`Rich::to_json`). None: `body` is all of it.
     pub rich: Option<String>,
     pub language: Language,
-    pub in_reply_to: Option<i64>,
+    pub in_reply_to: Option<EmailId>,
 }
 
 /// A message coming in (sample mail now, the server's in Phase 5).

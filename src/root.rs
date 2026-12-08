@@ -43,7 +43,7 @@ use crate::layout;
 use crate::mail::{self, MailAction, MailEvent};
 use crate::mail_list::{self, COLUMN_WIDTH, ListMode, MailList, MailListEvent};
 use crate::settings_page::SettingsPage;
-use crate::store::{EmailState, Mailbox, Store};
+use crate::store::{EmailId, EmailState, Mailbox, Store};
 use crate::tab_pill::{self, Slide};
 use crate::text_field::{self, TextField, TextFieldEvent};
 use crate::theme::{self, Theme, ThemeMode, theme, ui_px};
@@ -124,13 +124,13 @@ const RETURN_WAIT: Duration = Duration::from_millis(250);
 /// on to: the next message in the list it was opened from, or that list (`None`), emptied. While
 /// the page is still there, ⌘Z goes back to the message as it puts it back.
 struct MovedOn {
-    sorted: i64,
-    to: Option<i64>,
+    sorted: EmailId,
+    to: Option<EmailId>,
     list: ListMode,
 }
 
 struct Returning {
-    id: i64,
+    id: EmailId,
     /// The mailbox it comes back from: the flight starts at its tab.
     from: Mailbox,
     requested: Instant,
@@ -146,7 +146,7 @@ fn page_middle(window: &Window) -> Bounds<Pixels> {
 }
 
 /// The message a reply (or a draft of one) answers, if it's there to show it under.
-fn answered(kind: ComposeKind, store: &Store) -> Option<i64> {
+fn answered(kind: ComposeKind, store: &Store) -> Option<EmailId> {
     let original = match kind {
         ComposeKind::Reply { id, .. } => id,
         ComposeKind::Draft(id) => store.email(id).ok().flatten()?.in_reply_to?,
@@ -318,7 +318,7 @@ impl Root {
 
     // MARK: Pages
 
-    fn open_email(&mut self, id: i64, window: &mut Window, cx: &mut Context<Self>) {
+    fn open_email(&mut self, id: EmailId, window: &mut Window, cx: &mut Context<Self>) {
         let store = cx.global::<Store>();
         if let Ok(Some(EmailState {
             mailbox: Mailbox::Drafts,
@@ -392,7 +392,7 @@ impl Root {
     }
 
     /// The message an action is about: the one open, or the one selected in the list.
-    fn target(&self, cx: &App) -> Option<i64> {
+    fn target(&self, cx: &App) -> Option<EmailId> {
         match &self.page {
             Page::Email(view) => Some(view.read(cx).id()),
             Page::List => self.list.read(cx).selected(),
@@ -436,10 +436,10 @@ impl Root {
     /// that list's first, or the list itself with nothing left in it (`next_after_sorting`).
     fn go_on(
         &mut self,
-        sorted: i64,
-        thread: &[i64],
-        listed: &[i64],
-        at: Option<i64>,
+        sorted: EmailId,
+        thread: &[EmailId],
+        listed: &[EmailId],
+        at: Option<EmailId>,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
@@ -469,7 +469,7 @@ impl Root {
     // MARK: Flights
 
     /// Where a message is on screen: its sheet, or its row.
-    fn bounds_of(&self, id: i64, cx: &App) -> Option<Bounds<Pixels>> {
+    fn bounds_of(&self, id: EmailId, cx: &App) -> Option<Bounds<Pixels>> {
         match &self.page {
             Page::Email(view) if view.read(cx).id() == id => view.read(cx).visible_sheet_bounds(),
             _ => self.list.read(cx).row_bounds(id),
@@ -479,7 +479,7 @@ impl Root {
     /// Sends the message's envelope off to `to`, from where it was (or the middle of the page).
     fn fly(
         &mut self,
-        id: i64,
+        id: EmailId,
         from: Option<Bounds<Pixels>>,
         to: Mailbox,
         window: &Window,
@@ -506,7 +506,7 @@ impl Root {
 
     /// After an undo: the envelope comes back out of `from`'s tab to the message, once it
     /// shows again (where, `render` finds out in the next frames).
-    fn fly_back(&mut self, id: i64, from: Mailbox, cx: &mut Context<Self>) {
+    fn fly_back(&mut self, id: EmailId, from: Mailbox, cx: &mut Context<Self>) {
         if cx.reduce_motion() {
             return;
         }
@@ -646,7 +646,7 @@ impl Root {
         }
     }
 
-    fn open_in_window(&mut self, id: i64, cx: &mut Context<Self>) {
+    fn open_in_window(&mut self, id: EmailId, cx: &mut Context<Self>) {
         cx.defer(move |cx| email_window::open(id, cx));
     }
 
@@ -666,7 +666,7 @@ impl Root {
     /// opened.
     fn reply_in_thread(
         &mut self,
-        original: i64,
+        original: EmailId,
         kind: ComposeKind,
         window: &mut Window,
         cx: &mut Context<Self>,
@@ -1376,7 +1376,13 @@ impl Asks for Root {
     }
 
     /// Does `action` to message `id`: says so, flies it where it went, and goes on.
-    fn act_on(&mut self, action: MailAction, id: i64, window: &mut Window, cx: &mut Context<Self>) {
+    fn act_on(
+        &mut self,
+        action: MailAction,
+        id: EmailId,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         // Where it is now, before it goes: where it flies from.
         let from = self.bounds_of(id, cx);
         // Sorted from its page, the page goes on from where it was in the list.
@@ -1531,7 +1537,7 @@ mod tests {
             .find(|email| email.subject == "Večera v sobotu?")
             .unwrap()
             .id;
-        let draft = |in_reply_to: Option<i64>| Draft {
+        let draft = |in_reply_to: Option<EmailId>| Draft {
             to: "jana.novakova@zoznam.sk".into(),
             cc: String::new(),
             subject: "Re: Večera v sobotu?".into(),
@@ -1558,7 +1564,7 @@ mod tests {
         // What it answered is gone: on a page.
         store.delete_draft(reply).unwrap();
         let orphan = store
-            .save_draft(None, &draft(Some(i64::MAX)), Utc::now())
+            .save_draft(None, &draft(Some(EmailId(i64::MAX))), Utc::now())
             .unwrap();
         assert_eq!(answered(ComposeKind::Draft(orphan), &store), None);
     }

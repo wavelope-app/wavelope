@@ -5,7 +5,7 @@ use anyhow::{Context as _, Result, bail};
 use chrono::{DateTime, Utc};
 use rusqlite::{OptionalExtension, params};
 
-use super::{EmailState, Mailbox, Store, timestamp};
+use super::{EmailId, EmailState, Mailbox, Store, timestamp};
 
 /// A change made here that the server doesn't have yet: a row of `pending_changes`.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -55,7 +55,7 @@ impl std::str::FromStr for Change {
 impl Store {
     // MARK: Changing messages
 
-    pub fn email_state(&self, id: i64) -> Result<Option<EmailState>> {
+    pub fn email_state(&self, id: EmailId) -> Result<Option<EmailState>> {
         Ok(self
             .connection
             .query_row(
@@ -75,7 +75,7 @@ impl Store {
     /// moved to the trash remembers where it was (`trashed_from`) and when (`trashed_at`: out of
     /// it, it has no such time).
     /// The change and its note for the server happen together, or not at all.
-    pub fn set_email_state(&self, id: i64, state: EmailState) -> Result<()> {
+    pub fn set_email_state(&self, id: EmailId, state: EmailState) -> Result<()> {
         self.in_transaction(|store| {
             let Some(before) = store.email_state(id)? else {
                 bail!("message {id} is gone");
@@ -112,7 +112,7 @@ impl Store {
     pub(super) fn doomed(
         &self,
         before: Option<DateTime<Utc>>,
-    ) -> Result<Vec<(i64, Option<String>)>> {
+    ) -> Result<Vec<(EmailId, Option<String>)>> {
         let mut statement = self.connection.prepare_cached(
             "SELECT id, jmap_id FROM emails e
              WHERE mailbox = 'trash' AND (?1 IS NULL OR trashed_at < ?1)
@@ -137,7 +137,7 @@ impl Store {
     /// waiting to be sent (`doomed`). The server is told to destroy what it has of them, in place
     /// of anything else noted about them; attachments downloaded go too, and a reply to one
     /// answers none. Returns the ids deleted, which no message gets again (AUTOINCREMENT).
-    pub fn destroy_trash(&self, before: Option<DateTime<Utc>>) -> Result<Vec<i64>> {
+    pub fn destroy_trash(&self, before: Option<DateTime<Utc>>) -> Result<Vec<EmailId>> {
         let destroyed = self.in_transaction(|store| {
             let doomed = store.doomed(before)?;
             let mut destroyed = Vec::with_capacity(doomed.len());
@@ -170,7 +170,7 @@ impl Store {
         Ok(destroyed.into_iter().map(|(id, _)| id).collect())
     }
 
-    pub(super) fn record_change(&self, email_id: i64, change: Change) -> Result<()> {
+    pub(super) fn record_change(&self, email_id: EmailId, change: Change) -> Result<()> {
         self.connection.execute(
             "INSERT INTO pending_changes (email_id, change, created_at) VALUES (?1, ?2, ?3)",
             params![email_id, change.code(), timestamp(Utc::now())],
@@ -179,7 +179,7 @@ impl Store {
     }
 
     #[cfg(test)]
-    pub fn pending_changes(&self, email_id: i64) -> Result<Vec<String>> {
+    pub fn pending_changes(&self, email_id: EmailId) -> Result<Vec<String>> {
         let mut statement = self
             .connection
             .prepare_cached("SELECT change FROM pending_changes WHERE email_id = ?1 ORDER BY id")?;

@@ -41,7 +41,7 @@ use crate::format;
 use crate::glide::{Glide, StillMouse};
 use crate::keys::{HalfPageDown, HalfPageUp};
 use crate::layout::{self, Layout};
-use crate::store::{EmailSummary, Mailbox, Store, TRASH_DAYS};
+use crate::store::{EmailId, EmailSummary, Mailbox, Store, TRASH_DAYS};
 use crate::theme::{self, Theme, UI_SCALE, theme, ui_px};
 use crate::ui::{self, icon};
 use crate::underline;
@@ -125,9 +125,9 @@ pub enum ListMode {
 }
 
 pub enum MailListEvent {
-    Open(i64),
+    Open(EmailId),
     /// ⌘-click: in its own window.
-    OpenInWindow(i64),
+    OpenInWindow(EmailId),
     /// The Trash's Empty button: everything in it deleted for good, once asked.
     EmptyTrash,
 }
@@ -162,13 +162,13 @@ pub struct MailList {
     loading_more: bool,
     /// How wide the column was drawn last.
     column_width: f32,
-    selected: Option<i64>,
+    selected: Option<EmailId>,
     list_state: ListState,
     focus_handle: FocusHandle,
     /// A message an undone action is flying back to: its row is hidden until it lands.
     pub landing: crate::flight::Landing,
     /// The message under the mouse (which selected it as it moved over it).
-    hovered: Option<i64>,
+    hovered: Option<EmailId>,
     /// ⌃D or ⌃U: the list on its way half a page down or up, to that far down (`scroll_of`).
     glide: Option<(Glide, f32)>,
     /// Where the mouse was as ⌃D or ⌃U scrolled the list under it: the messages going by
@@ -214,7 +214,7 @@ impl MailList {
         }
     }
 
-    pub fn selected(&self) -> Option<i64> {
+    pub fn selected(&self) -> Option<EmailId> {
         self.selected
             .filter(|id| self.emails.iter().any(|email| email.id == *id))
     }
@@ -224,7 +224,7 @@ impl MailList {
     }
 
     /// The messages listed (as many as are loaded), in the order they show.
-    pub fn ids(&self) -> Vec<i64> {
+    pub fn ids(&self) -> Vec<EmailId> {
         self.emails.iter().map(|email| email.id).collect()
     }
 
@@ -356,7 +356,7 @@ impl MailList {
     }
 
     /// Where the message's sheet is on screen, in the window: where an animation of it starts.
-    pub fn row_bounds(&self, id: i64) -> Option<Bounds<Pixels>> {
+    pub fn row_bounds(&self, id: EmailId) -> Option<Bounds<Pixels>> {
         let index = self.emails.iter().position(|email| email.id == id)?;
         let row = self.list_state.bounds_for_item(self.row_of(index)?)?;
         // The sheet is the column in the middle, at the top of its row (see `render_email`).
@@ -372,7 +372,7 @@ impl MailList {
 
     /// The message with the gold dot: the selected one while the list has the keyboard;
     /// otherwise the one under the mouse.
-    fn dotted(&self, window: &Window) -> Option<i64> {
+    fn dotted(&self, window: &Window) -> Option<EmailId> {
         if self.focus_handle.is_focused(window) {
             self.selected()
         } else {
@@ -386,7 +386,7 @@ impl MailList {
     }
 
     /// Selects a message, if it's in the list.
-    pub fn select(&mut self, id: i64, cx: &mut Context<Self>) {
+    pub fn select(&mut self, id: EmailId, cx: &mut Context<Self>) {
         if let Some(index) = self.emails.iter().position(|email| email.id == id) {
             self.select_index(index, cx);
         }
@@ -410,7 +410,7 @@ impl MailList {
 
     /// The mouse moved over a message's sheet, to `position`: it's selected, as with j and k (but
     /// the list stays where it is). Not if it's only been nudged since ⌃D or ⌃U.
-    fn hover(&mut self, id: i64, position: gpui::Point<Pixels>, cx: &mut Context<Self>) {
+    fn hover(&mut self, id: EmailId, position: gpui::Point<Pixels>, cx: &mut Context<Self>) {
         if self.hovered == Some(id) && self.selected == Some(id)
             || !self.still_mouse.moved(position)
         {
@@ -421,7 +421,7 @@ impl MailList {
         cx.notify();
     }
 
-    fn set_selected(&mut self, id: i64) {
+    fn set_selected(&mut self, id: EmailId) {
         if self.selected != Some(id) {
             log(format_args!("selected email {id}"));
         }
@@ -435,7 +435,7 @@ impl MailList {
     }
 
     /// The message after (or before) `id` in the list, for j and k while reading.
-    pub fn neighbor(&self, id: i64, forward: bool) -> Option<i64> {
+    pub fn neighbor(&self, id: EmailId, forward: bool) -> Option<EmailId> {
         let index = self.emails.iter().position(|email| email.id == id)?;
         let next = if forward {
             index.checked_add(1)
@@ -456,10 +456,10 @@ impl MailList {
     /// The message after (or before) `id`, loading the next page if it's the last one loaded.
     pub fn neighbor_loading(
         &mut self,
-        id: i64,
+        id: EmailId,
         forward: bool,
         cx: &mut Context<Self>,
-    ) -> Option<i64> {
+    ) -> Option<EmailId> {
         if forward && let Some(index) = self.emails.iter().position(|email| email.id == id) {
             self.load_more_after(index, cx);
         }
@@ -845,7 +845,7 @@ impl MailList {
                 ))
         });
         let sheet = div()
-            .id(("email", id as u64))
+            .id(("email", id.0 as u64))
             .relative()
             .w(px(width))
             .h(px(height))
@@ -1273,12 +1273,12 @@ fn section_neighbor(starts: &[usize], index: usize, forward: bool) -> Option<usi
 /// it is now; with none under it, the first in the list. `None` with nothing left there (but what
 /// was sorted): back to the list, which says it's empty.
 pub fn next_after_sorting(
-    before: &[i64],
-    after: &[i64],
-    sorted: &[i64],
-    at: Option<i64>,
-) -> Option<i64> {
-    let left = |id: &&i64| !sorted.contains(id) && after.contains(id);
+    before: &[EmailId],
+    after: &[EmailId],
+    sorted: &[EmailId],
+    at: Option<EmailId>,
+) -> Option<EmailId> {
+    let left = |id: &&EmailId| !sorted.contains(id) && after.contains(id);
     // Where it was: the row opened, or the first of its thread's.
     let place = at
         .filter(|at| sorted.contains(at))
@@ -1465,7 +1465,7 @@ mod tests {
     #[test]
     fn a_row_shows_who_its_from_by_name_the_address_only_without_one() {
         let email = |mailbox, from: address::Address, to: &str| EmailSummary {
-            id: 1,
+            id: EmailId(1),
             mailbox,
             seen: true,
             from,
@@ -1607,39 +1607,29 @@ mod tests {
 
     #[test]
     fn sorting_the_message_open_goes_on_to_the_one_under_it_or_the_first_or_the_list() {
+        let ids = |ids: &[i64]| ids.iter().copied().map(EmailId).collect::<Vec<_>>();
+        let next = |before: &[i64], after: &[i64], sorted: &[i64], at: Option<i64>| {
+            let next = next_after_sorting(&ids(before), &ids(after), &ids(sorted), at.map(EmailId));
+            next.map(|id| id.0)
+        };
         let before = [1, 2, 3, 4, 5];
         // The one under it.
-        assert_eq!(
-            next_after_sorting(&before, &[1, 2, 4, 5], &[3], Some(3)),
-            Some(4)
-        );
+        assert_eq!(next(&before, &[1, 2, 4, 5], &[3], Some(3)), Some(4));
         // Its thread went with it (5 too, further down): past what's in it.
-        assert_eq!(
-            next_after_sorting(&before, &[1, 2, 5], &[3, 4, 9], Some(3)),
-            Some(5)
-        );
+        assert_eq!(next(&before, &[1, 2, 5], &[3, 4, 9], Some(3)), Some(5));
         // Opened from a row of its thread's that isn't the current message: from that row.
-        assert_eq!(
-            next_after_sorting(&before, &[1, 3, 4, 5], &[2, 9], Some(7)),
-            Some(3)
-        );
+        assert_eq!(next(&before, &[1, 3, 4, 5], &[2, 9], Some(7)), Some(3));
         // Still listed (a search finds it anywhere): the one under it all the same.
-        assert_eq!(next_after_sorting(&before, &before, &[3], Some(3)), Some(4));
+        assert_eq!(next(&before, &before, &[3], Some(3)), Some(4));
         // The last: the first of the list.
-        assert_eq!(
-            next_after_sorting(&before, &[1, 2, 3, 4], &[5], Some(5)),
-            Some(1)
-        );
+        assert_eq!(next(&before, &[1, 2, 3, 4], &[5], Some(5)), Some(1));
         // The last loaded, with more to load: the next page's first, read in as it reloaded.
-        assert_eq!(
-            next_after_sorting(&before, &[1, 2, 3, 4, 6], &[5], Some(5)),
-            Some(6)
-        );
+        assert_eq!(next(&before, &[1, 2, 3, 4, 6], &[5], Some(5)), Some(6));
         // Nothing left: the list, empty.
-        assert_eq!(next_after_sorting(&[3], &[], &[3], Some(3)), None);
-        assert_eq!(next_after_sorting(&[3, 4], &[], &[3, 4], Some(3)), None);
+        assert_eq!(next(&[3], &[], &[3], Some(3)), None);
+        assert_eq!(next(&[3, 4], &[], &[3, 4], Some(3)), None);
         // Not in the list (it changed meanwhile): the first.
-        assert_eq!(next_after_sorting(&before, &[1, 2], &[8], Some(8)), Some(1));
+        assert_eq!(next(&before, &[1, 2], &[8], Some(8)), Some(1));
     }
 
     #[test]

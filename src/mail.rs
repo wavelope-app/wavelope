@@ -12,7 +12,7 @@ use gpui::{App, AppContext, ClipboardItem, Context, Entity, EventEmitter, Global
 use crate::LogErr;
 use crate::address::Address;
 use crate::debug_log;
-use crate::store::{Email, EmailState, Mailbox, Sender, Store, TRASH_DAYS};
+use crate::store::{Email, EmailId, EmailState, Mailbox, Sender, Store, TRASH_DAYS};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum MailAction {
@@ -46,7 +46,7 @@ pub enum MailAction {
 #[derive(Clone, Debug)]
 enum Revert {
     Email {
-        id: i64,
+        id: EmailId,
         state: EmailState,
     },
     Sender {
@@ -60,7 +60,7 @@ enum Revert {
 /// A done action, for its undo.
 #[derive(Clone, Debug)]
 pub struct Done {
-    pub email_id: i64,
+    pub email_id: EmailId,
     /// "Archived", "Marked as read", …
     pub label: String,
     /// Where it went, when it isn't where it was any more (archived, spam, moved to News): a
@@ -86,13 +86,13 @@ pub enum MailEvent {
     /// what was written is kept as draft `id`, from its sheet at `from` (`None`: not on the
     /// page): its envelope flies to Drafts. A change to the drafts too.
     DraftKept {
-        id: i64,
+        id: EmailId,
         from: Option<crate::flight::Origin>,
     },
     /// Message `id` was sent, from its sheet at `from` on a page of its own (`None`: a reply, at
     /// the bottom of its thread, where it stays). It's a change too.
     Sent {
-        id: i64,
+        id: EmailId,
         from: Option<crate::flight::Origin>,
     },
 }
@@ -142,7 +142,7 @@ pub fn draft_changed(cx: &mut App) {
 }
 
 /// Tells every window that writing stopped with draft `id` kept, its sheet at `from`.
-pub fn draft_kept(id: i64, from: Option<crate::flight::Origin>, cx: &mut App) {
+pub fn draft_kept(id: EmailId, from: Option<crate::flight::Origin>, cx: &mut App) {
     // As the app quits, maybe.
     if let Some(MailGlobal(mail)) = cx.try_global::<MailGlobal>() {
         mail.clone()
@@ -170,7 +170,7 @@ impl Ask {
     }
 
     /// What's logged as it's asked (`asked about …`) or cancelled (`cancelled …`).
-    pub fn what(self, id: i64, sender: &Address) -> String {
+    pub fn what(self, id: EmailId, sender: &Address) -> String {
         match self {
             Ask::News => format!("moving sender {} to news", sender.email),
             Ask::Spam => format!("moving email {id} to spam"),
@@ -183,7 +183,7 @@ impl Ask {
 /// (from now on), and moving an approved sender's message to spam or blocking them (they were let
 /// in). `None` if it just does it (or does nothing): a new sender's spam, taking a message out of
 /// spam or a sender out of News or Blocked, your own mail.
-pub fn asks_first(store: &Store, action: MailAction, id: i64) -> Option<(Ask, Address)> {
+pub fn asks_first(store: &Store, action: MailAction, id: EmailId) -> Option<(Ask, Address)> {
     let email = store.email(id).ok().flatten()?;
     if email.is_outgoing() {
         return None;
@@ -202,7 +202,7 @@ pub fn asks_first(store: &Store, action: MailAction, id: i64) -> Option<(Ask, Ad
 }
 
 /// Puts the address of message `id`'s sender on the clipboard. Returns it.
-pub fn copy_sender_address(id: i64, cx: &mut App) -> Option<String> {
+pub fn copy_sender_address(id: EmailId, cx: &mut App) -> Option<String> {
     let address = cx.global::<Store>().email(id).ok().flatten()?.from.email;
     cx.write_to_clipboard(ClipboardItem::new_string(address.clone()));
     debug_log(format_args!("copied sender address {address}"));
@@ -219,7 +219,7 @@ impl Mail {
     pub fn perform(
         &mut self,
         action: MailAction,
-        email_id: i64,
+        email_id: EmailId,
         cx: &mut Context<Self>,
     ) -> Result<Option<Done>> {
         let done = apply(cx.global::<Store>(), action, email_id)?;
@@ -288,7 +288,7 @@ impl Mail {
 
     /// A message open for a while (`email_view::MARK_READ_AFTER`) is marked read. That isn't an
     /// action to undo.
-    pub fn mark_seen(&mut self, email_id: i64, cx: &mut Context<Self>) {
+    pub fn mark_seen(&mut self, email_id: EmailId, cx: &mut Context<Self>) {
         let store = cx.global::<Store>();
         let state = store.email_state(email_id);
         let Some(Some(state)) = state.log_err(format_args!("read message {email_id}")) else {
@@ -313,11 +313,11 @@ impl Mail {
 
 /// Does `action` to a message, all of it or nothing. Returns what was done, or `None` if there
 /// was nothing to do (approving an approved sender, archiving a draft).
-pub fn apply(store: &Store, action: MailAction, email_id: i64) -> Result<Option<Done>> {
+pub fn apply(store: &Store, action: MailAction, email_id: EmailId) -> Result<Option<Done>> {
     store.in_transaction(|store| change(store, action, email_id))
 }
 
-fn change(store: &Store, action: MailAction, email_id: i64) -> Result<Option<Done>> {
+fn change(store: &Store, action: MailAction, email_id: EmailId) -> Result<Option<Done>> {
     let email = store.email(email_id)?.context("the message is gone")?;
     match action {
         MailAction::Archive => archive(store, &email),
@@ -344,8 +344,8 @@ fn state_of(email: &Email) -> EmailState {
     }
 }
 
-impl From<(i64, EmailState)> for Revert {
-    fn from((id, state): (i64, EmailState)) -> Self {
+impl From<(EmailId, EmailState)> for Revert {
+    fn from((id, state): (EmailId, EmailState)) -> Self {
         Revert::Email { id, state }
     }
 }
@@ -634,7 +634,7 @@ mod tests {
         store
     }
 
-    fn first(store: &Store, mailbox: Mailbox, pick: impl Fn(&EmailSummary) -> bool) -> i64 {
+    fn first(store: &Store, mailbox: Mailbox, pick: impl Fn(&EmailSummary) -> bool) -> EmailId {
         store
             .emails(mailbox, 100)
             .unwrap()
@@ -644,7 +644,7 @@ mod tests {
             .id
     }
 
-    fn state(store: &Store, id: i64) -> EmailState {
+    fn state(store: &Store, id: EmailId) -> EmailState {
         store.email_state(id).unwrap().unwrap()
     }
 
@@ -912,7 +912,7 @@ mod tests {
         // Your own mail has no sender to move; nor has a message that's gone.
         let sent = store.emails(Mailbox::Sent, 1).unwrap()[0].id;
         assert!(news(sent).is_none());
-        assert!(news(i64::MAX).is_none());
+        assert!(news(EmailId(i64::MAX)).is_none());
     }
 
     #[test]

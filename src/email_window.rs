@@ -17,6 +17,7 @@ use crate::email_view::EmailView;
 use crate::keys::*;
 use crate::mail::{self, MailAction, MailEvent};
 use crate::root;
+use crate::store::EmailId;
 use crate::text_field;
 use crate::theme::{self, theme, ui_px};
 use crate::ui;
@@ -25,7 +26,7 @@ use crate::ui;
 /// it by their keys only (`layout::Layout`).
 pub const SIZE: (f32, f32) = (1000., 820.);
 
-pub fn open(id: i64, cx: &mut App) {
+pub fn open(id: EmailId, cx: &mut App) {
     let bounds = gpui::Bounds::centered(None, size(px(SIZE.0), px(SIZE.1)), cx);
     let result = cx.open_window(
         WindowOptions {
@@ -53,7 +54,7 @@ pub fn open(id: i64, cx: &mut App) {
 }
 
 pub struct EmailWindow {
-    id: i64,
+    id: EmailId,
     view: Option<Entity<EmailView>>,
     subject: SharedString,
     title_bar: ui::TitleBar,
@@ -63,7 +64,7 @@ pub struct EmailWindow {
 }
 
 impl EmailWindow {
-    fn new(id: i64, window: &mut Window, cx: &mut Context<Self>) -> Self {
+    fn new(id: EmailId, window: &mut Window, cx: &mut Context<Self>) -> Self {
         let view = EmailView::open(id, cx);
         let subject = view
             .as_ref()
@@ -96,7 +97,7 @@ impl EmailWindow {
     }
 
     /// The message the keys act on: the current one of its thread.
-    fn current(&self, cx: &App) -> i64 {
+    fn current(&self, cx: &App) -> EmailId {
         self.view
             .as_ref()
             .map_or(self.id, |view| view.read(cx).id())
@@ -139,7 +140,13 @@ impl Asks for EmailWindow {
     }
 
     /// Done, a message moved out of sight closes its window.
-    fn act_on(&mut self, action: MailAction, id: i64, window: &mut Window, cx: &mut Context<Self>) {
+    fn act_on(
+        &mut self,
+        action: MailAction,
+        id: EmailId,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         let result = mail::mail(cx).update(cx, |mail, cx| mail.perform(action, id, cx));
         if let Some(Some(done)) = result.log_err(format_args!("change message {id}"))
             && done.moved()

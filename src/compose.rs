@@ -44,7 +44,7 @@ use crate::margin::{self, Side, Who};
 use crate::rich::Rich;
 use crate::spelling::{self, Language};
 use crate::spelling_walk::{Direction, SpellingWalk};
-use crate::store::{Draft, Email, EmailState, Mailbox, Store};
+use crate::store::{Draft, Email, EmailId, EmailState, Mailbox, Store};
 use crate::text_field::{self, TextField, TextFieldEvent};
 use crate::theme::{self, Theme, theme, ui_px};
 use crate::ui::{self, ButtonKind};
@@ -107,17 +107,17 @@ const SAVE_DELAY: Duration = Duration::from_millis(600);
 pub enum ComposeKind {
     New,
     Reply {
-        id: i64,
+        id: EmailId,
         all: bool,
     },
-    Forward(i64),
+    Forward(EmailId),
     /// A draft, to go on writing.
-    Draft(i64),
+    Draft(EmailId),
 }
 
 /// What writing starts with.
 struct Start {
-    draft_id: Option<i64>,
+    draft_id: Option<EmailId>,
     draft: Draft,
     /// The language was picked already (a draft's): it doesn't follow the recipient.
     language_fixed: bool,
@@ -170,7 +170,7 @@ impl Field {
 /// What writing `kind` starts with: a new message, a forward and a reply in `default` (the
 /// language picked last), a reply in its recipient's if a rule says, a draft in its own.
 fn start(store: &Store, default: Language, kind: ComposeKind) -> anyhow::Result<Start> {
-    let original = |id: i64| -> anyhow::Result<Email> {
+    let original = |id: EmailId| -> anyhow::Result<Email> {
         store
             .email(id)?
             .ok_or_else(|| anyhow::anyhow!("message {id} is gone"))
@@ -277,7 +277,7 @@ pub enum ComposeEvent {
     Discarded,
     /// Sent, as the message `id` (`MailEvent::Sent` says where its sheet was, for the
     /// envelope).
-    Sent { id: i64 },
+    Sent { id: EmailId },
 }
 
 /// Where a message is written: on a page of its own, which scrolls; or at the bottom of a
@@ -289,8 +289,8 @@ pub enum Place {
 
 pub struct ComposeView {
     kind: ComposeKind,
-    draft_id: Option<i64>,
-    in_reply_to: Option<i64>,
+    draft_id: Option<EmailId>,
+    in_reply_to: Option<EmailId>,
     /// What the database holds for the draft.
     saved: Option<Draft>,
     to: Entity<TextField>,
@@ -746,7 +746,7 @@ impl ComposeView {
         }
         // Not if it's in the Trash already (moved there meanwhile): Delete there would put it
         // back.
-        let in_drafts = |id: i64, cx: &App| {
+        let in_drafts = |id: EmailId, cx: &App| {
             matches!(
                 cx.global::<Store>().email_state(id),
                 Ok(Some(EmailState {
@@ -1138,7 +1138,7 @@ mod tests {
     use crate::store::{Incoming, Mailbox};
 
     /// A message from Jana to me and Peter, Eva copied.
-    fn store_with_message(reply_to: &str) -> (Store, i64) {
+    fn store_with_message(reply_to: &str) -> (Store, EmailId) {
         let store = Store::open_in_memory().unwrap();
         let id = store
             .insert_incoming(&Incoming {
@@ -1226,11 +1226,11 @@ mod tests {
         assert!(going_on.language_fixed);
         assert_eq!(going_on.focus, Field::Body);
 
-        let gone = start(&store, Language::EnglishUs, reply(i64::MAX, false));
+        let gone = start(&store, Language::EnglishUs, reply(EmailId(i64::MAX), false));
         assert!(gone.is_err());
     }
 
-    fn reply(id: i64, all: bool) -> ComposeKind {
+    fn reply(id: EmailId, all: bool) -> ComposeKind {
         ComposeKind::Reply { id, all }
     }
 }

@@ -38,7 +38,7 @@ use serde::Deserialize;
 
 use crate::address;
 use crate::rich::TextFormat;
-use crate::store::{Incoming, Mailbox, Store};
+use crate::store::{EmailId, Incoming, Mailbox, Store};
 
 #[derive(Deserialize)]
 struct MailFile {
@@ -121,7 +121,7 @@ pub fn load(store: &Store, path: &Path) -> Result<usize> {
             store.set_setting("identity_name", &identity.name)?;
             store.set_setting("identity_email", &identity.email)?;
         }
-        let mut threads: HashMap<&str, i64> = HashMap::new();
+        let mut threads: HashMap<&str, EmailId> = HashMap::new();
         for (index, message) in file.messages.iter().enumerate() {
             let mailbox = mailbox(&message.mailbox)
                 .with_context(|| format!("message {index}: no mailbox {:?}", message.mailbox))?;

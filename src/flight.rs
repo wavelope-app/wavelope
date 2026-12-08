@@ -19,7 +19,7 @@ use std::time::{Duration, Instant};
 
 use gpui::{AnyElement, AnyWindowHandle, Bounds, Pixels, Point, div, point, prelude::*, px, size};
 
-use crate::store::Mailbox;
+use crate::store::{EmailId, Mailbox};
 use crate::theme::{self, Theme};
 use crate::ui::icon;
 
@@ -46,7 +46,7 @@ pub struct Origin {
 
 /// The message an envelope is flying back to: its row or sheet stays hidden until it lands.
 /// Shared by the main window with its list and the message open in it.
-pub type Landing = Rc<Cell<Option<i64>>>;
+pub type Landing = Rc<Cell<Option<EmailId>>>;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Direction {

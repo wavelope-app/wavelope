@@ -153,19 +153,18 @@ phases.
   `ScrollHandle::scroll_to_top_of_item` finds it). The keys act on the current one
   (`EmailView::id`); a button in the band over a new or blocked sender's makes theirs the current
   one first.
-- Every change to a message goes through `Store::set_email_state` or `send_draft`, which also
-  queue it in `pending_changes` (a `store::Change`, which reads back from its code: `FromStr`)
-  for the sync, in the same transaction. Only the Trash deletes a message for good
-  (`Store::destroy_trash`: emptied, or after `TRASH_DAYS` there, from `trashed_at`), but not
-  what's waiting to be sent (a `send` still queued), queuing `destroy=<jmap id>` in place of
-  anything else noted about it (nothing, if the server never had it), and `Mail` drops its ⌘Z
-  entries. A message's id is never given to another (AUTOINCREMENT): changes, undo, threads and
-  `in_reply_to` (which a foreign key empties when its message goes) name it. Sending gives a
-  message its Message-ID and a reply the References of what it answers (`Store::send_draft`).
-  Undo (`mail::revert`) does the same, and `mail::apply` runs an action in one transaction:
-  all of it or nothing. `Store::in_transaction` nests (savepoints inside); the outermost is
-  `BEGIN IMMEDIATE`. Moving to the Trash records `trashed_from`; Delete in the Trash puts the
-  message back there.
+- Every change to a message goes through `Store::set_email_state` or `send_draft`, which also queue
+  it in `pending_changes` (a `store::Change`, which reads back from its code: `FromStr`) for the
+  sync, in the same transaction. Only the Trash deletes a message for good (`Store::destroy_trash`:
+  emptied, or after `TRASH_DAYS` there, from `trashed_at`), but not what's waiting to be sent (a
+  `send` still queued), queuing `destroy=<jmap id>` in place of anything else noted about it
+  (nothing, if the server never had it), and `Mail` drops its ⌘Z entries. A message's id (`EmailId`,
+  not a bare `i64`) is never given to another (AUTOINCREMENT): changes, undo, threads and
+  `in_reply_to` (which a foreign key empties when its message goes) name it. Sending gives a message
+  its Message-ID and a reply the References of what it answers (`Store::send_draft`). Undo
+  (`mail::revert`) does the same, and `mail::apply` runs an action in one transaction: all of it or
+  nothing. `Store::in_transaction` nests (savepoints inside); the outermost is `BEGIN IMMEDIATE`.
+  Moving to the Trash records `trashed_from`; Delete in the Trash puts the message back there.
 - Windows listen to `Mail`'s events: `MailEvent::Changed` reads lists, counts and threads
   again; `DraftChanged` (a draft saved as it's written, or emptied) only the drafts' list and
   the counts; `Sent` is a change too. Emit `Changed` for anything a list or a thread shows.
