@@ -18,7 +18,17 @@ Newest first within each section. See TASK.md for the brief.
       (`opened email 3`, then the reply's `r`). If the VM is slow there (the flight back landing),
       a wait for it to land before `g` would steady it.
       Phase 4.5's runs lost another Return ("Return opens it", the contract, after the ⇧ step)
-      in both: the keystroke log (`key enter: …`) will say whether it reached the app.
+      in both. Both of the review's runs lost it too (4.6's got it through): the keystroke log
+      shows it never got to the app, no `key enter` between the third `k` and `q`, the logs
+      before it the same line for line as the run that passed. Nothing in the app holds it back
+      (gpui logs every keystroke that reaches dispatch; `number_row` passes Return on; no
+      binding is two keys long): the key is lost before gpui. It cuts the 25 checks after it
+      (the contract's thread, its quote, ⌃Q, k/g/j there, the invoice): a wait before it, or
+      pressing it again once the 3 s are up, would keep them running.
+- [ ] e2e, "e blocks its sender" (after g and j four times in Sort through): its `e` never got
+      to the app in the 4.6 run and both of the review's, the script's next `e` the only one in
+      the log. Three times at the same step, as with the Return above: not chance. (The second
+      review run lost a `j` in Jana's thread too, after a `k`.)
 - [ ] e2e, "Discarding a message being written…" fails in about half the runs ("it's saved as a
       draft", then "the draft is in the Trash" and, later, "the draft discarded last is first"):
       the draft's first save comes while "Not this one" is typed into the subject, and what's
