@@ -177,7 +177,105 @@ const MIGRATIONS: &[&str] = &[
     // there already has them from now.
     "ALTER TABLE emails ADD COLUMN trashed_at TEXT;
      UPDATE emails SET trashed_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now') WHERE mailbox = 'trash';",
+    // 8: For the sync, `emails` again. A message's id is never given to another once it's gone
+    // (AUTOINCREMENT): a change for the server, an undo and a thread name it. Its mailbox, and
+    // where it was before the Trash, are ones `mailboxes` has; what it answers is a message here
+    // (gone, it answers none). `message_id` and `references_header`: its Message-ID and
+    // References headers (JMAP's `messageId`, `references`), which a reply to it goes on from.
+    // The changes for the server, by message.
+    "CREATE TABLE emails_new (
+         id                INTEGER PRIMARY KEY AUTOINCREMENT,
+         jmap_id           TEXT UNIQUE,
+         thread_id         TEXT,
+         mailbox           TEXT NOT NULL REFERENCES mailboxes (role),
+         seen              INTEGER NOT NULL DEFAULT 0,
+         from_name         TEXT NOT NULL DEFAULT '',
+         from_address      TEXT NOT NULL DEFAULT '',
+         reply_to          TEXT NOT NULL DEFAULT '',
+         to_addresses      TEXT NOT NULL DEFAULT '',
+         cc_addresses      TEXT NOT NULL DEFAULT '',
+         subject           TEXT NOT NULL DEFAULT '',
+         body              TEXT NOT NULL DEFAULT '',
+         remote_images     INTEGER NOT NULL DEFAULT 0,
+         language          TEXT,
+         received_at       TEXT NOT NULL,
+         in_reply_to       INTEGER REFERENCES emails (id) ON DELETE SET NULL,
+         trashed_from      TEXT REFERENCES mailboxes (role),
+         html              TEXT,
+         rich              TEXT,
+         preview           TEXT,
+         trashed_at        TEXT,
+         message_id        TEXT,
+         references_header TEXT NOT NULL DEFAULT ''
+     );
+     INSERT INTO emails_new
+         (id, jmap_id, thread_id, mailbox, seen, from_name, from_address, reply_to, to_addresses,
+          cc_addresses, subject, body, remote_images, language, received_at, in_reply_to,
+          trashed_from, html, rich, preview, trashed_at)
+     SELECT id, jmap_id, thread_id, mailbox, seen, from_name, from_address, reply_to,
+            to_addresses, cc_addresses, subject, body, remote_images, language, received_at,
+            CASE WHEN in_reply_to IN (SELECT id FROM emails) THEN in_reply_to END,
+            trashed_from, html, rich, preview, trashed_at
+     FROM emails;
+     DROP TABLE emails;
+     ALTER TABLE emails_new RENAME TO emails;
+     DELETE FROM sqlite_sequence WHERE name = 'emails';
+     INSERT INTO sqlite_sequence (name, seq) VALUES ('emails', max(
+         (SELECT coalesce(max(id), 0) FROM emails),
+         (SELECT coalesce(max(email_id), 0) FROM pending_changes)));
+     CREATE INDEX emails_by_mailbox ON emails (mailbox, received_at DESC, id DESC);
+     CREATE INDEX emails_by_sender ON emails (from_address COLLATE NOCASE);
+     CREATE INDEX emails_by_thread ON emails (thread_id);
+     CREATE TRIGGER emails_after_insert AFTER INSERT ON emails BEGIN
+         INSERT INTO emails_search (rowid, subject, from_name, from_address, to_addresses, body)
+         VALUES (new.id, new.subject, new.from_name, new.from_address, new.to_addresses,
+                 new.body);
+     END;
+     CREATE TRIGGER emails_after_delete AFTER DELETE ON emails BEGIN
+         INSERT INTO emails_search
+             (emails_search, rowid, subject, from_name, from_address, to_addresses, body)
+         VALUES ('delete', old.id, old.subject, old.from_name, old.from_address,
+                 old.to_addresses, old.body);
+     END;
+     CREATE TRIGGER emails_after_update
+     AFTER UPDATE OF subject, from_name, from_address, to_addresses, body ON emails BEGIN
+         INSERT INTO emails_search
+             (emails_search, rowid, subject, from_name, from_address, to_addresses, body)
+         VALUES ('delete', old.id, old.subject, old.from_name, old.from_address,
+                 old.to_addresses, old.body);
+         INSERT INTO emails_search (rowid, subject, from_name, from_address, to_addresses, body)
+         VALUES (new.id, new.subject, new.from_name, new.from_address, new.to_addresses,
+                 new.body);
+     END;
+     CREATE INDEX pending_changes_by_email ON pending_changes (email_id, id);",
 ];
+
+/// Takes the database to version `to` with `sql`, in one transaction, which it commits only if
+/// every foreign key still finds its row.
+fn migrate(connection: &Connection, sql: &str, to: i64) -> Result<()> {
+    connection.execute_batch("BEGIN")?;
+    let result = connection
+        .execute_batch(&format!("{sql} PRAGMA user_version = {to};"))
+        .map_err(anyhow::Error::from)
+        .and_then(|()| {
+            let broken: i64 = connection.query_row(
+                "SELECT count(*) FROM pragma_foreign_key_check",
+                [],
+                |row| row.get(0),
+            )?;
+            if broken > 0 {
+                bail!("{broken} rows refer to rows that aren't there");
+            }
+            Ok(())
+        });
+    match result {
+        Ok(()) => Ok(connection.execute_batch("COMMIT")?),
+        Err(error) => {
+            connection.execute_batch("ROLLBACK").ok();
+            Err(error)
+        }
+    }
+}
 
 /// How long the Trash keeps a message before it's deleted for good (`Store::destroy_trash`).
 pub const TRASH_DAYS: i64 = 30;
@@ -500,8 +598,8 @@ enum Change {
 }
 
 impl Change {
-    /// As the table has it: `mailbox=archive`, `seen=1`, `send`, `destroy=M123`. (The sync
-    /// reads it back.)
+    /// As the table has it: `mailbox=archive`, `seen=1`, `send`, `destroy=M123`. The sync reads
+    /// it back (`FromStr`).
     fn code(&self) -> String {
         match self {
             Change::Mailbox(mailbox) => format!("mailbox={}", mailbox.code()),
@@ -509,6 +607,24 @@ impl Change {
             Change::Send => "send".into(),
             Change::Destroy(jmap_id) => format!("destroy={jmap_id}"),
         }
+    }
+}
+
+impl std::str::FromStr for Change {
+    type Err = anyhow::Error;
+
+    /// A change as `code` wrote it.
+    fn from_str(code: &str) -> Result<Self> {
+        Ok(match code.split_once('=') {
+            None if code == "send" => Change::Send,
+            Some(("mailbox", mailbox)) => Change::Mailbox(
+                Mailbox::from_code(mailbox).with_context(|| format!("unknown change {code}"))?,
+            ),
+            Some(("seen", "1")) => Change::Seen(true),
+            Some(("seen", "0")) => Change::Seen(false),
+            Some(("destroy", jmap_id)) if !jmap_id.is_empty() => Change::Destroy(jmap_id.into()),
+            _ => bail!("unknown change {code}"),
+        })
     }
 }
 
@@ -543,6 +659,10 @@ pub struct Incoming<'a> {
     pub format: TextFormat,
     pub remote_images: usize,
     pub received_at: DateTime<Utc>,
+    /// Its Message-ID header, as it came (`<…@…>`), if it had one.
+    pub message_id: Option<&'a str>,
+    /// Its References header: the Message-IDs of what it answers, oldest first.
+    pub references: &'a str,
 }
 
 pub struct Store {
@@ -573,7 +693,6 @@ impl Store {
     }
 
     fn with_connection(connection: Connection, path: Option<PathBuf>) -> Result<Self> {
-        connection.pragma_update(None, "foreign_keys", "ON")?;
         let version: i64 = connection.pragma_query_value(None, "user_version", |row| row.get(0))?;
         let latest = MIGRATIONS.len() as i64 + 1;
         if version > latest {
@@ -581,20 +700,20 @@ impl Store {
                 "the database is from a newer Waterway (version {version}; this one knows {latest})"
             );
         }
+        // Off while the schema changes: a step that builds a table again drops the old one,
+        // which would delete what refers to it. `migrate` checks the keys after each step.
+        connection.pragma_update(None, "foreign_keys", "OFF")?;
         if version < 1 {
-            connection
-                .execute_batch(&format!("BEGIN; {SCHEMA} PRAGMA user_version = 1; COMMIT;"))?;
+            migrate(&connection, SCHEMA, 1)?;
         }
         for (index, migration) in MIGRATIONS.iter().enumerate() {
             let to = index as i64 + 2;
             if version < to {
-                connection
-                    .execute_batch(&format!(
-                        "BEGIN; {migration} PRAGMA user_version = {to}; COMMIT;"
-                    ))
+                migrate(&connection, migration, to)
                     .with_context(|| format!("updating the database to version {to}"))?;
             }
         }
+        connection.pragma_update(None, "foreign_keys", "ON")?;
         Ok(Self {
             connection,
             path,
@@ -656,10 +775,16 @@ impl Store {
     /// Stores a message that came in, and its sender if they're new. Mail from a sender in the
     /// news goes to News instead of the inbox; a blocked sender's, to Blocked.
     pub fn insert_incoming(&self, email: &Incoming) -> Result<i64> {
-        let sender = self.upsert_sender(&email.from, email.received_at)?;
+        // Mine (sent, a draft) has no sender to approve, nor has mail without an address.
+        let sender = if email.mailbox.is_outgoing() || email.from.email.trim().is_empty() {
+            None
+        } else {
+            Some(self.upsert_sender(&email.from, email.received_at)?)
+        };
+        let (blocked, news) = sender.map_or((false, false), |sender| (sender.blocked, sender.news));
         let mailbox = match email.mailbox {
-            Mailbox::Inbox | Mailbox::News if sender.blocked => Mailbox::Blocked,
-            Mailbox::Inbox if sender.news => Mailbox::News,
+            Mailbox::Inbox | Mailbox::News if blocked => Mailbox::Blocked,
+            Mailbox::Inbox if news => Mailbox::News,
             mailbox => mailbox,
         };
         let html = (!email.html.is_empty()).then_some(email.html);
@@ -669,8 +794,8 @@ impl Store {
         self.connection.execute(
             "INSERT INTO emails (mailbox, seen, from_name, from_address, reply_to, to_addresses,
                                  cc_addresses, subject, body, html, rich, preview, remote_images,
-                                 received_at, trashed_at)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15)",
+                                 received_at, trashed_at, message_id, references_header)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17)",
             params![
                 mailbox,
                 email.seen,
@@ -691,6 +816,8 @@ impl Store {
                 timestamp(email.received_at),
                 // In the Trash already: its days there count from now.
                 (mailbox == Mailbox::Trash).then(|| timestamp(Utc::now())),
+                email.message_id,
+                email.references,
             ],
         )?;
         Ok(self.connection.last_insert_rowid())
@@ -1129,20 +1256,37 @@ impl Store {
         })
     }
 
+    /// What `destroy_trash(before)` deletes: what's in the Trash (since before `before`), but
+    /// what's waiting to be sent (its `Change::Send` still queued: the server needs it to send
+    /// it). Each with its id on the server, if it has one.
+    fn doomed(&self, before: Option<DateTime<Utc>>) -> Result<Vec<(i64, Option<String>)>> {
+        let mut statement = self.connection.prepare_cached(
+            "SELECT id, jmap_id FROM emails e
+             WHERE mailbox = 'trash' AND (?1 IS NULL OR trashed_at < ?1)
+               AND NOT EXISTS (SELECT 1 FROM pending_changes p
+                               WHERE p.email_id = e.id AND p.change = ?2)",
+        )?;
+        let rows = statement
+            .query_map(params![before.map(timestamp), Change::Send.code()], |row| {
+                Ok((row.get("id")?, row.get("jmap_id")?))
+            })?;
+        Ok(rows.collect::<rusqlite::Result<_>>()?)
+    }
+
+    /// How many messages emptying the Trash deletes (`destroy_trash`): what's there but what's
+    /// waiting to be sent.
+    pub fn trash_to_empty(&self) -> Result<usize> {
+        Ok(self.doomed(None)?.len())
+    }
+
     /// Deletes messages in the Trash for good: all of it (`before` is `None`: emptying it), or
-    /// what went there before `before` (`TRASH_DAYS` ago, as the Trash keeps it). The server is
-    /// told to destroy what it has of them, in place of anything else noted about them;
-    /// attachments downloaded go too. Returns the ids deleted.
+    /// what went there before `before` (`TRASH_DAYS` ago, as the Trash keeps it); but what's
+    /// waiting to be sent (`doomed`). The server is told to destroy what it has of them, in place
+    /// of anything else noted about them; attachments downloaded go too, and a reply to one
+    /// answers none. Returns the ids deleted, which no message gets again (AUTOINCREMENT).
     pub fn destroy_trash(&self, before: Option<DateTime<Utc>>) -> Result<Vec<i64>> {
         let destroyed = self.in_transaction(|store| {
-            let mut statement = store.connection.prepare_cached(
-                "SELECT id, jmap_id FROM emails
-                 WHERE mailbox = 'trash' AND (?1 IS NULL OR trashed_at < ?1)",
-            )?;
-            let rows = statement.query_map([before.map(timestamp)], |row| {
-                Ok((row.get::<_, i64>(0)?, row.get::<_, Option<String>>(1)?))
-            })?;
-            let doomed = rows.collect::<rusqlite::Result<Vec<_>>>()?;
+            let doomed = store.doomed(before)?;
             let mut destroyed = Vec::with_capacity(doomed.len());
             for (id, jmap_id) in doomed {
                 let attachments = store.attachments(id)?;
@@ -1187,7 +1331,15 @@ impl Store {
             .connection
             .prepare_cached("SELECT change FROM pending_changes WHERE email_id = ?1 ORDER BY id")?;
         let rows = statement.query_map([email_id], |row| row.get(0))?;
-        Ok(rows.collect::<rusqlite::Result<_>>()?)
+        let codes: Vec<String> = rows.collect::<rusqlite::Result<_>>()?;
+        for code in &codes {
+            assert_eq!(
+                &code.parse::<Change>()?.code(),
+                code,
+                "reads back as written"
+            );
+        }
+        Ok(codes)
     }
 
     // MARK: Drafts and sending
@@ -1224,6 +1376,11 @@ impl Store {
                 Ok(id)
             }
             None => {
+                // What it answers may be gone meanwhile (deleted for good): then it answers none.
+                let in_reply_to = match draft.in_reply_to {
+                    Some(original) if self.email_state(original)?.is_some() => Some(original),
+                    _ => None,
+                };
                 self.connection.execute(
                     "INSERT INTO emails (mailbox, seen, from_name, from_address, to_addresses,
                                          cc_addresses, subject, body, language, received_at,
@@ -1238,16 +1395,14 @@ impl Store {
                         draft.body,
                         draft.language,
                         timestamp(at),
-                        draft.in_reply_to,
+                        in_reply_to,
                         preview(&draft.body),
                         draft.rich,
                     ],
                 )?;
                 let id = self.connection.last_insert_rowid();
                 // A reply goes in the thread of what it answers.
-                if let Some(original) = draft.in_reply_to
-                    && self.email_state(original)?.is_some()
-                {
+                if let Some(original) = in_reply_to {
                     self.join_thread(id, original)?;
                 }
                 Ok(id)
@@ -1273,7 +1428,9 @@ impl Store {
     }
 
     /// Sends a saved draft: its body gets the signature, it moves to Sent, and the language it
-    /// was written in is remembered for its recipients. (Phase 5 submits it over JMAP.)
+    /// was written in is remembered for its recipients. It gets a Message-ID of its own (so the
+    /// sync can tell whether the server has it already, after a send that timed out), and a
+    /// reply the References of what it answers. (Phase 5 submits it over JMAP.)
     pub fn send_draft(&self, id: i64, signature: &str, at: DateTime<Utc>) -> Result<()> {
         self.in_transaction(|store| {
             let Some(email) = store.email(id)? else {
@@ -1282,6 +1439,11 @@ impl Store {
             if email.mailbox != Mailbox::Drafts {
                 bail!("message {id} isn't a draft");
             }
+            let message_id = new_message_id(&email.from.email, id, at);
+            let references = match email.in_reply_to {
+                Some(original) => store.references_after(original)?,
+                None => String::new(),
+            };
             // Written as rich text, it goes as HTML too (our subset), and its text from that.
             let rich = email.rich.as_deref().and_then(Rich::from_json);
             let (body, html, rich) = match rich {
@@ -1297,9 +1459,18 @@ impl Store {
             };
             store.connection.execute(
                 "UPDATE emails SET mailbox = 'sent', body = ?2, received_at = ?3, preview = ?4,
-                     html = ?5, rich = ?6
+                     html = ?5, rich = ?6, message_id = ?7, references_header = ?8
                  WHERE id = ?1",
-                params![id, body, timestamp(at), preview(&body), html, rich],
+                params![
+                    id,
+                    body,
+                    timestamp(at),
+                    preview(&body),
+                    html,
+                    rich,
+                    message_id,
+                    references
+                ],
             )?;
             store.record_change(id, Change::Send)?;
             if let Some(language) = email.language {
@@ -1309,6 +1480,23 @@ impl Store {
             }
             Ok(())
         })
+    }
+
+    /// The References of a reply to `original` (RFC 5322): its References, then its Message-ID.
+    fn references_after(&self, original: i64) -> Result<String> {
+        let found: Option<(Option<String>, String)> = self
+            .connection
+            .query_row(
+                "SELECT message_id, references_header FROM emails WHERE id = ?1",
+                [original],
+                |row| Ok((row.get("message_id")?, row.get("references_header")?)),
+            )
+            .optional()?;
+        let Some((message_id, references)) = found else {
+            return Ok(String::new());
+        };
+        let ids = references.split_whitespace().chain(message_id.as_deref());
+        Ok(ids.collect::<Vec<_>>().join(" "))
     }
 
     // MARK: Languages and signatures
@@ -1565,6 +1753,18 @@ pub fn timestamp(time: DateTime<Utc>) -> String {
     time.to_rfc3339_opts(SecondsFormat::Millis, true)
 }
 
+/// A Message-ID for a message sent from `from`, unique without asking anyone: when, its id
+/// here and a random number, at the sender's domain.
+fn new_message_id(from: &str, id: i64, at: DateTime<Utc>) -> String {
+    use std::hash::{BuildHasher, RandomState};
+    let random = RandomState::new().hash_one((id, at));
+    let domain = match address::domain(from) {
+        domain if domain.is_empty() => "waterway.invalid".to_string(),
+        domain => domain,
+    };
+    format!("<{}.{id}.{random:016x}@{domain}>", at.timestamp_millis())
+}
+
 /// Turns what the user typed into an FTS5 query: every word must match the start of a word
 /// in the message. Returns `None` when there's nothing searchable (empty or only punctuation).
 pub fn search_expression(query: &str) -> Option<String> {
@@ -1637,6 +1837,8 @@ mod tests {
             format: TextFormat::default(),
             remote_images: 0,
             received_at: at(minutes),
+            message_id: None,
+            references: "",
         }
     }
 
@@ -2467,6 +2669,195 @@ mod tests {
             .unwrap();
         let error = Store::with_connection(connection, None).err().unwrap();
         assert!(error.to_string().contains("newer Waterway"), "{error}");
+    }
+
+    #[test]
+    fn a_version_7_database_never_gives_an_id_again_and_checks_what_rows_name() {
+        let connection = Connection::open_in_memory().unwrap();
+        connection
+            .execute_batch(&format!(
+                "{SCHEMA} {} PRAGMA user_version = 7;",
+                MIGRATIONS[..6].join(" ")
+            ))
+            .unwrap();
+        // 5 was deleted for good (its destroy still queued), and 4 answers a message that's
+        // gone.
+        connection
+            .execute_batch(
+                "INSERT INTO emails (id, mailbox, subject, body, received_at, in_reply_to)
+                 VALUES (1, 'inbox', 'Hello', 'Kale soup', '2026-01-01T09:00:00.000Z', NULL),
+                        (2, 'sent', 'Re: Hello', 'Thanks', '2026-01-01T10:00:00.000Z', 1),
+                        (4, 'drafts', 'Re: Gone', '', '2026-01-01T11:00:00.000Z', 99);
+                 INSERT INTO pending_changes (email_id, change, created_at)
+                 VALUES (5, 'destroy=M5', '2026-01-02T09:00:00.000Z');",
+            )
+            .unwrap();
+        let store = Store::with_connection(connection, None).unwrap();
+        let in_reply_to = |id: i64| -> Option<i64> {
+            store
+                .connection
+                .query_row(
+                    "SELECT in_reply_to FROM emails WHERE id = ?1",
+                    [id],
+                    |row| row.get(0),
+                )
+                .unwrap()
+        };
+        assert_eq!(in_reply_to(2), Some(1));
+        assert_eq!(in_reply_to(4), None, "what it answered isn't there");
+        // Search still finds what was there, and what comes in.
+        assert_eq!(subjects(&store.search("kale", 10).unwrap()), ["Hello"]);
+        let new = store
+            .insert_incoming(&incoming("a@x.com", "Leek", "Leek soup", 0))
+            .unwrap();
+        assert!(new > 5, "not an id a change for the server names: {new}");
+        assert_eq!(subjects(&store.search("leek", 10).unwrap()), ["Leek"]);
+        // A mailbox there isn't is refused.
+        let refused = store
+            .connection
+            .execute("UPDATE emails SET mailbox = 'folder' WHERE id = ?1", [new]);
+        assert!(refused.is_err());
+        // Deleted, the newest's id isn't given to the next.
+        store
+            .set_email_state(
+                new,
+                EmailState {
+                    mailbox: Mailbox::Trash,
+                    seen: true,
+                },
+            )
+            .unwrap();
+        assert_eq!(store.destroy_trash(None).unwrap(), [new]);
+        let next = store
+            .insert_incoming(&incoming("a@x.com", "Next", "", 1))
+            .unwrap();
+        assert!(next > new);
+    }
+
+    #[test]
+    fn a_message_waiting_to_be_sent_stays_in_the_trash_until_its_gone() {
+        let store = Store::open_in_memory().unwrap();
+        let draft = Draft {
+            to: "jana@example.com".into(),
+            cc: String::new(),
+            subject: "Ahoj".into(),
+            body: "Ako sa máš?".into(),
+            rich: None,
+            language: Language::Slovak,
+            in_reply_to: None,
+        };
+        let sent = store.save_draft(None, &draft, at(0)).unwrap();
+        store.send_draft(sent, "", at(1)).unwrap();
+        let other = store
+            .insert_incoming(&incoming("a@x.com", "A", "Hi", 2))
+            .unwrap();
+        let trash = EmailState {
+            mailbox: Mailbox::Trash,
+            seen: true,
+        };
+        store.set_email_state(sent, trash).unwrap();
+        store.set_email_state(other, trash).unwrap();
+        assert_eq!(store.trash_to_empty().unwrap(), 1);
+        assert_eq!(store.destroy_trash(None).unwrap(), [other]);
+        assert_eq!(store.count(Mailbox::Trash).unwrap(), 1);
+        assert_eq!(store.pending_changes(sent).unwrap()[0], "send");
+        // Sent (the sync clears its changes), it goes too.
+        store
+            .connection
+            .execute("DELETE FROM pending_changes WHERE email_id = ?1", [sent])
+            .unwrap();
+        assert_eq!(store.destroy_trash(None).unwrap(), [sent]);
+    }
+
+    #[test]
+    fn mail_sent_has_a_message_id_and_a_reply_the_references_of_what_it_answers() {
+        let store = Store::open_in_memory().unwrap();
+        let original = store
+            .insert_incoming(&Incoming {
+                message_id: Some("<2@b.sk>"),
+                references: "<1@b.sk>",
+                ..incoming("jana@b.sk", "Chata", "Ideme?", 0)
+            })
+            .unwrap();
+        let reply = Draft {
+            to: "jana@b.sk".into(),
+            cc: String::new(),
+            subject: "Re: Chata".into(),
+            body: "Áno".into(),
+            rich: None,
+            language: Language::Slovak,
+            in_reply_to: Some(original),
+        };
+        let id = store.save_draft(None, &reply, at(1)).unwrap();
+        store.send_draft(id, "", at(2)).unwrap();
+        let (message_id, references): (String, String) = store
+            .connection
+            .query_row(
+                "SELECT message_id, references_header FROM emails WHERE id = ?1",
+                [id],
+                |row| Ok((row.get(0)?, row.get(1)?)),
+            )
+            .unwrap();
+        assert!(message_id.starts_with('<') && message_id.ends_with("@example.com>"));
+        assert_eq!(references, "<1@b.sk> <2@b.sk>");
+        // Another one sent: another id.
+        let new = store
+            .save_draft(
+                None,
+                &Draft {
+                    in_reply_to: None,
+                    ..reply
+                },
+                at(3),
+            )
+            .unwrap();
+        store.send_draft(new, "", at(4)).unwrap();
+        let other: String = store
+            .connection
+            .query_row(
+                "SELECT message_id FROM emails WHERE id = ?1",
+                [new],
+                |row| row.get(0),
+            )
+            .unwrap();
+        assert_ne!(other, message_id);
+    }
+
+    #[test]
+    fn my_own_mail_and_mail_without_an_address_make_no_sender() {
+        let store = Store::open_in_memory().unwrap();
+        store
+            .insert_incoming(&Incoming {
+                mailbox: Mailbox::Sent,
+                ..incoming("me@example.com", "Sent", "", 0)
+            })
+            .unwrap();
+        let nobody = store
+            .insert_incoming(&incoming("", "No one", "", 1))
+            .unwrap();
+        assert!(store.sender("me@example.com").unwrap().is_none());
+        assert!(store.sender("").unwrap().is_none());
+        // Listed as anyone approved's (nothing to approve), but nothing remote loads for it.
+        assert!(store.summary(nobody).unwrap().unwrap().sender_approved);
+        let email = store.email(nobody).unwrap().unwrap();
+        assert_eq!(store.remote_content(&email), RemoteContent::Blocked);
+    }
+
+    #[test]
+    fn a_change_reads_back_as_it_was_written() {
+        let changes = [
+            Change::Mailbox(Mailbox::Archive),
+            Change::Seen(true),
+            Change::Seen(false),
+            Change::Send,
+            Change::Destroy("M123".into()),
+        ];
+        for change in changes {
+            assert_eq!(change.code().parse::<Change>().unwrap(), change);
+        }
+        for bad in ["mailbox=folder", "seen=2", "destroy=", "sent", ""] {
+            assert!(bad.parse::<Change>().is_err(), "{bad}");
+        }
     }
 
     #[test]

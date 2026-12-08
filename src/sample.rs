@@ -692,6 +692,8 @@ pub fn seed_at(store: &Store, now: DateTime<Utc>) -> Result<()> {
                 format: TextFormat::default(),
                 remote_images: sample.remote_images,
                 received_at: ago(sample.hours_ago),
+                message_id: None,
+                references: "",
             })?;
             by_subject.insert(sample.subject, id);
             for (number, (name, mime_type, content)) in sample.attachments.iter().enumerate() {
@@ -728,6 +730,8 @@ pub fn seed_at(store: &Store, now: DateTime<Utc>) -> Result<()> {
                 format: TextFormat::default(),
                 remote_images: 1,
                 received_at: ago(24. * (0.3 + index as f64 * NOTIFICATION_DAYS_APART)),
+                message_id: None,
+                references: "",
             })?;
         }
         // The trash: a message deleted, and a draft discarded.
@@ -745,6 +749,8 @@ pub fn seed_at(store: &Store, now: DateTime<Utc>) -> Result<()> {
             format: TextFormat::default(),
             remote_images: 0,
             received_at: ago(24. * 6.),
+            message_id: None,
+            references: "",
         })?;
         let trashed = |seen| EmailState {
             mailbox: Mailbox::Trash,

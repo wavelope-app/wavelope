@@ -448,16 +448,21 @@ impl Root {
         cx.notify();
     }
 
-    /// The Trash's Empty: it asks first, over the page; yes deletes all of it for good.
+    /// The Trash's Empty: it asks first, over the page; yes deletes all of it for good (but what's
+    /// waiting to be sent: `Store::destroy_trash`).
     fn ask_empty_trash(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let count = match cx.global::<Store>().count(Mailbox::Trash) {
-            Ok(0) => return,
-            Ok(count) => count,
-            Err(error) => return eprintln!("failed to count the trash: {error:#}"),
+        let store = cx.global::<Store>();
+        let (count, staying) = match (store.trash_to_empty(), store.count(Mailbox::Trash)) {
+            (Ok(0), _) => return,
+            (Ok(count), Ok(all)) => (count, all.saturating_sub(count)),
+            (Err(error), _) | (_, Err(error)) => {
+                return eprintln!("failed to count the trash: {error:#}");
+            }
         };
         debug_log(format_args!("asked about emptying the trash"));
         let asking = Asking::empty_trash(
             count,
+            staying,
             window,
             cx,
             |this, answer, had_keyboard, window, cx| {

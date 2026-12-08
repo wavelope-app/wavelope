@@ -153,10 +153,14 @@ phases.
   (`EmailView::id`); a button in the band over a new or blocked sender's makes theirs the current
   one first.
 - Every change to a message goes through `Store::set_email_state` or `send_draft`, which also
-  queue it in `pending_changes` (a `store::Change`) for the sync, in the same transaction. Only
-  the Trash deletes a message for good (`Store::destroy_trash`: emptied, or after `TRASH_DAYS`
-  there, from `trashed_at`), queuing `destroy=<jmap id>` in place of anything else noted about it
-  (nothing, if the server never had it), and `Mail` drops its ⌘Z entries.
+  queue it in `pending_changes` (a `store::Change`, which reads back from its code: `FromStr`)
+  for the sync, in the same transaction. Only the Trash deletes a message for good
+  (`Store::destroy_trash`: emptied, or after `TRASH_DAYS` there, from `trashed_at`), but not
+  what's waiting to be sent (a `send` still queued), queuing `destroy=<jmap id>` in place of
+  anything else noted about it (nothing, if the server never had it), and `Mail` drops its ⌘Z
+  entries. A message's id is never given to another (AUTOINCREMENT): changes, undo, threads and
+  `in_reply_to` (which a foreign key empties when its message goes) name it. Sending gives a
+  message its Message-ID and a reply the References of what it answers (`Store::send_draft`).
   Undo (`mail::revert`) does the same, and `mail::apply` runs an action in one transaction:
   all of it or nothing. `Store::in_transaction` nests (savepoints inside); the outermost is
   `BEGIN IMMEDIATE`. Moving to the Trash records `trashed_from`; Delete in the Trash puts the
@@ -210,7 +214,8 @@ phases.
 - Schema: `SCHEMA` is version 1 and runs only on a new database. A later change is a step at
   the end of `MIGRATIONS`, with a test that upgrades a database from the version before; never
   edit `SCHEMA` (its comments included) or a step that has shipped. A database newer than the
-  code isn't opened.
+  code isn't opened. The steps run with foreign keys off (one may build a table again, as 8
+  does `emails`), each committed only if every key still finds its row (`store::migrate`).
 - Addresses: what the app shows is `Address::display`, `Name · email` (the dot faint where it can
   be: `ui::name_dot`, `TextField::addresses`), never with angle brackets; what's stored, sent and
   written into a message (the "wrote:" line of a quote) is `Address::header`, `Name <email>`. The

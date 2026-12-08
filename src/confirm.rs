@@ -209,20 +209,30 @@ impl Asking {
         Self::with_words(title, detail, yes, window, cx, answered)
     }
 
-    /// Asks whether to empty the Trash, `count` messages deleted for good, as `new` asks.
+    /// Asks whether to empty the Trash, `count` messages deleted for good, as `new` asks;
+    /// `staying` are waiting to be sent, and stay until they've gone.
     pub fn empty_trash<T: 'static>(
         count: usize,
+        staying: usize,
         window: &mut Window,
         cx: &mut Context<T>,
         answered: impl Fn(&mut T, Answer, bool, &mut Window, &mut Context<T>) + 'static,
     ) -> Self {
-        let messages = if count == 1 {
-            "the message".to_string()
-        } else {
-            format!("all {count} messages")
+        let messages = match (count, staying) {
+            (1, 0) => "the message".to_string(),
+            (1, _) => "one message".to_string(),
+            (count, 0) => format!("all {count} messages"),
+            (count, _) => format!("{count} messages"),
         };
-        let detail =
+        let mut detail =
             format!("This permanently deletes {messages} in the Trash. It can't be undone.");
+        match staying {
+            0 => {}
+            1 => detail.push_str(" The one waiting to be sent stays until it's gone."),
+            staying => detail.push_str(&format!(
+                " The {staying} waiting to be sent stay until they've gone."
+            )),
+        }
         Self::with_words(
             "Empty the Trash?".into(),
             detail,

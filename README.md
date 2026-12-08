@@ -112,7 +112,8 @@ What it's for:
   message 30 days, as it says under its name, then deletes it for good (as the app starts, and
   every hour while it runs); Empty, red, on the right of its name, deletes all of it for good,
   after asking (Return, Escape). Gone for good, the server's told to destroy it too, and ⌘Z has
-  nothing of it to put back.
+  nothing of it to put back. What's waiting to be sent stays until it's gone (the server needs
+  it to send it).
 - **Blocking.** `e` (beside `q` on a new sender's message) blocks the sender for good: their
   mail in the inbox and News, and whatever they send later, goes to Blocked, a drawer (`8`),
   where none of it loads remote content. A blocked sender isn't approved or in the news

@@ -1429,7 +1429,11 @@ key $KEY_7
 check "7 shows the Trash" wait_for 3 log_since "showed tab trash"
 check "its name over it" wait_for 3 log_has "title trash at "
 trashed=$(sql "select count(*) from emails where mailbox = 'trash'")
-check "with mail in it" bash -c "(( $trashed > 0 ))"
+# What's waiting to be sent (a send still queued for the server) stays until it's gone.
+waiting=$(sql "select count(*) from emails e where mailbox = 'trash' and exists
+  (select 1 from pending_changes p where p.email_id = e.id and p.change = 'send')")
+doomed=$((trashed - waiting))
+check "with mail in it" bash -c "(( $doomed > 0 ))"
 check "and Empty on the right" wait_for 3 log_has "empty trash button at "
 sleep 0.8
 shot 16c-trash
@@ -1447,10 +1451,13 @@ log_mark
 click "${position%,*}" "${position#*,}"
 check "Empty asks again" wait_for 3 log_since "asked about emptying the trash"
 key $KEY_RETURN
-check "Return: everything in it deleted for good" \
-  wait_for 3 log_since "emptied the trash: $trashed emails"
-check "nothing left in it" equals "$(sql "select count(*) from emails where mailbox = 'trash'")" 0
-check "its list says so, with its drawing" wait_for 3 log_since "drawing of empty trash at "
+check "Return: everything in it deleted for good (but what's waiting to be sent)" \
+  wait_for 3 log_since "emptied the trash: $doomed emails"
+check "nothing else left in it" \
+  equals "$(sql "select count(*) from emails where mailbox = 'trash'")" "$waiting"
+if ((waiting == 0)); then
+  check "its list says so, with its drawing" wait_for 3 log_since "drawing of empty trash at "
+fi
 sleep 0.8
 shot 16e-trash-emptied
 # For the relaunch: a message in the Trash for 31 days (its time there set back by hand).

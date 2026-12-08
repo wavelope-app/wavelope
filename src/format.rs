@@ -175,6 +175,8 @@ mod tests {
                 format: rich::TextFormat::default(),
                 remote_images: 0,
                 received_at: Utc::now(),
+                message_id: None,
+                references: "",
             })
             .unwrap();
         let email = store.email(id).unwrap().unwrap();

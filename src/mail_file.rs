@@ -21,7 +21,8 @@
 //! - `mailbox` is a mailbox's code (`inbox`, `later` (Get back to), `news`, `archive`, `sent`,
 //!   `junk` or `spam`, `drafts`, `trash`, `blocked`), and the message goes there as it is: a
 //!   sender's flags don't move it.
-//! - Messages with the same `thread` are one thread (none: on its own).
+//! - Messages with the same `thread` are one thread (none: on its own). `message_id` and
+//!   `references` are its Message-ID and References headers, if it had them (`"<a@b.sk>"`).
 //! - `text` and `html` are its parts (either may be left out); `text_format_flowed` and
 //!   `text_delsp`, how its text part is written (`format=flowed`). An attachment's `file` is
 //!   relative to the JSON file; `cid`, an inline image's content id, which the HTML refers to.
@@ -91,6 +92,9 @@ struct Message {
     remote_images: usize,
     #[serde(default)]
     attachments: Vec<AttachmentFile>,
+    message_id: Option<String>,
+    #[serde(default)]
+    references: String,
 }
 
 #[derive(Deserialize)]
@@ -141,6 +145,8 @@ pub fn load(store: &Store, path: &Path) -> Result<usize> {
                 },
                 remote_images: message.remote_images,
                 received_at: message.received_at,
+                message_id: message.message_id.as_deref(),
+                references: &message.references,
             })?;
             for (number, attachment) in message.attachments.iter().enumerate() {
                 let file = folder.join(&attachment.file);
@@ -294,7 +300,8 @@ mod tests {
                 .approved
         );
         assert!(store.sender("nobody@example.com").unwrap().is_none());
-        assert!(store.sender("me@example.com").unwrap().unwrap().approved);
+        // My own mail (here only sent) makes no sender to approve.
+        assert!(store.sender("me@example.com").unwrap().is_none());
         assert_eq!(store.identity().unwrap().header(), "Me <me@example.com>");
     }
 
