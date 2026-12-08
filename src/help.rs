@@ -34,6 +34,11 @@ const SECTIONS: &[Section] = &[
                 "Block the sender (an approved one asks first); blocked, unblock",
             ),
             (&["⌫", "⌘⌫"], "Delete (to Trash); in Trash, put back"),
+            (
+                &["⇧A", "⇧S", "⇧D"],
+                "Open Sort through, Get back to, the archive",
+            ),
+            (&["⇧X", "⇧E", "⇧⌫"], "Open Spam, Blocked, the Trash"),
             (&["Q"], "Approve the sender"),
             (&["M"], "Mark read, or unread"),
             (

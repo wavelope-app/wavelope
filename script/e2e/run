@@ -388,6 +388,14 @@ check "then Sort through" wait_for 3 log_since "showed tab inbox"
 log_mark
 key $KEY_TAB shift
 check "then around to the Trash" wait_for 3 log_since "showed tab trash"
+
+step "⇧ and the key that moves a message into a drawer opens it: ⇧A ⇧S ⇧D ⇧X ⇧E ⇧⌫"
+for pair in "$KEY_A inbox" "$KEY_S later" "$KEY_D archive" "$KEY_X junk" "$KEY_E blocked" \
+  "$KEY_BACKSPACE trash"; do
+  log_mark
+  key "${pair% *}" shift
+  check "shows ${pair#* }" wait_for 3 log_since "showed tab ${pair#* }"
+done
 log_mark
 key $KEY_1
 check "1 back to the inbox" wait_for 3 log_since "showed tab inbox"

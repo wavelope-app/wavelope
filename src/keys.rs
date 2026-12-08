@@ -2,9 +2,10 @@
 //!
 //! One key does each thing to a message. Sorting it into a drawer is a key on the left of the
 //! keyboard each, as its drawer shows: `a` Sort through, `s` Get back to, `d` the archive, `x`
-//! Spam, `e` Blocked (blocking its sender) and ⌫ the Trash. Moving an approved sender's mail to
-//! Spam, or blocking them, asks first. `q` approves a new sender, `w` writes a new message (⌘N
-//! anywhere), `⇧N` moves the sender's mail to News, after asking.
+//! Spam, `e` Blocked (blocking its sender) and ⌫ the Trash; with ⇧, the same key opens that
+//! drawer (`⇧A`, `⇧S`, … `⇧⌫`). Moving an approved sender's mail to Spam, or blocking them, asks
+//! first. `q` approves a new sender, `w` writes a new message (⌘N anywhere), `⇧N` moves the
+//! sender's mail to News, after asking.
 //!
 //! Plain letters work wherever the keyboard isn't in a text field. In a text field the letters
 //! type, so there the same keys with ⌘ do it (⌘S, ⌘D, …), except where the field uses that
@@ -60,6 +61,7 @@ actions!(
         ShowSettings,
         ToggleHelp,
         ShowInbox,
+        ShowLater,
         ShowNews,
         ShowSent,
         ShowDrafts,
@@ -202,6 +204,13 @@ pub fn bind_keys(cx: &mut App) {
         KeyBinding::new("6", ShowDrafts, tabs),
         KeyBinding::new("7", ShowTrash, tabs),
         KeyBinding::new("8", ShowBlocked, tabs),
+        // ⇧ and a drawer's key opens it.
+        KeyBinding::new("shift-a", ShowInbox, tabs),
+        KeyBinding::new("shift-s", ShowLater, tabs),
+        KeyBinding::new("shift-d", ShowArchive, tabs),
+        KeyBinding::new("shift-x", ShowSpam, tabs),
+        KeyBinding::new("shift-e", ShowBlocked, tabs),
+        KeyBinding::new("shift-backspace", ShowTrash, tabs),
         // Tab and ⇧Tab go from drawer to drawer of the inbox's, around (from another tab, to
         // Sort through).
         KeyBinding::new("tab", NextTab, tabs),

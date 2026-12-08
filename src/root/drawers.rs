@@ -49,7 +49,7 @@ const MIST_THICK_FROM: f32 = 0.6;
 const MIST_THICKNESS: f32 = 0.94;
 
 /// The key that moves a message into the drawer, left to right on the keyboard as the drawers
-/// are along the page.
+/// are along the page (with ⇧, it opens the drawer: `keys.rs`).
 fn key(mailbox: Mailbox) -> &'static str {
     match mailbox {
         Mailbox::Later => "S",

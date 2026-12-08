@@ -1490,6 +1490,9 @@ impl Render for Root {
             .on_action(cx.listener(|this, _: &ShowInbox, window, cx| {
                 this.set_tab(Mailbox::Inbox, window, cx)
             }))
+            .on_action(cx.listener(|this, _: &ShowLater, window, cx| {
+                this.set_tab(Mailbox::Later, window, cx)
+            }))
             .on_action(
                 cx.listener(|this, _: &ShowNews, window, cx| {
                     this.set_tab(Mailbox::News, window, cx)

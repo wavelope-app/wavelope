@@ -123,8 +123,9 @@ phases.
   in `Mail && !Compose && !Modal` (not while writing, nor while a question is open over the page:
   `confirm.rs`, which has its own Return and Escape); a text field's own `⌘A`/`⌘C`/`⌘X`/`⌘Z` win
   there because its context is deeper. The ⌘ binding is registered first: a menu shows an action's
-  first binding. No mail action goes in a menu (a plain-letter key equivalent would fire while
-  typing).
+  first binding. The keys that sort a message into a drawer (`a` `s` `d` `x` `e` `⌫`, as its
+  keycap shows: `root/drawers.rs`) open it with `⇧`, in `MainWindow && !TextField && !Modal`. No
+  mail action goes in a menu (a plain-letter key equivalent would fire while typing).
   The main window and a message's own window take the mail actions through `keys::on_mail_actions`:
   a new `MailAction` gets its key there, once. `MailAction::Archive` takes a message's whole thread,
   from any of its messages (in a list too).

@@ -21,20 +21,21 @@ What it's for:
   it is), where `a` puts a thread back; Get back to (red), where `s` puts one; and the archive
   (gray), where `d` does. A little apart, three more, as gray as the archive, each only an icon
   and its key: Spam (a shield, `x`), Blocked (a ban, `e`) and the Trash (a bin, `⌫`). Their keys are
-  along the left of the keyboard as the drawers are along the page. They're wherever there's mail,
-  so a message goes into one from anywhere: the drawers' lists, Sent, News, search results and a
-  message's page (not the Drafts, nor while a reply's being written). On a drawer's list, the open
-  one is pulled out, in its full color, the others pushed in; anywhere else, they're level. On Sort
-  through and Get back to, how many messages each holds (not on the others: the archive only fills
-  up); on each, the key that moves one into it, an arrow pointing into it in its keycap. Empty, Sort
-  through and Get back to lose their color: in the page's own, a hairline round them, only their
-  check is green. A click opens one. They stand in a mist of the page's color, the mail fading into
-  it as it scrolls under them. The open drawer's name heads its list, centered, underlined in its
-  color by a stroke thinning out to a point at its left end and to a soft, round tip at its right, a
-  degree off, drawn in from the left as the drawer opens (`references/inbox-mist.html`, Centered).
-  The toolbar's tabs are the Inbox (with its drawers), Sent, News and Drafts, the last with how many
-  drafts there are in a gray circle (the archive drawer's, as the Inbox's count is in Sort through's
-  yellow). Only archiving (or moving it elsewhere) takes a message out of the inbox.
+  along the left of the keyboard as the drawers are along the page, and with `⇧` each opens its
+  drawer (`⇧A`, `⇧S`, `⇧D`, `⇧X`, `⇧E`, `⇧⌫`). They're wherever there's mail, so a message goes into
+  one from anywhere: the drawers' lists, Sent, News, search results and a message's page (not the
+  Drafts, nor while a reply's being written). On a drawer's list, the open one is pulled out, in its
+  full color, the others pushed in; anywhere else, they're level. On Sort through and Get back to,
+  how many messages each holds (not on the others: the archive only fills up); on each, the key that
+  moves one into it, an arrow pointing into it in its keycap. Empty, Sort through and Get back to
+  lose their color: in the page's own, a hairline round them, only their check is green. A click
+  opens one. They stand in a mist of the page's color, the mail fading into it as it scrolls under
+  them. The open drawer's name heads its list, centered, underlined in its color by a stroke
+  thinning out to a point at its left end and to a soft, round tip at its right, a degree off, drawn
+  in from the left as the drawer opens (`references/inbox-mist.html`, Centered). The toolbar's tabs
+  are the Inbox (with its drawers), Sent, News and Drafts, the last with how many drafts there are
+  in a gray circle (the archive drawer's, as the Inbox's count is in Sort through's yellow). Only
+  archiving (or moving it elsewhere) takes a message out of the inbox.
 - **Sorting.** Moving a message into another drawer or mailbox is sorting it: `a`, `s` and `d`,
   spam, the Trash, News, blocking its sender. Moving an approved sender's message to Spam, or
   blocking them, asks first (Return, Escape), as moving a sender to News does. Sorted from its page,
@@ -261,6 +262,7 @@ outside the repo, each message in the mailbox the file gives it.
 | `x` / `⌘X` | Spam (an approved sender's asks first: Return, Escape); in Spam, not spam |
 | `e` | Block the sender (their mail to Blocked, from now on; an approved one asks first); blocked, unblock them |
 | `⌫` / `⌘⌫` | Delete (to the Trash); in Trash, put back where it was |
+| `⇧A`, `⇧S`, `⇧D`, `⇧X`, `⇧E`, `⇧⌫` | Open that drawer: Sort through, Get back to, the archive, Spam, Blocked, the Trash |
 | `q` | Approve the sender (their remote content loads from then on) |
 | `m` | Mark read or unread |
 | `⇧N` | The sender's mail to News (it asks first: Return, Escape), or back to the inbox |
@@ -380,16 +382,16 @@ closes it (no draft kept), and archives it, searches (`/`, diacritics, BM25 orde
 selecting rather than archiving, the × emptying it), deletes a message and puts it back from the
 Trash (a click on its drawer), moves a sender's mail to News with ⇧N (Escape at the question first,
 then Return) and undoes it, asks before `x` moves an approved sender's message to Spam (Escape, then
-Return, then ⌘Z) and before `e` blocks them (Escape), jumps through the archive's dates, opens its
-thread of long messages and moves through it with k and j (a short one a little above the middle of
-the page, the long ones at its top; the long unread answer marked read only once G has gone to its
-end; ⌃U and ⌃D gliding half a page up and back down; in the archive's list, m folding its corner
-back down and up again), scrolls the archive until it loads the next page and goes to its very end
-with G, glides half a page down and back up its list with ⌃D and ⌃U (the selection staying, a nudge
-of the mouse too), moves through the ⋮ menu by keyboard, switches to dark mode and back, opens the
-settings and the shortcuts, and quits and relaunches. Each step is checked against the app's log
-(`WATERWAY_DEBUG`) and the database. Screenshots, the log and a recording go to
-`target/e2e/<timestamp>/`.
+Return, then ⌘Z) and before `e` blocks them (Escape), opens each drawer with `⇧` and its key, jumps
+through the archive's dates, opens its thread of long messages and moves through it with k and j (a
+short one a little above the middle of the page, the long ones at its top; the long unread answer
+marked read only once G has gone to its end; ⌃U and ⌃D gliding half a page up and back down; in the
+archive's list, m folding its corner back down and up again), scrolls the archive until it loads the
+next page and goes to its very end with G, glides half a page down and back up its list with ⌃D and
+⌃U (the selection staying, a nudge of the mouse too), moves through the ⋮ menu by keyboard, switches
+to dark mode and back, opens the settings and the shortcuts, and quits and relaunches. Each step is
+checked against the app's log (`WATERWAY_DEBUG`) and the database. Screenshots, the log and a
+recording go to `target/e2e/<timestamp>/`.
 
 ## Testing in a macOS VM
 
