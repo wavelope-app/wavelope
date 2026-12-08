@@ -220,8 +220,7 @@ pub enum Mailbox {
 }
 
 impl Mailbox {
-    /// Every mailbox: first those with a digit, in the order of ⌘1…⌘8 (the tabs, then the ⋮
-    /// menu's), then Get back to.
+    /// Every mailbox: first those with a digit, in the order of ⌘1…⌘8, then Get back to.
     pub const ALL: [Mailbox; 9] = [
         Mailbox::Inbox,
         Mailbox::Sent,
@@ -244,12 +243,19 @@ impl Mailbox {
         Mailbox::Trash,
         Mailbox::Blocked,
     ];
-    /// The tabs on the toolbar. Drafts, Trash and Blocked are in its ⋮ menu; Get back to and the
-    /// archive are drawers of the inbox's (`DRAWERS`).
-    pub const TABS: [Mailbox; 4] = [Mailbox::Inbox, Mailbox::Sent, Mailbox::News, Mailbox::Junk];
+    /// The tabs on the toolbar. Drafts is in its ⋮ menu; Get back to, the archive, Spam, Blocked
+    /// and the Trash are drawers of the inbox's (`DRAWERS`).
+    pub const TABS: [Mailbox; 3] = [Mailbox::Inbox, Mailbox::Sent, Mailbox::News];
     /// The inbox's drawers, along the bottom of its page: Sort through (the inbox itself), Get
-    /// back to and the archive.
-    pub const DRAWERS: [Mailbox; 3] = [Mailbox::Inbox, Mailbox::Later, Mailbox::Archive];
+    /// back to and the archive, by name; then Spam, Blocked and the Trash, each an icon.
+    pub const DRAWERS: [Mailbox; 6] = [
+        Mailbox::Inbox,
+        Mailbox::Later,
+        Mailbox::Archive,
+        Mailbox::Junk,
+        Mailbox::Blocked,
+        Mailbox::Trash,
+    ];
 
     pub fn code(self) -> &'static str {
         match self {
@@ -284,10 +290,16 @@ impl Mailbox {
         Self::DRAWERS.contains(&self)
     }
 
-    /// The drawers show over its list and its messages: its mail can go into one (I, E, A), so
-    /// everywhere but the Drafts and the Trash, where those keys do nothing.
+    /// The drawers show over its list and its messages: everywhere but the Drafts, whose drafts go
+    /// into none (they're sent, or discarded). The Trash is a drawer itself.
     pub fn has_drawers(self) -> bool {
-        !matches!(self, Mailbox::Drafts | Mailbox::Trash)
+        self != Mailbox::Drafts
+    }
+
+    /// Its drawer has its name on it: Sort through, Get back to and the archive. Spam, Blocked
+    /// and the Trash have only an icon.
+    pub fn named_drawer(self) -> bool {
+        matches!(self, Mailbox::Inbox | Mailbox::Later | Mailbox::Archive)
     }
 
     /// Tab (`forward`) or ⇧Tab from this mailbox: the next drawer, or the one before, around;
@@ -2063,15 +2075,18 @@ mod tests {
 
     #[test]
     fn tab_and_shift_tab_go_from_drawer_to_drawer_around() {
-        use Mailbox::{Archive, Inbox, Later};
+        use Mailbox::{Archive, Blocked, Inbox, Junk, Later, Trash};
         assert_eq!(Inbox.step_drawer(true), Later);
         assert_eq!(Later.step_drawer(true), Archive);
-        assert_eq!(Archive.step_drawer(true), Inbox);
-        assert_eq!(Inbox.step_drawer(false), Archive);
-        assert_eq!(Archive.step_drawer(false), Later);
+        assert_eq!(Archive.step_drawer(true), Junk);
+        assert_eq!(Junk.step_drawer(true), Blocked);
+        assert_eq!(Blocked.step_drawer(true), Trash);
+        assert_eq!(Trash.step_drawer(true), Inbox);
+        assert_eq!(Inbox.step_drawer(false), Trash);
+        assert_eq!(Junk.step_drawer(false), Archive);
         assert_eq!(Later.step_drawer(false), Inbox);
         // From another tab, either way to Sort through.
-        for mailbox in [Mailbox::Sent, Mailbox::Junk, Mailbox::Trash] {
+        for mailbox in [Mailbox::Sent, Mailbox::News, Mailbox::Drafts] {
             assert_eq!(mailbox.step_drawer(true), Inbox);
             assert_eq!(mailbox.step_drawer(false), Inbox);
         }
@@ -2089,12 +2104,21 @@ mod tests {
     #[test]
     fn the_drawers_show_wherever_mail_can_go_into_one() {
         use Mailbox::*;
-        for mailbox in [Inbox, Later, Archive, Sent, News, Junk, Blocked] {
+        for mailbox in [Inbox, Later, Archive, Sent, News, Junk, Blocked, Trash] {
             assert!(mailbox.has_drawers(), "{mailbox:?}");
         }
-        // Not a draft, nor what's in the Trash: I, E and A do nothing there.
+        // Not a draft: it's sent or discarded.
         assert!(!Drafts.has_drawers());
-        assert!(!Trash.has_drawers());
+        // Spam, Blocked and the Trash are drawers, with an icon for a name; not tabs.
+        let named: Vec<_> = Mailbox::DRAWERS
+            .into_iter()
+            .filter(|mailbox| mailbox.named_drawer())
+            .collect();
+        assert_eq!(named, [Inbox, Later, Archive]);
+        for mailbox in [Junk, Blocked, Trash] {
+            assert!(mailbox.is_drawer() && !Mailbox::TABS.contains(&mailbox));
+            assert!(!mailbox.counted());
+        }
     }
 
     #[test]

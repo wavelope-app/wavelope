@@ -1,9 +1,11 @@
 //! The inbox's drawers, along the bottom of the page over the mail (`references/inbox-mist.html`,
-//! "Mist"): Sort through (the inbox, yellow), Get back to (red) and the archive (gray). They're
+//! "Mist"): Sort through (the inbox, yellow), Get back to (red) and the archive (gray), each with
+//! its name; then Spam, Blocked and the Trash, as gray as the archive, each with only an icon (a
+//! shield, a ban, a bin) and its key, and a little further from the others. They're
 //! over every page with mail, so a message goes into one from anywhere
-//! (`references/drawers-empty.html`): the inbox's lists, Sent, News, Spam, Blocked, search
-//! results, and a message's page from any of them; not the Drafts' nor the Trash's
-//! (`Mailbox::has_drawers`), and not while a reply's being written at the bottom of a thread.
+//! (`references/drawers-empty.html`): the drawers' lists, Sent, News, search results, and a
+//! message's page from any of them; not the Drafts' (`Mailbox::has_drawers`), and not while a
+//! reply's being written at the bottom of a thread.
 //!
 //! On the inbox's list, the drawer whose list it is is pulled out, taller and in its full color,
 //! a shadow under it on the page; the others are pushed in, a shade darker, a shadow inside along
@@ -51,7 +53,20 @@ fn key(mailbox: Mailbox) -> &'static str {
     match mailbox {
         Mailbox::Later => "E",
         Mailbox::Archive => "A",
+        Mailbox::Junk => "S",
+        Mailbox::Blocked => "B",
+        Mailbox::Trash => "D",
         _ => "I",
+    }
+}
+
+/// What's on a drawer in place of its name (`Mailbox::named_drawer`): Spam's shield, Blocked's ban,
+/// the Trash's bin.
+fn drawer_icon(mailbox: Mailbox) -> &'static str {
+    match mailbox {
+        Mailbox::Junk => "icons/shield-alert.svg",
+        Mailbox::Blocked => "icons/ban.svg",
+        _ => "icons/trash-2.svg",
     }
 }
 
@@ -222,18 +237,26 @@ impl Root {
             .font_weight(gpui::FontWeight::SEMIBOLD)
             .child(icon("icons/arrow-down.svg", 12., text))
             .child(key(mailbox));
+        let named = mailbox.named_drawer();
         div()
             .id(format!("drawer-{}", mailbox.code()))
             .relative()
-            .flex_1()
-            .min_w_0()
+            .map(|this| {
+                if named {
+                    this.flex_1().min_w_0()
+                } else {
+                    this.flex_none()
+                }
+            })
+            // The ones with an icon a little apart from the ones with a name.
+            .when(mailbox == Mailbox::Junk, |this| this.ml(px(GAP)))
             .mt(px(pushed_in - pull))
             .h(px(ROW_HEIGHT - pushed_in + pull))
             .flex()
             .items_center()
             .gap(px(9.))
-            // 18 and 9 from its sides, inside its edge.
-            .pl(px(17.))
+            // 18 and 9 from its sides, inside its edge (an icon 14).
+            .pl(px(if named { 17. } else { 13. }))
             .pr(px(8.))
             .rounded(px(9.))
             // Every drawer's edge, so they all lay out alike: seen only round an empty one.
@@ -269,9 +292,15 @@ impl Root {
                 .left_0()
                 .size_full(),
             )
-            .child(div().min_w_0().truncate().child(mailbox.drawer_name()))
-            .children(how_many)
-            .child(div().flex_1())
+            .map(|this| {
+                if named {
+                    this.child(div().min_w_0().truncate().child(mailbox.drawer_name()))
+                        .children(how_many)
+                        .child(div().flex_1())
+                } else {
+                    this.child(icon(drawer_icon(mailbox), 18., text))
+                }
+            })
             .child(keycap)
             .into_any_element()
     }

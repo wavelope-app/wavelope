@@ -342,13 +342,16 @@ sleep 0.35
 shot 03b-spam-flying
 check "s moves it to spam" wait_for 3 log_has "moved email $recruiter to spam"
 check "it's in Spam" equals "$(mailbox_of "$recruiter")" junk
-check "and flies to the Spam tab, turning red" wait_for 3 log_has "flew email $recruiter to junk"
+check "and flies to the Spam drawer, turning red" wait_for 3 log_has "flew email $recruiter to junk"
 check "the page goes on to the message under it in Sort through, the invoice" \
   wait_for 3 log_since "opened email $(id_of "Faktúra 2026/11")"
 check "the change waits to be sent to the server" \
   equals "$(sql "select change from pending_changes where email_id = $recruiter order by id desc limit 1")" "mailbox=junk"
 
-step "Spam shows each sender's whole address"
+step "Spam, a drawer with an icon for a name, shows each sender's whole address"
+check "its drawer is along the bottom, with Blocked's and the Trash's" \
+  bash -c "grep -q 'drawer junk at ' '$log' && grep -q 'drawer blocked at ' '$log' &&
+    grep -q 'drawer trash at ' '$log'"
 key $KEY_5 cmd
 check "⌘5 shows Spam" wait_for 3 log_has "showed tab junk"
 check "with the message just moved there" wait_for 2 log_has "loaded 5 emails in junk"
@@ -358,7 +361,13 @@ shot 04-spam
 step "Tab and ⇧Tab go from drawer to drawer of the inbox's, and around"
 log_mark
 key $KEY_TAB
-check "Tab from Spam: Sort through" wait_for 3 log_since "showed tab inbox"
+check "Tab from Spam: Blocked" wait_for 3 log_since "showed tab blocked"
+log_mark
+key $KEY_TAB
+check "then the Trash" wait_for 3 log_since "showed tab trash"
+log_mark
+key $KEY_TAB
+check "then around to Sort through" wait_for 3 log_since "showed tab inbox"
 log_mark
 key $KEY_TAB
 check "then Get back to" wait_for 3 log_since "showed tab later"
@@ -369,14 +378,14 @@ log_mark
 key $KEY_TAB
 check "then the archive" wait_for 3 log_since "showed tab archive"
 log_mark
-key $KEY_TAB
-check "then around to Sort through" wait_for 3 log_since "showed tab inbox"
+key $KEY_TAB shift
+check "⇧Tab back to Get back to" wait_for 3 log_since "showed tab later"
 log_mark
 key $KEY_TAB shift
-check "⇧Tab back to the archive" wait_for 3 log_since "showed tab archive"
+check "then Sort through" wait_for 3 log_since "showed tab inbox"
 log_mark
 key $KEY_TAB shift
-check "then Get back to" wait_for 3 log_since "showed tab later"
+check "then around to the Trash" wait_for 3 log_since "showed tab trash"
 log_mark
 key $KEY_1
 check "1 back to the inbox" wait_for 3 log_since "showed tab inbox"
@@ -743,12 +752,12 @@ sleep 0.3
 check "g and j four times: the new sender's, unread" \
   equals "$(selected_subject)" "Partnership opportunity"
 
-step "b blocks a sender: their mail goes to Blocked, in the ⋮ menu"
+step "b blocks a sender: their mail goes to Blocked, a drawer"
 blocked_sender="select blocked from senders where address = 'lukas@bergerconsulting.de'"
 log_mark
 key $KEY_B
 check "b blocks its sender" wait_for 3 log_since "blocked sender lukas@bergerconsulting.de"
-check "the message flies to the ⋮ menu" wait_for 3 log_since "flew email $partnership to blocked"
+check "the message flies to Blocked's drawer" wait_for 3 log_since "flew email $partnership to blocked"
 check "it's in Blocked" equals "$(mailbox_of "$partnership")" blocked
 check "the sender is blocked" equals "$(sql "$blocked_sender")" 1
 check "the change waits to be sent to the server" \
@@ -1069,7 +1078,7 @@ check "and the window stays where it is" equals "$("$helper" window "$app_pid")"
 key $KEY_ESCAPE
 check "Escape closes it" wait_for 3 log_since "closed the menu"
 
-step "Delete: to the Trash, which is in the ⋮ menu, and back"
+step "Delete: to the Trash, a drawer, and back"
 log_mark
 key $KEY_1
 check "1 shows the inbox" wait_for 3 log_since "showed tab inbox"
@@ -1077,19 +1086,14 @@ sleep 0.3
 deleted=$(selected)
 key $KEY_D
 check "d moves the message to the Trash" wait_for 3 log_since "moved email $deleted to trash"
-check "flying to the ⋮ menu" wait_for 3 log_since "flew email $deleted to trash"
+check "flying to the Trash's drawer" wait_for 3 log_since "flew email $deleted to trash"
 check "in the database" equals "$(mailbox_of "$deleted")" trash
 sleep 1.3
-click $((WW - 29)) 28 # ⋮, the last button on the toolbar
-check "a click opens the ⋮ menu" wait_for 3 log_since "opened the more menu"
-key $KEY_J
-check "j picks its first row: Drafts" wait_for 3 log_since "more menu: drafts"
-key $KEY_J
-check "j again: Trash" wait_for 3 log_since "more menu: trash"
-sleep 0.4
-shot 11-more-menu
-key $KEY_RETURN
-check "Return shows the Trash" wait_for 3 log_since "showed tab trash"
+check "the Trash's drawer is on screen" wait_for 3 log_has "drawer trash at "
+position=$(at "drawer trash")
+log_mark
+click "${position%,*}" "${position#*,}"
+check "a click on it shows the Trash" wait_for 3 log_since "showed tab trash"
 check "has the discarded draft, the sample's two, and the message" \
   wait_for 3 log_since "loaded 4 emails in trash"
 sleep 0.5
@@ -1107,7 +1111,7 @@ done
 check "then, by its date, the message" equals "$(selected)" "$deleted"
 key $KEY_D
 check "d in the Trash puts it back" wait_for 3 log_since "restored email $deleted to inbox"
-check "flying to the Inbox tab" wait_for 3 log_since "flew email $deleted to inbox"
+check "flying to Sort through's drawer" wait_for 3 log_since "flew email $deleted to inbox"
 check "it's in the inbox again" equals "$(mailbox_of "$deleted")" inbox
 
 step "⇧N moves a sender's mail to News from now on, after asking"
@@ -1302,6 +1306,8 @@ log_mark
 key $KEY_0
 check "0 opens the ⋮ menu" wait_for 3 log_since "opened the more menu"
 check "its first row picked" wait_for 3 log_since "more menu: drafts"
+sleep 0.4
+shot 11-more-menu
 key $KEY_L
 check "l: the next group, the appearance" wait_for 3 log_since "more menu: system"
 key $KEY_L

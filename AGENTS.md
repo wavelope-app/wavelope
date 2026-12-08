@@ -103,12 +103,13 @@ phases.
   unread, who's blocked, how many each mailbox holds (the archive has more than two pages of
   `PAGE`), and its threads (the contract follows the proposal and the reply to it). Change them
   together.
-- The tabs and their digits: `Mailbox::TABS` (Inbox, Sent, News, Spam) are on the toolbar; the
-  inbox's drawers, `Mailbox::DRAWERS` (Sort through, which is the inbox, Get back to, Archive),
-  along the bottom of every page with mail but the Drafts' and the Trash's (`root/drawers.rs`,
-  `Mailbox::has_drawers`; not while a reply's written in a thread), the Inbox tab open with any of
-  them (`root::toolbar_tab`). The digits go in `Mailbox::NUMBERED`'s order: Inbox, Sent, News,
-  Archive (its drawer) and Spam `1`–`5`, Drafts, Trash and Blocked (in the ⋮ menu) `6`, `7` and `8`
+- The tabs and their digits: `Mailbox::TABS` (Inbox, Sent, News) are on the toolbar; the
+  inbox's drawers, `Mailbox::DRAWERS` (Sort through, which is the inbox, Get back to, Archive, by
+  name, `Mailbox::named_drawer`; Spam, Blocked and Trash, each an icon), along the bottom of every
+  page with mail but the Drafts' (`root/drawers.rs`, `Mailbox::has_drawers`; not while a reply's
+  written in a thread), the Inbox tab open with any of them (`root::toolbar_tab`). The digits go in
+  `Mailbox::NUMBERED`'s order: Inbox, Sent, News, Archive and Spam (their drawers) `1`–`5`, Drafts
+  (in the ⋮ menu), Trash and Blocked (their drawers) `6`, `7` and `8`
   (`Mailbox::ALL` adds Get back to, which has no digit). Tab and ⇧Tab go from drawer to drawer
   (`Mailbox::step_drawer`). `0` opens the ⋮ menu (`MoreItem::GROUPS` are its rows, which the keys go through;
   while it's open it has the keyboard, in the `MoreMenu` context). The e2e script presses them by

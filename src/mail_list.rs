@@ -1596,8 +1596,8 @@ mod tests {
         assert_eq!(section_neighbor(&starts, 3, true), None);
         assert_eq!(section_neighbor(&starts, 3, false), Some(0));
 
-        // Every mailbox's dates are sections (the archive's under its drawer's name); a heading
-        // on the next page doesn't repeat.
+        // Every mailbox's dates are sections (a drawer's under its name: the archive's, Spam's); a
+        // heading on the next page doesn't repeat.
         for mailbox in [
             Mailbox::Archive,
             Mailbox::Sent,
@@ -1606,8 +1606,8 @@ mod tests {
         ] {
             let emails = load(&store, mailbox, None, PAGE);
             let rows = mailbox_rows(mailbox, &emails, true, Local::now());
-            let first = if mailbox == Mailbox::Archive {
-                assert_eq!(rows[0], Row::Drawer(Mailbox::Archive));
+            let first = if mailbox.is_drawer() {
+                assert_eq!(rows[0], Row::Drawer(mailbox));
                 1
             } else {
                 0

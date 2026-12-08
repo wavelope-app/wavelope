@@ -1,19 +1,20 @@
-//! The main window: a toolbar with the mailboxes as tabs (Inbox, Sent, News, Spam; Drafts, Trash
-//! and Blocked in the ⋮ menu), and below it a mailbox's list, a message, the settings, or a message
-//! being written. The inbox's list has drawers along the bottom of the page (`drawers.rs`): Sort
-//! through (the inbox itself), Get back to and the archive, one of them open. Writing happens here: a new message (or a forward, or a draft) on a
-//! page of its own, a reply at the bottom of its thread (`write`). Other windows write here too
+//! The main window: a toolbar with the mailboxes as tabs (Inbox, Sent, News; Drafts in the ⋮
+//! menu), and below it a mailbox's list, a message, the settings, or a message being written. The
+//! inbox's drawers are along the bottom of the page (`drawers.rs`): Sort through (the inbox
+//! itself), Get back to, the archive, Spam, Blocked and the Trash, one of them open under the
+//! Inbox tab. Writing happens here: a new message (or a forward, or a draft) on a page of its own,
+//! a reply at the bottom of its thread (`write`). Other windows write here too
 //! (`write_in_main_window`).
 //!
 //! A message that leaves for another mailbox flies there (`flight.rs`): it folds into an
 //! envelope that flies to the mailbox's tab, its drawer (or the Inbox tab, with the drawers out of
-//! sight), or the ⋮ menu for Drafts, Trash and Blocked. Undoing
+//! sight), or the ⋮ menu for Drafts. Undoing
 //! that flies it back out, to where the message shows again. Sorting the message open (moving it
 //! into another drawer or mailbox) goes on to the next one in the list it was opened from
 //! (`go_on`), and undoing it goes back to it.
 //!
 //! Picking another tab slides the open tab's pill over to it (`tab_pill.rs`). Tab and ⇧Tab go
-//! from tab to tab, Drafts and Trash included. 0 opens the ⋮ menu, which the keys move through
+//! from drawer to drawer. 0 opens the ⋮ menu, which the keys move through
 //! as through a list: j and k, g and G, h and l from group to group, Return.
 
 use std::cell::RefCell;
@@ -63,8 +64,8 @@ impl ToolbarMenu {
     }
 }
 
-/// What a flight can fly to: a tab, one of the inbox's drawers, or the ⋮ button (Drafts, Trash
-/// and Blocked are in its menu). And the row of tabs, which the open tab's pill slides along.
+/// What a flight can fly to: a tab, one of the inbox's drawers, or the ⋮ button (Drafts is in
+/// its menu). And the row of tabs, which the open tab's pill slides along.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 enum Anchor {
     Tab(Mailbox),
@@ -1090,7 +1091,7 @@ impl Root {
                     .on_mouse_down_out(cx.listener(Self::close_menu_from_outside)),
             )
         });
-        // The ⋮ button swallows what flies to Trash.
+        // The ⋮ button swallows what flies to Drafts.
         let more_scale = gulp
             .filter(|(anchor, ..)| *anchor == Anchor::More)
             .map(|(_, scale, _)| scale);
@@ -1186,7 +1187,7 @@ impl Root {
     }
 
     /// The mailboxes as tabs, the open one in a pill, with their counts (the Inbox tab's open
-    /// with any of its drawers). Drafts, Trash and Blocked have no tabs (they're in the ⋮ menu),
+    /// with any of its drawers). Drafts has no tab (it's in the ⋮ menu),
     /// but while one is open, a tab for it shows at the end. After
     /// another tab is picked, the pill slides over to it (`tab_pill`), drawn under the row from
     /// where the tabs were in the last frame (`drawn`); otherwise the open tab draws its own.

@@ -206,21 +206,23 @@ fn empty_drawer(
 }
 
 impl Theme {
-    /// The colors of a drawer of the inbox's (`Mailbox::DRAWERS`).
+    /// The colors of a drawer of the inbox's (`Mailbox::DRAWERS`): Spam, Blocked and the Trash
+    /// are the archive's gray.
     pub fn drawer(&self, mailbox: Mailbox) -> DrawerColors {
         match mailbox {
             Mailbox::Later => self.get_back_to,
-            Mailbox::Archive => self.archive,
+            Mailbox::Archive | Mailbox::Junk | Mailbox::Blocked | Mailbox::Trash => self.archive,
             _ => self.sort_through,
         }
     }
 
     /// A drawer's colors as it is, holding `count` messages: its own; or, Sort through or Get
     /// back to with nothing in it, in the page's color, only its check green. The line under its
-    /// name keeps its own color, empty or not. The archive is always gray.
+    /// name keeps its own color, empty or not. The gray ones (the archive, Spam, Blocked, the
+    /// Trash) are always gray.
     pub fn drawer_holding(&self, mailbox: Mailbox, count: usize) -> DrawerColors {
         let own = self.drawer(mailbox);
-        if count > 0 || mailbox == Mailbox::Archive {
+        if count > 0 || !mailbox.counted() {
             return own;
         }
         DrawerColors {
@@ -540,6 +542,7 @@ icons!(
     "search",
     "send",
     "settings",
+    "shield-alert",
     "spell-check",
     "square-pen",
     "sun",
@@ -564,6 +567,21 @@ mod tests {
     use super::*;
 
     #[test]
+    fn every_icon_in_the_folder_is_compiled_in() {
+        let folder = concat!(env!("CARGO_MANIFEST_DIR"), "/assets/icons");
+        for entry in std::fs::read_dir(folder).unwrap() {
+            let name = entry.unwrap().file_name().into_string().unwrap();
+            if name.ends_with(".svg") {
+                let path = format!("icons/{name}");
+                assert!(
+                    Assets.load(&path).unwrap().is_some(),
+                    "{path} isn't in icons!"
+                );
+            }
+        }
+    }
+
+    #[test]
     fn an_empty_drawer_is_in_the_pages_color_its_check_green_and_its_line_its_own() {
         for theme in [Theme::light(ThemeMode::Light), Theme::dark(ThemeMode::Dark)] {
             for mailbox in [Mailbox::Inbox, Mailbox::Later] {
@@ -579,8 +597,15 @@ mod tests {
                 // Never green, its line: the drawer's own color.
                 assert_eq!(empty.stroke, own.stroke);
             }
-            // The archive stays gray.
-            assert_eq!(theme.drawer_holding(Mailbox::Archive, 0), theme.archive);
+            // The archive stays gray, and so do Spam, Blocked and the Trash.
+            for mailbox in [
+                Mailbox::Archive,
+                Mailbox::Junk,
+                Mailbox::Blocked,
+                Mailbox::Trash,
+            ] {
+                assert_eq!(theme.drawer_holding(mailbox, 0), theme.archive);
+            }
         }
     }
 }

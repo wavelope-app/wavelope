@@ -180,8 +180,8 @@ pub fn bind_keys(cx: &mut App) {
         KeyBinding::new("/", Find, tabs),
         KeyBinding::new("cmd-,", ShowSettings, None),
         KeyBinding::new("cmd-/", ToggleHelp, Some("MainWindow")),
-        // The tabs in their order, then Drafts, Trash and Blocked from the ⋮ menu
-        // (`Mailbox::ALL`).
+        // The tabs and the drawers in the order they had (`Mailbox::NUMBERED`): Inbox, Sent, News,
+        // the archive, Spam; Drafts (in the ⋮ menu), the Trash and Blocked.
         KeyBinding::new("cmd-1", ShowInbox, None),
         KeyBinding::new("cmd-2", ShowSent, None),
         KeyBinding::new("cmd-3", ShowNews, None),
