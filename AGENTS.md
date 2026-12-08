@@ -198,10 +198,11 @@ phases.
   its draft however it goes (`on_release`), and not before something's written in it. The ⌘
   mail keys don't reach the message answered while writing (`Mail && !Compose`).
 - Sort through lists everything in the inbox, read or not, in one list, newest first
-  (`mail_list::inbox`): a message read stays where it is. A new sender's mail is no different there
-  but for its badge. Only archiving or moving a message takes it out. Each drawer's list starts with
-  its name (`Row::Drawer`, underlined by `underline.rs`). Every list the drawers are over leaves
-  `ui::DRAWERS_HEIGHT` under its last row for them, and a thread as much under its last sheet.
+  (`mail_list::whole_list`, Get back to too): a message read stays where it is. A new sender's
+  mail is no different there but for its badge. Only archiving or moving a message takes it out.
+  Every mailbox's list starts with its name (`Row::Title`, underlined by `underline.rs`). Every
+  list the drawers are over leaves `ui::DRAWERS_HEIGHT` under its last row for them, and a thread
+  as much under its last sheet.
 - Threads: `emails.thread_id` (the server's thread id in Phase 5; `local:<id>` for one found
   here). A reply joins the thread of what it answers when its draft is first saved
   (`Store::join_thread`); a message on its own has none. A thread shows everything in it but

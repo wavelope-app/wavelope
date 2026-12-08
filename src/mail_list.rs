@@ -111,7 +111,8 @@ const LINE_GAP: f32 = 2.;
 const SHEET_PADDING_X: f32 = 28.;
 const SHEET_PADDING_Y: f32 = 16.;
 const SHEET_GAP: f32 = 8.;
-/// The inbox and Get back to are listed whole; more than anyone keeps there.
+/// Sort through and Get back to are listed whole (`whole_list`), up to this many: more than
+/// anyone keeps there.
 const INBOX_LIMIT: usize = 2000;
 /// The other mailboxes load this many at a time, the next page as the list nears its end.
 const PAGE: usize = 100;
@@ -253,12 +254,8 @@ impl MailList {
         let scroll_top = self.list_state.logical_scroll_top();
         let store = cx.global::<Store>();
         let (emails, rows, has_more) = match &self.mode {
-            ListMode::Mailbox(Mailbox::Inbox) => {
-                let (emails, rows) = inbox(store);
-                (emails, rows, false)
-            }
-            ListMode::Mailbox(Mailbox::Later) => {
-                let (emails, rows) = later(store);
+            ListMode::Mailbox(mailbox @ (Mailbox::Inbox | Mailbox::Later)) => {
+                let (emails, rows) = whole_list(store, *mailbox);
                 (emails, rows, false)
             }
             ListMode::Mailbox(mailbox) => {
@@ -307,7 +304,8 @@ impl MailList {
         let ListMode::Mailbox(mailbox) = self.mode else {
             return;
         };
-        if !self.has_more || matches!(mailbox, Mailbox::Inbox | Mailbox::Later) {
+        // A list loaded whole (`whole_list`) has no more.
+        if !self.has_more {
             return;
         }
         let store = cx.global::<Store>();
@@ -335,7 +333,7 @@ impl MailList {
         let ListMode::Mailbox(mailbox) = self.mode else {
             return;
         };
-        if !self.has_more || matches!(mailbox, Mailbox::Inbox | Mailbox::Later) {
+        if !self.has_more {
             return;
         }
         let store = cx.global::<Store>();
@@ -1315,16 +1313,15 @@ fn load(
         .unwrap_or_default()
 }
 
-/// Sort through, the inbox's first drawer and the home page: everything in the inbox, read or
-/// not, newest first, a new sender's mail (not approved yet) like anyone's. Empty, it's inbox
-/// zero, and nothing else shows (not the news).
-fn inbox(store: &Store) -> (Vec<EmailSummary>, Vec<Row>) {
-    // Everything in the inbox stays listed, read or not, until it's moved out (archived, or put
-    // in Get back to).
-    let emails = load(store, Mailbox::Inbox, None, INBOX_LIMIT);
-    let mut rows = vec![Row::Title(Mailbox::Inbox)];
+/// Sort through (the inbox, the home page) or Get back to: all of it, newest first, read or not,
+/// in one list under the drawer's name, a new sender's mail (not approved yet) like anyone's. A
+/// message stays listed until it's moved out (archived, or put in the other drawer). Empty, it's
+/// the drawer's drawing (inbox zero), and nothing else shows (not the news).
+fn whole_list(store: &Store, mailbox: Mailbox) -> (Vec<EmailSummary>, Vec<Row>) {
+    let emails = load(store, mailbox, None, INBOX_LIMIT);
+    let mut rows = vec![Row::Title(mailbox)];
     if emails.is_empty() {
-        rows.push(empty_row(Mailbox::Inbox));
+        rows.push(empty_row(mailbox));
     }
     rows.extend((0..emails.len()).map(Row::Email));
     (emails, rows)
@@ -1338,17 +1335,6 @@ fn empty_row(mailbox: Mailbox) -> Row {
         detail: detail.into(),
         drawing: Some(mailbox),
     }
-}
-
-/// Get back to, the inbox's second drawer: what's there, newest first, all of it.
-fn later(store: &Store) -> (Vec<EmailSummary>, Vec<Row>) {
-    let emails = load(store, Mailbox::Later, None, INBOX_LIMIT);
-    let mut rows = vec![Row::Title(Mailbox::Later)];
-    if emails.is_empty() {
-        rows.push(empty_row(Mailbox::Later));
-    }
-    rows.extend((0..emails.len()).map(Row::Email));
-    (emails, rows)
 }
 
 /// The rows of a mailbox other than the inbox: its messages under headings by date, and the
@@ -1534,7 +1520,7 @@ mod tests {
     fn sort_through_lists_the_inbox_newest_first_read_or_not_and_nothing_else_at_inbox_zero() {
         let store = Store::open_in_memory().unwrap();
         sample::seed(&store).unwrap();
-        let (emails, rows) = inbox(&store);
+        let (emails, rows) = whole_list(&store, Mailbox::Inbox);
         assert_eq!(emails.len(), store.count(Mailbox::Inbox).unwrap());
         // Its drawer's name, then one list: unread and read, a new sender's among them.
         assert_eq!(rows[0], Row::Title(Mailbox::Inbox));
@@ -1558,7 +1544,7 @@ mod tests {
             ..state
         };
         store.set_email_state(emails[0].id, read).unwrap();
-        assert_eq!(inbox(&store).0[0].id, emails[0].id);
+        assert_eq!(whole_list(&store, Mailbox::Inbox).0[0].id, emails[0].id);
 
         // Moving everything out is inbox zero, and that's all: no news under it.
         for email in &emails {
@@ -1570,7 +1556,7 @@ mod tests {
             store.set_email_state(email.id, moved).unwrap();
         }
         assert!(store.count(Mailbox::News).unwrap() > 0);
-        let (zero, zero_rows) = inbox(&store);
+        let (zero, zero_rows) = whole_list(&store, Mailbox::Inbox);
         assert!(zero.is_empty());
         assert_eq!(zero_rows.len(), 2);
         assert_eq!(zero_rows[0], Row::Title(Mailbox::Inbox));
@@ -1579,7 +1565,7 @@ mod tests {
                 if headline.as_ref() == "All sorted")
         );
         // All of it is in Get back to now, newest first, under its drawer's name.
-        let (later_emails, later_rows) = later(&store);
+        let (later_emails, later_rows) = whole_list(&store, Mailbox::Later);
         assert_eq!(later_rows[0], Row::Title(Mailbox::Later));
         assert_eq!(later_emails.len(), emails.len() + 1);
         assert!(
@@ -1592,7 +1578,7 @@ mod tests {
     #[test]
     fn get_back_to_empty_says_how_to_put_something_there() {
         let store = Store::open_in_memory().unwrap();
-        let (emails, rows) = later(&store);
+        let (emails, rows) = whole_list(&store, Mailbox::Later);
         assert!(emails.is_empty());
         assert_eq!(rows[0], Row::Title(Mailbox::Later));
         assert!(matches!(
@@ -1661,7 +1647,7 @@ mod tests {
         let store = Store::open_in_memory().unwrap();
         sample::seed(&store).unwrap();
         // Sort through is one list: nowhere to jump.
-        let (_, rows) = inbox(&store);
+        let (_, rows) = whole_list(&store, Mailbox::Inbox);
         let starts = section_starts(&rows);
         assert_eq!(starts, [0]);
         assert_eq!(section_neighbor(&starts, 3, true), None);
