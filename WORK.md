@@ -7,14 +7,22 @@ Newest first within each section. See TASK.md for the brief.
 
 ### Phase 3 follow-ups
 
+- [ ] e2e, "Discarding a message being written…" fails in about half the runs ("it's saved as a
+      draft", then "the draft is in the Trash" and, later, "the draft discarded last is first"):
+      the draft's first save comes while "Not this one" is typed into the subject, and what's
+      typed after it never shows (saved as "Not", "Not t", "Not thi"; "saved draft N" once, and
+      nothing changed after). Seen before the purple new sender branch too (runs 11:16 and 11:35
+      on 2026-12-08). Maybe the first save (`mail::draft_changed`, the lists read again) takes
+      the keyboard from the subject for a moment: in real use, typing could go missing.
 - [ ] `⌘K` with nothing usable on the clipboard (or selected) does nothing: it should ask for the
       address, in a small field over the selection (the plan's way).
 - [ ] The signature goes after a reply's quote (as before Phase 3, and the e2e checks it there):
       above "On …, … wrote:" is where mail programs put it.
 - [ ] A reply quotes all its message shows, a newsletter's images and tables too; a long quote
       might be cut, as Gmail cuts it ("…").
-- [ ] The e2e check "the page didn't move" after a reply is sent failed once by 14 px, and
-      passed in the runs after it: watch for it. (It failed by 7 px every time once a reply's
+- [ ] The e2e check "the page didn't move" (now "didn't jump": the first frame, before it glides
+      to the message sent) after a reply is sent failed once by 14 px, and passed in the runs
+      after it: watch for it. (It failed by 7 px every time once a reply's
       quote was hidden while it's written, until the room below it: `reply_room`.) The message
       sent is drawn where the reply was for a few frames, then 5–6 px higher at once, in every
       run (2026-12-07 and 12-08, before and after the thread's places): something else moves it,
@@ -87,6 +95,48 @@ Newest first within each section. See TASK.md for the brief.
       Slovak reply marks its words as misspelled).
 
 ## Done
+
+### 2026-12-08: A new sender in purple; a reply sent, the page glides to it
+
+On the branch `new-sender-mark-and-reply-glide` (the operator asked for a branch partway through;
+main went back to `origin/main`).
+
+The operator: in place of the "New sender" badge on a list's sheet, a purple question mark in a
+circle before the sender's name, inline; then bigger, the line no taller, a slight purple glow at
+its edge, a little lower (centered on the name's letters), the name purple too; the band over a
+new sender's message purple to match, its note the same on every message, nothing counted. And:
+once a reply is sent, the page should scroll to it, a little off its middle, as j and k put a
+message.
+
+- The mark (`mail_list::new_sender_mark`): `circle-help.svg` at `MARK_SIZE` (18 px in the UI's
+  scale: the circle about as tall as a name's letters from cap tops to descenders; the line,
+  26 px, no taller), before `render_who` (outside it: it clips, for the name's ellipsis, and would
+  cut the glow), 6 px from the name. Atkinson's capitals sit on the middle of its line box (hhea
+  984/−316, caps 668: (984 − 316) / 2 = 668 / 2), so `items_center` puts the circle level with
+  them; most of a name is lowercase (x-height 496, its middle 1.5 px lower at this size), so it's
+  `MARK_DROP` (1 px) lower, by `relative().top()`, which moves nothing else.
+- The glow: gpui's drop shadow fills what it's under (`shadow_fragment` isn't clipped to the
+  outside), so it's the shadows of a disk under the icon, its circle's size (through the middle of
+  its stroke) and the sheet's color: the disk hides the shadow's inside, and an inset shadow
+  (this gpui has them) glows on it, inside the circle. 3 px blur; `theme.new_sender_glow`.
+- One purple for a new sender, `theme.new_sender` (OKLCH 0.54/0.20/305 light, 0.74/0.15/305
+  dark): their name and mark in a list, the band's icon and "New sender";
+  `new_sender_background` 0.955/0.035/305 and 0.30/0.06/305. It was amber. The band has a 1 px
+  border a darker purple, `new_sender_border` (0.76/0.12/305, 0.44/0.11/305), to stand out from
+  the gray page; its padding gives up the width, so the band's no bigger.
+- The band's note: "Nothing remote loads from their mail until you approve them." (or "…: they're
+  blocked."), the count of remote images gone from it (`remote_images` stays, for the sync).
+- A reply sent (`EmailView::follow_sent`): the message sent still shows at once where the reply
+  was (all the room the reply took kept below it). Once it's drawn, the room below it is made what
+  it needs for its top to reach the page's top (more if it's above it now, so nothing moves), in
+  place of the reply's `reply_room`, which can be out of date: it's measured as the view is
+  drawn, not as the reply's sheet changes (⌃Q hiding a quote leaves it as it was with the quote
+  shown, and the column too short: the first try glided to the end, jumping 38 px and back). The
+  frame after, laid out with that room, it glides there (`Destination::Current`), if it's still
+  the current message. With Reduce Motion, as j and k there: its top at the page's top.
+- e2e: the first place the message sent is drawn is the reply's (within 6 px: "the page didn't
+  jump"); then it glides at least 20 px, up or down, in two places or more between
+  (`glided_away`); k and j back to it put it within 3 px of where sending did (`sheet_near`).
 
 ### 2026-12-08: ⌃D and ⌃U only scroll
 
