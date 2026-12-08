@@ -22,10 +22,12 @@ phases.
 
 - When the work you were asked for is done (a feature, or a whole phase: not after each of its
   commits while you're still working), once its tests pass, open the preview build for the
-  operator to check: `script/preview`. It builds `Waterway.app` and opens it on this Mac on a
-  fresh scratch database with the sample mail (`target/preview/mail.sqlite`; `--keep` keeps the
-  last one; `--mail FILE` fills it from a JSON file instead, `mail_file.rs`), quitting a preview
-  that's already open. Then tell the operator what to try in it. Don't open it while you're
+  operator to check: `script/preview --mail references/mail/mail.json`. It builds `Waterway.app`
+  and opens it on this Mac on a fresh scratch database (`target/preview/mail.sqlite`) filled
+  with the operator's mail from that file (`mail_file.rs`; git ignores the folder, through
+  `.git/info/exclude`), quitting a preview that's already open. If the file isn't there,
+  `script/preview` alone opens it with the sample mail; `--keep` keeps the last database. Then
+  tell the operator what to try in it. Don't open it while you're
   still working: it comes up over what the operator is doing, and quits the one they're
   looking at.
   This is for the person to look at, not testing: don't drive it with synthetic input (that's
