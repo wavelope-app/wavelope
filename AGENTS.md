@@ -33,7 +33,7 @@ phases.
   This is for the person to look at, not testing: don't drive it with synthetic input (that's
   the VM's job, below).
 - `cargo test` runs the unit tests. Most logic sits in plain functions over a `Store`
-  (`mail::apply`/`revert`, `store.rs`, `languages.rs`, `format.rs`) so it's tested
+  (`mail::apply`/`revert`, `store.rs` and `store/`, `languages.rs`, `format.rs`) so it's tested
   without gpui.
 - Before each commit: `cargo fmt` (rustfmt, set up in `rustfmt.toml`: the 2024 edition and
   style, its defaults otherwise), so `cargo fmt --check` passes; and `cargo clippy
@@ -114,17 +114,17 @@ phases.
 - The tabs and their digits: `Mailbox::TABS` (Inbox, Sent, News, Drafts) are on the toolbar; the
   inbox's drawers, `Mailbox::DRAWERS` (Sort through, which is the inbox, Get back to, Archive, by
   name, `Mailbox::named_drawer`; Spam, Blocked and Trash, each an icon), along the bottom of every
-  page with mail but the Drafts' (`root/drawers.rs`, `Mailbox::has_drawers`; not while a reply's
-  written in a thread), the Inbox tab open with any of them (`root::toolbar_tab`). The digits go in
-  `Mailbox::NUMBERED`'s order (`keys::DIGITS`; each mailbox's action is in `show_actions!`): Inbox,
-  Sent, News, Archive and Spam (their drawers) `1`–`5`, Drafts (the last tab), Trash and Blocked
-  (their drawers) `6`, `7` and `8` (`Mailbox::ALL` adds Get back to, which has no digit). Tab and
-  ⇧Tab go from drawer to drawer (`Mailbox::step_drawer`). `0` opens the ⋮ menu (`MoreItem::GROUPS`
-  are its rows, which the keys go through; while it's open it has the keyboard, in the `MoreMenu`
-  context). The e2e script presses them by key code and clicks the ⋮ menu's rows by position. The
-  bindings match the digit characters; on a layout where the number row types letters (Slovak: + ľ š
-  č…), `Root::number_row` reads the keys by position (`keys::number_row_digit`). The ⋮ menu's rows
-  and keys are in `root/more_menu.rs`.
+  page with mail but the Drafts' (`root/drawers.rs`, `Mailbox::has_drawers` in `navigation.rs`; not
+  while a reply's written in a thread), the Inbox tab open with any of them (`root::toolbar_tab`).
+  The digits go in `Mailbox::NUMBERED`'s order (`keys::DIGITS`; each mailbox's action is in
+  `show_actions!`): Inbox, Sent, News, Archive and Spam (their drawers) `1`–`5`, Drafts (the last
+  tab), Trash and Blocked (their drawers) `6`, `7` and `8` (`Mailbox::ALL` adds Get back to, which
+  has no digit). Tab and ⇧Tab go from drawer to drawer (`Mailbox::step_drawer`). `0` opens the ⋮
+  menu (`MoreItem::GROUPS` are its rows, which the keys go through; while it's open it has the
+  keyboard, in the `MoreMenu` context). The e2e script presses them by key code and clicks the ⋮
+  menu's rows by position. The bindings match the digit characters; on a layout where the number row
+  types letters (Slovak: + ľ š č…), `Root::number_row` reads the keys by position
+  (`keys::number_row_digit`). The ⋮ menu's rows and keys are in `root/more_menu.rs`.
 - Plain-letter shortcuts are bound in `Mail && !TextField && !Compose && !Modal`, their `⌘` versions
   in `Mail && !Compose && !Modal` (not while writing, nor while a question is open over the page:
   `confirm.rs`, which has its own Return and Escape); a text field's own `⌘A`/`⌘C`/`⌘X`/`⌘Z` win
@@ -217,7 +217,7 @@ phases.
   the end of `MIGRATIONS`, with a test that upgrades a database from the version before; never
   edit `SCHEMA` (its comments included) or a step that has shipped. A database newer than the
   code isn't opened. The steps run with foreign keys off (one may build a table again, as 8
-  does `emails`), each committed only if every key still finds its row (`store::migrate`).
+  does `emails`), each committed only if every key still finds its row (`store::schema::migrate`).
 - Addresses: what the app shows is `Address::display`, `Name · email` (the dot faint where it can
   be: `ui::name_dot`, `TextField::addresses`), never with angle brackets; what's stored, sent and
   written into a message (the "wrote:" line of a quote) is `Address::header`, `Name <email>`. The

@@ -23,6 +23,7 @@ mod mail;
 mod mail_file;
 mod mail_list;
 mod margin;
+mod navigation;
 mod original;
 mod pasteboard;
 mod rich;

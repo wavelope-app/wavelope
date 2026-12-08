@@ -1,0 +1,179 @@
+//! Settings: who mail is sent as, the signatures, the language rules, the words the
+//! spellchecker learned or ignores, and the rest (`settings`).
+
+use std::collections::HashSet;
+
+use anyhow::{Context as _, Result};
+use rusqlite::{OptionalExtension, params};
+
+use super::Store;
+use crate::address::{self, Address};
+use crate::languages::{self, Rule};
+use crate::spelling::{Language, WordList};
+
+impl Store {
+    // MARK: Languages and signatures
+
+    pub fn language_rules(&self) -> Result<Vec<Rule>> {
+        let mut statement = self
+            .connection
+            .prepare_cached("SELECT pattern, language FROM language_rules ORDER BY pattern")?;
+        let rows = statement.query_map([], |row| {
+            Ok(Rule {
+                pattern: row.get("pattern")?,
+                language: row.get("language")?,
+            })
+        })?;
+        Ok(rows.collect::<rusqlite::Result<_>>()?)
+    }
+
+    pub fn set_language_rule(&self, pattern: &str, language: Language) -> Result<()> {
+        self.connection.execute(
+            "INSERT INTO language_rules (pattern, language) VALUES (?1, ?2)
+             ON CONFLICT (pattern) DO UPDATE SET language = excluded.language",
+            params![pattern, language],
+        )?;
+        Ok(())
+    }
+
+    pub fn remove_language_rule(&self, pattern: &str) -> Result<()> {
+        self.connection
+            .execute("DELETE FROM language_rules WHERE pattern = ?1", [pattern])?;
+        Ok(())
+    }
+
+    /// The language of the rule for `email`, if one matches it.
+    pub fn language_rule_for(&self, email: &str) -> Result<Option<Language>> {
+        Ok(languages::language_for(email, &self.language_rules()?))
+    }
+
+    /// After writing to `email` in `language`: a rule for the address, unless the rules already
+    /// give that language.
+    pub(super) fn remember_language(&self, email: &str, language: Language) -> Result<()> {
+        let email = email.trim().to_lowercase();
+        // A rule only for what isn't English: with no rule, it's that.
+        let was = self
+            .language_rule_for(&email)?
+            .unwrap_or(Language::EnglishUs);
+        if address::is_valid(&email) && was != language {
+            self.set_language_rule(&email, language)?;
+        }
+        Ok(())
+    }
+
+    /// The signature for messages in `language`; empty when there's none.
+    pub fn signature(&self, language: Language) -> Result<String> {
+        Ok(self
+            .connection
+            .query_row(
+                "SELECT body FROM signatures WHERE language = ?1",
+                [language],
+                |row| row.get(0),
+            )
+            .optional()?
+            .unwrap_or_default())
+    }
+
+    pub fn set_signature(&self, language: Language, body: &str) -> Result<()> {
+        self.connection.execute(
+            "INSERT INTO signatures (language, body) VALUES (?1, ?2)
+             ON CONFLICT (language) DO UPDATE SET body = excluded.body",
+            params![language, body],
+        )?;
+        Ok(())
+    }
+
+    /// Who mail is sent as. (Phase 5 takes it from the server's identities.)
+    pub fn identity(&self) -> Result<Address> {
+        Ok(Address::new(
+            self.setting("identity_name")?
+                .unwrap_or_else(|| "Me".into()),
+            self.setting("identity_email")?
+                .unwrap_or_else(|| "me@example.com".into()),
+        ))
+    }
+
+    // MARK: Settings
+
+    /// A setting, `None` when it's never been set. A preference with a default anyway can read
+    /// an error as `None` (`.ok().flatten()`); what matters more shouldn't.
+    pub fn setting(&self, key: &str) -> Result<Option<String>> {
+        Ok(self
+            .connection
+            .query_row("SELECT value FROM settings WHERE key = ?1", [key], |row| {
+                row.get(0)
+            })
+            .optional()?)
+    }
+
+    pub fn set_setting(&self, key: &str, value: &str) -> Result<()> {
+        self.connection
+            .execute(
+                "INSERT INTO settings (key, value) VALUES (?1, ?2)
+                 ON CONFLICT (key) DO UPDATE SET value = excluded.value",
+                [key, value],
+            )
+            .with_context(|| format!("saving setting {key}"))?;
+        Ok(())
+    }
+
+    // MARK: Learned and ignored words
+
+    pub fn words(&self, list: WordList) -> Result<HashSet<String>> {
+        let words = match list {
+            WordList::Learned(language) => self
+                .connection
+                .prepare_cached("SELECT word FROM learned_words WHERE language = ?1")?
+                .query_map([language], |row| row.get(0))?
+                .collect::<rusqlite::Result<_>>()?,
+            WordList::Ignored => self
+                .connection
+                .prepare_cached("SELECT word FROM ignored_words")?
+                .query_map([], |row| row.get(0))?
+                .collect::<rusqlite::Result<_>>()?,
+        };
+        Ok(words)
+    }
+
+    pub fn add_word(&self, list: WordList, word: &str) -> Result<()> {
+        match list {
+            WordList::Learned(language) => self.connection.execute(
+                "INSERT OR IGNORE INTO learned_words (language, word) VALUES (?1, ?2)",
+                params![language, word],
+            )?,
+            WordList::Ignored => self.connection.execute(
+                "INSERT OR IGNORE INTO ignored_words (word) VALUES (?1)",
+                [word],
+            )?,
+        };
+        Ok(())
+    }
+
+    #[expect(
+        dead_code,
+        reason = "for a spelling page, as Self has (`Spelling::remove`)"
+    )]
+    pub fn remove_word(&self, list: WordList, word: &str) -> Result<()> {
+        match list {
+            WordList::Learned(language) => self.connection.execute(
+                "DELETE FROM learned_words WHERE language = ?1 AND word = ?2",
+                params![language, word],
+            )?,
+            WordList::Ignored => self
+                .connection
+                .execute("DELETE FROM ignored_words WHERE word = ?1", [word])?,
+        };
+        Ok(())
+    }
+}
+
+/// The body with the signature under the usual `-- ` separator (none without a signature).
+pub fn with_signature(body: &str, signature: &str) -> String {
+    let body = body.trim_end();
+    let signature = signature.trim();
+    if signature.is_empty() {
+        body.to_string()
+    } else {
+        format!("{body}\n\n-- \n{signature}")
+    }
+}

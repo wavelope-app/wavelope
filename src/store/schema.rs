@@ -1,0 +1,262 @@
+//! The database's tables: `SCHEMA`, version 1, which a new database gets, and every change since,
+//! a step each in `MIGRATIONS`.
+
+use anyhow::{Result, bail};
+use rusqlite::Connection;
+
+/// The first version of the schema. A new database gets it, and then every migration.
+pub(super) const SCHEMA: &str = r#"
+-- A message's mailbox is its role. Phase 3 maps each role to the server's mailbox id.
+CREATE TABLE mailboxes (
+    role    TEXT PRIMARY KEY,
+    name    TEXT NOT NULL,
+    jmap_id TEXT UNIQUE
+);
+INSERT INTO mailboxes (role, name) VALUES
+    ('inbox', 'Inbox'), ('news', 'News'), ('archive', 'Archive'),
+    ('sent', 'Sent'), ('drafts', 'Drafts'), ('junk', 'Spam');
+
+-- Everyone who has written. Mail from a sender who isn't approved yet is marked as new in the
+-- inbox, and its images and other remote content never load. A sender in the news has their
+-- mail filed in News instead of the inbox.
+CREATE TABLE senders (
+    address       TEXT PRIMARY KEY COLLATE NOCASE,
+    name          TEXT NOT NULL DEFAULT '',
+    approved      INTEGER NOT NULL DEFAULT 0,
+    news          INTEGER NOT NULL DEFAULT 0,
+    first_seen_at TEXT
+);
+
+CREATE TABLE emails (
+    id            INTEGER PRIMARY KEY,
+    jmap_id       TEXT UNIQUE,              -- NULL until the server has it
+    thread_id     TEXT,
+    mailbox       TEXT NOT NULL,            -- a role in mailboxes
+    seen          INTEGER NOT NULL DEFAULT 0,
+    from_name     TEXT NOT NULL DEFAULT '',
+    from_address  TEXT NOT NULL DEFAULT '',
+    reply_to      TEXT NOT NULL DEFAULT '', -- an address list, as written
+    to_addresses  TEXT NOT NULL DEFAULT '',
+    cc_addresses  TEXT NOT NULL DEFAULT '',
+    subject       TEXT NOT NULL DEFAULT '',
+    body          TEXT NOT NULL DEFAULT '', -- text/plain
+    remote_images INTEGER NOT NULL DEFAULT 0, -- remote images and assets its HTML refers to
+    language      TEXT,                     -- what a draft or sent message is written in
+    received_at   TEXT NOT NULL,            -- sent: when it went; drafts: last saved
+    in_reply_to   INTEGER                   -- the message a draft answers
+);
+CREATE INDEX emails_by_mailbox ON emails (mailbox, received_at DESC, id DESC);
+CREATE INDEX emails_by_sender ON emails (from_address COLLATE NOCASE);
+
+-- Full-text search, ranked with BM25. Prefix matches, ignoring case and diacritics.
+CREATE VIRTUAL TABLE emails_search USING fts5(
+    subject, from_name, from_address, to_addresses, body,
+    content = 'emails', content_rowid = 'id',
+    tokenize = 'unicode61 remove_diacritics 2'
+);
+CREATE TRIGGER emails_after_insert AFTER INSERT ON emails BEGIN
+    INSERT INTO emails_search (rowid, subject, from_name, from_address, to_addresses, body)
+    VALUES (new.id, new.subject, new.from_name, new.from_address, new.to_addresses, new.body);
+END;
+CREATE TRIGGER emails_after_delete AFTER DELETE ON emails BEGIN
+    INSERT INTO emails_search
+        (emails_search, rowid, subject, from_name, from_address, to_addresses, body)
+    VALUES ('delete', old.id, old.subject, old.from_name, old.from_address, old.to_addresses,
+            old.body);
+END;
+CREATE TRIGGER emails_after_update
+AFTER UPDATE OF subject, from_name, from_address, to_addresses, body ON emails BEGIN
+    INSERT INTO emails_search
+        (emails_search, rowid, subject, from_name, from_address, to_addresses, body)
+    VALUES ('delete', old.id, old.subject, old.from_name, old.from_address, old.to_addresses,
+            old.body);
+    INSERT INTO emails_search (rowid, subject, from_name, from_address, to_addresses, body)
+    VALUES (new.id, new.subject, new.from_name, new.from_address, new.to_addresses, new.body);
+END;
+
+-- Attachments are only described here. Their content is downloaded when one is opened, to
+-- `path` (in the Attachments folder next to the database).
+CREATE TABLE attachments (
+    id        INTEGER PRIMARY KEY,
+    email_id  INTEGER NOT NULL REFERENCES emails (id) ON DELETE CASCADE,
+    name      TEXT NOT NULL,
+    mime_type TEXT NOT NULL,
+    size      INTEGER NOT NULL,
+    blob_id   TEXT,
+    path      TEXT
+);
+CREATE INDEX attachments_by_email ON attachments (email_id);
+
+-- Stands in for the server's blob store until Phase 3: the sample attachments' content.
+CREATE TABLE mock_blobs (
+    blob_id TEXT PRIMARY KEY,
+    data    BLOB NOT NULL
+);
+
+-- The language a message starts in, for its first recipient (languages.rs).
+CREATE TABLE language_rules (
+    pattern  TEXT PRIMARY KEY COLLATE NOCASE,
+    language TEXT NOT NULL
+);
+INSERT INTO language_rules (pattern, language) VALUES ('.sk', 'sk_SK');
+
+CREATE TABLE signatures (
+    language TEXT PRIMARY KEY,
+    body     TEXT NOT NULL
+);
+
+-- Changes made here that the server doesn't have yet, oldest first. Phase 3 sends them.
+CREATE TABLE pending_changes (
+    id         INTEGER PRIMARY KEY,
+    email_id   INTEGER NOT NULL,
+    change     TEXT NOT NULL,               -- mailbox=archive, seen=1, send
+    created_at TEXT NOT NULL
+);
+
+CREATE TABLE settings (
+    key   TEXT PRIMARY KEY,
+    value TEXT NOT NULL
+);
+
+CREATE TABLE learned_words (
+    language TEXT NOT NULL,
+    word     TEXT NOT NULL,
+    PRIMARY KEY (language, word)
+);
+CREATE TABLE ignored_words (word TEXT PRIMARY KEY);
+"#;
+
+/// The changes since `SCHEMA`, in order: the first takes version 1 to 2, and so on. Add a new
+/// one at the end; never change one that has shipped.
+pub(super) const MIGRATIONS: &[&str] = &[
+    // 2: Trash, for deleted messages and drafts, and where each was, to put it back.
+    "INSERT INTO mailboxes (role, name) VALUES ('trash', 'Trash');
+     ALTER TABLE emails ADD COLUMN trashed_from TEXT;",
+    // 3: Threads. A reply joins the thread of the message it answers (`join_thread`); the
+    // messages answered so far get one, the first of each its own (`local:<id>`), in order, so
+    // a reply to a reply finds its thread already set.
+    "CREATE INDEX emails_by_thread ON emails (thread_id);
+     UPDATE emails SET thread_id = 'local:' || id
+     WHERE thread_id IS NULL AND in_reply_to IS NULL
+       AND id IN (SELECT in_reply_to FROM emails);
+     UPDATE emails SET thread_id = (SELECT o.thread_id FROM emails o WHERE o.id = emails.in_reply_to)
+     WHERE thread_id IS NULL AND in_reply_to IS NOT NULL;
+     UPDATE emails SET thread_id = 'local:' || in_reply_to
+     WHERE thread_id IS NULL AND in_reply_to IN (SELECT id FROM emails);",
+    // 4: Blocked senders: their mail goes to Blocked (in the ⋮ menu), not the inbox or News.
+    "INSERT INTO mailboxes (role, name) VALUES ('blocked', 'Blocked');
+     ALTER TABLE senders ADD COLUMN blocked INTEGER NOT NULL DEFAULT 0;",
+    // 5: A message's parts. `html`: its HTML part as it came, for the original's window. `rich`:
+    // what its sheet shows, as `Rich::to_json` writes it (NULL: its body, as text). `preview`: the
+    // line a list shows (NULL: cut from the body when it's listed). `body` is the plain text of
+    // what's shown: search and quoting read it. An attachment's `content_id`: an inline image's,
+    // which the HTML refers to as `cid:`.
+    "ALTER TABLE emails ADD COLUMN html TEXT;
+     ALTER TABLE emails ADD COLUMN rich TEXT;
+     ALTER TABLE emails ADD COLUMN preview TEXT;
+     ALTER TABLE attachments ADD COLUMN content_id TEXT;",
+    // 6: Get back to: mail to deal with later, out of the inbox (`E`; `I` puts it back).
+    "INSERT INTO mailboxes (role, name) VALUES ('later', 'Get back to');",
+    // 7: When a message went to the Trash, which deletes it for good `TRASH_DAYS` after. What's
+    // there already has them from now.
+    "ALTER TABLE emails ADD COLUMN trashed_at TEXT;
+     UPDATE emails SET trashed_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now') WHERE mailbox = 'trash';",
+    // 8: For the sync, `emails` again. A message's id is never given to another once it's gone
+    // (AUTOINCREMENT): a change for the server, an undo and a thread name it. Its mailbox, and
+    // where it was before the Trash, are ones `mailboxes` has; what it answers is a message here
+    // (gone, it answers none). `message_id` and `references_header`: its Message-ID and
+    // References headers (JMAP's `messageId`, `references`), which a reply to it goes on from.
+    // The changes for the server, by message.
+    "CREATE TABLE emails_new (
+         id                INTEGER PRIMARY KEY AUTOINCREMENT,
+         jmap_id           TEXT UNIQUE,
+         thread_id         TEXT,
+         mailbox           TEXT NOT NULL REFERENCES mailboxes (role),
+         seen              INTEGER NOT NULL DEFAULT 0,
+         from_name         TEXT NOT NULL DEFAULT '',
+         from_address      TEXT NOT NULL DEFAULT '',
+         reply_to          TEXT NOT NULL DEFAULT '',
+         to_addresses      TEXT NOT NULL DEFAULT '',
+         cc_addresses      TEXT NOT NULL DEFAULT '',
+         subject           TEXT NOT NULL DEFAULT '',
+         body              TEXT NOT NULL DEFAULT '',
+         remote_images     INTEGER NOT NULL DEFAULT 0,
+         language          TEXT,
+         received_at       TEXT NOT NULL,
+         in_reply_to       INTEGER REFERENCES emails (id) ON DELETE SET NULL,
+         trashed_from      TEXT REFERENCES mailboxes (role),
+         html              TEXT,
+         rich              TEXT,
+         preview           TEXT,
+         trashed_at        TEXT,
+         message_id        TEXT,
+         references_header TEXT NOT NULL DEFAULT ''
+     );
+     INSERT INTO emails_new
+         (id, jmap_id, thread_id, mailbox, seen, from_name, from_address, reply_to, to_addresses,
+          cc_addresses, subject, body, remote_images, language, received_at, in_reply_to,
+          trashed_from, html, rich, preview, trashed_at)
+     SELECT id, jmap_id, thread_id, mailbox, seen, from_name, from_address, reply_to,
+            to_addresses, cc_addresses, subject, body, remote_images, language, received_at,
+            CASE WHEN in_reply_to IN (SELECT id FROM emails) THEN in_reply_to END,
+            trashed_from, html, rich, preview, trashed_at
+     FROM emails;
+     DROP TABLE emails;
+     ALTER TABLE emails_new RENAME TO emails;
+     DELETE FROM sqlite_sequence WHERE name = 'emails';
+     INSERT INTO sqlite_sequence (name, seq) VALUES ('emails', max(
+         (SELECT coalesce(max(id), 0) FROM emails),
+         (SELECT coalesce(max(email_id), 0) FROM pending_changes)));
+     CREATE INDEX emails_by_mailbox ON emails (mailbox, received_at DESC, id DESC);
+     CREATE INDEX emails_by_sender ON emails (from_address COLLATE NOCASE);
+     CREATE INDEX emails_by_thread ON emails (thread_id);
+     CREATE TRIGGER emails_after_insert AFTER INSERT ON emails BEGIN
+         INSERT INTO emails_search (rowid, subject, from_name, from_address, to_addresses, body)
+         VALUES (new.id, new.subject, new.from_name, new.from_address, new.to_addresses,
+                 new.body);
+     END;
+     CREATE TRIGGER emails_after_delete AFTER DELETE ON emails BEGIN
+         INSERT INTO emails_search
+             (emails_search, rowid, subject, from_name, from_address, to_addresses, body)
+         VALUES ('delete', old.id, old.subject, old.from_name, old.from_address,
+                 old.to_addresses, old.body);
+     END;
+     CREATE TRIGGER emails_after_update
+     AFTER UPDATE OF subject, from_name, from_address, to_addresses, body ON emails BEGIN
+         INSERT INTO emails_search
+             (emails_search, rowid, subject, from_name, from_address, to_addresses, body)
+         VALUES ('delete', old.id, old.subject, old.from_name, old.from_address,
+                 old.to_addresses, old.body);
+         INSERT INTO emails_search (rowid, subject, from_name, from_address, to_addresses, body)
+         VALUES (new.id, new.subject, new.from_name, new.from_address, new.to_addresses,
+                 new.body);
+     END;
+     CREATE INDEX pending_changes_by_email ON pending_changes (email_id, id);",
+];
+
+/// Takes the database to version `to` with `sql`, in one transaction, which it commits only if
+/// every foreign key still finds its row.
+pub(super) fn migrate(connection: &Connection, sql: &str, to: i64) -> Result<()> {
+    connection.execute_batch("BEGIN")?;
+    let result = connection
+        .execute_batch(&format!("{sql} PRAGMA user_version = {to};"))
+        .map_err(anyhow::Error::from)
+        .and_then(|()| {
+            let broken: i64 = connection.query_row(
+                "SELECT count(*) FROM pragma_foreign_key_check",
+                [],
+                |row| row.get(0),
+            )?;
+            if broken > 0 {
+                bail!("{broken} rows refer to rows that aren't there");
+            }
+            Ok(())
+        });
+    match result {
+        Ok(()) => Ok(connection.execute_batch("COMMIT")?),
+        Err(error) => {
+            connection.execute_batch("ROLLBACK").ok();
+            Err(error)
+        }
+    }
+}

@@ -302,7 +302,14 @@ and `q` have none (`⌘E` is monospaced while writing, `⌘Q` quits), nor has `w
 | File | |
 |---|---|
 | `main.rs` | arguments, globals, key bindings, menus, the main window |
-| `store.rs` | the SQLite database: schema, mail (its text, its HTML as it came, what its sheet shows, its preview), senders, drafts, search, settings, pending changes |
+| `store.rs` | the SQLite database: opening it, mail coming in (its text, its HTML as it came, what its sheet shows, its preview), threads, senders, drafts and sending, search |
+| `store/schema.rs` | the tables (`SCHEMA`) and every change to them since (`MIGRATIONS`) |
+| `store/model.rs` | what the rest of the app reads and writes: a message (whole, or as a list row), attachments, senders, drafts |
+| `store/mailbox.rs` | the mailboxes, as the database names them |
+| `store/changes.rs` | moving a message and marking it read, the Trash emptied, and the changes the server's told of (`Change`, `pending_changes`) |
+| `store/settings.rs` | who mail is sent as, signatures, language rules, the spellchecker's words, settings |
+| `store/rows.rs` | the columns each query reads, and the structs made from them |
+| `navigation.rs` | where each mailbox is in the window: the tabs, the inbox's drawers, their digits |
 | `sample.rs` | sample mail for a new database (Phase 2) |
 | `mail_file.rs` | mail from a JSON file for a new database instead (`--mail`) |
 | `mail.rs` | what the shortcuts do to mail (`apply`, in one transaction), and undoing it (`revert`); the events every window listens to |
