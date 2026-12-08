@@ -15,7 +15,10 @@ Newest first within each section. See TASK.md for the brief.
       might be cut, as Gmail cuts it ("…").
 - [ ] The e2e check "the page didn't move" after a reply is sent failed once by 14 px, and
       passed in the runs after it: watch for it. (It failed by 7 px every time once a reply's
-      quote was hidden while it's written, until the room below it: `reply_room`.)
+      quote was hidden while it's written, until the room below it: `reply_room`.) The message
+      sent is drawn where the reply was for a few frames, then 5–6 px higher at once, in every
+      run (2026-12-07 and 12-08, before and after the thread's places): something else moves it,
+      not the lift (its own sheet only grows about its middle, ~2 px).
 
 ### Phase 4: Contacts
 
@@ -84,6 +87,64 @@ Newest first within each section. See TASK.md for the brief.
       Slovak reply marks its words as misspelled).
 
 ## Done
+
+### 2026-12-08: Quotes: every way the operator's mail says who wrote one
+
+The operator: lines such as "Dňa 14. 10. 2026 o 16:07 … napísal(a):", "On October 14, 2026, "…"
+<…> wrote:" and "Dňa st 14. 10. 2026 o 15:02 … <…> napísala(a):" should start the quote hidden.
+A survey of `references/mail` (553 messages, run through a scratch copy of `rich`, `end_quote` on
+each; plus the mbox) found 14 forms of the line (HEY, Thunderbird, Gmail on the web and its apps,
+in English, Slovak and Czech, Roundcube, Help Scout, Apple Mail), all recognised already: what
+failed was around them.
+
+- A forward anywhere in the quote made it a forward (`end_quote` looked for the marker down to
+  the quote's end): a reply quoting a reply to a forward was never hidden, the operator's three
+  examples among 6. Now only in the block of lines above the quote that says what it is (Gmail's
+  forward header, up to `FORWARD_HEADER` lines) and the quote's first three. That fixes a forward
+  that was hidden too: Gmail's header ends in an empty `To:`, taken for who wrote it.
+- A text part wraps a long line (`wraps_into`): Gmail after `<` (as before), others after the
+  address (`napísal(a):` alone under it), before it (`<…> wrote:`) or the verb alone; the first
+  half starts like such a line (`On`, `Dňa`, a date: `opens_attribution`) and the second ends in
+  its verb (`says_who_wrote`), so a line of the reply over "She wrote:" stays. 16 of the text
+  parts had one; the list's preview leaves both halves out too.
+- A tracker's mark (Mailtrack's `ᐧ`) counts as a blank line, and parts of a quote with only blank
+  lines between them are one: Gmail's tracker split two of HEY's quotes. HEY's `<photo.jpg>`, the
+  names of the quoted message's attachments after it, go with the quote. A line saying who wrote a
+  message with nothing quoted under it, last, is hidden as its quote would be (while reading
+  only).
+- An original under its headers where no element marks it (Outlook on the desktop, centrum.sk's
+  `> Od:` written as text under a line of underscores) is a quote in HTML too, as it was in a text
+  part (`from_text::outlook_original`, shared; in HTML only with an address in its `From:`, so a
+  ticket's "From: Bratislava, To: Wien, Date: …" isn't one). 6 messages.
+- Left as it is: centrum.sk's HTML in one of HEY's quotes puts only its first paragraph in the
+  blockquote, so the rest looks like an answer between quotes; and in a text part, Roundcube's
+  link footnotes ("Links:", "[1] …") after a quote (its HTML is read).
+- What the app reads (the HTML of 503 of them, the text of 49): 18 messages hide more (or, the
+  forward, nothing), and no other changed; in the text parts, 27, each a wrap or one of the above.
+
+### 2026-12-08: A thread's messages keep their places when the current one changes
+
+The operator: hovering over the messages of a thread shifted the page a little; as in a list, the
+sheets should stay where they are as one grows.
+
+- As in a list, each message's place in the column is as tall as its sheet lying with the others
+  (`SMALLER`), whichever is the current one; lifted, the sheet grows about its middle over the
+  gaps around it (negative margins, `Sizing::reach`), and nothing else moves. Before, the sheets
+  grew in the layout from their tops, the column scrolled to keep the current one still, and the
+  others moved.
+- A sheet's height comes from how it was drawn last (`Message::full_height`), so a thread's
+  first frame is laid out hidden (`settling`, which only a message opened further down had), the
+  sheets measured, and shown in the next one, as they'll stay.
+- A very tall sheet is smaller by less than `SMALLER`: lifted, no sheet reaches more than `REACH`
+  (half the gap) past its place, so it never touches the next one, and the edges of a long
+  message's sheet move at most 8 px as it's lifted, rather than 1% of its height.
+- `keep_in_place` scrolls by how much the places above change (`size_sheets`): now only when a
+  sheet is first measured, or a reply opens under a message on its own (or closes unsent). A
+  message on its own with a reply under it is sized as in a thread already: sent, the reply made
+  it a thread of two, the first message's place shrank, and with the page at its top the column
+  couldn't scroll to make up for it (the message sent jumped up 7–8 px, a failed e2e run).
+- e2e: the mouse over the proposal makes it the current one, the reply under it shrinks, and the
+  contract under them is where it was, to the pixel.
 
 ### 2026-12-07: Atkinson Hyperlegible Next, a message's text at 20, the interface at 105%
 
