@@ -5,6 +5,22 @@ Newest first within each section. See TASK.md for the brief.
 
 ## Pending
 
+### The drawers (branch `inbox-drawers`)
+
+- [ ] Sort through and Get back to green when they're empty, each with a tinge of its own color:
+      the operator picks one of the four ways in `references/drawers-empty.html` (and the tinge
+      and the green, its values under the window), then `theme.rs` (an empty drawer's colors
+      beside `DrawerColors`', light and dark), the heading's line over an empty drawer's list
+      green too. The archive stays gray.
+- [ ] The drawers everywhere there's mail, so a message goes into one from anywhere: on a
+      message's page (from any list), on Sent, News and Spam, on search results
+      (`Root::shows_drawers`); room under every list and under a thread's last message
+      (`ui::DRAWERS_HEIGHT`); flights always landing in them. How they sit off the inbox's
+      lists is the mockup's second pick (where you are, level, low). To settle: Drafts and the
+      Trash (I, E and A do nothing there now), a message's own window (it has no tabs: drawers
+      would give its flights somewhere to go), and a reply being written at the bottom of a
+      thread (the keys don't reach the mail then: the drawers might sink out of the way).
+
 ### Phase 3 follow-ups
 
 - [ ] e2e, "Return opens it" (Jana's, after ⌘Z flies the invoice back to its row): failed in 2 of
@@ -103,6 +119,23 @@ Newest first within each section. See TASK.md for the brief.
       Slovak reply marks its words as misspelled).
 
 ## Done
+
+### 2026-12-08: The drawers, empty and everywhere, a mockup; inbox zero; a soft tip
+
+- `references/drawers-empty.html`: Sort through and Get back to green when they're empty, each
+  green with a tinge of its own color, four ways: a drop of its color mixed in (OKLab), its weight
+  (as light as its color, the same kind of text on it, the hue leaning toward it), a rim of its
+  color along its top edge, a blush of it toward its key. Sliders for the tinge and the green's
+  hue, the OKLCH values (light and dark) under the window; "All" compares them, with the other
+  drawer empty and not. And the drawers on every page with mail (a message's, Sent, News, Spam),
+  three ways for them to sit there: where you are (the drawer a message is in pulled out on its
+  page, the rest pushed in), level, low. It starts with both drawers empty.
+- Inbox zero is just that: Sort through empty says "Inbox zero, Nothing to sort through.", and
+  the latest news (five of them, under a heading) no longer shows under it.
+- The line under a drawer's name ends in a soft, round tip on the right, 1.8 px thick (it thinned
+  out to a needle's point), its left end still a point; as it draws in, its end is round, a pen's
+  tip (`underline::outline`: a middle line and a thickness along it, half a circle at its end).
+  The mockup draws the same outline, in SVG.
 
 ### 2026-12-08: The inbox in drawers (branch `inbox-drawers`)
 
