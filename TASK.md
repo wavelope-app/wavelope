@@ -183,12 +183,6 @@ Create `AGENTS.md` based on these instructions.
 
 It would be nice to be able to do `4a` to archive the item under the cursor and the next 3 under it in the list. But that would clash with top navigation, so I have to figure different binds for that.
 
-### Simpler UI
-
-I should experiment with getting rid of the blue frame and just have a simpler visual for the whole thing. Maybe just that mail ribbon visual as a divider between the top menu and the content (but maybe even that is too much).
-
-The same goes for the enlargement effect. It introduces complexity and all kinds of small visual artifacts, and unnecessary movement to the UI which should be calm. I should figure out a simpler way to mark the currently selected mail.
-
 ### Forwarded messages style
 
 Forwarded messages blocks should render as their own sheet of paper attached to the main message, connected with a line to the mail message and a label "Forwarded".
