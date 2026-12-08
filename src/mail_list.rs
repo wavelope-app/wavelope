@@ -532,7 +532,9 @@ impl MailList {
         let email = &self.emails[index];
         let id = email.id;
         // Read, its corner unfolds; unread again, it folds back down.
-        let folding = fold::folding(id, !email.seen && !email.is_outgoing(), window, cx);
+        // What you sent or are writing has nothing to read.
+        let unread = !email.seen && !email.is_outgoing();
+        let folding = fold::folding(id, unread, window, cx);
         let theme = theme(cx);
         let dotted = self.dotted(window) == Some(id);
         let outgoing = email.is_outgoing();
@@ -549,9 +551,14 @@ impl MailList {
         // In Blocked, everyone's blocked: none of them is new.
         let new_sender = !email.sender_approved && !outgoing && email.mailbox != Mailbox::Blocked;
         let searching = matches!(self.mode, ListMode::Search(_));
-        // Read or not, every sheet's text is alike, bold and in full color: easier to read. What's
-        // unread has its corner folded down. What you sent or are writing has nothing to read.
+        // Read or not, every sheet's text is in full color: easier to read. What's unread has its
+        // corner folded down and its subject semibold; what's read, its subject regular.
         let (subject_color, preview_color) = (theme.text, theme.secondary_text);
+        let subject_weight = if unread {
+            gpui::FontWeight::SEMIBOLD
+        } else {
+            gpui::FontWeight::NORMAL
+        };
         // An envelope flying back to it: hidden until it lands.
         let landing = self.landing.get() == Some(id);
         let (width, height) = (self.column_width, SHEET_HEIGHT);
@@ -570,7 +577,7 @@ impl MailList {
                     .text_size(px(SUBJECT_SIZE))
                     .line_height(px(SUBJECT_LINE_HEIGHT))
                     .text_color(subject_color)
-                    .font_weight(gpui::FontWeight::SEMIBOLD)
+                    .font_weight(subject_weight)
                     .child(subject),
             )
             // Right after the subject: in a thread, how many messages it has; its attachments.
