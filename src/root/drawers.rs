@@ -8,9 +8,10 @@
 //! On the inbox's list, the drawer whose list it is is pulled out, taller and in its full color,
 //! a shadow under it on the page; the others are pushed in, a shade darker, a shadow inside along
 //! their top. Anywhere else, none is open: they're level, in their full color, as low as one
-//! pushed in, a little shadow under each ("Level"). On each, its name, how many
-//! messages it holds, read or not (a check when it's empty), and on its right the key that moves
-//! the selected message into it, with an arrow pointing down into it in its keycap. A click opens
+//! pushed in, a little shadow under each ("Level"). On each, its name, how many messages it holds,
+//! read or not (a check when it's empty; not on the archive's, which only fills up:
+//! `Mailbox::counted`), and on its right the key that moves the selected message into it, with an
+//! arrow pointing down into it in its keycap. A click opens
 //! it (Tab and ⇧Tab go from one to the next too). Empty, Sort through and Get back to are in the
 //! page's own color, a hairline round them, and only their check is green
 //! (`references/drawers-empty.html`, Empty): the archive stays gray.
@@ -188,15 +189,19 @@ impl Root {
                 under(3., 6., -3.),
             ],
         };
-        let how_many = if count == 0 {
-            icon("icons/check-bold.svg", 17., colors.check).into_any_element()
+        let how_many = if !mailbox.counted() {
+            None
+        } else if count == 0 {
+            Some(icon("icons/check-bold.svg", 17., colors.check).into_any_element())
         } else {
-            div()
-                .flex_none()
-                .font_weight(gpui::FontWeight::SEMIBOLD)
-                .text_color(text.opacity(0.75))
-                .child(format::count(count))
-                .into_any_element()
+            Some(
+                div()
+                    .flex_none()
+                    .font_weight(gpui::FontWeight::SEMIBOLD)
+                    .text_color(text.opacity(0.75))
+                    .child(format::count(count))
+                    .into_any_element(),
+            )
         };
         // Its key, an arrow pointing down into it in the keycap: it moves a message here.
         let keycap = div()
@@ -265,7 +270,7 @@ impl Root {
                 .size_full(),
             )
             .child(div().min_w_0().truncate().child(mailbox.drawer_name()))
-            .child(how_many)
+            .children(how_many)
             .child(div().flex_1())
             .child(keycap)
             .into_any_element()

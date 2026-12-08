@@ -22,9 +22,9 @@ What it's for:
   puts one back to sort through. They're wherever there's mail, so a message goes into one from
   anywhere: the inbox's lists, Sent, News, Spam, Blocked, search results and a message's page (not
   the Drafts or the Trash, nor while a reply's being written). On the inbox's lists, the open one is
-  pulled out, in its full color, the others pushed in; anywhere else, they're level. On each, how
-  many messages it holds and the key that moves one into it, an arrow pointing into it in its
-  keycap. Empty, Sort through and Get back to lose their color: in the page's own, a hairline round
+  pulled out, in its full color, the others pushed in; anywhere else, they're level. On Sort
+  through and Get back to, how many messages each holds (not on the archive, which only fills up);
+  on each, the key that moves one into it, an arrow pointing into it in its keycap. Empty, Sort through and Get back to lose their color: in the page's own, a hairline round
   them, only their check is green. A click opens one. They stand in a mist of the page's color, the
   mail fading into it as it scrolls under them. The open drawer's name heads its list, centered,
   underlined in its color by a stroke thinning out to a point at its left end and to a soft, round

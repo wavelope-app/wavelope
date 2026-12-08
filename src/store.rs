@@ -301,6 +301,12 @@ impl Mailbox {
         drawers[(index + step) % drawers.len()]
     }
 
+    /// Its drawer says how many messages it holds (a check when it's empty): Sort through and
+    /// Get back to, which are emptied. Not the archive, which only fills up.
+    pub fn counted(self) -> bool {
+        matches!(self, Mailbox::Inbox | Mailbox::Later)
+    }
+
     /// The name on its drawer, and over its list: the inbox's is Sort through.
     pub fn drawer_name(self) -> &'static str {
         match self {
@@ -2069,6 +2075,15 @@ mod tests {
             assert_eq!(mailbox.step_drawer(true), Inbox);
             assert_eq!(mailbox.step_drawer(false), Inbox);
         }
+    }
+
+    #[test]
+    fn the_archive_drawer_has_no_count() {
+        let counted: Vec<_> = Mailbox::DRAWERS
+            .into_iter()
+            .filter(|mailbox| mailbox.counted())
+            .collect();
+        assert_eq!(counted, [Mailbox::Inbox, Mailbox::Later]);
     }
 
     #[test]

@@ -151,8 +151,8 @@ pub struct Root {
     page: Page,
     search: Entity<TextField>,
     searching: bool,
-    /// The counts on the tabs and the drawers: what's in each drawer (the Inbox tab has Sort
-    /// through's), and the drafts.
+    /// The counts on the tabs and the drawers: what's in Sort through and Get back to (the Inbox
+    /// tab has Sort through's), and the drafts.
     counts: HashMap<Mailbox, usize>,
     open_menu: Option<ToolbarMenu>,
     /// The menu last closed by a click outside it, and where (see `close_menu_from_outside`).
@@ -280,10 +280,12 @@ impl Root {
     fn refresh_counts(&mut self, cx: &mut Context<Self>) {
         let store = cx.global::<Store>();
         let count = |result: anyhow::Result<usize>| result.unwrap_or(0);
-        // The drawers count all they hold, read or not, and the Inbox tab what's to sort through
-        // (the news and spam can wait); Drafts' count shows in the ⋮ menu.
+        // Sort through and Get back to count all they hold, read or not (not the archive), and
+        // the Inbox tab what's to sort through (the news and spam can wait); Drafts' count shows
+        // in the ⋮ menu.
         self.counts = Mailbox::DRAWERS
             .into_iter()
+            .filter(|mailbox| mailbox.counted())
             .chain([Mailbox::Drafts])
             .map(|mailbox| (mailbox, count(store.count(mailbox))))
             .collect();
