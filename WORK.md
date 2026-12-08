@@ -96,6 +96,18 @@ Newest first within each section. See TASK.md for the brief.
 
 ## Done
 
+### 2026-12-08: The inbox's sections, headed, a mockup
+
+- The operator picked Mist (`references/inbox-drawers.html`, 3: the drawers at the bottom of
+  the page, the glass thickening from nothing so the list dissolves into it).
+  `references/inbox-mist.html` adds each section's name as a heading at the top of its list,
+  underlined as "Your data comes along" is on the OK10 marketing page (`friendly.html`: the top
+  edge of a flattened ellipse, a stroke thinning out at its ends, tilted a degree) in the
+  section's color; opening a drawer draws the line in (not with Reduce Motion).
+- Four ways to set it: where "New" is now (left, in line with the sheets' text, a size bigger
+  than the archive's dates, Power through beside it), centered over the column, the name in
+  the section's color too (as that page's green), bigger and tighter (as that page's headline).
+
 ### 2026-12-08: The inbox's drawers, a mockup
 
 - The operator picked the drawers (variation 4 of `references/inbox-sections.html`).
