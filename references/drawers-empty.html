@@ -9,12 +9,13 @@
   references/inbox-mist.html):
 
   1. Sort through and Get back to turn green when they're empty, each green with a slight
-     tinge of its own color (yellow, red). Four ways to tinge it: a drop of its color mixed in
-     (OKLab), its weight (as light as its color, the same kind of text on it, the hue leaning
-     toward it), a rim of its color along its top edge, a blush of it toward its key. The
-     sliders set how much tinge and which green; the values are under the window, to go into
-     theme.rs. The archive stays gray. The heading's line over an empty drawer's list is its
-     green too.
+     tinge of its own color (yellow, red). Five ways: a drop of its color mixed in (OKLab), its
+     weight (as light as its color, the same kind of text on it, the hue leaning toward it), a
+     rim of its color along its top edge, a blush of it toward its key; or empty, in the page's
+     own color, only its check green (tinged as the first). The sliders set how much tinge and
+     which green; the values are under the window, to go into theme.rs. The archive stays gray.
+     The line under a drawer's name over its list keeps the drawer's own color, empty or not:
+     it never goes green.
 
   2. The drawers everywhere there's mail, not only on the inbox's lists: on a message's page
      (from any list), on Sent, News and Spam, so a message can go into a drawer from anywhere.
@@ -276,8 +277,10 @@
   .dr .mv { margin-left: auto; display: inline-flex; }
   .dr kbd.kb { background: color-mix(in oklab, var(--on) 10%, transparent); border-color: color-mix(in oklab, var(--on) 40%, transparent); color: var(--on); }
   .cnt { flex: none; font-variant-numeric: tabular-nums; font-weight: 600; opacity: 0.75; }
-  .cnt.done { opacity: 0.9; }
+  .cnt.done { opacity: 0.9; color: var(--check, var(--on)); }
   .cnt.done svg { display: block; width: 17px; height: 17px; }
+  /* An edge, for a drawer in the page's own color (the fifth green) */
+  .dr { outline: 1px solid var(--edge, transparent); outline-offset: -1px; }
   /* Low: off the inbox's lists, lower and slimmer, the mist shorter */
   .low .mist { height: 84px; }
   .low .float { bottom: 8px; }
@@ -344,7 +347,8 @@ const mix = (x, y, t) => { const a = toLab(x), b = toLab(y); return toLch(a.map(
 const lean = (h, to, t) => (h + t * ((((to - h) % 360) + 540) % 360 - 180) + 360) % 360;
 const css = ([L, C, h]) => `oklch(${L.toFixed(3)} ${C.toFixed(3)} ${h.toFixed(1)})`;
 
-// The drawers' own colors, theme.rs's: the front, what's written on it, the heading's line.
+// The drawers' own colors, theme.rs's: the front, what's written on it, the heading's line (its
+// own color always, empty or not).
 const OWN = {
   light: {
     sort: { c: [0.880, 0.155, 93], on: [0.360, 0.080, 75], stroke: [0.840, 0.165, 88] },
@@ -358,8 +362,10 @@ const OWN = {
   },
 };
 // The green, before its tinge: lightness and chroma (the hue is the slider's). In the dark,
-// toned down as the other drawers are.
+// toned down as the other drawers are. CHECK_GREEN: the check's on an empty drawer in the page's
+// color (the fifth), dark enough on the light page, light enough on the dark one.
 const GREEN = { light: [0.760, 0.165], dark: [0.640, 0.130] };
+const CHECK_GREEN = { light: [0.600, 0.170], dark: [0.760, 0.150] };
 
 const GREENS = [
   { n: 1, name: 'A drop of its color', short: 'one green, mixed with a little of the drawer’s color',
@@ -370,6 +376,8 @@ const GREENS = [
     note: 'One green for both, the drawer’s own color along its top edge, where the light catches it. Tinge: how thick the rim is.' },
   { n: 4, name: 'A blush', short: 'one green, turning to its color around its key',
     note: 'One green for both, turning toward the drawer’s color at its right end, around its key. Tinge: how far it turns.' },
+  { n: 5, name: 'Empty', short: 'the page’s color, only the check green',
+    note: 'Nothing in it, nothing on it: the drawer in the page’s own color, a hairline round it, its name and key in the page’s quiet heading color, and only the check green. Tinge: how much of the drawer’s color is in the check’s green.' },
 ];
 const OFF = [
   { n: 1, name: 'Where you are', short: 'a message’s drawer pulled out on its page, the rest pushed in',
@@ -383,8 +391,14 @@ const OFF = [
 // A drawer's look: its own colors, or its green when it's empty (not the archive's).
 function look(theme, id, empty, g = state.g) {
   const own = OWN[theme][id];
-  if (!empty || id === 'archive') return { bg: css(own.c), on: css(own.on), stroke: css(own.stroke), front: own.c, textL: own.on };
+  if (!empty || id === 'archive') return { bg: css(own.c), on: css(own.on), front: own.c };
   const t = state.tinge / 100;
+  if (g === 5) {
+    // In the page's color, its name and key in the headings', only the check green.
+    const check = mix([...CHECK_GREEN[theme], state.hue], own.c, t);
+    const page = THEMES[theme];
+    return { bg: page.background, on: page.heading, front: check, check: css(check), edge: page.border, empty: true };
+  }
   const G = [...GREEN[theme], state.hue];
   let front = G;
   if (g === 1) front = mix(G, own.c, t);
@@ -399,7 +413,7 @@ function look(theme, id, empty, g = state.g) {
   }
   // Dark text on a light green, as on the yellow; light on a deep one, as on the red.
   const text = front[0] >= 0.68 ? [0.300, 0.075, front[2]] : [0.985, 0.015, front[2]];
-  return { bg, on: css(text), stroke: css(front), front, text, rim, blush, empty: true };
+  return { bg, on: css(text), front, text, rim, blush, empty: true };
 }
 
 // MARK: The app's colours (theme.rs), light and "Warm graphite"
@@ -654,8 +668,9 @@ function countHtml(n) {
 }
 // One drawer: st is '' (pushed in), 'on' (pulled out) or 'level'.
 function drawerHtml(d, st, lk, n) {
-  const rim = lk.rim ? `;--rim-c:${lk.rim.c};--rim-w:${lk.rim.w}px` : '';
-  return `<div class="dr ${st}" data-sec="${d.id}" data-bg="${lk.bg}" style="--bg:${lk.bg};--on:${lk.on};--stroke:${lk.stroke}${rim}" ` +
+  const rim = (lk.rim ? `;--rim-c:${lk.rim.c};--rim-w:${lk.rim.w}px` : '') +
+    (lk.check ? `;--check:${lk.check};--edge:${lk.edge}` : '');
+  return `<div class="dr ${st}" data-sec="${d.id}" data-bg="${lk.bg}" style="--bg:${lk.bg};--on:${lk.on}${rim}" ` +
     `title="A click opens ${d.name}. ${d.key} moves the selected message into it.">` +
     `<span class="name">${d.name}</span>${countHtml(n)}<span class="mv"><kbd class="kb">${ARROW}${d.key}</kbd></span></div>`;
 }
@@ -700,8 +715,8 @@ function listPage() {
   let head = '';
   if (isDrawer(id)) {
     const d = DRAWERS.find(x => x.id === id);
-    const lk = look(state.theme, id, isEmpty(id));
-    head = `<div class="sh" style="--stroke:${lk.stroke}" data-stroke="${lk.stroke}"><h2><span class="u">${d.name}</span></h2></div>`;
+    // Its line keeps the drawer's own color, empty or not: never green.
+    head = `<div class="sh" style="--stroke:${css(OWN[state.theme][id].stroke)}"><h2><span class="u">${d.name}</span></h2></div>`;
   }
   if (!l.length) return head + `<div class="empty"><b>${EMPTY[id][0]}</b><span>${EMPTY[id][1]}</span></div>`;
   const sel = selectedId();
@@ -793,7 +808,6 @@ function keepScroll() {
 // theme, the green or the sliders changed).
 let lastLooks = {};
 let lastKey = '';
-let lastStroke = {};
 function render() {
   if (!allView()) keepScroll();
   document.body.classList.toggle('dark-ui', state.theme === 'dark');
@@ -827,14 +841,6 @@ function fadeLooks() {
       dr.animate([{ background: from }, { background: to }], { duration: 600, easing: 'ease-in-out' });
     }
   });
-  // The heading's line changes with its drawer.
-  const sh = document.querySelector('#win .sh');
-  const path = sh?.querySelector('path');
-  const was = lastStroke[nav.list];
-  if (path && key === lastKey && was && was !== sh.dataset.stroke && !reduceMotion.matches) {
-    path.animate([{ fill: was }, { fill: sh.dataset.stroke }], { duration: 600, easing: 'ease-in-out' });
-  }
-  if (sh) lastStroke[nav.list] = sh.dataset.stroke;
   lastLooks = looks;
   lastKey = key;
 }
@@ -842,7 +848,7 @@ function fadeLooks() {
 function renderChrome() {
   const g = GREENS[state.g - 1], o = OFF[state.o - 1];
   document.getElementById('title').innerHTML = allView()
-    ? '<h2>All four greens</h2><span class="by">Light and dark, pulled out and pushed in, beside the other drawers’ colors. The sliders set the tinge and the green here too; a title opens that green in the window.</span>'
+    ? '<h2>All five greens</h2><span class="by">Light and dark, pulled out and pushed in, beside the other drawers’ colors. The sliders set the tinge and the green here too; a title opens that green in the window.</span>'
     : `<h2>${g.n}. ${g.name} · ${o.name}</h2><span class="by">${g.note}</span>`;
   document.querySelectorAll('#view button').forEach(b => b.classList.toggle('on', b.dataset.v === state.view));
   document.querySelectorAll('#theme button').forEach(b => b.classList.toggle('on', b.dataset.v === state.theme));
@@ -857,7 +863,8 @@ function renderChrome() {
 }
 
 function renderNav() {
-  const chips = n => ['sort', 'back'].map(id => `<i style="background:${look(state.theme, id, true, n).bg}"></i>`).join('');
+  const chip = lk => lk.check ? lk.check : lk.bg;
+  const chips = n => ['sort', 'back'].map(id => `<i style="background:${chip(look(state.theme, id, true, n))}"></i>`).join('');
   const item = (v, kind, on) => `<button class="item${on ? ' on' : ''}" data-${kind}="${v.n}"><div class="top"><span class="num">${v.n}</span>` +
     `<span class="name">${v.name}</span>${kind === 'g' ? `<span class="chips">${chips(v.n)}</span>` : ''}</div><p class="tagline">${v.note}</p></button>`;
   document.getElementById('nav').innerHTML =
@@ -872,6 +879,7 @@ function renderValues() {
   const line = theme => DRAWERS.slice(0, 2).map(d => {
     const lk = look(theme, d.id, true);
     const sw = c => `<span class="sw" style="background:${c}"></span>`;
+    if (lk.check) return `${d.name}: the page’s color, its check ${sw(lk.check)}<code>${lk.check}</code>, text <code>${lk.on}</code>`;
     let extra = '';
     if (lk.rim) extra = `, its rim ${lk.rim.w} px of ${lk.rim.c}`;
     if (lk.blush) extra = `, blushing to <code>${css(lk.blush)}</code>`;
