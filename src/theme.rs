@@ -110,8 +110,10 @@ pub struct Theme {
     /// A sender who isn't approved yet: the band over their mail.
     pub new_sender: Hsla,
     pub new_sender_background: Hsla,
-    /// The question mark in a circle before a new sender's name in a list: purple.
+    /// A new sender's name in a list, and the question mark in a circle before it: purple; and
+    /// the mark's glow.
     pub new_sender_mark: Hsla,
+    pub new_sender_glow: Hsla,
     /// The circle a picture of who wrote a message is a placeholder on (`margin.rs`).
     pub picture: Hsla,
     /// An unread message's folded corner (`fold.rs`): its lining, light at the fold and deep at
@@ -185,6 +187,7 @@ impl Theme {
             new_sender: oklch(0.560, 0.130, 65.).into(),
             new_sender_background: oklch(0.950, 0.050, 85.).into(),
             new_sender_mark: oklch(0.540, 0.200, 305.).into(),
+            new_sender_glow: oklch(0.620, 0.230, 305.).hsla().alpha(0.55),
             picture: oklch(0.925, 0.010, 245.).into(),
             fold_lining_light: oklch(0.780, 0.100, 240.).into(),
             fold_lining: oklch(0.580, 0.160, 250.).into(),
@@ -240,6 +243,7 @@ impl Theme {
             new_sender: oklch(0.800, 0.125, 80.).into(),
             new_sender_background: oklch(0.310, 0.050, 75.).into(),
             new_sender_mark: oklch(0.740, 0.150, 305.).into(),
+            new_sender_glow: oklch(0.680, 0.200, 305.).hsla().alpha(0.60),
             picture: oklch(0.320, 0.007, 70.).into(),
             fold_lining_light: oklch(0.800, 0.090, 235.).into(),
             fold_lining: oklch(0.620, 0.130, 245.).into(),

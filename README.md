@@ -12,9 +12,9 @@ What it's for:
   their message, under its subject, with Approve and Block; `c` copies any sender's, and a Reply-To
   that differs from the sender is shown in red (in the band, or beside the sheet).
 - **No screener.** Mail from senders you haven't approved lands in the inbox anyway, among the
-  rest by its date, a purple question mark in a circle before the sender's name until they're
-  approved, and never loads remote images or other external content. `y` approves the sender;
-  `b` blocks them instead.
+  rest by its date, the sender's name in purple with a glowing question mark in a circle before
+  it until they're approved, and never loads remote images or other external content. `y`
+  approves the sender; `b` blocks them instead.
 - **Inbox zero by archiving.** The inbox has two sections, each newest first: "New", what's unread,
   and "Seen", where a message goes once it's read. Only archiving (or moving it elsewhere) takes it
   out of the inbox. What you need to get back to can stay.
