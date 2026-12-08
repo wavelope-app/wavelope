@@ -88,6 +88,13 @@ Newest first within each section. See TASK.md for the brief.
 
 ## Done
 
+### 2026-12-08: Who wrote a message, higher beside its sheet
+
+The operator: in a thread, the picture and the name should sit a little higher beside the sheet.
+`email_view::MARGIN_TOP` is 22 (was 30): the picture's top 12 px above the first line of text
+(the sheet's top padding is 34). A message being written keeps its own (`compose::MARGIN_TOP`,
+18, its first line's top: its sheet's padding is 18).
+
 ### 2026-12-08: Quotes: every way the operator's mail says who wrote one
 
 The operator: lines such as "Dňa 14. 10. 2026 o 16:07 … napísal(a):", "On October 14, 2026, "…"
