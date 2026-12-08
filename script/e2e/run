@@ -1423,6 +1423,24 @@ key $KEY_RETURN
 check "back to the system's appearance, the ⋮ menu's first row" \
   wait_for 3 log_since "appearance: system"
 
+step "The Trash keeps mail 30 days, then deletes it for good"
+log_mark
+key $KEY_7
+check "7 shows the Trash" wait_for 3 log_since "showed tab trash"
+check "its name over it" wait_for 3 log_has "title trash at "
+sleep 0.8
+shot 16c-trash
+# For the relaunch: a message in the Trash for 31 days (its time there set back by hand).
+log_mark
+key $KEY_1
+check "1 shows the inbox" wait_for 3 log_since "showed tab inbox"
+sleep 0.3
+aged=$(selected)
+key $KEY_BACKSPACE
+check "⌫ moves the selected one to the Trash" wait_for 3 log_since "moved email $aged to trash"
+sqlite3 -cmd ".timeout 3000" "$db" \
+  "update emails set trashed_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now', '-31 days') where id = $aged"
+
 step "Settings and shortcuts"
 key $KEY_COMMA cmd
 check "⌘, shows the settings" wait_for 3 log_has "showed settings"
@@ -1443,6 +1461,9 @@ log_mark
 launch
 check "no sample mail added twice" bash -c "! (tail -n +$log_start '$log' | grep -q 'added sample mail')"
 check "the inbox is as it was" wait_for 5 log_since "loaded $inbox_count emails in inbox"
+check "what's been in the Trash 30 days is deleted for good as it starts" \
+  wait_for 5 log_since "deleted 1 emails after 30 days in the trash"
+check "it's gone" equals "$(sql "select count(*) from emails where id = $aged")" 0
 check "the blocked sender's message is in Blocked" equals "$(mailbox_of "$partnership")" blocked
 check "Jana's message and the reply are still a thread" \
   equals "$(sql "select thread_id from emails where id = $reply")" "local:$dinner"

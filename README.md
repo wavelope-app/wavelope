@@ -108,7 +108,10 @@ What it's for:
   puts the sender back in the inbox, without asking. At inbox zero, Sort through says so and
   shows nothing else (not the news).
 - **Trash.** `⌫` moves a message to the Trash; there, `⌫` puts it back where it was.
-  A discarded draft goes there too. The Trash is a drawer; Drafts is the last tab.
+  A discarded draft goes there too. The Trash is a drawer; Drafts is the last tab. It keeps a
+  message 30 days, as it says under its name, then deletes it for good (as the app starts, and every
+  hour while it runs). Gone for good, the server's told to destroy it too, and ⌘Z has nothing of it
+  to put back.
 - **Blocking.** `e` (beside `q` on a new sender's message) blocks the sender for good: their
   mail in the inbox and News, and whatever they send later, goes to Blocked, a drawer (`8`),
   where none of it loads remote content. A blocked sender isn't approved or in the news
@@ -305,7 +308,7 @@ and `q` have none (`⌘E` is monospaced while writing, `⌘Q` quits), nor has `w
 | `root/more_menu.rs` | the ⋮ menu and its keys |
 | `root/drawers.rs` | the inbox's drawers along the bottom of every page with mail, in a mist: Sort through, Get back to, the archive; pulled out, pushed in or level; their counts and keys |
 | `tab_pill.rs` | the open tab's pill sliding over to the next one |
-| `mail_list.rs` | the list of messages: its name over it, and the dates over a mailbox's, paged |
+| `mail_list.rs` | the list of messages: its name over it (the Trash's with how long it keeps mail), and the dates over a mailbox's, paged |
 | `underline.rs` | the line under the open drawer's name, thinning out to a point on the left and a soft tip on the right, drawn in as it opens (its outline unit tested) |
 | `email_view.rs` | a message on its sheet: body, attachments, marking it read in its corner; the band over a new or blocked sender's (their address, what doesn't load, Approve and Block); its thread, every message in full, the current one with the gold dot |
 | `margin.rs` | who wrote a message, beside its sheet: their picture, name and when, theirs on the left, mine on the right |
@@ -390,9 +393,10 @@ marked read only once G has gone to its end; ⌃U and ⌃D gliding half a page u
 archive's list, m folding its corner back down and up again), scrolls the archive until it loads the
 next page and goes to its very end with G, glides half a page down and back up its list with ⌃D and
 ⌃U (the selection staying, a nudge of the mouse too), moves through the ⋮ menu by keyboard, switches
-to dark mode and back, opens the settings and the shortcuts, and quits and relaunches. Each step is
-checked against the app's log (`WATERWAY_DEBUG`) and the database. Screenshots, the log and a
-recording go to `target/e2e/<timestamp>/`.
+to dark mode and back, opens the settings and the shortcuts, and quits and relaunches, a message 30
+days in the Trash (by hand) deleted for good as it starts. Each step is checked against the app's
+log (`WATERWAY_DEBUG`) and the database. Screenshots, the log and a recording go to
+`target/e2e/<timestamp>/`.
 
 ## Testing in a macOS VM
 

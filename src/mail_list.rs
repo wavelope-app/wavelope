@@ -41,7 +41,7 @@ use crate::format;
 use crate::glide::{Glide, StillMouse};
 use crate::keys::{HalfPageDown, HalfPageUp};
 use crate::layout::{self, Layout};
-use crate::store::{EmailSummary, Mailbox, Store};
+use crate::store::{EmailSummary, Mailbox, Store, TRASH_DAYS};
 use crate::theme::{self, Theme, UI_SCALE, theme, ui_px};
 use crate::ui::{self, icon};
 use crate::underline;
@@ -94,6 +94,12 @@ const DRAWER_NAME_LINE_HEIGHT: f32 = 40. * UI_SCALE;
 const DRAWER_NAME_TOP: f32 = 4.;
 const DRAWER_NAME_BOTTOM: f32 = 30.;
 const HEADING_UNDER_DRAWER_NAME: f32 = 4.;
+/// What the Trash says under its name: a line in small type, closer to the name than the rows
+/// are, and room under it.
+const TRASH_NOTE_SIZE: f32 = 14. * UI_SCALE;
+const TRASH_NOTE_LINE_HEIGHT: f32 = 20. * UI_SCALE;
+const TRASH_NOTE_ABOVE: f32 = 18.;
+const TRASH_NOTE_BOTTOM: f32 = 22.;
 /// A message's subject and the start of its text, in the interface's scale.
 const SUBJECT_SIZE: f32 = 19. * UI_SCALE;
 const SUBJECT_LINE_HEIGHT: f32 = 27. * UI_SCALE;
@@ -126,7 +132,7 @@ pub enum MailListEvent {
 #[derive(Clone, Debug, PartialEq)]
 enum Row {
     /// The list's name over it, a drawer's or a tab's (not a search's), underlined in its color
-    /// (`Theme::section`).
+    /// (`Theme::section`); the Trash's with how long it keeps mail.
     Title(Mailbox),
     /// A heading over a section: a date over the messages from then (Today, Last week, October
     /// 2025), small and in capitals, a faint line after it.
@@ -615,7 +621,8 @@ impl MailList {
     }
 
     /// The list's name over it, in the middle of the column, a little gray (as a heading is),
-    /// underlined in its color; the line drawn in from the left as the list opens.
+    /// underlined in its color; the line drawn in from the left as the list opens. The Trash's
+    /// says under it how long it keeps mail.
     fn render_title(
         &self,
         mailbox: Mailbox,
@@ -631,9 +638,26 @@ impl MailList {
             }
             _ => 1.,
         };
+        let trash = mailbox == Mailbox::Trash;
+        let note = trash.then(|| {
+            div()
+                .pb(px(TRASH_NOTE_BOTTOM))
+                .flex()
+                .justify_center()
+                .text_size(px(TRASH_NOTE_SIZE))
+                .line_height(px(TRASH_NOTE_LINE_HEIGHT))
+                .text_color(theme.placeholder)
+                .child(format!(
+                    "Messages in the Trash are deleted for good after {TRASH_DAYS} days."
+                ))
+        });
         let name = div()
             .pt(px(DRAWER_NAME_TOP))
-            .pb(px(DRAWER_NAME_BOTTOM))
+            .pb(px(if trash {
+                TRASH_NOTE_ABOVE
+            } else {
+                DRAWER_NAME_BOTTOM
+            }))
             .flex()
             .justify_center()
             .child(
@@ -661,7 +685,11 @@ impl MailList {
                         .h(px(underline::HEIGHT)),
                     ),
             );
-        div().relative().child(name).into_any_element()
+        div()
+            .relative()
+            .child(name)
+            .children(note)
+            .into_any_element()
     }
 
     /// A message's sheet, at the top of its row; selected, with the gold dot beside its first
@@ -989,11 +1017,18 @@ const MORE_HEIGHT: f32 = 54.;
 
 /// How tall row `index` of a list is: a message's sheet and the gap under it; a heading, with
 /// the room above it (`heading_above`) and under it; a list's name, with the room under it for
-/// its line.
+/// its line (and the Trash's note).
 fn row_height(rows: &[Row], index: usize) -> f32 {
     match &rows[index] {
         Row::Email(_) => SHEET_HEIGHT + SHEET_GAP,
         Row::Heading(_) => heading_above(rows, index) + HEADING_LINE_HEIGHT + HEADING_BOTTOM,
+        Row::Title(Mailbox::Trash) => {
+            DRAWER_NAME_TOP
+                + DRAWER_NAME_LINE_HEIGHT
+                + TRASH_NOTE_ABOVE
+                + TRASH_NOTE_LINE_HEIGHT
+                + TRASH_NOTE_BOTTOM
+        }
         Row::Title(_) => DRAWER_NAME_TOP + DRAWER_NAME_LINE_HEIGHT + DRAWER_NAME_BOTTOM,
         Row::Empty { drawing: None, .. } => EMPTY_HEIGHT,
         Row::Empty { .. } => EMPTY_DRAWN_HEIGHT,

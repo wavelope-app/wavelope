@@ -101,7 +101,8 @@ phases.
   X,Y` (`root/drawers.rs`), `tab MAILBOX at X,Y` (`root.rs`), `drawing of empty MAILBOX at X,Y`
   (`empty.rs`), `title MAILBOX at X,Y` (`mail_list.rs`), `clear search button at X,Y`
   (`email_view.rs`, `mail_list.rs`, `root.rs`, where the test clicks, through
-  `layout::log_position`); `added sample mail` (`main.rs`).
+  `layout::log_position`); `added sample mail` (`main.rs`); `deleted N emails after 30 days in the
+  trash` (`mail.rs`).
 - The e2e script relies on the sample mail (`sample.rs`): subjects, senders, which are new and
   unread, who's blocked, how many each mailbox holds (the archive has more than two pages of
   `PAGE`), and its threads (the contract follows the proposal and the reply to it). Change them
@@ -148,7 +149,10 @@ phases.
   (`EmailView::id`); a button in the band over a new or blocked sender's makes theirs the current
   one first.
 - Every change to a message goes through `Store::set_email_state` or `send_draft`, which also
-  queue it in `pending_changes` (a `store::Change`) for the sync, in the same transaction.
+  queue it in `pending_changes` (a `store::Change`) for the sync, in the same transaction. Only
+  the Trash deletes a message for good (`Store::destroy_trash`, after `TRASH_DAYS` there,
+  from `trashed_at`), queuing `destroy=<jmap id>` in place of anything else noted about it
+  (nothing, if the server never had it), and `Mail` drops its ⌘Z entries.
   Undo (`mail::revert`) does the same, and `mail::apply` runs an action in one transaction:
   all of it or nothing. `Store::in_transaction` nests (savepoints inside); the outermost is
   `BEGIN IMMEDIATE`. Moving to the Trash records `trashed_from`; Delete in the Trash puts the

@@ -2,12 +2,15 @@
 //! delete, approve a sender, send a sender to the news, block a sender), and undoing it. Every window shares one `Mail`, and listens to it to stay
 //! up to date: a message archived in its own window disappears from the main window's list.
 
+use std::time::Duration;
+
 use anyhow::{Context as _, Result};
+use chrono::{DateTime, Utc};
 use gpui::{App, AppContext, ClipboardItem, Context, Entity, EventEmitter, Global};
 
 use crate::address::Address;
 use crate::debug_log;
-use crate::store::{EmailState, Mailbox, Store};
+use crate::store::{EmailState, Mailbox, Store, TRASH_DAYS};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum MailAction {
@@ -104,9 +107,23 @@ struct MailGlobal(Entity<Mail>);
 
 impl Global for MailGlobal {}
 
+/// How often what's been in the Trash its days (`store::TRASH_DAYS`) is deleted for good, after
+/// once as the app starts.
+const PURGE_EVERY: Duration = Duration::from_secs(60 * 60);
+
 pub fn init(cx: &mut App) {
     let mail = cx.new(|_| Mail::default());
-    cx.set_global(MailGlobal(mail));
+    cx.set_global(MailGlobal(mail.clone()));
+    let mail = mail.downgrade();
+    cx.spawn(async move |cx| {
+        loop {
+            if mail.update(cx, |mail, cx| mail.purge_trash(cx)).is_err() {
+                return;
+            }
+            cx.background_executor().timer(PURGE_EVERY).await;
+        }
+    })
+    .detach();
 }
 
 pub fn mail(cx: &App) -> Entity<Mail> {
@@ -226,6 +243,35 @@ impl Mail {
         ));
         cx.emit(MailEvent::Changed);
         Ok(Some(done))
+    }
+
+    /// Deletes for good what's been in the Trash `TRASH_DAYS` (`store::TRASH_DAYS`).
+    fn purge_trash(&mut self, cx: &mut Context<Self>) {
+        let before = Utc::now() - chrono::Duration::days(TRASH_DAYS);
+        match self.destroy_trash(Some(before), cx) {
+            Ok(0) => {}
+            Ok(destroyed) => debug_log(format_args!(
+                "deleted {destroyed} emails after {TRASH_DAYS} days in the trash"
+            )),
+            Err(error) => eprintln!("failed to clear the trash: {error:#}"),
+        }
+    }
+
+    /// Deletes messages in the Trash for good (`Store::destroy_trash`), and what was done to
+    /// them for ⌘Z with them: there's nothing to put back.
+    fn destroy_trash(
+        &mut self,
+        before: Option<DateTime<Utc>>,
+        cx: &mut Context<Self>,
+    ) -> Result<usize> {
+        let destroyed = cx.global::<Store>().destroy_trash(before)?;
+        if destroyed.is_empty() {
+            return Ok(0);
+        }
+        self.undo_stack
+            .retain(|done| !destroyed.contains(&done.email_id));
+        cx.emit(MailEvent::Changed);
+        Ok(destroyed.len())
     }
 
     /// A message open for a while (`email_view::MARK_READ_AFTER`) is marked read. That isn't an
@@ -524,6 +570,8 @@ pub fn revert(store: &Store, done: &Done) -> Result<()> {
         // In reverse, so the messages a sender change moved go back after the sender.
         for revert in done.revert.iter().rev() {
             match revert {
+                // One of a thread's deleted for good since (from the Trash): the rest go back.
+                Revert::Email { id, .. } if store.email_state(*id)?.is_none() => {}
                 Revert::Email { id, state } => store.set_email_state(*id, *state)?,
                 Revert::Sender {
                     address,

@@ -172,7 +172,14 @@ const MIGRATIONS: &[&str] = &[
      ALTER TABLE attachments ADD COLUMN content_id TEXT;",
     // 6: Get back to: mail to deal with later, out of the inbox (`E`; `I` puts it back).
     "INSERT INTO mailboxes (role, name) VALUES ('later', 'Get back to');",
+    // 7: When a message went to the Trash, which deletes it for good `TRASH_DAYS` after. What's
+    // there already has them from now.
+    "ALTER TABLE emails ADD COLUMN trashed_at TEXT;
+     UPDATE emails SET trashed_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now') WHERE mailbox = 'trash';",
 ];
+
+/// How long the Trash keeps a message before it's deleted for good (`Store::destroy_trash`).
+pub const TRASH_DAYS: i64 = 30;
 
 /// How much of the body a list row loads for its preview.
 pub const PREVIEW_CHARS: usize = 300;
@@ -447,7 +454,7 @@ pub struct EmailState {
 }
 
 /// A change made here that the server doesn't have yet: a row of `pending_changes`.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 enum Change {
     /// Moved to this mailbox.
     Mailbox(Mailbox),
@@ -455,15 +462,20 @@ enum Change {
     Seen(bool),
     /// A draft sent.
     Send,
+    /// Deleted for good, from the Trash: the server's message, by its id there (the row is gone,
+    /// so the change keeps it). JMAP's `Email/set` `destroy`.
+    Destroy(String),
 }
 
 impl Change {
-    /// As the table has it: `mailbox=archive`, `seen=1`, `send`. (The sync reads it back.)
-    fn code(self) -> String {
+    /// As the table has it: `mailbox=archive`, `seen=1`, `send`, `destroy=M123`. (The sync
+    /// reads it back.)
+    fn code(&self) -> String {
         match self {
             Change::Mailbox(mailbox) => format!("mailbox={}", mailbox.code()),
-            Change::Seen(seen) => format!("seen={}", u8::from(seen)),
+            Change::Seen(seen) => format!("seen={}", u8::from(*seen)),
             Change::Send => "send".into(),
+            Change::Destroy(jmap_id) => format!("destroy={jmap_id}"),
         }
     }
 }
@@ -625,8 +637,8 @@ impl Store {
         self.connection.execute(
             "INSERT INTO emails (mailbox, seen, from_name, from_address, reply_to, to_addresses,
                                  cc_addresses, subject, body, html, rich, preview, remote_images,
-                                 received_at)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14)",
+                                 received_at, trashed_at)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15)",
             params![
                 mailbox.code(),
                 email.seen,
@@ -645,6 +657,8 @@ impl Store {
                     .unwrap_or_default(),
                 email.remote_images as i64,
                 timestamp(email.received_at),
+                // In the Trash already: its days there count from now.
+                (mailbox == Mailbox::Trash).then(|| timestamp(Utc::now())),
             ],
         )?;
         Ok(self.connection.last_insert_rowid())
@@ -1047,7 +1061,8 @@ impl Store {
     }
 
     /// Moves a message and marks it read or not, noting what changed for the server. A message
-    /// moved to the trash remembers where it was (`trashed_from`).
+    /// moved to the trash remembers where it was (`trashed_from`) and when (`trashed_at`: out of
+    /// it, it has no such time).
     /// The change and its note for the server happen together, or not at all.
     pub fn set_email_state(&self, id: i64, state: EmailState) -> Result<()> {
         self.in_transaction(|store| {
@@ -1059,9 +1074,16 @@ impl Store {
                 .then(|| before.mailbox.code());
             store.connection.execute(
                 "UPDATE emails SET mailbox = ?2, seen = ?3,
-                     trashed_from = coalesce(?4, trashed_from)
+                     trashed_from = coalesce(?4, trashed_from),
+                     trashed_at = CASE WHEN ?2 = 'trash' THEN coalesce(trashed_at, ?5) END
                  WHERE id = ?1",
-                params![id, state.mailbox.code(), state.seen, trashed_from],
+                params![
+                    id,
+                    state.mailbox.code(),
+                    state.seen,
+                    trashed_from,
+                    timestamp(Utc::now())
+                ],
             )?;
             if before.mailbox != state.mailbox {
                 store.record_change(id, Change::Mailbox(state.mailbox))?;
@@ -1071,6 +1093,50 @@ impl Store {
             }
             Ok(())
         })
+    }
+
+    /// Deletes messages in the Trash for good: all of it (`before` is `None`: emptying it), or
+    /// what went there before `before` (`TRASH_DAYS` ago, as the Trash keeps it). The server is
+    /// told to destroy what it has of them, in place of anything else noted about them;
+    /// attachments downloaded go too. Returns the ids deleted.
+    pub fn destroy_trash(&self, before: Option<DateTime<Utc>>) -> Result<Vec<i64>> {
+        let destroyed = self.in_transaction(|store| {
+            let mut statement = store.connection.prepare_cached(
+                "SELECT id, jmap_id FROM emails
+                 WHERE mailbox = 'trash' AND (?1 IS NULL OR trashed_at < ?1)",
+            )?;
+            let rows = statement.query_map([before.map(timestamp)], |row| {
+                Ok((row.get::<_, i64>(0)?, row.get::<_, Option<String>>(1)?))
+            })?;
+            let doomed = rows.collect::<rusqlite::Result<Vec<_>>>()?;
+            let mut destroyed = Vec::with_capacity(doomed.len());
+            for (id, jmap_id) in doomed {
+                let attachments = store.attachments(id)?;
+                store
+                    .connection
+                    .execute("DELETE FROM pending_changes WHERE email_id = ?1", [id])?;
+                // Never on the server (written here, not sent): nothing to tell it.
+                if let Some(jmap_id) = jmap_id {
+                    store.record_change(id, Change::Destroy(jmap_id))?;
+                }
+                store
+                    .connection
+                    .execute("DELETE FROM emails WHERE id = ?1", [id])?;
+                destroyed.push((id, attachments));
+            }
+            Ok(destroyed)
+        })?;
+        for (_, attachments) in &destroyed {
+            for attachment in attachments.iter().filter(|a| a.path.is_some()) {
+                let folder = self.attachments_dir().join(attachment.id.to_string());
+                if let Err(error) = std::fs::remove_dir_all(&folder)
+                    && error.kind() != std::io::ErrorKind::NotFound
+                {
+                    eprintln!("failed to remove {}: {error}", folder.display());
+                }
+            }
+        }
+        Ok(destroyed.into_iter().map(|(id, _)| id).collect())
     }
 
     fn record_change(&self, email_id: i64, change: Change) -> Result<()> {
@@ -2170,6 +2236,119 @@ mod tests {
         assert_eq!(store.count(Mailbox::Later).unwrap(), 1);
         assert_eq!(store.emails(Mailbox::Later, 10).unwrap()[0].subject, "Old");
         assert_eq!(store.pending_changes(1).unwrap(), ["mailbox=later"]);
+    }
+
+    #[test]
+    fn a_version_6_database_keeps_whats_in_the_trash_its_days_from_now() {
+        let connection = Connection::open_in_memory().unwrap();
+        connection
+            .execute_batch(&format!(
+                "{SCHEMA} {} {} {} {} {} PRAGMA user_version = 6;",
+                MIGRATIONS[0], MIGRATIONS[1], MIGRATIONS[2], MIGRATIONS[3], MIGRATIONS[4]
+            ))
+            .unwrap();
+        connection
+            .execute_batch(
+                "INSERT INTO emails (id, mailbox, subject, received_at)
+                 VALUES (1, 'trash', 'Old', '2026-01-01T09:00:00.000Z'),
+                        (2, 'inbox', 'Kept', '2026-01-01T09:00:00.000Z');",
+            )
+            .unwrap();
+        let store = Store::with_connection(connection, None).unwrap();
+        let trashed_at = |id: i64| -> Option<String> {
+            store
+                .connection
+                .query_row("SELECT trashed_at FROM emails WHERE id = ?1", [id], |row| {
+                    row.get(0)
+                })
+                .unwrap()
+        };
+        let at = parse_timestamp(&trashed_at(1).unwrap()).unwrap();
+        assert!((Utc::now() - at).num_seconds().abs() < 60, "{at}");
+        assert_eq!(trashed_at(2), None);
+        // Not 30 days yet: nothing goes.
+        let cutoff = Utc::now() - chrono::Duration::days(TRASH_DAYS);
+        assert!(store.destroy_trash(Some(cutoff)).unwrap().is_empty());
+    }
+
+    #[test]
+    fn the_trash_deletes_for_good_after_its_days_or_all_at_once_telling_the_server() {
+        let store = Store::open_in_memory().unwrap();
+        let mut ids = Vec::new();
+        for n in 0..3 {
+            ids.push(
+                store
+                    .insert_incoming(&incoming("a@x.com", "A", "Hi", n))
+                    .unwrap(),
+            );
+        }
+        let (old, recent, restored) = (ids[0], ids[1], ids[2]);
+        store
+            .connection
+            .execute("UPDATE emails SET jmap_id = 'M1' WHERE id = ?1", [old])
+            .unwrap();
+        let trash = EmailState {
+            mailbox: Mailbox::Trash,
+            seen: true,
+        };
+        for id in &ids {
+            store.set_email_state(*id, trash).unwrap();
+        }
+        // Put back: no time in the Trash any more.
+        let inbox = EmailState {
+            mailbox: Mailbox::Inbox,
+            seen: true,
+        };
+        store.set_email_state(restored, inbox).unwrap();
+        let trashed_at = |id: i64| -> Option<String> {
+            store
+                .connection
+                .query_row("SELECT trashed_at FROM emails WHERE id = ?1", [id], |row| {
+                    row.get(0)
+                })
+                .unwrap()
+        };
+        assert!(trashed_at(recent).is_some());
+        assert_eq!(trashed_at(restored), None);
+        // Marked read in the Trash: still the time it went there.
+        let before = trashed_at(recent);
+        store
+            .set_email_state(
+                recent,
+                EmailState {
+                    seen: false,
+                    ..trash
+                },
+            )
+            .unwrap();
+        assert_eq!(trashed_at(recent), before);
+        let long_ago = timestamp(Utc::now() - chrono::Duration::days(TRASH_DAYS + 1));
+        store
+            .connection
+            .execute(
+                "UPDATE emails SET trashed_at = ?2 WHERE id = ?1",
+                params![old, long_ago],
+            )
+            .unwrap();
+        let cutoff = Utc::now() - chrono::Duration::days(TRASH_DAYS);
+        assert_eq!(store.destroy_trash(Some(cutoff)).unwrap(), [old]);
+        assert!(store.email(old).unwrap().is_none());
+        // The server's told to destroy it, and nothing else about it.
+        assert_eq!(store.pending_changes(old).unwrap(), ["destroy=M1"]);
+        assert_eq!(store.count(Mailbox::Trash).unwrap(), 1);
+        // Emptying it takes the rest; one never on the server leaves nothing to tell it.
+        assert_eq!(store.destroy_trash(None).unwrap(), [recent]);
+        assert!(store.pending_changes(recent).unwrap().is_empty());
+        assert_eq!(store.count(Mailbox::Trash).unwrap(), 0);
+        assert!(store.email(restored).unwrap().is_some());
+        // Nor can search find what's gone.
+        assert!(
+            store
+                .search("Hi", 10)
+                .unwrap()
+                .iter()
+                .all(|email| email.id == restored)
+        );
     }
 
     #[test]
