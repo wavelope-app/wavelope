@@ -188,3 +188,7 @@ It would be nice to be able to do `4a` to archive the item under the cursor and 
 Forwarded messages blocks should render as their own sheet of paper attached to the main message, connected with a line to the mail message and a label "Forwarded".
 
 Started in the `forwarded-sheets` branch (not merged): the forward found and shown on a sheet of its own. It needs more work: the styling, and the handling of the forwarded message's signature.
+
+### Local AIs
+
+Write to or forward messages to AI agents, configured in contacts. Only available to be done locally on the same machine as the AI. Stuff like, "improve this email for me", draft a response to this "...".
