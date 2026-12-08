@@ -206,6 +206,15 @@ impl MailList {
             .filter(|id| self.emails.iter().any(|email| email.id == *id))
     }
 
+    pub fn mode(&self) -> &ListMode {
+        &self.mode
+    }
+
+    /// The messages listed (as many as are loaded), in the order they show.
+    pub fn ids(&self) -> Vec<i64> {
+        self.emails.iter().map(|email| email.id).collect()
+    }
+
     /// Reads the list again (as many pages as were loaded), keeping the scroll position, and the
     /// selection on the same message, or on the one that took its place if it's gone (archived,
     /// say).
@@ -1152,6 +1161,39 @@ fn section_neighbor(starts: &[usize], index: usize, forward: bool) -> Option<usi
     }
 }
 
+/// Where the page goes on to once the message open is sorted (moved into another drawer or
+/// mailbox) with its thread (`sorted`, every message it shows): the message that was listed under
+/// it, in `before`, as it was (at `at`, the row it was opened from), still listed in `after`, as
+/// it is now; with none under it, the first in the list. `None` with nothing left there (but what
+/// was sorted): back to the list, which says it's empty.
+pub fn next_after_sorting(
+    before: &[i64],
+    after: &[i64],
+    sorted: &[i64],
+    at: Option<i64>,
+) -> Option<i64> {
+    let left = |id: &&i64| !sorted.contains(id) && after.contains(id);
+    // Where it was: the row opened, or the first of its thread's.
+    let place = at
+        .filter(|at| sorted.contains(at))
+        .and_then(|at| before.iter().position(|id| *id == at))
+        .or_else(|| before.iter().position(|id| sorted.contains(id)));
+    let under = place.map_or(&[][..], |place| &before[place + 1..]);
+    under
+        .iter()
+        .find(left)
+        // Under the last loaded: the next page's first, read in since.
+        .or_else(|| {
+            place.and_then(|_| {
+                after
+                    .iter()
+                    .find(|id| !before.contains(id) && !sorted.contains(id))
+            })
+        })
+        .or_else(|| after.iter().find(|id| !sorted.contains(id)))
+        .copied()
+}
+
 /// A page of a mailbox's messages, after `after` (the last one loaded).
 fn load(
     store: &Store,
@@ -1462,6 +1504,43 @@ mod tests {
         assert!(
             matches!(&rows[1], Row::Empty { detail, .. } if detail.as_ref() == "E on a message puts it here.")
         );
+    }
+
+    #[test]
+    fn sorting_the_message_open_goes_on_to_the_one_under_it_or_the_first_or_the_list() {
+        let before = [1, 2, 3, 4, 5];
+        // The one under it.
+        assert_eq!(
+            next_after_sorting(&before, &[1, 2, 4, 5], &[3], Some(3)),
+            Some(4)
+        );
+        // Its thread went with it (5 too, further down): past what's in it.
+        assert_eq!(
+            next_after_sorting(&before, &[1, 2, 5], &[3, 4, 9], Some(3)),
+            Some(5)
+        );
+        // Opened from a row of its thread's that isn't the current message: from that row.
+        assert_eq!(
+            next_after_sorting(&before, &[1, 3, 4, 5], &[2, 9], Some(7)),
+            Some(3)
+        );
+        // Still listed (a search finds it anywhere): the one under it all the same.
+        assert_eq!(next_after_sorting(&before, &before, &[3], Some(3)), Some(4));
+        // The last: the first of the list.
+        assert_eq!(
+            next_after_sorting(&before, &[1, 2, 3, 4], &[5], Some(5)),
+            Some(1)
+        );
+        // The last loaded, with more to load: the next page's first, read in as it reloaded.
+        assert_eq!(
+            next_after_sorting(&before, &[1, 2, 3, 4, 6], &[5], Some(5)),
+            Some(6)
+        );
+        // Nothing left: the list, empty.
+        assert_eq!(next_after_sorting(&[3], &[], &[3], Some(3)), None);
+        assert_eq!(next_after_sorting(&[3, 4], &[], &[3, 4], Some(3)), None);
+        // Not in the list (it changed meanwhile): the first.
+        assert_eq!(next_after_sorting(&before, &[1, 2], &[8], Some(8)), Some(1));
     }
 
     #[test]

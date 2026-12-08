@@ -31,6 +31,12 @@ What it's for:
   tip at its right, a degree off, drawn in from the left as the drawer opens
   (`references/inbox-mist.html`, Centered). The toolbar's tabs are the Inbox (with its drawers),
   Sent, News and Spam. Only archiving (or moving it elsewhere) takes a message out of the inbox.
+- **Sorting.** Moving a message into another drawer or mailbox is sorting it: `a`, `e` and `i`,
+  spam, the Trash, News, blocking its sender. Sorted from its page, the page goes on to the
+  message under it in the list it was opened from (with none under it, to the list's first), as
+  its envelope flies off; with nothing left there, back to the list, which says it's empty. `⌘Z`
+  puts it back, and the page goes back to it, the envelope flying back to its sheet. (In a
+  message's own window, sorting it closes the window.)
 - **Read when you've read it.** A message is marked read once it's been read to its end: 3 seconds
   after the bottom of its sheet is on the page. In its bottom left corner, where the eye is at the
   end of the text, a green ring fills up, "Marking as read"; then it's gone, and the folded corner

@@ -343,7 +343,8 @@ shot 03b-spam-flying
 check "s moves it to spam" wait_for 3 log_has "moved email $recruiter to spam"
 check "it's in Spam" equals "$(mailbox_of "$recruiter")" junk
 check "and flies to the Spam tab, turning red" wait_for 3 log_has "flew email $recruiter to junk"
-check "and the list is back" wait_for 2 log_has "showed list"
+check "the page goes on to the message under it in Sort through, the invoice" \
+  wait_for 3 log_since "opened email $(id_of "Faktúra 2026/11")"
 check "the change waits to be sent to the server" \
   equals "$(sql "select change from pending_changes where email_id = $recruiter order by id desc limit 1")" "mailbox=junk"
 
@@ -493,7 +494,7 @@ sleep 1
 killall Preview 2>/dev/null
 sleep 0.3
 
-step "Archiving goes back to the list; ⌘Z brings it back, its envelope flying back to its row"
+step "Archiving from its page goes on to the message under it; ⌘Z brings it back, and its page, its envelope flying back to its sheet"
 log_mark
 key $KEY_A
 sleep 0.4
@@ -501,14 +502,20 @@ shot 06b-archive-flying
 check "a archives the invoice" wait_for 3 log_since "archived email $invoice"
 check "it flies to the Archive drawer" wait_for 3 log_since "flew email $invoice to archive"
 check "archived and read" equals "$(mailbox_of "$invoice") $(seen_of "$invoice")" "archive 1"
-check "back to the list" wait_for 3 log_since "showed list"
+check "the page goes on to the message under it in the list, the new sender's" \
+  wait_for 3 log_since "opened email $partnership"
 log_mark
 key $KEY_Z cmd
 check "⌘Z brings it back" wait_for 3 log_since "undid Archived of email $invoice"
 check "in the inbox again, as read as it was" equals "$(mailbox_of "$invoice") $(seen_of "$invoice")" "inbox 1"
+check "and its page" wait_for 3 log_since "opened email $invoice"
 check "selected in the list again" wait_for 3 selected_is "$invoice"
 check "its envelope flying back out of the Archive drawer" \
   wait_for 3 log_since "flew email $invoice back from archive"
+sleep 0.5
+log_mark
+key $KEY_ESCAPE
+check "Escape: the list" wait_for 3 log_since "showed list"
 key $KEY_G
 sleep 0.3
 key $KEY_J
@@ -598,14 +605,19 @@ key $KEY_A
 check "a on my reply archives Jana's message" wait_for 3 log_since "archived email $dinner"
 check "it flies to the Archive drawer" wait_for 3 log_since "flew email $dinner to archive"
 check "mine stays in Sent" equals "$(mailbox_of "$reply")" sent
-check "back to the list" wait_for 3 log_since "showed list"
+check "the page goes on to the message under it in the list, the invoice" \
+  wait_for 3 log_since "opened email $invoice"
 log_mark
 key $KEY_Z cmd
 check "⌘Z brings it back" wait_for 3 log_since "undid Archived of email $dinner"
 check "in the inbox again, read as it was" \
   equals "$(mailbox_of "$dinner") $(seen_of "$dinner")" "inbox 1"
+check "and its thread's page" wait_for 3 log_since "opened email $dinner"
 check "selected in the list again" wait_for 3 selected_is "$dinner"
 sleep 0.4
+log_mark
+key $KEY_ESCAPE
+check "Escape: the list" wait_for 3 log_since "showed list"
 
 step "From the newest, l goes on down the list and h back; m marks it read"
 key $KEY_G
@@ -663,24 +675,58 @@ key $KEY_Z cmd
 check "⌘Z puts it back in Get back to" wait_for 3 log_since "undid Moved to Sort through of email $q4"
 check "in the database too" equals "$(mailbox_of "$q4")" later
 sleep 1.3
+
+step "Sorted from its page, a message makes way for the one under it, or the first; the last, for the empty drawer"
+# The sample's message is under the Q4 numbers, the last in Get back to.
+waiting=$(sql "select id from emails where mailbox = 'later' and id != $q4")
+key $KEY_G shift
+check "G: the sample's message, the last in Get back to" wait_for 3 selected_is "$waiting"
+log_mark
+key $KEY_RETURN
+check "Return opens it" wait_for 3 log_since "opened email $waiting"
+sleep 0.5
 log_mark
 key $KEY_I
-check "I again" wait_for 3 log_since "moved email $q4 to inbox"
+check "I moves it to the inbox" wait_for 3 log_since "moved email $waiting to inbox"
+check "with nothing under it, the page goes on to Get back to's first, the Q4 numbers" \
+  wait_for 3 log_since "opened email $q4"
 sleep 1.3
-# The sample's message is all that's left there: I on it too empties the drawer, which loses its
-# red (the page's color, only its check green; see the screenshot).
-waiting=$(sql "select id from emails where mailbox = 'later'")
+# I on the last message there empties the drawer, which loses its red (the page's color, only its
+# check green), and its list says so (see the screenshot).
 log_mark
 key $KEY_I
-check "I on the last message in Get back to" wait_for 3 log_since "moved email $waiting to inbox"
+check "I on the Q4 numbers, the last one there" wait_for 3 log_since "moved email $q4 to inbox"
 check "empties it" equals "$(sql "select count(*) from emails where mailbox = 'later'")" 0
+check "the page goes back to its list, empty" wait_for 3 log_since "loaded 0 emails in later"
+check "a list, not a message" wait_for 3 log_since "showed list"
 sleep 1.3
 shot 08c-get-back-to-empty
 log_mark
 key $KEY_Z cmd
-check "⌘Z puts it back" wait_for 3 log_since "undid Moved to Sort through of email $waiting"
-check "in Get back to" equals "$(mailbox_of "$waiting")" later
+check "⌘Z puts it back" wait_for 3 log_since "undid Moved to Sort through of email $q4"
+check "in Get back to" equals "$(mailbox_of "$q4")" later
+check "and goes back to its page" wait_for 3 log_since "opened email $q4"
+check "its envelope flying back out of Sort through's drawer" \
+  wait_for 3 log_since "flew email $q4 back from inbox"
 sleep 1.3
+log_mark
+key $KEY_Z cmd
+check "⌘Z again puts the one sorted before it back" \
+  wait_for 3 log_since "undid Moved to Sort through of email $waiting"
+check "in Get back to too" equals "$(mailbox_of "$waiting")" later
+check "and goes back to its page" wait_for 3 log_since "opened email $waiting"
+sleep 1.3
+log_mark
+key $KEY_ESCAPE
+check "Escape: Get back to's list" wait_for 3 log_since "showed list"
+key $KEY_K
+check "k: the Q4 numbers" wait_for 3 selected_is "$q4"
+log_mark
+key $KEY_I
+check "I in the list moves it to the inbox" wait_for 3 log_since "moved email $q4 to inbox"
+sleep 0.5
+check "and the list stays" bash -c "! (tail -n +$log_start '$log' | grep -q 'opened email')"
+sleep 0.8
 position=$(at "drawer inbox")
 log_mark
 click "${position%,*}" "${position#*,}"

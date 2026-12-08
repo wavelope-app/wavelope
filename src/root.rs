@@ -8,7 +8,9 @@
 //! A message that leaves for another mailbox flies there (`flight.rs`): it folds into an
 //! envelope that flies to the mailbox's tab, its drawer (or the Inbox tab, with the drawers out of
 //! sight), or the ⋮ menu for Drafts, Trash and Blocked. Undoing
-//! that flies it back out, to where the message shows again.
+//! that flies it back out, to where the message shows again. Sorting the message open (moving it
+//! into another drawer or mailbox) goes on to the next one in the list it was opened from
+//! (`go_on`), and undoing it goes back to it.
 //!
 //! Picking another tab slides the open tab's pill over to it (`tab_pill.rs`). Tab and ⇧Tab go
 //! from tab to tab, Drafts and Trash included. 0 opens the ⋮ menu, which the keys move through
@@ -37,7 +39,7 @@ use crate::help;
 use crate::keys::*;
 use crate::layout;
 use crate::mail::{self, MailAction, MailEvent};
-use crate::mail_list::{COLUMN_WIDTH, ListMode, MailList, MailListEvent};
+use crate::mail_list::{self, COLUMN_WIDTH, ListMode, MailList, MailListEvent};
 use crate::settings_page::SettingsPage;
 use crate::store::{EmailState, Mailbox, Store};
 use crate::tab_pill::{self, Slide};
@@ -116,6 +118,15 @@ pub fn write_in_main_window(kind: ComposeKind, cx: &mut App) {
 /// How long a flight back waits for its message to show before it lands in the middle.
 const RETURN_WAIT: Duration = Duration::from_millis(250);
 
+/// A message sorted from its page (moved into another drawer or mailbox), and where the page went
+/// on to: the next message in the list it was opened from, or that list (`None`), emptied. While
+/// the page is still there, ⌘Z goes back to the message as it puts it back.
+struct MovedOn {
+    sorted: i64,
+    to: Option<i64>,
+    list: ListMode,
+}
+
 struct Returning {
     id: i64,
     /// The mailbox it comes back from: the flight starts at its tab.
@@ -166,6 +177,8 @@ pub struct Root {
     /// The message `returning` or the flight back is for: hidden in the list or the open sheet
     /// until it lands.
     landing: Landing,
+    /// Messages sorted from their pages, the last one last, for ⌘Z to go back to.
+    moved_on: Vec<MovedOn>,
     /// Where the tabs and the ⋮ button were drawn last, for a flight to aim at.
     anchors: Rc<RefCell<Anchors>>,
     /// The open tab's pill, sliding over from the tab open before.
@@ -235,6 +248,7 @@ impl Root {
             flight: None,
             returning: None,
             landing: Landing::default(),
+            moved_on: Vec::new(),
             anchors: Rc::default(),
             slide: None,
             pill_at: None,
@@ -426,6 +440,15 @@ impl Root {
     fn act_on(&mut self, action: MailAction, id: i64, window: &mut Window, cx: &mut Context<Self>) {
         // Where it is now, before it goes: where it flies from.
         let from = self.bounds_of(id, cx);
+        // Sorted from its page, the page goes on from where it was in the list.
+        let open = match &self.page {
+            Page::Email(view) => Some(view.read(cx).thread_ids()),
+            _ => None,
+        };
+        let (listed, at) = {
+            let list = self.list.read(cx);
+            (list.ids(), list.selected())
+        };
         let result = mail::mail(cx).update(cx, |mail, cx| mail.perform(action, id, cx));
         let done = match result {
             Ok(Some(done)) => done,
@@ -439,9 +462,45 @@ impl Root {
         if let Some(to) = done.to {
             self.fly(done.email_id, from, to, window, cx);
         }
-        if done.moved() && matches!(self.page, Page::Email(_)) {
-            // It left the list it was opened from: back there, with the next one selected.
-            self.show_list(window, cx);
+        if done.moved()
+            && let Some(thread) = open
+        {
+            self.go_on(done.email_id, &thread, &listed, at, window, cx);
+        }
+    }
+
+    /// The message open (its thread) was sorted, `sorted` the one undo shows again: on to the
+    /// message under it in the list it was opened from (`listed` as it was, `at` the row), or
+    /// that list's first, or the list itself with nothing left in it (`next_after_sorting`).
+    fn go_on(
+        &mut self,
+        sorted: i64,
+        thread: &[i64],
+        listed: &[i64],
+        at: Option<i64>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.list.update(cx, |list, cx| list.reload(cx));
+        let now = self.list.read(cx).ids();
+        let to = mail_list::next_after_sorting(listed, &now, thread, at);
+        match to {
+            Some(next) => self.open_email(next, window, cx),
+            None => self.show_list(window, cx),
+        }
+        let list = self.list.read(cx).mode().clone();
+        self.moved_on.push(MovedOn { sorted, to, list });
+    }
+
+    /// The page is still where sorting a message went on to (`MovedOn`).
+    fn still_moved_on(&self, moved_on: &MovedOn, cx: &App) -> bool {
+        if *self.list.read(cx).mode() != moved_on.list {
+            return false;
+        }
+        match (&self.page, moved_on.to) {
+            (Page::Email(view), Some(next)) => view.read(cx).thread_ids().contains(&next),
+            (Page::List, None) => true,
+            _ => false,
         }
     }
 
@@ -571,8 +630,8 @@ impl Root {
     }
 
     /// ⌘Z (outside a text field): puts back what the last action changed, and shows that
-    /// message again.
-    fn undo(&mut self, _: &text_field::Undo, _: &mut Window, cx: &mut Context<Self>) {
+    /// message again: on its page, if it was sorted from there and the page went on.
+    fn undo(&mut self, _: &text_field::Undo, window: &mut Window, cx: &mut Context<Self>) {
         self.open_menu = None;
         let done = match mail::mail(cx).update(cx, |mail, cx| mail.undo(cx)) {
             Ok(Some(done)) => done,
@@ -585,6 +644,20 @@ impl Root {
         let id = done.email_id;
         // It came back from another mailbox: its envelope flies back out of there.
         let came_back = done.to;
+        // Sorted from its page, which went on and is still there: back to its page, the envelope
+        // flying back to its sheet.
+        let moved_on = self
+            .moved_on
+            .pop_if(|moved_on| moved_on.sorted == id)
+            .is_some_and(|moved_on| self.still_moved_on(&moved_on, cx));
+        if moved_on {
+            self.list.update(cx, |list, cx| list.reload(cx));
+            self.open_email(id, window, cx);
+            if let Some(from) = came_back {
+                self.fly_back(id, from, cx);
+            }
+            return;
+        }
         // Back in its list: select it there.
         self.list.update(cx, |list, cx| {
             list.reload(cx);
