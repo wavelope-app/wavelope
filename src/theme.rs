@@ -143,11 +143,12 @@ pub struct Theme {
     /// The open tab's pill, and its name on it: light on the frame's blue, or dark in the dark.
     pub tab_pill: Hsla,
     pub tab_pill_text: Hsla,
-    /// The inbox's drawers along the bottom of its page (`root/drawers.rs`), and the shadow the
-    /// open one casts on the page.
+    /// The inbox's drawers along the bottom of the page (`root/drawers.rs`), one with nothing in
+    /// it (`Theme::drawer_holding`), and the shadow one pulled out casts on the page.
     pub sort_through: DrawerColors,
     pub get_back_to: DrawerColors,
     pub archive: DrawerColors,
+    pub empty_drawer: DrawerColors,
     pub drawer_shadow: Hsla,
     /// An image in a message's text (`text_field.rs`): the chip around its icon and alt text,
     /// and the icon, a little picture: sky, sun and a green hill.
@@ -160,13 +161,15 @@ pub struct Theme {
 impl Global for Theme {}
 
 /// One of the inbox's drawers, in its color (yellow, red, gray): its front, pulled out (the open
-/// one) and pushed in, a shade darker; what's written on it; and the line under its name over its
-/// list.
-#[derive(Clone, Copy, Debug)]
+/// one) or level, and pushed in, a shade darker; what's written on it, and the check on it when
+/// it's empty; a hairline round it, if it has one; and the line under its name over its list.
+#[derive(Clone, Copy, Debug, PartialEq)]
 pub struct DrawerColors {
     pub open: Hsla,
     pub closed: Hsla,
     pub text: Hsla,
+    pub check: Hsla,
+    pub edge: Option<Hsla>,
     pub stroke: Hsla,
 }
 
@@ -174,11 +177,31 @@ pub struct DrawerColors {
 /// it, which takes about a tenth off the lightness and the chroma.
 fn drawer(front: (f32, f32, f32), text: (f32, f32, f32), stroke: (f32, f32, f32)) -> DrawerColors {
     let (l, c, h) = front;
+    let text: Hsla = oklch(text.0, text.1, text.2).into();
     DrawerColors {
         open: oklch(l, c, h).into(),
         closed: oklch(l * 0.895, c * 0.895, h).into(),
-        text: oklch(text.0, text.1, text.2).into(),
+        text,
+        check: text.opacity(0.9),
+        edge: None,
         stroke: oklch(stroke.0, stroke.1, stroke.2).into(),
+    }
+}
+
+/// An empty drawer (`references/drawers-empty.html`, Empty): in the page's own color (`page`), a
+/// shade darker pushed in as the others are, a hairline round it (`edge`), its name and key in
+/// the headings' color (`text`), and only its check green. The line under its name isn't its: a
+/// drawer's own stays (`Theme::drawer_holding`).
+fn empty_drawer(
+    page: (f32, f32, f32),
+    text: (f32, f32, f32),
+    check: (f32, f32, f32),
+    edge: (f32, f32, f32),
+) -> DrawerColors {
+    DrawerColors {
+        check: oklch(check.0, check.1, check.2).into(),
+        edge: Some(oklch(edge.0, edge.1, edge.2).into()),
+        ..drawer(page, text, page)
     }
 }
 
@@ -189,6 +212,20 @@ impl Theme {
             Mailbox::Later => self.get_back_to,
             Mailbox::Archive => self.archive,
             _ => self.sort_through,
+        }
+    }
+
+    /// A drawer's colors as it is, holding `count` messages: its own; or, Sort through or Get
+    /// back to with nothing in it, in the page's color, only its check green. The line under its
+    /// name keeps its own color, empty or not. The archive is always gray.
+    pub fn drawer_holding(&self, mailbox: Mailbox, count: usize) -> DrawerColors {
+        let own = self.drawer(mailbox);
+        if count > 0 || mailbox == Mailbox::Archive {
+            return own;
+        }
+        DrawerColors {
+            stroke: own.stroke,
+            ..self.empty_drawer
         }
     }
 
@@ -249,6 +286,13 @@ impl Theme {
                 (0.790, 0.012, 250.),
                 (0.280, 0.015, 250.),
                 (0.740, 0.014, 250.),
+            ),
+            // The page's `background`, the `heading`s' text and the `border`.
+            empty_drawer: empty_drawer(
+                (0.984, 0.005, 240.),
+                (0.440, 0.020, 252.),
+                (0.600, 0.170, 142.),
+                (0.880, 0.010, 240.),
             ),
             drawer_shadow: oklch(0.300, 0.050, 255.).hsla().alpha(0.40),
             image_chip: oklch(0.955, 0.012, 240.).into(),
@@ -318,6 +362,14 @@ impl Theme {
                 (0.500, 0.009, 70.),
                 (0.940, 0.005, 70.),
                 (0.540, 0.009, 70.),
+            ),
+            // The page's `background`, the `heading`s' text and the `border`; the check lighter
+            // on the dark page.
+            empty_drawer: empty_drawer(
+                (0.215, 0.005, 70.),
+                (0.770, 0.010, 80.),
+                (0.760, 0.150, 142.),
+                (0.355, 0.007, 70.),
             ),
             drawer_shadow: oklch(0., 0., 0.).hsla().alpha(0.45),
             image_chip: oklch(0.300, 0.008, 70.).into(),
@@ -504,5 +556,31 @@ impl AssetSource for Assets {
 
     fn list(&self, _path: &str) -> gpui::Result<Vec<SharedString>> {
         Ok(Vec::new())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn an_empty_drawer_is_in_the_pages_color_its_check_green_and_its_line_its_own() {
+        for theme in [Theme::light(ThemeMode::Light), Theme::dark(ThemeMode::Dark)] {
+            for mailbox in [Mailbox::Inbox, Mailbox::Later] {
+                let own = theme.drawer(mailbox);
+                assert_eq!(theme.drawer_holding(mailbox, 3), own);
+                let empty = theme.drawer_holding(mailbox, 0);
+                assert_eq!(empty.open, theme.background);
+                assert_eq!(empty.text, theme.heading);
+                assert_eq!(empty.edge, Some(theme.border));
+                // Green: about a third of the way round (OKLCH's 142° is HSL's 106°).
+                let hue = empty.check.h * 360.;
+                assert!((90. ..150.).contains(&hue), "green: {:?}", empty.check);
+                // Never green, its line: the drawer's own color.
+                assert_eq!(empty.stroke, own.stroke);
+            }
+            // The archive stays gray.
+            assert_eq!(theme.drawer_holding(Mailbox::Archive, 0), theme.archive);
+        }
     }
 }

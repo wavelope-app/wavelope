@@ -20,8 +20,9 @@ What it's for:
   Sort through (yellow), everything in the inbox, read or not, newest first (a message read stays
   where it is); Get back to (red), where `e` puts a thread; and the archive (gray), where `a` does.
   `i` puts one back to sort through. The open one is pulled out, in its full color; on each, how
-  many messages it holds (a check when it's empty) and the key that moves one into it, an arrow
-  pointing into it in its keycap. A click opens one. They stand in a mist of the page's color, the
+  many messages it holds and the key that moves one into it, an arrow pointing into it in its
+  keycap. Empty, Sort through and Get back to lose their color: in the page's own, a hairline
+  round them, only their check is green. A click opens one. They stand in a mist of the page's color, the
   list fading into it as it scrolls under them. The open drawer's name heads its list, centered,
   underlined in its color by a stroke thinning out to a point at its left end and to a soft, round
   tip at its right, a degree off, drawn in from the left as the drawer opens

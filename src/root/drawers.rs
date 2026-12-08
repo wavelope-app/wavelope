@@ -4,7 +4,9 @@
 //! pushed in, a shade darker, a shadow inside along their top. On each, its name, how many
 //! messages it holds, read or not (a check when it's empty), and on its right the key that moves
 //! the selected message into it, with an arrow pointing down into it in its keycap. A click opens
-//! it (Tab and ⇧Tab go from one to the next too).
+//! it (Tab and ⇧Tab go from one to the next too). Empty, Sort through and Get back to are in the
+//! page's own color, a hairline round them, and only their check is green
+//! (`references/drawers-empty.html`, Empty): the archive stays gray.
 //!
 //! They stand in a mist, the page's own color thickening from nothing at its top: the list fades
 //! into it as it scrolls under them, and stops there for the mouse but for scrolling.
@@ -103,9 +105,9 @@ impl Root {
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let open = mailbox == self.tab;
-        let colors = theme.drawer(mailbox);
-        let pushed_in = if open { 0. } else { PUSHED_IN };
         let count = self.counts.get(&mailbox).copied().unwrap_or(0);
+        let colors = theme.drawer_holding(mailbox, count);
+        let pushed_in = if open { 0. } else { PUSHED_IN };
         let text = colors.text;
         let inset = |alpha: f32, y: f32, blur: f32, spread: f32, light: bool| BoxShadow {
             color: if light {
@@ -140,7 +142,7 @@ impl Root {
             ]
         };
         let how_many = if count == 0 {
-            icon("icons/check-bold.svg", 17., text.opacity(0.9)).into_any_element()
+            icon("icons/check-bold.svg", 17., colors.check).into_any_element()
         } else {
             div()
                 .flex_none()
@@ -178,9 +180,13 @@ impl Root {
             .flex()
             .items_center()
             .gap(px(9.))
-            .pl(px(18.))
-            .pr(px(9.))
+            // 18 and 9 from its sides, inside its edge.
+            .pl(px(17.))
+            .pr(px(8.))
             .rounded(px(9.))
+            // Every drawer's edge, so they all lay out alike: seen only round an empty one.
+            .border_1()
+            .border_color(colors.edge.unwrap_or(gpui::transparent_black()))
             .bg(if open { colors.open } else { colors.closed })
             .shadow(shadows)
             .text_color(text)

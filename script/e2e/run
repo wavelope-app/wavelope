@@ -667,6 +667,20 @@ log_mark
 key $KEY_I
 check "I again" wait_for 3 log_since "moved email $q4 to inbox"
 sleep 1.3
+# The sample's message is all that's left there: I on it too empties the drawer, which loses its
+# red (the page's color, only its check green; see the screenshot).
+waiting=$(sql "select id from emails where mailbox = 'later'")
+log_mark
+key $KEY_I
+check "I on the last message in Get back to" wait_for 3 log_since "moved email $waiting to inbox"
+check "empties it" equals "$(sql "select count(*) from emails where mailbox = 'later'")" 0
+sleep 1.3
+shot 08c-get-back-to-empty
+log_mark
+key $KEY_Z cmd
+check "⌘Z puts it back" wait_for 3 log_since "undid Moved to Sort through of email $waiting"
+check "in Get back to" equals "$(mailbox_of "$waiting")" later
+sleep 1.3
 position=$(at "drawer inbox")
 log_mark
 click "${position%,*}" "${position#*,}"
