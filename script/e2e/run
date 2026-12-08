@@ -1423,13 +1423,36 @@ key $KEY_RETURN
 check "back to the system's appearance, the ⋮ menu's first row" \
   wait_for 3 log_since "appearance: system"
 
-step "The Trash keeps mail 30 days, then deletes it for good"
+step "The Trash keeps mail 30 days; Empty deletes all of it for good, after asking"
 log_mark
 key $KEY_7
 check "7 shows the Trash" wait_for 3 log_since "showed tab trash"
 check "its name over it" wait_for 3 log_has "title trash at "
+trashed=$(sql "select count(*) from emails where mailbox = 'trash'")
+check "with mail in it" bash -c "(( $trashed > 0 ))"
+check "and Empty on the right" wait_for 3 log_has "empty trash button at "
 sleep 0.8
 shot 16c-trash
+position=$(at "empty trash button")
+log_mark
+click "${position%,*}" "${position#*,}"
+check "Empty asks first" wait_for 3 log_since "asked about emptying the trash"
+sleep 0.4
+shot 16d-empty-trash-question
+key $KEY_ESCAPE
+check "Escape: no" wait_for 3 log_since "cancelled emptying the trash"
+check "the Trash keeps it all" \
+  equals "$(sql "select count(*) from emails where mailbox = 'trash'")" "$trashed"
+log_mark
+click "${position%,*}" "${position#*,}"
+check "Empty asks again" wait_for 3 log_since "asked about emptying the trash"
+key $KEY_RETURN
+check "Return: everything in it deleted for good" \
+  wait_for 3 log_since "emptied the trash: $trashed emails"
+check "nothing left in it" equals "$(sql "select count(*) from emails where mailbox = 'trash'")" 0
+check "its list says so, with its drawing" wait_for 3 log_since "drawing of empty trash at "
+sleep 0.8
+shot 16e-trash-emptied
 # For the relaunch: a message in the Trash for 31 days (its time there set back by hand).
 log_mark
 key $KEY_1

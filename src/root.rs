@@ -206,6 +206,7 @@ impl Root {
             cx.subscribe_in(&list, window, |this, _, event, window, cx| match event {
                 MailListEvent::Open(id) => this.open_email(*id, window, cx),
                 MailListEvent::OpenInWindow(id) => this.open_in_window(*id, cx),
+                MailListEvent::EmptyTrash => this.ask_empty_trash(window, cx),
             }),
             cx.subscribe_in(
                 &search,
@@ -439,6 +440,40 @@ impl Root {
                 match answer {
                     Answer::Yes => this.act_on(ask.action(), id, window, cx),
                     Answer::No => debug_log(format_args!("cancelled {what}")),
+                }
+                cx.notify();
+            },
+        );
+        self.asking = Some(asking);
+        cx.notify();
+    }
+
+    /// The Trash's Empty: it asks first, over the page; yes deletes all of it for good.
+    fn ask_empty_trash(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let count = match cx.global::<Store>().count(Mailbox::Trash) {
+            Ok(0) => return,
+            Ok(count) => count,
+            Err(error) => return eprintln!("failed to count the trash: {error:#}"),
+        };
+        debug_log(format_args!("asked about emptying the trash"));
+        let asking = Asking::empty_trash(
+            count,
+            window,
+            cx,
+            |this, answer, had_keyboard, window, cx| {
+                this.asking = None;
+                if had_keyboard {
+                    this.focus_page(window, cx);
+                }
+                match answer {
+                    Answer::Yes => {
+                        if let Err(error) =
+                            mail::mail(cx).update(cx, |mail, cx| mail.empty_trash(cx))
+                        {
+                            eprintln!("failed to empty the trash: {error:#}");
+                        }
+                    }
+                    Answer::No => debug_log(format_args!("cancelled emptying the trash")),
                 }
                 cx.notify();
             },

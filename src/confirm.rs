@@ -1,10 +1,10 @@
 //! A question before doing something that lasts or that undoes a choice made: moving a sender to
 //! News files their mail there from now on (`⇧N`); moving an approved sender's message to spam
-//! (`x`), or blocking them (`e`), goes back on approving them (`mail::asks_first`). Over the page,
-//! a sheet with the question and its two answers, each led by its key: Return does it, Escape
-//! doesn't (nor does a click beside the sheet, or the keyboard going elsewhere: another tab, ⌘N).
-//! While it's open it has the keyboard, in the `Modal` key context, where the mail shortcuts don't
-//! work (`keys::bind_keys`).
+//! (`x`), or blocking them (`e`), goes back on approving them (`mail::asks_first`); emptying the
+//! Trash deletes what's in it for good (its Empty button). Over the page, a sheet with the question
+//! and its two answers, each led by its key: Return does it, Escape doesn't (nor does a click
+//! beside the sheet, or the keyboard going elsewhere: another tab, ⌘N). While it's open it has the
+//! keyboard, in the `Modal` key context, where the mail shortcuts don't work (`keys::bind_keys`).
 
 use gpui::{
     App, AppContext, ClickEvent, Context, Entity, EventEmitter, FocusHandle, KeyBinding,
@@ -206,6 +206,41 @@ impl Asking {
         answered: impl Fn(&mut T, Answer, bool, &mut Window, &mut Context<T>) + 'static,
     ) -> Self {
         let (title, detail, yes) = words(ask, sender);
+        Self::with_words(title, detail, yes, window, cx, answered)
+    }
+
+    /// Asks whether to empty the Trash, `count` messages deleted for good, as `new` asks.
+    pub fn empty_trash<T: 'static>(
+        count: usize,
+        window: &mut Window,
+        cx: &mut Context<T>,
+        answered: impl Fn(&mut T, Answer, bool, &mut Window, &mut Context<T>) + 'static,
+    ) -> Self {
+        let messages = if count == 1 {
+            "the message".to_string()
+        } else {
+            format!("all {count} messages")
+        };
+        let detail =
+            format!("This permanently deletes {messages} in the Trash. It can't be undone.");
+        Self::with_words(
+            "Empty the Trash?".into(),
+            detail,
+            "Empty",
+            window,
+            cx,
+            answered,
+        )
+    }
+
+    fn with_words<T: 'static>(
+        title: String,
+        detail: String,
+        yes: &'static str,
+        window: &mut Window,
+        cx: &mut Context<T>,
+        answered: impl Fn(&mut T, Answer, bool, &mut Window, &mut Context<T>) + 'static,
+    ) -> Self {
         let question = cx.new(|cx| Question::new(title, detail, yes, window, cx));
         let focus_handle = question.read(cx).focus_handle.clone();
         window.focus(&focus_handle, cx);

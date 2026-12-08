@@ -366,6 +366,28 @@ fn keycap(key: &'static str, background: Hsla, border: Hsla, color: Hsla) -> Div
         .child(key)
 }
 
+/// A button that loses what's there for good, in red: the Trash's Empty (it asks first).
+pub fn danger_button(id: &'static str, label: &'static str, theme: &Theme) -> Stateful<Div> {
+    let hover = theme.danger.opacity(0.88);
+    div()
+        .id(id)
+        .flex_none()
+        .h(ui_px(30.))
+        .flex()
+        .items_center()
+        .px(px(14.))
+        .rounded(px(8.))
+        .bg(theme.danger)
+        .cursor_pointer()
+        .text_size(ui_px(14.))
+        .font_weight(gpui::FontWeight::SEMIBOLD)
+        .text_color(theme.accent_text)
+        .hover(move |style| style.bg(hover))
+        // Keep the keyboard where it is (the list, not the button).
+        .on_mouse_down(MouseButton::Left, |_, window, _| window.prevent_default())
+        .child(label)
+}
+
 /// What a `key_button` does: something ordinary, something that loses what's there (in red),
 /// or what the row is for (in the accent's blue).
 #[derive(Clone, Copy, PartialEq, Eq)]

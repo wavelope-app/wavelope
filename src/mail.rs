@@ -245,6 +245,14 @@ impl Mail {
         Ok(Some(done))
     }
 
+    /// Empties the Trash: everything in it deleted for good, after asking (`confirm.rs`).
+    /// Returns how many messages went.
+    pub fn empty_trash(&mut self, cx: &mut Context<Self>) -> Result<usize> {
+        let destroyed = self.destroy_trash(None, cx)?;
+        debug_log(format_args!("emptied the trash: {destroyed} emails"));
+        Ok(destroyed)
+    }
+
     /// Deletes for good what's been in the Trash `TRASH_DAYS` (`store::TRASH_DAYS`).
     fn purge_trash(&mut self, cx: &mut Context<Self>) {
         let before = Utc::now() - chrono::Duration::days(TRASH_DAYS);

@@ -109,9 +109,10 @@ What it's for:
   shows nothing else (not the news).
 - **Trash.** `⌫` moves a message to the Trash; there, `⌫` puts it back where it was.
   A discarded draft goes there too. The Trash is a drawer; Drafts is the last tab. It keeps a
-  message 30 days, as it says under its name, then deletes it for good (as the app starts, and every
-  hour while it runs). Gone for good, the server's told to destroy it too, and ⌘Z has nothing of it
-  to put back.
+  message 30 days, as it says under its name, then deletes it for good (as the app starts, and
+  every hour while it runs); Empty, red, on the right of its name, deletes all of it for good,
+  after asking (Return, Escape). Gone for good, the server's told to destroy it too, and ⌘Z has
+  nothing of it to put back.
 - **Blocking.** `e` (beside `q` on a new sender's message) blocks the sender for good: their
   mail in the inbox and News, and whatever they send later, goes to Blocked, a drawer (`8`),
   where none of it loads remote content. A blocked sender isn't approved or in the news
@@ -308,7 +309,7 @@ and `q` have none (`⌘E` is monospaced while writing, `⌘Q` quits), nor has `w
 | `root/more_menu.rs` | the ⋮ menu and its keys |
 | `root/drawers.rs` | the inbox's drawers along the bottom of every page with mail, in a mist: Sort through, Get back to, the archive; pulled out, pushed in or level; their counts and keys |
 | `tab_pill.rs` | the open tab's pill sliding over to the next one |
-| `mail_list.rs` | the list of messages: its name over it (the Trash's with how long it keeps mail), and the dates over a mailbox's, paged |
+| `mail_list.rs` | the list of messages: its name over it (the Trash's with how long it keeps mail, and Empty), and the dates over a mailbox's, paged |
 | `underline.rs` | the line under the open drawer's name, thinning out to a point on the left and a soft tip on the right, drawn in as it opens (its outline unit tested) |
 | `email_view.rs` | a message on its sheet: body, attachments, marking it read in its corner; the band over a new or blocked sender's (their address, what doesn't load, Approve and Block); its thread, every message in full, the current one with the gold dot |
 | `margin.rs` | who wrote a message, beside its sheet: their picture, name and when, theirs on the left, mine on the right |
@@ -321,7 +322,7 @@ and `q` have none (`⌘E` is monospaced while writing, `⌘Q` quits), nor has `w
 | `settings_page.rs` | identity, signatures, language rules |
 | `help.rs` | the keyboard shortcuts panel |
 | `keys.rs` | the mail actions and their key bindings (`on_mail_actions` hooks them up in a window) |
-| `confirm.rs` | a question over the page before something that lasts (moving a sender to News), Return or Escape |
+| `confirm.rs` | a question over the page before something that lasts (moving a sender to News, an approved sender's message to Spam, blocking them, emptying the Trash), Return or Escape |
 | `languages.rs` | language rules: address, domain, top-level domain |
 | `rich.rs` | rich text, what a message's sheet shows and what's written: paragraphs (text, headings, list items, a table's rows; quoted or not) and spans (bold, italic, struck through, monospaced, links, images); plain text and our subset of HTML out (no gpui: unit tested) |
 | `rich/from_text.rs` | a text part as rich text, tidied: `format=flowed` joined, `>` quotes, links written out by newsletters (`text ( URL )`, `<URL>`, `[URL]`) shown as their text, `**bold**`, leftover HTML codes decoded, invisible padding gone, Outlook's unquoted original made a quote |
@@ -393,10 +394,10 @@ marked read only once G has gone to its end; ⌃U and ⌃D gliding half a page u
 archive's list, m folding its corner back down and up again), scrolls the archive until it loads the
 next page and goes to its very end with G, glides half a page down and back up its list with ⌃D and
 ⌃U (the selection staying, a nudge of the mouse too), moves through the ⋮ menu by keyboard, switches
-to dark mode and back, opens the settings and the shortcuts, and quits and relaunches, a message 30
-days in the Trash (by hand) deleted for good as it starts. Each step is checked against the app's
-log (`WATERWAY_DEBUG`) and the database. Screenshots, the log and a recording go to
-`target/e2e/<timestamp>/`.
+to dark mode and back, empties the Trash (Escape at the question first, then Return), opens the
+settings and the shortcuts, and quits and relaunches, a message 30 days in the Trash (by hand)
+deleted for good as it starts. Each step is checked against the app's log (`WATERWAY_DEBUG`) and the
+database. Screenshots, the log and a recording go to `target/e2e/<timestamp>/`.
 
 ## Testing in a macOS VM
 

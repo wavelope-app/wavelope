@@ -127,12 +127,14 @@ pub enum MailListEvent {
     Open(i64),
     /// ⌘-click: in its own window.
     OpenInWindow(i64),
+    /// The Trash's Empty button: everything in it deleted for good, once asked.
+    EmptyTrash,
 }
 
 #[derive(Clone, Debug, PartialEq)]
 enum Row {
     /// The list's name over it, a drawer's or a tab's (not a search's), underlined in its color
-    /// (`Theme::section`); the Trash's with how long it keeps mail.
+    /// (`Theme::section`); the Trash's with what it does with old mail, and Empty.
     Title(Mailbox),
     /// A heading over a section: a date over the messages from then (Today, Last week, October
     /// 2025), small and in capitals, a faint line after it.
@@ -622,7 +624,7 @@ impl MailList {
 
     /// The list's name over it, in the middle of the column, a little gray (as a heading is),
     /// underlined in its color; the line drawn in from the left as the list opens. The Trash's
-    /// says under it how long it keeps mail.
+    /// says under it how long it keeps mail, and has Empty on the right while it has any.
     fn render_title(
         &self,
         mailbox: Mailbox,
@@ -650,6 +652,33 @@ impl MailList {
                 .child(format!(
                     "Messages in the Trash are deleted for good after {TRASH_DAYS} days."
                 ))
+        });
+        let empty = (trash && !self.emails.is_empty()).then(|| {
+            div()
+                .absolute()
+                .right_0()
+                .top(px(DRAWER_NAME_TOP))
+                .h(px(DRAWER_NAME_LINE_HEIGHT))
+                .flex()
+                .items_center()
+                .child(
+                    ui::danger_button("empty-trash", "Empty", theme)
+                        .on_click(cx.listener(|_, _, _, cx| cx.emit(MailListEvent::EmptyTrash)))
+                        // Where it is, for the e2e test to click.
+                        .child(
+                            canvas(
+                                |bounds, _, _| {
+                                    layout::log_position(
+                                        "empty trash button".into(),
+                                        bounds.center(),
+                                    )
+                                },
+                                |_, _, _, _| {},
+                            )
+                            .absolute()
+                            .size_full(),
+                        ),
+                )
         });
         let name = div()
             .pt(px(DRAWER_NAME_TOP))
@@ -689,6 +718,7 @@ impl MailList {
             .relative()
             .child(name)
             .children(note)
+            .children(empty)
             .into_any_element()
     }
 
