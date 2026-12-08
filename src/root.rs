@@ -318,7 +318,11 @@ impl Root {
     ) {
         window.focus(&view.focus_handle(cx), cx);
         let landing = self.landing.clone();
-        view.update(cx, |view, _| view.set_landing(landing));
+        let under_drawers = self.drawers_over_mail();
+        view.update(cx, |view, _| {
+            view.set_landing(landing);
+            view.set_under_drawers(under_drawers);
+        });
         self.page = Page::Email(view);
         self.open_menu = None;
         cx.notify();
@@ -1466,7 +1470,7 @@ impl Render for Root {
                     .bg(theme.background)
                     .child(content)
                     .children(
-                        self.shows_drawers()
+                        self.shows_drawers(cx)
                             .then(|| self.render_drawers(gulp, &theme, cx)),
                     )
                     .children(self.asking.as_ref().map(Asking::render)),

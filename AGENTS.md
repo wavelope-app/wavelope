@@ -105,9 +105,10 @@ phases.
   together.
 - The tabs and their digits: `Mailbox::TABS` (Inbox, Sent, News, Spam) are on the toolbar; the
   inbox's drawers, `Mailbox::DRAWERS` (Sort through, which is the inbox, Get back to, Archive),
-  along the bottom of its page (`root/drawers.rs`), the Inbox tab open with any of them
-  (`root::toolbar_tab`). The digits go in `Mailbox::NUMBERED`'s order: Inbox, Sent, News, Archive
-  (its drawer) and Spam `1`–`5`, Drafts, Trash and Blocked (in the ⋮ menu) `6`, `7` and `8`
+  along the bottom of every page with mail but the Drafts' and the Trash's (`root/drawers.rs`,
+  `Mailbox::has_drawers`; not while a reply's written in a thread), the Inbox tab open with any of
+  them (`root::toolbar_tab`). The digits go in `Mailbox::NUMBERED`'s order: Inbox, Sent, News,
+  Archive (its drawer) and Spam `1`–`5`, Drafts, Trash and Blocked (in the ⋮ menu) `6`, `7` and `8`
   (`Mailbox::ALL` adds Get back to, which has no digit). Tab and ⇧Tab go from drawer to drawer
   (`Mailbox::step_drawer`). `0` opens the ⋮ menu (`MoreItem::GROUPS` are its rows, which the keys go through;
   while it's open it has the keyboard, in the `MoreMenu` context). The e2e script presses them by
@@ -131,8 +132,9 @@ phases.
   (images are chips), and the original's web view only when `Store::remote_content` says so,
   which fails closed. Attachments download only when opened.
 - A message is marked read only by being the current one in an `EmailView` for `MARK_READ_AFTER` (3
-  s) from when the bottom of its sheet is on the page, its countdown in the corner all of it
-  (`EmailView::end_shown`, from the countdown's canvas as it's drawn), in any window; opening it
+  s) from when the bottom of its sheet is on the page, its countdown in the corner all of it, above
+  the drawers where they're over the page (`EmailView::end_shown`, from the countdown's canvas as
+  it's drawn), in any window; opening it
   doesn't. `marking email N as read` is logged when that starts. That isn't an action to undo
   (`Mail::mark_seen`).
 - A thread shows every message in full, each a direct child of the scrolling column (so
@@ -173,8 +175,8 @@ phases.
 - Sort through lists everything in the inbox, read or not, in one list, newest first
   (`mail_list::inbox`): a message read stays where it is. A new sender's mail is no different there
   but for its badge. Only archiving or moving a message takes it out. Each drawer's list starts with
-  its name (`Row::Drawer`, underlined by `underline.rs`) and leaves `ui::DRAWERS_HEIGHT` under its
-  last row for the drawers over it.
+  its name (`Row::Drawer`, underlined by `underline.rs`). Every list the drawers are over leaves
+  `ui::DRAWERS_HEIGHT` under its last row for them, and a thread as much under its last sheet.
 - Threads: `emails.thread_id` (the server's thread id in Phase 5; `local:<id>` for one found
   here). A reply joins the thread of what it answers when its draft is first saved
   (`Store::join_thread`); a message on its own has none. A thread shows everything in it but

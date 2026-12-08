@@ -916,8 +916,15 @@ shot_front 10b-original
 key $KEY_W cmd
 check "⌘W closes it" wait_for 3 log_since "closed the original of email $byte"
 check "one window again" wait_for 3 windows_are 1
-key $KEY_ESCAPE
-check "Escape goes back to the list" wait_for 3 log_since "showed list"
+# The drawers are over a message from News too, level (as low as one pushed in, where Get back
+# to's was last drawn): a click there opens it, once the window has the focus back.
+sleep 0.5
+position=$(at "drawer later")
+log_mark
+click "${position%,*}" "${position#*,}"
+check "the drawers are over the newsletter: a click on Get back to's opens it" \
+  wait_for 3 log_since "showed tab later"
+check "its list" wait_for 3 log_since "showed list"
 
 step "News: open a message in its own window, and archive it there"
 log_mark

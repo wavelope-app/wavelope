@@ -20,8 +20,9 @@ pub const PAGE_INSET: f32 = 8.;
 pub const PAGE_RADIUS: f32 = 14.;
 /// The room between the top of the page (where the frame ends) and what's on it.
 pub const PAGE_TOP: f32 = 40.;
-/// The room the inbox's drawers take along the bottom of its page, the mist they stand in
-/// included (`root/drawers.rs`): a drawer's list leaves that much under its last row.
+/// The room the inbox's drawers take along the bottom of the page, the mist they stand in
+/// included (`root/drawers.rs`): a list they're over leaves that much under its last row, and a
+/// thread under its last sheet (`email_view::BOTTOM_ROOM`).
 pub const DRAWERS_HEIGHT: f32 = 120.;
 /// The ⋮ menu's labels and separators; its rows are 30 px high (in the interface's scale, as
 /// the labels are), as every menu item is.

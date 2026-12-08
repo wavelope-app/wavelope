@@ -284,6 +284,12 @@ impl Mailbox {
         Self::DRAWERS.contains(&self)
     }
 
+    /// The drawers show over its list and its messages: its mail can go into one (I, E, A), so
+    /// everywhere but the Drafts and the Trash, where those keys do nothing.
+    pub fn has_drawers(self) -> bool {
+        !matches!(self, Mailbox::Drafts | Mailbox::Trash)
+    }
+
     /// Tab (`forward`) or ⇧Tab from this mailbox: the next drawer, or the one before, around;
     /// from anywhere else, Sort through, where the drawers start.
     pub fn step_drawer(self, forward: bool) -> Mailbox {
@@ -2063,6 +2069,17 @@ mod tests {
             assert_eq!(mailbox.step_drawer(true), Inbox);
             assert_eq!(mailbox.step_drawer(false), Inbox);
         }
+    }
+
+    #[test]
+    fn the_drawers_show_wherever_mail_can_go_into_one() {
+        use Mailbox::*;
+        for mailbox in [Inbox, Later, Archive, Sent, News, Junk, Blocked] {
+            assert!(mailbox.has_drawers(), "{mailbox:?}");
+        }
+        // Not a draft, nor what's in the Trash: I, E and A do nothing there.
+        assert!(!Drafts.has_drawers());
+        assert!(!Trash.has_drawers());
     }
 
     #[test]

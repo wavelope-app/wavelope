@@ -1,7 +1,14 @@
-//! The inbox's drawers, along the bottom of its page over the list (`references/inbox-mist.html`,
-//! "Mist"): Sort through (the inbox, yellow), Get back to (red) and the archive (gray). The open
-//! one is pulled out, taller and in its full color, a shadow under it on the page; the others are
-//! pushed in, a shade darker, a shadow inside along their top. On each, its name, how many
+//! The inbox's drawers, along the bottom of the page over the mail (`references/inbox-mist.html`,
+//! "Mist"): Sort through (the inbox, yellow), Get back to (red) and the archive (gray). They're
+//! over every page with mail, so a message goes into one from anywhere
+//! (`references/drawers-empty.html`): the inbox's lists, Sent, News, Spam, Blocked, search
+//! results, and a message's page from any of them; not the Drafts' nor the Trash's
+//! (`Mailbox::has_drawers`), and not while a reply's being written at the bottom of a thread.
+//!
+//! On the inbox's list, the drawer whose list it is is pulled out, taller and in its full color,
+//! a shadow under it on the page; the others are pushed in, a shade darker, a shadow inside along
+//! their top. Anywhere else, none is open: they're level, in their full color, as low as one
+//! pushed in, a little shadow under each ("Level"). On each, its name, how many
 //! messages it holds, read or not (a check when it's empty), and on its right the key that moves
 //! the selected message into it, with an arrow pointing down into it in its keycap. A click opens
 //! it (Tab and ⇧Tab go from one to the next too). Empty, Sort through and Get back to are in the
@@ -12,7 +19,7 @@
 //! into it as it scrolls under them, and stops there for the mouse but for scrolling.
 
 use gpui::{
-    AnyElement, Bounds, BoxShadow, ClickEvent, Context, MouseButton, Pixels, canvas, div,
+    AnyElement, App, Bounds, BoxShadow, ClickEvent, Context, MouseButton, Pixels, canvas, div,
     linear_color_stop, linear_gradient, point, prelude::*, px,
 };
 
@@ -47,10 +54,44 @@ fn key(mailbox: Mailbox) -> &'static str {
     }
 }
 
+/// How a drawer sits: pulled out (the page is its list), pushed in (it's another drawer's), or
+/// level (the page is anything else: none is open).
+#[derive(Clone, Copy, PartialEq)]
+enum Sit {
+    Out,
+    In,
+    Level,
+}
+
 impl Root {
-    /// The drawers show on the inbox's list, one of them open, not while searching.
-    pub(super) fn shows_drawers(&self) -> bool {
-        matches!(self.page, Page::List) && !self.searching && self.tab.is_drawer()
+    /// The drawers show over a list or a message from the tab open (or the search), if mail there
+    /// can go into them (`drawers_over_mail`), but not while a reply's being written at the bottom
+    /// of a thread: the keys go to the reply then, not the mail.
+    pub(super) fn shows_drawers(&self, cx: &App) -> bool {
+        match &self.page {
+            Page::List => self.drawers_over_mail(),
+            Page::Email(view) => self.drawers_over_mail() && !view.read(cx).writing_reply(),
+            Page::Settings(_) | Page::Compose { .. } => false,
+        }
+    }
+
+    /// Whether the drawers go over the mail of the tab open, or the search's (all of it).
+    pub(super) fn drawers_over_mail(&self) -> bool {
+        self.searching || self.tab.has_drawers()
+    }
+
+    /// The inbox's list open, its drawer is pulled out and the others pushed in; anywhere else,
+    /// they're level.
+    fn sit(&self, mailbox: Mailbox) -> Sit {
+        let drawer_list =
+            matches!(self.page, Page::List) && !self.searching && self.tab.is_drawer();
+        if !drawer_list {
+            Sit::Level
+        } else if mailbox == self.tab {
+            Sit::Out
+        } else {
+            Sit::In
+        }
     }
 
     /// The mist along the bottom of the page and the drawers in it. While one swallows an
@@ -96,7 +137,7 @@ impl Root {
             .into_any_element()
     }
 
-    /// One drawer: open (pulled out) or not, and `pull` further out than that.
+    /// One drawer: pulled out, pushed in or level (`sit`), and `pull` further out than that.
     fn render_drawer(
         &self,
         mailbox: Mailbox,
@@ -104,10 +145,10 @@ impl Root {
         theme: &Theme,
         cx: &mut Context<Self>,
     ) -> AnyElement {
-        let open = mailbox == self.tab;
+        let sit = self.sit(mailbox);
         let count = self.counts.get(&mailbox).copied().unwrap_or(0);
         let colors = theme.drawer_holding(mailbox, count);
-        let pushed_in = if open { 0. } else { PUSHED_IN };
+        let pushed_in = if sit == Sit::Out { 0. } else { PUSHED_IN };
         let text = colors.text;
         let inset = |alpha: f32, y: f32, blur: f32, spread: f32, light: bool| BoxShadow {
             color: if light {
@@ -120,26 +161,32 @@ impl Root {
             spread_radius: px(spread),
             inset: true,
         };
+        let under = |y: f32, blur: f32, spread: f32| BoxShadow {
+            color: theme.drawer_shadow,
+            offset: point(px(0.), px(y)),
+            blur_radius: px(blur),
+            spread_radius: px(spread),
+            inset: false,
+        };
         // Lit along its top edge, a darker line along its bottom; pulled out, a shadow under it
-        // on the page; pushed in, the shadow of the cabinet inside along its top.
-        let shadows = if open {
-            vec![
+        // on the page; pushed in, the shadow of the cabinet inside along its top; level, a
+        // little shadow under it.
+        let shadows = match sit {
+            Sit::Out => vec![
                 inset(0.40, 1., 0., 0., true),
                 inset(0.10, -2., 0., 0., false),
-                BoxShadow {
-                    color: theme.drawer_shadow,
-                    offset: point(px(0.), px(5.)),
-                    blur_radius: px(9.),
-                    spread_radius: px(-4.),
-                    inset: false,
-                },
-            ]
-        } else {
-            vec![
+                under(5., 9., -4.),
+            ],
+            Sit::In => vec![
                 inset(0.22, 1., 0., 0., true),
                 inset(0.12, -2., 0., 0., false),
                 inset(0.30, 9., 12., -8., false),
-            ]
+            ],
+            Sit::Level => vec![
+                inset(0.32, 1., 0., 0., true),
+                inset(0.10, -2., 0., 0., false),
+                under(3., 6., -3.),
+            ],
         };
         let how_many = if count == 0 {
             icon("icons/check-bold.svg", 17., colors.check).into_any_element()
@@ -187,7 +234,11 @@ impl Root {
             // Every drawer's edge, so they all lay out alike: seen only round an empty one.
             .border_1()
             .border_color(colors.edge.unwrap_or(gpui::transparent_black()))
-            .bg(if open { colors.open } else { colors.closed })
+            .bg(if sit == Sit::In {
+                colors.closed
+            } else {
+                colors.open
+            })
             .shadow(shadows)
             .text_color(text)
             .text_size(ui_px(16.))

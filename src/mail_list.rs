@@ -14,8 +14,9 @@
 //! opens). Sort through: everything in the inbox, read or not, newest first; a sender not approved
 //! yet is no different but for their name in purple, a question mark in a circle before it. Get
 //! back to: what E put there, newest first. Archive: as the other mailboxes, by date. Empty, a
-//! drawer says so, and nothing more. A drawer's list leaves room at its bottom for the drawers over
-//! it.
+//! drawer says so, and nothing more. The drawers are over every list whose mail can go into them
+//! (all but the Drafts' and the Trash's, search results too): it leaves room at its bottom for
+//! them.
 //!
 //! The other mailboxes load a page at a time as they scroll, under headings by date: Today,
 //! Yesterday, Last week, October 2025.
@@ -213,11 +214,16 @@ impl MailList {
         self.mode == ListMode::Mailbox(Mailbox::Drafts)
     }
 
-    /// The room under the last row: a drawer's list leaves room for the drawers over it.
+    /// The room under the last row: room for the drawers, where they're over the list.
     fn bottom(&self) -> f32 {
-        match self.mode {
-            ListMode::Mailbox(mailbox) if mailbox.is_drawer() => ui::DRAWERS_HEIGHT,
-            _ => LIST_BOTTOM,
+        let drawers = match &self.mode {
+            ListMode::Mailbox(mailbox) => mailbox.has_drawers(),
+            ListMode::Search(_) => true,
+        };
+        if drawers {
+            ui::DRAWERS_HEIGHT
+        } else {
+            LIST_BOTTOM
         }
     }
 
@@ -945,7 +951,7 @@ const SHEET_HEIGHT: f32 =
     2. * SHEET_PADDING_Y + SUBJECT_LINE_HEIGHT + LINE_GAP + PREVIEW_LINE_HEIGHT;
 
 /// The room at the bottom of the list, below its last row (at its top it's `ui::PAGE_TOP`); a
-/// drawer's list leaves room for the drawers instead (`ui::DRAWERS_HEIGHT`).
+/// list the drawers are over leaves room for them instead (`ui::DRAWERS_HEIGHT`).
 const LIST_BOTTOM: f32 = 48.;
 /// About how tall an empty list's message is, and "Loading more…": they're alone at the start or
 /// the end, so being out by a little doesn't move the messages around them.

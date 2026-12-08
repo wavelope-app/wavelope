@@ -74,8 +74,8 @@ use crate::ui::{self, ButtonKind, icon};
 
 /// The space above the subject.
 pub const TOP: f32 = ui::PAGE_TOP;
-/// The room under the last sheet.
-const BOTTOM_ROOM: f32 = 120.;
+/// The room under the last sheet: as much as the drawers take over it (in the main window).
+const BOTTOM_ROOM: f32 = ui::DRAWERS_HEIGHT;
 /// The subject, a heading above the sheets: its size and its line (in the interface's scale),
 /// and the room under it.
 const HEADING_SIZE: f32 = 30. * UI_SCALE;
@@ -249,6 +249,9 @@ pub struct EmailView {
     reading: Option<Reading>,
     /// A reply being written, at the bottom of the thread.
     reply: Option<Entity<ComposeView>>,
+    /// In the main window, the inbox's drawers are over the bottom of the page (but while a
+    /// reply's being written): a sheet's end is on the page only above them.
+    under_drawers: bool,
     /// The reply just sent, until the message it is now has been drawn (to measure it).
     just_sent: Option<JustSent>,
     /// Below the last message, past the usual room: after a reply's sent, all the reply took
@@ -424,6 +427,7 @@ impl EmailView {
                 landing: None,
                 reading: None,
                 reply: None,
+                under_drawers: false,
                 just_sent: None,
                 room_below: 0.,
                 reply_room: 0.,
@@ -485,6 +489,16 @@ impl EmailView {
 
     pub fn set_landing(&mut self, landing: Landing) {
         self.landing = Some(landing);
+    }
+
+    /// The drawers are over the bottom of its page (`root/drawers.rs`).
+    pub fn set_under_drawers(&mut self, under: bool) {
+        self.under_drawers = under;
+    }
+
+    /// A reply is being written at the bottom of the thread: the drawers make way for it.
+    pub fn writing_reply(&self) -> bool {
+        self.reply.is_some()
     }
 
     /// Reads the thread again (another window may have changed it, or a reply joined it),
@@ -1232,9 +1246,10 @@ impl EmailView {
 
     /// The current message being marked read, in its sheet's bottom left corner, under its text
     /// (where the eye is when it gets to the end): a ring filling up, "Marking as read". It's
-    /// counted down from when this corner is on the page, all of it (`watch`: the column is where
-    /// it'll stay, not on its way somewhere or laid out hidden); until then it's there, unseen, to
-    /// be measured. Read, it's gone (the folded corner unfolds).
+    /// counted down from when this corner is on the page, all of it, above the drawers if they're
+    /// there (`watch`: the column is where it'll stay, not on its way somewhere or laid out
+    /// hidden); until then it's there, unseen, to be measured. Read, it's gone (the folded corner
+    /// unfolds).
     fn render_countdown(
         &self,
         index: usize,
@@ -1253,6 +1268,12 @@ impl EmailView {
         };
         let counting = reading.countdown.is_some();
         let waiting = watch && !counting;
+        // The drawers and their mist cover the bottom of the page, if they're there.
+        let covered = if self.under_drawers && !self.writing_reply() {
+            px(ui::DRAWERS_HEIGHT)
+        } else {
+            px(0.)
+        };
         let this = cx.entity().downgrade();
         Some(
             div()
@@ -1275,11 +1296,11 @@ impl EmailView {
                         move |bounds, window, cx| {
                             // Where it is, for the e2e test.
                             log_position(format!("countdown of email {id}"), bounds.center());
-                            // On the page, all of it: read to its end.
+                            // On the page, all of it, above the drawers: read to its end.
                             let page = window.content_mask().bounds;
                             if waiting
                                 && bounds.top() >= page.top()
-                                && bounds.bottom() <= page.bottom()
+                                && bounds.bottom() <= page.bottom() - covered
                             {
                                 cx.defer(move |cx| {
                                     this.update(cx, |this, cx| this.end_shown(id, cx)).ok();
