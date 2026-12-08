@@ -107,12 +107,10 @@ pub struct Theme {
     pub accent_text: Hsla,
     pub selection: Hsla,
     pub misspelling: Hsla,
-    /// A sender who isn't approved yet: the band over their mail.
+    /// A sender who isn't approved yet, purple: their name in a list and the question mark in a
+    /// circle before it, with its glow; the band over their mail, on its background.
     pub new_sender: Hsla,
     pub new_sender_background: Hsla,
-    /// A new sender's name in a list, and the question mark in a circle before it: purple; and
-    /// the mark's glow.
-    pub new_sender_mark: Hsla,
     pub new_sender_glow: Hsla,
     /// The circle a picture of who wrote a message is a placeholder on (`margin.rs`).
     pub picture: Hsla,
@@ -184,9 +182,8 @@ impl Theme {
             accent_text: oklch(1., 0., 0.).into(),
             selection: oklch(0.580, 0.160, 250.).hsla().alpha(0.2),
             misspelling: oklch(0.641, 0.229, 23.).into(),
-            new_sender: oklch(0.560, 0.130, 65.).into(),
-            new_sender_background: oklch(0.950, 0.050, 85.).into(),
-            new_sender_mark: oklch(0.540, 0.200, 305.).into(),
+            new_sender: oklch(0.540, 0.200, 305.).into(),
+            new_sender_background: oklch(0.955, 0.035, 305.).into(),
             new_sender_glow: oklch(0.620, 0.230, 305.).hsla().alpha(0.55),
             picture: oklch(0.925, 0.010, 245.).into(),
             fold_lining_light: oklch(0.780, 0.100, 240.).into(),
@@ -240,9 +237,8 @@ impl Theme {
             accent_text: oklch(0.210, 0.030, 250.).into(),
             selection: oklch(0.720, 0.130, 240.).hsla().alpha(0.25),
             misspelling: oklch(0.716, 0.210, 21.).into(),
-            new_sender: oklch(0.800, 0.125, 80.).into(),
-            new_sender_background: oklch(0.310, 0.050, 75.).into(),
-            new_sender_mark: oklch(0.740, 0.150, 305.).into(),
+            new_sender: oklch(0.740, 0.150, 305.).into(),
+            new_sender_background: oklch(0.300, 0.060, 305.).into(),
             new_sender_glow: oklch(0.680, 0.200, 305.).hsla().alpha(0.60),
             picture: oklch(0.320, 0.007, 70.).into(),
             fold_lining_light: oklch(0.800, 0.090, 235.).into(),

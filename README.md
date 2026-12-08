@@ -9,8 +9,9 @@ on a local SQLite database first; syncing with the server runs in the background
 What it's for:
 
 - **Spam review that shows who it is.** A new (or blocked) sender's whole address is in a band over
-  their message, under its subject, with Approve and Block; `c` copies any sender's, and a Reply-To
-  that differs from the sender is shown in red (in the band, or beside the sheet).
+  their message, under its subject (purple for a new sender, as their name is in a list), with
+  Approve and Block; `c` copies any sender's, and a Reply-To that differs from the sender is shown
+  in red (in the band, or beside the sheet).
 - **No screener.** Mail from senders you haven't approved lands in the inbox anyway, among the
   rest by its date, the sender's name in purple with a glowing question mark in a circle before
   it until they're approved, and never loads remote images or other external content. `y`

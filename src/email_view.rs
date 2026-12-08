@@ -1098,19 +1098,11 @@ impl EmailView {
         let email = &message.email;
         let id = email.id;
         let blocked = message.sender.as_ref().is_some_and(|sender| sender.blocked);
-        let count = email.remote_images;
-        let what = if count == 1 {
-            "1 remote image or other remote content".to_string()
+        // The same for every message: what isn't loaded isn't counted.
+        let note = if blocked {
+            "Nothing remote loads from their mail: they're blocked."
         } else {
-            format!("{count} remote images and other remote content")
-        };
-        let note = match (blocked, count) {
-            (false, 0) => {
-                "Nothing remote loads from their mail until you approve them.".to_string()
-            }
-            (false, _) => format!("Its original loads no {what} until you approve them."),
-            (true, 0) => "Nothing remote loads from their mail: they're blocked.".to_string(),
-            (true, _) => format!("Blocked {what}: they're blocked."),
+            "Nothing remote loads from their mail until you approve them."
         };
         let reply_to = reply_to_line(email).map(|line| {
             div()

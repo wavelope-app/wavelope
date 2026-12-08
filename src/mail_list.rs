@@ -699,7 +699,7 @@ impl MailList {
             })
             // A little darker than the text after it, as dark as a heading.
             .child(render_who(email).text_color(if new_sender {
-                theme.new_sender_mark
+                theme.new_sender
             } else {
                 theme.heading
             }))
@@ -896,11 +896,7 @@ fn new_sender_mark(theme: &Theme) -> gpui::Div {
                 .bg(theme.sheet)
                 .shadow(vec![glow(MARK_GLOW, 1., false), glow(MARK_GLOW, 0.5, true)]),
         )
-        .child(icon(
-            "icons/circle-help.svg",
-            MARK_SIZE,
-            theme.new_sender_mark,
-        ))
+        .child(icon("icons/circle-help.svg", MARK_SIZE, theme.new_sender))
 }
 
 /// An unread message's sheet has its top right corner folded down over it, this far along each
