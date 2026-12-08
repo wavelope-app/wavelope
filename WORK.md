@@ -110,6 +110,33 @@ Newest first within each section. See TASK.md for the brief.
 
 ## Done
 
+### 2026-12-08: Phase 4.2, sorting goes on to the next message; empty drawers with drawings (branch `phase-4.2`)
+
+On the branch `phase-4.2`, from `phase-4.1` (as 2.10 was on 2.9), so the preview has both.
+
+- "Sorting" (the docs' word, the brief's): moving a message into another drawer or mailbox. Sorted
+  from its page, the page goes on to the message under it in the list it was opened from, past its
+  thread (a thread's other rows go with it); with none under it, the list's first; with nothing
+  left, back to the list, which says it's empty (`Root::go_on`, `mail_list::next_after_sorting`).
+  The list is read again right then (and once more as `MailEvent::Changed` comes): the next one
+  is picked from it as it is. A paged list's next page's first counts as under the last loaded.
+- ⌘Z goes back to the message's page, the envelope flying back to its sheet, while the page is
+  still where sorting went on to (`MovedOn`, a stack: ⌘Z after two sortings goes back to each in
+  turn), as power through did. Anywhere else (back to the list with Escape, another thread with h
+  or l), ⌘Z puts it back in the list, as before. A message's own window still closes.
+- Empty lists: a drawing of what the drawer or mailbox is for, empty, over a headline and what
+  puts mail there (`empty.rs`, `assets/empty/<code>.svg`): an in-tray swept clean (Sort through,
+  "All sorted" and a green check, the empty drawer's), an alarm clock asleep (Get back to), a box
+  (the archive), a paper plane (Sent), a newspaper (News), a shield with a check (Spam), a bin
+  (the Trash), a door hanger with a ban (Blocked), a sheet and a pencil (Drafts). Not the
+  search's. gpui draws an SVG as a one-color mask, so each file has a group per ink (`paper`,
+  `tint`, `accent`, `line`, `check`), split once into layers drawn one over the other in the
+  theme's colors (`svg().data`). The files' own colors are only for opening them on their own.
+- The e2e run (2026-12-08 20:23): 352 passed, 38 failed, all after two keys the VM dropped (the
+  Return on the contract, then a j in the dinner's thread): nothing logged for either. Everything
+  new passed (going on from the spam, the thread and in Get back to, the empty drawer and its
+  drawing, ⌘Z twice), but the invoice's archive and ⌘Z, after the cascade: run again.
+
 ### 2026-12-08: Phase 4.1, the archive's drawer without a count (branch `phase-4.1`)
 
 On the branch `phase-4.1`, from `main` (after `inbox-drawers` was merged into it).
