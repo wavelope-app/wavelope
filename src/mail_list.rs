@@ -620,7 +620,7 @@ impl MailList {
             .h(px(PREVIEW_LINE_HEIGHT))
             .flex()
             .items_center()
-            .gap(px(6.))
+            .gap(px(CHEVRON_GAP))
             .min_w_0()
             .text_size(px(PREVIEW_SIZE))
             .line_height(px(PREVIEW_LINE_HEIGHT))
@@ -757,8 +757,10 @@ fn render_who(email: &EmailSummary) -> gpui::Div {
 /// Who a message in a list is from (or to), at the start of the line under its subject: at most
 /// this wide.
 const WHO_WIDTH: f32 = 300.;
-/// The faint chevron between who it's from and the start of its text.
+/// The faint chevron between who it's from and the start of its text, and the room on each side
+/// of it (the icon's own blank sides, about 6 px, add to it).
 const CHEVRON_SIZE: f32 = 15. * UI_SCALE;
+const CHEVRON_GAP: f32 = 2.;
 
 /// An unread message's sheet has its top right corner folded down over it, this far along each
 /// edge, showing the paper's blue lining (`fold.rs`).
