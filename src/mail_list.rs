@@ -625,7 +625,8 @@ impl MailList {
             .text_size(px(PREVIEW_SIZE))
             .line_height(px(PREVIEW_LINE_HEIGHT))
             .text_color(preview_color)
-            .child(render_who(email))
+            // A little darker than the text after it, as dark as a heading.
+            .child(render_who(email).text_color(theme.heading))
             .when(!preview.is_empty(), |this| {
                 this.child(icon(
                     "icons/chevron-right.svg",

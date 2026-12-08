@@ -137,16 +137,16 @@ What it's for:
 - **Lists of paper.** Each message in a list is on a sheet of its own, as it is open, with square
   corners and no date, all of them alike. On its first line, its subject, then how many messages its
   thread has (on a little stack) and a paperclip for its attachments; on the second, who it's from
-  (their name, their address only without one; sent, whom it's to), a faint chevron and the start of
-  its text. The selected one has a gold dot beside its first line, in the sheet's padding; it moves
-  with the selection, with `j` and `k` or the mouse moving over the sheets. Read or not, every
-  sheet's text is in full color; an unread message's subject is semibold (a read one's regular), and
-  its sheet has its top right corner folded down, showing a blue lining (open, its sheet too), the
-  page showing where the corner was and the sheet's shadow following the fold. Read, the corner
-  unfolds, turning over on the fold, standing up and then lying flat as a piece of paper does;
-  marked unread, it folds back down. `g` and `G` go to the first and the last. Picking a tab slides
-  its pill over; `Tab` and `⇧Tab` go from tab to tab (the ⋮ menu's mailboxes too). Only the inbox
-  counts what's new.
+  (their name, their address only without one; sent, whom it's to), a little darker than the text
+  after it, a faint chevron and the start of its text. The selected one has a gold dot beside its
+  first line, in the sheet's padding; it moves with the selection, with `j` and `k` or the mouse
+  moving over the sheets. Read or not, every sheet's text is in full color; an unread message's
+  subject is semibold (a read one's regular), and its sheet has its top right corner folded down,
+  showing a blue lining (open, its sheet too), the page showing where the corner was and the sheet's
+  shadow following the fold. Read, the corner unfolds, turning over on the fold, standing up and
+  then lying flat as a piece of paper does; marked unread, it folds back down. `g` and `G` go to the
+  first and the last. Picking a tab slides its pill over; `Tab` and `⇧Tab` go from tab to tab (the ⋮
+  menu's mailboxes too). Only the inbox counts what's new.
 - **The ⋮ menu by keyboard.** `0` opens it; `j`/`k`, `h`/`l` (group by group), `g`/`G` and
   Return work in it as in a list.
 - **Light and dark.** System, Light or Dark, in the ⋮ menu. The dark is "Warm graphite" from
