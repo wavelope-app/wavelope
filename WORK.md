@@ -88,6 +88,26 @@ Newest first within each section. See TASK.md for the brief.
 
 ## Done
 
+### 2026-12-08: A list's rows: who it's from before the text, read subjects regular (branch `list-rows`)
+
+The operator, with a screenshot of another mail program's row (its picture left out: we have
+none): the thread's count and the attachments after the subject; the sender's name starting the
+second line, then a dim chevron and the start of the text; a read message's subject regular. The
+address only where there's no name.
+
+- First line: the subject, then the thread's stack and the paperclip right after it (they were on
+  the right); the badges (New sender, a search result's mailbox) stay on the right.
+- Second line: `mail_list::who` (plain, unit tested), the sender's name, or the address in
+  `theme::MONO` without one; sent or a draft, `To Jana and 2 more` (no address beside the name any
+  more); then `icons/chevron-right.svg` (Lucide, new) in `theme.placeholder` and the start of the
+  text, cut short. At most 300 px for who; with no text, no chevron. The address no longer shows
+  in a list beside a name: a new sender's is in the band when the message is open.
+- The subject is semibold while unread (as the folded corner: `!seen && !is_outgoing()`), regular
+  once read, and for what you sent or are writing.
+- e2e in the VM: 320 of 341, then 339 of 341. Each run's failures were dropped input away from the
+  lists, and each passed in the other run: a click on a thread's quote box went to another sheet
+  (the mouse on its way picked it), and " cestu." typed in a new message came out " na ".
+
 ### 2026-12-08: The folded corner cut away, its shadow following the fold (branch `folded-corner`)
 
 The operator: a folded corner showed a "fake" corner. A triangle in the page's color was painted
