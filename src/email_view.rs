@@ -215,11 +215,14 @@ struct Reading {
 }
 
 /// A reply just sent, the message `id` now, where the reply was written: the column keeps the
-/// room the reply took (`EmailView::room_below`), so nothing moves.
+/// room the reply took (`EmailView::room_below`), so nothing moves until it's drawn; then it
+/// glides to it, as j and k do (`EmailView::follow_sent`).
+#[derive(Clone, Copy)]
 struct JustSent {
     id: i64,
-    /// How tall the reply's sheet was.
-    height: f32,
+    /// Drawn, with the room below it made what it needs: the column glides to it once it's laid
+    /// out with that room.
+    room_made: bool,
 }
 
 struct Countdown {
@@ -250,12 +253,14 @@ pub struct EmailView {
     reply: Option<Entity<ComposeView>>,
     /// The reply just sent, until the message it is now has been drawn (to measure it).
     just_sent: Option<JustSent>,
-    /// Below the last message, past the usual room: what a reply sent took more than the message
-    /// it is now, so the column needn't move up when it goes.
+    /// Below the last message, past the usual room: after a reply's sent, all the reply took
+    /// until the message it is now is drawn, then as much as that one needs for its top to reach
+    /// the top of the page (`follow_sent`), so the column needn't move when the reply goes and
+    /// can glide to the message sent.
     room_below: f32,
     /// Below a reply being written, past the usual room: as much as its top needs to reach the
-    /// top of the page (a reply with its quote hidden is short). Kept when it's sent, so the
-    /// column doesn't shrink then, and dropped when it's closed.
+    /// top of the page (a reply with its quote hidden is short). Kept when it's sent until the
+    /// message sent has room of its own (`follow_sent`), and dropped when it's closed.
     reply_room: f32,
     /// The reply has the keyboard (as of the last frame): the current message, the one answered,
     /// stays the current one (its dot too), and the mouse over the thread doesn't change it.
@@ -562,7 +567,8 @@ impl EmailView {
                 &reply,
                 window,
                 // Sent, closed or discarded: it goes, and the thread has the keyboard again.
-                // Sent, it's in the thread now, the current message, where the reply was.
+                // Sent, it's in the thread now, the current message, where the reply was (and
+                // the column glides to it once it's drawn: `follow_sent`).
                 |this, reply, event: &ComposeEvent, window, cx| {
                     let height = reply.read(cx).sheet_height();
                     this.reply = None;
@@ -597,32 +603,55 @@ impl EmailView {
     }
 
     /// The reply just sent is the message `id` now, in its place at the bottom of the thread: the
-    /// room its sheet took (`height`) stays below it (all of it until the message sent is drawn),
-    /// so the column doesn't move.
+    /// room its sheet took (`height`) stays below it until the message sent is drawn, so the
+    /// column doesn't move before it glides to it (`follow_sent`).
     fn keep_room_of_reply(&mut self, id: i64, height: f32) {
         self.room_below = height + GAP;
-        self.just_sent = Some(JustSent { id, height });
+        self.just_sent = Some(JustSent {
+            id,
+            room_made: false,
+        });
     }
 
-    /// The room a reply sent took, made up to as much as the message it is now is shorter, once
-    /// that's drawn. Returns whether it's still to be drawn (for another frame).
-    fn follow_sent(&mut self) -> bool {
-        let Some(sent) = &self.just_sent else {
+    /// A reply sent, once the message it is now has been drawn: the room below it made as much as
+    /// its top needs to reach the top of the page (and more if it's above it now, so the column
+    /// doesn't move), in place of the reply's (`reply_room`, which may be out of date: it's
+    /// measured as this view is drawn, not as the reply's sheet changes). The next frame, laid
+    /// out with that room, the column glides to it, a little above the middle of the page as j
+    /// and k put a message, if it's still the current one (the mouse may have picked another).
+    /// Returns whether there's more to do (in another frame).
+    fn follow_sent(&mut self, cx: &App) -> bool {
+        let Some(JustSent { id, room_made }) = self.just_sent else {
             return false;
         };
-        let drawn = self
-            .messages
-            .iter()
-            .find(|message| message.email.id == sent.id)
-            .and_then(|message| message.sheet_bounds.get());
-        match drawn {
-            Some(sheet) => {
-                self.room_below = (sent.height - sheet.size.height.as_f32()).max(0.);
-                self.just_sent = None;
-                false
+        if room_made {
+            self.just_sent = None;
+            if self.id() == id {
+                self.glide_to(Destination::Current, cx);
             }
-            None => true,
+            return self.glide.is_some();
         }
+        let Some(index) = self.position(id) else {
+            self.just_sent = None;
+            return false;
+        };
+        let drawn = self.messages[index].sheet_bounds.get().is_some();
+        let Some(item) = self.scroll.bounds_for_item(index).filter(|_| drawn) else {
+            return true;
+        };
+        let page = self.scroll.bounds();
+        // How far its top is above the top of the page (the item's bounds are the column's
+        // unscrolled; the offset is negative further down).
+        let above = (page.top() - (item.top() + self.scroll.offset().y)).max(px(0.));
+        self.room_below = (page.size.height + above - item.size.height - px(BOTTOM_ROOM))
+            .max(px(0.))
+            .as_f32();
+        self.reply_room = 0.;
+        self.just_sent = Some(JustSent {
+            id,
+            room_made: true,
+        });
+        true
     }
 
     /// Gliding to the current message (or the end), the column goes on its way there, as far as
@@ -1793,7 +1822,7 @@ impl Render for EmailView {
         if self.settle() || self.keep_gliding(Instant::now()) {
             window.request_animation_frame();
         }
-        if self.follow_sent() {
+        if self.follow_sent(cx) {
             window.request_animation_frame();
         }
         // Whether the bottom of a message's sheet is on the page counts once the column is where

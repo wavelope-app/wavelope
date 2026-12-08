@@ -92,7 +92,7 @@ What it's for:
   the way. Undo plays it backwards: the tab spits the envelope out and it unfolds where the
   message shows again. A message sent folds up the same way, from where it was written, and
   the Sent tab swallows it. A reply stays in its thread: the message sent shows at once where it
-  was written, and the page doesn't move.
+  was written, and the page glides to it, a little above its middle, as j and k go to a message.
 - **Mail in Waterway's own type.** A message shows in the app's font, size and colors, light and
   dark, never the sender's layout: from its HTML, through a simple subset of it (paragraphs,
   headings, lists, quotes, links, bold, italics), or from its text part when it has no HTML,
@@ -333,26 +333,26 @@ its thread, moving through it with j, k, g and G, marking read, a new sender's n
 skipped, archiving, undoing with the envelope flying back, going on to the next thread and back,
 to the end and back to the inbox), downloads and opens an attachment, replies in Slovak at
 the bottom of the thread (the language, keyboard and signature following the `.sk` address, the
-keyboard back to U.S. after) and sees the reply show at once in its place in the thread, the page
-not moving, blocks the new sender skipped (the envelope flying to the ⋮ menu, Blocked there with
-`8`), undoes it and blocks them again, shows tabs with the number row on the Slovak keyboard, opens
-the reply in Sent and moves through its thread with k, the mouse moving over a message and a click,
-writes a new message on a page of its own (a misspelled last word in the subject underlined on
-leaving it with Tab) and closes it as a draft, goes on with it from Drafts and sends it (back to
-Drafts after, not to Sent), discards another (started with `n`, to the Trash), opens a news message
-in its own window, starts a reply there and closes it (no draft kept), and archives it, searches
-(`/`, diacritics, BM25 order, `⌘A` in the field selecting rather than archiving, the × emptying it),
-deletes a message and puts it back from the Trash (through the ⋮ menu, by keyboard), moves a
-sender's mail to News with ⇧N (Escape at the question first, then Return) and undoes it, jumps
-through the archive's dates, opens its thread of long messages and moves through it with k and j (a
-short one a little above the middle of the page, the long ones at its top; the long unread answer
-marked read only once G has gone to its end; ⌃U and ⌃D gliding half a page up and back down; in the
-archive's list, m folding its corner back down and up again), scrolls the archive until it loads the
-next page and goes to its very end with G, glides half a page down and back up its list with ⌃D and
-⌃U (the selection staying, a nudge of the mouse too), moves through the ⋮ menu by keyboard,
-switches to dark mode and back, opens the settings and the shortcuts, and quits and relaunches.
-Each step is checked against the app's log (`WATERWAY_DEBUG`) and the database. Screenshots, the log
-and a recording go to `target/e2e/<timestamp>/`.
+keyboard back to U.S. after) and sees the reply show at once in its place in the thread, then the
+page glide to it (where j puts it), blocks the new sender skipped (the envelope flying to the ⋮
+menu, Blocked there with `8`), undoes it and blocks them again, shows tabs with the number row on
+the Slovak keyboard, opens the reply in Sent and moves through its thread with k, the mouse moving
+over a message and a click, writes a new message on a page of its own (a misspelled last word in the
+subject underlined on leaving it with Tab) and closes it as a draft, goes on with it from Drafts and
+sends it (back to Drafts after, not to Sent), discards another (started with `n`, to the Trash),
+opens a news message in its own window, starts a reply there and closes it (no draft kept), and
+archives it, searches (`/`, diacritics, BM25 order, `⌘A` in the field selecting rather than
+archiving, the × emptying it), deletes a message and puts it back from the Trash (through the ⋮
+menu, by keyboard), moves a sender's mail to News with ⇧N (Escape at the question first, then
+Return) and undoes it, jumps through the archive's dates, opens its thread of long messages and
+moves through it with k and j (a short one a little above the middle of the page, the long ones at
+its top; the long unread answer marked read only once G has gone to its end; ⌃U and ⌃D gliding half
+a page up and back down; in the archive's list, m folding its corner back down and up again),
+scrolls the archive until it loads the next page and goes to its very end with G, glides half a page
+down and back up its list with ⌃D and ⌃U (the selection staying, a nudge of the mouse too), moves
+through the ⋮ menu by keyboard, switches to dark mode and back, opens the settings and the
+shortcuts, and quits and relaunches. Each step is checked against the app's log (`WATERWAY_DEBUG`)
+and the database. Screenshots, the log and a recording go to `target/e2e/<timestamp>/`.
 
 ## Testing in a macOS VM
 

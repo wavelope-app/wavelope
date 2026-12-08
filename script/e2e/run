@@ -82,6 +82,25 @@ sheet_higher_than() { local y; y=$(sheet_y "$1"); [[ -n "$y" ]] && ((y < $2)) ||
 sheet_at() {
   grep -oE "email $1 in its thread at -?[0-9]+,-?[0-9]+" "$log" | tail -1 | grep -oE -- '-?[0-9]+$'
 }
+# glided_away <id>: since the mark, a message of the thread was drawn last at least 20 px from
+# where it was drawn first, up or down, and in two places or more between them: on its way.
+glided_away() {
+  local ys first last
+  ys=$(tail -n "+$log_start" "$log" | grep -oE "email $1 in its thread at -?[0-9]+,-?[0-9]+" |
+    grep -oE -- '-?[0-9]+$')
+  first=$(head -1 <<<"$ys")
+  last=$(tail -1 <<<"$ys")
+  [[ -n "$ys" ]] && ((first - last >= 20 || last - first >= 20)) &&
+    (($(awk -v a="$first" -v b="$last" '($1 > a && $1 < b) || ($1 < a && $1 > b)' <<<"$ys" |
+      sort -u | wc -l) >= 2)) ||
+    { echo "    drawn at $(tr '\n' ' ' <<<"$ys")"; return 1; }
+}
+# sheet_near <id> <y>: a message of a thread was drawn last within 3 px of y (as sheet_at has it).
+sheet_near() {
+  local y
+  y=$(sheet_at "$1")
+  [[ -n "$y" ]] && ((y - $2 <= 3 && $2 - y <= 3)) || { echo "    at y=$y, not $2"; return 1; }
+}
 # moved_smoothly <id>: since the mark, a message of the thread was drawn in two frames or more well
 # away from where it ended up, up or down: on its way there, not there at once.
 moved_smoothly() {
@@ -526,8 +545,10 @@ sleep 0.3
 shot 07b-sent
 check "nothing flies to the Sent tab: a reply stays in its thread" \
   bash -c "! (tail -n +$log_start '$log' | grep -q 'flew email $reply to sent')"
-sent_at=$(at "email $reply in its thread")
-check "the message sent shows at once in the reply's place: the page didn't move" \
+# Where it was drawn first, before the page glides to it.
+sent_at=$(tail -n "+$log_start" "$log" | grep -o "email $reply in its thread at [0-9]*,[0-9]*" |
+  head -1 | grep -o '[0-9]*,[0-9]*$')
+check "the message sent shows at once in the reply's place: the page didn't jump" \
   bash -c "[[ -n '$sent_at' && -n '$reply_at' ]] &&
     (( ${sent_at#*,} - ${reply_at#*,} <= 6 && ${reply_at#*,} - ${sent_at#*,} <= 6 )) ||
     { echo '    reply at $reply_at, sent at $sent_at'; exit 1; }"
@@ -545,6 +566,8 @@ check "in the database" \
 check "and stays read" equals "$(seen_of "$dinner")" 1
 sleep 0.8
 shot 07c-thread
+check "then the page glides to it, as j and k go to a message" glided_away "$reply"
+sent_end=$(sheet_at "$reply")
 
 step "In a thread, a archives all of it, from my reply too; ⌘Z brings it back"
 "$helper" keyboard com.apple.keylayout.US >/dev/null 2>&1
@@ -554,6 +577,7 @@ check "k goes up the thread, to Jana's" wait_for 3 log_since "showed email $dinn
 log_mark
 key $KEY_J
 check "and j back down to the reply" wait_for 3 log_since "showed email $reply in its thread"
+check "where sending it put it" wait_for 3 sheet_near "$reply" "$sent_end"
 sleep 0.4
 shot 07d-thread-reply
 log_mark

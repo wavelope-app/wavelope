@@ -159,7 +159,9 @@ phases.
   the Sent tab, from where `MailEvent::Sent` says the sheet was (`flight::Origin`). A reply
   stays in its thread (`from` is `None`): the message sent shows at once in its place, with no
   animation, and the thread keeps the room the reply took below it (`EmailView::room_below`), so
-  the page doesn't move. With Reduce Motion on, nothing flies.
+  the page doesn't jump; once it's drawn, the column glides to it as j and k go to a message, a
+  little above the middle of the page (`EmailView::follow_sent`). With Reduce Motion on, nothing
+  flies.
 - Writing happens in the main window: a new message, a forward or a draft on a page of its own
   (`Page::Compose`, which goes back to the page before, sent too), a reply at the bottom of the thread it
   answers (`EmailView::reply`; a draft of one too), in a message's own window as well. Its
