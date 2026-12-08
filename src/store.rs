@@ -1633,6 +1633,10 @@ impl Store {
         Ok(())
     }
 
+    #[expect(
+        dead_code,
+        reason = "for a spelling page, as Self has (`Spelling::remove`)"
+    )]
     pub fn remove_word(&self, list: WordList, word: &str) -> Result<()> {
         match list {
             WordList::Learned(language) => self.connection.execute(

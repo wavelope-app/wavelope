@@ -5,9 +5,6 @@
 //! `input.rs` example from gpui's repository into something usable for writing. It started
 //! as the compose window's field in hey-client.
 
-// Shared with Self, where all of the text field is used; Waterway uses part of it so far.
-#![allow(dead_code)]
-
 use std::ops::Range;
 use std::rc::Rc;
 use std::time::Duration;
@@ -2367,7 +2364,6 @@ struct FieldLayout {
     /// Window position of the text's top-left corner (shifted left when a single-line field scrolls).
     text_origin: Point<Pixels>,
     total_height: Pixels,
-    width: Pixels,
 }
 
 /// A line of text (a paragraph of rich text), shaped on its own so a heading can be larger than
@@ -3310,7 +3306,6 @@ impl Element for TextFieldElement {
             lines,
             text_origin: bounds.origin,
             total_height,
-            width: bounds.size.width,
         };
 
         let cursor_offset = field.cursor_offset();

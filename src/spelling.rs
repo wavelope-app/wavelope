@@ -2,9 +2,6 @@
 //! (a pure-Rust Hunspell-compatible engine). The words learned or ignored from the spelling menu
 //! are kept in the database, and count in every message.
 
-// Shared with Self, where all of spelling is used; Waterway uses part of it so far.
-#![allow(dead_code)]
-
 use std::collections::{HashMap, HashSet};
 use std::ops::Range;
 use std::sync::Arc;
@@ -200,6 +197,7 @@ impl Spelling {
     }
 
     /// Takes a word off its list (the spelling page), so it's marked as misspelled again.
+    #[expect(dead_code, reason = "for a spelling page, as Self has")]
     pub fn remove(cx: &mut App, list: WordList, word: &str) {
         let result = cx.global::<Store>().remove_word(list, word);
         result.log_err(format_args!("remove the {} word", list.code()));
