@@ -1,5 +1,5 @@
-//! What an empty drawer's or mailbox's list says: a little drawing of what it's for, with nothing in
-//! it (an in-tray swept clean for Sort through, an alarm clock asleep for Get back to, a box for
+//! What an empty drawer's or mailbox's list says: a little drawing of what it's for, with nothing
+//! in it (an in-tray swept clean for Sort through, an alarm clock asleep for Get back to, a box for
 //! the archive…), a friendly line, and what puts mail there.
 //!
 //! A drawing is an SVG in `assets/empty/`, named after its mailbox (`Mailbox::code`), with a group

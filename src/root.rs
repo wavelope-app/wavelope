@@ -1194,8 +1194,9 @@ impl Root {
     }
 
     /// The mailboxes as tabs, the open one in a pill, with their counts (the Inbox tab's open
-    /// with any of its drawers). After another tab is picked, the pill slides over to it (`tab_pill`), drawn under the row from
-    /// where the tabs were in the last frame (`drawn`); otherwise the open tab draws its own.
+    /// with any of its drawers). After another tab is picked, the pill slides over to it
+    /// (`tab_pill`), drawn under the row from where the tabs were in the last frame (`drawn`);
+    /// otherwise the open tab draws its own.
     fn render_tabs(
         &mut self,
         gulp: Option<(Anchor, f32, Bounds<Pixels>)>,
