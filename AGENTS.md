@@ -116,14 +116,15 @@ phases.
   name, `Mailbox::named_drawer`; Spam, Blocked and Trash, each an icon), along the bottom of every
   page with mail but the Drafts' (`root/drawers.rs`, `Mailbox::has_drawers`; not while a reply's
   written in a thread), the Inbox tab open with any of them (`root::toolbar_tab`). The digits go in
-  `Mailbox::NUMBERED`'s order: Inbox, Sent, News, Archive and Spam (their drawers) `1`–`5`, Drafts
-  (the last tab), Trash and Blocked (their drawers) `6`, `7` and `8`
-  (`Mailbox::ALL` adds Get back to, which has no digit). Tab and ⇧Tab go from drawer to drawer
-  (`Mailbox::step_drawer`). `0` opens the ⋮ menu (`MoreItem::GROUPS` are its rows, which the keys go through;
-  while it's open it has the keyboard, in the `MoreMenu` context). The e2e script presses them by
-  key code and clicks the ⋮ menu's rows by position. The bindings match the digit characters; on a
-  layout where the number row types letters (Slovak: + ľ š č…), `Root::number_row` reads the keys by
-  position (`keys::number_row_digit`). The ⋮ menu's rows and keys are in `root/more_menu.rs`.
+  `Mailbox::NUMBERED`'s order (`keys::DIGITS`; each mailbox's action is in `show_actions!`): Inbox,
+  Sent, News, Archive and Spam (their drawers) `1`–`5`, Drafts (the last tab), Trash and Blocked
+  (their drawers) `6`, `7` and `8` (`Mailbox::ALL` adds Get back to, which has no digit). Tab and
+  ⇧Tab go from drawer to drawer (`Mailbox::step_drawer`). `0` opens the ⋮ menu (`MoreItem::GROUPS`
+  are its rows, which the keys go through; while it's open it has the keyboard, in the `MoreMenu`
+  context). The e2e script presses them by key code and clicks the ⋮ menu's rows by position. The
+  bindings match the digit characters; on a layout where the number row types letters (Slovak: + ľ š
+  č…), `Root::number_row` reads the keys by position (`keys::number_row_digit`). The ⋮ menu's rows
+  and keys are in `root/more_menu.rs`.
 - Plain-letter shortcuts are bound in `Mail && !TextField && !Compose && !Modal`, their `⌘` versions
   in `Mail && !Compose && !Modal` (not while writing, nor while a question is open over the page:
   `confirm.rs`, which has its own Return and Escape); a text field's own `⌘A`/`⌘C`/`⌘X`/`⌘Z` win

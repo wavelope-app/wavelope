@@ -1500,9 +1500,10 @@ impl Render for Root {
         };
         let can_undo = mail::mail(cx).read(cx).can_undo();
         let on_mail = !matches!(self.page, Page::Settings(_) | Page::Compose { .. });
-        div()
+        let root = div()
             .key_context("Mail MainWindow")
-            .on_key_down(cx.listener(Self::number_row))
+            .on_key_down(cx.listener(Self::number_row));
+        on_show_actions(root, cx, Self::set_tab)
             .on_action(cx.listener(Self::dismiss))
             .on_action(cx.listener(Self::go_back))
             .on_action(cx.listener(Self::find))
@@ -1514,39 +1515,6 @@ impl Render for Root {
             .on_action(
                 cx.listener(|this, _: &PreviousTab, window, cx| this.step_tab(false, window, cx)),
             )
-            .on_action(cx.listener(|this, _: &ShowInbox, window, cx| {
-                this.set_tab(Mailbox::Inbox, window, cx)
-            }))
-            .on_action(cx.listener(|this, _: &ShowLater, window, cx| {
-                this.set_tab(Mailbox::Later, window, cx)
-            }))
-            .on_action(
-                cx.listener(|this, _: &ShowNews, window, cx| {
-                    this.set_tab(Mailbox::News, window, cx)
-                }),
-            )
-            .on_action(
-                cx.listener(|this, _: &ShowSent, window, cx| {
-                    this.set_tab(Mailbox::Sent, window, cx)
-                }),
-            )
-            .on_action(cx.listener(|this, _: &ShowDrafts, window, cx| {
-                this.set_tab(Mailbox::Drafts, window, cx)
-            }))
-            .on_action(cx.listener(|this, _: &ShowArchive, window, cx| {
-                this.set_tab(Mailbox::Archive, window, cx)
-            }))
-            .on_action(
-                cx.listener(|this, _: &ShowSpam, window, cx| {
-                    this.set_tab(Mailbox::Junk, window, cx)
-                }),
-            )
-            .on_action(cx.listener(|this, _: &ShowTrash, window, cx| {
-                this.set_tab(Mailbox::Trash, window, cx)
-            }))
-            .on_action(cx.listener(|this, _: &ShowBlocked, window, cx| {
-                this.set_tab(Mailbox::Blocked, window, cx)
-            }))
             .when(on_mail, |this| {
                 on_mail_actions(this, cx, Self::act)
                     .on_action(cx.listener(Self::copy_sender_address))

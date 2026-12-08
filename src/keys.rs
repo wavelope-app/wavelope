@@ -27,6 +27,7 @@ use gpui::{
 };
 
 use crate::mail::MailAction;
+use crate::store::Mailbox;
 use crate::text_field;
 use crate::{debug_log, debugging};
 
@@ -117,6 +118,58 @@ pub fn on_mail_actions<E: InteractiveElement, T: 'static>(
         .on_action(on::<Delete, T>(cx, act, MailAction::Delete))
 }
 
+/// The action that shows each mailbox (its tab, or its drawer's list), one of each: the match
+/// is over every `Mailbox`, so a new one can't be left without.
+macro_rules! show_actions {
+    ($($action:ident => $mailbox:ident),* $(,)?) => {
+        /// A key that shows `mailbox`.
+        fn show_binding(
+            keystrokes: &'static str,
+            mailbox: Mailbox,
+            context: Option<&str>,
+        ) -> KeyBinding {
+            match mailbox {
+                $(Mailbox::$mailbox => KeyBinding::new(keystrokes, $action, context),)*
+            }
+        }
+
+        /// The keys that show a mailbox, each calling `show` with it.
+        pub fn on_show_actions<E: InteractiveElement, T: 'static>(
+            element: E,
+            cx: &mut Context<T>,
+            show: fn(&mut T, Mailbox, &mut Window, &mut Context<T>),
+        ) -> E {
+            element$(.on_action(cx.listener(move |this, _: &$action, window, cx| {
+                show(this, Mailbox::$mailbox, window, cx)
+            })))*
+        }
+    };
+}
+
+show_actions!(
+    ShowInbox => Inbox,
+    ShowLater => Later,
+    ShowNews => News,
+    ShowSent => Sent,
+    ShowDrafts => Drafts,
+    ShowArchive => Archive,
+    ShowSpam => Junk,
+    ShowTrash => Trash,
+    ShowBlocked => Blocked,
+);
+
+/// ⌘1…⌘8 and, outside a text field, 1…8: `Mailbox::NUMBERED`.
+const DIGITS: [(&str, &str); 8] = [
+    ("cmd-1", "1"),
+    ("cmd-2", "2"),
+    ("cmd-3", "3"),
+    ("cmd-4", "4"),
+    ("cmd-5", "5"),
+    ("cmd-6", "6"),
+    ("cmd-7", "7"),
+    ("cmd-8", "8"),
+];
+
 /// With `WATERWAY_DEBUG`, every keystroke the app gets and the action it ran (`key enter:
 /// mail_list::OpenSelected`), or `nothing` when none took it: which of the e2e test's keys the
 /// VM dropped, and which got here but did nothing. What's typed in a text field stays out.
@@ -147,6 +200,12 @@ pub fn bind_keys(cx: &mut App) {
     let reading = Some("EmailView && !TextField");
     let tabs = Some("MainWindow && !TextField && !Modal");
     let menu = Some("MoreMenu");
+    // The tabs and the drawers by their digits (`Mailbox::NUMBERED`), with ⌘ first: the first key
+    // bound to an action is the one a menu shows (the View menu), and without it outside a text
+    // field.
+    let numbered = || Mailbox::NUMBERED.into_iter().zip(DIGITS);
+    cx.bind_keys(numbered().map(|(mailbox, (cmd, _))| show_binding(cmd, mailbox, None)));
+    cx.bind_keys(numbered().map(|(mailbox, (_, digit))| show_binding(digit, mailbox, tabs)));
     cx.bind_keys([
         // ⌘ versions first: the first key bound to an action is the one a menu would show.
         // Sorting, into the drawers along the bottom, left to right: A Sort through, S Get back
@@ -210,33 +269,13 @@ pub fn bind_keys(cx: &mut App) {
         KeyBinding::new("/", Find, tabs),
         KeyBinding::new("cmd-,", ShowSettings, None),
         KeyBinding::new("cmd-/", ToggleHelp, Some("MainWindow")),
-        // The tabs and the drawers in the order they had (`Mailbox::NUMBERED`): Inbox, Sent, News,
-        // the archive, Spam; Drafts, the Trash and Blocked.
-        KeyBinding::new("cmd-1", ShowInbox, None),
-        KeyBinding::new("cmd-2", ShowSent, None),
-        KeyBinding::new("cmd-3", ShowNews, None),
-        KeyBinding::new("cmd-4", ShowArchive, None),
-        KeyBinding::new("cmd-5", ShowSpam, None),
-        KeyBinding::new("cmd-6", ShowDrafts, None),
-        KeyBinding::new("cmd-7", ShowTrash, None),
-        KeyBinding::new("cmd-8", ShowBlocked, None),
-        // The same without ⌘ outside a text field. After the ⌘ versions, so the View menu shows
-        // those.
-        KeyBinding::new("1", ShowInbox, tabs),
-        KeyBinding::new("2", ShowSent, tabs),
-        KeyBinding::new("3", ShowNews, tabs),
-        KeyBinding::new("4", ShowArchive, tabs),
-        KeyBinding::new("5", ShowSpam, tabs),
-        KeyBinding::new("6", ShowDrafts, tabs),
-        KeyBinding::new("7", ShowTrash, tabs),
-        KeyBinding::new("8", ShowBlocked, tabs),
         // ⇧ and a drawer's key opens it.
-        KeyBinding::new("shift-a", ShowInbox, tabs),
-        KeyBinding::new("shift-s", ShowLater, tabs),
-        KeyBinding::new("shift-d", ShowArchive, tabs),
-        KeyBinding::new("shift-x", ShowSpam, tabs),
-        KeyBinding::new("shift-e", ShowBlocked, tabs),
-        KeyBinding::new("shift-backspace", ShowTrash, tabs),
+        show_binding("shift-a", Mailbox::Inbox, tabs),
+        show_binding("shift-s", Mailbox::Later, tabs),
+        show_binding("shift-d", Mailbox::Archive, tabs),
+        show_binding("shift-x", Mailbox::Junk, tabs),
+        show_binding("shift-e", Mailbox::Blocked, tabs),
+        show_binding("shift-backspace", Mailbox::Trash, tabs),
         // Tab and ⇧Tab go from drawer to drawer of the inbox's, around (from another tab, to
         // Sort through).
         KeyBinding::new("tab", NextTab, tabs),
