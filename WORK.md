@@ -110,6 +110,23 @@ Newest first within each section. See TASK.md for the brief.
 
 ## Done
 
+### 2026-12-08: Phase 4.4, Drafts is the last tab; writing closed flies to it (branch `phase-4.4`)
+
+On the branch `phase-4.4`, from `phase-4.3`.
+
+- The tabs: Inbox, Sent, News, Drafts (`Mailbox::TABS`). Drafts' count, how many drafts there
+  are, is in a neutral gray circle, the archive drawer's (the brief's "neutral/non-yellow"), as
+  the Inbox's is in Sort through's yellow. Every mailbox is a tab or a drawer now, so the tab
+  added at the end for an open mailbox that had none is gone, and so is `theme.toolbar`, which
+  only that count used. The ⋮ menu is the appearance, the settings and the shortcuts.
+- Writing stopped without sending, its draft kept (Escape, ⌘W, Close, or another page picked
+  meanwhile: `ComposeView::finish`), folds its sheet into an envelope that flies to the Drafts tab
+  (`MailEvent::DraftKept`, from where the sheet was: `flight::Origin`), in the main window only
+  (a message's own window has no tabs). A reply only opened, with nothing written, isn't kept,
+  and nothing flies.
+- Each tab logs where it is (`tab MAILBOX at X,Y`), for the e2e test.
+- The e2e run (2026-12-08 20:36) passes: 393 checks, Drafts' tab and the flight to it among them.
+
 ### 2026-12-08: Phase 4.3, Spam, Blocked and the Trash are drawers (branch `phase-4.3`)
 
 On the branch `phase-4.3`, from `phase-4.2`, so the preview has all three.
