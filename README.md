@@ -80,8 +80,8 @@ What it's for:
   in the field's corner empties it.
 - **News.** Newsletters go to their own tab: `⇧N` moves a sender's mail there, from now on, once
   you've said yes to a question over the page (Return; Escape doesn't). `⇧N` on mail in News
-  puts the sender back in the inbox, without asking. At inbox zero, the latest news shows on the
-  inbox.
+  puts the sender back in the inbox, without asking. At inbox zero, Sort through says so and
+  shows nothing else.
 - **Trash.** `d` (or `⌫`) moves a message to the Trash; there, `d` puts it back where it was.
   A discarded draft goes there too. Drafts, Trash and Blocked live in the ⋮ menu, out of the tabs.
 - **Blocking.** `b` (beside `y` on a new sender's message) blocks the sender for good: their

@@ -13,9 +13,9 @@
 //! drawer's name, centered and underlined in its color (`underline.rs`, drawn in as the drawer
 //! opens). Sort through: everything in the inbox, read or not, newest first; a sender not approved
 //! yet is no different but for their name in purple, a question mark in a circle before it. Get
-//! back to: what E put there, newest first. Archive: as the other mailboxes, by date. At inbox
-//! zero, the latest news shows instead. A drawer's list leaves room at its bottom for the drawers
-//! over it.
+//! back to: what E put there, newest first. Archive: as the other mailboxes, by date. Empty, a
+//! drawer says so, and nothing more. A drawer's list leaves room at its bottom for the drawers over
+//! it.
 //!
 //! The other mailboxes load a page at a time as they scroll, under headings by date: Today,
 //! Yesterday, Last week, October 2025.
@@ -106,8 +106,6 @@ const INBOX_LIMIT: usize = 2000;
 /// The other mailboxes load this many at a time, the next page as the list nears its end.
 const PAGE: usize = 100;
 const SEARCH_LIMIT: usize = 200;
-/// How many news messages show under an empty inbox.
-const LATEST_NEWS: usize = 5;
 
 #[derive(Clone, Debug, PartialEq)]
 pub enum ListMode {
@@ -127,7 +125,7 @@ enum Row {
     /// through, Get back to, Archive.
     Drawer(Mailbox),
     /// A heading over a section: a date over the messages from then (Today, Last week, October
-    /// 2025), or the inbox's "Latest news" at inbox zero.
+    /// 2025).
     Heading(SharedString),
     Email(usize),
     Empty {
@@ -1089,7 +1087,7 @@ fn render_empty(headline: SharedString, detail: SharedString, cx: &App) -> AnyEl
         .into_any_element()
 }
 
-/// A section's heading: a date, "Latest news". Big enough not to need a line, a little gray; it
+/// A section's heading: a date. Big enough not to need a line, a little gray; it
 /// starts where the text on the sheets does, `above` under the row before.
 fn render_heading(above: f32, title: SharedString, cx: &App) -> AnyElement {
     let theme = theme(cx);
@@ -1164,27 +1162,21 @@ fn load(
 }
 
 /// Sort through, the inbox's first drawer and the home page: everything in the inbox, read or
-/// not, newest first, a new sender's mail (not approved yet) like anyone's. Once it's empty, the
-/// latest news.
+/// not, newest first, a new sender's mail (not approved yet) like anyone's. Empty, it's inbox
+/// zero, and nothing else shows (not the news).
 fn inbox(store: &Store) -> (Vec<EmailSummary>, Vec<Row>) {
     // Everything in the inbox stays listed, read or not, until it's moved out (archived, or put
     // in Get back to).
     let emails = load(store, Mailbox::Inbox, None, INBOX_LIMIT);
     let mut rows = vec![Row::Drawer(Mailbox::Inbox)];
-    if !emails.is_empty() {
-        rows.extend((0..emails.len()).map(Row::Email));
-        return (emails, rows);
+    if emails.is_empty() {
+        rows.push(Row::Empty {
+            headline: "Inbox zero".into(),
+            detail: "Nothing to sort through.".into(),
+        });
     }
-    rows.push(Row::Empty {
-        headline: "Inbox zero".into(),
-        detail: "Nothing to sort through. Here's the latest news.".into(),
-    });
-    let news = load(store, Mailbox::News, None, LATEST_NEWS);
-    if !news.is_empty() {
-        rows.push(Row::Heading("Latest news".into()));
-        rows.extend((0..news.len()).map(Row::Email));
-    }
-    (news, rows)
+    rows.extend((0..emails.len()).map(Row::Email));
+    (emails, rows)
 }
 
 /// Get back to, the inbox's second drawer: what's there, newest first, all of it.
@@ -1398,7 +1390,7 @@ mod tests {
     }
 
     #[test]
-    fn sort_through_lists_the_inbox_newest_first_read_or_not_and_the_news_at_inbox_zero() {
+    fn sort_through_lists_the_inbox_newest_first_read_or_not_and_nothing_else_at_inbox_zero() {
         let store = Store::open_in_memory().unwrap();
         sample::seed(&store).unwrap();
         let (emails, rows) = inbox(&store);
@@ -1427,7 +1419,7 @@ mod tests {
         store.set_email_state(emails[0].id, read).unwrap();
         assert_eq!(inbox(&store).0[0].id, emails[0].id);
 
-        // Moving everything out is inbox zero, with the latest news under it.
+        // Moving everything out is inbox zero, and that's all: no news under it.
         for email in &emails {
             let state = store.email_state(email.id).unwrap().unwrap();
             let moved = crate::store::EmailState {
@@ -1436,13 +1428,14 @@ mod tests {
             };
             store.set_email_state(email.id, moved).unwrap();
         }
+        assert!(store.count(Mailbox::News).unwrap() > 0);
         let (zero, zero_rows) = inbox(&store);
+        assert!(zero.is_empty());
+        assert_eq!(zero_rows.len(), 2);
         assert_eq!(zero_rows[0], Row::Drawer(Mailbox::Inbox));
         assert!(
             matches!(&zero_rows[1], Row::Empty { headline, .. } if headline.as_ref() == "Inbox zero")
         );
-        assert_eq!(headings(&zero_rows), ["Latest news"]);
-        assert!(!zero.is_empty() && zero.iter().all(|email| email.mailbox == Mailbox::News));
         // All of it is in Get back to now, newest first, under its drawer's name.
         let (later_emails, later_rows) = later(&store);
         assert_eq!(later_rows[0], Row::Drawer(Mailbox::Later));
