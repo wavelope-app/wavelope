@@ -219,7 +219,7 @@ pub fn name_dot(theme: &Theme) -> Div {
         .child(SharedString::new_static("·"))
 }
 
-/// A small rounded label: "New sender", "Spam", a mailbox's name in search results.
+/// A small rounded label: "Spam", a mailbox's name in search results.
 pub fn badge(label: impl Into<SharedString>, color: Hsla, background: Hsla) -> Div {
     div()
         .flex_none()

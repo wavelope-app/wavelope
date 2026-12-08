@@ -11,8 +11,9 @@
 //!
 //! The inbox is the home page: everything in it, read or not, under two headings, each newest
 //! first. "New": what's unread. "Seen": what's read. A sender not approved yet is no different but
-//! for the "New sender" on their mail. Archiving takes a message out. At inbox zero, the latest news shows instead. Power through, on the right
-//! of the "New" heading, goes through what's under it.
+//! for the purple question mark in a circle before their name. Archiving takes a message out. At
+//! inbox zero, the latest news shows instead. Power through, on the right of the "New" heading,
+//! goes through what's under it.
 //!
 //! The other mailboxes load a page at a time as they scroll, under headings by date: Today,
 //! Yesterday, Last week, October 2025.
@@ -24,9 +25,9 @@ use std::time::Instant;
 
 use chrono::{DateTime, Local};
 use gpui::{
-    AnyElement, App, Bounds, ClickEvent, Context, EventEmitter, FocusHandle, Focusable, KeyBinding,
-    ListAlignment, ListOffset, ListState, MouseButton, MouseMoveEvent, Pixels, ScrollEvent,
-    SharedString, Window, actions, canvas, div, list, point, prelude::*, px, size,
+    AnyElement, App, Bounds, ClickEvent, Context, EventEmitter, FocusHandle, Focusable, Hsla,
+    KeyBinding, ListAlignment, ListOffset, ListState, MouseButton, MouseMoveEvent, Pixels,
+    ScrollEvent, SharedString, Window, actions, canvas, div, list, point, prelude::*, px, size,
 };
 
 use crate::address;
@@ -674,13 +675,6 @@ impl MailList {
                 )
             })
             .child(div().flex_1())
-            .when(new_sender, |this| {
-                this.child(ui::badge(
-                    "New sender",
-                    theme.new_sender,
-                    theme.new_sender_background,
-                ))
-            })
             .when(searching, |this| {
                 this.child(ui::badge(
                     email.mailbox.name(),
@@ -688,8 +682,9 @@ impl MailList {
                     theme.hover,
                 ))
             });
-        // Who it's from, a faint chevron and the start of its text. Every sheet has room for
-        // the line, so they're all the same size.
+        // Who it's from (a new sender with a question mark before their name), a faint chevron
+        // and the start of its text. Every sheet has room for the line, so they're all the same
+        // size.
         let preview_line = div()
             .h(px(PREVIEW_LINE_HEIGHT))
             .flex()
@@ -700,7 +695,10 @@ impl MailList {
             .line_height(px(PREVIEW_LINE_HEIGHT))
             .text_color(preview_color)
             // A little darker than the text after it, as dark as a heading.
-            .child(render_who(email).text_color(theme.heading))
+            .child(
+                render_who(email, new_sender.then_some(theme.new_sender_mark))
+                    .text_color(theme.heading),
+            )
             .when(!preview.is_empty(), |this| {
                 this.child(icon(
                     "icons/chevron-right.svg",
@@ -814,8 +812,9 @@ fn who(email: &EmailSummary) -> Who {
     }
 }
 
-/// `who` it's from, at most `WHO_WIDTH` wide, the name cut short with an ellipsis.
-fn render_who(email: &EmailSummary) -> gpui::Div {
+/// `who` it's from, at most `WHO_WIDTH` wide, the name cut short with an ellipsis; with `mark`,
+/// a new sender's, a question mark in a circle in that color before it.
+fn render_who(email: &EmailSummary, mark: Option<Hsla>) -> gpui::Div {
     let Who {
         to,
         label,
@@ -831,6 +830,9 @@ fn render_who(email: &EmailSummary) -> gpui::Div {
         .flex()
         .items_center()
         .gap(px(5.))
+        .when_some(mark, |this, color| {
+            this.child(icon("icons/circle-help.svg", MARK_SIZE, color))
+        })
         .when(to, |this| this.child(fixed("To".into())))
         .child(
             div()
@@ -852,6 +854,9 @@ const WHO_WIDTH: f32 = 300.;
 /// of it (the icon's own blank sides, about 6 px, add to it).
 const CHEVRON_SIZE: f32 = 15. * UI_SCALE;
 const CHEVRON_GAP: f32 = 2.;
+/// A new sender's question mark in a circle, before their name: the circle a little taller than
+/// the name's capitals (Atkinson's, in the middle of the line, so it's level with them).
+const MARK_SIZE: f32 = 15. * UI_SCALE;
 
 /// An unread message's sheet has its top right corner folded down over it, this far along each
 /// edge, showing the paper's blue lining (`fold.rs`).
