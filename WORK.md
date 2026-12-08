@@ -88,6 +88,25 @@ Newest first within each section. See TASK.md for the brief.
 
 ## Done
 
+### 2026-12-08: ⌃D and ⌃U only scroll
+
+The operator: ⌃D/⌃U shouldn't move the selected card; asked, they meant the same message stays
+selected (not the highlight staying put on the page). Then: the thread view the same, nothing
+made the current message by ⌃D/⌃U.
+
+- In a list, `half_page` is now just where the list goes: half a page down or up, as far as it
+  goes. The selection stays, on the page or off it (j and k go on from it, bringing it back).
+  The aim kept across presses (`half_page_aim`, `HalfPage`) is gone with the selection's move.
+- A thread's ⌃D/⌃U never changed the current message itself: the mouse did. A sheet becomes the
+  current one (a list's, selected) on a mouse move over it, and once the page has glided under
+  the pointer, any move, a nudge of the trackpad, picks what's under it now. `glide::StillMouse`
+  keeps where the mouse was at ⌃D/⌃U; until it's moved 8 px from there, a move picks nothing
+  (`EmailView::hover`, `MailList::hover`). j/k's glides in a thread don't hold it (not asked).
+- e2e: in the archive, five `j` down, the mouse over the selected sheet, ⌃D: the same one
+  selected, half a page higher; a 3 px nudge selects nothing; ⌃U brings it back where it was.
+  The thread's step already checked the current message stays (its answer is taller than the
+  page, so no other sheet comes under the mouse there).
+
 ### 2026-12-08: A new sender's mail like anyone's in the inbox
 
 The operator: new senders' mail should have no special place in the inbox, ordered as the rest,
