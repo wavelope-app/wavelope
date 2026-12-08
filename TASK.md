@@ -164,6 +164,39 @@ Archive drawer doesn't need an email counter.
 
 When viewing an email/thread and taking an action that moves the email into another drawer or section (let's call this "sorting" in the docs), like Archive, Move to inbox, etc., move to the next email in the list where the just moved email was. If there are no next emails, jump to the beginning of that drawer/section. If there are no more unsorted emails, return back to the empty drawer screen. Each drawer screen empty state should have a simple vector drawing illustrating the state given the type of the drawer/section and a simple friendly message, like "All sorted :checkmark.", "Nothing to get back to."
 
+### Phase 4.3
+
+The "Spam", "Blocked" and "Trash" sections should all move into the drawers part of the UI, and be represented only by an icon and the keyboard shortcut to move email there. Use the same style as the Archive drawer in terms of color. No counters on these.
+
+### Phase 4.4
+
+Drafts should move as the last item in the top menu, and include a counter (neutral/non-yellow bg). When reply or new message is cancelled, either by navigating away or Esc, first perform the move to drafts animation.
+
+### Phase 4.5
+
+New keyboard shortcuts to replace the old ones completely:
+
+a - Move to Sort through
+s - Move to Get back to
+d - Move to Archive
+x - Move to Spam (with confirmation if an approved sender)
+e - Move to Blocked (with confirmation if an approved sender)
+Backspace - Move to Trash
+
+shift+(one of the above) navigates to that drawer
+
+w - Write new email
+q - approve new sender
+
+### Phase 4.6
+
+All section/drawers should have a heading, like the primary 3 drawers, with a unique color underline for each. Blocked is purple, Spam is brown, Sent is green, Trash is white.
+
+The date divider headings (Today, Last week, ...) should be a thin, base sized, uppercase styled with a faint line going from the end of the heading to the right content border, vertically centered.
+
+Emails in trash should be permanently deleted after 30 days. There should be a dim message about that under the section heading.
+
+There should be a red button on the bottom on the top right of Trash saying "Empty" with confirmation saying this will permanently delete all emails in the Trash.
 
 ## Phase 5
 
