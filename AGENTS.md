@@ -143,7 +143,10 @@ phases.
   the counts; `Sent` is a change too. Emit `Changed` for anything a list or a thread shows.
 - An unread message's folded corner is drawn with `fold::folding` (how far it's folded now) and
   `fold::corner`, in every view: `fold::Folds`, a global, keeps how far each has got, so a change
-  of read state turns it over once, wherever it's drawn first, and not again in another view.
+  of read state turns it over once, wherever it's drawn first, and not again in another view. Its
+  sheet's background and shadow go through `fold::sheet`, which draws them itself while the corner
+  isn't flat: the corner cut away (the page shows there, nothing painted in its color) and the
+  shadow following the cut (`fold/paper.rs`).
 - Powering through's queue is `power::PowerQueue`, plain data over the `Store` (unit tested);
   `Root` shows its messages and keeps the log lines.
 - An action that moves a message out of sight says where it went (`mail::Done::to`), and the

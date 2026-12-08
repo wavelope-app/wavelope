@@ -139,11 +139,12 @@ What it's for:
   corners and no date, all of them alike. The selected one has a gold dot beside its first line, in
   the sheet's padding; it moves with the selection, with `j` and `k` or the mouse moving over the
   sheets. Read or not, every sheet's subject is semibold and its text in full color; an unread
-  message's sheet has its top right corner folded down, showing a blue lining (open, its sheet too).
-  Read, the corner unfolds, turning over on the fold, standing up and then lying flat as a piece of
-  paper does; marked unread, it folds back down. `g` and `G` go to the first and the last. Picking a
-  tab slides its pill over; `Tab` and `⇧Tab` go from tab to tab (the ⋮ menu's mailboxes too). Only
-  the inbox counts what's new.
+  message's sheet has its top right corner folded down, showing a blue lining (open, its sheet too),
+  the page showing where the corner was and the sheet's shadow following the fold. Read, the corner
+  unfolds, turning over on the fold, standing up and then lying flat as a piece of paper does;
+  marked unread, it folds back down. `g` and `G` go to the first and the last. Picking a tab slides
+  its pill over; `Tab` and `⇧Tab` go from tab to tab (the ⋮ menu's mailboxes too). Only the inbox
+  counts what's new.
 - **The ⋮ menu by keyboard.** `0` opens it; `j`/`k`, `h`/`l` (group by group), `g`/`G` and
   Return work in it as in a list.
 - **Light and dark.** System, Light or Dark, in the ⋮ menu. The dark is "Warm graphite" from
@@ -272,7 +273,8 @@ apart from the field's own `⌘A`, `⌘C` and `⌘Z` (select all, copy, undo typ
 | `mail_list.rs` | the list of messages, with the inbox's sections and the archive's dates, paged |
 | `email_view.rs` | a message on its sheet: body, attachments, marking it read in its corner; the band over a new or blocked sender's (their address, what doesn't load, Approve and Block); its thread, every message in full, the current one with the gold dot |
 | `margin.rs` | who wrote a message, beside its sheet: their picture, name and when, theirs on the left, mine on the right |
-| `fold.rs` | an unread message's folded corner, in a list and open, turning over as it's read or unread (shared by every view: `Folds`) |
+| `fold.rs` | an unread message's folded corner, in a list and open, turning over as it's read or unread (shared by every view: `Folds`); the sheet's paper and shadow while it's folded |
+| `fold/paper.rs` | a sheet with its corner cut away: its outline seen from above, and its shadow following it, gpui's box shadow away from the corner and bands around it (no gpui: unit tested) |
 | `layout.rs` | the column lists and messages share, the margins beside it, and positions logged for the e2e test |
 | `flight.rs` | the envelope flying to a tab, and the tab gulping it (and backwards, for undo) |
 | `email_window.rs` | a message in a window of its own |

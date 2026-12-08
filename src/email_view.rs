@@ -1353,8 +1353,7 @@ impl EmailView {
             .px(px(SHEET_PADDING))
             .pt(px(SHEET_PADDING_TOP))
             .pb(px(SHEET_PADDING))
-            .bg(theme.sheet)
-            .shadow(theme::sheet_shadow(theme))
+            .map(|this| fold::sheet(this, folding, FOLD, theme::sheet_shadow(theme), theme))
             .when(in_thread, |this| {
                 this.on_mouse_move(cx.listener(move |this, _, _, cx| this.hover(index, cx)))
                     .capture_any_mouse_down(
