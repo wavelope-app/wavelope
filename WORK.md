@@ -17,6 +17,8 @@ Newest first within each section. See TASK.md for the brief.
       3 runs on 2026-12-08, before the drawers too; once the Return came after the check's 3 s
       (`opened email 3`, then the reply's `r`). If the VM is slow there (the flight back landing),
       a wait for it to land before `g` would steady it.
+      Phase 4.5's runs lost another Return ("Return opens it", the contract, after the ⇧ step)
+      in both: the keystroke log (`key enter: …`) will say whether it reached the app.
 - [ ] e2e, "Discarding a message being written…" fails in about half the runs ("it's saved as a
       draft", then "the draft is in the Trash" and, later, "the draft discarded last is first"):
       the draft's first save comes while "Not this one" is typed into the subject, and what's
@@ -98,7 +100,8 @@ Newest first within each section. See TASK.md for the brief.
 ### Later
 
 - [ ] The digits still follow the old tabs (4 the archive's drawer, 5 Spam's, 7 the Trash's, 8
-      Blocked's), and Get back to has none: renumber them with the drawers in mind?
+      Blocked's), and Get back to has none (⇧S opens it): renumber them with the drawers in
+      mind?
 - [ ] The mist only fades the list: gpui has no backdrop blur for the frosted glass the mockup
       has (`backdrop-filter`).
 - [ ] Threads: acting on a whole thread at once (archiving a conversation); a draft reply
@@ -109,6 +112,28 @@ Newest first within each section. See TASK.md for the brief.
       Slovak reply marks its words as misspelled).
 
 ## Done
+
+### 2026-12-08: Phase 4.5, new keys for sorting, along the left of the keyboard (branch `phase-4.5`)
+
+On the branch `phase-4.5`, from `phase-4.4`.
+
+- The keys that sort a message are along the left of the keyboard, as the drawers are along the
+  page: `a` Sort through, `s` Get back to, `d` the archive, `x` Spam, `e` Blocked (blocking the
+  sender), `⌫` the Trash; `q` approves a new sender, `w` writes a new message. With ⌘ in a text
+  field (`⌘S`, `⌘D`; ⌘A and ⌘X stay the field's own select all and cut, ⌘E its monospace). The
+  old keys are gone (i, y, b, n, plain d and q); ⌃Q alone shows a reply's quote. The drawers'
+  keycaps, the band's buttons (Approve Q, Block E), the quote's box, the empty lists' hints, the
+  shortcuts panel and the README follow.
+- Moving an approved sender's message to Spam, or blocking them, asks first, over the page, as
+  moving a sender to News does (`mail::asks_first`, `mail::Ask`; `confirm.rs` words each one):
+  Return does it, Escape doesn't. A new sender's mail goes straight there; taking a message out
+  of Spam, or a sender out of Blocked, never asks.
+- `⇧` and the same key opens the drawer (`⇧A` … `⇧⌫`), in the main window, outside a text field:
+  Get back to has a key of its own now (`ShowLater`). The digits are as they were.
+- The e2e runs on this build (2026-12-08 20:45 and 20:51) both failed from "Return opens it" (the
+  contract, after G and k three times, right after the new ⇧ step) on: nothing was logged for the
+  Return, in both. The run on Phase 4.6's build, the same steps, got it; that build logs every
+  keystroke (`keys::log_keystrokes`), to tell a key the VM dropped from one that did nothing.
 
 ### 2026-12-08: Phase 4.4, Drafts is the last tab; writing closed flies to it (branch `phase-4.4`)
 
