@@ -159,9 +159,9 @@ What it's for:
   without a name), the band over a new sender's message, a message's text, the fields where one's
   typed (from its first letter, where an address goes), a question.
 - **Mailboxes by date.** The archive, Sent, News, Spam, Drafts, Trash and Blocked load as you
-  scroll, under big headings by date (Today, Yesterday, This week, Last week, Earlier this month,
-  then the months), a little gray, as every section's heading is (the settings' too). `h` and `l`
-  jump from date to date.
+  scroll, under quiet headings by date (Today, Yesterday, This week, Last week, Earlier this month,
+  then the months): in capitals, the interface's own size, regular, a little gray, a faint line
+  going on from each to the column's right edge. `h` and `l` jump from date to date.
 - **Lists of paper.** Each message in a list is on a sheet of its own, as it is open, with square
   corners and no date, all of them alike. On its first line, its subject, then how many messages its
   thread has (on a little stack) and a paperclip for its attachments; on the second, who it's from

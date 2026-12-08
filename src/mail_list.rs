@@ -79,12 +79,14 @@ pub fn bind_keys(cx: &mut App) {
 
 /// The widest the reading column gets.
 pub const COLUMN_WIDTH: f32 = layout::SHEET_WIDTH;
-/// A heading over a section: bigger than the subjects under it, room above it, and in line
-/// with the text on the sheets.
-const HEADING_SIZE: f32 = 26. * UI_SCALE;
-const HEADING_LINE_HEIGHT: f32 = 34. * UI_SCALE;
+/// A heading over a section (a date): the interface's own size, in capitals, regular, in line
+/// with the text on the sheets, a faint line after it to the column's edge; room above it.
+const HEADING_SIZE: f32 = 15. * UI_SCALE;
+const HEADING_LINE_HEIGHT: f32 = 22. * UI_SCALE;
 const HEADING_GAP: f32 = 26.;
-const HEADING_BOTTOM: f32 = 12.;
+const HEADING_BOTTOM: f32 = 10.;
+/// Between a heading and its line.
+const HEADING_LINE_GAP: f32 = 14.;
 /// The list's name over it: big, in the middle of the column, with room under it for its line
 /// (`underline.rs`); a date under it has a little more.
 const DRAWER_NAME_SIZE: f32 = 32. * UI_SCALE;
@@ -127,7 +129,7 @@ enum Row {
     /// (`Theme::section`).
     Title(Mailbox),
     /// A heading over a section: a date over the messages from then (Today, Last week, October
-    /// 2025).
+    /// 2025), small and in capitals, a faint line after it.
     Heading(SharedString),
     Email(usize),
     /// What an empty list says: a drawing of its mailbox's, if it's one's (not the search's).
@@ -1140,19 +1142,23 @@ fn render_empty(
         .into_any_element()
 }
 
-/// A section's heading: a date. Big enough not to need a line, a little gray; it
-/// starts where the text on the sheets does, `above` under the row before.
+/// A section's heading: a date, in capitals, small and regular, a little gray; it starts where
+/// the text on the sheets does, `above` under the row before, and a faint line goes on from it
+/// to the column's right edge, through its middle.
 fn render_heading(above: f32, title: SharedString, cx: &App) -> AnyElement {
     let theme = theme(cx);
     div()
         .pt(px(above))
         .pb(px(HEADING_BOTTOM))
-        .px(px(SHEET_PADDING_X))
+        .pl(px(SHEET_PADDING_X))
+        .flex()
+        .items_center()
+        .gap(px(HEADING_LINE_GAP))
         .text_size(px(HEADING_SIZE))
         .line_height(px(HEADING_LINE_HEIGHT))
-        .font_weight(gpui::FontWeight::BOLD)
         .text_color(theme.heading)
-        .child(title)
+        .child(div().flex_none().child(title.to_uppercase()))
+        .child(div().flex_1().h(px(1.)).bg(theme.separator))
         .into_any_element()
 }
 
