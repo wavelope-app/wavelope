@@ -882,6 +882,9 @@ check "back to the inbox" wait_for 3 log_since "showed list"
 check "with the keyboard it had: U.S." wait_for 3 keyboard_is en
 check "keeping the draft, in Slovak" \
   equals "$(sql "select language, body from emails where mailbox = 'drafts' and subject = 'Silvester na chatee'")" "sk_SK|Beriem aj sánky."
+silvester=$(sql "select id from emails where mailbox = 'drafts' and subject = 'Silvester na chatee'")
+check "its sheet folds up into an envelope that flies to the Drafts tab" \
+  wait_for 3 log_since "flew email $silvester to drafts"
 
 step "A new message sent goes back to where it was written from (Drafts here), not to Sent"
 silvester=$(sql "select id from emails where mailbox = 'drafts' and subject = 'Silvester na chatee'")

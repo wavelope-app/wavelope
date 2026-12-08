@@ -690,6 +690,8 @@ impl ComposeView {
     }
 
     /// Done for now: keeps what's written as a draft, and drops a draft that's been emptied.
+    /// Kept, its sheet folds up into an envelope that flies to Drafts, from where it is
+    /// (`MailEvent::DraftKept`).
     fn finish(&mut self, cx: &mut App) {
         if self.finished {
             return;
@@ -704,6 +706,12 @@ impl ComposeView {
             }
         } else if let Err(error) = self.save(cx) {
             eprintln!("{error:#}");
+        } else if let Some(id) = self.draft_id {
+            let from = self.visible_sheet_bounds().map(|bounds| flight::Origin {
+                window: self.window,
+                bounds,
+            });
+            mail::draft_kept(id, from, cx);
         }
         self.finished = true;
     }

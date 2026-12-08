@@ -266,9 +266,16 @@ impl Root {
     }
 
     fn mail_changed(&mut self, event: &MailEvent, window: &mut Window, cx: &mut Context<Self>) {
-        // A draft saved as it's written (every pause in the typing): only the drafts' list and
-        // the counts show it. Search leaves drafts out, and a thread shows none.
-        if let MailEvent::DraftChanged = event {
+        // Writing stopped with a draft kept (closed, or left for another page): from its sheet, an
+        // envelope flies to Drafts.
+        if let MailEvent::DraftKept { id, from } = event
+            && let Some(from) = from.filter(|from| from.window == window.window_handle())
+        {
+            self.fly(*id, Some(from.bounds), Mailbox::Drafts, window, cx);
+        }
+        // A draft saved as it's written (every pause in the typing), or kept: only the drafts'
+        // list and the counts show it. Search leaves drafts out, and a thread shows none.
+        if let MailEvent::DraftChanged | MailEvent::DraftKept { .. } = event {
             if self.list.read(cx).shows_drafts() {
                 self.list.update(cx, |list, cx| list.reload(cx));
             }

@@ -165,6 +165,9 @@ phases.
   the one under it in the list it was opened from, or the list's first, or the list, emptied
   (`Root::go_on`, `mail_list::next_after_sorting`); ⌘Z goes back to its page while the page is
   still where it went (`MovedOn`). A message's own window closes instead.
+  Writing stopped without sending, the draft kept (closed, or left for another page:
+  `ComposeView::finish`), its sheet folds into an envelope that flies to the Drafts tab
+  (`MailEvent::DraftKept`), in the main window.
   Sending a message written on a page of its own folds its sheet into an envelope that flies to
   the Sent tab, from where `MailEvent::Sent` says the sheet was (`flight::Origin`). A reply
   stays in its thread (`from` is `None`): the message sent shows at once in its place, with no

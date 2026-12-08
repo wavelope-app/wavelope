@@ -77,6 +77,13 @@ pub enum MailEvent {
     /// Only a draft changed (saved while it's written, or emptied): only what shows drafts
     /// reads again, and the counts.
     DraftChanged,
+    /// Writing stopped without sending (closed with Escape or ⌘W, or left for another page) and
+    /// what was written is kept as draft `id`, from its sheet at `from` (`None`: not on the
+    /// page): its envelope flies to Drafts. A change to the drafts too.
+    DraftKept {
+        id: i64,
+        from: Option<crate::flight::Origin>,
+    },
     /// Message `id` was sent, from its sheet at `from` on a page of its own (`None`: a reply, at
     /// the bottom of its thread, where it stays). It's a change too.
     Sent {
@@ -112,6 +119,15 @@ pub fn draft_changed(cx: &mut App) {
     if let Some(MailGlobal(mail)) = cx.try_global::<MailGlobal>() {
         mail.clone()
             .update(cx, |_, cx| cx.emit(MailEvent::DraftChanged));
+    }
+}
+
+/// Tells every window that writing stopped with draft `id` kept, its sheet at `from`.
+pub fn draft_kept(id: i64, from: Option<crate::flight::Origin>, cx: &mut App) {
+    // As the app quits, maybe.
+    if let Some(MailGlobal(mail)) = cx.try_global::<MailGlobal>() {
+        mail.clone()
+            .update(cx, |_, cx| cx.emit(MailEvent::DraftKept { id, from }));
     }
 }
 

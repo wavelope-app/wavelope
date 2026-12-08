@@ -82,7 +82,8 @@ What it's for:
   written on a sheet at the bottom of the thread it answers (in a message's own window too), the
   message it answers keeping its dot meanwhile. Along the bottom of the sheet, its buttons, led by
   their keys: the language, Close, Discard, and Send on the right. Escape or `⌘W` closes it and
-  keeps the draft; a reply only opened, with nothing written, isn't kept. Sent, a new message's
+  keeps the draft, its sheet folding up into an envelope that flies to the Drafts tab (as when
+  another page is picked meanwhile); a reply only opened, with nothing written, isn't kept. Sent, a new message's
   envelope flies to the Sent tab, and the page goes back to where it was written from, as closing
   it does; a reply stays in its thread, the current message.
 - **Writing in rich text**, with no markers: what's written looks as it will. `⌘B`, `⌘I`, `⌘⇧X`
@@ -116,6 +117,7 @@ What it's for:
   message shows again. A message sent folds up the same way, from where it was written, and
   the Sent tab swallows it. A reply stays in its thread: the message sent shows at once where it
   was written, and the page glides to it, a little above its middle, as j and k go to a message.
+  Writing closed unsent, or left for another page, folds up too, and the Drafts tab swallows it.
 - **Mail in Waterway's own type.** A message shows in the app's font, size and colors, light and
   dark, never the sender's layout: from its HTML, through a simple subset of it (paragraphs,
   headings, lists, quotes, links, bold, italics), or from its text part when it has no HTML,
