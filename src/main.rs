@@ -79,10 +79,15 @@ impl Args {
     }
 }
 
+/// Whether `WATERWAY_DEBUG` is set: the log goes to stderr.
+pub fn debugging() -> bool {
+    std::env::var_os("WATERWAY_DEBUG").is_some()
+}
+
 /// Set `WATERWAY_DEBUG=1` to see what the app does in the terminal (the end-to-end test checks
 /// these lines).
 pub fn debug_log(message: std::fmt::Arguments) {
-    if std::env::var_os("WATERWAY_DEBUG").is_some() {
+    if debugging() {
         eprintln!("[waterway] {message}");
     }
 }
@@ -140,6 +145,7 @@ fn main() {
             compose::bind_keys(cx);
             confirm::bind_keys(cx);
             keys::bind_keys(cx);
+            keys::log_keystrokes(cx);
             cx.on_action(|_: &Quit, cx| cx.quit());
             // ⌘W in the main window (other windows close themselves).
             cx.on_action(|_: &CloseWindow, cx| cx.quit());

@@ -21,10 +21,14 @@
 //! open: ⌘S there isn't spam, ⌘Z undoes typing, Escape closes what's being written. Nor while a
 //! question is open over the page (`Modal`: `confirm.rs`), which has its own Return and Escape.
 
-use gpui::{Action, App, Context, InteractiveElement, KeyBinding, Keystroke, Window, actions};
+use gpui::{
+    Action, App, Context, InteractiveElement, KeyBinding, Keystroke, OperatingSystem, Window,
+    actions,
+};
 
 use crate::mail::MailAction;
 use crate::text_field;
+use crate::{debug_log, debugging};
 
 actions!(
     mail,
@@ -111,6 +115,28 @@ pub fn on_mail_actions<E: InteractiveElement, T: 'static>(
         .on_action(on::<ToggleNews, T>(cx, act, MailAction::ToggleNews))
         .on_action(on::<ToggleBlock, T>(cx, act, MailAction::ToggleBlock))
         .on_action(on::<Delete, T>(cx, act, MailAction::Delete))
+}
+
+/// With `WATERWAY_DEBUG`, every keystroke the app gets and the action it ran (`key enter:
+/// mail_list::OpenSelected`), or `nothing` when none took it: which of the e2e test's keys the
+/// VM dropped, and which got here but did nothing. What's typed in a text field stays out.
+pub fn log_keystrokes(cx: &mut App) {
+    if !debugging() {
+        return;
+    }
+    cx.observe_keystrokes(|event, _, _| {
+        let typing = |context: &gpui::KeyContext| context.contains("TextField");
+        if event.action.is_none() && event.context_stack.iter().any(typing) {
+            return;
+        }
+        let action = event
+            .action
+            .as_ref()
+            .map_or("nothing", |action| action.name());
+        let keystroke = event.keystroke.unparse(OperatingSystem::Mac);
+        debug_log(format_args!("key {keystroke}: {action}"));
+    })
+    .detach();
 }
 
 pub fn bind_keys(cx: &mut App) {

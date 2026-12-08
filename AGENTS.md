@@ -51,7 +51,9 @@ phases.
   4 GiB it swapped and dropped input in most runs: keep it at 6.)
 - The VM now and then drops a posted key or click, and the checks after it fail in a cascade.
   Find the first failed check, look in `app.log` for what that input should have logged, and
-  run again before blaming the change. If keys go nowhere from the start, macOS may be showing
+  run again before blaming the change. Every keystroke that reaches the app is there too, with
+  what it ran (`key enter: mail_list::OpenSelected`, or `nothing`; `keys::log_keystrokes`): a key
+  missing there never got to the app. If keys go nowhere from the start, macOS may be showing
   a permission dialog in the VM's window: ask the user to click Allow there. (Self's AGENTS.md
   has more on the VM's quirks.)
 - If the recording shows the lock screen (and no screenshots were saved), the VM's screen lock
