@@ -97,8 +97,8 @@ Newest first within each section. See TASK.md for the brief.
 
 ### Later
 
-- [ ] The digits still follow the old tabs (4 the archive's drawer, 5 Spam, which is the fourth
-      tab now), and Get back to has none: renumber them with the drawers in mind?
+- [ ] The digits still follow the old tabs (4 the archive's drawer, 5 Spam's, 7 the Trash's, 8
+      Blocked's), and Get back to has none: renumber them with the drawers in mind?
 - [ ] The mist only fades the list: gpui has no backdrop blur for the frosted glass the mockup
       has (`backdrop-filter`).
 - [ ] Threads: acting on a whole thread at once (archiving a conversation); a draft reply
@@ -109,6 +109,26 @@ Newest first within each section. See TASK.md for the brief.
       Slovak reply marks its words as misspelled).
 
 ## Done
+
+### 2026-12-08: Phase 4.3, Spam, Blocked and the Trash are drawers (branch `phase-4.3`)
+
+On the branch `phase-4.3`, from `phase-4.2`, so the preview has all three.
+
+- The drawers along the bottom are six: Sort through, Get back to and the archive by name
+  (`Mailbox::named_drawer`), then, a little apart (the gap between two drawers again), Spam,
+  Blocked and the Trash, each only an icon (Lucide's `shield-alert`, `ban`, `trash-2`) and the
+  key that moves a message there (`S`, `B`, `D`), in the archive's gray (`Theme::drawer`), with no
+  count (`Mailbox::counted`). They take the room they need; the named ones share the rest.
+- Spam's tab is gone (the tabs: Inbox, Sent, News), and so are the ⋮ menu's Trash and Blocked;
+  the Inbox tab is open with any of the six. Tab and ⇧Tab go round all of them. The drawers show
+  over the Trash's list too (it's a drawer now), and an envelope deleted flies to its drawer.
+- The digits are as they were (`Mailbox::NUMBERED`: 5 Spam, 7 the Trash, 8 Blocked), the pending
+  item about renumbering them still open.
+- The icons are compiled in from a list in `theme.rs` (`icons!`): `shield-alert` was left out of
+  it at first, and Spam's drawer showed only its key (the e2e screenshots showed it, not a check).
+  A unit test now loads every `.svg` in `assets/icons`.
+- The e2e run on Phase 4.4's build (2026-12-08 20:36) passes: 393 checks. The one before it lost
+  a `j` in the dinner's thread, as the 4.2 run did; the run after got it.
 
 ### 2026-12-08: Phase 4.2, sorting goes on to the next message; empty drawers with drawings (branch `phase-4.2`)
 
