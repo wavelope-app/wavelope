@@ -12,7 +12,7 @@ use gpui::{App, AppContext, ClipboardItem, Context, Entity, EventEmitter, Global
 use crate::LogErr;
 use crate::address::Address;
 use crate::debug_log;
-use crate::store::{EmailState, Mailbox, Store, TRASH_DAYS};
+use crate::store::{Email, EmailState, Mailbox, Sender, Store, TRASH_DAYS};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum MailAction {
@@ -319,200 +319,205 @@ pub fn apply(store: &Store, action: MailAction, email_id: i64) -> Result<Option<
 
 fn change(store: &Store, action: MailAction, email_id: i64) -> Result<Option<Done>> {
     let email = store.email(email_id)?.context("the message is gone")?;
-    let before = EmailState {
-        mailbox: email.mailbox,
-        seen: email.seen,
-    };
-    let address = email.from.email.to_lowercase();
-    let done = match action {
-        MailAction::Archive => {
-            let archived = file_thread(store, &email, Mailbox::Archive, "Archived", None)?;
-            if archived.is_some() {
-                return Ok(archived);
-            }
-            // None of it left to archive: what's in the archive goes back to the inbox.
-            let label = "Moved to the Inbox";
-            return file_thread(store, &email, Mailbox::Inbox, label, Some(Mailbox::Archive));
-        }
+    match action {
+        MailAction::Archive => archive(store, &email),
         MailAction::GetBackTo => {
-            let label = "Moved to Get back to";
-            return file_thread(store, &email, Mailbox::Later, label, None);
+            file_thread(store, &email, Mailbox::Later, "Moved to Get back to", None)
         }
         MailAction::SortThrough => {
-            let label = "Moved to Sort through";
-            return file_thread(store, &email, Mailbox::Inbox, label, None);
+            file_thread(store, &email, Mailbox::Inbox, "Moved to Sort through", None)
         }
-        MailAction::ToggleRead => {
-            let seen = !email.seen;
-            store.set_email_state(
-                email_id,
-                EmailState {
-                    mailbox: email.mailbox,
-                    seen,
-                },
-            )?;
-            let word = if seen { "read" } else { "unread" };
-            debug_log(format_args!("marked email {email_id} {word}"));
-            Done {
-                email_id,
-                label: format!("Marked as {word}"),
-                to: None,
-                revert: vec![Revert::Email {
-                    id: email_id,
-                    state: before,
-                }],
-            }
+        MailAction::ToggleRead => toggle_read(store, &email).map(Some),
+        MailAction::ToggleSpam => toggle_spam(store, &email),
+        MailAction::ApproveSender => approve_sender(store, &email),
+        MailAction::ToggleNews => toggle_news(store, &email),
+        MailAction::ToggleBlock => toggle_block(store, &email),
+        MailAction::Delete => delete(store, &email).map(Some),
+    }
+}
+
+/// Where a message is and whether it's read: what an undo of a change to it puts back.
+fn state_of(email: &Email) -> EmailState {
+    EmailState {
+        mailbox: email.mailbox,
+        seen: email.seen,
+    }
+}
+
+impl From<(i64, EmailState)> for Revert {
+    fn from((id, state): (i64, EmailState)) -> Self {
+        Revert::Email { id, state }
+    }
+}
+
+impl Done {
+    /// One message changed, `label` saying how; an undo puts it back as it was (`email`).
+    fn one(email: &Email, label: impl Into<String>, to: Option<Mailbox>) -> Self {
+        Done {
+            email_id: email.id,
+            label: label.into(),
+            to,
+            revert: vec![(email.id, state_of(email)).into()],
         }
-        MailAction::ToggleSpam => {
-            let (mailbox, label, log) = match email.mailbox {
-                Mailbox::Junk => (Mailbox::Inbox, "Not spam: moved to the Inbox", "out of"),
-                Mailbox::Sent | Mailbox::Drafts | Mailbox::Trash => return Ok(None),
-                _ => (Mailbox::Junk, "Moved to Spam", "to"),
-            };
-            store.set_email_state(
-                email_id,
-                EmailState {
-                    mailbox,
-                    seen: email.seen,
-                },
-            )?;
-            debug_log(format_args!("moved email {email_id} {log} spam"));
-            Done {
-                email_id,
-                label: label.into(),
-                to: Some(mailbox),
-                revert: vec![Revert::Email {
-                    id: email_id,
-                    state: before,
-                }],
-            }
-        }
-        MailAction::ApproveSender => {
-            // Your own mail (sent, or a draft, in the trash too) has no sender to approve.
-            if email.is_outgoing() {
-                return Ok(None);
-            }
-            let sender = store.sender(&address)?.context("no such sender")?;
-            if sender.approved {
-                return Ok(None);
-            }
-            let mut revert = vec![sender_revert(&sender)];
-            // Blocked, they're let in: their mail goes back to the inbox.
-            let unblocked = unblock(store, &sender, &mut revert)?;
-            store.set_sender_approved(&address, true)?;
-            debug_log(format_args!("approved sender {address}"));
-            Done {
-                email_id,
-                label: format!("Approved {address}"),
-                to: (unblocked && email.mailbox == Mailbox::Blocked).then_some(Mailbox::Inbox),
-                revert,
-            }
-        }
-        MailAction::ToggleNews => {
-            if email.is_outgoing() {
-                return Ok(None);
-            }
-            let sender = store.sender(&address)?.context("no such sender")?;
-            let news = !sender.news;
-            let mut revert = vec![sender_revert(&sender)];
-            // Blocked, their mail goes to the inbox first, and on to News with the rest.
-            unblock(store, &sender, &mut revert)?;
-            let refiled = store.set_sender_news(&address, news)?;
-            if news {
-                store.set_sender_approved(&address, true)?;
-            }
-            revert.extend(
-                refiled
-                    .into_iter()
-                    .map(|(id, state)| Revert::Email { id, state }),
-            );
-            let (label, log) = if news {
-                (format!("{address} goes to News now"), "news")
-            } else {
-                (format!("{address} goes to the Inbox now"), "inbox")
-            };
-            debug_log(format_args!("moved sender {address} to {log}"));
-            let moved = matches!(
-                email.mailbox,
-                Mailbox::Inbox | Mailbox::News | Mailbox::Blocked
-            );
-            Done {
-                email_id,
-                label,
-                to: moved.then_some(if news { Mailbox::News } else { Mailbox::Inbox }),
-                revert,
-            }
-        }
-        MailAction::ToggleBlock => {
-            if email.is_outgoing() {
-                return Ok(None);
-            }
-            let sender = store.sender(&address)?.context("no such sender")?;
-            let blocked = !sender.blocked;
-            let refiled = store.set_sender_blocked(&address, blocked)?;
-            let mut revert = vec![sender_revert(&sender)];
-            revert.extend(
-                refiled
-                    .into_iter()
-                    .map(|(id, state)| Revert::Email { id, state }),
-            );
-            let (label, log, to) = if blocked {
-                let moved = matches!(email.mailbox, Mailbox::Inbox | Mailbox::News);
-                (
-                    format!("Blocked {address}"),
-                    "blocked",
-                    moved.then_some(Mailbox::Blocked),
-                )
-            } else {
-                let moved = email.mailbox == Mailbox::Blocked;
-                (
-                    format!("Unblocked {address}"),
-                    "unblocked",
-                    moved.then_some(Mailbox::Inbox),
-                )
-            };
-            debug_log(format_args!("{log} sender {address}"));
-            Done {
-                email_id,
-                label,
-                to,
-                revert,
-            }
-        }
-        MailAction::Delete => {
-            let (state, label) = if email.mailbox == Mailbox::Trash {
-                let to = email.trashed_from.unwrap_or(Mailbox::Inbox);
-                debug_log(format_args!("restored email {email_id} to {}", to.code()));
-                (
-                    EmailState {
-                        mailbox: to,
-                        ..before
-                    },
-                    format!("Put back in {}", to.name()),
-                )
-            } else {
-                debug_log(format_args!("moved email {email_id} to trash"));
-                (
-                    EmailState {
-                        mailbox: Mailbox::Trash,
-                        ..before
-                    },
-                    "Moved to Trash".to_string(),
-                )
-            };
-            store.set_email_state(email_id, state)?;
-            Done {
-                email_id,
-                label,
-                to: Some(state.mailbox),
-                revert: vec![Revert::Email {
-                    id: email_id,
-                    state: before,
-                }],
-            }
-        }
+    }
+}
+
+/// Its sender, to approve, block or send to the news: none for my own mail (sent, or a draft,
+/// in the trash too), nor for mail without an address.
+fn sender_of(store: &Store, email: &Email) -> Result<Option<Sender>> {
+    if email.is_outgoing() {
+        return Ok(None);
+    }
+    store.sender(&email.from.email)
+}
+
+/// Archives the message's thread; with none of it left to archive, what's in the archive goes
+/// back to the inbox.
+fn archive(store: &Store, email: &Email) -> Result<Option<Done>> {
+    let archived = file_thread(store, email, Mailbox::Archive, "Archived", None)?;
+    if archived.is_some() {
+        return Ok(archived);
+    }
+    let label = "Moved to the Inbox";
+    file_thread(store, email, Mailbox::Inbox, label, Some(Mailbox::Archive))
+}
+
+fn toggle_read(store: &Store, email: &Email) -> Result<Done> {
+    let seen = !email.seen;
+    store.set_email_state(
+        email.id,
+        EmailState {
+            seen,
+            ..state_of(email)
+        },
+    )?;
+    let word = if seen { "read" } else { "unread" };
+    debug_log(format_args!("marked email {} {word}", email.id));
+    Ok(Done::one(email, format!("Marked as {word}"), None))
+}
+
+/// To spam; in spam, back to the inbox. Not my own mail, nor what's in the trash.
+fn toggle_spam(store: &Store, email: &Email) -> Result<Option<Done>> {
+    let (mailbox, label, log) = match email.mailbox {
+        Mailbox::Junk => (Mailbox::Inbox, "Not spam: moved to the Inbox", "out of"),
+        Mailbox::Sent | Mailbox::Drafts | Mailbox::Trash => return Ok(None),
+        _ => (Mailbox::Junk, "Moved to Spam", "to"),
     };
-    Ok(Some(done))
+    store.set_email_state(
+        email.id,
+        EmailState {
+            mailbox,
+            ..state_of(email)
+        },
+    )?;
+    debug_log(format_args!("moved email {} {log} spam", email.id));
+    Ok(Some(Done::one(email, label, Some(mailbox))))
+}
+
+fn approve_sender(store: &Store, email: &Email) -> Result<Option<Done>> {
+    let Some(sender) = sender_of(store, email)?.filter(|sender| !sender.approved) else {
+        return Ok(None);
+    };
+    let address = &sender.address;
+    let mut revert = vec![sender_revert(&sender)];
+    // Blocked, they're let in: their mail goes back to the inbox.
+    let unblocked = unblock(store, &sender, &mut revert)?;
+    store.set_sender_approved(address, true)?;
+    debug_log(format_args!("approved sender {address}"));
+    Ok(Some(Done {
+        email_id: email.id,
+        label: format!("Approved {address}"),
+        to: (unblocked && email.mailbox == Mailbox::Blocked).then_some(Mailbox::Inbox),
+        revert,
+    }))
+}
+
+/// The sender's mail to News, from now on (approving them); in the news, back to the inbox.
+fn toggle_news(store: &Store, email: &Email) -> Result<Option<Done>> {
+    let Some(sender) = sender_of(store, email)? else {
+        return Ok(None);
+    };
+    let address = &sender.address;
+    let news = !sender.news;
+    let mut revert = vec![sender_revert(&sender)];
+    // Blocked, their mail goes to the inbox first, and on to News with the rest.
+    unblock(store, &sender, &mut revert)?;
+    let refiled = store.set_sender_news(address, news)?;
+    if news {
+        store.set_sender_approved(address, true)?;
+    }
+    revert.extend(refiled.into_iter().map(Revert::from));
+    let (label, log) = if news {
+        (format!("{address} goes to News now"), "news")
+    } else {
+        (format!("{address} goes to the Inbox now"), "inbox")
+    };
+    debug_log(format_args!("moved sender {address} to {log}"));
+    let moved = matches!(
+        email.mailbox,
+        Mailbox::Inbox | Mailbox::News | Mailbox::Blocked
+    );
+    Ok(Some(Done {
+        email_id: email.id,
+        label,
+        to: moved.then_some(if news { Mailbox::News } else { Mailbox::Inbox }),
+        revert,
+    }))
+}
+
+/// Blocks the sender, their mail to Blocked, now and from now on; blocked, lets them in again.
+fn toggle_block(store: &Store, email: &Email) -> Result<Option<Done>> {
+    let Some(sender) = sender_of(store, email)? else {
+        return Ok(None);
+    };
+    let address = &sender.address;
+    let blocked = !sender.blocked;
+    let refiled = store.set_sender_blocked(address, blocked)?;
+    let mut revert = vec![sender_revert(&sender)];
+    revert.extend(refiled.into_iter().map(Revert::from));
+    let (label, log, to) = if blocked {
+        let moved = matches!(email.mailbox, Mailbox::Inbox | Mailbox::News);
+        (
+            format!("Blocked {address}"),
+            "blocked",
+            moved.then_some(Mailbox::Blocked),
+        )
+    } else {
+        let moved = email.mailbox == Mailbox::Blocked;
+        (
+            format!("Unblocked {address}"),
+            "unblocked",
+            moved.then_some(Mailbox::Inbox),
+        )
+    };
+    debug_log(format_args!("{log} sender {address}"));
+    Ok(Some(Done {
+        email_id: email.id,
+        label,
+        to,
+        revert,
+    }))
+}
+
+/// To the Trash; in the Trash, back where it was.
+fn delete(store: &Store, email: &Email) -> Result<Done> {
+    let email_id = email.id;
+    let (mailbox, label) = if email.mailbox == Mailbox::Trash {
+        let to = email.trashed_from.unwrap_or(Mailbox::Inbox);
+        debug_log(format_args!("restored email {email_id} to {}", to.code()));
+        (to, format!("Put back in {}", to.name()))
+    } else {
+        debug_log(format_args!("moved email {email_id} to trash"));
+        (Mailbox::Trash, "Moved to Trash".to_string())
+    };
+    store.set_email_state(
+        email_id,
+        EmailState {
+            mailbox,
+            ..state_of(email)
+        },
+    )?;
+    Ok(Done::one(email, label, Some(mailbox)))
 }
 
 /// Moves the thread of `email` to `to`, from any of its messages (mine stay in Sent): its mail in
@@ -522,7 +527,7 @@ fn change(store: &Store, action: MailAction, email_id: i64) -> Result<Option<Don
 /// that's there already.
 fn file_thread(
     store: &Store,
-    email: &crate::store::Email,
+    email: &Email,
     to: Mailbox,
     label: &str,
     only_from: Option<Mailbox>,
@@ -566,10 +571,7 @@ fn file_thread(
             (_, Some(Mailbox::Archive)) => debug_log(format_args!("unarchived email {}", other.id)),
             _ => debug_log(format_args!("moved email {} to {}", other.id, to.code())),
         }
-        revert.push(Revert::Email {
-            id: other.id,
-            state: before,
-        });
+        revert.push((other.id, before).into());
     }
     Ok(Some(Done {
         email_id: shown,
@@ -600,7 +602,7 @@ pub fn revert(store: &Store, done: &Done) -> Result<()> {
     })
 }
 
-fn sender_revert(sender: &crate::store::Sender) -> Revert {
+fn sender_revert(sender: &Sender) -> Revert {
     Revert::Sender {
         address: sender.address.clone(),
         approved: sender.approved,
@@ -611,16 +613,12 @@ fn sender_revert(sender: &crate::store::Sender) -> Revert {
 
 /// Unblocks a blocked sender, their mail back in the inbox, noting what moved in `revert`.
 /// Returns whether they were blocked.
-fn unblock(store: &Store, sender: &crate::store::Sender, revert: &mut Vec<Revert>) -> Result<bool> {
+fn unblock(store: &Store, sender: &Sender, revert: &mut Vec<Revert>) -> Result<bool> {
     if !sender.blocked {
         return Ok(false);
     }
     let moved = store.set_sender_blocked(&sender.address, false)?;
-    revert.extend(
-        moved
-            .into_iter()
-            .map(|(id, state)| Revert::Email { id, state }),
-    );
+    revert.extend(moved.into_iter().map(Revert::from));
     Ok(true)
 }
 
