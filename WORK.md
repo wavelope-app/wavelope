@@ -7,20 +7,9 @@ Newest first within each section. See TASK.md for the brief.
 
 ### The drawers (branch `inbox-drawers`)
 
-- [ ] Sort through and Get back to green when they're empty, each with a tinge of its own color:
-      the operator picks one of the five ways in `references/drawers-empty.html` (and the tinge
-      and the green, its values under the window), then `theme.rs` (an empty drawer's colors
-      beside `DrawerColors`', light and dark). The archive stays gray. The line under a drawer's
-      name over its list keeps the drawer's own color, empty or not: never green (the
-      operator's).
-- [ ] The drawers everywhere there's mail, so a message goes into one from anywhere: on a
-      message's page (from any list), on Sent, News and Spam, on search results
-      (`Root::shows_drawers`); room under every list and under a thread's last message
-      (`ui::DRAWERS_HEIGHT`); flights always landing in them. How they sit off the inbox's
-      lists is the mockup's second pick (where you are, level, low). To settle: Drafts and the
-      Trash (I, E and A do nothing there now), a message's own window (it has no tabs: drawers
-      would give its flights somewhere to go), and a reply being written at the bottom of a
-      thread (the keys don't reach the mail then: the drawers might sink out of the way).
+- [ ] Drawers in a message's own window (`email_window.rs`): it has no tabs, so what moves a
+      message out of it has nowhere to fly; drawers along its bottom would give it somewhere,
+      a click on one opening it in the main window.
 
 ### Phase 3 follow-ups
 
@@ -120,6 +109,30 @@ Newest first within each section. See TASK.md for the brief.
       Slovak reply marks its words as misspelled).
 
 ## Done
+
+### 2026-12-08: An empty drawer in the page's color; the drawers over every page with mail (branch `inbox-drawers`)
+
+- The operator's pick in `references/drawers-empty.html`: 5, Empty, no tinge, the green at 142.
+  An empty Sort through or Get back to is in the page's own color, a hairline round it, its name
+  and key in the headings' gray, only its check green (OKLCH 0.600 0.170 142; 0.760 0.150 142 in
+  the dark): `Theme::drawer_holding`. The archive stays gray; the line under a drawer's name over
+  its list keeps the drawer's own color, empty or not.
+- The drawers over every page with mail, so a message goes into one from anywhere: the inbox's
+  lists, Sent, News, Spam, Blocked, search results, and a message's page from any of them
+  (`Root::shows_drawers`, `Mailbox::has_drawers`). Off the inbox's lists they're level, the
+  mockup's second pick: none pulled out, none pushed in, each in its full color, as low as one
+  pushed in, a little shadow under it.
+- Settled: not over the Drafts nor the Trash (I, E and A do nothing there); not while a reply's
+  written at the bottom of a thread (the keys go to the reply, which has the page to its
+  bottom). A message's countdown runs only with its end above the drawers
+  (`EmailView::set_under_drawers`); a list and a thread leave `ui::DRAWERS_HEIGHT` under their
+  last row or sheet.
+- The e2e test: Get back to emptied with I (its check, the page's color) and filled again with
+  ⌘Z; a click on Get back to's drawer from the newsletter's page opens its list.
+- Learned: the e2e check "left within 3 seconds, the contract is still unread" races the
+  countdown. The contract's end is on the page whenever its quote is hidden, and the countdown
+  starts again each time; on a slow VM one of those stretches can pass 3 s. It was so before
+  the drawers came over the thread.
 
 ### 2026-12-08: The drawers, empty and everywhere, a mockup; inbox zero; a soft tip
 
