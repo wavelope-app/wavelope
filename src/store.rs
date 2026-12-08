@@ -284,6 +284,17 @@ impl Mailbox {
         Self::DRAWERS.contains(&self)
     }
 
+    /// Tab (`forward`) or ⇧Tab from this mailbox: the next drawer, or the one before, around;
+    /// from anywhere else, Sort through, where the drawers start.
+    pub fn step_drawer(self, forward: bool) -> Mailbox {
+        let drawers = Self::DRAWERS;
+        let Some(index) = drawers.iter().position(|drawer| *drawer == self) else {
+            return Mailbox::Inbox;
+        };
+        let step = if forward { 1 } else { drawers.len() - 1 };
+        drawers[(index + step) % drawers.len()]
+    }
+
     /// The name on its drawer, and over its list: the inbox's is Sort through.
     pub fn drawer_name(self) -> &'static str {
         match self {
@@ -2036,6 +2047,22 @@ mod tests {
         store.set_content_id(attachment, "logo@x").unwrap();
         let attachments = store.attachments(id).unwrap();
         assert_eq!(attachments[0].content_id.as_deref(), Some("logo@x"));
+    }
+
+    #[test]
+    fn tab_and_shift_tab_go_from_drawer_to_drawer_around() {
+        use Mailbox::{Archive, Inbox, Later};
+        assert_eq!(Inbox.step_drawer(true), Later);
+        assert_eq!(Later.step_drawer(true), Archive);
+        assert_eq!(Archive.step_drawer(true), Inbox);
+        assert_eq!(Inbox.step_drawer(false), Archive);
+        assert_eq!(Archive.step_drawer(false), Later);
+        assert_eq!(Later.step_drawer(false), Inbox);
+        // From another tab, either way to Sort through.
+        for mailbox in [Mailbox::Sent, Mailbox::Junk, Mailbox::Trash] {
+            assert_eq!(mailbox.step_drawer(true), Inbox);
+            assert_eq!(mailbox.step_drawer(false), Inbox);
+        }
     }
 
     #[test]

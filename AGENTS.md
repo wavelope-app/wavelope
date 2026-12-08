@@ -107,8 +107,9 @@ phases.
   inbox's drawers, `Mailbox::DRAWERS` (Sort through, which is the inbox, Get back to, Archive),
   along the bottom of its page (`root/drawers.rs`), the Inbox tab open with any of them
   (`root::toolbar_tab`). The digits go in `Mailbox::NUMBERED`'s order: Inbox, Sent, News, Archive
-  (its drawer) and Spam `1`–`5`, Drafts, Trash and Blocked (in the ⋮ menu) `6`, `7` and `8`, which
-  Tab and ⇧Tab follow too (`Mailbox::ALL` adds Get back to, which has no digit). `0` opens the ⋮ menu (`MoreItem::GROUPS` are its rows, which the keys go through;
+  (its drawer) and Spam `1`–`5`, Drafts, Trash and Blocked (in the ⋮ menu) `6`, `7` and `8`
+  (`Mailbox::ALL` adds Get back to, which has no digit). Tab and ⇧Tab go from drawer to drawer
+  (`Mailbox::step_drawer`). `0` opens the ⋮ menu (`MoreItem::GROUPS` are its rows, which the keys go through;
   while it's open it has the keyboard, in the `MoreMenu` context). The e2e script presses them by
   key code and clicks the ⋮ menu's rows by position. The bindings match the digit characters; on a
   layout where the number row types letters (Slovak: + ľ š č…), `Root::number_row` reads the keys by

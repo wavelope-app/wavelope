@@ -354,28 +354,29 @@ check "with the message just moved there" wait_for 2 log_has "loaded 5 emails in
 sleep 0.5
 shot 04-spam
 
-step "Tab and ⇧Tab go from tab to tab, on to Drafts, Trash and Blocked, and around"
+step "Tab and ⇧Tab go from drawer to drawer of the inbox's, and around"
 log_mark
 key $KEY_TAB
-check "Tab from Spam: Drafts" wait_for 3 log_since "showed tab drafts"
-key $KEY_TAB
-check "then Trash" wait_for 3 log_since "showed tab trash"
-key $KEY_TAB
-check "then Blocked" wait_for 3 log_since "showed tab blocked"
-check "with the sample's blocked sender's message" wait_for 3 log_since "loaded 1 emails in blocked"
+check "Tab from Spam: Sort through" wait_for 3 log_since "showed tab inbox"
 log_mark
 key $KEY_TAB
-check "then around to the inbox" wait_for 3 log_since "showed tab inbox"
+check "then Get back to" wait_for 3 log_since "showed tab later"
+check "with the sample's message there" wait_for 3 log_since "loaded 1 emails in later"
+sleep 0.8
+shot 04b-get-back-to-by-tab
+log_mark
+key $KEY_TAB
+check "then the archive" wait_for 3 log_since "showed tab archive"
+log_mark
+key $KEY_TAB
+check "then around to Sort through" wait_for 3 log_since "showed tab inbox"
 log_mark
 key $KEY_TAB shift
-check "⇧Tab back to Blocked" wait_for 3 log_since "showed tab blocked"
+check "⇧Tab back to the archive" wait_for 3 log_since "showed tab archive"
 log_mark
 key $KEY_TAB shift
-key $KEY_TAB shift
-key $KEY_TAB shift
-check "and Spam before Drafts and Trash" wait_for 3 log_since "showed tab junk"
-sleep 0.4
-shot 04b-spam-by-tab
+check "then Get back to" wait_for 3 log_since "showed tab later"
+log_mark
 key $KEY_1
 check "1 back to the inbox" wait_for 3 log_since "showed tab inbox"
 

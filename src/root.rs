@@ -775,16 +775,10 @@ impl Root {
 
     // MARK: Tabs
 
-    /// Tab, ⇧Tab: the next tab (or the one before), on to Drafts and Trash, and around.
+    /// Tab, ⇧Tab: the inbox's next drawer (or the one before), and around; from another tab,
+    /// Sort through (`Mailbox::step_drawer`).
     fn step_tab(&mut self, forward: bool, window: &mut Window, cx: &mut Context<Self>) {
-        let tabs = Mailbox::NUMBERED;
-        let index = tabs.iter().position(|tab| *tab == self.tab).unwrap_or(0);
-        let next = if forward {
-            (index + 1) % tabs.len()
-        } else {
-            (index + tabs.len() - 1) % tabs.len()
-        };
-        self.set_tab(tabs[next], window, cx);
+        self.set_tab(self.tab.step_drawer(forward), window, cx);
     }
 
     // MARK: Search, menus, going back

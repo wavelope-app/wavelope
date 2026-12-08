@@ -200,8 +200,8 @@ pub fn bind_keys(cx: &mut App) {
         KeyBinding::new("6", ShowDrafts, tabs),
         KeyBinding::new("7", ShowTrash, tabs),
         KeyBinding::new("8", ShowBlocked, tabs),
-        // Tab and ⇧Tab go from tab to tab, Drafts, Trash and Blocked (in the ⋮ menu) included,
-        // around.
+        // Tab and ⇧Tab go from drawer to drawer of the inbox's, around (from another tab, to
+        // Sort through).
         KeyBinding::new("tab", NextTab, tabs),
         KeyBinding::new("shift-tab", PreviousTab, tabs),
         // 0 opens the ⋮ menu; in it, the keys move as in a list.

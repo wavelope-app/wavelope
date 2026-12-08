@@ -147,8 +147,8 @@ What it's for:
   showing a blue lining (open, its sheet too), the page showing where the corner was and the sheet's
   shadow following the fold. Read, the corner unfolds, turning over on the fold, standing up and
   then lying flat as a piece of paper does; marked unread, it folds back down. `g` and `G` go to the
-  first and the last. Picking a tab slides its pill over; `Tab` and `⇧Tab` go from tab to tab (the ⋮
-  menu's mailboxes too). The Inbox tab counts what's to sort through, as its drawer does.
+  first and the last. Picking a tab slides its pill over; `Tab` and `⇧Tab` go from drawer to drawer
+  of the inbox's, around (from another tab, to Sort through). The Inbox tab counts what's to sort through, as its drawer does.
 - **The ⋮ menu by keyboard.** `0` opens it; `j`/`k`, `h`/`l` (group by group), `g`/`G` and
   Return work in it as in a list.
 - **Light and dark.** System, Light or Dark, in the ⋮ menu. The dark is "Warm graphite" from
@@ -250,7 +250,7 @@ outside the repo, each message in the mailbox the file gives it.
 | `⌃D` / `⌃U` | Half a page down, up, gliding there (as Neovim with smooth scrolling); again on the way, it adds up. The selection (in a thread, the current message) stays where it is, and the mouse picks nothing as the page goes by under it, until it's moved |
 | Escape, `⌘[` | Back to the list; close the search |
 | `1`…`8` / `⌘1`…`⌘8` | Inbox, Sent, News, the Archive drawer, Spam, Drafts, Trash, Blocked (the number row by position, so on Slovak too) |
-| `Tab` / `⇧Tab` | The next, previous tab, Drafts, Trash and Blocked included, around |
+| `Tab` / `⇧Tab` | The inbox's next, previous drawer, around (from another tab, Sort through) |
 | `0` / `⌘0` | The ⋮ menu; in it `j`/`k`, `h`/`l`, `g`/`G`, Return, Escape |
 | `/` / `⌘F`, `n` / `⌘N`, `⌘,`, `⌘/` | Search, new message, settings, these shortcuts |
 | `q` / `⌃Q`, `⇧O` | While reading: the quote at the end of a reply shown or hidden, the original in a window of its own |
@@ -335,7 +335,7 @@ sees the band over their message, sees it marked read after 3 seconds (counting 
 bottom left corner, its folded corner unfolding), finds its date in the margin on the left of its
 sheet and switches it between "ago" and in full, selects a word of a message by double-clicking it
 and copies it, approves the sender and undoes it (by key, and by the band's button), moves the
-message to spam (the envelope flying to the Spam tab), goes from tab to tab with Tab (Blocked too),
+message to spam (the envelope flying to the Spam tab), goes from drawer to drawer with Tab and ⇧Tab,
 reads through the new mail from the oldest, h going on to the next thread up the list (a message in
 its thread, moving through it with j, k, g and G, marking read, a new sender's next by its date and
 skipped, archiving, undoing with the envelope flying back to its row), downloads and opens an
