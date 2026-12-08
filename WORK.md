@@ -7,6 +7,10 @@ Newest first within each section. See TASK.md for the brief.
 
 ### Phase 3 follow-ups
 
+- [ ] e2e, "Return opens it" (Jana's, after ⌘Z flies the invoice back to its row): failed in 2 of
+      3 runs on 2026-12-08, before the drawers too; once the Return came after the check's 3 s
+      (`opened email 3`, then the reply's `r`). If the VM is slow there (the flight back landing),
+      a wait for it to land before `g` would steady it.
 - [ ] e2e, "Discarding a message being written…" fails in about half the runs ("it's saved as a
       draft", then "the draft is in the Trash" and, later, "the draft discarded last is first"):
       the draft's first save comes while "Not this one" is typed into the subject, and what's
@@ -87,6 +91,10 @@ Newest first within each section. See TASK.md for the brief.
 
 ### Later
 
+- [ ] The digits still follow the old tabs (4 the archive's drawer, 5 Spam, which is the fourth
+      tab now), and Get back to has none: renumber them with the drawers in mind?
+- [ ] The mist only fades the list: gpui has no backdrop blur for the frosted glass the mockup
+      has (`backdrop-filter`).
 - [ ] Threads: acting on a whole thread at once (archiving a conversation); a draft reply
       shown in its thread.
 - [ ] Spelling page (learned and ignored words), as in Self.
@@ -95,6 +103,45 @@ Newest first within each section. See TASK.md for the brief.
       Slovak reply marks its words as misspelled).
 
 ## Done
+
+### 2026-12-08: The inbox in drawers (branch `inbox-drawers`)
+
+- Power through dropped (`power.rs`, P, the button beside "New", the strip along the bottom,
+  `MailAction::MarkRead`, `Store::new_in_inbox`): reading, h and l go up and down the list, as
+  they do outside it. The e2e test reads through the new mail from the oldest with h instead.
+- Get back to: a mailbox of its own (`later`, migration 6). E files a message's whole thread
+  there, as A archives it (from the inbox, the archive and News; read or not, as it was); I puts
+  it back in the inbox (from Get back to and the archive); archiving takes it from Get back to
+  too (`mail::file_thread`). A sample message waits there.
+- The Centered variant of `references/inbox-mist.html` (`root/drawers.rs`): the drawers along the
+  bottom of the inbox's page, in a mist of the page's color (a gradient, clear at its top and 94%
+  from 60% down: gpui has no backdrop blur, so the list fades into it rather than blurring). The
+  open one pulled out, in its full color, a shadow under it; the others pushed in, 5 px lower, a
+  shade darker (L and C × 0.895), an inset shadow along their top. On each, its count (all it
+  holds, read or not; `format::count`, "1,284"), a check when it's empty, and its key with an
+  arrow down in its keycap. A click opens one; flights land in them (`Anchor::Drawer`; the Inbox
+  tab while they're out of sight, as on a message's page), the drawer coming out a little as it
+  swallows the envelope.
+- The open drawer's name heads its list (`Row::Drawer`): centered, 32 px bold, a little gray,
+  underlined in its color (`underline.rs`: the top edge of a flattened ellipse, 3.5 px thick in
+  the middle and nothing at its ends, turned a degree, drawn in from the left over 550 ms on
+  `cubic-bezier(.3, .7, .3, 1)` as the drawer opens; at once with Reduce Motion). A drawer's list
+  leaves `ui::DRAWERS_HEIGHT` (120 px) under its last row, for ⌃D too.
+- Sort through is one list, read or not, newest first (in the sample, the read mail is all older
+  than the unread, so the order is as it was); Get back to is listed whole; the archive pages as
+  before, under its name. The toolbar's tabs: Inbox, Sent, News, Spam. The digits stay as they
+  were: 4 opens the archive's drawer.
+- In the dark, the drawers' colors are toned down from the mockup's: yellow L 0.76 C 0.125, red
+  L 0.58 C 0.14, gray L 0.50.
+- Tab and ⇧Tab go from drawer to drawer, around; from another tab, to Sort through
+  (`Mailbox::step_drawer`). The Inbox tab's count is what's to sort through (the inbox, read or
+  not), in a circle of Sort through's yellow.
+- e2e: E on the Q4 numbers, a click on Get back to's drawer, I back, ⌘Z, I again, a click on Sort
+  through's; Tab and ⇧Tab round the drawers. Two runs, the E and I step passing in both: 321
+  passed, 45 failed (a Return before the contract's thread dropped and the thread's checks after
+  it cascading, a `b` dropped, a scroll the archive never got), then 359 and 8 (a Tab dropped,
+  the Return opening Jana's 3 s late, the drafts' flake). Each failure was an input the app never
+  logged, or logged late.
 
 ### 2026-12-08: The inbox's sections, headed, a mockup
 
