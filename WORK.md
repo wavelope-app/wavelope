@@ -96,6 +96,19 @@ Newest first within each section. See TASK.md for the brief.
 
 ## Done
 
+### 2026-12-08: The inbox's drawers, a mockup
+
+- The operator picked the drawers (variation 4 of `references/inbox-sections.html`).
+  `references/inbox-drawers.html` has eight variations on them, the original first: no handle,
+  lower (40 px, 45 pulled out), and a count on each drawer: every message in it, read or not
+  (Sort through's too, and the toolbar's Inbox count with it; the archive's with older mail the
+  mockup doesn't list). An empty drawer has a check in place of the count.
+- The others: one cabinet (no gaps, seams, the open one sticking out below), wide open (the open
+  one twice as wide), label holders (plain fronts, the color on a card), paper fronts (an edge
+  of color along the top), the count first (big, before the name), under the column (as wide
+  as the sheets), in a tray (a recess, the open one raised). One at a time or all eight, the
+  same mail in each; "Sort it all" empties Sort through and Get back to, to show the checks.
+
 ### 2026-12-08: The inbox in three sections, a mockup
 
 - `references/inbox-sections.html`: ideas for the inbox as three sections, each with a tab in
