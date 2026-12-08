@@ -103,11 +103,14 @@ Newest first within each section. See TASK.md for the brief.
   lower (40 px, 45 pulled out), and a count on each drawer: every message in it, read or not
   (Sort through's too, and the toolbar's Inbox count with it; the archive's with older mail the
   mockup doesn't list). An empty drawer has a check in place of the count.
-- The others: one cabinet (no gaps, seams, the open one sticking out below), wide open (the open
-  one twice as wide), label holders (plain fronts, the color on a card), paper fronts (an edge
-  of color along the top), the count first (big, before the name), under the column (as wide
-  as the sheets), in a tray (a recess, the open one raised). One at a time or all eight, the
-  same mail in each; "Sort it all" empties Sort through and Get back to, to show the checks.
+- The operator kept the original and asked for the rest on the page's light background, with
+  glass around them so they sit well against the list. 2–8 put the drawers on the page, at its
+  bottom over the list, which scrolls under frosted glass (`backdrop-filter`): a frosted band
+  across the page, mist (the glass thickening from nothing, no edge), a glass tray as wide as
+  the sheets, tinted glass panes (the open one in full color), an edge of color that fills the
+  drawer as it opens, a recess set into the band (a dot of color on each), and halos (each
+  drawer in glass of its own, no band). One at a time or all eight, the same mail in each;
+  "Sort it all" empties Sort through and Get back to, to show the checks.
 
 ### 2026-12-08: The inbox in three sections, a mockup
 

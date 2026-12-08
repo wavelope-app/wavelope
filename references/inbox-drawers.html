@@ -10,8 +10,10 @@
   and "Seen" are now as one list; Get back to (red); Archive (gray), which leaves the toolbar.
   Each drawer says how many messages are in it, or, with none, has a checkmark in place of the
   count; the key that moves the selected message into it is at its right, an arrow in its
-  keycap. No handles, and lower than in the first mockup. 1 is that one (the open drawer pulled
-  out, lit, a shadow under it; the others pushed in, a shade darker).
+  keycap. No handles, and lower than in the first mockup. 1 is that one, under the page on the
+  window's frame (the open drawer pulled out, lit, a shadow under it; the others pushed in, a
+  shade darker); 2–8 put the drawers on the page, at its bottom over the list, with frosted
+  glass around them that the list scrolls under, blurred.
 
   Counts: every message in a drawer, read or not (Sort through's too, and the toolbar's Inbox
   count with it); the archive's holds older mail this mockup doesn't list. "Sort it all" archives
@@ -231,82 +233,82 @@
   .std .cnt { font-weight: 600; opacity: 0.72; }
   .std .cnt.done { opacity: 0.9; }
 
-  /* 1. The original */
-  .d1 .page, .d3 .page, .d4 .page, .d5 .page, .d6 .page, .d7 .page, .d8 .page { border-radius: 14px 14px 10px 10px; }
+  /* 1. The original: under the page, on the window's frame */
+  .d1 .page { border-radius: 14px 14px 10px 10px; }
   .d1 .drawers { gap: 6px; height: 60px; padding: 6px 8px 0; }
 
-  /* 2. One cabinet: no gaps, from the page down to the window's corners */
-  .d2 .drawers { height: 56px; padding: 0 8px; }
-  .d2 .dr {
-    height: 42px; padding: 0 9px 0 18px; background: var(--c); color: var(--on); filter: brightness(0.86);
-    box-shadow: inset 0 2px 0 oklch(0 0 0 / 0.22), inset -1px 0 0 oklch(0 0 0 / 0.28), inset 1px 0 0 oklch(1 0 0 / 0.18);
-    transition: height 0.22s, filter 0.22s;
+  /* ---- 2–8: on the page, at its bottom, over the list, frosted glass around them ---- */
+  .g .col { padding-bottom: 120px; }
+  .g .scroll { scroll-padding-bottom: 96px; }
+  .glass { position: absolute; z-index: 2; -webkit-backdrop-filter: blur(16px) saturate(1.6); backdrop-filter: blur(16px) saturate(1.6); }
+  /* A band of it across the page's bottom, a light line along its top */
+  .band {
+    left: 0; right: 0; bottom: 0; padding: 9px 14px 10px;
+    background: color-mix(in oklab, var(--background) 70%, transparent);
+    box-shadow: inset 0 1px 0 color-mix(in oklab, var(--sheet) 85%, transparent), 0 -0.5px 0 color-mix(in oklab, var(--text) 16%, transparent);
   }
-  .d2 .dr:first-child { border-bottom-left-radius: 12px; }
-  .d2 .dr:last-child { border-bottom-right-radius: 12px; }
-  .d2 .dr.on { height: 48px; z-index: 1; filter: none; border-radius: 0 0 10px 10px; box-shadow: inset 0 2px 0 oklch(0 0 0 / 0.10), 0 6px 10px -4px oklch(0 0 0 / 0.5); }
-  .d2 .cnt {
-    min-width: 22px; height: 20px; padding: 0 7px; border-radius: 999px; display: inline-flex; align-items: center; justify-content: center;
-    font-size: 12.6px; font-weight: 700; background: color-mix(in oklab, var(--on) 15%, transparent);
-  }
-  .d2 .cnt.done { min-width: 0; padding: 0; background: none; }
+  .band .drawers { gap: 8px; height: 45px; }
+  /* On the page, the pulled-out drawer's shadow lighter */
+  .g .std .dr.on { box-shadow: inset 0 1px 0 oklch(1 0 0 / 0.40), inset 0 -2px 0 oklch(0 0 0 / 0.10), 0 5px 9px -4px oklch(0.300 0.050 255 / 0.40); }
+  .g .cnt { font-weight: 600; opacity: 0.75; }
+  .g .cnt.done { opacity: 0.9; }
 
-  /* 3. Wide open: the open drawer twice as wide */
-  .d3 .drawers { display: flex; gap: 6px; height: 60px; padding: 6px 8px 0; }
-  .d3 .dr { flex: 1 1 0; }
-  .d3 .dr.on { flex-grow: 2.2; }
+  /* 2. A frosted band: the original drawers on it */
 
-  /* 4. Label holders: plain fronts, the color on a card in a holder */
-  .d4 .drawers { gap: 6px; height: 60px; padding: 6px 8px 0; }
-  .d4 .dr {
-    margin-top: 4px; height: 41px; padding: 0 8px 0 10px; border-radius: 9px; background: oklch(1 0 0 / 0.10); color: var(--toolbar-text);
-    box-shadow: inset 0 0 0 1px oklch(1 0 0 / 0.14), inset 0 9px 12px -8px oklch(0 0 0 / 0.35); transition: margin-top 0.22s, height 0.22s, background 0.22s;
+  /* 3. Mist: the glass thickens from nothing, no edge */
+  .d3 .mist {
+    left: 0; right: 0; bottom: 0; height: 120px;
+    background: linear-gradient(to bottom, transparent, color-mix(in oklab, var(--background) 80%, transparent) 60%);
+    -webkit-mask-image: linear-gradient(to bottom, transparent, black 55%); mask-image: linear-gradient(to bottom, transparent, black 55%);
   }
-  .d4 .dr.on { margin-top: 0; height: 45px; background: oklch(1 0 0 / 0.24); box-shadow: inset 0 0 0 1px oklch(1 0 0 / 0.30), inset 0 1px 0 oklch(1 0 0 / 0.35), 0 6px 10px -4px oklch(0 0 0 / 0.45); }
-  .d4 .plate {
-    min-width: 0; height: 27px; padding: 0 10px; display: inline-flex; align-items: center; gap: 8px; border-radius: 4px;
-    background: var(--c); color: var(--on); font-size: 15.75px; font-weight: 700;
-    box-shadow: 0 0 0 2px oklch(0.92 0.01 250 / 0.75), 0 0 0 3px oklch(0 0 0 / 0.20), inset 0 1px 0 oklch(1 0 0 / 0.30);
-  }
-  .d4 .plate .cnt { font-weight: 600; opacity: 0.75; }
-  .d4 .plate .cnt.done svg { width: 15px; height: 15px; }
-  .d4 .dr kbd.kb { background: oklch(1 0 0 / 0.10); border-color: oklch(1 0 0 / 0.30); color: var(--toolbar-text); }
-  .d4 .dr .arr { color: var(--toolbar-text); }
+  .d3 .float { position: absolute; z-index: 3; left: 14px; right: 14px; bottom: 10px; }
+  .d3 .float .drawers { gap: 8px; height: 45px; }
 
-  /* 5. Paper fronts, an edge of the color along the top */
-  .d5 .drawers { gap: 6px; height: 60px; padding: 6px 8px 0; }
+  /* 4. A glass tray floating over the list, as wide as the sheets */
+  .d4 .tray {
+    bottom: 12px; padding: 7px; border-radius: 16px;
+    background: color-mix(in oklab, var(--sheet) 55%, transparent);
+    box-shadow: 0 0 0 0.5px color-mix(in oklab, var(--text) 18%, transparent), inset 0 1px 0 oklch(1 0 0 / 0.55), 0 14px 32px -12px oklch(0.300 0.050 255 / 0.40);
+  }
+  .d4 .tray .drawers { gap: 7px; height: 45px; }
+
+  /* 5. Tinted glass: the drawers panes of it, in their colors */
   .d5 .dr {
-    margin-top: 4px; height: 41px; padding: 4px 9px 0 18px; border-radius: 9px; background: var(--sheet); color: var(--ink);
-    box-shadow: inset 0 5px 0 var(--c), inset 0 -2px 0 oklch(0 0 0 / 0.08), inset 0 12px 10px -8px oklch(0 0 0 / 0.16);
-    transition: margin-top 0.22s, height 0.22s;
+    margin-top: 5px; height: 40px; padding: 0 9px 0 18px; border-radius: 9px; color: var(--ink);
+    background: color-mix(in oklab, var(--c) 24%, transparent);
+    box-shadow: inset 0 0 0 1px color-mix(in oklab, var(--c) 50%, transparent), inset 0 1px 0 oklch(1 0 0 / 0.45);
+    transition: margin-top 0.22s, height 0.22s, background 0.22s;
   }
-  .d5 .dr.on { margin-top: 0; height: 45px; padding-top: 0; background: var(--c); color: var(--on); box-shadow: inset 0 1px 0 oklch(1 0 0 / 0.40), 0 6px 10px -4px oklch(0 0 0 / 0.45); }
-  .d5 .cnt { font-weight: 600; color: var(--secondary); }
-  .d5 .cnt.done { color: var(--ink); }
-  .d5 .dr.on .cnt { color: var(--on); opacity: 0.75; }
-  .d5 .dr:not(.on) .arr { color: var(--ink); }
+  .d5 .dr.on { margin-top: 0; height: 45px; background: var(--c); color: var(--on); box-shadow: inset 0 1px 0 oklch(1 0 0 / 0.40), 0 5px 9px -4px oklch(0.300 0.050 255 / 0.40); }
 
-  /* 6. The count first, big */
-  .d6 .drawers { gap: 6px; height: 60px; padding: 6px 8px 0; }
-  .d6 .dr { gap: 10px; }
-  .d6 .cnt { font-size: 23px; line-height: 1; font-weight: 700; opacity: 1; }
-  .d6 .cnt.done svg { width: 22px; height: 22px; }
-  .d6 .name { font-size: 15.75px; font-weight: 600; opacity: 0.85; }
-
-  /* 7. Under the column: as wide as the sheets */
-  .d7 .drawers { gap: 6px; height: 60px; margin: 0 auto; padding-top: 6px; }
-
-  /* 8. In a tray: a recess along the bottom, the open one raised out of it */
-  .d8 .drawers { gap: 4px; margin: 6px 8px 8px; padding: 4px; border-radius: 12px; background: oklch(0 0 0 / 0.24); box-shadow: inset 0 1px 3px oklch(0 0 0 / 0.45), 0 1px 0 oklch(1 0 0 / 0.14); }
-  .d8 .dr {
-    height: 38px; padding: 0 7px 0 16px; border-radius: 8px; color: color-mix(in oklab, var(--c) 55%, white);
-    background: color-mix(in oklab, var(--c) 22%, transparent); box-shadow: inset 0 0 0 1px color-mix(in oklab, var(--c) 30%, transparent);
-    transition: background 0.2s, translate 0.2s;
+  /* 6. An edge of color, which fills the drawer as it opens */
+  .d6 .dr {
+    margin-top: 5px; height: 40px; padding: 0 9px 0 22px; border-radius: 9px; color: var(--ink);
+    background: linear-gradient(var(--c), var(--c)) left / 7px 100% no-repeat, color-mix(in oklab, var(--sheet) 72%, transparent);
+    box-shadow: 0 0 0 0.5px color-mix(in oklab, var(--text) 16%, transparent), 0 1px 2px oklch(0.300 0.050 255 / 0.10);
+    transition: margin-top 0.22s, height 0.22s, background-size 0.32s ease, color 0.32s;
   }
-  .d8 .dr.on { color: var(--on); background: var(--c); translate: 0 -1px; box-shadow: inset 0 1px 0 oklch(1 0 0 / 0.40), 0 3px 7px oklch(0 0 0 / 0.40); }
-  .d8 .cnt { font-weight: 600; opacity: 0.8; }
-  .d8 .dr:not(.on) kbd.kb { background: oklch(1 0 0 / 0.08); border-color: color-mix(in oklab, var(--c) 40%, transparent); color: inherit; }
-  .d8 .dr:not(.on) .arr { color: inherit; }
+  .d6 .dr.on { margin-top: 0; height: 45px; background-size: 100% 100%; color: var(--on); box-shadow: inset 0 1px 0 oklch(1 0 0 / 0.40), 0 5px 9px -4px oklch(0.300 0.050 255 / 0.40); }
+
+  /* 7. Set into the glass: a recess in the band, the open one raised out of it */
+  .d7 .band { padding: 8px 14px; }
+  .d7 .band .drawers {
+    gap: 4px; height: auto; padding: 4px; border-radius: 12px; align-items: stretch;
+    background: color-mix(in oklab, var(--text) 7%, transparent);
+    box-shadow: inset 0 1px 3px oklch(0 0 0 / 0.14), 0 1px 0 color-mix(in oklab, var(--sheet) 80%, transparent);
+  }
+  .d7 .dr { height: 37px; padding: 0 7px 0 14px; border-radius: 8px; color: var(--text); transition: background 0.2s, box-shadow 0.2s; }
+  .d7 .dr:not(.on)::before { content: ""; flex: none; width: 9px; height: 9px; border-radius: 50%; background: var(--c); }
+  .d7 .dr.on { background: var(--c); color: var(--on); box-shadow: inset 0 1px 0 oklch(1 0 0 / 0.40), 0 2px 6px oklch(0.300 0.050 255 / 0.25); }
+
+  /* 8. Halos: no band, each drawer in frosted glass of its own */
+  .d8 .float { position: absolute; z-index: 2; left: 14px; right: 14px; bottom: 12px; height: auto; gap: 12px; align-items: end; }
+  .d8 .halo {
+    position: relative; padding: 6px; border-radius: 15px;
+    background: color-mix(in oklab, var(--background) 55%, transparent);
+    box-shadow: 0 0 0 0.5px color-mix(in oklab, var(--text) 16%, transparent), inset 0 1px 0 oklch(1 0 0 / 0.50), 0 10px 24px -10px oklch(0.300 0.050 255 / 0.40);
+  }
+  .d8 .std .dr { margin-top: 0; }
 </style>
 </head>
 <body>
@@ -562,34 +564,38 @@ const defaultTabs = () => `<span class="tab open">Inbox${inboxCount()}</span><sp
 // MARK: The variations
 
 const plain = s => `<span class="name">${s.name}</span>${count(s)}${mv(s, 'down', true)}`;
+// Three drawers in a row; solid: which are in their color (all, or only the open one).
 const row3 = (cls, inner, solid = () => true, style = '') =>
-  `<div class="drawers ${cls}" style="${style}">${SECTIONS.map(s => `<div ${tabAttrs(s, 'dr' + (solid(s) ? ' solid' : ''))}>${inner(s)}</div>`).join('')}</div>`;
+  `<div class="drawers ${cls}" data-solid="${solid === isOpen ? 'open' : 'all'}" style="${style}">` +
+  SECTIONS.map(s => `<div ${tabAttrs(s, 'dr' + (solid(s) ? ' solid' : ''))}>${inner(s)}</div>`).join('') + '</div>';
+const band = row => `<div class="glass band">${row}</div>`;
 
 const VARIANTS = [
-  { n: 1, name: 'The original', short: 'pulled out and pushed in, the count after the name',
-    note: 'As in the first mockup, lower, without the handle: the open drawer pulled out (taller, lit, a shadow under it), the others pushed in, a shade darker. The count after the name; a check when it’s empty.',
+  { n: 1, name: 'The original', short: 'under the page, pulled out and pushed in',
+    note: 'As in the first mockup, lower, without the handle, under the page on the window’s frame: the open drawer pulled out (taller, lit, a shadow under it), the others pushed in, a shade darker. The count after the name; a check when it’s empty.',
     build: () => ({ after: row3('std', plain) }) },
-  { n: 2, name: 'One cabinet', short: 'no gaps, seams between them, the open one sticking out below',
-    note: 'No gaps: the drawers carry on from the page down to the window’s bottom corners, seams between them; the open one sticks out below the others. The count in a pill.',
-    build: () => ({ after: row3('', plain) }) },
-  { n: 3, name: 'Wide open', short: 'the open drawer twice as wide as the others',
-    note: 'The original, the open drawer taking twice the room; the others narrower, with their name, count and key all the same. It slides when another opens.',
-    build: () => ({ after: row3('std', plain) }) },
-  { n: 4, name: 'Label holders', short: 'plain fronts, the color on a card in a holder',
-    note: 'Plain fronts in the frame’s blue, the section’s color on a card in a label holder, as on a filing cabinet, its count on the card; the open one lighter, pulled out.',
-    build: () => ({ after: row3('', s => `<span class="plate"><span class="name">${s.name}</span>${count(s)}</span>${mv(s, 'down', true)}`, () => false) }) },
-  { n: 5, name: 'Paper fronts', short: 'the page’s paper with an edge of color; the open one all in it',
-    note: 'Fronts of the page’s paper with an edge of the section’s color along the top, and its color in the name; the open one all in its color, pulled out.',
-    build: () => ({ after: row3('', plain, isOpen) }) },
-  { n: 6, name: 'The count first', short: 'a big count before the name',
-    note: 'The original with the count big, before the name, so how much is in each reads first; a big check when it’s empty.',
-    build: () => ({ after: row3('std', s => `${count(s)}<span class="name">${s.name}</span>${mv(s, 'down', true)}`) }) },
-  { n: 7, name: 'Under the column', short: 'only as wide as the sheets, in line with them',
-    note: 'The original, only as wide as the sheets and in line with them; the frame shows on either side.',
-    build: c => ({ after: row3('std', plain, () => true, `width:${c.colW}px`) }) },
-  { n: 8, name: 'In a tray', short: 'a recess along the bottom, the open one raised out of it',
-    note: 'The drawers sit in a recess along the bottom of the window, tinted with their colors; the open one raised out of it in full color.',
-    build: () => ({ after: row3('', plain, isOpen) }) },
+  { n: 2, glass: true, name: 'A frosted band', short: 'the original drawers on a band of glass across the page',
+    note: 'The original drawers on the page instead of under it, on a band of frosted glass across its bottom: the list scrolls under it, blurred, a light line along the band’s top.',
+    build: () => ({ overlay: band(row3('std', plain)) }) },
+  { n: 3, glass: true, name: 'Mist', short: 'no edge: the glass thickens from nothing',
+    note: 'No edge: the glass thickens from nothing over the last rows, so the list dissolves into it before it reaches the drawers.',
+    build: () => ({ overlay: `<div class="glass mist"></div><div class="float">${row3('std', plain)}</div>` }) },
+  { n: 4, glass: true, name: 'A glass tray', short: 'a tray floating over the list, as wide as the sheets',
+    note: 'The drawers in a tray of frosted glass floating over the list, as wide as the sheets and in line with them, a soft shadow under it.',
+    build: c => ({ overlay: `<div class="glass tray" style="left:${(c.pageW - c.colW) / 2 - 7}px;width:${c.colW + 14}px">${row3('std', plain)}</div>` }) },
+  { n: 5, glass: true, name: 'Tinted glass', short: 'panes tinted with their colors, the open one in full',
+    note: 'On the band of glass, the drawers panes of it tinted with their colors, the names in them; the open one in full color, pulled out.',
+    build: () => ({ overlay: band(row3('', plain, isOpen)) }) },
+  { n: 6, glass: true, name: 'An edge of color', short: 'a strip of color on each, filling the one that opens',
+    note: 'Frosted panes with a strip of their color on the left, like the edge of a divider; opening one, its color fills it from that edge.',
+    build: () => ({ overlay: band(row3('', plain, isOpen)) }) },
+  { n: 7, glass: true, name: 'Set into the glass', short: 'a recess in the band, a dot of color on each',
+    note: 'A recess in the band of glass, the drawers in it each marked with a dot of its color; the open one raised out of it in full color.',
+    build: () => ({ overlay: band(row3('', plain, isOpen)) }) },
+  { n: 8, glass: true, name: 'Halos', short: 'no band: each drawer in a halo of glass of its own',
+    note: 'No band: each of the original drawers floats over the list in a halo of frosted glass of its own, the list showing between them.',
+    build: () => ({ overlay: `<div class="drawers float std" data-solid="all">${SECTIONS.map(s =>
+      `<div class="glass halo"><div ${tabAttrs(s, 'dr solid')}>${plain(s)}</div></div>`).join('')}</div>` }) },
 ];
 const variant = () => VARIANTS[state.v - 1];
 
@@ -606,12 +612,12 @@ function windowSize() {
 function windowHtml(v, W, H) {
   const pageW = W - 16;
   const colW = Math.min(880, pageW - 140);
-  const p = v.build({ W, H, colW });
-  return `<div class="win d${v.n}" style="width:${W}px;height:${H}px;${themeVars()}">` +
+  const p = v.build({ W, H, colW, pageW });
+  return `<div class="win d${v.n}${v.glass ? ' g' : ''}" style="width:${W}px;height:${H}px;${themeVars()}">` +
     `<div class="bar"><div class="lights"><i></i><i></i><i></i></div><div class="tabs">${defaultTabs()}</div>` +
     `<div class="icons"><span>${ICON.search}</span><span>${ICON.compose}</span><span>${ICON.more}</span></div></div>` +
-    `<div class="page"><div class="scroll"><div class="col" style="width:${colW}px">${ptop()}${listHtml()}</div></div></div>` +
-    p.after + '</div>';
+    `<div class="page"><div class="scroll"><div class="col" style="width:${colW}px">${ptop()}${listHtml()}</div></div>${p.overlay ?? ''}</div>` +
+    (p.after ?? '') + '</div>';
 }
 
 const allView = () => state.view === 'all';
@@ -687,8 +693,8 @@ function go(id) {
   document.querySelectorAll('#win .drawers').forEach(row => row.querySelectorAll('[data-sec]').forEach(d => {
     const on = d.dataset.sec === id;
     d.classList.toggle('on', on);
-    // In 5 and 8 only the open one is in its color.
-    if (row.closest('.d5, .d8')) d.classList.toggle('solid', on);
+    // Where only the open one is in its color.
+    if (row.dataset.solid === 'open') d.classList.toggle('solid', on);
   }));
 }
 
