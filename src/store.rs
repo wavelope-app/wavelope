@@ -12,7 +12,8 @@ use std::path::{Path, PathBuf};
 use anyhow::{Context as _, Result, bail};
 use chrono::{DateTime, SecondsFormat, Utc};
 use gpui::Global;
-use rusqlite::{Connection, OptionalExtension, params};
+use rusqlite::types::{FromSql, FromSqlError, FromSqlResult, ToSqlOutput, ValueRef};
+use rusqlite::{Connection, OptionalExtension, Row, ToSql, params};
 
 use crate::address::{self, Address};
 use crate::languages::{self, Rule};
@@ -349,6 +350,37 @@ impl Mailbox {
     }
 }
 
+/// A mailbox goes into the database as its code, and comes out of it as itself; an unknown code
+/// is an error (`mailboxes` lists the codes there are).
+impl ToSql for Mailbox {
+    fn to_sql(&self) -> rusqlite::Result<ToSqlOutput<'_>> {
+        Ok(self.code().into())
+    }
+}
+
+impl FromSql for Mailbox {
+    fn column_result(value: ValueRef<'_>) -> FromSqlResult<Self> {
+        let code = value.as_str()?;
+        Mailbox::from_code(code)
+            .ok_or_else(|| FromSqlError::Other(format!("unknown mailbox {code}").into()))
+    }
+}
+
+/// A language goes into the database as its code (`en_US`), as a mailbox does.
+impl ToSql for Language {
+    fn to_sql(&self) -> rusqlite::Result<ToSqlOutput<'_>> {
+        Ok(self.code().into())
+    }
+}
+
+impl FromSql for Language {
+    fn column_result(value: ValueRef<'_>) -> FromSqlResult<Self> {
+        let code = value.as_str()?;
+        Language::from_code(code)
+            .ok_or_else(|| FromSqlError::Other(format!("unknown language {code}").into()))
+    }
+}
+
 /// A list row: the message with only the start of its body.
 #[derive(Clone, Debug, PartialEq)]
 pub struct EmailSummary {
@@ -640,7 +672,7 @@ impl Store {
                                  received_at, trashed_at)
              VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15)",
             params![
-                mailbox.code(),
+                mailbox,
                 email.seen,
                 email.from.name,
                 email.from.email,
@@ -721,25 +753,27 @@ impl Store {
                  FROM emails WHERE id = ?1",
                 [id],
                 |row| {
-                    let language: Option<String> = row.get(11)?;
                     Ok(Email {
-                        id: row.get(0)?,
-                        mailbox: mailbox_column(row, 1)?,
-                        seen: row.get(2)?,
-                        from: Address::new(row.get::<_, String>(3)?, row.get::<_, String>(4)?),
-                        reply_to: row.get(5)?,
-                        to: row.get(6)?,
-                        cc: row.get(7)?,
-                        subject: row.get(8)?,
-                        body: row.get(9)?,
-                        remote_images: row.get::<_, i64>(10)? as usize,
-                        language: language.as_deref().and_then(Language::from_code),
-                        received_at: timestamp_column(row, 12)?,
-                        in_reply_to: row.get(13)?,
+                        id: row.get("id")?,
+                        mailbox: row.get("mailbox")?,
+                        seen: row.get("seen")?,
+                        from: Address::new(
+                            row.get::<_, String>("from_name")?,
+                            row.get::<_, String>("from_address")?,
+                        ),
+                        reply_to: row.get("reply_to")?,
+                        to: row.get("to_addresses")?,
+                        cc: row.get("cc_addresses")?,
+                        subject: row.get("subject")?,
+                        body: row.get("body")?,
+                        remote_images: row.get::<_, i64>("remote_images")? as usize,
+                        language: row.get("language")?,
+                        received_at: timestamp_column(row, "received_at")?,
+                        in_reply_to: row.get("in_reply_to")?,
                         attachments: Vec::new(),
-                        trashed_from: optional_mailbox_column(row, 14)?,
-                        html: row.get(15)?,
-                        rich: row.get(16)?,
+                        trashed_from: row.get("trashed_from")?,
+                        html: row.get("html")?,
+                        rich: row.get("rich")?,
                     })
                 },
             )
@@ -786,7 +820,7 @@ impl Store {
         let mut statement = self.connection.prepare_cached(&sql)?;
         let rows = statement.query_map(
             params![
-                mailbox.code(),
+                mailbox,
                 after.map(|email| timestamp(email.received_at)),
                 after.map(|email| email.id),
                 limit as i64
@@ -835,7 +869,7 @@ impl Store {
     pub fn unseen_count(&self, mailbox: Mailbox) -> Result<usize> {
         let count: i64 = self.connection.query_row(
             "SELECT count(*) FROM emails WHERE mailbox = ?1 AND NOT seen",
-            [mailbox.code()],
+            [mailbox],
             |row| row.get(0),
         )?;
         Ok(count as usize)
@@ -844,7 +878,7 @@ impl Store {
     pub fn count(&self, mailbox: Mailbox) -> Result<usize> {
         let count: i64 = self.connection.query_row(
             "SELECT count(*) FROM emails WHERE mailbox = ?1",
-            [mailbox.code()],
+            [mailbox],
             |row| row.get(0),
         )?;
         Ok(count as usize)
@@ -933,13 +967,13 @@ impl Store {
                  FROM senders WHERE address = ?1",
                 [address],
                 |row| {
-                    let first_seen: Option<String> = row.get(5)?;
+                    let first_seen: Option<String> = row.get("first_seen_at")?;
                     Ok(Sender {
-                        address: row.get(0)?,
-                        name: row.get(1)?,
-                        approved: row.get(2)?,
-                        news: row.get(3)?,
-                        blocked: row.get(4)?,
+                        address: row.get("address")?,
+                        name: row.get("name")?,
+                        approved: row.get("approved")?,
+                        news: row.get("news")?,
+                        blocked: row.get("blocked")?,
                         first_seen_at: first_seen.as_deref().and_then(parse_timestamp),
                     })
                 },
@@ -1023,7 +1057,7 @@ impl Store {
                     "SELECT id FROM emails WHERE from_address = ?1 COLLATE NOCASE
                      AND mailbox = ?2 ORDER BY id",
                 )?
-                .query_map(params![address, from.code()], |row| row.get(0))?
+                .query_map(params![address, from], |row| row.get(0))?
                 .collect::<rusqlite::Result<_>>()?;
             for id in ids {
                 let Some(before) = self.email_state(id)? else {
@@ -1052,8 +1086,8 @@ impl Store {
                 [id],
                 |row| {
                     Ok(EmailState {
-                        mailbox: mailbox_column(row, 0)?,
-                        seen: row.get(1)?,
+                        mailbox: row.get("mailbox")?,
+                        seen: row.get("seen")?,
                     })
                 },
             )
@@ -1071,7 +1105,7 @@ impl Store {
             };
             let trashed_from = (state.mailbox == Mailbox::Trash
                 && before.mailbox != Mailbox::Trash)
-                .then(|| before.mailbox.code());
+                .then_some(before.mailbox);
             store.connection.execute(
                 "UPDATE emails SET mailbox = ?2, seen = ?3,
                      trashed_from = coalesce(?4, trashed_from),
@@ -1079,7 +1113,7 @@ impl Store {
                  WHERE id = ?1",
                 params![
                     id,
-                    state.mailbox.code(),
+                    state.mailbox,
                     state.seen,
                     trashed_from,
                     timestamp(Utc::now())
@@ -1176,7 +1210,7 @@ impl Store {
                         draft.cc,
                         draft.subject,
                         draft.body,
-                        draft.language.code(),
+                        draft.language,
                         timestamp(at),
                         me.name,
                         me.email,
@@ -1202,7 +1236,7 @@ impl Store {
                         draft.cc,
                         draft.subject,
                         draft.body,
-                        draft.language.code(),
+                        draft.language,
                         timestamp(at),
                         draft.in_reply_to,
                         preview(&draft.body),
@@ -1284,10 +1318,9 @@ impl Store {
             .connection
             .prepare_cached("SELECT pattern, language FROM language_rules ORDER BY pattern")?;
         let rows = statement.query_map([], |row| {
-            let code: String = row.get(1)?;
             Ok(Rule {
-                pattern: row.get(0)?,
-                language: Language::from_code(&code).unwrap_or(Language::EnglishUs),
+                pattern: row.get("pattern")?,
+                language: row.get("language")?,
             })
         })?;
         Ok(rows.collect::<rusqlite::Result<_>>()?)
@@ -1297,7 +1330,7 @@ impl Store {
         self.connection.execute(
             "INSERT INTO language_rules (pattern, language) VALUES (?1, ?2)
              ON CONFLICT (pattern) DO UPDATE SET language = excluded.language",
-            params![pattern, language.code()],
+            params![pattern, language],
         )?;
         Ok(())
     }
@@ -1333,7 +1366,7 @@ impl Store {
             .connection
             .query_row(
                 "SELECT body FROM signatures WHERE language = ?1",
-                [language.code()],
+                [language],
                 |row| row.get(0),
             )
             .optional()?
@@ -1344,7 +1377,7 @@ impl Store {
         self.connection.execute(
             "INSERT INTO signatures (language, body) VALUES (?1, ?2)
              ON CONFLICT (language) DO UPDATE SET body = excluded.body",
-            params![language.code(), body],
+            params![language, body],
         )?;
         Ok(())
     }
@@ -1391,7 +1424,7 @@ impl Store {
                 WordList::Learned(language) => self
                     .connection
                     .prepare_cached("SELECT word FROM learned_words WHERE language = ?1")?
-                    .query_map([language.code()], |row| row.get(0))?
+                    .query_map([language], |row| row.get(0))?
                     .collect::<rusqlite::Result<_>>()?,
                 WordList::Ignored => self
                     .connection
@@ -1411,7 +1444,7 @@ impl Store {
         let result = match list {
             WordList::Learned(language) => self.connection.execute(
                 "INSERT OR IGNORE INTO learned_words (language, word) VALUES (?1, ?2)",
-                [language.code(), word],
+                params![language, word],
             ),
             WordList::Ignored => self.connection.execute(
                 "INSERT OR IGNORE INTO ignored_words (word) VALUES (?1)",
@@ -1427,7 +1460,7 @@ impl Store {
         let result = match list {
             WordList::Learned(language) => self.connection.execute(
                 "DELETE FROM learned_words WHERE language = ?1 AND word = ?2",
-                [language.code(), word],
+                params![language, word],
             ),
             WordList::Ignored => self
                 .connection
@@ -1454,75 +1487,68 @@ pub fn with_signature(body: &str, signature: &str) -> String {
 fn summary_select() -> String {
     format!(
         "SELECT e.id, e.mailbox, e.seen, e.from_name, e.from_address, e.to_addresses, e.subject,
-                CASE WHEN e.preview IS NULL THEN substr(e.body, 1, {PREVIEW_SOURCE_CHARS}) END,
+                CASE WHEN e.preview IS NULL THEN substr(e.body, 1, {PREVIEW_SOURCE_CHARS}) END
+                    AS body_start,
                 e.received_at,
-                (SELECT count(*) FROM attachments a WHERE a.email_id = e.id),
-                coalesce((SELECT s.approved FROM senders s WHERE s.address = e.from_address), 1),
+                (SELECT count(*) FROM attachments a WHERE a.email_id = e.id) AS attachment_count,
+                coalesce((SELECT s.approved FROM senders s WHERE s.address = e.from_address), 1)
+                    AS sender_approved,
                 e.trashed_from,
                 CASE WHEN e.thread_id IS NULL THEN 1
                      ELSE (SELECT count(*) FROM emails t WHERE t.thread_id = e.thread_id
                            AND (t.id = e.id OR t.mailbox NOT IN ('drafts', 'trash')))
-                END,
+                END AS thread_size,
                 e.preview
          FROM emails e"
     )
 }
 
-fn summary_row(row: &rusqlite::Row) -> rusqlite::Result<EmailSummary> {
+fn summary_row(row: &Row) -> rusqlite::Result<EmailSummary> {
     Ok(EmailSummary {
-        id: row.get(0)?,
-        mailbox: mailbox_column(row, 1)?,
-        seen: row.get(2)?,
-        from: Address::new(row.get::<_, String>(3)?, row.get::<_, String>(4)?),
-        to: row.get(5)?,
-        subject: row.get(6)?,
-        preview: match row.get::<_, Option<String>>(13)? {
+        id: row.get("id")?,
+        mailbox: row.get("mailbox")?,
+        seen: row.get("seen")?,
+        from: Address::new(
+            row.get::<_, String>("from_name")?,
+            row.get::<_, String>("from_address")?,
+        ),
+        to: row.get("to_addresses")?,
+        subject: row.get("subject")?,
+        preview: match row.get::<_, Option<String>>("preview")? {
             Some(preview) => preview,
-            None => preview(&row.get::<_, Option<String>>(7)?.unwrap_or_default()),
+            None => preview(
+                &row.get::<_, Option<String>>("body_start")?
+                    .unwrap_or_default(),
+            ),
         },
-        received_at: timestamp_column(row, 8)?,
-        attachments: row.get::<_, i64>(9)? as usize,
-        sender_approved: row.get(10)?,
-        trashed_from: optional_mailbox_column(row, 11)?,
-        thread_size: row.get::<_, i64>(12)? as usize,
+        received_at: timestamp_column(row, "received_at")?,
+        attachments: row.get::<_, i64>("attachment_count")? as usize,
+        sender_approved: row.get("sender_approved")?,
+        trashed_from: row.get("trashed_from")?,
+        thread_size: row.get::<_, i64>("thread_size")? as usize,
     })
 }
 
-fn attachment_row(row: &rusqlite::Row) -> rusqlite::Result<Attachment> {
-    let path: Option<String> = row.get(6)?;
+fn attachment_row(row: &Row) -> rusqlite::Result<Attachment> {
+    let path: Option<String> = row.get("path")?;
     Ok(Attachment {
-        id: row.get(0)?,
-        email_id: row.get(1)?,
-        name: row.get(2)?,
-        mime_type: row.get(3)?,
-        size: row.get::<_, i64>(4)? as u64,
-        blob_id: row.get(5)?,
+        id: row.get("id")?,
+        email_id: row.get("email_id")?,
+        name: row.get("name")?,
+        mime_type: row.get("mime_type")?,
+        size: row.get::<_, i64>("size")? as u64,
+        blob_id: row.get("blob_id")?,
         path: path.map(PathBuf::from),
-        content_id: row.get(7)?,
+        content_id: row.get("content_id")?,
     })
 }
 
-fn mailbox_column(row: &rusqlite::Row, index: usize) -> rusqlite::Result<Mailbox> {
-    let code: String = row.get(index)?;
-    Mailbox::from_code(&code).ok_or_else(|| {
-        rusqlite::Error::FromSqlConversionFailure(
-            index,
-            rusqlite::types::Type::Text,
-            format!("unknown mailbox {code}").into(),
-        )
-    })
-}
-
-fn optional_mailbox_column(row: &rusqlite::Row, index: usize) -> rusqlite::Result<Option<Mailbox>> {
-    let code: Option<String> = row.get(index)?;
-    Ok(code.as_deref().and_then(Mailbox::from_code))
-}
-
-fn timestamp_column(row: &rusqlite::Row, index: usize) -> rusqlite::Result<DateTime<Utc>> {
-    let text: String = row.get(index)?;
+/// A timestamp column (`timestamp` wrote it), by name.
+fn timestamp_column(row: &Row, name: &str) -> rusqlite::Result<DateTime<Utc>> {
+    let text: String = row.get(name)?;
     parse_timestamp(&text).ok_or_else(|| {
         rusqlite::Error::FromSqlConversionFailure(
-            index,
+            row.as_ref().column_index(name).unwrap_or_default(),
             rusqlite::types::Type::Text,
             format!("bad timestamp {text}").into(),
         )
@@ -2441,6 +2467,47 @@ mod tests {
             .unwrap();
         let error = Store::with_connection(connection, None).err().unwrap();
         assert!(error.to_string().contains("newer Waterway"), "{error}");
+    }
+
+    #[test]
+    fn mailboxes_and_languages_are_stored_as_their_codes() {
+        // The queries name some of them ('drafts', 'trash'): these must not change.
+        let codes = Mailbox::ALL.map(Mailbox::code);
+        assert_eq!(
+            codes,
+            [
+                "inbox", "sent", "news", "archive", "junk", "drafts", "trash", "blocked", "later"
+            ]
+        );
+        let store = Store::open_in_memory().unwrap();
+        let roles: Vec<String> = store
+            .connection
+            .prepare("SELECT role FROM mailboxes ORDER BY role")
+            .unwrap()
+            .query_map([], |row| row.get(0))
+            .unwrap()
+            .collect::<rusqlite::Result<_>>()
+            .unwrap();
+        let mut sorted = codes.to_vec();
+        sorted.sort();
+        assert_eq!(roles, sorted, "every mailbox has its row in `mailboxes`");
+        for mailbox in Mailbox::ALL {
+            let read: Mailbox = store
+                .connection
+                .query_row("SELECT ?1", [mailbox], |row| row.get(0))
+                .unwrap();
+            assert_eq!(read, mailbox);
+        }
+        let read: Language = store
+            .connection
+            .query_row("SELECT ?1", [Language::Slovak], |row| row.get(0))
+            .unwrap();
+        assert_eq!(read, Language::Slovak);
+        // An unknown code is an error, not another mailbox (nor none).
+        let unknown = store.connection.query_row("SELECT 'folder'", [], |row| {
+            row.get::<_, Option<Mailbox>>(0)
+        });
+        assert!(unknown.is_err());
     }
 
     #[test]
