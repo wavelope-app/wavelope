@@ -108,9 +108,11 @@ pub struct Theme {
     pub selection: Hsla,
     pub misspelling: Hsla,
     /// A sender who isn't approved yet, purple: their name in a list and the question mark in a
-    /// circle before it, with its glow; the band over their mail, on its background.
+    /// circle before it, with its glow; the band over their mail, on its background, inside its
+    /// border (darker, to stand out from the page around it).
     pub new_sender: Hsla,
     pub new_sender_background: Hsla,
+    pub new_sender_border: Hsla,
     pub new_sender_glow: Hsla,
     /// The circle a picture of who wrote a message is a placeholder on (`margin.rs`).
     pub picture: Hsla,
@@ -184,6 +186,7 @@ impl Theme {
             misspelling: oklch(0.641, 0.229, 23.).into(),
             new_sender: oklch(0.540, 0.200, 305.).into(),
             new_sender_background: oklch(0.955, 0.035, 305.).into(),
+            new_sender_border: oklch(0.760, 0.120, 305.).into(),
             new_sender_glow: oklch(0.620, 0.230, 305.).hsla().alpha(0.55),
             picture: oklch(0.925, 0.010, 245.).into(),
             fold_lining_light: oklch(0.780, 0.100, 240.).into(),
@@ -239,6 +242,7 @@ impl Theme {
             misspelling: oklch(0.716, 0.210, 21.).into(),
             new_sender: oklch(0.740, 0.150, 305.).into(),
             new_sender_background: oklch(0.300, 0.060, 305.).into(),
+            new_sender_border: oklch(0.440, 0.110, 305.).into(),
             new_sender_glow: oklch(0.680, 0.200, 305.).hsla().alpha(0.60),
             picture: oklch(0.320, 0.007, 70.).into(),
             fold_lining_light: oklch(0.800, 0.090, 235.).into(),

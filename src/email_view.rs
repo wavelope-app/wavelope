@@ -99,6 +99,8 @@ const HEADER_LINE_HEIGHT: f32 = 24. * UI_SCALE;
 const MARGIN_TOP: f32 = 16.;
 /// Under the band about a sender who isn't approved, before the first sheet.
 const BAND_GAP: f32 = 24.;
+/// The border around a new sender's band.
+const BAND_BORDER: f32 = 1.;
 /// An unread message's folded corner, along each edge (a list's is a little smaller).
 const FOLD: f32 = 24.;
 /// Between a thread's sheets: close, as a conversation.
@@ -1133,11 +1135,12 @@ impl EmailView {
                     .size_full(),
                 )
         };
-        let (what_they_are, color, background, symbol) = if blocked {
+        let (what_they_are, color, background, border, symbol) = if blocked {
             (
                 "Blocked",
                 theme.secondary_text,
                 theme.hover,
+                None,
                 "icons/ban.svg",
             )
         } else {
@@ -1145,19 +1148,25 @@ impl EmailView {
                 "New sender",
                 theme.new_sender,
                 theme.new_sender_background,
+                Some(theme.new_sender_border),
                 "icons/user-round-search.svg",
             )
         };
+        // A border takes its width from the padding: the band is the same size with one or not.
+        let edge = if border.is_some() { BAND_BORDER } else { 0. };
         Some(
             div()
                 .id("sender-band")
                 .relative()
                 .mb(px(BAND_GAP))
-                .pl(px(18.))
-                .pr(px(16.))
-                .py(px(14.))
+                .pl(px(18. - edge))
+                .pr(px(16. - edge))
+                .py(px(14. - edge))
                 .rounded(px(12.))
                 .bg(background)
+                .when_some(border, |this, border| {
+                    this.border(px(BAND_BORDER)).border_color(border)
+                })
                 .flex()
                 .items_center()
                 .gap(px(14.))
