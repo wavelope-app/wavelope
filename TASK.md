@@ -162,7 +162,7 @@ Archive drawer doesn't need an email counter.
 
 ### Phase 4.2
 
-When viewing an email/thread and taking an action that moves the email into another drawer or section (let's call this "sorting" in the docs), like Archive, Move to inbox, etc. move to the next email in the list where the just moved email was. If there are no next emails/threads, jump to the beginning of that drawer/section. If there are no more unsorted emails, return back to the empty drawer screen. Each drawer screen empty state should have a simple vector drawing illustrating the state given the type of the drawer/section and a simple friendly message, like "All sorted :checkmark.", "Nothing to get back to."
+When viewing an email/thread and taking an action that moves the email into another drawer or section (let's call this "sorting" in the docs), like Archive, Move to inbox, etc., move to the next email in the list where the just moved email was. If there are no next emails, jump to the beginning of that drawer/section. If there are no more unsorted emails, return back to the empty drawer screen. Each drawer screen empty state should have a simple vector drawing illustrating the state given the type of the drawer/section and a simple friendly message, like "All sorted :checkmark.", "Nothing to get back to."
 
 
 ## Phase 5
