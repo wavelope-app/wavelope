@@ -5,9 +5,8 @@
 //! (`write_in_main_window`).
 //!
 //! Powering through goes through the new mail in the inbox (what its "New" lists), one message at
-//! a time in full: marking one read, archiving it or moving it to spam goes on to the next. The
-//! approved senders' unread mail first, oldest first, then straight on to the new senders'. At the
-//! end of everything, it's back to the inbox.
+//! a time in full, oldest first: marking one read, archiving it or moving it to spam goes on to the
+//! next. At the end of everything, it's back to the inbox.
 //!
 //! A message that leaves for another mailbox flies there (`flight.rs`): it folds into an
 //! envelope that flies to the mailbox's tab, or to the ⋮ menu for Drafts and Trash. Undoing
@@ -764,7 +763,7 @@ impl Root {
 
     // MARK: Powering through
 
-    /// P: the new mail in the inbox, the approved senders' first, then the new senders'.
+    /// P: the new mail in the inbox, oldest first.
     fn power_through(&mut self, _: &PowerThrough, window: &mut Window, cx: &mut Context<Self>) {
         self.open_menu = None;
         let power = PowerQueue::start(cx.global::<Store>()).unwrap_or_else(|error| {

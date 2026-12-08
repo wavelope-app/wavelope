@@ -711,19 +711,12 @@ impl Store {
         Ok(rows.collect::<rusqlite::Result<_>>()?)
     }
 
-    /// What's new in the inbox: what powering through goes through, and the inbox's "New". The
-    /// approved senders' unread mail first, then the new senders' (not approved yet), read or
-    /// not: it waits there for them to be approved, or not. Each oldest first.
+    /// What's new in the inbox: what powering through goes through, and the inbox's "New". Its
+    /// unread mail, a new sender's (not approved yet) like anyone's, oldest first.
     pub fn new_in_inbox(&self) -> Result<Vec<i64>> {
         let mut statement = self.connection.prepare_cached(
-            "SELECT id FROM (
-               SELECT e.id, e.seen, e.received_at,
-                 coalesce((SELECT s.approved FROM senders s WHERE s.address = e.from_address), 1)
-                   AS approved
-               FROM emails e WHERE e.mailbox = 'inbox'
-             )
-             WHERE NOT seen OR NOT approved
-             ORDER BY approved DESC, received_at ASC, id ASC",
+            "SELECT id FROM emails WHERE mailbox = 'inbox' AND NOT seen
+             ORDER BY received_at ASC, id ASC",
         )?;
         let rows = statement.query_map([], |row| row.get(0))?;
         Ok(rows.collect::<rusqlite::Result<_>>()?)
@@ -1518,14 +1511,14 @@ mod tests {
         assert!(inbox[1].sender_approved);
         assert!(!inbox[0].sender_approved);
         assert_eq!(store.unseen_count(Mailbox::Inbox).unwrap(), 2);
-        // a@x.com is approved, b@y.sk isn't: powering through goes through b@y.sk's after all of
-        // a@x.com's, newer as those are.
+        // a@x.com is approved, b@y.sk isn't: powering through goes through them alike, oldest
+        // first, b@y.sk's between a@x.com's.
         let third = store
             .insert_incoming(&incoming("a@x.com", "Third", "three", 10))
             .unwrap();
-        assert_eq!(store.new_in_inbox().unwrap(), [first, third, inbox[0].id]);
-        // Read, an approved sender's is no longer new; a new sender's still is.
-        for id in [first, third, inbox[0].id] {
+        assert_eq!(store.new_in_inbox().unwrap(), [first, inbox[0].id, third]);
+        // Read, none of them is new, a new sender's no more than an approved sender's.
+        for id in [first, third] {
             let seen = EmailState {
                 mailbox: Mailbox::Inbox,
                 seen: true,
@@ -1533,6 +1526,12 @@ mod tests {
             store.set_email_state(id, seen).unwrap();
         }
         assert_eq!(store.new_in_inbox().unwrap(), [inbox[0].id]);
+        let seen = EmailState {
+            mailbox: Mailbox::Inbox,
+            seen: true,
+        };
+        store.set_email_state(inbox[0].id, seen).unwrap();
+        assert!(store.new_in_inbox().unwrap().is_empty());
 
         let email = store.email(first).unwrap().unwrap();
         assert_eq!(email.attachments[0].name, "plan.pdf");

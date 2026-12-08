@@ -11,20 +11,18 @@ What it's for:
 - **Spam review that shows who it is.** A new (or blocked) sender's whole address is in a band over
   their message, under its subject, with Approve and Block; `c` copies any sender's, and a Reply-To
   that differs from the sender is shown in red (in the band, or beside the sheet).
-- **No screener.** Mail from senders you haven't approved lands in the inbox anyway, marked "New
-  sender", at the bottom of what's new (under the approved senders' unread mail, however new), where
-  it stays once it's read, until the sender is approved (or it's moved), and never loads remote
-  images or other external content. `y` approves the sender; `b` blocks them instead.
-- **Inbox zero by archiving.** The inbox has two sections: "New", and "Seen", where an approved
-  sender's message goes once it's read, newest first. Only archiving (or moving it elsewhere) takes
-  it out of the inbox. What you need to get back to can stay.
+- **No screener.** Mail from senders you haven't approved lands in the inbox anyway, among the
+  rest by its date, marked "New sender" until the sender is approved, and never loads remote images
+  or other external content. `y` approves the sender; `b` blocks them instead.
+- **Inbox zero by archiving.** The inbox has two sections, each newest first: "New", what's unread,
+  and "Seen", where a message goes once it's read. Only archiving (or moving it elsewhere) takes it
+  out of the inbox. What you need to get back to can stay.
 - **Power through.** `p` (or the button on the right of the "New" heading) goes through what's under
-  it: it opens the oldest new message from an approved sender in full. Marking it read (`m`),
-  archiving it (`a`) or moving it to spam (`s`) goes on to the next; `l` goes on to the next thread
-  without it, `h` back; `⌘Z` undoes the last one and brings it back. After the approved senders'
-  last, it goes straight on to the new senders', oldest first, with nothing between. A strip of
-  yellow glass along the bottom of the window says so, and how far through it all it is. At the
-  end, it's back to the inbox.
+  it, oldest first: it opens the oldest new message in full. Marking it read (`m`), archiving it
+  (`a`) or moving it to spam (`s`) goes on to the next; `l` goes on to the next thread without it,
+  `h` back; `⌘Z` undoes the last one and brings it back. A new sender's mail comes when its date
+  says, as anyone's. A strip of yellow glass along the bottom of the window says it's powering
+  through, and how far through it all it is. At the end, it's back to the inbox.
 - **Read when you've read it.** A message is marked read once it's been read to its end: 3 seconds
   after the bottom of its sheet is on the page. In its bottom left corner, where the eye is at the
   end of the text, a green ring fills up, "Marking as read"; then it's gone, and the folded corner
@@ -237,7 +235,7 @@ outside the repo, each message in the mailbox the file gives it.
 | `c` / `⌘C` | Copy the sender's address (`⌘C` copies selected text instead, when there is some) |
 | `o` / `⌘O` | Open in a new window (also ⌘-click) |
 | `r` / `⌘R`, `⇧R` / `⇧⌘R`, `f` | Reply, reply all, forward |
-| `p` / `⌘P` | Power through the new mail, oldest first: approved senders', then straight on to new senders' |
+| `p` / `⌘P` | Power through the new mail, oldest first |
 | `⌘Z` | Undo the last of the above |
 | `j` / `k`, `↓` / `↑`, Return | Move through a list, open; while reading: the thread's next, previous message |
 | `h` / `l` | The previous, next section of a list (the inbox's, the archive's dates); while reading: the previous, next thread (powering through: back, on) |
@@ -323,19 +321,19 @@ script/vm/e2e     # the app end to end, with a screen recording, in a macOS VM (
 
 `script/e2e/run` launches `Waterway.app` on a throwaway database with the sample mail and drives it
 with real keyboard and mouse events: it moves through the inbox (from section to section, to the
-last and the first, the new senders' at the bottom of what's new), copies a new sender's address,
+last and the first, a new sender's among the rest by date), copies a new sender's address,
 sees the band over their message, sees it marked read after 3 seconds (counting down in its sheet's
 bottom left corner, its folded corner unfolding), finds its date in the margin on the left of its
 sheet and switches it between "ago" and in full, selects a word of a message by double-clicking it
 and copies it, approves the sender and undoes it (by key, and by the band's button), moves the
 message to spam (the envelope flying to the Spam tab), goes from tab to tab with Tab (Blocked too),
-powers through the new mail from the button beside the "New" heading (a message in its thread,
-moving through it with j, k, g and G, marking read, archiving, undoing with the envelope flying
-back, going on to the next thread and back), downloads and opens an attachment, replies in Slovak at
+powers through the new mail from the button beside the "New" heading, oldest first (a message in
+its thread, moving through it with j, k, g and G, marking read, a new sender's next by its date and
+skipped, archiving, undoing with the envelope flying back, going on to the next thread and back,
+to the end and back to the inbox), downloads and opens an attachment, replies in Slovak at
 the bottom of the thread (the language, keyboard and signature following the `.sk` address, the
 keyboard back to U.S. after) and sees the reply show at once in its place in the thread, the page
-not moving, goes straight on from the approved senders to the new senders' mail (marked read,
-it stays under "New"), blocks a new sender (the envelope flying to the ⋮ menu, Blocked there with
+not moving, blocks the new sender skipped (the envelope flying to the ⋮ menu, Blocked there with
 `8`), undoes it and blocks them again, shows tabs with the number row on the Slovak keyboard, opens
 the reply in Sent and moves through its thread with k, the mouse moving over a message and a click,
 writes a new message on a page of its own (a misspelled last word in the subject underlined on

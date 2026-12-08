@@ -166,12 +166,10 @@ phases.
   buttons are along the bottom of its sheet (`ComposeView::render_buttons`). A `ComposeView` keeps
   its draft however it goes (`on_release`), and not before something's written in it. The ⌘
   mail keys don't reach the message answered while writing (`Mail && !Compose`).
-- The inbox lists everything in it, read or not: under "New", the approved senders' unread mail
-  first, then the new senders' mail, read or not (it stays there until they're approved, or it's
-  moved); under "Seen", the approved senders' read mail, newest first (`mail_list::inbox`). Only
-  archiving or moving a message takes it out. Powering through goes through what "New" lists
-  (`Store::new_in_inbox`), one queue: the approved senders' first, then straight on to the new
-  senders', with nothing between. The end goes back to the inbox list.
+- The inbox lists everything in it, read or not: under "New", the unread mail; under "Seen", the
+  read mail; each newest first (`mail_list::inbox`). A new sender's mail is no different there but
+  for its badge. Only archiving or moving a message takes it out. Powering through goes through
+  what "New" lists (`Store::new_in_inbox`), oldest first. The end goes back to the inbox list.
 - Threads: `emails.thread_id` (the server's thread id in Phase 5; `local:<id>` for one found
   here). A reply joins the thread of what it answers when its draft is first saved
   (`Store::join_thread`); a message on its own has none. A thread shows everything in it but

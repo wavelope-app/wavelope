@@ -52,10 +52,7 @@ const SECTIONS: &[Section] = &[
                 "Half a page down, up, the selection going along",
             ),
             (&["Return"], "Open the selected message"),
-            (
-                &["P", "⌘P"],
-                "Power through the new mail: approved senders', then new",
-            ),
+            (&["P", "⌘P"], "Power through the new mail, oldest first"),
             (&["1–5", "⌘1–5"], "Inbox, Sent, News, Archive, Spam"),
             (&["6–8", "⌘6–8"], "Drafts, Trash, Blocked (in the ⋮ menu)"),
             (&["Tab", "⇧Tab"], "Next, previous tab (the ⋮ menu's too)"),

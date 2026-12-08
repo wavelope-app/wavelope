@@ -1,7 +1,6 @@
-//! Powering through (P): the inbox's new mail (what its "New" lists: the approved senders' unread
-//! mail, and the new senders' mail, read or not), one message at a time. The approved senders'
-//! first, oldest first, then straight on to the new senders', oldest first, with nothing between.
-//! At the end of everything, it's back to the inbox. Dealing with a message (archiving it, marking
+//! Powering through (P): the inbox's new mail (what its "New" lists: its unread mail, a new
+//! sender's like anyone's), one message at a time, oldest first. At the end of everything, it's
+//! back to the inbox. Dealing with a message (archiving it, marking
 //! it read…) goes on to the next one that's still new; l skips the rest of the thread open, h goes
 //! back.
 //!
@@ -30,8 +29,7 @@ pub enum Step {
     Start,
 }
 
-/// The new messages being powered through, the approved senders' then the new senders', each
-/// oldest first, as they were when it started.
+/// The new messages being powered through, oldest first, as they were when it started.
 #[derive(Debug)]
 pub struct PowerQueue {
     queue: Vec<i64>,
@@ -95,12 +93,11 @@ impl PowerQueue {
     }
 }
 
-/// Still new in the inbox, in its "New": what powering through goes on to. Unread, or from a
-/// new sender, read or not.
+/// Still new in the inbox, in its "New": what powering through goes on to. Unread.
 fn still_new(store: &Store, id: i64) -> bool {
     matches!(
         store.summary(id),
-        Ok(Some(email)) if email.mailbox == Mailbox::Inbox && (!email.seen || !email.sender_approved)
+        Ok(Some(email)) if email.mailbox == Mailbox::Inbox && !email.seen
     )
 }
 
@@ -129,28 +126,37 @@ mod tests {
     }
 
     #[test]
-    fn approved_senders_first_then_straight_on_to_new_senders_then_nothing() {
+    fn whats_unread_oldest_first_a_new_senders_by_its_date_then_nothing() {
         let store = store();
         let queue = store.new_in_inbox().unwrap();
         let email = |id: i64| store.summary(id).unwrap().unwrap();
-        // The approved senders' first, then the new senders', each oldest first.
-        let first_new = queue
+        // Everything unread in the inbox, oldest first.
+        assert!(queue.iter().all(|&id| !email(id).seen));
+        assert_eq!(
+            queue.len(),
+            store
+                .emails(Mailbox::Inbox, 100)
+                .unwrap()
+                .iter()
+                .filter(|email| !email.seen)
+                .count()
+        );
+        assert!(
+            queue
+                .windows(2)
+                .all(|pair| email(pair[0]).received_at <= email(pair[1]).received_at)
+        );
+        // A new sender's among the rest, by its date: an approved sender's before it and after.
+        let new_sender = queue
             .iter()
             .position(|&id| !email(id).sender_approved)
             .unwrap();
-        assert!(first_new > 2 && first_new < queue.len());
+        assert!(email(queue[new_sender - 1]).sender_approved);
         assert!(
-            queue[first_new..]
+            queue[new_sender + 1..]
                 .iter()
-                .all(|&id| !email(id).sender_approved)
+                .any(|&id| email(id).sender_approved)
         );
-        let oldest_first = |ids: &[i64]| {
-            ids.windows(2)
-                .all(|pair| email(pair[0]).received_at <= email(pair[1]).received_at)
-        };
-        assert!(oldest_first(&queue[..first_new]) && oldest_first(&queue[first_new..]));
-        // A new sender's, older than an approved sender's, still comes after it.
-        assert!(email(queue[first_new]).received_at < email(queue[first_new - 1]).received_at);
 
         let mut power = PowerQueue::start(&store).unwrap().unwrap();
         assert_eq!(power.current(), queue[0]);
@@ -159,24 +165,17 @@ mod tests {
             total: queue.len(),
         };
         assert_eq!(power.progress(), progress);
-        // From the approved senders' last, straight on to the new senders' first.
-        assert!(power.go_to(queue[first_new - 1]));
+        // On to the new sender's as to anyone's.
+        assert!(power.go_to(queue[new_sender - 1]));
         assert_eq!(power.advance(&store), Step::Moved);
-        assert_eq!(power.current(), queue[first_new]);
-        assert_eq!(power.progress().position, first_new + 1);
+        assert_eq!(power.current(), queue[new_sender]);
+        assert_eq!(power.progress().position, new_sender + 1);
 
-        // Read, an approved sender's is nothing new; a new sender's is, until they're approved.
+        // Read, nothing's new, a new sender's no more than anyone's.
         for &id in &queue {
             read(&store, id);
         }
-        let power = PowerQueue::start(&store).unwrap().unwrap();
-        assert_eq!(power.current(), queue[first_new]);
-        assert_eq!(power.progress().total, queue.len() - first_new);
-        assert!(still_new(&store, queue[first_new]));
-        for &id in &queue[first_new..] {
-            crate::mail::apply(&store, crate::mail::MailAction::ApproveSender, id).unwrap();
-        }
-        assert!(!still_new(&store, queue[first_new]));
+        assert!(!still_new(&store, queue[new_sender]));
         assert!(PowerQueue::start(&store).unwrap().is_none());
     }
 
