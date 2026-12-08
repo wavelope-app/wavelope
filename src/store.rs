@@ -7,6 +7,7 @@
 
 use std::cell::Cell;
 use std::path::{Path, PathBuf};
+use std::sync::LazyLock;
 
 use anyhow::{Context as _, Result, bail};
 use chrono::{DateTime, Utc};
@@ -27,24 +28,23 @@ mod tests;
 
 pub use mailbox::Mailbox;
 pub use model::*;
-pub use rows::timestamp;
-pub use settings::with_signature;
 
 use changes::Change;
 use rows::*;
 use schema::{MIGRATIONS, SCHEMA, migrate};
+use settings::with_signature;
 
 /// How long the Trash keeps a message before it's deleted for good (`Store::destroy_trash`).
 pub const TRASH_DAYS: i64 = 30;
 
 /// How much of the body a list row loads for its preview.
-pub const PREVIEW_CHARS: usize = 300;
+const PREVIEW_CHARS: usize = 300;
 /// How much of the body to read for a preview: quotes are left out, so it can take more.
 const PREVIEW_SOURCE_CHARS: usize = 2000;
 
 /// A message's text for the list: one line, without quoted text (and the "… wrote:" line
 /// before it) or the signature.
-pub fn preview(body: &str) -> String {
+fn preview(body: &str) -> String {
     let lines: Vec<&str> = body.lines().collect();
     let mut kept = Vec::new();
     for (index, line) in lines.iter().enumerate() {
@@ -273,11 +273,9 @@ impl Store {
     // MARK: Reading
 
     pub fn email(&self, id: EmailId) -> Result<Option<Email>> {
-        let sql = format!("{EMAIL_SELECT} WHERE e.id = ?1");
-        let email = self
-            .connection
-            .query_row(&sql, [id], email_row)
-            .optional()?;
+        static SQL: LazyLock<String> = LazyLock::new(|| format!("{EMAIL_SELECT} WHERE e.id = ?1"));
+        let mut statement = self.connection.prepare_cached(&SQL)?;
+        let email = statement.query_row([id], email_row).optional()?;
         let Some(mut email) = email else {
             return Ok(None);
         };
@@ -288,20 +286,25 @@ impl Store {
     /// The thread of the message with `id`, whole, as `thread` lists it, oldest first: in two
     /// queries, the messages and their attachments. `None` if the message is gone.
     pub fn thread_emails(&self, id: EmailId) -> Result<Option<Vec<Email>>> {
-        let sql = format!("{EMAIL_SELECT} WHERE {IN_THREAD} ORDER BY e.received_at, e.id");
-        let mut statement = self.connection.prepare_cached(&sql)?;
+        static EMAILS: LazyLock<String> = LazyLock::new(|| {
+            format!("{EMAIL_SELECT} WHERE {IN_THREAD} ORDER BY e.received_at, e.id")
+        });
+        static ATTACHMENTS: LazyLock<String> = LazyLock::new(|| {
+            format!(
+                "SELECT a.id, a.email_id, a.name, a.mime_type, a.size, a.blob_id, a.path,
+                        a.content_id
+                 FROM attachments a JOIN emails e ON e.id = a.email_id
+                 WHERE {IN_THREAD} ORDER BY a.id"
+            )
+        });
+        let mut statement = self.connection.prepare_cached(&EMAILS)?;
         let mut emails: Vec<Email> = statement
             .query_map([id], email_row)?
             .collect::<rusqlite::Result<_>>()?;
         if emails.is_empty() {
             return Ok(None);
         }
-        let sql = format!(
-            "SELECT a.id, a.email_id, a.name, a.mime_type, a.size, a.blob_id, a.path, a.content_id
-             FROM attachments a JOIN emails e ON e.id = a.email_id
-             WHERE {IN_THREAD} ORDER BY a.id"
-        );
-        let mut statement = self.connection.prepare_cached(&sql)?;
+        let mut statement = self.connection.prepare_cached(&ATTACHMENTS)?;
         for attachment in statement.query_map([id], attachment_row)? {
             let attachment = attachment?;
             if let Some(email) = emails
@@ -341,12 +344,14 @@ impl Store {
         after: Option<&EmailSummary>,
         limit: usize,
     ) -> Result<Vec<EmailSummary>> {
-        let sql = format!(
-            "{} WHERE e.mailbox = ?1 AND (?2 IS NULL OR (e.received_at, e.id) < (?2, ?3))
-             ORDER BY e.received_at DESC, e.id DESC LIMIT ?4",
-            summary_select()
-        );
-        let mut statement = self.connection.prepare_cached(&sql)?;
+        static SQL: LazyLock<String> = LazyLock::new(|| {
+            format!(
+                "{} WHERE e.mailbox = ?1 AND (?2 IS NULL OR (e.received_at, e.id) < (?2, ?3))
+                 ORDER BY e.received_at DESC, e.id DESC LIMIT ?4",
+                summary_select()
+            )
+        });
+        let mut statement = self.connection.prepare_cached(&SQL)?;
         let rows = statement.query_map(
             params![
                 mailbox,
@@ -362,11 +367,13 @@ impl Store {
     /// The messages in the thread of the message with `id`, oldest first: it, and the others
     /// that aren't drafts or in the trash. Just it when it's on its own.
     pub fn thread(&self, id: EmailId) -> Result<Vec<EmailSummary>> {
-        let sql = format!(
-            "{} WHERE {IN_THREAD} ORDER BY e.received_at, e.id",
-            summary_select()
-        );
-        let mut statement = self.connection.prepare_cached(&sql)?;
+        static SQL: LazyLock<String> = LazyLock::new(|| {
+            format!(
+                "{} WHERE {IN_THREAD} ORDER BY e.received_at, e.id",
+                summary_select()
+            )
+        });
+        let mut statement = self.connection.prepare_cached(&SQL)?;
         let rows = statement.query_map([id], summary_row)?;
         Ok(rows.collect::<rusqlite::Result<_>>()?)
     }
@@ -417,14 +424,16 @@ impl Store {
         let Some(expression) = search_expression(query) else {
             return Ok(Vec::new());
         };
-        let sql = format!(
-            "{} JOIN emails_search ON emails_search.rowid = e.id
-             WHERE emails_search MATCH ?1 AND e.mailbox <> 'drafts'
-             ORDER BY bm25(emails_search, 10.0, 4.0, 4.0, 2.0, 1.0), e.received_at DESC
-             LIMIT ?2",
-            summary_select()
-        );
-        let mut statement = self.connection.prepare_cached(&sql)?;
+        static SQL: LazyLock<String> = LazyLock::new(|| {
+            format!(
+                "{} JOIN emails_search ON emails_search.rowid = e.id
+                 WHERE emails_search MATCH ?1 AND e.mailbox <> 'drafts'
+                 ORDER BY bm25(emails_search, 10.0, 4.0, 4.0, 2.0, 1.0), e.received_at DESC
+                 LIMIT ?2",
+                summary_select()
+            )
+        });
+        let mut statement = self.connection.prepare_cached(&SQL)?;
         let rows = statement.query_map(params![expression, limit as i64], summary_row)?;
         Ok(rows.collect::<rusqlite::Result<_>>()?)
     }
@@ -779,7 +788,7 @@ fn new_message_id(from: &str, id: EmailId, at: DateTime<Utc>) -> String {
 
 /// Turns what the user typed into an FTS5 query: every word must match the start of a word
 /// in the message. Returns `None` when there's nothing searchable (empty or only punctuation).
-pub fn search_expression(query: &str) -> Option<String> {
+fn search_expression(query: &str) -> Option<String> {
     let terms: Vec<String> = query
         .split(|c: char| !c.is_alphanumeric())
         .filter(|term| !term.is_empty())

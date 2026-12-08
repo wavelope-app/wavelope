@@ -460,7 +460,7 @@ impl Root {
             return false;
         }
         match (&self.page, moved_on.to) {
-            (Page::Email(view), Some(next)) => view.read(cx).thread_ids().contains(&next),
+            (Page::Email(view), Some(next)) => view.read(cx).shows(next),
             (Page::List, None) => true,
             _ => false,
         }
@@ -672,9 +672,7 @@ impl Root {
         cx: &mut Context<Self>,
     ) {
         let open = match &self.page {
-            Page::Email(view) if view.read(cx).thread_ids().contains(&original) => {
-                Some(view.clone())
-            }
+            Page::Email(view) if view.read(cx).shows(original) => Some(view.clone()),
             _ => None,
         };
         let view = match open {

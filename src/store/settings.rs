@@ -168,7 +168,7 @@ impl Store {
 }
 
 /// The body with the signature under the usual `-- ` separator (none without a signature).
-pub fn with_signature(body: &str, signature: &str) -> String {
+pub(super) fn with_signature(body: &str, signature: &str) -> String {
     let body = body.trim_end();
     let signature = signature.trim();
     if signature.is_empty() {

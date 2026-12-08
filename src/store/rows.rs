@@ -47,6 +47,8 @@ pub(super) fn email_row(row: &Row) -> rusqlite::Result<Email> {
 }
 
 /// `substr` counts characters, so the preview never splits a multi-byte character.
+/// A message as a list shows it (`summary_row`), as `e`. Each query builds its SQL from it once
+/// (a `LazyLock`).
 pub(super) fn summary_select() -> String {
     format!(
         "SELECT e.id, e.mailbox, e.seen, e.from_name, e.from_address, e.to_addresses, e.subject,
@@ -124,6 +126,6 @@ pub(super) fn parse_timestamp(text: &str) -> Option<DateTime<Utc>> {
         .map(|time| time.with_timezone(&Utc))
 }
 
-pub fn timestamp(time: DateTime<Utc>) -> String {
+pub(super) fn timestamp(time: DateTime<Utc>) -> String {
     time.to_rfc3339_opts(SecondsFormat::Millis, true)
 }

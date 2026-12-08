@@ -3,6 +3,7 @@
 //! window shares one `Mail`, and listens to it to stay up to date: a message archived in its own
 //! window disappears from the main window's list.
 
+use std::borrow::Cow;
 use std::time::Duration;
 
 use anyhow::{Context as _, Result};
@@ -62,7 +63,7 @@ enum Revert {
 pub struct Done {
     pub email_id: EmailId,
     /// "Archived", "Marked as read", …
-    pub label: String,
+    pub label: Cow<'static, str>,
     /// Where it went, when it isn't where it was any more (archived, spam, moved to News): a
     /// list drops it, and the animation flies it there.
     pub to: Option<Mailbox>,
@@ -352,7 +353,7 @@ impl From<(EmailId, EmailState)> for Revert {
 
 impl Done {
     /// One message changed, `label` saying how; an undo puts it back as it was (`email`).
-    fn one(email: &Email, label: impl Into<String>, to: Option<Mailbox>) -> Self {
+    fn one(email: &Email, label: impl Into<Cow<'static, str>>, to: Option<Mailbox>) -> Self {
         Done {
             email_id: email.id,
             label: label.into(),
@@ -426,7 +427,7 @@ fn approve_sender(store: &Store, email: &Email) -> Result<Option<Done>> {
     debug_log(format_args!("approved sender {address}"));
     Ok(Some(Done {
         email_id: email.id,
-        label: format!("Approved {address}"),
+        label: format!("Approved {address}").into(),
         to: (unblocked && email.mailbox == Mailbox::Blocked).then_some(Mailbox::Inbox),
         revert,
     }))
@@ -459,7 +460,7 @@ fn toggle_news(store: &Store, email: &Email) -> Result<Option<Done>> {
     );
     Ok(Some(Done {
         email_id: email.id,
-        label,
+        label: label.into(),
         to: moved.then_some(if news { Mailbox::News } else { Mailbox::Inbox }),
         revert,
     }))
@@ -493,7 +494,7 @@ fn toggle_block(store: &Store, email: &Email) -> Result<Option<Done>> {
     debug_log(format_args!("{log} sender {address}"));
     Ok(Some(Done {
         email_id: email.id,
-        label,
+        label: label.into(),
         to,
         revert,
     }))
@@ -529,7 +530,7 @@ fn file_thread(
     store: &Store,
     email: &Email,
     to: Mailbox,
-    label: &str,
+    label: &'static str,
     only_from: Option<Mailbox>,
 ) -> Result<Option<Done>> {
     // A draft (a reply's is in the thread it answers) or what's in the trash isn't.

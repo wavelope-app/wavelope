@@ -330,9 +330,9 @@ impl Texts {
     /// one, shown or not.
     fn show(&self, email: &Email, quote: bool, cx: &mut App) -> bool {
         self.email_id.set(email.id);
-        let address = email.from.email.clone();
-        self.address
-            .update(cx, |field, cx| field.set_read_only_text(&address, cx));
+        self.address.update(cx, |field, cx| {
+            field.set_read_only_text(&email.from.email, cx)
+        });
         let shown = rich::shown(email);
         let without = shown.without_end_quote();
         let has_quote = without.is_some();
@@ -746,6 +746,11 @@ impl EmailView {
     }
 
     /// Where the message `id` is in the thread, if it's there.
+    /// The message `id` is in the thread shown.
+    pub fn shows(&self, id: EmailId) -> bool {
+        self.position(id).is_some()
+    }
+
     fn position(&self, id: EmailId) -> Option<usize> {
         self.messages
             .iter()
