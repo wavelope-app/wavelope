@@ -69,7 +69,7 @@ use crate::mail;
 use crate::margin::{self, Side, Who};
 use crate::original;
 use crate::rich::{self, Rich};
-use crate::store::{Attachment, Email, EmailSummary, Mailbox, Sender, Store};
+use crate::store::{Attachment, Email, Mailbox, Sender, Store};
 use crate::text_field::{TextField, TextFieldEvent};
 use crate::theme::{self, Theme, UI_SCALE, theme, ui_px};
 use crate::ui::{self, ButtonKind, icon};
@@ -204,7 +204,17 @@ impl Message {
     /// hasn't changed).
     fn update(&mut self, email: Email, cx: &mut App) {
         self.sender = sender_of(cx.global::<Store>(), &email);
-        self.has_quote = self.texts.show(&email, self.quote_shown, cx);
+        // Its text again only if what it says changed: read, or moved, it stays as it was (and
+        // what's selected in it, selected).
+        let old = &self.email;
+        let same = email.id == old.id
+            && email.from.email == old.from.email
+            && email.body == old.body
+            && email.rich == old.rich
+            && email.html == old.html;
+        if !same {
+            self.has_quote = self.texts.show(&email, self.quote_shown, cx);
+        }
         self.email = email;
     }
 }
@@ -402,7 +412,7 @@ fn signature(rich: &Rich) -> Vec<Range<usize>> {
 impl EmailView {
     /// A view of the message with `id` in its thread, or `None` if it's gone.
     pub fn open(id: i64, cx: &mut App) -> Option<Entity<Self>> {
-        let emails = match load_thread(cx.global::<Store>(), id) {
+        let emails = match cx.global::<Store>().thread_emails(id) {
             Ok(emails) => emails?,
             Err(error) => {
                 eprintln!("failed to load message {id}: {error:#}");
@@ -509,7 +519,7 @@ impl EmailView {
     /// Reads the thread again (another window may have changed it, or a reply joined it),
     /// keeping the current message. Returns `false` if the message opened is gone.
     pub fn reload(&mut self, cx: &mut Context<Self>) -> bool {
-        let emails = match load_thread(cx.global::<Store>(), self.opened) {
+        let emails = match cx.global::<Store>().thread_emails(self.opened) {
             Ok(Some(emails)) => emails,
             Ok(None) => return false,
             Err(error) => {
@@ -1742,32 +1752,6 @@ fn render_body(message: &Message) -> AnyElement {
 
 /// The thread of the message with `id`, every message in full, oldest first (just it when it's
 /// on its own), or `None` if it's gone.
-fn load_thread(store: &Store, id: i64) -> Result<Option<Vec<Email>>> {
-    let Some(email) = store.email(id)? else {
-        return Ok(None);
-    };
-    let thread = thread_of(store, id);
-    if thread.len() <= 1 {
-        return Ok(Some(vec![email]));
-    }
-    let mut emails = Vec::with_capacity(thread.len());
-    for summary in thread {
-        if summary.id == id {
-            emails.push(email.clone());
-        } else if let Some(other) = store.email(summary.id)? {
-            emails.push(other);
-        }
-    }
-    Ok(Some(emails))
-}
-
-fn thread_of(store: &Store, id: i64) -> Vec<EmailSummary> {
-    store
-        .thread(id)
-        .log_err(format_args!("load the thread of message {id}"))
-        .unwrap_or_default()
-}
-
 fn sender_of(store: &Store, email: &Email) -> Option<Sender> {
     if email.is_outgoing() {
         return None;
@@ -2034,7 +2018,7 @@ mod tests {
         };
         // The contract follows the proposal and the reply to it: all three, in full.
         let contract = id("Contract for the redesign");
-        let thread = load_thread(&store, contract).unwrap().unwrap();
+        let thread = store.thread_emails(contract).unwrap().unwrap();
         let subjects: Vec<&str> = thread.iter().map(|email| email.subject.as_str()).collect();
         assert_eq!(
             subjects,
@@ -2045,9 +2029,14 @@ mod tests {
             ]
         );
         assert!(thread.iter().all(|email| !email.body.is_empty()));
+        // Each with its own attachments, as it has them on its own.
+        for email in &thread {
+            assert_eq!(email, &store.email(email.id).unwrap().unwrap());
+        }
+        assert!(thread.iter().any(|email| !email.attachments.is_empty()));
         // A message on its own is just itself; one that's gone, nothing.
         let q4 = id("Q4 numbers");
-        assert_eq!(load_thread(&store, q4).unwrap().unwrap().len(), 1);
-        assert!(load_thread(&store, i64::MAX).unwrap().is_none());
+        assert_eq!(store.thread_emails(q4).unwrap().unwrap().len(), 1);
+        assert!(store.thread_emails(i64::MAX).unwrap().is_none());
     }
 }

@@ -871,45 +871,45 @@ impl Store {
     // MARK: Reading
 
     pub fn email(&self, id: i64) -> Result<Option<Email>> {
+        let sql = format!("{EMAIL_SELECT} WHERE e.id = ?1");
         let email = self
             .connection
-            .query_row(
-                "SELECT id, mailbox, seen, from_name, from_address, reply_to, to_addresses,
-                        cc_addresses, subject, body, remote_images, language, received_at,
-                        in_reply_to, trashed_from, html, rich
-                 FROM emails WHERE id = ?1",
-                [id],
-                |row| {
-                    Ok(Email {
-                        id: row.get("id")?,
-                        mailbox: row.get("mailbox")?,
-                        seen: row.get("seen")?,
-                        from: Address::new(
-                            row.get::<_, String>("from_name")?,
-                            row.get::<_, String>("from_address")?,
-                        ),
-                        reply_to: row.get("reply_to")?,
-                        to: row.get("to_addresses")?,
-                        cc: row.get("cc_addresses")?,
-                        subject: row.get("subject")?,
-                        body: row.get("body")?,
-                        remote_images: row.get::<_, i64>("remote_images")? as usize,
-                        language: row.get("language")?,
-                        received_at: timestamp_column(row, "received_at")?,
-                        in_reply_to: row.get("in_reply_to")?,
-                        attachments: Vec::new(),
-                        trashed_from: row.get("trashed_from")?,
-                        html: row.get("html")?,
-                        rich: row.get("rich")?,
-                    })
-                },
-            )
+            .query_row(&sql, [id], email_row)
             .optional()?;
         let Some(mut email) = email else {
             return Ok(None);
         };
         email.attachments = self.attachments(id)?;
         Ok(Some(email))
+    }
+
+    /// The thread of the message with `id`, whole, as `thread` lists it, oldest first: in two
+    /// queries, the messages and their attachments. `None` if the message is gone.
+    pub fn thread_emails(&self, id: i64) -> Result<Option<Vec<Email>>> {
+        let sql = format!("{EMAIL_SELECT} WHERE {IN_THREAD} ORDER BY e.received_at, e.id");
+        let mut statement = self.connection.prepare_cached(&sql)?;
+        let mut emails: Vec<Email> = statement
+            .query_map([id], email_row)?
+            .collect::<rusqlite::Result<_>>()?;
+        if emails.is_empty() {
+            return Ok(None);
+        }
+        let sql = format!(
+            "SELECT a.id, a.email_id, a.name, a.mime_type, a.size, a.blob_id, a.path, a.content_id
+             FROM attachments a JOIN emails e ON e.id = a.email_id
+             WHERE {IN_THREAD} ORDER BY a.id"
+        );
+        let mut statement = self.connection.prepare_cached(&sql)?;
+        for attachment in statement.query_map([id], attachment_row)? {
+            let attachment = attachment?;
+            if let Some(email) = emails
+                .iter_mut()
+                .find(|email| email.id == attachment.email_id)
+            {
+                email.attachments.push(attachment);
+            }
+        }
+        Ok(Some(emails))
     }
 
     /// A message as a list shows it (whether its sender's approved, too).
@@ -961,10 +961,7 @@ impl Store {
     /// that aren't drafts or in the trash. Just it when it's on its own.
     pub fn thread(&self, id: i64) -> Result<Vec<EmailSummary>> {
         let sql = format!(
-            "{} WHERE e.id = ?1
-                OR (e.thread_id = (SELECT thread_id FROM emails WHERE id = ?1)
-                    AND e.mailbox NOT IN ('drafts', 'trash'))
-             ORDER BY e.received_at ASC, e.id ASC",
+            "{} WHERE {IN_THREAD} ORDER BY e.received_at, e.id",
             summary_select()
         );
         let mut statement = self.connection.prepare_cached(&sql)?;
@@ -1659,6 +1656,44 @@ pub fn with_signature(body: &str, signature: &str) -> String {
     } else {
         format!("{body}\n\n-- \n{signature}")
     }
+}
+
+/// The message `?1` and what's in its thread with it, as `e`: not drafts, nor the trash (but
+/// itself).
+const IN_THREAD: &str = "(e.id = ?1
+    OR (e.thread_id = (SELECT thread_id FROM emails WHERE id = ?1)
+        AND e.mailbox NOT IN ('drafts', 'trash')))";
+
+/// A whole message (`email_row`), as `e`, without its attachments.
+const EMAIL_SELECT: &str =
+    "SELECT e.id, e.mailbox, e.seen, e.from_name, e.from_address, e.reply_to,
+        e.to_addresses, e.cc_addresses, e.subject, e.body, e.remote_images, e.language,
+        e.received_at, e.in_reply_to, e.trashed_from, e.html, e.rich
+     FROM emails e";
+
+fn email_row(row: &Row) -> rusqlite::Result<Email> {
+    Ok(Email {
+        id: row.get("id")?,
+        mailbox: row.get("mailbox")?,
+        seen: row.get("seen")?,
+        from: Address::new(
+            row.get::<_, String>("from_name")?,
+            row.get::<_, String>("from_address")?,
+        ),
+        reply_to: row.get("reply_to")?,
+        to: row.get("to_addresses")?,
+        cc: row.get("cc_addresses")?,
+        subject: row.get("subject")?,
+        body: row.get("body")?,
+        remote_images: row.get::<_, i64>("remote_images")? as usize,
+        language: row.get("language")?,
+        received_at: timestamp_column(row, "received_at")?,
+        in_reply_to: row.get("in_reply_to")?,
+        attachments: Vec::new(),
+        trashed_from: row.get("trashed_from")?,
+        html: row.get("html")?,
+        rich: row.get("rich")?,
+    })
 }
 
 /// `substr` counts characters, so the preview never splits a multi-byte character.
