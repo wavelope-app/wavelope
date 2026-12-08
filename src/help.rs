@@ -25,10 +25,13 @@ const SECTIONS: &[Section] = &[
                 &["D", "⌘D"],
                 "Archive the whole thread (and mark read); in Archive, back to Inbox",
             ),
-            (&["X", "⌘X"], "Spam; in Spam, not spam"),
+            (
+                &["X", "⌘X"],
+                "Spam (an approved sender's asks first); in Spam, not spam",
+            ),
             (
                 &["E"],
-                "Block the sender (their mail to Blocked); blocked, unblock",
+                "Block the sender (an approved one asks first); blocked, unblock",
             ),
             (&["⌫", "⌘⌫"], "Delete (to Trash); in Trash, put back"),
             (&["Q"], "Approve the sender"),

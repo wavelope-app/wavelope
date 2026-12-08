@@ -36,11 +36,12 @@ What it's for:
   drafts there are in a gray circle (the archive drawer's, as the Inbox's count is in Sort through's
   yellow). Only archiving (or moving it elsewhere) takes a message out of the inbox.
 - **Sorting.** Moving a message into another drawer or mailbox is sorting it: `a`, `s` and `d`,
-  spam, the Trash, News, blocking its sender. Sorted from its page, the page goes on to the message
-  under it in the list it was opened from (with none under it, to the list's first), as its envelope
-  flies off; with nothing left there, back to the list, which says it's empty. `⌘Z` puts it back,
-  and the page goes back to it, the envelope flying back to its sheet. (In a message's own window,
-  sorting it closes the window.)
+  spam, the Trash, News, blocking its sender. Moving an approved sender's message to Spam, or
+  blocking them, asks first (Return, Escape), as moving a sender to News does. Sorted from its page,
+  the page goes on to the message under it in the list it was opened from (with none under it, to
+  the list's first), as its envelope flies off; with nothing left there, back to the list, which
+  says it's empty. `⌘Z` puts it back, and the page goes back to it, the envelope flying back to its
+  sheet. (In a message's own window, sorting it closes the window.)
 - **Empty, and glad of it.** An empty drawer's or mailbox's list has a little drawing of what it's
   for with nothing in it, in its color, over a friendly line and what puts mail there: an in-tray
   swept clean for Sort through ("All sorted", with a green check), an alarm clock asleep for Get
@@ -257,8 +258,8 @@ outside the repo, each message in the mailbox the file gives it.
 | `a` / `⌘A` | Sort through: the whole thread back in the inbox, from Get back to or the archive |
 | `s` / `⌘S` | Get back to: the whole thread there, out of the inbox (read or not, as it was) |
 | `d` / `⌘D` | Archive the whole thread (and mark read); in Archive, back to the inbox |
-| `x` / `⌘X` | Spam; in Spam, not spam |
-| `e` | Block the sender (their mail to Blocked, from now on); blocked, unblock them |
+| `x` / `⌘X` | Spam (an approved sender's asks first: Return, Escape); in Spam, not spam |
+| `e` | Block the sender (their mail to Blocked, from now on; an approved one asks first); blocked, unblock them |
 | `⌫` / `⌘⌫` | Delete (to the Trash); in Trash, put back where it was |
 | `q` | Approve the sender (their remote content loads from then on) |
 | `m` | Mark read or unread |
@@ -378,15 +379,17 @@ goes on with it from Drafts and sends it (back to Drafts after, not to Sent), di
 closes it (no draft kept), and archives it, searches (`/`, diacritics, BM25 order, `⌘A` in the field
 selecting rather than archiving, the × emptying it), deletes a message and puts it back from the
 Trash (a click on its drawer), moves a sender's mail to News with ⇧N (Escape at the question first,
-then Return) and undoes it, jumps through the archive's dates, opens its thread of long messages and
-moves through it with k and j (a short one a little above the middle of the page, the long ones at
-its top; the long unread answer marked read only once G has gone to its end; ⌃U and ⌃D gliding half
-a page up and back down; in the archive's list, m folding its corner back down and up again),
-scrolls the archive until it loads the next page and goes to its very end with G, glides half a page
-down and back up its list with ⌃D and ⌃U (the selection staying, a nudge of the mouse too), moves
-through the ⋮ menu by keyboard, switches to dark mode and back, opens the settings and the
-shortcuts, and quits and relaunches. Each step is checked against the app's log (`WATERWAY_DEBUG`)
-and the database. Screenshots, the log and a recording go to `target/e2e/<timestamp>/`.
+then Return) and undoes it, asks before `x` moves an approved sender's message to Spam (Escape, then
+Return, then ⌘Z) and before `e` blocks them (Escape), jumps through the archive's dates, opens its
+thread of long messages and moves through it with k and j (a short one a little above the middle of
+the page, the long ones at its top; the long unread answer marked read only once G has gone to its
+end; ⌃U and ⌃D gliding half a page up and back down; in the archive's list, m folding its corner
+back down and up again), scrolls the archive until it loads the next page and goes to its very end
+with G, glides half a page down and back up its list with ⌃D and ⌃U (the selection staying, a nudge
+of the mouse too), moves through the ⋮ menu by keyboard, switches to dark mode and back, opens the
+settings and the shortcuts, and quits and relaunches. Each step is checked against the app's log
+(`WATERWAY_DEBUG`) and the database. Screenshots, the log and a recording go to
+`target/e2e/<timestamp>/`.
 
 ## Testing in a macOS VM
 

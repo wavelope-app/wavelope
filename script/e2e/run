@@ -340,7 +340,9 @@ check "in the database" equals "$(sql "select approved from senders where addres
 key $KEY_X
 sleep 0.35
 shot 03b-spam-flying
-check "x moves it to spam" wait_for 3 log_has "moved email $recruiter to spam"
+check "x moves it to spam, without asking: a new sender's" \
+  wait_for 3 log_has "moved email $recruiter to spam"
+check "no question" bash -c "! grep -q 'asked about moving email $recruiter' '$log'"
 check "it's in Spam" equals "$(mailbox_of "$recruiter")" junk
 check "and flies to the Spam drawer, turning red" wait_for 3 log_has "flew email $recruiter to junk"
 check "the page goes on to the message under it in Sort through, the invoice" \
@@ -754,7 +756,7 @@ sleep 0.3
 check "g and j four times: the new sender's, unread" \
   equals "$(selected_subject)" "Partnership opportunity"
 
-step "e blocks a sender: their mail goes to Blocked, a drawer"
+step "e blocks a sender: their mail goes to Blocked, a drawer (a new sender's: it doesn't ask)"
 blocked_sender="select blocked from senders where address = 'lukas@bergerconsulting.de'"
 log_mark
 key $KEY_E
@@ -1158,6 +1160,42 @@ check "⌘Z takes it back" wait_for 3 log_since "undid"
 check "the sender out of News" \
   equals "$(sql "select news from senders where address = '$forge_address'")" 0
 check "and the message in the inbox again" equals "$(mailbox_of "$forge")" inbox
+
+step "x on an approved sender's message asks first, and so does e"
+log_mark
+key $KEY_G
+check "g: the newest, the sender's message" wait_for 3 selected_is "$forge"
+key $KEY_X
+check "x asks first: the sender is approved" \
+  wait_for 3 log_since "asked about moving email $forge to spam"
+sleep 0.4
+shot 12c-spam-question
+key $KEY_ESCAPE
+check "Escape: no" wait_for 3 log_since "cancelled moving email $forge to spam"
+check "the message stays in the inbox" equals "$(mailbox_of "$forge")" inbox
+log_mark
+key $KEY_X
+check "x asks again" wait_for 3 log_since "asked about moving email $forge to spam"
+key $KEY_RETURN
+check "Return: yes, to spam" wait_for 3 log_since "moved email $forge to spam"
+check "flying to Spam's drawer" wait_for 3 log_since "flew email $forge to junk"
+check "in Spam" equals "$(mailbox_of "$forge")" junk
+log_mark
+key $KEY_Z cmd
+check "⌘Z takes it back" wait_for 3 log_since "undid"
+check "in the inbox again" equals "$(mailbox_of "$forge")" inbox
+sleep 1
+log_mark
+key $KEY_G
+check "g: the sender's message again" wait_for 3 selected_is "$forge"
+key $KEY_E
+check "e asks first too" wait_for 3 log_since "asked about blocking sender $forge_address"
+sleep 0.4
+shot 12d-block-question
+key $KEY_ESCAPE
+check "Escape: not blocked" wait_for 3 log_since "cancelled blocking sender $forge_address"
+check "the sender isn't blocked" \
+  equals "$(sql "select blocked from senders where address = '$forge_address'")" 0
 
 step "The archive: under date headings, a page at a time as it scrolls; l and h by date"
 log_mark

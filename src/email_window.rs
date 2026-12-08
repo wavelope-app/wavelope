@@ -103,19 +103,15 @@ impl EmailWindow {
             .map_or(self.id, |view| view.read(cx).id())
     }
 
-    /// Does `action` to the current message (moving its sender to News, once asked, as in the
-    /// main window).
+    /// Does `action` to the current message (once asked, if it asks first, as in the main
+    /// window).
     fn act(&mut self, action: MailAction, window: &mut Window, cx: &mut Context<Self>) {
         let id = self.current(cx);
-        if action == MailAction::ToggleNews
-            && let Some(sender) = mail::moving_to_news(cx.global::<Store>(), id)
-        {
-            debug_log(format_args!(
-                "asked about moving sender {} to news",
-                sender.email
-            ));
-            let address = sender.email.clone();
-            let asking = Asking::news(
+        if let Some((ask, sender)) = mail::asks_first(cx.global::<Store>(), action, id) {
+            let what = ask.what(id, &sender);
+            debug_log(format_args!("asked about {what}"));
+            let asking = Asking::new(
+                ask,
                 &sender,
                 window,
                 cx,
@@ -125,10 +121,8 @@ impl EmailWindow {
                         window.focus(&view.focus_handle(cx), cx);
                     }
                     match answer {
-                        Answer::Yes => this.act_on(MailAction::ToggleNews, id, window, cx),
-                        Answer::No => {
-                            debug_log(format_args!("cancelled moving sender {address} to news"))
-                        }
+                        Answer::Yes => this.act_on(ask.action(), id, window, cx),
+                        Answer::No => debug_log(format_args!("cancelled {what}")),
                     }
                     cx.notify();
                 },

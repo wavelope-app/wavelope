@@ -79,8 +79,10 @@ phases.
   `unblocked sender A`, `undid LABEL of email N`, `copied sender address A` (`mail.rs`); `opened
   link URL` (`email_view.rs`, a link clicked in a message); `folded the corner of email N`,
   `unfolded the corner of email N` (`fold.rs`, as a view draws the change);
-  `asked about moving sender A to news`, `cancelled moving sender A to news` (`root.rs`,
-  `email_window.rs`); `showed dates in full`, `showed dates as time ago`, `showed thread of email N:
+  `asked about moving sender A to news`, `cancelled moving sender A to news`, `asked about moving
+  email N to spam`, `cancelled moving email N to spam`, `asked about blocking sender A`, `cancelled
+  blocking sender A` (`root.rs`, `email_window.rs`, from `mail::Ask::what`);
+  `showed dates in full`, `showed dates as time ago`, `showed thread of email N:
   K messages`, `showed email N in its thread` (the current message of a thread changed), `showed
   the quote of email N`, `hid the quote of email N`, `marking email N as read`, `email N seen after
   3 s`, `replying at the bottom of the thread of email N`, `scrolled half a page down`, `scrolled

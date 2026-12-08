@@ -1,8 +1,10 @@
-//! A question before doing something that lasts: moving a sender to News files their mail there
-//! from now on (`⇧N`). Over the page, a sheet with the question and its two answers, each led by
-//! its key: Return does it, Escape doesn't (nor does a click beside the sheet, or the keyboard
-//! going elsewhere: another tab, ⌘N). While it's open it has the keyboard, in the `Modal` key
-//! context, where the mail shortcuts don't work (`keys::bind_keys`).
+//! A question before doing something that lasts or that undoes a choice made: moving a sender to
+//! News files their mail there from now on (`⇧N`); moving an approved sender's message to spam
+//! (`x`), or blocking them (`e`), goes back on approving them (`mail::asks_first`). Over the page,
+//! a sheet with the question and its two answers, each led by its key: Return does it, Escape
+//! doesn't (nor does a click beside the sheet, or the keyboard going elsewhere: another tab, ⌘N).
+//! While it's open it has the keyboard, in the `Modal` key context, where the mail shortcuts don't
+//! work (`keys::bind_keys`).
 
 use gpui::{
     App, AppContext, ClickEvent, Context, Entity, EventEmitter, FocusHandle, KeyBinding,
@@ -10,6 +12,7 @@ use gpui::{
 };
 
 use crate::address::Address;
+use crate::mail::Ask;
 use crate::theme::{self, theme, ui_px};
 use crate::ui;
 
@@ -159,24 +162,51 @@ pub struct Asking {
     _subscription: Subscription,
 }
 
+/// What's asked: the title, what it does, and the yes button.
+fn words(ask: Ask, sender: &Address) -> (String, String, &'static str) {
+    let name = sender.short();
+    let email = &sender.email;
+    match ask {
+        Ask::News => (
+            format!("Move {name} to News?"),
+            format!(
+                "Mail from {email} will arrive in News from now on, not in the inbox. What's in \
+                 the inbox from them moves there now."
+            ),
+            "Move to News",
+        ),
+        Ask::Spam => (
+            "Move to Spam?".to_string(),
+            format!(
+                "You approved {email}. This message of theirs moves to Spam; the rest of their \
+                 mail stays where it is."
+            ),
+            "Move to Spam",
+        ),
+        Ask::Block => (
+            format!("Block {name}?"),
+            format!(
+                "You approved {email}. Blocked, all their mail goes to Blocked, now and from \
+                 now on, and none of it loads from the web."
+            ),
+            "Block",
+        ),
+    }
+}
+
 impl Asking {
-    /// Asks whether mail from `sender` goes to News from now on, with the keyboard. `answered`
-    /// gets the answer, and whether the question still had the keyboard (to give it back to the
-    /// page: no if something else took it).
-    pub fn news<T: 'static>(
+    /// Asks `ask` about `sender`'s mail, with the keyboard. `answered` gets the answer, and
+    /// whether the question still had the keyboard (to give it back to the page: no if
+    /// something else took it).
+    pub fn new<T: 'static>(
+        ask: Ask,
         sender: &Address,
         window: &mut Window,
         cx: &mut Context<T>,
         answered: impl Fn(&mut T, Answer, bool, &mut Window, &mut Context<T>) + 'static,
     ) -> Self {
-        let name = sender.short().to_string();
-        let title = format!("Move {name} to News?");
-        let detail = format!(
-            "Mail from {} will arrive in News from now on, not in the inbox. What's in the \
-             inbox from them moves there now.",
-            sender.email
-        );
-        let question = cx.new(|cx| Question::new(title, detail, "Move to News", window, cx));
+        let (title, detail, yes) = words(ask, sender);
+        let question = cx.new(|cx| Question::new(title, detail, yes, window, cx));
         let focus_handle = question.read(cx).focus_handle.clone();
         window.focus(&focus_handle, cx);
         let subscription = cx.subscribe_in(

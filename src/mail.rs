@@ -131,16 +131,55 @@ pub fn draft_kept(id: i64, from: Option<crate::flight::Origin>, cx: &mut App) {
     }
 }
 
-/// Who `ToggleNews` on message `id` would move to News (their mail goes there from now on: it
-/// asks first), or `None` if it wouldn't: they're in News already (it takes them out), or it's
-/// your own mail, or it's gone.
-pub fn moving_to_news(store: &Store, id: i64) -> Option<Address> {
+/// What an action asks before it's done: whether a sender's mail goes to News from now on, an
+/// approved sender's message to spam, an approved sender blocked.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Ask {
+    News,
+    Spam,
+    Block,
+}
+
+impl Ask {
+    /// The action it asks about.
+    pub fn action(self) -> MailAction {
+        match self {
+            Ask::News => MailAction::ToggleNews,
+            Ask::Spam => MailAction::ToggleSpam,
+            Ask::Block => MailAction::ToggleBlock,
+        }
+    }
+
+    /// What's logged as it's asked (`asked about …`) or cancelled (`cancelled …`).
+    pub fn what(self, id: i64, sender: &Address) -> String {
+        match self {
+            Ask::News => format!("moving sender {} to news", sender.email),
+            Ask::Spam => format!("moving email {id} to spam"),
+            Ask::Block => format!("blocking sender {}", sender.email),
+        }
+    }
+}
+
+/// What `action` on message `id` asks first, and about whom: moving the sender's mail to News
+/// (from now on), and moving an approved sender's message to spam or blocking them (they were let
+/// in). `None` if it just does it (or does nothing): a new sender's spam, taking a message out of
+/// spam or a sender out of News or Blocked, your own mail.
+pub fn asks_first(store: &Store, action: MailAction, id: i64) -> Option<(Ask, Address)> {
     let email = store.email(id).ok().flatten()?;
     if email.is_outgoing() {
         return None;
     }
     let sender = store.sender(&email.from.email).ok().flatten()?;
-    (!sender.news).then_some(email.from)
+    let ask = match action {
+        MailAction::ToggleNews => (!sender.news).then_some(Ask::News),
+        MailAction::ToggleSpam => {
+            let moving = !matches!(email.mailbox, Mailbox::Junk | Mailbox::Trash);
+            (moving && sender.approved).then_some(Ask::Spam)
+        }
+        MailAction::ToggleBlock => (!sender.blocked && sender.approved).then_some(Ask::Block),
+        _ => None,
+    };
+    ask.map(|ask| (ask, email.from))
 }
 
 /// Puts the address of message `id`'s sender on the clipboard. Returns it.
@@ -549,6 +588,46 @@ mod tests {
     }
 
     #[test]
+    fn spam_and_blocking_ask_first_about_an_approved_sender_news_about_anyone() {
+        let store = store();
+        let approved = first(&store, Mailbox::Inbox, |email| {
+            email.subject == "Contract for the redesign"
+        });
+        let new = first(&store, Mailbox::Inbox, |email| {
+            email.subject == "Partnership opportunity"
+        });
+        let asks = |action, id| asks_first(&store, action, id).map(|(ask, _)| ask);
+        assert_eq!(asks(MailAction::ToggleSpam, approved), Some(Ask::Spam));
+        assert_eq!(asks(MailAction::ToggleBlock, approved), Some(Ask::Block));
+        assert_eq!(asks(MailAction::ToggleNews, approved), Some(Ask::News));
+        // A new sender's: straight to spam or Blocked; News asks all the same.
+        assert_eq!(asks(MailAction::ToggleSpam, new), None);
+        assert_eq!(asks(MailAction::ToggleBlock, new), None);
+        assert_eq!(asks(MailAction::ToggleNews, new), Some(Ask::News));
+        // The rest never ask.
+        for action in [
+            MailAction::Archive,
+            MailAction::GetBackTo,
+            MailAction::SortThrough,
+            MailAction::Delete,
+            MailAction::ApproveSender,
+        ] {
+            assert_eq!(asks(action, approved), None, "{action:?}");
+        }
+        // Out of spam: no question.
+        apply(&store, MailAction::ToggleSpam, approved).unwrap();
+        assert_eq!(asks(MailAction::ToggleSpam, approved), None);
+        // Mine: nothing to ask, nobody to block.
+        let mine = first(&store, Mailbox::Sent, |_| true);
+        assert_eq!(asks(MailAction::ToggleBlock, mine), None);
+        let (ask, sender) = asks_first(&store, MailAction::ToggleBlock, approved).unwrap();
+        assert_eq!(
+            ask.what(approved, &sender),
+            format!("blocking sender {}", sender.email)
+        );
+    }
+
+    #[test]
     fn archive_and_undo() {
         let store = store();
         let id = first(&store, Mailbox::Inbox, |email| !email.seen);
@@ -760,15 +839,19 @@ mod tests {
                 .id
         };
         let q4 = id("Q4 numbers");
-        let sarah = moving_to_news(&store, q4).unwrap();
-        assert_eq!(sarah.email, "sarah@millerlabs.io");
+        let news = |id| asks_first(&store, MailAction::ToggleNews, id);
+        let (ask, sarah) = news(q4).unwrap();
+        assert_eq!(
+            (ask, sarah.email.as_str()),
+            (Ask::News, "sarah@millerlabs.io")
+        );
         apply(&store, MailAction::ToggleNews, q4).unwrap().unwrap();
         // In News now: taking her out again doesn't ask.
-        assert!(moving_to_news(&store, q4).is_none());
+        assert!(news(q4).is_none());
         // Your own mail has no sender to move; nor has a message that's gone.
         let sent = store.emails(Mailbox::Sent, 1).unwrap()[0].id;
-        assert!(moving_to_news(&store, sent).is_none());
-        assert!(moving_to_news(&store, i64::MAX).is_none());
+        assert!(news(sent).is_none());
+        assert!(news(i64::MAX).is_none());
     }
 
     #[test]

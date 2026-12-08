@@ -2,8 +2,9 @@
 //!
 //! One key does each thing to a message. Sorting it into a drawer is a key on the left of the
 //! keyboard each, as its drawer shows: `a` Sort through, `s` Get back to, `d` the archive, `x`
-//! Spam, `e` Blocked (blocking its sender) and ⌫ the Trash. `q` approves a new sender, `w` writes
-//! a new message (⌘N anywhere), `⇧N` moves the sender's mail to News, after asking.
+//! Spam, `e` Blocked (blocking its sender) and ⌫ the Trash. Moving an approved sender's mail to
+//! Spam, or blocking them, asks first. `q` approves a new sender, `w` writes a new message (⌘N
+//! anywhere), `⇧N` moves the sender's mail to News, after asking.
 //!
 //! Plain letters work wherever the keyboard isn't in a text field. In a text field the letters
 //! type, so there the same keys with ⌘ do it (⌘S, ⌘D, …), except where the field uses that

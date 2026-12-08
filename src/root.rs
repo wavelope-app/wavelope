@@ -39,7 +39,7 @@ use crate::format;
 use crate::help;
 use crate::keys::*;
 use crate::layout;
-use crate::mail::{self, MailAction, MailEvent};
+use crate::mail::{self, Ask, MailAction, MailEvent};
 use crate::mail_list::{self, COLUMN_WIDTH, ListMode, MailList, MailListEvent};
 use crate::settings_page::SettingsPage;
 use crate::store::{EmailState, Mailbox, Store};
@@ -400,29 +400,34 @@ impl Root {
 
     // MARK: Actions on mail
 
-    /// Does `action` to the message the page is about (moving its sender to News, once asked).
+    /// Does `action` to the message the page is about (once asked, if it asks first:
+    /// `mail::asks_first`).
     fn act(&mut self, action: MailAction, window: &mut Window, cx: &mut Context<Self>) {
         self.open_menu = None;
         let Some(id) = self.target(cx) else {
             return;
         };
-        if action == MailAction::ToggleNews
-            && let Some(sender) = mail::moving_to_news(cx.global::<Store>(), id)
-        {
-            return self.ask_news(id, sender, window, cx);
+        if let Some((ask, sender)) = mail::asks_first(cx.global::<Store>(), action, id) {
+            return self.ask(ask, id, sender, window, cx);
         }
         self.act_on(action, id, window, cx);
     }
 
-    /// Moving `sender` to News files their mail there from now on: it asks first, over the page.
-    /// Yes moves them (`act_on`, the message flying to News); no leaves everything as it was.
-    fn ask_news(&mut self, id: i64, sender: Address, window: &mut Window, cx: &mut Context<Self>) {
-        debug_log(format_args!(
-            "asked about moving sender {} to news",
-            sender.email
-        ));
-        let address = sender.email.clone();
-        let asking = Asking::news(
+    /// Moving `sender` to News, or an approved sender's message to spam, or blocking them: it
+    /// asks first, over the page. Yes does it (`act_on`, the message flying where it went); no
+    /// leaves everything as it was.
+    fn ask(
+        &mut self,
+        ask: Ask,
+        id: i64,
+        sender: Address,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let what = ask.what(id, &sender);
+        debug_log(format_args!("asked about {what}"));
+        let asking = Asking::new(
+            ask,
             &sender,
             window,
             cx,
@@ -432,10 +437,8 @@ impl Root {
                     this.focus_page(window, cx);
                 }
                 match answer {
-                    Answer::Yes => this.act_on(MailAction::ToggleNews, id, window, cx),
-                    Answer::No => {
-                        debug_log(format_args!("cancelled moving sender {address} to news"))
-                    }
+                    Answer::Yes => this.act_on(ask.action(), id, window, cx),
+                    Answer::No => debug_log(format_args!("cancelled {what}")),
                 }
                 cx.notify();
             },
