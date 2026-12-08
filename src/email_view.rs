@@ -51,6 +51,7 @@ use gpui::{
     ScrollHandle, SharedString, Subscription, Task, Window, canvas, div, point, prelude::*, px,
 };
 
+use crate::LogErr;
 use crate::address;
 use crate::attachments;
 use crate::compose::{self, ComposeEvent, ComposeKind, ComposeView, Place};
@@ -138,7 +139,8 @@ fn toggle_full_dates(cx: &mut App) {
     let full = !full_dates(cx);
     cx.set_global(FullDates(full));
     cx.global::<Store>()
-        .set_setting(FULL_DATES_SETTING, if full { "1" } else { "0" });
+        .set_setting(FULL_DATES_SETTING, if full { "1" } else { "0" })
+        .log_err("save how dates show");
     if full {
         debug_log(format_args!("showed dates in full"));
     } else {
@@ -354,9 +356,11 @@ fn open_link(email_id: i64, url: &str, cx: &mut App) {
                 .into_iter()
                 .find(|attachment| attachment.content_id.as_deref() == Some(content_id))
         });
-        match attachment.map(|attachment| attachments::open(store, &attachment)) {
-            Some(Ok(_)) => {}
-            Some(Err(error)) => eprintln!("failed to open {url}: {error:#}"),
+        match attachment {
+            Some(attachment) => {
+                let result = attachments::open(store, &attachment);
+                result.log_err(format_args!("open {url}"));
+            }
             None => eprintln!("no attachment for {url}"),
         }
     } else if std::env::var_os("WATERWAY_OPEN_IN_BACKGROUND").is_some() {
@@ -1758,20 +1762,20 @@ fn load_thread(store: &Store, id: i64) -> Result<Option<Vec<Email>>> {
 }
 
 fn thread_of(store: &Store, id: i64) -> Vec<EmailSummary> {
-    store.thread(id).unwrap_or_else(|error| {
-        eprintln!("failed to load the thread of message {id}: {error:#}");
-        Vec::new()
-    })
+    store
+        .thread(id)
+        .log_err(format_args!("load the thread of message {id}"))
+        .unwrap_or_default()
 }
 
 fn sender_of(store: &Store, email: &Email) -> Option<Sender> {
     if email.is_outgoing() {
         return None;
     }
-    store.sender(&email.from.email).unwrap_or_else(|error| {
-        eprintln!("failed to load the sender: {error:#}");
-        None
-    })
+    store
+        .sender(&email.from.email)
+        .log_err("load the sender")
+        .flatten()
 }
 
 impl Focusable for EmailView {

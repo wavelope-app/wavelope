@@ -1530,19 +1530,16 @@ impl Store {
     }
 
     /// The language to write to `email` in: its rule's, or English.
-    pub fn language_for(&self, email: &str) -> Language {
-        let rules = self.language_rules().unwrap_or_else(|error| {
-            eprintln!("failed to load the language rules: {error:#}");
-            Vec::new()
-        });
-        languages::language_for(email, &rules).unwrap_or(Language::EnglishUs)
+    pub fn language_for(&self, email: &str) -> Result<Language> {
+        let rules = self.language_rules()?;
+        Ok(languages::language_for(email, &rules).unwrap_or(Language::EnglishUs))
     }
 
     /// After writing to `email` in `language`: a rule for the address, unless the rules already
     /// give that language.
     fn remember_language(&self, email: &str, language: Language) -> Result<()> {
         let email = email.trim().to_lowercase();
-        if address::is_valid(&email) && self.language_for(&email) != language {
+        if address::is_valid(&email) && self.language_for(&email)? != language {
             self.set_language_rule(&email, language)?;
         }
         Ok(())
@@ -1593,70 +1590,60 @@ impl Store {
             .optional()?)
     }
 
-    pub fn set_setting(&self, key: &str, value: &str) {
-        let result = self.connection.execute(
-            "INSERT INTO settings (key, value) VALUES (?1, ?2)
-             ON CONFLICT (key) DO UPDATE SET value = excluded.value",
-            [key, value],
-        );
-        if let Err(error) = result {
-            eprintln!("failed to save setting {key}: {error}");
-        }
+    pub fn set_setting(&self, key: &str, value: &str) -> Result<()> {
+        self.connection
+            .execute(
+                "INSERT INTO settings (key, value) VALUES (?1, ?2)
+                 ON CONFLICT (key) DO UPDATE SET value = excluded.value",
+                [key, value],
+            )
+            .with_context(|| format!("saving setting {key}"))?;
+        Ok(())
     }
 
     // MARK: Learned and ignored words
 
-    pub fn words(&self, list: WordList) -> HashSet<String> {
-        let words = || -> Result<HashSet<String>> {
-            let words = match list {
-                WordList::Learned(language) => self
-                    .connection
-                    .prepare_cached("SELECT word FROM learned_words WHERE language = ?1")?
-                    .query_map([language], |row| row.get(0))?
-                    .collect::<rusqlite::Result<_>>()?,
-                WordList::Ignored => self
-                    .connection
-                    .prepare_cached("SELECT word FROM ignored_words")?
-                    .query_map([], |row| row.get(0))?
-                    .collect::<rusqlite::Result<_>>()?,
-            };
-            Ok(words)
+    pub fn words(&self, list: WordList) -> Result<HashSet<String>> {
+        let words = match list {
+            WordList::Learned(language) => self
+                .connection
+                .prepare_cached("SELECT word FROM learned_words WHERE language = ?1")?
+                .query_map([language], |row| row.get(0))?
+                .collect::<rusqlite::Result<_>>()?,
+            WordList::Ignored => self
+                .connection
+                .prepare_cached("SELECT word FROM ignored_words")?
+                .query_map([], |row| row.get(0))?
+                .collect::<rusqlite::Result<_>>()?,
         };
-        words().unwrap_or_else(|error| {
-            eprintln!("failed to load the {} words: {error:#}", list.code());
-            HashSet::new()
-        })
+        Ok(words)
     }
 
-    pub fn add_word(&self, list: WordList, word: &str) {
-        let result = match list {
+    pub fn add_word(&self, list: WordList, word: &str) -> Result<()> {
+        match list {
             WordList::Learned(language) => self.connection.execute(
                 "INSERT OR IGNORE INTO learned_words (language, word) VALUES (?1, ?2)",
                 params![language, word],
-            ),
+            )?,
             WordList::Ignored => self.connection.execute(
                 "INSERT OR IGNORE INTO ignored_words (word) VALUES (?1)",
                 [word],
-            ),
+            )?,
         };
-        if let Err(error) = result {
-            eprintln!("failed to save the {} word: {error}", list.code());
-        }
+        Ok(())
     }
 
-    pub fn remove_word(&self, list: WordList, word: &str) {
-        let result = match list {
+    pub fn remove_word(&self, list: WordList, word: &str) -> Result<()> {
+        match list {
             WordList::Learned(language) => self.connection.execute(
                 "DELETE FROM learned_words WHERE language = ?1 AND word = ?2",
                 params![language, word],
-            ),
+            )?,
             WordList::Ignored => self
                 .connection
-                .execute("DELETE FROM ignored_words WHERE word = ?1", [word]),
+                .execute("DELETE FROM ignored_words WHERE word = ?1", [word])?,
         };
-        if let Err(error) = result {
-            eprintln!("failed to remove the {} word: {error}", list.code());
-        }
+        Ok(())
     }
 }
 
@@ -2089,15 +2076,24 @@ mod tests {
         // Drafts don't turn up in searches.
         assert!(store.search("ahoj", 10).unwrap().is_empty());
 
-        assert_eq!(store.language_for("jana@example.com"), Language::EnglishUs);
+        assert_eq!(
+            store.language_for("jana@example.com").unwrap(),
+            Language::EnglishUs
+        );
         store.send_draft(id, "S pozdravom\nJa", at(2)).unwrap();
         let sent = store.email(id).unwrap().unwrap();
         assert_eq!(sent.mailbox, Mailbox::Sent);
         assert_eq!(sent.body, "Ako sa máš?\n\n-- \nS pozdravom\nJa");
         assert_eq!(sent.received_at, at(2));
-        assert_eq!(store.language_for("jana@example.com"), Language::Slovak);
+        assert_eq!(
+            store.language_for("jana@example.com").unwrap(),
+            Language::Slovak
+        );
         // .sk addresses are Slovak by default; writing to one in Slovak adds no rule.
-        assert_eq!(store.language_for("peter@zoznam.sk"), Language::Slovak);
+        assert_eq!(
+            store.language_for("peter@zoznam.sk").unwrap(),
+            Language::Slovak
+        );
         assert_eq!(store.language_rules().unwrap().len(), 2);
     }
 

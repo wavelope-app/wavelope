@@ -9,6 +9,7 @@ use anyhow::{Context as _, Result};
 use chrono::{DateTime, Utc};
 use gpui::{App, AppContext, ClipboardItem, Context, Entity, EventEmitter, Global};
 
+use crate::LogErr;
 use crate::address::Address;
 use crate::debug_log;
 use crate::store::{EmailState, Mailbox, Store, TRASH_DAYS};
@@ -257,12 +258,14 @@ impl Mail {
     /// Deletes for good what's been in the Trash `TRASH_DAYS` (`store::TRASH_DAYS`).
     fn purge_trash(&mut self, cx: &mut Context<Self>) {
         let before = Utc::now() - chrono::Duration::days(TRASH_DAYS);
-        match self.destroy_trash(Some(before), cx) {
-            Ok(0) => {}
-            Ok(destroyed) => debug_log(format_args!(
+        match self
+            .destroy_trash(Some(before), cx)
+            .log_err("clear the trash")
+        {
+            None | Some(0) => {}
+            Some(destroyed) => debug_log(format_args!(
                 "deleted {destroyed} emails after {TRASH_DAYS} days in the trash"
             )),
-            Err(error) => eprintln!("failed to clear the trash: {error:#}"),
         }
     }
 
@@ -287,20 +290,23 @@ impl Mail {
     /// action to undo.
     pub fn mark_seen(&mut self, email_id: i64, cx: &mut Context<Self>) {
         let store = cx.global::<Store>();
-        match store.email_state(email_id) {
-            Ok(Some(state)) if !state.seen => {
-                let seen = EmailState {
-                    seen: true,
-                    ..state
-                };
-                if let Err(error) = store.set_email_state(email_id, seen) {
-                    eprintln!("failed to mark message {email_id} read: {error:#}");
-                    return;
-                }
-                cx.emit(MailEvent::Changed);
-            }
-            Ok(_) => {}
-            Err(error) => eprintln!("failed to read message {email_id}: {error:#}"),
+        let state = store.email_state(email_id);
+        let Some(Some(state)) = state.log_err(format_args!("read message {email_id}")) else {
+            return;
+        };
+        if state.seen {
+            return;
+        }
+        let seen = EmailState {
+            seen: true,
+            ..state
+        };
+        let result = store.set_email_state(email_id, seen);
+        if result
+            .log_err(format_args!("mark message {email_id} read"))
+            .is_some()
+        {
+            cx.emit(MailEvent::Changed);
         }
     }
 }

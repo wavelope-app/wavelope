@@ -3,6 +3,7 @@
 
 use gpui::{App, Bounds, Context, DisplayId, Pixels, Window, WindowBounds, point, px, size};
 
+use crate::LogErr;
 use crate::store::Store;
 use crate::ui::TOOLBAR_HEIGHT;
 
@@ -56,7 +57,8 @@ pub fn remember<T: 'static>(window: &mut Window, cx: &mut Context<T>) {
             bounds,
             fullscreen,
         };
-        cx.global::<Store>().set_setting(SETTING, &saved.format());
+        let result = cx.global::<Store>().set_setting(SETTING, &saved.format());
+        result.log_err("save the window's place");
     })
     .detach();
 }

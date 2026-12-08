@@ -221,6 +221,8 @@ phases.
   written into a message (the "wrote:" line of a quote) is `Address::header`, `Name <email>`. The
   To and Cc fields show the one and save the other (`ComposeView::draft`); `parse_list` reads
   both.
+- Errors: the `Store` returns a `Result` from everything that reads or writes; a view that can
+  only go on logs it with `LogErr::log_err` (`failed to …`, with its causes, on stderr).
 - The user's personal details (name, address) stay out of the code, sample data and tests:
   the sample identity is `Me <me@example.com>`.
 

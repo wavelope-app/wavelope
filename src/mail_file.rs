@@ -118,8 +118,8 @@ pub fn load(store: &Store, path: &Path) -> Result<usize> {
     let folder = path.parent().unwrap_or(Path::new("."));
     store.in_transaction(|store| {
         if let Some(identity) = &file.identity {
-            store.set_setting("identity_name", &identity.name);
-            store.set_setting("identity_email", &identity.email);
+            store.set_setting("identity_name", &identity.name)?;
+            store.set_setting("identity_email", &identity.email)?;
         }
         let mut threads: HashMap<&str, i64> = HashMap::new();
         for (index, message) in file.messages.iter().enumerate() {

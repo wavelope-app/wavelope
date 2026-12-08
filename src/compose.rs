@@ -29,6 +29,7 @@ use gpui::{
     Subscription, Task, Window, actions, canvas, div, prelude::*, px,
 };
 
+use crate::LogErr;
 use crate::address;
 use crate::debug_log;
 use crate::email_view::{self, BODY_LINE_HEIGHT, BODY_SIZE, SHEET_PADDING, TOP};
@@ -699,9 +700,8 @@ impl ComposeView {
         let draft = self.draft(cx);
         if Self::is_blank(&draft) {
             if let Some(id) = self.draft_id.take() {
-                if let Err(error) = cx.global::<Store>().delete_draft(id) {
-                    eprintln!("failed to delete the emptied draft {id}: {error:#}");
-                }
+                let result = cx.global::<Store>().delete_draft(id);
+                result.log_err(format_args!("delete the emptied draft {id}"));
                 mail::draft_changed(cx);
             }
         } else if let Err(error) = self.save(cx) {
@@ -762,9 +762,10 @@ impl ComposeView {
         if let Some(id) = self.draft_id.take()
             && in_drafts(id, cx)
         {
-            match mail::mail(cx).update(cx, |mail, cx| mail.perform(MailAction::Delete, id, cx)) {
-                Ok(_) => debug_log(format_args!("discarded draft {id}")),
-                Err(error) => eprintln!("failed to discard draft {id}: {error:#}"),
+            let result =
+                mail::mail(cx).update(cx, |mail, cx| mail.perform(MailAction::Delete, id, cx));
+            if result.log_err(format_args!("discard draft {id}")).is_some() {
+                debug_log(format_args!("discarded draft {id}"));
             }
         }
         self.finished = true;

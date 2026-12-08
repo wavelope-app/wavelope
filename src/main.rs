@@ -84,6 +84,19 @@ pub fn debugging() -> bool {
     std::env::var_os("WATERWAY_DEBUG").is_some()
 }
 
+/// A failure there's nothing to do about but go on: `result.log_err("save the draft")` prints
+/// `failed to save the draft: …` (with what caused it) to stderr, and gives `None`.
+pub trait LogErr<T> {
+    fn log_err(self, what: impl std::fmt::Display) -> Option<T>;
+}
+
+impl<T, E: std::fmt::Display> LogErr<T> for Result<T, E> {
+    fn log_err(self, what: impl std::fmt::Display) -> Option<T> {
+        self.map_err(|error| eprintln!("failed to {what}: {error:#}"))
+            .ok()
+    }
+}
+
 /// Set `WATERWAY_DEBUG=1` to see what the app does in the terminal (the end-to-end test checks
 /// these lines).
 pub fn debug_log(message: std::fmt::Arguments) {
@@ -110,24 +123,24 @@ fn main() {
         }
     };
     if !initialized {
-        if let Err(error) = sample::seed_signatures(&store) {
-            eprintln!("failed to add the signatures: {error:#}");
-        }
+        sample::seed_signatures(&store).log_err("add the signatures");
         if !args.empty && store.is_empty().unwrap_or(false) {
             match &args.mail {
-                Some(path) => match mail_file::load(&store, path) {
-                    Ok(count) => {
+                Some(path) => {
+                    if let Some(count) = mail_file::load(&store, path).log_err("add the mail") {
                         debug_log(format_args!("added {count} emails from {}", path.display()))
                     }
-                    Err(error) => eprintln!("failed to add the mail: {error:#}"),
-                },
-                None => match sample::seed(&store) {
-                    Ok(()) => debug_log(format_args!("added sample mail")),
-                    Err(error) => eprintln!("failed to add sample mail: {error:#}"),
-                },
+                }
+                None => {
+                    if sample::seed(&store).log_err("add sample mail").is_some() {
+                        debug_log(format_args!("added sample mail"))
+                    }
+                }
             }
         }
-        store.set_setting("initialized", "1");
+        store
+            .set_setting("initialized", "1")
+            .log_err("note that the database is set up");
     } else if args.mail.is_some() {
         eprintln!("--mail fills only a new database: this one has mail already");
     }

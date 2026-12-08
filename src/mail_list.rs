@@ -32,6 +32,7 @@ use gpui::{
     ScrollEvent, SharedString, Window, actions, canvas, div, list, point, prelude::*, px, size,
 };
 
+use crate::LogErr;
 use crate::address;
 use crate::debug_log as log;
 use crate::empty;
@@ -1310,10 +1311,8 @@ fn load(
 ) -> Vec<EmailSummary> {
     store
         .emails_after(mailbox, after, limit)
-        .unwrap_or_else(|error| {
-            eprintln!("failed to load {}: {error:#}", mailbox.code());
-            Vec::new()
-        })
+        .log_err(format_args!("load {}", mailbox.code()))
+        .unwrap_or_default()
 }
 
 /// Sort through, the inbox's first drawer and the home page: everything in the inbox, read or
@@ -1392,10 +1391,10 @@ fn search_rows(store: &Store, query: &str) -> (Vec<EmailSummary>, Vec<Row>) {
             }],
         );
     }
-    let emails = store.search(query, SEARCH_LIMIT).unwrap_or_else(|error| {
-        eprintln!("failed to search for {query:?}: {error:#}");
-        Vec::new()
-    });
+    let emails = store
+        .search(query, SEARCH_LIMIT)
+        .log_err(format_args!("search for {query:?}"))
+        .unwrap_or_default();
     let rows = if emails.is_empty() {
         vec![Row::Empty {
             headline: format!("Nothing matches “{}”", query.trim()).into(),

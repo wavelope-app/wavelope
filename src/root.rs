@@ -28,6 +28,7 @@ use gpui::{
     WindowHandle, canvas, deferred, div, point, prelude::*, px, size, transparent_black,
 };
 
+use crate::LogErr;
 use crate::address::Address;
 use crate::compose::{ComposeEvent, ComposeKind, ComposeView, Place};
 use crate::confirm::{Answer, Asking};
@@ -452,13 +453,15 @@ impl Root {
     /// waiting to be sent: `Store::destroy_trash`).
     fn ask_empty_trash(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let store = cx.global::<Store>();
-        let (count, staying) = match (store.trash_to_empty(), store.count(Mailbox::Trash)) {
-            (Ok(0), _) => return,
-            (Ok(count), Ok(all)) => (count, all.saturating_sub(count)),
-            (Err(error), _) | (_, Err(error)) => {
-                return eprintln!("failed to count the trash: {error:#}");
-            }
+        let counts =
+            (|| Ok::<_, anyhow::Error>((store.trash_to_empty()?, store.count(Mailbox::Trash)?)))();
+        let Some((count, all)) = counts.log_err("count the trash") else {
+            return;
         };
+        if count == 0 {
+            return;
+        }
+        let staying = all.saturating_sub(count);
         debug_log(format_args!("asked about emptying the trash"));
         let asking = Asking::empty_trash(
             count,
@@ -472,11 +475,8 @@ impl Root {
                 }
                 match answer {
                     Answer::Yes => {
-                        if let Err(error) =
-                            mail::mail(cx).update(cx, |mail, cx| mail.empty_trash(cx))
-                        {
-                            eprintln!("failed to empty the trash: {error:#}");
-                        }
+                        let result = mail::mail(cx).update(cx, |mail, cx| mail.empty_trash(cx));
+                        result.log_err("empty the trash");
                     }
                     Answer::No => debug_log(format_args!("cancelled emptying the trash")),
                 }
@@ -501,13 +501,8 @@ impl Root {
             (list.ids(), list.selected())
         };
         let result = mail::mail(cx).update(cx, |mail, cx| mail.perform(action, id, cx));
-        let done = match result {
-            Ok(Some(done)) => done,
-            Ok(None) => return,
-            Err(error) => {
-                eprintln!("failed to change message {id}: {error:#}");
-                return;
-            }
+        let Some(Some(done)) = result.log_err(format_args!("change message {id}")) else {
+            return;
         };
         // From the sheet the page shows, the envelope of what moved (a thread's: maybe not it).
         if let Some(to) = done.to {
@@ -684,13 +679,9 @@ impl Root {
     /// message again: on its page, if it was sorted from there and the page went on.
     fn undo(&mut self, _: &text_field::Undo, window: &mut Window, cx: &mut Context<Self>) {
         self.open_menu = None;
-        let done = match mail::mail(cx).update(cx, |mail, cx| mail.undo(cx)) {
-            Ok(Some(done)) => done,
-            Ok(None) => return,
-            Err(error) => {
-                eprintln!("failed to undo: {error:#}");
-                return;
-            }
+        let result = mail::mail(cx).update(cx, |mail, cx| mail.undo(cx));
+        let Some(Some(done)) = result.log_err("undo") else {
+            return;
         };
         let id = done.email_id;
         // It came back from another mailbox: its envelope flies back out of there.
@@ -780,9 +771,8 @@ impl Root {
                 view.clone()
             }
         };
-        if let Err(error) = view.update(cx, |view, cx| view.reply(kind, window, cx)) {
-            eprintln!("failed to start a reply: {error:#}");
-        }
+        let result = view.update(cx, |view, cx| view.reply(kind, window, cx));
+        result.log_err("start a reply");
     }
 
     /// A new message, a forward or a draft, on a page of its own. Writing another one meanwhile
@@ -797,12 +787,9 @@ impl Root {
         if let Page::Compose { view, .. } = &self.page {
             view.clone().update(cx, |view, cx| view.leave(window, cx));
         }
-        let view = match ComposeView::open(kind, Place::Page, window, cx) {
-            Ok(view) => view,
-            Err(error) => {
-                eprintln!("failed to start a message: {error:#}");
-                return;
-            }
+        let opened = ComposeView::open(kind, Place::Page, window, cx);
+        let Some(view) = opened.log_err("start a message") else {
+            return;
         };
         self._compose_subscription = Some(cx.subscribe_in(
             &view,

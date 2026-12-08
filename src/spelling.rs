@@ -13,6 +13,7 @@ use gpui::{App, BorrowAppContext, Global, Task};
 use spellbook::Dictionary;
 use unicode_segmentation::UnicodeSegmentation;
 
+use crate::LogErr;
 use crate::store::Store;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -79,7 +80,8 @@ pub fn default_language(cx: &App) -> Language {
 
 pub fn set_default_language(language: Language, cx: &App) {
     cx.global::<Store>()
-        .set_setting("language", language.code());
+        .set_setting("language", language.code())
+        .log_err("save the language");
 }
 
 /// Where a word the dictionaries don't know is kept, so it isn't marked as misspelled: learned
@@ -142,7 +144,11 @@ impl Spelling {
                 // off their lists meanwhile.
                 let words = WordList::ALL
                     .into_iter()
-                    .map(|list| (list, cx.global::<Store>().words(list)))
+                    .map(|list| {
+                        let words = cx.global::<Store>().words(list);
+                        let words = words.log_err(format_args!("load the {} words", list.code()));
+                        (list, words.unwrap_or_default())
+                    })
                     .collect();
                 cx.set_global(Spelling {
                     dictionaries,
@@ -186,7 +192,8 @@ impl Spelling {
 
     /// Learn Spelling or Ignore Spelling: the word isn't marked any more, in any message.
     pub fn add(cx: &mut App, list: WordList, word: String) {
-        cx.global::<Store>().add_word(list, &word);
+        let result = cx.global::<Store>().add_word(list, &word);
+        result.log_err(format_args!("save the {} word", list.code()));
         Self::update(cx, |spelling| {
             spelling.words.entry(list).or_default().insert(word);
         });
@@ -194,7 +201,8 @@ impl Spelling {
 
     /// Takes a word off its list (the spelling page), so it's marked as misspelled again.
     pub fn remove(cx: &mut App, list: WordList, word: &str) {
-        cx.global::<Store>().remove_word(list, word);
+        let result = cx.global::<Store>().remove_word(list, word);
+        result.log_err(format_args!("remove the {} word", list.code()));
         Self::update(cx, |spelling| {
             if let Some(words) = spelling.words.get_mut(&list) {
                 words.remove(word);

@@ -9,6 +9,7 @@ use gpui::{
     Window, WindowBounds, WindowOptions, div, point, prelude::*, px, size,
 };
 
+use crate::LogErr;
 use crate::compose::ComposeKind;
 use crate::confirm::{Answer, Asking};
 use crate::debug_log;
@@ -47,9 +48,8 @@ pub fn open(id: i64, cx: &mut App) {
             cx.new(|cx| EmailWindow::new(id, window, cx))
         },
     );
-    match result {
-        Ok(_) => debug_log(format_args!("opened email {id} in a new window")),
-        Err(error) => eprintln!("failed to open a window: {error:#}"),
+    if result.log_err("open a window").is_some() {
+        debug_log(format_args!("opened email {id} in a new window"));
     }
 }
 
@@ -135,10 +135,11 @@ impl EmailWindow {
     }
 
     fn act_on(&mut self, action: MailAction, id: i64, window: &mut Window, cx: &mut Context<Self>) {
-        match mail::mail(cx).update(cx, |mail, cx| mail.perform(action, id, cx)) {
-            Ok(Some(done)) if done.moved() => self.close(&CloseWindow, window, cx),
-            Ok(_) => {}
-            Err(error) => eprintln!("failed to change message {id}: {error:#}"),
+        let result = mail::mail(cx).update(cx, |mail, cx| mail.perform(action, id, cx));
+        if let Some(Some(done)) = result.log_err(format_args!("change message {id}"))
+            && done.moved()
+        {
+            self.close(&CloseWindow, window, cx);
         }
     }
 
@@ -203,9 +204,8 @@ impl Render for EmailWindow {
             }))
             .when(can_undo, |this| {
                 this.on_action(cx.listener(|_, _: &text_field::Undo, _, cx| {
-                    if let Err(error) = mail::mail(cx).update(cx, |mail, cx| mail.undo(cx)) {
-                        eprintln!("failed to undo: {error:#}");
-                    }
+                    let result = mail::mail(cx).update(cx, |mail, cx| mail.undo(cx));
+                    result.log_err("undo");
                 }))
             })
             .size_full()

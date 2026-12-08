@@ -8,6 +8,7 @@ use gpui::{
     px,
 };
 
+use crate::LogErr;
 use crate::color::oklch;
 use crate::store::{Mailbox, Store};
 
@@ -472,7 +473,8 @@ pub fn init(cx: &mut App) {
 
 /// Switches the mode, remembers it, and makes the native window chrome follow along.
 pub fn set_mode(mode: ThemeMode, window: &mut Window, cx: &mut App) {
-    cx.global::<Store>().set_setting("theme", mode.code());
+    let result = cx.global::<Store>().set_setting("theme", mode.code());
+    result.log_err("save the appearance");
     cx.set_window_appearance(native_appearance(mode));
     let theme = Theme::resolve(mode, window.appearance());
     cx.set_global(theme);

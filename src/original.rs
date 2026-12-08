@@ -24,6 +24,7 @@ use objc2_web_kit::{
     WKNavigationType, WKWebView, WKWebViewConfiguration,
 };
 
+use crate::LogErr;
 use crate::attachments;
 use crate::debug_log;
 use crate::keys::CloseWindow;
@@ -62,25 +63,24 @@ pub fn open(email: &Email, cx: &mut App) {
         },
         |window, cx| cx.new(|cx| OriginalWindow::new(id, &page, window, cx)),
     );
-    match result {
-        Ok(_) => debug_log(format_args!(
+    if result.log_err("open the original").is_some() {
+        debug_log(format_args!(
             "opened the original of email {id} (remote content {})",
             match remote {
                 RemoteContent::Allowed => "allowed",
                 RemoteContent::Blocked => "blocked",
             }
-        )),
-        Err(error) => eprintln!("failed to open the original: {error:#}"),
+        ));
     }
 }
 
 /// The message's inline images (attachments with a content id), downloaded now if they weren't:
 /// their content id, type and bytes.
 fn inline_images(store: &Store, email_id: i64) -> Vec<(String, String, Vec<u8>)> {
-    let attachments = store.attachments(email_id).unwrap_or_else(|error| {
-        eprintln!("failed to read the attachments: {error:#}");
-        Vec::new()
-    });
+    let attachments = store
+        .attachments(email_id)
+        .log_err("read the attachments")
+        .unwrap_or_default();
     attachments
         .into_iter()
         .filter_map(|attachment| {
@@ -89,13 +89,8 @@ fn inline_images(store: &Store, email_id: i64) -> Vec<(String, String, Vec<u8>)>
                 let path = attachments::download(store, &attachment)?;
                 std::fs::read(&path).with_context(|| format!("reading {}", path.display()))
             };
-            match read() {
-                Ok(data) => Some((content_id, attachment.mime_type.clone(), data)),
-                Err(error) => {
-                    eprintln!("failed to read inline image {content_id}: {error:#}");
-                    None
-                }
-            }
+            let data = read().log_err(format_args!("read inline image {content_id}"))?;
+            Some((content_id, attachment.mime_type.clone(), data))
         })
         .collect()
 }
@@ -172,13 +167,9 @@ pub struct OriginalWindow {
 impl OriginalWindow {
     fn new(id: i64, page: &str, window: &mut Window, cx: &mut Context<Self>) -> Self {
         let focus_handle = cx.focus_handle();
-        let (view, navigation) = match web_view(id, page, window, cx) {
-            Ok((view, navigation)) => (Some(view), Some(navigation)),
-            Err(error) => {
-                eprintln!("failed to show the original of email {id}: {error:#}");
-                (None, None)
-            }
-        };
+        let (view, navigation) = web_view(id, page, window, cx)
+            .log_err(format_args!("show the original of email {id}"))
+            .unzip();
         // The web view has the keyboard (arrows and space scroll it), but ⌘W is the window's.
         match &view {
             Some(view) => {
@@ -335,9 +326,7 @@ fn open_in_browser(url: &str) {
     if std::env::var_os("WATERWAY_OPEN_IN_BACKGROUND").is_some() {
         command.arg("-g");
     }
-    if let Err(error) = command.arg(url).spawn() {
-        eprintln!("failed to open {url}: {error}");
-    }
+    command.arg(url).spawn().log_err(format_args!("open {url}"));
 }
 
 #[cfg(test)]

@@ -6,6 +6,7 @@ use gpui::{
     ScrollHandle, SharedString, Subscription, Window, div, prelude::*, px,
 };
 
+use crate::LogErr;
 use crate::address::Address;
 use crate::debug_log;
 use crate::languages::{self, Rule};
@@ -33,10 +34,10 @@ impl SettingsPage {
     pub fn new(window: &mut Window, cx: &mut Context<Self>) -> Self {
         let scroll = ScrollHandle::new();
         let store = cx.global::<Store>();
-        let identity = store.identity().unwrap_or_else(|error| {
-            eprintln!("failed to read who mail is sent as: {error:#}");
-            Address::new("Me", "me@example.com")
-        });
+        let identity = store
+            .identity()
+            .log_err("read who mail is sent as")
+            .unwrap_or_else(|| Address::new("Me", "me@example.com"));
         let signatures: Vec<(Language, String)> = Language::ALL
             .into_iter()
             .map(|language| {
@@ -90,13 +91,19 @@ impl SettingsPage {
             cx.subscribe(&name, |_, field, event, cx| {
                 if let TextFieldEvent::Changed = event {
                     let value = field.read(cx).text().trim().to_string();
-                    cx.global::<Store>().set_setting("identity_name", &value);
+                    let store = cx.global::<Store>();
+                    store
+                        .set_setting("identity_name", &value)
+                        .log_err("save the name");
                 }
             }),
             cx.subscribe(&email, |_, field, event, cx| {
                 if let TextFieldEvent::Changed = event {
                     let value = field.read(cx).text().trim().to_string();
-                    cx.global::<Store>().set_setting("identity_email", &value);
+                    let store = cx.global::<Store>();
+                    store
+                        .set_setting("identity_email", &value)
+                        .log_err("save the address");
                 }
             }),
             cx.subscribe(&new_pattern, |this, _, event, cx| {
@@ -111,9 +118,10 @@ impl SettingsPage {
             subscriptions.push(cx.subscribe(field, move |_, field, event, cx| {
                 if let TextFieldEvent::Changed = event {
                     let text = field.read(cx).text().to_string();
-                    if let Err(error) = cx.global::<Store>().set_signature(language, &text) {
-                        eprintln!("failed to save the signature: {error:#}");
-                    }
+                    let store = cx.global::<Store>();
+                    store
+                        .set_signature(language, &text)
+                        .log_err("save the signature");
                 }
             }));
         }
@@ -165,16 +173,15 @@ impl SettingsPage {
     }
 
     fn set_rule_language(&mut self, pattern: String, language: Language, cx: &mut Context<Self>) {
-        if let Err(error) = cx.global::<Store>().set_language_rule(&pattern, language) {
-            eprintln!("failed to change the rule for {pattern}: {error:#}");
-        }
+        let store = cx.global::<Store>();
+        let result = store.set_language_rule(&pattern, language);
+        result.log_err(format_args!("change the rule for {pattern}"));
         self.reload_rules(cx);
     }
 
     fn remove_rule(&mut self, pattern: String, cx: &mut Context<Self>) {
-        if let Err(error) = cx.global::<Store>().remove_language_rule(&pattern) {
-            eprintln!("failed to remove the rule for {pattern}: {error:#}");
-        }
+        let result = cx.global::<Store>().remove_language_rule(&pattern);
+        result.log_err(format_args!("remove the rule for {pattern}"));
         debug_log(format_args!("removed language rule {pattern}"));
         self.reload_rules(cx);
     }
