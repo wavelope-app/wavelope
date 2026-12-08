@@ -143,14 +143,6 @@ pub struct Theme {
     /// The open tab's pill, and its name on it: light on the frame's blue, or dark in the dark.
     pub tab_pill: Hsla,
     pub tab_pill_text: Hsla,
-    /// Powering through: the strip at the bottom of the window, of yellow glass that what's
-    /// under it shows through (lighter at its top: `power_strip`), its bright top edge, and
-    /// what's on it.
-    pub power_strip_top: Hsla,
-    pub power_strip_bottom: Hsla,
-    pub power_strip_edge: Hsla,
-    pub power_strip_text: Hsla,
-    pub power_strip_icon: Hsla,
     /// An image in a message's text (`text_field.rs`): the chip around its icon and alt text,
     /// and the icon, a little picture: sky, sun and a green hill.
     pub image_chip: Hsla,
@@ -204,11 +196,6 @@ impl Theme {
             toolbar_hover: oklch(1., 0., 0.).hsla().alpha(0.14),
             tab_pill: oklch(0.970, 0.020, 230.).into(),
             tab_pill_text: oklch(0.420, 0.140, 258.).into(),
-            power_strip_top: oklch(0.970, 0.110, 102.).hsla().alpha(0.60),
-            power_strip_bottom: oklch(0.920, 0.160, 96.).hsla().alpha(0.80),
-            power_strip_edge: oklch(1., 0.020, 100.).hsla().alpha(0.85),
-            power_strip_text: oklch(0.360, 0.070, 75.).into(),
-            power_strip_icon: oklch(0.560, 0.150, 68.).into(),
             image_chip: oklch(0.955, 0.012, 240.).into(),
             image_sky: oklch(0.800, 0.095, 228.).into(),
             image_sun: oklch(0.880, 0.165, 92.).into(),
@@ -261,11 +248,6 @@ impl Theme {
             // Nearly the page's own dark: the open tab is a window onto it.
             tab_pill: oklch(0.225, 0.009, 70.).into(),
             tab_pill_text: oklch(0.910, 0.018, 230.).into(),
-            power_strip_top: oklch(0.560, 0.110, 98.).hsla().alpha(0.55),
-            power_strip_bottom: oklch(0.440, 0.095, 90.).hsla().alpha(0.75),
-            power_strip_edge: oklch(0.950, 0.120, 100.).hsla().alpha(0.30),
-            power_strip_text: oklch(0.960, 0.050, 100.).into(),
-            power_strip_icon: oklch(0.890, 0.160, 96.).into(),
             image_chip: oklch(0.300, 0.008, 70.).into(),
             image_sky: oklch(0.620, 0.100, 232.).into(),
             image_sun: oklch(0.860, 0.150, 92.).into(),
@@ -342,30 +324,6 @@ pub fn frame(theme: &Theme) -> Background {
         linear_color_stop(theme.frame_bottom, 1.),
     )
     .color_space(ColorSpace::Oklab)
-}
-
-/// The power through strip's glass: lighter at its top, like light on it.
-pub fn power_strip(theme: &Theme) -> Background {
-    linear_gradient(
-        180.,
-        linear_color_stop(theme.power_strip_top, 0.),
-        linear_color_stop(theme.power_strip_bottom, 1.),
-    )
-    .color_space(ColorSpace::Oklab)
-}
-
-/// Under the strip's bright edge, a fine darker line; above it, a soft shadow on the page.
-pub fn power_strip_shadow(theme: &Theme) -> Vec<BoxShadow> {
-    [(0.35, -1., 0.), (0.30, -4., 18.)]
-        .into_iter()
-        .map(|(alpha, y, blur)| BoxShadow {
-            color: theme.sheet_shadow.opacity(alpha),
-            offset: point(px(0.), px(y)),
-            blur_radius: px(blur),
-            spread_radius: px(0.),
-            inset: false,
-        })
-        .collect()
 }
 
 /// A sheet of paper's shadow: a hairline at its edge, a close soft shadow, and a wide faint

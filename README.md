@@ -19,12 +19,6 @@ What it's for:
 - **Inbox zero by archiving.** The inbox has two sections, each newest first: "New", what's unread,
   and "Seen", where a message goes once it's read. Only archiving (or moving it elsewhere) takes it
   out of the inbox. What you need to get back to can stay.
-- **Power through.** `p` (or the button on the right of the "New" heading) goes through what's under
-  it, oldest first: it opens the oldest new message in full. Marking it read (`m`), archiving it
-  (`a`) or moving it to spam (`s`) goes on to the next; `l` goes on to the next thread without it,
-  `h` back; `⌘Z` undoes the last one and brings it back. A new sender's mail comes when its date
-  says, as anyone's. A strip of yellow glass along the bottom of the window says it's powering
-  through, and how far through it all it is. At the end, it's back to the inbox.
 - **Read when you've read it.** A message is marked read once it's been read to its end: 3 seconds
   after the bottom of its sheet is on the page. In its bottom left corner, where the eye is at the
   end of the text, a green ring fills up, "Marking as read"; then it's gone, and the folded corner
@@ -237,14 +231,13 @@ outside the repo, each message in the mailbox the file gives it.
 | `c` / `⌘C` | Copy the sender's address (`⌘C` copies selected text instead, when there is some) |
 | `o` / `⌘O` | Open in a new window (also ⌘-click) |
 | `r` / `⌘R`, `⇧R` / `⇧⌘R`, `f` | Reply, reply all, forward |
-| `p` / `⌘P` | Power through the new mail, oldest first |
 | `⌘Z` | Undo the last of the above |
 | `j` / `k`, `↓` / `↑`, Return | Move through a list, open; while reading: the thread's next, previous message |
-| `h` / `l` | The previous, next section of a list (the inbox's, the archive's dates); while reading: the previous, next thread (powering through: back, on) |
+| `h` / `l` | The previous, next section of a list (the inbox's, the archive's dates); while reading: the previous, next thread in the list |
 | `g` / `G` | The first, last message of a list or a thread |
 | Space / `⇧Space` | Scroll a message |
 | `⌃D` / `⌃U` | Half a page down, up, gliding there (as Neovim with smooth scrolling); again on the way, it adds up. The selection (in a thread, the current message) stays where it is, and the mouse picks nothing as the page goes by under it, until it's moved |
-| Escape, `⌘[` | Back to the list; stop powering through; close the search |
+| Escape, `⌘[` | Back to the list; close the search |
 | `1`…`8` / `⌘1`…`⌘8` | Inbox, Sent, News, Archive, Spam, Drafts, Trash, Blocked (the number row by position, so on Slovak too) |
 | `Tab` / `⇧Tab` | The next, previous tab, Drafts, Trash and Blocked included, around |
 | `0` / `⌘0` | The ⋮ menu; in it `j`/`k`, `h`/`l`, `g`/`G`, Return, Escape |
@@ -268,8 +261,7 @@ apart from the field's own `⌘A`, `⌘C` and `⌘Z` (select all, copy, undo typ
 | `sample.rs` | sample mail for a new database (Phase 2) |
 | `mail_file.rs` | mail from a JSON file for a new database instead (`--mail`) |
 | `mail.rs` | what the shortcuts do to mail (`apply`, in one transaction), and undoing it (`revert`); the events every window listens to |
-| `power.rs` | powering through: the queue of new mail, what's next, skipping a thread (no gpui: unit tested) |
-| `root.rs` | the main window: toolbar, tabs, list or message, power through, search |
+| `root.rs` | the main window: toolbar, tabs, list or message, search |
 | `root/more_menu.rs` | the ⋮ menu and its keys |
 | `tab_pill.rs` | the open tab's pill sliding over to the next one |
 | `mail_list.rs` | the list of messages, with the inbox's sections and the archive's dates, paged |
@@ -315,7 +307,7 @@ database from a newer Waterway (a higher version than this one knows) isn't open
 ## Tests
 
 ```sh
-cargo test        # storage, search, actions and undo, powering through, languages, addresses, formatting
+cargo test        # storage, search, actions and undo, languages, addresses, formatting
 cargo fmt --check # the code is rustfmt's (rustfmt.toml); `cargo fmt` formats it
 cargo clippy --all-targets
 script/vm/e2e     # the app end to end, with a screen recording, in a macOS VM (below)
@@ -329,10 +321,10 @@ bottom left corner, its folded corner unfolding), finds its date in the margin o
 sheet and switches it between "ago" and in full, selects a word of a message by double-clicking it
 and copies it, approves the sender and undoes it (by key, and by the band's button), moves the
 message to spam (the envelope flying to the Spam tab), goes from tab to tab with Tab (Blocked too),
-powers through the new mail from the button beside the "New" heading, oldest first (a message in
+reads through the new mail from the oldest, h going on to the next thread up the list (a message in
 its thread, moving through it with j, k, g and G, marking read, a new sender's next by its date and
-skipped, archiving, undoing with the envelope flying back, going on to the next thread and back,
-to the end and back to the inbox), downloads and opens an attachment, replies in Slovak at
+skipped, archiving, undoing with the envelope flying back to its row), downloads and opens an
+attachment, replies in Slovak at
 the bottom of the thread (the language, keyboard and signature following the `.sk` address, the
 keyboard back to U.S. after) and sees the reply show at once in its place in the thread, then the
 page glide to it (where j puts it), blocks the new sender skipped (the envelope flying to the ⋮

@@ -18,8 +18,6 @@ pub enum MailAction {
     Archive,
     /// Marks a message read, or unread again.
     ToggleRead,
-    /// Marks a message read (powering through: it may be read already, after a while open).
-    MarkRead,
     /// Moves a message to spam; in spam, back to the inbox.
     ToggleSpam,
     /// Approves the sender (unblocking them, if they're blocked).
@@ -260,11 +258,8 @@ fn change(store: &Store, action: MailAction, email_id: i64) -> Result<Option<Don
                 revert,
             }
         }
-        MailAction::ToggleRead | MailAction::MarkRead => {
-            let seen = action == MailAction::MarkRead || !email.seen;
-            if seen == email.seen {
-                return Ok(None);
-            }
+        MailAction::ToggleRead => {
+            let seen = !email.seen;
             store.set_email_state(
                 email_id,
                 EmailState {
@@ -756,12 +751,8 @@ mod tests {
         assert_eq!(done.label, "Marked as read");
         assert!(!done.moved());
         assert!(state(&store, id).seen);
-        apply(&store, MailAction::ToggleRead, id).unwrap();
+        let done = apply(&store, MailAction::ToggleRead, id).unwrap().unwrap();
+        assert_eq!(done.label, "Marked as unread");
         assert!(!state(&store, id).seen);
-        // Marking read leaves read mail as it is: nothing to undo.
-        apply(&store, MailAction::MarkRead, id).unwrap().unwrap();
-        assert!(state(&store, id).seen);
-        assert!(apply(&store, MailAction::MarkRead, id).unwrap().is_none());
-        assert!(state(&store, id).seen);
     }
 }

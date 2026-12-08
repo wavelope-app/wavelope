@@ -4,10 +4,6 @@
 //! page of its own, a reply at the bottom of its thread (`write`). Other windows write here too
 //! (`write_in_main_window`).
 //!
-//! Powering through goes through the new mail in the inbox (what its "New" lists), one message at
-//! a time in full, oldest first: marking one read, archiving it or moving it to spam goes on to the
-//! next. At the end of everything, it's back to the inbox.
-//!
 //! A message that leaves for another mailbox flies there (`flight.rs`): it folds into an
 //! envelope that flies to the mailbox's tab, or to the ⋮ menu for Drafts and Trash. Undoing
 //! that flies it back out, to where the message shows again.
@@ -39,7 +35,6 @@ use crate::keys::*;
 use crate::layout;
 use crate::mail::{self, MailAction, MailEvent};
 use crate::mail_list::{COLUMN_WIDTH, ListMode, MailList, MailListEvent};
-use crate::power::{PowerQueue, Step};
 use crate::settings_page::SettingsPage;
 use crate::store::{EmailState, Mailbox, Store};
 use crate::tab_pill::{self, Slide};
@@ -136,15 +131,10 @@ fn answered(kind: ComposeKind, store: &Store) -> Option<i64> {
     }
 }
 
-/// The power through strip along the bottom of the window (a message centered on the page is
-/// centered above it).
-pub const POWER_STRIP_HEIGHT: f32 = 46.;
-
 pub struct Root {
     tab: Mailbox,
     list: Entity<MailList>,
     page: Page,
-    power: Option<PowerQueue>,
     search: Entity<TextField>,
     searching: bool,
     /// The counts on the tabs: new mail in the inbox, the news and spam; drafts.
@@ -187,7 +177,6 @@ impl Root {
             cx.subscribe_in(&list, window, |this, _, event, window, cx| match event {
                 MailListEvent::Open(id) => this.open_email(*id, window, cx),
                 MailListEvent::OpenInWindow(id) => this.open_in_window(*id, cx),
-                MailListEvent::PowerThrough => this.power_through(&PowerThrough, window, cx),
             }),
             cx.subscribe_in(
                 &search,
@@ -222,7 +211,6 @@ impl Root {
             tab: Mailbox::Inbox,
             list,
             page: Page::List,
-            power: None,
             search,
             searching: false,
             counts: HashMap::new(),
@@ -300,7 +288,6 @@ impl Root {
         let Some(view) = EmailView::open(id, cx) else {
             return;
         };
-        self.power = None;
         // It's marked read once it's been open a while (`EmailView::start_reading`).
         self.show_email_view(view, window, cx);
         self.list.update(cx, |list, cx| list.select(id, cx));
@@ -323,7 +310,6 @@ impl Root {
 
     fn show_list(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.page = Page::List;
-        self.power = None;
         self.open_menu = None;
         window.focus(&self.list.focus_handle(cx), cx);
         debug_log(format_args!("showed list"));
@@ -350,7 +336,6 @@ impl Root {
     }
 
     fn show_settings(&mut self, _: &ShowSettings, window: &mut Window, cx: &mut Context<Self>) {
-        self.power = None;
         self.open_menu = None;
         let page = cx.new(|cx| SettingsPage::new(window, cx));
         window.focus(&page.focus_handle(cx), cx);
@@ -416,24 +401,12 @@ impl Root {
 
     /// Does `action` to message `id`: says so, flies it where it went, and goes on.
     fn act_on(&mut self, action: MailAction, id: i64, window: &mut Window, cx: &mut Context<Self>) {
-        // Powering through, M marks read and goes on: the message may be read already, after
-        // a while open, and shouldn't turn unread.
-        let action = if self.power.is_some() && action == MailAction::ToggleRead {
-            MailAction::MarkRead
-        } else {
-            action
-        };
         // Where it is now, before it goes: where it flies from.
         let from = self.bounds_of(id, cx);
         let result = mail::mail(cx).update(cx, |mail, cx| mail.perform(action, id, cx));
         let done = match result {
             Ok(Some(done)) => done,
-            Ok(None) => {
-                if action == MailAction::MarkRead {
-                    self.power_next(window, cx);
-                }
-                return;
-            }
+            Ok(None) => return,
             Err(error) => {
                 eprintln!("failed to change message {id}: {error:#}");
                 return;
@@ -443,12 +416,7 @@ impl Root {
         if let Some(to) = done.to {
             self.fly(done.email_id, from, to, window, cx);
         }
-        if self.power.is_some() {
-            // Approving a sender doesn't deal with the message: it stays open.
-            if action != MailAction::ApproveSender {
-                self.power_next(window, cx);
-            }
-        } else if done.moved() && matches!(self.page, Page::Email(_)) {
+        if done.moved() && matches!(self.page, Page::Email(_)) {
             // It left the list it was opened from: back there, with the next one selected.
             self.show_list(window, cx);
         }
@@ -577,7 +545,7 @@ impl Root {
 
     /// ⌘Z (outside a text field): puts back what the last action changed, and shows that
     /// message again.
-    fn undo(&mut self, _: &text_field::Undo, window: &mut Window, cx: &mut Context<Self>) {
+    fn undo(&mut self, _: &text_field::Undo, _: &mut Window, cx: &mut Context<Self>) {
         self.open_menu = None;
         let done = match mail::mail(cx).update(cx, |mail, cx| mail.undo(cx)) {
             Ok(Some(done)) => done,
@@ -590,15 +558,6 @@ impl Root {
         let id = done.email_id;
         // It came back from another mailbox: its envelope flies back out of there.
         let came_back = done.to;
-        if let Some(power) = &mut self.power
-            && power.go_to(id)
-        {
-            self.show_power_email(window, cx);
-            if let Some(from) = came_back {
-                self.fly_back(id, from, cx);
-            }
-            return;
-        }
         // Back in its list: select it there.
         self.list.update(cx, |list, cx| {
             list.reload(cx);
@@ -714,8 +673,6 @@ impl Root {
         cx.notify();
     }
 
-    /// Sent from its page: on to Sent, where it's first, and selected. Powering through, back
-    /// to the message instead, to go on.
     /// Sent, closed or discarded: back to the page there was before.
     fn close_compose_page(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let Page::Compose { back, .. } = std::mem::replace(&mut self.page, Page::List) else {
@@ -761,108 +718,15 @@ impl Root {
         self.write(ComposeKind::New, window, cx);
     }
 
-    // MARK: Powering through
-
-    /// P: the new mail in the inbox, oldest first.
-    fn power_through(&mut self, _: &PowerThrough, window: &mut Window, cx: &mut Context<Self>) {
-        self.open_menu = None;
-        let power = PowerQueue::start(cx.global::<Store>()).unwrap_or_else(|error| {
-            eprintln!("failed to read the new mail: {error:#}");
-            None
-        });
-        // Nothing new: nothing happens (the button isn't there then).
-        let Some(power) = power else {
-            return;
-        };
-        if self.tab != Mailbox::Inbox || self.searching {
-            self.set_tab(Mailbox::Inbox, window, cx);
-        }
-        debug_log(format_args!(
-            "power through {} emails",
-            power.progress().total
-        ));
-        self.power = Some(power);
-        self.show_power_email(window, cx);
-    }
-
-    fn show_power_email(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let Some(power) = &self.power else {
-            return;
-        };
-        let (id, progress) = (power.current(), power.progress());
-        let Some(view) = EmailView::open(id, cx) else {
-            // Gone meanwhile: on to the next one.
-            return self.power_next(window, cx);
-        };
-        view.update(cx, |view, cx| view.set_power(Some(progress), cx));
-        self.show_email_view(view, window, cx);
-        self.list.update(cx, |list, cx| list.select(id, cx));
-        debug_log(format_args!(
-            "power through: email {id} ({} of {})",
-            progress.position, progress.total
-        ));
-    }
-
-    /// On to the next message that's still new in the inbox, or done.
-    fn power_next(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let Some(power) = &mut self.power else {
-            return;
-        };
-        match power.advance(cx.global::<Store>()) {
-            Step::Moved => self.show_power_email(window, cx),
-            Step::End | Step::Start => self.power_done(window, cx),
-        }
-    }
-
-    /// The end of everything: back to the inbox, where ⌘Z brings the last message back to its
-    /// list.
-    fn power_done(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if self.power.is_none() {
-            return;
-        }
-        debug_log(format_args!("power through: done"));
-        self.show_list(window, cx);
-    }
-
-    /// l while reading: the next thread. Powering through, the next new message that isn't in
-    /// the thread open (skipping it, unread if it hasn't been open long); else the next message
-    /// in the list that isn't.
+    /// l while reading: the next thread, the message in the list after the one opened that isn't
+    /// in its thread.
     fn next_thread(&mut self, _: &NextThread, window: &mut Window, cx: &mut Context<Self>) {
-        if self.power.is_some() {
-            debug_log(format_args!("power through: skipped"));
-            return self.power_skip(true, window, cx);
-        }
         self.read_neighbor(true, window, cx);
     }
 
     /// h while reading: the thread before.
     fn previous_thread(&mut self, _: &PreviousThread, window: &mut Window, cx: &mut Context<Self>) {
-        if self.power.is_some() {
-            return self.power_skip(false, window, cx);
-        }
         self.read_neighbor(false, window, cx);
-    }
-
-    /// The messages of the thread open.
-    fn open_thread(&self, cx: &App) -> Vec<i64> {
-        match &self.page {
-            Page::Email(view) => view.read(cx).thread_ids(),
-            _ => Vec::new(),
-        }
-    }
-
-    /// Powering through, on to the next (or back to the previous) message of another thread:
-    /// forward, a new one (or done); back, any.
-    fn power_skip(&mut self, forward: bool, window: &mut Window, cx: &mut Context<Self>) {
-        let thread = self.open_thread(cx);
-        let Some(power) = &mut self.power else {
-            return;
-        };
-        match power.skip(&thread, forward, cx.global::<Store>()) {
-            Step::Moved => self.show_power_email(window, cx),
-            Step::End => self.power_done(window, cx),
-            Step::Start => {}
-        }
     }
 
     /// The message after (or before) the one opened from the list, past those in the thread
@@ -907,7 +771,6 @@ impl Root {
 
     fn find(&mut self, _: &Find, window: &mut Window, cx: &mut Context<Self>) {
         self.open_menu = None;
-        self.power = None;
         self.page = Page::List;
         self.searching = true;
         let query = self.search.read(cx).text().to_string();
@@ -924,7 +787,6 @@ impl Root {
     /// goes to it, for the next search.
     fn clear_search(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.page = Page::List;
-        self.power = None;
         window.focus(&self.search.focus_handle(cx), cx);
         self.search
             .update(cx, |search, cx| search.clear(window, cx));
@@ -947,8 +809,8 @@ impl Root {
         cx.notify();
     }
 
-    /// Escape: closes a menu; else stops powering through, leaves a message or the settings
-    /// for the list, or closes the search.
+    /// Escape: closes a menu; else leaves a message or the settings for the list, or closes the
+    /// search.
     fn dismiss(
         &mut self,
         _: &text_field::DismissMenu,
@@ -970,12 +832,7 @@ impl Root {
             Page::Compose { view, .. } => {
                 view.clone().update(cx, |view, cx| view.close(window, cx));
             }
-            Page::Email(_) | Page::Settings(_) => {
-                if self.power.is_some() {
-                    debug_log(format_args!("power through: stopped"));
-                }
-                self.show_list(window, cx);
-            }
+            Page::Email(_) | Page::Settings(_) => self.show_list(window, cx),
             Page::List if self.searching => self.close_search(window, cx),
             Page::List => window.focus(&self.list.focus_handle(cx), cx),
         }
@@ -1457,45 +1314,6 @@ impl Root {
             }))
             .into_any_element()
     }
-
-    /// Powering through a message: a strip of yellow glass along the bottom of the window, how
-    /// far through it is on it. The keys are beside the sheet, on its buttons.
-    fn render_power_strip(&self, theme: &Theme) -> Option<AnyElement> {
-        if !matches!(self.page, Page::Email(_)) {
-            return None;
-        }
-        let progress = self.power.as_ref()?.progress();
-        Some(
-            div()
-                .id("power-strip")
-                .absolute()
-                .left_0()
-                .right_0()
-                .bottom_0()
-                .h(px(POWER_STRIP_HEIGHT))
-                // What's under it scrolls on under the glass; clicks stop at it.
-                .block_mouse_except_scroll()
-                .bg(theme::power_strip(theme))
-                .border_t_1()
-                .border_color(theme.power_strip_edge)
-                .shadow(theme::power_strip_shadow(theme))
-                .flex()
-                .items_center()
-                .justify_center()
-                .gap(px(10.))
-                .text_size(ui_px(15.))
-                .text_color(theme.power_strip_text)
-                .child(icon("icons/zap.svg", 17., theme.power_strip_icon))
-                .child(
-                    div()
-                        .font_weight(gpui::FontWeight::SEMIBOLD)
-                        .child("Powering through"),
-                )
-                .child(div().opacity(0.6).child("·"))
-                .child(format!("{} of {}", progress.position, progress.total))
-                .into_any_element(),
-        )
-    }
 }
 
 impl Render for Root {
@@ -1595,7 +1413,6 @@ impl Render for Root {
                     .on_action(cx.listener(Self::reply))
                     .on_action(cx.listener(Self::reply_all))
                     .on_action(cx.listener(Self::forward))
-                    .on_action(cx.listener(Self::power_through))
                     .on_action(cx.listener(Self::next_thread))
                     .on_action(cx.listener(Self::previous_thread))
             })
@@ -1621,7 +1438,6 @@ impl Render for Root {
                     .overflow_hidden()
                     .bg(theme.background)
                     .child(content)
-                    .children(self.render_power_strip(&theme))
                     .children(self.asking.as_ref().map(Asking::render)),
             )
             .children(

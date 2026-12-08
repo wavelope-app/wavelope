@@ -38,7 +38,6 @@ actions!(
         Reply,
         ReplyAll,
         Forward,
-        PowerThrough,
         NextEmail,
         PreviousEmail,
         NextThread,
@@ -141,10 +140,8 @@ pub fn bind_keys(cx: &mut App) {
         KeyBinding::new("cmd-shift-r", ReplyAll, any),
         KeyBinding::new("shift-r", ReplyAll, plain),
         KeyBinding::new("f", Forward, plain),
-        KeyBinding::new("cmd-p", PowerThrough, any),
-        KeyBinding::new("p", PowerThrough, plain),
         // Reading: j and k go from message to message of the thread, g and G to its first and
-        // last; h and l to the previous and next thread (in the list, or powering through).
+        // last; h and l to the previous and next thread (in the list).
         KeyBinding::new("j", NextEmail, reading),
         KeyBinding::new("k", PreviousEmail, reading),
         KeyBinding::new("g", FirstEmail, reading),

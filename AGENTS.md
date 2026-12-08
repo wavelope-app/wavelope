@@ -33,7 +33,7 @@ phases.
   This is for the person to look at, not testing: don't drive it with synthetic input (that's
   the VM's job, below).
 - `cargo test` runs the unit tests. Most logic sits in plain functions over a `Store`
-  (`mail::apply`/`revert`, `power.rs`, `store.rs`, `languages.rs`, `format.rs`) so it's tested
+  (`mail::apply`/`revert`, `store.rs`, `languages.rs`, `format.rs`) so it's tested
   without gpui.
 - Before each commit: `cargo fmt` (rustfmt, set up in `rustfmt.toml`: the 2024 edition and
   style, its defaults otherwise), so `cargo fmt --check` passes; and `cargo clippy
@@ -70,10 +70,9 @@ phases.
 - The e2e script asserts on `WATERWAY_DEBUG` log lines (`crate::debug_log`). Keep their wording:
   `loaded N emails in MAILBOX`, `loaded N emails for search "Q"`, `selected email N`
   (`mail_list.rs`); `opened email N`, `showed list`, `showed tab MAILBOX`, `showed search`, `showed
-  compose`, `cleared the search`, `showed settings`, `power through: email N (I of T)`, `power
-  through: stopped`, `power through: done`, `flew email N to MAILBOX`, `flew email N back from
-  MAILBOX`, `opened the more menu`, `closed the menu`, `appearance: MODE` (`root.rs`); `more menu:
-  ROW` (`root/more_menu.rs`);
+  compose`, `cleared the search`, `showed settings`, `flew email N to MAILBOX`, `flew email N back
+  from MAILBOX`, `opened the more menu`, `closed the menu`, `appearance: MODE` (`root.rs`); `more
+  menu: ROW` (`root/more_menu.rs`);
   `archived email N`, `marked email N read`, `moved email N to spam`, `moved email N to trash`,
   `restored email N to MAILBOX`, `approved sender A`, `moved sender A to news`, `blocked sender A`,
   `unblocked sender A`, `undid LABEL of email N`, `copied sender address A` (`mail.rs`); `opened
@@ -95,8 +94,8 @@ phases.
   (`attachments.rs`); `attachment N at X,Y`, `text of email N at X,Y`, `date of email N at X,Y`,
   `link of email N at X,Y`, `quote of email N at X,Y`, `email N in its thread at X,Y`, `email N in
   the list at X,Y` (the selected one), `reply in its thread at X,Y`, `countdown of email N at X,Y`,
-  `band of email N at X,Y`, `approve button at X,Y`, `block button at X,Y`, `power through button
-  at X,Y`, `clear search button at X,Y` (`email_view.rs`, `mail_list.rs`, `root.rs`, where the test
+  `band of email N at X,Y`, `approve button at X,Y`, `block button at X,Y`, `clear search button
+  at X,Y` (`email_view.rs`, `mail_list.rs`, `root.rs`, where the test
   clicks, through `layout::log_position`); `added sample mail` (`main.rs`).
 - The e2e script relies on the sample mail (`sample.rs`): subjects, senders, which are new and
   unread, who's blocked, how many each mailbox holds (the archive has more than two pages of
@@ -127,10 +126,9 @@ phases.
   which fails closed. Attachments download only when opened.
 - A message is marked read only by being the current one in an `EmailView` for `MARK_READ_AFTER` (3
   s) from when the bottom of its sheet is on the page, its countdown in the corner all of it
-  (`EmailView::end_shown`, from the countdown's canvas as it's drawn), in any window, powering
-  through too; opening it doesn't. `marking email N as read` is logged when that starts. That isn't
-  an action to undo (`Mail::mark_seen`). Powering through, `m` is `MailAction::MarkRead`, which
-  never turns a message unread.
+  (`EmailView::end_shown`, from the countdown's canvas as it's drawn), in any window; opening it
+  doesn't. `marking email N as read` is logged when that starts. That isn't an action to undo
+  (`Mail::mark_seen`).
 - A thread shows every message in full, each a direct child of the scrolling column (so
   `ScrollHandle::scroll_to_top_of_item` finds it). The keys act on the current one
   (`EmailView::id`); a button in the band over a new or blocked sender's makes theirs the current
@@ -150,8 +148,6 @@ phases.
   sheet's background and shadow go through `fold::sheet`, which draws them itself while the corner
   isn't flat: the corner cut away (the page shows there, nothing painted in its color) and the
   shadow following the cut (`fold/paper.rs`).
-- Powering through's queue is `power::PowerQueue`, plain data over the `Store` (unit tested);
-  `Root` shows its messages and keeps the log lines.
 - An action that moves a message out of sight says where it went (`mail::Done::to`), and the
   main window flies an envelope there (`flight.rs`); undoing it flies the envelope back out
   of that tab, to the message's row or sheet (hidden until it lands: `flight::Landing`).
@@ -170,8 +166,7 @@ phases.
   mail keys don't reach the message answered while writing (`Mail && !Compose`).
 - The inbox lists everything in it, read or not: under "New", the unread mail; under "Seen", the
   read mail; each newest first (`mail_list::inbox`). A new sender's mail is no different there but
-  for its badge. Only archiving or moving a message takes it out. Powering through goes through
-  what "New" lists (`Store::new_in_inbox`), oldest first. The end goes back to the inbox list.
+  for its badge. Only archiving or moving a message takes it out.
 - Threads: `emails.thread_id` (the server's thread id in Phase 5; `local:<id>` for one found
   here). A reply joins the thread of what it answers when its draft is first saved
   (`Store::join_thread`); a message on its own has none. A thread shows everything in it but
@@ -180,8 +175,7 @@ phases.
 - Lists and a message share a column (`layout::Layout`). Beside a message's sheet, in the
   margins, is who wrote it (`margin::beside`): theirs on the left, mine on the right (a message
   being written too); no address there and no buttons beside a message. A new or blocked sender's
-  address, with Approve and Block, is in a band under the subject (`EmailView::render_band`). The
-  inbox's Power through is on the right of its "New" heading (`ui::inline_side_button`).
+  address, with Approve and Block, is in a band under the subject (`EmailView::render_band`).
 - Schema: `SCHEMA` is version 1 and runs only on a new database. A later change is a step at
   the end of `MIGRATIONS`, with a test that upgrades a database from the version before; never
   edit `SCHEMA` (its comments included) or a step that has shipped. A database newer than the

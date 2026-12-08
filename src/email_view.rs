@@ -66,9 +66,7 @@ use crate::layout::{Layout, log_position};
 use crate::mail;
 use crate::margin::{self, Side, Who};
 use crate::original;
-use crate::power::PowerProgress;
 use crate::rich::{self, Rich};
-use crate::root;
 use crate::store::{Attachment, Email, EmailSummary, Mailbox, Sender, Store};
 use crate::text_field::{TextField, TextFieldEvent};
 use crate::theme::{self, Theme, UI_SCALE, theme, ui_px};
@@ -244,8 +242,6 @@ pub struct EmailView {
     /// The message the keys act on, by its place in `messages`: the one opened,
     /// until j, k, g, G or a click picks another.
     current: usize,
-    /// Powering through (the strip at the bottom of the window says how far): M marks read.
-    power: Option<PowerProgress>,
     scroll: ScrollHandle,
     /// In the main window: the message an undone action is flying back to. While it's one of
     /// these, its sheet stays hidden until the envelope lands.
@@ -424,7 +420,6 @@ impl EmailView {
                 messages,
                 subject,
                 current,
-                power: None,
                 scroll: ScrollHandle::new(),
                 landing: None,
                 reading: None,
@@ -486,11 +481,6 @@ impl EmailView {
         let sheet = self.messages[self.current].sheet_bounds.get()?;
         let visible = sheet.intersect(&self.scroll.bounds());
         (visible.size.height > px(0.)).then_some(visible)
-    }
-
-    pub fn set_power(&mut self, power: Option<PowerProgress>, cx: &mut Context<Self>) {
-        self.power = power;
-        cx.notify();
     }
 
     pub fn set_landing(&mut self, landing: Landing) {
@@ -690,18 +680,7 @@ impl EmailView {
             Destination::Current => {
                 let item = self.scroll.bounds_for_item(self.current)?;
                 let page = self.scroll.bounds();
-                // Powering through, the strip along the bottom of the window covers some of it.
-                let covered = if self.power.is_some() {
-                    px(root::POWER_STRIP_HEIGHT)
-                } else {
-                    px(0.)
-                };
-                offset_to_show(
-                    page.top(),
-                    page.size.height - covered,
-                    item.top(),
-                    item.size.height,
-                )
+                offset_to_show(page.top(), page.size.height, item.top(), item.size.height)
             }
         };
         Some(target.clamp(-end, px(0.)))
@@ -965,13 +944,7 @@ impl EmailView {
     /// few in a row add up. The current message stays the current one, and the mouse picks none
     /// as they go by under it.
     fn scroll_half_pages(&mut self, halves: f32, window: &Window, cx: &mut Context<Self>) {
-        // Powering through, the strip along the bottom of the window covers some of the page.
-        let covered = if self.power.is_some() {
-            px(root::POWER_STRIP_HEIGHT)
-        } else {
-            px(0.)
-        };
-        let half = (self.scroll.bounds().size.height - covered) / 2.;
+        let half = self.scroll.bounds().size.height / 2.;
         let from = match self.glide {
             Some((_, Destination::Offset(target))) => target,
             _ => self.scroll.offset().y,
@@ -1260,9 +1233,8 @@ impl EmailView {
     /// The current message being marked read, in its sheet's bottom left corner, under its text
     /// (where the eye is when it gets to the end): a ring filling up, "Marking as read". It's
     /// counted down from when this corner is on the page, all of it (`watch`: the column is where
-    /// it'll stay, not on its way somewhere or laid out hidden), and not under the power-through
-    /// strip; until then it's there, unseen, to be measured. Read, it's gone (the folded corner
-    /// unfolds).
+    /// it'll stay, not on its way somewhere or laid out hidden); until then it's there, unseen, to
+    /// be measured. Read, it's gone (the folded corner unfolds).
     fn render_countdown(
         &self,
         index: usize,
@@ -1281,11 +1253,6 @@ impl EmailView {
         };
         let counting = reading.countdown.is_some();
         let waiting = watch && !counting;
-        let covered = if self.power.is_some() {
-            px(root::POWER_STRIP_HEIGHT)
-        } else {
-            px(0.)
-        };
         let this = cx.entity().downgrade();
         Some(
             div()
@@ -1312,7 +1279,7 @@ impl EmailView {
                             let page = window.content_mask().bounds;
                             if waiting
                                 && bounds.top() >= page.top()
-                                && bounds.bottom() <= page.bottom() - covered
+                                && bounds.bottom() <= page.bottom()
                             {
                                 cx.defer(move |cx| {
                                     this.update(cx, |this, cx| this.end_shown(id, cx)).ok();

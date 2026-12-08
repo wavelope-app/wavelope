@@ -309,24 +309,6 @@ pub fn side_button(
     }
 }
 
-/// A side button in a line of its own (beside a heading): its key, then its label, as wide as
-/// they are.
-pub fn inline_side_button(
-    id: &'static str,
-    label: &'static str,
-    key: &'static str,
-    theme: &Theme,
-) -> Stateful<Div> {
-    keyed_button(id, key, theme)
-        .flex_none()
-        .gap(px(10.))
-        .pl(px(5.))
-        .pr(px(12.))
-        .text_size(ui_px(15.))
-        .font_weight(gpui::FontWeight::NORMAL)
-        .child(label)
-}
-
 /// What a side button is: led by its key, lit under the mouse.
 fn keyed_button(id: &'static str, key: &'static str, theme: &Theme) -> Stateful<Div> {
     let hover = theme.hover;

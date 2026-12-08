@@ -49,7 +49,6 @@ const SECTIONS: &[Section] = &[
             (&["g", "G"], "First, last message"),
             (&["⌃D", "⌃U"], "Half a page down, up, gliding"),
             (&["Return"], "Open the selected message"),
-            (&["P", "⌘P"], "Power through the new mail, oldest first"),
             (&["1–5", "⌘1–5"], "Inbox, Sent, News, Archive, Spam"),
             (&["6–8", "⌘6–8"], "Drafts, Trash, Blocked (in the ⋮ menu)"),
             (&["Tab", "⇧Tab"], "Next, previous tab (the ⋮ menu's too)"),
@@ -65,15 +64,12 @@ const SECTIONS: &[Section] = &[
         shortcuts: &[
             (&["j", "k"], "Next, previous message of the thread"),
             (&["g", "G"], "First, last message of the thread"),
-            (
-                &["h", "l"],
-                "Previous, next thread (powering through: back, skip)",
-            ),
+            (&["h", "l"], "Previous, next thread (the list's)"),
             (&["Space", "⇧Space"], "Scroll down, up"),
             (&["⌃D", "⌃U"], "Half a page down, up, gliding"),
             (&["q", "⌃Q"], "Show or hide the quote at the end of a reply"),
             (&["⇧O"], "The original, as it came, in a window of its own"),
-            (&["Esc", "⌘["], "Back to the list; stop powering through"),
+            (&["Esc", "⌘["], "Back to the list"),
         ],
     },
     Section {

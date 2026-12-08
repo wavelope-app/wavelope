@@ -381,7 +381,7 @@ shot 04b-spam-by-tab
 key $KEY_1
 check "1 back to the inbox" wait_for 3 log_since "showed tab inbox"
 
-step "Power through, from the button beside the New heading: the new mail, oldest first"
+step "Read through the new mail from the oldest: the last under New, in its thread"
 contract=$(id_of "Contract for the redesign")
 partnership=$(id_of "Partnership opportunity")
 invoice=$(id_of "Faktúra 2026/11")
@@ -390,18 +390,19 @@ q4=$(id_of "Q4 numbers")
 build=$(id_of "[waterway] Build failed on main")
 proposal=$(id_of "Proposal: website redesign")
 proposal_reply=$(id_of "Re: Proposal: website redesign")
-check "the button is on the page" wait_for 3 log_has "power through button at "
-position=$(grep -o "power through button at [0-9]*,[0-9]*" "$log" | tail -1 | grep -o '[0-9]*,[0-9]*$')
-check "on the right of the New heading, at the top of the list, on its left" \
-  bash -c "((${position#*,} < 200 && ${position%,*} < $((WW / 2))))"
+key $KEY_L
+sleep 0.3
+key $KEY_K
+sleep 0.3
+check "l to Seen and k back: the last under New, the oldest new message" \
+  equals "$(selected_subject)" "Contract for the redesign"
 log_mark
-click "${position%,*}" "${position#*,}"
-check "a click starts with the oldest" \
-  wait_for 3 log_since "power through: email $contract (1 of 6)"
+key $KEY_RETURN
+check "Return opens it" wait_for 3 log_since "opened email $contract"
 check "in its thread: the proposal, the reply to it, then the contract" \
   wait_for 3 log_since "showed thread of email $contract: 3 messages"
 sleep 0.5
-shot 05-power-through-thread
+shot 05-thread
 check "the quote at the end of Maria's reply is hidden: a box under it shows it" \
   wait_for 3 log_has "quote of email $contract at "
 log_mark
@@ -456,14 +457,17 @@ check "left within 3 seconds, the contract is still unread" equals "$(seen_of "$
 key $KEY_M
 check "m marks it read" wait_for 3 log_since "marked email $contract read"
 check "it stays in the inbox, read" equals "$(mailbox_of "$contract") $(seen_of "$contract")" "inbox 1"
-check "and goes on to the next one, a new sender's: by its date, as anyone's" \
-  wait_for 3 log_since "power through: email $partnership (2 of 6)"
+check "and open" bash -c "! (tail -n +$log_start '$log' | grep -q 'showed list')"
+log_mark
+key $KEY_H
+check "h goes on to the next thread up the list, a new sender's: by its date, as anyone's" \
+  wait_for 3 log_since "opened email $partnership"
 check "a band over it says it's from a new sender" wait_for 3 log_has "band of email $partnership at "
 sleep 0.4
-shot 08-power-through-new-sender
+shot 08-new-sender-next
 log_mark
-key $KEY_L
-check "l skips it, to the next" wait_for 3 log_since "power through: email $invoice (3 of 6)"
+key $KEY_H
+check "h again, the next one up" wait_for 3 log_since "opened email $invoice"
 check "left within 3 seconds, the new sender's is still unread" equals "$(seen_of "$partnership")" 0
 check "its HTML has a table, four rows in columns (see 06-attachment)" \
   equals "$(sql "select (length(rich) - length(replace(rich, '\"Row\"', ''))) / 5 from emails where id = $invoice")" 4
@@ -487,7 +491,7 @@ sleep 1
 killall Preview 2>/dev/null
 sleep 0.3
 
-step "Archiving while powering through goes on to the next; ⌘Z brings it back; l goes on"
+step "Archiving goes back to the list; ⌘Z brings it back, its envelope flying back to its row"
 log_mark
 key $KEY_A
 sleep 0.4
@@ -495,21 +499,28 @@ shot 06b-archive-flying
 check "a archives the invoice" wait_for 3 log_since "archived email $invoice"
 check "it flies to the Archive tab" wait_for 3 log_since "flew email $invoice to archive"
 check "archived and read" equals "$(mailbox_of "$invoice") $(seen_of "$invoice")" "archive 1"
-check "on to the next" wait_for 3 log_since "power through: email $dinner (4 of 6)"
+check "back to the list" wait_for 3 log_since "showed list"
 log_mark
 key $KEY_Z cmd
 check "⌘Z brings it back" wait_for 3 log_since "undid Archived of email $invoice"
 check "in the inbox again, as read as it was" equals "$(mailbox_of "$invoice") $(seen_of "$invoice")" "inbox 1"
-check "and shows it again" wait_for 3 log_since "power through: email $invoice (3 of 6)"
+check "selected in the list again" wait_for 3 selected_is "$invoice"
 check "its envelope flying back out of the Archive tab" \
   wait_for 3 log_since "flew email $invoice back from archive"
+key $KEY_G
+sleep 0.3
+key $KEY_J
+sleep 0.3
+key $KEY_J
+sleep 0.3
+check "g, j, j: Jana's, the third under New" equals "$(selected_subject)" "Večera v sobotu?"
 log_mark
-key $KEY_L
-check "l goes on to the next thread" wait_for 3 log_since "power through: email $dinner (4 of 6)"
+key $KEY_RETURN
+check "Return opens it" wait_for 3 log_since "opened email $dinner"
 check "Jana's is on the page to its end: it starts marking it read" \
   wait_for 3 log_since "marking email $dinner as read"
 
-step "Reply in Slovak while powering through, at the bottom of the thread: the language comes from the .sk address, and so does the signature"
+step "Reply in Slovak at the bottom of the thread: the language comes from the .sk address, and so does the signature"
 log_mark
 key $KEY_R
 check "r starts a reply" wait_for 3 log_since "opened compose (Reply"
@@ -585,39 +596,41 @@ key $KEY_A
 check "a on my reply archives Jana's message" wait_for 3 log_since "archived email $dinner"
 check "it flies to the Archive tab" wait_for 3 log_since "flew email $dinner to archive"
 check "mine stays in Sent" equals "$(mailbox_of "$reply")" sent
-check "on to the next thread" wait_for 3 log_since "power through: email $q4 (5 of 6)"
+check "back to the list" wait_for 3 log_since "showed list"
 log_mark
 key $KEY_Z cmd
 check "⌘Z brings it back" wait_for 3 log_since "undid Archived of email $dinner"
 check "in the inbox again, read as it was" \
   equals "$(mailbox_of "$dinner") $(seen_of "$dinner")" "inbox 1"
-check "and shows its thread again" wait_for 3 log_since "power through: email $dinner (4 of 6)"
+check "selected in the list again" wait_for 3 selected_is "$dinner"
 sleep 0.4
 
-step "To the end of what's new: h and l back and on; the last one dealt with, back to the inbox"
+step "From the newest, l goes on down the list and h back; m marks it read"
+key $KEY_G
+sleep 0.3
+log_mark
+key $KEY_RETURN
+check "g and Return open the newest, the build" wait_for 3 log_since "opened email $build"
+log_mark
 key $KEY_L
-check "l goes on to the next thread" wait_for 3 log_since "power through: email $q4 (5 of 6)"
-key $KEY_L
-check "the last one, the newest" wait_for 3 log_since "power through: email $build (6 of 6)"
-check "the Q4 numbers, left within 3 seconds, are still unread" equals "$(seen_of "$q4")" 0
+check "l goes on to the next thread down the list" wait_for 3 log_since "opened email $q4"
+check "the build, left within 3 seconds, is still unread" equals "$(seen_of "$build")" 0
 log_mark
 key $KEY_H
-check "h goes back a thread" wait_for 3 log_since "power through: email $q4 (5 of 6)"
-log_mark
-key $KEY_L
-check "and l on again" wait_for 3 log_since "power through: email $build (6 of 6)"
+check "h goes back up" wait_for 3 log_since "opened email $build"
+check "the Q4 numbers, left within 3 seconds, are still unread" equals "$(seen_of "$q4")" 0
 log_mark
 key $KEY_M
 check "m marks it read" wait_for 3 log_since "marked email $build read"
-check "and that's all" wait_for 3 log_since "power through: done"
-check "the last one dealt with, it's back to the inbox" wait_for 3 log_since "showed list"
+key $KEY_ESCAPE
+check "Escape goes back to the inbox" wait_for 3 log_since "showed list"
 sleep 0.5
 shot 08c-back-to-inbox
 check "the build, read now, is selected: the newest under Seen" \
   equals "$(selected_subject)" "[waterway] Build failed on main"
 key $KEY_J
 sleep 0.3
-check "j: under Seen, newest first, what else was read powering through" \
+check "j: under Seen, newest first, what else was read" \
   equals "$(selected_subject)" "Večera v sobotu?"
 key $KEY_K
 sleep 0.3

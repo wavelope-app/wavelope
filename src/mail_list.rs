@@ -12,8 +12,7 @@
 //! The inbox is the home page: everything in it, read or not, under two headings, each newest
 //! first. "New": what's unread. "Seen": what's read. A sender not approved yet is no different but
 //! for their name in purple, a question mark in a circle before it. Archiving takes a message
-//! out. At inbox zero, the latest news shows instead. Power through, on the right of the "New"
-//! heading, goes through what's under it.
+//! out. At inbox zero, the latest news shows instead.
 //!
 //! The other mailboxes load a page at a time as they scroll, under headings by date: Today,
 //! Yesterday, Last week, October 2025.
@@ -80,8 +79,6 @@ const HEADING_SIZE: f32 = 26. * UI_SCALE;
 const HEADING_LINE_HEIGHT: f32 = 34. * UI_SCALE;
 const HEADING_GAP: f32 = 26.;
 const HEADING_BOTTOM: f32 = 12.;
-/// Between a heading and what's beside it.
-const HEADING_BESIDE_GAP: f32 = 20.;
 /// A message's subject and the start of its text, in the interface's scale.
 const SUBJECT_SIZE: f32 = 19. * UI_SCALE;
 const SUBJECT_LINE_HEIGHT: f32 = 27. * UI_SCALE;
@@ -95,7 +92,7 @@ const SHEET_PADDING_Y: f32 = 16.;
 const SHEET_GAP: f32 = 8.;
 /// The inbox is listed whole (it's divided into sections); more than anyone keeps there.
 const INBOX_LIMIT: usize = 2000;
-/// The inbox's first section: what's new (what powering through goes through).
+/// The inbox's first section: what's new.
 const NEW: &str = "New";
 /// The other mailboxes load this many at a time, the next page as the list nears its end.
 const PAGE: usize = 100;
@@ -113,7 +110,6 @@ pub enum MailListEvent {
     Open(i64),
     /// ⌘-click: in its own window.
     OpenInWindow(i64),
-    PowerThrough,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -139,8 +135,6 @@ pub struct MailList {
     has_more: bool,
     /// The next page is on its way.
     loading_more: bool,
-    /// The inbox has new mail to power through: the button beside the list shows.
-    anything_new: bool,
     /// How wide the column was drawn last.
     column_width: f32,
     selected: Option<i64>,
@@ -167,7 +161,6 @@ impl MailList {
             rows: Vec::new(),
             has_more: false,
             loading_more: false,
-            anything_new: false,
             column_width: COLUMN_WIDTH,
             selected: None,
             list_state: ListState::new(0, ListAlignment::Top, px(1000.)),
@@ -209,12 +202,10 @@ impl MailList {
         let selected_index = self.selected_index();
         let scroll_top = self.list_state.logical_scroll_top();
         let store = cx.global::<Store>();
-        self.anything_new = false;
         let (emails, rows, has_more) = match &self.mode {
             ListMode::Mailbox(Mailbox::Inbox) => {
-                let inbox = inbox(store);
-                self.anything_new = inbox.anything_new;
-                (inbox.emails, inbox.rows, false)
+                let (emails, rows) = inbox(store);
+                (emails, rows, false)
             }
             ListMode::Mailbox(mailbox) => {
                 let limit = self.emails.len().max(PAGE);
@@ -539,13 +530,7 @@ impl MailList {
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let content = match &self.rows[index] {
-            Row::Heading(title) => {
-                // Power through goes through what's new: its button is beside the heading.
-                let inbox = self.mode == ListMode::Mailbox(Mailbox::Inbox);
-                let power_through = (inbox && title.as_ref() == NEW && self.anything_new)
-                    .then(|| self.render_power_through(cx));
-                render_heading(index, title.clone(), power_through, cx)
-            }
+            Row::Heading(title) => render_heading(index, title.clone(), cx),
             Row::Email(email) => self.render_email(*email, window, cx),
             Row::Empty { headline, detail } => render_empty(headline.clone(), detail.clone(), cx),
             Row::More => {
@@ -571,28 +556,6 @@ impl MailList {
                 this.h(px(row_height(row, index)))
             })
             .child(div().w(px(self.column_width)).child(content))
-            .into_any_element()
-    }
-
-    /// Power through, on the right of the inbox's "New" heading: what it goes through.
-    fn render_power_through(&self, cx: &mut Context<Self>) -> AnyElement {
-        let theme = theme(cx);
-        ui::inline_side_button("power-through", "Power through", "P", theme)
-            .relative()
-            .on_click(cx.listener(|_, _: &ClickEvent, _, cx| cx.emit(MailListEvent::PowerThrough)))
-            // Where it is, for the e2e test to click.
-            .child(
-                canvas(
-                    |bounds, _, _| {
-                        layout::log_position("power through button".into(), bounds.center())
-                    },
-                    |_, _, _, _| {},
-                )
-                .absolute()
-                .top_0()
-                .left_0()
-                .size_full(),
-            )
             .into_any_element()
     }
 
@@ -1039,32 +1002,19 @@ fn render_empty(headline: SharedString, detail: SharedString, cx: &App) -> AnyEl
         .into_any_element()
 }
 
-/// A section's heading: the inbox's "Unread", a date. Big enough not to need a line, a little
+/// A section's heading: the inbox's "New", a date. Big enough not to need a line, a little
 /// gray; it starts where the text on the sheets does.
-/// A section's heading, and what's `beside` it on its right (the inbox's Power through).
-fn render_heading(
-    index: usize,
-    title: SharedString,
-    beside: Option<AnyElement>,
-    cx: &App,
-) -> AnyElement {
+fn render_heading(index: usize, title: SharedString, cx: &App) -> AnyElement {
     let theme = theme(cx);
     div()
         .pt(px(if index == 0 { 0. } else { HEADING_GAP }))
         .pb(px(HEADING_BOTTOM))
         .px(px(SHEET_PADDING_X))
-        .flex()
-        .items_center()
-        .gap(px(HEADING_BESIDE_GAP))
-        .child(
-            div()
-                .text_size(px(HEADING_SIZE))
-                .line_height(px(HEADING_LINE_HEIGHT))
-                .font_weight(gpui::FontWeight::BOLD)
-                .text_color(theme.heading)
-                .child(title),
-        )
-        .children(beside)
+        .text_size(px(HEADING_SIZE))
+        .line_height(px(HEADING_LINE_HEIGHT))
+        .font_weight(gpui::FontWeight::BOLD)
+        .text_color(theme.heading)
+        .child(title)
         .into_any_element()
 }
 
@@ -1126,23 +1076,13 @@ fn load(
         })
 }
 
-/// The inbox as the home page lists it.
-struct Inbox {
-    emails: Vec<EmailSummary>,
-    rows: Vec<Row>,
-    /// "New" has something in it: there's something to power through.
-    anything_new: bool,
-}
-
 /// The inbox, the home page: under "New", what's unread; under "Seen", what's read; each newest
 /// first, a new sender's mail (not approved yet) like anyone's. Once it's empty, the latest news.
-/// "New" is what powering through goes through (`Store::new_in_inbox`).
-fn inbox(store: &Store) -> Inbox {
+fn inbox(store: &Store) -> (Vec<EmailSummary>, Vec<Row>) {
     // Everything in the inbox stays listed, read or not, until it's archived (or moved): the
     // way to inbox zero is archiving.
     let all = load(store, Mailbox::Inbox, None, INBOX_LIMIT);
     let (new, seen): (Vec<_>, Vec<_>) = all.into_iter().partition(|email| !email.seen);
-    let anything_new = !new.is_empty();
     let mut emails = Vec::new();
     let mut rows = Vec::new();
     let section = |emails: &mut Vec<EmailSummary>,
@@ -1168,11 +1108,7 @@ fn inbox(store: &Store) -> Inbox {
         let news = load(store, Mailbox::News, None, LATEST_NEWS);
         section(&mut emails, &mut rows, Some("Latest news"), news);
     }
-    Inbox {
-        emails,
-        rows,
-        anything_new,
-    }
+    (emails, rows)
 }
 
 /// The rows of a mailbox other than the inbox: its messages under headings by date, and the
@@ -1368,17 +1304,16 @@ mod tests {
     fn inbox_lists_whats_new_then_seen_each_newest_first_and_the_news_at_inbox_zero() {
         let store = Store::open_in_memory().unwrap();
         sample::seed(&store).unwrap();
-        let inbox_now = inbox(&store);
-        let emails = inbox_now.emails;
+        let (emails, rows) = inbox(&store);
         let in_inbox = store.count(Mailbox::Inbox).unwrap();
         assert_eq!(emails.len(), in_inbox);
-        // "New" lists what powering through goes through.
-        let new = store.new_in_inbox().unwrap().len();
+        // "New" lists what's unread.
+        let new = store.unseen_count(Mailbox::Inbox).unwrap();
         // "New", then "Seen", read mail listed too.
-        assert_eq!(headings(&inbox_now.rows), [NEW, "Seen"]);
-        assert_eq!(inbox_now.rows[0], Row::Heading(NEW.into()));
-        assert_eq!(inbox_now.rows[1], Row::Email(0));
-        assert_eq!(inbox_now.rows[new + 1], Row::Heading("Seen".into()));
+        assert_eq!(headings(&rows), [NEW, "Seen"]);
+        assert_eq!(rows[0], Row::Heading(NEW.into()));
+        assert_eq!(rows[1], Row::Email(0));
+        assert_eq!(rows[new + 1], Row::Heading("Seen".into()));
         assert!(new > 0 && new < emails.len());
         assert!(emails[..new].iter().all(|email| !email.seen));
         assert!(emails[new..].iter().all(|email| email.seen));
@@ -1399,10 +1334,8 @@ mod tests {
                 .iter()
                 .any(|email| email.sender_approved)
         );
-        assert!(inbox_now.anything_new);
 
-        // Reading everything moves it all under "Seen", newest first, a new sender's too, with
-        // nothing to power through.
+        // Reading everything moves it all under "Seen", newest first, a new sender's too.
         for email in &emails {
             let state = store.email_state(email.id).unwrap().unwrap();
             store
@@ -1415,12 +1348,11 @@ mod tests {
                 )
                 .unwrap();
         }
-        let read = inbox(&store);
-        assert_eq!(headings(&read.rows), ["Seen"]);
-        assert_eq!(read.emails.len(), emails.len());
-        assert!(newest_first(&read.emails));
-        assert!(read.emails.iter().any(|email| !email.sender_approved));
-        assert!(!read.anything_new);
+        let (read, read_rows) = inbox(&store);
+        assert_eq!(headings(&read_rows), ["Seen"]);
+        assert_eq!(read.len(), emails.len());
+        assert!(newest_first(&read));
+        assert!(read.iter().any(|email| !email.sender_approved));
 
         // Archiving everything is inbox zero, with the latest news under it.
         for email in &emails {
@@ -1435,25 +1367,19 @@ mod tests {
                 )
                 .unwrap();
         }
-        let zero = inbox(&store);
+        let (zero, zero_rows) = inbox(&store);
         assert!(
-            matches!(&zero.rows[0], Row::Empty { headline, .. } if headline.as_ref() == "Inbox zero")
+            matches!(&zero_rows[0], Row::Empty { headline, .. } if headline.as_ref() == "Inbox zero")
         );
-        assert_eq!(headings(&zero.rows), ["Latest news"]);
-        assert!(
-            !zero.emails.is_empty()
-                && zero
-                    .emails
-                    .iter()
-                    .all(|email| email.mailbox == Mailbox::News)
-        );
+        assert_eq!(headings(&zero_rows), ["Latest news"]);
+        assert!(!zero.is_empty() && zero.iter().all(|email| email.mailbox == Mailbox::News));
     }
 
     #[test]
     fn h_and_l_go_from_section_to_section() {
         let store = Store::open_in_memory().unwrap();
         sample::seed(&store).unwrap();
-        let Inbox { emails, rows, .. } = inbox(&store);
+        let (emails, rows) = inbox(&store);
         let starts = section_starts(&rows);
         let new = emails
             .iter()

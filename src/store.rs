@@ -668,6 +668,7 @@ impl Store {
     }
 
     /// A message as a list shows it (whether its sender's approved, too).
+    #[cfg(test)]
     pub fn summary(&self, id: i64) -> Result<Option<EmailSummary>> {
         Ok(self
             .connection
@@ -708,17 +709,6 @@ impl Store {
             ],
             summary_row,
         )?;
-        Ok(rows.collect::<rusqlite::Result<_>>()?)
-    }
-
-    /// What's new in the inbox: what powering through goes through, and the inbox's "New". Its
-    /// unread mail, a new sender's (not approved yet) like anyone's, oldest first.
-    pub fn new_in_inbox(&self) -> Result<Vec<i64>> {
-        let mut statement = self.connection.prepare_cached(
-            "SELECT id FROM emails WHERE mailbox = 'inbox' AND NOT seen
-             ORDER BY received_at ASC, id ASC",
-        )?;
-        let rows = statement.query_map([], |row| row.get(0))?;
         Ok(rows.collect::<rusqlite::Result<_>>()?)
     }
 
@@ -1511,27 +1501,13 @@ mod tests {
         assert!(inbox[1].sender_approved);
         assert!(!inbox[0].sender_approved);
         assert_eq!(store.unseen_count(Mailbox::Inbox).unwrap(), 2);
-        // a@x.com is approved, b@y.sk isn't: powering through goes through them alike, oldest
-        // first, b@y.sk's between a@x.com's.
-        let third = store
-            .insert_incoming(&incoming("a@x.com", "Third", "three", 10))
-            .unwrap();
-        assert_eq!(store.new_in_inbox().unwrap(), [first, inbox[0].id, third]);
-        // Read, none of them is new, a new sender's no more than an approved sender's.
-        for id in [first, third] {
-            let seen = EmailState {
-                mailbox: Mailbox::Inbox,
-                seen: true,
-            };
-            store.set_email_state(id, seen).unwrap();
-        }
-        assert_eq!(store.new_in_inbox().unwrap(), [inbox[0].id]);
+        // Read, it isn't counted, a new sender's no more than an approved sender's.
         let seen = EmailState {
             mailbox: Mailbox::Inbox,
             seen: true,
         };
         store.set_email_state(inbox[0].id, seen).unwrap();
-        assert!(store.new_in_inbox().unwrap().is_empty());
+        assert_eq!(store.unseen_count(Mailbox::Inbox).unwrap(), 1);
 
         let email = store.email(first).unwrap().unwrap();
         assert_eq!(email.attachments[0].name, "plan.pdf");
