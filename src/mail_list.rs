@@ -89,11 +89,11 @@ const HEADING_BOTTOM: f32 = 10.;
 const HEADING_LINE_GAP: f32 = 14.;
 /// The list's name over it: big, in the middle of the column, with room under it for its line
 /// (`underline.rs`); a date under it has a little more.
-const DRAWER_NAME_SIZE: f32 = 32. * UI_SCALE;
-const DRAWER_NAME_LINE_HEIGHT: f32 = 40. * UI_SCALE;
-const DRAWER_NAME_TOP: f32 = 4.;
-const DRAWER_NAME_BOTTOM: f32 = 30.;
-const HEADING_UNDER_DRAWER_NAME: f32 = 4.;
+const TITLE_SIZE: f32 = 32. * UI_SCALE;
+const TITLE_LINE_HEIGHT: f32 = 40. * UI_SCALE;
+const TITLE_TOP: f32 = 4.;
+const TITLE_BOTTOM: f32 = 30.;
+const HEADING_UNDER_TITLE: f32 = 4.;
 /// What the Trash says under its name: a line in small type, closer to the name than the rows
 /// are, and room under it.
 const TRASH_NOTE_SIZE: f32 = 14. * UI_SCALE;
@@ -654,8 +654,8 @@ impl MailList {
             div()
                 .absolute()
                 .right_0()
-                .top(px(DRAWER_NAME_TOP))
-                .h(px(DRAWER_NAME_LINE_HEIGHT))
+                .top(px(TITLE_TOP))
+                .h(px(TITLE_LINE_HEIGHT))
                 .flex()
                 .items_center()
                 .child(
@@ -678,19 +678,19 @@ impl MailList {
                 )
         });
         let name = div()
-            .pt(px(DRAWER_NAME_TOP))
+            .pt(px(TITLE_TOP))
             .pb(px(if trash {
                 TRASH_NOTE_ABOVE
             } else {
-                DRAWER_NAME_BOTTOM
+                TITLE_BOTTOM
             }))
             .flex()
             .justify_center()
             .child(
                 div()
                     .relative()
-                    .text_size(px(DRAWER_NAME_SIZE))
-                    .line_height(px(DRAWER_NAME_LINE_HEIGHT))
+                    .text_size(px(TITLE_SIZE))
+                    .line_height(px(TITLE_LINE_HEIGHT))
                     .font_weight(gpui::FontWeight::BOLD)
                     .text_color(theme.heading)
                     .child(mailbox.drawer_name())
@@ -1050,13 +1050,13 @@ fn row_height(rows: &[Row], index: usize) -> f32 {
         Row::Email(_) => SHEET_HEIGHT + SHEET_GAP,
         Row::Heading(_) => heading_above(rows, index) + HEADING_LINE_HEIGHT + HEADING_BOTTOM,
         Row::Title(Mailbox::Trash) => {
-            DRAWER_NAME_TOP
-                + DRAWER_NAME_LINE_HEIGHT
+            TITLE_TOP
+                + TITLE_LINE_HEIGHT
                 + TRASH_NOTE_ABOVE
                 + TRASH_NOTE_LINE_HEIGHT
                 + TRASH_NOTE_BOTTOM
         }
-        Row::Title(_) => DRAWER_NAME_TOP + DRAWER_NAME_LINE_HEIGHT + DRAWER_NAME_BOTTOM,
+        Row::Title(_) => TITLE_TOP + TITLE_LINE_HEIGHT + TITLE_BOTTOM,
         Row::Empty { drawing: None, .. } => EMPTY_HEIGHT,
         Row::Empty { .. } => EMPTY_DRAWN_HEIGHT,
         Row::More => MORE_HEIGHT,
@@ -1068,7 +1068,7 @@ fn row_height(rows: &[Row], index: usize) -> f32 {
 fn heading_above(rows: &[Row], index: usize) -> f32 {
     match index.checked_sub(1).map(|before| &rows[before]) {
         None => 0.,
-        Some(Row::Title(_)) => HEADING_UNDER_DRAWER_NAME,
+        Some(Row::Title(_)) => HEADING_UNDER_TITLE,
         Some(_) => HEADING_GAP,
     }
 }
@@ -1686,9 +1686,9 @@ mod tests {
         assert_eq!(tops.len(), rows.len() + 1);
         // The drawer's name and the room under it for its line; a date under it with a little
         // room above it; a message's row is its sheet and the gap.
-        let name = DRAWER_NAME_TOP + DRAWER_NAME_LINE_HEIGHT + DRAWER_NAME_BOTTOM;
+        let name = TITLE_TOP + TITLE_LINE_HEIGHT + TITLE_BOTTOM;
         assert!((tops[1] - name).abs() < 0.01);
-        let date = HEADING_UNDER_DRAWER_NAME + HEADING_LINE_HEIGHT + HEADING_BOTTOM;
+        let date = HEADING_UNDER_TITLE + HEADING_LINE_HEIGHT + HEADING_BOTTOM;
         assert!((tops[2] - tops[1] - date).abs() < 0.01);
         assert!((tops[3] - tops[2] - (SHEET_HEIGHT + SHEET_GAP)).abs() < 0.01);
         // A date after a message has the whole gap above it.
