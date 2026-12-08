@@ -17,6 +17,11 @@ const SECTIONS: &[Section] = &[
                 &["A", "⌘A"],
                 "Archive the whole thread (and mark read); in Archive, back to Inbox",
             ),
+            (
+                &["E"],
+                "Get back to: the whole thread there, out of the inbox",
+            ),
+            (&["I"], "Sort through: the whole thread back in the inbox"),
             (&["M"], "Mark read, or unread"),
             (&["S", "⌘S"], "Spam; in Spam, not spam"),
             (&["Y", "⌘Y"], "Approve the sender"),

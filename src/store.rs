@@ -170,6 +170,8 @@ const MIGRATIONS: &[&str] = &[
      ALTER TABLE emails ADD COLUMN rich TEXT;
      ALTER TABLE emails ADD COLUMN preview TEXT;
      ALTER TABLE attachments ADD COLUMN content_id TEXT;",
+    // 6: Get back to: mail to deal with later, out of the inbox (`E`; `I` puts it back).
+    "INSERT INTO mailboxes (role, name) VALUES ('later', 'Get back to');",
 ];
 
 /// How much of the body a list row loads for its preview.
@@ -213,11 +215,26 @@ pub enum Mailbox {
     Trash,
     /// Blocked senders' mail.
     Blocked,
+    /// Get back to: mail to deal with later, out of the inbox.
+    Later,
 }
 
 impl Mailbox {
-    /// In the order of the tabs and then the ⋮ menu, which is the order of ⌘1…⌘8.
-    pub const ALL: [Mailbox; 8] = [
+    /// Every mailbox: first those with a digit, in the order of ⌘1…⌘8 (the tabs, then the ⋮
+    /// menu's), then Get back to.
+    pub const ALL: [Mailbox; 9] = [
+        Mailbox::Inbox,
+        Mailbox::Sent,
+        Mailbox::News,
+        Mailbox::Archive,
+        Mailbox::Junk,
+        Mailbox::Drafts,
+        Mailbox::Trash,
+        Mailbox::Blocked,
+        Mailbox::Later,
+    ];
+    /// The mailboxes ⌘1…⌘8 show.
+    pub const NUMBERED: [Mailbox; 8] = [
         Mailbox::Inbox,
         Mailbox::Sent,
         Mailbox::News,
@@ -246,6 +263,7 @@ impl Mailbox {
             Mailbox::Junk => "junk",
             Mailbox::Trash => "trash",
             Mailbox::Blocked => "blocked",
+            Mailbox::Later => "later",
         }
     }
 
@@ -259,6 +277,7 @@ impl Mailbox {
             Mailbox::Junk => "Spam",
             Mailbox::Trash => "Trash",
             Mailbox::Blocked => "Blocked",
+            Mailbox::Later => "Get back to",
         }
     }
 
@@ -2005,6 +2024,41 @@ mod tests {
         store.set_content_id(attachment, "logo@x").unwrap();
         let attachments = store.attachments(id).unwrap();
         assert_eq!(attachments[0].content_id.as_deref(), Some("logo@x"));
+    }
+
+    #[test]
+    fn a_version_5_database_gets_get_back_to() {
+        let connection = Connection::open_in_memory().unwrap();
+        connection
+            .execute_batch(&format!(
+                "{SCHEMA} {} {} {} {} PRAGMA user_version = 5;",
+                MIGRATIONS[0], MIGRATIONS[1], MIGRATIONS[2], MIGRATIONS[3]
+            ))
+            .unwrap();
+        connection
+            .execute_batch(
+                "INSERT INTO emails (id, mailbox, subject, received_at)
+                 VALUES (1, 'inbox', 'Old', '2026-01-01T09:00:00.000Z');",
+            )
+            .unwrap();
+        let store = Store::with_connection(connection, None).unwrap();
+        let name: String = store
+            .connection
+            .query_row(
+                "SELECT name FROM mailboxes WHERE role = 'later'",
+                [],
+                |row| row.get(0),
+            )
+            .unwrap();
+        assert_eq!(name, "Get back to");
+        let later = EmailState {
+            mailbox: Mailbox::Later,
+            seen: false,
+        };
+        store.set_email_state(1, later).unwrap();
+        assert_eq!(store.count(Mailbox::Later).unwrap(), 1);
+        assert_eq!(store.emails(Mailbox::Later, 10).unwrap()[0].subject, "Old");
+        assert_eq!(store.pending_changes(1).unwrap(), ["mailbox=later"]);
     }
 
     #[test]

@@ -757,7 +757,7 @@ impl Root {
 
     /// Tab, ⇧Tab: the next tab (or the one before), on to Drafts and Trash, and around.
     fn step_tab(&mut self, forward: bool, window: &mut Window, cx: &mut Context<Self>) {
-        let tabs = Mailbox::ALL;
+        let tabs = Mailbox::NUMBERED;
         let index = tabs.iter().position(|tab| *tab == self.tab).unwrap_or(0);
         let next = if forward {
             (index + 1) % tabs.len()
@@ -880,7 +880,7 @@ impl Root {
             cx.stop_propagation();
             return self.toggle_more_menu(&ToggleMoreMenu, window, cx);
         }
-        let Some(mailbox) = Mailbox::ALL.get(digit as usize - 1).copied() else {
+        let Some(mailbox) = Mailbox::NUMBERED.get(digit as usize - 1).copied() else {
             return;
         };
         cx.stop_propagation();

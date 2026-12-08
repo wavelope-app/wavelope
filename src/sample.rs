@@ -318,6 +318,20 @@ const SAMPLES: &[Sample] = &[
         remote_images: 1,
         attachments: &[],
     },
+    // MARK: Get back to
+    Sample {
+        mailbox: Mailbox::Later,
+        seen: true,
+        from: ("Tomáš Kováč", "tomas@kovac-uctovnictvo.sk"),
+        to: ME,
+        subject: "Daňové priznanie: doklady",
+        body: "Dobrý deň,\n\ndo konca januára potrebujem potvrdenie o príjmoch a výpisy z \
+               účtu za celý rok, aby sme stihli podať daňové priznanie včas.\n\nS \
+               pozdravom\nTomáš Kováč",
+        hours_ago: 24. * 3.,
+        remote_images: 0,
+        attachments: &[],
+    },
     // MARK: News
     Sample {
         mailbox: Mailbox::News,

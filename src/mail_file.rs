@@ -18,9 +18,9 @@
 //! }
 //! ```
 //!
-//! - `mailbox` is a mailbox's code (`inbox`, `news`, `archive`, `sent`, `junk` or `spam`,
-//!   `drafts`, `trash`, `blocked`), and the message goes there as it is: a sender's flags don't
-//!   move it.
+//! - `mailbox` is a mailbox's code (`inbox`, `later` (Get back to), `news`, `archive`, `sent`,
+//!   `junk` or `spam`, `drafts`, `trash`, `blocked`), and the message goes there as it is: a
+//!   sender's flags don't move it.
 //! - Messages with the same `thread` are one thread (none: on its own).
 //! - `text` and `html` are its parts (either may be left out); `text_format_flowed` and
 //!   `text_delsp`, how its text part is written (`format=flowed`). An attachment's `file` is

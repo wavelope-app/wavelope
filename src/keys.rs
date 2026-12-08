@@ -27,6 +27,8 @@ actions!(
     mail,
     [
         Archive,
+        GetBackTo,
+        SortThrough,
         ToggleRead,
         ToggleSpam,
         ApproveSender,
@@ -80,10 +82,9 @@ actions!(
     ]
 );
 
-/// The keys that do something to a message (`Archive`, `ToggleRead`, `ToggleSpam`,
-/// `ApproveSender`, `ToggleNews`, `ToggleBlock`, `Delete`), each calling `act` with its
-/// `MailAction`. The main
-/// window and a message's own window both take them.
+/// The keys that do something to a message (`Archive`, `GetBackTo`, `SortThrough`, `ToggleRead`,
+/// `ToggleSpam`, `ApproveSender`, `ToggleNews`, `ToggleBlock`, `Delete`), each calling `act` with
+/// its `MailAction`. The main window and a message's own window both take them.
 pub fn on_mail_actions<E: InteractiveElement, T: 'static>(
     element: E,
     cx: &mut Context<T>,
@@ -98,6 +99,8 @@ pub fn on_mail_actions<E: InteractiveElement, T: 'static>(
     }
     element
         .on_action(on::<Archive, T>(cx, act, MailAction::Archive))
+        .on_action(on::<GetBackTo, T>(cx, act, MailAction::GetBackTo))
+        .on_action(on::<SortThrough, T>(cx, act, MailAction::SortThrough))
         .on_action(on::<ToggleRead, T>(cx, act, MailAction::ToggleRead))
         .on_action(on::<ToggleSpam, T>(cx, act, MailAction::ToggleSpam))
         .on_action(on::<ApproveSender, T>(cx, act, MailAction::ApproveSender))
@@ -118,6 +121,9 @@ pub fn bind_keys(cx: &mut App) {
         // ⌘ versions first: the first key bound to an action is the one a menu would show.
         KeyBinding::new("cmd-a", Archive, any),
         KeyBinding::new("a", Archive, plain),
+        // The inbox's other drawers: E puts a message in Get back to, I back to sort through.
+        KeyBinding::new("e", GetBackTo, plain),
+        KeyBinding::new("i", SortThrough, plain),
         KeyBinding::new("m", ToggleRead, plain),
         KeyBinding::new("cmd-s", ToggleSpam, any),
         KeyBinding::new("s", ToggleSpam, plain),

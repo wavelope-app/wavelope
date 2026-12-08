@@ -73,7 +73,8 @@ phases.
   compose`, `cleared the search`, `showed settings`, `flew email N to MAILBOX`, `flew email N back
   from MAILBOX`, `opened the more menu`, `closed the menu`, `appearance: MODE` (`root.rs`); `more
   menu: ROW` (`root/more_menu.rs`);
-  `archived email N`, `marked email N read`, `moved email N to spam`, `moved email N to trash`,
+  `archived email N`, `moved email N to later` (`E`), `moved email N to inbox` (`I`), `marked email
+  N read`, `moved email N to spam`, `moved email N to trash`,
   `restored email N to MAILBOX`, `approved sender A`, `moved sender A to news`, `blocked sender A`,
   `unblocked sender A`, `undid LABEL of email N`, `copied sender address A` (`mail.rs`); `opened
   link URL` (`email_view.rs`, a link clicked in a message); `folded the corner of email N`,
@@ -102,8 +103,8 @@ phases.
   `PAGE`), and its threads (the contract follows the proposal and the reply to it). Change them
   together.
 - The tabs and their digits: `Mailbox::TABS` (Inbox, Sent, News, Archive, Spam) are `1`–`5`, Drafts,
-  Trash and Blocked (in the ⋮ menu) `6`, `7` and `8`, in `Mailbox::ALL`'s order, which Tab and ⇧Tab
-  follow too. `0` opens the ⋮ menu (`MoreItem::GROUPS` are its rows, which the keys go through;
+  Trash and Blocked (in the ⋮ menu) `6`, `7` and `8`, in `Mailbox::NUMBERED`'s order, which Tab
+  and ⇧Tab follow too (`Mailbox::ALL` adds Get back to, which has no digit). `0` opens the ⋮ menu (`MoreItem::GROUPS` are its rows, which the keys go through;
   while it's open it has the keyboard, in the `MoreMenu` context). The e2e script presses them by
   key code and clicks the ⋮ menu's rows by position. The bindings match the digit characters; on a
   layout where the number row types letters (Slovak: + ľ š č…), `Root::number_row` reads the keys by

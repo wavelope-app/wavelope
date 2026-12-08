@@ -211,7 +211,8 @@ script/preview --mail FILE.json   # the same, with the mail in a JSON file
 ```
 
 Until there's a server, a new database is filled with sample mail (`src/sample.rs`): an inbox
-with two messages from new senders, news, spam, sent mail, a draft, the trash and an archive
+with two messages from new senders, a message to get back to, news, spam, sent mail, a draft, the
+trash and an archive
 going back more than a year. The newest in the archive is a thread of messages longer than the
 page (Sarah's roadmap for 2027, a question about it and her answer, unread). Or, with `--mail`,
 with the mail in a JSON file (its format is in `src/mail_file.rs`): real mail, say, kept
@@ -222,6 +223,8 @@ outside the repo, each message in the mailbox the file gives it.
 | Key | |
 |---|---|
 | `a` / `⌘A` | Archive the whole thread (and mark read); in Archive, back to the inbox |
+| `e` | Get back to: the whole thread there, out of the inbox (read or not, as it was) |
+| `i` | Sort through: the whole thread back in the inbox, from Get back to or the archive |
 | `m` | Mark read or unread |
 | `s` / `⌘S` | Spam; in Spam, not spam |
 | `y` / `⌘Y` | Approve the sender (their remote content loads from then on) |
@@ -299,7 +302,8 @@ server. A transaction takes the write lock from the start (`BEGIN IMMEDIATE`), r
 sync's own connection. `thread_id` groups a thread (a reply
 joins the thread of what it answers). `mock_blobs` stands in for the server's
 blob storage until then. A message in the Trash remembers where it was (`trashed_from`), to be
-put back there. A message keeps its HTML part as it came (`html`, for the original's window),
+put back there. Get back to is a mailbox of its own (`later`), as the archive is. A message keeps
+its HTML part as it came (`html`, for the original's window),
 what its sheet shows (`rich`, `rich::Rich` as JSON), its plain text (`body`, for search and
 quoting) and its list's line (`preview`). The schema is version 1 (`SCHEMA`); later changes are steps in `MIGRATIONS`. A
 database from a newer Waterway (a higher version than this one knows) isn't opened.
