@@ -220,6 +220,8 @@ Create `AGENTS.md` based on these instructions.
 - Keep a history of pending and complete work/goals in `WORK.md`, so a long interrupted work session can be resumed easily. File should be commited and pushed.
 - Work in `main` branch unless otherwise instructed.
 - Use the VM for e2e testing, never the host, unless specifically asked.
+- Unopened drawer styling on sections outside of inbox, should be the same as within the inbox.
+- Let's make the top menu font larger.
 
 ## Misc ideas
 
