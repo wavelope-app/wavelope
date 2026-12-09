@@ -222,6 +222,9 @@ Create `AGENTS.md` based on these instructions.
 - Use the VM for e2e testing, never the host, unless specifically asked.
 - Unopened drawer styling on sections outside of inbox, should be the same as within the inbox.
 - Let's make the top menu font larger.
+- We no longer need the inbox top menu counter.
+- HTML artifact with variations on drawers touching the bottom of the window.
+- HTML artifact with different ideas for the drafts top menu counter - we need a more fitting color, the current gray is not great. 
 
 ## Misc ideas
 
