@@ -198,6 +198,12 @@ Emails in trash should be permanently deleted after 30 days. There should be a d
 
 There should be a red button on the bottom on the top right of Trash saying "Empty" with confirmation saying this will permanently delete all emails in the Trash.
 
+### Phase 4.7
+
+- Moving an email from News to "Get back to" should not remove it from News.
+- Space press on selected email should go to email/thread view.
+- "4" should go to Drafts. Remove "5" binding. The number shortcuts are only 1-4 representing the top navigation. option+Tab and shift+option+Tab should navigate between the top nav items, similar to how Tab does between drawers.
+
 ## Phase 5
 
 - [Stalwart](https://stalw.art/) for local JMAP server to develop against. Test suite integration against it.
