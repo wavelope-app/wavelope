@@ -193,6 +193,8 @@ stamped_by_sheet() {
     ((${label%,*} > 2 * ${band%,*} - ${text%,*} + 44 && ${label#*,} < ${band#*,})) ||
     { echo "    label at $label, text at $text, band at $band"; return 1; }
 }
+# labeled <id> <label>: since the mark, the message's page logged its labels, that one with them.
+labeled() { tail -n "+$log_start" "$log" | grep -qE "labels of email $1: (.*, )?$2(,|$)"; }
 # in_bottom_left <id>: the message's countdown (marking it read) was in its sheet's bottom left
 # corner: below the first line of its text, and starting where that starts (its middle a little
 # to the right of it).
@@ -1285,6 +1287,22 @@ for ((i = 0; i < newer; i++)); do
   sleep 0.3
 done
 check "then, by its date, the message" equals "$(selected)" "$deleted"
+# Opened from the Trash: its thread is the message alone there, stamped Deleted (with whatever
+# else the rest of its thread says), the Trash's drawer pulled out. Left within 3 seconds, so it
+# stays as read as it was.
+seen=$(seen_of "$deleted")
+log_mark
+key $KEY_RETURN
+check "Return opens it" wait_for 3 log_since "opened email $deleted"
+check "stamped Deleted" wait_for 3 labeled "$deleted" Deleted
+check "the Trash's drawer stays pulled out" wait_for 3 pulled_out_is trash
+check "its stamp is on the page" wait_for 3 log_has "label Deleted at "
+shot 12a-deleted
+log_mark
+key $KEY_ESCAPE
+check "Escape: the Trash's list again" wait_for 3 log_since "showed list"
+check "still as read as it was" equals "$(seen_of "$deleted")" "$seen"
+check "and the message still selected" equals "$(selected)" "$deleted"
 key $KEY_BACKSPACE
 check "⌫ in the Trash puts it back" wait_for 3 log_since "restored email $deleted to inbox"
 check "flying to Sort through's drawer" wait_for 3 log_since "flew email $deleted to inbox"

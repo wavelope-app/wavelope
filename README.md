@@ -67,11 +67,12 @@ What it's for:
   picture, and the name and when are on a line above the sheet, on its side.
 - **Labels, stamped on the page.** Where a thread is and who sent it are stamped in the top right
   of its page, by the sheets, the first level with the subject, and stay there as the thread
-  scrolls under them: Spam, Get back to, Archived, New sender, Blocked, in capitals in their ink
-  (brown, red, gray, purple, gray), a little crooked and rough at the edge, as a rubber stamp is
-  (`references/labels.html`, Stamps). A thread's are all of its messages'; Sort through, Sent,
-  News and the Trash say nothing. None under a name in the margin. In a message's own window,
-  each is its icon alone, its name under the mouse.
+  scrolls under them: Spam, Get back to, Archived, Deleted, New sender, Blocked, in capitals in
+  their ink (brown, red, gray, gray, purple, gray), a little crooked and rough at the edge, as a
+  rubber stamp is (`references/labels.html`, Stamps). A thread's are all of its messages' (what's
+  in the Trash is in it only when opened from there); Sort through, Sent and News say nothing.
+  None under a name in the margin. In a message's own window, each is its icon alone, its name
+  under the mouse.
 - **Threads.** A reply goes into the thread of the message it answers. A message in a thread shows
   with the others, oldest first, every one in full on a sheet of its own, one under the other, close
   together. The thread's subject (its first message's) is a heading in the middle of the page above
@@ -417,7 +418,8 @@ undoes that, opens a news message in its own window, starts a reply there and
 closes it (no draft kept), and archives it, searches (`/`, diacritics, BM25 order, `⌘A` in the field
 selecting rather than archiving, the × emptying it; no drawer pulled out over the results, the
 one its thread is in over a message opened), deletes a message and puts it back from the
-Trash (a click on its drawer), moves a sender's mail to News with ⇧N (Escape at the question first,
+Trash (a click on its drawer; opened there, it's stamped Deleted), moves a sender's mail to News
+with ⇧N (Escape at the question first,
 then Return) and undoes it, asks before `x` moves an approved sender's message to Spam (Escape, then
 Return, then ⌘Z) and before `e` blocks them (Escape), opens each drawer with `⇧` and its key, jumps
 through the archive's dates, opens its thread of long messages and moves through it with k and j (a

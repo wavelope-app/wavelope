@@ -194,8 +194,8 @@ pub struct Sections {
 
 /// The ink each of a message's labels is stamped in (`labels.rs`, `references/labels.html`): New
 /// sender's purple is the band's; Get back to's red its drawer's, as dark as text; Spam's brown
-/// the line under its list's name, darker; Archived and Blocked in the headings' gray (Blocked's
-/// list's purple is New sender's).
+/// the line under its list's name, darker; Archived, Deleted and Blocked in the headings' gray
+/// (Blocked's list's purple is New sender's; the Trash's drawer is white).
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct LabelColors {
     pub new_sender: Hsla,

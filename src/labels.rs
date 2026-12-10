@@ -1,12 +1,13 @@
 //! A message's labels (Phase 4.8, `references/labels.html`: Stamps): where its thread is and who
-//! sent it (New sender, Spam, Blocked, Get back to, Archived), stamped on the page in its top
-//! right, beside the sheets where my name is beside mine, the first level with the subject. They
-//! stay there as the thread scrolls under them. A thread's are all of its messages', each once;
+//! sent it (New sender, Spam, Blocked, Get back to, Archived, Deleted), stamped on the page in its
+//! top right, beside the sheets where my name is beside mine, the first level with the subject.
+//! They stay there as the thread scrolls under them. A thread's are all of its messages', each once;
 //! none under a name in the margin. In a window without room for names in the margins (a
 //! message's own), each is its icon alone, its name in a tooltip.
 //!
 //! Each is a stamp (`stamp.rs`), crooked one way and the next the other, in its ink: New sender
-//! purple, Get back to red, Spam brown, Archived and Blocked gray (`theme::LabelColors`).
+//! purple, Get back to red, Spam brown, Archived, Deleted and Blocked gray
+//! (`theme::LabelColors`).
 
 mod stamp;
 
@@ -28,6 +29,7 @@ pub enum Label {
     Spam,
     GetBackTo,
     Archived,
+    Deleted,
     NewSender,
     Blocked,
 }
@@ -41,10 +43,11 @@ const FILL: f32 = 0.75;
 
 impl Label {
     #[cfg(test)]
-    const ALL: [Label; 5] = [
+    const ALL: [Label; 6] = [
         Label::Spam,
         Label::GetBackTo,
         Label::Archived,
+        Label::Deleted,
         Label::NewSender,
         Label::Blocked,
     ];
@@ -54,18 +57,20 @@ impl Label {
             Label::Spam => "Spam",
             Label::GetBackTo => "Get back to",
             Label::Archived => "Archived",
+            Label::Deleted => "Deleted",
             Label::NewSender => "New sender",
             Label::Blocked => "Blocked",
         }
     }
 
-    /// Its icon: Spam's shield and Blocked's ban, as on their drawers; an alarm clock, an archive
-    /// box, and the band's person with a magnifying glass.
+    /// Its icon: Spam's shield, the Trash's bin and Blocked's ban, as on their drawers; an alarm
+    /// clock, an archive box, and the band's person with a magnifying glass.
     fn icon(self) -> &'static str {
         match self {
             Label::Spam => include_str!("../assets/icons/shield-alert.svg"),
             Label::GetBackTo => include_str!("../assets/icons/alarm-clock.svg"),
             Label::Archived => include_str!("../assets/icons/archive.svg"),
+            Label::Deleted => include_str!("../assets/icons/trash-2.svg"),
             Label::NewSender => include_str!("../assets/icons/user-round-search.svg"),
             Label::Blocked => include_str!("../assets/icons/ban.svg"),
         }
@@ -76,15 +81,16 @@ impl Label {
             Label::Spam => theme.labels.spam,
             Label::GetBackTo => theme.labels.get_back_to,
             Label::NewSender => theme.labels.new_sender,
-            Label::Archived | Label::Blocked => theme.labels.gray,
+            Label::Archived | Label::Deleted | Label::Blocked => theme.labels.gray,
         }
     }
 }
 
 /// The labels of a thread (or of a message on its own) from where each of its messages is and
-/// who sent it (`None`: me, or no one on record): Spam, Get back to, the archive or Blocked;
-/// someone not approved yet (as a list has them: not in Blocked), or blocked. Each once, in
-/// `Label::ALL`'s order. Sort through (the inbox), Sent, News and the Trash say nothing.
+/// who sent it (`None`: me, or no one on record): Spam, Get back to, the archive, the Trash or
+/// Blocked; someone not approved yet (as a list has them: not in Blocked), or blocked. Each once,
+/// in `Label::ALL`'s order. Sort through (the inbox), Sent and News say nothing. (A thread has
+/// what's in the Trash only when it's opened from there: `Store::thread`.)
 pub fn of<'a>(messages: impl IntoIterator<Item = (Mailbox, Option<&'a Sender>)>) -> Vec<Label> {
     let mut labels = Vec::new();
     for (mailbox, sender) in messages {
@@ -92,6 +98,7 @@ pub fn of<'a>(messages: impl IntoIterator<Item = (Mailbox, Option<&'a Sender>)>)
             Mailbox::Junk => Some(Label::Spam),
             Mailbox::Later => Some(Label::GetBackTo),
             Mailbox::Archive => Some(Label::Archived),
+            Mailbox::Trash => Some(Label::Deleted),
             Mailbox::Blocked => Some(Label::Blocked),
             _ => None,
         });
@@ -258,14 +265,20 @@ mod tests {
         let approved = sender(true, false);
         let new = sender(false, false);
         let blocked = sender(false, true);
-        // Sort through, Sent, News and the Trash say nothing; nor does an approved sender.
-        for mailbox in [Mailbox::Inbox, Mailbox::Sent, Mailbox::News, Mailbox::Trash] {
+        // Sort through, Sent and News say nothing; nor does an approved sender.
+        for mailbox in [Mailbox::Inbox, Mailbox::Sent, Mailbox::News] {
             assert_eq!(of([(mailbox, Some(&approved))]), []);
             assert_eq!(of([(mailbox, None)]), []);
         }
         assert_eq!(of([(Mailbox::Inbox, Some(&new))]), [Label::NewSender]);
         assert_eq!(of([(Mailbox::Later, None)]), [Label::GetBackTo]);
         assert_eq!(of([(Mailbox::Archive, Some(&approved))]), [Label::Archived]);
+        assert_eq!(of([(Mailbox::Trash, Some(&approved))]), [Label::Deleted]);
+        assert_eq!(
+            of([(Mailbox::Trash, None)]),
+            [Label::Deleted],
+            "a draft discarded"
+        );
         // Where it is first, then who sent it.
         assert_eq!(
             of([(Mailbox::Junk, Some(&new))]),
@@ -301,6 +314,16 @@ mod tests {
         ];
         assert_eq!(of(thread), [Label::Spam, Label::Archived, Label::NewSender]);
         assert_eq!(names(&of(thread)), "Spam, Archived, New sender");
+        // Opened from the Trash, the message deleted with the rest of its thread.
+        let thread = [
+            (Mailbox::Archive, Some(&approved)),
+            (Mailbox::Trash, Some(&new)),
+            (Mailbox::Inbox, Some(&approved)),
+        ];
+        assert_eq!(
+            of(thread),
+            [Label::Archived, Label::Deleted, Label::NewSender]
+        );
         assert_eq!(names(&[]), "none");
     }
 
@@ -330,12 +353,20 @@ mod tests {
                 stamp_of(label, true, 1).height
             );
         }
-        let inks: Vec<Hsla> = Label::ALL.iter().map(|label| label.ink(&theme)).collect();
-        assert_eq!(inks[2], inks[4], "Archived and Blocked are gray");
-        assert_eq!(inks[2], theme.heading);
-        assert_eq!(inks[3], theme.new_sender, "New sender is the band's purple");
-        for (index, ink) in inks[..4].iter().enumerate() {
-            assert!(!inks[..index].contains(ink), "{:?}", Label::ALL[index]);
+        let ink = |label: Label| label.ink(&theme);
+        for gray in [Label::Archived, Label::Deleted, Label::Blocked] {
+            assert_eq!(ink(gray), theme.heading, "{gray:?} is gray");
+        }
+        assert_eq!(ink(Label::NewSender), theme.new_sender, "the band's purple");
+        let inks = [
+            Label::Spam,
+            Label::GetBackTo,
+            Label::NewSender,
+            Label::Archived,
+        ]
+        .map(ink);
+        for (index, ink) in inks.iter().enumerate() {
+            assert!(!inks[..index].contains(ink), "{index}");
         }
     }
 }
