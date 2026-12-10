@@ -612,7 +612,6 @@ macro_rules! icons {
 icons!(
     "alarm-clock",
     "archive",
-    "arrow-down",
     "ban",
     "check",
     "check-bold",

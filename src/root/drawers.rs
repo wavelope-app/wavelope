@@ -15,9 +15,8 @@
 //! `EmailView::drawer`), wherever it was opened from. The others stay as they are anywhere else,
 //! nothing darkened. On each, its name, how many messages it holds,
 //! read or not (a check when it's empty; not on the archive's, which only fills up:
-//! `Mailbox::counted`), and on its right the key that moves the selected message into it, with an
-//! arrow pointing down into it in its keycap, as wide on every one. A click opens it (Tab and ⇧Tab
-//! go from one to the next too). Empty, Sort through and Get back to are in the page's own color,
+//! `Mailbox::counted`), and on its right the key that moves the selected message into it, in a
+//! keycap as wide on every one. A click opens it (Tab and ⇧Tab go from one to the next too). Empty, Sort through and Get back to are in the page's own color,
 //! a hairline round them, and only their check is green (`references/drawers-empty.html`, Empty);
 //! the archive, Spam, Blocked and the Trash look like that always, white (dark in the dark).
 //!
@@ -61,9 +60,9 @@ const ICON_LEFT: f32 = 13.;
 const RIGHT: f32 = 8.;
 const INSIDE_GAP: f32 = 9.;
 const ICON: f32 = 18.;
-/// A keycap, in the interface's scale: as wide on every drawer, room for the widest key (⌫) after
-/// the arrow.
-const KEYCAP_WIDTH: f32 = 37.;
+/// A keycap, in the interface's scale: square, as wide on every drawer, with room for the widest
+/// key (⌫).
+const KEYCAP_WIDTH: f32 = 22.;
 
 /// How wide Spam's, Blocked's and the Trash's drawers are: their icon and keycap, and the room
 /// around them.
@@ -263,24 +262,20 @@ impl Root {
                     .into_any_element(),
             )
         };
-        // Its key, an arrow pointing down into it in the keycap: it moves a message here.
+        // Its key, in a keycap: it moves a message here.
         let keycap = div()
             .flex_none()
             .w(ui_px(KEYCAP_WIDTH))
             .h(ui_px(22.))
-            .pl(px(4.))
-            .pr(px(6.))
             .flex()
             .items_center()
             .justify_center()
-            .gap(px(2.))
             .rounded(px(5.))
             .border_1()
             .border_color(text.opacity(0.40))
             .bg(text.opacity(0.10))
             .text_size(ui_px(12.))
             .font_weight(gpui::FontWeight::SEMIBOLD)
-            .child(icon("icons/arrow-down.svg", 12., text))
             .child(key(mailbox));
         let named = mailbox.named_drawer();
         div()

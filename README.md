@@ -31,7 +31,7 @@ What it's for:
   (the others aren't darkened); on a message's page, the one it's in, wherever it was opened from
   (a thread's newest message in a drawer). On Sort through and Get back to,
   how many messages each holds (not on the others: the archive only fills up); on each, the key that
-  moves one into it, an arrow pointing into it in its keycap. Empty, Sort through and Get back to
+  moves one into it, in a keycap. Empty, Sort through and Get back to
   lose their color: in the page's own, a hairline round them, only their check is green; the
   archive, Spam, Blocked and the Trash look like that always (without the check). A click
   opens one. They stand in a mist of the page's color, the mail fading into it as it scrolls under
