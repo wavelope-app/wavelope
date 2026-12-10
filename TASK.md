@@ -201,6 +201,10 @@ There should be a red button on the bottom on the top right of Trash saying "Emp
 ### Phase 4.7
 
 - Moving an email from News to "Get back to" should not remove it from News.
+- The drawers styling should always look like on Sent section for example currently. The only effect is the enlarged drawer when it's open. I don't want the darkening of the rest of the drawers.
+- Let's switch the order of the drawers and the keybinds: a - Archive; s - sort through; d - get back go;
+- There should be no extra space on the left of the spam drawer. All drawers are equally spaced.
+- Let's make the Archive drawer the same width as the Spam/Blocked/Trash combined.
 - Space press on selected email should go to email/thread view.
 - "4" should go to Drafts. Remove "5" binding. The number shortcuts are only 1-4 representing the top navigation. option+Tab and shift+option+Tab should navigate between the top nav items, similar to how Tab does between drawers.
 
