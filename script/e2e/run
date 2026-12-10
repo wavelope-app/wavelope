@@ -218,6 +218,19 @@ windows_are() { [[ "$("$helper" count "$app_pid")" == "$1" ]]; } # windows_are <
 keyboard_is() { [[ "$("$helper" keyboard | cut -d' ' -f2)" == "$1" ]]; } # keyboard_is en|sk
 
 key() { "$helper" key "$@"; } # key <code> [cmd|shift|alt|ctrl]...
+# key_sure <code> <name> [modifiers]: presses a key, and again if it never got to the app (no
+# `key NAME:` in its keystroke log within 2 s: the VM lost it, as it often does the Return before
+# the contract's thread). A key that got there and did nothing isn't pressed again.
+key_sure() {
+  local mark code=$1 name=$2
+  shift 2
+  mark=$(($(wc -l <"$log") + 1))
+  key "$code" "$@"
+  if ! wait_for 2 bash -c "tail -n +$mark '$log' | grep -qF 'key $name:'"; then
+    printf '    (the %s never got to the app: pressed again)\n' "$name"
+    key "$code" "$@"
+  fi
+}
 type_text() { "$helper" type "$1"; }
 KEY_A=0 KEY_S=1 KEY_C=8 KEY_Z=6 KEY_Y=16 KEY_R=15 KEY_O=31 KEY_P=35 KEY_J=38 KEY_K=40 KEY_H=4
 KEY_M=46 KEY_N=45 KEY_F=3 KEY_W=13 KEY_Q=12 KEY_L=37 KEY_COMMA=43 KEY_SLASH=44
@@ -596,7 +609,7 @@ sleep 0.3
 check "G and k three times: the oldest unread (the read mail is older), the contract's thread" \
   equals "$(selected_subject)" "Contract for the redesign"
 log_mark
-key $KEY_RETURN
+key_sure $KEY_RETURN enter
 check "Return opens it" wait_for 3 log_since "opened email $contract"
 check "in its thread: the proposal, the reply to it, then the contract" \
   wait_for 3 log_since "showed thread of email $contract: 3 messages"
