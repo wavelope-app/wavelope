@@ -1,10 +1,9 @@
 //! The main window: a toolbar with the mailboxes as tabs (Inbox, Sent, News, Drafts), and below
 //! it a mailbox's list, a message, the settings, or a message being written. The
-//! inbox's drawers are along the bottom of the page (`drawers.rs`): Sort through (the inbox
-//! itself), Get back to, the archive, Spam, Blocked and the Trash, one of them open under the
-//! Inbox tab. Writing happens here: a new message (or a forward, or a draft) on a page of its own,
-//! a reply at the bottom of its thread (`write`). Other windows write here too
-//! (`write_in_main_window`).
+//! inbox's drawers are along the bottom of the page (`drawers.rs`): the archive, Sort through (the
+//! inbox itself), Get back to, Spam, Blocked and the Trash, one of them open under the Inbox tab.
+//! Writing happens here: a new message (or a forward, or a draft) on a page of its own, a reply
+//! at the bottom of its thread (`write`). Other windows write here too (`write_in_main_window`).
 //!
 //! A message that leaves for another mailbox flies there (`flight.rs`): it folds into an
 //! envelope that flies to the mailbox's tab, its drawer (or the Inbox tab, with the drawers out of

@@ -1,11 +1,11 @@
 //! The inbox's drawers, along the bottom of the page over the mail (`references/inbox-mist.html`,
-//! "Mist"): Sort through (the inbox, yellow), Get back to (red) and the archive (gray), each with
-//! its name; then Spam, Blocked and the Trash, as gray as the archive, each with only an icon (a
-//! shield, a ban, a bin) and its key, and a little further from the others. They're
-//! over every page with mail, so a message goes into one from anywhere
-//! (`references/drawers-empty.html`): the drawers' lists, Sent, News, search results, and a
-//! message's page from any of them; not the Drafts' (`Mailbox::has_drawers`), and not while a
-//! reply's being written at the bottom of a thread.
+//! "Mist"): the archive (gray), Sort through (the inbox, yellow) and Get back to (red), each with
+//! its name, as their keys are along the keyboard (`a`, `s`, `d`); then Spam, Blocked and the
+//! Trash, as gray as the archive, each with only an icon (a shield, a ban, a bin) and its key,
+//! and a little further from the others. They're over every page with mail, so a message goes
+//! into one from anywhere (`references/drawers-empty.html`): the drawers' lists, Sent, News,
+//! search results, and a message's page from any of them; not the Drafts'
+//! (`Mailbox::has_drawers`), and not while a reply's being written at the bottom of a thread.
 //!
 //! They're level, in their full color, a little shadow under each ("Level"), but on a drawer's
 //! list, where that drawer is pulled out: taller, a shadow under it on the page. The others stay
@@ -51,12 +51,12 @@ const MIST_THICKNESS: f32 = 0.94;
 /// are along the page (with ⇧, it opens the drawer: `keys.rs`).
 fn key(mailbox: Mailbox) -> &'static str {
     match mailbox {
-        Mailbox::Later => "S",
-        Mailbox::Archive => "D",
+        Mailbox::Archive => "A",
+        Mailbox::Later => "D",
         Mailbox::Junk => "X",
         Mailbox::Blocked => "E",
         Mailbox::Trash => "⌫",
-        _ => "A",
+        _ => "S",
     }
 }
 

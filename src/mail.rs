@@ -22,10 +22,10 @@ pub enum MailAction {
     /// Blocked. With none of that left, moves what's in the archive back to the inbox. Not a
     /// draft, nor what's in the trash.
     Archive,
-    /// `s`: puts a message's whole thread in Get back to, as `Archive` archives it (its mail in the
+    /// `d`: puts a message's whole thread in Get back to, as `Archive` archives it (its mail in the
     /// inbox, the archive and News), read or not as it was. What's in News stays there too.
     GetBackTo,
-    /// `a`: puts a message's whole thread back in the inbox, to sort through (its mail in Get back
+    /// `s`: puts a message's whole thread back in the inbox, to sort through (its mail in Get back
     /// to, the archive and News), read or not as it was.
     SortThrough,
     /// Marks a message read, or unread again.

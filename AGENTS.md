@@ -115,10 +115,11 @@ phases.
   `PAGE`), and its threads (the contract follows the proposal and the reply to it). Change them
   together.
 - The tabs and their digits: `Mailbox::TABS` (Inbox, Sent, News, Drafts) are on the toolbar; the
-  inbox's drawers, `Mailbox::DRAWERS` (Sort through, which is the inbox, Get back to, Archive, by
-  name, `Mailbox::named_drawer`; Spam, Blocked and Trash, each an icon), along the bottom of every
-  page with mail but the Drafts' (`root/drawers.rs`, `Mailbox::has_drawers` in `navigation.rs`; not
-  while a reply's written in a thread), the Inbox tab open with any of them (`root::toolbar_tab`).
+  inbox's drawers, `Mailbox::DRAWERS` (Archive, Sort through, which is the inbox, and Get back to,
+  by name, `Mailbox::named_drawer`; Spam, Blocked and Trash, each an icon), along the bottom of
+  every page with mail but the Drafts' (`root/drawers.rs`, `Mailbox::has_drawers` in
+  `navigation.rs`; not while a reply's written in a thread), the Inbox tab open with any of them
+  (`root::toolbar_tab`).
   The digits go in `Mailbox::NUMBERED`'s order (`keys::DIGITS`; each mailbox's action is in
   `show_actions!`): Inbox, Sent, News, Archive and Spam (their drawers) `1`–`5`, Drafts (the last
   tab), Trash and Blocked (their drawers) `6`, `7` and `8` (`Mailbox::ALL` adds Get back to, which
@@ -132,9 +133,10 @@ phases.
   in `Mail && !Compose && !Modal` (not while writing, nor while a question is open over the page:
   `confirm.rs`, which has its own Return and Escape); a text field's own `⌘A`/`⌘C`/`⌘X`/`⌘Z` win
   there because its context is deeper. The ⌘ binding is registered first: a menu shows an action's
-  first binding. The keys that sort a message into a drawer (`a` `s` `d` `x` `e` `⌫`, as its
-  keycap shows: `root/drawers.rs`) open it with `⇧`, in `MainWindow && !TextField && !Modal`. No
-  mail action goes in a menu (a plain-letter key equivalent would fire while typing).
+  first binding. The keys that sort a message into a drawer (`a` `s` `d` `x` `e` `⌫`, in the
+  drawers' order, as its keycap shows: `root/drawers.rs`) open it with `⇧`, in `MainWindow &&
+  !TextField && !Modal`. No mail action goes in a menu (a plain-letter key equivalent would fire
+  while typing).
   The main window and a message's own window take the mail actions through `keys::on_mail_actions`:
   a new `MailAction` gets its key there, once. `MailAction::Archive` takes a message's whole thread,
   from any of its messages (in a list too).

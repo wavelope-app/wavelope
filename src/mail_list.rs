@@ -13,7 +13,7 @@
 //! drawer's name, centered and underlined in its color (`underline.rs`, drawn in as the drawer
 //! opens). Sort through: everything in the inbox, read or not, newest first; a sender not approved
 //! yet is no different but for their name in purple, a question mark in a circle before it. Get
-//! back to: what `s` put there, newest first (news put there stays in News too, a badge there
+//! back to: what `d` put there, newest first (news put there stays in News too, a badge there
 //! saying so). Archive: as the other mailboxes, by date. Empty, a drawer says so, and nothing
 //! more. The drawers are over every list whose mail can go into them (all but the Drafts', search
 //! results too): it leaves room at its bottom for them.
@@ -1594,7 +1594,7 @@ mod tests {
             &rows[1],
             Row::Empty { headline, detail, drawing: Some(Mailbox::Later) }
                 if headline.as_ref() == "Nothing to get back to"
-                    && detail.as_ref() == "S on a message puts it here."
+                    && detail.as_ref() == "D on a message puts it here."
         ));
     }
 

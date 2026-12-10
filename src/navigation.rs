@@ -23,12 +23,13 @@ impl Mailbox {
         Mailbox::News,
         Mailbox::Drafts,
     ];
-    /// The inbox's drawers, along the bottom of its page: Sort through (the inbox itself), Get
-    /// back to and the archive, by name; then Spam, Blocked and the Trash, each an icon.
+    /// The inbox's drawers, along the bottom of its page, as their keys are along the keyboard
+    /// (`a`, `s`, `d`): the archive, Sort through (the inbox itself) and Get back to, by name;
+    /// then Spam, Blocked and the Trash, each an icon.
     pub const DRAWERS: [Mailbox; 6] = [
+        Mailbox::Archive,
         Mailbox::Inbox,
         Mailbox::Later,
-        Mailbox::Archive,
         Mailbox::Junk,
         Mailbox::Blocked,
         Mailbox::Trash,
@@ -45,14 +46,14 @@ impl Mailbox {
         self != Mailbox::Drafts
     }
 
-    /// Its drawer has its name on it: Sort through, Get back to and the archive. Spam, Blocked
+    /// Its drawer has its name on it: the archive, Sort through and Get back to. Spam, Blocked
     /// and the Trash have only an icon.
     pub fn named_drawer(self) -> bool {
-        matches!(self, Mailbox::Inbox | Mailbox::Later | Mailbox::Archive)
+        matches!(self, Mailbox::Archive | Mailbox::Inbox | Mailbox::Later)
     }
 
     /// Tab (`forward`) or ⇧Tab from this mailbox: the next drawer, or the one before, around;
-    /// from anywhere else, Sort through, where the drawers start.
+    /// from anywhere else, Sort through, the inbox itself.
     pub fn step_drawer(self, forward: bool) -> Mailbox {
         let drawers = Self::DRAWERS;
         let Some(index) = drawers.iter().position(|drawer| *drawer == self) else {
@@ -84,15 +85,15 @@ mod tests {
     #[test]
     fn tab_and_shift_tab_go_from_drawer_to_drawer_around() {
         use Mailbox::{Archive, Blocked, Inbox, Junk, Later, Trash};
+        assert_eq!(Archive.step_drawer(true), Inbox);
         assert_eq!(Inbox.step_drawer(true), Later);
-        assert_eq!(Later.step_drawer(true), Archive);
-        assert_eq!(Archive.step_drawer(true), Junk);
+        assert_eq!(Later.step_drawer(true), Junk);
         assert_eq!(Junk.step_drawer(true), Blocked);
         assert_eq!(Blocked.step_drawer(true), Trash);
-        assert_eq!(Trash.step_drawer(true), Inbox);
-        assert_eq!(Inbox.step_drawer(false), Trash);
-        assert_eq!(Junk.step_drawer(false), Archive);
-        assert_eq!(Later.step_drawer(false), Inbox);
+        assert_eq!(Trash.step_drawer(true), Archive);
+        assert_eq!(Archive.step_drawer(false), Trash);
+        assert_eq!(Inbox.step_drawer(false), Archive);
+        assert_eq!(Junk.step_drawer(false), Later);
         // From another tab, either way to Sort through.
         for mailbox in [Mailbox::Sent, Mailbox::News, Mailbox::Drafts] {
             assert_eq!(mailbox.step_drawer(true), Inbox);
@@ -122,7 +123,7 @@ mod tests {
             .into_iter()
             .filter(|mailbox| mailbox.named_drawer())
             .collect();
-        assert_eq!(named, [Inbox, Later, Archive]);
+        assert_eq!(named, [Archive, Inbox, Later]);
         for mailbox in [Junk, Blocked, Trash] {
             assert!(mailbox.is_drawer() && !Mailbox::TABS.contains(&mailbox));
             assert!(!mailbox.counted());

@@ -1,25 +1,26 @@
 //! Actions and their keys.
 //!
 //! One key does each thing to a message. Sorting it into a drawer is a key on the left of the
-//! keyboard each, as its drawer shows: `a` Sort through, `s` Get back to, `d` the archive, `x`
-//! Spam, `e` Blocked (blocking its sender) and ⌫ the Trash; with ⇧, the same key opens that
-//! drawer (`⇧A`, `⇧S`, … `⇧⌫`). Moving an approved sender's mail to Spam, or blocking them, asks
-//! first. `q` approves a new sender, `w` writes a new message (⌘N anywhere), `⇧N` moves the
-//! sender's mail to News, after asking.
+//! keyboard each, as its drawer shows, in their order along the page: `a` the archive, `s` Sort
+//! through, `d` Get back to, `x` Spam, `e` Blocked (blocking its sender) and ⌫ the Trash; with
+//! ⇧, the same key opens that drawer (`⇧A`, `⇧S`, … `⇧⌫`). Moving an approved sender's mail to
+//! Spam, or blocking them, asks first. `q` approves a new sender, `w` writes a new message (⌘N
+//! anywhere), `⇧N` moves the sender's mail to News, after asking.
 //!
 //! Plain letters work wherever the keyboard isn't in a text field. In a text field the letters
 //! type, so there the same keys with ⌘ do it (⌘S, ⌘D, …), except where the field uses that
-//! shortcut itself: ⌘A selects all, ⌘C copies and ⌘X cuts there. A few have no ⌘ version because
-//! macOS uses it for something else: ⌘Q quits, ⌘W closes, ⌘M minimizes, ⌘F searches; nor does
-//! `e` (⌘E is monospaced while writing).
+//! shortcut itself: ⌘A selects all (it archives elsewhere), ⌘C copies and ⌘X cuts there. A few
+//! have no ⌘ version because macOS uses it for something else: ⌘Q quits, ⌘W closes, ⌘M
+//! minimizes, ⌘F searches; nor does `e` (⌘E is monospaced while writing).
 //!
 //! None of the one-key actions are in the menu bar: a menu item shows its first key, and a
 //! plain letter there would take that letter from every text field. ⌫ outside a text field (⌘⌫
 //! too: a text field keeps its own, deleting to the start of the line).
 //!
 //! While a message is being written (in its `Compose` context), none of them act on the message
-//! open: ⌘S there isn't spam, ⌘Z undoes typing, Escape closes what's being written. Nor while a
-//! question is open over the page (`Modal`: `confirm.rs`), which has its own Return and Escape.
+//! open: ⌘S there isn't Sort through, ⌘Z undoes typing, Escape closes what's being written. Nor
+//! while a question is open over the page (`Modal`: `confirm.rs`), which has its own Return and
+//! Escape.
 
 use gpui::{
     Action, App, Context, InteractiveElement, KeyBinding, Keystroke, OperatingSystem, Window,
@@ -208,14 +209,14 @@ pub fn bind_keys(cx: &mut App) {
     cx.bind_keys(numbered().map(|(mailbox, (_, digit))| show_binding(digit, mailbox, tabs)));
     cx.bind_keys([
         // ⌘ versions first: the first key bound to an action is the one a menu would show.
-        // Sorting, into the drawers along the bottom, left to right: A Sort through, S Get back
-        // to, D the archive, X Spam, E Blocked, ⌫ the Trash.
-        KeyBinding::new("cmd-a", SortThrough, any),
-        KeyBinding::new("a", SortThrough, plain),
-        KeyBinding::new("cmd-s", GetBackTo, any),
-        KeyBinding::new("s", GetBackTo, plain),
-        KeyBinding::new("cmd-d", Archive, any),
-        KeyBinding::new("d", Archive, plain),
+        // Sorting, into the drawers along the bottom, left to right: A the archive, S Sort
+        // through, D Get back to, X Spam, E Blocked, ⌫ the Trash.
+        KeyBinding::new("cmd-a", Archive, any),
+        KeyBinding::new("a", Archive, plain),
+        KeyBinding::new("cmd-s", SortThrough, any),
+        KeyBinding::new("s", SortThrough, plain),
+        KeyBinding::new("cmd-d", GetBackTo, any),
+        KeyBinding::new("d", GetBackTo, plain),
         KeyBinding::new("cmd-x", ToggleSpam, any),
         KeyBinding::new("x", ToggleSpam, plain),
         // No ⌘E: in a text field, that's monospaced.
@@ -270,9 +271,9 @@ pub fn bind_keys(cx: &mut App) {
         KeyBinding::new("cmd-,", ShowSettings, None),
         KeyBinding::new("cmd-/", ToggleHelp, Some("MainWindow")),
         // ⇧ and a drawer's key opens it.
-        show_binding("shift-a", Mailbox::Inbox, tabs),
-        show_binding("shift-s", Mailbox::Later, tabs),
-        show_binding("shift-d", Mailbox::Archive, tabs),
+        show_binding("shift-a", Mailbox::Archive, tabs),
+        show_binding("shift-s", Mailbox::Inbox, tabs),
+        show_binding("shift-d", Mailbox::Later, tabs),
         show_binding("shift-x", Mailbox::Junk, tabs),
         show_binding("shift-e", Mailbox::Blocked, tabs),
         show_binding("shift-backspace", Mailbox::Trash, tabs),

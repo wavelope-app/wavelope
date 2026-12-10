@@ -15,15 +15,15 @@ const SECTIONS: &[Section] = &[
         shortcuts: &[
             (
                 &["A", "⌘A"],
-                "Sort through: the whole thread back in the inbox",
+                "Archive the whole thread (and mark read); in Archive, back to Inbox",
             ),
             (
                 &["S", "⌘S"],
-                "Get back to: the whole thread there, out of the inbox",
+                "Sort through: the whole thread back in the inbox",
             ),
             (
                 &["D", "⌘D"],
-                "Archive the whole thread (and mark read); in Archive, back to Inbox",
+                "Get back to: the whole thread there, out of the inbox",
             ),
             (
                 &["X", "⌘X"],
@@ -36,7 +36,7 @@ const SECTIONS: &[Section] = &[
             (&["⌫", "⌘⌫"], "Delete (to Trash); in Trash, put back"),
             (
                 &["⇧A", "⇧S", "⇧D"],
-                "Open Sort through, Get back to, the archive",
+                "Open the archive, Sort through, Get back to",
             ),
             (&["⇧X", "⇧E", "⇧⌫"], "Open Spam, Blocked, the Trash"),
             (&["Q"], "Approve the sender"),

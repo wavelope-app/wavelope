@@ -16,10 +16,10 @@ What it's for:
   rest by its date, the sender's name in purple with a glowing question mark in a circle before
   it until they're approved, and never loads remote images or other external content. `q`
   approves the sender; `e` blocks them instead.
-- **An inbox in drawers.** Along the bottom of the page, over the mail, are the drawers: Sort
-  through (yellow), everything in the inbox, read or not, newest first (a message read stays where
-  it is), where `a` puts a thread back; Get back to (red), where `s` puts one; and the archive
-  (gray), where `d` does. A little apart, three more, as gray as the archive, each only an icon
+- **An inbox in drawers.** Along the bottom of the page, over the mail, are the drawers: the
+  archive (gray), where `a` puts a thread; Sort through (yellow), everything in the inbox, read or
+  not, newest first (a message read stays where it is), where `s` puts one back; and Get back to
+  (red), where `d` puts one. A little apart, three more, as gray as the archive, each only an icon
   and its key: Spam (a shield, `x`), Blocked (a ban, `e`) and the Trash (a bin, `⌫`). Their keys are
   along the left of the keyboard as the drawers are along the page, and with `⇧` each opens its
   drawer (`⇧A`, `⇧S`, `⇧D`, `⇧X`, `⇧E`, `⇧⌫`). They're wherever there's mail, so a message goes into
@@ -71,11 +71,11 @@ What it's for:
   dot going with them while the page glides up or down until it's a little above the middle of the
   page (or at its top, if it's taller than the page), `g` and `G` to the first and the last; the mouse moving over a sheet picks it, as
   in a list (a click too). A message opened further down a thread is a little above the middle of
-  the page too. A list shows how many messages a thread has, on a little stack. `d` archives the
+  the page too. A list shows how many messages a thread has, on a little stack. `a` archives the
   whole thread, whichever of its messages is selected in a list or current in a thread, mine too
   (mine stay in Sent); with all of it archived, it goes back to the inbox.
 - **One-key shortcuts.** Plain letters when no text field has the keyboard; the same with `⌘`
-  inside one (`⌘D` archives; `⌘A` sorts through, except in a text field, where it selects all).
+  inside one (`⌘S` sorts through; `⌘A` archives, except in a text field, where it selects all).
 - **Languages.** Spellchecking in English and Slovak (Hunspell dictionaries, as in Self), a
   message's language picked from its recipient (`.sk` is Slovak; rules per address, domain and
   top-level domain in Settings), the keyboard following it, and a signature for each language.
@@ -106,7 +106,7 @@ What it's for:
   in the field's corner empties it.
 - **News.** Newsletters go to their own tab: `⇧N` moves a sender's mail there, from now on, once
   you've said yes to a question over the page (Return; Escape doesn't). `⇧N` on mail in News
-  puts the sender back in the inbox, without asking. A newsletter put in Get back to (`s`) stays
+  puts the sender back in the inbox, without asking. A newsletter put in Get back to (`d`) stays
   in News too, a little red Get back to badge on its row there, until it goes anywhere else
   (archived, say): then it leaves both. At inbox zero, Sort through says so and
   shows nothing else (not the news).
@@ -265,13 +265,13 @@ outside the repo, each message in the mailbox the file gives it.
 
 | Key | |
 |---|---|
-| `a` / `⌘A` | Sort through: the whole thread back in the inbox, from Get back to or the archive |
-| `s` / `⌘S` | Get back to: the whole thread there, out of the inbox (read or not, as it was); news stays in News too |
-| `d` / `⌘D` | Archive the whole thread (and mark read); in Archive, back to the inbox |
+| `a` / `⌘A` | Archive the whole thread (and mark read); in Archive, back to the inbox |
+| `s` / `⌘S` | Sort through: the whole thread back in the inbox, from Get back to or the archive |
+| `d` / `⌘D` | Get back to: the whole thread there, out of the inbox (read or not, as it was); news stays in News too |
 | `x` / `⌘X` | Spam (an approved sender's asks first: Return, Escape); in Spam, not spam |
 | `e` | Block the sender (their mail to Blocked, from now on; an approved one asks first); blocked, unblock them |
 | `⌫` / `⌘⌫` | Delete (to the Trash); in Trash, put back where it was |
-| `⇧A`, `⇧S`, `⇧D`, `⇧X`, `⇧E`, `⇧⌫` | Open that drawer: Sort through, Get back to, the archive, Spam, Blocked, the Trash |
+| `⇧A`, `⇧S`, `⇧D`, `⇧X`, `⇧E`, `⇧⌫` | Open that drawer: the archive, Sort through, Get back to, Spam, Blocked, the Trash |
 | `q` | Approve the sender (their remote content loads from then on) |
 | `m` | Mark read or unread |
 | `⇧N` | The sender's mail to News (it asks first: Return, Escape), or back to the inbox |
@@ -387,7 +387,7 @@ its date and skipped, archiving, undoing with the envelope flying back to its ro
 opens an attachment, replies in Slovak at the bottom of the thread (the language, keyboard and
 signature following the `.sk` address, the keyboard back to U.S. after) and sees the reply show at
 once in its place in the thread, then the page glide to it (where j puts it), puts a message in Get
-back to with `s` (flying to its drawer), opens that drawer with a click, puts it back with `a` and
+back to with `d` (flying to its drawer), opens that drawer with a click, puts it back with `s` and
 undoes that, opens Sort through again with a click, blocks the new sender skipped (the envelope
 flying to Blocked's drawer, Blocked shown with `8`), undoes it and blocks them again, shows tabs
 with the number row on the Slovak keyboard, opens the reply in Sent and moves through its thread

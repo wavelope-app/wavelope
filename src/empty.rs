@@ -168,8 +168,8 @@ pub fn drawing(mailbox: Mailbox, theme: &Theme) -> AnyElement {
 pub fn words(mailbox: Mailbox) -> (&'static str, &'static str) {
     match mailbox {
         Mailbox::Inbox => ("All sorted", "Nothing left to sort through."),
-        Mailbox::Later => ("Nothing to get back to", "S on a message puts it here."),
-        Mailbox::Archive => ("Nothing archived yet", "D on a message puts it here."),
+        Mailbox::Later => ("Nothing to get back to", "D on a message puts it here."),
+        Mailbox::Archive => ("Nothing archived yet", "A on a message puts it here."),
         Mailbox::Sent => ("Nothing sent yet", "⌘N writes a new message."),
         Mailbox::News => (
             "No news",
