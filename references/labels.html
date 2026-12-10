@@ -1,0 +1,828 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Waterway: a message's labels, top right</title>
+<!--
+  Phase 4.8: a message's (or a thread's) labels in a new place. They float in the top right of
+  its page, their first line level with the subject's first line, and stay there as the page
+  scrolls (sticky). The labels: New sender, Spam, Blocked, Get back to, Archived. None under the
+  name in the margin any more (News and Trash are there now: they're gone in this mockup). And the
+  drawer the message is in is pulled out while it's open (the phase's second bullet), here as
+  context for the labels.
+
+  Five styles for the labels (the list on the left), and what goes with them:
+  - Place: in the page's top right corner, right-aligned with the Trash's drawer below; or by the
+    sheet, where my name is beside my own messages (it scrolls under them).
+  - In a thread: the current message's labels (j and k change them, and the drawer pulled out), or
+    the whole thread's at once.
+  - Band: a new or blocked sender's band under the subject as now, or with its address alone (the
+    label already says New sender or Blocked).
+  - Window: the main window (1280 × 1050), or a message's own (1000 × 820), where the margins
+    only have room for a picture: there each label is its icon alone, its name in a tooltip.
+
+  The window is the app's (theme.rs's colors, light and "Warm graphite", its sizes, Atkinson
+  Hyperlegible Next from assets/fonts), the messages the sample mail's (sample.rs). Two new icons,
+  Lucide's alarm-clock (Get back to) and archive (Archived); the others are in assets/icons.
+  "All labels" shows every label in every style, light and dark. What's picked is kept in
+  localStorage.
+-->
+<style>
+  @font-face { font-family: 'Waterway Sans'; src: url('../assets/fonts/AtkinsonHyperlegibleNext-Regular.ttf'); font-weight: 400; }
+  @font-face { font-family: 'Waterway Sans'; src: url('../assets/fonts/AtkinsonHyperlegibleNext-Medium.ttf'); font-weight: 500; }
+  @font-face { font-family: 'Waterway Sans'; src: url('../assets/fonts/AtkinsonHyperlegibleNext-SemiBold.ttf'); font-weight: 600; }
+  @font-face { font-family: 'Waterway Sans'; src: url('../assets/fonts/AtkinsonHyperlegibleNext-Bold.ttf'); font-weight: 700; }
+
+  /* The page around the window: neutral grey, so it doesn't tint what's judged. */
+  :root {
+    color-scheme: light;
+    --bg: oklch(0.955 0 0);
+    --ink: oklch(0.250 0 0);
+    --muted: oklch(0.500 0 0);
+    --card: oklch(0.995 0 0);
+    --line: oklch(0.880 0 0);
+    --pick: oklch(0.580 0.160 250);
+    font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", system-ui, sans-serif;
+  }
+  body.dark-ui {
+    color-scheme: dark;
+    --bg: oklch(0.160 0 0);
+    --ink: oklch(0.880 0 0);
+    --muted: oklch(0.660 0 0);
+    --card: oklch(0.200 0 0);
+    --line: oklch(0.300 0 0);
+    --pick: oklch(0.720 0.140 240);
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--ink); }
+  header {
+    position: sticky; top: 0; z-index: 10;
+    display: flex; align-items: center; gap: 10px 14px; flex-wrap: wrap;
+    padding: 12px 24px; background: color-mix(in oklab, var(--bg) 90%, transparent);
+    backdrop-filter: blur(12px); -webkit-backdrop-filter: blur(12px); border-bottom: 1px solid var(--line);
+  }
+  header h1 { margin: 0 6px 0 0; font-size: 17px; font-weight: 650; }
+  .group { display: inline-flex; align-items: center; gap: 6px; }
+  .segmented { display: inline-flex; border: 1px solid var(--line); border-radius: 8px; overflow: hidden; }
+  .segmented button {
+    border: 0; background: transparent; color: var(--ink); font: inherit; font-size: 12.5px;
+    padding: 5px 10px; cursor: pointer; white-space: nowrap;
+  }
+  .segmented button + button { border-left: 1px solid var(--line); }
+  .segmented button.on { background: var(--ink); color: var(--bg); }
+  .label { font-size: 12.5px; color: var(--muted); }
+  .hint { font-size: 12.5px; color: var(--muted); display: flex; align-items: center; gap: 5px; flex-wrap: wrap; }
+  .hint kbd {
+    font: inherit; font-size: 11.5px; font-weight: 600; color: var(--ink); min-width: 19px; height: 19px; padding: 0 4px;
+    display: inline-flex; align-items: center; justify-content: center; border: 1px solid var(--line); border-radius: 4px; background: var(--card);
+  }
+  .hint i { font-style: normal; margin: 0 4px; opacity: 0.5; }
+
+  main { display: flex; gap: 24px; padding: 20px 24px 60px; align-items: flex-start; }
+  nav {
+    flex: 0 0 280px; display: flex; flex-direction: column; gap: 7px;
+    position: sticky; top: calc(var(--header, 56px) + 20px);
+  }
+  nav p.intro { margin: 0 2px 4px; font-size: 13px; line-height: 1.5; color: var(--muted); }
+  nav p.intro b { color: var(--ink); font-weight: 600; }
+  .item {
+    text-align: left; font: inherit; color: inherit; background: var(--card);
+    border: 1px solid var(--line); border-radius: 12px; padding: 9px 13px 10px; cursor: pointer;
+  }
+  .item.on { border-color: var(--pick); box-shadow: 0 0 0 2px color-mix(in oklab, var(--pick) 35%, transparent); cursor: default; }
+  .item .top { display: flex; align-items: center; gap: 8px; }
+  .item .num { font-size: 12px; font-weight: 700; color: var(--muted); }
+  .item .name { flex: 1; font-size: 15px; line-height: 21px; font-weight: 600; }
+  .item p { display: none; margin: 4px 0 0; font-size: 12.5px; line-height: 1.45; color: var(--muted); }
+  .item.on p { display: block; }
+
+  #stage { flex: 1; min-width: 0; }
+  .cases { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin: 0 2px 12px; }
+  #caption { margin: 12px 2px 0; font-size: 13px; line-height: 1.55; color: var(--muted); max-width: 1100px; }
+  #caption b { color: var(--ink); font-weight: 600; }
+
+  /* ---- The app's window (its colours are set on it: see THEMES) ---- */
+  .win {
+    position: relative; overflow: hidden; border-radius: 12px; flex: none;
+    display: flex; flex-direction: column;
+    background: linear-gradient(180deg in oklab, var(--frame-top), var(--frame-bottom));
+    color: var(--text);
+    font-family: 'Waterway Sans', 'Atkinson Hyperlegible Next', -apple-system, system-ui, sans-serif;
+    box-shadow: 0 0 0 0.5px oklch(0 0 0 / 0.6), 0 18px 50px oklch(0 0 0 / 0.30);
+    user-select: none; -webkit-user-select: none;
+  }
+  .bar { position: relative; flex: none; height: 56px; display: flex; align-items: center; justify-content: center; color: var(--toolbar-text); }
+  .lights { position: absolute; left: 20px; top: 50%; transform: translateY(-50%); display: flex; gap: 8px; }
+  .lights i { width: 12px; height: 12px; border-radius: 50%; display: block; }
+  .lights i:nth-child(1) { background: oklch(0.694 0.196 26); }
+  .lights i:nth-child(2) { background: oklch(0.835 0.161 81); }
+  .lights i:nth-child(3) { background: oklch(0.728 0.217 145); }
+  .back { position: absolute; left: 84px; top: 50%; transform: translateY(-50%); display: flex; align-items: center; gap: 4px; height: 31.5px; padding: 0 10px 0 4px; font-size: 15.75px; font-weight: 500; }
+  .back svg { width: 17px; height: 17px; }
+  .bar .title { max-width: calc(100% - 200px); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 15.75px; font-weight: 600; }
+  .tabs { display: flex; gap: 4px; align-items: center; }
+  .tab { height: 31.5px; padding: 0 12px; border-radius: 999px; display: inline-flex; align-items: center; gap: 6px; font-size: 15.75px; font-weight: 600; white-space: nowrap; }
+  .tab.open { background: var(--tab-pill); color: var(--tab-pill-text); }
+  .count {
+    min-width: 18.9px; height: 18.9px; padding: 0 5px; border-radius: 999px; display: inline-flex; align-items: center; justify-content: center;
+    font-size: 11.55px; font-weight: 700;
+  }
+  .count.sortc { background: var(--sort-front); color: var(--sort-on); }
+  .count.grayc { background: var(--gray-front); color: var(--gray-on); }
+  .icons { position: absolute; right: 12px; top: 0; bottom: 0; display: flex; align-items: center; gap: 4px; }
+  .icons span { width: 34px; height: 32px; display: grid; place-items: center; }
+  .icons svg { width: 18px; height: 18px; }
+
+  .page {
+    position: relative; flex: 1; min-height: 0; margin: 0 8px; border-radius: 14px 14px 0 0;
+    background: var(--background); overflow: hidden;
+  }
+  .scroll { position: absolute; inset: 0; overflow-y: auto; scrollbar-width: none; }
+  .scroll::-webkit-scrollbar { display: none; }
+  .col { position: relative; margin: 0 auto; padding-top: 40px; }
+
+  /* A message's page (email_view.rs): the subject over it, who wrote it in the margin */
+  .subject { margin: 0 0 24px; text-align: center; font-size: 31.5px; line-height: 39.9px; font-weight: 700; color: var(--text); text-wrap: balance; }
+  .band {
+    display: flex; align-items: center; gap: 14px; margin-bottom: 24px; padding: 13px 15px 13px 17px; border-radius: 12px;
+    border: 1px solid var(--new-sender-border); background: var(--new-sender-background);
+  }
+  .band.blocked { border-color: transparent; background: var(--hover); }
+  .band > svg { flex: none; width: 22px; height: 22px; color: var(--new-sender); }
+  .band.blocked > svg { color: var(--secondary); }
+  .band .what { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+  .band .what b { font-size: 16.8px; line-height: 23.1px; font-weight: 600; color: var(--new-sender); white-space: nowrap; }
+  .band.blocked .what b { color: var(--secondary); }
+  .band .what b code { font: 400 16px ui-monospace, "SF Mono", Menlo, monospace; color: var(--text); }
+  .band .what b i { font-style: normal; opacity: 0.5; margin: 0 6px; }
+  .band .what span { font-size: 13.65px; line-height: 18.9px; color: var(--secondary); }
+  .band .btn { flex: none; display: inline-flex; align-items: center; gap: 8px; height: 35.7px; padding: 0 12px 0 7px; border-radius: 8px; border: 1px solid var(--border); background: var(--sheet); font-size: 16.8px; font-weight: 600; }
+  .band .btn.block { color: var(--danger); }
+  kbd.kc {
+    flex: none; min-width: 21px; height: 21px; padding: 0 5px; display: inline-flex; align-items: center; justify-content: center;
+    border-radius: 5px; border: 1px solid var(--border); background: var(--sheet); font: 600 11.5px/1 'Waterway Sans', sans-serif; color: var(--secondary);
+  }
+
+  .sw { position: relative; margin-bottom: 16px; }
+  .sw .who { position: absolute; top: 16px; right: calc(100% + 20px); width: var(--margin); display: flex; flex-direction: column; align-items: flex-end; text-align: right; }
+  .sw.mine .who { right: auto; left: calc(100% + 20px); align-items: flex-start; text-align: left; }
+  .pic { flex: none; width: 44px; height: 44px; margin-bottom: 10px; border-radius: 50%; background: var(--picture); display: grid; place-items: center; color: var(--secondary); }
+  .pic svg { width: 26px; height: 26px; }
+  .sw .who b { font-size: 16.8px; line-height: 22px; font-weight: 600; color: var(--heading); }
+  .sw.cur .who b, .sw.only .who b { color: var(--text); }
+  .sw .who span { margin-top: 2px; font-size: 14.7px; line-height: 21px; color: var(--secondary); }
+  /* Without room for names (a message's own window): the picture alone in the margin, the name
+     and when on a line above the sheet */
+  .sw .line { height: 25.2px; margin-bottom: 8px; padding: 0 2px; display: flex; align-items: center; gap: 7px; }
+  .sw.mine .line { justify-content: flex-end; }
+  .sw .line b { font-size: 16.8px; font-weight: 600; color: var(--heading); }
+  .sw.cur .line b, .sw.only .line b { color: var(--text); }
+  .sw .line i { font-style: normal; color: var(--placeholder); }
+  .sw .line span { font-size: 14.7px; color: var(--secondary); }
+  .sw .pic.small { position: absolute; top: -5.4px; left: -50px; width: 36px; height: 36px; margin: 0; }
+  .sw.mine .pic.small { left: auto; right: -50px; }
+  .pic.small svg { width: 21px; height: 21px; }
+  .sheet { position: relative; padding: 34px 44px 44px; background: var(--sheet); box-shadow: var(--shadow-card); font-size: 20px; line-height: 31px; cursor: default; }
+  .sheet p { margin: 0 0 16px; }
+  .sheet p:last-child { margin-bottom: 0; }
+  .sheet h4 { margin: 0 0 16px; font-size: 20px; font-weight: 400; }
+  .sheet .link { color: var(--accent); }
+  .sw.cur .sheet::before {
+    content: ""; position: absolute; left: 18px; top: 45.5px; width: 8px; height: 8px; border-radius: 50%; background: var(--selection-dot);
+  }
+  /* An unread message's folded corner, lined blue */
+  .fold { position: absolute; top: 0; right: 0; width: 24px; height: 24px; }
+  .fold .cut { position: absolute; inset: 0; background: var(--background); clip-path: polygon(0 0, 100% 0, 100% 100%); }
+  .fold .flap-shadow { position: absolute; inset: 0; filter: drop-shadow(-1.5px 2px 1.5px var(--fold-shadow)); }
+  .fold .flap { position: absolute; inset: 0 1px 1px 0; clip-path: polygon(0 0, 100% 100%, 0 100%); background: linear-gradient(225deg in oklab, var(--fold-light) 50%, var(--fold) 100%); }
+
+  /* ---- The labels: over the page, outside its scrolling, so they stay where they are ---- */
+  .labels { position: absolute; z-index: 5; display: flex; flex-direction: column; gap: 8px; pointer-events: none; }
+  .labels.corner { right: 14px; align-items: flex-end; }
+  .labels.by-sheet { align-items: flex-start; }
+  .labels.compact { right: 10px; width: 36px; align-items: center; gap: 7px; }
+  .lb { flex: none; display: inline-flex; align-items: center; white-space: nowrap; pointer-events: auto; cursor: default; }
+  .lb svg { flex: none; }
+
+  /* 1. Tinted: a pill in a tint of its color, as the band is */
+  .st-tinted { --lh: 29.4px; }
+  .st-tinted .lb { height: 29.4px; padding: 0 12px 0 9px; gap: 6px; border-radius: 999px; background: var(--tint); color: var(--ink); box-shadow: inset 0 0 0 1px var(--line); font-size: 14.7px; font-weight: 600; }
+  .st-tinted .lb svg { width: 15px; height: 15px; }
+  .st-tinted.compact .lb { width: 32px; height: 32px; padding: 0; justify-content: center; }
+  .st-tinted.compact .lb svg { width: 17px; height: 17px; }
+
+  /* 2. Drawer fronts: as the drawers along the bottom look */
+  .st-fronts { --lh: 33.6px; }
+  .st-fronts .lb {
+    height: 33.6px; padding: 0 13px 0 11px; gap: 8px; border-radius: 9px; background: var(--front); color: var(--on);
+    outline: 1px solid var(--front-edge); outline-offset: -1px; font-size: 15.75px; font-weight: 700;
+    box-shadow: inset 0 1px 0 oklch(1 0 0 / 0.30), inset 0 -2px 0 oklch(0 0 0 / 0.08), 0 3px 6px -3px var(--drawer-shadow);
+  }
+  .st-fronts .lb svg { width: 17px; height: 17px; }
+  .st-fronts.compact .lb { width: 34px; height: 34px; padding: 0; justify-content: center; }
+
+  /* 3. Ink: the icon and the name in its color, nothing round them (but the page's color, over
+     what scrolls under them) */
+  .st-ink { --lh: 25px; }
+  .st-ink .lb { height: 25px; gap: 7px; color: var(--ink); font-size: 15.75px; font-weight: 600; }
+  .st-ink .lb svg { width: 17px; height: 17px; }
+  .st-ink.compact .lb svg { width: 21px; height: 21px; }
+
+  /* 4. Dots: a dot of its color, the name in the headings' gray, as Finder's tags */
+  .st-dots { --lh: 25px; }
+  .st-dots .lb { height: 25px; gap: 8px; color: var(--heading); font-size: 15.75px; font-weight: 500; }
+  .st-dots .lb .dot { flex: none; width: 10px; height: 10px; border-radius: 50%; background: var(--ink); }
+  .st-dots.compact .lb .dot { width: 13px; height: 13px; }
+  .st-ink .lb, .st-dots .lb { background: var(--background); border-radius: 6px; box-shadow: 0 0 0 4px var(--background), 0 0 10px 6px var(--background); }
+  .st-ink.corner .lb, .st-dots.corner .lb { flex-direction: row-reverse; }
+
+  /* 5. Stamps: stamped on the page in its color's ink, a little crooked */
+  .st-stamps { --lh: 28px; gap: 10px; }
+  .st-stamps .lb {
+    height: 28px; padding: 0 10px 0 8px; gap: 6px; border: 2px solid var(--ink); border-radius: 6px; color: var(--ink);
+    font-size: 12.6px; font-weight: 700; letter-spacing: 0.1em; text-transform: uppercase;
+    background: color-mix(in oklab, var(--background) 75%, transparent); transform: rotate(-3deg); filter: url(#rough); opacity: 0.92;
+  }
+  .st-stamps .lb:nth-child(2) { transform: rotate(2deg); }
+  .st-stamps .lb svg { width: 14px; height: 14px; }
+  .st-stamps.compact .lb { width: 32px; height: 32px; padding: 0; justify-content: center; }
+  .st-stamps.compact .lb svg { width: 17px; height: 17px; }
+
+  .compact .lb > span { display: none; }
+
+  /* ---- The drawers (root/drawers.rs) ---- */
+  .mist {
+    position: absolute; z-index: 6; left: 0; right: 0; bottom: 0; height: 120px; pointer-events: none;
+    -webkit-backdrop-filter: blur(16px) saturate(1.6); backdrop-filter: blur(16px) saturate(1.6);
+    background: linear-gradient(to bottom, transparent, color-mix(in oklab, var(--background) 80%, transparent) 60%);
+    -webkit-mask-image: linear-gradient(to bottom, transparent, black 55%); mask-image: linear-gradient(to bottom, transparent, black 55%);
+  }
+  .float { position: absolute; z-index: 7; left: 14px; right: 14px; bottom: 10px; height: 45px; display: flex; gap: 8px; align-items: flex-start; }
+  .dr {
+    position: relative; min-width: 0; height: 40px; margin-top: 5px; display: flex; align-items: center; gap: 9px;
+    padding: 0 8px 0 17px; border-radius: 9px; white-space: nowrap; font-size: 16.8px; font-weight: 700;
+    background: var(--dr-bg); color: var(--dr-on);
+    box-shadow: inset 0 1px 0 oklch(1 0 0 / 0.32), inset 0 -2px 0 oklch(0 0 0 / 0.10), 0 3px 6px -3px var(--drawer-shadow);
+    transition: margin-top 0.22s, height 0.22s, box-shadow 0.22s;
+  }
+  .dr.empty { --dr-bg: var(--background); --dr-on: var(--heading); outline: 1px solid var(--border); outline-offset: -1px; }
+  .dr.sort { --dr-bg: var(--sort-front); --dr-on: var(--sort-on); }
+  .dr.later { --dr-bg: var(--later-front); --dr-on: var(--later-on); }
+  .dr.ic { padding-left: 13px; }
+  .dr.ic > svg { flex: none; width: 18px; height: 18px; }
+  .dr.on { margin-top: 0; height: 45px; box-shadow: inset 0 1px 0 oklch(1 0 0 / 0.40), inset 0 -2px 0 oklch(0 0 0 / 0.10), 0 5px 9px -4px var(--drawer-shadow); }
+  .dr .name { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+  .dr .cnt { flex: none; font-weight: 600; opacity: 0.75; font-variant-numeric: tabular-nums; }
+  .dr kbd.kb {
+    flex: none; margin-left: auto; width: 38.85px; height: 23.1px; display: inline-flex; align-items: center; justify-content: center; gap: 2px;
+    border-radius: 5px; border: 1px solid color-mix(in oklab, var(--dr-on) 40%, transparent); background: color-mix(in oklab, var(--dr-on) 10%, transparent);
+    font: 600 12.6px/1 'Waterway Sans', sans-serif; color: var(--dr-on);
+  }
+  .dr kbd.kb svg { width: 12px; height: 12px; }
+
+  /* ---- All labels: every style, light and dark ---- */
+  .board { display: flex; flex-direction: column; gap: 22px; }
+  .board h3 { display: flex; align-items: baseline; gap: 10px; margin: 0 2px 8px; font-size: 15px; font-weight: 600; cursor: pointer; }
+  .board h3 b { flex: none; font-weight: 600; white-space: nowrap; }
+  .board h3 span { font-size: 12.5px; font-weight: 400; color: var(--muted); }
+  .board h3:hover { color: var(--pick); }
+  .pair { display: grid; grid-template-columns: repeat(auto-fit, minmax(480px, 1fr)); gap: 10px; }
+  .strip {
+    border-radius: 12px; padding: 20px 22px; background: var(--background); color: var(--text);
+    font-family: 'Waterway Sans', 'Atkinson Hyperlegible Next', -apple-system, system-ui, sans-serif;
+    box-shadow: 0 0 0 0.5px oklch(0 0 0 / 0.25); display: flex; align-items: center; gap: 16px 28px; flex-wrap: wrap;
+  }
+  .strip .labels { position: static; flex-direction: row; flex-wrap: wrap; gap: 10px 12px; width: auto; }
+  .strip .labels.compact { gap: 10px; }
+  .strip .st-stamps .lb:nth-child(even) { transform: rotate(2deg); }
+  .strip .st-stamps .lb:nth-child(odd) { transform: rotate(-3deg); }
+
+  @media (prefers-reduced-motion: reduce) { .dr { transition: none; } }
+</style>
+</head>
+<body>
+<!-- The stamps' rough edge -->
+<svg width="0" height="0" style="position: absolute" aria-hidden="true">
+  <filter id="rough" x="-5%" y="-20%" width="110%" height="140%">
+    <feTurbulence type="fractalNoise" baseFrequency="0.85" numOctaves="2" seed="7" result="noise"/>
+    <feDisplacementMap in="SourceGraphic" in2="noise" scale="1.8" xChannelSelector="R" yChannelSelector="G"/>
+  </filter>
+</svg>
+<header>
+  <h1>Labels, top right</h1>
+  <span class="segmented" id="view"><button data-v="window">Window</button><button data-v="all">All labels</button></span>
+  <span class="segmented" id="theme"><button data-v="light">Light</button><button data-v="dark">Dark</button></span>
+  <span class="group"><span class="label">Window:</span><span class="segmented" id="size"><button data-v="main">Main</button><button data-v="own">A message's own</button></span></span>
+  <span class="group"><span class="label">Place:</span><span class="segmented" id="place"><button data-v="corner">In the corner</button><button data-v="sheet">By the sheet</button></span></span>
+  <span class="group"><span class="label">In a thread:</span><span class="segmented" id="rule"><button data-v="current">The current message's</button><button data-v="thread">The whole thread's</button></span></span>
+  <span class="group"><span class="label">Band:</span><span class="segmented" id="band"><button data-v="keep">As now</button><button data-v="address">Its address alone</button></span></span>
+  <span class="hint">
+    <kbd>←</kbd><kbd>→</kbd> styles <i>·</i> <kbd>1</kbd>–<kbd>6</kbd> messages <i>·</i>
+    <kbd>J</kbd><kbd>K</kbd> the current message (the thread) <i>·</i> <kbd>T</kbd> light, dark
+  </span>
+</header>
+<main>
+  <nav id="nav"></nav>
+  <section id="stage"></section>
+</main>
+<script>
+// MARK: Icons (Lucide, as assets/icons has them; alarm-clock and archive are new)
+
+const ICON = {
+  userSearch: '<circle cx="10" cy="8" r="5"/><path d="M2 21a8 8 0 0 1 10.434-7.62"/><circle cx="18" cy="18" r="3"/><path d="m22 22-1.9-1.9"/>',
+  shield: '<path d="M20 13c0 5-3.5 7.5-7.66 8.95a1 1 0 0 1-.67-.01C7.5 20.5 4 18 4 13V6a1 1 0 0 1 1-1c2 0 4.5-1.2 6.24-2.72a1.17 1.17 0 0 1 1.52 0C14.51 3.81 17 5 19 5a1 1 0 0 1 1 1z"/><path d="M12 8v4"/><path d="M12 16h.01"/>',
+  ban: '<path d="M4.929 4.929 19.07 19.071"/><circle cx="12" cy="12" r="10"/>',
+  alarm: '<circle cx="12" cy="13" r="8"/><path d="M12 9v4l2 2"/><path d="M5 3 2 6"/><path d="m22 6-3-3"/><path d="M6.38 18.7 4 21"/><path d="M17.64 18.67 20 21"/>',
+  archive: '<rect width="20" height="5" x="2" y="3" rx="1"/><path d="M4 8v11a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8"/><path d="M10 12h4"/>',
+  trash: '<path d="M10 11v6"/><path d="M14 11v6"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6"/><path d="M3 6h18"/><path d="M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/>',
+  user: '<circle cx="12" cy="8" r="5"/><path d="M20 21a8 8 0 0 0-16 0"/>',
+  chevronLeft: '<path d="m15 18-6-6 6-6"/>',
+  search: '<path d="m21 21-4.34-4.34"/><circle cx="11" cy="11" r="8"/>',
+  pen: '<path d="M12 3H5a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"/><path d="M18.375 2.625a1 1 0 0 1 3 3l-9.013 9.014a2 2 0 0 1-.853.505l-2.873.84a.5.5 0 0 1-.62-.62l.84-2.873a2 2 0 0 1 .506-.852z"/>',
+  more: '<circle cx="12" cy="12" r="1"/><circle cx="12" cy="5" r="1"/><circle cx="12" cy="19" r="1"/>',
+  arrowDown: '<path d="M12 5v14"/><path d="m19 12-7 7-7-7"/>',
+};
+const svg = (name, width = 2) =>
+  `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="${width}" stroke-linecap="round" stroke-linejoin="round">${ICON[name]}</svg>`;
+
+// MARK: The app's colours (theme.rs), light and "Warm graphite"
+
+const THEMES = {
+  light: {
+    'frame-top': 'oklch(0.620 0.120 225)', 'frame-bottom': 'oklch(0.420 0.140 258)',
+    'toolbar-text': 'oklch(0.970 0.020 230)', 'tab-pill': 'oklch(0.970 0.020 230)', 'tab-pill-text': 'oklch(0.420 0.140 258)',
+    background: 'oklch(0.984 0.005 240)', sheet: 'oklch(1 0 0)', hover: 'oklch(0.950 0.010 240)',
+    text: 'oklch(0.250 0.020 255)', heading: 'oklch(0.440 0.020 252)', secondary: 'oklch(0.520 0.020 250)',
+    placeholder: 'oklch(0.700 0.015 245)', border: 'oklch(0.880 0.010 240)', picture: 'oklch(0.925 0.010 245)',
+    accent: 'oklch(0.580 0.160 250)', danger: 'oklch(0.560 0.190 25)',
+    'new-sender': 'oklch(0.540 0.200 305)', 'new-sender-background': 'oklch(0.955 0.035 305)', 'new-sender-border': 'oklch(0.760 0.120 305)',
+    'selection-dot': 'oklch(0.760 0.150 82)',
+    'fold-light': 'oklch(0.780 0.100 240)', fold: 'oklch(0.580 0.160 250)', 'fold-shadow': 'oklch(0.300 0.050 255 / 0.30)',
+    'drawer-shadow': 'oklch(0.300 0.050 255 / 0.40)',
+    'sort-front': 'oklch(0.880 0.155 93)', 'sort-on': 'oklch(0.360 0.080 75)',
+    'later-front': 'oklch(0.635 0.195 27)', 'later-on': 'oklch(0.990 0.010 25)',
+    'gray-front': 'oklch(0.790 0.012 250)', 'gray-on': 'oklch(0.280 0.015 250)',
+    shadowColor: [0.300, 0.050, 255, 0.10],
+  },
+  dark: {
+    'frame-top': 'oklch(0.420 0.070 225)', 'frame-bottom': 'oklch(0.290 0.080 258)',
+    'toolbar-text': 'oklch(0.910 0.018 230)', 'tab-pill': 'oklch(0.225 0.009 70)', 'tab-pill-text': 'oklch(0.910 0.018 230)',
+    background: 'oklch(0.215 0.005 70)', sheet: 'oklch(0.250 0.006 70)', hover: 'oklch(0.265 0.006 70)',
+    text: 'oklch(0.880 0.010 85)', heading: 'oklch(0.770 0.010 80)', secondary: 'oklch(0.705 0.011 75)',
+    placeholder: 'oklch(0.530 0.009 75)', border: 'oklch(0.355 0.007 70)', picture: 'oklch(0.320 0.007 70)',
+    accent: 'oklch(0.720 0.130 240)', danger: 'oklch(0.720 0.165 25)',
+    'new-sender': 'oklch(0.740 0.150 305)', 'new-sender-background': 'oklch(0.300 0.060 305)', 'new-sender-border': 'oklch(0.440 0.110 305)',
+    'selection-dot': 'oklch(0.820 0.140 86)',
+    'fold-light': 'oklch(0.800 0.090 235)', fold: 'oklch(0.620 0.130 245)', 'fold-shadow': 'oklch(0 0 0 / 0.50)',
+    'drawer-shadow': 'oklch(0 0 0 / 0.45)',
+    'sort-front': 'oklch(0.760 0.125 90)', 'sort-on': 'oklch(0.240 0.045 80)',
+    'later-front': 'oklch(0.580 0.140 27)', 'later-on': 'oklch(0.950 0.012 25)',
+    'gray-front': 'oklch(0.500 0.009 70)', 'gray-on': 'oklch(0.940 0.005 70)',
+    shadowColor: [0, 0, 0, 0.45],
+  },
+};
+// theme.rs's card shadow: [how dark, down, blur (a sigma), spread].
+const CARD_SHADOW = [[0.55, 0, 0, 0.5], [0.6, 1, 3, 0], [0.4, 3, 8, -2], [0, 24, 48, -12]];
+const shadow = (layers, [l, c, h, a]) => layers
+  .map(([alpha, y, blur, spread]) => `0 ${y}px ${blur * 2}px ${spread}px oklch(${l} ${c} ${h} / ${(a * alpha).toFixed(3)})`)
+  .join(', ');
+function themeVars(theme) {
+  const t = THEMES[theme];
+  return Object.entries(t).filter(([, v]) => typeof v === 'string').map(([k, v]) => `--${k}:${v}`).join(';') +
+    `;--shadow-card:${shadow(CARD_SHADOW, t.shadowColor)}`;
+}
+
+// A label's colors. ink: its icon and name (and a stamp's ink, a dot); tint and line: a tinted
+// pill's background and hairline; front and on: a drawer front's face and what's on it (none: in
+// the page's color with a hairline, as the archive's, Spam's and Blocked's drawers are).
+// New sender's purple and Get back to's red are theirs; Spam's brown is the line under its list's
+// name; Blocked is gray, as its band is (its list's purple is New sender's).
+const TONES = {
+  light: {
+    purple: { ink: 'oklch(0.540 0.200 305)', tint: 'oklch(0.955 0.035 305)', line: 'oklch(0.760 0.120 305)', front: 'oklch(0.580 0.190 305)', on: 'oklch(0.990 0.010 305)' },
+    red: { ink: 'oklch(0.560 0.190 27)', tint: 'oklch(0.955 0.025 25)', line: 'oklch(0.800 0.090 27)', front: 'oklch(0.635 0.195 27)', on: 'oklch(0.990 0.010 25)' },
+    brown: { ink: 'oklch(0.500 0.085 55)', tint: 'oklch(0.955 0.018 60)', line: 'oklch(0.810 0.045 58)' },
+    gray: { ink: 'oklch(0.440 0.020 252)', tint: 'oklch(0.950 0.010 240)', line: 'oklch(0.880 0.010 240)' },
+  },
+  dark: {
+    purple: { ink: 'oklch(0.740 0.150 305)', tint: 'oklch(0.300 0.060 305)', line: 'oklch(0.440 0.110 305)', front: 'oklch(0.540 0.150 305)', on: 'oklch(0.960 0.010 305)' },
+    red: { ink: 'oklch(0.720 0.165 25)', tint: 'oklch(0.300 0.050 25)', line: 'oklch(0.460 0.100 27)', front: 'oklch(0.580 0.140 27)', on: 'oklch(0.950 0.012 25)' },
+    brown: { ink: 'oklch(0.700 0.080 60)', tint: 'oklch(0.285 0.025 60)', line: 'oklch(0.420 0.045 60)' },
+    gray: { ink: 'oklch(0.770 0.010 80)', tint: 'oklch(0.265 0.006 70)', line: 'oklch(0.355 0.007 70)' },
+  },
+};
+
+// MARK: The labels, and the styles
+
+// In this order: where the message is, then who sent it.
+const LABELS = {
+  spam: { name: 'Spam', icon: 'shield', tone: 'brown' },
+  later: { name: 'Get back to', icon: 'alarm', tone: 'red' },
+  archive: { name: 'Archived', icon: 'archive', tone: 'gray' },
+  newSender: { name: 'New sender', icon: 'userSearch', tone: 'purple' },
+  blocked: { name: 'Blocked', icon: 'ban', tone: 'gray' },
+};
+const ORDER = Object.keys(LABELS);
+
+const STYLES = [
+  { id: 'tinted', name: 'Tinted', tagline: 'A pill in a tint of its color, a hairline round it, as the band under the subject is: the icon and the name in the color.' },
+  { id: 'fronts', name: 'Drawer fronts', tagline: "Each as its drawer along the bottom looks: Get back to red; Archived, Spam and Blocked in the page's color with a hairline, as theirs are; New sender purple. The label says what the drawer pulled out under it says, in its look." },
+  { id: 'ink', name: 'Ink', tagline: 'Nothing round them: the icon and the name in the color, as quiet as the name and the date in the margin. In the corner, the icon on the right, by the edge.' },
+  { id: 'dots', name: 'Dots', tagline: "A dot of the color and the name in the headings' gray, as Finder's tags. The quietest; in a message's own window, the dot alone says little." },
+  { id: 'stamps', name: 'Stamps', tagline: 'Stamped on the page in the color\'s ink, capitals, a little crooked and rough at the edge: paper, as the sheets and the envelopes are.' },
+];
+
+function labelHtml(id, theme, style) {
+  const L = LABELS[id];
+  const t = TONES[theme][L.tone];
+  const vars = [
+    `--ink:${t.ink}`, `--tint:${t.tint}`, `--line:${t.line}`,
+    `--front:${t.front || 'var(--background)'}`, `--on:${t.on || 'var(--heading)'}`,
+    `--front-edge:${t.front ? 'transparent' : 'var(--border)'}`,
+  ].join(';');
+  const mark = style === 'dots' ? '<i class="dot"></i>' : svg(L.icon, style === 'fronts' ? 2.2 : 2);
+  return `<span class="lb" style="${vars}" title="${L.name}">${mark}<span>${L.name}</span></span>`;
+}
+
+// MARK: The messages (sample.rs's)
+
+const p = (...paragraphs) => paragraphs.map(text => text.startsWith('#') ? `<h4>${text.slice(1)}</h4>` : `<p>${text}</p>`).join('');
+const SARAH = { from: 'Sarah Miller', address: 'sarah@millerlabs.io', sender: 'approved' };
+const ME = { from: 'Me', address: 'me@example.com', sender: 'me', box: 'sent' };
+
+const CASES = [
+  {
+    id: 'new', short: 'New sender', list: 'Sort through', subject: '5 Rust roles that match your profile',
+    messages: [{
+      from: 'Emma from TalentHub', address: 'emma@talenthub.io', sender: 'new', box: 'inbox', when: '9 hours ago', unread: true,
+      body: p('Hi there!', 'We found 5 new Rust roles that match your profile:',
+        '- Senior Rust Engineer, remote (EU)<br>- Systems Engineer, Berlin<br>- Staff Engineer, Vienna',
+        "Click through to see the salaries. Tracking pixels and logos aren't loaded until you approve this sender.", 'Emma'),
+    }],
+  },
+  {
+    id: 'spam', short: 'Spam', list: 'Spam', subject: 'Your account has been suspended',
+    messages: [{
+      from: 'Account Security', address: 'security@paypa1-verify.com', sender: 'new', box: 'spam', when: '2 hours ago', unread: true,
+      body: p('Dear customer,', 'We noticed unusual activity on your account and suspended it for your protection. Verify your identity within 24 hours to avoid permanent closure:',
+        '<span class="link">http://paypa1-verify.com/secure/login</span>', 'Security Team'),
+    }],
+  },
+  {
+    id: 'blocked', short: 'Blocked', list: 'Blocked', subject: 'Quick question about your signups',
+    messages: [{
+      from: 'Kevin from GrowthLoop', address: 'kevin@growthloop-mail.com', sender: 'blocked', box: 'blocked', when: '20 hours ago', unread: true,
+      body: p('Hi,', "I came across your project and had to ask: who handles your growth? We help indie apps triple their signups in 90 days, or you don't pay.",
+        'Worth a 15-minute call this week?', 'Kevin'),
+    }],
+  },
+  {
+    id: 'later', short: 'Get back to', list: 'Get back to', subject: 'Daňové priznanie: doklady',
+    messages: [{
+      from: 'Tomáš Kováč', address: 'tomas@kovac-uctovnictvo.sk', sender: 'approved', box: 'later', when: '3 days ago',
+      body: p('Dobrý deň,', 'do konca januára potrebujem potvrdenie o príjmoch a výpisy z účtu za celý rok, aby sme stihli podať daňové priznanie včas.',
+        'S pozdravom<br>Tomáš Kováč'),
+    }],
+  },
+  {
+    id: 'thread', short: 'An archived thread', list: 'Archive', subject: 'Roadmap for 2027',
+    messages: [
+      {
+        ...SARAH, box: 'archive', when: '30 hours ago',
+        body: p('Hi,', "Here's the first full draft of the roadmap for next year, as promised after Thursday's call. It's long, sorry: I'd rather we argue about it now than in March. Read it when you have a quiet hour, not between meetings.",
+          '#Where we are',
+          'We end the year with revenue up about 30% on last year, almost all of it from the annual plans. Churn is flat at a little under 2% a month, which is fine but not great: most of the people who leave do it in their first six weeks, and most of them never set up sync on a second device. Support grew faster than revenue, mainly questions about sync conflicts and about importing from other apps. We answered almost all of them within a day, but only because you and I kept answering them at night.',
+          '#The big themes',
+          "1. Sync that nobody has to think about. Right now sync is good when it works and confusing when it doesn't. The conflict dialog is the most complained-about screen in the app, by far. I want the first half of the year to go into a rewrite of the sync engine on top of the new storage layer, with conflicts resolved on their own wherever we can and explained plainly where we can't.",
+          "2. The first week. If people who set up a second device stay, then the first week should get them there. That means an onboarding that's about their data, not a tour of the toolbar: import first, then sync, then the rest, with a person to write to when it goes wrong.",
+          "3. Pricing. The monthly plan is cheap next to the annual one, and the team plan is a spreadsheet and three emails. I'd like a proper team plan, with invoices, by the summer.",
+          "4. Platform. Windows keeps coming up in sales calls. I don't think we should build it next year, but I think we should decide, with numbers, whether we build it in 2028.",
+          '#What I\'m not sure about',
+          'The sync rewrite is the riskiest part by far. If it slips, everything after it slips. One way to make it safer is to do it in two steps: the storage layer and conflicts resolved on their own first, the new protocol later.',
+          "Could you go through it and mark what you disagree with? A rough estimate for the sync work would help too, even a range.", 'Thanks,<br>Sarah'),
+      },
+      {
+        ...ME, when: '29 hours ago',
+        body: p('Hi Sarah,', "Thanks, that's a lot to take in, in a good way. Two quick questions before I read it properly tonight: does the storage migration have to ship before the holidays, or is the end of January fine? And who owns the pricing page while you're doing the interviews?"),
+      },
+      {
+        ...SARAH, box: 'archive', when: '2 hours ago', unread: true,
+        body: p('Hi,', "Good questions, and the answers got long, so here they are with everything else I've been thinking about since Thursday.",
+          '#The storage migration',
+          "The end of January is fine. Better than fine: I'd rather it went out after the holidays, when people are back and we're all here to answer them. So: code complete before the break, a beta with the volunteers in the second week of January, and everyone by the end of the month if the beta is quiet.",
+          '#Pricing',
+          "I own the pricing page until the research is done, and then whoever does the team plan owns it with me. I don't want to change prices in the middle of the interviews: the people we talk to would see the page change under them and we'd learn nothing.",
+          '#The sync estimate',
+          "I asked around about how other teams did their sync rewrites. Everyone I talked to said the same two things: it took about twice as long as they planned, and what took longest wasn't the protocol but moving the old data and the old clients over. So my plan is to assume the two steps, and plan for the first one to take the whole of Q1 and half of Q2, with the second in Q3.",
+          '#Next',
+          "I'll fold your answers and these into the document over the weekend and send round the version for the planning day on Monday. If anything here is wrong, tell me before then.", 'Sarah'),
+      },
+    ],
+  },
+  {
+    id: 'inbox', short: 'Nothing to say', list: 'Sort through', subject: 'Contract for the redesign',
+    messages: [{
+      from: 'Maria Chen', address: 'maria@acme-design.com', sender: 'approved', box: 'inbox', when: '30 hours ago',
+      body: p('Hi,', 'Attached is the contract for the website redesign we talked about on Tuesday. The scope is the same as in the proposal: the marketing site, the documentation and the new pricing page.',
+        'Could you sign it by Friday? Then we can start on the 14th.', 'Thanks,<br>Maria'),
+    }],
+  },
+];
+
+// Where a message is, and who sent it, as labels: Sort through (the inbox) and Sent have none.
+function labelsOf(messages) {
+  const found = new Set();
+  for (const m of messages) {
+    if (m.box === 'spam') found.add('spam');
+    if (m.box === 'later') found.add('later');
+    if (m.box === 'archive') found.add('archive');
+    if (m.sender === 'new') found.add('newSender');
+    if (m.sender === 'blocked') found.add('blocked');
+  }
+  return ORDER.filter(id => found.has(id));
+}
+
+const DRAWER_OF = { inbox: 'sort', later: 'later', archive: 'archive', spam: 'spam', blocked: 'blocked', trash: 'trash' };
+const DRAWERS = [
+  { id: 'archive', name: 'Archive', key: 'A', kind: 'empty', width: 282.55 },
+  { id: 'sort', name: 'Sort through', key: 'S', kind: 'sort', count: 9 },
+  { id: 'later', name: 'Get back to', key: 'D', kind: 'later', count: 1 },
+  { id: 'spam', icon: 'shield', key: 'X', kind: 'empty', width: 88.85 },
+  { id: 'blocked', icon: 'ban', key: 'E', kind: 'empty', width: 88.85 },
+  { id: 'trash', icon: 'trash', key: '⌫', kind: 'empty', width: 88.85 },
+];
+const DRAWER_NAMES = { archive: 'the archive', sort: 'Sort through', later: 'Get back to', spam: 'Spam', blocked: 'Blocked', trash: 'the Trash' };
+
+// What the page shows: the current message's labels and drawer, or (a thread, "the whole
+// thread's") all of theirs, the drawer of the newest that's in one.
+function shown(c) {
+  const ms = c.messages;
+  if (state.rule === 'current' || ms.length === 1) {
+    const m = ms[current(c)];
+    return { labels: labelsOf([m]), drawer: DRAWER_OF[m.box] };
+  }
+  const inDrawer = [...ms].reverse().find(m => DRAWER_OF[m.box]);
+  return { labels: labelsOf(ms), drawer: inDrawer && DRAWER_OF[inDrawer.box] };
+}
+
+// MARK: State
+
+const SAVED = 'waterway-labels';
+const state = Object.assign({
+  view: 'window', theme: 'light', size: 'main', place: 'corner', rule: 'current', band: 'keep',
+  style: 'tinted', case: 'spam', current: {},
+}, JSON.parse(localStorage.getItem(SAVED) || '{}'),
+  // #style=fronts&case=thread&…: a link to a state.
+  Object.fromEntries(new URLSearchParams(location.hash.slice(1))));
+if (typeof state.current !== 'object') state.current = {};
+const save = () => localStorage.setItem(SAVED, JSON.stringify(state));
+const theCase = () => CASES.find(c => c.id === state.case) || CASES[0];
+const current = c => Math.min(state.current[c.id] ?? 0, c.messages.length - 1);
+
+// MARK: Rendering
+
+const SIZES = { main: { w: 1280, h: 1050, sheet: 880 }, own: { w: 1000, h: 820, sheet: 864 } };
+
+function bandHtml(c) {
+  const m = c.messages.find(m => m.sender === 'new' || m.sender === 'blocked');
+  if (!m) return '';
+  const blocked = m.sender === 'blocked';
+  const what = blocked ? 'Blocked' : 'New sender';
+  const note = blocked ? "Nothing remote loads from their mail: they're blocked." : 'Nothing remote loads from their mail until you approve them.';
+  const title = state.band === 'keep' ? `${what}<i>·</i>` : '';
+  return `<div class="band${blocked ? ' blocked' : ''}">${svg(blocked ? 'ban' : 'userSearch')}
+    <div class="what"><b>${title}<code>${m.address}</code></b><span>${note}</span></div>
+    <span class="btn"><kbd class="kc">Q</kbd>Approve</span>
+    <span class="btn${blocked ? '' : ' block'}"><kbd class="kc">E</kbd>${blocked ? 'Unblock' : 'Block'}</span>
+  </div>`;
+}
+
+function sheetHtml(c, m, i) {
+  const thread = c.messages.length > 1;
+  const cur = thread && i === current(c);
+  const mine = m.sender === 'me';
+  const classes = ['sw', mine ? 'mine' : '', cur ? 'cur' : '', thread ? '' : 'only'].filter(Boolean).join(' ');
+  const fold = m.unread ? '<div class="fold"><div class="cut"></div><div class="flap-shadow"><div class="flap"></div></div></div>' : '';
+  const who = state.size === 'main'
+    ? `<div class="who"><div class="pic">${svg('user')}</div><b>${m.from}</b><span>${m.when}</span></div>`
+    : `<div class="line"><b>${m.from}</b><i>·</i><span>${m.when}</span></div><div class="pic small">${svg('user')}</div>`;
+  return `<div class="${classes}" data-i="${i}">${who}<div class="sheet">${fold}${m.body}</div></div>`;
+}
+
+function drawersHtml(open) {
+  return `<div class="mist"></div><div class="float">${DRAWERS.map(d => {
+    const on = d.id === open ? ' on' : '';
+    const flex = d.width ? `flex:0 0 ${d.width}px` : 'flex:1 1 0';
+    const face = d.icon ? svg(d.icon) : `<span class="name">${d.name}</span>${d.count ? `<span class="cnt">${d.count}</span>` : ''}`;
+    return `<div class="dr ${d.kind}${d.icon ? ' ic' : ''}${on}" style="${flex}">${face}<kbd class="kb">${svg('arrowDown', 2.5)}${d.key}</kbd></div>`;
+  }).join('')}</div>`;
+}
+
+function labelsHtml(c) {
+  const size = SIZES[state.size];
+  const { labels } = shown(c);
+  const pageWidth = size.w - 16;
+  let where;
+  let style = '';
+  if (state.size === 'own') where = 'compact';
+  else if (state.place === 'corner') where = 'corner';
+  else {
+    where = 'by-sheet';
+    style = `left:${(pageWidth - size.sheet) / 2 + size.sheet + 20}px;`;
+  }
+  // The first label's middle level with the subject's first line's: 40 down, 39.9 high.
+  const lh = { tinted: 29.4, fronts: 33.6, ink: 25, dots: 25, stamps: 28 }[state.style];
+  const compactH = { tinted: 32, fronts: 34, ink: 25, dots: 25, stamps: 32 }[state.style];
+  const top = 40 + 39.9 / 2 - (where === 'compact' ? compactH : lh) / 2;
+  return `<div class="labels st-${state.style} ${where}" style="${style}top:${top}px">${labels.map(id => labelHtml(id, state.theme, state.style)).join('')}</div>`;
+}
+
+function windowHtml(c) {
+  const size = SIZES[state.size];
+  const main = state.size === 'main';
+  const bar = main
+    ? `<div class="lights"><i></i><i></i><i></i></div>
+       <div class="back">${svg('chevronLeft')}${c.list}</div>
+       <div class="tabs"><span class="tab open">Inbox <b class="count sortc">9</b></span><span class="tab">Sent</span><span class="tab">News</span><span class="tab">Drafts <b class="count grayc">1</b></span></div>
+       <div class="icons"><span>${svg('search')}</span><span>${svg('pen')}</span><span>${svg('more')}</span></div>`
+    : `<div class="lights"><i></i><i></i><i></i></div><div class="title">${c.subject}</div>`;
+  // The margin beside the sheet: what's left of the page, less the gap and the edge.
+  const margin = (size.w - 16 - size.sheet) / 2 - 30;
+  const column = `<div class="col" style="width:${size.sheet}px;--margin:${margin}px;padding-bottom:${main ? 120 : 40}px">
+      <h1 class="subject">${c.subject}</h1>${bandHtml(c)}${c.messages.map((m, i) => sheetHtml(c, m, i)).join('')}
+    </div>`;
+  return `<div class="win" id="win" style="width:${size.w}px;height:${size.h}px;${themeVars(state.theme)}">
+    <div class="bar">${bar}</div>
+    <div class="page" id="page"><div class="scroll" id="scroll">${column}</div>
+      <div id="labels">${labelsHtml(c)}</div>${main ? `<div id="drawers">${drawersHtml(shown(c).drawer)}</div>` : ''}</div>
+  </div>`;
+}
+
+function captionHtml(c) {
+  const { labels, drawer } = shown(c);
+  const names = labels.map(id => `<b>${LABELS[id].name}</b>`);
+  const said = names.length ? names.join(' and ') : 'no label';
+  const thread = c.messages.length > 1;
+  const parts = [];
+  if (thread) {
+    const m = c.messages[current(c)];
+    parts.push(state.rule === 'current'
+      ? `A thread: the labels are the current message's (the gold dot; <b>J</b> and <b>K</b> or a click move it), ${m.sender === 'me' ? 'mine, in Sent, which has none' : `${m.from}'s`}: ${said}.`
+      : `A thread: the labels are all of its messages', whichever is current: ${said}.`);
+  } else {
+    parts.push(`This message has ${said}${labels.length ? '' : ': Sort through is where mail is until it\'s sorted, so it says nothing (nor would Sent)'}.`);
+  }
+  if (state.size === 'main') {
+    parts.push(drawer ? `Its drawer, ${DRAWER_NAMES[drawer]}, is pulled out below.` : 'No drawer is pulled out: it\'s in none.');
+    parts.push(state.place === 'corner'
+      ? 'The labels are in the page\'s top right corner, their right edge over the Trash\'s.'
+      : 'The labels are by the sheet, where my name is beside my own messages: scrolled, those go under them.');
+  } else {
+    parts.push("In a message's own window the margins only have room for a picture: each label is its icon, its name in a tooltip (the mouse over it). No drawers here yet.");
+  }
+  parts.push('Scroll the page: the labels stay where they are, level with where the subject was.');
+  return parts.join(' ');
+}
+
+function boardHtml() {
+  return `<div class="board">${STYLES.map(s => `
+    <div><h3 data-style="${s.id}"><b>${s.name}</b> <span>${s.tagline}</span></h3>
+      <div class="pair">${['light', 'dark'].map(theme => `
+        <div class="strip" style="${themeVars(theme)}">
+          <div class="labels st-${s.id}">${ORDER.map(id => labelHtml(id, theme, s.id)).join('')}</div>
+          <div class="labels st-${s.id} compact">${ORDER.map(id => labelHtml(id, theme, s.id)).join('')}</div>
+        </div>`).join('')}
+      </div></div>`).join('')}</div>`;
+}
+
+function navHtml() {
+  return `<p class="intro">Phase 4.8: <b>a message's labels in the top right</b>, level with the subject, staying there as the page scrolls; none under the name any more. The drawer the message is in is pulled out meanwhile. Five styles:</p>` +
+    STYLES.map((s, i) => `<button class="item${s.id === state.style ? ' on' : ''}" data-style="${s.id}">
+      <div class="top"><span class="num">${i + 1}</span><span class="name">${s.name}</span></div><p>${s.tagline}</p></button>`).join('');
+}
+
+let lastKey = null;
+function render() {
+  document.body.classList.toggle('dark-ui', state.theme === 'dark');
+  for (const id of ['view', 'theme', 'size', 'place', 'rule', 'band']) {
+    for (const b of document.querySelectorAll(`#${id} button`)) b.classList.toggle('on', b.dataset.v === state[id]);
+  }
+  document.getElementById('nav').innerHTML = navHtml();
+  const stage = document.getElementById('stage');
+  if (state.view === 'all') {
+    lastKey = null;
+    stage.innerHTML = boardHtml();
+    return;
+  }
+  const c = theCase();
+  const key = `${c.id}/${state.size}/${state.band}`;
+  const before = document.getElementById('scroll');
+  const keep = key === lastKey && before ? before.scrollTop : 0;
+  stage.innerHTML = `<div class="cases"><span class="label">Message:</span><span class="segmented" id="case">${CASES.map((x, i) =>
+      `<button data-v="${x.id}" class="${x.id === c.id ? 'on' : ''}">${i + 1}. ${x.short}</button>`).join('')}</span></div>
+    <div id="fit">${windowHtml(c)}</div><p id="caption">${captionHtml(c)}</p>`;
+  document.getElementById('scroll').scrollTop = lastKey === null && state.scroll ? +state.scroll : keep;
+  delete state.scroll;
+  lastKey = key;
+  fit();
+}
+
+// The window at 1:1, or smaller where it doesn't fit.
+function fit() {
+  const win = document.getElementById('win');
+  if (!win) return;
+  const size = SIZES[state.size];
+  const header = document.querySelector('header').offsetHeight;
+  document.documentElement.style.setProperty('--header', `${header}px`);
+  const stage = document.getElementById('stage');
+  const width = stage.clientWidth;
+  const height = window.innerHeight - header - 120;
+  win.style.zoom = Math.min(1, width / size.w, height / size.h);
+}
+
+// j and k: the current message, the column gliding to it, a little above the middle of the page
+// (at its top, if it's taller than the page).
+function step(by) {
+  const c = theCase();
+  if (c.messages.length < 2) return;
+  const next = Math.max(0, Math.min(c.messages.length - 1, current(c) + by));
+  pick(next);
+}
+function pick(i) {
+  const c = theCase();
+  state.current[c.id] = i;
+  save();
+  render();
+  const scroll = document.getElementById('scroll');
+  const sheet = scroll.querySelector(`.sw[data-i="${i}"]`);
+  const room = scroll.clientHeight - 120;
+  const top = sheet.offsetHeight > room ? sheet.offsetTop - 24 : sheet.offsetTop - (room - sheet.offsetHeight) * 0.4;
+  scroll.scrollTo({ top: Math.max(0, top), behavior: 'smooth' });
+}
+
+// MARK: Input
+
+document.querySelector('header').addEventListener('click', event => {
+  const b = event.target.closest('.segmented button');
+  if (!b) return;
+  const group = b.parentElement.id;
+  state[group] = b.dataset.v;
+  save();
+  render();
+});
+document.getElementById('nav').addEventListener('click', event => {
+  const item = event.target.closest('[data-style]');
+  if (!item) return;
+  state.style = item.dataset.style;
+  save();
+  render();
+});
+document.getElementById('stage').addEventListener('click', event => {
+  const choice = event.target.closest('#case button');
+  if (choice) {
+    state.case = choice.dataset.v;
+    save();
+    render();
+    return;
+  }
+  const heading = event.target.closest('[data-style]');
+  if (heading) {
+    state.style = heading.dataset.style;
+    state.view = 'window';
+    save();
+    render();
+    return;
+  }
+  const sheet = event.target.closest('.sw');
+  if (sheet && theCase().messages.length > 1) pick(+sheet.dataset.i);
+});
+document.addEventListener('keydown', event => {
+  if (event.metaKey || event.ctrlKey || event.altKey) return;
+  const styles = STYLES.map(s => s.id);
+  const at = styles.indexOf(state.style);
+  if (event.key === 'ArrowRight' || event.key === 'ArrowLeft') {
+    state.style = styles[(at + (event.key === 'ArrowRight' ? 1 : styles.length - 1)) % styles.length];
+  } else if (/^[1-6]$/.test(event.key)) {
+    state.case = CASES[+event.key - 1].id;
+    state.view = 'window';
+  } else if (event.key === 'j') {
+    step(1);
+    return;
+  } else if (event.key === 'k') {
+    step(-1);
+    return;
+  } else if (event.key === 't') {
+    state.theme = state.theme === 'light' ? 'dark' : 'light';
+  } else {
+    return;
+  }
+  event.preventDefault();
+  save();
+  render();
+});
+window.addEventListener('resize', fit);
+render();
+</script>
+</body>
+</html>
