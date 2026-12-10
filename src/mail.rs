@@ -7,7 +7,7 @@ use std::borrow::Cow;
 use std::time::Duration;
 
 use anyhow::{Context as _, Result};
-use chrono::{DateTime, Utc};
+use chrono::Utc;
 use gpui::{App, AppContext, ClipboardItem, Context, Entity, EventEmitter, Global};
 
 use crate::LogErr;
@@ -15,8 +15,8 @@ use crate::address::Address;
 use crate::debug_log;
 use crate::shake;
 use crate::store::{
-    Email, EmailId, HeldOut, Mailbox, Moved, PutBack, Refiled, Role, Sender, Store, TRASH_DAYS,
-    ThreadId, ThreadState,
+    Email, EmailId, HeldOut, Mailbox, Moved, Purge, PutBack, Refiled, Role, Sender, Store,
+    TRASH_DAYS, ThreadId, ThreadState,
 };
 
 /// What's done to a message: a move is its whole thread's (`Store::set_thread_state`), from any
@@ -323,8 +323,22 @@ impl Mail {
     /// Empties the Trash: everything in it deleted for good, after asking (`confirm.rs`).
     /// Returns how many messages went.
     pub fn empty_trash(&mut self, cx: &mut Context<Self>) -> Result<usize> {
-        let destroyed = self.destroy_trash(None, cx)?;
+        let destroyed = self.destroy_trash(Purge::All, cx)?;
         debug_log(format_args!("emptied the trash: {destroyed} emails"));
+        Ok(destroyed)
+    }
+
+    /// "Permanently delete this thread", under a thread in the Trash, after asking (`confirm.rs`):
+    /// the thread of message `id` deleted for good, but what's waiting to be sent. Returns how
+    /// many messages went (none for a thread that isn't in the Trash).
+    pub fn delete_thread(&mut self, id: EmailId, cx: &mut Context<Self>) -> Result<usize> {
+        let Some(thread) = cx.global::<Store>().thread_of(id)? else {
+            return Ok(0);
+        };
+        let destroyed = self.destroy_trash(Purge::Thread(thread), cx)?;
+        debug_log(format_args!(
+            "deleted the thread of email {id} for good: {destroyed} emails"
+        ));
         Ok(destroyed)
     }
 
@@ -332,7 +346,7 @@ impl Mail {
     fn purge_trash(&mut self, cx: &mut Context<Self>) {
         let before = Utc::now() - chrono::Duration::days(TRASH_DAYS);
         match self
-            .destroy_trash(Some(before), cx)
+            .destroy_trash(Purge::Before(before), cx)
             .log_err("clear the trash")
         {
             None | Some(0) => {}
@@ -344,12 +358,8 @@ impl Mail {
 
     /// Deletes threads in the Trash for good (`Store::destroy_trash`), and what was done to them
     /// for ⌘Z with them: there's nothing to put back.
-    fn destroy_trash(
-        &mut self,
-        before: Option<DateTime<Utc>>,
-        cx: &mut Context<Self>,
-    ) -> Result<usize> {
-        let destroyed = cx.global::<Store>().destroy_trash(before)?;
+    fn destroy_trash(&mut self, purge: Purge, cx: &mut Context<Self>) -> Result<usize> {
+        let destroyed = cx.global::<Store>().destroy_trash(purge)?;
         if destroyed.is_empty() {
             return Ok(0);
         }

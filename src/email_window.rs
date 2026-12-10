@@ -109,6 +109,17 @@ impl EmailWindow {
         let id = self.current(cx);
         confirm::act(self, action, id, window, cx);
     }
+    /// "Permanently delete this thread", under its thread in the Trash: after asking, it's deleted
+    /// for good, and the window closes as it reloads (`MailEvent::Changed`), but for what's
+    /// waiting to be sent, which stays in it.
+    fn delete_thread(&mut self, _: &DeleteThread, window: &mut Window, cx: &mut Context<Self>) {
+        let id = self.current(cx);
+        confirm::delete_thread(self, id, window, cx, move |_, _, cx| {
+            let result = mail::mail(cx).update(cx, |mail, cx| mail.delete_thread(id, cx));
+            result.log_err("delete a thread");
+        });
+    }
+
     fn close(&mut self, _: &CloseWindow, window: &mut Window, _: &mut Context<Self>) {
         debug_log(format_args!("closed the window of email {}", self.id));
         window.remove_window();
@@ -186,6 +197,7 @@ impl Render for EmailWindow {
                 cx.listener(|this, _: &GoBack, window, cx| this.close(&CloseWindow, window, cx)),
             )
             .map(|this| on_mail_actions(this, cx, Self::act))
+            .on_action(cx.listener(Self::delete_thread))
             .on_action(cx.listener(move |_, _: &CopySenderAddress, _, cx| {
                 mail::copy_sender_address(id, cx);
             }))

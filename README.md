@@ -149,7 +149,9 @@ What it's for:
   is a drawer; Drafts is the last tab. It keeps a thread 30 days, as it says under its name, then
   deletes it for good (as the app starts, and every hour while it runs); "Permanently delete
   all", outlined in red in the middle under its mail, deletes all of it for good, after asking
-  (Return, Escape). Gone for good, the
+  (Return, Escape), and "Permanently delete this thread", the same under a thread open there, all
+  of that thread (its page goes on to the next in the list, as sorting it would, or its own window
+  closes). Gone for good, the
   server's told to destroy it too, and ⌘Z has nothing of it to put back. What's waiting to be sent
   stays until it's gone (the server needs it to send it).
 - **Blocking.** `e` (beside `q` on a new sender's message) blocks the sender for good: their
@@ -351,7 +353,7 @@ and `q` have none (`⌘E` is monospaced while writing, `⌘Q` quits), nor has `w
 | `store/schema.rs` | the tables (`SCHEMA`) and every change to them since (`MIGRATIONS`) |
 | `store/model.rs` | what the rest of the app reads and writes: a message (whole, or as a list row), attachments, senders, drafts |
 | `store/mailbox.rs` | the mailboxes, as the database names them |
-| `store/changes.rs` | moving a message and marking it read, the Trash emptied, and the changes the server's told of (`Change`, `pending_changes`) |
+| `store/changes.rs` | moving a message and marking it read, the Trash emptied (or a thread in it deleted: `Purge`), and the changes the server's told of (`Change`, `pending_changes`) |
 | `store/settings.rs` | who mail is sent as, signatures, language rules, the spellchecker's words, settings |
 | `store/rows.rs` | the columns each query reads, and the structs made from them |
 | `store/held.rs` | messages held out of a thread into Spam or Blocked (or the Trash), each on a thread of its own, and put back in it |
@@ -365,7 +367,7 @@ and `q` have none (`⌘E` is monospaced while writing, `⌘Q` quits), nor has `w
 | `tab_pill.rs` | the open tab's pill sliding over to the next one |
 | `mail_list.rs` | the list of messages: its name over it (the Trash's with how long it keeps mail; under its mail, "Permanently delete all"), and the dates over a mailbox's, paged |
 | `underline.rs` | the line under the open drawer's name, thinning out to a point on the left and a soft tip on the right, drawn in as it opens (its outline unit tested) |
-| `email_view.rs` | a message on its sheet: body, attachments, marking it read in its corner; the band over a new or blocked sender's (their address, what doesn't load, Approve and Block); its thread, every message in full, the current one with the gold dot |
+| `email_view.rs` | a message on its sheet: body, attachments, marking it read in its corner; the band over a new or blocked sender's (their address, what doesn't load, Approve and Block); its thread, every message in full, the current one with the gold dot; in the Trash, "Permanently delete this thread" under it |
 | `margin.rs` | who wrote a message, beside its sheet: their picture, name and when, theirs on the left, mine on the right |
 | `labels.rs` | a thread's labels (where it is, who sent it), stamped in the top right of its page, staying there as it scrolls |
 | `labels/stamp.rs` | a label's stamp as SVG: its frame, icon and letters (the font's outlines), turned and rough at the edge (no gpui: unit tested) |
@@ -379,7 +381,7 @@ and `q` have none (`⌘E` is monospaced while writing, `⌘Q` quits), nor has `w
 | `settings_page.rs` | identity, signatures, language rules |
 | `help.rs` | the keyboard shortcuts panel |
 | `keys.rs` | the mail actions and their key bindings (`on_mail_actions` hooks them up in a window) |
-| `confirm.rs` | a question over the page before something that lasts (moving a sender to News, an approved sender's message to Spam, blocking them, emptying the Trash), Return or Escape; `confirm::act` asks before a mail action that asks first, in either window (`Asks`) |
+| `confirm.rs` | a question over the page before something that lasts (moving a sender to News, an approved sender's message to Spam, blocking them, emptying the Trash or deleting a thread in it), Return or Escape; `confirm::act` asks before a mail action that asks first, in either window (`Asks`) |
 | `languages.rs` | language rules: address, domain, top-level domain |
 | `rich.rs` | rich text, what a message's sheet shows and what's written: paragraphs (text, headings, list items, a table's rows; quoted or not) and spans (bold, italic, struck through, monospaced, links, images); plain text and our subset of HTML out (no gpui: unit tested) |
 | `rich/from_text.rs` | a text part as rich text, tidied: `format=flowed` joined, `>` quotes, links written out by newsletters (`text ( URL )`, `<URL>`, `[URL]`) shown as their text, `**bold**`, leftover HTML codes decoded, invisible padding gone, Outlook's unquoted original made a quote |
@@ -468,8 +470,9 @@ label, Archived, staying where it is; `a` there shaking it, archived already; in
 archive's list, m folding its corner back down and up again), scrolls the archive until it loads the
 next page and goes to its very end with G, glides half a page down and back up its list with ⌃D and
 ⌃U (the selection staying, a nudge of the mouse too), moves through the ⋮ menu by keyboard, switches
-to dark mode and back, empties the Trash with the button under its last row, in the middle (Escape
-at the question first, then Return), opens the
+to dark mode and back, deletes a thread in the Trash with the button under it and empties the Trash
+with the button under its last row, each in the middle (Escape at the question first, then Return),
+opens the
 settings and the shortcuts, and quits and relaunches, a message 30 days in the Trash (by hand)
 deleted for good as it starts. Each step is checked against the app's log (`WATERWAY_DEBUG`) and the
 database. Screenshots, the log and a recording go to `target/e2e/<timestamp>/`.

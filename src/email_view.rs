@@ -61,8 +61,8 @@ use crate::fold::{self, Folding};
 use crate::format;
 use crate::glide::{Glide, StillMouse};
 use crate::keys::{
-    ApproveSender, Block, FirstEmail, HalfPageDown, HalfPageUp, LastEmail, NextEmail, OpenOriginal,
-    PreviousEmail, ScrollDown, ScrollUp, ToggleQuote,
+    ApproveSender, Block, DeleteThread, FirstEmail, HalfPageDown, HalfPageUp, LastEmail, NextEmail,
+    OpenOriginal, PreviousEmail, ScrollDown, ScrollUp, ToggleQuote,
 };
 use crate::labels::{self, Label};
 use crate::layout::{Layout, log_position};
@@ -108,6 +108,9 @@ const BAND_BORDER: f32 = 1.;
 const FOLD: f32 = 24.;
 /// Between a thread's sheets: close, as a conversation.
 const GAP: f32 = 16.;
+/// Between a thread's last sheet and its "Permanently delete this thread", in the Trash: more,
+/// it's for all of them.
+const DELETE_THREAD_ABOVE: f32 = 36.;
 /// Opened further down a thread, how many frames the column may stay hidden waiting to be laid
 /// out, before the message opened is put a little above the middle of the page (one, normally).
 const SETTLE_FRAMES: u8 = 4;
@@ -1934,6 +1937,10 @@ impl Render for EmailView {
             .reply
             .as_ref()
             .map(|reply| self.render_reply(reply, layout, &theme, cx));
+        // In the Trash: "Permanently delete this thread", under it (not while a reply's written).
+        let delete = (self.current().thread_mailbox == Some(Mailbox::Trash)
+            && self.reply.is_none())
+        .then(|| render_delete_thread(self.id(), &theme));
         let labels = self.render_labels(layout, &theme);
         div()
             .id("email-view")
@@ -1975,6 +1982,7 @@ impl Render for EmailView {
                     .flex_col()
                     .children(messages)
                     .children(reply)
+                    .children(delete)
                     .child(
                         div()
                             .flex_none()
@@ -1984,6 +1992,38 @@ impl Render for EmailView {
             // Over the column, out of its scrolling.
             .children(labels)
     }
+}
+
+/// Under a thread in the Trash, in the middle: "Permanently delete this thread", outlined in red.
+/// The window asks first (`DeleteThread`: `Root::delete_thread`, `EmailWindow::delete_thread`).
+/// `id` is the current message's, for the log.
+fn render_delete_thread(id: EmailId, theme: &Theme) -> AnyElement {
+    div()
+        .flex_none()
+        .w_full()
+        .pt(px(DELETE_THREAD_ABOVE))
+        .flex()
+        .justify_center()
+        .child(
+            ui::danger_button("delete-thread", "Permanently delete this thread", theme)
+                .on_click(|_, window, cx| window.dispatch_action(DeleteThread.boxed_clone(), cx))
+                // Where it is, for the e2e test to click.
+                .child(
+                    canvas(
+                        move |bounds, _, _| {
+                            let what = format!("delete thread button of email {id}");
+                            log_position(what, bounds.center())
+                        },
+                        |_, _, _, _| {},
+                    )
+                    .absolute()
+                    // From its top left: the button's padding would push it over.
+                    .top_0()
+                    .left_0()
+                    .size_full(),
+                ),
+        )
+        .into_any_element()
 }
 
 /// How a message's sheet is drawn: with the gold dot (`dot`: the current one in a thread), in a

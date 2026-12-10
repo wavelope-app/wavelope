@@ -1,23 +1,25 @@
 //! A question before doing something that lasts or that undoes a choice made: moving a sender to
 //! News files their mail there from now on (`⇧N`); moving an approved sender's message to spam
 //! (`x`), or blocking them (`e`), goes back on approving them (`mail::asks_first`); emptying the
-//! Trash deletes what's in it for good (its "Permanently delete all"). Over the page, a sheet with
-//! the question and its two answers, each led by its key: Return does it, Escape doesn't (nor does
-//! a click beside the sheet, or the keyboard going elsewhere: another tab, ⌘N). While it's open it
-//! has the keyboard, in the `Modal` key context, where the mail shortcuts don't work
-//! (`keys::bind_keys`).
+//! Trash deletes what's in it for good (its "Permanently delete all"), and a thread's "Permanently
+//! delete this thread" all of it. Over the page, a sheet with the question and its two answers,
+//! each led by its key: Return does it, Escape doesn't (nor does a click beside the sheet, or the
+//! keyboard going elsewhere: another tab, ⌘N). While it's open it has the keyboard, in the `Modal`
+//! key context, where the mail shortcuts don't work (`keys::bind_keys`).
 
 use gpui::{
     App, AppContext, ClickEvent, Context, Entity, EventEmitter, FocusHandle, KeyBinding,
     MouseButton, SharedString, Subscription, Window, actions, black, deferred, div, prelude::*, px,
 };
 
+use anyhow::Context as _;
+
 use crate::address::Address;
-use crate::debug_log;
 use crate::mail::{self, Ask, MailAction};
-use crate::store::{EmailId, Store};
+use crate::store::{EmailId, Purge, Store};
 use crate::theme::{self, theme, ui_px};
 use crate::ui;
+use crate::{LogErr, debug_log};
 
 actions!(confirm, [Yes, No]);
 
@@ -243,6 +245,34 @@ pub fn ask<T: Asks>(
     cx.notify();
 }
 
+/// "Permanently delete this thread", under the thread of message `id` in the Trash: asks first,
+/// saying how many of its messages go for good (and which stay: waiting to be sent), and logs
+/// `asked about deleting the thread of email N`; yes calls `yes`, which deletes it
+/// (`Mail::delete_thread`) and goes on from it. With nothing in it to delete, it doesn't ask.
+pub fn delete_thread<T: Asks>(
+    this: &mut T,
+    id: EmailId,
+    window: &mut Window,
+    cx: &mut Context<T>,
+    yes: impl Fn(&mut T, &mut Window, &mut Context<T>) + 'static,
+) {
+    let store = cx.global::<Store>();
+    let counts = (|| {
+        let thread = store.thread_of(id)?.context("the message is gone")?;
+        let count = store.to_destroy(Purge::Thread(thread))?;
+        Ok::<_, anyhow::Error>((count, store.thread_emails(thread)?.len()))
+    })();
+    let Some((count, all)) = counts.log_err("count the thread's messages") else {
+        return;
+    };
+    if count == 0 {
+        return;
+    }
+    let question = Words::delete_thread(count, all.saturating_sub(count));
+    let what = format!("deleting the thread of email {id}");
+    ask(this, question, what, window, cx, yes);
+}
+
 /// What's asked: the title, what it does, and the yes button.
 pub struct Words {
     title: String,
@@ -308,6 +338,30 @@ impl Words {
             yes: "Delete all",
         }
     }
+
+    /// Whether to delete a thread in the Trash for good ("Permanently delete this thread"),
+    /// `count` of its messages; `staying` are waiting to be sent, and stay until they've gone.
+    pub fn delete_thread(count: usize, staying: usize) -> Self {
+        let messages = match (count, staying) {
+            (1, 0) => "its message".to_string(),
+            (1, _) => "one of its messages".to_string(),
+            (count, 0) => format!("all {count} of its messages"),
+            (count, _) => format!("{count} of its messages"),
+        };
+        let mut detail = format!("This permanently deletes {messages}. It can't be undone.");
+        match staying {
+            0 => {}
+            1 => detail.push_str(" The one waiting to be sent stays until it's gone."),
+            staying => detail.push_str(&format!(
+                " The {staying} waiting to be sent stay until they've gone."
+            )),
+        }
+        Words {
+            title: "Permanently delete this thread?".into(),
+            detail,
+            yes: "Delete thread",
+        }
+    }
 }
 
 impl Asking {
@@ -342,6 +396,27 @@ mod tests {
             "This permanently deletes 3 messages in the Trash. It can't be undone. The 2 \
              waiting to be sent stay until they've gone."
         );
+    }
+
+    #[test]
+    fn deleting_a_thread_says_how_many_of_its_messages_go_and_which_stay() {
+        let detail = |count, staying| Words::delete_thread(count, staying).detail;
+        assert_eq!(
+            detail(1, 0),
+            "This permanently deletes its message. It can't be undone."
+        );
+        assert_eq!(
+            detail(3, 0),
+            "This permanently deletes all 3 of its messages. It can't be undone."
+        );
+        assert_eq!(
+            detail(2, 1),
+            "This permanently deletes 2 of its messages. It can't be undone. The one waiting to \
+             be sent stays until it's gone."
+        );
+        let words = Words::delete_thread(1, 0);
+        assert_eq!(words.title, "Permanently delete this thread?");
+        assert_eq!(words.yes, "Delete thread");
     }
 
     #[test]

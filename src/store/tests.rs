@@ -556,7 +556,7 @@ fn new_mail_bound_for_spam_or_blocked_is_held_out_of_someone_elses_thread() {
     assert_eq!(thread_of(&store, other), held.thread_id);
     // The thread they were written in deleted for good, they're held out of nothing.
     move_thread(&store, plans, Trash);
-    store.destroy_trash(None).unwrap();
+    store.destroy_trash(Purge::All).unwrap();
     assert_eq!(store.email(spam).unwrap().unwrap().held_out_of, None);
     assert_eq!(store.written_in(held.thread_id).unwrap(), None);
 }
@@ -1022,7 +1022,12 @@ fn a_version_6_database_keeps_whats_in_the_trash_its_days_from_now() {
     assert_eq!(trashed_at(2), None);
     // Not 30 days yet: nothing goes.
     let cutoff = Utc::now() - chrono::Duration::days(TRASH_DAYS);
-    assert!(store.destroy_trash(Some(cutoff)).unwrap().is_empty());
+    assert!(
+        store
+            .destroy_trash(Purge::Before(cutoff))
+            .unwrap()
+            .is_empty()
+    );
 }
 
 #[test]
@@ -1078,7 +1083,7 @@ fn the_trash_deletes_for_good_after_its_days_or_all_at_once_telling_the_server()
         .unwrap();
     let old_thread = thread_of(&store, old);
     let cutoff = Utc::now() - chrono::Duration::days(TRASH_DAYS);
-    assert_eq!(store.destroy_trash(Some(cutoff)).unwrap(), [old]);
+    assert_eq!(store.destroy_trash(Purge::Before(cutoff)).unwrap(), [old]);
     assert!(store.email(old).unwrap().is_none());
     assert!(
         store.thread_state(old_thread).unwrap().is_none(),
@@ -1088,7 +1093,7 @@ fn the_trash_deletes_for_good_after_its_days_or_all_at_once_telling_the_server()
     assert_eq!(store.pending_changes(old).unwrap(), ["destroy=M1"]);
     assert_eq!(store.count(Mailbox::Trash).unwrap(), 1);
     // Emptying it takes the rest; one never on the server leaves nothing to tell it.
-    assert_eq!(store.destroy_trash(None).unwrap(), [recent]);
+    assert_eq!(store.destroy_trash(Purge::All).unwrap(), [recent]);
     assert!(store.pending_changes(recent).unwrap().is_empty());
     assert_eq!(store.count(Mailbox::Trash).unwrap(), 0);
     assert!(store.email(restored).unwrap().is_some());
@@ -1246,7 +1251,7 @@ fn a_version_7_database_never_gives_an_id_again_and_checks_what_rows_name() {
     assert!(refused.is_err());
     // Deleted, the newest's id isn't given to the next.
     move_thread(&store, new, Mailbox::Trash);
-    assert_eq!(store.destroy_trash(None).unwrap(), [new]);
+    assert_eq!(store.destroy_trash(Purge::All).unwrap(), [new]);
     let next = store
         .insert_incoming(&incoming("a@x.com", "Next", "", 1))
         .unwrap();
@@ -1491,7 +1496,10 @@ fn a_version_9_database_has_each_thread_in_one_place() {
     assert!(new > EmailId(15), "{new}");
     assert!(thread_of(&store, new) > ThreadId(14));
     // The Trash empties, threads and all.
-    assert_eq!(store.destroy_trash(None).unwrap(), [EmailId(5), EmailId(8)]);
+    assert_eq!(
+        store.destroy_trash(Purge::All).unwrap(),
+        [EmailId(5), EmailId(8)]
+    );
     assert_eq!(ids(9), [9]);
 }
 
@@ -1514,8 +1522,8 @@ fn a_message_waiting_to_be_sent_stays_in_the_trash_until_its_gone() {
         .unwrap();
     move_thread(&store, sent, Mailbox::Trash);
     move_thread(&store, other, Mailbox::Trash);
-    assert_eq!(store.trash_to_empty().unwrap(), 1);
-    assert_eq!(store.destroy_trash(None).unwrap(), [other]);
+    assert_eq!(store.to_destroy(Purge::All).unwrap(), 1);
+    assert_eq!(store.destroy_trash(Purge::All).unwrap(), [other]);
     assert_eq!(store.count(Mailbox::Trash).unwrap(), 1);
     assert_eq!(store.pending_changes(sent).unwrap()[0], "send");
     // Sent (the sync clears its changes), it goes too.
@@ -1523,7 +1531,62 @@ fn a_message_waiting_to_be_sent_stays_in_the_trash_until_its_gone() {
         .connection
         .execute("DELETE FROM pending_changes WHERE email_id = ?1", [sent])
         .unwrap();
-    assert_eq!(store.destroy_trash(None).unwrap(), [sent]);
+    assert_eq!(store.destroy_trash(Purge::All).unwrap(), [sent]);
+}
+
+#[test]
+fn a_thread_in_the_trash_is_deleted_for_good_on_its_own_but_what_waits_to_be_sent() {
+    let store = Store::open_in_memory().unwrap();
+    let first = store
+        .insert_incoming(&incoming("a@x.com", "A", "Hi", 0))
+        .unwrap();
+    let draft = Draft {
+        to: "a@x.com".into(),
+        cc: String::new(),
+        subject: "Re: A".into(),
+        body: "Hello".into(),
+        rich: None,
+        language: Language::EnglishUs,
+        in_reply_to: Some(first),
+    };
+    let reply = store.save_draft(None, &draft, at(1)).unwrap();
+    store.send_draft(reply, "", at(2)).unwrap();
+    let answer = store
+        .insert_incoming(&incoming("a@x.com", "Re: A", "Thanks", 3))
+        .unwrap();
+    let thread = thread_of(&store, first);
+    store.join_thread(answer, thread).unwrap();
+    let other = store
+        .insert_incoming(&incoming("b@x.com", "B", "Hi", 4))
+        .unwrap();
+    let kept = store
+        .insert_incoming(&incoming("c@x.com", "C", "Hi", 5))
+        .unwrap();
+    move_thread(&store, first, Mailbox::Trash);
+    move_thread(&store, other, Mailbox::Trash);
+    // A thread that isn't in the Trash isn't touched.
+    let elsewhere = Purge::Thread(thread_of(&store, kept));
+    assert_eq!(store.to_destroy(elsewhere).unwrap(), 0);
+    assert!(store.destroy_trash(elsewhere).unwrap().is_empty());
+    assert!(store.email(kept).unwrap().is_some());
+    // One in the Trash goes, but my reply waiting to be sent, which keeps the thread there; the
+    // rest of the Trash stays.
+    let purge = Purge::Thread(thread);
+    assert_eq!(store.to_destroy(purge).unwrap(), 2);
+    assert_eq!(store.destroy_trash(purge).unwrap(), [first, answer]);
+    assert!(store.email(first).unwrap().is_none());
+    assert_eq!(thread_of(&store, reply), thread);
+    assert_eq!(store.email(reply).unwrap().unwrap().mailbox, Mailbox::Trash);
+    assert_eq!(store.to_destroy(Purge::All).unwrap(), 1);
+    assert_eq!(store.to_destroy(purge).unwrap(), 0);
+    // Sent (the sync clears its changes), it goes too, and the thread with it.
+    store
+        .connection
+        .execute("DELETE FROM pending_changes WHERE email_id = ?1", [reply])
+        .unwrap();
+    assert_eq!(store.destroy_trash(purge).unwrap(), [reply]);
+    assert_eq!(store.thread_state(thread).unwrap(), None);
+    assert_eq!(store.destroy_trash(Purge::All).unwrap(), [other]);
 }
 
 #[test]

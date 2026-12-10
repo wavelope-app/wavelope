@@ -50,6 +50,7 @@ actions!(
         News,
         Block,
         Delete,
+        DeleteThread,
         CopySenderAddress,
         OpenInNewWindow,
         Reply,

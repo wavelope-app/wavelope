@@ -297,6 +297,17 @@ pub enum Refiled {
     PutBack(PutBack),
 }
 
+/// Which threads in the Trash `Store::destroy_trash` deletes for good.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Purge {
+    /// All of them: the Trash emptied ("Permanently delete all").
+    All,
+    /// Those that went there before then (`TRASH_DAYS` ago, as the Trash keeps them).
+    Before(DateTime<Utc>),
+    /// This one, if it's there ("Permanently delete this thread").
+    Thread(ThreadId),
+}
+
 /// A message being written. The signature isn't part of the body: it's added when it's sent.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Draft {

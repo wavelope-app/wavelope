@@ -107,16 +107,17 @@ phases.
   `link of email N at X,Y`, `quote of email N at X,Y`, `email N in its thread at X,Y`, `email N in
   the list at X,Y` (the selected one), `reply in its thread at X,Y`, `countdown of email N at X,Y`,
   `band of email N at X,Y`, `written in link of email N at X,Y`, `approve button at X,Y`, `block
-  button at X,Y`, `label NAME at X,Y`
+  button at X,Y`, `delete thread button of email N at X,Y` (under a thread in the Trash), `label NAME at X,Y`
   (`labels.rs`: `label New sender`), `drawer MAILBOX at X,Y` and its sides, `drawer MAILBOX's
   left at X,Y` and `drawer MAILBOX's right at X,Y` (`root/drawers.rs`), `tab MAILBOX at X,Y`
   (`root.rs`), `drawer MAILBOX pulled out` and `no drawer pulled out` (as that changes:
   `root/drawers.rs`), `drawing of empty MAILBOX at X,Y` (`empty.rs`), `title MAILBOX at X,Y`, `empty
-  trash button at X,Y` (`mail_list.rs`), `clear search button at X,Y` (`email_view.rs`,
+  trash button at X,Y` (`mail_list.rs`: "Permanently delete all"), `clear search button at X,Y` (`email_view.rs`,
   `mail_list.rs`, `root.rs`, where the test clicks, through `layout::log_position`); `added
-  sample mail` (`main.rs`); `asked about emptying the trash`, `cancelled emptying the trash`
-  (`confirm::ask`); `emptied the trash: N emails`, `deleted N emails after 30 days in the trash`
-  (`mail.rs`).
+  sample mail` (`main.rs`); `asked about emptying the trash`, `cancelled emptying the trash`,
+  `asked about deleting the thread of email N`, `cancelled deleting the thread of email N`
+  (`confirm::ask`); `emptied the trash: N emails`, `deleted the thread of email N for good: K
+  emails`, `deleted N emails after 30 days in the trash` (`mail.rs`).
 - The e2e script relies on the sample mail (`sample.rs`): subjects, senders, which are new and
   unread, who's blocked, how many each mailbox holds (the archive has more than two pages of
   `PAGE`), and its threads (the contract follows the proposal and the reply to it; the
@@ -180,10 +181,11 @@ phases.
 - Every change goes through `Store::set_thread_state`, `set_seen` or `send_draft`, which also queue
   each message's in `pending_changes` (a `store::Change`, which reads back from its code:
   `FromStr`) for the sync, in the same transaction: a message's `mailbox=` where its mailbox
-  changed as its thread moved. Only the Trash deletes for good (`Store::destroy_trash`: a thread,
-  emptied, or after `TRASH_DAYS` there, from its `trashed_at`), but not what's waiting to be sent
-  (a `send` still queued), queuing `destroy=<jmap id>` in place of anything else noted about it
-  (nothing, if the server never had it), and `Mail` drops its ⌘Z entries. A message's id
+  changed as its thread moved. Only the Trash deletes for good (`Store::destroy_trash`, by a
+  `Purge`: a thread, its button under it; all of it, emptied; or after `TRASH_DAYS` there, from its
+  `trashed_at`), but not what's waiting to be sent (a `send` still queued), queuing
+  `destroy=<jmap id>` in place of anything else noted about it (nothing, if the server never had
+  it), and `Mail` drops its ⌘Z entries. A message's id
   (`EmailId`, not a bare `i64`) and a thread's (`ThreadId`) are never given to another
   (AUTOINCREMENT): changes, undo and `in_reply_to` (which a foreign key empties when its message
   goes) name them. Sending gives a message its Message-ID and a reply the References of what it

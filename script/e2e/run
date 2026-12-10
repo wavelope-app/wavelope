@@ -191,12 +191,12 @@ above() {
   [[ -n "$thing" && -n "$text" ]] && ((${thing#*,} < ${text#*,})) ||
     { echo "    $1 at $thing, text at $text"; return 1; }
 }
-# centered_under <what> <over>: what the app logged at <what> is in the middle of the column, as
-# <over> is (a sheet or a row, by its middle: within a point), and below it.
+# centered_under <what> <over>: what the app logged at <what> is in the middle of the column (the
+# window's, as the rows and sheets are: within a point), and below <over>.
 centered_under() {
   local thing over
   thing=$(at "$1") over=$(at "$2")
-  [[ -n "$thing" && -n "$over" ]] && close_to "${thing%,*}" "${over%,*}" &&
+  [[ -n "$thing" && -n "$over" ]] && close_to "${thing%,*}" "$((WW / 2))" &&
     ((${thing#*,} > ${over#*,})) || { echo "    $1 at $thing, $2 at $over"; return 1; }
 }
 # stamped_by_sheet <label> <id>: the label is stamped on the right of the message's sheet (past
@@ -1720,6 +1720,50 @@ key $KEY_0
 key $KEY_RETURN
 check "back to the system's appearance, the ⋮ menu's first row" \
   wait_for 3 log_since "appearance: system"
+
+step "Permanently delete this thread, under a thread in the Trash, deletes it for good, after asking"
+log_mark
+key $KEY_BACKSPACE shift
+check "⇧⌫ shows the Trash" wait_for 3 log_since "showed tab trash"
+lunch=$(id_of "Lunch moved to Thursday")
+check "the sample's lunch is there" equals "$(mailbox_of "$lunch")" trash
+key $KEY_G
+sleep 0.3
+first=$(selected)
+key $KEY_G shift
+sleep 0.3
+check "G: the lunch, the oldest" selected_is "$lunch"
+log_mark
+key $KEY_RETURN
+check "Return opens it" wait_for 3 log_since "opened email $lunch"
+check "stamped Deleted" wait_for 3 labeled "$lunch" Deleted
+check "Permanently delete this thread is on the page" \
+  wait_for 3 log_since "delete thread button of email $lunch at "
+check "under it, in the middle" \
+  wait_for 3 centered_under "delete thread button of email $lunch" "text of email $lunch"
+sleep 0.8
+shot 16bc-delete-thread
+position=$(at "delete thread button of email $lunch")
+log_mark
+click "${position%,*}" "${position#*,}"
+check "it asks first" wait_for 3 log_since "asked about deleting the thread of email $lunch"
+sleep 0.4
+shot 16bd-delete-thread-question
+key $KEY_ESCAPE
+check "Escape: no" wait_for 3 log_since "cancelled deleting the thread of email $lunch"
+check "it's still there" equals "$(mailbox_of "$lunch")" trash
+log_mark
+click "${position%,*}" "${position#*,}"
+check "it asks again" wait_for 3 log_since "asked about deleting the thread of email $lunch"
+key $KEY_RETURN
+check "Return: deleted for good" \
+  wait_for 3 log_since "deleted the thread of email $lunch for good: 1 emails"
+check "gone from the database" equals "$(sql "select count(*) from emails where id = $lunch")" 0
+check "the page goes on to the Trash's first, the last gone" \
+  wait_for 3 log_since "opened email $first"
+log_mark
+key $KEY_ESCAPE
+check "Escape: the Trash's list" wait_for 3 log_since "showed list"
 
 step "The Trash keeps mail 30 days; Permanently delete all, under it, deletes all of it for good, after asking"
 log_mark

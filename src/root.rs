@@ -42,7 +42,7 @@ use crate::layout;
 use crate::mail::{self, MailAction, MailEvent};
 use crate::mail_list::{self, COLUMN_WIDTH, ListMode, MailList, MailListEvent};
 use crate::settings_page::SettingsPage;
-use crate::store::{EmailId, Mailbox, Role, Store};
+use crate::store::{EmailId, Mailbox, Purge, Role, Store};
 use crate::tab_pill::{self, Slide};
 use crate::text_field::{self, TextField, TextFieldEvent};
 use crate::theme::{self, Theme, ThemeMode, theme, ui_px};
@@ -418,8 +418,9 @@ impl Root {
     /// waiting to be sent: `Store::destroy_trash`).
     fn ask_empty_trash(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let store = cx.global::<Store>();
-        let counts =
-            (|| Ok::<_, anyhow::Error>((store.trash_to_empty()?, store.count(Mailbox::Trash)?)))();
+        let counts = (|| {
+            Ok::<_, anyhow::Error>((store.to_destroy(Purge::All)?, store.count(Mailbox::Trash)?))
+        })();
         let Some((count, all)) = counts.log_err("count the trash") else {
             return;
         };
@@ -434,9 +435,8 @@ impl Root {
         });
     }
 
-    /// The message open (its thread) was sorted, `sorted` the one undo shows again: on to the
-    /// message under it in the list it was opened from (`listed` as it was, `at` the row), or
-    /// that list's first, or the list itself with nothing left in it (`next_after_sorting`).
+    /// The message open (its thread) was sorted, `sorted` the one undo shows again: on from it
+    /// (`move_on`), and back with ⌘Z (`MovedOn`).
     fn go_on(
         &mut self,
         sorted: EmailId,
@@ -446,6 +446,23 @@ impl Root {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        let to = self.move_on(thread, listed, at, window, cx);
+        let list = self.list.read(cx).mode().clone();
+        self.moved_on.push(MovedOn { sorted, to, list });
+    }
+
+    /// The thread open (`thread`, its messages) gone from the list it was opened from (`listed`
+    /// as it was, `at` the row): on to the message under it there, or that list's first, or the
+    /// list itself with nothing left in it (`next_after_sorting`). Returns the message it went
+    /// on to.
+    fn move_on(
+        &mut self,
+        thread: &[EmailId],
+        listed: &[EmailId],
+        at: Option<EmailId>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Option<EmailId> {
         self.list.update(cx, |list, cx| list.reload(cx));
         let now = self.list.read(cx).ids();
         let to = mail_list::next_after_sorting(listed, &now, thread, at);
@@ -453,8 +470,34 @@ impl Root {
             Some(next) => self.open_email(next, window, cx),
             None => self.show_list(window, cx),
         }
-        let list = self.list.read(cx).mode().clone();
-        self.moved_on.push(MovedOn { sorted, to, list });
+        to
+    }
+
+    /// "Permanently delete this thread", under the thread open in the Trash: after asking, it's
+    /// deleted for good, and the page goes on as sorting it would (`move_on`), but for what's
+    /// waiting to be sent, which stays on it. ⌘Z has nothing to put back.
+    fn delete_thread(&mut self, _: &DeleteThread, window: &mut Window, cx: &mut Context<Self>) {
+        let Page::Email(view) = &self.page else {
+            return;
+        };
+        let (id, thread_id, thread) = {
+            let view = view.read(cx);
+            (view.id(), view.thread_id(), view.thread_ids())
+        };
+        confirm::delete_thread(self, id, window, cx, move |this, window, cx| {
+            let (listed, at) = {
+                let list = this.list.read(cx);
+                (list.ids(), list.selected())
+            };
+            let result = mail::mail(cx).update(cx, |mail, cx| mail.delete_thread(id, cx));
+            if result.log_err("delete a thread").is_none() {
+                return;
+            }
+            let gone = !matches!(cx.global::<Store>().thread_state(thread_id), Ok(Some(_)));
+            if gone {
+                this.move_on(&thread, &listed, at, window, cx);
+            }
+        });
     }
 
     /// The page is still where sorting a message went on to (`MovedOn`).
@@ -1514,6 +1557,7 @@ impl Render for Root {
                     .on_action(cx.listener(Self::forward))
                     .on_action(cx.listener(Self::next_thread))
                     .on_action(cx.listener(Self::previous_thread))
+                    .on_action(cx.listener(Self::delete_thread))
             })
             // Only with something to undo, so Edit → Undo is greyed out otherwise.
             .when(can_undo && on_mail, |this| {
