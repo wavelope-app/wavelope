@@ -20,10 +20,12 @@ What it's for:
   archive (gray), where `a` puts a thread; Sort through (yellow), everything in the inbox, read or
   not, newest first (a message read stays where it is), where `s` puts one back; and Get back to
   (red), where `d` puts one. Then three more, as far apart as the others, as gray as the archive,
-  each only an icon and its key: Spam (a shield, `x`), Blocked (a ban, `e`) and the Trash (a bin, `⌫`). Their keys are
-  along the left of the keyboard as the drawers are along the page, and with `⇧` each opens its
-  drawer (`⇧A`, `⇧S`, `⇧D`, `⇧X`, `⇧E`, `⇧⌫`). They're wherever there's mail, so a message goes into
-  one from anywhere: the drawers' lists, Sent, News, search results and a message's page (not the
+  each only an icon and its key: Spam (a shield, `x`), Blocked (a ban, `e`) and the Trash (a bin,
+  `⌫`). The archive is as wide as those three together, balancing them at the other end of the
+  row; Sort through and Get back to share the rest. Their keys are along the left of the keyboard
+  as the drawers are along the page, and with `⇧` each opens its drawer (`⇧A`, `⇧S`, `⇧D`, `⇧X`,
+  `⇧E`, `⇧⌫`). They're wherever there's mail, so a message goes into one from anywhere: the
+  drawers' lists, Sent, News, search results and a message's page (not the
   Drafts, nor while a reply's being written). They're level, each in its full color, a little
   shadow under it; on a drawer's list, that one is pulled out, taller, and nothing else changes
   (the others aren't darkened). On Sort through and Get back to,

@@ -136,6 +136,14 @@ drawers_equally_apart() {
     gap=$this
   done
 }
+# archive_balances_the_icons: the archive's drawer as wide as Spam's, Blocked's and the Trash's
+# together, from Spam's left side to the Trash's right (within the pixels lost to rounding).
+archive_balances_the_icons() {
+  local archive icons
+  archive=$(($(side archive right) - $(side archive left)))
+  icons=$(($(side trash right) - $(side junk left)))
+  ((archive - icons <= 2 && icons - archive <= 2)) || { echo "    $archive wide, the icons $icons"; return 1; }
+}
 # at_since <what>: the same, logged since the mark.
 at_since() {
   tail -n "+$log_start" "$log" | grep -o "$1 at [0-9]*,[0-9]*" | tail -1 | grep -o '[0-9]*,[0-9]*$'
@@ -252,6 +260,8 @@ check "in Sort through, the newest is selected" \
   equals "$(selected_subject)" "[waterway] Build failed on main"
 check "the drawers are along the bottom of the page" wait_for 3 log_has "drawer archive at "
 check "all of them as far apart" wait_for 3 drawers_equally_apart
+check "the archive's as wide as Spam's, Blocked's and the Trash's together" \
+  wait_for 3 archive_balances_the_icons
 sleep 0.6
 shot 01-inbox
 
