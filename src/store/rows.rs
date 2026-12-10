@@ -20,7 +20,7 @@ pub(super) const MAILBOX_OF: &str =
 fn place_columns() -> String {
     format!(
         "e.thread_id, e.role, {MAILBOX_OF} AS mailbox, t.mailbox AS thread_mailbox, t.also_in,
-         t.trashed_from"
+         t.trashed_from, t.held_out_of"
     )
 }
 
@@ -59,6 +59,7 @@ pub(super) fn email_row(row: &Row) -> rusqlite::Result<Email> {
         in_reply_to: row.get("in_reply_to")?,
         attachments: Vec::new(),
         trashed_from: row.get("trashed_from")?,
+        held_out_of: row.get("held_out_of")?,
         has_html: row.get("has_html")?,
         rich: row.get("rich")?,
     })

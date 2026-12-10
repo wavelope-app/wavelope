@@ -148,8 +148,10 @@ impl Asks for EmailWindow {
         cx: &mut Context<Self>,
     ) {
         let result = mail::mail(cx).update(cx, |mail, cx| mail.perform(action, id, cx));
+        // Held out of the thread here, the thread stays.
         if let Some(Some(done)) = result.log_err(format_args!("change message {id}"))
             && done.moved()
+            && !done.held_out
         {
             self.close(&CloseWindow, window, cx);
         }

@@ -1,0 +1,249 @@
+//! Messages held out of a thread. Spam and Blocked are about who sent a message, so a sender's
+//! there, out of someone else's thread (one where another sender's mail came in), is on a thread
+//! of its own (`threads.held_out_of`, the one it was written in), and that thread stays where it
+//! is. `s`, or letting a blocked sender in again, puts it back.
+
+use anyhow::{Context as _, Result};
+use rusqlite::{OptionalExtension, params};
+
+use super::changes::Change;
+use super::rows::MAILBOX_OF;
+use super::{
+    EmailId, HeldOut, Mailbox, Moved, PutBack, Role, Store, ThreadId, ThreadState, file_new_mail,
+};
+
+impl Store {
+    /// Whether all the mail that came in `thread` is from `address` (or none did: only mine).
+    pub fn is_senders_thread(&self, thread: ThreadId, address: &str) -> Result<bool> {
+        let others: bool = self
+            .connection
+            .prepare_cached(
+                "SELECT EXISTS (SELECT 1 FROM emails WHERE thread_id = ?1 AND role = 'received'
+                                AND from_address <> ?2 COLLATE NOCASE)",
+            )?
+            .query_row(params![thread, address], |row| row.get(0))?;
+        Ok(!others)
+    }
+
+    /// The messages from `address` that came in `thread`, oldest first.
+    pub fn senders_emails_in(&self, thread: ThreadId, address: &str) -> Result<Vec<EmailId>> {
+        let mut statement = self.connection.prepare_cached(
+            "SELECT id FROM emails
+             WHERE thread_id = ?1 AND role = 'received' AND from_address = ?2 COLLATE NOCASE
+             ORDER BY received_at, id",
+        )?;
+        let rows = statement.query_map(params![thread, address], |row| row.get(0))?;
+        Ok(rows.collect::<rusqlite::Result<_>>()?)
+    }
+
+    /// Someone else's threads in `mailbox` where mail from `address` came in too.
+    pub(super) fn others_threads_with(
+        &self,
+        address: &str,
+        mailbox: Mailbox,
+    ) -> Result<Vec<ThreadId>> {
+        let mut statement = self.connection.prepare_cached(
+            "SELECT t.id FROM threads t
+             WHERE t.mailbox = ?2
+               AND EXISTS (SELECT 1 FROM emails e
+                           WHERE e.thread_id = t.id AND e.role = 'received'
+                             AND e.from_address = ?1 COLLATE NOCASE)
+               AND EXISTS (SELECT 1 FROM emails e
+                           WHERE e.thread_id = t.id AND e.role = 'received'
+                             AND e.from_address <> ?1 COLLATE NOCASE)
+             ORDER BY t.id",
+        )?;
+        let rows = statement.query_map(params![address, mailbox], |row| row.get(0))?;
+        Ok(rows.collect::<rusqlite::Result<_>>()?)
+    }
+
+    /// The thread mail coming in to `thread` goes in (from `address`, bound for `to` on its own:
+    /// Sort through, News or Blocked, by its sender; the archive or Spam, as it came). That one
+    /// (taken where it goes: `file_new_mail`), but for mail bound for Spam or Blocked while the
+    /// thread is elsewhere and someone else's: then it's held out of it, with what of the
+    /// sender's is held out of it there already, or on a thread of its own.
+    pub(super) fn thread_for_incoming(
+        &self,
+        thread: ThreadId,
+        to: Mailbox,
+        address: &str,
+        approved: bool,
+    ) -> Result<ThreadId> {
+        let place = self.thread_state(thread)?.context("the thread is gone")?;
+        let held_out = matches!(to, Mailbox::Junk | Mailbox::Blocked)
+            && place.mailbox != Some(to)
+            && !self.is_senders_thread(thread, address)?;
+        if !held_out {
+            self.file_into(thread, to, approved)?;
+            return Ok(thread);
+        }
+        let theirs: Option<ThreadId> = self
+            .connection
+            .prepare_cached(
+                "SELECT t.id FROM threads t
+                 WHERE t.held_out_of = ?1 AND t.mailbox = ?2
+                   AND NOT EXISTS (SELECT 1 FROM emails e
+                                   WHERE e.thread_id = t.id AND e.role = 'received'
+                                     AND e.from_address <> ?3 COLLATE NOCASE)
+                 ORDER BY t.id LIMIT 1",
+            )?
+            .query_row(params![thread, to, address], |row| row.get(0))
+            .optional()?;
+        if let Some(theirs) = theirs {
+            return Ok(theirs);
+        }
+        let held = self.new_thread(Some(to))?;
+        self.set_held_out_of(held, Some(thread))?;
+        Ok(held)
+    }
+
+    /// Holds a sender's messages (`emails`, all in one thread) out of their thread, on one of
+    /// their own at `state` (`id`, if given: an undo puts it back as it was), held out of theirs.
+    /// Notes for the server each message whose mailbox changed. Returns what was held out, and the
+    /// messages moved.
+    pub fn hold_out(
+        &self,
+        emails: &[EmailId],
+        state: ThreadState,
+        id: Option<ThreadId>,
+    ) -> Result<(HeldOut, Vec<Moved>)> {
+        let first = *emails.first().context("nothing to hold out")?;
+        self.in_transaction(|store| {
+            let of = store.thread_of(first)?.context("the message is gone")?;
+            let held = match id {
+                Some(id) if store.thread_state(id)?.is_some() => id,
+                Some(id) => {
+                    store
+                        .connection
+                        .execute("INSERT INTO threads (id) VALUES (?1)", [id])?;
+                    id
+                }
+                None => store.new_thread(None)?,
+            };
+            store.set_held_out_of(held, Some(of))?;
+            store.set_thread_state(held, state)?;
+            let moved = store.move_emails(emails, held)?;
+            let out = HeldOut {
+                held,
+                of,
+                emails: emails.to_vec(),
+            };
+            Ok((out, moved))
+        })
+    }
+
+    /// Puts what's on `held` back in the thread it was held out of, which goes where mail coming
+    /// in to it goes (`file_new_mail`): to Sort through, as they're let in, but from Get back
+    /// to. Notes for the server each message whose mailbox changed. Returns what was put back, and
+    /// the thread's own messages that moved with it; `None` if `held` isn't held out of a thread
+    /// (or that one's gone).
+    pub fn put_back(&self, held: ThreadId) -> Result<Option<(PutBack, Vec<Moved>)>> {
+        self.in_transaction(|store| {
+            let place: Option<(ThreadState, Option<ThreadId>)> = store
+                .connection
+                .prepare_cached("SELECT mailbox, also_in, held_out_of FROM threads WHERE id = ?1")?
+                .query_row([held], |row| {
+                    let state = ThreadState {
+                        mailbox: row.get(0)?,
+                        also_in: row.get(1)?,
+                    };
+                    Ok((state, row.get(2)?))
+                })
+                .optional()?;
+            let Some((state, Some(into))) = place else {
+                return Ok(None);
+            };
+            let before = store.thread_state(into)?.context("the thread is gone")?;
+            let filed = file_new_mail(before.mailbox, Mailbox::Inbox, true);
+            let moved = match filed {
+                Some(to) => store.set_thread_state(into, ThreadState::at(to))?,
+                None => Vec::new(),
+            };
+            let emails: Vec<EmailId> = store
+                .roles_in(held)?
+                .into_iter()
+                .map(|(id, _)| id)
+                .collect();
+            store.move_emails(&emails, into)?;
+            let back = PutBack {
+                held,
+                state,
+                into,
+                before,
+                to: filed.or(before.mailbox),
+                emails,
+            };
+            Ok(Some((back, moved)))
+        })
+    }
+
+    /// Moves messages to another thread, noting for the server each one whose mailbox changed
+    /// (or its other one: `also_in`). Its own, emptied, goes (a trigger). Returns those moved.
+    pub fn move_emails(&self, emails: &[EmailId], into: ThreadId) -> Result<Vec<Moved>> {
+        let mut moved = Vec::new();
+        for &id in emails {
+            let Some((from, also_before, role)) = self.place_of(id)? else {
+                continue;
+            };
+            self.move_to_thread(id, into)?;
+            let (to, also_after, _) = self.place_of(id)?.context("the message is gone")?;
+            if from != to {
+                self.record_change(id, Change::Mailbox(to))?;
+                moved.push(Moved { id, from, to });
+            }
+            if role == Role::Received && also_before != also_after {
+                self.record_change(id, Change::AlsoIn(also_after))?;
+            }
+        }
+        Ok(moved)
+    }
+
+    /// The thread `thread` is held out of (`None`: it isn't).
+    fn set_held_out_of(&self, thread: ThreadId, of: Option<ThreadId>) -> Result<()> {
+        self.connection.execute(
+            "UPDATE threads SET held_out_of = ?2 WHERE id = ?1",
+            params![thread, of],
+        )?;
+        Ok(())
+    }
+
+    /// A message's mailbox, its thread's other one (`also_in`), and what it is.
+    fn place_of(&self, id: EmailId) -> Result<Option<(Mailbox, Option<Mailbox>, Role)>> {
+        Ok(self
+            .connection
+            .prepare_cached(&format!(
+                "SELECT {MAILBOX_OF}, t.also_in, e.role
+                 FROM emails e JOIN threads t ON t.id = e.thread_id WHERE e.id = ?1"
+            ))?
+            .query_row([id], |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)))
+            .optional()?)
+    }
+
+    /// Where a thread held out was written: the subject of the thread it's held out of, and the
+    /// message to open it at, where it would be: the last one before it (or the first). `None` if
+    /// it isn't held out of one.
+    pub fn written_in(&self, held: ThreadId) -> Result<Option<(EmailId, String)>> {
+        Ok(self
+            .connection
+            .prepare_cached(
+                "SELECT coalesce(
+                            (SELECT e.id FROM emails e
+                             WHERE e.thread_id = t.held_out_of
+                               AND e.received_at <= (SELECT min(received_at) FROM emails
+                                                     WHERE thread_id = t.id)
+                             ORDER BY e.received_at DESC, e.id DESC LIMIT 1),
+                            (SELECT e.id FROM emails e WHERE e.thread_id = t.held_out_of
+                             ORDER BY e.received_at, e.id LIMIT 1)),
+                        (SELECT e.subject FROM emails e WHERE e.thread_id = t.held_out_of
+                         ORDER BY e.received_at, e.id LIMIT 1)
+                 FROM threads t WHERE t.id = ?1 AND t.held_out_of IS NOT NULL",
+            )?
+            .query_row([held], |row| {
+                Ok(row
+                    .get::<_, Option<EmailId>>(0)?
+                    .zip(row.get::<_, Option<String>>(1)?))
+            })
+            .optional()?
+            .flatten())
+    }
+}

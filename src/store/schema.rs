@@ -244,12 +244,17 @@ pub(super) const MIGRATIONS: &[&str] = &[
     // A thread's place: `mailbox` (NULL with no mail that came in: in no drawer), `also_in` (news
     // in Get back to), where it was before the Trash and when it went (`trashed_from`,
     // `trashed_at`); `latest_at`, its newest message's time, for the lists, kept by triggers; an
-    // emptied thread goes. `jmap_id` is the server's thread id (Phase 5).
+    // emptied thread goes. `jmap_id` is the server's thread id (Phase 5). `held_out_of`: the
+    // thread its messages were written in, while they're held out of it (Spam and Blocked are
+    // about who sent a message: a sender's there, out of someone else's thread, is on a thread of
+    // its own; `s` puts it back).
     //
     // From what was there: a thread for each `thread_id`, and one for each message without.
-    // A draft is a thread of its own until it's sent, and so is a message trashed alone out of a
-    // thread (it stays deleted). A thread is where its newest message that came in was, or in the
-    // Trash if all of it was; the server is told of the messages that moved with it.
+    // A draft is a thread of its own until it's sent. A message trashed alone out of a thread is
+    // held out of it in the Trash, and one in Spam or Blocked in a thread where someone else's
+    // mail is elsewhere, held out there (a sender's out of one thread together). A thread is where
+    // its newest message that came in was, or in the Trash if all of it was; the server is told
+    // of the messages that moved with it.
     "CREATE TABLE threads (
          id           INTEGER PRIMARY KEY AUTOINCREMENT,
          jmap_id      TEXT UNIQUE,
@@ -259,19 +264,33 @@ pub(super) const MIGRATIONS: &[&str] = &[
                       CHECK (also_in IS NULL OR (mailbox = 'later' AND also_in = 'news')),
          trashed_from TEXT REFERENCES mailboxes (role),
          trashed_at   TEXT,
-         latest_at    TEXT NOT NULL DEFAULT ''
+         latest_at    TEXT NOT NULL DEFAULT '',
+         held_out_of  INTEGER REFERENCES threads (id) ON DELETE SET NULL
      );
      CREATE TEMP TABLE old_emails AS
      SELECT id, mailbox, also_in, trashed_from, trashed_at, received_at,
+            lower(from_address) AS sender,
             CASE coalesce(nullif(mailbox, 'trash'), trashed_from)
                 WHEN 'sent' THEN 'sent' WHEN 'drafts' THEN 'draft' ELSE 'received' END AS role,
-            thread_id AS thread
+            thread_id AS thread, thread_id AS written_in
      FROM emails;
-     UPDATE old_emails SET thread = 'own:' || id WHERE thread IS NULL OR role = 'draft';
-     UPDATE old_emails SET thread = 'own:' || id
-     WHERE mailbox = 'trash' AND thread NOT LIKE 'own:%'
-       AND EXISTS (SELECT 1 FROM old_emails o WHERE o.thread = old_emails.thread
-                   AND o.mailbox <> 'trash');
+     CREATE INDEX old_emails_by_thread ON old_emails (thread);
+     UPDATE old_emails SET thread = 'own:' || id, written_in = NULL
+     WHERE thread IS NULL OR role = 'draft';
+     CREATE TEMP TABLE held_out AS
+     SELECT o.id, 'own:' || o.id AS thread FROM old_emails o
+     WHERE o.mailbox = 'trash' AND o.thread NOT LIKE 'own:%'
+       AND EXISTS (SELECT 1 FROM old_emails p WHERE p.thread = o.thread AND p.mailbox <> 'trash')
+     UNION ALL
+     SELECT o.id, 'held:' || o.mailbox || ':' || o.sender || ':' || o.thread FROM old_emails o
+     WHERE o.role = 'received' AND o.mailbox IN ('junk', 'blocked') AND o.thread NOT LIKE 'own:%'
+       AND EXISTS (SELECT 1 FROM old_emails p
+                   WHERE p.thread = o.thread AND p.role = 'received' AND p.sender <> o.sender
+                     AND p.mailbox NOT IN (o.mailbox, 'trash'));
+     UPDATE old_emails SET thread = (SELECT h.thread FROM held_out h WHERE h.id = old_emails.id)
+     WHERE id IN (SELECT id FROM held_out);
+     CREATE TEMP TABLE thread_ids (thread TEXT PRIMARY KEY, id INTEGER NOT NULL);
+     INSERT INTO thread_ids SELECT thread, min(id) FROM old_emails GROUP BY thread;
      CREATE TEMP TABLE newest_received AS
      SELECT thread, mailbox, also_in, trashed_from FROM (
          SELECT thread, mailbox, also_in, trashed_from,
@@ -280,7 +299,8 @@ pub(super) const MIGRATIONS: &[&str] = &[
      WHERE n = 1;
      INSERT INTO threads (id, jmap_id, mailbox, also_in, trashed_from, trashed_at, latest_at)
      SELECT min(o.id),
-            CASE WHEN o.thread NOT LIKE 'local:%' AND o.thread NOT LIKE 'own:%' THEN o.thread END,
+            CASE WHEN o.thread NOT LIKE 'local:%' AND o.thread NOT LIKE 'own:%'
+                      AND o.thread NOT LIKE 'held:%' THEN o.thread END,
             CASE WHEN min(o.mailbox = 'trash') THEN 'trash' ELSE n.mailbox END,
             CASE WHEN NOT min(o.mailbox = 'trash') THEN n.also_in END,
             CASE WHEN min(o.mailbox = 'trash') THEN n.trashed_from END,
@@ -288,6 +308,15 @@ pub(super) const MIGRATIONS: &[&str] = &[
             max(o.received_at)
      FROM old_emails o LEFT JOIN newest_received n ON n.thread = o.thread
      GROUP BY o.thread;
+     CREATE TEMP TABLE held_threads AS
+     SELECT h.id, min(w.id) AS held_out_of
+     FROM old_emails o JOIN thread_ids h ON h.thread = o.thread
+          JOIN thread_ids w ON w.thread = o.written_in
+     WHERE o.thread <> o.written_in
+     GROUP BY h.id;
+     UPDATE threads SET held_out_of = (SELECT h.held_out_of FROM held_threads h
+                                       WHERE h.id = threads.id)
+     WHERE id IN (SELECT id FROM held_threads);
      CREATE TEMP TABLE old_sequence AS
      SELECT seq FROM sqlite_sequence WHERE name = 'emails';
      CREATE TABLE emails_new (
@@ -317,7 +346,7 @@ pub(super) const MIGRATIONS: &[&str] = &[
          (id, jmap_id, thread_id, role, seen, from_name, from_address, reply_to, to_addresses,
           cc_addresses, subject, body, remote_images, language, received_at, in_reply_to, html,
           rich, preview, message_id, references_header)
-     SELECT e.id, e.jmap_id, (SELECT min(t.id) FROM old_emails t WHERE t.thread = o.thread),
+     SELECT e.id, e.jmap_id, (SELECT t.id FROM thread_ids t WHERE t.thread = o.thread),
             o.role, e.seen, e.from_name, e.from_address, e.reply_to, e.to_addresses,
             e.cc_addresses, e.subject, e.body, e.remote_images, e.language, e.received_at,
             e.in_reply_to, e.html, e.rich, e.preview, e.message_id, e.references_header
@@ -341,6 +370,9 @@ pub(super) const MIGRATIONS: &[&str] = &[
          (SELECT coalesce(max(seq), 0) FROM old_sequence)));
      DROP TABLE old_emails;
      DROP TABLE newest_received;
+     DROP TABLE held_out;
+     DROP TABLE thread_ids;
+     DROP TABLE held_threads;
      DROP TABLE old_sequence;
      CREATE INDEX emails_by_thread ON emails (thread_id, received_at DESC, id DESC);
      CREATE INDEX emails_by_role ON emails (role, received_at DESC, id DESC);

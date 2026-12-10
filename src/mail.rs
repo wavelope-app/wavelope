@@ -15,7 +15,8 @@ use crate::address::Address;
 use crate::debug_log;
 use crate::shake;
 use crate::store::{
-    Email, EmailId, Mailbox, Moved, Role, Sender, Store, TRASH_DAYS, ThreadId, ThreadState,
+    Email, EmailId, HeldOut, Mailbox, Moved, PutBack, Refiled, Role, Sender, Store, TRASH_DAYS,
+    ThreadId, ThreadState,
 };
 
 /// What's done to a message: a move is its whole thread's (`Store::set_thread_state`), from any
@@ -25,6 +26,10 @@ use crate::store::{
 /// Trash), or one it can't make (a draft to the archive), does nothing (`apply` returns `None`),
 /// and the window shakes the message (`shake.rs`). Out of a place is into another: `s` takes a
 /// thread out of the archive, Spam, Blocked or the Trash.
+///
+/// Spam and Blocked are about who sent a message: a sender's going there out of someone else's
+/// thread (where another sender's mail came in) is held out of it (`Store::hold_out`), and the
+/// thread stays where it is; `s` puts it back (`Store::put_back`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum MailAction {
     /// Archives a message's thread, and marks all of it read. Not a draft.
@@ -35,21 +40,25 @@ pub enum MailAction {
     /// `s`: puts a message's thread in the inbox, to sort through, read or not as it was; from the
     /// Trash, a thread with no mail that came in (mine, a draft) back where it was (in no drawer:
     /// Sent, Drafts). In News, its sender's threads too, from now on: they're out of the news.
+    /// Held out of a thread, back in it, which comes to the inbox (but from Get back to).
     SortThrough,
     /// Marks a message read, or unread again.
     ToggleRead,
     /// `m` on a list's row (`Root` makes it so: no key of its own): with any of the thread
     /// unread, marks all of it read; read, its newest message that came in unread again.
     ToggleThreadRead,
-    /// `x`: moves a message's thread to Spam (from the Trash too). Not mine.
+    /// `x`: moves a message's thread to Spam (from the Trash too); someone else's, holds the
+    /// sender's messages out of it into Spam. Not mine.
     Spam,
-    /// Approves the sender (unblocking them, if they're blocked).
+    /// Approves the sender (unblocking them, if they're blocked: what of theirs is held out in
+    /// Blocked goes back in its thread).
     ApproveSender,
     /// `⇧N`: files the sender's threads in News from now on (approving them), those in the inbox
     /// (or Blocked) now too.
     News,
     /// `e`: blocks the sender: their threads go to Blocked from now on, and those in the inbox and
-    /// News already. (`q` lets them in again.)
+    /// News already; their messages in someone else's there are held out into Blocked. (`q` lets
+    /// them in again.)
     Block,
     /// `⌫`: moves a message's thread to the Trash, mine too; a draft is a thread of its own.
     Delete,
@@ -90,6 +99,17 @@ enum Revert {
         news: bool,
         blocked: bool,
     },
+    /// Messages held out, back in the thread they were held out of.
+    Rejoin {
+        emails: Vec<EmailId>,
+        into: ThreadId,
+    },
+    /// Messages put back, held out of their thread again, on the thread they were on.
+    HoldOut {
+        held: ThreadId,
+        emails: Vec<EmailId>,
+        state: ThreadState,
+    },
 }
 
 /// A done action, for its undo.
@@ -107,6 +127,9 @@ pub struct Done {
     /// It went (`to`), and it's where it was too: a thread in News put in Get back to stays in
     /// News. Its envelope flies all the same, but no list drops it.
     pub stayed: bool,
+    /// It went (`to`) without its thread, held out of it (`Store::hold_out`): the thread stays
+    /// where it is, on the page too.
+    pub held_out: bool,
     revert: Vec<Revert>,
 }
 
@@ -390,8 +413,26 @@ fn sender_of(store: &Store, email: &Email) -> Result<Option<Sender>> {
 
 /// The thread to the inbox (`file_thread`); in News, the sender's threads too, from now on (out
 /// of the news, their threads there back in the inbox). From the Trash, a thread with no mail that
-/// came in (mine, a draft) goes back where it was instead: in no drawer, Sent or Drafts.
+/// came in (mine, a draft) goes back where it was instead: in no drawer, Sent or Drafts. Held out
+/// of a thread, back in it (`Store::put_back`), wherever it is.
 fn sort_through(store: &Store, email: &Email) -> Result<Option<Done>> {
+    if email.held_out_of.is_some()
+        && let Some((back, moved)) = store.put_back(email.thread_id)?
+    {
+        log_moves(&moved, None);
+        log_put_back(&back);
+        let mut revert = Vec::new();
+        undo_refiled(Refiled::PutBack(back.clone()), &mut revert);
+        return Ok(Some(Done {
+            email_id: email.id,
+            thread_id: back.into,
+            label: "Put back in its thread".into(),
+            to: back.to,
+            stayed: false,
+            held_out: false,
+            revert,
+        }));
+    }
     if email.thread_mailbox == Some(Mailbox::Trash) {
         let thread = store.thread(email.id)?;
         if thread.iter().all(|other| other.is_outgoing()) {
@@ -428,6 +469,7 @@ fn sort_through(store: &Store, email: &Email) -> Result<Option<Done>> {
         label: format!("{address} goes to the Inbox now").into(),
         to: Some(Mailbox::Inbox),
         stayed: false,
+        held_out: false,
         revert,
     }))
 }
@@ -443,6 +485,7 @@ fn toggle_read(store: &Store, email: &Email) -> Result<Done> {
         label: format!("Marked as {word}").into(),
         to: None,
         stayed: false,
+        held_out: false,
         revert: vec![Revert::Seen {
             id: email.id,
             seen: email.seen,
@@ -485,17 +528,38 @@ fn toggle_thread_read(store: &Store, email: &Email) -> Result<Done> {
         label: format!("Marked as {word}").into(),
         to: None,
         stayed: false,
+        held_out: false,
         revert,
     })
 }
 
-/// The thread to Spam (from the Trash too). Not one there already, nor from my own mail.
+/// The thread to Spam (from the Trash too); someone else's (another sender's mail came in it),
+/// the sender's messages held out of it into Spam (`Store::hold_out`), the thread staying where it
+/// is. Not one there already, nor from my own mail.
 fn spam(store: &Store, email: &Email) -> Result<Option<Done>> {
     if email.thread_mailbox == Some(Mailbox::Junk) || email.is_outgoing() {
         return Ok(None);
     }
     let to = ThreadState::at(Mailbox::Junk);
-    move_thread(store, email, to, Some(Mailbox::Junk), "Moved to Spam")
+    let address = &email.from.email;
+    if store.is_senders_thread(email.thread_id, address)? {
+        return move_thread(store, email, to, Some(Mailbox::Junk), "Moved to Spam");
+    }
+    let emails = store.senders_emails_in(email.thread_id, address)?;
+    let (out, _) = store.hold_out(&emails, to, None)?;
+    log_held_out(&out, Mailbox::Junk);
+    let held = out.held;
+    let mut revert = Vec::new();
+    undo_refiled(Refiled::HeldOut(out), &mut revert);
+    Ok(Some(Done {
+        email_id: email.id,
+        thread_id: held,
+        label: "Moved to Spam".into(),
+        to: Some(Mailbox::Junk),
+        stayed: false,
+        held_out: true,
+        revert,
+    }))
 }
 
 fn approve_sender(store: &Store, email: &Email) -> Result<Option<Done>> {
@@ -504,16 +568,26 @@ fn approve_sender(store: &Store, email: &Email) -> Result<Option<Done>> {
     };
     let address = &sender.address;
     let mut revert = vec![sender_revert(&sender)];
-    // Blocked, they're let in: their threads go back to the inbox.
-    let moved = unblock(store, &sender, &mut revert)?;
+    // Blocked, they're let in: their threads go back to the inbox, and what was held out of a
+    // thread back in it.
+    let refiled = unblock(store, &sender, &mut revert)?;
     store.set_sender_approved(address, true)?;
     debug_log(format_args!("approved sender {address}"));
+    let (thread_id, to) = refiled
+        .iter()
+        .find_map(|refiled| match refiled {
+            Refiled::Moved(id, _) if *id == email.thread_id => Some((*id, Some(Mailbox::Inbox))),
+            Refiled::PutBack(back) if back.emails.contains(&email.id) => Some((back.into, back.to)),
+            _ => None,
+        })
+        .unwrap_or((email.thread_id, None));
     Ok(Some(Done {
         email_id: email.id,
-        thread_id: email.thread_id,
+        thread_id,
         label: format!("Approved {address}").into(),
-        to: moved.contains(&email.thread_id).then_some(Mailbox::Inbox),
+        to,
         stayed: false,
+        held_out: false,
         revert,
     }))
 }
@@ -533,15 +607,18 @@ fn news(store: &Store, email: &Email) -> Result<Option<Done>> {
         return Ok(None);
     }
     store.set_sender_approved(address, true)?;
-    let moved = refiled.iter().any(|(id, _)| *id == email.thread_id);
+    // Held out in Blocked, it's back in its thread now.
+    let thread_id = store.thread_of(email.id)?.unwrap_or(email.thread_id);
+    let moved = refiled.iter().any(|(id, _)| *id == thread_id);
     revert.extend(refiled.into_iter().map(Revert::from));
     debug_log(format_args!("moved sender {address} to news"));
     Ok(Some(Done {
         email_id: email.id,
-        thread_id: email.thread_id,
+        thread_id,
         label: format!("{address} goes to News now").into(),
         to: moved.then_some(Mailbox::News),
         stayed: false,
+        held_out: false,
         revert,
     }))
 }
@@ -557,16 +634,27 @@ fn block(store: &Store, email: &Email) -> Result<Option<Done>> {
     if sender.blocked && refiled.is_empty() {
         return Ok(None);
     }
-    let moved = refiled.iter().any(|(id, _)| *id == email.thread_id);
+    // Its thread, theirs, went; or it went without it, held out of someone else's.
+    let went = refiled.iter().find_map(|refiled| match refiled {
+        Refiled::Moved(id, _) if *id == email.thread_id => Some((*id, false)),
+        Refiled::HeldOut(out) if out.emails.contains(&email.id) => Some((out.held, true)),
+        _ => None,
+    });
     let mut revert = vec![sender_revert(&sender)];
-    revert.extend(refiled.into_iter().map(Revert::from));
+    for refiled in refiled {
+        if let Refiled::HeldOut(out) = &refiled {
+            log_held_out(out, Mailbox::Blocked);
+        }
+        undo_refiled(refiled, &mut revert);
+    }
     debug_log(format_args!("blocked sender {address}"));
     Ok(Some(Done {
         email_id: email.id,
-        thread_id: email.thread_id,
+        thread_id: went.map_or(email.thread_id, |(id, _)| id),
         label: format!("Blocked {address}").into(),
-        to: moved.then_some(Mailbox::Blocked),
+        to: went.map(|_| Mailbox::Blocked),
         stayed: false,
+        held_out: went.is_some_and(|(_, held_out)| held_out),
         revert,
     }))
 }
@@ -632,6 +720,7 @@ fn move_thread(
         label: label.into(),
         to,
         stayed: state.also_in.is_some(),
+        held_out: false,
         revert: vec![Revert::Thread {
             id: email.thread_id,
             state: email.thread_state(),
@@ -644,10 +733,7 @@ fn move_thread(
 fn log_moves(moved: &[Moved], also_in: Option<Mailbox>) {
     for moved in moved {
         let id = moved.id;
-        let to = match moved.to {
-            Mailbox::Junk => "spam",
-            to => to.code(),
-        };
+        let to = log_name(moved.to);
         match (moved.to, moved.from, also_in) {
             (Mailbox::Archive, _, _) => debug_log(format_args!("archived email {id}")),
             (_, Mailbox::Trash, _) => debug_log(format_args!("restored email {id} to {to}")),
@@ -681,10 +767,35 @@ pub fn revert(store: &Store, done: &Done) -> Result<()> {
                     news,
                     blocked,
                 } => store.set_sender_flags(address, *approved, *news, *blocked)?,
+                Revert::Rejoin { into, .. } if store.thread_state(*into)?.is_none() => {}
+                Revert::Rejoin { emails, into } => {
+                    store.move_emails(&still_there(store, emails)?, *into)?;
+                }
+                Revert::HoldOut {
+                    held,
+                    emails,
+                    state,
+                } => {
+                    let emails = still_there(store, emails)?;
+                    if !emails.is_empty() {
+                        store.hold_out(&emails, *state, Some(*held))?;
+                    }
+                }
             }
         }
         Ok(())
     })
+}
+
+/// Those of `emails` not deleted for good since.
+fn still_there(store: &Store, emails: &[EmailId]) -> Result<Vec<EmailId>> {
+    let mut there = Vec::new();
+    for &id in emails {
+        if store.thread_of(id)?.is_some() {
+            there.push(id);
+        }
+    }
+    Ok(there)
 }
 
 fn sender_revert(sender: &Sender) -> Revert {
@@ -696,16 +807,71 @@ fn sender_revert(sender: &Sender) -> Revert {
     }
 }
 
-/// Unblocks a blocked sender, their threads back in the inbox, noting what moved in `revert`.
-/// Returns the threads moved.
-fn unblock(store: &Store, sender: &Sender, revert: &mut Vec<Revert>) -> Result<Vec<ThreadId>> {
+/// Unblocks a blocked sender, their threads back in the inbox and what was held out of a thread
+/// back in it, noting what moved in `revert`. Returns what moved.
+fn unblock(store: &Store, sender: &Sender, revert: &mut Vec<Revert>) -> Result<Vec<Refiled>> {
     if !sender.blocked {
         return Ok(Vec::new());
     }
-    let moved = store.set_sender_blocked(&sender.address, false)?;
-    let threads = moved.iter().map(|(id, _)| *id).collect();
-    revert.extend(moved.into_iter().map(Revert::from));
-    Ok(threads)
+    let refiled = store.set_sender_blocked(&sender.address, false)?;
+    for refiled in &refiled {
+        if let Refiled::PutBack(back) = refiled {
+            log_put_back(back);
+        }
+        undo_refiled(refiled.clone(), revert);
+    }
+    Ok(refiled)
+}
+
+/// What puts back what a sender change (or a message held out, or put back) moved.
+fn undo_refiled(refiled: Refiled, revert: &mut Vec<Revert>) {
+    match refiled {
+        Refiled::Moved(id, state) => revert.push(Revert::Thread { id, state }),
+        Refiled::HeldOut(out) => revert.push(Revert::Rejoin {
+            emails: out.emails,
+            into: out.of,
+        }),
+        // Reverted in reverse: held out again first, then the thread back where it was.
+        Refiled::PutBack(back) => {
+            revert.push(Revert::Thread {
+                id: back.into,
+                state: back.before,
+            });
+            revert.push(Revert::HoldOut {
+                held: back.held,
+                emails: back.emails,
+                state: back.state,
+            });
+        }
+    }
+}
+
+/// `held email N out of its thread into MAILBOX`, each.
+fn log_held_out(out: &HeldOut, to: Mailbox) {
+    for id in &out.emails {
+        debug_log(format_args!(
+            "held email {id} out of its thread into {}",
+            log_name(to)
+        ));
+    }
+}
+
+/// `put email N back in its thread, in MAILBOX`, each.
+fn log_put_back(back: &PutBack) {
+    let place = back.to.map_or("no drawer", log_name);
+    for id in &back.emails {
+        debug_log(format_args!(
+            "put email {id} back in its thread, in {place}"
+        ));
+    }
+}
+
+/// A mailbox as the log says it: Spam is `spam`, as it's called.
+fn log_name(mailbox: Mailbox) -> &'static str {
+    match mailbox {
+        Mailbox::Junk => "spam",
+        mailbox => mailbox.code(),
+    }
 }
 
 #[cfg(test)]
@@ -1228,7 +1394,8 @@ mod tests {
         assert_eq!(place(&store, roadmap), Mailbox::Blocked);
         revert(&store, &blocked).unwrap();
         assert_eq!(place(&store, roadmap), Mailbox::Inbox);
-        // Someone else's mail in it too: nobody's to move.
+        // Someone else's mail in it too: nobody's to move. Hers are held out of it into Blocked,
+        // the thread staying where it is, mine in it; ⌘Z puts them back.
         let other = store
             .insert_incoming(&crate::store::Incoming {
                 mailbox: Mailbox::Inbox,
@@ -1248,10 +1415,121 @@ mod tests {
                 references: "",
             })
             .unwrap();
-        assert_eq!(store.thread_of(other).unwrap(), Some(thread[0].thread_id));
-        apply(&store, MailAction::Block, q4).unwrap().unwrap();
+        let roadmap_thread = thread[0].thread_id;
+        assert_eq!(store.thread_of(other).unwrap(), Some(roadmap_thread));
+        let blocked = apply(&store, MailAction::Block, q4).unwrap().unwrap();
         assert!(store.sender(sarah).unwrap().unwrap().blocked);
-        assert_eq!(place(&store, roadmap), Mailbox::Inbox);
+        assert_eq!(place(&store, other), Mailbox::Inbox);
+        let hers: Vec<EmailId> = thread
+            .iter()
+            .filter(|email| !email.is_outgoing())
+            .map(|email| email.id)
+            .collect();
+        assert_eq!(hers.len(), 2);
+        let held = store.email(roadmap).unwrap().unwrap();
+        assert_eq!(held.held_out_of, Some(roadmap_thread));
+        assert_eq!(held.mailbox, Mailbox::Blocked);
+        assert_eq!(
+            store.thread(roadmap).unwrap().len(),
+            2,
+            "hers, together, out of it"
+        );
+        let mine = thread.iter().find(|email| email.is_outgoing()).unwrap();
+        assert_eq!(store.thread_of(mine.id).unwrap(), Some(roadmap_thread));
+        assert_eq!(
+            store.pending_changes(roadmap).unwrap().last().unwrap(),
+            "mailbox=blocked"
+        );
+        revert(&store, &blocked).unwrap();
+        for &id in &hers {
+            assert_eq!(store.thread_of(id).unwrap(), Some(roadmap_thread));
+            assert_eq!(place(&store, id), Mailbox::Inbox);
+        }
+        assert_eq!(store.thread(other).unwrap().len(), 4);
+        // Blocked again, q on hers in Blocked lets her in: back in the thread; ⌘Z, out again.
+        apply(&store, MailAction::Block, q4).unwrap().unwrap();
+        let approved = apply(&store, MailAction::ApproveSender, roadmap)
+            .unwrap()
+            .unwrap();
+        assert_eq!(
+            (approved.thread_id, approved.to),
+            (roadmap_thread, Some(Mailbox::Inbox))
+        );
+        for &id in &hers {
+            assert_eq!(store.thread_of(id).unwrap(), Some(roadmap_thread));
+        }
+        revert(&store, &approved).unwrap();
+        assert_eq!(place(&store, roadmap), Mailbox::Blocked);
+        assert_eq!(store.thread(roadmap).unwrap().len(), 2);
+        assert!(store.sender(sarah).unwrap().unwrap().blocked);
+    }
+
+    #[test]
+    fn s_puts_a_message_held_out_back_in_its_thread_and_x_holds_it_out_again() {
+        let store = store();
+        let contract = contract(&store);
+        let thread = store.thread_of(contract).unwrap().unwrap();
+        // The lookalike's invoice, written in Maria's thread, is held out of it in Spam.
+        let invoice = first(&store, Mailbox::Junk, |email| {
+            email.subject == "Invoice overdue - action required"
+        });
+        let held = store.email(invoice).unwrap().unwrap();
+        assert_eq!(held.held_out_of, Some(thread));
+        // The thread archived meanwhile: s puts it back in it, which comes to Sort through.
+        apply(&store, MailAction::Archive, contract)
+            .unwrap()
+            .unwrap();
+        let back = apply(&store, MailAction::SortThrough, invoice)
+            .unwrap()
+            .unwrap();
+        assert_eq!(
+            (back.thread_id, back.to, back.held_out),
+            (thread, Some(Mailbox::Inbox), false)
+        );
+        assert_eq!(store.thread_of(invoice).unwrap(), Some(thread));
+        assert_eq!(store.thread_state(held.thread_id).unwrap(), None);
+        assert_eq!(
+            [place(&store, invoice), place(&store, contract)],
+            [Mailbox::Inbox, Mailbox::Inbox]
+        );
+        assert_eq!(
+            store.pending_changes(invoice).unwrap().last().unwrap(),
+            "mailbox=inbox"
+        );
+        // ⌘Z: held out again, on the thread it was on, the thread archived again.
+        revert(&store, &back).unwrap();
+        assert_eq!(store.thread_of(invoice).unwrap(), Some(held.thread_id));
+        let again = store.email(invoice).unwrap().unwrap();
+        assert_eq!(
+            (again.mailbox, again.held_out_of),
+            (Mailbox::Junk, Some(thread))
+        );
+        assert_eq!(place(&store, contract), Mailbox::Archive);
+        // Back in it, x holds it out into Spam again, the thread staying where it is.
+        apply(&store, MailAction::SortThrough, invoice)
+            .unwrap()
+            .unwrap();
+        let spam = apply(&store, MailAction::Spam, invoice).unwrap().unwrap();
+        assert_eq!((spam.to, spam.held_out), (Some(Mailbox::Junk), true));
+        assert_ne!(spam.thread_id, thread);
+        assert_eq!(place(&store, invoice), Mailbox::Junk);
+        assert_eq!(place(&store, contract), Mailbox::Inbox);
+        assert_eq!(store.thread(contract).unwrap().len(), 3);
+        // ⌘Z: back in it.
+        revert(&store, &spam).unwrap();
+        assert_eq!(store.thread_of(invoice).unwrap(), Some(thread));
+        assert_eq!(store.thread(contract).unwrap().len(), 4);
+        // ⌫ takes the whole thread to the Trash, the lookalike's too; held out into the Trash on
+        // its own instead, s puts it back.
+        let spam = apply(&store, MailAction::Spam, invoice).unwrap().unwrap();
+        apply(&store, MailAction::Delete, invoice).unwrap().unwrap();
+        assert_eq!(place(&store, invoice), Mailbox::Trash);
+        assert_eq!(place(&store, contract), Mailbox::Inbox);
+        apply(&store, MailAction::SortThrough, invoice)
+            .unwrap()
+            .unwrap();
+        assert_eq!(store.thread_of(invoice).unwrap(), Some(thread));
+        assert_ne!(spam.thread_id, thread);
     }
 
     #[test]

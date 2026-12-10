@@ -107,6 +107,19 @@ pub fn write_in_main_window(kind: ComposeKind, cx: &mut App) {
         .ok();
 }
 
+/// Opens message `id`'s thread in the main window, from another window or its own.
+pub fn show_in_main_window(id: EmailId, cx: &mut App) {
+    let Some(handle) = cx.try_global::<MainWindow>().map(|main| main.0) else {
+        return;
+    };
+    handle
+        .update(cx, |root, window, cx| {
+            window.activate_window();
+            root.open_email(id, window, cx);
+        })
+        .ok();
+}
+
 /// How long a flight back waits for its message to show before it lands in the middle.
 const RETURN_WAIT: Duration = Duration::from_millis(250);
 
@@ -599,7 +612,16 @@ impl Root {
             .moved_on
             .pop_if(|moved_on| moved_on.sorted == id)
             .is_some_and(|moved_on| self.still_moved_on(&moved_on, cx));
-        if moved_on {
+        // Held out of the thread on the page, it's back in it there: the page goes to it.
+        let back_in_page = done.held_out
+            && match &self.page {
+                Page::Email(view) => {
+                    let thread = cx.global::<Store>().thread_of(id).ok().flatten();
+                    thread == Some(view.read(cx).thread_id())
+                }
+                _ => false,
+            };
+        if moved_on || back_in_page {
             self.list.update(cx, |list, cx| list.reload(cx));
             self.open_email(id, window, cx);
             if let Some(from) = came_back {
@@ -1406,7 +1428,9 @@ impl Asks for Root {
         if let Some(to) = done.to {
             self.fly(done.email_id, from, to, window, cx);
         }
+        // Held out of its thread, it's gone from the page, the thread still on it.
         if done.moved()
+            && !done.held_out
             && let Some(thread) = open
         {
             self.go_on(done.email_id, &thread, &listed, at, window, cx);

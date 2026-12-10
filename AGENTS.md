@@ -81,6 +81,7 @@ phases.
   news`), `moved email N to inbox` (`s`), `marked email N read` (or `unread`), `moved email N to
   spam`, `moved email N to trash`, `restored email N to MAILBOX` (out of the Trash), `approved
   sender A`, `moved sender A to news`, `moved sender A to inbox` (`s` in News), `blocked sender A`,
+  `held email N out of its thread into MAILBOX`, `put email N back in its thread, in MAILBOX`,
   `undid LABEL of email N`, `refused CODE of email N` (a move that does nothing:
   `MailAction::code`), `copied sender address A` (`mail.rs`); `shook email N` (`shake.rs`, as a
   view first draws it shaking); `opened link URL` (`email_view.rs`, a link clicked in a message);
@@ -105,7 +106,8 @@ phases.
   (`attachments.rs`); `attachment N at X,Y`, `text of email N at X,Y`, `date of email N at X,Y`,
   `link of email N at X,Y`, `quote of email N at X,Y`, `email N in its thread at X,Y`, `email N in
   the list at X,Y` (the selected one), `reply in its thread at X,Y`, `countdown of email N at X,Y`,
-  `band of email N at X,Y`, `approve button at X,Y`, `block button at X,Y`, `label NAME at X,Y`
+  `band of email N at X,Y`, `written in link of email N at X,Y`, `approve button at X,Y`, `block
+  button at X,Y`, `label NAME at X,Y`
   (`labels.rs`: `label New sender`), `drawer MAILBOX at X,Y` and its sides, `drawer MAILBOX's
   left at X,Y` and `drawer MAILBOX's right at X,Y` (`root/drawers.rs`), `tab MAILBOX at X,Y`
   (`root.rs`), `drawer MAILBOX pulled out` and `no drawer pulled out` (as that changes:
@@ -117,8 +119,8 @@ phases.
   (`mail.rs`).
 - The e2e script relies on the sample mail (`sample.rs`): subjects, senders, which are new and
   unread, who's blocked, how many each mailbox holds (the archive has more than two pages of
-  `PAGE`), and its threads (the contract follows the proposal and the reply to it). Change them
-  together.
+  `PAGE`), and its threads (the contract follows the proposal and the reply to it; the
+  lookalike's invoice, written in that thread, is held out of it in Spam). Change them together.
 - The tabs and their digits: `Mailbox::TABS` (Inbox, Sent, News, Drafts) are on the toolbar; the
   inbox's drawers, `Mailbox::DRAWERS` (Archive, Sort through, which is the inbox, and Get back to,
   by name, `Mailbox::named_drawer`; Spam, Blocked and Trash, each an icon), along the bottom of
@@ -170,6 +172,11 @@ phases.
   or in the Trash with it (`Role::mailbox_in`; `rows::MAILBOX_OF` in SQL). Every action that moves
   mail moves a whole thread, from any of its messages; new mail takes its thread where it goes
   (`store::file_new_mail`: not out of Get back to, nor out of Spam but for an approved sender's).
+  Spam and Blocked are about who sent a message: a sender's bound there (`x`, `e`, mail that comes
+  in) out of someone else's thread (another sender's mail came in it) is held out of it, on a
+  thread of its own (`threads.held_out_of`, `store/held.rs`), the thread staying where it is
+  (`Done::held_out`: the page stays on it); `s`, and letting a blocked sender in, put it back
+  (`Store::put_back`), and ⌘Z holds it out again on the thread it was on (its id given again).
 - Every change goes through `Store::set_thread_state`, `set_seen` or `send_draft`, which also queue
   each message's in `pending_changes` (a `store::Change`, which reads back from its code:
   `FromStr`) for the sync, in the same transaction: a message's `mailbox=` where its mailbox

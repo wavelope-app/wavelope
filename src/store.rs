@@ -18,6 +18,7 @@ use crate::address::{self, Address};
 use crate::rich::{self, Rich};
 
 mod changes;
+mod held;
 mod mailbox;
 mod model;
 mod rows;
@@ -176,9 +177,10 @@ impl Store {
 
     /// Stores a message that came in, and its sender if they're new. Mail from a sender in the
     /// news goes to News instead of the inbox; a blocked sender's, to Blocked. In a thread
-    /// (`Incoming::thread`), mail that came in takes the thread where it goes (`file_new_mail`);
-    /// mine (sent) leaves it where it is. A draft, and a message in the Trash already (deleted
-    /// alone), are threads of their own. Moving the thread isn't an action to undo.
+    /// (`Incoming::thread`), mail that came in takes the thread where it goes (`file_new_mail`), or
+    /// is held out of it, bound for Spam or Blocked (`thread_for_incoming`); mine (sent) leaves it
+    /// where it is. A draft, and a message in the Trash already (deleted alone), are threads of
+    /// their own. Moving the thread isn't an action to undo.
     pub fn insert_incoming(&self, email: &Incoming) -> Result<EmailId> {
         self.in_transaction(|store| store.insert_incoming_now(email))
     }
@@ -207,12 +209,10 @@ impl Store {
             .thread
             .filter(|_| role != Role::Draft && mailbox != Mailbox::Trash);
         let thread = match joins {
-            Some(thread) => {
-                if role == Role::Received {
-                    self.file_into(thread, mailbox, approved)?;
-                }
-                thread
+            Some(thread) if role == Role::Received => {
+                self.thread_for_incoming(thread, mailbox, &email.from.email, approved)?
             }
+            Some(thread) => thread,
             None => self.new_thread((role == Role::Received).then_some(mailbox))?,
         };
         let html = (!email.html.is_empty()).then_some(email.html);
@@ -674,26 +674,50 @@ impl Store {
     }
 
     /// Blocks a sender, or unblocks them. Blocked, they're no longer approved nor in the news,
-    /// and their threads (`threads_of`) in the inbox and News move to Blocked (what's in Get back
-    /// to from News leaves News, staying in Get back to); unblocked, those in Blocked are back in
-    /// the inbox, a new sender's. Returns the threads moved, each as it was before (for an undo).
-    /// Their later mail follows (`insert_incoming`).
-    pub fn set_sender_blocked(
-        &self,
-        address: &str,
-        blocked: bool,
-    ) -> Result<Vec<(ThreadId, ThreadState)>> {
+    /// their threads (`threads_of`) in the inbox and News move to Blocked (what's in Get back to
+    /// from News leaves News, staying in Get back to), and their messages in someone else's there
+    /// are held out of it into Blocked (`hold_out`); unblocked, those held out are back in their
+    /// threads (`put_back`), and their own threads in Blocked back in the inbox, a new sender's.
+    /// Returns what moved, each as it was before (for an undo). Their later mail follows
+    /// (`insert_incoming`).
+    pub fn set_sender_blocked(&self, address: &str, blocked: bool) -> Result<Vec<Refiled>> {
         self.in_transaction(|store| {
             store.set_sender_flags(address, false, false, blocked)?;
+            let mut refiled = Vec::new();
             if blocked {
-                store.move_senders_threads(
+                let moved = store.move_senders_threads(
                     address,
                     &[Mailbox::Inbox, Mailbox::News],
                     Mailbox::Blocked,
-                )
+                )?;
+                refiled.extend(
+                    moved
+                        .into_iter()
+                        .map(|(id, before)| Refiled::Moved(id, before)),
+                );
+                for mailbox in [Mailbox::Inbox, Mailbox::News] {
+                    for thread in store.others_threads_with(address, mailbox)? {
+                        let emails = store.senders_emails_in(thread, address)?;
+                        let (out, _) =
+                            store.hold_out(&emails, ThreadState::at(Mailbox::Blocked), None)?;
+                        refiled.push(Refiled::HeldOut(out));
+                    }
+                }
             } else {
-                store.move_senders_threads(address, &[Mailbox::Blocked], Mailbox::Inbox)
+                for thread in store.threads_of(address, Mailbox::Blocked)? {
+                    if let Some((back, _)) = store.put_back(thread)? {
+                        refiled.push(Refiled::PutBack(back));
+                    }
+                }
+                let moved =
+                    store.move_senders_threads(address, &[Mailbox::Blocked], Mailbox::Inbox)?;
+                refiled.extend(
+                    moved
+                        .into_iter()
+                        .map(|(id, before)| Refiled::Moved(id, before)),
+                );
             }
+            Ok(refiled)
         })
     }
 
@@ -923,20 +947,23 @@ impl Store {
 
     /// Puts the message with `id` in `thread`, as the sample finds its threads once its mail is
     /// in: mail that came in takes the thread where its own was, as new mail does
-    /// (`file_new_mail`); mine leaves it where it is.
+    /// (`thread_for_incoming`: held out of it, from Spam or Blocked); mine leaves it where it is.
     pub fn join_thread(&self, id: EmailId, thread: ThreadId) -> Result<()> {
         self.in_transaction(|store| {
             let email = store.email(id)?.context("the message is gone")?;
             if email.thread_id == thread {
                 return Ok(());
             }
-            if email.role == Role::Received {
-                let approved = store
-                    .sender(&email.from.email)?
-                    .is_some_and(|sender| sender.approved);
-                store.file_into(thread, email.mailbox, approved)?;
-            }
-            store.move_to_thread(id, thread)
+            let into = match email.role {
+                Role::Received => {
+                    let approved = store
+                        .sender(&email.from.email)?
+                        .is_some_and(|sender| sender.approved);
+                    store.thread_for_incoming(thread, email.mailbox, &email.from.email, approved)?
+                }
+                _ => thread,
+            };
+            store.move_to_thread(id, into)
         })
     }
 
@@ -980,8 +1007,6 @@ fn new_message_id(from: &str, id: EmailId, at: DateTime<Utc>) -> String {
     format!("<{}.{id}.{random:016x}@{domain}>", at.timestamp_millis())
 }
 
-/// Turns what the user typed into an FTS5 query: every word must match the start of a word
-/// in the message. Returns `None` when there's nothing searchable (empty or only punctuation).
 /// Where a thread goes as a message comes in to it that goes to `to` on its own (Sort through,
 /// News or Blocked, by its sender; the archive or Spam, as it came): there, wherever the thread
 /// was (the archive, the Trash, Sort through, News, Blocked, or in no drawer, only mine), but
@@ -996,6 +1021,8 @@ pub fn file_new_mail(thread: Option<Mailbox>, to: Mailbox, approved: bool) -> Op
     }
 }
 
+/// Turns what the user typed into an FTS5 query: every word must match the start of a word
+/// in the message. Returns `None` when there's nothing searchable (empty or only punctuation).
 fn search_expression(query: &str) -> Option<String> {
     let terms: Vec<String> = query
         .split(|c: char| !c.is_alphanumeric())

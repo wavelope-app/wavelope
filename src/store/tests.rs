@@ -291,9 +291,13 @@ fn a_blocked_sender_has_their_mail_filed_in_blocked() {
 
     // Blocked: no longer approved nor in the news, their threads in the inbox and News move.
     let moved = store.set_sender_blocked("Offers@Spammy.biz", true).unwrap();
-    let ids: Vec<ThreadId> = moved.iter().map(|(id, _)| *id).collect();
-    assert_eq!(ids, [thread_of(&store, inbox), thread_of(&store, news)]);
-    assert_eq!(moved[1].1.mailbox, Some(Mailbox::News));
+    assert_eq!(
+        moved,
+        [
+            Refiled::Moved(thread_of(&store, inbox), ThreadState::at(Mailbox::Inbox)),
+            Refiled::Moved(thread_of(&store, news), ThreadState::at(Mailbox::News)),
+        ]
+    );
     let sender = store.sender("offers@spammy.biz").unwrap().unwrap();
     assert!(sender.blocked && !sender.approved && !sender.news);
     assert_eq!(store.count(Mailbox::Blocked).unwrap(), 2);
@@ -493,6 +497,68 @@ fn new_mail_takes_its_thread_where_it_goes_but_from_get_back_to_and_spam() {
     answer(5);
     assert_eq!(place(&store, first), Inbox);
     assert_eq!(store.email(first).unwrap().unwrap().trashed_from, None);
+}
+
+#[test]
+fn new_mail_bound_for_spam_or_blocked_is_held_out_of_someone_elses_thread() {
+    use Mailbox::*;
+    let store = Store::open_in_memory().unwrap();
+    let plans = store
+        .insert_incoming(&incoming("a@x.com", "Plans", "", 0))
+        .unwrap();
+    let thread = thread_of(&store, plans);
+    let answer = |from: &str, mailbox, minutes| {
+        store
+            .insert_incoming(&Incoming {
+                thread: Some(thread),
+                mailbox,
+                ..incoming(from, "Re: Plans", "", minutes)
+            })
+            .unwrap()
+    };
+    // Spam from someone else in it: held out of it, in Spam, the thread staying in the inbox.
+    let spam = answer("b@x.co", Junk, 1);
+    let held = store.email(spam).unwrap().unwrap();
+    assert_ne!(held.thread_id, thread);
+    assert_eq!((held.mailbox, held.held_out_of), (Junk, Some(thread)));
+    assert_eq!(place(&store, plans), Inbox);
+    assert_eq!(
+        store.written_in(held.thread_id).unwrap(),
+        Some((plans, "Plans".to_string()))
+    );
+    // More of theirs joins it there.
+    let more = answer("b@x.co", Junk, 2);
+    assert_eq!(thread_of(&store, more), held.thread_id);
+    assert_eq!(store.count(Junk).unwrap(), 1);
+    // A blocked sender's goes to Blocked, held out on a thread of its own.
+    store
+        .insert_incoming(&incoming("c@x.com", "Hello", "", 0))
+        .unwrap();
+    store.set_sender_blocked("c@x.com", true).unwrap();
+    let blocked = answer("c@x.com", Inbox, 3);
+    let held_blocked = store.email(blocked).unwrap().unwrap();
+    assert_eq!(
+        (held_blocked.mailbox, held_blocked.held_out_of),
+        (Blocked, Some(thread))
+    );
+    assert_ne!(held_blocked.thread_id, held.thread_id);
+    // The thread's own sender's spam takes it along, as any answer does.
+    answer("a@x.com", Junk, 4);
+    assert_eq!(place(&store, plans), Junk);
+    // A thread of their own in Spam: theirs joins it, no matter who else is held out of it.
+    let other = store
+        .insert_incoming(&Incoming {
+            thread: Some(held.thread_id),
+            mailbox: Junk,
+            ..incoming("b@x.co", "Re: Plans", "", 5)
+        })
+        .unwrap();
+    assert_eq!(thread_of(&store, other), held.thread_id);
+    // The thread they were written in deleted for good, they're held out of nothing.
+    move_thread(&store, plans, Trash);
+    store.destroy_trash(None).unwrap();
+    assert_eq!(store.email(spam).unwrap().unwrap().held_out_of, None);
+    assert_eq!(store.written_in(held.thread_id).unwrap(), None);
 }
 
 #[test]
@@ -1280,7 +1346,8 @@ fn a_version_9_database_has_each_thread_in_one_place() {
     // The contract (1–3): the proposal archived, my reply, the contract in the inbox. Q4 (4) and
     // the draft of a reply to it, discarded (5), which joined its thread when it was saved. Mine
     // on its own (6). News kept in Get back to (7). A thread the server named (8, 9), one of it
-    // deleted alone. 12 was deleted for good, its destroy still queued.
+    // deleted alone. 12 was deleted for good, its destroy still queued. A lookalike's spam in the
+    // contract's thread, its newest (13). Bob's thread (14, 15), his newest blocked.
     connection
         .execute_batch(
             "INSERT INTO emails (id, thread_id, mailbox, also_in, trashed_from, trashed_at, seen,
@@ -1303,7 +1370,13 @@ fn a_version_9_database_has_each_thread_in_one_place() {
                  (8, 'T9', 'trash', NULL, 'inbox', '2026-01-03T09:00:00.000Z', 1, 'tom@x.com',
                   'Deleted', '2026-01-01T15:00:00.000Z', NULL),
                  (9, 'T9', 'archive', NULL, NULL, NULL, 1, 'tom@x.com', 'Kept',
-                  '2026-01-01T16:00:00.000Z', NULL);
+                  '2026-01-01T16:00:00.000Z', NULL),
+                 (13, 'local:1', 'junk', NULL, NULL, NULL, 0, 'maria@x.co', 'Invoice',
+                  '2026-01-01T12:00:00.000Z', NULL),
+                 (14, 'T14', 'inbox', NULL, NULL, NULL, 1, 'bob@x.com', 'Hi',
+                  '2026-01-01T09:00:00.000Z', NULL),
+                 (15, 'T14', 'blocked', NULL, NULL, NULL, 0, 'Bob@x.com', 'Re: Hi',
+                  '2026-01-01T10:00:00.000Z', NULL);
              INSERT INTO pending_changes (email_id, change, created_at)
              VALUES (12, 'destroy=M12', '2026-01-02T09:00:00.000Z');",
         )
@@ -1324,9 +1397,24 @@ fn a_version_9_database_has_each_thread_in_one_place() {
             .unwrap()
     };
     let place = |id: i64| place(&store, EmailId(id));
-    // The contract's thread is in Sort through, whole, as its newest that came in was; the
-    // server hears the proposal moved.
+    // The contract's thread is in Sort through, whole, as its newest that came in was (but the
+    // lookalike's, held out of it, in Spam); the server hears the proposal moved.
     assert_eq!(ids(3), [1, 2, 3]);
+    assert_eq!(ids(13), [13]);
+    let held = store.email(EmailId(13)).unwrap().unwrap();
+    assert_eq!(
+        (held.mailbox, held.held_out_of),
+        (Mailbox::Junk, Some(thread_of(&store, EmailId(1))))
+    );
+    assert!(store.pending_changes(EmailId(13)).unwrap().is_empty());
+    // Bob's own thread is in Blocked, whole.
+    assert_eq!(ids(14), [14, 15]);
+    assert_eq!(state(14), ThreadState::at(Mailbox::Blocked));
+    assert_eq!(store.email(EmailId(15)).unwrap().unwrap().held_out_of, None);
+    assert_eq!(
+        store.pending_changes(EmailId(14)).unwrap(),
+        ["mailbox=blocked"]
+    );
     assert_eq!(state(3), ThreadState::at(Mailbox::Inbox));
     assert_eq!(
         [place(1), place(2), place(3)],
@@ -1357,13 +1445,15 @@ fn a_version_9_database_has_each_thread_in_one_place() {
             also_in: Some(Mailbox::News)
         }
     );
-    // What was deleted alone stays deleted, on its own; the rest keeps the server's id.
+    // What was deleted alone stays deleted, held out of its thread; the rest keeps the server's
+    // id.
     assert_eq!(ids(8), [8]);
     assert_eq!(ids(9), [9]);
     assert_eq!(place(8), Mailbox::Trash);
+    let deleted = store.email(EmailId(8)).unwrap().unwrap();
     assert_eq!(
-        store.email(EmailId(8)).unwrap().unwrap().trashed_from,
-        Some(Mailbox::Inbox)
+        (deleted.trashed_from, deleted.held_out_of),
+        (Some(Mailbox::Inbox), Some(thread_of(&store, EmailId(9))))
     );
     assert_eq!(place(9), Mailbox::Archive);
     let jmap_id = |id: i64| -> Option<String> {
@@ -1377,7 +1467,8 @@ fn a_version_9_database_has_each_thread_in_one_place() {
             .unwrap()
     };
     assert_eq!(jmap_id(9), Some("T9".into()));
-    assert_eq!((jmap_id(3), jmap_id(6)), (None, None));
+    assert_eq!((jmap_id(3), jmap_id(6), jmap_id(8)), (None, None, None));
+    assert_eq!((jmap_id(13), jmap_id(14)), (None, Some("T14".into())));
     assert_eq!(store.count(Mailbox::Trash).unwrap(), 2);
     // A thread is as new as its newest message.
     let latest_at: String = store
@@ -1397,8 +1488,8 @@ fn a_version_9_database_has_each_thread_in_one_place() {
     let new = store
         .insert_incoming(&incoming("a@x.com", "New", "", 0))
         .unwrap();
-    assert!(new > EmailId(12), "{new}");
-    assert!(thread_of(&store, new) > ThreadId(9));
+    assert!(new > EmailId(15), "{new}");
+    assert!(thread_of(&store, new) > ThreadId(14));
     // The Trash empties, threads and all.
     assert_eq!(store.destroy_trash(None).unwrap(), [EmailId(5), EmailId(8)]);
     assert_eq!(ids(9), [9]);

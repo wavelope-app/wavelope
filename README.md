@@ -87,7 +87,13 @@ What it's for:
   in one (`d`: waiting on an answer). New mail takes its thread along: an answer to a thread
   archived, deleted or of only mine brings all of it to Sort through (or News, or Blocked, as its
   sender's mail goes); one waiting in Get back to stays there, the answer unread in it, and one in
-  Spam stays, unless the sender's approved. A message in a thread shows
+  Spam stays, unless the sender's approved. Spam and Blocked are about who sent a message: one
+  bound there (`x`, a blocked sender's, spam as it came) from someone in another's thread, where
+  someone else's mail came in, is held out of it, on a thread of its own, and the thread stays
+  where it is. The band over it says where it was written ("Wrote in" the thread's subject; a
+  click opens it there, after the message it came after). `s` puts it back in its thread (which
+  comes to Sort through, as new mail would), and so does letting a blocked sender in (`q`); `e`
+  holds a sender's mail out of others' threads in Sort through and News. A message in a thread shows
   with the others, oldest first, every one in full on a sheet of its own, one under the other, close
   together. The thread's subject (its first message's) is a heading in the middle of the page above
   them all (a long one on more lines, no wider than a sheet), and the sheets don't repeat it. A
@@ -300,13 +306,13 @@ outside the repo, each message in the mailbox the file gives it.
 | Key | |
 |---|---|
 | `a` / `⌘A` | Archive the whole thread (and mark read) |
-| `s` / `⌘S` | Sort through: the whole thread in the inbox, from Get back to, the archive, Spam, Blocked or the Trash (from the Trash, a thread of only mine back where it was); from News, the sender's mail too, from now on |
+| `s` / `⌘S` | Sort through: the whole thread in the inbox, from Get back to, the archive, Spam, Blocked or the Trash (from the Trash, a thread of only mine back where it was); from News, the sender's mail too, from now on; held out of a thread, back in it |
 | `d` / `⌘D` | Get back to: the whole thread there, out of the inbox (read or not, as it was); news stays in News too |
-| `x` / `⌘X` | Spam: the whole thread (an approved sender's asks first: Return, Escape) |
-| `e` | Block the sender (their threads to Blocked, from now on; an approved one asks first) |
+| `x` / `⌘X` | Spam: the whole thread, or the sender's messages held out of someone else's (an approved sender's asks first: Return, Escape) |
+| `e` | Block the sender (their threads to Blocked, from now on, and their messages out of others'; an approved one asks first) |
 | `⌫` / `⌘⌫` | Delete: the whole thread to the Trash, mine too |
 | `⇧A`, `⇧S`, `⇧D`, `⇧X`, `⇧E`, `⇧⌫` | Open that drawer: the archive, Sort through, Get back to, Spam, Blocked, the Trash |
-| `q` | Approve the sender (their remote content loads from then on) |
+| `q` | Approve the sender (their remote content loads from then on; blocked, what of theirs was held out goes back in its thread) |
 | `m` | Mark read or unread |
 | `⇧N` | The sender's mail to News (it asks first: Return, Escape) |
 | `c` / `⌘C` | Copy the sender's address (`⌘C` copies selected text instead, when there is some) |
@@ -347,6 +353,7 @@ and `q` have none (`⌘E` is monospaced while writing, `⌘Q` quits), nor has `w
 | `store/changes.rs` | moving a message and marking it read, the Trash emptied, and the changes the server's told of (`Change`, `pending_changes`) |
 | `store/settings.rs` | who mail is sent as, signatures, language rules, the spellchecker's words, settings |
 | `store/rows.rs` | the columns each query reads, and the structs made from them |
+| `store/held.rs` | messages held out of a thread into Spam or Blocked (or the Trash), each on a thread of its own, and put back in it |
 | `navigation.rs` | where each mailbox is in the window: the tabs, the inbox's drawers, their digits |
 | `sample.rs` | sample mail for a new database (Phase 2) |
 | `mail_file.rs` | mail from a JSON file for a new database instead (`--mail`) |
@@ -424,7 +431,9 @@ with the subject (Sort through's drawer staying pulled out), sees it marked read
 the margin on the left of its sheet and switches it between "ago" and in full, selects a word of
 a message by double-clicking it and copies it, approves the sender (the label gone) and undoes it (by key, and by the band's
 button), moves the message to spam (the envelope flying to the Spam drawer), opens one in Spam in
-a window of its own (its label an icon alone there), goes from drawer to drawer with Tab and
+a window of its own (its label an icon alone there), opens the sample's lookalike invoice, held out
+of Maria's thread into Spam, and clicks the band's "Wrote in" to her thread, puts it back with `s`
+and holds it out again with ⌘Z, goes from drawer to drawer with Tab and
 ⇧Tab and from tab to tab with ⌥Tab and ⇧⌥Tab (no digit past 4), reads through the new mail from
 the oldest, h going on to the next thread up the list (a
 message in its thread, all of it in Sort through and so unstamped, moving through it with j, k, g

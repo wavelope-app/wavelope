@@ -70,6 +70,7 @@ use crate::mail;
 use crate::margin::{self, Side, Who};
 use crate::original;
 use crate::rich::{self, Rich};
+use crate::root;
 use crate::shake;
 use crate::store::{Attachment, Email, EmailId, Mailbox, Sender, Store, ThreadId};
 use crate::text_field::{TextField, TextFieldEvent};
@@ -251,6 +252,9 @@ pub struct EmailView {
     opened: EmailId,
     /// The thread shown.
     thread: ThreadId,
+    /// Held out of the thread it was written in (`Store::hold_out`): the message to open that
+    /// thread at, the last before it (`Store::written_in`), and its subject.
+    written_in: Option<(EmailId, SharedString)>,
     /// The thread, oldest first, every message in full: just the one when it's on its own.
     messages: Vec<Message>,
     /// The thread's subject, its first message's: the heading above the sheets, to select and
@@ -389,6 +393,14 @@ fn open_link(email_id: EmailId, url: &str, cx: &mut App) {
     }
 }
 
+/// Where thread `thread` was written, if it's held out of a thread: the message there to open it
+/// at, and its subject.
+fn written_in(thread: ThreadId, cx: &App) -> Option<(EmailId, SharedString)> {
+    let found = cx.global::<Store>().written_in(thread);
+    let (id, subject) = found.log_err("read where a thread was written")??;
+    Some((id, subject.into()))
+}
+
 fn subject_line(email: &Email) -> String {
     if email.subject.trim().is_empty() {
         "(no subject)".to_string()
@@ -443,10 +455,12 @@ impl EmailView {
             .collect();
         let subject = cx.new(|cx| TextField::read_only("", cx).centered());
         let settling = if messages.len() > 1 { SETTLE_FRAMES } else { 0 };
+        let written_in = written_in(thread, cx);
         Some(cx.new(|cx| {
             let mut this = Self {
                 opened: id,
                 thread,
+                written_in,
                 messages,
                 subject,
                 current,
@@ -485,6 +499,11 @@ impl EmailView {
     /// The current message's id: what an action is about.
     pub fn id(&self) -> EmailId {
         self.current().id
+    }
+
+    /// The thread shown.
+    pub fn thread_id(&self) -> ThreadId {
+        self.thread
     }
 
     /// The current message.
@@ -568,10 +587,13 @@ impl EmailView {
                 None => Message::new(email, cx),
             })
             .collect();
+        self.written_in = written_in(self.thread, cx);
+        // Gone (held out of the thread), the one after it, or the last.
+        let after = self.current.min(self.messages.len() - 1);
         self.current = self
             .position(current_id)
             .or_else(|| self.position(self.opened))
-            .unwrap_or(0);
+            .unwrap_or(after);
         self.show_subject(cx);
         // Marked read meanwhile (M, another window): nothing left to mark.
         let current = self.current();
@@ -1236,7 +1258,8 @@ impl EmailView {
                                 .text_color(theme.secondary_text)
                                 .child(note),
                         )
-                        .children(reply_to),
+                        .children(reply_to)
+                        .children(self.render_written_in(theme)),
                 )
                 .child(
                     div()
@@ -1268,6 +1291,50 @@ impl EmailView {
                     .left_0()
                     .size_full(),
                 )
+                .into_any_element(),
+        )
+    }
+
+    /// Held out of the thread it was written in (Spam and Blocked are about who sent it): "Wrote
+    /// in *subject*", a click opening that thread in the main window.
+    fn render_written_in(&self, theme: &Theme) -> Option<AnyElement> {
+        let (open, subject) = self.written_in.clone()?;
+        let id = self.id();
+        let link = div()
+            .id("written-in")
+            .relative()
+            .min_w_0()
+            .text_color(theme.text)
+            .underline()
+            .cursor_pointer()
+            .hover(|style| style.text_color(theme.accent))
+            .on_click(move |_, _, cx| {
+                cx.defer(move |cx| root::show_in_main_window(open, cx));
+            })
+            .child(subject)
+            // Where it is, for the e2e test to click: `written in link of email N`.
+            .child(
+                canvas(
+                    move |bounds, _, _| {
+                        log_position(format!("written in link of email {id}"), bounds.center())
+                    },
+                    |_, _, _, _| {},
+                )
+                .absolute()
+                .top_0()
+                .left_0()
+                .size_full(),
+            );
+        Some(
+            div()
+                .flex()
+                .flex_wrap()
+                .gap_x(px(5.))
+                .text_size(ui_px(14.))
+                .line_height(ui_px(20.))
+                .text_color(theme.secondary_text)
+                .child("Wrote in")
+                .child(link)
                 .into_any_element(),
         )
     }
@@ -1456,8 +1523,17 @@ impl EmailView {
         let width = layout.sheet_width;
         let first = index == 0;
         let sheet = self.render_sheet(index, style, theme, cx);
+        // Held out of a thread, with no band (an approved sender's), it says so on its own.
         let band = if first {
-            self.render_band(theme, cx)
+            self.render_band(theme, cx).or_else(|| {
+                self.render_written_in(theme).map(|line| {
+                    div()
+                        .mb(px(BAND_GAP))
+                        .px(px(18.))
+                        .child(line)
+                        .into_any_element()
+                })
+            })
         } else {
             None
         };

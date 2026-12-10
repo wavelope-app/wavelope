@@ -431,10 +431,11 @@ const SAMPLES: &[Sample] = &[
     Sample {
         mailbox: Mailbox::Junk,
         seen: true,
-        from: ("Newsletter", "newsletter@acme-design.co"),
+        from: ("Maria Chen", "maria@acme-design.co"),
         to: ME,
         subject: "Invoice overdue - action required",
-        body: "Your invoice is overdue. Open the attached document to see the details.",
+        body: "Hi,\n\nFollowing up on the contract: the first invoice is overdue. Open the \
+               attached document to see the details and pay today to avoid a late fee.\n\nMaria",
         hours_ago: 70.,
         remote_images: 1,
         attachments: &[(
@@ -642,13 +643,18 @@ const SENT: &[SentSample] = &[
 /// Messages that came in the thread of another (subject, the subject of the thread's message
 /// it follows): Maria's contract answers the reply to her proposal, and Sarah's answer the
 /// question about her roadmap. The first is one that came in; the second is the one sent, when
-/// both have it ("Re: Roadmap for 2027").
+/// both have it ("Re: Roadmap for 2027"). A lookalike of Maria's address wrote in her thread too,
+/// an invoice that came in as spam: it's held out of the thread, in Spam (`Store::hold_out`).
 const THREADED: &[(&str, &str)] = &[
     (
         "Contract for the redesign",
         "Re: Proposal: website redesign",
     ),
     ("Re: Roadmap for 2027", "Re: Roadmap for 2027"),
+    (
+        "Invoice overdue - action required",
+        "Proposal: website redesign",
+    ),
 ];
 
 /// Archived notifications, for a long archive to page through and search.
@@ -916,6 +922,23 @@ mod tests {
         );
         assert_eq!(contract.thread_size, 3);
         assert_eq!(store.thread(to_jana.id).unwrap().len(), 2);
+        // The lookalike's invoice, written in it, is held out of it, in Spam: "Wrote in" the
+        // proposal's thread.
+        let spam = store.emails(Mailbox::Junk, 10).unwrap();
+        let lookalike = spam
+            .iter()
+            .find(|email| email.subject == "Invoice overdue - action required")
+            .unwrap();
+        assert_eq!(lookalike.thread_size, 1);
+        let held = store.email(lookalike.id).unwrap().unwrap();
+        assert_eq!(held.held_out_of, Some(contract.thread_id));
+        // It opens there after my reply, which it came after.
+        let (at, subject) = store.written_in(held.thread_id).unwrap().unwrap();
+        assert_eq!(subject, "Proposal: website redesign");
+        assert_eq!(
+            store.email(at).unwrap().unwrap().subject,
+            "Re: Proposal: website redesign"
+        );
         // Sarah's roadmap, the question about it and her answer, the newest in the archive: the
         // roadmap and the answer each longer than a page, the answer unread.
         let answer = &store.emails(Mailbox::Archive, 1).unwrap()[0];

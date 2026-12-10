@@ -178,6 +178,9 @@ pub struct Email {
     pub attachments: Vec<Attachment>,
     /// Its thread in the trash: where the thread was (`None`: in no drawer).
     pub trashed_from: Option<Mailbox>,
+    /// The thread it was written in, while it's held out of it on a thread of its own (Spam
+    /// and Blocked are about who sent a message: `Store::hold_out`).
+    pub held_out_of: Option<ThreadId>,
 }
 
 impl Email {
@@ -259,6 +262,39 @@ pub struct Moved {
     pub id: EmailId,
     pub from: Mailbox,
     pub to: Mailbox,
+}
+
+/// A sender's messages held out of a thread (`of`), where someone else's mail is, on a thread of
+/// their own (`held`): `Store::hold_out`.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct HeldOut {
+    pub held: ThreadId,
+    pub of: ThreadId,
+    pub emails: Vec<EmailId>,
+}
+
+/// Messages held out (`held`, which was at `state`) put back in the thread they were written in
+/// (`into`, which was at `before`, and is at `to` now): `Store::put_back`.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct PutBack {
+    pub held: ThreadId,
+    pub state: ThreadState,
+    pub into: ThreadId,
+    pub before: ThreadState,
+    pub to: Option<Mailbox>,
+    pub emails: Vec<EmailId>,
+}
+
+/// What blocking a sender, or letting them in again, did to a thread, with what it was before
+/// (for an undo): `Store::set_sender_blocked`.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Refiled {
+    /// A thread of theirs (`Store::threads_of`) moved, from where it was.
+    Moved(ThreadId, ThreadState),
+    /// Their messages held out of someone else's thread.
+    HeldOut(HeldOut),
+    /// Their messages held out put back in their thread.
+    PutBack(PutBack),
 }
 
 /// A message being written. The signature isn't part of the body: it's added when it's sent.
