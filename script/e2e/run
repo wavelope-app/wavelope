@@ -763,8 +763,9 @@ check "a on my reply archives Jana's message" wait_for 3 log_since "archived ema
 check "my reply's envelope flies to the Archive drawer" \
   wait_for 3 log_since "flew email $reply to archive"
 check "mine stays in Sent" equals "$(mailbox_of "$reply")" sent
-check "the page goes on to the message under it in the list, the invoice" \
-  wait_for 3 log_since "opened email $invoice"
+# My reply made the thread the newest in Sort through, the first: the build is under it.
+check "the page goes on to the thread under it in the list, the build" \
+  wait_for 3 log_since "opened email $build"
 log_mark
 key $KEY_Z cmd
 check "⌘Z brings it back" wait_for 3 log_since "undid Archived of email $reply"
@@ -781,9 +782,12 @@ check "Escape: the list" wait_for 3 log_since "showed list"
 step "From the newest, l goes on down the list and h back; m marks it read"
 key $KEY_G
 sleep 0.3
+check "g: Jana's thread, the newest since my reply" same_thread "$(selected)" "$dinner"
+key $KEY_J
+sleep 0.3
 log_mark
 key $KEY_RETURN
-check "g and Return open the newest, the build" wait_for 3 log_since "opened email $build"
+check "j and Return open the build, under it" wait_for 3 log_since "opened email $build"
 log_mark
 key $KEY_L
 check "l goes on to the next thread down the list" wait_for 3 log_since "opened email $q4"
@@ -799,7 +803,7 @@ key $KEY_ESCAPE
 check "Escape goes back to the inbox" wait_for 3 log_since "showed list"
 sleep 0.5
 shot 08c-back-to-inbox
-check "the build, read now, stays where it was, selected: the newest" \
+check "the build, read now, stays where it was, selected: the second" \
   equals "$(selected_subject)" "[waterway] Build failed on main"
 key $KEY_J
 sleep 0.3
@@ -945,8 +949,7 @@ check "1 back to the inbox" wait_for 3 log_since "showed tab inbox"
 sleep 0.3
 key $KEY_G
 sleep 0.3
-check "g: the newest, the build, read or not" \
-  equals "$(selected_subject)" "[waterway] Build failed on main"
+check "g: the newest, Jana's thread, read or not" same_thread "$(selected)" "$dinner"
 
 step "On the Slovak keyboard the number row types ľ, š, č…, and still shows the tabs"
 "$helper" keyboard "$slovak_keyboard" >/dev/null 2>&1
