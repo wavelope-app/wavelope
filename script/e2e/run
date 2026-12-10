@@ -760,17 +760,19 @@ shot 07d-thread-reply
 log_mark
 key $KEY_A
 check "a on my reply archives Jana's message" wait_for 3 log_since "archived email $dinner"
-check "it flies to the Archive drawer" wait_for 3 log_since "flew email $dinner to archive"
+check "my reply's envelope flies to the Archive drawer" \
+  wait_for 3 log_since "flew email $reply to archive"
 check "mine stays in Sent" equals "$(mailbox_of "$reply")" sent
 check "the page goes on to the message under it in the list, the invoice" \
   wait_for 3 log_since "opened email $invoice"
 log_mark
 key $KEY_Z cmd
-check "⌘Z brings it back" wait_for 3 log_since "undid Archived of email $dinner"
+check "⌘Z brings it back" wait_for 3 log_since "undid Archived of email $reply"
 check "in the inbox again, read as it was" \
   equals "$(mailbox_of "$dinner") $(seen_of "$dinner")" "inbox 1"
-check "and its thread's page" wait_for 3 log_since "opened email $dinner"
-check "selected in the list again" wait_for 3 selected_is "$dinner"
+check "and its thread's page, at my reply" wait_for 3 log_since "opened email $reply"
+check "its thread's row selected in the list again: my reply, its newest" \
+  wait_for 3 selected_is "$reply"
 sleep 0.4
 log_mark
 key $KEY_ESCAPE
@@ -1620,7 +1622,7 @@ check "a on it there archives its thread too: Jana's message" \
 check "mine stays in Sent" equals "$(mailbox_of "$reply")" sent
 log_mark
 key $KEY_Z cmd
-check "⌘Z brings hers back" wait_for 3 log_since "undid Archived of email $dinner"
+check "⌘Z brings hers back" wait_for 3 log_since "undid Archived of email $reply"
 check "to the inbox" equals "$(mailbox_of "$dinner")" inbox
 log_mark
 key $KEY_0
