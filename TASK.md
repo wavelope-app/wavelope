@@ -208,6 +208,12 @@ There should be a red button on the bottom on the top right of Trash saying "Emp
 - Space press on selected email should go to email/thread view.
 - "4" should go to Drafts. Remove "5" binding. The number shortcuts are only 1-4 representing the top navigation. option+Tab and shift+option+Tab should navigate between the top nav items, similar to how Tab does between drawers.
 
+### Phase 4.8
+
+New place for email view / thread labels: floating top tight, sticky (when scrolling), starting where the subject starts in terms of vertical position. The labels that are in this place: New sender, Spam, Blocked, Get back to, Archived. There should be no more labels under the profile.
+
+If an email is present in some drawer, when viewing that email, that drawer should be in the open state.
+
 ## Phase 5
 
 - [Stalwart](https://stalw.art/) for local JMAP server to develop against. Test suite integration against it.
