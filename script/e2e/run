@@ -425,9 +425,8 @@ key $KEY_RETURN
 check "Return opens it" wait_for 3 log_since "opened email $contract"
 check "in its thread: the proposal, the reply to it, then the contract" \
   wait_for 3 log_since "showed thread of email $contract: 3 messages"
-# The contract's end is on the page from the start, its quote hidden, and it's marked read after
-# 3 s there: the quote is shown (its end off the page, the countdown stopped) before then. Its
-# screenshot is taken later, the page the same.
+sleep 0.5
+shot 05-thread
 check "the quote at the end of Maria's reply is hidden: a box under it shows it" \
   wait_for 3 log_has "quote of email $contract at "
 log_mark
@@ -444,8 +443,6 @@ key $KEY_Q ctrl
 check "⌃Q again hides it" wait_for 3 log_since "hid the quote of email $contract"
 check "its box back where it was" wait_for 3 log_since "quote of email $contract at "
 position=$(at "quote of email $contract")
-sleep 0.3
-shot 05-thread
 log_mark
 click "${position%,*}" "${position#*,}"
 check "a click on the box shows it again" wait_for 3 log_since "showed the quote of email $contract"
@@ -453,6 +450,10 @@ log_mark
 key $KEY_Q ctrl
 check "⌃Q hides it again, as it does while writing" \
   wait_for 3 log_since "hid the quote of email $contract"
+# The contract's end was on the page from the start: once a countdown starts, only another
+# message being the current one stops it, and the quote's steps take longer than its 3 s.
+check "its end on the page 3 seconds, the contract is read" \
+  wait_for 4 log_has "email $contract seen after 3 s"
 
 step "In a thread, j and k go from message to message, g and G to the first and the last"
 key $KEY_K
@@ -482,9 +483,12 @@ check "it grows in its place and the reply shrinks in its: the contract under th
 log_mark
 key $KEY_G shift
 check "G: the last, the contract" wait_for 3 log_since "showed email $contract in its thread"
-check "left within 3 seconds, the contract is still unread" equals "$(seen_of "$contract")" 0
 key $KEY_M
-check "m marks it read" wait_for 3 log_since "marked email $contract read"
+check "m marks it unread" wait_for 3 log_since "marked email $contract unread"
+check "it stays in the inbox, unread" \
+  equals "$(mailbox_of "$contract") $(seen_of "$contract")" "inbox 0"
+key $KEY_M
+check "m again marks it read" wait_for 3 log_since "marked email $contract read"
 check "it stays in the inbox, read" equals "$(mailbox_of "$contract") $(seen_of "$contract")" "inbox 1"
 check "and open" bash -c "! (tail -n +$log_start '$log' | grep -q 'showed list')"
 log_mark

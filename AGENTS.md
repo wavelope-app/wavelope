@@ -78,7 +78,7 @@ phases.
   from MAILBOX`, `opened the more menu`, `closed the menu`, `appearance: MODE` (`root.rs`); `more
   menu: ROW` (`root/more_menu.rs`);
   `archived email N`, `unarchived email N` (`D` in the archive), `moved email N to later` (`S`),
-  `moved email N to inbox` (`A`), `marked email N read`, `moved email N to spam`, `moved email N
+  `moved email N to inbox` (`A`), `marked email N read` (or `unread`), `moved email N to spam`, `moved email N
   to trash`,
   `restored email N to MAILBOX`, `approved sender A`, `moved sender A to news`, `blocked sender A`,
   `unblocked sender A`, `undid LABEL of email N`, `copied sender address A` (`mail.rs`); `opened
