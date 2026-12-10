@@ -219,6 +219,18 @@ If an email is present in some drawer, when viewing that email, that drawer shou
 We need a proper Thread database entity, on which the actions like Archive, Block, etc. will be taken, instead of individual messages. Because we never want a state where a thread has both Archived stamp and is in Sort through section as well, as an example. If 
 there's a new message in a thread, that makes it appear in Sort through for example, the whole thread moves out of Archived (and looses that Stamp). This should apply for all the states and drawers and sections. Let's model this properly.
 
+### Phase 4.10
+
+Trash - move the Empty button to the bottom of the page, centered. It should only have a red outline and say "Permanently delete all". The same should be on an individual thread in Trash, saying "Permanently delete this thread".
+
+### Phase 4.11
+
+Inline image rendering: For email rendered from HTML, render the inline images, if the sender is approved. No special link wrapping of the image, unless the HTML received itself links the image somewhere.
+
+Skip rendering or displaying any tracking pixels - i.e. images that are so small they don't make sense even as a small icon.
+
+We should have a "Newsletter" sticker, that displays on emails categorized as News.
+
 ## Phase 5
 
 - [Stalwart](https://stalw.art/) for local JMAP server to develop against. Test suite integration against it.
