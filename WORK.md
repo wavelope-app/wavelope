@@ -18,8 +18,8 @@ Newest first within each section. See TASK.md for the brief.
       (`opened email 3`, then the reply's `r`). If the VM is slow there (the flight back landing),
       a wait for it to land before `g` would steady it.
       Phase 4.5's runs lost another Return ("Return opens it", the contract, after the ⇧ step)
-      in both, and 4.8's second run (after G and k three times). Both of the review's runs lost it too (4.6's got it through): the keystroke log
-      shows it never got to the app, no `key enter` between the third `k` and `q`, the logs
+      in both, and 4.8's second run (after G and k three times). Both of the review's runs lost
+      it too (4.6's got it through): the keystroke log shows it never got to the app, no `key enter` between the third `k` and `q`, the logs
       before it the same line for line as the run that passed. Nothing in the app holds it back
       (gpui logs every keystroke that reaches dispatch; `number_row` passes Return on; no
       binding is two keys long): the key is lost before gpui. It cuts the 25 checks after it
