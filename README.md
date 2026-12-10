@@ -150,10 +150,9 @@ What it's for:
   deletes it for good (as the app starts, and every hour while it runs); "Permanently delete
   all", outlined in red in the middle under its mail, deletes all of it for good, after asking
   (Return, Escape), and "Permanently delete this thread", the same under a thread open there, all
-  of that thread (its page goes on to the next in the list, as sorting it would, or its own window
-  closes). Gone for good, the
-  server's told to destroy it too, and ⌘Z has nothing of it to put back. What's waiting to be sent
-  stays until it's gone (the server needs it to send it).
+  of that thread (the page goes back to the Trash's list, or its own window closes). Gone for
+  good, the server's told to destroy it too, and ⌘Z has nothing of it to put back. What's waiting
+  to be sent stays until it's gone (the server needs it to send it).
 - **Blocking.** `e` (beside `q` on a new sender's message) blocks the sender for good: their
   mail in the inbox and News, and whatever they send later, goes to Blocked, a drawer (`⇧E`),
   where none of it loads remote content. A blocked sender isn't approved or in the news

@@ -435,8 +435,9 @@ impl Root {
         });
     }
 
-    /// The message open (its thread) was sorted, `sorted` the one undo shows again: on from it
-    /// (`move_on`), and back with ⌘Z (`MovedOn`).
+    /// The message open (its thread) was sorted, `sorted` the one undo shows again: on to the
+    /// message under it in the list it was opened from (`listed` as it was, `at` the row), or
+    /// that list's first, or the list itself with nothing left in it (`next_after_sorting`).
     fn go_on(
         &mut self,
         sorted: EmailId,
@@ -446,23 +447,6 @@ impl Root {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let to = self.move_on(thread, listed, at, window, cx);
-        let list = self.list.read(cx).mode().clone();
-        self.moved_on.push(MovedOn { sorted, to, list });
-    }
-
-    /// The thread open (`thread`, its messages) gone from the list it was opened from (`listed`
-    /// as it was, `at` the row): on to the message under it there, or that list's first, or the
-    /// list itself with nothing left in it (`next_after_sorting`). Returns the message it went
-    /// on to.
-    fn move_on(
-        &mut self,
-        thread: &[EmailId],
-        listed: &[EmailId],
-        at: Option<EmailId>,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) -> Option<EmailId> {
         self.list.update(cx, |list, cx| list.reload(cx));
         let now = self.list.read(cx).ids();
         let to = mail_list::next_after_sorting(listed, &now, thread, at);
@@ -470,32 +454,24 @@ impl Root {
             Some(next) => self.open_email(next, window, cx),
             None => self.show_list(window, cx),
         }
-        to
+        let list = self.list.read(cx).mode().clone();
+        self.moved_on.push(MovedOn { sorted, to, list });
     }
 
     /// "Permanently delete this thread", under the thread open in the Trash: after asking, it's
-    /// deleted for good, and the page goes on as sorting it would (`move_on`), but for what's
-    /// waiting to be sent, which stays on it. ⌘Z has nothing to put back.
+    /// deleted for good (but what's waiting to be sent), and the page goes back to the list it was
+    /// opened from, the Trash's, the row that took its place selected (or the last). ⌘Z has
+    /// nothing to put back.
     fn delete_thread(&mut self, _: &DeleteThread, window: &mut Window, cx: &mut Context<Self>) {
         let Page::Email(view) = &self.page else {
             return;
         };
-        let (id, thread_id, thread) = {
-            let view = view.read(cx);
-            (view.id(), view.thread_id(), view.thread_ids())
-        };
+        let id = view.read(cx).id();
         confirm::delete_thread(self, id, window, cx, move |this, window, cx| {
-            let (listed, at) = {
-                let list = this.list.read(cx);
-                (list.ids(), list.selected())
-            };
             let result = mail::mail(cx).update(cx, |mail, cx| mail.delete_thread(id, cx));
-            if result.log_err("delete a thread").is_none() {
-                return;
-            }
-            let gone = !matches!(cx.global::<Store>().thread_state(thread_id), Ok(Some(_)));
-            if gone {
-                this.move_on(&thread, &listed, at, window, cx);
+            if result.log_err("delete a thread").is_some() {
+                this.list.update(cx, |list, cx| list.reload(cx));
+                this.show_list(window, cx);
             }
         });
     }

@@ -1758,9 +1758,6 @@ key $KEY_BACKSPACE shift
 check "⇧⌫ shows the Trash" wait_for 3 log_since "showed tab trash"
 lunch=$(id_of "Lunch moved to Thursday")
 check "the sample's lunch is there" equals "$(mailbox_of "$lunch")" trash
-key $KEY_G
-sleep 0.3
-first=$(selected)
 key $KEY_G shift
 sleep 0.3
 check "G: the lunch, the oldest" selected_is "$lunch"
@@ -1790,11 +1787,8 @@ key $KEY_RETURN
 check "Return: deleted for good" \
   wait_for 3 log_since "deleted the thread of email $lunch for good: 1 emails"
 check "gone from the database" equals "$(sql "select count(*) from emails where id = $lunch")" 0
-check "the page goes on to the Trash's first, the last gone" \
-  wait_for 3 log_since "opened email $first"
-log_mark
-key $KEY_ESCAPE
-check "Escape: the Trash's list" wait_for 3 log_since "showed list"
+check "the page goes back to the Trash's list" wait_for 3 log_since "showed list"
+check "with the row before it selected, the last now" equals "$(mailbox_of "$(selected)")" trash
 
 step "The Trash keeps mail 30 days; Permanently delete all, under it, deletes all of it for good, after asking"
 log_mark
