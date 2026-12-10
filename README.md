@@ -174,10 +174,16 @@ What it's for:
   accent color; a click on a link (not a drag) opens it in the browser. A table's data (a
   receipt's items, say) is in columns, each as wide as its widest cell (when they don't fit,
   the wide ones share the room and wrap), aligned as the HTML says, its header cells bold;
-  tables that only lay a newsletter out are taken apart into paragraphs. An image is a chip in
-  the text: a little colorful picture and its alt text; a click opens it (or its link) in the
-  browser, and nothing loads before that. Tracking pixels, small icons and decorative images
-  leave nothing.
+  tables that only lay a newsletter out are taken apart into paragraphs. An approved sender's
+  images (and yours) are drawn: a paragraph of images alone as big as its HTML makes them (or as
+  they are), no wider than the sheet, side by side as many as fit; one among text in it, no taller
+  than a line. Inline images come from the message's attachments, and aren't listed again under
+  it; the rest from the web, as the message is shown. A click on one opens the link it's in, if
+  its HTML puts it in one, and nothing otherwise. For anyone else, nothing loads: an image is a
+  chip in the text, a little colorful picture and its alt text, and a click opens it (or its
+  link) in the browser; decoration (an image with no alt text: icons, spacers) leaves nothing.
+  An image that doesn't load is a chip too, or nothing if it's decoration. Tracking pixels leave
+  nothing. A reply's quote and a forward leave decoration out, and so does HTML pasted.
 - **The quote at the end of a reply is hidden.** What the reply quotes, under the line saying who
   wrote it (Gmail's, Apple Mail's, HEY's, Thunderbird's, in Slovak and Czech too: "On …, … wrote:",
   "Dňa … napísal(a):", even wrapped over two lines in a text part), or under the original's headers
@@ -385,9 +391,11 @@ and `q` have none (`⌘E` is monospaced while writing, `⌘Q` quits), nor has `w
 | `rich.rs` | rich text, what a message's sheet shows and what's written: paragraphs (text, headings, list items, a table's rows; quoted or not) and spans (bold, italic, struck through, monospaced, links, images); plain text and our subset of HTML out (no gpui: unit tested) |
 | `rich/from_text.rs` | a text part as rich text, tidied: `format=flowed` joined, `>` quotes, links written out by newsletters (`text ( URL )`, `<URL>`, `[URL]`) shown as their text, `**bold**`, leftover HTML codes decoded, invisible padding gone, Outlook's unquoted original made a quote |
 | `rich/edit.rs` | rich text as it's written: spans and paragraphs kept in step with each edit, the typing style, styles toggled, URLs made links (no gpui: unit tested) |
-| `rich/from_html.rs` | an HTML part as rich text, parsed as a browser does (`scraper`): our subset kept, layout tables as blocks, a table's rows with two or more cells with text as columns, images as chips (not tracking pixels or decoration), anything hidden left out (by its `style` or the message's own style sheet), Outlook's original made a quote |
+| `rich/from_html.rs` | an HTML part as rich text, parsed as a browser does (`scraper`): our subset kept, layout tables as blocks, a table's rows with two or more cells with text as columns, images with their source, size and alt text (decoration with none; not tracking pixels), anything hidden left out (by its `style` or the message's own style sheet), Outlook's original made a quote |
 | `original.rs` | a message's original in a window of its own: a web view (gpui's `NativeView`) with no JavaScript, links to the browser, remote content only when `Store::remote_content` allows it |
 | `pasteboard.rs` | HTML on the pasteboard beside the text: copied with its formatting, pasted through our subset |
+| `images.rs` | a message's images loaded (gpui's assets, in the background): from the web (`ureq`, macOS's TLS) or an inline image's attachment, decoded; kept while a field shows them and a few more, then let go |
+| `text_field/pictures.rs` | images in a message's text: how each shows (drawn, a chip, nothing), how big, a paragraph of them laid out in rows, and the room the text makes for one among it (no gpui to test) |
 | `address.rs`, `format.rs`, `attachments.rs` | addresses, dates/sizes/quoting, downloading attachments |
 | `text_field.rs`, `spelling.rs`, `input_source.rs`, `color.rs`, `window_state.rs` | from Self (`TextField::read_only` is new: a message's selectable text; rich text, drawn and clicked, and written (`TextField::rich`), instead of Self's Markdown) |
 | `spelling_walk.rs` | ⌘S through the misspelled words of a message being written, as Self's editor does it |

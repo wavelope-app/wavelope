@@ -33,8 +33,9 @@
 //! buttons along the bottom of its sheet.
 //!
 //! Mail from a sender who isn't approved never loads images or other remote content. The sheet
-//! never loads any (an image is a chip); the original's window does, for my own mail and an
-//! approved sender's (`Store::remote_content`).
+//! loads a message's images, and draws them in its text, only for my own mail and an approved
+//! sender's (`images_load`, from `Store::remote_content`); for anyone else, an image is a chip.
+//! The original's window loads them for the same mail.
 
 use std::cell::Cell;
 use std::collections::HashMap;
@@ -60,6 +61,7 @@ use crate::flight::Landing;
 use crate::fold::{self, Folding};
 use crate::format;
 use crate::glide::{Glide, StillMouse};
+use crate::images::ImageRequest;
 use crate::keys::{
     ApproveSender, Block, DeleteThread, FirstEmail, HalfPageDown, HalfPageUp, LastEmail, NextEmail,
     OpenOriginal, PreviousEmail, ScrollDown, ScrollUp, ToggleQuote,
@@ -72,7 +74,7 @@ use crate::original;
 use crate::rich::{self, Rich};
 use crate::root;
 use crate::shake;
-use crate::store::{Attachment, Email, EmailId, Mailbox, Sender, Store, ThreadId};
+use crate::store::{Attachment, Email, EmailId, Mailbox, RemoteContent, Sender, Store, ThreadId};
 use crate::text_field::{TextField, TextFieldEvent};
 use crate::theme::{self, Theme, UI_SCALE, theme, ui_px};
 use crate::ui::{self, ButtonKind, icon};
@@ -193,7 +195,7 @@ struct Message {
 impl Message {
     fn new(email: Email, cx: &mut App) -> Self {
         let sender = sender_of(cx.global::<Store>(), &email);
-        let texts = Texts::new(cx);
+        let mut texts = Texts::new(cx);
         let has_quote = texts.show(&email, false, cx);
         Self {
             email,
@@ -212,12 +214,14 @@ impl Message {
         self.sender = sender_of(cx.global::<Store>(), &email);
         // Its text again only if what it says changed: read, or moved, it stays as it was (and
         // what's selected in it, selected).
+        // Or if its images load now, or don't: its sender approved, or blocked.
         let old = &self.email;
         let same = email.id == old.id
             && email.from.email == old.from.email
             && email.body == old.body
             && email.rich == old.rich
-            && email.has_html == old.has_html;
+            && email.has_html == old.has_html
+            && images_load(cx.global::<Store>(), &email) == self.texts.images_load;
         if !same {
             self.has_quote = self.texts.show(&email, self.quote_shown, cx);
         }
@@ -313,8 +317,12 @@ struct Texts {
     /// The sender's address, in the band over a new or blocked sender's mail.
     address: Entity<TextField>,
     body: Entity<TextField>,
-    /// The message the body is: a click on one of its inline images opens its attachment.
+    /// The message the body is: a click on one of its inline images' chips opens its attachment.
     email_id: Rc<Cell<EmailId>>,
+    /// Its images load (`images_load`): drawn, not chips.
+    images_load: bool,
+    /// The content ids of the inline images (`cid:`) the body draws: not listed again under it.
+    drawn_inline: Vec<String>,
     _links: Subscription,
 }
 
@@ -334,19 +342,26 @@ impl Texts {
             address,
             body,
             email_id,
+            images_load: false,
+            drawn_inline: Vec::new(),
             _links,
         }
     }
 
     /// Shows `email`'s text (keeping a selection where it hasn't changed): without the quote at
-    /// the end of a reply unless `quote` (`Rich::without_end_quote`). Returns whether it has
-    /// one, shown or not.
-    fn show(&self, email: &Email, quote: bool, cx: &mut App) -> bool {
+    /// the end of a reply unless `quote` (`Rich::without_end_quote`). Its images drawn where they
+    /// load (`images_load`); elsewhere chips, and its decoration not there. Returns whether it
+    /// has a quote, shown or not.
+    fn show(&mut self, email: &Email, quote: bool, cx: &mut App) -> bool {
         self.email_id.set(email.id);
         self.address.update(cx, |field, cx| {
             field.set_read_only_text(&email.from.email, cx)
         });
-        let shown = rich::shown(email);
+        self.images_load = images_load(cx.global::<Store>(), email);
+        let shown = match self.images_load {
+            true => rich::shown(email),
+            false => rich::shown(email).without_decoration(),
+        };
         let without = shown.without_end_quote();
         let has_quote = without.is_some();
         let body = match without.filter(|_| !quote) {
@@ -362,10 +377,70 @@ impl Texts {
             let all = std::iter::once(0..note.text.len()).collect();
             (note, all)
         };
-        self.body
-            .update(cx, |field, cx| field.set_rich_text(&body, muted, cx));
+        let pictures = match self.images_load {
+            true => pictures(&body, email, cx.global::<Store>()),
+            false => HashMap::new(),
+        };
+        self.drawn_inline = (pictures.keys())
+            .filter_map(|source| source.strip_prefix("cid:"))
+            .map(str::to_string)
+            .collect();
+        self.body.update(cx, |field, cx| {
+            field.set_rich_text(&body, muted, cx);
+            field.set_pictures(pictures, cx);
+        });
         has_quote
     }
+}
+
+/// Whether a message's images load: an approved sender's, or mine (`Store::remote_content`, as
+/// its original's do). Anyone else's never load anything.
+fn images_load(store: &Store, email: &Email) -> bool {
+    store.remote_content(email) == RemoteContent::Allowed
+}
+
+/// What to load for each image of `rich`, the text of `email`, by its source: one from the web,
+/// or an inline one (`cid:`) from its attachment, downloaded now if it wasn't (in Phase 5, from
+/// the server: that's to go off the main thread then). One with nothing to load stays a chip.
+fn pictures(rich: &Rich, email: &Email, store: &Store) -> HashMap<String, ImageRequest> {
+    let mut pictures = HashMap::new();
+    let mut attachments: Option<Vec<Attachment>> = None;
+    for span in &rich.spans {
+        let rich::Style::Image(picture) = &span.style else {
+            continue;
+        };
+        let source = &picture.source;
+        if pictures.contains_key(source) {
+            continue;
+        }
+        let scheme = source
+            .split_once(':')
+            .map(|(scheme, rest)| (scheme.to_lowercase(), rest));
+        let request = match scheme {
+            Some((scheme, _)) if scheme == "http" || scheme == "https" => {
+                Some(ImageRequest::Web(source.clone().into()))
+            }
+            Some((scheme, content_id)) if scheme == "cid" => {
+                let attachments = attachments.get_or_insert_with(|| {
+                    (store.attachments(email.id))
+                        .log_err("read the attachments")
+                        .unwrap_or_default()
+                });
+                (attachments.iter())
+                    .find(|attachment| attachment.content_id.as_deref() == Some(content_id))
+                    .and_then(|attachment| {
+                        attachments::download(store, attachment)
+                            .log_err(format_args!("download the inline image {source}"))
+                    })
+                    .map(|path| ImageRequest::File(path.into()))
+            }
+            _ => None,
+        };
+        if let Some(request) = request {
+            pictures.insert(source.clone(), request);
+        }
+    }
+    pictures
 }
 
 /// Opens a link clicked in a message: in the browser (in the background for the e2e test, which
@@ -1630,11 +1705,18 @@ impl EmailView {
         cx: &mut Context<Self>,
     ) -> Option<AnyElement> {
         let message = &self.messages[index];
-        if message.email.attachments.is_empty() {
+        // Not the inline images its text draws.
+        let listed: Vec<&Attachment> = (message.email.attachments.iter())
+            .filter(|attachment| {
+                (attachment.content_id.as_ref())
+                    .is_none_or(|content_id| !message.texts.drawn_inline.contains(content_id))
+            })
+            .collect();
+        if listed.is_empty() {
             return None;
         }
-        let count = message.email.attachments.len();
-        let rows = message.email.attachments.iter().map(|attachment| {
+        let count = listed.len();
+        let rows = listed.into_iter().map(|attachment| {
             let downloaded = attachment.path.as_ref().is_some_and(|path| path.exists());
             let state = if downloaded {
                 "Downloaded"

@@ -2,8 +2,8 @@
 //! html5ever inside), then a walk over its tree that keeps a simple subset of it. Paragraphs,
 //! line breaks, headings, lists, quotes, links, bold, italics, struck through and monospaced
 //! text; tables, as columns where a row has two or more cells with text, and as blocks one under
-//! the other where it's layout; images as chips. Anything hidden is left out, and the rest of
-//! the sender's layout and look.
+//! the other where it's layout; images (their alt text, for a chip where they don't load). Anything
+//! hidden is left out, and the rest of the sender's layout and look.
 
 use std::collections::HashSet;
 
@@ -11,7 +11,7 @@ use ego_tree::NodeId;
 use scraper::{ElementRef, Html, Node, Selector};
 
 use super::from_text::{outlook_original, strip_padding};
-use super::{Align, Builder, Cell, Kind, Paragraph, Rich, Style};
+use super::{Align, Builder, Cell, Kind, Paragraph, Picture, Rich, Style};
 
 /// A row with a cell longer than this isn't data, but articles side by side.
 const LONGEST_CELL: usize = 300;
@@ -287,17 +287,19 @@ impl Walker {
         self.update_next();
     }
 
-    /// An image's chip: its alt text after the icon. None for a tracking pixel, an image with
-    /// an empty `alt` (decorative, by HTML's rule), or a small icon with no `alt`.
+    /// An image: its alt text after it, for its chip where images don't load. None for a tracking
+    /// pixel. An image with an empty `alt`
+    /// (decorative, by HTML's rule), or a small icon with no `alt`, has no alt text: decoration,
+    /// shown only where images load.
     fn image(&mut self, element: ElementRef) {
         let value = element.value();
         let style = value.attr("style").unwrap_or("");
-        let size = |attribute: &str| {
-            pixels(value.attr(attribute).unwrap_or("")).or_else(|| {
-                declarations(style)
-                    .find(|(name, _)| name == attribute)
-                    .and_then(|(_, value)| pixels(&value))
-            })
+        // Its style's, in pixels, as a browser has it over the attribute.
+        let size = |name: &str| {
+            declarations(style)
+                .filter(|(declared, _)| declared == name)
+                .find_map(|(_, value)| pixels(&value))
+                .or_else(|| pixels(value.attr(name).unwrap_or("")))
         };
         let (width, height) = (size("width"), size("height"));
         if width.is_some_and(|width| width <= 3.) || height.is_some_and(|height| height <= 3.) {
@@ -310,9 +312,8 @@ impl Walker {
             && width.is_none_or(|width| width <= 32.)
             && height.is_none_or(|height| height <= 32.);
         let alt = match alt {
-            Some(alt) if alt.is_empty() => return,
             Some(alt) => alt,
-            None if icon => return,
+            None if icon => String::new(),
             None => "Image".to_string(),
         };
         let source = value.attr("src").unwrap_or("").trim();
@@ -325,7 +326,15 @@ impl Walker {
         } else {
             ""
         };
-        self.builder.image(&alt, source);
+        let whole = |size: Option<f32>| size.map(|size| size.round() as u32);
+        self.builder.image(
+            &alt,
+            Picture {
+                source: source.to_string(),
+                width: whole(width),
+                height: whole(height),
+            },
+        );
     }
 
     fn table(&mut self, table: ElementRef) {
@@ -679,7 +688,7 @@ fn outlook_forward(document: &Html) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::rich::{IMAGE, link_at};
+    use crate::rich::{IMAGE, Picture, link_at};
 
     fn spans(rich: &Rich, pick: impl Fn(&Style) -> bool) -> Vec<&str> {
         rich.spans
@@ -817,37 +826,89 @@ mod tests {
     }
 
     #[test]
-    fn images_are_chips_but_not_pixels_or_decoration() {
+    fn images_but_not_pixels_and_decoration_with_no_alt_text() {
         let rich = from_html(
             "<img src=\"https://t.x/p.gif\" width=\"1\" height=\"1\" alt=\"\">\
              <img src=\"https://x/spacer.gif\" alt=\"\">\
              <a href=\"https://x.sk/fb\"><img src=\"https://x/fb.png\" width=\"24\"></a>\
              <a href=\"https://x.sk/tw\"><img src=\"https://x/tw.png\" width=\"24\" alt=\"Twitter\"></a>\
              <p><a href=\"https://x.sk\"><img src=\"https://x/hero.jpg\" alt=\" Our  sale \"></a></p>\
-             <img src=\"cid:logo@x\" style=\"width: 200px\">\
+             <img src=\"cid:logo@x\" width=\"400\" style=\"width: 200px\">\
              <img src=\"data:image/png;base64,AAAA\" alt=\"Inline\">",
         );
+        // The pixel is gone; the spacer and the icon with no `alt` are decoration.
         assert_eq!(
             rich.text,
-            format!("{IMAGE}Twitter\n\n{IMAGE}Our sale\n\n{IMAGE}Image {IMAGE}Inline")
+            format!(
+                "{IMAGE} {IMAGE} {IMAGE}Twitter\n\n{IMAGE}Our sale\n\n{IMAGE}Image {IMAGE}Inline"
+            )
         );
-        let images: Vec<(&str, &str)> = rich
+        let images: Vec<(&str, &Picture)> = rich
             .spans
             .iter()
             .filter_map(|span| match &span.style {
-                Style::Image(source) => Some((&rich.text[span.range.clone()], source.as_str())),
+                Style::Image(picture) => Some((&rich.text[span.range.clone()], picture)),
                 _ => None,
             })
             .collect();
-        assert_eq!(images[1].1, "https://x/hero.jpg");
-        assert_eq!(images[2].1, "cid:logo@x");
-        assert_eq!(images[3].1, "");
+        assert_eq!(images.len(), 6);
+        assert!(rich.is_decoration(&rich.spans[0]));
+        assert_eq!(images[1].1.width, Some(24));
+        assert_eq!(images[3].1.source, "https://x/hero.jpg");
+        // The style's width over the attribute's.
+        assert_eq!(
+            *images[4].1,
+            Picture {
+                source: "cid:logo@x".into(),
+                width: Some(200),
+                height: None
+            }
+        );
+        assert_eq!(images[5].1.source, "");
         let start = rich.text.find("Our").unwrap() - IMAGE.len_utf8();
         assert_eq!(link_at(&rich.spans, start), Some("https://x.sk"));
         assert_eq!(
             link_at(&rich.spans, rich.text.find("Image").unwrap()),
             Some("cid:logo@x")
         );
+        // Where images don't load: chips, as ever, and nothing of the decoration.
+        let chips = rich.without_decoration();
+        assert_eq!(
+            chips.text,
+            format!("{IMAGE}Twitter\n\n{IMAGE}Our sale\n\n{IMAGE}Image {IMAGE}Inline")
+        );
+        assert_eq!(chips.paragraphs.len(), 5);
+        let start = chips.text.find("Our").unwrap() - IMAGE.len_utf8();
+        assert_eq!(link_at(&chips.spans, start), Some("https://x.sk"));
+        assert_eq!(
+            rich.to_text(),
+            "[Twitter]\n\n[Our sale]\n\n[Image] [Inline]"
+        );
+    }
+
+    #[test]
+    fn a_paragraph_of_decoration_goes_where_images_dont_load() {
+        let rich = from_html(
+            "<table><tr><td><img src=\"https://x/logo.png\" alt=\"\"></td></tr>\
+             <tr><td><p>Hello</p></td></tr><tr><td><img src=\"https://x/a.png\" alt=\"\">\
+             <br><img src=\"https://x/b.png\" alt=\"\"></td></tr><tr><td><p>Bye \
+             <img src=\"https://x/wave.png\" alt=\"\"> now</p></td></tr>\
+             <tr><td><img src=\"https://x/end.png\" alt=\"\"></td></tr></table>",
+        );
+        assert_eq!(
+            rich.text,
+            format!("{IMAGE}\n\nHello\n\n{IMAGE}\n{IMAGE}\n\nBye {IMAGE} now\n\n{IMAGE}")
+        );
+        let chips = rich.without_decoration();
+        assert_eq!(chips.text, "Hello\n\nBye now");
+        assert_eq!(chips.paragraphs.len(), 3);
+        assert!(chips.spans.is_empty());
+        // The quote at the end of a reply, decoration after it: still at the end.
+        let reply = from_html(
+            "<p>Thanks</p><p>On Friday, Jana wrote:</p><blockquote>Hi</blockquote>\
+             <img src=\"https://t.x/open\" alt=\"\">",
+        );
+        assert!(reply.end_quote().is_some());
     }
 
     #[test]

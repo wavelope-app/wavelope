@@ -355,12 +355,14 @@ key $KEY_C
 check "c copies the address" wait_for 3 log_has "copied sender address emma@talenthub.io"
 check "and it's on the clipboard" equals "$(pbpaste)" "emma@talenthub.io"
 
-step "A message from a new sender: a band over it says so, with the address; remote content is blocked until it's approved"
+step "A message from a new sender: a band over it says so, with the address; remote content is blocked until it's approved, and its images are chips"
 key $KEY_RETURN
 check "Return opens it" wait_for 3 log_has "opened email $recruiter"
 check "Sort through's drawer stays pulled out, the message in it" wait_for 3 pulled_out_is inbox
 check "a band about the new sender is on screen" wait_for 3 log_has "band of email $recruiter at "
 check "over the message, under its subject" above "band of email $recruiter" "$recruiter"
+check "its logo isn't drawn: a chip, until its sender's approved" \
+  bash -c "! grep -q 'drew image cid:logo@talenthub.io' '$log'"
 check "its label, New sender, is stamped on the page" \
   wait_for 3 log_has "labels of email $recruiter: New sender"
 check "in the top right, by the sheet, level with the subject" \
@@ -414,6 +416,7 @@ check "q approves the sender" wait_for 3 log_has "approved sender emma@talenthub
 check "in the database" equals "$(sql "select approved from senders where address = 'emma@talenthub.io'")" 1
 check "no label now: approved, in Sort through" \
   wait_for 3 log_has "labels of email $recruiter: none"
+check "its logo is drawn now, in its text" wait_for 5 log_has "drew image cid:logo@talenthub.io"
 sleep 0.4
 shot 03-approved
 log_mark
@@ -1211,7 +1214,7 @@ check "⇧⌘⌫ discards it" wait_for 3 log_since "discarded draft $discarded"
 check "back to the list" wait_for 3 log_since "showed list"
 check "the draft is in the Trash" equals "$(mailbox_of "$discarded")" trash
 
-step "An HTML newsletter shows through Waterway's own subset of HTML; a click on a link opens it"
+step "An HTML newsletter shows through Waterway's own subset of HTML, its images drawn (its sender's approved); a click on a link opens it, and on a picture, the link it's in"
 log_mark
 key $KEY_3 cmd
 check "⌘3 shows the news" wait_for 3 log_since "showed tab news"
@@ -1222,8 +1225,12 @@ key $KEY_RETURN
 check "Return opens it" wait_for 3 log_since "opened email $byte"
 check "no drawer is pulled out: News isn't one" wait_for 3 pulled_out_is none
 check "its first link is on the page" wait_for 3 log_has "link of email $byte at "
-check "two images, as chips (the logo and the picture; not the pixel or the icon)" \
-  equals "$(sql "select (length(rich) - length(replace(rich, '\"Image\"', ''))) / 7 from emails where id = $byte")" 2
+check "three images in its text (the logo, the picture and the icon; not the pixel)" \
+  equals "$(sql "select (length(rich) - length(replace(rich, '\"Image\"', ''))) / 7 from emails where id = $byte")" 3
+check "the picture is drawn" wait_for 5 log_has "drew image cid:hero@weeklybyte.news"
+check "and the logo" wait_for 3 log_has "drew image cid:logo@weeklybyte.news"
+check "and the icon, with no alt text" wait_for 3 log_has "drew image cid:mastodon@weeklybyte.news"
+check "the picture is on the page" wait_for 3 log_has "image cid:hero@weeklybyte.news at "
 sleep 0.5
 shot 10-html-newsletter
 position=$(grep -o "link of email $byte at [0-9]*,[0-9]*" "$log" | tail -1 | grep -o '[0-9]*,[0-9]*$')
@@ -1231,6 +1238,13 @@ log_mark
 click "${position%,*}" "${position#*,}"
 check "a click on the link opens it in the browser" \
   wait_for 3 log_since "opened link https://weeklybyte.news/"
+killall Safari 2>/dev/null
+sleep 0.5
+position=$(at "image cid:hero@weeklybyte.news")
+log_mark
+click "${position%,*}" "${position#*,}"
+check "a click on the picture opens the link it's in, not the picture" \
+  wait_for 3 log_since "opened link https://weeklybyte.news/212/crdts"
 killall Safari 2>/dev/null
 log_mark
 key $KEY_O shift

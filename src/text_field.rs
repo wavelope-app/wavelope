@@ -5,8 +5,10 @@
 //! `input.rs` example from gpui's repository into something usable for writing. It started
 //! as the compose window's field in hey-client.
 
+use std::collections::{HashMap, HashSet};
 use std::ops::Range;
 use std::rc::Rc;
+use std::sync::Arc;
 use std::time::Duration;
 
 use gpui::{
@@ -14,17 +16,23 @@ use gpui::{
     CursorStyle, ElementId, ElementInputHandler, Entity, EntityInputHandler, EventEmitter,
     FocusHandle, Focusable, Font, FontStyle, FontWeight, GlobalElementId, Hsla, KeyBinding,
     KeyDownEvent, Keystroke, LayoutId, MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent,
-    PaintQuad, PathBuilder, Pixels, Point, ScrollHandle, ShapedLine, SharedString,
-    StrikethroughStyle, Style, Task, TextAlign, TextRun, UTF16Selection, UnderlineStyle, Window,
-    WrappedLine, actions, anchored, deferred, div, fill, point, prelude::*, px, relative, size,
+    PaintQuad, PathBuilder, Pixels, Point, RenderImage, ScrollHandle, ShapedLine, SharedString,
+    Size, StrikethroughStyle, Style, Task, TextAlign, TextRun, UTF16Selection, UnderlineStyle,
+    Window, WrappedLine, actions, anchored, deferred, div, fill, point, prelude::*, px, relative,
+    size,
 };
 use unicode_segmentation::UnicodeSegmentation;
 
 use crate::address;
+use crate::images::{self, ImageRequest};
 use crate::pasteboard;
 use crate::rich::{self, Kind, Paragraph, Rich, Span};
 use crate::spelling::{Language, Spelling, WordList, words_to_check};
 use crate::theme::{self, theme};
+
+mod pictures;
+
+use pictures::{PictureState, Shown};
 
 actions!(
     text_field,
@@ -343,6 +351,13 @@ pub struct TextField {
     over_link: bool,
     /// Read-only: each row in the middle of the field (a heading), wrapped or not.
     centered: bool,
+    /// Read-only rich text's images that load here (an approved sender's mail), by source: what
+    /// to load (`set_pictures`). The others are chips.
+    pictures: HashMap<String, ImageRequest>,
+    /// Where loading each of them has got to, as of the last render.
+    picture_states: HashMap<String, PictureState>,
+    /// The images drawn so far, by source: each is logged the first time (`drew image …`).
+    drawn: HashSet<String>,
     /// Has e-mail addresses: they're in the monospaced font (`theme::MONO`), and the dot
     /// between a name and its address (`Jana · jana@example.sk`) is faint.
     addresses: Option<Addresses>,
@@ -427,6 +442,8 @@ impl TextField {
     /// It wraps, and is as wide as its longest line, up to the room it has. Blank lines take
     /// half a line: the space between paragraphs.
     pub fn read_only(text: &str, cx: &mut Context<Self>) -> Self {
+        cx.on_release(|field, cx| images::release(field.pictures.values(), cx))
+            .detach();
         let mut this = Self::blank(cx.focus_handle(), SharedString::default());
         this.read_only = true;
         this.wrap = true;
@@ -457,12 +474,54 @@ impl TextField {
         cx.notify();
     }
 
+    /// The images of its rich text to draw, by their source: what to load for each. The rest are
+    /// chips. Each stays loaded while a field shows it (`images::hold`).
+    pub fn set_pictures(
+        &mut self,
+        pictures: HashMap<String, ImageRequest>,
+        cx: &mut Context<Self>,
+    ) {
+        if pictures == self.pictures {
+            return;
+        }
+        images::hold(pictures.values(), cx);
+        let old = std::mem::replace(&mut self.pictures, pictures);
+        images::release(old.values(), cx);
+        let kept = &self.pictures;
+        self.picture_states
+            .retain(|source, _| kept.contains_key(source));
+        self.drawn.retain(|source| kept.contains_key(source));
+        cx.notify();
+    }
+
+    /// How each of its images shows, in order: drawn, hidden, or a chip.
+    fn shown_images(&self) -> Vec<(Range<usize>, &rich::Picture, Shown)> {
+        let image = rich::IMAGE.len_utf8();
+        (self.spans.iter())
+            .filter_map(|span| match &span.style {
+                rich::Style::Image(picture) => Some((span.range.clone(), picture)),
+                _ => None,
+            })
+            .map(|(range, picture)| {
+                let decoration = range.len() == image;
+                let state = (self.pictures.contains_key(&picture.source))
+                    .then(|| self.picture_states.get(&picture.source))
+                    .map(|state| state.unwrap_or(&PictureState::Loading));
+                let shown = pictures::shown(picture, decoration, state);
+                (range, picture, shown)
+            })
+            .collect()
+    }
+
     /// Where the first link is on screen (in the window, a little into its text), as it was
     /// drawn last: for the e2e test to click. None before it's drawn (`has_link` says if it will
     /// be anything else).
     pub fn first_link_position(&self) -> Option<Point<Pixels>> {
         let layout = self.layout.as_ref()?;
         let link = self.first_link()?;
+        if let Some(image) = layout.figure_image_at(link.range.start) {
+            return Some(layout.text_origin + image.center());
+        }
         let at = layout.position_for_offset(link.range.start);
         let height = layout.row_height_at(link.range.start);
         Some(layout.text_origin + at + point(px(4.), height / 2.))
@@ -479,8 +538,20 @@ impl TextField {
             .find(|span| matches!(span.style, rich::Style::Link(_)))
     }
 
-    /// The link or image at `offset`: what a click there opens.
+    /// The link or image at `offset`: what a click there opens. An image drawn opens only a link
+    /// over it, its HTML's: not the image.
     fn link_at(&self, offset: usize) -> Option<String> {
+        let at = |range: &Range<usize>| range.start <= offset && offset < range.end;
+        let drawn = !self.pictures.is_empty()
+            && (self.shown_images().iter()).any(|(range, _, shown)| at(range) && !shown.is_chip());
+        if drawn {
+            return (self.spans.iter())
+                .filter(|span| at(&span.range))
+                .find_map(|span| match &span.style {
+                    rich::Style::Link(url) => Some(url.clone()),
+                    _ => None,
+                });
+        }
         rich::link_at(&self.spans, offset).map(str::to_string)
     }
 
@@ -495,6 +566,9 @@ impl TextField {
             on_toolbar: false,
             read_only: false,
             centered: false,
+            pictures: HashMap::new(),
+            picture_states: HashMap::new(),
+            drawn: HashSet::new(),
             addresses: None,
             found_addresses: Vec::new(),
             name_dots: Vec::new(),
@@ -1365,11 +1439,12 @@ impl TextField {
     }
 
     fn paste(&mut self, _: &Paste, window: &mut Window, cx: &mut Context<Self>) {
-        // Rich text from a browser or a message: through our subset of HTML.
+        // Rich text from a browser or a message: through our subset of HTML, without its
+        // decoration (images with no alt text, which would show as nothing but chips).
         if self.rich
             && let Some(html) = pasteboard::html()
         {
-            let fragment = rich::from_html(&html);
+            let fragment = rich::from_html(&html).without_decoration();
             if fragment.has_text() {
                 return self.paste_rich(&fragment, window, cx);
             }
@@ -1717,6 +1792,13 @@ impl TextField {
             let over = self.layout.as_ref().is_some_and(|layout| {
                 let position = event.position - layout.text_origin;
                 let offset = layout.offset_for_position(position);
+                // In a figure: on an image with a link over it.
+                if layout.line_for_offset(offset).figure.is_some() {
+                    return layout
+                        .figure_image_at(offset)
+                        .is_some_and(|image| image.contains(&position))
+                        && self.link_at(offset).is_some();
+                }
                 // Over the text, not past the end of its line.
                 let line = layout.line_for_offset(offset);
                 let at = layout.position_for_offset(offset);
@@ -2373,7 +2455,24 @@ struct FieldLayout {
     /// Window position of the text's top-left corner (shifted left when a single-line field scrolls).
     text_origin: Point<Pixels>,
     total_height: Pixels,
+    /// The images drawn among text, in the room the text makes for them.
+    inline: Vec<DrawnImage>,
 }
+
+/// An image drawn (`pictures.rs`): in a figure, a paragraph of images alone, or among text.
+struct DrawnImage {
+    /// Its character and alt text.
+    range: Range<usize>,
+    source: String,
+    /// `None` while it loads.
+    image: Option<Arc<RenderImage>>,
+    /// In a figure, its box, from the line's top left, right of its indent. Among text, how big
+    /// it shows at most (its room in the text may make it smaller), from nowhere.
+    bounds: Bounds<Pixels>,
+}
+
+/// Between the images of a figure, side by side and one row under another.
+const FIGURE_GAP: f32 = 6.;
 
 /// A line of text (a paragraph of rich text), shaped on its own so a heading can be larger than
 /// the text around it. A table's row is in pieces, a cell each, in their columns.
@@ -2393,6 +2492,9 @@ struct HardLine {
     marker: Option<(ShapedLine, Pixels)>,
     /// How many quotes it's in: a bar for each, left of it.
     bars: u8,
+    /// A paragraph of images alone: them, drawn in place of its text (which is shaped, for the
+    /// offsets, but not drawn). Its one row is as high as they are.
+    figure: Option<Vec<DrawnImage>>,
 }
 
 /// A stretch of a line shaped and wrapped together: all of it, or a cell of a table's row.
@@ -2433,6 +2535,33 @@ impl Piece {
 }
 
 impl HardLine {
+    /// In a figure, where `offset` is, from the text's origin: at the top left of its image, or
+    /// the top right of the one before it.
+    fn figure_position(&self, figure: &[DrawnImage], offset: usize) -> Point<Pixels> {
+        let origin = point(self.indent, self.y);
+        match figure
+            .iter()
+            .rev()
+            .find(|image| image.range.start <= offset)
+        {
+            Some(image) if offset < image.range.end => origin + image.bounds.origin,
+            Some(image) => origin + image.bounds.top_right(),
+            None => origin,
+        }
+    }
+
+    /// In a figure, the offset at `position` (from the text's origin): an image's start, on it;
+    /// beside or under images, the end of the last before it; above them all, the start.
+    fn figure_offset(&self, figure: &[DrawnImage], position: Point<Pixels>) -> usize {
+        let local = position - point(self.indent, self.y);
+        if let Some(image) = figure.iter().find(|image| image.bounds.contains(&local)) {
+            return image.range.start;
+        }
+        (figure.iter().rev())
+            .find(|image| image.bounds.left() <= local.x && image.bounds.top() <= local.y)
+            .map_or(self.start, |image| image.range.end)
+    }
+
     /// The piece `offset` is in: the last one starting at or before it.
     fn piece_for_offset(&self, offset: usize) -> &Piece {
         self.pieces
@@ -2442,8 +2571,14 @@ impl HardLine {
             .unwrap_or(&self.pieces[0])
     }
 
-    /// As wide as its text needs: its indent, and its last piece's end.
+    /// As wide as its text needs: its indent, and its last piece's end (a figure's images).
     fn natural_width(&self) -> Pixels {
+        if let Some(figure) = &self.figure {
+            let right = (figure.iter())
+                .map(|image| image.bounds.right())
+                .fold(px(0.), Pixels::max);
+            return self.indent + right;
+        }
         self.pieces
             .iter()
             .map(|piece| match self.pieces.len() {
@@ -2498,6 +2633,14 @@ impl FieldLayout {
         self.line_for_offset(offset).line_height
     }
 
+    /// The box of the image drawn in a figure at `offset`, from the text's origin.
+    fn figure_image_at(&self, offset: usize) -> Option<Bounds<Pixels>> {
+        let line = self.line_for_offset(offset);
+        let image = (line.figure.as_ref()?.iter())
+            .find(|image| image.range.start <= offset && offset < image.range.end)?;
+        Some(image.bounds + point(line.indent, line.y))
+    }
+
     /// Position relative to the text origin. An offset where a row wraps is at the start of
     /// the row it begins.
     fn position_for_offset(&self, offset: usize) -> Point<Pixels> {
@@ -2508,6 +2651,9 @@ impl FieldLayout {
     /// end of the row above instead (see `TextField::cursor_upstream`).
     fn position(&self, offset: usize, upstream: bool) -> Point<Pixels> {
         let line = self.line_for_offset(offset);
+        if let Some(figure) = &line.figure {
+            return line.figure_position(figure, offset);
+        }
         let piece = line.piece_for_offset(offset);
         let index = offset.saturating_sub(piece.start).min(piece.len);
         let line_height = line.line_height;
@@ -2549,6 +2695,9 @@ impl FieldLayout {
             .iter()
             .find(|line| position.y < line.y + line.line_height * line.rows as f32)
             .unwrap_or_else(|| self.lines.last().unwrap());
+        if let Some(figure) = &line.figure {
+            return line.figure_offset(figure, position);
+        }
         let x = position.x - line.indent;
         let piece = line
             .pieces
@@ -2575,6 +2724,17 @@ impl FieldLayout {
         for line in &self.lines {
             let line_end = line.start + line.len;
             if range.end < line.start || range.start > line_end {
+                continue;
+            }
+            if let Some(figure) = &line.figure {
+                let origin = point(line.indent, line.y);
+                rects.extend(
+                    (figure.iter())
+                        .filter(|image| {
+                            range.start < image.range.end && image.range.start < range.end
+                        })
+                        .map(|image| image.bounds + origin),
+                );
                 continue;
             }
             let line_height = line.line_height;
@@ -2705,15 +2865,96 @@ struct RunStyle {
     image: bool,
 }
 
-/// Shapes the field's text line by line, wrapped to `width` if given. Returns the lines and
-/// their total height.
+/// What a field's layout is made of: its lines, their total height, and the images drawn among
+/// text.
+struct Laid {
+    lines: Vec<HardLine>,
+    height: Pixels,
+    inline: Vec<DrawnImage>,
+}
+
+/// How big a line's font is: a heading's larger.
+fn font_size_of(paragraph: &Paragraph, base: &BaseStyle) -> Pixels {
+    match paragraph.kind {
+        Kind::Heading(level) => base.font_size * heading_scale(level),
+        _ => base.font_size,
+    }
+}
+
+/// How big an image among text shows at most: its own size, no taller than a line
+/// (`pictures::INLINE_HEIGHT`); an em square until it's known.
+fn inline_size(shown: Option<Size<Pixels>>, font_size: Pixels) -> Size<Pixels> {
+    let most = font_size * pictures::INLINE_HEIGHT;
+    match shown {
+        Some(shown) if shown.width > px(0.) && shown.height > px(0.) => {
+            let height = shown.height.min(most);
+            size(shown.width * (height / shown.height), height)
+        }
+        _ => size(font_size, font_size),
+    }
+}
+
+/// The text as it's shaped: an image drawn among text as room for it (`pictures::room`), one
+/// hidden as nothing (`pictures::nothing`), each as long as it was, so every offset stays.
+fn shaped_text(
+    field: &TextField,
+    images: &[(Range<usize>, &rich::Picture, Shown)],
+    base: &BaseStyle,
+    text_system: &Rc<gpui::WindowTextSystem>,
+) -> String {
+    let mut shown = field.content.clone();
+    let plain = Paragraph::default();
+    // How wide an `M` is (`pictures::ROOM_LETTER`), at each size.
+    let mut letter_widths: Vec<(Pixels, Pixels)> = Vec::new();
+    for (range, _, image) in images {
+        let replacement = match image {
+            Shown::Chip => continue,
+            Shown::Hidden => pictures::nothing(range.len()),
+            Shown::Drawn { size, .. } => {
+                let line = field.content[..range.start].matches('\n').count();
+                let paragraph = field.paragraphs.get(line).unwrap_or(&plain);
+                let font_size = font_size_of(paragraph, base);
+                let letter = match letter_widths.iter().find(|(of, _)| *of == font_size) {
+                    Some(&(_, width)) => width,
+                    None => {
+                        let run = TextRun {
+                            len: pictures::ROOM_LETTER.len(),
+                            font: Font {
+                                family: SYSTEM_FONT.into(),
+                                ..base.font.clone()
+                            },
+                            color: base.color,
+                            background_color: None,
+                            underline: None,
+                            strikethrough: None,
+                        };
+                        let letter = pictures::ROOM_LETTER.into();
+                        let width =
+                            (text_system.shape_line(letter, font_size, &[run], None)).width();
+                        letter_widths.push((font_size, width));
+                        width
+                    }
+                };
+                let width = inline_size(*size, font_size).width;
+                pictures::room(range.len(), width, font_size, letter)
+            }
+        };
+        shown.replace_range(range.clone(), &replacement);
+    }
+    shown
+}
+
+/// Shapes the field's text line by line, wrapped to `width` if given: its lines, their total
+/// height, and the images drawn among text. A paragraph of images alone that load (or don't, but
+/// are nothing then) is a figure: the images, as big as they are, side by side as many as fit
+/// (`pictures::flow`).
 fn layout_lines(
     field: &TextField,
     base: &BaseStyle,
     colors: &MarkupColors,
     width: Option<Pixels>,
     window: &mut Window,
-) -> (Vec<HardLine>, Pixels) {
+) -> Laid {
     let content = field.content.as_str();
     let marked = field.marked_range.as_ref();
 
@@ -2738,9 +2979,28 @@ fn layout_lines(
     boundaries.dedup();
 
     let text_system = window.text_system().clone();
-    let columns = table_columns(field, base, colors, &boundaries, width, &text_system);
+    let images = field.shown_images();
+    let shaped = shaped_text(field, &images, base, &text_system);
+    // Drawn or hidden: their text isn't (`runs`).
+    let drawn: Vec<Range<usize>> = (images.iter())
+        .filter(|(_, _, shown)| !shown.is_chip())
+        .map(|(range, _, _)| range.clone())
+        .collect();
+    let columns = table_columns(
+        field,
+        TableText {
+            shaped: &shaped,
+            boundaries: &boundaries,
+            drawn: &drawn,
+        },
+        base,
+        colors,
+        width,
+        &text_system,
+    );
     let plain = Paragraph::default();
     let mut lines = Vec::new();
+    let mut inline = Vec::new();
     let mut start = 0;
     let mut y = px(0.);
     for (index, text) in content.split('\n').enumerate() {
@@ -2750,11 +3010,9 @@ fn layout_lines(
             Kind::Heading(level) => Some(level),
             _ => None,
         };
-        let (font_size, line_height) = match heading {
-            Some(level) => {
-                let size = base.font_size * heading_scale(level);
-                (size, (size * 1.35).max(base.line_height))
-            }
+        let font_size = font_size_of(paragraph, base);
+        let (font_size, mut line_height) = match heading {
+            Some(_) => (font_size, (font_size * 1.35).max(base.line_height)),
             // Between paragraphs of a message, half a line.
             None if field.read_only && text.trim().is_empty() => {
                 (base.font_size, (base.line_height * 0.5).round())
@@ -2806,10 +3064,47 @@ fn layout_lines(
                     colors,
                     muted,
                     bold,
+                    drawn: &drawn,
                 },
             )
         };
         let wrap_width = width.map(|width| (width - indent).max(px(1.)));
+        let line_images: Vec<&(Range<usize>, &rich::Picture, Shown)> = (images.iter())
+            .filter(|(range, _, _)| start <= range.start && range.end <= end)
+            .collect();
+        let figure = is_figure(content, start..end, &line_images, &paragraph.kind).then(|| {
+            let sizes: Vec<Option<Size<Pixels>>> = (line_images.iter())
+                .map(|(_, _, shown)| match shown {
+                    Shown::Drawn { size, .. } => *size,
+                    _ => None,
+                })
+                .collect();
+            let (boxes, height) = pictures::flow(&sizes, wrap_width, px(FIGURE_GAP));
+            line_height = height.max(px(1.));
+            (line_images.iter().zip(boxes))
+                .filter_map(|((range, picture, shown), bounds)| match shown {
+                    Shown::Drawn { image, .. } => Some(DrawnImage {
+                        range: range.clone(),
+                        source: picture.source.clone(),
+                        image: image.clone(),
+                        bounds,
+                    }),
+                    _ => None,
+                })
+                .collect::<Vec<_>>()
+        });
+        if figure.is_none() {
+            for (range, picture, shown) in &line_images {
+                if let Shown::Drawn { image, size } = shown {
+                    inline.push(DrawnImage {
+                        range: range.clone(),
+                        source: picture.source.clone(),
+                        image: image.clone(),
+                        bounds: Bounds::new(Point::default(), inline_size(*size, font_size)),
+                    });
+                }
+            }
+        }
         let pieces =
             if let (Kind::Row { cells, .. }, Some(widths)) = (&paragraph.kind, &columns[index]) {
                 // A table's row: a piece for each cell, in its column.
@@ -2817,7 +3112,7 @@ fn layout_lines(
                 let mut x = px(0.);
                 let mut cell_start = start;
                 let mut pieces = Vec::new();
-                for (column, cell_text) in text.split('\t').enumerate() {
+                for (column, cell_text) in shaped[start..end].split('\t').enumerate() {
                     let cell = cells.get(column).cloned().unwrap_or_default();
                     let room = widths.get(column).copied().unwrap_or_default();
                     let range = cell_start..cell_start + cell_text.len();
@@ -2846,7 +3141,7 @@ fn layout_lines(
                 let runs = runs_for(start..end, false);
                 let wrapped = shape(
                     &text_system,
-                    &content[start..end],
+                    &shaped[start..end],
                     font_size,
                     &runs,
                     wrap_width,
@@ -2870,7 +3165,10 @@ fn layout_lines(
                     shifts,
                 }]
             };
-        let rows = pieces.iter().map(Piece::rows).max().unwrap_or(1);
+        let rows = match figure {
+            Some(_) => 1,
+            None => pieces.iter().map(Piece::rows).max().unwrap_or(1),
+        };
         lines.push(HardLine {
             start,
             len: text.len(),
@@ -2882,11 +3180,40 @@ fn layout_lines(
             pieces,
             marker,
             bars: paragraph.quote,
+            figure,
         });
         y += line_height * rows as f32;
         start = end + 1;
     }
-    (lines, y)
+    Laid {
+        lines,
+        height: y,
+        inline,
+    }
+}
+
+/// Whether the line `range` is a figure: images alone in it (and white space), every one of them
+/// drawn or nothing (none a chip), and not a table's row.
+fn is_figure(
+    content: &str,
+    range: Range<usize>,
+    images: &[&(Range<usize>, &rich::Picture, Shown)],
+    kind: &Kind,
+) -> bool {
+    if images.is_empty()
+        || matches!(kind, Kind::Row { .. })
+        || images.iter().any(|(_, _, shown)| shown.is_chip())
+    {
+        return false;
+    }
+    let mut at = range.start;
+    for (image, _, _) in images {
+        if !content[at..image.start].trim().is_empty() {
+            return false;
+        }
+        at = image.end;
+    }
+    content[at..range.end].trim().is_empty()
 }
 
 /// The colors of an image's chip (`Theme::image_chip` and the rest).
@@ -2960,13 +3287,21 @@ const SYSTEM_FONT: &str = ".AppleSystemUIFont";
 /// How far apart a table's columns are, in ems.
 const COLUMN_GAP: f32 = 1.5;
 
+/// What `table_columns` shapes a table's cells from: the text as it's shaped (`shaped_text`),
+/// where its runs may change, and the images drawn (or hidden) in it.
+struct TableText<'a> {
+    shaped: &'a str,
+    boundaries: &'a [usize],
+    drawn: &'a [Range<usize>],
+}
+
 /// The widths of the columns of each table in the field's rich text (rows in a row, the first
 /// marked `first`), for each of its lines: none for a line that isn't a table's row.
 fn table_columns(
     field: &TextField,
+    text: TableText,
     base: &BaseStyle,
     colors: &MarkupColors,
-    boundaries: &[usize],
     width: Option<Pixels>,
     text_system: &Rc<gpui::WindowTextSystem>,
 ) -> Vec<Option<Rc<Vec<Pixels>>>> {
@@ -3000,7 +3335,7 @@ fn table_columns(
         for line in index..end {
             let (cells, _, _) = row_of(line).unwrap();
             let mut cell_start = lines[line].start;
-            for (column, cell_text) in content[lines[line].clone()].split('\t').enumerate() {
+            for (column, cell_text) in text.shaped[lines[line].clone()].split('\t').enumerate() {
                 let range = cell_start..cell_start + cell_text.len();
                 cell_start = range.end + 1;
                 let context = RunContext {
@@ -3009,8 +3344,9 @@ fn table_columns(
                     colors,
                     muted: quote > 0,
                     bold: cells.get(column).is_some_and(|cell| cell.header),
+                    drawn: text.drawn,
                 };
-                let runs = runs(field, boundaries, range, context);
+                let runs = runs(field, text.boundaries, range, context);
                 let shaped = shape(text_system, cell_text, base.font_size, &runs, None);
                 // A pixel more, so the text fits when it's wrapped to the column.
                 let needed = shaped.width().ceil() + px(1.);
@@ -3073,6 +3409,8 @@ struct RunContext<'a> {
     muted: bool,
     /// All of it bold (a table's header cell).
     bold: bool,
+    /// The images drawn, or hidden: their text is room for them, and shows nothing.
+    drawn: &'a [Range<usize>],
 }
 
 /// The text runs over `range` of the field's text: its spans, misspellings, composed text,
@@ -3089,6 +3427,7 @@ fn runs(
         colors,
         muted,
         bold,
+        drawn,
     } = context;
     let marked = field.marked_range.as_ref();
     let mut runs = Vec::new();
@@ -3116,9 +3455,26 @@ fn runs(
                 rich::Style::Mono => style.mono = true,
                 rich::Style::Link(_) => style.link = true,
                 // A click opens its image: the color of a link. Nothing to open: muted.
-                rich::Style::Image(source) if !source.is_empty() => style.link = true,
+                rich::Style::Image(picture) if !picture.source.is_empty() => style.link = true,
                 rich::Style::Image(_) => style.image = true,
             }
+        }
+        // Room for an image drawn: in the system's font (where its letters are as wide as
+        // `pictures::room` reckons), and nothing of it shows.
+        if drawn.iter().any(within) {
+            runs.push(TextRun {
+                len: run.len(),
+                font: Font {
+                    family: SYSTEM_FONT.into(),
+                    ..font.clone()
+                },
+                color: gpui::transparent_black(),
+                background_color: None,
+                underline: None,
+                strikethrough: None,
+            });
+            run_start = boundary;
+            continue;
         }
         let is_marked = marked.is_some_and(within);
         let is_misspelled = field.misspelled.iter().any(within);
@@ -3248,8 +3604,9 @@ impl Element for TextFieldElement {
                     let field = field.read(cx);
                     let colors = MarkupColors::new(cx);
                     let width = known.width.unwrap_or_else(|| {
-                        let (lines, _) = layout_lines(field, &base, &colors, None, window);
-                        let natural = lines
+                        let laid = layout_lines(field, &base, &colors, None, window);
+                        let natural = laid
+                            .lines
                             .iter()
                             .map(HardLine::natural_width)
                             .fold(px(0.), Pixels::max)
@@ -3259,7 +3616,7 @@ impl Element for TextFieldElement {
                             _ => natural,
                         }
                     });
-                    let (_, height) = layout_lines(field, &base, &colors, Some(width), window);
+                    let height = layout_lines(field, &base, &colors, Some(width), window).height;
                     size(width, height)
                 });
             return (layout_id, ());
@@ -3280,7 +3637,7 @@ impl Element for TextFieldElement {
                     _ => None,
                 });
                 let colors = MarkupColors::new(cx);
-                let (_, height) = layout_lines(field.read(cx), &base, &colors, width, window);
+                let height = layout_lines(field.read(cx), &base, &colors, width, window).height;
                 size(width.unwrap_or_default(), height)
             });
         (layout_id, ())
@@ -3309,12 +3666,12 @@ impl Element for TextFieldElement {
         };
 
         let wrap_width = field.wrap.then_some(bounds.size.width);
-        let (lines, total_height) =
-            layout_lines(field, &base, &MarkupColors::new(cx), wrap_width, window);
+        let laid = layout_lines(field, &base, &MarkupColors::new(cx), wrap_width, window);
         let mut layout = FieldLayout {
-            lines,
+            lines: laid.lines,
             text_origin: bounds.origin,
-            total_height,
+            total_height: laid.height,
+            inline: laid.inline,
         };
 
         let cursor_offset = field.cursor_offset();
@@ -3434,11 +3791,12 @@ impl Element for TextFieldElement {
         }
         let bar_color = theme(cx).border;
         let chip_colors = ChipColors::new(cx);
-        let images: Vec<Range<usize>> = (self.field.read(cx).spans.iter())
-            .filter(|span| matches!(span.style, rich::Style::Image(_)))
-            .map(|span| span.range.clone())
+        let chips: Vec<Range<usize>> = (self.field.read(cx).shown_images().into_iter())
+            .filter(|(_, _, shown)| shown.is_chip())
+            .map(|(range, _, _)| range)
             .collect();
         let layout = prepaint.layout.take().unwrap();
+        let mut drawn = Vec::new();
         // Let the selection, cursor, and descenders spill slightly past the field (and an image's
         // chip past its text).
         let mask = Bounds::from_corners(
@@ -3446,7 +3804,7 @@ impl Element for TextFieldElement {
             bounds.bottom_right() + point(px(4.), px(4.)),
         );
         window.with_content_mask(Some(ContentMask { bounds: mask }), |window| {
-            for line in &layout.lines {
+            for line in layout.lines.iter().filter(|line| line.figure.is_none()) {
                 for piece in &line.pieces {
                     let origin = layout.text_origin + point(line.indent + piece.x, line.y);
                     let room = Bounds::new(origin, size(piece.width, px(0.)));
@@ -3463,8 +3821,21 @@ impl Element for TextFieldElement {
                         .ok();
                 }
             }
-            for image in &images {
-                paint_chip(&layout, image.clone(), &chip_colors, window);
+            for chip in &chips {
+                paint_chip(&layout, chip.clone(), &chip_colors, window);
+            }
+            for (image, bounds) in images_to_paint(&layout) {
+                let bounds = bounds + layout.text_origin;
+                match &image.image {
+                    Some(data) => {
+                        window
+                            .paint_image(bounds, bounds, Default::default(), data.clone(), 0, false)
+                            .ok();
+                        drawn.push((image.source.clone(), bounds));
+                    }
+                    // Room for it while it loads.
+                    None => window.paint_quad(fill(bounds, chip_colors.chip)),
+                }
             }
             for selection in prepaint.selections.drain(..) {
                 window.paint_quad(selection);
@@ -3494,6 +3865,9 @@ impl Element for TextFieldElement {
             }
             for line in &layout.lines {
                 let origin = layout.text_origin + point(px(0.), line.y);
+                if line.figure.is_some() {
+                    continue;
+                }
                 if let Some((marker, x)) = &line.marker {
                     marker
                         .paint(
@@ -3526,9 +3900,50 @@ impl Element for TextFieldElement {
                 window.paint_quad(cursor);
             }
         });
-        self.field
-            .update(cx, |field, _| field.layout = Some(layout));
+        self.field.update(cx, |field, _| {
+            field.layout = Some(layout);
+            for (source, bounds) in drawn {
+                // Where it is, for the e2e test to click: `image cid:hero@weeklybyte.news`.
+                crate::layout::log_position(format!("image {source}"), bounds.center());
+                if field.drawn.insert(source.clone()) {
+                    crate::debug_log(format_args!("drew image {source}"));
+                }
+            }
+        });
     }
+}
+
+/// The images a layout draws, and where, from the text's origin: a figure's in their boxes, and
+/// each among text in its room, as big as it shows (smaller if the room is), in the middle of its
+/// row. Not one that's no bigger than nothing.
+fn images_to_paint(layout: &FieldLayout) -> Vec<(&DrawnImage, Bounds<Pixels>)> {
+    let mut images = Vec::new();
+    for line in &layout.lines {
+        for image in line.figure.iter().flatten() {
+            images.push((image, image.bounds + point(line.indent, line.y)));
+        }
+    }
+    for image in &layout.inline {
+        let line = layout.line_for_offset(image.range.start);
+        let start = layout.position_for_offset(image.range.start);
+        let end = layout.position_for_offset(image.range.end);
+        let room = if end.y == start.y {
+            end.x - start.x
+        } else {
+            image.bounds.size.width
+        };
+        let wanted = image.bounds.size;
+        let scale = if wanted.width > room && wanted.width > px(0.) {
+            room / wanted.width
+        } else {
+            1.
+        };
+        let shown = size(wanted.width * scale, wanted.height * scale);
+        let top = start.y + (line.line_height - shown.height) / 2.;
+        images.push((image, Bounds::new(point(start.x, top), shown)));
+    }
+    images.retain(|(_, bounds)| bounds.size.width > px(0.) && bounds.size.height > px(0.));
+    images
 }
 
 impl EventEmitter<TextFieldEvent> for TextField {}
@@ -3540,8 +3955,17 @@ impl Focusable for TextField {
 }
 
 impl Render for TextField {
-    fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         if self.read_only {
+            // Its images, loaded or not yet: it's drawn again when one is.
+            for (source, request) in &self.pictures {
+                let state = match images::state(request, window, cx) {
+                    None => PictureState::Loading,
+                    Some(Ok(image)) => PictureState::Loaded(image),
+                    Some(Err(_)) => PictureState::Failed,
+                };
+                self.picture_states.insert(source.clone(), state);
+            }
             return div()
                 .key_context("SelectableText")
                 .track_focus(&self.focus_handle)

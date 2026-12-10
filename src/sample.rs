@@ -18,6 +18,9 @@ use crate::store::{Draft, EmailId, Incoming, Mailbox, Store, ThreadState};
 enum Content {
     Pdf(&'static str),
     Text(&'static str),
+    /// An image in the HTML part, by its content id (`cid:` in its `src`): drawn in the text,
+    /// once its sender's approved. From `assets/sample/`.
+    Inline(&'static [u8], &'static str),
 }
 
 struct Sample {
@@ -47,7 +50,8 @@ struct SentSample {
 
 /// HTML parts, by subject: a newsletter in layout tables (a hidden preview line, headings, a list,
 /// links, images and a tracking pixel), an invoice with a table, a list of launches, a reply in
-/// Gmail's style with the quote at the end. The other samples are text only.
+/// Gmail's style with the quote at the end, a new sender's with a logo. The other samples are text
+/// only. Their images are inline (`cid:`), but the tracking pixel's: nothing loads from the web.
 const HTML_PARTS: &[(&str, &str)] = &[
     (
         "Contract for the redesign",
@@ -72,14 +76,14 @@ looks great. Let's go with all three phases.</div></div></blockquote></div>"#,
 <div class="preheader">Local-first, five years on &zwnj;&nbsp;&zwnj;&nbsp;&zwnj;&nbsp;&zwnj;</div>
 <table width="100%" cellpadding="0" cellspacing="0"><tr><td align="center">
 <table class="wide" width="600" cellpadding="0" cellspacing="0">
-<tr><td><a href="https://weeklybyte.news/"><img src="https://weeklybyte.news/logo.png"
+<tr><td><a href="https://weeklybyte.news/"><img src="cid:logo@weeklybyte.news"
   alt="The Weekly Byte" width="160" height="40"></a></td>
 <td align="right"><a href="https://weeklybyte.news/212">View in the browser</a></td></tr>
 <tr><td colspan="2"><h1>Local-first software, five years on</h1>
 <p>This week: what local-first apps got right, where sync still hurts, and three libraries
 worth a look.</p></td></tr>
 <tr><td colspan="2"><a href="https://weeklybyte.news/212/crdts"><img
-  src="https://weeklybyte.news/212/hero.jpg" alt="Two laptops syncing over a plane's wifi"
+  src="cid:hero@weeklybyte.news" alt="Two laptops syncing over a plane's wifi"
   width="600" height="300"></a></td></tr>
 <tr><td colspan="2">
 <h2>1. CRDTs in practice</h2>
@@ -95,13 +99,24 @@ conflicts than they feared, and <b>more trouble with schema migrations</b>.</p>
 <li>Electric, sync for Postgres</li></ul>
 </td></tr>
 <tr><td colspan="2" align="center">
-<a href="https://weeklybyte.news/mastodon"><img src="https://weeklybyte.news/m.png" width="24"
+<a href="https://weeklybyte.news/mastodon"><img src="cid:mastodon@weeklybyte.news" width="24"
   height="24"></a>
 <p><a href="https://weeklybyte.news/unsubscribe">Unsubscribe</a> ·
 <a href="https://weeklybyte.news/preferences">Preferences</a></p></td></tr>
 </table></td></tr></table>
 <img src="https://t.weeklybyte.news/open.gif" width="1" height="1" alt="">
 </body></html>"#,
+    ),
+    (
+        "5 Rust roles that match your profile",
+        r#"<p>Hi there!</p>
+<p>We found 5 new Rust roles that match your profile:</p>
+<ul><li>Senior Rust Engineer, remote (EU)</li><li>Systems Engineer, Berlin</li>
+<li>Staff Engineer, Vienna</li></ul>
+<p>Click through to see the salaries. Tracking pixels and logos aren't loaded until you approve
+this sender.</p>
+<p>Emma</p>
+<p><img src="cid:logo@talenthub.io" alt="TalentHub" width="120" height="32"></p>"#,
     ),
     (
         "Faktúra 2026/11",
@@ -271,7 +286,14 @@ const SAMPLES: &[Sample] = &[
                loaded until you approve this sender.\n\nEmma",
         hours_ago: 9.,
         remote_images: 7,
-        attachments: &[],
+        attachments: &[(
+            "talenthub-logo.png",
+            "image/png",
+            Content::Inline(
+                include_bytes!("../assets/sample/talenthub-logo.png"),
+                "logo@talenthub.io",
+            ),
+        )],
     },
     // MARK: Inbox, read
     Sample {
@@ -348,7 +370,32 @@ const SAMPLES: &[Sample] = &[
                plane, it works everywhere.",
         hours_ago: 4.,
         remote_images: 9,
-        attachments: &[],
+        attachments: &[
+            (
+                "logo.png",
+                "image/png",
+                Content::Inline(
+                    include_bytes!("../assets/sample/weekly-byte-logo.png"),
+                    "logo@weeklybyte.news",
+                ),
+            ),
+            (
+                "hero.png",
+                "image/png",
+                Content::Inline(
+                    include_bytes!("../assets/sample/weekly-byte-hero.png"),
+                    "hero@weeklybyte.news",
+                ),
+            ),
+            (
+                "mastodon.png",
+                "image/png",
+                Content::Inline(
+                    include_bytes!("../assets/sample/weekly-byte-mastodon.png"),
+                    "mastodon@weeklybyte.news",
+                ),
+            ),
+        ],
     },
     Sample {
         mailbox: Mailbox::News,
@@ -707,10 +754,15 @@ pub fn seed_at(store: &Store, now: DateTime<Utc>) -> Result<()> {
                 let data = match content {
                     Content::Pdf(text) => pdf(text),
                     Content::Text(text) => text.as_bytes().to_vec(),
+                    Content::Inline(data, _) => data.to_vec(),
                 };
                 let blob_id = format!("sample-{index}-{number}");
                 store.add_mock_blob(&blob_id, &data)?;
-                store.add_attachment(id, name, mime_type, data.len() as u64, Some(&blob_id))?;
+                let attachment =
+                    store.add_attachment(id, name, mime_type, data.len() as u64, Some(&blob_id))?;
+                if let Content::Inline(_, content_id) = content {
+                    store.set_content_id(attachment, content_id)?;
+                }
             }
         }
         for (index, subject) in NOTIFICATION_SUBJECTS
@@ -974,9 +1026,24 @@ mod tests {
         let issue = email("Local-first software, five years on");
         assert!(issue.has_html);
         let shown = rich::shown(&issue);
-        // The preview line and the tracking pixel don't show; the logo and the hero image do.
+        // The preview line and the tracking pixel don't show; the logo, the hero image and the
+        // Mastodon icon do, the icon as decoration (no alt text), each from its attachment.
         assert!(!shown.text.contains("Local-first, five years on"));
-        assert_eq!(shown.text.matches(rich::IMAGE).count(), 2);
+        assert_eq!(shown.text.matches(rich::IMAGE).count(), 3);
+        assert_eq!(
+            shown.without_decoration().text.matches(rich::IMAGE).count(),
+            2
+        );
+        let attachments = store.attachments(issue.id).unwrap();
+        for span in &shown.spans {
+            if let rich::Style::Image(picture) = &span.style {
+                let content_id = picture.source.strip_prefix("cid:").unwrap();
+                assert!(
+                    (attachments.iter()).any(|a| a.content_id.as_deref() == Some(content_id)),
+                    "{content_id}"
+                );
+            }
+        }
         assert!(
             shown
                 .paragraphs

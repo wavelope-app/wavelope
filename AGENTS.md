@@ -84,7 +84,9 @@ phases.
   `held email N out of its thread into MAILBOX`, `put email N back in its thread, in MAILBOX`,
   `undid LABEL of email N`, `refused CODE of email N` (a move that does nothing:
   `MailAction::code`), `copied sender address A` (`mail.rs`); `shook email N` (`shake.rs`, as a
-  view first draws it shaking); `opened link URL` (`email_view.rs`, a link clicked in a message);
+  view first draws it shaking); `opened link URL` (`email_view.rs`, a link clicked in a message); `drew image SOURCE` (the
+first time a field draws it), `image SOURCE at X,Y` (`text_field.rs`); `loaded image URL: W×H` (or the
+attachment's path: `images.rs`);
   `folded the corner of email N`,
   `unfolded the corner of email N` (`fold.rs`, as a view draws the change);
   `asked about moving sender A to news`, `cancelled moving sender A to news`, `asked about moving
@@ -152,9 +154,11 @@ phases.
   plain-letter shortcuts work while one has the keyboard. `⌘C` there copies the selection;
   with nothing selected, the handler calls `cx.propagate()` and gpui tries the next binding
   (`CopySenderAddress`).
-- Mail from a sender who isn't approved never loads remote content: the sheet never loads any
-  (images are chips), and the original's web view only when `Store::remote_content` says so,
-  which fails closed. Attachments download only when opened.
+- Mail from a sender who isn't approved never loads remote content: the sheet loads its images
+  only when `Store::remote_content` says so (`email_view::images_load`; otherwise they're chips,
+  `TextField::set_pictures` given none), and the original's web view the same, which fails
+  closed. Attachments download only when opened, or, an inline image's, when a message whose
+  images load shows it.
 - A message is marked read only by being the current one in an `EmailView` for `MARK_READ_AFTER` (3
   s) from when the bottom of its sheet is on the page, its countdown in the corner all of it, above
   the drawers where they're over the page (`EmailView::end_shown`, from the countdown's canvas as

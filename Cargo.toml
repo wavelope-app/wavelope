@@ -46,6 +46,7 @@ raw-window-handle = "0.6"
 # A label's stamp is SVG (labels/stamp.rs), its letters the font's own outlines: resvg, which
 # draws it, doesn't know the font. The version gpui's dependencies already build.
 ttf-parser = { version = "0.25", default-features = false, features = ["std"] }
+ureq = { version = "3.6", default-features = false, features = ["native-tls-no-default", "gzip"] }
 
 [dev-dependencies]
 tempfile = "3"

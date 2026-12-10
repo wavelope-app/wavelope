@@ -15,6 +15,7 @@ mod fonts;
 mod format;
 mod glide;
 mod help;
+mod images;
 mod input_source;
 mod keys;
 mod labels;

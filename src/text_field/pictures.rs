@@ -1,0 +1,313 @@
+//! Images in read-only rich text (Phase 4.11), drawn where they load (`TextField::set_pictures`:
+//! an approved sender's mail), chips where they don't. A paragraph of images alone is a figure:
+//! each as big as it is (or as its HTML makes it), no wider than the field, side by side as many
+//! as fit (`flow`). One among text is drawn in it, no taller than a line, in room the text makes
+//! for it (`room`), where its character and alt text are.
+
+use std::sync::Arc;
+
+use gpui::{Bounds, Pixels, RenderImage, Size, point, px, size};
+
+use crate::rich::Picture;
+
+/// Where loading an image has got to.
+#[derive(Clone)]
+pub(super) enum PictureState {
+    Loading,
+    Loaded(Arc<RenderImage>),
+    Failed,
+}
+
+/// What a field shows for one of its images.
+#[derive(Clone)]
+pub(super) enum Shown {
+    /// Its chip: the little picture and its alt text. It doesn't load here, or didn't.
+    Chip,
+    /// Nothing: decoration that didn't load.
+    Hidden,
+    /// The image (`None` while it loads), and how big it's shown, once that's known.
+    Drawn {
+        image: Option<Arc<RenderImage>>,
+        size: Option<Size<Pixels>>,
+    },
+}
+
+impl Shown {
+    pub(super) fn is_chip(&self) -> bool {
+        matches!(self, Shown::Chip)
+    }
+}
+
+/// How an image shows, from where loading it has got to (`None`: it doesn't load here). One that
+/// didn't load is a chip, as if it never had; decoration (`decoration`: no alt text), nothing.
+pub(super) fn shown(picture: &Picture, decoration: bool, state: Option<&PictureState>) -> Shown {
+    match state {
+        Some(PictureState::Loading) => Shown::Drawn {
+            image: None,
+            size: size_of(picture, None),
+        },
+        Some(PictureState::Loaded(image)) => {
+            let natural = image.size(0);
+            let natural = size(px(natural.width.0 as f32), px(natural.height.0 as f32));
+            Shown::Drawn {
+                image: Some(image.clone()),
+                size: size_of(picture, Some(natural)),
+            }
+        }
+        Some(PictureState::Failed) | None if decoration => Shown::Hidden,
+        Some(PictureState::Failed) | None => Shown::Chip,
+    }
+}
+
+/// How big an image shows: as its HTML says, a side it doesn't say as the image has it (its
+/// pixels as the page's, as a browser has them), or the image's own size. Unknown until it's
+/// loaded, unless its HTML says both.
+pub(super) fn size_of(picture: &Picture, natural: Option<Size<Pixels>>) -> Option<Size<Pixels>> {
+    let declared = |side: Option<u32>| side.map(|side| px(side as f32));
+    let natural = natural.filter(|natural| natural.width > px(0.) && natural.height > px(0.));
+    match (declared(picture.width), declared(picture.height), natural) {
+        (Some(width), Some(height), _) => Some(size(width, height)),
+        (Some(width), None, Some(natural)) => {
+            Some(size(width, width * (natural.height / natural.width)))
+        }
+        (None, Some(height), Some(natural)) => {
+            Some(size(height * (natural.width / natural.height), height))
+        }
+        (None, None, natural) => natural,
+        _ => None,
+    }
+}
+
+/// Lays out a figure's images (`sizes`, `None` taking no room) in rows, left to right, `gap`
+/// apart, no wider than `room` (an image wider than it made narrower, keeping its shape), each
+/// on its row's bottom as text's baseline. Their boxes, from the figure's top left, and how high
+/// it is.
+pub(super) fn flow(
+    sizes: &[Option<Size<Pixels>>],
+    room: Option<Pixels>,
+    gap: Pixels,
+) -> (Vec<Bounds<Pixels>>, Pixels) {
+    let fitted: Vec<Size<Pixels>> = sizes
+        .iter()
+        .map(|shown| {
+            let shown = shown.unwrap_or_default();
+            match room {
+                Some(room) if shown.width > room => size(room, shown.height * (room / shown.width)),
+                _ => shown,
+            }
+        })
+        .collect();
+    // The rows, by the images they start at.
+    let mut boxes = vec![Bounds::default(); fitted.len()];
+    let mut row: Vec<usize> = Vec::new();
+    let (mut x, mut y) = (px(0.), px(0.));
+    let place_row = |row: &mut Vec<usize>, y: Pixels, boxes: &mut [Bounds<Pixels>]| {
+        let height = (row.iter())
+            .map(|&index| fitted[index].height)
+            .fold(px(0.), Pixels::max);
+        let mut x = px(0.);
+        for &index in row.iter() {
+            let image = fitted[index];
+            boxes[index] = Bounds::new(point(x, y + height - image.height), image);
+            if image.width > px(0.) {
+                x += image.width + gap;
+            }
+        }
+        row.clear();
+        height
+    };
+    for (index, image) in fitted.iter().enumerate() {
+        if image.width <= px(0.) || image.height <= px(0.) {
+            row.push(index);
+            continue;
+        }
+        if x > px(0.) && room.is_some_and(|room| x + image.width > room) {
+            y += place_row(&mut row, y, &mut boxes) + gap;
+            x = px(0.);
+        }
+        row.push(index);
+        x += image.width + gap;
+    }
+    let height = y + place_row(&mut row, y, &mut boxes);
+    (boxes, height)
+}
+
+/// How high an image among text is at most, in ems: no taller than a line.
+pub(super) const INLINE_HEIGHT: f32 = 1.4;
+
+/// What makes room for an image among text: a wide letter, a byte each (`room`).
+pub(super) const ROOM_LETTER: &str = "M";
+
+/// The text an image among text is shaped as, `bytes` long (its character and alt text, so every
+/// offset stays where it is): about `width` wide, `em` an em space's width and `letter` an `M`'s
+/// (`ROOM_LETTER`), or a little wider. `M`s, which a row doesn't break between (a word, never drawn: its run is
+/// transparent), then what takes no room (a combining grapheme joiner, word joiners), and an em
+/// space (or an en space, for a narrow one) last, after which a row may break, as after an image.
+/// Decoration (its character alone, three bytes) wider than two ems is three `M`s. With few bytes,
+/// it's as wide as they make it.
+pub(super) fn room(bytes: usize, width: Pixels, em: Pixels, letter: Pixels) -> String {
+    const WORD_JOINER: char = '\u{2060}';
+    const GRAPHEME_JOINER: char = '\u{034F}';
+    if bytes < 3 {
+        return ROOM_LETTER.repeat(bytes);
+    }
+    if bytes == 3 && width >= em * 2. {
+        return ROOM_LETTER.repeat(3);
+    }
+    let (last, last_width) = if width >= em * 0.75 {
+        ('\u{2003}', em)
+    } else {
+        ('\u{2002}', em * 0.5)
+    };
+    let spare = bytes - 3;
+    // At least as wide as the image, where there are the bytes: narrower, it'd be drawn smaller.
+    let wanted = ((width - last_width) / letter.max(px(1.))).ceil().max(0.) as usize;
+    let mut letters = wanted.min(spare);
+    // What's left takes no room: word joiners, three bytes each, and a grapheme joiner for two
+    // left over; one byte left over is a letter more (or less, with no bytes for more).
+    if (spare - letters) % 3 == 1 {
+        if letters < spare {
+            letters += 1;
+        } else {
+            letters -= 1;
+        }
+    }
+    let left = spare - letters;
+    let mut out = String::with_capacity(bytes);
+    out.push_str(&ROOM_LETTER.repeat(letters));
+    if left % 3 == 2 {
+        out.push(GRAPHEME_JOINER);
+    }
+    out.extend(std::iter::repeat_n(WORD_JOINER, left / 3));
+    out.push(last);
+    out
+}
+
+/// The text an image hidden is shaped as, `bytes` long: nothing that takes room (word joiners,
+/// a grapheme joiner, a `!` for a byte left over, not drawn).
+pub(super) fn nothing(bytes: usize) -> String {
+    let mut out = String::with_capacity(bytes);
+    match bytes % 3 {
+        1 => out.push('!'),
+        2 => out.push('\u{034F}'),
+        _ => {}
+    }
+    out.extend(std::iter::repeat_n('\u{2060}', bytes / 3));
+    out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn picture(width: Option<u32>, height: Option<u32>) -> Picture {
+        Picture {
+            source: "cid:x".into(),
+            width,
+            height,
+        }
+    }
+
+    #[test]
+    fn an_image_is_as_big_as_its_html_says_or_as_it_is() {
+        let natural = Some(size(px(1200.), px(600.)));
+        assert_eq!(
+            size_of(&picture(Some(600), None), natural),
+            Some(size(px(600.), px(300.)))
+        );
+        assert_eq!(
+            size_of(&picture(None, Some(100)), natural),
+            Some(size(px(200.), px(100.)))
+        );
+        assert_eq!(
+            size_of(&picture(Some(50), Some(50)), natural),
+            Some(size(px(50.), px(50.)))
+        );
+        assert_eq!(size_of(&picture(None, None), natural), natural);
+        // Before it's loaded, only what its HTML says both of.
+        assert_eq!(size_of(&picture(Some(600), None), None), None);
+        assert_eq!(
+            size_of(&picture(Some(24), Some(24)), None),
+            Some(size(px(24.), px(24.)))
+        );
+    }
+
+    #[test]
+    fn decoration_that_doesnt_load_is_nothing_and_the_rest_a_chip() {
+        let logo = picture(Some(160), Some(40));
+        assert!(shown(&logo, false, None).is_chip());
+        assert!(shown(&logo, false, Some(&PictureState::Failed)).is_chip());
+        assert!(matches!(
+            shown(&logo, true, Some(&PictureState::Failed)),
+            Shown::Hidden
+        ));
+        assert!(matches!(shown(&logo, true, None), Shown::Hidden));
+        assert!(matches!(
+            shown(&logo, false, Some(&PictureState::Loading)),
+            Shown::Drawn {
+                image: None,
+                size: Some(_)
+            }
+        ));
+    }
+
+    #[test]
+    fn a_figure_is_rows_of_images_no_wider_than_its_room() {
+        let some = |width: f32, height: f32| Some(size(px(width), px(height)));
+        let gap = px(6.);
+        // A hero wider than the room: as wide as it, its shape kept.
+        let (boxes, height) = flow(&[some(1200., 600.)], Some(px(500.)), gap);
+        assert_eq!(
+            boxes[0],
+            Bounds::new(point(px(0.), px(0.)), size(px(500.), px(250.)))
+        );
+        assert_eq!(height, px(250.));
+        // Icons side by side, on the bottom of their row; one that doesn't fit, on the next.
+        let (boxes, height) = flow(
+            &[some(24., 24.), None, some(32., 32.), some(40., 20.)],
+            Some(px(70.)),
+            gap,
+        );
+        assert_eq!(boxes[0].origin, point(px(0.), px(8.)));
+        assert_eq!(boxes[1].size, Size::default());
+        assert_eq!(boxes[2].origin, point(px(30.), px(0.)));
+        assert_eq!(boxes[3].origin, point(px(0.), px(38.)));
+        assert_eq!(height, px(58.));
+        // Nothing to show: no room.
+        assert_eq!(flow(&[None], Some(px(70.)), gap).1, px(0.));
+    }
+
+    #[test]
+    fn room_among_text_is_as_long_as_the_image_was_and_about_as_wide_as_it() {
+        let (em, letter) = (px(20.), px(17.));
+        let shaped = |bytes: usize, width: f32| {
+            let room = room(bytes, px(width), em, letter);
+            assert_eq!(room.len(), bytes, "{bytes} bytes for {width}");
+            room
+        };
+        // An icon with no alt text: its character, an em space; a wide one, three letters.
+        assert_eq!(shaped(3, 20.), "\u{2003}");
+        assert_eq!(shaped(3, 12.), "\u{2002}");
+        assert_eq!(shaped(3, 60.), "MMM");
+        // A logo with alt text: letters for its width (or a little more), the rest taking none.
+        let logo = shaped(3 + "Example Logo".len(), 92.);
+        assert_eq!(logo, "MMMMMM\u{2060}\u{2060}\u{2003}");
+        // The Weekly Byte's, 112 wide: a byte left over is a letter more, not less.
+        let byte = shaped(3 + "The Weekly Byte".len(), 112.);
+        assert_eq!(byte, "MMMMMM\u{2060}\u{2060}\u{2060}\u{2003}");
+        // As wide as the image, or a little wider: 6 × 17 and the em space's 20.
+        // Four letters would do, leaving a byte over: one more, not one less.
+        assert_eq!(shaped(3 + "Our logo".len(), 88.), "MMMMM\u{2060}\u{2003}");
+        // Short alt text: as many letters as it has bytes.
+        let wide = shaped(3 + "Logo".len(), 112.);
+        assert_eq!(wide, "MMMM\u{2003}");
+        assert_eq!(shaped(3 + "Log".len(), 112.), "MMM\u{2003}");
+        for bytes in 3..20 {
+            for width in [10., 40., 90., 300.] {
+                shaped(bytes, width);
+            }
+            assert_eq!(nothing(bytes).len(), bytes);
+        }
+        assert_eq!(nothing(3), "\u{2060}");
+    }
+}

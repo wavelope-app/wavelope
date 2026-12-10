@@ -100,9 +100,66 @@ pub enum Style {
     Mono,
     /// Its URL: `http`, `https` or `mailto`.
     Link(String),
-    /// Its source: an `http(s)` URL, or `cid:` for one of the message's attachments. Over
-    /// `IMAGE` and the alt text after it. A link over it is what a click on it opens.
-    Image(String),
+    /// Over `IMAGE` and the alt text after it: a chip where images don't load (a click on it
+    /// opening the image, or a link over it), the image itself where they do. With no alt text
+    /// it's decoration: the image or nothing, never a chip (`Rich::without_decoration`).
+    Image(Picture),
+}
+
+/// An image in the text (`Style::Image`): where it comes from, and how big its HTML makes it.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(from = "PictureForm")]
+pub struct Picture {
+    /// An `http(s)` URL, or `cid:` for one of the message's attachments; empty for anything else
+    /// (nothing to load or open).
+    pub source: String,
+    /// The size its HTML gives it, in CSS pixels, if it gives one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub width: Option<u32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub height: Option<u32>,
+}
+
+impl Picture {
+    /// An image from `source`, of no size given.
+    pub fn at(source: &str) -> Self {
+        Self {
+            source: source.to_string(),
+            ..Self::default()
+        }
+    }
+}
+
+/// How a picture is kept: all of it, or its source alone (as mail stored before its size was).
+#[derive(Deserialize)]
+#[serde(untagged)]
+enum PictureForm {
+    Source(String),
+    Whole {
+        #[serde(default)]
+        source: String,
+        #[serde(default)]
+        width: Option<u32>,
+        #[serde(default)]
+        height: Option<u32>,
+    },
+}
+
+impl From<PictureForm> for Picture {
+    fn from(form: PictureForm) -> Self {
+        match form {
+            PictureForm::Source(source) => Self::at(&source),
+            PictureForm::Whole {
+                source,
+                width,
+                height,
+            } => Self {
+                source,
+                width,
+                height,
+            },
+        }
+    }
 }
 
 impl Rich {
@@ -141,6 +198,100 @@ impl Rich {
     /// Nothing but white space.
     pub fn is_blank(&self) -> bool {
         self.text.chars().all(char::is_whitespace)
+    }
+
+    /// An image with no alt text: decoration, shown only as the image.
+    pub fn is_decoration(&self, span: &Span) -> bool {
+        matches!(span.style, Style::Image(_))
+            && self.text.get(span.range.clone()) == Some(IMAGE.encode_utf8(&mut [0; 4]))
+    }
+
+    /// Without its decoration (`is_decoration`): what a sheet shows where images don't load, an
+    /// image a chip. A paragraph that had only decoration in it goes, and an empty line next to
+    /// it with it (paragraphs are an empty line apart, never two), as if it had never been there.
+    pub fn without_decoration(&self) -> Rich {
+        let decoration: Vec<Range<usize>> = (self.spans.iter())
+            .filter(|span| self.is_decoration(span))
+            .map(|span| span.range.clone())
+            .collect();
+        if decoration.is_empty() {
+            return self.clone();
+        }
+        let mut rich = self.clone();
+        let mut emptied: Vec<usize> = Vec::new();
+        for range in decoration.into_iter().rev() {
+            let line = rich.line_at(range.start);
+            if emptied.last() != Some(&line) {
+                emptied.push(line);
+            }
+            // With a space beside it: the one after it, or before it at the end of a line.
+            let bytes = rich.text.as_bytes();
+            let cut = if bytes.get(range.end) == Some(&b' ') {
+                range.start..range.end + 1
+            } else if range.start > 0 && bytes[range.start - 1] == b' ' {
+                range.start - 1..range.end
+            } else {
+                range
+            };
+            rich.replace(cut, "", &[]);
+        }
+        let blank = |rich: &Rich, index: usize| {
+            let line = rich.lines().nth(index);
+            line.is_some_and(|line| rich.text[line].trim().is_empty())
+        };
+        // From the last, so the lines still to look at keep their places.
+        for (index, &line) in emptied.iter().enumerate() {
+            if !blank(&rich, line) || rich.paragraphs.len() == 1 {
+                continue;
+            }
+            rich.remove_line(line);
+            // An empty line left at the start or the end, or next to another: it goes too (unless
+            // it's one still to look at, which will).
+            let count = rich.paragraphs.len();
+            let extra = if line == 0 {
+                Some(0)
+            } else if line == count {
+                Some(line - 1)
+            } else if blank(&rich, line - 1) {
+                Some(line)
+            } else {
+                None
+            };
+            if let Some(extra) = extra
+                && count > 1
+                && blank(&rich, extra)
+                && !emptied[index + 1..].contains(&extra)
+            {
+                rich.remove_line(extra);
+            }
+        }
+        rich
+    }
+
+    /// Takes paragraph `index` out, and its line break.
+    fn remove_line(&mut self, index: usize) {
+        let lines: Vec<Range<usize>> = self.lines().collect();
+        let cut = if index + 1 < lines.len() {
+            lines[index].start..lines[index + 1].start
+        } else {
+            lines[index - 1].end..lines[index].end
+        };
+        self.text.replace_range(cut.clone(), "");
+        self.paragraphs.remove(index);
+        self.spans = (self.spans.iter())
+            .filter(|span| span.range.end <= cut.start || span.range.start >= cut.end)
+            .map(|span| {
+                let shift = if span.range.start >= cut.end {
+                    cut.len()
+                } else {
+                    0
+                };
+                Span {
+                    range: span.range.start - shift..span.range.end - shift,
+                    style: span.style.clone(),
+                }
+            })
+            .collect();
     }
 
     /// Has text of its own, not only images' chips.
@@ -441,8 +592,11 @@ impl Rich {
 
     /// The plain text: the text part of a message sent, and what search, previews and quoting
     /// read. List items as `- ` and `1. `, quotes as `> `, a table's cells between ` | `, links
-    /// as `text <URL>`, images as `[alt]`.
+    /// as `text <URL>`, images as `[alt]` (decoration as nothing).
     pub fn to_text(&self) -> String {
+        if self.spans.iter().any(|span| self.is_decoration(span)) {
+            return self.without_decoration().to_text();
+        }
         let mut out = String::new();
         for (index, (line, paragraph)) in self.lines().zip(&self.paragraphs).enumerate() {
             if index > 0 {
@@ -652,18 +806,22 @@ impl Rich {
             let mut image = None;
             for span in &active[keep..] {
                 match &span.style {
-                    Style::Image(source) => image = Some((*span, source)),
+                    Style::Image(picture) => image = Some((*span, picture)),
                     style => out.push_str(&open_tag(style)),
                 }
                 open.push(span);
             }
-            if let Some((span, source)) = image {
+            if let Some((span, picture)) = image {
                 // Its whole text at once, as `alt`.
                 if span.range.start == start {
                     let alt = self.text[span.range.clone()].replace(IMAGE, "");
+                    let size = [("width", picture.width), ("height", picture.height)]
+                        .iter()
+                        .filter_map(|(name, value)| Some(format!(" {name}=\"{}\"", (*value)?)))
+                        .collect::<String>();
                     out.push_str(&format!(
-                        "<img src=\"{}\" alt=\"{}\">",
-                        escape(source, true),
+                        "<img src=\"{}\" alt=\"{}\"{size}>",
+                        escape(&picture.source, true),
                         escape(alt.trim(), true)
                     ));
                 }
@@ -851,10 +1009,11 @@ impl Html {
 /// Subject, To and Cc.
 const FORWARD_HEADER: usize = 6;
 
-/// Nothing to read on the line: white space, or the mark Gmail's read-tracking extensions leave
-/// in a message (Mailtrack's `ᐧ`, in white).
+/// Nothing to read on the line: white space, decoration (an image with no alt text after it), or
+/// the mark Gmail's read-tracking extensions leave in a message (Mailtrack's `ᐧ`, in white).
 fn is_blank_line(line: &str) -> bool {
-    line.chars().all(|c| c.is_whitespace() || c == 'ᐧ')
+    line.chars()
+        .all(|c| c.is_whitespace() || c == 'ᐧ' || c == IMAGE)
 }
 
 /// A file's name in angle brackets, as HEY writes an attachment it leaves out: `<photo.jpg>`
@@ -952,7 +1111,7 @@ pub fn link_at(spans: &[Span], offset: usize) -> Option<&str> {
     });
     link.or_else(|| {
         spans.iter().filter(at).find_map(|span| match &span.style {
-            Style::Image(source) if !source.is_empty() => Some(source.as_str()),
+            Style::Image(picture) if !picture.source.is_empty() => Some(picture.source.as_str()),
             _ => None,
         })
     })
@@ -1053,8 +1212,8 @@ impl Builder {
         self.rich.text.push('\t');
     }
 
-    /// An image's chip: `IMAGE`, then its alt text.
-    pub fn image(&mut self, alt: &str, source: &str) {
+    /// An image: `IMAGE`, then its alt text (none: decoration).
+    pub fn image(&mut self, alt: &str, picture: Picture) {
         self.flush(false);
         if self.space && !self.line_is_empty() {
             self.rich.text.push(' ');
@@ -1072,7 +1231,7 @@ impl Builder {
         self.space = true;
         self.rich.spans.push(Span {
             range: start..end,
-            style: Style::Image(source.to_string()),
+            style: Style::Image(picture),
         });
     }
 
@@ -1399,7 +1558,7 @@ mod tests {
                 (link..link + 8, Style::Link("https://x.sk".into())),
                 (
                     image..image + IMAGE.len_utf8() + 4,
-                    Style::Image("https://x.sk/logo.png".into()),
+                    Style::Image(Picture::at("https://x.sk/logo.png")),
                 ),
             ],
         );
@@ -1504,7 +1663,7 @@ mod tests {
             ],
             &[
                 (image..text.len(), Style::Link("https://x.sk".into())),
-                (image..text.len(), Style::Image("cid:logo".into())),
+                (image..text.len(), Style::Image(Picture::at("cid:logo"))),
             ],
         );
         assert_eq!(
@@ -1533,7 +1692,7 @@ mod tests {
             ],
             &[(
                 image..image + IMAGE.len_utf8() + 4,
-                Style::Image(String::new()),
+                Style::Image(Picture::default()),
             )],
         );
         assert_eq!(rich.preview(300), "Thanks, see you. Name Value");

@@ -113,13 +113,14 @@ fn prefixed(prefix: &str, subject: &str) -> String {
 /// The body of a reply: room to write, then the message quoted.
 /// A reply's text when it's started: room to write in, then who wrote the message and when, and
 /// what it shows (`rich::shown`), a quote deeper (`> ` in its text, `<blockquote>` in its HTML).
+/// Not its decoration (images with no alt text), which shows only as the images themselves.
 pub fn reply_body(email: &Email) -> Rich {
     let mut body = Rich::plain(&format!(
         "\n\nOn {}, {} wrote:",
         full_date(email.received_at),
         email.from.header()
     ));
-    let mut quoted = rich::shown(email);
+    let mut quoted = rich::shown(email).without_decoration();
     for paragraph in &mut quoted.paragraphs {
         paragraph.quote += 1;
     }
@@ -128,7 +129,7 @@ pub fn reply_body(email: &Email) -> Rich {
 }
 
 /// A forward's text when it's started: room to write in, the message's header, and what it
-/// shows, as it shows it (not quoted).
+/// shows, as it shows it (not quoted), but its decoration.
 pub fn forward_body(email: &Email) -> Rich {
     let mut body = Rich::plain(&format!(
         "\n\n---------- Forwarded message ----------\nFrom: {}\nDate: {}\nSubject: {}\nTo: {}\n",
@@ -137,7 +138,7 @@ pub fn forward_body(email: &Email) -> Rich {
         email.subject,
         email.to,
     ));
-    body.append(&rich::shown(email).with_signature(""));
+    body.append(&rich::shown(email).without_decoration().with_signature(""));
     body
 }
 
