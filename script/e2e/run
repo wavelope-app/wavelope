@@ -766,6 +766,9 @@ check "mine stays in Sent" equals "$(mailbox_of "$reply")" sent
 # My reply made the thread the newest in Sort through, the first: the build is under it.
 check "the page goes on to the thread under it in the list, the build" \
   wait_for 3 log_since "opened email $build"
+# However long the checks take, the build is read before ⌘Z: the next step counts on it.
+check "on the page 3 seconds, the build is read" \
+  wait_for 5 log_since "email $build seen after 3 s"
 log_mark
 key $KEY_Z cmd
 check "⌘Z brings it back" wait_for 3 log_since "undid Archived of email $reply"
@@ -779,7 +782,7 @@ log_mark
 key $KEY_ESCAPE
 check "Escape: the list" wait_for 3 log_since "showed list"
 
-step "From the newest, l goes on down the list and h back; m marks it read"
+step "From the newest, l goes on down the list and h back; m marks it unread and read"
 key $KEY_G
 sleep 0.3
 check "g: Jana's thread, the newest since my reply" same_thread "$(selected)" "$dinner"
@@ -791,14 +794,17 @@ check "j and Return open the build, under it" wait_for 3 log_since "opened email
 log_mark
 key $KEY_L
 check "l goes on to the next thread down the list" wait_for 3 log_since "opened email $q4"
-check "the build, left within 3 seconds, is still unread" equals "$(seen_of "$build")" 0
 log_mark
 key $KEY_H
 check "h goes back up" wait_for 3 log_since "opened email $build"
 check "the Q4 numbers, left within 3 seconds, are still unread" equals "$(seen_of "$q4")" 0
 log_mark
 key $KEY_M
-check "m marks it read" wait_for 3 log_since "marked email $build read"
+check "m marks it unread (read when archiving Jana's thread went on to it)" \
+  wait_for 3 log_since "marked email $build unread"
+log_mark
+key $KEY_M
+check "m again marks it read" wait_for 3 log_since "marked email $build read"
 key $KEY_ESCAPE
 check "Escape goes back to the inbox" wait_for 3 log_since "showed list"
 sleep 0.5
