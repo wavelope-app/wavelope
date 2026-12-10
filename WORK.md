@@ -18,13 +18,17 @@ Newest first within each section. See TASK.md for the brief.
       (`opened email 3`, then the reply's `r`). If the VM is slow there (the flight back landing),
       a wait for it to land before `g` would steady it.
       Phase 4.5's runs lost another Return ("Return opens it", the contract, after the ⇧ step)
-      in both. Both of the review's runs lost it too (4.6's got it through): the keystroke log
+      in both, and 4.8's second run (after G and k three times). Both of the review's runs lost it too (4.6's got it through): the keystroke log
       shows it never got to the app, no `key enter` between the third `k` and `q`, the logs
       before it the same line for line as the run that passed. Nothing in the app holds it back
       (gpui logs every keystroke that reaches dispatch; `number_row` passes Return on; no
       binding is two keys long): the key is lost before gpui. It cuts the 25 checks after it
       (the contract's thread, its quote, ⌃Q, k/g/j there, the invoice): a wait before it, or
       pressing it again once the 3 s are up, would keep them running.
+- [ ] e2e, "Escape: back to the news" (after the search, "faktura" typed again): the Escape never
+      got to the app in 4.7's 09:39 run and 4.8's first (it did in 4.8's second), so the next
+      step's `1` went into the search field and its Delete checks failed after it. The same place
+      twice, as with the Return and the `e` here.
 - [ ] e2e, "e blocks its sender" (after g and j four times in Sort through): its `e` never got
       to the app in the 4.6 run and both of the review's, the script's next `e` the only one in
       the log. Three times at the same step, as with the Return above: not chance. (The second
@@ -154,6 +158,53 @@ Newest first within each section. See TASK.md for the brief.
       Slovak reply marks its words as misspelled).
 
 ## Done
+
+### 2026-12-10: Phase 4.8, a message's labels stamped in the top right; its drawer pulled out (branch `phase-4.8`)
+
+On the branch `phase-4.8`, from `main`. A mockup first, `references/labels.html`: five styles
+(tinted, drawer fronts, ink, dots, stamps), in the page's corner or by the sheet, a thread's
+current message's labels or all of its messages', the band with its title or without. Picked:
+Stamps, by the sheet, the whole thread's, the band as it was. Then a commit for each point:
+
+- The labels (`labels.rs`): Spam, Get back to, Archived (where a message is), New sender, Blocked
+  (who sent it: not approved, as a list has it, not in Blocked; or blocked), a thread's all of its
+  messages', each once, in that order. Sort through, Sent, News and the Trash say nothing. They're
+  stamped on the right of the sheets (where my name is beside mine), the first one's middle level
+  with the subject's first line, over the column and out of its scrolling, so they stay as it
+  scrolls; my name and picture go under them. In a window without names in the margins (a
+  message's own), each is its icon alone, its name in a tooltip. The badges under the name are
+  gone (News, Spam, Trash): `margin::Who` has none. News has no label now; the tab says it.
+- A stamp (`labels/stamp.rs`): the mockup's, 32 high outside its 2 px line (the mockup's CSS was
+  `content-box`: 28 inside), the name in capitals at 12 (in the interface's scale), 0.1 em apart,
+  turned −3° and 2° down the column, roughed up by the mockup's filter (`feTurbulence`,
+  `feDisplacementMap`). gpui can't turn text or filter it, so a stamp is SVG through `svg().data`,
+  which resvg draws in one color: the ink (frame, icon, letters), and under it the frame filled in
+  the page's color at 75 %, all at 92 %. resvg's fonts are the system's (and two of gpui's), not
+  Atkinson, so the letters are the font's own outlines, read with `ttf-parser` (already in the
+  lock file) and written as a path, their line centered as a browser has it (the font's ascent and
+  descent). No kerning (the capitals are spaced out anyway). Each stamp's SVG is made once
+  (`STAMPS`). Its colors are the theme's (`LabelColors`): New sender the band's purple, Get back to
+  red, Spam a darker brown than its list's line, Archived and Blocked the headings' gray (Blocked's
+  list's purple is New sender's). The tests draw the stamps with resvg (a dev-dependency, the
+  version gpui builds) to see that nothing turned is cut off and that the edge is rough. Two new
+  Lucide icons, alarm-clock and archive.
+- The drawer a message is in is pulled out over its page, wherever it was opened from: a
+  thread's, the drawer its newest message in one is in (`labels::drawer`, as the labels are the
+  whole thread's), so a thread opened from a search pulls out Sort through for its newest in the
+  inbox. News, Sent and a search's results pull none out. `drawer MAILBOX pulled out` and `no
+  drawer pulled out` are logged as that changes; `labels of email N: …` and `label NAME at X,Y`
+  for the labels.
+- Asked for along the way: the drawers' keycaps without the arrow, the key alone in a square one
+  (22, in the interface's scale), so an icon drawer is about 73 wide and the archive about 235
+  (89 and 283 before); Sort through and Get back to share the rest. `arrow-down.svg` is gone.
+- The e2e: in the first run (10:48) the newsletter's link check failed: its place is known once
+  the text is drawn, and nothing drew the page again until the next key (before, something
+  always had). The body asks for the frame after now while it has a link it can't place yet.
+  Both runs (10:48: 454 passed, 22 failed; 10:58: 437 passed, 38 failed) lost input in the VM and
+  failed only in what followed it: "chlieb" typed as "chl", an `h` in the archive's dates, the
+  Escape after the search (also lost in 4.7's 09:39 run, so the `1` of the next step went into the
+  search field), and the Return before the contract's thread (as below). Every check of this
+  phase's passed in one run or the other.
 
 ### 2026-12-10: Phase 4.7, the drawers in the keys' order; the digits for the tabs (branch `phase-4.7`)
 
