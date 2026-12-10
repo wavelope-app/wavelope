@@ -458,16 +458,25 @@ impl TextField {
     }
 
     /// Where the first link is on screen (in the window, a little into its text), as it was
-    /// drawn last: for the e2e test to click.
+    /// drawn last: for the e2e test to click. None before it's drawn (`has_link` says if it will
+    /// be anything else).
     pub fn first_link_position(&self) -> Option<Point<Pixels>> {
         let layout = self.layout.as_ref()?;
-        let link = self
-            .spans
-            .iter()
-            .find(|span| matches!(span.style, rich::Style::Link(_)))?;
+        let link = self.first_link()?;
         let at = layout.position_for_offset(link.range.start);
         let height = layout.row_height_at(link.range.start);
         Some(layout.text_origin + at + point(px(4.), height / 2.))
+    }
+
+    /// Whether it has a link.
+    pub fn has_link(&self) -> bool {
+        self.first_link().is_some()
+    }
+
+    fn first_link(&self) -> Option<&rich::Span> {
+        self.spans
+            .iter()
+            .find(|span| matches!(span.style, rich::Style::Link(_)))
     }
 
     /// The link or image at `offset`: what a click there opens.

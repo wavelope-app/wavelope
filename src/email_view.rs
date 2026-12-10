@@ -1748,14 +1748,18 @@ fn render_body(message: &Message) -> AnyElement {
         .text_size(px(BODY_SIZE))
         .line_height(px(BODY_LINE_HEIGHT))
         .child(message.texts.body.clone())
-        // Where its first word is, for the e2e test to double-click, and its first link.
+        // Where its first word is, for the e2e test to double-click, and its first link: known
+        // once the text is drawn, so the frame after it's first drawn (which it asks for).
         .child(
             canvas(
-                move |bounds, _, cx| {
+                move |bounds, window, cx| {
                     let first_word = bounds.origin + point(px(6.), px(BODY_LINE_HEIGHT / 2.));
                     log_position(format!("text of email {id}"), first_word);
-                    if let Some(link) = body.read(cx).first_link_position() {
-                        log_position(format!("link of email {id}"), link);
+                    let body = body.read(cx);
+                    match body.first_link_position() {
+                        Some(link) => log_position(format!("link of email {id}"), link),
+                        None if body.has_link() => window.request_animation_frame(),
+                        None => {}
                     }
                 },
                 |_, _, _, _| {},
