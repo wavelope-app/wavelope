@@ -28,6 +28,19 @@ Newest first within each section. See TASK.md for the brief.
       five on 2026-12-10), so the script presses that one again when its keystroke log shows it
       never got to the app (`key_sure`, saying so in the output); a key that got there and did
       nothing isn't pressed again. Other keys it loses still cascade.
+- [ ] The ⋮ menu opened by a click after the toolbar's drag step ("Dragging the toolbar moves the
+      window…" in the e2e) doesn't close with Escape, and the keyboard is wrong from then on: in
+      5 of 15 runs on 2026-12-10 (13:56, then 14:52, 15:26, 15:39 and 15:52 in a row, the last on a
+      VM just started; on `main`'s Phase 4.9 and on `phase-4.10`). After `opened the more menu`
+      the keystroke log has only modifier changes (`key shift`, `key platform`), yet a key-down can
+      still act (the Trash step's ⇧G selected the last row), unlogged, so the keys go somewhere
+      `observe_keystrokes` doesn't see, or is told not to log (it skips a key with no action in a
+      `TextField`). Clicks work. Every step after it cascades (Delete, the Trash, Settings). Before
+      14:52 it passed in 10 of 11 runs, with the same code. Look at where the keyboard is after
+      that click (the menu's `more_menu_focus`, and the toolbar's `TitleBar`: a press let go off it,
+      `start_window_move` from the first drag), and try it by hand: drag the toolbar, press on it
+      and let go on the page, click ⋮, press Escape. Phase 4.10's Trash steps come after it: one
+      run had the drag step taken out of a copy of the script, not committed.
 - [ ] ⌘Z with a question open (`confirm.rs`): the keys don't undo under it (`key cmd-z:
       nothing`), but the Edit menu's Undo does, behind the question: in Phase 4.9's 14:37 run
       the VM lost the Return answering `x`'s question, and the script's ⌘Z then undid the move
@@ -176,6 +189,41 @@ Newest first within each section. See TASK.md for the brief.
       Slovak reply marks its words as misspelled).
 
 ## Done
+
+### 2026-12-10: Phase 4.10, the Trash's buttons: "Permanently delete all" and "this thread" (branch `phase-4.10`)
+
+On the branch `phase-4.10`, from `main` once Phase 4.9 was merged into it. A commit for each
+point:
+
+- The Trash's Empty, on the right of its name, filled red, is "Permanently delete all" now, the
+  last row of its list (`Row::DeleteAll`), in the middle under its mail (under "Loading more…"
+  too: it's for all of it, loaded or not), 28 under the last row. `ui::danger_button` (Empty was
+  its only use) is outlined: a 1.5 px red line (gpui's widths go from 1 to 2, so it's set on the
+  style), its label red, nothing filled in, a faint red behind it under the mouse; 36 high. The
+  question says the same: "Permanently delete all?", yes "Delete all" (it said "Empty the
+  Trash?", "Empty"); the log lines didn't change.
+- "Permanently delete this thread", the same button under a thread open in the Trash (its
+  `thread_mailbox`), in the middle, 36 under its last sheet, in either window, not while a reply's
+  written there. It dispatches `DeleteThread` (`keys.rs`, no key), which the window asks about
+  (`confirm::delete_thread`: how many of its messages go, which stay because they're waiting to be
+  sent, as the Trash's question says), then `Mail::delete_thread`. `Store::destroy_trash` takes a
+  `Purge` for that (`All`, `Before`, `Thread`; a thread not in the Trash isn't touched); it queues
+  `destroy=` and drops ⌘Z entries as emptying does. The main window's page goes on as sorting it
+  would (`Root::move_on`, split out of `go_on`, which also notes `MovedOn` for ⌘Z: nothing to
+  undo here), unless something waiting to be sent kept the thread; a message's own window closes
+  as it reloads. Its logged position names the message (`delete thread button of email N`).
+- Tests: 210 unit tests. E2E in the VM: the first three runs (15:26, 15:39, and 15:52 on a VM
+  just started; 391, 385 and 371 of 529) lost the keyboard after the toolbar's drag step (see
+  Pending: the ⋮ menu after it), which cascaded over both Trash steps; the first found the
+  buttons' logged middle 18 points right of it (the marker in a button started after its padding:
+  `top_0`, `left_0` now). So two runs had the drag step taken out of a copy of the script, not
+  committed. At 16:05 (485 of 525) "Permanently delete all" passed whole; the thread's Return came
+  after the check's 3 s, and the click then went where the Delete step's button had been logged
+  (a position's logged once per name), so the thread's button names its message now (`delete
+  thread button of email N`). At 16:13 (472 of 525) both Trash steps passed whole
+  (16bc-delete-thread.png, 16bd-delete-thread-question.png, 16c-trash.png); the other failures
+  are in steps this phase doesn't touch, each from a key the VM lost (a Tab, an `l`, a `j` read
+  before its selection was logged), and the steps after it.
 
 ### 2026-12-10: Phase 4.9, threads, each in one place (branch `phase-4.9`)
 
