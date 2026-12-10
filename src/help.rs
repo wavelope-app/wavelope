@@ -61,7 +61,7 @@ const SECTIONS: &[Section] = &[
             (&["h", "l"], "Previous, next section (a mailbox's dates)"),
             (&["g", "G"], "First, last message"),
             (&["⌃D", "⌃U"], "Half a page down, up, gliding"),
-            (&["Return"], "Open the selected message"),
+            (&["Return", "Space"], "Open the selected message"),
             (
                 &["1–5", "⌘1–5"],
                 "Inbox, Sent, News, the Archive drawer, the Spam drawer",

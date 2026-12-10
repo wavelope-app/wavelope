@@ -1,5 +1,5 @@
 //! A mailbox's messages, or search results. j/k (or ↓/↑) move a selection, and so does the
-//! mouse moving over a message; Return opens it;
+//! mouse moving over a message; Return or Space opens it;
 //! h/l jump to the previous or next section (the inbox's, or the archive's dates), g/G to the
 //! first and the last message. ⌃D/⌃U glide half a page down or up (`half_page`), the selection
 //! staying where it is. Each message is on a sheet of paper, as it is open, with square
@@ -72,6 +72,7 @@ pub fn bind_keys(cx: &mut App) {
         KeyBinding::new("g", SelectFirst, context),
         KeyBinding::new("shift-g", SelectLast, context),
         KeyBinding::new("enter", OpenSelected, context),
+        KeyBinding::new("space", OpenSelected, context),
         // Half a page, gliding there, the selection going as far, as in Neovim.
         KeyBinding::new("ctrl-d", HalfPageDown, context),
         KeyBinding::new("ctrl-u", HalfPageUp, context),

@@ -281,10 +281,10 @@ outside the repo, each message in the mailbox the file gives it.
 | `o` / `⌘O` | Open in a new window (also ⌘-click) |
 | `r` / `⌘R`, `⇧R` / `⇧⌘R`, `f` | Reply, reply all, forward |
 | `⌘Z` | Undo the last of the above |
-| `j` / `k`, `↓` / `↑`, Return | Move through a list, open; while reading: the thread's next, previous message |
+| `j` / `k`, `↓` / `↑`, Return or Space | Move through a list, open; while reading: the thread's next, previous message |
 | `h` / `l` | The previous, next section of a list (a mailbox's dates); while reading: the previous, next thread in the list |
 | `g` / `G` | The first, last message of a list or a thread |
-| Space / `⇧Space` | Scroll a message |
+| Space / `⇧Space` | Scroll a message (in a list, Space opens the selected one) |
 | `⌃D` / `⌃U` | Half a page down, up, gliding there (as Neovim with smooth scrolling); again on the way, it adds up. The selection (in a thread, the current message) stays where it is, and the mouse picks nothing as the page goes by under it, until it's moved |
 | Escape, `⌘[` | Back to the list; close the search |
 | `1`…`8` / `⌘1`…`⌘8` | Inbox, Sent, News, the Archive drawer, the Spam drawer, Drafts, the Trash and Blocked drawers (the number row by position, so on Slovak too) |
@@ -391,7 +391,8 @@ signature following the `.sk` address, the keyboard back to U.S. after) and sees
 once in its place in the thread, then the page glide to it (where j puts it), puts a message in Get
 back to with `d` (flying to its drawer), opens that drawer with a click, puts it back with `s` and
 undoes that, opens Sort through again with a click, blocks the new sender skipped (the envelope
-flying to Blocked's drawer, Blocked shown with `8`), undoes it and blocks them again, shows tabs
+flying to Blocked's drawer, Blocked shown with `8`, Space opening its newest), undoes it and
+blocks them again, shows tabs
 with the number row on the Slovak keyboard, opens the reply in Sent and moves through its thread
 with k, the mouse moving over a message and a click, writes a new message on a page of its own (a
 misspelled last word in the subject underlined on leaving it with Tab) and closes it as a draft,

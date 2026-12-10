@@ -828,8 +828,8 @@ check "with their message and the sample's" wait_for 3 log_since "loaded 2 email
 sleep 0.5
 shot 08d-blocked
 kevin=$(id_of "Quick question about your signups")
-key $KEY_RETURN
-check "Return opens the newest, the sample's" wait_for 3 log_since "opened email $kevin"
+key $KEY_SPACE
+check "Space opens the newest, the sample's, as Return does" wait_for 3 log_since "opened email $kevin"
 sleep 0.5
 shot 08e-blocked-message
 key $KEY_ESCAPE
