@@ -347,21 +347,31 @@ impl Store {
     }
 
     /// The next page of a mailbox: up to `limit` messages after `after` (one already listed),
-    /// newest first. A page starts where the last one ended, whatever came in meanwhile.
+    /// newest first. A page starts where the last one ended, whatever came in meanwhile. News
+    /// has what's in Get back to from it too (`EmailState::also_in`).
     pub fn emails_after(
         &self,
         mailbox: Mailbox,
         after: Option<&EmailSummary>,
         limit: usize,
     ) -> Result<Vec<EmailSummary>> {
-        static SQL: LazyLock<String> = LazyLock::new(|| {
+        fn page(which: &str) -> String {
             format!(
-                "{} WHERE e.mailbox = ?1 AND (?2 IS NULL OR (e.received_at, e.id) < (?2, ?3))
+                "{} WHERE {which} AND (?2 IS NULL OR (e.received_at, e.id) < (?2, ?3))
                  ORDER BY e.received_at DESC, e.id DESC LIMIT ?4",
                 summary_select()
             )
-        });
-        let mut statement = self.connection.prepare_cached(&SQL)?;
+        }
+        // Only News lists more than its own: the other lists keep walking the index in order.
+        static SQL: LazyLock<String> = LazyLock::new(|| page("e.mailbox = ?1"));
+        static WITH_ALSO: LazyLock<String> =
+            LazyLock::new(|| page("(e.mailbox = ?1 OR (e.mailbox = 'later' AND e.also_in = ?1))"));
+        let sql = if mailbox == Mailbox::News {
+            &WITH_ALSO
+        } else {
+            &SQL
+        };
+        let mut statement = self.connection.prepare_cached(sql)?;
         let rows = statement.query_map(
             params![
                 mailbox,
@@ -550,8 +560,8 @@ impl Store {
     }
 
     /// Puts a sender in the news, or takes them out: their mail in the inbox moves to News, or
-    /// back. Returns the messages moved, each as it was before (for an undo). Their later mail
-    /// follows (`insert_incoming`).
+    /// back (what's in Get back to from News leaves News). Returns the messages moved, each as it
+    /// was before (for an undo). Their later mail follows (`insert_incoming`).
     pub fn set_sender_news(&self, address: &str, news: bool) -> Result<Vec<(EmailId, EmailState)>> {
         self.in_transaction(|store| {
             store.connection.execute(
@@ -568,7 +578,8 @@ impl Store {
     }
 
     /// Blocks a sender, or unblocks them. Blocked, they're no longer approved nor in the news,
-    /// and their mail in the inbox and News moves to Blocked; unblocked, it's back in the inbox,
+    /// and their mail in the inbox and News moves to Blocked (what's in Get back to from News
+    /// leaves News, staying in Get back to); unblocked, it's back in the inbox,
     /// a new sender's. Returns the messages moved, each as it was before (for an undo). Their
     /// later mail follows (`insert_incoming`).
     pub fn set_sender_blocked(
@@ -586,8 +597,9 @@ impl Store {
         })
     }
 
-    /// Moves a sender's mail in any of the mailboxes `from` to `to`. Returns the messages
-    /// moved, each as it was before.
+    /// Moves a sender's mail in any of the mailboxes `from` to `to`; what's in one of them too
+    /// (from Get back to: `also_in`) is only in Get back to after. Returns the messages moved,
+    /// each as it was before.
     fn move_senders_mail(
         &self,
         address: &str,
@@ -600,7 +612,7 @@ impl Store {
                 .connection
                 .prepare_cached(
                     "SELECT id FROM emails WHERE from_address = ?1 COLLATE NOCASE
-                     AND mailbox = ?2 ORDER BY id",
+                     AND (mailbox = ?2 OR also_in = ?2) ORDER BY id",
                 )?
                 .query_map(params![address, from], |row| row.get(0))?
                 .collect::<rusqlite::Result<_>>()?;
@@ -608,13 +620,17 @@ impl Store {
                 let Some(before) = self.email_state(id)? else {
                     continue;
                 };
-                self.set_email_state(
-                    id,
-                    EmailState {
-                        mailbox: to,
-                        ..before
-                    },
-                )?;
+                let mailbox = if before.mailbox == *from {
+                    to
+                } else {
+                    before.mailbox
+                };
+                let after = EmailState {
+                    mailbox,
+                    also_in: None,
+                    ..before
+                };
+                self.set_email_state(id, after)?;
                 moved.push((id, before));
             }
         }

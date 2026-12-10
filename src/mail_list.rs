@@ -13,9 +13,10 @@
 //! drawer's name, centered and underlined in its color (`underline.rs`, drawn in as the drawer
 //! opens). Sort through: everything in the inbox, read or not, newest first; a sender not approved
 //! yet is no different but for their name in purple, a question mark in a circle before it. Get
-//! back to: what `s` put there, newest first. Archive: as the other mailboxes, by date. Empty, a
-//! drawer says so, and nothing more. The drawers are over every list whose mail can go into them
-//! (all but the Drafts', search results too): it leaves room at its bottom for them.
+//! back to: what `s` put there, newest first (news put there stays in News too, a badge there
+//! saying so). Archive: as the other mailboxes, by date. Empty, a drawer says so, and nothing
+//! more. The drawers are over every list whose mail can go into them (all but the Drafts', search
+//! results too): it leaves room at its bottom for them.
 //!
 //! The other mailboxes load a page at a time as they scroll, under headings by date: Today,
 //! Yesterday, Last week, October 2025.
@@ -749,6 +750,9 @@ impl MailList {
         // In Blocked, everyone's blocked: none of them is new.
         let new_sender = !email.sender_approved && !outgoing && email.mailbox != Mailbox::Blocked;
         let searching = matches!(self.mode, ListMode::Search(_));
+        // Listed in a mailbox it's in too (News, what's in Get back to from there), it says where
+        // else it is, in that drawer's colors.
+        let kept = matches!(self.mode, ListMode::Mailbox(list) if list != email.mailbox);
         // Read or not, every sheet's text is in full color: easier to read. What's unread has its
         // corner folded down and its subject semibold; what's read, its subject regular.
         let (subject_color, preview_color) = (theme.text, theme.secondary_text);
@@ -804,6 +808,10 @@ impl MailList {
                     theme.secondary_text,
                     theme.hover,
                 ))
+            })
+            .when(kept, |this| {
+                let colors = theme.drawer(email.mailbox);
+                this.child(ui::badge(email.mailbox.name(), colors.text, colors.open))
             });
         // Who it's from (a new sender's name purple, with a question mark before it), a faint
         // chevron and the start of its text. Every sheet has room for the line, so they're all
@@ -1467,6 +1475,7 @@ mod tests {
         let email = |mailbox, from: address::Address, to: &str| EmailSummary {
             id: EmailId(1),
             mailbox,
+            also_in: None,
             seen: true,
             from,
             to: to.into(),

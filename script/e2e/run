@@ -1011,6 +1011,29 @@ check "the drawers are over the newsletter: a click on Get back to's opens it" \
   wait_for 3 log_since "showed tab later"
 check "its list" wait_for 3 log_since "showed list"
 
+step "News put in Get back to stays in News, saying so; ⌘Z takes it out of Get back to"
+log_mark
+key $KEY_3 cmd
+check "⌘3 shows the news" wait_for 3 log_since "showed tab news"
+check "4 of them" wait_for 3 log_since "loaded 4 emails in news"
+kept=$(selected)
+log_mark
+key $KEY_S
+check "s puts it in Get back to" wait_for 3 log_since "moved email $kept to later, still in news"
+check "its envelope flies to Get back to's drawer" wait_for 3 log_since "flew email $kept to later"
+check "it's in Get back to, and in News too" \
+  equals "$(sql "select mailbox || ',' || also_in from emails where id = $kept")" "later,news"
+check "News still lists it" wait_for 3 log_since "loaded 4 emails in news"
+check "still selected" selected_is "$kept"
+sleep 1
+shot 10c-news-in-get-back-to
+log_mark
+key $KEY_Z cmd
+check "⌘Z takes it out of Get back to" \
+  wait_for 3 log_since "undid Moved to Get back to of email $kept"
+check "it's only in News again" \
+  equals "$(sql "select mailbox || ',' || coalesce(also_in, '-') from emails where id = $kept")" "news,-"
+
 step "News: open a message in its own window, and archive it there"
 log_mark
 key $KEY_3 cmd

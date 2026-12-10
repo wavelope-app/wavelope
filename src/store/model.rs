@@ -48,6 +48,8 @@ impl FromSql for EmailId {
 pub struct EmailSummary {
     pub id: EmailId,
     pub mailbox: Mailbox,
+    /// In Get back to, the mailbox it's in too (`EmailState::also_in`).
+    pub also_in: Option<Mailbox>,
     pub seen: bool,
     pub from: Address,
     pub to: String,
@@ -79,6 +81,8 @@ pub(super) fn is_outgoing(mailbox: Mailbox, trashed_from: Option<Mailbox>) -> bo
 pub struct Email {
     pub id: EmailId,
     pub mailbox: Mailbox,
+    /// In Get back to, the mailbox it's in too (`EmailState::also_in`).
+    pub also_in: Option<Mailbox>,
     pub seen: bool,
     pub from: Address,
     pub reply_to: String,
@@ -145,6 +149,9 @@ pub enum RemoteContent {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct EmailState {
     pub mailbox: Mailbox,
+    /// In Get back to, the mailbox it's in too: News, for news put there (it stays in News).
+    /// `None` anywhere else (`Store::set_email_state` refuses it).
+    pub also_in: Option<Mailbox>,
     pub seen: bool,
 }
 

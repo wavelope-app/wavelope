@@ -505,8 +505,9 @@ impl Root {
     }
 
     /// After an undo: the envelope comes back out of `from`'s tab to the message, once it
-    /// shows again (where, `render` finds out in the next frames).
-    fn fly_back(&mut self, id: EmailId, from: Mailbox, cx: &mut Context<Self>) {
+    /// shows again (where, `render` finds out in the next frames). Hidden until it lands, but
+    /// for a message that never left (`Done::stayed`).
+    fn fly_back(&mut self, id: EmailId, from: Mailbox, stayed: bool, cx: &mut Context<Self>) {
         if cx.reduce_motion() {
             return;
         }
@@ -516,7 +517,7 @@ impl Root {
             from,
             requested: Instant::now(),
         });
-        self.landing.set(Some(id));
+        self.landing.set((!stayed).then_some(id));
         debug_log(format_args!("flew email {id} back from {}", from.code()));
         cx.notify();
     }
@@ -612,7 +613,7 @@ impl Root {
             self.list.update(cx, |list, cx| list.reload(cx));
             self.open_email(id, window, cx);
             if let Some(from) = came_back {
-                self.fly_back(id, from, cx);
+                self.fly_back(id, from, false, cx);
             }
             return;
         }
@@ -621,11 +622,17 @@ impl Root {
             list.reload(cx);
             list.select(id, cx);
         });
-        // Only when the list shows (another message may be open meanwhile).
+        // Only when the list shows (another message may be open meanwhile), or, for one that
+        // stayed where it was too, its page.
+        let shown = match &self.page {
+            Page::List => true,
+            Page::Email(view) => done.stayed && view.read(cx).shows(id),
+            Page::Settings(_) | Page::Compose { .. } => false,
+        };
         if let Some(from) = came_back
-            && matches!(self.page, Page::List)
+            && shown
         {
-            self.fly_back(id, from, cx);
+            self.fly_back(id, from, done.stayed, cx);
         }
     }
 

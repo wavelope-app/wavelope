@@ -232,6 +232,10 @@ pub(super) const MIGRATIONS: &[&str] = &[
                  new.body);
      END;
      CREATE INDEX pending_changes_by_email ON pending_changes (email_id, id);",
+    // 9: A message in Get back to can be in News too: news put there stays in News (JMAP has a
+    // message in a set of mailboxes). `also_in` is that other mailbox, only while `mailbox` is
+    // Get back to.
+    "ALTER TABLE emails ADD COLUMN also_in TEXT REFERENCES mailboxes (role);",
 ];
 
 /// Takes the database to version `to` with `sql`, in one transaction, which it commits only if

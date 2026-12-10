@@ -12,6 +12,8 @@ use super::{EmailId, EmailState, Mailbox, Store, timestamp};
 pub(super) enum Change {
     /// Moved to this mailbox.
     Mailbox(Mailbox),
+    /// In this mailbox too, or (`None`) only in its own: news put in Get back to stays in News.
+    AlsoIn(Option<Mailbox>),
     /// Marked read, or unread.
     Seen(bool),
     /// A draft sent.
@@ -22,11 +24,12 @@ pub(super) enum Change {
 }
 
 impl Change {
-    /// As the table has it: `mailbox=archive`, `seen=1`, `send`, `destroy=M123`. The sync reads
-    /// it back (`FromStr`).
+    /// As the table has it: `mailbox=archive`, `also=news` (`also=none`), `seen=1`, `send`,
+    /// `destroy=M123`. The sync reads it back (`FromStr`).
     pub(super) fn code(&self) -> String {
         match self {
             Change::Mailbox(mailbox) => format!("mailbox={}", mailbox.code()),
+            Change::AlsoIn(also_in) => format!("also={}", also_in.map_or("none", Mailbox::code)),
             Change::Seen(seen) => format!("seen={}", u8::from(*seen)),
             Change::Send => "send".into(),
             Change::Destroy(jmap_id) => format!("destroy={jmap_id}"),
@@ -44,6 +47,10 @@ impl std::str::FromStr for Change {
             Some(("mailbox", mailbox)) => Change::Mailbox(
                 Mailbox::from_code(mailbox).with_context(|| format!("unknown change {code}"))?,
             ),
+            Some(("also", "none")) => Change::AlsoIn(None),
+            Some(("also", mailbox)) => Change::AlsoIn(Some(
+                Mailbox::from_code(mailbox).with_context(|| format!("unknown change {code}"))?,
+            )),
             Some(("seen", "1")) => Change::Seen(true),
             Some(("seen", "0")) => Change::Seen(false),
             Some(("destroy", jmap_id)) if !jmap_id.is_empty() => Change::Destroy(jmap_id.into()),
@@ -59,11 +66,12 @@ impl Store {
         Ok(self
             .connection
             .query_row(
-                "SELECT mailbox, seen FROM emails WHERE id = ?1",
+                "SELECT mailbox, also_in, seen FROM emails WHERE id = ?1",
                 [id],
                 |row| {
                     Ok(EmailState {
                         mailbox: row.get("mailbox")?,
+                        also_in: row.get("also_in")?,
                         seen: row.get("seen")?,
                     })
                 },
@@ -71,11 +79,18 @@ impl Store {
             .optional()?)
     }
 
-    /// Moves a message and marks it read or not, noting what changed for the server. A message
-    /// moved to the trash remembers where it was (`trashed_from`) and when (`trashed_at`: out of
-    /// it, it has no such time).
+    /// Moves a message (in Get back to, maybe in News too: `also_in`) and marks it read or not,
+    /// noting what changed for the server. A message moved to the trash remembers where it was
+    /// (`trashed_from`) and when (`trashed_at`: out of it, it has no such time). Only Get back to
+    /// has a message in another mailbox too: anywhere else, it's refused.
     /// The change and its note for the server happen together, or not at all.
     pub fn set_email_state(&self, id: EmailId, state: EmailState) -> Result<()> {
+        if state.also_in.is_some() && state.mailbox != Mailbox::Later {
+            bail!(
+                "message {id} can't be in another mailbox while in {:?}",
+                state.mailbox
+            );
+        }
         self.in_transaction(|store| {
             let Some(before) = store.email_state(id)? else {
                 bail!("message {id} is gone");
@@ -84,13 +99,14 @@ impl Store {
                 && before.mailbox != Mailbox::Trash)
                 .then_some(before.mailbox);
             store.connection.execute(
-                "UPDATE emails SET mailbox = ?2, seen = ?3,
-                     trashed_from = coalesce(?4, trashed_from),
-                     trashed_at = CASE WHEN ?2 = 'trash' THEN coalesce(trashed_at, ?5) END
+                "UPDATE emails SET mailbox = ?2, also_in = ?3, seen = ?4,
+                     trashed_from = coalesce(?5, trashed_from),
+                     trashed_at = CASE WHEN ?2 = 'trash' THEN coalesce(trashed_at, ?6) END
                  WHERE id = ?1",
                 params![
                     id,
                     state.mailbox,
+                    state.also_in,
                     state.seen,
                     trashed_from,
                     timestamp(Utc::now())
@@ -98,6 +114,9 @@ impl Store {
             )?;
             if before.mailbox != state.mailbox {
                 store.record_change(id, Change::Mailbox(state.mailbox))?;
+            }
+            if before.also_in != state.also_in {
+                store.record_change(id, Change::AlsoIn(state.also_in))?;
             }
             if before.seen != state.seen {
                 store.record_change(id, Change::Seen(state.seen))?;

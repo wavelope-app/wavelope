@@ -105,7 +105,9 @@ What it's for:
   in the field's corner empties it.
 - **News.** Newsletters go to their own tab: `⇧N` moves a sender's mail there, from now on, once
   you've said yes to a question over the page (Return; Escape doesn't). `⇧N` on mail in News
-  puts the sender back in the inbox, without asking. At inbox zero, Sort through says so and
+  puts the sender back in the inbox, without asking. A newsletter put in Get back to (`s`) stays
+  in News too, a little red Get back to badge on its row there, until it goes anywhere else
+  (archived, say): then it leaves both. At inbox zero, Sort through says so and
   shows nothing else (not the news).
 - **Trash.** `⌫` moves a message to the Trash; there, `⌫` puts it back where it was.
   A discarded draft goes there too. The Trash is a drawer; Drafts is the last tab. It keeps a
@@ -263,7 +265,7 @@ outside the repo, each message in the mailbox the file gives it.
 | Key | |
 |---|---|
 | `a` / `⌘A` | Sort through: the whole thread back in the inbox, from Get back to or the archive |
-| `s` / `⌘S` | Get back to: the whole thread there, out of the inbox (read or not, as it was) |
+| `s` / `⌘S` | Get back to: the whole thread there, out of the inbox (read or not, as it was); news stays in News too |
 | `d` / `⌘D` | Archive the whole thread (and mark read); in Archive, back to the inbox |
 | `x` / `⌘X` | Spam (an approved sender's asks first: Return, Escape); in Spam, not spam |
 | `e` | Block the sender (their mail to Blocked, from now on; an approved one asks first); blocked, unblock them |
@@ -353,7 +355,8 @@ server. A transaction takes the write lock from the start (`BEGIN IMMEDIATE`), r
 sync's own connection. `thread_id` groups a thread (a reply
 joins the thread of what it answers). `mock_blobs` stands in for the server's
 blob storage until then. A message in the Trash remembers where it was (`trashed_from`), to be
-put back there. Get back to is a mailbox of its own (`later`), as the archive is. A message keeps
+put back there. Get back to is a mailbox of its own (`later`), as the archive is; a newsletter
+there is in News too (`also_in`, only ever while it's in Get back to). A message keeps
 its HTML part as it came (`html`, for the original's window),
 what its sheet shows (`rich`, `rich::Rich` as JSON), its plain text (`body`, for search and
 quoting) and its list's line (`preview`). The schema is version 1 (`SCHEMA`); later changes are steps in `MIGRATIONS`. A
@@ -390,7 +393,8 @@ with the number row on the Slovak keyboard, opens the reply in Sent and moves th
 with k, the mouse moving over a message and a click, writes a new message on a page of its own (a
 misspelled last word in the subject underlined on leaving it with Tab) and closes it as a draft,
 goes on with it from Drafts and sends it (back to Drafts after, not to Sent), discards another
-(started with `w`, to the Trash), opens a news message in its own window, starts a reply there and
+(started with `w`, to the Trash), puts a newsletter in Get back to (it stays in News too) and
+undoes that, opens a news message in its own window, starts a reply there and
 closes it (no draft kept), and archives it, searches (`/`, diacritics, BM25 order, `⌘A` in the field
 selecting rather than archiving, the × emptying it), deletes a message and puts it back from the
 Trash (a click on its drawer), moves a sender's mail to News with ⇧N (Escape at the question first,

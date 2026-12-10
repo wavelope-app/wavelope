@@ -92,6 +92,7 @@ fn lists_a_mailbox_newest_first_with_attachments_and_sender_state() {
     // Read, it isn't counted, a new sender's no more than an approved sender's.
     let seen = EmailState {
         mailbox: Mailbox::Inbox,
+        also_in: None,
         seen: true,
     };
     store.set_email_state(inbox[0].id, seen).unwrap();
@@ -113,6 +114,7 @@ fn state_changes_are_queued_for_the_server_and_can_be_put_back() {
     let before = store.email_state(id).unwrap().unwrap();
     let archived = EmailState {
         mailbox: Mailbox::Archive,
+        also_in: None,
         seen: true,
     };
     store.set_email_state(id, archived).unwrap();
@@ -133,6 +135,7 @@ fn a_failed_transaction_changes_nothing_even_inside_another() {
         .unwrap();
     let archived = EmailState {
         mailbox: Mailbox::Archive,
+        also_in: None,
         seen: true,
     };
     let result: Result<()> = store.in_transaction(|store| {
@@ -165,6 +168,7 @@ fn a_sender_in_the_news_has_their_mail_filed_there() {
     let moved = store.set_sender_news("news@paper.sk", true).unwrap();
     let inbox = EmailState {
         mailbox: Mailbox::Inbox,
+        also_in: None,
         seen: false,
     };
     assert_eq!(moved, [(old, inbox)]);
@@ -200,6 +204,7 @@ fn a_blocked_sender_has_their_mail_filed_in_blocked() {
             inbox,
             EmailState {
                 mailbox: Mailbox::Inbox,
+                also_in: None,
                 seen: false,
             },
         )
@@ -290,6 +295,7 @@ fn drafts_are_saved_then_sent_with_the_signature_and_language_remembered() {
             trashed,
             EmailState {
                 mailbox: Mailbox::Trash,
+                also_in: None,
                 seen: true,
             },
         )
@@ -301,6 +307,7 @@ fn drafts_are_saved_then_sent_with_the_signature_and_language_remembered() {
             trashed,
             EmailState {
                 mailbox: Mailbox::Drafts,
+                also_in: None,
                 seen: true,
             },
         )
@@ -363,6 +370,7 @@ fn the_trash_remembers_where_a_message_was() {
         .unwrap();
     let trashed = EmailState {
         mailbox: Mailbox::Trash,
+        also_in: None,
         seen: false,
     };
     store.set_email_state(id, trashed).unwrap();
@@ -452,6 +460,7 @@ fn a_reply_goes_into_the_thread_of_what_it_answers() {
             answer,
             EmailState {
                 mailbox: Mailbox::Trash,
+                also_in: None,
                 seen: true,
             },
         )
@@ -548,6 +557,7 @@ fn a_version_1_database_gets_the_trash() {
             id,
             EmailState {
                 mailbox: Mailbox::Trash,
+                also_in: None,
                 seen: false,
             },
         )
@@ -631,6 +641,7 @@ fn a_version_5_database_gets_get_back_to() {
     assert_eq!(name, "Get back to");
     let later = EmailState {
         mailbox: Mailbox::Later,
+        also_in: None,
         seen: false,
     };
     store.set_email_state(EmailId(1), later).unwrap();
@@ -693,6 +704,7 @@ fn the_trash_deletes_for_good_after_its_days_or_all_at_once_telling_the_server()
         .unwrap();
     let trash = EmailState {
         mailbox: Mailbox::Trash,
+        also_in: None,
         seen: true,
     };
     for id in &ids {
@@ -701,6 +713,7 @@ fn the_trash_deletes_for_good_after_its_days_or_all_at_once_telling_the_server()
     // Put back: no time in the Trash any more.
     let inbox = EmailState {
         mailbox: Mailbox::Inbox,
+        also_in: None,
         seen: true,
     };
     store.set_email_state(restored, inbox).unwrap();
@@ -902,6 +915,7 @@ fn a_version_7_database_never_gives_an_id_again_and_checks_what_rows_name() {
             new,
             EmailState {
                 mailbox: Mailbox::Trash,
+                also_in: None,
                 seen: true,
             },
         )
@@ -911,6 +925,87 @@ fn a_version_7_database_never_gives_an_id_again_and_checks_what_rows_name() {
         .insert_incoming(&incoming("a@x.com", "Next", "", 1))
         .unwrap();
     assert!(next > new);
+}
+
+#[test]
+fn only_get_back_to_has_a_message_in_another_mailbox_too() {
+    let store = Store::open_in_memory().unwrap();
+    let id = store
+        .insert_incoming(&Incoming {
+            mailbox: Mailbox::News,
+            ..incoming("weekly@news.example", "Issue 1", "News.", 0)
+        })
+        .unwrap();
+    let kept = EmailState {
+        mailbox: Mailbox::Later,
+        also_in: Some(Mailbox::News),
+        seen: false,
+    };
+    store.set_email_state(id, kept).unwrap();
+    assert_eq!(store.email_state(id).unwrap(), Some(kept));
+    assert_eq!(
+        subjects(&store.emails(Mailbox::News, 10).unwrap()),
+        ["Issue 1"]
+    );
+    assert_eq!(
+        subjects(&store.emails(Mailbox::Later, 10).unwrap()),
+        ["Issue 1"]
+    );
+    // Anywhere else, it's in its mailbox alone.
+    let archived = EmailState {
+        mailbox: Mailbox::Archive,
+        ..kept
+    };
+    assert!(store.set_email_state(id, archived).is_err());
+    assert_eq!(store.email_state(id).unwrap(), Some(kept));
+    let alone = EmailState {
+        also_in: None,
+        ..kept
+    };
+    store.set_email_state(id, alone).unwrap();
+    assert!(store.emails(Mailbox::News, 10).unwrap().is_empty());
+    assert_eq!(
+        store.pending_changes(id).unwrap(),
+        ["mailbox=later", "also=news", "also=none"]
+    );
+}
+
+#[test]
+fn a_version_8_database_has_its_mail_in_one_mailbox_each() {
+    let connection = Connection::open_in_memory().unwrap();
+    connection
+        .execute_batch(&format!(
+            "{SCHEMA} {} PRAGMA user_version = 8;",
+            MIGRATIONS[..7].join(" ")
+        ))
+        .unwrap();
+    connection
+        .execute_batch(
+            "INSERT INTO emails (id, mailbox, subject, body, received_at)
+             VALUES (1, 'later', 'Issue 1', 'News.', '2026-01-01T09:00:00.000Z');",
+        )
+        .unwrap();
+    let store = Store::with_connection(connection, None).unwrap();
+    let state = store.email_state(EmailId(1)).unwrap().unwrap();
+    assert_eq!((state.mailbox, state.also_in), (Mailbox::Later, None));
+    store
+        .set_email_state(
+            EmailId(1),
+            EmailState {
+                also_in: Some(Mailbox::News),
+                ..state
+            },
+        )
+        .unwrap();
+    assert_eq!(
+        subjects(&store.emails(Mailbox::News, 10).unwrap()),
+        ["Issue 1"]
+    );
+    // A mailbox there isn't is refused there too.
+    let refused = store
+        .connection
+        .execute("UPDATE emails SET also_in = 'folder' WHERE id = 1", []);
+    assert!(refused.is_err());
 }
 
 #[test]
@@ -932,6 +1027,7 @@ fn a_message_waiting_to_be_sent_stays_in_the_trash_until_its_gone() {
         .unwrap();
     let trash = EmailState {
         mailbox: Mailbox::Trash,
+        also_in: None,
         seen: true,
     };
     store.set_email_state(sent, trash).unwrap();

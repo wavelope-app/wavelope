@@ -23,7 +23,7 @@ pub enum MailAction {
     /// draft, nor what's in the trash.
     Archive,
     /// `s`: puts a message's whole thread in Get back to, as `Archive` archives it (its mail in the
-    /// inbox, the archive and News), read or not as it was.
+    /// inbox, the archive and News), read or not as it was. What's in News stays there too.
     GetBackTo,
     /// `a`: puts a message's whole thread back in the inbox, to sort through (its mail in Get back
     /// to, the archive and News), read or not as it was.
@@ -67,13 +67,16 @@ pub struct Done {
     /// Where it went, when it isn't where it was any more (archived, spam, moved to News): a
     /// list drops it, and the animation flies it there.
     pub to: Option<Mailbox>,
+    /// It went (`to`), and it's where it was too: news put in Get back to stays in News. Its
+    /// envelope flies all the same, but no list drops it.
+    pub stayed: bool,
     revert: Vec<Revert>,
 }
 
 impl Done {
     /// The message isn't where it was.
     pub fn moved(&self) -> bool {
-        self.to.is_some()
+        self.to.is_some() && !self.stayed
     }
 }
 
@@ -341,6 +344,17 @@ fn change(store: &Store, action: MailAction, email_id: EmailId) -> Result<Option
 fn state_of(email: &Email) -> EmailState {
     EmailState {
         mailbox: email.mailbox,
+        also_in: email.also_in,
+        seen: email.seen,
+    }
+}
+
+/// The message moved to `mailbox`, read or not as it was: there alone (out of News too, if it
+/// was in Get back to from there).
+fn moved_to(email: &Email, mailbox: Mailbox) -> EmailState {
+    EmailState {
+        mailbox,
+        also_in: None,
         seen: email.seen,
     }
 }
@@ -358,6 +372,7 @@ impl Done {
             email_id: email.id,
             label: label.into(),
             to,
+            stayed: false,
             revert: vec![(email.id, state_of(email)).into()],
         }
     }
@@ -404,13 +419,7 @@ fn toggle_spam(store: &Store, email: &Email) -> Result<Option<Done>> {
         Mailbox::Sent | Mailbox::Drafts | Mailbox::Trash => return Ok(None),
         _ => (Mailbox::Junk, "Moved to Spam", "to"),
     };
-    store.set_email_state(
-        email.id,
-        EmailState {
-            mailbox,
-            ..state_of(email)
-        },
-    )?;
+    store.set_email_state(email.id, moved_to(email, mailbox))?;
     debug_log(format_args!("moved email {} {log} spam", email.id));
     Ok(Some(Done::one(email, label, Some(mailbox))))
 }
@@ -429,6 +438,7 @@ fn approve_sender(store: &Store, email: &Email) -> Result<Option<Done>> {
         email_id: email.id,
         label: format!("Approved {address}").into(),
         to: (unblocked && email.mailbox == Mailbox::Blocked).then_some(Mailbox::Inbox),
+        stayed: false,
         revert,
     }))
 }
@@ -462,6 +472,7 @@ fn toggle_news(store: &Store, email: &Email) -> Result<Option<Done>> {
         email_id: email.id,
         label: label.into(),
         to: moved.then_some(if news { Mailbox::News } else { Mailbox::Inbox }),
+        stayed: false,
         revert,
     }))
 }
@@ -496,6 +507,7 @@ fn toggle_block(store: &Store, email: &Email) -> Result<Option<Done>> {
         email_id: email.id,
         label: label.into(),
         to,
+        stayed: false,
         revert,
     }))
 }
@@ -511,21 +523,16 @@ fn delete(store: &Store, email: &Email) -> Result<Done> {
         debug_log(format_args!("moved email {email_id} to trash"));
         (Mailbox::Trash, "Moved to Trash".to_string())
     };
-    store.set_email_state(
-        email_id,
-        EmailState {
-            mailbox,
-            ..state_of(email)
-        },
-    )?;
+    store.set_email_state(email_id, moved_to(email, mailbox))?;
     Ok(Done::one(email, label, Some(mailbox)))
 }
 
 /// Moves the thread of `email` to `to`, from any of its messages (mine stay in Sent): its mail in
 /// the inbox's drawers (the inbox, Get back to, the archive) and News, and the message itself
 /// from spam or Blocked; with `only_from`, only what's there. Archiving reads it; anything else
-/// leaves it as it was. `None` with nothing to move: a draft, what's in the trash, or a thread
-/// that's there already.
+/// leaves it as it was. What goes to Get back to from News stays in News too (`also_in`);
+/// anywhere else, it's there alone. `None` with nothing to move: a draft, what's in the trash,
+/// or a thread that's there already.
 fn file_thread(
     store: &Store,
     email: &Email,
@@ -560,24 +567,43 @@ fn file_thread(
         return Ok(None);
     };
     let mut revert = Vec::new();
+    let mut stayed = false;
     for other in moving {
         let before = EmailState {
             mailbox: other.mailbox,
+            also_in: other.also_in,
             seen: other.seen,
         };
+        let also_in =
+            (to == Mailbox::Later && other.mailbox == Mailbox::News).then_some(other.mailbox);
         let seen = to == Mailbox::Archive || other.seen;
-        store.set_email_state(other.id, EmailState { mailbox: to, seen })?;
+        let after = EmailState {
+            mailbox: to,
+            also_in,
+            seen,
+        };
+        store.set_email_state(other.id, after)?;
         match (to, only_from) {
             (Mailbox::Archive, _) => debug_log(format_args!("archived email {}", other.id)),
             (_, Some(Mailbox::Archive)) => debug_log(format_args!("unarchived email {}", other.id)),
-            _ => debug_log(format_args!("moved email {} to {}", other.id, to.code())),
+            _ => match also_in {
+                Some(also) => debug_log(format_args!(
+                    "moved email {} to {}, still in {}",
+                    other.id,
+                    to.code(),
+                    also.code()
+                )),
+                None => debug_log(format_args!("moved email {} to {}", other.id, to.code())),
+            },
         }
+        stayed |= other.id == shown && also_in.is_some();
         revert.push((other.id, before).into());
     }
     Ok(Some(Done {
         email_id: shown,
         label: label.into(),
         to: Some(to),
+        stayed,
         revert,
     }))
 }
@@ -697,12 +723,14 @@ mod tests {
         assert!(done.moved());
         let archived = EmailState {
             mailbox: Mailbox::Archive,
+            also_in: None,
             seen: true,
         };
         assert_eq!(state(&store, id), archived);
         revert(&store, &done).unwrap();
         let unread_in_inbox = EmailState {
             mailbox: Mailbox::Inbox,
+            also_in: None,
             seen: false,
         };
         assert_eq!(state(&store, id), unread_in_inbox);
@@ -736,6 +764,7 @@ mod tests {
             state(&store, contract),
             EmailState {
                 mailbox: Mailbox::Archive,
+                also_in: None,
                 seen: true,
             }
         );
@@ -780,6 +809,7 @@ mod tests {
         // The contract, unread as it was, and the proposal from the archive; mine stays in Sent.
         let unread_later = EmailState {
             mailbox: Mailbox::Later,
+            also_in: None,
             seen: false,
         };
         assert_eq!(state(&store, contract), unread_later);
@@ -834,6 +864,101 @@ mod tests {
                 .unwrap()
                 .is_none()
         );
+    }
+
+    #[test]
+    fn news_put_in_get_back_to_stays_in_news_until_it_goes_elsewhere() {
+        let store = store();
+        let id = first(&store, Mailbox::News, |_| true);
+        let listed = |mailbox| {
+            store
+                .emails(mailbox, 100)
+                .unwrap()
+                .iter()
+                .any(|email| email.id == id)
+        };
+        let news_before = store.emails(Mailbox::News, 100).unwrap().len();
+        let before = state(&store, id);
+        let later = apply(&store, MailAction::GetBackTo, id).unwrap().unwrap();
+        // It flies to Get back to, but it's still where it was: no list drops it.
+        assert_eq!(later.to, Some(Mailbox::Later));
+        assert!(later.stayed && !later.moved());
+        assert_eq!(
+            state(&store, id),
+            EmailState {
+                mailbox: Mailbox::Later,
+                also_in: Some(Mailbox::News),
+                seen: before.seen,
+            }
+        );
+        assert!(listed(Mailbox::Later) && listed(Mailbox::News));
+        assert_eq!(store.emails(Mailbox::News, 100).unwrap().len(), news_before);
+        assert_eq!(
+            store.pending_changes(id).unwrap(),
+            ["mailbox=later", "also=news"]
+        );
+        // There already: nothing to do.
+        assert!(apply(&store, MailAction::GetBackTo, id).unwrap().is_none());
+        // Anywhere else it goes, it leaves News too; undone, it's in both again.
+        for action in [
+            MailAction::Archive,
+            MailAction::SortThrough,
+            MailAction::ToggleSpam,
+            MailAction::Delete,
+        ] {
+            let done = apply(&store, action, id).unwrap().unwrap();
+            assert!(done.moved() && !done.stayed, "{action:?}");
+            assert_eq!(state(&store, id).also_in, None, "{action:?}");
+            assert!(
+                !listed(Mailbox::News) && !listed(Mailbox::Later),
+                "{action:?}"
+            );
+            revert(&store, &done).unwrap();
+            assert_eq!(state(&store, id).also_in, Some(Mailbox::News), "{action:?}");
+            assert!(listed(Mailbox::News), "{action:?}");
+        }
+        // Read or not, it's in both.
+        let read = apply(&store, MailAction::ToggleRead, id).unwrap().unwrap();
+        assert_eq!(state(&store, id).also_in, Some(Mailbox::News));
+        revert(&store, &read).unwrap();
+        revert(&store, &later).unwrap();
+        assert_eq!(state(&store, id), before);
+        assert!(!listed(Mailbox::Later));
+        // From the inbox, Get back to is the only place it is.
+        let inbox = first(&store, Mailbox::Inbox, |_| true);
+        let moved = apply(&store, MailAction::GetBackTo, inbox)
+            .unwrap()
+            .unwrap();
+        assert!(moved.moved() && !moved.stayed);
+        assert_eq!(state(&store, inbox).also_in, None);
+    }
+
+    #[test]
+    fn a_sender_out_of_the_news_or_blocked_takes_what_get_back_to_kept_out_of_news() {
+        let store = store();
+        let id = first(&store, Mailbox::News, |_| true);
+        let address = store.email(id).unwrap().unwrap().from.email;
+        apply(&store, MailAction::GetBackTo, id).unwrap().unwrap();
+        for action in [MailAction::ToggleNews, MailAction::ToggleBlock] {
+            let done = apply(&store, action, id).unwrap().unwrap();
+            // It stays in Get back to, only there.
+            let now = state(&store, id);
+            assert_eq!(
+                (now.mailbox, now.also_in),
+                (Mailbox::Later, None),
+                "{action:?}"
+            );
+            assert!(
+                store
+                    .emails(Mailbox::News, 100)
+                    .unwrap()
+                    .iter()
+                    .all(|email| email.from.email != address),
+                "{action:?}"
+            );
+            revert(&store, &done).unwrap();
+            assert_eq!(state(&store, id).also_in, Some(Mailbox::News), "{action:?}");
+        }
     }
 
     #[test]

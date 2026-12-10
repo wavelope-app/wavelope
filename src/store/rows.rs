@@ -16,7 +16,7 @@ pub(super) const IN_THREAD: &str = "(e.id = ?1
 
 /// A whole message (`email_row`), as `e`, without its attachments.
 pub(super) const EMAIL_SELECT: &str =
-    "SELECT e.id, e.mailbox, e.seen, e.from_name, e.from_address, e.reply_to,
+    "SELECT e.id, e.mailbox, e.also_in, e.seen, e.from_name, e.from_address, e.reply_to,
         e.to_addresses, e.cc_addresses, e.subject, e.body, e.remote_images, e.language,
         e.received_at, e.in_reply_to, e.trashed_from, e.html IS NOT NULL AS has_html, e.rich
      FROM emails e";
@@ -25,6 +25,7 @@ pub(super) fn email_row(row: &Row) -> rusqlite::Result<Email> {
     Ok(Email {
         id: row.get("id")?,
         mailbox: row.get("mailbox")?,
+        also_in: row.get("also_in")?,
         seen: row.get("seen")?,
         from: Address::new(
             row.get::<_, String>("from_name")?,
@@ -51,7 +52,8 @@ pub(super) fn email_row(row: &Row) -> rusqlite::Result<Email> {
 /// (a `LazyLock`).
 pub(super) fn summary_select() -> String {
     format!(
-        "SELECT e.id, e.mailbox, e.seen, e.from_name, e.from_address, e.to_addresses, e.subject,
+        "SELECT e.id, e.mailbox, e.also_in, e.seen, e.from_name, e.from_address, e.to_addresses,
+                e.subject,
                 CASE WHEN e.preview IS NULL THEN substr(e.body, 1, {PREVIEW_SOURCE_CHARS}) END
                     AS body_start,
                 e.received_at,
@@ -72,6 +74,7 @@ pub(super) fn summary_row(row: &Row) -> rusqlite::Result<EmailSummary> {
     Ok(EmailSummary {
         id: row.get("id")?,
         mailbox: row.get("mailbox")?,
+        also_in: row.get("also_in")?,
         seen: row.get("seen")?,
         from: Address::new(
             row.get::<_, String>("from_name")?,

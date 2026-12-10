@@ -754,6 +754,7 @@ pub fn seed_at(store: &Store, now: DateTime<Utc>) -> Result<()> {
         })?;
         let trashed = |seen| EmailState {
             mailbox: Mailbox::Trash,
+            also_in: None,
             seen,
         };
         store.set_email_state(deleted, trashed(true))?;
