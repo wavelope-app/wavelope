@@ -165,6 +165,16 @@ above() {
   [[ -n "$thing" && -n "$text" ]] && ((${thing#*,} < ${text#*,})) ||
     { echo "    $1 at $thing, text at $text"; return 1; }
 }
+# stamped_by_sheet <label> <id>: the label is stamped on the right of the message's sheet (past
+# its right edge: as far right of the band's middle as its text starts left of it, and the sheet's
+# padding) and above the band under the subject: level with the subject.
+stamped_by_sheet() {
+  local label text band
+  label=$(at "label $1") text=$(at "text of email $2") band=$(at "band of email $2")
+  [[ -n "$label" && -n "$text" && -n "$band" ]] &&
+    ((${label%,*} > 2 * ${band%,*} - ${text%,*} + 44 && ${label#*,} < ${band#*,})) ||
+    { echo "    label at $label, text at $text, band at $band"; return 1; }
+}
 # in_bottom_left <id>: the message's countdown (marking it read) was in its sheet's bottom left
 # corner: below the first line of its text, and starting where that starts (its middle a little
 # to the right of it).
@@ -300,6 +310,10 @@ key $KEY_RETURN
 check "Return opens it" wait_for 3 log_has "opened email $recruiter"
 check "a band about the new sender is on screen" wait_for 3 log_has "band of email $recruiter at "
 check "over the message, under its subject" above "band of email $recruiter" "$recruiter"
+check "its label, New sender, is stamped on the page" \
+  wait_for 3 log_has "labels of email $recruiter: New sender"
+check "in the top right, by the sheet, level with the subject" \
+  wait_for 3 stamped_by_sheet "New sender" "$recruiter"
 check "short, it's on the page to its end: it starts marking it read" \
   wait_for 2 log_has "marking email $recruiter as read"
 check "but it's unread for now" equals "$(seen_of "$recruiter")" 0
@@ -347,11 +361,15 @@ check "with nothing selected, ⌘C copies the sender's address" \
 key $KEY_Q
 check "q approves the sender" wait_for 3 log_has "approved sender emma@talenthub.io"
 check "in the database" equals "$(sql "select approved from senders where address = 'emma@talenthub.io'")" 1
+check "no label now: approved, in Sort through" \
+  wait_for 3 log_has "labels of email $recruiter: none"
 sleep 0.4
 shot 03-approved
+log_mark
 key $KEY_Z cmd
 check "⌘Z takes the approval back" wait_for 3 log_has "undid Approved emma@talenthub.io"
 check "in the database too" equals "$(sql "select approved from senders where address = 'emma@talenthub.io'")" 0
+check "New sender is stamped again" wait_for 3 log_since "labels of email $recruiter: New sender"
 check "the band's Approve button is on screen" wait_for 3 log_has "approve button at "
 position=$(at "approve button")
 log_mark
@@ -385,6 +403,24 @@ check "its name over it, as every list has" wait_for 3 log_has "title junk at "
 check "with the message just moved there" wait_for 2 log_has "loaded 5 emails in junk"
 sleep 0.5
 shot 04-spam
+spam=$(selected)
+log_mark
+key $KEY_O
+check "o opens one in a window of its own" wait_for 3 log_since "opened email $spam in a new window"
+check "stamped Spam" wait_for 3 log_since "labels of email $spam: Spam"
+# A narrow window: the margins have room for a picture, and each label is its icon alone, in the
+# margin on the right.
+check "its icon alone, in the margin on the right of the sheet" \
+  wait_for 3 bash -c "label=\$(tail -n +$log_start '$log' | grep -o 'label Spam at [0-9]*,[0-9]*' |
+    tail -1 | grep -o '[0-9]*,[0-9]*$') text=\$(tail -n +$log_start '$log' |
+    grep -o 'text of email $spam at [0-9]*,[0-9]*' | tail -1 | grep -o '[0-9]*,[0-9]*$')
+    [[ -n \$label && -n \$text ]] && ((\${label%,*} > \${text%,*} + 780))"
+sleep 0.5
+shot_front 04a-spam-window-labels
+log_mark
+key $KEY_W cmd
+check "⌘W closes it" wait_for 3 log_since "closed the window of email $spam"
+check "one window again" wait_for 3 windows_are 1
 
 step "Tab and ⇧Tab go from drawer to drawer of the inbox's, and around"
 log_mark
@@ -483,6 +519,8 @@ key $KEY_RETURN
 check "Return opens it" wait_for 3 log_since "opened email $contract"
 check "in its thread: the proposal, the reply to it, then the contract" \
   wait_for 3 log_since "showed thread of email $contract: 3 messages"
+check "the thread's labels are all of its messages': Archived, the proposal's" \
+  wait_for 3 log_since "labels of email $contract: Archived"
 sleep 0.5
 shot 05-thread
 check "the quote at the end of Maria's reply is hidden: a box under it shows it" \
@@ -1325,6 +1363,7 @@ question=$(sql "select id from emails where subject = 'Re: Roadmap for 2027' and
 answer=$(sql "select id from emails where subject = 'Re: Roadmap for 2027' and mailbox = 'archive'")
 check "the newest in the archive is Sarah's answer, in its thread" \
   wait_for 3 log_since "showed thread of email $answer: 3 messages"
+check "stamped Archived" wait_for 3 log_since "labels of email $answer: Archived"
 log_mark
 key $KEY_K
 check "k: the question before it" wait_for 3 log_since "showed email $question in its thread"
@@ -1360,6 +1399,7 @@ shot 14d-thread-end-seen
 
 step "⌃U and ⌃D glide half a page up and down, as Neovim does with smooth scrolling"
 before=$(sheet_at "$answer")
+stamp=$(at "label Archived")
 log_mark
 key $KEY_U ctrl
 check "⌃U: half a page up" wait_for 3 log_since "scrolled half a page up"
@@ -1368,6 +1408,8 @@ check "gliding there, not jumping" moved_smoothly "$answer"
 after=$(sheet_at "$answer")
 check "by half the page" \
   bash -c "((${after:-0} - ${before:-0} > $((WH / 4)) && ${after:-0} - ${before:-0} < $((WH * 3 / 4))))"
+check "the label stays where it was, the thread going by under it" \
+  equals "$(at "label Archived")" "$stamp"
 shot 14e-half-page-up
 log_mark
 key $KEY_D ctrl

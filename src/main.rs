@@ -17,6 +17,7 @@ mod glide;
 mod help;
 mod input_source;
 mod keys;
+mod labels;
 mod languages;
 mod layout;
 mod mail;

@@ -43,9 +43,14 @@ block2 = "0.6"
 objc2-web-kit = { version = "0.3", default-features = false, features = ["std", "objc2-app-kit", "objc2-core-foundation", "block2", "WKWebView", "WKWebViewConfiguration", "WKWebpagePreferences", "WKNavigationDelegate", "WKNavigationAction", "WKNavigation"] }
 core-foundation = "0.10"
 raw-window-handle = "0.6"
+# A label's stamp is SVG (labels/stamp.rs), its letters the font's own outlines: resvg, which
+# draws it, doesn't know the font. The version gpui's dependencies already build.
+ttf-parser = { version = "0.25", default-features = false, features = ["std"] }
 
 [dev-dependencies]
 tempfile = "3"
+# Draws a stamp as gpui does (labels/stamp.rs's tests): the version gpui builds.
+resvg = { version = "0.49", default-features = false }
 
 [profile.dev.package."*"]
 opt-level = 2

@@ -92,9 +92,10 @@ phases.
   K messages`, `showed email N in its thread` (the current message of a thread changed), `showed
   the quote of email N`, `hid the quote of email N`, `marking email N as read`, `email N seen after
   3 s`, `replying at the bottom of the thread of email N`, `scrolled half a page down`, `scrolled
-  half a page up` (`email_view.rs`; `mail_list.rs` too); `opened the original of email N (remote
-  content allowed)` (or `blocked`), `loaded the original of email N`, `closed the original of email
-  N` (`original.rs`);
+  half a page up` (`email_view.rs`; `mail_list.rs` too), `labels of email N: LABELS` (the thread's,
+  as they change: `Spam, New sender`, or `none`; `email_view.rs`); `opened the original of email N
+  (remote content allowed)` (or `blocked`), `loaded the original of email N`, `closed the original
+  of email N` (`original.rs`);
   `opened email N in a new window`, `closed the window of email N` (`email_window.rs`); `opened
   compose (KIND)`, `closed compose`, `compose language: CODE`, `compose quote: shown`, `compose
   quote: hidden`, `saved draft N`, `discarded draft N`, `sent email N` (`compose.rs`); `next
@@ -103,14 +104,15 @@ phases.
   (`attachments.rs`); `attachment N at X,Y`, `text of email N at X,Y`, `date of email N at X,Y`,
   `link of email N at X,Y`, `quote of email N at X,Y`, `email N in its thread at X,Y`, `email N in
   the list at X,Y` (the selected one), `reply in its thread at X,Y`, `countdown of email N at X,Y`,
-  `band of email N at X,Y`, `approve button at X,Y`, `block button at X,Y`, `drawer MAILBOX at
-  X,Y` and its sides, `drawer MAILBOX's left at X,Y` and `drawer MAILBOX's right at X,Y`
-  (`root/drawers.rs`), `tab MAILBOX at X,Y` (`root.rs`), `drawing of empty MAILBOX at X,Y`
-  (`empty.rs`), `title MAILBOX at X,Y`, `empty trash button at X,Y` (`mail_list.rs`), `clear search
-  button at X,Y` (`email_view.rs`, `mail_list.rs`, `root.rs`, where the test clicks, through
-  `layout::log_position`); `added sample mail` (`main.rs`); `asked about emptying the trash`,
-  `cancelled emptying the trash` (`confirm::ask`); `emptied the trash: N emails`, `deleted N emails after
-  30 days in the trash` (`mail.rs`).
+  `band of email N at X,Y`, `approve button at X,Y`, `block button at X,Y`, `label NAME at X,Y`
+  (`labels.rs`: `label New sender`), `drawer MAILBOX at X,Y` and its sides, `drawer MAILBOX's
+  left at X,Y` and `drawer MAILBOX's right at X,Y` (`root/drawers.rs`), `tab MAILBOX at X,Y`
+  (`root.rs`), `drawing of empty MAILBOX at X,Y` (`empty.rs`), `title MAILBOX at X,Y`, `empty
+  trash button at X,Y` (`mail_list.rs`), `clear search button at X,Y` (`email_view.rs`,
+  `mail_list.rs`, `root.rs`, where the test clicks, through `layout::log_position`); `added
+  sample mail` (`main.rs`); `asked about emptying the trash`, `cancelled emptying the trash`
+  (`confirm::ask`); `emptied the trash: N emails`, `deleted N emails after 30 days in the trash`
+  (`mail.rs`).
 - The e2e script relies on the sample mail (`sample.rs`): subjects, senders, which are new and
   unread, who's blocked, how many each mailbox holds (the archive has more than two pages of
   `PAGE`), and its threads (the contract follows the proposal and the reply to it). Change them
@@ -221,6 +223,9 @@ phases.
   margins, is who wrote it (`margin::beside`): theirs on the left, mine on the right (a message
   being written too); no address there and no buttons beside a message. A new or blocked sender's
   address, with Approve and Block, is in a band under the subject (`EmailView::render_band`).
+  Where a thread is and who sent it are its labels (all of its messages': `labels::of`), stamped
+  in the top right of the page by the sheets, not scrolling (`labels.rs`); nothing of it under a
+  name.
 - Schema: `SCHEMA` is version 1 and runs only on a new database. A later change is a step at
   the end of `MIGRATIONS`, with a test that upgrades a database from the version before; never
   edit `SCHEMA` (its comments included) or a step that has shipped. A database newer than the

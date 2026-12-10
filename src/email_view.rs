@@ -64,12 +64,13 @@ use crate::keys::{
     ApproveSender, FirstEmail, HalfPageDown, HalfPageUp, LastEmail, NextEmail, OpenOriginal,
     PreviousEmail, ScrollDown, ScrollUp, ToggleBlock, ToggleQuote,
 };
+use crate::labels::{self, Label};
 use crate::layout::{Layout, log_position};
 use crate::mail;
 use crate::margin::{self, Side, Who};
 use crate::original;
 use crate::rich::{self, Rich};
-use crate::store::{Attachment, Email, EmailId, Mailbox, Sender, Store};
+use crate::store::{Attachment, Email, EmailId, Sender, Store};
 use crate::text_field::{TextField, TextFieldEvent};
 use crate::theme::{self, Theme, UI_SCALE, theme, ui_px};
 use crate::ui::{self, ButtonKind, icon};
@@ -285,6 +286,8 @@ pub struct EmailView {
     /// Where the mouse was as ⌃D or ⌃U scrolled the column under it: the messages going by under
     /// it don't become the current one.
     still_mouse: StillMouse,
+    /// The thread's labels as last logged (`labels of email N: …`).
+    logged_labels: Option<Vec<Label>>,
     /// A thread opened: the first frame lays the column out, hidden, and the next one shows it
     /// with, further down, the message opened a little above the middle of the page (`offset_of`
     /// needs the sheets measured). How many frames it may still wait for them (0: settled), in
@@ -449,6 +452,7 @@ impl EmailView {
                 reply_focused: false,
                 glide: None,
                 still_mouse: StillMouse::default(),
+                logged_labels: None,
                 settling,
                 _reply_subscription: None,
                 focus_handle: cx.focus_handle(),
@@ -1021,25 +1025,13 @@ impl EmailView {
     // MARK: Rendering
 
     /// Who wrote the message at `index`, for the margin beside its sheet: theirs on the left,
-    /// mine on the right; the name, when it came, badges (News, Spam, Trash), and a Reply-To
-    /// that isn't the sender, in red (a new or blocked sender's is in the band instead). Not the
-    /// address: the band has a new or blocked sender's.
+    /// mine on the right; the name, when it came, and a Reply-To that isn't the sender, in red (a
+    /// new or blocked sender's is in the band instead). Not the address: the band has a new or
+    /// blocked sender's. Nor where it is: that's the thread's labels (`render_labels`).
     fn who(&self, index: usize, theme: &Theme, cx: &App) -> Who {
         let message = &self.messages[index];
         let email = &message.email;
         let sender = message.sender.as_ref();
-        let mut badges: Vec<AnyElement> = Vec::new();
-        let badge = |label: &'static str, color: Hsla, background: Hsla| {
-            ui::badge(label, color, background).into_any_element()
-        };
-        if sender.is_some_and(|sender| sender.news) {
-            badges.push(badge("News", theme.accent, theme.selected_row));
-        }
-        match email.mailbox {
-            Mailbox::Junk => badges.push(badge("Spam", theme.danger, theme.danger_background)),
-            Mailbox::Trash => badges.push(badge("Trash", theme.secondary_text, theme.hover)),
-            _ => {}
-        }
         let in_band = sender.is_some_and(|sender| !sender.approved);
         let warning = reply_to_line(email).filter(|_| !in_band).map(|line| {
             ui::text_with_addresses(line, theme.danger, gpui::FontWeight::NORMAL).into_any_element()
@@ -1052,7 +1044,6 @@ impl EmailView {
             },
             name: email.from.short().to_string().into(),
             when: self.render_date(index, theme, cx),
-            badges,
             warning,
             current: index == self.current,
         }
@@ -1088,6 +1079,22 @@ impl EmailView {
                 .size_full(),
             )
             .into_any_element()
+    }
+
+    /// The thread's labels (all of its messages': `labels::of`), in the top right of the page,
+    /// level with the subject and staying there as the column scrolls. Logged as they change.
+    fn render_labels(&mut self, layout: Layout, theme: &Theme) -> Option<AnyElement> {
+        let labels = labels::of(
+            self.messages
+                .iter()
+                .map(|message| (message.email.mailbox, message.sender.as_ref())),
+        );
+        if self.logged_labels.as_ref() != Some(&labels) {
+            let names = labels::names(&labels);
+            debug_log(format_args!("labels of email {}: {names}", self.opened));
+            self.logged_labels = Some(labels.clone());
+        }
+        labels::render(&labels, layout, TOP + HEADING_LINE_HEIGHT / 2., theme)
     }
 
     /// Over a thread with a message from a sender who isn't approved (new, or blocked), under its
@@ -1840,6 +1847,7 @@ impl Render for EmailView {
             .reply
             .as_ref()
             .map(|reply| self.render_reply(reply, layout, &theme, cx));
+        let labels = self.render_labels(layout, &theme);
         div()
             .id("email-view")
             .key_context("EmailView")
@@ -1886,6 +1894,8 @@ impl Render for EmailView {
                             .h(px(BOTTOM_ROOM + self.room_below + self.reply_room)),
                     ),
             )
+            // Over the column, out of its scrolling.
+            .children(labels)
     }
 }
 

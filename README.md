@@ -64,6 +64,13 @@ What it's for:
   mine, and of what I'm writing. No address there, and no buttons beside a message: the keys do
   it all (`⌘/` lists them). In a narrow window (a message's own) the margins have only the
   picture, and the name and when are on a line above the sheet, on its side.
+- **Labels, stamped on the page.** Where a thread is and who sent it are stamped in the top right
+  of its page, by the sheets, the first level with the subject, and stay there as the thread
+  scrolls under them: Spam, Get back to, Archived, New sender, Blocked, in capitals in their ink
+  (brown, red, gray, purple, gray), a little crooked and rough at the edge, as a rubber stamp is
+  (`references/labels.html`, Stamps). A thread's are all of its messages'; Sort through, Sent,
+  News and the Trash say nothing. None under a name in the margin. In a message's own window,
+  each is its icon alone, its name under the mouse.
 - **Threads.** A reply goes into the thread of the message it answers. A message in a thread shows
   with the others, oldest first, every one in full on a sheet of its own, one under the other, close
   together. The thread's subject (its first message's) is a heading in the middle of the page above
@@ -329,6 +336,8 @@ and `q` have none (`⌘E` is monospaced while writing, `⌘Q` quits), nor has `w
 | `underline.rs` | the line under the open drawer's name, thinning out to a point on the left and a soft tip on the right, drawn in as it opens (its outline unit tested) |
 | `email_view.rs` | a message on its sheet: body, attachments, marking it read in its corner; the band over a new or blocked sender's (their address, what doesn't load, Approve and Block); its thread, every message in full, the current one with the gold dot |
 | `margin.rs` | who wrote a message, beside its sheet: their picture, name and when, theirs on the left, mine on the right |
+| `labels.rs` | a thread's labels (where it is, who sent it), stamped in the top right of its page, staying there as it scrolls |
+| `labels/stamp.rs` | a label's stamp as SVG: its frame, icon and letters (the font's outlines), turned and rough at the edge (no gpui: unit tested) |
 | `fold.rs` | an unread message's folded corner, in a list and open, turning over as it's read or unread (shared by every view: `Folds`); the sheet's paper and shadow while it's folded |
 | `fold/paper.rs` | a sheet with its corner cut away: its outline seen from above, and its shadow following it, gpui's box shadow away from the corner and bands around it (no gpui: unit tested) |
 | `layout.rs` | the column lists and messages share, the margins beside it, and positions logged for the e2e test |
@@ -381,11 +390,13 @@ script/vm/e2e     # the app end to end, with a screen recording, in a macOS VM (
 with real keyboard and mouse events: it moves through the inbox, Sort through (to the last and the
 first, a new sender's among the rest by date, read and unread in one list), copies a new sender's
 address,
-sees the band over their message, sees it marked read after 3 seconds (counting down in its sheet's
+sees the band over their message and its label, New sender, stamped by the sheet level with the
+subject, sees it marked read after 3 seconds (counting down in its sheet's
 bottom left corner, its folded corner unfolding), finds its date in the margin on the left of its
 sheet and switches it between "ago" and in full, selects a word of a message by double-clicking it
-and copies it, approves the sender and undoes it (by key, and by the band's button), moves the
-message to spam (the envelope flying to the Spam drawer), goes from drawer to drawer with Tab and
+and copies it, approves the sender (the label gone) and undoes it (by key, and by the band's
+button), moves the message to spam (the envelope flying to the Spam drawer), opens one in Spam in
+a window of its own (its label an icon alone there), goes from drawer to drawer with Tab and
 ⇧Tab and from tab to tab with ⌥Tab and ⇧⌥Tab (no digit past 4), reads through the new mail from
 the oldest, h going on to the next thread up the list (a
 message in its thread, moving through it with j, k, g and G, marking read, a new sender's next by
@@ -410,7 +421,8 @@ then Return) and undoes it, asks before `x` moves an approved sender's message t
 Return, then ⌘Z) and before `e` blocks them (Escape), opens each drawer with `⇧` and its key, jumps
 through the archive's dates, opens its thread of long messages and moves through it with k and j (a
 short one a little above the middle of the page, the long ones at its top; the long unread answer
-marked read only once G has gone to its end; ⌃U and ⌃D gliding half a page up and back down; in the
+marked read only once G has gone to its end; ⌃U and ⌃D gliding half a page up and back down, its
+label, Archived, staying where it is; in the
 archive's list, m folding its corner back down and up again), scrolls the archive until it loads the
 next page and goes to its very end with G, glides half a page down and back up its list with ⌃D and
 ⌃U (the selection staying, a nudge of the mouse too), moves through the ⋮ menu by keyboard, switches

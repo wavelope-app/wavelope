@@ -153,6 +153,8 @@ pub struct Theme {
     pub gray: DrawerColors,
     /// The line under the name over each list that isn't a named drawer's (`Theme::section`).
     pub sections: Sections,
+    /// The inks a message's labels are stamped in (`labels.rs`).
+    pub labels: LabelColors,
     pub drawer_shadow: Hsla,
     /// An image in a message's text (`text_field.rs`): the chip around its icon and alt text,
     /// and the icon, a little picture: sky, sun and a green hill.
@@ -188,6 +190,18 @@ pub struct Sections {
     pub blocked: Hsla,
     pub trash: Hsla,
     pub trash_shadow: Option<Hsla>,
+}
+
+/// The ink each of a message's labels is stamped in (`labels.rs`, `references/labels.html`): New
+/// sender's purple is the band's; Get back to's red its drawer's, as dark as text; Spam's brown
+/// the line under its list's name, darker; Archived and Blocked in the headings' gray (Blocked's
+/// list's purple is New sender's).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct LabelColors {
+    pub new_sender: Hsla,
+    pub get_back_to: Hsla,
+    pub spam: Hsla,
+    pub gray: Hsla,
 }
 
 /// A drawer's colors: its front's, what's written on it, and the line under its name.
@@ -273,7 +287,7 @@ impl Theme {
         }
     }
 
-    fn light(mode: ThemeMode) -> Self {
+    pub(crate) fn light(mode: ThemeMode) -> Self {
         Self {
             mode,
             background: oklch(0.984, 0.005, 240.).into(),
@@ -346,6 +360,12 @@ impl Theme {
                 trash: oklch(1., 0., 0.).into(),
                 trash_shadow: Some(oklch(0.300, 0.050, 255.).hsla().alpha(0.30)),
             },
+            labels: LabelColors {
+                new_sender: oklch(0.540, 0.200, 305.).into(),
+                get_back_to: oklch(0.560, 0.190, 27.).into(),
+                spam: oklch(0.500, 0.085, 55.).into(),
+                gray: oklch(0.440, 0.020, 252.).into(),
+            },
             drawer_shadow: oklch(0.300, 0.050, 255.).hsla().alpha(0.40),
             image_chip: oklch(0.955, 0.012, 240.).into(),
             image_sky: oklch(0.800, 0.095, 228.).into(),
@@ -356,7 +376,7 @@ impl Theme {
 
     /// "Warm graphite" (`references/dark.html`): a neutral grey with a trace of warmth in place
     /// of the blue-grey, the blue left to the frame.
-    fn dark(mode: ThemeMode) -> Self {
+    pub(crate) fn dark(mode: ThemeMode) -> Self {
         Self {
             mode,
             background: oklch(0.215, 0.005, 70.).into(),
@@ -431,6 +451,12 @@ impl Theme {
                 blocked: oklch(0.660, 0.150, 305.).into(),
                 trash: oklch(0.960, 0.005, 70.).into(),
                 trash_shadow: None,
+            },
+            labels: LabelColors {
+                new_sender: oklch(0.740, 0.150, 305.).into(),
+                get_back_to: oklch(0.720, 0.165, 25.).into(),
+                spam: oklch(0.700, 0.080, 60.).into(),
+                gray: oklch(0.770, 0.010, 80.).into(),
             },
             drawer_shadow: oklch(0., 0., 0.).hsla().alpha(0.45),
             image_chip: oklch(0.300, 0.008, 70.).into(),
@@ -584,6 +610,8 @@ macro_rules! icons {
 }
 
 icons!(
+    "alarm-clock",
+    "archive",
     "arrow-down",
     "ban",
     "check",

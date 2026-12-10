@@ -94,7 +94,6 @@ pub fn me(what: &'static str, cx: &App) -> Who {
         side: Side::Mine,
         name: name.into(),
         when: div().child(what).into_any_element(),
-        badges: Vec::new(),
         warning: None,
         current: true,
     }

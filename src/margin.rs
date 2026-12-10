@@ -29,10 +29,9 @@ pub enum Side {
 pub struct Who {
     pub side: Side,
     pub name: SharedString,
-    /// Under the name: when it came (or what's being written).
+    /// Under the name: when it came (or what's being written). (Where the message is, and
+    /// whether its sender's new, are its thread's labels, top right: `labels.rs`.)
     pub when: AnyElement,
-    /// Under that: badges (News, Spam, Trash).
-    pub badges: Vec<AnyElement>,
     /// Under it all, in red: what's worth a warning (a Reply-To that isn't the sender).
     pub warning: Option<AnyElement>,
     /// The current message: its name in the text's color, the others' a little grayer.
@@ -110,17 +109,6 @@ pub fn beside(
                     .text_size(ui_px(14.))
                     .line_height(ui_px(20.)),
             )
-            .when(!who.badges.is_empty(), |this| {
-                this.child(
-                    div()
-                        .mt(px(8.))
-                        .flex()
-                        .flex_wrap()
-                        .gap(px(4.))
-                        .when(!mine, |this| this.justify_end())
-                        .children(who.badges),
-                )
-            })
             .children(warning.map(|warning| warning.mt(px(8.))));
         place.child(sheet).child(column)
     } else {
@@ -140,8 +128,7 @@ pub fn beside(
             .line_height(px(LINE_HEIGHT))
             .child(name.min_w_0().truncate())
             .child(ui::name_dot(theme))
-            .child(when.flex_none().text_size(ui_px(14.)))
-            .children(who.badges);
+            .child(when.flex_none().text_size(ui_px(14.)));
         place
             .child(line)
             .children(warning.map(|warning| {
