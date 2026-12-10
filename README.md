@@ -28,7 +28,8 @@ What it's for:
   drawers' lists, Sent, News, search results and a message's page (not the
   Drafts, nor while a reply's being written). They're level, each in its full color, a little
   shadow under it; on a drawer's list, that one is pulled out, taller, and nothing else changes
-  (the others aren't darkened). On Sort through and Get back to,
+  (the others aren't darkened); on a message's page, the one it's in, wherever it was opened from
+  (a thread's newest message in a drawer). On Sort through and Get back to,
   how many messages each holds (not on the others: the archive only fills up); on each, the key that
   moves one into it, an arrow pointing into it in its keycap. Empty, Sort through and Get back to
   lose their color: in the page's own, a hairline round them, only their check is green; the
@@ -330,7 +331,7 @@ and `q` have none (`⌘E` is monospaced while writing, `⌘Q` quits), nor has `w
 | `mail.rs` | what the shortcuts do to mail (`apply`, in one transaction), and undoing it (`revert`); the events every window listens to |
 | `root.rs` | the main window: toolbar, tabs, list or message, search |
 | `root/more_menu.rs` | the ⋮ menu and its keys |
-| `root/drawers.rs` | the inbox's drawers along the bottom of every page with mail, in a mist: Sort through, Get back to, the archive; pulled out or level; their counts and keys |
+| `root/drawers.rs` | the inbox's drawers along the bottom of every page with mail, in a mist: Sort through, Get back to, the archive; pulled out (its list, or a message in it) or level; their counts and keys |
 | `tab_pill.rs` | the open tab's pill sliding over to the next one |
 | `mail_list.rs` | the list of messages: its name over it (the Trash's with how long it keeps mail, and Empty), and the dates over a mailbox's, paged |
 | `underline.rs` | the line under the open drawer's name, thinning out to a point on the left and a soft tip on the right, drawn in as it opens (its outline unit tested) |
@@ -389,12 +390,11 @@ script/vm/e2e     # the app end to end, with a screen recording, in a macOS VM (
 `script/e2e/run` launches `Waterway.app` on a throwaway database with the sample mail and drives it
 with real keyboard and mouse events: it moves through the inbox, Sort through (to the last and the
 first, a new sender's among the rest by date, read and unread in one list), copies a new sender's
-address,
-sees the band over their message and its label, New sender, stamped by the sheet level with the
-subject, sees it marked read after 3 seconds (counting down in its sheet's
-bottom left corner, its folded corner unfolding), finds its date in the margin on the left of its
-sheet and switches it between "ago" and in full, selects a word of a message by double-clicking it
-and copies it, approves the sender (the label gone) and undoes it (by key, and by the band's
+address, sees the band over their message and its label, New sender, stamped by the sheet level
+with the subject (Sort through's drawer staying pulled out), sees it marked read after 3 seconds
+(counting down in its sheet's bottom left corner, its folded corner unfolding), finds its date in
+the margin on the left of its sheet and switches it between "ago" and in full, selects a word of
+a message by double-clicking it and copies it, approves the sender (the label gone) and undoes it (by key, and by the band's
 button), moves the message to spam (the envelope flying to the Spam drawer), opens one in Spam in
 a window of its own (its label an icon alone there), goes from drawer to drawer with Tab and
 ⇧Tab and from tab to tab with ⌥Tab and ⇧⌥Tab (no digit past 4), reads through the new mail from
@@ -415,7 +415,8 @@ goes on with it from Drafts and sends it (back to Drafts after, not to Sent), di
 (started with `w`, to the Trash), puts a newsletter in Get back to (it stays in News too) and
 undoes that, opens a news message in its own window, starts a reply there and
 closes it (no draft kept), and archives it, searches (`/`, diacritics, BM25 order, `⌘A` in the field
-selecting rather than archiving, the × emptying it), deletes a message and puts it back from the
+selecting rather than archiving, the × emptying it; no drawer pulled out over the results, the
+one its thread is in over a message opened), deletes a message and puts it back from the
 Trash (a click on its drawer), moves a sender's mail to News with ⇧N (Escape at the question first,
 then Return) and undoes it, asks before `x` moves an approved sender's message to Spam (Escape, then
 Return, then ⌘Z) and before `e` blocks them (Escape), opens each drawer with `⇧` and its key, jumps

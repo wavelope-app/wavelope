@@ -70,7 +70,7 @@ use crate::mail;
 use crate::margin::{self, Side, Who};
 use crate::original;
 use crate::rich::{self, Rich};
-use crate::store::{Attachment, Email, EmailId, Sender, Store};
+use crate::store::{Attachment, Email, EmailId, Mailbox, Sender, Store};
 use crate::text_field::{TextField, TextFieldEvent};
 use crate::theme::{self, Theme, UI_SCALE, theme, ui_px};
 use crate::ui::{self, ButtonKind, icon};
@@ -485,6 +485,12 @@ impl EmailView {
 
     fn current(&self) -> &Email {
         &self.messages[self.current].email
+    }
+
+    /// The drawer the thread is in (its newest message in one's: `labels::drawer`), pulled out
+    /// over it in the main window.
+    pub fn drawer(&self) -> Option<Mailbox> {
+        labels::drawer(self.messages.iter().map(|message| message.email.mailbox))
     }
 
     /// The messages shown, the thread's (or just the one).

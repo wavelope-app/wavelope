@@ -144,6 +144,24 @@ archive_balances_the_icons() {
   icons=$(($(side trash right) - $(side junk left)))
   ((archive - icons <= 2 && icons - archive <= 2)) || { echo "    $archive wide, the icons $icons"; return 1; }
 }
+# pulled_out_is <mailbox>|none: the drawer the app last said was pulled out, or none.
+pulled_out_is() {
+  local last
+  last=$(grep -oE 'drawer [a-z]+ pulled out|no drawer pulled out' "$log" | tail -1)
+  if [[ "$1" == none ]]; then
+    [[ "$last" == "no drawer pulled out" ]]
+  else
+    [[ "$last" == "drawer $1 pulled out" ]]
+  fi
+}
+# drawer_of <id>: the drawer the message's thread is in, as its page has it: its newest message
+# that's in one (the thread as Store::thread has it: not drafts nor the Trash, but the message).
+drawer_of() {
+  sql "select mailbox from emails where (id = $1 or (thread_id = (select thread_id from emails
+    where id = $1) and mailbox not in ('drafts', 'trash')))
+    and mailbox in ('archive', 'inbox', 'later', 'junk', 'blocked', 'trash')
+    order by received_at desc, id desc limit 1"
+}
 # at_since <what>: the same, logged since the mark.
 at_since() {
   tail -n "+$log_start" "$log" | grep -o "$1 at [0-9]*,[0-9]*" | tail -1 | grep -o '[0-9]*,[0-9]*$'
@@ -272,6 +290,7 @@ check "the drawers are along the bottom of the page" wait_for 3 log_has "drawer 
 check "all of them as far apart" wait_for 3 drawers_equally_apart
 check "the archive's as wide as Spam's, Blocked's and the Trash's together" \
   wait_for 3 archive_balances_the_icons
+check "Sort through's is pulled out, its list open" wait_for 3 pulled_out_is inbox
 sleep 0.6
 shot 01-inbox
 
@@ -308,6 +327,7 @@ check "and it's on the clipboard" equals "$(pbpaste)" "emma@talenthub.io"
 step "A message from a new sender: a band over it says so, with the address; remote content is blocked until it's approved"
 key $KEY_RETURN
 check "Return opens it" wait_for 3 log_has "opened email $recruiter"
+check "Sort through's drawer stays pulled out, the message in it" wait_for 3 pulled_out_is inbox
 check "a band about the new sender is on screen" wait_for 3 log_has "band of email $recruiter at "
 check "over the message, under its subject" above "band of email $recruiter" "$recruiter"
 check "its label, New sender, is stamped on the page" \
@@ -521,6 +541,8 @@ check "in its thread: the proposal, the reply to it, then the contract" \
   wait_for 3 log_since "showed thread of email $contract: 3 messages"
 check "the thread's labels are all of its messages': Archived, the proposal's" \
   wait_for 3 log_since "labels of email $contract: Archived"
+check "and its drawer Sort through, the newest's in one: still pulled out" \
+  wait_for 3 pulled_out_is inbox
 sleep 0.5
 shot 05-thread
 check "the quote at the end of Maria's reply is hidden: a box under it shows it" \
@@ -1075,6 +1097,7 @@ byte=$(id_of "Issue #212: Local-first software, five years on, where sync still 
 check "the newsletter is first" selected_is "$byte"
 key $KEY_RETURN
 check "Return opens it" wait_for 3 log_since "opened email $byte"
+check "no drawer is pulled out: News isn't one" wait_for 3 pulled_out_is none
 check "its first link is on the page" wait_for 3 log_has "link of email $byte at "
 check "two images, as chips (the logo and the picture; not the pixel or the icon)" \
   equals "$(sql "select (length(rich) - length(replace(rich, '\"Image\"', ''))) / 7 from emails where id = $byte")" 2
@@ -1183,12 +1206,18 @@ key $KEY_DOWN
 sleep 0.3
 best=$(sql "select e.id $search_sql order by bm25(emails_search, 10.0, 4.0, 4.0, 2.0, 1.0), e.received_at desc limit 1")
 check "the best match (BM25, the subject weighing most) is first" equals "$(selected)" "$best"
+check "no drawer is pulled out over the results" wait_for 3 pulled_out_is none
 shot 10-search
 key $KEY_RETURN
 check "Return opens it" wait_for 3 log_since "opened email $best"
+expected=$(drawer_of "$best")
+check "the drawer its thread is in ($expected) is pulled out" wait_for 3 pulled_out_is "$expected"
+sleep 0.5
+shot 10a-search-opened
 log_mark
 key $KEY_ESCAPE
 check "Escape goes back to the results" wait_for 3 log_since "showed list"
+check "none pulled out again" wait_for 3 pulled_out_is none
 check "the search has an × in its corner" wait_for 3 log_has "clear search button at "
 position=$(grep -o "clear search button at [0-9]*,[0-9]*" "$log" | tail -1 | grep -o '[0-9]*,[0-9]*$')
 click "${position%,*}" "${position#*,}"
@@ -1354,6 +1383,7 @@ sleep 0.3
 check "h back to the first date's" equals "$(selected)" "$newest_archived"
 key $KEY_RETURN
 check "Return opens a message, on its sheet" wait_for 3 log_since "opened email"
+check "the archive's drawer stays pulled out" wait_for 3 pulled_out_is archive
 sleep 0.5
 shot 14-archived-message
 

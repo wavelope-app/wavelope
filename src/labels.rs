@@ -108,6 +108,15 @@ pub fn of<'a>(messages: impl IntoIterator<Item = (Mailbox, Option<&'a Sender>)>)
     labels
 }
 
+/// The drawer a thread is in, pulled out over its page (`root/drawers.rs`), from where its
+/// messages are, oldest first: its newest message's that's in one (`Mailbox::DRAWERS`), as a
+/// thread's labels are all of its messages'. None if none is (mine, in Sent; News).
+pub fn drawer(mailboxes: impl DoubleEndedIterator<Item = Mailbox>) -> Option<Mailbox> {
+    mailboxes
+        .rev()
+        .find(|mailbox| Mailbox::DRAWERS.contains(mailbox))
+}
+
 /// The labels as the log has them: "Spam, New sender", or "none".
 pub fn names(labels: &[Label]) -> String {
     if labels.is_empty() {
@@ -293,6 +302,21 @@ mod tests {
         assert_eq!(of(thread), [Label::Spam, Label::Archived, Label::NewSender]);
         assert_eq!(names(&of(thread)), "Spam, Archived, New sender");
         assert_eq!(names(&[]), "none");
+    }
+
+    #[test]
+    fn a_thread_is_in_the_drawer_its_newest_message_in_one_is_in() {
+        assert_eq!(drawer([Mailbox::Inbox].into_iter()), Some(Mailbox::Inbox));
+        assert_eq!(drawer([Mailbox::Trash].into_iter()), Some(Mailbox::Trash));
+        // The proposal archived, my answer in Sent, the contract in Sort through.
+        let thread = [Mailbox::Archive, Mailbox::Sent, Mailbox::Inbox];
+        assert_eq!(drawer(thread.into_iter()), Some(Mailbox::Inbox));
+        // My answer the newest: the one before it.
+        let thread = [Mailbox::Later, Mailbox::Archive, Mailbox::Sent];
+        assert_eq!(drawer(thread.into_iter()), Some(Mailbox::Archive));
+        // In none: Sent, News.
+        let thread = [Mailbox::News, Mailbox::Sent];
+        assert_eq!(drawer(thread.into_iter()), None);
     }
 
     #[test]

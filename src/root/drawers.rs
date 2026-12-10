@@ -10,8 +10,10 @@
 //! thread.
 //!
 //! They're level, in their full color, a little shadow under each ("Level"), but on a drawer's
-//! list, where that drawer is pulled out: taller, a shadow under it on the page. The others stay
-//! as they are anywhere else, nothing darkened. On each, its name, how many messages it holds,
+//! list, where that drawer is pulled out: taller, a shadow under it on the page; and on a
+//! message's page, where the drawer it's in is (a thread's newest message in one:
+//! `EmailView::drawer`), wherever it was opened from. The others stay as they are anywhere else,
+//! nothing darkened. On each, its name, how many messages it holds,
 //! read or not (a check when it's empty; not on the archive's, which only fills up:
 //! `Mailbox::counted`), and on its right the key that moves the selected message into it, with an
 //! arrow pointing down into it in its keycap, as wide on every one. A click opens it (Tab and ⇧Tab
@@ -27,7 +29,10 @@ use gpui::{
     linear_color_stop, linear_gradient, point, prelude::*, px,
 };
 
+use std::cell::Cell;
+
 use super::{Anchor, Page, Root};
+use crate::debug_log;
 use crate::format;
 use crate::layout;
 use crate::store::Mailbox;
@@ -99,11 +104,28 @@ fn drawer_icon(mailbox: Mailbox) -> &'static str {
     }
 }
 
-/// How a drawer sits: pulled out (the page is its list), or level (the page is anything else).
+/// How a drawer sits: pulled out (the page is its list, or a message in it), or level (the page
+/// is anything else).
 #[derive(Clone, Copy, PartialEq)]
 enum Sit {
     Out,
     Level,
+}
+
+thread_local! {
+    /// The drawer pulled out (or none) as last logged.
+    static LOGGED_OUT: Cell<Option<Option<Mailbox>>> = const { Cell::new(None) };
+}
+
+/// `drawer MAILBOX pulled out`, or `no drawer pulled out`, when that changes.
+fn log_pulled_out(out: Option<Mailbox>) {
+    if LOGGED_OUT.replace(Some(out)) == Some(out) {
+        return;
+    }
+    match out {
+        Some(mailbox) => debug_log(format_args!("drawer {} pulled out", mailbox.code())),
+        None => debug_log(format_args!("no drawer pulled out")),
+    }
 }
 
 impl Root {
@@ -123,11 +145,15 @@ impl Root {
         self.searching || self.tab.has_drawers()
     }
 
-    /// A drawer's list open, its drawer is pulled out; the others, and anywhere else all of
-    /// them, are level.
-    fn sit(&self, mailbox: Mailbox) -> Sit {
-        let its_list = matches!(self.page, Page::List) && !self.searching && self.tab == mailbox;
-        if its_list { Sit::Out } else { Sit::Level }
+    /// A drawer's list open, its drawer is pulled out; a message's page, the drawer its thread
+    /// is in. The others, and anywhere else all of them, are level.
+    fn sit(&self, mailbox: Mailbox, cx: &App) -> Sit {
+        let out = match &self.page {
+            Page::List => !self.searching && self.tab == mailbox,
+            Page::Email(view) => view.read(cx).drawer() == Some(mailbox),
+            Page::Settings(_) | Page::Compose { .. } => false,
+        };
+        if out { Sit::Out } else { Sit::Level }
     }
 
     /// The mist along the bottom of the page and the drawers in it. While one swallows an
@@ -138,6 +164,11 @@ impl Root {
         theme: &Theme,
         cx: &mut Context<Self>,
     ) -> AnyElement {
+        log_pulled_out(
+            Mailbox::DRAWERS
+                .into_iter()
+                .find(|&mailbox| self.sit(mailbox, cx) == Sit::Out),
+        );
         let mist = linear_gradient(
             180.,
             linear_color_stop(theme.background.opacity(0.), 0.),
@@ -181,7 +212,7 @@ impl Root {
         theme: &Theme,
         cx: &mut Context<Self>,
     ) -> AnyElement {
-        let sit = self.sit(mailbox);
+        let sit = self.sit(mailbox, cx);
         let count = self.counts.get(&mailbox).copied().unwrap_or(0);
         let colors = theme.drawer_holding(mailbox, count);
         let lower = if sit == Sit::Out { 0. } else { LEVEL };

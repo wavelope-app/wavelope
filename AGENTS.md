@@ -107,7 +107,8 @@ phases.
   `band of email N at X,Y`, `approve button at X,Y`, `block button at X,Y`, `label NAME at X,Y`
   (`labels.rs`: `label New sender`), `drawer MAILBOX at X,Y` and its sides, `drawer MAILBOX's
   left at X,Y` and `drawer MAILBOX's right at X,Y` (`root/drawers.rs`), `tab MAILBOX at X,Y`
-  (`root.rs`), `drawing of empty MAILBOX at X,Y` (`empty.rs`), `title MAILBOX at X,Y`, `empty
+  (`root.rs`), `drawer MAILBOX pulled out` and `no drawer pulled out` (as that changes:
+  `root/drawers.rs`), `drawing of empty MAILBOX at X,Y` (`empty.rs`), `title MAILBOX at X,Y`, `empty
   trash button at X,Y` (`mail_list.rs`), `clear search button at X,Y` (`email_view.rs`,
   `mail_list.rs`, `root.rs`, where the test clicks, through `layout::log_position`); `added
   sample mail` (`main.rs`); `asked about emptying the trash`, `cancelled emptying the trash`
