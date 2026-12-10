@@ -191,6 +191,14 @@ above() {
   [[ -n "$thing" && -n "$text" ]] && ((${thing#*,} < ${text#*,})) ||
     { echo "    $1 at $thing, text at $text"; return 1; }
 }
+# centered_under <what> <over>: what the app logged at <what> is in the middle of the column, as
+# <over> is (a sheet or a row, by its middle: within a point), and below it.
+centered_under() {
+  local thing over
+  thing=$(at "$1") over=$(at "$2")
+  [[ -n "$thing" && -n "$over" ]] && close_to "${thing%,*}" "${over%,*}" &&
+    ((${thing#*,} > ${over#*,})) || { echo "    $1 at $thing, $2 at $over"; return 1; }
+}
 # stamped_by_sheet <label> <id>: the label is stamped on the right of the message's sheet (past
 # its right edge: as far right of the band's middle as its text starts left of it, and the sheet's
 # padding) and above the band under the subject: level with the subject.
@@ -1713,7 +1721,7 @@ key $KEY_RETURN
 check "back to the system's appearance, the ⋮ menu's first row" \
   wait_for 3 log_since "appearance: system"
 
-step "The Trash keeps mail 30 days; Empty deletes all of it for good, after asking"
+step "The Trash keeps mail 30 days; Permanently delete all, under it, deletes all of it for good, after asking"
 log_mark
 key $KEY_BACKSPACE shift
 check "⇧⌫ shows the Trash" wait_for 3 log_since "showed tab trash"
@@ -1724,13 +1732,18 @@ waiting=$(sql "select count(*) from $MAIL e where mailbox = 'trash' and exists
   (select 1 from pending_changes p where p.email_id = e.id and p.change = 'send')")
 doomed=$((trashed - waiting))
 check "with mail in it" bash -c "(( $doomed > 0 ))"
-check "and Empty on the right" wait_for 3 log_has "empty trash button at "
+key $KEY_G shift
+sleep 0.3
+last=$(selected)
+check "Permanently delete all is on the page" wait_for 3 log_has "empty trash button at "
+check "under the last, in the middle" \
+  wait_for 3 centered_under "empty trash button" "email $last in the list"
 sleep 0.8
 shot 16c-trash
 position=$(at "empty trash button")
 log_mark
 click "${position%,*}" "${position#*,}"
-check "Empty asks first" wait_for 3 log_since "asked about emptying the trash"
+check "it asks first" wait_for 3 log_since "asked about emptying the trash"
 sleep 0.4
 shot 16d-empty-trash-question
 key $KEY_ESCAPE
@@ -1739,7 +1752,7 @@ check "the Trash keeps it all" \
   equals "$(sql "select count(*) from $MAIL where mailbox = 'trash'")" "$trashed"
 log_mark
 click "${position%,*}" "${position#*,}"
-check "Empty asks again" wait_for 3 log_since "asked about emptying the trash"
+check "it asks again" wait_for 3 log_since "asked about emptying the trash"
 key $KEY_RETURN
 check "Return: everything in it deleted for good (but what's waiting to be sent)" \
   wait_for 3 log_since "emptied the trash: $doomed emails"

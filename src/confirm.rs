@@ -1,10 +1,11 @@
 //! A question before doing something that lasts or that undoes a choice made: moving a sender to
 //! News files their mail there from now on (`⇧N`); moving an approved sender's message to spam
 //! (`x`), or blocking them (`e`), goes back on approving them (`mail::asks_first`); emptying the
-//! Trash deletes what's in it for good (its Empty button). Over the page, a sheet with the question
-//! and its two answers, each led by its key: Return does it, Escape doesn't (nor does a click
-//! beside the sheet, or the keyboard going elsewhere: another tab, ⌘N). While it's open it has the
-//! keyboard, in the `Modal` key context, where the mail shortcuts don't work (`keys::bind_keys`).
+//! Trash deletes what's in it for good (its "Permanently delete all"). Over the page, a sheet with
+//! the question and its two answers, each led by its key: Return does it, Escape doesn't (nor does
+//! a click beside the sheet, or the keyboard going elsewhere: another tab, ⌘N). While it's open it
+//! has the keyboard, in the `Modal` key context, where the mail shortcuts don't work
+//! (`keys::bind_keys`).
 
 use gpui::{
     App, AppContext, ClickEvent, Context, Entity, EventEmitter, FocusHandle, KeyBinding,
@@ -283,8 +284,8 @@ impl Words {
         Words { title, detail, yes }
     }
 
-    /// Whether to empty the Trash, `count` messages deleted for good; `staying` are waiting to
-    /// be sent, and stay until they've gone.
+    /// Whether to empty the Trash ("Permanently delete all", under its mail), `count` messages
+    /// deleted for good; `staying` are waiting to be sent, and stay until they've gone.
     pub fn empty_trash(count: usize, staying: usize) -> Self {
         let messages = match (count, staying) {
             (1, 0) => "the message".to_string(),
@@ -302,9 +303,9 @@ impl Words {
             )),
         }
         Words {
-            title: "Empty the Trash?".into(),
+            title: "Permanently delete all?".into(),
             detail,
-            yes: "Empty",
+            yes: "Delete all",
         }
     }
 }

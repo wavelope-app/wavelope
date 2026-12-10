@@ -4,9 +4,9 @@ use std::cell::Cell;
 use std::rc::Rc;
 
 use gpui::{
-    Anchor, AnyElement, App, Div, ElementId, Font, FontWeight, Hsla, MouseButton, MouseDownEvent,
-    MouseMoveEvent, SharedString, Stateful, StyledText, TextRun, anchored, deferred, div,
-    prelude::*, px, svg,
+    Anchor, AnyElement, App, Div, EdgesRefinement, ElementId, Font, FontWeight, Hsla, MouseButton,
+    MouseDownEvent, MouseMoveEvent, SharedString, Stateful, StyledText, TextRun, anchored,
+    deferred, div, prelude::*, px, svg,
 };
 
 use crate::address;
@@ -366,22 +366,37 @@ fn keycap(key: &'static str, background: Hsla, border: Hsla, color: Hsla) -> Div
         .child(key)
 }
 
-/// A button that loses what's there for good, in red: the Trash's Empty (it asks first).
+/// How tall a `danger_button` is.
+pub const DANGER_BUTTON_HEIGHT: f32 = 36. * UI_SCALE;
+
+/// A button that deletes something for good: outlined in red, its label red too, nothing filled
+/// in (the Trash's "Permanently delete all", and a thread's there; each asks first).
 pub fn danger_button(id: &'static str, label: &'static str, theme: &Theme) -> Stateful<Div> {
-    let hover = theme.danger.opacity(0.88);
+    let hover = theme.danger.opacity(0.08);
     div()
         .id(id)
         .flex_none()
-        .h(ui_px(30.))
+        .h(px(DANGER_BUTTON_HEIGHT))
         .flex()
         .items_center()
-        .px(px(14.))
+        .px(px(18.))
         .rounded(px(8.))
-        .bg(theme.danger)
+        // 1.5 px, between gpui's 1 and 2.
+        .map(|mut this| {
+            let width = Some(px(1.5).into());
+            this.style().border_widths = EdgesRefinement {
+                top: width,
+                right: width,
+                bottom: width,
+                left: width,
+            };
+            this
+        })
+        .border_color(theme.danger)
         .cursor_pointer()
-        .text_size(ui_px(14.))
+        .text_size(ui_px(15.))
         .font_weight(gpui::FontWeight::SEMIBOLD)
-        .text_color(theme.accent_text)
+        .text_color(theme.danger)
         .hover(move |style| style.bg(hover))
         // Keep the keyboard where it is (the list, not the button).
         .on_mouse_down(MouseButton::Left, |_, window, _| window.prevent_default())

@@ -103,6 +103,9 @@ const TRASH_NOTE_SIZE: f32 = 14. * UI_SCALE;
 const TRASH_NOTE_LINE_HEIGHT: f32 = 20. * UI_SCALE;
 const TRASH_NOTE_ABOVE: f32 = 18.;
 const TRASH_NOTE_BOTTOM: f32 = 22.;
+/// The room between the Trash's last row and its "Permanently delete all" (`Row::DeleteAll`),
+/// more than between rows: it's for all of them.
+const DELETE_ALL_ABOVE: f32 = 28.;
 /// A message's subject and the start of its text, in the interface's scale.
 const SUBJECT_SIZE: f32 = 19. * UI_SCALE;
 const SUBJECT_LINE_HEIGHT: f32 = 27. * UI_SCALE;
@@ -131,14 +134,14 @@ pub enum MailListEvent {
     Open(EmailId),
     /// ⌘-click: in its own window.
     OpenInWindow(EmailId),
-    /// The Trash's Empty button: everything in it deleted for good, once asked.
+    /// The Trash's "Permanently delete all": everything in it deleted for good, once asked.
     EmptyTrash,
 }
 
 #[derive(Clone, Debug, PartialEq)]
 enum Row {
     /// The list's name over it, a drawer's or a tab's (not a search's), underlined in its color
-    /// (`Theme::section`); the Trash's with what it does with old mail, and Empty.
+    /// (`Theme::section`); the Trash's with what it does with old mail.
     Title(Mailbox),
     /// A heading over a section: a date over the messages from then (Today, Last week, October
     /// 2025), small and in capitals, a faint line after it.
@@ -152,6 +155,9 @@ enum Row {
     },
     /// The end of what's loaded, with more to come: showing it loads the next page.
     More,
+    /// The Trash's last row, under its mail, in the middle: "Permanently delete all", outlined in
+    /// red (`MailListEvent::EmptyTrash`: it asks first).
+    DeleteAll,
 }
 
 pub struct MailList {
@@ -632,6 +638,7 @@ impl MailList {
                 }
                 render_more(cx)
             }
+            Row::DeleteAll => self.render_delete_all(cx),
         };
         let row = &self.rows[index];
         div()
@@ -641,7 +648,10 @@ impl MailList {
             // A message's or a heading's row is as tall as `row_height` says (as its parts make
             // it anyway), so where each is in the list is known without laying it out.
             .when(
-                matches!(row, Row::Email(_) | Row::Heading(_) | Row::Title(_)),
+                matches!(
+                    row,
+                    Row::Email(_) | Row::Heading(_) | Row::Title(_) | Row::DeleteAll
+                ),
                 |this| this.h(px(row_height(&self.rows, index))),
             )
             .child(div().w(px(self.column_width)).child(content))
@@ -650,7 +660,7 @@ impl MailList {
 
     /// The list's name over it, in the middle of the column, a little gray (as a heading is),
     /// underlined in its color; the line drawn in from the left as the list opens. The Trash's
-    /// says under it how long it keeps mail, and has Empty on the right while it has any.
+    /// says under it how long it keeps mail.
     fn render_title(
         &self,
         mailbox: Mailbox,
@@ -678,33 +688,6 @@ impl MailList {
                 .child(format!(
                     "Messages in the Trash are deleted for good after {TRASH_DAYS} days."
                 ))
-        });
-        let empty = (trash && !self.emails.is_empty()).then(|| {
-            div()
-                .absolute()
-                .right_0()
-                .top(px(TITLE_TOP))
-                .h(px(TITLE_LINE_HEIGHT))
-                .flex()
-                .items_center()
-                .child(
-                    ui::danger_button("empty-trash", "Empty", theme)
-                        .on_click(cx.listener(|_, _, _, cx| cx.emit(MailListEvent::EmptyTrash)))
-                        // Where it is, for the e2e test to click.
-                        .child(
-                            canvas(
-                                |bounds, _, _| {
-                                    layout::log_position(
-                                        "empty trash button".into(),
-                                        bounds.center(),
-                                    )
-                                },
-                                |_, _, _, _| {},
-                            )
-                            .absolute()
-                            .size_full(),
-                        ),
-                )
         });
         let name = div()
             .pt(px(TITLE_TOP))
@@ -744,7 +727,34 @@ impl MailList {
             .relative()
             .child(name)
             .children(note)
-            .children(empty)
+            .into_any_element()
+    }
+
+    /// The Trash's "Permanently delete all", under its mail, in the middle.
+    fn render_delete_all(&self, cx: &mut Context<Self>) -> AnyElement {
+        let theme = theme(cx);
+        div()
+            .pt(px(DELETE_ALL_ABOVE))
+            .flex()
+            .justify_center()
+            .child(
+                ui::danger_button("empty-trash", "Permanently delete all", theme)
+                    .on_click(cx.listener(|_, _, _, cx| cx.emit(MailListEvent::EmptyTrash)))
+                    // Where it is, for the e2e test to click.
+                    .child(
+                        canvas(
+                            |bounds, _, _| {
+                                layout::log_position("empty trash button".into(), bounds.center())
+                            },
+                            |_, _, _, _| {},
+                        )
+                        .absolute()
+                        // From its top left: the button's padding would push it over.
+                        .top_0()
+                        .left_0()
+                        .size_full(),
+                    ),
+            )
             .into_any_element()
     }
 
@@ -1100,6 +1110,7 @@ fn row_height(rows: &[Row], index: usize) -> f32 {
         Row::Empty { drawing: None, .. } => EMPTY_HEIGHT,
         Row::Empty { .. } => EMPTY_DRAWN_HEIGHT,
         Row::More => MORE_HEIGHT,
+        Row::DeleteAll => DELETE_ALL_ABOVE + ui::DANGER_BUTTON_HEIGHT,
     }
 }
 
@@ -1290,7 +1301,7 @@ fn section_starts(rows: &[Row]) -> Vec<usize> {
                 }
                 new_section = false;
             }
-            Row::More => {}
+            Row::More | Row::DeleteAll => {}
         }
     }
     starts
@@ -1402,6 +1413,10 @@ fn mailbox_rows(
     }
     if has_more {
         rows.push(Row::More);
+    }
+    // All of it, loaded or not.
+    if mailbox == Mailbox::Trash {
+        rows.push(Row::DeleteAll);
     }
     rows
 }
@@ -1641,6 +1656,36 @@ mod tests {
         for query in ["", "nothing like it"] {
             let (_, rows) = search_rows(&store, query);
             assert!(matches!(rows[..], [Row::Empty { drawing: None, .. }]));
+        }
+    }
+
+    #[test]
+    fn the_trash_ends_with_permanently_delete_all_after_all_of_it() {
+        let store = Store::open_in_memory().unwrap();
+        sample::seed(&store).unwrap();
+        let trash = load(&store, Mailbox::Trash, None, PAGE);
+        assert!(!trash.is_empty());
+        let rows = mailbox_rows(Mailbox::Trash, &trash, false, Local::now());
+        assert_eq!(rows.last(), Some(&Row::DeleteAll));
+        assert_eq!(rows.iter().filter(|row| **row == Row::DeleteAll).count(), 1);
+        // With more to load, under "Loading more…": it's for all of it.
+        let rows = mailbox_rows(Mailbox::Trash, &trash, true, Local::now());
+        assert!(matches!(
+            rows[rows.len() - 2..],
+            [Row::More, Row::DeleteAll]
+        ));
+        assert!(
+            (row_height(&rows, rows.len() - 1) - (DELETE_ALL_ABOVE + ui::DANGER_BUTTON_HEIGHT))
+                .abs()
+                < 0.01
+        );
+        // Empty, there's nothing to delete; nor anywhere else.
+        let rows = mailbox_rows(Mailbox::Trash, &[], false, Local::now());
+        assert!(!rows.contains(&Row::DeleteAll));
+        for mailbox in Mailbox::ALL.into_iter().filter(|m| *m != Mailbox::Trash) {
+            let emails = load(&store, mailbox, None, PAGE);
+            let rows = mailbox_rows(mailbox, &emails, false, Local::now());
+            assert!(!rows.contains(&Row::DeleteAll), "{mailbox:?}");
         }
     }
 

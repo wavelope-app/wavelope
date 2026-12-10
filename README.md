@@ -147,8 +147,9 @@ What it's for:
   thread of only mine back where it was (in no drawer: Sent, Drafts). A discarded draft goes there
   too, on its own. A reply sent into a thread in the Trash brings it back where it was. The Trash
   is a drawer; Drafts is the last tab. It keeps a thread 30 days, as it says under its name, then
-  deletes it for good (as the app starts, and every hour while it runs); Empty, red, on the right
-  of its name, deletes all of it for good, after asking (Return, Escape). Gone for good, the
+  deletes it for good (as the app starts, and every hour while it runs); "Permanently delete
+  all", outlined in red in the middle under its mail, deletes all of it for good, after asking
+  (Return, Escape). Gone for good, the
   server's told to destroy it too, and ⌘Z has nothing of it to put back. What's waiting to be sent
   stays until it's gone (the server needs it to send it).
 - **Blocking.** `e` (beside `q` on a new sender's message) blocks the sender for good: their
@@ -362,7 +363,7 @@ and `q` have none (`⌘E` is monospaced while writing, `⌘Q` quits), nor has `w
 | `root/more_menu.rs` | the ⋮ menu and its keys |
 | `root/drawers.rs` | the inbox's drawers along the bottom of every page with mail, in a mist: Sort through, Get back to, the archive; pulled out (its list, or a message in it) or level; their counts and keys |
 | `tab_pill.rs` | the open tab's pill sliding over to the next one |
-| `mail_list.rs` | the list of messages: its name over it (the Trash's with how long it keeps mail, and Empty), and the dates over a mailbox's, paged |
+| `mail_list.rs` | the list of messages: its name over it (the Trash's with how long it keeps mail; under its mail, "Permanently delete all"), and the dates over a mailbox's, paged |
 | `underline.rs` | the line under the open drawer's name, thinning out to a point on the left and a soft tip on the right, drawn in as it opens (its outline unit tested) |
 | `email_view.rs` | a message on its sheet: body, attachments, marking it read in its corner; the band over a new or blocked sender's (their address, what doesn't load, Approve and Block); its thread, every message in full, the current one with the gold dot |
 | `margin.rs` | who wrote a message, beside its sheet: their picture, name and when, theirs on the left, mine on the right |
@@ -467,7 +468,8 @@ label, Archived, staying where it is; `a` there shaking it, archived already; in
 archive's list, m folding its corner back down and up again), scrolls the archive until it loads the
 next page and goes to its very end with G, glides half a page down and back up its list with ⌃D and
 ⌃U (the selection staying, a nudge of the mouse too), moves through the ⋮ menu by keyboard, switches
-to dark mode and back, empties the Trash (Escape at the question first, then Return), opens the
+to dark mode and back, empties the Trash with the button under its last row, in the middle (Escape
+at the question first, then Return), opens the
 settings and the shortcuts, and quits and relaunches, a message 30 days in the Trash (by hand)
 deleted for good as it starts. Each step is checked against the app's log (`WATERWAY_DEBUG`) and the
 database. Screenshots, the log and a recording go to `target/e2e/<timestamp>/`.
