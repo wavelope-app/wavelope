@@ -38,6 +38,9 @@ pub enum MailAction {
     SortThrough,
     /// Marks a message read, or unread again.
     ToggleRead,
+    /// `m` on a list's row (`Root` makes it so: no key of its own): with any of the thread
+    /// unread, marks all of it read; read, its newest message that came in unread again.
+    ToggleThreadRead,
     /// `x`: moves a message's thread to Spam (from the Trash too). Not mine.
     Spam,
     /// Approves the sender (unblocking them, if they're blocked).
@@ -60,6 +63,7 @@ impl MailAction {
             MailAction::GetBackTo => "get back to",
             MailAction::SortThrough => "sort through",
             MailAction::ToggleRead => "read",
+            MailAction::ToggleThreadRead => "read thread",
             MailAction::Spam => "spam",
             MailAction::ApproveSender => "approve",
             MailAction::News => "news",
@@ -360,6 +364,7 @@ fn change(store: &Store, action: MailAction, email_id: EmailId) -> Result<Option
         MailAction::GetBackTo => file_thread(store, &email, Mailbox::Later, "Moved to Get back to"),
         MailAction::SortThrough => sort_through(store, &email),
         MailAction::ToggleRead => toggle_read(store, &email).map(Some),
+        MailAction::ToggleThreadRead => toggle_thread_read(store, &email).map(Some),
         MailAction::Spam => spam(store, &email),
         MailAction::ApproveSender => approve_sender(store, &email),
         MailAction::News => news(store, &email),
@@ -442,6 +447,45 @@ fn toggle_read(store: &Store, email: &Email) -> Result<Done> {
             id: email.id,
             seen: email.seen,
         }],
+    })
+}
+
+/// The thread read, all of it, if any of it is unread; read already, its newest message that came
+/// in (or its newest) unread again.
+fn toggle_thread_read(store: &Store, email: &Email) -> Result<Done> {
+    let thread = store.thread(email.id)?;
+    let unread: Vec<EmailId> = thread
+        .iter()
+        .filter(|other| !other.seen)
+        .map(|other| other.id)
+        .collect();
+    let (changed, seen) = if unread.is_empty() {
+        let newest = thread
+            .iter()
+            .rev()
+            .find(|other| other.role == Role::Received)
+            .or(thread.last())
+            .map(|newest| newest.id)
+            .context("the thread is empty")?;
+        (vec![newest], false)
+    } else {
+        (unread, true)
+    };
+    let word = if seen { "read" } else { "unread" };
+    let mut revert = Vec::new();
+    for id in changed {
+        if store.set_seen(id, seen)? {
+            debug_log(format_args!("marked email {id} {word}"));
+            revert.push(Revert::Seen { id, seen: !seen });
+        }
+    }
+    Ok(Done {
+        email_id: email.id,
+        thread_id: email.thread_id,
+        label: format!("Marked as {word}").into(),
+        to: None,
+        stayed: false,
+        revert,
     })
 }
 
@@ -1435,6 +1479,30 @@ mod tests {
             assert!(asks_first(&store, action, id).is_none(), "{action:?}");
         }
         assert_eq!(MailAction::Archive.code(), "archive");
+    }
+
+    #[test]
+    fn m_on_a_row_reads_the_whole_thread_or_its_newest_unread_again() {
+        let store = store();
+        let contract = contract(&store);
+        let thread = store.thread(contract).unwrap();
+        let proposal = thread[0].id;
+        store.set_seen(proposal, false).unwrap();
+        let read = apply(&store, MailAction::ToggleThreadRead, contract)
+            .unwrap()
+            .unwrap();
+        assert_eq!(read.label, "Marked as read");
+        assert!(thread.iter().all(|email| seen(&store, email.id)));
+        let unread = apply(&store, MailAction::ToggleThreadRead, contract)
+            .unwrap()
+            .unwrap();
+        assert_eq!(unread.label, "Marked as unread");
+        // Its newest that came in, not mine.
+        assert!(!seen(&store, contract));
+        assert!(seen(&store, proposal) && seen(&store, thread[1].id));
+        revert(&store, &unread).unwrap();
+        revert(&store, &read).unwrap();
+        assert!(!seen(&store, contract) && !seen(&store, proposal));
     }
 
     #[test]

@@ -69,16 +69,45 @@ pub(super) fn email_row(row: &Row) -> rusqlite::Result<Email> {
 /// multi-byte character.
 pub(super) fn summary_select() -> String {
     format!(
-        "SELECT e.id, {}, e.seen, e.from_name, e.from_address, e.to_addresses, e.subject,
-                CASE WHEN e.preview IS NULL THEN substr(e.body, 1, {PREVIEW_SOURCE_CHARS}) END
-                    AS body_start,
-                e.received_at,
-                (SELECT count(*) FROM attachments a WHERE a.email_id = e.id) AS attachment_count,
-                coalesce((SELECT s.approved FROM senders s WHERE s.address = e.from_address), 1)
-                    AS sender_approved,
-                (SELECT count(*) FROM emails c WHERE c.thread_id = e.thread_id) AS thread_size,
-                e.preview
-         FROM emails e JOIN threads t ON t.id = e.thread_id",
+        "SELECT {} FROM emails e JOIN threads t ON t.id = e.thread_id",
+        summary_columns("e.subject", "e.received_at")
+    )
+}
+
+/// A thread's subject: its first message's, as its page has it.
+pub(super) const THREAD_SUBJECT: &str = "(SELECT f.subject FROM emails f
+    WHERE f.thread_id = e.thread_id ORDER BY f.received_at, f.id LIMIT 1)";
+
+/// A list's row for each thread `t` (`summary_row`): its oldest message that came in unread, or,
+/// all of it read, its newest, as `e`; under the thread's subject (`THREAD_SUBJECT`), dated when
+/// it was last written in (`latest_at`), so the list is in the order its dates are. Unread while
+/// any of it is, as the row's own message is: its folded corner is that message's, as its sheet
+/// has it.
+pub(super) fn thread_row_select() -> String {
+    format!(
+        "SELECT {} FROM threads t JOIN emails e ON e.id = coalesce(
+             (SELECT u.id FROM emails u
+              WHERE u.thread_id = t.id AND u.role = 'received' AND NOT u.seen
+              ORDER BY u.received_at, u.id LIMIT 1),
+             (SELECT n.id FROM emails n
+              WHERE n.thread_id = t.id ORDER BY n.received_at DESC, n.id DESC LIMIT 1))",
+        summary_columns(THREAD_SUBJECT, "t.latest_at")
+    )
+}
+
+/// The columns `summary_row` reads, with the subject and the date from `subject` and
+/// `received_at`.
+pub(super) fn summary_columns(subject: &str, received_at: &str) -> String {
+    format!(
+        "e.id, {}, e.seen, e.from_name, e.from_address, e.to_addresses, {subject} AS subject,
+         CASE WHEN e.preview IS NULL THEN substr(e.body, 1, {PREVIEW_SOURCE_CHARS}) END
+             AS body_start,
+         {received_at} AS received_at,
+         (SELECT count(*) FROM attachments a WHERE a.email_id = e.id) AS attachment_count,
+         coalesce((SELECT s.approved FROM senders s WHERE s.address = e.from_address), 1)
+             AS sender_approved,
+         (SELECT count(*) FROM emails c WHERE c.thread_id = e.thread_id) AS thread_size,
+         e.preview",
         place_columns()
     )
 }

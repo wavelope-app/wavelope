@@ -43,7 +43,7 @@ use crate::glide::{Glide, StillMouse};
 use crate::keys::{HalfPageDown, HalfPageUp};
 use crate::layout::{self, Layout};
 use crate::shake;
-use crate::store::{EmailId, EmailSummary, Mailbox, Store, TRASH_DAYS};
+use crate::store::{EmailId, EmailSummary, Mailbox, Store, TRASH_DAYS, ThreadId};
 use crate::theme::{self, Theme, UI_SCALE, theme, ui_px};
 use crate::ui::{self, icon};
 use crate::underline;
@@ -250,10 +250,11 @@ impl MailList {
     }
 
     /// Reads the list again (as many pages as were loaded), keeping the scroll position, and the
-    /// selection on the same message, or on the one that took its place if it's gone (archived,
-    /// say).
+    /// selection on the same thread (its row may show another of its messages now), or on the
+    /// one that took its place if it's gone (archived, say).
     pub fn reload(&mut self, cx: &mut Context<Self>) {
         let selected_index = self.selected_index();
+        let selected_thread = selected_index.map(|index| self.emails[index].thread_id);
         let scroll_top = self.list_state.logical_scroll_top();
         let store = cx.global::<Store>();
         let (emails, rows, has_more) = match &self.mode {
@@ -279,12 +280,34 @@ impl MailList {
         self.list_state.reset(self.rows.len());
         self.list_state.scroll_to(scroll_top);
         self.log_loaded();
+        if self.selected().is_none()
+            && let Some(row) = selected_thread.and_then(|thread| self.row_of_thread(thread))
+        {
+            self.set_selected(row);
+        }
         // Something is always selected, for the keyboard: the first message to start with.
         if self.selected().is_none() && !self.emails.is_empty() {
             let index = selected_index.unwrap_or(0).min(self.emails.len() - 1);
             self.set_selected(self.emails[index].id);
         }
         cx.notify();
+    }
+
+    /// The row a thread has in the list: the message it shows.
+    fn row_of_thread(&self, thread: ThreadId) -> Option<EmailId> {
+        self.emails
+            .iter()
+            .find(|email| email.thread_id == thread)
+            .map(|email| email.id)
+    }
+
+    /// The row a message is in: its own, or its thread's (which shows another of its messages).
+    pub fn row_for(&self, id: EmailId, cx: &App) -> Option<EmailId> {
+        if self.emails.iter().any(|email| email.id == id) {
+            return Some(id);
+        }
+        let thread = cx.global::<Store>().thread_of(id).ok().flatten()?;
+        self.row_of_thread(thread)
     }
 
     fn log_loaded(&self) {
@@ -388,9 +411,12 @@ impl MailList {
         self.emails.iter().position(|email| email.id == id)
     }
 
-    /// Selects a message, if it's in the list.
+    /// Selects a message's row, if it's in the list: its own, or its thread's.
     pub fn select(&mut self, id: EmailId, cx: &mut Context<Self>) {
-        if let Some(index) = self.emails.iter().position(|email| email.id == id) {
+        let row = self.row_for(id, cx);
+        if let Some(index) =
+            row.and_then(|row| self.emails.iter().position(|email| email.id == row))
+        {
             self.select_index(index, cx);
         }
     }
@@ -754,9 +780,14 @@ impl MailList {
         // In Blocked, everyone's blocked: none of them is new.
         let new_sender = !email.sender_approved && !outgoing && email.mailbox != Mailbox::Blocked;
         let searching = matches!(self.mode, ListMode::Search(_));
-        // Listed in a mailbox it's in too (News, what's in Get back to from there), it says where
-        // else it is, in that drawer's colors.
-        let kept = matches!(self.mode, ListMode::Mailbox(list) if list != email.mailbox);
+        // Listed in a mailbox its thread is in too (News, what's in Get back to from there), it
+        // says where else it is, in that drawer's colors.
+        let kept = match (&self.mode, email.also_in, email.thread_mailbox) {
+            (ListMode::Mailbox(list), Some(also), Some(place)) if *list == also => Some(place),
+            _ => None,
+        };
+        // Where a search result's thread is (a thread of only mine: Sent, or Drafts).
+        let place = email.thread_mailbox.unwrap_or(email.mailbox);
         // Read or not, every sheet's text is in full color: easier to read. What's unread has its
         // corner folded down and its subject semibold; what's read, its subject regular.
         let (subject_color, preview_color) = (theme.text, theme.secondary_text);
@@ -807,15 +838,11 @@ impl MailList {
             })
             .child(div().flex_1())
             .when(searching, |this| {
-                this.child(ui::badge(
-                    email.mailbox.name(),
-                    theme.secondary_text,
-                    theme.hover,
-                ))
+                this.child(ui::badge(place.name(), theme.secondary_text, theme.hover))
             })
-            .when(kept, |this| {
-                let colors = theme.drawer(email.mailbox);
-                this.child(ui::badge(email.mailbox.name(), colors.text, colors.front))
+            .when_some(kept, |this, kept| {
+                let colors = theme.drawer(kept);
+                this.child(ui::badge(kept.name(), colors.text, colors.front))
             });
         // Who it's from (a new sender's name purple, with a question mark before it), a faint
         // chevron and the start of its text. Every sheet has room for the line, so they're all

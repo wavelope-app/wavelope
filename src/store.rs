@@ -380,37 +380,79 @@ impl Store {
             .optional()?)
     }
 
-    /// A mailbox's messages, newest first. (The lists page through them: `emails_after`.)
+    /// The messages in a mailbox, each on its own (mine in Sent or Drafts: `Role::mailbox_in`; in
+    /// News, what's in Get back to from it too), newest first. (The lists have a row for each
+    /// thread: `emails_after`.)
     #[cfg(test)]
     pub fn emails(&self, mailbox: Mailbox, limit: usize) -> Result<Vec<EmailSummary>> {
-        self.emails_after(mailbox, None, limit)
+        static SQL: LazyLock<String> = LazyLock::new(|| {
+            format!(
+                "{} WHERE {MAILBOX_OF} = ?1
+                      OR (?1 = 'news' AND e.role = 'received' AND t.also_in = 'news')
+                 ORDER BY e.received_at DESC, e.id DESC LIMIT ?2",
+                summary_select()
+            )
+        });
+        let mut statement = self.connection.prepare_cached(&SQL)?;
+        let rows = statement.query_map(params![mailbox, limit as i64], summary_row)?;
+        Ok(rows.collect::<rusqlite::Result<_>>()?)
     }
 
-    /// The next page of a mailbox: up to `limit` messages after `after` (one already listed),
-    /// newest first. A page starts where the last one ended, whatever came in meanwhile. A
-    /// message is in its thread's mailbox, mine in Sent or Drafts (`Role::mailbox_in`); News has
-    /// what's in Get back to from it too (`ThreadState::also_in`).
+    /// The next page of a mailbox's list: up to `limit` rows after `after` (one already listed),
+    /// newest first, a row for each thread. A page starts where the last one ended, whatever came
+    /// in meanwhile.
+    ///
+    /// - A drawer, and News: its threads (News has those in Get back to from it too:
+    ///   `ThreadState::also_in`), each by its row's message (`thread_row_select`), in the order
+    ///   they were last written in.
+    /// - Sent: each thread I've written in, by my latest message in it, but in the Trash.
+    /// - Drafts: each draft (a thread of its own), but in the Trash.
     pub fn emails_after(
         &self,
         mailbox: Mailbox,
         after: Option<&EmailSummary>,
         limit: usize,
     ) -> Result<Vec<EmailSummary>> {
-        static SQL: LazyLock<String> = LazyLock::new(|| {
+        static THREADS: LazyLock<String> = LazyLock::new(|| {
             format!(
-                "{} WHERE ({MAILBOX_OF} = ?1
-                         OR (?1 = 'news' AND e.role = 'received' AND t.also_in = 'news'))
+                "{} WHERE (t.mailbox = ?1 OR (?1 = 'news' AND t.also_in = 'news'))
+                   AND (?2 IS NULL OR (t.latest_at, t.id) < (?2, ?3))
+                 ORDER BY t.latest_at DESC, t.id DESC LIMIT ?4",
+                thread_row_select()
+            )
+        });
+        static SENT: LazyLock<String> = LazyLock::new(|| {
+            format!(
+                "SELECT {} FROM emails e JOIN threads t ON t.id = e.thread_id
+                 WHERE e.role = 'sent' AND t.mailbox IS NOT 'trash'
+                   AND NOT EXISTS (SELECT 1 FROM emails n
+                                   WHERE n.thread_id = e.thread_id AND n.role = 'sent'
+                                     AND (n.received_at, n.id) > (e.received_at, e.id))
+                   AND (?2 IS NULL OR (e.received_at, e.id) < (?2, ?3))
+                 ORDER BY e.received_at DESC, e.id DESC LIMIT ?4",
+                summary_columns(THREAD_SUBJECT, "e.received_at")
+            )
+        });
+        static DRAFTS: LazyLock<String> = LazyLock::new(|| {
+            format!(
+                "{} WHERE e.role = 'draft' AND t.mailbox IS NOT 'trash' AND ?1 = 'drafts'
                    AND (?2 IS NULL OR (e.received_at, e.id) < (?2, ?3))
                  ORDER BY e.received_at DESC, e.id DESC LIMIT ?4",
                 summary_select()
             )
         });
-        let mut statement = self.connection.prepare_cached(&SQL)?;
+        // Where the last page ended: a thread (by when it was last written in), or a message.
+        let (sql, after_id): (&str, Option<i64>) = match mailbox {
+            Mailbox::Sent => (&SENT, after.map(|email| email.id.0)),
+            Mailbox::Drafts => (&DRAFTS, after.map(|email| email.id.0)),
+            _ => (&THREADS, after.map(|email| email.thread_id.0)),
+        };
+        let mut statement = self.connection.prepare_cached(sql)?;
         let rows = statement.query_map(
             params![
                 mailbox,
                 after.map(|email| timestamp(email.received_at)),
-                after.map(|email| email.id),
+                after_id,
                 limit as i64
             ],
             summary_row,
@@ -447,33 +489,48 @@ impl Store {
         Ok(count as usize)
     }
 
-    /// How many messages a mailbox has (`emails_after`'s, without News's from Get back to).
+    /// How many rows a mailbox's list has (`emails_after`'s, without News's from Get back to):
+    /// threads, or drafts.
     pub fn count(&self, mailbox: Mailbox) -> Result<usize> {
-        static SQL: LazyLock<String> = LazyLock::new(|| {
-            format!(
+        let sql = match mailbox {
+            Mailbox::Sent => {
+                "SELECT count(DISTINCT e.thread_id)
+                 FROM emails e JOIN threads t ON t.id = e.thread_id
+                 WHERE e.role = 'sent' AND t.mailbox IS NOT 'trash' AND ?1 = 'sent'"
+            }
+            Mailbox::Drafts => {
                 "SELECT count(*) FROM emails e JOIN threads t ON t.id = e.thread_id
-                 WHERE {MAILBOX_OF} = ?1"
-            )
-        });
+                 WHERE e.role = 'draft' AND t.mailbox IS NOT 'trash' AND ?1 = 'drafts'"
+            }
+            _ => "SELECT count(*) FROM threads WHERE mailbox = ?1",
+        };
         let count: i64 = self
             .connection
-            .query_row(&SQL, [mailbox], |row| row.get(0))?;
+            .prepare_cached(sql)?
+            .query_row([mailbox], |row| row.get(0))?;
         Ok(count as usize)
     }
 
-    /// Messages matching every word of `query` (word prefixes, ignoring case and diacritics),
-    /// best match first by BM25: the subject weighs most, then the sender, the recipients, and
-    /// the body. Drafts are left out.
+    /// Threads with messages matching every word of `query` (word prefixes, ignoring case and
+    /// diacritics), a row for each by its best match, best first by BM25: the subject weighs
+    /// most, then the sender, the recipients, and the body. Drafts are left out.
     pub fn search(&self, query: &str, limit: usize) -> Result<Vec<EmailSummary>> {
         let Some(expression) = search_expression(query) else {
             return Ok(Vec::new());
         };
         static SQL: LazyLock<String> = LazyLock::new(|| {
             format!(
-                "{} JOIN emails_search ON emails_search.rowid = e.id
-                 WHERE emails_search MATCH ?1 AND e.role <> 'draft'
-                 ORDER BY bm25(emails_search, 10.0, 4.0, 4.0, 2.0, 1.0), e.received_at DESC
-                 LIMIT ?2",
+                "WITH matches AS (
+                     SELECT rowid AS id, bm25(emails_search, 10.0, 4.0, 4.0, 2.0, 1.0) AS rank
+                     FROM emails_search WHERE emails_search MATCH ?1),
+                 best AS (
+                     SELECT m.id, m.rank, row_number() OVER (
+                         PARTITION BY e.thread_id ORDER BY m.rank, e.received_at DESC, e.id DESC
+                     ) AS place
+                     FROM matches m JOIN emails e ON e.id = m.id WHERE e.role <> 'draft')
+                 {} JOIN best b ON b.id = e.id
+                 WHERE b.place = 1
+                 ORDER BY b.rank, e.received_at DESC LIMIT ?2",
                 summary_select()
             )
         });

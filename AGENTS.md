@@ -220,9 +220,14 @@ phases.
   buttons are along the bottom of its sheet (`ComposeView::render_buttons`). A `ComposeView` keeps
   its draft however it goes (`on_release`), and not before something's written in it. The ⌘
   mail keys don't reach the message answered while writing (`Mail && !Compose`).
+- A list has a row for each thread (`Store::emails_after`; Drafts, one for each draft; search, a
+  thread by its best match): its oldest message unread, or all of it read, its newest
+  (`rows::thread_row_select`), so a row's folded corner is its own message's. The list keeps its
+  selection on a thread, whichever message its row shows (`MailList::row_for`), and an undo's
+  envelope lands on its thread's row. `m` on a row is the thread's (`ToggleThreadRead`).
 - Sort through lists everything in the inbox, read or not, in one list, newest first
-  (`mail_list::whole_list`, Get back to too): a message read stays where it is. A new sender's
-  mail is no different there but for its badge. Only archiving or moving a message takes it out.
+  (`mail_list::whole_list`, Get back to too): a thread read stays where it is. A new sender's
+  mail is no different there but for its badge. Only archiving or moving a thread takes it out.
   Every mailbox's list starts with its name (`Row::Title`, underlined by `underline.rs`). Every
   list the drawers are over leaves `ui::DRAWERS_HEIGHT` under its last row for them, and a thread
   as much under its last sheet.

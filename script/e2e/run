@@ -289,8 +289,8 @@ step "Launch on a new database: it starts with the sample mail"
 launch
 start_recording
 check "the sample mail is added" wait_for 5 log_has "added sample mail"
-check "the inbox lists all its mail, read or not: 11 messages (the proposal with its contract)" \
-  wait_for 5 log_has "loaded 11 emails in inbox"
+check "the inbox lists all its mail, read or not: 10 threads (the proposal's in its contract's)" \
+  wait_for 5 log_has "loaded 10 emails in inbox"
 check "2 of them from senders not approved yet" \
   equals "$(sql "select count(*) from $MAIL e join senders s on s.address = e.from_address
     where e.mailbox = 'inbox' and not s.approved")" 2
@@ -317,8 +317,8 @@ check "l stays: no section after this one" \
   equals "$(selected_subject)" "[waterway] Build failed on main"
 key $KEY_G shift
 sleep 0.3
-check "G jumps to the last message, the oldest read: the proposal, where its thread is" \
-  equals "$(selected_subject)" "Proposal: website redesign"
+check "G jumps to the last message, the oldest read" \
+  equals "$(selected_subject)" "[self] Pull request merged: Spelling page"
 key $KEY_G
 sleep 0.3
 check "g back to the first" equals "$(selected_subject)" "[waterway] Build failed on main"
@@ -537,12 +537,12 @@ proposal=$(id_of "Proposal: website redesign")
 proposal_reply=$(id_of "Re: Proposal: website redesign")
 key $KEY_G shift
 sleep 0.3
-for _ in 1 2 3 4; do
+for _ in 1 2 3; do
   key $KEY_K
   sleep 0.15
 done
 sleep 0.3
-check "G and k four times: the oldest unread (the read mail is older)" \
+check "G and k three times: the oldest unread (the read mail is older), the contract's thread" \
   equals "$(selected_subject)" "Contract for the redesign"
 log_mark
 key $KEY_RETURN
@@ -1208,7 +1208,7 @@ type_text "redesign"
 search_sql="from emails_search s join emails e on e.id = s.rowid
   where emails_search match '\"redesign\"*' and e.role <> 'draft'"
 check "“redesign” finds every message with it" \
-  wait_for 3 log_since "loaded $(sql "select count(*) $search_sql") emails for search \"redesign\""
+  wait_for 3 log_since "loaded $(sql "select count(distinct e.thread_id) $search_sql") emails for search \"redesign\""
 check "⌘A in the search field selected the text instead of archiving" \
   bash -c "! (tail -n +$log_start '$log' | grep -q 'archived email')"
 key $KEY_DOWN
@@ -1511,8 +1511,10 @@ cliclick "m:$(point $((WW / 2)) $((WH / 2)))"
 check "scrolling down loads the next page" wait_for 5 log_since "loaded 200 emails in archive"
 sleep 0.5
 shot 15-archive-scrolled
-archived=$(sql "select count(*) from $MAIL where mailbox = 'archive'")
-oldest_archived=$(sql "select id from $MAIL where mailbox = 'archive' order by received_at, id limit 1")
+archived=$(sql "select count(*) from threads where mailbox = 'archive'")
+oldest_archived=$(sql "select (select id from emails where thread_id = t.id
+  order by received_at desc, id desc limit 1) from threads t where mailbox = 'archive'
+  order by latest_at, id limit 1")
 log_mark
 key $KEY_G shift
 check "G loads the rest of the archive" wait_for 5 log_since "loaded $archived emails in archive"
@@ -1689,8 +1691,8 @@ key $KEY_ESCAPE
 step "Quit and relaunch: everything stays as it was"
 key $KEY_Q cmd
 check "⌘Q quits" wait_for 5 app_exited
-# The inbox lists everything in it.
-inbox_count=$(sql "select count(*) from $MAIL where mailbox = 'inbox'")
+# The inbox lists everything in it, a row for each thread.
+inbox_count=$(sql "select count(*) from threads where mailbox = 'inbox'")
 log_mark
 launch
 check "no sample mail added twice" bash -c "! (tail -n +$log_start '$log' | grep -q 'added sample mail')"

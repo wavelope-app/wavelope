@@ -391,6 +391,11 @@ impl Root {
     /// `confirm::act`).
     fn act(&mut self, action: MailAction, window: &mut Window, cx: &mut Context<Self>) {
         self.open_menu = None;
+        // On a list's row, `m` is the thread's: all of it read, or its newest unread.
+        let action = match (&self.page, action) {
+            (Page::List, MailAction::ToggleRead) => MailAction::ToggleThreadRead,
+            _ => action,
+        };
         if let Some(id) = self.target(cx) {
             confirm::act(self, action, id, window, cx);
         }
@@ -602,22 +607,24 @@ impl Root {
             }
             return;
         }
-        // Back in its list: select it there.
-        self.list.update(cx, |list, cx| {
+        // Back in its list: select it there, its thread's row (which may show another of its
+        // messages).
+        let row = self.list.update(cx, |list, cx| {
             list.reload(cx);
             list.select(id, cx);
+            list.row_for(id, cx)
         });
-        // Only when the list shows (another message may be open meanwhile), or, for one that
-        // stayed where it was too, its page.
-        let shown = match &self.page {
-            Page::List => true,
-            Page::Email(view) => done.stayed && view.read(cx).shows(id),
-            Page::Settings(_) | Page::Compose { .. } => false,
+        // Only when the list shows (another message may be open meanwhile), to its row, or, for
+        // one that stayed where it was too, its page.
+        let to = match &self.page {
+            Page::List => Some(row.unwrap_or(id)),
+            Page::Email(view) => (done.stayed && view.read(cx).shows(id)).then_some(id),
+            Page::Settings(_) | Page::Compose { .. } => None,
         };
         if let Some(from) = came_back
-            && shown
+            && let Some(to) = to
         {
-            self.fly_back(id, from, done.stayed, cx);
+            self.fly_back(to, from, done.stayed, cx);
         }
     }
 

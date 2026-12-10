@@ -30,7 +30,7 @@ What it's for:
   shadow under it; on a drawer's list, that one is pulled out, taller, and nothing else changes
   (the others aren't darkened); on a message's page, the one its thread is in, wherever it was
   opened from. On Sort through and Get back to,
-  how many messages each holds (not on the others: the archive only fills up); on each, the key that
+  how many threads each holds (not on the others: the archive only fills up); on each, the key that
   moves one into it, in a keycap. Empty, Sort through and Get back to
   lose their color: in the page's own, a hairline round them, only their check is green; the
   archive, Spam, Blocked and the Trash look like that always (without the check). A click
@@ -195,9 +195,13 @@ What it's for:
   scroll, under quiet headings by date (Today, Yesterday, This week, Last week, Earlier this month,
   then the months): in capitals, the interface's own size, regular, a little gray, a faint line
   going on from each to the column's right edge. `h` and `l` jump from date to date.
-- **Lists of paper.** Each message in a list is on a sheet of its own, as it is open, with square
-  corners and no date, all of them alike. On its first line, its subject, then how many messages its
-  thread has (on a little stack) and a paperclip for its attachments; on the second, who it's from
+- **Lists of paper.** A list has a sheet for each thread, as a message is on one open, with square
+  corners and no date, all of them alike, in the order they were last written in: its oldest
+  message unread, or, all of it read, its newest (mine too: whom I wrote, waiting on an answer).
+  Sent has each thread I've written in by my latest message in it, Drafts each draft, search
+  each thread by its best match. On its first line, the thread's subject (its first message's),
+  then how many messages it has (on a little stack) and a paperclip for its attachments; on the
+  second, who it's from
   (their name, their address only without one; sent, whom it's to), a little darker than the text
   after it, a faint chevron and the start of its text. The selected one has a gold dot beside its
   first line, in the sheet's padding; it moves with the selection, with `j` and `k` or the mouse
@@ -205,7 +209,8 @@ What it's for:
   subject is semibold (a read one's regular), and its sheet has its top right corner folded down,
   showing a blue lining (open, its sheet too), the page showing where the corner was and the sheet's
   shadow following the fold. Read, the corner unfolds, turning over on the fold, standing up and
-  then lying flat as a piece of paper does; marked unread, it folds back down. `g` and `G` go to the
+  then lying flat as a piece of paper does; marked unread, it folds back down. `m` on a sheet in a
+  list reads all of its thread, or marks its newest unread again. `g` and `G` go to the
   first and the last. Picking a tab slides its pill over; `1`–`4` pick one, `⌥Tab` and `⇧⌥Tab` go
   from tab to tab, around, and `Tab` and `⇧Tab` from drawer to drawer of the inbox's, around (from
   another tab, to Sort through). The Inbox tab counts what's to sort through, as its drawer does,

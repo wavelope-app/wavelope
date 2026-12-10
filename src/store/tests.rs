@@ -322,6 +322,104 @@ fn a_blocked_sender_has_their_mail_filed_in_blocked() {
 }
 
 #[test]
+fn a_list_has_a_row_for_each_thread_under_its_subject_by_when_it_was_last_written_in() {
+    let store = Store::open_in_memory().unwrap();
+    let plans = store
+        .insert_incoming(&incoming("a@x.com", "Plans", "Shall we?", 0))
+        .unwrap();
+    let thread = thread_of(&store, plans);
+    let other = store
+        .insert_incoming(&incoming("b@y.com", "Other", "", 5))
+        .unwrap();
+    let answer = store
+        .insert_incoming(&Incoming {
+            thread: Some(thread),
+            ..incoming("a@x.com", "Re: Plans", "Yes", 10)
+        })
+        .unwrap();
+    // Both unread: the row is the oldest unread, under the thread's subject, dated when it was
+    // last written in; newest thread first.
+    let rows = store.emails_after(Mailbox::Inbox, None, 10).unwrap();
+    assert_eq!(subjects(&rows), ["Plans", "Other"]);
+    assert_eq!((rows[0].id, rows[0].received_at), (plans, at(10)));
+    assert!(!rows[0].seen);
+    assert_eq!(rows[0].thread_size, 2);
+    assert_eq!(store.count(Mailbox::Inbox).unwrap(), 2);
+    // The first read: the answer, unread.
+    store.set_seen(plans, true).unwrap();
+    assert_eq!(
+        store.emails_after(Mailbox::Inbox, None, 10).unwrap()[0].id,
+        answer
+    );
+    // All of it read: its newest, mine too (whom I wrote).
+    store.set_seen(answer, true).unwrap();
+    let reply = Draft {
+        to: "a@x.com".into(),
+        cc: String::new(),
+        subject: "Re: Plans".into(),
+        body: "Good".into(),
+        rich: None,
+        language: Language::EnglishUs,
+        in_reply_to: Some(answer),
+    };
+    let mine = store.save_draft(None, &reply, at(15)).unwrap();
+    // A draft isn't in the thread's row yet: a row of its own in Drafts.
+    assert_eq!(
+        store.emails_after(Mailbox::Inbox, None, 10).unwrap()[0].id,
+        answer
+    );
+    assert_eq!(store.count(Mailbox::Drafts).unwrap(), 1);
+    store.send_draft(mine, "", at(15)).unwrap();
+    let rows = store.emails_after(Mailbox::Inbox, None, 10).unwrap();
+    assert_eq!((rows[0].id, rows[0].mailbox), (mine, Mailbox::Sent));
+    assert_eq!(rows[0].thread_mailbox, Some(Mailbox::Inbox));
+    assert_eq!(subjects(&rows), ["Plans", "Other"]);
+    // A page ends with a thread and the next starts after it.
+    let first = store.emails_after(Mailbox::Inbox, None, 1).unwrap();
+    let next = store.emails_after(Mailbox::Inbox, first.last(), 1).unwrap();
+    assert_eq!(next[0].id, other);
+    // Sent: a row for the thread, by my latest in it; in the Trash, none.
+    let sent = store.emails_after(Mailbox::Sent, None, 10).unwrap();
+    assert_eq!((sent.len(), sent[0].id), (1, mine));
+    assert_eq!(sent[0].subject, "Plans");
+    assert_eq!(store.count(Mailbox::Sent).unwrap(), 1);
+    move_thread(&store, plans, Mailbox::Trash);
+    assert!(
+        store
+            .emails_after(Mailbox::Sent, None, 10)
+            .unwrap()
+            .is_empty()
+    );
+    assert_eq!(store.count(Mailbox::Sent).unwrap(), 0);
+    assert_eq!(store.count(Mailbox::Trash).unwrap(), 1);
+    assert_eq!(
+        store.emails_after(Mailbox::Trash, None, 10).unwrap()[0].id,
+        mine
+    );
+}
+
+#[test]
+fn search_has_a_row_for_each_thread_by_its_best_match() {
+    let store = Store::open_in_memory().unwrap();
+    let plans = store
+        .insert_incoming(&incoming("a@x.com", "Plans", "the cabin", 0))
+        .unwrap();
+    let cabin = store
+        .insert_incoming(&Incoming {
+            thread: Some(thread_of(&store, plans)),
+            ..incoming("a@x.com", "Cabin booked", "the cabin is ours", 5)
+        })
+        .unwrap();
+    store
+        .insert_incoming(&incoming("b@y.com", "Lunch", "near the cabin", 10))
+        .unwrap();
+    let results = store.search("cabin", 10).unwrap();
+    // The thread once, by the message with it in the subject.
+    assert_eq!(subjects(&results), ["Cabin booked", "Lunch"]);
+    assert_eq!(results[0].id, cabin);
+}
+
+#[test]
 fn search_ranks_subject_matches_first_and_ignores_diacritics() {
     let store = Store::open_in_memory().unwrap();
     store
