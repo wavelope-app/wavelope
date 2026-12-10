@@ -159,6 +159,7 @@ fn main() {
             compose::bind_keys(cx);
             confirm::bind_keys(cx);
             keys::bind_keys(cx);
+            keys::let_shift_option_tab_through();
             keys::log_keystrokes(cx);
             cx.on_action(|_: &Quit, cx| cx.quit());
             // ⌘W in the main window (other windows close themselves).
@@ -185,16 +186,13 @@ fn main() {
                     MenuItem::separator(),
                     MenuItem::action("Find…", keys::Find),
                 ]),
+                // The tabs, ⌘1…⌘4. Not the drawers: their keys are ⇧ and a letter, which a menu
+                // would take from every text field.
                 Menu::new("View").items([
                     MenuItem::action("Inbox", keys::ShowInbox),
                     MenuItem::action("Sent", keys::ShowSent),
                     MenuItem::action("News", keys::ShowNews),
-                    MenuItem::action("Archive", keys::ShowArchive),
-                    MenuItem::action("Spam", keys::ShowSpam),
-                    MenuItem::separator(),
                     MenuItem::action("Drafts", keys::ShowDrafts),
-                    MenuItem::action("Trash", keys::ShowTrash),
-                    MenuItem::action("Blocked", keys::ShowBlocked),
                 ]),
                 Menu::new("Window").items([
                     MenuItem::action("Minimize", Minimize),

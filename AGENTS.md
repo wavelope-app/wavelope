@@ -120,12 +120,12 @@ phases.
   by name, `Mailbox::named_drawer`; Spam, Blocked and Trash, each an icon), along the bottom of
   every page with mail but the Drafts' (`root/drawers.rs`, `Mailbox::has_drawers` in
   `navigation.rs`; not while a reply's written in a thread), the Inbox tab open with any of them
-  (`root::toolbar_tab`).
-  The digits go in `Mailbox::NUMBERED`'s order (`keys::DIGITS`; each mailbox's action is in
-  `show_actions!`): Inbox, Sent, News, Archive and Spam (their drawers) `1`–`5`, Drafts (the last
-  tab), Trash and Blocked (their drawers) `6`, `7` and `8` (`Mailbox::ALL` adds Get back to, which
-  has no digit). Tab and ⇧Tab go from drawer to drawer (`Mailbox::step_drawer`). `0` opens the ⋮
-  menu (`MoreItem::GROUPS` are its rows, which the keys go through; while it's open it has the
+  (`Mailbox::toolbar_tab`).
+  The digits are the tabs alone, in `Mailbox::TABS`'s order (`keys::DIGITS`; each mailbox's action
+  is in `show_actions!`): Inbox, Sent, News, Drafts `1`–`4`; the drawers open with `⇧` and their
+  keys, and the View menu has only the tabs. ⌥Tab and ⇧⌥Tab go from tab to tab
+  (`Mailbox::step_tab`), Tab and ⇧Tab from drawer to drawer (`Mailbox::step_drawer`). `0` opens
+  the ⋮ menu (`MoreItem::GROUPS` are its rows, which the keys go through; while it's open it has the
   keyboard, in the `MoreMenu` context). The e2e script presses them by key code and clicks the ⋮
   menu's rows by position. The bindings match the digit characters; on a layout where the number row
   types letters (Slovak: + ľ š č…), `Root::number_row` reads the keys by position
@@ -270,6 +270,11 @@ phases.
   false anywhere inside a text field.
 - Escape: `TextField` binds it to `DismissMenu` and passes it on when no spelling menu is
   open; `Root`, `EmailWindow` and `ComposeView` handle it next.
+- A key with no character of its own (⇧Tab's backtab counts as none) and neither ⌘ nor ⌃ goes to
+  macOS's text system first, and gpui dispatches it only when that answers with a command
+  (`doCommandBySelector:`, from the standard key bindings). ⇧⌥Tab has none, so no binding ever saw
+  it: `keys::let_shift_option_tab_through` gives it Tab's character. A new binding of that kind
+  may need the same.
 - The e2e script presses keys by key code. Writing switches the keyboard to the message's
   language (Slovak is QWERTZ-ish: `Z`/`Y` and the number row differ) and back to the one there
   was when it ends (`input_source::restore`); the script checks that it's U.S. again.

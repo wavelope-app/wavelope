@@ -1,22 +1,11 @@
-//! Where each mailbox is in the window: a tab on the toolbar, a drawer of the inbox's along the
-//! bottom of the page, or both (the inbox, whose drawer is Sort through); and its digit.
+//! Where each mailbox is in the window: a tab on the toolbar (with its digit), a drawer of the
+//! inbox's along the bottom of the page, or both (the inbox, whose drawer is Sort through).
 
 use crate::store::Mailbox;
 
 impl Mailbox {
-    /// The mailboxes ⌘1…⌘8 show.
-    pub const NUMBERED: [Mailbox; 8] = [
-        Mailbox::Inbox,
-        Mailbox::Sent,
-        Mailbox::News,
-        Mailbox::Archive,
-        Mailbox::Junk,
-        Mailbox::Drafts,
-        Mailbox::Trash,
-        Mailbox::Blocked,
-    ];
-    /// The tabs on the toolbar, Drafts last. Get back to, the archive, Spam, Blocked and the Trash
-    /// are drawers of the inbox's (`DRAWERS`).
+    /// The tabs on the toolbar, Drafts last; `1`…`4` show them (`keys::DIGITS`). The archive, Get
+    /// back to, Spam, Blocked and the Trash are drawers of the inbox's (`DRAWERS`).
     pub const TABS: [Mailbox; 4] = [
         Mailbox::Inbox,
         Mailbox::Sent,
@@ -38,6 +27,27 @@ impl Mailbox {
     /// One of the inbox's drawers (`DRAWERS`).
     pub fn is_drawer(self) -> bool {
         Self::DRAWERS.contains(&self)
+    }
+
+    /// The toolbar's tab it shows under: the inbox's drawers, under the Inbox tab.
+    pub fn toolbar_tab(self) -> Mailbox {
+        if self.is_drawer() {
+            Mailbox::Inbox
+        } else {
+            self
+        }
+    }
+
+    /// ⌥Tab (`forward`) or ⇧⌥Tab from this mailbox: the toolbar's next tab, or the one before,
+    /// around, from the tab it's under (a drawer's, the Inbox). The Inbox is Sort through.
+    pub fn step_tab(self, forward: bool) -> Mailbox {
+        let tabs = Self::TABS;
+        let index = tabs
+            .iter()
+            .position(|tab| *tab == self.toolbar_tab())
+            .unwrap_or(0);
+        let step = if forward { 1 } else { tabs.len() - 1 };
+        tabs[(index + step) % tabs.len()]
     }
 
     /// The drawers show over its list and its messages: everywhere but the Drafts, whose drafts go
@@ -98,6 +108,23 @@ mod tests {
         for mailbox in [Mailbox::Sent, Mailbox::News, Mailbox::Drafts] {
             assert_eq!(mailbox.step_drawer(true), Inbox);
             assert_eq!(mailbox.step_drawer(false), Inbox);
+        }
+    }
+
+    #[test]
+    fn option_tab_goes_from_tab_to_tab_around() {
+        use Mailbox::{Archive, Drafts, Inbox, Junk, Later, News, Sent};
+        assert_eq!(Inbox.step_tab(true), Sent);
+        assert_eq!(Sent.step_tab(true), News);
+        assert_eq!(News.step_tab(true), Drafts);
+        assert_eq!(Drafts.step_tab(true), Inbox);
+        assert_eq!(Inbox.step_tab(false), Drafts);
+        assert_eq!(Sent.step_tab(false), Inbox);
+        // From a drawer, from the Inbox tab it's under.
+        for drawer in [Archive, Later, Junk] {
+            assert_eq!(drawer.toolbar_tab(), Inbox);
+            assert_eq!(drawer.step_tab(true), Sent);
+            assert_eq!(drawer.step_tab(false), Drafts);
         }
     }
 

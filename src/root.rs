@@ -74,15 +74,6 @@ enum Anchor {
     Tabs,
 }
 
-/// The toolbar's tab a mailbox shows under: the inbox's drawers, under the Inbox tab.
-fn toolbar_tab(mailbox: Mailbox) -> Mailbox {
-    if mailbox.is_drawer() {
-        Mailbox::Inbox
-    } else {
-        mailbox
-    }
-}
-
 type Anchors = HashMap<Anchor, Bounds<Pixels>>;
 
 enum Page {
@@ -364,7 +355,7 @@ impl Root {
     fn set_tab(&mut self, mailbox: Mailbox, window: &mut Window, cx: &mut Context<Self>) {
         // The pill slides over from where it is (the tabs show unless searching), to another tab
         // (from drawer to drawer, it stays on the Inbox tab).
-        if toolbar_tab(mailbox) != toolbar_tab(self.tab)
+        if mailbox.toolbar_tab() != self.tab.toolbar_tab()
             && !self.searching
             && !cx.reduce_motion()
             && let Some(from) = self.pill_at
@@ -569,7 +560,7 @@ impl Root {
         [
             Anchor::Drawer(mailbox),
             Anchor::Tab(mailbox),
-            Anchor::Tab(toolbar_tab(mailbox)),
+            Anchor::Tab(mailbox.toolbar_tab()),
         ]
         .into_iter()
         .find(|anchor| anchors.contains_key(anchor))
@@ -815,8 +806,14 @@ impl Root {
 
     /// Tab, ⇧Tab: the inbox's next drawer (or the one before), and around; from another tab,
     /// Sort through (`Mailbox::step_drawer`).
-    fn step_tab(&mut self, forward: bool, window: &mut Window, cx: &mut Context<Self>) {
+    fn step_drawer(&mut self, forward: bool, window: &mut Window, cx: &mut Context<Self>) {
         self.set_tab(self.tab.step_drawer(forward), window, cx);
+    }
+
+    /// ⌥Tab, ⇧⌥Tab: the toolbar's next tab (or the one before), and around; the Inbox is Sort
+    /// through (`Mailbox::step_tab`).
+    fn step_tab(&mut self, forward: bool, window: &mut Window, cx: &mut Context<Self>) {
+        self.set_tab(self.tab.step_tab(forward), window, cx);
     }
 
     // MARK: Search, menus, going back
@@ -891,7 +888,8 @@ impl Root {
     }
 
     /// A key no binding took: on a layout like Slovak, the number row types letters (+ ľ š …),
-    /// so `1`…`8` and `⌘1`…`⌘8` are read here by position. Plain digits type in a text field.
+    /// so `1`…`4` and `⌘1`…`⌘4` (the tabs) are read here by position. Plain digits type in a text
+    /// field.
     fn number_row(&mut self, event: &KeyDownEvent, window: &mut Window, cx: &mut Context<Self>) {
         // A question over the page keeps the keys.
         if self.asking.is_some() {
@@ -919,7 +917,7 @@ impl Root {
             cx.stop_propagation();
             return self.toggle_more_menu(&ToggleMoreMenu, window, cx);
         }
-        let Some(mailbox) = Mailbox::NUMBERED.get(digit as usize - 1).copied() else {
+        let Some(mailbox) = Mailbox::TABS.get(digit as usize - 1).copied() else {
             return;
         };
         cx.stop_propagation();
@@ -1142,7 +1140,7 @@ impl Root {
         window: &Window,
         cx: &mut Context<Self>,
     ) -> AnyElement {
-        let open = toolbar_tab(self.tab);
+        let open = self.tab.toolbar_tab();
         // Where a tab was, in the row.
         let row = drawn.get(&Anchor::Tabs).copied();
         let in_row = |mailbox: Mailbox| {
@@ -1471,6 +1469,12 @@ impl Render for Root {
             .on_action(cx.listener(Self::show_settings))
             .on_action(cx.listener(Self::new_message))
             .on_action(cx.listener(Self::toggle_more_menu))
+            .on_action(
+                cx.listener(|this, _: &NextDrawer, window, cx| this.step_drawer(true, window, cx)),
+            )
+            .on_action(cx.listener(|this, _: &PreviousDrawer, window, cx| {
+                this.step_drawer(false, window, cx)
+            }))
             .on_action(cx.listener(|this, _: &NextTab, window, cx| this.step_tab(true, window, cx)))
             .on_action(
                 cx.listener(|this, _: &PreviousTab, window, cx| this.step_tab(false, window, cx)),

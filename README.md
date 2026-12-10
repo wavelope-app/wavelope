@@ -120,7 +120,7 @@ What it's for:
   nothing of it to put back. What's waiting to be sent stays until it's gone (the server needs
   it to send it).
 - **Blocking.** `e` (beside `q` on a new sender's message) blocks the sender for good: their
-  mail in the inbox and News, and whatever they send later, goes to Blocked, a drawer (`8`),
+  mail in the inbox and News, and whatever they send later, goes to Blocked, a drawer (`⇧E`),
   where none of it loads remote content. A blocked sender isn't approved or in the news
   any more. In Blocked, `e` unblocks them (their mail back in the inbox, a new sender's again),
   and `q` lets them in, approved: the band over their message says Blocked, with those two.
@@ -183,9 +183,10 @@ What it's for:
   showing a blue lining (open, its sheet too), the page showing where the corner was and the sheet's
   shadow following the fold. Read, the corner unfolds, turning over on the fold, standing up and
   then lying flat as a piece of paper does; marked unread, it folds back down. `g` and `G` go to the
-  first and the last. Picking a tab slides its pill over; `Tab` and `⇧Tab` go from drawer to drawer
-  of the inbox's, around (from another tab, to Sort through). The Inbox tab counts what's to sort through, as its drawer does, in a
-  circle of its yellow.
+  first and the last. Picking a tab slides its pill over; `1`–`4` pick one, `⌥Tab` and `⇧⌥Tab` go
+  from tab to tab, around, and `Tab` and `⇧Tab` from drawer to drawer of the inbox's, around (from
+  another tab, to Sort through). The Inbox tab counts what's to sort through, as its drawer does,
+  in a circle of its yellow.
 - **The ⋮ menu by keyboard.** `0` opens it; `j`/`k`, `h`/`l` (group by group), `g`/`G` and
   Return work in it as in a list.
 - **Light and dark.** System, Light or Dark, in the ⋮ menu. The dark is "Warm graphite" from
@@ -287,7 +288,8 @@ outside the repo, each message in the mailbox the file gives it.
 | Space / `⇧Space` | Scroll a message (in a list, Space opens the selected one) |
 | `⌃D` / `⌃U` | Half a page down, up, gliding there (as Neovim with smooth scrolling); again on the way, it adds up. The selection (in a thread, the current message) stays where it is, and the mouse picks nothing as the page goes by under it, until it's moved |
 | Escape, `⌘[` | Back to the list; close the search |
-| `1`…`8` / `⌘1`…`⌘8` | Inbox, Sent, News, the Archive drawer, the Spam drawer, Drafts, the Trash and Blocked drawers (the number row by position, so on Slovak too) |
+| `1`…`4` / `⌘1`…`⌘4` | The tabs: Inbox, Sent, News, Drafts (the number row by position, so on Slovak too); the drawers open with `⇧` and their keys |
+| `⌥Tab` / `⇧⌥Tab` | The next, previous tab, around (from a drawer, from the Inbox tab) |
 | `Tab` / `⇧Tab` | The inbox's next, previous drawer, around (from another tab, Sort through) |
 | `0` / `⌘0` | The ⋮ menu; in it `j`/`k`, `h`/`l`, `g`/`G`, Return, Escape |
 | `/` / `⌘F`, `w` / `⌘N`, `⌘,`, `⌘/` | Search, new message, settings, these shortcuts |
@@ -383,7 +385,8 @@ bottom left corner, its folded corner unfolding), finds its date in the margin o
 sheet and switches it between "ago" and in full, selects a word of a message by double-clicking it
 and copies it, approves the sender and undoes it (by key, and by the band's button), moves the
 message to spam (the envelope flying to the Spam drawer), goes from drawer to drawer with Tab and
-⇧Tab, reads through the new mail from the oldest, h going on to the next thread up the list (a
+⇧Tab and from tab to tab with ⌥Tab and ⇧⌥Tab (no digit past 4), reads through the new mail from
+the oldest, h going on to the next thread up the list (a
 message in its thread, moving through it with j, k, g and G, marking read, a new sender's next by
 its date and skipped, archiving, undoing with the envelope flying back to its row), downloads and
 opens an attachment, replies in Slovak at the bottom of the thread (the language, keyboard and
@@ -391,7 +394,7 @@ signature following the `.sk` address, the keyboard back to U.S. after) and sees
 once in its place in the thread, then the page glide to it (where j puts it), puts a message in Get
 back to with `d` (flying to its drawer), opens that drawer with a click, puts it back with `s` and
 undoes that, opens Sort through again with a click, blocks the new sender skipped (the envelope
-flying to Blocked's drawer, Blocked shown with `8`, Space opening its newest), undoes it and
+flying to Blocked's drawer, Blocked shown with `⇧E`, Space opening its newest), undoes it and
 blocks them again, shows tabs
 with the number row on the Slovak keyboard, opens the reply in Sent and moves through its thread
 with k, the mouse moving over a message and a click, writes a new message on a page of its own (a

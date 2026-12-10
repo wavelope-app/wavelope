@@ -22,10 +22,16 @@
 //! while a question is open over the page (`Modal`: `confirm.rs`), which has its own Return and
 //! Escape.
 
+use std::ptr::NonNull;
+
+use block2::RcBlock;
 use gpui::{
     Action, App, Context, InteractiveElement, KeyBinding, Keystroke, OperatingSystem, Window,
     actions,
 };
+use objc2::rc::Retained;
+use objc2_app_kit::{NSEvent, NSEventMask, NSEventModifierFlags};
+use objc2_foundation::NSString;
 
 use crate::mail::MailAction;
 use crate::store::Mailbox;
@@ -75,6 +81,8 @@ actions!(
         ShowSpam,
         ShowTrash,
         ShowBlocked,
+        NextDrawer,
+        PreviousDrawer,
         NextTab,
         PreviousTab,
         ToggleMoreMenu,
@@ -159,16 +167,13 @@ show_actions!(
     ShowBlocked => Blocked,
 );
 
-/// ⌘1…⌘8 and, outside a text field, 1…8: `Mailbox::NUMBERED`.
-const DIGITS: [(&str, &str); 8] = [
+/// ⌘1…⌘4 and, outside a text field, 1…4: the toolbar's tabs (`Mailbox::TABS`), and nothing
+/// else. The drawers open with ⇧ and their keys.
+const DIGITS: [(&str, &str); Mailbox::TABS.len()] = [
     ("cmd-1", "1"),
     ("cmd-2", "2"),
     ("cmd-3", "3"),
     ("cmd-4", "4"),
-    ("cmd-5", "5"),
-    ("cmd-6", "6"),
-    ("cmd-7", "7"),
-    ("cmd-8", "8"),
 ];
 
 /// With `WATERWAY_DEBUG`, every keystroke the app gets and the action it ran (`key enter:
@@ -201,10 +206,9 @@ pub fn bind_keys(cx: &mut App) {
     let reading = Some("EmailView && !TextField");
     let tabs = Some("MainWindow && !TextField && !Modal");
     let menu = Some("MoreMenu");
-    // The tabs and the drawers by their digits (`Mailbox::NUMBERED`), with ⌘ first: the first key
-    // bound to an action is the one a menu shows (the View menu), and without it outside a text
-    // field.
-    let numbered = || Mailbox::NUMBERED.into_iter().zip(DIGITS);
+    // The tabs by their digits (`Mailbox::TABS`), with ⌘ first: the first key bound to an action
+    // is the one a menu shows (the View menu), and without it outside a text field.
+    let numbered = || Mailbox::TABS.into_iter().zip(DIGITS);
     cx.bind_keys(numbered().map(|(mailbox, (cmd, _))| show_binding(cmd, mailbox, None)));
     cx.bind_keys(numbered().map(|(mailbox, (_, digit))| show_binding(digit, mailbox, tabs)));
     cx.bind_keys([
@@ -278,9 +282,11 @@ pub fn bind_keys(cx: &mut App) {
         show_binding("shift-e", Mailbox::Blocked, tabs),
         show_binding("shift-backspace", Mailbox::Trash, tabs),
         // Tab and ⇧Tab go from drawer to drawer of the inbox's, around (from another tab, to
-        // Sort through).
-        KeyBinding::new("tab", NextTab, tabs),
-        KeyBinding::new("shift-tab", PreviousTab, tabs),
+        // Sort through); ⌥Tab and ⇧⌥Tab from tab to tab of the toolbar's, around.
+        KeyBinding::new("tab", NextDrawer, tabs),
+        KeyBinding::new("shift-tab", PreviousDrawer, tabs),
+        KeyBinding::new("alt-tab", NextTab, tabs),
+        KeyBinding::new("alt-shift-tab", PreviousTab, tabs),
         // 0 opens the ⋮ menu; in it, the keys move as in a list.
         KeyBinding::new("cmd-0", ToggleMoreMenu, Some("MainWindow")),
         KeyBinding::new("0", ToggleMoreMenu, tabs),
@@ -324,9 +330,74 @@ pub fn number_row_digit(
     })
 }
 
+/// Lets ⇧⌥Tab through to the key bindings, from now on (`PreviousTab`).
+///
+/// gpui sends a key with no character of its own to macOS's text system first (⇧Tab's, the
+/// backtab, doesn't count), and dispatches it as a keystroke only when the text system answers
+/// with a command (`doCommandBySelector:`). It has one for ⇧Tab (`insertBacktab:`) and for ⌥Tab,
+/// but none for ⇧⌥Tab, so it takes the key for text, which only a text field would insert: no
+/// binding ever saw it. A monitor gives the key Tab's character, unmodified, as ⌥Tab has it, so
+/// gpui dispatches it first, as `alt-shift-tab`. What the text system gets after a key no binding
+/// took (`characters`) stays as it was.
+pub fn let_shift_option_tab_through() {
+    let monitor = RcBlock::new(|event: NonNull<NSEvent>| -> *mut NSEvent {
+        // SAFETY: AppKit hands the monitor an event that lives while it runs.
+        let key = unsafe { event.as_ref() };
+        if !is_shift_option_tab(key.keyCode(), key.modifierFlags()) {
+            return event.as_ptr();
+        }
+        let tab = NSString::from_str("\t");
+        let characters = key.characters().unwrap_or_else(|| tab.clone());
+        let retyped = NSEvent::keyEventWithType_location_modifierFlags_timestamp_windowNumber_context_characters_charactersIgnoringModifiers_isARepeat_keyCode(
+            key.r#type(),
+            key.locationInWindow(),
+            key.modifierFlags(),
+            key.timestamp(),
+            key.windowNumber(),
+            None,
+            &characters,
+            &tab,
+            key.isARepeat(),
+            key.keyCode(),
+        );
+        // AppKit takes the event back unowned: the pool it runs in keeps a new one till then.
+        retyped.map_or(event.as_ptr(), Retained::autorelease_ptr)
+    });
+    // SAFETY: the block hands back the event it was given, or one it made, never null.
+    let token = unsafe {
+        NSEvent::addLocalMonitorForEventsMatchingMask_handler(NSEventMask::KeyDown, &monitor)
+    };
+    // It stays for as long as the app runs.
+    std::mem::forget(token);
+}
+
+/// Tab (key code 48) with ⇧ and ⌥, and neither ⌘ nor ⌃.
+fn is_shift_option_tab(key_code: u16, flags: NSEventModifierFlags) -> bool {
+    const TAB: u16 = 48;
+    key_code == TAB
+        && flags.contains(NSEventModifierFlags::Shift | NSEventModifierFlags::Option)
+        && !flags.intersects(NSEventModifierFlags::Command | NSEventModifierFlags::Control)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn only_shift_option_tab_gets_tab_s_character() {
+        use NSEventModifierFlags as F;
+        assert!(is_shift_option_tab(48, F::Shift | F::Option));
+        assert!(is_shift_option_tab(48, F::Shift | F::Option | F::CapsLock));
+        for flags in [
+            F::Shift,
+            F::Option,
+            F::Shift | F::Option | F::Command,
+            F::Shift | F::Option | F::Control,
+        ] {
+            assert!(!is_shift_option_tab(48, flags));
+        }
+        assert!(!is_shift_option_tab(0, F::Shift | F::Option));
+    }
 
     #[test]
     fn the_number_row_goes_by_position_on_any_layout() {
