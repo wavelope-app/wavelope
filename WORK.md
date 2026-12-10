@@ -108,7 +108,9 @@ Newest first within each section. See TASK.md for the brief.
       written in the transaction of the rows a `/changes` response made (or a crash replays or
       skips them). Drop `mock_blobs` in the migration where blobs download for real.
 - [ ] Mailboxes (review finding 6, decide before the sync): a message is in a set of mailboxes
-      in JMAP, here in one. Keep the server's set as last seen in an `email_mailboxes (email_id,
+      in JMAP, here in one, or two since Phase 4.7: in Get back to, news is in News too
+      (`emails.also_in`, queued as `also=news` / `also=none`, so the patch adds News rather than
+      taking it away). Keep the server's set as last seen in an `email_mailboxes (email_id,
       mailbox_jmap_id)` table, `emails.mailbox` the one shown, by priority (trash > junk >
       drafts > blocked > later > news > inbox > sent > archive), so a move patches
       `mailboxIds/<old>: null, mailboxIds/<new>: true` and keeps labels. News, Get back to and
@@ -142,9 +144,6 @@ Newest first within each section. See TASK.md for the brief.
 
 ### Later
 
-- [ ] The digits still follow the old tabs (4 the archive's drawer, 5 Spam's, 7 the Trash's, 8
-      Blocked's), and Get back to has none (⇧S opens it): renumber them with the drawers in
-      mind?
 - [ ] The mist only fades the list: gpui has no backdrop blur for the frosted glass the mockup
       has (`backdrop-filter`).
 - [ ] Threads: acting on a whole thread at once (archiving a conversation); a draft reply
@@ -155,6 +154,73 @@ Newest first within each section. See TASK.md for the brief.
       Slovak reply marks its words as misspelled).
 
 ## Done
+
+### 2026-12-10: Phase 4.7, the drawers in the keys' order; the digits for the tabs (branch `phase-4.7`)
+
+On the branch `phase-4.7`, from `main`. A commit for each of the brief's points:
+
+- A newsletter put in Get back to stays in News. A message is in one mailbox, but in Get back to
+  it can be in News too: `emails.also_in` (migration 9), part of `EmailState`, so ⌘Z puts it
+  back and the server is told (`also=news`, `also=none`). `set_email_state` refuses it anywhere
+  but Get back to, so every other move (archive, Sort through, spam, the Trash) takes it out of
+  both (`mail::moved_to`). News lists it with a little red "Get back to" badge on its row (a row
+  in a list that isn't its own mailbox's). Its envelope still flies to the drawer, but nothing
+  leaves the list and the page stays on it (`Done::stayed`, which isn't `moved()`); ⌘Z flies it
+  back without hiding it first. A sender taken out of the news, or blocked, takes theirs out of
+  News too (it stays in Get back to). Deleted from Get back to and put back from the Trash, it's
+  only in Get back to (`trashed_from` keeps one mailbox); ⌘Z of the delete puts it in both.
+  Mine to decide: the page stays on the message rather than going on to the next, as it's still
+  in the list; going on would be one line in `Root::act_on`.
+- The drawers are level everywhere, in their full color, as over Sent; on a drawer's list only
+  that one is pulled out. Pushed in (darker, lower, the shadow inside) is gone, and with it
+  `DrawerColors::closed` (`open` is `front`).
+- The order is the keys': the archive (`a`), Sort through (`s`), Get back to (`d`), then Spam,
+  Blocked and the Trash. `⌘A` archives now (in a text field it still selects all), `⌘S` sorts
+  through (writing, it's still the spelling walk), `⌘D` gets back to; `⇧A`, `⇧S`, `⇧D` open them.
+  Tab goes in the new order; from another tab it's still Sort through first.
+- No extra room before Spam: all six are as far apart. Each drawer logs its sides now (`drawer
+  MAILBOX's left at X,Y`, `'s right`: not `drawer MAILBOX at`, which the e2e clicks), and the e2e
+  checks the gaps.
+- The archive is as wide as Spam's, Blocked's and the Trash's together, gaps included (from
+  Spam's left to the Trash's right), so it balances them at the other end of the row; Sort
+  through and Get back to share the rest. Every keycap is one width now (`KEYCAP_WIDTH`, room
+  for ⌫), so an icon drawer's width is known and the archive's follows from it, with no frame
+  measured first (an icon drawer about 89 wide, the archive about 283). In the narrowest window
+  (900) Sort through and Get back to get about 140 each, and their names are cut short.
+- Space in a list opens the selected message, as Return does (on a page it still scrolls).
+- Asked for after the preview: the archive's, Spam's, Blocked's and the Trash's drawers white,
+  as an empty Sort through is (the page's own color, a hairline round them, the headings' gray on
+  them), full or not, and dark in the dark. Only Sort through and Get back to have a color now.
+  The archive's gray stays where it was used besides its drawer: the line under its name over
+  its list, and the circle the Drafts tab counts in (`Theme::gray`, which was `archive`).
+- The digits are the tabs alone: `1`–`4` (and `⌘`) Inbox, Sent, News, Drafts; 5–8 are gone, the
+  drawers opening with `⇧` and their keys. The View menu lists only the tabs: with ⌘5–⌘8 gone,
+  the drawers' first keys would be `⇧` and a letter, which a menu item would take from every
+  text field. ⌥Tab and ⇧⌥Tab go round the tabs (`Mailbox::step_tab`; from a drawer, from the
+  Inbox tab), Tab and ⇧Tab still round the drawers (their actions are `NextDrawer` and
+  `PreviousDrawer` now). `toolbar_tab` is a `Mailbox` method, beside them.
+- Learned: ⇧⌥Tab never reached a binding, on any Mac. gpui sends a key with no character of its
+  own (⇧Tab's backtab counts as none) and neither ⌘ nor ⌃ to macOS's text system first, and
+  dispatches it only when that answers with a command; the standard key bindings have one for
+  ⇧Tab (`insertBacktab:`) and ⌥Tab, none for ⇧⌥Tab, so it went in as text, and nowhere. A local
+  event monitor gives it Tab's character (`keys::let_shift_option_tab_through`), so gpui
+  dispatches it first, as `alt-shift-tab`. The e2e found it: the key went missing from `app.log`
+  in three runs out of three. (It looked like the VM dropping ⇧ at first: count the keystrokes.)
+- The e2e in the VM: in the last two runs (09:10, 09:16) every check of this phase's passed.
+  What failed was the VM's input: the end of a typed address lost, and the contract read in its
+  3-second race (09:10); a Return dropped before the contract's thread, with its checks after it,
+  and the original's window slow to open after Safari came up for a link (09:16). On `main` on
+  the way: the VM back to 8 cores (4 dropped more, and lost the races), the helper typing and
+  pressing keys at a hand's pace, and waiting for its events to land before it exits (what was
+  typed lost its end otherwise), and the contract no longer raced: the test waits for it to be
+  read, then m marks it unread and read again. Showing its quote early didn't help: once a
+  countdown starts, only another message being the current one stops it (not as the note of
+  2026-12-08 has it, starting again each time). Not seen passing yet: in two of the last three
+  runs the Return that opens the contract's thread was dropped (as once on 2026-12-08), each with
+  its cascade; one of them dropped clicks and typing too (396 passed, 59 failed). This phase's
+  checks passed in all of them, the white drawers' run (444 passed) included.
+- To try for the VM's dropped input: the screen recording (ffmpeg, the whole 2560×2100 screen)
+  is the heaviest thing running there; a lower frame rate or size may leave the input alone.
 
 ### 2026-12-08: The review, and its fixes (branch `review-fixes`)
 
