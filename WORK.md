@@ -24,7 +24,15 @@ Newest first within each section. See TASK.md for the brief.
       keystroke that reaches dispatch; `number_row` passes Return on; no binding is two keys long):
       the key is lost before gpui. It cuts the 25 checks after it (the contract's thread, its quote,
       ⌃Q, k/g/j there, the invoice): a wait before it, or pressing it again once the 3 s are up,
-      would keep them running.
+      would keep them running. Phase 4.9 lost it in four runs in a row (and `main` in two of its
+      five on 2026-12-10), so the script presses that one again when its keystroke log shows it
+      never got to the app (`key_sure`, saying so in the output); a key that got there and did
+      nothing isn't pressed again. Other keys it loses still cascade.
+- [ ] ⌘Z with a question open (`confirm.rs`): the keys don't undo under it (`key cmd-z:
+      nothing`), but the Edit menu's Undo does, behind the question: in Phase 4.9's 14:37 run
+      the VM lost the Return answering `x`'s question, and the script's ⌘Z then undid the move
+      before it (`undid Moved to Sort through of email 246`), the question still open. The menu
+      item should be disabled while a question is open (or answer No first).
 - [ ] e2e, "Escape: back to the news" (after the search, "faktura" typed again): the Escape never
       got to the app in 4.7's 09:39 run and 4.8's first (it did in 4.8's second), so the next
       step's `1` went into the search field and its Delete checks failed after it. The same place
@@ -127,12 +135,21 @@ Newest first within each section. See TASK.md for the brief.
       object), `Change::Keyword { name, set }` with `seen=` as one of them: `$answered` and
       `$forwarded` on what's answered or forwarded (a forward needs a `forward_of`), `$flagged`,
       and `$junk`/`$notjunk` with Spam and Not spam, which the server's filter learns from.
-- [ ] Threads (review finding 9): when a message first gets its `jmap_id`, it and everything
-      still in its `local:` thread take the server's `threadId` (`Store::adopt_server_thread`,
-      tested), or a second reply not yet sent stays in a thread of its own.
+- [ ] Threads (review finding 9; Phase 4.9's table): the server's `threadId` goes in
+      `threads.jmap_id`. When a message first gets its `jmap_id`, its thread takes the server's
+      `threadId`, merging into the thread that has it already, if one does
+      (`Store::adopt_server_thread`, tested), or a second reply not yet sent stays in a thread
+      of its own. A held-out thread (`threads.held_out_of`) has none: its messages' `threadId`
+      is the thread they're held out of, and mail coming in to that one from a sender bound for
+      Spam or Blocked is held out as `thread_for_incoming` does now.
+- [ ] A thread's place from the server (Phase 4.9): the server has a mailbox for each message,
+      here a thread has one. When another client moves one message, the thread goes where its
+      newest message that came in is (migration 10's rule), or is held out, if it's in Spam or
+      Blocked out of someone else's thread; a change for the others queued so the server agrees.
+      What's sent stays per message (`mailbox=` for each one that moved, `coalesce` unchanged).
 - [ ] Ids from the server get types of their own as the sync adds them (`JmapId`, `BlobId`,
-      `ThreadId`, and `AttachmentId`), as a message's id here is an `EmailId`: never one for
-      another.
+      the server's thread id, and `AttachmentId`), as a message's id here is an `EmailId` and a
+      thread's a `ThreadId`: never one for another.
 - [ ] Reloads after a change: `MailList::reload` re-reads as many rows as are loaded (all of
       them after `G` in the archive). Cap it near the selection (5 × `PAGE`) before real
       mailboxes come in. Sort through and Get back to are loaded whole, up to `INBOX_LIMIT`
@@ -159,6 +176,63 @@ Newest first within each section. See TASK.md for the brief.
       Slovak reply marks its words as misspelled).
 
 ## Done
+
+### 2026-12-10: Phase 4.9, threads, each in one place (branch `phase-4.9`)
+
+On the branch `phase-4.9`, from `main`, after the plan (`phase4.9-plan.md`) and the operator's
+answers: a list has a row for each thread; new mail takes its thread out of everything but Get
+back to (and Spam, for a sender not approved); Sent lists threads, and ⌫ takes mine to the Trash
+with them; a thread of only mine can go in any drawer. Then, from the operator's question about a
+blocked sender's reply in a real thread, the held-out messages. A commit for each point:
+
+- Threads, each in one place (migration 10): a `threads` table (`mailbox`, `also_in`,
+  `trashed_from`, `trashed_at`, `latest_at` kept by triggers, `jmap_id` for Phase 5, an emptied
+  thread deleted by a trigger), `emails.thread_id` a `ThreadId` and `emails.role` (received,
+  sent, draft). A message's mailbox is its thread's (`Role::mailbox_in`; `rows::MAILBOX_OF` in
+  SQL): mine in Sent or Drafts wherever its thread is, but for the Trash. `set_thread_state` is
+  the only writer of a place, queueing `mailbox=` (and `also=`) for each message that moved. A
+  draft is its own thread until it's sent; sending joins the thread it answers (out of the Trash,
+  back where it was). The migration puts a thread where its newest message that came in was, or
+  in the Trash if all of it was, and tells the server of the messages that moved.
+- A list has a row for each thread (`rows::thread_row_select`): its oldest unread message that
+  came in, or all of it read, its newest, so a row's folded corner is its own message's; the
+  thread's subject (its first message's), ordered and paged by `latest_at`. Sent: my newest sent
+  in each thread; Drafts, a row each; search, a thread by its best match. Counts are threads. `m`
+  on a row is the thread's (`ToggleThreadRead`). A list keeps its selection on a thread
+  (`MailList::row_for`), and an undo's envelope lands on its row.
+- New mail takes its thread along (`store::file_new_mail`, tested case by case): an answer brings
+  an archived, deleted or only-mine thread to Sort through (or News, or Blocked, as its sender's
+  mail goes); Get back to keeps it, and Spam keeps it for a sender not approved.
+- Spam and Blocked hold a sender's messages out of others' threads (`store/held.rs`): bound there
+  (`x`, `e`, mail that comes in, spam as it came) from someone in a thread where another sender's
+  mail came in, a message goes on a thread of its own (`threads.held_out_of`, the thread it was
+  written in), a sender's out of one thread together, and that thread stays where it is (the page
+  stays on it: `Done::held_out`). The band over it says "Wrote in *subject*", a click opening
+  that thread in the main window after the message it came after (`Store::written_in`). `s` puts
+  it back (`Store::put_back`: the thread comes to Sort through, as new mail would, but from Get
+  back to), and so does `q` for a blocked sender's; ⌘Z holds it out again on the thread it was on
+  (its id given again: `Revert::HoldOut`). `e` holds a sender's mail out of others' threads in
+  Sort through and News. The sample's Spam invoice is a lookalike of Maria's address, written in
+  her thread and held out of it.
+- Two changes from the plan: `held_out_of` is the thread's, not each message's (`s` puts a held
+  thread back whole, and a sender's are held out of a thread together), and it's in migration 10,
+  not an 11th: 10 hasn't shipped, and it's what decides where a thread goes (by its newest
+  message that came in, it would have taken Maria's thread to Spam with the lookalike's). It holds
+  out a message in Spam or Blocked from a thread where another sender's mail is elsewhere, and a
+  message trashed alone (into the Trash: `s` puts it back).
+- My reply makes a thread the newest in Sort through (`latest_at` is any message's), so Jana's
+  thread is first after the e2e answers it: three of its checks follow it there.
+- Tests: 207 unit tests. E2E in the VM, run after each feature and on the whole phase: the best,
+  at 14:46, 507 of 512 checks, its 5 failures a click on the Trash's Empty that never got to the
+  app (and the 4 checks after it) and the message aged 30 days in the Trash being Jana's thread,
+  whose reply waits to be sent and stays (the script takes the build now: 3ba88c6). The held-out
+  step passed whole in every run that got to it (04c-held-out.png: the band says "Wrote in
+  Proposal: website redesign"; 04d-written-in.png, Maria's thread at my reply). The other runs
+  lost more of the VM's input, each failure the first of a cascade: the Return before the
+  contract's thread in four runs in a row (pressed again now when it never got there), the click
+  on Get back to's drawer, `peter@horvath.sk` typed short (no Slovak), the search's × click, a `k`
+  in Get back to's list, and `j` read 0.3 s before its selection was logged (the last run, at
+  14:52: 364 of 513, with the Mac's load at 6).
 
 ### 2026-12-10: A move goes one way, and a refused one shakes the message (on `main`)
 
