@@ -123,6 +123,19 @@ list_moved_smoothly() {
 close_to() { local d=$(($1 - $2)); ((d <= 1 && d >= -1)) || { echo "    at $1, was $2"; return 1; }; }
 # at <what>: where the app last logged it was drawn, "x,y" in the window ("date of email 3").
 at() { grep -o "$1 at [0-9]*,[0-9]*" "$log" | tail -1 | grep -o '[0-9]*,[0-9]*$'; }
+# side <mailbox> left|right: where that side of its drawer is, x in the window.
+side() { at "drawer $1's $2" | cut -d, -f1; }
+# The drawers along the bottom, left to right.
+drawers=(archive inbox later junk blocked trash)
+# drawers_equally_apart: every drawer as far from the next as the first from the second.
+drawers_equally_apart() {
+  local gap="" index this
+  for ((index = 1; index < ${#drawers[@]}; index++)); do
+    this=$(($(side "${drawers[index]}" left) - $(side "${drawers[index - 1]}" right)))
+    [[ -z "$gap" ]] || close_to "$this" "$gap" || return 1
+    gap=$this
+  done
+}
 # at_since <what>: the same, logged since the mark.
 at_since() {
   tail -n "+$log_start" "$log" | grep -o "$1 at [0-9]*,[0-9]*" | tail -1 | grep -o '[0-9]*,[0-9]*$'
@@ -238,6 +251,7 @@ check "2 of them from senders not approved yet" \
 check "in Sort through, the newest is selected" \
   equals "$(selected_subject)" "[waterway] Build failed on main"
 check "the drawers are along the bottom of the page" wait_for 3 log_has "drawer archive at "
+check "all of them as far apart" wait_for 3 drawers_equally_apart
 sleep 0.6
 shot 01-inbox
 

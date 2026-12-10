@@ -19,8 +19,8 @@ What it's for:
 - **An inbox in drawers.** Along the bottom of the page, over the mail, are the drawers: the
   archive (gray), where `a` puts a thread; Sort through (yellow), everything in the inbox, read or
   not, newest first (a message read stays where it is), where `s` puts one back; and Get back to
-  (red), where `d` puts one. A little apart, three more, as gray as the archive, each only an icon
-  and its key: Spam (a shield, `x`), Blocked (a ban, `e`) and the Trash (a bin, `⌫`). Their keys are
+  (red), where `d` puts one. Then three more, as far apart as the others, as gray as the archive,
+  each only an icon and its key: Spam (a shield, `x`), Blocked (a ban, `e`) and the Trash (a bin, `⌫`). Their keys are
   along the left of the keyboard as the drawers are along the page, and with `⇧` each opens its
   drawer (`⇧A`, `⇧S`, `⇧D`, `⇧X`, `⇧E`, `⇧⌫`). They're wherever there's mail, so a message goes into
   one from anywhere: the drawers' lists, Sent, News, search results and a message's page (not the

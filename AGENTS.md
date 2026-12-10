@@ -104,7 +104,8 @@ phases.
   `link of email N at X,Y`, `quote of email N at X,Y`, `email N in its thread at X,Y`, `email N in
   the list at X,Y` (the selected one), `reply in its thread at X,Y`, `countdown of email N at X,Y`,
   `band of email N at X,Y`, `approve button at X,Y`, `block button at X,Y`, `drawer MAILBOX at
-  X,Y` (`root/drawers.rs`), `tab MAILBOX at X,Y` (`root.rs`), `drawing of empty MAILBOX at X,Y`
+  X,Y` and its sides, `drawer MAILBOX's left at X,Y` and `drawer MAILBOX's right at X,Y`
+  (`root/drawers.rs`), `tab MAILBOX at X,Y` (`root.rs`), `drawing of empty MAILBOX at X,Y`
   (`empty.rs`), `title MAILBOX at X,Y`, `empty trash button at X,Y` (`mail_list.rs`), `clear search
   button at X,Y` (`email_view.rs`, `mail_list.rs`, `root.rs`, where the test clicks, through
   `layout::log_position`); `added sample mail` (`main.rs`); `asked about emptying the trash`,

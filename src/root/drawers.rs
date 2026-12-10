@@ -1,11 +1,11 @@
 //! The inbox's drawers, along the bottom of the page over the mail (`references/inbox-mist.html`,
 //! "Mist"): the archive (gray), Sort through (the inbox, yellow) and Get back to (red), each with
 //! its name, as their keys are along the keyboard (`a`, `s`, `d`); then Spam, Blocked and the
-//! Trash, as gray as the archive, each with only an icon (a shield, a ban, a bin) and its key,
-//! and a little further from the others. They're over every page with mail, so a message goes
-//! into one from anywhere (`references/drawers-empty.html`): the drawers' lists, Sent, News,
-//! search results, and a message's page from any of them; not the Drafts'
-//! (`Mailbox::has_drawers`), and not while a reply's being written at the bottom of a thread.
+//! Trash, as gray as the archive, each with only an icon (a shield, a ban, a bin) and its key. All
+//! of them are as far apart. They're over every page with mail, so a message goes into one from
+//! anywhere (`references/drawers-empty.html`): the drawers' lists, Sent, News, search results,
+//! and a message's page from any of them; not the Drafts' (`Mailbox::has_drawers`), and not while
+//! a reply's being written at the bottom of a thread.
 //!
 //! They're level, in their full color, a little shadow under each ("Level"), but on a drawer's
 //! list, where that drawer is pulled out: taller, a shadow under it on the page. The others stay
@@ -233,8 +233,6 @@ impl Root {
                     this.flex_none()
                 }
             })
-            // The ones with an icon a little apart from the ones with a name.
-            .when(mailbox == Mailbox::Junk, |this| this.ml(px(GAP)))
             .mt(px(lower - pull))
             .h(px(ROW_HEIGHT - lower + pull))
             .flex()
@@ -259,12 +257,17 @@ impl Root {
                 this.set_tab(mailbox, window, cx)
             }))
             .child(self.record_anchor(Anchor::Drawer(mailbox)))
-            // Where it is, for the e2e test to click.
+            // Where it is, for the e2e test to click, and its sides, to measure.
             .child(
                 canvas(
                     move |bounds, _, _| {
-                        let what = format!("drawer {}", mailbox.code());
-                        layout::log_position(what, bounds.center());
+                        let code = mailbox.code();
+                        layout::log_position(format!("drawer {code}"), bounds.center());
+                        let middle = bounds.center().y;
+                        let left = point(bounds.left(), middle);
+                        layout::log_position(format!("drawer {code}'s left"), left);
+                        let right = point(bounds.right(), middle);
+                        layout::log_position(format!("drawer {code}'s right"), right);
                     },
                     |_, _, _, _| {},
                 )
