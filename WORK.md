@@ -32,7 +32,8 @@ Newest first within each section. See TASK.md for the brief.
 - [ ] e2e, "e blocks its sender" (after g and j four times in Sort through): its `e` never got
       to the app in the 4.6 run and both of the review's, the script's next `e` the only one in
       the log. Three times at the same step, as with the Return above: not chance. (The second
-      review run lost a `j` in Jana's thread too, after a `k`.)
+      review run lost a `j` in Jana's thread too, after a `k`.) A fourth: the one-way moves'
+      second run (2026-12-10 11:40), where the step's ⌘Z then undid the move before it.
 - [ ] e2e, "Discarding a message being written…" fails in about half the runs ("it's saved as a
       draft", then "the draft is in the Trash" and, later, "the draft discarded last is first"):
       the draft's first save comes while "Not this one" is typed into the subject, and what's
@@ -192,10 +193,12 @@ either window. The toggles' names went with them: `MailAction::Spam`, `News`, `B
   Approve), the click on the search's × (the next step's "faktura" went to the list: its `a`s
   archived one result and shook the next, its row logged going 645, 649, 648, 644, 638 and back)
   and the archive's `h`, which kept the Roadmap thread from opening. In the second (11:40, 431
-  passed, 58 failed) the Roadmap's checks passed, the sheet shaking; it lost the Return before
-  the contract's thread (as in the Phase 3 follow-up) and the click on the Trash's drawer (the
-  list stayed on the inbox, and ⌫ trashed what was selected there). Every new check passed in
-  one run or the other.
+  passed, 58 failed) the Roadmap's checks passed, the sheet shaking; the 58 are three inputs that
+  never got to the app (none in its keystroke log): the Return before the contract's thread (38
+  checks; as in the Phase 3 follow-up), the `e` that blocks the new sender (6; the same, the
+  step's ⌘Z undoing the `S` before it instead) and the click on the Trash's drawer (14: the list
+  stayed on the inbox, and ⌫ trashed what was selected there). Every new check passed in one
+  run or the other.
 
 ### 2026-12-10: Phase 4.8, a message's labels stamped in the top right; its drawer pulled out (branch `phase-4.8`)
 
