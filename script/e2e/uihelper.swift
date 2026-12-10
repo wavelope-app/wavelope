@@ -18,6 +18,12 @@ import Foundation
 
 let args = CommandLine.arguments
 func post(_ event: CGEvent?) { event?.post(tap: .cghidEventTap) }
+// At a hand's pace: a key is held a moment, a modifier goes down a moment before the key it
+// modifies and comes up a moment after, and a typed character waits a little for the one before.
+// All at once, the VM dropped some: typed characters ("mlie" for "mlieko") and ⇧ from ⇧⌥Tab.
+let keyHeld: useconds_t = 10_000
+let modifierLead: useconds_t = 20_000
+let betweenCharacters: useconds_t = 60_000
 /// The process's ordinary windows on screen, front to back.
 func appWindows(_ pid: Int32) -> [CGRect] {
     let list = CGWindowListCopyWindowInfo([.optionOnScreenOnly], kCGNullWindowID) as? [[String: Any]] ?? []
@@ -60,6 +66,7 @@ case "type":
     for character in args[2] {
         if character == "\n" {
             post(CGEvent(keyboardEventSource: source, virtualKey: 36, keyDown: true))
+            usleep(keyHeld)
             post(CGEvent(keyboardEventSource: source, virtualKey: 36, keyDown: false))
         } else {
             let units = Array(String(character).utf16)
@@ -67,9 +74,10 @@ case "type":
                 let event = CGEvent(keyboardEventSource: source, virtualKey: 0, keyDown: down)
                 event?.keyboardSetUnicodeString(stringLength: units.count, unicodeString: units)
                 post(event)
+                if down { usleep(keyHeld) }
             }
         }
-        usleep(28_000)
+        usleep(betweenCharacters)
     }
 case "key":
     // Like a keyboard: modifier keys go down, the key is pressed, modifiers come back up
@@ -87,12 +95,15 @@ case "key":
         let event = CGEvent(keyboardEventSource: source, virtualKey: key, keyDown: true)
         event?.flags = flags
         post(event)
+        usleep(modifierLead)
     }
     for down in [true, false] {
         let event = CGEvent(keyboardEventSource: source, virtualKey: code, keyDown: down)
         event?.flags = flags
         post(event)
+        if down { usleep(keyHeld) }
     }
+    if !modifiers.isEmpty { usleep(modifierLead) }
     for (key, flag) in modifiers.reversed() {
         flags.remove(flag)
         let event = CGEvent(keyboardEventSource: source, virtualKey: key, keyDown: false)
