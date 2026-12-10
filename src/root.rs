@@ -42,7 +42,7 @@ use crate::layout;
 use crate::mail::{self, MailAction, MailEvent};
 use crate::mail_list::{self, COLUMN_WIDTH, ListMode, MailList, MailListEvent};
 use crate::settings_page::SettingsPage;
-use crate::store::{EmailId, EmailState, Mailbox, Store};
+use crate::store::{EmailId, Mailbox, Role, Store};
 use crate::tab_pill::{self, Slide};
 use crate::text_field::{self, TextField, TextFieldEvent};
 use crate::theme::{self, Theme, ThemeMode, theme, ui_px};
@@ -142,8 +142,8 @@ fn answered(kind: ComposeKind, store: &Store) -> Option<EmailId> {
         ComposeKind::Draft(id) => store.email(id).ok().flatten()?.in_reply_to?,
         ComposeKind::New | ComposeKind::Forward(_) => return None,
     };
-    match store.email_state(original) {
-        Ok(Some(state)) if state.mailbox != Mailbox::Drafts => Some(original),
+    match store.email(original) {
+        Ok(Some(email)) if email.role != Role::Draft => Some(original),
         _ => None,
     }
 }
@@ -309,12 +309,7 @@ impl Root {
     // MARK: Pages
 
     fn open_email(&mut self, id: EmailId, window: &mut Window, cx: &mut Context<Self>) {
-        let store = cx.global::<Store>();
-        if let Ok(Some(EmailState {
-            mailbox: Mailbox::Drafts,
-            ..
-        })) = store.email_state(id)
-        {
+        if let Ok(true) = cx.global::<Store>().in_drafts(id) {
             return self.write(ComposeKind::Draft(id), window, cx);
         }
         let Some(view) = EmailView::open(id, cx) else {

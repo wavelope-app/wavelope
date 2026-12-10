@@ -6,13 +6,13 @@
 
 use std::collections::HashMap;
 
-use anyhow::Result;
+use anyhow::{Context as _, Result};
 use chrono::{DateTime, Duration, Utc};
 
 use crate::address::Address;
 use crate::rich::TextFormat;
 use crate::spelling::Language;
-use crate::store::{Draft, EmailId, EmailState, Incoming, Mailbox, Store};
+use crate::store::{Draft, EmailId, Incoming, Mailbox, Store, ThreadState};
 
 /// An attachment's content, made when the sample is stored (the mock blob store serves it).
 enum Content {
@@ -681,6 +681,7 @@ pub fn seed_at(store: &Store, now: DateTime<Utc>) -> Result<()> {
         for (index, sample) in SAMPLES.iter().enumerate() {
             let id = store.insert_incoming(&Incoming {
                 mailbox: sample.mailbox,
+                thread: None,
                 seen: sample.seen,
                 from: Address::new(sample.from.0, sample.from.1),
                 reply_to: "",
@@ -719,6 +720,7 @@ pub fn seed_at(store: &Store, now: DateTime<Utc>) -> Result<()> {
             );
             store.insert_incoming(&Incoming {
                 mailbox: Mailbox::Archive,
+                thread: None,
                 seen: true,
                 from: Address::new("Forge", "notifications@forge.dev"),
                 reply_to: "",
@@ -737,6 +739,7 @@ pub fn seed_at(store: &Store, now: DateTime<Utc>) -> Result<()> {
         // The trash: a message deleted, and a draft discarded.
         let deleted = store.insert_incoming(&Incoming {
             mailbox: Mailbox::Inbox,
+            thread: None,
             seen: true,
             from: Address::new("Sarah Miller", "sarah@millerlabs.io"),
             reply_to: "",
@@ -752,12 +755,12 @@ pub fn seed_at(store: &Store, now: DateTime<Utc>) -> Result<()> {
             message_id: None,
             references: "",
         })?;
-        let trashed = |seen| EmailState {
-            mailbox: Mailbox::Trash,
-            also_in: None,
-            seen,
+        let trash = |id| -> Result<()> {
+            let thread = store.thread_of(id)?.context("the message is gone")?;
+            store.set_thread_state(thread, ThreadState::at(Mailbox::Trash))?;
+            Ok(())
         };
-        store.set_email_state(deleted, trashed(true))?;
+        trash(deleted)?;
         let discarded = store.save_draft(
             None,
             &Draft {
@@ -771,7 +774,7 @@ pub fn seed_at(store: &Store, now: DateTime<Utc>) -> Result<()> {
             },
             ago(2.),
         )?;
-        store.set_email_state(discarded, trashed(true))?;
+        trash(discarded)?;
         for &(address, news) in SENDERS {
             store.set_sender_flags(address, true, news, false)?;
         }
@@ -797,8 +800,10 @@ pub fn seed_at(store: &Store, now: DateTime<Utc>) -> Result<()> {
             by_subject.insert(sent.subject, id);
         }
         for &(subject, follows) in THREADED {
-            if let (Some(&id), Some(&follows)) = (came_in.get(subject), by_subject.get(follows)) {
-                store.join_thread(id, follows)?;
+            if let (Some(&id), Some(&follows)) = (came_in.get(subject), by_subject.get(follows))
+                && let Some(thread) = store.thread_of(follows)?
+            {
+                store.join_thread(id, thread)?;
             }
         }
         store.save_draft(

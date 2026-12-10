@@ -1,45 +1,115 @@
 //! What the database holds, as the rest of the app sees it: messages (whole, or as a list shows
-//! them), their attachments, senders, drafts, and mail coming in.
+//! them) and the threads they're in, their attachments, senders, drafts, and mail coming in.
 
 use std::fmt;
 use std::path::PathBuf;
 
 use chrono::{DateTime, Utc};
 use rusqlite::ToSql;
-use rusqlite::types::{FromSql, FromSqlResult, ToSqlOutput, ValueRef};
+use rusqlite::types::{FromSql, FromSqlError, FromSqlResult, ToSqlOutput, ValueRef};
 
 use super::Mailbox;
 use crate::address::Address;
 use crate::rich::TextFormat;
 use crate::spelling::Language;
 
-/// A message's id here (`emails.id`), never given to another once it's gone (AUTOINCREMENT):
-/// changes for the server, undo, threads and replies name a message by it. Not the server's id
-/// (`jmap_id`, Phase 5). It's written as its number (`email 12` in the log), `Debug` too.
-#[derive(Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
-pub struct EmailId(pub i64);
+/// An id of ours, an integer column: written as its number (`email 12` in the log), `Debug`
+/// too.
+macro_rules! id_type {
+    ($(#[$doc:meta])* $name:ident) => {
+        $(#[$doc])*
+        #[derive(Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
+        pub struct $name(pub i64);
 
-impl fmt::Display for EmailId {
-    fn fmt(&self, f: &mut fmt::Formatter) -> fmt::Result {
-        self.0.fmt(f)
+        impl fmt::Display for $name {
+            fn fmt(&self, f: &mut fmt::Formatter) -> fmt::Result {
+                self.0.fmt(f)
+            }
+        }
+
+        impl fmt::Debug for $name {
+            fn fmt(&self, f: &mut fmt::Formatter) -> fmt::Result {
+                self.0.fmt(f)
+            }
+        }
+
+        impl ToSql for $name {
+            fn to_sql(&self) -> rusqlite::Result<ToSqlOutput<'_>> {
+                self.0.to_sql()
+            }
+        }
+
+        impl FromSql for $name {
+            fn column_result(value: ValueRef<'_>) -> FromSqlResult<Self> {
+                i64::column_result(value).map($name)
+            }
+        }
+    };
+}
+
+id_type!(
+    /// A message's id here (`emails.id`), never given to another once it's gone (AUTOINCREMENT):
+    /// changes for the server, undo, threads and replies name a message by it. Not the server's
+    /// id (`jmap_id`, Phase 5).
+    EmailId
+);
+
+id_type!(
+    /// A thread's id here (`threads.id`), never given to another (AUTOINCREMENT). Every message
+    /// is in one; a message on its own is a thread of one. Not the server's (`threads.jmap_id`,
+    /// Phase 5).
+    ThreadId
+);
+
+/// What a message is to me: mail that came in, mine sent, or mine being written. Where it is
+/// comes from its thread (`Role::mailbox_in`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum Role {
+    Received,
+    Sent,
+    Draft,
+}
+
+impl Role {
+    pub fn code(self) -> &'static str {
+        match self {
+            Role::Received => "received",
+            Role::Sent => "sent",
+            Role::Draft => "draft",
+        }
+    }
+
+    fn from_code(code: &str) -> Option<Self> {
+        [Role::Received, Role::Sent, Role::Draft]
+            .into_iter()
+            .find(|role| role.code() == code)
+    }
+
+    /// The mailbox a message is in, in a thread in `thread` (`None`: a thread with no mail that
+    /// came in): mail that came in is where its thread is; mine is in Sent or Drafts, or in the
+    /// Trash with its thread. As the server has it (Phase 5), and as a list of messages lists it.
+    /// `rows::MAILBOX_OF` says the same in SQL.
+    pub fn mailbox_in(self, thread: Option<Mailbox>) -> Mailbox {
+        match (self, thread) {
+            (Role::Received, thread) => thread.unwrap_or(Mailbox::Inbox),
+            (_, Some(Mailbox::Trash)) => Mailbox::Trash,
+            (Role::Sent, _) => Mailbox::Sent,
+            (Role::Draft, _) => Mailbox::Drafts,
+        }
     }
 }
 
-impl fmt::Debug for EmailId {
-    fn fmt(&self, f: &mut fmt::Formatter) -> fmt::Result {
-        self.0.fmt(f)
-    }
-}
-
-impl ToSql for EmailId {
+impl ToSql for Role {
     fn to_sql(&self) -> rusqlite::Result<ToSqlOutput<'_>> {
-        self.0.to_sql()
+        Ok(self.code().into())
     }
 }
 
-impl FromSql for EmailId {
+impl FromSql for Role {
     fn column_result(value: ValueRef<'_>) -> FromSqlResult<Self> {
-        i64::column_result(value).map(EmailId)
+        let code = value.as_str()?;
+        Role::from_code(code)
+            .ok_or_else(|| FromSqlError::Other(format!("unknown role {code}").into()))
     }
 }
 
@@ -47,8 +117,13 @@ impl FromSql for EmailId {
 #[derive(Clone, Debug, PartialEq)]
 pub struct EmailSummary {
     pub id: EmailId,
+    pub thread_id: ThreadId,
+    pub role: Role,
+    /// The mailbox it's in, from its thread's (`Role::mailbox_in`).
     pub mailbox: Mailbox,
-    /// In Get back to, the mailbox it's in too (`EmailState::also_in`).
+    /// Where its thread is (`ThreadState::mailbox`).
+    pub thread_mailbox: Option<Mailbox>,
+    /// Its thread in Get back to, the mailbox it's in too (`ThreadState::also_in`).
     pub also_in: Option<Mailbox>,
     pub seen: bool,
     pub from: Address,
@@ -59,29 +134,29 @@ pub struct EmailSummary {
     pub attachments: usize,
     /// Whether its sender is approved (always for mail without a sender, like drafts).
     pub sender_approved: bool,
-    /// In the trash: where it was.
+    /// Its thread in the trash: where the thread was (`None`: in no drawer).
     pub trashed_from: Option<Mailbox>,
-    /// How many messages its thread shows (`Store::thread`): 1 for a message on its own.
+    /// How many messages its thread has (`Store::thread`): 1 for a message on its own.
     pub thread_size: usize,
 }
 
 impl EmailSummary {
     /// Sent mail and drafts, in the trash too: listed by whom they're to.
     pub fn is_outgoing(&self) -> bool {
-        is_outgoing(self.mailbox, self.trashed_from)
+        self.role != Role::Received
     }
-}
-
-pub(super) fn is_outgoing(mailbox: Mailbox, trashed_from: Option<Mailbox>) -> bool {
-    mailbox.is_outgoing()
-        || (mailbox == Mailbox::Trash && trashed_from.is_some_and(Mailbox::is_outgoing))
 }
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct Email {
     pub id: EmailId,
+    pub thread_id: ThreadId,
+    pub role: Role,
+    /// The mailbox it's in, from its thread's (`Role::mailbox_in`).
     pub mailbox: Mailbox,
-    /// In Get back to, the mailbox it's in too (`EmailState::also_in`).
+    /// Where its thread is (`ThreadState::mailbox`).
+    pub thread_mailbox: Option<Mailbox>,
+    /// Its thread in Get back to, the mailbox it's in too (`ThreadState::also_in`).
     pub also_in: Option<Mailbox>,
     pub seen: bool,
     pub from: Address,
@@ -101,14 +176,22 @@ pub struct Email {
     pub received_at: DateTime<Utc>,
     pub in_reply_to: Option<EmailId>,
     pub attachments: Vec<Attachment>,
-    /// In the trash: where it was.
+    /// Its thread in the trash: where the thread was (`None`: in no drawer).
     pub trashed_from: Option<Mailbox>,
 }
 
 impl Email {
     /// Sent mail and drafts, in the trash too: from me, not someone to approve.
     pub fn is_outgoing(&self) -> bool {
-        is_outgoing(self.mailbox, self.trashed_from)
+        self.role != Role::Received
+    }
+
+    /// Where its thread is, as an action changes it and its undo puts it back.
+    pub fn thread_state(&self) -> ThreadState {
+        ThreadState {
+            mailbox: self.thread_mailbox,
+            also_in: self.also_in,
+        }
     }
 }
 
@@ -145,14 +228,37 @@ pub enum RemoteContent {
     Blocked,
 }
 
-/// Where a message is and whether it's been read: what an action changes and its undo puts back.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct EmailState {
-    pub mailbox: Mailbox,
+/// Where a thread is, every message of it with it: what an action changes and its undo puts
+/// back. (Whether a message has been read is its own: `Store::set_seen`.) By default, in no
+/// drawer.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct ThreadState {
+    /// A drawer, or News: Sort through (the inbox), Get back to, the archive, Spam, Blocked, the
+    /// Trash. Never Sent or Drafts, which list mine. `None`: no mail came in it (one I started, a
+    /// draft's), so it's in no drawer (`Store::set_thread_state` refuses the others).
+    pub mailbox: Option<Mailbox>,
     /// In Get back to, the mailbox it's in too: News, for news put there (it stays in News).
-    /// `None` anywhere else (`Store::set_email_state` refuses it).
+    /// `None` anywhere else (refused).
     pub also_in: Option<Mailbox>,
-    pub seen: bool,
+}
+
+impl ThreadState {
+    /// In `mailbox`, there alone.
+    pub fn at(mailbox: Mailbox) -> Self {
+        ThreadState {
+            mailbox: Some(mailbox),
+            also_in: None,
+        }
+    }
+}
+
+/// A message whose mailbox changed as its thread moved (`Store::set_thread_state`): what the
+/// server is told, and the log says.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Moved {
+    pub id: EmailId,
+    pub from: Mailbox,
+    pub to: Mailbox,
 }
 
 /// A message being written. The signature isn't part of the body: it's added when it's sent.
@@ -171,7 +277,11 @@ pub struct Draft {
 
 /// A message coming in (sample mail now, the server's in Phase 5).
 pub struct Incoming<'a> {
+    /// Where it goes on its own: Sent and Drafts are mine; a blocked sender's or a news sender's
+    /// mail goes to Blocked or News instead of the inbox.
     pub mailbox: Mailbox,
+    /// The thread it was written in, if it's here (`None`: a thread of its own).
+    pub thread: Option<ThreadId>,
     pub seen: bool,
     pub from: Address,
     pub reply_to: &'a str,

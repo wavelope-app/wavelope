@@ -161,6 +161,7 @@ mod tests {
         let id = store
             .insert_incoming(&crate::store::Incoming {
                 mailbox: crate::store::Mailbox::Inbox,
+                thread: None,
                 seen: true,
                 from: crate::address::Address {
                     name: "Jana".into(),

@@ -8,23 +8,40 @@ use rusqlite::Row;
 use super::{Attachment, Email, EmailSummary, PREVIEW_SOURCE_CHARS, preview};
 use crate::address::Address;
 
-/// The message `?1` and what's in its thread with it, as `e`: not drafts, nor the trash (but
-/// itself).
-pub(super) const IN_THREAD: &str = "(e.id = ?1
-    OR (e.thread_id = (SELECT thread_id FROM emails WHERE id = ?1)
-        AND e.mailbox NOT IN ('drafts', 'trash')))";
+/// The mailbox the message `e` is in, in its thread `t`, as `Role::mailbox_in` has it: mail that
+/// came in is where its thread is; mine is in Sent or Drafts, or in the Trash with its thread.
+pub(super) const MAILBOX_OF: &str =
+    "CASE WHEN e.role = 'received' THEN coalesce(t.mailbox, 'inbox')
+         WHEN t.mailbox IS 'trash' THEN 'trash'
+         WHEN e.role = 'sent' THEN 'sent' ELSE 'drafts' END";
 
-/// A whole message (`email_row`), as `e`, without its attachments.
-pub(super) const EMAIL_SELECT: &str =
-    "SELECT e.id, e.mailbox, e.also_in, e.seen, e.from_name, e.from_address, e.reply_to,
-        e.to_addresses, e.cc_addresses, e.subject, e.body, e.remote_images, e.language,
-        e.received_at, e.in_reply_to, e.trashed_from, e.html IS NOT NULL AS has_html, e.rich
-     FROM emails e";
+/// What's said of a message's place, as `e` in its thread `t`: its role, its mailbox, and its
+/// thread's.
+fn place_columns() -> String {
+    format!(
+        "e.thread_id, e.role, {MAILBOX_OF} AS mailbox, t.mailbox AS thread_mailbox, t.also_in,
+         t.trashed_from"
+    )
+}
+
+/// A whole message (`email_row`), as `e` in its thread `t`, without its attachments.
+pub(super) fn email_select() -> String {
+    format!(
+        "SELECT e.id, {}, e.seen, e.from_name, e.from_address, e.reply_to, e.to_addresses,
+                e.cc_addresses, e.subject, e.body, e.remote_images, e.language, e.received_at,
+                e.in_reply_to, e.html IS NOT NULL AS has_html, e.rich
+         FROM emails e JOIN threads t ON t.id = e.thread_id",
+        place_columns()
+    )
+}
 
 pub(super) fn email_row(row: &Row) -> rusqlite::Result<Email> {
     Ok(Email {
         id: row.get("id")?,
+        thread_id: row.get("thread_id")?,
+        role: row.get("role")?,
         mailbox: row.get("mailbox")?,
+        thread_mailbox: row.get("thread_mailbox")?,
         also_in: row.get("also_in")?,
         seen: row.get("seen")?,
         from: Address::new(
@@ -47,33 +64,32 @@ pub(super) fn email_row(row: &Row) -> rusqlite::Result<Email> {
     })
 }
 
-/// `substr` counts characters, so the preview never splits a multi-byte character.
-/// A message as a list shows it (`summary_row`), as `e`. Each query builds its SQL from it once
-/// (a `LazyLock`).
+/// A message as a list shows it (`summary_row`), as `e` in its thread `t`. Each query builds its
+/// SQL from it once (a `LazyLock`). `substr` counts characters, so the preview never splits a
+/// multi-byte character.
 pub(super) fn summary_select() -> String {
     format!(
-        "SELECT e.id, e.mailbox, e.also_in, e.seen, e.from_name, e.from_address, e.to_addresses,
-                e.subject,
+        "SELECT e.id, {}, e.seen, e.from_name, e.from_address, e.to_addresses, e.subject,
                 CASE WHEN e.preview IS NULL THEN substr(e.body, 1, {PREVIEW_SOURCE_CHARS}) END
                     AS body_start,
                 e.received_at,
                 (SELECT count(*) FROM attachments a WHERE a.email_id = e.id) AS attachment_count,
                 coalesce((SELECT s.approved FROM senders s WHERE s.address = e.from_address), 1)
                     AS sender_approved,
-                e.trashed_from,
-                CASE WHEN e.thread_id IS NULL THEN 1
-                     ELSE (SELECT count(*) FROM emails t WHERE t.thread_id = e.thread_id
-                           AND (t.id = e.id OR t.mailbox NOT IN ('drafts', 'trash')))
-                END AS thread_size,
+                (SELECT count(*) FROM emails c WHERE c.thread_id = e.thread_id) AS thread_size,
                 e.preview
-         FROM emails e"
+         FROM emails e JOIN threads t ON t.id = e.thread_id",
+        place_columns()
     )
 }
 
 pub(super) fn summary_row(row: &Row) -> rusqlite::Result<EmailSummary> {
     Ok(EmailSummary {
         id: row.get("id")?,
+        thread_id: row.get("thread_id")?,
+        role: row.get("role")?,
         mailbox: row.get("mailbox")?,
+        thread_mailbox: row.get("thread_mailbox")?,
         also_in: row.get("also_in")?,
         seen: row.get("seen")?,
         from: Address::new(

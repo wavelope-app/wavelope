@@ -236,6 +236,150 @@ pub(super) const MIGRATIONS: &[&str] = &[
     // message in a set of mailboxes). `also_in` is that other mailbox, only while `mailbox` is
     // Get back to.
     "ALTER TABLE emails ADD COLUMN also_in TEXT REFERENCES mailboxes (role);",
+    // 10: Threads, each in one place (Phase 4.9): where a message is comes from its thread, so a
+    // thread is never archived and in the inbox at once. Every message is in one (on its own,
+    // a thread of one); `role` says what it is (`received`, `sent`, `draft`), and its mailbox is
+    // its thread's (mine in Sent or Drafts, or in the Trash with it: `Role::mailbox_in`).
+    //
+    // A thread's place: `mailbox` (NULL with no mail that came in: in no drawer), `also_in` (news
+    // in Get back to), where it was before the Trash and when it went (`trashed_from`,
+    // `trashed_at`); `latest_at`, its newest message's time, for the lists, kept by triggers; an
+    // emptied thread goes. `jmap_id` is the server's thread id (Phase 5).
+    //
+    // From what was there: a thread for each `thread_id`, and one for each message without.
+    // A draft is a thread of its own until it's sent, and so is a message trashed alone out of a
+    // thread (it stays deleted). A thread is where its newest message that came in was, or in the
+    // Trash if all of it was; the server is told of the messages that moved with it.
+    "CREATE TABLE threads (
+         id           INTEGER PRIMARY KEY AUTOINCREMENT,
+         jmap_id      TEXT UNIQUE,
+         mailbox      TEXT REFERENCES mailboxes (role)
+                      CHECK (mailbox IS NULL OR mailbox NOT IN ('sent', 'drafts')),
+         also_in      TEXT REFERENCES mailboxes (role)
+                      CHECK (also_in IS NULL OR (mailbox = 'later' AND also_in = 'news')),
+         trashed_from TEXT REFERENCES mailboxes (role),
+         trashed_at   TEXT,
+         latest_at    TEXT NOT NULL DEFAULT ''
+     );
+     CREATE TEMP TABLE old_emails AS
+     SELECT id, mailbox, also_in, trashed_from, trashed_at, received_at,
+            CASE coalesce(nullif(mailbox, 'trash'), trashed_from)
+                WHEN 'sent' THEN 'sent' WHEN 'drafts' THEN 'draft' ELSE 'received' END AS role,
+            thread_id AS thread
+     FROM emails;
+     UPDATE old_emails SET thread = 'own:' || id WHERE thread IS NULL OR role = 'draft';
+     UPDATE old_emails SET thread = 'own:' || id
+     WHERE mailbox = 'trash' AND thread NOT LIKE 'own:%'
+       AND EXISTS (SELECT 1 FROM old_emails o WHERE o.thread = old_emails.thread
+                   AND o.mailbox <> 'trash');
+     CREATE TEMP TABLE newest_received AS
+     SELECT thread, mailbox, also_in, trashed_from FROM (
+         SELECT thread, mailbox, also_in, trashed_from,
+                row_number() OVER (PARTITION BY thread ORDER BY received_at DESC, id DESC) AS n
+         FROM old_emails WHERE role = 'received')
+     WHERE n = 1;
+     INSERT INTO threads (id, jmap_id, mailbox, also_in, trashed_from, trashed_at, latest_at)
+     SELECT min(o.id),
+            CASE WHEN o.thread NOT LIKE 'local:%' AND o.thread NOT LIKE 'own:%' THEN o.thread END,
+            CASE WHEN min(o.mailbox = 'trash') THEN 'trash' ELSE n.mailbox END,
+            CASE WHEN NOT min(o.mailbox = 'trash') THEN n.also_in END,
+            CASE WHEN min(o.mailbox = 'trash') THEN n.trashed_from END,
+            CASE WHEN min(o.mailbox = 'trash') THEN max(o.trashed_at) END,
+            max(o.received_at)
+     FROM old_emails o LEFT JOIN newest_received n ON n.thread = o.thread
+     GROUP BY o.thread;
+     CREATE TEMP TABLE old_sequence AS
+     SELECT seq FROM sqlite_sequence WHERE name = 'emails';
+     CREATE TABLE emails_new (
+         id                INTEGER PRIMARY KEY AUTOINCREMENT,
+         jmap_id           TEXT UNIQUE,
+         thread_id         INTEGER NOT NULL REFERENCES threads (id),
+         role              TEXT NOT NULL CHECK (role IN ('received', 'sent', 'draft')),
+         seen              INTEGER NOT NULL DEFAULT 0,
+         from_name         TEXT NOT NULL DEFAULT '',
+         from_address      TEXT NOT NULL DEFAULT '',
+         reply_to          TEXT NOT NULL DEFAULT '',
+         to_addresses      TEXT NOT NULL DEFAULT '',
+         cc_addresses      TEXT NOT NULL DEFAULT '',
+         subject           TEXT NOT NULL DEFAULT '',
+         body              TEXT NOT NULL DEFAULT '',
+         remote_images     INTEGER NOT NULL DEFAULT 0,
+         language          TEXT,
+         received_at       TEXT NOT NULL,
+         in_reply_to       INTEGER REFERENCES emails (id) ON DELETE SET NULL,
+         html              TEXT,
+         rich              TEXT,
+         preview           TEXT,
+         message_id        TEXT,
+         references_header TEXT NOT NULL DEFAULT ''
+     );
+     INSERT INTO emails_new
+         (id, jmap_id, thread_id, role, seen, from_name, from_address, reply_to, to_addresses,
+          cc_addresses, subject, body, remote_images, language, received_at, in_reply_to, html,
+          rich, preview, message_id, references_header)
+     SELECT e.id, e.jmap_id, (SELECT min(t.id) FROM old_emails t WHERE t.thread = o.thread),
+            o.role, e.seen, e.from_name, e.from_address, e.reply_to, e.to_addresses,
+            e.cc_addresses, e.subject, e.body, e.remote_images, e.language, e.received_at,
+            e.in_reply_to, e.html, e.rich, e.preview, e.message_id, e.references_header
+     FROM emails e JOIN old_emails o ON o.id = e.id;
+     INSERT INTO pending_changes (email_id, change, created_at)
+     SELECT e.id, 'mailbox=' || t.mailbox, strftime('%Y-%m-%dT%H:%M:%fZ', 'now')
+     FROM emails_new e JOIN threads t ON t.id = e.thread_id JOIN old_emails o ON o.id = e.id
+     WHERE e.role = 'received' AND t.mailbox IS NOT o.mailbox
+     ORDER BY e.id;
+     INSERT INTO pending_changes (email_id, change, created_at)
+     SELECT e.id, 'also=' || coalesce(t.also_in, 'none'), strftime('%Y-%m-%dT%H:%M:%fZ', 'now')
+     FROM emails_new e JOIN threads t ON t.id = e.thread_id JOIN old_emails o ON o.id = e.id
+     WHERE e.role = 'received' AND t.also_in IS NOT o.also_in
+     ORDER BY e.id;
+     DROP TABLE emails;
+     ALTER TABLE emails_new RENAME TO emails;
+     DELETE FROM sqlite_sequence WHERE name = 'emails';
+     INSERT INTO sqlite_sequence (name, seq) VALUES ('emails', max(
+         (SELECT coalesce(max(id), 0) FROM emails),
+         (SELECT coalesce(max(email_id), 0) FROM pending_changes),
+         (SELECT coalesce(max(seq), 0) FROM old_sequence)));
+     DROP TABLE old_emails;
+     DROP TABLE newest_received;
+     DROP TABLE old_sequence;
+     CREATE INDEX emails_by_thread ON emails (thread_id, received_at DESC, id DESC);
+     CREATE INDEX emails_by_role ON emails (role, received_at DESC, id DESC);
+     CREATE INDEX emails_by_sender ON emails (from_address COLLATE NOCASE);
+     CREATE INDEX threads_by_mailbox ON threads (mailbox, latest_at DESC, id DESC);
+     CREATE TRIGGER emails_after_insert AFTER INSERT ON emails BEGIN
+         INSERT INTO emails_search (rowid, subject, from_name, from_address, to_addresses, body)
+         VALUES (new.id, new.subject, new.from_name, new.from_address, new.to_addresses,
+                 new.body);
+         UPDATE threads SET latest_at = max(latest_at, new.received_at) WHERE id = new.thread_id;
+     END;
+     CREATE TRIGGER emails_after_delete AFTER DELETE ON emails BEGIN
+         INSERT INTO emails_search
+             (emails_search, rowid, subject, from_name, from_address, to_addresses, body)
+         VALUES ('delete', old.id, old.subject, old.from_name, old.from_address,
+                 old.to_addresses, old.body);
+         DELETE FROM threads WHERE id = old.thread_id
+             AND NOT EXISTS (SELECT 1 FROM emails WHERE thread_id = old.thread_id);
+         UPDATE threads
+         SET latest_at = (SELECT max(received_at) FROM emails WHERE thread_id = old.thread_id)
+         WHERE id = old.thread_id;
+     END;
+     CREATE TRIGGER emails_after_update
+     AFTER UPDATE OF subject, from_name, from_address, to_addresses, body ON emails BEGIN
+         INSERT INTO emails_search
+             (emails_search, rowid, subject, from_name, from_address, to_addresses, body)
+         VALUES ('delete', old.id, old.subject, old.from_name, old.from_address,
+                 old.to_addresses, old.body);
+         INSERT INTO emails_search (rowid, subject, from_name, from_address, to_addresses, body)
+         VALUES (new.id, new.subject, new.from_name, new.from_address, new.to_addresses,
+                 new.body);
+     END;
+     CREATE TRIGGER emails_after_move AFTER UPDATE OF thread_id, received_at ON emails BEGIN
+         DELETE FROM threads WHERE id = old.thread_id AND old.thread_id <> new.thread_id
+             AND NOT EXISTS (SELECT 1 FROM emails WHERE thread_id = old.thread_id);
+         UPDATE threads
+         SET latest_at = (SELECT max(received_at) FROM emails WHERE thread_id = threads.id)
+         WHERE id IN (old.thread_id, new.thread_id);
+     END;",
 ];
 
 /// Takes the database to version `to` with `sql`, in one transaction, which it commits only if

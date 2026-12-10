@@ -44,7 +44,7 @@ use crate::margin::{self, Side, Who};
 use crate::rich::Rich;
 use crate::spelling::{self, Language};
 use crate::spelling_walk::{Direction, SpellingWalk};
-use crate::store::{Draft, Email, EmailId, EmailState, Mailbox, Store};
+use crate::store::{Draft, Email, EmailId, Store};
 use crate::text_field::{self, TextField, TextFieldEvent};
 use crate::theme::{self, Theme, theme, ui_px};
 use crate::ui::{self, ButtonKind};
@@ -745,15 +745,8 @@ impl ComposeView {
         }
         // Not if it's in the Trash already (moved there meanwhile): Delete there would put it
         // back.
-        let in_drafts = |id: EmailId, cx: &App| {
-            matches!(
-                cx.global::<Store>().email_state(id),
-                Ok(Some(EmailState {
-                    mailbox: Mailbox::Drafts,
-                    ..
-                }))
-            )
-        };
+        let in_drafts =
+            |id: EmailId, cx: &App| matches!(cx.global::<Store>().in_drafts(id), Ok(true));
         if let Some(id) = self.draft_id.take()
             && in_drafts(id, cx)
         {
@@ -1142,6 +1135,7 @@ mod tests {
         let id = store
             .insert_incoming(&Incoming {
                 mailbox: Mailbox::Inbox,
+                thread: None,
                 seen: false,
                 from: Address::new("Jana", "jana@example.com"),
                 reply_to,

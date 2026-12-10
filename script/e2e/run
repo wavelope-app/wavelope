@@ -57,10 +57,20 @@ log_since() { tail -n "+$log_start" "$log" | grep -qF -- "$1"; }
 : >"$log"
 log_mark
 sql() { sqlite3 "$db" "$1"; }
+# The messages, each with the mailbox it's in (its thread's, mine in Sent or Drafts or the Trash
+# with it: store/rows.rs's MAILBOX_OF) and its thread's place: select from "$MAIL".
+MAIL="(select e.*, case when e.role = 'received' then coalesce(t.mailbox, 'inbox')
+    when t.mailbox is 'trash' then 'trash' when e.role = 'sent' then 'sent' else 'drafts' end
+    as mailbox, t.mailbox as thread_mailbox, t.also_in, t.trashed_at
+  from emails e join threads t on t.id = e.thread_id)"
 id_of() { sql "select id from emails where subject = '$1' order by id limit 1"; } # id_of <subject>
-mailbox_of() { sql "select mailbox from emails where id = $1"; }
+mailbox_of() { sql "select mailbox from $MAIL where id = $1"; }
 seen_of() { sql "select seen from emails where id = $1"; }
-draft_titled() { [[ -n "$(sql "select id from emails where mailbox = 'drafts' and subject = '$1'")" ]]; }
+draft_titled() { [[ -n "$(sql "select id from $MAIL where mailbox = 'drafts' and subject = '$1'")" ]]; }
+# same_thread <id> <id>: the two messages are in one thread.
+same_thread() {
+  equals "$(sql "select count(distinct thread_id) from emails where id in ($1, $2)")" 1
+}
 selected() { grep -o 'selected email [0-9]*' "$log" | tail -1 | grep -o '[0-9]*$'; }
 selected_is() { [[ "$(selected)" == "$1" ]]; }
 selected_subject() { sql "select subject from emails where id = $(selected)"; }
@@ -154,13 +164,11 @@ pulled_out_is() {
     [[ "$last" == "drawer $1 pulled out" ]]
   fi
 }
-# drawer_of <id>: the drawer the message's thread is in, as its page has it: its newest message
-# that's in one (the thread as Store::thread has it: not drafts nor the Trash, but the message).
+# drawer_of <id>: the drawer the message's thread is in, as its page has it (none: News, or a
+# thread of only mine).
 drawer_of() {
-  sql "select mailbox from emails where (id = $1 or (thread_id = (select thread_id from emails
-    where id = $1) and mailbox not in ('drafts', 'trash')))
-    and mailbox in ('archive', 'inbox', 'later', 'junk', 'blocked', 'trash')
-    order by received_at desc, id desc limit 1"
+  sql "select coalesce((select thread_mailbox from $MAIL where id = $1
+    and thread_mailbox in ('archive', 'inbox', 'later', 'junk', 'blocked', 'trash')), 'none')"
 }
 # at_since <what>: the same, logged since the mark.
 at_since() {
@@ -281,10 +289,10 @@ step "Launch on a new database: it starts with the sample mail"
 launch
 start_recording
 check "the sample mail is added" wait_for 5 log_has "added sample mail"
-check "the inbox lists all its mail, read or not: 10 messages" \
-  wait_for 5 log_has "loaded 10 emails in inbox"
+check "the inbox lists all its mail, read or not: 11 messages (the proposal with its contract)" \
+  wait_for 5 log_has "loaded 11 emails in inbox"
 check "2 of them from senders not approved yet" \
-  equals "$(sql "select count(*) from emails e join senders s on s.address = e.from_address
+  equals "$(sql "select count(*) from $MAIL e join senders s on s.address = e.from_address
     where e.mailbox = 'inbox' and not s.approved")" 2
 check "in Sort through, the newest is selected" \
   equals "$(selected_subject)" "[waterway] Build failed on main"
@@ -309,8 +317,8 @@ check "l stays: no section after this one" \
   equals "$(selected_subject)" "[waterway] Build failed on main"
 key $KEY_G shift
 sleep 0.3
-check "G jumps to the last message, the oldest read" \
-  equals "$(selected_subject)" "[self] Pull request merged: Spelling page"
+check "G jumps to the last message, the oldest read: the proposal, where its thread is" \
+  equals "$(selected_subject)" "Proposal: website redesign"
 key $KEY_G
 sleep 0.3
 check "g back to the first" equals "$(selected_subject)" "[waterway] Build failed on main"
@@ -529,21 +537,21 @@ proposal=$(id_of "Proposal: website redesign")
 proposal_reply=$(id_of "Re: Proposal: website redesign")
 key $KEY_G shift
 sleep 0.3
-for _ in 1 2 3; do
+for _ in 1 2 3 4; do
   key $KEY_K
   sleep 0.15
 done
 sleep 0.3
-check "G and k three times: the oldest unread (the read mail is older)" \
+check "G and k four times: the oldest unread (the read mail is older)" \
   equals "$(selected_subject)" "Contract for the redesign"
 log_mark
 key $KEY_RETURN
 check "Return opens it" wait_for 3 log_since "opened email $contract"
 check "in its thread: the proposal, the reply to it, then the contract" \
   wait_for 3 log_since "showed thread of email $contract: 3 messages"
-check "the thread's labels are all of its messages': Archived, the proposal's" \
-  wait_for 3 log_since "labels of email $contract: Archived"
-check "and its drawer Sort through, the newest's in one: still pulled out" \
+check "the thread is in one place, Sort through, the proposal too: no labels" \
+  wait_for 3 log_since "labels of email $contract: none"
+check "and its drawer, Sort through, still pulled out" \
   wait_for 3 pulled_out_is inbox
 sleep 0.5
 shot 05-thread
@@ -691,7 +699,7 @@ slovak_keyboard=$("$helper" keyboard | cut -d' ' -f1)
 sleep 0.5
 type_text "Ďakujeme, prídeme radi!"
 check "the reply is saved as a draft as it's written" wait_for 4 log_since "saved draft"
-reply=$(sql "select id from emails where mailbox = 'drafts' order by id desc limit 1")
+reply=$(sql "select id from $MAIL where mailbox = 'drafts' order by id desc limit 1")
 check "in Slovak" equals "$(sql "select language from emails where id = $reply")" sk_SK
 check "to Jana, as a message's header has it (the field shows Jana Nováková · jana…)" equals "$(sql "select to_addresses from emails where id = $reply")" "Jana Nováková <jana.novakova@zoznam.sk>"
 # Hers is still the current message while the reply is written: 3 seconds of it, and it's read.
@@ -731,8 +739,7 @@ check "the keyboard is back to the one before: U.S." wait_for 3 keyboard_is en
 check "the reply is in the thread of Jana's message, which shows it under hers" \
   wait_for 3 log_since "showed thread of email $dinner: 2 messages"
 check "the current message of the thread now" wait_for 3 log_since "showed email $reply in its thread"
-check "in the database" \
-  equals "$(sql "select count(*) from emails where id in ($dinner, $reply) and thread_id = 'local:$dinner'")" 2
+check "in the database" same_thread "$dinner" "$reply"
 check "and stays read" equals "$(seen_of "$dinner")" 1
 sleep 0.8
 shot 07c-thread
@@ -828,7 +835,7 @@ sleep 1.3
 
 step "Sorted from its page, a message makes way for the one under it, or the first; the last, for the empty drawer"
 # The sample's message is under the Q4 numbers, the last in Get back to.
-waiting=$(sql "select id from emails where mailbox = 'later' and id != $q4")
+waiting=$(sql "select id from $MAIL where mailbox = 'later' and id != $q4")
 key $KEY_G shift
 check "G: the sample's message, the last in Get back to" wait_for 3 selected_is "$waiting"
 log_mark
@@ -846,7 +853,7 @@ sleep 1.3
 log_mark
 key $KEY_S
 check "S on the Q4 numbers, the last one there" wait_for 3 log_since "moved email $q4 to inbox"
-check "empties it" equals "$(sql "select count(*) from emails where mailbox = 'later'")" 0
+check "empties it" equals "$(sql "select count(*) from $MAIL where mailbox = 'later'")" 0
 check "the page goes back to its list, empty" wait_for 3 log_since "loaded 0 emails in later"
 check "a list, not a message" wait_for 3 log_since "showed list"
 check "which has its drawing, an alarm clock asleep: nothing to get back to" \
@@ -1022,13 +1029,13 @@ check "⌘W closes it" wait_for 3 log_since "closed compose"
 check "back to the inbox" wait_for 3 log_since "showed list"
 check "with the keyboard it had: U.S." wait_for 3 keyboard_is en
 check "keeping the draft, in Slovak" \
-  equals "$(sql "select language, body from emails where mailbox = 'drafts' and subject = 'Silvester na chatee'")" "sk_SK|Beriem aj sánky."
-silvester=$(sql "select id from emails where mailbox = 'drafts' and subject = 'Silvester na chatee'")
+  equals "$(sql "select language, body from $MAIL where mailbox = 'drafts' and subject = 'Silvester na chatee'")" "sk_SK|Beriem aj sánky."
+silvester=$(sql "select id from $MAIL where mailbox = 'drafts' and subject = 'Silvester na chatee'")
 check "its sheet folds up into an envelope that flies to the Drafts tab" \
   wait_for 3 log_since "flew email $silvester to drafts"
 
 step "A new message sent goes back to where it was written from (Drafts here), not to Sent"
-silvester=$(sql "select id from emails where mailbox = 'drafts' and subject = 'Silvester na chatee'")
+silvester=$(sql "select id from $MAIL where mailbox = 'drafts' and subject = 'Silvester na chatee'")
 log_mark
 key $KEY_4
 check "the key of 4 shows the drafts, the last tab" wait_for 3 log_since "showed tab drafts"
@@ -1054,7 +1061,7 @@ key $KEY_B cmd
 type_text " na cestu."
 sleep 0.4
 shot 08f-written-rich
-drafts=$(sql "select count(*) from emails where mailbox = 'drafts'")
+drafts=$(sql "select count(*) from $MAIL where mailbox = 'drafts'")
 key $KEY_RETURN cmd
 check "⌘Return sends it" wait_for 3 log_since "sent email $silvester"
 check "with its HTML part: the list" \
@@ -1143,7 +1150,7 @@ key $KEY_D
 check "d puts it in Get back to" wait_for 3 log_since "moved email $kept to later, still in news"
 check "its envelope flies to Get back to's drawer" wait_for 3 log_since "flew email $kept to later"
 check "it's in Get back to, and in News too" \
-  equals "$(sql "select mailbox || ',' || also_in from emails where id = $kept")" "later,news"
+  equals "$(sql "select thread_mailbox || ',' || also_in from $MAIL where id = $kept")" "later,news"
 check "News still lists it" wait_for 3 log_since "loaded 4 emails in news"
 check "still selected" selected_is "$kept"
 sleep 1
@@ -1153,7 +1160,7 @@ key $KEY_Z cmd
 check "⌘Z takes it out of Get back to" \
   wait_for 3 log_since "undid Moved to Get back to of email $kept"
 check "it's only in News again" \
-  equals "$(sql "select mailbox || ',' || coalesce(also_in, '-') from emails where id = $kept")" "news,-"
+  equals "$(sql "select thread_mailbox || ',' || coalesce(also_in, '-') from $MAIL where id = $kept")" "news,-"
 
 step "News: open a message in its own window, and archive it there"
 log_mark
@@ -1176,7 +1183,7 @@ key $KEY_ESCAPE
 check "Escape closes the reply" wait_for 3 log_since "closed compose"
 check "and not the window" windows_are 2
 check "nothing written, no draft kept" \
-  equals "$(sql "select count(*) from emails where mailbox = 'drafts' and in_reply_to = $news")" 0
+  equals "$(sql "select count(*) from $MAIL where mailbox = 'drafts' and in_reply_to = $news")" 0
 key $KEY_A
 check "a in that window archives it" wait_for 3 log_since "archived email $news"
 check "and closes the window" wait_for 3 log_since "closed the window of email $news"
@@ -1199,7 +1206,7 @@ key $KEY_A cmd # select the query (⌘A in a text field selects; it doesn't arch
 type_text "redesign"
 # What BM25 makes of it, straight from the database (prefix match, as the app searches).
 search_sql="from emails_search s join emails e on e.id = s.rowid
-  where emails_search match '\"redesign\"*' and e.mailbox <> 'drafts'"
+  where emails_search match '\"redesign\"*' and e.role <> 'draft'"
 check "“redesign” finds every message with it" \
   wait_for 3 log_since "loaded $(sql "select count(*) $search_sql") emails for search \"redesign\""
 check "⌘A in the search field selected the text instead of archiving" \
@@ -1280,7 +1287,7 @@ check "the draft discarded last is first (a draft's date is when it was saved)" 
   equals "$(selected)" "$discarded"
 # Newest first: the message comes after what's newer in the Trash (the inbox's selection, deleted,
 # is whatever's selected there by now).
-newer=$(sql "select count(*) from emails where mailbox = 'trash'
+newer=$(sql "select count(*) from $MAIL where mailbox = 'trash'
   and received_at > (select received_at from emails where id = $deleted)")
 for ((i = 0; i < newer; i++)); do
   key $KEY_J
@@ -1347,7 +1354,7 @@ check "the sender's mail goes to News now" \
 check "and the message is there" equals "$(mailbox_of "$forge")" news
 check "flying to the News tab" wait_for 3 log_since "flew email $forge to news"
 check "nothing of theirs left in the inbox" \
-  equals "$(sql "select count(*) from emails where from_address = '$forge_address' and mailbox = 'inbox'")" 0
+  equals "$(sql "select count(*) from $MAIL where from_address = '$forge_address' and mailbox = 'inbox'")" 0
 log_mark
 key $KEY_Z cmd
 check "⌘Z takes it back" wait_for 3 log_since "undid"
@@ -1416,8 +1423,8 @@ shot 14-archived-message
 
 step "A thread of long messages: j and k put a message a little above the middle of the page, or at its top if it's taller"
 roadmap=$(sql "select id from emails where subject = 'Roadmap for 2027'")
-question=$(sql "select id from emails where subject = 'Re: Roadmap for 2027' and mailbox = 'sent'")
-answer=$(sql "select id from emails where subject = 'Re: Roadmap for 2027' and mailbox = 'archive'")
+question=$(sql "select id from $MAIL where subject = 'Re: Roadmap for 2027' and mailbox = 'sent'")
+answer=$(sql "select id from $MAIL where subject = 'Re: Roadmap for 2027' and mailbox = 'archive'")
 check "the newest in the archive is Sarah's answer, in its thread" \
   wait_for 3 log_since "showed thread of email $answer: 3 messages"
 check "stamped Archived" wait_for 3 log_since "labels of email $answer: Archived"
@@ -1504,8 +1511,8 @@ cliclick "m:$(point $((WW / 2)) $((WH / 2)))"
 check "scrolling down loads the next page" wait_for 5 log_since "loaded 200 emails in archive"
 sleep 0.5
 shot 15-archive-scrolled
-archived=$(sql "select count(*) from emails where mailbox = 'archive'")
-oldest_archived=$(sql "select id from emails where mailbox = 'archive' order by received_at, id limit 1")
+archived=$(sql "select count(*) from $MAIL where mailbox = 'archive'")
+oldest_archived=$(sql "select id from $MAIL where mailbox = 'archive' order by received_at, id limit 1")
 log_mark
 key $KEY_G shift
 check "G loads the rest of the archive" wait_for 5 log_since "loaded $archived emails in archive"
@@ -1624,9 +1631,9 @@ log_mark
 key $KEY_BACKSPACE shift
 check "⇧⌫ shows the Trash" wait_for 3 log_since "showed tab trash"
 check "its name over it" wait_for 3 log_has "title trash at "
-trashed=$(sql "select count(*) from emails where mailbox = 'trash'")
+trashed=$(sql "select count(*) from $MAIL where mailbox = 'trash'")
 # What's waiting to be sent (a send still queued for the server) stays until it's gone.
-waiting=$(sql "select count(*) from emails e where mailbox = 'trash' and exists
+waiting=$(sql "select count(*) from $MAIL e where mailbox = 'trash' and exists
   (select 1 from pending_changes p where p.email_id = e.id and p.change = 'send')")
 doomed=$((trashed - waiting))
 check "with mail in it" bash -c "(( $doomed > 0 ))"
@@ -1642,7 +1649,7 @@ shot 16d-empty-trash-question
 key $KEY_ESCAPE
 check "Escape: no" wait_for 3 log_since "cancelled emptying the trash"
 check "the Trash keeps it all" \
-  equals "$(sql "select count(*) from emails where mailbox = 'trash'")" "$trashed"
+  equals "$(sql "select count(*) from $MAIL where mailbox = 'trash'")" "$trashed"
 log_mark
 click "${position%,*}" "${position#*,}"
 check "Empty asks again" wait_for 3 log_since "asked about emptying the trash"
@@ -1650,7 +1657,7 @@ key $KEY_RETURN
 check "Return: everything in it deleted for good (but what's waiting to be sent)" \
   wait_for 3 log_since "emptied the trash: $doomed emails"
 check "nothing else left in it" \
-  equals "$(sql "select count(*) from emails where mailbox = 'trash'")" "$waiting"
+  equals "$(sql "select count(*) from $MAIL where mailbox = 'trash'")" "$waiting"
 if ((waiting == 0)); then
   check "its list says so, with its drawing" wait_for 3 log_since "drawing of empty trash at "
 fi
@@ -1665,7 +1672,8 @@ aged=$(selected)
 key $KEY_BACKSPACE
 check "⌫ moves the selected one to the Trash" wait_for 3 log_since "moved email $aged to trash"
 sqlite3 -cmd ".timeout 3000" "$db" \
-  "update emails set trashed_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now', '-31 days') where id = $aged"
+  "update threads set trashed_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now', '-31 days')
+   where id = (select thread_id from emails where id = $aged)"
 
 step "Settings and shortcuts"
 key $KEY_COMMA cmd
@@ -1682,7 +1690,7 @@ step "Quit and relaunch: everything stays as it was"
 key $KEY_Q cmd
 check "⌘Q quits" wait_for 5 app_exited
 # The inbox lists everything in it.
-inbox_count=$(sql "select count(*) from emails where mailbox = 'inbox'")
+inbox_count=$(sql "select count(*) from $MAIL where mailbox = 'inbox'")
 log_mark
 launch
 check "no sample mail added twice" bash -c "! (tail -n +$log_start '$log' | grep -q 'added sample mail')"
@@ -1691,8 +1699,7 @@ check "what's been in the Trash 30 days is deleted for good as it starts" \
   wait_for 5 log_since "deleted 1 emails after 30 days in the trash"
 check "it's gone" equals "$(sql "select count(*) from emails where id = $aged")" 0
 check "the blocked sender's message is in Blocked" equals "$(mailbox_of "$partnership")" blocked
-check "Jana's message and the reply are still a thread" \
-  equals "$(sql "select thread_id from emails where id = $reply")" "local:$dinner"
+check "Jana's message and the reply are still a thread" same_thread "$dinner" "$reply"
 shot 18-relaunched
 key $KEY_Q cmd
 wait_for 5 app_exited

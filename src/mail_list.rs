@@ -1479,7 +1479,14 @@ mod tests {
     fn a_row_shows_who_its_from_by_name_the_address_only_without_one() {
         let email = |mailbox, from: address::Address, to: &str| EmailSummary {
             id: EmailId(1),
+            thread_id: crate::store::ThreadId(1),
+            role: match mailbox {
+                Mailbox::Sent => crate::store::Role::Sent,
+                Mailbox::Drafts => crate::store::Role::Draft,
+                _ => crate::store::Role::Received,
+            },
             mailbox,
+            thread_mailbox: Some(mailbox).filter(|mailbox| !mailbox.is_outgoing()),
             also_in: None,
             seen: true,
             from,
@@ -1552,22 +1559,13 @@ mod tests {
                 .all(|pair| pair[0].received_at >= pair[1].received_at)
         );
         // Read, a message stays where it is.
-        let state = store.email_state(emails[0].id).unwrap().unwrap();
-        let read = crate::store::EmailState {
-            seen: true,
-            ..state
-        };
-        store.set_email_state(emails[0].id, read).unwrap();
+        store.set_seen(emails[0].id, true).unwrap();
         assert_eq!(whole_list(&store, Mailbox::Inbox).0[0].id, emails[0].id);
 
         // Moving everything out is inbox zero, and that's all: no news under it.
         for email in &emails {
-            let state = store.email_state(email.id).unwrap().unwrap();
-            let moved = crate::store::EmailState {
-                mailbox: Mailbox::Later,
-                ..state
-            };
-            store.set_email_state(email.id, moved).unwrap();
+            let later = crate::store::ThreadState::at(Mailbox::Later);
+            store.set_thread_state(email.thread_id, later).unwrap();
         }
         assert!(store.count(Mailbox::News).unwrap() > 0);
         let (zero, zero_rows) = whole_list(&store, Mailbox::Inbox);

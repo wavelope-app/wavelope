@@ -1,7 +1,7 @@
-//! A message's labels (Phase 4.8, `references/labels.html`: Stamps): where its thread is and who
-//! sent it (New sender, Spam, Blocked, Get back to, Archived, Deleted), stamped on the page in its
-//! top right, beside the sheets where my name is beside mine, the first level with the subject.
-//! They stay there as the thread scrolls under them. A thread's are all of its messages', each once;
+//! A thread's labels (Phase 4.8, `references/labels.html`: Stamps): where it is and who sent it
+//! (New sender, Spam, Blocked, Get back to, Archived, Deleted), stamped on the page in its top
+//! right, beside the sheets where my name is beside mine, the first level with the subject. They
+//! stay there as the thread scrolls under them. Who sent it is all of its messages', each once;
 //! none under a name in the margin. In a window without room for names in the margins (a
 //! message's own), each is its icon alone, its name in a tooltip.
 //!
@@ -86,28 +86,30 @@ impl Label {
     }
 }
 
-/// The labels of a thread (or of a message on its own) from where each of its messages is and
-/// who sent it (`None`: me, or no one on record): Spam, Get back to, the archive, the Trash or
-/// Blocked; someone not approved yet (as a list has them: not in Blocked), or blocked. Each once,
-/// in `Label::ALL`'s order. Sort through (the inbox), Sent and News say nothing. (A thread has
-/// what's in the Trash only when it's opened from there: `Store::thread`.)
-pub fn of<'a>(messages: impl IntoIterator<Item = (Mailbox, Option<&'a Sender>)>) -> Vec<Label> {
-    let mut labels = Vec::new();
-    for (mailbox, sender) in messages {
-        labels.extend(match mailbox {
-            Mailbox::Junk => Some(Label::Spam),
-            Mailbox::Later => Some(Label::GetBackTo),
-            Mailbox::Archive => Some(Label::Archived),
-            Mailbox::Trash => Some(Label::Deleted),
-            Mailbox::Blocked => Some(Label::Blocked),
-            _ => None,
-        });
-        if let Some(sender) = sender {
-            if sender.blocked {
-                labels.push(Label::Blocked);
-            } else if !sender.approved && mailbox != Mailbox::Blocked {
-                labels.push(Label::NewSender);
-            }
+/// The labels of a thread (or of a message on its own) from where it is (`ThreadState::mailbox`)
+/// and who sent its messages (`None`: me, or no one on record): Spam, Get back to, the archive,
+/// the Trash or Blocked; someone not approved yet (as a list has them: not in Blocked), or
+/// blocked. Each once, in `Label::ALL`'s order. Sort through (the inbox), News and no drawer
+/// (mine, in Sent) say nothing.
+pub fn of<'a>(
+    mailbox: Option<Mailbox>,
+    senders: impl IntoIterator<Item = Option<&'a Sender>>,
+) -> Vec<Label> {
+    let mut labels: Vec<Label> = match mailbox {
+        Some(Mailbox::Junk) => Some(Label::Spam),
+        Some(Mailbox::Later) => Some(Label::GetBackTo),
+        Some(Mailbox::Archive) => Some(Label::Archived),
+        Some(Mailbox::Trash) => Some(Label::Deleted),
+        Some(Mailbox::Blocked) => Some(Label::Blocked),
+        _ => None,
+    }
+    .into_iter()
+    .collect();
+    for sender in senders.into_iter().flatten() {
+        if sender.blocked {
+            labels.push(Label::Blocked);
+        } else if !sender.approved && mailbox != Some(Mailbox::Blocked) {
+            labels.push(Label::NewSender);
         }
     }
     labels.sort();
@@ -115,13 +117,10 @@ pub fn of<'a>(messages: impl IntoIterator<Item = (Mailbox, Option<&'a Sender>)>)
     labels
 }
 
-/// The drawer a thread is in, pulled out over its page (`root/drawers.rs`), from where its
-/// messages are, oldest first: its newest message's that's in one (`Mailbox::DRAWERS`), as a
-/// thread's labels are all of its messages'. None if none is (mine, in Sent; News).
-pub fn drawer(mailboxes: impl DoubleEndedIterator<Item = Mailbox>) -> Option<Mailbox> {
-    mailboxes
-        .rev()
-        .find(|mailbox| Mailbox::DRAWERS.contains(mailbox))
+/// The drawer a thread in `mailbox` is in, pulled out over its page (`root/drawers.rs`). None
+/// for News, and for a thread in no drawer (mine, in Sent).
+pub fn drawer(mailbox: Option<Mailbox>) -> Option<Mailbox> {
+    mailbox.filter(|mailbox| Mailbox::DRAWERS.contains(mailbox))
 }
 
 /// The labels as the log has them: "Spam, New sender", or "none".
@@ -261,85 +260,74 @@ mod tests {
     }
 
     #[test]
-    fn a_message_says_where_it_is_and_who_sent_it() {
+    fn a_thread_says_where_it_is_and_who_sent_it() {
         let approved = sender(true, false);
         let new = sender(false, false);
         let blocked = sender(false, true);
-        // Sort through, Sent and News say nothing; nor does an approved sender.
-        for mailbox in [Mailbox::Inbox, Mailbox::Sent, Mailbox::News] {
-            assert_eq!(of([(mailbox, Some(&approved))]), []);
-            assert_eq!(of([(mailbox, None)]), []);
+        // Sort through, News and no drawer say nothing; nor does an approved sender.
+        for mailbox in [Some(Mailbox::Inbox), Some(Mailbox::News), None] {
+            assert_eq!(of(mailbox, [Some(&approved)]), []);
+            assert_eq!(of(mailbox, [None]), []);
         }
-        assert_eq!(of([(Mailbox::Inbox, Some(&new))]), [Label::NewSender]);
-        assert_eq!(of([(Mailbox::Later, None)]), [Label::GetBackTo]);
-        assert_eq!(of([(Mailbox::Archive, Some(&approved))]), [Label::Archived]);
-        assert_eq!(of([(Mailbox::Trash, Some(&approved))]), [Label::Deleted]);
+        assert_eq!(of(Some(Mailbox::Inbox), [Some(&new)]), [Label::NewSender]);
+        assert_eq!(of(Some(Mailbox::Later), [None]), [Label::GetBackTo]);
         assert_eq!(
-            of([(Mailbox::Trash, None)]),
+            of(Some(Mailbox::Archive), [Some(&approved)]),
+            [Label::Archived]
+        );
+        assert_eq!(
+            of(Some(Mailbox::Trash), [Some(&approved)]),
+            [Label::Deleted]
+        );
+        assert_eq!(
+            of(Some(Mailbox::Trash), [None]),
             [Label::Deleted],
-            "a draft discarded"
+            "a draft"
         );
         // Where it is first, then who sent it.
         assert_eq!(
-            of([(Mailbox::Junk, Some(&new))]),
+            of(Some(Mailbox::Junk), [Some(&new)]),
             [Label::Spam, Label::NewSender]
         );
         // Blocked: once, where it is and who sent it both; in Blocked, a sender not approved
         // isn't new there (as in a list).
-        assert_eq!(of([(Mailbox::Blocked, Some(&blocked))]), [Label::Blocked]);
-        assert_eq!(of([(Mailbox::Blocked, Some(&new))]), [Label::Blocked]);
         assert_eq!(
-            of([(Mailbox::Inbox, Some(&blocked))]),
+            of(Some(Mailbox::Blocked), [Some(&blocked)]),
+            [Label::Blocked]
+        );
+        assert_eq!(of(Some(Mailbox::Blocked), [Some(&new)]), [Label::Blocked]);
+        assert_eq!(
+            of(Some(Mailbox::Inbox), [Some(&blocked)]),
             [Label::Blocked],
             "unblocked before its mail moved"
         );
     }
 
     #[test]
-    fn a_thread_has_all_of_its_messages_labels_once() {
+    fn a_thread_is_in_one_place_and_has_each_of_its_senders_labels_once() {
         let new = sender(false, false);
         let approved = sender(true, false);
-        // The proposal archived, my answer in Sent, the newest in Sort through.
-        let thread = [
-            (Mailbox::Archive, Some(&approved)),
-            (Mailbox::Sent, None),
-            (Mailbox::Inbox, Some(&approved)),
-        ];
-        assert_eq!(of(thread), [Label::Archived]);
-        let thread = [
-            (Mailbox::Junk, Some(&new)),
-            (Mailbox::Archive, Some(&approved)),
-            (Mailbox::Junk, Some(&new)),
-            (Mailbox::Archive, None),
-        ];
-        assert_eq!(of(thread), [Label::Spam, Label::Archived, Label::NewSender]);
-        assert_eq!(names(&of(thread)), "Spam, Archived, New sender");
-        // Opened from the Trash, the message deleted with the rest of its thread.
-        let thread = [
-            (Mailbox::Archive, Some(&approved)),
-            (Mailbox::Trash, Some(&new)),
-            (Mailbox::Inbox, Some(&approved)),
-        ];
+        // The proposal, my answer, the contract: in Sort through, nothing to say.
+        let thread = [Some(&approved), None, Some(&approved)];
+        assert_eq!(of(Some(Mailbox::Inbox), thread), []);
+        assert_eq!(of(Some(Mailbox::Archive), thread), [Label::Archived]);
+        let thread = [Some(&new), Some(&approved), Some(&new), None];
         assert_eq!(
-            of(thread),
-            [Label::Archived, Label::Deleted, Label::NewSender]
+            of(Some(Mailbox::Junk), thread),
+            [Label::Spam, Label::NewSender]
         );
+        assert_eq!(names(&of(Some(Mailbox::Junk), thread)), "Spam, New sender");
         assert_eq!(names(&[]), "none");
     }
 
     #[test]
-    fn a_thread_is_in_the_drawer_its_newest_message_in_one_is_in() {
-        assert_eq!(drawer([Mailbox::Inbox].into_iter()), Some(Mailbox::Inbox));
-        assert_eq!(drawer([Mailbox::Trash].into_iter()), Some(Mailbox::Trash));
-        // The proposal archived, my answer in Sent, the contract in Sort through.
-        let thread = [Mailbox::Archive, Mailbox::Sent, Mailbox::Inbox];
-        assert_eq!(drawer(thread.into_iter()), Some(Mailbox::Inbox));
-        // My answer the newest: the one before it.
-        let thread = [Mailbox::Later, Mailbox::Archive, Mailbox::Sent];
-        assert_eq!(drawer(thread.into_iter()), Some(Mailbox::Archive));
-        // In none: Sent, News.
-        let thread = [Mailbox::News, Mailbox::Sent];
-        assert_eq!(drawer(thread.into_iter()), None);
+    fn a_thread_is_in_the_drawer_it_is_in() {
+        for mailbox in Mailbox::DRAWERS {
+            assert_eq!(drawer(Some(mailbox)), Some(mailbox));
+        }
+        // In none: News, or mine in no drawer.
+        assert_eq!(drawer(Some(Mailbox::News)), None);
+        assert_eq!(drawer(None), None);
     }
 
     #[test]

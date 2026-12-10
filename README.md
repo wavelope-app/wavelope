@@ -28,8 +28,8 @@ What it's for:
   drawers' lists, Sent, News, search results and a message's page (not the
   Drafts, nor while a reply's being written). They're level, each in its full color, a little
   shadow under it; on a drawer's list, that one is pulled out, taller, and nothing else changes
-  (the others aren't darkened); on a message's page, the one it's in, wherever it was opened from
-  (a thread's newest message in a drawer). On Sort through and Get back to,
+  (the others aren't darkened); on a message's page, the one its thread is in, wherever it was
+  opened from. On Sort through and Get back to,
   how many messages each holds (not on the others: the archive only fills up); on each, the key that
   moves one into it, in a keycap. Empty, Sort through and Get back to
   lose their color: in the page's own, a hairline round them, only their check is green; the
@@ -74,11 +74,17 @@ What it's for:
   of its page, by the sheets, the first level with the subject, and stay there as the thread
   scrolls under them: Spam, Get back to, Archived, Deleted, New sender, Blocked, in capitals in
   their ink (brown, red, gray, gray, purple, gray), a little crooked and rough at the edge, as a
-  rubber stamp is (`references/labels.html`, Stamps). A thread's are all of its messages' (what's
-  in the Trash is in it only when opened from there); Sort through, Sent and News say nothing.
+  rubber stamp is (`references/labels.html`, Stamps). Where it is is the thread's one place; who
+  sent it, all of its messages'. Sort through and News say nothing, nor a thread of only mine in no
+  drawer.
   None under a name in the margin. In a message's own window, each is its icon alone, its name
   under the mouse.
-- **Threads.** A reply goes into the thread of the message it answers. A message in a thread shows
+- **Threads, each in one place.** A reply goes into the thread of the message it answers, once
+  it's sent (a draft is a thread of its own until then). A thread is in one place, every message
+  of it with it: never archived and in Sort through at once. What the keys do, they do to the whole
+  thread, from any of its messages, mine too; mine stays in Sent (or Drafts) wherever its thread
+  is, but for the Trash, where all of it goes. A thread of only mine is in no drawer until it's put
+  in one (`d`: waiting on an answer). A message in a thread shows
   with the others, oldest first, every one in full on a sheet of its own, one under the other, close
   together. The thread's subject (its first message's) is a heading in the middle of the page above
   them all (a long one on more lines, no wider than a sheet), and the sheets don't repeat it. A
@@ -90,7 +96,7 @@ What it's for:
   in a list (a click too). A message opened further down a thread is a little above the middle of
   the page too. A list shows how many messages a thread has, on a little stack. `a` archives the
   whole thread, whichever of its messages is selected in a list or current in a thread, mine too
-  (mine stay in Sent); with all of it archived, it goes back to the inbox.
+  (mine stay in Sent); archived already, it does nothing (`s` takes it out).
 - **One-key shortcuts.** Plain letters when no text field has the keyboard; the same with `⌘`
   inside one (`⌘S` sorts through; `⌘A` archives, except in a text field, where it selects all).
 - **Languages.** Spellchecking in English and Slovak (Hunspell dictionaries, as in Self), a
@@ -127,13 +133,15 @@ What it's for:
   put in Get back to (`d`) stays in News too, a little red Get back to badge on its row there, until
   it goes anywhere else (archived, say): then it leaves both. At inbox zero, Sort through says so
   and shows nothing else (not the news).
-- **Trash.** `⌫` moves a message to the Trash; there, `s` takes it to Sort through (`a` and `d` to
-  the archive and Get back to: it alone, not its thread), and what's mine back where it was (Sent,
-  Drafts). A discarded draft goes there too. The Trash is a drawer; Drafts is the last tab. It keeps
-  a message 30 days, as it says under its name, then deletes it for good (as the app starts, and
-  every hour while it runs); Empty, red, on the right of its name, deletes all of it for good, after
-  asking (Return, Escape). Gone for good, the server's told to destroy it too, and ⌘Z has nothing of
-  it to put back. What's waiting to be sent stays until it's gone (the server needs it to send it).
+- **Trash.** `⌫` moves a message's thread to the Trash, mine too (out of Sent until it's put
+  back); there, `s` takes it to Sort through (`a` and `d` to the archive and Get back to), and a
+  thread of only mine back where it was (in no drawer: Sent, Drafts). A discarded draft goes there
+  too, on its own. A reply sent into a thread in the Trash brings it back where it was. The Trash
+  is a drawer; Drafts is the last tab. It keeps a thread 30 days, as it says under its name, then
+  deletes it for good (as the app starts, and every hour while it runs); Empty, red, on the right
+  of its name, deletes all of it for good, after asking (Return, Escape). Gone for good, the
+  server's told to destroy it too, and ⌘Z has nothing of it to put back. What's waiting to be sent
+  stays until it's gone (the server needs it to send it).
 - **Blocking.** `e` (beside `q` on a new sender's message) blocks the sender for good: their
   mail in the inbox and News, and whatever they send later, goes to Blocked, a drawer (`⇧E`),
   where none of it loads remote content. A blocked sender isn't approved or in the news
@@ -284,11 +292,11 @@ outside the repo, each message in the mailbox the file gives it.
 | Key | |
 |---|---|
 | `a` / `⌘A` | Archive the whole thread (and mark read) |
-| `s` / `⌘S` | Sort through: the whole thread in the inbox, from Get back to, the archive, Spam, Blocked or the Trash (from the Trash, the message alone; mine back to Sent or Drafts); from News, the sender's mail too, from now on |
+| `s` / `⌘S` | Sort through: the whole thread in the inbox, from Get back to, the archive, Spam, Blocked or the Trash (from the Trash, a thread of only mine back where it was); from News, the sender's mail too, from now on |
 | `d` / `⌘D` | Get back to: the whole thread there, out of the inbox (read or not, as it was); news stays in News too |
-| `x` / `⌘X` | Spam (an approved sender's asks first: Return, Escape) |
-| `e` | Block the sender (their mail to Blocked, from now on; an approved one asks first) |
-| `⌫` / `⌘⌫` | Delete (to the Trash) |
+| `x` / `⌘X` | Spam: the whole thread (an approved sender's asks first: Return, Escape) |
+| `e` | Block the sender (their threads to Blocked, from now on; an approved one asks first) |
+| `⌫` / `⌘⌫` | Delete: the whole thread to the Trash, mine too |
 | `⇧A`, `⇧S`, `⇧D`, `⇧X`, `⇧E`, `⇧⌫` | Open that drawer: the archive, Sort through, Get back to, Spam, Blocked, the Trash |
 | `q` | Approve the sender (their remote content loads from then on) |
 | `m` | Mark read or unread |
@@ -372,14 +380,19 @@ and `q` have none (`⌘E` is monospaced while writing, `⌘Q` quits), nor has `w
 
 One SQLite file (WAL), `~/Library/Application Support/Waterway/mail.sqlite`, with downloaded
 attachments in `Attachments/` next to it. `emails_search` is an FTS5 index kept up to date by
-triggers. Each change to a message (mailbox, read state, sending) is also written to
-`pending_changes` (`store::Change`), in the same transaction, for the sync to send to the
-server. A transaction takes the write lock from the start (`BEGIN IMMEDIATE`), ready for the
-sync's own connection. `thread_id` groups a thread (a reply
-joins the thread of what it answers). `mock_blobs` stands in for the server's
-blob storage until then. A message in the Trash remembers where it was (`trashed_from`), to be
-put back there. Get back to is a mailbox of its own (`later`), as the archive is; a newsletter
-there is in News too (`also_in`, only ever while it's in Get back to). A message keeps
+triggers. Every message is in a thread (`threads`; on its own, a thread of one), which is where
+it is: `threads.mailbox`, a drawer or News (none: a thread of only mine). A message is mail that
+came in, mine sent or a draft (`emails.role`), and its mailbox is its thread's, mine in Sent or
+Drafts or in the Trash with it (`Role::mailbox_in`). Each change to a message (its mailbox as its
+thread moves, read state, sending) is also written to `pending_changes` (`store::Change`), in the
+same transaction, for the sync to send to the server. A transaction takes the write lock from the
+start (`BEGIN IMMEDIATE`), ready for the sync's own connection. A reply joins the thread of what it
+answers when it's sent; `threads.jmap_id` is for the server's thread id. `mock_blobs` stands in
+for the server's blob storage until then. A thread in the Trash remembers where it was
+(`trashed_from`), to be put back there. Get back to is a mailbox of its own (`later`), as the
+archive is; a newsletter there is in News too (`also_in`, only ever while it's in Get back to). A
+thread's newest message's time is kept by triggers (`latest_at`), and an emptied thread goes. A
+message keeps
 its HTML part as it came (`html`, for the original's window),
 what its sheet shows (`rich`, `rich::Rich` as JSON), its plain text (`body`, for search and
 quoting) and its list's line (`preview`). The schema is version 1 (`SCHEMA`); later changes are steps in `MIGRATIONS`. A
@@ -406,7 +419,8 @@ button), moves the message to spam (the envelope flying to the Spam drawer), ope
 a window of its own (its label an icon alone there), goes from drawer to drawer with Tab and
 ⇧Tab and from tab to tab with ⌥Tab and ⇧⌥Tab (no digit past 4), reads through the new mail from
 the oldest, h going on to the next thread up the list (a
-message in its thread, moving through it with j, k, g and G, marking read, a new sender's next by
+message in its thread, all of it in Sort through and so unstamped, moving through it with j, k, g
+and G, marking read, a new sender's next by
 its date and skipped, archiving, undoing with the envelope flying back to its row), downloads and
 opens an attachment, replies in Slovak at the bottom of the thread (the language, keyboard and
 signature following the `.sk` address, the keyboard back to U.S. after) and sees the reply show at

@@ -175,10 +175,22 @@ impl Store {
     // MARK: Incoming mail
 
     /// Stores a message that came in, and its sender if they're new. Mail from a sender in the
-    /// news goes to News instead of the inbox; a blocked sender's, to Blocked.
+    /// news goes to News instead of the inbox; a blocked sender's, to Blocked. In a thread
+    /// (`Incoming::thread`), mail that came in takes the thread where it goes; mine (sent) leaves
+    /// it where it is. A draft, and a message in the Trash already (deleted alone), are threads of
+    /// their own.
     pub fn insert_incoming(&self, email: &Incoming) -> Result<EmailId> {
+        self.in_transaction(|store| store.insert_incoming_now(email))
+    }
+
+    fn insert_incoming_now(&self, email: &Incoming) -> Result<EmailId> {
+        let role = match email.mailbox {
+            Mailbox::Sent => Role::Sent,
+            Mailbox::Drafts => Role::Draft,
+            _ => Role::Received,
+        };
         // Mine (sent, a draft) has no sender to approve, nor has mail without an address.
-        let sender = if email.mailbox.is_outgoing() || email.from.email.trim().is_empty() {
+        let sender = if role != Role::Received || email.from.email.trim().is_empty() {
             None
         } else {
             Some(self.upsert_sender(&email.from, email.received_at)?)
@@ -189,17 +201,30 @@ impl Store {
             Mailbox::Inbox if news => Mailbox::News,
             mailbox => mailbox,
         };
+        let joins = email
+            .thread
+            .filter(|_| role != Role::Draft && mailbox != Mailbox::Trash);
+        let thread = match joins {
+            Some(thread) => {
+                if role == Role::Received {
+                    self.set_thread_state(thread, ThreadState::at(mailbox))?;
+                }
+                thread
+            }
+            None => self.new_thread((role == Role::Received).then_some(mailbox))?,
+        };
         let html = (!email.html.is_empty()).then_some(email.html);
         // What the sheet shows, and as plain text, what search and quoting read.
         let shown = rich::incoming(email.text, email.html, email.format);
         let body = shown.as_ref().map(rich::Rich::to_text).unwrap_or_default();
         self.connection.execute(
-            "INSERT INTO emails (mailbox, seen, from_name, from_address, reply_to, to_addresses,
-                                 cc_addresses, subject, body, html, rich, preview, remote_images,
-                                 received_at, trashed_at, message_id, references_header)
+            "INSERT INTO emails (thread_id, role, seen, from_name, from_address, reply_to,
+                                 to_addresses, cc_addresses, subject, body, html, rich, preview,
+                                 remote_images, received_at, message_id, references_header)
              VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17)",
             params![
-                mailbox,
+                thread,
+                role,
                 email.seen,
                 email.from.name,
                 email.from.email,
@@ -216,13 +241,23 @@ impl Store {
                     .unwrap_or_default(),
                 email.remote_images as i64,
                 timestamp(email.received_at),
-                // In the Trash already: its days there count from now.
-                (mailbox == Mailbox::Trash).then(|| timestamp(Utc::now())),
                 email.message_id,
                 email.references,
             ],
         )?;
         Ok(EmailId(self.connection.last_insert_rowid()))
+    }
+
+    /// A new thread, in `mailbox` (`None`: in no drawer), with no messages yet: the first one
+    /// gives it its time (`latest_at`, a trigger). In the Trash already, its days there count from
+    /// now.
+    fn new_thread(&self, mailbox: Option<Mailbox>) -> Result<ThreadId> {
+        self.connection.execute(
+            "INSERT INTO threads (mailbox, trashed_at)
+             VALUES (?1, CASE WHEN ?1 = 'trash' THEN ?2 END)",
+            params![mailbox, timestamp(Utc::now())],
+        )?;
+        Ok(ThreadId(self.connection.last_insert_rowid()))
     }
 
     fn upsert_sender(&self, from: &Address, at: DateTime<Utc>) -> Result<Sender> {
@@ -273,7 +308,8 @@ impl Store {
     // MARK: Reading
 
     pub fn email(&self, id: EmailId) -> Result<Option<Email>> {
-        static SQL: LazyLock<String> = LazyLock::new(|| format!("{EMAIL_SELECT} WHERE e.id = ?1"));
+        static SQL: LazyLock<String> =
+            LazyLock::new(|| format!("{} WHERE e.id = ?1", email_select()));
         let mut statement = self.connection.prepare_cached(&SQL)?;
         let email = statement.query_row([id], email_row).optional()?;
         let Some(mut email) = email else {
@@ -281,6 +317,13 @@ impl Store {
         };
         email.attachments = self.attachments(id)?;
         Ok(Some(email))
+    }
+
+    /// Whether the message with `id` is a draft in Drafts: one to write on (not one in the Trash).
+    pub fn in_drafts(&self, id: EmailId) -> Result<bool> {
+        Ok(self
+            .email(id)?
+            .is_some_and(|email| email.mailbox == Mailbox::Drafts))
     }
 
     /// The HTML part of the message with `id`, as it came: none without one.
@@ -293,29 +336,26 @@ impl Store {
         Ok(html.flatten())
     }
 
-    /// The thread of the message with `id`, whole, as `thread` lists it, oldest first: in two
-    /// queries, the messages and their attachments. `None` if the message is gone.
-    pub fn thread_emails(&self, id: EmailId) -> Result<Option<Vec<Email>>> {
+    /// A thread, whole, oldest first: in two queries, the messages and their attachments. Empty
+    /// if it's gone.
+    pub fn thread_emails(&self, thread: ThreadId) -> Result<Vec<Email>> {
         static EMAILS: LazyLock<String> = LazyLock::new(|| {
-            format!("{EMAIL_SELECT} WHERE {IN_THREAD} ORDER BY e.received_at, e.id")
-        });
-        static ATTACHMENTS: LazyLock<String> = LazyLock::new(|| {
             format!(
-                "SELECT a.id, a.email_id, a.name, a.mime_type, a.size, a.blob_id, a.path,
-                        a.content_id
-                 FROM attachments a JOIN emails e ON e.id = a.email_id
-                 WHERE {IN_THREAD} ORDER BY a.id"
+                "{} WHERE e.thread_id = ?1 ORDER BY e.received_at, e.id",
+                email_select()
             )
         });
         let mut statement = self.connection.prepare_cached(&EMAILS)?;
         let mut emails: Vec<Email> = statement
-            .query_map([id], email_row)?
+            .query_map([thread], email_row)?
             .collect::<rusqlite::Result<_>>()?;
-        if emails.is_empty() {
-            return Ok(None);
-        }
-        let mut statement = self.connection.prepare_cached(&ATTACHMENTS)?;
-        for attachment in statement.query_map([id], attachment_row)? {
+        let mut statement = self.connection.prepare_cached(
+            "SELECT a.id, a.email_id, a.name, a.mime_type, a.size, a.blob_id, a.path,
+                    a.content_id
+             FROM attachments a JOIN emails e ON e.id = a.email_id
+             WHERE e.thread_id = ?1 ORDER BY a.id",
+        )?;
+        for attachment in statement.query_map([thread], attachment_row)? {
             let attachment = attachment?;
             if let Some(email) = emails
                 .iter_mut()
@@ -324,7 +364,7 @@ impl Store {
                 email.attachments.push(attachment);
             }
         }
-        Ok(Some(emails))
+        Ok(emails)
     }
 
     /// A message as a list shows it (whether its sender's approved, too).
@@ -347,31 +387,25 @@ impl Store {
     }
 
     /// The next page of a mailbox: up to `limit` messages after `after` (one already listed),
-    /// newest first. A page starts where the last one ended, whatever came in meanwhile. News
-    /// has what's in Get back to from it too (`EmailState::also_in`).
+    /// newest first. A page starts where the last one ended, whatever came in meanwhile. A
+    /// message is in its thread's mailbox, mine in Sent or Drafts (`Role::mailbox_in`); News has
+    /// what's in Get back to from it too (`ThreadState::also_in`).
     pub fn emails_after(
         &self,
         mailbox: Mailbox,
         after: Option<&EmailSummary>,
         limit: usize,
     ) -> Result<Vec<EmailSummary>> {
-        fn page(which: &str) -> String {
+        static SQL: LazyLock<String> = LazyLock::new(|| {
             format!(
-                "{} WHERE {which} AND (?2 IS NULL OR (e.received_at, e.id) < (?2, ?3))
+                "{} WHERE ({MAILBOX_OF} = ?1
+                         OR (?1 = 'news' AND e.role = 'received' AND t.also_in = 'news'))
+                   AND (?2 IS NULL OR (e.received_at, e.id) < (?2, ?3))
                  ORDER BY e.received_at DESC, e.id DESC LIMIT ?4",
                 summary_select()
             )
-        }
-        // Only News lists more than its own: the other lists keep walking the index in order.
-        static SQL: LazyLock<String> = LazyLock::new(|| page("e.mailbox = ?1"));
-        static WITH_ALSO: LazyLock<String> =
-            LazyLock::new(|| page("(e.mailbox = ?1 OR (e.mailbox = 'later' AND e.also_in = ?1))"));
-        let sql = if mailbox == Mailbox::News {
-            &WITH_ALSO
-        } else {
-            &SQL
-        };
-        let mut statement = self.connection.prepare_cached(sql)?;
+        });
+        let mut statement = self.connection.prepare_cached(&SQL)?;
         let rows = statement.query_map(
             params![
                 mailbox,
@@ -384,12 +418,13 @@ impl Store {
         Ok(rows.collect::<rusqlite::Result<_>>()?)
     }
 
-    /// The messages in the thread of the message with `id`, oldest first: it, and the others
-    /// that aren't drafts or in the trash. Just it when it's on its own.
+    /// The messages in the thread of the message with `id`, oldest first: just it when it's on
+    /// its own.
     pub fn thread(&self, id: EmailId) -> Result<Vec<EmailSummary>> {
         static SQL: LazyLock<String> = LazyLock::new(|| {
             format!(
-                "{} WHERE {IN_THREAD} ORDER BY e.received_at, e.id",
+                "{} WHERE e.thread_id = (SELECT thread_id FROM emails WHERE id = ?1)
+                 ORDER BY e.received_at, e.id",
                 summary_select()
             )
         });
@@ -398,42 +433,31 @@ impl Store {
         Ok(rows.collect::<rusqlite::Result<_>>()?)
     }
 
-    /// Puts the message with `id` in the thread of the one with `of` (a reply in the thread of
-    /// what it answers), starting one there if it's on its own. A thread found locally is
-    /// `local:<id of its first message>`; the server's thread ids replace them in Phase 5.
-    /// (Which thread a message is in isn't a change to send to the server: it works that out.)
-    pub fn join_thread(&self, id: EmailId, of: EmailId) -> Result<()> {
-        self.connection.execute(
-            "UPDATE emails SET thread_id = 'local:' || id WHERE id = ?1 AND thread_id IS NULL",
-            [of],
-        )?;
-        let changed = self.connection.execute(
-            "UPDATE emails SET thread_id = (SELECT thread_id FROM emails WHERE id = ?2)
-             WHERE id = ?1",
-            params![id, of],
-        )?;
-        if changed == 0 {
-            bail!("message {id} is gone");
-        }
-        Ok(())
-    }
-
     #[cfg(test)]
     pub fn unseen_count(&self, mailbox: Mailbox) -> Result<usize> {
-        let count: i64 = self.connection.query_row(
-            "SELECT count(*) FROM emails WHERE mailbox = ?1 AND NOT seen",
-            [mailbox],
-            |row| row.get(0),
-        )?;
+        static SQL: LazyLock<String> = LazyLock::new(|| {
+            format!(
+                "SELECT count(*) FROM emails e JOIN threads t ON t.id = e.thread_id
+                 WHERE {MAILBOX_OF} = ?1 AND NOT e.seen"
+            )
+        });
+        let count: i64 = self
+            .connection
+            .query_row(&SQL, [mailbox], |row| row.get(0))?;
         Ok(count as usize)
     }
 
+    /// How many messages a mailbox has (`emails_after`'s, without News's from Get back to).
     pub fn count(&self, mailbox: Mailbox) -> Result<usize> {
-        let count: i64 = self.connection.query_row(
-            "SELECT count(*) FROM emails WHERE mailbox = ?1",
-            [mailbox],
-            |row| row.get(0),
-        )?;
+        static SQL: LazyLock<String> = LazyLock::new(|| {
+            format!(
+                "SELECT count(*) FROM emails e JOIN threads t ON t.id = e.thread_id
+                 WHERE {MAILBOX_OF} = ?1"
+            )
+        });
+        let count: i64 = self
+            .connection
+            .query_row(&SQL, [mailbox], |row| row.get(0))?;
         Ok(count as usize)
     }
 
@@ -447,7 +471,7 @@ impl Store {
         static SQL: LazyLock<String> = LazyLock::new(|| {
             format!(
                 "{} JOIN emails_search ON emails_search.rowid = e.id
-                 WHERE emails_search MATCH ?1 AND e.mailbox <> 'drafts'
+                 WHERE emails_search MATCH ?1 AND e.role <> 'draft'
                  ORDER BY bm25(emails_search, 10.0, 4.0, 4.0, 2.0, 1.0), e.received_at DESC
                  LIMIT ?2",
                 summary_select()
@@ -559,10 +583,14 @@ impl Store {
         Ok(())
     }
 
-    /// Puts a sender in the news, or takes them out: their mail in the inbox moves to News, or
-    /// back (what's in Get back to from News leaves News). Returns the messages moved, each as it
-    /// was before (for an undo). Their later mail follows (`insert_incoming`).
-    pub fn set_sender_news(&self, address: &str, news: bool) -> Result<Vec<(EmailId, EmailState)>> {
+    /// Puts a sender in the news, or takes them out: their threads (`threads_of`) in the inbox
+    /// move to News, or back (what's in Get back to from News leaves News). Returns the threads
+    /// moved, each as it was before (for an undo). Their later mail follows (`insert_incoming`).
+    pub fn set_sender_news(
+        &self,
+        address: &str,
+        news: bool,
+    ) -> Result<Vec<(ThreadId, ThreadState)>> {
         self.in_transaction(|store| {
             store.connection.execute(
                 "UPDATE senders SET news = ?2 WHERE address = ?1",
@@ -573,65 +601,76 @@ impl Store {
             } else {
                 (Mailbox::News, Mailbox::Inbox)
             };
-            store.move_senders_mail(address, &[from], to)
+            store.move_senders_threads(address, &[from], to)
         })
     }
 
     /// Blocks a sender, or unblocks them. Blocked, they're no longer approved nor in the news,
-    /// and their mail in the inbox and News moves to Blocked (what's in Get back to from News
-    /// leaves News, staying in Get back to); unblocked, it's back in the inbox,
-    /// a new sender's. Returns the messages moved, each as it was before (for an undo). Their
-    /// later mail follows (`insert_incoming`).
+    /// and their threads (`threads_of`) in the inbox and News move to Blocked (what's in Get back
+    /// to from News leaves News, staying in Get back to); unblocked, those in Blocked are back in
+    /// the inbox, a new sender's. Returns the threads moved, each as it was before (for an undo).
+    /// Their later mail follows (`insert_incoming`).
     pub fn set_sender_blocked(
         &self,
         address: &str,
         blocked: bool,
-    ) -> Result<Vec<(EmailId, EmailState)>> {
+    ) -> Result<Vec<(ThreadId, ThreadState)>> {
         self.in_transaction(|store| {
             store.set_sender_flags(address, false, false, blocked)?;
             if blocked {
-                store.move_senders_mail(address, &[Mailbox::Inbox, Mailbox::News], Mailbox::Blocked)
+                store.move_senders_threads(
+                    address,
+                    &[Mailbox::Inbox, Mailbox::News],
+                    Mailbox::Blocked,
+                )
             } else {
-                store.move_senders_mail(address, &[Mailbox::Blocked], Mailbox::Inbox)
+                store.move_senders_threads(address, &[Mailbox::Blocked], Mailbox::Inbox)
             }
         })
     }
 
-    /// Moves a sender's mail in any of the mailboxes `from` to `to`; what's in one of them too
-    /// (from Get back to: `also_in`) is only in Get back to after. Returns the messages moved,
-    /// each as it was before.
-    fn move_senders_mail(
+    /// A sender's threads in `mailbox` (or in it too: `also_in`): those where all the mail that
+    /// came in is theirs. (A thread of only mine is nobody's.)
+    fn threads_of(&self, address: &str, mailbox: Mailbox) -> Result<Vec<ThreadId>> {
+        let mut statement = self.connection.prepare_cached(
+            "SELECT t.id FROM threads t
+             WHERE (t.mailbox = ?2 OR t.also_in = ?2)
+               AND EXISTS (SELECT 1 FROM emails e WHERE e.thread_id = t.id AND e.role = 'received')
+               AND NOT EXISTS (SELECT 1 FROM emails e
+                               WHERE e.thread_id = t.id AND e.role = 'received'
+                                 AND e.from_address <> ?1 COLLATE NOCASE)
+             ORDER BY t.id",
+        )?;
+        let rows = statement.query_map(params![address, mailbox], |row| row.get(0))?;
+        Ok(rows.collect::<rusqlite::Result<_>>()?)
+    }
+
+    /// Moves a sender's threads in any of the mailboxes `from` to `to`; one in one of them too
+    /// (from Get back to: `also_in`) is only in Get back to after. Returns the threads moved, each
+    /// as it was before.
+    fn move_senders_threads(
         &self,
         address: &str,
         from: &[Mailbox],
         to: Mailbox,
-    ) -> Result<Vec<(EmailId, EmailState)>> {
+    ) -> Result<Vec<(ThreadId, ThreadState)>> {
         let mut moved = Vec::new();
-        for from in from {
-            let ids: Vec<EmailId> = self
-                .connection
-                .prepare_cached(
-                    "SELECT id FROM emails WHERE from_address = ?1 COLLATE NOCASE
-                     AND (mailbox = ?2 OR also_in = ?2) ORDER BY id",
-                )?
-                .query_map(params![address, from], |row| row.get(0))?
-                .collect::<rusqlite::Result<_>>()?;
-            for id in ids {
-                let Some(before) = self.email_state(id)? else {
+        for &from in from {
+            for thread in self.threads_of(address, from)? {
+                let Some(before) = self.thread_state(thread)? else {
                     continue;
                 };
-                let mailbox = if before.mailbox == *from {
-                    to
+                let mailbox = if before.mailbox == Some(from) {
+                    Some(to)
                 } else {
                     before.mailbox
                 };
-                let after = EmailState {
+                let after = ThreadState {
                     mailbox,
                     also_in: None,
-                    ..before
                 };
-                self.set_email_state(id, after)?;
-                moved.push((id, before));
+                self.set_thread_state(thread, after)?;
+                moved.push((thread, before));
             }
         }
         Ok(moved)
@@ -655,7 +694,8 @@ impl Store {
                     "UPDATE emails SET to_addresses = ?2, cc_addresses = ?3, subject = ?4,
                          body = ?5, language = ?6, received_at = ?7, from_name = ?8,
                          from_address = ?9, preview = ?10, rich = ?11
-                     WHERE id = ?1 AND mailbox = 'drafts'",
+                     WHERE id = ?1 AND role = 'draft'
+                       AND (SELECT mailbox FROM threads WHERE id = thread_id) IS NOT 'trash'",
                     params![
                         id,
                         draft.to,
@@ -675,18 +715,21 @@ impl Store {
                 }
                 Ok(id)
             }
-            None => {
+            None => self.in_transaction(|store| {
                 // What it answers may be gone meanwhile (deleted for good): then it answers none.
                 let in_reply_to = match draft.in_reply_to {
-                    Some(original) if self.email_state(original)?.is_some() => Some(original),
+                    Some(original) if store.thread_of(original)?.is_some() => Some(original),
                     _ => None,
                 };
-                self.connection.execute(
-                    "INSERT INTO emails (mailbox, seen, from_name, from_address, to_addresses,
-                                         cc_addresses, subject, body, language, received_at,
-                                         in_reply_to, preview, rich)
-                     VALUES ('drafts', 1, ?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11)",
+                // A thread of its own until it's sent (`send_draft`).
+                let thread = store.new_thread(None)?;
+                store.connection.execute(
+                    "INSERT INTO emails (thread_id, role, seen, from_name, from_address,
+                                         to_addresses, cc_addresses, subject, body, language,
+                                         received_at, in_reply_to, preview, rich)
+                     VALUES (?1, 'draft', 1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12)",
                     params![
+                        thread,
                         me.name,
                         me.email,
                         draft.to,
@@ -700,13 +743,8 @@ impl Store {
                         draft.rich,
                     ],
                 )?;
-                let id = EmailId(self.connection.last_insert_rowid());
-                // A reply goes in the thread of what it answers.
-                if let Some(original) = in_reply_to {
-                    self.join_thread(id, original)?;
-                }
-                Ok(id)
-            }
+                Ok(EmailId(store.connection.last_insert_rowid()))
+            }),
         }
     }
 
@@ -715,7 +753,8 @@ impl Store {
     pub fn delete_draft(&self, id: EmailId) -> Result<()> {
         self.in_transaction(|store| {
             let deleted = store.connection.execute(
-                "DELETE FROM emails WHERE id = ?1 AND mailbox = 'drafts'",
+                "DELETE FROM emails WHERE id = ?1 AND role = 'draft'
+                   AND (SELECT mailbox FROM threads WHERE id = thread_id) IS NOT 'trash'",
                 [id],
             )?;
             if deleted > 0 {
@@ -727,17 +766,19 @@ impl Store {
         })
     }
 
-    /// Sends a saved draft: its body gets the signature, it moves to Sent, and the language it
-    /// was written in is remembered for its recipients. It gets a Message-ID of its own (so the
-    /// sync can tell whether the server has it already, after a send that timed out), and a
-    /// reply the References of what it answers. (Phase 5 submits it over JMAP.)
+    /// Sends a saved draft: its body gets the signature, it's mine sent (in Sent), and the
+    /// language it was written in is remembered for its recipients. A reply joins the thread of
+    /// what it answers, which comes out of the Trash if it's there (back where it was). It gets a
+    /// Message-ID of its own (so the sync can tell whether the server has it already, after a
+    /// send that timed out), and a reply the References of what it answers. (Phase 5 submits it
+    /// over JMAP.)
     pub fn send_draft(&self, id: EmailId, signature: &str, at: DateTime<Utc>) -> Result<()> {
         self.in_transaction(|store| {
             let Some(email) = store.email(id)? else {
                 bail!("the draft is gone");
             };
             if email.mailbox != Mailbox::Drafts {
-                bail!("message {id} isn't a draft");
+                bail!("message {id} isn't a draft in Drafts");
             }
             let message_id = new_message_id(&email.from.email, id, at);
             let references = match email.in_reply_to {
@@ -758,7 +799,7 @@ impl Store {
                 None => (with_signature(&email.body, signature), None, None),
             };
             store.connection.execute(
-                "UPDATE emails SET mailbox = 'sent', body = ?2, received_at = ?3, preview = ?4,
+                "UPDATE emails SET role = 'sent', body = ?2, received_at = ?3, preview = ?4,
                      html = ?5, rich = ?6, message_id = ?7, references_header = ?8
                  WHERE id = ?1",
                 params![
@@ -773,6 +814,9 @@ impl Store {
                 ],
             )?;
             store.record_change(id, Change::Send)?;
+            if let Some(original) = email.in_reply_to {
+                store.join_thread_of(id, original)?;
+            }
             if let Some(language) = email.language {
                 for recipient in address::parse_list(&email.to) {
                     store.remember_language(&recipient.email, language)?;
@@ -780,6 +824,59 @@ impl Store {
             }
             Ok(())
         })
+    }
+
+    /// Puts the message with `id` (mine, sent) in the thread of `original`, the one it answers,
+    /// bringing that thread out of the Trash (back where it was) if it's there. Nothing for the
+    /// server: it works the thread out from the headers.
+    fn join_thread_of(&self, id: EmailId, original: EmailId) -> Result<()> {
+        let Some(thread) = self.thread_of(original)? else {
+            return Ok(());
+        };
+        let place: Option<(Option<Mailbox>, Option<Mailbox>)> = self
+            .connection
+            .query_row(
+                "SELECT mailbox, trashed_from FROM threads WHERE id = ?1",
+                [thread],
+                |row| Ok((row.get(0)?, row.get(1)?)),
+            )
+            .optional()?;
+        if let Some((Some(Mailbox::Trash), back)) = place {
+            self.set_thread_state(
+                thread,
+                ThreadState {
+                    mailbox: back,
+                    also_in: None,
+                },
+            )?;
+        }
+        self.move_to_thread(id, thread)
+    }
+
+    /// Puts the message with `id` in `thread`, as the sample finds its threads once its mail is
+    /// in: mail that came in takes the thread where its own was (as new mail does); mine leaves it
+    /// where it is.
+    pub fn join_thread(&self, id: EmailId, thread: ThreadId) -> Result<()> {
+        self.in_transaction(|store| {
+            let email = store.email(id)?.context("the message is gone")?;
+            if email.thread_id == thread {
+                return Ok(());
+            }
+            if email.role == Role::Received {
+                store.set_thread_state(thread, email.thread_state())?;
+            }
+            store.move_to_thread(id, thread)
+        })
+    }
+
+    /// Moves a message to another thread. Its own, emptied, goes (a trigger); nothing for the
+    /// server, which works threads out from the headers.
+    fn move_to_thread(&self, id: EmailId, thread: ThreadId) -> Result<()> {
+        self.connection.execute(
+            "UPDATE emails SET thread_id = ?2 WHERE id = ?1",
+            params![id, thread],
+        )?;
+        Ok(())
     }
 
     /// The References of a reply to `original` (RFC 5322): its References, then its Message-ID.

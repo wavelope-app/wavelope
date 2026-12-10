@@ -62,7 +62,25 @@ fn incoming<'a>(from: &str, subject: &'a str, body: &'a str, minutes: i64) -> In
         received_at: at(minutes),
         message_id: None,
         references: "",
+        thread: None,
     }
+}
+
+/// The thread a message is in.
+fn thread_of(store: &Store, id: EmailId) -> ThreadId {
+    store.thread_of(id).unwrap().unwrap()
+}
+
+/// Moves a message's thread.
+fn move_thread(store: &Store, id: EmailId, mailbox: Mailbox) -> Vec<Moved> {
+    store
+        .set_thread_state(thread_of(store, id), ThreadState::at(mailbox))
+        .unwrap()
+}
+
+/// Where a message is.
+fn place(store: &Store, id: EmailId) -> Mailbox {
+    store.email(id).unwrap().unwrap().mailbox
 }
 
 fn subjects(emails: &[EmailSummary]) -> Vec<&str> {
@@ -90,12 +108,8 @@ fn lists_a_mailbox_newest_first_with_attachments_and_sender_state() {
     assert!(!inbox[0].sender_approved);
     assert_eq!(store.unseen_count(Mailbox::Inbox).unwrap(), 2);
     // Read, it isn't counted, a new sender's no more than an approved sender's.
-    let seen = EmailState {
-        mailbox: Mailbox::Inbox,
-        also_in: None,
-        seen: true,
-    };
-    store.set_email_state(inbox[0].id, seen).unwrap();
+    assert!(store.set_seen(inbox[0].id, true).unwrap());
+    assert!(!store.set_seen(inbox[0].id, true).unwrap(), "read already");
     assert_eq!(store.unseen_count(Mailbox::Inbox).unwrap(), 1);
 
     let email = store.email(first).unwrap().unwrap();
@@ -111,20 +125,101 @@ fn state_changes_are_queued_for_the_server_and_can_be_put_back() {
     let id = store
         .insert_incoming(&incoming("a@x.com", "Hi", "", 0))
         .unwrap();
-    let before = store.email_state(id).unwrap().unwrap();
-    let archived = EmailState {
-        mailbox: Mailbox::Archive,
-        also_in: None,
-        seen: true,
-    };
-    store.set_email_state(id, archived).unwrap();
-    assert_eq!(store.email_state(id).unwrap(), Some(archived));
-    store.set_email_state(id, before).unwrap();
-    assert_eq!(store.email_state(id).unwrap(), Some(before));
+    let thread = thread_of(&store, id);
+    let before = store.thread_state(thread).unwrap().unwrap();
+    assert_eq!(before, ThreadState::at(Mailbox::Inbox));
+    let moved = store
+        .set_thread_state(thread, ThreadState::at(Mailbox::Archive))
+        .unwrap();
+    assert_eq!(
+        moved,
+        [Moved {
+            id,
+            from: Mailbox::Inbox,
+            to: Mailbox::Archive
+        }]
+    );
+    store.set_seen(id, true).unwrap();
+    assert_eq!(
+        store.thread_state(thread).unwrap(),
+        Some(ThreadState::at(Mailbox::Archive))
+    );
+    store.set_thread_state(thread, before).unwrap();
+    store.set_seen(id, false).unwrap();
+    assert_eq!(store.thread_state(thread).unwrap(), Some(before));
     assert_eq!(
         store.pending_changes(id).unwrap(),
         ["mailbox=archive", "seen=1", "mailbox=inbox", "seen=0"]
     );
+}
+
+#[test]
+fn a_thread_moves_whole_mine_only_into_and_out_of_the_trash() {
+    let store = Store::open_in_memory().unwrap();
+    let first = store
+        .insert_incoming(&incoming("a@x.com", "Plans", "Shall we?", 0))
+        .unwrap();
+    let draft = Draft {
+        to: "a@x.com".into(),
+        cc: String::new(),
+        subject: "Re: Plans".into(),
+        body: "Yes".into(),
+        rich: None,
+        language: Language::EnglishUs,
+        in_reply_to: Some(first),
+    };
+    let mine = store.save_draft(None, &draft, at(1)).unwrap();
+    store.send_draft(mine, "", at(2)).unwrap();
+    let answer = store
+        .insert_incoming(&Incoming {
+            thread: Some(thread_of(&store, first)),
+            ..incoming("a@x.com", "Re: Plans", "Great", 3)
+        })
+        .unwrap();
+    let thread = thread_of(&store, first);
+    assert_eq!(thread_of(&store, mine), thread);
+    assert_eq!(thread_of(&store, answer), thread);
+    // Archived: what came in moves; mine stays in Sent, nothing for the server.
+    let moved = move_thread(&store, mine, Mailbox::Archive);
+    let ids: Vec<EmailId> = moved.iter().map(|moved| moved.id).collect();
+    assert_eq!(ids, [first, answer]);
+    assert_eq!(place(&store, mine), Mailbox::Sent);
+    assert_eq!(store.pending_changes(mine).unwrap(), ["send"]);
+    // In the Trash, all of it, mine too, remembering where it was and since when.
+    let moved = move_thread(&store, first, Mailbox::Trash);
+    assert_eq!(moved.len(), 3);
+    assert_eq!(
+        moved[1],
+        Moved {
+            id: mine,
+            from: Mailbox::Sent,
+            to: Mailbox::Trash
+        }
+    );
+    let email = store.email(mine).unwrap().unwrap();
+    assert_eq!(
+        (email.mailbox, email.trashed_from),
+        (Mailbox::Trash, Some(Mailbox::Archive))
+    );
+    assert_eq!(store.count(Mailbox::Sent).unwrap(), 0);
+    // Out of it: mine back in Sent, the rest where it goes.
+    move_thread(&store, first, Mailbox::Inbox);
+    assert_eq!(place(&store, mine), Mailbox::Sent);
+    assert_eq!(place(&store, answer), Mailbox::Inbox);
+    assert_eq!(store.email(mine).unwrap().unwrap().trashed_from, None);
+    assert_eq!(
+        store.pending_changes(mine).unwrap(),
+        ["send", "mailbox=trash", "mailbox=sent"]
+    );
+    // Sent and Drafts aren't places for a thread.
+    for mailbox in [Mailbox::Sent, Mailbox::Drafts] {
+        assert!(
+            store
+                .set_thread_state(thread, ThreadState::at(mailbox))
+                .is_err()
+        );
+    }
+    assert_eq!(place(&store, answer), Mailbox::Inbox);
 }
 
 #[test]
@@ -133,27 +228,19 @@ fn a_failed_transaction_changes_nothing_even_inside_another() {
     let id = store
         .insert_incoming(&incoming("a@x.com", "Hi", "", 0))
         .unwrap();
-    let archived = EmailState {
-        mailbox: Mailbox::Archive,
-        also_in: None,
-        seen: true,
-    };
+    let thread = thread_of(&store, id);
+    let archived = ThreadState::at(Mailbox::Archive);
     let result: Result<()> = store.in_transaction(|store| {
-        store.in_transaction(|store| store.set_email_state(id, archived))?;
+        store.in_transaction(|store| store.set_thread_state(thread, archived))?;
+        store.set_seen(id, true)?;
         bail!("something went wrong")
     });
     assert!(result.is_err());
-    assert_eq!(
-        store.email_state(id).unwrap().unwrap().mailbox,
-        Mailbox::Inbox
-    );
+    assert_eq!(place(&store, id), Mailbox::Inbox);
     assert!(store.pending_changes(id).unwrap().is_empty());
     // And the next one works.
-    store.set_email_state(id, archived).unwrap();
-    assert_eq!(
-        store.pending_changes(id).unwrap(),
-        ["mailbox=archive", "seen=1"]
-    );
+    store.set_thread_state(thread, archived).unwrap();
+    assert_eq!(store.pending_changes(id).unwrap(), ["mailbox=archive"]);
 }
 
 #[test]
@@ -162,16 +249,14 @@ fn a_sender_in_the_news_has_their_mail_filed_there() {
     let old = store
         .insert_incoming(&incoming("news@paper.sk", "Monday", "", 0))
         .unwrap();
-    let ids = |moved: Vec<(EmailId, EmailState)>| -> Vec<EmailId> {
+    let ids = |moved: Vec<(ThreadId, ThreadState)>| -> Vec<ThreadId> {
         moved.into_iter().map(|(id, _)| id).collect()
     };
     let moved = store.set_sender_news("news@paper.sk", true).unwrap();
-    let inbox = EmailState {
-        mailbox: Mailbox::Inbox,
-        also_in: None,
-        seen: false,
-    };
-    assert_eq!(moved, [(old, inbox)]);
+    assert_eq!(
+        moved,
+        [(thread_of(&store, old), ThreadState::at(Mailbox::Inbox))]
+    );
     let later = store
         .insert_incoming(&incoming("News@Paper.sk", "Tuesday", "", 10))
         .unwrap();
@@ -182,7 +267,10 @@ fn a_sender_in_the_news_has_their_mail_filed_there() {
     assert!(store.emails(Mailbox::Inbox, 10).unwrap().is_empty());
 
     let back = store.set_sender_news("news@paper.sk", false).unwrap();
-    assert_eq!(ids(back), [old, later]);
+    assert_eq!(
+        ids(back),
+        [thread_of(&store, old), thread_of(&store, later)]
+    );
     assert_eq!(store.count(Mailbox::Inbox).unwrap(), 2);
 }
 
@@ -199,22 +287,13 @@ fn a_blocked_sender_has_their_mail_filed_in_blocked() {
     store
         .set_sender_approved("offers@spammy.biz", true)
         .unwrap();
-    store
-        .set_email_state(
-            inbox,
-            EmailState {
-                mailbox: Mailbox::Inbox,
-                also_in: None,
-                seen: false,
-            },
-        )
-        .unwrap();
+    move_thread(&store, inbox, Mailbox::Inbox);
 
-    // Blocked: no longer approved nor in the news, their mail in the inbox and News moves.
+    // Blocked: no longer approved nor in the news, their threads in the inbox and News move.
     let moved = store.set_sender_blocked("Offers@Spammy.biz", true).unwrap();
-    let ids: Vec<EmailId> = moved.iter().map(|(id, _)| *id).collect();
-    assert_eq!(ids, [inbox, news]);
-    assert_eq!(moved[1].1.mailbox, Mailbox::News);
+    let ids: Vec<ThreadId> = moved.iter().map(|(id, _)| *id).collect();
+    assert_eq!(ids, [thread_of(&store, inbox), thread_of(&store, news)]);
+    assert_eq!(moved[1].1.mailbox, Some(Mailbox::News));
     let sender = store.sender("offers@spammy.biz").unwrap().unwrap();
     assert!(sender.blocked && !sender.approved && !sender.news);
     assert_eq!(store.count(Mailbox::Blocked).unwrap(), 2);
@@ -288,41 +367,41 @@ fn drafts_are_saved_then_sent_with_the_signature_and_language_remembered() {
     let id = store.save_draft(None, &draft, at(0)).unwrap();
     draft.body = "Ako sa máš?\n".into();
     assert_eq!(store.save_draft(Some(id), &draft, at(1)).unwrap(), id);
+    // A thread of its own, in no drawer.
+    assert_ne!(
+        thread_of(&store, id),
+        thread_of(&store, store.save_draft(None, &draft, at(1)).unwrap())
+    );
     // Moved to the Trash from another window, it isn't saved over (nor lost quietly).
     let trashed = store.save_draft(None, &draft, at(2)).unwrap();
-    store
-        .set_email_state(
-            trashed,
-            EmailState {
-                mailbox: Mailbox::Trash,
-                also_in: None,
-                seen: true,
-            },
-        )
-        .unwrap();
+    let thread = thread_of(&store, trashed);
+    assert_eq!(store.thread_state(thread).unwrap().unwrap().mailbox, None);
+    move_thread(&store, trashed, Mailbox::Trash);
+    assert!(!store.in_drafts(trashed).unwrap());
     assert!(store.save_draft(Some(trashed), &draft, at(3)).is_err());
-    // Put back and emptied, it's deleted with what was noted for the server about it.
-    store
-        .set_email_state(
-            trashed,
-            EmailState {
-                mailbox: Mailbox::Drafts,
-                also_in: None,
-                seen: true,
-            },
-        )
-        .unwrap();
     store.delete_draft(trashed).unwrap();
+    assert!(
+        store.email(trashed).unwrap().is_some(),
+        "not from the Trash"
+    );
+    // Put back and emptied, it's deleted with what was noted for the server about it, and
+    // its thread with it.
+    store
+        .set_thread_state(thread, ThreadState::default())
+        .unwrap();
+    assert!(store.in_drafts(trashed).unwrap());
+    store.delete_draft(trashed).unwrap();
+    assert!(store.thread_state(thread).unwrap().is_none());
     assert!(store.email(trashed).unwrap().is_none());
     assert!(store.pending_changes(trashed).unwrap().is_empty());
-    assert_eq!(store.count(Mailbox::Drafts).unwrap(), 1);
+    assert_eq!(store.count(Mailbox::Drafts).unwrap(), 2);
     // Drafts don't turn up in searches.
     assert!(store.search("ahoj", 10).unwrap().is_empty());
 
     assert_eq!(store.language_rule_for("jana@example.com").unwrap(), None);
     store.send_draft(id, "S pozdravom\nJa", at(2)).unwrap();
     let sent = store.email(id).unwrap().unwrap();
-    assert_eq!(sent.mailbox, Mailbox::Sent);
+    assert_eq!((sent.role, sent.mailbox), (Role::Sent, Mailbox::Sent));
     assert_eq!(sent.body, "Ako sa máš?\n\n-- \nS pozdravom\nJa");
     assert_eq!(sent.received_at, at(2));
     assert_eq!(
@@ -363,21 +442,20 @@ fn pages_through_a_mailbox_newest_first() {
 }
 
 #[test]
-fn the_trash_remembers_where_a_message_was() {
+fn the_trash_remembers_where_a_thread_was() {
     let store = Store::open_in_memory().unwrap();
     let id = store
         .insert_incoming(&incoming("a@x.com", "Hi", "", 0))
         .unwrap();
-    let trashed = EmailState {
-        mailbox: Mailbox::Trash,
-        also_in: None,
-        seen: false,
-    };
-    store.set_email_state(id, trashed).unwrap();
+    move_thread(&store, id, Mailbox::Later);
+    move_thread(&store, id, Mailbox::Trash);
     let email = store.email(id).unwrap().unwrap();
-    assert_eq!(email.trashed_from, Some(Mailbox::Inbox));
+    assert_eq!(email.trashed_from, Some(Mailbox::Later));
     assert!(!email.is_outgoing());
-    assert_eq!(store.pending_changes(id).unwrap(), ["mailbox=trash"]);
+    assert_eq!(
+        store.pending_changes(id).unwrap(),
+        ["mailbox=later", "mailbox=trash"]
+    );
 
     let draft = Draft {
         to: "b@y.com".into(),
@@ -389,23 +467,18 @@ fn the_trash_remembers_where_a_message_was() {
         in_reply_to: None,
     };
     let draft = store.save_draft(None, &draft, at(1)).unwrap();
-    store
-        .set_email_state(
-            draft,
-            EmailState {
-                seen: true,
-                ..trashed
-            },
-        )
-        .unwrap();
+    move_thread(&store, draft, Mailbox::Trash);
     let trash = store.emails(Mailbox::Trash, 10).unwrap();
     assert_eq!(subjects(&trash), ["Draft", "Hi"]);
-    assert_eq!(trash[0].trashed_from, Some(Mailbox::Drafts));
+    // A draft's thread was in no drawer: it goes back to Drafts.
+    assert_eq!(trash[0].trashed_from, None);
     assert!(trash[0].is_outgoing());
+    assert_eq!(trash[0].role, Role::Draft);
+    assert_eq!(store.pending_changes(draft).unwrap(), ["mailbox=trash"]);
 }
 
 #[test]
-fn a_reply_goes_into_the_thread_of_what_it_answers() {
+fn a_reply_goes_into_the_thread_of_what_it_answers_once_its_sent() {
     let store = Store::open_in_memory().unwrap();
     let first = store
         .insert_incoming(&incoming("a@x.com", "Plans", "Shall we?", 0))
@@ -430,14 +503,21 @@ fn a_reply_goes_into_the_thread_of_what_it_answers() {
         store.save_draft(None, &draft, at(minutes)).unwrap()
     };
     let draft = reply(first, 2);
-    // A draft isn't shown in the thread (but for itself).
+    // A draft is a thread of its own until it's sent.
     assert_eq!(store.thread(first).unwrap().len(), 1);
-    assert_eq!(store.thread(draft).unwrap().len(), 2);
+    assert_eq!(store.thread(draft).unwrap().len(), 1);
+    let own = thread_of(&store, draft);
     store.send_draft(draft, "", at(3)).unwrap();
+    assert!(
+        store.thread_state(own).unwrap().is_none(),
+        "its own is gone"
+    );
     let answer = store
-        .insert_incoming(&incoming("a@x.com", "Re: Plans", "Great", 4))
+        .insert_incoming(&Incoming {
+            thread: Some(thread_of(&store, first)),
+            ..incoming("a@x.com", "Re: Plans", "Great", 4)
+        })
         .unwrap();
-    store.join_thread(answer, draft).unwrap();
     // A reply to the reply is in the same thread.
     let again = reply(answer, 5);
     store.send_draft(again, "", at(6)).unwrap();
@@ -454,19 +534,48 @@ fn a_reply_goes_into_the_thread_of_what_it_answers() {
     assert_eq!(ids(again), ids(first));
     assert_eq!(store.summary(answer).unwrap().unwrap().thread_size, 4);
     assert_eq!(ids(other), [other]);
-    // In the trash, it leaves the thread (but for itself).
-    store
-        .set_email_state(
-            answer,
-            EmailState {
-                mailbox: Mailbox::Trash,
-                also_in: None,
-                seen: true,
-            },
-        )
+    // In the Trash, all of it; a reply sent into it brings it back where it was.
+    move_thread(&store, first, Mailbox::Trash);
+    assert_eq!(ids(first).len(), 4);
+    let last = reply(again, 7);
+    store.send_draft(last, "", at(8)).unwrap();
+    assert_eq!(place(&store, first), Mailbox::Inbox);
+    assert_eq!(place(&store, last), Mailbox::Sent);
+    assert_eq!(ids(first).len(), 5);
+}
+
+#[test]
+fn the_newest_message_of_a_thread_is_when_it_was_last_written_in() {
+    let store = Store::open_in_memory().unwrap();
+    let first = store
+        .insert_incoming(&incoming("a@x.com", "Plans", "", 0))
         .unwrap();
-    assert_eq!(ids(first), [first, draft, again]);
-    assert_eq!(ids(answer).len(), 4);
+    let thread = thread_of(&store, first);
+    let latest_at = || -> String {
+        store
+            .connection
+            .query_row(
+                "SELECT latest_at FROM threads WHERE id = ?1",
+                [thread],
+                |row| row.get(0),
+            )
+            .unwrap()
+    };
+    assert_eq!(latest_at(), timestamp(at(0)));
+    let answer = store
+        .insert_incoming(&Incoming {
+            thread: Some(thread),
+            ..incoming("a@x.com", "Re: Plans", "", 5)
+        })
+        .unwrap();
+    assert_eq!(latest_at(), timestamp(at(5)));
+    // Gone, the one before is the newest again.
+    move_thread(&store, answer, Mailbox::Trash);
+    store
+        .connection
+        .execute("DELETE FROM emails WHERE id = ?1", [answer])
+        .unwrap();
+    assert_eq!(latest_at(), timestamp(at(0)));
 }
 
 #[test]
@@ -498,7 +607,8 @@ fn a_version_2_database_gets_threads_for_the_replies_it_has() {
             .collect()
     };
     assert_eq!(ids(1), [1, 3]);
-    assert_eq!(ids(4), [1, 3, 4]);
+    // A draft is a thread of its own until it's sent (version 10).
+    assert_eq!(ids(4), [4]);
     assert_eq!(ids(2), [2]);
 }
 
@@ -552,16 +662,7 @@ fn a_version_1_database_gets_the_trash() {
         .unwrap();
     assert_eq!(version, 1 + MIGRATIONS.len() as i64);
     let id = store.emails(Mailbox::Inbox, 1).unwrap()[0].id;
-    store
-        .set_email_state(
-            id,
-            EmailState {
-                mailbox: Mailbox::Trash,
-                also_in: None,
-                seen: false,
-            },
-        )
-        .unwrap();
+    move_thread(&store, id, Mailbox::Trash);
     assert_eq!(store.count(Mailbox::Trash).unwrap(), 1);
 }
 
@@ -639,12 +740,7 @@ fn a_version_5_database_gets_get_back_to() {
         )
         .unwrap();
     assert_eq!(name, "Get back to");
-    let later = EmailState {
-        mailbox: Mailbox::Later,
-        also_in: None,
-        seen: false,
-    };
-    store.set_email_state(EmailId(1), later).unwrap();
+    move_thread(&store, EmailId(1), Mailbox::Later);
     assert_eq!(store.count(Mailbox::Later).unwrap(), 1);
     assert_eq!(store.emails(Mailbox::Later, 10).unwrap()[0].subject, "Old");
     assert_eq!(
@@ -673,9 +769,12 @@ fn a_version_6_database_keeps_whats_in_the_trash_its_days_from_now() {
     let trashed_at = |id: i64| -> Option<String> {
         store
             .connection
-            .query_row("SELECT trashed_at FROM emails WHERE id = ?1", [id], |row| {
-                row.get(0)
-            })
+            .query_row(
+                "SELECT t.trashed_at FROM emails e JOIN threads t ON t.id = e.thread_id
+                 WHERE e.id = ?1",
+                [id],
+                |row| row.get(0),
+            )
             .unwrap()
     };
     let at = parse_timestamp(&trashed_at(1).unwrap()).unwrap();
@@ -702,54 +801,49 @@ fn the_trash_deletes_for_good_after_its_days_or_all_at_once_telling_the_server()
         .connection
         .execute("UPDATE emails SET jmap_id = 'M1' WHERE id = ?1", [old])
         .unwrap();
-    let trash = EmailState {
-        mailbox: Mailbox::Trash,
-        also_in: None,
-        seen: true,
-    };
     for id in &ids {
-        store.set_email_state(*id, trash).unwrap();
+        move_thread(&store, *id, Mailbox::Trash);
     }
     // Put back: no time in the Trash any more.
-    let inbox = EmailState {
-        mailbox: Mailbox::Inbox,
-        also_in: None,
-        seen: true,
-    };
-    store.set_email_state(restored, inbox).unwrap();
+    move_thread(&store, restored, Mailbox::Inbox);
     let trashed_at = |id: EmailId| -> Option<String> {
         store
             .connection
-            .query_row("SELECT trashed_at FROM emails WHERE id = ?1", [id], |row| {
-                row.get(0)
-            })
+            .query_row(
+                "SELECT trashed_at FROM threads WHERE id = ?1",
+                [thread_of(&store, id)],
+                |row| row.get(0),
+            )
             .unwrap()
     };
     assert!(trashed_at(recent).is_some());
     assert_eq!(trashed_at(restored), None);
-    // Marked read in the Trash: still the time it went there.
+    // Marked read, or moved to the Trash again, in the Trash: still the time it went there.
     let before = trashed_at(recent);
-    store
-        .set_email_state(
-            recent,
-            EmailState {
-                seen: false,
-                ..trash
-            },
-        )
-        .unwrap();
+    store.set_seen(recent, false).unwrap();
+    assert!(
+        store
+            .set_thread_state(thread_of(&store, recent), ThreadState::at(Mailbox::Trash))
+            .unwrap()
+            .is_empty()
+    );
     assert_eq!(trashed_at(recent), before);
     let long_ago = timestamp(Utc::now() - chrono::Duration::days(TRASH_DAYS + 1));
     store
         .connection
         .execute(
-            "UPDATE emails SET trashed_at = ?2 WHERE id = ?1",
-            params![old, long_ago],
+            "UPDATE threads SET trashed_at = ?2 WHERE id = ?1",
+            params![thread_of(&store, old), long_ago],
         )
         .unwrap();
+    let old_thread = thread_of(&store, old);
     let cutoff = Utc::now() - chrono::Duration::days(TRASH_DAYS);
     assert_eq!(store.destroy_trash(Some(cutoff)).unwrap(), [old]);
     assert!(store.email(old).unwrap().is_none());
+    assert!(
+        store.thread_state(old_thread).unwrap().is_none(),
+        "its thread with it"
+    );
     // The server's told to destroy it, and nothing else about it.
     assert_eq!(store.pending_changes(old).unwrap(), ["destroy=M1"]);
     assert_eq!(store.count(Mailbox::Trash).unwrap(), 1);
@@ -905,21 +999,13 @@ fn a_version_7_database_never_gives_an_id_again_and_checks_what_rows_name() {
     );
     assert_eq!(subjects(&store.search("leek", 10).unwrap()), ["Leek"]);
     // A mailbox there isn't is refused.
-    let refused = store
-        .connection
-        .execute("UPDATE emails SET mailbox = 'folder' WHERE id = ?1", [new]);
+    let refused = store.connection.execute(
+        "UPDATE threads SET mailbox = 'folder' WHERE id = ?1",
+        [thread_of(&store, new)],
+    );
     assert!(refused.is_err());
     // Deleted, the newest's id isn't given to the next.
-    store
-        .set_email_state(
-            new,
-            EmailState {
-                mailbox: Mailbox::Trash,
-                also_in: None,
-                seen: true,
-            },
-        )
-        .unwrap();
+    move_thread(&store, new, Mailbox::Trash);
     assert_eq!(store.destroy_trash(None).unwrap(), [new]);
     let next = store
         .insert_incoming(&incoming("a@x.com", "Next", "", 1))
@@ -928,7 +1014,7 @@ fn a_version_7_database_never_gives_an_id_again_and_checks_what_rows_name() {
 }
 
 #[test]
-fn only_get_back_to_has_a_message_in_another_mailbox_too() {
+fn only_get_back_to_has_a_thread_in_another_mailbox_too() {
     let store = Store::open_in_memory().unwrap();
     let id = store
         .insert_incoming(&Incoming {
@@ -936,13 +1022,13 @@ fn only_get_back_to_has_a_message_in_another_mailbox_too() {
             ..incoming("weekly@news.example", "Issue 1", "News.", 0)
         })
         .unwrap();
-    let kept = EmailState {
-        mailbox: Mailbox::Later,
+    let thread = thread_of(&store, id);
+    let kept = ThreadState {
+        mailbox: Some(Mailbox::Later),
         also_in: Some(Mailbox::News),
-        seen: false,
     };
-    store.set_email_state(id, kept).unwrap();
-    assert_eq!(store.email_state(id).unwrap(), Some(kept));
+    store.set_thread_state(thread, kept).unwrap();
+    assert_eq!(store.thread_state(thread).unwrap(), Some(kept));
     assert_eq!(
         subjects(&store.emails(Mailbox::News, 10).unwrap()),
         ["Issue 1"]
@@ -952,17 +1038,15 @@ fn only_get_back_to_has_a_message_in_another_mailbox_too() {
         ["Issue 1"]
     );
     // Anywhere else, it's in its mailbox alone.
-    let archived = EmailState {
-        mailbox: Mailbox::Archive,
+    let archived = ThreadState {
+        mailbox: Some(Mailbox::Archive),
         ..kept
     };
-    assert!(store.set_email_state(id, archived).is_err());
-    assert_eq!(store.email_state(id).unwrap(), Some(kept));
-    let alone = EmailState {
-        also_in: None,
-        ..kept
-    };
-    store.set_email_state(id, alone).unwrap();
+    assert!(store.set_thread_state(thread, archived).is_err());
+    assert_eq!(store.thread_state(thread).unwrap(), Some(kept));
+    store
+        .set_thread_state(thread, ThreadState::at(Mailbox::Later))
+        .unwrap();
     assert!(store.emails(Mailbox::News, 10).unwrap().is_empty());
     assert_eq!(
         store.pending_changes(id).unwrap(),
@@ -986,12 +1070,13 @@ fn a_version_8_database_has_its_mail_in_one_mailbox_each() {
         )
         .unwrap();
     let store = Store::with_connection(connection, None).unwrap();
-    let state = store.email_state(EmailId(1)).unwrap().unwrap();
-    assert_eq!((state.mailbox, state.also_in), (Mailbox::Later, None));
+    let thread = thread_of(&store, EmailId(1));
+    let state = store.thread_state(thread).unwrap().unwrap();
+    assert_eq!(state, ThreadState::at(Mailbox::Later));
     store
-        .set_email_state(
-            EmailId(1),
-            EmailState {
+        .set_thread_state(
+            thread,
+            ThreadState {
                 also_in: Some(Mailbox::News),
                 ..state
             },
@@ -1002,10 +1087,147 @@ fn a_version_8_database_has_its_mail_in_one_mailbox_each() {
         ["Issue 1"]
     );
     // A mailbox there isn't is refused there too.
-    let refused = store
-        .connection
-        .execute("UPDATE emails SET also_in = 'folder' WHERE id = 1", []);
+    let refused = store.connection.execute(
+        "UPDATE threads SET also_in = 'folder' WHERE id = ?1",
+        [thread],
+    );
     assert!(refused.is_err());
+}
+
+#[test]
+fn a_version_9_database_has_each_thread_in_one_place() {
+    let connection = Connection::open_in_memory().unwrap();
+    connection
+        .execute_batch(&format!(
+            "{SCHEMA} {} PRAGMA user_version = 9;",
+            MIGRATIONS[..8].join(" ")
+        ))
+        .unwrap();
+    // The contract (1–3): the proposal archived, my reply, the contract in the inbox. Q4 (4) and
+    // the draft of a reply to it, discarded (5), which joined its thread when it was saved. Mine
+    // on its own (6). News kept in Get back to (7). A thread the server named (8, 9), one of it
+    // deleted alone. 12 was deleted for good, its destroy still queued.
+    connection
+        .execute_batch(
+            "INSERT INTO emails (id, thread_id, mailbox, also_in, trashed_from, trashed_at, seen,
+                                 from_address, subject, received_at, in_reply_to)
+             VALUES
+                 (1, 'local:1', 'archive', NULL, NULL, NULL, 1, 'maria@x.com', 'Proposal',
+                  '2026-01-01T09:00:00.000Z', NULL),
+                 (2, 'local:1', 'sent', NULL, NULL, NULL, 1, 'me@x.com', 'Re: Proposal',
+                  '2026-01-01T10:00:00.000Z', 1),
+                 (3, 'local:1', 'inbox', NULL, NULL, NULL, 0, 'maria@x.com', 'Contract',
+                  '2026-01-01T11:00:00.000Z', NULL),
+                 (4, 'local:4', 'inbox', NULL, NULL, NULL, 1, 'sarah@x.com', 'Q4',
+                  '2026-01-01T09:30:00.000Z', NULL),
+                 (5, 'local:4', 'trash', NULL, 'drafts', '2026-01-02T09:00:00.000Z', 1,
+                  'me@x.com', 'Re: Q4', '2026-01-01T12:00:00.000Z', 4),
+                 (6, NULL, 'sent', NULL, NULL, NULL, 1, 'me@x.com', 'Hello',
+                  '2026-01-01T13:00:00.000Z', NULL),
+                 (7, NULL, 'later', 'news', NULL, NULL, 0, 'weekly@x.com', 'Issue 1',
+                  '2026-01-01T14:00:00.000Z', NULL),
+                 (8, 'T9', 'trash', NULL, 'inbox', '2026-01-03T09:00:00.000Z', 1, 'tom@x.com',
+                  'Deleted', '2026-01-01T15:00:00.000Z', NULL),
+                 (9, 'T9', 'archive', NULL, NULL, NULL, 1, 'tom@x.com', 'Kept',
+                  '2026-01-01T16:00:00.000Z', NULL);
+             INSERT INTO pending_changes (email_id, change, created_at)
+             VALUES (12, 'destroy=M12', '2026-01-02T09:00:00.000Z');",
+        )
+        .unwrap();
+    let store = Store::with_connection(connection, None).unwrap();
+    let ids = |id: i64| -> Vec<i64> {
+        store
+            .thread(EmailId(id))
+            .unwrap()
+            .iter()
+            .map(|email| email.id.0)
+            .collect()
+    };
+    let state = |id: i64| {
+        store
+            .thread_state(thread_of(&store, EmailId(id)))
+            .unwrap()
+            .unwrap()
+    };
+    let place = |id: i64| place(&store, EmailId(id));
+    // The contract's thread is in Sort through, whole, as its newest that came in was; the
+    // server hears the proposal moved.
+    assert_eq!(ids(3), [1, 2, 3]);
+    assert_eq!(state(3), ThreadState::at(Mailbox::Inbox));
+    assert_eq!(
+        [place(1), place(2), place(3)],
+        [Mailbox::Inbox, Mailbox::Sent, Mailbox::Inbox]
+    );
+    assert_eq!(
+        store.pending_changes(EmailId(1)).unwrap(),
+        ["mailbox=inbox"]
+    );
+    assert!(store.pending_changes(EmailId(3)).unwrap().is_empty());
+    // The discarded draft is in the Trash on its own, a draft, to go back to Drafts.
+    assert_eq!(ids(4), [4]);
+    assert_eq!(ids(5), [5]);
+    let draft = store.email(EmailId(5)).unwrap().unwrap();
+    assert_eq!(
+        (draft.role, draft.mailbox, draft.trashed_from),
+        (Role::Draft, Mailbox::Trash, None)
+    );
+    assert_eq!(place(4), Mailbox::Inbox);
+    // Mine on its own is in no drawer, in Sent.
+    assert_eq!(state(6), ThreadState::default());
+    assert_eq!(place(6), Mailbox::Sent);
+    // News in Get back to stays in both.
+    assert_eq!(
+        state(7),
+        ThreadState {
+            mailbox: Some(Mailbox::Later),
+            also_in: Some(Mailbox::News)
+        }
+    );
+    // What was deleted alone stays deleted, on its own; the rest keeps the server's id.
+    assert_eq!(ids(8), [8]);
+    assert_eq!(ids(9), [9]);
+    assert_eq!(place(8), Mailbox::Trash);
+    assert_eq!(
+        store.email(EmailId(8)).unwrap().unwrap().trashed_from,
+        Some(Mailbox::Inbox)
+    );
+    assert_eq!(place(9), Mailbox::Archive);
+    let jmap_id = |id: i64| -> Option<String> {
+        store
+            .connection
+            .query_row(
+                "SELECT jmap_id FROM threads WHERE id = ?1",
+                [thread_of(&store, EmailId(id))],
+                |row| row.get(0),
+            )
+            .unwrap()
+    };
+    assert_eq!(jmap_id(9), Some("T9".into()));
+    assert_eq!((jmap_id(3), jmap_id(6)), (None, None));
+    assert_eq!(store.count(Mailbox::Trash).unwrap(), 2);
+    // A thread is as new as its newest message.
+    let latest_at: String = store
+        .connection
+        .query_row(
+            "SELECT latest_at FROM threads WHERE id = ?1",
+            [thread_of(&store, EmailId(1))],
+            |row| row.get(0),
+        )
+        .unwrap();
+    assert_eq!(latest_at, "2026-01-01T11:00:00.000Z");
+    // Search still finds what was there; no id is given again, nor a thread's.
+    assert_eq!(
+        subjects(&store.search("contract", 10).unwrap()),
+        ["Contract"]
+    );
+    let new = store
+        .insert_incoming(&incoming("a@x.com", "New", "", 0))
+        .unwrap();
+    assert!(new > EmailId(12), "{new}");
+    assert!(thread_of(&store, new) > ThreadId(9));
+    // The Trash empties, threads and all.
+    assert_eq!(store.destroy_trash(None).unwrap(), [EmailId(5), EmailId(8)]);
+    assert_eq!(ids(9), [9]);
 }
 
 #[test]
@@ -1025,13 +1247,8 @@ fn a_message_waiting_to_be_sent_stays_in_the_trash_until_its_gone() {
     let other = store
         .insert_incoming(&incoming("a@x.com", "A", "Hi", 2))
         .unwrap();
-    let trash = EmailState {
-        mailbox: Mailbox::Trash,
-        also_in: None,
-        seen: true,
-    };
-    store.set_email_state(sent, trash).unwrap();
-    store.set_email_state(other, trash).unwrap();
+    move_thread(&store, sent, Mailbox::Trash);
+    move_thread(&store, other, Mailbox::Trash);
     assert_eq!(store.trash_to_empty().unwrap(), 1);
     assert_eq!(store.destroy_trash(None).unwrap(), [other]);
     assert_eq!(store.count(Mailbox::Trash).unwrap(), 1);

@@ -163,26 +163,31 @@ phases.
   `ScrollHandle::scroll_to_top_of_item` finds it). The keys act on the current one
   (`EmailView::id`); a button in the band over a new or blocked sender's makes theirs the current
   one first.
-- Every change to a message goes through `Store::set_email_state` or `send_draft`, which also queue
-  it in `pending_changes` (a `store::Change`, which reads back from its code: `FromStr`) for the
-  sync, in the same transaction. Only the Trash deletes a message for good (`Store::destroy_trash`:
-  emptied, or after `TRASH_DAYS` there, from `trashed_at`), but not what's waiting to be sent (a
-  `send` still queued), queuing `destroy=<jmap id>` in place of anything else noted about it
-  (nothing, if the server never had it), and `Mail` drops its ⌘Z entries. A message's id (`EmailId`,
-  not a bare `i64`) is never given to another (AUTOINCREMENT): changes, undo, threads and
-  `in_reply_to` (which a foreign key empties when its message goes) name it. Sending gives a message
-  its Message-ID and a reply the References of what it answers (`Store::send_draft`). Undo
-  (`mail::revert`) does the same, and `mail::apply` runs an action in one transaction: all of it or
-  nothing. `Store::in_transaction` nests (savepoints inside); the outermost is `BEGIN IMMEDIATE`.
-  Moving to the Trash records `trashed_from`: `s` puts mine (sent, a draft) back there.
-  A message is in one mailbox, but in Get back to it can be in News too (`EmailState::also_in`,
-  news put there: `Done::stayed`, which no list drops); anywhere else, `set_email_state` refuses
-  it, so a move out of Get back to sets it to `None` (`mail::moved_to`).
-- A move goes one way (`mail::MailAction`): to where a message is already (or where it can't go),
+- A thread is in one place (`threads.mailbox`: a drawer or News), or in none (a thread of only
+  mine); in Get back to, in News too (`ThreadState::also_in`, news put there: `Done::stayed`, which
+  no list drops; anywhere else, `set_thread_state` refuses it). A message's place is its thread's:
+  mail that came in is where its thread is, mine (`emails.role`: sent, a draft) in Sent or Drafts,
+  or in the Trash with it (`Role::mailbox_in`; `rows::MAILBOX_OF` in SQL). Every action that moves
+  mail moves a whole thread, from any of its messages.
+- Every change goes through `Store::set_thread_state`, `set_seen` or `send_draft`, which also queue
+  each message's in `pending_changes` (a `store::Change`, which reads back from its code:
+  `FromStr`) for the sync, in the same transaction: a message's `mailbox=` where its mailbox
+  changed as its thread moved. Only the Trash deletes for good (`Store::destroy_trash`: a thread,
+  emptied, or after `TRASH_DAYS` there, from its `trashed_at`), but not what's waiting to be sent
+  (a `send` still queued), queuing `destroy=<jmap id>` in place of anything else noted about it
+  (nothing, if the server never had it), and `Mail` drops its ⌘Z entries. A message's id
+  (`EmailId`, not a bare `i64`) and a thread's (`ThreadId`) are never given to another
+  (AUTOINCREMENT): changes, undo and `in_reply_to` (which a foreign key empties when its message
+  goes) name them. Sending gives a message its Message-ID and a reply the References of what it
+  answers (`Store::send_draft`). Undo (`mail::revert`) does the same, and `mail::apply` runs an
+  action in one transaction: all of it or nothing. `Store::in_transaction` nests (savepoints
+  inside); the outermost is `BEGIN IMMEDIATE`. Moving a thread to the Trash records
+  `trashed_from`: `s` puts a thread of only mine back there.
+- A move goes one way (`mail::MailAction`): to where a thread is already (or where it can't go),
   `mail::apply` changes nothing and returns `None`, which `Mail::perform` logs (`refused CODE of
   email N`) and shakes the message for (`shake::start`), in either window; never a toggle back out.
-  Out of a place is into another: `s` takes mail out of the archive, Spam, Blocked and the Trash
-  (from News, the sender's too), and `q` is the way out of being blocked.
+  Out of a place is into another: `s` takes a thread out of the archive, Spam, Blocked and the
+  Trash (from News, the sender's too), and `q` is the way out of being blocked.
 - Windows listen to `Mail`'s events: `MailEvent::Changed` reads lists, counts and threads
   again; `DraftChanged` (a draft saved as it's written, or emptied) only the drafts' list and
   the counts; `Sent` is a change too. Emit `Changed` for anything a list or a thread shows.
@@ -221,16 +226,19 @@ phases.
   Every mailbox's list starts with its name (`Row::Title`, underlined by `underline.rs`). Every
   list the drawers are over leaves `ui::DRAWERS_HEIGHT` under its last row for them, and a thread
   as much under its last sheet.
-- Threads: `emails.thread_id` (the server's thread id in Phase 5; `local:<id>` for one found
-  here). A reply joins the thread of what it answers when its draft is first saved
-  (`Store::join_thread`); a message on its own has none. A thread shows everything in it but
-  drafts and the trash (`Store::thread`). Which thread a message is in isn't a pending change:
-  the server works it out from the headers.
+- Threads: the `threads` table (`emails.thread_id`, a `ThreadId`; `threads.jmap_id` is the
+  server's thread id in Phase 5). Every message is in one: on its own, a thread of one. A reply
+  joins the thread of what it answers when it's sent (`Store::send_draft`); a draft is a thread of
+  its own until then (found at the bottom of what it answers through `in_reply_to`). A thread shows
+  everything in it (`Store::thread`, `thread_emails`). A thread's sender, whose flags move it
+  (blocking, News), is whoever sent all the mail that came in it. Which thread a message is in
+  isn't a pending change: the server works it out from the headers.
 - Lists and a message share a column (`layout::Layout`). Beside a message's sheet, in the
   margins, is who wrote it (`margin::beside`): theirs on the left, mine on the right (a message
   being written too); no address there and no buttons beside a message. A new or blocked sender's
   address, with Approve and Block, is in a band under the subject (`EmailView::render_band`).
-  Where a thread is and who sent it are its labels (all of its messages': `labels::of`), stamped
+  Where a thread is (its one place) and who sent it (all of its messages') are its labels
+  (`labels::of`), stamped
   in the top right of the page by the sheets, not scrolling (`labels.rs`); nothing of it under a
   name.
 - Schema: `SCHEMA` is version 1 and runs only on a new database. A later change is a step at

@@ -1,11 +1,12 @@
-//! Changes to messages: where each is and whether it's read, the Trash emptied, and what the
-//! server is told of it (`pending_changes`, which the sync in Phase 5 sends).
+//! Changes to messages: where each thread is (and every message of it with it), whether a message
+//! is read, the Trash emptied, and what the server is told of it (`pending_changes`, which the
+//! sync in Phase 5 sends, a message's at a time).
 
 use anyhow::{Context as _, Result, bail};
 use chrono::{DateTime, Utc};
 use rusqlite::{OptionalExtension, params};
 
-use super::{EmailId, EmailState, Mailbox, Store, timestamp};
+use super::{EmailId, Mailbox, Moved, Role, Store, ThreadId, ThreadState, timestamp};
 
 /// A change made here that the server doesn't have yet: a row of `pending_changes`.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -62,81 +63,121 @@ impl std::str::FromStr for Change {
 impl Store {
     // MARK: Changing messages
 
-    pub fn email_state(&self, id: EmailId) -> Result<Option<EmailState>> {
+    /// Where a thread is, `None` if it's gone.
+    pub fn thread_state(&self, id: ThreadId) -> Result<Option<ThreadState>> {
         Ok(self
             .connection
-            .query_row(
-                "SELECT mailbox, also_in, seen FROM emails WHERE id = ?1",
-                [id],
-                |row| {
-                    Ok(EmailState {
-                        mailbox: row.get("mailbox")?,
-                        also_in: row.get("also_in")?,
-                        seen: row.get("seen")?,
-                    })
-                },
-            )
+            .prepare_cached("SELECT mailbox, also_in FROM threads WHERE id = ?1")?
+            .query_row([id], |row| {
+                Ok(ThreadState {
+                    mailbox: row.get("mailbox")?,
+                    also_in: row.get("also_in")?,
+                })
+            })
             .optional()?)
     }
 
-    /// Moves a message (in Get back to, maybe in News too: `also_in`) and marks it read or not,
-    /// noting what changed for the server. A message moved to the trash remembers where it was
-    /// (`trashed_from`) and when (`trashed_at`: out of it, it has no such time). Only Get back to
-    /// has a message in another mailbox too: anywhere else, it's refused.
-    /// The change and its note for the server happen together, or not at all.
-    pub fn set_email_state(&self, id: EmailId, state: EmailState) -> Result<()> {
-        if state.also_in.is_some() && state.mailbox != Mailbox::Later {
+    /// The thread a message is in, `None` if it's gone.
+    pub fn thread_of(&self, id: EmailId) -> Result<Option<ThreadId>> {
+        Ok(self
+            .connection
+            .prepare_cached("SELECT thread_id FROM emails WHERE id = ?1")?
+            .query_row([id], |row| row.get(0))
+            .optional()?)
+    }
+
+    /// Moves a thread (in Get back to, maybe in News too: `also_in`), every message of it with
+    /// it, noting for the server each message whose mailbox changed (`Role::mailbox_in`: mine
+    /// only into and out of the Trash). A thread moved to the Trash remembers where it was
+    /// (`trashed_from`) and when (`trashed_at`); out of it, it has neither. Sent and Drafts aren't
+    /// places for a thread, and only Get back to has one in News too: refused. Returns the
+    /// messages whose mailbox changed, oldest first. All of it happens, or none.
+    pub fn set_thread_state(&self, id: ThreadId, state: ThreadState) -> Result<Vec<Moved>> {
+        if state.mailbox.is_some_and(Mailbox::is_outgoing) {
+            bail!("thread {id} can't be in {:?}", state.mailbox);
+        }
+        if state.also_in.is_some()
+            && (state.mailbox != Some(Mailbox::Later) || state.also_in != Some(Mailbox::News))
+        {
             bail!(
-                "message {id} can't be in another mailbox while in {:?}",
+                "thread {id} can't be in {:?} while in {:?}",
+                state.also_in,
                 state.mailbox
             );
         }
         self.in_transaction(|store| {
-            let Some(before) = store.email_state(id)? else {
-                bail!("message {id} is gone");
+            let Some(before) = store.thread_state(id)? else {
+                bail!("thread {id} is gone");
             };
-            let trashed_from = (state.mailbox == Mailbox::Trash
-                && before.mailbox != Mailbox::Trash)
-                .then_some(before.mailbox);
+            // Every column read in SET is as it was before.
             store.connection.execute(
-                "UPDATE emails SET mailbox = ?2, also_in = ?3, seen = ?4,
-                     trashed_from = coalesce(?5, trashed_from),
-                     trashed_at = CASE WHEN ?2 = 'trash' THEN coalesce(trashed_at, ?6) END
+                "UPDATE threads SET
+                     trashed_from = CASE WHEN ?2 = 'trash' THEN
+                         CASE WHEN mailbox IS 'trash' THEN trashed_from ELSE mailbox END END,
+                     trashed_at = CASE WHEN ?2 = 'trash' THEN
+                         CASE WHEN mailbox IS 'trash' THEN trashed_at ELSE ?4 END END,
+                     mailbox = ?2, also_in = ?3
                  WHERE id = ?1",
-                params![
-                    id,
-                    state.mailbox,
-                    state.also_in,
-                    state.seen,
-                    trashed_from,
-                    timestamp(Utc::now())
-                ],
+                params![id, state.mailbox, state.also_in, timestamp(Utc::now())],
             )?;
-            if before.mailbox != state.mailbox {
-                store.record_change(id, Change::Mailbox(state.mailbox))?;
+            let mut moved = Vec::new();
+            for (email, role) in store.roles_in(id)? {
+                let (from, to) = (
+                    role.mailbox_in(before.mailbox),
+                    role.mailbox_in(state.mailbox),
+                );
+                if from != to {
+                    store.record_change(email, Change::Mailbox(to))?;
+                    moved.push(Moved {
+                        id: email,
+                        from,
+                        to,
+                    });
+                }
+                if role == Role::Received && before.also_in != state.also_in {
+                    store.record_change(email, Change::AlsoIn(state.also_in))?;
+                }
             }
-            if before.also_in != state.also_in {
-                store.record_change(id, Change::AlsoIn(state.also_in))?;
-            }
-            if before.seen != state.seen {
-                store.record_change(id, Change::Seen(state.seen))?;
-            }
-            Ok(())
+            Ok(moved)
         })
     }
 
-    /// What `destroy_trash(before)` deletes: what's in the Trash (since before `before`), but
-    /// what's waiting to be sent (its `Change::Send` still queued: the server needs it to send
-    /// it). Each with its id on the server, if it has one.
+    /// A thread's messages and what each is, oldest first.
+    pub(super) fn roles_in(&self, thread: ThreadId) -> Result<Vec<(EmailId, Role)>> {
+        let mut statement = self.connection.prepare_cached(
+            "SELECT id, role FROM emails WHERE thread_id = ?1 ORDER BY received_at, id",
+        )?;
+        let rows = statement.query_map([thread], |row| Ok((row.get(0)?, row.get(1)?)))?;
+        Ok(rows.collect::<rusqlite::Result<_>>()?)
+    }
+
+    /// Marks a message read, or unread, noting it for the server. Returns whether it changed.
+    pub fn set_seen(&self, id: EmailId, seen: bool) -> Result<bool> {
+        self.in_transaction(|store| {
+            let changed = store.connection.execute(
+                "UPDATE emails SET seen = ?2 WHERE id = ?1 AND seen <> ?2",
+                params![id, seen],
+            )?;
+            if changed > 0 {
+                store.record_change(id, Change::Seen(seen))?;
+            }
+            Ok(changed > 0)
+        })
+    }
+
+    /// What `destroy_trash(before)` deletes: the messages of the threads in the Trash (since
+    /// before `before`), but what's waiting to be sent (its `Change::Send` still queued: the
+    /// server needs it to send it). Each with its id on the server, if it has one.
     pub(super) fn doomed(
         &self,
         before: Option<DateTime<Utc>>,
     ) -> Result<Vec<(EmailId, Option<String>)>> {
         let mut statement = self.connection.prepare_cached(
-            "SELECT id, jmap_id FROM emails e
-             WHERE mailbox = 'trash' AND (?1 IS NULL OR trashed_at < ?1)
+            "SELECT e.id, e.jmap_id FROM emails e JOIN threads t ON t.id = e.thread_id
+             WHERE t.mailbox = 'trash' AND (?1 IS NULL OR t.trashed_at < ?1)
                AND NOT EXISTS (SELECT 1 FROM pending_changes p
-                               WHERE p.email_id = e.id AND p.change = ?2)",
+                               WHERE p.email_id = e.id AND p.change = ?2)
+             ORDER BY e.id",
         )?;
         let rows = statement
             .query_map(params![before.map(timestamp), Change::Send.code()], |row| {
@@ -151,11 +192,12 @@ impl Store {
         Ok(self.doomed(None)?.len())
     }
 
-    /// Deletes messages in the Trash for good: all of it (`before` is `None`: emptying it), or
-    /// what went there before `before` (`TRASH_DAYS` ago, as the Trash keeps it); but what's
-    /// waiting to be sent (`doomed`). The server is told to destroy what it has of them, in place
-    /// of anything else noted about them; attachments downloaded go too, and a reply to one
-    /// answers none. Returns the ids deleted, which no message gets again (AUTOINCREMENT).
+    /// Deletes the threads in the Trash for good: all of them (`before` is `None`: emptying it),
+    /// or those that went there before `before` (`TRASH_DAYS` ago, as the Trash keeps them); but
+    /// what's waiting to be sent (`doomed`). The server is told to destroy what it has of them, in
+    /// place of anything else noted about them; attachments downloaded go too, and a reply to one
+    /// answers none. A thread emptied goes with its last message. Returns the message ids
+    /// deleted, which no message gets again (AUTOINCREMENT).
     pub fn destroy_trash(&self, before: Option<DateTime<Utc>>) -> Result<Vec<EmailId>> {
         let destroyed = self.in_transaction(|store| {
             let doomed = store.doomed(before)?;

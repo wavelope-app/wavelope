@@ -21,7 +21,9 @@
 //! - `mailbox` is a mailbox's code (`inbox`, `later` (Get back to), `news`, `archive`, `sent`,
 //!   `junk` or `spam`, `drafts`, `trash`, `blocked`), and the message goes there as it is: a
 //!   sender's flags don't move it.
-//! - Messages with the same `thread` are one thread (none: on its own). `message_id` and
+//! - Messages with the same `thread` are one thread (none: on its own), which is where the newest
+//!   of its messages that came in is (they're added oldest first: `Store::insert_incoming`); mine
+//!   sent go with it, and a draft or a message in the trash is on its own. `message_id` and
 //!   `references` are its Message-ID header and the message ids of its References header, if it
 //!   had them (`"<b@b.sk>"`, `["<a@b.sk>"]`).
 //! - `text` and `html` are its parts (either may be left out); `text_format_flowed` and
@@ -39,7 +41,7 @@ use serde::Deserialize;
 
 use crate::address;
 use crate::rich::TextFormat;
-use crate::store::{EmailId, Incoming, Mailbox, Store};
+use crate::store::{Incoming, Mailbox, Store, ThreadId};
 
 #[derive(Deserialize)]
 struct MailFile {
@@ -122,16 +124,21 @@ pub fn load(store: &Store, path: &Path) -> Result<usize> {
             store.set_setting("identity_name", &identity.name)?;
             store.set_setting("identity_email", &identity.email)?;
         }
-        let mut threads: HashMap<&str, EmailId> = HashMap::new();
-        for (index, message) in file.messages.iter().enumerate() {
+        // Oldest first: the newest of a thread's messages that came in says where it is.
+        let mut messages: Vec<(usize, &Message)> = file.messages.iter().enumerate().collect();
+        messages.sort_by_key(|(_, message)| message.received_at);
+        let mut threads: HashMap<&str, ThreadId> = HashMap::new();
+        for (index, message) in messages {
             let mailbox = mailbox(&message.mailbox)
                 .with_context(|| format!("message {index}: no mailbox {:?}", message.mailbox))?;
             let from = address::parse_list(&message.from)
                 .into_iter()
                 .next()
                 .with_context(|| format!("message {index}: no sender in {:?}", message.from))?;
+            let thread = message.thread.as_deref();
             let id = store.insert_incoming(&Incoming {
                 mailbox,
+                thread: thread.and_then(|thread| threads.get(thread).copied()),
                 seen: message.seen,
                 from,
                 reply_to: &message.reply_to,
@@ -166,13 +173,13 @@ pub fn load(store: &Store, path: &Path) -> Result<usize> {
                     store.set_content_id(attachment_id, cid)?;
                 }
             }
-            if let Some(thread) = &message.thread {
-                match threads.get(thread.as_str()) {
-                    Some(&first) => store.join_thread(id, first)?,
-                    None => {
-                        threads.insert(thread, id);
-                    }
-                }
+            // A draft and a message in the trash are threads of their own: the next joins another.
+            if let Some(thread) = thread
+                && !matches!(mailbox, Mailbox::Drafts | Mailbox::Trash)
+                && !threads.contains_key(thread)
+                && let Some(joined) = store.thread_of(id)?
+            {
+                threads.insert(thread, joined);
             }
         }
         // Flags after the mail: a sender's row is made by their first message.
@@ -252,12 +259,14 @@ mod tests {
     }
 
     #[test]
-    fn messages_go_where_the_file_says() {
+    fn messages_go_where_the_file_says_a_thread_where_its_newest_that_came_in_is() {
         let (store, _folder) = loaded();
         let inbox = store.emails(Mailbox::Inbox, 10).unwrap();
-        assert_eq!(inbox.len(), 2);
-        assert!(inbox.iter().all(|email| !email.seen));
-        assert_eq!(store.emails(Mailbox::Archive, 10).unwrap().len(), 1);
+        // Chata was archived, but Jana's answer to it is in the inbox: all of it is.
+        let subjects: Vec<&str> = inbox.iter().map(|email| email.subject.as_str()).collect();
+        assert_eq!(subjects, ["Hello", "Re: Chata", "Chata"]);
+        assert_eq!(inbox.iter().filter(|email| !email.seen).count(), 2);
+        assert!(store.emails(Mailbox::Archive, 10).unwrap().is_empty());
         assert_eq!(store.emails(Mailbox::Sent, 10).unwrap().len(), 1);
         assert_eq!(
             store.emails(Mailbox::Junk, 10).unwrap()[0].subject,
@@ -310,8 +319,9 @@ mod tests {
     #[test]
     fn attachments_come_from_their_files() {
         let (store, _folder) = loaded();
-        let archive = store.emails(Mailbox::Archive, 10).unwrap();
-        let attachments = store.attachments(archive[0].id).unwrap();
+        let inbox = store.emails(Mailbox::Inbox, 10).unwrap();
+        let chata = inbox.iter().find(|email| email.subject == "Chata").unwrap();
+        let attachments = store.attachments(chata.id).unwrap();
         assert_eq!(attachments.len(), 2);
         assert_eq!(attachments[0].name, "mapa.pdf");
         assert_eq!(attachments[0].size, 3);

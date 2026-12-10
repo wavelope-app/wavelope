@@ -71,7 +71,7 @@ use crate::margin::{self, Side, Who};
 use crate::original;
 use crate::rich::{self, Rich};
 use crate::shake;
-use crate::store::{Attachment, Email, EmailId, Mailbox, Sender, Store};
+use crate::store::{Attachment, Email, EmailId, Mailbox, Sender, Store, ThreadId};
 use crate::text_field::{TextField, TextFieldEvent};
 use crate::theme::{self, Theme, UI_SCALE, theme, ui_px};
 use crate::ui::{self, ButtonKind, icon};
@@ -249,6 +249,8 @@ struct Countdown {
 pub struct EmailView {
     /// The message opened: the thread shown is its thread.
     opened: EmailId,
+    /// The thread shown.
+    thread: ThreadId,
     /// The thread, oldest first, every message in full: just the one when it's on its own.
     messages: Vec<Message>,
     /// The thread's subject, its first message's: the heading above the sheets, to select and
@@ -416,8 +418,13 @@ fn signature(rich: &Rich) -> Vec<Range<usize>> {
 impl EmailView {
     /// A view of the message with `id` in its thread, or `None` if it's gone.
     pub fn open(id: EmailId, cx: &mut App) -> Option<Entity<Self>> {
-        let emails = match cx.global::<Store>().thread_emails(id) {
-            Ok(emails) => emails?,
+        let store = cx.global::<Store>();
+        let thread = store.thread_of(id).and_then(|thread| match thread {
+            Some(thread) => Ok(Some((thread, store.thread_emails(thread)?))),
+            None => Ok(None),
+        });
+        let (thread, emails) = match thread {
+            Ok(thread) => thread.filter(|(_, emails)| !emails.is_empty())?,
             Err(error) => {
                 eprintln!("failed to load message {id}: {error:#}");
                 return None;
@@ -439,6 +446,7 @@ impl EmailView {
         Some(cx.new(|cx| {
             let mut this = Self {
                 opened: id,
+                thread,
                 messages,
                 subject,
                 current,
@@ -488,10 +496,9 @@ impl EmailView {
         &self.messages[self.current].email
     }
 
-    /// The drawer the thread is in (its newest message in one's: `labels::drawer`), pulled out
-    /// over it in the main window.
+    /// The drawer the thread is in (`labels::drawer`), pulled out over it in the main window.
     pub fn drawer(&self) -> Option<Mailbox> {
-        labels::drawer(self.messages.iter().map(|message| message.email.mailbox))
+        labels::drawer(self.current().thread_mailbox)
     }
 
     /// The messages shown, the thread's (or just the one).
@@ -528,11 +535,11 @@ impl EmailView {
     }
 
     /// Reads the thread again (another window may have changed it, or a reply joined it),
-    /// keeping the current message. Returns `false` if the message opened is gone.
+    /// keeping the current message. Returns `false` if the thread is gone.
     pub fn reload(&mut self, cx: &mut Context<Self>) -> bool {
-        let emails = match cx.global::<Store>().thread_emails(self.opened) {
-            Ok(Some(emails)) => emails,
-            Ok(None) => return false,
+        let emails = match cx.global::<Store>().thread_emails(self.thread) {
+            Ok(emails) if emails.is_empty() => return false,
+            Ok(emails) => emails,
             Err(error) => {
                 eprintln!("failed to reload message {}: {error:#}", self.opened);
                 return true;
@@ -1088,13 +1095,13 @@ impl EmailView {
             .into_any_element()
     }
 
-    /// The thread's labels (all of its messages': `labels::of`), in the top right of the page,
-    /// level with the subject and staying there as the column scrolls. Logged as they change.
+    /// The thread's labels (where it is, and who sent its messages: `labels::of`), in the top
+    /// right of the page, level with the subject and staying there as the column scrolls. Logged
+    /// as they change.
     fn render_labels(&mut self, layout: Layout, theme: &Theme) -> Option<AnyElement> {
         let labels = labels::of(
-            self.messages
-                .iter()
-                .map(|message| (message.email.mailbox, message.sender.as_ref())),
+            self.current().thread_mailbox,
+            self.messages.iter().map(|message| message.sender.as_ref()),
         );
         if self.logged_labels.as_ref() != Some(&labels) {
             let names = labels::names(&labels);
@@ -2038,8 +2045,9 @@ mod tests {
                 .id
         };
         // The contract follows the proposal and the reply to it: all three, in full.
+        let thread_of = |id| store.thread_of(id).unwrap().unwrap();
         let contract = id("Contract for the redesign");
-        let thread = store.thread_emails(contract).unwrap().unwrap();
+        let thread = store.thread_emails(thread_of(contract)).unwrap();
         let subjects: Vec<&str> = thread.iter().map(|email| email.subject.as_str()).collect();
         assert_eq!(
             subjects,
@@ -2057,7 +2065,8 @@ mod tests {
         assert!(thread.iter().any(|email| !email.attachments.is_empty()));
         // A message on its own is just itself; one that's gone, nothing.
         let q4 = id("Q4 numbers");
-        assert_eq!(store.thread_emails(q4).unwrap().unwrap().len(), 1);
-        assert!(store.thread_emails(EmailId(i64::MAX)).unwrap().is_none());
+        assert_eq!(store.thread_emails(thread_of(q4)).unwrap().len(), 1);
+        assert!(store.thread_of(EmailId(i64::MAX)).unwrap().is_none());
+        assert!(store.thread_emails(ThreadId(i64::MAX)).unwrap().is_empty());
     }
 }
