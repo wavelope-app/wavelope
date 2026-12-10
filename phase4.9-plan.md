@@ -103,10 +103,10 @@ Sending a reply into a thread in the Trash brings the thread back where it was
 
 ### A thread's sender
 
-What a sender's flags move (blocking, News, letting them in) are the threads they sent last: a
-thread's sender is the sender of its newest message that came in. It's the same message that
-decides where new mail files a thread, so the two agree. Approving, blocking and News still act
-on the sender of the message acted on (the current one in a thread, a row's in a list).
+A thread is someone's when all the mail that came in it is theirs (a thread of only mine is
+nobody's). What a sender's flags move (blocking, News, letting them in) are their threads.
+Approving, blocking and News still act on the sender of the message acted on (the current one in
+a thread, a row's in a list).
 
 ### New mail
 
@@ -125,8 +125,28 @@ Through `set_thread_state`, so the server hears of the other messages moving; no
 undo. A pure function `file_new_mail(thread's mailbox, message's mailbox, approved)`, tested
 case by case.
 
-Left as it falls out of the table: a blocked sender writing in a group thread in Sort through
-takes the whole thread to Blocked. Say if that should stay where it is.
+But Spam and Blocked never take someone else's thread with them: held out, below.
+
+### Held out of a thread (the operator's, 2026-12-10)
+
+Spam and Blocked are about who sent a message, not the conversation. A message bound for one of
+them (new mail, `x`, `e`) joins its thread only if the thread is there already, or is the
+sender's (above): then the whole thread goes. Out of anyone else's thread (one I started too),
+it's held out: it goes on a thread of its own in Spam or Blocked, and remembers the thread it
+was written in (`emails.held_out_of`, emptied if that thread is deleted for good). A sender's
+messages held out of one thread into one place share a thread there.
+
+- In Spam or Blocked, the band over a held message says where it was written: "Wrote in
+  *subject*", a click opening that thread. The thread itself shows no trace of it.
+- `x` on a message in someone else's thread takes the sender's messages out of it to Spam, the
+  thread staying where it is (a phishing reply in a real conversation). `e` holds a sender's
+  messages out of others' threads into Blocked; their own threads in Sort through and News go
+  to Blocked whole, as today.
+- `s` on a held message (anywhere) puts it back in its thread, which then goes where new mail
+  takes it. `q` letting a blocked sender in does the same with everything of theirs held in
+  Blocked. ⌘Z holds them out again.
+- A message trashed alone out of a thread (the migration's, an import's) is held out into the
+  Trash too: `s` puts it back.
 
 ## What changes for each action (`mail.rs`)
 
@@ -201,7 +221,11 @@ came in is), and says so in its doc comment.
    e2e's `loaded N emails` counts that change. README (Lists of paper, An inbox in drawers).
 3. **New mail takes its thread along.** `insert_incoming` with a thread, `file_new_mail` and its
    tests; the sample and `mail_file.rs` through it. README.
-4. **WORK.md**: what was done, the e2e runs, and Phase 5's notes updated: `threads.jmap_id` is
+4. **Spam and Blocked hold a sender's messages out of others' threads.** Migration 11
+   (`held_out_of`, and what's in Spam or Blocked out of others' threads held out); `x`, `e`,
+   `q` and `s` as above; the band's "Wrote in"; the sample's lookalike invoice a reply in Maria's
+   thread, held out into Spam; its e2e checks. README.
+5. **WORK.md**: what was done, the e2e runs, and Phase 5's notes updated: `threads.jmap_id` is
    where the server's `threadId` goes (adopting it merges a `local` thread into the server's);
    a thread's place from the server's per-message mailboxes by the migration's rule when
    another client moved one message; `coalesce` unchanged (changes stay per message).
