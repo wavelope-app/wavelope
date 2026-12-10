@@ -1755,6 +1755,11 @@ log_mark
 key $KEY_1
 check "1 shows the inbox" wait_for 3 log_since "showed tab inbox"
 sleep 0.3
+# Not Jana's thread, the first: my reply in it waits to be sent, and stays (`Store::doomed`).
+key $KEY_J
+sleep 0.3
+check "j: the build, under Jana's thread" \
+  equals "$(selected_subject)" "[waterway] Build failed on main"
 aged=$(selected)
 key $KEY_BACKSPACE
 check "⌫ moves the selected one to the Trash" wait_for 3 log_since "moved email $aged to trash"
