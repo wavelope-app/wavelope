@@ -76,6 +76,24 @@ Newest first within each section. See TASK.md for the brief.
       run (2026-12-07 and 12-08, before and after the thread's places): something else moves it,
       not the lift (its own sheet only grows about its middle, ~2 px).
 
+### Phase 4.11 follow-ups
+
+- [ ] An inline image's attachment is downloaded on the main thread as the message is shown
+      (`email_view::pictures`): instant from the mock blob store, but in Phase 5 it's the
+      server, and it should go off the main thread (an asset that downloads, then decodes).
+- [ ] A transparent image drawn on the dark sheet: a logo in dark letters with no background
+      (common) is unreadable in dark mode. Mail programs put a light backing under images, or
+      leave them; try a backing in the sheet's light color, only in dark mode.
+- [ ] An image among text is at most 1.4 em high: a newsletter's logo in its header row (next to
+      "View in the browser") shows at 28 px. Fine for icons; a row of only a logo and a link
+      might let the logo be as big as it is.
+- [ ] Images from the web are fetched again each launch (gpui's asset cache is in memory): a
+      cache on disk, by URL, would save it (and say less to the sender about when it's read).
+- [ ] e2e: the Tab from Sort through to Get back to ("Tab and ⇧Tab go from drawer to drawer") was
+      lost in 2 of 4 runs on Phase 4.11 and 2 of 3 of 4.10's last: the same key, as the Return
+      and the `e` above. Pressing it again when it never got to the app (`key_sure`) would keep
+      the checks after it.
+
 ### Phase 4: Contacts
 
 - [ ] Contacts in the ⋮ menu (`root/more_menu.rs`, `MoreItem`), a page per person (Inbox or
@@ -189,6 +207,63 @@ Newest first within each section. See TASK.md for the brief.
       Slovak reply marks its words as misspelled).
 
 ## Done
+
+### 2026-12-10: Phase 4.11, images drawn for approved senders; no tracking pixels; the Newsletter sticker (branch `phase-4.11`)
+
+On the branch `phase-4.11`, from `main`. A commit for each point:
+
+- An approved sender's images (and mine) are drawn in the text, `Store::remote_content` deciding
+  as it does for the original (`email_view::images_load`); anyone else's stay chips, with their
+  decoration left out (`Rich::without_decoration`: an image with no alt text, its space and a line
+  it emptied with it), so their mail looks as it did. The rich text keeps an image's source and
+  the size its HTML gives (`rich::Picture`, read back from the old form, a bare source: the
+  stored JSON of mail already in a database still reads), and decoration is kept now (it was
+  dropped at parse) so it can be drawn. The images are drawn inside the read-only `TextField`,
+  not as blocks between pieces of text (`text_field/pictures.rs`): a paragraph of images alone
+  is a figure, its line as high as they are, the images as big as their HTML says (or as they
+  are), no wider than the field, side by side as many as fit (`flow`); its text isn't drawn, and
+  a click, a selection and a position in it go by the images' boxes. An image among text is no
+  taller than a line (1.4 em), in room its text makes for it: the shaped string has, in place of
+  its character and alt text (as many bytes, so every offset stays), `M`s (a byte each, about an
+  em wide; a row doesn't break between them), what takes no room (a grapheme joiner, word
+  joiners) and an em space, after which a row may break (`pictures::room`), drawn transparent in
+  the system's font. The first try used figure spaces, three bytes for half an em: a logo with
+  short alt text got a room half its width and was drawn half its size (The Weekly Byte's, in its
+  header row); and rounding the letters down then took one off for a byte left over, so the room
+  is at least as wide as the image now. A click on a drawn image opens only a link its HTML puts
+  it in, never the image (`TextField::link_at`); a chip still opens its source, as before.
+  Loading is gpui's assets (`images.rs`): from the web with `ureq` (macOS's TLS, platform roots,
+  20 s, at most 25 MB) on the background executor, or an inline image (`cid:`) from its
+  attachment, downloaded as the message is shown (`email_view::pictures`), and not listed again
+  under the text. Each image stays loaded while a field shows it, and the last 48 after that
+  (`images::hold`, `release`). One that fails to load is a chip again (decoration, nothing).
+  While one loads, a figure's box is a placeholder in the chip's color. A reply's quote, a
+  forward and HTML pasted leave decoration out. The sample's newsletter's images are inline
+  attachments now (PNGs in `assets/sample/`, drawn from SVG), and Emma's message (a new sender)
+  has an HTML part with a logo: a chip until `q` approves her, drawn after (`drew image SOURCE`,
+  `image SOURCE at X,Y`). Nothing in the sample loads from the web.
+- Tracking pixels: an image smaller than 8 px either way (`rich::TINY_IMAGE`) is no picture. One
+  whose HTML says so is left out at parse (it was ≤ 3 px: the operator's mail has nothing
+  declared between 4 and 7, 412 at 0–3, the smallest icons 8); one whose HTML gives no size is
+  loaded (its sender's approved: their remote content loads anyway) and not drawn once it turns
+  out that small (`pictures::is_tiny`, `skipped image SOURCE: W×H, too small to show`). The
+  sample's newsletter has one of each.
+- The Newsletter sticker (`Label::Newsletter`): on a thread in News or from a news sender,
+  wherever it is (archived, in Get back to), after the other labels. A sticker, not a stamp
+  (`stamp::sticker`): the stamp's shape and letters, no frame line and no rough edge, filled in
+  News's blue (a little deeper, oklch 0.56, for white letters), the letters and Lucide's newspaper
+  light on it, a soft shadow under it (the fill blurred and dropped 1.5 px, in the drawers'
+  shadow color). In a message's own window, the newspaper alone in a blue square. An SVG filter
+  with nothing in it hides what it's on, so the sticker's layers have none.
+- Tests: 218 unit tests. E2E in the VM, four runs: in every one, all the new checks passed (the
+  logo a chip before approval and drawn after; the newsletter's images drawn, the pixel skipped,
+  the picture's click opening its link; the sticker by the sheet); 346, 372 and 376 of 551 passed
+  in the last three (the first never started: `limactl start` timed out waiting for the boot
+  scripts, the VM up all the same). Every failure is a key or click the VM lost, then the steps
+  after it: the Tab from Sort through to Get back to (twice; 4.10's runs at 16:13 and 16:24 lost
+  the same one), the `g` after Escape on the invoice's list (twice: in the 25 runs before today's
+  it never did), the click on the invoice's attachment, and an Escape after `m`. None got to the
+  app (`app.log`'s keystrokes).
 
 ### 2026-12-10: Phase 4.10, the Trash's buttons: "Permanently delete all" and "this thread" (branch `phase-4.10`)
 
