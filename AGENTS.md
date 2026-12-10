@@ -125,9 +125,8 @@ phases.
 - The tabs and their digits: `Mailbox::TABS` (Inbox, Sent, News, Drafts) are on the toolbar; the
   inbox's drawers, `Mailbox::DRAWERS` (Archive, Sort through, which is the inbox, and Get back to,
   by name, `Mailbox::named_drawer`; Spam, Blocked and Trash, each an icon), along the bottom of
-  every page with mail but the Drafts' (`root/drawers.rs`, `Mailbox::has_drawers` in
-  `navigation.rs`; not while a reply's written in a thread), the Inbox tab open with any of them
-  (`Mailbox::toolbar_tab`).
+  every page with mail, the Drafts' too (`root/drawers.rs`, `Root::shows_drawers`; not while a
+  reply's written in a thread), the Inbox tab open with any of them (`Mailbox::toolbar_tab`).
   The digits are the tabs alone, in `Mailbox::TABS`'s order (`keys::DIGITS`; each mailbox's action
   is in `show_actions!`): Inbox, Sent, News, Drafts `1`–`4`; the drawers open with `⇧` and their
   keys, and the View menu has only the tabs. ⌥Tab and ⇧⌥Tab go from tab to tab

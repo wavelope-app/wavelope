@@ -5,9 +5,9 @@
 //! of them are as far apart, the archive as wide as those three together (balancing them at the
 //! other end of the row), Sort through and Get back to sharing the rest. They're over every page
 //! with mail, so a message goes into one from anywhere (`references/drawers-empty.html`): the
-//! drawers' lists, Sent, News, search results, and a message's page from any of them; not the
-//! Drafts' (`Mailbox::has_drawers`), and not while a reply's being written at the bottom of a
-//! thread.
+//! drawers' lists, Sent, News, Drafts (a draft deleted flies into the Trash's), search results,
+//! and a message's page from any of them; not while a reply's being written at the bottom of a
+//! thread, nor over a message being written on a page of its own.
 //!
 //! They're level, in their full color, a little shadow under each ("Level"), but on a drawer's
 //! list, where that drawer is pulled out: taller, a shadow under it on the page; and on a
@@ -128,20 +128,15 @@ fn log_pulled_out(out: Option<Mailbox>) {
 }
 
 impl Root {
-    /// The drawers show over a list or a message from the tab open (or the search), if mail there
-    /// can go into them (`drawers_over_mail`), but not while a reply's being written at the bottom
-    /// of a thread: the keys go to the reply then, not the mail.
+    /// The drawers show over every list and every message (the Drafts' too), but not while a
+    /// reply's being written at the bottom of a thread: the keys go to the reply then, not the
+    /// mail.
     pub(super) fn shows_drawers(&self, cx: &App) -> bool {
         match &self.page {
-            Page::List => self.drawers_over_mail(),
-            Page::Email(view) => self.drawers_over_mail() && !view.read(cx).writing_reply(),
+            Page::List => true,
+            Page::Email(view) => !view.read(cx).writing_reply(),
             Page::Settings(_) | Page::Compose { .. } => false,
         }
-    }
-
-    /// Whether the drawers go over the mail of the tab open, or the search's (all of it).
-    pub(super) fn drawers_over_mail(&self) -> bool {
-        self.searching || self.tab.has_drawers()
     }
 
     /// A drawer's list open, its drawer is pulled out; a message's page, the drawer its thread

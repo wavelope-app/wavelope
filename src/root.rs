@@ -342,10 +342,10 @@ impl Root {
     ) {
         window.focus(&view.focus_handle(cx), cx);
         let landing = self.landing.clone();
-        let under_drawers = self.drawers_over_mail();
+        // The drawers are over every message's page here (`root/drawers.rs`).
         view.update(cx, |view, _| {
             view.set_landing(landing);
-            view.set_under_drawers(under_drawers);
+            view.set_under_drawers(true);
         });
         self.page = Page::Email(view);
         self.open_menu = None;

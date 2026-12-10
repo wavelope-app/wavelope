@@ -1163,6 +1163,37 @@ check "the keyboard back to U.S." wait_for 3 keyboard_is en
 sleep 0.6
 shot 08e-new-message-sent
 
+step "The drawers are over the drafts too: ⌫ flies a draft into the Trash's, ⌘Z brings it back"
+draft=$(selected)
+check "a draft is selected in the drafts' list" equals "$(mailbox_of "$draft")" drafts
+log_mark
+key $KEY_BACKSPACE
+sleep 0.35
+shot 08g-draft-flying-to-trash
+check "⌫ moves it to the Trash, without asking" wait_for 3 log_since "moved email $draft to trash"
+check "no question" bash -c "! (tail -n +$log_start '$log' | grep -q 'asked about')"
+check "in the database" equals "$(mailbox_of "$draft")" trash
+check "its envelope flies to the Trash" wait_for 3 log_since "flew email $draft to trash"
+check "the page stays on the drafts' list" \
+  bash -c "! (tail -n +$log_start '$log' | grep -qE 'showed (tab|list|compose)|opened email')"
+sleep 0.8
+log_mark
+key $KEY_Z cmd
+check "⌘Z puts it back" wait_for 3 log_since "undid Moved to Trash of email $draft"
+check "in Drafts" equals "$(mailbox_of "$draft")" drafts
+check "flying back out of the Trash" wait_for 3 log_since "flew email $draft back from trash"
+sleep 0.8
+shot 08h-drafts-drawers
+# The drawers' places are logged as they change: they're where they were on every other page.
+position=$(at "drawer trash")
+log_mark
+click "${position%,*}" "${position#*,}"
+check "a click on the Trash's drawer, over the drafts, shows the Trash" \
+  wait_for 3 log_since "showed tab trash"
+log_mark
+key $KEY_4
+check "4 goes back to the drafts" wait_for 3 log_since "showed tab drafts"
+
 step "Discarding a message being written moves its draft to the Trash"
 log_mark
 key $KEY_W

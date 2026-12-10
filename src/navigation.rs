@@ -50,12 +50,6 @@ impl Mailbox {
         tabs[(index + step) % tabs.len()]
     }
 
-    /// The drawers show over its list and its messages: everywhere but the Drafts, whose drafts go
-    /// into none (they're sent, or discarded). The Trash is a drawer itself.
-    pub fn has_drawers(self) -> bool {
-        self != Mailbox::Drafts
-    }
-
     /// Its drawer has its name on it: the archive, Sort through and Get back to. Spam, Blocked
     /// and the Trash have only an icon.
     pub fn named_drawer(self) -> bool {
@@ -138,13 +132,8 @@ mod tests {
     }
 
     #[test]
-    fn the_drawers_show_wherever_mail_can_go_into_one() {
+    fn every_mailbox_is_a_tab_or_a_drawer() {
         use Mailbox::*;
-        for mailbox in [Inbox, Later, Archive, Sent, News, Junk, Blocked, Trash] {
-            assert!(mailbox.has_drawers(), "{mailbox:?}");
-        }
-        // Not a draft: it's sent or discarded.
-        assert!(!Drafts.has_drawers());
         // Spam, Blocked and the Trash are drawers, with an icon for a name; not tabs.
         let named: Vec<_> = Mailbox::DRAWERS
             .into_iter()

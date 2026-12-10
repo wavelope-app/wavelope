@@ -25,8 +25,8 @@ What it's for:
   row; Sort through and Get back to share the rest. Their keys are along the left of the keyboard
   as the drawers are along the page, and with `⇧` each opens its drawer (`⇧A`, `⇧S`, `⇧D`, `⇧X`,
   `⇧E`, `⇧⌫`). They're wherever there's mail, so a message goes into one from anywhere: the
-  drawers' lists, Sent, News, search results and a message's page (not the
-  Drafts, nor while a reply's being written). They're level, each in its full color, a little
+  drawers' lists, Sent, News, Drafts, search results and a message's page (not while a reply's
+  being written). A draft deleted from Drafts flies into the Trash's. They're level, each in its full color, a little
   shadow under it; on a drawer's list, that one is pulled out, taller, and nothing else changes
   (the others aren't darkened); on a message's page, the one its thread is in, wherever it was
   opened from. On Sort through and Get back to,
@@ -452,7 +452,9 @@ blocks them again, shows tabs
 with the number row on the Slovak keyboard, opens the reply in Sent and moves through its thread
 with k, the mouse moving over a message and a click, writes a new message on a page of its own (a
 misspelled last word in the subject underlined on leaving it with Tab) and closes it as a draft,
-goes on with it from Drafts and sends it (back to Drafts after, not to Sent), discards another
+goes on with it from Drafts and sends it (back to Drafts after, not to Sent), deletes a draft
+there with `⌫` (it flies into the Trash's drawer, over the drafts too) and puts it back with ⌘Z,
+opens the Trash with a click on that drawer, discards another
 (started with `w`, to the Trash), puts a newsletter in Get back to (it stays in News too) and
 undoes that, opens a news message in its own window, starts a reply there and
 closes it (no draft kept), and archives it, searches (`/`, diacritics, BM25 order, `⌘A` in the field

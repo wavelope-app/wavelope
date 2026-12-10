@@ -15,8 +15,8 @@
 //! yet is no different but for their name in purple, a question mark in a circle before it. Get
 //! back to: what `d` put there, newest first (news put there stays in News too, a badge there
 //! saying so). Archive: as the other mailboxes, by date. Empty, a drawer says so, and nothing
-//! more. The drawers are over every list whose mail can go into them (all but the Drafts', search
-//! results too): it leaves room at its bottom for them.
+//! more. The drawers are over every list (the Drafts' and search results too): it leaves room at
+//! its bottom for them.
 //!
 //! The other mailboxes load a page at a time as they scroll, under headings by date: Today,
 //! Yesterday, Last week, October 2025.
@@ -240,19 +240,6 @@ impl MailList {
     /// The drafts' list: the one a draft being written changes.
     pub fn shows_drafts(&self) -> bool {
         self.mode == ListMode::Mailbox(Mailbox::Drafts)
-    }
-
-    /// The room under the last row: room for the drawers, where they're over the list.
-    fn bottom(&self) -> f32 {
-        let drawers = match &self.mode {
-            ListMode::Mailbox(mailbox) => mailbox.has_drawers(),
-            ListMode::Search(_) => true,
-        };
-        if drawers {
-            ui::DRAWERS_HEIGHT
-        } else {
-            LIST_BOTTOM
-        }
     }
 
     /// Reads the list again (as many pages as were loaded), keeping the scroll position, and the
@@ -572,7 +559,7 @@ impl MailList {
         }
         let now = scroll_of(&self.rows, self.list_state.logical_scroll_top());
         let from = self.glide.map_or(now, |(_, target)| target);
-        let to = half_page(&self.rows, from, page, self.bottom(), down);
+        let to = half_page(&self.rows, from, page, LIST_BOTTOM, down);
         log(format_args!(
             "scrolled half a page {}",
             if down { "down" } else { "up" }
@@ -1080,9 +1067,9 @@ const FOLD: f32 = 20.;
 const SHEET_HEIGHT: f32 =
     2. * SHEET_PADDING_Y + SUBJECT_LINE_HEIGHT + LINE_GAP + PREVIEW_LINE_HEIGHT;
 
-/// The room at the bottom of the list, below its last row (at its top it's `ui::PAGE_TOP`); a
-/// list the drawers are over leaves room for them instead (`ui::DRAWERS_HEIGHT`).
-const LIST_BOTTOM: f32 = 48.;
+/// The room at the bottom of the list, below its last row (at its top it's `ui::PAGE_TOP`): room
+/// for the drawers, which are over every list (`root/drawers.rs`).
+const LIST_BOTTOM: f32 = ui::DRAWERS_HEIGHT;
 /// About how tall an empty list's message is (with its drawing, or without, the search's), and
 /// "Loading more…": they're alone at the start or the end, so being out by a little doesn't move
 /// the messages around them.
@@ -1498,7 +1485,7 @@ impl Render for MailList {
                 )
                 .size_full()
                 .pt(px(ui::PAGE_TOP))
-                .pb(px(self.bottom())),
+                .pb(px(LIST_BOTTOM)),
             )
     }
 }
