@@ -104,6 +104,7 @@ conflicts than they feared, and <b>more trouble with schema migrations</b>.</p>
 <p><a href="https://weeklybyte.news/unsubscribe">Unsubscribe</a> ·
 <a href="https://weeklybyte.news/preferences">Preferences</a></p></td></tr>
 </table></td></tr></table>
+<img src="cid:open@weeklybyte.news" alt="">
 <img src="https://t.weeklybyte.news/open.gif" width="1" height="1" alt="">
 </body></html>"#,
     ),
@@ -393,6 +394,15 @@ const SAMPLES: &[Sample] = &[
                 Content::Inline(
                     include_bytes!("../assets/sample/weekly-byte-mastodon.png"),
                     "mastodon@weeklybyte.news",
+                ),
+            ),
+            // A tracking pixel that doesn't say its size: 1 × 1, once it's loaded.
+            (
+                "open.gif",
+                "image/gif",
+                Content::Inline(
+                    include_bytes!("../assets/sample/weekly-byte-open.gif"),
+                    "open@weeklybyte.news",
                 ),
             ),
         ],
@@ -1026,10 +1036,11 @@ mod tests {
         let issue = email("Local-first software, five years on");
         assert!(issue.has_html);
         let shown = rich::shown(&issue);
-        // The preview line and the tracking pixel don't show; the logo, the hero image and the
-        // Mastodon icon do, the icon as decoration (no alt text), each from its attachment.
+        // The preview line and the tracking pixel that says it's one don't show; the logo, the
+        // hero image, the Mastodon icon and the pixel that doesn't say do, the icon and that
+        // pixel as decoration (no alt text), each from its attachment.
         assert!(!shown.text.contains("Local-first, five years on"));
-        assert_eq!(shown.text.matches(rich::IMAGE).count(), 3);
+        assert_eq!(shown.text.matches(rich::IMAGE).count(), 4);
         assert_eq!(
             shown.without_decoration().text.matches(rich::IMAGE).count(),
             2

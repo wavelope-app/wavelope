@@ -358,6 +358,8 @@ pub struct TextField {
     picture_states: HashMap<String, PictureState>,
     /// The images drawn so far, by source: each is logged the first time (`drew image …`).
     drawn: HashSet<String>,
+    /// The tiny ones not drawn (`pictures::is_tiny`), logged once too (`skipped image …`).
+    skipped: HashSet<String>,
     /// Has e-mail addresses: they're in the monospaced font (`theme::MONO`), and the dot
     /// between a name and its address (`Jana · jana@example.sk`) is faint.
     addresses: Option<Addresses>,
@@ -491,6 +493,7 @@ impl TextField {
         self.picture_states
             .retain(|source, _| kept.contains_key(source));
         self.drawn.retain(|source| kept.contains_key(source));
+        self.skipped.retain(|source| kept.contains_key(source));
         cx.notify();
     }
 
@@ -569,6 +572,7 @@ impl TextField {
             pictures: HashMap::new(),
             picture_states: HashMap::new(),
             drawn: HashSet::new(),
+            skipped: HashSet::new(),
             addresses: None,
             found_addresses: Vec::new(),
             name_dots: Vec::new(),
@@ -3961,7 +3965,17 @@ impl Render for TextField {
             for (source, request) in &self.pictures {
                 let state = match images::state(request, window, cx) {
                     None => PictureState::Loading,
-                    Some(Ok(image)) => PictureState::Loaded(image),
+                    Some(Ok(image)) => {
+                        let natural = pictures::natural_size(&image);
+                        if pictures::is_tiny(natural) && self.skipped.insert(source.clone()) {
+                            let width = natural.width.as_f32() as u32;
+                            let height = natural.height.as_f32() as u32;
+                            crate::debug_log(format_args!(
+                                "skipped image {source}: {width}×{height}, too small to show"
+                            ));
+                        }
+                        PictureState::Loaded(image)
+                    }
                     Some(Err(_)) => PictureState::Failed,
                 };
                 self.picture_states.insert(source.clone(), state);

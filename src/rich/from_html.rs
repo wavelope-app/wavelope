@@ -11,7 +11,7 @@ use ego_tree::NodeId;
 use scraper::{ElementRef, Html, Node, Selector};
 
 use super::from_text::{outlook_original, strip_padding};
-use super::{Align, Builder, Cell, Kind, Paragraph, Picture, Rich, Style};
+use super::{Align, Builder, Cell, Kind, Paragraph, Picture, Rich, Style, TINY_IMAGE};
 
 /// A row with a cell longer than this isn't data, but articles side by side.
 const LONGEST_CELL: usize = 300;
@@ -302,7 +302,8 @@ impl Walker {
                 .or_else(|| pixels(value.attr(name).unwrap_or("")))
         };
         let (width, height) = (size("width"), size("height"));
-        if width.is_some_and(|width| width <= 3.) || height.is_some_and(|height| height <= 3.) {
+        let tiny = |side: Option<f32>| side.is_some_and(|side| side < TINY_IMAGE);
+        if tiny(width) || tiny(height) {
             return;
         }
         let alt = value
@@ -829,6 +830,8 @@ mod tests {
     fn images_but_not_pixels_and_decoration_with_no_alt_text() {
         let rich = from_html(
             "<img src=\"https://t.x/p.gif\" width=\"1\" height=\"1\" alt=\"\">\
+             <img src=\"https://x/rule.gif\" width=\"600\" style=\"height:4px\" alt=\"\">\
+             <img src=\"https://x/dot.png\" width=\"7\" height=\"7\" alt=\"Dot\">\
              <img src=\"https://x/spacer.gif\" alt=\"\">\
              <a href=\"https://x.sk/fb\"><img src=\"https://x/fb.png\" width=\"24\"></a>\
              <a href=\"https://x.sk/tw\"><img src=\"https://x/tw.png\" width=\"24\" alt=\"Twitter\"></a>\
@@ -836,7 +839,8 @@ mod tests {
              <img src=\"cid:logo@x\" width=\"400\" style=\"width: 200px\">\
              <img src=\"data:image/png;base64,AAAA\" alt=\"Inline\">",
         );
-        // The pixel is gone; the spacer and the icon with no `alt` are decoration.
+        // The pixel is gone, and so is anything smaller than an icon (`TINY_IMAGE`) either way;
+        // the spacer, its size not said, and the icon with no `alt` are decoration.
         assert_eq!(
             rich.text,
             format!(

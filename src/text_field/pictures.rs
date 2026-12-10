@@ -8,7 +8,7 @@ use std::sync::Arc;
 
 use gpui::{Bounds, Pixels, RenderImage, Size, point, px, size};
 
-use crate::rich::Picture;
+use crate::rich::{Picture, TINY_IMAGE};
 
 /// Where loading an image has got to.
 #[derive(Clone)]
@@ -40,6 +40,7 @@ impl Shown {
 
 /// How an image shows, from where loading it has got to (`None`: it doesn't load here). One that
 /// didn't load is a chip, as if it never had; decoration (`decoration`: no alt text), nothing.
+/// One that's loaded and is tiny (`is_tiny`), nothing: a tracking pixel.
 pub(super) fn shown(picture: &Picture, decoration: bool, state: Option<&PictureState>) -> Shown {
     match state {
         Some(PictureState::Loading) => Shown::Drawn {
@@ -47,8 +48,10 @@ pub(super) fn shown(picture: &Picture, decoration: bool, state: Option<&PictureS
             size: size_of(picture, None),
         },
         Some(PictureState::Loaded(image)) => {
-            let natural = image.size(0);
-            let natural = size(px(natural.width.0 as f32), px(natural.height.0 as f32));
+            let natural = natural_size(image);
+            if is_tiny(natural) {
+                return Shown::Hidden;
+            }
             Shown::Drawn {
                 image: Some(image.clone()),
                 size: size_of(picture, Some(natural)),
@@ -57,6 +60,18 @@ pub(super) fn shown(picture: &Picture, decoration: bool, state: Option<&PictureS
         Some(PictureState::Failed) | None if decoration => Shown::Hidden,
         Some(PictureState::Failed) | None => Shown::Chip,
     }
+}
+
+/// How big an image is, in its own pixels.
+pub(super) fn natural_size(image: &RenderImage) -> Size<Pixels> {
+    let natural = image.size(0);
+    size(px(natural.width.0 as f32), px(natural.height.0 as f32))
+}
+
+/// Too small either way to be a picture, even an icon (`rich::TINY_IMAGE`): a tracking pixel, or
+/// a spacer, whatever its HTML stretches it to.
+pub(super) fn is_tiny(natural: Size<Pixels>) -> bool {
+    natural.width < px(TINY_IMAGE) || natural.height < px(TINY_IMAGE)
 }
 
 /// How big an image shows: as its HTML says, a side it doesn't say as the image has it (its
@@ -249,6 +264,16 @@ mod tests {
                 size: Some(_)
             }
         ));
+    }
+
+    #[test]
+    fn a_tracking_pixel_is_tiny_an_icon_isnt() {
+        let tiny = |width: f32, height: f32| is_tiny(size(px(width), px(height)));
+        assert!(tiny(1., 1.));
+        assert!(tiny(600., 1.), "a spacer");
+        assert!(tiny(7., 7.));
+        assert!(!tiny(8., 8.));
+        assert!(!tiny(16., 16.), "an icon");
     }
 
     #[test]

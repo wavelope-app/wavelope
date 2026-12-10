@@ -24,6 +24,11 @@ pub use from_text::{TextFormat, from_text};
 /// Stands for an image in the text: its chip's icon, drawn over it, with its alt text after it.
 pub const IMAGE: char = '\u{FFFC}';
 
+/// An image smaller than this, in pixels, either way is no picture, not even an icon: a tracking
+/// pixel, a spacer. It's left out where its HTML says its size (`from_html`), and not drawn where
+/// it turns out to be once it's loaded (`text_field/pictures.rs`).
+pub const TINY_IMAGE: f32 = 8.;
+
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub struct Rich {
     pub text: String,

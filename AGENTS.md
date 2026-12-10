@@ -85,7 +85,8 @@ phases.
   `undid LABEL of email N`, `refused CODE of email N` (a move that does nothing:
   `MailAction::code`), `copied sender address A` (`mail.rs`); `shook email N` (`shake.rs`, as a
   view first draws it shaking); `opened link URL` (`email_view.rs`, a link clicked in a message); `drew image SOURCE` (the
-first time a field draws it), `image SOURCE at X,Y` (`text_field.rs`); `loaded image URL: W×H` (or the
+first time a field draws it), `skipped image SOURCE: W×H, too small to show` (loaded, a tracking
+pixel: `pictures::is_tiny`), `image SOURCE at X,Y` (`text_field.rs`); `loaded image URL: W×H` (or the
 attachment's path: `images.rs`);
   `folded the corner of email N`,
   `unfolded the corner of email N` (`fold.rs`, as a view draws the change);

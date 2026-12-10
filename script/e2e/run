@@ -1225,11 +1225,14 @@ key $KEY_RETURN
 check "Return opens it" wait_for 3 log_since "opened email $byte"
 check "no drawer is pulled out: News isn't one" wait_for 3 pulled_out_is none
 check "its first link is on the page" wait_for 3 log_has "link of email $byte at "
-check "three images in its text (the logo, the picture and the icon; not the pixel)" \
-  equals "$(sql "select (length(rich) - length(replace(rich, '\"Image\"', ''))) / 7 from emails where id = $byte")" 3
+check "four images in its text (the logo, the picture, the icon and a pixel that doesn't say it's one; not the one that does)" \
+  equals "$(sql "select (length(rich) - length(replace(rich, '\"Image\"', ''))) / 7 from emails where id = $byte")" 4
 check "the picture is drawn" wait_for 5 log_has "drew image cid:hero@weeklybyte.news"
 check "and the logo" wait_for 3 log_has "drew image cid:logo@weeklybyte.news"
 check "and the icon, with no alt text" wait_for 3 log_has "drew image cid:mastodon@weeklybyte.news"
+check "the pixel loaded is too small to be a picture: not drawn" \
+  wait_for 3 log_has "skipped image cid:open@weeklybyte.news: 1×1, too small to show"
+check "never" bash -c "! grep -q 'drew image cid:open@weeklybyte.news' '$log'"
 check "the picture is on the page" wait_for 3 log_has "image cid:hero@weeklybyte.news at "
 sleep 0.5
 shot 10-html-newsletter
