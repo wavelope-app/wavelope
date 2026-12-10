@@ -224,6 +224,18 @@ point:
   (16bc-delete-thread.png, 16bd-delete-thread-question.png, 16c-trash.png); the other failures
   are in steps this phase doesn't touch, each from a key the VM lost (a Tab, an `l`, a `j` read
   before its selection was logged), and the steps after it.
+- The drawers are over the Drafts too, asked for after the two points above: `⌫` on a draft
+  flew its envelope to the Inbox tab, `Root::anchor_for` falling back from the Trash's drawer,
+  not drawn there, to the tab it's under (`toolbar_tab`). `Mailbox::has_drawers` is gone (Drafts
+  was its only exception): `Root::shows_drawers` has them over every list and every message's
+  page in the main window, not while a reply's written in a thread, as before, nor over a page
+  being written. Every list leaves `ui::DRAWERS_HEIGHT` under its last row (`LIST_BOTTOM`).
+  The keys didn't change: `a`, `s`, `d`, `x` and `e` on a draft shake it, only `⌫` moves it. The
+  e2e test deletes a draft from the drafts' list (08g-draft-flying-to-trash.png: into the
+  Trash's drawer), puts it back with ⌘Z (08h-drafts-drawers.png) and opens the Trash with a click
+  on its drawer there. Its run at 16:24 (375 of 540) passed that step whole; the first failure is
+  an Escape the VM lost in the Spam step (none in `app.log` after the thread opened, the `⇧G`
+  after it reaching the thread), then the drag step's ⋮ kept the keyboard (Pending).
 
 ### 2026-12-10: Phase 4.9, threads, each in one place (branch `phase-4.9`)
 
