@@ -209,6 +209,16 @@ stamped_by_sheet() {
     ((${label%,*} > 2 * ${band%,*} - ${text%,*} + 44 && ${label#*,} < ${band#*,})) ||
     { echo "    label at $label, text at $text, band at $band"; return 1; }
 }
+# stuck_by_sheet <label> <id>: as stamped_by_sheet, for a message with no band: the label is past
+# the sheet's right edge (the page's middle for the band's) and above its text, level with the
+# subject.
+stuck_by_sheet() {
+  local label text
+  label=$(at "label $1") text=$(at "text of email $2")
+  [[ -n "$label" && -n "$text" ]] &&
+    ((${label%,*} > WW - ${text%,*} + 44 && ${label#*,} < ${text#*,})) ||
+    { echo "    label at $label, text at $text, the window $WW wide"; return 1; }
+}
 # labeled <id> <label>: since the mark, the message's page logged its labels, that one with them.
 labeled() { tail -n "+$log_start" "$log" | grep -qE "labels of email $1: (.*, )?$2(,|$)"; }
 # in_bottom_left <id>: the message's countdown (marking it read) was in its sheet's bottom left
@@ -1214,7 +1224,7 @@ check "⇧⌘⌫ discards it" wait_for 3 log_since "discarded draft $discarded"
 check "back to the list" wait_for 3 log_since "showed list"
 check "the draft is in the Trash" equals "$(mailbox_of "$discarded")" trash
 
-step "An HTML newsletter shows through Waterway's own subset of HTML, its images drawn (its sender's approved); a click on a link opens it, and on a picture, the link it's in"
+step "An HTML newsletter shows through Waterway's own subset of HTML, its images drawn (its sender's approved), a Newsletter sticker on it; a click on a link opens it, and on a picture, the link it's in"
 log_mark
 key $KEY_3 cmd
 check "⌘3 shows the news" wait_for 3 log_since "showed tab news"
@@ -1224,6 +1234,9 @@ check "the newsletter is first" selected_is "$byte"
 key $KEY_RETURN
 check "Return opens it" wait_for 3 log_since "opened email $byte"
 check "no drawer is pulled out: News isn't one" wait_for 3 pulled_out_is none
+check "a sticker says it's a newsletter" wait_for 3 log_has "labels of email $byte: Newsletter"
+check "stuck in the top right, by the sheet, level with the subject" \
+  wait_for 3 stuck_by_sheet Newsletter "$byte"
 check "its first link is on the page" wait_for 3 log_has "link of email $byte at "
 check "four images in its text (the logo, the picture, the icon and a pixel that doesn't say it's one; not the one that does)" \
   equals "$(sql "select (length(rich) - length(replace(rich, '\"Image\"', ''))) / 7 from emails where id = $byte")" 4

@@ -202,6 +202,9 @@ pub struct LabelColors {
     pub get_back_to: Hsla,
     pub spam: Hsla,
     pub gray: Hsla,
+    /// The Newsletter sticker: News's blue, a little deeper for the letters, and them.
+    pub newsletter: Hsla,
+    pub newsletter_text: Hsla,
 }
 
 /// A drawer's colors: its front's, what's written on it, and the line under its name.
@@ -365,6 +368,8 @@ impl Theme {
                 get_back_to: oklch(0.560, 0.190, 27.).into(),
                 spam: oklch(0.500, 0.085, 55.).into(),
                 gray: oklch(0.440, 0.020, 252.).into(),
+                newsletter: oklch(0.560, 0.140, 240.).into(),
+                newsletter_text: oklch(0.985, 0.008, 240.).into(),
             },
             drawer_shadow: oklch(0.300, 0.050, 255.).hsla().alpha(0.40),
             image_chip: oklch(0.955, 0.012, 240.).into(),
@@ -457,6 +462,8 @@ impl Theme {
                 get_back_to: oklch(0.720, 0.165, 25.).into(),
                 spam: oklch(0.700, 0.080, 60.).into(),
                 gray: oklch(0.770, 0.010, 80.).into(),
+                newsletter: oklch(0.560, 0.120, 240.).into(),
+                newsletter_text: oklch(0.975, 0.008, 240.).into(),
             },
             drawer_shadow: oklch(0., 0., 0.).hsla().alpha(0.45),
             image_chip: oklch(0.300, 0.008, 70.).into(),
@@ -625,6 +632,7 @@ icons!(
     "image-off",
     "mail",
     "moon",
+    "newspaper",
     "paperclip",
     "search",
     "send",

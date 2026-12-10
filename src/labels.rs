@@ -1,5 +1,6 @@
 //! A thread's labels (Phase 4.8, `references/labels.html`: Stamps): where it is and who sent it
-//! (New sender, Spam, Blocked, Get back to, Archived, Deleted), stamped on the page in its top
+//! (New sender, Spam, Blocked, Get back to, Archived, Deleted, Newsletter), stamped on the page in
+//! its top
 //! right, beside the sheets where my name is beside mine, the first level with the subject. They
 //! stay there as the thread scrolls under them. Who sent it is all of its messages', each once;
 //! none under a name in the margin. In a window without room for names in the margins (a
@@ -7,7 +8,8 @@
 //!
 //! Each is a stamp (`stamp.rs`), crooked one way and the next the other, in its ink: New sender
 //! purple, Get back to red, Spam brown, Archived, Deleted and Blocked gray
-//! (`theme::LabelColors`).
+//! (`theme::LabelColors`). Newsletter (Phase 4.11), on a news sender's thread, is a sticker
+//! instead, stuck on the page: News's blue, the letters light on it.
 
 mod stamp;
 
@@ -32,6 +34,7 @@ pub enum Label {
     Deleted,
     NewSender,
     Blocked,
+    Newsletter,
 }
 
 /// Between one stamp and the next, down the column; icons alone, a little closer.
@@ -43,13 +46,14 @@ const FILL: f32 = 0.75;
 
 impl Label {
     #[cfg(test)]
-    const ALL: [Label; 6] = [
+    const ALL: [Label; 7] = [
         Label::Spam,
         Label::GetBackTo,
         Label::Archived,
         Label::Deleted,
         Label::NewSender,
         Label::Blocked,
+        Label::Newsletter,
     ];
 
     pub fn name(self) -> &'static str {
@@ -60,11 +64,17 @@ impl Label {
             Label::Deleted => "Deleted",
             Label::NewSender => "New sender",
             Label::Blocked => "Blocked",
+            Label::Newsletter => "Newsletter",
         }
     }
 
+    /// Stuck on the page, not stamped (`stamp::sticker`).
+    fn is_sticker(self) -> bool {
+        self == Label::Newsletter
+    }
+
     /// Its icon: Spam's shield, the Trash's bin and Blocked's ban, as on their drawers; an alarm
-    /// clock, an archive box, and the band's person with a magnifying glass.
+    /// clock, an archive box, the band's person with a magnifying glass, and a newspaper.
     fn icon(self) -> &'static str {
         match self {
             Label::Spam => include_str!("../assets/icons/shield-alert.svg"),
@@ -73,15 +83,27 @@ impl Label {
             Label::Deleted => include_str!("../assets/icons/trash-2.svg"),
             Label::NewSender => include_str!("../assets/icons/user-round-search.svg"),
             Label::Blocked => include_str!("../assets/icons/ban.svg"),
+            Label::Newsletter => include_str!("../assets/icons/newspaper.svg"),
         }
     }
 
+    /// Its ink: the frame, the icon and the letters (a sticker's, its letters and icon).
     fn ink(self, theme: &Theme) -> Hsla {
         match self {
             Label::Spam => theme.labels.spam,
             Label::GetBackTo => theme.labels.get_back_to,
             Label::NewSender => theme.labels.new_sender,
             Label::Archived | Label::Deleted | Label::Blocked => theme.labels.gray,
+            Label::Newsletter => theme.labels.newsletter_text,
+        }
+    }
+
+    /// What's under its ink: a stamp's frame filled in the page's color, not quite solid; a
+    /// sticker, in its own.
+    fn fill(self, theme: &Theme) -> Hsla {
+        match self {
+            Label::Newsletter => theme.labels.newsletter,
+            _ => theme.background.opacity(FILL * INK),
         }
     }
 }
@@ -89,8 +111,8 @@ impl Label {
 /// The labels of a thread (or of a message on its own) from where it is (`ThreadState::mailbox`)
 /// and who sent its messages (`None`: me, or no one on record): Spam, Get back to, the archive,
 /// the Trash or Blocked; someone not approved yet (as a list has them: not in Blocked), or
-/// blocked. Each once, in `Label::ALL`'s order. Sort through (the inbox), News and no drawer
-/// (mine, in Sent) say nothing.
+/// blocked; a newsletter, in News or from a news sender, wherever it is. Each once, in
+/// `Label::ALL`'s order. Sort through (the inbox) and no drawer (mine, in Sent) say nothing.
 pub fn of<'a>(
     mailbox: Option<Mailbox>,
     senders: impl IntoIterator<Item = Option<&'a Sender>>,
@@ -105,11 +127,17 @@ pub fn of<'a>(
     }
     .into_iter()
     .collect();
+    if mailbox == Some(Mailbox::News) {
+        labels.push(Label::Newsletter);
+    }
     for sender in senders.into_iter().flatten() {
         if sender.blocked {
             labels.push(Label::Blocked);
         } else if !sender.approved && mailbox != Some(Mailbox::Blocked) {
             labels.push(Label::NewSender);
+        }
+        if sender.news && !sender.blocked {
+            labels.push(Label::Newsletter);
         }
     }
     labels.sort();
@@ -146,12 +174,11 @@ fn stamp_of(label: Label, compact: bool, turn: usize) -> Rc<Stamp> {
             .borrow_mut()
             .entry((label, compact, turn))
             .or_insert_with(|| {
-                Rc::new(stamp::stamp(
-                    label.name(),
-                    label.icon(),
-                    TILTS[turn],
-                    compact,
-                ))
+                let make = match label.is_sticker() {
+                    true => stamp::sticker,
+                    false => stamp::stamp,
+                };
+                Rc::new(make(label.name(), label.icon(), TILTS[turn], compact))
             })
             .clone()
     })
@@ -196,8 +223,8 @@ pub fn render(labels: &[Label], layout: Layout, middle: f32, theme: &Theme) -> O
     )
 }
 
-/// A stamp, as big as its frame upright, drawn turned over it: the fill, the ink over it. Its
-/// icon alone, its name shows under the mouse.
+/// A stamp, as big as its frame upright, drawn turned over it: the fill, the ink over it (a
+/// sticker's shadow under both). Its icon alone, its name shows under the mouse.
 fn render_stamp(label: Label, stamp: Rc<Stamp>, theme: &Theme) -> AnyElement {
     let layer = |svg_text: &str, color: Hsla| {
         svg()
@@ -216,7 +243,10 @@ fn render_stamp(label: Label, stamp: Rc<Stamp>, theme: &Theme) -> AnyElement {
         .relative()
         .w(px(stamp.width))
         .h(px(stamp.height))
-        .child(layer(&stamp.fill, theme.background.opacity(FILL * INK)))
+        .when_some(stamp.shadow.as_ref(), |this, shadow| {
+            this.child(layer(shadow, theme.drawer_shadow))
+        })
+        .child(layer(&stamp.fill, label.fill(theme)))
         .child(layer(&stamp.ink, label.ink(theme).opacity(INK)))
         // Where it is, for the e2e test: `label New sender`.
         .child(
@@ -264,11 +294,29 @@ mod tests {
         let approved = sender(true, false);
         let new = sender(false, false);
         let blocked = sender(false, true);
-        // Sort through, News and no drawer say nothing; nor does an approved sender.
-        for mailbox in [Some(Mailbox::Inbox), Some(Mailbox::News), None] {
+        // Sort through and no drawer say nothing; nor does an approved sender.
+        for mailbox in [Some(Mailbox::Inbox), None] {
             assert_eq!(of(mailbox, [Some(&approved)]), []);
             assert_eq!(of(mailbox, [None]), []);
         }
+        // News is a newsletter, and a news sender's mail anywhere, after where it is.
+        assert_eq!(
+            of(Some(Mailbox::News), [Some(&approved)]),
+            [Label::Newsletter]
+        );
+        let news = Sender {
+            news: true,
+            ..approved.clone()
+        };
+        assert_eq!(of(Some(Mailbox::News), [Some(&news)]), [Label::Newsletter]);
+        assert_eq!(
+            of(Some(Mailbox::Later), [Some(&news)]),
+            [Label::GetBackTo, Label::Newsletter]
+        );
+        assert_eq!(
+            of(Some(Mailbox::Archive), [Some(&news), None]),
+            [Label::Archived, Label::Newsletter]
+        );
         assert_eq!(of(Some(Mailbox::Inbox), [Some(&new)]), [Label::NewSender]);
         assert_eq!(of(Some(Mailbox::Later), [None]), [Label::GetBackTo]);
         assert_eq!(
@@ -337,6 +385,11 @@ mod tests {
             let stamp = stamp_of(label, false, 0);
             assert!(stamp.width > stamp.height);
             assert_eq!(
+                stamp.shadow.is_some(),
+                label == Label::Newsletter,
+                "{label:?}"
+            );
+            assert_eq!(
                 stamp_of(label, true, 1).width,
                 stamp_of(label, true, 1).height
             );
@@ -346,6 +399,9 @@ mod tests {
             assert_eq!(ink(gray), theme.heading, "{gray:?} is gray");
         }
         assert_eq!(ink(Label::NewSender), theme.new_sender, "the band's purple");
+        // The sticker in News's blue, its letters light on it.
+        assert_ne!(Label::Newsletter.fill(&theme), Label::Archived.fill(&theme));
+        assert!(ink(Label::Newsletter).l > Label::Newsletter.fill(&theme).l);
         let inks = [
             Label::Spam,
             Label::GetBackTo,

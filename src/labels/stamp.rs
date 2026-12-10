@@ -3,7 +3,9 @@
 //! paper. It's SVG, which gpui's `svg()` draws in one color through resvg, the filter roughing it
 //! up too: the ink (the frame, the icon and the letters) over the frame filled (in the page's
 //! color, so what scrolls under it fades). The letters are the font's own outlines (`fonts::BOLD`):
-//! resvg doesn't know the font. No gpui: unit tested.
+//! resvg doesn't know the font. Or a sticker (`sticker`), stuck on the page: the same shape and
+//! letters, but its edge clean, no frame drawn, filled in its color, the letters and the icon
+//! over it, and a soft shadow under it. No gpui: unit tested.
 
 use std::f32::consts::PI;
 use std::fmt::Write;
@@ -29,8 +31,12 @@ const LETTER_SPACING: f32 = 0.1 * TEXT_SIZE;
 /// Its icon alone (a message's own window): a square, the icon a little bigger.
 const COMPACT: f32 = 32. + 2. * LINE;
 const COMPACT_ICON: f32 = 17.;
-/// Room round the frame turned in the SVG, for the rough edge.
+/// Room round the frame turned in the SVG, for the rough edge; round a sticker, for its shadow.
 const ROOM: f32 = 2.;
+const STICKER_ROOM: f32 = 7.;
+/// A sticker's shadow: blurred this much, and this far under it.
+const BLUR: &str = r#"<feGaussianBlur stdDeviation="1.5"/>"#;
+const SHADOW_DROP: f32 = 1.5;
 /// The rough edge: noise this fine, moving each point of the stamp this far at most (half of it
 /// either way), the same noise on every stamp.
 const ROUGH: &str = concat!(
@@ -55,15 +61,26 @@ pub struct Stamp {
     pub height: f32,
     pub svg_width: f32,
     pub svg_height: f32,
-    /// The frame's line, the icon and the letters.
+    /// The frame's line, the icon and the letters (a sticker's, the icon and the letters).
     pub ink: String,
     /// The frame filled, under the ink.
     pub fill: String,
+    /// A sticker's shadow, under all of it: its shape, blurred and a little lower.
+    pub shadow: Option<String>,
 }
 
 /// The stamp of a label named `name`, with `icon` (a 24 × 24 Lucide SVG, as `assets/icons`
 /// has them), turned `tilt` degrees; `compact`, its icon alone.
 pub fn stamp(name: &str, icon: &str, tilt: f32, compact: bool) -> Stamp {
+    make(name, icon, tilt, compact, false)
+}
+
+/// A sticker for a label named `name`: as its stamp is (`stamp`), but stuck on the page.
+pub fn sticker(name: &str, icon: &str, tilt: f32, compact: bool) -> Stamp {
+    make(name, icon, tilt, compact, true)
+}
+
+fn make(name: &str, icon: &str, tilt: f32, compact: bool, sticker: bool) -> Stamp {
     let (width, height, icon_size, letters) = if compact {
         (COMPACT, COMPACT, COMPACT_ICON, None)
     } else {
@@ -79,17 +96,20 @@ pub fn stamp(name: &str, icon: &str, tilt: f32, compact: bool) -> Stamp {
     };
     let icon_y = (height - icon_size) / 2.;
     let mut ink = String::new();
-    let (x, w, h, r) = (LINE / 2., width - LINE, height - LINE, RADIUS - LINE / 2.);
-    write!(
-        ink,
-        r#"<rect x="{x}" y="{x}" width="{w}" height="{h}" rx="{r}""#
-    )
-    .unwrap();
-    write!(
-        ink,
-        r#" fill="none" stroke="black" stroke-width="{LINE}"/>"#
-    )
-    .unwrap();
+    // A stamp's frame; a sticker's edge is its own.
+    if !sticker {
+        let (x, w, h, r) = (LINE / 2., width - LINE, height - LINE, RADIUS - LINE / 2.);
+        write!(
+            ink,
+            r#"<rect x="{x}" y="{x}" width="{w}" height="{h}" rx="{r}""#
+        )
+        .unwrap();
+        write!(
+            ink,
+            r#" fill="none" stroke="black" stroke-width="{LINE}"/>"#
+        )
+        .unwrap();
+    }
     let scale = icon_size / 24.;
     write!(
         ink,
@@ -110,11 +130,15 @@ pub fn stamp(name: &str, icon: &str, tilt: f32, compact: bool) -> Stamp {
         .unwrap();
     }
     let fill = format!(r#"<rect width="{width}" height="{height}" rx="{RADIUS}"/>"#);
-    // The frame turned takes more room: its bounding box, and some for the rough edge.
+    // The frame turned takes more room: its bounding box, and some for the rough edge (or the
+    // shadow).
     let (sin, cos) = (tilt * PI / 180.).sin_cos();
-    let svg_width = (width * cos.abs() + height * sin.abs() + 2. * ROOM).ceil();
-    let svg_height = (width * sin.abs() + height * cos.abs() + 2. * ROOM).ceil();
-    let svg = |content: &str| {
+    let room = if sticker { STICKER_ROOM } else { ROOM };
+    let svg_width = (width * cos.abs() + height * sin.abs() + 2. * room).ceil();
+    let svg_height = (width * sin.abs() + height * cos.abs() + 2. * room).ceil();
+    // Through `filter` (none if it's empty: a filter with nothing in it would hide it all), `drop`
+    // lower on the page.
+    let svg = |content: &str, filter: &str, drop: f32| {
         let mut svg = String::new();
         let (w, h) = (svg_width, svg_height);
         write!(
@@ -125,36 +149,44 @@ pub fn stamp(name: &str, icon: &str, tilt: f32, compact: bool) -> Stamp {
         write!(svg, r#" viewBox="0 0 {w} {h}">"#).unwrap();
         // The filter where a browser has it on a box: its region a little bigger than the box,
         // the noise from the box's corner.
-        let (x, y) = (-0.05 * width, -0.2 * height);
-        let (w, h) = (1.1 * width, 1.4 * height);
-        write!(
-            svg,
-            r#"<defs><filter id="rough" filterUnits="userSpaceOnUse""#
-        )
-        .unwrap();
-        write!(
-            svg,
-            r#" x="{x}" y="{y}" width="{w}" height="{h}">{ROUGH}</filter></defs>"#
-        )
-        .unwrap();
+        if !filter.is_empty() {
+            let (x, y) = (-0.05 * width, -0.2 * height);
+            let (w, h) = (1.1 * width, 1.4 * height);
+            write!(
+                svg,
+                r#"<defs><filter id="rough" filterUnits="userSpaceOnUse""#
+            )
+            .unwrap();
+            write!(
+                svg,
+                r#" x="{x}" y="{y}" width="{w}" height="{h}">{filter}</filter></defs>"#
+            )
+            .unwrap();
+        }
         // Turned round its middle, which is the SVG's.
-        let (x, y) = (svg_width / 2., svg_height / 2.);
+        let (x, y) = (svg_width / 2., svg_height / 2. + drop);
         let (left, top) = (-width / 2., -height / 2.);
         write!(
             svg,
             r#"<g transform="translate({x} {y}) rotate({tilt}) translate({left} {top})">"#
         )
         .unwrap();
-        write!(svg, r#"<g filter="url(#rough)">{content}</g></g></svg>"#).unwrap();
+        match filter.is_empty() {
+            true => write!(svg, "{content}</g></svg>").unwrap(),
+            false => write!(svg, r#"<g filter="url(#rough)">{content}</g></g></svg>"#).unwrap(),
+        }
         svg
     };
+    // A sticker's edge is clean: nothing through the filter.
+    let rough = if sticker { "" } else { ROUGH };
     Stamp {
         width,
         height,
         svg_width,
         svg_height,
-        ink: svg(&ink),
-        fill: svg(&fill),
+        ink: svg(&ink, rough, 0.),
+        fill: svg(&fill, rough, 0.),
+        shadow: sticker.then(|| svg(&fill, BLUR, SHADOW_DROP)),
     }
 }
 
@@ -297,10 +329,10 @@ mod tests {
     #[test]
     fn turned_and_rough_it_fits_in_its_svg() {
         for tilt in TILTS {
-            for compact in [false, true] {
-                let stamp = stamp("Get back to", BAN, tilt, compact);
+            for (compact, sticker) in [(false, false), (true, false), (false, true), (true, true)] {
+                let stamp = make("Get back to", BAN, tilt, compact, sticker);
                 assert!(stamp.svg_width > stamp.width && stamp.svg_height > stamp.height);
-                for svg in [&stamp.ink, &stamp.fill] {
+                for svg in [&stamp.ink, &stamp.fill].into_iter().chain(&stamp.shadow) {
                     let (width, height, alpha) = draw(svg, 2.);
                     // Inked in the middle (the fill all over, the ink along the frame)...
                     assert!(alpha.iter().filter(|&&a| a > 128).count() > 100);
@@ -332,5 +364,34 @@ mod tests {
             .collect();
         let (low, high) = (tops.iter().min().unwrap(), tops.iter().max().unwrap());
         assert!(high - low >= 2, "the top edge from row {low} to {high}");
+    }
+
+    #[test]
+    fn a_sticker_is_clean_cut_with_a_shadow_under_it_and_no_frame() {
+        let sticker = sticker("Newsletter", BAN, 0., false);
+        let stamp = stamp("Newsletter", BAN, 0., false);
+        assert_eq!((sticker.width, sticker.height), (stamp.width, stamp.height));
+        assert!(stamp.shadow.is_none());
+        assert!(
+            !sticker.ink.contains("<rect"),
+            "no frame: the icon's own rect only"
+        );
+        assert!(sticker.ink.contains("<path transform="), "its letters");
+        // Its fill's top edge on the same row all along.
+        let (width, height, alpha) = draw(&sticker.fill, 4.);
+        let tops: Vec<u32> = (width / 4..width * 3 / 4)
+            .filter_map(|x| (0..height).find(|&y| alpha[(y * width + x) as usize] > 128))
+            .collect();
+        assert_eq!(tops.iter().min(), tops.iter().max());
+        // The shadow shows a little under its bottom edge.
+        let shadow = sticker.shadow.as_deref().unwrap();
+        let (_, _, under) = draw(shadow, 4.);
+        let bottom = |alpha: &[u8]| {
+            (0..height)
+                .rev()
+                .find(|&y| alpha[(y * width + width / 2) as usize] > 16)
+                .unwrap()
+        };
+        assert!(bottom(&under) > bottom(&alpha));
     }
 }

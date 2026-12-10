@@ -259,7 +259,7 @@ attachment's path: `images.rs`);
   Where a thread is (its one place) and who sent it (all of its messages') are its labels
   (`labels::of`), stamped
   in the top right of the page by the sheets, not scrolling (`labels.rs`); nothing of it under a
-  name.
+  name. A newsletter (in News, or a news sender's anywhere) has the Newsletter sticker, last.
 - Schema: `SCHEMA` is version 1 and runs only on a new database. A later change is a step at
   the end of `MIGRATIONS`, with a test that upgrades a database from the version before; never
   edit `SCHEMA` (its comments included) or a step that has shipped. A database newer than the

@@ -75,8 +75,10 @@ What it's for:
   scrolls under them: Spam, Get back to, Archived, Deleted, New sender, Blocked, in capitals in
   their ink (brown, red, gray, gray, purple, gray), a little crooked and rough at the edge, as a
   rubber stamp is (`references/labels.html`, Stamps). Where it is is the thread's one place; who
-  sent it, all of its messages'. Sort through and News say nothing, nor a thread of only mine in no
-  drawer.
+  sent it, all of its messages'. A newsletter (in News, or from a news sender wherever it is) has
+  a Newsletter sticker instead, last: stuck on the page rather than stamped, in News's blue, the
+  letters and a newspaper light on it, its edge clean and a soft shadow under it. Sort through
+  says nothing, nor a thread of only mine in no drawer.
   None under a name in the margin. In a message's own window, each is its icon alone, its name
   under the mouse.
 - **Threads, each in one place.** A reply goes into the thread of the message it answers, once
@@ -377,8 +379,8 @@ and `q` have none (`⌘E` is monospaced while writing, `⌘Q` quits), nor has `w
 | `underline.rs` | the line under the open drawer's name, thinning out to a point on the left and a soft tip on the right, drawn in as it opens (its outline unit tested) |
 | `email_view.rs` | a message on its sheet: body, attachments, marking it read in its corner; the band over a new or blocked sender's (their address, what doesn't load, Approve and Block); its thread, every message in full, the current one with the gold dot; in the Trash, "Permanently delete this thread" under it |
 | `margin.rs` | who wrote a message, beside its sheet: their picture, name and when, theirs on the left, mine on the right |
-| `labels.rs` | a thread's labels (where it is, who sent it), stamped in the top right of its page, staying there as it scrolls |
-| `labels/stamp.rs` | a label's stamp as SVG: its frame, icon and letters (the font's outlines), turned and rough at the edge (no gpui: unit tested) |
+| `labels.rs` | a thread's labels (where it is, who sent it, a newsletter), stamped in the top right of its page (Newsletter stuck on it), staying there as it scrolls |
+| `labels/stamp.rs` | a label's stamp as SVG: its frame, icon and letters (the font's outlines), turned and rough at the edge; or a sticker, filled, clean cut, with a shadow (no gpui: unit tested) |
 | `fold.rs` | an unread message's folded corner, in a list and open, turning over as it's read or unread (shared by every view: `Folds`); the sheet's paper and shadow while it's folded |
 | `fold/paper.rs` | a sheet with its corner cut away: its outline seen from above, and its shadow following it, gpui's box shadow away from the corner and bands around it (no gpui: unit tested) |
 | `layout.rs` | the column lists and messages share, the margins beside it, and positions logged for the e2e test |
