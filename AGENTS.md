@@ -48,8 +48,9 @@ phases.
   it doesn't come up over the user's work. Stop it when your work is done (not between
   runs): `limactl stop waterway-macos`. It holds 6 GiB of memory and doesn't fit next to the
   `other-project` VM: if `limactl list` shows `other-project` running, ask the user first. (With
-  4 GiB it swapped and dropped input in most runs: keep it at 6.) It has 4 of the Mac's 12
-  cores: with 8 it kept the Mac too busy to work on.
+  4 GiB it swapped and dropped input in most runs: keep it at 6.) It has 8 of the Mac's 12
+  cores, which keeps the Mac busy while it runs: with 4, both runs dropped typed characters and
+  posted keys, and lost the 3-second races. Keep it at 8.
 - The VM now and then drops a posted key or click, and the checks after it fail in a cascade.
   Find the first failed check, look in `app.log` for what that input should have logged, and
   run again before blaming the change. Every keystroke that reaches the app is there too, with

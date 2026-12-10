@@ -13,9 +13,9 @@ minimumLimaVersion: 2.1.0
 base:
 - template:_images/macos-27
 
-# 4 of the Mac's 12 cores (8 performance, 4 efficiency): with 8, a run kept the Mac too busy to
-# work on while it went. An instance made before: `limactl edit waterway-macos --cpus 4`.
-cpus: 4
+# 8 of the Mac's 12 cores (8 performance, 4 efficiency), which keeps the Mac busy while a run
+# goes. With 4, both runs dropped typed characters and posted keys and lost the 3-second races.
+cpus: 8
 # script/vm/e2e builds on the Mac, so nothing compiles in here, but the screen recording (ffmpeg)
 # is heavy: with 4 GiB the VM swapped and dropped posted keys and clicks in 3 runs of 5; with
 # 6 GiB, 5 of 5 passed without touching swap.
