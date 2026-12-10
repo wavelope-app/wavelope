@@ -17,9 +17,9 @@ What it's for:
   it until they're approved, and never loads remote images or other external content. `q`
   approves the sender; `e` blocks them instead.
 - **An inbox in drawers.** Along the bottom of the page, over the mail, are the drawers: the
-  archive (gray), where `a` puts a thread; Sort through (yellow), everything in the inbox, read or
+  archive (white), where `a` puts a thread; Sort through (yellow), everything in the inbox, read or
   not, newest first (a message read stays where it is), where `s` puts one back; and Get back to
-  (red), where `d` puts one. Then three more, as far apart as the others, as gray as the archive,
+  (red), where `d` puts one. Then three more, as far apart as the others, as white as the archive,
   each only an icon and its key: Spam (a shield, `x`), Blocked (a ban, `e`) and the Trash (a bin,
   `⌫`). The archive is as wide as those three together, balancing them at the other end of the
   row; Sort through and Get back to share the rest. Their keys are along the left of the keyboard
@@ -31,15 +31,16 @@ What it's for:
   (the others aren't darkened). On Sort through and Get back to,
   how many messages each holds (not on the others: the archive only fills up); on each, the key that
   moves one into it, an arrow pointing into it in its keycap. Empty, Sort through and Get back to
-  lose their color: in the page's own, a hairline round them, only their check is green. A click
+  lose their color: in the page's own, a hairline round them, only their check is green; the
+  archive, Spam, Blocked and the Trash look like that always (without the check). A click
   opens one. They stand in a mist of the page's color, the mail fading into it as it scrolls under
   them. Every list's name heads it, a drawer's or a tab's, centered, underlined in its own color
   (the named drawers' own; Spam brown, Blocked purple, the Trash white, Sent green, News blue,
   Drafts teal) by a stroke thinning out to a point at its left end and to a soft, round tip at its
   right, a degree off, drawn in from the left as the list opens (`references/inbox-mist.html`,
   Centered). The toolbar's tabs are the Inbox (with its drawers), Sent, News and Drafts, the last
-  with how many drafts there are in a gray circle (the archive drawer's, as the Inbox's count is in
-  Sort through's yellow). Only archiving (or moving it elsewhere) takes a message out of the inbox.
+  with how many drafts there are in a gray circle (as the Inbox's count is in Sort through's
+  yellow). Only archiving (or moving it elsewhere) takes a message out of the inbox.
 - **Sorting.** Moving a message into another drawer or mailbox is sorting it: `a`, `s` and `d`,
   spam, the Trash, News, blocking its sender. Moving an approved sender's message to Spam, or
   blocking them, asks first (Return, Escape), as moving a sender to News does. Sorted from its page,

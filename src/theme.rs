@@ -143,11 +143,14 @@ pub struct Theme {
     pub tab_pill: Hsla,
     pub tab_pill_text: Hsla,
     /// The inbox's drawers along the bottom of the page (`root/drawers.rs`), one with nothing in
-    /// it (`Theme::drawer_holding`), and the shadow one pulled out casts on the page.
+    /// it (`Theme::drawer_holding`), and the shadow one pulled out casts on the page. The archive,
+    /// Spam, Blocked and the Trash always look like an empty one (`Theme::drawer`).
     pub sort_through: DrawerColors,
     pub get_back_to: DrawerColors,
-    pub archive: DrawerColors,
     pub empty_drawer: DrawerColors,
+    /// A neutral gray: the line under the archive's name over its list (`stroke`), and the
+    /// circle the Drafts tab counts in (`front`, `text`).
+    pub gray: DrawerColors,
     /// The line under the name over each list that isn't a named drawer's (`Theme::section`).
     pub sections: Sections,
     pub drawer_shadow: Hsla,
@@ -161,9 +164,9 @@ pub struct Theme {
 
 impl Global for Theme {}
 
-/// One of the inbox's drawers, in its color (yellow, red, gray): its front, pulled out (the open
-/// one) or level; what's written on it, and the check on it when it's empty; a hairline round
-/// it, if it has one; and the line under its name over its list.
+/// One of the inbox's drawers, in its color (yellow, red, or the page's own): its front, pulled
+/// out (the open one) or level; what's written on it, and the check on it when it's empty; a
+/// hairline round it, if it has one; and the line under its name over its list.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct DrawerColors {
     pub front: Hsla,
@@ -224,7 +227,7 @@ impl Theme {
         match mailbox {
             Mailbox::Inbox => self.sort_through.stroke,
             Mailbox::Later => self.get_back_to.stroke,
-            Mailbox::Archive => self.archive.stroke,
+            Mailbox::Archive => self.gray.stroke,
             Mailbox::Sent => self.sections.sent,
             Mailbox::News => self.sections.news,
             Mailbox::Drafts => self.sections.drafts,
@@ -241,20 +244,24 @@ impl Theme {
             .flatten()
     }
 
-    /// The colors of a drawer of the inbox's (`Mailbox::DRAWERS`): Spam, Blocked and the Trash
-    /// are the archive's gray.
+    /// The colors of a drawer of the inbox's (`Mailbox::DRAWERS`): Sort through's yellow, Get
+    /// back to's red; the archive, Spam, Blocked and the Trash as an empty one is, full or not
+    /// (the page's own color, a hairline round it), the line under the archive's name gray.
     pub fn drawer(&self, mailbox: Mailbox) -> DrawerColors {
         match mailbox {
             Mailbox::Later => self.get_back_to,
-            Mailbox::Archive | Mailbox::Junk | Mailbox::Blocked | Mailbox::Trash => self.archive,
+            Mailbox::Archive | Mailbox::Junk | Mailbox::Blocked | Mailbox::Trash => DrawerColors {
+                stroke: self.gray.stroke,
+                ..self.empty_drawer
+            },
             _ => self.sort_through,
         }
     }
 
     /// A drawer's colors as it is, holding `count` messages: its own; or, Sort through or Get
     /// back to with nothing in it, in the page's color, only its check green. The line under its
-    /// name keeps its own color, empty or not. The gray ones (the archive, Spam, Blocked, the
-    /// Trash) are always gray.
+    /// name keeps its own color, empty or not. The archive, Spam, Blocked and the Trash look
+    /// like that always.
     pub fn drawer_holding(&self, mailbox: Mailbox, count: usize) -> DrawerColors {
         let own = self.drawer(mailbox);
         if count > 0 || !mailbox.counted() {
@@ -318,7 +325,7 @@ impl Theme {
                 (0.990, 0.010, 25.),
                 (0.635, 0.195, 27.),
             ),
-            archive: drawer(
+            gray: drawer(
                 (0.790, 0.012, 250.),
                 (0.280, 0.015, 250.),
                 (0.740, 0.014, 250.),
@@ -402,7 +409,7 @@ impl Theme {
                 (0.950, 0.012, 25.),
                 (0.600, 0.145, 27.),
             ),
-            archive: drawer(
+            gray: drawer(
                 (0.500, 0.009, 70.),
                 (0.940, 0.005, 70.),
                 (0.540, 0.009, 70.),
@@ -673,15 +680,22 @@ mod tests {
                 // Never green, its line: the drawer's own color.
                 assert_eq!(empty.stroke, own.stroke);
             }
-            // The archive stays gray, and so do Spam, Blocked and the Trash.
+            // The archive, Spam, Blocked and the Trash look like that, full or not; the line
+            // under the archive's name stays gray.
             for mailbox in [
                 Mailbox::Archive,
                 Mailbox::Junk,
                 Mailbox::Blocked,
                 Mailbox::Trash,
             ] {
-                assert_eq!(theme.drawer_holding(mailbox, 0), theme.archive);
+                for count in [0, 5] {
+                    let colors = theme.drawer_holding(mailbox, count);
+                    assert_eq!(colors.front, theme.background);
+                    assert_eq!(colors.text, theme.heading);
+                    assert_eq!(colors.edge, Some(theme.border));
+                }
             }
+            assert_eq!(theme.section(Mailbox::Archive), theme.gray.stroke);
         }
     }
 }

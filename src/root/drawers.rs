@@ -1,7 +1,7 @@
 //! The inbox's drawers, along the bottom of the page over the mail (`references/inbox-mist.html`,
-//! "Mist"): the archive (gray), Sort through (the inbox, yellow) and Get back to (red), each with
+//! "Mist"): the archive (white), Sort through (the inbox, yellow) and Get back to (red), each with
 //! its name, as their keys are along the keyboard (`a`, `s`, `d`); then Spam, Blocked and the
-//! Trash, as gray as the archive, each with only an icon (a shield, a ban, a bin) and its key. All
+//! Trash, as white as the archive, each with only an icon (a shield, a ban, a bin) and its key. All
 //! of them are as far apart, the archive as wide as those three together (balancing them at the
 //! other end of the row), Sort through and Get back to sharing the rest. They're over every page
 //! with mail, so a message goes into one from anywhere (`references/drawers-empty.html`): the
@@ -16,8 +16,8 @@
 //! `Mailbox::counted`), and on its right the key that moves the selected message into it, with an
 //! arrow pointing down into it in its keycap, as wide on every one. A click opens it (Tab and ⇧Tab
 //! go from one to the next too). Empty, Sort through and Get back to are in the page's own color,
-//! a hairline round them, and only their check is green (`references/drawers-empty.html`, Empty):
-//! the archive stays gray.
+//! a hairline round them, and only their check is green (`references/drawers-empty.html`, Empty);
+//! the archive, Spam, Blocked and the Trash look like that always, white (dark in the dark).
 //!
 //! They stand in a mist, the page's own color thickening from nothing at its top: the list fades
 //! into it as it scrolls under them, and stops there for the mouse but for scrolling.

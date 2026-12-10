@@ -1217,12 +1217,12 @@ impl Root {
         let on_pill = |off: gpui::Hsla, on: gpui::Hsla| off.blend(on.opacity(cover));
         let text = on_pill(theme.toolbar_text, theme.tab_pill_text);
         // The Inbox's count is what's to sort through, in its drawer's yellow; Drafts' in a
-        // neutral gray, the archive drawer's; on the pill or off it.
-        let drawer = theme.drawer(if mailbox == Mailbox::Inbox {
-            Mailbox::Inbox
+        // neutral gray; on the pill or off it.
+        let drawer = if mailbox == Mailbox::Inbox {
+            theme.drawer(Mailbox::Inbox)
         } else {
-            Mailbox::Archive
-        });
+            theme.gray
+        };
         let (count_fill, count_text) = (drawer.front, drawer.text);
         let s = scale.map_or(1., |(scale, _)| scale);
         let pill = ui::nav_button(format!("tab-{}", mailbox.code()))

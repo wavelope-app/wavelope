@@ -63,7 +63,7 @@ impl Ink {
 /// which wouldn't show on the paper, is the archive's gray.
 fn accent(mailbox: Mailbox, theme: &Theme) -> Hsla {
     match mailbox {
-        Mailbox::Trash => theme.archive.stroke,
+        Mailbox::Trash => theme.gray.stroke,
         mailbox => theme.section(mailbox),
     }
 }
