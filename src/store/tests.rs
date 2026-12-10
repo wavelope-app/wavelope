@@ -420,6 +420,82 @@ fn search_has_a_row_for_each_thread_by_its_best_match() {
 }
 
 #[test]
+fn new_mail_takes_its_thread_where_it_goes_but_from_get_back_to_and_spam() {
+    use Mailbox::*;
+    // Where the message goes on its own: the thread goes there.
+    for thread in [
+        None,
+        Some(Archive),
+        Some(Trash),
+        Some(Inbox),
+        Some(News),
+        Some(Blocked),
+    ] {
+        for approved in [false, true] {
+            let to = if thread == Some(Inbox) {
+                None
+            } else {
+                Some(Inbox)
+            };
+            assert_eq!(file_new_mail(thread, Inbox, approved), to, "{thread:?}");
+        }
+    }
+    assert_eq!(file_new_mail(Some(Inbox), News, true), Some(News));
+    assert_eq!(file_new_mail(Some(Archive), Blocked, false), Some(Blocked));
+    // Get back to keeps it, waiting there.
+    for to in [Inbox, News, Blocked, Junk] {
+        assert_eq!(file_new_mail(Some(Later), to, true), None, "{to:?}");
+    }
+    // Spam keeps it, but for an approved sender's.
+    assert_eq!(file_new_mail(Some(Junk), Inbox, false), None);
+    assert_eq!(file_new_mail(Some(Junk), Inbox, true), Some(Inbox));
+    assert_eq!(file_new_mail(Some(Junk), Junk, true), None);
+
+    let store = Store::open_in_memory().unwrap();
+    let first = store
+        .insert_incoming(&incoming("a@x.com", "Plans", "", 0))
+        .unwrap();
+    let thread = thread_of(&store, first);
+    let answer = |minutes| {
+        store
+            .insert_incoming(&Incoming {
+                thread: Some(thread),
+                ..incoming("a@x.com", "Re: Plans", "", minutes)
+            })
+            .unwrap()
+    };
+    // Archived, an answer takes it to Sort through, the server told of the rest moving.
+    move_thread(&store, first, Archive);
+    answer(1);
+    assert_eq!(place(&store, first), Inbox);
+    assert_eq!(
+        store.pending_changes(first).unwrap(),
+        ["mailbox=archive", "mailbox=inbox"]
+    );
+    // In Get back to with News too, it stays as it is, the answer unread there.
+    let kept = ThreadState {
+        mailbox: Some(Later),
+        also_in: Some(News),
+    };
+    store.set_thread_state(thread, kept).unwrap();
+    let waiting = answer(2);
+    assert_eq!(store.thread_state(thread).unwrap(), Some(kept));
+    assert!(!store.email(waiting).unwrap().unwrap().seen);
+    // In Spam, a new sender's answer leaves it there; once they're approved, it comes out.
+    move_thread(&store, first, Junk);
+    answer(3);
+    assert_eq!(place(&store, first), Junk);
+    store.set_sender_approved("a@x.com", true).unwrap();
+    answer(4);
+    assert_eq!(place(&store, first), Inbox);
+    // In the Trash, it's back.
+    move_thread(&store, first, Trash);
+    answer(5);
+    assert_eq!(place(&store, first), Inbox);
+    assert_eq!(store.email(first).unwrap().unwrap().trashed_from, None);
+}
+
+#[test]
 fn search_ranks_subject_matches_first_and_ignores_diacritics() {
     let store = Store::open_in_memory().unwrap();
     store

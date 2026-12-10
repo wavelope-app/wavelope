@@ -84,7 +84,10 @@ What it's for:
   of it with it: never archived and in Sort through at once. What the keys do, they do to the whole
   thread, from any of its messages, mine too; mine stays in Sent (or Drafts) wherever its thread
   is, but for the Trash, where all of it goes. A thread of only mine is in no drawer until it's put
-  in one (`d`: waiting on an answer). A message in a thread shows
+  in one (`d`: waiting on an answer). New mail takes its thread along: an answer to a thread
+  archived, deleted or of only mine brings all of it to Sort through (or News, or Blocked, as its
+  sender's mail goes); one waiting in Get back to stays there, the answer unread in it, and one in
+  Spam stays, unless the sender's approved. A message in a thread shows
   with the others, oldest first, every one in full on a sheet of its own, one under the other, close
   together. The thread's subject (its first message's) is a heading in the middle of the page above
   them all (a long one on more lines, no wider than a sheet), and the sheets don't repeat it. A

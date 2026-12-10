@@ -168,7 +168,8 @@ phases.
   no list drops; anywhere else, `set_thread_state` refuses it). A message's place is its thread's:
   mail that came in is where its thread is, mine (`emails.role`: sent, a draft) in Sent or Drafts,
   or in the Trash with it (`Role::mailbox_in`; `rows::MAILBOX_OF` in SQL). Every action that moves
-  mail moves a whole thread, from any of its messages.
+  mail moves a whole thread, from any of its messages; new mail takes its thread where it goes
+  (`store::file_new_mail`: not out of Get back to, nor out of Spam but for an approved sender's).
 - Every change goes through `Store::set_thread_state`, `set_seen` or `send_draft`, which also queue
   each message's in `pending_changes` (a `store::Change`, which reads back from its code:
   `FromStr`) for the sync, in the same transaction: a message's `mailbox=` where its mailbox

@@ -176,9 +176,9 @@ impl Store {
 
     /// Stores a message that came in, and its sender if they're new. Mail from a sender in the
     /// news goes to News instead of the inbox; a blocked sender's, to Blocked. In a thread
-    /// (`Incoming::thread`), mail that came in takes the thread where it goes; mine (sent) leaves
-    /// it where it is. A draft, and a message in the Trash already (deleted alone), are threads of
-    /// their own.
+    /// (`Incoming::thread`), mail that came in takes the thread where it goes (`file_new_mail`);
+    /// mine (sent) leaves it where it is. A draft, and a message in the Trash already (deleted
+    /// alone), are threads of their own. Moving the thread isn't an action to undo.
     pub fn insert_incoming(&self, email: &Incoming) -> Result<EmailId> {
         self.in_transaction(|store| store.insert_incoming_now(email))
     }
@@ -195,7 +195,9 @@ impl Store {
         } else {
             Some(self.upsert_sender(&email.from, email.received_at)?)
         };
-        let (blocked, news) = sender.map_or((false, false), |sender| (sender.blocked, sender.news));
+        let (blocked, news, approved) = sender.as_ref().map_or((false, false, false), |sender| {
+            (sender.blocked, sender.news, sender.approved)
+        });
         let mailbox = match email.mailbox {
             Mailbox::Inbox | Mailbox::News if blocked => Mailbox::Blocked,
             Mailbox::Inbox if news => Mailbox::News,
@@ -207,7 +209,7 @@ impl Store {
         let thread = match joins {
             Some(thread) => {
                 if role == Role::Received {
-                    self.set_thread_state(thread, ThreadState::at(mailbox))?;
+                    self.file_into(thread, mailbox, approved)?;
                 }
                 thread
             }
@@ -246,6 +248,15 @@ impl Store {
             ],
         )?;
         Ok(EmailId(self.connection.last_insert_rowid()))
+    }
+
+    /// Takes `thread` where mail coming in to it goes (`file_new_mail`), if it goes anywhere.
+    fn file_into(&self, thread: ThreadId, to: Mailbox, approved: bool) -> Result<()> {
+        let before = self.thread_state(thread)?.context("the thread is gone")?;
+        if let Some(to) = file_new_mail(before.mailbox, to, approved) {
+            self.set_thread_state(thread, ThreadState::at(to))?;
+        }
+        Ok(())
     }
 
     /// A new thread, in `mailbox` (`None`: in no drawer), with no messages yet: the first one
@@ -911,8 +922,8 @@ impl Store {
     }
 
     /// Puts the message with `id` in `thread`, as the sample finds its threads once its mail is
-    /// in: mail that came in takes the thread where its own was (as new mail does); mine leaves it
-    /// where it is.
+    /// in: mail that came in takes the thread where its own was, as new mail does
+    /// (`file_new_mail`); mine leaves it where it is.
     pub fn join_thread(&self, id: EmailId, thread: ThreadId) -> Result<()> {
         self.in_transaction(|store| {
             let email = store.email(id)?.context("the message is gone")?;
@@ -920,7 +931,10 @@ impl Store {
                 return Ok(());
             }
             if email.role == Role::Received {
-                store.set_thread_state(thread, email.thread_state())?;
+                let approved = store
+                    .sender(&email.from.email)?
+                    .is_some_and(|sender| sender.approved);
+                store.file_into(thread, email.mailbox, approved)?;
             }
             store.move_to_thread(id, thread)
         })
@@ -968,6 +982,20 @@ fn new_message_id(from: &str, id: EmailId, at: DateTime<Utc>) -> String {
 
 /// Turns what the user typed into an FTS5 query: every word must match the start of a word
 /// in the message. Returns `None` when there's nothing searchable (empty or only punctuation).
+/// Where a thread goes as a message comes in to it that goes to `to` on its own (Sort through,
+/// News or Blocked, by its sender; the archive or Spam, as it came): there, wherever the thread
+/// was (the archive, the Trash, Sort through, News, Blocked, or in no drawer, only mine), but
+/// from Get back to, where the thread is waiting (the message unread in it), and from Spam, unless
+/// the sender's approved. `None`: it stays where it is.
+pub fn file_new_mail(thread: Option<Mailbox>, to: Mailbox, approved: bool) -> Option<Mailbox> {
+    match thread {
+        Some(Mailbox::Later) => None,
+        Some(Mailbox::Junk) if !approved => None,
+        Some(thread) if thread == to => None,
+        _ => Some(to),
+    }
+}
+
 fn search_expression(query: &str) -> Option<String> {
     let terms: Vec<String> = query
         .split(|c: char| !c.is_alphanumeric())
