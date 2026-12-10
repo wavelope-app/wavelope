@@ -27,6 +27,9 @@
   Lucide's alarm-clock (Get back to) and archive (Archived); the others are in assets/icons.
   "All labels" shows every label in every style, light and dark. What's picked is kept in
   localStorage.
+
+  Picked (the page opens on it): Stamps, by the sheet, the whole thread's, the band as now. In the
+  app: labels.rs and labels/stamp.rs.
 -->
 <style>
   @font-face { font-family: 'Waterway Sans'; src: url('../assets/fonts/AtkinsonHyperlegibleNext-Regular.ttf'); font-weight: 400; }
@@ -570,8 +573,9 @@ function shown(c) {
 
 const SAVED = 'waterway-labels';
 const state = Object.assign({
-  view: 'window', theme: 'light', size: 'main', place: 'corner', rule: 'current', band: 'keep',
-  style: 'tinted', case: 'spam', current: {},
+  // What was picked for the app.
+  view: 'window', theme: 'light', size: 'main', place: 'sheet', rule: 'thread', band: 'keep',
+  style: 'stamps', case: 'spam', current: {},
 }, JSON.parse(localStorage.getItem(SAVED) || '{}'),
   // #style=fronts&case=thread&…: a link to a state.
   Object.fromEntries(new URLSearchParams(location.hash.slice(1))));
@@ -697,7 +701,7 @@ function boardHtml() {
 }
 
 function navHtml() {
-  return `<p class="intro">Phase 4.8: <b>a message's labels in the top right</b>, level with the subject, staying there as the page scrolls; none under the name any more. The drawer the message is in is pulled out meanwhile. Five styles:</p>` +
+  return `<p class="intro">Phase 4.8: <b>a message's labels in the top right</b>, level with the subject, staying there as the page scrolls; none under the name any more. The drawer the message is in is pulled out meanwhile. Five styles (picked: <b>Stamps</b>, by the sheet, the whole thread's, the band as now):</p>` +
     STYLES.map((s, i) => `<button class="item${s.id === state.style ? ' on' : ''}" data-style="${s.id}">
       <div class="top"><span class="num">${i + 1}</span><span class="name">${s.name}</span></div><p>${s.tagline}</p></button>`).join('');
 }
