@@ -24,8 +24,9 @@ What it's for:
   along the left of the keyboard as the drawers are along the page, and with `⇧` each opens its
   drawer (`⇧A`, `⇧S`, `⇧D`, `⇧X`, `⇧E`, `⇧⌫`). They're wherever there's mail, so a message goes into
   one from anywhere: the drawers' lists, Sent, News, search results and a message's page (not the
-  Drafts, nor while a reply's being written). On a drawer's list, the open one is pulled out, in its
-  full color, the others pushed in; anywhere else, they're level. On Sort through and Get back to,
+  Drafts, nor while a reply's being written). They're level, each in its full color, a little
+  shadow under it; on a drawer's list, that one is pulled out, taller, and nothing else changes
+  (the others aren't darkened). On Sort through and Get back to,
   how many messages each holds (not on the others: the archive only fills up); on each, the key that
   moves one into it, an arrow pointing into it in its keycap. Empty, Sort through and Get back to
   lose their color: in the page's own, a hairline round them, only their check is green. A click
@@ -317,7 +318,7 @@ and `q` have none (`⌘E` is monospaced while writing, `⌘Q` quits), nor has `w
 | `mail.rs` | what the shortcuts do to mail (`apply`, in one transaction), and undoing it (`revert`); the events every window listens to |
 | `root.rs` | the main window: toolbar, tabs, list or message, search |
 | `root/more_menu.rs` | the ⋮ menu and its keys |
-| `root/drawers.rs` | the inbox's drawers along the bottom of every page with mail, in a mist: Sort through, Get back to, the archive; pulled out, pushed in or level; their counts and keys |
+| `root/drawers.rs` | the inbox's drawers along the bottom of every page with mail, in a mist: Sort through, Get back to, the archive; pulled out or level; their counts and keys |
 | `tab_pill.rs` | the open tab's pill sliding over to the next one |
 | `mail_list.rs` | the list of messages: its name over it (the Trash's with how long it keeps mail, and Empty), and the dates over a mailbox's, paged |
 | `underline.rs` | the line under the open drawer's name, thinning out to a point on the left and a soft tip on the right, drawn in as it opens (its outline unit tested) |

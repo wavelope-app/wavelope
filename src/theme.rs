@@ -162,12 +162,11 @@ pub struct Theme {
 impl Global for Theme {}
 
 /// One of the inbox's drawers, in its color (yellow, red, gray): its front, pulled out (the open
-/// one) or level, and pushed in, a shade darker; what's written on it, and the check on it when
-/// it's empty; a hairline round it, if it has one; and the line under its name over its list.
+/// one) or level; what's written on it, and the check on it when it's empty; a hairline round
+/// it, if it has one; and the line under its name over its list.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct DrawerColors {
-    pub open: Hsla,
-    pub closed: Hsla,
+    pub front: Hsla,
     pub text: Hsla,
     pub check: Hsla,
     pub edge: Option<Hsla>,
@@ -188,14 +187,12 @@ pub struct Sections {
     pub trash_shadow: Option<Hsla>,
 }
 
-/// A drawer's colors from its front's: pushed in, it's as the mockup's `brightness(0.86)` makes
-/// it, which takes about a tenth off the lightness and the chroma.
+/// A drawer's colors: its front's, what's written on it, and the line under its name.
 fn drawer(front: (f32, f32, f32), text: (f32, f32, f32), stroke: (f32, f32, f32)) -> DrawerColors {
     let (l, c, h) = front;
     let text: Hsla = oklch(text.0, text.1, text.2).into();
     DrawerColors {
-        open: oklch(l, c, h).into(),
-        closed: oklch(l * 0.895, c * 0.895, h).into(),
+        front: oklch(l, c, h).into(),
         text,
         check: text.opacity(0.9),
         edge: None,
@@ -204,7 +201,7 @@ fn drawer(front: (f32, f32, f32), text: (f32, f32, f32), stroke: (f32, f32, f32)
 }
 
 /// An empty drawer (`references/drawers-empty.html`, Empty): in the page's own color (`page`), a
-/// shade darker pushed in as the others are, a hairline round it (`edge`), its name and key in
+/// hairline round it (`edge`), its name and key in
 /// the headings' color (`text`), and only its check green. The line under its name isn't its: a
 /// drawer's own stays (`Theme::drawer_holding`).
 fn empty_drawer(
@@ -667,7 +664,7 @@ mod tests {
                 let own = theme.drawer(mailbox);
                 assert_eq!(theme.drawer_holding(mailbox, 3), own);
                 let empty = theme.drawer_holding(mailbox, 0);
-                assert_eq!(empty.open, theme.background);
+                assert_eq!(empty.front, theme.background);
                 assert_eq!(empty.text, theme.heading);
                 assert_eq!(empty.edge, Some(theme.border));
                 // Green: about a third of the way round (OKLCH's 142° is HSL's 106°).

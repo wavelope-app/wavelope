@@ -1226,7 +1226,7 @@ impl Root {
         } else {
             Mailbox::Archive
         });
-        let (count_fill, count_text) = (drawer.open, drawer.text);
+        let (count_fill, count_text) = (drawer.front, drawer.text);
         let s = scale.map_or(1., |(scale, _)| scale);
         let pill = ui::nav_button(format!("tab-{}", mailbox.code()))
             .flex_none()

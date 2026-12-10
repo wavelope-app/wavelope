@@ -811,7 +811,7 @@ impl MailList {
             })
             .when(kept, |this| {
                 let colors = theme.drawer(email.mailbox);
-                this.child(ui::badge(email.mailbox.name(), colors.text, colors.open))
+                this.child(ui::badge(email.mailbox.name(), colors.text, colors.front))
             });
         // Who it's from (a new sender's name purple, with a question mark before it), a faint
         // chevron and the start of its text. Every sheet has room for the line, so they're all
