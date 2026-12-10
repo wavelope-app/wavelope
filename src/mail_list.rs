@@ -42,6 +42,7 @@ use crate::format;
 use crate::glide::{Glide, StillMouse};
 use crate::keys::{HalfPageDown, HalfPageUp};
 use crate::layout::{self, Layout};
+use crate::shake;
 use crate::store::{EmailId, EmailSummary, Mailbox, Store, TRASH_DAYS};
 use crate::theme::{self, Theme, UI_SCALE, theme, ui_px};
 use crate::ui::{self, icon};
@@ -735,6 +736,8 @@ impl MailList {
         // What you sent or are writing has nothing to read.
         let unread = !email.seen && !email.is_outgoing();
         let folding = fold::folding(id, unread, window, cx);
+        // A move it refuses shakes it.
+        let shake = shake::offset(id, window, cx);
         let theme = theme(cx);
         let dotted = self.dotted(window) == Some(id);
         let outgoing = email.is_outgoing();
@@ -864,6 +867,7 @@ impl MailList {
             .flex_col()
             .gap(px(LINE_GAP))
             .map(|this| fold::sheet(this, Some(folding), FOLD, theme::card_shadow(theme), theme))
+            .left(shake)
             .when(landing, |this| this.opacity(0.))
             .cursor_pointer()
             .on_mouse_move(cx.listener(move |this, event: &MouseMoveEvent, _, cx| {

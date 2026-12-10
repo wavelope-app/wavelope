@@ -48,7 +48,12 @@ What it's for:
   the page goes on to the message under it in the list it was opened from (with none under it, to
   the list's first), as its envelope flies off; with nothing left there, back to the list, which
   says it's empty. `⌘Z` puts it back, and the page goes back to it, the envelope flying back to its
-  sheet. (In a message's own window, sorting it closes the window.)
+  sheet. (In a message's own window, sorting it closes the window.) A move goes one way: its key
+  where the message is already (`a` in the archive, `⌫` in the Trash, `x` in Spam, `e` on a
+  blocked sender's, `⇧N` in News), or where it can't go (a draft to the archive), does nothing,
+  and the message shakes its head, its sheet or row going from side to side (`shake.rs`; not with
+  Reduce Motion). Out of a place is into another: `s` takes mail out of the archive, Spam,
+  Blocked or the Trash, to Sort through.
 - **Empty, and glad of it.** An empty drawer's or mailbox's list has a little drawing of what it's
   for with nothing in it, in its color, over a friendly line and what puts mail there: an in-tray
   swept clean for Sort through ("All sorted", with a green check), an alarm clock asleep for Get
@@ -117,23 +122,23 @@ What it's for:
 - **Search** ranks with SQLite FTS5's BM25 (subject weighing most), ignoring diacritics. The ×
   in the field's corner empties it.
 - **News.** Newsletters go to their own tab: `⇧N` moves a sender's mail there, from now on, once
-  you've said yes to a question over the page (Return; Escape doesn't). `⇧N` on mail in News
-  puts the sender back in the inbox, without asking. A newsletter put in Get back to (`d`) stays
-  in News too, a little red Get back to badge on its row there, until it goes anywhere else
-  (archived, say): then it leaves both. At inbox zero, Sort through says so and
-  shows nothing else (not the news).
-- **Trash.** `⌫` moves a message to the Trash; there, `⌫` puts it back where it was.
-  A discarded draft goes there too. The Trash is a drawer; Drafts is the last tab. It keeps a
-  message 30 days, as it says under its name, then deletes it for good (as the app starts, and
-  every hour while it runs); Empty, red, on the right of its name, deletes all of it for good,
-  after asking (Return, Escape). Gone for good, the server's told to destroy it too, and ⌘Z has
-  nothing of it to put back. What's waiting to be sent stays until it's gone (the server needs
-  it to send it).
+  you've said yes to a question over the page (Return; Escape doesn't). `s` on mail in News takes
+  the sender out, their mail there back in the inbox, from now on too, without asking. A newsletter
+  put in Get back to (`d`) stays in News too, a little red Get back to badge on its row there, until
+  it goes anywhere else (archived, say): then it leaves both. At inbox zero, Sort through says so
+  and shows nothing else (not the news).
+- **Trash.** `⌫` moves a message to the Trash; there, `s` takes it to Sort through (`a` and `d` to
+  the archive and Get back to: it alone, not its thread), and what's mine back where it was (Sent,
+  Drafts). A discarded draft goes there too. The Trash is a drawer; Drafts is the last tab. It keeps
+  a message 30 days, as it says under its name, then deletes it for good (as the app starts, and
+  every hour while it runs); Empty, red, on the right of its name, deletes all of it for good, after
+  asking (Return, Escape). Gone for good, the server's told to destroy it too, and ⌘Z has nothing of
+  it to put back. What's waiting to be sent stays until it's gone (the server needs it to send it).
 - **Blocking.** `e` (beside `q` on a new sender's message) blocks the sender for good: their
   mail in the inbox and News, and whatever they send later, goes to Blocked, a drawer (`⇧E`),
   where none of it loads remote content. A blocked sender isn't approved or in the news
-  any more. In Blocked, `e` unblocks them (their mail back in the inbox, a new sender's again),
-  and `q` lets them in, approved: the band over their message says Blocked, with those two.
+  any more. `q` lets them in, approved, their mail back in the inbox: the band over their message
+  says Blocked, with Approve. (`s` moves one of their messages to Sort through, still blocked.)
   `⌘Z` undoes it.
 - **Mail that goes somewhere shows it.** Archiving (or spam, trash, news) folds the message
   into an envelope that flies into its drawer or tab, which gulps it down. Spam turns it red on
@@ -278,16 +283,16 @@ outside the repo, each message in the mailbox the file gives it.
 
 | Key | |
 |---|---|
-| `a` / `⌘A` | Archive the whole thread (and mark read); in Archive, back to the inbox |
-| `s` / `⌘S` | Sort through: the whole thread back in the inbox, from Get back to or the archive |
+| `a` / `⌘A` | Archive the whole thread (and mark read) |
+| `s` / `⌘S` | Sort through: the whole thread in the inbox, from Get back to, the archive, Spam, Blocked or the Trash (from the Trash, the message alone; mine back to Sent or Drafts); from News, the sender's mail too, from now on |
 | `d` / `⌘D` | Get back to: the whole thread there, out of the inbox (read or not, as it was); news stays in News too |
-| `x` / `⌘X` | Spam (an approved sender's asks first: Return, Escape); in Spam, not spam |
-| `e` | Block the sender (their mail to Blocked, from now on; an approved one asks first); blocked, unblock them |
-| `⌫` / `⌘⌫` | Delete (to the Trash); in Trash, put back where it was |
+| `x` / `⌘X` | Spam (an approved sender's asks first: Return, Escape) |
+| `e` | Block the sender (their mail to Blocked, from now on; an approved one asks first) |
+| `⌫` / `⌘⌫` | Delete (to the Trash) |
 | `⇧A`, `⇧S`, `⇧D`, `⇧X`, `⇧E`, `⇧⌫` | Open that drawer: the archive, Sort through, Get back to, Spam, Blocked, the Trash |
 | `q` | Approve the sender (their remote content loads from then on) |
 | `m` | Mark read or unread |
-| `⇧N` | The sender's mail to News (it asks first: Return, Escape), or back to the inbox |
+| `⇧N` | The sender's mail to News (it asks first: Return, Escape) |
 | `c` / `⌘C` | Copy the sender's address (`⌘C` copies selected text instead, when there is some) |
 | `o` / `⌘O` | Open in a new window (also ⌘-click) |
 | `r` / `⌘R`, `⇧R` / `⇧⌘R`, `f` | Reply, reply all, forward |
@@ -329,7 +334,7 @@ and `q` have none (`⌘E` is monospaced while writing, `⌘Q` quits), nor has `w
 | `navigation.rs` | where each mailbox is in the window: the tabs, the inbox's drawers, their digits |
 | `sample.rs` | sample mail for a new database (Phase 2) |
 | `mail_file.rs` | mail from a JSON file for a new database instead (`--mail`) |
-| `mail.rs` | what the shortcuts do to mail (`apply`, in one transaction), and undoing it (`revert`); the events every window listens to |
+| `mail.rs` | what the shortcuts do to mail (`apply`, in one transaction; a move to where it is already, nothing), and undoing it (`revert`); the events every window listens to |
 | `root.rs` | the main window: toolbar, tabs, list or message, search |
 | `root/more_menu.rs` | the ⋮ menu and its keys |
 | `root/drawers.rs` | the inbox's drawers along the bottom of every page with mail, in a mist: Sort through, Get back to, the archive; pulled out (its list, or a message in it) or level; their counts and keys |
@@ -344,6 +349,7 @@ and `q` have none (`⌘E` is monospaced while writing, `⌘Q` quits), nor has `w
 | `fold/paper.rs` | a sheet with its corner cut away: its outline seen from above, and its shadow following it, gpui's box shadow away from the corner and bands around it (no gpui: unit tested) |
 | `layout.rs` | the column lists and messages share, the margins beside it, and positions logged for the e2e test |
 | `flight.rs` | the envelope flying to a tab, and the tab gulping it (and backwards, for undo) |
+| `shake.rs` | a message shaking its head at a move it refuses (to where it is already): its sheet or row from side to side, wherever it's drawn (`Shakes`) |
 | `email_window.rs` | a message in a window of its own |
 | `compose.rs` | writing a message, on a page of its own or at the bottom of a thread: drafts, language (and the keyboard), signature, sending, its buttons along the bottom of its sheet |
 | `settings_page.rs` | identity, signatures, language rules |
@@ -418,14 +424,15 @@ undoes that, opens a news message in its own window, starts a reply there and
 closes it (no draft kept), and archives it, searches (`/`, diacritics, BM25 order, `⌘A` in the field
 selecting rather than archiving, the × emptying it; no drawer pulled out over the results, the
 one its thread is in over a message opened), deletes a message and puts it back from the
-Trash (a click on its drawer; opened there, it's stamped Deleted), moves a sender's mail to News
+Trash (a click on its drawer; opened there, it's stamped Deleted; `⌫` there shaking it, `s` taking
+it out), moves a sender's mail to News
 with ⇧N (Escape at the question first,
 then Return) and undoes it, asks before `x` moves an approved sender's message to Spam (Escape, then
 Return, then ⌘Z) and before `e` blocks them (Escape), opens each drawer with `⇧` and its key, jumps
 through the archive's dates, opens its thread of long messages and moves through it with k and j (a
 short one a little above the middle of the page, the long ones at its top; the long unread answer
 marked read only once G has gone to its end; ⌃U and ⌃D gliding half a page up and back down, its
-label, Archived, staying where it is; in the
+label, Archived, staying where it is; `a` there shaking it, archived already; in the
 archive's list, m folding its corner back down and up again), scrolls the archive until it loads the
 next page and goes to its very end with G, glides half a page down and back up its list with ⌃D and
 ⌃U (the selection staying, a nudge of the mouse too), moves through the ⋮ menu by keyboard, switches

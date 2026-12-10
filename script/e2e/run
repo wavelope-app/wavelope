@@ -1303,8 +1303,17 @@ key $KEY_ESCAPE
 check "Escape: the Trash's list again" wait_for 3 log_since "showed list"
 check "still as read as it was" equals "$(seen_of "$deleted")" "$seen"
 check "and the message still selected" equals "$(selected)" "$deleted"
+# In the Trash, ⌫ does nothing (it doesn't put it back): the row shakes. s takes it out.
+log_mark
 key $KEY_BACKSPACE
-check "⌫ in the Trash puts it back" wait_for 3 log_since "restored email $deleted to inbox"
+check "⌫ in the Trash does nothing" wait_for 3 log_since "refused delete of email $deleted"
+check "its row shakes" wait_for 3 log_since "shook email $deleted"
+check "still in the Trash" equals "$(mailbox_of "$deleted")" trash
+sleep 0.5
+log_mark
+key $KEY_S
+check "s takes it out of the Trash, to Sort through" \
+  wait_for 3 log_since "restored email $deleted to inbox"
 check "flying to Sort through's drawer" wait_for 3 log_since "flew email $deleted to inbox"
 check "it's in the inbox again" equals "$(mailbox_of "$deleted")" inbox
 
@@ -1412,6 +1421,15 @@ answer=$(sql "select id from emails where subject = 'Re: Roadmap for 2027' and m
 check "the newest in the archive is Sarah's answer, in its thread" \
   wait_for 3 log_since "showed thread of email $answer: 3 messages"
 check "stamped Archived" wait_for 3 log_since "labels of email $answer: Archived"
+# All of it archived: a does nothing (it doesn't go back to the inbox); the message shakes.
+log_mark
+key $KEY_A
+check "a on it, archived already, does nothing" \
+  wait_for 3 log_since "refused archive of email $answer"
+check "it shakes" wait_for 3 log_since "shook email $answer"
+check "still in the archive" equals "$(mailbox_of "$answer")" archive
+check "still on its page" bash -c "! (tail -n +$log_start '$log' | grep -q 'showed list')"
+sleep 0.5
 log_mark
 key $KEY_K
 check "k: the question before it" wait_for 3 log_since "showed email $question in its thread"

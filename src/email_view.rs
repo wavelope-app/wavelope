@@ -61,8 +61,8 @@ use crate::fold::{self, Folding};
 use crate::format;
 use crate::glide::{Glide, StillMouse};
 use crate::keys::{
-    ApproveSender, FirstEmail, HalfPageDown, HalfPageUp, LastEmail, NextEmail, OpenOriginal,
-    PreviousEmail, ScrollDown, ScrollUp, ToggleBlock, ToggleQuote,
+    ApproveSender, Block, FirstEmail, HalfPageDown, HalfPageUp, LastEmail, NextEmail, OpenOriginal,
+    PreviousEmail, ScrollDown, ScrollUp, ToggleQuote,
 };
 use crate::labels::{self, Label};
 use crate::layout::{Layout, log_position};
@@ -70,6 +70,7 @@ use crate::mail;
 use crate::margin::{self, Side, Who};
 use crate::original;
 use crate::rich::{self, Rich};
+use crate::shake;
 use crate::store::{Attachment, Email, EmailId, Mailbox, Sender, Store};
 use crate::text_field::{TextField, TextFieldEvent};
 use crate::theme::{self, Theme, UI_SCALE, theme, ui_px};
@@ -1106,8 +1107,8 @@ impl EmailView {
     /// Over a thread with a message from a sender who isn't approved (new, or blocked), under its
     /// subject: who it is, their whole address (the first thing to check on spam: C, or ⌘C with
     /// nothing selected, copies it), what of theirs doesn't load, a Reply-To that isn't them, and
-    /// Approve and Block (or Unblock). A button acts on their message (it becomes the current
-    /// one).
+    /// Approve and Block (blocked, Approve alone). A button acts on their message (it becomes the
+    /// current one).
     fn render_band(&self, theme: &Theme, cx: &mut Context<Self>) -> Option<AnyElement> {
         let index = self.messages.iter().position(|message| {
             !message.email.is_outgoing()
@@ -1242,23 +1243,10 @@ impl EmailView {
                             ButtonKind::Plain,
                             Box::new(ApproveSender),
                         ))
-                        .child(if blocked {
-                            button(
-                                "block",
-                                "Unblock",
-                                "E",
-                                ButtonKind::Plain,
-                                Box::new(ToggleBlock),
-                            )
-                        } else {
-                            button(
-                                "block",
-                                "Block",
-                                "E",
-                                ButtonKind::Danger,
-                                Box::new(ToggleBlock),
-                            )
-                        }),
+                        // Blocked, Approve lets them in: there's no unblocking (e does nothing).
+                        .children((!blocked).then(|| {
+                            button("block", "Block", "E", ButtonKind::Danger, Box::new(Block))
+                        })),
                 )
                 // Where it is, for the e2e test.
                 .child(
@@ -1366,6 +1354,7 @@ impl EmailView {
             dot,
             watch,
             folding,
+            shake,
             ..
         } = sheet;
         let message = &self.messages[index];
@@ -1411,6 +1400,7 @@ impl EmailView {
             .pt(px(SHEET_PADDING_TOP))
             .pb(px(SHEET_PADDING))
             .map(|this| fold::sheet(this, folding, FOLD, theme::sheet_shadow(theme), theme))
+            .left(shake)
             .when(in_thread, |this| {
                 this.on_mouse_move(cx.listener(move |this, event: &MouseMoveEvent, _, cx| {
                     this.hover(index, event.position, cx)
@@ -1828,13 +1818,16 @@ impl Render for EmailView {
         // Whether the bottom of a message's sheet is on the page counts once the column is where
         // it'll stay: not laid out hidden, nor on its way to another message.
         let watch = self.settling == 0 && self.glide.is_none();
-        // Unread, a message's corner is folded down; read, it unfolds. (Sent, it has none.)
-        let foldings: Vec<Option<Folding>> = self
+        // Unread, a message's corner is folded down; read, it unfolds. (Sent, it has none.) A move
+        // it refuses shakes it.
+        let foldings: Vec<(Option<Folding>, Pixels)> = self
             .messages
             .iter()
             .map(|message| {
                 let email = &message.email;
-                (!email.is_outgoing()).then(|| fold::folding(email.id, !email.seen, window, cx))
+                let folding = (!email.is_outgoing())
+                    .then(|| fold::folding(email.id, !email.seen, window, cx));
+                (folding, shake::offset(email.id, window, cx))
             })
             .collect();
         // In a thread, the current message has the dot, while a reply's written too: it stays the
@@ -1843,12 +1836,13 @@ impl Render for EmailView {
         let messages: Vec<AnyElement> = foldings
             .into_iter()
             .enumerate()
-            .map(|(index, folding)| {
+            .map(|(index, (folding, shake))| {
                 let style = SheetStyle {
                     dot: in_thread && index == self.current,
                     layout,
                     watch,
                     folding,
+                    shake,
                 };
                 self.render_message(index, style, &theme, cx)
             })
@@ -1918,6 +1912,8 @@ struct SheetStyle {
     layout: Layout,
     watch: bool,
     folding: Option<Folding>,
+    /// How far to the side a move it refused shakes it now (`shake.rs`).
+    shake: Pixels,
 }
 
 /// How much of the room a message leaves on the page goes above it: a little less than half, so

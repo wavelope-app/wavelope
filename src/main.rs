@@ -31,6 +31,7 @@ mod rich;
 mod root;
 mod sample;
 mod settings_page;
+mod shake;
 mod spelling;
 mod spelling_walk;
 mod store;

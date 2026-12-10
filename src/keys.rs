@@ -45,10 +45,10 @@ actions!(
         GetBackTo,
         SortThrough,
         ToggleRead,
-        ToggleSpam,
+        Spam,
         ApproveSender,
-        ToggleNews,
-        ToggleBlock,
+        News,
+        Block,
         Delete,
         CopySenderAddress,
         OpenInNewWindow,
@@ -101,7 +101,7 @@ actions!(
 );
 
 /// The keys that do something to a message (`Archive`, `GetBackTo`, `SortThrough`, `ToggleRead`,
-/// `ToggleSpam`, `ApproveSender`, `ToggleNews`, `ToggleBlock`, `Delete`), each calling `act` with
+/// `Spam`, `ApproveSender`, `News`, `Block`, `Delete`), each calling `act` with
 /// its `MailAction`. The main window and a message's own window both take them.
 pub fn on_mail_actions<E: InteractiveElement, T: 'static>(
     element: E,
@@ -120,10 +120,10 @@ pub fn on_mail_actions<E: InteractiveElement, T: 'static>(
         .on_action(on::<GetBackTo, T>(cx, act, MailAction::GetBackTo))
         .on_action(on::<SortThrough, T>(cx, act, MailAction::SortThrough))
         .on_action(on::<ToggleRead, T>(cx, act, MailAction::ToggleRead))
-        .on_action(on::<ToggleSpam, T>(cx, act, MailAction::ToggleSpam))
+        .on_action(on::<Spam, T>(cx, act, MailAction::Spam))
         .on_action(on::<ApproveSender, T>(cx, act, MailAction::ApproveSender))
-        .on_action(on::<ToggleNews, T>(cx, act, MailAction::ToggleNews))
-        .on_action(on::<ToggleBlock, T>(cx, act, MailAction::ToggleBlock))
+        .on_action(on::<News, T>(cx, act, MailAction::News))
+        .on_action(on::<Block, T>(cx, act, MailAction::Block))
         .on_action(on::<Delete, T>(cx, act, MailAction::Delete))
 }
 
@@ -221,17 +221,17 @@ pub fn bind_keys(cx: &mut App) {
         KeyBinding::new("s", SortThrough, plain),
         KeyBinding::new("cmd-d", GetBackTo, any),
         KeyBinding::new("d", GetBackTo, plain),
-        KeyBinding::new("cmd-x", ToggleSpam, any),
-        KeyBinding::new("x", ToggleSpam, plain),
+        KeyBinding::new("cmd-x", Spam, any),
+        KeyBinding::new("x", Spam, plain),
         // No ⌘E: in a text field, that's monospaced.
-        KeyBinding::new("e", ToggleBlock, plain),
+        KeyBinding::new("e", Block, plain),
         KeyBinding::new("cmd-backspace", Delete, any),
         KeyBinding::new("backspace", Delete, plain),
         KeyBinding::new("delete", Delete, plain),
         KeyBinding::new("m", ToggleRead, plain),
         // No ⌘Q: that quits.
         KeyBinding::new("q", ApproveSender, plain),
-        KeyBinding::new("shift-n", ToggleNews, plain),
+        KeyBinding::new("shift-n", News, plain),
         KeyBinding::new("cmd-c", CopySenderAddress, any),
         KeyBinding::new("c", CopySenderAddress, plain),
         KeyBinding::new("cmd-o", OpenInNewWindow, any),

@@ -77,13 +77,14 @@ phases.
   compose`, `cleared the search`, `showed settings`, `flew email N to MAILBOX`, `flew email N back
   from MAILBOX`, `opened the more menu`, `closed the menu`, `appearance: MODE` (`root.rs`); `more
   menu: ROW` (`root/more_menu.rs`);
-  `archived email N`, `unarchived email N` (`D` in the archive), `moved email N to later` (`S`;
-  from News, `moved email N to later, still in news`),
-  `moved email N to inbox` (`A`), `marked email N read` (or `unread`), `moved email N to spam`,
-  `moved email N to trash`,
-  `restored email N to MAILBOX`, `approved sender A`, `moved sender A to news`, `blocked sender A`,
-  `unblocked sender A`, `undid LABEL of email N`, `copied sender address A` (`mail.rs`); `opened
-  link URL` (`email_view.rs`, a link clicked in a message); `folded the corner of email N`,
+  `archived email N`, `moved email N to later` (`d`; from News, `moved email N to later, still in
+  news`), `moved email N to inbox` (`s`), `marked email N read` (or `unread`), `moved email N to
+  spam`, `moved email N to trash`, `restored email N to MAILBOX` (out of the Trash), `approved
+  sender A`, `moved sender A to news`, `moved sender A to inbox` (`s` in News), `blocked sender A`,
+  `undid LABEL of email N`, `refused CODE of email N` (a move that does nothing:
+  `MailAction::code`), `copied sender address A` (`mail.rs`); `shook email N` (`shake.rs`, as a
+  view first draws it shaking); `opened link URL` (`email_view.rs`, a link clicked in a message);
+  `folded the corner of email N`,
   `unfolded the corner of email N` (`fold.rs`, as a view draws the change);
   `asked about moving sender A to news`, `cancelled moving sender A to news`, `asked about moving
   email N to spam`, `cancelled moving email N to spam`, `asked about blocking sender A`, `cancelled
@@ -173,10 +174,15 @@ phases.
   its Message-ID and a reply the References of what it answers (`Store::send_draft`). Undo
   (`mail::revert`) does the same, and `mail::apply` runs an action in one transaction: all of it or
   nothing. `Store::in_transaction` nests (savepoints inside); the outermost is `BEGIN IMMEDIATE`.
-  Moving to the Trash records `trashed_from`; Delete in the Trash puts the message back there.
+  Moving to the Trash records `trashed_from`: `s` puts mine (sent, a draft) back there.
   A message is in one mailbox, but in Get back to it can be in News too (`EmailState::also_in`,
   news put there: `Done::stayed`, which no list drops); anywhere else, `set_email_state` refuses
   it, so a move out of Get back to sets it to `None` (`mail::moved_to`).
+- A move goes one way (`mail::MailAction`): to where a message is already (or where it can't go),
+  `mail::apply` changes nothing and returns `None`, which `Mail::perform` logs (`refused CODE of
+  email N`) and shakes the message for (`shake::start`), in either window; never a toggle back out.
+  Out of a place is into another: `s` takes mail out of the archive, Spam, Blocked and the Trash
+  (from News, the sender's too), and `q` is the way out of being blocked.
 - Windows listen to `Mail`'s events: `MailEvent::Changed` reads lists, counts and threads
   again; `DraftChanged` (a draft saved as it's written, or emptied) only the drafts' list and
   the counts; `Sent` is a change too. Emit `Changed` for anything a list or a thread shows.
