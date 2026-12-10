@@ -13,18 +13,18 @@ Newest first within each section. See TASK.md for the brief.
 
 ### Phase 3 follow-ups
 
-- [ ] e2e, "Return opens it" (Jana's, after ⌘Z flies the invoice back to its row): failed in 2 of
-      3 runs on 2026-12-08, before the drawers too; once the Return came after the check's 3 s
-      (`opened email 3`, then the reply's `r`). If the VM is slow there (the flight back landing),
-      a wait for it to land before `g` would steady it.
-      Phase 4.5's runs lost another Return ("Return opens it", the contract, after the ⇧ step)
-      in both, and 4.8's second run (after G and k three times). Both of the review's runs lost
-      it too (4.6's got it through): the keystroke log shows it never got to the app, no `key enter` between the third `k` and `q`, the logs
-      before it the same line for line as the run that passed. Nothing in the app holds it back
-      (gpui logs every keystroke that reaches dispatch; `number_row` passes Return on; no
-      binding is two keys long): the key is lost before gpui. It cuts the 25 checks after it
-      (the contract's thread, its quote, ⌃Q, k/g/j there, the invoice): a wait before it, or
-      pressing it again once the 3 s are up, would keep them running.
+- [ ] e2e, "Return opens it" (Jana's, after ⌘Z flies the invoice back to its row): failed in 2 of 3
+      runs on 2026-12-08, before the drawers too; once the Return came after the check's 3 s
+      (`opened email 3`, then the reply's `r`). If the VM is slow there (the flight back landing), a
+      wait for it to land before `g` would steady it. Phase 4.5's runs lost another Return ("Return
+      opens it", the contract, after the ⇧ step) in both, and 4.8's second run (after G and k three
+      times). Both of the review's runs lost it too (4.6's got it through): the keystroke log shows
+      it never got to the app, no `key enter` between the third `k` and `q`, the logs before it the
+      same line for line as the run that passed. Nothing in the app holds it back (gpui logs every
+      keystroke that reaches dispatch; `number_row` passes Return on; no binding is two keys long):
+      the key is lost before gpui. It cuts the 25 checks after it (the contract's thread, its quote,
+      ⌃Q, k/g/j there, the invoice): a wait before it, or pressing it again once the 3 s are up,
+      would keep them running.
 - [ ] e2e, "Escape: back to the news" (after the search, "faktura" typed again): the Escape never
       got to the app in 4.7's 09:39 run and 4.8's first (it did in 4.8's second), so the next
       step's `1` went into the search field and its Delete checks failed after it. The same place
