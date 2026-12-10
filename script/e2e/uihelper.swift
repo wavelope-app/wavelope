@@ -24,6 +24,12 @@ func post(_ event: CGEvent?) { event?.post(tap: .cghidEventTap) }
 let keyHeld: useconds_t = 10_000
 let modifierLead: useconds_t = 20_000
 let betweenCharacters: useconds_t = 60_000
+// Events still on their way when the process exits can be lost: the end of what was typed went
+// missing in the VM ("mlie" for "mlieko", "peter@horvath.s"), the last 60 ms or so of it. So the
+// helper waits before it exits, after typing, and a little after a key (a key-up lost would leave
+// the key held).
+let settle: useconds_t = 250_000
+let keySettle: useconds_t = 50_000
 /// The process's ordinary windows on screen, front to back.
 func appWindows(_ pid: Int32) -> [CGRect] {
     let list = CGWindowListCopyWindowInfo([.optionOnScreenOnly], kCGNullWindowID) as? [[String: Any]] ?? []
@@ -79,6 +85,7 @@ case "type":
         }
         usleep(betweenCharacters)
     }
+    usleep(settle)
 case "key":
     // Like a keyboard: modifier keys go down, the key is pressed, modifiers come back up
     // (so no modifier stays latched for later events).
@@ -110,6 +117,7 @@ case "key":
         event?.flags = flags
         post(event)
     }
+    usleep(keySettle)
 case "keyboard":
     func property<T>(_ source: TISInputSource, _ key: CFString) -> T? {
         TISGetInputSourceProperty(source, key).map { Unmanaged<AnyObject>.fromOpaque($0).takeUnretainedValue() as! T }
