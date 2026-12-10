@@ -159,6 +159,44 @@ Newest first within each section. See TASK.md for the brief.
 
 ## Done
 
+### 2026-12-10: A move goes one way, and a refused one shakes the message (on `main`)
+
+Asked for after Phase 4.8 was merged: `a` on an archived message and ⌫ on one in the Trash did
+the opposite (back to the inbox, back where it was), as `x` in Spam, `e` on a blocked sender's and
+⇧N in News did. Now a move's key where the message is already, or where it can't go (a draft to
+the archive, approving someone approved), does nothing: `mail::apply` returns `None`, which
+`Mail::perform` logs (`refused CODE of email N`) and shakes the message for (`shake.rs`), in
+either window. The toggles' names went with them: `MailAction::Spam`, `News`, `Block`.
+
+- Out of a place is into another: `s` takes mail out of the archive, Spam, Blocked and the Trash
+  (`file_thread` moves the message itself from those). From the Trash it goes alone, not with its
+  thread (it was deleted alone; a discarded draft archived the thread it answered before that),
+  and mine goes back where it was (`trashed_from`: Sent, Drafts) with `s`, refused with `a`, `d`
+  and `x`. `x` moves a message from the Trash to Spam now (it did nothing there).
+- Picked by the operator: `s` on mail in News takes the sender out of the news too (their mail
+  there back in the inbox, from now on), as ⇧N did, without asking; ⇧N there does nothing (it
+  still moves a news sender's mail from the inbox to News, without asking). And the band over a
+  blocked sender's message has Approve alone: `q` lets them in; there's no unblocking any more
+  (`e` does nothing), and `s` moves one of their messages to Sort through, still blocked.
+- `e` and ⇧N refuse only with nothing of the sender's to move: blocked already, `e` still sends
+  what of theirs is in the inbox or News to Blocked.
+- The shake (`shake.rs`): 450 ms, 10 px to the right first, three times there and back, less far
+  each time (linearly: the last swing left under a pixel, settling), the sheet's or row's `left`
+  while it's relative. `Shakes`, a global, keeps when each started, so whichever view draws it
+  shakes it (`cx.refresh_windows()` starts it; each frame asks for the next); `shook email N` is
+  logged as it's first drawn shaking. With Reduce Motion, nothing moves (and nothing else shows
+  the refusal).
+- The e2e: ⌫ in the Trash refused, the row shaking, `s` taking it out (where ⌫ put it back);
+  `a` on the archived Roadmap thread refused, its sheet shaking, the page staying. In the first
+  run (11:33, 471 passed, 19 failed) the VM lost `q` (the approval came from the later click on
+  Approve), the click on the search's × (the next step's "faktura" went to the list: its `a`s
+  archived one result and shook the next, its row logged going 645, 649, 648, 644, 638 and back)
+  and the archive's `h`, which kept the Roadmap thread from opening. In the second (11:40, 431
+  passed, 58 failed) the Roadmap's checks passed, the sheet shaking; it lost the Return before
+  the contract's thread (as in the Phase 3 follow-up) and the click on the Trash's drawer (the
+  list stayed on the inbox, and ⌫ trashed what was selected there). Every new check passed in
+  one run or the other.
+
 ### 2026-12-10: Phase 4.8, a message's labels stamped in the top right; its drawer pulled out (branch `phase-4.8`)
 
 On the branch `phase-4.8`, from `main`. A mockup first, `references/labels.html`: five styles
