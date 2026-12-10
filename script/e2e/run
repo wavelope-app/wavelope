@@ -1330,6 +1330,10 @@ log_mark
 key $KEY_1
 check "1 shows the inbox" wait_for 3 log_since "showed tab inbox"
 sleep 0.3
+# Jana's thread is first, the newest since my reply: the build is under it.
+key $KEY_J
+sleep 0.3
+check "j: the build" equals "$(selected_subject)" "[waterway] Build failed on main"
 deleted=$(selected)
 key $KEY_BACKSPACE
 check "⌫ moves the message to the Trash" wait_for 3 log_since "moved email $deleted to trash"
@@ -1391,6 +1395,10 @@ log_mark
 key $KEY_1
 check "1 shows the inbox" wait_for 3 log_since "showed tab inbox"
 sleep 0.3
+key $KEY_J
+sleep 0.3
+check "j: the build, under Jana's thread" \
+  equals "$(selected_subject)" "[waterway] Build failed on main"
 forge=$(selected)
 forge_address=$(sql "select from_address from emails where id = $forge")
 key $KEY_N shift
@@ -1427,7 +1435,8 @@ check "and the message in the inbox again" equals "$(mailbox_of "$forge")" inbox
 step "x on an approved sender's message asks first, and so does e"
 log_mark
 key $KEY_G
-check "g: the newest, the sender's message" wait_for 3 selected_is "$forge"
+key $KEY_J
+check "g and j: the sender's message, under Jana's thread" wait_for 3 selected_is "$forge"
 key $KEY_X
 check "x asks first: the sender is approved" \
   wait_for 3 log_since "asked about moving email $forge to spam"
@@ -1450,7 +1459,8 @@ check "in the inbox again" equals "$(mailbox_of "$forge")" inbox
 sleep 1
 log_mark
 key $KEY_G
-check "g: the sender's message again" wait_for 3 selected_is "$forge"
+key $KEY_J
+check "g and j: the sender's message again" wait_for 3 selected_is "$forge"
 key $KEY_E
 check "e asks first too" wait_for 3 log_since "asked about blocking sender $forge_address"
 sleep 0.4
