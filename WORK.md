@@ -208,10 +208,11 @@ point:
   (`confirm::delete_thread`: how many of its messages go, which stay because they're waiting to be
   sent, as the Trash's question says), then `Mail::delete_thread`. `Store::destroy_trash` takes a
   `Purge` for that (`All`, `Before`, `Thread`; a thread not in the Trash isn't touched); it queues
-  `destroy=` and drops ⌘Z entries as emptying does. The main window's page goes on as sorting it
-  would (`Root::move_on`, split out of `go_on`, which also notes `MovedOn` for ⌘Z: nothing to
-  undo here), unless something waiting to be sent kept the thread; a message's own window closes
-  as it reloads. Its logged position names the message (`delete thread button of email N`).
+  `destroy=` and drops ⌘Z entries as emptying does. The main window's page goes back to the list
+  it was opened from, the Trash's, the row that took its place selected (or the last): the
+  operator asked for that once it was done (it first went on to the next message, as sorting
+  does). A message's own window closes as it reloads. Its logged position names the message
+  (`delete thread button of email N`).
 - Tests: 210 unit tests. E2E in the VM: the first three runs (15:26, 15:39, and 15:52 on a VM
   just started; 391, 385 and 371 of 529) lost the keyboard after the toolbar's drag step (see
   Pending: the ⋮ menu after it), which cascaded over both Trash steps; the first found the
@@ -223,7 +224,9 @@ point:
   thread button of email N`). At 16:13 (472 of 525) both Trash steps passed whole
   (16bc-delete-thread.png, 16bd-delete-thread-question.png, 16c-trash.png); the other failures
   are in steps this phase doesn't touch, each from a key the VM lost (a Tab, an `l`, a `j` read
-  before its selection was logged), and the steps after it.
+  before its selection was logged), and the steps after it. Going back to the Trash's list after
+  deleting a thread, again without the drag step: 16:39, 511 of 536, both Trash steps whole; the
+  rest from a `q`, an `e` and a typed character the VM lost (not in the keystroke log).
 - The drawers are over the Drafts too, asked for after the two points above: `⌫` on a draft
   flew its envelope to the Inbox tab, `Root::anchor_for` falling back from the Trash's drawer,
   not drawn there, to the tab it's under (`toolbar_tab`). `Mailbox::has_drawers` is gone (Drafts
