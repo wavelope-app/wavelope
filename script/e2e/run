@@ -425,8 +425,9 @@ key $KEY_RETURN
 check "Return opens it" wait_for 3 log_since "opened email $contract"
 check "in its thread: the proposal, the reply to it, then the contract" \
   wait_for 3 log_since "showed thread of email $contract: 3 messages"
-sleep 0.5
-shot 05-thread
+# The contract's end is on the page from the start, its quote hidden, and it's marked read after
+# 3 s there: the quote is shown (its end off the page, the countdown stopped) before then. Its
+# screenshot is taken later, the page the same.
 check "the quote at the end of Maria's reply is hidden: a box under it shows it" \
   wait_for 3 log_has "quote of email $contract at "
 log_mark
@@ -443,6 +444,8 @@ key $KEY_Q ctrl
 check "⌃Q again hides it" wait_for 3 log_since "hid the quote of email $contract"
 check "its box back where it was" wait_for 3 log_since "quote of email $contract at "
 position=$(at "quote of email $contract")
+sleep 0.3
+shot 05-thread
 log_mark
 click "${position%,*}" "${position#*,}"
 check "a click on the box shows it again" wait_for 3 log_since "showed the quote of email $contract"
