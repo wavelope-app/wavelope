@@ -194,6 +194,13 @@ Stamps, by the sheet, the whole thread's, the band as it was. Then a commit for 
   inbox. News, Sent and a search's results pull none out. `drawer MAILBOX pulled out` and `no
   drawer pulled out` are logged as that changes; `labels of email N: …` and `label NAME at X,Y`
   for the labels.
+- Asked for after: a message in the Trash stamped Deleted, the Trash's bin in the headings' gray
+  (Archived's and Blocked's; the Trash's drawer is white, no ink). A thread has what's in the
+  Trash only when that's what was opened from there (`Store::thread`), so only then: a thread
+  opened elsewhere isn't stamped for a message deleted from it. The e2e opens the message deleted
+  from the Trash's list, finds the stamp and the Trash pulled out, and leaves within 3 s (read as
+  it was). Its run (11:12, 472 passed, 11 failed) lost a `k`, characters of the discarded draft's
+  subject, the Escape at the ⇧N question and a `j` in dark mode's Sent, and failed only after them.
 - Asked for along the way: the drawers' keycaps without the arrow, the key alone in a square one
   (22, in the interface's scale), so an icon drawer is about 73 wide and the archive about 235
   (89 and 283 before); Sort through and Get back to share the rest. `arrow-down.svg` is gone.
