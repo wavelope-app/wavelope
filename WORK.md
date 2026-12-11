@@ -13,10 +13,6 @@ Newest first within each section. See TASK.md for the brief.
       VM (2026-12-11), where j and k glide in many. Something may hold the main thread as it
       starts (the keyboard put back to U.S. as the reply goes, the lists read again). The e2e
       check now asks for one frame between; look at it by hand, and with Instruments.
-- [ ] A shared skill for the macOS VM e2e (with Self), and one VM for both projects instead of
-      two: assessed on 2026-12-11 (the driver, the analysis and the bash helpers vendored from a
-      global skill; Self to take the driver and the input log; one `macos-dev` VM with a lock).
-      Waiting on the user's decisions.
 
 ### The drawers (branch `inbox-drawers`)
 
@@ -200,6 +196,47 @@ Newest first within each section. See TASK.md for the brief.
       Slovak reply marks its words as misspelled).
 
 ## Done
+
+### 2026-12-11: The e2e's machinery a skill's kit, shared with Self; one VM, `macos-dev` (branch `e2e-input`)
+
+- The driver, the checks, launching, the scenarios' runner, the input analysis and the VM scripts
+  are the `macos-vm-e2e` skill's kit (`~/.claude/skills/macos-vm-e2e/`, in the dotfiles repo),
+  vendored into `script/e2e/kit/` by its `bin/vendor` (a copy, not a link, so a change for one
+  project can't break the other's runs mid-work; `--check` says whether a copy is the skill's).
+  `script/e2e/config.sh` says what the kit needs of Waterway; `script/e2e/run` keeps the scenarios
+  and their helpers (2224 lines to 1903), with `start_app`, `scenario_start`, `after_scenario`.
+  The skill also has the app's side (`app-contract.md`, `input_log.rs` as the reference), the
+  VM's setup (`setup.md`, Self's README steps and the quieter settings) and its rules.
+- The driver's tags are under a marker (0x7E2E in the top 16 bits of `eventSourceUserData`):
+  under `WATERWAY_DEBUG`, the app took any tag once, so another tool marking its events with a
+  fixed value would have had all but its first dropped. Now a field without the marker is no tag.
+  The driver answers `hello <version>` (a helper built from another kit stops the run), takes
+  `rightclick`, and `session <command>` for another process's window (Self's password dialog):
+  seen to arrive at the session tap, the keyboard not checked, what's typed kept out of the logs.
+  `--one-shot` and `--post-to-pid` are gone (what they measured is in the entry below).
+- One VM for Waterway and Self, `macos-dev` (a clone of `waterway-macos`, made in no time: APFS
+  shares the disk), kept up all day for both. A run holds a lock on it (`lockf`, in
+  `~/Library/Caches/macos-vm-e2e/`) from copying the project in to copying its output out; one
+  that finds it held says whose it is and waits: Self's first run waited for Waterway's. Each
+  project has its files there (`~/waterway/`, `~/e2e-waterway.*`), and a test app left by a run
+  cut short is killed first. `vm-start` won't start beside another VM.
+- Self took the driver and the input log (`SELF_DEBUG`, `SELF_TICKS`), and its one long run is
+  ten scenarios now: 134 of 134 in `macos-dev`. Its password dialog taught the kit two things.
+  On screen, the dialog isn't ready for the keyboard at once: typed into right away, the password
+  went to Self (`app_in_front`, from `lsappinfo`, says when it has the keyboard). And a password
+  field's secure input hides keys even from the session tap: `drive session` posts once, at a
+  hand's pace, and takes it as arrived (posted again as lost, it typed the password five times).
+- The helper is built again whenever its source isn't the one it was built from
+  (`uihelper.source`, a hash): by date, a helper built from Self's old source (newer than the
+  vendored one) was kept, and the run stopped at `hello`.
+- Terminal in the VM came back with every window it had, killed before each run as after a crash:
+  185 login shells by today, 1.5–1.8 GB, a load of 25 and the VM in swap as a run started, 60 MB
+  free all through it. `ApplePersistenceIgnoreState` for Terminal (vm-e2e sets it each run; the
+  skill's `setup.md` step 12) has it start with none: 2.9 GB free, a load of 1.2–2.1, 95% of
+  events in the app within 17 ms (262 ms before), launches in 1.7 s (7.0), and the suite in 158 s
+  (391), 555 of 555, nothing posted again. Much of what the recording was blamed for may have
+  been this; the recording still doubled the load.
+- `self-macos` and `waterway-macos` deleted.
 
 ### 2026-12-11: The e2e in scenarios, each on a new database; the recording opt-in (branch `e2e-input`)
 
