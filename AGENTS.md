@@ -56,22 +56,26 @@ phases.
   their own, keyboard layouts, input sources; a double-click as macOS counts it), real windows, a
   blur, Preview or the pasteboard, or the real clock seen by eye (the app's animations read
   `Instant::now`: `Ui::wait` lets real time pass, frames drawn, before a check of something moving
-  or a picture of it; gpui's timers go by `Ui::advance`), which stay in the VM's scenarios; the
-  plan's `core` keeps a few of the rest there too (e2e-plan.md). Each scenario is a process
-  of its own on a new database with the sample mail; its output, pictures included, is in
-  `target/ui-tests/<scenario>/`.
+  or a picture of it; gpui's timers go by `Ui::advance`), which stay in the VM's scenarios; its
+  `core` tier sees a few of the rest once more in a real window (dark mode, a newsletter's
+  picture). Each scenario is a process of its own on a new database with the sample mail; its
+  output, pictures included, is in `target/ui-tests/<scenario>/`.
 - End-to-end tests run in the shared `macos-dev` Lima VM, never right on this Mac unless the user
-  asks (nor `script/e2e/run --list`: read the `scenarios=` line instead). Load the
+  asks (nor `script/e2e/run --list`: read the `scenarios=` and `core=` lines instead). Load the
   `macos-vm-e2e` skill first: it has the VM's rules (taking turns with Self, its memory, the
   dialogs that take the keyboard), how to read a run, and how to write scenarios.
-  `script/vm/e2e [--no-build] [scenario...]` builds `Waterway.app` here, runs `script/e2e/run` in
-  the VM and copies the output to `target/e2e-vm/<timestamp>/`. Run it after UI changes and look
-  at the screenshots: checks can pass while something looks wrong. The test is scenarios
+  `script/vm/e2e [--no-build] [core | full | scenario...]` builds `Waterway.app` here, runs
+  `script/e2e/run` in the VM and copies the output to `target/e2e-vm/<timestamp>/`. Look at the
+  screenshots: checks can pass while something looks wrong. The test is scenarios
   (`scenario_<name>` in the script), each on a new database with the sample mail: a new check goes
   in the scenario it belongs to, starting from that state (a few keys to get there, checked),
-  never from what another scenario left. While you fix something, run the scenarios it touches by
-  name; the whole suite before you're done. No screen recording unless a failure needs the frames
-  that led up to it (`--record`, a scenario or two): it fills the VM's memory.
+  never from what another scenario left. Two tiers: `core` (`core=` in the script), about a
+  minute, after UI changes and before you're done, with any of the rest the change touches, by
+  name; `full`, every scenario (as with no names), before a phase is merged. A new scenario goes in
+  `core` only if the app can't do without it, or only macOS's own input, windows or clock can show
+  it. While you fix something, run the scenarios it touches by name. No screen recording unless a
+  failure needs the frames that led up to it (`--record`, a scenario or two): it fills the VM's
+  memory.
 - The VM is kept up all day, for Waterway's sessions and Self's. Start it as soon as work begins on
   something that will need an e2e run (a UI change, a phase), not when the first run is due:
   `script/vm/start`, which returns at once if it's up. Don't stop it, between runs or when you're
@@ -93,8 +97,9 @@ phases.
 
 ## Invariants
 
-- The e2e script asserts on `WATERWAY_DEBUG` log lines (`crate::debug_log`), and its driver reads
-  `input N KIND …` (`input_log.rs`) as an event's arrival. Keep their wording:
+- The e2e script and the off-screen tests (`src/ui_tests/`) assert on `WATERWAY_DEBUG` log lines
+  (`crate::debug_log`), and the VM's driver reads `input N KIND …` (`input_log.rs`) as an event's
+  arrival. Keep their wording:
   `loaded N emails in MAILBOX`, `loaded N emails for search "Q"`, `selected email N`
   (`mail_list.rs`); `opened email N`, `showed list`, `showed tab MAILBOX`, `showed search`, `showed
   compose`, `cleared the search`, `showed settings`, `flew email N to MAILBOX`, `flew email N back

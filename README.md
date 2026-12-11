@@ -444,7 +444,7 @@ cargo test        # storage, search, actions and undo, languages, addresses, for
 cargo fmt --check # the code is rustfmt's (rustfmt.toml); `cargo fmt` formats it
 cargo clippy --all-targets  # and again with --features ui-tests
 script/ui-test    # the UI off screen on this Mac, in scenarios (below)
-script/vm/e2e     # the app end to end, in scenarios, in a macOS VM (below)
+script/vm/e2e core  # the app end to end in a macOS VM, its core tier (below); alone, all of it
 ```
 
 `script/ui-test [--list] [scenario...]` tests the UI off screen, on this Mac, in 20 seconds or so:
@@ -521,36 +521,40 @@ VM.
 
 `script/e2e/run` launches `Waterway.app` on a throwaway database with the sample mail and drives it
 with real keyboard and mouse events, in scenarios (`script/e2e/run --list`), each on a new database
-of its own: none starts from what another left. Between them, it selects a word of a new sender's
-message by double-clicking it and copies it (to the pasteboard; with nothing selected, the sender's
-address), q still approving the sender after, opens one in Spam in
-a window of its own (its label an icon alone there), sees ⇧Tab, ⇧⌥Tab and ⇧⌫ get through macOS's text system to
-the drawers and tabs, reads through the new mail from
-the oldest (its countdown marking it read, the column gliding from message to message in its
-thread, the mouse over one making it the current one), downloads and opens an attachment (in
-Preview, in the background: Waterway stays in front), archives it from its page (its envelope
-flying to the drawer, the next one sliding up) and brings it back with ⌘Z, replies in Slovak at the bottom of the thread (the language, keyboard and
-signature following the `.sk` address, the keyboard back to U.S. after) and sees the reply show at
-once in its place in the thread, then the page glide to it (where j puts it), puts a message in Get
+of its own: none starts from what another left. They come in two tiers. `core` (`script/vm/e2e
+core`, about a minute), after every UI change, is what only macOS's own input, windows and clock
+can show, and what the app can't do without: it launches on a new database (the drawers along the
+bottom), sees ⇧Tab, ⇧⌥Tab and ⇧⌫ get through macOS's text system to the drawers and tabs, reads
+through the new mail from the oldest (its countdown marking it read, the column gliding from
+message to message in its thread), archives a message from its page (its envelope flying to the
+drawer, the next one sliding up) and brings it back with ⌘Z, replies in Slovak at the bottom of
+the thread (the language, keyboard and signature following the `.sk` address, the keyboard back to
+U.S. after) and sees the reply show at once in its place in the thread, then the page glide to it
+(where j puts it), shows tabs with the number row on the Slovak keyboard, puts a message in Get
 back to with `d` (flying to its drawer, the rows closing up), opens that drawer with a click, puts
-it back with `s` and undoes that, shows tabs
-with the number row on the Slovak keyboard, opens the reply in Sent and moves through its thread
-with k, the mouse moving over a message and a click, writes a new message on a page of its own
-(typed through macOS's text system, the keyboard switched to Slovak for a `.sk` address and back
-to U.S. after; a misspelled last word in the subject underlined on leaving it with Tab) and closes
-it as a draft, goes on with it from Drafts as rich text and sends it (back to Drafts after, not to
-Sent), opens a newsletter's original in a window of its own (⇧O) and
-closes it, opens a news message in its own window, starts a reply there and
-closes it (no draft kept), and archives it, searches (`/`, diacritics, BM25 order, `⌘A` in the field
-selecting rather than archiving, the × emptying it; no drawer pulled out over the results, the
-one its thread is in over a message opened), opens the
-settings and the shortcuts, and quits and relaunches, a message 30 days in the Trash (by hand)
-deleted for good as it starts. Each step is checked against the app's log (`WATERWAY_DEBUG`) and the
+it back with `s` and undoes that, writes a new message on a page of its own (typed through macOS's
+text system, the keyboard switched to Slovak for a `.sk` address and back to U.S. after; a
+misspelled last word in the subject underlined on leaving it with Tab) and closes it as a draft,
+goes on with it from Drafts as rich text and sends it (back to Drafts after, not to Sent), shows a
+newsletter's picture and opens its original in a window of its own (⇧O) and closes it, switches to
+dark mode from the ⋮ menu (a list and a thread in dark), and quits and relaunches, a message 30
+days in the Trash (by hand) deleted for good as it starts. `full`, every scenario (as with no
+names), before a phase is merged, adds what the off-screen test has too, but here with macOS's own
+mouse, pasteboard, windows and apps: it selects a word of a new sender's message by double-clicking
+it and copies it (to the pasteboard; with nothing selected, the sender's address), q still
+approving the sender after, opens one in Spam in a window of its own (its label an icon alone
+there), downloads and opens an attachment (in Preview, in the background: Waterway stays in
+front), opens my reply to Maria's proposal in Sent and moves through its thread with k, the mouse
+moving over a message and a click, opens a news message in its own window, starts a reply there
+and closes it (no draft kept), and archives it, searches (`/`, diacritics, BM25 order, `⌘A` in the
+field selecting rather than archiving, the × emptying it; no drawer pulled out over the results,
+the one its thread is in over a message opened), drags the window by its toolbar, and opens the
+settings and the shortcuts. Each step is checked against the app's log (`WATERWAY_DEBUG`) and the
 database. A scenario stops at its first failed check (a screenshot, `failed-<scenario>.png`, and the
 end of its app log say where it was), and the next one starts; at the end, each one's count of
-checks passed and where it stopped. `script/e2e/run thread reply` runs only those. Screenshots go
-to `target/e2e/<timestamp>/` (and a screen recording, with `--record`), each scenario's database
-and app log to a folder of its own there (`01-launch/`).
+checks passed and where it stopped. `script/e2e/run thread reply` runs only those, and `core`
+its tier. Screenshots go to `target/e2e/<timestamp>/` (and a screen recording, with `--record`),
+each scenario's database and app log to a folder of its own there (`01-launch/`).
 
 The test's machinery is the `macos-vm-e2e` skill's kit (`~/.claude/skills/macos-vm-e2e/`),
 vendored in `script/e2e/kit/` (edit it in the skill, never here; the skill's `bin/vendor` copies
@@ -567,7 +571,7 @@ and `--load N` keeps N more cores busy; `script/vm/e2e` passes them on.
 
 ## Testing in a macOS VM
 
-`script/vm/e2e [--no-build] [options] [scenario...]` builds `Waterway.app` and the test's helper
+`script/vm/e2e [--no-build] [options] [core | full | scenario...]` builds `Waterway.app` and the test's helper
 here (`script/bundle`), copies the working tree and them into the `macos-dev`
 [Lima](https://lima-vm.io) VM, waits for its load to settle, runs `script/e2e/run --no-build` in
 Terminal there, and copies the output to `target/e2e-vm/<timestamp>/`. The test takes over the

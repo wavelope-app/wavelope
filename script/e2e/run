@@ -2,13 +2,14 @@
 # End-to-end test of Waterway.app: real mouse and keyboard events, screenshots (and a screen
 # recording, with --record), and checks against the app's log and its SQLite database.
 #
-#   script/e2e/run [--no-build] [--record] [--load N] [scenario...]
+#   script/e2e/run [--no-build] [--record] [--load N] [core | full | scenario...]
 #   script/e2e/run --list
 #
 # The test is scenarios (`scenario_<name>` below; --list names them), each on a new database with
 # the sample mail, the app launched on it: none starts from what another left. A scenario stops at
 # its first failed check (a screenshot, failed-<name>.png, and the end of its app log say where
-# it was), and the next one starts. Named, only those run.
+# it was), and the next one starts. Named, only those run. Two tiers: `core` (core=(…) below), on
+# every UI change, and `full`, every scenario (as with no names), before a phase is merged.
 #
 # Normally run in the macos-dev VM by script/vm/e2e. Needs sqlite3, python3, and Accessibility +
 # Screen Recording permission for the terminal (ffmpeg too, for --record). Uses a throwaway
@@ -25,8 +26,12 @@ cd "$(dirname "$0")/../.."
 source script/e2e/config.sh
 source script/e2e/kit/e2e.sh
 
-# Every scenario, in the order they run.
-scenarios=(launch new-sender spam drawers thread reply later compose news search toolbar relaunch settings)
+# Every scenario, in the order they run: the full tier.
+scenarios=(launch new-sender spam drawers thread attachment reply sent-thread later compose news
+  window dark search toolbar relaunch settings)
+# The core tier: what only macOS's own input, windows and clock can show, and what the app can't
+# do without (launching, reading through, sorting, writing, quitting).
+core=(launch drawers thread reply later compose news dark relaunch)
 db_name=mail.sqlite
 # The app on the scenario's database ($db): the kit runs it in the background, its output to $log.
 start_app() {
@@ -271,8 +276,8 @@ scenario_drawers() {
 
 scenario_thread() {
   # Tested off screen too, with the quote, m, h and the rest (src/ui_tests/thread.rs). Here, on the
-  # real clock, with the real mouse and Preview: reading through, the column gliding, the mouse over
-  # a message, an attachment opened, and archiving from a page, its envelope flying.
+  # real clock: reading through, the column gliding, and archiving from a page, its envelope flying.
+  # The real mouse over a message is sent-thread's, an attachment opened in Preview attachment's.
   step "Read through the new mail from the oldest unread, in its thread: its countdown marks it read"
   contract=$(id_of "Contract for the redesign")
   partnership=$(id_of "Partnership opportunity")
@@ -298,7 +303,7 @@ scenario_thread() {
   check "its end on the page 3 seconds, the contract is read" \
     wait_for 5 log_has "email $contract seen after 3 s"
 
-  step "In a thread, the column glides from message to message; the mouse over one makes it the current one"
+  step "In a thread, the column glides from message to message"
   key $KEY_K
   check "k: the reply before it" wait_for 3 log_since "showed email $proposal_reply in its thread"
   sleep 0.5
@@ -311,20 +316,8 @@ scenario_thread() {
   check "j: the reply again" wait_for 3 log_since "showed email $proposal_reply in its thread"
   sleep 0.6
   check "the column glides down to it rather than jumping" glided "$proposal_reply"
-  proposal_attachment=$(sql "select id from attachments where email_id = $proposal")
-  check "the proposal's attachment is on the page, above it" \
-    wait_for 3 log_has "attachment $proposal_attachment at "
-  position=$(at "attachment $proposal_attachment")
-  contract_y=$(sheet_at "$contract")
-  log_mark
-  move_to "${position%,*}" "${position#*,}"
-  check "the mouse moving over the proposal makes it the current one" \
-    wait_for 3 log_since "showed email $proposal in its thread"
-  sleep 0.5
-  check "it grows in its place and the reply shrinks in its: the contract under them doesn't move" \
-    close_to "$(sheet_at "$contract")" "$contract_y"
 
-  step "An attachment downloads when it's opened, and opens in the background"
+  step "Archiving from its page goes on to the message under it; ⌘Z brings it back, and its page, its envelope flying back to its sheet"
   log_mark
   key $KEY_G shift
   check "G: the last, the contract" wait_for 3 log_since "showed email $contract in its thread"
@@ -333,23 +326,8 @@ scenario_thread() {
   log_mark
   key $KEY_H
   check "h again, the invoice" wait_for 3 log_since "opened email $invoice"
-  attachment=$(sql "select id from attachments where email_id = $invoice")
-  check "the invoice's PDF isn't downloaded" equals "$(sql "select path is null from attachments where id = $attachment")" 1
-  check "its row is on screen" wait_for 3 log_has "attachment $attachment at "
-  position=$(grep -o "attachment $attachment at [0-9]*,[0-9]*" "$log" | tail -1 | grep -o '[0-9]*,[0-9]*$')
-  shot 06-attachment
-  click "${position%,*}" "${position#*,}"
-  check "a click downloads it" wait_for 5 log_has "downloaded attachment $attachment"
-  check "and opens it" wait_for 3 log_has "opened attachment $attachment"
-  check "into the Attachments folder" test -s "$dir/Attachments/$attachment/faktura-2026-11.pdf"
-  check "open for 3 seconds, the invoice is read" wait_for 5 log_has "email $invoice seen after 3 s"
-  # It opened in the background (WATERWAY_OPEN_IN_BACKGROUND). (Don't click the toolbar to make
-  # sure: next to the traffic lights is the back button.)
-  check "Waterway is still in front" app_in_front
-  killall Preview 2>/dev/null
-  sleep 0.3
-
-  step "Archiving from its page goes on to the message under it; ⌘Z brings it back, and its page, its envelope flying back to its sheet"
+  sleep 0.5
+  # Whether it's read by now is its countdown's (3 s): the checks leave that alone.
   log_mark
   key $KEY_A
   sleep 0.12
@@ -358,14 +336,14 @@ scenario_thread() {
   shot 06b-archive-flying
   check "a archives the invoice" wait_for 3 log_since "archived email $invoice"
   check "it flies to the Archive drawer" wait_for 3 log_since "flew email $invoice to archive"
-  check "archived and read" equals "$(mailbox_of "$invoice") $(seen_of "$invoice")" "archive 1"
+  check "archived" equals "$(mailbox_of "$invoice")" archive
   check "the page goes on to the message under it in the list, the new sender's" \
     wait_for 3 log_since "opened email $partnership"
   check "its page slides up into the place of the one archived" wait_for 3 rose_into_place "$partnership"
   log_mark
   key $KEY_Z cmd
   check "⌘Z brings it back" wait_for 3 log_since "undid Archived of email $invoice"
-  check "in the inbox again, as read as it was" equals "$(mailbox_of "$invoice") $(seen_of "$invoice")" "inbox 1"
+  check "in the inbox again" equals "$(mailbox_of "$invoice")" inbox
   check "and its page" wait_for 3 log_since "opened email $invoice"
   check "selected in the list again" wait_for 3 selected_is "$invoice"
   check "its envelope flying back out of the Archive drawer" \
@@ -376,10 +354,35 @@ scenario_thread() {
   check "Escape: the list" wait_for 3 log_since "showed list"
 }
 
+scenario_attachment() {
+  # Downloaded as it's clicked is tested off screen too (src/ui_tests/thread.rs). Here, opened in
+  # Preview, which stays behind the app.
+  step "An attachment downloads when it's opened, and opens in the background"
+  key $KEY_G
+  for _ in 1 2 3 4; do key $KEY_J; done
+  check "g and j four times: the invoice" wait_for 3 selected_is "$invoice"
+  log_mark
+  key $KEY_RETURN
+  check "Return opens it" wait_for 3 log_since "opened email $invoice"
+  attachment=$(sql "select id from attachments where email_id = $invoice")
+  check "its PDF isn't downloaded" equals "$(sql "select path is null from attachments where id = $attachment")" 1
+  check "its row is on screen" wait_for 3 log_has "attachment $attachment at "
+  position=$(at "attachment $attachment")
+  shot 06-attachment
+  click "${position%,*}" "${position#*,}"
+  check "a click downloads it" wait_for 5 log_has "downloaded attachment $attachment"
+  check "and opens it" wait_for 3 log_has "opened attachment $attachment"
+  check "into the Attachments folder" test -s "$dir/Attachments/$attachment/faktura-2026-11.pdf"
+  check "open for 3 seconds, the invoice is read" wait_for 5 log_has "email $invoice seen after 3 s"
+  # It opened in the background (WATERWAY_OPEN_IN_BACKGROUND). (Don't click the toolbar to make
+  # sure: next to the traffic lights is the back button.)
+  check "Waterway is still in front" app_in_front
+}
+
 scenario_reply() {
-  # Tested off screen too, with a archiving the whole thread from my reply, l, h and m
+  # Tested off screen too, with a archiving the whole thread from my reply, l, h, m and the mouse
   # (src/ui_tests/reply.rs). Here, typed through macOS's text system, the keyboard switched to
-  # Slovak and back, the Slovak number row, and the real mouse over a message.
+  # Slovak and back, and the Slovak number row. The real mouse over a message is sent-thread's.
   step "Jana's message, the third in the list, opened"
   key $KEY_G
   key $KEY_J
@@ -451,7 +454,6 @@ scenario_reply() {
   sleep 0.8
   shot 07c-thread
   check "then the page glides to it, as j and k go to a message" glided_away "$reply"
-  sent_end=$(sheet_at "$reply")
 
   log_mark
   key $KEY_ESCAPE
@@ -467,46 +469,57 @@ scenario_reply() {
   check "Escape closes it" wait_for 3 log_since "closed the menu"
   key $KEY_2
   check "the key of 2 shows Sent" wait_for 3 log_since "showed tab sent"
+  check "the reply just sent first" wait_for 3 selected_is "$reply"
   sleep 0.5
   shot 09-sent-by-date
+}
 
+scenario_sent_thread() {
+  # Tested off screen too (src/ui_tests/reply.rs, thread.rs); here, with the real mouse.
   step "A sent reply shows in its thread, every message in full; the mouse over another makes it the current one"
-  check "the reply just sent is first" equals "$(selected)" "$reply"
+  log_mark
+  key $KEY_2
+  check "2 shows Sent" wait_for 3 log_since "showed tab sent"
+  key $KEY_G shift
+  check "G: my reply to Maria's proposal, the oldest" wait_for 3 selected_is "$proposal_reply"
+  log_mark
   key $KEY_RETURN
-  check "Return opens it" wait_for 3 log_since "opened email $reply"
-  check "under Jana's message, in their thread" \
-    wait_for 3 log_since "showed thread of email $reply: 2 messages"
-  check "hers is in it, in full" wait_for 3 log_has "text of email $dinner at "
+  check "Return opens it" wait_for 3 log_since "opened email $proposal_reply"
+  check "in its thread, under her proposal and over her contract" \
+    wait_for 3 log_since "showed thread of email $proposal_reply: 3 messages"
+  check "hers are in it, in full" \
+    wait_for 3 bash -c "grep -q 'text of email $proposal at ' '$log' && grep -q 'text of email $contract at ' '$log'"
   sleep 0.4
   shot 09b-sent-thread
   key $KEY_K
-  check "k goes up to hers" wait_for 3 log_since "showed email $dinner in its thread"
+  check "k goes up to her proposal" wait_for 3 log_since "showed email $proposal in its thread"
   sleep 0.6
-  check "the reply is on screen below it" wait_for 3 log_has "email $reply in its thread at "
-  position=$(grep -o "email $reply in its thread at [0-9]*,[0-9]*" "$log" | tail -1 | grep -o '[0-9]*,[0-9]*$')
+  check "my reply is on screen below it" wait_for 3 log_has "email $proposal_reply in its thread at "
+  position=$(at "email $proposal_reply in its thread")
+  contract_y=$(sheet_at "$contract")
   shot 09c-thread-other
   log_mark
   move_to "${position%,*}" "${position#*,}"
-  check "the mouse moving over the reply makes it the current one again, as in a list" \
-    wait_for 3 log_since "showed email $reply in its thread"
+  check "the mouse moving over my reply makes it the current one again, as in a list" \
+    wait_for 3 log_since "showed email $proposal_reply in its thread"
   sleep 0.5
+  check "it grows in its place and hers shrinks in its: the contract under them doesn't move" \
+    close_to "$(sheet_at "$contract")" "$contract_y"
   shot 09d-thread-hover
   log_mark
   key $KEY_K
   check "k goes up to hers again, the mouse still where it was" \
-    wait_for 3 log_since "showed email $dinner in its thread"
+    wait_for 3 log_since "showed email $proposal in its thread"
   sleep 0.6
   check "and she stays the current one: the mouse didn't move" \
-    bash -c "! (tail -n +$log_start '$log' | grep -q 'showed email $reply in its thread')"
-  position=$(at "email $reply in its thread")
+    bash -c "! (tail -n +$log_start '$log' | grep -q 'showed email $proposal_reply in its thread')"
+  position=$(at "email $proposal_reply in its thread")
   log_mark
   click "${position%,*}" "${position#*,}"
-  check "a click on the reply makes it the current one too" \
-    wait_for 3 log_since "showed email $reply in its thread"
+  check "a click on my reply makes it the current one too" \
+    wait_for 3 log_since "showed email $proposal_reply in its thread"
   key $KEY_ESCAPE
   check "Escape goes back" wait_for 3 log_since "showed list"
-  key $KEY_1
-  check "the key of 1, the inbox" wait_for 3 log_since "showed tab inbox"
 }
 
 scenario_later() {
@@ -640,7 +653,7 @@ scenario_compose() {
 
 scenario_news() {
   # The newsletter's images, sticker and links, and news put in Get back to, are tested off screen
-  # (src/ui_tests/news.rs). Here, what takes windows of their own.
+  # (src/ui_tests/news.rs). Here, its picture in a real window, and its original's web view.
   step "A newsletter's original, its HTML as it came, in a window of its own"
   log_mark
   key $KEY_3 cmd
@@ -672,7 +685,10 @@ scenario_news() {
   check "the drawers are over the newsletter: a click on Get back to's opens it" \
     wait_for 3 log_since "showed tab later"
   check "its list" wait_for 3 log_since "showed list"
+}
 
+scenario_window() {
+  # A window of its own is real windows: only here (spam's too).
   step "News: open a message in its own window, and archive it there"
   log_mark
   key $KEY_3 cmd
@@ -700,6 +716,32 @@ scenario_news() {
   check "and closes the window" wait_for 3 log_since "closed the window of email $news"
   check "it's archived" equals "$(mailbox_of "$news")" archive
   check "the news list drops it" wait_for 3 log_since "loaded 3 emails in news"
+}
+
+scenario_dark() {
+  # The ⋮ menu by keyboard, and dark mode from it, are tested off screen (src/ui_tests/menu.rs).
+  # Here, the pages in dark in a real window, its title bar too.
+  step "Dark mode, from the ⋮ menu"
+  log_mark
+  key $KEY_0
+  check "0 opens the ⋮ menu" wait_for 3 log_since "opened the more menu"
+  key $KEY_J
+  key $KEY_J
+  check "j, j: the Dark row" wait_for 3 log_since "more menu: dark"
+  key $KEY_RETURN
+  check "Return switches to dark" wait_for 3 log_since "appearance: dark"
+  check "remembered" equals "$(sql "select value from settings where key = 'theme'")" dark
+  sleep 0.6
+  shot 16a-dark-inbox
+  log_mark
+  key $KEY_2
+  check "2 shows Sent" wait_for 3 log_since "showed tab sent"
+  key $KEY_G shift
+  check "G: my reply to Maria's proposal, the oldest" wait_for 3 selected_is "$proposal_reply"
+  key $KEY_RETURN
+  check "in its thread" wait_for 3 log_since "showed thread of email $proposal_reply: 3 messages"
+  sleep 0.6
+  shot 16b-dark-thread
 }
 
 scenario_search() {
@@ -828,4 +870,13 @@ scenario_settings() {
 
 # MARK: Run
 
-e2e_run "$@"
+# core and full name the tiers' scenarios.
+args=()
+for arg in "$@"; do
+  case $arg in
+  core) args+=("${core[@]}") ;;
+  full) args+=("${scenarios[@]}") ;;
+  *) args+=("$arg") ;;
+  esac
+done
+e2e_run ${args[@]+"${args[@]}"}
