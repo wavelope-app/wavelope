@@ -7,10 +7,16 @@ Newest first within each section. See TASK.md for the brief.
 
 ### The e2e (branch `e2e-input`)
 
-- [ ] e2e-plan.md's steps 3 to 5: scenarios from a fresh database each, failing fast, run
-      alone; the off-screen gpui runner for what needs no VM; the VM's suite in `core` and `full`.
-      With the driver, a lost input no longer cascades, so the scenarios are for speed and for
-      running a few, not for containing failures.
+- [ ] e2e-plan.md's steps 4 and 5: the off-screen gpui runner for what needs no VM; the VM's
+      suite in `core` and `full`.
+- [ ] The glide after a reply is sent gets few frames: one between its ends in a run on a quiet
+      VM (2026-12-11), where j and k glide in many. Something may hold the main thread as it
+      starts (the keyboard put back to U.S. as the reply goes, the lists read again). The e2e
+      check now asks for one frame between; look at it by hand, and with Instruments.
+- [ ] A shared skill for the macOS VM e2e (with Self), and one VM for both projects instead of
+      two: assessed on 2026-12-11 (the driver, the analysis and the bash helpers vendored from a
+      global skill; Self to take the driver and the input log; one `macos-dev` VM with a lock).
+      Waiting on the user's decisions.
 
 ### The drawers (branch `inbox-drawers`)
 
@@ -194,6 +200,34 @@ Newest first within each section. See TASK.md for the brief.
       Slovak reply marks its words as misspelled).
 
 ## Done
+
+### 2026-12-11: The e2e in scenarios, each on a new database; the recording opt-in (branch `e2e-input`)
+
+- e2e-plan.md, step 3. `script/e2e/run` is 17 scenarios (`--list`), each a function that starts
+  on a new database with the sample mail, the app launched on it, in a folder of its own
+  (`01-launch/`: the database and its app log; the driver follows each, `app <pid> <log>`). None
+  starts from what another left: the steps that leaned on an earlier one (the recruiter's mail
+  in Spam, Jana's thread the newest after the reply, a draft discarded) start from the sample, a
+  few keys to get there, checked, and their counts are the sample's (Spam's four, the Trash's
+  three). A scenario runs in a subshell, and its first failed check ends it (`fail`: a
+  screenshot, `failed-<name>.png`, and the end of its app log); the summary gives each one's
+  checks and where it stopped. `script/e2e/run thread reply` (and `script/vm/e2e`) runs only
+  those. The checks that read a position once after a glide wait for it now; one that raced the
+  3-second countdown went (the countdown's own check is in thread).
+- The recording made the VM slow: with it, the load ran 5–17, the memory filled from the second
+  scenario on (60 MB free, 600–800 MB swapped), and each launch was slower than the one before,
+  its window in 5 s at first and 22–26 s by the end; now and then one showed none in 15 s, its
+  app idle and ticking (the stall, saved by `sample` and `lsappinfo`: nothing stuck), and the
+  run took 600–800 s. Without it: a load of 2–3.7, swap flat, a window in 1–4 s (a launch, its
+  click included, 3–8 s), and 233–256 s for all of it, about what the one long scenario took
+  with the recording. So it's opt-in now (`--record`), at 15 fps with x264's fastest preset;
+  screenshots are taken either way. (Self found the recording about 600 MB.)
+- Each scenario's heading says what the VM is like as it starts (`vm_state`: load, swap, free
+  memory, the biggest processes), and how long its launch took. A window that hasn't shown in
+  15 s is noted, with `sample` and `lsappinfo` saved, and the app launched once more after 40 s.
+- Runs: 535 of 537 (a just-booted VM, the two stalls), 517 of 519, 519 of 520, 554 of 555 with
+  the recording (timing checks after glides, fixed), 515 of 516 and 555 of 555 without it, in
+  233 and 256 s. The driver posted nothing again in the last.
 
 ### 2026-12-11: The e2e's input: where the VM lost it, and a driver that sees it arrive (branch `e2e-input`)
 
