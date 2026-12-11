@@ -1,0 +1,56 @@
+#!/usr/bin/env bash
+# Starts the macOS VM the e2e tests run in (macos-dev; E2E_VM names another) with its window
+# hidden, and returns once its desktop is up, or at once if it's running already. (The
+# macos-vm-e2e skill's kit: edit it there, never in a project's copy, and vendor it again.)
+#
+#   script/vm/start
+#
+# Start it as soon as work begins on something that will need an e2e run: a VM just started is
+# busy for minutes (a load of 40–60 in its first minute, everything that starts at login), and
+# input posted then arrives late, or never. script/vm/e2e waits for it to settle before a run.
+# It's kept running all day, for every project that tests in it: don't stop it between runs.
+#
+# Starting the VM opens its screen in a window on this Mac (limactl's, with a Dock icon), which
+# comes to the front. It's hidden as it opens, as ⌘H would, until the VM's desktop is up: the VM
+# goes on drawing its screen, and limactl in the Dock shows the window. E2E_VM_WINDOW=show leaves
+# it be.
+#
+# Another VM running doesn't fit beside it in the Mac's memory: it won't start
+# then, unless E2E_VM_ALONGSIDE=1.
+set -euo pipefail
+vm=${E2E_VM:-macos-dev}
+ssh_config="$HOME/.lima/$vm/ssh.config"
+
+[[ "$(limactl list --format '{{.Status}}' "$vm")" != Running ]] || exit 0
+
+others=$(limactl list --format '{{.Name}} {{.Status}}' | awk -v vm="$vm" '$1 != vm && $2 == "Running" {print $1}')
+if [[ -n "$others" && -z "${E2E_VM_ALONGSIDE:-}" ]]; then
+  echo "running already: $(echo $others). $vm (6 GiB) doesn't fit beside it: stop it first," \
+    "or start with E2E_VM_ALONGSIDE=1" >&2
+  exit 1
+fi
+
+hider=
+if [[ "${E2E_VM_WINDOW:-}" != show ]]; then
+  osascript -l JavaScript - "$HOME/.lima/$vm/ha.pid" >/dev/null 2>&1 <<'EOF' &
+ObjC.import('AppKit')
+function run([pidfile]) {
+  for (;;) {
+    const pid = $.NSString.stringWithContentsOfFileEncodingError(pidfile, $.NSUTF8StringEncoding, null)
+    if (!pid.isNil()) {
+      const app = $.NSRunningApplication.runningApplicationWithProcessIdentifier(parseInt(pid.js))
+      if (!app.isNil() && app.localizedName.js === 'limactl' && !app.hidden) app.hide
+    }
+    delay(0.2)
+  }
+}
+EOF
+  hider=$!
+  trap 'kill $hider 2>/dev/null || true' EXIT
+fi
+limactl start --tty=false "$vm"
+# SSH comes up a few seconds before the automatic login has started the desktop.
+ssh -F "$ssh_config" "lima-$vm" 'for i in $(seq 90); do pgrep -x Dock >/dev/null && exit 0; sleep 1; done
+  echo "the VM never got to its desktop" >&2; exit 1'
+# Whatever the window does as the desktop comes up, then it's yours.
+[[ -z "$hider" ]] || sleep 3

@@ -1,0 +1,29 @@
+# The macOS VM (Lima) the e2e tests run in, without taking over the Mac's mouse and keyboard: one
+# for every project that tests there (Waterway, Self), taking turns. Setting it up from scratch:
+# the macos-vm-e2e skill's setup.md.
+#
+#   limactl create --name=macos-dev script/e2e/kit/macos-dev.yaml --tty=false
+#
+# (The macos-vm-e2e skill's kit: edit it there, never in a project's copy, and vendor it again.)
+minimumLimaVersion: 2.1.0
+
+base:
+- template:_images/macos-27
+
+# 8 of the Mac's 12 cores (8 performance, 4 efficiency), which keeps the Mac busy while a run
+# goes. With 4, runs dropped typed characters and posted keys, and lost 3-second races.
+cpus: 8
+# Nothing compiles in here (the app and the test's helper are built on the Mac), but with 4 GiB
+# the VM swapped and dropped posted keys and clicks in 3 runs of 5; with 6 GiB, 5 of 5 passed
+# without touching swap. A screen recording (--record) still fills it: launches got slower
+# through a run, from 5 s to 26 s.
+memory: 6GiB
+disk: 100GiB
+
+# No shared folders: script/vm/e2e copies the source in over SSH, so the VM sees nothing else of
+# the host.
+mounts: []
+
+# The installer needs a display, and the apps a screen to draw on.
+video:
+  display: "default"

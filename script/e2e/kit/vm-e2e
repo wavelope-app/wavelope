@@ -1,0 +1,105 @@
+#!/usr/bin/env bash
+# Runs a project's script/e2e/run in the macOS VM (macos-dev; E2E_VM names another) and copies its
+# output to target/e2e-vm/<timestamp>/. Your own mouse and keyboard stay yours. (The macos-vm-e2e
+# skill's kit: edit it there, never in a project's copy, and vendor it again.)
+#
+#   script/vm/e2e [--no-build] [script/e2e/run's options and scenarios...]
+#
+# From the project's root, which has script/e2e/config.sh (app_name, project, app_bundle,
+# build_command, log_prefix, sync_exclude). The app is built here (build_command) and copied in,
+# with the test's helper, also built here: the VM runs on the same Mac, with fewer cores and no
+# warm target/, and compiling the helper there took a core for seconds as the run started.
+# --no-build copies the app you already have. The rest goes to script/e2e/run: --record, --load
+# N, and the scenarios to run (all of them without; `script/e2e/run --list` names them).
+#
+# Projects take turns: a run holds a lock on the VM, from copying the project in to copying its
+# output out, and one that finds it held says whose it is and waits (up to an hour). The VM's
+# files are the project's own (~/<project>/, ~/e2e-<project>.*), and what an earlier run left
+# (its app, if it never quit) is cleared away first.
+#
+# The test runs in Terminal in the VM's desktop session. Programs started over SSH aren't part of
+# that session, so they can't open windows or post events there, and Terminal is the app that has
+# Accessibility and Screen Recording permission in the VM.
+set -euo pipefail
+cd "$(dirname "$0")/../../.."
+kit=script/e2e/kit
+source script/e2e/config.sh
+vm=${E2E_VM:-macos-dev}
+ssh_config="$HOME/.lima/$vm/ssh.config"
+in_vm() { ssh -F "$ssh_config" "lima-$vm" "$@"; }
+
+build=1
+[[ "${1:-}" != "--no-build" ]] || { build= && shift; }
+run_options=
+(($# == 0)) || run_options=$(printf ' %q' "$@")
+[[ -z "$build" ]] || $build_command >/dev/null
+[[ -d "$app_bundle" ]] || { echo "no $app_bundle: run without --no-build" >&2; exit 1; }
+
+mkdir -p target/e2e
+[[ target/e2e/uihelper -nt "$kit/uihelper.swift" ]] ||
+  swiftc -O "$kit/uihelper.swift" -o target/e2e/uihelper
+
+# The lock: held on fd 9 from here to the end, whatever the project.
+locks="$HOME/Library/Caches/macos-vm-e2e"
+mkdir -p "$locks"
+exec 9>>"$locks/$vm.lock"
+if ! lockf -s -t 0 9; then
+  echo "waiting for the $vm VM: $(cat "$locks/$vm.holder" 2>/dev/null || echo "another run")" >&2
+  lockf -s -t 3600 9 || { echo "the $vm VM is still busy after an hour" >&2; exit 1; }
+fi
+echo "$project's e2e, since $(date +%H:%M) (pid $$)" >"$locks/$vm.holder"
+trap 'rm -f "$locks/$vm.holder"' EXIT
+
+"$kit/vm-start"
+exclude=()
+for path in "${sync_exclude[@]}"; do exclude+=(--exclude "$path"); done
+rsync -a --delete "${exclude[@]}" -e "ssh -F $ssh_config" ./ "lima-$vm:$project/"
+in_vm "mkdir -p $project/$(dirname "$app_bundle") $project/target/e2e"
+rsync -a --delete -e "ssh -F $ssh_config" "$app_bundle/" "lima-$vm:$project/$app_bundle/"
+# After the sync: the helper must be newer than its source there, or the run compiles it again.
+rsync -a -e "ssh -F $ssh_config" target/e2e/uihelper "lima-$vm:$project/target/e2e/uihelper"
+in_vm "touch $project/target/e2e/uihelper"
+
+# A VM just started is busy for a few minutes (everything that starts at login): the first run on
+# one started at a load of 55, and its input reached the app up to 1.5 s late, or never. Wait for
+# it to settle (or 4 minutes).
+in_vm 'for i in $(seq 48); do
+    load=$(sysctl -n vm.loadavg | cut -d" " -f2)
+    awk -v load="$load" "BEGIN { exit !(load < 3) }" && exit 0
+    [ "$i" = 1 ] && echo "waiting for the VM to settle: a load of $load" >&2
+    sleep 5
+  done
+  echo "the load is still $load: going on" >&2'
+
+# A .command file opens in Terminal. This one leaves the test's exit status next to its output.
+in_vm "cat > ~/e2e-$project.command && chmod +x ~/e2e-$project.command" <<EOF
+#!/bin/zsh -l
+cd ~/$project
+script/e2e/run --no-build$run_options 2>&1 | tee ~/e2e-$project.log
+echo \${pipestatus[1]} > ~/e2e-$project.status
+EOF
+# A fresh Terminal each run, and no test app left from an earlier one (of any project: one cut
+# short). Let the old Terminal quit completely first: open fails with error -600 on a Terminal
+# that's still quitting.
+in_vm "rm -f ~/e2e-$project.status; : > ~/e2e-$project.log
+  pkill -9 -f '/target/release/bundle.noindex/[^/]*[.]app/Contents/MacOS/' 2>/dev/null
+  killall Terminal 2>/dev/null
+  for i in \$(seq 50); do pgrep -x Terminal >/dev/null || break; sleep 0.2; done
+  killall -9 Terminal 2>/dev/null
+  for i in 1 2 3 4 5; do open -a Terminal ~/e2e-$project.command && exit 0; sleep 2; done; exit 1"
+
+# Show the output as it comes, until the status file appears (or E2E_TIMEOUT minutes pass, 20).
+timeout=$((${E2E_TIMEOUT:-20} * 60))
+status=$(in_vm "tail -n +1 -f ~/e2e-$project.log >&2 & tailer=\$!
+  for i in \$(seq $timeout); do [ -e ~/e2e-$project.status ] && break; sleep 1; done
+  sleep 0.5; kill \$tailer
+  cat ~/e2e-$project.status 2>/dev/null ||
+    echo 'no result after ${E2E_TIMEOUT:-20} minutes: look at the VM window (limactl in the Dock)' >&2")
+
+run=$(in_vm "ls -1d ~/$project/target/e2e/2*/ 2>/dev/null | tail -1")
+if [[ -n "$run" ]]; then
+  mkdir -p target/e2e-vm
+  rsync -a -e "ssh -F $ssh_config" "lima-$vm:$run" "target/e2e-vm/$(basename "$run")/"
+  echo "Output: target/e2e-vm/$(basename "$run")/"
+fi
+exit "${status:-1}"

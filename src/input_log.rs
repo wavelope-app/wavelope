@@ -11,6 +11,10 @@
 //! driver's clock for how long the app has had a chance to take an event (its run loop turning),
 //! however slow the VM is.
 //!
+//! The driver's tag is under a marker in the field (`MARKER`, its top bits): a field without it, a
+//! person's typing (0) or what another tool marked its own events with, is no tag here (`tag`),
+//! logged as 0 and never dropped.
+//!
 //! An event with no tag (a person's typing) is logged without its key code: what's typed stays out
 //! of the log, as in `keys::log_keystrokes`. Moves and drags are logged only with a tag.
 
@@ -29,6 +33,19 @@ use crate::{LogErr, debug_log, debugging, keys};
 
 /// How often the main thread ticks, with `WATERWAY_TICKS`.
 const TICK: Duration = Duration::from_millis(50);
+
+/// The top 16 bits of an event's `eventSourceUserData` when the e2e test's driver posted it: its
+/// tag is the 48 bits under them (the macos-vm-e2e skill's app-contract.md).
+const MARKER: i64 = 0x7E2E;
+
+/// The driver's tag in an event's `eventSourceUserData`, or 0: none, or another tool's mark.
+fn tag(field: i64) -> i64 {
+    if field >> 48 == MARKER {
+        field & 0xFFFF_FFFF_FFFF
+    } else {
+        0
+    }
+}
 
 thread_local! {
     /// The tags taken, on the main thread, where AppKit calls the monitors.
@@ -93,9 +110,9 @@ pub fn take(event: &NSEvent) -> bool {
     if !debugging() {
         return true;
     }
-    let tag = event.CGEvent().map_or(0, |event| {
+    let tag = tag(event.CGEvent().map_or(0, |event| {
         CGEvent::integer_value_field(Some(&event), CGEventField::EventSourceUserData)
-    });
+    }));
     let kind = event.r#type();
     let Some(name) = name(kind) else {
         return true;
@@ -141,4 +158,20 @@ fn name(kind: NSEventType) -> Option<&'static str> {
         NSEventType::ScrollWheel => "scroll",
         _ => return None,
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_tag_is_the_drivers_only_under_its_marker() {
+        assert_eq!(tag(0x7E2E << 48 | 17), 17);
+        assert_eq!(tag(0x7E2E << 48 | 0xFFFF_FFFF_FFFF), 0xFFFF_FFFF_FFFF);
+        // A person's typing, and what other tools put there, are no tag: never dropped.
+        assert_eq!(tag(0), 0);
+        assert_eq!(tag(17), 0);
+        assert_eq!(tag(0x7E2F << 48 | 17), 0);
+        assert_eq!(tag(-1), 0);
+    }
 }

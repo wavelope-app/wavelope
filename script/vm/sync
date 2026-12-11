@@ -1,9 +1,0 @@
-#!/usr/bin/env bash
-# Copies the working tree into the waterway-macos VM, at ~/waterway there, without target/
-# (script/vm/e2e copies Waterway.app in separately, and the VM's test output stays).
-#   script/vm/sync
-set -euo pipefail
-cd "$(dirname "$0")/../.."
-vm=${WATERWAY_VM:-waterway-macos}
-
-rsync -a --delete --exclude /target --exclude /references -e "ssh -F $HOME/.lima/$vm/ssh.config" ./ "lima-$vm:waterway/"

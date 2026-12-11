@@ -504,54 +504,38 @@ checks passed and where it stopped. `script/e2e/run thread reply` runs only thos
 to `target/e2e/<timestamp>/` (and a screen recording, with `--record`), each scenario's database
 and app log to a folder of its own there (`01-launch/`).
 
-The keys, clicks and scrolls go through one driver for the whole run (`uihelper serve`,
-`script/e2e/uihelper.swift`). It posts each event once the one before has arrived in the app, which
-logs every event it takes off its queue with the tag the driver put on it (`input 17 key-down 36`,
-`input_log.rs`), and posts one that hasn't arrived again (the app takes each tag once). The run's
-`inputs.txt` says what was posted again, what never arrived and where it was lost
-(`script/e2e/inputs`: the driver's log, its session event tap's and the app's). `script/e2e/run
---record` records the screen too (in the VM, it more than doubled the load and filled the memory:
-the run took 600–800 s against 230, each launch slower than the one before), `--one-shot` posts each input from a helper of its own at a
-hand's pace (as before the driver, which lost the end of what it posted as it exited),
-`--post-to-pid` sends keys straight to the app, and `--load N` keeps N more cores busy;
-`script/vm/e2e` passes them on.
+The test's machinery is the `macos-vm-e2e` skill's kit (`~/.claude/skills/macos-vm-e2e/`),
+vendored in `script/e2e/kit/` (edit it in the skill, never here; the skill's `bin/vendor` copies
+it in); `script/e2e/config.sh` says what it needs of Waterway, and `script/e2e/run` has the
+scenarios. The keys, clicks and scrolls go through one driver for the whole run (`uihelper serve`,
+`kit/uihelper.swift`). It posts each event once the one before has arrived in the app, which logs
+every event it takes off its queue with the tag the driver put on it (`input 17 key-down 36`,
+`input_log.rs`, under a marker only the driver's events carry), and posts one that hasn't arrived
+again (the app takes each tag once). The run's `inputs.txt` says what was posted again, what never
+arrived and where it was lost (`kit/inputs`: the driver's log, its session event tap's and the
+app's). `script/e2e/run --record` records the screen too (in the VM, it more than doubled the load
+and filled the memory: the run took 600–800 s against 230, each launch slower than the one before),
+and `--load N` keeps N more cores busy; `script/vm/e2e` passes them on.
 
 ## Testing in a macOS VM
 
-`script/vm/e2e [--no-build] [options]` builds `Waterway.app` and the test's helper here
-(`script/bundle`), copies the working tree and them into the `waterway-macos`
-[Lima](https://lima-vm.io) VM (`script/vm/sync`), waits for its load to settle, runs
-`script/e2e/run --no-build` in Terminal there, and copies the output to
-`target/e2e-vm/<timestamp>/`. The test takes over the VM's mouse and keyboard, not yours. When
-it starts the VM, it hides the VM's window as it opens (`limactl` in the Dock shows it again;
-`WATERWAY_VM_WINDOW=show` keeps it), so it doesn't come up over your work.
+`script/vm/e2e [--no-build] [options] [scenario...]` builds `Waterway.app` and the test's helper
+here (`script/bundle`), copies the working tree and them into the `macos-dev`
+[Lima](https://lima-vm.io) VM, waits for its load to settle, runs `script/e2e/run --no-build` in
+Terminal there, and copies the output to `target/e2e-vm/<timestamp>/`. The test takes over the
+VM's mouse and keyboard, not yours.
 
-The VM is a clone of Self's `self-macos` (`~/projects/self`, "Testing in a macOS VM" in its
-README), which is set up already: macOS 27 with automatic login, Homebrew with cliclick and
-ffmpeg, the U.S. and Slovak keyboard layouts, and Terminal allowed Accessibility and Screen
-Recording. `script/vm/waterway-macos.yaml` describes it.
-
-```sh
-limactl clone self-macos waterway-macos   # once (self-macos stopped)
-limactl edit --memory 6 waterway-macos    # once: Self's 4 GiB drops input under the recording
-limactl start waterway-macos              # script/vm/e2e does this when it's stopped
-limactl stop waterway-macos               # when you're done: it holds 6 GiB of memory
-```
-
-`script/vm/start` starts it the same way, its window hidden, for when work begins on something
-that will need a run: a VM just started is busy for minutes (a load of 40–60 in its first
-minute), and `script/vm/e2e` waits for the load to fall under 3 before it runs. Keep it running
-between runs.
-
-On top of Self's setup, the VM is kept quieter (in the VM, with Self's `SUDO_ASKPASS`):
+`macos-dev` is shared with Self (`~/projects/self`), whose runs take turns with Waterway's: a run
+holds a lock on the VM, and one that finds it held says whose it is and waits. The VM is kept up
+all day for both. `script/vm/start` starts it with its window hidden (`limactl` in the Dock shows
+it), for when work begins on something that will need a run: a VM just started is busy for minutes
+(a load of 40–60 in its first minute), and `script/vm/e2e` waits for the load to fall under 3
+before it runs. It's macOS 27 with automatic login, the U.S. and Slovak keyboard layouts, Terminal
+allowed Accessibility and Screen Recording, kept quiet (no Spotlight, Siri or widgets), with 8
+cores and 6 GiB of memory: the skill's `setup.md` says how it was made, and `SKILL.md` what to do
+when a run goes wrong.
 
 ```sh
-sudo -A mdutil -a -i off   # no Spotlight: each run writes a build, databases, screenshots, a video
-defaults write com.apple.assistant.support "Assistant Enabled" -bool false   # Siri off,
-launchctl disable gui/$(id -u)/com.apple.campo   # and its app, from the next login (SIP)
-defaults write com.apple.WindowManager StandardHideWidgets -bool true        # no widgets
-defaults write com.apple.WindowManager StageManagerHideWidgets -bool true
+script/vm/start             # starts it, its window hidden; script/vm/e2e does too
+limactl stop macos-dev      # only when you're asked: Self's sessions test in it too
 ```
-
-Not Reduce Motion: with it, nothing flies, and the test checks the flights. Nor `softwareupdate
---schedule off` (Self's README, step 8: on macOS 27 it deletes `AutomaticCheckEnabled`).

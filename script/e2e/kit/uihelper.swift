@@ -1,11 +1,14 @@
-// Input and window helper for the end-to-end test.
+// Input and window helper for a macOS app's end-to-end test (the macos-vm-e2e skill's kit: edit it
+// there, never in a project's copy, and vendor it again).
 //
-//   uihelper serve <ticks> <session log>
+//   uihelper serve <prefix> <ticks> <session log>
 //                                       the test's driver, for the whole run: commands on stdin,
-//                                       a line each, and a line back for each (see The driver)
+//                                       a line each, and a line back for each (see The driver);
+//                                       <prefix> starts the app's log lines (`[waterway]`)
 //   uihelper key <code> [cmd|shift|...] presses a key by virtual key code (48 = Tab)
 //   uihelper type <text>                types text, including characters like ď ľ ô
 //   uihelper click <x> <y> [2]          clicks at a point on screen (2: a double-click)
+//   uihelper rightclick <x> <y>         clicks there with the right button
 //   uihelper move <x> <y>...            moves the mouse to each point in turn
 //   uihelper drag <x> <y> <x> <y>...    presses at the first point, drags through the rest, and
 //                                       lets go at the last
@@ -27,6 +30,10 @@
 //
 // The commands that post (key to release) do it at a hand's pace on their own, and wait a little
 // before they exit. The driver posts the same events, each once the one before has arrived.
+//
+// The app's side of it is in the skill's app-contract.md: under its debug variable, a line for
+// each event it takes (`[app] input 17 key-down 36 t=…`), each tag taken once, and a tick every
+// 50 ms.
 import ApplicationServices
 import Carbon
 import CoreGraphics
@@ -34,6 +41,9 @@ import Foundation
 
 let args = CommandLine.arguments
 let environment = ProcessInfo.processInfo.environment
+/// The kit's version (its VERSION file): the driver answers `hello <version>` with ok only for its
+/// own, so a helper built from another copy of the kit says so before the run starts.
+let kitVersion = "1"
 
 // MARK: Logs
 
@@ -74,11 +84,20 @@ func describe(_ event: CGEvent) -> String {
 // MARK: Tags
 
 // With UIHELPER_LOG set (the e2e test's input.log), every event posted carries a tag, a number
-// counting up through the run, in its eventSourceUserData field (as Karabiner marks its own), and
-// gets a line in that file: when, its tag, what it is. The app logs the tag as it takes the event
-// (`input 17 key-down 36`, input_log.rs), and the session tap as it gets through the HID system,
-// so the logs say where an event that never arrived was lost. The next tag is kept in
+// counting up through the run, in its eventSourceUserData field (as other tools mark their own),
+// and gets a line in that file: when, its tag, what it is. The app logs the tag as it takes the
+// event (`input 17 key-down 36`, app-contract.md), and the session tap as it gets through the HID
+// system, so the logs say where an event that never arrived was lost. The next tag is kept in
 // <log>.next.
+//
+// In the field, the tag is under a marker, 0x7E2E in the top 16 bits: the app takes a field
+// without it (a person's typing, 0, or another tool's mark) as no tag, never dropping it as one
+// it has taken already. The logs have the tag alone.
+let tagMarker: Int64 = 0x7E2E << 48
+/// What the field holds for a tag.
+func marked(_ tag: Int64) -> Int64 { tagMarker | tag }
+/// The tag in a field, or 0: none, or not ours.
+func unmarked(_ field: Int64) -> Int64 { field >> 48 == 0x7E2E ? field & 0xFFFF_FFFF_FFFF : 0 }
 let inputLog = environment["UIHELPER_LOG"]
 var nextTag: Int64 = inputLog
     .flatMap { try? String(contentsOfFile: "\($0).next", encoding: .utf8) }
@@ -117,7 +136,7 @@ let betweenCharacters: useconds_t = 60_000
 let mouseLead: useconds_t = 15_000
 let buttonHeld: useconds_t = 10_000
 // A helper that exits with its events still on their way loses them, at times: the end of what
-// was typed went missing in the VM ("mlie" for "mlieko"), and under load whole keys (WORK.md). So
+// was typed went missing in the VM ("mlie" for "mlieko"), and under load whole keys. So
 // it waits before it exits, after typing, and a little after a key. The driver never exits.
 let settle: useconds_t = 250_000
 let keySettle: useconds_t = 50_000
@@ -137,9 +156,10 @@ func key(_ code: CGKeyCode, down: Bool, flags: CGEventFlags = [], text: String? 
     }
     return event
 }
-func mouse(_ type: CGEventType, _ point: CGPoint, clicks: Int64 = 1) -> CGEvent {
+func mouse(_ type: CGEventType, _ point: CGPoint, clicks: Int64 = 1,
+           button: CGMouseButton = .left) -> CGEvent {
     let event = CGEvent(mouseEventSource: source, mouseType: type, mouseCursorPosition: point,
-                        mouseButton: .left)!
+                        mouseButton: button)!
     if type != .mouseMoved { event.setIntegerValueField(.mouseEventClickState, value: clicks) }
     return event
 }
@@ -147,6 +167,14 @@ func mouse(_ type: CGEventType, _ point: CGPoint, clicks: Int64 = 1) -> CGEvent 
 /// The events of a command that posts (`key 36 cmd`: `command` is "key", `rest` "36 cmd"), or nil
 /// for another command.
 func steps(_ command: String, _ rest: String) -> [Step]? {
+    // `session <command>`: for another process's window (a system dialog): seen to arrive at the
+    // session tap, as the app never sees it.
+    if command == "session" {
+        let (inner, innerRest) = split(rest)
+        return steps(inner, innerRest)?.map {
+            Step(event: $0.event, pause: $0.pause, ack: .session, paced: $0.paced)
+        }
+    }
     let words = rest.split(separator: " ").map(String.init)
     // For the mouse's commands: "x y" pairs.
     var points: [CGPoint] {
@@ -193,6 +221,11 @@ func steps(_ command: String, _ rest: String) -> [Step]? {
                               pause: click < times ? buttonHeld : 0, ack: .app))
         }
         return steps
+    case "rightclick":
+        let point = points[0]
+        return [Step(event: mouse(.mouseMoved, point), pause: mouseLead, ack: .session),
+                Step(event: mouse(.rightMouseDown, point, button: .right), pause: buttonHeld, ack: .app),
+                Step(event: mouse(.rightMouseUp, point, button: .right), pause: 0, ack: .app)]
     case "move":
         return points.map { Step(event: mouse(.mouseMoved, $0), pause: mouseLead, ack: .session) }
     case "drag":
@@ -223,10 +256,6 @@ func steps(_ command: String, _ rest: String) -> [Step]? {
 }
 
 // MARK: The driver
-
-// With UIHELPER_POST_TO_APP set, the driver posts keys and typing straight to the app
-// (CGEventPostToPid), not through the HID system. It lost as much as the HID system did (WORK.md).
-let postToApp = environment["UIHELPER_POST_TO_APP"] != nil
 
 /// What the driver has seen arrive: at its session tap, in the app's log, and the app's ticks.
 final class Arrivals {
@@ -313,7 +342,7 @@ func startSessionTap(log: String) -> Bool {
             append("\(now()) - tap disabled (\(type.rawValue)), enabled again", to: sessionLog)
             CGEvent.tapEnable(tap: tap!, enable: true)
         } else {
-            let tag = event.getIntegerValueField(.eventSourceUserData)
+            let tag = unmarked(event.getIntegerValueField(.eventSourceUserData))
             if tag != 0 { arrivals.atSession(tag) }
             if tag != 0 || ![.mouseMoved, .leftMouseDragged].contains(type) {
                 append("\(now()) \(tag) \(describe(event))", to: sessionLog)
@@ -367,29 +396,27 @@ enum Delivery { case arrived(tries: Int), lost(String) }
 let ticksToWait = 10
 /// Posts an event and waits for it to arrive, posting it again (with the same tag, which the app
 /// takes once) when it looks lost: when the app's run loop has turned 10 times (`tick`s, 500 ms)
-/// since it got through the HID system, or since it was posted straight to the app, without
-/// taking it; or when it hasn't got through the HID system in 2 s. After 3 ticks, all of the 10
-/// events posted again in a run got there twice: the app had them late (modifiers most).
+/// since it got through the HID system without taking it; or when it hasn't got through the HID
+/// system in 2 s. After 3 ticks, all of the 10 events posted again in a run got there twice: the
+/// app had them late (modifiers most).
 func deliver(_ step: Step) -> Delivery {
     let tag = takeTag()
-    step.event.setIntegerValueField(.eventSourceUserData, value: tag)
+    step.event.setIntegerValueField(.eventSourceUserData, value: marked(tag))
     for attempt in 1...5 {
         append("\(now()) \(tag) \(describe(step.event))\(attempt > 1 ? " again" : "")", to: inputLog)
         let posted = seconds()
-        let ticksAtPost = arrivals.state(of: tag).ticks
         var ticksAtSession: Int?
         step.event.timestamp = CGEventTimestamp(clock_gettime_nsec_np(CLOCK_UPTIME_RAW))
-        let direct = postToApp && isKeyboard(step.event) && appAlive()
-        if direct { step.event.postToPid(appPid!) } else { step.event.post(tap: .cghidEventTap) }
+        step.event.post(tap: .cghidEventTap)
         waiting: while true {
             usleep(1_000)
             let alive = appAlive()
             let state = arrivals.state(of: tag)
             // An app that's quit (⌘Q) takes nothing more: what gets through the HID system is it.
             let wantsApp = step.ack == .app && alive
-            if state.inApp || (!wantsApp && (state.atSession || direct)) { return .arrived(tries: attempt) }
-            if direct || state.atSession {
-                if ticksAtSession == nil { ticksAtSession = direct ? ticksAtPost : state.ticks }
+            if state.inApp || (!wantsApp && state.atSession) { return .arrived(tries: attempt) }
+            if state.atSession {
+                if ticksAtSession == nil { ticksAtSession = state.ticks }
                 if state.ticks - ticksAtSession! >= ticksToWait { break waiting }
             } else if seconds() - posted > 2 {
                 break waiting
@@ -402,18 +429,26 @@ func deliver(_ step: Step) -> Delivery {
     return .lost("never arrived, in 5 tries: \(describe(step.event))")
 }
 
+/// A command's first word, and the rest.
+func split(_ line: String) -> (String, String) {
+    line.firstIndex(of: " ").map {
+        (String(line[..<$0]), String(line[line.index(after: $0)...]))
+    } ?? (line, "")
+}
+
 /// Reads commands, one a line, and answers each with a line: `ok <sent again> <ms>` once all its
-/// events have arrived, or `fail <why>`. `app <pid> <log>` names the app that takes them and the
-/// log it writes (each time it's launched). At the end of the input it writes its totals to the
-/// input log and stderr.
+/// events have arrived, or `fail <why>`. `hello <version>` is answered ok only for the kit's own
+/// version; `app <pid> <log>` names the app that takes them and the log it writes (each time it's
+/// launched). At the end of the input it writes its totals to the input log and stderr.
 func drive() {
     var commands = 0, events = 0, again = 0
     while let line = readLine() {
-        let (command, rest) = line.firstIndex(of: " ").map {
-            (String(line[..<$0]), String(line[line.index(after: $0)...]))
-        } ?? (line, "")
+        let (command, rest) = split(line)
         var reply: String
-        if command == "app" {
+        if command == "hello" {
+            reply = rest == kitVersion ? "ok \(kitVersion)"
+                : "fail the driver is the kit's version \(kitVersion), the script \(rest): vendor the kit again"
+        } else if command == "app" {
             let words = rest.split(separator: " ", maxSplits: 1).map(String.init)
             appPid = words.first.flatMap { pid_t($0) }
             if words.count > 1 { appLog.follow(words[1]) }
@@ -421,11 +456,14 @@ func drive() {
             reply = "ok 0 0"
         } else if let steps = steps(command, rest) {
             commands += 1
-            append("\(now()) - \(line)", to: inputLog)
+            // What's typed into another process's window (a password, into a system dialog) stays
+            // out of the log.
+            let secret = command == "session" && rest.hasPrefix("type ")
+            append("\(now()) - \(secret ? "session type (\(rest.count - 5) characters)" : line)", to: inputLog)
             let started = seconds()
             var tries = 0
             var failure: String?
-            if ["key", "type"].contains(command) && !postToApp { failure = waitForKeyboard() }
+            if ["key", "type"].contains(command) { failure = waitForKeyboard() }
             for step in steps where failure == nil {
                 switch deliver(step) {
                 case .arrived(let count): tries += count
@@ -464,18 +502,13 @@ let command = args.count > 1 ? args[1] : ""
 // The text `type` takes is one argument, as it is.
 if let steps = steps(command, args.dropFirst(2).joined(separator: " ")) {
     append("\(now()) - \(args.dropFirst().joined(separator: " "))", to: inputLog)
-    let postTo = environment["UIHELPER_POST_TO"].flatMap { pid_t($0) }
     for step in steps {
         if inputLog != nil {
             let tag = takeTag()
-            step.event.setIntegerValueField(.eventSourceUserData, value: tag)
+            step.event.setIntegerValueField(.eventSourceUserData, value: marked(tag))
             append("\(now()) \(tag) \(describe(step.event))", to: inputLog)
         }
-        if let postTo, isKeyboard(step.event) {
-            step.event.postToPid(postTo)
-        } else {
-            step.event.post(tap: .cghidEventTap)
-        }
+        step.event.post(tap: .cghidEventTap)
         usleep(step.pause)
     }
     usleep(command == "type" ? settle : command == "key" ? keySettle : 0)
@@ -487,12 +520,13 @@ if let steps = steps(command, args.dropFirst(2).joined(separator: " ")) {
 
 switch command {
 case "serve":
-    guard args.count > 3 else { exit(2) }
-    let ticks = Follower(args[2])
-    _ = startSessionTap(log: args[3])
+    guard args.count > 4 else { exit(2) }
+    let inputLine = "\(args[2]) input "
+    let ticks = Follower(args[3])
+    _ = startSessionTap(log: args[4])
     // The app's log and its ticks, read every 2 ms on this thread, the commands on another.
     let timer = CFRunLoopTimerCreateWithHandler(nil, CFAbsoluteTimeGetCurrent(), 0.002, 0, 0) { _ in
-        for line in appLog.lines() where line.hasPrefix("[waterway] input ") {
+        for line in appLog.lines() where line.hasPrefix(inputLine) {
             let words = line.split(separator: " ")
             if words.count > 2, let tag = Int64(words[2]), tag != 0 { arrivals.inApp(tag) }
         }
@@ -552,6 +586,6 @@ case "permissions":
     if request && !screenRecording { screenRecording = CGRequestScreenCaptureAccess() }
     print("accessibility \(accessibility ? "yes" : "no") screen-recording \(screenRecording ? "yes" : "no")")
 default:
-    FileHandle.standardError.write("usage: uihelper serve <ticks> <session log> | key <code> [modifiers] | type <text> | click <x> <y> [2] | move <x> <y>... | drag <x> <y> <x> <y>... | scroll <pixels> [n] [ms] | release | watch <file> | window <pid> [front] | windows | count <pid> | screen | keyboard [id] | permissions [--request]\n".data(using: .utf8)!)
+    FileHandle.standardError.write("usage: uihelper serve <prefix> <ticks> <session log> | key <code> [modifiers] | type <text> | click <x> <y> [2] | rightclick <x> <y> | move <x> <y>... | drag <x> <y> <x> <y>... | scroll <pixels> [n] [ms] | release | watch <file> | window <pid> [front] | windows | count <pid> | screen | keyboard [id] | permissions [--request]\n".data(using: .utf8)!)
     exit(2)
 }

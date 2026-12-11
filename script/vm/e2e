@@ -1,80 +1,8 @@
 #!/usr/bin/env bash
-# Runs script/e2e/run in the waterway-macos VM (see "Testing in a macOS VM" in README.md) and
-# copies its output to target/e2e-vm/<timestamp>/. Your own mouse and keyboard stay yours.
+# Runs script/e2e/run in the macos-dev VM and copies its output to target/e2e-vm/<timestamp>/
+# (see "Testing in a macOS VM" in README.md).
 #
-#   script/vm/e2e [--no-build] [script/e2e/run's options and scenarios...]
+#   script/vm/e2e [--no-build] [--record] [--load N] [scenario...]
 #
-# Waterway.app is built here (script/bundle) and copied in: the VM runs on the same Mac, with
-# fewer cores and no warm target/. --no-build copies the Waterway.app you already have. The rest
-# goes to script/e2e/run: its options (--record, --post-to-pid, --load N) and the scenarios to
-# run (all of them without; `script/e2e/run --list` names them).
-#
-# The test runs in Terminal in the VM's desktop session. Programs started over SSH aren't part
-# of that session, so they can't open windows or post events there, and Terminal is the app
-# that has Accessibility and Screen Recording permission in the VM.
-set -euo pipefail
-cd "$(dirname "$0")/../.."
-vm=${WATERWAY_VM:-waterway-macos}
-ssh_config="$HOME/.lima/$vm/ssh.config"
-in_vm() { ssh -F "$ssh_config" "lima-$vm" "$@"; }
-app=target/release/bundle.noindex/Waterway.app
-
-build=1
-[[ "${1:-}" != "--no-build" ]] || { build= && shift; }
-run_options=
-(($# == 0)) || run_options=$(printf ' %q' "$@")
-[[ -z "$build" ]] || script/bundle >/dev/null
-[[ -d "$app" ]] || { echo "no $app: run without --no-build" >&2; exit 1; }
-
-mkdir -p target/e2e
-[[ target/e2e/uihelper -nt script/e2e/uihelper.swift ]] ||
-  swiftc -O script/e2e/uihelper.swift -o target/e2e/uihelper
-
-script/vm/start
-script/vm/sync
-in_vm "mkdir -p waterway/$(dirname "$app") waterway/target/e2e"
-rsync -a --delete -e "ssh -F $ssh_config" "$app/" "lima-$vm:waterway/$app/"
-# After the sync: the helper must be newer than its source there, or the run compiles it again.
-rsync -a -e "ssh -F $ssh_config" target/e2e/uihelper "lima-$vm:waterway/target/e2e/uihelper"
-in_vm "touch waterway/target/e2e/uihelper"
-
-# A VM just started is busy for a few minutes (everything that starts at login): the first run on
-# one started at a load of 55, its input reached the app up to 1.5 s late, and a key's events still on their
-# way when the helper that posted them exited were lost. Wait for it to settle (or 4 minutes).
-in_vm 'for i in $(seq 48); do
-    load=$(sysctl -n vm.loadavg | cut -d" " -f2)
-    awk -v load="$load" "BEGIN { exit !(load < 3) }" && exit 0
-    [ "$i" = 1 ] && echo "waiting for the VM to settle: a load of $load" >&2
-    sleep 5
-  done
-  echo "the load is still $load: going on" >&2'
-
-# A .command file opens in Terminal. This one leaves the test's exit status next to its output.
-in_vm 'cat > ~/e2e.command && chmod +x ~/e2e.command' <<EOF
-#!/bin/zsh -l
-cd ~/waterway
-script/e2e/run --no-build$run_options 2>&1 | tee ~/e2e.log
-echo \${pipestatus[1]} > ~/e2e.status
-EOF
-# A fresh Terminal each run. Let the old one quit completely first: open fails with error -600
-# on a Terminal that's still quitting.
-in_vm 'rm -f ~/e2e.status; : > ~/e2e.log
-  killall Terminal 2>/dev/null
-  for i in $(seq 50); do pgrep -x Terminal >/dev/null || break; sleep 0.2; done
-  killall -9 Terminal 2>/dev/null
-  for i in 1 2 3 4 5; do open -a Terminal ~/e2e.command && exit 0; sleep 2; done; exit 1'
-
-# Show the output as it comes, until the status file appears (or 15 minutes pass).
-status=$(in_vm 'tail -n +1 -f ~/e2e.log >&2 & tailer=$!
-  for i in $(seq 900); do [ -e ~/e2e.status ] && break; sleep 1; done
-  sleep 0.5; kill $tailer
-  cat ~/e2e.status 2>/dev/null ||
-    echo "no result after 15 minutes: look at the VM window (limactl in the Dock)" >&2')
-
-run=$(in_vm 'ls -1d ~/waterway/target/e2e/2*/ 2>/dev/null | tail -1')
-if [[ -n "$run" ]]; then
-  mkdir -p target/e2e-vm
-  rsync -a -e "ssh -F $ssh_config" "lima-$vm:$run" "target/e2e-vm/$(basename "$run")/"
-  echo "Output: target/e2e-vm/$(basename "$run")/"
-fi
-exit "${status:-1}"
+# The macos-vm-e2e skill's kit does it (script/e2e/kit/vm-e2e, which says more).
+exec "$(dirname "$0")/../e2e/kit/vm-e2e" "$@"
