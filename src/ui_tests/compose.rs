@@ -213,11 +213,19 @@ pub fn run(ui: &mut Ui) -> Checked {
     ui.wait(ms(500));
     ui.type_text("nobody@example.com");
     ui.key("tab tab");
-    ui.type_text("Not this one");
-    // Saved as it's written, a moment after the last change.
+    ui.type_text("Not");
+    // Saved as it's written, a moment after the last change: the first save, in the middle of the
+    // subject, leaves the keyboard there (in the VM, what was typed after it once went missing).
+    ui.advance(ms(2000));
+    let first = draft_titled(ui, "Not");
+    ui.check("saved as it's written", !first.is_empty())?;
+    ui.type_text(" this one");
     ui.advance(ms(2000));
     let saved = draft_titled(ui, "Not this one");
-    ui.check("it's saved as a draft", !saved.is_empty())?;
+    ui.check(
+        "what's typed after it goes on in the subject, saved too",
+        saved == first,
+    )?;
     let discarded: i64 = saved.parse().unwrap();
     ui.key_logs(
         "cmd-shift-backspace",
