@@ -350,6 +350,13 @@ launch() { # launch [extra args...]
 }
 window_found() { "$helper" window "$app_pid" >/dev/null 2>&1; }
 app_exited() { ! kill -0 "$app_pid" 2>/dev/null; }
+# quit_browser: Safari, which a link opened, quit once it's started (it can start after the app
+# says it opened the link, and quit before that it would come up later, over the app), and gone.
+quit_browser() {
+  wait_for 5 pgrep -xq Safari
+  killall Safari 2>/dev/null
+  wait_for 5 bash -c '! pgrep -xq Safari'
+}
 
 # MARK: Recording
 
@@ -380,6 +387,9 @@ cleanup() {
   [[ -n "${recorder_pid:-}" ]] && kill -INT "$recorder_pid" 2>/dev/null
   [[ -n "${app_pid:-}" ]] && kill "$app_pid" 2>/dev/null
   killall Preview 2>/dev/null
+  # The link the test clicks opens Safari, which would stay open, and come back at the next
+  # boot.
+  killall Safari 2>/dev/null
   "$helper" release 2>/dev/null
   [[ -n "${watcher_pid:-}" ]] && kill "$watcher_pid" 2>/dev/null
   [[ -n "${loaders[*]:-}" ]] && kill ${loaders[*]} 2>/dev/null
@@ -1352,14 +1362,13 @@ log_mark
 click "${position%,*}" "${position#*,}"
 check "a click on the link opens it in the browser" \
   wait_for 3 log_since "opened link https://weeklybyte.news/"
-killall Safari 2>/dev/null
-sleep 0.5
+quit_browser
 position=$(at "image cid:hero@weeklybyte.news")
 log_mark
 click "${position%,*}" "${position#*,}"
 check "a click on the picture opens the link it's in, not the picture" \
   wait_for 3 log_since "opened link https://weeklybyte.news/212/crdts"
-killall Safari 2>/dev/null
+quit_browser
 log_mark
 key $KEY_O shift
 check "⇧O opens its original, its HTML as it came, in a window of its own" \

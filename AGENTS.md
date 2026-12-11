@@ -44,9 +44,16 @@ phases.
   asks: `script/vm/e2e [--no-build]`. It builds `Waterway.app` here, runs `script/e2e/run` in the
   VM and copies the output to `target/e2e-vm/<timestamp>/`. Run it after UI changes and look
   at the screenshots: checks can pass while something looks wrong.
-- `script/vm/e2e` starts the VM when it's stopped, hiding its window (`limactl` in the Dock) so
-  it doesn't come up over the user's work. Stop it when your work is done (not between
-  runs): `limactl stop waterway-macos`. It holds 6 GiB of memory and doesn't fit next to the
+- Start the VM as soon as work begins on something that will need an e2e run (a UI change, a
+  phase), not when the first run is due: `script/vm/start` boots it with its window hidden
+  (`limactl` in the Dock) so it doesn't come up over the user's work, and returns once its
+  desktop is up. A VM just started is busy for minutes (a load of 40–60 in its first minute),
+  and input posted then arrives late or never; `script/vm/e2e` waits for the load to fall under
+  3 before a run (up to 4 minutes), and starts the VM itself if it's stopped. Keep it running
+  between runs and while you fix what a run found: don't restart it in between. Stop it when
+  your work is done: `limactl stop waterway-macos`. Another Claude session may ask for the slot
+  for Self's `self-macos`: hand it over between runs, never during one, and ask to be told when
+  it's free again. It holds 6 GiB of memory and doesn't fit next to the
   `other-project` VM: if `limactl list` shows `other-project` running, ask the user first. (With
   4 GiB it swapped and dropped input in most runs: keep it at 6.) It has 8 of the Mac's 12
   cores, which keeps the Mac busy while it runs: with 4, both runs dropped typed characters and
@@ -58,6 +65,9 @@ phases.
   missing there never got to the app. If keys go nowhere from the start, macOS may be showing
   a permission dialog in the VM's window: ask the user to click Allow there. (Self's AGENTS.md
   has more on the VM's quirks.)
+- Over SSH, never run an `osascript` that talks to another app in the VM (System Events, Finder):
+  macOS puts a permission prompt up in the VM's window for it, which takes the keyboard from a
+  test. Read settings with `defaults`, and processes with `ps` and `pgrep`.
 - If the recording shows the lock screen (and no screenshots were saved), the VM's screen lock
   or screen saver came back on: in the VM, `sysadminctl -screenLock off -password "$(cat
   ~/password)"` and `defaults -currentHost write com.apple.screensaver idleTime -int 0` (Self's

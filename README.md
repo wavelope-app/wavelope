@@ -519,3 +519,21 @@ limactl edit --memory 6 waterway-macos    # once: Self's 4 GiB drops input under
 limactl start waterway-macos              # script/vm/e2e does this when it's stopped
 limactl stop waterway-macos               # when you're done: it holds 6 GiB of memory
 ```
+
+`script/vm/start` starts it the same way, its window hidden, for when work begins on something
+that will need a run: a VM just started is busy for minutes (a load of 40–60 in its first
+minute), and `script/vm/e2e` waits for the load to fall under 3 before it runs. Keep it running
+between runs.
+
+On top of Self's setup, the VM is kept quieter (in the VM, with Self's `SUDO_ASKPASS`):
+
+```sh
+sudo -A mdutil -a -i off   # no Spotlight: each run writes a build, databases, screenshots, a video
+defaults write com.apple.assistant.support "Assistant Enabled" -bool false   # Siri off,
+launchctl disable gui/$(id -u)/com.apple.campo   # and its app, from the next login (SIP)
+defaults write com.apple.WindowManager StandardHideWidgets -bool true        # no widgets
+defaults write com.apple.WindowManager StageManagerHideWidgets -bool true
+```
+
+Not Reduce Motion: with it, nothing flies, and the test checks the flights. Nor `softwareupdate
+--schedule off` (Self's README, step 8: on macOS 27 it deletes `AutomaticCheckEnabled`).
