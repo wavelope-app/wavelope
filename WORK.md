@@ -11,6 +11,18 @@ Newest first within each section. See TASK.md for the brief.
       message out of it has nowhere to fly; drawers along its bottom would give it somewhere,
       a click on one opening it in the main window.
 
+### Phase 4.12 follow-ups
+
+- [ ] After a word with an emoji of its own (`ok`, `Hi`), ⌃⌘Space shows macOS's compact
+      suggestion (👍 👌 ✅ ⌄) instead of the picker, and picking from it inserts nothing: the
+      field is asked for the text around the cursor, but nothing comes back to replace the word
+      (no `replace_text_in_range`). Self does the same (gpui's, the same revision), seen in the
+      VM on 2026-12-11. The chevron in it opens the full picker, which works.
+- [ ] A click on a new message's sheet between the body's text and the signature (not on a field)
+      took the keyboard out of the body: what was typed next went nowhere (`key space:
+      nothing`). Seen once in the VM, from an emoji probe; a click there could put the cursor at
+      the end of the body.
+
 ### Phase 3 follow-ups
 
 - [ ] `⌘K` with nothing usable on the clipboard (or selected) does nothing: it should ask for the
@@ -149,6 +161,33 @@ Newest first within each section. See TASK.md for the brief.
       Slovak reply marks its words as misspelled).
 
 ## Done
+
+### 2026-12-11: Phase 4.12, diacritics as you type; the emoji picker checked (branch `phase-4.12`)
+
+- **The emoji picker (⌃⌘Space)**: nothing to change. In the VM it opens at the cursor and puts
+  the emoji in, by Return after a search or a click, in a new message's body and subject, a reply
+  in a thread, a reply in a message's own window and the search field, as in Self (the same text
+  field code, the same gpui, no binding of ours for ⌃⌘Space). The operator found it working too:
+  an older build's. What isn't Self's either is in the follow-ups (the compact suggestion after a
+  word).
+- **Diacritics as you type**, from Self (its commits `1577a6b` and `15b57cc`): in a Slovak
+  message, a misspelled word typed without its diacritics gets them when a space, a mark that ends
+  a word or Return (in the body) finishes it, if it's clearly one word (`Spelling::diacritics_fix`,
+  Self's, with its frequency list, `dictionaries/sk_SK_frequencies.txt`, and
+  `script/fetch-word-frequencies`). ⌘Z takes them off, ⇧⌘Z puts them back. Waterway's own: no
+  `*` ending a word (no Markdown here); monospaced text and links left alone (Self leaves code);
+  the word keeps its own styles (bold); the word read before the edit and checked again after it
+  (a list's autoformatting can change what's before the cursor); learned and ignored words count
+  through `is_correct` (Waterway has no per-message ignored words). Settings has a Writing section
+  with its switch (`add_diacritics`, on unless off). Log lines: `added diacritics: WORD → FIXED`,
+  `diacritics as you type on|off`, `diacritics switch at X,Y` (AGENTS.md).
+- Tests: unit tests for the fix (Self's, with the words the tests type: `sanky`, `Dakujem`,
+  `chatee` left alone), what finishes a word, and what ends one; off screen, the `diacritics`
+  scenario (17 checks: a space, a period, a comma, a question mark and Return; ⌘Z, ⇧⌘Z; `nas`
+  left alone; the switch clicked off, saved, and nothing changing then); in the VM, `compose`
+  types `Beriem aj sanky.` through the Slovak keyboard and checks it's `sánky.` (its log line and
+  the saved body, as before). Unit 230; off screen 518 checks; the VM's core and settings, 139
+  checks; the full tier, 222 checks in 17 scenarios, all passed.
 
 ### 2026-12-11: ⌘Z under a question undoes nothing (Edit → Undo greyed out)
 
