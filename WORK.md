@@ -162,6 +162,16 @@ Newest first within each section. See TASK.md for the brief.
 
 ## Done
 
+### 2026-12-11: Phase 4.12, Tab out of a field finishes its last word (branch `phase-4.12`)
+
+- The operator's ask, after the preview: Tab out of the subject should put the diacritics on its
+  last word, as a space does (Self leaves the title's last word: ⌘Z in the body can't take it
+  back). Tab, ⇧Tab and Return leaving a field (compose's `next_field`, `previous_field`) call
+  `TextField::finish_word`: only a word being typed at the cursor (`typing_offset`), so tabbing
+  through a draft opened again, or after ⌘Z took the marks off, changes nothing. ⌘Z there takes
+  them off (⇧Tab back to the subject first). Off screen, `diacritics` checks it (20 checks); unit
+  230, off screen 521, the VM's core 138.
+
 ### 2026-12-11: Phase 4.12, diacritics as you type; the emoji picker checked (branch `phase-4.12`)
 
 - **The emoji picker (⌃⌘Space)**: nothing to change. In the VM it opens at the cursor and puts
