@@ -7,11 +7,6 @@ Newest first within each section. See TASK.md for the brief.
 
 ### The e2e (branch `e2e-input`)
 
-- [ ] e2e-plan.md's step 5: the VM's suite in `core` and `full`; AGENTS.md (Build and test, the
-      log lines, the VM's quirks) and README's testing section. Dark mode left the VM with the ⋮
-      menu (step 4): `core` should see it once more in a real window (its title bar is macOS's),
-      and the new sender's band and the HTML newsletter, which the plan gave `core`, are checked
-      off screen now, the VM only opening them for its pictures.
 - [ ] Off screen, the window is never active (the run loop would put it on screen), so gpui's
       focus and blur listeners never run there: leaving a field is the VM's alone. Moving the
       app's animations onto gpui's clock (`cx.background_executor().now()`, about 70 places)
@@ -203,6 +198,32 @@ Newest first within each section. See TASK.md for the brief.
       Slovak reply marks its words as misspelled).
 
 ## Done
+
+### 2026-12-11: The VM's suite in two tiers, `core` and `full` (branch `e2e-input`)
+
+- e2e-plan.md's step 5 (`main` fast-forwarded to the branch first, at step 4's end).
+  `script/vm/e2e core` runs `core=` in `script/e2e/run`, on every UI change: launch, drawers
+  (⇧Tab, ⇧⌥Tab and ⇧⌫ through macOS's text system), thread (reading through on the real clock,
+  the column gliding, archiving from a page and ⌘Z, the envelope flying), reply (Slovak, the
+  keyboard switched and back, the number row), later, compose, news (the newsletter's picture in
+  a real window, its original's web view), dark and relaunch: 9 scenarios, 137 checks. `full`,
+  or no names, runs all 17 (209 checks) before a phase is merged. The tiers are Waterway's
+  (`script/e2e/run` turns `core` and `full` into names for the kit's `e2e_run`); the kit is as
+  it was.
+- The scenarios that mixed the tiers are split: `attachment` (opened in Preview, Waterway still in
+  front), `sent-thread` (the real mouse over a message in the sample's sent reply to Maria's
+  proposal, the contract under them not moving, and a click), `window` (a news message in a window
+  of its own, archived there). The thread scenario now archives the invoice right after opening
+  it, its read state left to its countdown and unchecked there.
+- Dark mode is `core`'s again (`dark`): a list and a thread in dark in a real window, its title
+  bar macOS's. The new sender's band stays off screen (the VM opens one only in `full`, for the
+  double-click).
+- The plan's "done when": `core` passed 10 runs in a row, 137 of 137 each, nothing posted again
+  or lost, 55 s a run from the Mac with copying in and out (the slowest event to reach the app
+  133 ms); `full` 86 s; off screen, 15 scenarios in about 22 s.
+- AGENTS.md says which tier runs when and what goes in `core` (what the app can't do without, or
+  only macOS's own input, windows or clock can show); the Invariants' log lines are the off-screen
+  tests' too. README's VM paragraph goes by tier.
 
 ### 2026-12-11: The UI tested off screen on this Mac, `script/ui-test` (branch `e2e-input`)
 
