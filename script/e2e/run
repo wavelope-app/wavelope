@@ -103,6 +103,8 @@ same_thread() {
 selected() { grep -o 'selected email [0-9]*' "$log" | tail -1 | grep -o '[0-9]*$'; }
 selected_is() { [[ "$(selected)" == "$1" ]]; }
 selected_subject() { sql "select subject from emails where id = $(selected)"; }
+selected_subject_is() { [[ "$(selected_subject)" == "$1" ]]; }
+selected_in_thread_of() { same_thread "$(selected)" "$1" >/dev/null; }
 # glided <id>: since the mark, a message of the thread was drawn on its way up the page (in two
 # frames or more well below where it ended up), not where it ended up at once.
 glided() {
@@ -475,27 +477,27 @@ shot 01-inbox
 
 step "j and k move through the list (Sort through is one, read or not: h and l have nowhere to jump); c copies the address"
 key $KEY_J
-sleep 0.3
+wait_for 3 selected_subject_is "Q4 numbers"
 check "j selects the next message" equals "$(selected_subject)" "Q4 numbers"
 key $KEY_K
-sleep 0.3
+wait_for 3 selected_subject_is "[waterway] Build failed on main"
 check "k goes back" equals "$(selected_subject)" "[waterway] Build failed on main"
 key $KEY_L
-sleep 0.3
+wait_for 3 selected_subject_is "[waterway] Build failed on main"
 check "l stays: no section after this one" \
   equals "$(selected_subject)" "[waterway] Build failed on main"
 key $KEY_G shift
-sleep 0.3
+wait_for 3 selected_subject_is "[self] Pull request merged: Spelling page"
 check "G jumps to the last message, the oldest read" \
   equals "$(selected_subject)" "[self] Pull request merged: Spelling page"
 key $KEY_G
-sleep 0.3
+wait_for 3 selected_subject_is "[waterway] Build failed on main"
 check "g back to the first" equals "$(selected_subject)" "[waterway] Build failed on main"
 for _ in 1 2 3; do
   key $KEY_J
   sleep 0.15
 done
-sleep 0.3
+wait_for 3 selected_subject_is "5 Rust roles that match your profile"
 check "three down, a new sender's, among the rest by its date" \
   equals "$(selected_subject)" "5 Rust roles that match your profile"
 recruiter=$(selected)
@@ -766,7 +768,7 @@ for _ in 1 2 3; do
   key $KEY_K
   sleep 0.15
 done
-sleep 0.3
+wait_for 3 selected_subject_is "Contract for the redesign"
 check "G and k three times: the oldest unread (the read mail is older), the contract's thread" \
   equals "$(selected_subject)" "Contract for the redesign"
 log_mark
@@ -907,7 +909,7 @@ sleep 0.3
 key $KEY_J
 sleep 0.3
 key $KEY_J
-sleep 0.3
+wait_for 3 selected_subject_is "Večera v sobotu?"
 check "g, j, j: Jana's, the third" equals "$(selected_subject)" "Večera v sobotu?"
 log_mark
 key $KEY_RETURN
@@ -1014,7 +1016,7 @@ check "Escape: the list" wait_for 3 log_since "showed list"
 
 step "From the newest, l goes on down the list and h back; m marks it unread and read"
 key $KEY_G
-sleep 0.3
+wait_for 3 selected_in_thread_of "$dinner"
 check "g: Jana's thread, the newest since my reply" same_thread "$(selected)" "$dinner"
 key $KEY_J
 sleep 0.3
@@ -1042,7 +1044,7 @@ shot 08c-back-to-inbox
 check "the build, read now, stays where it was, selected: the second" \
   equals "$(selected_subject)" "[waterway] Build failed on main"
 key $KEY_J
-sleep 0.3
+wait_for 3 selected_subject_is "Q4 numbers"
 check "j: the Q4 numbers" equals "$(selected_subject)" "Q4 numbers"
 
 step "D puts a message in Get back to, a drawer of its own; S back in Sort through"
@@ -1143,7 +1145,7 @@ for _ in 1 2 3 4; do
   key $KEY_J
   sleep 0.15
 done
-sleep 0.3
+wait_for 3 selected_subject_is "Partnership opportunity"
 check "g and j four times: the new sender's, unread" \
   equals "$(selected_subject)" "Partnership opportunity"
 
@@ -1189,7 +1191,7 @@ key $KEY_1
 check "1 back to the inbox" wait_for 3 log_since "showed tab inbox"
 sleep 0.3
 key $KEY_G
-sleep 0.3
+wait_for 3 selected_in_thread_of "$dinner"
 check "g: the newest, Jana's thread, read or not" same_thread "$(selected)" "$dinner"
 
 step "On the Slovak keyboard the number row types ľ, š, č…, and still shows the tabs"
@@ -1561,7 +1563,7 @@ check "1 shows the inbox" wait_for 3 log_since "showed tab inbox"
 sleep 0.3
 # Jana's thread is first, the newest since my reply: the build is under it.
 key $KEY_J
-sleep 0.3
+wait_for 3 selected_subject_is "[waterway] Build failed on main"
 check "j: the build" equals "$(selected_subject)" "[waterway] Build failed on main"
 deleted=$(selected)
 key $KEY_BACKSPACE
@@ -1625,7 +1627,7 @@ key $KEY_1
 check "1 shows the inbox" wait_for 3 log_since "showed tab inbox"
 sleep 0.3
 key $KEY_J
-sleep 0.3
+wait_for 3 selected_subject_is "[waterway] Build failed on main"
 check "j: the build, under Jana's thread" \
   equals "$(selected_subject)" "[waterway] Build failed on main"
 forge=$(selected)
@@ -1714,7 +1716,7 @@ sleep 0.3
 check "l jumps to the next date's first message" \
   bash -c "[[ '$(selected)' != '$newest_archived' ]] && [[ -n '$(selected)' ]]"
 key $KEY_H
-sleep 0.3
+wait_for 3 selected_is "$newest_archived"
 check "h back to the first date's" equals "$(selected)" "$newest_archived"
 key $KEY_RETURN
 check "Return opens a message, on its sheet" wait_for 3 log_since "opened email"
@@ -1823,7 +1825,7 @@ check "and goes to its last message, the oldest" wait_for 3 equals "$(selected)"
 sleep 0.5
 shot 15b-archive-end
 key $KEY_G
-sleep 0.3
+wait_for 3 selected_is "$newest_archived"
 check "g back to the first" equals "$(selected)" "$newest_archived"
 
 step "⌃D and ⌃U in a list: half a page down and up, gliding, the selection staying where it is"
@@ -1861,7 +1863,7 @@ check "the same message still" equals "$(selected)" "$lower"
 back=$(at_since "email $lower in the list")
 check "where it was on the page" close_to "${back#*,}" "${before#*,}"
 key $KEY_G
-sleep 0.3
+wait_for 3 selected_is "$newest_archived"
 check "g: back to the first" equals "$(selected)" "$newest_archived"
 
 step "The ⋮ menu by keyboard: 0 opens it, and the keys move through it as through a list"
@@ -1936,7 +1938,7 @@ check "⇧⌫ shows the Trash" wait_for 3 log_since "showed tab trash"
 lunch=$(id_of "Lunch moved to Thursday")
 check "the sample's lunch is there" equals "$(mailbox_of "$lunch")" trash
 key $KEY_G shift
-sleep 0.3
+wait_for 3 selected_is "$lunch"
 check "G: the lunch, the oldest" selected_is "$lunch"
 log_mark
 key $KEY_RETURN
@@ -2016,7 +2018,7 @@ check "1 shows the inbox" wait_for 3 log_since "showed tab inbox"
 sleep 0.3
 # Not Jana's thread, the first: my reply in it waits to be sent, and stays (`Store::doomed`).
 key $KEY_J
-sleep 0.3
+wait_for 3 selected_subject_is "[waterway] Build failed on main"
 check "j: the build, under Jana's thread" \
   equals "$(selected_subject)" "[waterway] Build failed on main"
 aged=$(selected)
