@@ -278,13 +278,13 @@ scenario_drawers() {
 }
 
 scenario_thread() {
-  step "Read through the new mail from the oldest unread, in its thread"
+  # Tested off screen too, with the quote, m, h and the rest (src/ui_tests/thread.rs). Here, on the
+  # real clock, with the real mouse and Preview: reading through, the column gliding, the mouse over
+  # a message, an attachment opened, and archiving from a page, its envelope flying.
+  step "Read through the new mail from the oldest unread, in its thread: its countdown marks it read"
   contract=$(id_of "Contract for the redesign")
   partnership=$(id_of "Partnership opportunity")
   invoice=$(id_of "Faktúra 2026/11")
-  dinner=$(id_of "Večera v sobotu?")
-  q4=$(id_of "Q4 numbers")
-  build=$(id_of "[waterway] Build failed on main")
   proposal=$(id_of "Proposal: website redesign")
   proposal_reply=$(id_of "Re: Proposal: website redesign")
   key $KEY_G shift
@@ -300,41 +300,13 @@ scenario_thread() {
   check "Return opens it" wait_for 3 log_since "opened email $contract"
   check "in its thread: the proposal, the reply to it, then the contract" \
     wait_for 3 log_since "showed thread of email $contract: 3 messages"
-  check "the thread is in one place, Sort through, the proposal too: no labels" \
-    wait_for 3 log_since "labels of email $contract: none"
-  check "and its drawer, Sort through, still pulled out" \
-    wait_for 3 pulled_out_is inbox
+  check "its drawer, Sort through, still pulled out" wait_for 3 pulled_out_is inbox
   sleep 0.5
   shot 05-thread
-  check "the quote at the end of Maria's reply is hidden: a box under it shows it" \
-    wait_for 3 log_has "quote of email $contract at "
-  log_mark
-  key $KEY_Q
-  sleep 0.3
-  check "q doesn't show it (it approves a sender)" \
-    bash -c "! (tail -n +$log_start '$log' | grep -q 'showed the quote')"
-  key $KEY_Q ctrl
-  check "⌃Q shows it" wait_for 3 log_since "showed the quote of email $contract"
-  sleep 0.4
-  shot 05a-quote-shown
-  log_mark
-  key $KEY_Q ctrl
-  check "⌃Q again hides it" wait_for 3 log_since "hid the quote of email $contract"
-  check "its box back where it was" wait_for 3 log_since "quote of email $contract at "
-  position=$(at "quote of email $contract")
-  log_mark
-  click "${position%,*}" "${position#*,}"
-  check "a click on the box shows it again" wait_for 3 log_since "showed the quote of email $contract"
-  log_mark
-  key $KEY_Q ctrl
-  check "⌃Q hides it again, as it does while writing" \
-    wait_for 3 log_since "hid the quote of email $contract"
-  # The contract's end was on the page from the start: once a countdown starts, only another
-  # message being the current one stops it, and the quote's steps take longer than its 3 s.
   check "its end on the page 3 seconds, the contract is read" \
-    wait_for 4 log_has "email $contract seen after 3 s"
+    wait_for 5 log_has "email $contract seen after 3 s"
 
-  step "In a thread, j and k go from message to message, g and G to the first and the last"
+  step "In a thread, the column glides from message to message; the mouse over one makes it the current one"
   key $KEY_K
   check "k: the reply before it" wait_for 3 log_since "showed email $proposal_reply in its thread"
   sleep 0.5
@@ -359,32 +331,16 @@ scenario_thread() {
   sleep 0.5
   check "it grows in its place and the reply shrinks in its: the contract under them doesn't move" \
     close_to "$(sheet_at "$contract")" "$contract_y"
+
+  step "An attachment downloads when it's opened, and opens in the background"
   log_mark
   key $KEY_G shift
   check "G: the last, the contract" wait_for 3 log_since "showed email $contract in its thread"
-  key $KEY_M
-  check "m marks it unread" wait_for 3 log_since "marked email $contract unread"
-  check "it stays in the inbox, unread" \
-    equals "$(mailbox_of "$contract") $(seen_of "$contract")" "inbox 0"
-  key $KEY_M
-  check "m again marks it read" wait_for 3 log_since "marked email $contract read"
-  check "it stays in the inbox, read" equals "$(mailbox_of "$contract") $(seen_of "$contract")" "inbox 1"
-  check "and open" bash -c "! (tail -n +$log_start '$log' | grep -q 'showed list')"
+  key $KEY_H
+  check "h: the next thread up the list, a new sender's" wait_for 3 log_since "opened email $partnership"
   log_mark
   key $KEY_H
-  check "h goes on to the next thread up the list, a new sender's: by its date, as anyone's" \
-    wait_for 3 log_since "opened email $partnership"
-  check "a band over it says it's from a new sender" wait_for 3 log_has "band of email $partnership at "
-  sleep 0.4
-  shot 08-new-sender-next
-  log_mark
-  key $KEY_H
-  check "h again, the next one up" wait_for 3 log_since "opened email $invoice"
-  check "left within 3 seconds, the new sender's is still unread" equals "$(seen_of "$partnership")" 0
-  check "its HTML has a table, four rows in columns (see 06-attachment)" \
-    equals "$(sql "select (length(rich) - length(replace(rich, '\"Row\"', ''))) / 5 from emails where id = $invoice")" 4
-
-  step "Attachments download only when opened"
+  check "h again, the invoice" wait_for 3 log_since "opened email $invoice"
   attachment=$(sql "select id from attachments where email_id = $invoice")
   check "the invoice's PDF isn't downloaded" equals "$(sql "select path is null from attachments where id = $attachment")" 1
   check "its row is on screen" wait_for 3 log_has "attachment $attachment at "
@@ -394,12 +350,10 @@ scenario_thread() {
   check "a click downloads it" wait_for 5 log_has "downloaded attachment $attachment"
   check "and opens it" wait_for 3 log_has "opened attachment $attachment"
   check "into the Attachments folder" test -s "$dir/Attachments/$attachment/faktura-2026-11.pdf"
-  check "the database knows where" \
-    equals "$(sql "select path from attachments where id = $attachment")" "$dir/Attachments/$attachment/faktura-2026-11.pdf"
   check "open for 3 seconds, the invoice is read" wait_for 5 log_has "email $invoice seen after 3 s"
-  sleep 1
-  # It opened in the background (WATERWAY_OPEN_IN_BACKGROUND), so Waterway is still in front. (Don't
-  # click the toolbar to make sure: next to the traffic lights is the back button.)
+  # It opened in the background (WATERWAY_OPEN_IN_BACKGROUND). (Don't click the toolbar to make
+  # sure: next to the traffic lights is the back button.)
+  check "Waterway is still in front" app_in_front
   killall Preview 2>/dev/null
   sleep 0.3
 

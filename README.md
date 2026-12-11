@@ -472,7 +472,12 @@ first, then Return) and undoes it, asks before `x` moves an approved sender's me
 (Escape, then Return, then ⌘Z) and before `e` blocks them (Escape), shows an HTML newsletter (its
 images drawn, a tracking pixel left out, the Newsletter sticker by the sheet; a click on a link
 and on a picture opening the link, logged only), puts it in Get back to (it stays in News too)
-and undoes that, sees a new sender's band over their message and its label, New sender, stamped by
+and undoes that, reads through the new mail in its thread from the oldest unread (the quote at
+the end of a reply shown and hidden with ⌃Q and a click on its box, marked read 3 seconds after its
+end is on the page; j, k, g and G, the column gliding; the mouse over a message making it the
+current one, the one under it staying put; m; h going on up the list, a new sender's left unread),
+downloads an attachment when it's clicked, archives a message from its page, going on to the one
+under it, and brings it back with ⌘Z, sees a new sender's band over their message and its label, New sender, stamped by
 the sheet level with the subject (Sort through's drawer staying pulled out), the message marked read
 3 seconds after its end is on the page (counting down in its sheet's bottom left corner, its folded
 corner unfolding), finds its date in the margin on the left of its sheet and switches it between
@@ -504,11 +509,10 @@ message by double-clicking it and copies it (to the pasteboard; with nothing sel
 address), q still approving the sender after, opens one in Spam in
 a window of its own (its label an icon alone there), sees ⇧Tab, ⇧⌥Tab and ⇧⌫ get through macOS's text system to
 the drawers and tabs, reads through the new mail from
-the oldest, h going on to the next thread up the list (a
-message in its thread, all of it in Sort through and so unstamped, moving through it with j, k, g
-and G, marking read, a new sender's next by
-its date and skipped, archiving, undoing with the envelope flying back to its row), downloads and
-opens an attachment, replies in Slovak at the bottom of the thread (the language, keyboard and
+the oldest (its countdown marking it read, the column gliding from message to message in its
+thread, the mouse over one making it the current one), downloads and opens an attachment (in
+Preview, in the background: Waterway stays in front), archives it from its page (its envelope
+flying to the drawer, the next one sliding up) and brings it back with ⌘Z, replies in Slovak at the bottom of the thread (the language, keyboard and
 signature following the `.sk` address, the keyboard back to U.S. after) and sees the reply show at
 once in its place in the thread, then the page glide to it (where j puts it), puts a message in Get
 back to with `d` (flying to its drawer), opens that drawer with a click, puts it back with `s` and

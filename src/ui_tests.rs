@@ -22,6 +22,7 @@ mod menu;
 mod new_sender;
 mod news;
 mod spam;
+mod thread;
 mod trash;
 
 use std::{
@@ -53,6 +54,7 @@ const SCENARIOS: &[(&str, Scenario)] = &[
     ("new-sender", new_sender::run),
     ("drawers", drawers::run),
     ("spam", spam::run),
+    ("thread", thread::run),
     ("block", block::run),
     ("menu", menu::run),
     ("delete", delete::run),
@@ -493,6 +495,21 @@ impl Ui {
             return false;
         };
         ys.iter().filter(|&&y| (y - end).abs() > 40).count() >= 2
+    }
+
+    /// Whether, since `log_mark`, `what` was drawn in two frames or more well below (40 points)
+    /// where it ended up: it rose into place, not there at once (as the VM's `glided` and
+    /// `rose_into_place`).
+    pub fn rose(&self, what: &str) -> bool {
+        let ys: Vec<i32> = self.positions_since(what).iter().map(|&(_, y)| y).collect();
+        let Some(&end) = ys.last() else {
+            return false;
+        };
+        let rose = ys.iter().filter(|&&y| y > end + 40).count() >= 2;
+        if !rose {
+            println!("    drawn at {ys:?}");
+        }
+        rose
     }
 
     /// Where the sheet of message `id` in a thread was drawn last (the top margin of its sheet),

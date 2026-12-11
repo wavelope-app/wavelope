@@ -1,0 +1,262 @@
+//! Reading through the new mail in its thread: the oldest unread opened, the quote at the end of a
+//! reply shown and hidden (⌃Q, a click on its box), marked read 3 seconds (on gpui's clock) after
+//! its end is on the page; j, k, g and G from message to message, the column gliding; the mouse over
+//! another message making it the current one, the one under them staying put; m; h going on up the
+//! list; an attachment downloaded when opened (not opened: `crate::off_screen`); archiving from a
+//! page, going on to the message under it, and ⌘Z bringing it and its page back.
+
+use std::time::Duration;
+
+use super::{Checked, Ui};
+
+pub fn run(ui: &mut Ui) -> Checked {
+    let ms = Duration::from_millis;
+    let contract = ui.id_of("Contract for the redesign");
+    let partnership = ui.id_of("Partnership opportunity");
+    let invoice = ui.id_of("Faktúra 2026/11");
+    let proposal = ui.id_of("Proposal: website redesign");
+    let reply = ui.id_of("Re: Proposal: website redesign");
+    let in_thread = |id: i64| format!("showed email {id} in its thread");
+
+    ui.step("Read through the new mail from the oldest unread, in its thread");
+    ui.key("shift-g");
+    ui.wait(ms(300));
+    ui.key("k k k");
+    let subject = ui.selected_subject();
+    ui.equals(
+        "G and k three times: the oldest unread (the read mail is older), the contract's thread",
+        subject.as_str(),
+        "Contract for the redesign",
+    )?;
+    ui.key_logs(
+        "enter",
+        "Return opens it",
+        &format!("opened email {contract}"),
+    )?;
+    let thread = ui.log_since(&format!("showed thread of email {contract}: 3 messages"));
+    ui.check(
+        "in its thread: the proposal, the reply to it, then the contract",
+        thread,
+    )?;
+    let labels = ui.log_since(&format!("labels of email {contract}: none"));
+    ui.check(
+        "the thread is in one place, Sort through, the proposal too: no labels",
+        labels,
+    )?;
+    let pulled_out = ui.pulled_out();
+    ui.equals(
+        "and its drawer, Sort through, still pulled out",
+        pulled_out.as_str(),
+        "inbox",
+    )?;
+    ui.wait(ms(500));
+    ui.shot("thread");
+    let quote = format!("quote of email {contract}");
+    let boxed = ui.at(&quote).is_some();
+    ui.check(
+        "the quote at the end of Maria's reply is hidden: a box under it shows it",
+        boxed,
+    )?;
+    ui.log_mark();
+    ui.key("q");
+    let shown = ui.log_since("showed the quote");
+    ui.check("q doesn't show it (it approves a sender)", !shown)?;
+    ui.key_logs(
+        "ctrl-q",
+        "⌃Q shows it",
+        &format!("showed the quote of email {contract}"),
+    )?;
+    ui.wait(ms(400));
+    ui.shot("quote-shown");
+    ui.key_logs(
+        "ctrl-q",
+        "⌃Q again hides it",
+        &format!("hid the quote of email {contract}"),
+    )?;
+    let boxed = ui.at_since(&quote);
+    ui.check("its box back where it was", boxed.is_some())?;
+    ui.log_mark();
+    ui.click(boxed.unwrap());
+    let shown = ui.log_since(&format!("showed the quote of email {contract}"));
+    ui.check("a click on the box shows it again", shown)?;
+    ui.key_logs(
+        "ctrl-q",
+        "⌃Q hides it again, as it does while writing",
+        &format!("hid the quote of email {contract}"),
+    )?;
+    // Its end was on the page from the start: once a countdown starts, only another message being
+    // the current one stops it.
+    ui.advance(ms(3000));
+    let seen = ui.log_has(&format!("email {contract} seen after 3 s"));
+    ui.check("its end on the page 3 seconds, the contract is read", seen)?;
+
+    ui.step("In a thread, j and k go from message to message, g and G to the first and the last");
+    ui.key_logs("k", "k: the reply before it", &in_thread(reply))?;
+    ui.wait(ms(500));
+    ui.shot("thread-previous");
+    ui.key_logs("g", "g: the first, the proposal", &in_thread(proposal))?;
+    ui.wait(ms(600));
+    ui.key_logs("j", "j: the reply again", &in_thread(reply))?;
+    ui.wait(ms(600));
+    let glided = ui.rose(&format!("email {reply} in its thread"));
+    ui.check("the column glides down to it rather than jumping", glided)?;
+    let attachment: i64 = ui
+        .sql(&format!(
+            "select id from attachments where email_id = {proposal}"
+        ))
+        .parse()
+        .unwrap();
+    let over = ui.at(&format!("attachment {attachment}"));
+    ui.check(
+        "the proposal's attachment is on the page, above it",
+        over.is_some(),
+    )?;
+    let contract_at = ui.sheet_at(contract).expect("the contract drawn");
+    ui.log_mark();
+    ui.mouse_to(over.unwrap());
+    let current = ui.log_since(&in_thread(proposal));
+    ui.check(
+        "the mouse moving over the proposal makes it the current one",
+        current,
+    )?;
+    ui.wait(ms(500));
+    let at = ui.sheet_at(contract).expect("the contract drawn");
+    if (at - contract_at).abs() > 1 {
+        println!("    at {at}, was {contract_at}");
+    }
+    ui.check(
+        "it grows in its place and the reply shrinks in its: the contract under them doesn't move",
+        (at - contract_at).abs() <= 1,
+    )?;
+    ui.key_logs("shift-g", "G: the last, the contract", &in_thread(contract))?;
+    let placed = |ui: &Ui| format!("{} {}", ui.mailbox_of(contract), ui.seen_of(contract));
+    ui.key("m");
+    let unread = ui.log_since(&format!("marked email {contract} unread"));
+    ui.check("m marks it unread", unread)?;
+    ui.equals(
+        "it stays in the inbox, unread",
+        placed(ui).as_str(),
+        "inbox 0",
+    )?;
+    ui.key("m");
+    let read = ui.log_since(&format!("marked email {contract} read"));
+    ui.check("m again marks it read", read)?;
+    ui.equals(
+        "it stays in the inbox, read",
+        placed(ui).as_str(),
+        "inbox 1",
+    )?;
+    let left = ui.log_since("showed list");
+    ui.check("and open", !left)?;
+    ui.key_logs(
+        "h",
+        "h goes on to the next thread up the list, a new sender's: by its date, as anyone's",
+        &format!("opened email {partnership}"),
+    )?;
+    let band = ui.at(&format!("band of email {partnership}"));
+    ui.check("a band over it says it's from a new sender", band.is_some())?;
+    ui.wait(ms(400));
+    ui.shot("new-sender-next");
+    ui.key_logs(
+        "h",
+        "h again, the next one up",
+        &format!("opened email {invoice}"),
+    )?;
+    let seen = ui.seen_of(partnership);
+    ui.equals(
+        "left within 3 seconds, the new sender's is still unread",
+        seen.as_str(),
+        "0",
+    )?;
+    let rows = ui.sql(&format!(
+        "select (length(rich) - length(replace(rich, '\"Row\"', ''))) / 5 from emails
+           where id = {invoice}"
+    ));
+    ui.equals(
+        "its HTML has a table, four rows in columns (see attachment.png)",
+        rows.as_str(),
+        "4",
+    )?;
+
+    ui.step("Attachments download only when opened");
+    let attachment: i64 = ui
+        .sql(&format!(
+            "select id from attachments where email_id = {invoice}"
+        ))
+        .parse()
+        .unwrap();
+    let path = |ui: &Ui| {
+        ui.sql(&format!(
+            "select coalesce(path, '-') from attachments where id = {attachment}"
+        ))
+    };
+    ui.equals("the invoice's PDF isn't downloaded", path(ui).as_str(), "-")?;
+    let row = ui.at(&format!("attachment {attachment}"));
+    ui.check("its row is on the page", row.is_some())?;
+    ui.shot("attachment");
+    ui.log_mark();
+    ui.click(row.unwrap());
+    ui.wait(ms(200));
+    let downloaded = ui.log_since(&format!("downloaded attachment {attachment}"));
+    ui.check("a click downloads it", downloaded)?;
+    let opened = ui.log_since(&format!("opened attachment {attachment}"));
+    ui.check("and opens it", opened)?;
+    let file = ui
+        .dir
+        .join(format!("Attachments/{attachment}/faktura-2026-11.pdf"));
+    let kept = std::fs::metadata(&file).is_ok_and(|file| file.len() > 0);
+    ui.check("into the Attachments folder", kept)?;
+    ui.equals(
+        "the database knows where",
+        path(ui).as_str(),
+        file.to_string_lossy().as_ref(),
+    )?;
+    ui.advance(ms(3000));
+    let seen = ui.log_has(&format!("email {invoice} seen after 3 s"));
+    ui.check("open for 3 seconds, the invoice is read", seen)?;
+
+    ui.step(
+        "Archiving from its page goes on to the message under it; ⌘Z brings it back, and its page, its envelope flying back to its sheet",
+    );
+    let placed = |ui: &Ui| format!("{} {}", ui.mailbox_of(invoice), ui.seen_of(invoice));
+    ui.log_mark();
+    ui.key("a");
+    ui.wait(ms(120));
+    ui.shot("sheet-shrinking");
+    ui.wait(ms(200));
+    ui.shot("archive-flying");
+    let archived = ui.log_since(&format!("archived email {invoice}"));
+    ui.check("a archives the invoice", archived)?;
+    let flew = ui.log_since(&format!("flew email {invoice} to archive"));
+    ui.check("it flies to the Archive drawer", flew)?;
+    ui.equals("archived and read", placed(ui).as_str(), "archive 1")?;
+    let next = ui.log_since(&format!("opened email {partnership}"));
+    ui.check(
+        "the page goes on to the message under it in the list, the new sender's",
+        next,
+    )?;
+    ui.wait(ms(500));
+    let rose = ui.rose(&format!("date of email {partnership}"));
+    ui.check(
+        "its page slides up into the place of the one archived",
+        rose,
+    )?;
+    ui.key_logs(
+        "cmd-z",
+        "⌘Z brings it back",
+        &format!("undid Archived of email {invoice}"),
+    )?;
+    ui.equals(
+        "in the inbox again, as read as it was",
+        placed(ui).as_str(),
+        "inbox 1",
+    )?;
+    let page = ui.log_since(&format!("opened email {invoice}"));
+    ui.check("and its page", page)?;
+    let selected = ui.selected();
+    ui.equals("selected in the list again", selected, Some(invoice))?;
+    let back = ui.log_since(&format!("flew email {invoice} back from archive"));
+    ui.check("its envelope flying back out of the Archive drawer", back)?;
+    ui.wait(ms(500));
+    ui.key_logs("escape", "Escape: the list", "showed list")
+}
