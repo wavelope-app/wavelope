@@ -1835,6 +1835,25 @@ impl TextField {
         Some((self.content[range.clone()].to_string(), range))
     }
 
+    /// Tab, ⇧Tab or Return leaving the field (compose's `next_field`): the word being typed at
+    /// the cursor is finished, as a space would finish it, and gets its diacritics. Only a word
+    /// just typed (not one the cursor is merely at the end of), and only up to the cursor.
+    pub fn finish_word(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let cursor = self.cursor_offset();
+        if !self.selected_range.is_empty()
+            || self.typing_offset != Some(cursor)
+            || self.content[cursor..]
+                .chars()
+                .next()
+                .is_some_and(char::is_alphanumeric)
+        {
+            return;
+        }
+        if let Some(word) = self.word_finished_at(cursor) {
+            self.add_diacritics(word, window, cx);
+        }
+    }
+
     /// Puts the diacritics on `word`, just finished, if they're on (Settings), the word is still
     /// where it was and misspelled (learned and ignored words aren't), it isn't monospaced or a
     /// link, and it's clearly one word but for them (see `Spelling::diacritics_fix`). That's a

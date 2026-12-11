@@ -1,7 +1,8 @@
 //! Diacritics as you type: in a Slovak message, a word typed without them gets them when a space,
-//! a punctuation mark or Return finishes it, if it's clearly one word; ⌘Z takes them off again,
-//! leaving what finished it, and ⇧⌘Z puts them back. Settings turns it off. Typed through macOS's
-//! text system, with the Slovak keyboard, is the VM's (its compose scenario types `sanky.`).
+//! a punctuation mark or Return finishes it, or Tab leaves its field, if it's clearly one word; ⌘Z
+//! takes them off again, leaving what finished it, and ⇧⌘Z puts them back. Settings turns it off.
+//! Typed through macOS's text system, with the Slovak keyboard, is the VM's (its compose scenario
+//! types `sanky.`).
 
 use std::time::Duration;
 
@@ -28,8 +29,37 @@ pub fn run(ui: &mut Ui) -> Checked {
     let slovak = ui.log_since("compose language: sk_SK");
     ui.check("a .sk recipient makes it Slovak", slovak)?;
     ui.key("tab tab");
-    ui.type_text("Vecera v sobotu");
+    ui.type_text("Vecera v sobotu vecer");
+    ui.log_mark();
     ui.key("tab");
+    let tabbed = ui.log_since("added diacritics: vecer → večer");
+    ui.check(
+        "Tab out of the subject finishes its last word: vecer → večer",
+        tabbed,
+    )?;
+    let subject = |ui: &mut Ui| {
+        ui.wait(ms(800));
+        ui.sql(&format!(
+            "select subject from {MAIL} where mailbox = 'drafts' order by id desc limit 1"
+        ))
+    };
+    let typed = subject(ui);
+    ui.equals(
+        "a space finished Vecera",
+        typed.as_str(),
+        "Večera v sobotu večer",
+    )?;
+    ui.key("shift-tab cmd-z");
+    let undone = subject(ui);
+    ui.equals(
+        "⇧Tab back to it, ⌘Z takes them off",
+        undone.as_str(),
+        "Večera v sobotu vecer",
+    )?;
+    ui.log_mark();
+    ui.key("tab");
+    let again = ui.log_since("added diacritics");
+    ui.check("and Tab leaves it as it is: it wasn't being typed", !again)?;
     ui.log_mark();
     ui.type_text("Beriem aj sanky");
     let early = ui.log_since("added diacritics");
@@ -39,14 +69,6 @@ pub fn run(ui: &mut Ui) -> Checked {
     ui.check("a period finishes it: sanky → sánky", added)?;
     let typed = body(ui);
     ui.equals("in the body", typed.as_str(), "Beriem aj sánky.")?;
-    let subject = ui.sql(&format!(
-        "select subject from {MAIL} where mailbox = 'drafts' order by id desc limit 1"
-    ));
-    ui.equals(
-        "the subject's too: a space finishes Vecera",
-        subject.as_str(),
-        "Večera v sobotu",
-    )?;
 
     ui.step("⌘Z takes them off again, leaving the period; ⇧⌘Z puts them back");
     ui.key("cmd-z");

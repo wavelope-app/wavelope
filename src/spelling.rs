@@ -573,6 +573,7 @@ mod tests {
         // What the e2e test types in a new message's body, through the Slovak keyboard.
         assert_eq!(fix("sanky").as_deref(), Some("sánky"));
         assert_eq!(fix("Dakujem").as_deref(), Some("Ďakujem"));
+        assert_eq!(fix("vecer").as_deref(), Some("večer"));
     }
 
     #[test]

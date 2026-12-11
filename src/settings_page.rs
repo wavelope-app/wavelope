@@ -235,9 +235,9 @@ impl SettingsPage {
                             .child(
                                 "In a Slovak message, a word typed without its diacritics gets \
                                  them when a space, a punctuation mark such as , . ? or Return \
-                                 finishes it: napriklad becomes napríklad. Only when it's \
-                                 clearly one word: nas could be nás or náš, so it stays as it \
-                                 is. ⌘Z takes them off again.",
+                                 finishes it, or Tab leaves it: napriklad becomes napríklad. \
+                                 Only when it's clearly one word: nas could be nás or náš, so it \
+                                 stays as it is. ⌘Z takes them off again.",
                             ),
                     ),
             )

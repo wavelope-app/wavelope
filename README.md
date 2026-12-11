@@ -120,8 +120,9 @@ What it's for:
   diacritics gets them when a space finishes it, with no question asked: `napriklad` becomes
   `napríklad`, `uz` `už`. So does a mark typed right after it that ends a word, `. , : ; ! ? …`,
   a closing bracket or quote or a dash (`co?` → `čo?`), and Return in the body; not `-`, `'` or
-  `/`, which come inside words and links. ⌘Z takes them off again, leaving what finished the
-  word, and ⇧⌘Z puts them back. Only when the word is clear: of the dictionary's words that
+  `/`, which come inside words and links; and Tab, ⇧Tab or Return leaving a field, for the word
+  just typed there (the subject's last word, going on to the body). ⌘Z takes them off again,
+  leaving what finished the word (the subject's: ⇧Tab back to it first), and ⇧⌘Z puts them back. Only when the word is clear: of the dictionary's words that
   differ from it only in their diacritics, the one that's at least ten times as frequent as the
   next (`už`, not the rare `úž`), and none if there's no such word (`nas` could be `nás` or
   `náš`, so it stays). The frequencies are the Slovak words with diacritics among the 50,000 most
@@ -131,8 +132,7 @@ What it's for:
   putting marks on it makes a word (`tazkopadnejsi` → `ťažkopádnejší`), trying at most 2,048
   ways, which Slovak spelling narrows (no `ď ť ň ľ` before e and i, `ä` only after b, p, m and v,
   `ĺ ŕ` only between consonants). Learned and ignored words are left as typed, and so is
-  monospaced text and a link's; the subject's last word isn't either when Tab leaves it (⌘Z in
-  the body couldn't take that back). Settings turns it off (`spelling.rs`, `text_field.rs`).
+  monospaced text and a link's. Settings turns it off (`spelling.rs`, `text_field.rs`).
 - **Writing in place.** A new message (`w`, `⌘N` anywhere), a forward or a draft is a page of its
   own, a sheet like a message's with me beside it on the right, what it is under my name. A reply is
   written on a sheet at the bottom of the thread it answers (in a message's own window too), the
@@ -518,8 +518,8 @@ with G, glides half a page down and back up its list with ⌃D and ⌃U (the sel
 nudge of the mouse too), writes a new message on a page of its own (the language following a `.sk`
 address, the misspelled last word in the subject found with ⌘S on leaving it with Tab and ignored)
 and closes it as a draft (its envelope flying to Drafts), writes Slovak words without their
-diacritics (a space, a period, a comma, a question mark and Return putting them on, ⌘Z taking them
-off and ⇧⌘Z back, `nas` left alone; turned off in Settings with a click on its switch, nothing
+diacritics (Tab out of the subject, a space, a period, a comma, a question mark and Return putting
+them on, ⌘Z taking them off and ⇧⌘Z back, `nas` left alone; turned off in Settings with a click on its switch, nothing
 changing then), goes on with it as rich text (a list,
 bold) and sends it back to Drafts' list, deletes a draft there with `⌫` (flying into the Trash's
 drawer, over the drafts too) and puts it back with ⌘Z, discards a message being written (⇧⌘⌫, to

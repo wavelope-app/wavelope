@@ -548,12 +548,23 @@ impl ComposeView {
         self.spelling.go(&fields, Direction::Back, window, cx);
     }
 
-    /// Tab: the next field, or in a spelling menu, the next misspelled word.
+    /// The field being left finishes the word typed last, which gets its diacritics (as a space
+    /// would give them: `TextField::finish_word`).
+    fn leave_field(&self, window: &mut Window, cx: &mut Context<Self>) {
+        if let Some(field) = self.focused_field(window, cx) {
+            let field = self.field(field).clone();
+            field.update(cx, |field, cx| field.finish_word(window, cx));
+        }
+    }
+
+    /// Tab (and Return in a one-line field): the next field, or in a spelling menu, the next
+    /// misspelled word.
     fn next_field(&mut self, _: &NextField, window: &mut Window, cx: &mut Context<Self>) {
         let fields = self.fields();
         if SpellingWalk::menu_open(&fields, window, cx) {
             return self.spelling.go(&fields, Direction::Forward, window, cx);
         }
+        self.leave_field(window, cx);
         let next = match self.focused_field(window, cx) {
             Some(Field::To) => Field::Cc,
             Some(Field::Cc) => Field::Subject,
@@ -568,6 +579,7 @@ impl ComposeView {
         if SpellingWalk::menu_open(&fields, window, cx) {
             return self.spelling.go(&fields, Direction::Back, window, cx);
         }
+        self.leave_field(window, cx);
         let previous = match self.focused_field(window, cx) {
             Some(Field::Body) => Field::Subject,
             Some(Field::Subject) => Field::Cc,
