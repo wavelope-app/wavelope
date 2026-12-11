@@ -164,7 +164,7 @@ fn main() {
             confirm::bind_keys(cx);
             keys::bind_keys(cx);
             keys::let_shift_option_tab_through();
-            input_log::start();
+            input_log::start(cx);
             keys::log_keystrokes(cx);
             cx.on_action(|_: &Quit, cx| cx.quit());
             // ⌘W in the main window (other windows close themselves).

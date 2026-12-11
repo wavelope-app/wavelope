@@ -5,8 +5,10 @@
 
 Reads the run's three logs of the same events, each tagged by the helper as it posts it
 (uihelper.swift):
-  input.log    what the helper posted: `<time> <tag> <kind> <detail>`, each command's line (`<time>
-               - key 36 cmd`) and each step's (`<time> step <name> (load L)`) above them
+  input.log    what the helper posted: `<time> <tag> <kind> <detail>` (`… again` when the driver
+               posted it again), each command's line (`<time> - key 36 cmd`) and each step's
+               (`<time> step <name> (load L)`) above them, and the driver's answers (`<time> = ok 0
+               38`) and totals (`= driver: …`)
   session.log  what got through the HID system (the helper's session event tap, `uihelper watch`)
   app.log      what the app took off its queue (`input <tag> <kind> t=<time>`, input_log.rs), and
                the keystrokes gpui dispatched (`key j: mail_list::SelectNext`, keys.rs)
@@ -21,8 +23,9 @@ MOVES = {"mouse-moved", "mouse-dragged"}
 
 
 def main(run: Path) -> None:
-    options = ""
+    options, totals = "", ""
     step, load, command = "(before the first step)", "", ""
+    tries = {}  # tag -> how many times it was posted, when more than once
     posted = {}  # tag -> dict(time, kind, detail, step, load, command, process)
     processes = []  # each helper command: dict(command, tags, exit)
     for line in read(run / "input.log"):
@@ -30,20 +33,28 @@ def main(run: Path) -> None:
         if len(parts) < 3:
             continue
         time, tag, rest = parts
-        if tag == "step":
+        if tag == "=":
+            if rest.startswith("driver:"):
+                totals = rest
+            elif rest.startswith("fail") and processes:
+                processes[-1]["failed"] = rest
+        elif tag == "step":
             match = re.match(r"(.*) \(load ([0-9.]+)\)$", rest)
             step, load = (match[1], match[2]) if match else (rest, "")
         elif tag == "-":
             if rest.startswith("options:"):
                 options = rest
-            elif rest == "exit":
+            elif rest.startswith("exit"):
                 if processes:
                     processes[-1]["exit"] = float(time)
             else:
                 command = rest
-                processes.append(dict(command=rest, tags=[], exit=None))
+                processes.append(dict(command=rest, tags=[], exit=None, failed=None))
         else:
             kind, _, detail = rest.partition(" ")
+            if detail.endswith(" again"):
+                tries[int(tag)] = tries.get(int(tag), 1) + 1
+                continue
             posted[int(tag)] = dict(
                 time=float(time), kind=kind, detail=detail, step=step, load=load, command=command,
                 process=len(processes) - 1,
@@ -92,6 +103,12 @@ def main(run: Path) -> None:
     after_session = [
         tag for tag in events if tag not in app and not (via_session(tag) and tag not in session)
     ]
+    if totals:
+        # The driver says what arrived: an event seen only at the session tap may be one the app
+        # wasn't to see (a window's drag, a key let go as the app quit).
+        failed = {i for i, p in enumerate(processes) if p["failed"]}
+        before_session = [t for t in before_session if posted[t]["process"] in failed]
+        after_session = [t for t in after_session if posted[t]["process"] in failed]
     lost = sorted(before_session + after_session)
     out_of_order = [b for a, b in zip(order, order[1:]) if b < a]
     typed = lambda tag: posted[tag]["command"].startswith("type ")
@@ -124,6 +141,10 @@ def main(run: Path) -> None:
 
     print(f"Input ({options or 'no options'}):")
     print(f"  {len(events)} events posted (and {len(moves)} moves of the mouse)")
+    if totals:
+        print(f"  {len(tries)} posted again, by the {totals}")
+        for tag, count in sorted(tries.items()):
+            print(f"    {describe(tag, posted, f'{count} tries').strip()}")
     if watched:
         print(f"  {len(before_session)} lost before the session tap (the HID system, the window server)")
         if straight_to_app:

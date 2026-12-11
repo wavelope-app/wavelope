@@ -1,24 +1,31 @@
-// Input and window helper for the end-to-end test (cliclick can't scroll or type Unicode).
-//   uihelper window <pid> [front]       "x y w h" of the process's main (largest) window, in
-//                                       points; with front, of its window in front
-//   uihelper windows                    "pid owner" of each window on screen, front to back
-//   uihelper count <pid>                how many windows the process has on screen
-//   uihelper scroll <pixels> [n] [ms]   n scroll-wheel events; negative scrolls down
-//   uihelper type <text>                types text, including characters like ď ľ ô
+// Input and window helper for the end-to-end test.
+//
+//   uihelper serve <app log> <ticks> <session log>
+//                                       the test's driver, for the whole run: commands on stdin,
+//                                       a line each, and a line back for each (see The driver)
 //   uihelper key <code> [cmd|shift|...] presses a key by virtual key code (48 = Tab)
-//   uihelper release                    lets go of ⌘ ⇧ ⌥ ⌃, in case one's held
+//   uihelper type <text>                types text, including characters like ď ľ ô
 //   uihelper click <x> <y> [2]          clicks at a point on screen (2: a double-click)
 //   uihelper move <x> <y>...            moves the mouse to each point in turn
 //   uihelper drag <x> <y> <x> <y>...    presses at the first point, drags through the rest, and
 //                                       lets go at the last
+//   uihelper scroll <pixels> [n] [ms]   n scroll-wheel events; negative scrolls down
+//   uihelper release                    lets go of ⌘ ⇧ ⌥ ⌃, in case one's held
 //   uihelper watch <file>               until killed, writes each key, click and scroll that
 //                                       gets through the HID system (a session event tap) to
 //                                       <file>, with the tag it carries
+//   uihelper window <pid> [front]       "x y w h" of the process's main (largest) window, in
+//                                       points; with front, of its window in front
+//   uihelper windows                    "pid owner" of each window on screen, front to back
+//   uihelper count <pid>                how many windows the process has on screen
 //   uihelper screen                     "w h scale" of the main display: points, and pixels per point
 //   uihelper keyboard [id]              "id language" of the current keyboard input source;
 //                                       with an id, selects that one instead
 //   uihelper permissions [--request]    "accessibility yes|no screen-recording yes|no" for the app
 //                                       this runs in; --request asks macOS for the missing ones
+//
+// The commands that post (key to release) do it at a hand's pace on their own, and wait a little
+// before they exit. The driver posts the same events, each once the one before has arrived.
 import ApplicationServices
 import Carbon
 import CoreGraphics
@@ -27,21 +34,12 @@ import Foundation
 let args = CommandLine.arguments
 let environment = ProcessInfo.processInfo.environment
 
-// MARK: Tags
+// MARK: Logs
 
-// With UIHELPER_LOG set (the e2e test's input.log), every event posted carries a tag, a number
-// counting up through the run, in its eventSourceUserData field (as Karabiner marks its own), and
-// gets a line in that file: when, its tag, what it is. The app logs the tag as it takes the event
-// (`input 17 key-down 36`, input_log.rs), and `watch` as it gets through the HID system, so the
-// three logs say where an event that never arrived was lost. The next tag is kept in
-// <log>.next.
-let inputLog = environment["UIHELPER_LOG"]
-var nextTag: Int64 = inputLog
-    .flatMap { try? String(contentsOfFile: "\($0).next", encoding: .utf8) }
-    .flatMap { Int64($0.trimmingCharacters(in: .whitespacesAndNewlines)) } ?? 1
-func now() -> String { String(format: "%.3f", Date().timeIntervalSince1970) }
-func append(_ line: String, to path: String) {
-    guard let handle = FileHandle(forWritingAtPath: path) ?? {
+func seconds() -> Double { Date().timeIntervalSince1970 }
+func now() -> String { String(format: "%.3f", seconds()) }
+func append(_ line: String, to path: String?) {
+    guard let path, let handle = FileHandle(forWritingAtPath: path) ?? {
         FileManager.default.createFile(atPath: path, contents: nil)
         return FileHandle(forWritingAtPath: path)
     }() else { return }
@@ -65,74 +63,373 @@ func name(_ type: CGEventType) -> String {
     default: return "type-\(type.rawValue)"
     }
 }
+func isKeyboard(_ event: CGEvent) -> Bool { [.keyDown, .keyUp, .flagsChanged].contains(event.type) }
 func describe(_ event: CGEvent) -> String {
-    switch event.type {
-    case .keyDown, .keyUp, .flagsChanged:
-        return "\(name(event.type)) \(event.getIntegerValueField(.keyboardEventKeycode))"
-    default:
-        return "\(name(event.type)) \(Int(event.location.x)),\(Int(event.location.y))"
-    }
-}
-// Each command that posts events, above them.
-let posting = ["key", "type", "release", "click", "move", "drag", "scroll"]
-if let inputLog, args.count > 1, posting.contains(args[1]) {
-    append("\(now()) - \(args.dropFirst().joined(separator: " "))", to: inputLog)
+    isKeyboard(event)
+        ? "\(name(event.type)) \(event.getIntegerValueField(.keyboardEventKeycode))"
+        : "\(name(event.type)) \(Int(event.location.x)),\(Int(event.location.y))"
 }
 
-// With UIHELPER_POST_TO set to a process id, keys and typing go straight to that process
-// (CGEventPostToPid), not through the HID system and the window server's routing to whatever has
-// the keyboard. Clicks and scrolls go the usual way.
-let postTo = environment["UIHELPER_POST_TO"].flatMap { pid_t($0) }
+// MARK: Tags
 
-func post(_ event: CGEvent?) {
-    guard let event else { return }
+// With UIHELPER_LOG set (the e2e test's input.log), every event posted carries a tag, a number
+// counting up through the run, in its eventSourceUserData field (as Karabiner marks its own), and
+// gets a line in that file: when, its tag, what it is. The app logs the tag as it takes the event
+// (`input 17 key-down 36`, input_log.rs), and the session tap as it gets through the HID system,
+// so the logs say where an event that never arrived was lost. The next tag is kept in
+// <log>.next.
+let inputLog = environment["UIHELPER_LOG"]
+var nextTag: Int64 = inputLog
+    .flatMap { try? String(contentsOfFile: "\($0).next", encoding: .utf8) }
+    .flatMap { Int64($0.trimmingCharacters(in: .whitespacesAndNewlines)) } ?? 1
+func takeTag() -> Int64 {
+    let tag = nextTag
+    nextTag += 1
     if let inputLog {
-        let tag = nextTag
-        nextTag += 1
-        event.setIntegerValueField(.eventSourceUserData, value: tag)
-        append("\(now()) \(tag) \(describe(event))", to: inputLog)
         try? "\(nextTag)\n".write(toFile: "\(inputLog).next", atomically: true, encoding: .utf8)
     }
-    let keyboard = [.keyDown, .keyUp, .flagsChanged].contains(event.type)
-    if let postTo, keyboard {
-        event.postToPid(postTo)
-    } else {
-        event.post(tap: .cghidEventTap)
-    }
+    return tag
 }
 
-// The event tap `watch` makes, and its file: a C callback can't capture them.
-var watchTap: CFMachPort?
-var watchPath: String?
+// MARK: Events
 
-// MARK: The mouse
+/// Where an event's arrival is seen: in the app (its `input N` line), or, for a move of the mouse
+/// and what a window's drag takes from it, at the session tap.
+enum Ack { case app, session }
+/// An event, how long a hand would wait after it, and where it's seen to arrive. A scroll and a
+/// drag keep their pace with the driver too.
+struct Step {
+    let event: CGEvent
+    let pause: useconds_t
+    let ack: Ack
+    var paced = false
+}
 
-func mouse(_ type: CGEventType, _ point: CGPoint, clicks: Int64 = 1) {
-    let event = CGEvent(mouseEventSource: CGEventSource(stateID: .hidSystemState), mouseType: type,
-                        mouseCursorPosition: point, mouseButton: .left)
-    if type != .mouseMoved { event?.setIntegerValueField(.mouseEventClickState, value: clicks) }
-    post(event)
-}
-/// The points in the arguments from `from` on, "x y" pairs.
-func points(from index: Int) -> [CGPoint] {
-    stride(from: index, to: args.count - 1, by: 2).map { CGPoint(x: Double(args[$0])!, y: Double(args[$0 + 1])!) }
-}
-// As cliclick does, which the e2e test used before: a mouse moved to the point first, a moment
-// for it to get there, a button held a moment.
-let mouseLead: useconds_t = 15_000
-let buttonHeld: useconds_t = 10_000
 // At a hand's pace: a key is held a moment, a modifier goes down a moment before the key it
 // modifies and comes up a moment after, and a typed character waits a little for the one before.
 // All at once, the VM dropped some: typed characters ("mlie" for "mlieko") and ⇧ from ⇧⌥Tab.
 let keyHeld: useconds_t = 10_000
 let modifierLead: useconds_t = 20_000
 let betweenCharacters: useconds_t = 60_000
-// Events still on their way when the process exits can be lost: the end of what was typed went
-// missing in the VM ("mlie" for "mlieko", "peter@horvath.s"), the last 60 ms or so of it. So the
-// helper waits before it exits, after typing, and a little after a key (a key-up lost would leave
-// the key held).
+// As cliclick did: the mouse moved to the point first, a moment for it to get there, a button
+// held a moment.
+let mouseLead: useconds_t = 15_000
+let buttonHeld: useconds_t = 10_000
+// A helper that exits with its events still on their way loses them, at times: the end of what
+// was typed went missing in the VM ("mlie" for "mlieko"), and under load whole keys (WORK.md). So
+// it waits before it exits, after typing, and a little after a key. The driver never exits.
 let settle: useconds_t = 250_000
 let keySettle: useconds_t = 50_000
+
+let source = CGEventSource(stateID: .hidSystemState)
+let modifierKeys: [String: (CGKeyCode, CGEventFlags)] = [
+    "cmd": (55, .maskCommand), "shift": (56, .maskShift),
+    "alt": (58, .maskAlternate), "ctrl": (59, .maskControl),
+]
+
+func key(_ code: CGKeyCode, down: Bool, flags: CGEventFlags = [], text: String? = nil) -> CGEvent {
+    let event = CGEvent(keyboardEventSource: source, virtualKey: code, keyDown: down)!
+    event.flags = flags
+    if let text {
+        let units = Array(text.utf16)
+        event.keyboardSetUnicodeString(stringLength: units.count, unicodeString: units)
+    }
+    return event
+}
+func mouse(_ type: CGEventType, _ point: CGPoint, clicks: Int64 = 1) -> CGEvent {
+    let event = CGEvent(mouseEventSource: source, mouseType: type, mouseCursorPosition: point,
+                        mouseButton: .left)!
+    if type != .mouseMoved { event.setIntegerValueField(.mouseEventClickState, value: clicks) }
+    return event
+}
+
+/// The events of a command that posts (`key 36 cmd`: `command` is "key", `rest` "36 cmd"), or nil
+/// for another command.
+func steps(_ command: String, _ rest: String) -> [Step]? {
+    let words = rest.split(separator: " ").map(String.init)
+    // For the mouse's commands: "x y" pairs.
+    var points: [CGPoint] {
+        stride(from: 0, to: words.count - 1, by: 2).map {
+            CGPoint(x: Double(words[$0])!, y: Double(words[$0 + 1])!)
+        }
+    }
+    switch command {
+    case "key":
+        // Like a keyboard: modifier keys go down, the key is pressed, modifiers come back up (so
+        // none stays latched for later events).
+        let code = CGKeyCode(words[0])!
+        let modifiers = words.dropFirst().compactMap { modifierKeys[$0] }
+        var flags: CGEventFlags = []
+        var steps: [Step] = []
+        for (modifier, flag) in modifiers {
+            flags.insert(flag)
+            steps.append(Step(event: key(modifier, down: true, flags: flags), pause: modifierLead, ack: .app))
+        }
+        steps.append(Step(event: key(code, down: true, flags: flags), pause: keyHeld, ack: .app))
+        steps.append(Step(event: key(code, down: false, flags: flags),
+                          pause: modifiers.isEmpty ? 0 : modifierLead, ack: .app))
+        for (modifier, flag) in modifiers.reversed() {
+            flags.remove(flag)
+            steps.append(Step(event: key(modifier, down: false, flags: flags), pause: 0, ack: .app))
+        }
+        return steps
+    case "type":
+        return rest.flatMap { character -> [Step] in
+            let (code, text): (CGKeyCode, String?) = character == "\n" ? (36, nil) : (0, String(character))
+            return [Step(event: key(code, down: true, text: text), pause: keyHeld, ack: .app),
+                    Step(event: key(code, down: false, text: text), pause: betweenCharacters, ack: .app)]
+        }
+    case "release":
+        // Nothing may change in the app: seen at the session tap.
+        return [55, 56, 58, 59].map { Step(event: key($0, down: false), pause: 0, ack: .session) }
+    case "click":
+        let times = words.count > 2 ? Int64(words[2])! : 1
+        let point = points[0]
+        var steps = [Step(event: mouse(.mouseMoved, point), pause: mouseLead, ack: .session)]
+        for click in 1...times {
+            steps.append(Step(event: mouse(.leftMouseDown, point, clicks: click), pause: buttonHeld, ack: .app))
+            steps.append(Step(event: mouse(.leftMouseUp, point, clicks: click),
+                              pause: click < times ? buttonHeld : 0, ack: .app))
+        }
+        return steps
+    case "move":
+        return points.map { Step(event: mouse(.mouseMoved, $0), pause: mouseLead, ack: .session) }
+    case "drag":
+        // A drag on the toolbar moves the window from the first drag the app sees (gpui's
+        // start_window_move): then the window server takes the rest of it, and the app sees
+        // neither the drags nor the button let go. At a hand's pace from there: all at once, the
+        // button was let go before the window server had the drag, and the window stayed.
+        let path = points
+        return [Step(event: mouse(.mouseMoved, path[0]), pause: mouseLead, ack: .session),
+                Step(event: mouse(.leftMouseDown, path[0]), pause: mouseLead, ack: .app)]
+            + path.dropFirst().enumerated().map {
+                Step(event: mouse(.leftMouseDragged, $1), pause: mouseLead, ack: $0 == 0 ? .app : .session,
+                     paced: true)
+            }
+            + [Step(event: mouse(.leftMouseUp, path.last!), pause: 0, ack: .session)]
+    case "scroll":
+        let pixels = Int32(words[0])!
+        let times = words.count > 1 ? Int(words[1])! : 1
+        let delay = words.count > 2 ? useconds_t(words[2])! : 16
+        return (0..<times).map { _ in
+            let event = CGEvent(scrollWheelEvent2Source: source, units: .pixel, wheelCount: 1,
+                                wheel1: pixels, wheel2: 0, wheel3: 0)!
+            return Step(event: event, pause: delay * 1000, ack: .app, paced: true)
+        }
+    default:
+        return nil
+    }
+}
+
+// MARK: The driver
+
+// With UIHELPER_POST_TO_APP set, the driver posts keys and typing straight to the app
+// (CGEventPostToPid), not through the HID system. It lost as much as the HID system did (WORK.md).
+let postToApp = environment["UIHELPER_POST_TO_APP"] != nil
+
+/// What the driver has seen arrive: at its session tap, in the app's log, and the app's ticks.
+final class Arrivals {
+    struct State {
+        var atSession = false
+        var inApp = false
+        var ticks = 0
+        var lastTick = 0.0
+    }
+    private let lock = NSLock()
+    private var session: Set<Int64> = []
+    private var app: Set<Int64> = []
+    private var ticks = 0
+    private var lastTick = seconds()
+
+    func atSession(_ tag: Int64) { lock.lock(); session.insert(tag); lock.unlock() }
+    func inApp(_ tag: Int64) { lock.lock(); app.insert(tag); lock.unlock() }
+    func ticked(_ count: Int) { lock.lock(); ticks += count; lastTick = seconds(); lock.unlock() }
+    /// A new app: it hasn't ticked yet, and has 10 s to start.
+    func newApp() { lock.lock(); lastTick = seconds(); lock.unlock() }
+    func state(of tag: Int64) -> State {
+        lock.lock()
+        defer { lock.unlock() }
+        return State(atSession: session.contains(tag), inApp: app.contains(tag), ticks: ticks,
+                     lastTick: lastTick)
+    }
+}
+let arrivals = Arrivals()
+
+/// The lines added to a file since it was last read.
+final class Follower {
+    let path: String
+    private var handle: FileHandle?
+    private var rest = Data()
+    init(_ path: String) { self.path = path }
+    func lines() -> [String] {
+        if handle == nil { handle = FileHandle(forReadingAtPath: path) }
+        guard let handle else { return [] }
+        let data = handle.availableData
+        guard !data.isEmpty else { return [] }
+        rest.append(data)
+        guard let end = rest.lastIndex(of: 10) else { return [] }
+        let complete = rest[rest.startIndex..<end]
+        rest = Data(rest[(end + 1)...])
+        return String(decoding: complete, as: UTF8.self).split(separator: "\n").map(String.init)
+    }
+}
+
+// The session tap's, for its C callback, which can't capture.
+var tap: CFMachPort?
+var sessionLog: String?
+let watched: [CGEventType] = [.keyDown, .keyUp, .flagsChanged, .leftMouseDown, .leftMouseUp,
+                              .rightMouseDown, .rightMouseUp, .leftMouseDragged, .mouseMoved,
+                              .scrollWheel]
+/// A tap at the session level, where an event is once it's through the HID system, logging each
+/// with its tag to `log`. Listening needs Input Monitoring, which the VM's Terminal may not have; a
+/// tap that passes every event on as it came needs only Accessibility, which it does. Never ask
+/// for it: a dialog in the VM would take the keyboard from the test.
+func startSessionTap(log: String) -> Bool {
+    sessionLog = log
+    FileManager.default.createFile(atPath: log, contents: nil)
+    let mask = watched.reduce(CGEventMask(0)) { $0 | (1 << $1.rawValue) }
+    let listening = CGPreflightListenEventAccess()
+    let callback: CGEventTapCallBack = { _, type, event, _ in
+        if type == .tapDisabledByTimeout || type == .tapDisabledByUserInput {
+            append("\(now()) - tap disabled (\(type.rawValue)), enabled again", to: sessionLog)
+            CGEvent.tapEnable(tap: tap!, enable: true)
+        } else {
+            let tag = event.getIntegerValueField(.eventSourceUserData)
+            if tag != 0 { arrivals.atSession(tag) }
+            if tag != 0 || ![.mouseMoved, .leftMouseDragged].contains(type) {
+                append("\(now()) \(tag) \(describe(event))", to: sessionLog)
+            }
+        }
+        return Unmanaged.passUnretained(event)
+    }
+    tap = CGEvent.tapCreate(tap: .cgSessionEventTap, place: .headInsertEventTap,
+                            options: listening ? .listenOnly : .defaultTap,
+                            eventsOfInterest: mask, callback: callback, userInfo: nil)
+    guard let tap else {
+        append("\(now()) - no event tap: no permission to listen", to: log)
+        return false
+    }
+    append("\(now()) - watching (\(listening ? "listening" : "passing on"))", to: log)
+    CFRunLoopAddSource(CFRunLoopGetCurrent(), CFMachPortCreateRunLoopSource(nil, tap, 0), .commonModes)
+    CGEvent.tapEnable(tap: tap, enable: true)
+    return true
+}
+
+var appPid: pid_t?
+func appAlive() -> Bool { appPid.map { kill($0, 0) == 0 } ?? false }
+
+/// What has the keyboard: the owner of the window in front, or of a dialog over it.
+func inFront() -> (pid: pid_t, owner: String)? {
+    let dialogs = ["UserNotificationCenter", "CoreServicesUIAgent", "SecurityAgent",
+                   "universalAccessAuthWarn"]
+    let list = CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements],
+                                          kCGNullWindowID) as? [[String: Any]] ?? []
+    for window in list {
+        let owner = window[kCGWindowOwnerName as String] as? String ?? ""
+        let pid = window[kCGWindowOwnerPID as String] as? pid_t ?? 0
+        if dialogs.contains(owner) || (window[kCGWindowLayer as String] as? Int) == 0 {
+            return (pid, owner)
+        }
+    }
+    return nil
+}
+/// Waits up to 3 s for the app to have the keyboard; or what has it instead.
+func waitForKeyboard() -> String? {
+    guard let pid = appPid, appAlive() else { return nil }
+    let deadline = seconds() + 3
+    while inFront()?.pid != pid {
+        if seconds() > deadline { return "something else has the keyboard: \(inFront()?.owner ?? "nothing")" }
+        usleep(20_000)
+    }
+    return nil
+}
+
+enum Delivery { case arrived(tries: Int), lost(String) }
+let ticksToWait = 10
+/// Posts an event and waits for it to arrive, posting it again (with the same tag, which the app
+/// takes once) when it looks lost: when the app's run loop has turned 10 times (`tick`s, 500 ms)
+/// since it got through the HID system, or since it was posted straight to the app, without
+/// taking it; or when it hasn't got through the HID system in 2 s. After 3 ticks, all of the 10
+/// events posted again in a run got there twice: the app had them late (modifiers most).
+func deliver(_ step: Step) -> Delivery {
+    let tag = takeTag()
+    step.event.setIntegerValueField(.eventSourceUserData, value: tag)
+    for attempt in 1...5 {
+        append("\(now()) \(tag) \(describe(step.event))\(attempt > 1 ? " again" : "")", to: inputLog)
+        let posted = seconds()
+        let ticksAtPost = arrivals.state(of: tag).ticks
+        var ticksAtSession: Int?
+        step.event.timestamp = CGEventTimestamp(clock_gettime_nsec_np(CLOCK_UPTIME_RAW))
+        let direct = postToApp && isKeyboard(step.event) && appAlive()
+        if direct { step.event.postToPid(appPid!) } else { step.event.post(tap: .cghidEventTap) }
+        waiting: while true {
+            usleep(1_000)
+            let alive = appAlive()
+            let state = arrivals.state(of: tag)
+            // An app that's quit (⌘Q) takes nothing more: what gets through the HID system is it.
+            let wantsApp = step.ack == .app && alive
+            if state.inApp || (!wantsApp && (state.atSession || direct)) { return .arrived(tries: attempt) }
+            if direct || state.atSession {
+                if ticksAtSession == nil { ticksAtSession = direct ? ticksAtPost : state.ticks }
+                if state.ticks - ticksAtSession! >= ticksToWait { break waiting }
+            } else if seconds() - posted > 2 {
+                break waiting
+            }
+            if seconds() - max(state.lastTick, posted) > 10 {
+                return .lost("the app stopped ticking: nothing for 10 s")
+            }
+        }
+    }
+    return .lost("never arrived, in 5 tries: \(describe(step.event))")
+}
+
+/// Reads commands, one a line, and answers each with a line: `ok <sent again> <ms>` once all its
+/// events have arrived, or `fail <why>`. `app <pid>` names the app that takes them (each time it's
+/// launched). At the end of the input it writes its totals to the input log and stderr.
+func drive() {
+    var commands = 0, events = 0, again = 0
+    while let line = readLine() {
+        let (command, rest) = line.firstIndex(of: " ").map {
+            (String(line[..<$0]), String(line[line.index(after: $0)...]))
+        } ?? (line, "")
+        var reply: String
+        if command == "app" {
+            appPid = pid_t(rest)
+            arrivals.newApp()
+            reply = "ok 0 0"
+        } else if let steps = steps(command, rest) {
+            commands += 1
+            append("\(now()) - \(line)", to: inputLog)
+            let started = seconds()
+            var tries = 0
+            var failure: String?
+            if ["key", "type"].contains(command) && !postToApp { failure = waitForKeyboard() }
+            for step in steps where failure == nil {
+                switch deliver(step) {
+                case .arrived(let count): tries += count
+                case .lost(let why): failure = why
+                }
+                if step.paced { usleep(step.pause) }
+            }
+            events += steps.count
+            again += max(0, tries - steps.count)
+            reply = failure.map { "fail \($0)" }
+                ?? "ok \(tries - steps.count) \(Int((seconds() - started) * 1000))"
+            append("\(now()) = \(reply)", to: inputLog)
+        } else {
+            reply = "fail no command \(command)"
+        }
+        print(reply)
+        fflush(stdout)
+    }
+    let totals = "driver: \(commands) commands, \(events) events, \(again) sent again"
+    append("\(now()) = \(totals)", to: inputLog)
+    FileHandle.standardError.write("\(totals)\n".data(using: .utf8)!)
+    exit(0)
+}
+
+// MARK: Commands
+
 /// The process's ordinary windows on screen, front to back.
 func appWindows(_ pid: Int32) -> [CGRect] {
     let list = CGWindowListCopyWindowInfo([.optionOnScreenOnly], kCGNullWindowID) as? [[String: Any]] ?? []
@@ -141,7 +438,51 @@ func appWindows(_ pid: Int32) -> [CGRect] {
         .compactMap { ($0[kCGWindowBounds as String] as? NSDictionary).flatMap { CGRect(dictionaryRepresentation: $0) } }
 }
 
-switch args.count > 1 ? args[1] : "" {
+let command = args.count > 1 ? args[1] : ""
+// The text `type` takes is one argument, as it is.
+if let steps = steps(command, args.dropFirst(2).joined(separator: " ")) {
+    append("\(now()) - \(args.dropFirst().joined(separator: " "))", to: inputLog)
+    let postTo = environment["UIHELPER_POST_TO"].flatMap { pid_t($0) }
+    for step in steps {
+        if inputLog != nil {
+            let tag = takeTag()
+            step.event.setIntegerValueField(.eventSourceUserData, value: tag)
+            append("\(now()) \(tag) \(describe(step.event))", to: inputLog)
+        }
+        if let postTo, isKeyboard(step.event) {
+            step.event.postToPid(postTo)
+        } else {
+            step.event.post(tap: .cghidEventTap)
+        }
+        usleep(step.pause)
+    }
+    usleep(command == "type" ? settle : command == "key" ? keySettle : 0)
+    // Events posted just before this process exits can get dropped; give them time to arrive.
+    usleep(60_000)
+    append("\(now()) - exit", to: inputLog)
+    exit(0)
+}
+
+switch command {
+case "serve":
+    guard args.count > 4 else { exit(2) }
+    let app = Follower(args[2]), ticks = Follower(args[3])
+    _ = startSessionTap(log: args[4])
+    // The app's log and its ticks, read every 2 ms on this thread, the commands on another.
+    let timer = CFRunLoopTimerCreateWithHandler(nil, CFAbsoluteTimeGetCurrent(), 0.002, 0, 0) { _ in
+        for line in app.lines() where line.hasPrefix("[waterway] input ") {
+            let words = line.split(separator: " ")
+            if words.count > 2, let tag = Int64(words[2]), tag != 0 { arrivals.inApp(tag) }
+        }
+        let ticked = ticks.lines().filter { $0.hasPrefix("tick") }.count
+        if ticked > 0 { arrivals.ticked(ticked) }
+    }
+    CFRunLoopAddTimer(CFRunLoopGetCurrent(), timer, .commonModes)
+    Thread { drive() }.start()
+    CFRunLoopRun()
+case "watch":
+    guard startSessionTap(log: args[2]) else { exit(1) }
+    CFRunLoopRun()
 case "window":
     let all = appWindows(Int32(args[2])!)
     let bounds = args.count > 3 && args[3] == "front"
@@ -157,139 +498,11 @@ case "windows":
         let pid = window[kCGWindowOwnerPID as String] as? Int32 ?? 0
         print("\(pid) \(window[kCGWindowOwnerName as String] as? String ?? "")")
     }
-case "scroll":
-    let pixels = Int32(args[2])!
-    let times = args.count > 3 ? Int(args[3])! : 1
-    let delay = args.count > 4 ? UInt32(args[4])! : 16
-    for _ in 0..<times {
-        post(CGEvent(scrollWheelEvent2Source: nil, units: .pixel, wheelCount: 1, wheel1: pixels, wheel2: 0, wheel3: 0))
-        usleep(delay * 1000)
-    }
 case "screen":
     let display = CGMainDisplayID()
     let bounds = CGDisplayBounds(display)
     let scale = CGDisplayCopyDisplayMode(display).map { $0.pixelWidth / max($0.width, 1) } ?? 1
     print("\(Int(bounds.width)) \(Int(bounds.height)) \(scale)")
-case "type":
-    let source = CGEventSource(stateID: .hidSystemState)
-    for character in args[2] {
-        if character == "\n" {
-            post(CGEvent(keyboardEventSource: source, virtualKey: 36, keyDown: true))
-            usleep(keyHeld)
-            post(CGEvent(keyboardEventSource: source, virtualKey: 36, keyDown: false))
-        } else {
-            let units = Array(String(character).utf16)
-            for down in [true, false] {
-                let event = CGEvent(keyboardEventSource: source, virtualKey: 0, keyDown: down)
-                event?.keyboardSetUnicodeString(stringLength: units.count, unicodeString: units)
-                post(event)
-                if down { usleep(keyHeld) }
-            }
-        }
-        usleep(betweenCharacters)
-    }
-    usleep(settle)
-case "key":
-    // Like a keyboard: modifier keys go down, the key is pressed, modifiers come back up
-    // (so no modifier stays latched for later events).
-    let source = CGEventSource(stateID: .hidSystemState)
-    let code = CGKeyCode(args[2])!
-    let modifierKeys: [String: (CGKeyCode, CGEventFlags)] = [
-        "cmd": (55, .maskCommand), "shift": (56, .maskShift),
-        "alt": (58, .maskAlternate), "ctrl": (59, .maskControl),
-    ]
-    let modifiers = args.dropFirst(3).compactMap { modifierKeys[$0] }
-    var flags: CGEventFlags = []
-    for (key, flag) in modifiers {
-        flags.insert(flag)
-        let event = CGEvent(keyboardEventSource: source, virtualKey: key, keyDown: true)
-        event?.flags = flags
-        post(event)
-        usleep(modifierLead)
-    }
-    for down in [true, false] {
-        let event = CGEvent(keyboardEventSource: source, virtualKey: code, keyDown: down)
-        event?.flags = flags
-        post(event)
-        if down { usleep(keyHeld) }
-    }
-    if !modifiers.isEmpty { usleep(modifierLead) }
-    for (key, flag) in modifiers.reversed() {
-        flags.remove(flag)
-        let event = CGEvent(keyboardEventSource: source, virtualKey: key, keyDown: false)
-        event?.flags = flags
-        post(event)
-    }
-    usleep(keySettle)
-case "release":
-    let source = CGEventSource(stateID: .hidSystemState)
-    for key: CGKeyCode in [55, 56, 58, 59] {
-        post(CGEvent(keyboardEventSource: source, virtualKey: key, keyDown: false))
-    }
-case "click":
-    let point = points(from: 2)[0]
-    let times = args.count > 4 ? Int64(args[4])! : 1
-    mouse(.mouseMoved, point)
-    usleep(mouseLead)
-    for click in 1...times {
-        mouse(.leftMouseDown, point, clicks: click)
-        usleep(buttonHeld)
-        mouse(.leftMouseUp, point, clicks: click)
-        if click < times { usleep(buttonHeld) }
-    }
-case "move":
-    for point in points(from: 2) {
-        mouse(.mouseMoved, point)
-        usleep(mouseLead)
-    }
-case "drag":
-    let path = points(from: 2)
-    mouse(.mouseMoved, path[0])
-    usleep(mouseLead)
-    mouse(.leftMouseDown, path[0])
-    for point in path.dropFirst() {
-        usleep(mouseLead)
-        mouse(.leftMouseDragged, point)
-    }
-    usleep(mouseLead)
-    mouse(.leftMouseUp, path.last!)
-case "watch":
-    // Listening needs Input Monitoring, which the VM's Terminal may not have; a tap that passes
-    // every event on as it came needs only Accessibility, which it does. Never ask for it: a
-    // dialog in the VM would take the keyboard from the test.
-    let path = args[2]
-    FileManager.default.createFile(atPath: path, contents: nil)
-    let types: [CGEventType] = [.keyDown, .keyUp, .flagsChanged, .leftMouseDown, .leftMouseUp,
-                                .rightMouseDown, .rightMouseUp, .leftMouseDragged, .mouseMoved,
-                                .scrollWheel]
-    let mask = types.reduce(CGEventMask(0)) { $0 | (1 << $1.rawValue) }
-    let listening = CGPreflightListenEventAccess()
-    let callback: CGEventTapCallBack = { _, type, event, _ in
-        if type == .tapDisabledByTimeout || type == .tapDisabledByUserInput {
-            append("\(now()) - tap disabled (\(type.rawValue)), enabled again", to: watchPath!)
-            CGEvent.tapEnable(tap: watchTap!, enable: true)
-        } else {
-            let tag = event.getIntegerValueField(.eventSourceUserData)
-            if tag != 0 || ![.mouseMoved, .leftMouseDragged].contains(type) {
-                append("\(now()) \(tag) \(describe(event))", to: watchPath!)
-            }
-        }
-        return Unmanaged.passUnretained(event)
-    }
-    watchPath = path
-    guard let tap = CGEvent.tapCreate(tap: .cgSessionEventTap, place: .headInsertEventTap,
-                                      options: listening ? .listenOnly : .defaultTap,
-                                      eventsOfInterest: mask, callback: callback, userInfo: nil)
-    else {
-        append("\(now()) - no event tap: no permission to listen", to: path)
-        exit(1)
-    }
-    watchTap = tap
-    append("\(now()) - watching (\(listening ? "listening" : "passing on"))", to: path)
-    let source = CFMachPortCreateRunLoopSource(nil, tap, 0)
-    CFRunLoopAddSource(CFRunLoopGetCurrent(), source, .commonModes)
-    CGEvent.tapEnable(tap: tap, enable: true)
-    CFRunLoopRun()
 case "keyboard":
     func property<T>(_ source: TISInputSource, _ key: CFString) -> T? {
         TISGetInputSourceProperty(source, key).map { Unmanaged<AnyObject>.fromOpaque($0).takeUnretainedValue() as! T }
@@ -312,12 +525,6 @@ case "permissions":
     if request && !screenRecording { screenRecording = CGRequestScreenCaptureAccess() }
     print("accessibility \(accessibility ? "yes" : "no") screen-recording \(screenRecording ? "yes" : "no")")
 default:
-    FileHandle.standardError.write("usage: uihelper window <pid> [front] | windows | count <pid> | scroll <pixels> [n] [ms] | type <text> | key <code> [modifiers] | release | click <x> <y> [2] | move <x> <y>... | drag <x> <y> <x> <y>... | watch <file> | screen | keyboard [id] | permissions [--request]\n".data(using: .utf8)!)
+    FileHandle.standardError.write("usage: uihelper serve <app log> <ticks> <session log> | key <code> [modifiers] | type <text> | click <x> <y> [2] | move <x> <y>... | drag <x> <y> <x> <y>... | scroll <pixels> [n] [ms] | release | watch <file> | window <pid> [front] | windows | count <pid> | screen | keyboard [id] | permissions [--request]\n".data(using: .utf8)!)
     exit(2)
-}
-
-// Events posted just before this process exits can get dropped; give them time to arrive.
-usleep(60_000)
-if let inputLog, args.count > 1, posting.contains(args[1]) {
-    append("\(now()) - exit", to: inputLog)
 }

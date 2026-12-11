@@ -30,13 +30,13 @@ use gpui::{
     actions,
 };
 use objc2::rc::Retained;
-use objc2_app_kit::{NSEvent, NSEventMask, NSEventModifierFlags};
+use objc2_app_kit::{NSEvent, NSEventMask, NSEventModifierFlags, NSEventType};
 use objc2_foundation::NSString;
 
 use crate::mail::MailAction;
 use crate::store::Mailbox;
-use crate::text_field;
 use crate::{debug_log, debugging};
+use crate::{input_log, text_field};
 
 actions!(
     mail,
@@ -347,6 +347,11 @@ pub fn let_shift_option_tab_through() {
         if !is_shift_option_tab(key.keyCode(), key.modifierFlags()) {
             return event.as_ptr();
         }
+        // The input log (with `WATERWAY_DEBUG`) takes the event that came, with its tag: the one
+        // made here has none.
+        if !input_log::take(key) {
+            return std::ptr::null_mut();
+        }
         let tab = NSString::from_str("\t");
         let characters = key.characters().unwrap_or_else(|| tab.clone());
         let retyped = NSEvent::keyEventWithType_location_modifierFlags_timestamp_windowNumber_context_characters_charactersIgnoringModifiers_isARepeat_keyCode(
@@ -364,12 +369,19 @@ pub fn let_shift_option_tab_through() {
         // AppKit takes the event back unowned: the pool it runs in keeps a new one till then.
         retyped.map_or(event.as_ptr(), Retained::autorelease_ptr)
     });
-    // SAFETY: the block hands back the event it was given, or one it made, never null.
+    // SAFETY: the block hands back the event it was given, one it made, or none.
     let token = unsafe {
         NSEvent::addLocalMonitorForEventsMatchingMask_handler(NSEventMask::KeyDown, &monitor)
     };
     // It stays for as long as the app runs.
     std::mem::forget(token);
+}
+
+/// Whether the event is ⇧⌥Tab going down, which `let_shift_option_tab_through` gives another
+/// event in its place.
+pub fn is_shift_option_tab_down(event: &NSEvent) -> bool {
+    event.r#type() == NSEventType::KeyDown
+        && is_shift_option_tab(event.keyCode(), event.modifierFlags())
 }
 
 /// Tab (key code 48) with ⇧ and ⌥, and neither ⌘ nor ⌃.

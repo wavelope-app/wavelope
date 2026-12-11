@@ -1,25 +1,42 @@
 //! With `WATERWAY_DEBUG`, a line for every key, modifier change, click and scroll as the app takes
 //! it off its queue, before gpui and macOS's text system see it: `input 17 key-down 36
 //! t=1765450000.123`. The number is the tag the e2e test's driver put on the event (in its
-//! `eventSourceUserData` field), and `t` when it got here, in seconds since 1970. With the
-//! driver's own log of what it posted, it says which of its events the app got, and when.
+//! `eventSourceUserData` field), and `t` when it got here, in seconds since 1970. The driver reads
+//! it as the event's acknowledgment: it posts the next event only once the one before is here,
+//! and posts one that never got here again, with the same tag. The app takes a tag once: one
+//! that's here already is dropped (`input 17 key-down 36 again, dropped`), so a key the driver
+//! thought lost, and posted again, isn't pressed twice.
+//!
+//! With `WATERWAY_TICKS` set to a file too, the main thread writes `tick N` to it every 50 ms: the
+//! driver's clock for how long the app has had a chance to take an event (its run loop turning),
+//! however slow the VM is.
 //!
 //! An event with no tag (a person's typing) is logged without its key code: what's typed stays out
 //! of the log, as in `keys::log_keystrokes`. Moves and drags are logged only with a tag.
 
+use std::cell::RefCell;
+use std::collections::HashSet;
+use std::io::Write;
 use std::ptr::NonNull;
-use std::time::{SystemTime, UNIX_EPOCH};
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use block2::RcBlock;
+use gpui::App;
 use objc2_app_kit::{NSEvent, NSEventMask, NSEventType};
 use objc2_core_graphics::{CGEvent, CGEventField};
 
-use crate::{debug_log, debugging};
+use crate::{LogErr, debug_log, debugging, keys};
 
-/// Starts logging input, from now on. After any other monitor that hands the app a new event in
-/// place of the one it got (`keys::let_shift_option_tab_through`): the monitor added last sees an
-/// event first, and a new event has no tag.
-pub fn start() {
+/// How often the main thread ticks, with `WATERWAY_TICKS`.
+const TICK: Duration = Duration::from_millis(50);
+
+thread_local! {
+    /// The tags taken, on the main thread, where AppKit calls the monitors.
+    static TAKEN: RefCell<HashSet<i64>> = RefCell::new(HashSet::new());
+}
+
+/// Starts logging input, from now on, and ticking.
+pub fn start(cx: &mut App) {
     if !debugging() {
         return;
     }
@@ -35,22 +52,53 @@ pub fn start() {
         | NSEventMask::ScrollWheel;
     let monitor = RcBlock::new(|event: NonNull<NSEvent>| -> *mut NSEvent {
         // SAFETY: AppKit hands the monitor an event that lives while it runs.
-        log(unsafe { event.as_ref() });
-        event.as_ptr()
+        let taken = unsafe { event.as_ref() };
+        // ⇧⌥Tab is given another event in its place (`keys::let_shift_option_tab_through`),
+        // with no tag, and AppKit may call that monitor first: it calls `take` itself, with the
+        // one that came.
+        if keys::is_shift_option_tab_down(taken) || take(taken) {
+            event.as_ptr()
+        } else {
+            std::ptr::null_mut()
+        }
     });
-    // SAFETY: the block hands back the event it was given.
+    // SAFETY: the block hands back the event it was given, or none.
     let token = unsafe { NSEvent::addLocalMonitorForEventsMatchingMask_handler(mask, &monitor) };
     // It stays for as long as the app runs.
     std::mem::forget(token);
+
+    if let Some(path) = std::env::var_os("WATERWAY_TICKS") {
+        let file = std::fs::OpenOptions::new()
+            .create(true)
+            .append(true)
+            .open(path)
+            .log_err("open the ticks' file");
+        if let Some(mut file) = file {
+            cx.spawn(async move |cx| {
+                let mut tick = 0u64;
+                loop {
+                    cx.background_executor().timer(TICK).await;
+                    tick += 1;
+                    writeln!(file, "tick {tick}").log_err("tick");
+                }
+            })
+            .detach();
+        }
+    }
 }
 
-fn log(event: &NSEvent) {
+/// Logs an event as the app takes it, and says whether to take it: not when its tag was taken
+/// already, the driver having posted it again. Only with `WATERWAY_DEBUG`.
+pub fn take(event: &NSEvent) -> bool {
+    if !debugging() {
+        return true;
+    }
     let tag = event.CGEvent().map_or(0, |event| {
         CGEvent::integer_value_field(Some(&event), CGEventField::EventSourceUserData)
     });
     let kind = event.r#type();
     let Some(name) = name(kind) else {
-        return;
+        return true;
     };
     let keyboard = matches!(
         kind,
@@ -61,18 +109,21 @@ fn log(event: &NSEvent) {
         NSEventType::MouseMoved | NSEventType::LeftMouseDragged
     );
     if tag == 0 && moving {
-        return;
+        return true;
     }
     let code = if keyboard && tag != 0 {
         format!(" {}", event.keyCode())
     } else {
         String::new()
     };
+    let first = tag == 0 || TAKEN.with_borrow_mut(|taken| taken.insert(tag));
+    let again = if first { "" } else { " again, dropped" };
     let now = SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .unwrap_or_default()
         .as_secs_f64();
-    debug_log(format_args!("input {tag} {name}{code} t={now:.3}"));
+    debug_log(format_args!("input {tag} {name}{code}{again} t={now:.3}"));
+    first
 }
 
 /// What the e2e test's driver calls each kind of event (its `uihelper`, the same names).

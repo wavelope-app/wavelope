@@ -25,10 +25,17 @@ run_options=
 [[ -z "$build" ]] || script/bundle >/dev/null
 [[ -d "$app" ]] || { echo "no $app: run without --no-build" >&2; exit 1; }
 
+mkdir -p target/e2e
+[[ target/e2e/uihelper -nt script/e2e/uihelper.swift ]] ||
+  swiftc -O script/e2e/uihelper.swift -o target/e2e/uihelper
+
 script/vm/start
 script/vm/sync
-in_vm "mkdir -p waterway/$(dirname "$app")"
+in_vm "mkdir -p waterway/$(dirname "$app") waterway/target/e2e"
 rsync -a --delete -e "ssh -F $ssh_config" "$app/" "lima-$vm:waterway/$app/"
+# After the sync: the helper must be newer than its source there, or the run compiles it again.
+rsync -a -e "ssh -F $ssh_config" target/e2e/uihelper "lima-$vm:waterway/target/e2e/uihelper"
+in_vm "touch waterway/target/e2e/uihelper"
 
 # A VM just started is busy for a few minutes (everything that starts at login): the first run on
 # one started at a load of 55, its input reached the app up to 1.5 s late, and a key's events still on their

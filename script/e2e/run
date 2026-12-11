@@ -2,27 +2,30 @@
 # End-to-end test of Waterway.app: real mouse and keyboard events, a screen recording, screenshots,
 # and checks against the app's log and its SQLite database.
 #
-#   script/e2e/run [--no-build] [--no-record] [--post-to-pid] [--load N]
+#   script/e2e/run [--no-build] [--no-record] [--one-shot] [--post-to-pid] [--load N]
 #
 # Normally run in the waterway-macos VM by script/vm/e2e. Needs ffmpeg (Homebrew), sqlite3,
 # python3, and Accessibility + Screen Recording permission for the terminal. Uses a throwaway
 # database (which starts with the sample mail). Don't use the mouse or keyboard while it runs.
 # Output goes to target/e2e/<timestamp>/.
 #
-# Every event posted is tagged and logged at each layer it gets to (input.log, session.log, the
-# app's `input N` lines), and inputs.txt says which never arrived, and where they were lost
-# (script/e2e/inputs). --no-record leaves out the screen recording, --post-to-pid sends keys
-# straight to the app (CGEventPostToPid), and --load N keeps N more cores busy: to see what the
-# losses follow.
+# The keys, clicks and scrolls go through one driver for the whole run (`uihelper serve`), which
+# posts each event once the one before has arrived in the app, and posts one that hasn't again.
+# Every event is tagged and logged at each layer it gets to (input.log, session.log, the app's
+# `input N` lines), and inputs.txt says what was posted again, what never arrived, and where it
+# was lost (script/e2e/inputs). --no-record leaves out the screen recording; --one-shot posts as
+# before the driver, a helper process for each input, at a hand's pace; --post-to-pid sends keys
+# straight to the app (CGEventPostToPid); and --load N keeps N more cores busy.
 set -uo pipefail
 cd "$(dirname "$0")/../.."
 root=$(pwd)
 
-build=1 record=1 post_to_pid= load=0
+build=1 record=1 driver=1 post_to_pid= load=0
 while (($#)); do
   case $1 in
   --no-build) build= ;;
   --no-record) record= ;;
+  --one-shot) driver= ;;
   --post-to-pid) post_to_pid=1 ;;
   --load) load=$2 && shift ;;
   *) echo "unknown option $1" >&2 && exit 2 ;;
@@ -33,7 +36,9 @@ done
 app="$root/target/release/bundle.noindex/Waterway.app/Contents/MacOS/Waterway"
 helper="$root/target/e2e/uihelper"
 mkdir -p target/e2e
-swiftc -O script/e2e/uihelper.swift -o "$helper"
+# script/vm/e2e builds it on the Mac and copies it in, as it does the app: compiling it here took
+# a core for seconds as the run started.
+[[ "$helper" -nt script/e2e/uihelper.swift ]] || swiftc -O script/e2e/uihelper.swift -o "$helper"
 # Writing switches the keyboard to the message's language (and back after); cleanup puts back
 # yours.
 keyboard_at_start=$("$helper" keyboard | cut -d' ' -f1)
@@ -44,7 +49,7 @@ db="$out/mail.sqlite"
 log="$out/app.log"
 # What the helper posts, with each event's tag (uihelper.swift), and the steps between.
 export UIHELPER_LOG="$out/input.log"
-echo "$(date +%s) - options: build=$build record=$record post_to_pid=$post_to_pid load=$load" \
+echo "$(date +%s) - options: build=$build record=$record driver=$driver post_to_pid=$post_to_pid load=$load" \
   >>"$UIHELPER_LOG"
 passed=0
 failed=0
@@ -286,21 +291,33 @@ in_bottom_left() {
 windows_are() { [[ "$("$helper" count "$app_pid")" == "$1" ]]; } # windows_are <count>
 keyboard_is() { [[ "$("$helper" keyboard | cut -d' ' -f2)" == "$1" ]]; } # keyboard_is en|sk
 
-key() { "$helper" key "$@"; } # key <code> [cmd|shift|alt|ctrl]...
-# key_sure <code> <name> [modifiers]: presses a key, and again if it never got to the app (no
-# `key NAME:` in its keystroke log within 2 s: the VM lost it, as it often does the Return before
-# the contract's thread). A key that got there and did nothing isn't pressed again.
-key_sure() {
-  local mark code=$1 name=$2
-  shift 2
-  mark=$(($(wc -l <"$log") + 1))
-  key "$code" "$@"
-  if ! wait_for 2 bash -c "tail -n +$mark '$log' | grep -qF 'key $name:'"; then
-    printf '    (the %s never got to the app: pressed again)\n' "$name"
-    key "$code" "$@"
+# drive <command> [args...]: an input (key, type, click, move, drag, scroll), posted by the driver,
+# which answers once it's arrived in the app. It says so here when an event had to be posted
+# again, or never arrived (`fail` and why: the app stopped ticking, something else has the
+# keyboard). With --one-shot, a helper of its own posts it.
+drive() {
+  local reply again
+  if [[ -z "$driver" ]]; then
+    "$helper" "$@"
+    return
   fi
+  # A write to a driver that's gone would end this script (SIGPIPE).
+  kill -0 "${driver_pid:-0}" 2>/dev/null && printf '%s\n' "$*" >&3 && IFS= read -r reply <&4 ||
+    { printf '    (%s: the driver is gone)\n' "$*"; return 1; }
+  case $reply in
+  "ok 0 "*) ;;
+  ok\ *)
+    again=${reply#ok }
+    printf '    (%s: %s sent again)\n' "$*" "${again%% *}"
+    ;;
+  *)
+    printf '    (%s: %s)\n' "$*" "${reply#fail }"
+    return 1
+    ;;
+  esac
 }
-type_text() { "$helper" type "$1"; }
+key() { drive key "$@"; } # key <code> [cmd|shift|alt|ctrl]...
+type_text() { drive type "$1"; }
 KEY_A=0 KEY_S=1 KEY_C=8 KEY_Z=6 KEY_Y=16 KEY_R=15 KEY_O=31 KEY_P=35 KEY_J=38 KEY_K=40 KEY_H=4
 KEY_M=46 KEY_N=45 KEY_F=3 KEY_W=13 KEY_Q=12 KEY_L=37 KEY_COMMA=43 KEY_SLASH=44
 KEY_G=5 KEY_0=29 KEY_D=2 KEY_1=18 KEY_2=19 KEY_3=20 KEY_4=21 KEY_5=23 KEY_6=22 KEY_7=26 KEY_TAB=48 KEY_RETURN=36 KEY_ESCAPE=53 KEY_DOWN=125 KEY_SPACE=49
@@ -309,19 +326,19 @@ KEY_I=34 KEY_U=32 KEY_B=11 KEY_8=28 KEY_E=14 KEY_X=7
 
 # Points are in the window, in points; the helper takes them on the screen.
 # click <x> <y> [2]: a click (or a double-click) at a point in the window.
-click() { "$helper" click "$((WX + $1))" "$((WY + $2))" ${3:+"$3"}; }
+click() { drive click "$((WX + $1))" "$((WY + $2))" ${3:+"$3"}; }
 # move_to <x> <y>...: the mouse moved through points in the window.
 move_to() {
   local -a screen=()
   while (($#)); do screen+=("$((WX + $1))" "$((WY + $2))") && shift 2; done
-  "$helper" move "${screen[@]}"
+  drive move "${screen[@]}"
 }
 # drag <x> <y> <x> <y>...: pressed at the first point in the window, dragged through the rest,
 # let go at the last.
 drag() {
   local -a screen=()
   while (($#)); do screen+=("$((WX + $1))" "$((WY + $2))") && shift 2; done
-  "$helper" drag "${screen[@]}"
+  drive drag "${screen[@]}"
 }
 # shot <name>: the window, as <name>.png; shots.txt says when, in seconds into the recording (about:
 # ffmpeg takes a moment to start), to find what led up to it there.
@@ -339,9 +356,14 @@ shot_front() {
 }
 
 launch() { # launch [extra args...]
-  WATERWAY_DEBUG=1 WATERWAY_OPEN_IN_BACKGROUND=1 "$app" --db "$db" "$@" >>"$log" 2>&1 &
+  WATERWAY_DEBUG=1 WATERWAY_TICKS="$out/ticks.log" WATERWAY_OPEN_IN_BACKGROUND=1 \
+    "$app" --db "$db" "$@" >>"$log" 2>&1 &
   app_pid=$!
-  [[ -z "$post_to_pid" ]] || export UIHELPER_POST_TO=$app_pid
+  if [[ -n "$driver" ]]; then
+    drive app "$app_pid"
+  elif [[ -n "$post_to_pid" ]]; then
+    export UIHELPER_POST_TO=$app_pid
+  fi
   wait_for 15 window_found || { echo "the window never appeared"; exit 1; }
   sleep 0.8 # it zooms in as it opens, and its bounds are a few px off until that's done
   read -r WX WY WW WH <<<"$("$helper" window "$app_pid")"
@@ -390,8 +412,8 @@ cleanup() {
   # The link the test clicks opens Safari, which would stay open, and come back at the next
   # boot.
   killall Safari 2>/dev/null
+  stop_input
   "$helper" release 2>/dev/null
-  [[ -n "${watcher_pid:-}" ]] && kill "$watcher_pid" 2>/dev/null
   [[ -n "${loaders[*]:-}" ]] && kill ${loaders[*]} 2>/dev/null
   [[ -n "${keyboard_at_start:-}" ]] && "$helper" keyboard "$keyboard_at_start" 2>/dev/null
   # Launching the build registers it with Launch Services; only the installed app should be.
@@ -399,9 +421,29 @@ cleanup() {
 }
 trap cleanup EXIT
 
-# Each event that gets through the HID system, with its tag.
-"$helper" watch "$out/session.log" &
-watcher_pid=$!
+# The driver, which also logs each event that gets through the HID system, with its tag; or, with
+# --one-shot, a helper that only does that.
+if [[ -n "$driver" ]]; then
+  mkfifo "$out/driver.in" "$out/driver.out"
+  env ${post_to_pid:+UIHELPER_POST_TO_APP=1} \
+    "$helper" serve "$log" "$out/ticks.log" "$out/session.log" \
+    <"$out/driver.in" >"$out/driver.out" 2>>"$out/driver.log" &
+  driver_pid=$!
+  exec 3>"$out/driver.in" 4<"$out/driver.out"
+else
+  "$helper" watch "$out/session.log" &
+  watcher_pid=$!
+fi
+# stop_input: the driver told it's the end (it writes its totals) and gone, or the helper.
+stop_input() {
+  if [[ -n "${driver_pid:-}" ]]; then
+    exec 3>&-
+    wait "$driver_pid" 2>/dev/null
+    exec 4<&-
+    driver_pid=
+  fi
+  [[ -z "${watcher_pid:-}" ]] || { kill "$watcher_pid" 2>/dev/null; watcher_pid=; }
+}
 # More load: busy loops, one a core.
 loaders=()
 for ((i = 0; i < load; i++)); do
@@ -728,7 +770,7 @@ sleep 0.3
 check "G and k three times: the oldest unread (the read mail is older), the contract's thread" \
   equals "$(selected_subject)" "Contract for the redesign"
 log_mark
-key_sure $KEY_RETURN enter
+key $KEY_RETURN
 check "Return opens it" wait_for 3 log_since "opened email $contract"
 check "in its thread: the proposal, the reply to it, then the contract" \
   wait_for 3 log_since "showed thread of email $contract: 3 messages"
@@ -1766,7 +1808,7 @@ key $KEY_M
 check "m: read again, its corner unfolding" wait_for 3 log_since "unfolded the corner of email $answer"
 check "in the database too" equals "$(seen_of "$answer")" 1
 move_to $((WW / 2)) $((WH / 2))
-"$helper" scroll -1500 12 40
+drive scroll -1500 12 40
 check "scrolling down loads the next page" wait_for 5 log_since "loaded 200 emails in archive"
 sleep 0.5
 shot 15-archive-scrolled
@@ -2015,7 +2057,7 @@ wait_for 5 app_exited
 stop_recording
 [[ -z "$record" ]] || check "the screen recording is a playable video" \
   bash -c "ffprobe -v error -show_entries format=duration -of csv=p=0 '$out/recording.mp4' | grep -Eq '^[1-9][0-9]+\.'"
-kill "$watcher_pid" 2>/dev/null
+stop_input
 
 printf '\n'
 script/e2e/inputs "$out" | tee "$out/inputs.txt"
