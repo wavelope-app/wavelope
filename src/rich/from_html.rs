@@ -319,7 +319,7 @@ impl Walker {
         };
         let source = value.attr("src").unwrap_or("").trim();
         let lower = source.to_lowercase();
-        let source = if ["http://", "https://", "cid:"]
+        let source = if ["http://", "https://", "cid:", "data:"]
             .iter()
             .any(|scheme| lower.starts_with(scheme))
         {
@@ -837,14 +837,16 @@ mod tests {
              <a href=\"https://x.sk/tw\"><img src=\"https://x/tw.png\" width=\"24\" alt=\"Twitter\"></a>\
              <p><a href=\"https://x.sk\"><img src=\"https://x/hero.jpg\" alt=\" Our  sale \"></a></p>\
              <img src=\"cid:logo@x\" width=\"400\" style=\"width: 200px\">\
-             <img src=\"data:image/png;base64,AAAA\" alt=\"Inline\">",
+             <img src=\"data:image/png;base64,AAAA\" alt=\"Inline\">\
+             <img src=\"file:///x.png\" alt=\"File\">",
         );
         // The pixel is gone, and so is anything smaller than an icon (`TINY_IMAGE`) either way;
         // the spacer, its size not said, and the icon with no `alt` are decoration.
         assert_eq!(
             rich.text,
             format!(
-                "{IMAGE} {IMAGE} {IMAGE}Twitter\n\n{IMAGE}Our sale\n\n{IMAGE}Image {IMAGE}Inline"
+                "{IMAGE} {IMAGE} {IMAGE}Twitter\n\n{IMAGE}Our sale\n\n{IMAGE}Image {IMAGE}Inline \
+                 {IMAGE}File"
             )
         );
         let images: Vec<(&str, &Picture)> = rich
@@ -855,7 +857,7 @@ mod tests {
                 _ => None,
             })
             .collect();
-        assert_eq!(images.len(), 6);
+        assert_eq!(images.len(), 7);
         assert!(rich.is_decoration(&rich.spans[0]));
         assert_eq!(images[1].1.width, Some(24));
         assert_eq!(images[3].1.source, "https://x/hero.jpg");
@@ -868,7 +870,14 @@ mod tests {
                 height: None
             }
         );
-        assert_eq!(images[5].1.source, "");
+        // Written into the HTML, it loads from itself; a click on its chip opens nothing.
+        assert_eq!(images[5].1.source, "data:image/png;base64,AAAA");
+        assert_eq!(
+            link_at(&rich.spans, rich.text.find("Inline").unwrap()),
+            None
+        );
+        // Anything else has nothing to load.
+        assert_eq!(images[6].1.source, "");
         let start = rich.text.find("Our").unwrap() - IMAGE.len_utf8();
         assert_eq!(link_at(&rich.spans, start), Some("https://x.sk"));
         assert_eq!(
@@ -879,14 +888,14 @@ mod tests {
         let chips = rich.without_decoration();
         assert_eq!(
             chips.text,
-            format!("{IMAGE}Twitter\n\n{IMAGE}Our sale\n\n{IMAGE}Image {IMAGE}Inline")
+            format!("{IMAGE}Twitter\n\n{IMAGE}Our sale\n\n{IMAGE}Image {IMAGE}Inline {IMAGE}File")
         );
         assert_eq!(chips.paragraphs.len(), 5);
         let start = chips.text.find("Our").unwrap() - IMAGE.len_utf8();
         assert_eq!(link_at(&chips.spans, start), Some("https://x.sk"));
         assert_eq!(
             rich.to_text(),
-            "[Twitter]\n\n[Our sale]\n\n[Image] [Inline]"
+            "[Twitter]\n\n[Our sale]\n\n[Image] [Inline] [File]"
         );
     }
 

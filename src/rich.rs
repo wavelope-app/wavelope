@@ -115,8 +115,8 @@ pub enum Style {
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(from = "PictureForm")]
 pub struct Picture {
-    /// An `http(s)` URL, or `cid:` for one of the message's attachments; empty for anything else
-    /// (nothing to load or open).
+    /// An `http(s)` URL, `cid:` for one of the message's attachments, or a `data:` URL, the image
+    /// written into the HTML; empty for anything else (nothing to load or open).
     pub source: String,
     /// The size its HTML gives it, in CSS pixels, if it gives one.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -132,6 +132,14 @@ impl Picture {
             source: source.to_string(),
             ..Self::default()
         }
+    }
+
+    /// What a click on its chip opens: its URL in the browser, or its attachment. Not a `data:`
+    /// URL, which is no page to open (and a browser opening one from mail is how phishing hides).
+    pub fn link(&self) -> Option<&str> {
+        let data =
+            (self.source.get(..5)).is_some_and(|scheme| scheme.eq_ignore_ascii_case("data:"));
+        (!self.source.is_empty() && !data).then_some(self.source.as_str())
     }
 }
 
@@ -1106,8 +1114,8 @@ pub fn incoming(text: &str, html: &str, format: TextFormat) -> Option<Rich> {
     from_html.filter(|rich| !rich.is_blank())
 }
 
-/// What a click at `offset` in text with `spans` opens: the link there, or the image's source
-/// (none for an image with none).
+/// What a click at `offset` in text with `spans` opens: the link there, or the image's
+/// (`Picture::link`: none for an image with nothing to open).
 pub fn link_at(spans: &[Span], offset: usize) -> Option<&str> {
     let at = |span: &&Span| span.range.start <= offset && offset < span.range.end;
     let link = spans.iter().filter(at).find_map(|span| match &span.style {
@@ -1116,7 +1124,7 @@ pub fn link_at(spans: &[Span], offset: usize) -> Option<&str> {
     });
     link.or_else(|| {
         spans.iter().filter(at).find_map(|span| match &span.style {
-            Style::Image(picture) if !picture.source.is_empty() => Some(picture.source.as_str()),
+            Style::Image(picture) => picture.link(),
             _ => None,
         })
     })

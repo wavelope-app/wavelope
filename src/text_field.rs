@@ -3459,7 +3459,7 @@ fn runs(
                 rich::Style::Mono => style.mono = true,
                 rich::Style::Link(_) => style.link = true,
                 // A click opens its image: the color of a link. Nothing to open: muted.
-                rich::Style::Image(picture) if !picture.source.is_empty() => style.link = true,
+                rich::Style::Image(picture) if picture.link().is_some() => style.link = true,
                 rich::Style::Image(_) => style.image = true,
             }
         }
@@ -3908,9 +3908,10 @@ impl Element for TextFieldElement {
             field.layout = Some(layout);
             for (source, bounds) in drawn {
                 // Where it is, for the e2e test to click: `image cid:hero@weeklybyte.news`.
-                crate::layout::log_position(format!("image {source}"), bounds.center());
+                let logged = images::short(&source);
+                crate::layout::log_position(format!("image {logged}"), bounds.center());
                 if field.drawn.insert(source.clone()) {
-                    crate::debug_log(format_args!("drew image {source}"));
+                    crate::debug_log(format_args!("drew image {logged}"));
                 }
             }
         });
@@ -3970,6 +3971,7 @@ impl Render for TextField {
                         if pictures::is_tiny(natural) && self.skipped.insert(source.clone()) {
                             let width = natural.width.as_f32() as u32;
                             let height = natural.height.as_f32() as u32;
+                            let source = images::short(source);
                             crate::debug_log(format_args!(
                                 "skipped image {source}: {width}×{height}, too small to show"
                             ));

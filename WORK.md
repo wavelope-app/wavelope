@@ -86,7 +86,9 @@ Newest first within each section. See TASK.md for the brief.
       leave them; try a backing in the sheet's light color, only in dark mode.
 - [ ] An image among text is at most 1.4 em high: a newsletter's logo in its header row (next to
       "View in the browser") shows at 28 px. Fine for icons; a row of only a logo and a link
-      might let the logo be as big as it is.
+      might let the logo be as big as it is. A signature's logo in a table's row beside its
+      contact details too (a 114×144 `data:` PNG in the operator's mail): a row is never a
+      figure (`is_figure`), so it's line-high.
 - [ ] Images from the web are fetched again each launch (gpui's asset cache is in memory): a
       cache on disk, by URL, would save it (and say less to the sender about when it's read).
 - [ ] e2e: the Tab from Sort through to Get back to ("Tab and ⇧Tab go from drawer to drawer") was
@@ -207,6 +209,24 @@ Newest first within each section. See TASK.md for the brief.
       Slovak reply marks its words as misspelled).
 
 ## Done
+
+### 2026-12-11: Images written into the HTML, `data:` URLs, drawn too (on `main`)
+
+- The operator's mail had an approved sender's logo as `<img src="data:image/png;base64,…">`,
+  shown as a chip: the HTML reader kept only `http(s)` and `cid:` sources (`from_html::image`,
+  the rest emptied, and a test said so), so there was nothing to load. A `data:` source is kept
+  now and loads like any other (`ImageRequest::Data`), decoded off the main thread with the
+  `data-url` crate (the WHATWG fetch rules: base64 with white space in it, or percent-encoded;
+  the version gpui's usvg already builds), the same 25 MB limit as the web's. Still only for an
+  approved sender (or mine), as a `cid:` image is, though nothing is fetched: Phase 4.11's rule.
+  A chip with a `data:` source opens nothing (`Picture::link`): a browser has nowhere to show it,
+  and opening a `data:` URL from mail is a phishing trick. The log cuts one short
+  (`images::short`: its first 40 characters, `…`, its length), in `drew image`, `image … at`,
+  `skipped image` and `loaded image`, which would have been the whole image.
+- Rich text is parsed as mail is added: a database filled before keeps an empty source for these
+  (the preview's fresh one has them; nothing real is stored before Phase 5's sync).
+- Tests: 220 unit tests. No e2e run: nothing drawn changed, only where an image's bytes come from;
+  the sample has no `data:` image.
 
 ### 2026-12-10: Phase 4.11, images drawn for approved senders; no tracking pixels; the Newsletter sticker (branch `phase-4.11`)
 

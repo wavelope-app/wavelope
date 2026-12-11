@@ -180,10 +180,12 @@ What it's for:
   images (and yours) are drawn: a paragraph of images alone as big as its HTML makes them (or as
   they are), no wider than the sheet, side by side as many as fit; one among text in it, no taller
   than a line. Inline images come from the message's attachments, and aren't listed again under
-  it; the rest from the web, as the message is shown. A click on one opens the link it's in, if
-  its HTML puts it in one, and nothing otherwise. For anyone else, nothing loads: an image is a
-  chip in the text, a little colorful picture and its alt text, and a click opens it (or its
-  link) in the browser; decoration (an image with no alt text: icons, spacers) leaves nothing.
+  it; one written into its HTML (a `data:` URL) from the HTML itself; the rest from the web, as
+  the message is shown. A click on one opens the link it's in, if its HTML puts it in one, and
+  nothing otherwise. For anyone else, nothing loads: an image is a chip in the text, a little
+  colorful picture and its alt text, and a click opens it (or its link) in the browser, but not
+  one written into the HTML, which has nowhere to open; decoration (an image with no alt text:
+  icons, spacers) leaves nothing.
   An image that doesn't load is a chip too, or nothing if it's decoration. Tracking pixels (and
   spacers) leave nothing: an image smaller than 8 pixels either way is no picture, not even an
   icon. One whose HTML says so never loads; one whose HTML doesn't isn't drawn once it's loaded
@@ -399,7 +401,7 @@ and `q` have none (`⌘E` is monospaced while writing, `⌘Q` quits), nor has `w
 | `rich/from_html.rs` | an HTML part as rich text, parsed as a browser does (`scraper`): our subset kept, layout tables as blocks, a table's rows with two or more cells with text as columns, images with their source, size and alt text (decoration with none; not tracking pixels, nor anything smaller than 8 pixels either way), anything hidden left out (by its `style` or the message's own style sheet), Outlook's original made a quote |
 | `original.rs` | a message's original in a window of its own: a web view (gpui's `NativeView`) with no JavaScript, links to the browser, remote content only when `Store::remote_content` allows it |
 | `pasteboard.rs` | HTML on the pasteboard beside the text: copied with its formatting, pasted through our subset |
-| `images.rs` | a message's images loaded (gpui's assets, in the background): from the web (`ureq`, macOS's TLS) or an inline image's attachment, decoded; kept while a field shows them and a few more, then let go |
+| `images.rs` | a message's images loaded (gpui's assets, in the background): from the web (`ureq`, macOS's TLS), an inline image's attachment or a `data:` URL in the HTML, decoded; kept while a field shows them and a few more, then let go |
 | `text_field/pictures.rs` | images in a message's text: how each shows (drawn, a chip, nothing: a tracking pixel, loaded), how big, a paragraph of them laid out in rows, and the room the text makes for one among it (no gpui to test) |
 | `address.rs`, `format.rs`, `attachments.rs` | addresses, dates/sizes/quoting, downloading attachments |
 | `text_field.rs`, `spelling.rs`, `input_source.rs`, `color.rs`, `window_state.rs` | from Self (`TextField::read_only` is new: a message's selectable text; rich text, drawn and clicked, and written (`TextField::rich`), instead of Self's Markdown) |

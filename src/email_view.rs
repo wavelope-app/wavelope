@@ -400,8 +400,9 @@ fn images_load(store: &Store, email: &Email) -> bool {
 }
 
 /// What to load for each image of `rich`, the text of `email`, by its source: one from the web,
-/// or an inline one (`cid:`) from its attachment, downloaded now if it wasn't (in Phase 5, from
-/// the server: that's to go off the main thread then). One with nothing to load stays a chip.
+/// an inline one (`cid:`) from its attachment, downloaded now if it wasn't (in Phase 5, from the
+/// server: that's to go off the main thread then), or one written into the HTML (`data:`) from
+/// itself, decoded as it loads. One with nothing to load stays a chip.
 fn pictures(rich: &Rich, email: &Email, store: &Store) -> HashMap<String, ImageRequest> {
     let mut pictures = HashMap::new();
     let mut attachments: Option<Vec<Attachment>> = None;
@@ -419,6 +420,9 @@ fn pictures(rich: &Rich, email: &Email, store: &Store) -> HashMap<String, ImageR
         let request = match scheme {
             Some((scheme, _)) if scheme == "http" || scheme == "https" => {
                 Some(ImageRequest::Web(source.clone().into()))
+            }
+            Some((scheme, _)) if scheme == "data" => {
+                Some(ImageRequest::Data(source.clone().into()))
             }
             Some((scheme, content_id)) if scheme == "cid" => {
                 let attachments = attachments.get_or_insert_with(|| {

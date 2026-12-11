@@ -5368,6 +5368,7 @@ dependencies = [
  "block2 0.6.2",
  "chrono",
  "core-foundation",
+ "data-url",
  "ego-tree",
  "gpui",
  "gpui_platform",

@@ -1,12 +1,13 @@
 //! The images in a message's text, loaded where they're drawn (Phase 4.11): only in an approved
-//! sender's mail, or my own (`Store::remote_content`, which `email_view.rs` asks), from the web, or
-//! for an inline image (`cid:`), from its attachment. Anyone else's mail asks for none: its images
-//! are chips (`rich::Rich::without_decoration`).
+//! sender's mail, or my own (`Store::remote_content`, which `email_view.rs` asks), from the web,
+//! for an inline image (`cid:`) from its attachment, or from the HTML itself (a `data:` URL).
+//! Anyone else's mail asks for none: its images are chips (`rich::Rich::without_decoration`).
 //!
 //! An image is a gpui asset (`MailImage`): loaded once, in the background, and the view that asked
 //! for it drawn again when it's there. It stays loaded while a field shows it (`hold`, `release`),
 //! and a while after (`RECENT`), so going back to a message doesn't load its images again.
 
+use std::borrow::Cow;
 use std::collections::{HashMap, VecDeque};
 use std::io::Read as _;
 use std::path::Path;
@@ -24,16 +25,39 @@ pub enum ImageRequest {
     Web(SharedString),
     /// A file: an inline image's attachment, downloaded.
     File(Arc<Path>),
+    /// A `data:` URL: the image written into the message's HTML.
+    Data(SharedString),
 }
 
 impl ImageRequest {
     /// What it's from, for the log.
     fn describe(&self) -> String {
         match self {
-            ImageRequest::Web(url) => url.to_string(),
+            ImageRequest::Web(url) | ImageRequest::Data(url) => short(url).into_owned(),
             ImageRequest::File(path) => path.display().to_string(),
         }
     }
+}
+
+/// An image's source as the log has it: a `data:` URL (the whole image, often thousands of
+/// characters) cut after its first few, with how long it is.
+pub fn short(source: &str) -> Cow<'_, str> {
+    const KEPT: usize = 40;
+    let data = (source.get(..5)).is_some_and(|scheme| scheme.eq_ignore_ascii_case("data:"));
+    match source.char_indices().nth(KEPT) {
+        Some((cut, _)) if data => {
+            Cow::Owned(format!("{}… ({} bytes)", &source[..cut], source.len()))
+        }
+        _ => Cow::Borrowed(source),
+    }
+}
+
+/// The bytes of a `data:` URL, decoded as a browser does (base64 or percent-encoded).
+fn decode_data_url(url: &str) -> anyhow::Result<Vec<u8>> {
+    let url = data_url::DataUrl::process(url).map_err(|error| anyhow::anyhow!("{error}"))?;
+    let (bytes, _) = (url.decode_to_vec()).map_err(|_| anyhow::anyhow!("invalid base64"))?;
+    anyhow::ensure!(bytes.len() as u64 <= LARGEST, "larger than {LARGEST} bytes");
+    Ok(bytes)
 }
 
 /// An image loaded for a message's text, or why it isn't.
@@ -56,6 +80,7 @@ impl Asset for MailImage {
             let result = match &source {
                 ImageRequest::Web(url) => fetch(url),
                 ImageRequest::File(path) => std::fs::read(path).map_err(anyhow::Error::from),
+                ImageRequest::Data(url) => decode_data_url(url),
             }
             .and_then(|bytes| {
                 let format = format_of(&bytes).ok_or_else(|| anyhow::anyhow!("not an image"))?;
@@ -222,5 +247,28 @@ mod tests {
         );
         assert_eq!(format_of(b"<html><body>Not found</body></html>"), None);
         assert_eq!(format_of(b""), None);
+    }
+
+    #[test]
+    fn an_image_written_into_the_html_is_its_data_url_decoded() {
+        let png = decode_data_url("data:image/png;base64,iVBORw0K\n GgoA").unwrap();
+        assert_eq!(png, b"\x89PNG\r\n\x1a\n\0");
+        assert_eq!(format_of(&png), Some(ImageFormat::Png));
+        let svg = decode_data_url("data:image/svg+xml,%3Csvg%20xmlns='x'/%3E").unwrap();
+        assert_eq!(svg, b"<svg xmlns='x'/>");
+        assert!(decode_data_url("data:image/png;base64,!!").is_err());
+        assert!(decode_data_url("https://x.sk/a.png").is_err());
+    }
+
+    #[test]
+    fn the_log_cuts_a_data_url_short() {
+        let url = format!("data:image/png;base64,{}", "A".repeat(1000));
+        assert_eq!(
+            short(&url),
+            "data:image/png;base64,AAAAAAAAAAAAAAAAAA… (1022 bytes)"
+        );
+        assert_eq!(short("data:,x"), "data:,x");
+        let long = format!("https://x.sk/{}", "a".repeat(100));
+        assert_eq!(short(&long), long);
     }
 }

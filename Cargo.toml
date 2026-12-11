@@ -47,6 +47,9 @@ raw-window-handle = "0.6"
 # draws it, doesn't know the font. The version gpui's dependencies already build.
 ttf-parser = { version = "0.25", default-features = false, features = ["std"] }
 ureq = { version = "3.6", default-features = false, features = ["native-tls-no-default", "gzip"] }
+# An image in a message's HTML written into it, a `data:` URL (images.rs): decoded as a browser
+# does. The version gpui's SVG renderer (usvg) already builds.
+data-url = "0.3"
 
 [dev-dependencies]
 tempfile = "3"
