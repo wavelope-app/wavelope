@@ -64,7 +64,6 @@ selected() { grep -o 'selected email [0-9]*' "$log" | tail -1 | grep -o '[0-9]*$
 selected_is() { [[ "$(selected)" == "$1" ]]; }
 selected_subject() { sql "select subject from emails where id = $(selected)"; }
 selected_subject_is() { [[ "$(selected_subject)" == "$1" ]]; }
-selected_in_thread_of() { same_thread "$(selected)" "$1" >/dev/null; }
 # glided <id>: since the mark, a message of the thread was drawn on its way up the page (in two
 # frames or more well below where it ended up), not where it ended up at once.
 glided() {
@@ -91,12 +90,6 @@ glided_away() {
     (($(awk -v a="$first" -v b="$last" '($1 > a && $1 < b) || ($1 < a && $1 > b)' <<<"$ys" |
       sort -u | wc -l) >= 1)) ||
     { echo "    drawn at $(tr '\n' ' ' <<<"$ys")"; return 1; }
-}
-# sheet_near <id> <y>: a message of a thread was drawn last within 3 px of y (as sheet_at has it).
-sheet_near() {
-  local y
-  y=$(sheet_at "$1")
-  [[ -n "$y" ]] && ((y - $2 <= 3 && $2 - y <= 3)) || { echo "    at y=$y, not $2"; return 1; }
 }
 # on_its_way <what>: since the mark, <what> ("title inbox") was drawn in three places or more: it
 # moved there, frame by frame.
@@ -384,6 +377,9 @@ scenario_thread() {
 }
 
 scenario_reply() {
+  # Tested off screen too, with a archiving the whole thread from my reply, l, h and m
+  # (src/ui_tests/reply.rs). Here, typed through macOS's text system, the keyboard switched to
+  # Slovak and back, the Slovak number row, and the real mouse over a message.
   step "Jana's message, the third in the list, opened"
   key $KEY_G
   key $KEY_J
@@ -457,74 +453,9 @@ scenario_reply() {
   check "then the page glides to it, as j and k go to a message" glided_away "$reply"
   sent_end=$(sheet_at "$reply")
 
-  step "In a thread, a archives all of it, from my reply too; ⌘Z brings it back"
-  "$helper" keyboard com.apple.keylayout.US >/dev/null 2>&1
-  log_mark
-  key $KEY_K
-  check "k goes up the thread, to Jana's" wait_for 3 log_since "showed email $dinner in its thread"
-  log_mark
-  key $KEY_J
-  check "and j back down to the reply" wait_for 3 log_since "showed email $reply in its thread"
-  check "where sending it put it" wait_for 3 sheet_near "$reply" "$sent_end"
-  sleep 0.4
-  shot 07d-thread-reply
-  log_mark
-  key $KEY_A
-  check "a on my reply archives Jana's message" wait_for 3 log_since "archived email $dinner"
-  check "my reply's envelope flies to the Archive drawer" \
-    wait_for 3 log_since "flew email $reply to archive"
-  check "mine stays in Sent" equals "$(mailbox_of "$reply")" sent
-  # My reply made the thread the newest in Sort through, the first: the build is under it.
-  check "the page goes on to the thread under it in the list, the build" \
-    wait_for 3 log_since "opened email $build"
-  # However long the checks take, the build is read before ⌘Z: the next step counts on it.
-  check "on the page 3 seconds, the build is read" \
-    wait_for 5 log_since "email $build seen after 3 s"
-  log_mark
-  key $KEY_Z cmd
-  check "⌘Z brings it back" wait_for 3 log_since "undid Archived of email $reply"
-  check "in the inbox again, read as it was" \
-    equals "$(mailbox_of "$dinner") $(seen_of "$dinner")" "inbox 1"
-  check "and its thread's page, at my reply" wait_for 3 log_since "opened email $reply"
-  check "its thread's row selected in the list again: my reply, its newest" \
-    wait_for 3 selected_is "$reply"
-  sleep 0.4
   log_mark
   key $KEY_ESCAPE
   check "Escape: the list" wait_for 3 log_since "showed list"
-
-  step "From the newest, l goes on down the list and h back; m marks it unread and read"
-  key $KEY_G
-  wait_for 3 selected_in_thread_of "$dinner"
-  check "g: Jana's thread, the newest since my reply" same_thread "$(selected)" "$dinner"
-  key $KEY_J
-  sleep 0.3
-  log_mark
-  key $KEY_RETURN
-  check "j and Return open the build, under it" wait_for 3 log_since "opened email $build"
-  log_mark
-  key $KEY_L
-  check "l goes on to the next thread down the list" wait_for 3 log_since "opened email $q4"
-  log_mark
-  key $KEY_H
-  check "h goes back up" wait_for 3 log_since "opened email $build"
-  check "the Q4 numbers, left within 3 seconds, are still unread" equals "$(seen_of "$q4")" 0
-  log_mark
-  key $KEY_M
-  check "m marks it unread (read when archiving Jana's thread went on to it)" \
-    wait_for 3 log_since "marked email $build unread"
-  log_mark
-  key $KEY_M
-  check "m again marks it read" wait_for 3 log_since "marked email $build read"
-  key $KEY_ESCAPE
-  check "Escape goes back to the inbox" wait_for 3 log_since "showed list"
-  sleep 0.5
-  shot 08c-back-to-inbox
-  check "the build, read now, stays where it was, selected: the second" \
-    equals "$(selected_subject)" "[waterway] Build failed on main"
-  key $KEY_J
-  wait_for 3 selected_subject_is "Q4 numbers"
-  check "j: the Q4 numbers" equals "$(selected_subject)" "Q4 numbers"
 
   step "On the Slovak keyboard the number row types ľ, š, č…, and still shows the tabs"
   "$helper" keyboard "$slovak_keyboard" >/dev/null 2>&1

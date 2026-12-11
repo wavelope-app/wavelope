@@ -23,6 +23,7 @@ mod lists;
 mod menu;
 mod new_sender;
 mod news;
+mod reply;
 mod spam;
 mod thread;
 mod trash;
@@ -59,6 +60,7 @@ const SCENARIOS: &[(&str, Scenario)] = &[
     ("thread", thread::run),
     ("later", later::run),
     ("compose", compose::run),
+    ("reply", reply::run),
     ("block", block::run),
     ("menu", menu::run),
     ("delete", delete::run),
@@ -555,6 +557,22 @@ impl Ui {
             println!("    drawn at {ys:?}");
         }
         rose
+    }
+
+    /// Whether, since `log_mark`, `what` was drawn last at least 20 points from where it was drawn
+    /// first, up or down, and somewhere between them: on its way, not there at once (as the VM's
+    /// `glided_away`).
+    pub fn glided_away(&self, what: &str) -> bool {
+        let ys: Vec<i32> = self.positions_since(what).iter().map(|&(_, y)| y).collect();
+        let (Some(&first), Some(&last)) = (ys.first(), ys.last()) else {
+            return false;
+        };
+        let (low, high) = (first.min(last), first.max(last));
+        let glided = high - low >= 20 && ys.iter().any(|&y| low < y && y < high);
+        if !glided {
+            println!("    drawn at {ys:?}");
+        }
+        glided
     }
 
     /// Where the sheet of message `id` in a thread was drawn last (the top margin of its sheet),

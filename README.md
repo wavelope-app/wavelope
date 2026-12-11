@@ -502,7 +502,12 @@ address, the misspelled last word in the subject found with ⌘S on leaving it w
 and closes it as a draft (its envelope flying to Drafts), goes on with it as rich text (a list,
 bold) and sends it back to Drafts' list, deletes a draft there with `⌫` (flying into the Trash's
 drawer, over the drafts too) and puts it back with ⌘Z, discards a message being written (⇧⌘⌫, to
-the Trash), and deletes a thread in
+the Trash), replies in Slovak at the bottom of a thread (for a `.sk` address, with its signature,
+saved as it's written, its quote shown and hidden with ⌃Q; sent in its place, nothing flying and the
+page not jumping, then gliding to it), archives the whole thread with `a` on my reply (going on to
+the next, ⌘Z bringing it back), goes from page to page with l and h, marks with m, opens the sent
+reply's thread in Sent (the mouse over it and a click making it the current one), and deletes a
+thread in
 the Trash with the button under it and empties the Trash with the button under its last row (each
 clicked, in the middle; Escape at the question first, then Return). Each scenario's log, database and pictures (drawn by the renderer: no
 title bar's buttons) are in `target/ui-tests/<scenario>/`, in Display P3 as the window draws them (the file says so).
