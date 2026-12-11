@@ -499,10 +499,22 @@ settings and the shortcuts, and quits and relaunches, a message 30 days in the T
 deleted for good as it starts. Each step is checked against the app's log (`WATERWAY_DEBUG`) and the
 database. Screenshots, the log and a recording go to `target/e2e/<timestamp>/`.
 
+The keys, clicks and scrolls go through one driver for the whole run (`uihelper serve`,
+`script/e2e/uihelper.swift`). It posts each event once the one before has arrived in the app, which
+logs every event it takes off its queue with the tag the driver put on it (`input 17 key-down 36`,
+`input_log.rs`), and posts one that hasn't arrived again (the app takes each tag once). The run's
+`inputs.txt` says what was posted again, what never arrived and where it was lost
+(`script/e2e/inputs`: the driver's log, its session event tap's and the app's). `script/e2e/run
+--no-record` leaves out the recording, `--one-shot` posts each input from a helper of its own at a
+hand's pace (as before the driver, which lost the end of what it posted as it exited),
+`--post-to-pid` sends keys straight to the app, and `--load N` keeps N more cores busy;
+`script/vm/e2e` passes them on.
+
 ## Testing in a macOS VM
 
-`script/vm/e2e [--no-build]` builds `Waterway.app` here (`script/bundle`), copies the working tree
-and the app into the `waterway-macos` [Lima](https://lima-vm.io) VM (`script/vm/sync`), runs
+`script/vm/e2e [--no-build] [options]` builds `Waterway.app` and the test's helper here
+(`script/bundle`), copies the working tree and them into the `waterway-macos`
+[Lima](https://lima-vm.io) VM (`script/vm/sync`), waits for its load to settle, runs
 `script/e2e/run --no-build` in Terminal there, and copies the output to
 `target/e2e-vm/<timestamp>/`. The test takes over the VM's mouse and keyboard, not yours. When
 it starts the VM, it hides the VM's window as it opens (`limactl` in the Dock shows it again;

@@ -72,11 +72,13 @@ check() {
   fi
 }
 equals() { [[ "$1" == "$2" ]] || { printf '    expected %q, got %q\n' "$2" "$1"; return 1; }; }
-wait_for() { # wait_for <seconds> <command...>
+# wait_for <seconds> <command...>: at least that long. SECONDS counts whole seconds, so `>=`
+# would give up after as little as one second less (a 3-second countdown missed by `wait_for 5`).
+wait_for() {
   local deadline=$((SECONDS + $1))
   shift
   until "$@"; do
-    ((SECONDS >= deadline)) && return 1
+    ((SECONDS > deadline)) && return 1
     sleep 0.1
   done
 }

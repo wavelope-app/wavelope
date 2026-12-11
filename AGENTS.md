@@ -58,13 +58,19 @@ phases.
   4 GiB it swapped and dropped input in most runs: keep it at 6.) It has 8 of the Mac's 12
   cores, which keeps the Mac busy while it runs: with 4, both runs dropped typed characters and
   posted keys, and lost the 3-second races. Keep it at 8.
-- The VM now and then drops a posted key or click, and the checks after it fail in a cascade.
-  Find the first failed check, look in `app.log` for what that input should have logged, and
-  run again before blaming the change. Every keystroke that reaches the app is there too, with
-  what it ran (`key enter: mail_list::OpenSelected`, or `nothing`; `keys::log_keystrokes`): a key
-  missing there never got to the app. If keys go nowhere from the start, macOS may be showing
-  a permission dialog in the VM's window: ask the user to click Allow there. (Self's AGENTS.md
-  has more on the VM's quirks.)
+- The e2e script's keys, clicks and scrolls go through one driver for the whole run (`uihelper
+  serve`, `drive` in the script). It posts each event once the one before is in the app, which
+  logs each as it takes it off its queue with the tag the driver put on it (`input 17 key-down
+  36`, `input_log.rs`), and posts one again (the same tag: the app takes it once) when the app
+  has ticked 10 times without it (`WATERWAY_TICKS`). A helper process for each key, as before
+  (`--one-shot`), lost the tail end of what it posted when it exited with events still on their
+  way, more under load: a cascade of failed checks in most runs. An input that never got there
+  says so in the output (`(key 36: fail …)`, or that something else has the keyboard), and the
+  run's `inputs.txt` says what was posted again and what was lost, and where
+  (`script/e2e/inputs`). Every keystroke that reaches gpui is in `app.log` too, with what it ran
+  (`key enter: mail_list::OpenSelected`, or `nothing`; `keys::log_keystrokes`). If keys go
+  nowhere from the start, macOS may be showing a permission dialog in the VM's window: ask the
+  user to click Allow there. (Self's AGENTS.md has more on the VM's quirks.)
 - Over SSH, never run an `osascript` that talks to another app in the VM (System Events, Finder):
   macOS puts a permission prompt up in the VM's window for it, which takes the keyboard from a
   test. Read settings with `defaults`, and processes with `ps` and `pgrep`.
@@ -81,7 +87,8 @@ phases.
 
 ## Invariants
 
-- The e2e script asserts on `WATERWAY_DEBUG` log lines (`crate::debug_log`). Keep their wording:
+- The e2e script asserts on `WATERWAY_DEBUG` log lines (`crate::debug_log`), and its driver reads
+  `input N KIND …` (`input_log.rs`) as an event's arrival. Keep their wording:
   `loaded N emails in MAILBOX`, `loaded N emails for search "Q"`, `selected email N`
   (`mail_list.rs`); `opened email N`, `showed list`, `showed tab MAILBOX`, `showed search`, `showed
   compose`, `cleared the search`, `showed settings`, `flew email N to MAILBOX`, `flew email N back

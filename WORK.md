@@ -5,6 +5,13 @@ Newest first within each section. See TASK.md for the brief.
 
 ## Pending
 
+### The e2e (branch `e2e-input`)
+
+- [ ] e2e-plan.md's steps 3 to 5: scenarios from a fresh database each, failing fast, run
+      alone; the off-screen gpui runner for what needs no VM; the VM's suite in `core` and `full`.
+      With the driver, a lost input no longer cascades, so the scenarios are for speed and for
+      running a few, not for containing failures.
+
 ### The drawers (branch `inbox-drawers`)
 
 - [ ] Drawers in a message's own window (`email_window.rs`): it has no tabs, so what moves a
@@ -13,21 +20,6 @@ Newest first within each section. See TASK.md for the brief.
 
 ### Phase 3 follow-ups
 
-- [ ] e2e, "Return opens it" (Jana's, after ⌘Z flies the invoice back to its row): failed in 2 of 3
-      runs on 2026-12-08, before the drawers too; once the Return came after the check's 3 s
-      (`opened email 3`, then the reply's `r`). If the VM is slow there (the flight back landing), a
-      wait for it to land before `g` would steady it. Phase 4.5's runs lost another Return ("Return
-      opens it", the contract, after the ⇧ step) in both, and 4.8's second run (after G and k three
-      times). Both of the review's runs lost it too (4.6's got it through): the keystroke log shows
-      it never got to the app, no `key enter` between the third `k` and `q`, the logs before it the
-      same line for line as the run that passed. Nothing in the app holds it back (gpui logs every
-      keystroke that reaches dispatch; `number_row` passes Return on; no binding is two keys long):
-      the key is lost before gpui. It cuts the 25 checks after it (the contract's thread, its quote,
-      ⌃Q, k/g/j there, the invoice): a wait before it, or pressing it again once the 3 s are up,
-      would keep them running. Phase 4.9 lost it in four runs in a row (and `main` in two of its
-      five on 2026-12-10), so the script presses that one again when its keystroke log shows it
-      never got to the app (`key_sure`, saying so in the output); a key that got there and did
-      nothing isn't pressed again. Other keys it loses still cascade.
 - [ ] The ⋮ menu opened by a click after the toolbar's drag step ("Dragging the toolbar moves the
       window…" in the e2e) doesn't close with Escape, and the keyboard is wrong from then on: in
       5 of 15 runs on 2026-12-10 (13:56, then 14:52, 15:26, 15:39 and 15:52 in a row, the last on a
@@ -41,20 +33,15 @@ Newest first within each section. See TASK.md for the brief.
       `start_window_move` from the first drag), and try it by hand: drag the toolbar, press on it
       and let go on the page, click ⋮, press Escape. Phase 4.10's Trash steps come after it: one
       run had the drag step taken out of a copy of the script, not committed.
+      With the e2e's driver (2026-12-11, branch `e2e-input`), which tags every event and sees it
+      arrive, it passed in each run so far: the drag was cliclick's then, and a mouse-up it lost
+      (a helper's last event, as the driver's measurements found) would leave the button held.
+      Close this once more runs pass.
 - [ ] ⌘Z with a question open (`confirm.rs`): the keys don't undo under it (`key cmd-z:
       nothing`), but the Edit menu's Undo does, behind the question: in Phase 4.9's 14:37 run
       the VM lost the Return answering `x`'s question, and the script's ⌘Z then undid the move
       before it (`undid Moved to Sort through of email 246`), the question still open. The menu
       item should be disabled while a question is open (or answer No first).
-- [ ] e2e, "Escape: back to the news" (after the search, "faktura" typed again): the Escape never
-      got to the app in 4.7's 09:39 run and 4.8's first (it did in 4.8's second), so the next
-      step's `1` went into the search field and its Delete checks failed after it. The same place
-      twice, as with the Return and the `e` here.
-- [ ] e2e, "e blocks its sender" (after g and j four times in Sort through): its `e` never got
-      to the app in the 4.6 run and both of the review's, the script's next `e` the only one in
-      the log. Three times at the same step, as with the Return above: not chance. (The second
-      review run lost a `j` in Jana's thread too, after a `k`.) A fourth: the one-way moves'
-      second run (2026-12-10 11:40), where the step's ⌘Z then undid the move before it.
 - [ ] e2e, "Discarding a message being written…" fails in about half the runs ("it's saved as a
       draft", then "the draft is in the Trash" and, later, "the draft discarded last is first"):
       the draft's first save comes while "Not this one" is typed into the subject, and what's
@@ -62,6 +49,8 @@ Newest first within each section. See TASK.md for the brief.
       nothing changed after). Seen before the purple new sender branch too (runs 11:16 and 11:35
       on 2026-12-08). Maybe the first save (`mail::draft_changed`, the lists read again) takes
       the keyboard from the subject for a moment: in real use, typing could go missing.
+      With the driver (2026-12-11), each character typed once the one before is in the app, it
+      passed in each run so far: maybe typed characters the VM lost. Close this once more pass.
 - [ ] `⌘K` with nothing usable on the clipboard (or selected) does nothing: it should ask for the
       address, in a small field over the selection (the plan's way).
 - [ ] The signature goes after a reply's quote (as before Phase 3, and the e2e checks it there):
@@ -91,10 +80,6 @@ Newest first within each section. See TASK.md for the brief.
       figure (`is_figure`), so it's line-high.
 - [ ] Images from the web are fetched again each launch (gpui's asset cache is in memory): a
       cache on disk, by URL, would save it (and say less to the sender about when it's read).
-- [ ] e2e: the Tab from Sort through to Get back to ("Tab and ⇧Tab go from drawer to drawer") was
-      lost in 2 of 4 runs on Phase 4.11 and 2 of 3 of 4.10's last: the same key, as the Return
-      and the `e` above. Pressing it again when it never got to the app (`key_sure`) would keep
-      the checks after it.
 
 ### Phase 4: Contacts
 
@@ -209,6 +194,53 @@ Newest first within each section. See TASK.md for the brief.
       Slovak reply marks its words as misspelled).
 
 ## Done
+
+### 2026-12-11: The e2e's input: where the VM lost it, and a driver that sees it arrive (branch `e2e-input`)
+
+- e2e-plan.md, steps 1 and 2. Every event the test posts carries a tag (its `eventSourceUserData`),
+  and is logged where it gets to: by the helper as it's posted (`input.log`), by a session event
+  tap once it's through the HID system (`session.log`), and by the app as it takes it off its
+  queue, before gpui sees it (`input 17 key-down 36 t=…`, `input_log.rs`, an `NSEvent` local
+  monitor, with `WATERWAY_DEBUG`). `script/e2e/inputs` joins them in the run's `inputs.txt`.
+- What three runs with a helper process for each input found: 83 events lost on a VM just booted
+  (a load of 55 falling to 6), 52 with keys posted straight to the app (`CGEventPostToPid`), 45
+  on a settled, quieter VM. Every one was lost before the session tap (the HID system or the
+  window server); none between it and the app, but ⌘Q's key-up as the app quit. And 90% and more
+  were the tail end of one helper's events: a key's down and up, or its up alone, never its down
+  alone; the last nine characters of a typed string; a click's down and up after its move. None
+  was followed by an event of its helper's that arrived. A helper that exits with its events
+  still on their way loses them, at times (some arrived after it exited: a race), more under load,
+  when they took up to 1.5 s to get through. Posting to the app lost as much. Events arrived in
+  the order they were posted, and the tag got to the app; ⇧⌥Tab's key-down came without it (the
+  event `keys::let_shift_option_tab_through` makes in its place: that monitor now hands the input
+  log the one that came).
+- The driver: `uihelper serve`, one process for the whole run, the script writing it a command
+  a line (`drive` in `script/e2e/run`, through FIFOs: the VM's bash is 3.2). It posts each event
+  once the one before is in the app (its `input N` line), with no fixed delays, and posts one
+  again with the same tag if it hasn't got through the HID system in 2 s, or the app has ticked
+  10 times since without taking it (`tick N` every 50 ms, from the main thread, to
+  `WATERWAY_TICKS`). The app takes a tag once (`again, dropped`), so a key posted again is never
+  pressed twice. Before keys it waits for the app to have the keyboard (or says what has: a
+  dialog). A drag keeps a hand's pace, the app seeing its first move (gpui's
+  `start_window_move`): all at once, the button was let go before the window server had the
+  drag. `key_sure` is gone; `--one-shot` keeps the old way, for comparing.
+- Its runs: 553 of 554 (the drag, then fixed); 554 of 554, in 246 s; 553 of 554 (a 3-second
+  countdown the check missed: `wait_for` gave up after as little as 4 s of 5, and now waits at
+  least as long as it's asked). The runs before took 600–760 s, cascading. In the first, the 10
+  events posted again after 3 ticks had all arrived, late (the app dropped the second ones):
+  hence 10. Nothing was lost before the session tap in any of them.
+- The VM: a VM just started is busy for minutes (a load of 40–80 in its first minute), so
+  `script/vm/start` boots it ahead of a feature's runs, its window hidden, and `script/vm/e2e`
+  waits for the load to fall under 3. Spotlight's indexing is off (each run wrote a build,
+  databases, screenshots and a video to index), Siri too (its app, `com.apple.campo`, still
+  starts: SIP keeps `launchctl disable` from stopping it; it's idle), and the desktop widgets. The
+  link the test clicks opened Safari after the script had killed it, and it stayed, reopened at
+  the next boot: the script waits for it to start before quitting it. An `osascript` to System
+  Events over SSH put a permission prompt up in the VM's window (AGENTS.md now says don't). The
+  helper is built on the Mac and copied in.
+- The sleeps before checks of the selection (after j, k, g, G, h, l) are waits for it: the
+  selection is logged as the key is dispatched, so it's there when the driver has the key's
+  arrival. Most of the rest wait for an animation, or for nothing to happen, and stay.
 
 ### 2026-12-11: A reply glides into place as j and k put a message (on `main`)
 
