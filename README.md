@@ -469,7 +469,10 @@ my thread with Maria's contract in it and ⌘Z bringing it back) and back, delet
 puts it back from the Trash (a click on its drawer; opened there, it's stamped Deleted; `⌫` there
 shaking it, `s` taking it out), moves a sender's mail to News with ⇧N (Escape at the question
 first, then Return) and undoes it, asks before `x` moves an approved sender's message to Spam
-(Escape, then Return, then ⌘Z) and before `e` blocks them (Escape), and deletes a thread in
+(Escape, then Return, then ⌘Z) and before `e` blocks them (Escape), shows an HTML newsletter (its
+images drawn, a tracking pixel left out, the Newsletter sticker by the sheet; a click on a link
+and on a picture opening the link, logged only), puts it in Get back to (it stays in News too)
+and undoes that, and deletes a thread in
 the Trash with the button under it and empties the Trash with the button under its last row (each
 clicked, in the middle; Escape at the question first, then Return). Each scenario's log, database and pictures (drawn by the renderer: no
 title bar's buttons) are in `target/ui-tests/<scenario>/`, in Display P3 as the window draws them (the file says so).
@@ -505,8 +508,8 @@ misspelled last word in the subject underlined on leaving it with Tab) and close
 goes on with it from Drafts and sends it (back to Drafts after, not to Sent), deletes a draft
 there with `⌫` (it flies into the Trash's drawer, over the drafts too) and puts it back with ⌘Z,
 opens the Trash with a click on that drawer, discards another
-(started with `w`, to the Trash), puts a newsletter in Get back to (it stays in News too) and
-undoes that, opens a news message in its own window, starts a reply there and
+(started with `w`, to the Trash), opens a newsletter's original in a window of its own (⇧O) and
+closes it, opens a news message in its own window, starts a reply there and
 closes it (no draft kept), and archives it, searches (`/`, diacritics, BM25 order, `⌘A` in the field
 selecting rather than archiving, the × emptying it; no drawer pulled out over the results, the
 one its thread is in over a message opened), jumps

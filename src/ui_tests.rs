@@ -18,6 +18,7 @@ mod delete;
 mod drawers;
 mod lists;
 mod menu;
+mod news;
 mod trash;
 
 use std::{
@@ -49,6 +50,7 @@ const SCENARIOS: &[(&str, Scenario)] = &[
     ("block", block::run),
     ("menu", menu::run),
     ("delete", delete::run),
+    ("news", news::run),
     ("trash", trash::run),
 ];
 
@@ -421,14 +423,19 @@ impl Ui {
         Some((x.parse().ok()?, y.parse().ok()?))
     }
 
-    /// Whether `what` was drawn in the middle of the window, under `over` (as the VM's
-    /// `centered_under`): saying where they were when it wasn't.
-    pub fn centered_under(&mut self, what: &str, over: &str) -> bool {
+    /// The window's width, in points.
+    pub fn width(&mut self) -> i32 {
         let width = self
             .cx
             .update_window(self.window, |_, window, _| window.viewport_size().width)
             .expect("the window's size");
-        let middle = (f32::from(width) / 2.) as i32;
+        f32::from(width) as i32
+    }
+
+    /// Whether `what` was drawn in the middle of the window, under `over` (as the VM's
+    /// `centered_under`): saying where they were when it wasn't.
+    pub fn centered_under(&mut self, what: &str, over: &str) -> bool {
+        let middle = self.width() / 2;
         let (thing, above) = (self.at(what), self.at(over));
         let centered = matches!((thing, above), (Some((x, y)), Some((_, over_y)))
             if (x - middle).abs() <= 1 && y > over_y);
@@ -448,6 +455,22 @@ impl Ui {
             line.strip_prefix("drawer ")?.strip_suffix(" pulled out")
         });
         last.unwrap_or_default().to_string()
+    }
+
+    /// Whether label `label` (a sticker) was drawn in the top right of message `id`'s page, right
+    /// of its sheet and above its text (as the VM's `stuck_by_sheet`).
+    pub fn stuck_by_sheet(&mut self, label: &str, id: i64) -> bool {
+        let width = self.width();
+        let (at, text) = (
+            self.at(&format!("label {label}")),
+            self.at(&format!("text of email {id}")),
+        );
+        let stuck = matches!((at, text), (Some((x, y)), Some((text_x, text_y)))
+            if x > width - text_x + 44 && y < text_y);
+        if !stuck {
+            println!("    label at {at:?}, text at {text:?}, the window {width} wide");
+        }
+        stuck
     }
 
     /// Whether, since `log_mark`, message `id`'s labels have had `label` among them.
