@@ -69,6 +69,8 @@ selected() { grep -o 'selected email [0-9]*' "$log" | tail -1 | grep -o '[0-9]*$
 selected_is() { [[ "$(selected)" == "$1" ]]; }
 selected_subject() { sql "select subject from emails where id = $(selected)"; }
 selected_subject_is() { [[ "$(selected_subject)" == "$1" ]]; }
+not_logged_since() { ! log_since "$1"; }
+log_since_matching() { tail -n "+$log_start" "$log" | grep -qE -- "$1"; } # an extended regex
 # glided <id>: since the mark, a message of the thread was drawn on its way up the page (in two
 # frames or more well below where it ended up), not where it ended up at once.
 glided() {
@@ -717,6 +719,41 @@ scenario_window() {
   check "and closes the window" wait_for 3 log_since "closed the window of email $news"
   check "it's archived" equals "$(mailbox_of "$news")" archive
   check "the news list drops it" wait_for 3 log_since "loaded 3 emails in news"
+
+  # Under a question, ⌘Z finds no binding and goes to macOS's Edit menu: its Undo is greyed out
+  # there, or it changed the mail behind the question (as a run once found). The main window's is
+  # tested off screen (src/ui_tests/delete.rs).
+  step "A question in a message's window: ⌘Z under it undoes nothing"
+  build=$(id_of "[waterway] Build failed on main")
+  log_mark
+  key $KEY_1
+  check "1 shows the inbox" wait_for 3 log_since "showed tab inbox"
+  key $KEY_G
+  check "g: the build, the newest" wait_for 3 selected_is "$build"
+  key $KEY_O
+  check "o opens it in a window of its own" \
+    wait_for 3 log_since "opened email $build in a new window"
+  check "two windows" wait_for 3 windows_are 2
+  # Read or unread: its countdown may have marked it read first.
+  key $KEY_M
+  check "m marks it there: something to undo" wait_for 3 log_since "marked email $build "
+  key $KEY_X
+  check "x asks first: the sender is approved" \
+    wait_for 3 log_since "asked about moving email $build to spam"
+  log_mark
+  key $KEY_Z cmd
+  key $KEY_ESCAPE
+  check "Escape: no" wait_for 3 log_since "cancelled moving email $build to spam"
+  check "⌘Z under the question undid nothing (Edit → Undo greyed out)" not_logged_since "undid"
+  check "the message still in the inbox" equals "$(mailbox_of "$build")" inbox
+  log_mark
+  key $KEY_Z cmd
+  check "⌘Z, the question gone, undoes m" \
+    wait_for 3 log_since_matching "undid Marked as (read|unread) of email $build\$"
+  log_mark
+  key $KEY_W cmd
+  check "⌘W closes the window" wait_for 3 log_since "closed the window of email $build"
+  check "one window again" wait_for 3 windows_are 1
 }
 
 scenario_dark() {

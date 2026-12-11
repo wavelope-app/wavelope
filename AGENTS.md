@@ -172,12 +172,14 @@ attachment's path: `images.rs`);
   (`keys::number_row_digit`). The ⋮ menu's rows and keys are in `root/more_menu.rs`.
 - Plain-letter shortcuts are bound in `Mail && !TextField && !Compose && !Modal`, their `⌘` versions
   in `Mail && !Compose && !Modal` (not while writing, nor while a question is open over the page:
-  `confirm.rs`, which has its own Return and Escape); a text field's own `⌘A`/`⌘C`/`⌘X`/`⌘Z` win
-  there because its context is deeper. The ⌘ binding is registered first: a menu shows an action's
-  first binding. The keys that sort a message into a drawer (`a` `s` `d` `x` `e` `⌫`, in the
-  drawers' order, as its keycap shows: `root/drawers.rs`) open it with `⇧`, in `MainWindow &&
-  !TextField && !Modal`. No mail action goes in a menu (a plain-letter key equivalent would fire
-  while typing).
+  `confirm.rs`, which has its own Return and Escape). A key no binding takes goes on to the menu
+  bar: so neither window takes `text_field::Undo` while a question is open, and Edit → Undo is
+  greyed out (macOS asks `is_action_available`; `Ui::menu` off screen). A text field's own
+  `⌘A`/`⌘C`/`⌘X`/`⌘Z` win there because its context is deeper. The ⌘ binding is registered
+  first: a menu shows an action's first binding. The keys that sort a message into a drawer
+  (`a` `s` `d` `x` `e` `⌫`, in the drawers' order, as its keycap shows: `root/drawers.rs`) open
+  it with `⇧`, in `MainWindow && !TextField && !Modal`. No mail action goes in a menu (a
+  plain-letter key equivalent would fire while typing).
   The main window and a message's own window take the mail actions through `keys::on_mail_actions`:
   a new `MailAction` gets its key there, once. `MailAction::Archive` takes a message's whole thread,
   from any of its messages (in a list too).

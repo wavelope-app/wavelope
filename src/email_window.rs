@@ -210,7 +210,8 @@ impl Render for EmailWindow {
             .on_action(cx.listener(move |this, _: &Forward, window, cx| {
                 this.write(ComposeKind::Forward(id), window, cx)
             }))
-            .when(can_undo, |this| {
+            // As in the main window: not with a question open (Edit → Undo greyed out under it).
+            .when(can_undo && self.asking.is_none(), |this| {
                 this.on_action(cx.listener(|_, _: &text_field::Undo, _, cx| {
                     let result = mail::mail(cx).update(cx, |mail, cx| mail.undo(cx));
                     result.log_err("undo");

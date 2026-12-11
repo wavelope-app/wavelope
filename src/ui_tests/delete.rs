@@ -1,10 +1,11 @@
 //! Deleting: ⌫ to the Trash (a drawer, clicked), ⌫ there refused, `s` taking it out; and the
 //! questions: ⇧N moving a sender to News, `x` on an approved sender's message, `e` blocking them,
-//! each asking first (Escape, then Return, then ⌘Z).
+//! each asking first (Escape, then Return, then ⌘Z); Edit → Undo greyed out under a question.
 
 use std::time::Duration;
 
 use super::{Checked, MAIL, Ui};
+use crate::text_field;
 
 pub fn run(ui: &mut Ui) -> Checked {
     let build = ui.id_of("[waterway] Build failed on main");
@@ -91,6 +92,8 @@ pub fn run(ui: &mut Ui) -> Checked {
         "select from_address from emails where id = {build}"
     ));
     let news = format!("select news from senders where address = '{forge}'");
+    let undo = ui.enabled(&text_field::Undo);
+    ui.check("Edit → Undo is enabled: s's restore to undo", undo)?;
     ui.key_logs(
         "shift-n",
         "⇧N asks first",
@@ -103,6 +106,15 @@ pub fn run(ui: &mut Ui) -> Checked {
     ui.check(
         "the question keeps the keys: a doesn't archive under it",
         !archived,
+    )?;
+    // ⌘Z finds no binding under the question, and macOS gives it to the Edit menu's Undo.
+    let undone = ui.menu(&text_field::Undo);
+    ui.check("Edit → Undo is greyed out under it", !undone)?;
+    let mailbox = ui.mailbox_of(build);
+    ui.equals(
+        "and the restore isn't undone behind it",
+        mailbox.as_str(),
+        "inbox",
     )?;
     ui.key_logs(
         "escape",

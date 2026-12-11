@@ -1670,8 +1670,11 @@ impl Render for Root {
                     .on_action(cx.listener(Self::previous_thread))
                     .on_action(cx.listener(Self::delete_thread))
             })
-            // Only with something to undo, so Edit → Undo is greyed out otherwise.
-            .when(can_undo && on_mail, |this| {
+            // Only with something to undo and no question open: Edit → Undo is greyed out
+            // otherwise (macOS asks gpui whether anything on the keyboard's path takes it). Under a
+            // question, ⌘Z found no binding and went to that menu item, which changed the mail
+            // behind the question.
+            .when(can_undo && on_mail && self.asking.is_none(), |this| {
                 this.on_action(cx.listener(Self::undo))
             })
             .relative()

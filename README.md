@@ -339,7 +339,7 @@ outside the repo, each message in the mailbox the file gives it.
 | `c` / `⌘C` | Copy the sender's address (`⌘C` copies selected text instead, when there is some) |
 | `o` / `⌘O` | Open in a new window (also ⌘-click) |
 | `r` / `⌘R`, `⇧R` / `⇧⌘R`, `f` | Reply, reply all, forward |
-| `⌘Z` | Undo the last of the above |
+| `⌘Z` | Undo the last of the above (not under a question: Edit → Undo is greyed out there) |
 | `j` / `k`, `↓` / `↑`, Return or Space | Move through a list, open; while reading: the thread's next, previous message |
 | `h` / `l` | The previous, next section of a list (a mailbox's dates); while reading: the previous, next thread in the list |
 | `g` / `G` | The first, last message of a list or a thread |
@@ -470,8 +470,9 @@ the change queued for the server), lets them in with ⌘Z and blocks them again,
 Escape), switches to dark mode from it (Sent's list and a thread in dark, `a` in Sent archiving
 my thread with Maria's contract in it and ⌘Z bringing it back) and back, deletes a message and
 puts it back from the Trash (a click on its drawer; opened there, it's stamped Deleted; `⌫` there
-shaking it, `s` taking it out), moves a sender's mail to News with ⇧N (Escape at the question
-first, then Return) and undoes it, asks before `x` moves an approved sender's message to Spam
+shaking it, `s` taking it out), moves a sender's mail to News with ⇧N (Edit → Undo greyed out
+under the question, Escape at it first, then Return) and undoes it, asks before `x` moves an
+approved sender's message to Spam
 (Escape, then Return, then ⌘Z) and before `e` blocks them (Escape), shows an HTML newsletter (its
 images drawn, a tracking pixel left out, the Newsletter sticker by the sheet; a click on a link
 and on a picture opening the link, logged only), puts it in Get back to (it stays in News too)
@@ -546,7 +547,9 @@ approving the sender after, opens one in Spam in a window of its own (its label 
 there), downloads and opens an attachment (in Preview, in the background: Waterway stays in
 front), opens my reply to Maria's proposal in Sent and moves through its thread with k, the mouse
 moving over a message and a click, opens a news message in its own window, starts a reply there
-and closes it (no draft kept), and archives it, searches (`/`, diacritics, BM25 order, `⌘A` in the
+and closes it (no draft kept), and archives it, then opens the build in its own window, where ⌘Z
+under `x`'s question undoes nothing (macOS gives it to the Edit menu's Undo, greyed out there),
+searches (`/`, diacritics, BM25 order, `⌘A` in the
 field selecting rather than archiving, the × emptying it; no drawer pulled out over the results,
 the one its thread is in over a message opened), drags the window by its toolbar, and opens the
 settings and the shortcuts. Each step is checked against the app's log (`WATERWAY_DEBUG`) and the

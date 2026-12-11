@@ -43,7 +43,7 @@ use std::{
 };
 
 use gpui::{
-    AnyWindowHandle, Bounds, Modifiers, ScrollDelta, ScrollEvent, ScrollSource, TouchPhase,
+    Action, AnyWindowHandle, Bounds, Modifiers, ScrollDelta, ScrollEvent, ScrollSource, TouchPhase,
     VisualTestAppContext, WindowBounds, point, px, size,
 };
 
@@ -426,6 +426,32 @@ impl Ui {
         self.key(keys);
         let logged = self.log_since(line);
         self.check(what, logged)
+    }
+
+    /// Picks a menu bar item, or presses a key that only it has (⌘Z with no binding to take it),
+    /// as macOS does: only if it's enabled, which gpui answers by whether anything on the
+    /// keyboard's path takes its action (`App::is_action_available`, for the active window: the
+    /// main one here), then dispatched there. Whether it was enabled.
+    pub fn menu(&mut self, action: &dyn Action) -> bool {
+        let enabled = self.enabled(action);
+        if enabled {
+            self.cx
+                .update_window(self.window, |_, window, cx| {
+                    window.dispatch_action(action.boxed_clone(), cx)
+                })
+                .expect("the main window");
+            self.settle();
+        }
+        enabled
+    }
+
+    /// Whether a menu bar item is enabled, as `menu` asks.
+    pub fn enabled(&mut self, action: &dyn Action) -> bool {
+        self.cx
+            .update_window(self.window, |_, window, cx| {
+                window.is_action_available(action, cx)
+            })
+            .expect("the main window")
     }
 
     /// Clicks at `x`,`y` in the window (points from its top left, as the log has them).
