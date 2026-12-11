@@ -13,50 +13,17 @@ Newest first within each section. See TASK.md for the brief.
 
 ### Phase 3 follow-ups
 
-- [ ] The ⋮ menu opened by a click after the toolbar's drag step ("Dragging the toolbar moves the
-      window…" in the e2e) doesn't close with Escape, and the keyboard is wrong from then on: in
-      5 of 15 runs on 2026-12-10 (13:56, then 14:52, 15:26, 15:39 and 15:52 in a row, the last on a
-      VM just started; on `main`'s Phase 4.9 and on `phase-4.10`). After `opened the more menu`
-      the keystroke log has only modifier changes (`key shift`, `key platform`), yet a key-down can
-      still act (the Trash step's ⇧G selected the last row), unlogged, so the keys go somewhere
-      `observe_keystrokes` doesn't see, or is told not to log (it skips a key with no action in a
-      `TextField`). Clicks work. Every step after it cascades (Delete, the Trash, Settings). Before
-      14:52 it passed in 10 of 11 runs, with the same code. Look at where the keyboard is after
-      that click (the menu's `more_menu_focus`, and the toolbar's `TitleBar`: a press let go off it,
-      `start_window_move` from the first drag), and try it by hand: drag the toolbar, press on it
-      and let go on the page, click ⋮, press Escape. Phase 4.10's Trash steps come after it: one
-      run had the drag step taken out of a copy of the script, not committed.
-      With the e2e's driver (2026-12-11, branch `e2e-input`), which tags every event and sees it
-      arrive, it passed in each run so far: the drag was cliclick's then, and a mouse-up it lost
-      (a helper's last event, as the driver's measurements found) would leave the button held.
-      Close this once more runs pass.
 - [ ] ⌘Z with a question open (`confirm.rs`): the keys don't undo under it (`key cmd-z:
       nothing`), but the Edit menu's Undo does, behind the question: in Phase 4.9's 14:37 run
       the VM lost the Return answering `x`'s question, and the script's ⌘Z then undid the move
       before it (`undid Moved to Sort through of email 246`), the question still open. The menu
       item should be disabled while a question is open (or answer No first).
-- [ ] e2e, "Discarding a message being written…" fails in about half the runs ("it's saved as a
-      draft", then "the draft is in the Trash" and, later, "the draft discarded last is first"):
-      the draft's first save comes while "Not this one" is typed into the subject, and what's
-      typed after it never shows (saved as "Not", "Not t", "Not thi"; "saved draft N" once, and
-      nothing changed after). Seen before the purple new sender branch too (runs 11:16 and 11:35
-      on 2026-12-08). Maybe the first save (`mail::draft_changed`, the lists read again) takes
-      the keyboard from the subject for a moment: in real use, typing could go missing.
-      With the driver (2026-12-11), each character typed once the one before is in the app, it
-      passed in each run so far: maybe typed characters the VM lost. Close this once more pass.
 - [ ] `⌘K` with nothing usable on the clipboard (or selected) does nothing: it should ask for the
       address, in a small field over the selection (the plan's way).
 - [ ] The signature goes after a reply's quote (as before Phase 3, and the e2e checks it there):
       above "On …, … wrote:" is where mail programs put it.
 - [ ] A reply quotes all its message shows, a newsletter's images and tables too; a long quote
       might be cut, as Gmail cuts it ("…").
-- [ ] The e2e check "the page didn't move" (now "didn't jump": the first frame, before it glides
-      to the message sent) after a reply is sent failed once by 14 px, and passed in the runs
-      after it: watch for it. (It failed by 7 px every time once a reply's
-      quote was hidden while it's written, until the room below it: `reply_room`.) The message
-      sent is drawn where the reply was for a few frames, then 5–6 px higher at once, in every
-      run (2026-12-07 and 12-08, before and after the thread's places): something else moves it,
-      not the lift (its own sheet only grows about its middle, ~2 px).
 
 ### Phase 4.11 follow-ups
 
@@ -187,6 +154,21 @@ Newest first within each section. See TASK.md for the brief.
       Slovak reply marks its words as misspelled).
 
 ## Done
+
+### 2026-12-11: Three things the e2e watched for, closed
+
+- The ⋮ menu opened by a click after the toolbar's drag step, which didn't close with Escape in 5
+  of 15 runs on 2026-12-10: it passed in all 10 runs since the driver (every one with the
+  scenario), the drag now the driver's. A mouse-up cliclick lost (a helper's last event, as the
+  driver's measurements found) had left the button held.
+- "Discarding a message being written…", whose typing after the draft's first save went missing
+  in about half the runs: it passed in every run with the driver, which sees each character
+  arrive (the VM lost them), and it's off screen now, where the first save comes in the middle of
+  the subject and what's typed after it stays there (`src/ui_tests/compose.rs`).
+- "The page didn't jump" after a reply is sent (once 14 px off, and the message sent 5–6 px higher
+  after a few frames, on 2026-12-07 and 12-08): in all 61 VM runs measured on 2026-12-11 the
+  message sent was drawn first exactly where the reply was, and off screen its first step (7 px)
+  is the glide's first 16 ms of ease-out, nothing of its own.
 
 ### 2026-12-11: The VM unlocks its own screen (the macos-vm-e2e kit)
 
