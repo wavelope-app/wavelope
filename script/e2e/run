@@ -703,6 +703,7 @@ scenario_news() {
 }
 
 scenario_search() {
+  # Tested off screen too (src/ui_tests/search.rs); here, typed through macOS's text system.
   step "Search ranks with BM25, ignoring diacritics"
   key $KEY_3 cmd
   check "⌘3 shows the news" wait_for 3 log_has "showed tab news"

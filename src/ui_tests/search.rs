@@ -1,0 +1,97 @@
+//! Search: `/` from News, a query typed (diacritics ignored; a digit typed, not a tab shown; ⌘A
+//! selecting it, not archiving), the best match first (BM25, as the store ranks), no drawer pulled
+//! out over the results and the one its thread is in over it opened, the × emptying the search with
+//! the keyboard still in it. Also the VM's (`full`), typed through macOS's text system.
+
+use std::time::Duration;
+
+use super::{Checked, Ui};
+
+pub fn run(ui: &mut Ui) -> Checked {
+    let ms = Duration::from_millis;
+
+    ui.step("Search ranks with BM25, ignoring diacritics");
+    ui.key_logs("cmd-3", "⌘3 shows the news", "showed tab news")?;
+    ui.key_logs("/", "/ opens the search", "showed search")?;
+    ui.type_text("faktura");
+    let found = ui.log_since("loaded 1 emails for search \"faktura\"");
+    ui.check(
+        "“faktura” finds the Faktúra (diacritics don't matter), archived or not",
+        found,
+    )?;
+    ui.log_mark();
+    ui.type_text("2");
+    let typed = ui.log_since("emails for search \"faktura2\"");
+    ui.check("2 in the search field types a 2", typed)?;
+    let tab = ui.log_since("showed tab");
+    ui.check("instead of showing a tab", !tab)?;
+    ui.log_mark();
+    // ⌘A in a text field selects; it doesn't archive.
+    ui.key("cmd-a");
+    ui.type_text("redesign");
+    // What BM25 makes of it, straight from the database (prefix match, as the app searches).
+    let matches = "from emails_search s join emails e on e.id = s.rowid
+        where emails_search match '\"redesign\"*' and e.role <> 'draft'";
+    let threads = ui.sql(&format!("select count(distinct e.thread_id) {matches}"));
+    let found = ui.log_since(&format!("loaded {threads} emails for search \"redesign\""));
+    ui.check("“redesign” finds every message with it", found)?;
+    let archived = ui.log_since("archived email");
+    ui.check(
+        "⌘A in the search field selected the text instead of archiving",
+        !archived,
+    )?;
+    ui.key("down");
+    let best: i64 = ui
+        .sql(&format!(
+            "select e.id {matches}
+               order by bm25(emails_search, 10.0, 4.0, 4.0, 2.0, 1.0), e.received_at desc limit 1"
+        ))
+        .parse()
+        .unwrap();
+    let selected = ui.selected();
+    ui.equals(
+        "the best match (BM25, the subject weighing most) is first",
+        selected,
+        Some(best),
+    )?;
+    let pulled_out = ui.pulled_out();
+    ui.equals(
+        "no drawer is pulled out over the results",
+        pulled_out.as_str(),
+        "none",
+    )?;
+    ui.wait(ms(300));
+    ui.shot("search");
+    ui.key_logs("enter", "Return opens it", &format!("opened email {best}"))?;
+    let drawer = ui.drawer_of(best);
+    let pulled_out = ui.pulled_out();
+    ui.equals(
+        &format!("the drawer its thread is in ({drawer}) is pulled out"),
+        pulled_out.as_str(),
+        drawer.as_str(),
+    )?;
+    ui.wait(ms(500));
+    ui.shot("search-opened");
+    ui.key_logs("escape", "Escape goes back to the results", "showed list")?;
+    let pulled_out = ui.pulled_out();
+    ui.equals("none pulled out again", pulled_out.as_str(), "none")?;
+    let clear = ui.at("clear search button");
+    ui.check("the search has an × in its corner", clear.is_some())?;
+    ui.log_mark();
+    ui.click(clear.unwrap());
+    let cleared = ui.log_since("cleared the search");
+    ui.check("a click on it empties the search", cleared)?;
+    let emptied = ui.log_since("loaded 0 emails for search \"\"");
+    ui.check("and the results with it", emptied)?;
+    ui.wait(ms(300));
+    ui.shot("search-cleared");
+    ui.log_mark();
+    ui.type_text("faktura");
+    let found = ui.log_since("loaded 1 emails for search \"faktura\"");
+    ui.check("the keyboard is in the search, for the next one", found)?;
+    ui.key_logs(
+        "escape",
+        "Escape: back to the news",
+        "loaded 4 emails in news",
+    )
+}

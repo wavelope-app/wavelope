@@ -506,7 +506,9 @@ the Trash), replies in Slovak at the bottom of a thread (for a `.sk` address, wi
 saved as it's written, its quote shown and hidden with ⌃Q; sent in its place, nothing flying and the
 page not jumping, then gliding to it), archives the whole thread with `a` on my reply (going on to
 the next, ⌘Z bringing it back), goes from page to page with l and h, marks with m, opens the sent
-reply's thread in Sent (the mouse over it and a click making it the current one), and deletes a
+reply's thread in Sent (the mouse over it and a click making it the current one), searches (`/`,
+diacritics, BM25 order, `⌘A` in the field selecting rather than archiving, the × emptying it; no
+drawer pulled out over the results, the one its thread is in over a message opened), and deletes a
 thread in
 the Trash with the button under it and empties the Trash with the button under its last row (each
 clicked, in the middle; Escape at the question first, then Return). Each scenario's log, database and pictures (drawn by the renderer: no

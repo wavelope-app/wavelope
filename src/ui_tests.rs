@@ -24,6 +24,7 @@ mod menu;
 mod new_sender;
 mod news;
 mod reply;
+mod search;
 mod spam;
 mod thread;
 mod trash;
@@ -61,6 +62,7 @@ const SCENARIOS: &[(&str, Scenario)] = &[
     ("later", later::run),
     ("compose", compose::run),
     ("reply", reply::run),
+    ("search", search::run),
     ("block", block::run),
     ("menu", menu::run),
     ("delete", delete::run),
@@ -588,6 +590,16 @@ impl Ui {
             "select count(distinct thread_id) from emails where id in ({a}, {b})"
         ));
         threads == "1"
+    }
+
+    /// The drawer message `id`'s thread is in, as its page has it (`none`: News, or a thread of
+    /// only mine).
+    pub fn drawer_of(&self, id: i64) -> String {
+        self.sql(&format!(
+            "select coalesce((select thread_mailbox from {MAIL} where id = {id}
+               and thread_mailbox in ('archive', 'inbox', 'later', 'junk', 'blocked', 'trash')),
+               'none')"
+        ))
     }
 
     /// Whether message `id` is read (`1`) or not (`0`), as the database has it.
