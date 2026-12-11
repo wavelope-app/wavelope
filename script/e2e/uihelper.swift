@@ -1,6 +1,6 @@
 // Input and window helper for the end-to-end test.
 //
-//   uihelper serve <app log> <ticks> <session log>
+//   uihelper serve <ticks> <session log>
 //                                       the test's driver, for the whole run: commands on stdin,
 //                                       a line each, and a line back for each (see The driver)
 //   uihelper key <code> [cmd|shift|...] presses a key by virtual key code (48 = Tab)
@@ -16,7 +16,8 @@
 //                                       <file>, with the tag it carries
 //   uihelper window <pid> [front]       "x y w h" of the process's main (largest) window, in
 //                                       points; with front, of its window in front
-//   uihelper windows                    "pid owner" of each window on screen, front to back
+//   uihelper windows                    "pid owner layer N w×h title" of each window on screen,
+//                                       front to back
 //   uihelper count <pid>                how many windows the process has on screen
 //   uihelper screen                     "w h scale" of the main display: points, and pixels per point
 //   uihelper keyboard [id]              "id language" of the current keyboard input source;
@@ -255,6 +256,24 @@ final class Arrivals {
 }
 let arrivals = Arrivals()
 
+/// The app's log, which the driver follows for each event's arrival: a scenario's own, named with
+/// the app (`app <pid> <log>`), read on the run loop's thread.
+final class AppLog {
+    private let lock = NSLock()
+    private var follower: Follower?
+    func follow(_ path: String) {
+        lock.lock()
+        if follower?.path != path { follower = Follower(path) }
+        lock.unlock()
+    }
+    func lines() -> [String] {
+        lock.lock()
+        defer { lock.unlock() }
+        return follower?.lines() ?? []
+    }
+}
+let appLog = AppLog()
+
 /// The lines added to a file since it was last read.
 final class Follower {
     let path: String
@@ -384,8 +403,9 @@ func deliver(_ step: Step) -> Delivery {
 }
 
 /// Reads commands, one a line, and answers each with a line: `ok <sent again> <ms>` once all its
-/// events have arrived, or `fail <why>`. `app <pid>` names the app that takes them (each time it's
-/// launched). At the end of the input it writes its totals to the input log and stderr.
+/// events have arrived, or `fail <why>`. `app <pid> <log>` names the app that takes them and the
+/// log it writes (each time it's launched). At the end of the input it writes its totals to the
+/// input log and stderr.
 func drive() {
     var commands = 0, events = 0, again = 0
     while let line = readLine() {
@@ -394,7 +414,9 @@ func drive() {
         } ?? (line, "")
         var reply: String
         if command == "app" {
-            appPid = pid_t(rest)
+            let words = rest.split(separator: " ", maxSplits: 1).map(String.init)
+            appPid = words.first.flatMap { pid_t($0) }
+            if words.count > 1 { appLog.follow(words[1]) }
             arrivals.newApp()
             reply = "ok 0 0"
         } else if let steps = steps(command, rest) {
@@ -465,12 +487,12 @@ if let steps = steps(command, args.dropFirst(2).joined(separator: " ")) {
 
 switch command {
 case "serve":
-    guard args.count > 4 else { exit(2) }
-    let app = Follower(args[2]), ticks = Follower(args[3])
-    _ = startSessionTap(log: args[4])
+    guard args.count > 3 else { exit(2) }
+    let ticks = Follower(args[2])
+    _ = startSessionTap(log: args[3])
     // The app's log and its ticks, read every 2 ms on this thread, the commands on another.
     let timer = CFRunLoopTimerCreateWithHandler(nil, CFAbsoluteTimeGetCurrent(), 0.002, 0, 0) { _ in
-        for line in app.lines() where line.hasPrefix("[waterway] input ") {
+        for line in appLog.lines() where line.hasPrefix("[waterway] input ") {
             let words = line.split(separator: " ")
             if words.count > 2, let tag = Int64(words[2]), tag != 0 { arrivals.inApp(tag) }
         }
@@ -496,7 +518,12 @@ case "windows":
     let list = CGWindowListCopyWindowInfo([.optionOnScreenOnly], kCGNullWindowID) as? [[String: Any]] ?? []
     for window in list {
         let pid = window[kCGWindowOwnerPID as String] as? Int32 ?? 0
-        print("\(pid) \(window[kCGWindowOwnerName as String] as? String ?? "")")
+        let layer = window[kCGWindowLayer as String] as? Int ?? 0
+        let bounds = (window[kCGWindowBounds as String] as? NSDictionary)
+            .flatMap { CGRect(dictionaryRepresentation: $0) } ?? .zero
+        let name = window[kCGWindowName as String] as? String ?? ""
+        print("\(pid) \(window[kCGWindowOwnerName as String] as? String ?? "") layer \(layer) "
+              + "\(Int(bounds.width))×\(Int(bounds.height)) \(name)")
     }
 case "screen":
     let display = CGMainDisplayID()
@@ -525,6 +552,6 @@ case "permissions":
     if request && !screenRecording { screenRecording = CGRequestScreenCaptureAccess() }
     print("accessibility \(accessibility ? "yes" : "no") screen-recording \(screenRecording ? "yes" : "no")")
 default:
-    FileHandle.standardError.write("usage: uihelper serve <app log> <ticks> <session log> | key <code> [modifiers] | type <text> | click <x> <y> [2] | move <x> <y>... | drag <x> <y> <x> <y>... | scroll <pixels> [n] [ms] | release | watch <file> | window <pid> [front] | windows | count <pid> | screen | keyboard [id] | permissions [--request]\n".data(using: .utf8)!)
+    FileHandle.standardError.write("usage: uihelper serve <ticks> <session log> | key <code> [modifiers] | type <text> | click <x> <y> [2] | move <x> <y>... | drag <x> <y> <x> <y>... | scroll <pixels> [n] [ms] | release | watch <file> | window <pid> [front] | windows | count <pid> | screen | keyboard [id] | permissions [--request]\n".data(using: .utf8)!)
     exit(2)
 }

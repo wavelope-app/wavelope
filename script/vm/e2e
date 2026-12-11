@@ -2,11 +2,12 @@
 # Runs script/e2e/run in the waterway-macos VM (see "Testing in a macOS VM" in README.md) and
 # copies its output to target/e2e-vm/<timestamp>/. Your own mouse and keyboard stay yours.
 #
-#   script/vm/e2e [--no-build] [script/e2e/run's options...]
+#   script/vm/e2e [--no-build] [script/e2e/run's options and scenarios...]
 #
 # Waterway.app is built here (script/bundle) and copied in: the VM runs on the same Mac, with
-# fewer cores and no warm target/. --no-build copies the Waterway.app you already have. The other
-# options go to script/e2e/run (--no-record, --post-to-pid, --load N).
+# fewer cores and no warm target/. --no-build copies the Waterway.app you already have. The rest
+# goes to script/e2e/run: its options (--record, --post-to-pid, --load N) and the scenarios to
+# run (all of them without; `script/e2e/run --list` names them).
 #
 # The test runs in Terminal in the VM's desktop session. Programs started over SSH aren't part
 # of that session, so they can't open windows or post events there, and Terminal is the app

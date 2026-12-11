@@ -41,9 +41,16 @@ phases.
   columns yourself. Never format `SCHEMA` or a migration by hand (rustfmt leaves strings
   alone).
 - End-to-end tests run in the `waterway-macos` Lima VM, never right on this Mac unless the user
-  asks: `script/vm/e2e [--no-build]`. It builds `Waterway.app` here, runs `script/e2e/run` in the
-  VM and copies the output to `target/e2e-vm/<timestamp>/`. Run it after UI changes and look
-  at the screenshots: checks can pass while something looks wrong.
+  asks: `script/vm/e2e [--no-build] [scenario...]`. It builds `Waterway.app` here, runs
+  `script/e2e/run` in the VM and copies the output to `target/e2e-vm/<timestamp>/`. Run it after UI
+  changes and look at the screenshots: checks can pass while something looks wrong. The test is
+  scenarios (`scenario_<name>` in the script, `--list`), each on a new database with the sample
+  mail: a new check goes in the scenario it belongs to, starting from that state (a few keys to
+  get there, checked), never from what another scenario left. While you fix something, run the
+  scenarios it touches by name; the whole suite before you're done. There's no screen recording
+  unless you ask (`--record`): it more than doubled the VM's load, filled its memory and made each
+  launch slower than the one before. Record a scenario or two when a failure needs the frames that
+  led up to it.
 - Start the VM as soon as work begins on something that will need an e2e run (a UI change, a
   phase), not when the first run is due: `script/vm/start` boots it with its window hidden
   (`limactl` in the Dock) so it doesn't come up over the user's work, and returns once its

@@ -7,11 +7,12 @@ Reads the run's three logs of the same events, each tagged by the helper as it p
 (uihelper.swift):
   input.log    what the helper posted: `<time> <tag> <kind> <detail>` (`… again` when the driver
                posted it again), each command's line (`<time> - key 36 cmd`) and each step's
-               (`<time> step <name> (load L)`) above them, and the driver's answers (`<time> = ok 0
-               38`) and totals (`= driver: …`)
+               (`<time> step <name> (load L)`) and scenario's above them, and the driver's
+               answers (`<time> = ok 0 38`) and totals (`= driver: …`)
   session.log  what got through the HID system (the helper's session event tap, `uihelper watch`)
   app.log      what the app took off its queue (`input <tag> <kind> t=<time>`, input_log.rs), and
-               the keystrokes gpui dispatched (`key j: mail_list::SelectNext`, keys.rs)
+               the keystrokes gpui dispatched (`key j: mail_list::SelectNext`, keys.rs): each
+               scenario's (`01-launch/app.log`), in the order they ran
 """
 
 import re
@@ -50,7 +51,7 @@ def main(run: Path) -> None:
             else:
                 command = rest
                 processes.append(dict(command=rest, tags=[], exit=None, failed=None))
-        else:
+        elif tag.isdigit():  # not `scenario NAME (the VM's state)`: its steps follow it
             kind, _, detail = rest.partition(" ")
             if detail.endswith(" again"):
                 tries[int(tag)] = tries.get(int(tag), 1) + 1
@@ -75,7 +76,8 @@ def main(run: Path) -> None:
     app, order, untagged = {}, [], 0
     dispatched = set()  # tags of key-downs gpui logged a keystroke after
     last_key_down = None
-    for line in read(run / "app.log"):
+    app_lines = [line for path in app_logs(run) for line in read(path)]
+    for line in app_lines:
         match = re.match(r"\[waterway\] input (\d+) (\S+).* t=([0-9.]+)$", line)
         if match:
             tag, kind = int(match[1]), match[2]
@@ -191,6 +193,11 @@ def describe(tag, posted, where):
         f"  {tag} {event['kind']} {event['detail']}{': ' + where if where else ''}\n"
         f"      uihelper {event['command']}, in \"{event['step']}\"{load}"
     )
+
+
+def app_logs(run: Path):
+    """Each scenario's app log, in the order they ran (their folders are numbered), or the run's."""
+    return sorted(run.glob("*/app.log")) or [run / "app.log"]
 
 
 def read(path: Path):

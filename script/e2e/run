@@ -1,37 +1,57 @@
 #!/usr/bin/env bash
-# End-to-end test of Waterway.app: real mouse and keyboard events, a screen recording, screenshots,
-# and checks against the app's log and its SQLite database.
+# End-to-end test of Waterway.app: real mouse and keyboard events, screenshots (and a screen
+# recording, with --record), and checks against the app's log and its SQLite database.
 #
-#   script/e2e/run [--no-build] [--no-record] [--one-shot] [--post-to-pid] [--load N]
+#   script/e2e/run [--no-build] [--record] [--one-shot] [--post-to-pid] [--load N] [scenario...]
+#   script/e2e/run --list
+#
+# The test is scenarios (`scenario_<name>` below; --list names them), each on a new database with
+# the sample mail, the app launched on it: none starts from what another left. A scenario stops at
+# its first failed check (a screenshot, failed-<name>.png, and the end of its app log say where
+# it was), and the next one starts. Named, only those run.
 #
 # Normally run in the waterway-macos VM by script/vm/e2e. Needs ffmpeg (Homebrew), sqlite3,
-# python3, and Accessibility + Screen Recording permission for the terminal. Uses a throwaway
+# python3, and Accessibility + Screen Recording permission for the terminal (ffmpeg only for
+# --record). Uses a throwaway
 # database (which starts with the sample mail). Don't use the mouse or keyboard while it runs.
-# Output goes to target/e2e/<timestamp>/.
+# Output goes to target/e2e/<timestamp>/, each scenario's database and app log in a folder of its
+# own (01-launch/).
 #
 # The keys, clicks and scrolls go through one driver for the whole run (`uihelper serve`), which
 # posts each event once the one before has arrived in the app, and posts one that hasn't again.
 # Every event is tagged and logged at each layer it gets to (input.log, session.log, the app's
 # `input N` lines), and inputs.txt says what was posted again, what never arrived, and where it
-# was lost (script/e2e/inputs). --no-record leaves out the screen recording; --one-shot posts as
-# before the driver, a helper process for each input, at a hand's pace; --post-to-pid sends keys
-# straight to the app (CGEventPostToPid); and --load N keeps N more cores busy.
+# was lost (script/e2e/inputs). --record records the screen as well (recording.mp4; shots.txt says
+# when in it each screenshot was taken): in the VM it more than doubled the load, filled the
+# memory and swapped, each launch slower than the one before (a window in 25 s by the end, against
+# 2-4 s without it), and the run took 600-800 s against 230. --one-shot posts as before the
+# driver, a helper process for each input, at a hand's pace; --post-to-pid sends keys straight to
+# the app (CGEventPostToPid); and --load N keeps N more cores busy.
 set -uo pipefail
 cd "$(dirname "$0")/../.."
 root=$(pwd)
 
-build=1 record=1 driver=1 post_to_pid= load=0
+# Every scenario, in the order they run.
+scenarios=(launch new-sender spam drawers thread reply later block compose news search toolbar delete archive menu trash settings)
+build=1 record= driver=1 post_to_pid= load=0 chosen=()
 while (($#)); do
   case $1 in
   --no-build) build= ;;
+  --record) record=1 ;;
   --no-record) record= ;;
   --one-shot) driver= ;;
   --post-to-pid) post_to_pid=1 ;;
   --load) load=$2 && shift ;;
-  *) echo "unknown option $1" >&2 && exit 2 ;;
+  --list) printf '%s\n' "${scenarios[@]}" && exit 0 ;;
+  -*) echo "unknown option $1" >&2 && exit 2 ;;
+  *)
+    [[ " ${scenarios[*]} " == *" $1 "* ]] || { echo "no scenario $1 (--list names them)" >&2 && exit 2; }
+    chosen+=("$1")
+    ;;
   esac
   shift
 done
+[[ -n "${chosen[*]:-}" ]] || chosen=("${scenarios[@]}")
 [[ -z "$build" ]] || script/bundle >/dev/null
 app="$root/target/release/bundle.noindex/Waterway.app/Contents/MacOS/Waterway"
 helper="$root/target/e2e/uihelper"
@@ -45,14 +65,12 @@ keyboard_at_start=$("$helper" keyboard | cut -d' ' -f1)
 
 out="$root/target/e2e/$(date +%Y%m%d-%H%M%S)"
 mkdir -p "$out"
-db="$out/mail.sqlite"
-log="$out/app.log"
 # What the helper posts, with each event's tag (uihelper.swift), and the steps between.
 export UIHELPER_LOG="$out/input.log"
 echo "$(date +%s) - options: build=$build record=$record driver=$driver post_to_pid=$post_to_pid load=$load" \
   >>"$UIHELPER_LOG"
-passed=0
-failed=0
+# A line for each check: ✓ or ✗, the scenario, what it checked.
+results="$out/results.txt"
 
 # MARK: Helpers
 
@@ -65,11 +83,21 @@ check() {
   shift
   if "$@"; then
     printf '  ✓ %s\n' "$description"
-    passed=$((passed + 1))
+    echo "✓ ${scenario:-run} $description" >>"$results"
   else
-    printf '  ✗ %s\n' "$description"
-    failed=$((failed + 1))
+    fail "$description"
   fi
+}
+# fail <description>: a check that failed. In a scenario, that's its end: a screenshot of the
+# window and the end of its app log (the input, ticks and positions left out) say where it was.
+fail() {
+  printf '  ✗ %s\n' "$1"
+  echo "✗ ${scenario:-run} $1" >>"$results"
+  [[ -n "${scenario:-}" ]] || return 1
+  [[ -z "${WX:-}" ]] || screencapture -x -R"$WX,$WY,$WW,$WH" "$out/failed-$scenario.png"
+  printf '    the end of its app log:\n'
+  grep -vE '^\[waterway\] input | at -?[0-9]+,-?[0-9]+$' "$log" | tail -12 | sed 's/^/      /'
+  exit 1
 }
 equals() { [[ "$1" == "$2" ]] || { printf '    expected %q, got %q\n' "$2" "$1"; return 1; }; }
 # wait_for <seconds> <command...>: at least that long. SECONDS counts whole seconds, so `>=`
@@ -85,8 +113,6 @@ wait_for() {
 log_has() { grep -qF -- "$1" "$log"; }
 log_mark() { log_start=$(($(wc -l <"$log") + 1)); } # log_since looks only at lines after this
 log_since() { tail -n "+$log_start" "$log" | grep -qF -- "$1"; }
-: >"$log"
-log_mark
 sql() { sqlite3 "$db" "$1"; }
 # The messages, each with the mailbox it's in (its thread's, mine in Sent or Drafts or the Trash
 # with it: store/rows.rs's MAILBOX_OF) and its thread's place: select from "$MAIL".
@@ -126,7 +152,8 @@ sheet_at() {
   grep -oE "email $1 in its thread at -?[0-9]+,-?[0-9]+" "$log" | tail -1 | grep -oE -- '-?[0-9]+$'
 }
 # glided_away <id>: since the mark, a message of the thread was drawn last at least 20 px from
-# where it was drawn first, up or down, and in two places or more between them: on its way.
+# where it was drawn first, up or down, and somewhere between them: on its way, not there at once.
+# (After a reply is sent, the glide gets few frames: one between its ends in a run on a quiet VM.)
 glided_away() {
   local ys first last
   ys=$(tail -n "+$log_start" "$log" | grep -oE "email $1 in its thread at -?[0-9]+,-?[0-9]+" |
@@ -135,9 +162,11 @@ glided_away() {
   last=$(tail -1 <<<"$ys")
   [[ -n "$ys" ]] && ((first - last >= 20 || last - first >= 20)) &&
     (($(awk -v a="$first" -v b="$last" '($1 > a && $1 < b) || ($1 < a && $1 > b)' <<<"$ys" |
-      sort -u | wc -l) >= 2)) ||
+      sort -u | wc -l) >= 1)) ||
     { echo "    drawn at $(tr '\n' ' ' <<<"$ys")"; return 1; }
 }
+# sheet_is <id> <y>: a message of a thread was drawn last at y (as sheet_at has it).
+sheet_is() { [[ "$(sheet_at "$1")" == "$2" ]]; }
 # sheet_near <id> <y>: a message of a thread was drawn last within 3 px of y (as sheet_at has it).
 sheet_near() {
   local y
@@ -161,6 +190,13 @@ list_moved_smoothly() {
     grep -oE -- '-?[0-9]+$')
   [[ -n "$ys" ]] &&
     (($(awk -v end="$(tail -1 <<<"$ys")" '$1 > end + 40 || $1 < end - 40' <<<"$ys" | wc -l) >= 2))
+}
+# in_list_near <id> <y>: since the mark, the message's row in a list was drawn last within a pixel
+# of y.
+in_list_near() {
+  local at
+  at=$(at_since "email $1 in the list")
+  [[ -n "$at" ]] && ((${at#*,} - $2 <= 1 && $2 - ${at#*,} <= 1))
 }
 # on_its_way <what>: since the mark, <what> ("title inbox") was drawn in three places or more: it
 # moved there, frame by frame.
@@ -359,21 +395,48 @@ shot_front() {
   screencapture -x -R"$fx,$fy,$fw,$fh" "$out/$1.png"
 }
 
-launch() { # launch [extra args...]
-  WATERWAY_DEBUG=1 WATERWAY_TICKS="$out/ticks.log" WATERWAY_OPEN_IN_BACKGROUND=1 \
-    "$app" --db "$db" "$@" >>"$log" 2>&1 &
-  app_pid=$!
-  if [[ -n "$driver" ]]; then
-    drive app "$app_pid"
-  elif [[ -n "$post_to_pid" ]]; then
-    export UIHELPER_POST_TO=$app_pid
-  fi
-  wait_for 15 window_found || { echo "the window never appeared"; exit 1; }
+# launch [extra args...]: the app on the scenario's database, its window found and clicked (to
+# activate it). launched_in says how long that took, and window_in how long its window took to
+# show. A window that hasn't shown after 15 s (in two runs out of 17 launches, two or three times
+# in a row, a few minutes in, its app idle and ticking, its inbox drawn) is noted, with what macOS
+# made of it then (stuck-launch-N.txt: `sample` of its threads, then `lsappinfo` and the windows
+# on screen); after 40 s, the app is launched once more.
+launch() {
+  local started try stuck
+  started=$(now)
+  for try in 1 2; do
+    WATERWAY_DEBUG=1 WATERWAY_TICKS="$out/ticks.log" WATERWAY_OPEN_IN_BACKGROUND=1 \
+      "$app" --db "$db" "$@" >>"$log" 2>&1 &
+    app_pid=$!
+    echo "$app_pid" >"$dir/app.pid"
+    if [[ -n "$driver" ]]; then
+      drive app "$app_pid" "$log"
+    elif [[ -n "$post_to_pid" ]]; then
+      export UIHELPER_POST_TO=$app_pid
+    fi
+    wait_for 15 window_found && break
+    stuck="$dir/stuck-launch-$try.txt"
+    sample "$app_pid" 2 -file "$stuck" >/dev/null 2>&1
+    { printf '\n\nlsappinfo:\n' && lsappinfo list && printf '\nwindows:\n' && "$helper" windows; } \
+      >>"$stuck" 2>&1
+    if wait_for 25 window_found; then
+      printf '    (its window after %s s: %s)\n' "$(perl -e "printf '%.0f', $(now) - $started")" \
+        "${stuck#"$out"/}" | tee -a "$out/notes.txt"
+      break
+    fi
+    ((try == 2)) && fail "its window appears"
+    kill -9 "$app_pid" 2>/dev/null
+    printf '    (no window after 40 s: launched again; %s)\n' "${stuck#"$out"/}" |
+      tee -a "$out/notes.txt"
+  done
+  window_in=$(perl -e "printf '%.1f', $(now) - $started")
   sleep 0.8 # it zooms in as it opens, and its bounds are a few px off until that's done
   read -r WX WY WW WH <<<"$("$helper" window "$app_pid")"
   click 140 28 # activate (empty toolbar space next to the traffic lights)
   sleep 0.3
+  launched_in=$(perl -e "printf '%.1f', $(now) - $started")
 }
+now() { perl -MTime::HiRes=time -e 'printf "%.3f", time'; }
 window_found() { "$helper" window "$app_pid" >/dev/null 2>&1; }
 app_exited() { ! kill -0 "$app_pid" 2>/dev/null; }
 # quit_browser: Safari, which a link opened, quit once it's started (it can start after the app
@@ -394,9 +457,9 @@ start_recording() {
   scale=$("$helper" screen 2>/dev/null | cut -d' ' -f3)
   [[ "$scale" =~ ^[1-9]$ ]] || scale=2
   ffmpeg -hide_banner -loglevel error -f avfoundation -capture_cursor 1 -capture_mouse_clicks 1 \
-    -framerate 30 -i "${device}:none" \
+    -framerate 15 -i "${device}:none" \
     -vf "scale=trunc(iw*3/8)*2:-2" \
-    -c:v libx264 -preset veryfast -crf 23 -pix_fmt yuv420p -movflags +faststart \
+    -c:v libx264 -preset ultrafast -crf 23 -pix_fmt yuv420p -movflags +faststart \
     "$out/recording.mp4" </dev/null >"$out/ffmpeg.log" 2>&1 &
   recorder_pid=$!
   recording_started=$(perl -MTime::HiRes=time -e 'printf "%.3f", time')
@@ -411,7 +474,8 @@ stop_recording() {
 
 cleanup() {
   [[ -n "${recorder_pid:-}" ]] && kill -INT "$recorder_pid" 2>/dev/null
-  [[ -n "${app_pid:-}" ]] && kill "$app_pid" 2>/dev/null
+  # The app of a scenario cut short (each scenario's runs in a subshell of its own).
+  [[ -f "${dir:-}/app.pid" ]] && kill "$(cat "$dir/app.pid")" 2>/dev/null
   killall Preview 2>/dev/null
   # The link the test clicks opens Safari, which would stay open, and come back at the next
   # boot.
@@ -430,7 +494,7 @@ trap cleanup EXIT
 if [[ -n "$driver" ]]; then
   mkfifo "$out/driver.in" "$out/driver.out"
   env ${post_to_pid:+UIHELPER_POST_TO_APP=1} \
-    "$helper" serve "$log" "$out/ticks.log" "$out/session.log" \
+    "$helper" serve "$out/ticks.log" "$out/session.log" \
     <"$out/driver.in" >"$out/driver.out" 2>>"$out/driver.log" &
   driver_pid=$!
   exec 3>"$out/driver.in" 4<"$out/driver.out"
@@ -455,1609 +519,1691 @@ for ((i = 0; i < load; i++)); do
   loaders+=($!)
 done
 
-# MARK: Scenario
+# MARK: Scenarios
 
-step "Launch on a new database: it starts with the sample mail"
-"$helper" keyboard com.apple.keylayout.US >/dev/null 2>&1
-launch
-start_recording
-check "the sample mail is added" wait_for 5 log_has "added sample mail"
-check "the inbox lists all its mail, read or not: 10 threads (the proposal's in its contract's)" \
-  wait_for 5 log_has "loaded 10 emails in inbox"
-check "2 of them from senders not approved yet" \
-  equals "$(sql "select count(*) from $MAIL e join senders s on s.address = e.from_address
-    where e.mailbox = 'inbox' and not s.approved")" 2
-check "in Sort through, the newest is selected" \
-  equals "$(selected_subject)" "[waterway] Build failed on main"
-check "the drawers are along the bottom of the page" wait_for 3 log_has "drawer archive at "
-check "all of them as far apart" wait_for 3 drawers_equally_apart
-check "the archive's as wide as Spam's, Blocked's and the Trash's together" \
-  wait_for 3 archive_balances_the_icons
-check "Sort through's is pulled out, its list open" wait_for 3 pulled_out_is inbox
-sleep 0.6
-shot 01-inbox
+# The sample's messages, by subject: the same in every scenario's database (sample.rs).
+sample_ids() {
+  recruiter=$(id_of "5 Rust roles that match your profile")
+  contract=$(id_of "Contract for the redesign")
+  partnership=$(id_of "Partnership opportunity")
+  invoice=$(id_of "Faktúra 2026/11")
+  dinner=$(id_of "Večera v sobotu?")
+  q4=$(id_of "Q4 numbers")
+  build=$(id_of "[waterway] Build failed on main")
+  proposal=$(id_of "Proposal: website redesign")
+  proposal_reply=$(id_of "Re: Proposal: website redesign")
+  lunch=$(id_of "Lunch moved to Thursday")
+}
 
-step "j and k move through the list (Sort through is one, read or not: h and l have nowhere to jump); c copies the address"
-key $KEY_J
-wait_for 3 selected_subject_is "Q4 numbers"
-check "j selects the next message" equals "$(selected_subject)" "Q4 numbers"
-key $KEY_K
-wait_for 3 selected_subject_is "[waterway] Build failed on main"
-check "k goes back" equals "$(selected_subject)" "[waterway] Build failed on main"
-key $KEY_L
-wait_for 3 selected_subject_is "[waterway] Build failed on main"
-check "l stays: no section after this one" \
-  equals "$(selected_subject)" "[waterway] Build failed on main"
-key $KEY_G shift
-wait_for 3 selected_subject_is "[self] Pull request merged: Spelling page"
-check "G jumps to the last message, the oldest read" \
-  equals "$(selected_subject)" "[self] Pull request merged: Spelling page"
-key $KEY_G
-wait_for 3 selected_subject_is "[waterway] Build failed on main"
-check "g back to the first" equals "$(selected_subject)" "[waterway] Build failed on main"
-for _ in 1 2 3; do
+# run_scenario <number> <name>: a new database and app log in a folder of their own, the app
+# launched on them in the inbox, then the scenario, in a subshell: a failed check ends it there
+# (fail). Then the app is closed, and what it left (close_app).
+run_scenario() {
+  local status
+  scenario=$2
+  dir="$out/$(printf '%02d' "$1")-$scenario"
+  db="$dir/mail.sqlite" log="$dir/app.log"
+  mkdir -p "$dir"
+  : >"$log"
+  printf '\n━━ %s (%s)\n' "$scenario" "$(vm_state)"
+  echo "$(date +%s) scenario $scenario ($(vm_state))" >>"$UIHELPER_LOG"
+  "$helper" keyboard com.apple.keylayout.US >/dev/null 2>&1
+  (
+    log_mark
+    launch
+    wait_for 5 log_has "loaded 10 emails in inbox"
+    printf '  (launched in %s s, its window in %s)\n' "$launched_in" "$window_in"
+    sample_ids
+    "scenario_${scenario//-/_}"
+  )
+  status=$?
+  # Ended other than by a check (a command that failed under set -u, say): that's a failure too.
+  ((status == 0)) || grep -q "^✗ $scenario " "$results" 2>/dev/null ||
+    echo "✗ $scenario ended early (status $status)" | tee -a "$results"
+  close_app
+  scenario=
+}
+# vm_state: what the machine is like as a scenario starts: its load, swap and free memory, and the
+# processes holding the most. (Launches got slower as a run went on, a window in 6 s at first and
+# 25 s by the end, with the memory short from the second scenario on.)
+vm_state() {
+  printf 'load %s, swap %s, %s MB free; %s' \
+    "$(sysctl -n vm.loadavg | cut -d' ' -f2)" "$(sysctl -n vm.swapusage | awk '{print $6}')" \
+    "$(vm_stat | awk '/Pages free/ {gsub(/\./, "", $3); print int($3 * 16384 / 1048576)}')" \
+    "$(ps -axo rss=,comm= | sort -rn | head -3 |
+      awk '{n = split($2, path, "/"); printf "%s%s %d MB", sep, path[n], $1 / 1024; sep = ", "}')"
+}
+# close_app: the scenario's app gone (killed if it's still running), and Preview and Safari, which
+# it may have opened; no key left held.
+close_app() {
+  local pid
+  pid=$(cat "$dir/app.pid" 2>/dev/null)
+  if [[ -n "$pid" ]] && kill -0 "$pid" 2>/dev/null; then
+    kill "$pid"
+    wait_for 5 bash -c "! kill -0 $pid 2>/dev/null" || kill -9 "$pid"
+  fi
+  killall Preview Safari 2>/dev/null
+  drive release >/dev/null
+}
+
+scenario_launch() {
+  step "Launch on a new database: it starts with the sample mail"
+  check "the sample mail is added" wait_for 5 log_has "added sample mail"
+  check "the inbox lists all its mail, read or not: 10 threads (the proposal's in its contract's)" \
+    wait_for 5 log_has "loaded 10 emails in inbox"
+  check "2 of them from senders not approved yet" \
+    equals "$(sql "select count(*) from $MAIL e join senders s on s.address = e.from_address
+      where e.mailbox = 'inbox' and not s.approved")" 2
+  check "in Sort through, the newest is selected" \
+    equals "$(selected_subject)" "[waterway] Build failed on main"
+  check "the drawers are along the bottom of the page" wait_for 3 log_has "drawer archive at "
+  check "all of them as far apart" wait_for 3 drawers_equally_apart
+  check "the archive's as wide as Spam's, Blocked's and the Trash's together" \
+    wait_for 3 archive_balances_the_icons
+  check "Sort through's is pulled out, its list open" wait_for 3 pulled_out_is inbox
+  sleep 0.6
+  shot 01-inbox
+
+  step "j and k move through the list (Sort through is one, read or not: h and l have nowhere to jump); c copies the address"
   key $KEY_J
-  sleep 0.15
-done
-wait_for 3 selected_subject_is "5 Rust roles that match your profile"
-check "three down, a new sender's, among the rest by its date" \
-  equals "$(selected_subject)" "5 Rust roles that match your profile"
-recruiter=$(selected)
-key $KEY_C
-check "c copies the address" wait_for 3 log_has "copied sender address emma@talenthub.io"
-check "and it's on the clipboard" equals "$(pbpaste)" "emma@talenthub.io"
-
-step "A message from a new sender: a band over it says so, with the address; remote content is blocked until it's approved, and its images are chips"
-key $KEY_RETURN
-check "Return opens it" wait_for 3 log_has "opened email $recruiter"
-check "Sort through's drawer stays pulled out, the message in it" wait_for 3 pulled_out_is inbox
-check "a band about the new sender is on screen" wait_for 3 log_has "band of email $recruiter at "
-check "over the message, under its subject" above "band of email $recruiter" "$recruiter"
-check "its logo isn't drawn: a chip, until its sender's approved" \
-  bash -c "! grep -q 'drew image cid:logo@talenthub.io' '$log'"
-check "its label, New sender, is stamped on the page" \
-  wait_for 3 log_has "labels of email $recruiter: New sender"
-check "in the top right, by the sheet, level with the subject" \
-  wait_for 3 stamped_by_sheet "New sender" "$recruiter"
-check "short, it's on the page to its end: it starts marking it read" \
-  wait_for 2 log_has "marking email $recruiter as read"
-check "but it's unread for now" equals "$(seen_of "$recruiter")" 0
-sleep 0.8
-shot 02-new-sender-marking
-check "after 3 seconds open, it's read" wait_for 5 log_has "email $recruiter seen after 3 s"
-check "in the database too" wait_for 2 equals "$(seen_of "$recruiter")" 1
-check "it counted down in its sheet's bottom left corner" in_bottom_left "$recruiter"
-check "its folded corner unfolds" wait_for 3 log_has "unfolded the corner of email $recruiter"
-sleep 0.15
-shot 02-new-sender-unfolding
-sleep 0.6
-shot 02-new-sender
-
-step "Who wrote it is beside the sheet, on the left, and when, as how long ago; a click shows it in full"
-check "its date is on screen" wait_for 3 log_has "date of email $recruiter at "
-check "in the margin on the left of the sheet" in_left_margin "$recruiter"
-position=$(at "date of email $recruiter")
-click "${position%,*}" "${position#*,}"
-check "a click shows dates in full" wait_for 3 log_has "showed dates in full"
-check "which is remembered" equals "$(sql "select value from settings where key = 'full_dates'")" 1
-sleep 0.4
-shot 02a-full-date
-click "${position%,*}" "${position#*,}"
-check "another click, how long ago again" wait_for 3 log_has "showed dates as time ago"
-check "remembered too" equals "$(sql "select value from settings where key = 'full_dates'")" 0
-
-step "The message's text can be selected; the shortcuts still work while it's selected"
-check "its text is on screen" wait_for 3 log_has "text of email $recruiter at "
-position=$(grep -o "text of email $recruiter at [0-9]*,[0-9]*" "$log" | tail -1 | grep -o '[0-9]*,[0-9]*$')
-first_word=$(sql "select body from emails where id = $recruiter" | head -1 | grep -o '^[[:alpha:]]*')
-log_mark
-click "${position%,*}" "${position#*,}" 2
-sleep 0.3
-key $KEY_C cmd
-sleep 0.3
-check "a double-click selects a word, and ⌘C copies it" equals "$(pbpaste)" "$first_word"
-check "rather than the sender's address" bash -c "! (tail -n +$log_start '$log' | grep -q 'copied sender address')"
-shot 02b-selected-word
-click "${position%,*}" "${position#*,}"
-sleep 0.3
-key $KEY_C cmd
-check "with nothing selected, ⌘C copies the sender's address" \
-  wait_for 3 log_since "copied sender address emma@talenthub.io"
-key $KEY_Q
-check "q approves the sender" wait_for 3 log_has "approved sender emma@talenthub.io"
-check "in the database" equals "$(sql "select approved from senders where address = 'emma@talenthub.io'")" 1
-check "no label now: approved, in Sort through" \
-  wait_for 3 log_has "labels of email $recruiter: none"
-check "its logo is drawn now, in its text" wait_for 5 log_has "drew image cid:logo@talenthub.io"
-sleep 0.4
-shot 03-approved
-log_mark
-key $KEY_Z cmd
-check "⌘Z takes the approval back" wait_for 3 log_has "undid Approved emma@talenthub.io"
-check "in the database too" equals "$(sql "select approved from senders where address = 'emma@talenthub.io'")" 0
-check "New sender is stamped again" wait_for 3 log_since "labels of email $recruiter: New sender"
-check "the band's Approve button is on screen" wait_for 3 log_has "approve button at "
-position=$(at "approve button")
-log_mark
-click "${position%,*}" "${position#*,}"
-check "a click on it approves the sender too" wait_for 3 log_since "approved sender emma@talenthub.io"
-log_mark
-key $KEY_Z cmd
-check "⌘Z takes that back" wait_for 3 log_since "undid Approved emma@talenthub.io"
-check "in the database" equals "$(sql "select approved from senders where address = 'emma@talenthub.io'")" 0
-key $KEY_X
-sleep 0.35
-shot 03b-spam-flying
-check "x moves it to spam, without asking: a new sender's" \
-  wait_for 3 log_has "moved email $recruiter to spam"
-check "no question" bash -c "! grep -q 'asked about moving email $recruiter' '$log'"
-check "it's in Spam" equals "$(mailbox_of "$recruiter")" junk
-check "and flies to the Spam drawer, turning red" wait_for 3 log_has "flew email $recruiter to junk"
-check "the page goes on to the message under it in Sort through, the invoice" \
-  wait_for 3 log_since "opened email $(id_of "Faktúra 2026/11")"
-check "the change waits to be sent to the server" \
-  equals "$(sql "select change from pending_changes where email_id = $recruiter order by id desc limit 1")" "mailbox=junk"
-
-step "Spam, a drawer with an icon for a name, shows each sender's whole address"
-check "its drawer is along the bottom, with Blocked's and the Trash's" \
-  bash -c "grep -q 'drawer junk at ' '$log' && grep -q 'drawer blocked at ' '$log' &&
-    grep -q 'drawer trash at ' '$log'"
-key $KEY_X shift
-check "⇧X shows Spam" wait_for 3 log_has "showed tab junk"
-# A place is logged once (layout::log_position): a list seen before has logged its name already.
-check "its name over it, as every list has" wait_for 3 log_has "title junk at "
-check "with the message just moved there" wait_for 2 log_has "loaded 5 emails in junk"
-sleep 0.5
-shot 04-spam
-spam=$(selected)
-log_mark
-key $KEY_O
-check "o opens one in a window of its own" wait_for 3 log_since "opened email $spam in a new window"
-check "stamped Spam" wait_for 3 log_since "labels of email $spam: Spam"
-# A narrow window: the margins have room for a picture, and each label is its icon alone, in the
-# margin on the right.
-check "its icon alone, in the margin on the right of the sheet" \
-  wait_for 3 bash -c "label=\$(tail -n +$log_start '$log' | grep -o 'label Spam at [0-9]*,[0-9]*' |
-    tail -1 | grep -o '[0-9]*,[0-9]*$') text=\$(tail -n +$log_start '$log' |
-    grep -o 'text of email $spam at [0-9]*,[0-9]*' | tail -1 | grep -o '[0-9]*,[0-9]*$')
-    [[ -n \$label && -n \$text ]] && ((\${label%,*} > \${text%,*} + 780))"
-sleep 0.5
-shot_front 04a-spam-window-labels
-log_mark
-key $KEY_W cmd
-check "⌘W closes it" wait_for 3 log_since "closed the window of email $spam"
-check "one window again" wait_for 3 windows_are 1
-
-step "Written in someone else's thread, a message in Spam is held out of it, and says where; s puts it back, ⌘Z holds it out again"
-lookalike=$(id_of "Invoice overdue - action required")
-maria=$(id_of "Proposal: website redesign")
-written_at=$(id_of "Re: Proposal: website redesign")
-check "the lookalike's invoice is on a thread of its own, held out of Maria's" \
-  equals "$(sql "select t.held_out_of = (select thread_id from emails where id = $maria)
-    from emails e join threads t on t.id = e.thread_id where e.id = $lookalike")" 1
-key $KEY_G shift
-check "G: it's the last in Spam, the oldest" wait_for 3 selected_is "$lookalike"
-log_mark
-key $KEY_RETURN
-check "Return opens it" wait_for 3 log_since "opened email $lookalike"
-check "the band over it says where it was written, a link" \
-  wait_for 3 log_since "written in link of email $lookalike at "
-sleep 0.5
-shot 04c-held-out
-position=$(at_since "written in link of email $lookalike")
-log_mark
-click "${position%,*}" "${position#*,}"
-check "a click opens Maria's thread, at my reply, which it came after" \
-  wait_for 3 log_since "opened email $written_at"
-check "without it: 3 messages" wait_for 3 log_since "showed thread of email $written_at: 3 messages"
-sleep 0.5
-shot 04d-written-in
-log_mark
-key $KEY_ESCAPE
-check "Escape: Spam's list" wait_for 3 log_since "showed list"
-key $KEY_G shift
-check "the invoice selected" wait_for 3 selected_is "$lookalike"
-log_mark
-key $KEY_S
-check "s puts it back in its thread" \
-  wait_for 3 log_since "put email $lookalike back in its thread, in inbox"
-check "Maria's" same_thread "$lookalike" "$maria"
-check "in Sort through with it" equals "$(mailbox_of "$lookalike")" inbox
-check "its envelope flies to Sort through's drawer" \
-  wait_for 3 log_since "flew email $lookalike to inbox"
-check "Spam lists 4 now" wait_for 3 log_since "loaded 4 emails in junk"
-sleep 1.3
-log_mark
-key $KEY_Z cmd
-sleep 0.6
-shot 04d-row-growing-back
-check "⌘Z holds it out again" \
-  wait_for 3 log_since "undid Put back in its thread of email $lookalike"
-check "out of Maria's thread" \
-  equals "$(sql "select count(distinct thread_id) from emails where id in ($lookalike, $maria)")" 2
-check "in Spam" equals "$(mailbox_of "$lookalike")" junk
-check "its envelope flies back out of Sort through's drawer" \
-  wait_for 3 log_since "flew email $lookalike back from inbox"
-check "listed there again" wait_for 3 log_since "loaded 5 emails in junk"
-sleep 1.3
-
-step "Tab and ⇧Tab go from drawer to drawer of the inbox's, and around"
-log_mark
-key $KEY_TAB
-check "Tab from Spam: Blocked" wait_for 3 log_since "showed tab blocked"
-log_mark
-key $KEY_TAB
-check "then the Trash" wait_for 3 log_since "showed tab trash"
-log_mark
-key $KEY_TAB
-check "then around to the archive, the first" wait_for 3 log_since "showed tab archive"
-log_mark
-key $KEY_TAB
-check "then Sort through" wait_for 3 log_since "showed tab inbox"
-log_mark
-key $KEY_TAB
-check "then Get back to" wait_for 3 log_since "showed tab later"
-check "with the sample's message there" wait_for 3 log_since "loaded 1 emails in later"
-sleep 0.8
-shot 04b-get-back-to-by-tab
-log_mark
-key $KEY_TAB shift
-check "⇧Tab back to Sort through" wait_for 3 log_since "showed tab inbox"
-log_mark
-key $KEY_TAB shift
-check "then the archive" wait_for 3 log_since "showed tab archive"
-log_mark
-key $KEY_TAB shift
-check "then around to the Trash" wait_for 3 log_since "showed tab trash"
-
-step "⇧ and the key that moves a message into a drawer opens it: ⇧A ⇧S ⇧D ⇧X ⇧E ⇧⌫"
-for pair in "$KEY_A archive" "$KEY_S inbox" "$KEY_D later" "$KEY_X junk" "$KEY_E blocked" \
-  "$KEY_BACKSPACE trash"; do
-  log_mark
-  key "${pair% *}" shift
-  check "shows ${pair#* }" wait_for 3 log_since "showed tab ${pair#* }"
-done
-log_mark
-key $KEY_1
-check "1 back to the inbox" wait_for 3 log_since "showed tab inbox"
-
-step "⌥Tab and ⇧⌥Tab go from tab to tab of the toolbar's, and around; the digits are the tabs alone"
-log_mark
-key $KEY_TAB alt
-check "⌥Tab from the inbox: Sent" wait_for 3 log_since "showed tab sent"
-log_mark
-key $KEY_TAB alt
-check "then News" wait_for 3 log_since "showed tab news"
-log_mark
-key $KEY_TAB alt
-check "then Drafts, the last" wait_for 3 log_since "showed tab drafts"
-log_mark
-key $KEY_TAB alt
-check "then around to the inbox, Sort through" wait_for 3 log_since "showed tab inbox"
-log_mark
-key $KEY_TAB alt shift
-check "⇧⌥Tab back around to Drafts" wait_for 3 log_since "showed tab drafts"
-log_mark
-key $KEY_D shift
-check "⇧D shows Get back to, a drawer under the Inbox tab" wait_for 3 log_since "showed tab later"
-log_mark
-key $KEY_TAB alt
-check "⌥Tab from there: Sent, the tab after the Inbox" wait_for 3 log_since "showed tab sent"
-log_mark
-key $KEY_4
-check "4 shows Drafts" wait_for 3 log_since "showed tab drafts"
-log_mark
-key $KEY_5
-key $KEY_5 cmd
-sleep 0.5
-check "5 and ⌘5 show nothing now" bash -c "! (tail -n +$log_start '$log' | grep -q 'showed tab')"
-log_mark
-key $KEY_1
-check "1 back to the inbox" wait_for 3 log_since "showed tab inbox"
-
-step "Read through the new mail from the oldest unread, in its thread"
-contract=$(id_of "Contract for the redesign")
-partnership=$(id_of "Partnership opportunity")
-invoice=$(id_of "Faktúra 2026/11")
-dinner=$(id_of "Večera v sobotu?")
-q4=$(id_of "Q4 numbers")
-build=$(id_of "[waterway] Build failed on main")
-proposal=$(id_of "Proposal: website redesign")
-proposal_reply=$(id_of "Re: Proposal: website redesign")
-key $KEY_G shift
-sleep 0.3
-for _ in 1 2 3; do
+  wait_for 3 selected_subject_is "Q4 numbers"
+  check "j selects the next message" equals "$(selected_subject)" "Q4 numbers"
   key $KEY_K
+  wait_for 3 selected_subject_is "[waterway] Build failed on main"
+  check "k goes back" equals "$(selected_subject)" "[waterway] Build failed on main"
+  key $KEY_L
+  wait_for 3 selected_subject_is "[waterway] Build failed on main"
+  check "l stays: no section after this one" \
+    equals "$(selected_subject)" "[waterway] Build failed on main"
+  key $KEY_G shift
+  wait_for 3 selected_subject_is "[self] Pull request merged: Spelling page"
+  check "G jumps to the last message, the oldest read" \
+    equals "$(selected_subject)" "[self] Pull request merged: Spelling page"
+  key $KEY_G
+  wait_for 3 selected_subject_is "[waterway] Build failed on main"
+  check "g back to the first" equals "$(selected_subject)" "[waterway] Build failed on main"
+  for _ in 1 2 3; do
+    key $KEY_J
+  done
+  wait_for 3 selected_subject_is "5 Rust roles that match your profile"
+  check "three down, a new sender's, among the rest by its date" \
+    equals "$(selected_subject)" "5 Rust roles that match your profile"
+  recruiter=$(selected)
+  key $KEY_C
+  check "c copies the address" wait_for 3 log_has "copied sender address emma@talenthub.io"
+  check "and it's on the clipboard" equals "$(pbpaste)" "emma@talenthub.io"
+}
+
+scenario_new_sender() {
+  step "A message from a new sender: a band over it says so, with the address; remote content is blocked until it's approved, and its images are chips"
+  key $KEY_G
+  for _ in 1 2 3; do key $KEY_J; done
+  check "g and j three times: the new sender's" wait_for 3 selected_is "$recruiter"
+  key $KEY_RETURN
+  check "Return opens it" wait_for 3 log_has "opened email $recruiter"
+  check "Sort through's drawer stays pulled out, the message in it" wait_for 3 pulled_out_is inbox
+  check "a band about the new sender is on screen" wait_for 3 log_has "band of email $recruiter at "
+  check "over the message, under its subject" above "band of email $recruiter" "$recruiter"
+  check "its logo isn't drawn: a chip, until its sender's approved" \
+    bash -c "! grep -q 'drew image cid:logo@talenthub.io' '$log'"
+  check "its label, New sender, is stamped on the page" \
+    wait_for 3 log_has "labels of email $recruiter: New sender"
+  check "in the top right, by the sheet, level with the subject" \
+    wait_for 3 stamped_by_sheet "New sender" "$recruiter"
+  check "short, it's on the page to its end: it starts marking it read" \
+    wait_for 2 log_has "marking email $recruiter as read"
+  check "but it's unread for now" equals "$(seen_of "$recruiter")" 0
+  sleep 0.8
+  shot 02-new-sender-marking
+  check "after 3 seconds open, it's read" wait_for 5 log_has "email $recruiter seen after 3 s"
+  check "in the database too" wait_for 2 equals "$(seen_of "$recruiter")" 1
+  check "it counted down in its sheet's bottom left corner" in_bottom_left "$recruiter"
+  check "its folded corner unfolds" wait_for 3 log_has "unfolded the corner of email $recruiter"
   sleep 0.15
-done
-wait_for 3 selected_subject_is "Contract for the redesign"
-check "G and k three times: the oldest unread (the read mail is older), the contract's thread" \
-  equals "$(selected_subject)" "Contract for the redesign"
-log_mark
-key $KEY_RETURN
-check "Return opens it" wait_for 3 log_since "opened email $contract"
-check "in its thread: the proposal, the reply to it, then the contract" \
-  wait_for 3 log_since "showed thread of email $contract: 3 messages"
-check "the thread is in one place, Sort through, the proposal too: no labels" \
-  wait_for 3 log_since "labels of email $contract: none"
-check "and its drawer, Sort through, still pulled out" \
-  wait_for 3 pulled_out_is inbox
-sleep 0.5
-shot 05-thread
-check "the quote at the end of Maria's reply is hidden: a box under it shows it" \
-  wait_for 3 log_has "quote of email $contract at "
-log_mark
-key $KEY_Q
-sleep 0.3
-check "q doesn't show it (it approves a sender)" \
-  bash -c "! (tail -n +$log_start '$log' | grep -q 'showed the quote')"
-key $KEY_Q ctrl
-check "⌃Q shows it" wait_for 3 log_since "showed the quote of email $contract"
-sleep 0.4
-shot 05a-quote-shown
-log_mark
-key $KEY_Q ctrl
-check "⌃Q again hides it" wait_for 3 log_since "hid the quote of email $contract"
-check "its box back where it was" wait_for 3 log_since "quote of email $contract at "
-position=$(at "quote of email $contract")
-log_mark
-click "${position%,*}" "${position#*,}"
-check "a click on the box shows it again" wait_for 3 log_since "showed the quote of email $contract"
-log_mark
-key $KEY_Q ctrl
-check "⌃Q hides it again, as it does while writing" \
-  wait_for 3 log_since "hid the quote of email $contract"
-# The contract's end was on the page from the start: once a countdown starts, only another
-# message being the current one stops it, and the quote's steps take longer than its 3 s.
-check "its end on the page 3 seconds, the contract is read" \
-  wait_for 4 log_has "email $contract seen after 3 s"
+  shot 02-new-sender-unfolding
+  sleep 0.6
+  shot 02-new-sender
 
-step "In a thread, j and k go from message to message, g and G to the first and the last"
-key $KEY_K
-check "k: the reply before it" wait_for 3 log_since "showed email $proposal_reply in its thread"
-sleep 0.5
-shot 05b-thread-previous
-key $KEY_G
-check "g: the first, the proposal" wait_for 3 log_since "showed email $proposal in its thread"
-sleep 0.6
-log_mark
-key $KEY_J
-check "j: the reply again" wait_for 3 log_since "showed email $proposal_reply in its thread"
-sleep 0.6
-check "the column glides down to it rather than jumping" glided "$proposal_reply"
-proposal_attachment=$(sql "select id from attachments where email_id = $proposal")
-check "the proposal's attachment is on the page, above it" \
-  wait_for 3 log_has "attachment $proposal_attachment at "
-position=$(at "attachment $proposal_attachment")
-contract_y=$(sheet_at "$contract")
-log_mark
-move_to "${position%,*}" "${position#*,}"
-check "the mouse moving over the proposal makes it the current one" \
-  wait_for 3 log_since "showed email $proposal in its thread"
-sleep 0.5
-check "it grows in its place and the reply shrinks in its: the contract under them doesn't move" \
-  close_to "$(sheet_at "$contract")" "$contract_y"
-log_mark
-key $KEY_G shift
-check "G: the last, the contract" wait_for 3 log_since "showed email $contract in its thread"
-key $KEY_M
-check "m marks it unread" wait_for 3 log_since "marked email $contract unread"
-check "it stays in the inbox, unread" \
-  equals "$(mailbox_of "$contract") $(seen_of "$contract")" "inbox 0"
-key $KEY_M
-check "m again marks it read" wait_for 3 log_since "marked email $contract read"
-check "it stays in the inbox, read" equals "$(mailbox_of "$contract") $(seen_of "$contract")" "inbox 1"
-check "and open" bash -c "! (tail -n +$log_start '$log' | grep -q 'showed list')"
-log_mark
-key $KEY_H
-check "h goes on to the next thread up the list, a new sender's: by its date, as anyone's" \
-  wait_for 3 log_since "opened email $partnership"
-check "a band over it says it's from a new sender" wait_for 3 log_has "band of email $partnership at "
-sleep 0.4
-shot 08-new-sender-next
-log_mark
-key $KEY_H
-check "h again, the next one up" wait_for 3 log_since "opened email $invoice"
-check "left within 3 seconds, the new sender's is still unread" equals "$(seen_of "$partnership")" 0
-check "its HTML has a table, four rows in columns (see 06-attachment)" \
-  equals "$(sql "select (length(rich) - length(replace(rich, '\"Row\"', ''))) / 5 from emails where id = $invoice")" 4
+  step "Who wrote it is beside the sheet, on the left, and when, as how long ago; a click shows it in full"
+  check "its date is on screen" wait_for 3 log_has "date of email $recruiter at "
+  check "in the margin on the left of the sheet" in_left_margin "$recruiter"
+  position=$(at "date of email $recruiter")
+  click "${position%,*}" "${position#*,}"
+  check "a click shows dates in full" wait_for 3 log_has "showed dates in full"
+  check "which is remembered" equals "$(sql "select value from settings where key = 'full_dates'")" 1
+  sleep 0.4
+  shot 02a-full-date
+  click "${position%,*}" "${position#*,}"
+  check "another click, how long ago again" wait_for 3 log_has "showed dates as time ago"
+  check "remembered too" equals "$(sql "select value from settings where key = 'full_dates'")" 0
 
-step "Attachments download only when opened"
-attachment=$(sql "select id from attachments where email_id = $invoice")
-check "the invoice's PDF isn't downloaded" equals "$(sql "select path is null from attachments where id = $attachment")" 1
-check "its row is on screen" wait_for 3 log_has "attachment $attachment at "
-position=$(grep -o "attachment $attachment at [0-9]*,[0-9]*" "$log" | tail -1 | grep -o '[0-9]*,[0-9]*$')
-shot 06-attachment
-click "${position%,*}" "${position#*,}"
-check "a click downloads it" wait_for 5 log_has "downloaded attachment $attachment"
-check "and opens it" wait_for 3 log_has "opened attachment $attachment"
-check "into the Attachments folder" test -s "$out/Attachments/$attachment/faktura-2026-11.pdf"
-check "the database knows where" \
-  equals "$(sql "select path from attachments where id = $attachment")" "$out/Attachments/$attachment/faktura-2026-11.pdf"
-check "open for 3 seconds, the invoice is read" wait_for 5 log_has "email $invoice seen after 3 s"
-sleep 1
-# It opened in the background (WATERWAY_OPEN_IN_BACKGROUND), so Waterway is still in front. (Don't
-# click the toolbar to make sure: next to the traffic lights is the back button.)
-killall Preview 2>/dev/null
-sleep 0.3
+  step "The message's text can be selected; the shortcuts still work while it's selected"
+  check "its text is on screen" wait_for 3 log_has "text of email $recruiter at "
+  position=$(grep -o "text of email $recruiter at [0-9]*,[0-9]*" "$log" | tail -1 | grep -o '[0-9]*,[0-9]*$')
+  first_word=$(sql "select body from emails where id = $recruiter" | head -1 | grep -o '^[[:alpha:]]*')
+  log_mark
+  click "${position%,*}" "${position#*,}" 2
+  key $KEY_C cmd
+  sleep 0.3
+  check "a double-click selects a word, and ⌘C copies it" equals "$(pbpaste)" "$first_word"
+  check "rather than the sender's address" bash -c "! (tail -n +$log_start '$log' | grep -q 'copied sender address')"
+  shot 02b-selected-word
+  click "${position%,*}" "${position#*,}"
+  key $KEY_C cmd
+  check "with nothing selected, ⌘C copies the sender's address" \
+    wait_for 3 log_since "copied sender address emma@talenthub.io"
+  key $KEY_Q
+  check "q approves the sender" wait_for 3 log_has "approved sender emma@talenthub.io"
+  check "in the database" equals "$(sql "select approved from senders where address = 'emma@talenthub.io'")" 1
+  check "no label now: approved, in Sort through" \
+    wait_for 3 log_has "labels of email $recruiter: none"
+  check "its logo is drawn now, in its text" wait_for 5 log_has "drew image cid:logo@talenthub.io"
+  sleep 0.4
+  shot 03-approved
+  log_mark
+  key $KEY_Z cmd
+  check "⌘Z takes the approval back" wait_for 3 log_has "undid Approved emma@talenthub.io"
+  check "in the database too" equals "$(sql "select approved from senders where address = 'emma@talenthub.io'")" 0
+  check "New sender is stamped again" wait_for 3 log_since "labels of email $recruiter: New sender"
+  check "the band's Approve button is on screen" wait_for 3 log_has "approve button at "
+  position=$(at "approve button")
+  log_mark
+  click "${position%,*}" "${position#*,}"
+  check "a click on it approves the sender too" wait_for 3 log_since "approved sender emma@talenthub.io"
+  log_mark
+  key $KEY_Z cmd
+  check "⌘Z takes that back" wait_for 3 log_since "undid Approved emma@talenthub.io"
+  check "in the database" equals "$(sql "select approved from senders where address = 'emma@talenthub.io'")" 0
+  key $KEY_X
+  sleep 0.35
+  shot 03b-spam-flying
+  check "x moves it to spam, without asking: a new sender's" \
+    wait_for 3 log_has "moved email $recruiter to spam"
+  check "no question" bash -c "! grep -q 'asked about moving email $recruiter' '$log'"
+  check "it's in Spam" equals "$(mailbox_of "$recruiter")" junk
+  check "and flies to the Spam drawer, turning red" wait_for 3 log_has "flew email $recruiter to junk"
+  check "the page goes on to the message under it in Sort through, the invoice" \
+    wait_for 3 log_since "opened email $(id_of "Faktúra 2026/11")"
+  check "the change waits to be sent to the server" \
+    equals "$(sql "select change from pending_changes where email_id = $recruiter order by id desc limit 1")" "mailbox=junk"
+}
 
-step "Archiving from its page goes on to the message under it; ⌘Z brings it back, and its page, its envelope flying back to its sheet"
-log_mark
-key $KEY_A
-sleep 0.12
-shot 06a-sheet-shrinking
-sleep 0.2
-shot 06b-archive-flying
-check "a archives the invoice" wait_for 3 log_since "archived email $invoice"
-check "it flies to the Archive drawer" wait_for 3 log_since "flew email $invoice to archive"
-check "archived and read" equals "$(mailbox_of "$invoice") $(seen_of "$invoice")" "archive 1"
-check "the page goes on to the message under it in the list, the new sender's" \
-  wait_for 3 log_since "opened email $partnership"
-check "its page slides up into the place of the one archived" wait_for 3 rose_into_place "$partnership"
-log_mark
-key $KEY_Z cmd
-check "⌘Z brings it back" wait_for 3 log_since "undid Archived of email $invoice"
-check "in the inbox again, as read as it was" equals "$(mailbox_of "$invoice") $(seen_of "$invoice")" "inbox 1"
-check "and its page" wait_for 3 log_since "opened email $invoice"
-check "selected in the list again" wait_for 3 selected_is "$invoice"
-check "its envelope flying back out of the Archive drawer" \
-  wait_for 3 log_since "flew email $invoice back from archive"
-sleep 0.5
-log_mark
-key $KEY_ESCAPE
-check "Escape: the list" wait_for 3 log_since "showed list"
-key $KEY_G
-sleep 0.3
-key $KEY_J
-sleep 0.3
-key $KEY_J
-wait_for 3 selected_subject_is "Večera v sobotu?"
-check "g, j, j: Jana's, the third" equals "$(selected_subject)" "Večera v sobotu?"
-log_mark
-key $KEY_RETURN
-check "Return opens it" wait_for 3 log_since "opened email $dinner"
-check "Jana's is on the page to its end: it starts marking it read" \
-  wait_for 3 log_since "marking email $dinner as read"
+scenario_spam() {
+  step "Spam, a drawer with an icon for a name, shows each sender's whole address"
+  check "its drawer is along the bottom, with Blocked's and the Trash's" \
+    wait_for 3 bash -c "grep -q 'drawer junk at ' '$log' && grep -q 'drawer blocked at ' '$log' &&
+      grep -q 'drawer trash at ' '$log'"
+  key $KEY_X shift
+  check "⇧X shows Spam" wait_for 3 log_has "showed tab junk"
+  # A place is logged once (layout::log_position): a list seen before has logged its name already.
+  check "its name over it, as every list has" wait_for 3 log_has "title junk at "
+  check "with the sample's four" wait_for 2 log_has "loaded 4 emails in junk"
+  sleep 0.5
+  shot 04-spam
+  spam=$(selected)
+  log_mark
+  key $KEY_O
+  check "o opens one in a window of its own" wait_for 3 log_since "opened email $spam in a new window"
+  check "stamped Spam" wait_for 3 log_since "labels of email $spam: Spam"
+  # A narrow window: the margins have room for a picture, and each label is its icon alone, in the
+  # margin on the right.
+  check "its icon alone, in the margin on the right of the sheet" \
+    wait_for 3 bash -c "label=\$(tail -n +$log_start '$log' | grep -o 'label Spam at [0-9]*,[0-9]*' |
+      tail -1 | grep -o '[0-9]*,[0-9]*$') text=\$(tail -n +$log_start '$log' |
+      grep -o 'text of email $spam at [0-9]*,[0-9]*' | tail -1 | grep -o '[0-9]*,[0-9]*$')
+      [[ -n \$label && -n \$text ]] && ((\${label%,*} > \${text%,*} + 780))"
+  sleep 0.5
+  shot_front 04a-spam-window-labels
+  log_mark
+  key $KEY_W cmd
+  check "⌘W closes it" wait_for 3 log_since "closed the window of email $spam"
+  check "one window again" wait_for 3 windows_are 1
 
-step "Reply in Slovak at the bottom of the thread: the language comes from the .sk address, and so does the signature"
-log_mark
-key $KEY_R
-check "r starts a reply" wait_for 3 log_since "opened compose (Reply"
-check "at the bottom of the thread of Jana's message" \
-  wait_for 3 log_since "replying at the bottom of the thread of email $dinner"
-check "in the main window, not one of its own" windows_are 1
-check "with the Slovak keyboard" wait_for 3 keyboard_is sk
-check "the page glides to it, a little above its middle as j and k put a message" \
-  wait_for 3 reply_above_middle
-slovak_keyboard=$("$helper" keyboard | cut -d' ' -f1)
-sleep 0.5
-type_text "Ďakujeme, prídeme radi!"
-check "the reply is saved as a draft as it's written" wait_for 4 log_since "saved draft"
-reply=$(sql "select id from $MAIL where mailbox = 'drafts' order by id desc limit 1")
-check "in Slovak" equals "$(sql "select language from emails where id = $reply")" sk_SK
-check "to Jana, as a message's header has it (the field shows Jana Nováková · jana…)" equals "$(sql "select to_addresses from emails where id = $reply")" "Jana Nováková <jana.novakova@zoznam.sk>"
-# Hers is still the current message while the reply is written: 3 seconds of it, and it's read.
-check "open for more than 3 seconds while replying, Jana's is read" \
-  wait_for 4 log_since "email $dinner seen after 3 s"
-shot 07-reply
-check "the draft has the quote of Jana's message, hidden as the reply's written" \
-  bash -c "sqlite3 '$db' 'select body from emails where id = $reply' | grep -q '^> Ahoj,'"
-log_mark
-key $KEY_Q ctrl
-check "⌃Q shows it, in the reply's text" wait_for 3 log_since "compose quote: shown"
-sleep 0.3
-shot 07a-reply-quote
-key $KEY_Q ctrl
-check "⌃Q again hides it" wait_for 3 log_since "compose quote: hidden"
-check "the reply's place is on screen" wait_for 3 log_has "reply in its thread at "
-reply_at=$(at "reply in its thread")
-key $KEY_RETURN cmd
-check "⌘Return sends it" wait_for 3 log_since "sent email $reply"
-sleep 0.3
-shot 07b-sent
-check "nothing flies to the Sent tab: a reply stays in its thread" \
-  bash -c "! (tail -n +$log_start '$log' | grep -q 'flew email $reply to sent')"
-# Where it was drawn first, before the page glides to it.
-sent_at=$(tail -n "+$log_start" "$log" | grep -o "email $reply in its thread at [0-9]*,[0-9]*" |
-  head -1 | grep -o '[0-9]*,[0-9]*$')
-check "the message sent shows at once in the reply's place: the page didn't jump" \
-  bash -c "[[ -n '$sent_at' && -n '$reply_at' ]] &&
-    (( ${sent_at#*,} - ${reply_at#*,} <= 6 && ${reply_at#*,} - ${sent_at#*,} <= 6 )) ||
-    { echo '    reply at $reply_at, sent at $sent_at'; exit 1; }"
-check "it's in Sent" equals "$(mailbox_of "$reply")" sent
-check "with the Slovak signature" \
-  bash -c "sqlite3 '$db' 'select body from emails where id = $reply' | tail -2 | tr '\n' '|' | grep -q '^S pozdravom|Ja|$'"
-check "and the quote of Jana's message" \
-  bash -c "sqlite3 '$db' 'select body from emails where id = $reply' | grep -q '^> Ahoj,'"
-check "the keyboard is back to the one before: U.S." wait_for 3 keyboard_is en
-check "the reply is in the thread of Jana's message, which shows it under hers" \
-  wait_for 3 log_since "showed thread of email $dinner: 2 messages"
-check "the current message of the thread now" wait_for 3 log_since "showed email $reply in its thread"
-check "in the database" same_thread "$dinner" "$reply"
-check "and stays read" equals "$(seen_of "$dinner")" 1
-sleep 0.8
-shot 07c-thread
-check "then the page glides to it, as j and k go to a message" glided_away "$reply"
-sent_end=$(sheet_at "$reply")
+  step "Written in someone else's thread, a message in Spam is held out of it, and says where; s puts it back, ⌘Z holds it out again"
+  lookalike=$(id_of "Invoice overdue - action required")
+  maria=$(id_of "Proposal: website redesign")
+  written_at=$(id_of "Re: Proposal: website redesign")
+  check "the lookalike's invoice is on a thread of its own, held out of Maria's" \
+    equals "$(sql "select t.held_out_of = (select thread_id from emails where id = $maria)
+      from emails e join threads t on t.id = e.thread_id where e.id = $lookalike")" 1
+  key $KEY_G shift
+  check "G: it's the last in Spam, the oldest" wait_for 3 selected_is "$lookalike"
+  log_mark
+  key $KEY_RETURN
+  check "Return opens it" wait_for 3 log_since "opened email $lookalike"
+  check "the band over it says where it was written, a link" \
+    wait_for 3 log_since "written in link of email $lookalike at "
+  sleep 0.5
+  shot 04c-held-out
+  position=$(at_since "written in link of email $lookalike")
+  log_mark
+  click "${position%,*}" "${position#*,}"
+  check "a click opens Maria's thread, at my reply, which it came after" \
+    wait_for 3 log_since "opened email $written_at"
+  check "without it: 3 messages" wait_for 3 log_since "showed thread of email $written_at: 3 messages"
+  sleep 0.5
+  shot 04d-written-in
+  log_mark
+  key $KEY_ESCAPE
+  check "Escape: Spam's list" wait_for 3 log_since "showed list"
+  key $KEY_G shift
+  check "the invoice selected" wait_for 3 selected_is "$lookalike"
+  log_mark
+  key $KEY_S
+  check "s puts it back in its thread" \
+    wait_for 3 log_since "put email $lookalike back in its thread, in inbox"
+  check "Maria's" same_thread "$lookalike" "$maria"
+  check "in Sort through with it" equals "$(mailbox_of "$lookalike")" inbox
+  check "its envelope flies to Sort through's drawer" \
+    wait_for 3 log_since "flew email $lookalike to inbox"
+  check "Spam lists 3 now" wait_for 3 log_since "loaded 3 emails in junk"
+  sleep 1.3
+  log_mark
+  key $KEY_Z cmd
+  sleep 0.6
+  shot 04d-row-growing-back
+  check "⌘Z holds it out again" \
+    wait_for 3 log_since "undid Put back in its thread of email $lookalike"
+  check "out of Maria's thread" \
+    equals "$(sql "select count(distinct thread_id) from emails where id in ($lookalike, $maria)")" 2
+  check "in Spam" equals "$(mailbox_of "$lookalike")" junk
+  check "its envelope flies back out of Sort through's drawer" \
+    wait_for 3 log_since "flew email $lookalike back from inbox"
+  check "listed there again" wait_for 3 log_since "loaded 4 emails in junk"
+  sleep 1.3
+}
 
-step "In a thread, a archives all of it, from my reply too; ⌘Z brings it back"
-"$helper" keyboard com.apple.keylayout.US >/dev/null 2>&1
-log_mark
-key $KEY_K
-check "k goes up the thread, to Jana's" wait_for 3 log_since "showed email $dinner in its thread"
-log_mark
-key $KEY_J
-check "and j back down to the reply" wait_for 3 log_since "showed email $reply in its thread"
-check "where sending it put it" wait_for 3 sheet_near "$reply" "$sent_end"
-sleep 0.4
-shot 07d-thread-reply
-log_mark
-key $KEY_A
-check "a on my reply archives Jana's message" wait_for 3 log_since "archived email $dinner"
-check "my reply's envelope flies to the Archive drawer" \
-  wait_for 3 log_since "flew email $reply to archive"
-check "mine stays in Sent" equals "$(mailbox_of "$reply")" sent
-# My reply made the thread the newest in Sort through, the first: the build is under it.
-check "the page goes on to the thread under it in the list, the build" \
-  wait_for 3 log_since "opened email $build"
-# However long the checks take, the build is read before ⌘Z: the next step counts on it.
-check "on the page 3 seconds, the build is read" \
-  wait_for 5 log_since "email $build seen after 3 s"
-log_mark
-key $KEY_Z cmd
-check "⌘Z brings it back" wait_for 3 log_since "undid Archived of email $reply"
-check "in the inbox again, read as it was" \
-  equals "$(mailbox_of "$dinner") $(seen_of "$dinner")" "inbox 1"
-check "and its thread's page, at my reply" wait_for 3 log_since "opened email $reply"
-check "its thread's row selected in the list again: my reply, its newest" \
-  wait_for 3 selected_is "$reply"
-sleep 0.4
-log_mark
-key $KEY_ESCAPE
-check "Escape: the list" wait_for 3 log_since "showed list"
+scenario_drawers() {
+  step "Tab and ⇧Tab go from drawer to drawer of the inbox's, and around"
+  key $KEY_X shift
+  check "⇧X shows Spam" wait_for 3 log_has "showed tab junk"
+  log_mark
+  key $KEY_TAB
+  check "Tab from Spam: Blocked" wait_for 3 log_since "showed tab blocked"
+  log_mark
+  key $KEY_TAB
+  check "then the Trash" wait_for 3 log_since "showed tab trash"
+  log_mark
+  key $KEY_TAB
+  check "then around to the archive, the first" wait_for 3 log_since "showed tab archive"
+  log_mark
+  key $KEY_TAB
+  check "then Sort through" wait_for 3 log_since "showed tab inbox"
+  log_mark
+  key $KEY_TAB
+  check "then Get back to" wait_for 3 log_since "showed tab later"
+  check "with the sample's message there" wait_for 3 log_since "loaded 1 emails in later"
+  sleep 0.8
+  shot 04b-get-back-to-by-tab
+  log_mark
+  key $KEY_TAB shift
+  check "⇧Tab back to Sort through" wait_for 3 log_since "showed tab inbox"
+  log_mark
+  key $KEY_TAB shift
+  check "then the archive" wait_for 3 log_since "showed tab archive"
+  log_mark
+  key $KEY_TAB shift
+  check "then around to the Trash" wait_for 3 log_since "showed tab trash"
 
-step "From the newest, l goes on down the list and h back; m marks it unread and read"
-key $KEY_G
-wait_for 3 selected_in_thread_of "$dinner"
-check "g: Jana's thread, the newest since my reply" same_thread "$(selected)" "$dinner"
-key $KEY_J
-sleep 0.3
-log_mark
-key $KEY_RETURN
-check "j and Return open the build, under it" wait_for 3 log_since "opened email $build"
-log_mark
-key $KEY_L
-check "l goes on to the next thread down the list" wait_for 3 log_since "opened email $q4"
-log_mark
-key $KEY_H
-check "h goes back up" wait_for 3 log_since "opened email $build"
-check "the Q4 numbers, left within 3 seconds, are still unread" equals "$(seen_of "$q4")" 0
-log_mark
-key $KEY_M
-check "m marks it unread (read when archiving Jana's thread went on to it)" \
-  wait_for 3 log_since "marked email $build unread"
-log_mark
-key $KEY_M
-check "m again marks it read" wait_for 3 log_since "marked email $build read"
-key $KEY_ESCAPE
-check "Escape goes back to the inbox" wait_for 3 log_since "showed list"
-sleep 0.5
-shot 08c-back-to-inbox
-check "the build, read now, stays where it was, selected: the second" \
-  equals "$(selected_subject)" "[waterway] Build failed on main"
-key $KEY_J
-wait_for 3 selected_subject_is "Q4 numbers"
-check "j: the Q4 numbers" equals "$(selected_subject)" "Q4 numbers"
+  step "⇧ and the key that moves a message into a drawer opens it: ⇧A ⇧S ⇧D ⇧X ⇧E ⇧⌫"
+  for pair in "$KEY_A archive" "$KEY_S inbox" "$KEY_D later" "$KEY_X junk" "$KEY_E blocked" \
+    "$KEY_BACKSPACE trash"; do
+    log_mark
+    key "${pair% *}" shift
+    check "shows ${pair#* }" wait_for 3 log_since "showed tab ${pair#* }"
+  done
+  log_mark
+  key $KEY_1
+  check "1 back to the inbox" wait_for 3 log_since "showed tab inbox"
 
-step "D puts a message in Get back to, a drawer of its own; S back in Sort through"
-log_mark
-key $KEY_D
-sleep 0.15
-shot 08b-row-shrinking
-check "D moves the Q4 numbers to Get back to" wait_for 3 log_since "moved email $q4 to later"
-check "it flies to its drawer" wait_for 3 log_since "flew email $q4 to later"
-# The rows close up: the one under it rising, or, with the list at its end, those above coming down.
-check "its row shrinks into its envelope, the rows closing up into its room" \
-  wait_for 3 closed_up_in_inbox "$(selected)"
-check "it's there, unread as it was" equals "$(mailbox_of "$q4") $(seen_of "$q4")" "later 0"
-check "the change waits to be sent to the server" \
-  equals "$(sql "select change from pending_changes where email_id = $q4 order by id desc limit 1")" "mailbox=later"
-sleep 1.3
-check "the Get back to drawer is on screen" wait_for 3 log_has "drawer later at "
-position=$(at "drawer later")
-log_mark
-click "${position%,*}" "${position#*,}"
-check "a click on it opens it" wait_for 3 log_since "showed tab later"
-check "with the sample's message waiting there" wait_for 3 log_since "loaded 2 emails in later"
-check "the Q4 numbers first, the newest" wait_for 3 selected_is "$q4"
-sleep 0.8
-shot 08c-get-back-to
-log_mark
-key $KEY_S
-check "S moves it back to the inbox" wait_for 3 log_since "moved email $q4 to inbox"
-check "flying to Sort through's drawer" wait_for 3 log_since "flew email $q4 to inbox"
-check "it's in the inbox" equals "$(mailbox_of "$q4")" inbox
-sleep 1.3
-log_mark
-key $KEY_Z cmd
-check "⌘Z puts it back in Get back to" wait_for 3 log_since "undid Moved to Sort through of email $q4"
-check "in the database too" equals "$(mailbox_of "$q4")" later
-sleep 1.3
+  step "⌥Tab and ⇧⌥Tab go from tab to tab of the toolbar's, and around; the digits are the tabs alone"
+  log_mark
+  key $KEY_TAB alt
+  check "⌥Tab from the inbox: Sent" wait_for 3 log_since "showed tab sent"
+  log_mark
+  key $KEY_TAB alt
+  check "then News" wait_for 3 log_since "showed tab news"
+  log_mark
+  key $KEY_TAB alt
+  check "then Drafts, the last" wait_for 3 log_since "showed tab drafts"
+  log_mark
+  key $KEY_TAB alt
+  check "then around to the inbox, Sort through" wait_for 3 log_since "showed tab inbox"
+  log_mark
+  key $KEY_TAB alt shift
+  check "⇧⌥Tab back around to Drafts" wait_for 3 log_since "showed tab drafts"
+  log_mark
+  key $KEY_D shift
+  check "⇧D shows Get back to, a drawer under the Inbox tab" wait_for 3 log_since "showed tab later"
+  log_mark
+  key $KEY_TAB alt
+  check "⌥Tab from there: Sent, the tab after the Inbox" wait_for 3 log_since "showed tab sent"
+  log_mark
+  key $KEY_4
+  check "4 shows Drafts" wait_for 3 log_since "showed tab drafts"
+  log_mark
+  key $KEY_5
+  key $KEY_5 cmd
+  sleep 0.5
+  check "5 and ⌘5 show nothing now" bash -c "! (tail -n +$log_start '$log' | grep -q 'showed tab')"
+  log_mark
+  key $KEY_1
+  check "1 back to the inbox" wait_for 3 log_since "showed tab inbox"
+}
 
-step "Sorted from its page, a message makes way for the one under it, or the first; the last, for the empty drawer"
-# The sample's message is under the Q4 numbers, the last in Get back to.
-waiting=$(sql "select id from $MAIL where mailbox = 'later' and id != $q4")
-key $KEY_G shift
-check "G: the sample's message, the last in Get back to" wait_for 3 selected_is "$waiting"
-log_mark
-key $KEY_RETURN
-check "Return opens it" wait_for 3 log_since "opened email $waiting"
-sleep 0.5
-log_mark
-key $KEY_S
-check "S moves it to the inbox" wait_for 3 log_since "moved email $waiting to inbox"
-check "with nothing under it, the page goes on to Get back to's first, the Q4 numbers" \
-  wait_for 3 log_since "opened email $q4"
-sleep 1.3
-# S on the last message there empties the drawer, which loses its red (the page's color, only its
-# check green), and its list says so (see the screenshot).
-log_mark
-key $KEY_S
-check "S on the Q4 numbers, the last one there" wait_for 3 log_since "moved email $q4 to inbox"
-check "empties it" equals "$(sql "select count(*) from $MAIL where mailbox = 'later'")" 0
-check "the page goes back to its list, empty" wait_for 3 log_since "loaded 0 emails in later"
-check "a list, not a message" wait_for 3 log_since "showed list"
-check "which has its drawing, an alarm clock asleep: nothing to get back to" \
-  wait_for 3 log_has "drawing of empty later at "
-sleep 1.3
-shot 08c-get-back-to-empty
-log_mark
-key $KEY_Z cmd
-check "⌘Z puts it back" wait_for 3 log_since "undid Moved to Sort through of email $q4"
-check "in Get back to" equals "$(mailbox_of "$q4")" later
-check "and goes back to its page" wait_for 3 log_since "opened email $q4"
-check "its envelope flying back out of Sort through's drawer" \
-  wait_for 3 log_since "flew email $q4 back from inbox"
-sleep 1.3
-log_mark
-key $KEY_Z cmd
-check "⌘Z again puts the one sorted before it back" \
-  wait_for 3 log_since "undid Moved to Sort through of email $waiting"
-check "in Get back to too" equals "$(mailbox_of "$waiting")" later
-check "and goes back to its page" wait_for 3 log_since "opened email $waiting"
-sleep 1.3
-log_mark
-key $KEY_ESCAPE
-check "Escape: Get back to's list" wait_for 3 log_since "showed list"
-key $KEY_K
-check "k: the Q4 numbers" wait_for 3 selected_is "$q4"
-log_mark
-key $KEY_S
-check "S in the list moves it to the inbox" wait_for 3 log_since "moved email $q4 to inbox"
-sleep 0.5
-check "and the list stays" bash -c "! (tail -n +$log_start '$log' | grep -q 'opened email')"
-sleep 0.8
-position=$(at "drawer inbox")
-log_mark
-click "${position%,*}" "${position#*,}"
-check "a click on Sort through's drawer opens it" wait_for 3 log_since "showed tab inbox"
-key $KEY_G
-sleep 0.3
-for _ in 1 2 3 4; do
+scenario_thread() {
+  step "Read through the new mail from the oldest unread, in its thread"
+  contract=$(id_of "Contract for the redesign")
+  partnership=$(id_of "Partnership opportunity")
+  invoice=$(id_of "Faktúra 2026/11")
+  dinner=$(id_of "Večera v sobotu?")
+  q4=$(id_of "Q4 numbers")
+  build=$(id_of "[waterway] Build failed on main")
+  proposal=$(id_of "Proposal: website redesign")
+  proposal_reply=$(id_of "Re: Proposal: website redesign")
+  key $KEY_G shift
+  sleep 0.3
+  for _ in 1 2 3; do
+    key $KEY_K
+  done
+  wait_for 3 selected_subject_is "Contract for the redesign"
+  check "G and k three times: the oldest unread (the read mail is older), the contract's thread" \
+    equals "$(selected_subject)" "Contract for the redesign"
+  log_mark
+  key $KEY_RETURN
+  check "Return opens it" wait_for 3 log_since "opened email $contract"
+  check "in its thread: the proposal, the reply to it, then the contract" \
+    wait_for 3 log_since "showed thread of email $contract: 3 messages"
+  check "the thread is in one place, Sort through, the proposal too: no labels" \
+    wait_for 3 log_since "labels of email $contract: none"
+  check "and its drawer, Sort through, still pulled out" \
+    wait_for 3 pulled_out_is inbox
+  sleep 0.5
+  shot 05-thread
+  check "the quote at the end of Maria's reply is hidden: a box under it shows it" \
+    wait_for 3 log_has "quote of email $contract at "
+  log_mark
+  key $KEY_Q
+  sleep 0.3
+  check "q doesn't show it (it approves a sender)" \
+    bash -c "! (tail -n +$log_start '$log' | grep -q 'showed the quote')"
+  key $KEY_Q ctrl
+  check "⌃Q shows it" wait_for 3 log_since "showed the quote of email $contract"
+  sleep 0.4
+  shot 05a-quote-shown
+  log_mark
+  key $KEY_Q ctrl
+  check "⌃Q again hides it" wait_for 3 log_since "hid the quote of email $contract"
+  check "its box back where it was" wait_for 3 log_since "quote of email $contract at "
+  position=$(at "quote of email $contract")
+  log_mark
+  click "${position%,*}" "${position#*,}"
+  check "a click on the box shows it again" wait_for 3 log_since "showed the quote of email $contract"
+  log_mark
+  key $KEY_Q ctrl
+  check "⌃Q hides it again, as it does while writing" \
+    wait_for 3 log_since "hid the quote of email $contract"
+  # The contract's end was on the page from the start: once a countdown starts, only another
+  # message being the current one stops it, and the quote's steps take longer than its 3 s.
+  check "its end on the page 3 seconds, the contract is read" \
+    wait_for 4 log_has "email $contract seen after 3 s"
+
+  step "In a thread, j and k go from message to message, g and G to the first and the last"
+  key $KEY_K
+  check "k: the reply before it" wait_for 3 log_since "showed email $proposal_reply in its thread"
+  sleep 0.5
+  shot 05b-thread-previous
+  key $KEY_G
+  check "g: the first, the proposal" wait_for 3 log_since "showed email $proposal in its thread"
+  sleep 0.6
+  log_mark
   key $KEY_J
-  sleep 0.15
-done
-wait_for 3 selected_subject_is "Partnership opportunity"
-check "g and j four times: the new sender's, unread" \
-  equals "$(selected_subject)" "Partnership opportunity"
+  check "j: the reply again" wait_for 3 log_since "showed email $proposal_reply in its thread"
+  sleep 0.6
+  check "the column glides down to it rather than jumping" glided "$proposal_reply"
+  proposal_attachment=$(sql "select id from attachments where email_id = $proposal")
+  check "the proposal's attachment is on the page, above it" \
+    wait_for 3 log_has "attachment $proposal_attachment at "
+  position=$(at "attachment $proposal_attachment")
+  contract_y=$(sheet_at "$contract")
+  log_mark
+  move_to "${position%,*}" "${position#*,}"
+  check "the mouse moving over the proposal makes it the current one" \
+    wait_for 3 log_since "showed email $proposal in its thread"
+  sleep 0.5
+  check "it grows in its place and the reply shrinks in its: the contract under them doesn't move" \
+    close_to "$(sheet_at "$contract")" "$contract_y"
+  log_mark
+  key $KEY_G shift
+  check "G: the last, the contract" wait_for 3 log_since "showed email $contract in its thread"
+  key $KEY_M
+  check "m marks it unread" wait_for 3 log_since "marked email $contract unread"
+  check "it stays in the inbox, unread" \
+    equals "$(mailbox_of "$contract") $(seen_of "$contract")" "inbox 0"
+  key $KEY_M
+  check "m again marks it read" wait_for 3 log_since "marked email $contract read"
+  check "it stays in the inbox, read" equals "$(mailbox_of "$contract") $(seen_of "$contract")" "inbox 1"
+  check "and open" bash -c "! (tail -n +$log_start '$log' | grep -q 'showed list')"
+  log_mark
+  key $KEY_H
+  check "h goes on to the next thread up the list, a new sender's: by its date, as anyone's" \
+    wait_for 3 log_since "opened email $partnership"
+  check "a band over it says it's from a new sender" wait_for 3 log_has "band of email $partnership at "
+  sleep 0.4
+  shot 08-new-sender-next
+  log_mark
+  key $KEY_H
+  check "h again, the next one up" wait_for 3 log_since "opened email $invoice"
+  check "left within 3 seconds, the new sender's is still unread" equals "$(seen_of "$partnership")" 0
+  check "its HTML has a table, four rows in columns (see 06-attachment)" \
+    equals "$(sql "select (length(rich) - length(replace(rich, '\"Row\"', ''))) / 5 from emails where id = $invoice")" 4
 
-step "e blocks a sender: their mail goes to Blocked, a drawer (a new sender's: it doesn't ask)"
-blocked_sender="select blocked from senders where address = 'lukas@bergerconsulting.de'"
-log_mark
-key $KEY_E
-check "e blocks its sender" wait_for 3 log_since "blocked sender lukas@bergerconsulting.de"
-check "the message flies to Blocked's drawer" wait_for 3 log_since "flew email $partnership to blocked"
-check "it's in Blocked" equals "$(mailbox_of "$partnership")" blocked
-check "the sender is blocked" equals "$(sql "$blocked_sender")" 1
-check "the change waits to be sent to the server" \
-  equals "$(sql "select change from pending_changes where email_id = $partnership order by id desc limit 1")" "mailbox=blocked"
-sleep 1.3
-log_mark
-key $KEY_Z cmd
-check "⌘Z unblocks them" \
-  wait_for 3 log_since "undid Blocked lukas@bergerconsulting.de of email $partnership"
-check "the message is back in the inbox" equals "$(mailbox_of "$partnership")" inbox
-check "the sender isn't blocked" equals "$(sql "$blocked_sender")" 0
-check "and it's selected again" wait_for 3 selected_is "$partnership"
-sleep 1.3
-log_mark
-key $KEY_E
-check "e blocks them again" wait_for 3 log_since "blocked sender lukas@bergerconsulting.de"
-check "in Blocked again" equals "$(mailbox_of "$partnership")" blocked
-sleep 1.3
-log_mark
-key $KEY_E shift
-check "⇧E shows Blocked" wait_for 3 log_since "showed tab blocked"
-check "with their message and the sample's" wait_for 3 log_since "loaded 2 emails in blocked"
-sleep 0.5
-shot 08d-blocked
-kevin=$(id_of "Quick question about your signups")
-key $KEY_SPACE
-check "Space opens the newest, the sample's, as Return does" wait_for 3 log_since "opened email $kevin"
-sleep 0.5
-shot 08e-blocked-message
-key $KEY_ESCAPE
-check "Escape goes back" wait_for 3 log_since "showed list"
-log_mark
-key $KEY_1
-check "1 back to the inbox" wait_for 3 log_since "showed tab inbox"
-sleep 0.3
-key $KEY_G
-wait_for 3 selected_in_thread_of "$dinner"
-check "g: the newest, Jana's thread, read or not" same_thread "$(selected)" "$dinner"
+  step "Attachments download only when opened"
+  attachment=$(sql "select id from attachments where email_id = $invoice")
+  check "the invoice's PDF isn't downloaded" equals "$(sql "select path is null from attachments where id = $attachment")" 1
+  check "its row is on screen" wait_for 3 log_has "attachment $attachment at "
+  position=$(grep -o "attachment $attachment at [0-9]*,[0-9]*" "$log" | tail -1 | grep -o '[0-9]*,[0-9]*$')
+  shot 06-attachment
+  click "${position%,*}" "${position#*,}"
+  check "a click downloads it" wait_for 5 log_has "downloaded attachment $attachment"
+  check "and opens it" wait_for 3 log_has "opened attachment $attachment"
+  check "into the Attachments folder" test -s "$dir/Attachments/$attachment/faktura-2026-11.pdf"
+  check "the database knows where" \
+    equals "$(sql "select path from attachments where id = $attachment")" "$dir/Attachments/$attachment/faktura-2026-11.pdf"
+  check "open for 3 seconds, the invoice is read" wait_for 5 log_has "email $invoice seen after 3 s"
+  sleep 1
+  # It opened in the background (WATERWAY_OPEN_IN_BACKGROUND), so Waterway is still in front. (Don't
+  # click the toolbar to make sure: next to the traffic lights is the back button.)
+  killall Preview 2>/dev/null
+  sleep 0.3
 
-step "On the Slovak keyboard the number row types ľ, š, č…, and still shows the tabs"
-"$helper" keyboard "$slovak_keyboard" >/dev/null 2>&1
-check "the keyboard is Slovak" wait_for 3 keyboard_is sk
-log_mark
-key $KEY_0
-check "the key of 0 opens the ⋮ menu" wait_for 3 log_since "opened the more menu"
-key $KEY_ESCAPE
-check "Escape closes it" wait_for 3 log_since "closed the menu"
-key $KEY_2
-check "the key of 2 shows Sent" wait_for 3 log_since "showed tab sent"
-sleep 0.5
-shot 09-sent-by-date
+  step "Archiving from its page goes on to the message under it; ⌘Z brings it back, and its page, its envelope flying back to its sheet"
+  log_mark
+  key $KEY_A
+  sleep 0.12
+  shot 06a-sheet-shrinking
+  sleep 0.2
+  shot 06b-archive-flying
+  check "a archives the invoice" wait_for 3 log_since "archived email $invoice"
+  check "it flies to the Archive drawer" wait_for 3 log_since "flew email $invoice to archive"
+  check "archived and read" equals "$(mailbox_of "$invoice") $(seen_of "$invoice")" "archive 1"
+  check "the page goes on to the message under it in the list, the new sender's" \
+    wait_for 3 log_since "opened email $partnership"
+  check "its page slides up into the place of the one archived" wait_for 3 rose_into_place "$partnership"
+  log_mark
+  key $KEY_Z cmd
+  check "⌘Z brings it back" wait_for 3 log_since "undid Archived of email $invoice"
+  check "in the inbox again, as read as it was" equals "$(mailbox_of "$invoice") $(seen_of "$invoice")" "inbox 1"
+  check "and its page" wait_for 3 log_since "opened email $invoice"
+  check "selected in the list again" wait_for 3 selected_is "$invoice"
+  check "its envelope flying back out of the Archive drawer" \
+    wait_for 3 log_since "flew email $invoice back from archive"
+  sleep 0.5
+  log_mark
+  key $KEY_ESCAPE
+  check "Escape: the list" wait_for 3 log_since "showed list"
+}
 
-step "A sent reply shows in its thread, every message in full; the mouse over another makes it the current one"
-check "the reply just sent is first" equals "$(selected)" "$reply"
-key $KEY_RETURN
-check "Return opens it" wait_for 3 log_since "opened email $reply"
-check "under Jana's message, in their thread" \
-  wait_for 3 log_since "showed thread of email $reply: 2 messages"
-check "hers is in it, in full" wait_for 3 log_has "text of email $dinner at "
-sleep 0.4
-shot 09b-sent-thread
-key $KEY_K
-check "k goes up to hers" wait_for 3 log_since "showed email $dinner in its thread"
-sleep 0.6
-check "the reply is on screen below it" wait_for 3 log_has "email $reply in its thread at "
-position=$(grep -o "email $reply in its thread at [0-9]*,[0-9]*" "$log" | tail -1 | grep -o '[0-9]*,[0-9]*$')
-shot 09c-thread-other
-log_mark
-move_to "${position%,*}" "${position#*,}"
-check "the mouse moving over the reply makes it the current one again, as in a list" \
-  wait_for 3 log_since "showed email $reply in its thread"
-sleep 0.5
-shot 09d-thread-hover
-log_mark
-key $KEY_K
-check "k goes up to hers again, the mouse still where it was" \
-  wait_for 3 log_since "showed email $dinner in its thread"
-sleep 0.6
-check "and she stays the current one: the mouse didn't move" \
-  bash -c "! (tail -n +$log_start '$log' | grep -q 'showed email $reply in its thread')"
-position=$(at "email $reply in its thread")
-log_mark
-click "${position%,*}" "${position#*,}"
-check "a click on the reply makes it the current one too" \
-  wait_for 3 log_since "showed email $reply in its thread"
-key $KEY_ESCAPE
-check "Escape goes back" wait_for 3 log_since "showed list"
-key $KEY_1
-check "the key of 1, the inbox" wait_for 3 log_since "showed tab inbox"
+scenario_reply() {
+  step "Jana's message, the third in the list, opened"
+  key $KEY_G
+  key $KEY_J
+  key $KEY_J
+  wait_for 3 selected_subject_is "Večera v sobotu?"
+  check "g, j, j: Jana's, the third" equals "$(selected_subject)" "Večera v sobotu?"
+  log_mark
+  key $KEY_RETURN
+  check "Return opens it" wait_for 3 log_since "opened email $dinner"
+  check "Jana's is on the page to its end: it starts marking it read" \
+    wait_for 3 log_since "marking email $dinner as read"
 
-step "A new message, on a page of its own: the language follows the recipient; closing keeps the draft"
-"$helper" keyboard com.apple.keylayout.US >/dev/null 2>&1
-log_mark
-key $KEY_N cmd
-check "⌘N starts a new message" wait_for 3 log_since "opened compose (New)"
-check "on a page of its own, in the main window" wait_for 3 log_since "showed compose"
-check "not a window of its own" windows_are 1
-sleep 0.5
-type_text "peter@horvath.sk"
-check "a .sk recipient switches it to Slovak" wait_for 3 log_since "compose language: sk_SK"
-key $KEY_TAB
-key $KEY_TAB
-type_text "Silvester na chatee"
-key $KEY_TAB
-check "Tab out of the subject checks its last word too" \
-  wait_for 3 log_since "left a spellchecked field: 1 misspelled"
-type_text "Beriem aj sánky."
-log_mark
-key $KEY_S cmd
-check "⌘S goes back to the closest misspelled word, in the subject" \
-  wait_for 3 log_since "next misspelling: chatee"
-sleep 0.4
-shot 08-new-message
-key $KEY_I
-sleep 0.3
-key $KEY_S cmd
-check "I ignores it; with none left, ⌘S says so" wait_for 3 log_since "next misspelling: none"
-key $KEY_W cmd
-check "⌘W closes it" wait_for 3 log_since "closed compose"
-check "back to the inbox" wait_for 3 log_since "showed list"
-check "with the keyboard it had: U.S." wait_for 3 keyboard_is en
-check "keeping the draft, in Slovak" \
-  equals "$(sql "select language, body from $MAIL where mailbox = 'drafts' and subject = 'Silvester na chatee'")" "sk_SK|Beriem aj sánky."
-silvester=$(sql "select id from $MAIL where mailbox = 'drafts' and subject = 'Silvester na chatee'")
-check "its sheet folds up into an envelope that flies to the Drafts tab" \
-  wait_for 3 log_since "flew email $silvester to drafts"
+  step "Reply in Slovak at the bottom of the thread: the language comes from the .sk address, and so does the signature"
+  log_mark
+  key $KEY_R
+  check "r starts a reply" wait_for 3 log_since "opened compose (Reply"
+  check "at the bottom of the thread of Jana's message" \
+    wait_for 3 log_since "replying at the bottom of the thread of email $dinner"
+  check "in the main window, not one of its own" windows_are 1
+  check "with the Slovak keyboard" wait_for 3 keyboard_is sk
+  check "the page glides to it, a little above its middle as j and k put a message" \
+    wait_for 3 reply_above_middle
+  slovak_keyboard=$("$helper" keyboard | cut -d' ' -f1)
+  sleep 0.5
+  type_text "Ďakujeme, prídeme radi!"
+  check "the reply is saved as a draft as it's written" wait_for 4 log_since "saved draft"
+  reply=$(sql "select id from $MAIL where mailbox = 'drafts' order by id desc limit 1")
+  check "in Slovak" equals "$(sql "select language from emails where id = $reply")" sk_SK
+  check "to Jana, as a message's header has it (the field shows Jana Nováková · jana…)" equals "$(sql "select to_addresses from emails where id = $reply")" "Jana Nováková <jana.novakova@zoznam.sk>"
+  # Hers is still the current message while the reply is written: 3 seconds of it, and it's read.
+  check "open for more than 3 seconds while replying, Jana's is read" \
+    wait_for 4 log_since "email $dinner seen after 3 s"
+  shot 07-reply
+  check "the draft has the quote of Jana's message, hidden as the reply's written" \
+    bash -c "sqlite3 '$db' 'select body from emails where id = $reply' | grep -q '^> Ahoj,'"
+  log_mark
+  key $KEY_Q ctrl
+  check "⌃Q shows it, in the reply's text" wait_for 3 log_since "compose quote: shown"
+  sleep 0.3
+  shot 07a-reply-quote
+  key $KEY_Q ctrl
+  check "⌃Q again hides it" wait_for 3 log_since "compose quote: hidden"
+  check "the reply's place is on screen" wait_for 3 log_has "reply in its thread at "
+  reply_at=$(at "reply in its thread")
+  key $KEY_RETURN cmd
+  check "⌘Return sends it" wait_for 3 log_since "sent email $reply"
+  sleep 0.3
+  shot 07b-sent
+  check "nothing flies to the Sent tab: a reply stays in its thread" \
+    bash -c "! (tail -n +$log_start '$log' | grep -q 'flew email $reply to sent')"
+  # Where it was drawn first, before the page glides to it.
+  sent_at=$(tail -n "+$log_start" "$log" | grep -o "email $reply in its thread at [0-9]*,[0-9]*" |
+    head -1 | grep -o '[0-9]*,[0-9]*$')
+  check "the message sent shows at once in the reply's place: the page didn't jump" \
+    bash -c "[[ -n '$sent_at' && -n '$reply_at' ]] &&
+      (( ${sent_at#*,} - ${reply_at#*,} <= 6 && ${reply_at#*,} - ${sent_at#*,} <= 6 )) ||
+      { echo '    reply at $reply_at, sent at $sent_at'; exit 1; }"
+  check "it's in Sent" equals "$(mailbox_of "$reply")" sent
+  check "with the Slovak signature" \
+    bash -c "sqlite3 '$db' 'select body from emails where id = $reply' | tail -2 | tr '\n' '|' | grep -q '^S pozdravom|Ja|$'"
+  check "and the quote of Jana's message" \
+    bash -c "sqlite3 '$db' 'select body from emails where id = $reply' | grep -q '^> Ahoj,'"
+  check "the keyboard is back to the one before: U.S." wait_for 3 keyboard_is en
+  check "the reply is in the thread of Jana's message, which shows it under hers" \
+    wait_for 3 log_since "showed thread of email $dinner: 2 messages"
+  check "the current message of the thread now" wait_for 3 log_since "showed email $reply in its thread"
+  check "in the database" same_thread "$dinner" "$reply"
+  check "and stays read" equals "$(seen_of "$dinner")" 1
+  sleep 0.8
+  shot 07c-thread
+  check "then the page glides to it, as j and k go to a message" glided_away "$reply"
+  sent_end=$(sheet_at "$reply")
 
-step "A new message sent goes back to where it was written from (Drafts here), not to Sent"
-silvester=$(sql "select id from $MAIL where mailbox = 'drafts' and subject = 'Silvester na chatee'")
-log_mark
-key $KEY_4
-check "the key of 4 shows the drafts, the last tab" wait_for 3 log_since "showed tab drafts"
-check "its tab is on the toolbar, after News" \
-  bash -c "grep -q 'tab drafts at ' '$log'"
-check "its name over its list" wait_for 3 log_has "title drafts at "
-check "the one just written first" equals "$(selected)" "$silvester"
-key $KEY_RETURN
-check "Return goes on with it" wait_for 3 log_since "opened compose (Draft($silvester))"
-check "on its page" wait_for 3 log_since "showed compose"
-sleep 0.5
-# Written as rich text: "- " starts a list, Return on its empty item ends it, ⌘B is bold.
-key $KEY_DOWN cmd
-key $KEY_RETURN
-type_text "- chlieb"
-key $KEY_RETURN
-type_text "mlieko"
-key $KEY_RETURN
-key $KEY_RETURN
-key $KEY_B cmd
-type_text "Pozor"
-key $KEY_B cmd
-type_text " na cestu."
-sleep 0.4
-shot 08f-written-rich
-drafts=$(sql "select count(*) from $MAIL where mailbox = 'drafts'")
-key $KEY_RETURN cmd
-check "⌘Return sends it" wait_for 3 log_since "sent email $silvester"
-check "with its HTML part: the list" \
-  bash -c "sqlite3 '$db' 'select html from emails where id = $silvester' | grep -q '<p>Beriem aj sánky.</p><ul><li>chlieb</li><li>mlieko</li></ul>'"
-check "and what's bold, after it" \
-  bash -c "sqlite3 '$db' 'select html from emails where id = $silvester' | grep -q '</ul><p><b>Pozor</b> na cestu.</p>'"
-check "and its text part has them as text" \
-  bash -c "sqlite3 '$db' 'select body from emails where id = $silvester' | head -4 | tr '\\n' '|' | grep -q '^Beriem aj sánky.|- chlieb|- mlieko|Pozor na cestu.|$'"
-check "its sheet flies to the Sent tab" wait_for 3 log_since "flew email $silvester to sent"
-check "it's in Sent" equals "$(mailbox_of "$silvester")" sent
-check "and the page is the one it was written from: the drafts' list" \
-  wait_for 3 log_since "showed list"
-check "not Sent" bash -c "! (tail -n +$log_start '$log' | grep -q 'showed tab sent')"
-check "which doesn't list it any more" wait_for 3 log_since "loaded $((drafts - 1)) emails in drafts"
-check "the keyboard back to U.S." wait_for 3 keyboard_is en
-sleep 0.6
-shot 08e-new-message-sent
+  step "In a thread, a archives all of it, from my reply too; ⌘Z brings it back"
+  "$helper" keyboard com.apple.keylayout.US >/dev/null 2>&1
+  log_mark
+  key $KEY_K
+  check "k goes up the thread, to Jana's" wait_for 3 log_since "showed email $dinner in its thread"
+  log_mark
+  key $KEY_J
+  check "and j back down to the reply" wait_for 3 log_since "showed email $reply in its thread"
+  check "where sending it put it" wait_for 3 sheet_near "$reply" "$sent_end"
+  sleep 0.4
+  shot 07d-thread-reply
+  log_mark
+  key $KEY_A
+  check "a on my reply archives Jana's message" wait_for 3 log_since "archived email $dinner"
+  check "my reply's envelope flies to the Archive drawer" \
+    wait_for 3 log_since "flew email $reply to archive"
+  check "mine stays in Sent" equals "$(mailbox_of "$reply")" sent
+  # My reply made the thread the newest in Sort through, the first: the build is under it.
+  check "the page goes on to the thread under it in the list, the build" \
+    wait_for 3 log_since "opened email $build"
+  # However long the checks take, the build is read before ⌘Z: the next step counts on it.
+  check "on the page 3 seconds, the build is read" \
+    wait_for 5 log_since "email $build seen after 3 s"
+  log_mark
+  key $KEY_Z cmd
+  check "⌘Z brings it back" wait_for 3 log_since "undid Archived of email $reply"
+  check "in the inbox again, read as it was" \
+    equals "$(mailbox_of "$dinner") $(seen_of "$dinner")" "inbox 1"
+  check "and its thread's page, at my reply" wait_for 3 log_since "opened email $reply"
+  check "its thread's row selected in the list again: my reply, its newest" \
+    wait_for 3 selected_is "$reply"
+  sleep 0.4
+  log_mark
+  key $KEY_ESCAPE
+  check "Escape: the list" wait_for 3 log_since "showed list"
 
-step "The drawers are over the drafts too: ⌫ flies a draft into the Trash's, ⌘Z brings it back"
-draft=$(selected)
-check "a draft is selected in the drafts' list" equals "$(mailbox_of "$draft")" drafts
-log_mark
-key $KEY_BACKSPACE
-sleep 0.35
-shot 08g-draft-flying-to-trash
-check "⌫ moves it to the Trash, without asking" wait_for 3 log_since "moved email $draft to trash"
-check "no question" bash -c "! (tail -n +$log_start '$log' | grep -q 'asked about')"
-check "in the database" equals "$(mailbox_of "$draft")" trash
-check "its envelope flies to the Trash" wait_for 3 log_since "flew email $draft to trash"
-check "the page stays on the drafts' list" \
-  bash -c "! (tail -n +$log_start '$log' | grep -qE 'showed (tab|list|compose)|opened email')"
-sleep 0.8
-log_mark
-key $KEY_Z cmd
-check "⌘Z puts it back" wait_for 3 log_since "undid Moved to Trash of email $draft"
-check "in Drafts" equals "$(mailbox_of "$draft")" drafts
-check "flying back out of the Trash" wait_for 3 log_since "flew email $draft back from trash"
-sleep 0.8
-shot 08h-drafts-drawers
-# The drawers' places are logged as they change: they're where they were on every other page.
-position=$(at "drawer trash")
-log_mark
-click "${position%,*}" "${position#*,}"
-check "a click on the Trash's drawer, over the drafts, shows the Trash" \
-  wait_for 3 log_since "showed tab trash"
-log_mark
-key $KEY_4
-check "4 goes back to the drafts" wait_for 3 log_since "showed tab drafts"
-
-step "Discarding a message being written moves its draft to the Trash"
-log_mark
-key $KEY_W
-check "w starts a new message" wait_for 3 log_since "opened compose (New)"
-sleep 0.5
-type_text "nobody@example.com"
-key $KEY_TAB
-key $KEY_TAB
-type_text "Not this one"
-# Saved as soon as the address is typed: wait for the save with the subject.
-check "it's saved as a draft" wait_for 4 draft_titled "Not this one"
-discarded=$(sql "select id from emails where subject = 'Not this one'")
-key $KEY_BACKSPACE cmd shift
-check "⇧⌘⌫ discards it" wait_for 3 log_since "discarded draft $discarded"
-check "back to the list" wait_for 3 log_since "showed list"
-check "the draft is in the Trash" equals "$(mailbox_of "$discarded")" trash
-
-step "An HTML newsletter shows through Waterway's own subset of HTML, its images drawn (its sender's approved), a Newsletter sticker on it; a click on a link opens it, and on a picture, the link it's in"
-log_mark
-key $KEY_3 cmd
-check "⌘3 shows the news" wait_for 3 log_since "showed tab news"
-check "its name over it" wait_for 3 log_has "title news at "
-byte=$(id_of "Issue #212: Local-first software, five years on, where sync still hurts, and three libraries worth a look")
-check "the newsletter is first" selected_is "$byte"
-key $KEY_RETURN
-check "Return opens it" wait_for 3 log_since "opened email $byte"
-check "no drawer is pulled out: News isn't one" wait_for 3 pulled_out_is none
-check "a sticker says it's a newsletter" wait_for 3 log_has "labels of email $byte: Newsletter"
-check "stuck in the top right, by the sheet, level with the subject" \
-  wait_for 3 stuck_by_sheet Newsletter "$byte"
-check "its first link is on the page" wait_for 3 log_has "link of email $byte at "
-check "four images in its text (the logo, the picture, the icon and a pixel that doesn't say it's one; not the one that does)" \
-  equals "$(sql "select (length(rich) - length(replace(rich, '\"Image\"', ''))) / 7 from emails where id = $byte")" 4
-check "the picture is drawn" wait_for 5 log_has "drew image cid:hero@weeklybyte.news"
-check "and the logo" wait_for 3 log_has "drew image cid:logo@weeklybyte.news"
-check "and the icon, with no alt text" wait_for 3 log_has "drew image cid:mastodon@weeklybyte.news"
-check "the pixel loaded is too small to be a picture: not drawn" \
-  wait_for 3 log_has "skipped image cid:open@weeklybyte.news: 1×1, too small to show"
-check "never" bash -c "! grep -q 'drew image cid:open@weeklybyte.news' '$log'"
-check "the picture is on the page" wait_for 3 log_has "image cid:hero@weeklybyte.news at "
-sleep 0.5
-shot 10-html-newsletter
-position=$(grep -o "link of email $byte at [0-9]*,[0-9]*" "$log" | tail -1 | grep -o '[0-9]*,[0-9]*$')
-log_mark
-click "${position%,*}" "${position#*,}"
-check "a click on the link opens it in the browser" \
-  wait_for 3 log_since "opened link https://weeklybyte.news/"
-quit_browser
-position=$(at "image cid:hero@weeklybyte.news")
-log_mark
-click "${position%,*}" "${position#*,}"
-check "a click on the picture opens the link it's in, not the picture" \
-  wait_for 3 log_since "opened link https://weeklybyte.news/212/crdts"
-quit_browser
-log_mark
-key $KEY_O shift
-check "⇧O opens its original, its HTML as it came, in a window of its own" \
-  wait_for 3 log_since "opened the original of email $byte (remote content allowed)"
-check "there are two windows" wait_for 3 windows_are 2
-check "its page loads" wait_for 5 log_since "loaded the original of email $byte"
-sleep 0.5
-shot_front 10b-original
-key $KEY_W cmd
-check "⌘W closes it" wait_for 3 log_since "closed the original of email $byte"
-check "one window again" wait_for 3 windows_are 1
-# The drawers are over a message from News too, level: a click where Get back to's was drawn
-# last opens it, once the window has the focus back.
-sleep 0.5
-position=$(at "drawer later")
-log_mark
-click "${position%,*}" "${position#*,}"
-check "the drawers are over the newsletter: a click on Get back to's opens it" \
-  wait_for 3 log_since "showed tab later"
-check "its list" wait_for 3 log_since "showed list"
-
-step "News put in Get back to stays in News, saying so; ⌘Z takes it out of Get back to"
-log_mark
-key $KEY_3 cmd
-check "⌘3 shows the news" wait_for 3 log_since "showed tab news"
-check "4 of them" wait_for 3 log_since "loaded 4 emails in news"
-kept=$(selected)
-log_mark
-key $KEY_D
-check "d puts it in Get back to" wait_for 3 log_since "moved email $kept to later, still in news"
-check "its envelope flies to Get back to's drawer" wait_for 3 log_since "flew email $kept to later"
-check "it's in Get back to, and in News too" \
-  equals "$(sql "select thread_mailbox || ',' || also_in from $MAIL where id = $kept")" "later,news"
-check "News still lists it" wait_for 3 log_since "loaded 4 emails in news"
-check "still selected" selected_is "$kept"
-sleep 1
-shot 10c-news-in-get-back-to
-log_mark
-key $KEY_Z cmd
-check "⌘Z takes it out of Get back to" \
-  wait_for 3 log_since "undid Moved to Get back to of email $kept"
-check "it's only in News again" \
-  equals "$(sql "select thread_mailbox || ',' || coalesce(also_in, '-') from $MAIL where id = $kept")" "news,-"
-
-step "News: open a message in its own window, and archive it there"
-log_mark
-key $KEY_3 cmd
-check "⌘3 shows the news" wait_for 3 log_since "showed tab news"
-news=$(selected)
-key $KEY_O
-check "o opens it in a new window" wait_for 3 log_since "opened email $news in a new window"
-check "there are two windows" wait_for 3 windows_are 2
-sleep 0.6
-shot_front 09-news-window
-log_mark
-key $KEY_R
-check "r there starts a reply at the bottom of its thread, in that window" \
-  wait_for 3 log_since "replying at the bottom of the thread of email $news"
-check "still two windows" windows_are 2
-sleep 0.5
-shot_front 09a-news-window-reply
-key $KEY_ESCAPE
-check "Escape closes the reply" wait_for 3 log_since "closed compose"
-check "and not the window" windows_are 2
-check "nothing written, no draft kept" \
-  equals "$(sql "select count(*) from $MAIL where mailbox = 'drafts' and in_reply_to = $news")" 0
-key $KEY_A
-check "a in that window archives it" wait_for 3 log_since "archived email $news"
-check "and closes the window" wait_for 3 log_since "closed the window of email $news"
-check "it's archived" equals "$(mailbox_of "$news")" archive
-check "the news list drops it" wait_for 3 log_since "loaded 3 emails in news"
-
-step "Search ranks with BM25, ignoring diacritics"
-log_mark
-key $KEY_SLASH
-check "/ opens the search" wait_for 3 log_since "showed search"
-type_text "faktura"
-check "“faktura” finds the Faktúra (diacritics don't matter), archived or not" \
-  wait_for 3 log_since 'loaded 1 emails for search "faktura"'
-log_mark
-key $KEY_2
-check "2 in the search field types a 2" wait_for 3 log_since 'emails for search "faktura2"'
-check "instead of showing a tab" bash -c "! (tail -n +$log_start '$log' | grep -q 'showed tab')"
-log_mark
-key $KEY_A cmd # select the query (⌘A in a text field selects; it doesn't archive)
-type_text "redesign"
-# What BM25 makes of it, straight from the database (prefix match, as the app searches).
-search_sql="from emails_search s join emails e on e.id = s.rowid
-  where emails_search match '\"redesign\"*' and e.role <> 'draft'"
-check "“redesign” finds every message with it" \
-  wait_for 3 log_since "loaded $(sql "select count(distinct e.thread_id) $search_sql") emails for search \"redesign\""
-check "⌘A in the search field selected the text instead of archiving" \
-  bash -c "! (tail -n +$log_start '$log' | grep -q 'archived email')"
-key $KEY_DOWN
-sleep 0.3
-best=$(sql "select e.id $search_sql order by bm25(emails_search, 10.0, 4.0, 4.0, 2.0, 1.0), e.received_at desc limit 1")
-check "the best match (BM25, the subject weighing most) is first" equals "$(selected)" "$best"
-check "no drawer is pulled out over the results" wait_for 3 pulled_out_is none
-shot 10-search
-key $KEY_RETURN
-check "Return opens it" wait_for 3 log_since "opened email $best"
-expected=$(drawer_of "$best")
-check "the drawer its thread is in ($expected) is pulled out" wait_for 3 pulled_out_is "$expected"
-sleep 0.5
-shot 10a-search-opened
-log_mark
-key $KEY_ESCAPE
-check "Escape goes back to the results" wait_for 3 log_since "showed list"
-check "none pulled out again" wait_for 3 pulled_out_is none
-check "the search has an × in its corner" wait_for 3 log_has "clear search button at "
-position=$(grep -o "clear search button at [0-9]*,[0-9]*" "$log" | tail -1 | grep -o '[0-9]*,[0-9]*$')
-click "${position%,*}" "${position#*,}"
-check "a click on it empties the search" wait_for 3 log_since "cleared the search"
-check "and the results with it" wait_for 3 log_since 'loaded 0 emails for search ""'
-sleep 0.3
-shot 10b-search-cleared
-type_text "faktura"
-check "the keyboard is in the search, for the next one" \
-  wait_for 3 log_since 'loaded 1 emails for search "faktura"'
-key $KEY_ESCAPE
-check "Escape: back to the news" wait_for 3 log_since "loaded 3 emails in news"
-
-step "Dragging the toolbar moves the window; a press let go off it doesn't, later"
-log_mark
-# The toolbar's empty space, left of the tabs: a few points over it, then down and to the right.
-drag 200 28 206 30 230 50 260 68
-sleep 0.5
-read -r nx ny _ _ <<<"$("$helper" window "$app_pid")"
-check "dragging the toolbar moves the window" test "$nx,$ny" != "$WX,$WY"
-read -r WX WY WW WH <<<"$("$helper" window "$app_pid")"
-# Down on the toolbar, dragged straight onto the page and let go there: the toolbar sees no move
-# over it in between, as when the mouse leaves it fast (or a mouse-up is lost). Then back over
-# the toolbar with the button up, and a click on ⋮.
-drag 140 28 $((WW / 2)) $((WH / 2))
-sleep 0.3
-move_to $((WW - 120)) 28 $((WW - 29)) 28
-sleep 0.3
-click $((WW - 29)) 28 # ⋮
-check "a click on ⋮ then opens its menu" wait_for 3 log_since "opened the more menu"
-check "and the window stays where it is" equals "$("$helper" window "$app_pid")" "$WX $WY $WW $WH"
-key $KEY_ESCAPE
-check "Escape closes it" wait_for 3 log_since "closed the menu"
-
-step "Delete: to the Trash, a drawer, and back"
-log_mark
-key $KEY_1
-check "1 shows the inbox" wait_for 3 log_since "showed tab inbox"
-sleep 0.3
-# Jana's thread is first, the newest since my reply: the build is under it.
-key $KEY_J
-wait_for 3 selected_subject_is "[waterway] Build failed on main"
-check "j: the build" equals "$(selected_subject)" "[waterway] Build failed on main"
-deleted=$(selected)
-key $KEY_BACKSPACE
-check "⌫ moves the message to the Trash" wait_for 3 log_since "moved email $deleted to trash"
-check "flying to the Trash's drawer" wait_for 3 log_since "flew email $deleted to trash"
-check "in the database" equals "$(mailbox_of "$deleted")" trash
-sleep 1.3
-check "the Trash's drawer is on screen" wait_for 3 log_has "drawer trash at "
-position=$(at "drawer trash")
-log_mark
-click "${position%,*}" "${position#*,}"
-check "a click on it shows the Trash" wait_for 3 log_since "showed tab trash"
-check "has the discarded draft, the sample's two, and the message" \
-  wait_for 3 log_since "loaded 4 emails in trash"
-sleep 0.5
-shot 12-trash
-check "the draft discarded last is first (a draft's date is when it was saved)" \
-  equals "$(selected)" "$discarded"
-# Newest first: the message comes after what's newer in the Trash (the inbox's selection, deleted,
-# is whatever's selected there by now).
-newer=$(sql "select count(*) from $MAIL where mailbox = 'trash'
-  and received_at > (select received_at from emails where id = $deleted)")
-for ((i = 0; i < newer; i++)); do
+  step "From the newest, l goes on down the list and h back; m marks it unread and read"
+  key $KEY_G
+  wait_for 3 selected_in_thread_of "$dinner"
+  check "g: Jana's thread, the newest since my reply" same_thread "$(selected)" "$dinner"
   key $KEY_J
   sleep 0.3
-done
-check "then, by its date, the message" equals "$(selected)" "$deleted"
-# Opened from the Trash: its thread is the message alone there, stamped Deleted (with whatever
-# else the rest of its thread says), the Trash's drawer pulled out. Left within 3 seconds, so it
-# stays as read as it was.
-seen=$(seen_of "$deleted")
-log_mark
-key $KEY_RETURN
-check "Return opens it" wait_for 3 log_since "opened email $deleted"
-check "stamped Deleted" wait_for 3 labeled "$deleted" Deleted
-check "the Trash's drawer stays pulled out" wait_for 3 pulled_out_is trash
-check "its stamp is on the page" wait_for 3 log_has "label Deleted at "
-shot 12a-deleted
-log_mark
-key $KEY_ESCAPE
-check "Escape: the Trash's list again" wait_for 3 log_since "showed list"
-check "still as read as it was" equals "$(seen_of "$deleted")" "$seen"
-check "and the message still selected" equals "$(selected)" "$deleted"
-# In the Trash, ⌫ does nothing (it doesn't put it back): the row shakes. s takes it out.
-log_mark
-key $KEY_BACKSPACE
-check "⌫ in the Trash does nothing" wait_for 3 log_since "refused delete of email $deleted"
-check "its row shakes" wait_for 3 log_since "shook email $deleted"
-check "still in the Trash" equals "$(mailbox_of "$deleted")" trash
-sleep 0.5
-log_mark
-key $KEY_S
-check "s takes it out of the Trash, to Sort through" \
-  wait_for 3 log_since "restored email $deleted to inbox"
-check "flying to Sort through's drawer" wait_for 3 log_since "flew email $deleted to inbox"
-check "it's in the inbox again" equals "$(mailbox_of "$deleted")" inbox
-
-step "⇧N moves a sender's mail to News from now on, after asking"
-log_mark
-key $KEY_1
-check "1 shows the inbox" wait_for 3 log_since "showed tab inbox"
-sleep 0.3
-key $KEY_J
-wait_for 3 selected_subject_is "[waterway] Build failed on main"
-check "j: the build, under Jana's thread" \
-  equals "$(selected_subject)" "[waterway] Build failed on main"
-forge=$(selected)
-forge_address=$(sql "select from_address from emails where id = $forge")
-key $KEY_N shift
-check "⇧N asks first" wait_for 3 log_since "asked about moving sender $forge_address to news"
-sleep 0.4
-shot 12b-news-question
-key $KEY_A
-sleep 0.3
-check "the question keeps the keys: a doesn't archive under it" \
-  bash -c "! (tail -n +$log_start '$log' | grep -q 'archived email')"
-key $KEY_ESCAPE
-check "Escape: no" wait_for 3 log_since "cancelled moving sender $forge_address to news"
-check "the sender isn't in News" \
-  equals "$(sql "select news from senders where address = '$forge_address'")" 0
-check "nor is the message" equals "$(mailbox_of "$forge")" inbox
-log_mark
-key $KEY_N shift
-check "⇧N asks again" wait_for 3 log_since "asked about moving sender $forge_address to news"
-key $KEY_RETURN
-check "Return: yes" wait_for 3 log_since "moved sender $forge_address to news"
-check "the sender's mail goes to News now" \
-  equals "$(sql "select news from senders where address = '$forge_address'")" 1
-check "and the message is there" equals "$(mailbox_of "$forge")" news
-check "flying to the News tab" wait_for 3 log_since "flew email $forge to news"
-check "nothing of theirs left in the inbox" \
-  equals "$(sql "select count(*) from $MAIL where from_address = '$forge_address' and mailbox = 'inbox'")" 0
-log_mark
-key $KEY_Z cmd
-check "⌘Z takes it back" wait_for 3 log_since "undid"
-check "the sender out of News" \
-  equals "$(sql "select news from senders where address = '$forge_address'")" 0
-check "and the message in the inbox again" equals "$(mailbox_of "$forge")" inbox
-
-step "x on an approved sender's message asks first, and so does e"
-log_mark
-key $KEY_G
-key $KEY_J
-check "g and j: the sender's message, under Jana's thread" wait_for 3 selected_is "$forge"
-key $KEY_X
-check "x asks first: the sender is approved" \
-  wait_for 3 log_since "asked about moving email $forge to spam"
-sleep 0.4
-shot 12c-spam-question
-key $KEY_ESCAPE
-check "Escape: no" wait_for 3 log_since "cancelled moving email $forge to spam"
-check "the message stays in the inbox" equals "$(mailbox_of "$forge")" inbox
-log_mark
-key $KEY_X
-check "x asks again" wait_for 3 log_since "asked about moving email $forge to spam"
-key $KEY_RETURN
-check "Return: yes, to spam" wait_for 3 log_since "moved email $forge to spam"
-check "flying to Spam's drawer" wait_for 3 log_since "flew email $forge to junk"
-check "in Spam" equals "$(mailbox_of "$forge")" junk
-log_mark
-key $KEY_Z cmd
-check "⌘Z takes it back" wait_for 3 log_since "undid"
-check "in the inbox again" equals "$(mailbox_of "$forge")" inbox
-sleep 1
-log_mark
-key $KEY_G
-key $KEY_J
-check "g and j: the sender's message again" wait_for 3 selected_is "$forge"
-key $KEY_E
-check "e asks first too" wait_for 3 log_since "asked about blocking sender $forge_address"
-sleep 0.4
-shot 12d-block-question
-key $KEY_ESCAPE
-check "Escape: not blocked" wait_for 3 log_since "cancelled blocking sender $forge_address"
-check "the sender isn't blocked" \
-  equals "$(sql "select blocked from senders where address = '$forge_address'")" 0
-
-step "The archive: under date headings, a page at a time as it scrolls; l and h by date"
-log_mark
-key $KEY_A shift
-sleep 0.12
-shot 13a-tab-pill-sliding
-check "⇧A shows the archive" wait_for 3 log_since "showed tab archive"
-check "its first page" wait_for 3 log_since "loaded 100 emails in archive"
-sleep 0.5
-shot 13-archive
-newest_archived=$(selected)
-key $KEY_L
-sleep 0.3
-check "l jumps to the next date's first message" \
-  bash -c "[[ '$(selected)' != '$newest_archived' ]] && [[ -n '$(selected)' ]]"
-key $KEY_H
-wait_for 3 selected_is "$newest_archived"
-check "h back to the first date's" equals "$(selected)" "$newest_archived"
-key $KEY_RETURN
-check "Return opens a message, on its sheet" wait_for 3 log_since "opened email"
-check "the archive's drawer stays pulled out" wait_for 3 pulled_out_is archive
-sleep 0.5
-shot 14-archived-message
-
-step "A thread of long messages: j and k put a message a little above the middle of the page, or at its top if it's taller"
-roadmap=$(sql "select id from emails where subject = 'Roadmap for 2027'")
-question=$(sql "select id from $MAIL where subject = 'Re: Roadmap for 2027' and mailbox = 'sent'")
-answer=$(sql "select id from $MAIL where subject = 'Re: Roadmap for 2027' and mailbox = 'archive'")
-check "the newest in the archive is Sarah's answer, in its thread" \
-  wait_for 3 log_since "showed thread of email $answer: 3 messages"
-check "stamped Archived" wait_for 3 log_since "labels of email $answer: Archived"
-# All of it archived: a does nothing (it doesn't go back to the inbox); the message shakes.
-log_mark
-key $KEY_A
-check "a on it, archived already, does nothing" \
-  wait_for 3 log_since "refused archive of email $answer"
-check "it shakes" wait_for 3 log_since "shook email $answer"
-check "still in the archive" equals "$(mailbox_of "$answer")" archive
-check "still on its page" bash -c "! (tail -n +$log_start '$log' | grep -q 'showed list')"
-sleep 0.5
-log_mark
-key $KEY_K
-check "k: the question before it" wait_for 3 log_since "showed email $question in its thread"
-sleep 0.8
-check "shorter than the page, it's a little above the middle of it" sheet_lower_than "$question" $((WH / 4))
-shot 14b-thread-middle
-log_mark
-key $KEY_K
-check "k: the roadmap, the first" wait_for 3 log_since "showed email $roadmap in its thread"
-sleep 0.8
-check "at the top of everything" sheet_higher_than "$roadmap" $((WH / 4))
-log_mark
-key $KEY_J
-key $KEY_J
-check "j j: the answer again" wait_for 3 log_since "showed email $answer in its thread"
-sleep 0.8
-check "taller than the page, it's at its top" sheet_higher_than "$answer" 150
-shot 14c-thread-top
-check "unread, the bottom of its sheet not on the page yet, it isn't being marked read" \
-  bash -c "! grep -qF 'marking email $answer as read' '$log'"
-check "and it's still unread" equals "$(seen_of "$answer")" 0
-log_mark
-key $KEY_G shift
-check "G on the last message goes to its end: on the page, it starts marking it read" \
-  wait_for 3 log_since "marking email $answer as read"
-check "3 seconds later, it's read" wait_for 5 log_since "email $answer seen after 3 s"
-check "in the database too" wait_for 2 equals "$(seen_of "$answer")" 1
-countdown=$(at "countdown of email $answer")
-check "its countdown was low on the page, in its sheet's bottom left corner" \
-  bash -c "((${countdown#*,} > $((WH / 2)) && ${countdown#*,} < $WH && ${countdown%,*} < $((WW / 2))))"
-sleep 0.5
-shot 14d-thread-end-seen
-
-step "⌃U and ⌃D glide half a page up and down, as Neovim does with smooth scrolling"
-before=$(sheet_at "$answer")
-stamp=$(at "label Archived")
-log_mark
-key $KEY_U ctrl
-check "⌃U: half a page up" wait_for 3 log_since "scrolled half a page up"
-sleep 0.6
-check "gliding there, not jumping" moved_smoothly "$answer"
-after=$(sheet_at "$answer")
-check "by half the page" \
-  bash -c "((${after:-0} - ${before:-0} > $((WH / 4)) && ${after:-0} - ${before:-0} < $((WH * 3 / 4))))"
-check "the label stays where it was, the thread going by under it" \
-  equals "$(at "label Archived")" "$stamp"
-shot 14e-half-page-up
-log_mark
-key $KEY_D ctrl
-check "⌃D: half a page down" wait_for 3 log_since "scrolled half a page down"
-sleep 0.6
-check "gliding there too" moved_smoothly "$answer"
-check "back to the end, where it was" equals "$(sheet_at "$answer")" "$before"
-check "the answer is still the current message" \
-  bash -c "! (tail -n +$log_start '$log' | grep -q 'in its thread$')"
-key $KEY_ESCAPE
-check "Escape goes back" wait_for 3 log_since "showed list"
-check "to the answer, selected" equals "$(selected)" "$answer"
-log_mark
-key $KEY_M
-check "m marks it unread again" wait_for 3 log_since "marked email $answer unread"
-check "and its corner folds back down" wait_for 3 log_since "folded the corner of email $answer"
-sleep 0.2
-shot 14f-archive-corner-folding
-sleep 0.6
-log_mark
-key $KEY_M
-check "m: read again, its corner unfolding" wait_for 3 log_since "unfolded the corner of email $answer"
-check "in the database too" equals "$(seen_of "$answer")" 1
-move_to $((WW / 2)) $((WH / 2))
-drive scroll -1500 12 40
-check "scrolling down loads the next page" wait_for 5 log_since "loaded 200 emails in archive"
-sleep 0.5
-shot 15-archive-scrolled
-archived=$(sql "select count(*) from threads where mailbox = 'archive'")
-oldest_archived=$(sql "select (select id from emails where thread_id = t.id
-  order by received_at desc, id desc limit 1) from threads t where mailbox = 'archive'
-  order by latest_at, id limit 1")
-log_mark
-key $KEY_G shift
-check "G loads the rest of the archive" wait_for 5 log_since "loaded $archived emails in archive"
-check "and goes to its last message, the oldest" wait_for 3 equals "$(selected)" "$oldest_archived"
-sleep 0.5
-shot 15b-archive-end
-key $KEY_G
-wait_for 3 selected_is "$newest_archived"
-check "g back to the first" equals "$(selected)" "$newest_archived"
-
-step "⌃D and ⌃U in a list: half a page down and up, gliding, the selection staying where it is"
-for _ in 1 2 3 4 5; do
+  log_mark
+  key $KEY_RETURN
+  check "j and Return open the build, under it" wait_for 3 log_since "opened email $build"
+  log_mark
+  key $KEY_L
+  check "l goes on to the next thread down the list" wait_for 3 log_since "opened email $q4"
+  log_mark
+  key $KEY_H
+  check "h goes back up" wait_for 3 log_since "opened email $build"
+  check "the Q4 numbers, left within 3 seconds, are still unread" equals "$(seen_of "$q4")" 0
+  log_mark
+  key $KEY_M
+  check "m marks it unread (read when archiving Jana's thread went on to it)" \
+    wait_for 3 log_since "marked email $build unread"
+  log_mark
+  key $KEY_M
+  check "m again marks it read" wait_for 3 log_since "marked email $build read"
+  key $KEY_ESCAPE
+  check "Escape goes back to the inbox" wait_for 3 log_since "showed list"
+  sleep 0.5
+  shot 08c-back-to-inbox
+  check "the build, read now, stays where it was, selected: the second" \
+    equals "$(selected_subject)" "[waterway] Build failed on main"
   key $KEY_J
+  wait_for 3 selected_subject_is "Q4 numbers"
+  check "j: the Q4 numbers" equals "$(selected_subject)" "Q4 numbers"
+
+  step "On the Slovak keyboard the number row types ľ, š, č…, and still shows the tabs"
+  "$helper" keyboard "$slovak_keyboard" >/dev/null 2>&1
+  check "the keyboard is Slovak" wait_for 3 keyboard_is sk
+  log_mark
+  key $KEY_0
+  check "the key of 0 opens the ⋮ menu" wait_for 3 log_since "opened the more menu"
+  key $KEY_ESCAPE
+  check "Escape closes it" wait_for 3 log_since "closed the menu"
+  key $KEY_2
+  check "the key of 2 shows Sent" wait_for 3 log_since "showed tab sent"
+  sleep 0.5
+  shot 09-sent-by-date
+
+  step "A sent reply shows in its thread, every message in full; the mouse over another makes it the current one"
+  check "the reply just sent is first" equals "$(selected)" "$reply"
+  key $KEY_RETURN
+  check "Return opens it" wait_for 3 log_since "opened email $reply"
+  check "under Jana's message, in their thread" \
+    wait_for 3 log_since "showed thread of email $reply: 2 messages"
+  check "hers is in it, in full" wait_for 3 log_has "text of email $dinner at "
+  sleep 0.4
+  shot 09b-sent-thread
+  key $KEY_K
+  check "k goes up to hers" wait_for 3 log_since "showed email $dinner in its thread"
+  sleep 0.6
+  check "the reply is on screen below it" wait_for 3 log_has "email $reply in its thread at "
+  position=$(grep -o "email $reply in its thread at [0-9]*,[0-9]*" "$log" | tail -1 | grep -o '[0-9]*,[0-9]*$')
+  shot 09c-thread-other
+  log_mark
+  move_to "${position%,*}" "${position#*,}"
+  check "the mouse moving over the reply makes it the current one again, as in a list" \
+    wait_for 3 log_since "showed email $reply in its thread"
+  sleep 0.5
+  shot 09d-thread-hover
+  log_mark
+  key $KEY_K
+  check "k goes up to hers again, the mouse still where it was" \
+    wait_for 3 log_since "showed email $dinner in its thread"
+  sleep 0.6
+  check "and she stays the current one: the mouse didn't move" \
+    bash -c "! (tail -n +$log_start '$log' | grep -q 'showed email $reply in its thread')"
+  position=$(at "email $reply in its thread")
+  log_mark
+  click "${position%,*}" "${position#*,}"
+  check "a click on the reply makes it the current one too" \
+    wait_for 3 log_since "showed email $reply in its thread"
+  key $KEY_ESCAPE
+  check "Escape goes back" wait_for 3 log_since "showed list"
+  key $KEY_1
+  check "the key of 1, the inbox" wait_for 3 log_since "showed tab inbox"
+}
+
+scenario_later() {
+  step "D puts a message in Get back to, a drawer of its own; S back in Sort through"
+  key $KEY_J
+  check "j: the Q4 numbers, the second" wait_for 3 selected_is "$q4"
+  log_mark
+  key $KEY_D
   sleep 0.15
+  shot 08b-row-shrinking
+  check "D moves the Q4 numbers to Get back to" wait_for 3 log_since "moved email $q4 to later"
+  check "it flies to its drawer" wait_for 3 log_since "flew email $q4 to later"
+  # The rows close up: the one under it rising, or, with the list at its end, those above coming down.
+  check "its row shrinks into its envelope, the rows closing up into its room" \
+    wait_for 3 closed_up_in_inbox "$(selected)"
+  check "it's there, unread as it was" equals "$(mailbox_of "$q4") $(seen_of "$q4")" "later 0"
+  check "the change waits to be sent to the server" \
+    equals "$(sql "select change from pending_changes where email_id = $q4 order by id desc limit 1")" "mailbox=later"
+  sleep 1.3
+  check "the Get back to drawer is on screen" wait_for 3 log_has "drawer later at "
+  position=$(at "drawer later")
+  log_mark
+  click "${position%,*}" "${position#*,}"
+  check "a click on it opens it" wait_for 3 log_since "showed tab later"
+  check "with the sample's message waiting there" wait_for 3 log_since "loaded 2 emails in later"
+  check "the Q4 numbers first, the newest" wait_for 3 selected_is "$q4"
+  sleep 0.8
+  shot 08c-get-back-to
+  log_mark
+  key $KEY_S
+  check "S moves it back to the inbox" wait_for 3 log_since "moved email $q4 to inbox"
+  check "flying to Sort through's drawer" wait_for 3 log_since "flew email $q4 to inbox"
+  check "it's in the inbox" equals "$(mailbox_of "$q4")" inbox
+  sleep 1.3
+  log_mark
+  key $KEY_Z cmd
+  check "⌘Z puts it back in Get back to" wait_for 3 log_since "undid Moved to Sort through of email $q4"
+  check "in the database too" equals "$(mailbox_of "$q4")" later
+  sleep 1.3
+
+  step "Sorted from its page, a message makes way for the one under it, or the first; the last, for the empty drawer"
+  # The sample's message is under the Q4 numbers, the last in Get back to.
+  waiting=$(sql "select id from $MAIL where mailbox = 'later' and id != $q4")
+  key $KEY_G shift
+  check "G: the sample's message, the last in Get back to" wait_for 3 selected_is "$waiting"
+  log_mark
+  key $KEY_RETURN
+  check "Return opens it" wait_for 3 log_since "opened email $waiting"
+  sleep 0.5
+  log_mark
+  key $KEY_S
+  check "S moves it to the inbox" wait_for 3 log_since "moved email $waiting to inbox"
+  check "with nothing under it, the page goes on to Get back to's first, the Q4 numbers" \
+    wait_for 3 log_since "opened email $q4"
+  sleep 1.3
+  # S on the last message there empties the drawer, which loses its red (the page's color, only its
+  # check green), and its list says so (see the screenshot).
+  log_mark
+  key $KEY_S
+  check "S on the Q4 numbers, the last one there" wait_for 3 log_since "moved email $q4 to inbox"
+  check "empties it" equals "$(sql "select count(*) from $MAIL where mailbox = 'later'")" 0
+  check "the page goes back to its list, empty" wait_for 3 log_since "loaded 0 emails in later"
+  check "a list, not a message" wait_for 3 log_since "showed list"
+  check "which has its drawing, an alarm clock asleep: nothing to get back to" \
+    wait_for 3 log_has "drawing of empty later at "
+  sleep 1.3
+  shot 08c-get-back-to-empty
+  log_mark
+  key $KEY_Z cmd
+  check "⌘Z puts it back" wait_for 3 log_since "undid Moved to Sort through of email $q4"
+  check "in Get back to" equals "$(mailbox_of "$q4")" later
+  check "and goes back to its page" wait_for 3 log_since "opened email $q4"
+  check "its envelope flying back out of Sort through's drawer" \
+    wait_for 3 log_since "flew email $q4 back from inbox"
+  sleep 1.3
+  log_mark
+  key $KEY_Z cmd
+  check "⌘Z again puts the one sorted before it back" \
+    wait_for 3 log_since "undid Moved to Sort through of email $waiting"
+  check "in Get back to too" equals "$(mailbox_of "$waiting")" later
+  check "and goes back to its page" wait_for 3 log_since "opened email $waiting"
+  sleep 1.3
+  log_mark
+  key $KEY_ESCAPE
+  check "Escape: Get back to's list" wait_for 3 log_since "showed list"
+  key $KEY_K
+  check "k: the Q4 numbers" wait_for 3 selected_is "$q4"
+  log_mark
+  key $KEY_S
+  check "S in the list moves it to the inbox" wait_for 3 log_since "moved email $q4 to inbox"
+  sleep 0.5
+  check "and the list stays" bash -c "! (tail -n +$log_start '$log' | grep -q 'opened email')"
+  sleep 0.8
+  position=$(at "drawer inbox")
+  log_mark
+  click "${position%,*}" "${position#*,}"
+  check "a click on Sort through's drawer opens it" wait_for 3 log_since "showed tab inbox"
+}
+
+scenario_block() {
+  step "e blocks a sender: their mail goes to Blocked, a drawer (a new sender's: it doesn't ask)"
+  key $KEY_G
+  for _ in 1 2 3 4 5; do key $KEY_J; done
+  check "g and j five times: the new sender's, unread" wait_for 3 selected_is "$partnership"
+  blocked_sender="select blocked from senders where address = 'lukas@bergerconsulting.de'"
+  log_mark
+  key $KEY_E
+  check "e blocks its sender" wait_for 3 log_since "blocked sender lukas@bergerconsulting.de"
+  check "the message flies to Blocked's drawer" wait_for 3 log_since "flew email $partnership to blocked"
+  check "it's in Blocked" equals "$(mailbox_of "$partnership")" blocked
+  check "the sender is blocked" equals "$(sql "$blocked_sender")" 1
+  check "the change waits to be sent to the server" \
+    equals "$(sql "select change from pending_changes where email_id = $partnership order by id desc limit 1")" "mailbox=blocked"
+  sleep 1.3
+  log_mark
+  key $KEY_Z cmd
+  check "⌘Z unblocks them" \
+    wait_for 3 log_since "undid Blocked lukas@bergerconsulting.de of email $partnership"
+  check "the message is back in the inbox" equals "$(mailbox_of "$partnership")" inbox
+  check "the sender isn't blocked" equals "$(sql "$blocked_sender")" 0
+  check "and it's selected again" wait_for 3 selected_is "$partnership"
+  sleep 1.3
+  log_mark
+  key $KEY_E
+  check "e blocks them again" wait_for 3 log_since "blocked sender lukas@bergerconsulting.de"
+  check "in Blocked again" equals "$(mailbox_of "$partnership")" blocked
+  sleep 1.3
+  log_mark
+  key $KEY_E shift
+  check "⇧E shows Blocked" wait_for 3 log_since "showed tab blocked"
+  check "with their message and the sample's" wait_for 3 log_since "loaded 2 emails in blocked"
+  sleep 0.5
+  shot 08d-blocked
+  kevin=$(id_of "Quick question about your signups")
+  key $KEY_SPACE
+  check "Space opens the newest, the sample's, as Return does" wait_for 3 log_since "opened email $kevin"
+  sleep 0.5
+  shot 08e-blocked-message
+  key $KEY_ESCAPE
+  check "Escape goes back" wait_for 3 log_since "showed list"
+  log_mark
+  key $KEY_1
+  check "1 back to the inbox" wait_for 3 log_since "showed tab inbox"
+}
+
+scenario_compose() {
+  step "A new message, on a page of its own: the language follows the recipient; closing keeps the draft"
+  "$helper" keyboard com.apple.keylayout.US >/dev/null 2>&1
+  log_mark
+  key $KEY_N cmd
+  check "⌘N starts a new message" wait_for 3 log_since "opened compose (New)"
+  check "on a page of its own, in the main window" wait_for 3 log_since "showed compose"
+  check "not a window of its own" windows_are 1
+  sleep 0.5
+  type_text "peter@horvath.sk"
+  check "a .sk recipient switches it to Slovak" wait_for 3 log_since "compose language: sk_SK"
+  key $KEY_TAB
+  key $KEY_TAB
+  type_text "Silvester na chatee"
+  key $KEY_TAB
+  check "Tab out of the subject checks its last word too" \
+    wait_for 3 log_since "left a spellchecked field: 1 misspelled"
+  type_text "Beriem aj sánky."
+  log_mark
+  key $KEY_S cmd
+  check "⌘S goes back to the closest misspelled word, in the subject" \
+    wait_for 3 log_since "next misspelling: chatee"
+  sleep 0.4
+  shot 08-new-message
+  key $KEY_I
+  key $KEY_S cmd
+  check "I ignores it; with none left, ⌘S says so" wait_for 3 log_since "next misspelling: none"
+  key $KEY_W cmd
+  check "⌘W closes it" wait_for 3 log_since "closed compose"
+  check "back to the inbox" wait_for 3 log_since "showed list"
+  check "with the keyboard it had: U.S." wait_for 3 keyboard_is en
+  check "keeping the draft, in Slovak" \
+    equals "$(sql "select language, body from $MAIL where mailbox = 'drafts' and subject = 'Silvester na chatee'")" "sk_SK|Beriem aj sánky."
+  silvester=$(sql "select id from $MAIL where mailbox = 'drafts' and subject = 'Silvester na chatee'")
+  check "its sheet folds up into an envelope that flies to the Drafts tab" \
+    wait_for 3 log_since "flew email $silvester to drafts"
+
+  step "A new message sent goes back to where it was written from (Drafts here), not to Sent"
+  silvester=$(sql "select id from $MAIL where mailbox = 'drafts' and subject = 'Silvester na chatee'")
+  log_mark
+  key $KEY_4
+  check "the key of 4 shows the drafts, the last tab" wait_for 3 log_since "showed tab drafts"
+  check "its tab is on the toolbar, after News" \
+    bash -c "grep -q 'tab drafts at ' '$log'"
+  check "its name over its list" wait_for 3 log_has "title drafts at "
+  check "the one just written first" equals "$(selected)" "$silvester"
+  key $KEY_RETURN
+  check "Return goes on with it" wait_for 3 log_since "opened compose (Draft($silvester))"
+  check "on its page" wait_for 3 log_since "showed compose"
+  sleep 0.5
+  # Written as rich text: "- " starts a list, Return on its empty item ends it, ⌘B is bold.
+  key $KEY_DOWN cmd
+  key $KEY_RETURN
+  type_text "- chlieb"
+  key $KEY_RETURN
+  type_text "mlieko"
+  key $KEY_RETURN
+  key $KEY_RETURN
+  key $KEY_B cmd
+  type_text "Pozor"
+  key $KEY_B cmd
+  type_text " na cestu."
+  sleep 0.4
+  shot 08f-written-rich
+  drafts=$(sql "select count(*) from $MAIL where mailbox = 'drafts'")
+  key $KEY_RETURN cmd
+  check "⌘Return sends it" wait_for 3 log_since "sent email $silvester"
+  check "with its HTML part: the list" \
+    bash -c "sqlite3 '$db' 'select html from emails where id = $silvester' | grep -q '<p>Beriem aj sánky.</p><ul><li>chlieb</li><li>mlieko</li></ul>'"
+  check "and what's bold, after it" \
+    bash -c "sqlite3 '$db' 'select html from emails where id = $silvester' | grep -q '</ul><p><b>Pozor</b> na cestu.</p>'"
+  check "and its text part has them as text" \
+    bash -c "sqlite3 '$db' 'select body from emails where id = $silvester' | head -4 | tr '\\n' '|' | grep -q '^Beriem aj sánky.|- chlieb|- mlieko|Pozor na cestu.|$'"
+  check "its sheet flies to the Sent tab" wait_for 3 log_since "flew email $silvester to sent"
+  check "it's in Sent" equals "$(mailbox_of "$silvester")" sent
+  check "and the page is the one it was written from: the drafts' list" \
+    wait_for 3 log_since "showed list"
+  check "not Sent" bash -c "! (tail -n +$log_start '$log' | grep -q 'showed tab sent')"
+  check "which doesn't list it any more" wait_for 3 log_since "loaded $((drafts - 1)) emails in drafts"
+  check "the keyboard back to U.S." wait_for 3 keyboard_is en
+  sleep 0.6
+  shot 08e-new-message-sent
+
+  step "The drawers are over the drafts too: ⌫ flies a draft into the Trash's, ⌘Z brings it back"
+  draft=$(selected)
+  check "a draft is selected in the drafts' list" equals "$(mailbox_of "$draft")" drafts
+  log_mark
+  key $KEY_BACKSPACE
+  sleep 0.35
+  shot 08g-draft-flying-to-trash
+  check "⌫ moves it to the Trash, without asking" wait_for 3 log_since "moved email $draft to trash"
+  check "no question" bash -c "! (tail -n +$log_start '$log' | grep -q 'asked about')"
+  check "in the database" equals "$(mailbox_of "$draft")" trash
+  check "its envelope flies to the Trash" wait_for 3 log_since "flew email $draft to trash"
+  check "the page stays on the drafts' list" \
+    bash -c "! (tail -n +$log_start '$log' | grep -qE 'showed (tab|list|compose)|opened email')"
+  sleep 0.8
+  log_mark
+  key $KEY_Z cmd
+  check "⌘Z puts it back" wait_for 3 log_since "undid Moved to Trash of email $draft"
+  check "in Drafts" equals "$(mailbox_of "$draft")" drafts
+  check "flying back out of the Trash" wait_for 3 log_since "flew email $draft back from trash"
+  sleep 0.8
+  shot 08h-drafts-drawers
+  # The drawers' places are logged as they change: they're where they were on every other page.
+  position=$(at "drawer trash")
+  log_mark
+  click "${position%,*}" "${position#*,}"
+  check "a click on the Trash's drawer, over the drafts, shows the Trash" \
+    wait_for 3 log_since "showed tab trash"
+  log_mark
+  key $KEY_4
+  check "4 goes back to the drafts" wait_for 3 log_since "showed tab drafts"
+
+  step "Discarding a message being written moves its draft to the Trash"
+  log_mark
+  key $KEY_W
+  check "w starts a new message" wait_for 3 log_since "opened compose (New)"
+  sleep 0.5
+  type_text "nobody@example.com"
+  key $KEY_TAB
+  key $KEY_TAB
+  type_text "Not this one"
+  # Saved as soon as the address is typed: wait for the save with the subject.
+  check "it's saved as a draft" wait_for 4 draft_titled "Not this one"
+  discarded=$(sql "select id from emails where subject = 'Not this one'")
+  key $KEY_BACKSPACE cmd shift
+  check "⇧⌘⌫ discards it" wait_for 3 log_since "discarded draft $discarded"
+  check "back to the list" wait_for 3 log_since "showed list"
+  check "the draft is in the Trash" equals "$(mailbox_of "$discarded")" trash
+  log_mark
+  key $KEY_BACKSPACE shift
+  check "⇧⌫ shows the Trash" wait_for 3 log_since "showed tab trash"
+  check "the draft discarded last is first (a draft's date is when it was saved)" \
+    wait_for 3 selected_is "$discarded"
+}
+
+scenario_news() {
+  step "An HTML newsletter shows through Waterway's own subset of HTML, its images drawn (its sender's approved), a Newsletter sticker on it; a click on a link opens it, and on a picture, the link it's in"
+  log_mark
+  key $KEY_3 cmd
+  check "⌘3 shows the news" wait_for 3 log_since "showed tab news"
+  check "its name over it" wait_for 3 log_has "title news at "
+  byte=$(id_of "Issue #212: Local-first software, five years on, where sync still hurts, and three libraries worth a look")
+  check "the newsletter is first" selected_is "$byte"
+  key $KEY_RETURN
+  check "Return opens it" wait_for 3 log_since "opened email $byte"
+  check "no drawer is pulled out: News isn't one" wait_for 3 pulled_out_is none
+  check "a sticker says it's a newsletter" wait_for 3 log_has "labels of email $byte: Newsletter"
+  check "stuck in the top right, by the sheet, level with the subject" \
+    wait_for 3 stuck_by_sheet Newsletter "$byte"
+  check "its first link is on the page" wait_for 3 log_has "link of email $byte at "
+  check "four images in its text (the logo, the picture, the icon and a pixel that doesn't say it's one; not the one that does)" \
+    equals "$(sql "select (length(rich) - length(replace(rich, '\"Image\"', ''))) / 7 from emails where id = $byte")" 4
+  check "the picture is drawn" wait_for 5 log_has "drew image cid:hero@weeklybyte.news"
+  check "and the logo" wait_for 3 log_has "drew image cid:logo@weeklybyte.news"
+  check "and the icon, with no alt text" wait_for 3 log_has "drew image cid:mastodon@weeklybyte.news"
+  check "the pixel loaded is too small to be a picture: not drawn" \
+    wait_for 3 log_has "skipped image cid:open@weeklybyte.news: 1×1, too small to show"
+  check "never" bash -c "! grep -q 'drew image cid:open@weeklybyte.news' '$log'"
+  check "the picture is on the page" wait_for 3 log_has "image cid:hero@weeklybyte.news at "
+  sleep 0.5
+  shot 10-html-newsletter
+  position=$(grep -o "link of email $byte at [0-9]*,[0-9]*" "$log" | tail -1 | grep -o '[0-9]*,[0-9]*$')
+  log_mark
+  click "${position%,*}" "${position#*,}"
+  check "a click on the link opens it in the browser" \
+    wait_for 3 log_since "opened link https://weeklybyte.news/"
+  quit_browser
+  position=$(at "image cid:hero@weeklybyte.news")
+  log_mark
+  click "${position%,*}" "${position#*,}"
+  check "a click on the picture opens the link it's in, not the picture" \
+    wait_for 3 log_since "opened link https://weeklybyte.news/212/crdts"
+  quit_browser
+  log_mark
+  key $KEY_O shift
+  check "⇧O opens its original, its HTML as it came, in a window of its own" \
+    wait_for 3 log_since "opened the original of email $byte (remote content allowed)"
+  check "there are two windows" wait_for 3 windows_are 2
+  check "its page loads" wait_for 5 log_since "loaded the original of email $byte"
+  sleep 0.5
+  shot_front 10b-original
+  key $KEY_W cmd
+  check "⌘W closes it" wait_for 3 log_since "closed the original of email $byte"
+  check "one window again" wait_for 3 windows_are 1
+  # The drawers are over a message from News too, level: a click where Get back to's was drawn
+  # last opens it, once the window has the focus back.
+  sleep 0.5
+  position=$(at "drawer later")
+  log_mark
+  click "${position%,*}" "${position#*,}"
+  check "the drawers are over the newsletter: a click on Get back to's opens it" \
+    wait_for 3 log_since "showed tab later"
+  check "its list" wait_for 3 log_since "showed list"
+
+  step "News put in Get back to stays in News, saying so; ⌘Z takes it out of Get back to"
+  log_mark
+  key $KEY_3 cmd
+  check "⌘3 shows the news" wait_for 3 log_since "showed tab news"
+  check "4 of them" wait_for 3 log_since "loaded 4 emails in news"
+  kept=$(selected)
+  log_mark
+  key $KEY_D
+  check "d puts it in Get back to" wait_for 3 log_since "moved email $kept to later, still in news"
+  check "its envelope flies to Get back to's drawer" wait_for 3 log_since "flew email $kept to later"
+  check "it's in Get back to, and in News too" \
+    equals "$(sql "select thread_mailbox || ',' || also_in from $MAIL where id = $kept")" "later,news"
+  check "News still lists it" wait_for 3 log_since "loaded 4 emails in news"
+  check "still selected" selected_is "$kept"
+  sleep 1
+  shot 10c-news-in-get-back-to
+  log_mark
+  key $KEY_Z cmd
+  check "⌘Z takes it out of Get back to" \
+    wait_for 3 log_since "undid Moved to Get back to of email $kept"
+  check "it's only in News again" \
+    equals "$(sql "select thread_mailbox || ',' || coalesce(also_in, '-') from $MAIL where id = $kept")" "news,-"
+
+  step "News: open a message in its own window, and archive it there"
+  log_mark
+  key $KEY_3 cmd
+  check "⌘3 shows the news" wait_for 3 log_since "showed tab news"
+  news=$(selected)
+  key $KEY_O
+  check "o opens it in a new window" wait_for 3 log_since "opened email $news in a new window"
+  check "there are two windows" wait_for 3 windows_are 2
+  sleep 0.6
+  shot_front 09-news-window
+  log_mark
+  key $KEY_R
+  check "r there starts a reply at the bottom of its thread, in that window" \
+    wait_for 3 log_since "replying at the bottom of the thread of email $news"
+  check "still two windows" windows_are 2
+  sleep 0.5
+  shot_front 09a-news-window-reply
+  key $KEY_ESCAPE
+  check "Escape closes the reply" wait_for 3 log_since "closed compose"
+  check "and not the window" windows_are 2
+  check "nothing written, no draft kept" \
+    equals "$(sql "select count(*) from $MAIL where mailbox = 'drafts' and in_reply_to = $news")" 0
+  key $KEY_A
+  check "a in that window archives it" wait_for 3 log_since "archived email $news"
+  check "and closes the window" wait_for 3 log_since "closed the window of email $news"
+  check "it's archived" equals "$(mailbox_of "$news")" archive
+  check "the news list drops it" wait_for 3 log_since "loaded 3 emails in news"
+}
+
+scenario_search() {
+  step "Search ranks with BM25, ignoring diacritics"
+  key $KEY_3 cmd
+  check "⌘3 shows the news" wait_for 3 log_has "showed tab news"
+  log_mark
+  key $KEY_SLASH
+  check "/ opens the search" wait_for 3 log_since "showed search"
+  type_text "faktura"
+  check "“faktura” finds the Faktúra (diacritics don't matter), archived or not" \
+    wait_for 3 log_since 'loaded 1 emails for search "faktura"'
+  log_mark
+  key $KEY_2
+  check "2 in the search field types a 2" wait_for 3 log_since 'emails for search "faktura2"'
+  check "instead of showing a tab" bash -c "! (tail -n +$log_start '$log' | grep -q 'showed tab')"
+  log_mark
+  key $KEY_A cmd # select the query (⌘A in a text field selects; it doesn't archive)
+  type_text "redesign"
+  # What BM25 makes of it, straight from the database (prefix match, as the app searches).
+  search_sql="from emails_search s join emails e on e.id = s.rowid
+    where emails_search match '\"redesign\"*' and e.role <> 'draft'"
+  check "“redesign” finds every message with it" \
+    wait_for 3 log_since "loaded $(sql "select count(distinct e.thread_id) $search_sql") emails for search \"redesign\""
+  check "⌘A in the search field selected the text instead of archiving" \
+    bash -c "! (tail -n +$log_start '$log' | grep -q 'archived email')"
+  key $KEY_DOWN
+  sleep 0.3
+  best=$(sql "select e.id $search_sql order by bm25(emails_search, 10.0, 4.0, 4.0, 2.0, 1.0), e.received_at desc limit 1")
+  check "the best match (BM25, the subject weighing most) is first" equals "$(selected)" "$best"
+  check "no drawer is pulled out over the results" wait_for 3 pulled_out_is none
+  shot 10-search
+  key $KEY_RETURN
+  check "Return opens it" wait_for 3 log_since "opened email $best"
+  expected=$(drawer_of "$best")
+  check "the drawer its thread is in ($expected) is pulled out" wait_for 3 pulled_out_is "$expected"
+  sleep 0.5
+  shot 10a-search-opened
+  log_mark
+  key $KEY_ESCAPE
+  check "Escape goes back to the results" wait_for 3 log_since "showed list"
+  check "none pulled out again" wait_for 3 pulled_out_is none
+  check "the search has an × in its corner" wait_for 3 log_has "clear search button at "
+  position=$(grep -o "clear search button at [0-9]*,[0-9]*" "$log" | tail -1 | grep -o '[0-9]*,[0-9]*$')
+  click "${position%,*}" "${position#*,}"
+  check "a click on it empties the search" wait_for 3 log_since "cleared the search"
+  check "and the results with it" wait_for 3 log_since 'loaded 0 emails for search ""'
+  sleep 0.3
+  shot 10b-search-cleared
+  type_text "faktura"
+  check "the keyboard is in the search, for the next one" \
+    wait_for 3 log_since 'loaded 1 emails for search "faktura"'
+  key $KEY_ESCAPE
+  check "Escape: back to the news" wait_for 3 log_since "loaded 4 emails in news"
+}
+
+scenario_toolbar() {
+  step "Dragging the toolbar moves the window; a press let go off it doesn't, later"
+  log_mark
+  # The toolbar's empty space, left of the tabs: a few points over it, then down and to the right.
+  drag 200 28 206 30 230 50 260 68
+  sleep 0.5
+  read -r nx ny _ _ <<<"$("$helper" window "$app_pid")"
+  check "dragging the toolbar moves the window" test "$nx,$ny" != "$WX,$WY"
+  read -r WX WY WW WH <<<"$("$helper" window "$app_pid")"
+  # Down on the toolbar, dragged straight onto the page and let go there: the toolbar sees no move
+  # over it in between, as when the mouse leaves it fast (or a mouse-up is lost). Then back over
+  # the toolbar with the button up, and a click on ⋮.
+  drag 140 28 $((WW / 2)) $((WH / 2))
+  sleep 0.3
+  move_to $((WW - 120)) 28 $((WW - 29)) 28
+  sleep 0.3
+  click $((WW - 29)) 28 # ⋮
+  check "a click on ⋮ then opens its menu" wait_for 3 log_since "opened the more menu"
+  check "and the window stays where it is" equals "$("$helper" window "$app_pid")" "$WX $WY $WW $WH"
+  key $KEY_ESCAPE
+  check "Escape closes it" wait_for 3 log_since "closed the menu"
+}
+
+scenario_delete() {
+  step "Delete: to the Trash, a drawer, and back"
+  check "the build is selected, the newest" wait_for 3 selected_is "$build"
+  deleted=$(selected)
+  key $KEY_BACKSPACE
+  check "⌫ moves the message to the Trash" wait_for 3 log_since "moved email $deleted to trash"
+  check "flying to the Trash's drawer" wait_for 3 log_since "flew email $deleted to trash"
+  check "in the database" equals "$(mailbox_of "$deleted")" trash
+  sleep 1.3
+  check "the Trash's drawer is on screen" wait_for 3 log_has "drawer trash at "
+  position=$(at "drawer trash")
+  log_mark
+  click "${position%,*}" "${position#*,}"
+  check "a click on it shows the Trash" wait_for 3 log_since "showed tab trash"
+  check "has the sample's two, and the message" \
+    wait_for 3 log_since "loaded 3 emails in trash"
+  sleep 0.5
+  shot 12-trash
+  # Newest first: the message comes after what's newer in the Trash (the inbox's selection, deleted,
+  # is whatever's selected there by now).
+  newer=$(sql "select count(*) from $MAIL where mailbox = 'trash'
+    and received_at > (select received_at from emails where id = $deleted)")
+  for ((i = 0; i < newer; i++)); do
+    key $KEY_J
+    sleep 0.3
+  done
+  check "then, by its date, the message" equals "$(selected)" "$deleted"
+  # Opened from the Trash: its thread is the message alone there, stamped Deleted (with whatever
+  # else the rest of its thread says), the Trash's drawer pulled out. (Whether it's read by the
+  # time Escape comes depends on how long the checks take: the 3 seconds are checked in thread.)
+  log_mark
+  key $KEY_RETURN
+  check "Return opens it" wait_for 3 log_since "opened email $deleted"
+  check "stamped Deleted" wait_for 3 labeled "$deleted" Deleted
+  check "the Trash's drawer stays pulled out" wait_for 3 pulled_out_is trash
+  check "its stamp is on the page" wait_for 3 log_has "label Deleted at "
+  shot 12a-deleted
+  log_mark
+  key $KEY_ESCAPE
+  check "Escape: the Trash's list again" wait_for 3 log_since "showed list"
+  check "and the message still selected" equals "$(selected)" "$deleted"
+  # In the Trash, ⌫ does nothing (it doesn't put it back): the row shakes. s takes it out.
+  log_mark
+  key $KEY_BACKSPACE
+  check "⌫ in the Trash does nothing" wait_for 3 log_since "refused delete of email $deleted"
+  check "its row shakes" wait_for 3 log_since "shook email $deleted"
+  check "still in the Trash" equals "$(mailbox_of "$deleted")" trash
+  sleep 0.5
+  log_mark
+  key $KEY_S
+  check "s takes it out of the Trash, to Sort through" \
+    wait_for 3 log_since "restored email $deleted to inbox"
+  check "flying to Sort through's drawer" wait_for 3 log_since "flew email $deleted to inbox"
+  check "it's in the inbox again" equals "$(mailbox_of "$deleted")" inbox
+
+  step "⇧N moves a sender's mail to News from now on, after asking"
+  log_mark
+  key $KEY_1
+  check "1 shows the inbox" wait_for 3 log_since "showed tab inbox"
+  key $KEY_G
+  check "g: the build, the newest" wait_for 3 selected_is "$build"
+  forge=$(selected)
+  forge_address=$(sql "select from_address from emails where id = $forge")
+  key $KEY_N shift
+  check "⇧N asks first" wait_for 3 log_since "asked about moving sender $forge_address to news"
+  sleep 0.4
+  shot 12b-news-question
+  key $KEY_A
+  sleep 0.3
+  check "the question keeps the keys: a doesn't archive under it" \
+    bash -c "! (tail -n +$log_start '$log' | grep -q 'archived email')"
+  key $KEY_ESCAPE
+  check "Escape: no" wait_for 3 log_since "cancelled moving sender $forge_address to news"
+  check "the sender isn't in News" \
+    equals "$(sql "select news from senders where address = '$forge_address'")" 0
+  check "nor is the message" equals "$(mailbox_of "$forge")" inbox
+  log_mark
+  key $KEY_N shift
+  check "⇧N asks again" wait_for 3 log_since "asked about moving sender $forge_address to news"
+  key $KEY_RETURN
+  check "Return: yes" wait_for 3 log_since "moved sender $forge_address to news"
+  check "the sender's mail goes to News now" \
+    equals "$(sql "select news from senders where address = '$forge_address'")" 1
+  check "and the message is there" equals "$(mailbox_of "$forge")" news
+  check "flying to the News tab" wait_for 3 log_since "flew email $forge to news"
+  check "nothing of theirs left in the inbox" \
+    equals "$(sql "select count(*) from $MAIL where from_address = '$forge_address' and mailbox = 'inbox'")" 0
+  log_mark
+  key $KEY_Z cmd
+  check "⌘Z takes it back" wait_for 3 log_since "undid"
+  check "the sender out of News" \
+    equals "$(sql "select news from senders where address = '$forge_address'")" 0
+  check "and the message in the inbox again" equals "$(mailbox_of "$forge")" inbox
+
+  step "x on an approved sender's message asks first, and so does e"
+  log_mark
+  key $KEY_G
+  check "g: the sender's message" wait_for 3 selected_is "$forge"
+  key $KEY_X
+  check "x asks first: the sender is approved" \
+    wait_for 3 log_since "asked about moving email $forge to spam"
+  sleep 0.4
+  shot 12c-spam-question
+  key $KEY_ESCAPE
+  check "Escape: no" wait_for 3 log_since "cancelled moving email $forge to spam"
+  check "the message stays in the inbox" equals "$(mailbox_of "$forge")" inbox
+  log_mark
+  key $KEY_X
+  check "x asks again" wait_for 3 log_since "asked about moving email $forge to spam"
+  key $KEY_RETURN
+  check "Return: yes, to spam" wait_for 3 log_since "moved email $forge to spam"
+  check "flying to Spam's drawer" wait_for 3 log_since "flew email $forge to junk"
+  check "in Spam" equals "$(mailbox_of "$forge")" junk
+  log_mark
+  key $KEY_Z cmd
+  check "⌘Z takes it back" wait_for 3 log_since "undid"
+  check "in the inbox again" equals "$(mailbox_of "$forge")" inbox
+  sleep 1
+  log_mark
+  key $KEY_G
+  check "g: the sender's message again" wait_for 3 selected_is "$forge"
+  key $KEY_E
+  check "e asks first too" wait_for 3 log_since "asked about blocking sender $forge_address"
+  sleep 0.4
+  shot 12d-block-question
+  key $KEY_ESCAPE
+  check "Escape: not blocked" wait_for 3 log_since "cancelled blocking sender $forge_address"
+  check "the sender isn't blocked" \
+    equals "$(sql "select blocked from senders where address = '$forge_address'")" 0
+}
+
+scenario_archive() {
+  step "The archive: under date headings, a page at a time as it scrolls; l and h by date"
+  log_mark
+  key $KEY_A shift
+  sleep 0.12
+  shot 13a-tab-pill-sliding
+  check "⇧A shows the archive" wait_for 3 log_since "showed tab archive"
+  check "its first page" wait_for 3 log_since "loaded 100 emails in archive"
+  sleep 0.5
+  shot 13-archive
+  newest_archived=$(selected)
+  key $KEY_L
+  sleep 0.3
+  check "l jumps to the next date's first message" \
+    bash -c "[[ '$(selected)' != '$newest_archived' ]] && [[ -n '$(selected)' ]]"
+  key $KEY_H
+  wait_for 3 selected_is "$newest_archived"
+  check "h back to the first date's" equals "$(selected)" "$newest_archived"
+  key $KEY_RETURN
+  check "Return opens a message, on its sheet" wait_for 3 log_since "opened email"
+  check "the archive's drawer stays pulled out" wait_for 3 pulled_out_is archive
+  sleep 0.5
+  shot 14-archived-message
+
+  step "A thread of long messages: j and k put a message a little above the middle of the page, or at its top if it's taller"
+  roadmap=$(sql "select id from emails where subject = 'Roadmap for 2027'")
+  question=$(sql "select id from $MAIL where subject = 'Re: Roadmap for 2027' and mailbox = 'sent'")
+  answer=$(sql "select id from $MAIL where subject = 'Re: Roadmap for 2027' and mailbox = 'archive'")
+  check "the newest in the archive is Sarah's answer, in its thread" \
+    wait_for 3 log_since "showed thread of email $answer: 3 messages"
+  check "stamped Archived" wait_for 3 log_since "labels of email $answer: Archived"
+  # All of it archived: a does nothing (it doesn't go back to the inbox); the message shakes.
+  log_mark
+  key $KEY_A
+  check "a on it, archived already, does nothing" \
+    wait_for 3 log_since "refused archive of email $answer"
+  check "it shakes" wait_for 3 log_since "shook email $answer"
+  check "still in the archive" equals "$(mailbox_of "$answer")" archive
+  check "still on its page" bash -c "! (tail -n +$log_start '$log' | grep -q 'showed list')"
+  sleep 0.5
+  log_mark
+  key $KEY_K
+  check "k: the question before it" wait_for 3 log_since "showed email $question in its thread"
+  sleep 0.8
+  check "shorter than the page, it's a little above the middle of it" sheet_lower_than "$question" $((WH / 4))
+  shot 14b-thread-middle
+  log_mark
+  key $KEY_K
+  check "k: the roadmap, the first" wait_for 3 log_since "showed email $roadmap in its thread"
+  sleep 0.8
+  check "at the top of everything" sheet_higher_than "$roadmap" $((WH / 4))
+  log_mark
+  key $KEY_J
+  key $KEY_J
+  check "j j: the answer again" wait_for 3 log_since "showed email $answer in its thread"
+  sleep 0.8
+  check "taller than the page, it's at its top" sheet_higher_than "$answer" 150
+  shot 14c-thread-top
+  check "unread, the bottom of its sheet not on the page yet, it isn't being marked read" \
+    bash -c "! grep -qF 'marking email $answer as read' '$log'"
+  check "and it's still unread" equals "$(seen_of "$answer")" 0
+  log_mark
+  key $KEY_G shift
+  check "G on the last message goes to its end: on the page, it starts marking it read" \
+    wait_for 3 log_since "marking email $answer as read"
+  check "3 seconds later, it's read" wait_for 5 log_since "email $answer seen after 3 s"
+  check "in the database too" wait_for 2 equals "$(seen_of "$answer")" 1
+  countdown=$(at "countdown of email $answer")
+  check "its countdown was low on the page, in its sheet's bottom left corner" \
+    bash -c "((${countdown#*,} > $((WH / 2)) && ${countdown#*,} < $WH && ${countdown%,*} < $((WW / 2))))"
+  sleep 0.5
+  shot 14d-thread-end-seen
+
+  step "⌃U and ⌃D glide half a page up and down, as Neovim does with smooth scrolling"
+  before=$(sheet_at "$answer")
+  stamp=$(at "label Archived")
+  log_mark
+  key $KEY_U ctrl
+  check "⌃U: half a page up" wait_for 3 log_since "scrolled half a page up"
+  sleep 0.6
+  check "gliding there, not jumping" moved_smoothly "$answer"
+  after=$(sheet_at "$answer")
+  check "by half the page" \
+    bash -c "((${after:-0} - ${before:-0} > $((WH / 4)) && ${after:-0} - ${before:-0} < $((WH * 3 / 4))))"
+  check "the label stays where it was, the thread going by under it" \
+    equals "$(at "label Archived")" "$stamp"
+  shot 14e-half-page-up
+  log_mark
+  key $KEY_D ctrl
+  check "⌃D: half a page down" wait_for 3 log_since "scrolled half a page down"
+  sleep 0.6
+  check "gliding there too" moved_smoothly "$answer"
+  check "back to the end, where it was" wait_for 3 sheet_is "$answer" "$before"
+  check "the answer is still the current message" \
+    bash -c "! (tail -n +$log_start '$log' | grep -q 'in its thread$')"
+  key $KEY_ESCAPE
+  check "Escape goes back" wait_for 3 log_since "showed list"
+  check "to the answer, selected" equals "$(selected)" "$answer"
+  log_mark
+  key $KEY_M
+  check "m marks it unread again" wait_for 3 log_since "marked email $answer unread"
+  check "and its corner folds back down" wait_for 3 log_since "folded the corner of email $answer"
+  sleep 0.2
+  shot 14f-archive-corner-folding
+  sleep 0.6
+  log_mark
+  key $KEY_M
+  check "m: read again, its corner unfolding" wait_for 3 log_since "unfolded the corner of email $answer"
+  check "in the database too" equals "$(seen_of "$answer")" 1
+  move_to $((WW / 2)) $((WH / 2))
+  drive scroll -1500 12 40
+  check "scrolling down loads the next page" wait_for 5 log_since "loaded 200 emails in archive"
+  sleep 0.5
+  shot 15-archive-scrolled
+  archived=$(sql "select count(*) from threads where mailbox = 'archive'")
+  oldest_archived=$(sql "select (select id from emails where thread_id = t.id
+    order by received_at desc, id desc limit 1) from threads t where mailbox = 'archive'
+    order by latest_at, id limit 1")
+  log_mark
+  key $KEY_G shift
+  check "G loads the rest of the archive" wait_for 5 log_since "loaded $archived emails in archive"
+  check "and goes to its last message, the oldest" wait_for 3 equals "$(selected)" "$oldest_archived"
+  sleep 0.5
+  shot 15b-archive-end
+  key $KEY_G
+  wait_for 3 selected_is "$newest_archived"
+  check "g back to the first" equals "$(selected)" "$newest_archived"
+
+  step "⌃D and ⌃U in a list: half a page down and up, gliding, the selection staying where it is"
+  for _ in 1 2 3 4 5; do
+    key $KEY_J
+  done
+  sleep 0.5
+  lower=$(selected)
+  check "j five times: a message lower on the page" \
+    bash -c "[[ -n '$lower' && '$lower' != '$newest_archived' ]]"
+  before=$(at "email $lower in the list")
+  # The mouse over it: it's already selected.
+  move_to "${before%,*}" "${before#*,}"
+  sleep 0.3
+  log_mark
+  key $KEY_D ctrl
+  check "⌃D: half a page down" wait_for 3 log_since "scrolled half a page down"
+  sleep 0.6
+  check "the same message is still selected" equals "$(selected)" "$lower"
+  check "gliding there, not jumping" list_moved_smoothly "$lower"
+  after=$(at_since "email $lower in the list")
+  check "it went up the page by half of it" \
+    bash -c "((${before#*,} - ${after#*,} > $((WH / 4)) && ${before#*,} - ${after#*,} < $((WH * 3 / 4))))"
+  shot 15c-archive-half-page-down
+  move_to "${before%,*}" "$((${before#*,} + 3))"
+  sleep 0.3
+  check "a nudge of the mouse doesn't select the message that went by under it" \
+    bash -c "! (tail -n +$log_start '$log' | grep -q 'selected email')"
+  log_mark
+  key $KEY_U ctrl
+  check "⌃U: half a page up" wait_for 3 log_since "scrolled half a page up"
+  sleep 0.6
+  check "the same message still" equals "$(selected)" "$lower"
+  check "where it was on the page" wait_for 3 in_list_near "$lower" "${before#*,}"
+  key $KEY_G
+  wait_for 3 selected_is "$newest_archived"
+  check "g: back to the first" equals "$(selected)" "$newest_archived"
+}
+
+scenario_menu() {
+  step "The ⋮ menu by keyboard: 0 opens it, and the keys move through it as through a list"
+  log_mark
+  key $KEY_0
+  check "0 opens the ⋮ menu" wait_for 3 log_since "opened the more menu"
+  check "its first row picked: the appearance, as the system has it" \
+    wait_for 3 log_since "more menu: system"
+  sleep 0.4
+  shot 11-more-menu
+  key $KEY_L
+  check "l: the next group, the settings" wait_for 3 log_since "more menu: settings"
+  log_mark
+  key $KEY_H
+  check "h: back to the appearance" wait_for 3 log_since "more menu: system"
+  key $KEY_G shift
+  check "G: the last row, the shortcuts" wait_for 3 log_since "more menu: shortcuts"
+  log_mark
+  key $KEY_G
+  check "g: the first row" wait_for 3 log_since "more menu: system"
+  key $KEY_ESCAPE
+  check "Escape closes it" wait_for 3 log_since "closed the menu"
+  log_mark
+  key $KEY_J
+  check "and the keys are the list's again" wait_for 3 log_since "selected email"
+
+  step "Dark mode, from the ⋮ menu"
+  log_mark
+  key $KEY_1
+  check "1 shows the inbox" wait_for 3 log_since "showed tab inbox"
+  key $KEY_0
+  key $KEY_J
+  key $KEY_J
+  check "the Dark row" wait_for 3 log_since "more menu: dark"
+  key $KEY_RETURN
+  check "Return switches to dark" wait_for 3 log_since "appearance: dark"
+  check "remembered" equals "$(sql "select value from settings where key = 'theme'")" dark
+  sleep 0.6
+  shot 16a-dark-inbox
+  log_mark
+  key $KEY_2
+  check "2 shows Sent" wait_for 3 log_since "showed tab sent"
+  check "its name over it" wait_for 3 log_has "title sent at "
+  key $KEY_G shift
+  check "G: my reply to Maria's proposal, the oldest" wait_for 3 selected_is "$proposal_reply"
+  key $KEY_RETURN
+  check "in its thread" wait_for 3 log_since "showed thread of email $proposal_reply: 3 messages"
+  sleep 0.6
+  shot 16b-dark-thread
+  log_mark
+  key $KEY_ESCAPE
+  check "Escape back to Sent's list, my reply selected" wait_for 3 log_since "showed list"
+  log_mark
+  key $KEY_A
+  check "a on it there archives its thread too: Maria's contract" \
+    wait_for 3 log_since "archived email $contract"
+  check "mine stays in Sent" equals "$(mailbox_of "$proposal_reply")" sent
+  log_mark
+  key $KEY_Z cmd
+  check "⌘Z brings hers back" wait_for 3 log_since "undid Archived of email $proposal_reply"
+  check "to the inbox" equals "$(mailbox_of "$contract")" inbox
+  log_mark
+  key $KEY_0
+  key $KEY_RETURN
+  check "back to the system's appearance, the ⋮ menu's first row" \
+    wait_for 3 log_since "appearance: system"
+}
+
+scenario_trash() {
+  step "Permanently delete this thread, under a thread in the Trash, deletes it for good, after asking"
+  log_mark
+  key $KEY_BACKSPACE shift
+  check "⇧⌫ shows the Trash" wait_for 3 log_since "showed tab trash"
+  lunch=$(id_of "Lunch moved to Thursday")
+  check "the sample's lunch is there" equals "$(mailbox_of "$lunch")" trash
+  key $KEY_G shift
+  wait_for 3 selected_is "$lunch"
+  check "G: the lunch, the oldest" selected_is "$lunch"
+  log_mark
+  key $KEY_RETURN
+  check "Return opens it" wait_for 3 log_since "opened email $lunch"
+  check "stamped Deleted" wait_for 3 labeled "$lunch" Deleted
+  check "Permanently delete this thread is on the page" \
+    wait_for 3 log_since "delete thread button of email $lunch at "
+  check "under it, in the middle" \
+    wait_for 3 centered_under "delete thread button of email $lunch" "text of email $lunch"
+  sleep 0.8
+  shot 16bc-delete-thread
+  position=$(at "delete thread button of email $lunch")
+  log_mark
+  click "${position%,*}" "${position#*,}"
+  check "it asks first" wait_for 3 log_since "asked about deleting the thread of email $lunch"
+  sleep 0.4
+  shot 16bd-delete-thread-question
+  key $KEY_ESCAPE
+  check "Escape: no" wait_for 3 log_since "cancelled deleting the thread of email $lunch"
+  check "it's still there" equals "$(mailbox_of "$lunch")" trash
+  log_mark
+  click "${position%,*}" "${position#*,}"
+  check "it asks again" wait_for 3 log_since "asked about deleting the thread of email $lunch"
+  key $KEY_RETURN
+  check "Return: deleted for good" \
+    wait_for 3 log_since "deleted the thread of email $lunch for good: 1 emails"
+  check "gone from the database" equals "$(sql "select count(*) from emails where id = $lunch")" 0
+  check "the page goes back to the Trash's list" wait_for 3 log_since "showed list"
+  check "with the row before it selected, the last now" equals "$(mailbox_of "$(selected)")" trash
+
+  step "The Trash keeps mail 30 days; Permanently delete all, under it, deletes all of it for good, after asking"
+  log_mark
+  key $KEY_BACKSPACE shift
+  check "⇧⌫ shows the Trash" wait_for 3 log_since "showed tab trash"
+  check "its name over it" wait_for 3 log_has "title trash at "
+  trashed=$(sql "select count(*) from $MAIL where mailbox = 'trash'")
+  # What's waiting to be sent (a send still queued for the server) stays until it's gone.
+  waiting=$(sql "select count(*) from $MAIL e where mailbox = 'trash' and exists
+    (select 1 from pending_changes p where p.email_id = e.id and p.change = 'send')")
+  doomed=$((trashed - waiting))
+  check "with mail in it" bash -c "(( $doomed > 0 ))"
+  key $KEY_G shift
+  sleep 0.3
+  last=$(selected)
+  check "Permanently delete all is on the page" wait_for 3 log_has "empty trash button at "
+  check "under the last, in the middle" \
+    wait_for 3 centered_under "empty trash button" "email $last in the list"
+  sleep 0.8
+  shot 16c-trash
+  position=$(at "empty trash button")
+  log_mark
+  click "${position%,*}" "${position#*,}"
+  check "it asks first" wait_for 3 log_since "asked about emptying the trash"
+  sleep 0.4
+  shot 16d-empty-trash-question
+  key $KEY_ESCAPE
+  check "Escape: no" wait_for 3 log_since "cancelled emptying the trash"
+  check "the Trash keeps it all" \
+    equals "$(sql "select count(*) from $MAIL where mailbox = 'trash'")" "$trashed"
+  log_mark
+  click "${position%,*}" "${position#*,}"
+  check "it asks again" wait_for 3 log_since "asked about emptying the trash"
+  key $KEY_RETURN
+  check "Return: everything in it deleted for good (but what's waiting to be sent)" \
+    wait_for 3 log_since "emptied the trash: $doomed emails"
+  check "nothing else left in it" \
+    equals "$(sql "select count(*) from $MAIL where mailbox = 'trash'")" "$waiting"
+  if ((waiting == 0)); then
+    check "its list says so, with its drawing" wait_for 3 log_since "drawing of empty trash at "
+  fi
+  sleep 0.8
+  shot 16e-trash-emptied
+  # For the relaunch: a message in the Trash for 31 days (its time there set back by hand).
+  log_mark
+  key $KEY_1
+  check "1 shows the inbox" wait_for 3 log_since "showed tab inbox"
+  key $KEY_G
+  check "g: the build, the newest" wait_for 3 selected_is "$build"
+  aged=$(selected)
+  key $KEY_BACKSPACE
+  check "⌫ moves the selected one to the Trash" wait_for 3 log_since "moved email $aged to trash"
+  sqlite3 -cmd ".timeout 3000" "$db" \
+    "update threads set trashed_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now', '-31 days')
+     where id = (select thread_id from emails where id = $aged)"
+
+  step "Quit and relaunch: everything stays as it was"
+  key $KEY_Q cmd
+  check "⌘Q quits" wait_for 5 app_exited
+  # The inbox lists everything in it, a row for each thread.
+  inbox_count=$(sql "select count(*) from threads where mailbox = 'inbox'")
+  log_mark
+  launch
+  check "no sample mail added twice" bash -c "! (tail -n +$log_start '$log' | grep -q 'added sample mail')"
+  check "the inbox is as it was" wait_for 5 log_since "loaded $inbox_count emails in inbox"
+  check "what's been in the Trash 30 days is deleted for good as it starts" \
+    wait_for 5 log_since "deleted 1 emails after 30 days in the trash"
+  check "it's gone" equals "$(sql "select count(*) from emails where id = $aged")" 0
+  check "the thread deleted for good is still gone" \
+    equals "$(sql "select count(*) from emails where id = $lunch")" 0
+  check "and the Trash, emptied, is empty" \
+    equals "$(sql "select count(*) from $MAIL where mailbox = 'trash'")" 0
+  shot 18-relaunched
+  key $KEY_Q cmd
+  wait_for 5 app_exited
+}
+
+scenario_settings() {
+  step "Settings and shortcuts"
+  key $KEY_COMMA cmd
+  check "⌘, shows the settings" wait_for 3 log_has "showed settings"
+  sleep 0.5
+  shot 17a-settings
+  key $KEY_ESCAPE
+  key $KEY_SLASH cmd
+  sleep 0.5
+  shot 17b-shortcuts
+  key $KEY_ESCAPE
+}
+
+# MARK: Run
+
+start_recording
+for ((number = 1; number <= ${#chosen[@]}; number++)); do
+  run_scenario "$number" "${chosen[number - 1]}"
 done
-sleep 0.5
-lower=$(selected)
-check "j five times: a message lower on the page" \
-  bash -c "[[ -n '$lower' && '$lower' != '$newest_archived' ]]"
-before=$(at "email $lower in the list")
-# The mouse over it: it's already selected.
-move_to "${before%,*}" "${before#*,}"
-sleep 0.3
-log_mark
-key $KEY_D ctrl
-check "⌃D: half a page down" wait_for 3 log_since "scrolled half a page down"
-sleep 0.6
-check "the same message is still selected" equals "$(selected)" "$lower"
-check "gliding there, not jumping" list_moved_smoothly "$lower"
-after=$(at_since "email $lower in the list")
-check "it went up the page by half of it" \
-  bash -c "((${before#*,} - ${after#*,} > $((WH / 4)) && ${before#*,} - ${after#*,} < $((WH * 3 / 4))))"
-shot 15c-archive-half-page-down
-move_to "${before%,*}" "$((${before#*,} + 3))"
-sleep 0.3
-check "a nudge of the mouse doesn't select the message that went by under it" \
-  bash -c "! (tail -n +$log_start '$log' | grep -q 'selected email')"
-log_mark
-key $KEY_U ctrl
-check "⌃U: half a page up" wait_for 3 log_since "scrolled half a page up"
-sleep 0.6
-check "the same message still" equals "$(selected)" "$lower"
-back=$(at_since "email $lower in the list")
-check "where it was on the page" close_to "${back#*,}" "${before#*,}"
-key $KEY_G
-wait_for 3 selected_is "$newest_archived"
-check "g: back to the first" equals "$(selected)" "$newest_archived"
-
-step "The ⋮ menu by keyboard: 0 opens it, and the keys move through it as through a list"
-log_mark
-key $KEY_0
-check "0 opens the ⋮ menu" wait_for 3 log_since "opened the more menu"
-check "its first row picked: the appearance, as the system has it" \
-  wait_for 3 log_since "more menu: system"
-sleep 0.4
-shot 11-more-menu
-key $KEY_L
-check "l: the next group, the settings" wait_for 3 log_since "more menu: settings"
-log_mark
-key $KEY_H
-check "h: back to the appearance" wait_for 3 log_since "more menu: system"
-key $KEY_G shift
-check "G: the last row, the shortcuts" wait_for 3 log_since "more menu: shortcuts"
-log_mark
-key $KEY_G
-check "g: the first row" wait_for 3 log_since "more menu: system"
-key $KEY_ESCAPE
-check "Escape closes it" wait_for 3 log_since "closed the menu"
-log_mark
-key $KEY_J
-check "and the keys are the list's again" wait_for 3 log_since "selected email"
-
-step "Dark mode, from the ⋮ menu"
-log_mark
-key $KEY_1
-check "1 shows the inbox" wait_for 3 log_since "showed tab inbox"
-key $KEY_0
-key $KEY_J
-key $KEY_J
-check "the Dark row" wait_for 3 log_since "more menu: dark"
-key $KEY_RETURN
-check "Return switches to dark" wait_for 3 log_since "appearance: dark"
-check "remembered" equals "$(sql "select value from settings where key = 'theme'")" dark
-sleep 0.6
-shot 16a-dark-inbox
-log_mark
-key $KEY_2
-check "2 shows Sent" wait_for 3 log_since "showed tab sent"
-check "its name over it" wait_for 3 log_has "title sent at "
-key $KEY_J
-check "j: the reply, under the new message sent after it" wait_for 3 selected_is "$reply"
-key $KEY_RETURN
-check "the reply in its thread" wait_for 3 log_since "showed thread of email $reply: 2 messages"
-sleep 0.6
-shot 16b-dark-thread
-log_mark
-key $KEY_ESCAPE
-check "Escape back to Sent's list, my reply selected" wait_for 3 log_since "showed list"
-log_mark
-key $KEY_A
-check "a on it there archives its thread too: Jana's message" \
-  wait_for 3 log_since "archived email $dinner"
-check "mine stays in Sent" equals "$(mailbox_of "$reply")" sent
-log_mark
-key $KEY_Z cmd
-check "⌘Z brings hers back" wait_for 3 log_since "undid Archived of email $reply"
-check "to the inbox" equals "$(mailbox_of "$dinner")" inbox
-log_mark
-key $KEY_0
-key $KEY_RETURN
-check "back to the system's appearance, the ⋮ menu's first row" \
-  wait_for 3 log_since "appearance: system"
-
-step "Permanently delete this thread, under a thread in the Trash, deletes it for good, after asking"
-log_mark
-key $KEY_BACKSPACE shift
-check "⇧⌫ shows the Trash" wait_for 3 log_since "showed tab trash"
-lunch=$(id_of "Lunch moved to Thursday")
-check "the sample's lunch is there" equals "$(mailbox_of "$lunch")" trash
-key $KEY_G shift
-wait_for 3 selected_is "$lunch"
-check "G: the lunch, the oldest" selected_is "$lunch"
-log_mark
-key $KEY_RETURN
-check "Return opens it" wait_for 3 log_since "opened email $lunch"
-check "stamped Deleted" wait_for 3 labeled "$lunch" Deleted
-check "Permanently delete this thread is on the page" \
-  wait_for 3 log_since "delete thread button of email $lunch at "
-check "under it, in the middle" \
-  wait_for 3 centered_under "delete thread button of email $lunch" "text of email $lunch"
-sleep 0.8
-shot 16bc-delete-thread
-position=$(at "delete thread button of email $lunch")
-log_mark
-click "${position%,*}" "${position#*,}"
-check "it asks first" wait_for 3 log_since "asked about deleting the thread of email $lunch"
-sleep 0.4
-shot 16bd-delete-thread-question
-key $KEY_ESCAPE
-check "Escape: no" wait_for 3 log_since "cancelled deleting the thread of email $lunch"
-check "it's still there" equals "$(mailbox_of "$lunch")" trash
-log_mark
-click "${position%,*}" "${position#*,}"
-check "it asks again" wait_for 3 log_since "asked about deleting the thread of email $lunch"
-key $KEY_RETURN
-check "Return: deleted for good" \
-  wait_for 3 log_since "deleted the thread of email $lunch for good: 1 emails"
-check "gone from the database" equals "$(sql "select count(*) from emails where id = $lunch")" 0
-check "the page goes back to the Trash's list" wait_for 3 log_since "showed list"
-check "with the row before it selected, the last now" equals "$(mailbox_of "$(selected)")" trash
-
-step "The Trash keeps mail 30 days; Permanently delete all, under it, deletes all of it for good, after asking"
-log_mark
-key $KEY_BACKSPACE shift
-check "⇧⌫ shows the Trash" wait_for 3 log_since "showed tab trash"
-check "its name over it" wait_for 3 log_has "title trash at "
-trashed=$(sql "select count(*) from $MAIL where mailbox = 'trash'")
-# What's waiting to be sent (a send still queued for the server) stays until it's gone.
-waiting=$(sql "select count(*) from $MAIL e where mailbox = 'trash' and exists
-  (select 1 from pending_changes p where p.email_id = e.id and p.change = 'send')")
-doomed=$((trashed - waiting))
-check "with mail in it" bash -c "(( $doomed > 0 ))"
-key $KEY_G shift
-sleep 0.3
-last=$(selected)
-check "Permanently delete all is on the page" wait_for 3 log_has "empty trash button at "
-check "under the last, in the middle" \
-  wait_for 3 centered_under "empty trash button" "email $last in the list"
-sleep 0.8
-shot 16c-trash
-position=$(at "empty trash button")
-log_mark
-click "${position%,*}" "${position#*,}"
-check "it asks first" wait_for 3 log_since "asked about emptying the trash"
-sleep 0.4
-shot 16d-empty-trash-question
-key $KEY_ESCAPE
-check "Escape: no" wait_for 3 log_since "cancelled emptying the trash"
-check "the Trash keeps it all" \
-  equals "$(sql "select count(*) from $MAIL where mailbox = 'trash'")" "$trashed"
-log_mark
-click "${position%,*}" "${position#*,}"
-check "it asks again" wait_for 3 log_since "asked about emptying the trash"
-key $KEY_RETURN
-check "Return: everything in it deleted for good (but what's waiting to be sent)" \
-  wait_for 3 log_since "emptied the trash: $doomed emails"
-check "nothing else left in it" \
-  equals "$(sql "select count(*) from $MAIL where mailbox = 'trash'")" "$waiting"
-if ((waiting == 0)); then
-  check "its list says so, with its drawing" wait_for 3 log_since "drawing of empty trash at "
-fi
-sleep 0.8
-shot 16e-trash-emptied
-# For the relaunch: a message in the Trash for 31 days (its time there set back by hand).
-log_mark
-key $KEY_1
-check "1 shows the inbox" wait_for 3 log_since "showed tab inbox"
-sleep 0.3
-# Not Jana's thread, the first: my reply in it waits to be sent, and stays (`Store::doomed`).
-key $KEY_J
-wait_for 3 selected_subject_is "[waterway] Build failed on main"
-check "j: the build, under Jana's thread" \
-  equals "$(selected_subject)" "[waterway] Build failed on main"
-aged=$(selected)
-key $KEY_BACKSPACE
-check "⌫ moves the selected one to the Trash" wait_for 3 log_since "moved email $aged to trash"
-sqlite3 -cmd ".timeout 3000" "$db" \
-  "update threads set trashed_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now', '-31 days')
-   where id = (select thread_id from emails where id = $aged)"
-
-step "Settings and shortcuts"
-key $KEY_COMMA cmd
-check "⌘, shows the settings" wait_for 3 log_has "showed settings"
-sleep 0.5
-shot 17a-settings
-key $KEY_ESCAPE
-key $KEY_SLASH cmd
-sleep 0.5
-shot 17b-shortcuts
-key $KEY_ESCAPE
-
-step "Quit and relaunch: everything stays as it was"
-key $KEY_Q cmd
-check "⌘Q quits" wait_for 5 app_exited
-# The inbox lists everything in it, a row for each thread.
-inbox_count=$(sql "select count(*) from threads where mailbox = 'inbox'")
-log_mark
-launch
-check "no sample mail added twice" bash -c "! (tail -n +$log_start '$log' | grep -q 'added sample mail')"
-check "the inbox is as it was" wait_for 5 log_since "loaded $inbox_count emails in inbox"
-check "what's been in the Trash 30 days is deleted for good as it starts" \
-  wait_for 5 log_since "deleted 1 emails after 30 days in the trash"
-check "it's gone" equals "$(sql "select count(*) from emails where id = $aged")" 0
-check "the blocked sender's message is in Blocked" equals "$(mailbox_of "$partnership")" blocked
-check "Jana's message and the reply are still a thread" same_thread "$dinner" "$reply"
-shot 18-relaunched
-key $KEY_Q cmd
-wait_for 5 app_exited
 stop_recording
 [[ -z "$record" ]] || check "the screen recording is a playable video" \
   bash -c "ffprobe -v error -show_entries format=duration -of csv=p=0 '$out/recording.mp4' | grep -Eq '^[1-9][0-9]+\.'"
@@ -2065,5 +2211,14 @@ stop_input
 
 printf '\n'
 script/e2e/inputs "$out" | tee "$out/inputs.txt"
-printf '\n%d passed, %d failed\nRecording, screenshots and log: %s\n' "$passed" "$failed" "$out"
+# Each scenario's checks passed, and where it stopped.
+printf '\n'
+for name in "${chosen[@]}"; do
+  printf '  %-12s %3d passed' "$name" "$(grep -c "^✓ $name " "$results")"
+  grep "^✗ $name " "$results" | head -1 | sed "s/^✗ $name /, then ✗ /" | tr -d '\n'
+  printf '\n'
+done
+[[ ! -s "$out/notes.txt" ]] || { printf '\n' && sed 's/^ *//' "$out/notes.txt"; }
+passed=$(grep -c '^✓' "$results") failed=$(grep -c '^✗' "$results")
+printf '\n%d passed, %d failed\nRecording, screenshots and logs: %s\n' "$passed" "$failed" "$out"
 ((failed == 0))

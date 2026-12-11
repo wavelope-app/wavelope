@@ -442,11 +442,12 @@ database from a newer Waterway (a higher version than this one knows) isn't open
 cargo test        # storage, search, actions and undo, languages, addresses, formatting
 cargo fmt --check # the code is rustfmt's (rustfmt.toml); `cargo fmt` formats it
 cargo clippy --all-targets
-script/vm/e2e     # the app end to end, with a screen recording, in a macOS VM (below)
+script/vm/e2e     # the app end to end, in scenarios, in a macOS VM (below)
 ```
 
 `script/e2e/run` launches `Waterway.app` on a throwaway database with the sample mail and drives it
-with real keyboard and mouse events: it moves through the inbox, Sort through (to the last and the
+with real keyboard and mouse events, in scenarios (`script/e2e/run --list`), each on a new database
+of its own: none starts from what another left. Between them, it moves through the inbox, Sort through (to the last and the
 first, a new sender's among the rest by date, read and unread in one list), copies a new sender's
 address, sees the band over their message and its label, New sender, stamped by the sheet level
 with the subject (Sort through's drawer staying pulled out), sees it marked read after 3 seconds
@@ -497,7 +498,11 @@ with the button under its last row, each in the middle (Escape at the question f
 opens the
 settings and the shortcuts, and quits and relaunches, a message 30 days in the Trash (by hand)
 deleted for good as it starts. Each step is checked against the app's log (`WATERWAY_DEBUG`) and the
-database. Screenshots, the log and a recording go to `target/e2e/<timestamp>/`.
+database. A scenario stops at its first failed check (a screenshot, `failed-<scenario>.png`, and the
+end of its app log say where it was), and the next one starts; at the end, each one's count of
+checks passed and where it stopped. `script/e2e/run thread reply` runs only those. Screenshots go
+to `target/e2e/<timestamp>/` (and a screen recording, with `--record`), each scenario's database
+and app log to a folder of its own there (`01-launch/`).
 
 The keys, clicks and scrolls go through one driver for the whole run (`uihelper serve`,
 `script/e2e/uihelper.swift`). It posts each event once the one before has arrived in the app, which
@@ -505,7 +510,8 @@ logs every event it takes off its queue with the tag the driver put on it (`inpu
 `input_log.rs`), and posts one that hasn't arrived again (the app takes each tag once). The run's
 `inputs.txt` says what was posted again, what never arrived and where it was lost
 (`script/e2e/inputs`: the driver's log, its session event tap's and the app's). `script/e2e/run
---no-record` leaves out the recording, `--one-shot` posts each input from a helper of its own at a
+--record` records the screen too (in the VM, it more than doubled the load and filled the memory:
+the run took 600–800 s against 230, each launch slower than the one before), `--one-shot` posts each input from a helper of its own at a
 hand's pace (as before the driver, which lost the end of what it posted as it exited),
 `--post-to-pid` sends keys straight to the app, and `--load N` keeps N more cores busy;
 `script/vm/e2e` passes them on.
