@@ -7,8 +7,15 @@ Newest first within each section. See TASK.md for the brief.
 
 ### The e2e (branch `e2e-input`)
 
-- [ ] e2e-plan.md's steps 4 and 5: the off-screen gpui runner for what needs no VM; the VM's
-      suite in `core` and `full`.
+- [ ] e2e-plan.md's step 5: the VM's suite in `core` and `full`; AGENTS.md (Build and test, the
+      log lines, the VM's quirks) and README's testing section. Dark mode left the VM with the ⋮
+      menu (step 4): `core` should see it once more in a real window (its title bar is macOS's),
+      and the new sender's band and the HTML newsletter, which the plan gave `core`, are checked
+      off screen now, the VM only opening them for its pictures.
+- [ ] Off screen, the window is never active (the run loop would put it on screen), so gpui's
+      focus and blur listeners never run there: leaving a field is the VM's alone. Moving the
+      app's animations onto gpui's clock (`cx.background_executor().now()`, about 70 places)
+      would let `Ui::advance` drive them, and the motion checks stop waiting on real time.
 - [ ] The glide after a reply is sent gets few frames: one between its ends in a run on a quiet
       VM (2026-12-11), where j and k glide in many. Something may hold the main thread as it
       starts (the keyboard put back to U.S. as the reply goes, the lists read again). The e2e
@@ -196,6 +203,38 @@ Newest first within each section. See TASK.md for the brief.
       Slovak reply marks its words as misspelled).
 
 ## Done
+
+### 2026-12-11: The UI tested off screen on this Mac, `script/ui-test` (branch `e2e-input`)
+
+- e2e-plan.md's step 4. The app's own main window opens in gpui's `VisualTestAppContext` on the
+  real Mac platform (the `ui-tests` feature, `src/ui_tests.rs`), at -10000,-10000 and not focused
+  (`place_window`), drawn by the real Metal renderer; keys go to gpui's dispatch, text through
+  the window's input handler, clicks, mouse moves and scrolls as gpui events. Its tasks and timers
+  are on gpui's test clock (`Ui::advance`: the read countdown's 3 s at once); the app's animations
+  read `Instant::now`, so a check of something moving lets real time pass, frames drawn
+  (`Ui::wait`). Whatever would reach past the app checks `off_screen()` (the pasteboard, `open`,
+  the browser, the input source, the network). Each scenario is a process on a new database with
+  the sample mail, six at once, and checks the same log lines as the VM's, the database and the
+  test platform's clipboard; pictures in Display P3, as the window draws them.
+- 15 scenarios, 497 checks, in about 22 s: the lists, the drawers and tabs by key, a new sender
+  (band, label, read after 3 s, approved, x), Spam and a message held out of a thread, reading
+  through a thread (quote, j/k, the mouse over a message, m, h, an attachment, archiving from a
+  page), Get back to (d, s, going on after sorting), writing (language, ⌘S, rich text, the drawers
+  over the drafts, discarding), a reply (Slovak, its signature, sent in place, a on my reply, l/h,
+  Sent's thread), search, blocking, the ⋮ menu and dark mode, deleting and the Trash's questions,
+  the Trash's buttons, News (images, sticker, links, Get back to) and the archive (pages, long
+  messages, ⌃U/⌃D in a thread and a list). The motion checks, on the real clock, held in every
+  repeat (archive 4 of 4, thread 3 of 3, reply 2 of 2).
+- The VM's suite is what needs macOS (its text system and keyboards, real windows, a real
+  double-click, Preview, the pasteboard, launching) and the plan's `core`: 13 scenarios, 201
+  checks, all passing, nothing posted again (555 checks before). One new check there: Waterway
+  stays in front as Preview opens an attachment in the background (`app_in_front`).
+- Made active (AppKit told its window was key, then the run loop run a moment so gpui's macOS
+  window would hear it), the off-screen window showed: the window server got it and put about
+  100 points of it on the screen, which the operator saw. Without the run loop the window server
+  never has it at all (a watcher of `CGWindowListCopyWindowInfo` through a full run saw only the
+  process's 0×0 window). AGENTS.md: never run the run loop off screen.
+- Off screen, a scenario named twice runs once (two would share a folder and a database).
 
 ### 2026-12-11: The e2e's machinery a skill's kit, shared with Self; one VM, `macos-dev` (branch `e2e-input`)
 
