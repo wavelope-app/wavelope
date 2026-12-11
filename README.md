@@ -461,7 +461,9 @@ log say where); the checks read the same log lines (`WATERWAY_DEBUG`), the datab
 clipboard (the test platform's own). Between them, it moves through Sort through with j, k, g, G
 and l, copies a new sender's address with `c`, goes from drawer to drawer with Tab and ⇧Tab, opens
 each drawer with `⇧` and its key, goes from tab to tab with ⌥Tab and ⇧⌥Tab, shows the tabs by
-their digits (none past 4). Each scenario's log, database and pictures (drawn by the renderer: no
+their digits (none past 4), and blocks a new sender with `e` (their message flying to Blocked's
+drawer, the change queued for the server), lets them in with ⌘Z and blocks them again, shows
+Blocked with `⇧E` (Space opening its newest). Each scenario's log, database and pictures (drawn by the renderer: no
 title bar's buttons) are in `target/ui-tests/<scenario>/`, in Display P3 as the window draws them (the file says so).
 The app's animations run on the real
 clock, so a picture of something moving waits for it (`Ui::wait`). What needs macOS's own path for
@@ -488,9 +490,7 @@ opens an attachment, replies in Slovak at the bottom of the thread (the language
 signature following the `.sk` address, the keyboard back to U.S. after) and sees the reply show at
 once in its place in the thread, then the page glide to it (where j puts it), puts a message in Get
 back to with `d` (flying to its drawer), opens that drawer with a click, puts it back with `s` and
-undoes that, opens Sort through again with a click, blocks the new sender skipped (the envelope
-flying to Blocked's drawer, Blocked shown with `⇧E`, Space opening its newest), undoes it and
-blocks them again, shows tabs
+undoes that, opens Sort through again with a click, shows tabs
 with the number row on the Slovak keyboard, opens the reply in Sent and moves through its thread
 with k, the mouse moving over a message and a click, writes a new message on a page of its own (a
 misspelled last word in the subject underlined on leaving it with Tab) and closes it as a draft,

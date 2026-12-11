@@ -13,6 +13,7 @@
 //! its database and pictures). What needs macOS's own path for input (the text system, keyboard
 //! layouts, the input sources), real windows or real time stays in the VM.
 
+mod block;
 mod drawers;
 mod lists;
 
@@ -37,7 +38,20 @@ use crate::{keys, sample, store::Store, theme, window_state};
 type Scenario = fn(&mut Ui) -> Checked;
 
 /// Every scenario, in the order they're listed.
-const SCENARIOS: &[(&str, Scenario)] = &[("lists", lists::run), ("drawers", drawers::run)];
+const SCENARIOS: &[(&str, Scenario)] = &[
+    ("lists", lists::run),
+    ("drawers", drawers::run),
+    ("block", block::run),
+];
+
+/// The messages, each with the mailbox it's in (its thread's, mine in Sent or Drafts or the Trash
+/// with it: `store/rows.rs`'s `MAILBOX_OF`) and its thread's place, as the VM's `$MAIL` has them:
+/// `select … from {MAIL}`.
+pub const MAIL: &str =
+    "(select e.*, case when e.role = 'received' then coalesce(t.mailbox, 'inbox')
+    when t.mailbox is 'trash' then 'trash' when e.role = 'sent' then 'sent' else 'drafts' end
+    as mailbox, t.mailbox as thread_mailbox, t.also_in, t.trashed_at
+  from emails e join threads t on t.id = e.thread_id)";
 
 /// A frame, as the window draws them while something moves.
 const FRAME: Duration = Duration::from_millis(16);
@@ -418,6 +432,21 @@ impl Ui {
             .expect("run the query");
         let rows: Vec<String> = rows.map(|row| row.unwrap().join("|")).collect();
         rows.join("\n")
+    }
+
+    /// The sample's message with `subject` (the first, if there are more).
+    pub fn id_of(&self, subject: &str) -> i64 {
+        let subject = subject.replace('\'', "''");
+        let id = self.sql(&format!(
+            "select id from emails where subject = '{subject}' order by id limit 1"
+        ));
+        id.parse()
+            .unwrap_or_else(|_| panic!("no message {subject:?}"))
+    }
+
+    /// The mailbox message `id` is in (`MAIL`'s).
+    pub fn mailbox_of(&self, id: i64) -> String {
+        self.sql(&format!("select mailbox from {MAIL} where id = {id}"))
     }
 
     /// The message selected last, as the log says (`selected email N`).

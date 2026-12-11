@@ -26,7 +26,7 @@ source script/e2e/config.sh
 source script/e2e/kit/e2e.sh
 
 # Every scenario, in the order they run.
-scenarios=(launch new-sender spam drawers thread reply later block compose news search toolbar delete archive menu trash settings)
+scenarios=(launch new-sender spam drawers thread reply later compose news search toolbar delete archive menu trash settings)
 db_name=mail.sqlite
 # The app on the scenario's database ($db): the kit runs it in the background, its output to $log.
 start_app() {
@@ -945,52 +945,6 @@ scenario_later() {
   log_mark
   click "${position%,*}" "${position#*,}"
   check "a click on Sort through's drawer opens it" wait_for 3 log_since "showed tab inbox"
-}
-
-scenario_block() {
-  step "e blocks a sender: their mail goes to Blocked, a drawer (a new sender's: it doesn't ask)"
-  key $KEY_G
-  for _ in 1 2 3 4 5; do key $KEY_J; done
-  check "g and j five times: the new sender's, unread" wait_for 3 selected_is "$partnership"
-  blocked_sender="select blocked from senders where address = 'lukas@bergerconsulting.de'"
-  log_mark
-  key $KEY_E
-  check "e blocks its sender" wait_for 3 log_since "blocked sender lukas@bergerconsulting.de"
-  check "the message flies to Blocked's drawer" wait_for 3 log_since "flew email $partnership to blocked"
-  check "it's in Blocked" equals "$(mailbox_of "$partnership")" blocked
-  check "the sender is blocked" equals "$(sql "$blocked_sender")" 1
-  check "the change waits to be sent to the server" \
-    equals "$(sql "select change from pending_changes where email_id = $partnership order by id desc limit 1")" "mailbox=blocked"
-  sleep 1.3
-  log_mark
-  key $KEY_Z cmd
-  check "⌘Z unblocks them" \
-    wait_for 3 log_since "undid Blocked lukas@bergerconsulting.de of email $partnership"
-  check "the message is back in the inbox" equals "$(mailbox_of "$partnership")" inbox
-  check "the sender isn't blocked" equals "$(sql "$blocked_sender")" 0
-  check "and it's selected again" wait_for 3 selected_is "$partnership"
-  sleep 1.3
-  log_mark
-  key $KEY_E
-  check "e blocks them again" wait_for 3 log_since "blocked sender lukas@bergerconsulting.de"
-  check "in Blocked again" equals "$(mailbox_of "$partnership")" blocked
-  sleep 1.3
-  log_mark
-  key $KEY_E shift
-  check "⇧E shows Blocked" wait_for 3 log_since "showed tab blocked"
-  check "with their message and the sample's" wait_for 3 log_since "loaded 2 emails in blocked"
-  sleep 0.5
-  shot 08d-blocked
-  kevin=$(id_of "Quick question about your signups")
-  key $KEY_SPACE
-  check "Space opens the newest, the sample's, as Return does" wait_for 3 log_since "opened email $kevin"
-  sleep 0.5
-  shot 08e-blocked-message
-  key $KEY_ESCAPE
-  check "Escape goes back" wait_for 3 log_since "showed list"
-  log_mark
-  key $KEY_1
-  check "1 back to the inbox" wait_for 3 log_since "showed tab inbox"
 }
 
 scenario_compose() {
