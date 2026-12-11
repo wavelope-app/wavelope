@@ -30,7 +30,7 @@
 //! leaves it unread.
 //!
 //! A reply is written at the bottom of the thread (`reply`), on a sheet under the others, with its
-//! buttons along the bottom of its sheet.
+//! buttons along the bottom of its sheet, the column gliding to it as to a message (`ToReply`).
 //!
 //! Mail from a sender who isn't approved never loads images or other remote content. The sheet
 //! loads a message's images, and draws them in its text, only for my own mail and an approved
@@ -297,6 +297,9 @@ pub struct EmailView {
     /// The column on its way to the current message (or the end), after j, k, g or G. Scrolling
     /// by hand, Space, a click on a sheet or the reply having the keyboard stop it where it is.
     glide: Option<(Glide, Destination)>,
+    /// A reply opened (or gone back to), which the column glides to once it's been laid out: as
+    /// j and k put a message, a little above the middle of the page.
+    to_reply: Option<ToReply>,
     /// Where the mouse was as ⌃D or ⌃U scrolled the column under it: the messages going by under
     /// it don't become the current one.
     still_mouse: StillMouse,
@@ -559,6 +562,7 @@ impl EmailView {
                 reply_room: 0.,
                 reply_focused: false,
                 glide: None,
+                to_reply: None,
                 still_mouse: StillMouse::default(),
                 logged_labels: None,
                 left: false,
@@ -748,10 +752,10 @@ impl EmailView {
                 self.id()
             ));
         }
-        // It's the column's child after the messages: its top at the top of the page.
+        // The column glides to it once it's been laid out (`ToReply`).
         self.room_below = 0.;
         self.glide = None;
-        self.scroll.scroll_to_top_of_item(self.messages.len());
+        self.to_reply = Some(ToReply::Opened);
         cx.notify();
         Ok(())
     }
@@ -824,7 +828,7 @@ impl EmailView {
                 }
             }
             // It isn't in the column drawn last: there at once.
-            None => self.jump_to(self.current, destination == Destination::End),
+            None => self.jump(destination),
         }
         self.glide = None;
         false
@@ -839,8 +843,13 @@ impl EmailView {
             Destination::End => -end,
             Destination::Offset(offset) => offset,
             Destination::Current if self.current == 0 => px(0.),
-            Destination::Current => {
-                let item = self.scroll.bounds_for_item(self.current)?;
+            Destination::Current | Destination::Reply => {
+                // The reply is the column's child after the messages.
+                let index = match destination {
+                    Destination::Reply => self.messages.len(),
+                    _ => self.current,
+                };
+                let item = self.scroll.bounds_for_item(index)?;
                 let page = self.scroll.bounds();
                 offset_to_show(page.top(), page.size.height, item.top(), item.size.height)
             }
@@ -859,10 +868,19 @@ impl EmailView {
             .messages
             .iter()
             .all(|message| message.sheet_bounds.get().is_some());
-        match self.offset_of(Destination::Current).filter(|_| measured) {
+        // A reply opened with the thread (`r` in a list), once it's been laid out: there.
+        let destination = match self.to_reply {
+            Some(ToReply::Opened) => return true,
+            Some(ToReply::Drawn) => Destination::Reply,
+            None => Destination::Current,
+        };
+        match self.offset_of(destination).filter(|_| measured) {
             Some(target) => {
                 self.scroll.set_offset(point(px(0.), target));
                 self.settling = 0;
+                if destination == Destination::Reply {
+                    self.to_reply = None;
+                }
             }
             // Not laid out yet: another frame (shown as it is after a few).
             None => self.settling -= 1,
@@ -929,13 +947,21 @@ impl EmailView {
             target => {
                 self.glide = None;
                 match (destination, target) {
-                    (Destination::Offset(_), Some(target)) => {
+                    (Destination::Offset(_) | Destination::Reply, Some(target)) => {
                         let x = self.scroll.offset().x;
                         self.scroll.set_offset(point(x, target));
                     }
-                    _ => self.jump_to(self.current, destination == Destination::End),
+                    _ => self.jump(destination),
                 }
             }
+        }
+    }
+
+    /// At `destination` at once, its top at the top of the page (or the end's at the bottom).
+    fn jump(&self, destination: Destination) {
+        match destination {
+            Destination::Reply => self.jump_to(self.messages.len(), false),
+            _ => self.jump_to(self.current, destination == Destination::End),
         }
     }
 
@@ -1996,8 +2022,23 @@ impl Render for EmailView {
                 .max(px(0.))
                 .as_f32();
         }
-        if self.reply_focused {
+        // The reply having the keyboard stops the column where it is, but on its way to the reply.
+        if self.reply_focused && !matches!(self.glide, Some((_, Destination::Reply))) {
             self.glide = None;
+        }
+        // A reply opened: laid out in this frame, then the column glides to it (or, with the
+        // thread still settling, is put there: `settle`).
+        match self.to_reply {
+            Some(ToReply::Opened) if self.reply.is_some() => {
+                self.to_reply = Some(ToReply::Drawn);
+                window.request_animation_frame();
+            }
+            Some(ToReply::Drawn) if self.settling == 0 => {
+                self.to_reply = None;
+                self.glide_to(Destination::Reply, cx);
+            }
+            Some(_) if self.reply.is_none() => self.to_reply = None,
+            _ => {}
         }
         if self.settle() || self.keep_gliding(Instant::now()) {
             window.request_animation_frame();
@@ -2171,6 +2212,18 @@ enum Destination {
     End,
     /// The column's offset (⌃D and ⌃U, half a page down or up).
     Offset(Pixels),
+    /// The reply being written, as the current message: a little above the middle of the page
+    /// (or at its top).
+    Reply,
+}
+
+/// A reply opened, on its way to being glided to: in the column drawn next, then laid out (its
+/// bounds, as the column was drawn last, are its own: before, the child after the messages is the
+/// room under them).
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum ToReply {
+    Opened,
+    Drawn,
 }
 
 /// A ring `size` across, filled clockwise from the top as far as `progress` (0 to 1), over a

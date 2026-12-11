@@ -210,6 +210,19 @@ Newest first within each section. See TASK.md for the brief.
 
 ## Done
 
+### 2026-12-11: A reply glides into place as j and k put a message (on `main`)
+
+- `r` put the reply's top at the top of the page at once (`scroll_to_top_of_item`): with one
+  message in the thread, the reply was right at the top. The operator wanted it as j and k put a
+  message. The column now glides to it, a little above the middle of the page (`offset_to_show`,
+  `Destination::Reply`), or puts it there at once while a thread opening with it settles (`r`
+  in a list). It waits a frame for the reply to be laid out (`ToReply`): before, the column's
+  child after the messages is the room under them. The reply having the keyboard stops any other
+  glide, but not this one.
+- Tests: 224 unit tests. e2e: a new check that the reply's top is a little above the middle of
+  the page, not at its top, and the reply's step passed whole ("the page didn't jump" as it's
+  sent too). The run cascaded later, after an `l` the VM lost (no `key l` in the log).
+
 ### 2026-12-11: Sorting shrinks a message into its envelope where it is (branch `shrink-into-envelope`)
 
 - The operator wanted the fold into an envelope more real: the message shrinking where it is into

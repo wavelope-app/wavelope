@@ -119,12 +119,13 @@ What it's for:
 - **Writing in place.** A new message (`w`, `⌘N` anywhere), a forward or a draft is a page of its
   own, a sheet like a message's with me beside it on the right, what it is under my name. A reply is
   written on a sheet at the bottom of the thread it answers (in a message's own window too), the
-  message it answers keeping its dot meanwhile. Along the bottom of the sheet, its buttons, led by
-  their keys: the language, Close, Discard, and Send on the right. Escape or `⌘W` closes it and
-  keeps the draft, its sheet shrinking into an envelope that flies to the Drafts tab (as when
-  another page is picked meanwhile); a reply only opened, with nothing written, isn't kept. Sent, a
-  new message's envelope flies to the Sent tab, and the page goes back to where it was written from,
-  as closing it does; a reply stays in its thread, the current message.
+  page gliding to it as j and k go to a message, a little above its middle, the message it answers
+  keeping its dot meanwhile. Along the bottom of the sheet, its buttons, led by their keys: the
+  language, Close, Discard, and Send on the right. Escape or `⌘W` closes it and keeps the draft,
+  its sheet shrinking into an envelope that flies to the Drafts tab (as when another page is picked
+  meanwhile); a reply only opened, with nothing written, isn't kept. Sent, a new message's envelope
+  flies to the Sent tab, and the page goes back to where it was written from, as closing it does;
+  a reply stays in its thread, the current message.
 - **Writing in rich text**, with no markers: what's written looks as it will. `⌘B`, `⌘I`, `⌘⇧X`
   and `⌘E` make the selection (or what's typed next) bold, italic, struck through or monospaced;
   `⌘⌥1`–`⌘⌥3` a heading and `⌘⌥0` text again; `⌘⇧8` and `⌘⇧7` a bulleted or numbered list, as

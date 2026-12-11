@@ -147,6 +147,15 @@ rose_into_place() {
   [[ -n "$ys" ]] && (($(awk -v end="$(tail -1 <<<"$ys")" '$1 > end + 40' <<<"$ys" | wc -l) >= 2)) ||
     { echo "    drawn at $(tr '\n' ' ' <<<"$ys")"; return 1; }
 }
+# reply_above_middle: the reply being written was drawn last a little above the middle of the page,
+# as j and k put a message (its top margin between 15% and half of the window's height), not at
+# its top.
+reply_above_middle() {
+  local y
+  y=$(at "reply in its thread" | cut -d, -f2)
+  [[ -n "$y" ]] && ((y > WH * 15 / 100 && y < WH / 2)) ||
+    { echo "    at y=$y, the window $WH tall"; return 1; }
+}
 # close_to <y> <y before>: within a pixel of where it was (positions are logged in whole pixels).
 close_to() { local d=$(($1 - $2)); ((d <= 1 && d >= -1)) || { echo "    at $1, was $2"; return 1; }; }
 # at <what>: where the app last logged it was drawn, "x,y" in the window ("date of email 3").
@@ -810,6 +819,8 @@ check "at the bottom of the thread of Jana's message" \
   wait_for 3 log_since "replying at the bottom of the thread of email $dinner"
 check "in the main window, not one of its own" windows_are 1
 check "with the Slovak keyboard" wait_for 3 keyboard_is sk
+check "the page glides to it, a little above its middle as j and k put a message" \
+  wait_for 3 reply_above_middle
 slovak_keyboard=$("$helper" keyboard | cut -d' ' -f1)
 sleep 0.5
 type_text "Ďakujeme, prídeme radi!"
