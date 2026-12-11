@@ -15,6 +15,7 @@
 
 mod archive;
 mod block;
+mod compose;
 mod delete;
 mod drawers;
 mod later;
@@ -57,6 +58,7 @@ const SCENARIOS: &[(&str, Scenario)] = &[
     ("spam", spam::run),
     ("thread", thread::run),
     ("later", later::run),
+    ("compose", compose::run),
     ("block", block::run),
     ("menu", menu::run),
     ("delete", delete::run),
@@ -430,6 +432,38 @@ impl Ui {
         self.cx
             .simulate_click(self.window, position, Modifiers::default());
         self.settle();
+    }
+
+    /// Loads the spelling dictionaries, as the app does as it starts (only the scenarios that
+    /// write need them).
+    pub fn load_spelling(&mut self) {
+        let started = Instant::now();
+        self.cx
+            .update(crate::spelling::Spelling::load_in_background);
+        while !self
+            .cx
+            .update(|cx| cx.has_global::<crate::spelling::Spelling>())
+        {
+            assert!(
+                started.elapsed() < Duration::from_secs(20),
+                "spelling never loaded"
+            );
+            std::thread::sleep(FRAME);
+            self.settle();
+        }
+    }
+
+    /// Types `text` into what has the keyboard: each character a keystroke that no binding takes,
+    /// given to the window's input handler (macOS's text system, and the keyboard's layout, are
+    /// the VM's).
+    pub fn type_text(&mut self, text: &str) {
+        self.cx.simulate_input(self.window, text);
+        self.settle();
+    }
+
+    /// How many windows the app has open.
+    pub fn windows(&mut self) -> usize {
+        self.cx.update(|cx| cx.windows().len())
     }
 
     /// Moves the mouse to `x`,`y` in the window.

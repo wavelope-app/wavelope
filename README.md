@@ -447,12 +447,15 @@ script/ui-test    # the UI off screen on this Mac, in scenarios (below)
 script/vm/e2e     # the app end to end, in scenarios, in a macOS VM (below)
 ```
 
-`script/ui-test [--list] [scenario...]` tests the UI off screen, on this Mac, in a second or two:
+`script/ui-test [--list] [scenario...]` tests the UI off screen, on this Mac, in 20 seconds or so:
 the app's own main window, opened at -10000,-10000 through gpui's `VisualTestAppContext` (built
 with the `ui-tests` feature, which a release never has), drawn by the real Metal renderer, its
-tasks and timers on gpui's test clock. Keys go straight to gpui's dispatch (`simulate_keystrokes`),
-as the window would hand them on, so none is lost. Nothing shows on screen: the window never takes
-the keyboard and macOS lists the process as a background one (no Dock icon); and nothing reaches
+tasks and timers on gpui's test clock. Keys go straight to gpui's dispatch (`simulate_keystrokes`; typed text
+through the window's input handler), as the window would hand them on, so none is lost. Nothing
+shows on screen: the window never takes the keyboard and macOS lists the process as a background
+one (no Dock icon); macOS's run loop never runs (it would bring the window back onto the screen),
+so the window is never active, and gpui's focus and blur listeners don't run (leaving a field is
+the VM's); and nothing reaches
 past the app (`off_screen`: not the pasteboard, the browser, Finder, the keyboard's input source or
 the network; other windows open off screen too, `place_window`). It's scenarios
 (`src/ui_tests/`), as the VM's test is, each in a process of its own on a new database with the
@@ -494,7 +497,12 @@ top; the long unread answer marked read only once G has gone to its end, 3 secon
 there shaking it, archived already; in the archive's list, m folding its corner back down and up
 again), scrolls the archive with the mouse until it loads the next page and goes to its very end
 with G, glides half a page down and back up its list with ⌃D and ⌃U (the selection staying, a
-nudge of the mouse too), and deletes a thread in
+nudge of the mouse too), writes a new message on a page of its own (the language following a `.sk`
+address, the misspelled last word in the subject found with ⌘S on leaving it with Tab and ignored)
+and closes it as a draft (its envelope flying to Drafts), goes on with it as rich text (a list,
+bold) and sends it back to Drafts' list, deletes a draft there with `⌫` (flying into the Trash's
+drawer, over the drafts too) and puts it back with ⌘Z, discards a message being written (⇧⌘⌫, to
+the Trash), and deletes a thread in
 the Trash with the button under it and empties the Trash with the button under its last row (each
 clicked, in the middle; Escape at the question first, then Return). Each scenario's log, database and pictures (drawn by the renderer: no
 title bar's buttons) are in `target/ui-tests/<scenario>/`, in Display P3 as the window draws them (the file says so).
@@ -520,12 +528,11 @@ once in its place in the thread, then the page glide to it (where j puts it), pu
 back to with `d` (flying to its drawer, the rows closing up), opens that drawer with a click, puts
 it back with `s` and undoes that, shows tabs
 with the number row on the Slovak keyboard, opens the reply in Sent and moves through its thread
-with k, the mouse moving over a message and a click, writes a new message on a page of its own (a
-misspelled last word in the subject underlined on leaving it with Tab) and closes it as a draft,
-goes on with it from Drafts and sends it (back to Drafts after, not to Sent), deletes a draft
-there with `⌫` (it flies into the Trash's drawer, over the drafts too) and puts it back with ⌘Z,
-opens the Trash with a click on that drawer, discards another
-(started with `w`, to the Trash), opens a newsletter's original in a window of its own (⇧O) and
+with k, the mouse moving over a message and a click, writes a new message on a page of its own
+(typed through macOS's text system, the keyboard switched to Slovak for a `.sk` address and back
+to U.S. after; a misspelled last word in the subject underlined on leaving it with Tab) and closes
+it as a draft, goes on with it from Drafts as rich text and sends it (back to Drafts after, not to
+Sent), opens a newsletter's original in a window of its own (⇧O) and
 closes it, opens a news message in its own window, starts a reply there and
 closes it (no draft kept), and archives it, searches (`/`, diacritics, BM25 order, `⌘A` in the field
 selecting rather than archiving, the × emptying it; no drawer pulled out over the results, the

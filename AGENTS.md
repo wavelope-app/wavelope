@@ -44,15 +44,20 @@ phases.
 - `script/ui-test [scenario...]` tests the UI off screen, here on this Mac (`src/ui_tests.rs`,
   `src/ui_tests/`, the `ui-tests` feature): the app's main window at -10000,-10000 in gpui's
   `VisualTestAppContext`, keys given to gpui's dispatch, checks against the same log lines as
-  the VM's, the database and the clipboard, in a second or two. Nothing shows, nothing takes the
+  the VM's, the database and the clipboard, in 20 seconds or so. Nothing shows, nothing takes the
   keyboard (macOS lists it as a background process), and nothing reaches past the app: whatever
   would (the pasteboard, `open`, the browser, the keyboard's input source, the network) checks
   `crate::off_screen()` and doesn't, and every window opens through `crate::place_window`. A new
-  call of that kind needs the same. Run it after UI changes, before the VM. A check goes there
-  unless it needs macOS's own path for input (the text system: keys with no character of their
-  own, keyboard layouts, input sources), real windows, the mouse, the real clock (the app's
-  animations read `Instant::now`: `Ui::wait` lets real time pass before a picture of something
-  moving) or pictures to look at, which stay in the VM's scenarios. Each scenario is a process
+  call of that kind needs the same. Never run macOS's run loop there (`CFRunLoopRunInMode`, `[NSApp
+  run]`, draining the main queue): AppKit then hands the window to the window server, which puts
+  part of it on the screen. So the window is never active, and gpui's focus and blur listeners
+  don't run (leaving a field is the VM's). Run it after UI changes, before the VM. A check goes
+  there unless it needs macOS's own path for input (the text system: keys with no character of
+  their own, keyboard layouts, input sources; a double-click as macOS counts it), real windows, a
+  blur, Preview or the pasteboard, or the real clock seen by eye (the app's animations read
+  `Instant::now`: `Ui::wait` lets real time pass, frames drawn, before a check of something moving
+  or a picture of it; gpui's timers go by `Ui::advance`), which stay in the VM's scenarios; the
+  plan's `core` keeps a few of the rest there too (e2e-plan.md). Each scenario is a process
   of its own on a new database with the sample mail; its output, pictures included, is in
   `target/ui-tests/<scenario>/`.
 - End-to-end tests run in the shared `macos-dev` Lima VM, never right on this Mac unless the user
