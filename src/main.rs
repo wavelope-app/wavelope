@@ -252,6 +252,7 @@ fn init(store: Store, cx: &mut App) {
     cx.set_global(store);
     fonts::load(cx);
     theme::init(cx);
+    spelling::init(cx);
     mail::init(cx);
     email_view::init(cx);
     text_field::bind_keys(cx);

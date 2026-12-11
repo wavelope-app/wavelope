@@ -1,17 +1,18 @@
-//! Settings (⌘,): who mail is sent as, a signature for each language, and the language rules
-//! that pick a message's language from its recipient.
+//! Settings (⌘,): who mail is sent as, a signature for each language, the language rules
+//! that pick a message's language from its recipient, and whether Slovak words get their
+//! diacritics as they're typed.
 
 use gpui::{
     AnyElement, App, AppContext, ClickEvent, Context, Entity, FocusHandle, Focusable, MouseButton,
-    ScrollHandle, SharedString, Subscription, Window, div, prelude::*, px,
+    ScrollHandle, SharedString, Subscription, Window, canvas, div, prelude::*, px,
 };
 
 use crate::LogErr;
 use crate::address::Address;
 use crate::debug_log;
 use crate::languages::{self, Rule};
-use crate::layout::Layout;
-use crate::spelling::Language;
+use crate::layout::{self, Layout};
+use crate::spelling::{self, Language};
 use crate::store::Store;
 use crate::text_field::{self, TextField, TextFieldEvent};
 use crate::theme::{self, Theme, theme, ui_px};
@@ -186,6 +187,64 @@ impl SettingsPage {
         self.reload_rules(cx);
     }
 
+    fn toggle_diacritics(&mut self, _: &ClickEvent, _: &mut Window, cx: &mut Context<Self>) {
+        let on = !spelling::adds_diacritics(cx);
+        spelling::set_adds_diacritics(on, cx);
+        debug_log(format_args!(
+            "diacritics as you type {}",
+            if on { "on" } else { "off" }
+        ));
+        cx.notify();
+    }
+
+    /// Whether Slovak words get their diacritics as they're typed: a row with a switch, a click
+    /// anywhere on it turning it on or off.
+    fn render_diacritics(&self, theme: &Theme, cx: &mut Context<Self>) -> AnyElement {
+        div()
+            .id("add-diacritics")
+            .flex()
+            .items_center()
+            .gap(px(16.))
+            .px(px(12.))
+            .py(px(10.))
+            .rounded(px(10.))
+            .border_1()
+            .border_color(theme.separator)
+            .bg(theme.surface)
+            .cursor_pointer()
+            .hover(|style| style.bg(theme.hover))
+            .on_click(cx.listener(Self::toggle_diacritics))
+            .child(
+                div()
+                    .flex_1()
+                    .min_w_0()
+                    .flex()
+                    .flex_col()
+                    .gap(px(3.))
+                    .child(
+                        div()
+                            .text_size(ui_px(14.))
+                            .font_weight(gpui::FontWeight::MEDIUM)
+                            .child("Add diacritics as you type"),
+                    )
+                    .child(
+                        div()
+                            .text_size(ui_px(12.))
+                            .line_height(ui_px(17.))
+                            .text_color(theme.secondary_text)
+                            .child(
+                                "In a Slovak message, a word typed without its diacritics gets \
+                                 them when a space, a punctuation mark such as , . ? or Return \
+                                 finishes it: napriklad becomes napríklad. Only when it's \
+                                 clearly one word: nas could be nás or náš, so it stays as it \
+                                 is. ⌘Z takes them off again.",
+                            ),
+                    ),
+            )
+            .child(switch(spelling::adds_diacritics(cx), theme))
+            .into_any_element()
+    }
+
     fn render_rules(&self, theme: &Theme, cx: &mut Context<Self>) -> AnyElement {
         let rows = self.rules.iter().map(|rule| {
             let pattern = rule.pattern.clone();
@@ -286,6 +345,47 @@ impl SettingsPage {
     }
 }
 
+/// An on/off switch, as in System Settings: the knob on the right and the track in the accent
+/// color when it's on. Where it is is logged (`diacritics switch at X,Y`), for the tests to
+/// click.
+fn switch(on: bool, theme: &Theme) -> impl IntoElement {
+    const WIDTH: f32 = 40.;
+    const HEIGHT: f32 = 24.;
+    const INSET: f32 = 2.;
+    let (track, knob) = match (on, theme.background.l < 0.5) {
+        (true, _) => (theme.accent, theme.accent_text),
+        (false, false) => (theme.border, theme.surface),
+        (false, true) => (theme.border, theme.secondary_text),
+    };
+    div()
+        .relative()
+        .flex_none()
+        .w(px(WIDTH))
+        .h(px(HEIGHT))
+        .p(px(INSET))
+        .flex()
+        .when(on, |this| this.justify_end())
+        .rounded_full()
+        .bg(track)
+        .child(
+            div()
+                .size(px(HEIGHT - 2. * INSET))
+                .rounded_full()
+                .bg(knob)
+                .shadow_sm(),
+        )
+        .child(
+            canvas(
+                |bounds, _, _| layout::log_position("diacritics switch".into(), bounds.center()),
+                |_, _, _, _| {},
+            )
+            .absolute()
+            .top_0()
+            .left_0()
+            .size_full(),
+        )
+}
+
 /// Shows a language; a click switches to the next one.
 fn language_button(id: String, language: Language, theme: &Theme) -> gpui::Stateful<gpui::Div> {
     div()
@@ -366,6 +466,7 @@ impl Render for SettingsPage {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let theme = theme(cx).clone();
         let rules = self.render_rules(&theme, cx);
+        let diacritics = self.render_diacritics(&theme, cx);
         div()
             .id("settings")
             .key_context("Settings")
@@ -434,7 +535,9 @@ impl Render for SettingsPage {
                                     theme.danger,
                                     gpui::FontWeight::NORMAL,
                                 ))
-                        })),
+                        }))
+                        .child(section("Writing", "Help with what you type.", &theme))
+                        .child(diacritics),
                 ),
             )
     }

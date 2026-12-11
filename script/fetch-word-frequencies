@@ -1,0 +1,21 @@
+#!/usr/bin/env bash
+# Makes dictionaries/sk_SK_frequencies.txt: how often each Slovak word with diacritics occurs,
+# for automatic diacritics (spelling.rs) to pick the common word when a word typed without
+# them could be several (už, not the rare úž). From FrequencyWords' 50,000 most frequent
+# words in the Slovak subtitles of OpenSubtitles 2018 (Hermit Dave, CC BY-SA 4.0), only the
+# words with a Slovak diacritic: the others are never what a fix puts in.
+set -euo pipefail
+cd "$(dirname "$0")/.."
+
+commit=525f9b560de45753a5ea01069454e72e9aa541c6
+url=https://raw.githubusercontent.com/hermitdave/FrequencyWords/$commit/content/2018/sk/sk_50k.txt
+out=dictionaries/sk_SK_frequencies.txt
+
+{
+  echo "# The Slovak words with diacritics among the 50,000 most frequent in OpenSubtitles 2018,"
+  echo "# with their counts. From FrequencyWords by Hermit Dave, CC BY-SA 4.0:"
+  echo "# https://github.com/hermitdave/FrequencyWords (commit ${commit:0:7})."
+  echo "# Made by script/fetch-word-frequencies."
+  curl -fsSL "$url" | grep '[áäčďéíĺľňóôŕšťúýž]'
+} > "$out"
+echo "$(grep -vc '^#' "$out") words in $out"

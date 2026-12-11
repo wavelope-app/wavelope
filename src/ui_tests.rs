@@ -17,6 +17,7 @@ mod archive;
 mod block;
 mod compose;
 mod delete;
+mod diacritics;
 mod drawers;
 mod later;
 mod lists;
@@ -61,6 +62,7 @@ const SCENARIOS: &[(&str, Scenario)] = &[
     ("thread", thread::run),
     ("later", later::run),
     ("compose", compose::run),
+    ("diacritics", diacritics::run),
     ("reply", reply::run),
     ("search", search::run),
     ("block", block::run),

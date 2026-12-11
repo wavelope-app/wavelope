@@ -136,7 +136,8 @@ attachment's path: `images.rs`);
   compose (KIND)`, `closed compose`, `compose language: CODE`, `compose quote: shown`, `compose
   quote: hidden`, `saved draft N`, `discarded draft N`, `sent email N` (`compose.rs`); `next
   misspelling: WORD`, `next misspelling: none` (`spelling_walk.rs`); `left a spellchecked field: N
-  misspelled` (`text_field.rs`); `downloaded attachment N`, `opened attachment N`
+  misspelled`, `added diacritics: WORD → FIXED` (`text_field.rs`); `diacritics as you type on` (or
+  `off`), `diacritics switch at X,Y` (`settings_page.rs`); `downloaded attachment N`, `opened attachment N`
   (`attachments.rs`); `attachment N at X,Y`, `text of email N at X,Y`, `date of email N at X,Y`,
   `link of email N at X,Y`, `quote of email N at X,Y`, `email N in its thread at X,Y`, `email N in
   the list at X,Y` (the selected one), `reply in its thread at X,Y`, `countdown of email N at X,Y`,

@@ -568,9 +568,9 @@ scenario_later() {
 }
 
 scenario_compose() {
-  # Tested off screen too, with the drawers over the drafts and discarding (src/ui_tests/compose.rs).
-  # Here, typed through macOS's text system, the keyboard switched to the message's language and
-  # back.
+  # Tested off screen too, with the drawers over the drafts and discarding (src/ui_tests/compose.rs),
+  # and the diacritics as you type (src/ui_tests/diacritics.rs). Here, typed through macOS's text
+  # system, the keyboard switched to the message's language and back.
   step "A new message, on a page of its own: the language follows the recipient; closing keeps the draft"
   "$helper" keyboard com.apple.keylayout.US >/dev/null 2>&1
   log_mark
@@ -587,7 +587,11 @@ scenario_compose() {
   key $KEY_TAB
   check "Tab out of the subject checks its last word too" \
     wait_for 3 log_since "left a spellchecked field: 1 misspelled"
-  type_text "Beriem aj sánky."
+  log_mark
+  # Typed without its diacritics, through the Slovak keyboard: the period finishing it puts them on.
+  type_text "Beriem aj sanky."
+  check "a word typed without its diacritics gets them: sanky → sánky" \
+    wait_for 3 log_since "added diacritics: sanky → sánky"
   log_mark
   key $KEY_S cmd
   check "⌘S goes back to the closest misspelled word, in the subject" \

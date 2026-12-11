@@ -116,6 +116,23 @@ What it's for:
   While writing, `⌘S` goes to the misspelled word behind the cursor and opens its suggestions,
   as in Self: again, the one before; Tab and ⇧Tab in its menu, the next and the one before;
   1–9 picks a suggestion, `L` learns the word, `I` ignores it, each going on to the next.
+- **Diacritics as you type** (from Self). In a Slovak message, a misspelled word typed without its
+  diacritics gets them when a space finishes it, with no question asked: `napriklad` becomes
+  `napríklad`, `uz` `už`. So does a mark typed right after it that ends a word, `. , : ; ! ? …`,
+  a closing bracket or quote or a dash (`co?` → `čo?`), and Return in the body; not `-`, `'` or
+  `/`, which come inside words and links. ⌘Z takes them off again, leaving what finished the
+  word, and ⇧⌘Z puts them back. Only when the word is clear: of the dictionary's words that
+  differ from it only in their diacritics, the one that's at least ten times as frequent as the
+  next (`už`, not the rare `úž`), and none if there's no such word (`nas` could be `nás` or
+  `náš`, so it stays). The frequencies are the Slovak words with diacritics among the 50,000 most
+  frequent in OpenSubtitles 2018 (`dictionaries/sk_SK_frequencies.txt`, made by
+  `script/fetch-word-frequencies`, from [FrequencyWords](https://github.com/hermitdave/FrequencyWords)
+  by Hermit Dave, CC BY-SA 4.0). A word that isn't among them is fixed if exactly one way of
+  putting marks on it makes a word (`tazkopadnejsi` → `ťažkopádnejší`), trying at most 2,048
+  ways, which Slovak spelling narrows (no `ď ť ň ľ` before e and i, `ä` only after b, p, m and v,
+  `ĺ ŕ` only between consonants). Learned and ignored words are left as typed, and so is
+  monospaced text and a link's; the subject's last word isn't either when Tab leaves it (⌘Z in
+  the body couldn't take that back). Settings turns it off (`spelling.rs`, `text_field.rs`).
 - **Writing in place.** A new message (`w`, `⌘N` anywhere), a forward or a draft is a page of its
   own, a sheet like a message's with me beside it on the right, what it is under my name. A reply is
   written on a sheet at the bottom of the thread it answers (in a message's own window too), the
@@ -397,7 +414,7 @@ and `q` have none (`⌘E` is monospaced while writing, `⌘Q` quits), nor has `w
 | `shake.rs` | a message shaking its head at a move it refuses (to where it is already): its sheet or row from side to side, wherever it's drawn (`Shakes`) |
 | `email_window.rs` | a message in a window of its own |
 | `compose.rs` | writing a message, on a page of its own or at the bottom of a thread: drafts, language (and the keyboard), signature, sending, its buttons along the bottom of its sheet |
-| `settings_page.rs` | identity, signatures, language rules |
+| `settings_page.rs` | identity, signatures, language rules, diacritics as you type (its switch) |
 | `help.rs` | the keyboard shortcuts panel |
 | `keys.rs` | the mail actions and their key bindings (`on_mail_actions` hooks them up in a window) |
 | `confirm.rs` | a question over the page before something that lasts (moving a sender to News, an approved sender's message to Spam, blocking them, emptying the Trash or deleting a thread in it), Return or Escape; `confirm::act` asks before a mail action that asks first, in either window (`Asks`) |
@@ -500,7 +517,10 @@ again), scrolls the archive with the mouse until it loads the next page and goes
 with G, glides half a page down and back up its list with ⌃D and ⌃U (the selection staying, a
 nudge of the mouse too), writes a new message on a page of its own (the language following a `.sk`
 address, the misspelled last word in the subject found with ⌘S on leaving it with Tab and ignored)
-and closes it as a draft (its envelope flying to Drafts), goes on with it as rich text (a list,
+and closes it as a draft (its envelope flying to Drafts), writes Slovak words without their
+diacritics (a space, a period, a comma, a question mark and Return putting them on, ⌘Z taking them
+off and ⇧⌘Z back, `nas` left alone; turned off in Settings with a click on its switch, nothing
+changing then), goes on with it as rich text (a list,
 bold) and sends it back to Drafts' list, deletes a draft there with `⌫` (flying into the Trash's
 drawer, over the drafts too) and puts it back with ⌘Z, discards a message being written (⇧⌘⌫, to
 the Trash), replies in Slovak at the bottom of a thread (for a `.sk` address, with its signature,
@@ -535,7 +555,8 @@ U.S. after) and sees the reply show at once in its place in the thread, then the
 back to with `d` (flying to its drawer, the rows closing up), opens that drawer with a click, puts
 it back with `s` and undoes that, writes a new message on a page of its own (typed through macOS's
 text system, the keyboard switched to Slovak for a `.sk` address and back to U.S. after; a
-misspelled last word in the subject underlined on leaving it with Tab) and closes it as a draft,
+misspelled last word in the subject underlined on leaving it with Tab; a word typed without its
+diacritics getting them as a period finishes it) and closes it as a draft,
 goes on with it from Drafts as rich text and sends it (back to Drafts after, not to Sent), shows a
 newsletter's picture and opens its original in a window of its own (⇧O) and closes it, switches to
 dark mode from the ⋮ menu (a list and a thread in dark), and quits and relaunches, a message 30
