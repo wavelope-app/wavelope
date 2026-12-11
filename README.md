@@ -583,9 +583,10 @@ all day for both. `script/vm/start` starts it with its window hidden (`limactl` 
 it), for when work begins on something that will need a run: a VM just started is busy for minutes
 (a load of 40–60 in its first minute), and `script/vm/e2e` waits for the load to fall under 3
 before it runs. It's macOS 27 with automatic login, the U.S. and Slovak keyboard layouts, Terminal
-allowed Accessibility and Screen Recording, kept quiet (no Spotlight, Siri or widgets), with 8
-cores and 6 GiB of memory: the skill's `setup.md` says how it was made, and `SKILL.md` what to do
-when a run goes wrong.
+allowed Accessibility and Screen Recording, kept quiet (no Spotlight, Siri or widgets), its
+screen saver and screen lock off (a run turns them off again, and unlocks the screen if it finds
+it locked: `kit/unlock.command`), with 8 cores and 6 GiB of memory: the skill's `setup.md` says
+how it was made, and `SKILL.md` what to do when a run goes wrong.
 
 ```sh
 script/vm/start             # starts it, its window hidden; script/vm/e2e does too

@@ -65,6 +65,28 @@ rsync -a --delete -e "ssh -F $ssh_config" "$app_bundle/" "lima-$vm:$project/$app
 rsync -a -e "ssh -F $ssh_config" target/e2e/uihelper target/e2e/uihelper.source \
   "lima-$vm:$project/target/e2e/"
 
+# The VM's screen saver and screen lock stay off: they came back on once, and the VM, idle for 50
+# minutes between runs, locked its screen. Locked, no input reaches the app and every picture
+# fails, so the run unlocks it itself (no one asked): unlock.command, opened in Terminal there,
+# types the VM's password (~/password there, never logged) by key code. Up to 3 tries.
+in_vm 'defaults -currentHost read com.apple.screensaver idleTime 2>/dev/null | grep -qx 0 ||
+    defaults -currentHost write com.apple.screensaver idleTime -int 0
+  sysadminctl -screenLock status 2>&1 | grep -q "is off" ||
+    sysadminctl -screenLock off -password "$(cat ~/password)" >/dev/null 2>&1; true'
+locked() { in_vm 'ioreg -n Root -d1 -a | grep -q CGSSessionScreenIsLocked'; }
+for try in 1 2 3; do
+  locked || break
+  echo "the $vm VM's screen is locked: unlocking it" >&2
+  in_vm "rm -f ~/e2e-unlock.status; open -a Terminal ~/$project/$kit/unlock.command
+    for i in \$(seq 60); do [ -e ~/e2e-unlock.status ] && break; sleep 0.5; done"
+  sleep 2
+done
+if locked; then
+  echo "the $vm VM's screen is still locked after 3 tries: look at its window (limactl in the" \
+    "Dock)" >&2
+  exit 1
+fi
+
 # A VM just started is busy for a few minutes (everything that starts at login): the first run on
 # one started at a load of 55, and its input reached the app up to 1.5 s late, or never. Wait for
 # it to settle (or 4 minutes).
