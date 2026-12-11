@@ -5,17 +5,6 @@ Newest first within each section. See TASK.md for the brief.
 
 ## Pending
 
-### The e2e (branch `e2e-input`)
-
-- [ ] Off screen, the window is never active (the run loop would put it on screen), so gpui's
-      focus and blur listeners never run there: leaving a field is the VM's alone. Moving the
-      app's animations onto gpui's clock (`cx.background_executor().now()`, about 70 places)
-      would let `Ui::advance` drive them, and the motion checks stop waiting on real time.
-- [ ] The glide after a reply is sent gets few frames: one between its ends in a run on a quiet
-      VM (2026-12-11), where j and k glide in many. Something may hold the main thread as it
-      starts (the keyboard put back to U.S. as the reply goes, the lists read again). The e2e
-      check now asks for one frame between; look at it by hand, and with Instruments.
-
 ### The drawers (branch `inbox-drawers`)
 
 - [ ] Drawers in a message's own window (`email_window.rs`): it has no tabs, so what moves a
@@ -198,6 +187,39 @@ Newest first within each section. See TASK.md for the brief.
       Slovak reply marks its words as misspelled).
 
 ## Done
+
+### 2026-12-11: The VM unlocks its own screen (the macos-vm-e2e kit)
+
+- The VM, idle 50 minutes between runs, locked its screen: its screen lock had come back to
+  "immediate" and its screen saver's idle time was gone. A run then failed everything after
+  launch (every click to Terminal, every picture "could not create image from rect"). Each run
+  now turns both off again (`vm-e2e`), and if the screen is locked (`CGSSessionScreenIsLocked`)
+  opens the kit's `unlock.command` in Terminal there, which types `~/password` by key code (the
+  U.S. layout's), nothing of it logged, up to 3 tries; nobody is asked. Under the lock screen the
+  display may sleep, and the helper's events don't wake it (they went nowhere): `caffeinate -u`
+  turns it on first. Tested from a screen locked on purpose, its display asleep: unlocked at the
+  first try, then Waterway's `full` passed (209 checks). Vendored into Waterway and Self.
+
+### 2026-12-11: The glide after a reply is sent: every frame drawn (branch `e2e-input`)
+
+- Measured up to the next key across 61 VM runs, the glide after sending goes 33 px in 8 places
+  between its ends, every frame of a 200 ms ease-out, in every run since the driver (6–8) and the
+  last 15 (8); off screen, on gpui's clock, the same path to within a pixel. The runs with 1 to 3
+  were all this morning (10:13–11:34), at a load of 2.5–8 under the old driver: the VM's, not the
+  app's. The checks ask for it now: 5 places between off screen, 3 in the VM (they asked for 1).
+  (An earlier look said 75 px with none between: it counted k's glide after it.)
+
+### 2026-12-11: What moves on screen goes by gpui's clock (branch `e2e-input`)
+
+- The animations (flights, folds, shakes, glides, the tab pill, rows closing up, the underline)
+  and the read countdown read `crate::now(cx)`, `cx.background_executor().now()`: the real clock
+  in the app, the test's off screen. clippy.toml disallows `Instant::now` and `Instant::elapsed`
+  (the unit tests' modules and the runner's own timing allow them). About 20 places in 6 files.
+- Off screen, `Ui::wait` draws a frame every 16 ms of gpui's clock, at once: the suite takes about
+  6 s (from 22), and draws the same frames every run (a scenario's log the same, run after run).
+- The window still never gets active off screen: gpui keeps the callback that would make it so in
+  gpui_macos's own window state, and calls it only from macOS's main queue, which only the run
+  loop drains. Leaving a field stays the VM's.
 
 ### 2026-12-11: The VM's suite in two tiers, `core` and `full` (branch `e2e-input`)
 
