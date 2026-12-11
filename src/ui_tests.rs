@@ -20,6 +20,7 @@ mod drawers;
 mod lists;
 mod menu;
 mod news;
+mod spam;
 mod trash;
 
 use std::{
@@ -49,6 +50,7 @@ type Scenario = fn(&mut Ui) -> Checked;
 const SCENARIOS: &[(&str, Scenario)] = &[
     ("lists", lists::run),
     ("drawers", drawers::run),
+    ("spam", spam::run),
     ("block", block::run),
     ("menu", menu::run),
     ("delete", delete::run),
@@ -496,6 +498,14 @@ impl Ui {
     pub fn sheet_at(&self, id: i64) -> Option<i32> {
         self.at(&format!("email {id} in its thread"))
             .map(|(_, y)| y)
+    }
+
+    /// Whether messages `a` and `b` are in one thread.
+    pub fn same_thread(&self, a: i64, b: i64) -> bool {
+        let threads = self.sql(&format!(
+            "select count(distinct thread_id) from emails where id in ({a}, {b})"
+        ));
+        threads == "1"
     }
 
     /// Whether message `id` is read (`1`) or not (`0`), as the database has it.

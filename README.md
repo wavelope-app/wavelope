@@ -472,7 +472,9 @@ first, then Return) and undoes it, asks before `x` moves an approved sender's me
 (Escape, then Return, then ⌘Z) and before `e` blocks them (Escape), shows an HTML newsletter (its
 images drawn, a tracking pixel left out, the Newsletter sticker by the sheet; a click on a link
 and on a picture opening the link, logged only), puts it in Get back to (it stays in News too)
-and undoes that, jumps through the archive's dates, opens its thread of long messages and moves
+and undoes that, shows Spam (its drawer an icon), opens the sample's lookalike invoice, held out of
+Maria's thread into Spam, and clicks the band's "Wrote in" to her thread, puts it back with `s` and
+holds it out again with ⌘Z, jumps through the archive's dates, opens its thread of long messages and moves
 through it with k and j (a short one a little above the middle of the page, the long ones at its
 top; the long unread answer marked read only once G has gone to its end, 3 seconds on gpui's clock;
 ⌃U and ⌃D gliding half a page up and back down, its label, Archived, staying where it is; `a`
@@ -497,9 +499,7 @@ with the subject (Sort through's drawer staying pulled out), sees it marked read
 the margin on the left of its sheet and switches it between "ago" and in full, selects a word of
 a message by double-clicking it and copies it, approves the sender (the label gone) and undoes it (by key, and by the band's
 button), moves the message to spam (the envelope flying to the Spam drawer), opens one in Spam in
-a window of its own (its label an icon alone there), opens the sample's lookalike invoice, held out
-of Maria's thread into Spam, and clicks the band's "Wrote in" to her thread, puts it back with `s`
-and holds it out again with ⌘Z, sees ⇧Tab, ⇧⌥Tab and ⇧⌫ get through macOS's text system to
+a window of its own (its label an icon alone there), sees ⇧Tab, ⇧⌥Tab and ⇧⌫ get through macOS's text system to
 the drawers and tabs, reads through the new mail from
 the oldest, h going on to the next thread up the list (a
 message in its thread, all of it in Sort through and so unstamped, moving through it with j, k, g
