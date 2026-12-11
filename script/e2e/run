@@ -83,8 +83,9 @@ sheet_at() {
   grep -oE "email $1 in its thread at -?[0-9]+,-?[0-9]+" "$log" | tail -1 | grep -oE -- '-?[0-9]+$'
 }
 # glided_away <id>: since the mark, a message of the thread was drawn last at least 20 px from
-# where it was drawn first, up or down, and somewhere between them: on its way, not there at once.
-# (After a reply is sent, the glide gets few frames: one between its ends in a run on a quiet VM.)
+# where it was drawn first, up or down, and in three places or more between them: on its way, not
+# there at once. (The glide after a reply is sent is drawn in 8 places between its ends, in the
+# VM as off screen; 1 to 3 in runs under load before the driver, on 2026-12-11.)
 glided_away() {
   local ys first last
   ys=$(tail -n "+$log_start" "$log" | grep -oE "email $1 in its thread at -?[0-9]+,-?[0-9]+" |
@@ -93,7 +94,7 @@ glided_away() {
   last=$(tail -1 <<<"$ys")
   [[ -n "$ys" ]] && ((first - last >= 20 || last - first >= 20)) &&
     (($(awk -v a="$first" -v b="$last" '($1 > a && $1 < b) || ($1 < a && $1 > b)' <<<"$ys" |
-      sort -u | wc -l) >= 1)) ||
+      sort -u | wc -l) >= 3)) ||
     { echo "    drawn at $(tr '\n' ' ' <<<"$ys")"; return 1; }
 }
 # on_its_way <what>: since the mark, <what> ("title inbox") was drawn in three places or more: it

@@ -563,17 +563,21 @@ impl Ui {
     }
 
     /// Whether, since `log_mark`, `what` was drawn last at least 20 points from where it was drawn
-    /// first, up or down, and somewhere between them: on its way, not there at once (as the VM's
-    /// `glided_away`).
+    /// first, up or down, and in five places or more between them: frame by frame, not there at
+    /// once (as the VM's `glided_away`; a glide's shortest, 200 ms over 33 points, is 12 frames,
+    /// 8 places between its ends).
     pub fn glided_away(&self, what: &str) -> bool {
         let ys: Vec<i32> = self.positions_since(what).iter().map(|&(_, y)| y).collect();
         let (Some(&first), Some(&last)) = (ys.first(), ys.last()) else {
             return false;
         };
         let (low, high) = (first.min(last), first.max(last));
-        let glided = high - low >= 20 && ys.iter().any(|&y| low < y && y < high);
+        let mut between: Vec<i32> = ys.into_iter().filter(|&y| low < y && y < high).collect();
+        between.sort_unstable();
+        between.dedup();
+        let glided = high - low >= 20 && between.len() >= 5;
         if !glided {
-            println!("    drawn at {ys:?}");
+            println!("    drawn at {first}, {between:?} between, and {last}");
         }
         glided
     }
