@@ -1,0 +1,185 @@
+#!/usr/bin/env python3
+"""Where the e2e test's input went: which events never got to the app, and where they were lost.
+
+    script/e2e/inputs <run directory>
+
+Reads the run's three logs of the same events, each tagged by the helper as it posts it
+(uihelper.swift):
+  input.log    what the helper posted: `<time> <tag> <kind> <detail>`, each command's line (`<time>
+               - key 36 cmd`) and each step's (`<time> step <name> (load L)`) above them
+  session.log  what got through the HID system (the helper's session event tap, `uihelper watch`)
+  app.log      what the app took off its queue (`input <tag> <kind> t=<time>`, input_log.rs), and
+               the keystrokes gpui dispatched (`key j: mail_list::SelectNext`, keys.rs)
+"""
+
+import re
+import statistics
+import sys
+from pathlib import Path
+
+MOVES = {"mouse-moved", "mouse-dragged"}
+
+
+def main(run: Path) -> None:
+    options = ""
+    step, load, command = "(before the first step)", "", ""
+    posted = {}  # tag -> dict(time, kind, detail, step, load, command, process)
+    processes = []  # each helper command: dict(command, tags, exit)
+    for line in read(run / "input.log"):
+        parts = line.split(" ", 2)
+        if len(parts) < 3:
+            continue
+        time, tag, rest = parts
+        if tag == "step":
+            match = re.match(r"(.*) \(load ([0-9.]+)\)$", rest)
+            step, load = (match[1], match[2]) if match else (rest, "")
+        elif tag == "-":
+            if rest.startswith("options:"):
+                options = rest
+            elif rest == "exit":
+                if processes:
+                    processes[-1]["exit"] = float(time)
+            else:
+                command = rest
+                processes.append(dict(command=rest, tags=[], exit=None))
+        else:
+            kind, _, detail = rest.partition(" ")
+            posted[int(tag)] = dict(
+                time=float(time), kind=kind, detail=detail, step=step, load=load, command=command,
+                process=len(processes) - 1,
+            )
+            if processes:
+                processes[-1]["tags"].append(int(tag))
+    straight_to_app = "post_to_pid=1" in options
+
+    session, session_notes = {}, []
+    for line in read(run / "session.log"):
+        time, tag, rest = line.split(" ", 2)
+        if tag == "-":
+            session_notes.append(rest)
+        elif int(tag):
+            session.setdefault(int(tag), float(time))
+    watched = any(note.startswith("watching") for note in session_notes)
+
+    app, order, untagged = {}, [], 0
+    dispatched = set()  # tags of key-downs gpui logged a keystroke after
+    last_key_down = None
+    for line in read(run / "app.log"):
+        match = re.match(r"\[waterway\] input (\d+) (\S+).* t=([0-9.]+)$", line)
+        if match:
+            tag, kind = int(match[1]), match[2]
+            if not tag:
+                untagged += 1
+                continue
+            if tag not in app:
+                app[tag] = float(match[3])
+                order.append(tag)
+            if kind == "key-down":
+                last_key_down = tag
+        elif line.startswith("[waterway] key ") and last_key_down is not None:
+            dispatched.add(last_key_down)
+            last_key_down = None
+
+    def keyboard(tag):
+        return posted[tag]["kind"] in ("key-down", "key-up", "flags")
+
+    def via_session(tag):
+        return watched and not (straight_to_app and keyboard(tag))
+
+    events = [tag for tag in posted if posted[tag]["kind"] not in MOVES]
+    moves = [tag for tag in posted if posted[tag]["kind"] in MOVES]
+    before_session = [tag for tag in events if via_session(tag) and tag not in session]
+    after_session = [
+        tag for tag in events if tag not in app and not (via_session(tag) and tag not in session)
+    ]
+    lost = sorted(before_session + after_session)
+    out_of_order = [b for a, b in zip(order, order[1:]) if b < a]
+    typed = lambda tag: posted[tag]["command"].startswith("type ")
+    silent = [
+        tag
+        for tag in order
+        if tag in posted
+        and posted[tag]["kind"] == "key-down"
+        and not typed(tag)
+        and tag not in dispatched
+    ]
+
+    # Whether a lost event was among the last its helper posted: nothing it posted after it
+    # arrived (it's the tail end of what the process posted that went missing).
+    def arrived(tag):
+        return tag in app or (via_session(tag) and tag in session)
+
+    def at_the_end(tag):
+        later = [t for t in processes[posted[tag]["process"]]["tags"] if t > tag]
+        return not any(arrived(t) for t in later if posted[t]["kind"] not in MOVES)
+
+    tails = [tag for tag in lost if posted[tag]["process"] >= 0 and at_the_end(tag)]
+    exits = {i: p["exit"] for i, p in enumerate(processes) if p["exit"]}
+    late = [
+        tag
+        for tag in events
+        if posted[tag]["process"] in exits
+        and (session.get(tag) or app.get(tag) or 0) > exits[posted[tag]["process"]]
+    ]
+
+    print(f"Input ({options or 'no options'}):")
+    print(f"  {len(events)} events posted (and {len(moves)} moves of the mouse)")
+    if watched:
+        print(f"  {len(before_session)} lost before the session tap (the HID system, the window server)")
+        if straight_to_app:
+            print("    keys and typing went straight to the app (CGEventPostToPid), past it")
+    else:
+        print(f"  no session tap: {'; '.join(session_notes) or 'session.log is empty'}")
+    print(f"  {len(after_session)} lost between the session tap and the app")
+    print(f"  {len(tails)} of the {len(lost)} lost were the last their helper posted (none after"
+          " them arrived)")
+    if exits:
+        print(f"  {len(late)} arrived after the helper that posted them had exited")
+    print(f"  {len(out_of_order)} arrived in the app before one posted ahead of them")
+    print(f"  {untagged} events in the app with no tag (a tag that didn't survive would show here)")
+    print(f"  {sum(tag in app for tag in moves)} of the {len(moves)} moves logged by the app")
+    print(f"  {len(silent)} key-downs in the app gpui logged no keystroke for (not typing)")
+    for name, times in (
+        ("the session tap", [session[t] - posted[t]["time"] for t in events if t in session]),
+        ("the app", [app[t] - posted[t]["time"] for t in events if t in app]),
+    ):
+        if times:
+            ms = sorted(round(1000 * t) for t in times)
+            print(
+                f"  to {name}: median {statistics.median(ms):.0f} ms, "
+                f"95% {ms[len(ms) * 95 // 100]} ms, slowest {ms[-1]} ms"
+            )
+
+    if lost:
+        print("\nLost:")
+        for tag in lost:
+            print(describe(tag, posted, "before the session tap" if tag in before_session else
+                           "got through the HID system, not to the app" if via_session(tag) else
+                           "not to the app"))
+    if silent:
+        print("\nIn the app, no keystroke logged after it (no action in a text field, or the text"
+              " system kept it):")
+        for tag in silent:
+            print(describe(tag, posted, ""))
+
+
+def describe(tag, posted, where):
+    event = posted[tag]
+    load = f", load {event['load']}" if event["load"] else ""
+    return (
+        f"  {tag} {event['kind']} {event['detail']}{': ' + where if where else ''}\n"
+        f"      uihelper {event['command']}, in \"{event['step']}\"{load}"
+    )
+
+
+def read(path: Path):
+    try:
+        return path.read_text(errors="replace").splitlines()
+    except FileNotFoundError:
+        return []
+
+
+if __name__ == "__main__":
+    if len(sys.argv) != 2:
+        sys.exit(__doc__)
+    main(Path(sys.argv[1]))

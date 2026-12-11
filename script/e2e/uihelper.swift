@@ -6,6 +6,14 @@
 //   uihelper scroll <pixels> [n] [ms]   n scroll-wheel events; negative scrolls down
 //   uihelper type <text>                types text, including characters like ď ľ ô
 //   uihelper key <code> [cmd|shift|...] presses a key by virtual key code (48 = Tab)
+//   uihelper release                    lets go of ⌘ ⇧ ⌥ ⌃, in case one's held
+//   uihelper click <x> <y> [2]          clicks at a point on screen (2: a double-click)
+//   uihelper move <x> <y>...            moves the mouse to each point in turn
+//   uihelper drag <x> <y> <x> <y>...    presses at the first point, drags through the rest, and
+//                                       lets go at the last
+//   uihelper watch <file>               until killed, writes each key, click and scroll that
+//                                       gets through the HID system (a session event tap) to
+//                                       <file>, with the tag it carries
 //   uihelper screen                     "w h scale" of the main display: points, and pixels per point
 //   uihelper keyboard [id]              "id language" of the current keyboard input source;
 //                                       with an id, selects that one instead
@@ -17,7 +25,102 @@ import CoreGraphics
 import Foundation
 
 let args = CommandLine.arguments
-func post(_ event: CGEvent?) { event?.post(tap: .cghidEventTap) }
+let environment = ProcessInfo.processInfo.environment
+
+// MARK: Tags
+
+// With UIHELPER_LOG set (the e2e test's input.log), every event posted carries a tag, a number
+// counting up through the run, in its eventSourceUserData field (as Karabiner marks its own), and
+// gets a line in that file: when, its tag, what it is. The app logs the tag as it takes the event
+// (`input 17 key-down 36`, input_log.rs), and `watch` as it gets through the HID system, so the
+// three logs say where an event that never arrived was lost. The next tag is kept in
+// <log>.next.
+let inputLog = environment["UIHELPER_LOG"]
+var nextTag: Int64 = inputLog
+    .flatMap { try? String(contentsOfFile: "\($0).next", encoding: .utf8) }
+    .flatMap { Int64($0.trimmingCharacters(in: .whitespacesAndNewlines)) } ?? 1
+func now() -> String { String(format: "%.3f", Date().timeIntervalSince1970) }
+func append(_ line: String, to path: String) {
+    guard let handle = FileHandle(forWritingAtPath: path) ?? {
+        FileManager.default.createFile(atPath: path, contents: nil)
+        return FileHandle(forWritingAtPath: path)
+    }() else { return }
+    handle.seekToEndOfFile()
+    handle.write((line + "\n").data(using: .utf8)!)
+    handle.closeFile()
+}
+// What each kind of event is called in the logs, the app's too.
+func name(_ type: CGEventType) -> String {
+    switch type {
+    case .keyDown: return "key-down"
+    case .keyUp: return "key-up"
+    case .flagsChanged: return "flags"
+    case .leftMouseDown: return "mouse-down"
+    case .leftMouseUp: return "mouse-up"
+    case .rightMouseDown: return "right-mouse-down"
+    case .rightMouseUp: return "right-mouse-up"
+    case .leftMouseDragged: return "mouse-dragged"
+    case .mouseMoved: return "mouse-moved"
+    case .scrollWheel: return "scroll"
+    default: return "type-\(type.rawValue)"
+    }
+}
+func describe(_ event: CGEvent) -> String {
+    switch event.type {
+    case .keyDown, .keyUp, .flagsChanged:
+        return "\(name(event.type)) \(event.getIntegerValueField(.keyboardEventKeycode))"
+    default:
+        return "\(name(event.type)) \(Int(event.location.x)),\(Int(event.location.y))"
+    }
+}
+// Each command that posts events, above them.
+let posting = ["key", "type", "release", "click", "move", "drag", "scroll"]
+if let inputLog, args.count > 1, posting.contains(args[1]) {
+    append("\(now()) - \(args.dropFirst().joined(separator: " "))", to: inputLog)
+}
+
+// With UIHELPER_POST_TO set to a process id, keys and typing go straight to that process
+// (CGEventPostToPid), not through the HID system and the window server's routing to whatever has
+// the keyboard. Clicks and scrolls go the usual way.
+let postTo = environment["UIHELPER_POST_TO"].flatMap { pid_t($0) }
+
+func post(_ event: CGEvent?) {
+    guard let event else { return }
+    if let inputLog {
+        let tag = nextTag
+        nextTag += 1
+        event.setIntegerValueField(.eventSourceUserData, value: tag)
+        append("\(now()) \(tag) \(describe(event))", to: inputLog)
+        try? "\(nextTag)\n".write(toFile: "\(inputLog).next", atomically: true, encoding: .utf8)
+    }
+    let keyboard = [.keyDown, .keyUp, .flagsChanged].contains(event.type)
+    if let postTo, keyboard {
+        event.postToPid(postTo)
+    } else {
+        event.post(tap: .cghidEventTap)
+    }
+}
+
+// The event tap `watch` makes, and its file: a C callback can't capture them.
+var watchTap: CFMachPort?
+var watchPath: String?
+
+// MARK: The mouse
+
+func mouse(_ type: CGEventType, _ point: CGPoint, clicks: Int64 = 1) {
+    let event = CGEvent(mouseEventSource: CGEventSource(stateID: .hidSystemState), mouseType: type,
+                        mouseCursorPosition: point, mouseButton: .left)
+    if type != .mouseMoved { event?.setIntegerValueField(.mouseEventClickState, value: clicks) }
+    post(event)
+}
+/// The points in the arguments from `from` on, "x y" pairs.
+func points(from index: Int) -> [CGPoint] {
+    stride(from: index, to: args.count - 1, by: 2).map { CGPoint(x: Double(args[$0])!, y: Double(args[$0 + 1])!) }
+}
+// As cliclick does, which the e2e test used before: a mouse moved to the point first, a moment
+// for it to get there, a button held a moment.
+let mouseLead: useconds_t = 15_000
+let buttonHeld: useconds_t = 10_000
 // At a hand's pace: a key is held a moment, a modifier goes down a moment before the key it
 // modifies and comes up a moment after, and a typed character waits a little for the one before.
 // All at once, the VM dropped some: typed characters ("mlie" for "mlieko") and ⇧ from ⇧⌥Tab.
@@ -118,6 +221,75 @@ case "key":
         post(event)
     }
     usleep(keySettle)
+case "release":
+    let source = CGEventSource(stateID: .hidSystemState)
+    for key: CGKeyCode in [55, 56, 58, 59] {
+        post(CGEvent(keyboardEventSource: source, virtualKey: key, keyDown: false))
+    }
+case "click":
+    let point = points(from: 2)[0]
+    let times = args.count > 4 ? Int64(args[4])! : 1
+    mouse(.mouseMoved, point)
+    usleep(mouseLead)
+    for click in 1...times {
+        mouse(.leftMouseDown, point, clicks: click)
+        usleep(buttonHeld)
+        mouse(.leftMouseUp, point, clicks: click)
+        if click < times { usleep(buttonHeld) }
+    }
+case "move":
+    for point in points(from: 2) {
+        mouse(.mouseMoved, point)
+        usleep(mouseLead)
+    }
+case "drag":
+    let path = points(from: 2)
+    mouse(.mouseMoved, path[0])
+    usleep(mouseLead)
+    mouse(.leftMouseDown, path[0])
+    for point in path.dropFirst() {
+        usleep(mouseLead)
+        mouse(.leftMouseDragged, point)
+    }
+    usleep(mouseLead)
+    mouse(.leftMouseUp, path.last!)
+case "watch":
+    // Listening needs Input Monitoring, which the VM's Terminal may not have; a tap that passes
+    // every event on as it came needs only Accessibility, which it does. Never ask for it: a
+    // dialog in the VM would take the keyboard from the test.
+    let path = args[2]
+    FileManager.default.createFile(atPath: path, contents: nil)
+    let types: [CGEventType] = [.keyDown, .keyUp, .flagsChanged, .leftMouseDown, .leftMouseUp,
+                                .rightMouseDown, .rightMouseUp, .leftMouseDragged, .mouseMoved,
+                                .scrollWheel]
+    let mask = types.reduce(CGEventMask(0)) { $0 | (1 << $1.rawValue) }
+    let listening = CGPreflightListenEventAccess()
+    let callback: CGEventTapCallBack = { _, type, event, _ in
+        if type == .tapDisabledByTimeout || type == .tapDisabledByUserInput {
+            append("\(now()) - tap disabled (\(type.rawValue)), enabled again", to: watchPath!)
+            CGEvent.tapEnable(tap: watchTap!, enable: true)
+        } else {
+            let tag = event.getIntegerValueField(.eventSourceUserData)
+            if tag != 0 || ![.mouseMoved, .leftMouseDragged].contains(type) {
+                append("\(now()) \(tag) \(describe(event))", to: watchPath!)
+            }
+        }
+        return Unmanaged.passUnretained(event)
+    }
+    watchPath = path
+    guard let tap = CGEvent.tapCreate(tap: .cgSessionEventTap, place: .headInsertEventTap,
+                                      options: listening ? .listenOnly : .defaultTap,
+                                      eventsOfInterest: mask, callback: callback, userInfo: nil)
+    else {
+        append("\(now()) - no event tap: no permission to listen", to: path)
+        exit(1)
+    }
+    watchTap = tap
+    append("\(now()) - watching (\(listening ? "listening" : "passing on"))", to: path)
+    let source = CFMachPortCreateRunLoopSource(nil, tap, 0)
+    CFRunLoopAddSource(CFRunLoopGetCurrent(), source, .commonModes)
+    CGEvent.tapEnable(tap: tap, enable: true)
+    CFRunLoopRun()
 case "keyboard":
     func property<T>(_ source: TISInputSource, _ key: CFString) -> T? {
         TISGetInputSourceProperty(source, key).map { Unmanaged<AnyObject>.fromOpaque($0).takeUnretainedValue() as! T }
@@ -140,9 +312,12 @@ case "permissions":
     if request && !screenRecording { screenRecording = CGRequestScreenCaptureAccess() }
     print("accessibility \(accessibility ? "yes" : "no") screen-recording \(screenRecording ? "yes" : "no")")
 default:
-    FileHandle.standardError.write("usage: uihelper window <pid> [front] | windows | count <pid> | scroll <pixels> [n] [ms] | type <text> | key <code> [modifiers] | screen | keyboard [id] | permissions [--request]\n".data(using: .utf8)!)
+    FileHandle.standardError.write("usage: uihelper window <pid> [front] | windows | count <pid> | scroll <pixels> [n] [ms] | type <text> | key <code> [modifiers] | release | click <x> <y> [2] | move <x> <y>... | drag <x> <y> <x> <y>... | watch <file> | screen | keyboard [id] | permissions [--request]\n".data(using: .utf8)!)
     exit(2)
 }
 
 // Events posted just before this process exits can get dropped; give them time to arrive.
 usleep(60_000)
+if let inputLog, args.count > 1, posting.contains(args[1]) {
+    append("\(now()) - exit", to: inputLog)
+}

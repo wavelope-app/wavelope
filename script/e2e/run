@@ -2,17 +2,34 @@
 # End-to-end test of Waterway.app: real mouse and keyboard events, a screen recording, screenshots,
 # and checks against the app's log and its SQLite database.
 #
-#   script/e2e/run [--no-build]
+#   script/e2e/run [--no-build] [--no-record] [--post-to-pid] [--load N]
 #
-# Normally run in the waterway-macos VM by script/vm/e2e. Needs cliclick and ffmpeg (Homebrew),
-# sqlite3, and Accessibility + Screen Recording permission for the terminal. Uses a throwaway
+# Normally run in the waterway-macos VM by script/vm/e2e. Needs ffmpeg (Homebrew), sqlite3,
+# python3, and Accessibility + Screen Recording permission for the terminal. Uses a throwaway
 # database (which starts with the sample mail). Don't use the mouse or keyboard while it runs.
 # Output goes to target/e2e/<timestamp>/.
+#
+# Every event posted is tagged and logged at each layer it gets to (input.log, session.log, the
+# app's `input N` lines), and inputs.txt says which never arrived, and where they were lost
+# (script/e2e/inputs). --no-record leaves out the screen recording, --post-to-pid sends keys
+# straight to the app (CGEventPostToPid), and --load N keeps N more cores busy: to see what the
+# losses follow.
 set -uo pipefail
 cd "$(dirname "$0")/../.."
 root=$(pwd)
 
-[[ "${1:-}" == "--no-build" ]] || script/bundle >/dev/null
+build=1 record=1 post_to_pid= load=0
+while (($#)); do
+  case $1 in
+  --no-build) build= ;;
+  --no-record) record= ;;
+  --post-to-pid) post_to_pid=1 ;;
+  --load) load=$2 && shift ;;
+  *) echo "unknown option $1" >&2 && exit 2 ;;
+  esac
+  shift
+done
+[[ -z "$build" ]] || script/bundle >/dev/null
 app="$root/target/release/bundle.noindex/Waterway.app/Contents/MacOS/Waterway"
 helper="$root/target/e2e/uihelper"
 mkdir -p target/e2e
@@ -25,12 +42,19 @@ out="$root/target/e2e/$(date +%Y%m%d-%H%M%S)"
 mkdir -p "$out"
 db="$out/mail.sqlite"
 log="$out/app.log"
+# What the helper posts, with each event's tag (uihelper.swift), and the steps between.
+export UIHELPER_LOG="$out/input.log"
+echo "$(date +%s) - options: build=$build record=$record post_to_pid=$post_to_pid load=$load" \
+  >>"$UIHELPER_LOG"
 passed=0
 failed=0
 
 # MARK: Helpers
 
-step() { printf '\n▸ %s\n' "$*"; }
+step() {
+  printf '\n▸ %s\n' "$*"
+  echo "$(date +%s) step $* (load $(sysctl -n vm.loadavg | cut -d' ' -f2))" >>"$UIHELPER_LOG"
+}
 check() {
   local description=$1
   shift
@@ -283,9 +307,22 @@ KEY_G=5 KEY_0=29 KEY_D=2 KEY_1=18 KEY_2=19 KEY_3=20 KEY_4=21 KEY_5=23 KEY_6=22 K
 KEY_BACKSPACE=51 # for ⇧⌘⌫
 KEY_I=34 KEY_U=32 KEY_B=11 KEY_8=28 KEY_E=14 KEY_X=7
 
-# Window-relative points to screen points.
-point() { echo "$((WX + $1)),$((WY + $2))"; }
-click() { cliclick "c:$(point "$1" "$2")"; }
+# Points are in the window, in points; the helper takes them on the screen.
+# click <x> <y> [2]: a click (or a double-click) at a point in the window.
+click() { "$helper" click "$((WX + $1))" "$((WY + $2))" ${3:+"$3"}; }
+# move_to <x> <y>...: the mouse moved through points in the window.
+move_to() {
+  local -a screen=()
+  while (($#)); do screen+=("$((WX + $1))" "$((WY + $2))") && shift 2; done
+  "$helper" move "${screen[@]}"
+}
+# drag <x> <y> <x> <y>...: pressed at the first point in the window, dragged through the rest,
+# let go at the last.
+drag() {
+  local -a screen=()
+  while (($#)); do screen+=("$((WX + $1))" "$((WY + $2))") && shift 2; done
+  "$helper" drag "${screen[@]}"
+}
 # shot <name>: the window, as <name>.png; shots.txt says when, in seconds into the recording (about:
 # ffmpeg takes a moment to start), to find what led up to it there.
 shot() {
@@ -304,6 +341,7 @@ shot_front() {
 launch() { # launch [extra args...]
   WATERWAY_DEBUG=1 WATERWAY_OPEN_IN_BACKGROUND=1 "$app" --db "$db" "$@" >>"$log" 2>&1 &
   app_pid=$!
+  [[ -z "$post_to_pid" ]] || export UIHELPER_POST_TO=$app_pid
   wait_for 15 window_found || { echo "the window never appeared"; exit 1; }
   sleep 0.8 # it zooms in as it opens, and its bounds are a few px off until that's done
   read -r WX WY WW WH <<<"$("$helper" window "$app_pid")"
@@ -316,6 +354,7 @@ app_exited() { ! kill -0 "$app_pid" 2>/dev/null; }
 # MARK: Recording
 
 start_recording() {
+  [[ -n "$record" ]] || return 0
   local device scale
   device=$(ffmpeg -hide_banner -f avfoundation -list_devices true -i "" 2>&1 |
     sed -n 's/.*\[\([0-9]*\)\] Capture screen 0.*/\1/p')
@@ -332,6 +371,7 @@ start_recording() {
 }
 
 stop_recording() {
+  [[ -n "$record" ]] || return 0
   kill -INT "$recorder_pid" 2>/dev/null
   wait "$recorder_pid" 2>/dev/null
 }
@@ -340,12 +380,24 @@ cleanup() {
   [[ -n "${recorder_pid:-}" ]] && kill -INT "$recorder_pid" 2>/dev/null
   [[ -n "${app_pid:-}" ]] && kill "$app_pid" 2>/dev/null
   killall Preview 2>/dev/null
-  cliclick ku:cmd,shift,alt,ctrl 2>/dev/null
+  "$helper" release 2>/dev/null
+  [[ -n "${watcher_pid:-}" ]] && kill "$watcher_pid" 2>/dev/null
+  [[ -n "${loaders[*]:-}" ]] && kill ${loaders[*]} 2>/dev/null
   [[ -n "${keyboard_at_start:-}" ]] && "$helper" keyboard "$keyboard_at_start" 2>/dev/null
   # Launching the build registers it with Launch Services; only the installed app should be.
   /System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister -u "$root/target/release/bundle.noindex/Waterway.app" >/dev/null 2>&1
 }
 trap cleanup EXIT
+
+# Each event that gets through the HID system, with its tag.
+"$helper" watch "$out/session.log" &
+watcher_pid=$!
+# More load: busy loops, one a core.
+loaders=()
+for ((i = 0; i < load; i++)); do
+  (while :; do :; done) &
+  loaders+=($!)
+done
 
 # MARK: Scenario
 
@@ -443,7 +495,7 @@ check "its text is on screen" wait_for 3 log_has "text of email $recruiter at "
 position=$(grep -o "text of email $recruiter at [0-9]*,[0-9]*" "$log" | tail -1 | grep -o '[0-9]*,[0-9]*$')
 first_word=$(sql "select body from emails where id = $recruiter" | head -1 | grep -o '^[[:alpha:]]*')
 log_mark
-cliclick "dc:$(point "${position%,*}" "${position#*,}")"
+click "${position%,*}" "${position#*,}" 2
 sleep 0.3
 key $KEY_C cmd
 sleep 0.3
@@ -723,7 +775,7 @@ check "the proposal's attachment is on the page, above it" \
 position=$(at "attachment $proposal_attachment")
 contract_y=$(sheet_at "$contract")
 log_mark
-cliclick "m:$(point "${position%,*}" "${position#*,}")"
+move_to "${position%,*}" "${position#*,}"
 check "the mouse moving over the proposal makes it the current one" \
   wait_for 3 log_since "showed email $proposal in its thread"
 sleep 0.5
@@ -1117,7 +1169,7 @@ check "the reply is on screen below it" wait_for 3 log_has "email $reply in its 
 position=$(grep -o "email $reply in its thread at [0-9]*,[0-9]*" "$log" | tail -1 | grep -o '[0-9]*,[0-9]*$')
 shot 09c-thread-other
 log_mark
-cliclick "m:$(point "${position%,*}" "${position#*,}")"
+move_to "${position%,*}" "${position#*,}"
 check "the mouse moving over the reply makes it the current one again, as in a list" \
   wait_for 3 log_since "showed email $reply in its thread"
 sleep 0.5
@@ -1433,8 +1485,7 @@ check "Escape: back to the news" wait_for 3 log_since "loaded 3 emails in news"
 step "Dragging the toolbar moves the window; a press let go off it doesn't, later"
 log_mark
 # The toolbar's empty space, left of the tabs: a few points over it, then down and to the right.
-cliclick "dd:$(point 200 28)" "dm:$(point 206 30)" "dm:$(point 230 50)" "dm:$(point 260 68)" \
-  "du:$(point 260 68)"
+drag 200 28 206 30 230 50 260 68
 sleep 0.5
 read -r nx ny _ _ <<<"$("$helper" window "$app_pid")"
 check "dragging the toolbar moves the window" test "$nx,$ny" != "$WX,$WY"
@@ -1442,10 +1493,9 @@ read -r WX WY WW WH <<<"$("$helper" window "$app_pid")"
 # Down on the toolbar, dragged straight onto the page and let go there: the toolbar sees no move
 # over it in between, as when the mouse leaves it fast (or a mouse-up is lost). Then back over
 # the toolbar with the button up, and a click on ⋮.
-cliclick "dd:$(point 140 28)" "dm:$(point $((WW / 2)) $((WH / 2)))" \
-  "du:$(point $((WW / 2)) $((WH / 2)))"
+drag 140 28 $((WW / 2)) $((WH / 2))
 sleep 0.3
-cliclick "m:$(point $((WW - 120)) 28)" "m:$(point $((WW - 29)) 28)"
+move_to $((WW - 120)) 28 $((WW - 29)) 28
 sleep 0.3
 click $((WW - 29)) 28 # ⋮
 check "a click on ⋮ then opens its menu" wait_for 3 log_since "opened the more menu"
@@ -1706,7 +1756,7 @@ log_mark
 key $KEY_M
 check "m: read again, its corner unfolding" wait_for 3 log_since "unfolded the corner of email $answer"
 check "in the database too" equals "$(seen_of "$answer")" 1
-cliclick "m:$(point $((WW / 2)) $((WH / 2)))"
+move_to $((WW / 2)) $((WH / 2))
 "$helper" scroll -1500 12 40
 check "scrolling down loads the next page" wait_for 5 log_since "loaded 200 emails in archive"
 sleep 0.5
@@ -1736,7 +1786,7 @@ check "j five times: a message lower on the page" \
   bash -c "[[ -n '$lower' && '$lower' != '$newest_archived' ]]"
 before=$(at "email $lower in the list")
 # The mouse over it: it's already selected.
-cliclick "m:$(point "${before%,*}" "${before#*,}")"
+move_to "${before%,*}" "${before#*,}"
 sleep 0.3
 log_mark
 key $KEY_D ctrl
@@ -1748,7 +1798,7 @@ after=$(at_since "email $lower in the list")
 check "it went up the page by half of it" \
   bash -c "((${before#*,} - ${after#*,} > $((WH / 4)) && ${before#*,} - ${after#*,} < $((WH * 3 / 4))))"
 shot 15c-archive-half-page-down
-cliclick "m:$(point "${before%,*}" "$((${before#*,} + 3))")"
+move_to "${before%,*}" "$((${before#*,} + 3))"
 sleep 0.3
 check "a nudge of the mouse doesn't select the message that went by under it" \
   bash -c "! (tail -n +$log_start '$log' | grep -q 'selected email')"
@@ -1954,8 +2004,11 @@ shot 18-relaunched
 key $KEY_Q cmd
 wait_for 5 app_exited
 stop_recording
-check "the screen recording is a playable video" \
+[[ -z "$record" ]] || check "the screen recording is a playable video" \
   bash -c "ffprobe -v error -show_entries format=duration -of csv=p=0 '$out/recording.mp4' | grep -Eq '^[1-9][0-9]+\.'"
+kill "$watcher_pid" 2>/dev/null
 
+printf '\n'
+script/e2e/inputs "$out" | tee "$out/inputs.txt"
 printf '\n%d passed, %d failed\nRecording, screenshots and log: %s\n' "$passed" "$failed" "$out"
 ((failed == 0))

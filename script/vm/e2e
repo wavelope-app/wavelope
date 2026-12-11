@@ -2,10 +2,11 @@
 # Runs script/e2e/run in the waterway-macos VM (see "Testing in a macOS VM" in README.md) and
 # copies its output to target/e2e-vm/<timestamp>/. Your own mouse and keyboard stay yours.
 #
-#   script/vm/e2e [--no-build]
+#   script/vm/e2e [--no-build] [script/e2e/run's options...]
 #
 # Waterway.app is built here (script/bundle) and copied in: the VM runs on the same Mac, with
-# fewer cores and no warm target/. --no-build copies the Waterway.app you already have.
+# fewer cores and no warm target/. --no-build copies the Waterway.app you already have. The other
+# options go to script/e2e/run (--no-record, --post-to-pid, --load N).
 #
 # The test runs in Terminal in the VM's desktop session. Programs started over SSH aren't part
 # of that session, so they can't open windows or post events there, and Terminal is the app
@@ -17,7 +18,11 @@ ssh_config="$HOME/.lima/$vm/ssh.config"
 in_vm() { ssh -F "$ssh_config" "lima-$vm" "$@"; }
 app=target/release/bundle.noindex/Waterway.app
 
-[[ "${1:-}" == "--no-build" ]] || script/bundle >/dev/null
+build=1
+[[ "${1:-}" != "--no-build" ]] || { build= && shift; }
+run_options=
+(($# == 0)) || run_options=$(printf ' %q' "$@")
+[[ -z "$build" ]] || script/bundle >/dev/null
 [[ -d "$app" ]] || { echo "no $app: run without --no-build" >&2; exit 1; }
 
 # Starting the VM opens its screen in a window on this Mac (limactl's, with a Dock icon), which
@@ -55,12 +60,23 @@ script/vm/sync
 in_vm "mkdir -p waterway/$(dirname "$app")"
 rsync -a --delete -e "ssh -F $ssh_config" "$app/" "lima-$vm:waterway/$app/"
 
+# A VM just started is busy for a few minutes (Spotlight, updates): the first run on one started
+# at a load of 55, its input reached the app up to 1.5 s late, and a key's events still on their
+# way when the helper that posted them exited were lost. Wait for it to settle (or 4 minutes).
+in_vm 'for i in $(seq 48); do
+    load=$(sysctl -n vm.loadavg | cut -d" " -f2)
+    awk -v load="$load" "BEGIN { exit !(load < 3) }" && exit 0
+    [ "$i" = 1 ] && echo "waiting for the VM to settle: a load of $load" >&2
+    sleep 5
+  done
+  echo "the load is still $load: going on" >&2'
+
 # A .command file opens in Terminal. This one leaves the test's exit status next to its output.
-in_vm 'cat > ~/e2e.command && chmod +x ~/e2e.command' <<'EOF'
+in_vm 'cat > ~/e2e.command && chmod +x ~/e2e.command' <<EOF
 #!/bin/zsh -l
 cd ~/waterway
-script/e2e/run --no-build 2>&1 | tee ~/e2e.log
-echo ${pipestatus[1]} > ~/e2e.status
+script/e2e/run --no-build$run_options 2>&1 | tee ~/e2e.log
+echo \${pipestatus[1]} > ~/e2e.status
 EOF
 # A fresh Terminal each run. Let the old one quit completely first: open fails with error -600
 # on a Terminal that's still quitting.

@@ -16,6 +16,7 @@ mod format;
 mod glide;
 mod help;
 mod images;
+mod input_log;
 mod input_source;
 mod keys;
 mod labels;
@@ -163,6 +164,7 @@ fn main() {
             confirm::bind_keys(cx);
             keys::bind_keys(cx);
             keys::let_shift_option_tab_through();
+            input_log::start();
             keys::log_keystrokes(cx);
             cx.on_action(|_: &Quit, cx| cx.quit());
             // ⌘W in the main window (other windows close themselves).
