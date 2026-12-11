@@ -26,7 +26,7 @@ source script/e2e/config.sh
 source script/e2e/kit/e2e.sh
 
 # Every scenario, in the order they run.
-scenarios=(launch new-sender spam drawers thread reply later compose news search toolbar delete archive relaunch settings)
+scenarios=(launch new-sender spam drawers thread reply later compose news search toolbar archive relaunch settings)
 db_name=mail.sqlite
 # The app on the scenario's database ($db): the kit runs it in the background, its output to $log.
 start_app() {
@@ -1270,137 +1270,6 @@ scenario_toolbar() {
   check "and the window stays where it is" equals "$("$helper" window "$app_pid")" "$WX $WY $WW $WH"
   key $KEY_ESCAPE
   check "Escape closes it" wait_for 3 log_since "closed the menu"
-}
-
-scenario_delete() {
-  step "Delete: to the Trash, a drawer, and back"
-  check "the build is selected, the newest" wait_for 3 selected_is "$build"
-  deleted=$(selected)
-  key $KEY_BACKSPACE
-  check "⌫ moves the message to the Trash" wait_for 3 log_since "moved email $deleted to trash"
-  check "flying to the Trash's drawer" wait_for 3 log_since "flew email $deleted to trash"
-  check "in the database" equals "$(mailbox_of "$deleted")" trash
-  sleep 1.3
-  check "the Trash's drawer is on screen" wait_for 3 log_has "drawer trash at "
-  position=$(at "drawer trash")
-  log_mark
-  click "${position%,*}" "${position#*,}"
-  check "a click on it shows the Trash" wait_for 3 log_since "showed tab trash"
-  check "has the sample's two, and the message" \
-    wait_for 3 log_since "loaded 3 emails in trash"
-  sleep 0.5
-  shot 12-trash
-  # Newest first: the message comes after what's newer in the Trash (the inbox's selection, deleted,
-  # is whatever's selected there by now).
-  newer=$(sql "select count(*) from $MAIL where mailbox = 'trash'
-    and received_at > (select received_at from emails where id = $deleted)")
-  for ((i = 0; i < newer; i++)); do
-    key $KEY_J
-    sleep 0.3
-  done
-  check "then, by its date, the message" equals "$(selected)" "$deleted"
-  # Opened from the Trash: its thread is the message alone there, stamped Deleted (with whatever
-  # else the rest of its thread says), the Trash's drawer pulled out. (Whether it's read by the
-  # time Escape comes depends on how long the checks take: the 3 seconds are checked in thread.)
-  log_mark
-  key $KEY_RETURN
-  check "Return opens it" wait_for 3 log_since "opened email $deleted"
-  check "stamped Deleted" wait_for 3 labeled "$deleted" Deleted
-  check "the Trash's drawer stays pulled out" wait_for 3 pulled_out_is trash
-  check "its stamp is on the page" wait_for 3 log_has "label Deleted at "
-  shot 12a-deleted
-  log_mark
-  key $KEY_ESCAPE
-  check "Escape: the Trash's list again" wait_for 3 log_since "showed list"
-  check "and the message still selected" equals "$(selected)" "$deleted"
-  # In the Trash, ⌫ does nothing (it doesn't put it back): the row shakes. s takes it out.
-  log_mark
-  key $KEY_BACKSPACE
-  check "⌫ in the Trash does nothing" wait_for 3 log_since "refused delete of email $deleted"
-  check "its row shakes" wait_for 3 log_since "shook email $deleted"
-  check "still in the Trash" equals "$(mailbox_of "$deleted")" trash
-  sleep 0.5
-  log_mark
-  key $KEY_S
-  check "s takes it out of the Trash, to Sort through" \
-    wait_for 3 log_since "restored email $deleted to inbox"
-  check "flying to Sort through's drawer" wait_for 3 log_since "flew email $deleted to inbox"
-  check "it's in the inbox again" equals "$(mailbox_of "$deleted")" inbox
-
-  step "⇧N moves a sender's mail to News from now on, after asking"
-  log_mark
-  key $KEY_1
-  check "1 shows the inbox" wait_for 3 log_since "showed tab inbox"
-  key $KEY_G
-  check "g: the build, the newest" wait_for 3 selected_is "$build"
-  forge=$(selected)
-  forge_address=$(sql "select from_address from emails where id = $forge")
-  key $KEY_N shift
-  check "⇧N asks first" wait_for 3 log_since "asked about moving sender $forge_address to news"
-  sleep 0.4
-  shot 12b-news-question
-  key $KEY_A
-  sleep 0.3
-  check "the question keeps the keys: a doesn't archive under it" \
-    bash -c "! (tail -n +$log_start '$log' | grep -q 'archived email')"
-  key $KEY_ESCAPE
-  check "Escape: no" wait_for 3 log_since "cancelled moving sender $forge_address to news"
-  check "the sender isn't in News" \
-    equals "$(sql "select news from senders where address = '$forge_address'")" 0
-  check "nor is the message" equals "$(mailbox_of "$forge")" inbox
-  log_mark
-  key $KEY_N shift
-  check "⇧N asks again" wait_for 3 log_since "asked about moving sender $forge_address to news"
-  key $KEY_RETURN
-  check "Return: yes" wait_for 3 log_since "moved sender $forge_address to news"
-  check "the sender's mail goes to News now" \
-    equals "$(sql "select news from senders where address = '$forge_address'")" 1
-  check "and the message is there" equals "$(mailbox_of "$forge")" news
-  check "flying to the News tab" wait_for 3 log_since "flew email $forge to news"
-  check "nothing of theirs left in the inbox" \
-    equals "$(sql "select count(*) from $MAIL where from_address = '$forge_address' and mailbox = 'inbox'")" 0
-  log_mark
-  key $KEY_Z cmd
-  check "⌘Z takes it back" wait_for 3 log_since "undid"
-  check "the sender out of News" \
-    equals "$(sql "select news from senders where address = '$forge_address'")" 0
-  check "and the message in the inbox again" equals "$(mailbox_of "$forge")" inbox
-
-  step "x on an approved sender's message asks first, and so does e"
-  log_mark
-  key $KEY_G
-  check "g: the sender's message" wait_for 3 selected_is "$forge"
-  key $KEY_X
-  check "x asks first: the sender is approved" \
-    wait_for 3 log_since "asked about moving email $forge to spam"
-  sleep 0.4
-  shot 12c-spam-question
-  key $KEY_ESCAPE
-  check "Escape: no" wait_for 3 log_since "cancelled moving email $forge to spam"
-  check "the message stays in the inbox" equals "$(mailbox_of "$forge")" inbox
-  log_mark
-  key $KEY_X
-  check "x asks again" wait_for 3 log_since "asked about moving email $forge to spam"
-  key $KEY_RETURN
-  check "Return: yes, to spam" wait_for 3 log_since "moved email $forge to spam"
-  check "flying to Spam's drawer" wait_for 3 log_since "flew email $forge to junk"
-  check "in Spam" equals "$(mailbox_of "$forge")" junk
-  log_mark
-  key $KEY_Z cmd
-  check "⌘Z takes it back" wait_for 3 log_since "undid"
-  check "in the inbox again" equals "$(mailbox_of "$forge")" inbox
-  sleep 1
-  log_mark
-  key $KEY_G
-  check "g: the sender's message again" wait_for 3 selected_is "$forge"
-  key $KEY_E
-  check "e asks first too" wait_for 3 log_since "asked about blocking sender $forge_address"
-  sleep 0.4
-  shot 12d-block-question
-  key $KEY_ESCAPE
-  check "Escape: not blocked" wait_for 3 log_since "cancelled blocking sender $forge_address"
-  check "the sender isn't blocked" \
-    equals "$(sql "select blocked from senders where address = '$forge_address'")" 0
 }
 
 scenario_archive() {

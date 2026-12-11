@@ -465,7 +465,11 @@ their digits (none past 4), blocks a new sender with `e` (their message flying t
 the change queued for the server), lets them in with ⌘Z and blocks them again, shows Blocked with
 `⇧E` (Space opening its newest), moves through the ⋮ menu by keyboard (`0`, then h, l, g, G,
 Escape), switches to dark mode from it (Sent's list and a thread in dark, `a` in Sent archiving
-my thread with Maria's contract in it and ⌘Z bringing it back) and back, and deletes a thread in
+my thread with Maria's contract in it and ⌘Z bringing it back) and back, deletes a message and
+puts it back from the Trash (a click on its drawer; opened there, it's stamped Deleted; `⌫` there
+shaking it, `s` taking it out), moves a sender's mail to News with ⇧N (Escape at the question
+first, then Return) and undoes it, asks before `x` moves an approved sender's message to Spam
+(Escape, then Return, then ⌘Z) and before `e` blocks them (Escape), and deletes a thread in
 the Trash with the button under it and empties the Trash with the button under its last row (each
 clicked, in the middle; Escape at the question first, then Return). Each scenario's log, database and pictures (drawn by the renderer: no
 title bar's buttons) are in `target/ui-tests/<scenario>/`, in Display P3 as the window draws them (the file says so).
@@ -505,12 +509,7 @@ opens the Trash with a click on that drawer, discards another
 undoes that, opens a news message in its own window, starts a reply there and
 closes it (no draft kept), and archives it, searches (`/`, diacritics, BM25 order, `⌘A` in the field
 selecting rather than archiving, the × emptying it; no drawer pulled out over the results, the
-one its thread is in over a message opened), deletes a message and puts it back from the
-Trash (a click on its drawer; opened there, it's stamped Deleted; `⌫` there shaking it, `s` taking
-it out), moves a sender's mail to News
-with ⇧N (Escape at the question first,
-then Return) and undoes it, asks before `x` moves an approved sender's message to Spam (Escape, then
-Return, then ⌘Z) and before `e` blocks them (Escape), jumps
+one its thread is in over a message opened), jumps
 through the archive's dates, opens its thread of long messages and moves through it with k and j (a
 short one a little above the middle of the page, the long ones at its top; the long unread answer
 marked read only once G has gone to its end; ⌃U and ⌃D gliding half a page up and back down, its

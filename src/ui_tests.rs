@@ -14,6 +14,7 @@
 //! layouts, the input sources), real windows or real time stays in the VM.
 
 mod block;
+mod delete;
 mod drawers;
 mod lists;
 mod menu;
@@ -47,6 +48,7 @@ const SCENARIOS: &[(&str, Scenario)] = &[
     ("drawers", drawers::run),
     ("block", block::run),
     ("menu", menu::run),
+    ("delete", delete::run),
     ("trash", trash::run),
 ];
 
@@ -434,6 +436,18 @@ impl Ui {
             println!("    {what} at {thing:?}, {over} at {above:?}");
         }
         centered
+    }
+
+    /// The drawer pulled out last, as the log says (`drawer MAILBOX pulled out`), or `none`.
+    pub fn pulled_out(&self) -> String {
+        let log = LOG.lock().unwrap();
+        let last = log.iter().rev().find_map(|line| {
+            if line == "no drawer pulled out" {
+                return Some("none");
+            }
+            line.strip_prefix("drawer ")?.strip_suffix(" pulled out")
+        });
+        last.unwrap_or_default().to_string()
     }
 
     /// Whether, since `log_mark`, message `id`'s labels have had `label` among them.
