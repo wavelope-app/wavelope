@@ -580,6 +580,9 @@ scenario_reply() {
 }
 
 scenario_later() {
+  # Tested off screen too, with sorting from a page going on to the next, the list emptied and ⌘Z
+  # going back (src/ui_tests/later.rs). Here, a row sorted out of a list and back, its envelope
+  # flying, the rows closing up, and a click on a drawer.
   step "D puts a message in Get back to, a drawer of its own; S back in Sort through"
   key $KEY_J
   check "j: the Q4 numbers, the second" wait_for 3 selected_is "$q4"
@@ -616,64 +619,6 @@ scenario_later() {
   check "⌘Z puts it back in Get back to" wait_for 3 log_since "undid Moved to Sort through of email $q4"
   check "in the database too" equals "$(mailbox_of "$q4")" later
   sleep 1.3
-
-  step "Sorted from its page, a message makes way for the one under it, or the first; the last, for the empty drawer"
-  # The sample's message is under the Q4 numbers, the last in Get back to.
-  waiting=$(sql "select id from $MAIL where mailbox = 'later' and id != $q4")
-  key $KEY_G shift
-  check "G: the sample's message, the last in Get back to" wait_for 3 selected_is "$waiting"
-  log_mark
-  key $KEY_RETURN
-  check "Return opens it" wait_for 3 log_since "opened email $waiting"
-  sleep 0.5
-  log_mark
-  key $KEY_S
-  check "S moves it to the inbox" wait_for 3 log_since "moved email $waiting to inbox"
-  check "with nothing under it, the page goes on to Get back to's first, the Q4 numbers" \
-    wait_for 3 log_since "opened email $q4"
-  sleep 1.3
-  # S on the last message there empties the drawer, which loses its red (the page's color, only its
-  # check green), and its list says so (see the screenshot).
-  log_mark
-  key $KEY_S
-  check "S on the Q4 numbers, the last one there" wait_for 3 log_since "moved email $q4 to inbox"
-  check "empties it" equals "$(sql "select count(*) from $MAIL where mailbox = 'later'")" 0
-  check "the page goes back to its list, empty" wait_for 3 log_since "loaded 0 emails in later"
-  check "a list, not a message" wait_for 3 log_since "showed list"
-  check "which has its drawing, an alarm clock asleep: nothing to get back to" \
-    wait_for 3 log_has "drawing of empty later at "
-  sleep 1.3
-  shot 08c-get-back-to-empty
-  log_mark
-  key $KEY_Z cmd
-  check "⌘Z puts it back" wait_for 3 log_since "undid Moved to Sort through of email $q4"
-  check "in Get back to" equals "$(mailbox_of "$q4")" later
-  check "and goes back to its page" wait_for 3 log_since "opened email $q4"
-  check "its envelope flying back out of Sort through's drawer" \
-    wait_for 3 log_since "flew email $q4 back from inbox"
-  sleep 1.3
-  log_mark
-  key $KEY_Z cmd
-  check "⌘Z again puts the one sorted before it back" \
-    wait_for 3 log_since "undid Moved to Sort through of email $waiting"
-  check "in Get back to too" equals "$(mailbox_of "$waiting")" later
-  check "and goes back to its page" wait_for 3 log_since "opened email $waiting"
-  sleep 1.3
-  log_mark
-  key $KEY_ESCAPE
-  check "Escape: Get back to's list" wait_for 3 log_since "showed list"
-  key $KEY_K
-  check "k: the Q4 numbers" wait_for 3 selected_is "$q4"
-  log_mark
-  key $KEY_S
-  check "S in the list moves it to the inbox" wait_for 3 log_since "moved email $q4 to inbox"
-  sleep 0.5
-  check "and the list stays" bash -c "! (tail -n +$log_start '$log' | grep -q 'opened email')"
-  sleep 0.8
-  position=$(at "drawer inbox")
-  log_mark
-  click "${position%,*}" "${position#*,}"
-  check "a click on Sort through's drawer opens it" wait_for 3 log_since "showed tab inbox"
 }
 
 scenario_compose() {

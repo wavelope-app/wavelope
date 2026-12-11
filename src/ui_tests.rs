@@ -17,6 +17,7 @@ mod archive;
 mod block;
 mod delete;
 mod drawers;
+mod later;
 mod lists;
 mod menu;
 mod new_sender;
@@ -55,6 +56,7 @@ const SCENARIOS: &[(&str, Scenario)] = &[
     ("drawers", drawers::run),
     ("spam", spam::run),
     ("thread", thread::run),
+    ("later", later::run),
     ("block", block::run),
     ("menu", menu::run),
     ("delete", delete::run),
@@ -495,6 +497,15 @@ impl Ui {
             return false;
         };
         ys.iter().filter(|&&y| (y - end).abs() > 40).count() >= 2
+    }
+
+    /// Whether, since `log_mark`, `what` was drawn in three places or more: it moved there, frame
+    /// by frame (as the VM's `on_its_way`).
+    pub fn on_its_way(&self, what: &str) -> bool {
+        let mut places = self.positions_since(what);
+        places.sort_unstable();
+        places.dedup();
+        places.len() >= 3
     }
 
     /// Whether, since `log_mark`, `what` was drawn in two frames or more well below (40 points)

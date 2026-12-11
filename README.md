@@ -477,7 +477,9 @@ the end of a reply shown and hidden with ⌃Q and a click on its box, marked rea
 end is on the page; j, k, g and G, the column gliding; the mouse over a message making it the
 current one, the one under it staying put; m; h going on up the list, a new sender's left unread),
 downloads an attachment when it's clicked, archives a message from its page, going on to the one
-under it, and brings it back with ⌘Z, sees a new sender's band over their message and its label, New sender, stamped by
+under it, and brings it back with ⌘Z, puts a message in Get back to with `d` and back with `s`
+(⌘Z after), sorts from a page (going on to the message under it, or the list's first, or the list,
+emptied, with its drawing; ⌘Z going back to each page in turn), sees a new sender's band over their message and its label, New sender, stamped by
 the sheet level with the subject (Sort through's drawer staying pulled out), the message marked read
 3 seconds after its end is on the page (counting down in its sheet's bottom left corner, its folded
 corner unfolding), finds its date in the margin on the left of its sheet and switches it between
@@ -515,8 +517,8 @@ Preview, in the background: Waterway stays in front), archives it from its page 
 flying to the drawer, the next one sliding up) and brings it back with ⌘Z, replies in Slovak at the bottom of the thread (the language, keyboard and
 signature following the `.sk` address, the keyboard back to U.S. after) and sees the reply show at
 once in its place in the thread, then the page glide to it (where j puts it), puts a message in Get
-back to with `d` (flying to its drawer), opens that drawer with a click, puts it back with `s` and
-undoes that, opens Sort through again with a click, shows tabs
+back to with `d` (flying to its drawer, the rows closing up), opens that drawer with a click, puts
+it back with `s` and undoes that, shows tabs
 with the number row on the Slovak keyboard, opens the reply in Sent and moves through its thread
 with k, the mouse moving over a message and a click, writes a new message on a page of its own (a
 misspelled last word in the subject underlined on leaving it with Tab) and closes it as a draft,
