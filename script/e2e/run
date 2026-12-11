@@ -26,7 +26,7 @@ source script/e2e/config.sh
 source script/e2e/kit/e2e.sh
 
 # Every scenario, in the order they run.
-scenarios=(launch new-sender spam drawers thread reply later compose news search toolbar delete archive menu trash settings)
+scenarios=(launch new-sender spam drawers thread reply later compose news search toolbar delete archive trash settings)
 db_name=mail.sqlite
 # The app on the scenario's database ($db): the kit runs it in the background, its output to $log.
 start_app() {
@@ -1566,73 +1566,6 @@ scenario_archive() {
   key $KEY_G
   wait_for 3 selected_is "$newest_archived"
   check "g: back to the first" equals "$(selected)" "$newest_archived"
-}
-
-scenario_menu() {
-  step "The ⋮ menu by keyboard: 0 opens it, and the keys move through it as through a list"
-  log_mark
-  key $KEY_0
-  check "0 opens the ⋮ menu" wait_for 3 log_since "opened the more menu"
-  check "its first row picked: the appearance, as the system has it" \
-    wait_for 3 log_since "more menu: system"
-  sleep 0.4
-  shot 11-more-menu
-  key $KEY_L
-  check "l: the next group, the settings" wait_for 3 log_since "more menu: settings"
-  log_mark
-  key $KEY_H
-  check "h: back to the appearance" wait_for 3 log_since "more menu: system"
-  key $KEY_G shift
-  check "G: the last row, the shortcuts" wait_for 3 log_since "more menu: shortcuts"
-  log_mark
-  key $KEY_G
-  check "g: the first row" wait_for 3 log_since "more menu: system"
-  key $KEY_ESCAPE
-  check "Escape closes it" wait_for 3 log_since "closed the menu"
-  log_mark
-  key $KEY_J
-  check "and the keys are the list's again" wait_for 3 log_since "selected email"
-
-  step "Dark mode, from the ⋮ menu"
-  log_mark
-  key $KEY_1
-  check "1 shows the inbox" wait_for 3 log_since "showed tab inbox"
-  key $KEY_0
-  key $KEY_J
-  key $KEY_J
-  check "the Dark row" wait_for 3 log_since "more menu: dark"
-  key $KEY_RETURN
-  check "Return switches to dark" wait_for 3 log_since "appearance: dark"
-  check "remembered" equals "$(sql "select value from settings where key = 'theme'")" dark
-  sleep 0.6
-  shot 16a-dark-inbox
-  log_mark
-  key $KEY_2
-  check "2 shows Sent" wait_for 3 log_since "showed tab sent"
-  check "its name over it" wait_for 3 log_has "title sent at "
-  key $KEY_G shift
-  check "G: my reply to Maria's proposal, the oldest" wait_for 3 selected_is "$proposal_reply"
-  key $KEY_RETURN
-  check "in its thread" wait_for 3 log_since "showed thread of email $proposal_reply: 3 messages"
-  sleep 0.6
-  shot 16b-dark-thread
-  log_mark
-  key $KEY_ESCAPE
-  check "Escape back to Sent's list, my reply selected" wait_for 3 log_since "showed list"
-  log_mark
-  key $KEY_A
-  check "a on it there archives its thread too: Maria's contract" \
-    wait_for 3 log_since "archived email $contract"
-  check "mine stays in Sent" equals "$(mailbox_of "$proposal_reply")" sent
-  log_mark
-  key $KEY_Z cmd
-  check "⌘Z brings hers back" wait_for 3 log_since "undid Archived of email $proposal_reply"
-  check "to the inbox" equals "$(mailbox_of "$contract")" inbox
-  log_mark
-  key $KEY_0
-  key $KEY_RETURN
-  check "back to the system's appearance, the ⋮ menu's first row" \
-    wait_for 3 log_since "appearance: system"
 }
 
 scenario_trash() {

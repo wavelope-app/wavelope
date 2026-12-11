@@ -1,0 +1,85 @@
+//! The ⋮ menu by keyboard (0 opens it, the keys move through it as through a list), and dark mode
+//! from it: the pages in dark, and `a` in Sent archiving a thread of mine with someone's in it.
+
+use std::time::Duration;
+
+use super::{Checked, Ui};
+
+pub fn run(ui: &mut Ui) -> Checked {
+    let contract = ui.id_of("Contract for the redesign");
+    let proposal_reply = ui.id_of("Re: Proposal: website redesign");
+
+    ui.step("The ⋮ menu by keyboard: 0 opens it, and the keys move through it as through a list");
+    ui.key_logs("0", "0 opens the ⋮ menu", "opened the more menu")?;
+    let first = ui.log_since("more menu: system");
+    ui.check(
+        "its first row picked: the appearance, as the system has it",
+        first,
+    )?;
+    ui.wait(Duration::from_millis(400));
+    ui.shot("more-menu");
+    ui.key_logs(
+        "l",
+        "l: the next group, the settings",
+        "more menu: settings",
+    )?;
+    ui.key_logs("h", "h: back to the appearance", "more menu: system")?;
+    ui.key_logs(
+        "shift-g",
+        "G: the last row, the shortcuts",
+        "more menu: shortcuts",
+    )?;
+    ui.key_logs("g", "g: the first row", "more menu: system")?;
+    ui.key_logs("escape", "Escape closes it", "closed the menu")?;
+    ui.key_logs("j", "and the keys are the list's again", "selected email")?;
+
+    ui.step("Dark mode, from the ⋮ menu");
+    ui.key_logs("1", "1 shows the inbox", "showed tab inbox")?;
+    ui.key_logs("0 j j", "the Dark row", "more menu: dark")?;
+    ui.key_logs("enter", "Return switches to dark", "appearance: dark")?;
+    let theme = ui.sql("select value from settings where key = 'theme'");
+    ui.equals("remembered", theme.as_str(), "dark")?;
+    ui.wait(Duration::from_millis(600));
+    ui.shot("dark-inbox");
+    ui.key_logs("2", "2 shows Sent", "showed tab sent")?;
+    let title = ui.log_since("title sent at ");
+    ui.check("its name over it", title)?;
+    ui.key("shift-g");
+    let selected = ui.selected();
+    ui.equals(
+        "G: my reply to Maria's proposal, the oldest",
+        selected,
+        Some(proposal_reply),
+    )?;
+    ui.key_logs(
+        "enter",
+        "in its thread",
+        &format!("showed thread of email {proposal_reply}: 3 messages"),
+    )?;
+    ui.wait(Duration::from_millis(600));
+    ui.shot("dark-thread");
+    ui.key_logs(
+        "escape",
+        "Escape back to Sent's list, my reply selected",
+        "showed list",
+    )?;
+    ui.key_logs(
+        "a",
+        "a on it there archives its thread too: Maria's contract",
+        &format!("archived email {contract}"),
+    )?;
+    let mailbox = ui.mailbox_of(proposal_reply);
+    ui.equals("mine stays in Sent", mailbox.as_str(), "sent")?;
+    ui.key_logs(
+        "cmd-z",
+        "⌘Z brings hers back",
+        &format!("undid Archived of email {proposal_reply}"),
+    )?;
+    let mailbox = ui.mailbox_of(contract);
+    ui.equals("to the inbox", mailbox.as_str(), "inbox")?;
+    ui.key_logs(
+        "0 enter",
+        "back to the system's appearance, the ⋮ menu's first row",
+        "appearance: system",
+    )
+}

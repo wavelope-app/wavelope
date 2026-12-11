@@ -16,6 +16,7 @@
 mod block;
 mod drawers;
 mod lists;
+mod menu;
 
 use std::{
     collections::BTreeMap,
@@ -42,6 +43,7 @@ const SCENARIOS: &[(&str, Scenario)] = &[
     ("lists", lists::run),
     ("drawers", drawers::run),
     ("block", block::run),
+    ("menu", menu::run),
 ];
 
 /// The messages, each with the mailbox it's in (its thread's, mine in Sent or Drafts or the Trash
