@@ -472,7 +472,13 @@ first, then Return) and undoes it, asks before `x` moves an approved sender's me
 (Escape, then Return, then ⌘Z) and before `e` blocks them (Escape), shows an HTML newsletter (its
 images drawn, a tracking pixel left out, the Newsletter sticker by the sheet; a click on a link
 and on a picture opening the link, logged only), puts it in Get back to (it stays in News too)
-and undoes that, shows Spam (its drawer an icon), opens the sample's lookalike invoice, held out of
+and undoes that, sees a new sender's band over their message and its label, New sender, stamped by
+the sheet level with the subject (Sort through's drawer staying pulled out), the message marked read
+3 seconds after its end is on the page (counting down in its sheet's bottom left corner, its folded
+corner unfolding), finds its date in the margin on the left of its sheet and switches it between
+"ago" and in full with clicks, approves the sender (the label gone, the logo drawn) and undoes it
+(by key, and by the band's button), moves the message to spam without asking (the envelope flying
+to the Spam drawer, the page going on to the next), shows Spam (its drawer an icon), opens the sample's lookalike invoice, held out of
 Maria's thread into Spam, and clicks the band's "Wrote in" to her thread, puts it back with `s` and
 holds it out again with ⌘Z, jumps through the archive's dates, opens its thread of long messages and moves
 through it with k and j (a short one a little above the middle of the page, the long ones at its
@@ -493,12 +499,9 @@ VM.
 
 `script/e2e/run` launches `Waterway.app` on a throwaway database with the sample mail and drives it
 with real keyboard and mouse events, in scenarios (`script/e2e/run --list`), each on a new database
-of its own: none starts from what another left. Between them, it sees the band over their message and its label, New sender, stamped by the sheet level
-with the subject (Sort through's drawer staying pulled out), sees it marked read after 3 seconds
-(counting down in its sheet's bottom left corner, its folded corner unfolding), finds its date in
-the margin on the left of its sheet and switches it between "ago" and in full, selects a word of
-a message by double-clicking it and copies it, approves the sender (the label gone) and undoes it (by key, and by the band's
-button), moves the message to spam (the envelope flying to the Spam drawer), opens one in Spam in
+of its own: none starts from what another left. Between them, it selects a word of a new sender's
+message by double-clicking it and copies it (to the pasteboard; with nothing selected, the sender's
+address), q still approving the sender after, opens one in Spam in
 a window of its own (its label an icon alone there), sees ⇧Tab, ⇧⌥Tab and ⇧⌫ get through macOS's text system to
 the drawers and tabs, reads through the new mail from
 the oldest, h going on to the next thread up the list (a

@@ -19,6 +19,7 @@ mod delete;
 mod drawers;
 mod lists;
 mod menu;
+mod new_sender;
 mod news;
 mod spam;
 mod trash;
@@ -49,6 +50,7 @@ type Scenario = fn(&mut Ui) -> Checked;
 /// Every scenario, in the order they're listed.
 const SCENARIOS: &[(&str, Scenario)] = &[
     ("lists", lists::run),
+    ("new-sender", new_sender::run),
     ("drawers", drawers::run),
     ("spam", spam::run),
     ("block", block::run),
@@ -573,6 +575,56 @@ impl Ui {
             println!("    label at {at:?}, text at {text:?}, the window {width} wide");
         }
         stuck
+    }
+
+    /// Whether label `label` (a stamp) was drawn in the top right of message `id`'s page, right of
+    /// its sheet and above the band over it (as the VM's `stamped_by_sheet`).
+    pub fn stamped_by_sheet(&self, label: &str, id: i64) -> bool {
+        let at = self.at(&format!("label {label}"));
+        let text = self.at(&format!("text of email {id}"));
+        let band = self.at(&format!("band of email {id}"));
+        let stamped = matches!((at, text, band), (Some((x, y)), Some((text_x, _)), Some((band_x, band_y)))
+            if x > 2 * band_x - text_x + 44 && y < band_y);
+        if !stamped {
+            println!("    label at {at:?}, text at {text:?}, band at {band:?}");
+        }
+        stamped
+    }
+
+    /// Whether `what` was drawn above the text of message `id` (as the VM's `above`).
+    pub fn above(&self, what: &str, id: i64) -> bool {
+        let (at, text) = (self.at(what), self.at(&format!("text of email {id}")));
+        let above = matches!((at, text), (Some((_, y)), Some((_, text_y))) if y < text_y);
+        if !above {
+            println!("    {what} at {at:?}, text at {text:?}");
+        }
+        above
+    }
+
+    /// Whether message `id`'s date was drawn in the margin on the left of its sheet, by its top
+    /// (as the VM's `in_left_margin`).
+    pub fn in_left_margin(&self, id: i64) -> bool {
+        let date = self.at(&format!("date of email {id}"));
+        let text = self.at(&format!("text of email {id}"));
+        let beside = matches!((date, text), (Some((x, y)), Some((text_x, text_y)))
+            if x < text_x - 60 && y < text_y + 200);
+        if !beside {
+            println!("    date at {date:?}, text at {text:?}");
+        }
+        beside
+    }
+
+    /// Whether message `id`'s countdown was drawn in its sheet's bottom left corner: below its
+    /// text's start, a little to the right of it (as the VM's `in_bottom_left`).
+    pub fn in_bottom_left(&self, id: i64) -> bool {
+        let countdown = self.at(&format!("countdown of email {id}"));
+        let text = self.at(&format!("text of email {id}"));
+        let corner = matches!((countdown, text), (Some((x, y)), Some((text_x, text_y)))
+            if y > text_y && x > text_x && x < text_x + 150);
+        if !corner {
+            println!("    countdown at {countdown:?}, text at {text:?}");
+        }
+        corner
     }
 
     /// Whether, since `log_mark`, message `id`'s labels have had `label` among them.

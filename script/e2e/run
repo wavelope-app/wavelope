@@ -167,68 +167,6 @@ drawer_of() {
   sql "select coalesce((select thread_mailbox from $MAIL where id = $1
     and thread_mailbox in ('archive', 'inbox', 'later', 'junk', 'blocked', 'trash')), 'none')"
 }
-# at_since <what>: the same, logged since the mark.
-at_since() {
-  tail -n "+$log_start" "$log" | grep -o "$1 at [0-9]*,[0-9]*" | tail -1 | grep -o '[0-9]*,[0-9]*$'
-}
-# in_left_margin <id>: the message's date is in the margin on the left of its sheet, under who
-# wrote it: left of where its text starts by more than the sheet's padding, and not far below
-# the first line of it.
-in_left_margin() {
-  local date text
-  date=$(at "date of email $1") text=$(at "text of email $1")
-  [[ -n "$date" && -n "$text" ]] &&
-    ((${date%,*} < ${text%,*} - 60 && ${date#*,} < ${text#*,} + 200)) ||
-    { echo "    date at $date, text at $text"; return 1; }
-}
-# above <what> <id>: what the app logged at <what> is above the first line of the message's text.
-above() {
-  local thing text
-  thing=$(at "$1") text=$(at "text of email $2")
-  [[ -n "$thing" && -n "$text" ]] && ((${thing#*,} < ${text#*,})) ||
-    { echo "    $1 at $thing, text at $text"; return 1; }
-}
-# centered_under <what> <over>: what the app logged at <what> is in the middle of the column (the
-# window's, as the rows and sheets are: within a point), and below <over>.
-centered_under() {
-  local thing over
-  thing=$(at "$1") over=$(at "$2")
-  [[ -n "$thing" && -n "$over" ]] && close_to "${thing%,*}" "$((WW / 2))" &&
-    ((${thing#*,} > ${over#*,})) || { echo "    $1 at $thing, $2 at $over"; return 1; }
-}
-# stamped_by_sheet <label> <id>: the label is stamped on the right of the message's sheet (past
-# its right edge: as far right of the band's middle as its text starts left of it, and the sheet's
-# padding) and above the band under the subject: level with the subject.
-stamped_by_sheet() {
-  local label text band
-  label=$(at "label $1") text=$(at "text of email $2") band=$(at "band of email $2")
-  [[ -n "$label" && -n "$text" && -n "$band" ]] &&
-    ((${label%,*} > 2 * ${band%,*} - ${text%,*} + 44 && ${label#*,} < ${band#*,})) ||
-    { echo "    label at $label, text at $text, band at $band"; return 1; }
-}
-# stuck_by_sheet <label> <id>: as stamped_by_sheet, for a message with no band: the label is past
-# the sheet's right edge (the page's middle for the band's) and above its text, level with the
-# subject.
-stuck_by_sheet() {
-  local label text
-  label=$(at "label $1") text=$(at "text of email $2")
-  [[ -n "$label" && -n "$text" ]] &&
-    ((${label%,*} > WW - ${text%,*} + 44 && ${label#*,} < ${text#*,})) ||
-    { echo "    label at $label, text at $text, the window $WW wide"; return 1; }
-}
-# labeled <id> <label>: since the mark, the message's page logged its labels, that one with them.
-labeled() { tail -n "+$log_start" "$log" | grep -qE "labels of email $1: (.*, )?$2(,|$)"; }
-# in_bottom_left <id>: the message's countdown (marking it read) was in its sheet's bottom left
-# corner: below the first line of its text, and starting where that starts (its middle a little
-# to the right of it).
-in_bottom_left() {
-  local countdown text
-  countdown=$(at "countdown of email $1") text=$(at "text of email $1")
-  [[ -n "$countdown" && -n "$text" ]] &&
-    ((${countdown#*,} > ${text#*,} && ${countdown%,*} > ${text%,*} &&
-      ${countdown%,*} < ${text%,*} + 150)) ||
-    { echo "    countdown at $countdown, text at $text"; return 1; }
-}
 
 # MARK: Scenarios
 
@@ -267,49 +205,15 @@ scenario_launch() {
 }
 
 scenario_new_sender() {
-  step "A message from a new sender: a band over it says so, with the address; remote content is blocked until it's approved, and its images are chips"
+  # The band, the label, marking read, the date, approving and x are tested off screen
+  # (src/ui_tests/new_sender.rs). Here, text selected with a double-click (macOS counts the clicks)
+  # and copied to the pasteboard.
+  step "The message's text can be selected; the shortcuts still work while it's selected"
   key $KEY_G
   for _ in 1 2 3; do key $KEY_J; done
   check "g and j three times: the new sender's" wait_for 3 selected_is "$recruiter"
   key $KEY_RETURN
   check "Return opens it" wait_for 3 log_has "opened email $recruiter"
-  check "Sort through's drawer stays pulled out, the message in it" wait_for 3 pulled_out_is inbox
-  check "a band about the new sender is on screen" wait_for 3 log_has "band of email $recruiter at "
-  check "over the message, under its subject" above "band of email $recruiter" "$recruiter"
-  check "its logo isn't drawn: a chip, until its sender's approved" \
-    bash -c "! grep -q 'drew image cid:logo@talenthub.io' '$log'"
-  check "its label, New sender, is stamped on the page" \
-    wait_for 3 log_has "labels of email $recruiter: New sender"
-  check "in the top right, by the sheet, level with the subject" \
-    wait_for 3 stamped_by_sheet "New sender" "$recruiter"
-  check "short, it's on the page to its end: it starts marking it read" \
-    wait_for 2 log_has "marking email $recruiter as read"
-  check "but it's unread for now" equals "$(seen_of "$recruiter")" 0
-  sleep 0.8
-  shot 02-new-sender-marking
-  check "after 3 seconds open, it's read" wait_for 5 log_has "email $recruiter seen after 3 s"
-  check "in the database too" wait_for 2 equals "$(seen_of "$recruiter")" 1
-  check "it counted down in its sheet's bottom left corner" in_bottom_left "$recruiter"
-  check "its folded corner unfolds" wait_for 3 log_has "unfolded the corner of email $recruiter"
-  sleep 0.15
-  shot 02-new-sender-unfolding
-  sleep 0.6
-  shot 02-new-sender
-
-  step "Who wrote it is beside the sheet, on the left, and when, as how long ago; a click shows it in full"
-  check "its date is on screen" wait_for 3 log_has "date of email $recruiter at "
-  check "in the margin on the left of the sheet" in_left_margin "$recruiter"
-  position=$(at "date of email $recruiter")
-  click "${position%,*}" "${position#*,}"
-  check "a click shows dates in full" wait_for 3 log_has "showed dates in full"
-  check "which is remembered" equals "$(sql "select value from settings where key = 'full_dates'")" 1
-  sleep 0.4
-  shot 02a-full-date
-  click "${position%,*}" "${position#*,}"
-  check "another click, how long ago again" wait_for 3 log_has "showed dates as time ago"
-  check "remembered too" equals "$(sql "select value from settings where key = 'full_dates'")" 0
-
-  step "The message's text can be selected; the shortcuts still work while it's selected"
   check "its text is on screen" wait_for 3 log_has "text of email $recruiter at "
   position=$(grep -o "text of email $recruiter at [0-9]*,[0-9]*" "$log" | tail -1 | grep -o '[0-9]*,[0-9]*$')
   first_word=$(sql "select body from emails where id = $recruiter" | head -1 | grep -o '^[[:alpha:]]*')
@@ -324,40 +228,9 @@ scenario_new_sender() {
   key $KEY_C cmd
   check "with nothing selected, ⌘C copies the sender's address" \
     wait_for 3 log_since "copied sender address emma@talenthub.io"
+  check "to the pasteboard" wait_for 2 equals "$(pbpaste)" emma@talenthub.io
   key $KEY_Q
-  check "q approves the sender" wait_for 3 log_has "approved sender emma@talenthub.io"
-  check "in the database" equals "$(sql "select approved from senders where address = 'emma@talenthub.io'")" 1
-  check "no label now: approved, in Sort through" \
-    wait_for 3 log_has "labels of email $recruiter: none"
-  check "its logo is drawn now, in its text" wait_for 5 log_has "drew image cid:logo@talenthub.io"
-  sleep 0.4
-  shot 03-approved
-  log_mark
-  key $KEY_Z cmd
-  check "⌘Z takes the approval back" wait_for 3 log_has "undid Approved emma@talenthub.io"
-  check "in the database too" equals "$(sql "select approved from senders where address = 'emma@talenthub.io'")" 0
-  check "New sender is stamped again" wait_for 3 log_since "labels of email $recruiter: New sender"
-  check "the band's Approve button is on screen" wait_for 3 log_has "approve button at "
-  position=$(at "approve button")
-  log_mark
-  click "${position%,*}" "${position#*,}"
-  check "a click on it approves the sender too" wait_for 3 log_since "approved sender emma@talenthub.io"
-  log_mark
-  key $KEY_Z cmd
-  check "⌘Z takes that back" wait_for 3 log_since "undid Approved emma@talenthub.io"
-  check "in the database" equals "$(sql "select approved from senders where address = 'emma@talenthub.io'")" 0
-  key $KEY_X
-  sleep 0.35
-  shot 03b-spam-flying
-  check "x moves it to spam, without asking: a new sender's" \
-    wait_for 3 log_has "moved email $recruiter to spam"
-  check "no question" bash -c "! grep -q 'asked about moving email $recruiter' '$log'"
-  check "it's in Spam" equals "$(mailbox_of "$recruiter")" junk
-  check "and flies to the Spam drawer, turning red" wait_for 3 log_has "flew email $recruiter to junk"
-  check "the page goes on to the message under it in Sort through, the invoice" \
-    wait_for 3 log_since "opened email $(id_of "Faktúra 2026/11")"
-  check "the change waits to be sent to the server" \
-    equals "$(sql "select change from pending_changes where email_id = $recruiter order by id desc limit 1")" "mailbox=junk"
+  check "q still works: it approves the sender" wait_for 3 log_has "approved sender emma@talenthub.io"
 }
 
 scenario_spam() {
