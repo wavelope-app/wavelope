@@ -303,35 +303,7 @@ scenario_launch() {
   check "Sort through's is pulled out, its list open" wait_for 3 pulled_out_is inbox
   sleep 0.6
   shot 01-inbox
-
-  step "j and k move through the list (Sort through is one, read or not: h and l have nowhere to jump); c copies the address"
-  key $KEY_J
-  wait_for 3 selected_subject_is "Q4 numbers"
-  check "j selects the next message" equals "$(selected_subject)" "Q4 numbers"
-  key $KEY_K
-  wait_for 3 selected_subject_is "[waterway] Build failed on main"
-  check "k goes back" equals "$(selected_subject)" "[waterway] Build failed on main"
-  key $KEY_L
-  wait_for 3 selected_subject_is "[waterway] Build failed on main"
-  check "l stays: no section after this one" \
-    equals "$(selected_subject)" "[waterway] Build failed on main"
-  key $KEY_G shift
-  wait_for 3 selected_subject_is "[self] Pull request merged: Spelling page"
-  check "G jumps to the last message, the oldest read" \
-    equals "$(selected_subject)" "[self] Pull request merged: Spelling page"
-  key $KEY_G
-  wait_for 3 selected_subject_is "[waterway] Build failed on main"
-  check "g back to the first" equals "$(selected_subject)" "[waterway] Build failed on main"
-  for _ in 1 2 3; do
-    key $KEY_J
-  done
-  wait_for 3 selected_subject_is "5 Rust roles that match your profile"
-  check "three down, a new sender's, among the rest by its date" \
-    equals "$(selected_subject)" "5 Rust roles that match your profile"
-  recruiter=$(selected)
-  key $KEY_C
-  check "c copies the address" wait_for 3 log_has "copied sender address emma@talenthub.io"
-  check "and it's on the clipboard" equals "$(pbpaste)" "emma@talenthub.io"
+  # Moving through the list by keys, and c, are tested off screen (src/ui_tests/lists.rs).
 }
 
 scenario_new_sender() {

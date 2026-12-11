@@ -14,6 +14,7 @@
 //! layouts, the input sources), real windows or real time stays in the VM.
 
 mod drawers;
+mod lists;
 
 use std::{
     collections::BTreeMap,
@@ -36,7 +37,7 @@ use crate::{keys, sample, store::Store, theme, window_state};
 type Scenario = fn(&mut Ui) -> Checked;
 
 /// Every scenario, in the order they're listed.
-const SCENARIOS: &[(&str, Scenario)] = &[("drawers", drawers::run)];
+const SCENARIOS: &[(&str, Scenario)] = &[("lists", lists::run), ("drawers", drawers::run)];
 
 /// A frame, as the window draws them while something moves.
 const FRAME: Duration = Duration::from_millis(16);
@@ -252,6 +253,7 @@ pub struct Ui {
     cx: VisualTestAppContext,
     window: AnyWindowHandle,
     dir: PathBuf,
+    db: PathBuf,
     /// Where the log was at `log_mark`.
     mark: usize,
 }
@@ -284,6 +286,7 @@ impl Ui {
             cx,
             window,
             dir: dir.to_path_buf(),
+            db,
             mark: 0,
         };
         ui.settle();
@@ -344,6 +347,19 @@ impl Ui {
         Err(Failed)
     }
 
+    /// A check that `got` is `want`, saying what it was when it isn't.
+    pub fn equals<T: PartialEq + std::fmt::Debug>(
+        &mut self,
+        what: &str,
+        got: T,
+        want: T,
+    ) -> Checked {
+        if got != want {
+            println!("    got {got:?}, not {want:?}");
+        }
+        self.check(what, got == want)
+    }
+
     /// Presses keys, as gpui writes them (`j`, `shift-g`, `cmd-5`, `alt-shift-tab`), one after
     /// another (separated by spaces), the window drawn after each.
     pub fn key(&mut self, keys: &str) {
@@ -376,6 +392,54 @@ impl Ui {
         LOG.lock().unwrap()[self.mark..]
             .iter()
             .any(|line| line.contains(text))
+    }
+
+    /// What `query` gives from the database, as `sqlite3` prints it: a row a line, its columns
+    /// between `|`.
+    pub fn sql(&self, query: &str) -> String {
+        use rusqlite::types::ValueRef;
+        let connection = rusqlite::Connection::open(&self.db).expect("open the database");
+        let mut statement = connection.prepare(query).expect("a query");
+        let columns = statement.column_count();
+        let rows = statement
+            .query_map([], |row| {
+                (0..columns)
+                    .map(|column| {
+                        Ok(match row.get_ref(column)? {
+                            ValueRef::Null => String::new(),
+                            ValueRef::Integer(value) => value.to_string(),
+                            ValueRef::Real(value) => value.to_string(),
+                            ValueRef::Text(text) => String::from_utf8_lossy(text).into_owned(),
+                            ValueRef::Blob(_) => "(blob)".to_string(),
+                        })
+                    })
+                    .collect::<rusqlite::Result<Vec<_>>>()
+            })
+            .expect("run the query");
+        let rows: Vec<String> = rows.map(|row| row.unwrap().join("|")).collect();
+        rows.join("\n")
+    }
+
+    /// The message selected last, as the log says (`selected email N`).
+    pub fn selected(&self) -> Option<i64> {
+        let log = LOG.lock().unwrap();
+        log.iter()
+            .rev()
+            .find_map(|line| line.strip_prefix("selected email "))
+            .and_then(|id| id.parse().ok())
+    }
+
+    /// The subject of the message selected last.
+    pub fn selected_subject(&self) -> String {
+        match self.selected() {
+            Some(id) => self.sql(&format!("select subject from emails where id = {id}")),
+            None => String::new(),
+        }
+    }
+
+    /// The text on the clipboard (the test platform's own: the Mac's isn't touched).
+    pub fn clipboard(&self) -> Option<String> {
+        self.cx.read_from_clipboard().and_then(|item| item.text())
     }
 
     /// Saves a picture of the window as the renderer draws it (`<name>.png` in the scenario's

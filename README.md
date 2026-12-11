@@ -458,7 +458,8 @@ the network; other windows open off screen too, `place_window`). It's scenarios
 (`src/ui_tests/`), as the VM's test is, each in a process of its own on a new database with the
 sample mail, several at once, stopping at its first failed check (`failed.png` and the end of the
 log say where); the checks read the same log lines (`WATERWAY_DEBUG`), the database and the
-clipboard (the test platform's own). Between them, it goes from drawer to drawer with Tab and ⇧Tab, opens
+clipboard (the test platform's own). Between them, it moves through Sort through with j, k, g, G
+and l, copies a new sender's address with `c`, goes from drawer to drawer with Tab and ⇧Tab, opens
 each drawer with `⇧` and its key, goes from tab to tab with ⌥Tab and ⇧⌥Tab, and shows the tabs by
 their digits (none past 4). Each scenario's log, database and pictures (drawn by the renderer: no
 title bar's buttons) are in `target/ui-tests/<scenario>/`. The app's animations run on the real
@@ -468,9 +469,7 @@ VM.
 
 `script/e2e/run` launches `Waterway.app` on a throwaway database with the sample mail and drives it
 with real keyboard and mouse events, in scenarios (`script/e2e/run --list`), each on a new database
-of its own: none starts from what another left. Between them, it moves through the inbox, Sort through (to the last and the
-first, a new sender's among the rest by date, read and unread in one list), copies a new sender's
-address, sees the band over their message and its label, New sender, stamped by the sheet level
+of its own: none starts from what another left. Between them, it sees the band over their message and its label, New sender, stamped by the sheet level
 with the subject (Sort through's drawer staying pulled out), sees it marked read after 3 seconds
 (counting down in its sheet's bottom left corner, its folded corner unfolding), finds its date in
 the margin on the left of its sheet and switches it between "ago" and in full, selects a word of
