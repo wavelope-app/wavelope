@@ -223,18 +223,19 @@ pub fn name_dot(theme: &Theme) -> Div {
         .child(SharedString::new_static("·"))
 }
 
-/// A small rounded label: "Spam", a mailbox's name in search results.
-pub fn badge(label: impl Into<SharedString>, color: Hsla, background: Hsla) -> Div {
+/// A small rounded label: "Spam", a mailbox's name in search results; `scale` times its size (1,
+/// but for a row shrinking into its envelope).
+pub fn badge(label: impl Into<SharedString>, color: Hsla, background: Hsla, scale: f32) -> Div {
     div()
         .flex_none()
-        .px(px(6.))
-        .py(px(1.))
-        .rounded(px(5.))
+        .px(px(6. * scale))
+        .py(px(scale))
+        .rounded(px(5. * scale))
         .bg(background)
         .text_color(color)
         .font_family(theme::SANS)
-        .text_size(ui_px(11.))
-        .line_height(ui_px(16.))
+        .text_size(ui_px(11.) * scale)
+        .line_height(ui_px(16.) * scale)
         .font_weight(gpui::FontWeight::SEMIBOLD)
         .child(label.into())
 }

@@ -24,6 +24,7 @@
 //! The column is as wide as a message's sheet (`layout::Layout`), with room on its right for
 //! the buttons, as beside a message.
 
+use std::collections::HashMap;
 use std::time::Instant;
 
 use chrono::{DateTime, Local};
@@ -37,6 +38,7 @@ use crate::LogErr;
 use crate::address;
 use crate::debug_log as log;
 use crate::empty;
+use crate::flight::{self, Lift};
 use crate::fold;
 use crate::format;
 use crate::glide::{Glide, StillMouse};
@@ -158,13 +160,94 @@ enum Row {
     /// The Trash's last row, under its mail, in the middle: "Permanently delete all", outlined in
     /// red (`MailListEvent::EmptyTrash`: it asks first).
     DeleteAll,
+    /// A message's row leaving the list (`MailList::leaving`), by its place there.
+    Leaving(usize),
+}
+
+/// A message's row leaving the list, its thread sorted into another drawer or mailbox: it shrinks
+/// into its envelope where it was, the rows under it rising into its room (`flight::room`), and
+/// it's gone once that's closed up.
+struct Leaving {
+    /// The message as it was listed.
+    email: EmailSummary,
+    /// Where it is: before the first of the rows that were under it that's still listed (the
+    /// nearest first), or after the first of those above it (a date heading over it alone, or
+    /// the end of the list, goes too).
+    below: Vec<RowKey>,
+    above: Vec<RowKey>,
+    started: Instant,
+    /// Going to Spam: it turns red.
+    spam: bool,
+    /// Where its envelope is drawn, for the flight to take it from as it lifts off.
+    lift: Lift,
+}
+
+impl Leaving {
+    /// Row `row` of `rows` (its messages in `emails`, `leaving` the rows leaving already),
+    /// leaving the list from `started`; `None` if it isn't a message's.
+    fn of(
+        row: usize,
+        rows: &[Row],
+        emails: &[EmailSummary],
+        leaving: &[Leaving],
+        started: Instant,
+        spam: bool,
+    ) -> Option<Self> {
+        let Row::Email(index) = rows[row] else {
+            return None;
+        };
+        let key = |row: &Row| row_key(row, emails, leaving);
+        Some(Self {
+            email: emails[index].clone(),
+            below: rows[row + 1..].iter().map(key).collect(),
+            above: rows[..row].iter().rev().map(key).collect(),
+            started,
+            spam,
+            lift: Lift::default(),
+        })
+    }
+}
+
+/// What a row is, whichever message a thread's shows, and wherever it is: a leaving row's place
+/// among the others (`Leaving::below`).
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+enum RowKey {
+    Title(Mailbox),
+    Heading(SharedString),
+    Thread(ThreadId),
+    Empty,
+    More,
+    DeleteAll,
+    Leaving(EmailId),
+}
+
+/// A row moving: leaving the list, or coming back to it as an undo's envelope lands
+/// (`flight::Landing`), and how far into its moves away it is (`flight::Flight::frame`).
+struct Moving {
+    row: MovingRow,
+    away: f32,
+    spam: f32,
+    dotted: bool,
+    lift: Option<Lift>,
+}
+
+enum MovingRow {
+    /// By its place in `MailList::leaving`.
+    Leaving(usize),
+    /// By its place in `MailList::emails`.
+    Landing(usize),
 }
 
 pub struct MailList {
     mode: ListMode,
     /// In the order they show, which is the order j and k go.
     emails: Vec<EmailSummary>,
+    /// What the list shows: `listed`, with the rows leaving it among them.
     rows: Vec<Row>,
+    /// The mailbox's rows as they are (or the search's): its messages, headings and the rest.
+    listed: Vec<Row>,
+    /// Rows leaving the list, shrinking into their envelopes where they were (`Leaving`).
+    leaving: Vec<Leaving>,
     /// A paged mailbox has more than what's loaded.
     has_more: bool,
     /// The next page is on its way.
@@ -174,8 +257,9 @@ pub struct MailList {
     selected: Option<EmailId>,
     list_state: ListState,
     focus_handle: FocusHandle,
-    /// A message an undone action is flying back to: its row is hidden until it lands.
-    pub landing: crate::flight::Landing,
+    /// A message an undone action is flying back to: its row grows out of the envelope as it
+    /// lands, its room opening as it comes, and closed until then.
+    pub landing: flight::Landing,
     /// The message under the mouse (which selected it as it moved over it).
     hovered: Option<EmailId>,
     /// ⌃D or ⌃U: the list on its way half a page down or up, to that far down (`scroll_of`).
@@ -195,6 +279,8 @@ impl MailList {
             mode,
             emails: Vec::new(),
             rows: Vec::new(),
+            listed: Vec::new(),
+            leaving: Vec::new(),
             has_more: false,
             loading_more: false,
             column_width: COLUMN_WIDTH,
@@ -218,6 +304,7 @@ impl MailList {
             self.selected = None;
             self.glide = None;
             self.emails.clear();
+            self.leaving.clear();
             self.reload(cx);
             self.list_state.scroll_to_reveal_item(0);
         }
@@ -268,10 +355,9 @@ impl MailList {
             }
         };
         self.emails = emails;
-        self.rows = rows;
+        self.listed = rows;
         self.has_more = has_more;
-        self.list_state.reset(self.rows.len());
-        self.list_state.scroll_to(scroll_top);
+        self.show_rows(scroll_top);
         self.log_loaded();
         if self.selected().is_none()
             && let Some(row) = selected_thread.and_then(|thread| self.row_of_thread(thread))
@@ -284,6 +370,107 @@ impl MailList {
             self.set_selected(self.emails[index].id);
         }
         cx.notify();
+    }
+
+    /// Shows the rows listed with those leaving among them, scrolled as far down as `scroll_top`
+    /// says (as gpui's list has it: a row and how far into it).
+    fn show_rows(&mut self, scroll_top: ListOffset) {
+        self.rows = with_leaving(&self.listed, &self.emails, &self.leaving);
+        self.list_state.reset(self.rows.len());
+        self.list_state.scroll_to(scroll_top);
+    }
+
+    /// Reads the list again after message `id`'s thread was sorted (moved into another drawer
+    /// or mailbox, its envelope flying off from `started`): if its row's gone from the list, it
+    /// shrinks into its envelope where it was, the rows under it rising into its room
+    /// (`Leaving`). Returns where the list draws its envelope, for the flight to take it from;
+    /// `None` if it's still listed (or wasn't).
+    pub fn send_off(
+        &mut self,
+        id: EmailId,
+        started: Instant,
+        spam: bool,
+        cx: &mut Context<Self>,
+    ) -> Option<Lift> {
+        let index = self.emails.iter().position(|email| email.id == id);
+        let row = index.and_then(|index| {
+            self.rows
+                .iter()
+                .position(|row| matches!(row, Row::Email(i) if *i == index))
+        });
+        let leaving = row.and_then(|row| {
+            Leaving::of(row, &self.rows, &self.emails, &self.leaving, started, spam)
+        });
+        // As it was, with the row in it: the rows around it stay where they are as it goes.
+        let scroll_top = self.list_state.logical_scroll_top();
+        self.reload(cx);
+        let leaving = leaving?;
+        if self.row_of_thread(leaving.email.thread_id).is_some() {
+            return None;
+        }
+        let lift = leaving.lift.clone();
+        self.leaving.push(leaving);
+        self.show_rows(scroll_top);
+        cx.notify();
+        Some(lift)
+    }
+
+    /// Rows that have left (their room closed up) are gone, the rows around them staying where
+    /// they are.
+    fn drop_left(&mut self, now: Instant) {
+        let left = |leaving: &Leaving| {
+            flight::room(
+                SHEET_HEIGHT,
+                SHEET_GAP,
+                flight::elapsed(leaving.started, now),
+            ) <= 0.
+        };
+        if !self.leaving.iter().any(left) {
+            return;
+        }
+        let gone: Vec<usize> = self
+            .rows
+            .iter()
+            .enumerate()
+            .filter(|(_, row)| matches!(row, Row::Leaving(index) if left(&self.leaving[*index])))
+            .map(|(row, _)| row)
+            .collect();
+        self.leaving.retain(|leaving| !left(leaving));
+        self.rows = with_leaving(&self.listed, &self.emails, &self.leaving);
+        // Last first: each splice leaves the rows before it where they are.
+        for row in gone.into_iter().rev() {
+            self.list_state.splice(row..row + 1, 0);
+        }
+    }
+
+    /// Row `index` if it's moving: leaving the list, or coming back to it as an envelope lands.
+    fn moving(&self, index: usize, window: &Window, now: Instant) -> Option<Moving> {
+        match self.rows[index] {
+            Row::Leaving(leaving) => {
+                let row = &self.leaving[leaving];
+                Some(Moving {
+                    row: MovingRow::Leaving(leaving),
+                    away: flight::elapsed(row.started, now),
+                    spam: flight::redness(row.spam, flight::elapsed(row.started, now)),
+                    dotted: false,
+                    lift: Some(row.lift.clone()),
+                })
+            }
+            Row::Email(email) => {
+                let arrival = self
+                    .landing
+                    .get()
+                    .filter(|arrival| arrival.id == self.emails[email].id)?;
+                Some(Moving {
+                    row: MovingRow::Landing(email),
+                    away: arrival.away(now),
+                    spam: arrival.redness(now),
+                    dotted: self.dotted(window) == Some(arrival.id),
+                    lift: None,
+                })
+            }
+            _ => None,
+        }
     }
 
     /// The row a thread has in the list: the message it shows.
@@ -331,7 +518,8 @@ impl MailList {
         let more = load(store, mailbox, self.emails.last(), PAGE);
         self.has_more = more.len() == PAGE;
         self.emails.extend(more);
-        let rows = mailbox_rows(mailbox, &self.emails, self.has_more, Local::now());
+        self.listed = mailbox_rows(mailbox, &self.emails, self.has_more, Local::now());
+        let rows = with_leaving(&self.listed, &self.emails, &self.leaving);
         // The rows so far stay as they are, but for the end, which moves down.
         let kept = self
             .rows
@@ -360,7 +548,8 @@ impl MailList {
         self.has_more = false;
         self.loading_more = false;
         self.emails.extend(rest);
-        self.rows = mailbox_rows(mailbox, &self.emails, false, Local::now());
+        self.listed = mailbox_rows(mailbox, &self.emails, false, Local::now());
+        self.rows = with_leaving(&self.listed, &self.emails, &self.leaving);
         self.list_state.reset(self.rows.len());
         self.glide = None;
         self.log_loaded();
@@ -375,9 +564,20 @@ impl MailList {
     }
 
     /// Where the message's sheet is on screen, in the window: where an animation of it starts.
+    /// Its envelope's, where it'll land, while an envelope's flying back to it (its room closed
+    /// up until then, opening as it comes: `landing`).
     pub fn row_bounds(&self, id: EmailId) -> Option<Bounds<Pixels>> {
         let index = self.emails.iter().position(|email| email.id == id)?;
         let row = self.list_state.bounds_for_item(self.row_of(index)?)?;
+        if self.landing.get().is_some_and(|arrival| arrival.id == id) {
+            let room = flight::room(SHEET_HEIGHT, SHEET_GAP, flight::SHRINK_END);
+            let envelope = Bounds::centered_at(
+                point(row.center().x, row.origin.y + px(room / 2.)),
+                size(px(flight::ENVELOPE.0), px(flight::ENVELOPE.1)),
+            );
+            let visible = envelope.intersect(&self.list_state.viewport_bounds());
+            return (visible.size.height > px(0.)).then_some(envelope);
+        }
         // The sheet is the column in the middle, at the top of its row (see `render_email`).
         let (width, height) = (px(self.column_width), px(SHEET_HEIGHT));
         let middle = point(row.center().x, row.origin.y + px(SHEET_HEIGHT / 2.));
@@ -603,6 +803,23 @@ impl MailList {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> AnyElement {
+        // A row's room, as it leaves or comes back, takes a little less (or more) each frame.
+        if let Some(moving) = self.moving(index, window, Instant::now()) {
+            window.request_animation_frame();
+            let room = flight::room(SHEET_HEIGHT, SHEET_GAP, moving.away);
+            return div()
+                .w_full()
+                .h(px(room))
+                .flex()
+                .justify_center()
+                .child(
+                    div()
+                        .w(px(self.column_width))
+                        .h_full()
+                        .child(self.render_moving(moving, window, cx)),
+                )
+                .into_any_element();
+        }
         let content = match &self.rows[index] {
             Row::Title(mailbox) => self.render_title(*mailbox, window, cx),
             Row::Heading(title) => {
@@ -626,6 +843,8 @@ impl MailList {
                 render_more(cx)
             }
             Row::DeleteAll => self.render_delete_all(cx),
+            // Drawn as it moves, above.
+            Row::Leaving(_) => div().into_any_element(),
         };
         let row = &self.rows[index];
         div()
@@ -756,13 +975,68 @@ impl MailList {
         let email = &self.emails[index];
         let id = email.id;
         // Read, its corner unfolds; unread again, it folds back down.
-        // What you sent or are writing has nothing to read.
-        let unread = !email.seen && !email.is_outgoing();
-        let folding = fold::folding(id, unread, window, cx);
+        let folding = fold::folding(id, unread(email), window, cx);
         // A move it refuses shakes it.
         let shake = shake::offset(id, window, cx);
         let theme = theme(cx);
         let dotted = self.dotted(window) == Some(id);
+        let (width, height) = (self.column_width, SHEET_HEIGHT);
+        let sheet = div()
+            .id(("email", id.0 as u64))
+            .relative()
+            .w(px(width))
+            .h(px(height))
+            .px(px(SHEET_PADDING_X))
+            .py(px(SHEET_PADDING_Y))
+            .flex()
+            .flex_col()
+            .map(|this| fold::sheet(this, Some(folding), FOLD, theme::card_shadow(theme), theme))
+            .left(shake)
+            .cursor_pointer()
+            .on_mouse_move(cx.listener(move |this, event: &MouseMoveEvent, _, cx| {
+                this.hover(id, event.position, cx)
+            }))
+            .on_hover(cx.listener(move |this, hovered: &bool, _, cx| {
+                if !hovered && this.hovered == Some(id) {
+                    this.hovered = None;
+                    cx.notify();
+                }
+            }))
+            .on_click(cx.listener(move |this, event: &ClickEvent, _, cx| {
+                this.set_selected(id);
+                if event.modifiers().platform {
+                    cx.emit(MailListEvent::OpenInWindow(id));
+                } else {
+                    cx.emit(MailListEvent::Open(id));
+                }
+            }))
+            .child(self.render_face(email, 1., cx))
+            .children(dotted.then(|| dot(SHEET_PADDING_Y, 1., theme)))
+            .children(fold::corner(folding, FOLD, theme))
+            // Where the selected one is, for the e2e test (its middle, as it's drawn).
+            .when(dotted, |this| {
+                this.child(
+                    canvas(
+                        move |bounds, _, _| {
+                            layout::log_position(format!("email {id} in the list"), bounds.center())
+                        },
+                        |_, _, _, _| {},
+                    )
+                    .absolute()
+                    .top_0()
+                    .left_0()
+                    .size_full(),
+                )
+            });
+        div().mb(px(SHEET_GAP)).child(sheet).into_any_element()
+    }
+
+    /// What's on a message's sheet, `scale` times its size (shrinking into its envelope): on the
+    /// first line its subject, how many messages its thread has, its attachments; on the second
+    /// who it's from and the start of its text.
+    fn render_face(&self, email: &EmailSummary, scale: f32, cx: &App) -> gpui::Div {
+        let z = |size: f32| px(size * scale);
+        let theme = theme(cx);
         let outgoing = email.is_outgoing();
         let subject = if email.subject.trim().is_empty() {
             "(no subject)".to_string()
@@ -788,35 +1062,32 @@ impl MailList {
         // Read or not, every sheet's text is in full color: easier to read. What's unread has its
         // corner folded down and its subject semibold; what's read, its subject regular.
         let (subject_color, preview_color) = (theme.text, theme.secondary_text);
-        let subject_weight = if unread {
+        let subject_weight = if unread(email) {
             gpui::FontWeight::SEMIBOLD
         } else {
             gpui::FontWeight::NORMAL
         };
-        // An envelope flying back to it: hidden until it lands.
-        let landing = self.landing.get() == Some(id);
-        let (width, height) = (self.column_width, SHEET_HEIGHT);
 
         let subject_line = div()
-            .h(px(SUBJECT_LINE_HEIGHT))
+            .h(z(SUBJECT_LINE_HEIGHT))
             .flex()
             .items_center()
-            .gap(px(8.))
+            .gap(z(8.))
             .min_w_0()
             .child(
                 div()
                     .flex_shrink(1.)
                     .min_w_0()
                     .truncate()
-                    .text_size(px(SUBJECT_SIZE))
-                    .line_height(px(SUBJECT_LINE_HEIGHT))
+                    .text_size(z(SUBJECT_SIZE))
+                    .line_height(z(SUBJECT_LINE_HEIGHT))
                     .text_color(subject_color)
                     .font_weight(subject_weight)
                     .child(subject),
             )
             // Right after the subject: in a thread, how many messages it has; its attachments.
             .when(email.thread_size > 1, |this| {
-                this.child(thread_stack(email.thread_size, preview_color, cx))
+                this.child(thread_stack(email.thread_size, preview_color, scale, cx))
             })
             .when(email.attachments > 0, |this| {
                 this.child(
@@ -824,10 +1095,10 @@ impl MailList {
                         .flex_none()
                         .flex()
                         .items_center()
-                        .gap(px(2.))
-                        .text_size(ui_px(12.))
+                        .gap(z(2.))
+                        .text_size(ui_px(12.) * scale)
                         .text_color(preview_color)
-                        .child(icon("icons/paperclip.svg", 13., theme.icon))
+                        .child(icon("icons/paperclip.svg", 13. * scale, theme.icon))
                         .when(email.attachments > 1, |this| {
                             this.child(email.attachments.to_string())
                         }),
@@ -835,29 +1106,34 @@ impl MailList {
             })
             .child(div().flex_1())
             .when(searching, |this| {
-                this.child(ui::badge(place.name(), theme.secondary_text, theme.hover))
+                this.child(ui::badge(
+                    place.name(),
+                    theme.secondary_text,
+                    theme.hover,
+                    scale,
+                ))
             })
             .when_some(kept, |this, kept| {
                 let colors = theme.drawer(kept);
-                this.child(ui::badge(kept.name(), colors.text, colors.front))
+                this.child(ui::badge(kept.name(), colors.text, colors.front, scale))
             });
         // Who it's from (a new sender's name purple, with a question mark before it), a faint
         // chevron and the start of its text. Every sheet has room for the line, so they're all
         // the same size.
         let preview_line = div()
-            .h(px(PREVIEW_LINE_HEIGHT))
+            .h(z(PREVIEW_LINE_HEIGHT))
             .flex()
             .items_center()
-            .gap(px(CHEVRON_GAP))
+            .gap(z(CHEVRON_GAP))
             .min_w_0()
-            .text_size(px(PREVIEW_SIZE))
-            .line_height(px(PREVIEW_LINE_HEIGHT))
+            .text_size(z(PREVIEW_SIZE))
+            .line_height(z(PREVIEW_LINE_HEIGHT))
             .text_color(preview_color)
             .when(new_sender, |this| {
-                this.child(new_sender_mark(theme).mr(px(MARK_GAP - CHEVRON_GAP)))
+                this.child(new_sender_mark(theme, scale).mr(z(MARK_GAP - CHEVRON_GAP)))
             })
             // A little darker than the text after it, as dark as a heading.
-            .child(render_who(email).text_color(if new_sender {
+            .child(render_who(email, scale).text_color(if new_sender {
                 theme.new_sender
             } else {
                 theme.heading
@@ -865,63 +1141,103 @@ impl MailList {
             .when(!preview.is_empty(), |this| {
                 this.child(icon(
                     "icons/chevron-right.svg",
-                    CHEVRON_SIZE,
+                    CHEVRON_SIZE * scale,
                     theme.placeholder,
                 ))
                 .child(div().flex_1().min_w_0().truncate().child(preview))
             });
-
-        // Beside the subject's line, in the middle of the padding on its left.
-        let dot = dotted.then(|| {
-            ui::selection_dot(theme)
-                .absolute()
-                .left(px((SHEET_PADDING_X - ui::SELECTION_DOT) / 2.))
-                .top(px(
-                    SHEET_PADDING_Y + (SUBJECT_LINE_HEIGHT - ui::SELECTION_DOT) / 2.
-                ))
-        });
-        let sheet = div()
-            .id(("email", id.0 as u64))
-            .relative()
-            .w(px(width))
-            .h(px(height))
-            .px(px(SHEET_PADDING_X))
-            .py(px(SHEET_PADDING_Y))
+        div()
             .flex()
             .flex_col()
-            .gap(px(LINE_GAP))
-            .map(|this| fold::sheet(this, Some(folding), FOLD, theme::card_shadow(theme), theme))
-            .left(shake)
-            .when(landing, |this| this.opacity(0.))
-            .cursor_pointer()
-            .on_mouse_move(cx.listener(move |this, event: &MouseMoveEvent, _, cx| {
-                this.hover(id, event.position, cx)
-            }))
-            .on_hover(cx.listener(move |this, hovered: &bool, _, cx| {
-                if !hovered && this.hovered == Some(id) {
-                    this.hovered = None;
-                    cx.notify();
-                }
-            }))
-            .on_click(cx.listener(move |this, event: &ClickEvent, _, cx| {
-                this.set_selected(id);
-                if event.modifiers().platform {
-                    cx.emit(MailListEvent::OpenInWindow(id));
-                } else {
-                    cx.emit(MailListEvent::Open(id));
-                }
-            }))
+            .gap(z(LINE_GAP))
             .child(subject_line)
             .child(preview_line)
-            .children(dot)
-            .children(fold::corner(folding, FOLD, theme))
-            // Where the selected one is, for the e2e test (its middle, as it's drawn).
-            .when(dotted, |this| {
+    }
+
+    /// A row that's moving (`Moving`): its sheet shrinking into its envelope where it was, or
+    /// growing back out of it, in the middle of its room as that closes up (or opens), the rows
+    /// under it rising into it (or making way). Smaller and smaller, its text too, until the
+    /// envelope comes through on its paper and the text goes, lifting off the page; then the
+    /// envelope's flying (`Root`), and only its room is left. Where the envelope is, the flight
+    /// takes it from (`lift`).
+    fn render_moving(
+        &self,
+        moving: Moving,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let shrunk = flight::shrunk(moving.away);
+        let full = size(px(self.column_width), px(SHEET_HEIGHT));
+        let sheet = flight::shrinking(full, shrunk);
+        // A row's sheet is at the top of its room, the gap under it: the gap goes as it shrinks
+        // (sooner if the room's tight), and it's in the middle of what's left.
+        let room = flight::room(SHEET_HEIGHT, SHEET_GAP, moving.away);
+        let gap = (SHEET_GAP * (1. - shrunk)).min(room - sheet.height.as_f32());
+        let room = div()
+            .size_full()
+            .pb(px(gap.max(0.)))
+            .flex()
+            .items_center()
+            .justify_center();
+        if moving.away >= flight::SHRINK_END {
+            return room.into_any_element();
+        }
+        let email = match moving.row {
+            MovingRow::Leaving(index) => &self.leaving[index].email,
+            MovingRow::Landing(index) => &self.emails[index],
+        };
+        let id = email.id;
+        // Everything on it shrinks with its width: it ends up a little taller than what's on it.
+        let scale = sheet.width.as_f32() / self.column_width;
+        let folding = fold::folding(id, unread(email), window, cx);
+        let theme = theme(cx);
+        let mut paper = theme.clone();
+        paper.sheet = flight::paper(theme, moving.spam);
+        let (width, height) = (sheet.width.as_f32(), sheet.height.as_f32());
+        let lift = moving.lift.clone();
+        // What's on it is in the middle of it, top to bottom.
+        let face_height = (SHEET_HEIGHT - 2. * SHEET_PADDING_Y) * scale;
+        let face_top = (height - face_height) / 2.;
+        let shows = flight::face(shrunk);
+        let face = (shows > 0.).then(|| {
+            div()
+                .w_full()
+                .px(px(SHEET_PADDING_X * scale))
+                .opacity(shows)
+                .child(self.render_face(email, scale, cx))
+        });
+        let sheet = div()
+            .relative()
+            .flex_none()
+            .w(sheet.width)
+            .h(sheet.height)
+            .flex()
+            .items_center()
+            .rounded(px(flight::radius(shrunk)))
+            .map(|this| {
+                let shadow = theme::lifting_shadow(theme, shrunk);
+                fold::sheet(this, Some(folding), FOLD * scale, shadow, &paper)
+            })
+            .children(face)
+            .children(
+                (moving.dotted && shows > 0.).then(|| dot(face_top, scale, theme).opacity(shows)),
+            )
+            .children(fold::corner(folding, FOLD * scale, &paper))
+            .child(
+                div()
+                    .absolute()
+                    .top_0()
+                    .left_0()
+                    .size_full()
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .children(flight::envelope(width, height, shrunk, moving.spam, theme)),
+            )
+            .when_some(lift, |this, lift| {
                 this.child(
                     canvas(
-                        move |bounds, _, _| {
-                            layout::log_position(format!("email {id} in the list"), bounds.center())
-                        },
+                        move |bounds, _, _| lift.set(Some(bounds.center())),
                         |_, _, _, _| {},
                     )
                     .absolute()
@@ -930,8 +1246,26 @@ impl MailList {
                     .size_full(),
                 )
             });
-        div().mb(px(SHEET_GAP)).child(sheet).into_any_element()
+        room.child(sheet).into_any_element()
     }
+}
+
+/// The gold dot beside the first line of the selected message's sheet (which is `top` down it),
+/// in the middle of the padding on its left; `scale` times its size.
+fn dot(top: f32, scale: f32, theme: &Theme) -> gpui::Div {
+    ui::selection_dot(theme)
+        .size(px(ui::SELECTION_DOT * scale))
+        .absolute()
+        .left(px((SHEET_PADDING_X - ui::SELECTION_DOT) / 2. * scale))
+        .top(px(
+            top + (SUBJECT_LINE_HEIGHT - ui::SELECTION_DOT) / 2. * scale
+        ))
+}
+
+/// Unread: its corner folded down, its subject semibold. What you sent or are writing has
+/// nothing to read.
+fn unread(email: &EmailSummary) -> bool {
+    !email.seen && !email.is_outgoing()
 }
 
 /// Who a message in a list is from, at the start of the line under its subject: the sender's
@@ -976,8 +1310,9 @@ fn who(email: &EmailSummary) -> Who {
     }
 }
 
-/// `who` it's from, at most `WHO_WIDTH` wide, the name cut short with an ellipsis.
-fn render_who(email: &EmailSummary) -> gpui::Div {
+/// `who` it's from, at most `WHO_WIDTH` wide, the name cut short with an ellipsis; `scale` times
+/// its size.
+fn render_who(email: &EmailSummary, scale: f32) -> gpui::Div {
     let Who {
         to,
         label,
@@ -987,12 +1322,12 @@ fn render_who(email: &EmailSummary) -> gpui::Div {
     let fixed = |text: String| div().flex_none().child(text);
     div()
         .flex_none()
-        .max_w(px(WHO_WIDTH))
+        .max_w(px(WHO_WIDTH * scale))
         .min_w_0()
         .overflow_hidden()
         .flex()
         .items_center()
-        .gap(px(5.))
+        .gap(px(5. * scale))
         .when(to, |this| this.child(fixed("To".into())))
         .child(
             div()
@@ -1029,23 +1364,24 @@ const MARK_GLOW: f32 = 3.;
 /// A new sender's mark, before their name in a list: a question mark in a circle, glowing a
 /// little at its edge, outside and in. The glow is the shadows of a disk the icon's circle's
 /// size under it, the sheet's color (a shadow fills what it's under: the disk hides that, and
-/// the inner shadow is drawn on it).
-fn new_sender_mark(theme: &Theme) -> gpui::Div {
+/// the inner shadow is drawn on it). `scale` times its size.
+fn new_sender_mark(theme: &Theme, scale: f32) -> gpui::Div {
+    let mark = MARK_SIZE * scale;
     // The icon's circle, through the middle of its stroke: 10 of its 24 across, from the middle.
-    let circle = MARK_SIZE * 20. / 24.;
-    let inset = (MARK_SIZE - circle) / 2.;
+    let circle = mark * 20. / 24.;
+    let inset = (mark - circle) / 2.;
     let glow = |blur: f32, alpha: f32, inset: bool| BoxShadow {
         color: theme.new_sender_glow.opacity(alpha),
         offset: point(px(0.), px(0.)),
-        blur_radius: px(blur),
+        blur_radius: px(blur * scale),
         spread_radius: px(0.),
         inset,
     };
     div()
         .flex_none()
         .relative()
-        .top(px(MARK_DROP))
-        .size(px(MARK_SIZE))
+        .top(px(MARK_DROP * scale))
+        .size(px(mark))
         .child(
             div()
                 .absolute()
@@ -1056,7 +1392,7 @@ fn new_sender_mark(theme: &Theme) -> gpui::Div {
                 .bg(theme.sheet)
                 .shadow(vec![glow(MARK_GLOW, 1., false), glow(MARK_GLOW, 0.5, true)]),
         )
-        .child(icon("icons/circle-help.svg", MARK_SIZE, theme.new_sender))
+        .child(icon("icons/circle-help.svg", mark, theme.new_sender))
 }
 
 /// An unread message's sheet has its top right corner folded down over it, this far along each
@@ -1098,6 +1434,42 @@ fn row_height(rows: &[Row], index: usize) -> f32 {
         Row::Empty { .. } => EMPTY_DRAWN_HEIGHT,
         Row::More => MORE_HEIGHT,
         Row::DeleteAll => DELETE_ALL_ABOVE + ui::DANGER_BUTTON_HEIGHT,
+        // Its room closing up: as good as gone already, for gliding through the list.
+        Row::Leaving(_) => 0.,
+    }
+}
+
+/// The rows `listed` (of `emails`), with those `leaving` the list among them, each where its row
+/// was: before the nearest row that was under it that's there still, or after the nearest above.
+fn with_leaving(listed: &[Row], emails: &[EmailSummary], leaving: &[Leaving]) -> Vec<Row> {
+    let mut rows = listed.to_vec();
+    for (index, row) in leaving.iter().enumerate() {
+        let at: HashMap<RowKey, usize> = rows
+            .iter()
+            .enumerate()
+            .map(|(at, row)| (row_key(row, emails, leaving), at))
+            .collect();
+        let place = row
+            .below
+            .iter()
+            .find_map(|key| at.get(key).copied())
+            .or_else(|| row.above.iter().find_map(|key| Some(at.get(key)? + 1)))
+            .unwrap_or(rows.len());
+        rows.insert(place, Row::Leaving(index));
+    }
+    rows
+}
+
+/// What `row` is (`RowKey`), its messages in `emails` and `leaving`.
+fn row_key(row: &Row, emails: &[EmailSummary], leaving: &[Leaving]) -> RowKey {
+    match row {
+        Row::Title(mailbox) => RowKey::Title(*mailbox),
+        Row::Heading(title) => RowKey::Heading(title.clone()),
+        Row::Email(index) => RowKey::Thread(emails[*index].thread_id),
+        Row::Empty { .. } => RowKey::Empty,
+        Row::More => RowKey::More,
+        Row::DeleteAll => RowKey::DeleteAll,
+        Row::Leaving(index) => RowKey::Leaving(leaving[*index].email.id),
     }
 }
 
@@ -1154,15 +1526,15 @@ fn half_page(rows: &[Row], scroll: f32, page: f32, bottom: f32, down: bool) -> f
 
 /// How many messages a thread has, on a little stack of two cards: the count on the front one,
 /// another peeking out from behind it, up and to the right ("there's more").
-fn thread_stack(count: usize, color: gpui::Hsla, cx: &App) -> AnyElement {
+fn thread_stack(count: usize, color: gpui::Hsla, scale: f32, cx: &App) -> AnyElement {
     let theme = theme(cx);
-    let offset = 3.;
+    let offset = 3. * scale;
     let card = || {
         div()
-            .min_w(ui_px(20.))
-            .h(ui_px(17.))
-            .px(px(5.))
-            .rounded(px(5.))
+            .min_w(ui_px(20.) * scale)
+            .h(ui_px(17.) * scale)
+            .px(px(5. * scale))
+            .rounded(px(5. * scale))
             .border_1()
             .border_color(color.opacity(0.55))
     };
@@ -1188,8 +1560,8 @@ fn thread_stack(count: usize, color: gpui::Hsla, cx: &App) -> AnyElement {
                 .flex()
                 .items_center()
                 .justify_center()
-                .text_size(ui_px(11.))
-                .line_height(ui_px(15.))
+                .text_size(ui_px(11.) * scale)
+                .line_height(ui_px(15.) * scale)
                 .font_weight(gpui::FontWeight::SEMIBOLD)
                 .text_color(color)
                 .child(count.to_string()),
@@ -1288,7 +1660,7 @@ fn section_starts(rows: &[Row]) -> Vec<usize> {
                 }
                 new_section = false;
             }
-            Row::More | Row::DeleteAll => {}
+            Row::More | Row::DeleteAll | Row::Leaving(_) => {}
         }
     }
     starts
@@ -1455,6 +1827,7 @@ impl Render for MailList {
         let layout = Layout::for_window(window);
         self.column_width = layout.sheet_width;
         self.keep_gliding(window);
+        self.drop_left(Instant::now());
         div()
             .key_context("MailList")
             .track_focus(&self.focus_handle)
@@ -1701,6 +2074,82 @@ mod tests {
         assert_eq!(next(&[3, 4], &[], &[3, 4], Some(3)), None);
         // Not in the list (it changed meanwhile): the first.
         assert_eq!(next(&before, &[1, 2], &[8], Some(8)), Some(1));
+    }
+
+    #[test]
+    fn a_row_leaving_shrinks_where_it_was_and_its_room_never_pinches_it() {
+        let store = Store::open_in_memory().unwrap();
+        sample::seed(&store).unwrap();
+        let now = Instant::now();
+        let (before, rows) = whole_list(&store, Mailbox::Inbox);
+        // The second message's thread archived: its row's gone, and leaves where it was, before
+        // the one that was under it.
+        let at = rows.iter().position(|row| *row == Row::Email(1)).unwrap();
+        let second = Leaving::of(at, &rows, &before, &[], now, false).unwrap();
+        crate::mail::apply(&store, crate::mail::MailAction::Archive, second.email.id)
+            .unwrap()
+            .unwrap();
+        let (after, listed) = whole_list(&store, Mailbox::Inbox);
+        assert!(after.iter().all(|e| e.thread_id != second.email.thread_id));
+        let shown = with_leaving(&listed, &after, std::slice::from_ref(&second));
+        assert_eq!(shown.len(), listed.len() + 1);
+        assert_eq!(shown[at], Row::Leaving(0));
+        assert_eq!(shown[..at], listed[..at]);
+        assert_eq!(shown[at + 1..], listed[at..]);
+
+        // The one under it goes too, as it's leaving: under it, the rows closing up under both.
+        let leaving = std::slice::from_ref(&second);
+        let third = Leaving::of(at + 1, &shown, &after, leaving, now, false).unwrap();
+        let (_, without) = whole_list(&store, Mailbox::Inbox);
+        let rest: Vec<Row> = without
+            .iter()
+            .filter(|row| !matches!(row, Row::Email(i) if after[*i].id == third.email.id))
+            .cloned()
+            .collect();
+        let both = [second, third];
+        let shown = with_leaving(&rest, &after, &both);
+        assert_eq!(shown[at..at + 2], [Row::Leaving(0), Row::Leaving(1)]);
+        assert_eq!(shown[at + 2], rest[at]);
+
+        // The last: at the end, though a row of another kind's there now (the Drafts' last
+        // draft, under its title: an empty list's drawing comes in under it).
+        let last = rows.len() - 1;
+        let leaving = Leaving::of(last, &rows, &before, &[], now, false).unwrap();
+        let shown = with_leaving(&rows[..last], &before, std::slice::from_ref(&leaving));
+        assert_eq!(shown.last(), Some(&Row::Leaving(0)));
+        let alone = [Row::Title(Mailbox::Drafts), Row::Email(0)];
+        let leaving = Leaving::of(1, &alone, &before, &[], now, false).unwrap();
+        let emptied = [Row::Title(Mailbox::Drafts), empty_row(Mailbox::Drafts)];
+        let shown = with_leaving(&emptied, &[], std::slice::from_ref(&leaving));
+        assert_eq!(shown[..2], [Row::Title(Mailbox::Drafts), Row::Leaving(0)]);
+        assert!(matches!(shown[2], Row::Empty { .. }));
+
+        // Its date's heading over it alone goes with it: before the next heading.
+        let dated = [
+            Row::Title(Mailbox::Archive),
+            Row::Heading("Today".into()),
+            Row::Email(0),
+            Row::Heading("Yesterday".into()),
+            Row::Email(1),
+        ];
+        let leaving = Leaving::of(2, &dated, &before, &[], now, false).unwrap();
+        let left = [
+            Row::Title(Mailbox::Archive),
+            Row::Heading("Yesterday".into()),
+            Row::Email(0),
+        ];
+        let shown = with_leaving(&left, &before[1..], std::slice::from_ref(&leaving));
+        assert_eq!(shown[1], Row::Leaving(0));
+        assert_eq!(shown[2], Row::Heading("Yesterday".into()));
+
+        // As it shrinks, its room closes up round it, never tighter than it is.
+        let full = size(px(COLUMN_WIDTH), px(SHEET_HEIGHT));
+        for step in 0..=flight::SHRINK_END as usize {
+            let t = step as f32;
+            let sheet = flight::shrinking(full, flight::shrunk(t)).height.as_f32();
+            let room = flight::room(SHEET_HEIGHT, SHEET_GAP, t);
+            assert!(room >= sheet, "{room} for a sheet {sheet} tall, {t} ms in");
+        }
     }
 
     #[test]

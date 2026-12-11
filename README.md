@@ -46,14 +46,14 @@ What it's for:
   spam, the Trash, News, blocking its sender. Moving an approved sender's message to Spam, or
   blocking them, asks first (Return, Escape), as moving a sender to News does. Sorted from its page,
   the page goes on to the message under it in the list it was opened from (with none under it, to
-  the list's first), as its envelope flies off; with nothing left there, back to the list, which
-  says it's empty. `⌘Z` puts it back, and the page goes back to it, the envelope flying back to its
-  sheet. (In a message's own window, sorting it closes the window.) A move goes one way: its key
-  where the message is already (`a` in the archive, `⌫` in the Trash, `x` in Spam, `e` on a
-  blocked sender's, `⇧N` in News), or where it can't go (a draft to the archive), does nothing,
-  and the message shakes its head, its sheet or row going from side to side (`shake.rs`; not with
-  Reduce Motion). Out of a place is into another: `s` takes mail out of the archive, Spam,
-  Blocked or the Trash, to Sort through.
+  the list's first), sliding up into its place as its sheet shrinks into its envelope, which flies
+  off; with nothing left there, back to the list, which says it's empty. `⌘Z` puts it back, and the
+  page goes back to it, the envelope flying back to its sheet. (In a message's own window, sorting
+  it closes the window.) A move goes one way: its key where the message is already (`a` in the
+  archive, `⌫` in the Trash, `x` in Spam, `e` on a blocked sender's, `⇧N` in News), or where it
+  can't go (a draft to the archive), does nothing, and the message shakes its head, its sheet or
+  row going from side to side (`shake.rs`; not with Reduce Motion). Out of a place is into
+  another: `s` takes mail out of the archive, Spam, Blocked or the Trash, to Sort through.
 - **Empty, and glad of it.** An empty drawer's or mailbox's list has a little drawing of what it's
   for with nothing in it, in its color, over a friendly line and what puts mail there: an in-tray
   swept clean for Sort through ("All sorted", with a green check), an alarm clock asleep for Get
@@ -121,7 +121,7 @@ What it's for:
   written on a sheet at the bottom of the thread it answers (in a message's own window too), the
   message it answers keeping its dot meanwhile. Along the bottom of the sheet, its buttons, led by
   their keys: the language, Close, Discard, and Send on the right. Escape or `⌘W` closes it and
-  keeps the draft, its sheet folding up into an envelope that flies to the Drafts tab (as when
+  keeps the draft, its sheet shrinking into an envelope that flies to the Drafts tab (as when
   another page is picked meanwhile); a reply only opened, with nothing written, isn't kept. Sent, a
   new message's envelope flies to the Sent tab, and the page goes back to where it was written from,
   as closing it does; a reply stays in its thread, the current message.
@@ -161,13 +161,18 @@ What it's for:
   any more. `q` lets them in, approved, their mail back in the inbox: the band over their message
   says Blocked, with Approve. (`s` moves one of their messages to Sort through, still blocked.)
   `⌘Z` undoes it.
-- **Mail that goes somewhere shows it.** Archiving (or spam, trash, news) folds the message
-  into an envelope that flies into its drawer or tab, which gulps it down. Spam turns it red on
-  the way. Undo plays it backwards: the tab spits the envelope out and it unfolds where the
-  message shows again. A message sent folds up the same way, from where it was written, and
-  the Sent tab swallows it. A reply stays in its thread: the message sent shows at once where it
-  was written, and the page glides to it, a little above its middle, as j and k go to a message.
-  Writing closed unsent, or left for another page, folds up too, and the Drafts tab swallows it.
+- **Mail that goes somewhere shows it.** Archiving (or spam, trash, news) shrinks the message
+  where it is into an envelope, which lifts off and flies into its drawer or tab, and that gulps
+  it down. In a list, its row gets smaller and smaller, its text too, until it's the envelope, and
+  the rows under it rise into the room it leaves as it goes. On its page, its text fades off the
+  sheet as the sheet shrinks, and the next message's page slides up into its place. Spam turns it
+  red on the way. Undo plays it backwards: the drawer spits the envelope out, the rows part to make
+  room for it, and it grows back into the message where it shows again (gone back to another list
+  than the one on the page, it opens in the middle of the page, its paper fading as it grows). A
+  message sent shrinks the same way, from where it was written, and the Sent tab swallows it. A
+  reply stays in its thread: the message sent shows at once where it was written, and the page
+  glides to it, a little above its middle, as j and k go to a message.
+  Writing closed unsent, or left for another page, shrinks too, and the Drafts tab swallows it.
 - **Mail in Waterway's own type.** A message shows in the app's font, size and colors, light and
   dark, never the sender's layout: from its HTML, through a simple subset of it (paragraphs,
   headings, lists, quotes, links, bold, italics), or from its text part when it has no HTML,
@@ -377,7 +382,7 @@ and `q` have none (`⌘E` is monospaced while writing, `⌘Q` quits), nor has `w
 | `root/more_menu.rs` | the ⋮ menu and its keys |
 | `root/drawers.rs` | the inbox's drawers along the bottom of every page with mail, in a mist: Sort through, Get back to, the archive; pulled out (its list, or a message in it) or level; their counts and keys |
 | `tab_pill.rs` | the open tab's pill sliding over to the next one |
-| `mail_list.rs` | the list of messages: its name over it (the Trash's with how long it keeps mail; under its mail, "Permanently delete all"), and the dates over a mailbox's, paged |
+| `mail_list.rs` | the list of messages: its name over it (the Trash's with how long it keeps mail; under its mail, "Permanently delete all"), and the dates over a mailbox's, paged; a row leaving shrinks into its envelope where it was, the rows under it rising into its room (and one coming back grows out of it) |
 | `underline.rs` | the line under the open drawer's name, thinning out to a point on the left and a soft tip on the right, drawn in as it opens (its outline unit tested) |
 | `email_view.rs` | a message on its sheet: body, attachments, marking it read in its corner; the band over a new or blocked sender's (their address, what doesn't load, Approve and Block); its thread, every message in full, the current one with the gold dot; in the Trash, "Permanently delete this thread" under it |
 | `margin.rs` | who wrote a message, beside its sheet: their picture, name and when, theirs on the left, mine on the right |
@@ -386,7 +391,7 @@ and `q` have none (`⌘E` is monospaced while writing, `⌘Q` quits), nor has `w
 | `fold.rs` | an unread message's folded corner, in a list and open, turning over as it's read or unread (shared by every view: `Folds`); the sheet's paper and shadow while it's folded |
 | `fold/paper.rs` | a sheet with its corner cut away: its outline seen from above, and its shadow following it, gpui's box shadow away from the corner and bands around it (no gpui: unit tested) |
 | `layout.rs` | the column lists and messages share, the margins beside it, and positions logged for the e2e test |
-| `flight.rs` | the envelope flying to a tab, and the tab gulping it (and backwards, for undo) |
+| `flight.rs` | a message shrinking into its envelope where it is (a list's room closing up, the next page rising), the envelope flying to its drawer or tab, which gulps it (and backwards, for undo) |
 | `shake.rs` | a message shaking its head at a move it refuses (to where it is already): its sheet or row from side to side, wherever it's drawn (`Shakes`) |
 | `email_window.rs` | a message in a window of its own |
 | `compose.rs` | writing a message, on a page of its own or at the bottom of a thread: drafts, language (and the keyboard), signature, sending, its buttons along the bottom of its sheet |

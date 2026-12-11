@@ -302,6 +302,9 @@ pub struct EmailView {
     still_mouse: StillMouse,
     /// The thread's labels as last logged (`labels of email N: …`).
     logged_labels: Option<Vec<Label>>,
+    /// The page went on from it (its thread sorted): it's only drawn now, fading out
+    /// (`Root::went_on`), nothing on it marked read nor picked by the mouse.
+    left: bool,
     /// A thread opened: the first frame lays the column out, hidden, and the next one shows it
     /// with, further down, the message opened a little above the middle of the page (`offset_of`
     /// needs the sheets measured). How many frames it may still wait for them (0: settled), in
@@ -558,6 +561,7 @@ impl EmailView {
                 glide: None,
                 still_mouse: StillMouse::default(),
                 logged_labels: None,
+                left: false,
                 settling,
                 _reply_subscription: None,
                 focus_handle: cx.focus_handle(),
@@ -619,6 +623,13 @@ impl EmailView {
         let sheet = self.messages[self.current].sheet_bounds.get()?;
         let visible = sheet.intersect(&self.scroll.bounds());
         (visible.size.height > px(0.)).then_some(visible)
+    }
+
+    /// The page went on from it, its thread sorted (`left`): what it was counting down to marking
+    /// read isn't marked.
+    pub fn leave(&mut self) {
+        self.left = true;
+        self.reading = None;
     }
 
     pub fn set_landing(&mut self, landing: Landing) {
@@ -945,7 +956,11 @@ impl EmailView {
     /// one, as in a list (and the column stops where it is). Not while a reply's being written:
     /// the mouse goes over the thread on its way; nor if it's only been nudged since ⌃D or ⌃U.
     fn hover(&mut self, index: usize, position: Point<Pixels>, cx: &mut Context<Self>) {
-        if index != self.current && !self.reply_focused && self.still_mouse.moved(position) {
+        if !self.left
+            && index != self.current
+            && !self.reply_focused
+            && self.still_mouse.moved(position)
+        {
             self.select(index, false, cx);
         }
     }
@@ -1016,7 +1031,7 @@ impl EmailView {
     fn start_reading(&mut self) {
         let email = self.current();
         let id = email.id;
-        if email.seen || email.is_outgoing() {
+        if email.seen || email.is_outgoing() || self.left {
             self.reading = None;
             return;
         }
@@ -1542,15 +1557,18 @@ impl EmailView {
         });
         let sheet_bounds = message.sheet_bounds.clone();
         let in_thread = self.messages.len() > 1;
-        // Hidden while an envelope flies back to it.
-        let landing = self
+        // Hidden while an envelope flies back to it, its text fading in once the envelope's
+        // grown back into its paper.
+        let shown = self
             .landing
             .as_ref()
-            .is_some_and(|landing| landing.get() == Some(id));
+            .and_then(|landing| landing.get())
+            .filter(|arrival| arrival.id == id)
+            .map(|arrival| arrival.shown(Instant::now()));
         div()
             .id(("sheet", id.0 as u64))
             .relative()
-            .when(landing, |this| this.opacity(0.))
+            .when_some(shown, |this, shown| this.opacity(shown))
             .w_full()
             .px(px(SHEET_PADDING))
             .pt(px(SHEET_PADDING_TOP))

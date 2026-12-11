@@ -568,6 +568,28 @@ pub fn card_shadow(theme: &Theme) -> Vec<BoxShadow> {
     shadow(theme, &CARD_SHADOW)
 }
 
+/// A list's sheet lifting off the page, `lifted` of the way (0 to 1) from its own shadow
+/// (`card_shadow`) to a sheet's (`sheet_shadow`): a row shrinking into its envelope, which flies.
+pub fn lifting_shadow(theme: &Theme, lifted: f32) -> Vec<BoxShadow> {
+    let lifted = lifted.clamp(0., 1.);
+    let none = (0., 0., 0., 0.);
+    let layers: Vec<ShadowLayer> = SHEET_SHADOW
+        .iter()
+        .enumerate()
+        .map(|(index, &(alpha, y, blur, spread))| {
+            let card = CARD_SHADOW.get(index).copied().unwrap_or(none);
+            let lerp = |a: f32, b: f32| a + (b - a) * lifted;
+            (
+                lerp(card.0, alpha),
+                lerp(card.1, y),
+                lerp(card.2, blur),
+                lerp(card.3, spread),
+            )
+        })
+        .collect();
+    shadow(theme, &layers)
+}
+
 fn shadow(theme: &Theme, layers: &[ShadowLayer]) -> Vec<BoxShadow> {
     layers
         .iter()

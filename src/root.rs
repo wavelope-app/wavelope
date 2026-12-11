@@ -5,18 +5,19 @@
 //! Writing happens here: a new message (or a forward, or a draft) on a page of its own, a reply
 //! at the bottom of its thread (`write`). Other windows write here too (`write_in_main_window`).
 //!
-//! A message that leaves for another mailbox flies there (`flight.rs`): it folds into an
-//! envelope that flies to the mailbox's tab, its drawer (or the Inbox tab, with the drawers out of
-//! sight). Undoing
-//! that flies it back out, to where the message shows again. Sorting the message open (moving it
-//! into another drawer or mailbox) goes on to the next one in the list it was opened from
-//! (`go_on`), and undoing it goes back to it.
+//! A message that leaves for another mailbox flies there (`flight.rs`): it shrinks where it is into
+//! an envelope (a list's row in the list, the rows under it rising into its room; a sheet on the
+//! page), which flies to the mailbox's drawer (or the Inbox tab, with the drawers out of sight).
+//! Undoing that flies it back out, to where the message shows again. Sorting the message open
+//! (moving it into another drawer or mailbox) goes on to the next one in the list it was opened
+//! from (`go_on`), its page sliding up into the place of the one sorted, which fades as its sheet
+//! shrinks (`WentOn`); undoing it goes back to it.
 //!
 //! Picking another tab slides the open tab's pill over to it (`tab_pill.rs`). Tab and ⇧Tab go
 //! from drawer to drawer. 0 opens the ⋮ menu, which the keys move through
 //! as through a list: j and k, g and G, h and l from group to group, Return.
 
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
 use std::rc::Rc;
 use std::time::{Duration, Instant};
@@ -34,7 +35,7 @@ use crate::confirm::{self, Asking, Asks, Words};
 use crate::debug_log;
 use crate::email_view::EmailView;
 use crate::email_window;
-use crate::flight::{self, Direction, Flight, Landing};
+use crate::flight::{self, Arrival, Direction, Flight, Landing, Lift};
 use crate::format;
 use crate::help;
 use crate::keys::*;
@@ -132,6 +133,17 @@ struct MovedOn {
     list: ListMode,
 }
 
+/// The page went on from a message sorted (`go_on`), at `at`: the page gone on to slides up into
+/// its place (`flight::rising`), as the page left fades out over it (`flight::fading`).
+struct WentOn {
+    /// The page left, fading out: only drawn now (`EmailView::leave`).
+    left: Option<Entity<EmailView>>,
+    /// The page gone on to: the next message's, or the list (`None`). Another page, and it's
+    /// over.
+    to: Option<Entity<EmailView>>,
+    at: Instant,
+}
+
 struct Returning {
     id: EmailId,
     /// The mailbox it comes back from: the flight starts at its tab.
@@ -184,6 +196,11 @@ pub struct Root {
     landing: Landing,
     /// Messages sorted from their pages, the last one last, for ⌘Z to go back to.
     moved_on: Vec<MovedOn>,
+    /// The page going on from a message sorted on it, to the next.
+    went_on: Option<WentOn>,
+    /// Where the page (under the toolbar) was drawn last, in the window: where a message shrinks
+    /// into its envelope on it.
+    page_bounds: Rc<Cell<Option<Bounds<Pixels>>>>,
     /// Where the tabs and the ⋮ button were drawn last, for a flight to aim at.
     anchors: Rc<RefCell<Anchors>>,
     /// The open tab's pill, sliding over from the tab open before.
@@ -255,6 +272,8 @@ impl Root {
             returning: None,
             landing: Landing::default(),
             moved_on: Vec::new(),
+            went_on: None,
+            page_bounds: Rc::default(),
             anchors: Rc::default(),
             slide: None,
             pill_at: None,
@@ -447,6 +466,10 @@ impl Root {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        let left = match &self.page {
+            Page::Email(view) => Some(view.clone()),
+            _ => None,
+        };
         self.list.update(cx, |list, cx| list.reload(cx));
         let now = self.list.read(cx).ids();
         let to = mail_list::next_after_sorting(listed, &now, thread, at);
@@ -456,6 +479,21 @@ impl Root {
         }
         let list = self.list.read(cx).mode().clone();
         self.moved_on.push(MovedOn { sorted, to, list });
+        // The next page slides up into its place, as it fades.
+        if !cx.reduce_motion() {
+            if let Some(left) = &left {
+                left.update(cx, |left, _| left.leave());
+            }
+            let to = match &self.page {
+                Page::Email(view) => Some(view.clone()),
+                _ => None,
+            };
+            self.went_on = Some(WentOn {
+                left,
+                to,
+                at: Instant::now(),
+            });
+        }
     }
 
     /// "Permanently delete this thread", under the thread open in the Trash: after asking, it's
@@ -498,7 +536,9 @@ impl Root {
         }
     }
 
-    /// Sends the message's envelope off to `to`, from where it was (or the middle of the page).
+    /// Sends the message's envelope off to `to`, from where it was (or the middle of the page),
+    /// shrinking into it there. Returns when it started (`None` with Reduce Motion: nothing
+    /// flies).
     fn fly(
         &mut self,
         id: EmailId,
@@ -506,24 +546,28 @@ impl Root {
         to: Mailbox,
         window: &Window,
         cx: &mut Context<Self>,
-    ) {
+    ) -> Option<Instant> {
         if cx.reduce_motion() {
-            return;
+            return None;
         }
         let from = from.unwrap_or_else(|| page_middle(window));
         // A flight back still on lands at once.
         self.returning = None;
         self.landing.set(None);
+        let started = Instant::now();
         self.start_flight(
             Flight {
                 from,
+                in_list: None,
                 to,
-                started: Instant::now(),
+                started,
                 direction: Direction::Away,
+                nowhere: false,
             },
             cx,
         );
         debug_log(format_args!("flew email {id} to {}", to.code()));
+        Some(started)
     }
 
     /// After an undo: the envelope comes back out of `from`'s tab to the message, once it
@@ -539,7 +583,11 @@ impl Root {
             from,
             requested: Instant::now(),
         });
-        self.landing.set((!stayed).then_some(id));
+        self.landing.set((!stayed).then_some(Arrival {
+            id,
+            since: None,
+            spam: from == Mailbox::Junk,
+        }));
         debug_log(format_args!("flew email {id} back from {}", from.code()));
         cx.notify();
     }
@@ -564,19 +612,40 @@ impl Root {
         let Some(returning) = &self.returning else {
             return;
         };
-        let place = self
-            .bounds_of(returning.id, cx)
+        let found = self.bounds_of(returning.id, cx);
+        let place = found
             .or_else(|| (returning.requested.elapsed() > RETURN_WAIT).then(|| page_middle(window)));
         match place {
             Some(place) => {
                 let to = returning.from;
+                let started = Instant::now();
+                let nowhere = found.is_none();
+                if nowhere {
+                    self.landing.set(None);
+                }
+                // Its row in the list grows back out of the envelope there, its room opening as
+                // the envelope comes: the list draws it, from when the flight back started.
+                let arrival = self
+                    .landing
+                    .get()
+                    .filter(|arrival| arrival.id == returning.id);
+                let in_list = (arrival.is_some() && matches!(self.page, Page::List))
+                    .then(|| Lift::new(Cell::new(Some(place.center()))));
+                if let Some(arrival) = arrival {
+                    self.landing.set(Some(Arrival {
+                        since: Some(started),
+                        ..arrival
+                    }));
+                }
                 self.returning = None;
                 self.start_flight(
                     Flight {
                         from: place,
+                        in_list,
                         to,
-                        started: Instant::now(),
+                        started,
                         direction: Direction::Back,
+                        nowhere,
                     },
                     cx,
                 );
@@ -1430,6 +1499,7 @@ impl Asks for Root {
     ) {
         // Where it is now, before it goes: where it flies from.
         let from = self.bounds_of(id, cx);
+        let on_list = matches!(self.page, Page::List);
         // Sorted from its page, the page goes on from where it was in the list.
         let open = match &self.page {
             Page::Email(view) => Some(view.read(cx).thread_ids()),
@@ -1444,8 +1514,20 @@ impl Asks for Root {
             return;
         };
         // From the sheet the page shows, the envelope of what moved (a thread's: maybe not it).
-        if let Some(to) = done.to {
-            self.fly(done.email_id, from, to, window, cx);
+        // A row that's left the list shrinks into it there, the rows under it rising into its
+        // room.
+        if let Some(to) = done.to
+            && let Some(started) = self.fly(done.email_id, from, to, window, cx)
+            && on_list
+            && from.is_some()
+        {
+            let spam = to == Mailbox::Junk;
+            let lift = self
+                .list
+                .update(cx, |list, cx| list.send_off(id, started, spam, cx));
+            if let Some(flight) = &mut self.flight {
+                flight.in_list = lift;
+            }
         }
         // Held out of its thread, it's gone from the page, the thread still on it.
         if done.moved()
@@ -1465,6 +1547,7 @@ impl Render for Root {
         self.resolve_return(window, cx);
         let now = Instant::now();
         let mut flight_frame = None;
+        let mut under = false;
         let mut gulp = None;
         if let Some(flight) = &self.flight {
             let anchor = self.anchor_for(flight.to);
@@ -1479,6 +1562,8 @@ impl Render for Root {
                 |bounds| bounds.center(),
             );
             flight_frame = flight.frame(to, now);
+            // Back to a message whose sheet is hidden till it lands, its paper grows under it.
+            under = flight.direction == Direction::Back && self.landing.get().is_some();
             gulp = flight
                 .gulp(now)
                 .zip(target)
@@ -1493,6 +1578,55 @@ impl Render for Root {
                 window.request_animation_frame();
             }
         }
+        // Gone on from a message sorted: the next page sliding up into its place, the one left
+        // fading out over it. Over once it's there, or once the page is another.
+        let mut rising = None;
+        let mut left = None;
+        if let Some(went_on) = &self.went_on {
+            let t = flight::elapsed(went_on.at, now);
+            let still = match (&self.page, &went_on.to) {
+                (Page::Email(view), Some(to)) => view == to,
+                (Page::List, None) => true,
+                _ => false,
+            };
+            rising = flight::rising(t).filter(|_| still);
+            left = flight::fading(t)
+                .filter(|_| still)
+                .zip(went_on.left.clone());
+            if rising.is_none() && left.is_none() {
+                self.went_on = None;
+            } else {
+                window.request_animation_frame();
+            }
+        }
+        let page_bounds = self.page_bounds.get();
+        let page_height =
+            page_bounds.map_or(window.viewport_size().height, |page| page.size.height);
+        // The paper on the page, as it shrinks into its envelope (or grows back), in the page's
+        // coordinates; flying, over everything.
+        let page_origin = page_bounds.map_or(point(px(0.), px(0.)), |page| page.origin);
+        let (on_page, in_air) = match flight_frame {
+            Some(frame) if !frame.in_air => {
+                (Some(flight::render(frame, page_origin, &theme)), None)
+            }
+            frame => (None, frame),
+        };
+        let (under_page, on_page) = if under {
+            (on_page, None)
+        } else {
+            (None, on_page)
+        };
+        let record_page = {
+            let page_bounds = self.page_bounds.clone();
+            canvas(
+                move |bounds, _, _| page_bounds.set(Some(bounds)),
+                |_, _, _, _| {},
+            )
+            .absolute()
+            .top_0()
+            .left_0()
+            .size_full()
+        };
         // Drawing the toolbar records where everything is again.
         let drawn = std::mem::take(&mut *self.anchors.borrow_mut());
         let content: AnyElement = match &self.page {
@@ -1556,18 +1690,38 @@ impl Render for Root {
                     .rounded_t(px(ui::PAGE_RADIUS))
                     .overflow_hidden()
                     .bg(theme.background)
-                    .child(content)
+                    .child(record_page)
+                    .children(under_page)
+                    .child(
+                        div()
+                            .relative()
+                            .size_full()
+                            .when_some(rising, |this, rising| this.top(page_height * rising))
+                            .child(content),
+                    )
+                    .children(on_page)
+                    // The page left fading out, over the one sliding up (it can't be clicked).
+                    .children(left.map(|(fading, view)| {
+                        div()
+                            .absolute()
+                            .top_0()
+                            .left_0()
+                            .size_full()
+                            .occlude()
+                            .bg(theme.background)
+                            .opacity(fading)
+                            .child(view)
+                    }))
                     .children(
                         self.shows_drawers(cx)
                             .then(|| self.render_drawers(gulp, &theme, cx)),
                     )
                     .children(self.asking.as_ref().map(Asking::render)),
             )
-            .children(
-                flight_frame.map(|frame| {
-                    deferred(flight::render(frame, &theme)).priority(ui::layer::MENUS)
-                }),
-            )
+            .children(in_air.map(|frame| {
+                let origin = point(px(0.), px(0.));
+                deferred(flight::render(frame, origin, &theme)).priority(ui::layer::MENUS)
+            }))
     }
 }
 

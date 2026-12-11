@@ -129,6 +129,24 @@ list_moved_smoothly() {
   [[ -n "$ys" ]] &&
     (($(awk -v end="$(tail -1 <<<"$ys")" '$1 > end + 40 || $1 < end - 40' <<<"$ys" | wc -l) >= 2))
 }
+# on_its_way <what>: since the mark, <what> ("title inbox") was drawn in three places or more: it
+# moved there, frame by frame.
+on_its_way() {
+  (($(tail -n "+$log_start" "$log" | grep -oE "$1 at -?[0-9]+,-?[0-9]+" | sort -u | wc -l) >= 3))
+}
+# closed_up_in_inbox <id>: since the mark, the inbox's rows closed up into the room of one that left:
+# the one under it (<id>, selected now) rising, or, with the list at its end, those above coming
+# down.
+closed_up_in_inbox() { on_its_way "email $1 in the list" || on_its_way "title inbox"; }
+# rose_into_place <id>: since the mark, a message's date (beside its sheet) was drawn in two frames
+# or more well below where it ended up: its page slid up into place, not there at once.
+rose_into_place() {
+  local ys
+  ys=$(tail -n "+$log_start" "$log" | grep -oE "date of email $1 at -?[0-9]+,-?[0-9]+" |
+    grep -oE -- '-?[0-9]+$')
+  [[ -n "$ys" ]] && (($(awk -v end="$(tail -1 <<<"$ys")" '$1 > end + 40' <<<"$ys" | wc -l) >= 2)) ||
+    { echo "    drawn at $(tr '\n' ' ' <<<"$ys")"; return 1; }
+}
 # close_to <y> <y before>: within a pixel of where it was (positions are logged in whole pixels).
 close_to() { local d=$(($1 - $2)); ((d <= 1 && d >= -1)) || { echo "    at $1, was $2"; return 1; }; }
 # at <what>: where the app last logged it was drawn, "x,y" in the window ("date of email 3").
@@ -259,7 +277,13 @@ KEY_I=34 KEY_U=32 KEY_B=11 KEY_8=28 KEY_E=14 KEY_X=7
 # Window-relative points to screen points.
 point() { echo "$((WX + $1)),$((WY + $2))"; }
 click() { cliclick "c:$(point "$1" "$2")"; }
-shot() { screencapture -x -R"$WX,$WY,$WW,$WH" "$out/$1.png"; }
+# shot <name>: the window, as <name>.png; shots.txt says when, in seconds into the recording (about:
+# ffmpeg takes a moment to start), to find what led up to it there.
+shot() {
+  [[ -n "${recording_started:-}" ]] &&
+    echo "$1 $(perl -MTime::HiRes=time -e "printf '%.2f', time - $recording_started")" >>"$out/shots.txt"
+  screencapture -x -R"$WX,$WY,$WW,$WH" "$out/$1.png"
+}
 # The window in front (a message's own window), for a screenshot.
 shot_front() {
   local bounds
@@ -294,6 +318,7 @@ start_recording() {
     -c:v libx264 -preset veryfast -crf 23 -pix_fmt yuv420p -movflags +faststart \
     "$out/recording.mp4" </dev/null >"$out/ffmpeg.log" 2>&1 &
   recorder_pid=$!
+  recording_started=$(perl -MTime::HiRes=time -e 'printf "%.3f", time')
   sleep 1.5
 }
 
@@ -527,6 +552,8 @@ check "Spam lists 4 now" wait_for 3 log_since "loaded 4 emails in junk"
 sleep 1.3
 log_mark
 key $KEY_Z cmd
+sleep 0.6
+shot 04d-row-growing-back
 check "⌘Z holds it out again" \
   wait_for 3 log_since "undid Put back in its thread of email $lookalike"
 check "out of Maria's thread" \
@@ -740,13 +767,16 @@ sleep 0.3
 step "Archiving from its page goes on to the message under it; ⌘Z brings it back, and its page, its envelope flying back to its sheet"
 log_mark
 key $KEY_A
-sleep 0.4
+sleep 0.12
+shot 06a-sheet-shrinking
+sleep 0.2
 shot 06b-archive-flying
 check "a archives the invoice" wait_for 3 log_since "archived email $invoice"
 check "it flies to the Archive drawer" wait_for 3 log_since "flew email $invoice to archive"
 check "archived and read" equals "$(mailbox_of "$invoice") $(seen_of "$invoice")" "archive 1"
 check "the page goes on to the message under it in the list, the new sender's" \
   wait_for 3 log_since "opened email $partnership"
+check "its page slides up into the place of the one archived" wait_for 3 rose_into_place "$partnership"
 log_mark
 key $KEY_Z cmd
 check "⌘Z brings it back" wait_for 3 log_since "undid Archived of email $invoice"
@@ -903,8 +933,13 @@ check "j: the Q4 numbers" equals "$(selected_subject)" "Q4 numbers"
 step "D puts a message in Get back to, a drawer of its own; S back in Sort through"
 log_mark
 key $KEY_D
+sleep 0.15
+shot 08b-row-shrinking
 check "D moves the Q4 numbers to Get back to" wait_for 3 log_since "moved email $q4 to later"
 check "it flies to its drawer" wait_for 3 log_since "flew email $q4 to later"
+# The rows close up: the one under it rising, or, with the list at its end, those above coming down.
+check "its row shrinks into its envelope, the rows closing up into its room" \
+  wait_for 3 closed_up_in_inbox "$(selected)"
 check "it's there, unread as it was" equals "$(mailbox_of "$q4") $(seen_of "$q4")" "later 0"
 check "the change waits to be sent to the server" \
   equals "$(sql "select change from pending_changes where email_id = $q4 order by id desc limit 1")" "mailbox=later"
