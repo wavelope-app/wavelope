@@ -387,7 +387,7 @@ impl Root {
             && !cx.reduce_motion()
             && let Some(from) = self.pill_at
         {
-            self.slide = Some(Slide::new(from));
+            self.slide = Some(Slide::new(from, crate::now(cx)));
         }
         self.tab = mailbox;
         self.searching = false;
@@ -491,7 +491,7 @@ impl Root {
             self.went_on = Some(WentOn {
                 left,
                 to,
-                at: Instant::now(),
+                at: crate::now(cx),
             });
         }
     }
@@ -554,7 +554,7 @@ impl Root {
         // A flight back still on lands at once.
         self.returning = None;
         self.landing.set(None);
-        let started = Instant::now();
+        let started = crate::now(cx);
         self.start_flight(
             Flight {
                 from,
@@ -581,7 +581,7 @@ impl Root {
         self.returning = Some(Returning {
             id,
             from,
-            requested: Instant::now(),
+            requested: crate::now(cx),
         });
         self.landing.set((!stayed).then_some(Arrival {
             id,
@@ -613,12 +613,13 @@ impl Root {
             return;
         };
         let found = self.bounds_of(returning.id, cx);
-        let place = found
-            .or_else(|| (returning.requested.elapsed() > RETURN_WAIT).then(|| page_middle(window)));
+        let now = crate::now(cx);
+        let waited = now.saturating_duration_since(returning.requested);
+        let place = found.or_else(|| (waited > RETURN_WAIT).then(|| page_middle(window)));
         match place {
             Some(place) => {
                 let to = returning.from;
-                let started = Instant::now();
+                let started = now;
                 let nowhere = found.is_none();
                 if nowhere {
                     self.landing.set(None);
@@ -1262,7 +1263,7 @@ impl Root {
                 .map(|(tab, row)| Bounds::new(tab.origin - row.origin, tab.size))
         };
         let target = in_row(open);
-        let now = Instant::now();
+        let now = crate::now(cx);
         let sliding = match &self.slide {
             Some(slide) if slide.is_over(now) => {
                 self.slide = None;
@@ -1545,7 +1546,7 @@ impl Render for Root {
         // A flight on: where the envelope is, and how big the tab swallowing it is, from where
         // the tabs were last drawn.
         self.resolve_return(window, cx);
-        let now = Instant::now();
+        let now = crate::now(cx);
         let mut flight_frame = None;
         let mut under = false;
         let mut gulp = None;

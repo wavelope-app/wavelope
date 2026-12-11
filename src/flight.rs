@@ -416,6 +416,7 @@ pub fn render(frame: Frame, origin: Point<Pixels>, theme: &Theme) -> AnyElement 
 }
 
 #[cfg(test)]
+#[allow(clippy::disallowed_methods)] // Instant::now: a time to start the tests' clocks from.
 mod tests {
     use super::*;
 

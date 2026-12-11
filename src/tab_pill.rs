@@ -22,11 +22,9 @@ pub struct Slide {
 }
 
 impl Slide {
-    pub fn new(from: Bounds<Pixels>) -> Self {
-        Self {
-            from,
-            started: Instant::now(),
-        }
+    /// From `from`, starting `now`.
+    pub fn new(from: Bounds<Pixels>, now: Instant) -> Self {
+        Self { from, started: now }
     }
 
     pub fn is_over(&self, now: Instant) -> bool {

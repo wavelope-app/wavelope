@@ -299,7 +299,7 @@ impl MailList {
 
     pub fn set_mode(&mut self, mode: ListMode, cx: &mut Context<Self>) {
         if mode != self.mode {
-            self.title_shown = matches!(mode, ListMode::Mailbox(_)).then(Instant::now);
+            self.title_shown = matches!(mode, ListMode::Mailbox(_)).then(|| crate::now(cx));
             self.mode = mode;
             self.selected = None;
             self.glide = None;
@@ -769,7 +769,7 @@ impl MailList {
             self.glide = None;
             self.list_state.scroll_to(list_offset(&self.rows, to));
         } else {
-            self.glide = Some((Glide::new(now, to, Instant::now()), to));
+            self.glide = Some((Glide::new(now, to, crate::now(cx)), to));
         }
         cx.notify();
     }
@@ -783,11 +783,11 @@ impl MailList {
     }
 
     /// On its way half a page down or up, the list goes on as far as it's got by now.
-    fn keep_gliding(&mut self, window: &mut Window) {
+    fn keep_gliding(&mut self, window: &mut Window, cx: &App) {
         let Some((glide, target)) = self.glide else {
             return;
         };
-        let now = Instant::now();
+        let now = crate::now(cx);
         self.list_state
             .scroll_to(list_offset(&self.rows, glide.offset(target, now)));
         if glide.is_over(now) {
@@ -804,7 +804,7 @@ impl MailList {
         cx: &mut Context<Self>,
     ) -> AnyElement {
         // A row's room, as it leaves or comes back, takes a little less (or more) each frame.
-        if let Some(moving) = self.moving(index, window, Instant::now()) {
+        if let Some(moving) = self.moving(index, window, crate::now(cx)) {
             window.request_animation_frame();
             let room = flight::room(SHEET_HEIGHT, SHEET_GAP, moving.away);
             return div()
@@ -876,9 +876,12 @@ impl MailList {
         let theme = theme(cx);
         let (color, shadow) = (theme.section(mailbox), theme.section_shadow(mailbox));
         let drawn = match self.title_shown {
-            Some(shown) if !cx.reduce_motion() && shown.elapsed() < underline::DRAW_IN => {
+            Some(shown)
+                if !cx.reduce_motion()
+                    && crate::now(cx).saturating_duration_since(shown) < underline::DRAW_IN =>
+            {
                 window.request_animation_frame();
-                underline::drawn_in(shown.elapsed())
+                underline::drawn_in(crate::now(cx).saturating_duration_since(shown))
             }
             _ => 1.,
         };
@@ -1826,8 +1829,8 @@ impl Render for MailList {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let layout = Layout::for_window(window);
         self.column_width = layout.sheet_width;
-        self.keep_gliding(window);
-        self.drop_left(Instant::now());
+        self.keep_gliding(window, cx);
+        self.drop_left(crate::now(cx));
         div()
             .key_context("MailList")
             .track_focus(&self.focus_handle)
@@ -1864,6 +1867,7 @@ impl Render for MailList {
 }
 
 #[cfg(test)]
+#[allow(clippy::disallowed_methods)] // Instant::now: a time to start the tests' clocks from.
 mod tests {
     use super::*;
     use crate::sample;

@@ -47,6 +47,7 @@ mod underline;
 mod window_state;
 
 use std::path::PathBuf;
+use std::time::Instant;
 
 use gpui::{
     App, AppContext, DisplayId, Menu, MenuItem, OsAction, TitlebarOptions, WindowBounds,
@@ -109,6 +110,13 @@ pub fn place_window(mut options: WindowOptions) -> WindowOptions {
         options.focus = false;
     }
     options
+}
+
+/// Now, for what moves on screen (an animation, a countdown): gpui's clock, which is the real one
+/// in the app, and the test's off screen, where `Ui::wait` draws them frame by frame without
+/// waiting (`ui_tests.rs`). Never `Instant::now` for those (clippy.toml disallows it).
+pub fn now(cx: &App) -> Instant {
+    cx.background_executor().now()
 }
 
 /// Whether `WATERWAY_DEBUG` is set: the log goes to stderr.

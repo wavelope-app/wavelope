@@ -937,7 +937,7 @@ impl EmailView {
     /// to another already or not. With Reduce Motion, or before it's been drawn, it jumps (to
     /// the top of the message: the middle needs its size).
     fn glide_to(&mut self, destination: Destination, cx: &App) {
-        let now = Instant::now();
+        let now = crate::now(cx);
         let offset = self.scroll.offset().y;
         self.settling = 0;
         match self.offset_of(destination) {
@@ -1094,7 +1094,7 @@ impl EmailView {
             this.update(cx, |this, cx| this.finish_reading(id, cx)).ok();
         });
         reading.countdown = Some(Countdown {
-            started: Instant::now(),
+            started: crate::now(cx),
             _timer: timer,
         });
         cx.notify();
@@ -1483,7 +1483,10 @@ impl EmailView {
         let color = theme.success;
         let progress = match &reading.countdown {
             Some(countdown) if !cx.reduce_motion() => {
-                countdown.started.elapsed().as_secs_f32() / MARK_READ_AFTER.as_secs_f32()
+                crate::now(cx)
+                    .saturating_duration_since(countdown.started)
+                    .as_secs_f32()
+                    / MARK_READ_AFTER.as_secs_f32()
             }
             _ => 0.,
         };
@@ -1593,7 +1596,7 @@ impl EmailView {
             .as_ref()
             .and_then(|landing| landing.get())
             .filter(|arrival| arrival.id == id)
-            .map(|arrival| arrival.shown(Instant::now()));
+            .map(|arrival| arrival.shown(crate::now(cx)));
         div()
             .id(("sheet", id.0 as u64))
             .relative()
@@ -2043,7 +2046,7 @@ impl Render for EmailView {
             Some(_) if self.reply.is_none() => self.to_reply = None,
             _ => {}
         }
-        if self.settle() || self.keep_gliding(Instant::now()) {
+        if self.settle() || self.keep_gliding(crate::now(cx)) {
             window.request_animation_frame();
         }
         if self.follow_sent(cx) {

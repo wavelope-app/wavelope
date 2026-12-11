@@ -90,6 +90,7 @@ fn duration_for(distance: f32) -> Duration {
 }
 
 #[cfg(test)]
+#[allow(clippy::disallowed_methods)] // Instant::now: a time to start the tests' clocks from.
 mod tests {
     use super::*;
 

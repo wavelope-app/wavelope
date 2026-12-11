@@ -1,0 +1,6 @@
+# What moves on screen (an animation, a countdown) goes by gpui's clock, `crate::now(cx)`: the
+# real one in the app, and the test's off screen, where `Ui::wait` draws it frame by frame at once.
+disallowed-methods = [
+  { path = "std::time::Instant::now", reason = "what moves on screen goes by gpui's clock: crate::now(cx)" },
+  { path = "std::time::Instant::elapsed", reason = "what moves on screen goes by gpui's clock: crate::now(cx)" },
+]

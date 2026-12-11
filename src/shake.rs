@@ -36,7 +36,7 @@ pub fn start(id: EmailId, cx: &mut App) {
         return;
     }
     let shake = Shake {
-        started: Instant::now(),
+        started: crate::now(cx),
         drawn: false,
     };
     cx.default_global::<Shakes>().0.insert(id, shake);
@@ -53,9 +53,10 @@ pub fn offset(id: EmailId, window: &mut Window, cx: &mut App) -> Pixels {
     if !shakes.0.contains_key(&id) {
         return px(0.);
     }
+    let now = crate::now(cx);
     let shakes = &mut cx.global_mut::<Shakes>().0;
     let shake = shakes.get_mut(&id).expect("looked up");
-    let elapsed = shake.started.elapsed();
+    let elapsed = now.saturating_duration_since(shake.started);
     if elapsed >= DURATION {
         shakes.remove(&id);
         return px(0.);

@@ -44,7 +44,7 @@ phases.
 - `script/ui-test [scenario...]` tests the UI off screen, here on this Mac (`src/ui_tests.rs`,
   `src/ui_tests/`, the `ui-tests` feature): the app's main window at -10000,-10000 in gpui's
   `VisualTestAppContext`, keys given to gpui's dispatch, checks against the same log lines as
-  the VM's, the database and the clipboard, in 20 seconds or so. Nothing shows, nothing takes the
+  the VM's, the database and the clipboard, in 10 seconds or so. Nothing shows, nothing takes the
   keyboard (macOS lists it as a background process), and nothing reaches past the app: whatever
   would (the pasteboard, `open`, the browser, the keyboard's input source, the network) checks
   `crate::off_screen()` and doesn't, and every window opens through `crate::place_window`. A new
@@ -54,12 +54,15 @@ phases.
   don't run (leaving a field is the VM's). Run it after UI changes, before the VM. A check goes
   there unless it needs macOS's own path for input (the text system: keys with no character of
   their own, keyboard layouts, input sources; a double-click as macOS counts it), real windows, a
-  blur, Preview or the pasteboard, or the real clock seen by eye (the app's animations read
-  `Instant::now`: `Ui::wait` lets real time pass, frames drawn, before a check of something moving
-  or a picture of it; gpui's timers go by `Ui::advance`), which stay in the VM's scenarios; its
-  `core` tier sees a few of the rest once more in a real window (dark mode, a newsletter's
-  picture). Each scenario is a process of its own on a new database with the sample mail; its
-  output, pictures included, is in `target/ui-tests/<scenario>/`.
+  blur, Preview or the pasteboard, which stay in the VM's scenarios; its `core` tier sees a few
+  of the rest once more in a real window and on the real clock (dark mode, a newsletter's
+  picture, the flights and glides). What moves on screen (an animation, the countdown) goes by
+  gpui's clock, `crate::now(cx)`, never `Instant::now` (clippy.toml disallows it): the real one
+  in the app, the test's off screen, where `Ui::wait` draws a frame every 16 ms of it at once,
+  before a check of something moving or a picture of it (`Ui::advance` jumps it, for a timer), so
+  the same run draws the same frames every time. Each scenario is a process of its own on a new
+  database with the sample mail; its output, pictures included, is in
+  `target/ui-tests/<scenario>/`.
 - End-to-end tests run in the shared `macos-dev` Lima VM, never right on this Mac unless the user
   asks (nor `script/e2e/run --list`: read the `scenarios=` and `core=` lines instead). Load the
   `macos-vm-e2e` skill first: it has the VM's rules (taking turns with Self, its memory, the

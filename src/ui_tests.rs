@@ -105,6 +105,7 @@ pub fn log(message: std::fmt::Arguments) {
 
 /// `waterway --ui-tests [--list] [scenario…]`: runs the scenarios named (every one, with none),
 /// each in a process of its own (`--scenario NAME DIR`), and gives the exit code.
+#[allow(clippy::disallowed_methods)] // How long the run took, on the real clock.
 pub fn run(args: Vec<String>) -> i32 {
     match args.first().map(String::as_str) {
         Some("--scenario") if args.len() == 3 => return scenario(&args[1], Path::new(&args[2])),
@@ -171,6 +172,7 @@ struct Outcome {
 }
 
 /// Runs scenario `name` in a process of its own, its output in `dir`.
+#[allow(clippy::disallowed_methods)] // Its time out, on the real clock.
 fn run_one(name: &str, dir: &Path) -> Outcome {
     let failed = |what: String| Outcome {
         output: format!("  ✗ {what}\n"),
@@ -352,14 +354,12 @@ impl Ui {
         self.cx.run_until_parked();
     }
 
-    /// Lets `duration` pass, a frame drawn every `FRAME` as the window would: on gpui's clock (its
-    /// timers: the countdown that marks a message read, a draft saved) and the real one, which
-    /// the app's animations read (`Instant::now`). Before a picture of what moves, as the VM's
-    /// scenarios sleep.
+    /// Lets `duration` pass on gpui's clock, a frame drawn every `FRAME` as the window would, at
+    /// once: its timers (the countdown that marks a message read, a draft saved) and the app's
+    /// animations (`crate::now`) go by it. Before a check of something moving or a picture of
+    /// it, as the VM's scenarios sleep.
     pub fn wait(&mut self, duration: Duration) {
-        let end = Instant::now() + duration;
-        while Instant::now() < end {
-            std::thread::sleep(FRAME);
+        for _ in 0..duration.as_millis().div_ceil(FRAME.as_millis()) {
             self.cx.advance_clock(FRAME);
             self.cx.run_until_parked();
             self.cx
@@ -440,6 +440,7 @@ impl Ui {
 
     /// Loads the spelling dictionaries, as the app does as it starts (only the scenarios that
     /// write need them).
+    #[allow(clippy::disallowed_methods)] // They load in a thread of their own, on the real clock.
     pub fn load_spelling(&mut self) {
         let started = Instant::now();
         self.cx

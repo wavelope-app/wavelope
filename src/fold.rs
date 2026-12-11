@@ -147,9 +147,10 @@ impl Folds {
 /// not (`Folds::update`), asking for another frame while it turns.
 pub fn folding(id: EmailId, folded: bool, window: &mut Window, cx: &mut App) -> Folding {
     let reduce_motion = cx.reduce_motion();
-    let (folding, turning) =
-        cx.default_global::<Folds>()
-            .update(id, folded, Instant::now(), reduce_motion);
+    let now = crate::now(cx);
+    let (folding, turning) = cx
+        .default_global::<Folds>()
+        .update(id, folded, now, reduce_motion);
     if turning {
         window.request_animation_frame();
     }
@@ -417,6 +418,7 @@ fn paint_polygon<'a>(
 }
 
 #[cfg(test)]
+#[allow(clippy::disallowed_methods)] // Instant::now: a time to start the tests' clocks from.
 mod tests {
     use super::*;
 

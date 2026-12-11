@@ -447,7 +447,7 @@ script/ui-test    # the UI off screen on this Mac, in scenarios (below)
 script/vm/e2e core  # the app end to end in a macOS VM, its core tier (below); alone, all of it
 ```
 
-`script/ui-test [--list] [scenario...]` tests the UI off screen, on this Mac, in 20 seconds or so:
+`script/ui-test [--list] [scenario...]` tests the UI off screen, on this Mac, in 10 seconds or so:
 the app's own main window, opened at -10000,-10000 through gpui's `VisualTestAppContext` (built
 with the `ui-tests` feature, which a release never has), drawn by the real Metal renderer, its
 tasks and timers on gpui's test clock. Keys go straight to gpui's dispatch (`simulate_keystrokes`; typed text
@@ -513,11 +513,11 @@ thread in
 the Trash with the button under it and empties the Trash with the button under its last row (each
 clicked, in the middle; Escape at the question first, then Return). Each scenario's log, database and pictures (drawn by the renderer: no
 title bar's buttons) are in `target/ui-tests/<scenario>/`, in Display P3 as the window draws them (the file says so).
-The app's animations run on the real
-clock, so a check of something moving, or a picture of it, lets real time pass first, frames drawn
-as the window would (`Ui::wait`); gpui's timers go by its own clock, at once (`Ui::advance`). What needs macOS's own path for
-input (the text system, keyboard layouts, input sources), real windows or the mouse stays in the
-VM.
+The app's animations and countdowns go by gpui's clock too (`crate::now`, the real one in the
+app), so a check of something moving, or a picture of it, draws a frame every 16 ms of it, at
+once, as the window would (`Ui::wait`): a run draws the same frames every time. What needs macOS's
+own path for input (the text system, keyboard layouts, input sources), real windows or the mouse
+stays in the VM.
 
 `script/e2e/run` launches `Waterway.app` on a throwaway database with the sample mail and drives it
 with real keyboard and mouse events, in scenarios (`script/e2e/run --list`), each on a new database
