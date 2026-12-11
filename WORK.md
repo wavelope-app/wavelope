@@ -210,6 +210,44 @@ Newest first within each section. See TASK.md for the brief.
 
 ## Done
 
+### 2026-12-11: Sorting shrinks a message into its envelope where it is (branch `shrink-into-envelope`)
+
+- The operator wanted the fold into an envelope more real: the message shrinking where it is into
+  the small envelope, and what's around it moving in to fill the room, as in a list. On a
+  thread's page, "next slides into place": the page goes on to the next message, which rises
+  from below into the place of the one sorted, as its sheet shrinks over it.
+- One clock for each flight (`flight.rs`): the sheet shrinks in 340 ms (narrower faster than
+  shorter, ending as the envelope, its text fading as the envelope's icon comes in, the shadow
+  going from a sheet's to a card's), the room closes in 640 ms (never tighter than the sheet),
+  the envelope flies from 340 to 820 ms, and the drawer gulps it. Undo plays it backwards, the
+  sheet's text fading in over the last 100 ms. Spam turns it red on the way, as before. The old
+  fold (fake lines of text, a crease) is gone.
+- In a list, a row leaving is a row of its own (`Row::Leaving`), drawn as the real row with every
+  size scaled (gpui has transforms only on SVGs: `render_face(scale)`, `ui::badge(scale)`), its
+  room closing up. It writes where its envelope is (`Lift`), and the flight in the air starts
+  there. A leaving row's place is by the rows that were around it (`Leaving::below`, `above`:
+  what they are, a thread, a heading, a list's drawing), not an index: the Drafts' last draft
+  stayed under its title as the empty drawing came in under it, where an index had it jump below
+  the drawing (seen in the recording). A list scrolled down closes up from above (gpui keeps the
+  anchor row where it is).
+- On a page, the page that's gone on from stays over the next one as an opaque layer, its text
+  fading in 140 ms (`EmailView::leave`: no reading, no hover), while the next one slides up from
+  45% of the page's height (560 ms), and blank paper shrinks into the envelope between them. Undo
+  goes back to the page at once and grows the paper under it, the sheet's text fading in.
+  Writing kept as a draft and a new message sent shrink blank paper the same way.
+- An undo whose message has gone back to another list than the one on the page (⌘Z in Spam's
+  list, the message to the inbox) has nowhere to land: its envelope opens in the middle of the
+  page, its paper fading as it grows (`Flight::nowhere`). Before, it grew under the list and only
+  the envelope showed, in a gap between rows, then went.
+- Tests: 224 unit tests. e2e, three runs: 551 of 553 (a `j` lost, and a check that a scrolled list
+  closes up from below, fixed to accept either), then two cascades, each after input the VM lost:
+  a click on a date and an `s` in Spam; a `g` after Escape, then a `4`. Every check of the
+  animation passed in each: "its row shrinks into its envelope, the rows closing up into its
+  room" (D), "its page slides up into the place of the one archived", the flights to and from
+  the drawers. Frames from the recording (`shots.txt` now says when each screenshot was taken)
+  showed the sheet shrinking over the rising page, the envelope lifting off, and a draft's row
+  shrinking under the Drafts' title.
+
 ### 2026-12-11: Images written into the HTML, `data:` URLs, drawn too (on `main`)
 
 - The operator's mail had an approved sender's logo as `<img src="data:image/png;base64,…">`,
