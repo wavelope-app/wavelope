@@ -464,8 +464,10 @@ each drawer with `⇧` and its key, goes from tab to tab with ⌥Tab and ⇧⌥T
 their digits (none past 4), blocks a new sender with `e` (their message flying to Blocked's drawer,
 the change queued for the server), lets them in with ⌘Z and blocks them again, shows Blocked with
 `⇧E` (Space opening its newest), moves through the ⋮ menu by keyboard (`0`, then h, l, g, G,
-Escape), and switches to dark mode from it (Sent's list and a thread in dark, `a` in Sent archiving
-my thread with Maria's contract in it and ⌘Z bringing it back) and back. Each scenario's log, database and pictures (drawn by the renderer: no
+Escape), switches to dark mode from it (Sent's list and a thread in dark, `a` in Sent archiving
+my thread with Maria's contract in it and ⌘Z bringing it back) and back, and deletes a thread in
+the Trash with the button under it and empties the Trash with the button under its last row (each
+clicked, in the middle; Escape at the question first, then Return). Each scenario's log, database and pictures (drawn by the renderer: no
 title bar's buttons) are in `target/ui-tests/<scenario>/`, in Display P3 as the window draws them (the file says so).
 The app's animations run on the real
 clock, so a picture of something moving waits for it (`Ui::wait`). What needs macOS's own path for
@@ -515,9 +517,7 @@ marked read only once G has gone to its end; ⌃U and ⌃D gliding half a page u
 label, Archived, staying where it is; `a` there shaking it, archived already; in the
 archive's list, m folding its corner back down and up again), scrolls the archive until it loads the
 next page and goes to its very end with G, glides half a page down and back up its list with ⌃D and
-⌃U (the selection staying, a nudge of the mouse too), deletes a thread in the Trash with the button under it and empties the Trash
-with the button under its last row, each in the middle (Escape at the question first, then Return),
-opens the
+⌃U (the selection staying, a nudge of the mouse too), opens the
 settings and the shortcuts, and quits and relaunches, a message 30 days in the Trash (by hand)
 deleted for good as it starts. Each step is checked against the app's log (`WATERWAY_DEBUG`) and the
 database. A scenario stops at its first failed check (a screenshot, `failed-<scenario>.png`, and the

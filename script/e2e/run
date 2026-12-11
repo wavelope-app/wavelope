@@ -26,7 +26,7 @@ source script/e2e/config.sh
 source script/e2e/kit/e2e.sh
 
 # Every scenario, in the order they run.
-scenarios=(launch new-sender spam drawers thread reply later compose news search toolbar delete archive trash settings)
+scenarios=(launch new-sender spam drawers thread reply later compose news search toolbar delete archive relaunch settings)
 db_name=mail.sqlite
 # The app on the scenario's database ($db): the kit runs it in the background, its output to $log.
 start_app() {
@@ -1568,101 +1568,21 @@ scenario_archive() {
   check "g: back to the first" equals "$(selected)" "$newest_archived"
 }
 
-scenario_trash() {
-  step "Permanently delete this thread, under a thread in the Trash, deletes it for good, after asking"
-  log_mark
-  key $KEY_BACKSPACE shift
-  check "⇧⌫ shows the Trash" wait_for 3 log_since "showed tab trash"
-  lunch=$(id_of "Lunch moved to Thursday")
-  check "the sample's lunch is there" equals "$(mailbox_of "$lunch")" trash
-  key $KEY_G shift
-  wait_for 3 selected_is "$lunch"
-  check "G: the lunch, the oldest" selected_is "$lunch"
-  log_mark
-  key $KEY_RETURN
-  check "Return opens it" wait_for 3 log_since "opened email $lunch"
-  check "stamped Deleted" wait_for 3 labeled "$lunch" Deleted
-  check "Permanently delete this thread is on the page" \
-    wait_for 3 log_since "delete thread button of email $lunch at "
-  check "under it, in the middle" \
-    wait_for 3 centered_under "delete thread button of email $lunch" "text of email $lunch"
-  sleep 0.8
-  shot 16bc-delete-thread
-  position=$(at "delete thread button of email $lunch")
-  log_mark
-  click "${position%,*}" "${position#*,}"
-  check "it asks first" wait_for 3 log_since "asked about deleting the thread of email $lunch"
-  sleep 0.4
-  shot 16bd-delete-thread-question
-  key $KEY_ESCAPE
-  check "Escape: no" wait_for 3 log_since "cancelled deleting the thread of email $lunch"
-  check "it's still there" equals "$(mailbox_of "$lunch")" trash
-  log_mark
-  click "${position%,*}" "${position#*,}"
-  check "it asks again" wait_for 3 log_since "asked about deleting the thread of email $lunch"
-  key $KEY_RETURN
-  check "Return: deleted for good" \
-    wait_for 3 log_since "deleted the thread of email $lunch for good: 1 emails"
-  check "gone from the database" equals "$(sql "select count(*) from emails where id = $lunch")" 0
-  check "the page goes back to the Trash's list" wait_for 3 log_since "showed list"
-  check "with the row before it selected, the last now" equals "$(mailbox_of "$(selected)")" trash
-
-  step "The Trash keeps mail 30 days; Permanently delete all, under it, deletes all of it for good, after asking"
-  log_mark
-  key $KEY_BACKSPACE shift
-  check "⇧⌫ shows the Trash" wait_for 3 log_since "showed tab trash"
-  check "its name over it" wait_for 3 log_has "title trash at "
-  trashed=$(sql "select count(*) from $MAIL where mailbox = 'trash'")
-  # What's waiting to be sent (a send still queued for the server) stays until it's gone.
-  waiting=$(sql "select count(*) from $MAIL e where mailbox = 'trash' and exists
-    (select 1 from pending_changes p where p.email_id = e.id and p.change = 'send')")
-  doomed=$((trashed - waiting))
-  check "with mail in it" bash -c "(( $doomed > 0 ))"
-  key $KEY_G shift
-  sleep 0.3
-  last=$(selected)
-  check "Permanently delete all is on the page" wait_for 3 log_has "empty trash button at "
-  check "under the last, in the middle" \
-    wait_for 3 centered_under "empty trash button" "email $last in the list"
-  sleep 0.8
-  shot 16c-trash
-  position=$(at "empty trash button")
-  log_mark
-  click "${position%,*}" "${position#*,}"
-  check "it asks first" wait_for 3 log_since "asked about emptying the trash"
-  sleep 0.4
-  shot 16d-empty-trash-question
-  key $KEY_ESCAPE
-  check "Escape: no" wait_for 3 log_since "cancelled emptying the trash"
-  check "the Trash keeps it all" \
-    equals "$(sql "select count(*) from $MAIL where mailbox = 'trash'")" "$trashed"
-  log_mark
-  click "${position%,*}" "${position#*,}"
-  check "it asks again" wait_for 3 log_since "asked about emptying the trash"
-  key $KEY_RETURN
-  check "Return: everything in it deleted for good (but what's waiting to be sent)" \
-    wait_for 3 log_since "emptied the trash: $doomed emails"
-  check "nothing else left in it" \
-    equals "$(sql "select count(*) from $MAIL where mailbox = 'trash'")" "$waiting"
-  if ((waiting == 0)); then
-    check "its list says so, with its drawing" wait_for 3 log_since "drawing of empty trash at "
-  fi
-  sleep 0.8
-  shot 16e-trash-emptied
-  # For the relaunch: a message in the Trash for 31 days (its time there set back by hand).
-  log_mark
-  key $KEY_1
-  check "1 shows the inbox" wait_for 3 log_since "showed tab inbox"
+scenario_relaunch() {
+  # Deleting a thread in the Trash for good, and emptying it, are tested off screen
+  # (src/ui_tests/trash.rs). Here, what takes the app quitting and starting again.
+  step "Quit and relaunch: everything stays as it was, and what's been in the Trash 30 days goes"
+  # A message in the Trash for 31 days (its time there set back by hand).
   key $KEY_G
   check "g: the build, the newest" wait_for 3 selected_is "$build"
   aged=$(selected)
+  log_mark
   key $KEY_BACKSPACE
   check "⌫ moves the selected one to the Trash" wait_for 3 log_since "moved email $aged to trash"
   sqlite3 -cmd ".timeout 3000" "$db" \
     "update threads set trashed_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now', '-31 days')
      where id = (select thread_id from emails where id = $aged)"
-
-  step "Quit and relaunch: everything stays as it was"
+  in_trash=$(sql "select count(*) from $MAIL where mailbox = 'trash'")
   key $KEY_Q cmd
   check "⌘Q quits" wait_for 5 app_exited
   # The inbox lists everything in it, a row for each thread.
@@ -1674,10 +1594,8 @@ scenario_trash() {
   check "what's been in the Trash 30 days is deleted for good as it starts" \
     wait_for 5 log_since "deleted 1 emails after 30 days in the trash"
   check "it's gone" equals "$(sql "select count(*) from emails where id = $aged")" 0
-  check "the thread deleted for good is still gone" \
-    equals "$(sql "select count(*) from emails where id = $lunch")" 0
-  check "and the Trash, emptied, is empty" \
-    equals "$(sql "select count(*) from $MAIL where mailbox = 'trash'")" 0
+  check "the rest of the Trash stays" \
+    equals "$(sql "select count(*) from $MAIL where mailbox = 'trash'")" "$((in_trash - 1))"
   shot 18-relaunched
   key $KEY_Q cmd
   wait_for 5 app_exited

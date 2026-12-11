@@ -17,6 +17,7 @@ mod block;
 mod drawers;
 mod lists;
 mod menu;
+mod trash;
 
 use std::{
     collections::BTreeMap,
@@ -31,7 +32,9 @@ use std::{
     time::{Duration, Instant},
 };
 
-use gpui::{AnyWindowHandle, Bounds, VisualTestAppContext, WindowBounds, point, px, size};
+use gpui::{
+    AnyWindowHandle, Bounds, Modifiers, VisualTestAppContext, WindowBounds, point, px, size,
+};
 
 use crate::{keys, sample, store::Store, theme, window_state};
 
@@ -44,6 +47,7 @@ const SCENARIOS: &[(&str, Scenario)] = &[
     ("drawers", drawers::run),
     ("block", block::run),
     ("menu", menu::run),
+    ("trash", trash::run),
 ];
 
 /// The messages, each with the mailbox it's in (its thread's, mine in Sent or Drafts or the Trash
@@ -391,6 +395,54 @@ impl Ui {
         self.key(keys);
         let logged = self.log_since(line);
         self.check(what, logged)
+    }
+
+    /// Clicks at `x`,`y` in the window (points from its top left, as the log has them).
+    pub fn click(&mut self, (x, y): (i32, i32)) {
+        let position = point(px(x as f32), px(y as f32));
+        self.cx
+            .simulate_mouse_move(self.window, position, None, Modifiers::default());
+        self.cx
+            .simulate_click(self.window, position, Modifiers::default());
+        self.settle();
+    }
+
+    /// Where `what` was drawn last, as the log says (`… at X,Y`: `layout::log_position`).
+    pub fn at(&self, what: &str) -> Option<(i32, i32)> {
+        let prefix = format!("{what} at ");
+        let log = LOG.lock().unwrap();
+        let at = log
+            .iter()
+            .rev()
+            .find_map(|line| line.strip_prefix(&prefix))?;
+        let (x, y) = at.split_once(',')?;
+        Some((x.parse().ok()?, y.parse().ok()?))
+    }
+
+    /// Whether `what` was drawn in the middle of the window, under `over` (as the VM's
+    /// `centered_under`): saying where they were when it wasn't.
+    pub fn centered_under(&mut self, what: &str, over: &str) -> bool {
+        let width = self
+            .cx
+            .update_window(self.window, |_, window, _| window.viewport_size().width)
+            .expect("the window's size");
+        let middle = (f32::from(width) / 2.) as i32;
+        let (thing, above) = (self.at(what), self.at(over));
+        let centered = matches!((thing, above), (Some((x, y)), Some((_, over_y)))
+            if (x - middle).abs() <= 1 && y > over_y);
+        if !centered {
+            println!("    {what} at {thing:?}, {over} at {above:?}");
+        }
+        centered
+    }
+
+    /// Whether, since `log_mark`, message `id`'s labels have had `label` among them.
+    pub fn labeled(&self, id: i64, label: &str) -> bool {
+        let prefix = format!("labels of email {id}: ");
+        LOG.lock().unwrap()[self.mark..].iter().any(|line| {
+            line.strip_prefix(&prefix)
+                .is_some_and(|labels| labels.split(", ").any(|l| l == label))
+        })
     }
 
     /// Whether a line of the log has `text` in it.
