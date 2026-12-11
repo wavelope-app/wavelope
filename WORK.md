@@ -13,11 +13,6 @@ Newest first within each section. See TASK.md for the brief.
 
 ### Phase 3 follow-ups
 
-- [ ] ⌘Z with a question open (`confirm.rs`): the keys don't undo under it (`key cmd-z:
-      nothing`), but the Edit menu's Undo does, behind the question: in Phase 4.9's 14:37 run
-      the VM lost the Return answering `x`'s question, and the script's ⌘Z then undid the move
-      before it (`undid Moved to Sort through of email 246`), the question still open. The menu
-      item should be disabled while a question is open (or answer No first).
 - [ ] `⌘K` with nothing usable on the clipboard (or selected) does nothing: it should ask for the
       address, in a small field over the selection (the plan's way).
 - [ ] The signature goes after a reply's quote (as before Phase 3, and the e2e checks it there):
@@ -154,6 +149,17 @@ Newest first within each section. See TASK.md for the brief.
       Slovak reply marks its words as misspelled).
 
 ## Done
+
+### 2026-12-11: ⌘Z under a question undoes nothing (Edit → Undo greyed out)
+
+- Under a question (`confirm.rs`, the `Modal` context) ⌘Z has no binding, and macOS gives it to
+  the menu bar: Edit → Undo was enabled, since Root (and a message's window) took
+  `text_field::Undo` on the question's path, and undid the last move behind it (the VM showed it:
+  `key cmd-z: nothing`, then `undid Marked as read of email 5`, the question still open). Neither
+  window takes it while a question is open now, so the item is greyed out. Off screen, `Ui::menu`
+  picks a menu item as macOS does (only if `is_action_available`), and `delete.rs` checks it under
+  ⇧N's question; the VM's `window` scenario presses ⌘Z under `x`'s question in a message's window
+  (it failed there without the fix).
 
 ### 2026-12-11: Three things the e2e watched for, closed
 
