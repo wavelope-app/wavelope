@@ -41,13 +41,16 @@ mod tab_pill;
 mod text_field;
 mod theme;
 mod ui;
+#[cfg(feature = "ui-tests")]
+mod ui_tests;
 mod underline;
 mod window_state;
 
 use std::path::PathBuf;
 
 use gpui::{
-    App, AppContext, Menu, MenuItem, OsAction, TitlebarOptions, WindowOptions, point, px, size,
+    App, AppContext, DisplayId, Menu, MenuItem, OsAction, TitlebarOptions, WindowBounds,
+    WindowHandle, WindowOptions, point, px, size,
 };
 
 use keys::{CloseWindow, Minimize, Quit, Zoom};
@@ -84,6 +87,30 @@ impl Args {
     }
 }
 
+/// Whether the UI runs off screen, under its tests (`ui_tests.rs`): then nothing reaches past the
+/// app on the Mac they run on (the pasteboard, the browser, Finder, the keyboard's input source,
+/// the network), and its windows open off screen, not taking the keyboard (`place_window`).
+#[cfg(feature = "ui-tests")]
+pub use ui_tests::running as off_screen;
+
+/// Whether the UI runs off screen, under its tests: never without the `ui-tests` feature.
+#[cfg(not(feature = "ui-tests"))]
+pub fn off_screen() -> bool {
+    false
+}
+
+/// A window's options, as it opens: off screen while the UI's tested (`off_screen`), where it
+/// doesn't take the keyboard either.
+pub fn place_window(mut options: WindowOptions) -> WindowOptions {
+    if off_screen() {
+        if let Some(WindowBounds::Windowed(bounds)) = &mut options.window_bounds {
+            bounds.origin = point(px(-10000.), px(-10000.));
+        }
+        options.focus = false;
+    }
+    options
+}
+
 /// Whether `WATERWAY_DEBUG` is set: the log goes to stderr.
 pub fn debugging() -> bool {
     std::env::var_os("WATERWAY_DEBUG").is_some()
@@ -105,12 +132,18 @@ impl<T, E: std::fmt::Display> LogErr<T> for Result<T, E> {
 /// Set `WATERWAY_DEBUG=1` to see what the app does in the terminal (the end-to-end test checks
 /// these lines).
 pub fn debug_log(message: std::fmt::Arguments) {
+    #[cfg(feature = "ui-tests")]
+    ui_tests::log(message);
     if debugging() {
         eprintln!("[waterway] {message}");
     }
 }
 
 fn main() {
+    #[cfg(feature = "ui-tests")]
+    if std::env::args().nth(1).as_deref() == Some("--ui-tests") {
+        std::process::exit(ui_tests::run(std::env::args().skip(2).collect()));
+    }
     let args = Args::parse();
     let store = match Store::open(&args.database) {
         Ok(store) => store,
@@ -153,16 +186,7 @@ fn main() {
     gpui_platform::application()
         .with_assets(theme::Assets)
         .run(move |cx: &mut App| {
-            cx.set_global(store);
-            fonts::load(cx);
-            theme::init(cx);
-            mail::init(cx);
-            email_view::init(cx);
-            text_field::bind_keys(cx);
-            mail_list::bind_keys(cx);
-            compose::bind_keys(cx);
-            confirm::bind_keys(cx);
-            keys::bind_keys(cx);
+            init(store, cx);
             keys::let_shift_option_tab_through();
             input_log::start(cx);
             keys::log_keystrokes(cx);
@@ -209,55 +233,76 @@ fn main() {
             Spelling::load_in_background(cx);
 
             let (display_id, window_bounds) = window_state::restore(cx);
-            let window = cx
-                .open_window(
-                    WindowOptions {
-                        window_bounds: Some(window_bounds),
-                        display_id,
-                        titlebar: Some(TitlebarOptions {
-                            title: Some("Waterway".into()),
-                            appears_transparent: true,
-                            traffic_light_position: Some(point(px(20.), px(21.))),
-                        }),
-                        window_min_size: Some(size(px(900.), px(480.))),
-                        // The theme's colors are converted to Display P3. Without this the
-                        // window isn't color-matched, and the values go to the display as they are.
-                        use_display_p3: true,
-                        // The toolbar moves the window itself (`ui::TitleBar`): AppKit doesn't
-                        // drag it from the title bar's strip, or hold clicks there back to tell a
-                        // double-click (macOS 27).
-                        app_owns_titlebar_drag: true,
-                        ..Default::default()
-                    },
-                    |window, cx| {
-                        theme::scale_window(window);
-                        window.on_window_should_close(cx, |_, cx| {
-                            cx.quit();
-                            true
-                        });
-                        cx.new(|cx| {
-                            window_state::remember(window, cx);
-                            Root::new(window, cx)
-                        })
-                    },
-                )
-                .expect("failed to open the window");
-            // Writing happens in the main window, ⌘N from another one too.
-            cx.set_global(root::MainWindow(window));
-            cx.on_action(|_: &keys::NewMessage, cx| {
-                cx.defer(|cx| root::write_in_main_window(compose::ComposeKind::New, cx))
-            });
-            // Minimize and Zoom act on the window in front.
-            cx.on_action(move |_: &Minimize, cx| {
-                let front = cx.active_window().unwrap_or(window.into());
-                front
-                    .update(cx, |_, window, _| window.minimize_window())
-                    .ok();
-            });
-            cx.on_action(move |_: &Zoom, cx| {
-                let front = cx.active_window().unwrap_or(window.into());
-                front.update(cx, |_, window, _| window.zoom_window()).ok();
-            });
+            open_main_window(main_window_options(display_id, window_bounds), cx);
             cx.activate(true);
         });
+}
+
+/// What the app sets up before its first window, the off-screen tests too (`ui_tests.rs`): the
+/// database, the fonts and theme, and the key bindings.
+fn init(store: Store, cx: &mut App) {
+    cx.set_global(store);
+    fonts::load(cx);
+    theme::init(cx);
+    mail::init(cx);
+    email_view::init(cx);
+    text_field::bind_keys(cx);
+    mail_list::bind_keys(cx);
+    compose::bind_keys(cx);
+    confirm::bind_keys(cx);
+    keys::bind_keys(cx);
+}
+
+/// The main window, at `bounds` on the display `display_id`.
+fn main_window_options(display_id: Option<DisplayId>, bounds: WindowBounds) -> WindowOptions {
+    WindowOptions {
+        window_bounds: Some(bounds),
+        display_id,
+        titlebar: Some(TitlebarOptions {
+            title: Some("Waterway".into()),
+            appears_transparent: true,
+            traffic_light_position: Some(point(px(20.), px(21.))),
+        }),
+        window_min_size: Some(size(px(900.), px(480.))),
+        // The theme's colors are converted to Display P3. Without this the window isn't
+        // color-matched, and the values go to the display as they are.
+        use_display_p3: true,
+        // The toolbar moves the window itself (`ui::TitleBar`): AppKit doesn't drag it from the
+        // title bar's strip, or hold clicks there back to tell a double-click (macOS 27).
+        app_owns_titlebar_drag: true,
+        ..Default::default()
+    }
+}
+
+/// Opens the main window, with what acts on it: ⌘N writes there, Minimize and Zoom act on the
+/// window in front.
+fn open_main_window(options: WindowOptions, cx: &mut App) -> WindowHandle<Root> {
+    let window = cx
+        .open_window(place_window(options), |window, cx| {
+            theme::scale_window(window);
+            window.on_window_should_close(cx, |_, cx| {
+                cx.quit();
+                true
+            });
+            cx.new(|cx| {
+                window_state::remember(window, cx);
+                Root::new(window, cx)
+            })
+        })
+        .expect("failed to open the window");
+    cx.set_global(root::MainWindow(window));
+    cx.on_action(|_: &keys::NewMessage, cx| {
+        cx.defer(|cx| root::write_in_main_window(compose::ComposeKind::New, cx))
+    });
+    cx.on_action(move |_: &Minimize, cx| {
+        let front = cx.active_window().unwrap_or(window.into());
+        front
+            .update(cx, |_, window, _| window.minimize_window())
+            .ok();
+    });
+    cx.on_action(move |_: &Zoom, cx| {
+        let front = cx.active_window().unwrap_or(window.into());
+        front.update(cx, |_, window, _| window.zoom_window()).ok();
+    });
+    window
 }

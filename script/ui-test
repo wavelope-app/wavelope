@@ -1,0 +1,12 @@
+#!/usr/bin/env bash
+# The UI tested off screen on this Mac (src/ui_tests.rs): the app's own window at -10000,-10000,
+# keys given to gpui, checks against its log and database, pictures from the renderer. Nothing
+# shows on screen, nothing takes the keyboard, and nothing reaches past the app.
+#
+#   script/ui-test [--list] [scenario...]
+#
+# Output, each scenario's log, database and pictures, goes to target/ui-tests/<scenario>/.
+set -euo pipefail
+cd "$(dirname "$0")/.."
+cargo build --quiet --features ui-tests
+exec target/debug/waterway --ui-tests "$@"

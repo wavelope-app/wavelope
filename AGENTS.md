@@ -37,9 +37,24 @@ phases.
   without gpui.
 - Before each commit: `cargo fmt` (rustfmt, set up in `rustfmt.toml`: the 2024 edition and
   style, its defaults otherwise), so `cargo fmt --check` passes; and `cargo clippy
-  --all-targets` with no warnings. rustfmt doesn't rewrap comments: keep them within 100
+  --all-targets` with no warnings, and again with `--features ui-tests` (the off-screen tests'
+  code builds only with it). rustfmt doesn't rewrap comments: keep them within 100
   columns yourself. Never format `SCHEMA` or a migration by hand (rustfmt leaves strings
   alone).
+- `script/ui-test [scenario...]` tests the UI off screen, here on this Mac (`src/ui_tests.rs`,
+  `src/ui_tests/`, the `ui-tests` feature): the app's main window at -10000,-10000 in gpui's
+  `VisualTestAppContext`, keys given to gpui's dispatch, checks against the same log lines as
+  the VM's, the database and the clipboard, in a second or two. Nothing shows, nothing takes the
+  keyboard (macOS lists it as a background process), and nothing reaches past the app: whatever
+  would (the pasteboard, `open`, the browser, the keyboard's input source, the network) checks
+  `crate::off_screen()` and doesn't, and every window opens through `crate::place_window`. A new
+  call of that kind needs the same. Run it after UI changes, before the VM. A check goes there
+  unless it needs macOS's own path for input (the text system: keys with no character of their
+  own, keyboard layouts, input sources), real windows, the mouse, the real clock (the app's
+  animations read `Instant::now`: `Ui::wait` lets real time pass before a picture of something
+  moving) or pictures to look at, which stay in the VM's scenarios. Each scenario is a process
+  of its own on a new database with the sample mail; its output, pictures included, is in
+  `target/ui-tests/<scenario>/`.
 - End-to-end tests run in the shared `macos-dev` Lima VM, never right on this Mac unless the user
   asks (nor `script/e2e/run --list`: read the `scenarios=` line instead). Load the
   `macos-vm-e2e` skill first: it has the VM's rules (taking turns with Self, its memory, the

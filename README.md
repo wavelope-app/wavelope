@@ -366,7 +366,8 @@ and `q` have none (`⌘E` is monospaced while writing, `⌘Q` quits), nor has `w
 
 | File | |
 |---|---|
-| `main.rs` | arguments, globals, key bindings, menus, the main window |
+| `main.rs` | arguments, globals, key bindings, menus, the main window; `off_screen` and `place_window`, for the UI tested off screen |
+| `ui_tests.rs`, `ui_tests/` | the UI tested off screen on this Mac (`script/ui-test`, the `ui-tests` feature): the runner, `Ui` (what a scenario drives and checks) and the scenarios, an area each |
 | `store.rs` | the SQLite database: opening it, mail coming in (its text, its HTML as it came, what its sheet shows, its preview), threads, senders, drafts and sending, search |
 | `store/schema.rs` | the tables (`SCHEMA`) and every change to them since (`MIGRATIONS`) |
 | `store/model.rs` | what the rest of the app reads and writes: a message (whole, or as a list row), attachments, senders, drafts |
@@ -441,9 +442,29 @@ database from a newer Waterway (a higher version than this one knows) isn't open
 ```sh
 cargo test        # storage, search, actions and undo, languages, addresses, formatting
 cargo fmt --check # the code is rustfmt's (rustfmt.toml); `cargo fmt` formats it
-cargo clippy --all-targets
+cargo clippy --all-targets  # and again with --features ui-tests
+script/ui-test    # the UI off screen on this Mac, in scenarios (below)
 script/vm/e2e     # the app end to end, in scenarios, in a macOS VM (below)
 ```
+
+`script/ui-test [--list] [scenario...]` tests the UI off screen, on this Mac, in a second or two:
+the app's own main window, opened at -10000,-10000 through gpui's `VisualTestAppContext` (built
+with the `ui-tests` feature, which a release never has), drawn by the real Metal renderer, its
+tasks and timers on gpui's test clock. Keys go straight to gpui's dispatch (`simulate_keystrokes`),
+as the window would hand them on, so none is lost. Nothing shows on screen: the window never takes
+the keyboard and macOS lists the process as a background one (no Dock icon); and nothing reaches
+past the app (`off_screen`: not the pasteboard, the browser, Finder, the keyboard's input source or
+the network; other windows open off screen too, `place_window`). It's scenarios
+(`src/ui_tests/`), as the VM's test is, each in a process of its own on a new database with the
+sample mail, several at once, stopping at its first failed check (`failed.png` and the end of the
+log say where); the checks read the same log lines (`WATERWAY_DEBUG`), the database and the
+clipboard (the test platform's own). Between them, it goes from drawer to drawer with Tab and ⇧Tab, opens
+each drawer with `⇧` and its key, goes from tab to tab with ⌥Tab and ⇧⌥Tab, and shows the tabs by
+their digits (none past 4). Each scenario's log, database and pictures (drawn by the renderer: no
+title bar's buttons) are in `target/ui-tests/<scenario>/`. The app's animations run on the real
+clock, so a picture of something moving waits for it (`Ui::wait`). What needs macOS's own path for
+input (the text system, keyboard layouts, input sources), real windows or the mouse stays in the
+VM.
 
 `script/e2e/run` launches `Waterway.app` on a throwaway database with the sample mail and drives it
 with real keyboard and mouse events, in scenarios (`script/e2e/run --list`), each on a new database
@@ -457,8 +478,8 @@ a message by double-clicking it and copies it, approves the sender (the label go
 button), moves the message to spam (the envelope flying to the Spam drawer), opens one in Spam in
 a window of its own (its label an icon alone there), opens the sample's lookalike invoice, held out
 of Maria's thread into Spam, and clicks the band's "Wrote in" to her thread, puts it back with `s`
-and holds it out again with ⌘Z, goes from drawer to drawer with Tab and
-⇧Tab and from tab to tab with ⌥Tab and ⇧⌥Tab (no digit past 4), reads through the new mail from
+and holds it out again with ⌘Z, sees ⇧Tab, ⇧⌥Tab and ⇧⌫ get through macOS's text system to
+the drawers and tabs, reads through the new mail from
 the oldest, h going on to the next thread up the list (a
 message in its thread, all of it in Sort through and so unstamped, moving through it with j, k, g
 and G, marking read, a new sender's next by
@@ -485,7 +506,7 @@ Trash (a click on its drawer; opened there, it's stamped Deleted; `⌫` there sh
 it out), moves a sender's mail to News
 with ⇧N (Escape at the question first,
 then Return) and undoes it, asks before `x` moves an approved sender's message to Spam (Escape, then
-Return, then ⌘Z) and before `e` blocks them (Escape), opens each drawer with `⇧` and its key, jumps
+Return, then ⌘Z) and before `e` blocks them (Escape), jumps
 through the archive's dates, opens its thread of long messages and moves through it with k and j (a
 short one a little above the middle of the page, the long ones at its top; the long unread answer
 marked read only once G has gone to its end; ⌃U and ⌃D gliding half a page up and back down, its

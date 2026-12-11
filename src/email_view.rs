@@ -457,6 +457,9 @@ fn pictures(rich: &Rich, email: &Email, store: &Store) -> HashMap<String, ImageR
 /// sets `WATERWAY_OPEN_IN_BACKGROUND`), or for an inline image (`cid:`), its attachment.
 fn open_link(email_id: EmailId, url: &str, cx: &mut App) {
     debug_log(format_args!("opened link {url}"));
+    if crate::off_screen() {
+        return;
+    }
     if let Some(content_id) = url.strip_prefix("cid:") {
         let store = cx.global::<Store>();
         let attachment = store.attachments(email_id).ok().and_then(|attachments| {

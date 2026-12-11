@@ -1,0 +1,406 @@
+//! The UI tested off screen, on this Mac (`script/ui-test [--list] [scenario…]`): the app's own
+//! main window, opened at -10000,-10000 through gpui's `VisualTestAppContext`, which draws with
+//! the real Metal renderer and runs gpui's tasks and timers on a clock of its own. Keys go
+//! straight to gpui's dispatch, as the window would hand them on; nothing is posted, so nothing
+//! is lost. The window never takes the keyboard, macOS lists the process as a background one (no
+//! Dock icon), and what the app would do past itself (the pasteboard, the browser, Finder, the
+//! keyboard's input source, the network) it doesn't (`crate::off_screen`).
+//!
+//! A test is scenarios (`SCENARIOS`), as the VM's is (`script/e2e/run`): each in a process of its
+//! own, on a new database with the sample mail, stopping at its first failed check; several at
+//! once. The checks read the same log lines as the VM's (`crate::debug_log`), the database and
+//! the clipboard; each scenario's output is in `target/ui-tests/<scenario>/` (its log, `app.log`,
+//! its database and pictures). What needs macOS's own path for input (the text system, keyboard
+//! layouts, the input sources), real windows or real time stays in the VM.
+
+mod drawers;
+
+use std::{
+    collections::BTreeMap,
+    io::Read as _,
+    path::{Path, PathBuf},
+    process::{Command, Stdio},
+    sync::{
+        Mutex,
+        atomic::{AtomicBool, Ordering},
+        mpsc,
+    },
+    time::{Duration, Instant},
+};
+
+use gpui::{AnyWindowHandle, Bounds, VisualTestAppContext, WindowBounds, point, px, size};
+
+use crate::{keys, sample, store::Store, theme, window_state};
+
+/// A scenario: its checks, in order, stopping at the first that fails.
+type Scenario = fn(&mut Ui) -> Checked;
+
+/// Every scenario, in the order they're listed.
+const SCENARIOS: &[(&str, Scenario)] = &[("drawers", drawers::run)];
+
+/// A frame, as the window draws them while something moves.
+const FRAME: Duration = Duration::from_millis(16);
+
+/// How many scenarios run at once.
+const AT_ONCE: usize = 6;
+/// The longest a scenario may take before it's stopped.
+const TIMEOUT: Duration = Duration::from_secs(60);
+
+static RUNNING: AtomicBool = AtomicBool::new(false);
+static LOG: Mutex<Vec<String>> = Mutex::new(Vec::new());
+
+/// Whether this process runs a scenario: the UI off screen (`crate::off_screen`).
+pub fn running() -> bool {
+    RUNNING.load(Ordering::Relaxed)
+}
+
+/// Keeps a line of the app's log (`crate::debug_log`) for the checks.
+pub fn log(message: std::fmt::Arguments) {
+    if running() {
+        LOG.lock().unwrap().push(message.to_string());
+    }
+}
+
+/// `waterway --ui-tests [--list] [scenario…]`: runs the scenarios named (every one, with none),
+/// each in a process of its own (`--scenario NAME DIR`), and gives the exit code.
+pub fn run(args: Vec<String>) -> i32 {
+    match args.first().map(String::as_str) {
+        Some("--scenario") if args.len() == 3 => return scenario(&args[1], Path::new(&args[2])),
+        Some("--list") => {
+            for (name, _) in SCENARIOS {
+                println!("{name}");
+            }
+            return 0;
+        }
+        _ => {}
+    }
+    let names: Vec<&str> = if args.is_empty() {
+        SCENARIOS.iter().map(|(name, _)| *name).collect()
+    } else {
+        args.iter().map(String::as_str).collect()
+    };
+    if let Some(unknown) = names.iter().find(|name| find(name).is_none()) {
+        eprintln!("no scenario {unknown} (--list names them)");
+        return 2;
+    }
+    let out = Path::new("target/ui-tests");
+    std::fs::remove_dir_all(out).ok();
+    std::fs::create_dir_all(out).expect("make target/ui-tests");
+
+    let started = Instant::now();
+    let queue = Mutex::new(names.iter().copied().enumerate().collect::<Vec<_>>());
+    let (done, results) = mpsc::channel();
+    std::thread::scope(|scope| {
+        for _ in 0..AT_ONCE.min(names.len()) {
+            let (queue, done) = (&queue, done.clone());
+            scope.spawn(move || {
+                while let Some((index, name)) = {
+                    let mut queue = queue.lock().unwrap();
+                    (!queue.is_empty()).then(|| queue.remove(0))
+                } {
+                    done.send((index, run_one(name, &out.join(name)))).ok();
+                }
+            });
+        }
+        drop(done);
+        // Each scenario's output once it's there, in the order they're listed.
+        let mut finished = BTreeMap::new();
+        let mut outcomes = Vec::new();
+        for (index, outcome) in results {
+            finished.insert(index, outcome);
+            while let Some(outcome) = finished.remove(&outcomes.len()) {
+                println!("━━ {}", names[outcomes.len()]);
+                print!("{}", outcome.output);
+                outcomes.push((names[outcomes.len()], outcome));
+            }
+        }
+        summary(&outcomes, started.elapsed())
+    })
+}
+
+/// What a scenario's process gave: its output, and how it ended.
+struct Outcome {
+    output: String,
+    passed: usize,
+    failed: Option<String>,
+}
+
+/// Runs scenario `name` in a process of its own, its output in `dir`.
+fn run_one(name: &str, dir: &Path) -> Outcome {
+    let failed = |what: String| Outcome {
+        output: format!("  ✗ {what}\n"),
+        passed: 0,
+        failed: Some(what),
+    };
+    std::fs::create_dir_all(dir).expect("make the scenario's folder");
+    let log = std::fs::File::create(dir.join("app.log")).expect("make app.log");
+    let child = Command::new(std::env::current_exe().expect("this program's path"))
+        .args(["--ui-tests", "--scenario", name])
+        .arg(dir)
+        .env("WATERWAY_DEBUG", "1")
+        .stdout(Stdio::piped())
+        .stderr(log)
+        .spawn();
+    let mut child = match child {
+        Ok(child) => child,
+        Err(error) => return failed(format!("didn't start: {error}")),
+    };
+    let mut stdout = child.stdout.take().unwrap();
+    let reader = std::thread::spawn(move || {
+        let mut output = String::new();
+        stdout.read_to_string(&mut output).ok();
+        output
+    });
+    let started = Instant::now();
+    let status = loop {
+        if let Some(status) = child.try_wait().ok().flatten() {
+            break Some(status);
+        }
+        if started.elapsed() > TIMEOUT {
+            child.kill().ok();
+            child.wait().ok();
+            break None;
+        }
+        std::thread::sleep(Duration::from_millis(20));
+    };
+    let mut output = reader.join().unwrap_or_default();
+    let passed = output
+        .lines()
+        .filter(|line| line.starts_with("  ✓"))
+        .count();
+    let mut failure = output
+        .lines()
+        .find_map(|line| line.strip_prefix("  ✗ "))
+        .map(str::to_string);
+    if failure.is_none() {
+        let ended = match status {
+            None => Some(format!("stopped after {} s", TIMEOUT.as_secs())),
+            Some(status) if !status.success() => Some(format!("crashed ({status})")),
+            Some(_) => None,
+        };
+        if let Some(ended) = ended {
+            output.push_str(&format!("  ✗ {ended}\n"));
+            // A panic's message is in the app's log, among its lines.
+            let log = std::fs::read_to_string(dir.join("app.log")).unwrap_or_default();
+            let lines: Vec<_> = log
+                .lines()
+                .filter(|l| !l.starts_with("[waterway]"))
+                .collect();
+            for line in &lines[lines.len().saturating_sub(6)..] {
+                output.push_str(&format!("    | {line}\n"));
+            }
+            failure = Some(ended);
+        }
+    }
+    Outcome {
+        output,
+        passed,
+        failed: failure,
+    }
+}
+
+/// The run's totals, as the VM's end: each scenario's checks passed and its failure.
+fn summary(outcomes: &[(&str, Outcome)], took: Duration) -> i32 {
+    let width = outcomes
+        .iter()
+        .map(|(name, _)| name.len())
+        .max()
+        .unwrap_or(0);
+    for (name, outcome) in outcomes {
+        let failed = outcome
+            .failed
+            .as_ref()
+            .map(|what| format!(", then ✗ {what}"))
+            .unwrap_or_default();
+        println!("  {name:width$}  {:3} passed{failed}", outcome.passed);
+    }
+    let passed: usize = outcomes.iter().map(|(_, outcome)| outcome.passed).sum();
+    let failed = outcomes.iter().filter(|(_, o)| o.failed.is_some()).count();
+    println!(
+        "{passed} passed, {failed} failed, in {:.1} s (target/ui-tests/)",
+        took.as_secs_f32()
+    );
+    i32::from(failed > 0)
+}
+
+fn find(name: &str) -> Option<Scenario> {
+    SCENARIOS
+        .iter()
+        .find(|(scenario, _)| *scenario == name)
+        .map(|(_, run)| *run)
+}
+
+/// This process runs scenario `name`, in `dir`: 0 if every check passed.
+fn scenario(name: &str, dir: &Path) -> i32 {
+    RUNNING.store(true, Ordering::Relaxed);
+    let run = find(name).expect("a scenario");
+    let mut ui = Ui::start(dir);
+    match run(&mut ui) {
+        Ok(()) => 0,
+        Err(Failed) => 1,
+    }
+}
+
+/// A check failed: the scenario stops (what failed, and where, is in its output already).
+pub struct Failed;
+
+/// What a check gives: `?` stops the scenario at the first that fails.
+pub type Checked = Result<(), Failed>;
+
+/// The app, off screen, as a scenario drives and checks it.
+pub struct Ui {
+    cx: VisualTestAppContext,
+    window: AnyWindowHandle,
+    dir: PathBuf,
+    /// Where the log was at `log_mark`.
+    mark: usize,
+}
+
+impl Ui {
+    /// The app on a new database with the sample mail, its main window open on the inbox.
+    fn start(dir: &Path) -> Self {
+        let db = dir.join("mail.sqlite");
+        let store = Store::open(&db).expect("open the database");
+        sample::seed_signatures(&store).expect("add the signatures");
+        sample::seed(&store).expect("add the sample mail");
+        store.set_setting("initialized", "1").unwrap();
+
+        let mut cx = VisualTestAppContext::with_asset_source(
+            gpui_platform::current_platform(false),
+            std::sync::Arc::new(theme::Assets),
+        );
+        cx.update(|cx| {
+            crate::init(store, cx);
+            keys::log_keystrokes(cx);
+        });
+        let (width, height) = window_state::DEFAULT_SIZE;
+        let bounds = WindowBounds::Windowed(Bounds {
+            origin: point(px(0.), px(0.)),
+            size: size(px(width), px(height)),
+        });
+        let options = crate::main_window_options(None, bounds);
+        let window = cx.update(|cx| crate::open_main_window(options, cx)).into();
+        let mut ui = Self {
+            cx,
+            window,
+            dir: dir.to_path_buf(),
+            mark: 0,
+        };
+        ui.settle();
+        assert!(
+            ui.log_has("loaded 10 emails in inbox"),
+            "the inbox didn't load its 10 threads"
+        );
+        ui
+    }
+
+    /// Runs what's waiting, and draws the window, as its next frames would.
+    pub fn settle(&mut self) {
+        for _ in 0..3 {
+            self.cx.run_until_parked();
+            self.cx
+                .update_window(self.window, |_, window, cx| window.draw(cx).clear(cx))
+                .expect("draw the window");
+        }
+        self.cx.run_until_parked();
+    }
+
+    /// Lets `duration` pass, a frame drawn every `FRAME` as the window would: on gpui's clock (its
+    /// timers: the countdown that marks a message read, a draft saved) and the real one, which
+    /// the app's animations read (`Instant::now`). Before a picture of what moves, as the VM's
+    /// scenarios sleep.
+    pub fn wait(&mut self, duration: Duration) {
+        let end = Instant::now() + duration;
+        while Instant::now() < end {
+            std::thread::sleep(FRAME);
+            self.cx.advance_clock(FRAME);
+            self.cx.run_until_parked();
+            self.cx
+                .update_window(self.window, |_, window, cx| window.draw(cx).clear(cx))
+                .expect("draw the window");
+        }
+        self.settle();
+    }
+
+    /// Prints the step that the checks after it are part of.
+    pub fn step(&mut self, what: &str) {
+        println!("▸ {what}");
+    }
+
+    /// A check: `ok`, or the scenario stops (a picture of the window, `failed.png`, and the end
+    /// of the log say where it was).
+    pub fn check(&mut self, what: &str, ok: bool) -> Checked {
+        if ok {
+            println!("  ✓ {what}");
+            return Ok(());
+        }
+        println!("  ✗ {what}");
+        let log = LOG.lock().unwrap().clone();
+        let lines: Vec<_> = log.iter().filter(|line| !is_position(line)).collect();
+        for line in &lines[lines.len().saturating_sub(12)..] {
+            println!("    | {line}");
+        }
+        self.shot("failed");
+        Err(Failed)
+    }
+
+    /// Presses keys, as gpui writes them (`j`, `shift-g`, `cmd-5`, `alt-shift-tab`), one after
+    /// another (separated by spaces), the window drawn after each.
+    pub fn key(&mut self, keys: &str) {
+        for key in keys.split_whitespace() {
+            self.cx.simulate_keystrokes(self.window, key);
+            self.settle();
+        }
+    }
+
+    /// Presses `keys`, then checks that the log says `line` since.
+    pub fn key_logs(&mut self, keys: &str, what: &str, line: &str) -> Checked {
+        self.log_mark();
+        self.key(keys);
+        let logged = self.log_since(line);
+        self.check(what, logged)
+    }
+
+    /// Whether a line of the log has `text` in it.
+    pub fn log_has(&self, text: &str) -> bool {
+        LOG.lock().unwrap().iter().any(|line| line.contains(text))
+    }
+
+    /// From here, for `log_since`.
+    pub fn log_mark(&mut self) {
+        self.mark = LOG.lock().unwrap().len();
+    }
+
+    /// Whether a line of the log since `log_mark` has `text` in it.
+    pub fn log_since(&self, text: &str) -> bool {
+        LOG.lock().unwrap()[self.mark..]
+            .iter()
+            .any(|line| line.contains(text))
+    }
+
+    /// Saves a picture of the window as the renderer draws it (`<name>.png` in the scenario's
+    /// folder; no title bar's buttons, which are AppKit's).
+    pub fn shot(&mut self, name: &str) {
+        self.settle();
+        let image = self
+            .cx
+            .capture_screenshot(self.window)
+            .expect("capture the window");
+        image
+            .save(self.dir.join(format!("{name}.png")))
+            .expect("save the picture");
+    }
+}
+
+/// A line of the log that says where something was drawn (`… at X,Y`), which a failure's end of
+/// the log leaves out.
+fn is_position(line: &str) -> bool {
+    line.rsplit_once(" at ").is_some_and(|(_, at)| {
+        at.split_once(',').is_some_and(|(x, y)| {
+            [x, y].iter().all(|n| {
+                let digits = n.trim_start_matches('-');
+                !digits.is_empty() && digits.bytes().all(|b| b.is_ascii_digit())
+            })
+        })
+    })
+}

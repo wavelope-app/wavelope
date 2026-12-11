@@ -25,6 +25,10 @@ use crate::spelling::Language;
 
 /// `f` with the window's text input context, where its keyboard layout is.
 fn with_input_context<R>(window: &Window, f: impl FnOnce(&NSTextInputContext) -> R) -> Option<R> {
+    // The keyboard's the Mac's, not the window's: tested off screen, it stays as it is.
+    if crate::off_screen() {
+        return None;
+    }
     // `Window` also has an inherent `window_handle`, so call the trait's explicitly.
     let handle = HasWindowHandle::window_handle(window).ok()?;
     let RawWindowHandle::AppKit(handle) = handle.as_raw() else {

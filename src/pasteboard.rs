@@ -7,6 +7,9 @@ use objc2_foundation::NSString;
 
 /// The HTML on the general pasteboard, if what's there has some.
 pub fn html() -> Option<String> {
+    if crate::off_screen() {
+        return None;
+    }
     // SAFETY: a static AppKit gives.
     let html_type = unsafe { NSPasteboardTypeHTML };
     let html = NSPasteboard::generalPasteboard().stringForType(html_type)?;
@@ -16,6 +19,9 @@ pub fn html() -> Option<String> {
 /// Adds `html` to what was just written to the general pasteboard (gpui writes the text and
 /// clears what was there before).
 pub fn add_html(html: &str) {
+    if crate::off_screen() {
+        return;
+    }
     // SAFETY: a static AppKit gives.
     let html_type = unsafe { NSPasteboardTypeHTML };
     NSPasteboard::generalPasteboard().setString_forType(&NSString::from_str(html), html_type);

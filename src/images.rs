@@ -115,6 +115,10 @@ const LARGEST: u64 = 25 * 1024 * 1024;
 /// Mail's web view says it), its redirects followed. It waits for it, which is fine on gpui's
 /// background threads (Grand Central Dispatch's, which make more while some wait).
 fn fetch(url: &str) -> anyhow::Result<Vec<u8>> {
+    anyhow::ensure!(
+        !crate::off_screen(),
+        "no network while the UI's tested off screen"
+    );
     static AGENT: LazyLock<ureq::Agent> = LazyLock::new(|| {
         let tls = ureq::tls::TlsConfig::builder()
             .provider(ureq::tls::TlsProvider::NativeTls)

@@ -29,7 +29,7 @@ pub const SIZE: (f32, f32) = (1000., 820.);
 pub fn open(id: EmailId, cx: &mut App) {
     let bounds = gpui::Bounds::centered(None, size(px(SIZE.0), px(SIZE.1)), cx);
     let result = cx.open_window(
-        WindowOptions {
+        crate::place_window(WindowOptions {
             window_bounds: Some(WindowBounds::Windowed(bounds)),
             titlebar: Some(TitlebarOptions {
                 title: None,
@@ -42,7 +42,7 @@ pub fn open(id: EmailId, cx: &mut App) {
             // the title bar's strip, or hold clicks there back to tell a double-click (macOS 27).
             app_owns_titlebar_drag: true,
             ..Default::default()
-        },
+        }),
         |window, cx| {
             theme::scale_window(window);
             cx.new(|cx| EmailWindow::new(id, window, cx))

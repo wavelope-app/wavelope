@@ -52,7 +52,7 @@ pub fn open(email: &Email, cx: &mut App) {
     let title: SharedString = email.subject.clone().into();
     let bounds = gpui::Bounds::centered(None, size(px(SIZE.0), px(SIZE.1)), cx);
     let result = cx.open_window(
-        WindowOptions {
+        crate::place_window(WindowOptions {
             window_bounds: Some(WindowBounds::Windowed(bounds)),
             titlebar: Some(TitlebarOptions {
                 title: Some(title.clone()),
@@ -61,7 +61,7 @@ pub fn open(email: &Email, cx: &mut App) {
             }),
             window_min_size: Some(size(px(360.), px(300.))),
             ..Default::default()
-        },
+        }),
         |window, cx| cx.new(|cx| OriginalWindow::new(id, &page, window, cx)),
     );
     if result.log_err("open the original").is_some() {
@@ -323,6 +323,9 @@ impl Navigation {
 /// `WATERWAY_OPEN_IN_BACKGROUND`).
 fn open_in_browser(url: &str) {
     debug_log(format_args!("opened link {url}"));
+    if crate::off_screen() {
+        return;
+    }
     let mut command = std::process::Command::new("open");
     if std::env::var_os("WATERWAY_OPEN_IN_BACKGROUND").is_some() {
         command.arg("-g");
