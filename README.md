@@ -460,9 +460,10 @@ sample mail, several at once, stopping at its first failed check (`failed.png` a
 log say where); the checks read the same log lines (`WATERWAY_DEBUG`), the database and the
 clipboard (the test platform's own). Between them, it moves through Sort through with j, k, g, G
 and l, copies a new sender's address with `c`, goes from drawer to drawer with Tab and ⇧Tab, opens
-each drawer with `⇧` and its key, goes from tab to tab with ⌥Tab and ⇧⌥Tab, and shows the tabs by
+each drawer with `⇧` and its key, goes from tab to tab with ⌥Tab and ⇧⌥Tab, shows the tabs by
 their digits (none past 4). Each scenario's log, database and pictures (drawn by the renderer: no
-title bar's buttons) are in `target/ui-tests/<scenario>/`. The app's animations run on the real
+title bar's buttons) are in `target/ui-tests/<scenario>/`, in Display P3 as the window draws them (the file says so).
+The app's animations run on the real
 clock, so a picture of something moving waits for it (`Ui::wait`). What needs macOS's own path for
 input (the text system, keyboard layouts, input sources), real windows or the mouse stays in the
 VM.

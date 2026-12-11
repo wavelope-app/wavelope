@@ -443,15 +443,24 @@ impl Ui {
     }
 
     /// Saves a picture of the window as the renderer draws it (`<name>.png` in the scenario's
-    /// folder; no title bar's buttons, which are AppKit's).
+    /// folder; no title bar's buttons, which are AppKit's). Its pixels are Display P3, as the
+    /// window's are (`use_display_p3`), and the file says so: without the profile, a viewer reads
+    /// them as sRGB, the colors off.
     pub fn shot(&mut self, name: &str) {
+        use image::ImageEncoder as _;
         self.settle();
         let image = self
             .cx
             .capture_screenshot(self.window)
             .expect("capture the window");
-        image
-            .save(self.dir.join(format!("{name}.png")))
+        let file = std::fs::File::create(self.dir.join(format!("{name}.png")));
+        let mut file = std::io::BufWriter::new(file.expect("make the picture's file"));
+        let mut png = image::codecs::png::PngEncoder::new(&mut file);
+        if let Ok(profile) = std::fs::read("/System/Library/ColorSync/Profiles/Display P3.icc") {
+            png.set_icc_profile(profile).ok();
+        }
+        let (width, height) = image.dimensions();
+        png.write_image(&image, width, height, image::ExtendedColorType::Rgba8)
             .expect("save the picture");
     }
 }

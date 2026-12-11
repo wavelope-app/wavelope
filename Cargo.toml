@@ -52,10 +52,13 @@ ureq = { version = "3.6", default-features = false, features = ["native-tls-no-d
 # An image in a message's HTML written into it, a `data:` URL (images.rs): decoded as a browser
 # does. The version gpui's SVG renderer (usvg) already builds.
 data-url = "0.3"
+# The off-screen tests' pictures, saved with the Display P3 profile their pixels are in: the version
+# gpui builds.
+image = { version = "0.25", default-features = false, features = ["png"], optional = true }
 
 [features]
 # The UI tested off screen on this Mac (ui_tests.rs, script/ui-test): gpui's test platform.
-ui-tests = ["gpui/test-support", "gpui_platform/test-support"]
+ui-tests = ["gpui/test-support", "gpui_platform/test-support", "dep:image"]
 
 [dev-dependencies]
 tempfile = "3"
