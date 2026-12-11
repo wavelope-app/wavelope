@@ -80,6 +80,14 @@ keyboard_is() { [[ "$("$helper" keyboard | cut -d' ' -f2)" == "$1" ]]; } # keybo
 now() { perl -MTime::HiRes=time -e 'printf "%.3f", time'; }
 window_found() { "$helper" window "$app_pid" >/dev/null 2>&1; }
 app_exited() { ! kill -0 "$app_pid" 2>/dev/null; }
+# app_in_front: the app is the active one, the one keys go to. A system dialog it asked for (a
+# password) is another process's, which has them once it's ready: wait for `! app_in_front` before
+# typing into it (`drive session type`).
+app_in_front() {
+  [[ "$(lsappinfo info -only pid "$(lsappinfo front)" | grep -oE '"?pid"? ?= ?[0-9]+' |
+    grep -oE '[0-9]+' | head -1)" == "$app_pid" ]]
+}
+not_app_in_front() { ! app_in_front; }
 
 # MARK: Input
 
@@ -87,8 +95,9 @@ app_exited() { ! kill -0 "$app_pid" 2>/dev/null; }
 # the driver, which answers once it's arrived in the app. It says so here when an event had to be
 # posted again, or never arrived (and why: the app stopped ticking, something else has the
 # keyboard), and fails. `drive session <command>` is for another process's window (a system
-# dialog): seen to arrive as it gets through the HID system, the keyboard not checked, what's typed
-# kept out of the logs.
+# dialog): posted once at a hand's pace, nothing seeing it arrive (a password field's secure input
+# hides keys even from the session tap), the keyboard not checked, what's typed kept out of the
+# logs. Wait for the dialog to have the keyboard first (`wait_for 10 not_app_in_front`).
 drive() {
   local reply again shown="$*"
   [[ "$1 ${2:-}" != "session type" ]] || shown="session type (${#3} characters)"
@@ -234,7 +243,8 @@ start_driver() {
   driver_pid=$!
   exec 3>"$out/driver.in" 4<"$out/driver.out"
   printf 'hello %s\n' "$KIT_VERSION" >&3 && IFS= read -r reply <&4
-  [[ "$reply" == "ok $KIT_VERSION" ]] || { echo "the driver: ${reply#fail }" >&2 && exit 2; }
+  [[ "$reply" == "ok $KIT_VERSION" ]] ||
+    { echo "the driver: ${reply:-no answer: $(tail -1 "$out/driver.log")}" >&2 && exit 2; }
 }
 # stop_driver: the driver told it's the end (it writes its totals) and gone.
 stop_driver() {
@@ -338,8 +348,13 @@ e2e_run() {
   helper="$root/target/e2e/uihelper"
   mkdir -p target/e2e
   # script/vm/e2e builds it on the Mac and copies it in, as it does the app: compiling it in the
-  # VM took a core for seconds as the run started.
-  [[ "$helper" -nt "$kit/uihelper.swift" ]] || swiftc -O "$kit/uihelper.swift" -o "$helper"
+  # VM took a core for seconds as the run started. Built again whenever its source isn't the one
+  # it was built from (uihelper.source).
+  local source_hash
+  source_hash=$(shasum -a 256 "$kit/uihelper.swift" | cut -c1-16)
+  if [[ ! -x "$helper" || "$(cat "$helper.source" 2>/dev/null)" != "$source_hash" ]]; then
+    swiftc -O "$kit/uihelper.swift" -o "$helper" && echo "$source_hash" >"$helper.source"
+  fi
   # Apps switch the keyboard (to what's written's language, say); cleanup puts back the one there
   # was, and each scenario starts on U.S.
   keyboard_at_start=$("$helper" keyboard | cut -d' ' -f1)

@@ -36,8 +36,13 @@ run_options=
 [[ -d "$app_bundle" ]] || { echo "no $app_bundle: run without --no-build" >&2; exit 1; }
 
 mkdir -p target/e2e
-[[ target/e2e/uihelper -nt "$kit/uihelper.swift" ]] ||
+# Built again whenever its source isn't the one it was built from (a date can't say: a helper built
+# from another copy of the kit can be newer than this one).
+source_hash=$(shasum -a 256 "$kit/uihelper.swift" | cut -c1-16)
+if [[ ! -x target/e2e/uihelper || "$(cat target/e2e/uihelper.source 2>/dev/null)" != "$source_hash" ]]; then
   swiftc -O "$kit/uihelper.swift" -o target/e2e/uihelper
+  echo "$source_hash" >target/e2e/uihelper.source
+fi
 
 # The lock: held on fd 9 from here to the end, whatever the project.
 locks="$HOME/Library/Caches/macos-vm-e2e"
@@ -56,9 +61,9 @@ for path in "${sync_exclude[@]}"; do exclude+=(--exclude "$path"); done
 rsync -a --delete "${exclude[@]}" -e "ssh -F $ssh_config" ./ "lima-$vm:$project/"
 in_vm "mkdir -p $project/$(dirname "$app_bundle") $project/target/e2e"
 rsync -a --delete -e "ssh -F $ssh_config" "$app_bundle/" "lima-$vm:$project/$app_bundle/"
-# After the sync: the helper must be newer than its source there, or the run compiles it again.
-rsync -a -e "ssh -F $ssh_config" target/e2e/uihelper "lima-$vm:$project/target/e2e/uihelper"
-in_vm "touch $project/target/e2e/uihelper"
+# With what it was built from: the run compiles it again otherwise.
+rsync -a -e "ssh -F $ssh_config" target/e2e/uihelper target/e2e/uihelper.source \
+  "lima-$vm:$project/target/e2e/"
 
 # A VM just started is busy for a few minutes (everything that starts at login): the first run on
 # one started at a load of 55, and its input reached the app up to 1.5 s late, or never. Wait for
@@ -80,8 +85,11 @@ echo \${pipestatus[1]} > ~/e2e-$project.status
 EOF
 # A fresh Terminal each run, and no test app left from an earlier one (of any project: one cut
 # short). Let the old Terminal quit completely first: open fails with error -600 on a Terminal
-# that's still quitting.
+# that's still quitting. Killed, not quit, it comes back with every window it had, as after a
+# crash: one more each run, until it opened 185 login shells as a run started (a load of 25, 1.7
+# GB). ApplePersistenceIgnoreState has it start with none of them.
 in_vm "rm -f ~/e2e-$project.status; : > ~/e2e-$project.log
+  defaults write com.apple.Terminal ApplePersistenceIgnoreState -bool true
   pkill -9 -f '/target/release/bundle.noindex/[^/]*[.]app/Contents/MacOS/' 2>/dev/null
   killall Terminal 2>/dev/null
   for i in \$(seq 50); do pgrep -x Terminal >/dev/null || break; sleep 0.2; done

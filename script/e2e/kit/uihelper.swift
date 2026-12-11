@@ -113,9 +113,10 @@ func takeTag() -> Int64 {
 
 // MARK: Events
 
-/// Where an event's arrival is seen: in the app (its `input N` line), or, for a move of the mouse
-/// and what a window's drag takes from it, at the session tap.
-enum Ack { case app, session }
+/// Where an event's arrival is seen: in the app (its `input N` line); for a move of the mouse and
+/// what a window's drag takes from it, at the session tap; or nowhere, for what goes to another
+/// process's window (`session`), taken as arrived once it's posted.
+enum Ack { case app, session, posted }
 /// An event, how long a hand would wait after it, and where it's seen to arrive. A scroll and a
 /// drag keep their pace with the driver too.
 struct Step {
@@ -167,12 +168,14 @@ func mouse(_ type: CGEventType, _ point: CGPoint, clicks: Int64 = 1,
 /// The events of a command that posts (`key 36 cmd`: `command` is "key", `rest` "36 cmd"), or nil
 /// for another command.
 func steps(_ command: String, _ rest: String) -> [Step]? {
-    // `session <command>`: for another process's window (a system dialog): seen to arrive at the
-    // session tap, as the app never sees it.
+    // `session <command>`: for another process's window (a system dialog), which the app never
+    // sees. Not even the session tap sees keys typed into a password field (secure input hides
+    // them from every event tap): they're posted once, at a hand's pace, and taken as arrived.
+    // Posted again as lost, a password was typed five times over.
     if command == "session" {
         let (inner, innerRest) = split(rest)
         return steps(inner, innerRest)?.map {
-            Step(event: $0.event, pause: $0.pause, ack: .session, paced: $0.paced)
+            Step(event: $0.event, pause: $0.pause, ack: .posted, paced: true)
         }
     }
     let words = rest.split(separator: " ").map(String.init)
@@ -408,6 +411,7 @@ func deliver(_ step: Step) -> Delivery {
         var ticksAtSession: Int?
         step.event.timestamp = CGEventTimestamp(clock_gettime_nsec_np(CLOCK_UPTIME_RAW))
         step.event.post(tap: .cghidEventTap)
+        if step.ack == .posted { return .arrived(tries: 1) }
         waiting: while true {
             usleep(1_000)
             let alive = appAlive()
