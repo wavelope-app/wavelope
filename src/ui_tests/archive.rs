@@ -1,0 +1,285 @@
+//! The archive: a page at a time under date headings (more as it scrolls, the rest with G), l and
+//! h by date; its thread of long messages placed by j and k (a short one a little above the middle
+//! of the page, a long one at its top), the long unread answer marked read only once G has gone to
+//! its end; ⌃U and ⌃D gliding half a page in a thread and in a list (the selection staying, a nudge
+//! of the mouse too); `a` on what's archived already shaking it; m folding a corner and unfolding
+//! it. What moves is drawn on the real clock, frames drawn as real time passes (`Ui::wait`).
+
+use std::time::Duration;
+
+use super::{Checked, MAIL, Ui};
+
+pub fn run(ui: &mut Ui) -> Checked {
+    let (width, height) = (ui.width(), ui.height());
+    let ms = Duration::from_millis;
+
+    ui.step("The archive: under date headings, a page at a time as it scrolls; l and h by date");
+    ui.log_mark();
+    ui.key("shift-a");
+    ui.wait(ms(120));
+    ui.shot("tab-pill-sliding");
+    let shown = ui.log_since("showed tab archive");
+    ui.check("⇧A shows the archive", shown)?;
+    let loaded = ui.log_since("loaded 100 emails in archive");
+    ui.check("its first page", loaded)?;
+    ui.wait(ms(500));
+    ui.shot("archive");
+    let newest = ui.selected().expect("a message selected");
+    ui.key("l");
+    let next = ui.selected();
+    ui.check(
+        "l jumps to the next date's first message",
+        next.is_some() && next != Some(newest),
+    )?;
+    ui.key("h");
+    let selected = ui.selected();
+    ui.equals("h back to the first date's", selected, Some(newest))?;
+    ui.key_logs(
+        "enter",
+        "Return opens a message, on its sheet",
+        "opened email",
+    )?;
+    let pulled_out = ui.pulled_out();
+    ui.equals(
+        "the archive's drawer stays pulled out",
+        pulled_out.as_str(),
+        "archive",
+    )?;
+    ui.wait(ms(500));
+    ui.shot("archived-message");
+
+    ui.step(
+        "A thread of long messages: j and k put a message a little above the middle of the page, or at its top if it's taller",
+    );
+    let roadmap = ui.id_of("Roadmap for 2027");
+    let reply = |mailbox: &str| {
+        format!(
+            "select id from {MAIL} where subject = 'Re: Roadmap for 2027' and mailbox = '{mailbox}'"
+        )
+    };
+    let question: i64 = ui.sql(&reply("sent")).parse().unwrap();
+    let answer: i64 = ui.sql(&reply("archive")).parse().unwrap();
+    let thread = ui.log_has(&format!("showed thread of email {answer}: 3 messages"));
+    ui.check(
+        "the newest in the archive is Sarah's answer, in its thread",
+        thread,
+    )?;
+    let stamped = ui.log_has(&format!("labels of email {answer}: Archived"));
+    ui.check("stamped Archived", stamped)?;
+    // All of it archived: a does nothing (it doesn't go back to the inbox); the message shakes.
+    ui.key_logs(
+        "a",
+        "a on it, archived already, does nothing",
+        &format!("refused archive of email {answer}"),
+    )?;
+    let shook = ui.log_since(&format!("shook email {answer}"));
+    ui.check("it shakes", shook)?;
+    let mailbox = ui.mailbox_of(answer);
+    ui.equals("still in the archive", mailbox.as_str(), "archive")?;
+    let left = ui.log_since("showed list");
+    ui.check("still on its page", !left)?;
+    ui.wait(ms(500));
+    ui.key_logs(
+        "k",
+        "k: the question before it",
+        &format!("showed email {question} in its thread"),
+    )?;
+    ui.wait(ms(800));
+    let at = ui.sheet_at(question);
+    ui.check(
+        "shorter than the page, it's a little above the middle of it",
+        at.is_some_and(|y| y > height / 4),
+    )?;
+    ui.shot("thread-middle");
+    ui.key_logs(
+        "k",
+        "k: the roadmap, the first",
+        &format!("showed email {roadmap} in its thread"),
+    )?;
+    ui.wait(ms(800));
+    let at = ui.sheet_at(roadmap);
+    ui.check(
+        "at the top of everything",
+        at.is_some_and(|y| y < height / 4),
+    )?;
+    ui.key_logs(
+        "j j",
+        "j j: the answer again",
+        &format!("showed email {answer} in its thread"),
+    )?;
+    ui.wait(ms(800));
+    let at = ui.sheet_at(answer);
+    ui.check(
+        "taller than the page, it's at its top",
+        at.is_some_and(|y| y < 150),
+    )?;
+    ui.shot("thread-top");
+    let marking = ui.log_has(&format!("marking email {answer} as read"));
+    ui.check(
+        "unread, the bottom of its sheet not on the page yet, it isn't being marked read",
+        !marking,
+    )?;
+    let seen = ui.seen_of(answer);
+    ui.equals("and it's still unread", seen.as_str(), "0")?;
+    ui.log_mark();
+    ui.key("shift-g");
+    ui.wait(ms(800));
+    let marking = ui.log_since(&format!("marking email {answer} as read"));
+    ui.check(
+        "G on the last message goes to its end: on the page, it starts marking it read",
+        marking,
+    )?;
+    ui.advance(Duration::from_millis(3100));
+    let seen = ui.log_since(&format!("email {answer} seen after 3 s"));
+    ui.check("3 seconds later (on gpui's clock), it's read", seen)?;
+    let seen = ui.seen_of(answer);
+    ui.equals("in the database too", seen.as_str(), "1")?;
+    let countdown = ui.at(&format!("countdown of email {answer}"));
+    ui.check(
+        "its countdown was low on the page, in its sheet's bottom left corner",
+        countdown.is_some_and(|(x, y)| y > height / 2 && y < height && x < width / 2),
+    )?;
+    ui.wait(ms(500));
+    ui.shot("thread-end-seen");
+
+    ui.step("⌃U and ⌃D glide half a page up and down, as Neovim does with smooth scrolling");
+    let before = ui.sheet_at(answer).expect("the answer drawn");
+    let stamp = ui.at("label Archived");
+    let sheet = format!("email {answer} in its thread");
+    ui.key_logs("ctrl-u", "⌃U: half a page up", "scrolled half a page up")?;
+    ui.wait(ms(600));
+    let smoothly = ui.moved_smoothly(&sheet);
+    ui.check("gliding there, not jumping", smoothly)?;
+    let after = ui.sheet_at(answer).expect("the answer drawn");
+    let moved = after - before;
+    if !(height / 4 < moved && moved < height * 3 / 4) {
+        println!("    from {before} to {after}");
+    }
+    ui.check(
+        "by half the page",
+        height / 4 < moved && moved < height * 3 / 4,
+    )?;
+    let label = ui.at("label Archived");
+    ui.equals(
+        "the label stays where it was, the thread going by under it",
+        label,
+        stamp,
+    )?;
+    ui.shot("half-page-up");
+    ui.key_logs(
+        "ctrl-d",
+        "⌃D: half a page down",
+        "scrolled half a page down",
+    )?;
+    ui.wait(ms(600));
+    let smoothly = ui.moved_smoothly(&sheet);
+    ui.check("gliding there too", smoothly)?;
+    let at = ui.sheet_at(answer);
+    ui.equals("back to the end, where it was", at, Some(before))?;
+    let lines = ui.lines_since();
+    let moved_on = lines.iter().any(|line| line.ends_with("in its thread"));
+    ui.check("the answer is still the current message", !moved_on)?;
+    ui.key_logs("escape", "Escape goes back", "showed list")?;
+    let selected = ui.selected();
+    ui.equals("to the answer, selected", selected, Some(answer))?;
+    ui.key_logs(
+        "m",
+        "m marks it unread again",
+        &format!("marked email {answer} unread"),
+    )?;
+    ui.wait(ms(200));
+    let folded = ui.log_since(&format!("folded the corner of email {answer}"));
+    ui.check("and its corner folds back down", folded)?;
+    ui.shot("archive-corner-folding");
+    ui.wait(ms(600));
+    ui.log_mark();
+    ui.key("m");
+    ui.wait(ms(200));
+    let unfolded = ui.log_since(&format!("unfolded the corner of email {answer}"));
+    ui.check("m: read again, its corner unfolding", unfolded)?;
+    let seen = ui.seen_of(answer);
+    ui.equals("in the database too", seen.as_str(), "1")?;
+    ui.mouse_to((width / 2, height / 2));
+    ui.scroll((width / 2, height / 2), -1500, 12, 40);
+    let loaded = ui.log_has("loaded 200 emails in archive");
+    ui.check("scrolling down loads the next page", loaded)?;
+    ui.wait(ms(500));
+    ui.shot("archive-scrolled");
+    let archived = ui.sql("select count(*) from threads where mailbox = 'archive'");
+    let oldest: i64 = ui
+        .sql(
+            "select (select id from emails where thread_id = t.id
+               order by received_at desc, id desc limit 1) from threads t
+             where mailbox = 'archive' order by latest_at, id limit 1",
+        )
+        .parse()
+        .unwrap();
+    ui.key_logs(
+        "shift-g",
+        "G loads the rest of the archive",
+        &format!("loaded {archived} emails in archive"),
+    )?;
+    let selected = ui.selected();
+    ui.equals(
+        "and goes to its last message, the oldest",
+        selected,
+        Some(oldest),
+    )?;
+    ui.wait(ms(500));
+    ui.shot("archive-end");
+    ui.key("g");
+    let selected = ui.selected();
+    ui.equals("g back to the first", selected, Some(newest))?;
+
+    ui.step(
+        "⌃D and ⌃U in a list: half a page down and up, gliding, the selection staying where it is",
+    );
+    ui.key("j j j j j");
+    ui.wait(ms(500));
+    let lower = ui.selected().expect("a message selected");
+    ui.check("j five times: a message lower on the page", lower != newest)?;
+    let row = format!("email {lower} in the list");
+    let before = ui.at(&row).expect("its row drawn");
+    // The mouse over it: it's already selected.
+    ui.mouse_to(before);
+    ui.wait(ms(300));
+    ui.key_logs(
+        "ctrl-d",
+        "⌃D: half a page down",
+        "scrolled half a page down",
+    )?;
+    ui.wait(ms(600));
+    let selected = ui.selected();
+    ui.equals("the same message is still selected", selected, Some(lower))?;
+    let smoothly = ui.moved_smoothly(&row);
+    ui.check("gliding there, not jumping", smoothly)?;
+    let after = ui.at_since(&row).expect("its row drawn");
+    let moved = before.1 - after.1;
+    if !(height / 4 < moved && moved < height * 3 / 4) {
+        println!("    from {before:?} to {after:?}");
+    }
+    ui.check(
+        "it went up the page by half of it",
+        height / 4 < moved && moved < height * 3 / 4,
+    )?;
+    ui.shot("archive-half-page-down");
+    ui.mouse_to((before.0, before.1 + 3));
+    ui.wait(ms(300));
+    let selected = ui.log_since("selected email");
+    ui.check(
+        "a nudge of the mouse doesn't select the message that went by under it",
+        !selected,
+    )?;
+    ui.key_logs("ctrl-u", "⌃U: half a page up", "scrolled half a page up")?;
+    ui.wait(ms(600));
+    let selected = ui.selected();
+    ui.equals("the same message still", selected, Some(lower))?;
+    let at = ui.at_since(&row);
+    ui.check(
+        "where it was on the page",
+        at.is_some_and(|(_, y)| (y - before.1).abs() <= 1),
+    )?;
+    ui.key("g");
+    let selected = ui.selected();
+    ui.equals("g: back to the first", selected, Some(newest))
+}

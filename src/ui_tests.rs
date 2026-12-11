@@ -13,6 +13,7 @@
 //! its database and pictures). What needs macOS's own path for input (the text system, keyboard
 //! layouts, the input sources), real windows or real time stays in the VM.
 
+mod archive;
 mod block;
 mod delete;
 mod drawers;
@@ -35,7 +36,8 @@ use std::{
 };
 
 use gpui::{
-    AnyWindowHandle, Bounds, Modifiers, VisualTestAppContext, WindowBounds, point, px, size,
+    AnyWindowHandle, Bounds, Modifiers, ScrollDelta, ScrollEvent, ScrollSource, TouchPhase,
+    VisualTestAppContext, WindowBounds, point, px, size,
 };
 
 use crate::{keys, sample, store::Store, theme, window_state};
@@ -51,6 +53,7 @@ const SCENARIOS: &[(&str, Scenario)] = &[
     ("menu", menu::run),
     ("delete", delete::run),
     ("news", news::run),
+    ("archive", archive::run),
     ("trash", trash::run),
 ];
 
@@ -99,11 +102,14 @@ pub fn run(args: Vec<String>) -> i32 {
         }
         _ => {}
     }
-    let names: Vec<&str> = if args.is_empty() {
+    let mut names: Vec<&str> = if args.is_empty() {
         SCENARIOS.iter().map(|(name, _)| *name).collect()
     } else {
         args.iter().map(String::as_str).collect()
     };
+    // Each once: two of one would share its folder, and its database.
+    let mut seen = std::collections::HashSet::new();
+    names.retain(|name| seen.insert(*name));
     if let Some(unknown) = names.iter().find(|name| find(name).is_none()) {
         eprintln!("no scenario {unknown} (--list names them)");
         return 2;
@@ -349,6 +355,13 @@ impl Ui {
         self.settle();
     }
 
+    /// Lets `duration` pass on gpui's clock alone (its timers: the countdown that marks a message
+    /// read), at once, then draws the window.
+    pub fn advance(&mut self, duration: Duration) {
+        self.cx.advance_clock(duration);
+        self.settle();
+    }
+
     /// Prints the step that the checks after it are part of.
     pub fn step(&mut self, what: &str) {
         println!("▸ {what}");
@@ -409,6 +422,85 @@ impl Ui {
         self.cx
             .simulate_click(self.window, position, Modifiers::default());
         self.settle();
+    }
+
+    /// Moves the mouse to `x`,`y` in the window.
+    pub fn mouse_to(&mut self, (x, y): (i32, i32)) {
+        let position = point(px(x as f32), px(y as f32));
+        self.cx
+            .simulate_mouse_move(self.window, position, None, Modifiers::default());
+        self.settle();
+    }
+
+    /// Scrolls with the mouse at `x`,`y`: `times` scroll-wheel events of `pixels` each (less than
+    /// 0: down the page), `ms` apart, frames drawn between them (as the VM's `scroll`).
+    pub fn scroll(&mut self, (x, y): (i32, i32), pixels: i32, times: u32, ms: u64) {
+        for _ in 0..times {
+            let event = ScrollEvent {
+                position: point(px(x as f32), px(y as f32)),
+                delta: ScrollDelta::Pixels(point(px(0.), px(pixels as f32))),
+                modifiers: Modifiers::default(),
+                touch_phase: TouchPhase::Moved,
+                source: ScrollSource::Pointer,
+            };
+            self.cx.simulate_event(self.window, event);
+            self.wait(Duration::from_millis(ms));
+        }
+    }
+
+    /// The window's height, in points.
+    pub fn height(&mut self) -> i32 {
+        let height = self
+            .cx
+            .update_window(self.window, |_, window, _| window.viewport_size().height)
+            .expect("the window's size");
+        f32::from(height) as i32
+    }
+
+    /// The log's lines since `log_mark`.
+    pub fn lines_since(&self) -> Vec<String> {
+        LOG.lock().unwrap()[self.mark..].to_vec()
+    }
+
+    /// Where `what` was drawn since `log_mark`, frame by frame.
+    pub fn positions_since(&self, what: &str) -> Vec<(i32, i32)> {
+        let prefix = format!("{what} at ");
+        let lines = self.lines_since();
+        lines
+            .iter()
+            .filter_map(|line| {
+                let (x, y) = line.strip_prefix(&prefix)?.split_once(',')?;
+                Some((x.parse().ok()?, y.parse().ok()?))
+            })
+            .collect()
+    }
+
+    /// Where `what` was drawn last since `log_mark`.
+    pub fn at_since(&self, what: &str) -> Option<(i32, i32)> {
+        self.positions_since(what).last().copied()
+    }
+
+    /// Whether, since `log_mark`, `what` was drawn in two frames or more well away (40 points)
+    /// from where it ended up, up or down: on its way there, not there at once (as the VM's
+    /// `moved_smoothly`).
+    pub fn moved_smoothly(&self, what: &str) -> bool {
+        let ys: Vec<i32> = self.positions_since(what).iter().map(|&(_, y)| y).collect();
+        let Some(&end) = ys.last() else {
+            return false;
+        };
+        ys.iter().filter(|&&y| (y - end).abs() > 40).count() >= 2
+    }
+
+    /// Where the sheet of message `id` in a thread was drawn last (the top margin of its sheet),
+    /// y in the window, less than 0 above it.
+    pub fn sheet_at(&self, id: i64) -> Option<i32> {
+        self.at(&format!("email {id} in its thread"))
+            .map(|(_, y)| y)
+    }
+
+    /// Whether message `id` is read (`1`) or not (`0`), as the database has it.
+    pub fn seen_of(&self, id: i64) -> String {
+        self.sql(&format!("select seen from emails where id = {id}"))
     }
 
     /// Where `what` was drawn last, as the log says (`… at X,Y`: `layout::log_position`).

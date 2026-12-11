@@ -472,12 +472,20 @@ first, then Return) and undoes it, asks before `x` moves an approved sender's me
 (Escape, then Return, then ⌘Z) and before `e` blocks them (Escape), shows an HTML newsletter (its
 images drawn, a tracking pixel left out, the Newsletter sticker by the sheet; a click on a link
 and on a picture opening the link, logged only), puts it in Get back to (it stays in News too)
-and undoes that, and deletes a thread in
+and undoes that, jumps through the archive's dates, opens its thread of long messages and moves
+through it with k and j (a short one a little above the middle of the page, the long ones at its
+top; the long unread answer marked read only once G has gone to its end, 3 seconds on gpui's clock;
+⌃U and ⌃D gliding half a page up and back down, its label, Archived, staying where it is; `a`
+there shaking it, archived already; in the archive's list, m folding its corner back down and up
+again), scrolls the archive with the mouse until it loads the next page and goes to its very end
+with G, glides half a page down and back up its list with ⌃D and ⌃U (the selection staying, a
+nudge of the mouse too), and deletes a thread in
 the Trash with the button under it and empties the Trash with the button under its last row (each
 clicked, in the middle; Escape at the question first, then Return). Each scenario's log, database and pictures (drawn by the renderer: no
 title bar's buttons) are in `target/ui-tests/<scenario>/`, in Display P3 as the window draws them (the file says so).
 The app's animations run on the real
-clock, so a picture of something moving waits for it (`Ui::wait`). What needs macOS's own path for
+clock, so a check of something moving, or a picture of it, lets real time pass first, frames drawn
+as the window would (`Ui::wait`); gpui's timers go by its own clock, at once (`Ui::advance`). What needs macOS's own path for
 input (the text system, keyboard layouts, input sources), real windows or the mouse stays in the
 VM.
 
@@ -512,14 +520,7 @@ opens the Trash with a click on that drawer, discards another
 closes it, opens a news message in its own window, starts a reply there and
 closes it (no draft kept), and archives it, searches (`/`, diacritics, BM25 order, `⌘A` in the field
 selecting rather than archiving, the × emptying it; no drawer pulled out over the results, the
-one its thread is in over a message opened), jumps
-through the archive's dates, opens its thread of long messages and moves through it with k and j (a
-short one a little above the middle of the page, the long ones at its top; the long unread answer
-marked read only once G has gone to its end; ⌃U and ⌃D gliding half a page up and back down, its
-label, Archived, staying where it is; `a` there shaking it, archived already; in the
-archive's list, m folding its corner back down and up again), scrolls the archive until it loads the
-next page and goes to its very end with G, glides half a page down and back up its list with ⌃D and
-⌃U (the selection staying, a nudge of the mouse too), opens the
+one its thread is in over a message opened), opens the
 settings and the shortcuts, and quits and relaunches, a message 30 days in the Trash (by hand)
 deleted for good as it starts. Each step is checked against the app's log (`WATERWAY_DEBUG`) and the
 database. A scenario stops at its first failed check (a screenshot, `failed-<scenario>.png`, and the

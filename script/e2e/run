@@ -26,7 +26,7 @@ source script/e2e/config.sh
 source script/e2e/kit/e2e.sh
 
 # Every scenario, in the order they run.
-scenarios=(launch new-sender spam drawers thread reply later compose news search toolbar archive relaunch settings)
+scenarios=(launch new-sender spam drawers thread reply later compose news search toolbar relaunch settings)
 db_name=mail.sqlite
 # The app on the scenario's database ($db): the kit runs it in the background, its output to $log.
 start_app() {
@@ -74,11 +74,6 @@ glided() {
     grep -o '[0-9]*$')
   [[ -n "$ys" ]] && (($(awk -v end="$(tail -1 <<<"$ys")" '$1 > end + 40' <<<"$ys" | wc -l) >= 2))
 }
-# sheet_lower_than / sheet_higher_than <id> <y>: where a message of a thread was drawn last
-# (the top margin of its sheet), below or above y in the window.
-sheet_y() { grep -o "email $1 in its thread at [0-9]*,[0-9]*" "$log" | tail -1 | grep -o '[0-9]*$'; }
-sheet_lower_than() { local y; y=$(sheet_y "$1"); [[ -n "$y" ]] && ((y > $2)) || { echo "    at y=$y"; return 1; }; }
-sheet_higher_than() { local y; y=$(sheet_y "$1"); [[ -n "$y" ]] && ((y < $2)) || { echo "    at y=$y"; return 1; }; }
 # sheet_at <id>: where a message of a thread was drawn last (the top margin of its sheet), y in
 # the window, negative above it.
 sheet_at() {
@@ -98,38 +93,11 @@ glided_away() {
       sort -u | wc -l) >= 1)) ||
     { echo "    drawn at $(tr '\n' ' ' <<<"$ys")"; return 1; }
 }
-# sheet_is <id> <y>: a message of a thread was drawn last at y (as sheet_at has it).
-sheet_is() { [[ "$(sheet_at "$1")" == "$2" ]]; }
 # sheet_near <id> <y>: a message of a thread was drawn last within 3 px of y (as sheet_at has it).
 sheet_near() {
   local y
   y=$(sheet_at "$1")
   [[ -n "$y" ]] && ((y - $2 <= 3 && $2 - y <= 3)) || { echo "    at y=$y, not $2"; return 1; }
-}
-# moved_smoothly <id>: since the mark, a message of the thread was drawn in two frames or more well
-# away from where it ended up, up or down: on its way there, not there at once.
-moved_smoothly() {
-  local ys
-  ys=$(tail -n "+$log_start" "$log" | grep -oE "email $1 in its thread at -?[0-9]+,-?[0-9]+" |
-    grep -oE -- '-?[0-9]+$')
-  [[ -n "$ys" ]] &&
-    (($(awk -v end="$(tail -1 <<<"$ys")" '$1 > end + 40 || $1 < end - 40' <<<"$ys" | wc -l) >= 2))
-}
-# list_moved_smoothly <id>: since the mark, the selected message of a list was drawn in two frames
-# or more well away from where it ended up: on its way there, not there at once.
-list_moved_smoothly() {
-  local ys
-  ys=$(tail -n "+$log_start" "$log" | grep -oE "email $1 in the list at -?[0-9]+,-?[0-9]+" |
-    grep -oE -- '-?[0-9]+$')
-  [[ -n "$ys" ]] &&
-    (($(awk -v end="$(tail -1 <<<"$ys")" '$1 > end + 40 || $1 < end - 40' <<<"$ys" | wc -l) >= 2))
-}
-# in_list_near <id> <y>: since the mark, the message's row in a list was drawn last within a pixel
-# of y.
-in_list_near() {
-  local at
-  at=$(at_since "email $1 in the list")
-  [[ -n "$at" ]] && ((${at#*,} - $2 <= 1 && $2 - ${at#*,} <= 1))
 }
 # on_its_way <what>: since the mark, <what> ("title inbox") was drawn in three places or more: it
 # moved there, frame by frame.
@@ -1215,171 +1183,6 @@ scenario_toolbar() {
   check "and the window stays where it is" equals "$("$helper" window "$app_pid")" "$WX $WY $WW $WH"
   key $KEY_ESCAPE
   check "Escape closes it" wait_for 3 log_since "closed the menu"
-}
-
-scenario_archive() {
-  step "The archive: under date headings, a page at a time as it scrolls; l and h by date"
-  log_mark
-  key $KEY_A shift
-  sleep 0.12
-  shot 13a-tab-pill-sliding
-  check "⇧A shows the archive" wait_for 3 log_since "showed tab archive"
-  check "its first page" wait_for 3 log_since "loaded 100 emails in archive"
-  sleep 0.5
-  shot 13-archive
-  newest_archived=$(selected)
-  key $KEY_L
-  sleep 0.3
-  check "l jumps to the next date's first message" \
-    bash -c "[[ '$(selected)' != '$newest_archived' ]] && [[ -n '$(selected)' ]]"
-  key $KEY_H
-  wait_for 3 selected_is "$newest_archived"
-  check "h back to the first date's" equals "$(selected)" "$newest_archived"
-  key $KEY_RETURN
-  check "Return opens a message, on its sheet" wait_for 3 log_since "opened email"
-  check "the archive's drawer stays pulled out" wait_for 3 pulled_out_is archive
-  sleep 0.5
-  shot 14-archived-message
-
-  step "A thread of long messages: j and k put a message a little above the middle of the page, or at its top if it's taller"
-  roadmap=$(sql "select id from emails where subject = 'Roadmap for 2027'")
-  question=$(sql "select id from $MAIL where subject = 'Re: Roadmap for 2027' and mailbox = 'sent'")
-  answer=$(sql "select id from $MAIL where subject = 'Re: Roadmap for 2027' and mailbox = 'archive'")
-  check "the newest in the archive is Sarah's answer, in its thread" \
-    wait_for 3 log_since "showed thread of email $answer: 3 messages"
-  check "stamped Archived" wait_for 3 log_since "labels of email $answer: Archived"
-  # All of it archived: a does nothing (it doesn't go back to the inbox); the message shakes.
-  log_mark
-  key $KEY_A
-  check "a on it, archived already, does nothing" \
-    wait_for 3 log_since "refused archive of email $answer"
-  check "it shakes" wait_for 3 log_since "shook email $answer"
-  check "still in the archive" equals "$(mailbox_of "$answer")" archive
-  check "still on its page" bash -c "! (tail -n +$log_start '$log' | grep -q 'showed list')"
-  sleep 0.5
-  log_mark
-  key $KEY_K
-  check "k: the question before it" wait_for 3 log_since "showed email $question in its thread"
-  sleep 0.8
-  check "shorter than the page, it's a little above the middle of it" sheet_lower_than "$question" $((WH / 4))
-  shot 14b-thread-middle
-  log_mark
-  key $KEY_K
-  check "k: the roadmap, the first" wait_for 3 log_since "showed email $roadmap in its thread"
-  sleep 0.8
-  check "at the top of everything" sheet_higher_than "$roadmap" $((WH / 4))
-  log_mark
-  key $KEY_J
-  key $KEY_J
-  check "j j: the answer again" wait_for 3 log_since "showed email $answer in its thread"
-  sleep 0.8
-  check "taller than the page, it's at its top" sheet_higher_than "$answer" 150
-  shot 14c-thread-top
-  check "unread, the bottom of its sheet not on the page yet, it isn't being marked read" \
-    bash -c "! grep -qF 'marking email $answer as read' '$log'"
-  check "and it's still unread" equals "$(seen_of "$answer")" 0
-  log_mark
-  key $KEY_G shift
-  check "G on the last message goes to its end: on the page, it starts marking it read" \
-    wait_for 3 log_since "marking email $answer as read"
-  check "3 seconds later, it's read" wait_for 5 log_since "email $answer seen after 3 s"
-  check "in the database too" wait_for 2 equals "$(seen_of "$answer")" 1
-  countdown=$(at "countdown of email $answer")
-  check "its countdown was low on the page, in its sheet's bottom left corner" \
-    bash -c "((${countdown#*,} > $((WH / 2)) && ${countdown#*,} < $WH && ${countdown%,*} < $((WW / 2))))"
-  sleep 0.5
-  shot 14d-thread-end-seen
-
-  step "⌃U and ⌃D glide half a page up and down, as Neovim does with smooth scrolling"
-  before=$(sheet_at "$answer")
-  stamp=$(at "label Archived")
-  log_mark
-  key $KEY_U ctrl
-  check "⌃U: half a page up" wait_for 3 log_since "scrolled half a page up"
-  sleep 0.6
-  check "gliding there, not jumping" moved_smoothly "$answer"
-  after=$(sheet_at "$answer")
-  check "by half the page" \
-    bash -c "((${after:-0} - ${before:-0} > $((WH / 4)) && ${after:-0} - ${before:-0} < $((WH * 3 / 4))))"
-  check "the label stays where it was, the thread going by under it" \
-    equals "$(at "label Archived")" "$stamp"
-  shot 14e-half-page-up
-  log_mark
-  key $KEY_D ctrl
-  check "⌃D: half a page down" wait_for 3 log_since "scrolled half a page down"
-  sleep 0.6
-  check "gliding there too" moved_smoothly "$answer"
-  check "back to the end, where it was" wait_for 3 sheet_is "$answer" "$before"
-  check "the answer is still the current message" \
-    bash -c "! (tail -n +$log_start '$log' | grep -q 'in its thread$')"
-  key $KEY_ESCAPE
-  check "Escape goes back" wait_for 3 log_since "showed list"
-  check "to the answer, selected" equals "$(selected)" "$answer"
-  log_mark
-  key $KEY_M
-  check "m marks it unread again" wait_for 3 log_since "marked email $answer unread"
-  check "and its corner folds back down" wait_for 3 log_since "folded the corner of email $answer"
-  sleep 0.2
-  shot 14f-archive-corner-folding
-  sleep 0.6
-  log_mark
-  key $KEY_M
-  check "m: read again, its corner unfolding" wait_for 3 log_since "unfolded the corner of email $answer"
-  check "in the database too" equals "$(seen_of "$answer")" 1
-  move_to $((WW / 2)) $((WH / 2))
-  drive scroll -1500 12 40
-  check "scrolling down loads the next page" wait_for 5 log_since "loaded 200 emails in archive"
-  sleep 0.5
-  shot 15-archive-scrolled
-  archived=$(sql "select count(*) from threads where mailbox = 'archive'")
-  oldest_archived=$(sql "select (select id from emails where thread_id = t.id
-    order by received_at desc, id desc limit 1) from threads t where mailbox = 'archive'
-    order by latest_at, id limit 1")
-  log_mark
-  key $KEY_G shift
-  check "G loads the rest of the archive" wait_for 5 log_since "loaded $archived emails in archive"
-  check "and goes to its last message, the oldest" wait_for 3 equals "$(selected)" "$oldest_archived"
-  sleep 0.5
-  shot 15b-archive-end
-  key $KEY_G
-  wait_for 3 selected_is "$newest_archived"
-  check "g back to the first" equals "$(selected)" "$newest_archived"
-
-  step "⌃D and ⌃U in a list: half a page down and up, gliding, the selection staying where it is"
-  for _ in 1 2 3 4 5; do
-    key $KEY_J
-  done
-  sleep 0.5
-  lower=$(selected)
-  check "j five times: a message lower on the page" \
-    bash -c "[[ -n '$lower' && '$lower' != '$newest_archived' ]]"
-  before=$(at "email $lower in the list")
-  # The mouse over it: it's already selected.
-  move_to "${before%,*}" "${before#*,}"
-  sleep 0.3
-  log_mark
-  key $KEY_D ctrl
-  check "⌃D: half a page down" wait_for 3 log_since "scrolled half a page down"
-  sleep 0.6
-  check "the same message is still selected" equals "$(selected)" "$lower"
-  check "gliding there, not jumping" list_moved_smoothly "$lower"
-  after=$(at_since "email $lower in the list")
-  check "it went up the page by half of it" \
-    bash -c "((${before#*,} - ${after#*,} > $((WH / 4)) && ${before#*,} - ${after#*,} < $((WH * 3 / 4))))"
-  shot 15c-archive-half-page-down
-  move_to "${before%,*}" "$((${before#*,} + 3))"
-  sleep 0.3
-  check "a nudge of the mouse doesn't select the message that went by under it" \
-    bash -c "! (tail -n +$log_start '$log' | grep -q 'selected email')"
-  log_mark
-  key $KEY_U ctrl
-  check "⌃U: half a page up" wait_for 3 log_since "scrolled half a page up"
-  sleep 0.6
-  check "the same message still" equals "$(selected)" "$lower"
-  check "where it was on the page" wait_for 3 in_list_near "$lower" "${before#*,}"
-  key $KEY_G
-  wait_for 3 selected_is "$newest_archived"
-  check "g: back to the first" equals "$(selected)" "$newest_archived"
 }
 
 scenario_relaunch() {
