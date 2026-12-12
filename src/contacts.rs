@@ -69,14 +69,17 @@ pub fn letter(contact: &Contact) -> String {
     }
 }
 
-/// Whether `contact` is one searched for: every word of `query` is in their name or one of their
-/// addresses, case and diacritics aside (`novak` finds Nováková). An empty query finds everyone.
+/// Whether `contact` is one searched for: every word of `query` is in their name, their company or
+/// one of their addresses, case and diacritics aside (`novak` finds Nováková). An empty query
+/// finds everyone.
 pub fn matches(contact: &Contact, query: &str) -> bool {
-    let name = fold(&contact.name);
+    let (name, company) = (fold(&contact.name), fold(&contact.company));
     let addresses: Vec<String> = contact.addresses.iter().map(|a| fold(a)).collect();
-    fold(query)
-        .split_whitespace()
-        .all(|word| name.contains(word) || addresses.iter().any(|address| address.contains(word)))
+    fold(query).split_whitespace().all(|word| {
+        name.contains(word)
+            || company.contains(word)
+            || addresses.iter().any(|address| address.contains(word))
+    })
 }
 
 /// An address suggested as a recipient is written (`suggest`).
@@ -193,6 +196,7 @@ mod tests {
         Contact {
             id: ContactId(id),
             name: name.into(),
+            company: String::new(),
             addresses: vec![address.into()],
             approved: true,
             news: false,
@@ -267,6 +271,7 @@ mod tests {
         let jana = Contact {
             id: crate::store::ContactId(1),
             name: "Jana Nováková".into(),
+            company: String::new(),
             addresses: vec!["jana@zoznam.sk".into(), "jana@praca.example".into()],
             approved: true,
             news: false,
@@ -288,6 +293,7 @@ mod tests {
         let person = |id, name: &str, addresses: &[&str], approved, blocked| Contact {
             id: crate::store::ContactId(id),
             name: name.into(),
+            company: String::new(),
             addresses: addresses.iter().map(|a| a.to_string()).collect(),
             approved,
             news: false,

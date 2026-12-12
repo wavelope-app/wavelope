@@ -61,6 +61,7 @@ pub struct ContactEditor {
     /// As it was: none for a new one.
     contact: Option<Contact>,
     name: Entity<TextField>,
+    company: Entity<TextField>,
     /// Its addresses, the primary first, and an empty field at the end for another.
     addresses: Vec<AddressField>,
     /// What's done to their picture as it's saved, and the picture shown (as it is, or chosen).
@@ -72,7 +73,8 @@ pub struct ContactEditor {
     cropping: Option<(Entity<PictureCrop>, Subscription)>,
     scroll: ScrollHandle,
     focus_handle: FocusHandle,
-    _name_changed: Subscription,
+    /// Writing in the name or the company clears what saving said was wrong.
+    _changed: [Subscription; 2],
 }
 
 impl EventEmitter<ContactEditorEvent> for ContactEditor {}
@@ -80,20 +82,32 @@ impl EventEmitter<ContactEditorEvent> for ContactEditor {}
 impl ContactEditor {
     /// Editing `contact`, or a new one with none; the name's field has the keyboard.
     pub fn new(contact: Option<Contact>, window: &mut Window, cx: &mut Context<Self>) -> Self {
-        let name_text = contact
-            .as_ref()
-            .map_or(String::new(), |contact| contact.name.clone());
-        let name = cx.new(|cx| {
-            let mut field = TextField::new("Their name", window, cx);
-            field.set_text(&name_text, name_text.len(), cx);
-            field
-        });
-        let _name_changed = cx.subscribe(&name, |this: &mut Self, _, event, cx| {
-            if let TextFieldEvent::Changed = event {
-                this.error = None;
-                cx.notify();
-            }
-        });
+        let mut field =
+            |placeholder: &'static str, text: Option<&String>, cx: &mut Context<Self>| {
+                let text = text.cloned().unwrap_or_default();
+                let field = cx.new(|cx| {
+                    let mut field = TextField::new(placeholder, window, cx);
+                    field.set_text(&text, text.len(), cx);
+                    field
+                });
+                let changed = cx.subscribe(&field, |this: &mut Self, _, event, cx| {
+                    if let TextFieldEvent::Changed = event {
+                        this.error = None;
+                        cx.notify();
+                    }
+                });
+                (field, changed)
+            };
+        let (name, name_changed) = field(
+            "Their name",
+            contact.as_ref().map(|contact| &contact.name),
+            cx,
+        );
+        let (company, company_changed) = field(
+            "The company they're with",
+            contact.as_ref().map(|contact| &contact.company),
+            cx,
+        );
         window.focus(&name.focus_handle(cx), cx);
         let shown = contact
             .as_ref()
@@ -102,6 +116,7 @@ impl ContactEditor {
         let mut this = Self {
             contact: contact.clone(),
             name,
+            company,
             addresses: Vec::new(),
             picture: PictureEdit::Keep,
             shown,
@@ -109,7 +124,7 @@ impl ContactEditor {
             cropping: None,
             scroll: ScrollHandle::new(),
             focus_handle: cx.focus_handle(),
-            _name_changed,
+            _changed: [name_changed, company_changed],
         };
         for address in contact.iter().flat_map(|contact| &contact.addresses) {
             this.push_address(address, window, cx);
@@ -151,7 +166,8 @@ impl ContactEditor {
 
     /// Every field, in their order, as Tab goes through them.
     fn fields(&self) -> Vec<Entity<TextField>> {
-        std::iter::once(self.name.clone())
+        [self.name.clone(), self.company.clone()]
+            .into_iter()
             .chain(self.addresses.iter().map(|address| address.field.clone()))
             .collect()
     }
@@ -205,6 +221,7 @@ impl ContactEditor {
         ContactEdit {
             id: self.id(),
             name: self.name.read(cx).text().to_string(),
+            company: self.company.read(cx).text().to_string(),
             addresses: self
                 .addresses
                 .iter()
@@ -560,6 +577,13 @@ impl Render for ContactEditor {
                         div()
                             .flex()
                             .child(field_box(self.name.clone().into_any_element(), &theme)),
+                    )
+                    .child(div().h(px(20.)))
+                    .child(label("Company", &theme))
+                    .child(
+                        div()
+                            .flex()
+                            .child(field_box(self.company.clone().into_any_element(), &theme)),
                     )
                     .child(div().h(px(20.)))
                     .child(label("Addresses, the primary first", &theme))

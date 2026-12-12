@@ -443,6 +443,8 @@ pub(super) const MIGRATIONS: &[&str] = &[
      FROM contact_addresses a JOIN contacts c ON c.id = a.contact_id;",
     // 12: Bcc, of a message written (a draft's, and kept as it's sent).
     "ALTER TABLE emails ADD COLUMN bcc_addresses TEXT NOT NULL DEFAULT '';",
+    // 13: The company a contact is with, as it's written on them (none: empty).
+    "ALTER TABLE contacts ADD COLUMN company TEXT NOT NULL DEFAULT '';",
 ];
 
 /// Takes the database to version `to` with `sql`, in one transaction, which it commits only if

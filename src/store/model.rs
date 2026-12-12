@@ -234,6 +234,8 @@ pub struct Contact {
     /// As they're called: the name their mail first came with, or as it was edited. Can be
     /// empty: then they go by their primary address (`Contact::shown_name`).
     pub name: String,
+    /// The company they're with, as it was written on them: empty, none.
+    pub company: String,
     /// Its addresses, its primary first: never none.
     pub addresses: Vec<String>,
     pub approved: bool,
@@ -285,6 +287,7 @@ impl Contact {
 pub struct ContactEdit {
     pub id: Option<ContactId>,
     pub name: String,
+    pub company: String,
     /// Its addresses as typed, the primary first (`contacts::clean_addresses` tidies them).
     pub addresses: Vec<String>,
     pub picture: PictureEdit,

@@ -1,6 +1,6 @@
 //! A contact's card, heading their page (the main list in `ListMode::Contact`, their mail under
-//! it): their picture, their name and addresses (the primary first; text to select and copy,
-//! read-only `TextField`s), what they are (known, a new sender, blocked), and where their mail
+//! it): their picture, their name, the company they're with (if it's written on them) and their
+//! addresses (the primary first; text to select and copy, read-only `TextField`s), what they are (known, a new sender, blocked), and where their mail
 //! goes, Sort through or News, a switch. A new sender's has Approve and Block, a blocked one's
 //! Approve, the band's buttons (`q`, `e`), on their newest message; every card has Edit (`i`:
 //! `contact_editor.rs`).
@@ -25,6 +25,8 @@ const PICTURE: f32 = 88.;
 const PICTURE_GAP: f32 = 24.;
 const NAME_SIZE: f32 = 28. * UI_SCALE;
 const NAME_LINE_HEIGHT: f32 = 36. * UI_SCALE;
+const COMPANY_SIZE: f32 = 16. * UI_SCALE;
+const COMPANY_LINE_HEIGHT: f32 = 26. * UI_SCALE;
 const ADDRESS_SIZE: f32 = 15. * UI_SCALE;
 const ADDRESS_LINE_HEIGHT: f32 = 22. * UI_SCALE;
 const STATUS_GAP: f32 = 10.;
@@ -38,11 +40,22 @@ const BELOW: f32 = 26.;
 /// Its corners: a card, not a sheet of paper.
 const RADIUS: f32 = 12.;
 
-/// How tall a contact's card's row is, the room under it too: taller with each address.
+/// How tall a contact's card's row is, the room under it too: taller with each address, and with
+/// a company.
 pub fn height(contact: &Contact) -> f32 {
     let lines = contact.addresses.len() as f32;
-    let who = NAME_LINE_HEIGHT + lines * ADDRESS_LINE_HEIGHT + STATUS_GAP + STATUS_LINE_HEIGHT;
+    let company = if has_company(contact) {
+        COMPANY_LINE_HEIGHT
+    } else {
+        0.
+    };
+    let who =
+        NAME_LINE_HEIGHT + company + lines * ADDRESS_LINE_HEIGHT + STATUS_GAP + STATUS_LINE_HEIGHT;
     2. * PADDING_Y + who.max(PICTURE) + 2. * RULE_GAP + 1. + CONTROLS_HEIGHT + BELOW
+}
+
+fn has_company(contact: &Contact) -> bool {
+    !contact.company.trim().is_empty()
 }
 
 /// What a contact is, on their card: an icon, a word, and what it means.
@@ -78,6 +91,7 @@ pub struct ContactCard {
     /// The list whose page it heads, whose selection Approve and Block go to first.
     list: WeakEntity<MailList>,
     name: Entity<TextField>,
+    company: Entity<TextField>,
     /// One for each of their addresses, the primary first.
     addresses: Vec<Entity<TextField>>,
 }
@@ -90,11 +104,13 @@ impl ContactCard {
         cx: &mut Context<Self>,
     ) -> Self {
         let name = cx.new(|cx| TextField::read_only(contact.shown_name(), cx));
+        let company = cx.new(|cx| TextField::read_only(contact.company.trim(), cx));
         let mut card = Self {
             contact,
             newest,
             list,
             name,
+            company,
             addresses: Vec::new(),
         };
         card.set(card.contact.clone(), newest, cx);
@@ -105,6 +121,9 @@ impl ContactCard {
     pub fn set(&mut self, contact: Contact, newest: Option<EmailId>, cx: &mut Context<Self>) {
         self.name.update(cx, |field, cx| {
             field.set_read_only_text(contact.shown_name(), cx)
+        });
+        self.company.update(cx, |field, cx| {
+            field.set_read_only_text(contact.company.trim(), cx)
         });
         self.addresses.truncate(contact.addresses.len());
         for (index, address) in contact.addresses.iter().enumerate() {
@@ -147,6 +166,28 @@ fn render(card: &ContactCard, cx: &mut Context<ContactCard>) -> AnyElement {
         .relative()
         .child(card.name.clone())
         .child(start("name on the card".into()));
+    // The company they're with, under their name, by a building.
+    let company = has_company(contact).then(|| {
+        div()
+            .h(px(COMPANY_LINE_HEIGHT))
+            .flex()
+            .items_center()
+            .gap(px(7.))
+            .child(icon("icons/building-2.svg", 16., theme.secondary_text))
+            .child(
+                div()
+                    .min_w_0()
+                    .h(px(COMPANY_LINE_HEIGHT))
+                    .overflow_hidden()
+                    .text_size(px(COMPANY_SIZE))
+                    .line_height(px(COMPANY_LINE_HEIGHT))
+                    .font_weight(gpui::FontWeight::MEDIUM)
+                    .text_color(theme.secondary_text)
+                    .relative()
+                    .child(card.company.clone())
+                    .child(start("company on the card".into())),
+            )
+    });
     let several = contact.addresses.len() > 1;
     let addresses = card.addresses.iter().enumerate().map(|(index, address)| {
         div()
@@ -218,6 +259,7 @@ fn render(card: &ContactCard, cx: &mut Context<ContactCard>) -> AnyElement {
                 .flex()
                 .flex_col()
                 .child(name)
+                .children(company)
                 .children(addresses)
                 .child(status_line),
         );
@@ -410,6 +452,7 @@ mod tests {
         let mut contact = Contact {
             id: ContactId(1),
             name: "Jana".into(),
+            company: String::new(),
             addresses: vec!["jana@example.sk".into()],
             approved: true,
             news: false,

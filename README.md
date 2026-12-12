@@ -62,10 +62,11 @@ What it's for:
   goes back to the message (from the index, to the index). No drawers in Contacts. A contact's name
   is the one their mail goes by, in lists and threads; mail coming in fills it in only when it's
   empty.
-- **Editing a contact.** `i` on their page or the index (or the card's Edit): their name and
-  addresses, the primary first, another made the primary or taken off, one added in the empty
-  field at the end (another comes under it). Return, `⌘S` or `⌘Return` saves; Escape leaves it as
-  it was. What isn't an address is said, and nothing saved. An address that's someone else's says
+- **Editing a contact.** `i` on their page or the index (or the card's Edit): their name, the
+  company they're with (on their card under their name, by a building; none if it's empty), and
+  their addresses, the primary first, another made the primary or taken off, one added in the
+  empty field at the end (another comes under it). Return, `⌘S` or `⌘Return` saves; Escape leaves
+  it as it was. What isn't an address is said, and nothing saved. An address that's someone else's says
   so and moves here with their mail, filed as this contact's is (out of Blocked, into News or
   Sort through, as the switch has it); the contact it leaves, with no address left, goes. One
   taken off that has written is a contact of its own again, as this one was. A thread is
@@ -203,8 +204,8 @@ What it's for:
 - **Attachments on demand.** Their names and sizes are always shown; they download when opened.
 - **Search** ranks with SQLite FTS5's BM25 (subject weighing most), ignoring diacritics. The ×
   in the field's corner empties it. In Contacts it searches contacts only ("Search contacts"):
-  the index, only those whose name or one of whose addresses has every word typed, case and
-  diacritics aside (`novak` finds Nováková); Return goes on to them, and back from one's page
+  the index, only those whose name, company or one of whose addresses has every word typed, case
+  and diacritics aside (`novak` finds Nováková); Return goes on to them, and back from one's page
   comes back to them.
 - **News.** Newsletters go to their own tab: `⇧N` moves a sender's mail there, from now on, once
   you've said yes to a question over the page (Return; Escape doesn't). `s` on mail in News takes
@@ -609,9 +610,10 @@ Jana's page (her two threads, the archived one too) and switches her mail to New
 clicks, opens a message from there and goes back to her page and the index with Escape, and opens a
 new sender's page from their message (a click on the name beside it, on the band's address, on the
 picture), approving them with the card's button. It edits Jana (`i`, the card's Edit, and `i` on the
-index): her name and another address saved with Return, `⌘S` and `⌘Return`, the primary made another
-and one taken off, an address that isn't one refused and Escape leaving it, and Rust Digest's
-address moved to her, its issue out of News with it; drops a file that isn't a picture on hers
+index): her name, her company (on her card, under her name) and another address saved with Return,
+`⌘S` and `⌘Return`, the primary made another and one taken off, an address that isn't one refused
+and Escape leaving it, and Rust Digest's address moved to her, its issue out of News with it; drops
+a file that isn't a picture on hers
 (refused) and a landscape picture in three bands under a circle (Escape cancelling it; then zoomed
 in all the way with the slider and `=`, dragged onto the red, Done keeping that), saved and drawn on
 the index, her card and beside her message, then removed; searches the contacts (`novak`, then

@@ -22,7 +22,10 @@ pub fn run(ui: &mut Ui) -> Checked {
     );
     let name = format!("select name from contacts where id = {jana}");
 
-    ui.step("i on her page edits her: her name, and another address in the empty field at the end");
+    ui.step(
+        "i on her page edits her: her name, the company she's with, and another address in the \
+         empty field at the end",
+    );
     ui.key_logs("5", "5 shows the contacts", "showed tab contacts")?;
     ui.key_logs(
         "g l l l l",
@@ -39,6 +42,8 @@ pub fn run(ui: &mut Ui) -> Checked {
     ui.shot("editing");
     ui.key("cmd-a");
     ui.type_text("Jana N.");
+    ui.key("tab");
+    ui.type_text("Acme s.r.o.");
     ui.key("tab tab");
     ui.type_text("jana@work.example");
     let fields = ui.at("make primary 1").is_some();
@@ -48,6 +53,8 @@ pub fn run(ui: &mut Ui) -> Checked {
     ui.key_logs("enter", "Return saves it", &format!("saved contact {jana}"))?;
     let saved = ui.sql(&name);
     ui.equals("her name", saved.as_str(), "Jana N.")?;
+    let saved = ui.sql(&format!("select company from contacts where id = {jana}"));
+    ui.equals("her company", saved.as_str(), "Acme s.r.o.")?;
     let saved = ui.sql(&addresses);
     ui.equals(
         "her new address, after the primary",
@@ -56,6 +63,13 @@ pub fn run(ui: &mut Ui) -> Checked {
     )?;
     let back = ui.log_since(&format!("loaded 2 emails for contact {jana}"));
     ui.check("back on her page, her mail under her card", back)?;
+    let company = ui.at("company on the card");
+    let name_at = ui.at("name on the card");
+    let address = ui.at("address 0 on the card");
+    ui.check(
+        "her company on her card, under her name, over her addresses",
+        matches!((name_at, company, address), (Some(n), Some(c), Some(a)) if n.1 < c.1 && c.1 < a.1),
+    )?;
     ui.wait(Duration::from_millis(300));
     ui.shot("edited");
 
@@ -92,7 +106,7 @@ pub fn run(ui: &mut Ui) -> Checked {
     ui.equals("no one's", gone.as_str(), "0")?;
 
     ui.step("What isn't an address is said, and nothing saved; Escape leaves it as it was");
-    ui.key("i tab cmd-a");
+    ui.key("i tab tab cmd-a");
     ui.type_text("jana@");
     ui.key_logs(
         "enter",
@@ -113,7 +127,7 @@ pub fn run(ui: &mut Ui) -> Checked {
     let issue = ui.id_of("This week in Rust: GPU-rendered UIs and faster builds");
     let place = ui.mailbox_of(issue);
     ui.equals("Rust Digest's issue in News", place.as_str(), "news")?;
-    ui.key("i tab tab");
+    ui.key("i tab tab tab");
     ui.type_text("digest@rustdigest.org");
     ui.wait(Duration::from_millis(300));
     ui.shot("someone-elses");
@@ -275,7 +289,7 @@ pub fn run(ui: &mut Ui) -> Checked {
     ui.key_logs("escape", "Escape leaves it", "cancelled adding a contact")?;
     ui.key_logs("n", "n adds one too", "adding a contact")?;
     ui.type_text("Zuzana Malá");
-    ui.key("tab");
+    ui.key("tab tab");
     ui.type_text("zuzana@example.sk");
     ui.wait(Duration::from_millis(300));
     ui.shot("new-contact");

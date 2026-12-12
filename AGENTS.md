@@ -165,8 +165,8 @@ attachment's path: `images.rs`);
   `contact N in the list at X,Y` (the selected one), `new contact button at X,Y`
   (`contact_list.rs`), `news switch at X,Y`,
   `sort through switch at X,Y`, `approve contact button at X,Y`, `block contact button at X,Y`,
-  `edit contact button at X,Y`, `name on the card at X,Y`, `address N on the card at X,Y` (where
-  their text starts) (`contact_card.rs`), `make primary N at X,Y`, `remove address N at
+  `edit contact button at X,Y`, `name on the card at X,Y`, `company on the card at X,Y`, `address N
+  on the card at X,Y` (where their text starts) (`contact_card.rs`), `make primary N at X,Y`, `remove address N at
   X,Y`, `save contact button at X,Y`, `cancel contact button at X,Y`, `contact picture at X,Y`,
   `choose picture at X,Y`, `remove picture at X,Y` (`contact_editor.rs`, N the address's place,
   from 0), `name of email N at X,Y`, `picture of email N at X,Y` (`margin.rs`: theirs,

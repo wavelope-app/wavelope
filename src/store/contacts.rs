@@ -17,7 +17,7 @@ use crate::contacts;
 /// A contact (`contact_row`), as `c`, with its addresses (the primary first), but not its picture
 /// (`Store::contact_picture`), which can be large.
 static CONTACT_SELECT: LazyLock<String> = LazyLock::new(|| {
-    "SELECT c.id, c.name, c.approved, c.news, c.blocked, c.first_seen_at,
+    "SELECT c.id, c.name, c.company, c.approved, c.news, c.blocked, c.first_seen_at,
             c.picture IS NOT NULL AS has_picture,
             (SELECT group_concat(a.address, char(10) ORDER BY a.position, a.address)
              FROM contact_addresses a WHERE a.contact_id = c.id) AS addresses
@@ -43,6 +43,7 @@ fn contact_row(row: &Row) -> rusqlite::Result<Contact> {
     Ok(Contact {
         id: row.get("id")?,
         name: row.get("name")?,
+        company: row.get("company")?,
         addresses: addresses
             .unwrap_or_default()
             .lines()
@@ -227,13 +228,13 @@ impl Store {
     pub fn save_contact(&self, edit: &ContactEdit) -> Result<ContactId> {
         let addresses =
             contacts::clean_addresses(&edit.addresses).map_err(|error| anyhow!(error))?;
-        let name = edit.name.trim();
+        let (name, company) = (edit.name.trim(), edit.company.trim());
         self.in_transaction(|store| {
             let id = match edit.id {
                 Some(id) => {
                     let changed = store.connection.execute(
-                        "UPDATE contacts SET name = ?2 WHERE id = ?1",
-                        params![id, name],
+                        "UPDATE contacts SET name = ?2, company = ?3 WHERE id = ?1",
+                        params![id, name, company],
                     )?;
                     if changed == 0 {
                         bail!("the contact is gone");
@@ -242,8 +243,8 @@ impl Store {
                 }
                 None => {
                     store.connection.execute(
-                        "INSERT INTO contacts (name, approved) VALUES (?1, 1)",
-                        [name],
+                        "INSERT INTO contacts (name, company, approved) VALUES (?1, ?2, 1)",
+                        [name, company],
                     )?;
                     ContactId(store.connection.last_insert_rowid())
                 }

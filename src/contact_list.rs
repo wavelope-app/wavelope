@@ -623,6 +623,7 @@ mod tests {
         Contact {
             id: ContactId(id),
             name: name.into(),
+            company: String::new(),
             addresses: vec![format!("{id}@example.com")],
             approved: true,
             news: false,

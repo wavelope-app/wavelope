@@ -645,6 +645,7 @@ macro_rules! icons {
 icons!(
     "alarm-clock",
     "archive",
+    "building-2",
     "ban",
     "check",
     "check-bold",

@@ -1879,6 +1879,7 @@ fn edit_of(contact: &Contact) -> ContactEdit {
     ContactEdit {
         id: Some(contact.id),
         name: contact.name.clone(),
+        company: contact.company.clone(),
         addresses: contact.addresses.clone(),
         ..Default::default()
     }
@@ -2090,4 +2091,50 @@ fn a_version_11_database_gets_bcc_its_messages_with_none() {
     let store = Store::with_connection(connection, None).unwrap();
     let draft = store.email(EmailId(1)).unwrap().unwrap();
     assert_eq!((draft.cc.as_str(), draft.bcc.as_str()), ("b@x.com", ""));
+}
+
+#[test]
+fn a_contacts_company_is_kept_as_its_written_and_taken_off_empty() {
+    let store = sample_store();
+    let jana = contact_of(&store, "jana.novakova@zoznam.sk");
+    assert_eq!(jana.company, "", "none, as she wrote");
+    let mut edit = edit_of(&jana);
+    edit.company = "  Acme s.r.o. ".into();
+    store.save_contact(&edit).unwrap();
+    let jana = store.contact(jana.id).unwrap().unwrap();
+    assert_eq!(jana.company, "Acme s.r.o.", "trimmed");
+    assert!(crate::contacts::matches(&jana, "acme"), "found by it");
+    edit.company = String::new();
+    store.save_contact(&edit).unwrap();
+    assert_eq!(store.contact(jana.id).unwrap().unwrap().company, "");
+    let id = store
+        .save_contact(&ContactEdit {
+            id: None,
+            name: "Zuzana".into(),
+            company: "Example".into(),
+            addresses: vec!["zuzana@example.sk".into()],
+            ..Default::default()
+        })
+        .unwrap();
+    assert_eq!(store.contact(id).unwrap().unwrap().company, "Example");
+}
+
+#[test]
+fn a_version_12_database_gets_its_contacts_no_company() {
+    let connection = Connection::open_in_memory().unwrap();
+    connection
+        .execute_batch(&format!(
+            "{SCHEMA} {} PRAGMA user_version = 12;",
+            MIGRATIONS[..11].join(" ")
+        ))
+        .unwrap();
+    connection
+        .execute_batch(
+            "INSERT INTO contacts (id, name, approved) VALUES (1, 'Jana', 1);
+             INSERT INTO contact_addresses (address, contact_id) VALUES ('jana@example.sk', 1);",
+        )
+        .unwrap();
+    let store = Store::with_connection(connection, None).unwrap();
+    let jana = store.contact(ContactId(1)).unwrap().unwrap();
+    assert_eq!((jana.name.as_str(), jana.company.as_str()), ("Jana", ""));
 }
