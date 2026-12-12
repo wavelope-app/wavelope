@@ -48,16 +48,11 @@ Newest first within each section. See TASK.md for the brief.
 - [ ] Images from the web are fetched again each launch (gpui's asset cache is in memory): a
       cache on disk, by URL, would save it (and say less to the sender about when it's read).
 
-### Phase 5.1: the operator's picks (branch `phase-5.1`)
+### Phase 5.1 follow-ups
 
-- [ ] Pick from `references/recipients.html`: which way a thread shows who each message went to
-      (now, memo, a line above, faces, pills, cast), and the Reply-To cue that replaces the red
-      line under a sender's name.
-- [ ] Pick from `references/address-pills.html`: a style for To, Cc and Bcc as pills (tinted,
-      solid, outlined, with addresses, picture), the Reply-To cue on a reply (the pill and a note,
-      or the pill alone), long lists wrapped or folded.
-- [ ] Then build them: the pills replace `address_list`'s text (`Name · email, `) in compose, and
-      what a thread shows goes in `EmailView`, with the band's address and the margin's line.
+- [ ] A pill selected still shows the caret after it, in what's typed; macOS's Mail hides it.
+- [ ] A thread of fourteen: the memo lists every name, wrapping (as picked); if it's too much on
+      every sheet, the mockup's "and N others" past six is there to go back to.
 
 ### Phase 5 follow-ups (contacts)
 
@@ -186,6 +181,34 @@ Phase 5 call it Phase 5.
       Slovak reply marks its words as misspelled).
 
 ## Done
+
+### 2026-12-12: Phase 5.1, the operator's picks built (branch `phase-5.1`)
+
+- [x] The memo (`references/recipients.html`, Memo; say nothing for mail to me alone; contacts'
+      pictures; addresses on a hover): To and Cc (Bcc on mine) in rows at the top of each sheet
+      of a thread, a hairline under them; "you" first, in bold; a contact's name shows their card
+      as the mouse rests on it, someone else's their address in a tooltip; "Not to you by name"
+      for a list's or a Bcc. A Reply-To that isn't the sender is a row over them, red at another
+      domain with a note to check it, gray at the sender's own: the red line under the name in
+      the margin, and the band's, are gone (`memo.rs`). Nothing for a message to me alone, or
+      mine to one person.
+- [x] The sample mail has the cases: the cottage to three (Jana, Lucia, me), the moodboard Cc'd to
+      Sarah with a Reply-To at Maria's domain, the Q3 numbers to a list, the lookalike's invoice
+      with a Reply-To at Gmail (`sample::HEADERS`).
+- [x] Pills in To, Cc and Bcc (`references/address-pills.html`: Outlined, no pictures, the cue on
+      the pill alone, long lists wrapping), `pills.rs` and `ComposeView::pills`: a comma, Tab,
+      Return or leaving the field finishes one; ⌫, ←, →, ⌦; a double-click to edit, Escape
+      putting it back as it was, done going back in its place; ⌘Z; gray for an address no
+      contact has, red and wavy for what isn't one. The keys are `Addresses > TextField`
+      bindings that pass the key on to the field (`cx.propagate()`) when there's no pill for
+      them.
+- [x] A reply to a Reply-To that isn't the sender: its pill has the ↩ (red and ringed at another
+      domain), its tip says where the message came from, and a click swaps in the sender's
+      address (⌘Z, back).
+- Tests: 267 unit tests (the memo's description, `address::finished`, a pill's label and tip);
+  off screen, `memo` (15) and `pills` (29) new, all 775 passing; in the VM, core, contacts, spam
+  and new-sender (191), then contacts and compose again with the double-click to edit, Escape
+  and its place (72), all passing.
 
 ### 2026-12-12: Phase 5.1, the mockups (branch `phase-5.1`)
 
