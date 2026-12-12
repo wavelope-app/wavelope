@@ -148,14 +148,6 @@ See [phase3-plan.md](phase3-plan.md): emails shown from a simple subset of their
 
 ## Phase 4
 
-Contacts section. Clicking on an email address or name takes you to details about this person/address, where you can configure whether the email arrive into Inbox or News.
-
-Ability to add new contact.
-
-Contacts sit in the 3 dot menu.
-
-To/Cc/Bcc fields contact autocomplete using a dropdown menu of matches.
-
 ### Phase 4.1
 
 Archive drawer doesn't need an email counter.
@@ -238,6 +230,18 @@ The native macOS emoji picker (ctrl+cmd+space) is broken. Review how ~/projects/
 Integrate the automatic Slovak diacritic feature added recently to ~/projects/self
 
 ## Phase 5
+
+Contacts section. Email thread profile - clicking on an email address, name or photo takes you to details about this contact. Every address that ever emailed you gets a contact page. It clearly shows the status known / new sender and a infinite scrolling list of all their email. On this page you also see and change change whether the email arrive into Inbox (Sort through) or as Newsletter. You can edit a contact. It always has a primary email address and you can add secondary email addresses. When editing a contact you can upload a profile picture.
+
+Ability to add new contact. It's a button on the Contacts index. The index shows all contacts in alphabetical order.
+
+Contacts sit in the main top menu.
+
+To/Cc/Bcc fields contact autocomplete using a dropdown menu of matches, matched by name and email address. Primary email address is suggested first, matching secondary addresses for the same contact are underneath. Blocked or new senders are not suggested.
+
+When in the contacts section, the search searches contacts only.
+
+## Phase 6
 
 - [Stalwart](https://stalw.art/) for local JMAP server to develop against. Test suite integration against it.
 - JMAP integration.
