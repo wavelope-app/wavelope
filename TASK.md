@@ -233,7 +233,7 @@ We should have a "Newsletter" sticker, that displays on emails categorized as Ne
 
 ### Phase 4.12
 
-The native macOS emoji picker (shift+cmd+space) is broken. Review how ~/projects/self handles this and implement the same (there it works great).
+The native macOS emoji picker (ctrl+cmd+space) is broken. Review how ~/projects/self handles this and implement the same (there it works great).
 
 Integrate the automatic Slovak diacritic feature added recently to ~/projects/self
 
