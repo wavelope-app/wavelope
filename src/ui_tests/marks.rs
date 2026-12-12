@@ -2,8 +2,8 @@
 //! key that does something to a message (`4a`) does it to as many rows from the cursor down; `v`
 //! marks rows as the cursor moves, `v` again keeps them for another stretch, Escape unmarks them;
 //! a key then does it to every row marked, and ⌘Z undoes all of it at once; a question asked once
-//! for all of them (Escape keeping them marked). In the Contacts tab too, and in a search's
-//! results. The tabs are on ⌘1…⌘5.
+//! for all of them (Escape keeping them marked); refused for all, they stay marked. In the
+//! Contacts tab too, and in a search's results. The tabs are on ⌘1…⌘5.
 
 use std::time::Duration;
 
@@ -134,6 +134,36 @@ pub fn run(ui: &mut Ui) -> Checked {
     ui.equals("all three with one ⌘Z", once, 3)?;
     ui.wait(ms(1500));
 
+    ui.step("v on one row, then a: only that row leaves, the one under it rising into its room");
+    ui.key("g j");
+    let what = format!("email {} in the list", rows[1]);
+    let (_, below) = ui.at(&what).expect("the second row drawn");
+    ui.key("k v v");
+    let one = ui.log_has(&marked(&rows[..1]));
+    ui.check("the first row alone marked", one)?;
+    ui.log_mark();
+    ui.key("a");
+    ui.wait(ms(1000));
+    let archived = (ui.lines_since().iter())
+        .filter(|line| line.starts_with("archived email"))
+        .count();
+    ui.equals("one archived", archived, 1)?;
+    let ys: Vec<i32> = ui.positions_since(&what).iter().map(|&(_, y)| y).collect();
+    let never_lower = ys.iter().all(|&y| y <= below + 1);
+    if !never_lower {
+        println!("    drawn at {ys:?}, its row at {below}");
+    }
+    ui.check(
+        "the row under it never lower than its own place: one row's room closing, not two",
+        never_lower,
+    )?;
+    let rose = ui.rose(&what);
+    ui.check("it rose into the first row's place", rose)?;
+    ui.key("cmd-z");
+    let mailbox = ui.mailbox_of(rows[0]);
+    ui.equals("⌘Z: back in the inbox", mailbox.as_str(), "inbox")?;
+    ui.wait(ms(1500));
+
     ui.step("m on rows marked leaves them alike: all read, then all unread");
     // Whether all of a row's thread is read.
     let read = |ui: &Ui, id: i64| {
@@ -177,6 +207,31 @@ pub fn run(ui: &mut Ui) -> Checked {
         ui.equals("⌘Z: both back", mailbox.as_str(), "inbox")?;
     }
     ui.wait(ms(1500));
+
+    ui.step("Refused for all of them (a in the archive), the rows stay marked, v still on");
+    ui.key_logs("shift-a", "⇧A: the archive", "showed tab archive")?;
+    let mut archived = vec![ui.selected().expect("its first row selected")];
+    for _ in 0..2 {
+        ui.key("j");
+        archived.push(ui.selected().expect("a row selected"));
+    }
+    ui.key("g v j");
+    let two = ui.log_has(&marked(&archived[..2]));
+    ui.check("two marked", two)?;
+    ui.log_mark();
+    ui.key("a");
+    for &id in &archived[..2] {
+        let refused = ui.log_since(&format!("refused archive of email {id}"));
+        ui.check(&format!("a refused for email {id}"), refused)?;
+        let shook = ui.log_since(&format!("shook email {id}"));
+        ui.check("it shakes", shook)?;
+    }
+    let kept = !ui.log_since("marked emails:");
+    ui.check("both still marked", kept)?;
+    ui.wait(ms(100));
+    ui.shot("refused-still-marked");
+    ui.key_logs("j", "j: still marking", &marked(&archived))?;
+    ui.key_logs("escape", "Escape unmarks them", "marked emails: none")?;
 
     ui.step("Contacts: v marks cards too, and a count goes as far");
     ui.key_logs("cmd-5", "⌘5 shows the contacts", "showed tab contacts")?;

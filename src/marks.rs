@@ -60,6 +60,14 @@ impl<K: Clone + PartialEq> Marks<K> {
         }
     }
 
+    /// Only those of `keep` marked (now, with the stretch the cursor's at), `v` off.
+    pub fn narrow(&mut self, keep: &[K], cursor: Option<&K>, order: &[K]) {
+        self.marked = (self.all(cursor, order).into_iter())
+            .filter(|key| keep.contains(key))
+            .collect();
+        self.from = None;
+    }
+
     /// Escape, or done: none marked, `v` off. Whether any were.
     pub fn clear(&mut self) -> bool {
         let any = !self.is_empty();
@@ -184,6 +192,20 @@ mod tests {
         assert!(marks.clear());
         assert!(marks.all(Some(&5), &order).is_empty());
         assert!(!marks.clear());
+    }
+
+    #[test]
+    fn narrowed_to_those_refused_v_off() {
+        let order = [1, 2, 3, 4];
+        let mut marks = Marks::default();
+        marks.toggle(Some(&1), &order);
+        marks.toggle(Some(&2), &order);
+        marks.toggle(Some(&4), &order);
+        marks.narrow(&[2, 4], Some(&4), &order);
+        assert!(!marks.marking());
+        assert_eq!(marks.all(Some(&1), &order), [2, 4]);
+        marks.narrow(&[], None, &order);
+        assert!(marks.is_empty());
     }
 
     #[test]

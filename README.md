@@ -461,7 +461,7 @@ outside the repo, each message in the mailbox the file gives it.
 | `⌃D` / `⌃U` | Half a page down, up, gliding there (as Neovim with smooth scrolling); again on the way, it adds up. The selection goes as far, as Neovim's cursor does, keeping its place on the page (in a thread, the current message is the one at the reading line, where j and k put one), so j and k go on from what's on the page; at the top or the end, it goes on to the first or the last. The mouse picks nothing as the page goes by under it, until it's moved |
 | Escape, `⌘[` | Back to the list; close the search |
 | `4j`, `4a`, `5G` | As in Vim, a count on a list (the number row, plain): `j`, `k` go that far, `g`, `G` to that row; a key that does something to a message does it to as many rows from the selected one down (`4a`, `3m`). Escape, or any other key, ends it |
-| `v` | On a list (a mailbox's, a search's, a contact's, the contacts' index): marks rows as the selection moves, gold; `v` again stops, keeping them, for another stretch elsewhere; Escape unmarks them. A key then does it to every row marked, once asked if any of them asks, `⌘Z` undoing all of it; `m` leaves them all read, or all unread. Nothing acts on contacts marked yet |
+| `v` | On a list (a mailbox's, a search's, a contact's, the contacts' index): marks rows as the selection moves, gold; `v` again stops, keeping them, for another stretch elsewhere; Escape unmarks them. A key then does it to every row marked, once asked if any of them asks, `⌘Z` undoing all of it (the rows it refused stay marked; refused for all, the marks stay as they were); `m` leaves them all read, or all unread. Nothing acts on contacts marked yet |
 | `i` | In Contacts: edit the contact (on their page, or selected on the index) |
 | `n` | In Contacts: add one |
 | `⌘1`…`⌘5` | The tabs: Inbox, Sent, News, Drafts, Contacts (the number row by position, so on Slovak too); the drawers open with `⇧` and their keys |
@@ -601,7 +601,8 @@ their digits with ⌘ (Contacts the fifth, none past it; a digit alone a count),
 count says (`3j`, `2k`, `5G`, `1g`, Escape ending one), archives four rows with `4a` and puts them
 all back with one ⌘Z, marks rows with `v` (j and k taking the rows they pass, k one back; `v`
 again keeping them, another stretch after; Escape unmarking them), archives the rows marked
-(one ⌘Z for all), leaves three marked all read with `m` and all unread again, marks contacts on
+(one ⌘Z for all; one row marked, only it leaving), keeps rows marked when `a` is refused for all of
+them (in the archive, `v` still on), leaves three marked all read with `m` and all unread again, marks contacts on
 the index (a count going as far there) and a search's results, blocks a new sender with `e` (their message flying to Blocked's drawer,
 the change queued for the server), lets them in with ⌘Z and blocks them again, shows Blocked with
 `⇧E` (Space opening its newest), blocks Jana (`e` asking first: she's approved), her photos

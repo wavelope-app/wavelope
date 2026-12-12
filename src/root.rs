@@ -2006,8 +2006,10 @@ impl Asks for Root {
 }
 
 impl Root {
-    /// Does `action` to each of the rows `ids` (marked, or a count's), unmarked: their rows go
-    /// together, and one envelope flies, from the cursor's row (or the first that went).
+    /// Does `action` to each of the rows `ids` (marked, or a count's): their rows go together,
+    /// and one envelope flies, from the cursor's row (or the first that went). Those it was
+    /// done to are unmarked; refused, they stay marked, and if it refused all of them the marks
+    /// stay just as they were (`v` still on, if it was).
     fn act_on_all_rows(
         &mut self,
         action: MailAction,
@@ -2015,16 +2017,21 @@ impl Root {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        self.list.update(cx, |list, cx| list.unmark(cx));
         // Where they are now, before they go: where the envelope flies from.
         let from: HashMap<EmailId, Bounds<Pixels>> = (ids.iter())
             .filter_map(|&id| Some((id, self.bounds_of(id, cx)?)))
             .collect();
         let cursor = self.list.read(cx).selected();
         let result = mail::mail(cx).update(cx, |mail, cx| mail.perform_all(action, ids, cx));
-        let Some(done) = result.log_err(format_args!("change {} messages", ids.len())) else {
+        let Some((done, refused)) = result.log_err(format_args!("change {} messages", ids.len()))
+        else {
             return;
         };
+        if done.is_empty() {
+            return;
+        }
+        self.list
+            .update(cx, |list, cx| list.keep_marked(&refused, cx));
         let lead = (done.iter().filter(|done| done.to.is_some())).min_by_key(|done| {
             (
                 Some(done.email_id) != cursor,
@@ -2037,9 +2044,11 @@ impl Root {
             && let Some(started) = self.fly(lead.email_id, Some(bounds), to, window, cx)
         {
             let spam = to == Mailbox::Junk;
-            // The lead first: its envelope's the one the flight takes.
-            let moved = std::iter::once(lead.email_id)
-                .chain(done.iter().map(|done| done.email_id))
+            // The lead first, once: its envelope's the one the flight takes.
+            let lead = lead.email_id;
+            let others = (done.iter().map(|done| done.email_id)).filter(|&id| id != lead);
+            let moved = std::iter::once(lead)
+                .chain(others)
                 .filter(|&id| from.contains_key(&id))
                 .collect::<Vec<_>>();
             let lift = self

@@ -224,7 +224,8 @@ attachment's path: `images.rs`);
   (`count ended`: a keystroke observer, which gpui doesn't tell of a digit `number_row` stopped).
   `v` marks rows (`marks::Marks`, by thread in `MailList`, by contact in `ContactList`; their own
   `v` and Escape, which passes on with none marked); a mail key acts on every row marked
-  (`confirm::act_all`, asked once: `Words::about_many`), unmarking them, in one transaction
+  (`confirm::act_all`, asked once: `Words::about_many`), unmarking those it was done to (refused
+  for all, the marks stay as they were: `MailList::keep_marked`), in one transaction
   (`Mail::perform_all`) that ⌘Z undoes whole (`Mail::undo_stack` holds a group a key). Marks are
   only on lists, never in a thread.
 - Plain-letter shortcuts are bound in `Mail && !TextField && !Compose && !Modal`, their `⌘` versions

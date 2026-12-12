@@ -314,30 +314,35 @@ impl Mail {
     }
 
     /// Does `action` to each of the messages `ids` (the rows marked, or a count's), in one
-    /// transaction, and makes it one thing for ⌘Z to undo. Returns what was done; a message it
-    /// refuses is logged as `perform` logs it, and shakes only if it refuses all of them.
+    /// transaction, and makes it one thing for ⌘Z to undo. Returns what was done, and the
+    /// messages it refused: each logged as `perform` logs it, shaking only if it refuses all of
+    /// them.
     pub fn perform_all(
         &mut self,
         action: MailAction,
         ids: &[EmailId],
         cx: &mut Context<Self>,
-    ) -> Result<Vec<Done>> {
+    ) -> Result<(Vec<Done>, Vec<EmailId>)> {
         let results = apply_all(cx.global::<Store>(), action, ids)?;
         let done: Vec<Done> = results
             .iter()
             .filter_map(|(_, done)| done.clone())
             .collect();
-        for (id, _) in results.iter().filter(|(_, done)| done.is_none()) {
+        let refused: Vec<EmailId> = (results.iter())
+            .filter(|(_, done)| done.is_none())
+            .map(|(id, _)| *id)
+            .collect();
+        for &id in &refused {
             debug_log(format_args!("refused {} of email {id}", action.code()));
             if done.is_empty() {
-                shake::start(*id, cx);
+                shake::start(id, cx);
             }
         }
         if !done.is_empty() {
             self.undo_stack.push(done.clone());
             cx.emit(MailEvent::Changed);
         }
-        Ok(done)
+        Ok((done, refused))
     }
 
     /// ⌘Z: puts back what the last action changed (to every message it was done to). Returns

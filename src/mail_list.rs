@@ -485,6 +485,20 @@ impl MailList {
             .map(|email| email.id)
     }
 
+    /// Done with the rows marked but `ids` (an action refused them): only they stay marked, `v`
+    /// off.
+    pub fn keep_marked(&mut self, ids: &[EmailId], cx: &mut Context<Self>) {
+        let threads: Vec<ThreadId> = (self.emails.iter())
+            .filter(|email| ids.contains(&email.id))
+            .map(|email| email.thread_id)
+            .collect();
+        let cursor = self.cursor_thread();
+        self.marks
+            .narrow(&threads, cursor.as_ref(), &self.threads());
+        self.note_marks();
+        cx.notify();
+    }
+
     /// Done with the rows marked: none are, `v` off.
     pub fn unmark(&mut self, cx: &mut Context<Self>) {
         if self.marks.clear() {
@@ -541,8 +555,11 @@ impl MailList {
         spam: bool,
         cx: &mut Context<Self>,
     ) -> Option<Lift> {
+        let mut seen = HashSet::new();
         let leaving: Vec<Leaving> = ids
             .iter()
+            // Each row leaves once, however often it's named.
+            .filter(|id| seen.insert(**id))
             .filter_map(|id| {
                 let index = self.emails.iter().position(|email| email.id == *id)?;
                 let row = (self.rows.iter())
