@@ -26,6 +26,7 @@ mod lists;
 mod menu;
 mod new_sender;
 mod news;
+mod recipients;
 mod reply;
 mod search;
 mod spam;
@@ -64,6 +65,7 @@ const SCENARIOS: &[(&str, Scenario)] = &[
     ("thread", thread::run),
     ("later", later::run),
     ("compose", compose::run),
+    ("recipients", recipients::run),
     ("diacritics", diacritics::run),
     ("reply", reply::run),
     ("search", search::run),

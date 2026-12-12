@@ -143,7 +143,9 @@ attachment's path: `images.rs`);
   of email N` (`original.rs`);
   `opened email N in a new window`, `closed the window of email N` (`email_window.rs`); `opened
   compose (KIND)`, `closed compose`, `compose language: CODE`, `compose quote: shown`, `compose
-  quote: hidden`, `saved draft N`, `discarded draft N`, `sent email N` (`compose.rs`); `next
+  quote: hidden`, `saved draft N`, `discarded draft N`, `sent email N`, `suggested for "Q": A, B`
+  (the addresses, in order), `suggested nothing for "Q"`, `picked suggestion A`, `dismissed the
+  suggestions`, `suggestion N at X,Y` (its place, from 0) (`compose.rs`); `next
   misspelling: WORD`, `next misspelling: none` (`spelling_walk.rs`); `left a spellchecked field: N
   misspelled`, `added diacritics: WORD → FIXED` (`text_field.rs`); `diacritics as you type on` (or
   `off`), `diacritics switch at X,Y` (`settings_page.rs`); `downloaded attachment N`, `opened attachment N`
@@ -377,6 +379,9 @@ attachment's path: `images.rs`);
   false anywhere inside a text field.
 - Escape: `TextField` binds it to `DismissMenu` and passes it on when no spelling menu is
   open; `Root`, `EmailWindow` and `ComposeView` handle it next.
+- A binding as deep as a text field's own (`Suggesting > TextField`, the row of a field with
+  contacts suggested under it: `compose::bind_keys`) wins over the field's only if it's
+  registered later: `compose::bind_keys` runs after `text_field::bind_keys`.
 - A key with no character of its own (⇧Tab's backtab counts as none) and neither ⌘ nor ⌃ goes to
   macOS's text system first, and gpui dispatches it only when that answers with a command
   (`doCommandBySelector:`, from the standard key bindings). ⇧⌥Tab has none, so no binding ever saw

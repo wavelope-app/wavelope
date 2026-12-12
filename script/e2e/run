@@ -672,9 +672,10 @@ scenario_compose() {
 }
 
 scenario_contacts() {
-  # The index, a contact's page, editing and pictures are tested off screen
-  # (src/ui_tests/contacts.rs, edit_contact.rs). Here, what's macOS's: ⇧Tab through the editor's
-  # fields (a key with no character of its own), and the open panel Choose… opens.
+  # The index, a contact's page, editing, pictures and the suggestions under To are tested off
+  # screen (src/ui_tests/contacts.rs, edit_contact.rs, recipients.rs). Here, what's macOS's: ⇧Tab
+  # through the editor's fields, and ↓, ↑ and Escape in the suggestions (keys with no character
+  # of their own), and the open panel Choose… opens.
   step "In the editor, Tab and ⇧Tab go from field to field"
   key $KEY_5
   check "5 shows the contacts" wait_for 3 log_has "showed tab contacts"
@@ -704,6 +705,28 @@ scenario_contacts() {
   check "nothing taken" bash -c "! (tail -n +$log_start '$log' | grep -q 'took a picture')"
   key $KEY_ESCAPE
   check "Escape again leaves the editor" wait_for 3 log_since "cancelled editing contact $contact"
+
+  step "Writing, known contacts are suggested under To: ↓, ↑, Return and Escape go through them"
+  log_mark
+  key $KEY_N cmd
+  check "⌘N starts a new message" wait_for 3 log_since "opened compose (New)"
+  sleep 0.5
+  type_text "jan"
+  check "Jana is suggested" wait_for 3 log_since 'suggested for "jan": jana.novakova@zoznam.sk'
+  key $KEY_DOWN
+  check "↓ goes down them" wait_for 3 log_since "compose::SuggestNext"
+  key $KEY_UP
+  check "↑ back up" wait_for 3 log_since "compose::SuggestPrevious"
+  sleep 0.3
+  shot 19c-suggested
+  key $KEY_RETURN
+  check "Return picks her" wait_for 3 log_since "picked suggestion jana.novakova@zoznam.sk"
+  type_text "mar"
+  check "Maria is suggested" wait_for 3 log_since 'suggested for "mar": maria@acme-design.com'
+  key $KEY_ESCAPE
+  check "Escape closes them" wait_for 3 log_since "dismissed the suggestions"
+  key $KEY_ESCAPE
+  check "Escape again closes the message, kept" wait_for 3 log_since "closed compose"
 }
 
 scenario_news() {

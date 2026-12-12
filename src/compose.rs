@@ -16,6 +16,10 @@
 //!
 //! While writing, the mail actions' ⌘ keys don't act on the message answered (`Mail &&
 //! !Compose`): ⌘S, say, isn't spam there.
+//!
+//! In To, Cc and Bcc, known contacts whose name or address has what's typed are suggested in a
+//! menu under the field (`contacts::suggest`): ↓ and ↑ go through it, Return picks one (Tab
+//! too, and goes on to the next field), Escape closes it, a click picks one too.
 
 use std::cell::Cell;
 use std::rc::Rc;
@@ -26,11 +30,13 @@ use chrono::Utc;
 use gpui::{
     Action, AnyElement, AnyWindowHandle, App, Bounds, ClickEvent, Context, Entity, EventEmitter,
     FocusHandle, Focusable, KeyBinding, MouseButton, Pixels, ScrollHandle, SharedString,
-    Subscription, Task, Window, actions, canvas, div, prelude::*, px,
+    Subscription, Task, Window, actions, anchored, canvas, deferred, div, prelude::*, px,
 };
 
 use crate::LogErr;
 use crate::address;
+use crate::avatars;
+use crate::contacts::{self, Suggestion};
 use crate::debug_log;
 use crate::email_view::{self, BODY_LINE_HEIGHT, BODY_SIZE, SHEET_PADDING, TOP};
 use crate::flight;
@@ -38,13 +44,14 @@ use crate::format;
 use crate::input_source;
 use crate::keys::CloseWindow;
 use crate::languages;
+use crate::layout;
 use crate::layout::Layout;
 use crate::mail::{self, MailAction, MailEvent};
 use crate::margin::{self, Side, Who};
 use crate::rich::Rich;
 use crate::spelling::{self, Language};
 use crate::spelling_walk::{Direction, SpellingWalk};
-use crate::store::{Draft, Email, EmailId, Role, Store};
+use crate::store::{Contact, Draft, Email, EmailId, Role, Store};
 use crate::text_field::{self, TextField, TextFieldEvent};
 use crate::theme::{self, Theme, theme, ui_px};
 use crate::ui::{self, ButtonKind};
@@ -58,7 +65,11 @@ actions!(
         ToggleLanguage,
         DiscardDraft,
         PreviousMisspelling,
-        ToggleReplyQuote
+        ToggleReplyQuote,
+        SuggestNext,
+        SuggestPrevious,
+        PickSuggestion,
+        DismissSuggestions
     ]
 );
 
@@ -76,11 +87,31 @@ pub fn bind_keys(cx: &mut App) {
         // In a field, the field's own Escape runs first (and passes it on here).
         KeyBinding::new("escape", text_field::DismissMenu, context),
     ]);
+    // While contacts are suggested under a field, its keys go through them. Bound after the
+    // text field's (these are as deep as its own, and the later binding wins).
+    let context = Some("Suggesting > TextField");
+    cx.bind_keys([
+        KeyBinding::new("down", SuggestNext, context),
+        KeyBinding::new("up", SuggestPrevious, context),
+        KeyBinding::new("enter", PickSuggestion, context),
+        KeyBinding::new("escape", DismissSuggestions, context),
+    ]);
+}
+
+/// Contacts suggested under an address field, for what's being typed there.
+struct Suggesting {
+    field: Field,
+    items: Vec<Suggestion>,
+    /// The one Return picks.
+    selected: usize,
 }
 
 /// Me, beside a message being written (on the right, as mine are in a thread): how far down from
 /// the top of its sheet.
 pub const MARGIN_TOP: f32 = 18.;
+
+/// A contact's picture in the suggestions, across.
+const SUGGESTION_PICTURE: f32 = 24.;
 
 /// Me, writing `what` ("Reply", "New message"), for the margin beside the sheet: my name, from
 /// the identity in the settings.
@@ -340,6 +371,12 @@ pub struct ComposeView {
     /// Where the sheet was drawn last, in the window: where it folds up from when it's sent.
     sheet_bounds: Rc<Cell<Option<Bounds<Pixels>>>>,
     focus_handle: FocusHandle,
+    /// Contacts suggested under the address field being written in.
+    suggesting: Option<Suggesting>,
+    /// The contacts to suggest, read as the first is: they don't change while writing.
+    contacts: Option<Rc<Vec<Contact>>>,
+    /// A suggestion was just put in: the change that makes isn't typing, to suggest for.
+    picked: bool,
     _save_task: Option<Task<()>>,
     _subscriptions: Vec<Subscription>,
 }
@@ -453,6 +490,9 @@ impl ComposeView {
                         if field == Field::To {
                             this.recipients_changed(window, cx);
                         }
+                        if field.addresses() {
+                            this.suggest(field, cx);
+                        }
                         this.edited(cx);
                     }
                     TextFieldEvent::ExitDown => {
@@ -516,6 +556,9 @@ impl ComposeView {
             window: window.window_handle(),
             sheet_bounds: Rc::default(),
             focus_handle: cx.focus_handle(),
+            suggesting: None,
+            contacts: None,
+            picked: false,
             _save_task: None,
             _subscriptions: subscriptions,
         };
@@ -573,9 +616,197 @@ impl ComposeView {
         cx: &mut Context<Self>,
     ) {
         self.last_field = field;
+        self.suggesting = None;
         let field = self.field(field).clone();
         window.focus(&field.focus_handle(cx), cx);
         field.update(cx, |field, cx| field.move_cursor_to(at_end, window, cx));
+    }
+
+    /// What's typed in an address field changed: the contacts to suggest for the recipient at
+    /// the cursor (`contacts::suggest`), none of those in the field already.
+    fn suggest(&mut self, field: Field, cx: &mut Context<Self>) {
+        cx.notify();
+        if std::mem::take(&mut self.picked) {
+            self.suggesting = None;
+            return;
+        }
+        let entity = self.field(field).read(cx);
+        let (text, selection) = (entity.text().to_string(), entity.selection());
+        let at = address::recipient_at(&text, selection.end);
+        let query = text[at.clone()].trim();
+        // A whole recipient (`Name · email`, `Name <email>`) isn't looked for again.
+        if !selection.is_empty() || query.is_empty() || query.contains([address::DOT, '<']) {
+            self.suggesting = None;
+            return;
+        }
+        let others = format!("{}{}", &text[..at.start], &text[at.end..]);
+        let taken: Vec<String> = address::parse_list(&others)
+            .into_iter()
+            .map(|recipient| recipient.email)
+            .collect();
+        let contacts = self
+            .contacts
+            .get_or_insert_with(|| {
+                let store = cx.global::<Store>();
+                Rc::new(
+                    store
+                        .contacts()
+                        .log_err("read the contacts")
+                        .unwrap_or_default(),
+                )
+            })
+            .clone();
+        let items = contacts::suggest(&contacts, query, &taken);
+        if items.is_empty() {
+            debug_log(format_args!("suggested nothing for \"{query}\""));
+            self.suggesting = None;
+            return;
+        }
+        let shown: Vec<&str> = items.iter().map(|item| item.address.as_str()).collect();
+        debug_log(format_args!(
+            "suggested for \"{query}\": {}",
+            shown.join(", ")
+        ));
+        // An address typed whole is the one highlighted, whoever's primary comes first.
+        let selected = items
+            .iter()
+            .position(|item| item.address.eq_ignore_ascii_case(query))
+            .unwrap_or(0);
+        self.suggesting = Some(Suggesting {
+            field,
+            items,
+            selected,
+        });
+    }
+
+    /// ↓ (or ↑, `step` -1) in the suggestions: the next one, around.
+    fn step_suggestion(&mut self, step: isize, cx: &mut Context<Self>) {
+        if let Some(suggesting) = &mut self.suggesting {
+            let count = suggesting.items.len() as isize;
+            suggesting.selected = (suggesting.selected as isize + step).rem_euclid(count) as usize;
+            cx.notify();
+        }
+    }
+
+    /// Return, Tab or a click: suggestion `index` takes the place of what was typed for it,
+    /// `Name · email` (and a comma after it, at the end, for the next one).
+    fn pick_suggestion(&mut self, index: usize, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(suggesting) = self.suggesting.take() else {
+            return;
+        };
+        let Some(suggestion) = suggesting.items.get(index) else {
+            return;
+        };
+        let field = self.field(suggesting.field).clone();
+        let (text, cursor) = {
+            let field = field.read(cx);
+            (field.text().to_string(), field.selection().end)
+        };
+        let at = address::recipient_at(&text, cursor);
+        let mut recipient = suggestion.recipient().display();
+        if text[at.end..].trim().is_empty() {
+            recipient.push_str(", ");
+        }
+        let at = if recipient.ends_with(", ") {
+            at.start..text.len()
+        } else {
+            at
+        };
+        self.picked = true;
+        field.update(cx, |field, cx| field.replace(at, &recipient, window, cx));
+        debug_log(format_args!("picked suggestion {}", suggestion.address));
+        cx.notify();
+    }
+
+    fn dismiss_suggestions(&mut self, cx: &mut Context<Self>) {
+        if self.suggesting.take().is_some() {
+            debug_log(format_args!("dismissed the suggestions"));
+            cx.notify();
+        }
+    }
+
+    /// The suggestions, under the field they're for: each contact's picture and name by their
+    /// primary address, their other addresses that match under it. The one Return picks is
+    /// highlighted; the mouse highlights the one under it.
+    fn render_suggestions(&self, suggesting: &Suggesting, cx: &mut Context<Self>) -> AnyElement {
+        let theme = theme(cx).clone();
+        let rows = suggesting.items.iter().enumerate().map(|(index, item)| {
+            let selected = index == suggesting.selected;
+            let (text, faint) = if selected {
+                (theme.accent_text, theme.accent_text.opacity(0.75))
+            } else {
+                (theme.text, theme.secondary_text)
+            };
+            let picture = item
+                .has_picture
+                .then(|| avatars::of(item.contact, cx))
+                .flatten();
+            let address = div()
+                .font_family(theme::MONO)
+                .text_size(ui_px(13.))
+                .text_color(faint)
+                .child(item.address.clone());
+            div()
+                .id(("suggestion", index))
+                .relative()
+                .flex()
+                .items_center()
+                .gap(px(8.))
+                .px(px(8.))
+                .py(px(4.))
+                .rounded(px(6.))
+                .cursor_pointer()
+                .text_color(text)
+                .when(selected, |row| row.bg(theme.accent))
+                .when(item.primary, |row| {
+                    row.child(margin::picture_of(SUGGESTION_PICTURE, picture, &theme))
+                        .when(!item.name.is_empty(), |row| {
+                            row.child(
+                                div()
+                                    .font_weight(gpui::FontWeight::SEMIBOLD)
+                                    .child(item.name.clone()),
+                            )
+                            .child(ui::name_dot(&theme).when(selected, |dot| dot.text_color(faint)))
+                        })
+                })
+                // Another address of theirs: under the primary, past its picture.
+                .when(!item.primary, |row| {
+                    row.pl(px(8. + SUGGESTION_PICTURE + 8.))
+                })
+                .child(address)
+                .on_hover(cx.listener(move |this, hovered: &bool, _, cx| {
+                    if let Some(suggesting) = this.suggesting.as_mut().filter(|_| *hovered) {
+                        suggesting.selected = index;
+                        cx.notify();
+                    }
+                }))
+                // The keyboard stays in the field.
+                .on_mouse_down(
+                    MouseButton::Left,
+                    cx.listener(move |this, _, window, cx| {
+                        window.prevent_default();
+                        cx.stop_propagation();
+                        this.pick_suggestion(index, window, cx);
+                    }),
+                )
+                .child(
+                    canvas(
+                        move |bounds, _, _| {
+                            layout::log_position(format!("suggestion {index}"), bounds.center())
+                        },
+                        |_, _, _, _| {},
+                    )
+                    .absolute()
+                    .top_0()
+                    .left_0()
+                    .size_full(),
+                )
+        });
+        theme::menu_panel(cx)
+            .min_w(px(320.))
+            .on_mouse_down_out(cx.listener(|this, _, _, cx| this.dismiss_suggestions(cx)))
+            .children(rows)
+            .into_any_element()
     }
 
     /// The fields in their order, as ⌘S goes through them (`Field as usize`).
@@ -606,6 +837,16 @@ impl ComposeView {
     /// Tab (and Return in a one-line field): the next field, or in a spelling menu, the next
     /// misspelled word.
     fn next_field(&mut self, _: &NextField, window: &mut Window, cx: &mut Context<Self>) {
+        // Contacts suggested under the field: the one highlighted goes in first.
+        let highlighted = self
+            .suggesting
+            .as_ref()
+            .filter(|suggesting| Some(suggesting.field) == self.focused_field(window, cx))
+            .map(|suggesting| suggesting.selected);
+        if let Some(index) = highlighted {
+            self.pick_suggestion(index, window, cx);
+        }
+        self.suggesting = None;
         let fields = self.fields();
         if SpellingWalk::menu_open(&fields, window, cx) {
             return self.spelling.go(&fields, Direction::Forward, window, cx);
@@ -911,9 +1152,22 @@ impl ComposeView {
         (visible.size.height > px(0.)).then_some(visible)
     }
 
-    fn render_row(&self, label: &'static str, field: Field, cx: &mut Context<Self>) -> AnyElement {
+    fn render_row(
+        &self,
+        label: &'static str,
+        field: Field,
+        suggesting: Option<Field>,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let menu = self
+            .suggesting
+            .as_ref()
+            .filter(|_| suggesting == Some(field))
+            .map(|suggesting| self.render_suggestions(suggesting, cx));
         let theme = theme(cx);
         div()
+            // Its keys go through the suggestions (`bind_keys`).
+            .when(menu.is_some(), |row| row.key_context("Suggesting"))
             .flex()
             .items_center()
             .gap(px(12.))
@@ -938,17 +1192,35 @@ impl ComposeView {
             )
             .child(
                 div()
+                    .relative()
                     .flex_1()
                     .min_w_0()
                     .text_size(ui_px(16.))
                     .line_height(ui_px(23.))
-                    .child(self.field(field).clone()),
+                    .child(self.field(field).clone())
+                    .children(menu.map(|menu| {
+                        // Under the row's line, its rows' text in line with the field's.
+                        div()
+                            .absolute()
+                            .top_full()
+                            .left(px(-13.))
+                            .pt(px(14.))
+                            .child(
+                                deferred(anchored().snap_to_window_with_margin(px(8.)).child(menu))
+                                    .priority(ui::layer::MENUS),
+                            )
+                    })),
             )
             .into_any_element()
     }
 
     /// The sheet: the addresses and the subject, the text, and the signature under it.
-    fn render_sheet(&self, theme: &Theme, cx: &mut Context<Self>) -> AnyElement {
+    fn render_sheet(
+        &self,
+        theme: &Theme,
+        suggesting: Option<Field>,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
         // Only shown: a failed read shows none (sending reads it again, and says so).
         let signature = cx
             .global::<Store>()
@@ -982,7 +1254,7 @@ impl ComposeView {
                 .left_0()
                 .size_full(),
             )
-            .child(self.render_row("To", Field::To, cx))
+            .child(self.render_row("To", Field::To, suggesting, cx))
             .children(self.error.clone().map(|error| {
                 div()
                     .pt(px(6.))
@@ -990,9 +1262,9 @@ impl ComposeView {
                     .text_color(theme.danger)
                     .child(error)
             }))
-            .child(self.render_row("Cc", Field::Cc, cx))
-            .child(self.render_row("Bcc", Field::Bcc, cx))
-            .child(self.render_row("Subject", Field::Subject, cx))
+            .child(self.render_row("Cc", Field::Cc, suggesting, cx))
+            .child(self.render_row("Bcc", Field::Bcc, suggesting, cx))
+            .child(self.render_row("Subject", Field::Subject, suggesting, cx))
             .child(
                 div()
                     .pt(px(22.))
@@ -1137,7 +1409,13 @@ impl Render for ComposeView {
             self.last_field = field;
         }
         let theme = theme(cx).clone();
-        let sheet = self.render_sheet(&theme, cx);
+        // Suggestions show under the field that has the keyboard, only.
+        let suggesting = self
+            .suggesting
+            .as_ref()
+            .map(|suggesting| suggesting.field)
+            .filter(|field| self.field(*field).focus_handle(cx).is_focused(window));
+        let sheet = self.render_sheet(&theme, suggesting, cx);
         let view = div()
             .key_context("Compose")
             .track_focus(&self.focus_handle)
@@ -1148,6 +1426,15 @@ impl Render for ComposeView {
             .on_action(cx.listener(Self::discard))
             .on_action(cx.listener(Self::previous_misspelling))
             .on_action(cx.listener(Self::toggle_quote))
+            .on_action(cx.listener(|this, _: &SuggestNext, _, cx| this.step_suggestion(1, cx)))
+            .on_action(cx.listener(|this, _: &SuggestPrevious, _, cx| this.step_suggestion(-1, cx)))
+            .on_action(cx.listener(|this, _: &PickSuggestion, window, cx| {
+                let index = this.suggesting.as_ref().map_or(0, |s| s.selected);
+                this.pick_suggestion(index, window, cx)
+            }))
+            .on_action(
+                cx.listener(|this, _: &DismissSuggestions, _, cx| this.dismiss_suggestions(cx)),
+            )
             .on_action(cx.listener(|this, _: &CloseWindow, window, cx| this.close(window, cx)))
             .on_action(
                 cx.listener(|this, _: &text_field::DismissMenu, window, cx| this.close(window, cx)),

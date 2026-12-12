@@ -808,6 +808,17 @@ impl TextField {
         cx.notify();
     }
 
+    /// Puts `text` where `range` was, the cursor after it, as typing it would (⌘Z takes it back).
+    pub fn replace(
+        &mut self,
+        range: Range<usize>,
+        text: &str,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.edit(range, text, EditKind::Other, window, cx);
+    }
+
     pub fn set_text(&mut self, text: &str, cursor: usize, cx: &mut Context<Self>) {
         self.content = text.to_owned();
         if self.rich {
