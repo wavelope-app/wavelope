@@ -46,6 +46,8 @@ const BOTTOM: f32 = 10.;
 const GAP: f32 = 8.;
 /// How much lower (and shorter) a drawer level is than one pulled out.
 const LEVEL: f32 = 5.;
+/// How far up from the page's bottom edge the drawers' row reaches (the one pulled out).
+pub(super) const ROW_TOP: f32 = BOTTOM + ROW_HEIGHT;
 /// How much a drawer swallowing an envelope comes out, at most (`flight::gulp_scale`'s growth,
 /// 0.26 at most, times this): about as far as from level to pulled out.
 const GULP_PULL: f32 = 20.;

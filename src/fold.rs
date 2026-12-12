@@ -18,8 +18,9 @@ use std::f32::consts::PI;
 use std::time::{Duration, Instant};
 
 use gpui::{
-    App, Background, Bounds, BoxShadow, ColorSpace, ContentMask, Corners, Global, PathBuilder,
-    Pixels, Point, Window, canvas, linear_color_stop, linear_gradient, point, prelude::*, px, size,
+    App, Background, Bounds, BoxShadow, ColorSpace, ContentMask, Corners, Global, Hsla,
+    PathBuilder, Pixels, Point, Window, canvas, linear_color_stop, linear_gradient, point,
+    prelude::*, px, size,
 };
 
 use crate::debug_log;
@@ -168,10 +169,20 @@ pub fn sheet<E: Styled + ParentElement>(
     shadow: Vec<BoxShadow>,
     theme: &Theme,
 ) -> E {
+    paper(sheet, folding, size, shadow, theme.sheet)
+}
+
+/// As `sheet`, the paper `color` (a row marked: `Theme::marked_sheet`).
+pub fn paper<E: Styled + ParentElement>(
+    sheet: E,
+    folding: Option<Folding>,
+    size: f32,
+    shadow: Vec<BoxShadow>,
+    color: Hsla,
+) -> E {
     let Some(folding) = folding.filter(|folding| !folding.is_flat()) else {
-        return sheet.bg(theme.sheet).shadow(shadow);
+        return sheet.bg(color).shadow(shadow);
     };
-    let color = theme.sheet;
     sheet.child(
         canvas(
             |_, _, _| {},

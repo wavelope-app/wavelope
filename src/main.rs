@@ -33,6 +33,7 @@ mod mail;
 mod mail_file;
 mod mail_list;
 mod margin;
+mod marks;
 mod memo;
 mod navigation;
 mod original;
@@ -271,6 +272,7 @@ fn init(store: Store, cx: &mut App) {
     spelling::init(cx);
     mail::init(cx);
     email_view::init(cx);
+    marks::init(cx);
     text_field::bind_keys(cx);
     mail_list::bind_keys(cx);
     contact_list::bind_keys(cx);

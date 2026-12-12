@@ -163,8 +163,9 @@ pub enum MailEvent {
 
 #[derive(Default)]
 pub struct Mail {
-    /// Actions since launch, the last one last. ⌘Z undoes them one at a time.
-    undo_stack: Vec<Done>,
+    /// Actions since launch, the last one last, each what one key did: to a message, or to every
+    /// row marked (`perform_all`). ⌘Z undoes them one at a time.
+    undo_stack: Vec<Vec<Done>>,
 }
 
 impl EventEmitter<MailEvent> for Mail {}
@@ -233,6 +234,15 @@ impl Ask {
         }
     }
 
+    /// What's logged as it's asked about `count` messages at once, marked (`perform_all`).
+    pub fn what_of_many(self, count: usize) -> String {
+        match self {
+            Ask::News => format!("moving the senders of {count} emails to news"),
+            Ask::Spam => format!("moving {count} emails to spam"),
+            Ask::Block => format!("blocking the senders of {count} emails"),
+        }
+    }
+
     /// What's logged as it's asked (`asked about …`) or cancelled (`cancelled …`).
     pub fn what(self, id: EmailId, sender: &Address) -> String {
         match self {
@@ -289,7 +299,7 @@ impl Mail {
         let done = apply(cx.global::<Store>(), action, email_id)?;
         match &done {
             Some(done) => {
-                self.undo_stack.push(done.clone());
+                self.undo_stack.push(vec![done.clone()]);
                 cx.emit(MailEvent::Changed);
             }
             None => {
@@ -303,21 +313,54 @@ impl Mail {
         Ok(done)
     }
 
-    /// ⌘Z: puts back what the last action changed. Returns it.
-    pub fn undo(&mut self, cx: &mut Context<Self>) -> Result<Option<Done>> {
-        let Some(done) = self.undo_stack.pop() else {
+    /// Does `action` to each of the messages `ids` (the rows marked, or a count's), in one
+    /// transaction, and makes it one thing for ⌘Z to undo. Returns what was done; a message it
+    /// refuses is logged as `perform` logs it, and shakes only if it refuses all of them.
+    pub fn perform_all(
+        &mut self,
+        action: MailAction,
+        ids: &[EmailId],
+        cx: &mut Context<Self>,
+    ) -> Result<Vec<Done>> {
+        let results = apply_all(cx.global::<Store>(), action, ids)?;
+        let done: Vec<Done> = results
+            .iter()
+            .filter_map(|(_, done)| done.clone())
+            .collect();
+        for (id, _) in results.iter().filter(|(_, done)| done.is_none()) {
+            debug_log(format_args!("refused {} of email {id}", action.code()));
+            if done.is_empty() {
+                shake::start(*id, cx);
+            }
+        }
+        if !done.is_empty() {
+            self.undo_stack.push(done.clone());
+            cx.emit(MailEvent::Changed);
+        }
+        Ok(done)
+    }
+
+    /// ⌘Z: puts back what the last action changed (to every message it was done to). Returns
+    /// it.
+    pub fn undo(&mut self, cx: &mut Context<Self>) -> Result<Option<Vec<Done>>> {
+        let Some(group) = self.undo_stack.pop() else {
             return Ok(None);
         };
-        if let Err(error) = revert(cx.global::<Store>(), &done) {
-            self.undo_stack.push(done);
+        let reverted = cx
+            .global::<Store>()
+            .in_transaction(|store| group.iter().rev().try_for_each(|done| revert(store, done)));
+        if let Err(error) = reverted {
+            self.undo_stack.push(group);
             return Err(error);
         }
-        debug_log(format_args!(
-            "undid {} of email {}",
-            done.label, done.email_id
-        ));
+        for done in &group {
+            debug_log(format_args!(
+                "undid {} of email {}",
+                done.label, done.email_id
+            ));
+        }
         cx.emit(MailEvent::Changed);
-        Ok(Some(done))
+        Ok(Some(group))
     }
 
     /// Empties the Trash: everything in it deleted for good, after asking (`confirm.rs`).
@@ -365,9 +408,12 @@ impl Mail {
         }
         // What was done to a message gone, or to a thread gone with it, has nothing to put back.
         let store = cx.global::<Store>();
-        self.undo_stack.retain(|done| {
-            !destroyed.contains(&done.email_id)
-                && matches!(store.thread_state(done.thread_id), Ok(Some(_)))
+        self.undo_stack.retain_mut(|group| {
+            group.retain(|done| {
+                !destroyed.contains(&done.email_id)
+                    && matches!(store.thread_state(done.thread_id), Ok(Some(_)))
+            });
+            !group.is_empty()
         });
         cx.emit(MailEvent::Changed);
         Ok(destroyed.len())
@@ -432,6 +478,31 @@ impl Mail {
 /// draft).
 pub fn apply(store: &Store, action: MailAction, email_id: EmailId) -> Result<Option<Done>> {
     store.in_transaction(|store| change(store, action, email_id))
+}
+
+/// `apply`, to each of messages `ids`, in one transaction: what each did (`None`, refused). `m`
+/// leaves them all alike: all read if any of their threads had something unread (those all read
+/// left out), all unread if none had.
+pub fn apply_all(
+    store: &Store,
+    action: MailAction,
+    ids: &[EmailId],
+) -> Result<Vec<(EmailId, Option<Done>)>> {
+    store.in_transaction(|store| {
+        let unread = |id| Ok::<_, anyhow::Error>(store.thread(id)?.iter().any(|email| !email.seen));
+        let mut ids = ids.to_vec();
+        if matches!(action, MailAction::ToggleThreadRead) {
+            let unread_ones: Vec<EmailId> = (ids.iter().copied())
+                .filter_map(|id| unread(id).map(|unread| unread.then_some(id)).transpose())
+                .collect::<Result<_>>()?;
+            if !unread_ones.is_empty() {
+                ids = unread_ones;
+            }
+        }
+        ids.into_iter()
+            .map(|id| Ok((id, change(store, action, id)?)))
+            .collect()
+    })
 }
 
 fn change(store: &Store, action: MailAction, email_id: EmailId) -> Result<Option<Done>> {

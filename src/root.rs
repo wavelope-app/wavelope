@@ -46,6 +46,7 @@ use crate::keys::*;
 use crate::layout;
 use crate::mail::{self, MailAction, MailEvent};
 use crate::mail_list::{self, COLUMN_WIDTH, ListMode, MailList, MailListEvent};
+use crate::marks;
 use crate::navigation::Tab;
 use crate::settings_page::SettingsPage;
 use crate::store::{Contact, ContactId, EmailId, Mailbox, Purge, Role, Store};
@@ -754,14 +755,21 @@ impl Root {
     // MARK: Actions on mail
 
     /// Does `action` to the message the page is about (once asked, if it asks first:
-    /// `confirm::act`).
+    /// `confirm::act`); on a list, to every row marked, or with a count to as many from the
+    /// cursor down (`MailList::targets`), asked once for all of them.
     fn act(&mut self, action: MailAction, window: &mut Window, cx: &mut Context<Self>) {
         self.open_menu = None;
+        let count = marks::take(cx);
         // On a list's row, `m` is the thread's: all of it read, or its newest unread.
         let action = match (&self.page, action) {
             (Page::List, MailAction::ToggleRead) => MailAction::ToggleThreadRead,
             _ => action,
         };
+        if matches!(self.page, Page::List)
+            && let Some(ids) = self.list.read(cx).targets(count)
+        {
+            return confirm::act_all(self, action, ids, window, cx);
+        }
         if let Some(id) = self.target(cx) {
             confirm::act(self, action, id, window, cx);
         }
@@ -1023,7 +1031,27 @@ impl Root {
     fn undo(&mut self, _: &text_field::Undo, window: &mut Window, cx: &mut Context<Self>) {
         self.open_menu = None;
         let result = mail::mail(cx).update(cx, |mail, cx| mail.undo(cx));
-        let Some(Some(done)) = result.log_err("undo") else {
+        let Some(Some(group)) = result.log_err("undo") else {
+            return;
+        };
+        // Done to many rows at once (marked): they're back in the list, the first selected, and
+        // one envelope flies back, to it.
+        let [done] = &group[..] else {
+            let ids: Vec<EmailId> = group.iter().map(|done| done.email_id).collect();
+            let (first, came_back) = self.list.update(cx, |list, cx| {
+                list.reload(cx);
+                let first = list.first_of(&ids, cx);
+                if let Some(first) = first {
+                    list.select(first, cx);
+                }
+                let came_back = (group.iter())
+                    .find(|done| Some(done.email_id) == first)
+                    .and_then(|done| done.to);
+                (first.and_then(|first| list.row_for(first, cx)), came_back)
+            });
+            if let (Page::List, Some(to), Some(from)) = (&self.page, first, came_back) {
+                self.fly_back(to, from, false, cx);
+            }
             return;
         };
         let id = done.email_id;
@@ -1387,9 +1415,10 @@ impl Root {
         }
     }
 
-    /// A key no binding took: on a layout like Slovak, the number row types letters (+ ľ š …),
-    /// so `1`…`4` and `⌘1`…`⌘4` (the tabs) are read here by position. Plain digits type in a text
-    /// field.
+    /// A key no binding took: the digits, by position, as on a layout like Slovak the number row
+    /// types letters (+ ľ š …). `⌘1`…`⌘5` are the tabs (bound, but not on such a layout), `⌘0`
+    /// the ⋮ menu. Alone, on a list, a digit is a count, for the key after it (`marks.rs`), and
+    /// `0` alone the ⋮ menu. Plain digits type in a text field.
     fn number_row(&mut self, event: &KeyDownEvent, window: &mut Window, cx: &mut Context<Self>) {
         // A question over the page keeps the keys.
         if self.asking.is_some() {
@@ -1412,12 +1441,18 @@ impl Root {
         let Some(digit) = number_row_digit(&event.keystroke, key_equivalents) else {
             return;
         };
+        let on_list = matches!(self.page, Page::List | Page::Contacts) && self.open_menu.is_none();
+        if !event.keystroke.modifiers.platform && on_list && marks::type_digit(digit, cx) {
+            cx.stop_propagation();
+            cx.notify();
+            return;
+        }
         // 0 is the ⋮ menu.
         if digit == 0 {
             cx.stop_propagation();
             return self.toggle_more_menu(&ToggleMoreMenu, window, cx);
         }
-        let Some(tab) = Tab::numbered(digit) else {
+        let Some(tab) = Tab::numbered(digit).filter(|_| event.keystroke.modifiers.platform) else {
             return;
         };
         cx.stop_propagation();
@@ -1910,6 +1945,16 @@ impl Asks for Root {
         }
     }
 
+    fn act_on_all(
+        &mut self,
+        action: MailAction,
+        ids: &[EmailId],
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.act_on_all_rows(action, ids, window, cx);
+    }
+
     /// Does `action` to message `id`: says so, flies it where it went, and goes on.
     fn act_on(
         &mut self,
@@ -1945,7 +1990,7 @@ impl Asks for Root {
             let spam = to == Mailbox::Junk;
             let lift = self
                 .list
-                .update(cx, |list, cx| list.send_off(id, started, spam, cx));
+                .update(cx, |list, cx| list.send_off(&[id], started, spam, cx));
             if let Some(flight) = &mut self.flight {
                 flight.in_list = lift;
             }
@@ -1957,6 +2002,107 @@ impl Asks for Root {
         {
             self.go_on(done.email_id, &thread, &listed, at, window, cx);
         }
+    }
+}
+
+impl Root {
+    /// Does `action` to each of the rows `ids` (marked, or a count's), unmarked: their rows go
+    /// together, and one envelope flies, from the cursor's row (or the first that went).
+    fn act_on_all_rows(
+        &mut self,
+        action: MailAction,
+        ids: &[EmailId],
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.list.update(cx, |list, cx| list.unmark(cx));
+        // Where they are now, before they go: where the envelope flies from.
+        let from: HashMap<EmailId, Bounds<Pixels>> = (ids.iter())
+            .filter_map(|&id| Some((id, self.bounds_of(id, cx)?)))
+            .collect();
+        let cursor = self.list.read(cx).selected();
+        let result = mail::mail(cx).update(cx, |mail, cx| mail.perform_all(action, ids, cx));
+        let Some(done) = result.log_err(format_args!("change {} messages", ids.len())) else {
+            return;
+        };
+        let lead = (done.iter().filter(|done| done.to.is_some())).min_by_key(|done| {
+            (
+                Some(done.email_id) != cursor,
+                !from.contains_key(&done.email_id),
+            )
+        });
+        if let Some(lead) = lead
+            && let Some(to) = lead.to
+            && let Some(&bounds) = from.get(&lead.email_id)
+            && let Some(started) = self.fly(lead.email_id, Some(bounds), to, window, cx)
+        {
+            let spam = to == Mailbox::Junk;
+            // The lead first: its envelope's the one the flight takes.
+            let moved = std::iter::once(lead.email_id)
+                .chain(done.iter().map(|done| done.email_id))
+                .filter(|&id| from.contains_key(&id))
+                .collect::<Vec<_>>();
+            let lift = self
+                .list
+                .update(cx, |list, cx| list.send_off(&moved, started, spam, cx));
+            if let Some(flight) = &mut self.flight {
+                flight.in_list = lift;
+            }
+        } else {
+            self.list.update(cx, |list, cx| list.reload(cx));
+        }
+    }
+
+    /// What the keys are doing on a list, over its bottom edge: the count typed (`4`, waiting for
+    /// its key), or the rows marked and how to stop.
+    fn render_marks_status(&self, theme: &Theme, cx: &App) -> Option<AnyElement> {
+        let marks = match self.page {
+            Page::List => self.list.read(cx).marks_status(),
+            Page::Contacts => self.contacts.read(cx).marks_status(),
+            _ => return None,
+        };
+        let (text, key, then): (SharedString, &'static str, &'static str) =
+            match (marks::pending(cx), marks) {
+                (Some(count), _) => (format!("{count}×").into(), "Esc", "never mind"),
+                (None, Some((marked, true))) => (format!("Marking {marked}").into(), "V", "stop"),
+                (None, Some((marked, false))) => {
+                    (format!("{marked} marked").into(), "Esc", "clear")
+                }
+                (None, None) => return None,
+            };
+        // In the mist over the drawers, above their row.
+        let bottom = if self.shows_drawers(cx) {
+            drawers::ROW_TOP + 12.
+        } else {
+            16.
+        };
+        Some(
+            div()
+                .absolute()
+                .left_0()
+                .right_0()
+                .bottom(px(bottom))
+                .flex()
+                .justify_center()
+                .child(
+                    div()
+                        .flex()
+                        .items_center()
+                        .gap(px(8.))
+                        .px(px(12.))
+                        .py(px(4.))
+                        .rounded_full()
+                        .bg(theme.surface)
+                        .shadow(theme::card_shadow(theme))
+                        .text_size(ui_px(13.))
+                        .line_height(ui_px(20.))
+                        .child(ui::selection_dot(theme))
+                        .child(div().font_weight(gpui::FontWeight::SEMIBOLD).child(text))
+                        .child(ui::key_hint(key, theme))
+                        .child(div().text_color(theme.secondary_text).child(then)),
+                )
+                .into_any_element(),
+        )
     }
 }
 
@@ -2171,6 +2317,7 @@ impl Render for Root {
                         self.shows_drawers(cx)
                             .then(|| self.render_drawers(gulp, &theme, cx)),
                     )
+                    .children(self.render_marks_status(&theme, cx))
                     .children(self.asking.as_ref().map(Asking::render)),
             )
             .children(in_air.map(|frame| {

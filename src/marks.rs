@@ -1,0 +1,208 @@
+//! Vim's combos in a list (TASK.md's "VIM inspired combos"): a count typed before a key, and rows
+//! marked to do something to all of them at once.
+//!
+//! A count is digits on the number row, plain, before a key (`Count`): `4a` archives the row the
+//! cursor's on and the three under it, `3j` goes three rows down, `5G` to the fifth. `0` alone is
+//! the ⋮ menu, and after a digit a digit (`10j`). Any other key ends it, used or not. The tabs are
+//! on `⌘1`…`⌘5`.
+//!
+//! Marking (`Marks`): `v` starts at the row the cursor's on, and every row between it and the
+//! cursor is marked as the cursor moves (j and k, a count, the mouse); `v` again stops, those rows
+//! staying marked, so another stretch can be marked elsewhere. Escape unmarks them all. A key that
+//! does something to a message then does it to every row marked (`MailList::targets`), and they're
+//! unmarked. A marked row's sheet is gold.
+
+use gpui::{App, Global};
+
+use crate::debug_log;
+
+/// Rows marked, by what each is (`K`: a thread, a contact), as `v` marks them.
+#[derive(Clone, Debug)]
+pub struct Marks<K> {
+    /// Marked by the stretches before, in the order they were.
+    marked: Vec<K>,
+    /// Marking: from this row to the cursor.
+    from: Option<K>,
+}
+
+impl<K> Default for Marks<K> {
+    fn default() -> Self {
+        Self {
+            marked: Vec::new(),
+            from: None,
+        }
+    }
+}
+
+impl<K: Clone + PartialEq> Marks<K> {
+    /// `v` is on: the cursor marks as it goes.
+    pub fn marking(&self) -> bool {
+        self.from.is_some()
+    }
+
+    /// Nothing's marked, and `v` is off.
+    pub fn is_empty(&self) -> bool {
+        self.marked.is_empty() && self.from.is_none()
+    }
+
+    /// `v`: marking from `cursor`, or, marking, stopped, the stretch staying marked (`order` is
+    /// the list's rows, in order).
+    pub fn toggle(&mut self, cursor: Option<&K>, order: &[K]) {
+        match self.from.take() {
+            Some(from) => {
+                for key in stretch(&from, cursor, order) {
+                    if !self.marked.contains(&key) {
+                        self.marked.push(key);
+                    }
+                }
+            }
+            None => self.from = cursor.cloned(),
+        }
+    }
+
+    /// Escape, or done: none marked, `v` off. Whether any were.
+    pub fn clear(&mut self) -> bool {
+        let any = !self.is_empty();
+        self.marked.clear();
+        self.from = None;
+        any
+    }
+
+    /// Every row marked, in the list's order, the cursor on `cursor`.
+    pub fn all(&self, cursor: Option<&K>, order: &[K]) -> Vec<K> {
+        let stretch = match &self.from {
+            Some(from) => stretch(from, cursor, order),
+            None => Vec::new(),
+        };
+        (order.iter())
+            .filter(|key| self.marked.contains(key) || stretch.contains(key))
+            .cloned()
+            .collect()
+    }
+
+    /// The rows listed now: what's gone isn't marked, and marking from a row that's gone stops.
+    pub fn keep(&mut self, order: &[K]) {
+        self.marked.retain(|key| order.contains(key));
+        if self.from.as_ref().is_some_and(|from| !order.contains(from)) {
+            self.from = None;
+        }
+    }
+}
+
+/// The rows from `from` to `cursor`, either way, both in (`from` alone without a cursor).
+fn stretch<K: Clone + PartialEq>(from: &K, cursor: Option<&K>, order: &[K]) -> Vec<K> {
+    let Some(start) = order.iter().position(|key| key == from) else {
+        return Vec::new();
+    };
+    let end =
+        (cursor.and_then(|cursor| order.iter().position(|key| key == cursor))).unwrap_or(start);
+    order[start.min(end)..=start.max(end)].to_vec()
+}
+
+/// A count typed on the number row, waiting for the key it's for. Set by `Root::number_row`; the
+/// key's action takes it (`take`); any other key ends it (`init`).
+#[derive(Default)]
+pub struct Count {
+    count: Option<usize>,
+}
+
+impl Global for Count {}
+
+/// As high as a count goes: past any list.
+const MOST: usize = 9999;
+
+/// Every key that isn't a digit of the count ends it, after its action had the chance to take
+/// it. gpui tells the observers of a key only if what took it let it go on, or if an action took
+/// it: `Root::number_row` stops a digit of the count, so it doesn't end it. Nor does ⇧ alone (no
+/// keystroke), before `G`.
+pub fn init(cx: &mut App) {
+    cx.set_global(Count::default());
+    cx.observe_keystrokes(|_, window, cx| {
+        if cx.global::<Count>().count.is_some() {
+            cx.global_mut::<Count>().count = None;
+            debug_log(format_args!("count ended"));
+            // The page says it's waiting no more.
+            window.refresh();
+        }
+    })
+    .detach();
+}
+
+/// `digit` typed for a count: whether it went into it. `0` doesn't start one (it's the ⋮ menu).
+pub fn type_digit(digit: u32, cx: &mut App) -> bool {
+    let Some(count) = add_digit(cx.global::<Count>().count, digit) else {
+        return false;
+    };
+    cx.global_mut::<Count>().count = Some(count);
+    debug_log(format_args!("count {count}"));
+    true
+}
+
+/// The count with `digit` after it: none for a `0` that would start it.
+fn add_digit(count: Option<usize>, digit: u32) -> Option<usize> {
+    match (count, digit) {
+        (None, 0) => None,
+        (None, digit) => Some(digit as usize),
+        (Some(count), digit) => Some((count * 10 + digit as usize).min(MOST)),
+    }
+}
+
+/// The count typed, if any, for the key it was for: it's used.
+pub fn take(cx: &mut App) -> Option<usize> {
+    // Read first: `global_mut` tells the global's observers it changed.
+    cx.global::<Count>().count?;
+    cx.global_mut::<Count>().count.take()
+}
+
+/// The count waiting for its key, for the page to show.
+pub fn pending(cx: &App) -> Option<usize> {
+    cx.try_global::<Count>().and_then(|count| count.count)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn v_marks_a_stretch_and_again_keeps_it_for_another() {
+        let order = [1, 2, 3, 4, 5, 6];
+        let mut marks = Marks::default();
+        assert!(marks.is_empty());
+        marks.toggle(Some(&2), &order);
+        assert!(marks.marking());
+        assert_eq!(marks.all(Some(&2), &order), [2]);
+        // The cursor down two: those between are marked; back up past where it started, the
+        // stretch turns round.
+        assert_eq!(marks.all(Some(&4), &order), [2, 3, 4]);
+        assert_eq!(marks.all(Some(&1), &order), [1, 2]);
+        marks.toggle(Some(&3), &order);
+        assert!(!marks.marking());
+        assert_eq!(marks.all(Some(&6), &order), [2, 3]);
+        // Another stretch, further down: both, in the list's order.
+        marks.toggle(Some(&6), &order);
+        assert_eq!(marks.all(Some(&5), &order), [2, 3, 5, 6]);
+        assert!(marks.clear());
+        assert!(marks.all(Some(&5), &order).is_empty());
+        assert!(!marks.clear());
+    }
+
+    #[test]
+    fn what_leaves_the_list_is_unmarked() {
+        let mut marks = Marks::default();
+        marks.toggle(Some(&1), &[1, 2, 3]);
+        marks.toggle(Some(&2), &[1, 2, 3]);
+        marks.toggle(Some(&3), &[1, 2, 3]);
+        marks.keep(&[2, 4]);
+        assert!(!marks.marking());
+        assert_eq!(marks.all(Some(&4), &[2, 4]), [2]);
+    }
+
+    #[test]
+    fn a_count_is_its_digits_0_alone_none() {
+        assert_eq!(add_digit(None, 0), None);
+        assert_eq!(add_digit(None, 4), Some(4));
+        assert_eq!(add_digit(Some(1), 0), Some(10));
+        assert_eq!(add_digit(Some(12), 5), Some(125));
+        assert_eq!(add_digit(Some(9999), 9), Some(MOST));
+    }
+}

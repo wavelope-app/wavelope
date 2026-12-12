@@ -39,7 +39,7 @@ pub fn run(ui: &mut Ui) -> Checked {
         let line = format!("showed tab {mailbox}");
         ui.key_logs(key, &format!("shows {mailbox}"), &line)?;
     }
-    ui.key_logs("1", "1 back to the inbox", "showed tab inbox")?;
+    ui.key_logs("cmd-1", "⌘1 back to the inbox", "showed tab inbox")?;
 
     ui.step("⌥Tab and ⇧⌥Tab go from tab to tab of the toolbar's, and around; the digits are the tabs alone");
     ui.key_logs("alt-tab", "⌥Tab from the inbox: Sent", "showed tab sent")?;
@@ -67,11 +67,18 @@ pub fn run(ui: &mut Ui) -> Checked {
         "⌥Tab from there: Sent, the tab after the Inbox",
         "showed tab sent",
     )?;
-    ui.key_logs("4", "4 shows Drafts", "showed tab drafts")?;
-    ui.key_logs("5", "5 shows Contacts, the last tab", "showed tab contacts")?;
+    ui.key_logs("cmd-4", "⌘4 shows Drafts", "showed tab drafts")?;
+    ui.key_logs(
+        "cmd-5",
+        "⌘5 shows Contacts, the last tab",
+        "showed tab contacts",
+    )?;
     ui.log_mark();
-    ui.key("6 cmd-6");
+    ui.key("cmd-6");
     let showed = ui.log_since("showed tab");
-    ui.check("6 and ⌘6 show nothing", !showed)?;
-    ui.key_logs("1", "1 back to the inbox", "showed tab inbox")
+    ui.check("⌘6 shows nothing", !showed)?;
+    ui.key_logs("4", "4 alone is a count", "count 4")?;
+    let showed = ui.log_since("showed tab");
+    ui.check("not a tab", !showed)?;
+    ui.key_logs("cmd-1", "⌘1 back to the inbox", "showed tab inbox")
 }

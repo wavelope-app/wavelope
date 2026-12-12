@@ -171,16 +171,11 @@ show_actions!(
     ShowBlocked => Blocked,
 );
 
-/// ⌘1…⌘4 and, outside a text field, 1…4: the mailboxes' tabs on the toolbar (`Mailbox::TABS`);
-/// ⌘5 and 5 the last, Contacts (`CONTACTS_DIGIT`). Nothing else: the drawers open with ⇧ and their
-/// keys.
-const DIGITS: [(&str, &str); Mailbox::TABS.len()] = [
-    ("cmd-1", "1"),
-    ("cmd-2", "2"),
-    ("cmd-3", "3"),
-    ("cmd-4", "4"),
-];
-const CONTACTS_DIGIT: (&str, &str) = ("cmd-5", "5");
+/// ⌘1…⌘4: the mailboxes' tabs on the toolbar (`Mailbox::TABS`); ⌘5 the last, Contacts
+/// (`CONTACTS_DIGIT`). Nothing else: the drawers open with ⇧ and their keys. The digits alone are
+/// a count, as in Vim (`marks.rs`, read by `Root::number_row`), and `0` alone the ⋮ menu.
+const DIGITS: [&str; Mailbox::TABS.len()] = ["cmd-1", "cmd-2", "cmd-3", "cmd-4"];
+const CONTACTS_DIGIT: &str = "cmd-5";
 
 /// With `WATERWAY_DEBUG`, every keystroke the app gets and the action it ran (`key enter:
 /// mail_list::OpenSelected`), or `nothing` when none took it: which of the e2e test's keys the
@@ -212,14 +207,11 @@ pub fn bind_keys(cx: &mut App) {
     let reading = Some("EmailView && !TextField");
     let tabs = Some("MainWindow && !TextField && !Modal");
     let menu = Some("MoreMenu");
-    // The tabs by their digits (`Mailbox::TABS`), with ⌘ first: the first key bound to an action
-    // is the one a menu shows (the View menu), and without it outside a text field.
+    // The tabs by their digits (`Mailbox::TABS`), with ⌘ (the View menu shows them).
     let numbered = || Mailbox::TABS.into_iter().zip(DIGITS);
-    cx.bind_keys(numbered().map(|(mailbox, (cmd, _))| show_binding(cmd, mailbox, None)));
-    cx.bind_keys(numbered().map(|(mailbox, (_, digit))| show_binding(digit, mailbox, tabs)));
+    cx.bind_keys(numbered().map(|(mailbox, cmd)| show_binding(cmd, mailbox, None)));
     cx.bind_keys([
-        KeyBinding::new(CONTACTS_DIGIT.0, ShowContacts, None),
-        KeyBinding::new(CONTACTS_DIGIT.1, ShowContacts, tabs),
+        KeyBinding::new(CONTACTS_DIGIT, ShowContacts, None),
         // In the Contacts tab: the contact on its page, or the one selected on the index.
         KeyBinding::new("i", EditContact, Some("Contacts && !TextField && !Modal")),
         KeyBinding::new("n", NewContact, Some("Contacts && !TextField && !Modal")),
@@ -301,8 +293,8 @@ pub fn bind_keys(cx: &mut App) {
         KeyBinding::new("alt-tab", NextTab, tabs),
         KeyBinding::new("alt-shift-tab", PreviousTab, tabs),
         // 0 opens the ⋮ menu; in it, the keys move as in a list.
+        // And 0, with no count before it (`Root::number_row`).
         KeyBinding::new("cmd-0", ToggleMoreMenu, Some("MainWindow")),
-        KeyBinding::new("0", ToggleMoreMenu, tabs),
         KeyBinding::new("j", MenuNext, menu),
         KeyBinding::new("down", MenuNext, menu),
         KeyBinding::new("k", MenuPrevious, menu),
@@ -443,7 +435,7 @@ mod tests {
         assert_eq!(digit("ý", &slovak), Some(7));
         // 0 opens the ⋮ menu.
         assert_eq!(digit("é", &slovak), Some(0));
-        // Letters, other layouts' keys, and other modifiers aren't tabs.
+        // Letters, other layouts' keys, and other modifiers aren't digits.
         assert_eq!(digit("a", &slovak), None);
         assert_eq!(digit("ľ", &[]), None);
         assert_eq!(digit("ctrl-2", &[]), None);

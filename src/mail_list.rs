@@ -23,8 +23,13 @@
 //!
 //! The column is as wide as a message's sheet (`layout::Layout`), with room on its right for
 //! the buttons, as beside a message.
+//!
+//! As in Vim (`marks.rs`): a count before j, k, g or G goes that far (`3j`, `5G` to the fifth);
+//! `v` marks rows from the cursor as it moves, `v` again keeps them, another stretch can follow,
+//! Escape unmarks them; a marked row's sheet is gold. What a key does to a message, it does to
+//! every row marked, or to as many rows as its count from the cursor down (`targets`).
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::time::Instant;
 
 use chrono::{DateTime, Local};
@@ -45,6 +50,7 @@ use crate::format;
 use crate::glide::{Glide, StillMouse};
 use crate::keys::{HalfPageDown, HalfPageUp};
 use crate::layout::{self, Layout};
+use crate::marks::{self, Marks};
 use crate::shake;
 use crate::store::{
     Contact, ContactId, EmailId, EmailSummary, Mailbox, Store, TRASH_DAYS, ThreadId,
@@ -62,7 +68,9 @@ actions!(
         SelectPreviousSection,
         SelectFirst,
         SelectLast,
-        OpenSelected
+        OpenSelected,
+        ToggleMarking,
+        Unmark
     ]
 );
 
@@ -82,6 +90,10 @@ pub fn bind_keys(cx: &mut App) {
         // Half a page, gliding there, the selection going as far, as in Neovim.
         KeyBinding::new("ctrl-d", HalfPageDown, context),
         KeyBinding::new("ctrl-u", HalfPageUp, context),
+        // Rows marked, as Vim's visual mode marks lines; Escape unmarks them (and, with none,
+        // goes on to the page's Escape).
+        KeyBinding::new("v", ToggleMarking, context),
+        KeyBinding::new("escape", Unmark, context),
     ]);
 }
 
@@ -280,6 +292,12 @@ pub struct MailList {
     still_mouse: StillMouse,
     /// When the list's name showed: the line under it is drawn in from then.
     title_shown: Option<Instant>,
+    /// Threads marked (`v`), to do something to all of them.
+    marks: Marks<ThreadId>,
+    /// The threads marked as the list was drawn last: their sheets are gold.
+    marked_rows: HashSet<ThreadId>,
+    /// The rows marked as last logged (`marked emails: …`).
+    logged_marks: Vec<EmailId>,
 }
 
 impl EventEmitter<MailListEvent> for MailList {}
@@ -305,6 +323,9 @@ impl MailList {
             glide: None,
             still_mouse: StillMouse::default(),
             title_shown: None,
+            marks: Marks::default(),
+            marked_rows: HashSet::new(),
+            logged_marks: Vec::new(),
         };
         this.reload(cx);
         this
@@ -316,6 +337,7 @@ impl MailList {
             self.mode = mode;
             self.selected = None;
             self.glide = None;
+            self.marks.clear();
             self.emails.clear();
             self.leaving.clear();
             self.reload(cx);
@@ -392,7 +414,111 @@ impl MailList {
             let index = selected_index.unwrap_or(0).min(self.emails.len() - 1);
             self.set_selected(self.emails[index].id);
         }
+        self.marks.keep(&self.threads());
+        self.note_marks();
         cx.notify();
+    }
+
+    /// The threads listed, in order: what `marks` go by.
+    fn threads(&self) -> Vec<ThreadId> {
+        self.emails.iter().map(|email| email.thread_id).collect()
+    }
+
+    /// The thread the cursor's on.
+    fn cursor_thread(&self) -> Option<ThreadId> {
+        self.selected_index()
+            .map(|index| self.emails[index].thread_id)
+    }
+
+    /// The rows marked, by the message each shows, in the list's order.
+    fn marked(&self) -> Vec<EmailId> {
+        if self.marks.is_empty() {
+            return Vec::new();
+        }
+        let threads = self
+            .marks
+            .all(self.cursor_thread().as_ref(), &self.threads());
+        (self.emails.iter())
+            .filter(|email| threads.contains(&email.thread_id))
+            .map(|email| email.id)
+            .collect()
+    }
+
+    /// Logs the rows marked as they change: `marked emails: 4, 7`, or `none`.
+    fn note_marks(&mut self) {
+        if self.marks.is_empty() && self.logged_marks.is_empty() {
+            return;
+        }
+        let marked = self.marked();
+        if marked != self.logged_marks {
+            let ids: Vec<String> = marked.iter().map(ToString::to_string).collect();
+            let ids = if ids.is_empty() {
+                "none".to_string()
+            } else {
+                ids.join(", ")
+            };
+            log(format_args!("marked emails: {ids}"));
+            self.logged_marks = marked;
+        }
+    }
+
+    /// What a key that does something to a message does it to, if it's more than the row the
+    /// cursor's on: every row marked; or, with a `count` over 1, as many rows from the cursor down.
+    pub fn targets(&self, count: Option<usize>) -> Option<Vec<EmailId>> {
+        if !self.marks.is_empty() {
+            return Some(self.marked()).filter(|marked| !marked.is_empty());
+        }
+        let count = count.filter(|count| *count > 1)?;
+        let index = self.selected_index()?;
+        let rows = &self.emails[index..(index + count).min(self.emails.len())];
+        Some(rows.iter().map(|email| email.id).collect())
+    }
+
+    /// Of messages `ids`, the one whose thread's row is highest in the list (`row_for`'s
+    /// message).
+    pub fn first_of(&self, ids: &[EmailId], cx: &App) -> Option<EmailId> {
+        let threads: Vec<ThreadId> = (ids.iter())
+            .filter_map(|&id| cx.global::<Store>().thread_of(id).ok().flatten())
+            .collect();
+        (self.emails.iter())
+            .find(|email| threads.contains(&email.thread_id))
+            .map(|email| email.id)
+    }
+
+    /// Done with the rows marked: none are, `v` off.
+    pub fn unmark(&mut self, cx: &mut Context<Self>) {
+        if self.marks.clear() {
+            self.note_marks();
+            cx.notify();
+        }
+    }
+
+    /// How many rows are marked, and whether `v` is on, for the page to say.
+    pub fn marks_status(&self) -> Option<(usize, bool)> {
+        (!self.marks.is_empty()).then(|| (self.marked().len(), self.marks.marking()))
+    }
+
+    /// `v`: marking from the row the cursor's on, or, marking, stopped, those rows kept.
+    fn toggle_marking(&mut self, _: &ToggleMarking, _: &mut Window, cx: &mut Context<Self>) {
+        let cursor = self.cursor_thread();
+        if cursor.is_none() {
+            return;
+        }
+        self.marks.toggle(cursor.as_ref(), &self.threads());
+        match (self.marks.marking(), self.selected()) {
+            (true, Some(id)) => log(format_args!("marking from email {id}")),
+            _ => log(format_args!("stopped marking")),
+        }
+        self.note_marks();
+        cx.notify();
+    }
+
+    /// Escape: none marked; with none, the page's Escape.
+    fn unmark_action(&mut self, _: &Unmark, _: &mut Window, cx: &mut Context<Self>) {
+        if self.marks.is_empty() {
+            return cx.propagate();
+        }
+        self.unmark(cx);
     }
 
     /// Shows the rows listed with those leaving among them, scrolled as far down as `scroll_top`
@@ -403,39 +529,43 @@ impl MailList {
         self.list_state.scroll_to(scroll_top);
     }
 
-    /// Reads the list again after message `id`'s thread was sorted (moved into another drawer
-    /// or mailbox, its envelope flying off from `started`): if its row's gone from the list, it
-    /// shrinks into its envelope where it was, the rows under it rising into its room
-    /// (`Leaving`). Returns where the list draws its envelope, for the flight to take it from;
-    /// `None` if it's still listed (or wasn't).
+    /// Reads the list again after the threads of messages `ids` were sorted (moved into another
+    /// drawer or mailbox, the envelope flying off from `started`): each row that's gone from the
+    /// list shrinks into its envelope where it was, the rows under it rising into its room
+    /// (`Leaving`). Returns where the list draws the first one's envelope, for the flight to take
+    /// it from; `None` if none has left (or was listed).
     pub fn send_off(
         &mut self,
-        id: EmailId,
+        ids: &[EmailId],
         started: Instant,
         spam: bool,
         cx: &mut Context<Self>,
     ) -> Option<Lift> {
-        let index = self.emails.iter().position(|email| email.id == id);
-        let row = index.and_then(|index| {
-            self.rows
-                .iter()
-                .position(|row| matches!(row, Row::Email(i) if *i == index))
-        });
-        let leaving = row.and_then(|row| {
-            Leaving::of(row, &self.rows, &self.emails, &self.leaving, started, spam)
-        });
-        // As it was, with the row in it: the rows around it stay where they are as it goes.
+        let leaving: Vec<Leaving> = ids
+            .iter()
+            .filter_map(|id| {
+                let index = self.emails.iter().position(|email| email.id == *id)?;
+                let row = (self.rows.iter())
+                    .position(|row| matches!(row, Row::Email(i) if *i == index))?;
+                Leaving::of(row, &self.rows, &self.emails, &self.leaving, started, spam)
+            })
+            .collect();
+        // As it was, with the rows in it: the rows around them stay where they are as they go.
         let scroll_top = self.list_state.logical_scroll_top();
         self.reload(cx);
-        let leaving = leaving?;
-        if self.row_of_thread(leaving.email.thread_id).is_some() {
-            return None;
+        let mut first = None;
+        for leaving in leaving {
+            if self.row_of_thread(leaving.email.thread_id).is_some() {
+                continue;
+            }
+            first.get_or_insert_with(|| leaving.lift.clone());
+            self.leaving.push(leaving);
         }
-        let lift = leaving.lift.clone();
-        self.leaving.push(leaving);
-        self.show_rows(scroll_top);
-        cx.notify();
-        Some(lift)
+        first.is_some().then(|| {
+            self.show_rows(scroll_top);
+            cx.notify();
+        })?;
+        first
     }
 
     /// Rows that have left (their room closed up) are gone, the rows around them staying where
@@ -698,6 +828,8 @@ impl MailList {
             log(format_args!("selected email {id}"));
         }
         self.selected = Some(id);
+        // Marking, the cursor takes the rows it passes.
+        self.note_marks();
     }
 
     fn row_of(&self, index: usize) -> Option<usize> {
@@ -717,10 +849,12 @@ impl MailList {
         self.emails.get(next).map(|email| email.id)
     }
 
+    /// j (`3j`: three).
     fn select_next(&mut self, _: &SelectNext, _: &mut Window, cx: &mut Context<Self>) {
-        let next = self.selected_index().map_or(0, |index| index + 1);
+        let steps = marks::take(cx).unwrap_or(1);
+        let next = self.selected_index().map_or(0, |index| index + steps);
         if let Some(index) = self.selected_index() {
-            self.load_more_after(index, cx);
+            self.load_more_after(index + steps - 1, cx);
         }
         self.select_index(next.min(self.emails.len().saturating_sub(1)), cx);
     }
@@ -738,11 +872,22 @@ impl MailList {
         self.neighbor(id, forward)
     }
 
+    /// k (`3k`: three).
     fn select_previous(&mut self, _: &SelectPrevious, _: &mut Window, cx: &mut Context<Self>) {
+        let steps = marks::take(cx).unwrap_or(1);
         let previous = self
             .selected_index()
-            .map_or(0, |index| index.saturating_sub(1));
+            .map_or(0, |index| index.saturating_sub(steps));
         self.select_index(previous, cx);
+    }
+
+    /// With a count, g and G go to that row (`5G`: the fifth), loading as far.
+    fn select_counted(&mut self, count: usize, cx: &mut Context<Self>) {
+        let index = count.saturating_sub(1);
+        while index >= self.emails.len() && self.has_more {
+            self.load_more(cx);
+        }
+        self.select_index(index.min(self.emails.len().saturating_sub(1)), cx);
     }
 
     /// l: the first message of the next section, loading pages until there's one (the archive's
@@ -784,11 +929,17 @@ impl MailList {
 
     /// g: the first message.
     fn select_first_action(&mut self, _: &SelectFirst, _: &mut Window, cx: &mut Context<Self>) {
+        if let Some(count) = marks::take(cx) {
+            return self.select_counted(count, cx);
+        }
         self.select_index(0, cx);
     }
 
     /// G: the last message, loading what's left of a paged mailbox.
     fn select_last(&mut self, _: &SelectLast, _: &mut Window, cx: &mut Context<Self>) {
+        if let Some(count) = marks::take(cx) {
+            return self.select_counted(count, cx);
+        }
         self.load_rest(cx);
         self.select_index(self.emails.len().saturating_sub(1), cx);
     }
@@ -1012,6 +1163,11 @@ impl MailList {
         let shake = shake::offset(id, window, cx);
         let theme = theme(cx);
         let dotted = self.dotted(window) == Some(id);
+        let paper = if self.marked_rows.contains(&email.thread_id) {
+            theme.marked_sheet
+        } else {
+            theme.sheet
+        };
         let (width, height) = (self.column_width, SHEET_HEIGHT);
         let sheet = div()
             .id(("email", id.0 as u64))
@@ -1022,7 +1178,7 @@ impl MailList {
             .py(px(SHEET_PADDING_Y))
             .flex()
             .flex_col()
-            .map(|this| fold::sheet(this, Some(folding), FOLD, theme::card_shadow(theme), theme))
+            .map(|this| fold::paper(this, Some(folding), FOLD, theme::card_shadow(theme), paper))
             .left(shake)
             .cursor_pointer()
             .on_mouse_move(cx.listener(move |this, event: &MouseMoveEvent, _, cx| {
@@ -2027,6 +2183,14 @@ impl Render for MailList {
         self.column_width = layout.sheet_width;
         self.keep_gliding(window, cx);
         self.drop_left(crate::now(cx));
+        self.marked_rows = match self.marks.is_empty() {
+            true => HashSet::new(),
+            false => (self
+                .marks
+                .all(self.cursor_thread().as_ref(), &self.threads()))
+            .into_iter()
+            .collect(),
+        };
         div()
             .key_context("MailList")
             .track_focus(&self.focus_handle)
@@ -2039,6 +2203,8 @@ impl Render for MailList {
             .on_action(cx.listener(Self::open_selected))
             .on_action(cx.listener(Self::half_page_down))
             .on_action(cx.listener(Self::half_page_up))
+            .on_action(cx.listener(Self::toggle_marking))
+            .on_action(cx.listener(Self::unmark_action))
             // Scrolled by hand, it stops gliding.
             .on_scroll(cx.listener(|this, _: &ScrollEvent, _, _| this.glide = None))
             // A click in the list gives it the keyboard.

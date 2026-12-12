@@ -1,0 +1,224 @@
+//! Vim's combos in a list (`marks.rs`): a count before j, k, g and G goes that far, and before a
+//! key that does something to a message (`4a`) does it to as many rows from the cursor down; `v`
+//! marks rows as the cursor moves, `v` again keeps them for another stretch, Escape unmarks them;
+//! a key then does it to every row marked, and ⌘Z undoes all of it at once; a question asked once
+//! for all of them (Escape keeping them marked). In the Contacts tab too, and in a search's
+//! results. The tabs are on ⌘1…⌘5.
+
+use std::time::Duration;
+
+use super::{Checked, Ui};
+
+pub fn run(ui: &mut Ui) -> Checked {
+    let ms = Duration::from_millis;
+
+    ui.step("A count before j, k, g and G goes that far");
+    // The inbox's first rows, top down.
+    let mut rows = vec![ui.selected().expect("the first row selected")];
+    for _ in 0..6 {
+        ui.key("j");
+        rows.push(ui.selected().expect("a row selected"));
+    }
+    ui.key("g");
+    let selected = ui.selected();
+    ui.equals("g: the first row", selected, Some(rows[0]))?;
+    ui.key_logs("3", "3 waits for its key", "count 3")?;
+    ui.wait(ms(100));
+    ui.shot("count");
+    ui.key("j");
+    let selected = ui.selected();
+    ui.equals("3j: three rows down", selected, Some(rows[3]))?;
+    ui.key("2 k");
+    let selected = ui.selected();
+    ui.equals("2k: two up", selected, Some(rows[1]))?;
+    ui.key("5 shift-g");
+    let selected = ui.selected();
+    ui.equals("5G: the fifth row", selected, Some(rows[4]))?;
+    ui.key("1 g");
+    let selected = ui.selected();
+    ui.equals("1g: the first", selected, Some(rows[0]))?;
+    ui.key_logs("4 escape", "Escape: never mind", "count ended")?;
+    ui.key("j");
+    let selected = ui.selected();
+    ui.equals("j goes one row again", selected, Some(rows[1]))?;
+
+    ui.step("4a archives the row the cursor's on and the three under it; ⌘Z puts them all back");
+    ui.key("g");
+    ui.log_mark();
+    ui.key("4 a");
+    for (index, &id) in rows[..4].iter().enumerate() {
+        let archived = ui.log_since(&format!("archived email {id}"));
+        ui.check(&format!("row {} archived", index + 1), archived)?;
+        let mailbox = ui.mailbox_of(id);
+        ui.equals("in the archive", mailbox.as_str(), "archive")?;
+    }
+    let mailbox = ui.mailbox_of(rows[4]);
+    ui.equals("the fifth isn't", mailbox.as_str(), "inbox")?;
+    ui.wait(ms(1500));
+    let selected = ui.selected();
+    ui.equals("the cursor on the row under them", selected, Some(rows[4]))?;
+    ui.shot("count-archived");
+    ui.log_mark();
+    ui.key("cmd-z");
+    for &id in &rows[..4] {
+        let undone = ui.log_since(&format!("undid Archived of email {id}"));
+        ui.check(&format!("⌘Z puts back email {id}"), undone)?;
+        let mailbox = ui.mailbox_of(id);
+        ui.equals("in the inbox again", mailbox.as_str(), "inbox")?;
+    }
+    let selected = ui.selected();
+    ui.equals("the first of them selected", selected, Some(rows[0]))?;
+    ui.wait(ms(1500));
+
+    ui.step("v marks rows as the cursor goes; v again keeps them, for another stretch");
+    ui.key("g");
+    let marked = |ids: &[i64]| {
+        let ids: Vec<String> = ids.iter().map(ToString::to_string).collect();
+        format!("marked emails: {}", ids.join(", "))
+    };
+    ui.key_logs(
+        "v",
+        "v marks from the row the cursor's on",
+        &format!("marking from email {}", rows[0]),
+    )?;
+    let first = ui.log_has(&marked(&rows[..1]));
+    ui.check("that row marked", first)?;
+    ui.key_logs("j j", "j j: the rows it passes", &marked(&rows[..3]))?;
+    ui.key_logs("k", "k: back, one less", &marked(&rows[..2]))?;
+    ui.key_logs("j", "j", &marked(&rows[..3]))?;
+    ui.wait(ms(100));
+    ui.shot("marking");
+    ui.key_logs("v", "v again stops", "stopped marking")?;
+    ui.log_mark();
+    ui.key("j j");
+    let changed = ui.log_since("marked emails:");
+    ui.check("the cursor goes on, the marks staying", !changed)?;
+    ui.key_logs(
+        "v j",
+        "another stretch, from there",
+        &marked(&[rows[0], rows[1], rows[2], rows[4], rows[5]]),
+    )?;
+    ui.key("v");
+    ui.wait(ms(100));
+    ui.shot("marked");
+    ui.key_logs("escape", "Escape unmarks them all", "marked emails: none")?;
+    let mailbox = ui.mailbox_of(rows[0]);
+    ui.equals("and does nothing else", mailbox.as_str(), "inbox")?;
+
+    ui.step("A key does it to every row marked; ⌘Z undoes it all at once");
+    ui.key("g v j v j j v v");
+    let picked = [rows[0], rows[1], rows[3]];
+    let marks = ui.log_has(&marked(&picked));
+    ui.check("rows 1, 2 and 4 marked", marks)?;
+    ui.log_mark();
+    ui.key("a");
+    for &id in &picked {
+        let archived = ui.log_since(&format!("archived email {id}"));
+        ui.check(&format!("email {id} archived"), archived)?;
+    }
+    let mailbox = ui.mailbox_of(rows[2]);
+    ui.equals("the third, not marked, stays", mailbox.as_str(), "inbox")?;
+    let none = ui.log_since("marked emails: none");
+    ui.check("done, none marked", none)?;
+    ui.wait(ms(1500));
+    ui.shot("marked-archived");
+    ui.log_mark();
+    ui.key("cmd-z");
+    for &id in &picked {
+        let mailbox = ui.mailbox_of(id);
+        ui.equals("⌘Z: back in the inbox", mailbox.as_str(), "inbox")?;
+    }
+    let once = (ui.lines_since().iter())
+        .filter(|line| line.starts_with("undid Archived of email"))
+        .count();
+    ui.equals("all three with one ⌘Z", once, 3)?;
+    ui.wait(ms(1500));
+
+    ui.step("m on rows marked leaves them alike: all read, then all unread");
+    // Whether all of a row's thread is read.
+    let read = |ui: &Ui, id: i64| {
+        let unread = ui.sql(&format!(
+            "select count(*) from emails where seen = 0
+               and thread_id = (select thread_id from emails where id = {id})"
+        ));
+        unread == "0"
+    };
+    ui.key("g v j j v m");
+    let all: Vec<bool> = rows[..3].iter().map(|&id| read(ui, id)).collect();
+    ui.equals("m: all three read", all, vec![true; 3])?;
+    ui.key("g v j j v m");
+    let all: Vec<bool> = rows[..3].iter().map(|&id| read(ui, id)).collect();
+    ui.equals("m again: all three unread", all, vec![false; 3])?;
+    ui.key("cmd-z cmd-z");
+
+    ui.step("A question once for all the rows marked: x on Jana's and Sarah's (approved)");
+    ui.wait(ms(1500));
+    ui.key("g j v j v");
+    let marks = ui.log_has(&marked(&rows[1..3]));
+    ui.check("rows 2 and 3 marked", marks)?;
+    ui.key_logs("x", "x asks once", "asked about moving 2 emails to spam")?;
+    ui.wait(ms(300));
+    ui.shot("asked-for-all");
+    ui.key_logs("escape", "Escape: no", "cancelled moving 2 emails to spam")?;
+    let mailbox = ui.mailbox_of(rows[1]);
+    ui.equals("nothing moved", mailbox.as_str(), "inbox")?;
+    let kept = !ui.log_since("marked emails: none");
+    ui.check("still marked", kept)?;
+    ui.log_mark();
+    ui.key("x enter");
+    for &id in &rows[1..3] {
+        let mailbox = ui.mailbox_of(id);
+        ui.equals("Return: to Spam", mailbox.as_str(), "junk")?;
+    }
+    ui.wait(ms(1500));
+    ui.key("cmd-z");
+    for &id in &rows[1..3] {
+        let mailbox = ui.mailbox_of(id);
+        ui.equals("⌘Z: both back", mailbox.as_str(), "inbox")?;
+    }
+    ui.wait(ms(1500));
+
+    ui.step("Contacts: v marks cards too, and a count goes as far");
+    ui.key_logs("cmd-5", "⌘5 shows the contacts", "showed tab contacts")?;
+    let contact = |ui: &Ui| {
+        (ui.lines_since().iter().rev())
+            .find_map(|line| line.strip_prefix("selected contact ")?.parse::<i64>().ok())
+    };
+    ui.key("g");
+    ui.log_mark();
+    ui.key("j j j");
+    let third = contact(ui);
+    ui.key("g");
+    ui.log_mark();
+    ui.key("3 j");
+    let selected = contact(ui);
+    ui.equals("3j: three cards down", selected, third)?;
+    ui.log_mark();
+    ui.key("v j j");
+    let three = (ui.lines_since().iter().rev())
+        .find_map(|line| line.strip_prefix("marked contacts: "))
+        .is_some_and(|ids| ids.split(", ").count() == 3);
+    ui.check("v j j marks three", three)?;
+    ui.wait(ms(100));
+    ui.shot("contacts-marked");
+    ui.key_logs("escape", "Escape unmarks them", "marked contacts: none")?;
+
+    ui.step("In a search's results");
+    ui.key_logs("cmd-1", "⌘1: the inbox", "showed tab inbox")?;
+    ui.key_logs("/", "/ searches", "showed search")?;
+    ui.type_text("redesign");
+    ui.key("down");
+    let found = ui.selected().expect("a result selected");
+    ui.key_logs(
+        "v",
+        "v marks there too",
+        &format!("marking from email {found}"),
+    )?;
+    ui.key_logs("escape", "Escape unmarks", "marked emails: none")?;
+
+    ui.step("The shortcuts say so");
+    ui.key("escape cmd-/");
+    ui.wait(ms(400));
+    ui.shot("shortcuts");
+    Ok(())
+}

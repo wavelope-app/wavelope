@@ -474,7 +474,7 @@ scenario_reply() {
   key $KEY_ESCAPE
   check "Escape: the list" wait_for 3 log_since "showed list"
 
-  step "On the Slovak keyboard the number row types ľ, š, č…, and still shows the tabs"
+  step "On the Slovak keyboard the number row types ľ, š, č…, and still counts, and shows the tabs with ⌘"
   "$helper" keyboard "$slovak_keyboard" >/dev/null 2>&1
   check "the keyboard is Slovak" wait_for 3 keyboard_is sk
   log_mark
@@ -482,8 +482,12 @@ scenario_reply() {
   check "the key of 0 opens the ⋮ menu" wait_for 3 log_since "opened the more menu"
   key $KEY_ESCAPE
   check "Escape closes it" wait_for 3 log_since "closed the menu"
-  key $KEY_2
-  check "the key of 2 shows Sent" wait_for 3 log_since "showed tab sent"
+  key $KEY_3
+  check "the key of 3 alone is a count" wait_for 3 log_since "count 3"
+  key $KEY_ESCAPE
+  check "Escape: never mind" wait_for 3 log_since "count ended"
+  key $KEY_2 cmd
+  check "⌘ and the key of 2 show Sent" wait_for 3 log_since "showed tab sent"
   check "the reply just sent first" wait_for 3 selected_is "$reply"
   sleep 0.5
   shot 09-sent-by-date
@@ -493,8 +497,8 @@ scenario_sent_thread() {
   # Tested off screen too (src/ui_tests/reply.rs, thread.rs); here, with the real mouse.
   step "A sent reply shows in its thread, every message in full; the mouse over another makes it the current one"
   log_mark
-  key $KEY_2
-  check "2 shows Sent" wait_for 3 log_since "showed tab sent"
+  key $KEY_2 cmd
+  check "⌘2 shows Sent" wait_for 3 log_since "showed tab sent"
   key $KEY_G shift
   check "G: my reply to Maria's proposal, the oldest" wait_for 3 selected_is "$proposal_reply"
   log_mark
@@ -640,8 +644,8 @@ scenario_compose() {
   step "A new message sent goes back to where it was written from (Drafts here), not to Sent"
   silvester=$(sql "select id from $MAIL where mailbox = 'drafts' and subject = 'Silvester na chatee'")
   log_mark
-  key $KEY_4
-  check "the key of 4 shows the drafts, the last tab" wait_for 3 log_since "showed tab drafts"
+  key $KEY_4 cmd
+  check "⌘4 shows the drafts, the last mailbox's tab" wait_for 3 log_since "showed tab drafts"
   check "its tab is on the toolbar, after News" \
     bash -c "grep -q 'tab drafts at ' '$log'"
   check "its name over its list" wait_for 3 log_has "title drafts at "
@@ -692,8 +696,8 @@ scenario_contacts() {
   # own), the open panel Choose… opens, and a contact's card over the page as macOS moves the
   # mouse onto their name.
   step "In the editor, Tab and ⇧Tab go from field to field"
-  key $KEY_5
-  check "5 shows the contacts" wait_for 3 log_has "showed tab contacts"
+  key $KEY_5 cmd
+  check "⌘5 shows the contacts" wait_for 3 log_has "showed tab contacts"
   key $KEY_RETURN
   check "Return opens the first one's page" wait_for 3 log_has "showed contact "
   contact=$(grep -o 'showed contact [0-9]*' "$log" | tail -1 | grep -o '[0-9]*$')
@@ -806,8 +810,8 @@ scenario_contacts() {
   check "Escape again closes the message, kept" wait_for 3 log_since "closed compose"
 
   step "The mouse resting on a row's sender shows their card; moved away, it goes"
-  key $KEY_1
-  check "1: the Inbox" wait_for 3 log_since "showed tab inbox"
+  key $KEY_1 cmd
+  check "⌘1: the Inbox" wait_for 3 log_since "showed tab inbox"
   key $KEY_G
   key $KEY_J
   key $KEY_J
@@ -897,8 +901,8 @@ scenario_window() {
   step "A question in a message's window: ⌘Z under it undoes nothing"
   build=$(id_of "[waterway] Build failed on main")
   log_mark
-  key $KEY_1
-  check "1 shows the inbox" wait_for 3 log_since "showed tab inbox"
+  key $KEY_1 cmd
+  check "⌘1 shows the inbox" wait_for 3 log_since "showed tab inbox"
   key $KEY_G
   check "g: the build, the newest" wait_for 3 selected_is "$build"
   key $KEY_O
@@ -943,8 +947,8 @@ scenario_dark() {
   sleep 0.6
   shot 16a-dark-inbox
   log_mark
-  key $KEY_2
-  check "2 shows Sent" wait_for 3 log_since "showed tab sent"
+  key $KEY_2 cmd
+  check "⌘2 shows Sent" wait_for 3 log_since "showed tab sent"
   key $KEY_G shift
   check "G: my reply to Maria's proposal, the oldest" wait_for 3 selected_is "$proposal_reply"
   key $KEY_RETURN

@@ -181,6 +181,18 @@ pub trait Asks: Sized + 'static {
         window: &mut Window,
         cx: &mut Context<Self>,
     );
+    /// Does `action` to each of messages `ids` (rows marked, or a count's), asked or not.
+    fn act_on_all(
+        &mut self,
+        action: MailAction,
+        ids: &[EmailId],
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        for &id in ids {
+            self.act_on(action, id, window, cx);
+        }
+    }
 }
 
 /// Does `action` to message `id`, once asked, if it asks first (`mail::asks_first`): moving a
@@ -199,6 +211,34 @@ pub fn act<T: Asks>(
     let question = Words::about(ask, &sender);
     self::ask(this, question, what, window, cx, move |this, window, cx| {
         this.act_on(ask.action(), id, window, cx)
+    });
+}
+
+/// Does `action` to each of messages `ids`, once asked, if any of them asks first: asked once,
+/// about all of them (`Words::about_many`; about the one, if it's one).
+pub fn act_all<T: Asks>(
+    this: &mut T,
+    action: MailAction,
+    ids: Vec<EmailId>,
+    window: &mut Window,
+    cx: &mut Context<T>,
+) {
+    let store = cx.global::<Store>();
+    let asks = ids
+        .iter()
+        .find_map(|&id| mail::asks_first(store, action, id));
+    let Some((ask, sender)) = asks else {
+        return this.act_on_all(action, &ids, window, cx);
+    };
+    let (what, question) = match ids[..] {
+        [id] => (ask.what(id, &sender), Words::about(ask, &sender)),
+        _ => (
+            ask.what_of_many(ids.len()),
+            Words::about_many(ask, ids.len()),
+        ),
+    };
+    self::ask(this, question, what, window, cx, move |this, window, cx| {
+        this.act_on_all(ask.action(), &ids, window, cx)
     });
 }
 
@@ -308,6 +348,35 @@ impl Words {
                     "You approved {email}. Blocked, all their mail goes to Blocked, now and from \
                      now on, and none of it loads from the web."
                 ),
+                "Block",
+            ),
+        };
+        Words { title, detail, yes }
+    }
+
+    /// About `count` messages marked at once (`MailList::targets`), some of which ask (an
+    /// approved sender's to Spam, say): asked once for all of them.
+    pub fn about_many(ask: Ask, count: usize) -> Self {
+        let (title, detail, yes) = match ask {
+            Ask::News => (
+                format!("Move the senders of {count} messages to News?"),
+                "Mail from them will arrive in News from now on, not in the inbox. What's in the \
+                 inbox from them moves there now."
+                    .to_string(),
+                "Move to News",
+            ),
+            Ask::Spam => (
+                format!("Move {count} messages to Spam?"),
+                "You approved some of their senders. These messages move to Spam; the rest of \
+                 their mail stays where it is."
+                    .to_string(),
+                "Move to Spam",
+            ),
+            Ask::Block => (
+                format!("Block the senders of {count} messages?"),
+                "You approved some of them. Blocked, all their mail goes to Blocked, now and from \
+                 now on, and none of it loads from the web."
+                    .to_string(),
                 "Block",
             ),
         };

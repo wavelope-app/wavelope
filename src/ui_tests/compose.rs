@@ -107,8 +107,8 @@ pub fn run(ui: &mut Ui) -> Checked {
 
     ui.step("A new message sent goes back to where it was written from (Drafts here), not to Sent");
     ui.key_logs(
-        "4",
-        "the key of 4 shows the drafts, the last tab",
+        "cmd-4",
+        "⌘4 shows the drafts, the last mailbox's tab",
         "showed tab drafts",
     )?;
     ui.log_mark();
@@ -243,7 +243,7 @@ pub fn run(ui: &mut Ui) -> Checked {
         "a click on the Trash's drawer, over the drafts, shows the Trash",
         shown,
     )?;
-    ui.key_logs("4", "4 goes back to the drafts", "showed tab drafts")?;
+    ui.key_logs("cmd-4", "⌘4 goes back to the drafts", "showed tab drafts")?;
 
     ui.step("Discarding a message being written moves its draft to the Trash");
     ui.key_logs("w", "w starts a new message", "opened compose (New)")?;

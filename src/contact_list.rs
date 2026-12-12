@@ -4,7 +4,8 @@
 //! address under it, and on its right what they are if not simply known: a new sender, blocked,
 //! in the news. j/k (or ↓/↑) and the mouse move a selection, the gold dot beside the selected
 //! card; h/l go from letter to letter, g/G to the first and the last; Return or Space (or a click)
-//! opens their page (`ContactListEvent::Open`).
+//! opens their page (`ContactListEvent::Open`). As in a mail list (`marks.rs`), a count goes as
+//! far (`3j`, `5G`), and `v` marks cards, gold, Escape unmarking them: nothing acts on them yet.
 
 use std::time::Instant;
 
@@ -23,8 +24,10 @@ use crate::mail_list::{
     self, HEADING_BOTTOM, HEADING_GAP, HEADING_LINE_HEIGHT, HEADING_UNDER_TITLE, OpenSelected,
     SHEET_GAP, SHEET_PADDING_X, SelectFirst, SelectLast, SelectNext, SelectNextSection,
     SelectPrevious, SelectPreviousSection, TITLE_BOTTOM, TITLE_LINE_HEIGHT, TITLE_TOP,
+    ToggleMarking, Unmark,
 };
 use crate::margin;
+use crate::marks::{self, Marks};
 use crate::store::{Contact, ContactId, ContactStatus, Store};
 use crate::theme::{self, Theme, UI_SCALE, theme, ui_px};
 use crate::ui::{self, ButtonKind};
@@ -42,6 +45,8 @@ pub fn bind_keys(cx: &mut App) {
         KeyBinding::new("shift-g", SelectLast, context),
         KeyBinding::new("enter", OpenSelected, context),
         KeyBinding::new("space", OpenSelected, context),
+        KeyBinding::new("v", ToggleMarking, context),
+        KeyBinding::new("escape", Unmark, context),
     ]);
 }
 
@@ -89,6 +94,10 @@ pub struct ContactList {
     title_shown: Option<Instant>,
     /// What the search in the Contacts tab looks for (`set_query`): empty, everyone.
     query: String,
+    /// Contacts marked (`v`).
+    marks: Marks<ContactId>,
+    /// The contacts marked as last logged (`marked contacts: …`).
+    logged_marks: Vec<ContactId>,
 }
 
 impl EventEmitter<ContactListEvent> for ContactList {}
@@ -104,6 +113,8 @@ impl ContactList {
             focus_handle: cx.focus_handle(),
             title_shown: None,
             query: String::new(),
+            marks: Marks::default(),
+            logged_marks: Vec::new(),
         }
     }
 
@@ -111,6 +122,7 @@ impl ContactList {
     pub fn show(&mut self, cx: &mut Context<Self>) {
         self.title_shown = Some(crate::now(cx));
         self.query.clear();
+        self.marks.clear();
         self.reload(cx);
         self.list_state.scroll_to_reveal_item(0);
     }
@@ -154,6 +166,67 @@ impl ContactList {
             let index = index.unwrap_or(0).min(self.contacts.len() - 1);
             self.set_selected(self.contacts[index].id);
         }
+        self.marks.keep(&self.ids());
+        self.note_marks();
+        cx.notify();
+    }
+
+    /// The contacts listed, in order: what `marks` go by.
+    fn ids(&self) -> Vec<ContactId> {
+        self.contacts.iter().map(|contact| contact.id).collect()
+    }
+
+    /// The contacts marked, in the list's order.
+    fn marked(&self) -> Vec<ContactId> {
+        match self.marks.is_empty() {
+            true => Vec::new(),
+            false => self.marks.all(self.selected.as_ref(), &self.ids()),
+        }
+    }
+
+    /// Logs the contacts marked as they change: `marked contacts: 4, 7`, or `none`.
+    fn note_marks(&mut self) {
+        if self.marks.is_empty() && self.logged_marks.is_empty() {
+            return;
+        }
+        let marked = self.marked();
+        if marked != self.logged_marks {
+            let ids: Vec<String> = marked.iter().map(ToString::to_string).collect();
+            let ids = if ids.is_empty() {
+                "none".to_string()
+            } else {
+                ids.join(", ")
+            };
+            log(format_args!("marked contacts: {ids}"));
+            self.logged_marks = marked;
+        }
+    }
+
+    /// How many are marked, and whether `v` is on, for the page to say.
+    pub fn marks_status(&self) -> Option<(usize, bool)> {
+        (!self.marks.is_empty()).then(|| (self.marked().len(), self.marks.marking()))
+    }
+
+    /// `v`: marking from the card the cursor's on, or, marking, stopped, those kept.
+    fn toggle_marking(&mut self, _: &ToggleMarking, _: &mut Window, cx: &mut Context<Self>) {
+        let Some(cursor) = self.selected() else {
+            return;
+        };
+        self.marks.toggle(Some(&cursor), &self.ids());
+        match self.marks.marking() {
+            true => log(format_args!("marking from contact {cursor}")),
+            false => log(format_args!("stopped marking")),
+        }
+        self.note_marks();
+        cx.notify();
+    }
+
+    /// Escape: none marked; with none, the page's Escape.
+    fn unmark(&mut self, _: &Unmark, _: &mut Window, cx: &mut Context<Self>) {
+        if !self.marks.clear() {
+            return cx.propagate();
+        }
+        self.note_marks();
         cx.notify();
     }
 
@@ -184,6 +257,8 @@ impl ContactList {
             log(format_args!("selected contact {id}"));
         }
         self.selected = Some(id);
+        // Marking, the cursor takes the cards it passes.
+        self.note_marks();
     }
 
     fn select_index(&mut self, index: usize, cx: &mut Context<Self>) {
@@ -218,15 +293,19 @@ impl ContactList {
         self.list_state.scroll_to(offset_at(&self.rows, to));
     }
 
+    /// j (`3j`: three).
     fn select_next(&mut self, _: &SelectNext, _: &mut Window, cx: &mut Context<Self>) {
-        let next = self.selected_index().map_or(0, |index| index + 1);
+        let steps = marks::take(cx).unwrap_or(1);
+        let next = self.selected_index().map_or(0, |index| index + steps);
         self.select_index(next.min(self.contacts.len().saturating_sub(1)), cx);
     }
 
+    /// k (`3k`: three).
     fn select_previous(&mut self, _: &SelectPrevious, _: &mut Window, cx: &mut Context<Self>) {
+        let steps = marks::take(cx).unwrap_or(1);
         let previous = self
             .selected_index()
-            .map_or(0, |index| index.saturating_sub(1));
+            .map_or(0, |index| index.saturating_sub(steps));
         self.select_index(previous, cx);
     }
 
@@ -259,12 +338,17 @@ impl ContactList {
         self.step_letter(false, cx);
     }
 
+    /// g, or with a count that one (`5g`: the fifth).
     fn select_first(&mut self, _: &SelectFirst, _: &mut Window, cx: &mut Context<Self>) {
-        self.select_index(0, cx);
+        let index = marks::take(cx).map_or(0, |count| count.saturating_sub(1));
+        self.select_index(index.min(self.contacts.len().saturating_sub(1)), cx);
     }
 
+    /// G, or with a count that one (`5G`: the fifth).
     fn select_last(&mut self, _: &SelectLast, _: &mut Window, cx: &mut Context<Self>) {
-        self.select_index(self.contacts.len().saturating_sub(1), cx);
+        let last = self.contacts.len().saturating_sub(1);
+        let index = marks::take(cx).map_or(last, |count| count.saturating_sub(1));
+        self.select_index(index.min(last), cx);
     }
 
     fn open_selected(&mut self, _: &OpenSelected, _: &mut Window, cx: &mut Context<Self>) {
@@ -348,6 +432,11 @@ impl ContactList {
             .then(|| crate::avatars::of(id, cx))
             .flatten();
         let selected = self.selected == Some(id);
+        let paper = if self.marked().contains(&id) {
+            theme.marked_sheet
+        } else {
+            theme.sheet
+        };
         let named = !contact.name.trim().is_empty();
         let name = div()
             .truncate()
@@ -374,7 +463,7 @@ impl ContactList {
             .flex()
             .items_center()
             .gap(px(PICTURE_GAP))
-            .bg(theme.sheet)
+            .bg(paper)
             .shadow(theme::card_shadow(theme))
             .cursor_pointer()
             .on_mouse_move(cx.listener(move |this, _, _, cx| {
@@ -597,6 +686,8 @@ impl Render for ContactList {
             .on_action(cx.listener(Self::select_first))
             .on_action(cx.listener(Self::select_last))
             .on_action(cx.listener(Self::open_selected))
+            .on_action(cx.listener(Self::toggle_marking))
+            .on_action(cx.listener(Self::unmark))
             .on_mouse_down(
                 MouseButton::Left,
                 cx.listener(|this, _, window, cx| window.focus(&this.focus_handle, cx)),

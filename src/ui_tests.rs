@@ -24,6 +24,7 @@ mod edit_contact;
 mod hover_card;
 mod later;
 mod lists;
+mod marks;
 mod memo;
 mod menu;
 mod new_sender;
@@ -82,6 +83,7 @@ const SCENARIOS: &[(&str, Scenario)] = &[
     ("delete", delete::run),
     ("news", news::run),
     ("archive", archive::run),
+    ("marks", marks::run),
     ("trash", trash::run),
     ("contacts", contacts::run),
 ];

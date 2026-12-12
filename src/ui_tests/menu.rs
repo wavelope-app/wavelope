@@ -34,14 +34,14 @@ pub fn run(ui: &mut Ui) -> Checked {
     ui.key_logs("j", "and the keys are the list's again", "selected email")?;
 
     ui.step("Dark mode, from the ⋮ menu");
-    ui.key_logs("1", "1 shows the inbox", "showed tab inbox")?;
+    ui.key_logs("cmd-1", "⌘1 shows the inbox", "showed tab inbox")?;
     ui.key_logs("0 j j", "the Dark row", "more menu: dark")?;
     ui.key_logs("enter", "Return switches to dark", "appearance: dark")?;
     let theme = ui.sql("select value from settings where key = 'theme'");
     ui.equals("remembered", theme.as_str(), "dark")?;
     ui.wait(Duration::from_millis(600));
     ui.shot("dark-inbox");
-    ui.key_logs("2", "2 shows Sent", "showed tab sent")?;
+    ui.key_logs("cmd-2", "⌘2 shows Sent", "showed tab sent")?;
     let title = ui.log_since("title sent at ");
     ui.check("its name over it", title)?;
     ui.key("shift-g");

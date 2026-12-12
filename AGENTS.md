@@ -104,7 +104,11 @@ phases.
   (`crate::debug_log`), and the VM's driver reads `input N KIND …` (`input_log.rs`) as an event's
   arrival. Keep their wording:
   `loaded N emails in MAILBOX`, `loaded N emails for search "Q"`, `selected email N`
-  (`mail_list.rs`); `loaded N contacts`, `loaded N contacts for search "Q"` (in Contacts, the search's), `selected
+  (`mail_list.rs`); `count N`, `count ended` (`marks.rs`), `marking from email N`, `stopped
+  marking`, `marked emails: N, M` (or `none`; as they change: `mail_list.rs`), `marking from
+  contact N`, `marked contacts: N, M` (`contact_list.rs`); `asked about moving N emails to spam`,
+  `asked about moving the senders of N emails to news`, `asked about blocking the senders of N
+  emails` (and `cancelled …`: `Ask::what_of_many`); `loaded N contacts`, `loaded N contacts for search "Q"` (in Contacts, the search's), `selected
   contact N` (`contact_list.rs`); `showed tab
   contacts`, `showed contact N`, `showed contacts` (back to the index), `went back from contact N`
   (to where it was opened from) (`root.rs`); `loaded N emails for contact N` (`mail_list.rs`);
@@ -203,15 +207,26 @@ attachment's path: `images.rs`);
   by name, `Mailbox::named_drawer`; Spam, Blocked and Trash, each an icon), along the bottom of
   every page with mail, the Drafts' too (`root/drawers.rs`, `Root::shows_drawers`; not while a
   reply's written in a thread), the Inbox tab open with any of them (`Mailbox::toolbar_tab`).
-  The digits are the tabs alone, in `Tab::ALL`'s order (`keys::DIGITS`, each mailbox's action in
+  The ⌘ digits are the tabs alone, in `Tab::ALL`'s order (`keys::DIGITS`, each mailbox's action in
   `show_actions!`, and `CONTACTS_DIGIT`; `Tab::numbered`): Inbox, Sent, News, Drafts, Contacts
-  `1`–`5`; the drawers open with `⇧` and their keys, and the View menu has only the tabs. ⌥Tab and
-  ⇧⌥Tab go from tab to tab, around (`Tab::step`), Tab and ⇧Tab from drawer to drawer (`Mailbox::step_drawer`). `0` opens
+  `⌘1`–`⌘5`; the drawers open with `⇧` and their keys, and the View menu has only the tabs. ⌥Tab and
+  ⇧⌥Tab go from tab to tab, around (`Tab::step`), Tab and ⇧Tab from drawer to drawer (`Mailbox::step_drawer`). `0` with no
+  count before it, and `⌘0`, open
   the ⋮ menu (`MoreItem::GROUPS` are its rows, which the keys go through; while it's open it has the
   keyboard, in the `MoreMenu` context). The e2e script presses them by key code and clicks the ⋮
-  menu's rows by position. The bindings match the digit characters; on a layout where the number row
-  types letters (Slovak: + ľ š č…), `Root::number_row` reads the keys by position
+  menu's rows by position. The ⌘ bindings match the digit characters; on a layout where the number
+  row types letters (Slovak: + ľ š č…), `Root::number_row` reads the keys by position
   (`keys::number_row_digit`). The ⋮ menu's rows and keys are in `root/more_menu.rs`.
+- The digits alone have no binding: `Root::number_row` reads them (by position, any layout), on a
+  list (`Page::List`, `Page::Contacts`) as a count (`marks::Count`, a global: `count N`), which the
+  next key's action takes (`marks::take`: j, k, g, G in a list, and `Root::act`, which does a mail
+  key to as many rows from the selected one down, `MailList::targets`) and any other key ends
+  (`count ended`: a keystroke observer, which gpui doesn't tell of a digit `number_row` stopped).
+  `v` marks rows (`marks::Marks`, by thread in `MailList`, by contact in `ContactList`; their own
+  `v` and Escape, which passes on with none marked); a mail key acts on every row marked
+  (`confirm::act_all`, asked once: `Words::about_many`), unmarking them, in one transaction
+  (`Mail::perform_all`) that ⌘Z undoes whole (`Mail::undo_stack` holds a group a key). Marks are
+  only on lists, never in a thread.
 - Plain-letter shortcuts are bound in `Mail && !TextField && !Compose && !Modal`, their `⌘` versions
   in `Mail && !Compose && !Modal` (not while writing, nor while a question is open over the page:
   `confirm.rs`, which has its own Return and Escape). A key no binding takes goes on to the menu

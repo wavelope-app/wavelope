@@ -453,19 +453,21 @@ outside the repo, each message in the mailbox the file gives it.
 | `c` / `⌘C` | Copy the sender's address (`⌘C` copies selected text instead, when there is some) |
 | `o` / `⌘O` | Open in a new window (also ⌘-click) |
 | `r` / `⌘R`, `⇧R` / `⇧⌘R`, `f` | Reply, reply all, forward |
-| `⌘Z` | Undo the last of the above (not under a question: Edit → Undo is greyed out there) |
+| `⌘Z` | Undo the last of the above (not under a question: Edit → Undo is greyed out there); done to rows marked, all of them at once |
 | `j` / `k`, `↓` / `↑`, Return or Space | Move through a list, open; while reading: the thread's next, previous message |
 | `h` / `l` | The previous, next section of a list (a mailbox's dates); while reading: the previous, next thread in the list |
 | `g` / `G` | The first, last message of a list or a thread |
 | Space / `⇧Space` | Scroll a message (in a list, Space opens the selected one) |
 | `⌃D` / `⌃U` | Half a page down, up, gliding there (as Neovim with smooth scrolling); again on the way, it adds up. The selection goes as far, as Neovim's cursor does, keeping its place on the page (in a thread, the current message is the one at the reading line, where j and k put one), so j and k go on from what's on the page; at the top or the end, it goes on to the first or the last. The mouse picks nothing as the page goes by under it, until it's moved |
 | Escape, `⌘[` | Back to the list; close the search |
+| `4j`, `4a`, `5G` | As in Vim, a count on a list (the number row, plain): `j`, `k` go that far, `g`, `G` to that row; a key that does something to a message does it to as many rows from the selected one down (`4a`, `3m`). Escape, or any other key, ends it |
+| `v` | On a list (a mailbox's, a search's, a contact's, the contacts' index): marks rows as the selection moves, gold; `v` again stops, keeping them, for another stretch elsewhere; Escape unmarks them. A key then does it to every row marked, once asked if any of them asks, `⌘Z` undoing all of it; `m` leaves them all read, or all unread. Nothing acts on contacts marked yet |
 | `i` | In Contacts: edit the contact (on their page, or selected on the index) |
 | `n` | In Contacts: add one |
-| `1`…`5` / `⌘1`…`⌘5` | The tabs: Inbox, Sent, News, Drafts, Contacts (the number row by position, so on Slovak too); the drawers open with `⇧` and their keys |
+| `⌘1`…`⌘5` | The tabs: Inbox, Sent, News, Drafts, Contacts (the number row by position, so on Slovak too); the drawers open with `⇧` and their keys |
 | `⌥Tab` / `⇧⌥Tab` | The next, previous tab, around (from a drawer, from the Inbox tab) |
 | `Tab` / `⇧Tab` | The inbox's next, previous drawer, around (from another tab, Sort through) |
-| `0` / `⌘0` | The ⋮ menu; in it `j`/`k`, `h`/`l`, `g`/`G`, Return, Escape |
+| `0` / `⌘0` | The ⋮ menu (`0` with no count before it); in it `j`/`k`, `h`/`l`, `g`/`G`, Return, Escape |
 | `/` / `⌘F`, `w` / `⌘N`, `⌘,`, `⌘/` | Search, new message, settings, these shortcuts |
 | `⌃Q`, `⇧O` | While reading: the quote at the end of a reply shown or hidden, the original in a window of its own |
 | `⌘Return`, `⌘L`, `⇧⌘⌫`, Escape | In a message being written: send, switch language, discard, close (the draft kept) |
@@ -503,6 +505,7 @@ and `q` have none (`⌘E` is monospaced while writing, `⌘Q` quits), nor has `w
 | `tab_pill.rs` | the open tab's pill sliding over to the next one |
 | `mail_list.rs` | the list of messages (a mailbox's, a search's, a contact's under their card): its name over it (the Trash's with how long it keeps mail; under its mail, "Permanently delete all"), and the dates over a mailbox's, paged; a row leaving shrinks into its envelope where it was, the rows under it rising into its room (and one coming back grows out of it) |
 | `contact_list.rs` | the Contacts tab's index: everyone, alphabetical, under their letters, on cards |
+| `marks.rs` | Vim's combos on a list: a count typed before a key (`Count`, ended by any other), and the rows marked with `v` (`Marks`) |
 | `contact_card.rs` | a contact's card (`ContactCard`, a view): over their mail on their page (`ListMode::Contact`, the list keeps it), or narrower over any page (`Kind::Hover`, `hover_card.rs`): who they are, their name, company and addresses to select, the switch between Sort through and News, Edit, a new sender's Approve and Block (on their page) |
 | `contact_editor.rs` | editing a contact, or adding one: name, addresses (the primary first), picture, saved through `Store::save_contact` |
 | `contact_picture.rs` | a picture chosen for a contact, read upright, and as it's kept: what's in its circle (`Crop`, moved and zoomed), square, small, a PNG |
@@ -594,7 +597,12 @@ log say where); the checks read the same log lines (`WATERWAY_DEBUG`), the datab
 clipboard (the test platform's own). Between them, it moves through Sort through with j, k, g, G
 and l, copies a new sender's address with `c`, goes from drawer to drawer with Tab and ⇧Tab, opens
 each drawer with `⇧` and its key, goes from tab to tab with ⌥Tab and ⇧⌥Tab, shows the tabs by
-their digits (Contacts the fifth, none past it), blocks a new sender with `e` (their message flying to Blocked's drawer,
+their digits with ⌘ (Contacts the fifth, none past it; a digit alone a count), goes as far as a
+count says (`3j`, `2k`, `5G`, `1g`, Escape ending one), archives four rows with `4a` and puts them
+all back with one ⌘Z, marks rows with `v` (j and k taking the rows they pass, k one back; `v`
+again keeping them, another stretch after; Escape unmarking them), archives the rows marked
+(one ⌘Z for all), leaves three marked all read with `m` and all unread again, marks contacts on
+the index (a count going as far there) and a search's results, blocks a new sender with `e` (their message flying to Blocked's drawer,
 the change queued for the server), lets them in with ⌘Z and blocks them again, shows Blocked with
 `⇧E` (Space opening its newest), blocks Jana (`e` asking first: she's approved), her photos
 going from the archive to Blocked with her dinner, `a` refused there and `q` letting her in, each
@@ -697,7 +705,8 @@ message to message in its thread), archives a message from its page (its envelop
 drawer, the next one sliding up) and brings it back with ⌘Z, replies in Slovak at the bottom of
 the thread (the language, keyboard and signature following the `.sk` address, the keyboard back to
 U.S. after) and sees the reply show at once in its place in the thread, then the page glide to it
-(where j puts it), shows tabs with the number row on the Slovak keyboard, puts a message in Get
+(where j puts it), on the Slovak keyboard counts with the number row and shows tabs with ⌘ and
+it, puts a message in Get
 back to with `d` (flying to its drawer, the rows closing up), opens that drawer with a click, puts
 it back with `s` and undoes that, writes a new message on a page of its own (typed through macOS's
 text system, the keyboard switched to Slovak for a `.sk` address and back to U.S. after; a

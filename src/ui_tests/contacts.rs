@@ -27,7 +27,7 @@ pub fn run(ui: &mut Ui) -> Checked {
     let recruiter = ui.id_of("5 Rust roles that match your profile");
 
     ui.step("5 shows Contacts, the last tab: everyone who has written, in alphabetical order");
-    ui.key_logs("5", "5 shows the contacts", "showed tab contacts")?;
+    ui.key_logs("cmd-5", "⌘5 shows the contacts", "showed tab contacts")?;
     let count = ui.sql("select count(*) from contacts");
     ui.equals("every sender is a contact", count.as_str(), "17")?;
     let loaded = ui.log_since("loaded 17 contacts");
@@ -73,19 +73,19 @@ pub fn run(ui: &mut Ui) -> Checked {
         "⇧⌥Tab from the Inbox: Contacts",
         "showed tab contacts",
     )?;
-    ui.key_logs("4", "4: Drafts", "showed tab drafts")?;
+    ui.key_logs("cmd-4", "⌘4: Drafts", "showed tab drafts")?;
     ui.key_logs(
         "alt-tab",
         "⌥Tab from Drafts: Contacts",
         "showed tab contacts",
     )?;
-    ui.key_logs("2", "2: Sent", "showed tab sent")?;
+    ui.key_logs("cmd-2", "⌘2: Sent", "showed tab sent")?;
     let tab = ui.at("tab contacts").expect("the Contacts tab");
     ui.log_mark();
     ui.click(tab);
     let clicked = ui.log_since("showed tab contacts");
     ui.check("a click on its tab shows it", clicked)?;
-    ui.key_logs("1", "1: the Inbox", "showed tab inbox")?;
+    ui.key_logs("cmd-1", "⌘1: the Inbox", "showed tab inbox")?;
     ui.log_mark();
     let picked = ui.menu(&ShowContacts);
     let shown = ui.log_since("showed tab contacts");
@@ -200,7 +200,7 @@ pub fn run(ui: &mut Ui) -> Checked {
     ui.check("Jana selected there", listed)?;
 
     ui.step("A new sender's name, picture or address beside their message opens their page; back goes back to the message");
-    ui.key_logs("1", "1: the Inbox", "showed tab inbox")?;
+    ui.key_logs("cmd-1", "⌘1: the Inbox", "showed tab inbox")?;
     ui.key("g j j j");
     ui.key_logs(
         "enter",
@@ -260,7 +260,7 @@ pub fn run(ui: &mut Ui) -> Checked {
          back from one goes back to them",
     );
     let maria = id_of(ui, "maria@acme-design.com");
-    ui.key_logs("5", "5: the contacts", "showed tab contacts")?;
+    ui.key_logs("cmd-5", "⌘5: the contacts", "showed tab contacts")?;
     ui.key_logs("/", "/ opens the search", "showed search")?;
     ui.type_text("novak");
     let found = ui.log_since("loaded 1 contacts for search \"novak\"");

@@ -85,6 +85,8 @@ pub struct Theme {
     pub surface: Hsla,
     /// The sheet of paper a message is on.
     pub sheet: Hsla,
+    /// A row's sheet marked for an action (`marks.rs`, `v`): soft gold.
+    pub marked_sheet: Hsla,
     /// The sheet's shadow: its darkest layer, the others fainter.
     pub sheet_shadow: Hsla,
     pub text: Hsla,
@@ -303,6 +305,7 @@ impl Theme {
             background: oklch(0.984, 0.005, 240.).into(),
             surface: oklch(0.996, 0.003, 240.).into(),
             sheet: oklch(1., 0., 0.).into(),
+            marked_sheet: oklch(0.950, 0.075, 92.).into(),
             sheet_shadow: oklch(0.300, 0.050, 255.).hsla().alpha(0.10),
             text: oklch(0.250, 0.020, 255.).into(),
             heading: oklch(0.440, 0.020, 252.).into(),
@@ -398,6 +401,7 @@ impl Theme {
             background: oklch(0.215, 0.005, 70.).into(),
             surface: oklch(0.265, 0.006, 70.).into(),
             sheet: oklch(0.250, 0.006, 70.).into(),
+            marked_sheet: oklch(0.400, 0.080, 88.).into(),
             sheet_shadow: oklch(0., 0., 0.).hsla().alpha(0.45),
             text: oklch(0.880, 0.010, 85.).into(),
             heading: oklch(0.770, 0.010, 80.).into(),
