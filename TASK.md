@@ -246,6 +246,11 @@ When in the contacts section, the search searches contacts only.
 - Create a HTML mockup how To:, Cc: and Bcc: should display on top of a message in thread view, because currently I can't see important details about group emails.
 - Create a HTML mockup, with variations on how to display contacts in To:, Cc: and Bcc: fields, as blue pills, with an X to remove.
 
+### Phase 5.2
+
+- Merging contacts: when selection is implemented (see VIM inspired combos), selecting multiple contacts and pressing "m" merges them under the first contacts name and primary email address and the rest of the email addresses are secondary.
+- Email addresses should be unique. i.e. adding an email to a contact which already belongs to another contact is denied.
+
 ## Phase 6
 
 - [Stalwart](https://stalw.art/) for local JMAP server to develop against. Test suite integration against it.
@@ -260,6 +265,8 @@ It would be nice to be able to do `4a` to archive the item under the cursor and 
 The top nav can switch to cmd+1/2/3.
 
 I can also implement "v" for selecting, after pressing, the email under the cursor gets selected (the paper turn soft bright yellow/gold) and movement selects further emails in the path. Then action keys, like "a" moves all selected to archive, etc. Pressing "v" again after selecting something, exits the select mode, but leaves the selection. So that I can move somewhere else and start another selection. Esc cancels selection.
+
+Selection should work in email lists only (at least for now), not in threads. It should work on search results and contacts too.
 
 ### Forwarded messages style
 
