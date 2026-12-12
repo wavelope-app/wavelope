@@ -1,10 +1,13 @@
 //! A contact's card, heading their page (the main list in `ListMode::Contact`, their mail under
-//! it): their picture, their name and addresses (the primary first), what they are (known, a new
-//! sender, blocked), and where their mail goes, Sort through or News, a switch. A new sender's
-//! has Approve and Block, a blocked one's Approve, the band's buttons (`q`, `e`), on their newest
-//! message; every card has Edit (`i`: `contact_editor.rs`).
+//! it): their picture, their name and addresses (the primary first; text to select and copy,
+//! read-only `TextField`s), what they are (known, a new sender, blocked), and where their mail
+//! goes, Sort through or News, a switch. A new sender's has Approve and Block, a blocked one's
+//! Approve, the band's buttons (`q`, `e`), on their newest message; every card has Edit (`i`:
+//! `contact_editor.rs`).
 
-use gpui::{AnyElement, ClickEvent, Context, Hsla, SharedString, canvas, div, prelude::*, px};
+use gpui::{
+    AnyElement, ClickEvent, Context, Entity, Hsla, WeakEntity, Window, canvas, div, prelude::*, px,
+};
 
 use crate::LogErr;
 use crate::keys::{ApproveSender, Block, EditContact};
@@ -13,6 +16,7 @@ use crate::mail;
 use crate::mail_list::{MailList, SHEET_PADDING_X};
 use crate::margin;
 use crate::store::{Contact, ContactStatus, EmailId};
+use crate::text_field::TextField;
 use crate::theme::{self, Theme, UI_SCALE, theme, ui_px};
 use crate::ui::{self, ButtonKind, icon};
 
@@ -65,54 +69,114 @@ fn status(contact: &Contact, theme: &Theme) -> (&'static str, &'static str, &'st
     }
 }
 
-/// `contact`'s card, `newest` their newest message (what Approve and Block act on, as the band's
-/// buttons do on the message open).
-pub fn render(
-    contact: &Contact,
+/// A contact's card: theirs as it was read last, its name and addresses in fields to select from.
+pub struct ContactCard {
+    contact: Contact,
+    /// Their newest message: what Approve and Block act on, as the band's buttons do on the
+    /// message open. None, nothing from them: no Approve or Block.
     newest: Option<EmailId>,
-    cx: &mut Context<MailList>,
-) -> AnyElement {
+    /// The list whose page it heads, whose selection Approve and Block go to first.
+    list: WeakEntity<MailList>,
+    name: Entity<TextField>,
+    /// One for each of their addresses, the primary first.
+    addresses: Vec<Entity<TextField>>,
+}
+
+impl ContactCard {
+    pub fn new(
+        contact: Contact,
+        newest: Option<EmailId>,
+        list: WeakEntity<MailList>,
+        cx: &mut Context<Self>,
+    ) -> Self {
+        let name = cx.new(|cx| TextField::read_only(contact.shown_name(), cx));
+        let mut card = Self {
+            contact,
+            newest,
+            list,
+            name,
+            addresses: Vec::new(),
+        };
+        card.set(card.contact.clone(), newest, cx);
+        card
+    }
+
+    /// Shows `contact` as they are now: the selection stays in a field whose text is the same.
+    pub fn set(&mut self, contact: Contact, newest: Option<EmailId>, cx: &mut Context<Self>) {
+        self.name.update(cx, |field, cx| {
+            field.set_read_only_text(contact.shown_name(), cx)
+        });
+        self.addresses.truncate(contact.addresses.len());
+        for (index, address) in contact.addresses.iter().enumerate() {
+            match self.addresses.get(index) {
+                Some(field) => {
+                    field.update(cx, |field, cx| field.set_read_only_text(address, cx));
+                }
+                None => {
+                    let field = cx.new(|cx| TextField::read_only(address, cx));
+                    self.addresses.push(field);
+                }
+            }
+        }
+        self.contact = contact;
+        self.newest = newest;
+        cx.notify();
+    }
+}
+
+impl Render for ContactCard {
+    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        render(self, cx)
+    }
+}
+
+fn render(card: &ContactCard, cx: &mut Context<ContactCard>) -> AnyElement {
     let theme = &theme(cx).clone();
+    let contact = &card.contact;
     let named = !contact.name.trim().is_empty();
     let (symbol, word, meaning, color) = status(contact, theme);
+    // A field wraps: one too long for the card stays on its line, cut off.
     let name = div()
-        .truncate()
+        .h(px(NAME_LINE_HEIGHT))
+        .overflow_hidden()
         .text_size(px(NAME_SIZE))
         .line_height(px(NAME_LINE_HEIGHT))
         .font_weight(gpui::FontWeight::BOLD)
         .text_color(theme.text)
         .when(!named, |this| this.font_family(theme::MONO))
-        .child(SharedString::from(contact.shown_name().to_string()));
+        .relative()
+        .child(card.name.clone())
+        .child(start("name on the card".into()));
     let several = contact.addresses.len() > 1;
-    let addresses = contact
-        .addresses
-        .iter()
-        .enumerate()
-        .map(|(index, address)| {
-            div()
-                .h(px(ADDRESS_LINE_HEIGHT))
-                .flex()
-                .items_center()
-                .gap(px(8.))
-                .child(
+    let addresses = card.addresses.iter().enumerate().map(|(index, address)| {
+        div()
+            .h(px(ADDRESS_LINE_HEIGHT))
+            .flex()
+            .items_center()
+            .gap(px(8.))
+            .child(
+                div()
+                    .min_w_0()
+                    .h(px(ADDRESS_LINE_HEIGHT))
+                    .overflow_hidden()
+                    .font_family(theme::MONO)
+                    .text_size(px(ADDRESS_SIZE))
+                    .line_height(px(ADDRESS_LINE_HEIGHT))
+                    .text_color(theme.secondary_text)
+                    .relative()
+                    .child(address.clone())
+                    .child(start(format!("address {index} on the card"))),
+            )
+            .when(several && index == 0, |this| {
+                this.child(
                     div()
-                        .truncate()
-                        .font_family(theme::MONO)
-                        .text_size(px(ADDRESS_SIZE))
-                        .line_height(px(ADDRESS_LINE_HEIGHT))
-                        .text_color(theme.secondary_text)
-                        .child(SharedString::from(address.clone())),
+                        .flex_none()
+                        .text_size(ui_px(12.))
+                        .text_color(theme.placeholder)
+                        .child("primary"),
                 )
-                .when(several && index == 0, |this| {
-                    this.child(
-                        div()
-                            .flex_none()
-                            .text_size(ui_px(12.))
-                            .text_color(theme.placeholder)
-                            .child("primary"),
-                    )
-                })
-        });
+            })
+    });
     let status_line = div()
         .mt(px(STATUS_GAP))
         .h(px(STATUS_LINE_HEIGHT))
@@ -165,7 +229,7 @@ pub fn render(
         .justify_between()
         .gap(px(12.))
         .child(where_mail_goes(contact, cx))
-        .child(buttons(contact, newest, cx));
+        .child(buttons(card, cx));
     div()
         .pb(px(BELOW))
         .child(
@@ -183,7 +247,7 @@ pub fn render(
 }
 
 /// "Their mail goes to", and the switch: Sort through (the inbox) or News; blocked, Blocked.
-fn where_mail_goes(contact: &Contact, cx: &mut Context<MailList>) -> AnyElement {
+fn where_mail_goes(contact: &Contact, cx: &mut Context<ContactCard>) -> AnyElement {
     let theme = &theme(cx).clone();
     let label = div()
         .flex_none()
@@ -204,7 +268,7 @@ fn where_mail_goes(contact: &Contact, cx: &mut Context<MailList>) -> AnyElement 
             )
             .into_any_element();
     }
-    let segment = |news: bool, cx: &mut Context<MailList>| {
+    let segment = |news: bool, cx: &mut Context<ContactCard>| {
         let on = contact.news == news;
         let (name, code, fill, text) = if news {
             (
@@ -272,41 +336,56 @@ fn where_mail_goes(contact: &Contact, cx: &mut Context<MailList>) -> AnyElement 
 
 /// Edit (`i`); a new sender's Approve and Block, a blocked one's Approve: on their newest
 /// message, as the band's are on the message open (`q`, `e`), selected first.
-fn buttons(contact: &Contact, newest: Option<EmailId>, cx: &mut Context<MailList>) -> AnyElement {
+fn buttons(card: &ContactCard, cx: &mut Context<ContactCard>) -> AnyElement {
     let theme = &theme(cx).clone();
+    let contact = &card.contact;
     let edit = ui::key_button("edit contact", "Edit", "I", ButtonKind::Plain, theme)
         .relative()
         .on_click(|_: &ClickEvent, window, cx| window.dispatch_action(Box::new(EditContact), cx))
         .child(position("edit contact button".into()));
     let row = div().flex().gap(px(8.)).child(edit);
-    let Some(newest) = newest.filter(|_| contact.status() != ContactStatus::Known) else {
+    let Some(newest) = card
+        .newest
+        .filter(|_| contact.status() != ContactStatus::Known)
+    else {
         return row.into_any_element();
     };
-    let button = |id: &'static str, label, key, kind, block: bool, cx: &mut Context<MailList>| {
+    let list = card.list.clone();
+    let button = |id: &'static str, label, key, kind, block: bool| {
+        let list = list.clone();
         ui::key_button(id, label, key, kind, theme)
             .relative()
-            .on_click(cx.listener(move |list, _: &ClickEvent, window, cx| {
-                list.select(newest, cx);
+            .on_click(move |_: &ClickEvent, window, cx| {
+                list.update(cx, |list, cx| list.select(newest, cx)).ok();
                 if block {
                     window.dispatch_action(Box::new(Block), cx);
                 } else {
                     window.dispatch_action(Box::new(ApproveSender), cx);
                 }
-            }))
+            })
             .child(position(format!("{id} button")))
     };
-    let approve = button(
-        "approve contact",
-        "Approve",
-        "Q",
-        ButtonKind::Plain,
-        false,
-        cx,
-    );
+    let approve = button("approve contact", "Approve", "Q", ButtonKind::Plain, false);
     // Blocked, Approve lets them in (as the band has it).
-    let block = (!contact.blocked)
-        .then(|| button("block contact", "Block", "E", ButtonKind::Danger, true, cx));
+    let block =
+        (!contact.blocked).then(|| button("block contact", "Block", "E", ButtonKind::Danger, true));
     row.child(approve).children(block).into_any_element()
+}
+
+/// Logs where the text of what it's in starts (its left, half way down), for the tests to drag
+/// across it from there: `name on the card`, `address N on the card`.
+fn start(what: String) -> impl IntoElement {
+    canvas(
+        move |bounds, _, _| {
+            let at = gpui::point(bounds.left() + px(2.), bounds.center().y);
+            layout::log_position(what, at)
+        },
+        |_, _, _, _| {},
+    )
+    .absolute()
+    .top_0()
+    .left_0()
+    .size_full()
 }
 
 /// Logs where what it's in is (its middle), for the tests to click.

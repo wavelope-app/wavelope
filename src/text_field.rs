@@ -3899,6 +3899,23 @@ impl Element for TextFieldElement {
     ) {
         let field = self.field.read(cx);
         let focus_handle = field.focus_handle.clone();
+        // A drag selecting goes on past the field's edges (beyond the end of a line, say), as in
+        // a native text view: the field's own `on_mouse_move` sees the mouse only over it.
+        if field.is_selecting {
+            let entity = self.field.clone();
+            window.on_mouse_event(move |event: &MouseMoveEvent, phase, window, cx| {
+                if phase == gpui::DispatchPhase::Bubble
+                    && event.pressed_button == Some(MouseButton::Left)
+                {
+                    entity.update(cx, |field, cx| {
+                        if field.is_selecting {
+                            let place = field.place_for_mouse_position(event.position);
+                            field.select_to_place(place, window, cx);
+                        }
+                    });
+                }
+            });
+        }
         // Typing goes to an editable field only; a read-only one leaves the keys to shortcuts.
         if !field.read_only {
             window.handle_input(

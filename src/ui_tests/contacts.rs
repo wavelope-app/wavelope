@@ -127,6 +127,35 @@ pub fn run(ui: &mut Ui) -> Checked {
     ui.wait(Duration::from_millis(600));
     ui.shot("contact");
 
+    ui.step(
+        "Her name and addresses on her card are text to select and copy, dragged across past \
+         their end; the keys still work",
+    );
+    let name = ui.at("name on the card").expect("her name");
+    ui.drag(name, (name.0 + 900, name.1));
+    ui.key("cmd-c");
+    let copied = ui.clipboard();
+    ui.equals(
+        "her name, dragged across: ⌘C copies it",
+        copied.as_deref(),
+        Some("Jana Nováková"),
+    )?;
+    let address = ui.at("address 0 on the card").expect("her address");
+    ui.drag(address, (address.0 + 900, address.1));
+    ui.key("cmd-c");
+    let copied = ui.clipboard();
+    ui.equals(
+        "her address too",
+        copied.as_deref(),
+        Some("jana.novakova@zoznam.sk"),
+    )?;
+    ui.wait(Duration::from_millis(300));
+    ui.shot("contact-selected");
+    ui.key("k");
+    let selected = ui.selected();
+    ui.equals("k: the one above, as before", selected, Some(dinner))?;
+    ui.key("j");
+
     ui.step("The switch on her card sends her mail to News, and back to Sort through");
     let switch = ui.at("news switch").expect("the switch's News");
     ui.log_mark();

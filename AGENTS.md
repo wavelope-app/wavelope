@@ -165,7 +165,8 @@ attachment's path: `images.rs`);
   `contact N in the list at X,Y` (the selected one), `new contact button at X,Y`
   (`contact_list.rs`), `news switch at X,Y`,
   `sort through switch at X,Y`, `approve contact button at X,Y`, `block contact button at X,Y`,
-  `edit contact button at X,Y` (`contact_card.rs`), `make primary N at X,Y`, `remove address N at
+  `edit contact button at X,Y`, `name on the card at X,Y`, `address N on the card at X,Y` (where
+  their text starts) (`contact_card.rs`), `make primary N at X,Y`, `remove address N at
   X,Y`, `save contact button at X,Y`, `cancel contact button at X,Y`, `contact picture at X,Y`,
   `choose picture at X,Y`, `remove picture at X,Y` (`contact_editor.rs`, N the address's place,
   from 0), `name of email N at X,Y`, `picture of email N at X,Y` (`margin.rs`: theirs,
@@ -320,7 +321,9 @@ attachment's path: `images.rs`);
   mail as this contact's (`Store::refile_contact`); one taken off that has written is a contact
   of its own again. A contact's picture is a PNG in `contacts.picture`, what was in its circle
   (`picture_crop.rs`, `contact_picture::cropped`), drawn through `avatars::of` (read once;
-  `avatars::forget` as it's saved). A contact's page is the main list in `ListMode::Contact` (their card a row of it: `Row::Card`), in the Contacts tab; opened from
+  `avatars::forget` as it's saved). A contact's page is the main list in `ListMode::Contact`
+  (their card a row of it, `Row::Card`: a `ContactCard`, its name and addresses read-only
+  `TextField`s), in the Contacts tab; opened from
   anywhere but the index it remembers where from (`Root::back`), which Escape goes back to, and
   picking a tab forgets. Showing it from a click in a window goes through
   `root::show_contact_in_main_window`, deferred (the main window can't update inside its own
@@ -375,6 +378,9 @@ attachment's path: `images.rs`);
 
 - Mouse-down handlers bubble from the innermost element out. `TextField` focuses itself and
   stops propagation. Toolbar handlers call `prevent_default` to keep focus where it is.
+- A div's `on_mouse_move` runs only while the mouse is over it. A drag that has to go on past an
+  element's edges (a selection, the cropper's) listens to the window (`window.on_mouse_event`,
+  from its paint), as `TextField` does while it's selecting.
 - Key bindings only match when something in the window has focus: with the focused element
   gone from the tree, dispatch starts at the root, which has no key context. `Root` refocuses
   its page when that happens (`on_focus_lost`).

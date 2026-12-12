@@ -36,7 +36,7 @@ use gpui::{
 
 use crate::LogErr;
 use crate::address;
-use crate::contact_card;
+use crate::contact_card::{self, ContactCard};
 use crate::debug_log as log;
 use crate::empty;
 use crate::flight::{self, Lift};
@@ -248,8 +248,9 @@ enum MovingRow {
 
 pub struct MailList {
     mode: ListMode,
-    /// The contact whose page it is (`ListMode::Contact`), as their card shows them.
+    /// The contact whose page it is (`ListMode::Contact`), and their card.
     contact: Option<Contact>,
+    card: Option<gpui::Entity<ContactCard>>,
     /// In the order they show, which is the order j and k go.
     emails: Vec<EmailSummary>,
     /// What the list shows: `listed`, with the rows leaving it among them.
@@ -288,6 +289,7 @@ impl MailList {
         let mut this = Self {
             mode,
             contact: None,
+            card: None,
             emails: Vec::new(),
             rows: Vec::new(),
             listed: Vec::new(),
@@ -377,6 +379,7 @@ impl MailList {
         self.emails = emails;
         self.listed = rows;
         self.has_more = has_more;
+        self.update_card(cx);
         self.show_rows(scroll_top);
         self.log_loaded();
         if self.selected().is_none()
@@ -508,6 +511,23 @@ impl MailList {
         }
         let thread = cx.global::<Store>().thread_of(id).ok().flatten()?;
         self.row_of_thread(thread)
+    }
+
+    /// Shows the contact whose page it is on their card (as they are now: renamed, say), or
+    /// none.
+    fn update_card(&mut self, cx: &mut Context<Self>) {
+        let newest = self.emails.first().map(|email| email.id);
+        match (&self.contact, &self.card) {
+            (Some(contact), Some(card)) => {
+                let contact = contact.clone();
+                card.update(cx, |card, cx| card.set(contact, newest, cx));
+            }
+            (Some(contact), None) => {
+                let (contact, list) = (contact.clone(), cx.entity().downgrade());
+                self.card = Some(cx.new(|cx| ContactCard::new(contact, newest, list, cx)));
+            }
+            (None, _) => self.card = None,
+        }
     }
 
     /// A paged list's rows: a mailbox's (`mailbox_rows`), or a contact's, their card over their
@@ -852,11 +872,8 @@ impl MailList {
         }
         let content = match &self.rows[index] {
             Row::Title(mailbox) => self.render_title(*mailbox, window, cx),
-            Row::Card(_) => match &self.contact {
-                Some(contact) => {
-                    let newest = self.emails.first().map(|email| email.id);
-                    contact_card::render(&contact.clone(), newest, cx)
-                }
+            Row::Card(_) => match &self.card {
+                Some(card) => card.clone().into_any_element(),
                 None => div().into_any_element(),
             },
             Row::Heading(title) => {

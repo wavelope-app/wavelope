@@ -52,15 +52,16 @@ What it's for:
   title (or `n`), adds one by hand: known (approved) from the start, their page shown once
   they're saved.
 - **A page for each person.** A contact's page is their card over all their mail: their picture,
-  name and addresses (the primary first), what they are (Known, New sender, Blocked, and what that
-  means), and a switch for where their mail goes, Sort through or News (from then on, and what of
-  theirs is in the inbox, or in News, now; a click, no question, nothing to undo: it switches
-  back). A new sender's card has Approve and Block, as the band does. Under it, each thread they
-  wrote in, by their latest message, wherever it is (a badge says where), under the dates, loading
-  as it scrolls. A click on someone's name or picture beside their message, or on the band's
-  address (a link), opens their page, in the Contacts tab; Escape goes back to the message (from
-  the index, to the index). No drawers in Contacts. A contact's name is the one their mail goes
-  by, in lists and threads; mail coming in fills it in only when it's empty.
+  name and addresses (the primary first; text to select and copy, a drag across them, ⌘C), what they
+  are (Known, New sender, Blocked, and what that means), and a switch for where their mail goes,
+  Sort through or News (from then on, and what of theirs is in the inbox, or in News, now; a click,
+  no question, nothing to undo: it switches back). A new sender's card has Approve and Block, as the
+  band does. Under it, each thread they wrote in, by their latest message, wherever it is (a badge
+  says where), under the dates, loading as it scrolls. A click on someone's name or picture beside
+  their message, or on the band's address (a link), opens their page, in the Contacts tab; Escape
+  goes back to the message (from the index, to the index). No drawers in Contacts. A contact's name
+  is the one their mail goes by, in lists and threads; mail coming in fills it in only when it's
+  empty.
 - **Editing a contact.** `i` on their page or the index (or the card's Edit): their name and
   addresses, the primary first, another made the primary or taken off, one added in the empty
   field at the end (another comes under it). Return, `⌘S` or `⌘Return` saves; Escape leaves it as
@@ -462,7 +463,7 @@ and `q` have none (`⌘E` is monospaced while writing, `⌘Q` quits), nor has `w
 | `tab_pill.rs` | the open tab's pill sliding over to the next one |
 | `mail_list.rs` | the list of messages (a mailbox's, a search's, a contact's under their card): its name over it (the Trash's with how long it keeps mail; under its mail, "Permanently delete all"), and the dates over a mailbox's, paged; a row leaving shrinks into its envelope where it was, the rows under it rising into its room (and one coming back grows out of it) |
 | `contact_list.rs` | the Contacts tab's index: everyone, alphabetical, under their letters, on cards |
-| `contact_card.rs` | a contact's card, over their mail on their page (`ListMode::Contact`): who they are, the switch between Sort through and News, Edit, a new sender's Approve and Block |
+| `contact_card.rs` | a contact's card (`ContactCard`, a view the list keeps), over their mail on their page (`ListMode::Contact`): who they are, their name and addresses to select, the switch between Sort through and News, Edit, a new sender's Approve and Block |
 | `contact_editor.rs` | editing a contact, or adding one: name, addresses (the primary first), picture, saved through `Store::save_contact` |
 | `contact_picture.rs` | a picture chosen for a contact, read upright, and as it's kept: what's in its circle (`Crop`, moved and zoomed), square, small, a PNG |
 | `picture_crop.rs` | a picture chosen, under a circle over the editor: dragged, zoomed with a slider, the scroll wheel or keys; Done keeps the circle |
