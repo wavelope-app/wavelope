@@ -136,7 +136,7 @@ pub fn beside(
         })
         .text_size(ui_px(16.))
         .when(link.is_some(), |this| {
-            this.hover(move |style| style.text_color(hover).underline())
+            this.hover(move |style| style.text_color(hover))
         })
         .child(who.name);
     let when = div().text_color(theme.secondary_text).child(who.when);
