@@ -390,7 +390,8 @@ What it's for:
   Bcc): done.
 - **Phase 5.1** (mockups: who a message went to, on each message of a thread, with the cue for a
   Reply-To that isn't the sender in place of the red line under their name,
-  `references/recipients.html`): ideas to pick from.
+  `references/recipients.html`; contacts in To, Cc and Bcc as blue pills with an × to remove them,
+  the same cue on a reply's To, `references/address-pills.html`): ideas to pick from.
 - **Phase 6** (a local JMAP server to develop against, and JMAP sync with Fastmail; changes made
   while offline are already queued in `pending_changes`): next.
 

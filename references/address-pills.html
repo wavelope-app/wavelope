@@ -1,0 +1,880 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Waterway: addresses as pills in To, Cc and Bcc</title>
+<!--
+  Phase 5.1, the second bullet: contacts in To, Cc and Bcc as blue pills with an × to remove
+  them, in place of compose's "Name · address, " text. And, with them, the cue for a reply going
+  to a Reply-To that isn't the sender (recipients.html has it on the message itself).
+
+  Five styles (the list on the left): Tinted, Solid, Outlined, With addresses, Picture. Every one
+  works the same, here as it would in the app (try it: the fields are live):
+  - Typing suggests contacts as now (`compose.rs`'s suggestions: the primary address first, the
+    others under it); Return, Tab or a comma makes the pick, or what's typed, a pill. An address
+    that's no contact's is a gray pill, its address in SF Mono; what isn't an address at all is a
+    red one, wavy underlined, to fix before sending.
+  - ⌫ in an empty field selects the last pill, ⌫ again removes it; ← and → go from pill to pill
+    (past the last, back to typing); Delete removes the one selected; a double-click puts a pill
+    back into the text to edit; × removes it. A pill selected shows its address too.
+  - Long lists wrap, or fold to their first few and "+9 more" once the field's left (Long lists).
+  - A reply to a message whose Reply-To isn't its sender: the pill is that address, with a red ↩
+    on it and a ring, and a note under To says where the message came from, with a button to reply
+    there instead (and Undo); or (Reply-To: The pill alone) no note, the ↩ itself swapping it.
+    In place of the red line under a name in a thread: recipients.html has the cue there.
+
+  "All pills" shows every style in every state, light and dark. Pictures: some contacts with one
+  (stand-ins), or none at all (TASK.md's "No profile photos?": then only Picture keeps a circle,
+  the silhouette). The window is the app's (theme.rs's colors, light and "Warm graphite", its
+  sizes, Atkinson Hyperlegible Next from assets/fonts), the people the sample mail's and made up
+  alike. What's picked is kept in localStorage; a link can say it (#style=tinted&scene=reply).
+-->
+<style>
+  @font-face { font-family: 'Waterway Sans'; src: url('../assets/fonts/AtkinsonHyperlegibleNext-Regular.ttf'); font-weight: 400; }
+  @font-face { font-family: 'Waterway Sans'; src: url('../assets/fonts/AtkinsonHyperlegibleNext-Medium.ttf'); font-weight: 500; }
+  @font-face { font-family: 'Waterway Sans'; src: url('../assets/fonts/AtkinsonHyperlegibleNext-SemiBold.ttf'); font-weight: 600; }
+  @font-face { font-family: 'Waterway Sans'; src: url('../assets/fonts/AtkinsonHyperlegibleNext-Bold.ttf'); font-weight: 700; }
+
+  /* The page around the window: neutral grey, so it doesn't tint what's judged. */
+  :root {
+    color-scheme: light;
+    --bg: oklch(0.955 0 0);
+    --ink: oklch(0.250 0 0);
+    --muted: oklch(0.500 0 0);
+    --card: oklch(0.995 0 0);
+    --line: oklch(0.880 0 0);
+    --pick: oklch(0.580 0.160 250);
+    font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", system-ui, sans-serif;
+  }
+  body.dark-ui {
+    color-scheme: dark;
+    --bg: oklch(0.160 0 0);
+    --ink: oklch(0.880 0 0);
+    --muted: oklch(0.660 0 0);
+    --card: oklch(0.200 0 0);
+    --line: oklch(0.300 0 0);
+    --pick: oklch(0.720 0.140 240);
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--ink); }
+  header {
+    position: sticky; top: 0; z-index: 30;
+    display: flex; align-items: center; gap: 10px 14px; flex-wrap: wrap;
+    padding: 12px 24px; background: color-mix(in oklab, var(--bg) 90%, transparent);
+    backdrop-filter: blur(12px); -webkit-backdrop-filter: blur(12px); border-bottom: 1px solid var(--line);
+  }
+  header h1 { margin: 0 6px 0 0; font-size: 17px; font-weight: 650; }
+  .group { display: inline-flex; align-items: center; gap: 6px; }
+  .segmented { display: inline-flex; border: 1px solid var(--line); border-radius: 8px; overflow: hidden; }
+  .segmented button {
+    border: 0; background: transparent; color: var(--ink); font: inherit; font-size: 12.5px;
+    padding: 5px 10px; cursor: pointer; white-space: nowrap;
+  }
+  .segmented button + button { border-left: 1px solid var(--line); }
+  .segmented button.on { background: var(--ink); color: var(--bg); }
+  .label { font-size: 12.5px; color: var(--muted); }
+  .hint { font-size: 12.5px; color: var(--muted); display: flex; align-items: center; gap: 5px; flex-wrap: wrap; }
+  .hint kbd {
+    font: inherit; font-size: 11.5px; font-weight: 600; color: var(--ink); min-width: 19px; height: 19px; padding: 0 4px;
+    display: inline-flex; align-items: center; justify-content: center; border: 1px solid var(--line); border-radius: 4px; background: var(--card);
+  }
+  .hint i { font-style: normal; margin: 0 4px; opacity: 0.5; }
+
+  main { display: flex; gap: 24px; padding: 20px 24px 60px; align-items: flex-start; }
+  nav {
+    flex: 0 0 290px; display: flex; flex-direction: column; gap: 7px;
+    position: sticky; top: calc(var(--header, 56px) + 20px);
+  }
+  nav p.intro { margin: 0 2px 4px; font-size: 13px; line-height: 1.5; color: var(--muted); }
+  nav p.intro b { color: var(--ink); font-weight: 600; }
+  .item {
+    text-align: left; font: inherit; color: inherit; background: var(--card);
+    border: 1px solid var(--line); border-radius: 12px; padding: 9px 13px 10px; cursor: pointer;
+  }
+  .item.on { border-color: var(--pick); box-shadow: 0 0 0 2px color-mix(in oklab, var(--pick) 35%, transparent); cursor: default; }
+  .item .top { display: flex; align-items: center; gap: 8px; }
+  .item .num { font-size: 12px; font-weight: 700; color: var(--muted); }
+  .item .name { flex: 1; font-size: 15px; line-height: 21px; font-weight: 600; }
+  .item p { display: none; margin: 4px 0 0; font-size: 12.5px; line-height: 1.45; color: var(--muted); }
+  .item.on p { display: block; }
+
+  #stage { flex: 1; min-width: 0; }
+  .cases { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin: 0 2px 12px; }
+  #caption { margin: 12px 2px 0; font-size: 13px; line-height: 1.55; color: var(--muted); max-width: 1100px; }
+  #caption b { color: var(--ink); font-weight: 600; }
+  #caption kbd { font: inherit; font-weight: 600; color: var(--ink); }
+
+  /* ---- The app's window (its colours are set on it: see THEMES) ---- */
+  .win {
+    position: relative; overflow: hidden; border-radius: 12px; flex: none;
+    display: flex; flex-direction: column;
+    background: linear-gradient(180deg in oklab, var(--frame-top), var(--frame-bottom));
+    color: var(--text);
+    font-family: 'Waterway Sans', 'Atkinson Hyperlegible Next', -apple-system, system-ui, sans-serif;
+    box-shadow: 0 0 0 0.5px oklch(0 0 0 / 0.6), 0 18px 50px oklch(0 0 0 / 0.30);
+  }
+  .win code, .strip code { font: 400 0.94em ui-monospace, "SF Mono", Menlo, monospace; }
+  .bar { position: relative; flex: none; height: 56px; display: flex; align-items: center; justify-content: center; color: var(--toolbar-text); }
+  .lights { position: absolute; left: 20px; top: 50%; transform: translateY(-50%); display: flex; gap: 8px; }
+  .lights i { width: 12px; height: 12px; border-radius: 50%; display: block; }
+  .lights i:nth-child(1) { background: oklch(0.694 0.196 26); }
+  .lights i:nth-child(2) { background: oklch(0.835 0.161 81); }
+  .lights i:nth-child(3) { background: oklch(0.728 0.217 145); }
+  .back { position: absolute; left: 84px; top: 50%; transform: translateY(-50%); display: flex; align-items: center; gap: 4px; height: 31.5px; padding: 0 10px 0 4px; font-size: 15.75px; font-weight: 500; }
+  .back svg { width: 17px; height: 17px; }
+  .tabs { display: flex; gap: 4px; align-items: center; }
+  .tab { height: 31.5px; padding: 0 12px; border-radius: 999px; display: inline-flex; align-items: center; gap: 6px; font-size: 15.75px; font-weight: 600; white-space: nowrap; }
+  .tab.open { background: var(--tab-pill); color: var(--tab-pill-text); }
+  .count {
+    min-width: 18.9px; height: 18.9px; padding: 0 5px; border-radius: 999px; display: inline-flex; align-items: center; justify-content: center;
+    font-size: 11.55px; font-weight: 700;
+  }
+  .count.sortc { background: var(--sort-front); color: var(--sort-on); }
+  .count.grayc { background: var(--gray-front); color: var(--gray-on); }
+  .icons { position: absolute; right: 12px; top: 0; bottom: 0; display: flex; align-items: center; gap: 4px; }
+  .icons span { width: 34px; height: 32px; display: grid; place-items: center; }
+  .icons svg { width: 18px; height: 18px; }
+  .page {
+    position: relative; flex: 1; min-height: 0; margin: 0 8px; border-radius: 14px 14px 0 0;
+    background: var(--background); overflow: hidden;
+  }
+  .scroll { position: absolute; inset: 0; overflow-y: auto; scrollbar-width: none; }
+  .scroll::-webkit-scrollbar { display: none; }
+  .col { position: relative; margin: 0 auto; padding: 40px 0 60px; width: 880px; }
+
+  /* Compose's sheet (compose.rs): rows of To, Cc, Bcc, Subject, the text, the buttons */
+  .sheet { position: relative; padding: 18px 44px 44px; background: var(--sheet); box-shadow: var(--shadow-card); }
+  .who { position: absolute; top: 16px; left: calc(100% + 20px); width: 162px; display: flex; flex-direction: column; }
+  .who b { font-size: 16.8px; line-height: 22px; font-weight: 600; color: var(--text); }
+  .who > span { margin-top: 2px; font-size: 14.7px; line-height: 21px; color: var(--secondary); }
+  .who .face { margin-bottom: 10px; }
+  .row { position: relative; display: flex; align-items: flex-start; gap: 12px; padding: 9px 0; border-bottom: 1px solid var(--separator); cursor: text; }
+  .row > .k { flex: none; width: 67px; padding-top: 5px; font-size: 14.7px; line-height: 23px; color: var(--secondary); }
+  .row .fieldbox { flex: 1; min-width: 0; min-height: 33px; display: flex; flex-wrap: wrap; align-items: center; gap: 5px 5px; font-size: 16.8px; line-height: 23px; }
+  .row .subject { padding-top: 5px; font-size: 16.8px; line-height: 23px; }
+  .row .subject.empty { color: var(--placeholder); }
+  input.typing {
+    flex: 1 0 40px; min-width: 40px; height: 30px; border: 0; outline: 0; padding: 0 2px; background: transparent; color: var(--text);
+    font: 400 16.8px/23px ui-monospace, "SF Mono", Menlo, monospace; caret-color: var(--accent);
+  }
+  .body { padding-top: 22px; font-size: 20px; line-height: 31px; }
+  .body .placeholder { color: var(--placeholder); }
+  .body p { margin: 0 0 16px; }
+  .signature { margin-top: 18px; font-size: 20px; line-height: 31px; color: var(--secondary); }
+  .buttons { display: flex; align-items: center; gap: 10px; margin-top: 36px; }
+  .btn {
+    display: inline-flex; align-items: center; gap: 10px; height: 41px; padding: 0 14px 0 8px; border-radius: 8px;
+    border: 1px solid var(--border); background: var(--sheet); font-size: 18.9px; font-weight: 600; color: var(--text); white-space: nowrap;
+  }
+  .btn.discard { color: var(--danger); }
+  .btn.send { margin-left: auto; background: var(--accent); border-color: var(--accent); color: var(--accent-text); }
+  .btn kbd {
+    min-width: 30px; height: 25px; padding: 0 5px; display: inline-flex; align-items: center; justify-content: center; border-radius: 5px;
+    border: 1px solid var(--border); background: var(--sheet); font: 600 13px/1 'Waterway Sans', sans-serif; color: var(--secondary);
+  }
+  .btn.send kbd { background: color-mix(in oklab, var(--accent-text) 15%, transparent); border-color: color-mix(in oklab, var(--accent-text) 40%, transparent); color: var(--accent-text); }
+
+  /* Pictures: a contact's (a stand-in here: a head and shoulders on a colour), or the silhouette */
+  .face {
+    --s: 44px; flex: none; position: relative; width: var(--s); height: var(--s); border-radius: 50%;
+    background: var(--picture); color: var(--secondary); display: grid; place-items: center;
+  }
+  .face > svg { width: 59%; height: 59%; }
+  .face.photo {
+    background:
+      radial-gradient(circle at 50% 39%, var(--skin) 0 21%, transparent 22%),
+      radial-gradient(ellipse 46% 40% at 50% 100%, var(--shirt) 0 98%, transparent 100%),
+      linear-gradient(160deg in oklab, var(--p1), var(--p2));
+  }
+  .face.photo > svg { display: none; }
+
+  /* ---- The pills: one structure, five looks (the sheet's class says which) ---- */
+  .pl {
+    --h: 30px; position: relative; flex: none; height: var(--h); max-width: 100%; display: inline-flex; align-items: center; gap: 6px;
+    padding: 0 3px 0 11px; border-radius: 999px; font-size: 15.75px; font-weight: 500; line-height: 1; white-space: nowrap; cursor: default;
+    transition: transform 0.12s ease, opacity 0.12s ease;
+  }
+  .pl.has-face { padding-left: 3px; }
+  .pl .lb { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+  .pl .lb .addr { font-size: 0.88em; opacity: 0.72; }
+  .pl .lb .dot { margin: 0 0.35em; opacity: 0.5; }
+  .pl .x {
+    flex: none; width: 22px; height: 22px; border: 0; padding: 0; border-radius: 50%; display: grid; place-items: center;
+    background: transparent; color: inherit; opacity: 0.55; cursor: pointer;
+  }
+  .pl .x svg { width: 14px; height: 14px; }
+  .pl .x:hover, .pl .x.hot { opacity: 1; background: color-mix(in oklab, currentColor 16%, transparent); }
+  .pl.gone { transform: scale(0.6); opacity: 0; }
+  .pl.more { padding: 0 12px; cursor: pointer; font-weight: 600; }
+
+  /* 1. Tinted: the accent's tint, as the selected row's */
+  .st-tinted .pl { background: var(--pill); color: var(--pill-text); }
+  .st-tinted .pl.sel { background: var(--accent); color: var(--accent-text); }
+  /* 2. Solid: the accent itself, as the Send button */
+  .st-solid .pl { background: var(--accent); color: var(--accent-text); }
+  .st-solid .pl.sel { background: var(--accent-deep); box-shadow: 0 0 0 3px color-mix(in oklab, var(--accent) 35%, transparent); }
+  /* 3. Outlined: a hairline in the accent's tint on the sheet */
+  .st-outlined .pl { background: var(--sheet); color: var(--text); box-shadow: inset 0 0 0 1px var(--pill-line); }
+  .st-outlined .pl .x { color: var(--secondary); }
+  .st-outlined .pl.sel { background: var(--pill); color: var(--pill-text); box-shadow: inset 0 0 0 1.5px var(--accent); }
+  /* 4. With addresses: tinted, the name and the address (as `Address::display`) */
+  .st-addresses .pl { background: var(--pill); color: var(--pill-text); }
+  .st-addresses .pl.sel { background: var(--accent); color: var(--accent-text); }
+  /* 5. Picture: taller, the picture its left end, the silhouette without one */
+  .st-picture .pl { --h: 34px; padding-left: 0; background: var(--pill); color: var(--pill-text); }
+  .st-picture .pl .face { box-shadow: 0 0 0 2px var(--pill); }
+  .st-picture .pl:not(.has-face) { padding-left: 13px; }
+  .st-picture .pl.sel { background: var(--accent); color: var(--accent-text); }
+  .st-picture .pl.sel .face { box-shadow: 0 0 0 2px var(--accent); }
+
+  /* The states, in every style: not a contact (gray, its address in mono), not an address (red,
+     wavy), the Reply-To that isn't the sender (a red ↩ on it, a ring) */
+  .pl.unknown { background: var(--hover) !important; color: var(--text) !important; box-shadow: inset 0 0 0 1px var(--border) !important; }
+  .pl.unknown.sel { box-shadow: inset 0 0 0 1.5px var(--secondary), 0 0 0 3px color-mix(in oklab, var(--secondary) 25%, transparent) !important; }
+  .pl.invalid { background: var(--danger-background) !important; color: var(--danger) !important; box-shadow: none !important; }
+  .pl.invalid .lb { text-decoration: underline wavy color-mix(in oklab, var(--danger) 70%, transparent); text-underline-offset: 4px; text-decoration-thickness: 1.5px; }
+  .pl.invalid.sel { box-shadow: inset 0 0 0 1.5px var(--danger) !important; }
+  .pl.rt { box-shadow: inset 0 0 0 1.5px var(--danger) !important; }
+  .pl .rtb { flex: none; width: 20px; height: 20px; margin-left: -6px; border-radius: 50%; display: grid; place-items: center; background: var(--danger); color: var(--sheet); }
+  .pl .rtb svg { width: 12px; height: 12px; }
+  .pl.unknown .face { display: none; }
+
+  /* The note under To, for a reply going to a Reply-To that isn't the sender */
+  .rt-note {
+    display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin: 2px 0 9px 79px; padding: 8px 8px 8px 12px; border-radius: 9px;
+    background: var(--danger-background); color: var(--danger); font-size: 14.7px; line-height: 20px;
+  }
+  .rt-note > svg { flex: none; width: 17px; height: 17px; }
+  .rt-note .what { flex: 1; min-width: 240px; }
+  .rt-note code { font-size: 0.92em; }
+  .rt-note button {
+    flex: none; height: 30px; padding: 0 11px; border-radius: 7px; border: 1px solid color-mix(in oklab, var(--danger) 35%, transparent);
+    background: var(--sheet); color: var(--danger); font: 600 14.7px 'Waterway Sans', sans-serif; cursor: pointer;
+  }
+  .rt-note.done { background: var(--hover); color: var(--secondary); }
+  .rt-note.done button { color: var(--text); border-color: var(--border); }
+
+  /* The suggestions under a field (compose.rs's: a row per address, the picked one in the accent) */
+  .menu {
+    position: absolute; z-index: 10; top: calc(100% - 4px); left: 66px; min-width: 470px; padding: 6px; border-radius: 10px;
+    background: var(--sheet); box-shadow: 0 0 0 1px var(--border), 0 10px 28px oklch(0.30 0.05 255 / 0.18); font-size: 15.75px;
+  }
+  .menu .opt { display: flex; align-items: center; gap: 10px; height: 38px; padding: 0 12px 0 6px; border-radius: 7px; white-space: nowrap; cursor: pointer; }
+  .menu .opt .face { --s: 28px; }
+  .menu .opt .gap { width: 28px; flex: none; }
+  .menu .opt b { font-weight: 600; }
+  .menu .opt .dot { opacity: 0.5; margin: 0 2px; }
+  .menu .opt code { font-size: 0.9em; }
+  .menu .opt.on { background: var(--accent); color: var(--accent-text); }
+  .menu .none { padding: 8px 12px; color: var(--secondary); font-size: 14.7px; }
+
+  /* A tooltip, as the app's: the mouse resting on what has one */
+  [data-tip] { position: relative; }
+  [data-tip]::after {
+    content: attr(data-tip); position: absolute; z-index: 20; left: 50%; top: calc(100% + 7px); transform: translateX(-50%);
+    width: max-content; max-width: 360px; white-space: pre-line; text-align: left; padding: 7px 10px; border-radius: 8px;
+    background: var(--tip); color: var(--tip-text); font: 500 13.65px/1.4 'Waterway Sans', sans-serif;
+    box-shadow: 0 6px 18px oklch(0 0 0 / 0.22); pointer-events: none; opacity: 0; visibility: hidden;
+    transition: opacity 0.1s, visibility 0s 0.1s;
+  }
+  [data-tip]:hover::after { opacity: 1; visibility: visible; transition: opacity 0.1s 0.5s, visibility 0s 0.5s; }
+  .pl .rtb.swap { cursor: pointer; }
+
+  /* ---- All pills: every style in every state, light and dark ---- */
+  .board { display: flex; flex-direction: column; gap: 22px; }
+  .board h3 { display: flex; align-items: baseline; gap: 10px; margin: 0 2px 8px; font-size: 15px; font-weight: 600; cursor: pointer; }
+  .board h3 b { flex: none; }
+  .board h3 span { font-size: 12.5px; font-weight: 400; color: var(--muted); }
+  .board h3:hover { color: var(--pick); }
+  .pair { display: grid; grid-template-columns: repeat(auto-fit, minmax(520px, 1fr)); gap: 10px; }
+  .strip {
+    border-radius: 12px; padding: 18px 20px; background: var(--sheet); color: var(--text);
+    font-family: 'Waterway Sans', 'Atkinson Hyperlegible Next', -apple-system, system-ui, sans-serif;
+    box-shadow: 0 0 0 0.5px oklch(0 0 0 / 0.25); display: flex; align-items: center; gap: 10px 8px; flex-wrap: wrap;
+  }
+  .strip .cap { flex-basis: 100%; font-size: 12.5px; color: var(--secondary); margin-top: 4px; }
+  .strip .cap:first-child { margin-top: 0; }
+</style>
+</head>
+<body>
+<header>
+  <h1>Addresses as pills</h1>
+  <span class="segmented" id="view"><button data-v="window">Window</button><button data-v="all">All pills</button></span>
+  <span class="segmented" id="theme"><button data-v="light">Light</button><button data-v="dark">Dark</button></span>
+  <span class="group"><span class="label">Pictures:</span><span class="segmented" id="pictures"><button data-v="some">Contacts'</button><button data-v="none">None</button></span></span>
+  <span class="group"><span class="label">Reply-To:</span><span class="segmented" id="cue"><button data-v="note">The pill and a note</button><button data-v="pill">The pill alone</button></span></span>
+  <span class="group"><span class="label">Long lists:</span><span class="segmented" id="fold"><button data-v="wrap">Wrap</button><button data-v="fold">Fold once left</button></span></span>
+  <span class="hint">
+    Outside the fields: <kbd>←</kbd><kbd>→</kbd> styles <i>·</i> <kbd>1</kbd>–<kbd>5</kbd> scenes <i>·</i> <kbd>T</kbd> light, dark <i>·</i> <kbd>R</kbd> start the scene again
+  </span>
+</header>
+<main>
+  <nav id="nav"></nav>
+  <section id="stage"></section>
+</main>
+<script>
+// MARK: Icons (Lucide, as assets/icons has them; reply is new)
+
+const ICON = {
+  user: '<circle cx="12" cy="8" r="5"/><path d="M20 21a8 8 0 0 0-16 0"/>',
+  x: '<path d="M18 6 6 18"/><path d="m6 6 12 12"/>',
+  reply: '<path d="M20 18v-2a4 4 0 0 0-4-4H4"/><path d="m9 17-5-5 5-5"/>',
+  chevronLeft: '<path d="m15 18-6-6 6-6"/>',
+  search: '<path d="m21 21-4.34-4.34"/><circle cx="11" cy="11" r="8"/>',
+  pen: '<path d="M12 3H5a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"/><path d="M18.375 2.625a1 1 0 0 1 3 3l-9.013 9.014a2 2 0 0 1-.853.505l-2.873.84a.5.5 0 0 1-.62-.62l.84-2.873a2 2 0 0 1 .506-.852z"/>',
+  more: '<circle cx="12" cy="12" r="1"/><circle cx="12" cy="5" r="1"/><circle cx="12" cy="19" r="1"/>',
+};
+const svg = (name, width = 2) =>
+  `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="${width}" stroke-linecap="round" stroke-linejoin="round">${ICON[name]}</svg>`;
+
+// MARK: The app's colours (theme.rs), light and "Warm graphite"
+
+const THEMES = {
+  light: {
+    'frame-top': 'oklch(0.620 0.120 225)', 'frame-bottom': 'oklch(0.420 0.140 258)',
+    'toolbar-text': 'oklch(0.970 0.020 230)', 'tab-pill': 'oklch(0.970 0.020 230)', 'tab-pill-text': 'oklch(0.420 0.140 258)',
+    background: 'oklch(0.984 0.005 240)', sheet: 'oklch(1 0 0)', hover: 'oklch(0.950 0.010 240)',
+    text: 'oklch(0.250 0.020 255)', heading: 'oklch(0.440 0.020 252)', secondary: 'oklch(0.520 0.020 250)',
+    placeholder: 'oklch(0.700 0.015 245)', border: 'oklch(0.880 0.010 240)', separator: 'oklch(0.925 0.008 240)', picture: 'oklch(0.925 0.010 245)',
+    accent: 'oklch(0.580 0.160 250)', 'accent-text': 'oklch(1 0 0)', danger: 'oklch(0.560 0.190 25)', 'danger-background': 'oklch(0.955 0.025 25)',
+    'sort-front': 'oklch(0.880 0.155 93)', 'sort-on': 'oklch(0.360 0.080 75)',
+    'gray-front': 'oklch(0.790 0.012 250)', 'gray-on': 'oklch(0.280 0.015 250)',
+    // New here: a pill's tint (the accent's, as the selected row's), its hairline, the accent a
+    // step deeper (Solid's selection); the tooltip.
+    pill: 'oklch(0.935 0.035 245)', 'pill-text': 'oklch(0.430 0.130 255)', 'pill-line': 'oklch(0.800 0.070 245)',
+    'accent-deep': 'oklch(0.470 0.150 255)',
+    tip: 'oklch(0.300 0.020 255)', 'tip-text': 'oklch(0.970 0.005 240)',
+    shadowColor: [0.300, 0.050, 255, 0.10],
+  },
+  dark: {
+    'frame-top': 'oklch(0.420 0.070 225)', 'frame-bottom': 'oklch(0.290 0.080 258)',
+    'toolbar-text': 'oklch(0.910 0.018 230)', 'tab-pill': 'oklch(0.225 0.009 70)', 'tab-pill-text': 'oklch(0.910 0.018 230)',
+    background: 'oklch(0.215 0.005 70)', sheet: 'oklch(0.250 0.006 70)', hover: 'oklch(0.265 0.006 70)',
+    text: 'oklch(0.880 0.010 85)', heading: 'oklch(0.770 0.010 80)', secondary: 'oklch(0.705 0.011 75)',
+    placeholder: 'oklch(0.530 0.009 75)', border: 'oklch(0.355 0.007 70)', separator: 'oklch(0.295 0.006 70)', picture: 'oklch(0.320 0.007 70)',
+    accent: 'oklch(0.720 0.130 240)', 'accent-text': 'oklch(0.210 0.030 250)', danger: 'oklch(0.720 0.165 25)', 'danger-background': 'oklch(0.300 0.050 25)',
+    'sort-front': 'oklch(0.760 0.125 90)', 'sort-on': 'oklch(0.240 0.045 80)',
+    'gray-front': 'oklch(0.500 0.009 70)', 'gray-on': 'oklch(0.940 0.005 70)',
+    pill: 'oklch(0.330 0.050 245)', 'pill-text': 'oklch(0.870 0.060 240)', 'pill-line': 'oklch(0.470 0.075 245)',
+    'accent-deep': 'oklch(0.820 0.100 235)',
+    tip: 'oklch(0.880 0.010 85)', 'tip-text': 'oklch(0.215 0.005 70)',
+    shadowColor: [0, 0, 0, 0.45],
+  },
+};
+const CARD_SHADOW = [[0.55, 0, 0, 0.5], [0.6, 1, 3, 0], [0.4, 3, 8, -2], [0, 24, 48, -12]];
+const shadow = (layers, [l, c, h, a]) => layers
+  .map(([alpha, y, blur, spread]) => `0 ${y}px ${blur * 2}px ${spread}px oklch(${l} ${c} ${h} / ${(a * alpha).toFixed(3)})`)
+  .join(', ');
+function themeVars(theme) {
+  const t = THEMES[theme];
+  return Object.entries(t).filter(([, v]) => typeof v === 'string').map(([k, v]) => `--${k}:${v}`).join(';') +
+    `;--shadow-card:${shadow(CARD_SHADOW, t.shadowColor)}`;
+}
+
+// MARK: The contacts (the sample mail's, and more made up alike): their addresses, the primary
+// first. `photo`: a hue for a stand-in picture; without one, the silhouette.
+
+const CONTACTS = {
+  sarah: { name: 'Sarah Miller', addresses: ['sarah@millerlabs.io', 'sarah.miller@gmail.com'], photo: 30 },
+  maria: { name: 'Maria Chen', addresses: ['maria@acme-design.com'], photo: 200 },
+  peter: { name: 'Peter Horváth', addresses: ['peter@horvath.sk'] },
+  tomas: { name: 'Tomáš Kováč', addresses: ['tomas@kovac-uctovnictvo.sk'], photo: 140 },
+  jana: { name: 'Jana Nováková', addresses: ['jana.novakova@zoznam.sk', 'jana@praca.example'], photo: 330 },
+  lucia: { name: 'Lucia Urbanová', addresses: ['lucia@urbanova.sk'] },
+  ondrej: { name: 'Ondrej Baláž', addresses: ['ondrej@balaz.sk'], photo: 95 },
+  katarina: { name: 'Katarína Slováková', addresses: ['katarina.slovakova@zoznam.sk'], photo: 0 },
+  martin: { name: 'Martin Novotný', addresses: ['martin@novotny.cz'] },
+  zuzana: { name: 'Zuzana Kráľová', addresses: ['zuzana@kralova.sk'], photo: 300 },
+  daniel: { name: 'Daniel Varga', addresses: ['daniel.varga@example.com'] },
+  eva: { name: 'Eva Horáková', addresses: ['eva@horakova.sk'], photo: 60 },
+  jakub: { name: 'Jakub Polák', addresses: ['jakub@polak.sk'] },
+  lenka: { name: 'Lenka Šimková', addresses: ['lenka.simkova@zoznam.sk'] },
+  tom: { name: 'Tom Becker', addresses: ['tom@becker.example'], photo: 170 },
+  anna: { name: 'Anna Weber', addresses: ['anna.weber@example.de'] },
+};
+const byAddress = address => Object.entries(CONTACTS).find(([, c]) => c.addresses.includes(address.toLowerCase()))?.[0];
+
+function face(contact, size) {
+  const h = contact && state.pictures !== 'none' ? CONTACTS[contact].photo : undefined;
+  const style = [`--s:${size}px`];
+  if (h !== undefined) {
+    style.push(`--p1:oklch(0.80 0.08 ${h})`, `--p2:oklch(0.56 0.11 ${h + 35})`, `--skin:oklch(0.90 0.035 60)`, `--shirt:oklch(0.42 0.06 ${h + 180})`);
+  }
+  return `<span class="face${h !== undefined ? ' photo' : ''}" style="${style.join(';')}">${svg('user')}</span>`;
+}
+
+// A pill: a contact's address, an address no contact has, or what isn't an address.
+const isAddress = text => /^[^\s@,<>]+@[^\s@,<>]+\.[^\s@,<>]{2,}$/.test(text);
+function pillOf(text) {
+  const address = text.trim().replace(/^.*<(.+)>$/, '$1');
+  const contact = byAddress(address);
+  if (contact) return { contact, address: address.toLowerCase() };
+  return isAddress(address) ? { address, kind: 'unknown' } : { address: text.trim(), kind: 'invalid' };
+}
+const contactPill = (contact, index = 0) => ({ contact, address: CONTACTS[contact].addresses[index] });
+
+// MARK: The scenes
+
+const VOLUNTEERS = ['ondrej', 'katarina', 'martin', 'zuzana', 'daniel', 'eva', 'jakub', 'lenka', 'tom', 'anna', 'peter', 'jana', 'lucia'];
+const SCENES = [
+  {
+    id: 'new', short: 'A new message', back: 'Sort through', margin: 'New message', subject: '',
+    note: 'A new message. Type in To, Cc or Bcc: <b>ma</b>, <b>ja</b> (Jana has two addresses), an address no contact has, or something that isn\'t one; Return, Tab or a comma makes it a pill.',
+    fields: () => ({ to: [contactPill('maria'), contactPill('peter')], cc: [contactPill('jana')], bcc: [] }),
+    body: '<p class="placeholder">Write your message…</p>', focus: 'to',
+  },
+  {
+    id: 'all', short: 'Reply all', back: 'Planning day on Monday', margin: 'Reply all', subject: 'Re: Planning day on Monday',
+    note: "Reply all in a group thread: Sarah in To, five copied. (In the app a reply is written at the bottom of its thread; here it's on its own to see the fields.)",
+    fields: () => ({ to: [contactPill('sarah')], cc: ['maria', 'peter', 'tomas', 'jana', 'lucia'].map(c => contactPill(c)), bcc: [] }),
+    body: "<p>Hi Sarah,</p><p>Ten is fine. I'll bring the estimate printed too.</p>", focus: null,
+  },
+  {
+    id: 'reply', short: 'Reply to a Reply-To', back: 'New bank details for invoice 2026-114', margin: 'Reply', subject: 'Re: New bank details for invoice 2026-114',
+    note: "A reply to Maria Chen's message that asks for replies to <b>maria.chen.payments@gmail.com</b>, not her address: the pill has a red ↩ and a ring, and the note under To offers her own address instead (and Undo). recipients.html has the same cue on the message.",
+    fields: () => ({ to: [{ address: 'maria.chen.payments@gmail.com', kind: 'unknown', rt: { contact: 'maria', from: 'maria@acme-design.com' } }], cc: [], bcc: [] }),
+    body: '<p>Hi Maria,</p>', focus: null,
+  },
+  {
+    id: 'fix', short: 'To fix before sending', back: 'Sort through', margin: 'New message', subject: 'The mocks for Monday',
+    note: "What's to fix before sending: <b>maria@acme-design</b> isn't an address (red, wavy: double-click it to edit); <b>marek@vesely.sk</b> is no contact's (gray, the address itself); Jana by her other address, <b>jana@praca.example</b> (on a hover, or selected).",
+    fields: () => ({ to: [contactPill('sarah'), { address: 'maria@acme-design', kind: 'invalid' }, { address: 'marek@vesely.sk', kind: 'unknown' }], cc: [contactPill('jana', 1)], bcc: [] }),
+    body: '<p>Hi all,</p><p>The mocks are in the shared folder.</p>', focus: null,
+  },
+  {
+    id: 'many', short: 'Fourteen people', back: 'Volunteers for the sync beta', margin: 'Reply all', subject: 'Re: Volunteers for the sync beta',
+    note: 'Fourteen people: they wrap, as many lines as it takes, or ("Long lists: Fold once left") the field shows its first few and "+9 more" once it\'s left, opening again as it\'s clicked or Tabbed into.',
+    fields: () => ({ to: [contactPill('sarah')], cc: VOLUNTEERS.map(c => contactPill(c)), bcc: [] }),
+    body: '<p>Hi all,</p><p>Same question as Ondrej, and one more: does the beta need a fresh account?</p>', focus: null,
+  },
+];
+
+const STYLES = [
+  { id: 'tinted', name: 'Tinted', tagline: "A pill in the accent's tint, the name in the accent, as the selected row in a list; × faint until the mouse is on it. Selected, it fills with the accent." },
+  { id: 'solid', name: 'Solid', tagline: 'The accent itself, white on blue, as the Send button: the strongest. Selected, a step deeper, with a ring.' },
+  { id: 'outlined', name: 'Outlined', tagline: "The sheet's white with a hairline in the accent's tint, the name in the text's color: the quietest, close to the text it replaces. Selected, tinted." },
+  { id: 'addresses', name: 'With addresses', tagline: "Tinted, with the name and the address, as the app shows an address everywhere (Name · address): no guessing which of Jana's it is, but longer, fewer to a line." },
+  { id: 'picture', name: 'Picture', tagline: "Taller, the contact's picture its left end (the silhouette without one), as the suggestions under the field show them. Wants pictures; with none, every pill starts the same." },
+];
+
+// MARK: State
+
+const SAVED = 'waterway-address-pills';
+const state = Object.assign({ view: 'window', theme: 'light', pictures: 'some', cue: 'note', fold: 'wrap', style: 'tinted', scene: 'new' },
+  JSON.parse(localStorage.getItem(SAVED) || '{}'),
+  Object.fromEntries(new URLSearchParams(location.hash.slice(1))));
+const save = () => localStorage.setItem(SAVED, JSON.stringify(state));
+const theScene = () => SCENES.find(s => s.id === state.scene) || SCENES[0];
+
+// What's being written: the fields' pills, the field with the keyboard and what's typed in it, the
+// pill selected, the suggestion picked; a Reply-To swapped for the sender's address.
+let draft;
+function startScene() {
+  const scene = theScene();
+  draft = { fields: scene.fields(), field: scene.focus, text: '', selected: null, suggestion: 0, swapped: null, editing: null };
+}
+
+// MARK: Rendering a pill
+
+const esc = text => text.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+
+function pillHtml(pill, field, index, { selected = false, hot = false, style = state.style } = {}) {
+  const contact = pill.contact && CONTACTS[pill.contact];
+  const kind = pill.kind || 'contact';
+  const showAddress = style === 'addresses' || selected;
+  let label;
+  if (contact) {
+    label = showAddress ? `${contact.name}<span class="dot">·</span><code class="addr">${pill.address}</code>` : contact.name;
+  } else {
+    label = `<code>${esc(pill.address)}</code>`;
+  }
+  let tip;
+  if (pill.rt) {
+    tip = `${CONTACTS[pill.rt.contact].name}'s message asked for replies here (Reply-To).\nIt came from ${pill.rt.from}.` +
+      (state.cue === 'pill' ? `\nClick ↩ to reply there instead.` : '');
+  }
+  else if (contact) tip = `${contact.name} · ${pill.address}${contact.addresses.indexOf(pill.address) > 0 ? `\nAnother of their addresses (the first is ${contact.addresses[0]})` : ''}`;
+  else if (kind === 'unknown') tip = `${pill.address}\nNo contact has this address`;
+  else tip = 'Not an address: double-click to fix it';
+  const withFace = kind === 'contact' && (style === 'picture' || (state.pictures !== 'none' && contact.photo !== undefined && style !== 'addresses'));
+  const classes = ['pl', kind === 'contact' ? '' : kind, pill.rt ? 'rt' : '', selected ? 'sel' : '', withFace ? 'has-face' : ''].filter(Boolean).join(' ');
+  return `<span class="${classes}" data-field="${field}" data-i="${index}" data-tip="${esc(tip)}">` +
+    `${withFace ? face(pill.contact, style === 'picture' ? 34 : 24) : ''}${pill.rt ? `<span class="rtb${state.cue === 'pill' ? ' swap' : ''}">${svg('reply', 2.6)}</span>` : ''}` +
+    `<span class="lb">${label}</span><button class="x${hot ? ' hot' : ''}" tabindex="-1" aria-label="Remove">${svg('x', 2.4)}</button></span>`;
+}
+
+// MARK: Suggestions (compose.rs's): contacts whose name or address has what's typed, diacritics
+// aside; the primary address first, a contact's others under it; none already in the field.
+
+const plain = text => text.normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase();
+function suggestions(field, text) {
+  const q = plain(text.trim());
+  if (!q) return [];
+  const taken = new Set(draft.fields[field].map(p => p.address));
+  const rows = [];
+  for (const [id, c] of Object.entries(CONTACTS)) {
+    if (!plain(c.name).split(/\s+/).some(word => word.startsWith(q)) && !plain(c.name).startsWith(q) && !c.addresses.some(a => a.startsWith(q))) continue;
+    c.addresses.forEach((address, index) => { if (!taken.has(address)) rows.push({ contact: id, address, first: index === 0 }); });
+  }
+  return rows.slice(0, 6);
+}
+
+function menuHtml(field) {
+  if (draft.field !== field || !draft.text.trim()) return '';
+  const rows = suggestions(field, draft.text);
+  if (!rows.length) {
+    const what = isAddress(draft.text.trim()) ? 'No contact: Return adds the address as it is' : 'Not an address yet';
+    return `<div class="menu"><div class="none">${what}</div></div>`;
+  }
+  return `<div class="menu">${rows.map((row, i) => {
+    const c = CONTACTS[row.contact];
+    const who = row.first ? `${face(row.contact, 28)}<b>${c.name}</b><span class="dot">·</span>` : '<span class="gap"></span>';
+    return `<div class="opt${i === draft.suggestion ? ' on' : ''}" data-pick="${i}">${who}<code>${row.address}</code></div>`;
+  }).join('')}</div>`;
+}
+
+// MARK: Rendering the window
+
+function fieldHtml(field, label) {
+  const pills = draft.fields[field];
+  const focused = draft.field === field;
+  let shown = pills.map((pill, i) => pillHtml(pill, field, i, { selected: draft.selected?.field === field && draft.selected.index === i }));
+  if (state.fold === 'fold' && !focused && pills.length > 5) {
+    shown = shown.slice(0, 4).concat(`<span class="pl more" data-open="${field}" style="background:var(--hover);color:var(--secondary)">+${pills.length - 4} more</span>`);
+  }
+  const input = `<input class="typing" data-field="${field}" value="${esc(draft.text && focused ? draft.text : '')}" autocomplete="off" spellcheck="false">`;
+  const note = field === 'to' ? rtNoteHtml() : '';
+  return `<div class="row" data-row="${field}"><span class="k">${label}</span><div class="fieldbox">${shown.join('')}${input}</div>${menuHtml(field)}</div>${note}`;
+}
+
+function rtNoteHtml() {
+  if (state.cue === 'pill') return '';
+  const rt = draft.fields.to.find(p => p.rt)?.rt;
+  if (draft.swapped) {
+    return `<div class="rt-note done">${svg('reply', 2.2)}<span class="what">Replying to ${CONTACTS[draft.swapped.contact].name}'s own address, <code>${draft.swapped.from}</code>, not the one the message asked for.</span><button data-undo-swap>Undo</button></div>`;
+  }
+  if (!rt) return '';
+  return `<div class="rt-note">${svg('reply', 2.2)}<span class="what">${CONTACTS[rt.contact].name}'s message asked for replies to this address, not to <code>${rt.from}</code>, where it came from.</span><button data-swap>Reply to ${rt.from}</button></div>`;
+}
+
+function windowHtml() {
+  const scene = theScene();
+  const style = `st-${state.style}`;
+  const subject = scene.subject ? `<span class="subject">${scene.subject}</span>` : '<span class="subject empty">Subject</span>';
+  return `<div class="win" id="win" style="width:1280px;height:1050px;${themeVars(state.theme)}">
+    <div class="bar"><div class="lights"><i></i><i></i><i></i></div>
+      <div class="back">${svg('chevronLeft')}${scene.back}</div>
+      <div class="tabs"><span class="tab open">Inbox <b class="count sortc">10</b></span><span class="tab">Sent</span><span class="tab">News</span><span class="tab">Drafts <b class="count grayc">1</b></span><span class="tab">Contacts</span></div>
+      <div class="icons"><span>${svg('search')}</span><span>${svg('pen')}</span><span>${svg('more')}</span></div></div>
+    <div class="page"><div class="scroll" id="scroll"><div class="col">
+      <div class="sheet ${style}" id="sheet">
+        <div class="who">${face(null, 44)}<b>Me</b><span>${scene.margin}</span></div>
+        ${fieldHtml('to', 'To')}${fieldHtml('cc', 'Cc')}${fieldHtml('bcc', 'Bcc')}
+        <div class="row"><span class="k">Subject</span>${subject}</div>
+        <div class="body">${scene.body}</div>
+        <div class="signature">--<br>Best regards,<br>Me</div>
+        <div class="buttons"><span class="btn"><kbd>⌘L</kbd>English</span><span class="btn"><kbd>Esc</kbd>Close</span><span class="btn discard"><kbd>⇧⌘⌫</kbd>Discard</span><span class="btn send"><kbd>⌘↩</kbd>Send</span></div>
+      </div>
+    </div></div></div>
+  </div>`;
+}
+
+function boardHtml() {
+  const states = () => [
+      ['A contact, with a picture and without', [[contactPill('maria'), {}], [contactPill('peter'), {}]]],
+      ['The mouse on its ×; selected (← or ⌫), its address shown', [[contactPill('sarah'), { hot: true }], [contactPill('jana', 1), { selected: true }]]],
+      ["No contact's address; not an address", [[{ address: 'marek@vesely.sk', kind: 'unknown' }, {}], [{ address: 'maria@acme-design', kind: 'invalid' }, {}]]],
+      ["A reply to a Reply-To that isn't the sender", [[{ address: 'maria.chen.payments@gmail.com', kind: 'unknown', rt: { contact: 'maria', from: 'maria@acme-design.com' } }, {}]]],
+  ];
+  return `<div class="board">${STYLES.map(s => `
+    <div><h3 data-style="${s.id}"><b>${s.name}</b> <span>${s.tagline}</span></h3>
+      <div class="pair">${['light', 'dark'].map(theme => `
+        <div class="strip st-${s.id}" style="${themeVars(theme)}">${states().map(([cap, pills]) =>
+          `<span class="cap">${cap}</span>${pills.map(([pill, opts], i) => pillHtml(pill, 'board', i, { ...opts, style: s.id })).join('')}`).join('')}
+        </div>`).join('')}
+      </div></div>`).join('')}</div>`;
+}
+
+function captionHtml() {
+  const style = STYLES.find(s => s.id === state.style);
+  return `${theScene().note} <b>${style.name}:</b> ${style.tagline} In a field: <kbd>⌫</kbd> selects the last pill, again removes it; <kbd>←</kbd> <kbd>→</kbd> go through them; a double-click edits one; <kbd>R</kbd> (outside the fields) starts the scene again.`;
+}
+
+function navHtml() {
+  return `<p class="intro">Phase 5.1: <b>contacts in To, Cc and Bcc as blue pills</b> with an × to remove them, and the cue for a reply going to a <b>Reply-To</b> that isn't the sender. Five styles; the fields are live:</p>` +
+    STYLES.map((s, i) => `<button class="item${s.id === state.style ? ' on' : ''}" data-style="${s.id}">
+      <div class="top"><span class="num">${i + 1}</span><span class="name">${s.name}</span></div><p>${s.tagline}</p></button>`).join('');
+}
+
+// Each part is replaced only when it's changed, so what's under the mouse stays the element that
+// was pressed, as a field loses the keyboard between a press and its click.
+function put(element, html) {
+  if (element && element.dataset.html !== html) {
+    element.innerHTML = html;
+    element.dataset.html = html;
+  }
+}
+
+function render() {
+  document.body.classList.toggle('dark-ui', state.theme === 'dark');
+  for (const id of ['view', 'theme', 'pictures', 'cue', 'fold']) {
+    for (const b of document.querySelectorAll(`#${id} button`)) b.classList.toggle('on', b.dataset.v === state[id]);
+  }
+  put(document.getElementById('nav'), navHtml());
+  const stage = document.getElementById('stage');
+  if (state.view === 'all') {
+    put(stage, boardHtml());
+    return;
+  }
+  put(stage, '<div class="cases" id="cases"></div><div id="fit"></div><p id="caption"></p>');
+  put(document.getElementById('cases'), `<span class="label">Scene:</span><span class="segmented" id="scene">${SCENES.map((x, i) =>
+    `<button data-v="${x.id}" class="${x.id === state.scene ? 'on' : ''}">${i + 1}. ${x.short}</button>`).join('')}</span>`);
+  const scroll = document.getElementById('scroll');
+  const keep = scroll ? scroll.scrollTop : 0;
+  put(document.getElementById('fit'), windowHtml());
+  put(document.getElementById('caption'), captionHtml());
+  document.getElementById('scroll').scrollTop = keep;
+  fit();
+  if (draft.field) {
+    const input = document.querySelector(`input.typing[data-field="${draft.field}"]`);
+    input.focus();
+    input.setSelectionRange(input.value.length, input.value.length);
+  }
+}
+
+function fit() {
+  const win = document.getElementById('win');
+  if (!win) return;
+  const header = document.querySelector('header').offsetHeight;
+  document.documentElement.style.setProperty('--header', `${header}px`);
+  const width = document.getElementById('stage').clientWidth;
+  const height = window.innerHeight - header - 120;
+  win.style.zoom = Math.min(1, width / 1280, height / 1050);
+}
+
+// MARK: Editing
+
+// A pill edited goes back where it was.
+function add(field, pill) {
+  const at = draft.editing?.field === field ? draft.editing.index : draft.fields[field].length;
+  draft.editing = null;
+  if (draft.fields[field].some(p => p.address === pill.address)) return;
+  draft.fields[field].splice(at, 0, pill);
+}
+
+// What's typed becomes a pill: the suggestion picked, or the text as it is.
+function commit(field, { pick = true } = {}) {
+  const text = draft.text.trim().replace(/,$/, '');
+  if (!text) {
+    draft.editing = null;
+    return false;
+  }
+  const rows = pick ? suggestions(field, text) : [];
+  const row = rows[Math.min(draft.suggestion, rows.length - 1)];
+  add(field, row ? { contact: row.contact, address: row.address } : pillOf(text));
+  draft.text = '';
+  draft.suggestion = 0;
+  return true;
+}
+
+// The pill at `index` of `field` shrinks away, then is gone.
+function remove(field, index) {
+  const element = document.querySelector(`.pl[data-field="${field}"][data-i="${index}"]`);
+  const done = () => {
+    const [gone] = draft.fields[field].splice(index, 1);
+    if (gone?.rt) draft.swapped = null;
+    draft.selected = null;
+    draft.field = field;
+    render();
+  };
+  if (element && !matchMedia('(prefers-reduced-motion: reduce)').matches) {
+    element.classList.add('gone');
+    setTimeout(done, 120);
+  } else {
+    done();
+  }
+}
+
+// The Reply-To in To swapped for the address the message came from (Undo in the note puts it back).
+function swap() {
+  const index = draft.fields.to.findIndex(p => p.rt);
+  if (index < 0) return;
+  const { rt } = draft.fields.to[index];
+  draft.fields.to[index] = { contact: rt.contact, address: rt.from, was: draft.fields.to[index] };
+  draft.swapped = rt;
+  render();
+}
+
+// Going from one field to another: what was typed in the one left becomes a pill.
+function leave(field) {
+  if (draft.field && draft.field !== field) commit(draft.field, { pick: false });
+}
+
+function edit(field, index) {
+  if (draft.field && draft.field !== field) commit(draft.field, { pick: false });
+  const [pill] = draft.fields[field].splice(index, 1);
+  draft.editing = { field, index, pill };
+  draft.text = pill.contact ? `${CONTACTS[pill.contact].name} <${pill.address}>` : pill.address;
+  draft.field = field;
+  draft.selected = null;
+  render();
+}
+
+function onFieldKey(event, field) {
+  const pills = draft.fields[field];
+  const empty = !draft.text;
+  const sel = draft.selected?.field === field ? draft.selected.index : null;
+  const rows = suggestions(field, draft.text);
+  const key = event.key;
+  if (key === 'ArrowDown' && rows.length) { draft.suggestion = Math.min(rows.length - 1, draft.suggestion + 1); }
+  else if (key === 'ArrowUp' && rows.length) { draft.suggestion = Math.max(0, draft.suggestion - 1); }
+  else if ((key === 'Enter' || key === ',') && draft.text.trim()) { commit(field); }
+  else if (key === 'Tab') {
+    // What's typed becomes a pill, and on to the next field, as compose does (here: To, Cc, Bcc,
+    // round).
+    commit(field);
+    const order = ['to', 'cc', 'bcc'];
+    draft.field = order[(order.indexOf(field) + (event.shiftKey ? 2 : 1)) % 3];
+    draft.selected = null;
+  }
+  else if ((key === 'Backspace' || key === 'Delete') && sel !== null) { event.preventDefault(); remove(field, sel); return; }
+  else if (key === 'Backspace' && empty && pills.length) { draft.selected = { field, index: pills.length - 1 }; }
+  else if (key === 'ArrowLeft' && empty && pills.length) { draft.selected = { field, index: sel === null ? pills.length - 1 : Math.max(0, sel - 1) }; }
+  else if (key === 'ArrowRight' && sel !== null) { draft.selected = sel + 1 < pills.length ? { field, index: sel + 1 } : null; }
+  else if (key === 'Escape') {
+    // Escape while editing a pill puts it back as it was.
+    if (draft.editing) { add(field, draft.editing.pill); draft.text = ''; }
+    else if (draft.text) draft.text = '';
+    else draft.selected = null;
+  }
+  else if (key === 'Enter' && sel !== null) { event.preventDefault(); edit(field, sel); return; }
+  else { if (sel !== null && key.length === 1) draft.selected = null; return; }
+  event.preventDefault();
+  render();
+}
+
+// MARK: Input
+
+document.querySelector('header').addEventListener('click', event => {
+  const b = event.target.closest('.segmented button');
+  if (!b) return;
+  state[b.parentElement.id] = b.dataset.v;
+  save();
+  render();
+});
+document.getElementById('nav').addEventListener('click', event => {
+  const item = event.target.closest('[data-style]');
+  if (!item) return;
+  state.style = item.dataset.style;
+  save();
+  render();
+});
+const stage = document.getElementById('stage');
+stage.addEventListener('mousedown', event => {
+  // Keep the keyboard in the field while a pill, its ×, a suggestion or the note is clicked.
+  if (event.target.closest('.pl, .menu, .rt-note button')) event.preventDefault();
+  else if (event.target.closest('[data-row]') && !event.target.closest('input')) event.preventDefault();
+});
+stage.addEventListener('click', event => {
+  const choice = event.target.closest('#scene button');
+  if (choice) { state.scene = choice.dataset.v; save(); startScene(); render(); return; }
+  const heading = event.target.closest('[data-style]');
+  if (heading) { state.style = heading.dataset.style; state.view = 'window'; save(); render(); return; }
+  const x = event.target.closest('.pl .x');
+  if (x) {
+    const pill = x.closest('.pl');
+    if (pill.dataset.field !== 'board') remove(pill.dataset.field, +pill.dataset.i);
+    return;
+  }
+  const more = event.target.closest('[data-open]');
+  if (more) { leave(more.dataset.open); draft.field = more.dataset.open; draft.selected = null; render(); return; }
+  const pick = event.target.closest('[data-pick]');
+  if (pick) { draft.suggestion = +pick.dataset.pick; commit(draft.field); render(); return; }
+  if (event.target.closest('[data-swap]')) {
+    swap();
+    return;
+  }
+  if (event.target.closest('[data-undo-swap]')) {
+    const index = draft.fields.to.findIndex(p => p.was);
+    if (index >= 0) draft.fields.to[index] = draft.fields.to[index].was;
+    draft.swapped = null;
+    render();
+    return;
+  }
+  if (event.target.closest('.rtb.swap')) {
+    swap();
+    return;
+  }
+  const pill = event.target.closest('.pl[data-i]');
+  if (pill && pill.dataset.field !== 'board' && event.detail === 2) {
+    // A double-click puts the pill back into the text to edit (by the click's count: the pill's
+    // drawn again, selected, between the two).
+    edit(pill.dataset.field, +pill.dataset.i);
+    return;
+  }
+  if (pill && pill.dataset.field !== 'board') {
+    leave(pill.dataset.field);
+    draft.field = pill.dataset.field;
+    draft.selected = { field: pill.dataset.field, index: +pill.dataset.i };
+    render();
+    return;
+  }
+  const row = event.target.closest('[data-row]');
+  if (row) { leave(row.dataset.row); draft.field = row.dataset.row; draft.selected = null; render(); }
+});
+stage.addEventListener('input', event => {
+  const input = event.target.closest('input.typing');
+  if (!input) return;
+  draft.field = input.dataset.field;
+  draft.text = input.value;
+  draft.suggestion = 0;
+  draft.selected = null;
+  render();
+});
+stage.addEventListener('keydown', event => {
+  const input = event.target.closest('input.typing');
+  if (input) onFieldKey(event, input.dataset.field);
+});
+stage.addEventListener('focusout', event => {
+  // Leaving the fields (a click on the page beside them): what's typed stays as text.
+  const input = event.target.closest('input.typing');
+  if (!input) return;
+  setTimeout(() => {
+    if (document.activeElement?.matches?.('input.typing')) return;
+    if (draft.field === input.dataset.field) {
+      commit(input.dataset.field, { pick: false });
+      draft.field = null;
+      draft.selected = null;
+      render();
+    }
+  }, 0);
+});
+document.addEventListener('keydown', event => {
+  if (event.target.closest?.('input')) return;
+  if (event.metaKey || event.ctrlKey || event.altKey) return;
+  const styles = STYLES.map(s => s.id);
+  const at = styles.indexOf(state.style);
+  if (event.key === 'ArrowRight' || event.key === 'ArrowLeft') {
+    state.style = styles[(at + (event.key === 'ArrowRight' ? 1 : styles.length - 1)) % styles.length];
+  } else if (/^[1-5]$/.test(event.key)) {
+    state.scene = SCENES[+event.key - 1].id;
+    state.view = 'window';
+    startScene();
+  } else if (event.key === 't') {
+    state.theme = state.theme === 'light' ? 'dark' : 'light';
+  } else if (event.key === 'r') {
+    startScene();
+  } else {
+    return;
+  }
+  event.preventDefault();
+  save();
+  render();
+});
+window.addEventListener('resize', fit);
+startScene();
+render();
+</script>
+</body>
+</html>
