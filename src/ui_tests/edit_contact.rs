@@ -1,7 +1,8 @@
 //! Editing a contact: `i` on their page (or the card's Edit, or on the index), their name, another
 //! address (the empty field at the end grows another), the primary made another, one taken off,
 //! what's wrong said and nothing saved, Escape leaving it; an address that was someone else's
-//! moving here with its mail.
+//! moving here with its mail; her picture, an image dropped on it (choosing one is macOS's panel,
+//! which nothing reaches off screen), and taken off.
 
 use std::time::Duration;
 
@@ -141,5 +142,63 @@ pub fn run(ui: &mut Ui) -> Checked {
         &format!("cancelled editing contact {jana}"),
     )?;
     let listed = ui.at(&format!("contact {jana} in the list")).is_some();
-    ui.check("Jana selected there", listed)
+    ui.check("Jana selected there", listed)?;
+
+    ui.step("Her picture: an image dropped on it, kept small and square as she's saved, on her cards and beside her mail; Remove takes it off");
+    // A landscape picture: a sky over a field.
+    let face = ui.file("landscape.png");
+    image::RgbaImage::from_fn(900, 600, |_, y| {
+        if y < 380 {
+            image::Rgba([120, 180, 235, 255])
+        } else {
+            image::Rgba([90, 160, 70, 255])
+        }
+    })
+    .save(&face)
+    .expect("write the picture");
+    let notes = ui.file("notes.txt");
+    std::fs::write(&notes, "Not a picture").expect("write the notes");
+    ui.key_logs("i", "i edits her", &format!("editing contact {jana}"))?;
+    let at = ui.at("contact picture").expect("her picture");
+    ui.log_mark();
+    ui.drop_file(at, &notes);
+    let said = ui.log_since("couldn't take the picture: That isn't a picture Waterway can read.");
+    ui.check("a file that isn't a picture, dropped on it: said", said)?;
+    ui.log_mark();
+    ui.drop_file(at, &face);
+    let taken = ui.log_since("took a picture: 256×256");
+    ui.check("a picture dropped on it: taken, small and square", taken)?;
+    ui.wait(Duration::from_millis(300));
+    ui.shot("picture-taken");
+    let kept = ui.sql(&format!(
+        "select picture is null from contacts where id = {jana}"
+    ));
+    ui.equals("not kept before she's saved", kept.as_str(), "1")?;
+    ui.key_logs(
+        "enter",
+        "Return saves her",
+        &format!("saved contact {jana}"),
+    )?;
+    let kept = ui.sql(&format!(
+        "select length(picture) > 0 from contacts where id = {jana}"
+    ));
+    ui.equals("kept", kept.as_str(), "1")?;
+    let drawn = ui.log_since(&format!("loaded the picture of contact {jana}"));
+    ui.check("on her card on the index", drawn)?;
+    ui.wait(Duration::from_millis(300));
+    ui.shot("index-picture");
+    ui.key_logs("enter", "her page", &format!("showed contact {jana}"))?;
+    ui.wait(Duration::from_millis(300));
+    ui.shot("card-picture");
+    ui.key_logs("g enter", "her newest message", "opened email")?;
+    ui.wait(Duration::from_millis(300));
+    ui.shot("picture-beside");
+    ui.key("escape i");
+    let remove = ui.at("remove picture").expect("Remove");
+    ui.click(remove);
+    ui.key_logs("enter", "saved", &format!("saved contact {jana}"))?;
+    let kept = ui.sql(&format!(
+        "select picture is null from contacts where id = {jana}"
+    ));
+    ui.equals("Remove takes it off", kept.as_str(), "1")
 }

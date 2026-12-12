@@ -68,6 +68,11 @@ What it's for:
   taken off that has written is a contact of its own again, as this one was. A thread is
   someone's when all the mail that came in it is theirs, from any of their addresses: News,
   blocking and Spam move it whole.
+- **A contact's picture.** In the editor, a click on the picture (or Choose…) opens macOS's
+  panel, or an image is dropped on it from the Finder: JPEG, PNG, WebP, GIF, TIFF, BMP, and
+  through macOS HEIC too. It's cut square from the middle, turned upright as the camera had it,
+  made 256 pixels across at most, and kept in the database as it's saved (Remove takes it off).
+  It's their picture beside their messages, on their card and on the index's.
 - **Sorting.** Moving a message into another drawer or mailbox is sorting it: `a`, `s` and `d`,
   spam, the Trash, News, blocking its sender. Moving an approved sender's message to Spam, or
   blocking them, asks first (Return, Escape), as moving a sender to News does. Sorted from its page,
@@ -435,7 +440,9 @@ and `q` have none (`⌘E` is monospaced while writing, `⌘Q` quits), nor has `w
 | `mail_list.rs` | the list of messages (a mailbox's, a search's, a contact's under their card): its name over it (the Trash's with how long it keeps mail; under its mail, "Permanently delete all"), and the dates over a mailbox's, paged; a row leaving shrinks into its envelope where it was, the rows under it rising into its room (and one coming back grows out of it) |
 | `contact_list.rs` | the Contacts tab's index: everyone, alphabetical, under their letters, on cards |
 | `contact_card.rs` | a contact's card, over their mail on their page (`ListMode::Contact`): who they are, the switch between Sort through and News, Edit, a new sender's Approve and Block |
-| `contact_editor.rs` | editing a contact, or adding one: name, addresses (the primary first), saved through `Store::save_contact` |
+| `contact_editor.rs` | editing a contact, or adding one: name, addresses (the primary first), picture, saved through `Store::save_contact` |
+| `contact_picture.rs` | a picture chosen for a contact, as it's kept: square, small, upright, a PNG |
+| `avatars.rs` | contacts' pictures as they're drawn, each read from the database once |
 | `contacts.rs` | contacts in alphabetical order, case and diacritics aside, and the letter each is under (no gpui: unit tested) |
 | `underline.rs` | the line under the open drawer's name, thinning out to a point on the left and a soft tip on the right, drawn in as it opens (its outline unit tested) |
 | `email_view.rs` | a message on its sheet: body, attachments, marking it read in its corner; the band over a new or blocked sender's (their address, what doesn't load, Approve and Block); its thread, every message in full, the current one with the gold dot; in the Trash, "Permanently delete this thread" under it |
@@ -579,7 +586,9 @@ new sender's page from their message (a click on the name beside it, on the band
 picture), approving them with the card's button. It edits Jana (`i`, the card's Edit, and `i` on
 the index): her name and another address saved with Return, `⌘S` and `⌘Return`, the primary made
 another and one taken off, an address that isn't one refused and Escape leaving it, and Rust
-Digest's address moved to her, its issue out of News with it. Each scenario's log, database and pictures (drawn by the renderer: no
+Digest's address moved to her, its issue out of News with it; drops a file that isn't a picture
+on hers (refused) and a landscape picture (taken, square), saved and drawn on the index, her card
+and beside her message, then removed. Each scenario's log, database and pictures (drawn by the renderer: no
 title bar's buttons) are in `target/ui-tests/<scenario>/`, in Display P3 as the window draws them (the file says so).
 The app's animations and countdowns go by gpui's clock too (`crate::now`, the real one in the
 app), so a check of something moving, or a picture of it, draws a frame every 16 ms of it, at

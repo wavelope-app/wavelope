@@ -1870,6 +1870,7 @@ fn edit_of(contact: &Contact) -> ContactEdit {
         id: Some(contact.id),
         name: contact.name.clone(),
         addresses: contact.addresses.clone(),
+        ..Default::default()
     }
 }
 
@@ -1988,6 +1989,7 @@ fn a_contact_added_by_hand_is_known_and_has_no_mail_yet() {
             id: None,
             name: "Zuzana".into(),
             addresses: vec!["zuzana@example.sk".into()],
+            ..Default::default()
         })
         .unwrap();
     let zuzana = store.contact(id).unwrap().unwrap();
@@ -2007,7 +2009,29 @@ fn a_contact_added_by_hand_is_known_and_has_no_mail_yet() {
             id: None,
             name: "Nobody".into(),
             addresses: Vec::new(),
+            ..Default::default()
         })
         .unwrap_err();
     assert_eq!(error.to_string(), "A contact needs an address.");
+}
+
+#[test]
+fn a_contacts_picture_is_saved_with_it_and_taken_off() {
+    let store = sample_store();
+    let jana = contact_of(&store, "jana.novakova@zoznam.sk");
+    assert!(!jana.has_picture);
+    assert_eq!(store.contact_picture(jana.id).unwrap(), None);
+    let mut edit = edit_of(&jana);
+    edit.picture = PictureEdit::Set(vec![1, 2, 3]);
+    store.save_contact(&edit).unwrap();
+    assert!(store.contact(jana.id).unwrap().unwrap().has_picture);
+    assert_eq!(store.contact_picture(jana.id).unwrap(), Some(vec![1, 2, 3]));
+    // Saved again without a change to it: it stays.
+    store.save_contact(&edit_of(&jana)).unwrap();
+    assert_eq!(store.contact_picture(jana.id).unwrap(), Some(vec![1, 2, 3]));
+    let mut edit = edit_of(&jana);
+    edit.picture = PictureEdit::Remove;
+    store.save_contact(&edit).unwrap();
+    assert!(!store.contact(jana.id).unwrap().unwrap().has_picture);
+    assert_eq!(store.contact_picture(jana.id).unwrap(), None);
 }

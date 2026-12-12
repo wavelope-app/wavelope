@@ -28,7 +28,7 @@ source script/e2e/kit/e2e.sh
 
 # Every scenario, in the order they run: the full tier.
 scenarios=(launch new-sender spam drawers thread attachment reply sent-thread later compose news
-  window dark search toolbar relaunch settings)
+  window dark search toolbar relaunch settings contacts)
 # The core tier: what only macOS's own input, windows and clock can show, and what the app can't
 # do without (launching, reading through, sorting, writing, quitting).
 core=(launch drawers thread reply later compose news dark relaunch)
@@ -668,6 +668,41 @@ scenario_compose() {
   check "the keyboard back to U.S." wait_for 3 keyboard_is en
   sleep 0.6
   shot 08e-new-message-sent
+}
+
+scenario_contacts() {
+  # The index, a contact's page, editing and pictures are tested off screen
+  # (src/ui_tests/contacts.rs, edit_contact.rs). Here, what's macOS's: ⇧Tab through the editor's
+  # fields (a key with no character of its own), and the open panel Choose… opens.
+  step "In the editor, Tab and ⇧Tab go from field to field"
+  key $KEY_5
+  check "5 shows the contacts" wait_for 3 log_has "showed tab contacts"
+  key $KEY_RETURN
+  check "Return opens the first one's page" wait_for 3 log_has "showed contact "
+  contact=$(grep -o 'showed contact [0-9]*' "$log" | tail -1 | grep -o '[0-9]*$')
+  log_mark
+  key $KEY_I
+  check "i edits them" wait_for 3 log_since "editing contact $contact"
+  key $KEY_TAB
+  check "Tab: the next field" wait_for 3 log_since "contact_editor::NextField"
+  key $KEY_TAB shift
+  check "⇧Tab: the one before" wait_for 3 log_since "contact_editor::PreviousField"
+  sleep 0.3
+  shot 19a-editing-contact
+
+  step "Choose… opens macOS's open panel; Escape closes it, nothing taken"
+  check "Choose… is on screen" wait_for 3 log_has "choose picture at "
+  position=$(at "choose picture")
+  log_mark
+  click "${position%,*}" "${position#*,}"
+  check "the open panel, a window of the app's" wait_for 5 windows_are 2
+  sleep 0.5
+  shot_screen 19b-open-panel
+  key $KEY_ESCAPE
+  check "Escape closes it" wait_for 5 windows_are 1
+  check "nothing taken" bash -c "! (tail -n +$log_start '$log' | grep -q 'took a picture')"
+  key $KEY_ESCAPE
+  check "Escape again leaves the editor" wait_for 3 log_since "cancelled editing contact $contact"
 }
 
 scenario_news() {

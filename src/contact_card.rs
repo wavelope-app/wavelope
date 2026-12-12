@@ -137,7 +137,14 @@ pub fn render(
     let who = div()
         .flex()
         .gap(px(PICTURE_GAP))
-        .child(margin::picture(PICTURE, theme))
+        .child(margin::picture_of(
+            PICTURE,
+            contact
+                .has_picture
+                .then(|| crate::avatars::of(contact.id, cx))
+                .flatten(),
+            theme,
+        ))
         .child(
             div()
                 .flex_1()

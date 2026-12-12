@@ -1236,6 +1236,9 @@ impl EmailView {
             contact: sender
                 .filter(|_| !email.is_outgoing())
                 .map(|sender| (sender.contact_id, email.id)),
+            picture: sender
+                .filter(|_| !email.is_outgoing())
+                .and_then(|sender| crate::avatars::of(sender.contact_id, cx)),
         }
     }
 

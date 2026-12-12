@@ -3,12 +3,14 @@
 
 mod address;
 mod attachments;
+mod avatars;
 mod color;
 mod compose;
 mod confirm;
 mod contact_card;
 mod contact_editor;
 mod contact_list;
+mod contact_picture;
 mod contacts;
 mod email_view;
 mod email_window;
@@ -261,6 +263,7 @@ fn init(store: Store, cx: &mut App) {
     cx.set_global(store);
     fonts::load(cx);
     theme::init(cx);
+    avatars::init(cx);
     spelling::init(cx);
     mail::init(cx);
     email_view::init(cx);

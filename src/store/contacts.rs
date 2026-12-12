@@ -10,7 +10,7 @@ use chrono::{DateTime, Utc};
 use rusqlite::{OptionalExtension, Row, params};
 
 use super::rows::{THREAD_SUBJECT, parse_timestamp, summary_columns, summary_row, timestamp};
-use super::{Contact, ContactEdit, ContactId, EmailSummary, Sender, Store};
+use super::{Contact, ContactEdit, ContactId, EmailSummary, PictureEdit, Sender, Store};
 use crate::address::Address;
 use crate::contacts;
 
@@ -248,6 +248,20 @@ impl Store {
                     ContactId(store.connection.last_insert_rowid())
                 }
             };
+            match &edit.picture {
+                PictureEdit::Keep => {}
+                PictureEdit::Set(png) => {
+                    store.connection.execute(
+                        "UPDATE contacts SET picture = ?2 WHERE id = ?1",
+                        params![id, png],
+                    )?;
+                }
+                PictureEdit::Remove => {
+                    store
+                        .connection
+                        .execute("UPDATE contacts SET picture = NULL WHERE id = ?1", [id])?;
+                }
+            }
             let before = store
                 .contact(id)?
                 .map(|contact| contact.addresses)
@@ -297,6 +311,16 @@ impl Store {
             }
             Ok(id)
         })
+    }
+
+    /// Contact `id`'s picture, as it's kept (a PNG: `contact_picture::prepare`), if they have one.
+    pub fn contact_picture(&self, id: ContactId) -> Result<Option<Vec<u8>>> {
+        Ok(self
+            .connection
+            .prepare_cached("SELECT picture FROM contacts WHERE id = ?1")?
+            .query_row([id], |row| row.get::<_, Option<Vec<u8>>>(0))
+            .optional()?
+            .flatten())
     }
 
     /// Takes `address` off contact `id`. If mail has come from it, it's a contact of its own

@@ -46,8 +46,8 @@ use std::{
 };
 
 use gpui::{
-    Action, AnyWindowHandle, Bounds, Modifiers, ScrollDelta, ScrollEvent, ScrollSource, TouchPhase,
-    VisualTestAppContext, WindowBounds, point, px, size,
+    Action, AnyWindowHandle, Bounds, ExternalPaths, FileDropEvent, Modifiers, ScrollDelta,
+    ScrollEvent, ScrollSource, TouchPhase, VisualTestAppContext, WindowBounds, point, px, size,
 };
 
 use crate::{keys, sample, store::Store, theme, window_state};
@@ -467,6 +467,30 @@ impl Ui {
             .simulate_mouse_move(self.window, position, None, Modifiers::default());
         self.cx
             .simulate_click(self.window, position, Modifiers::default());
+        self.settle();
+    }
+
+    /// A file of the scenario's own, in its folder (`target/ui-tests/<scenario>/`).
+    pub fn file(&self, name: &str) -> PathBuf {
+        self.dir.join(name)
+    }
+
+    /// Drops the file at `path` at `x`,`y` in the window, as from the Finder: the mouse over the
+    /// window first (gpui hovers nothing after a keystroke until the mouse moves, and a drag's
+    /// events aren't moves), then dragged in, over it, let go.
+    pub fn drop_file(&mut self, (x, y): (i32, i32), path: &Path) {
+        let position = point(px(x as f32), px(y as f32));
+        self.cx
+            .simulate_mouse_move(self.window, position, None, Modifiers::default());
+        let paths = ExternalPaths(vec![path.to_path_buf()].into());
+        self.cx
+            .simulate_event(self.window, FileDropEvent::Entered { position, paths });
+        self.settle();
+        self.cx
+            .simulate_event(self.window, FileDropEvent::Pending { position });
+        self.settle();
+        self.cx
+            .simulate_event(self.window, FileDropEvent::Submit { position });
         self.settle();
     }
 

@@ -408,6 +408,7 @@ impl Mail {
         cx: &mut Context<Self>,
     ) -> Result<ContactId> {
         let id = cx.global::<Store>().save_contact(edit)?;
+        crate::avatars::forget(id, cx);
         match edit.id {
             Some(_) => debug_log(format_args!("saved contact {id}")),
             None => debug_log(format_args!("added contact {id}")),

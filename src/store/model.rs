@@ -285,6 +285,19 @@ pub struct ContactEdit {
     pub name: String,
     /// Its addresses as typed, the primary first (`contacts::clean_addresses` tidies them).
     pub addresses: Vec<String>,
+    pub picture: PictureEdit,
+}
+
+/// What's done to a contact's picture as it's saved.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub enum PictureEdit {
+    /// It stays as it is.
+    #[default]
+    Keep,
+    /// A new one, as it's kept (`contact_picture::prepare`: a PNG).
+    Set(Vec<u8>),
+    /// Taken off: none.
+    Remove,
 }
 
 /// Whether a message's remote content (images, fonts and styles from the web, in its original:

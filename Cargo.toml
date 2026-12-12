@@ -33,11 +33,12 @@ scraper = "0.29"
 html5ever = "0.40"
 ego-tree = "0.11"
 # The keyboard follows the message's language (input_source.rs): the window's
-# NSTextInputContext and the list of enabled input sources. The same versions gpui builds.
-objc2-app-kit = { version = "0.3", default-features = false, features = ["std", "NSResponder", "NSView", "NSTextInputContext", "NSPasteboard", "NSEvent", "NSGraphicsContext", "block2", "objc2-core-foundation", "objc2-core-graphics"] }
+# NSTextInputContext and the list of enabled input sources; NSImage reads a picture the image
+# crate can't (HEIC: contact_picture.rs). The same versions gpui builds.
+objc2-app-kit = { version = "0.3", default-features = false, features = ["std", "NSResponder", "NSView", "NSTextInputContext", "NSPasteboard", "NSEvent", "NSGraphicsContext", "NSImage", "block2", "objc2-core-foundation", "objc2-core-graphics"] }
 # With `WATERWAY_DEBUG`, the tag the e2e test's driver puts on each event it posts (input_log.rs).
 objc2-core-graphics = { version = "0.3", default-features = false, features = ["std", "CGEvent", "CGEventTypes"] }
-objc2-foundation = { version = "0.3", default-features = false, features = ["std", "NSString", "NSError", "NSURL", "NSURLRequest", "NSGeometry"] }
+objc2-foundation = { version = "0.3", default-features = false, features = ["std", "NSString", "NSData", "NSError", "NSURL", "NSURLRequest", "NSGeometry"] }
 # A message's original (its HTML as it came) in a web view (original.rs): no JavaScript, links to
 # the browser through a navigation delegate (an Objective-C class of our own: `objc2`, `block2`).
 objc2 = "0.6"
@@ -52,13 +53,14 @@ ureq = { version = "3.6", default-features = false, features = ["native-tls-no-d
 # An image in a message's HTML written into it, a `data:` URL (images.rs): decoded as a browser
 # does. The version gpui's SVG renderer (usvg) already builds.
 data-url = "0.3"
-# The off-screen tests' pictures, saved with the Display P3 profile their pixels are in: the version
+# A contact's picture, made small and square (contact_picture.rs), and the off-screen tests'
+# pictures, saved with the Display P3 profile their pixels are in: the version and the formats
 # gpui builds.
-image = { version = "0.25", default-features = false, features = ["png"], optional = true }
+image = { version = "0.25", default-features = false, features = ["png", "jpeg", "webp", "gif", "tiff", "bmp"] }
 
 [features]
 # The UI tested off screen on this Mac (ui_tests.rs, script/ui-test): gpui's test platform.
-ui-tests = ["gpui/test-support", "gpui_platform/test-support", "dep:image"]
+ui-tests = ["gpui/test-support", "gpui_platform/test-support"]
 
 [dev-dependencies]
 tempfile = "3"

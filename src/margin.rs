@@ -1,11 +1,16 @@
-//! Who wrote a message, beside its sheet, as in a conversation: their picture (a placeholder for
-//! now, a silhouette), their name and when it came, in the margin on the left of their sheet;
-//! mine on the right of mine (and of a message being written). The address isn't there: a new or
-//! blocked sender's is in the band over the thread (`EmailView::render_band`). Where the margins
-//! have no room for a name (a message's own window), only the picture is in the margin, and the
-//! name and the date are on a line above the sheet, on its side.
+//! Who wrote a message, beside its sheet, as in a conversation: their picture (their contact's,
+//! or a silhouette: `avatars.rs`), their name and when it came, in the margin on the left of
+//! their sheet; mine on the right of mine (and of a message being written). The address isn't
+//! there: a new or blocked sender's is in the band over the thread (`EmailView::render_band`).
+//! Where the margins have no room for a name (a message's own window), only the picture is in the
+//! margin, and the name and the date are on a line above the sheet, on its side.
 
-use gpui::{AnyElement, ClickEvent, Div, FontWeight, SharedString, canvas, div, prelude::*, px};
+use std::sync::Arc;
+
+use gpui::{
+    AnyElement, ClickEvent, Div, FontWeight, Image, ObjectFit, SharedString, canvas, div, img,
+    prelude::*, px,
+};
 
 use crate::layout::{Layout, MARGIN_COMPACT_GAP, MARGIN_COMPACT_WIDTH, MARGIN_GAP, log_position};
 use crate::store::{ContactId, EmailId};
@@ -40,6 +45,8 @@ pub struct Who {
     /// Who wrote it, as a contact (theirs, not mine), and the message: a click on the picture or
     /// the name shows their page.
     pub contact: Option<(ContactId, EmailId)>,
+    /// Their contact's picture, if they have one (`avatars::of`).
+    pub picture: Option<Arc<Image>>,
 }
 
 /// Makes `element` (a picture, a name) show contact `id`'s page when it's clicked; where it is
@@ -67,6 +74,25 @@ fn to_contact(element: Div, link: Option<(ContactId, EmailId)>, what: &str) -> A
             .size_full(),
         )
         .into_any_element()
+}
+
+/// A contact's picture, `size` across, in a circle: `image`, or without one a silhouette.
+pub fn picture_of(size: f32, image: Option<Arc<Image>>, theme: &Theme) -> Div {
+    let Some(image) = image else {
+        return picture(size, theme);
+    };
+    div()
+        .flex_none()
+        .size(px(size))
+        .rounded_full()
+        .overflow_hidden()
+        .bg(theme.picture)
+        .child(
+            img(image)
+                .size(px(size))
+                .rounded_full()
+                .object_fit(ObjectFit::Cover),
+        )
 }
 
 /// A picture's placeholder, `size` across: a silhouette on a grey circle.
@@ -139,7 +165,7 @@ pub fn beside(
             .when(mine, |this| this.items_start())
             .when(!mine, |this| this.items_end().text_right())
             .child(to_contact(
-                picture(PICTURE, theme).mb(px(10.)),
+                picture_of(PICTURE, who.picture.clone(), theme).mb(px(10.)),
                 link,
                 "picture",
             ))
@@ -184,7 +210,7 @@ pub fn beside(
                     .top(px((LINE_HEIGHT - MARGIN_COMPACT_WIDTH) / 2.))
                     .left(px(left))
                     .child(to_contact(
-                        picture(MARGIN_COMPACT_WIDTH, theme),
+                        picture_of(MARGIN_COMPACT_WIDTH, who.picture.clone(), theme),
                         link,
                         "picture",
                     )),

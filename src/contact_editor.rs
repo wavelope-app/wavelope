@@ -2,19 +2,27 @@
 //! addresses, the primary first (another made the primary, one taken off, one added in the empty
 //! field at the end). Return, ⌘S or ⌘Return saves it (or Save); Escape (or Cancel) leaves it,
 //! nothing saved. An address that's someone else's says so: it moves here, their mail with it.
+//! Their picture: chosen in macOS's panel (a click on it, or Choose…), or an image dropped on it,
+//! made small and square (`contact_picture.rs`), kept as they're saved; Remove takes it off.
+
+use std::path::PathBuf;
+use std::sync::Arc;
 
 use gpui::{
-    AnyElement, App, AppContext, ClickEvent, Context, Entity, EventEmitter, FocusHandle, Focusable,
-    KeyBinding, MouseButton, ScrollHandle, SharedString, Subscription, Window, actions, canvas,
-    div, prelude::*, px,
+    AnyElement, App, AppContext, ClickEvent, Context, Entity, EventEmitter, ExternalPaths,
+    FocusHandle, Focusable, Image, ImageFormat, KeyBinding, MouseButton, PathPromptOptions,
+    ScrollHandle, SharedString, Subscription, Window, actions, canvas, div, prelude::*, px,
 };
 
 use crate::address;
+use crate::avatars;
+use crate::contact_picture;
+use crate::debug_log;
 use crate::layout::{self, Layout};
 use crate::mail;
 use crate::mail_list::SHEET_PADDING_X;
 use crate::margin;
-use crate::store::{Contact, ContactEdit, ContactId, Store};
+use crate::store::{Contact, ContactEdit, ContactId, PictureEdit, Store};
 use crate::text_field::{self, TextField, TextFieldEvent};
 use crate::theme::{self, Theme, theme, ui_px};
 use crate::ui::{self, ButtonKind, icon};
@@ -28,6 +36,8 @@ pub fn bind_keys(cx: &mut App) {
         KeyBinding::new("shift-tab", PreviousField, context),
         KeyBinding::new("cmd-enter", Save, context),
         KeyBinding::new("cmd-s", Save, context),
+        // In a field, its own Return (`Newline`) comes here and saves too.
+        KeyBinding::new("enter", Save, context),
     ]);
 }
 
@@ -51,7 +61,10 @@ pub struct ContactEditor {
     name: Entity<TextField>,
     /// Its addresses, the primary first, and an empty field at the end for another.
     addresses: Vec<AddressField>,
-    /// What's wrong with what's written, as saving it said.
+    /// What's done to their picture as it's saved, and the picture shown (as it is, or chosen).
+    picture: PictureEdit,
+    shown: Option<Arc<Image>>,
+    /// What's wrong with what's written, as saving it said, or with the picture chosen.
     error: Option<SharedString>,
     scroll: ScrollHandle,
     focus_handle: FocusHandle,
@@ -78,10 +91,16 @@ impl ContactEditor {
             }
         });
         window.focus(&name.focus_handle(cx), cx);
+        let shown = contact
+            .as_ref()
+            .filter(|contact| contact.has_picture)
+            .and_then(|contact| avatars::of(contact.id, cx));
         let mut this = Self {
             contact: contact.clone(),
             name,
             addresses: Vec::new(),
+            picture: PictureEdit::Keep,
+            shown,
             error: None,
             scroll: ScrollHandle::new(),
             focus_handle: cx.focus_handle(),
@@ -186,6 +205,7 @@ impl ContactEditor {
                 .iter()
                 .map(|address| address.field.read(cx).text().to_string())
                 .collect(),
+            picture: self.picture.clone(),
         }
     }
 
@@ -199,6 +219,111 @@ impl ContactEditor {
                 cx.notify();
             }
         }
+    }
+
+    /// Chooses their picture in macOS's panel (none off screen: nothing reaches past the app).
+    fn choose_picture(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if crate::off_screen() {
+            debug_log(format_args!("would choose a picture"));
+            return;
+        }
+        let chosen = cx.prompt_for_paths(PathPromptOptions {
+            files: true,
+            directories: false,
+            multiple: false,
+            prompt: Some("Choose".into()),
+        });
+        cx.spawn_in(window, async move |this, cx| {
+            if let Ok(Ok(Some(paths))) = chosen.await
+                && let Some(path) = paths.into_iter().next()
+            {
+                this.update(cx, |this, cx| this.take_picture(path, cx)).ok();
+            }
+        })
+        .detach();
+    }
+
+    /// Reads the picture at `path` (made small and square, out of the way: a photo takes a
+    /// moment), to be kept as they're saved.
+    fn take_picture(&mut self, path: PathBuf, cx: &mut Context<Self>) {
+        let read = cx.background_spawn(async move {
+            let bytes = std::fs::read(&path)
+                .map_err(|error| format!("Couldn't read {}: {error}", path.display()))?;
+            contact_picture::prepare(&bytes)
+        });
+        cx.spawn(async move |this, cx| {
+            let read = read.await;
+            this.update(cx, |this, cx| {
+                match read {
+                    Ok((png, side)) => {
+                        debug_log(format_args!("took a picture: {side}×{side}"));
+                        this.shown =
+                            Some(Arc::new(Image::from_bytes(ImageFormat::Png, png.clone())));
+                        this.picture = PictureEdit::Set(png);
+                        this.error = None;
+                    }
+                    Err(error) => {
+                        debug_log(format_args!("couldn't take the picture: {error}"));
+                        this.error = Some(error.into());
+                    }
+                }
+                cx.notify();
+            })
+            .ok();
+        })
+        .detach();
+    }
+
+    /// Takes their picture off, as they're saved.
+    fn remove_picture(&mut self, cx: &mut Context<Self>) {
+        self.shown = None;
+        self.picture = PictureEdit::Remove;
+        debug_log(format_args!("took the picture off"));
+        cx.notify();
+    }
+
+    /// Their picture, a click on it choosing another, an image dropped on it taking that; Choose…
+    /// under it, and Remove with one.
+    fn render_picture(&self, theme: &Theme, cx: &mut Context<Self>) -> AnyElement {
+        let ring = theme.accent;
+        let circle = div()
+            .id("contact picture")
+            .relative()
+            .flex_none()
+            .size(px(PICTURE + 8.))
+            .p(px(2.))
+            .rounded_full()
+            .border_2()
+            // An image dragged over it: ringed, for dropping there.
+            .border_color(gpui::transparent_black())
+            .cursor_pointer()
+            .on_click(
+                cx.listener(|this, _: &ClickEvent, window, cx| this.choose_picture(window, cx)),
+            )
+            .drag_over::<ExternalPaths>(move |style, _, _, _| style.border_color(ring))
+            .on_drop(cx.listener(|this, paths: &ExternalPaths, _, cx| {
+                if let Some(path) = paths.paths().first() {
+                    this.take_picture(path.clone(), cx);
+                }
+            }))
+            .child(margin::picture_of(PICTURE, self.shown.clone(), theme))
+            .child(position("contact picture".into()));
+        let choose = small_button("choose picture".into(), "Choose…", theme).on_click(
+            cx.listener(|this, _: &ClickEvent, window, cx| this.choose_picture(window, cx)),
+        );
+        let remove = self.shown.is_some().then(|| {
+            small_button("remove picture".into(), "Remove", theme)
+                .on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.remove_picture(cx)))
+        });
+        div()
+            .flex_none()
+            .flex()
+            .flex_col()
+            .items_center()
+            .gap(px(10.))
+            .child(circle)
+            .child(div().flex().gap(px(6.)).child(choose).children(remove))
+            .into_any_element()
     }
 
     fn cancel(&mut self, cx: &mut Context<Self>) {
@@ -391,6 +516,7 @@ impl Render for ContactEditor {
             "New contact"
         };
         let addresses = self.render_addresses(&theme, cx);
+        let picture = self.render_picture(&theme, cx);
         let buttons = self.render_buttons(cx);
         let sheet = div()
             .px(px(SHEET_PADDING_X))
@@ -399,7 +525,7 @@ impl Render for ContactEditor {
             .shadow(theme::card_shadow(&theme))
             .flex()
             .gap(px(PICTURE_GAP))
-            .child(margin::picture(PICTURE, &theme))
+            .child(picture)
             .child(
                 div()
                     .flex_1()

@@ -257,6 +257,10 @@ impl ContactList {
         let theme = theme(cx);
         let contact = &self.contacts[index];
         let id = contact.id;
+        let picture = contact
+            .has_picture
+            .then(|| crate::avatars::of(id, cx))
+            .flatten();
         let selected = self.selected == Some(id);
         let named = !contact.name.trim().is_empty();
         let name = div()
@@ -297,7 +301,7 @@ impl ContactList {
                 this.set_selected(id);
                 cx.emit(ContactListEvent::Open(id));
             }))
-            .child(margin::picture(PICTURE, theme))
+            .child(margin::picture_of(PICTURE, picture, theme))
             .child(
                 div()
                     .flex_1()

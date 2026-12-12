@@ -97,6 +97,7 @@ pub fn me(what: &'static str, cx: &App) -> Who {
         warning: None,
         current: true,
         contact: None,
+        picture: None,
     }
 }
 
