@@ -2,7 +2,7 @@
 //! type and size. The first open downloads it to the Attachments folder next to the database;
 //! later ones open that copy.
 //!
-//! Until Phase 5 the "server" is the sample's mock blob store; then the blob comes over JMAP.
+//! Until Phase 6 the "server" is the sample's mock blob store; then the blob comes over JMAP.
 
 use std::path::PathBuf;
 use std::process::Command;

@@ -1,4 +1,4 @@
-//! Mail from a JSON file, to try the app on real mail before there's a server (Phase 5):
+//! Mail from a JSON file, to try the app on real mail before there's a server (Phase 6):
 //! `--mail FILE` fills a new database from it instead of the sample mail. The file is kept
 //! outside the repo, with what it refers to.
 //!

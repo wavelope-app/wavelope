@@ -1,5 +1,5 @@
 //! Waterway: a JMAP email client for macOS. Everything works against the local SQLite database,
-//! which starts with sample mail; syncing with a JMAP server comes in Phase 5.
+//! which starts with sample mail; syncing with a JMAP server comes in Phase 6.
 
 mod address;
 mod attachments;

@@ -4,7 +4,7 @@
 
 A macOS email client for [JMAP](https://jmap.io) (Fastmail), written in Rust with
 [gpui](https://github.com/zed-industries/zed/tree/main/crates/gpui). Everything you do happens
-on a local SQLite database first; syncing with the server runs in the background (Phase 5).
+on a local SQLite database first; syncing with the server runs in the background (Phase 6).
 
 What it's for:
 
@@ -361,9 +361,15 @@ What it's for:
   left corner): done.
 - **Phase 3** (mail shown from a simple subset of its HTML, or its text; the original in a
   window of its own; the quote at the end of a reply hidden; WYSIWYG writing: `phase3-plan.md`):
-  next. Then **Phase 4** (contacts) and **Phase 5** (JMAP sync with Fastmail; changes made while
-  offline are already queued in
-  `pending_changes`).
+  done.
+- **Phase 4** (4.1–4.12: the inbox's drawers and their keys, Drafts and the digits for the tabs,
+  a message's labels, threads each in one place, the Trash's buttons, images for approved
+  senders, diacritics as you type): done.
+- **Phase 5** (contacts: everyone who has written, a page for each with all their mail, editing
+  them, their pictures, adding one, searching them, Bcc, and contacts suggested in To, Cc and
+  Bcc): done.
+- **Phase 6** (a local JMAP server to develop against, and JMAP sync with Fastmail; changes made
+  while offline are already queued in `pending_changes`): next.
 
 ## Running
 

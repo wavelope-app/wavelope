@@ -431,7 +431,7 @@ fn images_load(store: &Store, email: &Email) -> bool {
 }
 
 /// What to load for each image of `rich`, the text of `email`, by its source: one from the web,
-/// an inline one (`cid:`) from its attachment, downloaded now if it wasn't (in Phase 5, from the
+/// an inline one (`cid:`) from its attachment, downloaded now if it wasn't (in Phase 6, from the
 /// server: that's to go off the main thread then), or one written into the HTML (`data:`) from
 /// itself, decoded as it loads. One with nothing to load stays a chip.
 fn pictures(rich: &Rich, email: &Email, store: &Store) -> HashMap<String, ImageRequest> {

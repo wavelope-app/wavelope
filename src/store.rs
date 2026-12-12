@@ -1,5 +1,5 @@
 //! SQLite storage. Waterway is offline first: every view reads this database and every action
-//! writes to it right away. Phase 5 syncs it with the server over JMAP in the background: it fills
+//! writes to it right away. Phase 6 syncs it with the server over JMAP in the background: it fills
 //! the tables from `Email/get` and pushes `pending_changes`.
 //!
 //! Timestamps are RFC 3339 UTC strings with milliseconds (`2026-11-29T15:04:05.123Z`), so they
@@ -141,7 +141,7 @@ impl Store {
 
     /// Runs `f` in one transaction: all of its writes happen, or none. The outermost one takes
     /// the write lock from the start (`BEGIN IMMEDIATE`): otherwise a write from another
-    /// connection (the sync's, in Phase 5) between its first read and its first write would make
+    /// connection (the sync's, in Phase 6) between its first read and its first write would make
     /// it fail. One inside another is a savepoint (sending a draft while the sample mail is
     /// stored).
     pub fn in_transaction<T>(&self, f: impl FnOnce(&Self) -> Result<T>) -> Result<T> {
@@ -843,7 +843,7 @@ impl Store {
     /// language it was written in is remembered for its recipients. A reply joins the thread of
     /// what it answers, which comes out of the Trash if it's there (back where it was). It gets a
     /// Message-ID of its own (so the sync can tell whether the server has it already, after a
-    /// send that timed out), and a reply the References of what it answers. (Phase 5 submits it
+    /// send that timed out), and a reply the References of what it answers. (Phase 6 submits it
     /// over JMAP.)
     pub fn send_draft(&self, id: EmailId, signature: &str, at: DateTime<Utc>) -> Result<()> {
         self.in_transaction(|store| {

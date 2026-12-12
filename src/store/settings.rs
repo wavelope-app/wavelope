@@ -83,7 +83,7 @@ impl Store {
         Ok(())
     }
 
-    /// Who mail is sent as. (Phase 5 takes it from the server's identities.)
+    /// Who mail is sent as. (Phase 6 takes it from the server's identities.)
     pub fn identity(&self) -> Result<Address> {
         Ok(Address::new(
             self.setting("identity_name")?

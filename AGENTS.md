@@ -300,7 +300,7 @@ attachment's path: `images.rs`);
   list the drawers are over leaves `ui::DRAWERS_HEIGHT` under its last row for them, and a thread
   as much under its last sheet.
 - Threads: the `threads` table (`emails.thread_id`, a `ThreadId`; `threads.jmap_id` is the
-  server's thread id in Phase 5). Every message is in one: on its own, a thread of one. A reply
+  server's thread id in Phase 6). Every message is in one: on its own, a thread of one. A reply
   joins the thread of what it answers when it's sent (`Store::send_draft`); a draft is a thread of
   its own until then (found at the bottom of what it answers through `in_reply_to`). A thread shows
   everything in it (`Store::thread`, `thread_emails`). A thread's sender, whose flags move it
