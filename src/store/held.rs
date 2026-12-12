@@ -141,13 +141,12 @@ impl Store {
         self.in_transaction(|store| {
             let place: Option<(ThreadState, Option<ThreadId>)> = store
                 .connection
-                .prepare_cached("SELECT mailbox, also_in, held_out_of FROM threads WHERE id = ?1")?
+                .prepare_cached(
+                    "SELECT mailbox, also_in, trashed_from, trashed_at, held_out_of
+                                 FROM threads WHERE id = ?1",
+                )?
                 .query_row([held], |row| {
-                    let state = ThreadState {
-                        mailbox: row.get(0)?,
-                        also_in: row.get(1)?,
-                    };
-                    Ok((state, row.get(2)?))
+                    Ok((super::changes::read_state(row)?, row.get("held_out_of")?))
                 })
                 .optional()?;
             let Some((state, Some(into))) = place else {

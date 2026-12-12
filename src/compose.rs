@@ -44,7 +44,7 @@ use crate::margin::{self, Side, Who};
 use crate::rich::Rich;
 use crate::spelling::{self, Language};
 use crate::spelling_walk::{Direction, SpellingWalk};
-use crate::store::{Draft, Email, EmailId, Store};
+use crate::store::{Draft, Email, EmailId, Role, Store};
 use crate::text_field::{self, TextField, TextFieldEvent};
 use crate::theme::{self, Theme, theme, ui_px};
 use crate::ui::{self, ButtonKind};
@@ -191,6 +191,7 @@ fn start(store: &Store, default: Language, kind: ComposeKind) -> anyhow::Result<
         },
         ComposeKind::Reply { id, all } => {
             let email = original(id)?;
+            anyhow::ensure!(email.role != Role::Draft, "can't reply to a draft");
             let me = store.identity()?;
             let reply_to = address::parse_list(&email.reply_to);
             let to = if reply_to.is_empty() {
@@ -331,6 +332,27 @@ pub struct ComposeView {
 
 impl EventEmitter<ComposeEvent> for ComposeView {}
 
+/// A reply can be open in any window, including behind another compose page. Check for
+/// unsaved edits while the window can still refuse to close or change pages.
+#[derive(Default)]
+struct Editors(Vec<gpui::WeakEntity<ComposeView>>);
+impl gpui::Global for Editors {}
+
+pub fn save_before_leaving(window: Option<&Window>, cx: &mut App) -> bool {
+    let editors: Vec<_> = cx
+        .default_global::<Editors>()
+        .0
+        .iter()
+        .filter_map(|e| e.upgrade())
+        .collect();
+    editors.into_iter().all(|editor| {
+        if window.is_some_and(|w| w.window_handle() != editor.read(cx).window) {
+            return true;
+        }
+        editor.update(cx, |view, cx| view.try_save(cx))
+    })
+}
+
 impl ComposeView {
     /// Writing `kind`, in `place`, with the keyboard in it. `Err` if what it answers or
     /// forwards (or the draft) is gone.
@@ -342,7 +364,11 @@ impl ComposeView {
     ) -> Result<Entity<Self>> {
         let start = start(cx.global::<Store>(), spelling::default_language(cx), kind)?;
         debug_log(format_args!("opened compose ({kind:?})"));
-        Ok(cx.new(|cx| Self::new(kind, start, place, window, cx)))
+        let editor = cx.new(|cx| Self::new(kind, start, place, window, cx));
+        let editors = &mut cx.default_global::<Editors>().0;
+        editors.retain(|e| e.upgrade().is_some());
+        editors.push(editor.downgrade());
+        Ok(editor)
     }
 
     fn new(
@@ -434,7 +460,7 @@ impl ComposeView {
         // However it goes (another page, another thread), what's written is kept, and the
         // keyboard goes back.
         cx.on_release(|this, cx| {
-            this.finish(cx);
+            this.finish(cx).log_err("keep the draft");
             if let Some(id) = this.keyboard_before.take() {
                 let window = this.window;
                 cx.defer(move |cx| {
@@ -661,14 +687,20 @@ impl ComposeView {
         self._save_task = Some(cx.spawn(async move |this, cx| {
             cx.background_executor().timer(SAVE_DELAY).await;
             this.update(cx, |this, cx| {
-                if let Err(error) = this.save(cx) {
-                    this.error = Some(format!("{error:#}").into());
-                    cx.notify();
-                }
+                this.try_save(cx);
             })
             .ok();
         }));
         cx.notify();
+    }
+
+    fn try_save(&mut self, cx: &mut Context<Self>) -> bool {
+        if let Err(error) = self.save(cx) {
+            self.error = Some(format!("{error:#}").into());
+            cx.notify();
+            return false;
+        }
+        true
     }
 
     /// Saves the draft if it changed. A message with nothing written isn't kept, nor one that's
@@ -693,6 +725,7 @@ impl ComposeView {
         }
         self.draft_id = Some(id);
         self.saved = Some(draft);
+        self.error = None;
         mail::draft_changed(cx);
         Ok(())
     }
@@ -700,20 +733,23 @@ impl ComposeView {
     /// Done for now: keeps what's written as a draft, and drops a draft that's been emptied.
     /// Kept, its sheet folds up into an envelope that flies to Drafts, from where it is
     /// (`MailEvent::DraftKept`).
-    fn finish(&mut self, cx: &mut App) {
+    fn finish(&mut self, cx: &mut App) -> Result<()> {
         if self.finished {
-            return;
+            return Ok(());
         }
         let draft = self.draft(cx);
         if Self::is_blank(&draft) {
-            if let Some(id) = self.draft_id.take() {
-                let result = cx.global::<Store>().delete_draft(id);
-                result.log_err(format_args!("delete the emptied draft {id}"));
+            if let Some(id) = self.draft_id {
+                cx.global::<Store>()
+                    .delete_draft(id)
+                    .context("Couldn't delete the empty draft")?;
+                self.draft_id = None;
                 mail::draft_changed(cx);
             }
-        } else if let Err(error) = self.save(cx) {
-            eprintln!("{error:#}");
-        } else if let Some(id) = self.draft_id {
+        } else {
+            self.save(cx)?;
+        }
+        if let Some(id) = self.draft_id {
             let from = self.visible_sheet_bounds().map(|bounds| flight::Origin {
                 window: self.window,
                 bounds,
@@ -721,6 +757,7 @@ impl ComposeView {
             mail::draft_kept(id, from, cx);
         }
         self.finished = true;
+        Ok(())
     }
 
     /// The keyboard back to the one there was when writing started.
@@ -735,16 +772,23 @@ impl ComposeView {
         if self.finished {
             return;
         }
-        self.leave(window, cx);
+        if !self.leave(window, cx) {
+            return;
+        }
         debug_log(format_args!("closed compose"));
         cx.emit(ComposeEvent::Closed);
     }
 
     /// Done here, quietly (another message is written in its place): the draft kept, and the
     /// keyboard back.
-    pub fn leave(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        self.finish(cx);
+    pub fn leave(&mut self, window: &mut Window, cx: &mut Context<Self>) -> bool {
+        if let Err(error) = self.finish(cx) {
+            self.error = Some(format!("{error:#}").into());
+            cx.notify();
+            return false;
+        }
         self.restore_keyboard(window);
+        true
     }
 
     /// To the trash, with what's written since it was last saved.
@@ -752,20 +796,26 @@ impl ComposeView {
         if self.finished {
             return;
         }
-        if let Err(error) = self.save(cx) {
-            eprintln!("{error:#}");
+        if !self.try_save(cx) {
+            return;
         }
-        // Not if it's in the Trash already (moved there meanwhile): Delete there would put it
-        // back.
-        let in_drafts =
-            |id: EmailId, cx: &App| matches!(cx.global::<Store>().in_drafts(id), Ok(true));
-        if let Some(id) = self.draft_id.take()
-            && in_drafts(id, cx)
-        {
-            let result =
-                mail::mail(cx).update(cx, |mail, cx| mail.perform(MailAction::Delete, id, cx));
-            if result.log_err(format_args!("discard draft {id}")).is_some() {
-                debug_log(format_args!("discarded draft {id}"));
+        if let Some(id) = self.draft_id {
+            // Another editor may already have sent it. Never trash its sent thread.
+            let result = cx.global::<Store>().in_drafts(id).and_then(|in_drafts| {
+                if in_drafts {
+                    mail::mail(cx).update(cx, |mail, cx| mail.perform(MailAction::Delete, id, cx))
+                } else {
+                    Ok(None)
+                }
+            });
+            match result {
+                Ok(Some(_)) => debug_log(format_args!("discarded draft {id}")),
+                Ok(None) => {}
+                Err(error) => {
+                    self.error = Some(format!("Couldn't discard the draft: {error:#}").into());
+                    cx.notify();
+                    return;
+                }
             }
         }
         self.finished = true;
@@ -794,9 +844,7 @@ impl ComposeView {
         }
         // Sent as it started, it's saved first all the same.
         self.touched = true;
-        if let Err(error) = self.save(cx) {
-            self.error = Some(format!("{error:#}").into());
-            cx.notify();
+        if !self.try_save(cx) {
             return;
         }
         let Some(id) = self.draft_id else {
@@ -1225,6 +1273,18 @@ mod tests {
             in_reply_to: Some(id),
         };
         let draft_id = store.save_draft(None, &draft, Utc::now()).unwrap();
+        for all in [false, true] {
+            assert!(start(&store, Language::EnglishUs, reply(draft_id, all)).is_err());
+        }
+        let mut invalid = draft.clone();
+        invalid.in_reply_to = Some(draft_id);
+        let other = store.save_draft(None, &invalid, Utc::now()).unwrap();
+        assert!(store.send_draft(other, "", Utc::now()).is_err());
+        assert!(store.in_drafts(other).unwrap());
+        assert_ne!(
+            store.thread_of(other).unwrap(),
+            store.thread_of(draft_id).unwrap()
+        );
         let going_on = start(&store, Language::EnglishUs, ComposeKind::Draft(draft_id)).unwrap();
         assert_eq!(going_on.draft_id, Some(draft_id));
         assert_eq!(going_on.draft, draft);

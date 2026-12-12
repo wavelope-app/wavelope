@@ -162,6 +162,20 @@ Newest first within each section. See TASK.md for the brief.
 
 ## Done
 
+### 2026-12-12 Review fixes for recipients, drafts and Trash
+
+- [x] To and Cc keep the address after a quoted name containing angle brackets. The parser
+      and the field's highlighting skip delimiters inside quotes, including escaped quotes.
+- [x] Closing, discarding, changing pages and quitting check for unsaved edits while the
+      editor can still show an error and retry. The off-screen compose scenario forces SQLite
+      to reject writes, checks the draft stays open and then retries with the same text.
+- [x] Reply and Reply All skip drafts. Composition and sending both guard against a draft
+      being the message answered, including a draft in the Trash.
+- [x] Undoing a move out of the Trash restores the thread's original mailbox and deletion
+      time, even when the thread was held out of another.
+- [x] 232 unit tests, 525 off-screen checks and all 222 checks in the full VM suite passed
+      (`target/e2e-vm/20261212-093453/`). Both Clippy runs passed with warnings denied.
+
 ### 2026-12-11: Phase 4.12, Tab out of a field finishes its last word (branch `phase-4.12`)
 
 - The operator's ask, after the preview: Tab out of the subject should put the diacritics on its

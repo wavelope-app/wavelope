@@ -480,6 +480,7 @@ fn new_mail_takes_its_thread_where_it_goes_but_from_get_back_to_and_spam() {
     let kept = ThreadState {
         mailbox: Some(Later),
         also_in: Some(News),
+        trash: None,
     };
     store.set_thread_state(thread, kept).unwrap();
     let waiting = answer(2);
@@ -1271,6 +1272,7 @@ fn only_get_back_to_has_a_thread_in_another_mailbox_too() {
     let kept = ThreadState {
         mailbox: Some(Mailbox::Later),
         also_in: Some(Mailbox::News),
+        trash: None,
     };
     store.set_thread_state(thread, kept).unwrap();
     assert_eq!(store.thread_state(thread).unwrap(), Some(kept));
@@ -1447,7 +1449,8 @@ fn a_version_9_database_has_each_thread_in_one_place() {
         state(7),
         ThreadState {
             mailbox: Some(Mailbox::Later),
-            also_in: Some(Mailbox::News)
+            also_in: Some(Mailbox::News),
+            trash: None,
         }
     );
     // What was deleted alone stays deleted, held out of its thread; the rest keeps the server's

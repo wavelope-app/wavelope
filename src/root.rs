@@ -30,7 +30,7 @@ use gpui::{
 
 use crate::LogErr;
 
-use crate::compose::{ComposeEvent, ComposeKind, ComposeView, Place};
+use crate::compose::{ComposeEvent, ComposeKind, ComposeView, Place, save_before_leaving};
 use crate::confirm::{self, Asking, Asks, Words};
 use crate::debug_log;
 use crate::email_view::EmailView;
@@ -341,6 +341,9 @@ impl Root {
     // MARK: Pages
 
     fn open_email(&mut self, id: EmailId, window: &mut Window, cx: &mut Context<Self>) {
+        if !save_before_leaving(Some(window), cx) {
+            return;
+        }
         if let Ok(true) = cx.global::<Store>().in_drafts(id) {
             return self.write(ComposeKind::Draft(id), window, cx);
         }
@@ -372,6 +375,9 @@ impl Root {
     }
 
     fn show_list(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if !save_before_leaving(Some(window), cx) {
+            return;
+        }
         self.page = Page::List;
         self.open_menu = None;
         window.focus(&self.list.focus_handle(cx), cx);
@@ -380,6 +386,9 @@ impl Root {
     }
 
     fn set_tab(&mut self, mailbox: Mailbox, window: &mut Window, cx: &mut Context<Self>) {
+        if !save_before_leaving(Some(window), cx) {
+            return;
+        }
         // The pill slides over from where it is (the tabs show unless searching), to another tab
         // (from drawer to drawer, it stays on the Inbox tab).
         if mailbox.toolbar_tab() != self.tab.toolbar_tab()
@@ -400,6 +409,9 @@ impl Root {
     }
 
     fn show_settings(&mut self, _: &ShowSettings, window: &mut Window, cx: &mut Context<Self>) {
+        if !save_before_leaving(Some(window), cx) {
+            return;
+        }
         self.open_menu = None;
         let page = cx.new(|cx| SettingsPage::new(window, cx));
         window.focus(&page.focus_handle(cx), cx);
@@ -768,6 +780,7 @@ impl Root {
         self.open_menu = None;
         match answered(kind, cx.global::<Store>()) {
             Some(original) => self.reply_in_thread(original, kind, window, cx),
+            None if matches!(kind, ComposeKind::Reply { .. }) => (),
             None => self.show_compose_page(kind, window, cx),
         }
     }
@@ -809,7 +822,11 @@ impl Root {
     ) {
         // The one written before is done first: the new one starts from the keyboard it had.
         if let Page::Compose { view, .. } = &self.page {
-            view.clone().update(cx, |view, cx| view.leave(window, cx));
+            if !view.clone().update(cx, |view, cx| view.leave(window, cx)) {
+                return;
+            }
+        } else if !save_before_leaving(Some(window), cx) {
+            return;
         }
         let opened = ComposeView::open(kind, Place::Page, window, cx);
         let Some(view) = opened.log_err("start a message") else {
@@ -932,6 +949,9 @@ impl Root {
     // MARK: Search, menus, going back
 
     fn find(&mut self, _: &Find, window: &mut Window, cx: &mut Context<Self>) {
+        if !save_before_leaving(Some(window), cx) {
+            return;
+        }
         self.open_menu = None;
         self.page = Page::List;
         self.searching = true;
@@ -948,6 +968,9 @@ impl Root {
     /// The × in the search: empties it (the list follows, as for any change), and the keyboard
     /// goes to it, for the next search.
     fn clear_search(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if !save_before_leaving(Some(window), cx) {
+            return;
+        }
         self.page = Page::List;
         window.focus(&self.search.focus_handle(cx), cx);
         self.search
@@ -957,6 +980,9 @@ impl Root {
     }
 
     fn close_search(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if !save_before_leaving(Some(window), cx) {
+            return;
+        }
         self.searching = false;
         let tab = self.tab;
         self.list

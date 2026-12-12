@@ -188,14 +188,6 @@ impl Email {
     pub fn is_outgoing(&self) -> bool {
         self.role != Role::Received
     }
-
-    /// Where its thread is, as an action changes it and its undo puts it back.
-    pub fn thread_state(&self) -> ThreadState {
-        ThreadState {
-            mailbox: self.thread_mailbox,
-            also_in: self.also_in,
-        }
-    }
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -243,6 +235,14 @@ pub struct ThreadState {
     /// In Get back to, the mailbox it's in too: News, for news put there (it stays in News).
     /// `None` anywhere else (refused).
     pub also_in: Option<Mailbox>,
+    /// A snapshot for undo. A fresh move into Trash leaves this unset.
+    pub trash: Option<TrashEntry>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct TrashEntry {
+    pub from: Option<Mailbox>,
+    pub at: DateTime<Utc>,
 }
 
 impl ThreadState {
@@ -251,6 +251,7 @@ impl ThreadState {
         ThreadState {
             mailbox: Some(mailbox),
             also_in: None,
+            trash: None,
         }
     }
 }

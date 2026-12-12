@@ -198,9 +198,13 @@ fn main() {
             keys::let_shift_option_tab_through();
             input_log::start(cx);
             keys::log_keystrokes(cx);
-            cx.on_action(|_: &Quit, cx| cx.quit());
+            cx.on_action(|_: &Quit, cx| {
+                quit(cx);
+            });
             // ⌘W in the main window (other windows close themselves).
-            cx.on_action(|_: &CloseWindow, cx| cx.quit());
+            cx.on_action(|_: &CloseWindow, cx| {
+                quit(cx);
+            });
             cx.set_menus([
                 Menu::new("Waterway").items([
                     MenuItem::action("Settings…", keys::ShowSettings),
@@ -283,16 +287,21 @@ fn main_window_options(display_id: Option<DisplayId>, bounds: WindowBounds) -> W
     }
 }
 
+fn quit(cx: &mut App) -> bool {
+    if !compose::save_before_leaving(None, cx) {
+        return false;
+    }
+    cx.quit();
+    true
+}
+
 /// Opens the main window, with what acts on it: ⌘N writes there, Minimize and Zoom act on the
 /// window in front.
 fn open_main_window(options: WindowOptions, cx: &mut App) -> WindowHandle<Root> {
     let window = cx
         .open_window(place_window(options), |window, cx| {
             theme::scale_window(window);
-            window.on_window_should_close(cx, |_, cx| {
-                cx.quit();
-                true
-            });
+            window.on_window_should_close(cx, |_, cx| quit(cx));
             cx.new(|cx| {
                 window_state::remember(window, cx);
                 Root::new(window, cx)

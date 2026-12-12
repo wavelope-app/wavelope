@@ -449,6 +449,7 @@ fn sort_through(store: &Store, email: &Email) -> Result<Option<Done>> {
             let back = ThreadState {
                 mailbox: email.trashed_from,
                 also_in: None,
+                trash: None,
             };
             // Where its envelope flies: the drawer it was in, or its list (Sent, Drafts).
             let to = back.mailbox.unwrap_or(email.role.mailbox_in(None));
@@ -696,6 +697,7 @@ fn file_thread(
     let state = ThreadState {
         mailbox: Some(to),
         also_in,
+        trash: None,
     };
     let Some(mut done) = move_thread(store, email, state, Some(to), label)? else {
         return Ok(None);
@@ -722,6 +724,9 @@ fn move_thread(
     to: Option<Mailbox>,
     label: impl Into<Cow<'static, str>>,
 ) -> Result<Option<Done>> {
+    let before = store
+        .thread_state(email.thread_id)?
+        .context("the thread is gone")?;
     let moved = store.set_thread_state(email.thread_id, state)?;
     log_moves(&moved, state.also_in);
     Ok(Some(Done {
@@ -733,7 +738,7 @@ fn move_thread(
         held_out: false,
         revert: vec![Revert::Thread {
             id: email.thread_id,
-            state: email.thread_state(),
+            state: before,
         }],
     }))
 }
@@ -917,7 +922,10 @@ mod tests {
 
     /// Where a message's thread is.
     fn thread_state(store: &Store, id: EmailId) -> ThreadState {
-        store.email(id).unwrap().unwrap().thread_state()
+        store
+            .thread_state(store.thread_of(id).unwrap().unwrap())
+            .unwrap()
+            .unwrap()
     }
 
     /// Each of a thread's messages: where it is, and whether it's read.
@@ -1233,6 +1241,7 @@ mod tests {
             ThreadState {
                 mailbox: Some(Mailbox::Later),
                 also_in: Some(Mailbox::News),
+                trash: None,
             }
         );
         assert!(listed(Mailbox::Later) && listed(Mailbox::News));
@@ -1680,6 +1689,20 @@ mod tests {
         // Nor in the trash.
         apply(&store, MailAction::Delete, sent).unwrap().unwrap();
         assert!(apply(&store, MailAction::News, sent).unwrap().is_none());
+    }
+
+    #[test]
+    fn undo_restores_the_original_trash_entry() {
+        let store = store();
+        let id = first(&store, Mailbox::Inbox, |_| true);
+        let thread = store.thread_of(id).unwrap().unwrap();
+        apply(&store, MailAction::Delete, id).unwrap().unwrap();
+        let mut before = thread_state(&store, id);
+        before.trash.as_mut().unwrap().at -= chrono::Duration::days(12);
+        store.set_thread_state(thread, before).unwrap();
+        let archived = apply(&store, MailAction::Archive, id).unwrap().unwrap();
+        revert(&store, &archived).unwrap();
+        assert_eq!(thread_state(&store, id), before);
     }
 
     #[test]

@@ -52,7 +52,30 @@ pub fn run(ui: &mut Ui) -> Checked {
         "I ignores it; with none left, ⌘S says so",
         "next misspelling: none",
     )?;
-    ui.key_logs("cmd-w", "⌘W closes it", "closed compose")?;
+    ui.step("A failed draft save keeps the editor open for another try");
+    let db = rusqlite::Connection::open(&ui.db).unwrap();
+    db.execute_batch(
+        "CREATE TRIGGER reject_draft BEFORE INSERT ON emails WHEN NEW.role = 'draft'
+         BEGIN SELECT RAISE(ABORT, 'test write failure'); END;
+         CREATE TRIGGER reject_edit BEFORE UPDATE ON emails WHEN NEW.role = 'draft'
+         BEGIN SELECT RAISE(ABORT, 'test write failure'); END;",
+    )
+    .unwrap();
+    ui.log_mark();
+    ui.key("cmd-w");
+    let closed = ui.log_since("closed compose");
+    ui.check("⌘W leaves the unsaved draft open", !closed)?;
+    ui.shot("save-failed");
+    let sent = ui.at("tab sent").unwrap();
+    ui.click(sent);
+    let left = ui.log_since("showed tab sent");
+    ui.check("switching tabs waits for the save too", !left)?;
+    ui.key("cmd-shift-backspace");
+    let left = ui.log_since("showed list");
+    ui.check("discard waits for a successful save", !left)?;
+    db.execute_batch("DROP TRIGGER reject_draft; DROP TRIGGER reject_edit;")
+        .unwrap();
+    ui.key_logs("cmd-w", "⌘W retries and closes it", "closed compose")?;
     let back = ui.log_since("showed list");
     ui.check("back to the inbox", back)?;
     let kept = ui.sql(&format!(
@@ -78,6 +101,10 @@ pub fn run(ui: &mut Ui) -> Checked {
         "the key of 4 shows the drafts, the last tab",
         "showed tab drafts",
     )?;
+    ui.log_mark();
+    ui.key("r shift-r");
+    let opened = ui.log_since("opened compose");
+    ui.check("neither reply shortcut answers a draft", !opened)?;
     let tab = ui.log_has("tab drafts at ");
     ui.check("its tab is on the toolbar, after News", tab)?;
     let title = ui.log_has("title drafts at ");

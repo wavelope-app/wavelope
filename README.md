@@ -142,7 +142,9 @@ What it's for:
   its sheet shrinking into an envelope that flies to the Drafts tab (as when another page is picked
   meanwhile); a reply only opened, with nothing written, isn't kept. Sent, a new message's envelope
   flies to the Sent tab, and the page goes back to where it was written from, as closing it does;
-  a reply stays in its thread, the current message.
+  a reply stays in its thread, the current message. Drafts themselves cannot be replied to.
+  If a draft fails to save, the editor stays open with the error so you can retry. In To and Cc,
+  angle brackets inside a quoted name stay part of the name.
 - **Writing in rich text**, with no markers: what's written looks as it will. `⌘B`, `⌘I`, `⌘⇧X`
   and `⌘E` make the selection (or what's typed next) bold, italic, struck through or monospaced;
   `⌘⌥1`–`⌘⌥3` a heading and `⌘⌥0` text again; `⌘⇧8` and `⌘⇧7` a bulleted or numbered list, as
@@ -165,8 +167,9 @@ What it's for:
 - **Trash.** `⌫` moves a message's thread to the Trash, mine too (out of Sent until it's put
   back); there, `s` takes it to Sort through (`a` and `d` to the archive and Get back to), and a
   thread of only mine back where it was (in no drawer: Sent, Drafts). A discarded draft goes there
-  too, on its own. A reply sent into a thread in the Trash brings it back where it was. The Trash
-  is a drawer; Drafts is the last tab. It keeps a thread 30 days, as it says under its name, then
+  too, on its own. Undoing a move out of the Trash keeps the original deletion date and the
+  place the thread came from. A reply sent into a thread in the Trash brings it back where it was.
+  The Trash is a drawer. Drafts is the last tab. The Trash keeps a thread 30 days, then
   deletes it for good (as the app starts, and every hour while it runs); "Permanently delete
   all", outlined in red in the middle under its mail, deletes all of it for good, after asking
   (Return, Escape), and "Permanently delete this thread", the same under a thread open there, all

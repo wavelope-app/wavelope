@@ -759,6 +759,7 @@ impl Store {
                 };
                 let after = ThreadState {
                     mailbox,
+                    trash: None,
                     also_in: None,
                 };
                 self.set_thread_state(thread, after)?;
@@ -874,7 +875,15 @@ impl Store {
             }
             let message_id = new_message_id(&email.from.email, id, at);
             let references = match email.in_reply_to {
-                Some(original) => store.references_after(original)?,
+                Some(original) => {
+                    if store
+                        .email(original)?
+                        .is_some_and(|e| e.role == Role::Draft)
+                    {
+                        bail!("can't reply to a draft");
+                    }
+                    store.references_after(original)?
+                }
                 None => String::new(),
             };
             // Written as rich text, it goes as HTML too (our subset), and its text from that.
@@ -939,6 +948,7 @@ impl Store {
                 ThreadState {
                     mailbox: back,
                     also_in: None,
+                    trash: None,
                 },
             )?;
         }

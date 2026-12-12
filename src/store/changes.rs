@@ -60,6 +60,23 @@ impl std::str::FromStr for Change {
     }
 }
 
+pub(super) fn read_state(row: &rusqlite::Row) -> rusqlite::Result<ThreadState> {
+    let mailbox = row.get("mailbox")?;
+    let trash = if mailbox == Some(Mailbox::Trash) {
+        Some(super::TrashEntry {
+            from: row.get("trashed_from")?,
+            at: super::timestamp_column(row, "trashed_at")?,
+        })
+    } else {
+        None
+    };
+    Ok(ThreadState {
+        mailbox,
+        also_in: row.get("also_in")?,
+        trash,
+    })
+}
+
 impl Store {
     // MARK: Changing messages
 
@@ -67,13 +84,10 @@ impl Store {
     pub fn thread_state(&self, id: ThreadId) -> Result<Option<ThreadState>> {
         Ok(self
             .connection
-            .prepare_cached("SELECT mailbox, also_in FROM threads WHERE id = ?1")?
-            .query_row([id], |row| {
-                Ok(ThreadState {
-                    mailbox: row.get("mailbox")?,
-                    also_in: row.get("also_in")?,
-                })
-            })
+            .prepare_cached(
+                "SELECT mailbox, also_in, trashed_from, trashed_at FROM threads WHERE id = ?1",
+            )?
+            .query_row([id], read_state)
             .optional()?)
     }
 
@@ -109,16 +123,26 @@ impl Store {
             let Some(before) = store.thread_state(id)? else {
                 bail!("thread {id} is gone");
             };
-            // Every column read in SET is as it was before.
+            let trash = (state.mailbox == Some(Mailbox::Trash)).then(|| {
+                state
+                    .trash
+                    .or(before.trash)
+                    .unwrap_or_else(|| super::TrashEntry {
+                        from: before.mailbox,
+                        at: Utc::now(),
+                    })
+            });
             store.connection.execute(
-                "UPDATE threads SET
-                     trashed_from = CASE WHEN ?2 = 'trash' THEN
-                         CASE WHEN mailbox IS 'trash' THEN trashed_from ELSE mailbox END END,
-                     trashed_at = CASE WHEN ?2 = 'trash' THEN
-                         CASE WHEN mailbox IS 'trash' THEN trashed_at ELSE ?4 END END,
+                "UPDATE threads SET trashed_from = ?4, trashed_at = ?5,
                      mailbox = ?2, also_in = ?3
                  WHERE id = ?1",
-                params![id, state.mailbox, state.also_in, timestamp(Utc::now())],
+                params![
+                    id,
+                    state.mailbox,
+                    state.also_in,
+                    trash.and_then(|t| t.from),
+                    trash.map(|t| timestamp(t.at))
+                ],
             )?;
             let mut moved = Vec::new();
             for (email, role) in store.roles_in(id)? {

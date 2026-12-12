@@ -75,18 +75,12 @@ pub fn parse_list(text: &str) -> Vec<Address> {
 fn parts(text: &str) -> Vec<Range<usize>> {
     let mut parts = Vec::new();
     let mut start = 0;
-    let (mut quoted, mut bracketed, mut escaped) = (false, false, false);
-    for (index, ch) in text.char_indices() {
-        if escaped {
-            escaped = false;
-            continue;
-        }
+    let mut bracketed = false;
+    for (index, ch) in unquoted(text) {
         match ch {
-            '\\' if quoted => escaped = true,
-            '"' => quoted = !quoted,
-            '<' if !quoted => bracketed = true,
-            '>' if !quoted => bracketed = false,
-            ',' | ';' if !quoted && !bracketed => {
+            '<' => bracketed = true,
+            '>' => bracketed = false,
+            ',' | ';' if !bracketed => {
                 parts.push(start..index);
                 start = index + ch.len_utf8();
             }
@@ -97,12 +91,35 @@ fn parts(text: &str) -> Vec<Range<usize>> {
     parts
 }
 
+/// Delimiters in a quoted display name belong to the name, even in the editable form.
+fn unquoted(text: &str) -> impl Iterator<Item = (usize, char)> + '_ {
+    let (mut quoted, mut escaped) = (false, false);
+    text.char_indices().filter(move |&(_, ch)| {
+        if escaped {
+            escaped = false;
+        } else if quoted && ch == '\\' {
+            escaped = true;
+        } else if ch == '"' {
+            quoted = !quoted;
+        } else {
+            return !quoted;
+        }
+        false
+    })
+}
+
+fn delimiter(text: &str, wanted: char) -> Option<usize> {
+    unquoted(text)
+        .filter_map(|(i, ch)| (ch == wanted).then_some(i))
+        .last()
+}
+
 fn parse_one(part: &str) -> Option<Address> {
     let part = part.trim();
     if part.is_empty() {
         return None;
     }
-    if let (Some(open), Some(close)) = (part.rfind('<'), part.rfind('>'))
+    if let (Some(open), Some(close)) = (delimiter(part, '<'), delimiter(part, '>'))
         && open < close
     {
         return Some(Address {
@@ -111,7 +128,7 @@ fn parse_one(part: &str) -> Option<Address> {
         });
     }
     // `Name · email`: what's after the last dot is an address (a name may have one, quoted).
-    if let Some(dot) = part.rfind(DOT) {
+    if let Some(dot) = delimiter(part, DOT) {
         let email = part[dot + DOT.len_utf8()..].trim();
         if email.contains('@') && !email.contains(|c: char| c.is_whitespace() || c == '"') {
             return Some(Address {
@@ -213,13 +230,13 @@ pub fn list_spans(text: &str) -> (Vec<Range<usize>>, Vec<Range<usize>>) {
         if words.is_empty() {
             continue;
         }
-        let address = if let Some(open) = words.rfind('<') {
+        let address = if let Some(open) = delimiter(words, '<') {
             let after = part.start + open + 1;
             let close = text[after..part.end]
                 .find('>')
                 .map_or(part.end, |close| after + close);
             trimmed(after..close)
-        } else if let Some(dot) = words.rfind(DOT) {
+        } else if let Some(dot) = delimiter(words, DOT) {
             let dot = part.start + dot;
             let address = trimmed(dot + DOT.len_utf8()..part.end);
             let typed = &text[address.clone()];
@@ -290,6 +307,22 @@ mod tests {
             ]
         );
         assert_eq!(parse_list(" , ;"), vec![]);
+    }
+
+    #[test]
+    fn quoted_brackets_never_change_the_recipient() {
+        for name in [
+            "Support <desk@example.org>",
+            r#"The "desk" <other@example.org> · team"#,
+        ] {
+            let address = Address::new(name, "actual@example.com");
+            for text in [address.header(), address.display()] {
+                assert_eq!(parse_list(&text), std::slice::from_ref(&address));
+                let (spans, _) = list_spans(&text);
+                assert_eq!(spans.len(), 1);
+                assert_eq!(&text[spans[0].clone()], address.email);
+            }
+        }
     }
 
     #[test]

@@ -10,7 +10,7 @@ use gpui::{
 };
 
 use crate::LogErr;
-use crate::compose::ComposeKind;
+use crate::compose::{ComposeKind, save_before_leaving};
 use crate::confirm::{self, Asking, Asks};
 use crate::debug_log;
 use crate::email_view::EmailView;
@@ -45,6 +45,7 @@ pub fn open(id: EmailId, cx: &mut App) {
         }),
         |window, cx| {
             theme::scale_window(window);
+            window.on_window_should_close(cx, |window, cx| save_before_leaving(Some(window), cx));
             cx.new(|cx| EmailWindow::new(id, window, cx))
         },
     );
@@ -80,6 +81,7 @@ impl EmailWindow {
                 if let MailEvent::Changed | MailEvent::Sent { .. } = event
                     && let Some(view) = &this.view
                     && !view.update(cx, |view, cx| view.reload(cx))
+                    && save_before_leaving(Some(window), cx)
                 {
                     window.remove_window();
                 }
@@ -120,7 +122,10 @@ impl EmailWindow {
         });
     }
 
-    fn close(&mut self, _: &CloseWindow, window: &mut Window, _: &mut Context<Self>) {
+    fn close(&mut self, _: &CloseWindow, window: &mut Window, cx: &mut Context<Self>) {
+        if !save_before_leaving(Some(window), cx) {
+            return;
+        }
         debug_log(format_args!("closed the window of email {}", self.id));
         window.remove_window();
     }
