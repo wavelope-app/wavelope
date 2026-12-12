@@ -176,6 +176,29 @@ Phase 5 call it Phase 5.
 
 ## Done
 
+### 2026-12-12: All of a blocked sender's mail in Blocked
+
+The operator's ask: a blocked sender's mail shouldn't show in the archive; all of it is in
+Blocked, and letting them in takes each back where it goes.
+
+- [x] Blocking takes their threads to Blocked from every drawer and News, not only Sort through
+      and News (`Mailbox::BLOCKED_FROM`; the Trash keeps what's deleted), and holds their
+      messages out of anyone else's threads wherever those are. Each remembers where it goes back
+      to (migration 14, `threads.blocked_from`, `ThreadState::blocked_from`: Get back to, the
+      archive or Spam; none, Sort through), so undo puts it back exactly. Let in, each goes back;
+      a thread new mail came in while they were blocked, to Sort through (`unblocked_place`). Held
+      out of a thread they were read in, put back, that thread stays where it is.
+- [x] Their mail coming in goes to Blocked wherever it was filed (the archive, Get back to, Spam
+      too), out of a thread of theirs in Get back to or Spam as well.
+- [x] While they're blocked: `a`, `d` and `x` on their mail are refused (it shakes); `s` lets them
+      in (`unblocked sender A`, a new sender again, the thread to Sort through), as `s` in News
+      takes a sender out of the news; `q` on my reply in their thread lets them in too (a row
+      whose newest message is mine was refused).
+- Not done: a database where a sender was blocked before this keeps what of theirs is outside
+  Blocked until they're blocked or let in again (no data migration: nothing's synced yet).
+- Unit 259, off screen 724 (`block` 35); the VM's `new-sender` and `spam` 18
+  (`target/e2e-vm/20261212-144415/`), `core` 138 (`target/e2e-vm/20261212-144425/`).
+
 ### 2026-12-12: Phase 5, contacts (branch `phase-5`)
 
 On the branch `phase-5`, from `main`. A commit for each feature in TASK.md's Phase 5, with its
