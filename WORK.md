@@ -54,6 +54,16 @@ Newest first within each section. See TASK.md for the brief.
 - [ ] A thread of fourteen: the memo lists every name, wrapping (as picked); if it's too much on
       every sheet, the mockup's "and N others" past six is there to go back to.
 
+### Vim's combos follow-ups
+
+- [ ] Contacts marked on the index: nothing acts on them yet. Phase 5.2's merge (`m` on the
+      index) is the first thing that could take them all.
+- [ ] Rows marked and sorted: one envelope flies (from the selected row, or the first that went);
+      the others shrink into theirs where they were and go. A flock of envelopes might say "all
+      of these" better.
+- [ ] The mouse moving over the list moves the selection, so while marking it marks the rows it
+      passes, as j and k do. If that surprises, marking could ignore the mouse.
+
 ### Phase 5 follow-ups (contacts)
 
 - [ ] Contacts live only here: a name, an address or a picture edited isn't queued for the
@@ -181,6 +191,38 @@ Phase 5 call it Phase 5.
       Slovak reply marks its words as misspelled).
 
 ## Done
+
+### 2026-12-12: Vim's combos: a count before a key, rows marked with `v`; the tabs on ⌘1–⌘5
+
+- [x] The tabs are on `⌘1`…`⌘5` alone (`keys::DIGITS`); the View menu shows them. The digits
+      alone have no binding: `Root::number_row`, which reads the number row by position (so on
+      Slovak too), makes them a count on a list (`marks::Count`, a global), and `0` with no count
+      before it opens the ⋮ menu, as `⌘0` does.
+- [x] A count goes as far: `3j`, `2k`, `5G` and `5g` to the fifth row (loading a paged mailbox
+      as far), in a mail list and on the contacts' index. Before a mail key it does it to as many
+      rows from the selected one down (`4a`: this one and the three under it;
+      `MailList::targets`). Any other key ends it (`count ended`): a keystroke observer, which
+      gpui doesn't tell of a key a listener stopped, so the count's own digits don't end it; nor
+      does ⇧ alone before `G`. While one waits, a chip over the drawers says so (`3×`, Esc).
+- [x] `v` marks rows (`marks::Marks`): from the selected one, every row between it and the
+      selection as that moves (j, k, a count, the mouse), gold (`Theme::marked_sheet`, drawn by
+      `fold::paper`); `v` again stops, keeping them, and another stretch can follow elsewhere;
+      Escape unmarks them (and with none marked, goes on to the page's Escape). In a mailbox's
+      list, a search's, a contact's page and the contacts' index, not in a thread. The chip says
+      `Marking 3` (V to stop) or `3 marked` (Esc to clear).
+- [x] A mail key on rows marked (or a count's) does it to all of them (`confirm::act_all`), in one
+      transaction (`mail::apply_all`, `Mail::perform_all`), and ⌘Z undoes all of it: the undo
+      stack holds what each key did (`Vec<Vec<Done>>`). It asks once if any of them would ask
+      (`Words::about_many`: "Move 2 messages to Spam?"); Escape keeps them marked. `m` leaves them
+      alike: all read if any had something unread, all unread if none had. The rows that leave
+      shrink together, and one envelope flies; ⌘Z selects the first of them again and flies the
+      envelope back to it.
+- Unit 270, off screen 844 (`marks` 66, new: counts, `4a` and its ⌘Z, marking and its stretches,
+  acting on rows marked, `m` alike, the question once, contacts, a search; the tests that showed
+  tabs with plain digits now press ⌘); the VM's `core`, `sent-thread`, `contacts`,
+  `window` and `search` 238 (on the Slovak keyboard the key of 3 a count, ⌘ and the key of 2
+  Sent: `target/e2e-vm/20261212-174303/`).
+
 
 ### 2026-12-12: Phase 5.1, the operator's picks built (branch `phase-5.1`)
 
