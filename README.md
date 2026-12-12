@@ -434,7 +434,7 @@ outside the repo, each message in the mailbox the file gives it.
 | `h` / `l` | The previous, next section of a list (a mailbox's dates); while reading: the previous, next thread in the list |
 | `g` / `G` | The first, last message of a list or a thread |
 | Space / `⇧Space` | Scroll a message (in a list, Space opens the selected one) |
-| `⌃D` / `⌃U` | Half a page down, up, gliding there (as Neovim with smooth scrolling); again on the way, it adds up. The selection (in a thread, the current message) stays where it is, and the mouse picks nothing as the page goes by under it, until it's moved |
+| `⌃D` / `⌃U` | Half a page down, up, gliding there (as Neovim with smooth scrolling); again on the way, it adds up. The selection goes as far, as Neovim's cursor does, keeping its place on the page (in a thread, the current message is the one at the reading line, where j and k put one), so j and k go on from what's on the page; at the top or the end, it goes on to the first or the last. The mouse picks nothing as the page goes by under it, until it's moved |
 | Escape, `⌘[` | Back to the list; close the search |
 | `i` | In Contacts: edit the contact (on their page, or selected on the index) |
 | `n` | In Contacts: add one |
@@ -600,11 +600,14 @@ Maria's thread into Spam, and clicks the band's "Wrote in" to her thread, puts i
 holds it out again with ⌘Z, jumps through the archive's dates, opens its thread of long messages and moves
 through it with k and j (a short one a little above the middle of the page, the long ones at its
 top; the long unread answer marked read only once G has gone to its end, 3 seconds on gpui's clock;
-⌃U and ⌃D gliding half a page up and back down, its label, Archived, staying where it is; `a`
+⌃U and ⌃D gliding half a page up and back down, its label, Archived, staying where it is; from
+the top, ⌃D past the long first message making the answer at the reading line the current one, k
+going on to the reply just above it; `a`
 there shaking it, archived already; in the archive's list, m folding its corner back down and up
 again), scrolls the archive with the mouse until it loads the next page and goes to its very end
-with G, glides half a page down and back up its list with ⌃D and ⌃U (the selection staying, a
-nudge of the mouse too), writes a new message on a page of its own (the language following a `.sk`
+with G, glides half a page down and back up its list with ⌃D and ⌃U (the selection going as
+far, keeping its place on the page, j going on to the one under it; a nudge of the mouse leaving
+it), writes a new message on a page of its own (the language following a `.sk`
 address, the misspelled last word in the subject found with ⌘S on leaving it with Tab and ignored)
 and closes it as a draft (its envelope flying to Drafts), writes Slovak words without their
 diacritics (Tab out of the subject, a space, a period, a comma, a question mark and Return putting

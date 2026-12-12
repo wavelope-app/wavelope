@@ -1,9 +1,10 @@
 //! The archive: a page at a time under date headings (more as it scrolls, the rest with G), l and
 //! h by date; its thread of long messages placed by j and k (a short one a little above the middle
 //! of the page, a long one at its top), the long unread answer marked read only once G has gone to
-//! its end; ⌃U and ⌃D gliding half a page in a thread and in a list (the selection staying, a nudge
-//! of the mouse too); `a` on what's archived already shaking it; m folding a corner and unfolding
-//! it. What moves is drawn on the real clock, frames drawn as real time passes (`Ui::wait`).
+//! its end; ⌃U and ⌃D gliding half a page in a thread and in a list, the current message and the
+//! selection going as far (j going on from there; a nudge of the mouse leaving it); `a` on what's
+//! archived already shaking it; m folding a corner and unfolding it. What moves is drawn on the
+//! real clock, frames drawn as real time passes (`Ui::wait`).
 
 use std::time::Duration;
 
@@ -178,7 +179,63 @@ pub fn run(ui: &mut Ui) -> Checked {
     ui.equals("back to the end, where it was", at, Some(before))?;
     let lines = ui.lines_since();
     let moved_on = lines.iter().any(|line| line.ends_with("in its thread"));
-    ui.check("the answer is still the current message", !moved_on)?;
+    ui.check(
+        "the answer, at the reading line both ways, is still the current message",
+        !moved_on,
+    )?;
+
+    ui.step(
+        "⌃D takes the current message along, as Neovim's cursor: j goes on from what's on the page",
+    );
+    ui.key_logs(
+        "g",
+        "g: the roadmap again, at the top",
+        &format!("showed email {roadmap} in its thread"),
+    )?;
+    ui.wait(ms(800));
+    ui.log_mark();
+    let mut current = None;
+    for _ in 0..6 {
+        ui.key("ctrl-d");
+        ui.wait(ms(600));
+        current = ui.lines_since().iter().rev().find_map(|line| {
+            line.strip_prefix("showed email ")?
+                .strip_suffix(" in its thread")?
+                .parse::<i64>()
+                .ok()
+        });
+        if current.is_some() {
+            break;
+        }
+    }
+    ui.equals(
+        "⌃D past the long roadmap: the answer, at the reading line now, is the current message",
+        current,
+        Some(answer),
+    )?;
+    let (at, reply) = (ui.sheet_at(answer), ui.sheet_at(question));
+    ui.check(
+        "a little above the middle of the page, the short reply going by above it",
+        at.is_some_and(|y| y < height / 2) && reply.is_some_and(|y| y < at.unwrap_or(0)),
+    )?;
+    ui.shot("thread-half-page-current");
+    ui.key_logs(
+        "k",
+        "k: the reply just above it, not the message before the roadmap's next",
+        &format!("showed email {question} in its thread"),
+    )?;
+    ui.wait(ms(800));
+    let at = ui.sheet_at(question);
+    ui.check(
+        "a little above the middle of the page",
+        at.is_some_and(|y| y > height / 4 && y < height / 2),
+    )?;
+    ui.key_logs(
+        "j",
+        "j: the answer again",
+        &format!("showed email {answer} in its thread"),
+    )?;
+    ui.wait(ms(800));
     ui.key_logs("escape", "Escape goes back", "showed list")?;
     let selected = ui.selected();
     ui.equals("to the answer, selected", selected, Some(answer))?;
@@ -232,7 +289,7 @@ pub fn run(ui: &mut Ui) -> Checked {
     ui.equals("g back to the first", selected, Some(newest))?;
 
     ui.step(
-        "⌃D and ⌃U in a list: half a page down and up, gliding, the selection staying where it is",
+        "⌃D and ⌃U in a list: half a page down and up, gliding, the selection going as far, keeping its place on the page",
     );
     ui.key("j j j j j");
     ui.wait(ms(500));
@@ -249,35 +306,62 @@ pub fn run(ui: &mut Ui) -> Checked {
         "scrolled half a page down",
     )?;
     ui.wait(ms(600));
-    let selected = ui.selected();
-    ui.equals("the same message is still selected", selected, Some(lower))?;
-    let smoothly = ui.moved_smoothly(&row);
+    let further = ui.selected().expect("a message selected");
+    ui.check(
+        "the selection goes along, to another message",
+        further != lower,
+    )?;
+    let further_row = format!("email {further} in the list");
+    let smoothly = ui.moved_smoothly(&further_row);
     ui.check("gliding there, not jumping", smoothly)?;
-    let after = ui.at_since(&row).expect("its row drawn");
-    let moved = before.1 - after.1;
-    if !(height / 4 < moved && moved < height * 3 / 4) {
-        println!("    from {before:?} to {after:?}");
+    // It came up from under the page, drawn once it was on it.
+    let after = ui.at_since(&further_row).expect("its row drawn");
+    if (after.1 - before.1).abs() >= 50 {
+        println!("    at {after:?}, the one selected before at {before:?}");
     }
     ui.check(
-        "it went up the page by half of it",
-        height / 4 < moved && moved < height * 3 / 4,
+        "to where the one selected before was",
+        (after.1 - before.1).abs() < 50,
     )?;
     ui.shot("archive-half-page-down");
     ui.mouse_to((before.0, before.1 + 3));
     ui.wait(ms(300));
-    let selected = ui.log_since("selected email");
-    ui.check(
-        "a nudge of the mouse doesn't select the message that went by under it",
-        !selected,
+    let selected = ui.selected();
+    ui.equals(
+        "a nudge of the mouse, over it now, leaves it selected",
+        selected,
+        Some(further),
     )?;
+    ui.log_mark();
+    ui.key("j");
+    ui.wait(ms(300));
+    let next = ui.selected().expect("a message selected");
+    let below = ui.at_since(&format!("email {next} in the list"));
+    ui.check(
+        "j goes on from there: the next message, just under it",
+        next != further
+            && below.is_some_and(|(_, y)| y > after.1 && y < after.1 + 150)
+            && !ui.on_its_way(&format!("email {next} in the list")),
+    )?;
+    ui.key_logs("k", "k back to it", &format!("selected email {further}"))?;
+    ui.wait(ms(300));
+    // j showed the next one whole, low on the page: the list went up a little.
+    let nudged = ui.at_since(&further_row).map_or(0, |(_, y)| y - after.1);
     ui.key_logs("ctrl-u", "⌃U: half a page up", "scrolled half a page up")?;
     ui.wait(ms(600));
     let selected = ui.selected();
-    ui.equals("the same message still", selected, Some(lower))?;
+    ui.equals(
+        "the message selected before ⌃D again",
+        selected,
+        Some(lower),
+    )?;
     let at = ui.at_since(&row);
+    if !at.is_some_and(|(_, y)| (y - before.1 - nudged).abs() <= 1) {
+        println!("    at {at:?}, before at {before:?}, nudged {nudged}");
+    }
     ui.check(
-        "where it was on the page",
-        at.is_some_and(|(_, y)| (y - before.1).abs() <= 1),
+        "where it was on the page (but for j's nudge)",
+        at.is_some_and(|(_, y)| (y - before.1 - nudged).abs() <= 1),
     )?;
     ui.key("g");
     let selected = ui.selected();

@@ -1166,10 +1166,12 @@ impl EmailView {
 
     /// ⌃D and ⌃U: half a page down (`halves` 1) or up (-1), the column gliding there, as Neovim
     /// does with smooth scrolling. Again on the way, it goes on from where it was going, so a
-    /// few in a row add up. The current message stays the current one, and the mouse picks none
-    /// as they go by under it.
+    /// few in a row add up. The current message goes as far (`current_after_half_page`), as
+    /// Neovim's cursor does, so j and k go on from what's on the page; the mouse picks none as
+    /// they go by under it.
     fn scroll_half_pages(&mut self, halves: f32, window: &Window, cx: &mut Context<Self>) {
-        let half = self.scroll.bounds().size.height / 2.;
+        let page = self.scroll.bounds();
+        let half = page.size.height / 2.;
         let from = match self.glide {
             Some((_, Destination::Offset(target))) => target,
             _ => self.scroll.offset().y,
@@ -1181,6 +1183,30 @@ impl EmailView {
             if halves > 0. { "down" } else { "up" }
         ));
         self.still_mouse.hold(window.mouse_position());
+        // The messages in the column as it's laid out (unscrolled), and the page as it is at
+        // `from` in those terms.
+        let messages: Option<Vec<(f32, f32)>> = (0..self.messages.len())
+            .map(|index| {
+                let item = self.scroll.bounds_for_item(index)?;
+                Some((item.top().as_f32(), item.bottom().as_f32()))
+            })
+            .collect();
+        if let Some(messages) = messages
+            && !self.reply_focused
+        {
+            let (top, bottom) = (
+                (page.top() - from).as_f32(),
+                (page.bottom() - from).as_f32(),
+            );
+            let index = current_after_half_page(
+                &messages,
+                self.current,
+                (top, bottom),
+                (half * halves).as_f32(),
+            );
+            // Not gliding to it: the column glides half a page, from `from`.
+            self.select(index, false, cx);
+        }
         self.glide_to(Destination::Offset(target), cx);
         cx.notify();
     }
@@ -2271,6 +2297,35 @@ fn offset_to_show(page_top: Pixels, room: Pixels, top: Pixels, height: Pixels) -
     }
 }
 
+/// ⌃D or ⌃U: the message that's the current one as the column goes half a page (`half` down, or
+/// up less than 0) from a `page` that's from `page.0` to `page.1` down it. `messages` are where
+/// each is in the column, top and bottom (the gap above its sheet included), as it's laid out.
+/// The current one goes as far as the page does, as Neovim's cursor does: from its place nearest
+/// the reading line, `ROOM_ABOVE` of the page down (where j and k put a message: a short one
+/// covers it, and a tall one the whole page), on the page, to the message there, or past the
+/// thread's top or end (where the column can't go as far) the first or the last. So, as the
+/// page goes, the current message is the one at its reading line; off the page (scrolled away
+/// from), it goes from the page's nearest edge.
+fn current_after_half_page(
+    messages: &[(f32, f32)],
+    current: usize,
+    page: (f32, f32),
+    half: f32,
+) -> usize {
+    let Some(&(top, bottom)) = messages.get(current) else {
+        return current;
+    };
+    let line = page.0 + (page.1 - page.0) * ROOM_ABOVE;
+    let from = line.clamp(top, bottom).clamp(page.0, page.1.max(page.0));
+    let to = from + half;
+    let away = |&(top, bottom): &(f32, f32)| (top - to).max(to - bottom).max(0.);
+    messages
+        .iter()
+        .enumerate()
+        .min_by(|(_, a), (_, b)| away(a).total_cmp(&away(b)))
+        .map_or(current, |(index, _)| index)
+}
+
 /// Where the column glides to.
 #[derive(Clone, Copy, Debug, PartialEq)]
 enum Destination {
@@ -2370,6 +2425,34 @@ mod tests {
             offset_to_show(page_top, room, top, fits),
             page_top - top - px(GAP)
         );
+    }
+
+    #[test]
+    fn the_current_message_goes_half_a_page_with_the_column() {
+        // A long first message, a short reply, and a long answer, the page 800 tall.
+        let messages = [(0., 900.), (900., 1300.), (1300., 3300.)];
+        let page = |top: f32| (top, top + 800.);
+        let half = 400.;
+        // From the top, the first going on past the reading line: still the first.
+        assert_eq!(current_after_half_page(&messages, 0, page(0.), half), 0);
+        // Its end near the reading line: the reply, which comes up to it.
+        assert_eq!(current_after_half_page(&messages, 0, page(400.), half), 1);
+        // From the reply, a little above the middle of the page: the answer.
+        assert_eq!(current_after_half_page(&messages, 1, page(700.), half), 2);
+        // Up from the answer at the top of the page: the reply, which comes down to the line.
+        assert_eq!(current_after_half_page(&messages, 2, page(1300.), -half), 1);
+        // Within a message taller than the page: still it, up or down.
+        assert_eq!(current_after_half_page(&messages, 2, page(1700.), half), 2);
+        assert_eq!(current_after_half_page(&messages, 2, page(2100.), -half), 2);
+        // At the end, the column going nowhere: the last still.
+        assert_eq!(current_after_half_page(&messages, 2, page(2500.), half), 2);
+        // At the top, the column going nowhere: on to the first.
+        assert_eq!(current_after_half_page(&messages, 1, page(0.), -half), 0);
+        // Off the page (scrolled away from): from its nearest edge, on the page as it'll be.
+        assert_eq!(current_after_half_page(&messages, 0, page(2000.), half), 2);
+        assert_eq!(current_after_half_page(&messages, 2, page(0.), half), 1);
+        // Not laid out: as it is.
+        assert_eq!(current_after_half_page(&[], 0, page(0.), half), 0);
     }
 
     #[test]
