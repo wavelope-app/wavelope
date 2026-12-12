@@ -6,9 +6,9 @@
 //! A message of theirs that names me in neither To nor Cc (a list's, a Bcc) says so.
 //!
 //! A Reply-To that isn't the sender is a row of its own over them, "Reply to": in red where its
-//! domain isn't the sender's, with a word on checking it before answering (the lookalike's
-//! invoice that wants its money elsewhere), and gray where it is (a company's hello@ answering for
-//! its newsletter@). This was a red line under their name in the margin.
+//! domain isn't the sender's (the lookalike's invoice that wants its money elsewhere), its tooltip
+//! saying where the message came from, and gray where it is (a company's hello@ answering for its
+//! newsletter@). This was a red line under their name in the margin.
 //!
 //! Most mail has nothing to say: a message to me alone, or mine to one person, has no memo (but
 //! for such a Reply-To).
@@ -328,13 +328,6 @@ pub fn render(memo: &Memo, email: EmailId, theme: &Theme) -> AnyElement {
             )
             .into_any_element(),
         );
-        if reply_to.elsewhere {
-            let note = format!(
-                "Not the address it came from, {}: check before you answer.",
-                reply_to.sender
-            );
-            rows.push(self::note(note, theme));
-        }
     }
     for (title, people) in [("To", &memo.to), ("Cc", &memo.cc)] {
         if !people.is_empty() {
