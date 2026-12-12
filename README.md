@@ -67,8 +67,9 @@ What it's for:
   half a second: their picture, name, company and addresses (text to select and copy), what they
   are, the switch for where their mail goes, and Edit (the editor, over their page in the main
   window). It stays while the mouse goes onto it, and goes a moment after the mouse has left both
-  it and their name, at once with a key (not a ⌘ one: ⌘C copies from it), a click beside it or a
-  scroll. Not on their own page.
+  it and their name, at once with a key (not a ⌘ one: ⌘C copies from it), a click beside it, a
+  scroll or another page. A click before it has shown (on their name, which opens their page) and
+  it doesn't. Not on their own page.
 - **Editing a contact.** `i` on their page or the index (or the card's Edit): their name, the
   company they're with (on their card under their name, by a building; none if it's empty), and
   their addresses, the primary first, another made the primary or taken off, one added in the
@@ -474,7 +475,7 @@ and `q` have none (`⌘E` is monospaced while writing, `⌘Q` quits), nor has `w
 | `contact_card.rs` | a contact's card (`ContactCard`, a view): over their mail on their page (`ListMode::Contact`, the list keeps it), or narrower over any page (`Kind::Hover`, `hover_card.rs`): who they are, their name, company and addresses to select, the switch between Sort through and News, Edit, a new sender's Approve and Block (on their page) |
 | `contact_editor.rs` | editing a contact, or adding one: name, addresses (the primary first), picture, saved through `Store::save_contact` |
 | `contact_picture.rs` | a picture chosen for a contact, read upright, and as it's kept: what's in its circle (`Crop`, moved and zoomed), square, small, a PNG |
-| `hover_card.rs` | a contact's card over the page (`contact_card::Kind::Hover`) as the mouse rests on their name, picture or address: one for each window, shown after a moment, hidden as the mouse leaves it, a key, a click beside it |
+| `hover_card.rs` | a contact's card over the page (`contact_card::Kind::Hover`) as the mouse rests on their name, picture or address: one for each window, shown after a moment, hidden as the mouse leaves it, a key, a click beside it, another page (`HoverCard::on_page`) |
 | `picture_crop.rs` | a picture chosen, under a circle over the editor: dragged, zoomed with a slider, the scroll wheel or keys; Done keeps the circle |
 | `avatars.rs` | contacts' pictures as they're drawn, each read from the database once |
 | `contacts.rs` | contacts in alphabetical order, case and diacritics aside, and the letter each is under; those a search finds; those suggested as a recipient is typed (no gpui: unit tested) |
@@ -633,10 +634,11 @@ Escape closing them, ⌘Z taking a pick back, and no new sender, blocked one or 
 one among them. The mouse resting on a new sender's name on her row shows her card after a moment
 (not at once): her name and address dragged across and copied, it staying while the mouse is on it,
 going a moment after it has left (at once with `k`, or a click beside it); on her name beside her
-message and the band's address the same, its switch sending her mail to News and back, and its
-Edit opening the editor over her page. Each scenario's log, database and pictures (drawn by the
-renderer: no title bar's buttons) are in `target/ui-tests/<scenario>/`, in Display P3 as the window
-draws them (the file says so).
+message and the band's address the same, its switch sending her mail to News and back, its Edit
+opening the editor over her page; a click on her name before her card has shown opening her page
+with no card over it, and View → Contacts (no click, no key) taking the card with the page. Each
+scenario's log, database and pictures (drawn by the renderer: no title bar's buttons) are in
+`target/ui-tests/<scenario>/`, in Display P3 as the window draws them (the file says so).
 The app's animations and countdowns go by gpui's clock too (`crate::now`, the real one in the
 app), so a check of something moving, or a picture of it, draws a frame every 16 ms of it, at
 once, as the window would (`Ui::wait`): a run draws the same frames every time. What needs macOS's

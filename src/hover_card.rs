@@ -3,10 +3,11 @@
 //! (`email_view.rs`), the name on a list's row (`mail_list.rs`). It shows `SHOW_AFTER` the mouse
 //! has come onto one, under it, and goes `HIDE_AFTER` it has left both the card and what it's
 //! for (time to get onto the card), or at once with a click beside it, a key (but a ⌘ one: ⌘C
-//! copies from it), or the page scrolling. One for each window (`HoverCard`, drawn by the window's
-//! root), found by the window's id.
+//! copies from it), the page scrolling or another page (`HoverCard::on_page`). A click before it
+//! shows (on the name, which opens their page) and it doesn't. One for each window (`HoverCard`, drawn by the window's root), found by the window's id.
 
 use std::collections::HashMap;
+use std::hash::{DefaultHasher, Hash, Hasher};
 use std::time::Duration;
 
 use gpui::{
@@ -45,6 +46,8 @@ pub struct HoverCard {
     over_card: bool,
     /// Showing a card, or hiding it, once it's time.
     timer: Option<Task<()>>,
+    /// What's on the page under it (a hash), as the window's root last said.
+    page: Option<u64>,
     _mail: Subscription,
     _keys: Subscription,
 }
@@ -69,7 +72,7 @@ impl HoverCard {
             if window.window_handle().window_id() == window_id
                 && !event.keystroke.modifiers.platform
             {
-                card.hide(cx);
+                card.dismiss(cx);
             }
         });
         // A change to the contact (the switch, saved in the editor) shows on it.
@@ -83,6 +86,7 @@ impl HoverCard {
             over: None,
             over_card: false,
             timer: None,
+            page: None,
             _mail,
             _keys,
         }
@@ -161,6 +165,28 @@ impl HoverCard {
         }
     }
 
+    /// Hides it, and forgets what the mouse is on: nothing shows till it comes onto a name again
+    /// (a click, a key, another page).
+    pub fn dismiss(&mut self, cx: &mut Context<Self>) {
+        self.over = None;
+        self.hide(cx);
+    }
+
+    /// The window's root says what's on its page as it draws it: if it's another page, the
+    /// card (or one about to show) was for what was on the last one, and goes. What it's for may
+    /// be gone with no word that the mouse has left it.
+    pub fn on_page(&mut self, page: impl Hash, cx: &mut Context<Self>) {
+        let mut hasher = DefaultHasher::new();
+        page.hash(&mut hasher);
+        let page = Some(hasher.finish());
+        if self.page != page {
+            if self.page.is_some() {
+                self.dismiss(cx);
+            }
+            self.page = page;
+        }
+    }
+
     /// Shows the contact as they are now, or hides the card if they're gone.
     fn refresh(&mut self, cx: &mut Context<Self>) {
         let Some(shown) = &self.shown else {
@@ -182,11 +208,22 @@ impl HoverCard {
 
 impl Render for HoverCard {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let this = cx.weak_entity();
         let Some(shown) = &self.shown else {
-            return div().absolute();
+            // A click anywhere, before it shows: no card. A click on the name opens their page,
+            // and the card would show over it.
+            let cancel = canvas(
+                |_, _, _| {},
+                move |_, _, window, _| {
+                    let card = this.clone();
+                    window.on_mouse_event(move |_: &MouseDownEvent, _, _, cx| {
+                        card.update(cx, |card, cx| card.dismiss(cx)).ok();
+                    });
+                },
+            );
+            return div().absolute().child(cancel);
         };
         let at = point(shown.at.x - px(LEFT), shown.at.y + px(BELOW));
-        let this = cx.weak_entity();
         // A click beside it or a scroll hides it at once (a key too: `new`).
         let dismiss = canvas(
             |_, _, _| {},
@@ -194,13 +231,13 @@ impl Render for HoverCard {
                 let card = this.clone();
                 window.on_mouse_event(move |event: &MouseDownEvent, _, _, cx| {
                     if !bounds.contains(&event.position) {
-                        card.update(cx, |card, cx| card.hide(cx)).ok();
+                        card.update(cx, |card, cx| card.dismiss(cx)).ok();
                     }
                 });
                 let card = this.clone();
                 window.on_mouse_event(move |event: &ScrollEvent, _, _, cx| {
                     if !bounds.contains(&event.position) {
-                        card.update(cx, |card, cx| card.hide(cx)).ok();
+                        card.update(cx, |card, cx| card.dismiss(cx)).ok();
                     }
                 });
             },
@@ -268,6 +305,6 @@ pub fn hide_all(cx: &mut App) {
         .map(|cards| cards.0.values().filter_map(WeakEntity::upgrade).collect())
         .unwrap_or_default();
     for card in cards {
-        card.update(cx, |card, cx| card.hide(cx));
+        card.update(cx, |card, cx| card.dismiss(cx));
     }
 }

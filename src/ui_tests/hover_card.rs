@@ -1,12 +1,13 @@
 //! Someone's card over the page, as the mouse rests on their name on a list's row, beside their
 //! message or in the band over it: after a moment, not at once; their name and address to select
 //! and copy, the switch for where their mail goes, Edit opening the editor on their page; staying
-//! while the mouse goes onto it, going once it has left both, with a key, or with a click beside
-//! it.
+//! while the mouse goes onto it, going once it has left both, with a key, with a click beside it,
+//! or with another page (and not showing over it: a click on her name before it has shown).
 
 use std::time::Duration;
 
 use super::{Checked, Ui};
+use crate::keys::ShowContacts;
 
 pub fn run(ui: &mut Ui) -> Checked {
     let ms = Duration::from_millis;
@@ -171,5 +172,44 @@ pub fn run(ui: &mut Ui) -> Checked {
         "escape",
         "Escape again: back to her message",
         &format!("went back from contact {emma}"),
-    )
+    )?;
+
+    ui.step("A click on her name before her card has shown opens her page, and no card over it");
+    ui.mouse_to((40, 700));
+    ui.wait(ms(500));
+    let name = ui
+        .at(&format!("name of email {recruiter}"))
+        .expect("her name beside her message");
+    ui.log_mark();
+    ui.mouse_to(name);
+    ui.wait(ms(200));
+    ui.click(name);
+    ui.wait(ms(100));
+    let page = ui.log_since(&format!("showed contact {emma}"));
+    ui.check("her page", page)?;
+    ui.wait(ms(800));
+    let card = ui.log_since(&shown);
+    ui.check("no card over it, once it would have shown", !card)?;
+    ui.shot("clicked-before-it-showed");
+    ui.key_logs(
+        "escape",
+        "Escape: back to her message",
+        &format!("went back from contact {emma}"),
+    )?;
+
+    ui.step("Another page with neither a click nor a key (View → Contacts): the card goes");
+    ui.mouse_to((40, 700));
+    ui.wait(ms(500));
+    ui.log_mark();
+    ui.mouse_to(name);
+    ui.wait(ms(650));
+    let card = ui.log_since(&shown);
+    ui.check("her card", card)?;
+    ui.log_mark();
+    let picked = ui.menu(&ShowContacts);
+    ui.check("View → Contacts", picked)?;
+    let tab = ui.log_since("showed tab contacts");
+    ui.check("the Contacts tab", tab)?;
+    let gone = ui.log_since(&hid);
+    ui.check("the card goes with the page it was over", gone)
 }

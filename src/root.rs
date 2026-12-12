@@ -101,6 +101,15 @@ enum Page {
     },
 }
 
+/// What a page shows, for the card over it to go once it's another (`HoverCard::on_page`).
+#[derive(Hash)]
+enum Shows {
+    List(ListMode),
+    Contacts,
+    Email(EmailId),
+    View(gpui::EntityId),
+}
+
 /// The main window, for writing from another one: ⌘N, or forwarding from a message's own
 /// window.
 pub struct MainWindow(pub WindowHandle<Root>);
@@ -133,9 +142,6 @@ pub fn show_in_main_window(id: EmailId, cx: &mut App) {
         .ok();
 }
 
-/// Shows contact `id`'s page in the main window, from another window or its own (a click on a
-/// name, a picture or the band's address): back (Escape) goes to where it was. Once what's being
-/// done in a window now is done: the main window can't be updated from inside its own update.
 /// Contact `id`'s page in the main window, the editor over it (Edit on a card over a page:
 /// `hover_card.rs`), deferred as `show_contact_in_main_window` is.
 pub fn edit_contact_in_main_window(id: ContactId, cx: &mut App) {
@@ -153,6 +159,9 @@ pub fn edit_contact_in_main_window(id: ContactId, cx: &mut App) {
     });
 }
 
+/// Shows contact `id`'s page in the main window, from another window or its own (a click on a
+/// name, a picture or the band's address): back (Escape) goes to where it was. Once what's being
+/// done in a window now is done: the main window can't be updated from inside its own update.
 pub fn show_contact_in_main_window(id: ContactId, cx: &mut App) {
     let Some(handle) = cx.try_global::<MainWindow>().map(|main| main.0) else {
         return;
@@ -1954,6 +1963,16 @@ impl Asks for Root {
 impl Render for Root {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let theme = theme(cx).clone();
+        let shows = match &self.page {
+            Page::List => Shows::List(self.list.read(cx).mode().clone()),
+            Page::Contacts => Shows::Contacts,
+            Page::Email(view) => Shows::Email(view.read(cx).id()),
+            Page::Settings(view) => Shows::View(view.entity_id()),
+            Page::EditContact { view, .. } => Shows::View(view.entity_id()),
+            Page::Compose { view, .. } => Shows::View(view.entity_id()),
+        };
+        self.hover_card
+            .update(cx, |card, cx| card.on_page(shows, cx));
         // A flight on: where the envelope is, and how big the tab swallowing it is, from where
         // the tabs were last drawn.
         self.resolve_return(window, cx);

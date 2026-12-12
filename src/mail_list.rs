@@ -129,7 +129,7 @@ const INBOX_LIMIT: usize = 2000;
 const PAGE: usize = 100;
 const SEARCH_LIMIT: usize = 200;
 
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub enum ListMode {
     Mailbox(Mailbox),
     Search(String),

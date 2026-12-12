@@ -340,8 +340,10 @@ attachment's path: `images.rs`);
   `EmailWindow`'s, by window id), in a layer of its own (`ui::layer::MENUS`, occluding). It goes
   a moment after the mouse has left both (its own `on_hover` ignoring keys:
   `HoverListenerMode::InputModalityIndependent`, so ⌘C on it keeps it), at once on a key that
-  isn't ⌘ (`observe_keystrokes`), a click beside it or a scroll. Its Edit edits in the main window
-  (`root::edit_contact_in_main_window`).
+  isn't ⌘ (`observe_keystrokes`), a click beside it, a scroll, or another page: the root says what
+  its page shows as it draws it (`HoverCard::on_page`, `Root`'s `Shows`), since what the card is
+  for can go with no word that the mouse has left it. A click before it shows cancels it
+  (`HoverCard::dismiss`). Its Edit edits in the main window (`root::edit_contact_in_main_window`).
 - Lists and a message share a column (`layout::Layout`). Beside a message's sheet, in the
   margins, is who wrote it (`margin::beside`): theirs on the left, mine on the right (a message
   being written too); no address there and no buttons beside a message. A new or blocked sender's
