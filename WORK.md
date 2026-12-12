@@ -249,13 +249,22 @@ The operator's asks, each a commit on `phase-5`, with its tests and README lines
       it, and goes 300 ms after it has left both, at once on a key (not ⌘: ⌘C copies from it), a
       click beside it or a scroll. One for each window. Off screen `hover-card` (23 checks); in
       the VM, `contacts` moves the mouse onto a row's name (32 checks).
+- [x] The card stayed open over a contact's page sometimes: a click on their name within half a
+      second of the mouse coming onto it opened the page, and the card showed over it then, the
+      name gone with no word that the mouse had left it. A mouse-down anywhere now cancels a card
+      about to show (`HoverCard::dismiss`), and the main window's root says what its page shows
+      as it draws it (`HoverCard::on_page`, `Root`'s `Shows`): another page takes the card with
+      it, however it came (View → Contacts, a message's own window). Off screen, each check fails
+      with its fix taken out.
+- [x] A click on the picture on the card over a page opens their page.
 - Learned: gpui's `on_hover` takes the mouse off an element as a key is pressed, until it moves
   again (`HoverListenerMode::InputModalityAware`): ⌘C on the card hid it, so the card's says
   `InputModalityIndependent`. A key listener from an element's paint hears only keys whose focus
   is inside it; the card hears its window's through `observe_keystrokes`.
 - Not asked, left: the editor's sheet isn't rounded (it's a sheet, as a message's is).
-- Unit 256, off screen 694, the VM's `contacts` 32 (`target/e2e-vm/20261212-124931/`) and `core`
-  138 (`target/e2e-vm/20261212-125126/`); both Clippy runs clean.
+- Unit 256, off screen 706 (`hover-card` 35), the VM's `contacts` 32
+  (`target/e2e-vm/20261212-130158/`) and `core` 138 (`target/e2e-vm/20261212-130219/`); both
+  Clippy runs clean.
 
 ### 2026-12-12 Review fixes for recipients, drafts and Trash
 
