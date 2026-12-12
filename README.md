@@ -62,13 +62,13 @@ What it's for:
   goes back to the message (from the index, to the index). No drawers in Contacts. A contact's name
   is the one their mail goes by, in lists and threads; mail coming in fills it in only when it's
   empty.
-- **Their card over the page.** The mouse resting on someone's name on a list's row, their name
-  or picture beside their message, or the band's address shows their card, a narrower one, after
-  half a second: their picture, name, company and addresses (text to select and copy), what they
-  are, the switch for where their mail goes, and Edit (the editor, over their page in the main
+- **Their card over the page.** The mouse resting on someone's name on a list's row, their name or
+  picture beside their message, or the band's address shows their card, a narrower one, after a
+  quarter of a second: their picture, name, company and addresses (text to select and copy), what
+  they are, the switch for where their mail goes, and Edit (the editor, over their page in the main
   window); a click on their picture opens their page. It stays while the mouse goes onto it, and
-  goes a moment after the mouse has left both it and their name, at once with a key (not a ⌘ one:
-  ⌘C copies from it), a click beside it, a scroll or another page. A click before it has shown (on
+  goes a moment after the mouse has left both it and their name, at once with a key (not a ⌘ one: ⌘C
+  copies from it), a click beside it, a scroll or another page. A click before it has shown (on
   their name, which opens their page) and it doesn't. Not on their own page.
 - **Editing a contact.** `i` on their page or the index (or the card's Edit): their name, the
   company they're with (on their card under their name, by a building; none if it's empty), and

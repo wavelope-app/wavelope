@@ -31,10 +31,10 @@ pub fn run(ui: &mut Ui) -> Checked {
         .expect("who it's from, on its row");
     ui.log_mark();
     ui.mouse_to(sender);
-    ui.wait(ms(250));
+    ui.wait(ms(100));
     let early = ui.log_since(&shown);
     ui.check("not at once", !early)?;
-    ui.wait(ms(400));
+    ui.wait(ms(250));
     let card = ui.log_since(&shown);
     ui.check("after a moment, Emma's card", card)?;
     ui.wait(ms(300));
@@ -183,7 +183,7 @@ pub fn run(ui: &mut Ui) -> Checked {
         .expect("her name beside her message");
     ui.log_mark();
     ui.mouse_to(name);
-    ui.wait(ms(200));
+    ui.wait(ms(100));
     ui.click(name);
     ui.wait(ms(100));
     let page = ui.log_since(&format!("showed contact {emma}"));
