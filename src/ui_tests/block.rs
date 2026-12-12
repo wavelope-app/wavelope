@@ -1,5 +1,7 @@
 //! `e` blocks a new sender (without asking), ⌘Z lets them in again, and Blocked, a drawer, has
-//! their mail: Space opens its newest, as Return does.
+//! their mail: Space opens its newest, as Return does. All of a blocked sender's mail is there,
+//! the archive's too: `a` on it is refused, and letting them in (`q`) takes each thread back where
+//! it was.
 
 use std::time::Duration;
 
@@ -76,5 +78,84 @@ pub fn run(ui: &mut Ui) -> Checked {
     ui.wait(Duration::from_millis(600));
     ui.shot("blocked-message");
     ui.key_logs("escape", "Escape goes back", "showed list")?;
-    ui.key_logs("1", "1 back to the inbox", "showed tab inbox")
+    ui.key_logs("1", "1 back to the inbox", "showed tab inbox")?;
+
+    ui.step(
+        "All of a blocked sender's mail goes to Blocked, from the archive too, each thread \
+         remembering where it was",
+    );
+    let jana = "jana.novakova@zoznam.sk";
+    let dinner = ui.id_of("Večera v sobotu?");
+    let photos = ui.id_of("Fotky z výletu");
+    let mailbox = ui.mailbox_of(photos);
+    ui.equals("her photos are in the archive", mailbox.as_str(), "archive")?;
+    ui.key("g j j");
+    let selected = ui.selected();
+    ui.equals("g j j: her dinner, in Sort through", selected, Some(dinner))?;
+    ui.key_logs(
+        "e",
+        "e asks first (she's approved)",
+        &format!("asked about blocking sender {jana}"),
+    )?;
+    ui.key_logs(
+        "enter",
+        "Return blocks her",
+        &format!("blocked sender {jana}"),
+    )?;
+    let mailbox = ui.mailbox_of(dinner);
+    ui.equals("her dinner is in Blocked", mailbox.as_str(), "blocked")?;
+    let mailbox = ui.mailbox_of(photos);
+    ui.equals(
+        "her photos too, out of the archive",
+        mailbox.as_str(),
+        "blocked",
+    )?;
+    let from = ui.sql(&format!(
+        "select blocked_from from threads where id = \
+         (select thread_id from emails where id = {photos})"
+    ));
+    ui.equals("remembering the archive", from.as_str(), "archive")?;
+    let hers = ui.sql(&format!(
+        "select count(*) from emails e join threads t on t.id = e.thread_id \
+         where t.mailbox = 'archive' and e.from_address = '{jana}'"
+    ));
+    ui.equals("none of hers in the archive", hers.as_str(), "0")?;
+    ui.key_logs("shift-e", "⇧E shows Blocked", "showed tab blocked")?;
+    let loaded = ui.log_since("loaded 4 emails in blocked");
+    ui.check("her two threads with Lukas's and Kevin's", loaded)?;
+    ui.wait(Duration::from_millis(600));
+    ui.shot("blocked-all-of-hers");
+
+    ui.step("Her mail stays there: a is refused; q lets her in, each thread back where it was");
+    // Its row is its newest message, mine (a reply).
+    let photos_row = |ui: &Ui| ui.selected().is_some_and(|id| ui.same_thread(id, photos));
+    ui.key("g");
+    for _ in 0..4 {
+        if photos_row(ui) {
+            break;
+        }
+        ui.key("j");
+    }
+    ui.check("her photos selected", photos_row(ui))?;
+    let row = ui.selected().unwrap_or(photos);
+    ui.key_logs(
+        "a",
+        "a doesn't archive it",
+        &format!("refused archive of email {row}"),
+    )?;
+    let shook = ui.log_since(&format!("shook email {row}"));
+    ui.check("it shakes", shook)?;
+    let mailbox = ui.mailbox_of(photos);
+    ui.equals("still in Blocked", mailbox.as_str(), "blocked")?;
+    ui.key_logs("q", "q lets her in", &format!("approved sender {jana}"))?;
+    let mailbox = ui.mailbox_of(photos);
+    ui.equals(
+        "her photos back in the archive",
+        mailbox.as_str(),
+        "archive",
+    )?;
+    let mailbox = ui.mailbox_of(dinner);
+    ui.equals("her dinner back in Sort through", mailbox.as_str(), "inbox")?;
+    let flew = ui.log_since(&format!("flew email {row} to archive"));
+    ui.check("the photos fly to the archive's drawer", flew)
 }

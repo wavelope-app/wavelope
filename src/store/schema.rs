@@ -445,6 +445,9 @@ pub(super) const MIGRATIONS: &[&str] = &[
     "ALTER TABLE emails ADD COLUMN bcc_addresses TEXT NOT NULL DEFAULT '';",
     // 13: The company a contact is with, as it's written on them (none: empty).
     "ALTER TABLE contacts ADD COLUMN company TEXT NOT NULL DEFAULT '';",
+    // 14: Where a thread in Blocked goes back to as its sender is let in (Get back to, the
+    // archive, Spam: where it was as they were blocked); none, Sort through.
+    "ALTER TABLE threads ADD COLUMN blocked_from TEXT REFERENCES mailboxes (role);",
 ];
 
 /// Takes the database to version `to` with `sql`, in one transaction, which it commits only if

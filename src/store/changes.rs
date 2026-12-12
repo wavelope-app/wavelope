@@ -70,10 +70,16 @@ pub(super) fn read_state(row: &rusqlite::Row) -> rusqlite::Result<ThreadState> {
     } else {
         None
     };
+    let blocked_from = if mailbox == Some(Mailbox::Blocked) {
+        row.get("blocked_from")?
+    } else {
+        None
+    };
     Ok(ThreadState {
         mailbox,
         also_in: row.get("also_in")?,
         trash,
+        blocked_from,
     })
 }
 
@@ -85,7 +91,8 @@ impl Store {
         Ok(self
             .connection
             .prepare_cached(
-                "SELECT mailbox, also_in, trashed_from, trashed_at FROM threads WHERE id = ?1",
+                "SELECT mailbox, also_in, trashed_from, trashed_at, blocked_from FROM threads
+                 WHERE id = ?1",
             )?
             .query_row([id], read_state)
             .optional()?)
@@ -103,9 +110,10 @@ impl Store {
     /// Moves a thread (in Get back to, maybe in News too: `also_in`), every message of it with
     /// it, noting for the server each message whose mailbox changed (`Role::mailbox_in`: mine
     /// only into and out of the Trash). A thread moved to the Trash remembers where it was
-    /// (`trashed_from`) and when (`trashed_at`); out of it, it has neither. Sent and Drafts aren't
-    /// places for a thread, and only Get back to has one in News too: refused. Returns the
-    /// messages whose mailbox changed, oldest first. All of it happens, or none.
+    /// (`trashed_from`) and when (`trashed_at`); out of it, it has neither. In Blocked, it keeps
+    /// where it goes back to (`blocked_from`, as `state` has it); out of it, none. Sent and
+    /// Drafts aren't places for a thread, and only Get back to has one in News too: refused.
+    /// Returns the messages whose mailbox changed, oldest first. All of it happens, or none.
     pub fn set_thread_state(&self, id: ThreadId, state: ThreadState) -> Result<Vec<Moved>> {
         if state.mailbox.is_some_and(Mailbox::is_outgoing) {
             bail!("thread {id} can't be in {:?}", state.mailbox);
@@ -132,16 +140,20 @@ impl Store {
                         at: Utc::now(),
                     })
             });
+            let blocked_from = state
+                .blocked_from
+                .filter(|_| state.mailbox == Some(Mailbox::Blocked));
             store.connection.execute(
                 "UPDATE threads SET trashed_from = ?4, trashed_at = ?5,
-                     mailbox = ?2, also_in = ?3
+                     mailbox = ?2, also_in = ?3, blocked_from = ?6
                  WHERE id = ?1",
                 params![
                     id,
                     state.mailbox,
                     state.also_in,
                     trash.and_then(|t| t.from),
-                    trash.map(|t| timestamp(t.at))
+                    trash.map(|t| timestamp(t.at)),
+                    blocked_from
                 ],
             )?;
             let mut moved = Vec::new();

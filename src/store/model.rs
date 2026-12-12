@@ -327,6 +327,12 @@ pub struct ThreadState {
     pub also_in: Option<Mailbox>,
     /// A snapshot for undo. A fresh move into Trash leaves this unset.
     pub trash: Option<TrashEntry>,
+    /// In Blocked, where it goes back to as its sender is let in: Get back to, the archive or
+    /// Spam, where it was as they were blocked (`Store::set_sender_blocked`); `None`, Sort
+    /// through. Held out of someone else's thread (`held_out_of`), where that one was as they
+    /// were blocked: put back, it stays where it is then (`Store::put_back`); `None`, mail that
+    /// came in since, it goes where new mail takes it. `None` anywhere else.
+    pub blocked_from: Option<Mailbox>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -342,6 +348,7 @@ impl ThreadState {
             mailbox: Some(mailbox),
             also_in: None,
             trash: None,
+            blocked_from: None,
         }
     }
 }

@@ -97,9 +97,10 @@ What it's for:
   page goes back to it, the envelope flying back to its sheet. (In a message's own window, sorting
   it closes the window.) A move goes one way: its key where the message is already (`a` in the
   archive, `⌫` in the Trash, `x` in Spam, `e` on a blocked sender's, `⇧N` in News), or where it
-  can't go (a draft to the archive), does nothing, and the message shakes its head, its sheet or
-  row going from side to side (`shake.rs`; not with Reduce Motion). Out of a place is into
-  another: `s` takes mail out of the archive, Spam, Blocked or the Trash, to Sort through.
+  can't go (a draft to the archive; a blocked sender's anywhere but the Trash), does nothing, and
+  the message shakes its head, its sheet or row going from side to side (`shake.rs`; not with
+  Reduce Motion). Out of a place is into another: `s` takes mail out of the archive, Spam, Blocked
+  or the Trash, to Sort through.
 - **Empty, and glad of it.** An empty drawer's or mailbox's list has a little drawing of what it's
   for with nothing in it, in its color, over a friendly line and what puts mail there: an in-tray
   swept clean for Sort through ("All sorted", with a green check), an alarm clock asleep for Get
@@ -135,16 +136,18 @@ What it's for:
   in one (`d`: waiting on an answer). New mail takes its thread along: an answer to a thread
   archived, deleted or of only mine brings all of it to Sort through (or News, or Blocked, as its
   sender's mail goes); one waiting in Get back to stays there, the answer unread in it, and one in
-  Spam stays, unless the sender's approved. Spam and Blocked are about who sent a message: one
-  bound there (`x`, a blocked sender's, spam as it came) from someone in another's thread, where
-  someone else's mail came in, is held out of it, on a thread of its own, and the thread stays
-  where it is. The band over it says where it was written ("Wrote in" the thread's subject; a
-  click opens it there, after the message it came after). `s` puts it back in its thread (which
-  comes to Sort through, as new mail would), and so does letting a blocked sender in (`q`); `e`
-  holds a sender's mail out of others' threads in Sort through and News. A message in a thread shows
-  with the others, oldest first, every one in full on a sheet of its own, one under the other, close
-  together. The thread's subject (its first message's) is a heading in the middle of the page above
-  them all (a long one on more lines, no wider than a sheet), and the sheets don't repeat it. A
+  Spam stays, unless the sender's approved (a blocked sender's goes to Blocked from either). Spam
+  and Blocked are about who sent a message: one bound there (`x`, a blocked sender's, spam as it
+  came) from someone in another's thread, where someone else's mail came in, is held out of it, on a
+  thread of its own, and the thread stays where it is. The band over it says where it was written
+  ("Wrote in" the thread's subject; a click opens it there, after the message it came after). `s`
+  puts it back in its thread (which comes to Sort through, as new mail would), and so does letting a
+  blocked sender in (`q`), but for mail of theirs that was read already, which goes back as it was;
+  `e` holds a sender's mail out of others' threads wherever they are (but the Trash). A message in a
+  thread shows with the others, oldest first, every one in full on a sheet of its own, one under
+  the other, close together. The thread's subject (its first message's) is a heading in the middle
+  of the page above them all (a long one on more lines, no wider than a sheet), and the sheets
+  don't repeat it. A
   message on its own looks the same: its subject above its sheet. Every sheet is as big as a message
   on its own; the current one (what the keys do is done to it) has a gold dot beside its first line,
   in the sheet's padding, as a list's selected one has. `j` and `k` go from message to message, the
@@ -233,12 +236,16 @@ What it's for:
   of that thread (the page goes back to the Trash's list, or its own window closes). Gone for
   good, the server's told to destroy it too, and ⌘Z has nothing of it to put back. What's waiting
   to be sent stays until it's gone (the server needs it to send it).
-- **Blocking.** `e` (beside `q` on a new sender's message) blocks the sender for good: their
-  mail in the inbox and News, and whatever they send later, goes to Blocked, a drawer (`⇧E`),
-  where none of it loads remote content. A blocked sender isn't approved or in the news
-  any more. `q` lets them in, approved, their mail back in the inbox: the band over their message
-  says Blocked, with Approve. (`s` moves one of their messages to Sort through, still blocked.)
-  `⌘Z` undoes it.
+- **Blocking.** `e` (beside `q` on a new sender's message) blocks the sender for good: all of
+  their mail, wherever it is (Sort through, News, Get back to, the archive, Spam: all but the
+  Trash), and whatever they send later, wherever it's filed, goes to Blocked, a drawer (`⇧E`),
+  where none of it loads remote content; each thread remembers where it was. A blocked sender
+  isn't approved or in the news any more, and their mail stays in Blocked: `a`, `d` and `x` on it
+  do nothing (only `⌫` takes it, to the Trash). `q` lets them in, approved (on a row of theirs
+  whose message is mine, a reply, too), each thread back where it was: the archive, Get back to
+  or Spam, and the rest (News too) to Sort through, as does a thread new mail came in while they
+  were blocked. The band over their message says Blocked, with Approve. `s` lets them in too, a
+  new sender again (not approved), and takes that thread to Sort through. `⌘Z` undoes it.
 - **Mail that goes somewhere shows it.** Archiving (or spam, trash, news) shrinks the message
   where it is into an envelope, which lifts off and flies into its drawer or tab, and that gulps
   it down. In a list, its row gets smaller and smaller, its text too, until it's the envelope, and
@@ -563,7 +570,9 @@ and l, copies a new sender's address with `c`, goes from drawer to drawer with T
 each drawer with `⇧` and its key, goes from tab to tab with ⌥Tab and ⇧⌥Tab, shows the tabs by
 their digits (Contacts the fifth, none past it), blocks a new sender with `e` (their message flying to Blocked's drawer,
 the change queued for the server), lets them in with ⌘Z and blocks them again, shows Blocked with
-`⇧E` (Space opening its newest), moves through the ⋮ menu by keyboard (`0`, then h, l, g, G,
+`⇧E` (Space opening its newest), blocks Jana (`e` asking first: she's approved), her photos
+going from the archive to Blocked with her dinner, `a` refused there and `q` letting her in, each
+back where it was, moves through the ⋮ menu by keyboard (`0`, then h, l, g, G,
 Escape), switches to dark mode from it (Sent's list and a thread in dark, `a` in Sent archiving
 my thread with Maria's contract in it and ⌘Z bringing it back) and back, deletes a message and
 puts it back from the Trash (a click on its drawer; opened there, it's stamped Deleted; `⌫` there

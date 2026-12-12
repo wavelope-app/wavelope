@@ -436,6 +436,15 @@ pub fn apply(store: &Store, action: MailAction, email_id: EmailId) -> Result<Opt
 
 fn change(store: &Store, action: MailAction, email_id: EmailId) -> Result<Option<Done>> {
     let email = store.email(email_id)?.context("the message is gone")?;
+    // A blocked sender's mail is all in Blocked: only letting them in takes it out (`s`, `q`,
+    // `n`), and only the Trash takes it from there.
+    if matches!(
+        action,
+        MailAction::Archive | MailAction::GetBackTo | MailAction::Spam
+    ) && store.blocked_sender_in(email.thread_id)?.is_some()
+    {
+        return Ok(None);
+    }
     match action {
         MailAction::Archive => file_thread(store, &email, Mailbox::Archive, "Archived"),
         MailAction::GetBackTo => file_thread(store, &email, Mailbox::Later, "Moved to Get back to"),
@@ -468,8 +477,14 @@ fn sender_of(store: &Store, email: &Email) -> Result<Option<Sender>> {
 /// The thread to the inbox (`file_thread`); in News, the sender's threads too, from now on (out
 /// of the news, their threads there back in the inbox). From the Trash, a thread with no mail that
 /// came in (mine, a draft) goes back where it was instead: in no drawer, Sent or Drafts. Held out
-/// of a thread, back in it (`Store::put_back`), wherever it is.
+/// of a thread, back in it (`Store::put_back`), wherever it is. A blocked sender's, they're let
+/// in (`let_in`).
 fn sort_through(store: &Store, email: &Email) -> Result<Option<Done>> {
+    if let Some(address) = store.blocked_sender_in(email.thread_id)?
+        && let Some(sender) = store.sender(&address)?
+    {
+        return let_in(store, email, &sender);
+    }
     if email.held_out_of.is_some()
         && let Some((back, moved)) = store.put_back(email.thread_id)?
     {
@@ -494,6 +509,7 @@ fn sort_through(store: &Store, email: &Email) -> Result<Option<Done>> {
                 mailbox: email.trashed_from,
                 also_in: None,
                 trash: None,
+                blocked_from: None,
             };
             // Where its envelope flies: the drawer it was in, or its list (Sent, Drafts).
             let to = back.mailbox.unwrap_or(email.role.mailbox_in(None));
@@ -523,6 +539,35 @@ fn sort_through(store: &Store, email: &Email) -> Result<Option<Done>> {
         thread_id: email.thread_id,
         label: format!("{address} goes to the Inbox now").into(),
         to: Some(Mailbox::Inbox),
+        stayed: false,
+        held_out: false,
+        revert,
+    }))
+}
+
+/// `s` on a blocked sender's mail: they're let in again, a new sender (not approved, as before
+/// they were blocked), all of their mail going back where it goes (`Store::set_sender_blocked`),
+/// and the thread to the inbox. Held out of someone else's thread, it's back in it, wherever
+/// that is.
+fn let_in(store: &Store, email: &Email, sender: &Sender) -> Result<Option<Done>> {
+    let address = &sender.address;
+    let mut revert = vec![sender_revert(sender)];
+    unblock(store, sender, &mut revert)?;
+    debug_log(format_args!("unblocked sender {address}"));
+    let email = store.email(email.id)?.context("the message is gone")?;
+    if email.held_out_of.is_none()
+        && let Some(filed) = file_thread(store, &email, Mailbox::Inbox, "")?
+    {
+        revert.extend(filed.revert);
+    }
+    let to = store
+        .thread_state(email.thread_id)?
+        .and_then(|state| state.mailbox);
+    Ok(Some(Done {
+        email_id: email.id,
+        thread_id: email.thread_id,
+        label: format!("{address} isn't blocked now").into(),
+        to,
         stayed: false,
         held_out: false,
         revert,
@@ -617,8 +662,18 @@ fn spam(store: &Store, email: &Email) -> Result<Option<Done>> {
     }))
 }
 
+/// Approves the sender (a blocked one let in, their mail back where it was). On mine in a blocked
+/// sender's thread (its row's message, my reply), theirs: it's the way out of Blocked.
 fn approve_sender(store: &Store, email: &Email) -> Result<Option<Done>> {
-    let Some(sender) = sender_of(store, email)?.filter(|sender| !sender.approved) else {
+    let sender = match sender_of(store, email)? {
+        Some(sender) => Some(sender),
+        None if email.is_outgoing() => match store.blocked_sender_in(email.thread_id)? {
+            Some(address) => store.sender(&address)?,
+            None => None,
+        },
+        None => None,
+    };
+    let Some(sender) = sender.filter(|sender| !sender.approved) else {
         return Ok(None);
     };
     let address = &sender.address;
@@ -628,14 +683,24 @@ fn approve_sender(store: &Store, email: &Email) -> Result<Option<Done>> {
     let refiled = unblock(store, &sender, &mut revert)?;
     store.set_sender_approved(address, true)?;
     debug_log(format_args!("approved sender {address}"));
-    let (thread_id, to) = refiled
+    let put_back = refiled.iter().find_map(|refiled| match refiled {
+        Refiled::PutBack(back) if back.emails.contains(&email.id) => Some((back.into, back.to)),
+        _ => None,
+    });
+    let moved = refiled
         .iter()
-        .find_map(|refiled| match refiled {
-            Refiled::Moved(id, _) if *id == email.thread_id => Some((*id, Some(Mailbox::Inbox))),
-            Refiled::PutBack(back) if back.emails.contains(&email.id) => Some((back.into, back.to)),
-            _ => None,
-        })
-        .unwrap_or((email.thread_id, None));
+        .any(|refiled| matches!(refiled, Refiled::Moved(id, _) if *id == email.thread_id));
+    // Where it went: back where it was before they were blocked.
+    let (thread_id, to) = match put_back {
+        Some(back) => back,
+        None if moved => (
+            email.thread_id,
+            store
+                .thread_state(email.thread_id)?
+                .and_then(|state| state.mailbox),
+        ),
+        None => (email.thread_id, None),
+    };
     Ok(Some(Done {
         email_id: email.id,
         thread_id,
@@ -678,8 +743,8 @@ fn news(store: &Store, email: &Email) -> Result<Option<Done>> {
     }))
 }
 
-/// Blocks the sender, their threads to Blocked, now and from now on. Blocked already, with none of
-/// theirs in the inbox or News, nothing.
+/// Blocks the sender, all their mail to Blocked (but the Trash's), now and from now on. Blocked
+/// already, with none of theirs anywhere else, nothing.
 fn block(store: &Store, email: &Email) -> Result<Option<Done>> {
     let Some(sender) = sender_of(store, email)? else {
         return Ok(None);
@@ -742,6 +807,7 @@ fn file_thread(
         mailbox: Some(to),
         also_in,
         trash: None,
+        blocked_from: None,
     };
     let Some(mut done) = move_thread(store, email, state, Some(to), label)? else {
         return Ok(None);
@@ -866,8 +932,8 @@ fn sender_revert(sender: &Sender) -> Revert {
     }
 }
 
-/// Unblocks a blocked sender, their threads back in the inbox and what was held out of a thread
-/// back in it, noting what moved in `revert`. Returns what moved.
+/// Unblocks a blocked sender, their threads back where they go (`Store::set_sender_blocked`) and
+/// what was held out of a thread back in it, noting what moved in `revert`. Returns what moved.
 fn unblock(store: &Store, sender: &Sender, revert: &mut Vec<Revert>) -> Result<Vec<Refiled>> {
     if !sender.blocked {
         return Ok(Vec::new());
@@ -1286,6 +1352,7 @@ mod tests {
                 mailbox: Some(Mailbox::Later),
                 also_in: Some(Mailbox::News),
                 trash: None,
+                blocked_from: None,
             }
         );
         assert!(listed(Mailbox::Later) && listed(Mailbox::News));
@@ -1352,12 +1419,21 @@ mod tests {
             (state.mailbox, state.also_in)
         };
         apply(&store, MailAction::GetBackTo, id).unwrap().unwrap();
-        // Blocked, it stays in Get back to, only there.
+        // Blocked, it's in Blocked, out of Get back to and News, and goes back to Get back to,
+        // only there, as they're let in (out of the news: blocking took them out of it).
         let blocked = apply(&store, MailAction::Block, id).unwrap().unwrap();
-        assert_eq!(state(&store), (Some(Mailbox::Later), None));
+        assert_eq!(state(&store), (Some(Mailbox::Blocked), None));
+        assert_eq!(thread_state(&store, id).blocked_from, Some(Mailbox::Later));
         assert!(none_in_news(&store) && !in_news(&store));
+        let approved = apply(&store, MailAction::ApproveSender, id)
+            .unwrap()
+            .unwrap();
+        assert_eq!(approved.to, Some(Mailbox::Later));
+        assert_eq!(state(&store), (Some(Mailbox::Later), None));
+        revert(&store, &approved).unwrap();
+        assert_eq!(thread_state(&store, id).blocked_from, Some(Mailbox::Later));
         revert(&store, &blocked).unwrap();
-        assert_eq!(thread_state(&store, id).also_in, Some(Mailbox::News));
+        assert_eq!(state(&store), (Some(Mailbox::Later), Some(Mailbox::News)));
         // s takes the sender out of the news: it leaves News and Get back to for the inbox.
         let sorted = apply(&store, MailAction::SortThrough, id).unwrap().unwrap();
         assert_eq!(sorted.label, format!("{address} goes to the Inbox now"));
@@ -1442,13 +1518,25 @@ mod tests {
                 .iter()
                 .any(|email| email.id == roadmap)
         };
-        // Blocked from her Q4 numbers in the inbox: the roadmap's in the archive, not moved.
+        // Blocked from her Q4 numbers in the inbox: the roadmap, in the archive, goes to Blocked
+        // with her, and back to the archive as she's let in (⌘Z, here).
         let q4 = first(&store, Mailbox::Inbox, |email| {
             email.subject == "Q4 numbers"
         });
         let blocked = apply(&store, MailAction::Block, q4).unwrap().unwrap();
+        assert!(!theirs(&store));
+        assert_eq!(place(&store, roadmap), Mailbox::Blocked);
+        // q on mine in it (its row's message) lets her in: back to the archive.
+        let mine = thread.iter().find(|email| email.is_outgoing()).unwrap().id;
+        let approved = apply(&store, MailAction::ApproveSender, mine)
+            .unwrap()
+            .unwrap();
+        assert_eq!(approved.to, Some(Mailbox::Archive));
         assert!(theirs(&store));
+        revert(&store, &approved).unwrap();
+        assert!(!theirs(&store));
         revert(&store, &blocked).unwrap();
+        assert!(theirs(&store));
         // In the inbox, all of it hers: it goes to Blocked with her.
         apply(&store, MailAction::SortThrough, roadmap)
             .unwrap()
@@ -1672,19 +1760,38 @@ mod tests {
         assert_eq!(place(&store, id), Mailbox::Inbox);
         assert!(!sender(&store).blocked);
 
-        // In Blocked, e does nothing: it doesn't unblock them. s moves the thread to the inbox,
-        // the sender still blocked; e again sends it back.
+        // In Blocked, e does nothing: it doesn't unblock them. Their mail stays there: a, d and x
+        // do nothing. s lets them in (a new sender again, not approved): the thread to the
+        // inbox; e again sends it back.
         apply(&store, MailAction::Block, id).unwrap().unwrap();
         assert!(apply(&store, MailAction::Block, id).unwrap().is_none());
         assert_eq!(place(&store, id), Mailbox::Blocked);
+        for action in [MailAction::Archive, MailAction::GetBackTo, MailAction::Spam] {
+            assert!(apply(&store, action, id).unwrap().is_none(), "{action:?}");
+            assert_eq!(place(&store, id), Mailbox::Blocked);
+        }
         let sorted = apply(&store, MailAction::SortThrough, id).unwrap().unwrap();
+        assert_eq!(sorted.label, format!("{address} isn't blocked now"));
+        assert_eq!(sorted.to, Some(Mailbox::Inbox));
         assert_eq!(place(&store, id), Mailbox::Inbox);
-        assert!(sender(&store).blocked);
+        assert!(!sender(&store).blocked && !sender(&store).approved);
         let again = apply(&store, MailAction::Block, id).unwrap().unwrap();
         assert_eq!(again.to, Some(Mailbox::Blocked));
         assert_eq!(place(&store, id), Mailbox::Blocked);
         revert(&store, &again).unwrap();
         revert(&store, &sorted).unwrap();
+        assert_eq!(place(&store, id), Mailbox::Blocked);
+        assert!(sender(&store).blocked);
+        // Only the Trash takes it from there; s there lets them in too.
+        let deleted = apply(&store, MailAction::Delete, id).unwrap().unwrap();
+        assert_eq!(place(&store, id), Mailbox::Trash);
+        let sorted = apply(&store, MailAction::SortThrough, id).unwrap().unwrap();
+        assert_eq!(place(&store, id), Mailbox::Inbox);
+        assert!(!sender(&store).blocked);
+        revert(&store, &sorted).unwrap();
+        assert_eq!(place(&store, id), Mailbox::Trash);
+        assert!(sender(&store).blocked);
+        revert(&store, &deleted).unwrap();
         assert_eq!(place(&store, id), Mailbox::Blocked);
 
         // Approving a blocked sender lets them in; undone, they're blocked again.

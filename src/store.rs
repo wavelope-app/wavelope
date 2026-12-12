@@ -6,6 +6,7 @@
 //! read well in `sqlite3` and sort as text.
 
 use std::cell::Cell;
+use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 use std::sync::LazyLock;
 
@@ -177,11 +178,12 @@ impl Store {
     // MARK: Incoming mail
 
     /// Stores a message that came in, and its sender if they're new. Mail from a sender in the
-    /// news goes to News instead of the inbox; a blocked sender's, to Blocked. In a thread
-    /// (`Incoming::thread`), mail that came in takes the thread where it goes (`file_new_mail`), or
-    /// is held out of it, bound for Spam or Blocked (`thread_for_incoming`); mine (sent) leaves it
-    /// where it is. A draft, and a message in the Trash already (deleted alone), are threads of
-    /// their own. Moving the thread isn't an action to undo.
+    /// news goes to News instead of the inbox; a blocked sender's, to Blocked, wherever it came
+    /// (but the Trash), remembering where it goes as they're let in (`unblocked_place`). In a
+    /// thread (`Incoming::thread`), mail that came in takes the thread where it goes
+    /// (`file_new_mail`), or is held out of it, bound for Spam or Blocked (`thread_for_incoming`);
+    /// mine (sent) leaves it where it is. A draft, and a message in the Trash already (deleted
+    /// alone), are threads of their own. Moving the thread isn't an action to undo.
     pub fn insert_incoming(&self, email: &Incoming) -> Result<EmailId> {
         self.in_transaction(|store| store.insert_incoming_now(email))
     }
@@ -202,7 +204,7 @@ impl Store {
             (sender.blocked, sender.news, sender.approved)
         });
         let mailbox = match email.mailbox {
-            Mailbox::Inbox | Mailbox::News if blocked => Mailbox::Blocked,
+            mailbox if blocked && Mailbox::BLOCKED_FROM.contains(&mailbox) => Mailbox::Blocked,
             Mailbox::Inbox if news => Mailbox::News,
             mailbox => mailbox,
         };
@@ -210,11 +212,21 @@ impl Store {
             .thread
             .filter(|_| role != Role::Draft && mailbox != Mailbox::Trash);
         let thread = match joins {
-            Some(thread) if role == Role::Received => {
-                self.thread_for_incoming(thread, mailbox, &email.from.email, approved)?
-            }
+            Some(thread) if role == Role::Received => self.thread_for_incoming(
+                thread,
+                mailbox,
+                email.mailbox,
+                &email.from.email,
+                approved,
+            )?,
             Some(thread) => thread,
-            None => self.new_thread((role == Role::Received).then_some(mailbox))?,
+            None => {
+                let thread = self.new_thread((role == Role::Received).then_some(mailbox))?;
+                if mailbox == Mailbox::Blocked {
+                    self.set_blocked_from(thread, unblocked_place(None, email.mailbox))?;
+                }
+                thread
+            }
         };
         let html = (!email.html.is_empty()).then_some(email.html);
         // What the sheet shows, and as plain text, what search and quoting read.
@@ -252,12 +264,60 @@ impl Store {
     }
 
     /// Takes `thread` where mail coming in to it goes (`file_new_mail`), if it goes anywhere.
-    fn file_into(&self, thread: ThreadId, to: Mailbox, approved: bool) -> Result<()> {
+    fn file_into(
+        &self,
+        thread: ThreadId,
+        to: Mailbox,
+        came_for: Mailbox,
+        approved: bool,
+    ) -> Result<()> {
         let before = self.thread_state(thread)?.context("the thread is gone")?;
-        if let Some(to) = file_new_mail(before.mailbox, to, approved) {
+        if to == Mailbox::Blocked {
+            // A blocked sender's mail is in Blocked, from wherever its thread was; it goes back
+            // where it would have gone, as they're let in.
+            let was = if before.mailbox == Some(Mailbox::Blocked) {
+                Some(before.blocked_from.unwrap_or(Mailbox::Inbox))
+            } else {
+                before.mailbox
+            };
+            let blocked_from = unblocked_place(was, came_for);
+            if before.mailbox == Some(Mailbox::Blocked) {
+                self.set_blocked_from(thread, blocked_from)?;
+            } else {
+                let state = ThreadState {
+                    blocked_from,
+                    ..ThreadState::at(Mailbox::Blocked)
+                };
+                self.set_thread_state(thread, state)?;
+            }
+        } else if let Some(to) = file_new_mail(before.mailbox, to, approved) {
             self.set_thread_state(thread, ThreadState::at(to))?;
         }
         Ok(())
+    }
+
+    /// Where a thread in Blocked goes as its sender is let in (`ThreadState::blocked_from`).
+    pub(super) fn set_blocked_from(&self, thread: ThreadId, place: Option<Mailbox>) -> Result<()> {
+        self.connection.execute(
+            "UPDATE threads SET blocked_from = ?2 WHERE id = ?1 AND mailbox = 'blocked'",
+            params![thread, place],
+        )?;
+        Ok(())
+    }
+
+    /// A sender with mail in `thread` who's blocked (their mail came in it), if any: theirs, as
+    /// mail held out of someone else's thread is in one of its own.
+    pub fn blocked_sender_in(&self, thread: ThreadId) -> Result<Option<String>> {
+        Ok(self
+            .connection
+            .prepare_cached(
+                "SELECT s.address FROM emails e
+                 JOIN senders s ON s.address = e.from_address COLLATE NOCASE
+                 WHERE e.thread_id = ?1 AND e.role = 'received' AND s.blocked
+                 ORDER BY e.received_at DESC LIMIT 1",
+            )?
+            .query_row([thread], |row| row.get(0))
+            .optional()?)
     }
 
     /// A new thread, in `mailbox` (`None`: in no drawer), with no messages yet: the first one
@@ -614,11 +674,13 @@ impl Store {
         })
     }
 
-    /// Blocks a sender, or unblocks them. Blocked, they're no longer approved nor in the news,
-    /// their threads (`threads_of`) in the inbox and News move to Blocked (what's in Get back to
-    /// from News leaves News, staying in Get back to), and their messages in someone else's there
-    /// are held out of it into Blocked (`hold_out`); unblocked, those held out are back in their
-    /// threads (`put_back`), and their own threads in Blocked back in the inbox, a new sender's.
+    /// Blocks a sender, or unblocks them. Blocked, they're no longer approved nor in the news, all
+    /// their mail is in Blocked (but what's in the Trash): their threads (`threads_of`) move there
+    /// from every drawer and News (`Mailbox::BLOCKED_FROM`), each remembering where it goes back
+    /// to (`ThreadState::blocked_from`), and their messages in someone else's are held out of it
+    /// into Blocked (`hold_out`). Unblocked, those held out are back in their threads
+    /// (`put_back`), and their own threads go back from Blocked: to Get back to, the archive or
+    /// Spam, where they were, and the rest (from News too) to the inbox, a new sender's.
     /// Returns what moved, each as it was before (for an undo). Their later mail follows
     /// (`insert_incoming`).
     pub fn set_sender_blocked(&self, address: &str, blocked: bool) -> Result<Vec<Refiled>> {
@@ -634,21 +696,36 @@ impl Store {
         self.in_transaction(|store| {
             let mut refiled = Vec::new();
             if blocked {
-                let moved = store.move_senders_threads(
-                    address,
-                    &[Mailbox::Inbox, Mailbox::News],
-                    Mailbox::Blocked,
-                )?;
-                refiled.extend(
-                    moved
-                        .into_iter()
-                        .map(|(id, before)| Refiled::Moved(id, before)),
-                );
-                for mailbox in [Mailbox::Inbox, Mailbox::News] {
+                let mut moved = HashSet::new();
+                for place in Mailbox::BLOCKED_FROM {
+                    for thread in store.threads_of(address, place)? {
+                        // In Get back to and News too, it's found twice.
+                        if !moved.insert(thread) {
+                            continue;
+                        }
+                        let Some(before) = store.thread_state(thread)? else {
+                            continue;
+                        };
+                        let blocked_from = before
+                            .mailbox
+                            .filter(|place| Mailbox::GOES_BACK_TO.contains(place));
+                        let after = ThreadState {
+                            blocked_from,
+                            ..ThreadState::at(Mailbox::Blocked)
+                        };
+                        store.set_thread_state(thread, after)?;
+                        refiled.push(Refiled::Moved(thread, before));
+                    }
+                }
+                for mailbox in Mailbox::BLOCKED_FROM {
                     for thread in store.others_threads_with(address, mailbox)? {
                         let emails = store.senders_emails_in(thread, address)?;
-                        let (out, _) =
-                            store.hold_out(&emails, ThreadState::at(Mailbox::Blocked), None)?;
+                        // Read where they were: put back, the thread stays where it is then.
+                        let state = ThreadState {
+                            blocked_from: Some(mailbox),
+                            ..ThreadState::at(Mailbox::Blocked)
+                        };
+                        let (out, _) = store.hold_out(&emails, state, None)?;
                         refiled.push(Refiled::HeldOut(out));
                     }
                 }
@@ -658,13 +735,14 @@ impl Store {
                         refiled.push(Refiled::PutBack(back));
                     }
                 }
-                let moved =
-                    store.move_senders_threads(address, &[Mailbox::Blocked], Mailbox::Inbox)?;
-                refiled.extend(
-                    moved
-                        .into_iter()
-                        .map(|(id, before)| Refiled::Moved(id, before)),
-                );
+                for thread in store.threads_of(address, Mailbox::Blocked)? {
+                    let Some(before) = store.thread_state(thread)? else {
+                        continue;
+                    };
+                    let to = before.blocked_from.unwrap_or(Mailbox::Inbox);
+                    store.set_thread_state(thread, ThreadState::at(to))?;
+                    refiled.push(Refiled::Moved(thread, before));
+                }
             }
             Ok(refiled)
         })
@@ -738,6 +816,7 @@ impl Store {
                 let after = ThreadState {
                     mailbox,
                     trash: None,
+                    blocked_from: None,
                     also_in: None,
                 };
                 self.set_thread_state(thread, after)?;
@@ -929,6 +1008,7 @@ impl Store {
                     mailbox: back,
                     also_in: None,
                     trash: None,
+                    blocked_from: None,
                 },
             )?;
         }
@@ -949,7 +1029,13 @@ impl Store {
                     let approved = store
                         .sender(&email.from.email)?
                         .is_some_and(|sender| sender.approved);
-                    store.thread_for_incoming(thread, email.mailbox, &email.from.email, approved)?
+                    store.thread_for_incoming(
+                        thread,
+                        email.mailbox,
+                        email.mailbox,
+                        &email.from.email,
+                        approved,
+                    )?
                 }
                 _ => thread,
             };
@@ -995,6 +1081,23 @@ fn new_message_id(from: &str, id: EmailId, at: DateTime<Utc>) -> String {
         domain => domain,
     };
     format!("<{}.{id}.{random:016x}@{domain}>", at.timestamp_millis())
+}
+
+/// Where a thread in Blocked goes as its sender is let in (`ThreadState::blocked_from`; `None`,
+/// Sort through), once mail that came for `came_for` is in it (a drawer, as it came: new mail's
+/// the inbox) and it was in `was` (`None`: it's new): where it would have gone, had they not been
+/// blocked (`file_new_mail`). Mail found in the archive, Get back to or Spam goes back there.
+pub fn unblocked_place(was: Option<Mailbox>, came_for: Mailbox) -> Option<Mailbox> {
+    let to = if Mailbox::GOES_BACK_TO.contains(&came_for) {
+        came_for
+    } else {
+        Mailbox::Inbox
+    };
+    let place = match was {
+        None => Some(to),
+        Some(was) => file_new_mail(Some(was), to, false).or(Some(was)),
+    };
+    place.filter(|place| Mailbox::GOES_BACK_TO.contains(place))
 }
 
 /// Where a thread goes as a message comes in to it that goes to `to` on its own (Sort through,

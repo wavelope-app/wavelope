@@ -74,7 +74,8 @@ impl Store {
     }
 
     /// The thread mail coming in to `thread` goes in (from `address`, bound for `to` on its own:
-    /// Sort through, News or Blocked, by its sender; the archive or Spam, as it came). That one
+    /// Sort through, News or Blocked, by its sender; the archive or Spam, as it came, `came_for`).
+    /// That one
     /// (taken where it goes: `file_new_mail`), but for mail bound for Spam or Blocked while the
     /// thread is elsewhere and someone else's: then it's held out of it, with what of the
     /// sender's is held out of it there already, or on a thread of its own.
@@ -82,6 +83,7 @@ impl Store {
         &self,
         thread: ThreadId,
         to: Mailbox,
+        came_for: Mailbox,
         address: &str,
         approved: bool,
     ) -> Result<ThreadId> {
@@ -90,7 +92,7 @@ impl Store {
             && place.mailbox != Some(to)
             && !self.is_senders_thread(thread, address)?;
         if !held_out {
-            self.file_into(thread, to, approved)?;
+            self.file_into(thread, to, came_for, approved)?;
             return Ok(thread);
         }
         static SQL: LazyLock<String> = LazyLock::new(|| {
@@ -110,6 +112,10 @@ impl Store {
             .query_row(params![thread, to, address], |row| row.get(0))
             .optional()?;
         if let Some(theirs) = theirs {
+            // New mail in it: put back, it takes the thread where new mail goes.
+            if to == Mailbox::Blocked {
+                self.set_blocked_from(theirs, None)?;
+            }
             return Ok(theirs);
         }
         let held = self.new_thread(Some(to))?;
@@ -154,15 +160,16 @@ impl Store {
 
     /// Puts what's on `held` back in the thread it was held out of, which goes where mail coming
     /// in to it goes (`file_new_mail`): to Sort through, as they're let in, but from Get back
-    /// to. Notes for the server each message whose mailbox changed. Returns what was put back, and
-    /// the thread's own messages that moved with it; `None` if `held` isn't held out of a thread
-    /// (or that one's gone).
+    /// to; or stays where it is, if they were there already as its sender was blocked
+    /// (`ThreadState::blocked_from`). Notes for the server each message whose mailbox changed.
+    /// Returns what was put back, and the thread's own messages that moved with it; `None` if
+    /// `held` isn't held out of a thread (or that one's gone).
     pub fn put_back(&self, held: ThreadId) -> Result<Option<(PutBack, Vec<Moved>)>> {
         self.in_transaction(|store| {
             let place: Option<(ThreadState, Option<ThreadId>)> = store
                 .connection
                 .prepare_cached(
-                    "SELECT mailbox, also_in, trashed_from, trashed_at, held_out_of
+                    "SELECT mailbox, also_in, trashed_from, trashed_at, blocked_from, held_out_of
                                  FROM threads WHERE id = ?1",
                 )?
                 .query_row([held], |row| {
@@ -173,7 +180,11 @@ impl Store {
                 return Ok(None);
             };
             let before = store.thread_state(into)?.context("the thread is gone")?;
-            let filed = file_new_mail(before.mailbox, Mailbox::Inbox, true);
+            let filed = if state.blocked_from.is_some() {
+                None
+            } else {
+                file_new_mail(before.mailbox, Mailbox::Inbox, true)
+            };
             let moved = match filed {
                 Some(to) => store.set_thread_state(into, ThreadState::at(to))?,
                 None => Vec::new(),

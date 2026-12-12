@@ -21,6 +21,20 @@ pub enum Mailbox {
 }
 
 impl Mailbox {
+    /// Where a blocked sender's mail is taken from, to Blocked: every drawer and News but the
+    /// Trash (`Store::set_sender_blocked`; their mail coming in, `Store::insert_incoming`).
+    pub const BLOCKED_FROM: [Mailbox; 5] = [
+        Mailbox::Inbox,
+        Mailbox::News,
+        Mailbox::Later,
+        Mailbox::Archive,
+        Mailbox::Junk,
+    ];
+
+    /// Where a thread taken to Blocked goes back to as its sender is let in, if it was there
+    /// (`ThreadState::blocked_from`): anywhere else, Sort through.
+    pub const GOES_BACK_TO: [Mailbox; 3] = [Mailbox::Later, Mailbox::Archive, Mailbox::Junk];
+
     /// Every mailbox.
     pub const ALL: [Mailbox; 9] = [
         Mailbox::Inbox,

@@ -125,7 +125,8 @@ phases.
   `archived email N`, `moved email N to later` (`d`; from News, `moved email N to later, still in
   news`), `moved email N to inbox` (`s`), `marked email N read` (or `unread`), `moved email N to
   spam`, `moved email N to trash`, `restored email N to MAILBOX` (out of the Trash), `approved
-  sender A`, `moved sender A to news`, `moved sender A to inbox` (`s` in News), `blocked sender A`,
+  sender A`, `moved sender A to news`, `moved sender A to inbox` (`s` in News), `unblocked
+  sender A` (`s` on a blocked sender's), `blocked sender A`,
   `held email N out of its thread into MAILBOX`, `put email N back in its thread, in MAILBOX`,
   `undid LABEL of email N`, `refused CODE of email N` (a move that does nothing:
   `MailAction::code`), `copied sender address A` (`mail.rs`); `shook email N` (`shake.rs`, as a
@@ -247,6 +248,14 @@ attachment's path: `images.rs`);
   thread of its own (`threads.held_out_of`, `store/held.rs`), the thread staying where it is
   (`Done::held_out`: the page stays on it); `s`, and letting a blocked sender in, put it back
   (`Store::put_back`), and ⌘Z holds it out again on the thread it was on (its id given again).
+  A blocked sender's mail is all in Blocked, but the Trash's: blocking (`Store::set_sender_blocked`)
+  takes their threads there from every drawer and News (`Mailbox::BLOCKED_FROM`), each keeping
+  where it goes back to as they're let in (`ThreadState::blocked_from`, `threads.blocked_from`: Get
+  back to, the archive or Spam; `None`, Sort through), and holds theirs out of anyone else's
+  there (the held thread keeping that one's place: put back, it stays where it is). Their mail
+  coming in goes there wherever it was filed (`store::unblocked_place`: where it would have gone,
+  new mail in a thread to Sort through). `a`, `d` and `x` on it are refused (`mail::change`, by
+  `Store::blocked_sender_in`); `q`, `n` and `s` let them in, `q` from mine in their thread too.
 - Every change goes through `Store::set_thread_state`, `set_seen` or `send_draft`, which also queue
   each message's in `pending_changes` (a `store::Change`, which reads back from its code:
   `FromStr`) for the sync, in the same transaction: a message's `mailbox=` where its mailbox
@@ -266,7 +275,8 @@ attachment's path: `images.rs`);
   `mail::apply` changes nothing and returns `None`, which `Mail::perform` logs (`refused CODE of
   email N`) and shakes the message for (`shake::start`), in either window; never a toggle back out.
   Out of a place is into another: `s` takes a thread out of the archive, Spam, Blocked and the
-  Trash (from News, the sender's too), and `q` is the way out of being blocked.
+  Trash (from News and Blocked, the sender's too: `mail::let_in`), and `q` is the way out of being
+  blocked.
 - Windows listen to `Mail`'s events: `MailEvent::Changed` reads lists, counts and threads
   again; `DraftChanged` (a draft saved as it's written, or emptied) only the drafts' list and
   the counts; `Sent` is a change too. Emit `Changed` for anything a list or a thread shows.

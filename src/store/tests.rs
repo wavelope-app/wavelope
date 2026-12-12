@@ -484,6 +484,7 @@ fn new_mail_takes_its_thread_where_it_goes_but_from_get_back_to_and_spam() {
         mailbox: Some(Later),
         also_in: Some(News),
         trash: None,
+        blocked_from: None,
     };
     store.set_thread_state(thread, kept).unwrap();
     let waiting = answer(2);
@@ -1281,6 +1282,7 @@ fn only_get_back_to_has_a_thread_in_another_mailbox_too() {
         mailbox: Some(Mailbox::Later),
         also_in: Some(Mailbox::News),
         trash: None,
+        blocked_from: None,
     };
     store.set_thread_state(thread, kept).unwrap();
     assert_eq!(store.thread_state(thread).unwrap(), Some(kept));
@@ -1459,6 +1461,7 @@ fn a_version_9_database_has_each_thread_in_one_place() {
             mailbox: Some(Mailbox::Later),
             also_in: Some(Mailbox::News),
             trash: None,
+            blocked_from: None,
         }
     );
     // What was deleted alone stays deleted, held out of its thread; the rest keeps the server's
@@ -2117,6 +2120,180 @@ fn a_contacts_company_is_kept_as_its_written_and_taken_off_empty() {
         })
         .unwrap();
     assert_eq!(store.contact(id).unwrap().unwrap().company, "Example");
+}
+
+#[test]
+fn a_blocked_senders_mail_is_all_in_blocked_and_goes_back_where_it_was_as_theyre_let_in() {
+    let store = Store::open_in_memory().unwrap();
+    let address = "offers@spammy.biz";
+    let mail = |subject: &'static str, minutes| {
+        store
+            .insert_incoming(&incoming(address, subject, "", minutes))
+            .unwrap()
+    };
+    let (inbox, archived, later, junk, trashed) = (
+        mail("Deal", 0),
+        mail("Old deal", 1),
+        mail("Coupon", 2),
+        mail("Win", 3),
+        mail("Gone", 4),
+    );
+    for (id, mailbox) in [
+        (archived, Mailbox::Archive),
+        (later, Mailbox::Later),
+        (junk, Mailbox::Junk),
+        (trashed, Mailbox::Trash),
+    ] {
+        move_thread(&store, id, mailbox);
+    }
+    // Someone else's thread in the archive, with one of theirs in it: held out of it.
+    let friend = store
+        .insert_incoming(&incoming("friend@x.com", "Lunch", "", 5))
+        .unwrap();
+    let theirs_in_it = store
+        .insert_incoming(&Incoming {
+            thread: Some(thread_of(&store, friend)),
+            ..incoming(address, "Re: Lunch", "", 6)
+        })
+        .unwrap();
+    assert_eq!(thread_of(&store, theirs_in_it), thread_of(&store, friend));
+    move_thread(&store, friend, Mailbox::Archive);
+    // And another's, where they write again while they're blocked.
+    let other = store
+        .insert_incoming(&incoming("other@x.com", "Trip", "", 5))
+        .unwrap();
+    let first_in_other = store
+        .insert_incoming(&Incoming {
+            thread: Some(thread_of(&store, other)),
+            ..incoming(address, "Re: Trip", "", 6)
+        })
+        .unwrap();
+    move_thread(&store, other, Mailbox::Archive);
+
+    // Blocked: all of it in Blocked, from every drawer but the Trash, each thread remembering
+    // where it goes back to; theirs held out of the friend's, which stays in the archive.
+    store.set_sender_blocked(address, true).unwrap();
+    for id in [inbox, archived, later, junk, theirs_in_it] {
+        assert_eq!(place(&store, id), Mailbox::Blocked, "{id}");
+    }
+    assert_eq!(place(&store, trashed), Mailbox::Trash);
+    assert_eq!(place(&store, friend), Mailbox::Archive);
+    let blocked_from = |id| {
+        store
+            .thread_state(thread_of(&store, id))
+            .unwrap()
+            .unwrap()
+            .blocked_from
+    };
+    assert_eq!(blocked_from(inbox), None);
+    assert_eq!(blocked_from(archived), Some(Mailbox::Archive));
+    assert_eq!(blocked_from(later), Some(Mailbox::Later));
+    assert_eq!(blocked_from(junk), Some(Mailbox::Junk));
+    assert!(
+        store
+            .emails(Mailbox::Archive, 10)
+            .unwrap()
+            .iter()
+            .all(|email| email.from.email != address),
+        "none of theirs in the archive"
+    );
+
+    // Their mail coming in goes there too, wherever it came: found in the archive, it goes back
+    // there; new mail in a thread of theirs, to Sort through.
+    let found = store
+        .insert_incoming(&Incoming {
+            mailbox: Mailbox::Archive,
+            ..incoming(address, "Older deal", "", 7)
+        })
+        .unwrap();
+    assert_eq!(place(&store, found), Mailbox::Blocked);
+    assert_eq!(blocked_from(found), Some(Mailbox::Archive));
+    let new = store
+        .insert_incoming(&Incoming {
+            thread: Some(thread_of(&store, archived)),
+            ..incoming(address, "Re: Old deal", "", 8)
+        })
+        .unwrap();
+    assert_eq!(thread_of(&store, new), thread_of(&store, archived));
+    assert_eq!(blocked_from(archived), None);
+    let waiting = store
+        .insert_incoming(&Incoming {
+            thread: Some(thread_of(&store, later)),
+            ..incoming(address, "Re: Coupon", "", 9)
+        })
+        .unwrap();
+    assert_eq!(place(&store, waiting), Mailbox::Blocked);
+    assert_eq!(blocked_from(later), Some(Mailbox::Later));
+    let again_in_other = store
+        .insert_incoming(&Incoming {
+            thread: Some(thread_of(&store, other)),
+            ..incoming(address, "Re: Re: Trip", "", 10)
+        })
+        .unwrap();
+    assert_eq!(
+        thread_of(&store, again_in_other),
+        thread_of(&store, first_in_other),
+        "held out with what of theirs is held out of it"
+    );
+    assert_eq!(place(&store, other), Mailbox::Archive);
+
+    // Let in: each back where it was, new mail to Sort through, theirs back in the friend's.
+    store.set_sender_blocked(address, false).unwrap();
+    assert_eq!(place(&store, inbox), Mailbox::Inbox);
+    assert_eq!(
+        place(&store, archived),
+        Mailbox::Inbox,
+        "new mail came in it"
+    );
+    assert_eq!(place(&store, found), Mailbox::Archive);
+    assert_eq!(place(&store, later), Mailbox::Later);
+    assert_eq!(place(&store, junk), Mailbox::Junk);
+    assert_eq!(place(&store, trashed), Mailbox::Trash);
+    assert_eq!(thread_of(&store, theirs_in_it), thread_of(&store, friend));
+    assert_eq!(
+        place(&store, theirs_in_it),
+        Mailbox::Archive,
+        "read already"
+    );
+    assert_eq!(thread_of(&store, again_in_other), thread_of(&store, other));
+    assert_eq!(place(&store, other), Mailbox::Inbox, "new mail came in it");
+    assert_eq!(store.count(Mailbox::Blocked).unwrap(), 0);
+}
+
+#[test]
+fn where_a_blocked_senders_thread_goes_back_to() {
+    use Mailbox::*;
+    // Found where it is, new: back there (the archive, Get back to, Spam), or Sort through.
+    assert_eq!(unblocked_place(None, Archive), Some(Archive));
+    assert_eq!(unblocked_place(None, Later), Some(Later));
+    assert_eq!(unblocked_place(None, Junk), Some(Junk));
+    assert_eq!(unblocked_place(None, Inbox), None);
+    assert_eq!(unblocked_place(None, News), None);
+    // New mail in a thread: as it would have gone, but for being blocked.
+    assert_eq!(unblocked_place(Some(Archive), Inbox), None);
+    assert_eq!(unblocked_place(Some(Later), Inbox), Some(Later));
+    assert_eq!(unblocked_place(Some(Junk), Inbox), Some(Junk));
+    assert_eq!(unblocked_place(Some(Trash), Inbox), None);
+    assert_eq!(unblocked_place(Some(Archive), Archive), Some(Archive));
+}
+
+#[test]
+fn a_version_13_database_has_no_thread_waiting_to_go_back_from_blocked() {
+    let connection = Connection::open_in_memory().unwrap();
+    connection
+        .execute_batch(&format!(
+            "{SCHEMA} {} PRAGMA user_version = 13;",
+            MIGRATIONS[..12].join(" ")
+        ))
+        .unwrap();
+    connection
+        .execute_batch("INSERT INTO threads (id, mailbox) VALUES (1, 'blocked');")
+        .unwrap();
+    let store = Store::with_connection(connection, None).unwrap();
+    assert_eq!(
+        store.thread_state(ThreadId(1)).unwrap(),
+        Some(ThreadState::at(Mailbox::Blocked))
+    );
 }
 
 #[test]
