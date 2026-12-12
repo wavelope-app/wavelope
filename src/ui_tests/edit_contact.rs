@@ -144,15 +144,19 @@ pub fn run(ui: &mut Ui) -> Checked {
     let listed = ui.at(&format!("contact {jana} in the list")).is_some();
     ui.check("Jana selected there", listed)?;
 
-    ui.step("Her picture: an image dropped on it, kept small and square as she's saved, on her cards and beside her mail; Remove takes it off");
-    // A landscape picture: a sky over a field.
+    ui.step(
+        "Her picture: an image dropped on it, moved and zoomed under a circle, what's in it kept \
+         small and square as she's saved, on her cards and beside her mail; Remove takes it off",
+    );
+    // A landscape picture in three bands, red, green and blue, to see where the circle was.
     let face = ui.file("landscape.png");
-    image::RgbaImage::from_fn(900, 600, |_, y| {
-        if y < 380 {
-            image::Rgba([120, 180, 235, 255])
-        } else {
-            image::Rgba([90, 160, 70, 255])
-        }
+    let (red, green, blue) = ([220, 80, 60, 255], [90, 160, 70, 255], [70, 120, 220, 255]);
+    image::RgbaImage::from_fn(900, 600, |x, _| {
+        image::Rgba(match x {
+            0..300 => red,
+            300..600 => green,
+            _ => blue,
+        })
     })
     .save(&face)
     .expect("write the picture");
@@ -166,8 +170,45 @@ pub fn run(ui: &mut Ui) -> Checked {
     ui.check("a file that isn't a picture, dropped on it: said", said)?;
     ui.log_mark();
     ui.drop_file(at, &face);
-    let taken = ui.log_since("took a picture: 256×256");
-    ui.check("a picture dropped on it: taken, small and square", taken)?;
+    let cropping = ui.log_since("cropping a picture: 900×600");
+    ui.check(
+        "a picture dropped on it: under a circle, to move and zoom",
+        cropping,
+    )?;
+    ui.wait(Duration::from_millis(300));
+    ui.shot("crop");
+    ui.key_logs(
+        "escape",
+        "Escape cancels it",
+        "cancelled cropping the picture",
+    )?;
+    let taken = ui.log_since("took a picture");
+    ui.check("nothing taken", !taken)?;
+    ui.drop_file(at, &face);
+    // The slider, near its right end, then = as far as it goes: zoomed in all the way.
+    let slider = ui.at("zoom slider").expect("the zoom slider");
+    ui.click((slider.0 + 95, slider.1));
+    ui.key_logs("=", "= zooms in", "key =: picture_crop::ZoomIn")?;
+    ui.key_logs(
+        "- =",
+        "- zooms out (and = in again)",
+        "key -: picture_crop::ZoomOut",
+    )?;
+    // Dragged right: the circle goes left on it, onto the red.
+    let view = ui.at("picture crop").expect("the picture");
+    ui.drag(view, (view.0 + 200, view.1));
+    ui.wait(Duration::from_millis(300));
+    ui.shot("crop-moved");
+    let done = ui.at("crop done button").expect("Done");
+    ui.log_mark();
+    ui.click(done);
+    let cropped = ui.log_since("cropped the picture at zoom 5.00: 120×120 at 290,240");
+    ui.check(
+        "Done: the circle where it was put, zoomed in all the way",
+        cropped,
+    )?;
+    let taken = ui.log_since("took a picture: 120×120");
+    ui.check("kept square, as big as it was (never blown up)", taken)?;
     ui.wait(Duration::from_millis(300));
     ui.shot("picture-taken");
     let kept = ui.sql(&format!(
@@ -178,6 +219,23 @@ pub fn run(ui: &mut Ui) -> Checked {
         "enter",
         "Return saves her",
         &format!("saved contact {jana}"),
+    )?;
+    let picture: Vec<u8> = rusqlite::Connection::open(&ui.db)
+        .unwrap()
+        .query_row(
+            "select picture from contacts where id = ?1",
+            [&jana],
+            |row| row.get(0),
+        )
+        .unwrap_or_default();
+    let pixels = image::load_from_memory(&picture)
+        .map(|image| image.to_rgba8())
+        .ok();
+    // 10 of its 120 pixels across red, the rest green.
+    let at = |x| pixels.as_ref().map(|pixels| pixels.get_pixel(x, 60).0);
+    ui.check(
+        "what was in the circle: the red's edge on the left, the green",
+        at(3) == Some(red) && at(60) == Some(green) && at(117) == Some(green),
     )?;
     let kept = ui.sql(&format!(
         "select length(picture) > 0 from contacts where id = {jana}"

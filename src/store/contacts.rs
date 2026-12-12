@@ -313,7 +313,7 @@ impl Store {
         })
     }
 
-    /// Contact `id`'s picture, as it's kept (a PNG: `contact_picture::prepare`), if they have one.
+    /// Contact `id`'s picture, as it's kept (a PNG: `contact_picture::cropped`), if they have one.
     pub fn contact_picture(&self, id: ContactId) -> Result<Option<Vec<u8>>> {
         Ok(self
             .connection

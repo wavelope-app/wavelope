@@ -72,9 +72,12 @@ What it's for:
   blocking and Spam move it whole.
 - **A contact's picture.** In the editor, a click on the picture (or Choose…) opens macOS's
   panel, or an image is dropped on it from the Finder: JPEG, PNG, WebP, GIF, TIFF, BMP, and
-  through macOS HEIC too. It's cut square from the middle, turned upright as the camera had it,
-  made 256 pixels across at most, and kept in the database as it's saved (Remove takes it off).
-  It's their picture beside their messages, on their card and on the index's.
+  through macOS HEIC too, turned upright as the camera had it. It shows under a circle, the rest
+  of it dimmed, to move and zoom: drag it (or the arrow keys), and zoom with the slider under it,
+  its − and +, the scroll wheel (about the mouse) or `=` and `-`, up to five times in. Done
+  (Return) keeps what's in the circle, 256 pixels across at most (never blown up), as they're
+  saved; Cancel (Escape, or a click beside it) keeps nothing. Remove takes it off. It's their
+  picture beside their messages, on their card and on the index's.
 - **Sorting.** Moving a message into another drawer or mailbox is sorting it: `a`, `s` and `d`,
   spam, the Trash, News, blocking its sender. Moving an approved sender's message to Spam, or
   blocking them, asks first (Return, Escape), as moving a sender to News does. Sorted from its page,
@@ -461,7 +464,8 @@ and `q` have none (`⌘E` is monospaced while writing, `⌘Q` quits), nor has `w
 | `contact_list.rs` | the Contacts tab's index: everyone, alphabetical, under their letters, on cards |
 | `contact_card.rs` | a contact's card, over their mail on their page (`ListMode::Contact`): who they are, the switch between Sort through and News, Edit, a new sender's Approve and Block |
 | `contact_editor.rs` | editing a contact, or adding one: name, addresses (the primary first), picture, saved through `Store::save_contact` |
-| `contact_picture.rs` | a picture chosen for a contact, as it's kept: square, small, upright, a PNG |
+| `contact_picture.rs` | a picture chosen for a contact, read upright, and as it's kept: what's in its circle (`Crop`, moved and zoomed), square, small, a PNG |
+| `picture_crop.rs` | a picture chosen, under a circle over the editor: dragged, zoomed with a slider, the scroll wheel or keys; Done keeps the circle |
 | `avatars.rs` | contacts' pictures as they're drawn, each read from the database once |
 | `contacts.rs` | contacts in alphabetical order, case and diacritics aside, and the letter each is under; those a search finds; those suggested as a recipient is typed (no gpui: unit tested) |
 | `underline.rs` | the line under the open drawer's name, thinning out to a point on the left and a soft tip on the right, drawn in as it opens (its outline unit tested) |
@@ -603,19 +607,21 @@ written in alphabetical order (diacritics aside), going through them with j, l, 
 Jana's page (her two threads, the archived one too) and switches her mail to News and back with
 clicks, opens a message from there and goes back to her page and the index with Escape, and opens a
 new sender's page from their message (a click on the name beside it, on the band's address, on the
-picture), approving them with the card's button. It edits Jana (`i`, the card's Edit, and `i` on
-the index): her name and another address saved with Return, `⌘S` and `⌘Return`, the primary made
-another and one taken off, an address that isn't one refused and Escape leaving it, and Rust
-Digest's address moved to her, its issue out of News with it; drops a file that isn't a picture
-on hers (refused) and a landscape picture (taken, square), saved and drawn on the index, her card
-and beside her message, then removed; searches the contacts (`novak`, then `acme` for both Maria
-Chens, no mail searched), back from one's page to what was found; and adds Zuzana by hand (New
-contact refusing nothing written, then `n`), known, on her page, under Z. Writing, it has contacts
-suggested in To, Cc and Bcc: Jana's primary address first and her other one under it, ↓ ↑ Return,
-Tab and a click picking one, her other address typed whole picked as it is, Escape closing them, ⌘Z
-taking a pick back, and no new sender, blocked one or lookalike of a known one among them. Each
-scenario's log, database and pictures (drawn by the renderer: no title bar's buttons) are in
-`target/ui-tests/<scenario>/`, in Display P3 as the window draws them (the file says so).
+picture), approving them with the card's button. It edits Jana (`i`, the card's Edit, and `i` on the
+index): her name and another address saved with Return, `⌘S` and `⌘Return`, the primary made another
+and one taken off, an address that isn't one refused and Escape leaving it, and Rust Digest's
+address moved to her, its issue out of News with it; drops a file that isn't a picture on hers
+(refused) and a landscape picture in three bands under a circle (Escape cancelling it; then zoomed
+in all the way with the slider and `=`, dragged onto the red, Done keeping that), saved and drawn on
+the index, her card and beside her message, then removed; searches the contacts (`novak`, then
+`acme` for both Maria Chens, no mail searched), back from one's page to what was found; and adds
+Zuzana by hand (New contact refusing nothing written, then `n`), known, on her page, under Z.
+Writing, it has contacts suggested in To, Cc and Bcc: Jana's primary address first and her other one
+under it, ↓ ↑ Return, Tab and a click picking one, her other address typed whole picked as it is,
+Escape closing them, ⌘Z taking a pick back, and no new sender, blocked one or lookalike of a known
+one among them. Each scenario's log, database and pictures (drawn by the renderer: no title bar's
+buttons) are in `target/ui-tests/<scenario>/`, in Display P3 as the window draws them (the file says
+so).
 The app's animations and countdowns go by gpui's clock too (`crate::now`, the real one in the
 app), so a check of something moving, or a picture of it, draws a frame every 16 ms of it, at
 once, as the window would (`Ui::wait`): a run draws the same frames every time. What needs macOS's

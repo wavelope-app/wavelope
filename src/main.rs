@@ -35,6 +35,7 @@ mod margin;
 mod navigation;
 mod original;
 mod pasteboard;
+mod picture_crop;
 mod rich;
 mod root;
 mod sample;
@@ -271,6 +272,7 @@ fn init(store: Store, cx: &mut App) {
     mail_list::bind_keys(cx);
     contact_list::bind_keys(cx);
     contact_editor::bind_keys(cx);
+    picture_crop::bind_keys(cx);
     compose::bind_keys(cx);
     confirm::bind_keys(cx);
     keys::bind_keys(cx);

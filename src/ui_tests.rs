@@ -47,8 +47,9 @@ use std::{
 };
 
 use gpui::{
-    Action, AnyWindowHandle, Bounds, ExternalPaths, FileDropEvent, Modifiers, ScrollDelta,
-    ScrollEvent, ScrollSource, TouchPhase, VisualTestAppContext, WindowBounds, point, px, size,
+    Action, AnyWindowHandle, Bounds, ExternalPaths, FileDropEvent, Modifiers, MouseButton,
+    ScrollDelta, ScrollEvent, ScrollSource, TouchPhase, VisualTestAppContext, WindowBounds, point,
+    px, size,
 };
 
 use crate::{keys, sample, store::Store, theme, window_state};
@@ -469,6 +470,31 @@ impl Ui {
             .simulate_mouse_move(self.window, position, None, Modifiers::default());
         self.cx
             .simulate_click(self.window, position, Modifiers::default());
+        self.settle();
+    }
+
+    /// Drags with the mouse from `from` to `to`, its button down all the way, in a few moves.
+    pub fn drag(&mut self, from: (i32, i32), to: (i32, i32)) {
+        let at = |(x, y): (i32, i32)| point(px(x as f32), px(y as f32));
+        let modifiers = Modifiers::default();
+        self.cx
+            .simulate_mouse_move(self.window, at(from), None, modifiers);
+        self.cx
+            .simulate_mouse_down(self.window, at(from), MouseButton::Left, modifiers);
+        self.settle();
+        for step in 1..=4 {
+            let x = from.0 + (to.0 - from.0) * step / 4;
+            let y = from.1 + (to.1 - from.1) * step / 4;
+            self.cx.simulate_mouse_move(
+                self.window,
+                at((x, y)),
+                Some(MouseButton::Left),
+                modifiers,
+            );
+            self.settle();
+        }
+        self.cx
+            .simulate_mouse_up(self.window, at(to), MouseButton::Left, modifiers);
         self.settle();
     }
 

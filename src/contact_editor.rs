@@ -3,7 +3,8 @@
 //! field at the end). Return, ⌘S or ⌘Return saves it (or Save); Escape (or Cancel) leaves it,
 //! nothing saved. An address that's someone else's says so: it moves here, their mail with it.
 //! Their picture: chosen in macOS's panel (a click on it, or Choose…), or an image dropped on it,
-//! made small and square (`contact_picture.rs`), kept as they're saved; Remove takes it off.
+//! moved and zoomed under a circle (`picture_crop.rs`), what's in the circle kept small and
+//! square (`contact_picture.rs`) as they're saved; Remove takes it off.
 
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -22,6 +23,7 @@ use crate::layout::{self, Layout};
 use crate::mail;
 use crate::mail_list::SHEET_PADDING_X;
 use crate::margin;
+use crate::picture_crop::{PictureCrop, PictureCropEvent};
 use crate::store::{Contact, ContactEdit, ContactId, PictureEdit, Store};
 use crate::text_field::{self, TextField, TextFieldEvent};
 use crate::theme::{self, Theme, theme, ui_px};
@@ -66,6 +68,8 @@ pub struct ContactEditor {
     shown: Option<Arc<Image>>,
     /// What's wrong with what's written, as saving it said, or with the picture chosen.
     error: Option<SharedString>,
+    /// A picture chosen, being moved and zoomed under its circle, over the editor.
+    cropping: Option<(Entity<PictureCrop>, Subscription)>,
     scroll: ScrollHandle,
     focus_handle: FocusHandle,
     _name_changed: Subscription,
@@ -102,6 +106,7 @@ impl ContactEditor {
             picture: PictureEdit::Keep,
             shown,
             error: None,
+            cropping: None,
             scroll: ScrollHandle::new(),
             focus_handle: cx.focus_handle(),
             _name_changed,
@@ -237,31 +242,26 @@ impl ContactEditor {
             if let Ok(Ok(Some(paths))) = chosen.await
                 && let Some(path) = paths.into_iter().next()
             {
-                this.update(cx, |this, cx| this.take_picture(path, cx)).ok();
+                this.update_in(cx, |this, window, cx| this.take_picture(path, window, cx))
+                    .ok();
             }
         })
         .detach();
     }
 
-    /// Reads the picture at `path` (made small and square, out of the way: a photo takes a
-    /// moment), to be kept as they're saved.
-    fn take_picture(&mut self, path: PathBuf, cx: &mut Context<Self>) {
+    /// Reads the picture at `path` (out of the way: a photo takes a moment), to be moved and
+    /// zoomed under its circle, over the editor (`crop`).
+    fn take_picture(&mut self, path: PathBuf, window: &mut Window, cx: &mut Context<Self>) {
         let read = cx.background_spawn(async move {
             let bytes = std::fs::read(&path)
                 .map_err(|error| format!("Couldn't read {}: {error}", path.display()))?;
-            contact_picture::prepare(&bytes)
+            contact_picture::load(&bytes)
         });
-        cx.spawn(async move |this, cx| {
+        cx.spawn_in(window, async move |this, cx| {
             let read = read.await;
-            this.update(cx, |this, cx| {
+            this.update_in(cx, |this, window, cx| {
                 match read {
-                    Ok((png, side)) => {
-                        debug_log(format_args!("took a picture: {side}×{side}"));
-                        this.shown =
-                            Some(Arc::new(Image::from_bytes(ImageFormat::Png, png.clone())));
-                        this.picture = PictureEdit::Set(png);
-                        this.error = None;
-                    }
+                    Ok(image) => this.crop(image, window, cx),
                     Err(error) => {
                         debug_log(format_args!("couldn't take the picture: {error}"));
                         this.error = Some(error.into());
@@ -272,6 +272,29 @@ impl ContactEditor {
             .ok();
         })
         .detach();
+    }
+
+    /// `image` under its circle, over the editor: Done keeps what's in it, as they're saved.
+    fn crop(&mut self, image: image::RgbaImage, window: &mut Window, cx: &mut Context<Self>) {
+        let crop = cx.new(|cx| PictureCrop::new(image, window, cx));
+        let subscription = cx.subscribe_in(&crop, window, |this, _, event, window, cx| {
+            match event {
+                PictureCropEvent::Done(png, side) => {
+                    debug_log(format_args!("took a picture: {side}×{side}"));
+                    this.shown = Some(Arc::new(Image::from_bytes(ImageFormat::Png, png.clone())));
+                    this.picture = PictureEdit::Set(png.clone());
+                    this.error = None;
+                }
+                PictureCropEvent::Cancelled => {
+                    debug_log(format_args!("cancelled cropping the picture"));
+                }
+            }
+            this.cropping = None;
+            window.focus(&this.focus_handle, cx);
+            cx.notify();
+        });
+        self.error = None;
+        self.cropping = Some((crop, subscription));
     }
 
     /// Takes their picture off, as they're saved.
@@ -301,9 +324,9 @@ impl ContactEditor {
                 cx.listener(|this, _: &ClickEvent, window, cx| this.choose_picture(window, cx)),
             )
             .drag_over::<ExternalPaths>(move |style, _, _, _| style.border_color(ring))
-            .on_drop(cx.listener(|this, paths: &ExternalPaths, _, cx| {
+            .on_drop(cx.listener(|this, paths: &ExternalPaths, window, cx| {
                 if let Some(path) = paths.paths().first() {
-                    this.take_picture(path.clone(), cx);
+                    this.take_picture(path.clone(), window, cx);
                 }
             }))
             .child(margin::picture_of(PICTURE, self.shown.clone(), theme))
@@ -550,6 +573,7 @@ impl Render for ContactEditor {
                     }))
                     .child(buttons),
             );
+        let cropping = self.cropping.as_ref().map(|(crop, _)| crop.clone());
         div()
             .id("contact editor")
             .key_context("ContactEditor")
@@ -565,30 +589,42 @@ impl Render for ContactEditor {
             )
             .on_mouse_down(
                 MouseButton::Left,
-                cx.listener(|this, _, window, cx| window.focus(&this.focus_handle, cx)),
+                cx.listener(|this, _, window, cx| {
+                    if this.cropping.is_none() {
+                        window.focus(&this.focus_handle, cx)
+                    }
+                }),
             )
+            .relative()
             .size_full()
-            .overflow_y_scroll()
-            .track_scroll(&self.scroll)
             .font_family(theme::SANS)
             .text_color(theme.text)
             .child(
-                // In the lists' and messages' column.
-                div().w_full().flex().justify_center().child(
-                    div()
-                        .w(px(Layout::for_window(window).sheet_width))
-                        .pt(px(ui::PAGE_TOP - 24.))
-                        .pb(px(120.))
-                        .child(
+                div()
+                    .id("contact editor page")
+                    .size_full()
+                    .overflow_y_scroll()
+                    .track_scroll(&self.scroll)
+                    .child(
+                        // In the lists' and messages' column.
+                        div().w_full().flex().justify_center().child(
                             div()
-                                .mt(px(24.))
-                                .mb(px(24.))
-                                .text_size(ui_px(26.))
-                                .font_weight(gpui::FontWeight::BOLD)
-                                .child(title),
-                        )
-                        .child(sheet),
-                ),
+                                .w(px(Layout::for_window(window).sheet_width))
+                                .pt(px(ui::PAGE_TOP - 24.))
+                                .pb(px(120.))
+                                .child(
+                                    div()
+                                        .mt(px(24.))
+                                        .mb(px(24.))
+                                        .text_size(ui_px(26.))
+                                        .font_weight(gpui::FontWeight::BOLD)
+                                        .child(title),
+                                )
+                                .child(sheet),
+                        ),
+                    ),
             )
+            // A picture chosen, moved and zoomed under its circle, over it all.
+            .children(cropping)
     }
 }

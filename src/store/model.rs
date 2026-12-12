@@ -296,7 +296,7 @@ pub enum PictureEdit {
     /// It stays as it is.
     #[default]
     Keep,
-    /// A new one, as it's kept (`contact_picture::prepare`: a PNG).
+    /// A new one, as it's kept (`contact_picture::cropped`: a PNG).
     Set(Vec<u8>),
     /// Taken off: none.
     Remove,
