@@ -115,6 +115,8 @@ phases.
   (the picture as it's cropped), `cropped the picture at zoom Z: S×S at X,Y` (the square kept,
   in its pixels), `picture crop at X,Y`, `zoom slider at X,Y`, `crop done button at X,Y`, `crop
   cancel button at X,Y` (`picture_crop.rs`), `loaded the picture of contact N` (`avatars.rs`),
+  `showed the card of contact N`, `hid the card of contact N` (`hover_card.rs`, the card over a
+  page),
   `editing contact N`, `adding a contact`, `cancelled editing contact N`, `cancelled adding a contact`
   (`root.rs`); `opened email N`, `showed list`, `showed tab MAILBOX`, `showed search`, `showed
   compose`, `cleared the search`, `showed settings`, `flew email N to MAILBOX`, `flew email N back
@@ -166,11 +168,16 @@ attachment's path: `images.rs`);
   (`contact_list.rs`), `news switch at X,Y`,
   `sort through switch at X,Y`, `approve contact button at X,Y`, `block contact button at X,Y`,
   `edit contact button at X,Y`, `name on the card at X,Y`, `company on the card at X,Y`, `address N
-  on the card at X,Y` (where their text starts) (`contact_card.rs`), `make primary N at X,Y`, `remove address N at
-  X,Y`, `save contact button at X,Y`, `cancel contact button at X,Y`, `contact picture at X,Y`,
+  on the card at X,Y` (where their text starts), and over a page `name on the hover card at X,Y`,
+  `company on the hover card at X,Y`, `address N on the hover card at X,Y`, `news switch on the
+  hover card at X,Y`, `sort through switch on the hover card at X,Y`, `edit button on the hover
+  card at X,Y` (`contact_card.rs`), `make primary N at X,Y`, `remove address N at X,Y`, `save
+  contact button at X,Y`, `cancel contact button at X,Y`, `contact picture at X,Y`,
   `choose picture at X,Y`, `remove picture at X,Y` (`contact_editor.rs`, N the address's place,
   from 0), `name of email N at X,Y`, `picture of email N at X,Y` (`margin.rs`: theirs,
-  a click shows their contact's page), `address of email N at X,Y` (the band's, a link to it), `clear search button at X,Y` (`email_view.rs`,
+  a click shows their contact's page), `address of email N at X,Y` (the band's, a link to it),
+  `sender of email N in the list at X,Y` (the selected row's), `clear search button at X,Y`
+  (`email_view.rs`,
   `mail_list.rs`, `root.rs`, where the test clicks, through `layout::log_position`); `added
   sample mail` (`main.rs`); `asked about emptying the trash`, `cancelled emptying the trash`,
   `asked about deleting the thread of email N`, `cancelled deleting the thread of email N`
@@ -327,7 +334,14 @@ attachment's path: `images.rs`);
   anywhere but the index it remembers where from (`Root::back`), which Escape goes back to, and
   picking a tab forgets. Showing it from a click in a window goes through
   `root::show_contact_in_main_window`, deferred (the main window can't update inside its own
-  update).
+  update). Their card shows over any page too, narrower (`contact_card::Kind::Hover`), as the
+  mouse rests on their name on a row (not in their own list), beside their message or the band's
+  address (`hover_card::over`, `over_address`): a `HoverCard` for each window (`Root`'s and
+  `EmailWindow`'s, by window id), in a layer of its own (`ui::layer::MENUS`, occluding). It goes
+  a moment after the mouse has left both (its own `on_hover` ignoring keys:
+  `HoverListenerMode::InputModalityIndependent`, so ⌘C on it keeps it), at once on a key that
+  isn't ⌘ (`observe_keystrokes`), a click beside it or a scroll. Its Edit edits in the main window
+  (`root::edit_contact_in_main_window`).
 - Lists and a message share a column (`layout::Layout`). Beside a message's sheet, in the
   margins, is who wrote it (`margin::beside`): theirs on the left, mine on the right (a message
   being written too); no address there and no buttons beside a message. A new or blocked sender's
@@ -381,6 +395,10 @@ attachment's path: `images.rs`);
 - A div's `on_mouse_move` runs only while the mouse is over it. A drag that has to go on past an
   element's edges (a selection, the cropper's) listens to the window (`window.on_mouse_event`,
   from its paint), as `TextField` does while it's selecting.
+- `on_hover` (by default) takes the mouse off an element as a key is pressed, until it moves
+  again: a hover that has to last through a key says `HoverListenerMode::InputModalityIndependent`.
+  A key listener registered from an element's paint (`window.on_key_event`) hears only keys whose
+  focus is inside it; one for any key in the window is `cx.observe_keystrokes`.
 - Key bindings only match when something in the window has focus: with the focused element
   gone from the tree, dispatch starts at the root, which has no key context. `Root` refocuses
   its page when that happens (`on_focus_lost`).

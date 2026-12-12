@@ -62,12 +62,19 @@ What it's for:
   goes back to the message (from the index, to the index). No drawers in Contacts. A contact's name
   is the one their mail goes by, in lists and threads; mail coming in fills it in only when it's
   empty.
+- **Their card over the page.** The mouse resting on someone's name on a list's row, their name
+  or picture beside their message, or the band's address shows their card, a narrower one, after
+  half a second: their picture, name, company and addresses (text to select and copy), what they
+  are, the switch for where their mail goes, and Edit (the editor, over their page in the main
+  window). It stays while the mouse goes onto it, and goes a moment after the mouse has left both
+  it and their name, at once with a key (not a ⌘ one: ⌘C copies from it), a click beside it or a
+  scroll. Not on their own page.
 - **Editing a contact.** `i` on their page or the index (or the card's Edit): their name, the
   company they're with (on their card under their name, by a building; none if it's empty), and
   their addresses, the primary first, another made the primary or taken off, one added in the
   empty field at the end (another comes under it). Return, `⌘S` or `⌘Return` saves; Escape leaves
-  it as it was. What isn't an address is said, and nothing saved. An address that's someone else's says
-  so and moves here with their mail, filed as this contact's is (out of Blocked, into News or
+  it as it was. What isn't an address is said, and nothing saved. An address that's someone else's
+  says so and moves here with their mail, filed as this contact's is (out of Blocked, into News or
   Sort through, as the switch has it); the contact it leaves, with no address left, goes. One
   taken off that has written is a contact of its own again, as this one was. A thread is
   someone's when all the mail that came in it is theirs, from any of their addresses: News,
@@ -464,9 +471,10 @@ and `q` have none (`⌘E` is monospaced while writing, `⌘Q` quits), nor has `w
 | `tab_pill.rs` | the open tab's pill sliding over to the next one |
 | `mail_list.rs` | the list of messages (a mailbox's, a search's, a contact's under their card): its name over it (the Trash's with how long it keeps mail; under its mail, "Permanently delete all"), and the dates over a mailbox's, paged; a row leaving shrinks into its envelope where it was, the rows under it rising into its room (and one coming back grows out of it) |
 | `contact_list.rs` | the Contacts tab's index: everyone, alphabetical, under their letters, on cards |
-| `contact_card.rs` | a contact's card (`ContactCard`, a view the list keeps), over their mail on their page (`ListMode::Contact`): who they are, their name and addresses to select, the switch between Sort through and News, Edit, a new sender's Approve and Block |
+| `contact_card.rs` | a contact's card (`ContactCard`, a view): over their mail on their page (`ListMode::Contact`, the list keeps it), or narrower over any page (`Kind::Hover`, `hover_card.rs`): who they are, their name, company and addresses to select, the switch between Sort through and News, Edit, a new sender's Approve and Block (on their page) |
 | `contact_editor.rs` | editing a contact, or adding one: name, addresses (the primary first), picture, saved through `Store::save_contact` |
 | `contact_picture.rs` | a picture chosen for a contact, read upright, and as it's kept: what's in its circle (`Crop`, moved and zoomed), square, small, a PNG |
+| `hover_card.rs` | a contact's card over the page (`contact_card::Kind::Hover`) as the mouse rests on their name, picture or address: one for each window, shown after a moment, hidden as the mouse leaves it, a key, a click beside it |
 | `picture_crop.rs` | a picture chosen, under a circle over the editor: dragged, zoomed with a slider, the scroll wheel or keys; Done keeps the circle |
 | `avatars.rs` | contacts' pictures as they're drawn, each read from the database once |
 | `contacts.rs` | contacts in alphabetical order, case and diacritics aside, and the letter each is under; those a search finds; those suggested as a recipient is typed (no gpui: unit tested) |
@@ -613,18 +621,22 @@ picture), approving them with the card's button. It edits Jana (`i`, the card's 
 index): her name, her company (on her card, under her name) and another address saved with Return,
 `⌘S` and `⌘Return`, the primary made another and one taken off, an address that isn't one refused
 and Escape leaving it, and Rust Digest's address moved to her, its issue out of News with it; drops
-a file that isn't a picture on hers
-(refused) and a landscape picture in three bands under a circle (Escape cancelling it; then zoomed
-in all the way with the slider and `=`, dragged onto the red, Done keeping that), saved and drawn on
-the index, her card and beside her message, then removed; searches the contacts (`novak`, then
-`acme` for both Maria Chens, no mail searched), back from one's page to what was found; and adds
-Zuzana by hand (New contact refusing nothing written, then `n`), known, on her page, under Z.
+a file that isn't a picture on hers (refused) and a landscape picture in three bands under a circle
+(Escape cancelling it; then zoomed in all the way with the slider and `=`, dragged onto the red,
+Done keeping that), saved and drawn on the index, her card and beside her message, then removed;
+searches the contacts (`novak`, then `acme` for both Maria Chens, no mail searched), back from one's
+page to what was found; and adds Zuzana by hand (New contact refusing nothing written, then `n`),
+known, on her page, under Z.
 Writing, it has contacts suggested in To, Cc and Bcc: Jana's primary address first and her other one
 under it, ↓ ↑ Return, Tab and a click picking one, her other address typed whole picked as it is,
 Escape closing them, ⌘Z taking a pick back, and no new sender, blocked one or lookalike of a known
-one among them. Each scenario's log, database and pictures (drawn by the renderer: no title bar's
-buttons) are in `target/ui-tests/<scenario>/`, in Display P3 as the window draws them (the file says
-so).
+one among them. The mouse resting on a new sender's name on her row shows her card after a moment
+(not at once): her name and address dragged across and copied, it staying while the mouse is on it,
+going a moment after it has left (at once with `k`, or a click beside it); on her name beside her
+message and the band's address the same, its switch sending her mail to News and back, and its
+Edit opening the editor over her page. Each scenario's log, database and pictures (drawn by the
+renderer: no title bar's buttons) are in `target/ui-tests/<scenario>/`, in Display P3 as the window
+draws them (the file says so).
 The app's animations and countdowns go by gpui's clock too (`crate::now`, the real one in the
 app), so a check of something moving, or a picture of it, draws a frame every 16 ms of it, at
 once, as the window would (`Ui::wait`): a run draws the same frames every time. What needs macOS's

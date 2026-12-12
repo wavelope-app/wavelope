@@ -672,10 +672,12 @@ scenario_compose() {
 }
 
 scenario_contacts() {
-  # The index, a contact's page, editing, pictures and the suggestions under To are tested off
-  # screen (src/ui_tests/contacts.rs, edit_contact.rs, recipients.rs). Here, what's macOS's: ⇧Tab
-  # through the editor's fields, the arrow keys under a picture's circle, and ↓, ↑ and Escape in
-  # the suggestions (keys with no character of their own), and the open panel Choose… opens.
+  # The index, a contact's page, editing, pictures, the suggestions under To and the card over a
+  # page are tested off screen (src/ui_tests/contacts.rs, edit_contact.rs, recipients.rs,
+  # hover_card.rs). Here, what's macOS's: ⇧Tab through the editor's fields, the arrow keys under a
+  # picture's circle, and ↓, ↑ and Escape in the suggestions (keys with no character of their
+  # own), the open panel Choose… opens, and a contact's card over the page as macOS moves the
+  # mouse onto their name.
   step "In the editor, Tab and ⇧Tab go from field to field"
   key $KEY_5
   check "5 shows the contacts" wait_for 3 log_has "showed tab contacts"
@@ -762,6 +764,25 @@ scenario_contacts() {
   check "Escape closes them" wait_for 3 log_since "dismissed the suggestions"
   key $KEY_ESCAPE
   check "Escape again closes the message, kept" wait_for 3 log_since "closed compose"
+
+  step "The mouse resting on a row's sender shows their card; moved away, it goes"
+  key $KEY_1
+  check "1: the Inbox" wait_for 3 log_since "showed tab inbox"
+  key $KEY_G
+  key $KEY_J
+  key $KEY_J
+  key $KEY_J
+  sleep 0.3
+  email=$(grep -o 'selected email [0-9]*' "$log" | tail -1 | grep -o '[0-9]*$')
+  check "who it's from is on its row" wait_for 3 log_has "sender of email $email in the list at "
+  position=$(at "sender of email $email in the list")
+  log_mark
+  move_to "${position%,*}" "${position#*,}"
+  check "their card, after a moment" wait_for 3 log_since "showed the card of contact "
+  sleep 0.3
+  shot 19e-hover-card
+  move_to 40 "$((WH - 160))"
+  check "moved away: it goes" wait_for 3 log_since "hid the card of contact "
 }
 
 scenario_news() {

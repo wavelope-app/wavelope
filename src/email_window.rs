@@ -14,6 +14,7 @@ use crate::compose::{ComposeKind, save_before_leaving};
 use crate::confirm::{self, Asking, Asks};
 use crate::debug_log;
 use crate::email_view::EmailView;
+use crate::hover_card::HoverCard;
 use crate::keys::*;
 use crate::mail::{self, MailAction, MailEvent};
 use crate::root;
@@ -61,6 +62,8 @@ pub struct EmailWindow {
     title_bar: ui::TitleBar,
     /// A question over the page (`confirm.rs`: before something that lasts), with the keyboard.
     asking: Option<Asking>,
+    /// Someone's card over the page, as the mouse rests on their name (`hover_card.rs`).
+    hover_card: Entity<HoverCard>,
     _subscriptions: Vec<Subscription>,
 }
 
@@ -94,6 +97,7 @@ impl EmailWindow {
             subject: subject.into(),
             title_bar: ui::TitleBar::default(),
             asking: None,
+            hover_card: cx.new(|cx| HoverCard::new(window, cx)),
             _subscriptions: subscriptions,
         }
     }
@@ -253,7 +257,8 @@ impl Render for EmailWindow {
                     .overflow_hidden()
                     .bg(theme.background)
                     .child(content)
-                    .children(self.asking.as_ref().map(Asking::render)),
+                    .children(self.asking.as_ref().map(Asking::render))
+                    .child(self.hover_card.clone()),
             )
     }
 }

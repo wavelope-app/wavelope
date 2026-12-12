@@ -524,7 +524,7 @@ impl MailList {
             }
             (Some(contact), None) => {
                 let (contact, list) = (contact.clone(), cx.entity().downgrade());
-                self.card = Some(cx.new(|cx| ContactCard::new(contact, newest, list, cx)));
+                self.card = Some(cx.new(|cx| ContactCard::page(contact, newest, list, cx)));
             }
             (None, _) => self.card = None,
         }
@@ -1036,7 +1036,7 @@ impl MailList {
                     cx.emit(MailListEvent::Open(id));
                 }
             }))
-            .child(self.render_face(email, 1., cx))
+            .child(self.render_face(email, 1., Some(dotted), cx))
             .children(dotted.then(|| dot(SHEET_PADDING_Y, 1., theme)))
             .children(fold::corner(folding, FOLD, theme))
             // Where the selected one is, for the e2e test (its middle, as it's drawn).
@@ -1057,10 +1057,18 @@ impl MailList {
         div().mb(px(SHEET_GAP)).child(sheet).into_any_element()
     }
 
-    /// What's on a message's sheet, `scale` times its size (shrinking into its envelope): on the
-    /// first line its subject, how many messages its thread has, its attachments; on the second
-    /// who it's from and the start of its text.
-    fn render_face(&self, email: &EmailSummary, scale: f32, cx: &App) -> gpui::Div {
+    /// What's on a message's sheet, `scale` times its size (shrinking into its envelope: then
+    /// `selected` is none): on the first line its subject, how many messages its thread has, its
+    /// attachments; on the second who it's from and the start of its text. As it's listed, the
+    /// mouse resting on the name of who it's from shows their card (`hover_card.rs`; not on
+    /// their own page, where their card is).
+    fn render_face(
+        &self,
+        email: &EmailSummary,
+        scale: f32,
+        selected: Option<bool>,
+        cx: &App,
+    ) -> gpui::Div {
         let z = |size: f32| px(size * scale);
         let theme = theme(cx);
         let outgoing = email.is_outgoing();
@@ -1160,11 +1168,42 @@ impl MailList {
                 this.child(new_sender_mark(theme, scale).mr(z(MARK_GAP - CHEVRON_GAP)))
             })
             // A little darker than the text after it, as dark as a heading.
-            .child(render_who(email, scale).text_color(if new_sender {
-                theme.new_sender
-            } else {
-                theme.heading
-            }))
+            .child({
+                let who = render_who(email, scale).text_color(if new_sender {
+                    theme.new_sender
+                } else {
+                    theme.heading
+                });
+                let theirs = !outgoing && !matches!(self.mode, ListMode::Contact(_));
+                match selected.filter(|_| theirs) {
+                    Some(selected) => {
+                        let (id, address) = (email.id, email.from.email.clone());
+                        who.id(SharedString::from(format!("sender of email {id}")))
+                            .relative()
+                            .on_hover(move |hovered: &bool, window, cx| {
+                                crate::hover_card::over_address(&address, *hovered, window, cx)
+                            })
+                            // The selected one's, for the tests to rest the mouse on.
+                            .when(selected, |this| {
+                                this.child(
+                                    canvas(
+                                        move |bounds, _, _| {
+                                            let what = format!("sender of email {id} in the list");
+                                            layout::log_position(what, bounds.center())
+                                        },
+                                        |_, _, _, _| {},
+                                    )
+                                    .absolute()
+                                    .top_0()
+                                    .left_0()
+                                    .size_full(),
+                                )
+                            })
+                            .into_any_element()
+                    }
+                    None => who.into_any_element(),
+                }
+            })
             .when(!preview.is_empty(), |this| {
                 this.child(icon(
                     "icons/chevron-right.svg",
@@ -1231,7 +1270,7 @@ impl MailList {
                 .w_full()
                 .px(px(SHEET_PADDING_X * scale))
                 .opacity(shows)
-                .child(self.render_face(email, scale, cx))
+                .child(self.render_face(email, scale, None, cx))
         });
         let sheet = div()
             .relative()

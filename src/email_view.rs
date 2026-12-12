@@ -1403,7 +1403,15 @@ impl EmailView {
                                 .child(ui::name_dot(theme))
                                 .child({
                                     let address = message.texts.address.clone();
+                                    let theirs = email.from.email.clone();
                                     div()
+                                        .id("band's address")
+                                        // Their card, as the mouse rests on it.
+                                        .on_hover(move |hovered: &bool, window, cx| {
+                                            crate::hover_card::over_address(
+                                                &theirs, *hovered, window, cx,
+                                            )
+                                        })
                                         .relative()
                                         .min_w_0()
                                         .text_size(ui_px(15.))

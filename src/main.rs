@@ -21,6 +21,7 @@ mod fonts;
 mod format;
 mod glide;
 mod help;
+mod hover_card;
 mod images;
 mod input_log;
 mod input_source;

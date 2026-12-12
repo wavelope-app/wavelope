@@ -21,6 +21,7 @@ mod delete;
 mod diacritics;
 mod drawers;
 mod edit_contact;
+mod hover_card;
 mod later;
 mod lists;
 mod menu;
@@ -73,6 +74,7 @@ const SCENARIOS: &[(&str, Scenario)] = &[
     ("block", block::run),
     ("menu", menu::run),
     ("edit-contact", edit_contact::run),
+    ("hover-card", hover_card::run),
     ("delete", delete::run),
     ("news", news::run),
     ("archive", archive::run),

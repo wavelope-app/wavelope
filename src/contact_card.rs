@@ -1,9 +1,13 @@
-//! A contact's card, heading their page (the main list in `ListMode::Contact`, their mail under
-//! it): their picture, their name, the company they're with (if it's written on them) and their
-//! addresses (the primary first; text to select and copy, read-only `TextField`s), what they are (known, a new sender, blocked), and where their mail
-//! goes, Sort through or News, a switch. A new sender's has Approve and Block, a blocked one's
-//! Approve, the band's buttons (`q`, `e`), on their newest message; every card has Edit (`i`:
-//! `contact_editor.rs`).
+//! A contact's card: their picture, their name, the company they're with (if it's written on
+//! them) and their addresses (the primary first; text to select and copy, read-only
+//! `TextField`s), what they are (known, a new sender, blocked), and where their mail goes, Sort
+//! through or News, a switch; Edit (`contact_editor.rs`).
+//!
+//! It heads their page (`Kind::Page`: the main list in `ListMode::Contact`, their mail under it),
+//! where a new sender's has Approve and Block too, a blocked one's Approve, the band's buttons
+//! (`q`, `e`), on their newest message, and Edit is `i`. A narrower one shows over a page as the
+//! mouse rests on their name, picture or address (`Kind::Hover`, `hover_card.rs`), its Edit
+//! opening the editor on their page in the main window.
 
 use gpui::{
     AnyElement, ClickEvent, Context, Entity, Hsla, WeakEntity, Window, canvas, div, prelude::*, px,
@@ -15,43 +19,91 @@ use crate::layout;
 use crate::mail;
 use crate::mail_list::{MailList, SHEET_PADDING_X};
 use crate::margin;
-use crate::store::{Contact, ContactStatus, EmailId};
+use crate::store::{Contact, ContactId, ContactStatus, EmailId};
 use crate::text_field::TextField;
 use crate::theme::{self, Theme, UI_SCALE, theme, ui_px};
 use crate::ui::{self, ButtonKind, icon};
 
-const PADDING_Y: f32 = 26.;
-const PICTURE: f32 = 88.;
-const PICTURE_GAP: f32 = 24.;
-const NAME_SIZE: f32 = 28. * UI_SCALE;
-const NAME_LINE_HEIGHT: f32 = 36. * UI_SCALE;
-const COMPANY_SIZE: f32 = 16. * UI_SCALE;
-const COMPANY_LINE_HEIGHT: f32 = 26. * UI_SCALE;
-const ADDRESS_SIZE: f32 = 15. * UI_SCALE;
-const ADDRESS_LINE_HEIGHT: f32 = 22. * UI_SCALE;
-const STATUS_GAP: f32 = 10.;
-const STATUS_LINE_HEIGHT: f32 = 22. * UI_SCALE;
-/// The rule between who they are and where their mail goes, and the room on each side of it.
-const RULE_GAP: f32 = 20.;
-/// The switch and the buttons: as tall as a button with its key (`ui::key_button`).
+/// A card's measures: the page's, or the narrower one over a page.
+struct Measures {
+    padding_x: f32,
+    padding_y: f32,
+    picture: f32,
+    picture_gap: f32,
+    name_size: f32,
+    name_line_height: f32,
+    company_size: f32,
+    company_line_height: f32,
+    address_size: f32,
+    address_line_height: f32,
+    status_gap: f32,
+    status_size: f32,
+    status_line_height: f32,
+    /// The rule between who they are and where their mail goes, and the room on each side of it.
+    rule_gap: f32,
+    switch_size: f32,
+}
+
+const PAGE: Measures = Measures {
+    padding_x: SHEET_PADDING_X,
+    padding_y: 26.,
+    picture: 88.,
+    picture_gap: 24.,
+    name_size: 28. * UI_SCALE,
+    name_line_height: 36. * UI_SCALE,
+    company_size: 16. * UI_SCALE,
+    company_line_height: 26. * UI_SCALE,
+    address_size: 15. * UI_SCALE,
+    address_line_height: 22. * UI_SCALE,
+    status_gap: 10.,
+    status_size: 14. * UI_SCALE,
+    status_line_height: 22. * UI_SCALE,
+    rule_gap: 20.,
+    switch_size: 14. * UI_SCALE,
+};
+
+const HOVER: Measures = Measures {
+    padding_x: 20.,
+    padding_y: 18.,
+    picture: 56.,
+    picture_gap: 16.,
+    name_size: 19. * UI_SCALE,
+    name_line_height: 26. * UI_SCALE,
+    company_size: 14. * UI_SCALE,
+    company_line_height: 21. * UI_SCALE,
+    address_size: 13.5 * UI_SCALE,
+    address_line_height: 20. * UI_SCALE,
+    status_gap: 6.,
+    status_size: 13. * UI_SCALE,
+    status_line_height: 20. * UI_SCALE,
+    rule_gap: 14.,
+    switch_size: 13. * UI_SCALE,
+};
+
+/// The card over a page: this wide.
+pub const HOVER_WIDTH: f32 = 400.;
+/// The page's switch and buttons: as tall as a button with its key (`ui::key_button`).
 const CONTROLS_HEIGHT: f32 = 34. * UI_SCALE;
-/// Under the card, before their mail's first date.
+/// Under the page's card, before their mail's first date.
 const BELOW: f32 = 26.;
 /// Its corners: a card, not a sheet of paper.
 const RADIUS: f32 = 12.;
 
-/// How tall a contact's card's row is, the room under it too: taller with each address, and with
-/// a company.
+/// How tall a contact's card's row is on their page, the room under it too: taller with each
+/// address, and with a company.
 pub fn height(contact: &Contact) -> f32 {
     let lines = contact.addresses.len() as f32;
     let company = if has_company(contact) {
-        COMPANY_LINE_HEIGHT
+        PAGE.company_line_height
     } else {
         0.
     };
-    let who =
-        NAME_LINE_HEIGHT + company + lines * ADDRESS_LINE_HEIGHT + STATUS_GAP + STATUS_LINE_HEIGHT;
-    2. * PADDING_Y + who.max(PICTURE) + 2. * RULE_GAP + 1. + CONTROLS_HEIGHT + BELOW
+    let who = PAGE.name_line_height
+        + company
+        + lines * PAGE.address_line_height
+        + PAGE.status_gap
+        + PAGE.status_line_height;
+    2. * PAGE.padding_y + who.max(PAGE.picture) + 2. * PAGE.rule_gap + 1. + CONTROLS_HEIGHT + BELOW
 }
 
 fn has_company(contact: &Contact) -> bool {
@@ -82,14 +134,21 @@ fn status(contact: &Contact, theme: &Theme) -> (&'static str, &'static str, &'st
     }
 }
 
+/// Where a card is.
+pub enum Kind {
+    /// Heading their page, the list's whose selection Approve and Block go to first.
+    Page(WeakEntity<MailList>),
+    /// Over a page, as the mouse rests on them.
+    Hover,
+}
+
 /// A contact's card: theirs as it was read last, its name and addresses in fields to select from.
 pub struct ContactCard {
+    kind: Kind,
     contact: Contact,
     /// Their newest message: what Approve and Block act on, as the band's buttons do on the
-    /// message open. None, nothing from them: no Approve or Block.
+    /// message open. None, nothing from them (or over a page): no Approve or Block.
     newest: Option<EmailId>,
-    /// The list whose page it heads, whose selection Approve and Block go to first.
-    list: WeakEntity<MailList>,
     name: Entity<TextField>,
     company: Entity<TextField>,
     /// One for each of their addresses, the primary first.
@@ -97,24 +156,38 @@ pub struct ContactCard {
 }
 
 impl ContactCard {
-    pub fn new(
+    /// The card heading their page, in `list`.
+    pub fn page(
         contact: Contact,
         newest: Option<EmailId>,
         list: WeakEntity<MailList>,
         cx: &mut Context<Self>,
     ) -> Self {
+        Self::new(Kind::Page(list), contact, newest, cx)
+    }
+
+    /// The narrower card over a page.
+    pub fn hover(contact: Contact, cx: &mut Context<Self>) -> Self {
+        Self::new(Kind::Hover, contact, None, cx)
+    }
+
+    fn new(kind: Kind, contact: Contact, newest: Option<EmailId>, cx: &mut Context<Self>) -> Self {
         let name = cx.new(|cx| TextField::read_only(contact.shown_name(), cx));
         let company = cx.new(|cx| TextField::read_only(contact.company.trim(), cx));
         let mut card = Self {
+            kind,
             contact,
             newest,
-            list,
             name,
             company,
             addresses: Vec::new(),
         };
         card.set(card.contact.clone(), newest, cx);
         card
+    }
+
+    pub fn id(&self) -> ContactId {
+        self.contact.id
     }
 
     /// Shows `contact` as they are now: the selection stays in a field whose text is the same.
@@ -141,6 +214,24 @@ impl ContactCard {
         self.newest = newest;
         cx.notify();
     }
+
+    fn hovering(&self) -> bool {
+        matches!(self.kind, Kind::Hover)
+    }
+
+    fn measures(&self) -> &'static Measures {
+        if self.hovering() { &HOVER } else { &PAGE }
+    }
+
+    /// What a part of it is called where it's logged (`layout::log_position`), for the tests:
+    /// `name on the card`, or over a page `name on the hover card`.
+    fn spot(&self, page: &str, hover: &str) -> String {
+        if self.hovering() {
+            format!("{hover} on the hover card")
+        } else {
+            page.to_string()
+        }
+    }
 }
 
 impl Render for ContactCard {
@@ -152,61 +243,70 @@ impl Render for ContactCard {
 fn render(card: &ContactCard, cx: &mut Context<ContactCard>) -> AnyElement {
     let theme = &theme(cx).clone();
     let contact = &card.contact;
+    let size = card.measures();
+    let hovering = card.hovering();
     let named = !contact.name.trim().is_empty();
     let (symbol, word, meaning, color) = status(contact, theme);
     // A field wraps: one too long for the card stays on its line, cut off.
     let name = div()
-        .h(px(NAME_LINE_HEIGHT))
+        .h(px(size.name_line_height))
         .overflow_hidden()
-        .text_size(px(NAME_SIZE))
-        .line_height(px(NAME_LINE_HEIGHT))
+        .text_size(px(size.name_size))
+        .line_height(px(size.name_line_height))
         .font_weight(gpui::FontWeight::BOLD)
         .text_color(theme.text)
         .when(!named, |this| this.font_family(theme::MONO))
         .relative()
         .child(card.name.clone())
-        .child(start("name on the card".into()));
+        .child(start(card.spot("name on the card", "name")));
     // The company they're with, under their name, by a building.
     let company = has_company(contact).then(|| {
         div()
-            .h(px(COMPANY_LINE_HEIGHT))
+            .h(px(size.company_line_height))
             .flex()
             .items_center()
             .gap(px(7.))
-            .child(icon("icons/building-2.svg", 16., theme.secondary_text))
+            .child(icon(
+                "icons/building-2.svg",
+                size.company_size,
+                theme.secondary_text,
+            ))
             .child(
                 div()
                     .min_w_0()
-                    .h(px(COMPANY_LINE_HEIGHT))
+                    .h(px(size.company_line_height))
                     .overflow_hidden()
-                    .text_size(px(COMPANY_SIZE))
-                    .line_height(px(COMPANY_LINE_HEIGHT))
+                    .text_size(px(size.company_size))
+                    .line_height(px(size.company_line_height))
                     .font_weight(gpui::FontWeight::MEDIUM)
                     .text_color(theme.secondary_text)
                     .relative()
                     .child(card.company.clone())
-                    .child(start("company on the card".into())),
+                    .child(start(card.spot("company on the card", "company"))),
             )
     });
     let several = contact.addresses.len() > 1;
     let addresses = card.addresses.iter().enumerate().map(|(index, address)| {
         div()
-            .h(px(ADDRESS_LINE_HEIGHT))
+            .h(px(size.address_line_height))
             .flex()
             .items_center()
             .gap(px(8.))
             .child(
                 div()
                     .min_w_0()
-                    .h(px(ADDRESS_LINE_HEIGHT))
+                    .h(px(size.address_line_height))
                     .overflow_hidden()
                     .font_family(theme::MONO)
-                    .text_size(px(ADDRESS_SIZE))
-                    .line_height(px(ADDRESS_LINE_HEIGHT))
+                    .text_size(px(size.address_size))
+                    .line_height(px(size.address_line_height))
                     .text_color(theme.secondary_text)
                     .relative()
                     .child(address.clone())
-                    .child(start(format!("address {index} on the card"))),
+                    .child(start(card.spot(
+                        &format!("address {index} on the card"),
+                        &format!("address {index}"),
+                    ))),
             )
             .when(several && index == 0, |this| {
                 this.child(
@@ -218,14 +318,15 @@ fn render(card: &ContactCard, cx: &mut Context<ContactCard>) -> AnyElement {
                 )
             })
     });
+    // Over a page, the word alone: no room for what it means.
     let status_line = div()
-        .mt(px(STATUS_GAP))
-        .h(px(STATUS_LINE_HEIGHT))
+        .mt(px(size.status_gap))
+        .h(px(size.status_line_height))
         .flex()
         .items_center()
         .gap(px(7.))
-        .text_size(ui_px(14.))
-        .child(icon(symbol, 16., color))
+        .text_size(px(size.status_size))
+        .child(icon(symbol, size.status_size + 2., color))
         .child(
             div()
                 .flex_none()
@@ -233,19 +334,20 @@ fn render(card: &ContactCard, cx: &mut Context<ContactCard>) -> AnyElement {
                 .text_color(color)
                 .child(word),
         )
-        .child(ui::name_dot(theme))
-        .child(
-            div()
-                .min_w_0()
-                .truncate()
-                .text_color(theme.secondary_text)
-                .child(meaning),
-        );
+        .when(!hovering, |this| {
+            this.child(ui::name_dot(theme)).child(
+                div()
+                    .min_w_0()
+                    .truncate()
+                    .text_color(theme.secondary_text)
+                    .child(meaning),
+            )
+        });
     let who = div()
         .flex()
-        .gap(px(PICTURE_GAP))
+        .gap(px(size.picture_gap))
         .child(margin::picture_of(
-            PICTURE,
+            size.picture,
             contact
                 .has_picture
                 .then(|| crate::avatars::of(contact.id, cx))
@@ -263,51 +365,75 @@ fn render(card: &ContactCard, cx: &mut Context<ContactCard>) -> AnyElement {
                 .children(addresses)
                 .child(status_line),
         );
-    let rule = div().my(px(RULE_GAP)).h(px(1.)).bg(theme.separator);
+    let rule = div().my(px(size.rule_gap)).h(px(1.)).bg(theme.separator);
+    let sheet = div()
+        .px(px(size.padding_x))
+        .py(px(size.padding_y))
+        .rounded(px(RADIUS))
+        .bg(theme.sheet)
+        .child(who)
+        .child(rule);
+    if hovering {
+        // The switch under what it's for, and Edit beside it: no room for both on a line.
+        let controls = div()
+            .flex()
+            .items_center()
+            .justify_between()
+            .gap(px(12.))
+            .child(switch(card, cx))
+            .child(hover_edit(card, theme));
+        return sheet
+            .w(px(HOVER_WIDTH))
+            .border_1()
+            .border_color(theme.border)
+            .shadow(theme::sheet_shadow(theme))
+            .child(
+                div()
+                    .mb(px(8.))
+                    .text_size(ui_px(12.))
+                    .text_color(theme.secondary_text)
+                    .child("Their mail goes to"),
+            )
+            .child(controls)
+            .into_any_element();
+    }
     let controls = div()
         .h(px(CONTROLS_HEIGHT))
         .flex()
         .items_center()
         .justify_between()
         .gap(px(12.))
-        .child(where_mail_goes(contact, cx))
+        .child(
+            div()
+                .flex()
+                .items_center()
+                .gap(px(10.))
+                .child(
+                    div()
+                        .flex_none()
+                        .text_size(ui_px(15.))
+                        .text_color(theme.secondary_text)
+                        .child("Their mail goes to"),
+                )
+                .child(switch(card, cx)),
+        )
         .child(buttons(card, cx));
     div()
         .pb(px(BELOW))
-        .child(
-            div()
-                .px(px(SHEET_PADDING_X))
-                .py(px(PADDING_Y))
-                .rounded(px(RADIUS))
-                .bg(theme.sheet)
-                .shadow(theme::card_shadow(theme))
-                .child(who)
-                .child(rule)
-                .child(controls),
-        )
+        .child(sheet.shadow(theme::card_shadow(theme)).child(controls))
         .into_any_element()
 }
 
-/// "Their mail goes to", and the switch: Sort through (the inbox) or News; blocked, Blocked.
-fn where_mail_goes(contact: &Contact, cx: &mut Context<ContactCard>) -> AnyElement {
+/// Where their mail goes: Sort through (the inbox) or News, a switch; blocked, Blocked.
+fn switch(card: &ContactCard, cx: &mut Context<ContactCard>) -> AnyElement {
     let theme = &theme(cx).clone();
-    let label = div()
-        .flex_none()
-        .text_size(ui_px(15.))
-        .text_color(theme.secondary_text)
-        .child("Their mail goes to");
+    let contact = &card.contact;
+    let size = card.measures();
     if contact.blocked {
         return div()
-            .flex()
-            .items_center()
-            .gap(px(6.))
-            .child(label)
-            .child(
-                div()
-                    .text_size(ui_px(15.))
-                    .font_weight(gpui::FontWeight::SEMIBOLD)
-                    .child("Blocked"),
-            )
+            .text_size(px(size.switch_size + 1.))
+            .font_weight(gpui::FontWeight::SEMIBOLD)
+            .child("Blocked")
             .into_any_element();
     }
     let segment = |news: bool, cx: &mut Context<ContactCard>| {
@@ -333,11 +459,11 @@ fn where_mail_goes(contact: &Contact, cx: &mut Context<ContactCard>) -> AnyEleme
             .id(code)
             .relative()
             .h_full()
-            .px(px(14.))
+            .px(px(if card.hovering() { 12. } else { 14. }))
             .flex()
             .items_center()
             .rounded_full()
-            .text_size(ui_px(14.))
+            .text_size(px(size.switch_size))
             .font_weight(gpui::FontWeight::MEDIUM)
             .map(|this| {
                 if on {
@@ -354,25 +480,54 @@ fn where_mail_goes(contact: &Contact, cx: &mut Context<ContactCard>) -> AnyEleme
                 result.log_err("move a contact's mail");
             }))
             .child(name)
-            // Where it is, for the tests to click: `news switch`, `sort through switch`.
-            .child(position(format!("{code} switch")))
+            // Where it is, for the tests to click: `news switch`, `sort through switch` (`… on
+            // the hover card`).
+            .child(position(
+                card.spot(&format!("{code} switch"), &format!("{code} switch")),
+            ))
     };
     div()
+        .flex_none()
+        .h(px(if card.hovering() { 30. } else { 32. } * UI_SCALE))
+        .p(px(3.))
+        .flex()
+        .rounded_full()
+        .border_1()
+        .border_color(theme.border)
+        .child(segment(false, cx))
+        .child(segment(true, cx))
+        .into_any_element()
+}
+
+/// The card's Edit over a page: their page in the main window, the editor over it.
+fn hover_edit(card: &ContactCard, theme: &Theme) -> AnyElement {
+    let id = card.contact.id;
+    let hover = theme.hover;
+    div()
+        .id("edit on the hover card")
+        .relative()
+        .flex_none()
+        .h(ui_px(30.))
+        .px(px(12.))
         .flex()
         .items_center()
-        .gap(px(10.))
-        .child(label)
-        .child(
-            div()
-                .h(ui_px(32.))
-                .p(px(3.))
-                .flex()
-                .rounded_full()
-                .border_1()
-                .border_color(theme.border)
-                .child(segment(false, cx))
-                .child(segment(true, cx)),
-        )
+        .gap(px(6.))
+        .rounded(px(9.))
+        .border_1()
+        .border_color(theme.border)
+        .bg(theme.sheet)
+        .cursor_pointer()
+        .hover(move |style| style.bg(hover))
+        .text_size(ui_px(14.))
+        .font_weight(gpui::FontWeight::MEDIUM)
+        .text_color(theme.text)
+        .child(icon("icons/square-pen.svg", 14., theme.icon))
+        .child("Edit")
+        .on_click(move |_: &ClickEvent, _, cx| {
+            crate::hover_card::hide_all(cx);
+            crate::root::edit_contact_in_main_window(id, cx);
+        })
+        .child(position(card.spot("edit contact button", "edit button")))
         .into_any_element()
 }
 
@@ -392,7 +547,9 @@ fn buttons(card: &ContactCard, cx: &mut Context<ContactCard>) -> AnyElement {
     else {
         return row.into_any_element();
     };
-    let list = card.list.clone();
+    let Kind::Page(list) = &card.kind else {
+        return row.into_any_element();
+    };
     let button = |id: &'static str, label, key, kind, block: bool| {
         let list = list.clone();
         ui::key_button(id, label, key, kind, theme)
@@ -445,10 +602,9 @@ fn position(what: String) -> impl IntoElement {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::store::ContactId;
 
     #[test]
-    fn a_card_is_taller_with_each_address_but_never_shorter_than_its_picture() {
+    fn a_card_is_taller_with_each_address_and_a_company_but_never_shorter_than_its_picture() {
         let mut contact = Contact {
             id: ContactId(1),
             name: "Jana".into(),
@@ -463,8 +619,12 @@ mod tests {
         let one = height(&contact);
         contact.addresses.push("jana@work.example".into());
         let two = height(&contact);
-        assert!((two - one - ADDRESS_LINE_HEIGHT).abs() < 0.01);
+        assert!((two - one - PAGE.address_line_height).abs() < 0.01);
+        contact.company = "Acme".into();
+        let three = height(&contact);
+        assert!((three - two - PAGE.company_line_height).abs() < 0.01);
         contact.addresses.clear();
-        assert!(height(&contact) >= 2. * PADDING_Y + PICTURE);
+        contact.company.clear();
+        assert!(height(&contact) >= 2. * PAGE.padding_y + PAGE.picture);
     }
 }

@@ -49,8 +49,9 @@ pub struct Who {
     pub picture: Option<Arc<Image>>,
 }
 
-/// Makes `element` (a picture, a name) show contact `id`'s page when it's clicked; where it is
-/// logged as `what` (`picture of email N`), for the tests to click.
+/// Makes `element` (a picture, a name) show contact `id`'s page when it's clicked, and their card
+/// as the mouse rests on it (`hover_card.rs`); where it is logged as `what` (`picture of email
+/// N`), for the tests to click.
 fn to_contact(element: Div, link: Option<(ContactId, EmailId)>, what: &str) -> AnyElement {
     let Some((contact, email)) = link else {
         return element.into_any_element();
@@ -62,6 +63,9 @@ fn to_contact(element: Div, link: Option<(ContactId, EmailId)>, what: &str) -> A
         .cursor_pointer()
         .on_click(move |_: &ClickEvent, _, cx| {
             crate::root::show_contact_in_main_window(contact, cx)
+        })
+        .on_hover(move |hovered: &bool, window, cx| {
+            crate::hover_card::over(contact, *hovered, window, cx)
         })
         .child(
             canvas(

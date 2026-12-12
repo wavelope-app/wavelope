@@ -30,6 +30,7 @@ use gpui::{
 };
 
 use crate::LogErr;
+use crate::hover_card::HoverCard;
 
 use crate::compose::{ComposeEvent, ComposeKind, ComposeView, Place, save_before_leaving};
 use crate::confirm::{self, Asking, Asks, Words};
@@ -135,6 +136,23 @@ pub fn show_in_main_window(id: EmailId, cx: &mut App) {
 /// Shows contact `id`'s page in the main window, from another window or its own (a click on a
 /// name, a picture or the band's address): back (Escape) goes to where it was. Once what's being
 /// done in a window now is done: the main window can't be updated from inside its own update.
+/// Contact `id`'s page in the main window, the editor over it (Edit on a card over a page:
+/// `hover_card.rs`), deferred as `show_contact_in_main_window` is.
+pub fn edit_contact_in_main_window(id: ContactId, cx: &mut App) {
+    let Some(handle) = cx.try_global::<MainWindow>().map(|main| main.0) else {
+        return;
+    };
+    cx.defer(move |cx| {
+        handle
+            .update(cx, |root, window, cx| {
+                window.activate_window();
+                root.show_contact(id, true, window, cx);
+                root.edit_contact(window, cx);
+            })
+            .ok();
+    });
+}
+
 pub fn show_contact_in_main_window(id: ContactId, cx: &mut App) {
     let Some(handle) = cx.try_global::<MainWindow>().map(|main| main.0) else {
         return;
@@ -234,6 +252,8 @@ pub struct Root {
     list: Entity<MailList>,
     /// The Contacts tab's index.
     contacts: Entity<ContactList>,
+    /// Someone's card over the page, as the mouse rests on their name (`hover_card.rs`).
+    hover_card: Entity<HoverCard>,
     /// Where each contact's page open was opened from, the last last: back goes there. (Not from
     /// the index: back from there is the index.) Picking a tab forgets them.
     back: Vec<Back>,
@@ -342,6 +362,7 @@ impl Root {
             in_contacts: false,
             list,
             contacts,
+            hover_card: cx.new(|cx| HoverCard::new(window, cx)),
             back: Vec::new(),
             page: Page::List,
             search,
@@ -2137,6 +2158,7 @@ impl Render for Root {
                 let origin = point(px(0.), px(0.));
                 deferred(flight::render(frame, origin, &theme)).priority(ui::layer::MENUS)
             }))
+            .child(self.hover_card.clone())
     }
 }
 
