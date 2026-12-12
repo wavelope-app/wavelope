@@ -120,11 +120,10 @@ What it's for:
 - **Who it went to.** At the top of a message's sheet, as a memo's header, are To and Cc (and Bcc
   on mine) in rows, as compose has them, a hairline under them: "you" first, in bold, then the
   others by name, their card as the mouse rests on one (no contact: their address), the address
-  where there's no name. A message of theirs that names you in neither says so (a list's, a Bcc).
-  A Reply-To that isn't the sender is a row over them, "Reply to" and its address: red where its
-  domain isn't the sender's, with a note to check it before answering; gray where it is (a
-  company's hello@). A message to you alone, or yours to one person, has none
-  (`references/recipients.html`, Memo).
+  where there's no name. A Reply-To that isn't the sender is a row over them, "Reply to" and its
+  address: red where its domain isn't the sender's (its tooltip saying where the message came
+  from); gray where it is (a company's hello@). A message to you alone, yours to one person, or
+  one naming nobody (a Bcc) has none (`references/recipients.html`, Memo).
 - **Labels, stamped on the page.** Where a thread is and who sent it are stamped in the top right
   of its page, by the sheets, the first level with the subject, and stay there as the thread
   scrolls under them: Spam, Get back to, Archived, Deleted, New sender, Blocked, in capitals in

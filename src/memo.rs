@@ -3,15 +3,14 @@
 //! first, as "you", in bold; the others by name (their contact's, as their mail goes by), the
 //! mouse resting on one showing their card and a click their page (`margin::to_contact`), as
 //! beside a sheet; with no contact, the address in a tooltip; with no name, the address itself.
-//! A message of theirs that names me in neither To nor Cc (a list's, a Bcc) says so.
 //!
 //! A Reply-To that isn't the sender is a row of its own over them, "Reply to": in red where its
 //! domain isn't the sender's (the lookalike's invoice that wants its money elsewhere), its tooltip
 //! saying where the message came from, and gray where it is (a company's hello@ answering for its
 //! newsletter@). This was a red line under their name in the margin.
 //!
-//! Most mail has nothing to say: a message to me alone, or mine to one person, has no memo (but
-//! for such a Reply-To).
+//! Most mail has nothing to say: a message to me alone, or mine to one person, or one with no To
+//! or Cc at all (a Bcc), has no memo (but for such a Reply-To).
 
 use gpui::{AnyElement, FontWeight, SharedString, div, prelude::*, px};
 
@@ -63,8 +62,6 @@ pub struct Memo {
     pub cc: Vec<Person>,
     /// Mine only: who else had it, unseen by the others.
     pub bcc: Vec<Person>,
-    /// Theirs, naming me in neither To nor Cc: a list's, or a Bcc.
-    pub unnamed: bool,
 }
 
 /// The domain of `address`, as it's compared: what's after its last `@`, in lower case.
@@ -134,10 +131,10 @@ impl Memo {
         let bcc = if mine { people(&email.bcc) } else { Vec::new() };
         let named = to.iter().chain(&cc).any(|person| person.me);
         let reply_to = reply_to_of(email);
-        // To one person: me (theirs), or them (mine). Nothing to say.
+        // To one person: me (theirs), or them (mine); or to nobody it names. Nothing to say.
         let plain = to.len() == 1 && cc.is_empty() && bcc.is_empty() && (mine || named);
         let nobody = to.is_empty() && cc.is_empty() && bcc.is_empty();
-        if reply_to.is_none() && (plain || (mine && nobody)) {
+        if reply_to.is_none() && (plain || nobody) {
             return None;
         }
         Some(Memo {
@@ -145,7 +142,6 @@ impl Memo {
             to,
             cc,
             bcc,
-            unnamed: !mine && !named,
         })
     }
 
@@ -192,9 +188,6 @@ impl Memo {
                 parts.push(format!("{label} {}", names(people)));
             }
         }
-        if self.unnamed {
-            parts.push("not to me by name".into());
-        }
         parts.join("; ")
     }
 }
@@ -214,21 +207,6 @@ fn label(text: &'static str, theme: &Theme) -> gpui::Div {
         .text_size(ui_px(14.))
         .text_color(theme.secondary_text)
         .child(text)
-}
-
-/// A line under the rows, beside them: a note.
-fn note(text: String, theme: &Theme) -> AnyElement {
-    div()
-        .pl(ui_px(LABEL_WIDTH) + px(12.))
-        .mt(px(-3.))
-        .text_size(ui_px(14.))
-        .line_height(ui_px(20.))
-        .child(ui::text_with_addresses(
-            text,
-            theme.secondary_text,
-            FontWeight::NORMAL,
-        ))
-        .into_any_element()
 }
 
 /// `people`, by name, "you" first, a comma between each: "you, Maria Chen, Peter Horváth". Each
@@ -352,12 +330,6 @@ pub fn render(memo: &Memo, email: EmailId, theme: &Theme) -> AnyElement {
             .into_any_element();
         rows.push(row(bcc, names(&memo.bcc, email, theme)).into_any_element());
     }
-    if memo.unnamed {
-        rows.push(note(
-            "Not to you by name: through a list, or a Bcc.".into(),
-            theme,
-        ));
-    }
     div()
         .mt(px(-PULL_UP))
         .mb(px(BELOW_LINE))
@@ -444,15 +416,17 @@ mod tests {
         // Jana by her contact's name, the others by the header's (or none).
         assert_eq!(memo.cc[0].contact, Some(ContactId(7)));
         assert_eq!(memo.to[1].contact, None);
-        assert!(!memo.unnamed);
     }
 
     #[test]
-    fn theirs_not_to_me_by_name_says_so_and_bcc_is_only_mine() {
+    fn a_list_shows_who_it_went_to_a_bcc_nothing_and_bcc_is_only_mine() {
         let list = email(Role::Received, "team@millerlabs.io", "", "x@y.sk", "");
         let memo = memo(&list).unwrap();
-        assert!(memo.unnamed);
+        assert_eq!(memo.describe(), "to team@millerlabs.io");
         assert!(memo.bcc.is_empty());
+        // Theirs, me in its Bcc, naming nobody: nothing to say.
+        let bcc = email(Role::Received, "", "", "", "");
+        assert_eq!(self::memo(&bcc), None);
         let mine = email(
             Role::Sent,
             "Peter <peter@horvath.sk>",
