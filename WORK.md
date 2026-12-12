@@ -176,6 +176,23 @@ Phase 5 call it Phase 5.
 
 ## Done
 
+### 2026-12-12: ⌃D and ⌃U take the selection along; the card over a page sooner
+
+- [x] ⌃D and ⌃U move the selection as far as the page, as Neovim's cursor, so j and k go on from
+      what's on the page instead of jumping back to where the selection was left. In a list it
+      keeps its place on the page (`mail_list::selected_after_half_page`: the message nearest half
+      a page from the selected row's middle, the headings between taking their share). In a
+      thread the current message is the one at the reading line, `ROOM_ABOVE` of the page down,
+      where j and k put one (`email_view::current_after_half_page`): through a long message it
+      stays, and a short one under it can go by above the line, never current (Neovim's cursor
+      skips lines the same way). At the top or the end, where the page can't go as far, it goes
+      on to the first or the last; off the page (scrolled away with the trackpad), it goes from
+      the page's nearest edge. Being made current this way starts its countdown to read as j does.
+- [x] A contact's card over a page shows after 250 ms (`hover_card::SHOW_AFTER`, was 500).
+- Unit 261, off screen 732 (`archive` 60: ⌃D past the roadmap making the answer current, k to the
+  reply just above it; in the list the selection where the one before was, j to the one under
+  it); the VM's `core` and `contacts` 170 (`target/e2e-vm/20261212-161614/`).
+
 ### 2026-12-12: All of a blocked sender's mail in Blocked
 
 The operator's ask: a blocked sender's mail shouldn't show in the archive; all of it is in
