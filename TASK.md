@@ -251,24 +251,6 @@ When in the contacts section, the search searches contacts only.
 - [Stalwart](https://stalw.art/) for local JMAP server to develop against. Test suite integration against it.
 - JMAP integration.
 
-## e2e testing
-
-End to end testing via lima's `waterway-macos` VM. Duplicate the `self-macos` VM, as it includes macOS properly configured with screen recording and various permissions. This approach is already established within `~/projects/self/` which you can use as an example on how to set up the e2e tests.
-
-## Agentic development
-
-Create `AGENTS.md` based on these instructions.
-
-- Keep a history of pending and complete work/goals in `WORK.md`, so a long interrupted work session can be resumed easily. File should be commited and pushed.
-- Work in `main` branch unless otherwise instructed.
-- Use the VM for e2e testing, never the host, unless specifically asked.
-- Unopened drawer styling on sections outside of inbox, should be the same as within the inbox.
-- Let's make the top menu font larger.
-- We no longer need the inbox top menu counter.
-- Let's rename Inbox to Drawers.
-- HTML artifact with variations on drawers touching the bottom of the window.
-- HTML artifact with different ideas for the drafts top menu counter - we need a more fitting color, the current gray is not great. 
-
 ## Misc ideas
 
 ### VIM inspired combos
@@ -284,3 +266,7 @@ Started in the `forwarded-sheets` branch (not merged): the forward found and sho
 ### Local AIs
 
 Write to or forward messages to AI agents, configured in contacts. Only available to be done locally on the same machine as the AI. Stuff like, "improve this email for me", draft a response to this "...".
+
+### No profile photos?
+
+For the initial release, I guess I don't need this. It means more UI changes, it means finding and uploading photos to contacts, with very little return on investment. The interface looks cleaner and less cluttered without them anyway.
