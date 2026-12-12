@@ -257,6 +257,10 @@ When in the contacts section, the search searches contacts only.
 
 It would be nice to be able to do `4a` to archive the item under the cursor and the next 3 under it in the list. But that would clash with top navigation, so I have to figure different binds for that.
 
+The top nav can switch to cmd+1/2/3.
+
+I can also implement "v" for selecting, after pressing, the email under the cursor gets selected (the paper turn soft bright yellow/gold) and movement selects further emails in the path. Then action keys, like "a" moves all selected to archive, etc. Pressing "v" again after selecting something, exits the select mode, but leaves the selection. So that I can move somewhere else and start another selection. Esc cancels selection.
+
 ### Forwarded messages style
 
 Forwarded messages blocks should render as their own sheet of paper attached to the main message, connected with a line to the mail message and a label "Forwarded".
