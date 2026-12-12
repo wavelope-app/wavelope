@@ -231,13 +231,13 @@ fn note(text: String, theme: &Theme) -> AnyElement {
         .into_any_element()
 }
 
-/// `people`, by name, "you" first: "you, Maria Chen and Peter Horváth". Each name is its own
-/// piece of the line, so a long list wraps between them.
+/// `people`, by name, "you" first, a comma between each: "you, Maria Chen, Peter Horváth". Each
+/// name is its own piece of the line, so a long list wraps between them.
 fn names(people: &[Person], email: EmailId, theme: &Theme) -> AnyElement {
     let count = people.len();
     let mut pieces: Vec<AnyElement> = Vec::new();
     for (index, person) in people.iter().enumerate() {
-        let comma = index + 2 < count;
+        let comma = index + 1 < count;
         let name = if person.me {
             div()
                 .font_weight(FontWeight::BOLD)
@@ -274,9 +274,6 @@ fn names(people: &[Person], email: EmailId, theme: &Theme) -> AnyElement {
             _ => name.into_any_element(),
         };
         pieces.push(piece);
-        if index + 2 == count {
-            pieces.push(div().child("and").into_any_element());
-        }
     }
     div()
         .flex()
