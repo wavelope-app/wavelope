@@ -104,7 +104,8 @@ phases.
   (`crate::debug_log`), and the VM's driver reads `input N KIND …` (`input_log.rs`) as an event's
   arrival. Keep their wording:
   `loaded N emails in MAILBOX`, `loaded N emails for search "Q"`, `selected email N`
-  (`mail_list.rs`); `opened email N`, `showed list`, `showed tab MAILBOX`, `showed search`, `showed
+  (`mail_list.rs`); `loaded N contacts`, `selected contact N` (`contact_list.rs`); `showed tab
+  contacts` (`root.rs`); `opened email N`, `showed list`, `showed tab MAILBOX`, `showed search`, `showed
   compose`, `cleared the search`, `showed settings`, `flew email N to MAILBOX`, `flew email N back
   from MAILBOX`, `opened the more menu`, `closed the menu`, `appearance: MODE` (`root.rs`); `more
   menu: ROW` (`root/more_menu.rs`);
@@ -147,7 +148,8 @@ attachment's path: `images.rs`);
   left at X,Y` and `drawer MAILBOX's right at X,Y` (`root/drawers.rs`), `tab MAILBOX at X,Y`
   (`root.rs`), `drawer MAILBOX pulled out` and `no drawer pulled out` (as that changes:
   `root/drawers.rs`), `drawing of empty MAILBOX at X,Y` (`empty.rs`), `title MAILBOX at X,Y`, `empty
-  trash button at X,Y` (`mail_list.rs`: "Permanently delete all"), `clear search button at X,Y` (`email_view.rs`,
+  trash button at X,Y` (`mail_list.rs`: "Permanently delete all"; `title contacts at X,Y` too),
+  `contact N in the list at X,Y` (the selected one: `contact_list.rs`), `clear search button at X,Y` (`email_view.rs`,
   `mail_list.rs`, `root.rs`, where the test clicks, through `layout::log_position`); `added
   sample mail` (`main.rs`); `asked about emptying the trash`, `cancelled emptying the trash`,
   `asked about deleting the thread of email N`, `cancelled deleting the thread of email N`
@@ -157,15 +159,16 @@ attachment's path: `images.rs`);
   unread, who's blocked, how many each mailbox holds (the archive has more than two pages of
   `PAGE`), and its threads (the contract follows the proposal and the reply to it; the
   lookalike's invoice, written in that thread, is held out of it in Spam). Change them together.
-- The tabs and their digits: `Mailbox::TABS` (Inbox, Sent, News, Drafts) are on the toolbar; the
-  inbox's drawers, `Mailbox::DRAWERS` (Archive, Sort through, which is the inbox, and Get back to,
+- The tabs and their digits: `navigation::Tab::ALL` are on the toolbar, `Mailbox::TABS` (Inbox,
+  Sent, News, Drafts) and Contacts last (no mailbox's: `Root::in_contacts`, the index
+  `Page::Contacts`, no drawers there); the inbox's drawers, `Mailbox::DRAWERS` (Archive, Sort through, which is the inbox, and Get back to,
   by name, `Mailbox::named_drawer`; Spam, Blocked and Trash, each an icon), along the bottom of
   every page with mail, the Drafts' too (`root/drawers.rs`, `Root::shows_drawers`; not while a
   reply's written in a thread), the Inbox tab open with any of them (`Mailbox::toolbar_tab`).
-  The digits are the tabs alone, in `Mailbox::TABS`'s order (`keys::DIGITS`; each mailbox's action
-  is in `show_actions!`): Inbox, Sent, News, Drafts `1`–`4`; the drawers open with `⇧` and their
-  keys, and the View menu has only the tabs. ⌥Tab and ⇧⌥Tab go from tab to tab
-  (`Mailbox::step_tab`), Tab and ⇧Tab from drawer to drawer (`Mailbox::step_drawer`). `0` opens
+  The digits are the tabs alone, in `Tab::ALL`'s order (`keys::DIGITS`, each mailbox's action in
+  `show_actions!`, and `CONTACTS_DIGIT`; `Tab::numbered`): Inbox, Sent, News, Drafts, Contacts
+  `1`–`5`; the drawers open with `⇧` and their keys, and the View menu has only the tabs. ⌥Tab and
+  ⇧⌥Tab go from tab to tab, around (`Tab::step`), Tab and ⇧Tab from drawer to drawer (`Mailbox::step_drawer`). `0` opens
   the ⋮ menu (`MoreItem::GROUPS` are its rows, which the keys go through; while it's open it has the
   keyboard, in the `MoreMenu` context). The e2e script presses them by key code and clicks the ⋮
   menu's rows by position. The bindings match the digit characters; on a layout where the number row

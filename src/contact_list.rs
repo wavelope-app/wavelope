@@ -1,0 +1,513 @@
+//! The Contacts tab (the toolbar's last, `5`): everyone, in alphabetical order (`contacts::sort`),
+//! under their letters, headed by its name as a mailbox's list is. Everyone who has written is
+//! one. Each is on a card: their picture, their name (or address, without one) and their primary
+//! address under it, and on its right what they are if not simply known: a new sender, blocked,
+//! in the news. j/k (or ↓/↑) and the mouse move a selection, the gold dot beside the selected
+//! card; h/l go from letter to letter, g/G to the first and the last.
+
+use std::time::Instant;
+
+use gpui::{
+    AnyElement, App, Context, FocusHandle, Focusable, KeyBinding, ListAlignment, ListState,
+    MouseButton, SharedString, Window, canvas, div, list, prelude::*, px,
+};
+
+use crate::LogErr;
+use crate::contacts;
+use crate::debug_log as log;
+use crate::layout::{self, Layout};
+use crate::mail_list::{
+    self, HEADING_BOTTOM, HEADING_GAP, HEADING_LINE_HEIGHT, HEADING_UNDER_TITLE, SHEET_GAP,
+    SHEET_PADDING_X, SelectFirst, SelectLast, SelectNext, SelectNextSection, SelectPrevious,
+    SelectPreviousSection, TITLE_BOTTOM, TITLE_LINE_HEIGHT, TITLE_TOP,
+};
+use crate::margin;
+use crate::store::{Contact, ContactId, ContactStatus, Store};
+use crate::theme::{self, Theme, UI_SCALE, theme, ui_px};
+use crate::ui;
+
+pub fn bind_keys(cx: &mut App) {
+    let context = Some("ContactList");
+    cx.bind_keys([
+        KeyBinding::new("j", SelectNext, context),
+        KeyBinding::new("down", SelectNext, context),
+        KeyBinding::new("k", SelectPrevious, context),
+        KeyBinding::new("up", SelectPrevious, context),
+        KeyBinding::new("l", SelectNextSection, context),
+        KeyBinding::new("h", SelectPreviousSection, context),
+        KeyBinding::new("g", SelectFirst, context),
+        KeyBinding::new("shift-g", SelectLast, context),
+    ]);
+}
+
+/// A contact's card: as tall as their picture and the room around it, the gap under it a list's.
+const CARD_HEIGHT: f32 = 76.;
+const PICTURE: f32 = 44.;
+const PICTURE_GAP: f32 = 16.;
+const NAME_SIZE: f32 = 18. * UI_SCALE;
+const NAME_LINE_HEIGHT: f32 = 24. * UI_SCALE;
+const ADDRESS_SIZE: f32 = 14. * UI_SCALE;
+const ADDRESS_LINE_HEIGHT: f32 = 20. * UI_SCALE;
+/// What an empty index (or search) says, and the room under the last card.
+const EMPTY_HEIGHT: f32 = 160.;
+const LIST_BOTTOM: f32 = 40.;
+
+#[derive(Clone, Debug, PartialEq)]
+enum Row {
+    /// "Contacts", underlined in the tab's rose.
+    Title,
+    /// The letter over the contacts whose names start with it.
+    Letter(SharedString),
+    Contact(usize),
+    Empty {
+        headline: SharedString,
+        detail: SharedString,
+    },
+}
+
+pub struct ContactList {
+    /// In alphabetical order.
+    contacts: Vec<Contact>,
+    rows: Vec<Row>,
+    selected: Option<ContactId>,
+    list_state: ListState,
+    focus_handle: FocusHandle,
+    /// When the index showed: the line under its name is drawn in from then.
+    title_shown: Option<Instant>,
+}
+
+impl ContactList {
+    /// Empty until it's shown (`show`).
+    pub fn new(cx: &mut Context<Self>) -> Self {
+        Self {
+            contacts: Vec::new(),
+            rows: Vec::new(),
+            selected: None,
+            list_state: ListState::new(0, ListAlignment::Top, px(1000.)),
+            focus_handle: cx.focus_handle(),
+            title_shown: None,
+        }
+    }
+
+    /// The index opens: read again, its name's line drawn in again, from the top.
+    pub fn show(&mut self, cx: &mut Context<Self>) {
+        self.title_shown = Some(crate::now(cx));
+        self.reload(cx);
+        self.list_state.scroll_to_reveal_item(0);
+    }
+
+    /// Reads the contacts again, the selection staying on the same one (or the one that took its
+    /// place).
+    pub fn reload(&mut self, cx: &mut Context<Self>) {
+        let index = self.selected_index();
+        let scroll_top = self.list_state.logical_scroll_top();
+        self.contacts = cx
+            .global::<Store>()
+            .contacts()
+            .log_err("load the contacts")
+            .unwrap_or_default();
+        self.rows = rows(&self.contacts);
+        self.list_state.reset(self.rows.len());
+        self.list_state.scroll_to(scroll_top);
+        log(format_args!("loaded {} contacts", self.contacts.len()));
+        if self.selected_index().is_none() && !self.contacts.is_empty() {
+            let index = index.unwrap_or(0).min(self.contacts.len() - 1);
+            self.set_selected(self.contacts[index].id);
+        }
+        cx.notify();
+    }
+
+    fn selected_index(&self) -> Option<usize> {
+        let id = self.selected?;
+        self.contacts.iter().position(|contact| contact.id == id)
+    }
+
+    fn set_selected(&mut self, id: ContactId) {
+        if self.selected != Some(id) {
+            log(format_args!("selected contact {id}"));
+        }
+        self.selected = Some(id);
+    }
+
+    fn select_index(&mut self, index: usize, cx: &mut Context<Self>) {
+        let Some(contact) = self.contacts.get(index) else {
+            return;
+        };
+        self.set_selected(contact.id);
+        if let Some(row) = self.rows.iter().position(|row| *row == Row::Contact(index)) {
+            self.list_state.scroll_to_reveal_item(row);
+        }
+        cx.notify();
+    }
+
+    fn select_next(&mut self, _: &SelectNext, _: &mut Window, cx: &mut Context<Self>) {
+        let next = self.selected_index().map_or(0, |index| index + 1);
+        self.select_index(next.min(self.contacts.len().saturating_sub(1)), cx);
+    }
+
+    fn select_previous(&mut self, _: &SelectPrevious, _: &mut Window, cx: &mut Context<Self>) {
+        let previous = self
+            .selected_index()
+            .map_or(0, |index| index.saturating_sub(1));
+        self.select_index(previous, cx);
+    }
+
+    /// l and h: the first contact of the next letter, or of this one (or the one before, from its
+    /// first).
+    fn step_letter(&mut self, forward: bool, cx: &mut Context<Self>) {
+        let Some(index) = self.selected_index() else {
+            return;
+        };
+        if let Some(to) = letter_neighbor(&letter_starts(&self.rows), index, forward) {
+            self.select_index(to, cx);
+        }
+    }
+
+    fn select_next_letter(
+        &mut self,
+        _: &SelectNextSection,
+        _: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.step_letter(true, cx);
+    }
+
+    fn select_previous_letter(
+        &mut self,
+        _: &SelectPreviousSection,
+        _: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.step_letter(false, cx);
+    }
+
+    fn select_first(&mut self, _: &SelectFirst, _: &mut Window, cx: &mut Context<Self>) {
+        self.select_index(0, cx);
+    }
+
+    fn select_last(&mut self, _: &SelectLast, _: &mut Window, cx: &mut Context<Self>) {
+        self.select_index(self.contacts.len().saturating_sub(1), cx);
+    }
+
+    fn render_row(
+        &mut self,
+        index: usize,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let width = Layout::for_window(window).sheet_width;
+        let content = match &self.rows[index] {
+            Row::Title => {
+                let drawn = mail_list::title_drawn(self.title_shown, window, cx);
+                let theme = theme(cx);
+                mail_list::title(
+                    "Contacts".into(),
+                    "contacts",
+                    (theme.sections.contacts, None),
+                    drawn,
+                    theme,
+                )
+                .pb(px(TITLE_BOTTOM))
+                .into_any_element()
+            }
+            Row::Letter(letter) => {
+                mail_list::render_heading(letter_above(&self.rows, index), letter.clone(), cx)
+            }
+            Row::Contact(contact) => self.render_contact(*contact, cx),
+            Row::Empty { headline, detail } => render_empty(headline.clone(), detail.clone(), cx),
+        };
+        div()
+            .w_full()
+            .flex()
+            .justify_center()
+            .h(px(row_height(&self.rows, index)))
+            .child(div().w(px(width)).child(content))
+            .into_any_element()
+    }
+
+    /// A contact's card: picture, name and primary address, and what they are on the right.
+    fn render_contact(&self, index: usize, cx: &mut Context<Self>) -> AnyElement {
+        let theme = theme(cx);
+        let contact = &self.contacts[index];
+        let id = contact.id;
+        let selected = self.selected == Some(id);
+        let named = !contact.name.trim().is_empty();
+        let name = div()
+            .truncate()
+            .text_size(px(NAME_SIZE))
+            .line_height(px(NAME_LINE_HEIGHT))
+            .font_weight(gpui::FontWeight::SEMIBOLD)
+            .text_color(theme.text)
+            .when(!named, |this| this.font_family(theme::MONO))
+            .child(SharedString::from(contact.shown_name().to_string()));
+        let address = named.then(|| {
+            div()
+                .truncate()
+                .font_family(theme::MONO)
+                .text_size(px(ADDRESS_SIZE))
+                .line_height(px(ADDRESS_LINE_HEIGHT))
+                .text_color(theme.secondary_text)
+                .child(SharedString::from(contact.primary().to_string()))
+        });
+        let card = div()
+            .id(("contact", id.0 as u64))
+            .relative()
+            .h(px(CARD_HEIGHT))
+            .px(px(SHEET_PADDING_X))
+            .flex()
+            .items_center()
+            .gap(px(PICTURE_GAP))
+            .bg(theme.sheet)
+            .shadow(theme::card_shadow(theme))
+            .on_mouse_move(cx.listener(move |this, _, _, cx| {
+                if this.selected != Some(id) {
+                    this.set_selected(id);
+                    cx.notify();
+                }
+            }))
+            .child(margin::picture(PICTURE, theme))
+            .child(
+                div()
+                    .flex_1()
+                    .min_w_0()
+                    .flex()
+                    .flex_col()
+                    .child(name)
+                    .children(address),
+            )
+            .children(status_badges(contact, theme))
+            .when(selected, |this| {
+                this.child(
+                    ui::selection_dot(theme)
+                        .absolute()
+                        .left(px((SHEET_PADDING_X - ui::SELECTION_DOT) / 2.))
+                        .top(px((CARD_HEIGHT - ui::SELECTION_DOT) / 2.)),
+                )
+                // Where the selected one is, for the tests to click.
+                .child(
+                    canvas(
+                        move |bounds, _, _| {
+                            layout::log_position(
+                                format!("contact {id} in the list"),
+                                bounds.center(),
+                            )
+                        },
+                        |_, _, _, _| {},
+                    )
+                    .absolute()
+                    .top_0()
+                    .left_0()
+                    .size_full(),
+                )
+            });
+        div().child(card).into_any_element()
+    }
+}
+
+/// What a contact is, if not simply known: a new sender (not approved yet), blocked; and in the
+/// news (their mail goes to News).
+fn status_badges(contact: &Contact, theme: &Theme) -> Vec<gpui::Div> {
+    let mut badges = Vec::new();
+    match contact.status() {
+        ContactStatus::New => badges.push(ui::badge(
+            "New sender",
+            theme.new_sender,
+            theme.new_sender_background,
+            1.,
+        )),
+        ContactStatus::Blocked => {
+            badges.push(ui::badge("Blocked", theme.labels.gray, theme.hover, 1.))
+        }
+        ContactStatus::Known => {}
+    }
+    if contact.news && !contact.blocked {
+        badges.push(ui::badge(
+            "News",
+            theme.labels.newsletter_text,
+            theme.labels.newsletter,
+            1.,
+        ));
+    }
+    badges
+}
+
+/// The index's rows: its name, then each letter over its contacts; or, with none, what that
+/// means.
+fn rows(contacts: &[Contact]) -> Vec<Row> {
+    let mut rows = vec![Row::Title];
+    if contacts.is_empty() {
+        rows.push(Row::Empty {
+            headline: "No contacts yet".into(),
+            detail: "Everyone who writes to you is one.".into(),
+        });
+        return rows;
+    }
+    let mut letter: Option<String> = None;
+    for (index, contact) in contacts.iter().enumerate() {
+        let this = contacts::letter(contact);
+        if letter.as_ref() != Some(&this) {
+            rows.push(Row::Letter(this.clone().into()));
+            letter = Some(this);
+        }
+        rows.push(Row::Contact(index));
+    }
+    rows
+}
+
+/// The room above a letter: little under the index's name (which has its line's), more under
+/// a card.
+fn letter_above(rows: &[Row], index: usize) -> f32 {
+    match index.checked_sub(1).map(|before| &rows[before]) {
+        None => 0.,
+        Some(Row::Title) => HEADING_UNDER_TITLE,
+        Some(_) => HEADING_GAP,
+    }
+}
+
+fn row_height(rows: &[Row], index: usize) -> f32 {
+    let last = index + 1 == rows.len();
+    match &rows[index] {
+        Row::Title => TITLE_TOP + TITLE_LINE_HEIGHT + TITLE_BOTTOM,
+        Row::Letter(_) => letter_above(rows, index) + HEADING_LINE_HEIGHT + HEADING_BOTTOM,
+        Row::Contact(_) if last => CARD_HEIGHT + SHEET_GAP + LIST_BOTTOM,
+        Row::Contact(_) => CARD_HEIGHT + SHEET_GAP,
+        Row::Empty { .. } => EMPTY_HEIGHT,
+    }
+}
+
+/// Where each letter starts: the first contact under it (by its place in the index).
+fn letter_starts(rows: &[Row]) -> Vec<usize> {
+    let mut starts = Vec::new();
+    let mut new_letter = true;
+    for row in rows {
+        match row {
+            Row::Letter(_) => new_letter = true,
+            Row::Contact(index) if new_letter => {
+                starts.push(*index);
+                new_letter = false;
+            }
+            _ => {}
+        }
+    }
+    starts
+}
+
+/// From contact `index`: the start of the next letter (`forward`), or of its own (the one
+/// before, from its start).
+fn letter_neighbor(starts: &[usize], index: usize, forward: bool) -> Option<usize> {
+    if forward {
+        starts.iter().find(|start| **start > index).copied()
+    } else {
+        starts.iter().rev().find(|start| **start < index).copied()
+    }
+}
+
+fn render_empty(headline: SharedString, detail: SharedString, cx: &App) -> AnyElement {
+    let theme = theme(cx);
+    div()
+        .pt(px(50.))
+        .flex()
+        .flex_col()
+        .items_center()
+        .gap(px(6.))
+        .child(
+            div()
+                .text_size(ui_px(22.))
+                .line_height(ui_px(30.))
+                .font_weight(gpui::FontWeight::SEMIBOLD)
+                .text_color(theme.text)
+                .child(headline),
+        )
+        .child(
+            div()
+                .text_size(ui_px(14.))
+                .text_color(theme.secondary_text)
+                .child(detail),
+        )
+        .into_any_element()
+}
+
+impl Focusable for ContactList {
+    fn focus_handle(&self, _: &App) -> FocusHandle {
+        self.focus_handle.clone()
+    }
+}
+
+impl Render for ContactList {
+    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        div()
+            .key_context("ContactList")
+            .track_focus(&self.focus_handle)
+            .on_action(cx.listener(Self::select_next))
+            .on_action(cx.listener(Self::select_previous))
+            .on_action(cx.listener(Self::select_next_letter))
+            .on_action(cx.listener(Self::select_previous_letter))
+            .on_action(cx.listener(Self::select_first))
+            .on_action(cx.listener(Self::select_last))
+            .on_mouse_down(
+                MouseButton::Left,
+                cx.listener(|this, _, window, cx| window.focus(&this.focus_handle, cx)),
+            )
+            .size_full()
+            .font_family(theme::SANS)
+            .text_color(theme(cx).text)
+            .child(
+                list(
+                    self.list_state.clone(),
+                    cx.processor(|this, index, window, cx| this.render_row(index, window, cx)),
+                )
+                .size_full()
+                .pt(px(ui::PAGE_TOP)),
+            )
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn contact(id: i64, name: &str) -> Contact {
+        Contact {
+            id: ContactId(id),
+            name: name.into(),
+            addresses: vec![format!("{id}@example.com")],
+            approved: true,
+            news: false,
+            blocked: false,
+            first_seen_at: None,
+            has_picture: false,
+        }
+    }
+
+    #[test]
+    fn the_index_lists_contacts_under_their_letters_and_h_and_l_go_from_letter_to_letter() {
+        let contacts = [
+            contact(1, "Anna"),
+            contact(2, "Adam"),
+            contact(3, "Čestmír"),
+            contact(4, "Cyril"),
+            contact(5, "Zoe"),
+        ];
+        let rows = rows(&contacts);
+        let letters: Vec<_> = rows
+            .iter()
+            .filter_map(|row| match row {
+                Row::Letter(letter) => Some(letter.to_string()),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(letters, ["A", "C", "Z"]);
+        assert_eq!(rows[0], Row::Title);
+        let starts = letter_starts(&rows);
+        assert_eq!(starts, [0, 2, 4]);
+        assert_eq!(letter_neighbor(&starts, 1, true), Some(2));
+        assert_eq!(letter_neighbor(&starts, 3, false), Some(2));
+        assert_eq!(letter_neighbor(&starts, 2, false), Some(0));
+        assert_eq!(letter_neighbor(&starts, 4, true), None);
+        // The last card has room under it.
+        let last = rows.len() - 1;
+        assert!(row_height(&rows, last) > row_height(&rows, last - 1));
+        // Nobody yet: the index says so.
+        assert!(matches!(super::rows(&[])[1], Row::Empty { .. }));
+    }
+}

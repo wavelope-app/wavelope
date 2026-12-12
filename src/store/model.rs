@@ -204,6 +204,8 @@ pub struct Attachment {
     pub content_id: Option<String>,
 }
 
+/// An address that has written, as its contact has it: the contact's name and flags (a contact's
+/// are all its addresses'), by one of its addresses (`Store::sender`).
 #[derive(Clone, Debug, PartialEq)]
 pub struct Sender {
     pub address: String,
@@ -213,6 +215,67 @@ pub struct Sender {
     /// Blocked: their mail goes to Blocked. (Never approved nor in the news meanwhile.)
     pub blocked: bool,
     pub first_seen_at: Option<DateTime<Utc>>,
+    /// The contact the address is one of.
+    pub contact_id: ContactId,
+}
+
+id_type!(
+    /// A contact's id here (`contacts.id`), never given to another (AUTOINCREMENT).
+    ContactId
+);
+
+/// Someone: everyone who has written (a contact each, as their mail first comes), and anyone
+/// added by hand. What was a sender's is a contact's, for all of its addresses.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Contact {
+    pub id: ContactId,
+    /// As they're called: the name their mail first came with, or as it was edited. Can be
+    /// empty: then they go by their primary address (`Contact::shown_name`).
+    pub name: String,
+    /// Its addresses, its primary first: never none.
+    pub addresses: Vec<String>,
+    pub approved: bool,
+    /// Their mail goes to News, not Sort through.
+    pub news: bool,
+    pub blocked: bool,
+    /// When their first message came (none: added by hand, and nothing from them yet).
+    pub first_seen_at: Option<DateTime<Utc>>,
+    /// It has a picture (`Store::contact_picture`).
+    pub has_picture: bool,
+}
+
+/// What a contact is to me: known (approved), a new sender (not approved yet: nothing remote of
+/// theirs loads), or blocked.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ContactStatus {
+    Known,
+    New,
+    Blocked,
+}
+
+impl Contact {
+    /// The address mail to them goes to first.
+    pub fn primary(&self) -> &str {
+        self.addresses.first().map_or("", String::as_str)
+    }
+
+    /// Their name, or with none their primary address.
+    pub fn shown_name(&self) -> &str {
+        match self.name.trim() {
+            "" => self.primary(),
+            name => name,
+        }
+    }
+
+    pub fn status(&self) -> ContactStatus {
+        if self.blocked {
+            ContactStatus::Blocked
+        } else if self.approved {
+            ContactStatus::Known
+        } else {
+            ContactStatus::New
+        }
+    }
 }
 
 /// Whether a message's remote content (images, fonts and styles from the web, in its original:

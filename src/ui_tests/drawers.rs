@@ -44,7 +44,8 @@ pub fn run(ui: &mut Ui) -> Checked {
     ui.step("⌥Tab and ⇧⌥Tab go from tab to tab of the toolbar's, and around; the digits are the tabs alone");
     ui.key_logs("alt-tab", "⌥Tab from the inbox: Sent", "showed tab sent")?;
     ui.key_logs("alt-tab", "then News", "showed tab news")?;
-    ui.key_logs("alt-tab", "then Drafts, the last", "showed tab drafts")?;
+    ui.key_logs("alt-tab", "then Drafts", "showed tab drafts")?;
+    ui.key_logs("alt-tab", "then Contacts, the last", "showed tab contacts")?;
     ui.key_logs(
         "alt-tab",
         "then around to the inbox, Sort through",
@@ -52,9 +53,10 @@ pub fn run(ui: &mut Ui) -> Checked {
     )?;
     ui.key_logs(
         "alt-shift-tab",
-        "⇧⌥Tab back around to Drafts",
-        "showed tab drafts",
+        "⇧⌥Tab back around to Contacts",
+        "showed tab contacts",
     )?;
+    ui.key_logs("alt-shift-tab", "then Drafts", "showed tab drafts")?;
     ui.key_logs(
         "shift-d",
         "⇧D shows Get back to, a drawer under the Inbox tab",
@@ -66,9 +68,10 @@ pub fn run(ui: &mut Ui) -> Checked {
         "showed tab sent",
     )?;
     ui.key_logs("4", "4 shows Drafts", "showed tab drafts")?;
+    ui.key_logs("5", "5 shows Contacts, the last tab", "showed tab contacts")?;
     ui.log_mark();
-    ui.key("5 cmd-5");
+    ui.key("6 cmd-6");
     let showed = ui.log_since("showed tab");
-    ui.check("5 and ⌘5 show nothing now", !showed)?;
+    ui.check("6 and ⌘6 show nothing", !showed)?;
     ui.key_logs("1", "1 back to the inbox", "showed tab inbox")
 }

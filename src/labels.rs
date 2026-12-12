@@ -286,6 +286,7 @@ mod tests {
             news: false,
             blocked,
             first_seen_at: None,
+            contact_id: crate::store::ContactId(1),
         }
     }
 

@@ -190,6 +190,8 @@ pub struct Sections {
     pub blocked: Hsla,
     pub trash: Hsla,
     pub trash_shadow: Option<Hsla>,
+    /// The Contacts tab's: a rose, no mailbox's.
+    pub contacts: Hsla,
 }
 
 /// The ink each of a message's labels is stamped in (`labels.rs`, `references/labels.html`): New
@@ -362,6 +364,7 @@ impl Theme {
                 blocked: oklch(0.580, 0.190, 305.).into(),
                 trash: oklch(1., 0., 0.).into(),
                 trash_shadow: Some(oklch(0.300, 0.050, 255.).hsla().alpha(0.30)),
+                contacts: oklch(0.640, 0.170, 5.).into(),
             },
             labels: LabelColors {
                 new_sender: oklch(0.540, 0.200, 305.).into(),
@@ -456,6 +459,7 @@ impl Theme {
                 blocked: oklch(0.660, 0.150, 305.).into(),
                 trash: oklch(0.960, 0.005, 70.).into(),
                 trash_shadow: None,
+                contacts: oklch(0.700, 0.140, 5.).into(),
             },
             labels: LabelColors {
                 new_sender: oklch(0.740, 0.150, 305.).into(),

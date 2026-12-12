@@ -1,5 +1,6 @@
-//! The main window: a toolbar with the mailboxes as tabs (Inbox, Sent, News, Drafts), and below
-//! it a mailbox's list, a message, the settings, or a message being written. The
+//! The main window: a toolbar with the mailboxes as tabs (Inbox, Sent, News, Drafts) and Contacts
+//! last, and below it a mailbox's list, a message, the settings, a message being written, or the
+//! contacts' index (`contact_list.rs`). The
 //! inbox's drawers are along the bottom of the page (`drawers.rs`): the archive, Sort through (the
 //! inbox itself), Get back to, Spam, Blocked and the Trash, one of them open under the Inbox tab.
 //! Writing happens here: a new message (or a forward, or a draft) on a page of its own, a reply
@@ -32,6 +33,7 @@ use crate::LogErr;
 
 use crate::compose::{ComposeEvent, ComposeKind, ComposeView, Place, save_before_leaving};
 use crate::confirm::{self, Asking, Asks, Words};
+use crate::contact_list::ContactList;
 use crate::debug_log;
 use crate::email_view::EmailView;
 use crate::email_window;
@@ -42,6 +44,7 @@ use crate::keys::*;
 use crate::layout;
 use crate::mail::{self, MailAction, MailEvent};
 use crate::mail_list::{self, COLUMN_WIDTH, ListMode, MailList, MailListEvent};
+use crate::navigation::Tab;
 use crate::settings_page::SettingsPage;
 use crate::store::{EmailId, Mailbox, Purge, Role, Store};
 use crate::tab_pill::{self, Slide};
@@ -69,7 +72,7 @@ impl ToolbarMenu {
 /// else to aim at). And the row of tabs, which the open tab's pill slides along.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 enum Anchor {
-    Tab(Mailbox),
+    Tab(Tab),
     Drawer(Mailbox),
     More,
     Tabs,
@@ -79,6 +82,8 @@ type Anchors = HashMap<Anchor, Bounds<Pixels>>;
 
 enum Page {
     List,
+    /// The Contacts tab's index (`contact_list.rs`).
+    Contacts,
     Email(Entity<EmailView>),
     Settings(Entity<SettingsPage>),
     /// A message being written (not a reply: that's at the bottom of its thread), and the page
@@ -174,8 +179,13 @@ fn answered(kind: ComposeKind, store: &Store) -> Option<EmailId> {
 }
 
 pub struct Root {
+    /// The mailbox whose list is open (or was, before Contacts): a tab's or a drawer's.
     tab: Mailbox,
+    /// The Contacts tab is open (its index, or a page of its).
+    in_contacts: bool,
     list: Entity<MailList>,
+    /// The Contacts tab's index.
+    contacts: Entity<ContactList>,
     page: Page,
     search: Entity<TextField>,
     searching: bool,
@@ -222,6 +232,7 @@ pub struct Root {
 impl Root {
     pub fn new(window: &mut Window, cx: &mut Context<Self>) -> Self {
         let list = cx.new(|cx| MailList::new(ListMode::Mailbox(Mailbox::Inbox), cx));
+        let contacts = cx.new(ContactList::new);
         let search = cx.new(|cx| TextField::new("Search all mail", window, cx).on_toolbar());
         let subscriptions = vec![
             cx.subscribe_in(&list, window, |this, _, event, window, cx| match event {
@@ -260,7 +271,9 @@ impl Root {
         list.update(cx, |list, cx| list.select_first(cx));
         let mut this = Self {
             tab: Mailbox::Inbox,
+            in_contacts: false,
             list,
+            contacts,
             page: Page::List,
             search,
             searching: false,
@@ -314,6 +327,9 @@ impl Root {
             self.fly(*id, Some(from.bounds), Mailbox::Sent, window, cx);
         }
         self.list.update(cx, |list, cx| list.reload(cx));
+        if self.in_contacts {
+            self.contacts.update(cx, |contacts, cx| contacts.reload(cx));
+        }
         self.refresh_counts(cx);
         if let Page::Email(view) = &self.page {
             let present = view.update(cx, |view, cx| view.reload(cx));
@@ -389,16 +405,9 @@ impl Root {
         if !save_before_leaving(Some(window), cx) {
             return;
         }
-        // The pill slides over from where it is (the tabs show unless searching), to another tab
-        // (from drawer to drawer, it stays on the Inbox tab).
-        if mailbox.toolbar_tab() != self.tab.toolbar_tab()
-            && !self.searching
-            && !cx.reduce_motion()
-            && let Some(from) = self.pill_at
-        {
-            self.slide = Some(Slide::new(from, crate::now(cx)));
-        }
+        self.slide_pill_to(Tab::of(mailbox), cx);
         self.tab = mailbox;
+        self.in_contacts = false;
         self.searching = false;
         self.list.update(cx, |list, cx| {
             list.set_mode(ListMode::Mailbox(mailbox), cx);
@@ -406,6 +415,51 @@ impl Root {
         });
         debug_log(format_args!("showed tab {}", mailbox.code()));
         self.show_list(window, cx);
+    }
+
+    /// The toolbar's tab open: a mailbox's, or Contacts.
+    fn open_tab(&self) -> Tab {
+        if self.in_contacts {
+            Tab::Contacts
+        } else {
+            Tab::of(self.tab)
+        }
+    }
+
+    /// The pill slides over from where it is (the tabs show unless searching), to another tab
+    /// (from drawer to drawer, it stays on the Inbox tab).
+    fn slide_pill_to(&mut self, tab: Tab, cx: &App) {
+        if tab != self.open_tab()
+            && !self.searching
+            && !cx.reduce_motion()
+            && let Some(from) = self.pill_at
+        {
+            self.slide = Some(Slide::new(from, crate::now(cx)));
+        }
+    }
+
+    /// The Contacts tab (`5`): its index, everyone in alphabetical order.
+    fn show_contacts(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if !save_before_leaving(Some(window), cx) {
+            return;
+        }
+        self.slide_pill_to(Tab::Contacts, cx);
+        self.in_contacts = true;
+        self.searching = false;
+        self.open_menu = None;
+        self.page = Page::Contacts;
+        self.contacts.update(cx, |contacts, cx| contacts.show(cx));
+        window.focus(&self.contacts.focus_handle(cx), cx);
+        debug_log(format_args!("showed tab contacts"));
+        cx.notify();
+    }
+
+    /// Shows a tab of the toolbar's.
+    fn show_tab(&mut self, tab: Tab, window: &mut Window, cx: &mut Context<Self>) {
+        match tab {
+            Tab::Mailbox(mailbox) => self.set_tab(mailbox, window, cx),
+            Tab::Contacts => self.show_contacts(window, cx),
+        }
     }
 
     fn show_settings(&mut self, _: &ShowSettings, window: &mut Window, cx: &mut Context<Self>) {
@@ -425,7 +479,7 @@ impl Root {
         match &self.page {
             Page::Email(view) => Some(view.read(cx).id()),
             Page::List => self.list.read(cx).selected(),
-            Page::Settings(_) | Page::Compose { .. } => None,
+            Page::Settings(_) | Page::Compose { .. } | Page::Contacts => None,
         }
     }
 
@@ -673,8 +727,8 @@ impl Root {
         let anchors = self.anchors.borrow();
         [
             Anchor::Drawer(mailbox),
-            Anchor::Tab(mailbox),
-            Anchor::Tab(mailbox.toolbar_tab()),
+            Anchor::Tab(Tab::Mailbox(mailbox)),
+            Anchor::Tab(Tab::of(mailbox)),
         ]
         .into_iter()
         .find(|anchor| anchors.contains_key(anchor))
@@ -742,7 +796,7 @@ impl Root {
         let to = match &self.page {
             Page::List => Some(row.unwrap_or(id)),
             Page::Email(view) => (done.stayed && view.read(cx).shows(id)).then_some(id),
-            Page::Settings(_) | Page::Compose { .. } => None,
+            Page::Settings(_) | Page::Compose { .. } | Page::Contacts => None,
         };
         if let Some(from) = came_back
             && let Some(to) = to
@@ -940,10 +994,10 @@ impl Root {
         self.set_tab(self.tab.step_drawer(forward), window, cx);
     }
 
-    /// ⌥Tab, ⇧⌥Tab: the toolbar's next tab (or the one before), and around; the Inbox is Sort
-    /// through (`Mailbox::step_tab`).
+    /// ⌥Tab, ⇧⌥Tab: the toolbar's next tab (or the one before), and around, Contacts the last;
+    /// the Inbox is Sort through (`Tab::step`).
     fn step_tab(&mut self, forward: bool, window: &mut Window, cx: &mut Context<Self>) {
-        self.set_tab(self.tab.step_tab(forward), window, cx);
+        self.show_tab(self.open_tab().step(forward), window, cx);
     }
 
     // MARK: Search, menus, going back
@@ -1023,6 +1077,7 @@ impl Root {
             Page::Email(_) | Page::Settings(_) => self.show_list(window, cx),
             Page::List if self.searching => self.close_search(window, cx),
             Page::List => window.focus(&self.list.focus_handle(cx), cx),
+            Page::Contacts => window.focus(&self.contacts.focus_handle(cx), cx),
         }
     }
 
@@ -1056,11 +1111,11 @@ impl Root {
             cx.stop_propagation();
             return self.toggle_more_menu(&ToggleMoreMenu, window, cx);
         }
-        let Some(mailbox) = Mailbox::TABS.get(digit as usize - 1).copied() else {
+        let Some(tab) = Tab::numbered(digit) else {
             return;
         };
         cx.stop_propagation();
-        self.set_tab(mailbox, window, cx);
+        self.show_tab(tab, window, cx);
     }
 
     fn toggle_help(&mut self, _: &ToggleHelp, window: &mut Window, cx: &mut Context<Self>) {
@@ -1144,7 +1199,7 @@ impl Root {
     ) -> impl IntoElement {
         let theme = theme(cx).clone();
         let back_label: Option<SharedString> = match (&self.page, self.searching) {
-            (Page::List, _) => None,
+            (Page::List | Page::Contacts, _) => None,
             (_, true) => Some("Search".into()),
             (_, false) => Some(self.tab.name().into()),
         };
@@ -1279,12 +1334,12 @@ impl Root {
         window: &Window,
         cx: &mut Context<Self>,
     ) -> AnyElement {
-        let open = self.tab.toolbar_tab();
+        let open = self.open_tab();
         // Where a tab was, in the row.
         let row = drawn.get(&Anchor::Tabs).copied();
-        let in_row = |mailbox: Mailbox| {
+        let in_row = |tab: Tab| {
             drawn
-                .get(&Anchor::Tab(mailbox))
+                .get(&Anchor::Tab(tab))
                 .zip(row)
                 .map(|(tab, row)| Bounds::new(tab.origin - row.origin, tab.size))
         };
@@ -1306,17 +1361,17 @@ impl Root {
             self.pill_at = sliding.or(target);
         }
         // How dark a tab's text is: as much as the pill is under it.
-        let cover = |mailbox: Mailbox| match sliding {
-            Some(pill) => in_row(mailbox).map_or(0., |tab| tab_pill::coverage(pill, tab)),
-            None if mailbox == open => 1.,
+        let cover = |tab: Tab| match sliding {
+            Some(pill) => in_row(tab).map_or(0., |bounds| tab_pill::coverage(pill, bounds)),
+            None if tab == open => 1.,
             None => 0.,
         };
-        let tab = |mailbox: Mailbox, cx: &mut Context<Self>| {
+        let render_tab = |tab: Tab, cx: &mut Context<Self>| {
             let scale = gulp
-                .filter(|(anchor, ..)| *anchor == Anchor::Tab(mailbox))
+                .filter(|(anchor, ..)| *anchor == Anchor::Tab(tab))
                 .map(|(_, scale, bounds)| (scale, bounds));
-            let own_pill = sliding.is_none() && mailbox == open;
-            self.render_tab(mailbox, scale, cover(mailbox), own_pill, theme, cx)
+            let own_pill = sliding.is_none() && tab == open;
+            self.render_tab(tab, scale, cover(tab), own_pill, theme, cx)
         };
         div()
             .relative()
@@ -1334,37 +1389,43 @@ impl Root {
                     .rounded_full()
                     .bg(theme.tab_pill)
             }))
-            .children(Mailbox::TABS.map(|mailbox| tab(mailbox, cx)))
+            .children(Tab::ALL.map(|tab| render_tab(tab, cx)))
             .into_any_element()
     }
 
-    /// One tab: the mailbox's name and count. Its text is dark as far as the pill is under it
+    /// One tab: its name, and a mailbox's count. Its text is dark as far as the pill is under it
     /// (`cover`); the open tab draws the pill itself (`own_pill`) unless it's sliding. While it
     /// swallows a flight it's drawn bigger (`scale`), in a box the size it was, so the tabs beside
     /// it don't move.
     fn render_tab(
         &self,
-        mailbox: Mailbox,
+        tab: Tab,
         scale: Option<(f32, Bounds<Pixels>)>,
         cover: f32,
         own_pill: bool,
         theme: &Theme,
         cx: &mut Context<Self>,
     ) -> AnyElement {
-        let count = self.counts.get(&mailbox).copied().unwrap_or(0);
+        let mailbox = match tab {
+            Tab::Mailbox(mailbox) => Some(mailbox),
+            Tab::Contacts => None,
+        };
+        let count = mailbox
+            .and_then(|mailbox| self.counts.get(&mailbox).copied())
+            .unwrap_or(0);
         // Off the pill, on the frame's blue; on it, the pill's colors.
         let on_pill = |off: gpui::Hsla, on: gpui::Hsla| off.blend(on.opacity(cover));
         let text = on_pill(theme.toolbar_text, theme.tab_pill_text);
         // The Inbox's count is what's to sort through, in its drawer's yellow; Drafts' in a
         // neutral gray; on the pill or off it.
-        let drawer = if mailbox == Mailbox::Inbox {
+        let drawer = if mailbox == Some(Mailbox::Inbox) {
             theme.drawer(Mailbox::Inbox)
         } else {
             theme.gray
         };
         let (count_fill, count_text) = (drawer.front, drawer.text);
         let s = scale.map_or(1., |(scale, _)| scale);
-        let pill = ui::nav_button(format!("tab-{}", mailbox.code()))
+        let pill = ui::nav_button(format!("tab-{}", tab.code()))
             .flex_none()
             .h(ui_px(30. * s))
             .px(px(12. * s))
@@ -1374,7 +1435,7 @@ impl Root {
             .text_color(text)
             .text_size(ui_px(14. * s))
             .font_weight(gpui::FontWeight::MEDIUM)
-            .child(mailbox.name())
+            .child(tab.name())
             .when(count > 0, |this| {
                 this.child(
                     div()
@@ -1392,9 +1453,9 @@ impl Root {
                         .child(format::count(count)),
                 )
             })
-            .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| {
-                this.set_tab(mailbox, window, cx)
-            }));
+            .on_click(
+                cx.listener(move |this, _: &ClickEvent, window, cx| this.show_tab(tab, window, cx)),
+            );
         div()
             .relative()
             .flex()
@@ -1403,12 +1464,12 @@ impl Root {
             .when_some(scale, |this, (_, bounds)| {
                 this.w(bounds.size.width).h(bounds.size.height)
             })
-            .child(self.record_anchor(Anchor::Tab(mailbox)))
+            .child(self.record_anchor(Anchor::Tab(tab)))
             // Where it is, for the e2e test.
             .child(
                 canvas(
                     move |bounds, _, _| {
-                        layout::log_position(format!("tab {}", mailbox.code()), bounds.center())
+                        layout::log_position(format!("tab {}", tab.code()), bounds.center())
                     },
                     |_, _, _, _| {},
                 )
@@ -1508,6 +1569,7 @@ impl Asks for Root {
         match &self.page {
             Page::List if self.searching => window.focus(&self.search.focus_handle(cx), cx),
             Page::List => window.focus(&self.list.focus_handle(cx), cx),
+            Page::Contacts => window.focus(&self.contacts.focus_handle(cx), cx),
             Page::Email(view) => window.focus(&view.focus_handle(cx), cx),
             Page::Settings(page) => window.focus(&page.focus_handle(cx), cx),
             Page::Compose { view, .. } => {
@@ -1658,16 +1720,23 @@ impl Render for Root {
         let drawn = std::mem::take(&mut *self.anchors.borrow_mut());
         let content: AnyElement = match &self.page {
             Page::List => self.list.clone().into_any_element(),
+            Page::Contacts => self.contacts.clone().into_any_element(),
             Page::Email(view) => view.clone().into_any_element(),
             Page::Settings(page) => page.clone().into_any_element(),
             Page::Compose { view, .. } => view.clone().into_any_element(),
         };
         let can_undo = mail::mail(cx).read(cx).can_undo();
-        let on_mail = !matches!(self.page, Page::Settings(_) | Page::Compose { .. });
+        let on_mail = !matches!(
+            self.page,
+            Page::Settings(_) | Page::Compose { .. } | Page::Contacts
+        );
         let root = div()
             .key_context("Mail MainWindow")
             .on_key_down(cx.listener(Self::number_row));
         on_show_actions(root, cx, Self::set_tab)
+            .on_action(
+                cx.listener(|this, _: &ShowContacts, window, cx| this.show_contacts(window, cx)),
+            )
             .on_action(cx.listener(Self::dismiss))
             .on_action(cx.listener(Self::go_back))
             .on_action(cx.listener(Self::find))

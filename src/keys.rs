@@ -82,6 +82,7 @@ actions!(
         ShowSpam,
         ShowTrash,
         ShowBlocked,
+        ShowContacts,
         NextDrawer,
         PreviousDrawer,
         NextTab,
@@ -168,14 +169,16 @@ show_actions!(
     ShowBlocked => Blocked,
 );
 
-/// ⌘1…⌘4 and, outside a text field, 1…4: the toolbar's tabs (`Mailbox::TABS`), and nothing
-/// else. The drawers open with ⇧ and their keys.
+/// ⌘1…⌘4 and, outside a text field, 1…4: the mailboxes' tabs on the toolbar (`Mailbox::TABS`);
+/// ⌘5 and 5 the last, Contacts (`CONTACTS_DIGIT`). Nothing else: the drawers open with ⇧ and their
+/// keys.
 const DIGITS: [(&str, &str); Mailbox::TABS.len()] = [
     ("cmd-1", "1"),
     ("cmd-2", "2"),
     ("cmd-3", "3"),
     ("cmd-4", "4"),
 ];
+const CONTACTS_DIGIT: (&str, &str) = ("cmd-5", "5");
 
 /// With `WATERWAY_DEBUG`, every keystroke the app gets and the action it ran (`key enter:
 /// mail_list::OpenSelected`), or `nothing` when none took it: which of the e2e test's keys the
@@ -212,6 +215,10 @@ pub fn bind_keys(cx: &mut App) {
     let numbered = || Mailbox::TABS.into_iter().zip(DIGITS);
     cx.bind_keys(numbered().map(|(mailbox, (cmd, _))| show_binding(cmd, mailbox, None)));
     cx.bind_keys(numbered().map(|(mailbox, (_, digit))| show_binding(digit, mailbox, tabs)));
+    cx.bind_keys([
+        KeyBinding::new(CONTACTS_DIGIT.0, ShowContacts, None),
+        KeyBinding::new(CONTACTS_DIGIT.1, ShowContacts, tabs),
+    ]);
     cx.bind_keys([
         // ⌘ versions first: the first key bound to an action is the one a menu would show.
         // Sorting, into the drawers along the bottom, left to right: A the archive, S Sort

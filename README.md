@@ -39,9 +39,16 @@ What it's for:
   (the named drawers' own; Spam brown, Blocked purple, the Trash white, Sent green, News blue,
   Drafts teal) by a stroke thinning out to a point at its left end and to a soft, round tip at its
   right, a degree off, drawn in from the left as the list opens (`references/inbox-mist.html`,
-  Centered). The toolbar's tabs are the Inbox (with its drawers), Sent, News and Drafts, the last
+  Centered). The toolbar's tabs are the Inbox (with its drawers), Sent, News and Drafts, Drafts
   with how many drafts there are in a gray circle (as the Inbox's count is in Sort through's
-  yellow). Only archiving (or moving it elsewhere) takes a message out of the inbox.
+  yellow), and Contacts last. Only archiving (or moving it elsewhere) takes a message out of the
+  inbox.
+- **Contacts.** Everyone who has ever written is a contact, and their flags are the contact's
+  (approved, in the news, blocked): one place for who someone is. The toolbar's last tab, Contacts
+  (`5`), lists them in alphabetical order, case and diacritics aside (Čapek among the Cs), under
+  their letters, each on a card of their own: picture, name (or the address, without one), primary
+  address, and what they are if not simply known (New sender, Blocked, News). `j`/`k`, `h`/`l`
+  from letter to letter, `g`/`G`.
 - **Sorting.** Moving a message into another drawer or mailbox is sorting it: `a`, `s` and `d`,
   spam, the Trash, News, blocking its sender. Moving an approved sender's message to Spam, or
   blocking them, asks first (Return, Escape), as moving a sender to News does. Sorted from its page,
@@ -261,7 +268,7 @@ What it's for:
   shadow following the fold. Read, the corner unfolds, turning over on the fold, standing up and
   then lying flat as a piece of paper does; marked unread, it folds back down. `m` on a sheet in a
   list reads all of its thread, or marks its newest unread again. `g` and `G` go to the
-  first and the last. Picking a tab slides its pill over; `1`–`4` pick one, `⌥Tab` and `⇧⌥Tab` go
+  first and the last. Picking a tab slides its pill over; `1`–`5` pick one, `⌥Tab` and `⇧⌥Tab` go
   from tab to tab, around, and `Tab` and `⇧Tab` from drawer to drawer of the inbox's, around (from
   another tab, to Sort through). The Inbox tab counts what's to sort through, as its drawer does,
   in a circle of its yellow.
@@ -366,7 +373,7 @@ outside the repo, each message in the mailbox the file gives it.
 | Space / `⇧Space` | Scroll a message (in a list, Space opens the selected one) |
 | `⌃D` / `⌃U` | Half a page down, up, gliding there (as Neovim with smooth scrolling); again on the way, it adds up. The selection (in a thread, the current message) stays where it is, and the mouse picks nothing as the page goes by under it, until it's moved |
 | Escape, `⌘[` | Back to the list; close the search |
-| `1`…`4` / `⌘1`…`⌘4` | The tabs: Inbox, Sent, News, Drafts (the number row by position, so on Slovak too); the drawers open with `⇧` and their keys |
+| `1`…`5` / `⌘1`…`⌘5` | The tabs: Inbox, Sent, News, Drafts, Contacts (the number row by position, so on Slovak too); the drawers open with `⇧` and their keys |
 | `⌥Tab` / `⇧⌥Tab` | The next, previous tab, around (from a drawer, from the Inbox tab) |
 | `Tab` / `⇧Tab` | The inbox's next, previous drawer, around (from another tab, Sort through) |
 | `0` / `⌘0` | The ⋮ menu; in it `j`/`k`, `h`/`l`, `g`/`G`, Return, Escape |
@@ -395,8 +402,9 @@ and `q` have none (`⌘E` is monospaced while writing, `⌘Q` quits), nor has `w
 | `store/changes.rs` | moving a message and marking it read, the Trash emptied (or a thread in it deleted: `Purge`), and the changes the server's told of (`Change`, `pending_changes`) |
 | `store/settings.rs` | who mail is sent as, signatures, language rules, the spellchecker's words, settings |
 | `store/rows.rs` | the columns each query reads, and the structs made from them |
+| `store/contacts.rs` | contacts: everyone who has written (a contact each as their first message comes), their addresses (the primary first) and flags; `senders` a view of them |
 | `store/held.rs` | messages held out of a thread into Spam or Blocked (or the Trash), each on a thread of its own, and put back in it |
-| `navigation.rs` | where each mailbox is in the window: the tabs, the inbox's drawers, their digits |
+| `navigation.rs` | where each mailbox is in the window: the tabs (`Tab`, Contacts the last), the inbox's drawers, their digits |
 | `sample.rs` | sample mail for a new database (Phase 2) |
 | `mail_file.rs` | mail from a JSON file for a new database instead (`--mail`) |
 | `mail.rs` | what the shortcuts do to mail (`apply`, in one transaction; a move to where it is already, nothing), and undoing it (`revert`); the events every window listens to |
@@ -405,6 +413,8 @@ and `q` have none (`⌘E` is monospaced while writing, `⌘Q` quits), nor has `w
 | `root/drawers.rs` | the inbox's drawers along the bottom of every page with mail, in a mist: Sort through, Get back to, the archive; pulled out (its list, or a message in it) or level; their counts and keys |
 | `tab_pill.rs` | the open tab's pill sliding over to the next one |
 | `mail_list.rs` | the list of messages: its name over it (the Trash's with how long it keeps mail; under its mail, "Permanently delete all"), and the dates over a mailbox's, paged; a row leaving shrinks into its envelope where it was, the rows under it rising into its room (and one coming back grows out of it) |
+| `contact_list.rs` | the Contacts tab's index: everyone, alphabetical, under their letters, on cards |
+| `contacts.rs` | contacts in alphabetical order, case and diacritics aside, and the letter each is under (no gpui: unit tested) |
 | `underline.rs` | the line under the open drawer's name, thinning out to a point on the left and a soft tip on the right, drawn in as it opens (its outline unit tested) |
 | `email_view.rs` | a message on its sheet: body, attachments, marking it read in its corner; the band over a new or blocked sender's (their address, what doesn't load, Approve and Block); its thread, every message in full, the current one with the gold dot; in the Trash, "Permanently delete this thread" under it |
 | `margin.rs` | who wrote a message, beside its sheet: their picture, name and when, theirs on the left, mine on the right |
@@ -446,7 +456,10 @@ Drafts or in the Trash with it (`Role::mailbox_in`). Each change to a message (i
 thread moves, read state, sending) is also written to `pending_changes` (`store::Change`), in the
 same transaction, for the sync to send to the server. A transaction takes the write lock from the
 start (`BEGIN IMMEDIATE`), ready for the sync's own connection. A reply joins the thread of what it
-answers when it's sent; `threads.jmap_id` is for the server's thread id. `mock_blobs` stands in
+answers when it's sent; `threads.jmap_id` is for the server's thread id. Everyone who has written
+is a contact (`contacts`: a name, a picture, approved, in the news, blocked), with one address or
+more (`contact_addresses`, the primary first); `senders` is a view of them, an address with its
+contact's flags. `mock_blobs` stands in
 for the server's blob storage until then. A thread in the Trash remembers where it was
 (`trashed_from`), to be put back there. Get back to is a mailbox of its own (`later`), as the
 archive is; a newsletter there is in News too (`also_in`, only ever while it's in Get back to). A
@@ -484,7 +497,7 @@ log say where); the checks read the same log lines (`WATERWAY_DEBUG`), the datab
 clipboard (the test platform's own). Between them, it moves through Sort through with j, k, g, G
 and l, copies a new sender's address with `c`, goes from drawer to drawer with Tab and ⇧Tab, opens
 each drawer with `⇧` and its key, goes from tab to tab with ⌥Tab and ⇧⌥Tab, shows the tabs by
-their digits (none past 4), blocks a new sender with `e` (their message flying to Blocked's drawer,
+their digits (Contacts the fifth, none past it), blocks a new sender with `e` (their message flying to Blocked's drawer,
 the change queued for the server), lets them in with ⌘Z and blocks them again, shows Blocked with
 `⇧E` (Space opening its newest), moves through the ⋮ menu by keyboard (`0`, then h, l, g, G,
 Escape), switches to dark mode from it (Sent's list and a thread in dark, `a` in Sent archiving
@@ -535,7 +548,9 @@ diacritics, BM25 order, `⌘A` in the field selecting rather than archiving, the
 drawer pulled out over the results, the one its thread is in over a message opened), and deletes a
 thread in
 the Trash with the button under it and empties the Trash with the button under its last row (each
-clicked, in the middle; Escape at the question first, then Return). Each scenario's log, database and pictures (drawn by the renderer: no
+clicked, in the middle; Escape at the question first, then Return), and shows the contacts (`5`,
+⌘5 from the search field, ⌥Tab past Drafts, a click on the tab, View → Contacts), everyone who has
+written in alphabetical order (diacritics aside), going through them with j, l, h, G and g. Each scenario's log, database and pictures (drawn by the renderer: no
 title bar's buttons) are in `target/ui-tests/<scenario>/`, in Display P3 as the window draws them (the file says so).
 The app's animations and countdowns go by gpui's clock too (`crate::now`, the real one in the
 app), so a check of something moving, or a picture of it, draws a frame every 16 ms of it, at
@@ -548,7 +563,8 @@ with real keyboard and mouse events, in scenarios (`script/e2e/run --list`), eac
 of its own: none starts from what another left. They come in two tiers. `core` (`script/vm/e2e
 core`, about a minute), after every UI change, is what only macOS's own input, windows and clock
 can show, and what the app can't do without: it launches on a new database (the drawers along the
-bottom), sees ⇧Tab, ⇧⌥Tab and ⇧⌫ get through macOS's text system to the drawers and tabs, reads
+bottom), sees ⇧Tab, ⇧⌥Tab and ⇧⌫ get through macOS's text system to the drawers and tabs (⇧⌥Tab
+around to Contacts), reads
 through the new mail from the oldest (its countdown marking it read, the column gliding from
 message to message in its thread), archives a message from its page (its envelope flying to the
 drawer, the next one sliding up) and brings it back with ⌘Z, replies in Slovak at the bottom of

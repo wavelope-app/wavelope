@@ -16,6 +16,7 @@
 mod archive;
 mod block;
 mod compose;
+mod contacts;
 mod delete;
 mod diacritics;
 mod drawers;
@@ -71,6 +72,7 @@ const SCENARIOS: &[(&str, Scenario)] = &[
     ("news", news::run),
     ("archive", archive::run),
     ("trash", trash::run),
+    ("contacts", contacts::run),
 ];
 
 /// The messages, each with the mailbox it's in (its thread's, mine in Sent or Drafts or the Trash

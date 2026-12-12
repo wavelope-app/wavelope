@@ -1,6 +1,7 @@
 use chrono::{Duration, TimeZone};
 
 use super::*;
+use crate::address::Address;
 use crate::rich::TextFormat;
 use crate::spelling::Language;
 
@@ -1736,4 +1737,81 @@ fn previews_leave_out_quotes_and_signatures() {
 fn signature_separator_only_with_a_signature() {
     assert_eq!(with_signature("Hi\n\n", ""), "Hi");
     assert_eq!(with_signature("Hi", "Bob\n"), "Hi\n\n-- \nBob");
+}
+
+#[test]
+fn a_version_10_database_has_a_contact_for_each_sender() {
+    let connection = Connection::open_in_memory().unwrap();
+    connection
+        .execute_batch(&format!(
+            "{SCHEMA} {} PRAGMA user_version = 10;",
+            MIGRATIONS[..9].join(" ")
+        ))
+        .unwrap();
+    connection
+        .execute_batch(
+            "INSERT INTO senders (address, name, approved, news, blocked, first_seen_at)
+             VALUES ('maria@x.com', 'Maria', 1, 0, 0, '2026-01-01T09:00:00.000Z'),
+                    ('weekly@x.com', 'Weekly', 1, 1, 0, '2026-01-02T09:00:00.000Z'),
+                    ('bob@x.com', '', 0, 0, 1, NULL),
+                    ('new@x.com', 'New', 0, 0, 0, '2026-01-03T09:00:00.000Z');",
+        )
+        .unwrap();
+    let store = Store::with_connection(connection, None).unwrap();
+    let contacts = store.contacts().unwrap();
+    let summary: Vec<_> = contacts
+        .iter()
+        .map(|contact| (contact.shown_name(), contact.primary(), contact.status()))
+        .collect();
+    assert_eq!(
+        summary,
+        [
+            ("bob@x.com", "bob@x.com", ContactStatus::Blocked),
+            ("Maria", "maria@x.com", ContactStatus::Known),
+            ("New", "new@x.com", ContactStatus::New),
+            ("Weekly", "weekly@x.com", ContactStatus::Known),
+        ]
+    );
+    assert!(contacts[3].news);
+    // A sender is read by any case of the address, as before, with its contact.
+    let maria = store.sender("Maria@X.com").unwrap().unwrap();
+    assert!(maria.approved);
+    assert_eq!(
+        Some(maria.contact_id),
+        store.contact_of("maria@x.com").unwrap()
+    );
+    assert_eq!(
+        maria.first_seen_at,
+        Some(Utc.with_ymd_and_hms(2026, 1, 1, 9, 0, 0).unwrap())
+    );
+}
+
+#[test]
+fn mail_from_a_new_address_makes_a_contact_and_keeps_a_name_given_it() {
+    let store = Store::open_in_memory().unwrap();
+    let mut first = incoming("ana@example.com", "Hello", "Hi", 0);
+    first.from = Address::new("Ana", "ana@example.com");
+    store.insert_incoming(&first).unwrap();
+    let id = store.contact_of("ANA@example.com").unwrap().unwrap();
+    let contact = |id| {
+        store
+            .contacts()
+            .unwrap()
+            .into_iter()
+            .find(|contact| contact.id == id)
+            .unwrap()
+    };
+    let ana = contact(id);
+    assert_eq!(
+        (ana.name.as_str(), ana.addresses.clone()),
+        ("Ana", vec!["ana@example.com".to_string()])
+    );
+    assert_eq!(ana.status(), ContactStatus::New);
+    assert_eq!(ana.first_seen_at, Some(at(0)));
+    // Another message, with another name: the contact keeps the one it has.
+    let mut second = incoming("ana@example.com", "Again", "Hi", 5);
+    second.from = Address::new("Ana Nováková", "ana@example.com");
+    store.insert_incoming(&second).unwrap();
+    assert_eq!(contact(id).name, "Ana");
+    assert_eq!(store.contacts().unwrap().len(), 1);
 }

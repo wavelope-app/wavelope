@@ -14,10 +14,11 @@ use chrono::{DateTime, Utc};
 use gpui::Global;
 use rusqlite::{Connection, OptionalExtension, params};
 
-use crate::address::{self, Address};
+use crate::address;
 use crate::rich::{self, Rich};
 
 mod changes;
+mod contacts;
 mod held;
 mod mailbox;
 mod model;
@@ -269,18 +270,6 @@ impl Store {
             params![mailbox, timestamp(Utc::now())],
         )?;
         Ok(ThreadId(self.connection.last_insert_rowid()))
-    }
-
-    fn upsert_sender(&self, from: &Address, at: DateTime<Utc>) -> Result<Sender> {
-        self.connection.execute(
-            "INSERT INTO senders (address, name, first_seen_at) VALUES (?1, ?2, ?3)
-             ON CONFLICT (address) DO UPDATE SET
-                 first_seen_at = min(coalesce(first_seen_at, excluded.first_seen_at),
-                                     excluded.first_seen_at),
-                 name = CASE WHEN excluded.name <> '' THEN excluded.name ELSE name END",
-            params![from.email.to_lowercase(), from.name, timestamp(at)],
-        )?;
-        self.sender(&from.email)?.context("the sender is gone")
     }
 
     pub fn add_attachment(
@@ -606,51 +595,6 @@ impl Store {
         }
     }
 
-    pub fn sender(&self, address: &str) -> Result<Option<Sender>> {
-        Ok(self
-            .connection
-            .query_row(
-                "SELECT address, name, approved, news, blocked, first_seen_at
-                 FROM senders WHERE address = ?1",
-                [address],
-                |row| {
-                    let first_seen: Option<String> = row.get("first_seen_at")?;
-                    Ok(Sender {
-                        address: row.get("address")?,
-                        name: row.get("name")?,
-                        approved: row.get("approved")?,
-                        news: row.get("news")?,
-                        blocked: row.get("blocked")?,
-                        first_seen_at: first_seen.as_deref().and_then(parse_timestamp),
-                    })
-                },
-            )
-            .optional()?)
-    }
-
-    /// Sets a sender's flags without moving their mail (for the sample mail, and an undo).
-    pub fn set_sender_flags(
-        &self,
-        address: &str,
-        approved: bool,
-        news: bool,
-        blocked: bool,
-    ) -> Result<()> {
-        self.connection.execute(
-            "UPDATE senders SET approved = ?2, news = ?3, blocked = ?4 WHERE address = ?1",
-            params![address, approved, news, blocked],
-        )?;
-        Ok(())
-    }
-
-    pub fn set_sender_approved(&self, address: &str, approved: bool) -> Result<()> {
-        self.connection.execute(
-            "UPDATE senders SET approved = ?2 WHERE address = ?1",
-            params![address, approved],
-        )?;
-        Ok(())
-    }
-
     /// Puts a sender in the news, or takes them out: their threads (`threads_of`) in the inbox
     /// move to News, or back (what's in Get back to from News leaves News). Returns the threads
     /// moved, each as it was before (for an undo). Their later mail follows (`insert_incoming`).
@@ -660,10 +604,7 @@ impl Store {
         news: bool,
     ) -> Result<Vec<(ThreadId, ThreadState)>> {
         self.in_transaction(|store| {
-            store.connection.execute(
-                "UPDATE senders SET news = ?2 WHERE address = ?1",
-                params![address, news],
-            )?;
+            store.set_contact_news_flag(address, news)?;
             let (from, to) = if news {
                 (Mailbox::Inbox, Mailbox::News)
             } else {

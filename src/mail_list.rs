@@ -87,18 +87,18 @@ pub const COLUMN_WIDTH: f32 = layout::SHEET_WIDTH;
 /// A heading over a section (a date): the interface's own size, in capitals, regular, in line
 /// with the text on the sheets, a faint line after it to the column's edge; room above it.
 const HEADING_SIZE: f32 = 15. * UI_SCALE;
-const HEADING_LINE_HEIGHT: f32 = 22. * UI_SCALE;
-const HEADING_GAP: f32 = 26.;
-const HEADING_BOTTOM: f32 = 10.;
+pub const HEADING_LINE_HEIGHT: f32 = 22. * UI_SCALE;
+pub const HEADING_GAP: f32 = 26.;
+pub const HEADING_BOTTOM: f32 = 10.;
 /// Between a heading and its line.
 const HEADING_LINE_GAP: f32 = 14.;
 /// The list's name over it: big, in the middle of the column, with room under it for its line
 /// (`underline.rs`); a date under it has a little more.
 const TITLE_SIZE: f32 = 32. * UI_SCALE;
-const TITLE_LINE_HEIGHT: f32 = 40. * UI_SCALE;
-const TITLE_TOP: f32 = 4.;
-const TITLE_BOTTOM: f32 = 30.;
-const HEADING_UNDER_TITLE: f32 = 4.;
+pub const TITLE_LINE_HEIGHT: f32 = 40. * UI_SCALE;
+pub const TITLE_TOP: f32 = 4.;
+pub const TITLE_BOTTOM: f32 = 30.;
+pub const HEADING_UNDER_TITLE: f32 = 4.;
 /// What the Trash says under its name: a line in small type, closer to the name than the rows
 /// are, and room under it.
 const TRASH_NOTE_SIZE: f32 = 14. * UI_SCALE;
@@ -116,9 +116,9 @@ const PREVIEW_LINE_HEIGHT: f32 = 25. * UI_SCALE;
 const LINE_GAP: f32 = 2.;
 /// A message's sheet, as wide as the column: the room inside it, around the text, and between
 /// one sheet and the next.
-const SHEET_PADDING_X: f32 = 28.;
+pub const SHEET_PADDING_X: f32 = 28.;
 const SHEET_PADDING_Y: f32 = 16.;
-const SHEET_GAP: f32 = 8.;
+pub const SHEET_GAP: f32 = 8.;
 /// Sort through and Get back to are listed whole (`whole_list`), up to this many: more than
 /// anyone keeps there.
 const INBOX_LIMIT: usize = 2000;
@@ -873,18 +873,9 @@ impl MailList {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> AnyElement {
+        let drawn = title_drawn(self.title_shown, window, cx);
         let theme = theme(cx);
         let (color, shadow) = (theme.section(mailbox), theme.section_shadow(mailbox));
-        let drawn = match self.title_shown {
-            Some(shown)
-                if !cx.reduce_motion()
-                    && crate::now(cx).saturating_duration_since(shown) < underline::DRAW_IN =>
-            {
-                window.request_animation_frame();
-                underline::drawn_in(crate::now(cx).saturating_duration_since(shown))
-            }
-            _ => 1.,
-        };
         let trash = mailbox == Mailbox::Trash;
         let note = trash.then(|| {
             div()
@@ -898,40 +889,18 @@ impl MailList {
                     "Messages in the Trash are deleted for good after {TRASH_DAYS} days."
                 ))
         });
-        let name = div()
-            .pt(px(TITLE_TOP))
-            .pb(px(if trash {
-                TRASH_NOTE_ABOVE
-            } else {
-                TITLE_BOTTOM
-            }))
-            .flex()
-            .justify_center()
-            .child(
-                div()
-                    .relative()
-                    .text_size(px(TITLE_SIZE))
-                    .line_height(px(TITLE_LINE_HEIGHT))
-                    .font_weight(gpui::FontWeight::BOLD)
-                    .text_color(theme.heading)
-                    .child(mailbox.drawer_name())
-                    .child(
-                        canvas(
-                            move |bounds, _, _| {
-                                let what = format!("title {}", mailbox.code());
-                                layout::log_position(what, bounds.center());
-                            },
-                            move |bounds, _, window, _| {
-                                underline::paint(bounds, drawn, color, shadow, window)
-                            },
-                        )
-                        .absolute()
-                        .left(px(-underline::OVERHANG))
-                        .right(px(-underline::OVERHANG))
-                        .bottom(px(-underline::BELOW))
-                        .h(px(underline::HEIGHT)),
-                    ),
-            );
+        let name = title(
+            mailbox.drawer_name().into(),
+            mailbox.code(),
+            (color, shadow),
+            drawn,
+            theme,
+        )
+        .pb(px(if trash {
+            TRASH_NOTE_ABOVE
+        } else {
+            TITLE_BOTTOM
+        }));
         div()
             .relative()
             .child(name)
@@ -1408,7 +1377,7 @@ const SHEET_HEIGHT: f32 =
 
 /// The room at the bottom of the list, below its last row (at its top it's `ui::PAGE_TOP`): room
 /// for the drawers, which are over every list (`root/drawers.rs`).
-const LIST_BOTTOM: f32 = ui::DRAWERS_HEIGHT;
+pub const LIST_BOTTOM: f32 = ui::DRAWERS_HEIGHT;
 /// About how tall an empty list's message is (with its drawing, or without, the search's), and
 /// "Loading more…": they're alone at the start or the end, so being out by a little doesn't move
 /// the messages around them.
@@ -1574,6 +1543,58 @@ fn thread_stack(count: usize, color: gpui::Hsla, scale: f32, cx: &App) -> AnyEle
 
 /// What an empty list says, under a drawing of its mailbox's (`empty.rs`), if it has one: Sort
 /// through's headline ends in a green check (`empty::checked`).
+/// How far a list's line under its name is drawn in, the list open since `shown` (`None`: drawn
+/// whole).
+pub fn title_drawn(shown: Option<Instant>, window: &mut Window, cx: &App) -> f32 {
+    match shown {
+        Some(shown)
+            if !cx.reduce_motion()
+                && crate::now(cx).saturating_duration_since(shown) < underline::DRAW_IN =>
+        {
+            window.request_animation_frame();
+            underline::drawn_in(crate::now(cx).saturating_duration_since(shown))
+        }
+        _ => 1.,
+    }
+}
+
+/// A list's name over it, big and bold in the middle of the column, underlined in `ink` (its color
+/// and the line's shadow), `drawn` of the way from the left; `code` names it in the log (`title
+/// CODE at X,Y`). The room under it for its line is the caller's (`TITLE_BOTTOM`).
+pub fn title(
+    name: SharedString,
+    code: &'static str,
+    ink: (gpui::Hsla, Option<gpui::Hsla>),
+    drawn: f32,
+    theme: &Theme,
+) -> gpui::Div {
+    let (color, shadow) = ink;
+    div().pt(px(TITLE_TOP)).flex().justify_center().child(
+        div()
+            .relative()
+            .text_size(px(TITLE_SIZE))
+            .line_height(px(TITLE_LINE_HEIGHT))
+            .font_weight(gpui::FontWeight::BOLD)
+            .text_color(theme.heading)
+            .child(name)
+            .child(
+                canvas(
+                    move |bounds, _, _| {
+                        layout::log_position(format!("title {code}"), bounds.center());
+                    },
+                    move |bounds, _, window, _| {
+                        underline::paint(bounds, drawn, color, shadow, window)
+                    },
+                )
+                .absolute()
+                .left(px(-underline::OVERHANG))
+                .right(px(-underline::OVERHANG))
+                .bottom(px(-underline::BELOW))
+                .h(px(underline::HEIGHT)),
+            ),
+    )
+}
+
 fn render_empty(
     headline: SharedString,
     detail: SharedString,
@@ -1620,7 +1641,7 @@ fn render_empty(
 /// A section's heading: a date, in capitals, small and regular, a little gray; it starts where
 /// the text on the sheets does, `above` under the row before, and a faint line goes on from it
 /// to the column's right edge, through its middle.
-fn render_heading(above: f32, title: SharedString, cx: &App) -> AnyElement {
+pub fn render_heading(above: f32, title: SharedString, cx: &App) -> AnyElement {
     let theme = theme(cx);
     div()
         .pt(px(above))

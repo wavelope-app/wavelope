@@ -412,6 +412,35 @@ pub(super) const MIGRATIONS: &[&str] = &[
          SET latest_at = (SELECT max(received_at) FROM emails WHERE thread_id = threads.id)
          WHERE id IN (old.thread_id, new.thread_id);
      END;",
+    // 11: Contacts (Phase 5). Everyone who has written is one, and anyone added by hand: a name,
+    // a picture, and what was a sender's (approved, in the news, blocked, first seen), with one
+    // address or more, the first (`position` 0) its primary. Each sender is a contact of its own
+    // (its id the sender's row's). `senders` is a view of them now: an address and its
+    // contact's flags, for what reads a sender by address.
+    "CREATE TABLE contacts (
+         id            INTEGER PRIMARY KEY AUTOINCREMENT,
+         name          TEXT NOT NULL DEFAULT '',
+         approved      INTEGER NOT NULL DEFAULT 0,
+         news          INTEGER NOT NULL DEFAULT 0,
+         blocked       INTEGER NOT NULL DEFAULT 0,
+         first_seen_at TEXT,
+         picture       BLOB
+     );
+     CREATE TABLE contact_addresses (
+         address    TEXT PRIMARY KEY COLLATE NOCASE,
+         contact_id INTEGER NOT NULL REFERENCES contacts (id) ON DELETE CASCADE,
+         position   INTEGER NOT NULL DEFAULT 0
+     );
+     CREATE INDEX contact_addresses_by_contact ON contact_addresses (contact_id, position);
+     INSERT INTO contacts (id, name, approved, news, blocked, first_seen_at)
+     SELECT rowid, name, approved, news, blocked, first_seen_at FROM senders ORDER BY rowid;
+     INSERT INTO contact_addresses (address, contact_id, position)
+     SELECT address, rowid, 0 FROM senders;
+     DROP TABLE senders;
+     CREATE VIEW senders AS
+     SELECT a.address AS address, c.name AS name, c.approved AS approved, c.news AS news,
+            c.blocked AS blocked, c.first_seen_at AS first_seen_at, c.id AS contact_id
+     FROM contact_addresses a JOIN contacts c ON c.id = a.contact_id;",
 ];
 
 /// Takes the database to version `to` with `sql`, in one transaction, which it commits only if

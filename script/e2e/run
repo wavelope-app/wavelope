@@ -270,8 +270,8 @@ scenario_drawers() {
   check "⇧Tab from Sort through: the archive" wait_for 3 log_since "showed tab archive"
   log_mark
   key $KEY_TAB alt shift
-  check "⇧⌥Tab from there, under the Inbox tab: around to Drafts" \
-    wait_for 3 log_since "showed tab drafts"
+  check "⇧⌥Tab from there, under the Inbox tab: around to Contacts, the last tab" \
+    wait_for 3 log_since "showed tab contacts"
   log_mark
   key $KEY_BACKSPACE shift
   check "⇧⌫ shows the Trash" wait_for 3 log_since "showed tab trash"

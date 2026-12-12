@@ -130,12 +130,12 @@ fn log_pulled_out(out: Option<Mailbox>) {
 impl Root {
     /// The drawers show over every list and every message (the Drafts' too), but not while a
     /// reply's being written at the bottom of a thread: the keys go to the reply then, not the
-    /// mail.
+    /// mail. Nor in the Contacts tab, which isn't the inbox's.
     pub(super) fn shows_drawers(&self, cx: &App) -> bool {
         match &self.page {
             Page::List => true,
             Page::Email(view) => !view.read(cx).writing_reply(),
-            Page::Settings(_) | Page::Compose { .. } => false,
+            Page::Settings(_) | Page::Compose { .. } | Page::Contacts => false,
         }
     }
 
@@ -145,7 +145,7 @@ impl Root {
         let out = match &self.page {
             Page::List => !self.searching && self.tab == mailbox,
             Page::Email(view) => view.read(cx).drawer() == Some(mailbox),
-            Page::Settings(_) | Page::Compose { .. } => false,
+            Page::Settings(_) | Page::Compose { .. } | Page::Contacts => false,
         };
         if out { Sit::Out } else { Sit::Level }
     }
