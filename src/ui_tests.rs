@@ -24,6 +24,7 @@ mod edit_contact;
 mod hover_card;
 mod later;
 mod lists;
+mod memo;
 mod menu;
 mod new_sender;
 mod news;
@@ -65,6 +66,7 @@ const SCENARIOS: &[(&str, Scenario)] = &[
     ("drawers", drawers::run),
     ("spam", spam::run),
     ("thread", thread::run),
+    ("memo", memo::run),
     ("later", later::run),
     ("compose", compose::run),
     ("recipients", recipients::run),

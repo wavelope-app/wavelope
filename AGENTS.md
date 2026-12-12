@@ -144,7 +144,10 @@ attachment's path: `images.rs`);
   the quote of email N`, `hid the quote of email N`, `marking email N as read`, `email N seen after
   3 s`, `replying at the bottom of the thread of email N`, `scrolled half a page down`, `scrolled
   half a page up` (`email_view.rs`; `mail_list.rs` too), `labels of email N: LABELS` (the thread's,
-  as they change: `Spam, New sender`, or `none`; `email_view.rs`); `opened the original of email N
+  as they change: `Spam, New sender`, or `none`; `email_view.rs`); `memo of email N: WHAT` (who
+  it went to, as it shows and changes: `Memo::describe`, `reply to A (elsewhere); to you, Jana
+  Nováková; cc …`; none for most mail), `recipient A of email N at X,Y` (a name in it with a
+  contact, their card on a hover: `memo.rs`); `opened the original of email N
   (remote content allowed)` (or `blocked`), `loaded the original of email N`, `closed the original
   of email N` (`original.rs`);
   `opened email N in a new window`, `closed the window of email N` (`email_window.rs`); `opened
@@ -187,7 +190,9 @@ attachment's path: `images.rs`);
 - The e2e script relies on the sample mail (`sample.rs`): subjects, senders, which are new and
   unread, who's blocked, how many each mailbox holds (the archive has more than two pages of
   `PAGE`), and its threads (the contract follows the proposal and the reply to it; the
-  lookalike's invoice, written in that thread, is held out of it in Spam). Change them together.
+  lookalike's invoice, written in that thread, is held out of it in Spam), and who some went to
+  (`HEADERS`: the moodboard's Cc and Reply-To at Maria's domain, the invoice's Reply-To at
+  Gmail; the cottage's To of three). Change them together.
 - The tabs and their digits: `navigation::Tab::ALL` are on the toolbar, `Mailbox::TABS` (Inbox,
   Sent, News, Drafts) and Contacts last (no mailbox's: `Root::in_contacts`, the index
   `Page::Contacts`, no drawers there); the inbox's drawers, `Mailbox::DRAWERS` (Archive, Sort through, which is the inbox, and Get back to,
@@ -359,7 +364,8 @@ attachment's path: `images.rs`);
   margins, is who wrote it (`margin::beside`): theirs on the left, mine on the right (a message
   being written too); no address there and no buttons beside a message. A new or blocked sender's
   address, with Approve and Block, is in a band under the subject (`EmailView::render_band`).
-  Where a thread is (its one place) and who sent it (all of its messages') are its labels
+  Who a message went to, and a Reply-To that isn't its sender, are its memo, at the top of its
+  sheet (`memo.rs`): none for a message to me alone, or mine to one person. Where a thread is (its one place) and who sent it (all of its messages') are its labels
   (`labels::of`), stamped
   in the top right of the page by the sheets, not scrolling (`labels.rs`); nothing of it under a
   name. A newsletter (in News, or a news sender's anywhere) has the Newsletter sticker, last.

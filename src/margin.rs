@@ -36,10 +36,9 @@ pub struct Who {
     pub side: Side,
     pub name: SharedString,
     /// Under the name: when it came (or what's being written). (Where the message is, and
-    /// whether its sender's new, are its thread's labels, top right: `labels.rs`.)
+    /// whether its sender's new, are its thread's labels, top right: `labels.rs`; who it went to,
+    /// and a Reply-To that isn't the sender, its memo at the top of its sheet: `memo.rs`.)
     pub when: AnyElement,
-    /// Under it all, in red: what's worth a warning (a Reply-To that isn't the sender).
-    pub warning: Option<AnyElement>,
     /// The current message: its name in the text's color, the others' a little grayer.
     pub current: bool,
     /// Who wrote it, as a contact (theirs, not mine), and the message: a click on the picture or
@@ -52,7 +51,7 @@ pub struct Who {
 /// Makes `element` (a picture, a name) show contact `id`'s page when it's clicked, and their card
 /// as the mouse rests on it (`hover_card.rs`); where it is logged as `what` (`picture of email
 /// N`), for the tests to click.
-fn to_contact(element: Div, link: Option<(ContactId, EmailId)>, what: &str) -> AnyElement {
+pub fn to_contact(element: Div, link: Option<(ContactId, EmailId)>, what: &str) -> AnyElement {
     let Some((contact, email)) = link else {
         return element.into_any_element();
     };
@@ -117,8 +116,8 @@ pub fn picture(size: f32, theme: &Theme) -> Div {
 }
 
 /// `sheet`, `width` wide, with who wrote it beside it on their side: in the margin (as wide as
-/// `layout` has it), the picture `top` down from the sheet's top, and under it the name, when and
-/// the rest; or, without room for names there, the picture alone in the margin and the name and
+/// `layout` has it), the picture `top` down from the sheet's top, and under it the name and when;
+/// or, without room for names there, the picture alone in the margin and the name and
 /// when on a line above the sheet.
 pub fn beside(
     sheet: AnyElement,
@@ -144,13 +143,6 @@ pub fn beside(
         })
         .child(who.name);
     let when = div().text_color(theme.secondary_text).child(who.when);
-    let warning = who.warning.map(|warning| {
-        div()
-            .text_size(ui_px(13.))
-            .line_height(ui_px(18.))
-            .text_color(theme.danger)
-            .child(warning)
-    });
     let place = div().relative().w(px(width));
     if layout.names {
         let margin = layout.margin;
@@ -178,8 +170,7 @@ pub fn beside(
                 when.mt(px(2.))
                     .text_size(ui_px(14.))
                     .line_height(ui_px(20.)),
-            )
-            .children(warning.map(|warning| warning.mt(px(8.))));
+            );
         place.child(sheet).child(column)
     } else {
         let left = if mine {
@@ -199,25 +190,16 @@ pub fn beside(
             .child(to_contact(name.min_w_0().truncate(), link, "name"))
             .child(ui::name_dot(theme))
             .child(when.flex_none().text_size(ui_px(14.)));
-        place
-            .child(line)
-            .children(warning.map(|warning| {
-                warning
-                    .px(px(2.))
-                    .mb(px(LINE_GAP))
-                    .when(mine, |this| this.text_right())
-            }))
-            .child(sheet)
-            .child(
-                div()
-                    .absolute()
-                    .top(px((LINE_HEIGHT - MARGIN_COMPACT_WIDTH) / 2.))
-                    .left(px(left))
-                    .child(to_contact(
-                        picture_of(MARGIN_COMPACT_WIDTH, who.picture.clone(), theme),
-                        link,
-                        "picture",
-                    )),
-            )
+        place.child(line).child(sheet).child(
+            div()
+                .absolute()
+                .top(px((LINE_HEIGHT - MARGIN_COMPACT_WIDTH) / 2.))
+                .left(px(left))
+                .child(to_contact(
+                    picture_of(MARGIN_COMPACT_WIDTH, who.picture.clone(), theme),
+                    link,
+                    "picture",
+                )),
+        )
     }
 }

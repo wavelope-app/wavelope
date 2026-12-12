@@ -485,6 +485,25 @@ pub fn key_hint(key: &'static str, theme: &Theme) -> AnyElement {
         .into_any_element()
 }
 
+/// A tooltip that says `text` (a line break in it starts another line), for `.tooltip(…)`.
+pub fn tooltip_text(
+    text: impl Into<SharedString>,
+) -> impl Fn(&mut gpui::Window, &mut App) -> gpui::AnyView + 'static {
+    let text = text.into();
+    move |_, cx| {
+        let text = text.clone();
+        cx.new(|_| TextTooltip(text)).into()
+    }
+}
+
+struct TextTooltip(SharedString);
+
+impl Render for TextTooltip {
+    fn render(&mut self, _: &mut gpui::Window, cx: &mut gpui::Context<Self>) -> impl IntoElement {
+        tooltip_body(self.0.clone(), None, cx)
+    }
+}
+
 /// What a tooltip shows, for a tooltip view of its own (one that reads what it says each time
 /// it's drawn: a message's date).
 pub fn tooltip_body(label: SharedString, key: Option<&'static str>, cx: &App) -> impl IntoElement {

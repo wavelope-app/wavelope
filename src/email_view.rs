@@ -53,7 +53,6 @@ use gpui::{
 };
 
 use crate::LogErr;
-use crate::address;
 use crate::attachments;
 use crate::compose::{self, ComposeEvent, ComposeKind, ComposeView, Place};
 use crate::debug_log;
@@ -70,6 +69,7 @@ use crate::labels::{self, Label};
 use crate::layout::{Layout, log_position};
 use crate::mail;
 use crate::margin::{self, Side, Who};
+use crate::memo::{self, Memo};
 use crate::original;
 use crate::rich::{self, Rich};
 use crate::root;
@@ -180,6 +180,8 @@ impl Render for DateTooltip {
 struct Message {
     email: Email,
     sender: Option<Sender>,
+    /// Who it went to, at the top of its sheet (`memo.rs`): `None` for most mail.
+    memo: Option<Memo>,
     /// The text to select and copy.
     texts: Texts,
     /// The quote at the end of a reply (`Rich::end_quote`) was asked for (`⌃Q`): it shows.
@@ -195,11 +197,13 @@ struct Message {
 impl Message {
     fn new(email: Email, cx: &mut App) -> Self {
         let sender = sender_of(cx.global::<Store>(), &email);
+        let memo = read_memo(&email, None, cx);
         let mut texts = Texts::new(cx);
         let has_quote = texts.show(&email, false, cx);
         Self {
             email,
             sender,
+            memo,
             texts,
             quote_shown: false,
             has_quote,
@@ -212,6 +216,8 @@ impl Message {
     /// hasn't changed).
     fn update(&mut self, email: Email, cx: &mut App) {
         self.sender = sender_of(cx.global::<Store>(), &email);
+        // A contact's name edited, say.
+        self.memo = read_memo(&email, self.memo.as_ref(), cx);
         // Its text again only if what it says changed: read, or moved, it stays as it was (and
         // what's selected in it, selected).
         // Or if its images load now, or don't: its sender approved, or blocked.
@@ -525,14 +531,18 @@ fn subject_line(email: &Email) -> String {
     }
 }
 
-/// A reply going somewhere other than the sender is worth seeing when reviewing spam.
-fn reply_to_line(email: &Email) -> Option<String> {
-    let reply_to = address::parse_list(&email.reply_to)
-        .into_iter()
-        .filter(|reply_to| !reply_to.email.eq_ignore_ascii_case(&email.from.email))
-        .map(|reply_to| reply_to.display())
-        .collect::<Vec<_>>();
-    (!reply_to.is_empty()).then(|| format!("Reply to {} (not the sender)", reply_to.join(", ")))
+/// Who `email` went to (`Memo::read`), logged as it shows first and as it changes from
+/// `before`: `memo of email N: to you, Jana Nováková; …`.
+fn read_memo(email: &Email, before: Option<&Memo>, cx: &App) -> Option<Memo> {
+    let memo = Memo::read(email, cx.global::<Store>());
+    if let Some(memo) = memo.as_ref().filter(|memo| Some(*memo) != before) {
+        debug_log(format_args!(
+            "memo of email {}: {}",
+            email.id,
+            memo.describe()
+        ));
+    }
+    memo
 }
 
 /// A message's signature, muted: from its `-- ` line to the end.
@@ -1238,17 +1248,13 @@ impl EmailView {
     // MARK: Rendering
 
     /// Who wrote the message at `index`, for the margin beside its sheet: theirs on the left,
-    /// mine on the right; the name, when it came, and a Reply-To that isn't the sender, in red (a
-    /// new or blocked sender's is in the band instead). Not the address: the band has a new or
-    /// blocked sender's. Nor where it is: that's the thread's labels (`render_labels`).
-    fn who(&self, index: usize, theme: &Theme, cx: &App) -> Who {
+    /// mine on the right; the name and when it came. Not the address: the band has a new or
+    /// blocked sender's. Nor where it is: that's the thread's labels (`render_labels`). Nor a
+    /// Reply-To that isn't them: that's in its memo, at the top of its sheet (`memo.rs`).
+    fn who(&self, index: usize, cx: &App) -> Who {
         let message = &self.messages[index];
         let email = &message.email;
         let sender = message.sender.as_ref();
-        let in_band = sender.is_some_and(|sender| !sender.approved);
-        let warning = reply_to_line(email).filter(|_| !in_band).map(|line| {
-            ui::text_with_addresses(line, theme.danger, gpui::FontWeight::NORMAL).into_any_element()
-        });
         Who {
             side: if email.is_outgoing() {
                 Side::Mine
@@ -1256,8 +1262,7 @@ impl EmailView {
                 Side::Theirs
             },
             name: email.from.short().to_string().into(),
-            when: self.render_date(index, theme, cx),
-            warning,
+            when: self.render_date(index, cx),
             current: index == self.current,
             contact: sender
                 .filter(|_| !email.is_outgoing())
@@ -1270,12 +1275,12 @@ impl EmailView {
 
     /// When it came, in the margin under the name: "3 hours ago", or in full. A click switches
     /// between the two (for every message); the mouse over it shows the other.
-    fn render_date(&self, index: usize, theme: &Theme, cx: &App) -> AnyElement {
+    fn render_date(&self, index: usize, cx: &App) -> AnyElement {
         let email = &self.messages[index].email;
         let id = email.id;
         let received = email.received_at;
         let shown = date_text(received, full_dates(cx));
-        let hover = theme.text;
+        let hover = theme(cx).text;
         div()
             .id(("date", id.0 as u64))
             .relative()
@@ -1318,9 +1323,9 @@ impl EmailView {
 
     /// Over a thread with a message from a sender who isn't approved (new, or blocked), under its
     /// subject: who it is, their whole address (the first thing to check on spam: C, or ⌘C with
-    /// nothing selected, copies it), what of theirs doesn't load, a Reply-To that isn't them, and
-    /// Approve and Block (blocked, Approve alone). A button acts on their message (it becomes the
-    /// current one).
+    /// nothing selected, copies it), what of theirs doesn't load, and Approve and Block (blocked,
+    /// Approve alone). A button acts on their message (it becomes the current one). A Reply-To
+    /// that isn't them is in red at the top of its sheet (`memo.rs`).
     fn render_band(&self, theme: &Theme, cx: &mut Context<Self>) -> Option<AnyElement> {
         let index = self.messages.iter().position(|message| {
             !message.email.is_outgoing()
@@ -1339,16 +1344,6 @@ impl EmailView {
         } else {
             "Nothing remote loads from their mail until you approve them."
         };
-        let reply_to = reply_to_line(email).map(|line| {
-            div()
-                .text_size(ui_px(13.))
-                .line_height(ui_px(18.))
-                .child(ui::text_with_addresses(
-                    line,
-                    theme.danger,
-                    gpui::FontWeight::NORMAL,
-                ))
-        });
         let button = |id: &'static str, label: &'static str, key, kind, action: Box<dyn Action>| {
             ui::key_button(id, label, key, kind, theme)
                 .relative()
@@ -1472,7 +1467,6 @@ impl EmailView {
                                 .text_color(theme.secondary_text)
                                 .child(note),
                         )
-                        .children(reply_to)
                         .children(self.render_written_in(theme)),
                 )
                 .child(
@@ -1650,6 +1644,7 @@ impl EmailView {
         } = sheet;
         let message = &self.messages[index];
         let id = message.email.id;
+        let memo = (message.memo.as_ref()).map(|memo| memo::render(memo, id, theme));
         let body = render_body(message);
         let quote = message
             .has_quote
@@ -1666,14 +1661,20 @@ impl EmailView {
         });
         let attachments = self.render_attachments(index, theme, cx);
         let countdown = self.render_countdown(index, watch, theme, cx);
-        // Beside the first line of the text, in the middle of the padding on its left.
+        // Beside the first line on the sheet (its memo's, or its text's), in the middle of the
+        // padding on its left.
+        let first_line = match memo {
+            Some(_) => (
+                SHEET_PADDING_TOP - memo::PULL_UP,
+                memo::LINE_HEIGHT * UI_SCALE,
+            ),
+            None => (SHEET_PADDING_TOP, BODY_LINE_HEIGHT),
+        };
         let dot = dot.then(|| {
             ui::selection_dot(theme)
                 .absolute()
                 .left(px((SHEET_PADDING - ui::SELECTION_DOT) / 2.))
-                .top(px(
-                    SHEET_PADDING_TOP + (BODY_LINE_HEIGHT - ui::SELECTION_DOT) / 2.
-                ))
+                .top(px(first_line.0 + (first_line.1 - ui::SELECTION_DOT) / 2.))
         });
         let sheet_bounds = message.sheet_bounds.clone();
         let in_thread = self.messages.len() > 1;
@@ -1720,6 +1721,7 @@ impl EmailView {
                 .left_0()
                 .size_full(),
             )
+            .children(memo)
             .child(body)
             .children(footer)
             .children(attachments)
@@ -1757,7 +1759,7 @@ impl EmailView {
         } else {
             None
         };
-        let who = self.who(index, theme, cx);
+        let who = self.who(index, cx);
         let sheet = margin::beside(sheet, width, who, layout, MARGIN_TOP, theme);
         let heading = first.then(|| {
             div()

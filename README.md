@@ -10,8 +10,8 @@ What it's for:
 
 - **Spam review that shows who it is.** A new (or blocked) sender's whole address is in a band over
   their message, under its subject (purple for a new sender, as their name is in a list), with
-  Approve and Block; `c` copies any sender's, and a Reply-To that differs from the sender is shown
-  in red (in the band, or beside the sheet).
+  Approve and Block; `c` copies any sender's, and a Reply-To that differs from the sender is a row
+  of its own at the top of the sheet, red where it's at another domain than theirs.
 - **No screener.** Mail from senders you haven't approved lands in the inbox anyway, among the
   rest by its date, the sender's name in purple with a glowing question mark in a circle before
   it until they're approved, and never loads remote images or other external content. `q`
@@ -117,6 +117,14 @@ What it's for:
   mine, and of what I'm writing. No address there, and no buttons beside a message: the keys do
   it all (`⌘/` lists them). In a narrow window (a message's own) the margins have only the
   picture, and the name and when are on a line above the sheet, on its side.
+- **Who it went to.** At the top of a message's sheet, as a memo's header, are To and Cc (and Bcc
+  on mine) in rows, as compose has them, a hairline under them: "you" first, in bold, then the
+  others by name, their card as the mouse rests on one (no contact: their address), the address
+  where there's no name. A message of theirs that names you in neither says so (a list's, a Bcc).
+  A Reply-To that isn't the sender is a row over them, "Reply to" and its address: red where its
+  domain isn't the sender's, with a note to check it before answering; gray where it is (a
+  company's hello@). A message to you alone, or yours to one person, has none
+  (`references/recipients.html`, Memo).
 - **Labels, stamped on the page.** Where a thread is and who sent it are stamped in the top right
   of its page, by the sheets, the first level with the subject, and stay there as the thread
   scrolls under them: Spam, Get back to, Archived, Deleted, New sender, Blocked, in capitals in
@@ -493,6 +501,7 @@ and `q` have none (`⌘E` is monospaced while writing, `⌘Q` quits), nor has `w
 | `underline.rs` | the line under the open drawer's name, thinning out to a point on the left and a soft tip on the right, drawn in as it opens (its outline unit tested) |
 | `email_view.rs` | a message on its sheet: body, attachments, marking it read in its corner; the band over a new or blocked sender's (their address, what doesn't load, Approve and Block); its thread, every message in full, the current one with the gold dot; in the Trash, "Permanently delete this thread" under it |
 | `margin.rs` | who wrote a message, beside its sheet: their picture, name and when, theirs on the left, mine on the right; a click on theirs shows their contact's page |
+| `memo.rs` | who a message went to, at the top of its sheet: To, Cc, Bcc on mine, and a Reply-To that isn't the sender, red at another domain (what it says unit tested) |
 | `labels.rs` | a thread's labels (where it is, who sent it, a newsletter), stamped in the top right of its page (Newsletter stuck on it), staying there as it scrolls |
 | `labels/stamp.rs` | a label's stamp as SVG: its frame, icon and letters (the font's outlines), turned and rough at the edge; or a sticker, filled, clean cut, with a shadow (no gpui: unit tested) |
 | `fold.rs` | an unread message's folded corner, in a list and open, turning over as it's read or unread (shared by every view: `Folds`); the sheet's paper and shadow while it's folded |

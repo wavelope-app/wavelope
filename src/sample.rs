@@ -301,7 +301,8 @@ const SAMPLES: &[Sample] = &[
         mailbox: Mailbox::Inbox,
         seen: true,
         from: ("Peter Horváth", "peter@horvath.sk"),
-        to: ME,
+        to: "Me <me@example.com>, Jana Nováková <jana.novakova@zoznam.sk>, Lucia Urbanová \
+             <lucia@urbanova.sk>",
         subject: "Chata cez Silvestra",
         body: "Čau,\n\nchata je na Silvestra voľná, takže to platí. Kľúče si vyzdvihnem v \
                piatok. Mapu s cestou posielam v prílohe, posledný úsek je bez signálu.\n\n\
@@ -531,7 +532,7 @@ const SAMPLES: &[Sample] = &[
         mailbox: Mailbox::Archive,
         seen: true,
         from: ("Sarah Miller", "sarah@millerlabs.io"),
-        to: ME,
+        to: "team@millerlabs.io",
         subject: "Q3 numbers",
         body: "Hey,\n\nQ3 is in: revenue up 8%, churn down a little. Details on the call.\n\n\
                Sarah",
@@ -714,6 +715,22 @@ const THREADED: &[(&str, &str)] = &[
     ),
 ];
 
+/// Who else had a message, and where its replies go, by subject (`memo.rs` shows them at the top
+/// of its sheet): Cc, then Reply-To. Maria's moodboard asks for replies at her studio's address
+/// (the same domain: gray); the lookalike's invoice, at an address of another domain (red).
+const HEADERS: &[(&str, &str, &str)] = &[
+    (
+        "Moodboard for the new site",
+        "Sarah Miller <sarah@millerlabs.io>",
+        "Acme Design Studio <hello@acme-design.com>",
+    ),
+    (
+        "Invoice overdue - action required",
+        "",
+        "Maria Chen <maria.chen.payments@gmail.com>",
+    ),
+];
+
 /// Archived notifications, for a long archive to page through and search.
 const NOTIFICATION_SUBJECTS: &[&str] = &[
     "[waterway] Issue opened: Attachments should never download by default",
@@ -742,14 +759,18 @@ pub fn seed_at(store: &Store, now: DateTime<Utc>) -> Result<()> {
         // after one that came in with the same subject takes its place), and those that came in.
         let mut by_subject: HashMap<&str, EmailId> = HashMap::new();
         for (index, sample) in SAMPLES.iter().enumerate() {
+            let (cc, reply_to) = HEADERS
+                .iter()
+                .find(|(subject, _, _)| *subject == sample.subject)
+                .map_or(("", ""), |&(_, cc, reply_to)| (cc, reply_to));
             let id = store.insert_incoming(&Incoming {
                 mailbox: sample.mailbox,
                 thread: None,
                 seen: sample.seen,
                 from: Address::new(sample.from.0, sample.from.1),
-                reply_to: "",
+                reply_to,
                 to: sample.to,
-                cc: "",
+                cc,
                 subject: sample.subject,
                 text: sample.body,
                 html: html_part(sample.subject),
