@@ -220,6 +220,43 @@ tests, its e2e checks and its README lines.
   drawers. A contact's page is the main list in a mode of its own, their card its first row, so
   paging, j/k and opening a message are the list's. Suggestions only for known contacts, as the
   brief says; the people I write to who never wrote aren't contacts yet (Pending).
+
+### 2026-12-12: Phase 5, after the operator's look (branch `phase-5`)
+
+The operator's asks, each a commit on `phase-5`, with its tests and README lines.
+
+- [x] No underline on a sender's name beside a message as the mouse is over it: its color alone.
+- [x] A picture chosen goes under a circle over the editor (`picture_crop.rs`), dragged, zoomed
+      (a slider to 5×, the scroll wheel, `=` `-`, the arrow keys move it); Done keeps what's in
+      the circle (`contact_picture::Crop`, `cropped`), Escape or Cancel takes nothing. Off screen,
+      a 900×600 picture in three bands, zoomed all the way onto the red, its PNG's pixels checked.
+      In the VM, macOS's open panel picks a file (⇧⌘G, a path), and its keys go through `drive
+      session key|type`: the driver posts a key again when it never shows up in the app's input
+      log, and the panel's never do (its Escape, posted again, closed the editor too).
+- [x] A contact's card has rounded corners: a card, not a sheet of paper.
+- [x] Their name and addresses on their card are text to select and copy (read-only
+      `TextField`s; the card is a view, `ContactCard`, the list keeps). A drag across a field
+      now goes on past its edges (`TextField` listens to the window while selecting: a div's
+      `on_mouse_move` runs only while the mouse is over it).
+- [x] A company (migration 13, `contacts.company`): in the editor under the name, on the card
+      under the name by a building (Lucide's `building-2`), none if it's empty; the search finds
+      it.
+- [x] Their card over any page (`hover_card.rs`, `contact_card::Kind::Hover`), narrower: half a
+      second after the mouse comes onto their name on a row, their name or picture beside their
+      message, or the band's address. Name, company and addresses to select and copy, what they
+      are, the switch (Sort through or News), and Edit, which opens the editor over their page
+      in the main window (`root::edit_contact_in_main_window`). It stays while the mouse is on
+      it, and goes 300 ms after it has left both, at once on a key (not ⌘: ⌘C copies from it), a
+      click beside it or a scroll. One for each window. Off screen `hover-card` (23 checks); in
+      the VM, `contacts` moves the mouse onto a row's name (32 checks).
+- Learned: gpui's `on_hover` takes the mouse off an element as a key is pressed, until it moves
+  again (`HoverListenerMode::InputModalityAware`): ⌘C on the card hid it, so the card's says
+  `InputModalityIndependent`. A key listener from an element's paint hears only keys whose focus
+  is inside it; the card hears its window's through `observe_keystrokes`.
+- Not asked, left: the editor's sheet isn't rounded (it's a sheet, as a message's is).
+- Unit 256, off screen 694, the VM's `contacts` 32 (`target/e2e-vm/20261212-124931/`) and `core`
+  138 (`target/e2e-vm/20261212-125126/`); both Clippy runs clean.
+
 ### 2026-12-12 Review fixes for recipients, drafts and Trash
 
 - [x] To and Cc keep the address after a quoted name containing angle brackets. The parser
