@@ -207,9 +207,21 @@ What it's for:
   sender, nor a blocked one), whose name or address has every word typed, case and diacritics
   aside; each contact's picture and name by their primary address, their other addresses that
   match under it, those whose name or address starts with what's typed first. ↓ and ↑ go through
-  them, Return (or a click) puts one in, `Name · email` and a comma for the next, Tab too and goes
-  on to the next field, and Escape closes them; ⌘Z takes one back. An address typed whole is the
-  one put in; one in the field already isn't suggested.
+  them, Return (or a click) puts one in, Tab too and goes on to the next field, and Escape closes
+  them; ⌘Z takes one back. An address typed whole is the one put in; one in the field already
+  isn't suggested.
+- **Recipients as pills.** In To, Cc and Bcc each recipient is a pill, outlined in blue, with an ×
+  to take it away (`references/address-pills.html`: Outlined, no pictures, long lists wrapping):
+  a contact's by their name; an address no contact has gray, the address itself; what isn't an
+  address red, a wavy line under it. A comma or a semicolon finishes one as it's typed (the
+  contact suggested for it, if there is one), and so does leaving the field. ⌫ at the start of
+  what's typed selects the last pill (filled in blue, showing which address of theirs it is), ⌫
+  again or ⌦ takes it away, ← and → go along them (past the last, back to typing), a double-click
+  takes one out into what's typed to fix it, and ⌘Z takes the last of those back. The mouse
+  resting on one says its address. A reply to a message that asks for replies at another address
+  than its sender's has that address in To with a ↩ on its pill: red, and a red ring, where it's at
+  another domain; gray at the sender's own. Resting on it says where the message came from, and a
+  click on the ↩ replies there instead (⌘Z, back).
 - **Writing in rich text**, with no markers: what's written looks as it will. `⌘B`, `⌘I`, `⌘⇧X`
   and `⌘E` make the selection (or what's typed next) bold, italic, struck through or monospaced;
   `⌘⌥1`–`⌘⌥3` a heading and `⌘⌥0` text again; `⌘⇧8` and `⌘⇧7` a bulleted or numbered list, as
@@ -308,8 +320,8 @@ What it's for:
 - **Selectable text.** A message's subject, the band's address and the body select with the mouse
   (drag, double-click a word, triple-click a paragraph); `⌘C` copies the selection.
 - **Names and addresses.** A name and its address on one line have a faint dot between them,
-  `Jana Nováková · jana@example.sk`, with no angle brackets: the To, Cc and Bcc fields (which take
-  either; a message's header has the usual `Jana Nováková <jana@example.sk>`, and so does the
+  `Jana Nováková · jana@example.sk`, with no angle brackets: a pill selected in To, Cc or Bcc (which
+  take either as they're typed; a message's header has the usual `Jana Nováková <jana@example.sk>`, and so does the
   database). An address is always in a monospaced font (the system's SF Mono): in a list (a sender
   without a name), the band over a new sender's message, a message's text, the fields where one's
   typed (from its first letter, where an address goes), a question.
@@ -396,10 +408,10 @@ What it's for:
 - **Phase 5** (contacts: everyone who has written, a page for each with all their mail, editing
   them, their pictures, adding one, searching them, Bcc, and contacts suggested in To, Cc and
   Bcc): done.
-- **Phase 5.1** (mockups: who a message went to, on each message of a thread, with the cue for a
-  Reply-To that isn't the sender in place of the red line under their name,
-  `references/recipients.html`; contacts in To, Cc and Bcc as blue pills with an × to remove them,
-  the same cue on a reply's To, `references/address-pills.html`): ideas to pick from.
+- **Phase 5.1** (who a message went to, on each message of a thread, with the Reply-To in place of
+  the red line under the sender's name, `references/recipients.html`: the memo; recipients in To,
+  Cc and Bcc as pills with an × to remove them, the same cue on a reply's To,
+  `references/address-pills.html`: outlined, the cue on the pill alone): done.
 - **Phase 6** (a local JMAP server to develop against, and JMAP sync with Fastmail; changes made
   while offline are already queued in `pending_changes`): next.
 
@@ -510,7 +522,8 @@ and `q` have none (`⌘E` is monospaced while writing, `⌘Q` quits), nor has `w
 | `flight.rs` | a message shrinking into its envelope where it is (a list's room closing up, the next page rising), the envelope flying to its drawer or tab, which gulps it (and backwards, for undo) |
 | `shake.rs` | a message shaking its head at a move it refuses (to where it is already): its sheet or row from side to side, wherever it's drawn (`Shakes`) |
 | `email_window.rs` | a message in a window of its own |
-| `compose.rs` | writing a message, on a page of its own or at the bottom of a thread: drafts, language (and the keyboard), signature, sending, its buttons along the bottom of its sheet, contacts suggested under To, Cc and Bcc |
+| `compose.rs` | writing a message, on a page of its own or at the bottom of a thread: drafts, language (and the keyboard), signature, sending, its buttons along the bottom of its sheet, contacts suggested under To, Cc and Bcc, and their recipients as pills (typed, picked, selected, taken away, taken back) |
+| `pills.rs` | a recipient's pill in To, Cc and Bcc: what it is (a contact's, an address no contact has, not an address), what it says, its tip, and the Reply-To's ↩ on a reply's (what it says unit tested) |
 | `settings_page.rs` | identity, signatures, language rules, diacritics as you type (its switch) |
 | `help.rs` | the keyboard shortcuts panel |
 | `keys.rs` | the mail actions and their key bindings (`on_mail_actions` hooks them up in a window) |
@@ -656,7 +669,8 @@ known, on her page, under Z.
 Writing, it has contacts suggested in To, Cc and Bcc: Jana's primary address first and her other one
 under it, ↓ ↑ Return, Tab and a click picking one, her other address typed whole picked as it is,
 Escape closing them, ⌘Z taking a pick back, and no new sender, blocked one or lookalike of a known
-one among them. The mouse resting on a new sender's name on her row shows her card after a moment
+one among them. The new message's recipient, a pill, is taken out to edit with a double-click
+(compose). The mouse resting on a new sender's name on her row shows her card after a moment
 (not at once): her name and address dragged across and copied, it staying while the mouse is on it,
 going a moment after it has left (at once with `k`, or a click beside it); on her name beside her
 message and the band's address the same, its switch sending her mail to News and back, its Edit

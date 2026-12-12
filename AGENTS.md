@@ -154,7 +154,11 @@ attachment's path: `images.rs`);
   compose (KIND)`, `closed compose`, `compose language: CODE`, `compose quote: shown`, `compose
   quote: hidden`, `saved draft N`, `discarded draft N`, `sent email N`, `suggested for "Q": A, B`
   (the addresses, in order), `suggested nothing for "Q"`, `picked suggestion A`, `dismissed the
-  suggestions`, `suggestion N at X,Y` (its place, from 0) (`compose.rs`); `next
+  suggestions`, `suggestion N at X,Y` (its place, from 0), `added A to FIELD` (a pill, FIELD `to`,
+  `cc` or `bcc`), `selected pill A in FIELD`, `removed A from FIELD`, `editing A in FIELD`, `took
+  back A from FIELD`, `put back A in FIELD` (⌘Z), `swapped A for B in FIELD` (a Reply-To for its
+  sender's) (`compose.rs`), `pill A in FIELD at X,Y`, `remove A from FIELD at X,Y` (its ×),
+  `reply-to cue of A at X,Y` (its ↩: `pills.rs`); `next
   misspelling: WORD`, `next misspelling: none` (`spelling_walk.rs`); `left a spellchecked field: N
   misspelled`, `added diacritics: WORD → FIXED` (`text_field.rs`); `diacritics as you type on` (or
   `off`), `diacritics switch at X,Y` (`settings_page.rs`); `downloaded attachment N`, `opened attachment N`
@@ -377,8 +381,9 @@ attachment's path: `images.rs`);
 - Addresses: what the app shows is `Address::display`, `Name · email` (the dot faint where it can
   be: `ui::name_dot`, `TextField::addresses`), never with angle brackets; what's stored, sent and
   written into a message (the "wrote:" line of a quote) is `Address::header`, `Name <email>`. The
-  To, Cc and Bcc fields show the one and save the other (`ComposeView::draft`); `parse_list` reads
-  both.
+  To, Cc and Bcc fields hold their recipients as pills (`ComposeView::pills`, `pills.rs`), what's
+  typed after them in the field, and save the other (`ComposeView::draft`, both); `parse_list`
+  reads both.
 - Errors: the `Store` returns a `Result` from everything that reads or writes; a view that can
   only go on logs it with `LogErr::log_err` (`failed to …`, with its causes, on stderr).
 - The user's personal details (name, address) stay out of the code, sample data and tests:
@@ -427,7 +432,9 @@ attachment's path: `images.rs`);
   open; `Root`, `EmailWindow` and `ComposeView` handle it next.
 - A binding as deep as a text field's own (`Suggesting > TextField`, the row of a field with
   contacts suggested under it: `compose::bind_keys`) wins over the field's only if it's
-  registered later: `compose::bind_keys` runs after `text_field::bind_keys`.
+  registered later: `compose::bind_keys` runs after `text_field::bind_keys`. Its handler can
+  call `cx.propagate()` to pass the key on to the next binding, the field's own (the pills' ⌫,
+  ←, ⌘Z: `Addresses > TextField`, when there's no pill for them).
 - A key with no character of its own (⇧Tab's backtab counts as none) and neither ⌘ nor ⌃ goes to
   macOS's text system first, and gpui dispatches it only when that answers with a command
   (`doCommandBySelector:`, from the standard key bindings). ⇧⌥Tab has none, so no binding ever saw

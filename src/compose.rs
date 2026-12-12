@@ -20,6 +20,11 @@
 //! In To, Cc and Bcc, known contacts whose name or address has what's typed are suggested in a
 //! menu under the field (`contacts::suggest`): ↓ and ↑ go through it, Return picks one (Tab
 //! too, and goes on to the next field), Escape closes it, a click picks one too.
+//!
+//! Each recipient there is a pill (`pills.rs`), what's being typed after them: a pick, a comma or
+//! a semicolon, Tab or Return (or leaving the field) makes one of what's typed. ⌫ or ← from the
+//! start of what's typed selects the last, ← and → go along them, ⌫ or ⌦ takes the one selected
+//! away (its × too), a double-click takes it out to edit, and ⌘Z takes the last of those back.
 
 use std::cell::Cell;
 use std::rc::Rc;
@@ -29,12 +34,13 @@ use anyhow::{Context as _, Result};
 use chrono::Utc;
 use gpui::{
     Action, AnyElement, AnyWindowHandle, App, Bounds, ClickEvent, Context, Entity, EventEmitter,
-    FocusHandle, Focusable, KeyBinding, MouseButton, Pixels, ScrollHandle, SharedString,
-    Subscription, Task, Window, actions, anchored, canvas, deferred, div, prelude::*, px,
+    FocusHandle, Focusable, KeyBinding, MouseButton, MouseDownEvent, Pixels, ScrollHandle,
+    SharedString, Subscription, Task, Window, actions, anchored, canvas, deferred, div, prelude::*,
+    px,
 };
 
 use crate::LogErr;
-use crate::address;
+use crate::address::{self, Address};
 use crate::avatars;
 use crate::contacts::{self, Suggestion};
 use crate::debug_log;
@@ -48,6 +54,7 @@ use crate::layout;
 use crate::layout::Layout;
 use crate::mail::{self, MailAction, MailEvent};
 use crate::margin::{self, Side, Who};
+use crate::pills::{self, ReplyToCue};
 use crate::rich::Rich;
 use crate::spelling::{self, Language};
 use crate::spelling_walk::{Direction, SpellingWalk};
@@ -69,7 +76,13 @@ actions!(
         SuggestNext,
         SuggestPrevious,
         PickSuggestion,
-        DismissSuggestions
+        DismissSuggestions,
+        PillBackspace,
+        PillDelete,
+        PillLeft,
+        PillRight,
+        PillEscape,
+        PillUndo
     ]
 );
 
@@ -87,6 +100,19 @@ pub fn bind_keys(cx: &mut App) {
         // In a field, the field's own Escape runs first (and passes it on here).
         KeyBinding::new("escape", text_field::DismissMenu, context),
     ]);
+    // In a field of addresses, the keys for its pills: each passes the key on to the field when
+    // there's nothing for it to do. Bound after the text field's (these are as deep as its own,
+    // and the later binding wins), and before the suggestions', whose Escape wins while they're
+    // open.
+    let context = Some("Addresses > TextField");
+    cx.bind_keys([
+        KeyBinding::new("backspace", PillBackspace, context),
+        KeyBinding::new("delete", PillDelete, context),
+        KeyBinding::new("left", PillLeft, context),
+        KeyBinding::new("right", PillRight, context),
+        KeyBinding::new("escape", PillEscape, context),
+        KeyBinding::new("cmd-z", PillUndo, context),
+    ]);
     // While contacts are suggested under a field, its keys go through them. Bound after the
     // text field's (these are as deep as its own, and the later binding wins).
     let context = Some("Suggesting > TextField");
@@ -101,6 +127,8 @@ pub fn bind_keys(cx: &mut App) {
 /// Contacts suggested under an address field, for what's being typed there.
 struct Suggesting {
     field: Field,
+    /// What they were suggested for.
+    query: String,
     items: Vec<Suggestion>,
     /// The one Return picks.
     selected: usize,
@@ -202,6 +230,60 @@ impl Field {
     /// Addresses, shown as the app shows them (`TextField::address_list`).
     fn addresses(self) -> bool {
         matches!(self, Field::To | Field::Cc | Field::Bcc)
+    }
+
+    /// Its pills' place in `ComposeView::pills`, a field of addresses.
+    fn slot(self) -> Option<usize> {
+        match self {
+            Field::To => Some(0),
+            Field::Cc => Some(1),
+            Field::Bcc => Some(2),
+            Field::Subject | Field::Body => None,
+        }
+    }
+
+    /// As the log names it.
+    fn name(self) -> &'static str {
+        match self {
+            Field::To => "to",
+            Field::Cc => "cc",
+            Field::Bcc => "bcc",
+            Field::Subject => "subject",
+            Field::Body => "body",
+        }
+    }
+}
+
+/// A change to a field's pills, for ⌘Z in it, until something's typed there.
+enum PillEdit {
+    /// Put in at `index`, from what was typed (`typed`, given back as it's taken back).
+    Added {
+        field: Field,
+        index: usize,
+        typed: String,
+    },
+    /// Taken away from `index` (or out, to edit), with what was typed then.
+    Removed {
+        field: Field,
+        index: usize,
+        address: Address,
+        typed: String,
+    },
+    /// A Reply-To's address at `index`, swapped for its sender's: `from`, to put back.
+    Swapped {
+        field: Field,
+        index: usize,
+        from: Address,
+    },
+}
+
+impl PillEdit {
+    fn field(&self) -> Field {
+        match self {
+            PillEdit::Added { field, .. }
+            | PillEdit::Removed { field, .. }
+            | PillEdit::Swapped { field, .. } => *field,
+        }
     }
 }
 
@@ -372,10 +454,21 @@ pub struct ComposeView {
     focus_handle: FocusHandle,
     /// Contacts suggested under the address field being written in.
     suggesting: Option<Suggesting>,
-    /// The contacts to suggest, read as the first is: they don't change while writing.
-    contacts: Option<Rc<Vec<Contact>>>,
-    /// A suggestion was just put in: the change that makes isn't typing, to suggest for.
-    picked: bool,
+    /// The contacts, to suggest and to name the pills by, read as writing starts: they don't
+    /// change while writing.
+    contacts: Rc<Vec<Contact>>,
+    /// The recipients in To, Cc and Bcc, as pills before what's typed (`Field::slot`).
+    pills: [Vec<Address>; 3],
+    /// The pill ⌫, ← or a click went to, in the field with the keyboard.
+    selected_pill: Option<(Field, usize)>,
+    /// The changes to the pills, for ⌘Z, the last last.
+    pill_edits: Vec<PillEdit>,
+    /// The pill taken out to edit (a double-click): where it was, and as it was, for Escape.
+    /// Finished, it goes back in its place.
+    editing: Option<(Field, usize, Address)>,
+    /// A reply to a message that asked for replies at another address than its sender's: that
+    /// address's pill has the cue (`pills::ReplyToCue`).
+    reply_to: Option<ReplyToCue>,
     _save_task: Option<Task<()>>,
     _subscriptions: Vec<Subscription>,
 }
@@ -446,21 +539,31 @@ impl ComposeView {
                 if field.spellchecked() {
                     text_field = text_field.spellchecked(language);
                 }
-                // Addresses as the app shows them, `Jana · jana@example.sk` (the draft keeps them
-                // as a header has them: `draft`).
-                let text = if field.addresses() {
+                // What's typed of a recipient, as the app shows them, `Jana · jana@example.sk`;
+                // the draft's are pills (`pills`).
+                if field.addresses() {
                     text_field = text_field.address_list();
-                    address::display_list(&address::parse_list(&text))
-                } else {
-                    text
-                };
+                }
                 text_field.set_text(&text, text.len(), cx);
                 text_field
             })
         };
-        let to = new_field(Field::To, &draft.to, window, cx);
-        let cc = new_field(Field::Cc, &draft.cc, window, cx);
-        let bcc = new_field(Field::Bcc, &draft.bcc, window, cx);
+        let to = new_field(Field::To, "", window, cx);
+        let cc = new_field(Field::Cc, "", window, cx);
+        let bcc = new_field(Field::Bcc, "", window, cx);
+        let pills = [&draft.to, &draft.cc, &draft.bcc].map(|list| address::parse_list(list));
+        let store = cx.global::<Store>();
+        let contacts = Rc::new(
+            store
+                .contacts()
+                .log_err("read the contacts")
+                .unwrap_or_default(),
+        );
+        // What a reply answers, if it asked for replies elsewhere.
+        let reply_to = draft
+            .in_reply_to
+            .and_then(|id| store.email(id).log_err("read what's answered").flatten())
+            .and_then(|email| ReplyToCue::of(&email));
         let subject = new_field(Field::Subject, &draft.subject, window, cx);
         let body = new_field(Field::Body, &draft.body, window, cx);
         // Written as rich text: a reply's quote, a draft's formatting.
@@ -486,11 +589,11 @@ impl ComposeView {
                 window,
                 move |this, _, event, window, cx| match event {
                     TextFieldEvent::Changed => {
+                        if field.addresses() {
+                            this.typed(field, window, cx);
+                        }
                         if field == Field::To {
                             this.recipients_changed(window, cx);
-                        }
-                        if field.addresses() {
-                            this.suggest(field, cx);
                         }
                         this.edited(cx);
                     }
@@ -556,11 +659,16 @@ impl ComposeView {
             sheet_bounds: Rc::default(),
             focus_handle: cx.focus_handle(),
             suggesting: None,
-            contacts: None,
-            picked: false,
+            contacts,
+            pills,
+            selected_pill: None,
+            pill_edits: Vec::new(),
+            editing: None,
+            reply_to,
             _save_task: None,
             _subscriptions: subscriptions,
         };
+        this.show_placeholder(cx);
         // A reply starts above the quoted text.
         let at_end = start.focus != Field::Body || start.draft_id.is_some();
         this.focus_field(start.focus, at_end, window, cx);
@@ -614,48 +722,372 @@ impl ComposeView {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        if self.last_field != field {
+            self.finish_typing(self.last_field, window, cx);
+        }
         self.last_field = field;
         self.suggesting = None;
+        self.selected_pill = None;
         let field = self.field(field).clone();
         window.focus(&field.focus_handle(cx), cx);
         field.update(cx, |field, cx| field.move_cursor_to(at_end, window, cx));
     }
 
-    /// What's typed in an address field changed: the contacts to suggest for the recipient at
-    /// the cursor (`contacts::suggest`), none of those in the field already.
-    fn suggest(&mut self, field: Field, cx: &mut Context<Self>) {
-        cx.notify();
-        if std::mem::take(&mut self.picked) {
-            self.suggesting = None;
+    /// A field's pills: none for the subject and the text.
+    fn pills(&self, field: Field) -> &[Address] {
+        field.slot().map_or(&[], |slot| &self.pills[slot])
+    }
+
+    /// What's typed in a field of addresses changed: what a comma or a semicolon finished goes
+    /// in as pills (the suggestion highlighted, if it was for that), the rest stays to go on
+    /// typing; then the contacts to suggest for it. The pills' changes before are for good.
+    fn typed(&mut self, field: Field, window: &mut Window, cx: &mut Context<Self>) {
+        self.selected_pill = None;
+        self.pill_edits.clear();
+        let text = self.field(field).read(cx).text().to_string();
+        let (done, rest) = address::finished(&text);
+        if rest.len() < text.len() {
+            let rest = rest.to_string();
+            let before = text[..text.len() - rest.len()].trim_end_matches([',', ';', ' ']);
+            let suggested = self
+                .suggesting
+                .take()
+                .filter(|suggesting| suggesting.field == field && suggesting.query == before.trim())
+                .and_then(|suggesting| suggesting.items.get(suggesting.selected).cloned());
+            let done = match suggested {
+                Some(suggestion) if done.len() == 1 => {
+                    debug_log(format_args!("picked suggestion {}", suggestion.address));
+                    vec![suggestion.recipient()]
+                }
+                _ => done,
+            };
+            self.add_pills(field, done, before.trim().to_string());
+            self.field(field)
+                .update(cx, |input, cx| input.set_text(&rest, rest.len(), cx));
+            self.pills_changed(field, window, cx);
+        }
+        self.suggest(field, cx);
+    }
+
+    /// `addresses` go in at the end of `field`'s pills (or where the one being edited was),
+    /// made of what was `typed`.
+    fn add_pills(&mut self, field: Field, addresses: Vec<Address>, typed: String) {
+        let Some(slot) = field.slot() else {
+            return;
+        };
+        let editing = self.editing.take_if(|(editing, ..)| *editing == field);
+        let mut index = editing.map_or(usize::MAX, |(_, index, _)| index);
+        for (n, address) in addresses.into_iter().enumerate() {
+            debug_log(format_args!("added {} to {}", address.email, field.name()));
+            index = index.min(self.pills[slot].len());
+            self.pill_edits.push(PillEdit::Added {
+                field,
+                index,
+                // Taken back, the first gives back what was typed.
+                typed: if n == 0 { typed.clone() } else { String::new() },
+            });
+            self.pills[slot].insert(index, address);
+            index += 1;
+        }
+    }
+
+    /// What's typed in a field of addresses, as the field's left (Tab, Return, another field),
+    /// goes in as its pills.
+    fn finish_typing(&mut self, field: Field, window: &mut Window, cx: &mut Context<Self>) {
+        if !field.addresses() {
             return;
         }
+        let typed = self.field(field).read(cx).text().to_string();
+        let addresses = address::parse_list(&typed);
+        if addresses.is_empty() {
+            // A pill being edited, emptied, is gone.
+            self.editing.take_if(|(editing, ..)| *editing == field);
+            return;
+        }
+        self.add_pills(field, addresses, typed);
+        self.field(field)
+            .update(cx, |input, cx| input.set_text("", 0, cx));
+        self.pills_changed(field, window, cx);
+    }
+
+    /// A field's pills changed: To's leads the language, and the draft's saved.
+    fn pills_changed(&mut self, field: Field, window: &mut Window, cx: &mut Context<Self>) {
+        if field == Field::To {
+            self.show_placeholder(cx);
+            self.recipients_changed(window, cx);
+        }
+        self.edited(cx);
+    }
+
+    /// "Recipients" in To while it has none.
+    fn show_placeholder(&self, cx: &mut App) {
+        let placeholder = if self.pills[0].is_empty() {
+            Field::To.placeholder()
+        } else {
+            ""
+        };
+        self.to
+            .update(cx, |to, cx| to.set_placeholder(placeholder, cx));
+    }
+
+    /// The field of addresses with the keyboard, if it's at the start of what's typed there,
+    /// with pills before it: where ⌫ and ← go to them.
+    fn at_pills(&self, window: &Window, cx: &App) -> Option<Field> {
+        let field = self.focused_field(window, cx)?;
+        let selection = self.field(field).read(cx).selection();
+        (selection == (0..0) && !self.pills(field).is_empty()).then_some(field)
+    }
+
+    /// The pill selected, in the field with the keyboard.
+    fn selected_pill(&self, window: &Window, cx: &App) -> Option<(Field, usize)> {
+        self.selected_pill
+            .filter(|(field, _)| self.focused_field(window, cx) == Some(*field))
+    }
+
+    fn select_pill(&mut self, field: Field, index: usize, cx: &mut Context<Self>) {
+        let Some(address) = self.pills(field).get(index) else {
+            return;
+        };
+        debug_log(format_args!(
+            "selected pill {} in {}",
+            address.email,
+            field.name()
+        ));
+        self.selected_pill = Some((field, index));
+        self.suggesting = None;
+        cx.notify();
+    }
+
+    /// ⌫, ⌦ or its ×: pill `index` taken away; or, to `edit`, out into what's typed (a
+    /// double-click), to fix.
+    fn remove_pill(
+        &mut self,
+        field: Field,
+        index: usize,
+        edit: bool,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let Some(slot) = field.slot().filter(|slot| index < self.pills[*slot].len()) else {
+            return;
+        };
+        let address = self.pills[slot].remove(index);
+        let input = self.field(field).clone();
+        let typed = input.read(cx).text().to_string();
+        let what = if edit { "editing" } else { "removed" };
+        let from = if edit { "in" } else { "from" };
+        debug_log(format_args!(
+            "{what} {} {from} {}",
+            address.email,
+            field.name()
+        ));
+        if edit {
+            let text = match address.name.trim() {
+                "" => address.email.clone(),
+                _ => address.display(),
+            };
+            input.update(cx, |input, cx| input.set_text(&text, text.len(), cx));
+            self.editing = Some((field, index, address.clone()));
+        }
+        self.pill_edits.push(PillEdit::Removed {
+            field,
+            index,
+            address,
+            typed,
+        });
+        self.selected_pill = None;
+        self.pills_changed(field, window, cx);
+        if edit {
+            self.suggest(field, cx);
+        }
+    }
+
+    /// A click on the ↩ of the Reply-To's pill: the reply goes to the sender's address instead.
+    fn swap_reply_to(
+        &mut self,
+        field: Field,
+        index: usize,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let Some(cue) = &self.reply_to else {
+            return;
+        };
+        let sender = cue.sender.clone();
+        let Some(pill) = field
+            .slot()
+            .and_then(|slot| self.pills[slot].get_mut(index))
+        else {
+            return;
+        };
+        let from = std::mem::replace(pill, sender.clone());
+        debug_log(format_args!(
+            "swapped {} for {} in {}",
+            from.email,
+            sender.email,
+            field.name()
+        ));
+        self.pill_edits
+            .push(PillEdit::Swapped { field, index, from });
+        self.selected_pill = None;
+        self.pills_changed(field, window, cx);
+    }
+
+    /// ⌘Z, after a change to the pills: it's taken back, and what was typed then with it.
+    fn undo_pills(&mut self, edit: PillEdit, window: &mut Window, cx: &mut Context<Self>) {
+        let field = edit.field();
+        let Some(slot) = field.slot() else {
+            return;
+        };
+        let pills = &mut self.pills[slot];
+        let typed = match edit {
+            PillEdit::Added { index, typed, .. } => {
+                if index < pills.len() {
+                    let address = pills.remove(index);
+                    debug_log(format_args!(
+                        "took back {} from {}",
+                        address.email,
+                        field.name()
+                    ));
+                }
+                Some(typed)
+            }
+            PillEdit::Removed {
+                index,
+                address,
+                typed,
+                ..
+            } => {
+                self.editing = None;
+                debug_log(format_args!(
+                    "put back {} in {}",
+                    address.email,
+                    field.name()
+                ));
+                pills.insert(index.min(pills.len()), address);
+                Some(typed)
+            }
+            PillEdit::Swapped { index, from, .. } => {
+                debug_log(format_args!("put back {} in {}", from.email, field.name()));
+                if let Some(pill) = pills.get_mut(index) {
+                    *pill = from;
+                }
+                None
+            }
+        };
+        if let Some(typed) = typed {
+            self.field(field)
+                .update(cx, |input, cx| input.set_text(&typed, typed.len(), cx));
+        }
+        self.selected_pill = None;
+        self.pills_changed(field, window, cx);
+        self.suggest(field, cx);
+    }
+
+    /// ⌫: the pill selected goes; at the start of what's typed, the last is selected.
+    fn pill_backspace(&mut self, _: &PillBackspace, window: &mut Window, cx: &mut Context<Self>) {
+        if let Some((field, index)) = self.selected_pill(window, cx) {
+            self.remove_pill(field, index, false, window, cx);
+        } else if let Some(field) = self.at_pills(window, cx) {
+            self.select_pill(field, self.pills(field).len() - 1, cx);
+        } else {
+            cx.propagate();
+        }
+    }
+
+    /// ⌦: the pill selected goes.
+    fn pill_delete(&mut self, _: &PillDelete, window: &mut Window, cx: &mut Context<Self>) {
+        match self.selected_pill(window, cx) {
+            Some((field, index)) => self.remove_pill(field, index, false, window, cx),
+            None => cx.propagate(),
+        }
+    }
+
+    /// ←: the pill before the one selected; at the start of what's typed, the last.
+    fn pill_left(&mut self, _: &PillLeft, window: &mut Window, cx: &mut Context<Self>) {
+        if let Some((field, index)) = self.selected_pill(window, cx) {
+            self.select_pill(field, index.saturating_sub(1), cx);
+        } else if let Some(field) = self.at_pills(window, cx) {
+            self.select_pill(field, self.pills(field).len() - 1, cx);
+        } else {
+            cx.propagate();
+        }
+    }
+
+    /// →: the pill after the one selected; past the last, back to what's typed.
+    fn pill_right(&mut self, _: &PillRight, window: &mut Window, cx: &mut Context<Self>) {
+        match self.selected_pill(window, cx) {
+            Some((field, index)) if index + 1 < self.pills(field).len() => {
+                self.select_pill(field, index + 1, cx)
+            }
+            Some(_) => {
+                self.selected_pill = None;
+                cx.notify();
+            }
+            None => cx.propagate(),
+        }
+    }
+
+    /// Escape with a pill selected: none is. Editing one: it's put back as it was.
+    fn pill_escape(&mut self, _: &PillEscape, window: &mut Window, cx: &mut Context<Self>) {
+        let focused = self.focused_field(window, cx);
+        if let Some((field, index, address)) =
+            (self.editing).take_if(|(field, ..)| Some(*field) == focused)
+            && let Some(slot) = field.slot()
+        {
+            debug_log(format_args!(
+                "put back {} in {}",
+                address.email,
+                field.name()
+            ));
+            let pills = &mut self.pills[slot];
+            pills.insert(index.min(pills.len()), address);
+            self.pill_edits.clear();
+            self.suggesting = None;
+            self.field(field)
+                .update(cx, |input, cx| input.set_text("", 0, cx));
+            return self.pills_changed(field, window, cx);
+        }
+        match self.selected_pill(window, cx) {
+            Some(_) => {
+                self.selected_pill = None;
+                cx.notify();
+            }
+            None => cx.propagate(),
+        }
+    }
+
+    /// ⌘Z in a field of addresses: the last change to its pills, if nothing's been typed since;
+    /// otherwise the field's own undo.
+    fn pill_undo(&mut self, _: &PillUndo, window: &mut Window, cx: &mut Context<Self>) {
+        let focused = self.focused_field(window, cx);
+        match self.pill_edits.pop() {
+            Some(edit) if Some(edit.field()) == focused => self.undo_pills(edit, window, cx),
+            edit => {
+                self.pill_edits.extend(edit);
+                cx.propagate();
+            }
+        }
+    }
+
+    /// What's typed in an address field changed: the contacts to suggest for it
+    /// (`contacts::suggest`), none of those in the field already.
+    fn suggest(&mut self, field: Field, cx: &mut Context<Self>) {
+        cx.notify();
         let entity = self.field(field).read(cx);
         let (text, selection) = (entity.text().to_string(), entity.selection());
-        let at = address::recipient_at(&text, selection.end);
-        let query = text[at.clone()].trim();
+        let query = text.trim();
         // A whole recipient (`Name · email`, `Name <email>`) isn't looked for again.
         if !selection.is_empty() || query.is_empty() || query.contains([address::DOT, '<']) {
             self.suggesting = None;
             return;
         }
-        let others = format!("{}{}", &text[..at.start], &text[at.end..]);
-        let taken: Vec<String> = address::parse_list(&others)
-            .into_iter()
-            .map(|recipient| recipient.email)
+        let taken: Vec<String> = self
+            .pills(field)
+            .iter()
+            .map(|recipient| recipient.email.clone())
             .collect();
-        let contacts = self
-            .contacts
-            .get_or_insert_with(|| {
-                let store = cx.global::<Store>();
-                Rc::new(
-                    store
-                        .contacts()
-                        .log_err("read the contacts")
-                        .unwrap_or_default(),
-                )
-            })
-            .clone();
-        let items = contacts::suggest(&contacts, query, &taken);
+        let items = contacts::suggest(&self.contacts, query, &taken);
         if items.is_empty() {
             debug_log(format_args!("suggested nothing for \"{query}\""));
             self.suggesting = None;
@@ -673,6 +1105,7 @@ impl ComposeView {
             .unwrap_or(0);
         self.suggesting = Some(Suggesting {
             field,
+            query: query.to_string(),
             items,
             selected,
         });
@@ -687,8 +1120,8 @@ impl ComposeView {
         }
     }
 
-    /// Return, Tab or a click: suggestion `index` takes the place of what was typed for it,
-    /// `Name · email` (and a comma after it, at the end, for the next one).
+    /// Return, Tab or a click: suggestion `index` goes in as a pill, in place of what was typed
+    /// for it.
     fn pick_suggestion(&mut self, index: usize, window: &mut Window, cx: &mut Context<Self>) {
         let Some(suggesting) = self.suggesting.take() else {
             return;
@@ -696,25 +1129,14 @@ impl ComposeView {
         let Some(suggestion) = suggesting.items.get(index) else {
             return;
         };
-        let field = self.field(suggesting.field).clone();
-        let (text, cursor) = {
-            let field = field.read(cx);
-            (field.text().to_string(), field.selection().end)
-        };
-        let at = address::recipient_at(&text, cursor);
-        let mut recipient = suggestion.recipient().display();
-        if text[at.end..].trim().is_empty() {
-            recipient.push_str(", ");
-        }
-        let at = if recipient.ends_with(", ") {
-            at.start..text.len()
-        } else {
-            at
-        };
-        self.picked = true;
-        field.update(cx, |field, cx| field.replace(at, &recipient, window, cx));
+        let field = suggesting.field;
+        let input = self.field(field).clone();
+        let typed = input.read(cx).text().trim().to_string();
         debug_log(format_args!("picked suggestion {}", suggestion.address));
-        cx.notify();
+        self.pill_edits.clear();
+        self.add_pills(field, vec![suggestion.recipient()], typed);
+        input.update(cx, |input, cx| input.set_text("", 0, cx));
+        self.pills_changed(field, window, cx);
     }
 
     fn dismiss_suggestions(&mut self, cx: &mut Context<Self>) {
@@ -851,6 +1273,9 @@ impl ComposeView {
             return self.spelling.go(&fields, Direction::Forward, window, cx);
         }
         self.leave_field(window, cx);
+        if let Some(field) = self.focused_field(window, cx) {
+            self.finish_typing(field, window, cx);
+        }
         let next = match self.focused_field(window, cx) {
             Some(Field::To) => Field::Cc,
             Some(Field::Cc) => Field::Bcc,
@@ -867,6 +1292,9 @@ impl ComposeView {
             return self.spelling.go(&fields, Direction::Back, window, cx);
         }
         self.leave_field(window, cx);
+        if let Some(field) = self.focused_field(window, cx) {
+            self.finish_typing(field, window, cx);
+        }
         let previous = match self.focused_field(window, cx) {
             Some(Field::Body) => Field::Subject,
             Some(Field::Subject) => Field::Bcc,
@@ -883,19 +1311,24 @@ impl ComposeView {
             Some(quote) => written.with_quote(quote),
             None => written,
         };
-        let header = |field: &Entity<TextField>| {
-            address::header_list(&address::parse_list(field.read(cx).text()))
-        };
+        let header = |field: Field| address::header_list(&self.recipients(field, cx));
         Draft {
-            to: header(&self.to),
-            cc: header(&self.cc),
-            bcc: header(&self.bcc),
+            to: header(Field::To),
+            cc: header(Field::Cc),
+            bcc: header(Field::Bcc),
             subject: self.subject.read(cx).text().to_string(),
             body: body.to_text(),
             rich: Some(body.to_json()),
             language: self.language,
             in_reply_to: self.in_reply_to,
         }
+    }
+
+    /// A field's recipients: its pills, and what's typed after them.
+    fn recipients(&self, field: Field, cx: &App) -> Vec<Address> {
+        let mut recipients = self.pills(field).to_vec();
+        recipients.extend(address::parse_list(self.field(field).read(cx).text()));
+        recipients
     }
 
     fn is_blank(draft: &Draft) -> bool {
@@ -912,10 +1345,10 @@ impl ComposeView {
         if self.language_fixed {
             return;
         }
-        let to = self.to.read(cx).text().to_string();
+        let to = self.recipients(Field::To, cx);
         let rules = cx.global::<Store>().language_rules();
         let rules = rules.log_err("read the language rules").unwrap_or_default();
-        let language = address::parse_list(&to)
+        let language = to
             .iter()
             .filter(|recipient| address::is_valid(&recipient.email))
             .find_map(|recipient| languages::language_for(&recipient.email, &rules));
@@ -1163,7 +1596,9 @@ impl ComposeView {
             .as_ref()
             .filter(|_| suggesting == Some(field))
             .map(|suggesting| self.render_suggestions(suggesting, cx));
+        let pills = self.render_pills(field, cx);
         let theme = theme(cx);
+        let addresses = field.addresses();
         div()
             // Its keys go through the suggestions (`bind_keys`).
             .when(menu.is_some(), |row| row.key_context("Suggesting"))
@@ -1171,6 +1606,8 @@ impl ComposeView {
             .items_center()
             .gap(px(12.))
             .py(px(10.))
+            // Its label by the first line of pills, as tall as the rows without.
+            .when(addresses, |row| row.items_start().py(px(7.)))
             .border_b_1()
             .border_color(theme.separator)
             // Its label too: a click there goes to the field.
@@ -1187,6 +1624,9 @@ impl ComposeView {
                     .w(ui_px(64.))
                     .text_size(ui_px(14.))
                     .text_color(theme.secondary_text)
+                    .when(addresses, |label| {
+                        label.h(ui_px(pills::HEIGHT)).flex().items_center()
+                    })
                     .child(label),
             )
             .child(
@@ -1196,7 +1636,23 @@ impl ComposeView {
                     .min_w_0()
                     .text_size(ui_px(16.))
                     .line_height(ui_px(23.))
-                    .child(self.field(field).clone())
+                    .when(!addresses, |this| this.child(self.field(field).clone()))
+                    // Its pills, then what's typed, along the lines they need.
+                    .when(addresses, |this| {
+                        this.key_context("Addresses")
+                            .min_h(ui_px(pills::HEIGHT))
+                            .flex()
+                            .flex_wrap()
+                            .items_center()
+                            .gap(px(6.))
+                            .children(pills)
+                            .child(
+                                div()
+                                    .flex_1()
+                                    .min_w(px(80.))
+                                    .child(self.field(field).clone()),
+                            )
+                    })
                     .children(menu.map(|menu| {
                         // Under the row's line, its rows' text in line with the field's.
                         div()
@@ -1211,6 +1667,54 @@ impl ComposeView {
                     })),
             )
             .into_any_element()
+    }
+
+    /// A field's pills (`pills.rs`): a click selects one, a double-click takes it out to edit, its
+    /// × takes it away, the ↩ of a Reply-To's swaps it for the sender's address.
+    fn render_pills(&self, field: Field, cx: &mut Context<Self>) -> Vec<AnyElement> {
+        let theme = theme(cx).clone();
+        let selected = self
+            .selected_pill
+            .filter(|(selected, _)| *selected == field)
+            .map(|(_, index)| index);
+        (self.pills(field).iter().enumerate())
+            .map(|(index, address)| {
+                let (kind, label) = pills::label(address, &self.contacts);
+                let cue = (self.reply_to.as_ref())
+                    .filter(|cue| cue.address.eq_ignore_ascii_case(&address.email));
+                let look = pills::Look {
+                    kind,
+                    label,
+                    address: address.email.clone(),
+                    tip: pills::tip(address, kind, &self.contacts, cue),
+                    selected: selected == Some(index),
+                    cue: cue.map(|cue| cue.elsewhere),
+                };
+                let down = cx.listener(move |this, event: &MouseDownEvent, window, cx| {
+                    cx.stop_propagation();
+                    window.prevent_default();
+                    this.focus_field(field, true, window, cx);
+                    if event.click_count >= 2 {
+                        this.remove_pill(field, index, true, window, cx);
+                    } else {
+                        this.select_pill(field, index, cx);
+                    }
+                });
+                let remove = cx.listener(move |this, _: &MouseDownEvent, window, cx| {
+                    cx.stop_propagation();
+                    window.prevent_default();
+                    this.focus_field(field, true, window, cx);
+                    this.remove_pill(field, index, false, window, cx);
+                });
+                let swap = cx.listener(move |this, _: &MouseDownEvent, window, cx| {
+                    cx.stop_propagation();
+                    window.prevent_default();
+                    this.focus_field(field, true, window, cx);
+                    this.swap_reply_to(field, index, window, cx);
+                });
+                pills::render(field.name(), look, down, remove, swap, &theme)
+            })
+            .collect()
     }
 
     /// The sheet: the addresses and the subject, the text, and the signature under it.
@@ -1405,8 +1909,17 @@ impl Focusable for ComposeView {
 impl Render for ComposeView {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         if let Some(field) = self.focused_field(window, cx) {
+            // Left by a click in another field: what was typed in it goes in as pills.
+            if field != self.last_field && self.last_field.addresses() {
+                let left = self.last_field;
+                cx.defer_in(window, move |this, window, cx| {
+                    this.finish_typing(left, window, cx)
+                });
+            }
             self.last_field = field;
         }
+        // A pill is selected while its field has the keyboard.
+        self.selected_pill = self.selected_pill(window, cx);
         let theme = theme(cx).clone();
         // Suggestions show under the field that has the keyboard, only.
         let suggesting = self
@@ -1434,6 +1947,12 @@ impl Render for ComposeView {
             .on_action(
                 cx.listener(|this, _: &DismissSuggestions, _, cx| this.dismiss_suggestions(cx)),
             )
+            .on_action(cx.listener(Self::pill_backspace))
+            .on_action(cx.listener(Self::pill_delete))
+            .on_action(cx.listener(Self::pill_left))
+            .on_action(cx.listener(Self::pill_right))
+            .on_action(cx.listener(Self::pill_escape))
+            .on_action(cx.listener(Self::pill_undo))
             .on_action(cx.listener(|this, _: &CloseWindow, window, cx| this.close(window, cx)))
             .on_action(
                 cx.listener(|this, _: &text_field::DismissMenu, window, cx| this.close(window, cx)),

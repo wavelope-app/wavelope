@@ -71,16 +71,19 @@ pub fn parse_list(text: &str) -> Vec<Address> {
         .collect()
 }
 
-/// The recipient at `cursor` in a list being written: the part it's in, its spaces aside
-/// (between commas and semicolons, not those in quotes or angle brackets).
-pub fn recipient_at(text: &str, cursor: usize) -> Range<usize> {
-    let part = parts(text)
-        .into_iter()
-        .find(|part| part.start <= cursor && cursor <= part.end)
-        .unwrap_or(cursor..cursor);
-    let words = &text[part.clone()];
-    let start = part.start + (words.len() - words.trim_start().len());
-    start..start.max(part.start + words.trim_end().len())
+/// What's typed in a field of addresses, split where a comma or a semicolon ends a recipient (not
+/// one in quotes or angle brackets): the recipients before the last of them, whole, and what's
+/// after it, still being typed (its spaces before it aside).
+pub fn finished(text: &str) -> (Vec<Address>, &str) {
+    let parts = parts(text);
+    let Some((last, done)) = parts.split_last().filter(|(_, done)| !done.is_empty()) else {
+        return (Vec::new(), text);
+    };
+    let done = done
+        .iter()
+        .filter_map(|part| parse_one(&text[part.clone()]))
+        .collect();
+    (done, text[last.clone()].trim_start())
 }
 
 /// Where each part of a list is (`parse_list`).
@@ -178,7 +181,8 @@ fn unescape(quoted: &str) -> String {
     text
 }
 
-/// A list as the app shows it (in a field to edit): `Jana · jana@example.sk, bob@x.com`.
+/// A list as the app shows it: `Jana · jana@example.sk, bob@x.com` (what `parse_list` reads too).
+#[cfg(test)]
 pub fn display_list(addresses: &[Address]) -> String {
     addresses
         .iter()
@@ -426,16 +430,25 @@ mod tests {
     }
 
     #[test]
-    fn the_recipient_at_the_cursor_is_its_part_of_the_list() {
-        let text = "Jana · jana@x.sk, mar, \"Novák, P\" <p@x.sk>";
-        let at = |cursor| &text[recipient_at(text, cursor)];
-        assert_eq!(at(0), "Jana · jana@x.sk");
-        let mar = text.find("mar").unwrap();
-        assert_eq!(at(mar + 2), "mar");
-        assert_eq!(at(mar + 3), "mar");
-        // A comma in quotes is the name's.
-        assert_eq!(at(text.len()), "\"Novák, P\" <p@x.sk>");
-        assert_eq!(&"a@x.sk, "[recipient_at("a@x.sk, ", 8)], "");
-        assert_eq!(recipient_at("", 0), 0..0);
+    fn a_comma_finishes_a_recipient_being_typed() {
+        assert_eq!(finished("jan"), (Vec::new(), "jan"));
+        assert_eq!(
+            finished("jana@x.sk,"),
+            (vec![Address::new("", "jana@x.sk")], "")
+        );
+        assert_eq!(
+            finished("Jana · jana@x.sk, bob@y.com; pe"),
+            (
+                vec![
+                    Address::new("Jana", "jana@x.sk"),
+                    Address::new("", "bob@y.com")
+                ],
+                "pe"
+            )
+        );
+        // Not one in quotes: it's in the name.
+        assert_eq!(finished("\"Acme, Inc"), (Vec::new(), "\"Acme, Inc"));
+        // Nothing between two commas is no one.
+        assert_eq!(finished(", ,x"), (Vec::new(), "x"));
     }
 }

@@ -28,6 +28,7 @@ mod memo;
 mod menu;
 mod new_sender;
 mod news;
+mod pills;
 mod recipients;
 mod reply;
 mod search;
@@ -70,6 +71,7 @@ const SCENARIOS: &[(&str, Scenario)] = &[
     ("later", later::run),
     ("compose", compose::run),
     ("recipients", recipients::run),
+    ("pills", pills::run),
     ("diacritics", diacritics::run),
     ("reply", reply::run),
     ("search", search::run),

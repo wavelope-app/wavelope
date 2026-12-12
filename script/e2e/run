@@ -426,7 +426,7 @@ scenario_reply() {
   check "the reply is saved as a draft as it's written" wait_for 4 log_since "saved draft"
   reply=$(sql "select id from $MAIL where mailbox = 'drafts' order by id desc limit 1")
   check "in Slovak" equals "$(sql "select language from emails where id = $reply")" sk_SK
-  check "to Jana, as a message's header has it (the field shows Jana Nováková · jana…)" equals "$(sql "select to_addresses from emails where id = $reply")" "Jana Nováková <jana.novakova@zoznam.sk>"
+  check "to Jana, as a message's header has it (the field shows her pill, Jana Nováková)" equals "$(sql "select to_addresses from emails where id = $reply")" "Jana Nováková <jana.novakova@zoznam.sk>"
   # Hers is still the current message while the reply is written: 3 seconds of it, and it's read.
   check "open for more than 3 seconds while replying, Jana's is read" \
     wait_for 4 log_since "email $dinner seen after 3 s"
@@ -594,6 +594,19 @@ scenario_compose() {
   type_text "peter@horvath.sk"
   check "a .sk recipient switches it to Slovak" wait_for 3 log_since "compose language: sk_SK"
   key $KEY_TAB
+  check "Tab puts Peter in To, a pill" wait_for 3 log_since "picked suggestion peter@horvath.sk"
+  # A double-click, as macOS counts it, takes a pill out into what's typed, to edit; Tab puts it
+  # back. The rest of the pills' keys and clicks are off screen (src/ui_tests/pills.rs).
+  sleep 0.3
+  position=$(at "pill peter@horvath.sk in to")
+  click "${position%,*}" "${position#*,}" 2
+  check "a double-click on his pill takes it out to edit" \
+    wait_for 3 log_since "editing peter@horvath.sk in to"
+  sleep 0.3
+  shot 08-editing-a-pill
+  log_mark
+  key $KEY_TAB
+  check "Tab puts it back, a pill again" wait_for 3 log_since "added peter@horvath.sk to to"
   key $KEY_TAB
   key $KEY_TAB
   type_text "Silvester na chatee"
@@ -758,6 +771,33 @@ scenario_contacts() {
   shot 19d-suggested
   key $KEY_RETURN
   check "Return picks her" wait_for 3 log_since "picked suggestion jana.novakova@zoznam.sk"
+  type_text "peter"
+  check "Peter is suggested" wait_for 3 log_since 'suggested for "peter": peter@horvath.sk'
+  key $KEY_RETURN
+  check "Return puts him in after her" wait_for 3 log_since "picked suggestion peter@horvath.sk"
+  # A double-click, as macOS counts it, takes a pill out to edit: Escape puts it back as it was,
+  # and once it's done (Tab) it goes back in its place.
+  sleep 0.3
+  position=$(at "pill jana.novakova@zoznam.sk in to")
+  click "${position%,*}" "${position#*,}" 2
+  check "a double-click on her pill takes it out to edit" \
+    wait_for 3 log_since "editing jana.novakova@zoznam.sk in to"
+  log_mark
+  key $KEY_ESCAPE
+  check "Escape puts it back as it was" \
+    wait_for 3 log_since "put back jana.novakova@zoznam.sk in to"
+  check "and leaves the message open" not_logged_since "closed compose"
+  sleep 0.3
+  position=$(at "pill jana.novakova@zoznam.sk in to")
+  click "${position%,*}" "${position#*,}" 2
+  check "a double-click again" wait_for 3 log_since "editing jana.novakova@zoznam.sk in to"
+  key $KEY_TAB
+  check "Tab puts it back" wait_for 3 log_since "added jana.novakova@zoznam.sk to to"
+  sleep 0.3
+  jana_x=$(at "pill jana.novakova@zoznam.sk in to" | cut -d, -f1)
+  peter_x=$(at "pill peter@horvath.sk in to" | cut -d, -f1)
+  check "in its place, before Peter's" test "$jana_x" -lt "$peter_x"
+  shot 19e-pills
   type_text "mar"
   check "Maria is suggested" wait_for 3 log_since 'suggested for "mar": maria@acme-design.com'
   key $KEY_ESCAPE

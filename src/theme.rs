@@ -106,6 +106,11 @@ pub struct Theme {
     pub accent: Hsla,
     /// Text on an accent background.
     pub accent_text: Hsla,
+    /// A recipient's pill in To, Cc and Bcc (`pills.rs`): its outline, in the accent's tint; and
+    /// selected, the tint it's filled with and its text.
+    pub pill_line: Hsla,
+    pub pill: Hsla,
+    pub pill_text: Hsla,
     pub selection: Hsla,
     pub misspelling: Hsla,
     /// A sender who isn't approved yet, purple: their name in a list and the question mark in a
@@ -312,6 +317,9 @@ impl Theme {
             selection_dot: oklch(0.760, 0.150, 82.).into(),
             accent: oklch(0.580, 0.160, 250.).into(),
             accent_text: oklch(1., 0., 0.).into(),
+            pill_line: oklch(0.800, 0.070, 245.).into(),
+            pill: oklch(0.935, 0.035, 245.).into(),
+            pill_text: oklch(0.430, 0.130, 255.).into(),
             selection: oklch(0.580, 0.160, 250.).hsla().alpha(0.2),
             misspelling: oklch(0.641, 0.229, 23.).into(),
             new_sender: oklch(0.540, 0.200, 305.).into(),
@@ -404,6 +412,9 @@ impl Theme {
             selection_dot: oklch(0.820, 0.140, 86.).into(),
             accent: oklch(0.720, 0.130, 240.).into(),
             accent_text: oklch(0.210, 0.030, 250.).into(),
+            pill_line: oklch(0.470, 0.075, 245.).into(),
+            pill: oklch(0.330, 0.050, 245.).into(),
+            pill_text: oklch(0.870, 0.060, 240.).into(),
             selection: oklch(0.720, 0.130, 240.).hsla().alpha(0.25),
             misspelling: oklch(0.716, 0.210, 21.).into(),
             new_sender: oklch(0.740, 0.150, 305.).into(),

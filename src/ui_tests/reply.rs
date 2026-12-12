@@ -69,7 +69,7 @@ pub fn run(ui: &mut Ui) -> Checked {
         "select to_addresses from emails where id = {reply}"
     ));
     ui.equals(
-        "to Jana, as a message's header has it (the field shows Jana Nováková · jana…)",
+        "to Jana, as a message's header has it (the field shows her pill, Jana Nováková)",
         to.as_str(),
         "Jana Nováková <jana.novakova@zoznam.sk>",
     )?;

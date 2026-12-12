@@ -38,6 +38,7 @@ mod navigation;
 mod original;
 mod pasteboard;
 mod picture_crop;
+mod pills;
 mod rich;
 mod root;
 mod sample;
