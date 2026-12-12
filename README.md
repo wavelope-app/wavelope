@@ -57,7 +57,17 @@ What it's for:
   wrote in, by their latest message, wherever it is (a badge says where), under the dates, loading
   as it scrolls. A click on someone's name or picture beside their message, or on the band's
   address (a link), opens their page, in the Contacts tab; Escape goes back to the message (from
-  the index, to the index). No drawers in Contacts.
+  the index, to the index). No drawers in Contacts. A contact's name is the one their mail goes
+  by, in lists and threads; mail coming in fills it in only when it's empty.
+- **Editing a contact.** `i` on their page or the index (or the card's Edit): their name and
+  addresses, the primary first, another made the primary or taken off, one added in the empty
+  field at the end (another comes under it). Return, `⌘S` or `⌘Return` saves; Escape leaves it as
+  it was. What isn't an address is said, and nothing saved. An address that's someone else's says
+  so and moves here with their mail, filed as this contact's is (out of Blocked, into News or
+  Sort through, as the switch has it); the contact it leaves, with no address left, goes. One
+  taken off that has written is a contact of its own again, as this one was. A thread is
+  someone's when all the mail that came in it is theirs, from any of their addresses: News,
+  blocking and Spam move it whole.
 - **Sorting.** Moving a message into another drawer or mailbox is sorting it: `a`, `s` and `d`,
   spam, the Trash, News, blocking its sender. Moving an approved sender's message to Spam, or
   blocking them, asks first (Return, Escape), as moving a sender to News does. Sorted from its page,
@@ -382,6 +392,7 @@ outside the repo, each message in the mailbox the file gives it.
 | Space / `⇧Space` | Scroll a message (in a list, Space opens the selected one) |
 | `⌃D` / `⌃U` | Half a page down, up, gliding there (as Neovim with smooth scrolling); again on the way, it adds up. The selection (in a thread, the current message) stays where it is, and the mouse picks nothing as the page goes by under it, until it's moved |
 | Escape, `⌘[` | Back to the list; close the search |
+| `i` | In Contacts: edit the contact (on their page, or selected on the index) |
 | `1`…`5` / `⌘1`…`⌘5` | The tabs: Inbox, Sent, News, Drafts, Contacts (the number row by position, so on Slovak too); the drawers open with `⇧` and their keys |
 | `⌥Tab` / `⇧⌥Tab` | The next, previous tab, around (from a drawer, from the Inbox tab) |
 | `Tab` / `⇧Tab` | The inbox's next, previous drawer, around (from another tab, Sort through) |
@@ -423,7 +434,8 @@ and `q` have none (`⌘E` is monospaced while writing, `⌘Q` quits), nor has `w
 | `tab_pill.rs` | the open tab's pill sliding over to the next one |
 | `mail_list.rs` | the list of messages (a mailbox's, a search's, a contact's under their card): its name over it (the Trash's with how long it keeps mail; under its mail, "Permanently delete all"), and the dates over a mailbox's, paged; a row leaving shrinks into its envelope where it was, the rows under it rising into its room (and one coming back grows out of it) |
 | `contact_list.rs` | the Contacts tab's index: everyone, alphabetical, under their letters, on cards |
-| `contact_card.rs` | a contact's card, over their mail on their page (`ListMode::Contact`): who they are, the switch between Sort through and News, a new sender's Approve and Block |
+| `contact_card.rs` | a contact's card, over their mail on their page (`ListMode::Contact`): who they are, the switch between Sort through and News, Edit, a new sender's Approve and Block |
+| `contact_editor.rs` | editing a contact, or adding one: name, addresses (the primary first), saved through `Store::save_contact` |
 | `contacts.rs` | contacts in alphabetical order, case and diacritics aside, and the letter each is under (no gpui: unit tested) |
 | `underline.rs` | the line under the open drawer's name, thinning out to a point on the left and a soft tip on the right, drawn in as it opens (its outline unit tested) |
 | `email_view.rs` | a message on its sheet: body, attachments, marking it read in its corner; the band over a new or blocked sender's (their address, what doesn't load, Approve and Block); its thread, every message in full, the current one with the gold dot; in the Trash, "Permanently delete this thread" under it |
@@ -564,7 +576,10 @@ written in alphabetical order (diacritics aside), going through them with j, l, 
 Jana's page (her two threads, the archived one too) and switches her mail to News and back with
 clicks, opens a message from there and goes back to her page and the index with Escape, and opens a
 new sender's page from their message (a click on the name beside it, on the band's address, on the
-picture), approving them with the card's button. Each scenario's log, database and pictures (drawn by the renderer: no
+picture), approving them with the card's button. It edits Jana (`i`, the card's Edit, and `i` on
+the index): her name and another address saved with Return, `⌘S` and `⌘Return`, the primary made
+another and one taken off, an address that isn't one refused and Escape leaving it, and Rust
+Digest's address moved to her, its issue out of News with it. Each scenario's log, database and pictures (drawn by the renderer: no
 title bar's buttons) are in `target/ui-tests/<scenario>/`, in Display P3 as the window draws them (the file says so).
 The app's animations and countdowns go by gpui's clock too (`crate::now`, the real one in the
 app), so a check of something moving, or a picture of it, draws a frame every 16 ms of it, at

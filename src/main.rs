@@ -7,6 +7,7 @@ mod color;
 mod compose;
 mod confirm;
 mod contact_card;
+mod contact_editor;
 mod contact_list;
 mod contacts;
 mod email_view;
@@ -266,6 +267,7 @@ fn init(store: Store, cx: &mut App) {
     text_field::bind_keys(cx);
     mail_list::bind_keys(cx);
     contact_list::bind_keys(cx);
+    contact_editor::bind_keys(cx);
     compose::bind_keys(cx);
     confirm::bind_keys(cx);
     keys::bind_keys(cx);

@@ -278,6 +278,15 @@ impl Contact {
     }
 }
 
+/// A contact as it's edited (`Store::save_contact`): a new one (`id` is `None`), or one there is.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct ContactEdit {
+    pub id: Option<ContactId>,
+    pub name: String,
+    /// Its addresses as typed, the primary first (`contacts::clean_addresses` tidies them).
+    pub addresses: Vec<String>,
+}
+
 /// Whether a message's remote content (images, fonts and styles from the web, in its original:
 /// `original.rs`) may load: `Store::remote_content`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

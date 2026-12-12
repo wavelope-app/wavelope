@@ -131,6 +131,11 @@ impl ContactList {
         self.contacts.iter().position(|contact| contact.id == id)
     }
 
+    /// The contact selected, if any.
+    pub fn selected(&self) -> Option<ContactId> {
+        self.selected_index().map(|index| self.contacts[index].id)
+    }
+
     /// Selects a contact's card, if it's listed.
     pub fn select(&mut self, id: ContactId, cx: &mut Context<Self>) {
         if let Some(index) = self.contacts.iter().position(|contact| contact.id == id) {

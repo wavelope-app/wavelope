@@ -15,8 +15,8 @@ use crate::address::Address;
 use crate::debug_log;
 use crate::shake;
 use crate::store::{
-    Contact, Email, EmailId, HeldOut, Mailbox, Moved, Purge, PutBack, Refiled, Role, Sender, Store,
-    TRASH_DAYS, ThreadId, ThreadState,
+    Contact, ContactEdit, ContactId, Email, EmailId, HeldOut, Mailbox, Moved, Purge, PutBack,
+    Refiled, Role, Sender, Store, TRASH_DAYS, ThreadId, ThreadState,
 };
 
 /// What's done to a message: a move is its whole thread's (`Store::set_thread_state`), from any
@@ -398,6 +398,22 @@ impl Mail {
         debug_log(format_args!("moved contact {} to {to}", contact.id));
         cx.emit(MailEvent::Changed);
         Ok(true)
+    }
+
+    /// Saves a contact as edited, or a new one (`Store::save_contact`). Not an action to undo:
+    /// it's edited again. Its id, or what's wrong (an address that isn't one, say).
+    pub fn save_contact(
+        &mut self,
+        edit: &ContactEdit,
+        cx: &mut Context<Self>,
+    ) -> Result<ContactId> {
+        let id = cx.global::<Store>().save_contact(edit)?;
+        match edit.id {
+            Some(_) => debug_log(format_args!("saved contact {id}")),
+            None => debug_log(format_args!("added contact {id}")),
+        }
+        cx.emit(MailEvent::Changed);
+        Ok(id)
     }
 
     /// A message open for a while (`email_view::MARK_READ_AFTER`) is marked read. That isn't an

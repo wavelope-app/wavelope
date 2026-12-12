@@ -51,6 +51,7 @@ const SECTIONS: &[Section] = &[
             (&["⌃D", "⌃U"], "Half a page down, up, gliding"),
             (&["Return", "Space"], "Open the selected message"),
             (&["1–5", "⌘1–5"], "Inbox, Sent, News, Drafts, Contacts"),
+            (&["i"], "In Contacts: edit the contact"),
             (&["⌥Tab", "⇧⌥Tab"], "Next, previous tab, around"),
             (&["Tab", "⇧Tab"], "Next, previous drawer of the inbox's"),
             (

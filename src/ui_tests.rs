@@ -20,6 +20,7 @@ mod contacts;
 mod delete;
 mod diacritics;
 mod drawers;
+mod edit_contact;
 mod later;
 mod lists;
 mod menu;
@@ -68,6 +69,7 @@ const SCENARIOS: &[(&str, Scenario)] = &[
     ("search", search::run),
     ("block", block::run),
     ("menu", menu::run),
+    ("edit-contact", edit_contact::run),
     ("delete", delete::run),
     ("news", news::run),
     ("archive", archive::run),

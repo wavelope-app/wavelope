@@ -1,0 +1,468 @@
+//! Editing a contact (`i` on their page or on the index), or adding one: their name and their
+//! addresses, the primary first (another made the primary, one taken off, one added in the empty
+//! field at the end). Return, ⌘S or ⌘Return saves it (or Save); Escape (or Cancel) leaves it,
+//! nothing saved. An address that's someone else's says so: it moves here, their mail with it.
+
+use gpui::{
+    AnyElement, App, AppContext, ClickEvent, Context, Entity, EventEmitter, FocusHandle, Focusable,
+    KeyBinding, MouseButton, ScrollHandle, SharedString, Subscription, Window, actions, canvas,
+    div, prelude::*, px,
+};
+
+use crate::address;
+use crate::layout::{self, Layout};
+use crate::mail;
+use crate::mail_list::SHEET_PADDING_X;
+use crate::margin;
+use crate::store::{Contact, ContactEdit, ContactId, Store};
+use crate::text_field::{self, TextField, TextFieldEvent};
+use crate::theme::{self, Theme, theme, ui_px};
+use crate::ui::{self, ButtonKind, icon};
+
+actions!(contact_editor, [NextField, PreviousField, Save]);
+
+pub fn bind_keys(cx: &mut App) {
+    let context = Some("ContactEditor");
+    cx.bind_keys([
+        KeyBinding::new("tab", NextField, context),
+        KeyBinding::new("shift-tab", PreviousField, context),
+        KeyBinding::new("cmd-enter", Save, context),
+        KeyBinding::new("cmd-s", Save, context),
+    ]);
+}
+
+pub enum ContactEditorEvent {
+    Saved(ContactId),
+    Cancelled,
+}
+
+const PICTURE: f32 = 88.;
+const PICTURE_GAP: f32 = 24.;
+
+/// An address's field, and what it says as it changes.
+struct AddressField {
+    field: Entity<TextField>,
+    _changed: Subscription,
+}
+
+pub struct ContactEditor {
+    /// As it was: none for a new one.
+    contact: Option<Contact>,
+    name: Entity<TextField>,
+    /// Its addresses, the primary first, and an empty field at the end for another.
+    addresses: Vec<AddressField>,
+    /// What's wrong with what's written, as saving it said.
+    error: Option<SharedString>,
+    scroll: ScrollHandle,
+    focus_handle: FocusHandle,
+    _name_changed: Subscription,
+}
+
+impl EventEmitter<ContactEditorEvent> for ContactEditor {}
+
+impl ContactEditor {
+    /// Editing `contact`, or a new one with none; the name's field has the keyboard.
+    pub fn new(contact: Option<Contact>, window: &mut Window, cx: &mut Context<Self>) -> Self {
+        let name_text = contact
+            .as_ref()
+            .map_or(String::new(), |contact| contact.name.clone());
+        let name = cx.new(|cx| {
+            let mut field = TextField::new("Their name", window, cx);
+            field.set_text(&name_text, name_text.len(), cx);
+            field
+        });
+        let _name_changed = cx.subscribe(&name, |this: &mut Self, _, event, cx| {
+            if let TextFieldEvent::Changed = event {
+                this.error = None;
+                cx.notify();
+            }
+        });
+        window.focus(&name.focus_handle(cx), cx);
+        let mut this = Self {
+            contact: contact.clone(),
+            name,
+            addresses: Vec::new(),
+            error: None,
+            scroll: ScrollHandle::new(),
+            focus_handle: cx.focus_handle(),
+            _name_changed,
+        };
+        for address in contact.iter().flat_map(|contact| &contact.addresses) {
+            this.push_address(address, window, cx);
+        }
+        this.push_address("", window, cx);
+        this
+    }
+
+    /// The contact being edited: none for a new one.
+    pub fn id(&self) -> Option<ContactId> {
+        self.contact.as_ref().map(|contact| contact.id)
+    }
+
+    fn push_address(&mut self, text: &str, window: &mut Window, cx: &mut Context<Self>) {
+        let text = text.to_string();
+        let placeholder = if self.addresses.is_empty() {
+            "Their address"
+        } else {
+            "Another address"
+        };
+        let field = cx.new(|cx| {
+            let mut field = TextField::new(placeholder, window, cx).address_list();
+            field.set_text(&text, text.len(), cx);
+            field
+        });
+        let _changed = cx.subscribe_in(&field, window, |this, field, event, window, cx| {
+            if let TextFieldEvent::Changed = event {
+                this.error = None;
+                // Something typed in the empty one at the end: another comes under it.
+                let last = this.addresses.last().map(|last| &last.field) == Some(field);
+                if last && !field.read(cx).text().trim().is_empty() {
+                    this.push_address("", window, cx);
+                }
+                cx.notify();
+            }
+        });
+        self.addresses.push(AddressField { field, _changed });
+    }
+
+    /// Every field, in their order, as Tab goes through them.
+    fn fields(&self) -> Vec<Entity<TextField>> {
+        std::iter::once(self.name.clone())
+            .chain(self.addresses.iter().map(|address| address.field.clone()))
+            .collect()
+    }
+
+    fn step_field(&mut self, forward: bool, window: &mut Window, cx: &mut Context<Self>) {
+        let fields = self.fields();
+        let at = fields
+            .iter()
+            .position(|field| field.focus_handle(cx).is_focused(window));
+        let next = match (at, forward) {
+            (Some(at), true) => (at + 1) % fields.len(),
+            (Some(at), false) => (at + fields.len() - 1) % fields.len(),
+            (None, _) => 0,
+        };
+        let field = fields[next].clone();
+        window.focus(&field.focus_handle(cx), cx);
+        field.update(cx, |field, cx| field.select_all_text(window, cx));
+    }
+
+    fn next_field(&mut self, _: &NextField, window: &mut Window, cx: &mut Context<Self>) {
+        self.step_field(true, window, cx);
+    }
+
+    fn previous_field(&mut self, _: &PreviousField, window: &mut Window, cx: &mut Context<Self>) {
+        self.step_field(false, window, cx);
+    }
+
+    /// Address `index` first: the primary.
+    fn make_primary(&mut self, index: usize, cx: &mut Context<Self>) {
+        let address = self.addresses.remove(index);
+        self.addresses.insert(0, address);
+        cx.notify();
+    }
+
+    /// Takes address `index` off (not the empty one at the end).
+    fn remove(&mut self, index: usize, window: &mut Window, cx: &mut Context<Self>) {
+        if index + 1 >= self.addresses.len() {
+            return;
+        }
+        let removed = self.addresses.remove(index);
+        if removed.field.focus_handle(cx).is_focused(window) {
+            let next = self.addresses[index].field.clone();
+            window.focus(&next.focus_handle(cx), cx);
+        }
+        self.error = None;
+        cx.notify();
+    }
+
+    /// What's written, as it's saved.
+    fn edit(&self, cx: &App) -> ContactEdit {
+        ContactEdit {
+            id: self.id(),
+            name: self.name.read(cx).text().to_string(),
+            addresses: self
+                .addresses
+                .iter()
+                .map(|address| address.field.read(cx).text().to_string())
+                .collect(),
+        }
+    }
+
+    fn save(&mut self, _: &Save, _: &mut Window, cx: &mut Context<Self>) {
+        let edit = self.edit(cx);
+        match mail::mail(cx).update(cx, |mail, cx| mail.save_contact(&edit, cx)) {
+            Ok(id) => cx.emit(ContactEditorEvent::Saved(id)),
+            Err(error) => {
+                crate::debug_log(format_args!("couldn't save the contact: {error}"));
+                self.error = Some(error.to_string().into());
+                cx.notify();
+            }
+        }
+    }
+
+    fn cancel(&mut self, cx: &mut Context<Self>) {
+        cx.emit(ContactEditorEvent::Cancelled);
+    }
+
+    /// Whose an address is, if it's someone else's: it moves here.
+    fn someone_elses(&self, text: &str, cx: &App) -> Option<SharedString> {
+        let address = text.trim();
+        if !address::is_valid(address) {
+            return None;
+        }
+        let store = cx.global::<Store>();
+        let theirs = store.contact_of(address).ok().flatten()?;
+        if Some(theirs) == self.id() {
+            return None;
+        }
+        let contact = store.contact(theirs).ok().flatten()?;
+        Some(
+            format!(
+                "{}'s now: it moves here, their mail with it.",
+                contact.shown_name()
+            )
+            .into(),
+        )
+    }
+
+    fn render_addresses(&self, theme: &Theme, cx: &mut Context<Self>) -> AnyElement {
+        let count = self.addresses.len();
+        let rows = self.addresses.iter().enumerate().map(|(index, address)| {
+            let text = address.field.read(cx).text().to_string();
+            let empty = text.trim().is_empty();
+            let last = index + 1 == count;
+            let hint = self.someone_elses(&text, cx);
+            let side: AnyElement =
+                if index == 0 && !last {
+                    div()
+                        .flex_none()
+                        .text_size(ui_px(12.))
+                        .text_color(theme.placeholder)
+                        .child("primary")
+                        .into_any_element()
+                } else if !last && !empty {
+                    small_button(format!("make primary {index}"), "Make primary", theme)
+                        .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
+                            this.make_primary(index, cx)
+                        }))
+                        .into_any_element()
+                } else {
+                    div().into_any_element()
+                };
+            let remove = (!last).then(|| {
+                div()
+                    .id(SharedString::from(format!("remove address {index}")))
+                    .relative()
+                    .flex_none()
+                    .p(px(5.))
+                    .rounded(px(6.))
+                    .cursor_pointer()
+                    .hover(|style| style.bg(theme.hover))
+                    .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| {
+                        this.remove(index, window, cx)
+                    }))
+                    .child(icon("icons/x.svg", 14., theme.icon))
+                    .child(position(format!("remove address {index}")))
+            });
+            div()
+                .flex()
+                .flex_col()
+                .gap(px(4.))
+                .child(
+                    div()
+                        .flex()
+                        .items_center()
+                        .gap(px(10.))
+                        .child(field_box(address.field.clone().into_any_element(), theme))
+                        .child(div().w(px(96.)).flex().child(side))
+                        .child(div().w(px(24.)).children(remove)),
+                )
+                .children(hint.map(|hint| {
+                    div()
+                        .text_size(ui_px(12.))
+                        .text_color(theme.new_sender)
+                        .child(hint)
+                }))
+        });
+        div()
+            .flex()
+            .flex_col()
+            .gap(px(8.))
+            .children(rows)
+            .into_any_element()
+    }
+
+    fn render_buttons(&self, cx: &mut Context<Self>) -> AnyElement {
+        let theme = &theme(cx).clone();
+        div()
+            .mt(px(26.))
+            .flex()
+            .items_center()
+            .gap(px(8.))
+            .child(div().flex_1())
+            .child(
+                ui::key_button("cancel contact", "Cancel", "Esc", ButtonKind::Plain, theme)
+                    .relative()
+                    .on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.cancel(cx)))
+                    .child(position("cancel contact button".into())),
+            )
+            .child(
+                ui::key_button("save contact", "Save", "⌘S", ButtonKind::Primary, theme)
+                    .relative()
+                    .on_click(
+                        cx.listener(|this, _: &ClickEvent, window, cx| {
+                            this.save(&Save, window, cx)
+                        }),
+                    )
+                    .child(position("save contact button".into())),
+            )
+            .into_any_element()
+    }
+}
+
+/// A field on the editor's sheet, in a box.
+fn field_box(field: AnyElement, theme: &Theme) -> AnyElement {
+    div()
+        .flex_1()
+        .min_w_0()
+        .px(px(12.))
+        .py(px(7.))
+        .rounded(px(8.))
+        .border_1()
+        .border_color(theme.border)
+        .bg(theme.surface)
+        .text_size(ui_px(15.))
+        .line_height(ui_px(22.))
+        .child(field)
+        .into_any_element()
+}
+
+fn label(text: &'static str, theme: &Theme) -> impl IntoElement {
+    div()
+        .mb(px(6.))
+        .text_size(ui_px(12.))
+        .font_weight(gpui::FontWeight::MEDIUM)
+        .text_color(theme.secondary_text)
+        .child(text)
+}
+
+fn small_button(id: String, text: &'static str, theme: &Theme) -> gpui::Stateful<gpui::Div> {
+    div()
+        .id(SharedString::from(id.clone()))
+        .relative()
+        .flex_none()
+        .px(px(8.))
+        .py(px(3.))
+        .rounded(px(6.))
+        .border_1()
+        .border_color(theme.border)
+        .cursor_pointer()
+        .hover(|style| style.bg(theme.hover))
+        .text_size(ui_px(12.))
+        .child(text)
+        .child(position(id))
+}
+
+/// Logs where what it's in is (its middle), for the tests to click.
+fn position(what: String) -> impl IntoElement {
+    canvas(
+        move |bounds, _, _| layout::log_position(what, bounds.center()),
+        |_, _, _, _| {},
+    )
+    .absolute()
+    .top_0()
+    .left_0()
+    .size_full()
+}
+
+impl Focusable for ContactEditor {
+    fn focus_handle(&self, _: &App) -> FocusHandle {
+        self.focus_handle.clone()
+    }
+}
+
+impl Render for ContactEditor {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let theme = theme(cx).clone();
+        let title = if self.contact.is_some() {
+            "Edit contact"
+        } else {
+            "New contact"
+        };
+        let addresses = self.render_addresses(&theme, cx);
+        let buttons = self.render_buttons(cx);
+        let sheet = div()
+            .px(px(SHEET_PADDING_X))
+            .py(px(26.))
+            .bg(theme.sheet)
+            .shadow(theme::card_shadow(&theme))
+            .flex()
+            .gap(px(PICTURE_GAP))
+            .child(margin::picture(PICTURE, &theme))
+            .child(
+                div()
+                    .flex_1()
+                    .min_w_0()
+                    .flex()
+                    .flex_col()
+                    .child(label("Name", &theme))
+                    .child(
+                        div()
+                            .flex()
+                            .child(field_box(self.name.clone().into_any_element(), &theme)),
+                    )
+                    .child(div().h(px(20.)))
+                    .child(label("Addresses, the primary first", &theme))
+                    .child(addresses)
+                    .children(self.error.clone().map(|error| {
+                        div()
+                            .mt(px(14.))
+                            .text_size(ui_px(14.))
+                            .text_color(theme.danger)
+                            .child(error)
+                    }))
+                    .child(buttons),
+            );
+        div()
+            .id("contact editor")
+            .key_context("ContactEditor")
+            .track_focus(&self.focus_handle)
+            .on_action(cx.listener(Self::save))
+            .on_action(cx.listener(Self::next_field))
+            .on_action(cx.listener(Self::previous_field))
+            // Return in a field saves it.
+            .on_action(
+                cx.listener(|this, _: &text_field::Newline, window, cx| {
+                    this.save(&Save, window, cx)
+                }),
+            )
+            .on_mouse_down(
+                MouseButton::Left,
+                cx.listener(|this, _, window, cx| window.focus(&this.focus_handle, cx)),
+            )
+            .size_full()
+            .overflow_y_scroll()
+            .track_scroll(&self.scroll)
+            .font_family(theme::SANS)
+            .text_color(theme.text)
+            .child(
+                // In the lists' and messages' column.
+                div().w_full().flex().justify_center().child(
+                    div()
+                        .w(px(Layout::for_window(window).sheet_width))
+                        .pt(px(ui::PAGE_TOP - 24.))
+                        .pb(px(120.))
+                        .child(
+                            div()
+                                .mt(px(24.))
+                                .mb(px(24.))
+                                .text_size(ui_px(26.))
+                                .font_weight(gpui::FontWeight::BOLD)
+                                .child(title),
+                        )
+                        .child(sheet),
+                ),
+            )
+    }
+}

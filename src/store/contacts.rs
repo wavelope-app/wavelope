@@ -5,12 +5,12 @@
 
 use std::sync::LazyLock;
 
-use anyhow::{Context as _, Result};
+use anyhow::{Context as _, Result, anyhow, bail};
 use chrono::{DateTime, Utc};
 use rusqlite::{OptionalExtension, Row, params};
 
 use super::rows::{THREAD_SUBJECT, parse_timestamp, summary_columns, summary_row, timestamp};
-use super::{Contact, ContactId, EmailSummary, Sender, Store};
+use super::{Contact, ContactEdit, ContactId, EmailSummary, Sender, Store};
 use crate::address::Address;
 use crate::contacts;
 
@@ -24,6 +24,18 @@ static CONTACT_SELECT: LazyLock<String> = LazyLock::new(|| {
      FROM contacts c"
         .to_string()
 });
+
+/// SQL: whether `column` (an address) is the person's whose address is the parameter `param`:
+/// that address, or another of their contact's. A thread is someone's when all the mail that came
+/// in it is theirs, from any of their addresses.
+pub(super) fn theirs(column: &str, param: &str) -> String {
+    format!(
+        "({column} = {param} COLLATE NOCASE OR {column} COLLATE NOCASE IN
+          (SELECT b.address FROM contact_addresses a
+           JOIN contact_addresses b ON b.contact_id = a.contact_id
+           WHERE a.address = {param}))"
+    )
+}
 
 fn contact_row(row: &Row) -> rusqlite::Result<Contact> {
     let first_seen: Option<String> = row.get("first_seen_at")?;
@@ -203,6 +215,123 @@ impl Store {
             "UPDATE contacts SET news = ?2
              WHERE id = (SELECT contact_id FROM contact_addresses WHERE address = ?1)",
             params![address, news],
+        )?;
+        Ok(())
+    }
+
+    /// Saves a contact as edited, or a new one (known: approved). Its addresses are tidied
+    /// (`contacts::clean_addresses`: an error says what's wrong with them), the first its primary.
+    /// One that was another contact's moves here, its mail with it, filed as this contact's is
+    /// (`refile_contact`); the other contact, left with no address, goes. One taken off, that
+    /// has written, is a contact of its own again, as this one was. Returns its id.
+    pub fn save_contact(&self, edit: &ContactEdit) -> Result<ContactId> {
+        let addresses =
+            contacts::clean_addresses(&edit.addresses).map_err(|error| anyhow!(error))?;
+        let name = edit.name.trim();
+        self.in_transaction(|store| {
+            let id = match edit.id {
+                Some(id) => {
+                    let changed = store.connection.execute(
+                        "UPDATE contacts SET name = ?2 WHERE id = ?1",
+                        params![id, name],
+                    )?;
+                    if changed == 0 {
+                        bail!("the contact is gone");
+                    }
+                    id
+                }
+                None => {
+                    store.connection.execute(
+                        "INSERT INTO contacts (name, approved) VALUES (?1, 1)",
+                        [name],
+                    )?;
+                    ContactId(store.connection.last_insert_rowid())
+                }
+            };
+            let before = store
+                .contact(id)?
+                .map(|contact| contact.addresses)
+                .unwrap_or_default();
+            for address in before.iter().filter(|address| !addresses.contains(address)) {
+                store.split_off(id, address)?;
+            }
+            let mut joined = false;
+            for (position, address) in addresses.iter().enumerate() {
+                match store.contact_of(address)? {
+                    Some(theirs) if theirs == id => {
+                        store.connection.execute(
+                            "UPDATE contact_addresses SET position = ?2 WHERE address = ?1",
+                            params![address, position],
+                        )?;
+                    }
+                    Some(theirs) => {
+                        store.connection.execute(
+                            "UPDATE contact_addresses SET contact_id = ?2, position = ?3
+                             WHERE address = ?1",
+                            params![address, id, position],
+                        )?;
+                        store.connection.execute(
+                            "UPDATE contacts SET first_seen_at =
+                                 (SELECT min(first_seen_at) FROM contacts WHERE id IN (?1, ?2))
+                             WHERE id = ?1",
+                            params![id, theirs],
+                        )?;
+                        store.connection.execute(
+                            "DELETE FROM contacts WHERE id = ?1 AND NOT EXISTS
+                                 (SELECT 1 FROM contact_addresses WHERE contact_id = ?1)",
+                            [theirs],
+                        )?;
+                        joined = true;
+                    }
+                    None => {
+                        store.connection.execute(
+                            "INSERT INTO contact_addresses (address, contact_id, position)
+                             VALUES (?1, ?2, ?3)",
+                            params![address, id, position],
+                        )?;
+                    }
+                }
+            }
+            if joined {
+                store.refile_contact(id)?;
+            }
+            Ok(id)
+        })
+    }
+
+    /// Takes `address` off contact `id`. If mail has come from it, it's a contact of its own
+    /// again (everyone who has written is one), named as its latest message has it, with the
+    /// flags it had: its mail stays where it is.
+    fn split_off(&self, id: ContactId, address: &str) -> Result<()> {
+        self.connection.execute(
+            "DELETE FROM contact_addresses WHERE address = ?1 AND contact_id = ?2",
+            params![address, id],
+        )?;
+        let written: Option<(String, String)> = self
+            .connection
+            .prepare_cached(
+                "SELECT
+                     (SELECT from_name FROM emails WHERE role = 'received'
+                        AND from_address = ?1 COLLATE NOCASE
+                      ORDER BY received_at DESC, id DESC LIMIT 1),
+                     min(received_at)
+                 FROM emails WHERE role = 'received' AND from_address = ?1 COLLATE NOCASE
+                 HAVING count(*) > 0",
+            )?
+            .query_row([address], |row| Ok((row.get(0)?, row.get(1)?)))
+            .optional()?;
+        let Some((name, first_seen)) = written else {
+            return Ok(());
+        };
+        self.connection.execute(
+            "INSERT INTO contacts (name, approved, news, blocked, first_seen_at)
+             SELECT ?2, approved, news, blocked, ?3 FROM contacts WHERE id = ?1",
+            params![id, name.trim(), first_seen],
+        )?;
+        let new = ContactId(self.connection.last_insert_rowid());
+        self.connection.execute(
+            "INSERT INTO contact_addresses (address, contact_id, position) VALUES (?1, ?2, 0)",
+            params![address, new],
         )?;
         Ok(())
     }

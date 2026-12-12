@@ -3,56 +3,72 @@
 //! of its own (`threads.held_out_of`, the one it was written in), and that thread stays where it
 //! is. `s`, or letting a blocked sender in again, puts it back.
 
+use std::sync::LazyLock;
+
 use anyhow::{Context as _, Result};
 use rusqlite::{OptionalExtension, params};
 
 use super::changes::Change;
+use super::contacts::theirs;
 use super::rows::MAILBOX_OF;
 use super::{
     EmailId, HeldOut, Mailbox, Moved, PutBack, Role, Store, ThreadId, ThreadState, file_new_mail,
 };
 
 impl Store {
-    /// Whether all the mail that came in `thread` is from `address` (or none did: only mine).
+    /// Whether all the mail that came in `thread` is from `address`'s contact, from any of its
+    /// addresses (or none did: only mine).
     pub fn is_senders_thread(&self, thread: ThreadId, address: &str) -> Result<bool> {
+        static SQL: LazyLock<String> = LazyLock::new(|| {
+            format!(
+                "SELECT EXISTS (SELECT 1 FROM emails WHERE thread_id = ?1 AND role = 'received'
+                                AND NOT {})",
+                theirs("from_address", "?2")
+            )
+        });
         let others: bool = self
             .connection
-            .prepare_cached(
-                "SELECT EXISTS (SELECT 1 FROM emails WHERE thread_id = ?1 AND role = 'received'
-                                AND from_address <> ?2 COLLATE NOCASE)",
-            )?
+            .prepare_cached(&SQL)?
             .query_row(params![thread, address], |row| row.get(0))?;
         Ok(!others)
     }
 
-    /// The messages from `address` that came in `thread`, oldest first.
+    /// The messages from `address`'s contact (any of its addresses) that came in `thread`,
+    /// oldest first.
     pub fn senders_emails_in(&self, thread: ThreadId, address: &str) -> Result<Vec<EmailId>> {
-        let mut statement = self.connection.prepare_cached(
-            "SELECT id FROM emails
-             WHERE thread_id = ?1 AND role = 'received' AND from_address = ?2 COLLATE NOCASE
-             ORDER BY received_at, id",
-        )?;
+        static SQL: LazyLock<String> = LazyLock::new(|| {
+            format!(
+                "SELECT id FROM emails
+                 WHERE thread_id = ?1 AND role = 'received' AND {}
+                 ORDER BY received_at, id",
+                theirs("from_address", "?2")
+            )
+        });
+        let mut statement = self.connection.prepare_cached(&SQL)?;
         let rows = statement.query_map(params![thread, address], |row| row.get(0))?;
         Ok(rows.collect::<rusqlite::Result<_>>()?)
     }
 
-    /// Someone else's threads in `mailbox` where mail from `address` came in too.
+    /// Someone else's threads in `mailbox` where mail from `address`'s contact came in too.
     pub(super) fn others_threads_with(
         &self,
         address: &str,
         mailbox: Mailbox,
     ) -> Result<Vec<ThreadId>> {
-        let mut statement = self.connection.prepare_cached(
-            "SELECT t.id FROM threads t
-             WHERE t.mailbox = ?2
-               AND EXISTS (SELECT 1 FROM emails e
-                           WHERE e.thread_id = t.id AND e.role = 'received'
-                             AND e.from_address = ?1 COLLATE NOCASE)
-               AND EXISTS (SELECT 1 FROM emails e
-                           WHERE e.thread_id = t.id AND e.role = 'received'
-                             AND e.from_address <> ?1 COLLATE NOCASE)
-             ORDER BY t.id",
-        )?;
+        static SQL: LazyLock<String> = LazyLock::new(|| {
+            let theirs = theirs("e.from_address", "?1");
+            format!(
+                "SELECT t.id FROM threads t
+                 WHERE t.mailbox = ?2
+                   AND EXISTS (SELECT 1 FROM emails e
+                               WHERE e.thread_id = t.id AND e.role = 'received' AND {theirs})
+                   AND EXISTS (SELECT 1 FROM emails e
+                               WHERE e.thread_id = t.id AND e.role = 'received'
+                                 AND NOT {theirs})
+                 ORDER BY t.id"
+            )
+        });
+        let mut statement = self.connection.prepare_cached(&SQL)?;
         let rows = statement.query_map(params![address, mailbox], |row| row.get(0))?;
         Ok(rows.collect::<rusqlite::Result<_>>()?)
     }
@@ -77,16 +93,20 @@ impl Store {
             self.file_into(thread, to, approved)?;
             return Ok(thread);
         }
-        let theirs: Option<ThreadId> = self
-            .connection
-            .prepare_cached(
+        static SQL: LazyLock<String> = LazyLock::new(|| {
+            format!(
                 "SELECT t.id FROM threads t
                  WHERE t.held_out_of = ?1 AND t.mailbox = ?2
                    AND NOT EXISTS (SELECT 1 FROM emails e
                                    WHERE e.thread_id = t.id AND e.role = 'received'
-                                     AND e.from_address <> ?3 COLLATE NOCASE)
+                                     AND NOT {})
                  ORDER BY t.id LIMIT 1",
-            )?
+                theirs("e.from_address", "?3")
+            )
+        });
+        let theirs: Option<ThreadId> = self
+            .connection
+            .prepare_cached(&SQL)?
             .query_row(params![thread, to, address], |row| row.get(0))
             .optional()?;
         if let Some(theirs) = theirs {

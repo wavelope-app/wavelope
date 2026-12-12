@@ -33,6 +33,7 @@ use crate::LogErr;
 
 use crate::compose::{ComposeEvent, ComposeKind, ComposeView, Place, save_before_leaving};
 use crate::confirm::{self, Asking, Asks, Words};
+use crate::contact_editor::{ContactEditor, ContactEditorEvent};
 use crate::contact_list::{ContactList, ContactListEvent};
 use crate::debug_log;
 use crate::email_view::EmailView;
@@ -46,7 +47,7 @@ use crate::mail::{self, MailAction, MailEvent};
 use crate::mail_list::{self, COLUMN_WIDTH, ListMode, MailList, MailListEvent};
 use crate::navigation::Tab;
 use crate::settings_page::SettingsPage;
-use crate::store::{ContactId, EmailId, Mailbox, Purge, Role, Store};
+use crate::store::{Contact, ContactId, EmailId, Mailbox, Purge, Role, Store};
 use crate::tab_pill::{self, Slide};
 use crate::text_field::{self, TextField, TextFieldEvent};
 use crate::theme::{self, Theme, ThemeMode, theme, ui_px};
@@ -86,6 +87,11 @@ enum Page {
     Contacts,
     Email(Entity<EmailView>),
     Settings(Entity<SettingsPage>),
+    /// A contact being edited, or added, and the page to go back to (their page, or the index).
+    EditContact {
+        view: Entity<ContactEditor>,
+        back: Box<Page>,
+    },
     /// A message being written (not a reply: that's at the bottom of its thread), and the page
     /// to go back to once it's sent, closed or discarded.
     Compose {
@@ -159,7 +165,7 @@ impl Back {
     fn label(&self) -> SharedString {
         match &self.page {
             Page::Email(_) => "Message".into(),
-            Page::Contacts => "Contacts".into(),
+            Page::Contacts | Page::EditContact { .. } => "Contacts".into(),
             _ if self.searching => "Search".into(),
             _ if self.in_contacts => "Contacts".into(),
             _ => self.tab.drawer_name().into(),
@@ -552,6 +558,83 @@ impl Root {
         cx.notify();
     }
 
+    /// Edits the contact on the page (`i`): theirs, or the one selected on the index.
+    fn edit_contact(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let contact = match &self.page {
+            Page::List => self.list.read(cx).contact().cloned(),
+            Page::Contacts => {
+                let selected = self.contacts.read(cx).selected();
+                let store = cx.global::<Store>();
+                selected.and_then(|id| store.contact(id).log_err("read a contact").flatten())
+            }
+            _ => None,
+        };
+        let Some(contact) = contact else {
+            return;
+        };
+        debug_log(format_args!("editing contact {}", contact.id));
+        self.open_editor(Some(contact), window, cx);
+    }
+
+    /// The editor over the page, for `contact`, or a new one: back (Escape, Cancel) goes to the
+    /// page, saving to the contact's page.
+    fn open_editor(
+        &mut self,
+        contact: Option<Contact>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.open_menu = None;
+        let view = cx.new(|cx| ContactEditor::new(contact, window, cx));
+        cx.subscribe_in(&view, window, |this, _, event, window, cx| match event {
+            ContactEditorEvent::Saved(id) => this.leave_editor(Some(*id), window, cx),
+            ContactEditorEvent::Cancelled => this.leave_editor(None, window, cx),
+        })
+        .detach();
+        let back = std::mem::replace(&mut self.page, Page::List);
+        self.page = Page::EditContact {
+            view,
+            back: Box::new(back),
+        };
+        cx.notify();
+    }
+
+    /// Back from the editor, to the page it was over; saved (`saved`), the contact's page (a new
+    /// one's: the index under it), or the index, the contact selected there.
+    fn leave_editor(
+        &mut self,
+        saved: Option<ContactId>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let Page::EditContact { view, back } = std::mem::replace(&mut self.page, Page::List) else {
+            return;
+        };
+        let editing = view.read(cx).id();
+        self.page = *back;
+        match (saved, editing) {
+            (None, Some(id)) => debug_log(format_args!("cancelled editing contact {id}")),
+            (None, None) => debug_log(format_args!("cancelled adding a contact")),
+            _ => {}
+        }
+        match (saved, &self.page) {
+            (Some(id), Page::Contacts) if editing.is_none() => {
+                self.show_contact(id, false, window, cx);
+                return;
+            }
+            (Some(id), Page::Contacts) => {
+                self.contacts.update(cx, |contacts, cx| {
+                    contacts.reload(cx);
+                    contacts.select(id, cx);
+                });
+            }
+            (Some(_), _) => self.list.update(cx, |list, cx| list.reload(cx)),
+            (None, _) => {}
+        }
+        self.focus_page(window, cx);
+        cx.notify();
+    }
+
     /// Back from a contact's page: to where it was opened from, or the index, the contact
     /// selected there.
     fn leave_contact(&mut self, id: ContactId, window: &mut Window, cx: &mut Context<Self>) {
@@ -619,7 +702,10 @@ impl Root {
         match &self.page {
             Page::Email(view) => Some(view.read(cx).id()),
             Page::List => self.list.read(cx).selected(),
-            Page::Settings(_) | Page::Compose { .. } | Page::Contacts => None,
+            Page::Settings(_)
+            | Page::Compose { .. }
+            | Page::Contacts
+            | Page::EditContact { .. } => None,
         }
     }
 
@@ -936,7 +1022,10 @@ impl Root {
         let to = match &self.page {
             Page::List => Some(row.unwrap_or(id)),
             Page::Email(view) => (done.stayed && view.read(cx).shows(id)).then_some(id),
-            Page::Settings(_) | Page::Compose { .. } | Page::Contacts => None,
+            Page::Settings(_)
+            | Page::Compose { .. }
+            | Page::Contacts
+            | Page::EditContact { .. } => None,
         };
         if let Some(from) = came_back
             && let Some(to) = to
@@ -1215,6 +1304,7 @@ impl Root {
                 view.clone().update(cx, |view, cx| view.close(window, cx));
             }
             Page::Email(_) | Page::Settings(_) => self.show_list(window, cx),
+            Page::EditContact { .. } => self.leave_editor(None, window, cx),
             Page::List if self.searching => self.close_search(window, cx),
             Page::List if let ListMode::Contact(id) = *self.list.read(cx).mode() => {
                 self.leave_contact(id, window, cx)
@@ -1349,6 +1439,17 @@ impl Root {
                     .map_or("Contacts".into(), |back| back.label()),
             ),
             (Page::List | Page::Contacts, _) => None,
+            // Back to their page (cancelled), or the index.
+            (Page::EditContact { back, .. }, _) => Some(match back.as_ref() {
+                Page::List => self
+                    .list
+                    .read(cx)
+                    .contact()
+                    .map_or("Contacts".into(), |contact| {
+                        contact.shown_name().to_string().into()
+                    }),
+                _ => "Contacts".into(),
+            }),
             // A message opened from a contact's page: back to them.
             (_, false) if self.in_contacts && contact_page => self
                 .list
@@ -1727,6 +1828,7 @@ impl Asks for Root {
             Page::Contacts => window.focus(&self.contacts.focus_handle(cx), cx),
             Page::Email(view) => window.focus(&view.focus_handle(cx), cx),
             Page::Settings(page) => window.focus(&page.focus_handle(cx), cx),
+            Page::EditContact { view, .. } => window.focus(&view.focus_handle(cx), cx),
             Page::Compose { view, .. } => {
                 view.clone().update(cx, |view, cx| view.focus(window, cx))
             }
@@ -1878,19 +1980,27 @@ impl Render for Root {
             Page::Contacts => self.contacts.clone().into_any_element(),
             Page::Email(view) => view.clone().into_any_element(),
             Page::Settings(page) => page.clone().into_any_element(),
+            Page::EditContact { view, .. } => view.clone().into_any_element(),
             Page::Compose { view, .. } => view.clone().into_any_element(),
         };
         let can_undo = mail::mail(cx).read(cx).can_undo();
         let on_mail = !matches!(
             self.page,
-            Page::Settings(_) | Page::Compose { .. } | Page::Contacts
+            Page::Settings(_) | Page::Compose { .. } | Page::Contacts | Page::EditContact { .. }
         );
         let root = div()
-            .key_context("Mail MainWindow")
+            .key_context(if self.in_contacts {
+                "Mail MainWindow Contacts"
+            } else {
+                "Mail MainWindow"
+            })
             .on_key_down(cx.listener(Self::number_row));
         on_show_actions(root, cx, Self::set_tab)
             .on_action(
                 cx.listener(|this, _: &ShowContacts, window, cx| this.show_contacts(window, cx)),
+            )
+            .on_action(
+                cx.listener(|this, _: &EditContact, window, cx| this.edit_contact(window, cx)),
             )
             .on_action(cx.listener(Self::dismiss))
             .on_action(cx.listener(Self::go_back))

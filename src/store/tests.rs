@@ -1852,3 +1852,162 @@ fn a_contacts_mail_is_each_thread_they_wrote_in_by_their_latest_message_paged() 
         2
     );
 }
+
+/// The sample mail, and the id of the contact an address is one of.
+fn sample_store() -> Store {
+    let store = Store::open_in_memory().unwrap();
+    crate::sample::seed_at(&store, Utc::now()).unwrap();
+    store
+}
+
+fn contact_of(store: &Store, address: &str) -> Contact {
+    let id = store.contact_of(address).unwrap().unwrap();
+    store.contact(id).unwrap().unwrap()
+}
+
+fn edit_of(contact: &Contact) -> ContactEdit {
+    ContactEdit {
+        id: Some(contact.id),
+        name: contact.name.clone(),
+        addresses: contact.addresses.clone(),
+    }
+}
+
+#[test]
+fn a_contact_edited_keeps_its_name_and_addresses_the_primary_first() {
+    let store = sample_store();
+    let jana = contact_of(&store, "jana.novakova@zoznam.sk");
+    let mut edit = edit_of(&jana);
+    edit.name = " Jana N. ".into();
+    edit.addresses = vec![
+        " Jana@Work.example ".into(),
+        "jana.novakova@zoznam.sk".into(),
+    ];
+    assert_eq!(store.save_contact(&edit).unwrap(), jana.id);
+    let saved = store.contact(jana.id).unwrap().unwrap();
+    assert_eq!(saved.name, "Jana N.");
+    assert_eq!(
+        saved.addresses,
+        ["jana@work.example", "jana.novakova@zoznam.sk"]
+    );
+    assert_eq!(saved.primary(), "jana@work.example");
+    // Her mail goes by her name now, wherever it is; mail coming in doesn't rename her.
+    let dinner = store.contact_emails_after(jana.id, None, 10).unwrap()[0].id;
+    assert_eq!(store.email(dinner).unwrap().unwrap().from.name, "Jana N.");
+    store
+        .insert_incoming(&incoming("jana@work.example", "Hi", "From work", 1))
+        .unwrap();
+    assert_eq!(store.contact(jana.id).unwrap().unwrap().name, "Jana N.");
+    assert_eq!(
+        store.contact_emails_after(jana.id, None, 10).unwrap().len(),
+        3
+    );
+
+    // What's wrong is said, and nothing changes.
+    edit.addresses = vec!["jana@".into()];
+    let error = store.save_contact(&edit).unwrap_err().to_string();
+    assert_eq!(error, "jana@ isn't an e-mail address.");
+    edit.addresses = vec![" ".into()];
+    let error = store.save_contact(&edit).unwrap_err().to_string();
+    assert_eq!(error, "A contact needs an address.");
+    assert_eq!(store.contact(jana.id).unwrap().unwrap().addresses.len(), 2);
+}
+
+#[test]
+fn an_address_of_someone_elses_moves_its_mail_with_it_and_one_taken_off_is_a_contact_again() {
+    let store = sample_store();
+    let jana = contact_of(&store, "jana.novakova@zoznam.sk");
+    let digest = contact_of(&store, "digest@rustdigest.org");
+    let issue = store.contact_emails_after(digest.id, None, 10).unwrap()[0].id;
+    assert_eq!(place(&store, issue), Mailbox::News);
+
+    // Rust Digest's address joins Jana: its contact goes, its mail is hers, filed as hers is
+    // (not in the news: out of News, into Sort through).
+    let mut edit = edit_of(&jana);
+    edit.addresses.push("digest@rustdigest.org".into());
+    store.save_contact(&edit).unwrap();
+    assert_eq!(store.contact(digest.id).unwrap(), None);
+    assert_eq!(
+        store.contact_of("digest@rustdigest.org").unwrap(),
+        Some(jana.id)
+    );
+    assert_eq!(place(&store, issue), Mailbox::Inbox);
+    assert_eq!(
+        store.contact_emails_after(jana.id, None, 10).unwrap().len(),
+        3
+    );
+    assert!(!store.contacts().unwrap().iter().any(|c| c.id == digest.id));
+
+    // Her threads are all of her addresses': into the news, every one of them.
+    store
+        .set_sender_news("jana.novakova@zoznam.sk", true)
+        .unwrap();
+    assert_eq!(place(&store, issue), Mailbox::News);
+    store
+        .set_sender_news("jana.novakova@zoznam.sk", false)
+        .unwrap();
+    assert_eq!(place(&store, issue), Mailbox::Inbox);
+
+    // Taken off again: a contact of its own, as she is (known, not in the news), named as its
+    // mail has it, its mail staying where it is.
+    store.save_contact(&edit_of(&jana)).unwrap();
+    let again = contact_of(&store, "digest@rustdigest.org");
+    assert_ne!(again.id, jana.id);
+    assert_eq!(again.name, "Rust Digest");
+    assert!(again.approved && !again.news && !again.blocked);
+    assert!(again.first_seen_at.is_some());
+    assert_eq!(place(&store, issue), Mailbox::Inbox);
+    // An address that never wrote, taken off, is just gone.
+    let mut edit = edit_of(&jana);
+    edit.addresses.push("jana@nowhere.example".into());
+    store.save_contact(&edit).unwrap();
+    store.save_contact(&edit_of(&jana)).unwrap();
+    assert_eq!(store.contact_of("jana@nowhere.example").unwrap(), None);
+}
+
+#[test]
+fn a_blocked_senders_address_joining_someone_known_brings_its_mail_out_of_blocked() {
+    let store = sample_store();
+    let maria = contact_of(&store, "maria@acme-design.com");
+    let kevin = contact_of(&store, "kevin@growthloop-mail.com");
+    let pitch = store.contact_emails_after(kevin.id, None, 10).unwrap()[0].id;
+    assert_eq!(place(&store, pitch), Mailbox::Blocked);
+    let mut edit = edit_of(&maria);
+    edit.addresses.push("kevin@growthloop-mail.com".into());
+    store.save_contact(&edit).unwrap();
+    assert_eq!(place(&store, pitch), Mailbox::Inbox);
+    let remote = store.remote_content(&store.email(pitch).unwrap().unwrap());
+    assert_eq!(remote, RemoteContent::Allowed, "hers: known");
+}
+
+#[test]
+fn a_contact_added_by_hand_is_known_and_has_no_mail_yet() {
+    let store = sample_store();
+    let id = store
+        .save_contact(&ContactEdit {
+            id: None,
+            name: "Zuzana".into(),
+            addresses: vec!["zuzana@example.sk".into()],
+        })
+        .unwrap();
+    let zuzana = store.contact(id).unwrap().unwrap();
+    assert_eq!(zuzana.status(), ContactStatus::Known);
+    assert_eq!(zuzana.first_seen_at, None);
+    assert!(store.contact_emails_after(id, None, 10).unwrap().is_empty());
+    assert_eq!(store.contacts().unwrap().last().unwrap().id, id, "Z, last");
+    // Her first message: from someone known.
+    store
+        .insert_incoming(&incoming("zuzana@example.sk", "Ahoj", "Text", 1))
+        .unwrap();
+    let first = store.contact_emails_after(id, None, 10).unwrap()[0].id;
+    assert_eq!(place(&store, first), Mailbox::Inbox);
+    assert!(store.contact(id).unwrap().unwrap().first_seen_at.is_some());
+    let error = store
+        .save_contact(&ContactEdit {
+            id: None,
+            name: "Nobody".into(),
+            addresses: Vec::new(),
+        })
+        .unwrap_err();
+    assert_eq!(error.to_string(), "A contact needs an address.");
+}

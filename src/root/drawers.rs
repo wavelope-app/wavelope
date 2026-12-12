@@ -136,7 +136,10 @@ impl Root {
         match &self.page {
             Page::List => !self.in_contacts,
             Page::Email(view) => !self.in_contacts && !view.read(cx).writing_reply(),
-            Page::Settings(_) | Page::Compose { .. } | Page::Contacts => false,
+            Page::Settings(_)
+            | Page::Compose { .. }
+            | Page::Contacts
+            | Page::EditContact { .. } => false,
         }
     }
 
@@ -146,7 +149,10 @@ impl Root {
         let out = match &self.page {
             Page::List => !self.searching && self.tab == mailbox,
             Page::Email(view) => view.read(cx).drawer() == Some(mailbox),
-            Page::Settings(_) | Page::Compose { .. } | Page::Contacts => false,
+            Page::Settings(_)
+            | Page::Compose { .. }
+            | Page::Contacts
+            | Page::EditContact { .. } => false,
         };
         if out { Sit::Out } else { Sit::Level }
     }

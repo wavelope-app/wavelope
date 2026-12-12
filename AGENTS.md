@@ -107,7 +107,9 @@ phases.
   (`mail_list.rs`); `loaded N contacts`, `selected contact N` (`contact_list.rs`); `showed tab
   contacts`, `showed contact N`, `showed contacts` (back to the index), `went back from contact N`
   (to where it was opened from) (`root.rs`); `loaded N emails for contact N` (`mail_list.rs`);
-  `moved contact N to news` (or `sort through`: `mail.rs`, the card's switch); `opened email N`, `showed list`, `showed tab MAILBOX`, `showed search`, `showed
+  `moved contact N to news` (or `sort through`: `mail.rs`, the card's switch); `saved contact N`,
+  `added contact N` (`mail.rs`), `couldn't save the contact: WHY` (`contact_editor.rs`), `editing
+  contact N`, `cancelled editing contact N`, `cancelled adding a contact` (`root.rs`); `opened email N`, `showed list`, `showed tab MAILBOX`, `showed search`, `showed
   compose`, `cleared the search`, `showed settings`, `flew email N to MAILBOX`, `flew email N back
   from MAILBOX`, `opened the more menu`, `closed the menu`, `appearance: MODE` (`root.rs`); `more
   menu: ROW` (`root/more_menu.rs`);
@@ -152,8 +154,10 @@ attachment's path: `images.rs`);
   `root/drawers.rs`), `drawing of empty MAILBOX at X,Y` (`empty.rs`), `title MAILBOX at X,Y`, `empty
   trash button at X,Y` (`mail_list.rs`: "Permanently delete all"; `title contacts at X,Y` too),
   `contact N in the list at X,Y` (the selected one: `contact_list.rs`), `news switch at X,Y`,
-  `sort through switch at X,Y`, `approve contact button at X,Y`, `block contact button at X,Y`
-  (`contact_card.rs`), `name of email N at X,Y`, `picture of email N at X,Y` (`margin.rs`: theirs,
+  `sort through switch at X,Y`, `approve contact button at X,Y`, `block contact button at X,Y`,
+  `edit contact button at X,Y` (`contact_card.rs`), `make primary N at X,Y`, `remove address N at
+  X,Y`, `save contact button at X,Y`, `cancel contact button at X,Y` (`contact_editor.rs`, N the
+  address's place, from 0), `name of email N at X,Y`, `picture of email N at X,Y` (`margin.rs`: theirs,
   a click shows their contact's page), `address of email N at X,Y` (the band's, a link to it), `clear search button at X,Y` (`email_view.rs`,
   `mail_list.rs`, `root.rs`, where the test clicks, through `layout::log_position`); `added
   sample mail` (`main.rs`); `asked about emptying the trash`, `cancelled emptying the trash`,
@@ -292,12 +296,18 @@ attachment's path: `images.rs`);
   joins the thread of what it answers when it's sent (`Store::send_draft`); a draft is a thread of
   its own until then (found at the bottom of what it answers through `in_reply_to`). A thread shows
   everything in it (`Store::thread`, `thread_emails`). A thread's sender, whose flags move it
-  (blocking, News), is whoever sent all the mail that came in it. Which thread a message is in
+  (blocking, News), is whoever sent all the mail that came in it, from any of their contact's
+  addresses. Which thread a message is in
   isn't a pending change: the server works it out from the headers.
 - Contacts (`store/contacts.rs`): everyone who has written is one (`upsert_sender`, as their first
   message comes), and their flags (approved, news, blocked) are the contact's, for all of its
   addresses; `senders` is a view (an address with its contact's flags), for what reads a sender by
-  address. A name edited stays: mail fills in only an empty one. A contact's page is the main list
+  address. A name edited stays: mail fills in only an empty one, and it's the name their mail goes
+  by (`rows::FROM_NAME`). A thread's sender is a contact: all the mail that came in it is from
+  their addresses (`store::contacts::theirs`, in every query that asks whose a thread is). Saving
+  a contact (`Store::save_contact`) moves an address that was someone else's here, refiling its
+  mail as this contact's (`Store::refile_contact`); one taken off that has written is a contact
+  of its own again. A contact's page is the main list
   in `ListMode::Contact` (their card a row of it: `Row::Card`), in the Contacts tab; opened from
   anywhere but the index it remembers where from (`Root::back`), which Escape goes back to, and
   picking a tab forgets. Showing it from a click in a window goes through

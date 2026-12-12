@@ -15,6 +15,12 @@ pub(super) const MAILBOX_OF: &str =
          WHEN t.mailbox IS 'trash' THEN 'trash'
          WHEN e.role = 'sent' THEN 'sent' ELSE 'drafts' END";
 
+/// Who a message `e` is from, by name: for mail that came in, their contact's name (edited, it's
+/// shown wherever their mail is), or, without one, as the message has it.
+const FROM_NAME: &str = "coalesce(nullif(CASE WHEN e.role = 'received' THEN
+         (SELECT c.name FROM contact_addresses ca JOIN contacts c ON c.id = ca.contact_id
+          WHERE ca.address = e.from_address) END, ''), e.from_name) AS from_name";
+
 /// What's said of a message's place, as `e` in its thread `t`: its role, its mailbox, and its
 /// thread's.
 fn place_columns() -> String {
@@ -27,7 +33,7 @@ fn place_columns() -> String {
 /// A whole message (`email_row`), as `e` in its thread `t`, without its attachments.
 pub(super) fn email_select() -> String {
     format!(
-        "SELECT e.id, {}, e.seen, e.from_name, e.from_address, e.reply_to, e.to_addresses,
+        "SELECT e.id, {}, e.seen, {FROM_NAME}, e.from_address, e.reply_to, e.to_addresses,
                 e.cc_addresses, e.subject, e.body, e.remote_images, e.language, e.received_at,
                 e.in_reply_to, e.html IS NOT NULL AS has_html, e.rich
          FROM emails e JOIN threads t ON t.id = e.thread_id",
@@ -100,7 +106,7 @@ pub(super) fn thread_row_select() -> String {
 /// `received_at`.
 pub(super) fn summary_columns(subject: &str, received_at: &str) -> String {
     format!(
-        "e.id, {}, e.seen, e.from_name, e.from_address, e.to_addresses, {subject} AS subject,
+        "e.id, {}, e.seen, {FROM_NAME}, e.from_address, e.to_addresses, {subject} AS subject,
          CASE WHEN e.preview IS NULL THEN substr(e.body, 1, {PREVIEW_SOURCE_CHARS}) END
              AS body_start,
          {received_at} AS received_at,

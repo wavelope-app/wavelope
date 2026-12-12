@@ -2,12 +2,12 @@
 //! it): their picture, their name and addresses (the primary first), what they are (known, a new
 //! sender, blocked), and where their mail goes, Sort through or News, a switch. A new sender's
 //! has Approve and Block, a blocked one's Approve, the band's buttons (`q`, `e`), on their newest
-//! message.
+//! message; every card has Edit (`i`: `contact_editor.rs`).
 
 use gpui::{AnyElement, ClickEvent, Context, Hsla, SharedString, canvas, div, prelude::*, px};
 
 use crate::LogErr;
-use crate::keys::{ApproveSender, Block};
+use crate::keys::{ApproveSender, Block, EditContact};
 use crate::layout;
 use crate::mail;
 use crate::mail_list::{MailList, SHEET_PADDING_X};
@@ -260,11 +260,15 @@ fn where_mail_goes(contact: &Contact, cx: &mut Context<MailList>) -> AnyElement 
         .into_any_element()
 }
 
-/// A new sender's Approve and Block, a blocked one's Approve: on their newest message, as the
-/// band's are on the message open (`q`, `e`), selected first.
+/// Edit (`i`); a new sender's Approve and Block, a blocked one's Approve: on their newest
+/// message, as the band's are on the message open (`q`, `e`), selected first.
 fn buttons(contact: &Contact, newest: Option<EmailId>, cx: &mut Context<MailList>) -> AnyElement {
     let theme = &theme(cx).clone();
-    let row = div().flex().gap(px(8.));
+    let edit = ui::key_button("edit contact", "Edit", "I", ButtonKind::Plain, theme)
+        .relative()
+        .on_click(|_: &ClickEvent, window, cx| window.dispatch_action(Box::new(EditContact), cx))
+        .child(position("edit contact button".into()));
+    let row = div().flex().gap(px(8.)).child(edit);
     let Some(newest) = newest.filter(|_| contact.status() != ContactStatus::Known) else {
         return row.into_any_element();
     };

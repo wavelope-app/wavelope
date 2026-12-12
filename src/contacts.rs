@@ -1,7 +1,8 @@
 //! Contacts in order and under their letters, as the Contacts tab lists them (`contact_list.rs`):
 //! alphabetical by name, or by address without one, ignoring case and diacritics (Čapek with the
-//! Cs). No gpui: unit tested.
+//! Cs); and a contact's addresses as they're saved (`clean_addresses`). No gpui: unit tested.
 
+use crate::address;
 use crate::store::Contact;
 
 /// Latin letters with diacritics, each with the letter it is without them.
@@ -67,6 +68,27 @@ pub fn letter(contact: &Contact) -> String {
     }
 }
 
+/// A contact's addresses as typed, as they're saved: trimmed, in lowercase, each once (where it's
+/// first), the empty ones dropped, in their order (the primary first). Or what's wrong with them,
+/// to say: one that isn't an address, or none at all.
+pub fn clean_addresses(typed: &[String]) -> Result<Vec<String>, String> {
+    let mut addresses: Vec<String> = Vec::new();
+    for address in typed {
+        let address = address.trim().to_lowercase();
+        if address.is_empty() || addresses.contains(&address) {
+            continue;
+        }
+        if !address::is_valid(&address) {
+            return Err(format!("{address} isn't an e-mail address."));
+        }
+        addresses.push(address);
+    }
+    if addresses.is_empty() {
+        return Err("A contact needs an address.".into());
+    }
+    Ok(addresses)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -121,5 +143,27 @@ mod tests {
         assert_eq!(letters, ["A", "B", "C", "C", "D", "Z"]);
         assert_eq!(letter(&contact(7, "", "1password@example.com")), "#");
         assert_eq!(letter(&contact(8, "Ľubo", "l@example.sk")), "L");
+    }
+
+    #[test]
+    fn addresses_are_saved_trimmed_in_lowercase_each_once_the_primary_first() {
+        let typed = |list: &[&str]| -> Vec<String> { list.iter().map(|a| a.to_string()).collect() };
+        assert_eq!(
+            clean_addresses(&typed(&[
+                " Jana@Example.sk ",
+                "",
+                "jana@work.sk",
+                "jana@example.sk"
+            ])),
+            Ok(typed(&["jana@example.sk", "jana@work.sk"]))
+        );
+        assert_eq!(
+            clean_addresses(&typed(&["jana@example.sk", "jana@"])),
+            Err("jana@ isn't an e-mail address.".into())
+        );
+        assert_eq!(
+            clean_addresses(&typed(&["", "  "])),
+            Err("A contact needs an address.".into())
+        );
     }
 }

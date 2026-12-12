@@ -624,6 +624,14 @@ impl Store {
     pub fn set_sender_blocked(&self, address: &str, blocked: bool) -> Result<Vec<Refiled>> {
         self.in_transaction(|store| {
             store.set_sender_flags(address, false, false, blocked)?;
+            store.file_blocked(address, blocked)
+        })
+    }
+
+    /// Files a sender's mail as being blocked (`blocked`) or not has it, their flags as they are
+    /// (`set_sender_blocked`).
+    fn file_blocked(&self, address: &str, blocked: bool) -> Result<Vec<Refiled>> {
+        self.in_transaction(|store| {
             let mut refiled = Vec::new();
             if blocked {
                 let moved = store.move_senders_threads(
@@ -663,19 +671,48 @@ impl Store {
     }
 
     /// A sender's threads in `mailbox` (or in it too: `also_in`): those where all the mail that
-    /// came in is theirs. (A thread of only mine is nobody's.)
+    /// came in is theirs, from any of their contact's addresses (`contacts::theirs`). (A thread of
+    /// only mine is nobody's.)
     fn threads_of(&self, address: &str, mailbox: Mailbox) -> Result<Vec<ThreadId>> {
-        let mut statement = self.connection.prepare_cached(
-            "SELECT t.id FROM threads t
-             WHERE (t.mailbox = ?2 OR t.also_in = ?2)
-               AND EXISTS (SELECT 1 FROM emails e WHERE e.thread_id = t.id AND e.role = 'received')
-               AND NOT EXISTS (SELECT 1 FROM emails e
-                               WHERE e.thread_id = t.id AND e.role = 'received'
-                                 AND e.from_address <> ?1 COLLATE NOCASE)
-             ORDER BY t.id",
-        )?;
+        static SQL: LazyLock<String> = LazyLock::new(|| {
+            format!(
+                "SELECT t.id FROM threads t
+                 WHERE (t.mailbox = ?2 OR t.also_in = ?2)
+                   AND EXISTS (SELECT 1 FROM emails e
+                               WHERE e.thread_id = t.id AND e.role = 'received')
+                   AND NOT EXISTS (SELECT 1 FROM emails e
+                                   WHERE e.thread_id = t.id AND e.role = 'received'
+                                     AND NOT {})
+                 ORDER BY t.id",
+                contacts::theirs("e.from_address", "?1")
+            )
+        });
+        let mut statement = self.connection.prepare_cached(&SQL)?;
         let rows = statement.query_map(params![address, mailbox], |row| row.get(0))?;
         Ok(rows.collect::<rusqlite::Result<_>>()?)
+    }
+
+    /// Files a contact's mail where their flags say, all of their addresses' (as an address that
+    /// was someone else's joins them: `save_contact`): blocked, in Blocked; otherwise out of it,
+    /// and in News or Sort through, as the switch on their card says.
+    fn refile_contact(&self, id: ContactId) -> Result<()> {
+        let Some(contact) = self.contact(id)? else {
+            return Ok(());
+        };
+        let primary = contact.primary();
+        if primary.is_empty() {
+            return Ok(());
+        }
+        self.file_blocked(primary, contact.blocked)?;
+        if !contact.blocked {
+            let (from, to) = if contact.news {
+                (Mailbox::Inbox, Mailbox::News)
+            } else {
+                (Mailbox::News, Mailbox::Inbox)
+            };
+            self.move_senders_threads(primary, &[from], to)?;
+        }
+        Ok(())
     }
 
     /// Moves a sender's threads in any of the mailboxes `from` to `to`; one in one of them too
