@@ -231,7 +231,7 @@ Integrate the automatic Slovak diacritic feature added recently to ~/projects/se
 
 ## Phase 5
 
-Contacts section. Email thread profile - clicking on an email address, name or photo takes you to details about this contact. Every address that ever emailed you gets a contact page. It clearly shows the status known / new sender and a infinite scrolling list of all their email. On this page you also see and change change whether the email arrive into Inbox (Sort through) or as Newsletter. You can edit a contact. It always has a primary email address and you can add secondary email addresses. When editing a contact you can upload a profile picture.
+Contacts section. Email thread profile - clicking on an email address, name or photo takes you to details about this contact. Every address that ever emailed you gets a contact page. It clearly shows the status known / new sender and a infinite scrolling list of all their email. On this page you also see and can change whether the email arrive into Inbox (Sort through) or as Newsletter. You can edit a contact. It always has a primary email address and you can add secondary email addresses. When editing a contact you can upload a profile picture.
 
 Ability to add new contact. It's a button on the Contacts index. The index shows all contacts in alphabetical order.
 
