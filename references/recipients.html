@@ -1,0 +1,967 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Waterway: who a message went to, in a thread</title>
+<!--
+  Phase 5.1, the first bullet: how To, Cc and Bcc show on a message in a thread, so a group
+  thread says who's in it, who was only copied, and when someone was added or left out. And a cue
+  for a Reply-To that isn't the sender, with who the message went to, in place of the red line
+  under the sender's name in the margin (margin.rs's `warning`, from email_view.rs's
+  `reply_to_line`).
+
+  Six ways (the list on the left): Now (as the app is, to compare), Memo, Line above, Faces,
+  Pills and Cast. What goes with them, in the header:
+  - "Just to you": a message to me alone (the most common) says nothing, or says so.
+  - Addresses: names alone (the address on a hover, as the contact's card over the page does in
+    the app), or each name with its address (`Address::display`, the address in SF Mono).
+  - Pictures: some contacts with one (stand-ins), or none at all (TASK.md's "No profile
+    photos?"): then Faces and Cast say how many, not who.
+  - Window: the main window (1280 × 1050) or a message's own (1000 × 820), where the margin has
+    room for a picture only and the name is on a line above the sheet.
+
+  What every way shows the same: me first, as "you", in bold, so a glance says whether it's to me
+  or only copied to me; Bcc only on my own messages (nobody else's say who was in it); a message
+  not to me by name (a list, or a Bcc) says so; past six people the rest fold into "and N
+  others", a click opening them. A Reply-To that isn't the sender's address is red where its
+  domain isn't the sender's (replies would go somewhere else: the trick behind "our bank details
+  changed"), and quiet, in gray, where it's the sender's own domain (a newsletter's hello@).
+
+  The window is the app's (theme.rs's colors, light and "Warm graphite", its sizes, Atkinson
+  Hyperlegible Next from assets/fonts); the people are the sample mail's and made up alike, the
+  pictures stand-ins (a contact's picture, or the silhouette). The thread's labels are left out.
+  What's picked is kept in localStorage; a link can say it (#style=memo&case=group).
+-->
+<style>
+  @font-face { font-family: 'Waterway Sans'; src: url('../assets/fonts/AtkinsonHyperlegibleNext-Regular.ttf'); font-weight: 400; }
+  @font-face { font-family: 'Waterway Sans'; src: url('../assets/fonts/AtkinsonHyperlegibleNext-Medium.ttf'); font-weight: 500; }
+  @font-face { font-family: 'Waterway Sans'; src: url('../assets/fonts/AtkinsonHyperlegibleNext-SemiBold.ttf'); font-weight: 600; }
+  @font-face { font-family: 'Waterway Sans'; src: url('../assets/fonts/AtkinsonHyperlegibleNext-Bold.ttf'); font-weight: 700; }
+
+  /* The page around the window: neutral grey, so it doesn't tint what's judged. */
+  :root {
+    color-scheme: light;
+    --bg: oklch(0.955 0 0);
+    --ink: oklch(0.250 0 0);
+    --muted: oklch(0.500 0 0);
+    --card: oklch(0.995 0 0);
+    --line: oklch(0.880 0 0);
+    --pick: oklch(0.580 0.160 250);
+    font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", system-ui, sans-serif;
+  }
+  body.dark-ui {
+    color-scheme: dark;
+    --bg: oklch(0.160 0 0);
+    --ink: oklch(0.880 0 0);
+    --muted: oklch(0.660 0 0);
+    --card: oklch(0.200 0 0);
+    --line: oklch(0.300 0 0);
+    --pick: oklch(0.720 0.140 240);
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--ink); }
+  header {
+    position: sticky; top: 0; z-index: 30;
+    display: flex; align-items: center; gap: 10px 14px; flex-wrap: wrap;
+    padding: 12px 24px; background: color-mix(in oklab, var(--bg) 90%, transparent);
+    backdrop-filter: blur(12px); -webkit-backdrop-filter: blur(12px); border-bottom: 1px solid var(--line);
+  }
+  header h1 { margin: 0 6px 0 0; font-size: 17px; font-weight: 650; }
+  .group { display: inline-flex; align-items: center; gap: 6px; }
+  .segmented { display: inline-flex; border: 1px solid var(--line); border-radius: 8px; overflow: hidden; }
+  .segmented button {
+    border: 0; background: transparent; color: var(--ink); font: inherit; font-size: 12.5px;
+    padding: 5px 10px; cursor: pointer; white-space: nowrap;
+  }
+  .segmented button + button { border-left: 1px solid var(--line); }
+  .segmented button.on { background: var(--ink); color: var(--bg); }
+  .label { font-size: 12.5px; color: var(--muted); }
+  .hint { font-size: 12.5px; color: var(--muted); display: flex; align-items: center; gap: 5px; flex-wrap: wrap; }
+  .hint kbd {
+    font: inherit; font-size: 11.5px; font-weight: 600; color: var(--ink); min-width: 19px; height: 19px; padding: 0 4px;
+    display: inline-flex; align-items: center; justify-content: center; border: 1px solid var(--line); border-radius: 4px; background: var(--card);
+  }
+  .hint i { font-style: normal; margin: 0 4px; opacity: 0.5; }
+
+  main { display: flex; gap: 24px; padding: 20px 24px 60px; align-items: flex-start; }
+  nav {
+    flex: 0 0 290px; display: flex; flex-direction: column; gap: 7px;
+    position: sticky; top: calc(var(--header, 56px) + 20px);
+  }
+  nav p.intro { margin: 0 2px 4px; font-size: 13px; line-height: 1.5; color: var(--muted); }
+  nav p.intro b { color: var(--ink); font-weight: 600; }
+  .item {
+    text-align: left; font: inherit; color: inherit; background: var(--card);
+    border: 1px solid var(--line); border-radius: 12px; padding: 9px 13px 10px; cursor: pointer;
+  }
+  .item.on { border-color: var(--pick); box-shadow: 0 0 0 2px color-mix(in oklab, var(--pick) 35%, transparent); cursor: default; }
+  .item .top { display: flex; align-items: center; gap: 8px; }
+  .item .num { font-size: 12px; font-weight: 700; color: var(--muted); }
+  .item .name { flex: 1; font-size: 15px; line-height: 21px; font-weight: 600; }
+  .item p { display: none; margin: 4px 0 0; font-size: 12.5px; line-height: 1.45; color: var(--muted); }
+  .item.on p { display: block; }
+
+  #stage { flex: 1; min-width: 0; }
+  .cases { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin: 0 2px 12px; }
+  #caption { margin: 12px 2px 0; font-size: 13px; line-height: 1.55; color: var(--muted); max-width: 1100px; }
+  #caption b { color: var(--ink); font-weight: 600; }
+
+  /* ---- The app's window (its colours are set on it: see THEMES) ---- */
+  .win {
+    position: relative; overflow: hidden; border-radius: 12px; flex: none;
+    display: flex; flex-direction: column;
+    background: linear-gradient(180deg in oklab, var(--frame-top), var(--frame-bottom));
+    color: var(--text);
+    font-family: 'Waterway Sans', 'Atkinson Hyperlegible Next', -apple-system, system-ui, sans-serif;
+    box-shadow: 0 0 0 0.5px oklch(0 0 0 / 0.6), 0 18px 50px oklch(0 0 0 / 0.30);
+  }
+  .win code { font: 400 0.94em ui-monospace, "SF Mono", Menlo, monospace; }
+  .bar { position: relative; flex: none; height: 56px; display: flex; align-items: center; justify-content: center; color: var(--toolbar-text); }
+  .lights { position: absolute; left: 20px; top: 50%; transform: translateY(-50%); display: flex; gap: 8px; }
+  .lights i { width: 12px; height: 12px; border-radius: 50%; display: block; }
+  .lights i:nth-child(1) { background: oklch(0.694 0.196 26); }
+  .lights i:nth-child(2) { background: oklch(0.835 0.161 81); }
+  .lights i:nth-child(3) { background: oklch(0.728 0.217 145); }
+  .back { position: absolute; left: 84px; top: 50%; transform: translateY(-50%); display: flex; align-items: center; gap: 4px; height: 31.5px; padding: 0 10px 0 4px; font-size: 15.75px; font-weight: 500; }
+  .back svg { width: 17px; height: 17px; }
+  .bar .title { max-width: calc(100% - 200px); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 15.75px; font-weight: 600; }
+  .tabs { display: flex; gap: 4px; align-items: center; }
+  .tab { height: 31.5px; padding: 0 12px; border-radius: 999px; display: inline-flex; align-items: center; gap: 6px; font-size: 15.75px; font-weight: 600; white-space: nowrap; }
+  .tab.open { background: var(--tab-pill); color: var(--tab-pill-text); }
+  .count {
+    min-width: 18.9px; height: 18.9px; padding: 0 5px; border-radius: 999px; display: inline-flex; align-items: center; justify-content: center;
+    font-size: 11.55px; font-weight: 700;
+  }
+  .count.sortc { background: var(--sort-front); color: var(--sort-on); }
+  .count.grayc { background: var(--gray-front); color: var(--gray-on); }
+  .icons { position: absolute; right: 12px; top: 0; bottom: 0; display: flex; align-items: center; gap: 4px; }
+  .icons span { width: 34px; height: 32px; display: grid; place-items: center; }
+  .icons svg { width: 18px; height: 18px; }
+
+  .page {
+    position: relative; flex: 1; min-height: 0; margin: 0 8px; border-radius: 14px 14px 0 0;
+    background: var(--background); overflow: hidden;
+  }
+  .scroll { position: absolute; inset: 0; overflow-y: auto; scrollbar-width: none; }
+  .scroll::-webkit-scrollbar { display: none; }
+  .col { position: relative; margin: 0 auto; padding-top: 40px; }
+
+  /* A message's page (email_view.rs): the subject over it, who wrote it in the margin */
+  .subject { margin: 0 0 24px; text-align: center; font-size: 31.5px; line-height: 39.9px; font-weight: 700; color: var(--text); text-wrap: balance; }
+  .sw { position: relative; margin-bottom: 16px; }
+  .paper { position: relative; }
+  .sw .who { position: absolute; top: 16px; right: calc(100% + 20px); width: var(--margin); display: flex; flex-direction: column; align-items: flex-end; text-align: right; }
+  .sw.mine .who { right: auto; left: calc(100% + 20px); align-items: flex-start; text-align: left; }
+  .sw .who b { font-size: 16.8px; line-height: 22px; font-weight: 600; color: var(--heading); }
+  .sw.cur .who b, .sw.only .who b { color: var(--text); }
+  .sw .who > span { margin-top: 2px; font-size: 14.7px; line-height: 21px; color: var(--secondary); }
+  /* Now: a Reply-To that isn't the sender, in red under it all */
+  .sw .who .warn { margin-top: 8px; font-size: 13.65px; line-height: 19px; color: var(--danger); overflow-wrap: anywhere; }
+  /* Without room for names (a message's own window): the picture alone in the margin, the name
+     and when on a line above the sheet */
+  .sw .line { min-height: 25.2px; margin-bottom: 8px; padding: 0 2px; display: flex; align-items: center; flex-wrap: wrap; gap: 4px 7px; }
+  .sw.mine .line { justify-content: flex-end; }
+  .sw .line b { font-size: 16.8px; font-weight: 600; color: var(--heading); }
+  .sw.cur .line b, .sw.only .line b { color: var(--text); }
+  .sw .line i.sep { font-style: normal; color: var(--placeholder); }
+  .sw .line > span { font-size: 14.7px; color: var(--secondary); }
+  .sw .pic-at { position: absolute; top: -5.4px; left: -50px; }
+  .sw.mine .pic-at { left: auto; right: -50px; }
+
+  .sheet { position: relative; padding: 34px 44px 44px; background: var(--sheet); box-shadow: var(--shadow-card); font-size: 20px; line-height: 31px; }
+  .sheet p { margin: 0 0 16px; }
+  .sheet p:last-child { margin-bottom: 0; }
+  .sheet .sig { color: var(--secondary); }
+  .sw.cur .sheet::before {
+    content: ""; position: absolute; left: 18px; top: 45.5px; width: 8px; height: 8px; border-radius: 50%; background: var(--selection-dot);
+  }
+  /* An unread message's folded corner, lined blue */
+  .fold { position: absolute; top: 0; right: 0; width: 24px; height: 24px; }
+  .fold .cut { position: absolute; inset: 0; background: var(--background); clip-path: polygon(0 0, 100% 0, 100% 100%); }
+  .fold .flap-shadow { position: absolute; inset: 0; filter: drop-shadow(-1.5px 2px 1.5px var(--fold-shadow)); }
+  .fold .flap { position: absolute; inset: 0 1px 1px 0; clip-path: polygon(0 0, 100% 100%, 0 100%); background: linear-gradient(225deg in oklab, var(--fold-light) 50%, var(--fold) 100%); }
+
+  /* Pictures: a contact's (a stand-in here: a head and shoulders on a colour), or the silhouette */
+  .face {
+    --s: 44px; flex: none; position: relative; width: var(--s); height: var(--s); border-radius: 50%;
+    background: var(--picture); color: var(--secondary); display: grid; place-items: center;
+  }
+  .face > svg { width: 59%; height: 59%; }
+  .face.photo {
+    background:
+      radial-gradient(circle at 50% 39%, var(--skin) 0 21%, transparent 22%),
+      radial-gradient(ellipse 46% 40% at 50% 100%, var(--shirt) 0 98%, transparent 100%),
+      linear-gradient(160deg in oklab, var(--p1), var(--p2));
+  }
+  .face.photo > svg { display: none; }
+  .who .face { margin-bottom: 10px; }
+  .face .badge {
+    position: absolute; right: -5px; bottom: -3px; width: 21px; height: 21px; border-radius: 50%;
+    display: grid; place-items: center; background: var(--danger); color: var(--sheet); box-shadow: 0 0 0 2.5px var(--background);
+  }
+  .face .badge.quiet { background: var(--secondary); }
+  .face .badge svg { width: 12px; height: 12px; }
+
+  /* Names: you in bold; the address on a hover (in the app, the contact's card) */
+  .nm { color: inherit; }
+  .you { font-weight: 700; color: var(--text); }
+  .dot { font-style: normal; color: var(--placeholder); margin: 0 0.3em; }
+  .more {
+    font: inherit; color: var(--accent); background: none; border: 0; padding: 0; cursor: pointer; white-space: nowrap;
+  }
+  .more:hover { text-decoration: underline; }
+
+  /* A tooltip, as the app's: the mouse resting on what has one */
+  [data-tip] { position: relative; }
+  [data-tip]:hover::after {
+    content: attr(data-tip); position: absolute; z-index: 20; left: 50%; top: calc(100% + 7px); transform: translateX(-50%);
+    width: max-content; max-width: 360px; white-space: pre-line; text-align: left; padding: 7px 10px; border-radius: 8px;
+    background: var(--tip); color: var(--tip-text); font: 500 13.65px/1.4 'Waterway Sans', sans-serif; letter-spacing: 0;
+    box-shadow: 0 6px 18px oklch(0 0 0 / 0.22); pointer-events: none;
+  }
+
+  /* ---- 1. Memo: a memo's header at the top of the sheet, as compose's rows ---- */
+  .memo {
+    display: grid; grid-template-columns: 67px 1fr; gap: 5px 12px; align-items: baseline;
+    margin: -10px 0 24px; padding-bottom: 17px; border-bottom: 1px solid var(--separator);
+    font-size: 16.8px; line-height: 24px; color: var(--text);
+  }
+  .memo .k { font-size: 14.7px; color: var(--secondary); white-space: nowrap; }
+  .memo .k svg { width: 14px; height: 14px; vertical-align: -2px; margin-left: 4px; }
+  .memo .v { min-width: 0; }
+  .memo .note { grid-column: 2; margin-top: -3px; font-size: 14.7px; line-height: 20px; color: var(--secondary); }
+  .memo .rt { color: var(--danger); font-weight: 600; }
+  .memo .v.rt svg { width: 16px; height: 16px; vertical-align: -2px; margin-right: 6px; }
+  .memo .rt.quiet { color: var(--secondary); font-weight: 400; }
+
+  /* ---- 2. Line above: who it went to on the page, over the sheet ---- */
+  .above {
+    margin: 0 2px 8px; font-size: 14.7px; line-height: 21px; color: var(--secondary);
+  }
+  .sw.mine .above { text-align: right; }
+  .above .nm { color: var(--heading); font-weight: 500; }
+  .above .k { color: var(--secondary); }
+  .above .rt { color: var(--danger); font-weight: 600; white-space: nowrap; }
+  .above .rt.quiet { color: var(--secondary); font-weight: 400; }
+  .above .rt svg, .above .ic { width: 14px; height: 14px; vertical-align: -2px; margin-right: 3px; }
+  .above .note { font-style: italic; }
+
+  /* ---- 3. Faces: the margin's picture, and under it the faces of who it went to ---- */
+  .faces { margin-top: 12px; display: flex; flex-direction: column; gap: 7px; align-items: flex-end; }
+  .sw.mine .faces { align-items: flex-start; }
+  .faces .grp { display: flex; align-items: center; gap: 7px; }
+  .sw.mine .faces .grp { flex-direction: row-reverse; }
+  .faces .grp .k { font-size: 12.6px; font-weight: 600; color: var(--placeholder); letter-spacing: 0.04em; text-transform: uppercase; }
+  .faces .stack { display: flex; }
+  .faces .stack .face { --s: 26px; margin-left: -7px; box-shadow: 0 0 0 2px var(--background); }
+  .faces .stack .face:first-child { margin-left: 0; }
+  .faces .grp.cc .face { --s: 22px; }
+  .face.me { box-shadow: 0 0 0 2px var(--background), 0 0 0 4px var(--selection-dot) !important; z-index: 1; }
+  .faces .plus {
+    flex: none; height: 26px; min-width: 26px; padding: 0 6px; margin-left: -7px; border-radius: 999px; display: grid; place-items: center;
+    background: var(--hover); box-shadow: 0 0 0 2px var(--background); font-size: 12.6px; font-weight: 700; color: var(--secondary);
+  }
+  .faces .list { font-size: 13.65px; color: var(--secondary); }
+  .line .stack { display: inline-flex; vertical-align: middle; }
+  .line .faces-inline { display: inline-flex; align-items: center; gap: 6px; font-size: 13.65px; color: var(--secondary); }
+  .line .faces-inline .face { --s: 20px; margin-left: -5px; box-shadow: 0 0 0 2px var(--background); }
+  .line .faces-inline .face:first-child { margin-left: 0; }
+
+  /* ---- 4. Pills: at the top of the sheet, as they'll be while writing (address-pills.html) ---- */
+  .pills { display: flex; flex-wrap: wrap; gap: 7px 6px; align-items: center; margin: -10px 0 24px; padding-bottom: 16px; border-bottom: 1px solid var(--separator); }
+  .pills .k { font-size: 13.65px; color: var(--secondary); margin: 0 3px 0 10px; }
+  .pills .k:first-child { margin-left: 0; }
+  .pills .brk { flex-basis: 100%; height: 0; }
+  .pill {
+    height: 28px; display: inline-flex; align-items: center; gap: 6px; padding: 0 11px 0 3px; border-radius: 999px; white-space: nowrap;
+    font-size: 14.7px; font-weight: 500; background: var(--pill); color: var(--pill-text);
+  }
+  .pill .face { --s: 22px; }
+  .pill.cc { background: transparent; box-shadow: inset 0 0 0 1px var(--pill-line); color: var(--text); }
+  .pill.bcc { background: transparent; box-shadow: inset 0 0 0 1px var(--border); color: var(--secondary); }
+  .pill.you { background: var(--you-tint); color: var(--you-text); font-weight: 700; }
+  .pill.cc.you { background: transparent; box-shadow: inset 0 0 0 1.5px var(--selection-dot); }
+  .pill.rt { background: var(--danger-background); color: var(--danger); padding-left: 9px; font-weight: 600; }
+  .pill.rt.quiet { background: var(--hover); color: var(--secondary); font-weight: 500; }
+  .pill.rt svg { width: 15px; height: 15px; }
+  .pill.more { padding: 0 11px; background: var(--hover); color: var(--secondary); cursor: pointer; font-weight: 600; border: 0; font-family: inherit; }
+  .pills .note { font-size: 14.7px; color: var(--secondary); font-style: italic; margin-left: 4px; }
+
+  /* ---- 5. Cast: everyone in the thread under the subject; on a sheet, only what changed ---- */
+  .cast { display: flex; justify-content: center; flex-wrap: wrap; gap: 14px 6px; margin: -8px 0 28px; }
+  .cast .p { width: 92px; display: flex; flex-direction: column; align-items: center; gap: 6px; text-align: center; font-size: 13.65px; line-height: 17px; color: var(--heading); }
+  .cast .p .face { --s: 38px; }
+  .cast .p.you .nm { font-weight: 700; color: var(--text); }
+  .cast .p.plus .face { background: var(--hover); color: var(--secondary); font-size: 13.65px; font-weight: 700; }
+  .cast .p.out { opacity: 0.55; }
+  .changes { display: flex; flex-direction: column; gap: 4px; margin: -12px 0 22px; font-size: 14.7px; line-height: 21px; color: var(--secondary); }
+  .changes > div { display: flex; align-items: center; gap: 8px; }
+  .changes svg { flex: none; width: 16px; height: 16px; }
+  .changes .add { color: var(--accent); }
+  .changes .you { color: var(--you-text); }
+  .changes .rt { color: var(--danger); font-weight: 600; }
+  .changes .rt.quiet { color: var(--secondary); font-weight: 400; }
+
+  /* ---- The drawers (root/drawers.rs) ---- */
+  .mist {
+    position: absolute; z-index: 6; left: 0; right: 0; bottom: 0; height: 120px; pointer-events: none;
+    -webkit-backdrop-filter: blur(16px) saturate(1.6); backdrop-filter: blur(16px) saturate(1.6);
+    background: linear-gradient(to bottom, transparent, color-mix(in oklab, var(--background) 80%, transparent) 60%);
+    -webkit-mask-image: linear-gradient(to bottom, transparent, black 55%); mask-image: linear-gradient(to bottom, transparent, black 55%);
+  }
+  .float { position: absolute; z-index: 7; left: 14px; right: 14px; bottom: 10px; height: 45px; display: flex; gap: 8px; align-items: flex-start; }
+  .dr {
+    position: relative; min-width: 0; height: 40px; margin-top: 5px; display: flex; align-items: center; gap: 9px;
+    padding: 0 8px 0 17px; border-radius: 9px; white-space: nowrap; font-size: 16.8px; font-weight: 700;
+    background: var(--dr-bg); color: var(--dr-on);
+    box-shadow: inset 0 1px 0 oklch(1 0 0 / 0.32), inset 0 -2px 0 oklch(0 0 0 / 0.10), 0 3px 6px -3px var(--drawer-shadow);
+  }
+  .dr.empty { --dr-bg: var(--background); --dr-on: var(--heading); outline: 1px solid var(--border); outline-offset: -1px; }
+  .dr.sort { --dr-bg: var(--sort-front); --dr-on: var(--sort-on); }
+  .dr.later { --dr-bg: var(--later-front); --dr-on: var(--later-on); }
+  .dr.ic { padding-left: 13px; }
+  .dr.ic > svg { flex: none; width: 18px; height: 18px; }
+  .dr.on { margin-top: 0; height: 45px; box-shadow: inset 0 1px 0 oklch(1 0 0 / 0.40), inset 0 -2px 0 oklch(0 0 0 / 0.10), 0 5px 9px -4px var(--drawer-shadow); }
+  .dr .name { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+  .dr .cnt { flex: none; font-weight: 600; opacity: 0.75; font-variant-numeric: tabular-nums; }
+  .dr kbd.kb {
+    flex: none; margin-left: auto; width: 38.85px; height: 23.1px; display: inline-flex; align-items: center; justify-content: center; gap: 2px;
+    border-radius: 5px; border: 1px solid color-mix(in oklab, var(--dr-on) 40%, transparent); background: color-mix(in oklab, var(--dr-on) 10%, transparent);
+    font: 600 12.6px/1 'Waterway Sans', sans-serif; color: var(--dr-on);
+  }
+  .dr kbd.kb svg { width: 12px; height: 12px; }
+</style>
+</head>
+<body>
+<header>
+  <h1>Who a message went to</h1>
+  <span class="segmented" id="theme"><button data-v="light">Light</button><button data-v="dark">Dark</button></span>
+  <span class="group"><span class="label">Window:</span><span class="segmented" id="size"><button data-v="main">Main</button><button data-v="own">A message's own</button></span></span>
+  <span class="group"><span class="label">Just to you:</span><span class="segmented" id="plain"><button data-v="quiet">Say nothing</button><button data-v="say">Say so</button></span></span>
+  <span class="group"><span class="label">Pictures:</span><span class="segmented" id="pictures"><button data-v="some">Contacts'</button><button data-v="none">None</button></span></span>
+  <span class="group"><span class="label">Addresses:</span><span class="segmented" id="addresses"><button data-v="hover">On a hover</button><button data-v="shown">With every name</button></span></span>
+  <span class="hint">
+    <kbd>←</kbd><kbd>→</kbd> ways <i>·</i> <kbd>1</kbd>–<kbd>7</kbd> messages <i>·</i>
+    <kbd>J</kbd><kbd>K</kbd> the current message <i>·</i> <kbd>T</kbd> light, dark
+  </span>
+</header>
+<main>
+  <nav id="nav"></nav>
+  <section id="stage"></section>
+</main>
+<script>
+// MARK: Icons (Lucide, as assets/icons has them; reply, users, user-plus, user-minus, eye-off
+// and mail-check are new)
+
+const ICON = {
+  user: '<circle cx="12" cy="8" r="5"/><path d="M20 21a8 8 0 0 0-16 0"/>',
+  users: '<path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/>',
+  userPlus: '<path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M19 8v6"/><path d="M22 11h-6"/>',
+  userMinus: '<path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 11h-6"/>',
+  reply: '<path d="M20 18v-2a4 4 0 0 0-4-4H4"/><path d="m9 17-5-5 5-5"/>',
+  eyeOff: '<path d="M10.733 5.076a10.744 10.744 0 0 1 11.205 6.575 1 1 0 0 1 0 .696 10.747 10.747 0 0 1-1.444 2.49"/><path d="M14.084 14.158a3 3 0 0 1-4.242-4.242"/><path d="M17.479 17.499a10.75 10.75 0 0 1-15.417-5.151 1 1 0 0 1 0-.696 10.75 10.75 0 0 1 4.446-5.143"/><path d="m2 2 20 20"/>',
+  mailCheck: '<path d="M22 13V6a2 2 0 0 0-2-2H4a2 2 0 0 0-2 2v12c0 1.1.9 2 2 2h8"/><path d="m22 7-8.97 5.7a1.94 1.94 0 0 1-2.06 0L2 7"/><path d="m16 19 2 2 4-4"/>',
+  shield: '<path d="M20 13c0 5-3.5 7.5-7.66 8.95a1 1 0 0 1-.67-.01C7.5 20.5 4 18 4 13V6a1 1 0 0 1 1-1c2 0 4.5-1.2 6.24-2.72a1.17 1.17 0 0 1 1.52 0C14.51 3.81 17 5 19 5a1 1 0 0 1 1 1z"/><path d="M12 8v4"/><path d="M12 16h.01"/>',
+  ban: '<path d="M4.929 4.929 19.07 19.071"/><circle cx="12" cy="12" r="10"/>',
+  trash: '<path d="M10 11v6"/><path d="M14 11v6"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6"/><path d="M3 6h18"/><path d="M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/>',
+  chevronLeft: '<path d="m15 18-6-6 6-6"/>',
+  search: '<path d="m21 21-4.34-4.34"/><circle cx="11" cy="11" r="8"/>',
+  pen: '<path d="M12 3H5a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"/><path d="M18.375 2.625a1 1 0 0 1 3 3l-9.013 9.014a2 2 0 0 1-.853.505l-2.873.84a.5.5 0 0 1-.62-.62l.84-2.873a2 2 0 0 1 .506-.852z"/>',
+  more: '<circle cx="12" cy="12" r="1"/><circle cx="12" cy="5" r="1"/><circle cx="12" cy="19" r="1"/>',
+  arrowDown: '<path d="M12 5v14"/><path d="m19 12-7 7-7-7"/>',
+};
+const svg = (name, width = 2) =>
+  `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="${width}" stroke-linecap="round" stroke-linejoin="round">${ICON[name]}</svg>`;
+
+// MARK: The app's colours (theme.rs), light and "Warm graphite"
+
+const THEMES = {
+  light: {
+    'frame-top': 'oklch(0.620 0.120 225)', 'frame-bottom': 'oklch(0.420 0.140 258)',
+    'toolbar-text': 'oklch(0.970 0.020 230)', 'tab-pill': 'oklch(0.970 0.020 230)', 'tab-pill-text': 'oklch(0.420 0.140 258)',
+    background: 'oklch(0.984 0.005 240)', sheet: 'oklch(1 0 0)', hover: 'oklch(0.950 0.010 240)',
+    text: 'oklch(0.250 0.020 255)', heading: 'oklch(0.440 0.020 252)', secondary: 'oklch(0.520 0.020 250)',
+    placeholder: 'oklch(0.700 0.015 245)', border: 'oklch(0.880 0.010 240)', separator: 'oklch(0.925 0.008 240)', picture: 'oklch(0.925 0.010 245)',
+    accent: 'oklch(0.580 0.160 250)', danger: 'oklch(0.560 0.190 25)', 'danger-background': 'oklch(0.955 0.025 25)',
+    'selection-dot': 'oklch(0.760 0.150 82)',
+    'fold-light': 'oklch(0.780 0.100 240)', fold: 'oklch(0.580 0.160 250)', 'fold-shadow': 'oklch(0.300 0.050 255 / 0.30)',
+    'drawer-shadow': 'oklch(0.300 0.050 255 / 0.40)',
+    'sort-front': 'oklch(0.880 0.155 93)', 'sort-on': 'oklch(0.360 0.080 75)',
+    'later-front': 'oklch(0.635 0.195 27)', 'later-on': 'oklch(0.990 0.010 25)',
+    'gray-front': 'oklch(0.790 0.012 250)', 'gray-on': 'oklch(0.280 0.015 250)',
+    // New here: a pill's tint (the accent's, as the selected row's), Cc's hairline, and mine in the
+    // selection dot's gold; the tooltip.
+    pill: 'oklch(0.935 0.035 245)', 'pill-text': 'oklch(0.430 0.130 255)', 'pill-line': 'oklch(0.820 0.060 245)',
+    'you-tint': 'oklch(0.945 0.060 88)', 'you-text': 'oklch(0.440 0.090 72)',
+    tip: 'oklch(0.300 0.020 255)', 'tip-text': 'oklch(0.970 0.005 240)',
+    shadowColor: [0.300, 0.050, 255, 0.10],
+  },
+  dark: {
+    'frame-top': 'oklch(0.420 0.070 225)', 'frame-bottom': 'oklch(0.290 0.080 258)',
+    'toolbar-text': 'oklch(0.910 0.018 230)', 'tab-pill': 'oklch(0.225 0.009 70)', 'tab-pill-text': 'oklch(0.910 0.018 230)',
+    background: 'oklch(0.215 0.005 70)', sheet: 'oklch(0.250 0.006 70)', hover: 'oklch(0.265 0.006 70)',
+    text: 'oklch(0.880 0.010 85)', heading: 'oklch(0.770 0.010 80)', secondary: 'oklch(0.705 0.011 75)',
+    placeholder: 'oklch(0.530 0.009 75)', border: 'oklch(0.355 0.007 70)', separator: 'oklch(0.295 0.006 70)', picture: 'oklch(0.320 0.007 70)',
+    accent: 'oklch(0.720 0.130 240)', danger: 'oklch(0.720 0.165 25)', 'danger-background': 'oklch(0.300 0.050 25)',
+    'selection-dot': 'oklch(0.820 0.140 86)',
+    'fold-light': 'oklch(0.800 0.090 235)', fold: 'oklch(0.620 0.130 245)', 'fold-shadow': 'oklch(0 0 0 / 0.50)',
+    'drawer-shadow': 'oklch(0 0 0 / 0.45)',
+    'sort-front': 'oklch(0.760 0.125 90)', 'sort-on': 'oklch(0.240 0.045 80)',
+    'later-front': 'oklch(0.580 0.140 27)', 'later-on': 'oklch(0.950 0.012 25)',
+    'gray-front': 'oklch(0.500 0.009 70)', 'gray-on': 'oklch(0.940 0.005 70)',
+    pill: 'oklch(0.330 0.050 245)', 'pill-text': 'oklch(0.870 0.060 240)', 'pill-line': 'oklch(0.450 0.070 245)',
+    'you-tint': 'oklch(0.350 0.055 85)', 'you-text': 'oklch(0.880 0.090 88)',
+    tip: 'oklch(0.880 0.010 85)', 'tip-text': 'oklch(0.215 0.005 70)',
+    shadowColor: [0, 0, 0, 0.45],
+  },
+};
+// theme.rs's card shadow: [how dark, down, blur (a sigma), spread].
+const CARD_SHADOW = [[0.55, 0, 0, 0.5], [0.6, 1, 3, 0], [0.4, 3, 8, -2], [0, 24, 48, -12]];
+const shadow = (layers, [l, c, h, a]) => layers
+  .map(([alpha, y, blur, spread]) => `0 ${y}px ${blur * 2}px ${spread}px oklch(${l} ${c} ${h} / ${(a * alpha).toFixed(3)})`)
+  .join(', ');
+function themeVars(theme) {
+  const t = THEMES[theme];
+  return Object.entries(t).filter(([, v]) => typeof v === 'string').map(([k, v]) => `--${k}:${v}`).join(';') +
+    `;--shadow-card:${shadow(CARD_SHADOW, t.shadowColor)}`;
+}
+
+// MARK: The people (the sample mail's, and more made up alike). `photo`: a hue for a stand-in
+// picture; without one, the silhouette.
+
+const PEOPLE = {
+  me: { name: 'Me', address: 'me@example.com' },
+  sarah: { name: 'Sarah Miller', address: 'sarah@millerlabs.io', photo: 30 },
+  maria: { name: 'Maria Chen', address: 'maria@acme-design.com', photo: 200 },
+  peter: { name: 'Peter Horváth', address: 'peter@horvath.sk' },
+  tomas: { name: 'Tomáš Kováč', address: 'tomas@kovac-uctovnictvo.sk', photo: 140 },
+  jana: { name: 'Jana Nováková', address: 'jana.novakova@zoznam.sk', photo: 330 },
+  lucia: { name: 'Lucia Urbanová', address: 'lucia@urbanova.sk' },
+  accounts: { address: 'accounts@millerlabs.io' },
+  team: { address: 'team@millerlabs.io', list: true },
+  fake: { name: 'Maria Chen', address: 'maria.chen.payments@gmail.com' },
+  acmeNews: { name: 'Acme Design', address: 'news@acme-design.com', photo: 260 },
+  acmeHello: { name: 'Acme Design', address: 'hello@acme-design.com' },
+  ondrej: { name: 'Ondrej Baláž', address: 'ondrej@balaz.sk', photo: 95 },
+  katarina: { name: 'Katarína Slováková', address: 'katarina.slovakova@zoznam.sk', photo: 0 },
+  martin: { name: 'Martin Novotný', address: 'martin@novotny.cz' },
+  zuzana: { name: 'Zuzana Kráľová', address: 'zuzana@kralova.sk', photo: 300 },
+  daniel: { name: 'Daniel Varga', address: 'daniel.varga@example.com' },
+  eva: { name: 'Eva Horáková', address: 'eva@horakova.sk', photo: 60 },
+  jakub: { name: 'Jakub Polák', address: 'jakub@polak.sk' },
+  lenka: { name: 'Lenka Šimková', address: 'lenka.simkova@zoznam.sk' },
+  tom: { name: 'Tom Becker', address: 'tom@becker.example', photo: 170 },
+  anna: { name: 'Anna Weber', address: 'anna.weber@example.de' },
+};
+const domain = address => address.split('@')[1];
+
+// `ring`: me, among who it went to, ringed in gold.
+function face(id, size, extra = '', ring = true) {
+  const person = PEOPLE[id];
+  const h = state.pictures === 'none' ? undefined : person.photo;
+  const style = [`--s:${size}px`];
+  if (h !== undefined) {
+    style.push(`--p1:oklch(0.80 0.08 ${h})`, `--p2:oklch(0.56 0.11 ${h + 35})`, `--skin:oklch(0.90 0.035 60)`, `--shirt:oklch(0.42 0.06 ${h + 180})`);
+  }
+  const cls = ['face', h !== undefined ? 'photo' : '', ring && id === 'me' ? 'me' : ''].filter(Boolean).join(' ');
+  return `<span class="${cls}" style="${style.join(';')}" data-tip="${tipOf(id)}">${svg(person.list ? 'users' : 'user')}${extra}</span>`;
+}
+const tipOf = id => {
+  const person = PEOPLE[id];
+  if (id === 'me') return `You · ${person.address}`;
+  return person.name ? `${person.name} · ${person.address}` : person.address;
+};
+
+// MARK: The threads
+
+const p = (...paragraphs) => paragraphs.map(text => `<p>${text}</p>`).join('');
+const sig = text => `<p class="sig">${text}</p>`;
+const VOLUNTEERS = ['me', 'ondrej', 'katarina', 'martin', 'zuzana', 'daniel', 'eva', 'jakub', 'lenka', 'tom', 'anna', 'peter', 'jana', 'lucia'];
+
+const CASES = [
+  {
+    id: 'group', short: 'A group thread', list: 'Sort through', drawer: 'sort', subject: 'Planning day on Monday',
+    note: "Four people and you. Sarah wrote to you, Maria and Peter, Tomáš copied; Maria answered Sarah, the rest copied, and added Jana; you answered with Lucia in Bcc (only my own messages can say who was in Bcc); Peter's answer left Jana out.",
+    messages: [
+      {
+        from: 'sarah', to: ['me', 'maria', 'peter'], cc: ['tomas'], when: 'Yesterday',
+        body: p('Hi all,', "The planning day is on Monday at 10, at our office on Obchodná. We'll go through the roadmap in the morning and split into the sync work and the redesign after lunch.",
+          'Maria, could you bring the mocks for the pricing page? Tomáš, ten minutes on the budget at the end, please.', 'Sarah'),
+      },
+      {
+        from: 'maria', to: ['sarah'], cc: ['me', 'peter', 'tomas', 'jana'], when: '20 hours ago',
+        body: p('Hi Sarah,', "Happy to: I'll bring them printed. I'm adding Jana, who's writing the copy for the new pages; she should hear the pricing part first-hand.", 'Maria'),
+      },
+      {
+        from: 'me', to: ['sarah'], cc: ['maria', 'peter', 'tomas', 'jana'], bcc: ['lucia'], when: '3 hours ago',
+        body: p('Hi Sarah,', "I'll be there. The sync estimate is in the document now, as a range, with the two steps you suggested.") + sig('--<br>Best regards,<br>Me'),
+      },
+      {
+        from: 'peter', to: ['sarah'], cc: ['me', 'maria', 'tomas'], when: '1 hour ago', unread: true,
+        body: p('Hi Sarah,', "I can only stay until three: could the sync part go before the redesign? I've left Jana out of this one, it's only about the order of the day.", 'Peter'),
+      },
+    ],
+  },
+  {
+    id: 'cc', short: 'Copied to me', list: 'Sort through', drawer: 'sort', subject: 'Invoice 2026-114: the redesign, first phase',
+    note: "Only copied to you: it's for your information. The invoice is for accounts@millerlabs.io, an address with no name.",
+    messages: [{
+      from: 'maria', to: ['accounts'], cc: ['me'], when: '4 hours ago', unread: true,
+      body: p('Hello,', "Please find attached invoice 2026-114 for the first phase of the redesign, the marketing site, as agreed in the contract. It's due in 14 days.", 'Kind regards,<br>Maria Chen<br>Acme Design'),
+    }],
+  },
+  {
+    id: 'list', short: 'Not to me by name', list: 'Sort through', drawer: 'sort', subject: 'The office is closed on the 24th',
+    note: "Not to you by name: to team@millerlabs.io, a list you're on, or you were in its Bcc (a message doesn't say which).",
+    messages: [{
+      from: 'sarah', to: ['team'], when: '2 days ago',
+      body: p('Hi everyone,', "A reminder that the office is closed on the 24th and opens again on the 2nd. If something can't wait, write to me.", 'Merry Christmas!<br>Sarah'),
+    }],
+  },
+  {
+    id: 'replyto', short: 'Reply-To elsewhere', list: 'Sort through', drawer: 'sort', subject: 'New bank details for invoice 2026-114',
+    note: "Maria Chen, a contact, from her own address; but replies would go to <b>maria.chen.payments@gmail.com</b>, which isn't hers or her company's: the trick behind \"our bank details changed\". Now that's the red line under her name; here it goes with who the message went to.",
+    messages: [{
+      from: 'maria', replyTo: 'fake', to: ['me'], when: '40 minutes ago', unread: true,
+      body: p('Hi,', "Before you pay invoice 2026-114: we've changed banks, and the account on the invoice closes at the end of the week. Please don't pay to it.",
+        "Reply to this email and I'll send you the new account details today.", 'Thanks,<br>Maria'),
+    }],
+  },
+  {
+    id: 'replysame', short: 'Reply-To, same domain', list: 'News', drawer: null, subject: 'Acme Design: what we shipped in November',
+    note: "Acme Design's newsletter asks for replies to <b>hello@acme-design.com</b>: not the address it came from, but their own domain's, so the cue is quiet, gray, not red.",
+    messages: [{
+      from: 'acmeNews', replyTo: 'acmeHello', to: ['me'], when: '3 days ago',
+      body: p('Hello from Acme Design!', 'In November we shipped three new sites, moved the studio to Mlynské nivy and started this newsletter.',
+        'Got a project in mind? Just reply: it comes to all of us.', 'The Acme team'),
+    }],
+  },
+  {
+    id: 'one', short: 'Just to me', list: 'Sort through', drawer: 'sort', subject: 'Contract for the redesign',
+    note: 'To you alone: the most common case. "Just to you: say nothing" leaves it as it is now.',
+    messages: [{
+      from: 'maria', to: ['me'], when: '30 hours ago',
+      body: p('Hi,', 'Attached is the contract for the website redesign we talked about on Tuesday. The scope is the same as in the proposal: the marketing site, the documentation and the new pricing page.',
+        'Could you sign it by Friday? Then we can start on the 14th.', 'Thanks,<br>Maria'),
+    }],
+  },
+  {
+    id: 'many', short: 'Fourteen people', list: 'Sort through', drawer: 'sort', subject: 'Volunteers for the sync beta',
+    note: 'Sarah wrote to fourteen people, you among them; Ondrej answered everyone. Past six, the rest fold into "and 9 others", a click opening them.',
+    messages: [
+      {
+        from: 'sarah', to: VOLUNTEERS, when: '5 hours ago',
+        body: p('Hi all,', "Thank you for volunteering for the beta of the new sync! It starts in the second week of January: you'll get a build, and a short form to tell us what broke.",
+          'Reply to everyone if you have a question: someone else probably has it too.', 'Sarah'),
+      },
+      {
+        from: 'ondrej', to: ['sarah'], cc: VOLUNTEERS.filter(id => id !== 'ondrej'), when: '2 hours ago', unread: true,
+        body: p('Count me in. Is it fine to keep the old version on another Mac meanwhile?', 'Ondrej'),
+      },
+    ],
+  },
+];
+
+// MARK: What a message says about who it went to
+
+// Me first, then as they were written.
+const ordered = ids => [...ids.filter(id => id === 'me'), ...ids.filter(id => id !== 'me')];
+
+function facts(m) {
+  const to = m.to || [], cc = m.cc || [], bcc = m.bcc || [];
+  const mine = m.from === 'me';
+  const toMe = to.includes('me'), ccMe = cc.includes('me');
+  const rt = m.replyTo ? PEOPLE[m.replyTo] : null;
+  return {
+    to: ordered(to), cc: ordered(cc), bcc, mine, toMe, ccMe,
+    // Not to me by name: a list's, or a Bcc.
+    unnamed: !mine && !toMe && !ccMe,
+    // To one person: me (theirs), or them (mine). Nothing to say, unless it's asked for.
+    plain: to.length === 1 && !cc.length && !bcc.length && (mine || toMe),
+    rt, rtQuiet: rt && domain(rt.address) === domain(PEOPLE[m.from].address),
+  };
+}
+
+function nameHtml(id) {
+  const person = PEOPLE[id];
+  if (id === 'me') return '<b class="you">you</b>';
+  if (!person.name) return `<code class="nm" data-tip="${person.list ? 'A list' : 'No name: not a contact'}">${person.address}</code>`;
+  if (state.addresses === 'shown') return `<span class="nm">${person.name}<i class="dot">·</i><code>${person.address}</code></span>`;
+  return `<span class="nm" data-tip="${tipOf(id)}">${person.name}</span>`;
+}
+
+// "you, Maria Chen and Peter Horváth"; past `limit`, "and 9 others", a click opening them.
+function namesHtml(ids, key, limit = 6) {
+  const items = ids.map(nameHtml);
+  if (items.length > limit && !state.open[key]) {
+    const shown = items.slice(0, limit - 1);
+    return `${shown.join(', ')} and <button class="more" data-open="${key}">${items.length - shown.length} others</button>`;
+  }
+  return items.length < 2 ? items.join('') : `${items.slice(0, -1).join(', ')} and ${items[items.length - 1]}`;
+}
+
+const rtName = rt => state.addresses === 'shown' || !rt.name
+  ? `${rt.name ? `${rt.name}<i class="dot">·</i>` : ''}<code>${rt.address}</code>`
+  : `<code>${rt.address}</code>`;
+const rtTip = (m, f) => f.rtQuiet
+  ? `Replies go to ${f.rt.address}: another address of ${domain(f.rt.address)}, as the message came from.`
+  : `Replies go to ${f.rt.address}, not to ${PEOPLE[m.from].address}, which the message came from.\nCheck it's theirs before you answer.`;
+
+// MARK: The ways
+
+const STYLES = [
+  { id: 'now', name: 'Now', tagline: "As the app is: nothing about who it went to, and a Reply-To that isn't the sender in red under their name in the margin. To compare." },
+  { id: 'memo', name: 'Memo', tagline: "A memo's header at the top of the sheet: To, Cc (and Bcc on mine) in rows, as compose has them, a hairline under them. A Reply-To that isn't the sender is a row of its own over them, in red." },
+  { id: 'line', name: 'Line above', tagline: "One line on the page over the sheet, as an envelope's address: to whom, then cc. The sheet stays as it is. A Reply-To that isn't the sender ends the line, in red." },
+  { id: 'faces', name: 'Faces', tagline: "In the margin under the name: the faces of who it went to, To then Cc (smaller), you ringed in gold; names on a hover. A Reply-To that isn't the sender is a red badge on the sender's picture, said in full on a hover." },
+  { id: 'pills', name: 'Pills', tagline: "At the top of the sheet, the pills To, Cc and Bcc have while writing (address-pills.html), read-only: To tinted, Cc outlined, you in gold. A Reply-To that isn't the sender is a red pill first." },
+  { id: 'cast', name: 'Cast', tagline: "Everyone in the thread once, under the subject; on a sheet, only what's news: someone added or left out, a message only copied to you or not to you by name, a Reply-To that isn't the sender (in red)." },
+];
+
+// The Reply-To's cue as a line (Line above, Cast).
+const rtLine = (m, f) => `<span class="rt${f.rtQuiet ? ' quiet' : ''}" data-tip="${rtTip(m, f)}">${svg('reply', 2.2)}replies go to ${rtName(f.rt)}</span>`;
+
+function memoHtml(c, m, i, f) {
+  const rows = [];
+  if (f.rt) {
+    rows.push(`<span class="k rt${f.rtQuiet ? ' quiet' : ''}">Reply to</span><span class="v rt${f.rtQuiet ? ' quiet' : ''}" data-tip="${rtTip(m, f)}">${svg('reply', 2.2)}${rtName(f.rt)}</span>`);
+    if (!f.rtQuiet) rows.push(`<span class="note">Not the address it came from, ${PEOPLE[m.from].address}: check before you answer.</span>`);
+  }
+  if (f.plain && state.plain === 'quiet' && !f.rt) return '';
+  if (f.to.length) rows.push(`<span class="k">To</span><span class="v">${namesHtml(f.to, `${c.id}/${i}/to`)}</span>`);
+  if (f.cc.length) rows.push(`<span class="k">Cc</span><span class="v">${namesHtml(f.cc, `${c.id}/${i}/cc`)}</span>`);
+  if (f.bcc.length) rows.push(`<span class="k" data-tip="Only you see who was in Bcc">Bcc${svg('eyeOff')}</span><span class="v">${namesHtml(f.bcc, `${c.id}/${i}/bcc`)}</span>`);
+  if (f.unnamed) rows.push('<span class="note">Not to you by name: through a list, or a Bcc.</span>');
+  return `<div class="memo">${rows.join('')}</div>`;
+}
+
+function aboveHtml(c, m, i, f) {
+  if (f.plain && state.plain === 'quiet' && !f.rt) return '';
+  const parts = [];
+  if (!(f.plain && state.plain === 'quiet')) {
+    parts.push(`<span class="k">to</span> ${namesHtml(f.to, `${c.id}/${i}/to`)}`);
+    if (f.cc.length) parts.push(`<span class="k">cc</span> ${namesHtml(f.cc, `${c.id}/${i}/cc`)}`);
+    if (f.bcc.length) parts.push(`<span class="k" data-tip="Only you see who was in Bcc">bcc</span> ${namesHtml(f.bcc, `${c.id}/${i}/bcc`)}`);
+    if (f.unnamed) parts.push('<span class="note">not to you by name</span>');
+  }
+  if (f.rt) parts.push(rtLine(m, f));
+  return `<div class="above">${parts.join('<i class="dot">·</i>')}</div>`;
+}
+
+// Faces in a row, past `limit` a "+N".
+function stackHtml(ids, size, limit) {
+  const shown = ids.length > limit ? ids.slice(0, limit - 1) : ids;
+  const rest = ids.length - shown.length;
+  return `<span class="stack">${shown.map(id => face(id, size)).join('')}${rest ? `<span class="plus" data-tip="${ids.slice(shown.length).map(tipOf).join('\n')}">+${rest}</span>` : ''}</span>`;
+}
+
+function facesHtml(f) {
+  if (f.plain && state.plain === 'quiet') return '';
+  const groups = [];
+  if (f.to.length) groups.push(`<span class="grp"><span class="k">to</span>${stackHtml(f.to, 26, 5)}</span>`);
+  if (f.cc.length) groups.push(`<span class="grp cc"><span class="k">cc</span>${stackHtml(f.cc, 22, 5)}</span>`);
+  if (f.bcc.length) groups.push(`<span class="grp cc"><span class="k" data-tip="Only you see who was in Bcc">bcc</span>${stackHtml(f.bcc, 22, 5)}</span>`);
+  if (f.unnamed) groups.push('<span class="list">not to you by name</span>');
+  return `<div class="faces">${groups.join('')}</div>`;
+}
+
+// The same, on the line above the sheet (a message's own window).
+function facesInline(f) {
+  if (f.plain && state.plain === 'quiet') return '';
+  const part = (k, ids) => `<span class="faces-inline">${k}<span class="stack">${ids.slice(0, 6).map(id => face(id, 20)).join('')}</span>${ids.length > 6 ? `+${ids.length - 6}` : ''}</span>`;
+  const parts = [];
+  if (f.to.length) parts.push(part('to', f.to));
+  if (f.cc.length) parts.push(part('cc', f.cc));
+  if (f.bcc.length) parts.push(part('bcc', f.bcc));
+  return parts.join('<i class="sep">·</i>');
+}
+
+function pillHtml(id, kind) {
+  const person = PEOPLE[id];
+  const you = id === 'me';
+  const label = you ? 'you' : person.name
+    ? (state.addresses === 'shown' ? `${person.name}<i class="dot">·</i><code>${person.address}</code>` : person.name)
+    : `<code>${person.address}</code>`;
+  return `<span class="pill ${kind}${you ? ' you' : ''}" data-tip="${tipOf(id)}">${face(id, 22)}${label}</span>`;
+}
+
+function pillsHtml(c, m, i, f) {
+  if (f.plain && state.plain === 'quiet' && !f.rt) return '';
+  const items = [];
+  if (f.rt) {
+    items.push(`<span class="pill rt${f.rtQuiet ? ' quiet' : ''}" data-tip="${rtTip(m, f)}">${svg('reply', 2.2)}Replies go to ${rtName(f.rt)}</span>`, '<span class="brk"></span>');
+  }
+  if (!(f.plain && state.plain === 'quiet')) {
+    const group = (k, ids, kind, limit = 7) => {
+      const key = `${c.id}/${i}/${kind}`;
+      const shown = ids.length > limit && !state.open[key] ? ids.slice(0, limit - 1) : ids;
+      items.push(`<span class="k">${k}</span>`, ...shown.map(id => pillHtml(id, kind)));
+      if (shown.length < ids.length) items.push(`<button class="pill more" data-open="${key}">${ids.length - shown.length} more</button>`);
+    };
+    if (f.to.length) group('To', f.to, 'to');
+    if (f.cc.length) group('Cc', f.cc, 'cc');
+    if (f.bcc.length) group('Bcc', f.bcc, 'bcc');
+    if (f.unnamed) items.push('<span class="note">not to you by name</span>');
+  }
+  return `<div class="pills">${items.join('')}</div>`;
+}
+
+// Everyone who's been on the thread: who wrote, and who it went to, in the order they came.
+function castOf(c) {
+  const seen = [];
+  for (const m of c.messages) {
+    for (const id of [m.from, ...(m.to || []), ...(m.cc || [])]) if (!seen.includes(id)) seen.push(id);
+  }
+  return [...seen.filter(id => id !== 'me'), 'me'].filter(id => seen.includes(id));
+}
+
+function castHtml(c) {
+  const cast = castOf(c);
+  const only = c.messages.every(m => facts(m).plain);
+  if (only && state.plain === 'quiet') return '';
+  const limit = 9;
+  const key = `${c.id}/cast`;
+  const shown = cast.length > limit && !state.open[key] ? cast.slice(0, limit - 1) : cast;
+  const last = c.messages[c.messages.length - 1];
+  const now = new Set([last.from, ...(last.to || []), ...(last.cc || [])]);
+  const people = shown.map(id => {
+    const person = PEOPLE[id];
+    const label = id === 'me' ? 'You' : person.name || `<code>${person.address}</code>`;
+    // Left out of the latest message: faded.
+    const out = c.messages.length > 1 && !now.has(id);
+    return `<span class="p${id === 'me' ? ' you' : ''}${out ? ' out' : ''}"${out ? ` data-tip="Not on the latest message"` : ''}>${face(id, 38)}<span class="nm">${label}</span></span>`;
+  });
+  if (shown.length < cast.length) {
+    people.push(`<button class="p plus more" data-open="${key}"><span class="face" style="--s:38px">+${cast.length - shown.length}</span><span class="nm">more</span></button>`);
+  }
+  return `<div class="cast">${people.join('')}</div>`;
+}
+
+function changesHtml(c, m, i, f) {
+  const lines = [];
+  if (f.rt) lines.push(`<div>${rtLine(m, f)}</div>`);
+  const all = new Set([...(m.to || []), ...(m.cc || []), m.from]);
+  if (i > 0) {
+    const before = c.messages[i - 1];
+    const was = new Set([...(before.to || []), ...(before.cc || []), before.from]);
+    const added = [...all].filter(id => !was.has(id));
+    const left = [...was].filter(id => !all.has(id));
+    if (added.length) lines.push(`<div class="add">${svg('userPlus')}<span>${namesHtml(added, `${c.id}/${i}/added`)} added${added.every(id => (m.cc || []).includes(id)) ? ', in Cc' : ''}</span></div>`);
+    if (left.length) lines.push(`<div>${svg('userMinus')}<span>${namesHtml(left, `${c.id}/${i}/left`)} left out</span></div>`);
+  }
+  if (f.bcc.length) lines.push(`<div>${svg('eyeOff')}<span>Bcc ${namesHtml(f.bcc, `${c.id}/${i}/bcc`)}</span></div>`);
+  if (f.ccMe && !f.toMe) lines.push(`<div class="you">${svg('mailCheck')}<span>Only copied to you</span></div>`);
+  if (f.unnamed) lines.push(`<div>${svg('users')}<span>Not to you by name: to ${namesHtml(f.to, `${c.id}/${i}/to`)}</span></div>`);
+  return lines.length ? `<div class="changes">${lines.join('')}</div>` : '';
+}
+
+// MARK: Rendering
+
+const SIZES = { main: { w: 1280, h: 1050, sheet: 880 }, own: { w: 1000, h: 820, sheet: 864 } };
+const DRAWERS = [
+  { id: 'archive', name: 'Archive', key: 'A', kind: 'empty', width: 282.55 },
+  { id: 'sort', name: 'Sort through', key: 'S', kind: 'sort', count: 10 },
+  { id: 'later', name: 'Get back to', key: 'D', kind: 'later', count: 1 },
+  { id: 'spam', icon: 'shield', key: 'X', kind: 'empty', width: 88.85 },
+  { id: 'blocked', icon: 'ban', key: 'E', kind: 'empty', width: 88.85 },
+  { id: 'trash', icon: 'trash', key: '⌫', kind: 'empty', width: 88.85 },
+];
+
+function sheetHtml(c, m, i) {
+  const thread = c.messages.length > 1;
+  const cur = thread && i === current(c);
+  const mine = m.from === 'me';
+  const f = facts(m);
+  const main = state.size === 'main';
+  const person = PEOPLE[m.from];
+  const name = mine ? 'Me' : person.name;
+  const classes = ['sw', mine ? 'mine' : '', cur ? 'cur' : '', thread ? '' : 'only'].filter(Boolean).join(' ');
+  const fold = m.unread ? '<div class="fold"><div class="cut"></div><div class="flap-shadow"><div class="flap"></div></div></div>' : '';
+  // Faces: the Reply-To's badge on the sender's picture.
+  const badge = state.style === 'faces' && f.rt
+    ? `<span class="badge${f.rtQuiet ? ' quiet' : ''}" data-tip="${rtTip(m, f)}">${svg('reply', 2.6)}</span>` : '';
+  const warn = state.style === 'now' && f.rt
+    ? `<span class="warn">Reply to ${f.rt.name ? `${f.rt.name}<i class="dot">·</i>` : ''}<code>${f.rt.address}</code> (not the sender)</span>` : '';
+  let above = '', top = '', who;
+  if (state.style === 'memo') top = memoHtml(c, m, i, f);
+  if (state.style === 'pills') top = pillsHtml(c, m, i, f);
+  if (state.style === 'cast') top = changesHtml(c, m, i, f);
+  if (state.style === 'line') above = aboveHtml(c, m, i, f);
+  if (main) {
+    const faces = state.style === 'faces' ? facesHtml(f) : '';
+    who = `<div class="who">${face(m.from, 44, badge, false)}<b>${name}</b><span>${m.when}</span>${warn}${faces}</div>`;
+  } else {
+    const faces = state.style === 'faces' ? facesInline(f) : '';
+    who = `<div class="line"><b>${name}</b><i class="sep">·</i><span>${m.when}</span>${faces ? `<i class="sep">·</i>${faces}` : ''}${warn ? `<i class="sep">·</i>${warn}` : ''}</div>`;
+  }
+  const picture = main ? '' : `<span class="pic-at">${face(m.from, 36, badge, false)}</span>`;
+  const paper = main
+    ? `<div class="paper">${who}<div class="sheet">${fold}${top}${m.body}</div></div>`
+    : `${who}<div class="paper">${picture}<div class="sheet">${fold}${top}${m.body}</div></div>`;
+  return `<div class="${classes}" data-i="${i}">${above}${paper}</div>`;
+}
+
+function drawersHtml(open) {
+  return `<div class="mist"></div><div class="float">${DRAWERS.map(d => {
+    const on = d.id === open ? ' on' : '';
+    const flex = d.width ? `flex:0 0 ${d.width}px` : 'flex:1 1 0';
+    const front = d.icon ? svg(d.icon) : `<span class="name">${d.name}</span>${d.count ? `<span class="cnt">${d.count}</span>` : ''}`;
+    return `<div class="dr ${d.kind}${d.icon ? ' ic' : ''}${on}" style="${flex}">${front}<kbd class="kb">${svg('arrowDown', 2.5)}${d.key}</kbd></div>`;
+  }).join('')}</div>`;
+}
+
+function windowHtml(c) {
+  const size = SIZES[state.size];
+  const main = state.size === 'main';
+  const news = c.list === 'News';
+  const bar = main
+    ? `<div class="lights"><i></i><i></i><i></i></div>
+       <div class="back">${svg('chevronLeft')}${c.list}</div>
+       <div class="tabs"><span class="tab${news ? '' : ' open'}">Inbox <b class="count sortc">10</b></span><span class="tab">Sent</span><span class="tab${news ? ' open' : ''}">News</span><span class="tab">Drafts <b class="count grayc">1</b></span><span class="tab">Contacts</span></div>
+       <div class="icons"><span>${svg('search')}</span><span>${svg('pen')}</span><span>${svg('more')}</span></div>`
+    : `<div class="lights"><i></i><i></i><i></i></div><div class="title">${c.subject}</div>`;
+  const margin = (size.w - 16 - size.sheet) / 2 - 30;
+  const column = `<div class="col" style="width:${size.sheet}px;--margin:${margin}px;padding-bottom:${main ? 140 : 40}px">
+      <h1 class="subject">${c.subject}</h1>${state.style === 'cast' ? castHtml(c) : ''}${c.messages.map((m, i) => sheetHtml(c, m, i)).join('')}
+    </div>`;
+  return `<div class="win" id="win" style="width:${size.w}px;height:${size.h}px;${themeVars(state.theme)}">
+    <div class="bar">${bar}</div>
+    <div class="page" id="page"><div class="scroll" id="scroll">${column}</div>${main ? drawersHtml(c.drawer) : ''}</div>
+  </div>`;
+}
+
+function captionHtml(c) {
+  const style = STYLES.find(s => s.id === state.style);
+  const parts = [c.note];
+  if (c.messages.length > 1) parts.push('<b>J</b> and <b>K</b> (or a click) move the current message, as in the app.');
+  if (state.pictures === 'none' && ['faces', 'cast'].includes(state.style)) parts.push('Without pictures (TASK.md wonders whether to have them), the faces are all the silhouette: they say how many, not who.');
+  if (state.addresses === 'hover') parts.push('The mouse resting on a name or a face shows the address (in the app, their card over the page).');
+  parts.push(`<b>${style.name}:</b> ${style.tagline}`);
+  return parts.join(' ');
+}
+
+function navHtml() {
+  return `<p class="intro">Phase 5.1: <b>who a message went to</b>, on each message of a thread, so a group thread shows who's in it and who's only copied; and the cue for a <b>Reply-To</b> that isn't the sender, with it, in place of the red line under their name. Six ways:</p>` +
+    STYLES.map((s, i) => `<button class="item${s.id === state.style ? ' on' : ''}" data-style="${s.id}">
+      <div class="top"><span class="num">${i}</span><span class="name">${s.name}</span></div><p>${s.tagline}</p></button>`).join('');
+}
+
+// MARK: State
+
+const SAVED = 'waterway-recipients';
+const state = Object.assign({
+  theme: 'light', size: 'main', plain: 'quiet', pictures: 'some', addresses: 'hover', style: 'memo', case: 'group', current: {}, open: {},
+}, JSON.parse(localStorage.getItem(SAVED) || '{}'),
+  Object.fromEntries(new URLSearchParams(location.hash.slice(1))));
+for (const key of ['current', 'open']) if (typeof state[key] !== 'object') state[key] = {};
+const save = () => localStorage.setItem(SAVED, JSON.stringify(state));
+const theCase = () => CASES.find(c => c.id === state.case) || CASES[0];
+const current = c => Math.min(state.current[c.id] ?? c.messages.length - 1, c.messages.length - 1);
+
+let lastKey = null;
+function render() {
+  document.body.classList.toggle('dark-ui', state.theme === 'dark');
+  for (const id of ['theme', 'size', 'plain', 'pictures', 'addresses']) {
+    for (const b of document.querySelectorAll(`#${id} button`)) b.classList.toggle('on', b.dataset.v === state[id]);
+  }
+  document.getElementById('nav').innerHTML = navHtml();
+  const c = theCase();
+  const key = `${c.id}/${state.size}`;
+  const before = document.getElementById('scroll');
+  const keep = key === lastKey && before ? before.scrollTop : 0;
+  document.getElementById('stage').innerHTML = `<div class="cases"><span class="label">Thread:</span><span class="segmented" id="case">${CASES.map((x, i) =>
+      `<button data-v="${x.id}" class="${x.id === c.id ? 'on' : ''}">${i + 1}. ${x.short}</button>`).join('')}</span></div>
+    <div id="fit">${windowHtml(c)}</div><p id="caption">${captionHtml(c)}</p>`;
+  document.getElementById('scroll').scrollTop = keep;
+  lastKey = key;
+  fit();
+}
+
+// The window at 1:1, or smaller where it doesn't fit.
+function fit() {
+  const win = document.getElementById('win');
+  if (!win) return;
+  const size = SIZES[state.size];
+  const header = document.querySelector('header').offsetHeight;
+  document.documentElement.style.setProperty('--header', `${header}px`);
+  const width = document.getElementById('stage').clientWidth;
+  const height = window.innerHeight - header - 120;
+  win.style.zoom = Math.min(1, width / size.w, height / size.h);
+}
+
+// j and k: the current message, the column gliding to it, a little above the middle of the page
+// (at its top, if it's taller than the page).
+function pick(i) {
+  const c = theCase();
+  state.current[c.id] = i;
+  save();
+  render();
+  const scroll = document.getElementById('scroll');
+  const sheet = scroll.querySelector(`.sw[data-i="${i}"]`);
+  const room = scroll.clientHeight - 120;
+  const top = sheet.offsetHeight > room ? sheet.offsetTop - 24 : sheet.offsetTop - (room - sheet.offsetHeight) * 0.4;
+  scroll.scrollTo({ top: Math.max(0, top), behavior: 'smooth' });
+}
+
+// MARK: Input
+
+document.querySelector('header').addEventListener('click', event => {
+  const b = event.target.closest('.segmented button');
+  if (!b) return;
+  state[b.parentElement.id] = b.dataset.v;
+  save();
+  render();
+});
+document.getElementById('nav').addEventListener('click', event => {
+  const item = event.target.closest('[data-style]');
+  if (!item) return;
+  state.style = item.dataset.style;
+  save();
+  render();
+});
+document.getElementById('stage').addEventListener('click', event => {
+  const choice = event.target.closest('#case button');
+  if (choice) {
+    state.case = choice.dataset.v;
+    save();
+    render();
+    return;
+  }
+  const open = event.target.closest('[data-open]');
+  if (open) {
+    state.open[open.dataset.open] = true;
+    save();
+    render();
+    return;
+  }
+  const sheet = event.target.closest('.sw');
+  if (sheet && theCase().messages.length > 1 && +sheet.dataset.i !== current(theCase())) pick(+sheet.dataset.i);
+});
+document.addEventListener('keydown', event => {
+  if (event.metaKey || event.ctrlKey || event.altKey) return;
+  const styles = STYLES.map(s => s.id);
+  const at = styles.indexOf(state.style);
+  const c = theCase();
+  if (event.key === 'ArrowRight' || event.key === 'ArrowLeft') {
+    state.style = styles[(at + (event.key === 'ArrowRight' ? 1 : styles.length - 1)) % styles.length];
+  } else if (/^[1-7]$/.test(event.key)) {
+    state.case = CASES[+event.key - 1].id;
+  } else if (event.key === 'j' || event.key === 'k') {
+    const next = Math.max(0, Math.min(c.messages.length - 1, current(c) + (event.key === 'j' ? 1 : -1)));
+    if (c.messages.length > 1) pick(next);
+    return;
+  } else if (event.key === 't') {
+    state.theme = state.theme === 'light' ? 'dark' : 'light';
+  } else {
+    return;
+  }
+  event.preventDefault();
+  save();
+  render();
+});
+window.addEventListener('resize', fit);
+render();
+</script>
+</body>
+</html>

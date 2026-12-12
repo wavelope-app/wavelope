@@ -388,6 +388,9 @@ What it's for:
 - **Phase 5** (contacts: everyone who has written, a page for each with all their mail, editing
   them, their pictures, adding one, searching them, Bcc, and contacts suggested in To, Cc and
   Bcc): done.
+- **Phase 5.1** (mockups: who a message went to, on each message of a thread, with the cue for a
+  Reply-To that isn't the sender in place of the red line under their name,
+  `references/recipients.html`): ideas to pick from.
 - **Phase 6** (a local JMAP server to develop against, and JMAP sync with Fastmail; changes made
   while offline are already queued in `pending_changes`): next.
 
