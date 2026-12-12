@@ -4,7 +4,8 @@
 //! has come onto one, under it, and goes `HIDE_AFTER` it has left both the card and what it's
 //! for (time to get onto the card), or at once with a click beside it, a key (but a ⌘ one: ⌘C
 //! copies from it), the page scrolling or another page (`HoverCard::on_page`). A click before it
-//! shows (on the name, which opens their page) and it doesn't. One for each window (`HoverCard`, drawn by the window's root), found by the window's id.
+//! shows (on the name, which opens their page) and it doesn't. Its picture opens their page. One
+//! for each window (`HoverCard`, drawn by the window's root), found by the window's id.
 
 use std::collections::HashMap;
 use std::hash::{DefaultHasher, Hash, Hasher};
@@ -298,7 +299,7 @@ pub fn over_address(address: &str, hovered: bool, window: &mut Window, cx: &mut 
     }
 }
 
-/// Hides the card in every window (its Edit, opening the editor in the main window).
+/// Hides the card in every window (its Edit, or its picture, opening a page in the main window).
 pub fn hide_all(cx: &mut App) {
     let cards: Vec<_> = cx
         .try_global::<Cards>()

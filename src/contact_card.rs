@@ -343,28 +343,43 @@ fn render(card: &ContactCard, cx: &mut Context<ContactCard>) -> AnyElement {
                     .child(meaning),
             )
         });
-    let who = div()
-        .flex()
-        .gap(px(size.picture_gap))
-        .child(margin::picture_of(
-            size.picture,
-            contact
-                .has_picture
-                .then(|| crate::avatars::of(contact.id, cx))
-                .flatten(),
-            theme,
-        ))
-        .child(
-            div()
-                .flex_1()
-                .min_w_0()
-                .flex()
-                .flex_col()
-                .child(name)
-                .children(company)
-                .children(addresses)
-                .child(status_line),
-        );
+    let picture = margin::picture_of(
+        size.picture,
+        contact
+            .has_picture
+            .then(|| crate::avatars::of(contact.id, cx))
+            .flatten(),
+        theme,
+    );
+    let picture = if hovering {
+        // Over a page, their picture opens their page.
+        let id = contact.id;
+        div()
+            .id("picture on the hover card")
+            .relative()
+            .flex_none()
+            .cursor_pointer()
+            .on_click(move |_: &ClickEvent, _, cx| {
+                crate::hover_card::hide_all(cx);
+                crate::root::show_contact_in_main_window(id, cx);
+            })
+            .child(picture)
+            .child(position("picture on the hover card".to_string()))
+            .into_any_element()
+    } else {
+        picture.into_any_element()
+    };
+    let who = div().flex().gap(px(size.picture_gap)).child(picture).child(
+        div()
+            .flex_1()
+            .min_w_0()
+            .flex()
+            .flex_col()
+            .child(name)
+            .children(company)
+            .children(addresses)
+            .child(status_line),
+    );
     let rule = div().my(px(size.rule_gap)).h(px(1.)).bg(theme.separator);
     let sheet = div()
         .px(px(size.padding_x))

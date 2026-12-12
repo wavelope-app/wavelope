@@ -66,10 +66,10 @@ What it's for:
   or picture beside their message, or the band's address shows their card, a narrower one, after
   half a second: their picture, name, company and addresses (text to select and copy), what they
   are, the switch for where their mail goes, and Edit (the editor, over their page in the main
-  window). It stays while the mouse goes onto it, and goes a moment after the mouse has left both
-  it and their name, at once with a key (not a ⌘ one: ⌘C copies from it), a click beside it, a
-  scroll or another page. A click before it has shown (on their name, which opens their page) and
-  it doesn't. Not on their own page.
+  window); a click on their picture opens their page. It stays while the mouse goes onto it, and
+  goes a moment after the mouse has left both it and their name, at once with a key (not a ⌘ one:
+  ⌘C copies from it), a click beside it, a scroll or another page. A click before it has shown (on
+  their name, which opens their page) and it doesn't. Not on their own page.
 - **Editing a contact.** `i` on their page or the index (or the card's Edit): their name, the
   company they're with (on their card under their name, by a building; none if it's empty), and
   their addresses, the primary first, another made the primary or taken off, one added in the
@@ -635,10 +635,11 @@ one among them. The mouse resting on a new sender's name on her row shows her ca
 (not at once): her name and address dragged across and copied, it staying while the mouse is on it,
 going a moment after it has left (at once with `k`, or a click beside it); on her name beside her
 message and the band's address the same, its switch sending her mail to News and back, its Edit
-opening the editor over her page; a click on her name before her card has shown opening her page
-with no card over it, and View → Contacts (no click, no key) taking the card with the page. Each
-scenario's log, database and pictures (drawn by the renderer: no title bar's buttons) are in
-`target/ui-tests/<scenario>/`, in Display P3 as the window draws them (the file says so).
+opening the editor over her page and her picture her page (the card gone, and not back); a click on
+her name before her card has shown opening her page with no card over it, and View → Contacts (no
+click, no key) taking the card with the page. Each scenario's log, database and pictures (drawn by
+the renderer: no title bar's buttons) are in `target/ui-tests/<scenario>/`, in Display P3 as the
+window draws them (the file says so).
 The app's animations and countdowns go by gpui's clock too (`crate::now`, the real one in the
 app), so a check of something moving, or a picture of it, draws a frame every 16 ms of it, at
 once, as the window would (`Ui::wait`): a run draws the same frames every time. What needs macOS's

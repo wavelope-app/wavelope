@@ -1,8 +1,9 @@
 //! Someone's card over the page, as the mouse rests on their name on a list's row, beside their
 //! message or in the band over it: after a moment, not at once; their name and address to select
-//! and copy, the switch for where their mail goes, Edit opening the editor on their page; staying
-//! while the mouse goes onto it, going once it has left both, with a key, with a click beside it,
-//! or with another page (and not showing over it: a click on her name before it has shown).
+//! and copy, the switch for where their mail goes, Edit opening the editor on their page, their
+//! picture their page; staying while the mouse goes onto it, going once it has left both, with a
+//! key, with a click beside it, or with another page (and not showing over it: a click on her
+//! name before it has shown).
 
 use std::time::Duration;
 
@@ -191,6 +192,35 @@ pub fn run(ui: &mut Ui) -> Checked {
     let card = ui.log_since(&shown);
     ui.check("no card over it, once it would have shown", !card)?;
     ui.shot("clicked-before-it-showed");
+    ui.key_logs(
+        "escape",
+        "Escape: back to her message",
+        &format!("went back from contact {emma}"),
+    )?;
+
+    ui.step("Its picture opens her page; the card goes, and doesn't come back over it");
+    ui.mouse_to((40, 700));
+    ui.wait(ms(500));
+    ui.log_mark();
+    ui.mouse_to(name);
+    ui.wait(ms(650));
+    let card = ui.log_since(&shown);
+    ui.check("her card", card)?;
+    let picture = ui
+        .at("picture on the hover card")
+        .expect("her picture on the card");
+    ui.mouse_to(picture);
+    ui.wait(ms(100));
+    ui.log_mark();
+    ui.click(picture);
+    ui.wait(ms(100));
+    let gone = ui.log_since(&hid);
+    ui.check("a click on her picture: the card goes", gone)?;
+    let page = ui.log_since(&format!("showed contact {emma}"));
+    ui.check("her page", page)?;
+    ui.wait(ms(800));
+    let card = ui.log_since(&shown);
+    ui.check("no card over it", !card)?;
     ui.key_logs(
         "escape",
         "Escape: back to her message",

@@ -171,7 +171,7 @@ attachment's path: `images.rs`);
   on the card at X,Y` (where their text starts), and over a page `name on the hover card at X,Y`,
   `company on the hover card at X,Y`, `address N on the hover card at X,Y`, `news switch on the
   hover card at X,Y`, `sort through switch on the hover card at X,Y`, `edit button on the hover
-  card at X,Y` (`contact_card.rs`), `make primary N at X,Y`, `remove address N at X,Y`, `save
+  card at X,Y`, `picture on the hover card at X,Y` (`contact_card.rs`), `make primary N at X,Y`, `remove address N at X,Y`, `save
   contact button at X,Y`, `cancel contact button at X,Y`, `contact picture at X,Y`,
   `choose picture at X,Y`, `remove picture at X,Y` (`contact_editor.rs`, N the address's place,
   from 0), `name of email N at X,Y`, `picture of email N at X,Y` (`margin.rs`: theirs,
@@ -343,7 +343,8 @@ attachment's path: `images.rs`);
   isn't ⌘ (`observe_keystrokes`), a click beside it, a scroll, or another page: the root says what
   its page shows as it draws it (`HoverCard::on_page`, `Root`'s `Shows`), since what the card is
   for can go with no word that the mouse has left it. A click before it shows cancels it
-  (`HoverCard::dismiss`). Its Edit edits in the main window (`root::edit_contact_in_main_window`).
+  (`HoverCard::dismiss`). Its Edit edits in the main window (`root::edit_contact_in_main_window`),
+  its picture shows their page there.
 - Lists and a message share a column (`layout::Layout`). Beside a message's sheet, in the
   margins, is who wrote it (`margin::beside`): theirs on the left, mine on the right (a message
   being written too); no address there and no buttons beside a message. A new or blocked sender's
