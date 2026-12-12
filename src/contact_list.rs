@@ -87,6 +87,8 @@ pub struct ContactList {
     focus_handle: FocusHandle,
     /// When the index showed: the line under its name is drawn in from then.
     title_shown: Option<Instant>,
+    /// What the search in the Contacts tab looks for (`set_query`): empty, everyone.
+    query: String,
 }
 
 impl EventEmitter<ContactListEvent> for ContactList {}
@@ -101,14 +103,28 @@ impl ContactList {
             list_state: ListState::new(0, ListAlignment::Top, px(1000.)),
             focus_handle: cx.focus_handle(),
             title_shown: None,
+            query: String::new(),
         }
     }
 
     /// The index opens: read again, its name's line drawn in again, from the top.
     pub fn show(&mut self, cx: &mut Context<Self>) {
         self.title_shown = Some(crate::now(cx));
+        self.query.clear();
         self.reload(cx);
         self.list_state.scroll_to_reveal_item(0);
+    }
+
+    /// Lists only the contacts `query` finds (`contacts::matches`): the search, in the Contacts
+    /// tab. Empty, everyone.
+    pub fn set_query(&mut self, query: &str, cx: &mut Context<Self>) {
+        if self.query == query {
+            return;
+        }
+        self.query = query.to_string();
+        self.selected = None;
+        self.reload(cx);
+        self.list_state.scroll_to(ListOffset::default());
     }
 
     /// Reads the contacts again, the selection staying on the same one (or the one that took its
@@ -121,10 +137,19 @@ impl ContactList {
             .contacts()
             .log_err("load the contacts")
             .unwrap_or_default();
-        self.rows = rows(&self.contacts);
+        let query = self.query.trim();
+        self.contacts
+            .retain(|contact| contacts::matches(contact, query));
+        self.rows = rows(&self.contacts, query);
         self.list_state.reset(self.rows.len());
         self.list_state.scroll_to(scroll_top);
-        log(format_args!("loaded {} contacts", self.contacts.len()));
+        match query {
+            "" => log(format_args!("loaded {} contacts", self.contacts.len())),
+            query => log(format_args!(
+                "loaded {} contacts for search \"{query}\"",
+                self.contacts.len()
+            )),
+        }
         if self.selected_index().is_none() && !self.contacts.is_empty() {
             let index = index.unwrap_or(0).min(self.contacts.len() - 1);
             self.set_selected(self.contacts[index].id);
@@ -140,6 +165,11 @@ impl ContactList {
     /// The contact selected, if any.
     pub fn selected(&self) -> Option<ContactId> {
         self.selected_index().map(|index| self.contacts[index].id)
+    }
+
+    /// Selects the first contact listed (the first found, searching).
+    pub fn select_top(&mut self, cx: &mut Context<Self>) {
+        self.select_index(0, cx);
     }
 
     /// Selects a contact's card, if it's listed.
@@ -423,14 +453,24 @@ fn status_badges(contact: &Contact, theme: &Theme) -> Vec<gpui::Div> {
     badges
 }
 
-/// The index's rows: its name, then each letter over its contacts; or, with none, what that
-/// means.
-fn rows(contacts: &[Contact]) -> Vec<Row> {
-    let mut rows = vec![Row::Title, Row::Add];
+/// The index's rows: its name, New contact (not while searching: `query`), then each letter over
+/// its contacts; or, with none, what that means.
+fn rows(contacts: &[Contact], query: &str) -> Vec<Row> {
+    let mut rows = vec![Row::Title];
+    if query.is_empty() {
+        rows.push(Row::Add);
+    }
     if contacts.is_empty() {
-        rows.push(Row::Empty {
-            headline: "No contacts yet".into(),
-            detail: "Everyone who writes to you is one.".into(),
+        rows.push(if query.is_empty() {
+            Row::Empty {
+                headline: "No contacts yet".into(),
+                detail: "Everyone who writes to you is one.".into(),
+            }
+        } else {
+            Row::Empty {
+                headline: "No one found".into(),
+                detail: format!("No name or address has “{query}” in it.").into(),
+            }
         });
         return rows;
     }
@@ -601,7 +641,7 @@ mod tests {
             contact(4, "Cyril"),
             contact(5, "Zoe"),
         ];
-        let rows = rows(&contacts);
+        let rows = rows(&contacts, "");
         let letters: Vec<_> = rows
             .iter()
             .filter_map(|row| match row {
@@ -621,6 +661,9 @@ mod tests {
         let last = rows.len() - 1;
         assert!(row_height(&rows, last) > row_height(&rows, last - 1));
         // Nobody yet: the index says so.
-        assert!(matches!(super::rows(&[])[2], Row::Empty { .. }));
+        assert!(matches!(super::rows(&[], "")[2], Row::Empty { .. }));
+        // Searching: no New contact, and none found says so.
+        assert_eq!(super::rows(&contacts, "a")[1], Row::Letter("A".into()));
+        assert!(matches!(super::rows(&[], "zz")[1], Row::Empty { .. }));
     }
 }

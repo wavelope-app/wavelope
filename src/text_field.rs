@@ -686,6 +686,12 @@ impl TextField {
         &self.content
     }
 
+    /// What it says while it's empty.
+    pub fn set_placeholder(&mut self, placeholder: &'static str, cx: &mut Context<Self>) {
+        self.placeholder = placeholder.into();
+        cx.notify();
+    }
+
     /// Written as rich text: bold, italics, headings, lists, quotes and links, with no markers
     /// (⌘B, ⌘I, ⌘⇧X, ⌘E, ⌘⌥1–3 and ⌘⌥0, ⌘⇧7 and ⌘⇧8, ⌘K; `- `, `1. ` and `> ` at a paragraph's
     /// start; Tab and ⇧Tab in a list).

@@ -68,6 +68,16 @@ pub fn letter(contact: &Contact) -> String {
     }
 }
 
+/// Whether `contact` is one searched for: every word of `query` is in their name or one of their
+/// addresses, case and diacritics aside (`novak` finds Nováková). An empty query finds everyone.
+pub fn matches(contact: &Contact, query: &str) -> bool {
+    let name = fold(&contact.name);
+    let addresses: Vec<String> = contact.addresses.iter().map(|a| fold(a)).collect();
+    fold(query)
+        .split_whitespace()
+        .all(|word| name.contains(word) || addresses.iter().any(|address| address.contains(word)))
+}
+
 /// A contact's addresses as typed, as they're saved: trimmed, in lowercase, each once (where it's
 /// first), the empty ones dropped, in their order (the primary first). Or what's wrong with them,
 /// to say: one that isn't an address, or none at all.
@@ -165,5 +175,26 @@ mod tests {
             clean_addresses(&typed(&["", "  "])),
             Err("A contact needs an address.".into())
         );
+    }
+
+    #[test]
+    fn a_search_finds_a_name_or_an_address_case_and_diacritics_aside() {
+        let jana = Contact {
+            id: crate::store::ContactId(1),
+            name: "Jana Nováková".into(),
+            addresses: vec!["jana@zoznam.sk".into(), "jana@praca.example".into()],
+            approved: true,
+            news: false,
+            blocked: false,
+            first_seen_at: None,
+            has_picture: false,
+        };
+        assert!(matches(&jana, ""));
+        assert!(matches(&jana, "novak"));
+        assert!(matches(&jana, "NOVÁK jana"));
+        assert!(matches(&jana, "praca"), "a secondary address");
+        assert!(matches(&jana, "zoznam.sk"));
+        assert!(!matches(&jana, "peter"));
+        assert!(!matches(&jana, "jana peter"), "every word");
     }
 }

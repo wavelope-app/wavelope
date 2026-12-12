@@ -190,7 +190,10 @@ What it's for:
 - **Messages in windows of their own**, from anywhere: `o`, or ⌘-click a row.
 - **Attachments on demand.** Their names and sizes are always shown; they download when opened.
 - **Search** ranks with SQLite FTS5's BM25 (subject weighing most), ignoring diacritics. The ×
-  in the field's corner empties it.
+  in the field's corner empties it. In Contacts it searches contacts only ("Search contacts"):
+  the index, only those whose name or one of whose addresses has every word typed, case and
+  diacritics aside (`novak` finds Nováková); Return goes on to them, and back from one's page
+  comes back to them.
 - **News.** Newsletters go to their own tab: `⇧N` moves a sender's mail there, from now on, once
   you've said yes to a question over the page (Return; Escape doesn't). `s` on mail in News takes
   the sender out, their mail there back in the inbox, from now on too, without asking. A newsletter
@@ -591,7 +594,8 @@ the index): her name and another address saved with Return, `⌘S` and `⌘Retur
 another and one taken off, an address that isn't one refused and Escape leaving it, and Rust
 Digest's address moved to her, its issue out of News with it; drops a file that isn't a picture
 on hers (refused) and a landscape picture (taken, square), saved and drawn on the index, her card
-and beside her message, then removed; and adds Zuzana by hand (New contact refusing nothing
+and beside her message, then removed; searches the contacts (`novak`, then `acme` for both Maria
+Chens, no mail searched), back from one's page to what was found; and adds Zuzana by hand (New contact refusing nothing
 written, then `n`), known, on her page, under Z. Each scenario's log, database and pictures (drawn by the renderer: no
 title bar's buttons) are in `target/ui-tests/<scenario>/`, in Display P3 as the window draws them (the file says so).
 The app's animations and countdowns go by gpui's clock too (`crate::now`, the real one in the

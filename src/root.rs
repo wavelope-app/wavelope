@@ -165,6 +165,7 @@ impl Back {
     fn label(&self) -> SharedString {
         match &self.page {
             Page::Email(_) => "Message".into(),
+            Page::Contacts if self.searching => "Search".into(),
             Page::Contacts | Page::EditContact { .. } => "Contacts".into(),
             _ if self.searching => "Search".into(),
             _ if self.in_contacts => "Contacts".into(),
@@ -294,13 +295,23 @@ impl Root {
                 &contacts,
                 window,
                 |this, _, event, window, cx| match event {
-                    ContactListEvent::Open(id) => this.show_contact(*id, false, window, cx),
+                    // From the search's results, back goes back to them.
+                    ContactListEvent::Open(id) => {
+                        let searching = this.searching;
+                        this.show_contact(*id, searching, window, cx)
+                    }
                 },
             ),
             cx.subscribe_in(
                 &search,
                 window,
                 |this, search, event, window, cx| match event {
+                    // In Contacts, it searches the contacts.
+                    TextFieldEvent::Changed if this.in_contacts => {
+                        let query = search.read(cx).text().to_string();
+                        this.contacts
+                            .update(cx, |contacts, cx| contacts.set_query(&query, cx));
+                    }
                     TextFieldEvent::Changed => {
                         let query = search.read(cx).text().to_string();
                         this.list
@@ -1237,11 +1248,26 @@ impl Root {
             return;
         }
         self.open_menu = None;
-        self.page = Page::List;
         self.searching = true;
         let query = self.search.read(cx).text().to_string();
-        self.list
-            .update(cx, |list, cx| list.set_mode(ListMode::Search(query), cx));
+        if self.in_contacts {
+            // The contacts, by name and address: the index, only those found.
+            self.page = Page::Contacts;
+            self.back.clear();
+            self.contacts
+                .update(cx, |contacts, cx| contacts.set_query(&query, cx));
+        } else {
+            self.page = Page::List;
+            self.list
+                .update(cx, |list, cx| list.set_mode(ListMode::Search(query), cx));
+        }
+        let placeholder = if self.in_contacts {
+            "Search contacts"
+        } else {
+            "Search all mail"
+        };
+        self.search
+            .update(cx, |search, cx| search.set_placeholder(placeholder, cx));
         window.focus(&self.search.focus_handle(cx), cx);
         self.search
             .update(cx, |search, cx| search.select_all_text(window, cx));
@@ -1268,6 +1294,15 @@ impl Root {
             return;
         }
         self.searching = false;
+        if self.in_contacts {
+            self.page = Page::Contacts;
+            self.contacts
+                .update(cx, |contacts, cx| contacts.set_query("", cx));
+            window.focus(&self.contacts.focus_handle(cx), cx);
+            debug_log(format_args!("showed contacts"));
+            cx.notify();
+            return;
+        }
         let tab = self.tab;
         self.list
             .update(cx, |list, cx| list.set_mode(ListMode::Mailbox(tab), cx));
@@ -1276,6 +1311,13 @@ impl Root {
 
     /// Return or ↓ in the search: on to the results.
     fn focus_results(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.in_contacts {
+            window.focus(&self.contacts.focus_handle(cx), cx);
+            self.contacts
+                .update(cx, |contacts, cx| contacts.select_top(cx));
+            cx.notify();
+            return;
+        }
         window.focus(&self.list.focus_handle(cx), cx);
         self.list.update(cx, |list, cx| list.select_first(cx));
         cx.notify();
@@ -1306,7 +1348,7 @@ impl Root {
             }
             Page::Email(_) | Page::Settings(_) => self.show_list(window, cx),
             Page::EditContact { .. } => self.leave_editor(None, window, cx),
-            Page::List if self.searching => self.close_search(window, cx),
+            Page::List | Page::Contacts if self.searching => self.close_search(window, cx),
             Page::List if let ListMode::Contact(id) = *self.list.read(cx).mode() => {
                 self.leave_contact(id, window, cx)
             }
@@ -1824,7 +1866,9 @@ impl Asks for Root {
     /// Gives the keyboard to what the page shows.
     fn focus_page(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         match &self.page {
-            Page::List if self.searching => window.focus(&self.search.focus_handle(cx), cx),
+            Page::List | Page::Contacts if self.searching => {
+                window.focus(&self.search.focus_handle(cx), cx)
+            }
             Page::List => window.focus(&self.list.focus_handle(cx), cx),
             Page::Contacts => window.focus(&self.contacts.focus_handle(cx), cx),
             Page::Email(view) => window.focus(&view.focus_handle(cx), cx),

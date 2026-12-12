@@ -2,7 +2,7 @@
 //! everyone who has written, in alphabetical order under their letters, and the keys through it;
 //! a contact's page (their card, the switch between Sort through and News, a new sender's
 //! Approve, their mail under it), opened from the index and from a message (its name, picture and
-//! band's address), and back from it.
+//! band's address), and back from it; the search there, which finds contacts.
 
 use std::time::Duration;
 
@@ -224,5 +224,40 @@ pub fn run(ui: &mut Ui) -> Checked {
         "back to the message",
         &format!("went back from contact {emma}"),
     )?;
-    ui.key_logs("escape", "and to the inbox", "showed list")
+    ui.key_logs("escape", "and to the inbox", "showed list")?;
+
+    ui.step(
+        "In Contacts, the search finds contacts, by name or address, diacritics aside; \
+         back from one goes back to them",
+    );
+    let maria = id_of(ui, "maria@acme-design.com");
+    ui.key_logs("5", "5: the contacts", "showed tab contacts")?;
+    ui.key_logs("/", "/ opens the search", "showed search")?;
+    ui.type_text("novak");
+    let found = ui.log_since("loaded 1 contacts for search \"novak\"");
+    ui.check("novak finds Jana Nováková", found)?;
+    ui.wait(Duration::from_millis(300));
+    ui.shot("contacts-search");
+    ui.key("cmd-a");
+    ui.type_text("acme");
+    let found = ui.log_since("loaded 2 contacts for search \"acme\"");
+    ui.check("acme finds both Maria Chens, by their addresses", found)?;
+    let mail = ui.log_since("emails for search");
+    ui.check("no mail searched", !mail)?;
+    ui.key("enter");
+    ui.key_logs(
+        "enter",
+        "Return, and Return again, opens the first found",
+        &format!("showed contact {maria}"),
+    )?;
+    ui.key_logs(
+        "escape",
+        "Escape goes back to what was found",
+        &format!("went back from contact {maria}"),
+    )?;
+    let listed = ui.at(&format!("contact {maria} in the list")).is_some();
+    ui.check("her card, among them", listed)?;
+    ui.key_logs("escape", "Escape closes the search", "showed contacts")?;
+    let everyone = ui.log_since("loaded 17 contacts");
+    ui.check("everyone again", everyone)
 }

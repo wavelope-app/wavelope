@@ -104,7 +104,8 @@ phases.
   (`crate::debug_log`), and the VM's driver reads `input N KIND …` (`input_log.rs`) as an event's
   arrival. Keep their wording:
   `loaded N emails in MAILBOX`, `loaded N emails for search "Q"`, `selected email N`
-  (`mail_list.rs`); `loaded N contacts`, `selected contact N` (`contact_list.rs`); `showed tab
+  (`mail_list.rs`); `loaded N contacts`, `loaded N contacts for search "Q"` (in Contacts, the search's), `selected
+  contact N` (`contact_list.rs`); `showed tab
   contacts`, `showed contact N`, `showed contacts` (back to the index), `went back from contact N`
   (to where it was opened from) (`root.rs`); `loaded N emails for contact N` (`mail_list.rs`);
   `moved contact N to news` (or `sort through`: `mail.rs`, the card's switch); `saved contact N`,
