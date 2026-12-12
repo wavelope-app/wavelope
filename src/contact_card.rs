@@ -31,6 +31,8 @@ const RULE_GAP: f32 = 20.;
 const CONTROLS_HEIGHT: f32 = 34. * UI_SCALE;
 /// Under the card, before their mail's first date.
 const BELOW: f32 = 26.;
+/// Its corners: a card, not a sheet of paper.
+const RADIUS: f32 = 12.;
 
 /// How tall a contact's card's row is, the room under it too: taller with each address.
 pub fn height(contact: &Contact) -> f32 {
@@ -170,6 +172,7 @@ pub fn render(
             div()
                 .px(px(SHEET_PADDING_X))
                 .py(px(PADDING_Y))
+                .rounded(px(RADIUS))
                 .bg(theme.sheet)
                 .shadow(theme::card_shadow(theme))
                 .child(who)
