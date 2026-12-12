@@ -35,7 +35,7 @@ Newest first within each section. See TASK.md for the brief.
 ### Phase 4.11 follow-ups
 
 - [ ] An inline image's attachment is downloaded on the main thread as the message is shown
-      (`email_view::pictures`): instant from the mock blob store, but in Phase 5 it's the
+      (`email_view::pictures`): instant from the mock blob store, but in Phase 6 it's the
       server, and it should go off the main thread (an asset that downloads, then decodes).
 - [ ] A transparent image drawn on the dark sheet: a logo in dark letters with no background
       (common) is unreadable in dark mode. Mail programs put a light backing under images, or
@@ -48,15 +48,28 @@ Newest first within each section. See TASK.md for the brief.
 - [ ] Images from the web are fetched again each launch (gpui's asset cache is in memory): a
       cache on disk, by URL, would save it (and say less to the sender about when it's read).
 
-### Phase 4: Contacts
+### Phase 5 follow-ups (contacts)
 
-- [ ] Contacts in the ⋮ menu (`root/more_menu.rs`, `MoreItem`), a page per person (Inbox or
-      News). `senders` fits as it is; a count of someone's mail is
-      `WHERE from_address = ? COLLATE NOCASE` (the index is NOCASE).
-- [ ] Pictures beside a message: a silhouette on a grey circle now (`margin::picture`, for
-      everyone, me too).
+- [ ] Contacts live only here: a name, an address or a picture edited isn't queued for the
+      server. Phase 6 decides where they go (JMAP Contacts, or CardDAV), with approved, News
+      and blocked (see the next section's "Approved senders and News").
+- [ ] The people I've written to who never wrote aren't contacts, so they're never suggested
+      in To, Cc and Bcc. The first sync could make them known contacts from my Sent mail
+      (below, "Senders").
+- [ ] Suggestions go by name and alphabet: those I write to most could come first (a count of
+      sent mail by address).
+- [ ] A contact can't be deleted (nor merged but by moving an address, which works); a contact
+      added by hand and never written to stays until it is.
+- [ ] My own picture beside what I write (`compose::me`) is still the silhouette: an identity
+      picture in Settings.
+- [ ] Bcc always shows, under Cc. If it's in the way, it could show only once asked for (⇧⌘B,
+      as Mail has it) or once it has something.
 
-### Phase 5: JMAP (Fastmail)
+### Phase 6: JMAP (Fastmail)
+
+TASK.md numbers it Phase 6 now (Phase 5 is contacts); entries in Done before 2026-12-12's
+Phase 5 call it Phase 5.
+
 
 - [ ] Account setup: Fastmail API token (Keychain), session discovery (`/.well-known/jmap`).
 - [ ] Initial sync: mailboxes by role (`mailboxes.jmap_id`), `Email/query` + `Email/get` for
@@ -88,7 +101,8 @@ Newest first within each section. See TASK.md for the brief.
       `jmap_id` and that isn't the server's mailbox, record a `Change::Mailbox` in the same
       transaction (review finding 4), or the next sync puts it back.
 - [ ] Senders: my own mail (and mail without an address) makes none now (Phase 4's review).
-      The people I've written to could start approved, from my Sent mail on the first sync.
+      The people I've written to could start approved, from my Sent mail on the first sync, as
+      contacts (`store/contacts.rs`: one per person, their addresses, the flags theirs).
 - [ ] Drafts synced to the server's Drafts mailbox.
 - [ ] The sync on its own connection (`Store::open`) and thread, committing in small batches
       (an `Email/get` page per transaction): the UI's writes wait up to rusqlite's 5 s busy
@@ -162,6 +176,50 @@ Newest first within each section. See TASK.md for the brief.
 
 ## Done
 
+### 2026-12-12: Phase 5, contacts (branch `phase-5`)
+
+On the branch `phase-5`, from `main`. A commit for each feature in TASK.md's Phase 5, with its
+tests, its e2e checks and its README lines.
+
+- [x] Contacts: everyone who has written is one (migration 11: `contacts` and
+      `contact_addresses`, each sender a contact of its own, `senders` a view of them), in the
+      toolbar's last tab (5, ⌥Tab, View → Contacts), the index alphabetical under its letters
+      (case and diacritics aside: `contacts.rs`), each a card with their picture, name, primary
+      address and a badge for a new sender, News or Blocked. j/k, l/h by letter, g/G.
+- [x] A page for each: their card (Known or New sender or Blocked, what that means; where their
+      mail goes, Sort through or News, a switch; a new sender's Approve and Block) and all of
+      their mail under it, paged, a thread a row (`ListMode::Contact`). Opened from the index,
+      or from a message: a click on the name or picture beside it, or the band's address (a link,
+      `contact:`); Escape goes back to where it was opened from (`Root::back`), picking a tab
+      forgets.
+- [x] Editing (`i`, Edit on the card): the name, the addresses (the primary first, Make
+      primary, ×, another field as the last is typed in), checked and saved in one transaction
+      (`Store::save_contact`). An address that was someone else's moves here with its mail
+      (`refile_contact`: out of Blocked, into News or the inbox as this contact's flags say);
+      one taken off that has written is a contact of its own again. A name edited stays: mail
+      fills in only an empty one, and it's the name their mail goes by (`rows::FROM_NAME`). A
+      thread's sender is a contact now: all the mail that came in it from their addresses
+      (`store::contacts::theirs`, in every query asking whose a thread is).
+- [x] A picture: Choose… (macOS's open panel) or a file dropped on the circle, cropped square,
+      256 px at most, upright (EXIF), a PNG in `contacts.picture` (`contact_picture.rs`: the
+      image crate, or NSImage for what it can't read, HEIC). Drawn on the index, the card,
+      beside their messages and in the suggestions (`avatars.rs`, read once).
+- [x] New contact, on the index (or `n`): known from the start, their page shown once saved.
+      The index scrolls to a contact by its rows' heights (gpui's list knows only those drawn).
+- [x] In Contacts, the search searches contacts (by name and address, every word, case and
+      diacritics aside); back from one's page goes back to what was found.
+- [x] Bcc, under Cc (migration 12, `emails.bcc_addresses`), kept with the draft and the message
+      sent.
+- [x] To, Cc and Bcc suggest known contacts as a name or address is typed (`contacts::suggest`):
+      their primary address first, their other addresses that match under it; no new or blocked
+      sender (nor the lookalike of a known one, who's new). ↓ ↑ through them (bound in
+      `Suggesting > TextField`, after the field's own keys: as deep, the later binding wins),
+      Return or a click puts one in, Tab too and goes on, Escape closes them, ⌘Z takes a pick
+      back (`TextField::replace`). An address typed whole is the one picked, not the primary.
+- Decisions: Contacts is a tab, not a ⋮ menu row (TASK.md: "in the main top menu"), with no
+  drawers. A contact's page is the main list in a mode of its own, their card its first row, so
+  paging, j/k and opening a message are the list's. Suggestions only for known contacts, as the
+  brief says; the people I write to who never wrote aren't contacts yet (Pending).
 ### 2026-12-12 Review fixes for recipients, drafts and Trash
 
 - [x] To and Cc keep the address after a quoted name containing angle brackets. The parser
