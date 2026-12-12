@@ -217,11 +217,20 @@ Phase 5 call it Phase 5.
       alike: all read if any had something unread, all unread if none had. The rows that leave
       shrink together, and one envelope flies; ⌘Z selects the first of them again and flies the
       envelope back to it.
+- [x] After the operator's look: one row marked and archived shrank as two (the row the envelope
+      flew from was named twice to `send_off`, which now takes each row once). Refused for all
+      the rows marked (`a` in the archive), they shake and stay marked, `v` still on; refused for
+      some, those stay marked (`MailList::keep_marked`, `Marks::narrow`).
+- [x] The memo's Reply-To at another domain no longer has a line under it ("Not the address it
+      came from…: check before you answer"): the row says it, red, and its tooltip where the
+      message came from.
 - Unit 270, off screen 844 (`marks` 66, new: counts, `4a` and its ⌘Z, marking and its stretches,
   acting on rows marked, `m` alike, the question once, contacts, a search; the tests that showed
   tabs with plain digits now press ⌘); the VM's `core`, `sent-thread`, `contacts`,
   `window` and `search` 238 (on the Slovak keyboard the key of 3 a count, ⌘ and the key of 2
-  Sent: `target/e2e-vm/20261212-174303/`).
+  Sent: `target/e2e-vm/20261212-174303/`). After the fixes: unit 271, off screen 858 (`marks`
+  80: one row marked leaving alone, the row under it never pushed down; `a` refused in the
+  archive, the rows staying marked), the VM's `core` 143 (`target/e2e-vm/20261212-175330/`).
 
 
 ### 2026-12-12: Phase 5.1, the operator's picks built (branch `phase-5.1`)
