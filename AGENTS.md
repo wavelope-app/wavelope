@@ -336,7 +336,7 @@ attachment's path: `images.rs`);
 - Addresses: what the app shows is `Address::display`, `Name · email` (the dot faint where it can
   be: `ui::name_dot`, `TextField::addresses`), never with angle brackets; what's stored, sent and
   written into a message (the "wrote:" line of a quote) is `Address::header`, `Name <email>`. The
-  To and Cc fields show the one and save the other (`ComposeView::draft`); `parse_list` reads
+  To, Cc and Bcc fields show the one and save the other (`ComposeView::draft`); `parse_list` reads
   both.
 - Errors: the `Store` returns a `Result` from everything that reads or writes; a view that can
   only go on logs it with `LogErr::log_err` (`failed to …`, with its causes, on stderr).

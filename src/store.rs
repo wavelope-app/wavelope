@@ -764,7 +764,7 @@ impl Store {
                 let updated = self.connection.execute(
                     "UPDATE emails SET to_addresses = ?2, cc_addresses = ?3, subject = ?4,
                          body = ?5, language = ?6, received_at = ?7, from_name = ?8,
-                         from_address = ?9, preview = ?10, rich = ?11
+                         from_address = ?9, preview = ?10, rich = ?11, bcc_addresses = ?12
                      WHERE id = ?1 AND role = 'draft'
                        AND (SELECT mailbox FROM threads WHERE id = thread_id) IS NOT 'trash'",
                     params![
@@ -779,6 +779,7 @@ impl Store {
                         me.email,
                         preview(&draft.body),
                         draft.rich,
+                        draft.bcc,
                     ],
                 )?;
                 if updated == 0 {
@@ -797,8 +798,8 @@ impl Store {
                 store.connection.execute(
                     "INSERT INTO emails (thread_id, role, seen, from_name, from_address,
                                          to_addresses, cc_addresses, subject, body, language,
-                                         received_at, in_reply_to, preview, rich)
-                     VALUES (?1, 'draft', 1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12)",
+                                         received_at, in_reply_to, preview, rich, bcc_addresses)
+                     VALUES (?1, 'draft', 1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13)",
                     params![
                         thread,
                         me.name,
@@ -812,6 +813,7 @@ impl Store {
                         in_reply_to,
                         preview(&draft.body),
                         draft.rich,
+                        draft.bcc,
                     ],
                 )?;
                 Ok(EmailId(store.connection.last_insert_rowid()))

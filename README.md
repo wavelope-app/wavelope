@@ -176,8 +176,9 @@ What it's for:
   meanwhile); a reply only opened, with nothing written, isn't kept. Sent, a new message's envelope
   flies to the Sent tab, and the page goes back to where it was written from, as closing it does;
   a reply stays in its thread, the current message. Drafts themselves cannot be replied to.
-  If a draft fails to save, the editor stays open with the error so you can retry. In To and Cc,
-  angle brackets inside a quoted name stay part of the name.
+  If a draft fails to save, the editor stays open with the error so you can retry. Its fields are
+  To, Cc, Bcc (kept with the draft, and with the message sent) and Subject, Tab going down them.
+  In To, Cc and Bcc, angle brackets inside a quoted name stay part of the name.
 - **Writing in rich text**, with no markers: what's written looks as it will. `⌘B`, `⌘I`, `⌘⇧X`
   and `⌘E` make the selection (or what's typed next) bold, italic, struck through or monospaced;
   `⌘⌥1`–`⌘⌥3` a heading and `⌘⌥0` text again; `⌘⇧8` and `⌘⇧7` a bulleted or numbered list, as
@@ -272,7 +273,7 @@ What it's for:
 - **Selectable text.** A message's subject, the band's address and the body select with the mouse
   (drag, double-click a word, triple-click a paragraph); `⌘C` copies the selection.
 - **Names and addresses.** A name and its address on one line have a faint dot between them,
-  `Jana Nováková · jana@example.sk`, with no angle brackets: the To and Cc fields (which take
+  `Jana Nováková · jana@example.sk`, with no angle brackets: the To, Cc and Bcc fields (which take
   either; a message's header has the usual `Jana Nováková <jana@example.sk>`, and so does the
   database). An address is always in a monospaced font (the system's SF Mono): in a list (a sender
   without a name), the band over a new sender's message, a message's text, the fields where one's

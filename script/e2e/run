@@ -595,6 +595,7 @@ scenario_compose() {
   check "a .sk recipient switches it to Slovak" wait_for 3 log_since "compose language: sk_SK"
   key $KEY_TAB
   key $KEY_TAB
+  key $KEY_TAB
   type_text "Silvester na chatee"
   key $KEY_TAB
   check "Tab out of the subject checks its last word too" \

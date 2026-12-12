@@ -2163,6 +2163,7 @@ mod tests {
         let draft = |in_reply_to: Option<EmailId>| Draft {
             to: "jana.novakova@zoznam.sk".into(),
             cc: String::new(),
+            bcc: String::new(),
             subject: "Re: Večera v sobotu?".into(),
             body: "Prídeme.".into(),
             rich: None,

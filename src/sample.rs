@@ -834,6 +834,7 @@ pub fn seed_at(store: &Store, now: DateTime<Utc>) -> Result<()> {
             &Draft {
                 to: "Sarah Miller <sarah@millerlabs.io>".into(),
                 cc: String::new(),
+                bcc: String::new(),
                 subject: "Re: Q4 numbers".into(),
                 body: "Thanks Sarah, could you also".into(),
                 rich: None,
@@ -855,6 +856,7 @@ pub fn seed_at(store: &Store, now: DateTime<Utc>) -> Result<()> {
             let draft = Draft {
                 to: sent.to.into(),
                 cc: String::new(),
+                bcc: String::new(),
                 subject: sent.subject.into(),
                 body: sent.body.into(),
                 rich: None,
@@ -879,6 +881,7 @@ pub fn seed_at(store: &Store, now: DateTime<Utc>) -> Result<()> {
             &Draft {
                 to: "Peter Horváth <peter@horvath.sk>".into(),
                 cc: String::new(),
+                bcc: String::new(),
                 subject: "Re: Chata cez Silvestra".into(),
                 body: "Super, beriem aj sánky. Koľko nás bude?".into(),
                 rich: None,

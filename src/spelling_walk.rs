@@ -5,7 +5,7 @@
 //! goes on to the next the way the last key went; with none left that way, the cursor goes back
 //! to where it was before the first ⌘S, and the next ⌘S carries on from that word.
 //!
-//! The fields are a writer's, in their order (To, Cc, Subject, the text): those not
+//! The fields are a writer's, in their order (To, Cc, Bcc, Subject, the text): those not
 //! spellchecked have no misspelled words.
 
 use std::ops::Range;

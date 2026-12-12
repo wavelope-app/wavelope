@@ -1,5 +1,5 @@
-//! Writing a message, in the main window: To, Cc, Subject and the text, on a sheet of paper,
-//! spellchecked in the message's language, with that language's signature under it. A new
+//! Writing a message, in the main window: To, Cc, Bcc, Subject and the text, on a sheet of
+//! paper, spellchecked in the message's language, with that language's signature under it. A new
 //! message (or a forward, or a draft) is on a page of its own; a reply is at the bottom of the
 //! thread it answers (`EmailView::reply`). Along the bottom of the sheet, what can be done to it,
 //! each led by its key (`render_buttons`).
@@ -130,12 +130,19 @@ struct Start {
 enum Field {
     To,
     Cc,
+    Bcc,
     Subject,
     Body,
 }
 
 impl Field {
-    const ALL: [Field; 4] = [Field::To, Field::Cc, Field::Subject, Field::Body];
+    const ALL: [Field; 5] = [
+        Field::To,
+        Field::Cc,
+        Field::Bcc,
+        Field::Subject,
+        Field::Body,
+    ];
 
     /// The field below this one (`forward`), or above.
     fn step(self, forward: bool) -> Option<Field> {
@@ -151,7 +158,7 @@ impl Field {
     fn placeholder(self) -> &'static str {
         match self {
             Field::To => "Recipients",
-            Field::Cc => "",
+            Field::Cc | Field::Bcc => "",
             Field::Subject => "Subject",
             Field::Body => "Write your message…",
         }
@@ -164,7 +171,7 @@ impl Field {
 
     /// Addresses, shown as the app shows them (`TextField::address_list`).
     fn addresses(self) -> bool {
-        matches!(self, Field::To | Field::Cc)
+        matches!(self, Field::To | Field::Cc | Field::Bcc)
     }
 }
 
@@ -182,6 +189,7 @@ fn start(store: &Store, default: Language, kind: ComposeKind) -> anyhow::Result<
             draft: Draft {
                 to: String::new(),
                 cc: String::new(),
+                bcc: String::new(),
                 subject: String::new(),
                 body: String::new(),
                 rich: None,
@@ -223,6 +231,7 @@ fn start(store: &Store, default: Language, kind: ComposeKind) -> anyhow::Result<
                 draft: Draft {
                     to: address::header_list(&to),
                     cc: address::header_list(&cc),
+                    bcc: String::new(),
                     subject: format::reply_subject(&email.subject),
                     body: String::new(),
                     rich: Some(format::reply_body(&email).to_json()),
@@ -240,6 +249,7 @@ fn start(store: &Store, default: Language, kind: ComposeKind) -> anyhow::Result<
                 draft: Draft {
                     to: String::new(),
                     cc: String::new(),
+                    bcc: String::new(),
                     subject: format::forward_subject(&email.subject),
                     body: String::new(),
                     rich: Some(format::forward_body(&email).to_json()),
@@ -257,6 +267,7 @@ fn start(store: &Store, default: Language, kind: ComposeKind) -> anyhow::Result<
                 draft: Draft {
                     to: email.to,
                     cc: email.cc,
+                    bcc: email.bcc,
                     subject: email.subject,
                     body: email.body,
                     rich: email.rich,
@@ -297,6 +308,7 @@ pub struct ComposeView {
     saved: Option<Draft>,
     to: Entity<TextField>,
     cc: Entity<TextField>,
+    bcc: Entity<TextField>,
     subject: Entity<TextField>,
     body: Entity<TextField>,
     /// A reply's quote at the end (with "On …, … wrote:"), kept out of the text while it's
@@ -412,6 +424,7 @@ impl ComposeView {
         };
         let to = new_field(Field::To, &draft.to, window, cx);
         let cc = new_field(Field::Cc, &draft.cc, window, cx);
+        let bcc = new_field(Field::Bcc, &draft.bcc, window, cx);
         let subject = new_field(Field::Subject, &draft.subject, window, cx);
         let body = new_field(Field::Body, &draft.body, window, cx);
         // Written as rich text: a reply's quote, a draft's formatting.
@@ -428,7 +441,10 @@ impl ComposeView {
         });
 
         let mut subscriptions = Vec::new();
-        for (field, entity) in Field::ALL.into_iter().zip([&to, &cc, &subject, &body]) {
+        for (field, entity) in Field::ALL
+            .into_iter()
+            .zip([&to, &cc, &bcc, &subject, &body])
+        {
             subscriptions.push(cx.subscribe_in(
                 entity,
                 window,
@@ -482,6 +498,7 @@ impl ComposeView {
             saved: start.draft_id.map(|_| draft.clone()),
             to,
             cc,
+            bcc,
             subject,
             body,
             quote,
@@ -536,6 +553,7 @@ impl ComposeView {
         match field {
             Field::To => &self.to,
             Field::Cc => &self.cc,
+            Field::Bcc => &self.bcc,
             Field::Subject => &self.subject,
             Field::Body => &self.body,
         }
@@ -561,7 +579,7 @@ impl ComposeView {
     }
 
     /// The fields in their order, as ⌘S goes through them (`Field as usize`).
-    fn fields(&self) -> [Entity<TextField>; 4] {
+    fn fields(&self) -> [Entity<TextField>; 5] {
         Field::ALL.map(|field| self.field(field).clone())
     }
 
@@ -595,7 +613,8 @@ impl ComposeView {
         self.leave_field(window, cx);
         let next = match self.focused_field(window, cx) {
             Some(Field::To) => Field::Cc,
-            Some(Field::Cc) => Field::Subject,
+            Some(Field::Cc) => Field::Bcc,
+            Some(Field::Bcc) => Field::Subject,
             _ => Field::Body,
         };
         self.focus_field(next, next != Field::Body, window, cx);
@@ -610,7 +629,8 @@ impl ComposeView {
         self.leave_field(window, cx);
         let previous = match self.focused_field(window, cx) {
             Some(Field::Body) => Field::Subject,
-            Some(Field::Subject) => Field::Cc,
+            Some(Field::Subject) => Field::Bcc,
+            Some(Field::Bcc) => Field::Cc,
             _ => Field::To,
         };
         self.focus_field(previous, true, window, cx);
@@ -629,6 +649,7 @@ impl ComposeView {
         Draft {
             to: header(&self.to),
             cc: header(&self.cc),
+            bcc: header(&self.bcc),
             subject: self.subject.read(cx).text().to_string(),
             body: body.to_text(),
             rich: Some(body.to_json()),
@@ -640,6 +661,7 @@ impl ComposeView {
     fn is_blank(draft: &Draft) -> bool {
         draft.to.is_empty()
             && draft.cc.is_empty()
+            && draft.bcc.is_empty()
             && draft.subject.trim().is_empty()
             && draft.body.trim().is_empty()
     }
@@ -830,7 +852,7 @@ impl ComposeView {
             return;
         }
         let draft = self.draft(cx);
-        let recipients = address::parse_list(&format!("{}, {}", draft.to, draft.cc));
+        let recipients = address::parse_list(&format!("{}, {}, {}", draft.to, draft.cc, draft.bcc));
         if address::parse_list(&draft.to).is_empty() {
             self.error = Some("Who is it to? Add a recipient.".into());
             cx.notify();
@@ -969,6 +991,7 @@ impl ComposeView {
                     .child(error)
             }))
             .child(self.render_row("Cc", Field::Cc, cx))
+            .child(self.render_row("Bcc", Field::Bcc, cx))
             .child(self.render_row("Subject", Field::Subject, cx))
             .child(
                 div()
@@ -1268,6 +1291,7 @@ mod tests {
         let draft = Draft {
             to: "Jana <jana@example.com>".into(),
             cc: String::new(),
+            bcc: String::new(),
             subject: "Re: Lunch".into(),
             body: "Áno".into(),
             rich: None,

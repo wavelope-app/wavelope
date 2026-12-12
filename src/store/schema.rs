@@ -441,6 +441,8 @@ pub(super) const MIGRATIONS: &[&str] = &[
      SELECT a.address AS address, c.name AS name, c.approved AS approved, c.news AS news,
             c.blocked AS blocked, c.first_seen_at AS first_seen_at, c.id AS contact_id
      FROM contact_addresses a JOIN contacts c ON c.id = a.contact_id;",
+    // 12: Bcc, of a message written (a draft's, and kept as it's sent).
+    "ALTER TABLE emails ADD COLUMN bcc_addresses TEXT NOT NULL DEFAULT '';",
 ];
 
 /// Takes the database to version `to` with `sql`, in one transaction, which it commits only if

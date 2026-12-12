@@ -659,9 +659,9 @@ impl TextField {
         self
     }
 
-    /// Is a list of addresses (To, Cc), or one: as `addresses`, but what's being typed where an
-    /// address goes is one already (`address::list_spans`), so it doesn't change font when it's
-    /// whole.
+    /// Is a list of addresses (To, Cc, Bcc), or one: as `addresses`, but what's being typed where
+    /// an address goes is one already (`address::list_spans`), so it doesn't change font when
+    /// it's whole.
     pub fn address_list(mut self) -> Self {
         self.addresses = Some(Addresses::List);
         self.content_changed();

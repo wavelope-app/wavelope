@@ -163,6 +163,8 @@ pub struct Email {
     pub reply_to: String,
     pub to: String,
     pub cc: String,
+    /// Mine (a draft's, one sent): who else had it, unseen by the others.
+    pub bcc: String,
     pub subject: String,
     /// The plain text of what its sheet shows.
     pub body: String,
@@ -399,6 +401,7 @@ pub enum Purge {
 pub struct Draft {
     pub to: String,
     pub cc: String,
+    pub bcc: String,
     pub subject: String,
     /// What's written, as text (`Rich::to_text`): searched, and what a list shows.
     pub body: String,

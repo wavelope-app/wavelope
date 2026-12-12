@@ -163,6 +163,7 @@ fn a_thread_moves_whole_mine_only_into_and_out_of_the_trash() {
     let draft = Draft {
         to: "a@x.com".into(),
         cc: String::new(),
+        bcc: String::new(),
         subject: "Re: Plans".into(),
         body: "Yes".into(),
         rich: None,
@@ -361,6 +362,7 @@ fn a_list_has_a_row_for_each_thread_under_its_subject_by_when_it_was_last_writte
     let reply = Draft {
         to: "a@x.com".into(),
         cc: String::new(),
+        bcc: String::new(),
         subject: "Re: Plans".into(),
         body: "Good".into(),
         rich: None,
@@ -600,6 +602,7 @@ fn drafts_are_saved_then_sent_with_the_signature_and_language_remembered() {
     let mut draft = Draft {
         to: "Jana <jana@example.com>".into(),
         cc: String::new(),
+        bcc: String::new(),
         subject: "Ahoj".into(),
         body: "Ako sa máš?".into(),
         rich: None,
@@ -702,6 +705,7 @@ fn the_trash_remembers_where_a_thread_was() {
     let draft = Draft {
         to: "b@y.com".into(),
         cc: String::new(),
+        bcc: String::new(),
         subject: "Draft".into(),
         body: String::new(),
         rich: None,
@@ -736,6 +740,7 @@ fn a_reply_goes_into_the_thread_of_what_it_answers_once_its_sent() {
         let draft = Draft {
             to: "a@x.com".into(),
             cc: String::new(),
+            bcc: String::new(),
             subject: "Re: Plans".into(),
             body: "Yes".into(),
             rich: None,
@@ -1140,6 +1145,7 @@ fn a_draft_keeps_its_preview_up_to_date() {
     let mut draft = Draft {
         to: "a@x.com".into(),
         cc: String::new(),
+        bcc: String::new(),
         subject: "Plans".into(),
         body: "First go.".into(),
         rich: None,
@@ -1170,6 +1176,7 @@ fn a_draft_written_as_rich_text_goes_as_html_too() {
     let draft = Draft {
         to: "a@x.com".into(),
         cc: String::new(),
+        bcc: String::new(),
         subject: "Shopping".into(),
         body: body.to_text(),
         rich: Some(body.to_json()),
@@ -1513,6 +1520,7 @@ fn a_message_waiting_to_be_sent_stays_in_the_trash_until_its_gone() {
     let draft = Draft {
         to: "jana@example.com".into(),
         cc: String::new(),
+        bcc: String::new(),
         subject: "Ahoj".into(),
         body: "Ako sa máš?".into(),
         rich: None,
@@ -1547,6 +1555,7 @@ fn a_thread_in_the_trash_is_deleted_for_good_on_its_own_but_what_waits_to_be_sen
     let draft = Draft {
         to: "a@x.com".into(),
         cc: String::new(),
+        bcc: String::new(),
         subject: "Re: A".into(),
         body: "Hello".into(),
         rich: None,
@@ -1606,6 +1615,7 @@ fn mail_sent_has_a_message_id_and_a_reply_the_references_of_what_it_answers() {
     let reply = Draft {
         to: "jana@b.sk".into(),
         cc: String::new(),
+        bcc: String::new(),
         subject: "Re: Chata".into(),
         body: "Áno".into(),
         rich: None,
@@ -2034,4 +2044,50 @@ fn a_contacts_picture_is_saved_with_it_and_taken_off() {
     store.save_contact(&edit).unwrap();
     assert!(!store.contact(jana.id).unwrap().unwrap().has_picture);
     assert_eq!(store.contact_picture(jana.id).unwrap(), None);
+}
+
+#[test]
+fn a_drafts_bcc_is_kept_as_its_written_and_as_its_sent() {
+    let store = Store::open_in_memory().unwrap();
+    let mut draft = Draft {
+        to: "a@x.com".into(),
+        cc: String::new(),
+        bcc: "Boss <boss@x.com>".into(),
+        subject: "Plans".into(),
+        body: "First go.".into(),
+        rich: None,
+        language: Language::EnglishUs,
+        in_reply_to: None,
+    };
+    let id = store.save_draft(None, &draft, at(0)).unwrap();
+    assert_eq!(store.email(id).unwrap().unwrap().bcc, "Boss <boss@x.com>");
+    draft.bcc = "Boss <boss@x.com>, Eva <eva@x.com>".into();
+    store.save_draft(Some(id), &draft, at(1)).unwrap();
+    store.send_draft(id, "Me", at(2)).unwrap();
+    let sent = store.email(id).unwrap().unwrap();
+    assert_eq!(sent.role, Role::Sent);
+    assert_eq!(sent.bcc, "Boss <boss@x.com>, Eva <eva@x.com>");
+}
+
+#[test]
+fn a_version_11_database_gets_bcc_its_messages_with_none() {
+    let connection = Connection::open_in_memory().unwrap();
+    connection
+        .execute_batch(&format!(
+            "{SCHEMA} {} PRAGMA user_version = 11;",
+            MIGRATIONS[..10].join(" ")
+        ))
+        .unwrap();
+    connection
+        .execute_batch(
+            "INSERT INTO threads (id) VALUES (1);
+             INSERT INTO emails (id, thread_id, role, seen, from_name, from_address,
+                                 to_addresses, cc_addresses, subject, body, received_at)
+             VALUES (1, 1, 'draft', 1, 'Me', 'me@example.com', 'a@x.com', 'b@x.com',
+                     'Plans', 'Hi', '2026-01-01T09:00:00.000Z');",
+        )
+        .unwrap();
+    let store = Store::with_connection(connection, None).unwrap();
+    let draft = store.email(EmailId(1)).unwrap().unwrap();
+    assert_eq!((draft.cc.as_str(), draft.bcc.as_str()), ("b@x.com", ""));
 }

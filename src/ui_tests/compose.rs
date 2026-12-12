@@ -34,6 +34,8 @@ pub fn run(ui: &mut Ui) -> Checked {
     let slovak = ui.log_since("compose language: sk_SK");
     ui.check("a .sk recipient switches it to Slovak", slovak)?;
     ui.key("tab tab");
+    ui.type_text("mama@example.sk");
+    ui.key("tab");
     ui.type_text("Silvester na chatee");
     // Leaving the subject checks its last word too: a blur, which gpui sends only to an active
     // window (the VM's).
@@ -86,6 +88,14 @@ pub fn run(ui: &mut Ui) -> Checked {
         "keeping the draft, in Slovak",
         kept.as_str(),
         "sk_SK|Beriem aj sánky.",
+    )?;
+    let bcc = ui.sql(&format!(
+        "select bcc_addresses from {MAIL} where subject = 'Silvester na chatee'"
+    ));
+    ui.equals(
+        "Bcc, under Cc, kept with it",
+        bcc.as_str(),
+        "mama@example.sk",
     )?;
     let silvester: i64 = draft_titled(ui, "Silvester na chatee").parse().unwrap();
     let flew = ui.log_since(&format!("flew email {silvester} to drafts"));
@@ -239,7 +249,7 @@ pub fn run(ui: &mut Ui) -> Checked {
     ui.key_logs("w", "w starts a new message", "opened compose (New)")?;
     ui.wait(ms(500));
     ui.type_text("nobody@example.com");
-    ui.key("tab tab");
+    ui.key("tab tab tab");
     ui.type_text("Not");
     // Saved as it's written, a moment after the last change: the first save, in the middle of the
     // subject, leaves the keyboard there (in the VM, what was typed after it once went missing).

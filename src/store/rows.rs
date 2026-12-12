@@ -34,8 +34,8 @@ fn place_columns() -> String {
 pub(super) fn email_select() -> String {
     format!(
         "SELECT e.id, {}, e.seen, {FROM_NAME}, e.from_address, e.reply_to, e.to_addresses,
-                e.cc_addresses, e.subject, e.body, e.remote_images, e.language, e.received_at,
-                e.in_reply_to, e.html IS NOT NULL AS has_html, e.rich
+                e.cc_addresses, e.bcc_addresses, e.subject, e.body, e.remote_images, e.language,
+                e.received_at, e.in_reply_to, e.html IS NOT NULL AS has_html, e.rich
          FROM emails e JOIN threads t ON t.id = e.thread_id",
         place_columns()
     )
@@ -57,6 +57,7 @@ pub(super) fn email_row(row: &Row) -> rusqlite::Result<Email> {
         reply_to: row.get("reply_to")?,
         to: row.get("to_addresses")?,
         cc: row.get("cc_addresses")?,
+        bcc: row.get("bcc_addresses")?,
         subject: row.get("subject")?,
         body: row.get("body")?,
         remote_images: row.get::<_, i64>("remote_images")? as usize,
