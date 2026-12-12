@@ -48,6 +48,17 @@ Newest first within each section. See TASK.md for the brief.
 - [ ] Images from the web are fetched again each launch (gpui's asset cache is in memory): a
       cache on disk, by URL, would save it (and say less to the sender about when it's read).
 
+### Phase 5.1: the operator's picks (branch `phase-5.1`)
+
+- [ ] Pick from `references/recipients.html`: which way a thread shows who each message went to
+      (now, memo, a line above, faces, pills, cast), and the Reply-To cue that replaces the red
+      line under a sender's name.
+- [ ] Pick from `references/address-pills.html`: a style for To, Cc and Bcc as pills (tinted,
+      solid, outlined, with addresses, picture), the Reply-To cue on a reply (the pill and a note,
+      or the pill alone), long lists wrapped or folded.
+- [ ] Then build them: the pills replace `address_list`'s text (`Name · email, `) in compose, and
+      what a thread shows goes in `EmailView`, with the band's address and the margin's line.
+
 ### Phase 5 follow-ups (contacts)
 
 - [ ] Contacts live only here: a name, an address or a picture edited isn't queued for the
@@ -175,6 +186,33 @@ Phase 5 call it Phase 5.
       Slovak reply marks its words as misspelled).
 
 ## Done
+
+### 2026-12-12: Phase 5.1, the mockups (branch `phase-5.1`)
+
+- [x] `references/recipients.html`: who a message went to, on each message of a thread, so a
+      group thread shows who's in it and who's only copied. Six ways: as now (the red Reply-To
+      line under the name, to compare), memo rows at the top of the sheet, a line above it,
+      faces in the margin, read-only pills, and the thread's cast under the subject with only
+      what's news on each sheet (someone added or left out, only copied to me, not to me by name,
+      Bcc on mine). You first, in bold; "and N others" past six; the address on a hover or with
+      every name; pictures or none (TASK.md's "No profile photos?"); the main window or a
+      message's own; light and dark; seven threads (a group, copied, a list, Reply-To elsewhere
+      and on the same domain, just to me, fourteen people).
+- [x] The Reply-To cue, in place of the red line under the name: in each way, red where the
+      Reply-To's domain isn't the sender's (a row or pill marked with ↩, a badge on their
+      picture), gray where it is (a company's hello@ or support@).
+- [x] `references/address-pills.html`: To, Cc and Bcc as blue pills with an ×, in five styles
+      (tinted, solid, outlined, with addresses, a picture at the left end), live: compose's
+      suggestions; Return, Tab or a comma making a pill; ⌫ selecting the last, again removing
+      it; ← and → through them; a double-click to edit (back in its place; Escape keeps it as it
+      was). An address no contact has is a gray pill in mono; what isn't an address a red one,
+      wavy, to fix before sending. A selected pill shows its address, so which of a contact's it
+      is shows before sending.
+- [x] The same cue on a reply's To: the Reply-To's pill with a red ↩ and a ring, and a note
+      under To saying where the message came from, with a button to reply there instead (and
+      Undo); or the pill alone, its ↩ doing the same.
+- Checked in headless Chrome: screenshots of every way and case, and a script through the fields
+      (typing, picking, ⌫, ←/→, editing, ×, leaving a field, the swap and its Undo, folding).
 
 ### 2026-12-12: ⌃D and ⌃U take the selection along; the card over a page sooner
 
