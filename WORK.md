@@ -224,6 +224,8 @@ Phase 5 call it Phase 5.
 - [x] The memo's Reply-To at another domain no longer has a line under it ("Not the address it
       came from…: check before you answer"): the row says it, red, and its tooltip where the
       message came from.
+- [x] Nor does the memo say "Not to you by name: through a list, or a Bcc." A list's message
+      shows its To (the list); one naming nobody (a Bcc) has no memo (`Memo::of`).
 - Unit 270, off screen 844 (`marks` 66, new: counts, `4a` and its ⌘Z, marking and its stretches,
   acting on rows marked, `m` alike, the question once, contacts, a search; the tests that showed
   tabs with plain digits now press ⌘); the VM's `core`, `sent-thread`, `contacts`,
