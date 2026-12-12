@@ -241,6 +241,11 @@ To/Cc/Bcc fields contact autocomplete using a dropdown menu of matches, matched 
 
 When in the contacts section, the search searches contacts only.
 
+### Phase 5.1
+
+- Create a HTML mockup how To:, Cc: and Bcc: should display on top of a message in thread view, because currently I can't see important details about group emails.
+- Create a HTML mockup, with variations on how to display contacts in To:, Cc: and Bcc: fields, as blue pills, with an X to remove.
+
 ## Phase 6
 
 - [Stalwart](https://stalw.art/) for local JMAP server to develop against. Test suite integration against it.
