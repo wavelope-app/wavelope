@@ -48,7 +48,9 @@ What it's for:
   (`5`), lists them in alphabetical order, case and diacritics aside (Čapek among the Cs), under
   their letters, each on a card of their own: picture, name (or the address, without one), primary
   address, and what they are if not simply known (New sender, Blocked, News). `j`/`k`, `h`/`l`
-  from letter to letter, `g`/`G`; Return (or a click) opens their page.
+  from letter to letter, `g`/`G`; Return (or a click) opens their page. New contact, under the
+  title (or `n`), adds one by hand: known (approved) from the start, their page shown once
+  they're saved.
 - **A page for each person.** A contact's page is their card over all their mail: their picture,
   name and addresses (the primary first), what they are (Known, New sender, Blocked, and what that
   means), and a switch for where their mail goes, Sort through or News (from then on, and what of
@@ -398,6 +400,7 @@ outside the repo, each message in the mailbox the file gives it.
 | `⌃D` / `⌃U` | Half a page down, up, gliding there (as Neovim with smooth scrolling); again on the way, it adds up. The selection (in a thread, the current message) stays where it is, and the mouse picks nothing as the page goes by under it, until it's moved |
 | Escape, `⌘[` | Back to the list; close the search |
 | `i` | In Contacts: edit the contact (on their page, or selected on the index) |
+| `n` | In Contacts: add one |
 | `1`…`5` / `⌘1`…`⌘5` | The tabs: Inbox, Sent, News, Drafts, Contacts (the number row by position, so on Slovak too); the drawers open with `⇧` and their keys |
 | `⌥Tab` / `⇧⌥Tab` | The next, previous tab, around (from a drawer, from the Inbox tab) |
 | `Tab` / `⇧Tab` | The inbox's next, previous drawer, around (from another tab, Sort through) |
@@ -588,7 +591,8 @@ the index): her name and another address saved with Return, `⌘S` and `⌘Retur
 another and one taken off, an address that isn't one refused and Escape leaving it, and Rust
 Digest's address moved to her, its issue out of News with it; drops a file that isn't a picture
 on hers (refused) and a landscape picture (taken, square), saved and drawn on the index, her card
-and beside her message, then removed. Each scenario's log, database and pictures (drawn by the renderer: no
+and beside her message, then removed; and adds Zuzana by hand (New contact refusing nothing
+written, then `n`), known, on her page, under Z. Each scenario's log, database and pictures (drawn by the renderer: no
 title bar's buttons) are in `target/ui-tests/<scenario>/`, in Display P3 as the window draws them (the file says so).
 The app's animations and countdowns go by gpui's clock too (`crate::now`, the real one in the
 app), so a check of something moving, or a picture of it, draws a frame every 16 ms of it, at

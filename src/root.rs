@@ -618,7 +618,8 @@ impl Root {
             _ => {}
         }
         match (saved, &self.page) {
-            (Some(id), Page::Contacts) if editing.is_none() => {
+            // A new one: their page.
+            (Some(id), _) if editing.is_none() => {
                 self.show_contact(id, false, window, cx);
                 return;
             }
@@ -2002,6 +2003,12 @@ impl Render for Root {
             .on_action(
                 cx.listener(|this, _: &EditContact, window, cx| this.edit_contact(window, cx)),
             )
+            .on_action(cx.listener(|this, _: &NewContact, window, cx| {
+                if this.in_contacts && !matches!(this.page, Page::EditContact { .. }) {
+                    debug_log(format_args!("adding a contact"));
+                    this.open_editor(None, window, cx);
+                }
+            }))
             .on_action(cx.listener(Self::dismiss))
             .on_action(cx.listener(Self::go_back))
             .on_action(cx.listener(Self::find))

@@ -84,6 +84,7 @@ actions!(
         ShowBlocked,
         ShowContacts,
         EditContact,
+        NewContact,
         NextDrawer,
         PreviousDrawer,
         NextTab,
@@ -221,6 +222,7 @@ pub fn bind_keys(cx: &mut App) {
         KeyBinding::new(CONTACTS_DIGIT.1, ShowContacts, tabs),
         // In the Contacts tab: the contact on its page, or the one selected on the index.
         KeyBinding::new("i", EditContact, Some("Contacts && !TextField && !Modal")),
+        KeyBinding::new("n", NewContact, Some("Contacts && !TextField && !Modal")),
     ]);
     cx.bind_keys([
         // ⌘ versions first: the first key bound to an action is the one a menu would show.

@@ -9,13 +9,15 @@
 use std::time::Instant;
 
 use gpui::{
-    AnyElement, App, Context, EventEmitter, FocusHandle, Focusable, KeyBinding, ListAlignment,
-    ListState, MouseButton, SharedString, Window, canvas, div, list, prelude::*, px,
+    AnyElement, App, ClickEvent, Context, EventEmitter, FocusHandle, Focusable, KeyBinding,
+    ListAlignment, ListOffset, ListState, MouseButton, SharedString, Window, canvas, div, list,
+    prelude::*, px,
 };
 
 use crate::LogErr;
 use crate::contacts;
 use crate::debug_log as log;
+use crate::keys::NewContact;
 use crate::layout::{self, Layout};
 use crate::mail_list::{
     self, HEADING_BOTTOM, HEADING_GAP, HEADING_LINE_HEIGHT, HEADING_UNDER_TITLE, OpenSelected,
@@ -25,7 +27,7 @@ use crate::mail_list::{
 use crate::margin;
 use crate::store::{Contact, ContactId, ContactStatus, Store};
 use crate::theme::{self, Theme, UI_SCALE, theme, ui_px};
-use crate::ui;
+use crate::ui::{self, ButtonKind};
 
 pub fn bind_keys(cx: &mut App) {
     let context = Some("ContactList");
@@ -53,6 +55,8 @@ const ADDRESS_SIZE: f32 = 14. * UI_SCALE;
 const ADDRESS_LINE_HEIGHT: f32 = 20. * UI_SCALE;
 /// What an empty index (or search) says, and the room under the last card.
 const EMPTY_HEIGHT: f32 = 160.;
+/// New contact's row: a button with its key (`ui::key_button`), and a little room under it.
+const ADD_HEIGHT: f32 = 34. * UI_SCALE + 6.;
 const LIST_BOTTOM: f32 = 40.;
 
 pub enum ContactListEvent {
@@ -63,6 +67,8 @@ pub enum ContactListEvent {
 enum Row {
     /// "Contacts", underlined in the tab's rose.
     Title,
+    /// New contact (`n`), under it.
+    Add,
     /// The letter over the contacts whose names start with it.
     Letter(SharedString),
     Contact(usize),
@@ -156,9 +162,30 @@ impl ContactList {
         };
         self.set_selected(contact.id);
         if let Some(row) = self.rows.iter().position(|row| *row == Row::Contact(index)) {
-            self.list_state.scroll_to_reveal_item(row);
+            self.reveal(row);
         }
         cx.notify();
+    }
+
+    /// Scrolls row `row` into sight, by the rows' heights (all known: gpui's list knows only
+    /// those it has drawn, none just after a reload).
+    fn reveal(&mut self, row: usize) {
+        let top: f32 = (0..row).map(|index| row_height(&self.rows, index)).sum();
+        let bottom = top + row_height(&self.rows, row);
+        let scroll_top = self.list_state.logical_scroll_top();
+        let scroll = (0..scroll_top.item_ix)
+            .map(|index| row_height(&self.rows, index))
+            .sum::<f32>()
+            + scroll_top.offset_in_item.as_f32();
+        let viewport = self.list_state.viewport_bounds().size.height.as_f32();
+        let to = if top < scroll || viewport <= 0. {
+            top
+        } else if bottom > scroll + viewport {
+            bottom - viewport
+        } else {
+            return;
+        };
+        self.list_state.scroll_to(offset_at(&self.rows, to));
     }
 
     fn select_next(&mut self, _: &SelectNext, _: &mut Window, cx: &mut Context<Self>) {
@@ -236,6 +263,35 @@ impl ContactList {
                 )
                 .pb(px(TITLE_BOTTOM))
                 .into_any_element()
+            }
+            Row::Add => {
+                let theme = theme(cx);
+                div()
+                    .flex()
+                    .justify_center()
+                    .child(
+                        ui::key_button("new contact", "New contact", "N", ButtonKind::Plain, theme)
+                            .relative()
+                            .on_click(|_: &ClickEvent, window, cx| {
+                                window.dispatch_action(Box::new(NewContact), cx)
+                            })
+                            .child(
+                                canvas(
+                                    |bounds, _, _| {
+                                        layout::log_position(
+                                            "new contact button".into(),
+                                            bounds.center(),
+                                        )
+                                    },
+                                    |_, _, _, _| {},
+                                )
+                                .absolute()
+                                .top_0()
+                                .left_0()
+                                .size_full(),
+                            ),
+                    )
+                    .into_any_element()
             }
             Row::Letter(letter) => {
                 mail_list::render_heading(letter_above(&self.rows, index), letter.clone(), cx)
@@ -370,7 +426,7 @@ fn status_badges(contact: &Contact, theme: &Theme) -> Vec<gpui::Div> {
 /// The index's rows: its name, then each letter over its contacts; or, with none, what that
 /// means.
 fn rows(contacts: &[Contact]) -> Vec<Row> {
-    let mut rows = vec![Row::Title];
+    let mut rows = vec![Row::Title, Row::Add];
     if contacts.is_empty() {
         rows.push(Row::Empty {
             headline: "No contacts yet".into(),
@@ -395,7 +451,7 @@ fn rows(contacts: &[Contact]) -> Vec<Row> {
 fn letter_above(rows: &[Row], index: usize) -> f32 {
     match index.checked_sub(1).map(|before| &rows[before]) {
         None => 0.,
-        Some(Row::Title) => HEADING_UNDER_TITLE,
+        Some(Row::Title | Row::Add) => HEADING_UNDER_TITLE,
         Some(_) => HEADING_GAP,
     }
 }
@@ -404,10 +460,30 @@ fn row_height(rows: &[Row], index: usize) -> f32 {
     let last = index + 1 == rows.len();
     match &rows[index] {
         Row::Title => TITLE_TOP + TITLE_LINE_HEIGHT + TITLE_BOTTOM,
+        Row::Add => ADD_HEIGHT,
         Row::Letter(_) => letter_above(rows, index) + HEADING_LINE_HEIGHT + HEADING_BOTTOM,
         Row::Contact(_) if last => CARD_HEIGHT + SHEET_GAP + LIST_BOTTOM,
         Row::Contact(_) => CARD_HEIGHT + SHEET_GAP,
         Row::Empty { .. } => EMPTY_HEIGHT,
+    }
+}
+
+/// The list's place `scroll` down from its top: the row there, and how far into it.
+fn offset_at(rows: &[Row], scroll: f32) -> ListOffset {
+    let mut top = 0.;
+    for index in 0..rows.len() {
+        let height = row_height(rows, index);
+        if top + height > scroll {
+            return ListOffset {
+                item_ix: index,
+                offset_in_item: px(scroll - top),
+            };
+        }
+        top += height;
+    }
+    ListOffset {
+        item_ix: rows.len().saturating_sub(1),
+        offset_in_item: px(0.),
     }
 }
 
@@ -545,6 +621,6 @@ mod tests {
         let last = rows.len() - 1;
         assert!(row_height(&rows, last) > row_height(&rows, last - 1));
         // Nobody yet: the index says so.
-        assert!(matches!(super::rows(&[])[1], Row::Empty { .. }));
+        assert!(matches!(super::rows(&[])[2], Row::Empty { .. }));
     }
 }

@@ -2,7 +2,7 @@
 //! address (the empty field at the end grows another), the primary made another, one taken off,
 //! what's wrong said and nothing saved, Escape leaving it; an address that was someone else's
 //! moving here with its mail; her picture, an image dropped on it (choosing one is macOS's panel,
-//! which nothing reaches off screen), and taken off.
+//! which nothing reaches off screen), and taken off; a contact added by hand (New contact, `n`).
 
 use std::time::Duration;
 
@@ -200,5 +200,40 @@ pub fn run(ui: &mut Ui) -> Checked {
     let kept = ui.sql(&format!(
         "select picture is null from contacts where id = {jana}"
     ));
-    ui.equals("Remove takes it off", kept.as_str(), "1")
+    ui.equals("Remove takes it off", kept.as_str(), "1")?;
+
+    ui.step("New contact on the index (or n) adds one by hand: known, their page shown");
+    ui.key_logs("escape", "Escape: the index", "showed contacts")?;
+    let button = ui.at("new contact button").expect("New contact");
+    ui.log_mark();
+    ui.click(button);
+    let adding = ui.log_since("adding a contact");
+    ui.check("a click on New contact: an empty editor", adding)?;
+    ui.key_logs(
+        "enter",
+        "Return with nothing written says what's missing",
+        "couldn't save the contact: A contact needs an address.",
+    )?;
+    ui.key_logs("escape", "Escape leaves it", "cancelled adding a contact")?;
+    ui.key_logs("n", "n adds one too", "adding a contact")?;
+    ui.type_text("Zuzana Malá");
+    ui.key("tab");
+    ui.type_text("zuzana@example.sk");
+    ui.wait(Duration::from_millis(300));
+    ui.shot("new-contact");
+    ui.key_logs("enter", "Return adds her", "added contact ")?;
+    let zuzana = contact_of(ui, "zuzana@example.sk");
+    let shown = ui.log_since(&format!("showed contact {zuzana}"));
+    ui.check("her page shows", shown)?;
+    let known = ui.sql(&format!(
+        "select approved from contacts where id = {zuzana}"
+    ));
+    ui.equals("known: approved", known.as_str(), "1")?;
+    let empty = ui.log_since(&format!("loaded 0 emails for contact {zuzana}"));
+    ui.check("nothing from her yet", empty)?;
+    ui.wait(Duration::from_millis(300));
+    ui.shot("new-contact-page");
+    ui.key_logs("escape", "Escape: the index", "showed contacts")?;
+    let listed = ui.at(&format!("contact {zuzana} in the list")).is_some();
+    ui.check("listed, under Z, selected", listed)
 }
