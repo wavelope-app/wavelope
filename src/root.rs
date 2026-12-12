@@ -33,7 +33,7 @@ use crate::LogErr;
 
 use crate::compose::{ComposeEvent, ComposeKind, ComposeView, Place, save_before_leaving};
 use crate::confirm::{self, Asking, Asks, Words};
-use crate::contact_list::ContactList;
+use crate::contact_list::{ContactList, ContactListEvent};
 use crate::debug_log;
 use crate::email_view::EmailView;
 use crate::email_window;
@@ -46,7 +46,7 @@ use crate::mail::{self, MailAction, MailEvent};
 use crate::mail_list::{self, COLUMN_WIDTH, ListMode, MailList, MailListEvent};
 use crate::navigation::Tab;
 use crate::settings_page::SettingsPage;
-use crate::store::{EmailId, Mailbox, Purge, Role, Store};
+use crate::store::{ContactId, EmailId, Mailbox, Purge, Role, Store};
 use crate::tab_pill::{self, Slide};
 use crate::text_field::{self, TextField, TextFieldEvent};
 use crate::theme::{self, Theme, ThemeMode, theme, ui_px};
@@ -126,6 +126,47 @@ pub fn show_in_main_window(id: EmailId, cx: &mut App) {
         .ok();
 }
 
+/// Shows contact `id`'s page in the main window, from another window or its own (a click on a
+/// name, a picture or the band's address): back (Escape) goes to where it was. Once what's being
+/// done in a window now is done: the main window can't be updated from inside its own update.
+pub fn show_contact_in_main_window(id: ContactId, cx: &mut App) {
+    let Some(handle) = cx.try_global::<MainWindow>().map(|main| main.0) else {
+        return;
+    };
+    cx.defer(move |cx| {
+        handle
+            .update(cx, |root, window, cx| {
+                window.activate_window();
+                root.show_contact(id, true, window, cx);
+            })
+            .ok();
+    });
+}
+
+/// Where a contact's page was opened from (but the Contacts index), for back to go to: the tab,
+/// the list as it was, and the page.
+struct Back {
+    tab: Mailbox,
+    in_contacts: bool,
+    searching: bool,
+    mode: ListMode,
+    selected: Option<EmailId>,
+    page: Page,
+}
+
+impl Back {
+    /// What the toolbar's back button says, going there.
+    fn label(&self) -> SharedString {
+        match &self.page {
+            Page::Email(_) => "Message".into(),
+            Page::Contacts => "Contacts".into(),
+            _ if self.searching => "Search".into(),
+            _ if self.in_contacts => "Contacts".into(),
+            _ => self.tab.drawer_name().into(),
+        }
+    }
+}
+
 /// How long a flight back waits for its message to show before it lands in the middle.
 const RETURN_WAIT: Duration = Duration::from_millis(250);
 
@@ -186,6 +227,9 @@ pub struct Root {
     list: Entity<MailList>,
     /// The Contacts tab's index.
     contacts: Entity<ContactList>,
+    /// Where each contact's page open was opened from, the last last: back goes there. (Not from
+    /// the index: back from there is the index.) Picking a tab forgets them.
+    back: Vec<Back>,
     page: Page,
     search: Entity<TextField>,
     searching: bool,
@@ -241,6 +285,13 @@ impl Root {
                 MailListEvent::EmptyTrash => this.ask_empty_trash(window, cx),
             }),
             cx.subscribe_in(
+                &contacts,
+                window,
+                |this, _, event, window, cx| match event {
+                    ContactListEvent::Open(id) => this.show_contact(*id, false, window, cx),
+                },
+            ),
+            cx.subscribe_in(
                 &search,
                 window,
                 |this, search, event, window, cx| match event {
@@ -274,6 +325,7 @@ impl Root {
             in_contacts: false,
             list,
             contacts,
+            back: Vec::new(),
             page: Page::List,
             search,
             searching: false,
@@ -380,10 +432,11 @@ impl Root {
     ) {
         window.focus(&view.focus_handle(cx), cx);
         let landing = self.landing.clone();
-        // The drawers are over every message's page here (`root/drawers.rs`).
+        // The drawers are over every message's page here (`root/drawers.rs`), but in Contacts.
+        let under_drawers = !self.in_contacts;
         view.update(cx, |view, _| {
             view.set_landing(landing);
-            view.set_under_drawers(true);
+            view.set_under_drawers(under_drawers);
         });
         self.page = Page::Email(view);
         self.open_menu = None;
@@ -409,6 +462,7 @@ impl Root {
         self.tab = mailbox;
         self.in_contacts = false;
         self.searching = false;
+        self.back.clear();
         self.list.update(cx, |list, cx| {
             list.set_mode(ListMode::Mailbox(mailbox), cx);
             list.select_first(cx);
@@ -447,10 +501,96 @@ impl Root {
         self.in_contacts = true;
         self.searching = false;
         self.open_menu = None;
+        self.back.clear();
         self.page = Page::Contacts;
         self.contacts.update(cx, |contacts, cx| contacts.show(cx));
         window.focus(&self.contacts.focus_handle(cx), cx);
         debug_log(format_args!("showed tab contacts"));
+        cx.notify();
+    }
+
+    /// Contact `id`'s page, in the Contacts tab: their card, and their mail under it (the main
+    /// list, `ListMode::Contact`). From anywhere but the index (`from_elsewhere`), back goes to
+    /// where it was opened from (`Back`).
+    fn show_contact(
+        &mut self,
+        id: ContactId,
+        from_elsewhere: bool,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if !save_before_leaving(Some(window), cx) {
+            return;
+        }
+        if *self.list.read(cx).mode() == ListMode::Contact(id) && matches!(self.page, Page::List) {
+            return;
+        }
+        if from_elsewhere {
+            let list = self.list.read(cx);
+            let (mode, selected) = (list.mode().clone(), list.selected());
+            let page = std::mem::replace(&mut self.page, Page::List);
+            self.back.push(Back {
+                tab: self.tab,
+                in_contacts: self.in_contacts,
+                searching: self.searching,
+                mode,
+                selected,
+                page,
+            });
+        }
+        self.slide_pill_to(Tab::Contacts, cx);
+        self.in_contacts = true;
+        self.searching = false;
+        self.open_menu = None;
+        self.page = Page::List;
+        self.list.update(cx, |list, cx| {
+            list.set_mode(ListMode::Contact(id), cx);
+            list.select_first(cx);
+        });
+        window.focus(&self.list.focus_handle(cx), cx);
+        debug_log(format_args!("showed contact {id}"));
+        cx.notify();
+    }
+
+    /// Back from a contact's page: to where it was opened from, or the index, the contact
+    /// selected there.
+    fn leave_contact(&mut self, id: ContactId, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(back) = self.back.pop() else {
+            self.page = Page::Contacts;
+            self.contacts.update(cx, |contacts, cx| {
+                contacts.reload(cx);
+                contacts.select(id, cx);
+            });
+            window.focus(&self.contacts.focus_handle(cx), cx);
+            debug_log(format_args!("showed contacts"));
+            cx.notify();
+            return;
+        };
+        self.slide_pill_to(
+            if back.in_contacts {
+                Tab::Contacts
+            } else {
+                Tab::of(back.tab)
+            },
+            cx,
+        );
+        self.tab = back.tab;
+        self.in_contacts = back.in_contacts;
+        self.searching = back.searching;
+        self.list.update(cx, |list, cx| {
+            list.set_mode(back.mode, cx);
+            if let Some(selected) = back.selected {
+                list.select(selected, cx);
+            }
+        });
+        self.page = back.page;
+        if let Page::Email(view) = &self.page {
+            view.update(cx, |view, cx| {
+                view.reload(cx);
+            });
+        }
+        self.focus_page(window, cx);
+        debug_log(format_args!("went back from contact {id}"));
         cx.notify();
     }
 
@@ -1076,6 +1216,9 @@ impl Root {
             }
             Page::Email(_) | Page::Settings(_) => self.show_list(window, cx),
             Page::List if self.searching => self.close_search(window, cx),
+            Page::List if let ListMode::Contact(id) = *self.list.read(cx).mode() => {
+                self.leave_contact(id, window, cx)
+            }
             Page::List => window.focus(&self.list.focus_handle(cx), cx),
             Page::Contacts => window.focus(&self.contacts.focus_handle(cx), cx),
         }
@@ -1198,8 +1341,20 @@ impl Root {
         cx: &mut Context<Self>,
     ) -> impl IntoElement {
         let theme = theme(cx).clone();
+        let contact_page = matches!(self.list.read(cx).mode(), ListMode::Contact(_));
         let back_label: Option<SharedString> = match (&self.page, self.searching) {
+            (Page::List, _) if contact_page => Some(
+                self.back
+                    .last()
+                    .map_or("Contacts".into(), |back| back.label()),
+            ),
             (Page::List | Page::Contacts, _) => None,
+            // A message opened from a contact's page: back to them.
+            (_, false) if self.in_contacts && contact_page => self
+                .list
+                .read(cx)
+                .contact()
+                .map(|contact| contact.shown_name().to_string().into()),
             (_, true) => Some("Search".into()),
             (_, false) => Some(self.tab.name().into()),
         };

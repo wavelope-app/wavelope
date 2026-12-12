@@ -9,8 +9,8 @@ use anyhow::{Context as _, Result};
 use chrono::{DateTime, Utc};
 use rusqlite::{OptionalExtension, Row, params};
 
-use super::rows::{parse_timestamp, timestamp};
-use super::{Contact, ContactId, Sender, Store};
+use super::rows::{THREAD_SUBJECT, parse_timestamp, summary_columns, summary_row, timestamp};
+use super::{Contact, ContactId, EmailSummary, Sender, Store};
 use crate::address::Address;
 use crate::contacts;
 
@@ -54,6 +54,58 @@ impl Store {
         contacts.retain(|contact| !contact.addresses.is_empty());
         contacts::sort(&mut contacts);
         Ok(contacts)
+    }
+
+    pub fn contact(&self, id: ContactId) -> Result<Option<Contact>> {
+        static SQL: LazyLock<String> =
+            LazyLock::new(|| format!("{} WHERE c.id = ?1", *CONTACT_SELECT));
+        Ok(self
+            .connection
+            .prepare_cached(&SQL)?
+            .query_row([id], contact_row)
+            .optional()?)
+    }
+
+    /// A contact's mail, a page of it, after `after` (the last one loaded): each thread they
+    /// wrote in, by their latest message in it, wherever it is (the Trash, Spam and Blocked too),
+    /// newest first. From any of their addresses.
+    pub fn contact_emails_after(
+        &self,
+        id: ContactId,
+        after: Option<&EmailSummary>,
+        limit: usize,
+    ) -> Result<Vec<EmailSummary>> {
+        static SQL: LazyLock<String> = LazyLock::new(|| {
+            let theirs = |e: &str| {
+                format!(
+                    "{e}.role = 'received' AND {e}.from_address COLLATE NOCASE IN
+                         (SELECT address FROM contact_addresses WHERE contact_id = ?1)"
+                )
+            };
+            format!(
+                "SELECT {} FROM emails e JOIN threads t ON t.id = e.thread_id
+                 WHERE {}
+                   AND NOT EXISTS (SELECT 1 FROM emails n
+                                   WHERE n.thread_id = e.thread_id AND {}
+                                     AND (n.received_at, n.id) > (e.received_at, e.id))
+                   AND (?2 IS NULL OR (e.received_at, e.id) < (?2, ?3))
+                 ORDER BY e.received_at DESC, e.id DESC LIMIT ?4",
+                summary_columns(THREAD_SUBJECT, "e.received_at"),
+                theirs("e"),
+                theirs("n"),
+            )
+        });
+        let mut statement = self.connection.prepare_cached(&SQL)?;
+        let rows = statement.query_map(
+            params![
+                id,
+                after.map(|email| timestamp(email.received_at)),
+                after.map(|email| email.id.0),
+                limit as i64
+            ],
+            summary_row,
+        )?;
+        Ok(rows.collect::<rusqlite::Result<_>>()?)
     }
 
     /// The contact `address` is one of, if any (ignoring case).

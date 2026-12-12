@@ -330,7 +330,12 @@ struct Texts {
     /// The content ids of the inline images (`cid:`) the body draws: not listed again under it.
     drawn_inline: Vec<String>,
     _links: Subscription,
+    _contact: Subscription,
 }
+
+/// What the band's address links to: its contact's page, by the address after it. Never opened
+/// as a URL: the field only says it was clicked (`TextFieldEvent::OpenLink`).
+const CONTACT_LINK: &str = "contact:";
 
 impl Texts {
     fn new(cx: &mut App) -> Self {
@@ -344,6 +349,19 @@ impl Texts {
                 open_link(id.get(), url, cx);
             }
         });
+        // The band's address is a link to its contact's page (`CONTACT_LINK`).
+        let _contact = cx.subscribe(&address, |_, event, cx| {
+            if let TextFieldEvent::OpenLink(url) = event
+                && let Some(address) = url.strip_prefix(CONTACT_LINK)
+                && let Some(id) = cx
+                    .global::<Store>()
+                    .contact_of(address)
+                    .log_err("find a contact")
+                    .flatten()
+            {
+                crate::root::show_contact_in_main_window(id, cx);
+            }
+        });
         Self {
             address,
             body,
@@ -351,6 +369,7 @@ impl Texts {
             images_load: false,
             drawn_inline: Vec::new(),
             _links,
+            _contact,
         }
     }
 
@@ -360,9 +379,15 @@ impl Texts {
     /// has a quote, shown or not.
     fn show(&mut self, email: &Email, quote: bool, cx: &mut App) -> bool {
         self.email_id.set(email.id);
-        self.address.update(cx, |field, cx| {
-            field.set_read_only_text(&email.from.email, cx)
+        // A link: a click on it (not a drag) shows its contact's page.
+        let address = &email.from.email;
+        let mut linked = Rich::plain(address);
+        linked.spans.push(rich::Span {
+            range: 0..address.len(),
+            style: rich::Style::Link(format!("{CONTACT_LINK}{address}")),
         });
+        self.address
+            .update(cx, |field, cx| field.set_rich_text(&linked, Vec::new(), cx));
         self.images_load = images_load(cx.global::<Store>(), email);
         let shown = match self.images_load {
             true => rich::shown(email),
@@ -1208,6 +1233,9 @@ impl EmailView {
             when: self.render_date(index, theme, cx),
             warning,
             current: index == self.current,
+            contact: sender
+                .filter(|_| !email.is_outgoing())
+                .map(|sender| (sender.contact_id, email.id)),
         }
     }
 
@@ -1370,12 +1398,35 @@ impl EmailView {
                                         .child(what_they_are),
                                 )
                                 .child(ui::name_dot(theme))
-                                .child(
+                                .child({
+                                    let address = message.texts.address.clone();
                                     div()
+                                        .relative()
                                         .min_w_0()
                                         .text_size(ui_px(15.))
-                                        .child(message.texts.address.clone()),
-                                ),
+                                        .child(address.clone())
+                                        // Where its link is, for the tests to click: known
+                                        // once it's drawn.
+                                        .child(
+                                            canvas(
+                                                move |_, window, cx| match address
+                                                    .read(cx)
+                                                    .first_link_position()
+                                                {
+                                                    Some(at) => log_position(
+                                                        format!("address of email {id}"),
+                                                        at,
+                                                    ),
+                                                    None => window.request_animation_frame(),
+                                                },
+                                                |_, _, _, _| {},
+                                            )
+                                            .absolute()
+                                            .top_0()
+                                            .left_0()
+                                            .size_full(),
+                                        )
+                                }),
                         )
                         .child(
                             div()

@@ -3,13 +3,14 @@
 //! one. Each is on a card: their picture, their name (or address, without one) and their primary
 //! address under it, and on its right what they are if not simply known: a new sender, blocked,
 //! in the news. j/k (or ↓/↑) and the mouse move a selection, the gold dot beside the selected
-//! card; h/l go from letter to letter, g/G to the first and the last.
+//! card; h/l go from letter to letter, g/G to the first and the last; Return or Space (or a click)
+//! opens their page (`ContactListEvent::Open`).
 
 use std::time::Instant;
 
 use gpui::{
-    AnyElement, App, Context, FocusHandle, Focusable, KeyBinding, ListAlignment, ListState,
-    MouseButton, SharedString, Window, canvas, div, list, prelude::*, px,
+    AnyElement, App, Context, EventEmitter, FocusHandle, Focusable, KeyBinding, ListAlignment,
+    ListState, MouseButton, SharedString, Window, canvas, div, list, prelude::*, px,
 };
 
 use crate::LogErr;
@@ -17,9 +18,9 @@ use crate::contacts;
 use crate::debug_log as log;
 use crate::layout::{self, Layout};
 use crate::mail_list::{
-    self, HEADING_BOTTOM, HEADING_GAP, HEADING_LINE_HEIGHT, HEADING_UNDER_TITLE, SHEET_GAP,
-    SHEET_PADDING_X, SelectFirst, SelectLast, SelectNext, SelectNextSection, SelectPrevious,
-    SelectPreviousSection, TITLE_BOTTOM, TITLE_LINE_HEIGHT, TITLE_TOP,
+    self, HEADING_BOTTOM, HEADING_GAP, HEADING_LINE_HEIGHT, HEADING_UNDER_TITLE, OpenSelected,
+    SHEET_GAP, SHEET_PADDING_X, SelectFirst, SelectLast, SelectNext, SelectNextSection,
+    SelectPrevious, SelectPreviousSection, TITLE_BOTTOM, TITLE_LINE_HEIGHT, TITLE_TOP,
 };
 use crate::margin;
 use crate::store::{Contact, ContactId, ContactStatus, Store};
@@ -37,6 +38,8 @@ pub fn bind_keys(cx: &mut App) {
         KeyBinding::new("h", SelectPreviousSection, context),
         KeyBinding::new("g", SelectFirst, context),
         KeyBinding::new("shift-g", SelectLast, context),
+        KeyBinding::new("enter", OpenSelected, context),
+        KeyBinding::new("space", OpenSelected, context),
     ]);
 }
 
@@ -51,6 +54,10 @@ const ADDRESS_LINE_HEIGHT: f32 = 20. * UI_SCALE;
 /// What an empty index (or search) says, and the room under the last card.
 const EMPTY_HEIGHT: f32 = 160.;
 const LIST_BOTTOM: f32 = 40.;
+
+pub enum ContactListEvent {
+    Open(ContactId),
+}
 
 #[derive(Clone, Debug, PartialEq)]
 enum Row {
@@ -75,6 +82,8 @@ pub struct ContactList {
     /// When the index showed: the line under its name is drawn in from then.
     title_shown: Option<Instant>,
 }
+
+impl EventEmitter<ContactListEvent> for ContactList {}
 
 impl ContactList {
     /// Empty until it's shown (`show`).
@@ -120,6 +129,13 @@ impl ContactList {
     fn selected_index(&self) -> Option<usize> {
         let id = self.selected?;
         self.contacts.iter().position(|contact| contact.id == id)
+    }
+
+    /// Selects a contact's card, if it's listed.
+    pub fn select(&mut self, id: ContactId, cx: &mut Context<Self>) {
+        if let Some(index) = self.contacts.iter().position(|contact| contact.id == id) {
+            self.select_index(index, cx);
+        }
     }
 
     fn set_selected(&mut self, id: ContactId) {
@@ -187,6 +203,12 @@ impl ContactList {
 
     fn select_last(&mut self, _: &SelectLast, _: &mut Window, cx: &mut Context<Self>) {
         self.select_index(self.contacts.len().saturating_sub(1), cx);
+    }
+
+    fn open_selected(&mut self, _: &OpenSelected, _: &mut Window, cx: &mut Context<Self>) {
+        if let Some(index) = self.selected_index() {
+            cx.emit(ContactListEvent::Open(self.contacts[index].id));
+        }
     }
 
     fn render_row(
@@ -259,11 +281,16 @@ impl ContactList {
             .gap(px(PICTURE_GAP))
             .bg(theme.sheet)
             .shadow(theme::card_shadow(theme))
+            .cursor_pointer()
             .on_mouse_move(cx.listener(move |this, _, _, cx| {
                 if this.selected != Some(id) {
                     this.set_selected(id);
                     cx.notify();
                 }
+            }))
+            .on_click(cx.listener(move |this, _, _, cx| {
+                this.set_selected(id);
+                cx.emit(ContactListEvent::Open(id));
             }))
             .child(margin::picture(PICTURE, theme))
             .child(
@@ -444,6 +471,7 @@ impl Render for ContactList {
             .on_action(cx.listener(Self::select_previous_letter))
             .on_action(cx.listener(Self::select_first))
             .on_action(cx.listener(Self::select_last))
+            .on_action(cx.listener(Self::open_selected))
             .on_mouse_down(
                 MouseButton::Left,
                 cx.listener(|this, _, window, cx| window.focus(&this.focus_handle, cx)),

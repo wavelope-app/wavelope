@@ -1,5 +1,8 @@
 //! Contacts: the toolbar's last tab (5, ⌘5, ⌥Tab past Drafts, the View menu), its index of
-//! everyone who has written, in alphabetical order under their letters, and the keys through it.
+//! everyone who has written, in alphabetical order under their letters, and the keys through it;
+//! a contact's page (their card, the switch between Sort through and News, a new sender's
+//! Approve, their mail under it), opened from the index and from a message (its name, picture and
+//! band's address), and back from it.
 
 use std::time::Duration;
 
@@ -18,6 +21,10 @@ pub fn run(ui: &mut Ui) -> Checked {
     let dennik = id_of(ui, "newsletter@dennikrano.sk");
     let emma = id_of(ui, "emma@talenthub.io");
     let last = id_of(ui, "info@vyhra-dnes.sk");
+    let jana = id_of(ui, "jana.novakova@zoznam.sk");
+    let dinner = ui.id_of("Večera v sobotu?");
+    let photos = ui.id_of("Fotky z výletu");
+    let recruiter = ui.id_of("5 Rust roles that match your profile");
 
     ui.step("5 shows Contacts, the last tab: everyone who has written, in alphabetical order");
     ui.key_logs("5", "5 shows the contacts", "showed tab contacts")?;
@@ -93,5 +100,129 @@ pub fn run(ui: &mut Ui) -> Checked {
         "⌘5 from the search field shows the contacts",
         "showed tab contacts",
     )?;
-    Ok(())
+
+    ui.step(
+        "Return on a contact opens their page: their card, and their mail under it, wherever it is",
+    );
+    ui.key_logs(
+        "g l l l l",
+        "l to J: Jana",
+        &format!("selected contact {jana}"),
+    )?;
+    ui.key_logs(
+        "enter",
+        "Return opens her page",
+        &format!("showed contact {jana}"),
+    )?;
+    let loaded = ui.log_since(&format!("loaded 2 emails for contact {jana}"));
+    ui.check(
+        "her two threads, the one in the inbox and the archived one",
+        loaded,
+    )?;
+    let selected = ui.selected();
+    ui.equals("the newest selected", selected, Some(dinner))?;
+    ui.key("j");
+    let selected = ui.selected();
+    ui.equals("j: the archived one", selected, Some(photos))?;
+    ui.wait(Duration::from_millis(600));
+    ui.shot("contact");
+
+    ui.step("The switch on her card sends her mail to News, and back to Sort through");
+    let switch = ui.at("news switch").expect("the switch's News");
+    ui.log_mark();
+    ui.click(switch);
+    let moved = ui.log_since(&format!("moved contact {jana} to news"));
+    ui.check("a click on News: her mail goes to News", moved)?;
+    let news = ui.sql(&format!("select news from contacts where id = {jana}"));
+    ui.equals("from now on", news.as_str(), "1")?;
+    let place = ui.mailbox_of(dinner);
+    ui.equals("what's in the inbox moves there", place.as_str(), "news")?;
+    let place = ui.mailbox_of(photos);
+    ui.equals("what's archived stays", place.as_str(), "archive")?;
+    let undo = ui.enabled(&crate::text_field::Undo);
+    ui.check("not an action to undo: the switch goes back", !undo)?;
+    let switch = ui
+        .at("sort through switch")
+        .expect("the switch's Sort through");
+    ui.log_mark();
+    ui.click(switch);
+    let moved = ui.log_since(&format!("moved contact {jana} to sort through"));
+    ui.check("a click on Sort through: back", moved)?;
+    let place = ui.mailbox_of(dinner);
+    ui.equals("her news back in the inbox", place.as_str(), "inbox")?;
+
+    ui.step("A message opened from her page goes back to it, and the page back to the index");
+    ui.key("g");
+    ui.key_logs(
+        "enter",
+        "Return opens her newest",
+        &format!("opened email {dinner}"),
+    )?;
+    let pulled_out = ui.pulled_out();
+    ui.check(
+        "no drawers over it, in Contacts",
+        !ui.log_since("drawer inbox pulled out") && !pulled_out.is_empty(),
+    )?;
+    ui.key_logs("escape", "Escape: back to her page", "showed list")?;
+    let selected = ui.selected();
+    ui.equals("her message still selected", selected, Some(dinner))?;
+    ui.key_logs("escape", "Escape again: the index", "showed contacts")?;
+    let listed = ui.at(&format!("contact {jana} in the list")).is_some();
+    ui.check("Jana selected there", listed)?;
+
+    ui.step("A new sender's name, picture or address beside their message opens their page; back goes back to the message");
+    ui.key_logs("1", "1: the Inbox", "showed tab inbox")?;
+    ui.key("g j j j");
+    ui.key_logs(
+        "enter",
+        "a new sender's message",
+        &format!("opened email {recruiter}"),
+    )?;
+    let name = ui.at(&format!("name of email {recruiter}"));
+    ui.check("their name is beside the sheet", name.is_some())?;
+    ui.log_mark();
+    ui.click(name.unwrap());
+    let shown = ui.log_since(&format!("showed contact {emma}"));
+    ui.check("a click on it shows their page", shown)?;
+    let tab = ui.log_since("showed tab");
+    ui.check("in the Contacts tab (no other tab shown)", !tab)?;
+    ui.wait(Duration::from_millis(600));
+    ui.shot("new-sender-contact");
+    ui.key_logs(
+        "escape",
+        "Escape goes back to the message",
+        &format!("went back from contact {emma}"),
+    )?;
+    let address = ui
+        .at(&format!("address of email {recruiter}"))
+        .expect("the band's address");
+    ui.log_mark();
+    ui.click(address);
+    let shown = ui.log_since(&format!("showed contact {emma}"));
+    ui.check("a click on the band's address shows their page too", shown)?;
+    ui.key("escape");
+    let picture = ui
+        .at(&format!("picture of email {recruiter}"))
+        .expect("their picture");
+    ui.log_mark();
+    ui.click(picture);
+    let shown = ui.log_since(&format!("showed contact {emma}"));
+    ui.check("and on their picture", shown)?;
+
+    ui.step("Their card's Approve approves them, as the band's does");
+    let approve = ui.at("approve contact button").expect("the card's Approve");
+    ui.log_mark();
+    ui.click(approve);
+    let approved = ui.log_since("approved sender emma@talenthub.io");
+    ui.check("approved", approved)?;
+    let known = ui.sql(&format!("select approved from contacts where id = {emma}"));
+    ui.equals("known now", known.as_str(), "1")?;
+    ui.wait(Duration::from_millis(300));
+    ui.shot("approved-contact");
+    ui.key_logs(
+        "escape",
+        "back to the message",
+        &format!("went back from contact {emma}"),
+    )?;
+    ui.key_logs("escape", "and to the inbox", "showed list")
 }

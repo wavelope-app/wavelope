@@ -36,6 +36,7 @@ use gpui::{
 
 use crate::LogErr;
 use crate::address;
+use crate::contact_card;
 use crate::debug_log as log;
 use crate::empty;
 use crate::flight::{self, Lift};
@@ -45,7 +46,9 @@ use crate::glide::{Glide, StillMouse};
 use crate::keys::{HalfPageDown, HalfPageUp};
 use crate::layout::{self, Layout};
 use crate::shake;
-use crate::store::{EmailId, EmailSummary, Mailbox, Store, TRASH_DAYS, ThreadId};
+use crate::store::{
+    Contact, ContactId, EmailId, EmailSummary, Mailbox, Store, TRASH_DAYS, ThreadId,
+};
 use crate::theme::{self, Theme, UI_SCALE, theme, ui_px};
 use crate::ui::{self, icon};
 use crate::underline;
@@ -130,6 +133,8 @@ const SEARCH_LIMIT: usize = 200;
 pub enum ListMode {
     Mailbox(Mailbox),
     Search(String),
+    /// A contact's page: their card, and their mail under it (`Store::contact_emails_after`).
+    Contact(ContactId),
 }
 
 pub enum MailListEvent {
@@ -145,6 +150,8 @@ enum Row {
     /// The list's name over it, a drawer's or a tab's (not a search's), underlined in its color
     /// (`Theme::section`); the Trash's with what it does with old mail.
     Title(Mailbox),
+    /// A contact's card, over their mail, this tall (`contact_card::height`).
+    Card(f32),
     /// A heading over a section: a date over the messages from then (Today, Last week, October
     /// 2025), small and in capitals, a faint line after it.
     Heading(SharedString),
@@ -213,6 +220,7 @@ impl Leaving {
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 enum RowKey {
     Title(Mailbox),
+    Card,
     Heading(SharedString),
     Thread(ThreadId),
     Empty,
@@ -240,6 +248,8 @@ enum MovingRow {
 
 pub struct MailList {
     mode: ListMode,
+    /// The contact whose page it is (`ListMode::Contact`), as their card shows them.
+    contact: Option<Contact>,
     /// In the order they show, which is the order j and k go.
     emails: Vec<EmailSummary>,
     /// What the list shows: `listed`, with the rows leaving it among them.
@@ -277,6 +287,7 @@ impl MailList {
     pub fn new(mode: ListMode, cx: &mut Context<Self>) -> Self {
         let mut this = Self {
             mode,
+            contact: None,
             emails: Vec::new(),
             rows: Vec::new(),
             listed: Vec::new(),
@@ -319,6 +330,11 @@ impl MailList {
         &self.mode
     }
 
+    /// The contact whose page it is.
+    pub fn contact(&self) -> Option<&Contact> {
+        self.contact.as_ref()
+    }
+
     /// The messages listed (as many as are loaded), in the order they show.
     pub fn ids(&self) -> Vec<EmailId> {
         self.emails.iter().map(|email| email.id).collect()
@@ -342,11 +358,15 @@ impl MailList {
                 let (emails, rows) = whole_list(store, *mailbox);
                 (emails, rows, false)
             }
-            ListMode::Mailbox(mailbox) => {
+            ListMode::Mailbox(_) | ListMode::Contact(_) => {
                 let limit = self.emails.len().max(PAGE);
-                let emails = load(store, *mailbox, None, limit);
+                let emails = load(store, &self.mode, None, limit);
                 let has_more = emails.len() == limit;
-                let rows = mailbox_rows(*mailbox, &emails, has_more, Local::now());
+                self.contact = match self.mode {
+                    ListMode::Contact(id) => store.contact(id).log_err("read a contact").flatten(),
+                    _ => None,
+                };
+                let rows = self.paged_rows(&emails, has_more);
                 (emails, rows, has_more)
             }
             ListMode::Search(query) => {
@@ -490,6 +510,18 @@ impl MailList {
         self.row_of_thread(thread)
     }
 
+    /// A paged list's rows: a mailbox's (`mailbox_rows`), or a contact's, their card over their
+    /// mail by date.
+    fn paged_rows(&self, emails: &[EmailSummary], has_more: bool) -> Vec<Row> {
+        match (&self.mode, &self.contact) {
+            (ListMode::Mailbox(mailbox), _) => {
+                mailbox_rows(*mailbox, emails, has_more, Local::now())
+            }
+            (_, Some(contact)) => contact_rows(contact, emails, has_more, Local::now()),
+            _ => Vec::new(),
+        }
+    }
+
     fn log_loaded(&self) {
         match &self.mode {
             ListMode::Mailbox(mailbox) => log(format_args!(
@@ -501,24 +533,25 @@ impl MailList {
                 "loaded {} emails for search {query:?}",
                 self.emails.len()
             )),
+            ListMode::Contact(id) => log(format_args!(
+                "loaded {} emails for contact {id}",
+                self.emails.len()
+            )),
         }
     }
 
     /// The next page of a paged mailbox, added below what's there.
     fn load_more(&mut self, cx: &mut Context<Self>) {
         self.loading_more = false;
-        let ListMode::Mailbox(mailbox) = self.mode else {
-            return;
-        };
-        // A list loaded whole (`whole_list`) has no more.
+        // A list loaded whole (`whole_list`, a search) has no more.
         if !self.has_more {
             return;
         }
         let store = cx.global::<Store>();
-        let more = load(store, mailbox, self.emails.last(), PAGE);
+        let more = load(store, &self.mode, self.emails.last(), PAGE);
         self.has_more = more.len() == PAGE;
         self.emails.extend(more);
-        self.listed = mailbox_rows(mailbox, &self.emails, self.has_more, Local::now());
+        self.listed = self.paged_rows(&self.emails, self.has_more);
         let rows = with_leaving(&self.listed, &self.emails, &self.leaving);
         // The rows so far stay as they are, but for the end, which moves down.
         let kept = self
@@ -537,18 +570,15 @@ impl MailList {
 
     /// The rest of a paged mailbox, all of it: G goes to its very last message.
     fn load_rest(&mut self, cx: &mut Context<Self>) {
-        let ListMode::Mailbox(mailbox) = self.mode else {
-            return;
-        };
         if !self.has_more {
             return;
         }
         let store = cx.global::<Store>();
-        let rest = load(store, mailbox, self.emails.last(), usize::MAX >> 1);
+        let rest = load(store, &self.mode, self.emails.last(), usize::MAX >> 1);
         self.has_more = false;
         self.loading_more = false;
         self.emails.extend(rest);
-        self.listed = mailbox_rows(mailbox, &self.emails, false, Local::now());
+        self.listed = self.paged_rows(&self.emails, false);
         self.rows = with_leaving(&self.listed, &self.emails, &self.leaving);
         self.list_state.reset(self.rows.len());
         self.glide = None;
@@ -822,6 +852,13 @@ impl MailList {
         }
         let content = match &self.rows[index] {
             Row::Title(mailbox) => self.render_title(*mailbox, window, cx),
+            Row::Card(_) => match &self.contact {
+                Some(contact) => {
+                    let newest = self.emails.first().map(|email| email.id);
+                    contact_card::render(&contact.clone(), newest, cx)
+                }
+                None => div().into_any_element(),
+            },
             Row::Heading(title) => {
                 render_heading(heading_above(&self.rows, index), title.clone(), cx)
             }
@@ -856,7 +893,7 @@ impl MailList {
             .when(
                 matches!(
                     row,
-                    Row::Email(_) | Row::Heading(_) | Row::Title(_) | Row::DeleteAll
+                    Row::Email(_) | Row::Heading(_) | Row::Title(_) | Row::Card(_) | Row::DeleteAll
                 ),
                 |this| this.h(px(row_height(&self.rows, index))),
             )
@@ -1022,7 +1059,8 @@ impl MailList {
             .join(" ");
         // In Blocked, everyone's blocked: none of them is new.
         let new_sender = !email.sender_approved && !outgoing && email.mailbox != Mailbox::Blocked;
-        let searching = matches!(self.mode, ListMode::Search(_));
+        // In search results and on a contact's page, where each thread is.
+        let searching = matches!(self.mode, ListMode::Search(_) | ListMode::Contact(_));
         // Listed in a mailbox its thread is in too (News, what's in Get back to from there), it
         // says where else it is, in that drawer's colors.
         let kept = match (&self.mode, email.also_in, email.thread_mailbox) {
@@ -1402,6 +1440,7 @@ fn row_height(rows: &[Row], index: usize) -> f32 {
                 + TRASH_NOTE_BOTTOM
         }
         Row::Title(_) => TITLE_TOP + TITLE_LINE_HEIGHT + TITLE_BOTTOM,
+        Row::Card(height) => *height,
         Row::Empty { drawing: None, .. } => EMPTY_HEIGHT,
         Row::Empty { .. } => EMPTY_DRAWN_HEIGHT,
         Row::More => MORE_HEIGHT,
@@ -1436,6 +1475,7 @@ fn with_leaving(listed: &[Row], emails: &[EmailSummary], leaving: &[Leaving]) ->
 fn row_key(row: &Row, emails: &[EmailSummary], leaving: &[Leaving]) -> RowKey {
     match row {
         Row::Title(mailbox) => RowKey::Title(*mailbox),
+        Row::Card(_) => RowKey::Card,
         Row::Heading(title) => RowKey::Heading(title.clone()),
         Row::Email(index) => RowKey::Thread(emails[*index].thread_id),
         Row::Empty { .. } => RowKey::Empty,
@@ -1450,7 +1490,7 @@ fn row_key(row: &Row, emails: &[EmailSummary], leaving: &[Leaving]) -> RowKey {
 fn heading_above(rows: &[Row], index: usize) -> f32 {
     match index.checked_sub(1).map(|before| &rows[before]) {
         None => 0.,
-        Some(Row::Title(_)) => HEADING_UNDER_TITLE,
+        Some(Row::Title(_) | Row::Card(_)) => HEADING_UNDER_TITLE,
         Some(_) => HEADING_GAP,
     }
 }
@@ -1677,7 +1717,9 @@ fn section_starts(rows: &[Row]) -> Vec<usize> {
     let mut new_section = true;
     for row in rows {
         match row {
-            Row::Title(_) | Row::Heading(_) | Row::Empty { .. } => new_section = true,
+            Row::Title(_) | Row::Card(_) | Row::Heading(_) | Row::Empty { .. } => {
+                new_section = true
+            }
             Row::Email(index) => {
                 if new_section {
                     starts.push(*index);
@@ -1734,17 +1776,23 @@ pub fn next_after_sorting(
         .copied()
 }
 
-/// A page of a mailbox's messages, after `after` (the last one loaded).
+/// A page of a mailbox's messages (or a contact's), after `after` (the last one loaded).
 fn load(
     store: &Store,
-    mailbox: Mailbox,
+    mode: &ListMode,
     after: Option<&EmailSummary>,
     limit: usize,
 ) -> Vec<EmailSummary> {
-    store
-        .emails_after(mailbox, after, limit)
-        .log_err(format_args!("load {}", mailbox.code()))
-        .unwrap_or_default()
+    let loaded = match mode {
+        ListMode::Mailbox(mailbox) => store
+            .emails_after(*mailbox, after, limit)
+            .log_err(format_args!("load {}", mailbox.code())),
+        ListMode::Contact(id) => store
+            .contact_emails_after(*id, after, limit)
+            .log_err(format_args!("load contact {id}'s mail")),
+        ListMode::Search(_) => None,
+    };
+    loaded.unwrap_or_default()
 }
 
 /// Sort through (the inbox, the home page) or Get back to: all of it, newest first, read or not,
@@ -1752,7 +1800,7 @@ fn load(
 /// message stays listed until it's moved out (archived, or put in the other drawer). Empty, it's
 /// the drawer's drawing (inbox zero), and nothing else shows (not the news).
 fn whole_list(store: &Store, mailbox: Mailbox) -> (Vec<EmailSummary>, Vec<Row>) {
-    let emails = load(store, mailbox, None, INBOX_LIMIT);
+    let emails = load(store, &ListMode::Mailbox(mailbox), None, INBOX_LIMIT);
     let mut rows = vec![Row::Title(mailbox)];
     if emails.is_empty() {
         rows.push(empty_row(mailbox));
@@ -1785,6 +1833,44 @@ fn mailbox_rows(
         rows.push(empty_row(mailbox));
         return rows;
     }
+    rows.extend(dated_rows(emails, now));
+    if has_more {
+        rows.push(Row::More);
+    }
+    // All of it, loaded or not.
+    if mailbox == Mailbox::Trash {
+        rows.push(Row::DeleteAll);
+    }
+    rows
+}
+
+/// A contact's page: their card, then their mail under headings by date, and the end of what's
+/// loaded when there's more; with none (someone added by hand), what that means.
+fn contact_rows(
+    contact: &Contact,
+    emails: &[EmailSummary],
+    has_more: bool,
+    now: DateTime<Local>,
+) -> Vec<Row> {
+    let mut rows = vec![Row::Card(contact_card::height(contact))];
+    if emails.is_empty() {
+        rows.push(Row::Empty {
+            headline: "Nothing from them yet".into(),
+            detail: "Their mail shows here as it comes.".into(),
+            drawing: None,
+        });
+        return rows;
+    }
+    rows.extend(dated_rows(emails, now));
+    if has_more {
+        rows.push(Row::More);
+    }
+    rows
+}
+
+/// Messages under headings by date: Today, Yesterday, Last week, October 2025.
+fn dated_rows(emails: &[EmailSummary], now: DateTime<Local>) -> Vec<Row> {
+    let mut rows = Vec::new();
     let mut heading: Option<String> = None;
     for (index, email) in emails.iter().enumerate() {
         let this = format::date_heading(email.received_at, now);
@@ -1793,13 +1879,6 @@ fn mailbox_rows(
             heading = Some(this);
         }
         rows.push(Row::Email(index));
-    }
-    if has_more {
-        rows.push(Row::More);
-    }
-    // All of it, loaded or not.
-    if mailbox == Mailbox::Trash {
-        rows.push(Row::DeleteAll);
     }
     rows
 }
@@ -2048,7 +2127,7 @@ mod tests {
     fn the_trash_ends_with_permanently_delete_all_after_all_of_it() {
         let store = Store::open_in_memory().unwrap();
         sample::seed(&store).unwrap();
-        let trash = load(&store, Mailbox::Trash, None, PAGE);
+        let trash = load(&store, &ListMode::Mailbox(Mailbox::Trash), None, PAGE);
         assert!(!trash.is_empty());
         let rows = mailbox_rows(Mailbox::Trash, &trash, false, Local::now());
         assert_eq!(rows.last(), Some(&Row::DeleteAll));
@@ -2068,7 +2147,7 @@ mod tests {
         let rows = mailbox_rows(Mailbox::Trash, &[], false, Local::now());
         assert!(!rows.contains(&Row::DeleteAll));
         for mailbox in Mailbox::ALL.into_iter().filter(|m| *m != Mailbox::Trash) {
-            let emails = load(&store, mailbox, None, PAGE);
+            let emails = load(&store, &ListMode::Mailbox(mailbox), None, PAGE);
             let rows = mailbox_rows(mailbox, &emails, false, Local::now());
             assert!(!rows.contains(&Row::DeleteAll), "{mailbox:?}");
         }
@@ -2196,7 +2275,7 @@ mod tests {
             Mailbox::News,
             Mailbox::Junk,
         ] {
-            let emails = load(&store, mailbox, None, PAGE);
+            let emails = load(&store, &ListMode::Mailbox(mailbox), None, PAGE);
             let rows = mailbox_rows(mailbox, &emails, true, Local::now());
             assert_eq!(rows[0], Row::Title(mailbox));
             assert!(matches!(rows[1], Row::Heading(_)), "{mailbox:?}");
@@ -2215,7 +2294,7 @@ mod tests {
     fn gpuis_offset_and_how_far_down_a_list_is_go_both_ways() {
         let store = Store::open_in_memory().unwrap();
         sample::seed(&store).unwrap();
-        let emails = load(&store, Mailbox::Archive, None, PAGE);
+        let emails = load(&store, &ListMode::Mailbox(Mailbox::Archive), None, PAGE);
         let rows = mailbox_rows(Mailbox::Archive, &emails, true, Local::now());
         let tops = row_tops(&rows);
         assert_eq!(tops.len(), rows.len() + 1);
@@ -2279,7 +2358,7 @@ mod tests {
         let store = Store::open_in_memory().unwrap();
         sample::seed(&store).unwrap();
         let now = Local::now();
-        let first = load(&store, Mailbox::Archive, None, PAGE);
+        let first = load(&store, &ListMode::Mailbox(Mailbox::Archive), None, PAGE);
         assert_eq!(first.len(), PAGE);
         let rows = mailbox_rows(Mailbox::Archive, &first, true, now);
         assert_eq!(rows.first(), Some(&Row::Title(Mailbox::Archive)));
@@ -2296,7 +2375,12 @@ mod tests {
 
         // The next page continues below: the rows so far stay, but for the end.
         let mut all = first.clone();
-        all.extend(load(&store, Mailbox::Archive, first.last(), PAGE));
+        all.extend(load(
+            &store,
+            &ListMode::Mailbox(Mailbox::Archive),
+            first.last(),
+            PAGE,
+        ));
         let more = mailbox_rows(Mailbox::Archive, &all, true, now);
         assert_eq!(more[..rows.len() - 1], rows[..rows.len() - 1]);
         assert_eq!(
@@ -2311,8 +2395,12 @@ mod tests {
             .format("%Y")
             .to_string();
         let mut everything = all;
-        while let page = load(&store, Mailbox::Archive, everything.last(), PAGE)
-            && !page.is_empty()
+        while let page = load(
+            &store,
+            &ListMode::Mailbox(Mailbox::Archive),
+            everything.last(),
+            PAGE,
+        ) && !page.is_empty()
         {
             everything.extend(page);
         }

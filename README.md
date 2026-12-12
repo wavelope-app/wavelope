@@ -48,7 +48,16 @@ What it's for:
   (`5`), lists them in alphabetical order, case and diacritics aside (Čapek among the Cs), under
   their letters, each on a card of their own: picture, name (or the address, without one), primary
   address, and what they are if not simply known (New sender, Blocked, News). `j`/`k`, `h`/`l`
-  from letter to letter, `g`/`G`.
+  from letter to letter, `g`/`G`; Return (or a click) opens their page.
+- **A page for each person.** A contact's page is their card over all their mail: their picture,
+  name and addresses (the primary first), what they are (Known, New sender, Blocked, and what that
+  means), and a switch for where their mail goes, Sort through or News (from then on, and what of
+  theirs is in the inbox, or in News, now; a click, no question, nothing to undo: it switches
+  back). A new sender's card has Approve and Block, as the band does. Under it, each thread they
+  wrote in, by their latest message, wherever it is (a badge says where), under the dates, loading
+  as it scrolls. A click on someone's name or picture beside their message, or on the band's
+  address (a link), opens their page, in the Contacts tab; Escape goes back to the message (from
+  the index, to the index). No drawers in Contacts.
 - **Sorting.** Moving a message into another drawer or mailbox is sorting it: `a`, `s` and `d`,
   spam, the Trash, News, blocking its sender. Moving an approved sender's message to Spam, or
   blocking them, asks first (Return, Escape), as moving a sender to News does. Sorted from its page,
@@ -408,16 +417,17 @@ and `q` have none (`⌘E` is monospaced while writing, `⌘Q` quits), nor has `w
 | `sample.rs` | sample mail for a new database (Phase 2) |
 | `mail_file.rs` | mail from a JSON file for a new database instead (`--mail`) |
 | `mail.rs` | what the shortcuts do to mail (`apply`, in one transaction; a move to where it is already, nothing), and undoing it (`revert`); the events every window listens to |
-| `root.rs` | the main window: toolbar, tabs, list or message, search |
+| `root.rs` | the main window: toolbar, tabs, list or message, search, a contact's page (and back from it: `Back`) |
 | `root/more_menu.rs` | the ⋮ menu and its keys |
 | `root/drawers.rs` | the inbox's drawers along the bottom of every page with mail, in a mist: Sort through, Get back to, the archive; pulled out (its list, or a message in it) or level; their counts and keys |
 | `tab_pill.rs` | the open tab's pill sliding over to the next one |
-| `mail_list.rs` | the list of messages: its name over it (the Trash's with how long it keeps mail; under its mail, "Permanently delete all"), and the dates over a mailbox's, paged; a row leaving shrinks into its envelope where it was, the rows under it rising into its room (and one coming back grows out of it) |
+| `mail_list.rs` | the list of messages (a mailbox's, a search's, a contact's under their card): its name over it (the Trash's with how long it keeps mail; under its mail, "Permanently delete all"), and the dates over a mailbox's, paged; a row leaving shrinks into its envelope where it was, the rows under it rising into its room (and one coming back grows out of it) |
 | `contact_list.rs` | the Contacts tab's index: everyone, alphabetical, under their letters, on cards |
+| `contact_card.rs` | a contact's card, over their mail on their page (`ListMode::Contact`): who they are, the switch between Sort through and News, a new sender's Approve and Block |
 | `contacts.rs` | contacts in alphabetical order, case and diacritics aside, and the letter each is under (no gpui: unit tested) |
 | `underline.rs` | the line under the open drawer's name, thinning out to a point on the left and a soft tip on the right, drawn in as it opens (its outline unit tested) |
 | `email_view.rs` | a message on its sheet: body, attachments, marking it read in its corner; the band over a new or blocked sender's (their address, what doesn't load, Approve and Block); its thread, every message in full, the current one with the gold dot; in the Trash, "Permanently delete this thread" under it |
-| `margin.rs` | who wrote a message, beside its sheet: their picture, name and when, theirs on the left, mine on the right |
+| `margin.rs` | who wrote a message, beside its sheet: their picture, name and when, theirs on the left, mine on the right; a click on theirs shows their contact's page |
 | `labels.rs` | a thread's labels (where it is, who sent it, a newsletter), stamped in the top right of its page (Newsletter stuck on it), staying there as it scrolls |
 | `labels/stamp.rs` | a label's stamp as SVG: its frame, icon and letters (the font's outlines), turned and rough at the edge; or a sticker, filled, clean cut, with a shadow (no gpui: unit tested) |
 | `fold.rs` | an unread message's folded corner, in a list and open, turning over as it's read or unread (shared by every view: `Folds`); the sheet's paper and shadow while it's folded |
@@ -550,7 +560,11 @@ thread in
 the Trash with the button under it and empties the Trash with the button under its last row (each
 clicked, in the middle; Escape at the question first, then Return), and shows the contacts (`5`,
 ⌘5 from the search field, ⌥Tab past Drafts, a click on the tab, View → Contacts), everyone who has
-written in alphabetical order (diacritics aside), going through them with j, l, h, G and g. Each scenario's log, database and pictures (drawn by the renderer: no
+written in alphabetical order (diacritics aside), going through them with j, l, h, G and g, opens
+Jana's page (her two threads, the archived one too) and switches her mail to News and back with
+clicks, opens a message from there and goes back to her page and the index with Escape, and opens a
+new sender's page from their message (a click on the name beside it, on the band's address, on the
+picture), approving them with the card's button. Each scenario's log, database and pictures (drawn by the renderer: no
 title bar's buttons) are in `target/ui-tests/<scenario>/`, in Display P3 as the window draws them (the file says so).
 The app's animations and countdowns go by gpui's clock too (`crate::now`, the real one in the
 app), so a check of something moving, or a picture of it, draws a frame every 16 ms of it, at
@@ -582,8 +596,8 @@ dark mode from the ⋮ menu (a list and a thread in dark), and quits and relaunc
 days in the Trash (by hand) deleted for good as it starts. `full`, every scenario (as with no
 names), before a phase is merged, adds what the off-screen test has too, but here with macOS's own
 mouse, pasteboard, windows and apps: it selects a word of a new sender's message by double-clicking
-it and copies it (to the pasteboard; with nothing selected, the sender's address), q still
-approving the sender after, opens one in Spam in a window of its own (its label an icon alone
+it and copies it (to the pasteboard; with nothing selected, the sender's address), clicks the
+band's address for the contact's page (Escape back), q still approving the sender after, opens one in Spam in a window of its own (its label an icon alone
 there), downloads and opens an attachment (in Preview, in the background: Waterway stays in
 front), opens my reply to Maria's proposal in Sent and moves through its thread with k, the mouse
 moving over a message and a click, opens a news message in its own window, starts a reply there

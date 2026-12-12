@@ -207,7 +207,7 @@ scenario_launch() {
 scenario_new_sender() {
   # The band, the label, marking read, the date, approving and x are tested off screen
   # (src/ui_tests/new_sender.rs). Here, text selected with a double-click (macOS counts the clicks)
-  # and copied to the pasteboard.
+  # and copied to the pasteboard, and a real click on the band's address, a link.
   step "The message's text can be selected; the shortcuts still work while it's selected"
   key $KEY_G
   for _ in 1 2 3; do key $KEY_J; done
@@ -229,6 +229,18 @@ scenario_new_sender() {
   check "with nothing selected, ⌘C copies the sender's address" \
     wait_for 3 log_since "copied sender address emma@talenthub.io"
   check "to the pasteboard" wait_for 2 equals "$(pbpaste)" emma@talenthub.io
+
+  step "A click on the band's address (a link) shows its contact's page"
+  check "the band's address is on screen" wait_for 3 log_has "address of email $recruiter at "
+  address=$(at "address of email $recruiter")
+  contact=$(sql "select contact_id from contact_addresses where address = 'emma@talenthub.io'")
+  log_mark
+  click "${address%,*}" "${address#*,}"
+  check "the contact's page" wait_for 3 log_since "showed contact $contact"
+  shot 02c-contact-page
+  log_mark
+  key $KEY_ESCAPE
+  check "Escape goes back to the message" wait_for 3 log_since "went back from contact $contact"
   key $KEY_Q
   check "q still works: it approves the sender" wait_for 3 log_has "approved sender emma@talenthub.io"
 }

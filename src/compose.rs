@@ -96,6 +96,7 @@ pub fn me(what: &'static str, cx: &App) -> Who {
         when: div().child(what).into_any_element(),
         warning: None,
         current: true,
+        contact: None,
     }
 }
 

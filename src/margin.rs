@@ -5,9 +5,10 @@
 //! have no room for a name (a message's own window), only the picture is in the margin, and the
 //! name and the date are on a line above the sheet, on its side.
 
-use gpui::{AnyElement, Div, FontWeight, SharedString, div, prelude::*, px};
+use gpui::{AnyElement, ClickEvent, Div, FontWeight, SharedString, canvas, div, prelude::*, px};
 
-use crate::layout::{Layout, MARGIN_COMPACT_GAP, MARGIN_COMPACT_WIDTH, MARGIN_GAP};
+use crate::layout::{Layout, MARGIN_COMPACT_GAP, MARGIN_COMPACT_WIDTH, MARGIN_GAP, log_position};
+use crate::store::{ContactId, EmailId};
 use crate::theme::{Theme, UI_SCALE, ui_px};
 use crate::ui::{self, icon};
 
@@ -36,6 +37,36 @@ pub struct Who {
     pub warning: Option<AnyElement>,
     /// The current message: its name in the text's color, the others' a little grayer.
     pub current: bool,
+    /// Who wrote it, as a contact (theirs, not mine), and the message: a click on the picture or
+    /// the name shows their page.
+    pub contact: Option<(ContactId, EmailId)>,
+}
+
+/// Makes `element` (a picture, a name) show contact `id`'s page when it's clicked; where it is
+/// logged as `what` (`picture of email N`), for the tests to click.
+fn to_contact(element: Div, link: Option<(ContactId, EmailId)>, what: &str) -> AnyElement {
+    let Some((contact, email)) = link else {
+        return element.into_any_element();
+    };
+    let what = format!("{what} of email {email}");
+    element
+        .id(SharedString::from(what.clone()))
+        .relative()
+        .cursor_pointer()
+        .on_click(move |_: &ClickEvent, _, cx| {
+            crate::root::show_contact_in_main_window(contact, cx)
+        })
+        .child(
+            canvas(
+                move |bounds, _, _| log_position(what.clone(), bounds.center()),
+                |_, _, _, _| {},
+            )
+            .absolute()
+            .top_0()
+            .left_0()
+            .size_full(),
+        )
+        .into_any_element()
 }
 
 /// A picture's placeholder, `size` across: a silhouette on a grey circle.
@@ -68,6 +99,8 @@ pub fn beside(
     theme: &Theme,
 ) -> Div {
     let mine = who.side == Side::Mine;
+    let link = who.contact;
+    let hover = theme.text;
     let name = div()
         .font_weight(FontWeight::SEMIBOLD)
         .text_color(if who.current {
@@ -76,6 +109,9 @@ pub fn beside(
             theme.heading
         })
         .text_size(ui_px(16.))
+        .when(link.is_some(), |this| {
+            this.hover(move |style| style.text_color(hover).underline())
+        })
         .child(who.name);
     let when = div().text_color(theme.secondary_text).child(who.when);
     let warning = who.warning.map(|warning| {
@@ -102,8 +138,12 @@ pub fn beside(
             .flex_col()
             .when(mine, |this| this.items_start())
             .when(!mine, |this| this.items_end().text_right())
-            .child(picture(PICTURE, theme).mb(px(10.)))
-            .child(name.line_height(ui_px(21.)))
+            .child(to_contact(
+                picture(PICTURE, theme).mb(px(10.)),
+                link,
+                "picture",
+            ))
+            .child(to_contact(name.line_height(ui_px(21.)), link, "name"))
             .child(
                 when.mt(px(2.))
                     .text_size(ui_px(14.))
@@ -126,7 +166,7 @@ pub fn beside(
             .gap(px(7.))
             .when(mine, |this| this.justify_end())
             .line_height(px(LINE_HEIGHT))
-            .child(name.min_w_0().truncate())
+            .child(to_contact(name.min_w_0().truncate(), link, "name"))
             .child(ui::name_dot(theme))
             .child(when.flex_none().text_size(ui_px(14.)));
         place
@@ -139,10 +179,15 @@ pub fn beside(
             }))
             .child(sheet)
             .child(
-                picture(MARGIN_COMPACT_WIDTH, theme)
+                div()
                     .absolute()
                     .top(px((LINE_HEIGHT - MARGIN_COMPACT_WIDTH) / 2.))
-                    .left(px(left)),
+                    .left(px(left))
+                    .child(to_contact(
+                        picture(MARGIN_COMPACT_WIDTH, theme),
+                        link,
+                        "picture",
+                    )),
             )
     }
 }

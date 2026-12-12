@@ -6,6 +6,7 @@ mod attachments;
 mod color;
 mod compose;
 mod confirm;
+mod contact_card;
 mod contact_list;
 mod contacts;
 mod email_view;

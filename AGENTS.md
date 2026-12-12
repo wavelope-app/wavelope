@@ -105,7 +105,9 @@ phases.
   arrival. Keep their wording:
   `loaded N emails in MAILBOX`, `loaded N emails for search "Q"`, `selected email N`
   (`mail_list.rs`); `loaded N contacts`, `selected contact N` (`contact_list.rs`); `showed tab
-  contacts` (`root.rs`); `opened email N`, `showed list`, `showed tab MAILBOX`, `showed search`, `showed
+  contacts`, `showed contact N`, `showed contacts` (back to the index), `went back from contact N`
+  (to where it was opened from) (`root.rs`); `loaded N emails for contact N` (`mail_list.rs`);
+  `moved contact N to news` (or `sort through`: `mail.rs`, the card's switch); `opened email N`, `showed list`, `showed tab MAILBOX`, `showed search`, `showed
   compose`, `cleared the search`, `showed settings`, `flew email N to MAILBOX`, `flew email N back
   from MAILBOX`, `opened the more menu`, `closed the menu`, `appearance: MODE` (`root.rs`); `more
   menu: ROW` (`root/more_menu.rs`);
@@ -149,7 +151,10 @@ attachment's path: `images.rs`);
   (`root.rs`), `drawer MAILBOX pulled out` and `no drawer pulled out` (as that changes:
   `root/drawers.rs`), `drawing of empty MAILBOX at X,Y` (`empty.rs`), `title MAILBOX at X,Y`, `empty
   trash button at X,Y` (`mail_list.rs`: "Permanently delete all"; `title contacts at X,Y` too),
-  `contact N in the list at X,Y` (the selected one: `contact_list.rs`), `clear search button at X,Y` (`email_view.rs`,
+  `contact N in the list at X,Y` (the selected one: `contact_list.rs`), `news switch at X,Y`,
+  `sort through switch at X,Y`, `approve contact button at X,Y`, `block contact button at X,Y`
+  (`contact_card.rs`), `name of email N at X,Y`, `picture of email N at X,Y` (`margin.rs`: theirs,
+  a click shows their contact's page), `address of email N at X,Y` (the band's, a link to it), `clear search button at X,Y` (`email_view.rs`,
   `mail_list.rs`, `root.rs`, where the test clicks, through `layout::log_position`); `added
   sample mail` (`main.rs`); `asked about emptying the trash`, `cancelled emptying the trash`,
   `asked about deleting the thread of email N`, `cancelled deleting the thread of email N`
@@ -289,6 +294,15 @@ attachment's path: `images.rs`);
   everything in it (`Store::thread`, `thread_emails`). A thread's sender, whose flags move it
   (blocking, News), is whoever sent all the mail that came in it. Which thread a message is in
   isn't a pending change: the server works it out from the headers.
+- Contacts (`store/contacts.rs`): everyone who has written is one (`upsert_sender`, as their first
+  message comes), and their flags (approved, news, blocked) are the contact's, for all of its
+  addresses; `senders` is a view (an address with its contact's flags), for what reads a sender by
+  address. A name edited stays: mail fills in only an empty one. A contact's page is the main list
+  in `ListMode::Contact` (their card a row of it: `Row::Card`), in the Contacts tab; opened from
+  anywhere but the index it remembers where from (`Root::back`), which Escape goes back to, and
+  picking a tab forgets. Showing it from a click in a window goes through
+  `root::show_contact_in_main_window`, deferred (the main window can't update inside its own
+  update).
 - Lists and a message share a column (`layout::Layout`). Beside a message's sheet, in the
   margins, is who wrote it (`margin::beside`): theirs on the left, mine on the right (a message
   being written too); no address there and no buttons beside a message. A new or blocked sender's

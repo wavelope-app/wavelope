@@ -15,7 +15,7 @@ use crate::address::Address;
 use crate::debug_log;
 use crate::shake;
 use crate::store::{
-    Email, EmailId, HeldOut, Mailbox, Moved, Purge, PutBack, Refiled, Role, Sender, Store,
+    Contact, Email, EmailId, HeldOut, Mailbox, Moved, Purge, PutBack, Refiled, Role, Sender, Store,
     TRASH_DAYS, ThreadId, ThreadState,
 };
 
@@ -371,6 +371,33 @@ impl Mail {
         });
         cx.emit(MailEvent::Changed);
         Ok(destroyed.len())
+    }
+
+    /// The switch on a contact's page: their mail to News from now on, and what of theirs is in
+    /// the inbox now (approving them, as `⇧N` does), or back to Sort through, theirs in News back
+    /// in the inbox (as `s` on their news does). Not an action to undo: the switch goes back. Not
+    /// for someone blocked (their mail goes to Blocked). Whether anything changed.
+    pub fn set_contact_news(
+        &mut self,
+        contact: &Contact,
+        news: bool,
+        cx: &mut Context<Self>,
+    ) -> Result<bool> {
+        if contact.news == news || contact.blocked {
+            return Ok(false);
+        }
+        let address = contact.primary();
+        cx.global::<Store>().in_transaction(|store| {
+            store.set_sender_news(address, news)?;
+            if news {
+                store.set_sender_approved(address, true)?;
+            }
+            Ok(())
+        })?;
+        let to = if news { "news" } else { "sort through" };
+        debug_log(format_args!("moved contact {} to {to}", contact.id));
+        cx.emit(MailEvent::Changed);
+        Ok(true)
     }
 
     /// A message open for a while (`email_view::MARK_READ_AFTER`) is marked read. That isn't an

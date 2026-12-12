@@ -1815,3 +1815,40 @@ fn mail_from_a_new_address_makes_a_contact_and_keeps_a_name_given_it() {
     assert_eq!(contact(id).name, "Ana");
     assert_eq!(store.contacts().unwrap().len(), 1);
 }
+
+#[test]
+fn a_contacts_mail_is_each_thread_they_wrote_in_by_their_latest_message_paged() {
+    let store = Store::open_in_memory().unwrap();
+    crate::sample::seed_at(&store, Utc::now()).unwrap();
+    let maria = store.contact_of("maria@acme-design.com").unwrap().unwrap();
+    let subjects = |emails: &[EmailSummary]| -> Vec<String> {
+        emails.iter().map(|email| email.subject.clone()).collect()
+    };
+    let all = store.contact_emails_after(maria, None, 100).unwrap();
+    // The proposal and the contract are one thread (with my reply in it): the contract, her
+    // latest, under the thread's subject; the moodboard on its own. Not the lookalike's invoice,
+    // another address's.
+    assert_eq!(all.len(), 2);
+    assert!(
+        all.iter()
+            .all(|email| email.from.email == "maria@acme-design.com")
+    );
+    assert_eq!(all[0].thread_size, 3);
+    assert!(all[0].received_at > all[1].received_at);
+    let first = store.contact_emails_after(maria, None, 1).unwrap();
+    let next = store.contact_emails_after(maria, first.last(), 1).unwrap();
+    assert_eq!(
+        [subjects(&first), subjects(&next)].concat(),
+        subjects(&all),
+        "page by page, the same"
+    );
+    // Wherever it is: archived, it's still hers.
+    let thread = all[1].thread_id;
+    store
+        .set_thread_state(thread, ThreadState::at(Mailbox::Archive))
+        .unwrap();
+    assert_eq!(
+        store.contact_emails_after(maria, None, 100).unwrap().len(),
+        2
+    );
+}
