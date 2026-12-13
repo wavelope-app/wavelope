@@ -48,6 +48,16 @@ Newest first within each section. See TASK.md for the brief.
 - [ ] Images from the web are fetched again each launch (gpui's asset cache is in memory): a
       cache on disk, by URL, would save it (and say less to the sender about when it's read).
 
+### Phase 5.3 follow-ups
+
+- [ ] Cc and Bcc hidden till asked for: the operator picks a way from `references/cc-bcc.html`
+      (seven, light and dark; it recommends the keys shown in To, ⌥⌘C and ⌥⌘B, with a typed
+      `cc:` on top). Nothing's built yet: Cc and Bcc still always show.
+- [ ] Merging can't be undone (it asks first): an address taken off again in the editor is a
+      contact of its own, its mail with it, but the name, picture and flags stay the first's.
+- [ ] A draft deleted, undone after the sync took its `destroy=`, is a new draft to the server
+      (its jmap id gone): fine for Phase 6's sync, which hasn't been written; check it then.
+
 ### Phase 5.2 follow-ups
 
 - [ ] In a message's own window (the narrow margin) the picture is as it was, 36 across beside the
@@ -65,8 +75,6 @@ Newest first within each section. See TASK.md for the brief.
 
 ### Vim's combos follow-ups
 
-- [ ] Contacts marked on the index: nothing acts on them yet. Phase 5.2's merge (`m` on the
-      index) is the first thing that could take them all.
 - [ ] Rows marked and sorted: one envelope flies (from the selected row, or the first that went);
       the others shrink into theirs where they were and go. A flock of envelopes might say "all
       of these" better.
@@ -83,12 +91,10 @@ Newest first within each section. See TASK.md for the brief.
       (below, "Senders").
 - [ ] Suggestions go by name and alphabet: those I write to most could come first (a count of
       sent mail by address).
-- [ ] A contact can't be deleted (nor merged but by moving an address, which works); a contact
-      added by hand and never written to stays until it is.
+- [ ] A contact can't be deleted (merged, since Phase 5.3: `m` on the index); a contact added by
+      hand and never written to stays until it is.
 - [ ] I have no picture beside what I write and what I sent (`compose::me`: none, since Phase
       5.2 drops the silhouette): an identity picture in Settings.
-- [ ] Bcc always shows, under Cc. If it's in the way, it could show only once asked for (⇧⌘B,
-      as Mail has it) or once it has something.
 
 ### Phase 6: JMAP (Fastmail)
 
@@ -200,6 +206,48 @@ Phase 5 call it Phase 5.
       Slovak reply marks its words as misspelled).
 
 ## Done
+
+### 2026-12-13: Phase 5.3: merging contacts, an address one contact's, one reply, drafts deleted for good (branch `phase-5.3`)
+
+- [x] Merging contacts: `m` on the index merges the contacts marked with `v` (or a count's, `3m`)
+      into the first, once asked: its name, primary address, flags and picture stay (where it
+      has none, the first of the others'), the others' addresses join it after its primary,
+      their mail with them, filed as its is (`Store::merge_contacts`, `refile_contact`). The
+      chip over the page says `M merge` while contacts are marked. Not an action to undo.
+- [x] An address is one contact's: saving one with another contact's address is refused
+      (`contacts::someone_elses`: "… is Rust Digest's already. To make them one, merge them on
+      the index."), said under the field as it's typed. It used to move the address over.
+- [x] The contacts and their mail related by keys, not text (the operator's ask): migration 16
+      gives every address a row id (`AddressId`, `UNIQUE COLLATE NOCASE`) and every message
+      that came in `emails.from_address_id`; the `senders` view is gone. A message's sender is
+      its address's contact (`Store::sender_of`); the store's sender actions take a `ContactId`;
+      merging and splitting move an address's row, its mail with it, and the key refuses
+      deleting one mail came from.
+- [x] Approving a sender in Spam takes their message out of it (the operator's ask): `q` there
+      approves them (if they aren't already) and moves the thread to Sort through, or News for
+      a newsletter's sender, or puts it back in the thread it was held out of
+      (`mail::out_of_spam`); its envelope flies, ⌘Z undoes both.
+- [x] Cc and Bcc hidden till asked for: seven ways in `references/cc-bcc.html`, for the operator
+      to pick from (Pending above). Nothing built.
+- [x] One reply, to everyone: `r`/`⌘R` reply to all (`compose::reply_recipients`: the Reply-To
+      or sender in To, everyone else it went to in Cc, me aside, each once); ⇧R and ⇧⌘R are
+      gone. A follow-up to mine goes to its To and Cc, never its Bcc. Narrowing is taking
+      someone out of To or Cc.
+- [x] A draft deleted is deleted for good: `⌫` on one, or discarding one being written, deletes
+      it with its thread (`Store::delete_draft`, `destroy=` queued if the server has it),
+      nothing flying; ⌘Z puts it back under its own id (`Store::restore_draft`). A draft in the
+      Trash from before stays there. The sample's Trash holds a sent message of mine instead of
+      a discarded draft.
+- [x] ⌃D and ⌃U on the contacts' index (the operator's ask), as on a list of mail: what both
+      share is `list_scroll.rs`.
+- Decision: an address someone else has is refused, not moved: moving it took their mail
+  without a word. Merging is the way to make two contacts one, and the refusal says so.
+- Decision: a sender approved already isn't refused `q` in Spam: there's still the move to do.
+- Decision: no Reply and Reply all: the one reply is to everyone, and Cc is where the others
+  go, so taking them out is one × each.
+- Tests: unit 290; off screen 938 (a new scenario, `merge`; `edit-contact`'s refusal; `spam`'s
+  `q` on the prize; `pills`' reply to all; `compose`'s ⌫ on a draft and discard, both undone;
+  `contacts`' ⌃D and ⌃U). The VM's full suite 270 (`target/e2e-vm/20261213-103433/`).
 
 ### 2026-12-13: No counts on the tabs
 
