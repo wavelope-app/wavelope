@@ -48,6 +48,14 @@ Newest first within each section. See TASK.md for the brief.
 - [ ] Images from the web are fetched again each launch (gpui's asset cache is in memory): a
       cache on disk, by URL, would save it (and say less to the sender about when it's read).
 
+### Phase 5.2 follow-ups
+
+- [ ] In a message's own window (the narrow margin) the picture is as it was, 36 across beside the
+      line with the name over the sheet, not level with the sheet's top: there's no room in that
+      margin for a bigger one. Only the silhouette went.
+- [ ] The preview's pictures are macOS's account pictures (animals, flowers), not faces: they
+      show where a picture goes and how big, not how a face reads at 52.
+
 ### Phase 5.1 follow-ups
 
 - [ ] A pill selected still shows the caret after it, in what's typed; macOS's Mail hides it.
@@ -76,8 +84,8 @@ Newest first within each section. See TASK.md for the brief.
       sent mail by address).
 - [ ] A contact can't be deleted (nor merged but by moving an address, which works); a contact
       added by hand and never written to stays until it is.
-- [ ] My own picture beside what I write (`compose::me`) is still the silhouette: an identity
-      picture in Settings.
+- [ ] I have no picture beside what I write and what I sent (`compose::me`: none, since Phase
+      5.2 drops the silhouette): an identity picture in Settings.
 - [ ] Bcc always shows, under Cc. If it's in the way, it could show only once asked for (⇧⌘B,
       as Mail has it) or once it has something.
 
@@ -191,6 +199,33 @@ Phase 5 call it Phase 5.
       Slovak reply marks its words as misspelled).
 
 ## Done
+
+### 2026-12-13: Phase 5.2, who wrote a message beside it; the preview's pictures; the card sooner (branch `phase-5.2`)
+
+- [x] Beside a message in a thread, the picture is 52 across (was 44) and level with the top of
+      its sheet (was 16 down), the name and when under it (`margin::beside`, no `top` any more):
+      beside a message being written too, in its thread or on a page of its own.
+- [x] A contact without a picture has none beside their message, not a silhouette: the name and
+      when start at the sheet's top in its place; in the narrow margin of a message's own window,
+      nothing. Mine have none either. The index, the cards and the suggestions keep it.
+- [x] `script/preview` gives a new database `--pictures`: every other known contact (approved,
+      neither News nor blocked), those whose mail came most first
+      (`Store::known_contacts_by_mail`), gets one of macOS's account pictures from
+      `/Library/User Pictures` (`sample/pictures.rs`; read from the Mac, not kept in the repo),
+      kept as the editor keeps one. In the operator's mail one sender has one and another none;
+      in the sample mail Maria and Jana, not Sarah, Tomáš or Peter. The tests' sample mail has
+      none: the off-screen tests give Jana hers in the editor.
+- [x] The card over a page shows 125 ms after the mouse comes onto a name (was 250) and goes
+      150 ms after it has left (was 300); the off-screen test waits by the constants.
+- Decision: the narrow margin keeps its 36 px picture beside the name's line (Pending).
+- Tests: unit 274 (the known contacts by mail; every other given a picture, a file that isn't one
+  passed over; macOS's pictures read); off screen, `thread` (Maria with none: her name at the
+  sheet's top), `edit-contact` (Jana's picture level with the sheet's top in her photos' thread,
+  a click on it her page; removed, her name in its place) and `contacts` (Emma's picture no
+  longer clicked: she has none); 858 pass, and `archive`'s "to where the one selected before
+  was" fails, on `main` too (65 px off where 50 is allowed: the sample's date headings as of
+  today; fixed on `main` after this). The VM's `core`, `contacts`, `window`, `sent-thread` and
+  `new-sender` 231 (`target/e2e-vm/20261213-075415/`).
 
 ### 2026-12-12: Vim's combos: a count before a key, rows marked with `v`; the tabs on ⌘1–⌘5
 
