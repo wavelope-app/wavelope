@@ -297,6 +297,9 @@ pub fn bind_keys(cx: &mut App) {
         show_binding("shift-x", Mailbox::Junk, tabs),
         show_binding("shift-e", Mailbox::Blocked, tabs),
         show_binding("shift-backspace", Mailbox::Trash, tabs),
+        // ⌥S and ⌥D open Writings' drawers, Sent and Drafts.
+        show_binding("alt-s", Mailbox::Sent, tabs),
+        show_binding("alt-d", Mailbox::Drafts, tabs),
         // Tab and ⇧Tab go from drawer to drawer of the tab's, around (from News, to Sort
         // through); ⌥Tab and ⇧⌥Tab from tab to tab of the toolbar's, around.
         KeyBinding::new("tab", NextDrawer, tabs),

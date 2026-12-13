@@ -5,12 +5,12 @@
 //! and its key. All of them are as far apart, the archive as wide as those three together
 //! (balancing them at the other end of the row), Sort through and Get back to sharing the rest.
 //! Writings': Sent and Drafts, as white as the archive, sharing the row, with no key (none moves
-//! mail into them). They're over every page of their tab's with mail, so a message goes into one
-//! from there (`references/drawers-empty.html`): the drawers' lists, search results (the
-//! Inbox's), and a message's page from any of them; Writings' over a message being written on a
-//! page of its own; not while a reply's being written at the bottom of a thread. News has none.
-//! Contacts' are its groups, Approved, New senders and Blocked, as white, sharing the row: over
-//! the index, a contact's page and a message opened from it.
+//! mail into them; ⌥S and ⌥D open them). They're over every page of their tab's with mail, so a
+//! message goes into one from there (`references/drawers-empty.html`): the drawers' lists, search
+//! results (the Inbox's), and a message's page from any of them; Writings' over a message being
+//! written on a page of its own; not while a reply's being written at the bottom of a thread.
+//! News has none. Contacts' are its groups, Approved, New senders and Blocked, as white, sharing
+//! the row: over the index, a contact's page and a message opened from it.
 //!
 //! They're level, in their full color, a little shadow under each ("Level"), but on a drawer's
 //! list, where that drawer is pulled out: taller, a shadow under it on the page; and on a

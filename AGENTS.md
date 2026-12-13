@@ -228,7 +228,8 @@ attachment's path: `images.rs`);
   tab open is `Tab::of` the list's mailbox; the pill slides to another as it's drawn (`open tab:
   CODE`). The ⌘ digits are the tabs alone, in `Tab::ALL`'s order (`keys::DIGITS`,
   `keys::tab_binding`; `Tab::numbered`): Inbox, Writings, News, Contacts `⌘1`–`⌘4`; the inbox's
-  drawers open with `⇧` and their keys, and the View menu has only the tabs. ⌥Tab and
+  drawers open with `⇧` and their keys, Writings' with `⌥S` and `⌥D`, and the View menu has only
+  the tabs. ⌥Tab and
   ⇧⌥Tab go from tab to tab, around (`Tab::step`), Tab and ⇧Tab from drawer to drawer of the tab's
   (`Mailbox::step_drawer`, `ContactStatus::step_drawer`). `0` with no
   count before it, and `⌘0`, open

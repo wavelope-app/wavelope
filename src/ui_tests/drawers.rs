@@ -76,6 +76,13 @@ pub fn run(ui: &mut Ui) -> Checked {
     ui.key_logs("tab", "Tab from Sent: Drafts", "showed tab drafts")?;
     ui.key_logs("tab", "then around to Sent", "showed tab sent")?;
     ui.key_logs("shift-tab", "⇧Tab from Sent: Drafts", "showed tab drafts")?;
+    ui.key_logs("alt-s", "⌥S opens Sent", "showed tab sent")?;
+    ui.key_logs("cmd-1", "⌘1: the Inbox", "showed tab inbox")?;
+    ui.key_logs(
+        "alt-d",
+        "⌥D opens Drafts, from anywhere",
+        "showed tab drafts",
+    )?;
     ui.wait(Duration::from_millis(800));
     ui.equals("Drafts pulled out", ui.pulled_out().as_str(), "drafts")?;
     let open = ui.log_has("open tab: writings");

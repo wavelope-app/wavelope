@@ -30,6 +30,7 @@ const SECTIONS: &[Section] = &[
                 "Open the archive, Sort through, Get back to",
             ),
             (&["⇧X", "⇧E", "⇧⌫"], "Open Spam, Blocked, the Trash"),
+            (&["⌥S", "⌥D"], "Open Sent, Drafts (Writings')"),
             (&["Q"], "Approve the sender (in Spam, out of it too)"),
             (&["M"], "Mark read, or unread"),
             (&["⇧N"], "The sender's mail to News (it asks first)"),

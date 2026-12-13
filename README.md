@@ -46,7 +46,8 @@ What it's for:
   Only archiving (or moving it elsewhere) takes a message out of the inbox.
 - **Writings.** What I write, under a tab of its own (`⌘2`), in two drawers along the bottom of
   its pages, as white as the archive and sharing the row: Sent (where the tab opens) and Drafts.
-  Tab and ⇧Tab go from one to the other, a click opens one. A new message, a forward or a draft
+  `⌥S` and `⌥D` open them from anywhere, Tab and ⇧Tab go from one to the other, a click opens
+  one. A new message, a forward or a draft
   is written under Writings too, its drawers under the sheet (neither pulled out); Escape keeps
   it in Drafts, its envelope flying into the drawer, and the page lands on the drafts' list, it
   selected (the back button says Drafts once something's written).
@@ -506,6 +507,7 @@ people with their face.
 | `e` | Block the sender (their threads to Blocked, from now on, and their messages out of others'; an approved one asks first) |
 | `⌫` / `⌘⌫` | Delete: the whole thread to the Trash, mine too |
 | `⇧A`, `⇧S`, `⇧D`, `⇧X`, `⇧E`, `⇧⌫` | Open that drawer: the archive, Sort through, Get back to, Spam, Blocked, the Trash |
+| `⌥S`, `⌥D` | Open Writings' drawers: Sent, Drafts |
 | `q` | Approve the sender (their remote content loads from then on; blocked, what of theirs was held out goes back in its thread); in Spam, the message comes out of it |
 | `m` | Mark read or unread |
 | `⇧N` | The sender's mail to News (it asks first: Return, Escape) |

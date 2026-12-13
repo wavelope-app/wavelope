@@ -277,7 +277,7 @@ scenario_drawers() {
   # Going from drawer to drawer and from tab to tab is tested off screen (src/ui_tests/drawers.rs).
   # Here, what macOS's text system has first, keys with no character of their own (AGENTS.md's
   # gpui gotchas): it must let them through.
-  step "⇧Tab, ⇧⌥Tab and ⇧⌫ get through macOS's text system"
+  step "⇧Tab, ⇧⌥Tab, ⇧⌫, ⌥D and ⌥S get through macOS's text system"
   log_mark
   key $KEY_TAB shift
   check "⇧Tab from Sort through: the archive" wait_for 3 log_since "showed tab archive"
@@ -288,6 +288,15 @@ scenario_drawers() {
   log_mark
   key $KEY_BACKSPACE shift
   check "⇧⌫ shows the Trash" wait_for 3 log_since "showed tab trash"
+  # An ⌥ letter types a character of its own (ß), which the text system has first.
+  log_mark
+  key $KEY_D alt
+  check "⌥D shows Drafts" wait_for 3 log_since "showed tab drafts"
+  log_mark
+  key $KEY_S alt
+  check "⌥S shows Sent" wait_for 3 log_since "showed tab sent"
+  sleep 0.6
+  shot 04-sent-drawer
 }
 
 scenario_thread() {
