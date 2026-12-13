@@ -262,10 +262,53 @@ pub fn run(ui: &mut Ui) -> Checked {
     ui.key_logs("enter", "her page", &format!("showed contact {jana}"))?;
     ui.wait(Duration::from_millis(300));
     ui.shot("card-picture");
-    ui.key_logs("g enter", "her newest message", "opened email")?;
+    // Her photos, and my answer: a thread (the sheet of a thread's message says where it is).
+    let message: i64 = ui.id_of("Fotky z výletu");
+    ui.key("g");
+    for _ in 0..5 {
+        if ui.selected() == Some(message) {
+            break;
+        }
+        ui.key("j");
+    }
+    ui.key_logs(
+        "enter",
+        "her photos, in their thread",
+        &format!("opened email {message}"),
+    )?;
     ui.wait(Duration::from_millis(300));
     ui.shot("picture-beside");
-    ui.key("escape i");
+    let sheet = |ui: &Ui| {
+        let at = ui
+            .at(&format!("email {message} in its thread"))
+            .expect("her message's sheet (14 down from its top)");
+        at.1 - 14
+    };
+    let top = sheet(ui);
+    let picture = ui
+        .at(&format!("picture of email {message}"))
+        .expect("her picture beside her message");
+    let below_top = picture.1 - top;
+    ui.check(
+        &format!(
+            "her picture beside her message, {} across, level with the top of the sheet (its \
+             middle {below_top} down)",
+            crate::margin::PICTURE
+        ),
+        (below_top - (crate::margin::PICTURE / 2.) as i32).abs() <= 1,
+    )?;
+    let name = ui
+        .at(&format!("name of email {message}"))
+        .expect("her name beside it");
+    ui.check(
+        "her name under it",
+        name.1 - top > crate::margin::PICTURE as i32,
+    )?;
+    ui.log_mark();
+    ui.click(picture);
+    let shown = ui.log_since(&format!("showed contact {jana}"));
+    ui.check("a click on it shows her page", shown)?;
+    ui.key("i");
     let remove = ui.at("remove picture").expect("Remove");
     ui.click(remove);
     ui.key_logs("enter", "saved", &format!("saved contact {jana}"))?;
@@ -273,6 +316,23 @@ pub fn run(ui: &mut Ui) -> Checked {
         "select picture is null from contacts where id = {jana}"
     ));
     ui.equals("Remove takes it off", kept.as_str(), "1")?;
+    ui.log_mark();
+    ui.key_logs(
+        "escape",
+        "back to her message",
+        &format!("went back from contact {jana}"),
+    )?;
+    ui.wait(Duration::from_millis(300));
+    let top = sheet(ui);
+    let name = ui
+        .at_since(&format!("name of email {message}"))
+        .expect("her name, moved");
+    ui.check(
+        "no picture beside it now, not a silhouette: her name at the top of the sheet",
+        (0..20).contains(&(name.1 - top)),
+    )?;
+    ui.shot("no-picture-beside");
+    ui.key_logs("escape", "back to her page", "showed list")?;
 
     ui.step("New contact on the index (or n) adds one by hand: known, their page shown");
     ui.key_logs("escape", "Escape: the index", "showed contacts")?;

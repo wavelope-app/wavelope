@@ -1,9 +1,10 @@
-//! Who wrote a message, beside its sheet, as in a conversation: their picture (their contact's,
-//! or a silhouette: `avatars.rs`), their name and when it came, in the margin on the left of
-//! their sheet; mine on the right of mine (and of a message being written). The address isn't
-//! there: a new or blocked sender's is in the band over the thread (`EmailView::render_band`).
-//! Where the margins have no room for a name (a message's own window), only the picture is in the
-//! margin, and the name and the date are on a line above the sheet, on its side.
+//! Who wrote a message, beside its sheet, as in a conversation: their picture (their contact's:
+//! `avatars.rs`; none without one, not a silhouette), their name and when it came, in the margin
+//! on the left of their sheet; mine on the right of mine (and of a message being written). The
+//! address isn't there: a new or blocked sender's is in the band over the thread
+//! (`EmailView::render_band`). Where the margins have no room for a name (a message's own window),
+//! only the picture is in the margin, and the name and the date are on a line above the sheet, on
+//! its side.
 
 use std::sync::Arc;
 
@@ -44,7 +45,7 @@ pub struct Who {
     /// Who wrote it, as a contact (theirs, not mine), and the message: a click on the picture or
     /// the name shows their page.
     pub contact: Option<(ContactId, EmailId)>,
-    /// Their contact's picture, if they have one (`avatars::of`).
+    /// Their contact's picture, if they have one (`avatars::of`): without one, none is drawn.
     pub picture: Option<Arc<Image>>,
 }
 
@@ -118,7 +119,8 @@ pub fn picture(size: f32, theme: &Theme) -> Div {
 /// `sheet`, `width` wide, with who wrote it beside it on their side: in the margin (as wide as
 /// `layout` has it), the picture level with the sheet's top, and under it the name and when; or,
 /// without room for names there, the picture alone in the margin and the name and when on a
-/// line above the sheet.
+/// line above the sheet. Without a picture, the name and when start at the sheet's top (or the
+/// margin is empty).
 pub fn beside(sheet: AnyElement, width: f32, who: Who, layout: Layout, theme: &Theme) -> Div {
     let mine = who.side == Side::Mine;
     let link = who.contact;
@@ -153,11 +155,13 @@ pub fn beside(sheet: AnyElement, width: f32, who: Who, layout: Layout, theme: &T
             .flex_col()
             .when(mine, |this| this.items_start())
             .when(!mine, |this| this.items_end().text_right())
-            .child(to_contact(
-                picture_of(PICTURE, who.picture.clone(), theme).mb(px(10.)),
-                link,
-                "picture",
-            ))
+            .children(who.picture.map(|image| {
+                to_contact(
+                    picture_of(PICTURE, Some(image), theme).mb(px(10.)),
+                    link,
+                    "picture",
+                )
+            }))
             .child(to_contact(name.line_height(ui_px(21.)), link, "name"))
             .child(
                 when.mt(px(2.))
@@ -183,16 +187,19 @@ pub fn beside(sheet: AnyElement, width: f32, who: Who, layout: Layout, theme: &T
             .child(to_contact(name.min_w_0().truncate(), link, "name"))
             .child(ui::name_dot(theme))
             .child(when.flex_none().text_size(ui_px(14.)));
-        place.child(line).child(sheet).child(
-            div()
-                .absolute()
-                .top(px((LINE_HEIGHT - MARGIN_COMPACT_WIDTH) / 2.))
-                .left(px(left))
-                .child(to_contact(
-                    picture_of(MARGIN_COMPACT_WIDTH, who.picture.clone(), theme),
-                    link,
-                    "picture",
-                )),
-        )
+        place
+            .child(line)
+            .child(sheet)
+            .children(who.picture.map(|image| {
+                div()
+                    .absolute()
+                    .top(px((LINE_HEIGHT - MARGIN_COMPACT_WIDTH) / 2.))
+                    .left(px(left))
+                    .child(to_contact(
+                        picture_of(MARGIN_COMPACT_WIDTH, Some(image), theme),
+                        link,
+                        "picture",
+                    ))
+            }))
     }
 }

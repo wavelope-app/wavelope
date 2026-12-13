@@ -54,17 +54,18 @@ pub fn run(ui: &mut Ui) -> Checked {
     let sheet = ui
         .at(&format!("email {contract} in its thread"))
         .expect("the contract's sheet (14 down from its top)");
-    let picture = ui
-        .at(&format!("picture of email {contract}"))
-        .expect("Maria's picture beside it");
-    let below_top = picture.1 - (sheet.1 - 14);
+    let picture = ui.at(&format!("picture of email {contract}"));
     ui.check(
-        &format!(
-            "Maria's picture, {} across, level with the top of the sheet (its middle {below_top} \
-             down)",
-            crate::margin::PICTURE
-        ),
-        (below_top - (crate::margin::PICTURE / 2.) as i32).abs() <= 1,
+        "Maria has no picture: none beside her message, not a silhouette",
+        picture.is_none(),
+    )?;
+    let name = ui
+        .at(&format!("name of email {contract}"))
+        .expect("her name beside it");
+    let below_top = name.1 - (sheet.1 - 14);
+    ui.check(
+        &format!("her name in its place, level with the top of the sheet ({below_top} down)"),
+        (0..20).contains(&below_top),
     )?;
     let quote = format!("quote of email {contract}");
     let boxed = ui.at(&quote).is_some();

@@ -112,11 +112,13 @@ What it's for:
   after the bottom of its sheet is on the page. In its bottom left corner, where the eye is at the
   end of the text, a green ring fills up, "Marking as read"; then it's gone, and the folded corner
   unfolds. Going on sooner, or never getting to the end of a long one, leaves it unread.
-- **A conversation.** Who wrote a message is beside its sheet, as in Messages: their picture (a
-  silhouette for now), level with the top of the sheet, and under it their name and when, in the
-  margin on the left of theirs; mine on the right of mine, and of what I'm writing. No address there, and no buttons beside a message: the keys do
-  it all (`⌘/` lists them). In a narrow window (a message's own) the margins have only the
-  picture, and the name and when are on a line above the sheet, on its side.
+- **A conversation.** Who wrote a message is beside its sheet, as in Messages: their contact's
+  picture, level with the top of the sheet, and under it their name and when, in the margin on the
+  left of theirs; mine on the right of mine, and of what I'm writing. Without a picture there's
+  none (no silhouette): the name and when start at the top of the sheet. No address there, and no
+  buttons beside a message: the keys do it all (`⌘/` lists them). In a narrow window (a message's
+  own) the margins have only the picture (if there is one), and the name and when are on a line
+  above the sheet, on its side.
 - **Who it went to.** At the top of a message's sheet, as a memo's header, are To and Cc (and Bcc
   on mine) in rows, as compose has them, a hairline under them: "you" first, in bold, then the
   others by name, their card as the mouse rests on one (no contact: their address), the address
@@ -663,14 +665,15 @@ clicked, in the middle; Escape at the question first, then Return), and shows th
 written in alphabetical order (diacritics aside), going through them with j, l, h, G and g, opens
 Jana's page (her two threads, the archived one too) and switches her mail to News and back with
 clicks, opens a message from there and goes back to her page and the index with Escape, and opens a
-new sender's page from their message (a click on the name beside it, on the band's address, on the
-picture), approving them with the card's button. It edits Jana (`i`, the card's Edit, and `i` on the
+new sender's page from their message (a click on the name beside it, on the band's address; they
+have no picture there, not a silhouette), approving them with the card's button. It edits Jana (`i`, the card's Edit, and `i` on the
 index): her name, her company (on her card, under her name) and another address saved with Return,
 `⌘S` and `⌘Return`, the primary made another and one taken off, an address that isn't one refused
 and Escape leaving it, and Rust Digest's address moved to her, its issue out of News with it; drops
 a file that isn't a picture on hers (refused) and a landscape picture in three bands under a circle
 (Escape cancelling it; then zoomed in all the way with the slider and `=`, dragged onto the red,
-Done keeping that), saved and drawn on the index, her card and beside her message, then removed;
+Done keeping that), saved and drawn on the index, her card and beside her message (level with the
+top of its sheet, a click on it her page), then removed (her name at the sheet's top in its place);
 searches the contacts (`novak`, then `acme` for both Maria Chens, no mail searched), back from one's
 page to what was found; and adds Zuzana by hand (New contact refusing nothing written, then `n`),
 known, on her page, under Z.
