@@ -118,7 +118,11 @@ pub fn load(store: &Store, path: &Path) -> Result<usize> {
     if file.format != 1 {
         bail!("{} is format {}, not 1", path.display(), file.format);
     }
-    let folder = path.parent().unwrap_or(Path::new("."));
+    let folder = path
+        .parent()
+        .filter(|dir| !dir.as_os_str().is_empty())
+        .unwrap_or(Path::new("."))
+        .canonicalize()?;
     store.in_transaction(|store| {
         if let Some(identity) = &file.identity {
             store.set_setting("identity_name", &identity.name)?;
@@ -157,7 +161,19 @@ pub fn load(store: &Store, path: &Path) -> Result<usize> {
                 references: &message.references.join(" "),
             })?;
             for (number, attachment) in message.attachments.iter().enumerate() {
-                let file = folder.join(&attachment.file);
+                let relative = Path::new(&attachment.file);
+                anyhow::ensure!(
+                    relative.is_relative(),
+                    "message {index}: expected a relative attachment path"
+                );
+                let file = folder
+                    .join(relative)
+                    .canonicalize()
+                    .with_context(|| format!("locating attachment {number} of message {index}"))?;
+                anyhow::ensure!(
+                    file.starts_with(&folder) && file.is_file(),
+                    "message {index}: expected an attachment file inside the mail folder"
+                );
                 let data =
                     std::fs::read(&file).with_context(|| format!("reading {}", file.display()))?;
                 let blob_id = format!("file-{index}-{number}");
@@ -187,11 +203,6 @@ pub fn load(store: &Store, path: &Path) -> Result<usize> {
             if let Some(contact) = store.contact_of(&sender.address)? {
                 store.set_sender_flags(contact, sender.approved, sender.news, sender.blocked)?;
             }
-        }
-        if let Some(identity) = &file.identity
-            && let Some(contact) = store.contact_of(&identity.email)?
-        {
-            store.set_sender_flags(contact, true, false, false)?;
         }
         Ok(file.messages.len())
     })
@@ -361,6 +372,42 @@ mod tests {
         }
         let store = Store::open_in_memory().unwrap();
         assert!(load(&store, &path).unwrap() > 0);
+    }
+
+    #[test]
+    fn attachments_must_be_files_inside_the_mail_folder() {
+        let dir = tempfile::tempdir().unwrap();
+        let outside = dir.path().join("outside");
+        std::fs::write(&outside, b"private").unwrap();
+        let folder = dir.path().join("mail");
+        std::fs::create_dir(&folder).unwrap();
+        std::os::unix::fs::symlink(&outside, folder.join("link")).unwrap();
+        let path = folder.join("mail.json");
+        let store = Store::open_in_memory().unwrap();
+        for bad in ["../outside", "link", ".", outside.to_str().unwrap()] {
+            std::fs::write(
+                &path,
+                FILE.replace("files/mapa.pdf", bad)
+                    .replace("files/logo.png", bad),
+            )
+            .unwrap();
+            assert!(load(&store, &path).is_err());
+            assert!(store.is_empty().unwrap());
+        }
+    }
+
+    #[test]
+    fn incoming_mail_claiming_our_address_still_needs_approval() {
+        let (_, folder) = loaded();
+        let path = folder.path().join("mail.json");
+        std::fs::write(
+            &path,
+            FILE.replace("stranger@example.org", "me@example.com"),
+        )
+        .unwrap();
+        let store = Store::open_in_memory().unwrap();
+        load(&store, &path).unwrap();
+        assert!(!store.sender("me@example.com").unwrap().unwrap().approved);
     }
 
     #[test]

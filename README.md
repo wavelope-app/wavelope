@@ -486,7 +486,9 @@ trash and an archive
 going back more than a year. The newest in the archive is a thread of messages longer than the
 page (Sarah's roadmap for 2027, a question about it and her answer, unread). Or, with `--mail`,
 with the mail in a JSON file (its format is in `src/mail_file.rs`): real mail, say, kept
-outside the repo, each message in the mailbox the file gives it. `--preview` (which
+outside the repo, each message in the mailbox the file gives it. Attachment files must be
+relative to the JSON file and stay inside its folder. A failed import leaves the database ready
+to retry. Incoming mail from your own address needs approval like any other sender. `--preview` (which
 `script/preview` gives a new database) adds threads at the top of Sort through, each subject
 saying what it shows of who a message went to (`src/sample/scenarios.rs`: a group thread of three
 replying to all, with my reply's Bcc; only in Cc; a mailing list; a Reply-To at another domain and

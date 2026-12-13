@@ -88,21 +88,67 @@ impl Args {
     /// one without sample mail; `--mail FILE` fills a new one from a JSON file instead
     /// (`mail_file.rs`); `--preview` adds the preview's threads to it and gives some of its
     /// contacts macOS's account pictures.
-    fn parse() -> Self {
-        let args: Vec<String> = std::env::args().collect();
-        let value = |flag: &str| {
-            args.iter()
-                .position(|arg| arg == flag)
-                .and_then(|index| args.get(index + 1))
+    fn parse(args: impl Iterator<Item = std::ffi::OsString>) -> anyhow::Result<Self> {
+        let mut options = Self {
+            database: Store::default_path(),
+            empty: false,
+            mail: None,
+            preview: false,
         };
-        Self {
-            database: value("--db")
-                .map(PathBuf::from)
-                .unwrap_or_else(Store::default_path),
-            empty: args.iter().any(|arg| arg == "--empty"),
-            mail: value("--mail").map(PathBuf::from),
-            preview: args.iter().any(|arg| arg == "--preview"),
+        let mut args = args;
+        while let Some(arg) = args.next() {
+            let mut path = || -> anyhow::Result<PathBuf> {
+                let value = args
+                    .next()
+                    .filter(|value| !value.is_empty() && !value.to_string_lossy().starts_with("--"))
+                    .ok_or_else(|| anyhow::anyhow!("{} needs a path", arg.to_string_lossy()))?;
+                Ok(value.into())
+            };
+            match arg.to_str() {
+                Some("--db") => options.database = path()?,
+                Some("--mail") => options.mail = Some(path()?),
+                Some("--empty") => options.empty = true,
+                Some("--preview") => options.preview = true,
+                _ => anyhow::bail!("unknown argument {}", arg.to_string_lossy()),
+            }
         }
+        anyhow::ensure!(
+            !options.empty || options.mail.is_none(),
+            "choose --empty or --mail"
+        );
+        Ok(options)
+    }
+
+    fn open(&self) -> anyhow::Result<Store> {
+        let store = Store::open(&self.database)?;
+        store.in_transaction(|store| {
+            if store.setting("initialized")?.is_some() {
+                if self.mail.is_some() {
+                    eprintln!("--mail fills only a new database: this one has mail already");
+                }
+                if self.preview {
+                    eprintln!("--preview fills only a new database");
+                }
+                return Ok(());
+            }
+            sample::seed_signatures(store)?;
+            if !self.empty && store.is_empty()? {
+                if let Some(path) = &self.mail {
+                    let count = mail_file::load(store, path)?;
+                    debug_log(format_args!("added {count} emails from {}", path.display()));
+                } else {
+                    sample::seed(store)?;
+                    debug_log(format_args!("added sample mail"));
+                }
+                if self.preview {
+                    let people = sample::scenarios::add(store, chrono::Utc::now())?;
+                    let given = sample::pictures::give(store, &sample::pictures::macos(), &people)?;
+                    debug_log(format_args!("gave {given} contacts pictures"));
+                }
+            }
+            store.set_setting("initialized", "1")
+        })?;
+        Ok(store)
     }
 }
 
@@ -170,60 +216,12 @@ fn main() {
     if std::env::args().nth(1).as_deref() == Some("--ui-tests") {
         std::process::exit(ui_tests::run(std::env::args().skip(2).collect()));
     }
-    let args = Args::parse();
-    let store = match Store::open(&args.database) {
-        Ok(store) => store,
-        Err(error) => {
-            eprintln!("Waterway can't open its database: {error:#}");
+    let store = Args::parse(std::env::args_os().skip(1))
+        .and_then(|args| args.open())
+        .unwrap_or_else(|error| {
+            eprintln!("Waterway can't start: {error:#}");
             std::process::exit(1);
-        }
-    };
-    // A new database: signatures to start with, and (until there's a server) sample mail.
-    let initialized = match store.setting("initialized") {
-        Ok(initialized) => initialized.is_some(),
-        Err(error) => {
-            eprintln!("Waterway can't read its database: {error:#}");
-            std::process::exit(1);
-        }
-    };
-    if !initialized {
-        sample::seed_signatures(&store).log_err("add the signatures");
-        if !args.empty && store.is_empty().unwrap_or(false) {
-            match &args.mail {
-                Some(path) => {
-                    if let Some(count) = mail_file::load(&store, path).log_err("add the mail") {
-                        debug_log(format_args!("added {count} emails from {}", path.display()))
-                    }
-                }
-                None => {
-                    if sample::seed(&store).log_err("add sample mail").is_some() {
-                        debug_log(format_args!("added sample mail"))
-                    }
-                }
-            }
-            if args.preview {
-                let people = sample::scenarios::add(&store, chrono::Utc::now())
-                    .log_err("add the preview's threads")
-                    .unwrap_or_default();
-                let pictures = sample::pictures::macos();
-                if let Some(given) = sample::pictures::give(&store, &pictures, &people)
-                    .log_err("give contacts pictures")
-                {
-                    debug_log(format_args!("gave {given} contacts pictures"))
-                }
-            }
-        }
-        store
-            .set_setting("initialized", "1")
-            .log_err("note that the database is set up");
-    } else {
-        if args.mail.is_some() {
-            eprintln!("--mail fills only a new database: this one has mail already");
-        }
-        if args.preview {
-            eprintln!("--preview fills only a new database");
-        }
-    }
+        });
 
     gpui_platform::application()
         .with_assets(theme::Assets)
@@ -362,4 +360,45 @@ fn open_main_window(options: WindowOptions, cx: &mut App) -> WindowHandle<Root> 
         front.update(cx, |_, window, _| window.zoom_window()).ok();
     });
     window
+}
+
+#[cfg(test)]
+mod startup_tests {
+    use super::*;
+
+    #[test]
+    fn missing_paths_never_fall_back_to_the_default_database() {
+        for args in [
+            vec!["--db"],
+            vec!["--db", "--empty"],
+            vec!["--mail"],
+            vec!["--db", ""],
+        ] {
+            assert!(Args::parse(args.into_iter().map(Into::into)).is_err());
+        }
+    }
+
+    #[test]
+    fn a_failed_import_can_be_retried_on_the_same_database() {
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join("mail.json");
+        let args = Args {
+            database: dir.path().join("mail.sqlite"),
+            empty: false,
+            mail: Some(file.clone()),
+            preview: false,
+        };
+        assert!(args.open().is_err());
+        let store = Store::open(&args.database).unwrap();
+        assert_eq!(store.setting("initialized").unwrap(), None);
+        std::fs::write(
+            file,
+            r#"{"format":1,"messages":[{"mailbox":"inbox",
+            "from":"a@example.com","received_at":"2026-01-01T10:00:00Z"}]}"#,
+        )
+        .unwrap();
+        args.open().unwrap();
+        assert_eq!(store.count(store::Mailbox::Inbox).unwrap(), 1);
+        assert_eq!(store.setting("initialized").unwrap().as_deref(), Some("1"));
+    }
 }
