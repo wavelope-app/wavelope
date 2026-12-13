@@ -4,7 +4,7 @@
 //! page); a contact's page (their card, the switch between Sort through and News, a new sender's
 //! Approve, their mail under it, their group's drawer pulled out), opened from the index and from
 //! a message (its name, picture and band's address), and back from it; the search there, which
-//! finds anyone.
+//! finds anyone (`OR`, in capitals, either), no card selected until Return or ↓.
 
 use std::time::Duration;
 
@@ -404,6 +404,18 @@ pub fn run(ui: &mut Ui) -> Checked {
     ui.check("not selected as she's found", !picked)?;
     ui.wait(Duration::from_millis(300));
     ui.shot("contacts-search");
+    ui.key("cmd-a");
+    ui.type_text("novak OR acme");
+    let found = ui.log_since("loaded 3 contacts for search \"novak OR acme\"");
+    ui.check("novak OR acme finds Jana and both Maria Chens", found)?;
+    ui.wait(Duration::from_millis(300));
+    ui.shot("contacts-search-or");
+    ui.key("cmd-a");
+    ui.type_text("novak or acme");
+    let found = ui.log_since("loaded 0 contacts for search \"novak or acme\"");
+    ui.check("in lowercase, or is a word: no one has them all", found)?;
+    let picked = ui.log_since("gold dot on contact ");
+    ui.check("none of them selected as they're found", !picked)?;
     ui.key("cmd-a");
     ui.type_text("acme");
     let found = ui.log_since("loaded 2 contacts for search \"acme\"");

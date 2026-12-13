@@ -1,7 +1,8 @@
-//! Search: `/` from News, a query typed (diacritics ignored; a digit typed, not a tab shown; ⌘A
-//! selecting it, not archiving), the best match first (BM25, as the store ranks), no drawer pulled
-//! out over the results and the one its thread is in over it opened, `/` again leaving no gold dot
-//! (not even on the result a click opened) and Return selecting the first result, the × emptying
+//! Search: `/` from News, a query typed (diacritics ignored; a digit typed, not a tab shown; `OR`,
+//! in capitals only, brackets and a phrase; ⌘A selecting it, not archiving), the best match first
+//! (BM25, as the store ranks), no drawer pulled out over the results and the one its thread is in
+//! over it opened, `/` again leaving no gold dot (not even on the result a click opened) and
+//! Return selecting the first result, a click in the field deselecting it again, the × emptying
 //! the search with the keyboard still in it. Also the VM's (`full`), typed through macOS's text
 //! system.
 
@@ -27,6 +28,35 @@ pub fn run(ui: &mut Ui) -> Checked {
     ui.check("2 in the search field types a 2", typed)?;
     let tab = ui.log_since("showed tab");
     ui.check("instead of showing a tab", !tab)?;
+
+    ui.step("OR finds either (in capitals only), brackets group, quotes make a phrase");
+    ui.key("cmd-a");
+    ui.type_text("faktura OR moodboard");
+    let either = threads_matching(ui, "\"faktura\"* OR \"moodboard\"*");
+    ui.check(
+        "both are there to find",
+        either.parse::<i64>().unwrap() >= 2,
+    )?;
+    let found = ui.log_since(&format!(
+        "loaded {either} emails for search \"faktura OR moodboard\""
+    ));
+    ui.check("“faktura OR moodboard” finds either", found)?;
+    ui.key("cmd-a");
+    ui.type_text("faktura or moodboard");
+    let found = ui.log_since("loaded 0 emails for search \"faktura or moodboard\"");
+    ui.check("in lowercase, “or” is a word that none of them has", found)?;
+    ui.key("cmd-a");
+    let typed = "\"website redesign\" OR (faktura november)";
+    ui.type_text(typed);
+    let expected = threads_matching(
+        ui,
+        "\"website redesign\" OR (\"faktura\"* AND \"november\"*)",
+    );
+    let found = ui.log_since(&format!("loaded {expected} emails for search {typed:?}"));
+    ui.check(&format!("{typed} finds the phrase, or both words"), found)?;
+    ui.wait(ms(300));
+    ui.shot("search-or");
+
     ui.log_mark();
     // ⌘A in a text field selects; it doesn't archive.
     ui.key("cmd-a");
@@ -144,4 +174,12 @@ pub fn run(ui: &mut Ui) -> Checked {
         "Escape: back to the news",
         "loaded 4 emails in news",
     )
+}
+
+/// How many threads FTS5 finds for `expression`, as the search lists them (drafts left out).
+fn threads_matching(ui: &Ui, expression: &str) -> String {
+    ui.sql(&format!(
+        "select count(distinct e.thread_id) from emails_search s join emails e on e.id = s.rowid
+         where emails_search match '{expression}' and e.role <> 'draft'"
+    ))
 }

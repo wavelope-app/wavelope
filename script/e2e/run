@@ -1017,6 +1017,16 @@ scenario_search() {
   check "2 in the search field types a 2" wait_for 3 log_since 'emails for search "faktura2"'
   check "instead of showing a tab" bash -c "! (tail -n +$log_start '$log' | grep -q 'showed tab')"
   log_mark
+  key $KEY_A cmd
+  type_text '"website redesign" OR (faktura november)'
+  either=$(sql "select count(distinct e.thread_id) from emails_search s join emails e on e.id = s.rowid
+    where emails_search match '\"website redesign\" OR (\"faktura\"* AND \"november\"*)'
+    and e.role <> 'draft'")
+  check "a phrase OR both words in brackets, quotes and all through macOS's text system" \
+    wait_for 3 log_since "loaded $either "'emails for search "\"website redesign\" OR (faktura november)"'
+  sleep 0.3
+  shot 10-search-or
+  log_mark
   key $KEY_A cmd # select the query (⌘A in a text field selects; it doesn't archive)
   type_text "redesign"
   # What BM25 makes of it, straight from the database (prefix match, as the app searches).

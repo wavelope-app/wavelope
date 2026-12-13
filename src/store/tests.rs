@@ -678,6 +678,58 @@ fn search_ranks_subject_matches_first_and_ignores_diacritics() {
 }
 
 #[test]
+fn search_takes_or_brackets_and_phrases() {
+    let store = Store::open_in_memory().unwrap();
+    for (from, subject, body, minutes) in [
+        ("a@x.com", "Invoice 12", "for the apple", 0),
+        ("b@x.com", "Receipt", "an apple, paid", 5),
+        ("c@x.com", "Invoice 13", "for the pear", 10),
+        ("d@x.com", "Payment received", "thanks", 15),
+        ("e@x.com", "Order", "we received the payment, thanks", 20),
+    ] {
+        store
+            .insert_incoming(&incoming(from, subject, body, minutes))
+            .unwrap();
+    }
+    let found = |typed: &str| {
+        let mut found: Vec<String> = subjects(&store.search(typed, 10).unwrap())
+            .into_iter()
+            .map(str::to_string)
+            .collect();
+        found.sort();
+        found
+    };
+    assert!(found("invoice receipt").is_empty(), "both");
+    assert_eq!(
+        found("invoice OR receipt"),
+        ["Invoice 12", "Invoice 13", "Receipt"]
+    );
+    assert_eq!(
+        found("receipt OR order OR payment"),
+        ["Order", "Payment received", "Receipt"]
+    );
+    assert_eq!(
+        found("apple (invoice OR receipt)"),
+        ["Invoice 12", "Receipt"]
+    );
+    // The words one after the other: not the order's "received the payment".
+    assert_eq!(
+        found("\"payment received\" OR pear"),
+        ["Invoice 13", "Payment received"]
+    );
+    assert_eq!(found("\"payment rec"), ["Payment received"], "still typed");
+    // Lowercase, it's a word: none has invoice, receipt and a word starting with "or".
+    assert!(found("invoice or receipt").is_empty());
+    // As it's typed: an OR with nothing after it yet, a bracket not closed.
+    assert_eq!(found("receipt OR"), ["Receipt"]);
+    assert_eq!(found("apple (invoice OR"), ["Invoice 12"]);
+    assert!(found("OR").is_empty());
+    // FTS5's own syntax is only words here.
+    assert_eq!(found("subject:order"), Vec::<String>::new());
+    assert_eq!(found("NOT pear"), Vec::<String>::new());
+}
+
+#[test]
 fn a_draft_deleted_for_good_goes_with_its_thread_and_comes_back_as_it_was() {
     let store = Store::open_in_memory().unwrap();
     let draft = Draft {

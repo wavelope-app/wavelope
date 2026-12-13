@@ -14,6 +14,7 @@ use chrono::Utc;
 use gpui::Global;
 use rusqlite::{Connection, OptionalExtension, params};
 
+use crate::query::{self, Query};
 use crate::rich;
 
 mod cache;
@@ -595,9 +596,10 @@ impl Store {
         Ok(count as usize)
     }
 
-    /// Threads with messages matching every word of `query` (word prefixes, ignoring case and
-    /// diacritics), a row for each by its best match, best first by BM25: the subject weighs
-    /// most, then the sender, the recipients, and the body. Drafts are left out.
+    /// Threads with messages matching `query` (`search_expression`: every word's start, ignoring
+    /// case and diacritics; phrases in quotes, `OR`, brackets), a row for each by its best match,
+    /// best first by BM25: the subject weighs most, then the sender, the recipients, and the body.
+    /// Drafts are left out.
     pub fn search(&self, query: &str, limit: usize) -> Result<Vec<EmailSummary>> {
         let Some(expression) = search_expression(query) else {
             return Ok(Vec::new());
@@ -915,13 +917,43 @@ pub fn file_new_mail(thread: Option<Mailbox>, to: Mailbox, approved: bool) -> Op
     }
 }
 
-/// Turns what the user typed into an FTS5 query: every word must match the start of a word
-/// in the message. Returns `None` when there's nothing searchable (empty or only punctuation).
-fn search_expression(query: &str) -> Option<String> {
-    let terms: Vec<String> = query
-        .split(|c: char| !c.is_alphanumeric())
-        .filter(|term| !term.is_empty())
-        .map(|term| format!("\"{term}\"*"))
-        .collect();
-    (!terms.is_empty()).then(|| terms.join(" "))
+/// Turns what the user typed (`query::parse`) into an FTS5 query: a word matches the start of
+/// a word in the message (each run of its letters and digits does: `z.com`, `z` and `com`), a
+/// phrase its words one after the other (the last a word's start while its quote is open), words
+/// side by side all of them, `OR` any. Returns `None` when there's nothing searchable (empty, or
+/// only punctuation and `OR`s).
+fn search_expression(typed: &str) -> Option<String> {
+    fts5(&query::parse(typed)?)
+}
+
+/// `query` in FTS5's syntax, every term quoted (so nothing typed is taken for its operators or
+/// columns), groups bracketed. `None` if nothing in it is searchable.
+fn fts5(query: &Query) -> Option<String> {
+    let terms = |text: &str| -> Vec<String> {
+        text.split(|c: char| !c.is_alphanumeric())
+            .filter(|term| !term.is_empty())
+            .map(str::to_string)
+            .collect()
+    };
+    let joined = |parts: Vec<String>, operator: &str| match parts.len() {
+        0 => None,
+        1 => parts.into_iter().next(),
+        _ => Some(format!("({})", parts.join(operator))),
+    };
+    match query {
+        Query::Word(word) => joined(
+            terms(word)
+                .iter()
+                .map(|term| format!("\"{term}\"*"))
+                .collect(),
+            " AND ",
+        ),
+        Query::Phrase { text, open } => {
+            let words = terms(text);
+            let prefix = if *open { "*" } else { "" };
+            (!words.is_empty()).then(|| format!("\"{}\"{prefix}", words.join(" ")))
+        }
+        Query::All(queries) => joined(queries.iter().filter_map(fts5).collect(), " AND "),
+        Query::Any(queries) => joined(queries.iter().filter_map(fts5).collect(), " OR "),
+    }
 }

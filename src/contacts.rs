@@ -4,6 +4,7 @@
 //! recipient is typed (`suggest`). No gpui: unit tested.
 
 use crate::address::{self, Address};
+use crate::query;
 use crate::store::{Contact, ContactId};
 
 /// Latin letters with diacritics, each with the letter it is without them.
@@ -69,16 +70,24 @@ pub fn letter(contact: &Contact) -> String {
     }
 }
 
-/// Whether `contact` is one searched for: every word of `query` is in their name, their company or
-/// one of their addresses, case and diacritics aside (`novak` finds Nováková). An empty query
-/// finds everyone.
+/// Whether `contact` is one searched for (`query::parse`): every word of `query` (or phrase, in
+/// quotes) is in their name, their company or one of their addresses, case and diacritics aside
+/// (`novak` finds Nováková), or with `OR` any of them, brackets grouping. An empty query finds
+/// everyone; one with nothing to look for in it (`OR` alone), no one.
 pub fn matches(contact: &Contact, query: &str) -> bool {
+    if query.trim().is_empty() {
+        return true;
+    }
+    let Some(query) = query::parse(query) else {
+        return false;
+    };
     let (name, company) = (fold(&contact.name), fold(&contact.company));
     let addresses: Vec<String> = contact.addresses.iter().map(|a| fold(a)).collect();
-    fold(query).split_whitespace().all(|word| {
-        name.contains(word)
-            || company.contains(word)
-            || addresses.iter().any(|address| address.contains(word))
+    query.matches(&|part: &str| {
+        let part = fold(part);
+        name.contains(&part)
+            || company.contains(&part)
+            || addresses.iter().any(|address| address.contains(&part))
     })
 }
 
@@ -289,6 +298,35 @@ mod tests {
         assert!(matches(&jana, "zoznam.sk"));
         assert!(!matches(&jana, "peter"));
         assert!(!matches(&jana, "jana peter"), "every word");
+    }
+
+    #[test]
+    fn a_search_takes_or_brackets_and_phrases() {
+        let jana = Contact {
+            id: crate::store::ContactId(1),
+            name: "Jana Nováková".into(),
+            company: "Acme".into(),
+            addresses: vec!["jana@zoznam.sk".into()],
+            approved: true,
+            news: false,
+            blocked: false,
+            first_seen_at: None,
+            has_picture: false,
+        };
+        assert!(matches(&jana, "peter OR novak"));
+        assert!(matches(&jana, "peter OR paul OR acme"));
+        assert!(!matches(&jana, "peter OR paul"));
+        assert!(matches(&jana, "zoznam (peter OR jana)"));
+        assert!(!matches(&jana, "praca (peter OR jana)"));
+        assert!(
+            matches(&jana, "\"jana novakova\""),
+            "a phrase, diacritics aside"
+        );
+        assert!(!matches(&jana, "\"novakova jana\""), "its words in order");
+        assert!(matches(&jana, "\"jana nov"), "a phrase still being typed");
+        // `or` in lowercase is a word, which she hasn't.
+        assert!(!matches(&jana, "peter or novak"));
+        assert!(!matches(&jana, "OR"), "nothing to look for");
     }
 
     #[test]

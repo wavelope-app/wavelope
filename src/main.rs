@@ -42,6 +42,7 @@ mod original;
 mod pasteboard;
 mod picture_crop;
 mod pills;
+mod query;
 mod rich;
 mod root;
 mod sample;
