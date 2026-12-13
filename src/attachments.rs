@@ -52,7 +52,7 @@ mod tests {
         let attachment = store.attachments(email.id).unwrap().remove(0);
         assert_eq!(attachment.path, None);
         let path = store.download(&attachment).unwrap();
-        assert!(path.starts_with(dir.path().join("Attachments")));
+        assert!(path.starts_with(dir.path().canonicalize().unwrap().join("Attachments")));
         assert_eq!(std::fs::metadata(&path).unwrap().len(), attachment.size);
         let stored = store.attachment(attachment.id).unwrap().unwrap();
         assert_eq!(stored.path.as_deref(), Some(path.as_path()));
