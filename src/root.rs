@@ -40,7 +40,6 @@ use crate::debug_log;
 use crate::email_view::EmailView;
 use crate::email_window;
 use crate::flight::{self, Arrival, Direction, Flight, Landing, Lift};
-use crate::format;
 use crate::help;
 use crate::keys::*;
 use crate::layout;
@@ -270,8 +269,7 @@ pub struct Root {
     page: Page,
     search: Entity<TextField>,
     searching: bool,
-    /// The counts on the tabs and the drawers: what's in Sort through and Get back to (the Inbox
-    /// tab has Sort through's), and the drafts.
+    /// The counts on the drawers: what's in Sort through and Get back to. (The tabs have none.)
     counts: HashMap<Mailbox, usize>,
     open_menu: Option<ToolbarMenu>,
     /// The menu last closed by a click outside it, and where (see `close_menu_from_outside`).
@@ -411,12 +409,11 @@ impl Root {
             self.fly(*id, Some(from.bounds), Mailbox::Drafts, window, cx);
         }
         // A draft saved as it's written (every pause in the typing), or kept: only the drafts'
-        // list and the counts show it. Search leaves drafts out, and a thread shows none.
+        // list shows it. Search leaves drafts out, a thread shows none, and no drawer counts them.
         if let MailEvent::DraftChanged | MailEvent::DraftKept { .. } = event {
             if self.list.read(cx).shows_drafts() {
                 self.list.update(cx, |list, cx| list.reload(cx));
             }
-            self.refresh_counts(cx);
             return;
         }
         // Written on a page of its own, its sheet folds up into an envelope that flies to the Sent
@@ -442,13 +439,10 @@ impl Root {
     fn refresh_counts(&mut self, cx: &mut Context<Self>) {
         let store = cx.global::<Store>();
         let count = |result: anyhow::Result<usize>| result.unwrap_or(0);
-        // Sort through and Get back to count all they hold, read or not (not the archive), and
-        // the Inbox tab what's to sort through (the news and spam can wait); Drafts' tab its
-        // drafts.
+        // Sort through and Get back to count all they hold, read or not (not the archive).
         self.counts = Mailbox::DRAWERS
             .into_iter()
             .filter(|mailbox| mailbox.counted())
-            .chain([Mailbox::Drafts])
             .map(|mailbox| (mailbox, count(store.count(mailbox))))
             .collect();
         cx.notify();
@@ -1686,8 +1680,8 @@ impl Root {
             )
     }
 
-    /// The mailboxes as tabs, the open one in a pill, with their counts (the Inbox tab's open
-    /// with any of its drawers). After another tab is picked, the pill slides over to it
+    /// The mailboxes as tabs, the open one in a pill (the Inbox tab's open with any of its
+    /// drawers), with no counts: the drawers have them. After another tab is picked, the pill slides over to it
     /// (`tab_pill`), drawn under the row from where the tabs were in the last frame (`drawn`);
     /// otherwise the open tab draws its own.
     fn render_tabs(
@@ -1757,7 +1751,7 @@ impl Root {
             .into_any_element()
     }
 
-    /// One tab: its name, and a mailbox's count. Its text is dark as far as the pill is under it
+    /// One tab: its name. Its text is dark as far as the pill is under it
     /// (`cover`); the open tab draws the pill itself (`own_pill`) unless it's sliding. While it
     /// swallows a flight it's drawn bigger (`scale`), in a box the size it was, so the tabs beside
     /// it don't move.
@@ -1770,53 +1764,20 @@ impl Root {
         theme: &Theme,
         cx: &mut Context<Self>,
     ) -> AnyElement {
-        let mailbox = match tab {
-            Tab::Mailbox(mailbox) => Some(mailbox),
-            Tab::Contacts => None,
-        };
-        let count = mailbox
-            .and_then(|mailbox| self.counts.get(&mailbox).copied())
-            .unwrap_or(0);
         // Off the pill, on the frame's blue; on it, the pill's colors.
         let on_pill = |off: gpui::Hsla, on: gpui::Hsla| off.blend(on.opacity(cover));
         let text = on_pill(theme.toolbar_text, theme.tab_pill_text);
-        // The Inbox's count is what's to sort through, in its drawer's yellow; Drafts' in a
-        // neutral gray; on the pill or off it.
-        let drawer = if mailbox == Some(Mailbox::Inbox) {
-            theme.drawer(Mailbox::Inbox)
-        } else {
-            theme.gray
-        };
-        let (count_fill, count_text) = (drawer.front, drawer.text);
         let s = scale.map_or(1., |(scale, _)| scale);
         let pill = ui::nav_button(format!("tab-{}", tab.code()))
             .flex_none()
             .h(ui_px(30. * s))
             .px(px(12. * s))
-            .gap(px(6. * s))
             .rounded_full()
             .when(own_pill, |this| this.bg(theme.tab_pill))
             .text_color(text)
             .text_size(ui_px(14. * s))
             .font_weight(gpui::FontWeight::MEDIUM)
             .child(tab.name())
-            .when(count > 0, |this| {
-                this.child(
-                    div()
-                        .min_w(ui_px(18. * s))
-                        .h(ui_px(18. * s))
-                        .px(px(5. * s))
-                        .rounded_full()
-                        .flex()
-                        .items_center()
-                        .justify_center()
-                        .text_size(ui_px(11. * s))
-                        .font_weight(gpui::FontWeight::BOLD)
-                        .bg(count_fill)
-                        .text_color(count_text)
-                        .child(format::count(count)),
-                )
-            })
             .on_click(
                 cx.listener(move |this, _: &ClickEvent, window, cx| this.show_tab(tab, window, cx)),
             );

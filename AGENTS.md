@@ -303,8 +303,8 @@ attachment's path: `images.rs`);
   Trash (from News and Blocked, the sender's too: `mail::let_in`), and `q` is the way out of being
   blocked.
 - Windows listen to `Mail`'s events: `MailEvent::Changed` reads lists, counts and threads
-  again; `DraftChanged` (a draft saved as it's written, or emptied) only the drafts' list and
-  the counts; `Sent` is a change too. Emit `Changed` for anything a list or a thread shows.
+  again; `DraftChanged` (a draft saved as it's written, or emptied) only the drafts' list; `Sent`
+  is a change too. Emit `Changed` for anything a list or a thread shows.
 - An unread message's folded corner is drawn with `fold::folding` (how far it's folded now) and
   `fold::corner`, in every view: `fold::Folds`, a global, keeps how far each has got, so a change
   of read state turns it over once, wherever it's drawn first, and not again in another view. Its

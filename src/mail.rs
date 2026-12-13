@@ -144,7 +144,7 @@ pub enum MailEvent {
     /// Messages or senders changed: lists and counts read the database again.
     Changed,
     /// Only a draft changed (saved while it's written, or emptied): only what shows drafts
-    /// reads again, and the counts.
+    /// reads again.
     DraftChanged,
     /// Writing stopped without sending (closed with Escape or ⌘W, or left for another page) and
     /// what was written is kept as draft `id`, from its sheet at `from` (`None`: not on the

@@ -356,8 +356,8 @@ What it's for:
   list reads all of its thread, or marks its newest unread again. `g` and `G` go to the
   first and the last. Picking a tab slides its pill over; `1`–`5` pick one, `⌥Tab` and `⇧⌥Tab` go
   from tab to tab, around, and `Tab` and `⇧Tab` from drawer to drawer of the inbox's, around (from
-  another tab, to Sort through). The Inbox tab counts what's to sort through, as its drawer does,
-  in a circle of its yellow.
+  another tab, to Sort through). The tabs have no counts: Sort through's and Get back to's are on
+  their drawers.
 - **The ⋮ menu by keyboard.** `0` opens it; `j`/`k`, `h`/`l` (group by group), `g`/`G` and
   Return work in it as in a list.
 - **Light and dark.** System, Light or Dark, in the ⋮ menu. The dark is "Warm graphite" from
