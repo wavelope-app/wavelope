@@ -207,9 +207,12 @@ pub struct Attachment {
 }
 
 /// An address that has written, as its contact has it: the contact's name and flags (a contact's
-/// are all its addresses'), by one of its addresses (`Store::sender`).
+/// are all its addresses'). A message's (`Store::sender_of`, through `emails.from_address_id`),
+/// or an address's (`Store::sender`).
 #[derive(Clone, Debug, PartialEq)]
 pub struct Sender {
+    /// The address's row (`contact_addresses.id`), which the mail that came from it names.
+    pub address_id: AddressId,
     pub address: String,
     pub name: String,
     pub approved: bool,
@@ -224,6 +227,12 @@ pub struct Sender {
 id_type!(
     /// A contact's id here (`contacts.id`), never given to another (AUTOINCREMENT).
     ContactId
+);
+
+id_type!(
+    /// An address's id here (`contact_addresses.id`): one contact's, the one its mail names
+    /// (`emails.from_address_id`). Never given to another (AUTOINCREMENT).
+    AddressId
 );
 
 /// Someone: everyone who has written (a contact each, as their mail first comes), and anyone

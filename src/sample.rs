@@ -868,11 +868,17 @@ pub fn seed_at(store: &Store, now: DateTime<Utc>) -> Result<()> {
             ago(2.),
         )?;
         trash(discarded)?;
+        let flag = |address: &str, approved, news, blocked| -> Result<()> {
+            if let Some(contact) = store.contact_of(address)? {
+                store.set_sender_flags(contact, approved, news, blocked)?;
+            }
+            Ok(())
+        };
         for &(address, news) in SENDERS {
-            store.set_sender_flags(address, true, news, false)?;
+            flag(address, true, news, false)?;
         }
         for &address in BLOCKED {
-            store.set_sender_flags(address, false, false, true)?;
+            flag(address, false, false, true)?;
         }
         let came_in = by_subject.clone();
 

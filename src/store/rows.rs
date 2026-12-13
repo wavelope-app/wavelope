@@ -15,11 +15,12 @@ pub(super) const MAILBOX_OF: &str =
          WHEN t.mailbox IS 'trash' THEN 'trash'
          WHEN e.role = 'sent' THEN 'sent' ELSE 'drafts' END";
 
-/// Who a message `e` is from, by name: for mail that came in, their contact's name (edited, it's
-/// shown wherever their mail is), or, without one, as the message has it.
-const FROM_NAME: &str = "coalesce(nullif(CASE WHEN e.role = 'received' THEN
+/// Who a message `e` is from, by name: for mail that came in, the name of the contact its address
+/// is (`from_address_id`; edited, it's shown wherever their mail is), or, without one, as the
+/// message has it.
+const FROM_NAME: &str = "coalesce(nullif(
          (SELECT c.name FROM contact_addresses ca JOIN contacts c ON c.id = ca.contact_id
-          WHERE ca.address = e.from_address) END, ''), e.from_name) AS from_name";
+          WHERE ca.id = e.from_address_id), ''), e.from_name) AS from_name";
 
 /// What's said of a message's place, as `e` in its thread `t`: its role, its mailbox, and its
 /// thread's.
@@ -112,8 +113,9 @@ pub(super) fn summary_columns(subject: &str, received_at: &str) -> String {
              AS body_start,
          {received_at} AS received_at,
          (SELECT count(*) FROM attachments a WHERE a.email_id = e.id) AS attachment_count,
-         coalesce((SELECT s.approved FROM senders s WHERE s.address = e.from_address), 1)
-             AS sender_approved,
+         coalesce((SELECT c.approved FROM contact_addresses ca
+                   JOIN contacts c ON c.id = ca.contact_id
+                   WHERE ca.id = e.from_address_id), 1) AS sender_approved,
          (SELECT count(*) FROM emails c WHERE c.thread_id = e.thread_id) AS thread_size,
          e.preview",
         place_columns()

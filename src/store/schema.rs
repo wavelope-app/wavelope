@@ -453,6 +453,30 @@ pub(super) const MIGRATIONS: &[&str] = &[
     "ALTER TABLE contacts ADD COLUMN face_background INTEGER;
      ALTER TABLE contacts ADD COLUMN face_shirt INTEGER;
      CREATE UNIQUE INDEX contacts_by_face ON contacts (face_background, face_shirt);",
+    // 16: Contacts and their mail by keys. An address is a row with an id of its own, one
+    // contact's (the address unique, ignoring case); a message that came in names the address it
+    // came from (`emails.from_address_id`), so its sender is that address's contact, and an
+    // address that goes to another contact (merged, split off) takes its mail with it. One that
+    // mail came from can't be deleted. The `senders` view goes: a sender is read through them.
+    "DROP VIEW senders;
+     CREATE TABLE addresses_new (
+         id         INTEGER PRIMARY KEY AUTOINCREMENT,
+         address    TEXT NOT NULL UNIQUE COLLATE NOCASE,
+         contact_id INTEGER NOT NULL REFERENCES contacts (id) ON DELETE CASCADE,
+         position   INTEGER NOT NULL DEFAULT 0
+     );
+     INSERT INTO addresses_new (address, contact_id, position)
+     SELECT address, contact_id, position FROM contact_addresses
+     ORDER BY contact_id, position, address;
+     DROP TABLE contact_addresses;
+     ALTER TABLE addresses_new RENAME TO contact_addresses;
+     CREATE INDEX contact_addresses_by_contact ON contact_addresses (contact_id, position);
+     ALTER TABLE emails ADD COLUMN from_address_id INTEGER REFERENCES contact_addresses (id);
+     UPDATE emails SET from_address_id =
+         (SELECT a.id FROM contact_addresses a WHERE a.address = trim(emails.from_address))
+     WHERE role = 'received';
+     DROP INDEX emails_by_sender;
+     CREATE INDEX emails_by_sender ON emails (from_address_id);",
 ];
 
 /// Takes the database to version `to` with `sql`, in one transaction, which it commits only if

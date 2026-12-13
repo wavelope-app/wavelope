@@ -164,6 +164,11 @@ pub fn suggest(contacts: &[Contact], query: &str, taken: &[String]) -> Vec<Sugge
         .collect()
 }
 
+/// Why `address` can't be a contact's: it's another's, `name`'s (an address is one contact's).
+pub fn someone_elses(address: &str, name: &str) -> String {
+    format!("{address} is {name}'s already. To make them one, merge them on the index.")
+}
+
 /// A contact's addresses as typed, as they're saved: trimmed, in lowercase, each once (where it's
 /// first), the empty ones dropped, in their order (the primary first). Or what's wrong with them,
 /// to say: one that isn't an address, or none at all.

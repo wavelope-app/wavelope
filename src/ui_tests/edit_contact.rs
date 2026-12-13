@@ -1,7 +1,7 @@
 //! Editing a contact: `i` on their page (or the card's Edit, or on the index), their name, another
 //! address (the empty field at the end grows another), the primary made another, one taken off,
-//! what's wrong said and nothing saved, Escape leaving it; an address that was someone else's
-//! moving here with its mail; her picture, an image dropped on it (choosing one is macOS's panel,
+//! what's wrong said and nothing saved, Escape leaving it; an address that's someone else's
+//! refused (an address is one contact's: merging is `merge`'s); her picture, an image dropped on it (choosing one is macOS's panel,
 //! which nothing reaches off screen), and taken off; a contact added by hand (New contact, `n`).
 
 use std::time::Duration;
@@ -123,29 +123,29 @@ pub fn run(ui: &mut Ui) -> Checked {
     let saved = ui.sql(&addresses);
     ui.equals("nothing saved", saved.as_str(), "jana.novakova@zoznam.sk")?;
 
-    ui.step("Someone else's address moves here, their mail with it, filed as hers");
+    ui.step("Someone else's address is refused: an address is one contact's");
     let issue = ui.id_of("This week in Rust: GPU-rendered UIs and faster builds");
-    let place = ui.mailbox_of(issue);
-    ui.equals("Rust Digest's issue in News", place.as_str(), "news")?;
     ui.key("i tab tab tab");
     ui.type_text("digest@rustdigest.org");
     ui.wait(Duration::from_millis(300));
     ui.shot("someone-elses");
-    ui.key_logs("enter", "saved", &format!("saved contact {jana}"))?;
-    let theirs = contact_of(ui, "digest@rustdigest.org");
-    ui.equals("the address hers", theirs, jana.clone())?;
-    let gone = ui.sql(&format!(
-        "select count(*) from contacts where id = {digest}"
-    ));
-    ui.equals("Rust Digest's contact gone", gone.as_str(), "0")?;
-    let place = ui.mailbox_of(issue);
-    ui.equals(
-        "its issue filed as hers is: Sort through",
-        place.as_str(),
-        "inbox",
+    ui.key_logs(
+        "enter",
+        "Return says whose it is",
+        "couldn't save the contact: digest@rustdigest.org is Rust Digest's already. To make them \
+         one, merge them on the index.",
     )?;
-    let listed = ui.log_since(&format!("loaded 3 emails for contact {jana}"));
-    ui.check("on her page, with hers", listed)?;
+    let theirs = contact_of(ui, "digest@rustdigest.org");
+    ui.equals("the address still Rust Digest's", theirs, digest.clone())?;
+    let place = ui.mailbox_of(issue);
+    ui.equals("its issue still in News", place.as_str(), "news")?;
+    ui.key_logs(
+        "escape",
+        "Escape leaves it",
+        &format!("cancelled editing contact {jana}"),
+    )?;
+    let saved = ui.sql(&addresses);
+    ui.equals("nothing saved", saved.as_str(), "jana.novakova@zoznam.sk")?;
 
     ui.step("On the index, i edits the contact selected; Escape goes back to it");
     ui.key_logs("escape", "Escape: the index", "showed contacts")?;

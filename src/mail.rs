@@ -94,7 +94,7 @@ enum Revert {
         seen: bool,
     },
     Sender {
-        address: String,
+        contact: ContactId,
         approved: bool,
         news: bool,
         blocked: bool,
@@ -262,7 +262,7 @@ pub fn asks_first(store: &Store, action: MailAction, id: EmailId) -> Option<(Ask
     if email.is_outgoing() {
         return None;
     }
-    let sender = store.sender(&email.from.email).ok().flatten()?;
+    let sender = store.sender_of(id).ok().flatten()?;
     let ask = match action {
         MailAction::News => (!sender.news).then_some(Ask::News),
         MailAction::Spam => {
@@ -437,11 +437,10 @@ impl Mail {
         if contact.news == news || contact.blocked {
             return Ok(false);
         }
-        let address = contact.primary();
         cx.global::<Store>().in_transaction(|store| {
-            store.set_sender_news(address, news)?;
+            store.set_sender_news(contact.id, news)?;
             if news {
-                store.set_sender_approved(address, true)?;
+                store.set_sender_approved(contact.id, true)?;
             }
             Ok(())
         })?;
@@ -565,13 +564,10 @@ impl From<(ThreadId, ThreadState)> for Revert {
     }
 }
 
-/// Its sender, to approve, block or send to the news: none for my own mail (sent, or a draft,
-/// in the trash too), nor for mail without an address.
+/// Its sender (`Store::sender_of`), to approve, block or send to the news: none for my own mail
+/// (sent, or a draft, in the trash too), nor for mail without an address.
 fn sender_of(store: &Store, email: &Email) -> Result<Option<Sender>> {
-    if email.is_outgoing() {
-        return Ok(None);
-    }
-    store.sender(&email.from.email)
+    store.sender_of(email.id)
 }
 
 /// The thread to the inbox (`file_thread`); in News, the sender's threads too, from now on (out
@@ -580,9 +576,7 @@ fn sender_of(store: &Store, email: &Email) -> Result<Option<Sender>> {
 /// of a thread, back in it (`Store::put_back`), wherever it is. A blocked sender's, they're let
 /// in (`let_in`).
 fn sort_through(store: &Store, email: &Email) -> Result<Option<Done>> {
-    if let Some(address) = store.blocked_sender_in(email.thread_id)?
-        && let Some(sender) = store.sender(&address)?
-    {
+    if let Some(sender) = store.blocked_sender_in(email.thread_id)? {
         return let_in(store, email, &sender);
     }
     if email.held_out_of.is_some()
@@ -627,7 +621,7 @@ fn sort_through(store: &Store, email: &Email) -> Result<Option<Done>> {
     };
     let address = &sender.address;
     let mut revert = vec![sender_revert(&sender)];
-    let refiled = store.set_sender_news(address, false)?;
+    let refiled = store.set_sender_news(sender.contact_id, false)?;
     revert.extend(refiled.into_iter().map(Revert::from));
     debug_log(format_args!("moved sender {address} to inbox"));
     // The rest of the thread (and what of it Get back to kept in News too).
@@ -741,11 +735,11 @@ fn spam(store: &Store, email: &Email) -> Result<Option<Done>> {
         return Ok(None);
     }
     let to = ThreadState::at(Mailbox::Junk);
-    let address = &email.from.email;
-    if store.is_senders_thread(email.thread_id, address)? {
-        return move_thread(store, email, to, Some(Mailbox::Junk), "Moved to Spam");
-    }
-    let emails = store.senders_emails_in(email.thread_id, address)?;
+    let sender = match sender_of(store, email)? {
+        Some(sender) if !store.is_senders_thread(email.thread_id, sender.contact_id)? => sender,
+        _ => return move_thread(store, email, to, Some(Mailbox::Junk), "Moved to Spam"),
+    };
+    let emails = store.senders_emails_in(email.thread_id, sender.contact_id)?;
     let (out, _) = store.hold_out(&emails, to, None)?;
     log_held_out(&out, Mailbox::Junk);
     let held = out.held;
@@ -767,10 +761,7 @@ fn spam(store: &Store, email: &Email) -> Result<Option<Done>> {
 fn approve_sender(store: &Store, email: &Email) -> Result<Option<Done>> {
     let sender = match sender_of(store, email)? {
         Some(sender) => Some(sender),
-        None if email.is_outgoing() => match store.blocked_sender_in(email.thread_id)? {
-            Some(address) => store.sender(&address)?,
-            None => None,
-        },
+        None if email.is_outgoing() => store.blocked_sender_in(email.thread_id)?,
         None => None,
     };
     let Some(sender) = sender.filter(|sender| !sender.approved) else {
@@ -781,7 +772,7 @@ fn approve_sender(store: &Store, email: &Email) -> Result<Option<Done>> {
     // Blocked, they're let in: their threads go back to the inbox, and what was held out of a
     // thread back in it.
     let refiled = unblock(store, &sender, &mut revert)?;
-    store.set_sender_approved(address, true)?;
+    store.set_sender_approved(sender.contact_id, true)?;
     debug_log(format_args!("approved sender {address}"));
     let put_back = refiled.iter().find_map(|refiled| match refiled {
         Refiled::PutBack(back) if back.emails.contains(&email.id) => Some((back.into, back.to)),
@@ -822,11 +813,11 @@ fn news(store: &Store, email: &Email) -> Result<Option<Done>> {
     let mut revert = vec![sender_revert(&sender)];
     // Blocked, their threads go to the inbox first, and on to News with the rest.
     unblock(store, &sender, &mut revert)?;
-    let refiled = store.set_sender_news(address, true)?;
+    let refiled = store.set_sender_news(sender.contact_id, true)?;
     if sender.news && refiled.is_empty() {
         return Ok(None);
     }
-    store.set_sender_approved(address, true)?;
+    store.set_sender_approved(sender.contact_id, true)?;
     // Held out in Blocked, it's back in its thread now.
     let thread_id = store.thread_of(email.id)?.unwrap_or(email.thread_id);
     let moved = refiled.iter().any(|(id, _)| *id == thread_id);
@@ -850,7 +841,7 @@ fn block(store: &Store, email: &Email) -> Result<Option<Done>> {
         return Ok(None);
     };
     let address = &sender.address;
-    let refiled = store.set_sender_blocked(address, true)?;
+    let refiled = store.set_sender_blocked(sender.contact_id, true)?;
     if sender.blocked && refiled.is_empty() {
         return Ok(None);
     }
@@ -987,11 +978,11 @@ pub fn revert(store: &Store, done: &Done) -> Result<()> {
                     store.set_seen(*id, *seen)?;
                 }
                 Revert::Sender {
-                    address,
+                    contact,
                     approved,
                     news,
                     blocked,
-                } => store.set_sender_flags(address, *approved, *news, *blocked)?,
+                } => store.set_sender_flags(*contact, *approved, *news, *blocked)?,
                 Revert::Rejoin { into, .. } if store.thread_state(*into)?.is_none() => {}
                 Revert::Rejoin { emails, into } => {
                     store.move_emails(&still_there(store, emails)?, *into)?;
@@ -1025,7 +1016,7 @@ fn still_there(store: &Store, emails: &[EmailId]) -> Result<Vec<EmailId>> {
 
 fn sender_revert(sender: &Sender) -> Revert {
     Revert::Sender {
-        address: sender.address.clone(),
+        contact: sender.contact_id,
         approved: sender.approved,
         news: sender.news,
         blocked: sender.blocked,
@@ -1038,7 +1029,7 @@ fn unblock(store: &Store, sender: &Sender, revert: &mut Vec<Revert>) -> Result<V
     if !sender.blocked {
         return Ok(Vec::new());
     }
-    let refiled = store.set_sender_blocked(&sender.address, false)?;
+    let refiled = store.set_sender_blocked(sender.contact_id, false)?;
     for refiled in &refiled {
         if let Refiled::PutBack(back) = refiled {
             log_put_back(back);

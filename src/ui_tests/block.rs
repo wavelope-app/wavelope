@@ -9,7 +9,9 @@ use super::{Checked, Ui};
 
 pub fn run(ui: &mut Ui) -> Checked {
     let partnership = ui.id_of("Partnership opportunity");
-    let blocked_sender = "select blocked from senders where address = 'lukas@bergerconsulting.de'";
+    let blocked_sender = "select c.blocked from contacts c
+         join contact_addresses a on a.contact_id = c.id
+         where a.address = 'lukas@bergerconsulting.de'";
 
     ui.step(
         "e blocks a sender: their mail goes to Blocked, a drawer (a new sender's: it doesn't ask)",

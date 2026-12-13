@@ -182,17 +182,16 @@ pub fn load(store: &Store, path: &Path) -> Result<usize> {
                 threads.insert(thread, joined);
             }
         }
-        // Flags after the mail: a sender's row is made by their first message.
+        // Flags after the mail: a sender's contact is made by their first message.
         for sender in &file.senders {
-            store.set_sender_flags(
-                &sender.address,
-                sender.approved,
-                sender.news,
-                sender.blocked,
-            )?;
+            if let Some(contact) = store.contact_of(&sender.address)? {
+                store.set_sender_flags(contact, sender.approved, sender.news, sender.blocked)?;
+            }
         }
-        if let Some(identity) = &file.identity {
-            store.set_sender_flags(&identity.email, true, false, false)?;
+        if let Some(identity) = &file.identity
+            && let Some(contact) = store.contact_of(&identity.email)?
+        {
+            store.set_sender_flags(contact, true, false, false)?;
         }
         Ok(file.messages.len())
     })

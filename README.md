@@ -79,10 +79,10 @@ What it's for:
   company they're with (on their card under their name, by a building; none if it's empty), and
   their addresses, the primary first, another made the primary or taken off, one added in the
   empty field at the end (another comes under it). Return, `⌘S` or `⌘Return` saves; Escape leaves
-  it as it was. What isn't an address is said, and nothing saved. An address that's someone else's
-  says so and moves here with their mail, filed as this contact's is (out of Blocked, into News or
-  Sort through, as the switch has it); the contact it leaves, with no address left, goes. One
-  taken off that has written is a contact of its own again, as this one was. A thread is
+  it as it was. What isn't an address is said, and nothing saved. An address is one contact's: one
+  that's someone else's says whose it is as it's typed (in red), and isn't saved; merging the two
+  on the index makes them one (`m`). One taken off that has written is a contact of its own again,
+  as this one was. A thread is
   someone's when all the mail that came in it is theirs, from any of their addresses: News,
   blocking and Spam move it whole.
 - **A contact's picture.** In the editor, a click on the picture (or Choose…) opens macOS's
@@ -519,7 +519,7 @@ and `q` have none (`⌘E` is monospaced while writing, `⌘Q` quits), nor has `w
 | `store/changes.rs` | moving a message and marking it read, the Trash emptied (or a thread in it deleted: `Purge`), and the changes the server's told of (`Change`, `pending_changes`) |
 | `store/settings.rs` | who mail is sent as, signatures, language rules, the spellchecker's words, settings |
 | `store/rows.rs` | the columns each query reads, and the structs made from them |
-| `store/contacts.rs` | contacts: everyone who has written (a contact each as their first message comes), their addresses (the primary first) and flags, merged into one; `senders` a view of them |
+| `store/contacts.rs` | contacts: everyone who has written (a contact each as their first message comes), their addresses (the primary first) and flags, a message's sender through the address it names, merged into one |
 | `store/held.rs` | messages held out of a thread into Spam or Blocked (or the Trash), each on a thread of its own, and put back in it |
 | `navigation.rs` | where each mailbox is in the window: the tabs (`Tab`, Contacts the last), the inbox's drawers, their digits |
 | `sample.rs` | sample mail for a new database (Phase 2) |
@@ -587,8 +587,10 @@ same transaction, for the sync to send to the server. A transaction takes the wr
 start (`BEGIN IMMEDIATE`), ready for the sync's own connection. A reply joins the thread of what it
 answers when it's sent; `threads.jmap_id` is for the server's thread id. Everyone who has written
 is a contact (`contacts`: a name, a picture, approved, in the news, blocked), with one address or
-more (`contact_addresses`, the primary first); `senders` is a view of them, an address with its
-contact's flags. `mock_blobs` stands in
+more (`contact_addresses`, the primary first, each address one contact's: `UNIQUE`); a message
+that came in names the address it came from (`emails.from_address_id`), so its sender is that
+address's contact, and an address moved to another contact (merged, split off) takes its mail
+with it. `mock_blobs` stands in
 for the server's blob storage until then. A thread in the Trash remembers where it was
 (`trashed_from`), to be put back there. Get back to is a mailbox of its own (`later`), as the
 archive is; a newsletter there is in News too (`also_in`, only ever while it's in Get back to). A
@@ -697,7 +699,7 @@ new sender's page from their message (a click on the name beside it, on the band
 picture), approving them with the card's button. It edits Jana (`i`, the card's Edit, and `i` on the
 index): her name, her company (on her card, under her name) and another address saved with Return,
 `⌘S` and `⌘Return`, the primary made another and one taken off, an address that isn't one refused
-and Escape leaving it, and Rust Digest's address moved to her, its issue out of News with it; drops
+and Escape leaving it, and Rust Digest's address refused (it's theirs: merging is for that); drops
 a file that isn't a picture on hers (refused) and a landscape picture in three bands under a circle
 (Escape cancelling it; then zoomed in all the way with the slider and `=`, dragged onto the red,
 Done keeping that), saved and drawn on the index, her card and beside her message (level with the

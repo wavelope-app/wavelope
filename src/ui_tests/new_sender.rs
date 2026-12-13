@@ -12,7 +12,8 @@ use super::{Checked, Ui};
 pub fn run(ui: &mut Ui) -> Checked {
     let ms = Duration::from_millis;
     let recruiter = ui.id_of("5 Rust roles that match your profile");
-    let approved = "select approved from senders where address = 'emma@talenthub.io'";
+    let approved = "select c.approved from contacts c
+         join contact_addresses a on a.contact_id = c.id where a.address = 'emma@talenthub.io'";
     let full_dates = "select value from settings where key = 'full_dates'";
 
     ui.step(

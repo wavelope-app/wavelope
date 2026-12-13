@@ -1,7 +1,8 @@
 //! Editing a contact (`i` on their page or on the index), or adding one: their name and their
 //! addresses, the primary first (another made the primary, one taken off, one added in the empty
 //! field at the end). Return, ⌘S or ⌘Return saves it (or Save); Escape (or Cancel) leaves it,
-//! nothing saved. An address that's someone else's says so: it moves here, their mail with it.
+//! nothing saved. An address that's someone else's says so as it's typed, and isn't saved: an
+//! address is one contact's (merging makes two contacts one: `m` on the index).
 //! Their picture: chosen in macOS's panel (a click on it, or Choose…), or an image dropped on it,
 //! moved and zoomed under a circle (`picture_crop.rs`), what's in the circle kept small and
 //! square (`contact_picture.rs`) as they're saved; Remove takes it off.
@@ -18,6 +19,7 @@ use gpui::{
 use crate::address;
 use crate::avatars;
 use crate::contact_picture;
+use crate::contacts;
 use crate::debug_log;
 use crate::layout::{self, Layout};
 use crate::mail;
@@ -377,7 +379,7 @@ impl ContactEditor {
         cx.emit(ContactEditorEvent::Cancelled);
     }
 
-    /// Whose an address is, if it's someone else's: it moves here.
+    /// Whose an address is, if it's someone else's: it can't be this one's too.
     fn someone_elses(&self, text: &str, cx: &App) -> Option<SharedString> {
         let address = text.trim();
         if !address::is_valid(address) {
@@ -389,13 +391,7 @@ impl ContactEditor {
             return None;
         }
         let contact = store.contact(theirs).ok().flatten()?;
-        Some(
-            format!(
-                "{}'s now: it moves here, their mail with it.",
-                contact.shown_name()
-            )
-            .into(),
-        )
+        Some(contacts::someone_elses(&address.to_lowercase(), contact.shown_name()).into())
     }
 
     fn render_addresses(&self, theme: &Theme, cx: &mut Context<Self>) -> AnyElement {
@@ -451,10 +447,11 @@ impl ContactEditor {
                         .child(div().w(px(24.)).children(remove)),
                 )
                 .children(hint.map(|hint| {
-                    div()
-                        .text_size(ui_px(12.))
-                        .text_color(theme.new_sender)
-                        .child(hint)
+                    div().text_size(ui_px(12.)).child(ui::text_with_addresses(
+                        hint,
+                        theme.danger,
+                        gpui::FontWeight::NORMAL,
+                    ))
                 }))
         });
         div()
@@ -599,8 +596,11 @@ impl Render for ContactEditor {
                         div()
                             .mt(px(14.))
                             .text_size(ui_px(14.))
-                            .text_color(theme.danger)
-                            .child(error)
+                            .child(ui::text_with_addresses(
+                                error,
+                                theme.danger,
+                                gpui::FontWeight::NORMAL,
+                            ))
                     }))
                     .child(buttons),
             );

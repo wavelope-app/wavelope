@@ -280,6 +280,7 @@ mod tests {
 
     fn sender(approved: bool, blocked: bool) -> Sender {
         Sender {
+            address_id: crate::store::AddressId(1),
             address: "someone@example.com".into(),
             name: "Someone".into(),
             approved,

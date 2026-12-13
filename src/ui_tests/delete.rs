@@ -91,7 +91,10 @@ pub fn run(ui: &mut Ui) -> Checked {
     let forge = ui.sql(&format!(
         "select from_address from emails where id = {build}"
     ));
-    let news = format!("select news from senders where address = '{forge}'");
+    let news = format!(
+        "select c.news from contacts c join contact_addresses a on a.contact_id = c.id
+         where a.address = '{forge}'"
+    );
     let undo = ui.enabled(&text_field::Undo);
     ui.check("Edit → Undo is enabled: s's restore to undo", undo)?;
     ui.key_logs(
@@ -206,7 +209,8 @@ pub fn run(ui: &mut Ui) -> Checked {
         &format!("cancelled blocking sender {forge}"),
     )?;
     let blocked = ui.sql(&format!(
-        "select blocked from senders where address = '{forge}'"
+        "select c.blocked from contacts c join contact_addresses a on a.contact_id = c.id
+         where a.address = '{forge}'"
     ));
     ui.equals("the sender isn't blocked", blocked.as_str(), "0")
 }

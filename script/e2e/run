@@ -190,8 +190,8 @@ scenario_launch() {
   check "the inbox lists all its mail, read or not: 10 threads (the proposal's in its contract's)" \
     wait_for 5 log_has "loaded 10 emails in inbox"
   check "2 of them from senders not approved yet" \
-    equals "$(sql "select count(*) from $MAIL e join senders s on s.address = e.from_address
-      where e.mailbox = 'inbox' and not s.approved")" 2
+    equals "$(sql "select count(*) from $MAIL e join contact_addresses a on a.id = e.from_address_id
+      join contacts c on c.id = a.contact_id where e.mailbox = 'inbox' and not c.approved")" 2
   check "in Sort through, the newest is selected" \
     equals "$(selected_subject)" "[waterway] Build failed on main"
   check "the drawers are along the bottom of the page" wait_for 3 log_has "drawer archive at "

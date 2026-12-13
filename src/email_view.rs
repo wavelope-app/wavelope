@@ -2071,14 +2071,10 @@ fn render_body(message: &Message) -> AnyElement {
         .into_any_element()
 }
 
-/// The thread of the message with `id`, every message in full, oldest first (just it when it's
-/// on its own), or `None` if it's gone.
+/// Who `email` came from (`Store::sender_of`): none for mine, nor for mail without an address.
 fn sender_of(store: &Store, email: &Email) -> Option<Sender> {
-    if email.is_outgoing() {
-        return None;
-    }
     store
-        .sender(&email.from.email)
+        .sender_of(email.id)
         .log_err("load the sender")
         .flatten()
 }

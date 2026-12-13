@@ -1,7 +1,8 @@
 //! Contacts: everyone who has written (each a contact as their first message comes), and anyone
 //! added by hand. A contact has a name and one address or more, its primary first, and what was a
-//! sender's: approved, in the news, blocked. `senders` is a view of them (`schema.rs`, 11), an
-//! address with its contact's flags.
+//! sender's: approved, in the news, blocked. An address is a row of `contact_addresses`, one
+//! contact's; a message that came in names the one it came from (`emails.from_address_id`), so its
+//! sender is that address's contact (`schema.rs`, 16).
 
 use std::sync::LazyLock;
 
@@ -10,7 +11,10 @@ use chrono::{DateTime, Utc};
 use rusqlite::{OptionalExtension, Row, params};
 
 use super::rows::{THREAD_SUBJECT, parse_timestamp, summary_columns, summary_row, timestamp};
-use super::{Contact, ContactEdit, ContactId, EmailSummary, PictureEdit, Sender, Store};
+use super::{
+    AddressId, Contact, ContactEdit, ContactId, EmailId, EmailSummary, PictureEdit, Sender, Store,
+    ThreadId,
+};
 use crate::address::Address;
 use crate::contacts;
 use crate::faces::Face;
@@ -30,16 +34,32 @@ static CONTACT_SELECT: LazyLock<String> = LazyLock::new(|| {
         .to_string()
 });
 
-/// SQL: whether `column` (an address) is the person's whose address is the parameter `param`:
-/// that address, or another of their contact's. A thread is someone's when all the mail that came
-/// in it is theirs, from any of their addresses.
-pub(super) fn theirs(column: &str, param: &str) -> String {
+/// A sender (`sender_row`): an address `a` with its contact `c`'s name and flags.
+const SENDER_COLUMNS: &str = "a.id AS address_id, a.address, c.name, c.approved, c.news, c.blocked,
+     c.first_seen_at, c.id AS contact_id";
+
+/// SQL: whether the message `email` (an alias of `emails`) came from the contact `contact` (an
+/// expression: a parameter), from any of its addresses. A thread is someone's when all the mail
+/// that came in it is theirs.
+pub(super) fn theirs(email: &str, contact: &str) -> String {
     format!(
-        "({column} = {param} COLLATE NOCASE OR {column} COLLATE NOCASE IN
-          (SELECT b.address FROM contact_addresses a
-           JOIN contact_addresses b ON b.contact_id = a.contact_id
-           WHERE a.address = {param}))"
+        "EXISTS (SELECT 1 FROM contact_addresses ca
+                 WHERE ca.id = {email}.from_address_id AND ca.contact_id = {contact})"
     )
+}
+
+fn sender_row(row: &Row) -> rusqlite::Result<Sender> {
+    let first_seen: Option<String> = row.get("first_seen_at")?;
+    Ok(Sender {
+        address_id: row.get("address_id")?,
+        address: row.get("address")?,
+        name: row.get("name")?,
+        approved: row.get("approved")?,
+        news: row.get("news")?,
+        blocked: row.get("blocked")?,
+        first_seen_at: first_seen.as_deref().and_then(parse_timestamp),
+        contact_id: row.get("contact_id")?,
+    })
 }
 
 fn contact_row(row: &Row) -> rusqlite::Result<Contact> {
@@ -94,12 +114,6 @@ impl Store {
         limit: usize,
     ) -> Result<Vec<EmailSummary>> {
         static SQL: LazyLock<String> = LazyLock::new(|| {
-            let theirs = |e: &str| {
-                format!(
-                    "{e}.role = 'received' AND {e}.from_address COLLATE NOCASE IN
-                         (SELECT address FROM contact_addresses WHERE contact_id = ?1)"
-                )
-            };
             format!(
                 "SELECT {} FROM emails e JOIN threads t ON t.id = e.thread_id
                  WHERE {}
@@ -109,8 +123,8 @@ impl Store {
                    AND (?2 IS NULL OR (e.received_at, e.id) < (?2, ?3))
                  ORDER BY e.received_at DESC, e.id DESC LIMIT ?4",
                 summary_columns(THREAD_SUBJECT, "e.received_at"),
-                theirs("e"),
-                theirs("n"),
+                theirs("e", "?1"),
+                theirs("n", "?1"),
             )
         });
         let mut statement = self.connection.prepare_cached(&SQL)?;
@@ -135,26 +149,56 @@ impl Store {
             .optional()?)
     }
 
-    /// An address that has written, with its contact's name and flags.
+    /// An address, as a sender: with its contact's name and flags (ignoring case).
     pub fn sender(&self, address: &str) -> Result<Option<Sender>> {
+        static SQL: LazyLock<String> = LazyLock::new(|| {
+            format!(
+                "SELECT {SENDER_COLUMNS} FROM contact_addresses a
+                 JOIN contacts c ON c.id = a.contact_id
+                 WHERE a.address = ?1"
+            )
+        });
         Ok(self
             .connection
-            .prepare_cached(
-                "SELECT address, name, approved, news, blocked, first_seen_at, contact_id
-                 FROM senders WHERE address = ?1",
-            )?
-            .query_row([address], |row| {
-                let first_seen: Option<String> = row.get("first_seen_at")?;
-                Ok(Sender {
-                    address: row.get("address")?,
-                    name: row.get("name")?,
-                    approved: row.get("approved")?,
-                    news: row.get("news")?,
-                    blocked: row.get("blocked")?,
-                    first_seen_at: first_seen.as_deref().and_then(parse_timestamp),
-                    contact_id: row.get("contact_id")?,
-                })
-            })
+            .prepare_cached(&SQL)?
+            .query_row([address.trim()], sender_row)
+            .optional()?)
+    }
+
+    /// Who message `id` came from: the address it names (`emails.from_address_id`), with its
+    /// contact's name and flags. None for mine, nor for mail without an address.
+    pub fn sender_of(&self, id: EmailId) -> Result<Option<Sender>> {
+        static SQL: LazyLock<String> = LazyLock::new(|| {
+            format!(
+                "SELECT {SENDER_COLUMNS} FROM emails e
+                 JOIN contact_addresses a ON a.id = e.from_address_id
+                 JOIN contacts c ON c.id = a.contact_id
+                 WHERE e.id = ?1"
+            )
+        });
+        Ok(self
+            .connection
+            .prepare_cached(&SQL)?
+            .query_row([id], sender_row)
+            .optional()?)
+    }
+
+    /// The blocked sender of mail that came in `thread`, if any (the latest one's): theirs, as
+    /// mail held out of someone else's thread is in one of its own.
+    pub fn blocked_sender_in(&self, thread: ThreadId) -> Result<Option<Sender>> {
+        static SQL: LazyLock<String> = LazyLock::new(|| {
+            format!(
+                "SELECT {SENDER_COLUMNS} FROM emails e
+                 JOIN contact_addresses a ON a.id = e.from_address_id
+                 JOIN contacts c ON c.id = a.contact_id
+                 WHERE e.thread_id = ?1 AND c.blocked
+                 ORDER BY e.received_at DESC, e.id DESC LIMIT 1"
+            )
+        });
+        Ok(self
+            .connection
+            .prepare_cached(&SQL)?
+            .query_row([thread], sender_row)
             .optional()?)
     }
 
@@ -190,47 +234,43 @@ impl Store {
         self.sender(&from.email)?.context("the sender is gone")
     }
 
-    /// Sets the flags of the contact `address` is one of, without moving their mail (for the
-    /// sample mail, and an undo).
+    /// Sets contact `id`'s flags, without moving their mail (for the sample mail, and an undo).
     pub fn set_sender_flags(
         &self,
-        address: &str,
+        id: ContactId,
         approved: bool,
         news: bool,
         blocked: bool,
     ) -> Result<()> {
         self.connection.execute(
-            "UPDATE contacts SET approved = ?2, news = ?3, blocked = ?4
-             WHERE id = (SELECT contact_id FROM contact_addresses WHERE address = ?1)",
-            params![address, approved, news, blocked],
+            "UPDATE contacts SET approved = ?2, news = ?3, blocked = ?4 WHERE id = ?1",
+            params![id, approved, news, blocked],
         )?;
         Ok(())
     }
 
-    pub fn set_sender_approved(&self, address: &str, approved: bool) -> Result<()> {
+    pub fn set_sender_approved(&self, id: ContactId, approved: bool) -> Result<()> {
         self.connection.execute(
-            "UPDATE contacts SET approved = ?2
-             WHERE id = (SELECT contact_id FROM contact_addresses WHERE address = ?1)",
-            params![address, approved],
+            "UPDATE contacts SET approved = ?2 WHERE id = ?1",
+            params![id, approved],
         )?;
         Ok(())
     }
 
-    /// Whether the contact `address` is one of gets their mail in News (`set_sender_news`).
-    pub(super) fn set_contact_news_flag(&self, address: &str, news: bool) -> Result<()> {
+    /// Whether contact `id` gets their mail in News (`set_sender_news`).
+    pub(super) fn set_contact_news_flag(&self, id: ContactId, news: bool) -> Result<()> {
         self.connection.execute(
-            "UPDATE contacts SET news = ?2
-             WHERE id = (SELECT contact_id FROM contact_addresses WHERE address = ?1)",
-            params![address, news],
+            "UPDATE contacts SET news = ?2 WHERE id = ?1",
+            params![id, news],
         )?;
         Ok(())
     }
 
     /// Saves a contact as edited, or a new one (known: approved). Its addresses are tidied
     /// (`contacts::clean_addresses`: an error says what's wrong with them), the first its primary.
-    /// One that was another contact's moves here, its mail with it, filed as this contact's is
-    /// (`refile_contact`); the other contact, left with no address, goes. One taken off, that
-    /// has written, is a contact of its own again, as this one was. Returns its id.
+    /// An address is one contact's: another's is refused, and nothing saved (merging makes two
+    /// contacts one: `merge_contacts`). One taken off, that has written, is a contact of its own
+    /// again, as this one was. Returns its id.
     pub fn save_contact(&self, edit: &ContactEdit) -> Result<ContactId> {
         let addresses =
             contacts::clean_addresses(&edit.addresses).map_err(|error| anyhow!(error))?;
@@ -278,7 +318,6 @@ impl Store {
             for address in before.iter().filter(|address| !addresses.contains(address)) {
                 store.split_off(id, address)?;
             }
-            let mut joined = false;
             for (position, address) in addresses.iter().enumerate() {
                 match store.contact_of(address)? {
                     Some(theirs) if theirs == id => {
@@ -288,23 +327,11 @@ impl Store {
                         )?;
                     }
                     Some(theirs) => {
-                        store.connection.execute(
-                            "UPDATE contact_addresses SET contact_id = ?2, position = ?3
-                             WHERE address = ?1",
-                            params![address, id, position],
-                        )?;
-                        store.connection.execute(
-                            "UPDATE contacts SET first_seen_at =
-                                 (SELECT min(first_seen_at) FROM contacts WHERE id IN (?1, ?2))
-                             WHERE id = ?1",
-                            params![id, theirs],
-                        )?;
-                        store.connection.execute(
-                            "DELETE FROM contacts WHERE id = ?1 AND NOT EXISTS
-                                 (SELECT 1 FROM contact_addresses WHERE contact_id = ?1)",
-                            [theirs],
-                        )?;
-                        joined = true;
+                        let name = store
+                            .contact(theirs)?
+                            .map(|contact| contact.shown_name().to_string())
+                            .unwrap_or_default();
+                        bail!("{}", contacts::someone_elses(address, &name));
                     }
                     None => {
                         store.connection.execute(
@@ -314,9 +341,6 @@ impl Store {
                         )?;
                     }
                 }
-            }
-            if joined {
-                store.refile_contact(id)?;
             }
             Ok(id)
         })
@@ -341,18 +365,22 @@ impl Store {
             bail!("merging takes two contacts or more");
         }
         self.in_transaction(|store| {
-            let kept = store.contact(*into)?.context("the contact is gone")?;
-            let mut position = kept.addresses.len();
+            store.contact(*into)?.context("the contact is gone")?;
             for &other in others {
-                let merged = store.contact(other)?.context("a contact is gone")?;
-                for address in &merged.addresses {
-                    store.connection.execute(
-                        "UPDATE contact_addresses SET contact_id = ?2, position = ?3
-                         WHERE address = ?1",
-                        params![address, into, position],
-                    )?;
-                    position += 1;
-                }
+                store.contact(other)?.context("a contact is gone")?;
+                // Its addresses go after the ones it has, in their order, the mail that came
+                // from them with them (it names them).
+                let after: i64 = store.connection.query_row(
+                    "SELECT coalesce(max(position), -1) + 1 FROM contact_addresses
+                     WHERE contact_id = ?1",
+                    [into],
+                    |row| row.get(0),
+                )?;
+                store.connection.execute(
+                    "UPDATE contact_addresses SET contact_id = ?1, position = position + ?3
+                     WHERE contact_id = ?2",
+                    params![into, other, after],
+                )?;
                 store.connection.execute(
                     "UPDATE contacts SET
                          name = CASE WHEN trim(name) = ''
@@ -382,8 +410,7 @@ impl Store {
         let mut statement = self.connection.prepare_cached(
             "SELECT c.id FROM contacts c
              LEFT JOIN contact_addresses a ON a.contact_id = c.id
-             LEFT JOIN emails e
-               ON e.from_address = a.address COLLATE NOCASE AND e.role = 'received'
+             LEFT JOIN emails e ON e.from_address_id = a.id
              WHERE c.approved AND NOT c.news AND NOT c.blocked
              GROUP BY c.id
              ORDER BY count(e.id) DESC, c.id",
@@ -404,26 +431,29 @@ impl Store {
 
     /// Takes `address` off contact `id`. If mail has come from it, it's a contact of its own
     /// again (everyone who has written is one), named as its latest message has it, with the
-    /// flags it had: its mail stays where it is.
+    /// flags it had: the address goes to it, the mail that came from it with it, staying where
+    /// it is. One no mail came from goes.
     fn split_off(&self, id: ContactId, address: &str) -> Result<()> {
-        self.connection.execute(
-            "DELETE FROM contact_addresses WHERE address = ?1 AND contact_id = ?2",
-            params![address, id],
-        )?;
-        let written: Option<(String, String)> = self
+        let written: Option<(AddressId, String, String)> = self
             .connection
             .prepare_cached(
-                "SELECT
-                     (SELECT from_name FROM emails WHERE role = 'received'
-                        AND from_address = ?1 COLLATE NOCASE
-                      ORDER BY received_at DESC, id DESC LIMIT 1),
-                     min(received_at)
-                 FROM emails WHERE role = 'received' AND from_address = ?1 COLLATE NOCASE
-                 HAVING count(*) > 0",
+                "SELECT a.id,
+                        (SELECT from_name FROM emails WHERE from_address_id = a.id
+                         ORDER BY received_at DESC, id DESC LIMIT 1),
+                        (SELECT min(received_at) FROM emails WHERE from_address_id = a.id)
+                 FROM contact_addresses a
+                 WHERE a.address = ?1 AND a.contact_id = ?2
+                   AND EXISTS (SELECT 1 FROM emails WHERE from_address_id = a.id)",
             )?
-            .query_row([address], |row| Ok((row.get(0)?, row.get(1)?)))
+            .query_row(params![address, id], |row| {
+                Ok((row.get(0)?, row.get(1)?, row.get(2)?))
+            })
             .optional()?;
-        let Some((name, first_seen)) = written else {
+        let Some((address_id, name, first_seen)) = written else {
+            self.connection.execute(
+                "DELETE FROM contact_addresses WHERE address = ?1 AND contact_id = ?2",
+                params![address, id],
+            )?;
             return Ok(());
         };
         self.connection.execute(
@@ -434,8 +464,8 @@ impl Store {
         let new = ContactId(self.connection.last_insert_rowid());
         self.give_face(new)?;
         self.connection.execute(
-            "INSERT INTO contact_addresses (address, contact_id, position) VALUES (?1, ?2, 0)",
-            params![address, new],
+            "UPDATE contact_addresses SET contact_id = ?2, position = 0 WHERE id = ?1",
+            params![address_id, new],
         )?;
         Ok(())
     }

@@ -357,19 +357,25 @@ attachment's path: `images.rs`);
   isn't a pending change: the server works it out from the headers.
 - Contacts (`store/contacts.rs`): everyone who has written is one (`upsert_sender`, as their first
   message comes), and their flags (approved, news, blocked) are the contact's, for all of its
-  addresses; `senders` is a view (an address with its contact's flags), for what reads a sender by
-  address. A name edited stays: mail fills in only an empty one, and it's the name their mail goes
-  by (`rows::FROM_NAME`). A thread's sender is a contact: all the mail that came in it is from
-  their addresses (`store::contacts::theirs`, in every query that asks whose a thread is). Saving
-  a contact (`Store::save_contact`) moves an address that was someone else's here, refiling its
-  mail as this contact's (`Store::refile_contact`); one taken off that has written is a contact
-  of its own again. Merging (`m` on the index, contacts marked: `Store::merge_contacts`, asked
-  first, no ⌘Z) makes them the first of them, its name, flags and primary staying, the others'
-  addresses after it, their mail refiled as its is. A contact's picture is a PNG in
+  addresses. They're related by keys, never by matching text: an address is a row of
+  `contact_addresses` (`AddressId`; the address `UNIQUE`, ignoring case), one contact's, and a
+  message that came in names the one it came from (`emails.from_address_id`; mine, none), so its
+  sender is that address's contact (`Store::sender_of`, a `Sender`). The store's sender actions
+  take a `ContactId`; an address from outside (a file, the sample) is looked up (`contact_of`).
+  A name edited stays: mail fills in only an empty one, and it's the name their mail goes by
+  (`rows::FROM_NAME`). A thread's sender is a contact: all the mail that came in it is from their
+  addresses (`store::contacts::theirs`, in every query that asks whose a thread is). An address
+  is one contact's: saving a contact (`Store::save_contact`) refuses one that's someone else's
+  (`contacts::someone_elses` says whose), and the database refuses it too. Merging and splitting
+  move an address's row to another contact, its mail with it; one mail came from can't be
+  deleted (the key refuses it), so one taken off that has written is a contact of its own
+  again. Merging (`m` on the index, contacts marked: `Store::merge_contacts`, asked first,
+  no ⌘Z) makes them the first of them, its name, flags and primary staying, the others' addresses
+  after it, their mail refiled as its is (`Store::refile_contact`). A contact's picture is a PNG in
   `contacts.picture`, what was in its circle (`picture_crop.rs`, `contact_picture::cropped`),
-  drawn through `avatars::of` (read once; `avatars::forget` as it's saved). A contact's page is the main list in `ListMode::Contact`
-  (their card a row of it, `Row::Card`: a `ContactCard`, its name and addresses read-only
-  `TextField`s), in the Contacts tab; opened from
+  drawn through `avatars::of` (read once; `avatars::forget` as it's saved). A contact's page is
+  the main list in `ListMode::Contact` (their card a row of it, `Row::Card`: a `ContactCard`, its
+  name and addresses read-only `TextField`s), in the Contacts tab; opened from
   anywhere but the index it remembers where from (`Root::back`), which Escape goes back to, and
   picking a tab forgets. Showing it from a click in a window goes through
   `root::show_contact_in_main_window`, deferred (the main window can't update inside its own

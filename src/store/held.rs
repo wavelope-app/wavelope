@@ -12,51 +12,52 @@ use super::changes::Change;
 use super::contacts::theirs;
 use super::rows::MAILBOX_OF;
 use super::{
-    EmailId, HeldOut, Mailbox, Moved, PutBack, Role, Store, ThreadId, ThreadState, file_new_mail,
+    ContactId, EmailId, HeldOut, Mailbox, Moved, PutBack, Role, Store, ThreadId, ThreadState,
+    file_new_mail,
 };
 
 impl Store {
-    /// Whether all the mail that came in `thread` is from `address`'s contact, from any of its
+    /// Whether all the mail that came in `thread` is from contact `contact`, from any of its
     /// addresses (or none did: only mine).
-    pub fn is_senders_thread(&self, thread: ThreadId, address: &str) -> Result<bool> {
+    pub fn is_senders_thread(&self, thread: ThreadId, contact: ContactId) -> Result<bool> {
         static SQL: LazyLock<String> = LazyLock::new(|| {
             format!(
-                "SELECT EXISTS (SELECT 1 FROM emails WHERE thread_id = ?1 AND role = 'received'
-                                AND NOT {})",
-                theirs("from_address", "?2")
+                "SELECT EXISTS (SELECT 1 FROM emails e
+                                WHERE e.thread_id = ?1 AND e.role = 'received' AND NOT {})",
+                theirs("e", "?2")
             )
         });
         let others: bool = self
             .connection
             .prepare_cached(&SQL)?
-            .query_row(params![thread, address], |row| row.get(0))?;
+            .query_row(params![thread, contact], |row| row.get(0))?;
         Ok(!others)
     }
 
-    /// The messages from `address`'s contact (any of its addresses) that came in `thread`,
-    /// oldest first.
-    pub fn senders_emails_in(&self, thread: ThreadId, address: &str) -> Result<Vec<EmailId>> {
+    /// The messages from contact `contact` (any of its addresses) that came in `thread`, oldest
+    /// first.
+    pub fn senders_emails_in(&self, thread: ThreadId, contact: ContactId) -> Result<Vec<EmailId>> {
         static SQL: LazyLock<String> = LazyLock::new(|| {
             format!(
-                "SELECT id FROM emails
-                 WHERE thread_id = ?1 AND role = 'received' AND {}
-                 ORDER BY received_at, id",
-                theirs("from_address", "?2")
+                "SELECT e.id FROM emails e
+                 WHERE e.thread_id = ?1 AND {}
+                 ORDER BY e.received_at, e.id",
+                theirs("e", "?2")
             )
         });
         let mut statement = self.connection.prepare_cached(&SQL)?;
-        let rows = statement.query_map(params![thread, address], |row| row.get(0))?;
+        let rows = statement.query_map(params![thread, contact], |row| row.get(0))?;
         Ok(rows.collect::<rusqlite::Result<_>>()?)
     }
 
-    /// Someone else's threads in `mailbox` where mail from `address`'s contact came in too.
+    /// Someone else's threads in `mailbox` where mail from contact `contact` came in too.
     pub(super) fn others_threads_with(
         &self,
-        address: &str,
+        contact: ContactId,
         mailbox: Mailbox,
     ) -> Result<Vec<ThreadId>> {
         static SQL: LazyLock<String> = LazyLock::new(|| {
-            let theirs = theirs("e.from_address", "?1");
+            let theirs = theirs("e", "?1");
             format!(
                 "SELECT t.id FROM threads t
                  WHERE t.mailbox = ?2
@@ -69,32 +70,37 @@ impl Store {
             )
         });
         let mut statement = self.connection.prepare_cached(&SQL)?;
-        let rows = statement.query_map(params![address, mailbox], |row| row.get(0))?;
+        let rows = statement.query_map(params![contact, mailbox], |row| row.get(0))?;
         Ok(rows.collect::<rusqlite::Result<_>>()?)
     }
 
-    /// The thread mail coming in to `thread` goes in (from `address`, bound for `to` on its own:
-    /// Sort through, News or Blocked, by its sender; the archive or Spam, as it came, `came_for`).
-    /// That one
-    /// (taken where it goes: `file_new_mail`), but for mail bound for Spam or Blocked while the
-    /// thread is elsewhere and someone else's: then it's held out of it, with what of the
-    /// sender's is held out of it there already, or on a thread of its own.
+    /// The thread mail coming in to `thread` goes in (from contact `sender`, bound for `to` on
+    /// its own: Sort through, News or Blocked, by its sender; the archive or Spam, as it came,
+    /// `came_for`). That one (taken where it goes: `file_new_mail`), but for a sender's mail bound
+    /// for Spam or Blocked while the thread is elsewhere and someone else's: then it's held out
+    /// of it, with what of the sender's is held out of it there already, or on a thread of its
+    /// own. Mail with no sender (no address) goes with its thread.
     pub(super) fn thread_for_incoming(
         &self,
         thread: ThreadId,
         to: Mailbox,
         came_for: Mailbox,
-        address: &str,
+        sender: Option<ContactId>,
         approved: bool,
     ) -> Result<ThreadId> {
         let place = self.thread_state(thread)?.context("the thread is gone")?;
-        let held_out = matches!(to, Mailbox::Junk | Mailbox::Blocked)
-            && place.mailbox != Some(to)
-            && !self.is_senders_thread(thread, address)?;
-        if !held_out {
+        let held_out = match sender {
+            Some(sender) => {
+                matches!(to, Mailbox::Junk | Mailbox::Blocked)
+                    && place.mailbox != Some(to)
+                    && !self.is_senders_thread(thread, sender)?
+            }
+            None => false,
+        };
+        let Some(sender) = sender.filter(|_| held_out) else {
             self.file_into(thread, to, came_for, approved)?;
             return Ok(thread);
-        }
+        };
         static SQL: LazyLock<String> = LazyLock::new(|| {
             format!(
                 "SELECT t.id FROM threads t
@@ -103,13 +109,13 @@ impl Store {
                                    WHERE e.thread_id = t.id AND e.role = 'received'
                                      AND NOT {})
                  ORDER BY t.id LIMIT 1",
-                theirs("e.from_address", "?3")
+                theirs("e", "?3")
             )
         });
         let theirs: Option<ThreadId> = self
             .connection
             .prepare_cached(&SQL)?
-            .query_row(params![thread, to, address], |row| row.get(0))
+            .query_row(params![thread, to, sender], |row| row.get(0))
             .optional()?;
         if let Some(theirs) = theirs {
             // New mail in it: put back, it takes the thread where new mail goes.

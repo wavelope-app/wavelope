@@ -327,7 +327,9 @@ pub fn add(store: &Store, now: DateTime<Utc>) -> Result<Vec<ContactId>> {
             }
         }
         for person in WRITERS {
-            store.set_sender_flags(&address(person)?.email, true, false, false)?;
+            if let Some(contact) = store.contact_of(&address(person)?.email)? {
+                store.set_sender_flags(contact, true, false, false)?;
+            }
         }
         // Their people, in the order they come: who wrote, and who it went to.
         for scenario in SCENARIOS {

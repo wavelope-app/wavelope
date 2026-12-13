@@ -100,7 +100,9 @@ fn lists_a_mailbox_newest_first_with_attachments_and_sender_state() {
     store
         .add_attachment(first, "plan.pdf", "application/pdf", 2048, None)
         .unwrap();
-    store.set_sender_approved("A@X.com", true).unwrap();
+    store
+        .set_sender_approved(id_of(&store, "A@X.com"), true)
+        .unwrap();
 
     let inbox = store.emails(Mailbox::Inbox, 10).unwrap();
     assert_eq!(subjects(&inbox), ["Second", "First"]);
@@ -254,7 +256,9 @@ fn a_sender_in_the_news_has_their_mail_filed_there() {
     let ids = |moved: Vec<(ThreadId, ThreadState)>| -> Vec<ThreadId> {
         moved.into_iter().map(|(id, _)| id).collect()
     };
-    let moved = store.set_sender_news("news@paper.sk", true).unwrap();
+    let moved = store
+        .set_sender_news(id_of(&store, "news@paper.sk"), true)
+        .unwrap();
     assert_eq!(
         moved,
         [(thread_of(&store, old), ThreadState::at(Mailbox::Inbox))]
@@ -268,7 +272,9 @@ fn a_sender_in_the_news_has_their_mail_filed_there() {
     );
     assert!(store.emails(Mailbox::Inbox, 10).unwrap().is_empty());
 
-    let back = store.set_sender_news("news@paper.sk", false).unwrap();
+    let back = store
+        .set_sender_news(id_of(&store, "news@paper.sk"), false)
+        .unwrap();
     assert_eq!(
         ids(back),
         [thread_of(&store, old), thread_of(&store, later)]
@@ -285,14 +291,18 @@ fn a_blocked_sender_has_their_mail_filed_in_blocked() {
     let news = store
         .insert_incoming(&incoming("offers@spammy.biz", "Digest", "", 5))
         .unwrap();
-    store.set_sender_news("offers@spammy.biz", true).unwrap();
     store
-        .set_sender_approved("offers@spammy.biz", true)
+        .set_sender_news(id_of(&store, "offers@spammy.biz"), true)
+        .unwrap();
+    store
+        .set_sender_approved(id_of(&store, "offers@spammy.biz"), true)
         .unwrap();
     move_thread(&store, inbox, Mailbox::Inbox);
 
     // Blocked: no longer approved nor in the news, their threads in the inbox and News move.
-    let moved = store.set_sender_blocked("Offers@Spammy.biz", true).unwrap();
+    let moved = store
+        .set_sender_blocked(id_of(&store, "Offers@Spammy.biz"), true)
+        .unwrap();
     assert_eq!(
         moved,
         [
@@ -318,7 +328,7 @@ fn a_blocked_sender_has_their_mail_filed_in_blocked() {
 
     // Unblocked, it's all in the inbox, a new sender's.
     let back = store
-        .set_sender_blocked("offers@spammy.biz", false)
+        .set_sender_blocked(id_of(&store, "offers@spammy.biz"), false)
         .unwrap();
     assert_eq!(back.len(), 3);
     assert_eq!(store.count(Mailbox::Inbox).unwrap(), 3);
@@ -494,7 +504,9 @@ fn new_mail_takes_its_thread_where_it_goes_but_from_get_back_to_and_spam() {
     move_thread(&store, first, Junk);
     answer(3);
     assert_eq!(place(&store, first), Junk);
-    store.set_sender_approved("a@x.com", true).unwrap();
+    store
+        .set_sender_approved(id_of(&store, "a@x.com"), true)
+        .unwrap();
     answer(4);
     assert_eq!(place(&store, first), Inbox);
     // In the Trash, it's back.
@@ -539,7 +551,9 @@ fn new_mail_bound_for_spam_or_blocked_is_held_out_of_someone_elses_thread() {
     store
         .insert_incoming(&incoming("c@x.com", "Hello", "", 0))
         .unwrap();
-    store.set_sender_blocked("c@x.com", true).unwrap();
+    store
+        .set_sender_blocked(id_of(&store, "c@x.com"), true)
+        .unwrap();
     let blocked = answer("c@x.com", Inbox, 3);
     let held_blocked = store.email(blocked).unwrap().unwrap();
     assert_eq!(
@@ -1874,8 +1888,12 @@ fn sample_store() -> Store {
 }
 
 fn contact_of(store: &Store, address: &str) -> Contact {
-    let id = store.contact_of(address).unwrap().unwrap();
-    store.contact(id).unwrap().unwrap()
+    store.contact(id_of(store, address)).unwrap().unwrap()
+}
+
+/// The contact `address` is one of.
+fn id_of(store: &Store, address: &str) -> ContactId {
+    store.contact_of(address).unwrap().expect("a contact")
 }
 
 fn edit_of(contact: &Contact) -> ContactEdit {
@@ -1929,70 +1947,40 @@ fn a_contact_edited_keeps_its_name_and_addresses_the_primary_first() {
 }
 
 #[test]
-fn an_address_of_someone_elses_moves_its_mail_with_it_and_one_taken_off_is_a_contact_again() {
+fn an_address_is_one_contacts_another_cant_have_it_too() {
     let store = sample_store();
     let jana = contact_of(&store, "jana.novakova@zoznam.sk");
     let digest = contact_of(&store, "digest@rustdigest.org");
     let issue = store.contact_emails_after(digest.id, None, 10).unwrap()[0].id;
-    assert_eq!(place(&store, issue), Mailbox::News);
 
-    // Rust Digest's address joins Jana: its contact goes, its mail is hers, filed as hers is
-    // (not in the news: out of News, into Sort through).
+    // Rust Digest's address on Jana: refused, and nothing changes.
     let mut edit = edit_of(&jana);
-    edit.addresses.push("digest@rustdigest.org".into());
-    store.save_contact(&edit).unwrap();
-    assert_eq!(store.contact(digest.id).unwrap(), None);
+    edit.name = "Jana N.".into();
+    edit.addresses.push(" Digest@RustDigest.org ".into());
+    let error = store.save_contact(&edit).unwrap_err().to_string();
     assert_eq!(
-        store.contact_of("digest@rustdigest.org").unwrap(),
-        Some(jana.id)
+        error,
+        "digest@rustdigest.org is Rust Digest's already. To make them one, merge them on the \
+         index."
     );
-    assert_eq!(place(&store, issue), Mailbox::Inbox);
-    assert_eq!(
-        store.contact_emails_after(jana.id, None, 10).unwrap().len(),
-        3
-    );
-    assert!(!store.contacts().unwrap().iter().any(|c| c.id == digest.id));
-
-    // Her threads are all of her addresses': into the news, every one of them.
-    store
-        .set_sender_news("jana.novakova@zoznam.sk", true)
-        .unwrap();
+    assert_eq!(store.contact(jana.id).unwrap().unwrap(), jana);
+    assert_eq!(store.contact(digest.id).unwrap().unwrap(), digest);
     assert_eq!(place(&store, issue), Mailbox::News);
-    store
-        .set_sender_news("jana.novakova@zoznam.sk", false)
-        .unwrap();
-    assert_eq!(place(&store, issue), Mailbox::Inbox);
+    // Nor on a contact added by hand.
+    let added = store.save_contact(&ContactEdit {
+        name: "Digest".into(),
+        addresses: vec!["digest@rustdigest.org".into()],
+        ..Default::default()
+    });
+    assert!(added.is_err());
+    assert_eq!(store.contacts().unwrap().len(), 17);
 
-    // Taken off again: a contact of its own, as she is (known, not in the news), named as its
-    // mail has it, its mail staying where it is.
-    store.save_contact(&edit_of(&jana)).unwrap();
-    let again = contact_of(&store, "digest@rustdigest.org");
-    assert_ne!(again.id, jana.id);
-    assert_eq!(again.name, "Rust Digest");
-    assert!(again.approved && !again.news && !again.blocked);
-    assert!(again.first_seen_at.is_some());
-    assert_eq!(place(&store, issue), Mailbox::Inbox);
-    // An address that never wrote, taken off, is just gone.
+    // An address that never wrote, added and taken off again, is just gone.
     let mut edit = edit_of(&jana);
     edit.addresses.push("jana@nowhere.example".into());
     store.save_contact(&edit).unwrap();
     store.save_contact(&edit_of(&jana)).unwrap();
     assert_eq!(store.contact_of("jana@nowhere.example").unwrap(), None);
-}
-
-#[test]
-fn a_blocked_senders_address_joining_someone_known_brings_its_mail_out_of_blocked() {
-    let store = sample_store();
-    let maria = contact_of(&store, "maria@acme-design.com");
-    let kevin = contact_of(&store, "kevin@growthloop-mail.com");
-    let pitch = store.contact_emails_after(kevin.id, None, 10).unwrap()[0].id;
-    assert_eq!(place(&store, pitch), Mailbox::Blocked);
-    let mut edit = edit_of(&maria);
-    edit.addresses.push("kevin@growthloop-mail.com".into());
-    store.save_contact(&edit).unwrap();
-    assert_eq!(place(&store, pitch), Mailbox::Inbox);
-    let remote = store.remote_content(&store.email(pitch).unwrap().unwrap());
-    assert_eq!(remote, RemoteContent::Allowed, "hers: known");
 }
 
 #[test]
@@ -2262,7 +2250,9 @@ fn a_blocked_senders_mail_is_all_in_blocked_and_goes_back_where_it_was_as_theyre
 
     // Blocked: all of it in Blocked, from every drawer but the Trash, each thread remembering
     // where it goes back to; theirs held out of the friend's, which stays in the archive.
-    store.set_sender_blocked(address, true).unwrap();
+    store
+        .set_sender_blocked(id_of(&store, address), true)
+        .unwrap();
     for id in [inbox, archived, later, junk, theirs_in_it] {
         assert_eq!(place(&store, id), Mailbox::Blocked, "{id}");
     }
@@ -2328,7 +2318,9 @@ fn a_blocked_senders_mail_is_all_in_blocked_and_goes_back_where_it_was_as_theyre
     assert_eq!(place(&store, other), Mailbox::Archive);
 
     // Let in: each back where it was, new mail to Sort through, theirs back in the friend's.
-    store.set_sender_blocked(address, false).unwrap();
+    store
+        .set_sender_blocked(id_of(&store, address), false)
+        .unwrap();
     assert_eq!(place(&store, inbox), Mailbox::Inbox);
     assert_eq!(
         place(&store, archived),
@@ -2425,13 +2417,15 @@ fn the_known_contacts_whose_mail_came_most_come_first() {
     write("blocked@example.sk", 5);
     write("new@example.sk", 5);
     for address in ["one@example.sk", "two@example.sk", "three@example.sk"] {
-        store.set_sender_flags(address, true, false, false).unwrap();
+        store
+            .set_sender_flags(id_of(&store, address), true, false, false)
+            .unwrap();
     }
     store
-        .set_sender_flags("news@example.sk", true, true, false)
+        .set_sender_flags(id_of(&store, "news@example.sk"), true, true, false)
         .unwrap();
     store
-        .set_sender_flags("blocked@example.sk", false, false, true)
+        .set_sender_flags(id_of(&store, "blocked@example.sk"), false, false, true)
         .unwrap();
     let zuzana = store
         .save_contact(&ContactEdit {
@@ -2485,11 +2479,9 @@ fn every_contact_has_a_face_of_its_own() {
         })
         .unwrap();
     assert!(store.contact_face(zuzana).unwrap().is_some());
-    let mut edit = edit_of(&jana);
-    edit.addresses.push("digest@rustdigest.org".into());
-    store.save_contact(&edit).unwrap();
-    edit.addresses.pop();
-    store.save_contact(&edit).unwrap();
+    let digest = contact_of(&store, "digest@rustdigest.org").id;
+    store.merge_contacts(&[jana.id, digest]).unwrap();
+    store.save_contact(&edit_of(&jana)).unwrap();
     let digest = store.contact_of("digest@rustdigest.org").unwrap().unwrap();
     let digest_face = store.contact_face(digest).unwrap().unwrap();
     assert_ne!(digest_face, face, "split off Jana: a face of its own again");
@@ -2534,6 +2526,117 @@ fn a_face_taken_goes_to_the_next_one_tried() {
     assert_eq!(
         store.contact_face(second).unwrap(),
         Some(crate::faces::Face::candidate(next.0, 1))
+    );
+}
+
+#[test]
+fn a_version_15_database_names_the_address_each_message_came_from() {
+    let connection = Connection::open_in_memory().unwrap();
+    connection
+        .execute_batch(&format!(
+            "{SCHEMA} {} PRAGMA user_version = 15;",
+            MIGRATIONS[..14].join(" ")
+        ))
+        .unwrap();
+    connection
+        .execute_batch(
+            "INSERT INTO contacts (id, name, approved) VALUES (1, 'Jana', 1), (2, 'Peter', 0);
+             INSERT INTO contact_addresses (address, contact_id, position)
+             VALUES ('jana@work.example', 1, 1), ('jana@example.sk', 1, 0),
+                    ('peter@example.sk', 2, 0);
+             INSERT INTO threads (id, mailbox) VALUES (1, 'inbox'), (2, 'inbox'), (3, NULL);
+             INSERT INTO emails (id, thread_id, role, from_name, from_address, received_at)
+             VALUES (1, 1, 'received', 'Jana', 'Jana@Example.SK', '2026-01-01T10:00:00Z'),
+                    (2, 1, 'received', 'Jana', 'jana@work.example', '2026-01-02T10:00:00Z'),
+                    (3, 2, 'received', 'Peter', ' peter@example.sk', '2026-01-03T10:00:00Z'),
+                    (4, 3, 'sent', 'Me', 'me@example.com', '2026-01-04T10:00:00Z');",
+        )
+        .unwrap();
+    let store = Store::with_connection(connection, None).unwrap();
+    let sender = |id: i64| store.sender_of(EmailId(id)).unwrap();
+    // Each from its address, ignoring case and spaces; that address's contact its sender.
+    let jana = sender(1).unwrap();
+    assert_eq!(
+        (jana.address.as_str(), jana.contact_id),
+        ("jana@example.sk", ContactId(1))
+    );
+    let work = sender(2).unwrap();
+    assert_eq!(
+        (work.address.as_str(), work.contact_id),
+        ("jana@work.example", ContactId(1))
+    );
+    assert_ne!(work.address_id, jana.address_id);
+    assert_eq!(sender(3).unwrap().contact_id, ContactId(2));
+    assert_eq!(sender(4), None, "mine is from no contact");
+    assert!(store.is_senders_thread(ThreadId(1), ContactId(1)).unwrap());
+    // Her addresses as they were, the primary first.
+    let addresses = store.contact(ContactId(1)).unwrap().unwrap().addresses;
+    assert_eq!(addresses, ["jana@example.sk", "jana@work.example"]);
+    let views: i64 = store
+        .connection
+        .query_row(
+            "SELECT count(*) FROM sqlite_master WHERE name = 'senders'",
+            [],
+            |row| row.get(0),
+        )
+        .unwrap();
+    assert_eq!(views, 0, "the senders view is gone");
+}
+
+#[test]
+fn the_database_keeps_an_address_one_contacts_and_its_mail_with_it() {
+    let store = sample_store();
+    let count = |sql: &str| -> i64 {
+        store
+            .connection
+            .query_row(sql, [], |row| row.get(0))
+            .unwrap()
+    };
+    // Every message that came in names its address; mine names none.
+    assert_eq!(
+        count(
+            "SELECT count(*) FROM emails
+             WHERE (role = 'received') != (from_address_id IS NOT NULL)"
+        ),
+        0
+    );
+    let jana = id_of(&store, "jana.novakova@zoznam.sk");
+    let digest = id_of(&store, "digest@rustdigest.org");
+    // Another contact can't have her address, in any case.
+    let theirs = store.connection.execute(
+        "INSERT INTO contact_addresses (address, contact_id) VALUES ('Jana.Novakova@Zoznam.sk', ?1)",
+        [digest],
+    );
+    assert!(theirs.is_err());
+    // An address mail came from can't go: its mail names it.
+    let gone = store.connection.execute(
+        "DELETE FROM contact_addresses WHERE address = 'jana.novakova@zoznam.sk'",
+        [],
+    );
+    assert!(gone.is_err());
+    assert_eq!(
+        store.contact_of("jana.novakova@zoznam.sk").unwrap(),
+        Some(jana)
+    );
+    // Merged, then split off again: the issue goes with its address, to Jana and back out.
+    let issue = store.contact_emails_after(digest, None, 10).unwrap()[0].id;
+    let address = store.sender_of(issue).unwrap().unwrap().address_id;
+    store.merge_contacts(&[jana, digest]).unwrap();
+    let merged = store.sender_of(issue).unwrap().unwrap();
+    assert_eq!((merged.address_id, merged.contact_id), (address, jana));
+    let jana_contact = store.contact(jana).unwrap().unwrap();
+    store
+        .save_contact(&ContactEdit {
+            addresses: vec!["jana.novakova@zoznam.sk".into()],
+            ..edit_of(&jana_contact)
+        })
+        .unwrap();
+    let split = store.sender_of(issue).unwrap().unwrap();
+    assert_eq!(split.address_id, address);
+    assert_ne!(split.contact_id, jana);
+    assert_eq!(
+        store.contact_of("digest@rustdigest.org").unwrap(),
+        Some(split.contact_id)
     );
 }
 
