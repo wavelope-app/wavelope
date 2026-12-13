@@ -26,14 +26,20 @@ pub fn run(ui: &mut Ui) -> Checked {
     let emma = id_of(ui, "emma@talenthub.io");
     let kevin = id_of(ui, "kevin@growthloop-mail.com");
     let jana = id_of(ui, "jana.novakova@zoznam.sk");
-    let in_group = |ui: &Ui, group: &str| -> String {
+    let group_count = |ui: &Ui, group: &str| -> String {
         let flags = match group {
             "approved" => "approved and not blocked",
             "new senders" => "not approved and not blocked",
             _ => "blocked",
         };
-        let count = ui.sql(&format!("select count(*) from contacts where {flags}"));
-        format!("loaded {count} contacts in {group}")
+        ui.sql(&format!("select count(*) from contacts where {flags}"))
+    };
+    let in_group = |ui: &Ui, group: &str| -> String {
+        format!("loaded {} contacts in {group}", group_count(ui, group))
+    };
+    // What its drawer says it holds.
+    let holds = |ui: &Ui, group: &str| -> String {
+        format!("drawer {group} holds {}", group_count(ui, group))
     };
     let dinner = ui.id_of("Večera v sobotu?");
     let photos = ui.id_of("Fotky z výletu");
@@ -60,6 +66,11 @@ pub fn run(ui: &mut Ui) -> Checked {
         .iter()
         .all(|code| ui.at(&format!("drawer {code}")).is_some());
     ui.check("New senders' and Blocked's beside it", drawers)?;
+    for group in ["approved", "new senders", "blocked senders"] {
+        let line = holds(ui, group);
+        let counted = ui.log_has(&line);
+        ui.check(&format!("each counting its contacts: {line}"), counted)?;
+    }
     let selected = ui.log_since(&format!("selected contact {first}"));
     ui.check("the first in alphabetical order selected", selected)?;
     ui.wait(Duration::from_millis(600));
@@ -351,6 +362,11 @@ pub fn run(ui: &mut Ui) -> Checked {
     ui.check("approved", approved)?;
     let known = ui.sql(&format!("select approved from contacts where id = {emma}"));
     ui.equals("known now", known.as_str(), "1")?;
+    for group in ["approved", "new senders"] {
+        let line = holds(ui, group);
+        let counted = ui.log_since(&line);
+        ui.check(&format!("the drawers count again: {line}"), counted)?;
+    }
     let pulled_out = ui.pulled_out();
     ui.equals(
         "Approved's drawer pulled out now",

@@ -45,17 +45,18 @@ What it's for:
   Centered). The toolbar's tabs are the Inbox (with its drawers), Writings, News and Contacts.
   Only archiving (or moving it elsewhere) takes a message out of the inbox.
 - **Writings.** What I write, under a tab of its own (`⌘2`), in two drawers along the bottom of
-  its pages, as white as the archive and sharing the row: Sent (where the tab opens) and Drafts.
-  `⌥S` and `⌥D` open them from anywhere, Tab and ⇧Tab go from one to the other, a click opens
-  one. A new message, a forward or a draft
+  its pages, as white as the archive and sharing the row: Sent (where the tab opens) and Drafts,
+  saying how many drafts there are (nothing, with none). `⌥S` and `⌥D` open them from anywhere,
+  Tab and ⇧Tab go from one to the other, a click opens one. A new message, a forward or a draft
   is written under Writings too, its drawers under the sheet (neither pulled out); Escape keeps
   it in Drafts, its envelope flying into the drawer, and the page lands on the drafts' list, it
   selected (the back button says Drafts once something's written).
 - **Contacts.** Everyone who has ever written is a contact, and their flags are the contact's
   (approved, in the news, blocked): one place for who someone is. The toolbar's last tab, Contacts
   (`⌘4`), has three drawers along the bottom of its pages, as white as the archive, sharing the
-  row: Approved (where it opens), New senders (who's written but isn't approved yet) and Blocked;
-  Tab and ⇧Tab go from one to the next, around, and a click opens one. Each lists its contacts in
+  row, each saying how many it holds: Approved (where it opens), New senders (who's written but
+  isn't approved yet) and Blocked. Tab and ⇧Tab go from one to the next, around, and a click
+  opens one. Each lists its contacts in
   alphabetical order, case and diacritics aside (Čapek among the Cs), under their letters, each on
   a card of their own: picture, name (or the address, without one), primary address, and News if
   their mail goes there. The search finds anyone, whatever drawer they're in (none pulled out),

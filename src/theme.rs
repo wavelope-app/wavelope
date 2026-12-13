@@ -310,7 +310,7 @@ impl Theme {
     /// name keeps its own color, empty or not. The others look like that always.
     pub fn drawer_holding(&self, mailbox: Mailbox, count: usize) -> DrawerColors {
         let own = self.drawer(mailbox);
-        if count > 0 || !mailbox.counted() {
+        if count > 0 || !mailbox.checked_when_empty() {
             return own;
         }
         DrawerColors {

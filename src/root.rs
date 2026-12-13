@@ -281,8 +281,9 @@ pub struct Root {
     page: Page,
     search: Entity<TextField>,
     searching: bool,
-    /// The counts on the drawers: what's in Sort through and Get back to. (The tabs have none.)
-    counts: HashMap<Mailbox, usize>,
+    /// The counts on the drawers: what's in Sort through and Get back to, the drafts, and each of
+    /// Contacts' groups. (The tabs have none.)
+    counts: HashMap<Drawer, usize>,
     open_menu: Option<ToolbarMenu>,
     /// The menu last closed by a click outside it, and where (see `close_menu_from_outside`).
     closed_menu: Option<(ToolbarMenu, Point<Pixels>)>,
@@ -433,11 +434,13 @@ impl Root {
             self.fly(*id, Some(from.bounds), Mailbox::Drafts, window, cx);
         }
         // A draft saved as it's written (every pause in the typing), or kept: only the drafts'
-        // list shows it. Search leaves drafts out, a thread shows none, and no drawer counts them.
+        // list shows it, and Drafts' drawer counts it. Search leaves drafts out, a thread shows
+        // none.
         if let MailEvent::DraftChanged | MailEvent::DraftKept { .. } = event {
             if self.list.read(cx).shows_drafts() {
                 self.list.update(cx, |list, cx| list.reload(cx));
             }
+            self.refresh_counts(cx);
             return;
         }
         // Written on a page of its own, its sheet folds up into an envelope that flies to the Sent
@@ -460,15 +463,27 @@ impl Root {
         }
     }
 
+    /// The counts on the drawers: Sort through and Get back to count all they hold, read or not
+    /// (not the archive), Drafts its drafts, and Contacts' each of its groups. `drawer CODE holds
+    /// N`, as one changes.
     fn refresh_counts(&mut self, cx: &mut Context<Self>) {
         let store = cx.global::<Store>();
-        let count = |result: anyhow::Result<usize>| result.unwrap_or(0);
-        // Sort through and Get back to count all they hold, read or not (not the archive).
-        self.counts = Mailbox::DRAWERS
-            .into_iter()
-            .filter(|mailbox| mailbox.counted())
-            .map(|mailbox| (mailbox, count(store.count(mailbox))))
+        let counts: Vec<(Drawer, usize)> = Drawer::all()
+            .filter(|drawer| drawer.counted())
+            .map(|drawer| {
+                let count = match drawer {
+                    Drawer::Mail(mailbox) => store.count(mailbox),
+                    Drawer::Contacts(group) => store.contacts_in(group),
+                };
+                (drawer, count.log_err("count a drawer").unwrap_or(0))
+            })
             .collect();
+        for &(drawer, count) in &counts {
+            if self.counts.get(&drawer) != Some(&count) {
+                debug_log(format_args!("drawer {} holds {count}", drawer.code()));
+            }
+        }
+        self.counts = counts.into_iter().collect();
         cx.notify();
     }
 
@@ -1765,8 +1780,8 @@ impl Root {
             )
     }
 
-    /// The mailboxes as tabs, the open one in a pill (the Inbox tab's open with any of its
-    /// drawers), with no counts: the drawers have them. After another tab is picked, the pill slides over to it
+    /// The tabs, the open one in a pill (the Inbox tab's open with any of its drawers), with no
+    /// counts: the drawers have them. After another tab is picked, the pill slides over to it
     /// (`tab_pill`), drawn under the row from where the tabs were in the last frame (`drawn`);
     /// otherwise the open tab draws its own.
     fn render_tabs(

@@ -259,7 +259,7 @@ pub struct Contact {
 
 /// What a contact is to me: known (approved), a new sender (not approved yet: nothing remote of
 /// theirs loads), or blocked.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum ContactStatus {
     Known,
     New,

@@ -184,7 +184,8 @@ attachment's path: `images.rs`);
   (`root.rs`), `drawer CODE pulled out` (a mailbox's, or a group's) and `no drawer pulled out`
   (as that changes: `root/drawers.rs`), `drawer MAILBOX came up`, `drawer MAILBOX went back down`
   (a drawer the page doesn't show, for a flight: `drawers::Visit`), `drawer MAILBOX gone` (another
-  section shown while it's up), `drawing of empty MAILBOX at
+  section shown while it's up), `drawer CODE holds N` (a count on a drawer, as it changes:
+  `Root::refresh_counts`), `drawing of empty MAILBOX at
   X,Y` (`empty.rs`), `title MAILBOX at X,Y`, `empty
   trash button at X,Y` (`mail_list.rs`: "Permanently delete all"; `title GROUP at X,Y` too, a
   group of Contacts', or `title contacts at X,Y`, its search),

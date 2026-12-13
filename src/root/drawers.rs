@@ -17,13 +17,14 @@
 //! message's page, where the drawer it's in is (a thread's newest message in one:
 //! `EmailView::drawer`), wherever it was opened from (under Writings, Sent, where it was opened
 //! from; in Contacts, the group the index shows, or the contact's on their page). The others stay
-//! as they are anywhere else, nothing darkened. On each, its name, how
-//! many messages it holds, read or not (a check when it's empty; only Sort through's and Get
-//! back to's: `Mailbox::counted`), and on the Inbox's, on its right, the key that moves the
-//! selected message into it, in a keycap as wide on every one. A click opens it (Tab and ⇧Tab go
-//! from one to the next too). Empty, Sort through and Get back to are in the page's own color, a
-//! hairline round them, and only their check is green (`references/drawers-empty.html`, Empty);
-//! the others look like that always, white (dark in the dark).
+//! as they are anywhere else, nothing darkened. On each, its name, how many it holds (Sort
+//! through's and Get back to's, read or not, a check when they're empty; Drafts', nothing when it's
+//! empty; and Contacts' groups': `Drawer::counted`, `drawer CODE holds N` as one changes), and on
+//! the Inbox's, on its right, the key that moves the selected message into it, in a keycap as wide
+//! on every one. A click opens it (Tab and ⇧Tab go from one to the next too). Empty, Sort through
+//! and Get back to are in the page's own color, a hairline round them, and only their check is
+//! green (`references/drawers-empty.html`, Empty); the others look like that always, white (dark
+//! in the dark).
 //!
 //! They stand in a mist, the page's own color thickening from nothing at its top: the list fades
 //! into it as it scrolls under them, and stops there for the mouse but for scrolling.
@@ -493,7 +494,7 @@ impl Root {
             Drawer::Mail(mailbox) => Some(mailbox),
             Drawer::Contacts(_) => None,
         };
-        let count = mailbox.map_or(0, |mailbox| self.counts.get(&mailbox).copied().unwrap_or(0));
+        let count = self.counts.get(&drawer).copied().unwrap_or(0);
         let colors = match drawer {
             Drawer::Mail(mailbox) => theme.drawer_holding(mailbox, count),
             Drawer::Contacts(group) => theme.contacts_drawer(group),
@@ -532,10 +533,11 @@ impl Root {
                 under(3., 6., -3.),
             ],
         };
-        let how_many = if !mailbox.is_some_and(Mailbox::counted) {
+        let how_many = if !drawer.counted() {
             None
         } else if count == 0 {
-            Some(icon("icons/check-bold.svg", 17., colors.check).into_any_element())
+            (mailbox.is_some_and(Mailbox::checked_when_empty))
+                .then(|| icon("icons/check-bold.svg", 17., colors.check).into_any_element())
         } else {
             Some(
                 div()
@@ -620,6 +622,7 @@ impl Root {
             .map(|this| match (drawer, mailbox) {
                 (Drawer::Contacts(group), _) => this
                     .child(div().min_w_0().truncate().child(group.drawer_name()))
+                    .children(how_many)
                     .child(div().flex_1()),
                 (_, Some(mailbox)) if named => this
                     .child(div().min_w_0().truncate().child(mailbox.drawer_name()))

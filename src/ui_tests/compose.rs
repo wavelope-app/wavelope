@@ -92,6 +92,11 @@ pub fn run(ui: &mut Ui) -> Checked {
     ui.key_logs("cmd-w", "⌘W retries and closes it", "closed compose")?;
     let drafts = ui.log_since("showed tab drafts");
     ui.check("landing on the drafts' list", drafts)?;
+    let count = ui.sql(&format!(
+        "select count(*) from {MAIL} where mailbox = 'drafts'"
+    ));
+    let counted = ui.log_has(&format!("drawer drafts holds {count}"));
+    ui.check(&format!("Drafts' drawer counts it: {count}"), counted)?;
     let kept = ui.sql(&format!(
         "select language, body from {MAIL}
            where mailbox = 'drafts' and subject = 'Silvester na chatee'"
@@ -307,6 +312,11 @@ pub fn run(ui: &mut Ui) -> Checked {
         "select count(*) from emails where id = {discarded}"
     ));
     ui.equals("not in the Trash, nor anywhere", gone.as_str(), "0")?;
+    let count = ui.sql(&format!(
+        "select count(*) from {MAIL} where mailbox = 'drafts'"
+    ));
+    let counted = ui.log_since(&format!("drawer drafts holds {count}"));
+    ui.check(&format!("one fewer on Drafts' drawer: {count}"), counted)?;
     ui.key_logs(
         "cmd-z",
         "⌘Z brings it back",

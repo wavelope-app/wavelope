@@ -7,7 +7,7 @@
 use crate::store::{ContactStatus, Mailbox};
 
 /// A drawer along the bottom of a tab's pages: a mailbox's, or one of Contacts' groups.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Drawer {
     Mail(Mailbox),
     Contacts(ContactStatus),
@@ -20,6 +20,19 @@ impl Drawer {
             Drawer::Mail(mailbox) => mailbox.code(),
             Drawer::Contacts(group) => group.code(),
         }
+    }
+
+    /// It says how many it holds (`Mailbox::counted`; every one of Contacts' groups).
+    pub fn counted(self) -> bool {
+        match self {
+            Drawer::Mail(mailbox) => mailbox.counted(),
+            Drawer::Contacts(_) => true,
+        }
+    }
+
+    /// Every tab's drawers, in the tabs' order, and each's.
+    pub fn all() -> impl Iterator<Item = Drawer> {
+        Tab::ALL.into_iter().flat_map(Tab::drawer_row)
     }
 }
 
@@ -143,9 +156,15 @@ impl Mailbox {
         drawers[(index + step) % drawers.len()]
     }
 
-    /// Its drawer says how many messages it holds (a check when it's empty): Sort through and
-    /// Get back to, which are emptied. Not the archive, which only fills up, nor Writings'.
+    /// Its drawer says how many it holds: Sort through and Get back to, which are emptied, and
+    /// Drafts, what's still being written. Not the archive, which only fills up, nor Sent.
     pub fn counted(self) -> bool {
+        matches!(self, Mailbox::Inbox | Mailbox::Later | Mailbox::Drafts)
+    }
+
+    /// Empty, its drawer has a green check, and loses its color (`Theme::drawer_holding`): Sort
+    /// through and Get back to, done with. Drafts empty says nothing.
+    pub fn checked_when_empty(self) -> bool {
         matches!(self, Mailbox::Inbox | Mailbox::Later)
     }
 
@@ -258,11 +277,16 @@ mod tests {
     }
 
     #[test]
-    fn only_sort_through_and_get_back_to_have_counts() {
+    fn sort_through_get_back_to_and_drafts_have_counts() {
         let counted: Vec<_> = (Mailbox::ALL.into_iter())
             .filter(|mailbox| mailbox.counted())
             .collect();
-        assert_eq!(counted, [Mailbox::Inbox, Mailbox::Later]);
+        assert_eq!(counted, [Mailbox::Inbox, Mailbox::Drafts, Mailbox::Later]);
+        // Only those emptied get a check.
+        let checked: Vec<_> = (Mailbox::ALL.into_iter())
+            .filter(|mailbox| mailbox.checked_when_empty())
+            .collect();
+        assert_eq!(checked, [Mailbox::Inbox, Mailbox::Later]);
     }
 
     #[test]

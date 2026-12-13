@@ -2170,6 +2170,26 @@ fn a_contact_added_by_hand_is_known_and_has_no_mail_yet() {
 }
 
 #[test]
+fn each_group_of_contacts_counts_those_its_list_shows() {
+    let store = sample_store();
+    let counts = |store: &Store| {
+        ContactStatus::DRAWERS.map(|group| {
+            let listed = store.contacts().unwrap();
+            let listed = listed.iter().filter(|c| c.status() == group).count();
+            let counted = store.contacts_in(group).unwrap();
+            assert_eq!(counted, listed, "{group:?}");
+            counted
+        })
+    };
+    let [known, new, blocked] = counts(&store);
+    assert!(known > 0 && new > 0 && blocked > 0);
+    // Blocking a known one: one fewer known, one more blocked.
+    let jana = id_of(&store, "jana.novakova@zoznam.sk");
+    store.set_sender_blocked(jana, true).unwrap();
+    assert_eq!(counts(&store), [known - 1, new, blocked + 1]);
+}
+
+#[test]
 fn a_contacts_picture_is_saved_with_it_and_taken_off() {
     let store = sample_store();
     let jana = contact_of(&store, "jana.novakova@zoznam.sk");

@@ -12,8 +12,8 @@ use rusqlite::{OptionalExtension, Row, params};
 
 use super::rows::{THREAD_SUBJECT, parse_timestamp, summary_columns, summary_row, timestamp};
 use super::{
-    AddressId, Contact, ContactEdit, ContactId, EmailId, EmailSummary, PictureEdit, Sender, Store,
-    ThreadId,
+    AddressId, Contact, ContactEdit, ContactId, ContactStatus, EmailId, EmailSummary, PictureEdit,
+    Sender, Store, ThreadId,
 };
 use crate::address::Address;
 use crate::contacts;
@@ -92,6 +92,33 @@ impl Store {
         contacts.retain(|contact| !contact.addresses.is_empty());
         contacts::sort(&mut contacts);
         Ok(contacts)
+    }
+
+    /// How many contacts a group holds (`Contact::status`), as its drawer counts them: those
+    /// `contacts` lists, with an address.
+    pub fn contacts_in(&self, group: ContactStatus) -> Result<usize> {
+        let sql = match group {
+            ContactStatus::Known => {
+                "SELECT count(*) FROM contacts c
+                 WHERE c.approved AND NOT c.blocked
+                   AND EXISTS (SELECT 1 FROM contact_addresses a WHERE a.contact_id = c.id)"
+            }
+            ContactStatus::New => {
+                "SELECT count(*) FROM contacts c
+                 WHERE NOT c.approved AND NOT c.blocked
+                   AND EXISTS (SELECT 1 FROM contact_addresses a WHERE a.contact_id = c.id)"
+            }
+            ContactStatus::Blocked => {
+                "SELECT count(*) FROM contacts c
+                 WHERE c.blocked
+                   AND EXISTS (SELECT 1 FROM contact_addresses a WHERE a.contact_id = c.id)"
+            }
+        };
+        let count: i64 = self
+            .connection
+            .prepare_cached(sql)?
+            .query_row([], |row| row.get(0))?;
+        Ok(count as usize)
     }
 
     pub fn contact(&self, id: ContactId) -> Result<Option<Contact>> {
