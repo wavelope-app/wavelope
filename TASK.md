@@ -263,6 +263,8 @@ When in the contacts section, the search searches contacts only.
 
 ### Phase 5.4
 
+Reorganize top navigation/sections:
+
 #### Inbox, Writings, News, Contacts
 
 Sent and Drafts is merged under Writings, and the new Writings section has got "Sent" and "Drafts" drawers. Writing a new email moves you to the Writings section and the Sent and Drafts drawers are on the bottom. Escaping from writing a new email animates into the Drafts drawer and lands you on the Draft inbox.
