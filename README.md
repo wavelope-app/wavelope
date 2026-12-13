@@ -432,11 +432,11 @@ cargo run                         # the database in ~/Library/Application Suppor
 cargo run -- --db /tmp/mail.db    # another database; a new one starts with sample mail
 cargo run -- --db /tmp/mail.db --empty   # a new one without sample mail
 cargo run -- --db /tmp/mail.db --mail FILE.json   # a new one with the mail in a JSON file
-cargo run -- --db /tmp/mail.db --pictures   # a new one, some contacts with pictures (macOS's)
+cargo run -- --db /tmp/mail.db --preview   # a new one, with the preview's threads and pictures
 WATERWAY_DEBUG=1 cargo run        # logs what it does to stderr (the e2e test reads this)
 script/bundle [--install]         # Waterway.app in target/release/bundle.noindex/
 script/preview [--keep]           # build Waterway.app and open it on a scratch database (a new
-                                  # one with --pictures)
+                                  # one with --preview)
 script/preview --mail FILE.json   # the same, with the mail in a JSON file
 ```
 
@@ -446,11 +446,16 @@ trash and an archive
 going back more than a year. The newest in the archive is a thread of messages longer than the
 page (Sarah's roadmap for 2027, a question about it and her answer, unread). Or, with `--mail`,
 with the mail in a JSON file (its format is in `src/mail_file.rs`): real mail, say, kept
-outside the repo, each message in the mailbox the file gives it. `--pictures` (which
-`script/preview` gives a new database) gives every other known contact a picture, those written
-with most first: macOS's own account pictures, an owl, a sunflower, read from
+outside the repo, each message in the mailbox the file gives it. `--preview` (which
+`script/preview` gives a new database) adds threads at the top of Sort through, each subject
+saying what it shows of who a message went to (`src/sample/scenarios.rs`: a group thread of three
+replying to all, with my reply's Bcc; only in Cc; a mailing list; a Reply-To at another domain and
+at the sender's own; fourteen people; people no contact has; addresses with no names; a new sender
+writing to a group; to me alone), written by made-up people to the database's identity. Then it
+gives every other one of their people, and of the known contacts (those written with most
+first), a picture: macOS's own account pictures, an owl, a sunflower, read from
 `/Library/User Pictures` (`src/sample/pictures.rs`), so threads show people with a picture and
-people without.
+people with their face.
 
 ## Keyboard
 
@@ -514,7 +519,8 @@ and `q` have none (`⌘E` is monospaced while writing, `⌘Q` quits), nor has `w
 | `navigation.rs` | where each mailbox is in the window: the tabs (`Tab`, Contacts the last), the inbox's drawers, their digits |
 | `sample.rs` | sample mail for a new database (Phase 2) |
 | `mail_file.rs` | mail from a JSON file for a new database instead (`--mail`) |
-| `sample/pictures.rs` | pictures for every other known contact of a new database, macOS's own (`--pictures`, for the preview) |
+| `sample/scenarios.rs` | threads for the preview at the top of Sort through, each subject what it shows of who a message went to (`--preview`) |
+| `sample/pictures.rs` | pictures for every other one of the preview's people and known contacts of a new database, macOS's own (`--preview`) |
 | `mail.rs` | what the shortcuts do to mail (`apply`, in one transaction; a move to where it is already, nothing), and undoing it (`revert`); the events every window listens to |
 | `root.rs` | the main window: toolbar, tabs, list or message, search, a contact's page (and back from it: `Back`) |
 | `root/more_menu.rs` | the ⋮ menu and its keys |
@@ -704,7 +710,10 @@ going a moment after it has left (at once with `k`, or a click beside it); on he
 message and the band's address the same, its switch sending her mail to News and back, its Edit
 opening the editor over her page and her picture her page (the card gone, and not back); a click on
 her name before her card has shown opening her page with no card over it, and View → Contacts (no
-click, no key) taking the card with the page. Each scenario's log, database and pictures (drawn by
+click, no key) taking the card with the page. One scenario (`preview`) starts with the preview's
+threads too (`sample::scenarios`): the group thread on top, each of its memos as it should be
+(mine with its Bcc), the fourteen wrapping onto more lines, a face before each contact's name and
+none before a stranger's. Each scenario's log, database and pictures (drawn by
 the renderer: no title bar's buttons) are in `target/ui-tests/<scenario>/`, in Display P3 as the
 window draws them (the file says so).
 The app's animations and countdowns go by gpui's clock too (`crate::now`, the real one in the

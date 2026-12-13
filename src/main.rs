@@ -77,14 +77,16 @@ struct Args {
     empty: bool,
     /// Fill a new database from this JSON file instead of the sample mail.
     mail: Option<PathBuf>,
-    /// Give some contacts of a new database pictures (`sample::pictures`), for the preview.
-    pictures: bool,
+    /// Fill a new database for the preview: threads that show who a message went to, at the top
+    /// of Sort through (`sample::scenarios`), and pictures for some contacts (`sample::pictures`).
+    preview: bool,
 }
 
 impl Args {
     /// `--db PATH` picks the database (default: Application Support); `--empty` leaves a new
     /// one without sample mail; `--mail FILE` fills a new one from a JSON file instead
-    /// (`mail_file.rs`); `--pictures` gives some of its contacts macOS's account pictures.
+    /// (`mail_file.rs`); `--preview` adds the preview's threads to it and gives some of its
+    /// contacts macOS's account pictures.
     fn parse() -> Self {
         let args: Vec<String> = std::env::args().collect();
         let value = |flag: &str| {
@@ -98,7 +100,7 @@ impl Args {
                 .unwrap_or_else(Store::default_path),
             empty: args.iter().any(|arg| arg == "--empty"),
             mail: value("--mail").map(PathBuf::from),
-            pictures: args.iter().any(|arg| arg == "--pictures"),
+            preview: args.iter().any(|arg| arg == "--preview"),
         }
     }
 }
@@ -198,10 +200,13 @@ fn main() {
                     }
                 }
             }
-            if args.pictures {
+            if args.preview {
+                let people = sample::scenarios::add(&store, chrono::Utc::now())
+                    .log_err("add the preview's threads")
+                    .unwrap_or_default();
                 let pictures = sample::pictures::macos();
-                if let Some(given) =
-                    sample::pictures::give(&store, &pictures).log_err("give contacts pictures")
+                if let Some(given) = sample::pictures::give(&store, &pictures, &people)
+                    .log_err("give contacts pictures")
                 {
                     debug_log(format_args!("gave {given} contacts pictures"))
                 }
@@ -214,8 +219,8 @@ fn main() {
         if args.mail.is_some() {
             eprintln!("--mail fills only a new database: this one has mail already");
         }
-        if args.pictures {
-            eprintln!("--pictures gives pictures only in a new database");
+        if args.preview {
+            eprintln!("--preview fills only a new database");
         }
     }
 

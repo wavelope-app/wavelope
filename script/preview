@@ -1,8 +1,10 @@
 #!/usr/bin/env bash
 # Builds Waterway.app and opens it on this Mac for a person to try, on a scratch database with the
 # sample mail (target/preview/mail.sqlite), never the real one. A preview already open is quit
-# first. A fresh database gives every other known contact a picture, macOS's own account pictures
-# (--pictures: src/sample/pictures.rs), so threads show people with one and without.
+# first. A fresh database (--preview) has threads at the top of Sort through whose subjects say
+# what they show, who a message went to (src/sample/scenarios.rs), and every other one of their
+# people and of the known contacts a picture, macOS's own account pictures
+# (src/sample/pictures.rs), so threads show people with one and with their face.
 #   script/preview             a fresh database
 #   script/preview --keep      the database from the last preview, as it was left
 #   script/preview --no-build  the Waterway.app you have
@@ -45,7 +47,7 @@ if ((!keep)); then
 fi
 args=(--db "$db")
 [[ -n "$mail" ]] && args+=(--mail "$mail")
-((keep)) || args+=(--pictures)
+((keep)) || args+=(--preview)
 open -n "$app" --args "${args[@]}"
 # Opening registers the build with Launch Services; only an installed Waterway.app should be.
 sleep 1

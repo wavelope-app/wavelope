@@ -7,8 +7,8 @@
 //! keyboard's input source, the network) it doesn't (`crate::off_screen`).
 //!
 //! A test is scenarios (`SCENARIOS`), as the VM's is (`script/e2e/run`): each in a process of its
-//! own, on a new database with the sample mail, stopping at its first failed check; several at
-//! once. The checks read the same log lines as the VM's (`crate::debug_log`), the database and
+//! own, on a new database with the sample mail (and the preview's threads, for `preview`),
+//! stopping at its first failed check; several at once. The checks read the same log lines as the VM's (`crate::debug_log`), the database and
 //! the clipboard; each scenario's output is in `target/ui-tests/<scenario>/` (its log, `app.log`,
 //! its database and pictures). What needs macOS's own path for input (the text system, keyboard
 //! layouts, the input sources), real windows or real time stays in the VM.
@@ -30,6 +30,7 @@ mod menu;
 mod new_sender;
 mod news;
 mod pills;
+mod preview;
 mod recipients;
 mod reply;
 mod search;
@@ -86,7 +87,12 @@ const SCENARIOS: &[(&str, Scenario)] = &[
     ("marks", marks::run),
     ("trash", trash::run),
     ("contacts", contacts::run),
+    ("preview", preview::run),
 ];
+
+/// The scenarios that start with the preview's threads too (`sample::scenarios`), at the top of
+/// Sort through.
+const WITH_PREVIEW: &[&str] = &["preview"];
 
 /// The messages, each with the mailbox it's in (its thread's, mine in Sent or Drafts or the Trash
 /// with it: `store/rows.rs`'s `MAILBOX_OF`) and its thread's place, as the VM's `$MAIL` has them:
@@ -298,7 +304,7 @@ fn find(name: &str) -> Option<Scenario> {
 fn scenario(name: &str, dir: &Path) -> i32 {
     RUNNING.store(true, Ordering::Relaxed);
     let run = find(name).expect("a scenario");
-    let mut ui = Ui::start(dir);
+    let mut ui = Ui::start(dir, WITH_PREVIEW.contains(&name));
     match run(&mut ui) {
         Ok(()) => 0,
         Err(Failed) => 1,
@@ -322,12 +328,16 @@ pub struct Ui {
 }
 
 impl Ui {
-    /// The app on a new database with the sample mail, its main window open on the inbox.
-    fn start(dir: &Path) -> Self {
+    /// The app on a new database with the sample mail (and the preview's threads), its main
+    /// window open on the inbox.
+    fn start(dir: &Path, preview: bool) -> Self {
         let db = dir.join("mail.sqlite");
         let store = Store::open(&db).expect("open the database");
         sample::seed_signatures(&store).expect("add the signatures");
         sample::seed(&store).expect("add the sample mail");
+        if preview {
+            sample::scenarios::add(&store, chrono::Utc::now()).expect("add the preview's threads");
+        }
         store.set_setting("initialized", "1").unwrap();
 
         let mut cx = VisualTestAppContext::with_asset_source(
@@ -353,9 +363,15 @@ impl Ui {
             mark: 0,
         };
         ui.settle();
+        let threads = 10
+            + if preview {
+                sample::scenarios::THREADS
+            } else {
+                0
+            };
         assert!(
-            ui.log_has("loaded 10 emails in inbox"),
-            "the inbox didn't load its 10 threads"
+            ui.log_has(&format!("loaded {threads} emails in inbox")),
+            "the inbox didn't load its {threads} threads"
         );
         ui
     }
