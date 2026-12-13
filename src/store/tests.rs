@@ -1996,6 +1996,96 @@ fn a_blocked_senders_address_joining_someone_known_brings_its_mail_out_of_blocke
 }
 
 #[test]
+fn contacts_merged_are_the_first_with_all_their_addresses_and_mail() {
+    let store = sample_store();
+    let jana = contact_of(&store, "jana.novakova@zoznam.sk");
+    let digest = contact_of(&store, "digest@rustdigest.org");
+    let kevin = contact_of(&store, "kevin@growthloop-mail.com");
+    let issue = store.contact_emails_after(digest.id, None, 10).unwrap()[0].id;
+    let pitch = store.contact_emails_after(kevin.id, None, 10).unwrap()[0].id;
+    assert_eq!(place(&store, issue), Mailbox::News);
+    assert_eq!(place(&store, pitch), Mailbox::Blocked);
+    let mut edit = edit_of(&digest);
+    edit.picture = PictureEdit::Set(vec![1, 2, 3]);
+    edit.company = "Rust Digest Ltd.".into();
+    store.save_contact(&edit).unwrap();
+
+    // One alone, or none, is nothing to merge.
+    assert!(store.merge_contacts(&[jana.id]).is_err());
+    assert!(store.merge_contacts(&[jana.id, jana.id]).is_err());
+    assert!(store.merge_contacts(&[]).is_err());
+
+    // Into Jana, the first: her name and primary address, the others' addresses after hers in
+    // their order, and what she has none of (a picture, a company) theirs.
+    let into = store
+        .merge_contacts(&[jana.id, digest.id, kevin.id])
+        .unwrap();
+    assert_eq!(into, jana.id);
+    let merged = store.contact(jana.id).unwrap().unwrap();
+    assert_eq!(merged.name, jana.name);
+    assert_eq!(
+        merged.addresses,
+        [
+            "jana.novakova@zoznam.sk",
+            "digest@rustdigest.org",
+            "kevin@growthloop-mail.com"
+        ]
+    );
+    assert_eq!(merged.company, "Rust Digest Ltd.");
+    assert_eq!(store.contact_picture(jana.id).unwrap(), Some(vec![1, 2, 3]));
+    assert!(merged.approved && !merged.news && !merged.blocked);
+    let first_seen = [&jana, &digest, &kevin]
+        .iter()
+        .filter_map(|contact| contact.first_seen_at)
+        .min();
+    assert_eq!(merged.first_seen_at, first_seen);
+    // The others are gone.
+    assert_eq!(store.contact(digest.id).unwrap(), None);
+    assert_eq!(store.contact(kevin.id).unwrap(), None);
+    assert!(!(store.contacts().unwrap().iter()).any(|c| c.id == digest.id || c.id == kevin.id));
+    // Their mail is hers, filed as hers is: out of News and Blocked, into Sort through.
+    assert_eq!(place(&store, issue), Mailbox::Inbox);
+    assert_eq!(place(&store, pitch), Mailbox::Inbox);
+    assert_eq!(
+        store.contact_emails_after(jana.id, None, 10).unwrap().len(),
+        4
+    );
+    let remote = store.remote_content(&store.email(pitch).unwrap().unwrap());
+    assert_eq!(remote, RemoteContent::Allowed, "hers: known");
+    // Their mail goes by her name.
+    assert_eq!(store.email(issue).unwrap().unwrap().from.name, jana.name);
+
+    // Taken off in the editor, an address that has written is a contact of its own again.
+    let mut edit = edit_of(&merged);
+    edit.addresses
+        .retain(|address| address != "digest@rustdigest.org");
+    store.save_contact(&edit).unwrap();
+    let again = contact_of(&store, "digest@rustdigest.org");
+    assert_ne!(again.id, jana.id);
+    assert_eq!(again.name, "Rust Digest");
+}
+
+#[test]
+fn a_contact_merged_into_one_with_no_name_names_it_and_takes_its_flags() {
+    let store = sample_store();
+    let nameless = store
+        .save_contact(&ContactEdit {
+            addresses: vec!["someone@example.org".into()],
+            ..Default::default()
+        })
+        .unwrap();
+    let digest = contact_of(&store, "digest@rustdigest.org");
+    let issue = store.contact_emails_after(digest.id, None, 10).unwrap()[0].id;
+    store.merge_contacts(&[nameless, digest.id]).unwrap();
+    let merged = store.contact(nameless).unwrap().unwrap();
+    assert_eq!(merged.name, "Rust Digest");
+    assert_eq!(merged.primary(), "someone@example.org");
+    // Known, not in the news (the first's): Rust Digest's issue out of News.
+    assert!(merged.approved && !merged.news);
+    assert_eq!(place(&store, issue), Mailbox::Inbox);
+}
+
+#[test]
 fn a_contact_added_by_hand_is_known_and_has_no_mail_yet() {
     let store = sample_store();
     let id = store

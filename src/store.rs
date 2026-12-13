@@ -772,9 +772,9 @@ impl Store {
         Ok(rows.collect::<rusqlite::Result<_>>()?)
     }
 
-    /// Files a contact's mail where their flags say, all of their addresses' (as an address that
-    /// was someone else's joins them: `save_contact`): blocked, in Blocked; otherwise out of it,
-    /// and in News or Sort through, as the switch on their card says.
+    /// Files a contact's mail where their flags say, all of their addresses' (as other contacts'
+    /// join them: `save_contact`, `merge_contacts`): blocked, in Blocked; otherwise out of it, and
+    /// in News or Sort through, as the switch on their card says.
     fn refile_contact(&self, id: ContactId) -> Result<()> {
         let Some(contact) = self.contact(id)? else {
             return Ok(());

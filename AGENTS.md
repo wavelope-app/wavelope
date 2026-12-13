@@ -106,7 +106,9 @@ phases.
   `loaded N emails in MAILBOX`, `loaded N emails for search "Q"`, `selected email N`
   (`mail_list.rs`); `count N`, `count ended` (`marks.rs`), `marking from email N`, `stopped
   marking`, `marked emails: N, M` (or `none`; as they change: `mail_list.rs`), `marking from
-  contact N`, `marked contacts: N, M` (`contact_list.rs`); `asked about moving N emails to spam`,
+  contact N`, `marked contacts: N, M`, `nothing to merge contact N with` (`contact_list.rs`);
+  `asked about merging N contacts`, `cancelled merging N contacts` (`confirm::ask`), `merged
+  contacts N, M into K` (`mail.rs`); `asked about moving N emails to spam`,
   `asked about moving the senders of N emails to news`, `asked about blocking the senders of N
   emails` (and `cancelled …`: `Ask::what_of_many`); `loaded N contacts`, `loaded N contacts for search "Q"` (in Contacts, the search's), `selected
   contact N` (`contact_list.rs`); `showed tab
@@ -361,9 +363,11 @@ attachment's path: `images.rs`);
   their addresses (`store::contacts::theirs`, in every query that asks whose a thread is). Saving
   a contact (`Store::save_contact`) moves an address that was someone else's here, refiling its
   mail as this contact's (`Store::refile_contact`); one taken off that has written is a contact
-  of its own again. A contact's picture is a PNG in `contacts.picture`, what was in its circle
-  (`picture_crop.rs`, `contact_picture::cropped`), drawn through `avatars::of` (read once;
-  `avatars::forget` as it's saved). A contact's page is the main list in `ListMode::Contact`
+  of its own again. Merging (`m` on the index, contacts marked: `Store::merge_contacts`, asked
+  first, no ⌘Z) makes them the first of them, its name, flags and primary staying, the others'
+  addresses after it, their mail refiled as its is. A contact's picture is a PNG in
+  `contacts.picture`, what was in its circle (`picture_crop.rs`, `contact_picture::cropped`),
+  drawn through `avatars::of` (read once; `avatars::forget` as it's saved). A contact's page is the main list in `ListMode::Contact`
   (their card a row of it, `Row::Card`: a `ContactCard`, its name and addresses read-only
   `TextField`s), in the Contacts tab; opened from
   anywhere but the index it remembers where from (`Root::back`), which Escape goes back to, and

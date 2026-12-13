@@ -468,6 +468,30 @@ impl Mail {
         Ok(id)
     }
 
+    /// Merges contacts `ids` into the first (`Store::merge_contacts`), after asking
+    /// (`confirm.rs`). Not an action to undo: an address taken off again in the editor is a
+    /// contact of its own. Its id.
+    pub fn merge_contacts(
+        &mut self,
+        ids: &[ContactId],
+        cx: &mut Context<Self>,
+    ) -> Result<ContactId> {
+        let into = cx.global::<Store>().merge_contacts(ids)?;
+        for &id in ids {
+            crate::avatars::forget(id, cx);
+        }
+        let merged: Vec<String> = (ids.iter())
+            .filter(|&&id| id != into)
+            .map(ToString::to_string)
+            .collect();
+        debug_log(format_args!(
+            "merged contacts {} into {into}",
+            merged.join(", ")
+        ));
+        cx.emit(MailEvent::Changed);
+        Ok(into)
+    }
+
     /// A message open for a while (`email_view::MARK_READ_AFTER`) is marked read. That isn't an
     /// action to undo.
     pub fn mark_seen(&mut self, email_id: EmailId, cx: &mut Context<Self>) {

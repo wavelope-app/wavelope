@@ -5,14 +5,16 @@
 //! in the news. j/k (or ↓/↑) and the mouse move a selection, the gold dot beside the selected
 //! card; h/l go from letter to letter, g/G to the first and the last; Return or Space (or a click)
 //! opens their page (`ContactListEvent::Open`). As in a mail list (`marks.rs`), a count goes as
-//! far (`3j`, `5G`), and `v` marks cards, gold, Escape unmarking them: nothing acts on them yet.
+//! far (`3j`, `5G`), and `v` marks cards, gold, Escape unmarking them. `m` merges the contacts
+//! marked (or a count's, from the selected one down: `3m`) into the first of them, once asked
+//! (`ContactListEvent::Merge`, `Store::merge_contacts`).
 
 use std::time::Instant;
 
 use gpui::{
     AnyElement, App, ClickEvent, Context, EventEmitter, FocusHandle, Focusable, KeyBinding,
-    ListAlignment, ListOffset, ListState, MouseButton, SharedString, Window, canvas, div, list,
-    prelude::*, px,
+    ListAlignment, ListOffset, ListState, MouseButton, SharedString, Window, actions, canvas, div,
+    list, prelude::*, px,
 };
 
 use crate::LogErr;
@@ -32,6 +34,8 @@ use crate::store::{Contact, ContactId, ContactStatus, Store};
 use crate::theme::{self, Theme, UI_SCALE, theme, ui_px};
 use crate::ui::{self, ButtonKind};
 
+actions!(contact_list, [Merge]);
+
 pub fn bind_keys(cx: &mut App) {
     let context = Some("ContactList");
     cx.bind_keys([
@@ -47,6 +51,7 @@ pub fn bind_keys(cx: &mut App) {
         KeyBinding::new("space", OpenSelected, context),
         KeyBinding::new("v", ToggleMarking, context),
         KeyBinding::new("escape", Unmark, context),
+        KeyBinding::new("m", Merge, context),
     ]);
 }
 
@@ -66,6 +71,9 @@ const LIST_BOTTOM: f32 = 40.;
 
 pub enum ContactListEvent {
     Open(ContactId),
+    /// `m`: these contacts (two or more, in the index's order) to merge into the first, once
+    /// asked.
+    Merge(Vec<ContactId>),
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -228,6 +236,33 @@ impl ContactList {
         }
         self.note_marks();
         cx.notify();
+    }
+
+    /// `m`: the contacts marked, or a count's from the selected one down (`3m`), to merge into
+    /// the first of them, once asked. One alone has nothing to merge with.
+    fn merge(&mut self, _: &Merge, _: &mut Window, cx: &mut Context<Self>) {
+        let count = marks::take(cx);
+        let ids = match (self.marks.is_empty(), count, self.selected_index()) {
+            (false, _, _) => self.marked(),
+            (true, count, Some(index)) => (self.contacts[index..].iter())
+                .take(count.unwrap_or(1))
+                .map(|contact| contact.id)
+                .collect(),
+            _ => Vec::new(),
+        };
+        match ids[..] {
+            [] => {}
+            [id] => log(format_args!("nothing to merge contact {id} with")),
+            _ => cx.emit(ContactListEvent::Merge(ids)),
+        }
+    }
+
+    /// Contacts merged into `into` (`Store::merge_contacts`): none marked, the index read again,
+    /// and it selected.
+    pub fn merged(&mut self, into: ContactId, cx: &mut Context<Self>) {
+        self.marks.clear();
+        self.reload(cx);
+        self.select(into, cx);
     }
 
     fn selected_index(&self) -> Option<usize> {
@@ -685,6 +720,7 @@ impl Render for ContactList {
             .on_action(cx.listener(Self::open_selected))
             .on_action(cx.listener(Self::toggle_marking))
             .on_action(cx.listener(Self::unmark))
+            .on_action(cx.listener(Self::merge))
             .on_mouse_down(
                 MouseButton::Left,
                 cx.listener(|this, _, window, cx| window.focus(&this.focus_handle, cx)),

@@ -328,6 +328,7 @@ impl Root {
                         let searching = this.searching;
                         this.show_contact(*id, searching, window, cx)
                     }
+                    ContactListEvent::Merge(ids) => this.ask_merge_contacts(ids, window, cx),
                 },
             ),
             cx.subscribe_in(
@@ -787,6 +788,38 @@ impl Root {
         confirm::ask(self, question, what, window, cx, |_, _, cx| {
             let result = mail::mail(cx).update(cx, |mail, cx| mail.empty_trash(cx));
             result.log_err("empty the trash");
+        });
+    }
+
+    /// `m` on the contacts' index, contacts `ids` marked: it asks first, over the page; yes merges
+    /// them into the first (`Mail::merge_contacts`), selected on the index after.
+    fn ask_merge_contacts(
+        &mut self,
+        ids: &[ContactId],
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let store = cx.global::<Store>();
+        let contact = |id: ContactId| {
+            (store.contact(id)?).ok_or_else(|| anyhow::anyhow!("contact {id} is gone"))
+        };
+        let contacts = (ids.iter().map(|&id| contact(id))).collect::<anyhow::Result<Vec<_>>>();
+        let Some(contacts) = contacts.log_err("read the contacts to merge") else {
+            return;
+        };
+        let [into, others @ ..] = &contacts[..] else {
+            return;
+        };
+        let addresses = others.iter().map(|other| other.addresses.len()).sum();
+        let question = Words::merge_contacts(into, contacts.len(), addresses);
+        let what = format!("merging {} contacts", contacts.len());
+        let ids = ids.to_vec();
+        confirm::ask(self, question, what, window, cx, move |this, _, cx| {
+            let result = mail::mail(cx).update(cx, |mail, cx| mail.merge_contacts(&ids, cx));
+            if let Some(into) = result.log_err("merge contacts") {
+                this.contacts
+                    .update(cx, |contacts, cx| contacts.merged(into, cx));
+            }
         });
     }
 
@@ -2031,15 +2064,31 @@ impl Root {
             Page::Contacts => self.contacts.read(cx).marks_status(),
             _ => return None,
         };
-        let (text, key, then): (SharedString, &'static str, &'static str) =
+        // Contacts marked merge with `m`.
+        let merging = matches!(self.page, Page::Contacts);
+        let (text, hints): (SharedString, &[(&'static str, &'static str)]) =
             match (marks::pending(cx), marks) {
-                (Some(count), _) => (format!("{count}×").into(), "Esc", "never mind"),
-                (None, Some((marked, true))) => (format!("Marking {marked}").into(), "V", "stop"),
+                (Some(count), _) => (format!("{count}×").into(), &[("Esc", "never mind")]),
+                (None, Some((marked, true))) => {
+                    (format!("Marking {marked}").into(), &[("V", "stop")])
+                }
+                (None, Some((marked, false))) if merging && marked > 1 => (
+                    format!("{marked} marked").into(),
+                    &[("M", "merge"), ("Esc", "clear")],
+                ),
                 (None, Some((marked, false))) => {
-                    (format!("{marked} marked").into(), "Esc", "clear")
+                    (format!("{marked} marked").into(), &[("Esc", "clear")])
                 }
                 (None, None) => return None,
             };
+        let hints = hints.iter().map(|&(key, then)| {
+            div()
+                .flex()
+                .items_center()
+                .gap(px(8.))
+                .child(ui::key_hint(key, theme))
+                .child(div().text_color(theme.secondary_text).child(then))
+        });
         // In the mist over the drawers, above their row.
         let bottom = if self.shows_drawers(cx) {
             drawers::ROW_TOP + 12.
@@ -2068,8 +2117,7 @@ impl Root {
                         .line_height(ui_px(20.))
                         .child(ui::selection_dot(theme))
                         .child(div().font_weight(gpui::FontWeight::SEMIBOLD).child(text))
-                        .child(ui::key_hint(key, theme))
-                        .child(div().text_color(theme.secondary_text).child(then)),
+                        .children(hints),
                 )
                 .into_any_element(),
         )

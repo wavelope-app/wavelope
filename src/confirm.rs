@@ -2,10 +2,11 @@
 //! News files their mail there from now on (`⇧N`); moving an approved sender's message to spam
 //! (`x`), or blocking them (`e`), goes back on approving them (`mail::asks_first`); emptying the
 //! Trash deletes what's in it for good (its "Permanently delete all"), and a thread's "Permanently
-//! delete this thread" all of it. Over the page, a sheet with the question and its two answers,
-//! each led by its key: Return does it, Escape doesn't (nor does a click beside the sheet, or the
-//! keyboard going elsewhere: another tab, ⌘N). While it's open it has the keyboard, in the `Modal`
-//! key context, where the mail shortcuts don't work (`keys::bind_keys`).
+//! delete this thread" all of it; merging contacts (`m` on the index) makes them one for good.
+//! Over the page, a sheet with the question and its two answers, each led by its key: Return does
+//! it, Escape doesn't (nor does a click beside the sheet, or the keyboard going elsewhere: another
+//! tab, ⌘N). While it's open it has the keyboard, in the `Modal` key context, where the mail
+//! shortcuts don't work (`keys::bind_keys`).
 
 use gpui::{
     App, AppContext, ClickEvent, Context, Entity, EventEmitter, FocusHandle, KeyBinding,
@@ -16,7 +17,7 @@ use anyhow::Context as _;
 
 use crate::address::Address;
 use crate::mail::{self, Ask, MailAction};
-use crate::store::{EmailId, Purge, Store};
+use crate::store::{Contact, EmailId, Purge, Store};
 use crate::theme::{self, theme, ui_px};
 use crate::ui;
 use crate::{LogErr, debug_log};
@@ -431,6 +432,29 @@ impl Words {
             yes: "Delete thread",
         }
     }
+
+    /// Whether to merge `count` contacts (`m` on the index) into `into`, the first: `addresses`
+    /// of theirs join its own, after its primary.
+    pub fn merge_contacts(into: &Contact, count: usize, addresses: usize) -> Self {
+        let name = into.shown_name();
+        let theirs = match addresses {
+            1 => "Their address joins".to_string(),
+            addresses => format!("Their {addresses} addresses join"),
+        };
+        let others = match count {
+            2 => "The other contact goes".to_string(),
+            count => format!("The other {} contacts go", count - 1),
+        };
+        Words {
+            title: format!("Merge {count} contacts into {name}?"),
+            detail: format!(
+                "{theirs} {}, which stays the primary, and their mail goes where {name}'s goes. \
+                 {others}. It can't be undone.",
+                into.primary()
+            ),
+            yes: "Merge",
+        }
+    }
 }
 
 impl Asking {
@@ -486,6 +510,32 @@ mod tests {
         let words = Words::delete_thread(1, 0);
         assert_eq!(words.title, "Permanently delete this thread?");
         assert_eq!(words.yes, "Delete thread");
+    }
+
+    #[test]
+    fn merging_contacts_names_the_one_they_merge_into() {
+        let jana = Contact {
+            id: crate::store::ContactId(1),
+            name: "Jana Nováková".into(),
+            company: String::new(),
+            addresses: vec!["jana@example.sk".into()],
+            approved: true,
+            news: false,
+            blocked: false,
+            first_seen_at: None,
+            has_picture: false,
+        };
+        let two = Words::merge_contacts(&jana, 2, 1);
+        assert_eq!(two.title, "Merge 2 contacts into Jana Nováková?");
+        assert_eq!(
+            two.detail,
+            "Their address joins jana@example.sk, which stays the primary, and their mail goes \
+             where Jana Nováková's goes. The other contact goes. It can't be undone."
+        );
+        assert_eq!(two.yes, "Merge");
+        let three = Words::merge_contacts(&jana, 3, 4).detail;
+        assert!(three.starts_with("Their 4 addresses join"));
+        assert!(three.contains("The other 2 contacts go."));
     }
 
     #[test]

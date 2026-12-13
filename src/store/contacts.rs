@@ -322,6 +322,60 @@ impl Store {
         })
     }
 
+    /// Merges contacts `ids` into the first of them, which keeps its name, company, picture and
+    /// flags (where it has no name, company or picture, the first of the others' that has one)
+    /// and its primary address. The others' addresses are its own after it, in their order, their
+    /// mail with them, filed as its is (`refile_contact`: into News, Sort through or Blocked);
+    /// its first message is the earliest of theirs. The others go. Returns its id.
+    pub fn merge_contacts(&self, ids: &[ContactId]) -> Result<ContactId> {
+        let mut unique: Vec<ContactId> = Vec::new();
+        for &id in ids {
+            if !unique.contains(&id) {
+                unique.push(id);
+            }
+        }
+        let [into, others @ ..] = &unique[..] else {
+            bail!("no contacts to merge");
+        };
+        if others.is_empty() {
+            bail!("merging takes two contacts or more");
+        }
+        self.in_transaction(|store| {
+            let kept = store.contact(*into)?.context("the contact is gone")?;
+            let mut position = kept.addresses.len();
+            for &other in others {
+                let merged = store.contact(other)?.context("a contact is gone")?;
+                for address in &merged.addresses {
+                    store.connection.execute(
+                        "UPDATE contact_addresses SET contact_id = ?2, position = ?3
+                         WHERE address = ?1",
+                        params![address, into, position],
+                    )?;
+                    position += 1;
+                }
+                store.connection.execute(
+                    "UPDATE contacts SET
+                         name = CASE WHEN trim(name) = ''
+                                THEN (SELECT trim(name) FROM contacts WHERE id = ?2)
+                                ELSE name END,
+                         company = CASE WHEN company = ''
+                                   THEN (SELECT company FROM contacts WHERE id = ?2)
+                                   ELSE company END,
+                         picture = coalesce(picture, (SELECT picture FROM contacts WHERE id = ?2)),
+                         first_seen_at =
+                             (SELECT min(first_seen_at) FROM contacts WHERE id IN (?1, ?2))
+                     WHERE id = ?1",
+                    params![into, other],
+                )?;
+                store
+                    .connection
+                    .execute("DELETE FROM contacts WHERE id = ?1", [other])?;
+            }
+            store.refile_contact(*into)?;
+            Ok(*into)
+        })
+    }
+
     /// The known contacts (approved, neither in the news nor blocked), those whose mail has come
     /// most often first: the people written with most (`sample::pictures`, for the preview).
     pub fn known_contacts_by_mail(&self) -> Result<Vec<ContactId>> {

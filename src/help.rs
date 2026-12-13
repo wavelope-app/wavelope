@@ -62,6 +62,10 @@ const SECTIONS: &[Section] = &[
             (&["⌘1–5"], "Inbox, Sent, News, Drafts, Contacts"),
             (&["i"], "In Contacts: edit the contact"),
             (&["n"], "In Contacts: add one"),
+            (
+                &["m"],
+                "In Contacts: merge those marked into the first (it asks first)",
+            ),
             (&["⌥Tab", "⇧⌥Tab"], "Next, previous tab, around"),
             (&["Tab", "⇧Tab"], "Next, previous drawer of the inbox's"),
             (

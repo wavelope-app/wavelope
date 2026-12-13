@@ -50,7 +50,12 @@ What it's for:
   address, and what they are if not simply known (New sender, Blocked, News). `j`/`k`, `h`/`l`
   from letter to letter, `g`/`G`; Return (or a click) opens their page. New contact, under the
   title (or `n`), adds one by hand: known (approved) from the start, their page shown once
-  they're saved.
+  they're saved. Two or more marked with `v` (or a count, `3m`), `m` merges them into the first,
+  once asked (Return; Escape doesn't): it keeps its name, primary address, flags (known, News,
+  blocked) and picture (where it has no name, company or picture, it takes the first of the
+  others'), the others' addresses join its own after its primary, their mail with them, filed as
+  its is (into News, Sort through or out of Blocked), and the others go. It can't be undone; an
+  address taken off in the editor is a contact of its own again.
 - **A page for each person.** A contact's page is their card over all their mail: their picture,
   name and addresses (the primary first; text to select and copy, a drag across them, ⌘C), what they
   are (Known, New sender, Blocked, and what that means), and a switch for where their mail goes,
@@ -481,9 +486,10 @@ people with their face.
 | `⌃D` / `⌃U` | Half a page down, up, gliding there (as Neovim with smooth scrolling); again on the way, it adds up. The selection goes as far, as Neovim's cursor does, keeping its place on the page (in a thread, the current message is the one at the reading line, where j and k put one), so j and k go on from what's on the page; at the top or the end, it goes on to the first or the last. The mouse picks nothing as the page goes by under it, until it's moved |
 | Escape, `⌘[` | Back to the list; close the search |
 | `4j`, `4a`, `5G` | As in Vim, a count on a list (the number row, plain): `j`, `k` go that far, `g`, `G` to that row; a key that does something to a message does it to as many rows from the selected one down (`4a`, `3m`). Escape, or any other key, ends it |
-| `v` | On a list (a mailbox's, a search's, a contact's, the contacts' index): marks rows as the selection moves, gold; `v` again stops, keeping them, for another stretch elsewhere; Escape unmarks them. A key then does it to every row marked, once asked if any of them asks, `⌘Z` undoing all of it (the rows it refused stay marked; refused for all, the marks stay as they were); `m` leaves them all read, or all unread. Nothing acts on contacts marked yet |
+| `v` | On a list (a mailbox's, a search's, a contact's, the contacts' index): marks rows as the selection moves, gold; `v` again stops, keeping them, for another stretch elsewhere; Escape unmarks them. A key then does it to every row marked, once asked if any of them asks, `⌘Z` undoing all of it (the rows it refused stay marked; refused for all, the marks stay as they were); `m` leaves them all read, or all unread. On the contacts' index, `m` merges them |
 | `i` | In Contacts: edit the contact (on their page, or selected on the index) |
 | `n` | In Contacts: add one |
+| `m` | On the contacts' index: merges the contacts marked (or a count's, `3m`) into the first of them, once asked (Return, Escape): its name, primary address and switch for News stay, the others' addresses join it, their mail with them, and the others go. It can't be undone |
 | `⌘1`…`⌘5` | The tabs: Inbox, Sent, News, Drafts, Contacts (the number row by position, so on Slovak too); the drawers open with `⇧` and their keys |
 | `⌥Tab` / `⇧⌥Tab` | The next, previous tab, around (from a drawer, from the Inbox tab) |
 | `Tab` / `⇧Tab` | The inbox's next, previous drawer, around (from another tab, Sort through) |
@@ -513,7 +519,7 @@ and `q` have none (`⌘E` is monospaced while writing, `⌘Q` quits), nor has `w
 | `store/changes.rs` | moving a message and marking it read, the Trash emptied (or a thread in it deleted: `Purge`), and the changes the server's told of (`Change`, `pending_changes`) |
 | `store/settings.rs` | who mail is sent as, signatures, language rules, the spellchecker's words, settings |
 | `store/rows.rs` | the columns each query reads, and the structs made from them |
-| `store/contacts.rs` | contacts: everyone who has written (a contact each as their first message comes), their addresses (the primary first) and flags; `senders` a view of them |
+| `store/contacts.rs` | contacts: everyone who has written (a contact each as their first message comes), their addresses (the primary first) and flags, merged into one; `senders` a view of them |
 | `store/held.rs` | messages held out of a thread into Spam or Blocked (or the Trash), each on a thread of its own, and put back in it |
 | `navigation.rs` | where each mailbox is in the window: the tabs (`Tab`, Contacts the last), the inbox's drawers, their digits |
 | `sample.rs` | sample mail for a new database (Phase 2) |
@@ -526,7 +532,7 @@ and `q` have none (`⌘E` is monospaced while writing, `⌘Q` quits), nor has `w
 | `root/drawers.rs` | the inbox's drawers along the bottom of every page with mail, in a mist: Sort through, Get back to, the archive; pulled out (its list, or a message in it) or level; their counts and keys |
 | `tab_pill.rs` | the open tab's pill sliding over to the next one |
 | `mail_list.rs` | the list of messages (a mailbox's, a search's, a contact's under their card): its name over it (the Trash's with how long it keeps mail; under its mail, "Permanently delete all"), and the dates over a mailbox's, paged; a row leaving shrinks into its envelope where it was, the rows under it rising into its room (and one coming back grows out of it) |
-| `contact_list.rs` | the Contacts tab's index: everyone, alphabetical, under their letters, on cards |
+| `contact_list.rs` | the Contacts tab's index: everyone, alphabetical, under their letters, on cards; `m` merging those marked |
 | `marks.rs` | Vim's combos on a list: a count typed before a key (`Count`, ended by any other), and the rows marked with `v` (`Marks`) |
 | `contact_card.rs` | a contact's card (`ContactCard`, a view): over their mail on their page (`ListMode::Contact`, the list keeps it), or narrower over any page (`Kind::Hover`, `hover_card.rs`): who they are, their name, company and addresses to select, the switch between Sort through and News, Edit, a new sender's Approve and Block (on their page) |
 | `contact_editor.rs` | editing a contact, or adding one: name, addresses (the primary first), picture, saved through `Store::save_contact` |
@@ -698,7 +704,10 @@ Done keeping that), saved and drawn on the index, her card and beside her messag
 top of its sheet, a click on it her page), then removed (her face in its place, its cream head);
 searches the contacts (`novak`, then `acme` for both Maria Chens, no mail searched), back from one's
 page to what was found; and adds Zuzana by hand (New contact refusing nothing written, then `n`),
-known, on her page, under Z.
+known, on her page, under Z. It marks Jana and Rust Digest on the index in two stretches and
+merges them with `m` (nothing to merge with one alone; Escape at the question first, then
+Return): Rust Digest's address hers after her primary, its contact gone, its issue out of News
+into Sort through, filed as hers is; `2m` asks about two.
 Writing, it has contacts suggested in To, Cc and Bcc: Jana's primary address first and her other one
 under it, ↓ ↑ Return, Tab and a click picking one, her other address typed whole picked as it is,
 Escape closing them, ⌘Z taking a pick back, and no new sender, blocked one or lookalike of a known

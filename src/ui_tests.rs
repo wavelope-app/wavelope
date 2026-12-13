@@ -27,6 +27,7 @@ mod lists;
 mod marks;
 mod memo;
 mod menu;
+mod merge;
 mod new_sender;
 mod news;
 mod pills;
@@ -87,6 +88,7 @@ const SCENARIOS: &[(&str, Scenario)] = &[
     ("marks", marks::run),
     ("trash", trash::run),
     ("contacts", contacts::run),
+    ("merge", merge::run),
     ("preview", preview::run),
 ];
 
