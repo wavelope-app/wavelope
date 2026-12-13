@@ -1,8 +1,9 @@
-use chrono::{Duration, TimeZone};
+use chrono::{DateTime, Duration, TimeZone};
 
+use super::settings::with_signature;
 use super::*;
 use crate::address::Address;
-use crate::rich::TextFormat;
+use crate::rich::{Rich, TextFormat};
 use crate::spelling::Language;
 
 fn at(minutes: i64) -> DateTime<Utc> {
@@ -627,7 +628,7 @@ fn a_draft_deleted_for_good_goes_with_its_thread_and_comes_back_as_it_was() {
     let before = store.email(id).unwrap().unwrap();
     // Not on the server yet: nothing to tell it.
     let gone = store.delete_draft(id).unwrap().unwrap();
-    assert_eq!((gone.draft.clone(), gone.saved_at), (draft.clone(), at(1)));
+    assert_eq!(gone.email, before);
     assert_eq!(store.email(id).unwrap(), None);
     assert_eq!(store.thread_state(before.thread_id).unwrap(), None);
     assert!(store.pending_changes(id).unwrap().is_empty());
@@ -637,6 +638,11 @@ fn a_draft_deleted_for_good_goes_with_its_thread_and_comes_back_as_it_was() {
     store.restore_draft(&gone).unwrap();
     assert_eq!(store.email(id).unwrap().unwrap(), before);
     assert!(store.in_drafts(id).unwrap());
+    assert_eq!(store.pending_changes(id).unwrap(), ["draft"]);
+    store
+        .connection
+        .execute("DELETE FROM pending_changes WHERE email_id = ?1", [id])
+        .unwrap();
     // On the server: it's told to destroy it; put back before it's told, the change is
     // withdrawn and the draft is the server's still.
     store
@@ -664,6 +670,7 @@ fn a_draft_deleted_for_good_goes_with_its_thread_and_comes_back_as_it_was() {
         .unwrap();
     store.restore_draft(&gone).unwrap();
     assert_eq!(jmap_id(&store), None);
+    assert_eq!(store.pending_changes(id).unwrap(), ["draft"]);
     // Not from the Trash (one there from before: the Trash deletes it).
     store
         .set_thread_state(before.thread_id, ThreadState::at(Mailbox::Trash))
@@ -799,7 +806,10 @@ fn the_trash_remembers_where_a_thread_was() {
     assert_eq!(trash[0].trashed_from, None);
     assert!(trash[0].is_outgoing());
     assert_eq!(trash[0].role, Role::Draft);
-    assert_eq!(store.pending_changes(draft).unwrap(), ["mailbox=trash"]);
+    assert_eq!(
+        store.pending_changes(draft).unwrap(),
+        ["draft", "mailbox=trash"]
+    );
 }
 
 #[test]
@@ -1764,6 +1774,7 @@ fn a_change_reads_back_as_it_was_written() {
         Change::Mailbox(Mailbox::Archive),
         Change::Seen(true),
         Change::Seen(false),
+        Change::Draft,
         Change::Send,
         Change::Destroy("M123".parse().unwrap()),
     ];
@@ -2876,4 +2887,62 @@ fn arriving_mail_queues_only_filing_differences_and_keeps_its_server_id() {
     move_thread(&store, next, Mailbox::Trash);
     store.destroy_trash(Purge::All).unwrap();
     assert_eq!(store.pending_changes(next).unwrap(), ["destroy=M99"]);
+}
+
+#[test]
+fn an_imported_draft_restores_its_original_attachments_headers_and_pending_edits() {
+    let store = Store::open_in_memory().unwrap();
+    let id = store
+        .insert_incoming(&Incoming {
+            mailbox: Mailbox::Drafts,
+            jmap_id: Some("D1".parse().unwrap()),
+            bcc: "b@example.com",
+            html: "<b>hi</b>",
+            message_id: Some("<draft@example.com>"),
+            references: "<parent@example.com>",
+            ..incoming("me@example.com", "Draft", "", 0)
+        })
+        .unwrap();
+    let file = store
+        .add_attachment(id, "a.txt", "text/plain", 10, Some("B1"))
+        .unwrap();
+    store.set_content_id(file, "inline").unwrap();
+    store.set_seen(id, true).unwrap();
+    let before = store.email(id).unwrap();
+    let gone = store.delete_draft(id).unwrap().unwrap();
+    assert_eq!(store.pending_changes(id).unwrap(), ["destroy=D1"]);
+    store.restore_draft(&gone).unwrap();
+    assert_eq!(store.email(id).unwrap(), before);
+    assert_eq!(store.html(id).unwrap().as_deref(), Some("<b>hi</b>"));
+    assert_eq!(store.pending_changes(id).unwrap(), ["seen=1"]);
+    let mut edit = Draft {
+        to: "a@example.com".into(),
+        cc: String::new(),
+        bcc: String::new(),
+        subject: "Edited".into(),
+        body: "hi".into(),
+        rich: None,
+        language: Language::EnglishUs,
+        in_reply_to: None,
+    };
+    store.save_draft(Some(id), &edit, at(1)).unwrap();
+    edit.subject.push_str("\r\nBcc: extra@example.com");
+    store.save_draft(Some(id), &edit, at(2)).unwrap();
+    assert!(store.send_draft(id, "", at(3)).is_err());
+    assert_eq!(store.pending_changes(id).unwrap(), ["seen=1", "draft"]);
+    edit.subject = "Safe".into();
+    store.save_draft(Some(id), &edit, at(4)).unwrap();
+    store.send_draft(id, "", at(5)).unwrap();
+    assert_eq!(store.pending_changes(id).unwrap(), ["seen=1", "send"]);
+    assert_eq!(
+        store
+            .connection
+            .query_row(
+                "SELECT references_header FROM emails WHERE id = ?1",
+                [id],
+                |row| row.get::<_, String>(0)
+            )
+            .unwrap(),
+        "<parent@example.com>"
+    );
 }

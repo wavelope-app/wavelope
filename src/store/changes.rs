@@ -19,6 +19,8 @@ pub(super) enum Change {
     AlsoIn(Option<Mailbox>),
     /// Marked read, or unread.
     Seen(bool),
+    /// Save the current revision of the draft.
+    Draft,
     /// A draft sent.
     Send,
     /// Deleted for good, from the Trash: the server's message, by its id there (the row is gone,
@@ -34,6 +36,7 @@ impl Change {
             Change::Mailbox(mailbox) => format!("mailbox={}", mailbox.code()),
             Change::AlsoIn(also_in) => format!("also={}", also_in.map_or("none", Mailbox::code)),
             Change::Seen(seen) => format!("seen={}", u8::from(*seen)),
+            Change::Draft => "draft".into(),
             Change::Send => "send".into(),
             Change::Destroy(jmap_id) => format!("destroy={jmap_id}"),
         }
@@ -46,6 +49,7 @@ impl std::str::FromStr for Change {
     /// A change as `code` wrote it.
     fn from_str(code: &str) -> Result<Self> {
         Ok(match code.split_once('=') {
+            None if code == "draft" => Change::Draft,
             None if code == "send" => Change::Send,
             Some(("mailbox", mailbox)) => Change::Mailbox(
                 Mailbox::from_code(mailbox).with_context(|| format!("unknown change {code}"))?,
@@ -278,20 +282,20 @@ impl Store {
         Ok(())
     }
 
-    #[cfg(test)]
-    pub fn pending_changes(&self, email_id: EmailId) -> Result<Vec<String>> {
+    pub(super) fn queued_changes(&self, email_id: EmailId) -> Result<Vec<Change>> {
         let mut statement = self
             .connection
             .prepare_cached("SELECT change FROM pending_changes WHERE email_id = ?1 ORDER BY id")?;
-        let rows = statement.query_map([email_id], |row| row.get(0))?;
-        let codes: Vec<String> = rows.collect::<rusqlite::Result<_>>()?;
-        for code in &codes {
-            assert_eq!(
-                &code.parse::<Change>()?.code(),
-                code,
-                "reads back as written"
-            );
-        }
-        Ok(codes)
+        let rows = statement.query_map([email_id], |row| row.get::<_, String>(0))?;
+        rows.map(|code| code?.parse()).collect()
+    }
+
+    #[cfg(test)]
+    pub fn pending_changes(&self, email_id: EmailId) -> Result<Vec<String>> {
+        Ok(self
+            .queued_changes(email_id)?
+            .iter()
+            .map(Change::code)
+            .collect())
     }
 }

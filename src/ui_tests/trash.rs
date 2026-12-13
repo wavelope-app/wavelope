@@ -7,6 +7,13 @@ use std::time::Duration;
 use super::{Checked, MAIL, Ui};
 
 pub fn run(ui: &mut Ui) -> Checked {
+    ui.key_logs("alt-d", "Open Drafts", "showed tab drafts")?;
+    let draft = ui.selected().expect("a draft");
+    ui.key_logs(
+        "backspace",
+        "Delete an unrelated draft",
+        &format!("deleted draft {draft} for good"),
+    )?;
     let lunch = ui.id_of("Lunch moved to Thursday");
     let in_trash = format!("select count(*) from {MAIL} where mailbox = 'trash'");
 
@@ -116,5 +123,12 @@ pub fn run(ui: &mut Ui) -> Checked {
     }
     ui.wait(Duration::from_millis(800));
     ui.shot("trash-emptied");
+    ui.key_logs(
+        "cmd-z",
+        "Emptying Trash preserves draft undo",
+        &format!("undid Deleted the draft of email {draft}"),
+    )?;
+    let mailbox = ui.mailbox_of(draft);
+    ui.equals("Restored to Drafts", mailbox.as_str(), "drafts")?;
     Ok(())
 }

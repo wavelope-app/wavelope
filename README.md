@@ -551,7 +551,8 @@ and `q` have none (`⌘E` is monospaced while writing, `⌘Q` quits), nor has `w
 |---|---|
 | `main.rs` | arguments, globals, key bindings, menus, the main window; `off_screen` and `place_window`, for the UI tested off screen |
 | `ui_tests.rs`, `ui_tests/` | the UI tested off screen on this Mac (`script/ui-test`, the `ui-tests` feature): the runner, `Ui` (what a scenario drives and checks) and the scenarios, an area each |
-| `store.rs` | the SQLite database: opening it, mail coming in (its text, its HTML as it came, what its sheet shows, its preview), threads, senders, drafts and sending, search |
+| `store.rs` | the SQLite database: opening it, mail coming in (its text, its HTML as it came, what its sheet shows, its preview), threads, senders, search |
+| `store/drafts.rs` | saving, discarding, restoring and sending drafts |
 | `store/schema.rs` | the tables (`SCHEMA`) and every change to them since (`MIGRATIONS`) |
 | `store/model.rs` | what the rest of the app reads and writes: a message (whole, or as a list row), attachments, senders, drafts |
 | `store/mailbox.rs` | the mailboxes, as the database names them |
@@ -627,7 +628,9 @@ same transaction, for the sync to send to the server. A transaction takes the wr
 start (`BEGIN IMMEDIATE`), ready for the sync's own connection. Nested writes use savepoints.
 Attachment and queue IDs never get reassigned, even after a purge or an empty queue.
 Incoming messages can carry a server Email ID, separate from the Message-ID header. The queue
-records filing rules applied on arrival, including both mailboxes for news in Get back to. A reply joins the thread of what it
+records filing rules applied on arrival, including both mailboxes for news in Get back to.
+Each draft save replaces the pending revision. Sending replaces it with a send. Undoing a
+discard restores attachments, headers and pending edits, even after emptying Trash. A reply joins the thread of what it
 answers when it's sent; `threads.jmap_id` is for the server's thread id. Everyone who has written
 is a contact (`contacts`: a name, a picture, approved, in the news, blocked), with one address or
 more (`contact_addresses`, the primary first, each address one contact's: `UNIQUE`); a message

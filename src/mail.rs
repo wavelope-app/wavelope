@@ -4,6 +4,7 @@
 //! window disappears from the main window's list.
 
 use std::borrow::Cow;
+use std::sync::Arc;
 use std::time::Duration;
 
 use anyhow::{Context as _, Result};
@@ -100,7 +101,7 @@ enum Revert {
         blocked: bool,
     },
     /// A draft deleted for good, back in Drafts.
-    Draft(Box<DeletedDraft>),
+    Draft(Arc<DeletedDraft>),
     /// Messages held out, back in the thread they were held out of.
     Rejoin {
         emails: Vec<EmailId>,
@@ -362,8 +363,8 @@ impl Mail {
         }
         for done in &group {
             debug_log(format_args!(
-                "undid {} of email {}",
-                done.label, done.email_id
+                "undid {} of email {} in thread {}",
+                done.label, done.email_id, done.thread_id
             ));
         }
         cx.emit(MailEvent::Changed);
@@ -413,13 +414,11 @@ impl Mail {
         if destroyed.is_empty() {
             return Ok(0);
         }
-        // What was done to a message gone, or to a thread gone with it, has nothing to put back.
-        let store = cx.global::<Store>();
+        // A missing thread can still be restored by undo (deleted drafts, held-out mail).
+        // Only discard actions on the very messages this purge removed.
+        let purged: std::collections::HashSet<_> = destroyed.iter().copied().collect();
         self.undo_stack.retain_mut(|group| {
-            group.retain(|done| {
-                !destroyed.contains(&done.email_id)
-                    && matches!(store.thread_state(done.thread_id), Ok(Some(_)))
-            });
+            group.retain(|done| !purged.contains(&done.email_id));
             !group.is_empty()
         });
         cx.emit(MailEvent::Changed);
@@ -936,7 +935,7 @@ fn delete(store: &Store, email: &Email) -> Result<Option<Done>> {
             to: None,
             stayed: false,
             held_out: false,
-            revert: vec![Revert::Draft(Box::new(gone))],
+            revert: vec![Revert::Draft(Arc::new(gone))],
         }));
     }
     let to = ThreadState::at(Mailbox::Trash);

@@ -1,0 +1,360 @@
+//! Editing, discarding and sending drafts, including their queued changes and undo snapshots.
+
+use anyhow::{Result, bail};
+use chrono::{DateTime, Utc};
+use rusqlite::{OptionalExtension, params};
+
+use super::{
+    Change, DeletedDraft, Draft, EmailId, Mailbox, Role, Store, ThreadState, preview,
+    settings::with_signature, timestamp,
+};
+use crate::{address, rich::Rich};
+
+impl Store {
+    /// Saves a draft, new (`id` is `None`) or again. Returns its id.
+    /// Saving one that's no longer a draft (moved to the Trash from another window meanwhile)
+    /// fails, rather than lose what's written.
+    pub fn save_draft(
+        &self,
+        id: Option<EmailId>,
+        draft: &Draft,
+        at: DateTime<Utc>,
+    ) -> Result<EmailId> {
+        self.in_transaction(|store| {
+            let id = store.write_draft(id, draft, at)?;
+            store.replace_draft_change(id, Change::Draft)?;
+            Ok(id)
+        })
+    }
+
+    // Give each revision a fresh queue ID. A late acknowledgement of an earlier save
+    // must leave this revision pending. Sending supersedes the last save too.
+    fn replace_draft_change(&self, id: EmailId, change: Change) -> Result<()> {
+        self.connection.execute(
+            "DELETE FROM pending_changes WHERE email_id = ?1 AND change = ?2",
+            params![id, Change::Draft.code()],
+        )?;
+        self.record_change(id, change)
+    }
+
+    fn write_draft(
+        &self,
+        id: Option<EmailId>,
+        draft: &Draft,
+        at: DateTime<Utc>,
+    ) -> Result<EmailId> {
+        let me = self.identity()?;
+        match id {
+            Some(id) => {
+                let updated = self.connection.execute(
+                    "UPDATE emails SET to_addresses = ?2, cc_addresses = ?3, subject = ?4,
+                         body = ?5, language = ?6, received_at = ?7, from_name = ?8,
+                         from_address = ?9, preview = ?10, rich = ?11, bcc_addresses = ?12
+                     WHERE id = ?1 AND role = 'draft'
+                       AND (SELECT mailbox FROM threads WHERE id = thread_id) IS NOT 'trash'",
+                    params![
+                        id,
+                        draft.to,
+                        draft.cc,
+                        draft.subject,
+                        draft.body,
+                        draft.language,
+                        timestamp(at),
+                        me.name,
+                        me.email,
+                        preview(&draft.body),
+                        draft.rich,
+                        draft.bcc,
+                    ],
+                )?;
+                if updated == 0 {
+                    bail!("it isn't in Drafts any more");
+                }
+                Ok(id)
+            }
+            None => {
+                // What it answers may be gone meanwhile (deleted for good): then it answers none.
+                let in_reply_to = match draft.in_reply_to {
+                    Some(original) if self.thread_of(original)?.is_some() => Some(original),
+                    _ => None,
+                };
+                // A thread of its own until it's sent (`send_draft`).
+                let thread = self.new_thread(None)?;
+                self.connection.execute(
+                    "INSERT INTO emails (thread_id, role, seen, from_name, from_address,
+                                         to_addresses, cc_addresses, subject, body, language,
+                                         received_at, in_reply_to, preview, rich, bcc_addresses)
+                     VALUES (?1, 'draft', 1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13)",
+                    params![
+                        thread,
+                        me.name,
+                        me.email,
+                        draft.to,
+                        draft.cc,
+                        draft.subject,
+                        draft.body,
+                        draft.language,
+                        timestamp(at),
+                        in_reply_to,
+                        preview(&draft.body),
+                        draft.rich,
+                        draft.bcc,
+                    ],
+                )?;
+                Ok(EmailId(self.connection.last_insert_rowid()))
+            }
+        }
+    }
+
+    /// Deletes a draft for good (discarded, deleted, or emptied before it was closed), its thread
+    /// (its own) with it, and what was noted for the server about it; the server's copy, if it
+    /// has one, is to be destroyed (`Change::Destroy`). Not one in the Trash (from before drafts
+    /// were deleted for good: the Trash deletes those). Returns it as it was, for an undo
+    /// (`restore_draft`); `None` if it isn't a draft there.
+    pub fn delete_draft(&self, id: EmailId) -> Result<Option<DeletedDraft>> {
+        self.in_transaction(|store| {
+            let Some(email) = store.email(id)?.filter(|email| email.mailbox == Mailbox::Drafts)
+            else {
+                return Ok(None);
+            };
+            let pending = store.queued_changes(id)?;
+            let gone = store.connection.query_row(
+                "SELECT html, preview, message_id, references_header, jmap_id FROM emails WHERE id = ?1",
+                [id], |row| Ok(DeletedDraft {
+                    email,
+                    html: row.get("html")?,
+                    preview: row.get("preview")?,
+                    message_id: row.get("message_id")?,
+                    references: row.get("references_header")?,
+                    jmap_id: row.get("jmap_id")?,
+                    pending,
+                })
+            )?;
+            store
+                .connection
+                .execute("DELETE FROM pending_changes WHERE email_id = ?1", [id])?;
+            if let Some(jmap_id) = &gone.jmap_id {
+                store.record_change(id, Change::Destroy(jmap_id.clone()))?;
+            }
+            store
+                .connection
+                .execute("DELETE FROM emails WHERE id = ?1", [id])?;
+            Ok(Some(gone))
+        })
+    }
+
+    /// Puts a draft deleted for good back (an undo of `delete_draft`), as it was: under its own
+    /// id, in its own thread again, in Drafts. The server's copy is still its, if it hasn't been
+    /// told to destroy it yet (the change withdrawn); told, it's a new draft to the server.
+    pub fn restore_draft(&self, gone: &DeletedDraft) -> Result<()> {
+        self.in_transaction(|store| {
+            let email = &gone.email;
+            let withdrawn = match &gone.jmap_id {
+                Some(jmap_id) => {
+                    store.connection.execute(
+                        "DELETE FROM pending_changes WHERE email_id = ?1 AND change = ?2",
+                        params![email.id, Change::Destroy(jmap_id.clone()).code()],
+                    )? > 0
+                }
+                None => false,
+            };
+            // What it answers may be gone meanwhile (deleted for good): then it answers none.
+            let in_reply_to = match email.in_reply_to {
+                Some(original) if store.thread_of(original)?.is_some() => Some(original),
+                _ => None,
+            };
+            store
+                .connection
+                .execute("INSERT INTO threads (id) VALUES (?1)", [email.thread_id])?;
+            store.connection.execute(
+                "INSERT INTO emails (id, thread_id, role, seen, from_name, from_address,
+                                     to_addresses, cc_addresses, bcc_addresses, subject, body,
+                                     rich, preview, language, received_at, in_reply_to, jmap_id,
+                                     html, reply_to, remote_images, message_id, references_header)
+                 VALUES (?1, ?2, 'draft', ?21, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14,
+                         ?15, ?16, ?17, ?18, ?19, ?20)",
+                params![
+                    email.id,
+                    email.thread_id,
+                    email.from.name,
+                    email.from.email,
+                    email.to,
+                    email.cc,
+                    email.bcc,
+                    email.subject,
+                    email.body,
+                    email.rich,
+                    gone.preview,
+                    email.language,
+                    timestamp(email.received_at),
+                    in_reply_to,
+                    gone.jmap_id.as_ref().filter(|_| withdrawn),
+                    gone.html, email.reply_to, email.remote_images, gone.message_id,
+                    gone.references, email.seen,
+                ],
+            )?;
+            for attachment in &email.attachments {
+                store.connection.execute(
+                    "INSERT INTO attachments (id, email_id, name, mime_type, size, blob_id, path, content_id)
+                     VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
+                    params![attachment.id, email.id, attachment.name, attachment.mime_type,
+                        attachment.size, attachment.blob_id,
+                        attachment.path.as_ref().map(|path| path.to_string_lossy()), attachment.content_id],
+                )?;
+            }
+            if withdrawn {
+                for change in &gone.pending {
+                    store.record_change(email.id, change.clone())?;
+                }
+            } else {
+                store.record_change(email.id, Change::Draft)?;
+            }
+            Ok(())
+        })
+    }
+
+    /// Sends a saved draft: its body gets the signature, it's mine sent (in Sent), and the
+    /// language it was written in is remembered for its recipients. A reply joins the thread of
+    /// what it answers, which comes out of the Trash if it's there (back where it was). It gets a
+    /// Message-ID of its own (so the sync can tell whether the server has it already, after a
+    /// send that timed out), and a reply the References of what it answers. (Phase 6 submits it
+    /// over JMAP.)
+    pub fn send_draft(&self, id: EmailId, signature: &str, at: DateTime<Utc>) -> Result<()> {
+        self.in_transaction(|store| {
+            let Some(email) = store.email(id)? else {
+                bail!("the draft is gone");
+            };
+            if email.mailbox != Mailbox::Drafts {
+                bail!("message {id} isn't a draft in Drafts");
+            }
+            for header in [
+                &email.from.name,
+                &email.from.email,
+                &email.to,
+                &email.cc,
+                &email.bcc,
+                &email.subject,
+            ] {
+                if header.contains(['\r', '\n', '\0']) {
+                    bail!("a message header contains a line break or null character");
+                }
+            }
+            let message_id = new_message_id(&email.from.email, id, at);
+            let references = match email.in_reply_to {
+                Some(original) => {
+                    if store
+                        .email(original)?
+                        .is_some_and(|e| e.role == Role::Draft)
+                    {
+                        bail!("can't reply to a draft");
+                    }
+                    store.references_after(original)?
+                }
+                None => store.connection.query_row(
+                    "SELECT references_header FROM emails WHERE id = ?1",
+                    [id],
+                    |row| row.get(0),
+                )?,
+            };
+            if references.contains(['\r', '\n', '\0']) {
+                bail!("invalid reply headers");
+            }
+            // Written as rich text, it goes as HTML too (our subset), and its text from that.
+            let rich = email.rich.as_deref().and_then(Rich::from_json);
+            let (body, html, rich) = match rich {
+                Some(rich) => {
+                    let rich = rich.with_signature(signature);
+                    (
+                        rich.to_text(),
+                        Some(rich.to_html_document()),
+                        Some(rich.to_json()),
+                    )
+                }
+                None => (with_signature(&email.body, signature), None, None),
+            };
+            store.connection.execute(
+                "UPDATE emails SET role = 'sent', body = ?2, received_at = ?3, preview = ?4,
+                     html = ?5, rich = ?6, message_id = ?7, references_header = ?8
+                 WHERE id = ?1",
+                params![
+                    id,
+                    body,
+                    timestamp(at),
+                    preview(&body),
+                    html,
+                    rich,
+                    message_id,
+                    references
+                ],
+            )?;
+            store.replace_draft_change(id, Change::Send)?;
+            if let Some(original) = email.in_reply_to {
+                store.join_thread_of(id, original)?;
+            }
+            if let Some(language) = email.language {
+                for recipient in address::parse_list(&email.to) {
+                    store.remember_language(&recipient.email, language)?;
+                }
+            }
+            Ok(())
+        })
+    }
+
+    /// Puts the message with `id` (mine, sent) in the thread of `original`, the one it answers,
+    /// bringing that thread out of the Trash (back where it was) if it's there. Nothing for the
+    /// server: it works the thread out from the headers.
+    fn join_thread_of(&self, id: EmailId, original: EmailId) -> Result<()> {
+        let Some(thread) = self.thread_of(original)? else {
+            return Ok(());
+        };
+        let place: Option<(Option<Mailbox>, Option<Mailbox>)> = self
+            .connection
+            .query_row(
+                "SELECT mailbox, trashed_from FROM threads WHERE id = ?1",
+                [thread],
+                |row| Ok((row.get(0)?, row.get(1)?)),
+            )
+            .optional()?;
+        if let Some((Some(Mailbox::Trash), back)) = place {
+            self.set_thread_state(
+                thread,
+                ThreadState {
+                    mailbox: back,
+                    also_in: None,
+                    trash: None,
+                    blocked_from: None,
+                },
+            )?;
+        }
+        self.move_to_thread(id, thread)
+    }
+
+    /// The References of a reply to `original` (RFC 5322): its References, then its Message-ID.
+    fn references_after(&self, original: EmailId) -> Result<String> {
+        let found: Option<(Option<String>, String)> = self
+            .connection
+            .query_row(
+                "SELECT message_id, references_header FROM emails WHERE id = ?1",
+                [original],
+                |row| Ok((row.get("message_id")?, row.get("references_header")?)),
+            )
+            .optional()?;
+        let Some((message_id, references)) = found else {
+            return Ok(String::new());
+        };
+        let ids = references.split_whitespace().chain(message_id.as_deref());
+        Ok(ids.collect::<Vec<_>>().join(" "))
+    }
+}
+
+/// A Message-ID for a message sent from `from`, unique without asking anyone: when, its id
+/// here and a random number, at the sender's domain.
+fn new_message_id(from: &str, id: EmailId, at: DateTime<Utc>) -> String {
+    use std::hash::{BuildHasher, RandomState};
+    let random = RandomState::new().hash_one((id, at));
+    let domain = match address::domain(from) {
+        domain if domain.is_empty() => "waterway.invalid".to_string(),
+        domain => domain,
+    };
+    format!("<{}.{id}.{random:016x}@{domain}>", at.timestamp_millis())
+}

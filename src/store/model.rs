@@ -471,14 +471,13 @@ pub struct Draft {
 /// (`Store::restore_draft`), under its own id, in its own thread.
 #[derive(Clone, Debug, PartialEq)]
 pub struct DeletedDraft {
-    pub id: EmailId,
-    pub thread_id: ThreadId,
-    pub from: Address,
-    pub draft: Draft,
-    /// When it was saved last (`emails.received_at`).
-    pub saved_at: DateTime<Utc>,
-    /// The server's id for it, if it had one: told to destroy it (`Change::Destroy`).
-    pub jmap_id: Option<JmapEmailId>,
+    pub(super) email: Email,
+    pub(super) html: Option<String>,
+    pub(super) preview: Option<String>,
+    pub(super) message_id: Option<String>,
+    pub(super) references: String,
+    pub(super) jmap_id: Option<JmapEmailId>,
+    pub(super) pending: Vec<super::Change>,
 }
 
 /// A message coming in (sample mail now, the server's in Phase 6).
