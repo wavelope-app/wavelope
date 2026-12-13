@@ -389,9 +389,19 @@ pub fn run(ui: &mut Ui) -> Checked {
     let maria = id_of(ui, "maria@acme-design.com");
     ui.key_logs("cmd-4", "⌘4: the contacts", "showed tab contacts")?;
     ui.key_logs("/", "/ opens the search", "showed search")?;
+    ui.wait(Duration::from_millis(100));
+    let dot = last_dot(ui);
+    ui.equals(
+        "no card selected while the field has the keyboard",
+        dot.as_deref(),
+        Some("no gold dot on a contact"),
+    )?;
+    ui.log_mark();
     ui.type_text("novak");
     let found = ui.log_since("loaded 1 contacts for search \"novak\"");
     ui.check("novak finds Jana Nováková", found)?;
+    let picked = ui.log_since("gold dot on contact ");
+    ui.check("not selected as she's found", !picked)?;
     ui.wait(Duration::from_millis(300));
     ui.shot("contacts-search");
     ui.key("cmd-a");
@@ -407,10 +417,15 @@ pub fn run(ui: &mut Ui) -> Checked {
     ui.equals("no drawer pulled out", pulled_out.as_str(), "none")?;
     let mail = ui.log_since("emails for search");
     ui.check("no mail searched", !mail)?;
+    let picked = ui.log_since("gold dot on contact ");
+    ui.check("none selected yet", !picked)?;
     ui.key("enter");
+    ui.wait(Duration::from_millis(100));
+    let first = ui.log_since(&format!("gold dot on contact {maria}"));
+    ui.check("Return selects the first found, Maria", first)?;
     ui.key_logs(
         "enter",
-        "Return, and Return again, opens the first found",
+        "and Return again opens her page",
         &format!("showed contact {maria}"),
     )?;
     ui.key_logs(
@@ -418,11 +433,37 @@ pub fn run(ui: &mut Ui) -> Checked {
         "Escape goes back to what was found",
         &format!("went back from contact {maria}"),
     )?;
-    let listed = ui.at(&format!("contact {maria} in the list")).is_some();
-    ui.check("her card, among them", listed)?;
+    ui.wait(Duration::from_millis(100));
+    let dot = last_dot(ui);
+    ui.equals(
+        "the field has the keyboard again, no gold dot left on her card",
+        dot.as_deref(),
+        Some("no gold dot on a contact"),
+    )?;
+    ui.log_mark();
+    ui.key("down");
+    ui.wait(Duration::from_millis(100));
+    let listed = ui.log_since(&format!("gold dot on contact {maria}"));
+    ui.check("↓ selects her card, among them, first", listed)?;
+    // In the field, left of the ×, on its text.
+    let clear = ui.at("clear search button");
+    ui.check("the search has an × in its corner", clear.is_some())?;
+    let (x, y) = clear.unwrap();
+    ui.log_mark();
+    ui.click((x - 400, y));
+    ui.wait(Duration::from_millis(100));
+    let gone = ui.log_since("no gold dot on a contact");
+    ui.check("a click in the field takes the gold dot off her card", gone)?;
     ui.key_logs("escape", "Escape closes the search", "showed contacts")?;
     let approved = ui.log_since(&in_group(ui, "approved"));
     ui.check("the approved again, Emma among them now", approved)?;
     let pulled_out = ui.pulled_out();
     ui.equals("Approved pulled out again", pulled_out.as_str(), "approved")
+}
+
+/// The index's gold dot as last logged since `log_mark`: `gold dot on contact N`, or `no gold
+/// dot on a contact`.
+fn last_dot(ui: &Ui) -> Option<String> {
+    (ui.lines_since().into_iter().rev())
+        .find(|line| line.starts_with("gold dot on contact ") || line == "no gold dot on a contact")
 }

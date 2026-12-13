@@ -95,15 +95,14 @@ pub fn run(ui: &mut Ui) -> Checked {
     ui.log_mark();
     ui.key_logs("/", "/ searches again", "showed search")?;
     ui.wait(ms(100));
-    let dot = ui
-        .lines_since()
-        .into_iter()
-        .rev()
-        .find(|line| line.starts_with("gold dot on email ") || line == "no gold dot");
+    let dot =
+        ui.lines_since().into_iter().rev().find(|line| {
+            line.starts_with("gold dot on email ") || line == "no gold dot on an email"
+        });
     ui.equals(
         "no gold dot is left on the result read last",
         dot.as_deref(),
-        Some("no gold dot"),
+        Some("no gold dot on an email"),
     )?;
     ui.shot("search-again");
     ui.log_mark();
@@ -117,6 +116,17 @@ pub fn run(ui: &mut Ui) -> Checked {
 
     let clear = ui.at("clear search button");
     ui.check("the search has an × in its corner", clear.is_some())?;
+    // In the field, left of the ×, on its text.
+    let (x, y) = clear.unwrap();
+    ui.log_mark();
+    ui.click((x - 400, y));
+    ui.wait(ms(100));
+    let gone = ui.log_since("no gold dot on an email");
+    ui.check("a click in the field leaves nothing selected again", gone)?;
+    ui.log_mark();
+    ui.key("cmd-d");
+    let moved = ui.log_since("moved email");
+    ui.check("so ⌘D there moves nothing", !moved)?;
     ui.log_mark();
     ui.click(clear.unwrap());
     let cleared = ui.log_since("cleared the search");

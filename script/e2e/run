@@ -1045,7 +1045,7 @@ scenario_search() {
   log_mark
   key $KEY_SLASH
   check "/ searches again, leaving no gold dot on the result read" \
-    wait_for 3 log_since "no gold dot"
+    wait_for 3 log_since "no gold dot on an email"
   sleep 0.3
   shot 10b-search-again
   log_mark

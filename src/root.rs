@@ -374,13 +374,6 @@ impl Root {
                     | TextFieldEvent::OpenLink(_) => {}
                 },
             ),
-            // The search's field taking the keyboard (`/`, a click in it, back to it): nothing in
-            // its results stays selected, no gold dot left on one. Return or ↓ selects the first.
-            cx.on_focus(&search.focus_handle(cx), window, |this, _, cx| {
-                if this.searching && !this.in_contacts {
-                    this.list.update(cx, |list, cx| list.deselect(cx));
-                }
-            }),
             cx.subscribe_in(&mail::mail(cx), window, |this, _, event, window, cx| {
                 this.mail_changed(event, window, cx)
             }),
@@ -1420,14 +1413,11 @@ impl Root {
             self.contacts
                 .update(cx, |contacts, cx| contacts.set_query(&query, cx));
         } else {
-            // Nothing selected while the field has the keyboard (also as it takes it, in `new`),
-            // even with the field focused already. Return or ↓ selects the first.
             self.page = Page::List;
-            self.list.update(cx, |list, cx| {
-                list.set_mode(ListMode::Search(query), cx);
-                list.deselect(cx);
-            });
+            self.list
+                .update(cx, |list, cx| list.set_mode(ListMode::Search(query), cx));
         }
+        self.deselect_results(cx);
         let placeholder = if self.in_contacts {
             "Search contacts"
         } else {
@@ -1440,6 +1430,19 @@ impl Root {
             .update(cx, |search, cx| search.select_all_text(window, cx));
         debug_log(format_args!("showed search"));
         cx.notify();
+    }
+
+    /// Nothing selected in the search's results, mail or contacts, while its field has the
+    /// keyboard: no gold dot left from the list before, or on the one read last. Return or ↓
+    /// selects the first (`focus_results`). As the field takes it: `/` (`find`), a click in it
+    /// (`render_search`), and back to it (`focus_page`).
+    fn deselect_results(&mut self, cx: &mut Context<Self>) {
+        if self.in_contacts {
+            self.contacts
+                .update(cx, |contacts, cx| contacts.deselect(cx));
+        } else {
+            self.list.update(cx, |list, cx| list.deselect(cx));
+        }
     }
 
     /// The × in the search: empties it (the list follows, as for any change), and the keyboard
@@ -1464,7 +1467,7 @@ impl Root {
         if self.in_contacts {
             self.page = Page::Contacts;
             self.contacts
-                .update(cx, |contacts, cx| contacts.set_query("", cx));
+                .update(cx, |contacts, cx| contacts.end_search(cx));
             window.focus(&self.contacts.focus_handle(cx), cx);
             debug_log(format_args!("showed contacts"));
             cx.notify();
@@ -1960,6 +1963,8 @@ impl Root {
                 transparent_black()
             })
             .cursor_text()
+            // Before the field (or the ×) takes the click, and the keyboard.
+            .capture_any_mouse_down(cx.listener(|this, _, _, cx| this.deselect_results(cx)))
             .on_mouse_down(
                 MouseButton::Left,
                 cx.listener(move |this, _, window, cx| {
@@ -2024,7 +2029,8 @@ impl Asks for Root {
     fn focus_page(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         match &self.page {
             Page::List | Page::Contacts if self.searching => {
-                window.focus(&self.search.focus_handle(cx), cx)
+                window.focus(&self.search.focus_handle(cx), cx);
+                self.deselect_results(cx);
             }
             Page::List => window.focus(&self.list.focus_handle(cx), cx),
             Page::Contacts => window.focus(&self.contacts.focus_handle(cx), cx),

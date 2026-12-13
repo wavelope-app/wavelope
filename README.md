@@ -277,12 +277,12 @@ What it's for:
 - **Messages in windows of their own**, from anywhere: `o`, or ⌘-click a row.
 - **Attachments on demand.** Their names and sizes are always shown; they download when opened.
 - **Search** ranks with SQLite FTS5's BM25 (subject weighing most), ignoring diacritics. While
-  the field has the keyboard (`/`, a click in it), nothing in the results is selected, no gold
-  dot left on the message read last; Return or ↓ goes on to them, the first selected. The ×
-  in the field's corner empties it. In Contacts it searches contacts only ("Search contacts"):
-  the index, only those whose name, company or one of whose addresses has every word typed, case
-  and diacritics aside (`novak` finds Nováková); Return goes on to them, and back from one's page
-  comes back to them.
+  the field has the keyboard (`/`, a click in it, back to it from a result), nothing in the
+  results is selected, messages or contacts, no gold dot left on the one read last (and `⌘D`
+  there moves nothing); Return or ↓ goes on to them, the first selected. The × in the field's
+  corner empties it. In Contacts it searches contacts only ("Search contacts"): the index, only
+  those whose name, company or one of whose addresses has every word typed, case and diacritics
+  aside (`novak` finds Nováková); back from one's page comes back to them.
 - **News.** Newsletters go to their own tab: `⇧N` moves a sender's mail there, from now on, once
   you've said yes to a question over the page (Return; Escape doesn't). `s` on mail in News takes
   the sender out, their mail there back in the inbox, from now on too, without asking. A newsletter
@@ -750,7 +750,8 @@ the next, ⌘Z bringing it back), goes from page to page with l and h, marks wit
 reply's thread in Sent (the mouse over it and a click making it the current one), searches (`/`,
 diacritics, BM25 order, `⌘A` in the field selecting rather than archiving, the × emptying it; no
 drawer pulled out over the results, the one its thread is in over a message opened; `/` again
-leaving no gold dot, not even on a result opened with a click, Return selecting the first result),
+leaving no gold dot, not even on a result opened with a click, Return selecting the first result,
+a click in the field deselecting it, `⌘D` there moving nothing),
 and deletes a
 thread in
 the Trash with the button under it and empties the Trash with the button under its last row (each
@@ -771,8 +772,9 @@ a file that isn't a picture on hers (refused) and a landscape picture in three b
 (Escape cancelling it; then zoomed in all the way with the slider and `=`, dragged onto the red,
 Done keeping that), saved and drawn on the index, her card and beside her message (level with the
 top of its sheet, a click on it her page), then removed (her face in its place, its cream head);
-searches the contacts (`novak`, then `acme` for both Maria Chens, no mail searched), back from one's
-page to what was found; and adds Zuzana by hand (New contact refusing nothing written, then `n`),
+searches the contacts (`novak`, then `acme` for both Maria Chens, no mail searched; no card
+selected until Return selects the first), back from one's page to what was found (no gold dot left
+on hers until ↓, a click in the field taking it off again); and adds Zuzana by hand (New contact refusing nothing written, then `n`),
 known, on her page, under Z. It marks Jana and Rust Digest on the index in two stretches and
 merges them with `m` (nothing to merge with one alone; Escape at the question first, then
 Return): Rust Digest's address hers after her primary, its contact gone, its issue out of News

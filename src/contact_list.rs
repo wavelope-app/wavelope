@@ -122,6 +122,12 @@ pub struct ContactList {
     /// Where the mouse was as ⌃D or ⌃U scrolled the index under it: it picks no card till it's
     /// moved.
     still_mouse: StillMouse,
+    /// The search's field has the keyboard (`deselect`): no card is selected till one's picked
+    /// (Return or ↓, the mouse), and reading the contacts again selects none.
+    waiting: bool,
+    /// The card with the gold dot as last logged (`gold dot on contact N`, `no gold dot on a
+    /// contact`).
+    logged_dot: Option<ContactId>,
 }
 
 impl EventEmitter<ContactListEvent> for ContactList {}
@@ -142,6 +148,8 @@ impl ContactList {
             logged_marks: Vec::new(),
             glide: None,
             still_mouse: StillMouse::default(),
+            waiting: false,
+            logged_dot: None,
         }
     }
 
@@ -168,6 +176,7 @@ impl ContactList {
         self.title_shown = Some(crate::now(cx));
         self.query.clear();
         self.marks.clear();
+        self.waiting = false;
         self.reload(cx);
         self.list_state.scroll_to_reveal_item(0);
     }
@@ -182,6 +191,24 @@ impl ContactList {
         self.selected = None;
         self.reload(cx);
         self.list_state.scroll_to(ListOffset::default());
+    }
+
+    /// No card selected: the search shown, its field has the keyboard, and no gold dot is left on
+    /// a card from before. Return or ↓ selects the first found (`select_top`), and the mouse
+    /// moving over one picks it.
+    pub fn deselect(&mut self, cx: &mut Context<Self>) {
+        self.selected = None;
+        self.waiting = true;
+        cx.notify();
+    }
+
+    /// The search closed: the group's index again, its first selected if none is.
+    pub fn end_search(&mut self, cx: &mut Context<Self>) {
+        self.waiting = false;
+        self.set_query("", cx);
+        if self.selected().is_none() {
+            self.select_top(cx);
+        }
     }
 
     /// Reads the contacts again, the selection staying on the same one (or the one that took its
@@ -215,7 +242,8 @@ impl ContactList {
                 self.contacts.len()
             )),
         }
-        if self.selected_index().is_none() && !self.contacts.is_empty() {
+        // None while the search's field has the keyboard (`deselect`).
+        if self.selected_index().is_none() && !self.contacts.is_empty() && !self.waiting {
             let index = index.unwrap_or(0).min(self.contacts.len() - 1);
             self.set_selected(self.contacts[index].id);
         }
@@ -315,6 +343,18 @@ impl ContactList {
         self.contacts.iter().position(|contact| contact.id == id)
     }
 
+    /// Logs the gold dot (on the card selected) when it moves, or goes.
+    fn note_dot(&mut self) {
+        let dotted = self.selected();
+        if dotted != self.logged_dot {
+            self.logged_dot = dotted;
+            match dotted {
+                Some(id) => log(format_args!("gold dot on contact {id}")),
+                None => log(format_args!("no gold dot on a contact")),
+            }
+        }
+    }
+
     /// The contact selected, if any.
     pub fn selected(&self) -> Option<ContactId> {
         self.selected_index().map(|index| self.contacts[index].id)
@@ -345,6 +385,7 @@ impl ContactList {
         let Some(contact) = self.contacts.get(index) else {
             return;
         };
+        self.waiting = false;
         self.set_selected(contact.id);
         if let Some(row) = self.rows.iter().position(|row| *row == Row::Contact(index)) {
             self.reveal(row);
@@ -410,6 +451,7 @@ impl ContactList {
         if let Some(Row::Contact(index)) = row.map(|row| &self.rows[row])
             && let Some(contact) = self.contacts.get(*index)
         {
+            self.waiting = false;
             self.set_selected(contact.id);
         }
         self.still_mouse.hold(window.mouse_position());
@@ -822,6 +864,7 @@ impl Focusable for ContactList {
 impl Render for ContactList {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         self.keep_gliding(window, cx);
+        self.note_dot();
         div()
             .key_context("ContactList")
             .track_focus(&self.focus_handle)

@@ -299,7 +299,8 @@ pub struct MailList {
     marked_rows: HashSet<ThreadId>,
     /// The rows marked as last logged (`marked emails: …`).
     logged_marks: Vec<EmailId>,
-    /// The message with the gold dot as last logged (`gold dot on email N`, `no gold dot`).
+    /// The message with the gold dot as last logged (`gold dot on email N`, `no gold dot on an
+    /// email`).
     logged_dot: Option<EmailId>,
 }
 
@@ -814,14 +815,14 @@ impl MailList {
         }
     }
 
-    /// Logs the gold dot when it moves, or goes (`gold dot on email N`, `no gold dot`).
+    /// Logs the gold dot when it moves, or goes.
     fn note_dot(&mut self, window: &Window) {
         let dotted = self.dotted(window);
         if dotted != self.logged_dot {
             self.logged_dot = dotted;
             match dotted {
                 Some(id) => log(format_args!("gold dot on email {id}")),
-                None => log(format_args!("no gold dot")),
+                None => log(format_args!("no gold dot on an email")),
             }
         }
     }
