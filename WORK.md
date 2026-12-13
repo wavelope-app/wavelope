@@ -246,7 +246,8 @@ Phase 5 call it Phase 5.
   Jana's pill's face, none on Marek's or jozef@firma; a new scenario, `preview`, with the
   preview's threads: their memos, the fourteen wrapping, a stranger's name no card's). The VM's `core`, `contacts`, `window`,
   `sent-thread` and `new-sender` 231 (`target/e2e-vm/20261213-083419/`: faces in a real window,
-  light and dark, in the narrow one and on the pills).
+  light and dark, in the narrow one and on the pills). The memo's pictures out: the VM's
+  `core` 143; before the merge, the VM's full suite 270 (`target/e2e-vm/20261213-085447/`).
 
 ### 2026-12-13: The archive's ⌃D and ⌃U checks, whatever the date
 
