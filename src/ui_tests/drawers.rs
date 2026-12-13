@@ -140,6 +140,53 @@ pub fn run(ui: &mut Ui) -> Checked {
     ui.wait(ms(1_800));
     let place = ui.mailbox_of(sent);
     ui.equals("back in Sent", place.as_str(), "sent")?;
+    // Its stay over, it's gone.
+    ui.advance(ms(3_200));
+    ui.wait(ms(600));
+
+    ui.step(
+        "A drawer come up is its section's: another tab shown, it's gone at once, that tab's \
+         drawers in their place, not rising",
+    );
+    ui.key("g");
+    ui.wait(ms(300));
+    let sent = ui.selected().expect("a message selected");
+    ui.key_logs(
+        "backspace",
+        "⌫ moves it to the Trash again",
+        &format!("moved email {sent} to trash"),
+    )?;
+    ui.wait(ms(560));
+    let up = ui.log_since("drawer trash came up");
+    ui.check("the Trash's drawer is up", up)?;
+    ui.key_logs("cmd-4", "⌘4: Contacts, as it's up", "showed tab contacts")?;
+    let gone = ui.log_since("drawer trash gone");
+    ui.check("it's gone at once", gone)?;
+    ui.wait(ms(16));
+    let approved = ui.at("drawer approved");
+    ui.check(
+        &format!("Contacts' drawers in their place at once ({approved:?})"),
+        approved.is_some_and(|(_, y)| (y - home.1).abs() < 8),
+    )?;
+    ui.key_logs("cmd-3", "⌘3: News", "showed tab news")?;
+    ui.key_logs(
+        "d",
+        "d puts a newsletter in Get back to",
+        "to later, still in news",
+    )?;
+    ui.wait(ms(400));
+    let up = ui.log_since("drawer later came up");
+    ui.check("Get back to's drawer comes up over News", up)?;
+    ui.key_logs("cmd-2", "⌘2: Writings", "showed tab sent")?;
+    let gone = ui.log_since("drawer later gone");
+    ui.check("it's gone at once", gone)?;
+    ui.wait(ms(16));
+    let sent_at = ui.at("drawer sent");
+    ui.equals(
+        "Writings' drawers in their place at once",
+        sent_at,
+        Some(home),
+    )?;
     ui.key_logs("cmd-1", "⌘1: the Inbox", "showed tab inbox")?;
     ui.key("g");
     ui.wait(ms(300));

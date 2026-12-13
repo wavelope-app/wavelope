@@ -324,7 +324,8 @@ What it's for:
   from the bottom, alone, at its place in its own row: the page's drawers slide down first, out of
   sight (where there are none, its mist comes up with it). It takes the envelope in, stays up 3
   seconds after, and slides back down, the page's drawers rising back into place. Undone, it comes
-  up the same way first, to let the envelope out.
+  up the same way first, to let the envelope out. It's the page's section's: another tab shown
+  while it's up (or a page with other drawers), it's gone at once, theirs in place.
 - **Mail in Waterway's own type.** A message shows in the app's font, size and colors, light and
   dark, never the sender's layout: from its HTML, through a simple subset of it (paragraphs,
   headings, lists, quotes, links, bold, italics), or from its text part when it has no HTML,
@@ -562,7 +563,7 @@ and `q` have none (`⌘E` is monospaced while writing, `⌘Q` quits), nor has `w
 | `mail.rs` | what the shortcuts do to mail (`apply`, in one transaction; a move to where it is already, nothing), and undoing it (`revert`); the events every window listens to |
 | `root.rs` | the main window: toolbar, tabs (the pill sliding to the one open), list or message, search, a contact's page (and back from it: `Back`) |
 | `root/more_menu.rs` | the ⋮ menu and its keys |
-| `root/drawers.rs` | a tab's drawers along the bottom of its pages, in a mist: the inbox's (Sort through, Get back to, the archive, Spam, Blocked, the Trash), Writings' (Sent, Drafts), Contacts' (Approved, New senders, Blocked); pulled out (its list, or a message in it) or level; their counts and keys |
+| `root/drawers.rs` | a tab's drawers along the bottom of its pages, in a mist: the inbox's (Sort through, Get back to, the archive, Spam, Blocked, the Trash), Writings' (Sent, Drafts), Contacts' (Approved, New senders, Blocked); pulled out (its list, or a message in it) or level; their counts and keys; one come up for a flight (`Visit`) |
 | `tab_pill.rs` | the open tab's pill sliding over to the next one |
 | `mail_list.rs` | the list of messages (a mailbox's, a search's, a contact's under their card): its name over it (the Trash's with how long it keeps mail; under its mail, "Permanently delete all"), and the dates over a mailbox's, paged; a row leaving shrinks into its envelope where it was, the rows under it rising into its room (and one coming back grows out of it) |
 | `contact_list.rs` | the Contacts tab's index: a drawer's group (Approved, New senders, Blocked) or the search's, alphabetical, under their letters, on cards; `m` merging those marked |

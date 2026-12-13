@@ -183,7 +183,8 @@ attachment's path: `images.rs`);
   left at X,Y` and `drawer MAILBOX's right at X,Y` (`root/drawers.rs`), `tab MAILBOX at X,Y`
   (`root.rs`), `drawer CODE pulled out` (a mailbox's, or a group's) and `no drawer pulled out`
   (as that changes: `root/drawers.rs`), `drawer MAILBOX came up`, `drawer MAILBOX went back down`
-  (a drawer the page doesn't show, for a flight: `drawers::Visit`), `drawing of empty MAILBOX at
+  (a drawer the page doesn't show, for a flight: `drawers::Visit`), `drawer MAILBOX gone` (another
+  section shown while it's up), `drawing of empty MAILBOX at
   X,Y` (`empty.rs`), `title MAILBOX at X,Y`, `empty
   trash button at X,Y` (`mail_list.rs`: "Permanently delete all"; `title GROUP at X,Y` too, a
   group of Contacts', or `title contacts at X,Y`, its search),
@@ -339,7 +340,8 @@ attachment's path: `images.rs`);
   A drawer the page doesn't show comes up for it, alone, at its place in its tab's row, the
   page's drawers sinking first (`drawers::Visit`, `Root::keep_visit`, from the flight on each
   frame), and goes back down `VISIT_STAY` after the flight; a flight back out of it starts once
-  it's up (`Visit::up_at`).
+  it's up (`Visit::up_at`). It's its section's (the tab, and the drawers the page showed): another
+  shown, it's gone at once.
   Sorting the message open in the main window (an action that moves it, `Done::to`) goes on to
   the one under it in the list it was opened from, or the list's first, or the list, emptied
   (`Root::go_on`, `mail_list::next_after_sorting`); ⌘Z goes back to its page while the page is

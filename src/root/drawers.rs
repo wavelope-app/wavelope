@@ -143,10 +143,13 @@ const SUNK: f32 = ROW_TOP + 16.;
 
 /// A drawer the page doesn't show, come up for a flight to it (or out of it, undone): the page's
 /// drawers sink, it rises alone, and once the flight's over it stays `VISIT_STAY`, sinks, and they
-/// rise back. All of it on one clock, from `started`.
+/// rise back. All of it on one clock, from `started`. It's its section's: another tab, or a page
+/// with other drawers, and it's gone at once, theirs in their place.
 pub(super) struct Visit {
     pub(super) drawer: Mailbox,
     started: Instant,
+    /// The tab open as it came up, and the drawers the page showed (`Root::drawers_shown`).
+    section: (Tab, Option<Tab>),
     /// The page had drawers as it came up: they sink first, and it rises after.
     over_drawers: bool,
     /// When the flight it came up for was over (another one, and it's on again).
@@ -158,12 +161,13 @@ pub(super) struct Visit {
 }
 
 impl Visit {
-    fn new(drawer: Mailbox, over_drawers: bool, now: Instant) -> Self {
+    fn new(drawer: Mailbox, section: (Tab, Option<Tab>), now: Instant) -> Self {
         debug_log(format_args!("drawer {} came up", drawer.code()));
         Self {
             drawer,
             started: now,
-            over_drawers,
+            section,
+            over_drawers: section.1.is_some(),
             flown: None,
             leaving: false,
             woken: false,
@@ -302,11 +306,18 @@ impl Root {
     /// Each frame: a flight just begun to a drawer the page doesn't show (or one about to come
     /// back out of it, undone: `decide_visit`, as the page is in its first frame, gone on from
     /// what was sorted, or back from writing) has it come up (`Visit`); another page after that
-    /// brings none. Once the flight's over, it goes back down after its stay. The page's own
-    /// drawers having it (another page), it's theirs again.
+    /// brings none. Once the flight's over, it goes back down after its stay. Another section
+    /// shown (a tab, or a page with other drawers), it's gone at once, theirs in their place.
     pub(super) fn keep_visit(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let now = crate::now(cx);
         let home = self.drawers_shown(cx);
+        let section = (self.open_tab(), home);
+        if let Some(visit) = &self.visit
+            && visit.section != section
+        {
+            debug_log(format_args!("drawer {} gone", visit.drawer.code()));
+            self.visit = None;
+        }
         let for_drawer = (self.flight.as_ref().map(|flight| flight.to))
             .or(self.returning.as_ref().map(|returning| returning.from))
             .filter(|mailbox| Tab::of(*mailbox).drawers().contains(mailbox));
@@ -320,14 +331,7 @@ impl Root {
                 .as_ref()
                 .is_some_and(|visit| up_for(visit, mailbox))
         {
-            self.visit = Some(Visit::new(mailbox, home.is_some(), now));
-        }
-        // The page's drawers have it now: it's theirs.
-        if let Some(visit) = &self.visit
-            && for_drawer == Some(visit.drawer)
-            && at_home(visit.drawer)
-        {
-            self.visit = None;
+            self.visit = Some(Visit::new(mailbox, section, now));
         }
         if let Some(visit) = &mut self.visit {
             if wanted.is_some_and(|mailbox| up_for(visit, mailbox)) {
@@ -641,7 +645,7 @@ mod tests {
     #[test]
     fn a_drawer_comes_up_once_the_page_s_have_sunk_and_goes_back_down_3_s_after_its_flight() {
         let start = Instant::now();
-        let mut visit = Visit::new(Mailbox::Trash, true, start);
+        let mut visit = Visit::new(Mailbox::Trash, (Tab::Writings, Some(Tab::Writings)), start);
         // The page's drawers sink first; it rises after, and is up at `up_at`.
         assert_eq!(visit.sunk(start), 1.);
         assert_eq!(visit.home_sunk(start), 0.);
@@ -662,7 +666,7 @@ mod tests {
         assert_eq!(visit.home_sunk(over), 0.);
         assert!(visit.is_over(over));
         // With no drawers on the page, it rises at once.
-        let alone = Visit::new(Mailbox::Later, false, start);
+        let alone = Visit::new(Mailbox::Later, (Tab::News, None), start);
         assert_eq!(alone.up_at(), at(start, RISE as u64));
         assert!(alone.sunk(at(start, 100)) < 1.);
     }
