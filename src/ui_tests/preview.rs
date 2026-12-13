@@ -1,12 +1,10 @@
 //! The preview's threads (`sample::scenarios`, what `script/preview` adds): at the top of Sort
-//! through, their subjects saying what they show; the group thread's memos with each contact's
-//! face before their name, mine with a Bcc; fourteen people wrapping onto more lines; people no
-//! contact has, no picture.
+//! through, their subjects saying what they show; the group thread's memos, mine with a Bcc;
+//! fourteen people wrapping onto more lines; people no contact has, no card for them.
 
 use std::time::Duration;
 
 use super::{Checked, Ui};
-use crate::memo::PICTURE;
 
 /// Selects message `id` in the list shown, from its top, with j: `false` if it isn't there.
 fn select(ui: &mut Ui, id: i64) -> bool {
@@ -46,7 +44,7 @@ pub fn run(ui: &mut Ui) -> Checked {
     )?;
     ui.shot("sort-through");
 
-    ui.step("The group thread: everyone's memo, a face before each contact's name, mine a Bcc");
+    ui.step("The group thread: everyone's memo, mine with a Bcc");
     ui.key_logs(
         "enter",
         "Return opens it, four messages",
@@ -77,17 +75,9 @@ pub fn run(ui: &mut Ui) -> Checked {
         ui.check(&format!("email {id}: {memo}"), logged)?;
     }
     ui.shot("group-thread");
-    let zuzana = ui.at(&format!(
-        "picture of recipient zuzana@kralova.example of email {martin}"
-    ));
-    let face = zuzana.is_some_and(|at| ui.is_face(at, PICTURE));
-    ui.check(
-        "Zuzana in Cc, added by hand: her face before her name",
-        face,
-    )?;
     ui.key_logs("escape", "Escape: the list", "showed list")?;
 
-    ui.step("Fourteen people: their names wrap onto more lines, each contact's face before it");
+    ui.step("Fourteen people: their names wrap onto more lines");
     let fourteen = ui.id_of("Fourteen people: the names wrap onto more lines");
     let found = select(ui, fourteen);
     ui.check("its row", found)?;
@@ -107,19 +97,10 @@ pub fn run(ui: &mut Ui) -> Checked {
         &format!("Ondrej, the first after you, a line over Lenka ({first:?}, {last:?})"),
         matches!((first, last), (Some(first), Some(last)) if last.1 > first.1),
     )?;
-    let faces = ["ondrej@balaz.example", "lenka@bielikova.example"]
-        .iter()
-        .all(|address| {
-            ui.at(&format!(
-                "picture of recipient {address} of email {fourteen}"
-            ))
-            .is_some_and(|at| ui.is_face(at, PICTURE))
-        });
-    ui.check("their faces before their names", faces)?;
     ui.key_logs("escape", "Escape: the list", "showed list")?;
 
-    ui.step("People no contact has, in Cc: no picture");
-    let strangers = ui.id_of("People with no contact in Cc: no picture, their address on a hover");
+    ui.step("People no contact has, in Cc: their address on a hover, not a card");
+    let strangers = ui.id_of("People with no contact in Cc: their address on a hover");
     let found = select(ui, strangers);
     ui.check("its row", found)?;
     ui.key_logs(
@@ -131,19 +112,12 @@ pub fn run(ui: &mut Ui) -> Checked {
     )?;
     ui.wait(ms(500));
     ui.shot("no-contact");
-    let none = ["filip@hudec.example", "petra@moravcova.example"]
-        .iter()
-        .all(|address| {
-            ui.at(&format!(
-                "picture of recipient {address} of email {strangers}"
-            ))
-            .is_none()
-        });
-    let ondrej_face = ui
-        .at(&format!(
-            "picture of recipient ondrej@balaz.example of email {strangers}"
-        ))
-        .is_some_and(|at| ui.is_face(at, PICTURE));
-    ui.check("Filip and Petra none; Ondrej his face", none && ondrej_face)?;
+    let card = |ui: &Ui, address: &str| {
+        (ui.at(&format!("recipient {address} of email {strangers}"))).is_some()
+    };
+    let cards = card(ui, "ondrej@balaz.example")
+        && !card(ui, "filip@hudec.example")
+        && !card(ui, "petra@moravcova.example");
+    ui.check("Ondrej's name his card's; Filip's and Petra's none", cards)?;
     Ok(())
 }

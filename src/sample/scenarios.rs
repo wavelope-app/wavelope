@@ -196,7 +196,7 @@ const SCENARIOS: &[Scenario] = &[
         reply: None,
     },
     Scenario {
-        subject: "People with no contact in Cc: no picture, their address on a hover",
+        subject: "People with no contact in Cc: their address on a hover",
         messages: &[Message {
             cc: &[
                 "Filip Hudec <filip@hudec.example>",

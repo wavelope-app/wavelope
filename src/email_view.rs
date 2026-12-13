@@ -1642,7 +1642,7 @@ impl EmailView {
         } = sheet;
         let message = &self.messages[index];
         let id = message.email.id;
-        let memo = (message.memo.as_ref()).map(|memo| memo::render(memo, id, theme, cx));
+        let memo = (message.memo.as_ref()).map(|memo| memo::render(memo, id, theme));
         let body = render_body(message);
         let quote = message
             .has_quote

@@ -54,22 +54,6 @@ pub fn run(ui: &mut Ui) -> Checked {
     let at = ui.at(&name).expect("Jana's name in it");
     let text = ui.at(&format!("text of email {chata}")).expect("its text");
     ui.check("over the text", at.1 < text.1)?;
-    let picture = ui.at(&format!(
-        "picture of recipient jana.novakova@zoznam.sk of email {chata}"
-    ));
-    let face = picture.is_some_and(|at| ui.is_face(at, crate::memo::PICTURE));
-    let before = picture.is_some_and(|picture| picture.0 < at.0);
-    ui.check(
-        "her picture before her name, as on her pill (her face: none of her own)",
-        face && before,
-    )?;
-    let none = ["lucia@urbanova.sk", "me@example.com"]
-        .iter()
-        .all(|address| {
-            ui.at(&format!("picture of recipient {address} of email {chata}"))
-                .is_none()
-        });
-    ui.check("Lucia, no contact: no picture; you: none", none)?;
     ui.log_mark();
     ui.mouse_to(at);
     ui.wait(ms(400));

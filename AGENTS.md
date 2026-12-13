@@ -151,8 +151,7 @@ attachment's path: `images.rs`);
   as they change: `Spam, New sender`, or `none`; `email_view.rs`); `memo of email N: WHAT` (who
   it went to, as it shows and changes: `Memo::describe`, `reply to A (elsewhere); to you, Jana
   Nováková; cc …`; none for most mail), `recipient A of email N at X,Y` (a name in it with a
-  contact, their card on a hover), `picture of recipient A of email N at X,Y` (its picture before
-  it: `memo.rs`); `opened the original of email N
+  contact, their card on a hover: `memo.rs`); `opened the original of email N
   (remote content allowed)` (or `blocked`), `loaded the original of email N`, `closed the original
   of email N` (`original.rs`);
   `opened email N in a new window`, `closed the window of email N` (`email_window.rs`); `opened

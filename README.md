@@ -129,9 +129,8 @@ What it's for:
   the sheet, on its side.
 - **Who it went to.** At the top of a message's sheet, as a memo's header, are To and Cc (and Bcc
   on mine) in rows, as compose has them, a hairline under them: "you" first, in bold, then the
-  others by name, a contact's picture (or face) before their name as on their pill, their card as
-  the mouse rests on one (no contact: no picture, their address), the address where there's no
-  name. A Reply-To that isn't the sender is a row over them, "Reply to" and its
+  others by name, their card as the mouse rests on one (no contact: their address), the address
+  where there's no name. A Reply-To that isn't the sender is a row over them, "Reply to" and its
   address: red where its domain isn't the sender's (its tooltip saying where the message came
   from); gray where it is (a company's hello@). A message to you alone, yours to one person, or
   one naming nobody (a Bcc) has none (`references/recipients.html`, Memo).
@@ -712,8 +711,8 @@ opening the editor over her page and her picture her page (the card gone, and no
 her name before her card has shown opening her page with no card over it, and View → Contacts (no
 click, no key) taking the card with the page. One scenario (`preview`) starts with the preview's
 threads too (`sample::scenarios`): the group thread on top, each of its memos as it should be
-(mine with its Bcc), the fourteen wrapping onto more lines, a face before each contact's name and
-none before a stranger's. Each scenario's log, database and pictures (drawn by
+(mine with its Bcc), the fourteen wrapping onto more lines, a contact's name their card's and a
+stranger's not. Each scenario's log, database and pictures (drawn by
 the renderer: no title bar's buttons) are in `target/ui-tests/<scenario>/`, in Display P3 as the
 window draws them (the file says so).
 The app's animations and countdowns go by gpui's clock too (`crate::now`, the real one in the
