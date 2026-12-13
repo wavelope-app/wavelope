@@ -1042,13 +1042,23 @@ scenario_search() {
   key $KEY_ESCAPE
   check "Escape goes back to the results" wait_for 3 log_since "showed list"
   check "none pulled out again" wait_for 3 pulled_out_is none
+  log_mark
+  key $KEY_SLASH
+  check "/ searches again, leaving no gold dot on the result read" \
+    wait_for 3 log_since "no gold dot"
+  sleep 0.3
+  shot 10b-search-again
+  log_mark
+  key $KEY_RETURN
+  check "Return selects the first result" wait_for 3 log_since "selected email $best"
+  check "the gold dot on it" wait_for 3 log_since "gold dot on email $best"
   check "the search has an × in its corner" wait_for 3 log_has "clear search button at "
   position=$(grep -o "clear search button at [0-9]*,[0-9]*" "$log" | tail -1 | grep -o '[0-9]*,[0-9]*$')
   click "${position%,*}" "${position#*,}"
   check "a click on it empties the search" wait_for 3 log_since "cleared the search"
   check "and the results with it" wait_for 3 log_since 'loaded 0 emails for search ""'
   sleep 0.3
-  shot 10b-search-cleared
+  shot 10c-search-cleared
   type_text "faktura"
   check "the keyboard is in the search, for the next one" \
     wait_for 3 log_since 'loaded 1 emails for search "faktura"'

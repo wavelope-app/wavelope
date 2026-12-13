@@ -276,7 +276,9 @@ What it's for:
   Sent, it goes as HTML (our subset) and as text, from the same rich text; a draft keeps it.
 - **Messages in windows of their own**, from anywhere: `o`, or ⌘-click a row.
 - **Attachments on demand.** Their names and sizes are always shown; they download when opened.
-- **Search** ranks with SQLite FTS5's BM25 (subject weighing most), ignoring diacritics. The ×
+- **Search** ranks with SQLite FTS5's BM25 (subject weighing most), ignoring diacritics. While
+  the field has the keyboard (`/`, a click in it), nothing in the results is selected, no gold
+  dot left on the message read last; Return or ↓ goes on to them, the first selected. The ×
   in the field's corner empties it. In Contacts it searches contacts only ("Search contacts"):
   the index, only those whose name, company or one of whose addresses has every word typed, case
   and diacritics aside (`novak` finds Nováková); Return goes on to them, and back from one's page
@@ -747,7 +749,9 @@ page not jumping, then gliding to it), archives the whole thread with `a` on my 
 the next, ⌘Z bringing it back), goes from page to page with l and h, marks with m, opens the sent
 reply's thread in Sent (the mouse over it and a click making it the current one), searches (`/`,
 diacritics, BM25 order, `⌘A` in the field selecting rather than archiving, the × emptying it; no
-drawer pulled out over the results, the one its thread is in over a message opened), and deletes a
+drawer pulled out over the results, the one its thread is in over a message opened; `/` again
+leaving no gold dot, not even on a result opened with a click, Return selecting the first result),
+and deletes a
 thread in
 the Trash with the button under it and empties the Trash with the button under its last row (each
 clicked, in the middle; Escape at the question first, then Return), and shows the contacts (`⌘4`,
@@ -834,7 +838,8 @@ and closes it (no draft kept), and archives it, then opens the build in its own 
 under `x`'s question undoes nothing (macOS gives it to the Edit menu's Undo, greyed out there),
 searches (`/`, diacritics, BM25 order, `⌘A` in the
 field selecting rather than archiving, the × emptying it; no drawer pulled out over the results,
-the one its thread is in over a message opened), drags the window by its toolbar, and opens the
+the one its thread is in over a message opened; `/` again leaving no gold dot, Return selecting
+the first result), drags the window by its toolbar, and opens the
 settings and the shortcuts. Each step is checked against the app's log (`WATERWAY_DEBUG`) and the
 database. A scenario stops at its first failed check (a screenshot, `failed-<scenario>.png`, and the
 end of its app log say where it was), and the next one starts; at the end, each one's count of

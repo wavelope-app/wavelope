@@ -1,7 +1,9 @@
 //! Search: `/` from News, a query typed (diacritics ignored; a digit typed, not a tab shown; ⌘A
 //! selecting it, not archiving), the best match first (BM25, as the store ranks), no drawer pulled
-//! out over the results and the one its thread is in over it opened, the × emptying the search with
-//! the keyboard still in it. Also the VM's (`full`), typed through macOS's text system.
+//! out over the results and the one its thread is in over it opened, `/` again leaving no gold dot
+//! (not even on the result a click opened) and Return selecting the first result, the × emptying
+//! the search with the keyboard still in it. Also the VM's (`full`), typed through macOS's text
+//! system.
 
 use std::time::Duration;
 
@@ -75,6 +77,44 @@ pub fn run(ui: &mut Ui) -> Checked {
     ui.key_logs("escape", "Escape goes back to the results", "showed list")?;
     let pulled_out = ui.pulled_out();
     ui.equals("none pulled out again", pulled_out.as_str(), "none")?;
+
+    ui.step("Searching again leaves nothing selected; Return selects the first result");
+    // The next result, opened with a click: the mouse picked it on its way there.
+    ui.key("j");
+    let next = ui.selected().filter(|&id| id != best);
+    ui.check("j selects the next result", next.is_some())?;
+    let next = next.unwrap();
+    let at = ui.at(&format!("email {next} in the list"));
+    ui.check("drawn with the gold dot", at.is_some())?;
+    ui.mouse_to(at.unwrap());
+    ui.log_mark();
+    ui.click(at.unwrap());
+    let opened = ui.log_since(&format!("opened email {next}"));
+    ui.check("a click opens it", opened)?;
+    ui.key_logs("escape", "Escape: back to the results", "showed list")?;
+    ui.log_mark();
+    ui.key_logs("/", "/ searches again", "showed search")?;
+    ui.wait(ms(100));
+    let dot = ui
+        .lines_since()
+        .into_iter()
+        .rev()
+        .find(|line| line.starts_with("gold dot on email ") || line == "no gold dot");
+    ui.equals(
+        "no gold dot is left on the result read last",
+        dot.as_deref(),
+        Some("no gold dot"),
+    )?;
+    ui.shot("search-again");
+    ui.log_mark();
+    ui.key("enter");
+    let first = ui.log_since(&format!("selected email {best}"));
+    ui.check("Return selects the first result", first)?;
+    let dotted = ui.log_since(&format!("gold dot on email {best}"));
+    ui.check("the gold dot on it", dotted)?;
+    ui.wait(ms(300));
+    ui.shot("search-return");
+
     let clear = ui.at("clear search button");
     ui.check("the search has an × in its corner", clear.is_some())?;
     ui.log_mark();

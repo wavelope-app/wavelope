@@ -299,6 +299,8 @@ pub struct MailList {
     marked_rows: HashSet<ThreadId>,
     /// The rows marked as last logged (`marked emails: …`).
     logged_marks: Vec<EmailId>,
+    /// The message with the gold dot as last logged (`gold dot on email N`, `no gold dot`).
+    logged_dot: Option<EmailId>,
 }
 
 impl EventEmitter<MailListEvent> for MailList {}
@@ -327,6 +329,7 @@ impl MailList {
             marks: Marks::default(),
             marked_rows: HashSet::new(),
             logged_marks: Vec::new(),
+            logged_dot: None,
         };
         this.reload(cx);
         this
@@ -337,6 +340,8 @@ impl MailList {
             self.title_shown = matches!(mode, ListMode::Mailbox(_)).then(|| crate::now(cx));
             self.mode = mode;
             self.selected = None;
+            // Another list: nothing of it is under the mouse until the mouse moves.
+            self.hovered = None;
             self.glide = None;
             self.marks.clear();
             self.emails.clear();
@@ -349,6 +354,15 @@ impl MailList {
     pub fn selected(&self) -> Option<EmailId> {
         self.selected
             .filter(|id| self.emails.iter().any(|email| email.id == *id))
+    }
+
+    /// Nothing selected, and nothing picked by the mouse: the search shown, its field has the
+    /// keyboard, and no gold dot is left on a row from before. Return or ↓ selects the first
+    /// result (`select_first`), and the mouse moving over one picks it.
+    pub fn deselect(&mut self, cx: &mut Context<Self>) {
+        self.selected = None;
+        self.hovered = None;
+        cx.notify();
     }
 
     pub fn mode(&self) -> &ListMode {
@@ -410,8 +424,10 @@ impl MailList {
         {
             self.set_selected(row);
         }
-        // Something is always selected, for the keyboard: the first message to start with.
-        if self.selected().is_none() && !self.emails.is_empty() {
+        // Something is always selected, for the keyboard: the first message to start with. Not
+        // in a search's results while none is (the keyboard's in the field, `deselect`).
+        let waits = selected_index.is_none() && matches!(self.mode, ListMode::Search(_));
+        if self.selected().is_none() && !self.emails.is_empty() && !waits {
             let index = selected_index.unwrap_or(0).min(self.emails.len() - 1);
             self.set_selected(self.emails[index].id);
         }
@@ -794,6 +810,19 @@ impl MailList {
             self.selected()
         } else {
             self.hovered
+                .filter(|id| self.emails.iter().any(|email| email.id == *id))
+        }
+    }
+
+    /// Logs the gold dot when it moves, or goes (`gold dot on email N`, `no gold dot`).
+    fn note_dot(&mut self, window: &Window) {
+        let dotted = self.dotted(window);
+        if dotted != self.logged_dot {
+            self.logged_dot = dotted;
+            match dotted {
+                Some(id) => log(format_args!("gold dot on email {id}")),
+                None => log(format_args!("no gold dot")),
+            }
         }
     }
 
@@ -2175,6 +2204,7 @@ impl Render for MailList {
         self.column_width = layout.sheet_width;
         self.keep_gliding(window, cx);
         self.drop_left(crate::now(cx));
+        self.note_dot(window);
         self.marked_rows = match self.marks.is_empty() {
             true => HashSet::new(),
             false => (self

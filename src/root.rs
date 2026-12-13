@@ -374,6 +374,13 @@ impl Root {
                     | TextFieldEvent::OpenLink(_) => {}
                 },
             ),
+            // The search's field taking the keyboard (`/`, a click in it, back to it): nothing in
+            // its results stays selected, no gold dot left on one. Return or ↓ selects the first.
+            cx.on_focus(&search.focus_handle(cx), window, |this, _, cx| {
+                if this.searching && !this.in_contacts {
+                    this.list.update(cx, |list, cx| list.deselect(cx));
+                }
+            }),
             cx.subscribe_in(&mail::mail(cx), window, |this, _, event, window, cx| {
                 this.mail_changed(event, window, cx)
             }),
@@ -1413,9 +1420,13 @@ impl Root {
             self.contacts
                 .update(cx, |contacts, cx| contacts.set_query(&query, cx));
         } else {
+            // Nothing selected while the field has the keyboard (also as it takes it, in `new`),
+            // even with the field focused already. Return or ↓ selects the first.
             self.page = Page::List;
-            self.list
-                .update(cx, |list, cx| list.set_mode(ListMode::Search(query), cx));
+            self.list.update(cx, |list, cx| {
+                list.set_mode(ListMode::Search(query), cx);
+                list.deselect(cx);
+            });
         }
         let placeholder = if self.in_contacts {
             "Search contacts"
