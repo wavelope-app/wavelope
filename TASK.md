@@ -269,11 +269,11 @@ Reorganize top navigation/sections:
 
 Sent and Drafts is merged under Writings, and the new Writings section has got "Sent" and "Drafts" drawers. Writing a new email moves you to the Writings section and the Sent and Drafts drawers are on the bottom. Escaping from writing a new email animates into the Drafts drawer and lands you on the Draft inbox.
 
-News section should no longer have drawers.
+News section should no longer have drawers on the bottom.
 
-When an email is moved to a particular drawer, from a screen that doesn't have drawers, like Contacts or News, the particular drawer should slide up from the bottom, accept the animation (email moving into it) and then slide down again after 3 seconds.
+When an email is moved to a particular drawer, from a screen that doesn't have drawers, like News, the particular drawer should slide up from the bottom, accept the animation (email moving into it) and then slide down again after 3 seconds. If the section has different set of drawers, compared to the one an email moves to via an animation, the current set of drawers first slides down, the one we're moving an email to slides up, accepts the animation and once it's gone, the previous drawers slide back into place.
 
-Contacts has drawers too: Approved, New senders, Blocked.
+Contacts is split into drawers: Approved, New senders, Blocked.
 
 ## Phase 6
 
