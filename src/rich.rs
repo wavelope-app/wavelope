@@ -598,7 +598,25 @@ impl Rich {
 
     pub fn from_json(json: &str) -> Option<Self> {
         let rich: Rich = serde_json::from_str(json).ok()?;
-        (rich.paragraphs.len() == rich.text.split('\n').count()).then_some(rich)
+        if rich.paragraphs.len() != rich.text.split('\n').count() {
+            return None;
+        }
+        let mut previous = 0;
+        let mut image_end = 0;
+        for span in &rich.spans {
+            let text = rich.text.get(span.range.clone())?;
+            if span.range.start < previous || text.contains('\n') {
+                return None;
+            }
+            if matches!(span.style, Style::Image(_)) {
+                if span.range.start < image_end || !text.starts_with(IMAGE) {
+                    return None;
+                }
+                image_end = span.range.end;
+            }
+            previous = span.range.start;
+        }
+        Some(rich)
     }
 
     // MARK: Out
@@ -1390,6 +1408,21 @@ impl Builder {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn malformed_cached_spans_fall_back_to_the_plain_body() {
+        let mut rich = Rich::plain("é\nabc");
+        for range in [1..2, 0..10, 0..4] {
+            rich.spans = vec![Span {
+                range,
+                style: Style::Bold,
+            }];
+            assert!(Rich::from_json(&rich.to_json()).is_none());
+        }
+        assert!(!external_link("file:///tmp/message"));
+        assert!(!external_link("http://x.example/\n"));
+        assert!(external_link("HTTPS://example.com/"));
+    }
 
     #[test]
     fn a_reply_being_written_keeps_its_quote_aside() {

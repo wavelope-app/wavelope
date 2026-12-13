@@ -98,7 +98,7 @@ fn mark_outlook_quote(lines: &mut [(u8, String)]) {
         .collect();
     if let Some(start) = outlook_original(&view, false) {
         for (depth, _) in &mut lines[start..] {
-            *depth += 1;
+            *depth = depth.saturating_add(1);
         }
     }
 }

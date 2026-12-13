@@ -122,7 +122,7 @@ pub fn reply_body(email: &Email) -> Rich {
     ));
     let mut quoted = rich::shown(email).without_decoration();
     for paragraph in &mut quoted.paragraphs {
-        paragraph.quote += 1;
+        paragraph.quote = paragraph.quote.saturating_add(1);
     }
     body.append(&quoted.with_signature(""));
     body
@@ -193,6 +193,10 @@ mod tests {
         );
         assert_eq!(reply.paragraphs[0].quote, 0);
         assert_eq!(reply.paragraphs.last().unwrap().quote, 1);
+        let mut deep = email.clone();
+        deep.rich = None;
+        deep.body = format!("{} text", ">".repeat(300));
+        assert_eq!(reply_body(&deep).paragraphs.last().unwrap().quote, u8::MAX);
         let forward = forward_body(&email);
         assert!(forward.to_text().ends_with("\n\nAhoj,\n\nako sa máš?"));
         assert!(

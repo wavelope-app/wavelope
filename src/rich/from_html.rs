@@ -7,7 +7,7 @@
 
 use std::collections::HashSet;
 
-use ego_tree::NodeId;
+use ego_tree::{NodeId, iter::Edge};
 use scraper::{ElementRef, Html, Node, Selector};
 
 use super::from_text::{outlook_original, strip_padding};
@@ -18,6 +18,18 @@ const LONGEST_CELL: usize = 300;
 
 pub fn from_html(html: &str) -> Rich {
     let document = Html::parse_document(html);
+    // Bound both recursive walks (formatting and measuring table cells) before either starts.
+    // The parser's tree traversal itself is iterative.
+    let mut depth = 0;
+    for edge in document.root_element().traverse() {
+        match edge {
+            Edge::Open(_) => depth += 1,
+            Edge::Close(_) => depth -= 1,
+        }
+        if depth > 80 {
+            return flattened(&document);
+        }
+    }
     let hidden = hidden_by_rules(&document);
     let outlook_forward = outlook_forward(&document);
     let mut walker = Walker {
@@ -39,6 +51,35 @@ pub fn from_html(html: &str) -> Rich {
     rich
 }
 
+/// Keep the visible text of deeply nested mail without recursing or loading its images.
+fn flattened(document: &Html) -> Rich {
+    let hidden = hidden_by_rules(document);
+    let mut skipped = None;
+    let mut builder = Builder::new();
+    for edge in document.root_element().traverse() {
+        match edge {
+            Edge::Close(node) if skipped == Some(node.id()) => skipped = None,
+            Edge::Open(node) if skipped.is_none() => match node.value() {
+                Node::Element(value)
+                    if is_dropped(value.name())
+                        || hidden.contains(&node.id())
+                        || value.attr("hidden").is_some()
+                        || hides(value.attr("style").unwrap_or("")) =>
+                {
+                    skipped = Some(node.id())
+                }
+                Node::Text(text) => {
+                    builder.text(&strip_padding(text), true);
+                    builder.text(" ", true);
+                }
+                _ => {}
+            },
+            _ => {}
+        }
+    }
+    builder.finish()
+}
+
 /// An original that isn't quoted, under a block of its headers that no element marks (Outlook
 /// on the desktop: `From:`, `Sent:`, `To:`, `Subject:` in a box of their own; centrum.sk: `> Od:`
 /// … under a line of underscores): from there on, it's a quote, as in a text part
@@ -51,7 +92,7 @@ fn mark_outlook_original(rich: &mut Rich) {
         .collect();
     if let Some(start) = outlook_original(&lines, true) {
         for paragraph in &mut rich.paragraphs[start..] {
-            paragraph.quote += 1;
+            paragraph.quote = paragraph.quote.saturating_add(1);
         }
     }
 }
@@ -572,7 +613,7 @@ fn hidden_by_rules(document: &Html) -> HashSet<NodeId> {
             for selector in selectors.split(',') {
                 let selector = selector.trim();
                 // Pseudo-classes (`:hover`) and pseudo-elements don't hide the element itself.
-                if selector.is_empty() || selector.contains(':') {
+                if selector.is_empty() || selector.len() > 512 || selector.contains(':') {
                     continue;
                 }
                 if let Ok(selector) = Selector::parse(selector) {
@@ -687,6 +728,18 @@ fn outlook_forward(document: &Html) -> bool {
 mod tests {
     use super::*;
     use crate::rich::{IMAGE, Picture, link_at};
+
+    #[test]
+    fn deeply_nested_tables_fall_back_to_visible_text() {
+        let html = format!(
+            "<table><tr><td>{}hello<script>hidden</script>{}</td><td>world</td></tr></table>",
+            "<blockquote>".repeat(512),
+            "</blockquote>".repeat(512)
+        );
+        let rich = from_html(&html);
+        assert_eq!(rich.text, "hello world");
+        assert!(rich.spans.is_empty());
+    }
 
     fn spans(rich: &Rich, pick: impl Fn(&Style) -> bool) -> Vec<&str> {
         rich.spans

@@ -329,9 +329,9 @@ What it's for:
   up the same way first, to let the envelope out. It's the page's section's: another tab shown
   while it's up (or a page with other drawers), it's gone at once, theirs in place.
 - **Mail in Waterway's own type.** A message shows in the app's font, size and colors, light and
-  dark, never the sender's layout: from its HTML, through a simple subset of it (paragraphs,
-  headings, lists, quotes, links, bold, italics), or from its text part when it has no HTML,
-  tidied (links a newsletter wrote out as `text ( URL )` show as their text). Headings are
+  dark. Waterway keeps a subset of HTML (paragraphs, headings, lists, quotes, links, bold and
+  italics). Very deeply nested HTML falls back to visible text. In plain text, links a newsletter
+  wrote out as `text ( URL )` show as their text. Headings are
   larger, list items have their bullets and numbers, quotes a bar and muted text, links the
   accent color; a click on a link (not a drag) opens it in the browser. A table's data (a
   receipt's items, say) is in columns, each as wide as its widest cell (when they don't fit,

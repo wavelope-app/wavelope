@@ -53,7 +53,7 @@ impl Rich {
             let paragraph = if kinds && brings {
                 Paragraph {
                     kind: from.kind,
-                    quote: host.quote + from.quote,
+                    quote: host.quote.saturating_add(from.quote),
                 }
             } else if index == 0 {
                 host.clone()

@@ -1244,7 +1244,7 @@ impl TextField {
         if let Some(paragraph) = self.paragraphs.get_mut(line) {
             match kind {
                 Some(kind) => paragraph.kind = kind,
-                None => paragraph.quote += 1,
+                None => paragraph.quote = paragraph.quote.saturating_add(1),
             }
         }
         self.last_edit = None;
@@ -1724,7 +1724,7 @@ impl TextField {
         self.change_paragraphs(lines, window, cx, |paragraph| {
             if let Kind::Item { depth, .. } = &mut paragraph.kind {
                 *depth = if deeper {
-                    (*depth + 1).min(MAX_DEPTH)
+                    depth.saturating_add(1).min(MAX_DEPTH)
                 } else {
                     depth.saturating_sub(1)
                 };
