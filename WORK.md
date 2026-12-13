@@ -20,6 +20,11 @@ Waterway from Phase 5.4 onward. See [TASK.md](TASK.md) for the brief and Git his
 
 ## Done
 
+### 2026-12-13 — OR in search
+
+- [x] Mail and contacts search take `OR` (in capitals only; `or` is a word), brackets to group and quoted phrases, as Gmail does without its curly braces. One parser, `src/query.rs`, reads what's typed; the store renders it as an FTS5 query with every term quoted, so FTS5's own syntax (`NOT`, `column:`) stays plain words, and contacts match it by substring as before. Straight, curly and Slovak `„…“` quotes all make a phrase. A query still being typed searches as far as it goes: a dangling `OR` is dropped, an open bracket or quote closes at the end, and an open phrase's last word is a prefix.
+- [x] 9 new unit tests cover the parser, FTS5 queries and contact matching. All 319 unit tests and 1,068 off-screen checks passed, including `OR`, lowercase `or`, a phrase and brackets in both searches. The VM's `core search contacts` passed 219 checks (`target/e2e-vm/20261213-152429/`), with `"website redesign" OR (faktura november)` typed through macOS's text system finding both threads.
+
 ### 2026-12-13 — Markdown without a fixed line width
 
 - [x] Unwrapped every tracked Markdown file so each paragraph, list item and table row is one line. Front matter, code fences, tables and HTML are unchanged. Pandoc's GFM syntax tree, with soft breaks read as spaces, is the same for every file before and after. A copy with one word changed was reported as different. AGENTS.md now asks for Markdown without a fixed line width. `references/mail/README.md` is outside Git and was left alone.
