@@ -240,14 +240,30 @@ Phase 5 call it Phase 5.
       a discarded draft.
 - [x] ⌃D and ⌃U on the contacts' index (the operator's ask), as on a list of mail: what both
       share is `list_scroll.rs`.
+- [x] The memo always shows (the operator's ask, after the preview): "To you" on a message to me
+      alone, "To Jana" on mine to her. A reply to one person in a group thread, or to a
+      Reply-To, showed nothing before, as if it had gone to everyone. One of theirs naming nobody
+      says "Bcc you"; only mine naming nobody (unsent) has none. The preview's last thread is "To
+      you alone: the memo says so".
+- [x] A Reply-To plain (the operator's ask): the memo's "Reply to" row has no red or gray and no
+      ↩, as plain as To and Cc (its tooltip still says where the message came from, and to
+      check one at another domain); writing a reply, its address in To is a pill as any other,
+      with no ↩ to swap it for the sender's (`pills::ReplyToCue`, `swap_reply_to` gone).
 - Decision: an address someone else has is refused, not moved: moving it took their mail
   without a word. Merging is the way to make two contacts one, and the refusal says so.
 - Decision: a sender approved already isn't refused `q` in Spam: there's still the move to do.
 - Decision: no Reply and Reply all: the one reply is to everyone, and Cc is where the others
   go, so taking them out is one × each.
-- Tests: unit 290; off screen 938 (a new scenario, `merge`; `edit-contact`'s refusal; `spam`'s
+- Decision: the memo on every message, not only where it says something unusual: a reply
+  narrowed to one person in a group thread looked the same as one to everyone. (A thread
+  query to show it only then was the first idea; the operator chose always.)
+- Tests, before the memo and the Reply-To: unit 290; off screen 938 (a new scenario, `merge`; `edit-contact`'s refusal; `spam`'s
   `q` on the prize; `pills`' reply to all; `compose`'s ⌫ on a draft and discard, both undone;
-  `contacts`' ⌃D and ⌃U). The VM's full suite 270 (`target/e2e-vm/20261213-103433/`).
+  `contacts`' ⌃D and ⌃U). The VM's full suite 270 (`target/e2e-vm/20261213-103433/`). The memo
+  always: unit 290, off screen 937 (`memo`, Jana's dinner to you; `archive`'s ⌃D down the
+  roadmap's thread, taller now, may stop on my short reply), the VM's full suite 270
+  (`target/e2e-vm/20261213-110021/`). The Reply-To plain: off screen 933, the VM's `core` 143
+  (`target/e2e-vm/20261213-110429/`).
 
 ### 2026-12-13: No counts on the tabs
 
