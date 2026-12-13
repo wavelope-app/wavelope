@@ -1675,6 +1675,10 @@ impl ComposeView {
                 let (kind, label) = pills::label(address, &self.contacts);
                 let cue = (self.reply_to.as_ref())
                     .filter(|cue| cue.address.eq_ignore_ascii_case(&address.email));
+                let picture = (kind == pills::Kind::Contact)
+                    .then(|| pills::contact_of(address, &self.contacts))
+                    .flatten()
+                    .and_then(|contact| avatars::of(contact.id, cx));
                 let look = pills::Look {
                     kind,
                     label,
@@ -1682,6 +1686,7 @@ impl ComposeView {
                     tip: pills::tip(address, kind, &self.contacts, cue),
                     selected: selected == Some(index),
                     cue: cue.map(|cue| cue.elsewhere),
+                    picture,
                 };
                 let down = cx.listener(move |this, event: &MouseDownEvent, window, cx| {
                     cx.stop_propagation();

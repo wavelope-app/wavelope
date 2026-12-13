@@ -304,7 +304,7 @@ pub fn run(ui: &mut Ui) -> Checked {
         "her name under it",
         name.1 - top > crate::margin::PICTURE as i32,
     )?;
-    let face = ui.is_face(picture);
+    let face = ui.is_face(picture, crate::margin::PICTURE);
     ui.check("hers, not her face", !face)?;
     ui.log_mark();
     ui.click(picture);
@@ -328,7 +328,7 @@ pub fn run(ui: &mut Ui) -> Checked {
     let picture = ui
         .at(&format!("picture of email {message}"))
         .expect("a picture beside it still");
-    let face = ui.is_face(picture);
+    let face = ui.is_face(picture, crate::margin::PICTURE);
     ui.check(
         "her face beside it now, in her colors (not a silhouette)",
         face,

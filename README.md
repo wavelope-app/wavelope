@@ -220,9 +220,9 @@ What it's for:
   them; ⌘Z takes one back. An address typed whole is the one put in; one in the field already
   isn't suggested.
 - **Recipients as pills.** In To, Cc and Bcc each recipient is a pill, outlined in blue, with an ×
-  to take it away (`references/address-pills.html`: Outlined, no pictures, long lists wrapping):
-  a contact's by their name; an address no contact has gray, the address itself; what isn't an
-  address red, a wavy line under it. A comma or a semicolon finishes one as it's typed (the
+  to take it away (`references/address-pills.html`: Outlined, long lists wrapping): a contact's by
+  their name, their picture (or face) at its left end; an address no contact has gray, the address
+  itself, no picture; what isn't an address red, a wavy line under it. A comma or a semicolon finishes one as it's typed (the
   contact suggested for it, if there is one), and so does leaving the field. ⌫ at the start of
   what's typed selects the last pill (filled in blue, showing which address of theirs it is), ⌫
   again or ⌦ takes it away, ← and → go along them (past the last, back to typing), a double-click

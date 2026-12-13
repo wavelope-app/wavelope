@@ -1,7 +1,8 @@
 //! Recipients in To, Cc and Bcc as pills, the operator's pick from
-//! `references/address-pills.html` (Outlined, no pictures, the Reply-To's cue on the pill alone,
-//! long lists wrapping): each a rounded outline in the accent's tint, with its contact's name, and
-//! an × to take it away. An address no contact has is a gray pill of the address (in mono); what
+//! `references/address-pills.html` (Outlined, the Reply-To's cue on the pill alone, long lists
+//! wrapping), and since, a contact's picture at its left end (theirs or their face: `avatars.rs`):
+//! each a rounded outline in the accent's tint, with its contact's name, and an × to take it
+//! away. An address no contact has is a gray pill of the address (in mono); what
 //! isn't an address at all is red, a wavy line under it, to fix before sending. Selected (⌫, ←, a
 //! click), a pill fills with the tint and shows its address too, so which of a contact's it is
 //! shows before sending.
@@ -14,20 +15,25 @@
 //!
 //! What's typed, picked and taken away is `ComposeView`'s; here, what a pill is and how it looks.
 
+use std::sync::Arc;
+
 use gpui::{
-    AnyElement, App, FontWeight, Hsla, MouseButton, MouseDownEvent, SharedString, Window, canvas,
-    div, prelude::*, px,
+    AnyElement, App, FontWeight, Hsla, Image, MouseButton, MouseDownEvent, SharedString, Window,
+    canvas, div, prelude::*, px,
 };
 
 use crate::address::{self, Address};
 use crate::layout::log_position;
+use crate::margin;
 use crate::memo;
 use crate::store::{Contact, Email};
-use crate::theme::{self, Theme, ui_px};
+use crate::theme::{self, Theme, UI_SCALE, ui_px};
 use crate::ui::{self, icon};
 
 /// A pill's height, and its text (in the interface's scale).
 pub const HEIGHT: f32 = 28.5;
+/// The picture at its left end, across: the room around it inside the pill as on its left.
+pub const PICTURE: f32 = HEIGHT * UI_SCALE - 6.;
 const SIZE: f32 = 15.;
 /// The × at its end, and the ↩ at its start, across.
 const REMOVE: f32 = 22.;
@@ -64,6 +70,13 @@ impl ReplyToCue {
     }
 }
 
+/// The contact among `contacts` whose `address` is.
+pub fn contact_of<'a>(address: &Address, contacts: &'a [Contact]) -> Option<&'a Contact> {
+    contacts.iter().find(|contact| {
+        (contact.addresses.iter()).any(|theirs| theirs.eq_ignore_ascii_case(&address.email))
+    })
+}
+
 /// What a pill for `address` is, among `contacts`, and what it says: a contact's name (the name
 /// it came with, or the address, if theirs has none); for no contact's, the address; for what
 /// isn't an address, what was typed.
@@ -71,9 +84,7 @@ pub fn label(address: &Address, contacts: &[Contact]) -> (Kind, String) {
     if !address::is_valid(&address.email) {
         return (Kind::Invalid, address.email.clone());
     }
-    let contact = contacts.iter().find(|contact| {
-        (contact.addresses.iter()).any(|theirs| theirs.eq_ignore_ascii_case(&address.email))
-    });
+    let contact = contact_of(address, contacts);
     let named = |name: &str| {
         let name = name.trim();
         (!name.is_empty()).then(|| name.to_string())
@@ -108,9 +119,7 @@ pub fn tip(
         Kind::Invalid => "Not an address: double-click to fix it".into(),
         Kind::Unknown => format!("{}\nNo contact has this address", address.email),
         Kind::Contact => {
-            let contact = contacts.iter().find(|contact| {
-                (contact.addresses.iter()).any(|a| a.eq_ignore_ascii_case(&address.email))
-            });
+            let contact = contact_of(address, contacts);
             let shown = match contact.map(|contact| contact.name.trim()) {
                 Some(name) if !name.is_empty() => format!("{name} · {}", address.email),
                 _ => address.email.clone(),
@@ -136,10 +145,13 @@ pub struct Look {
     pub selected: bool,
     /// The Reply-To's ↩ on it: at another domain than the sender's (red), or not.
     pub cue: Option<bool>,
+    /// Its contact's picture (or face), at its left end: a contact's pill's.
+    pub picture: Option<Arc<Image>>,
 }
 
-/// The pill `look`, logged as `pill A in FIELD`, its × as `remove A from FIELD` and its ↩ as
-/// `reply-to cue of A` (where they are, for the tests to click). `down` runs as it's pressed (a
+/// The pill `look`, logged as `pill A in FIELD`, its × as `remove A from FIELD`, its ↩ as
+/// `reply-to cue of A` and its picture as `picture on pill A in FIELD` (where they are, for the
+/// tests to click and look at). `down` runs as it's pressed (a
 /// click selects it, a double-click edits it), `remove` as its × is, `cue` as its ↩ is.
 pub fn render(
     field: &'static str,
@@ -156,6 +168,7 @@ pub fn render(
         tip,
         selected,
         cue: reply_to,
+        picture,
     } = look;
     let transparent = Hsla::transparent_black();
     let (background, mut border, mut width, text) = match (kind, selected) {
@@ -245,6 +258,13 @@ pub fn render(
         .child(icon("icons/x.svg", 14., x_color))
         .on_mouse_down(MouseButton::Left, remove)
         .child(position(remove_what));
+    // Its left end, as round as the pill, the room around it all the same.
+    let picture = picture.map(|image| {
+        let what = format!("picture on pill {address} in {field}");
+        margin::picture_of(PICTURE, Some(image), theme)
+            .relative()
+            .child(position(what))
+    });
     let what = format!("pill {address} in {field}");
     div()
         .id(SharedString::from(what.clone()))
@@ -255,7 +275,7 @@ pub fn render(
         .flex()
         .items_center()
         .gap(px(6.))
-        .pl(px(11.))
+        .pl(px(if picture.is_some() { 2. } else { 11. }))
         .pr(px(3.))
         .rounded_full()
         .bg(background)
@@ -267,6 +287,7 @@ pub fn render(
         .cursor_default()
         .tooltip(ui::tooltip_text(tip))
         .on_mouse_down(MouseButton::Left, down)
+        .children(picture)
         .children(badge)
         .child(shown)
         .child(x)

@@ -921,13 +921,13 @@ impl Ui {
         [pixel[0], pixel[1], pixel[2]]
     }
 
-    /// Whether the picture whose middle is at `at` (`picture of email N`, a picture
-    /// `margin::PICTURE` across) is a face (`faces.rs`): its head's cream above its middle.
-    pub fn is_face(&mut self, at: (i32, i32)) -> bool {
+    /// Whether the picture whose middle is at `at` (`picture of email N`), `size` across, is a
+    /// face (`faces.rs`): its head's cream above its middle.
+    pub fn is_face(&mut self, at: (i32, i32), size: f32) -> bool {
         let head = crate::faces::HEAD
             .p3()
             .map(|value| (value * 255.).round() as u8);
-        let above = (crate::margin::PICTURE * 0.11).round() as i32;
+        let above = (size * 0.11).round() as i32;
         let color = self.color_at((at.0, at.1 - above));
         (0..3).all(|i| color[i].abs_diff(head[i]) <= 6)
     }

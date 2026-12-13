@@ -68,6 +68,18 @@ pub fn run(ui: &mut Ui) -> Checked {
             }),
     )?;
     ui.shot("pills");
+    let picture = ui.at("picture on pill jana.novakova@zoznam.sk in to");
+    let face = picture.is_some_and(|at| ui.is_face(at, crate::pills::PICTURE));
+    ui.check(
+        "Jana's pill has her picture at its left end (her face: she has none of her own)",
+        face,
+    )?;
+    let none = ui.at("picture on pill marek@vesely.sk in to").is_none()
+        && ui.at("picture on pill jozef@firma in to").is_none();
+    ui.check(
+        "an address no contact has, or what isn't one: no picture",
+        none,
+    )?;
     let to = draft_to(ui);
     ui.equals(
         "the draft has them, as a header does",

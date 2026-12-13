@@ -162,7 +162,7 @@ attachment's path: `images.rs`);
   `cc` or `bcc`), `selected pill A in FIELD`, `removed A from FIELD`, `editing A in FIELD`, `took
   back A from FIELD`, `put back A in FIELD` (⌘Z), `swapped A for B in FIELD` (a Reply-To for its
   sender's) (`compose.rs`), `pill A in FIELD at X,Y`, `remove A from FIELD at X,Y` (its ×),
-  `reply-to cue of A at X,Y` (its ↩: `pills.rs`); `next
+  `reply-to cue of A at X,Y` (its ↩), `picture on pill A in FIELD at X,Y` (`pills.rs`); `next
   misspelling: WORD`, `next misspelling: none` (`spelling_walk.rs`); `left a spellchecked field: N
   misspelled`, `added diacritics: WORD → FIXED` (`text_field.rs`); `diacritics as you type on` (or
   `off`), `diacritics switch at X,Y` (`settings_page.rs`); `downloaded attachment N`, `opened attachment N`

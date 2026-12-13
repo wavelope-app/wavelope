@@ -66,7 +66,7 @@ pub fn run(ui: &mut Ui) -> Checked {
         ),
         (below_top - (crate::margin::PICTURE / 2.) as i32).abs() <= 1,
     )?;
-    let face = ui.is_face(picture);
+    let face = ui.is_face(picture, crate::margin::PICTURE);
     ui.check(
         "with none of her own, her face: a head and shoulders in her colors",
         face,
