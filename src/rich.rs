@@ -1114,6 +1114,16 @@ pub fn incoming(text: &str, html: &str, format: TextFormat) -> Option<Rich> {
     from_html.filter(|rich| !rich.is_blank())
 }
 
+/// Only these links may leave the app, even in a message cached by an older version.
+pub fn external_link(url: &str) -> bool {
+    !url.chars().any(char::is_control)
+        && ["http://", "https://", "mailto:"].iter().any(|prefix| {
+            url.get(..prefix.len())
+                .is_some_and(|s| s.eq_ignore_ascii_case(prefix))
+                && url.len() > prefix.len()
+        })
+}
+
 /// What a click at `offset` in text with `spans` opens: the link there, or the image's
 /// (`Picture::link`: none for an image with nothing to open).
 pub fn link_at(spans: &[Span], offset: usize) -> Option<&str> {

@@ -9,14 +9,15 @@
 
 use std::borrow::Cow;
 use std::collections::{HashMap, VecDeque};
-use std::io::Read as _;
+use std::io::{Cursor, Read};
 use std::path::Path;
 use std::sync::{Arc, LazyLock};
 use std::time::Duration;
 
-use gpui::{App, Asset, Global, Image, ImageFormat, RenderImage, SharedString, Window};
+use gpui::{App, Asset, Global, ImageFormat, RenderImage, SharedString, Window};
 
 use crate::debug_log;
+use image::{ImageDecoder, ImageReader, RgbaImage};
 
 /// Where an image comes from.
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
@@ -55,8 +56,15 @@ pub fn short(source: &str) -> Cow<'_, str> {
 /// The bytes of a `data:` URL, decoded as a browser does (base64 or percent-encoded).
 fn decode_data_url(url: &str) -> anyhow::Result<Vec<u8>> {
     let url = data_url::DataUrl::process(url).map_err(|error| anyhow::anyhow!("{error}"))?;
-    let (bytes, _) = (url.decode_to_vec()).map_err(|_| anyhow::anyhow!("invalid base64"))?;
-    anyhow::ensure!(bytes.len() as u64 <= LARGEST, "larger than {LARGEST} bytes");
+    let mut bytes = Vec::new();
+    url.decode(|chunk| {
+        if chunk.len() > LARGEST as usize - bytes.len() {
+            return Err(());
+        }
+        bytes.extend_from_slice(chunk);
+        Ok(())
+    })
+    .map_err(|_| anyhow::anyhow!("invalid or oversized data URL"))?;
     Ok(bytes)
 }
 
@@ -73,35 +81,36 @@ impl Asset for MailImage {
 
     fn load(
         source: Self::Source,
-        cx: &mut App,
+        _cx: &mut App,
     ) -> impl std::future::Future<Output = Self::Output> + Send + 'static {
-        let svg_renderer = cx.svg_renderer();
-        async move {
-            let result = match &source {
-                ImageRequest::Web(url) => fetch(url),
-                ImageRequest::File(path) => std::fs::read(path).map_err(anyhow::Error::from),
-                ImageRequest::Data(url) => decode_data_url(url),
-            }
-            .and_then(|bytes| {
-                let format = format_of(&bytes).ok_or_else(|| anyhow::anyhow!("not an image"))?;
-                Image::from_bytes(format, bytes).to_image_data(svg_renderer)
-            });
-            match result {
-                Ok(image) => {
-                    let size = image.size(0);
-                    debug_log(format_args!(
-                        "loaded image {}: {}×{}",
-                        source.describe(),
-                        size.width.0,
-                        size.height.0
-                    ));
-                    Ok(image)
-                }
-                Err(error) => {
-                    eprintln!("failed to load image {}: {error:#}", source.describe());
-                    Err(format!("{error:#}").into())
-                }
-            }
+        load_image(source)
+    }
+}
+
+async fn load_image(source: ImageRequest) -> Loaded {
+    let result = match &source {
+        ImageRequest::Web(url) => fetch(url),
+        ImageRequest::File(path) => read_file(path),
+        ImageRequest::Data(url) => decode_data_url(url),
+    }
+    .and_then(|bytes| decode(&bytes));
+    match result {
+        Ok(image) => {
+            let size = image.size(0);
+            debug_log(format_args!(
+                "loaded image {}: {}×{}",
+                source.describe(),
+                size.width.0,
+                size.height.0
+            ));
+            Ok(image)
+        }
+        Err(error) => {
+            debug_log(format_args!(
+                "failed to load image {}: {error:#}",
+                source.describe()
+            ));
+            Err(format!("{error:#}").into())
         }
     }
 }
@@ -134,15 +143,89 @@ fn fetch(url: &str) -> anyhow::Result<Vec<u8>> {
             .build()
             .into()
     });
-    let response = AGENT.get(url).call()?;
+    read_limited(AGENT.get(url).call()?.into_body().into_reader())
+}
+
+pub fn read_file(path: &Path) -> anyhow::Result<Vec<u8>> {
+    read_limited(std::fs::File::open(path)?)
+}
+
+fn read_limited(reader: impl Read) -> anyhow::Result<Vec<u8>> {
     let mut bytes = Vec::new();
-    response
-        .into_body()
-        .into_reader()
-        .take(LARGEST + 1)
-        .read_to_end(&mut bytes)?;
+    reader.take(LARGEST + 1).read_to_end(&mut bytes)?;
     anyhow::ensure!(bytes.len() as u64 <= LARGEST, "larger than {LARGEST} bytes");
     Ok(bytes)
+}
+
+const MAX_SIDE: u32 = 8192;
+const MAX_PIXELS: u64 = 16 * 1024 * 1024;
+
+fn check_size(width: u32, height: u32) -> anyhow::Result<()> {
+    anyhow::ensure!(
+        (1..=MAX_SIDE).contains(&width)
+            && (1..=MAX_SIDE).contains(&height)
+            && u64::from(width) * u64::from(height) <= MAX_PIXELS,
+        "invalid image size"
+    );
+    Ok(())
+}
+
+/// Sheets paint frame zero. Decode only that frame and bound the expanded pixel buffer.
+fn decode(bytes: &[u8]) -> anyhow::Result<Arc<RenderImage>> {
+    let mut pixels = match format_of(bytes) {
+        None => anyhow::bail!("not an image"),
+        Some(ImageFormat::Svg) => render_svg(bytes)?,
+        Some(_) => {
+            let mut reader = ImageReader::new(Cursor::new(bytes)).with_guessed_format()?;
+            let mut limits = image::Limits::default();
+            limits.max_image_width = Some(MAX_SIDE);
+            limits.max_image_height = Some(MAX_SIDE);
+            limits.max_alloc = Some(MAX_PIXELS * 8);
+            reader.limits(limits);
+            let mut decoder = reader.into_decoder()?;
+            let (width, height) = decoder.dimensions();
+            check_size(width, height)?;
+            anyhow::ensure!(decoder.total_bytes() <= MAX_PIXELS * 8, "oversized image");
+            let orientation = decoder.orientation()?;
+            let mut image = image::DynamicImage::from_decoder(decoder)?;
+            image.apply_orientation(orientation);
+            image.into_rgba8()
+        }
+    };
+    for pixel in pixels.pixels_mut() {
+        pixel.0.swap(0, 2); // gpui uses BGRA.
+    }
+    Ok(Arc::new(RenderImage::new([image::Frame::new(pixels)])))
+}
+
+/// The default SVG resolver reads file paths. Mail must be self-contained, including
+/// nested images, which would otherwise bypass the size checks above.
+fn render_svg(bytes: &[u8]) -> anyhow::Result<RgbaImage> {
+    use resvg::{tiny_skia, usvg};
+    let options = usvg::Options {
+        image_href_resolver: usvg::ImageHrefResolver {
+            resolve_string: Box::new(|_, _| None),
+            resolve_data: Box::new(|_, _, _| None),
+        },
+        ..Default::default()
+    };
+    let tree = usvg::Tree::from_str(std::str::from_utf8(bytes)?, &options)?;
+    let size = tree.size().to_int_size();
+    let (width, height) = (size.width(), size.height());
+    check_size(width, height)?;
+    let mut pixmap =
+        tiny_skia::Pixmap::new(width, height).ok_or_else(|| anyhow::anyhow!("invalid SVG size"))?;
+    resvg::render(
+        &tree,
+        tiny_skia::Transform::identity(),
+        &mut pixmap.as_mut(),
+    );
+    let mut image = RgbaImage::new(width, height);
+    for (out, pixel) in image.pixels_mut().zip(pixmap.pixels()) {
+        let color = pixel.demultiply();
+        *out = image::Rgba([color.red(), color.green(), color.blue(), color.alpha()]);
+    }
+    Ok(image)
 }
 
 /// What kind of image `bytes` are, by how they start (a server's Content-Type is often wrong).
@@ -238,6 +321,29 @@ pub fn release<'a>(requests: impl IntoIterator<Item = &'a ImageRequest>, cx: &mu
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn limits_expanded_images_and_ignores_local_svg_references() {
+        assert!(check_size(8192, 8192).is_err());
+        assert!(
+            decode(br#"<svg xmlns="http://www.w3.org/2000/svg" width="100000" height="100"/>"#)
+                .is_err()
+        );
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join("pixel.png");
+        RgbaImage::from_pixel(1, 1, image::Rgba([255; 4]))
+            .save(&file)
+            .unwrap();
+        let svg = format!(
+            r#"<svg xmlns="http://www.w3.org/2000/svg" width="1" height="1">
+            <image href="{}" width="1" height="1"/></svg>"#,
+            file.display()
+        );
+        assert_eq!(
+            render_svg(svg.as_bytes()).unwrap().get_pixel(0, 0).0,
+            [0; 4]
+        );
+    }
 
     #[test]
     fn an_image_is_what_its_bytes_start_with() {

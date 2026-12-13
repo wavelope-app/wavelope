@@ -21,7 +21,7 @@ use objc2::{DefinedClass, MainThreadMarker, MainThreadOnly, define_class, msg_se
 use objc2_foundation::{NSError, NSObjectProtocol, NSPoint, NSRect, NSSize, NSString};
 use objc2_web_kit::{
     WKNavigation, WKNavigationAction, WKNavigationActionPolicy, WKNavigationDelegate,
-    WKNavigationType, WKWebView, WKWebViewConfiguration,
+    WKNavigationType, WKWebView, WKWebViewConfiguration, WKWebsiteDataStore,
 };
 
 use crate::LogErr;
@@ -36,6 +36,9 @@ const SIZE: (f32, f32) = (820., 900.);
 /// Opens the original of `email` (its HTML part) in a window of its own. Nothing happens for a
 /// message with no HTML part.
 pub fn open(email: &Email, cx: &mut App) {
+    if crate::off_screen() {
+        return;
+    }
     let store = cx.global::<Store>();
     let html = store.html(email.id).log_err("read the original");
     let Some(html) = html.flatten() else {
@@ -81,13 +84,19 @@ fn inline_images(store: &Store, email_id: EmailId) -> Vec<(String, String, Vec<u
         .attachments(email_id)
         .log_err("read the attachments")
         .unwrap_or_default();
+    let mut remaining = 25 * 1024 * 1024;
     attachments
         .into_iter()
         .filter_map(|attachment| {
             let content_id = attachment.content_id.clone()?;
+            if !attachment.mime_type.starts_with("image/") || attachment.size > remaining {
+                return None;
+            }
+            remaining -= attachment.size;
             let read = || -> Result<Vec<u8>> {
                 let path = store.download(&attachment)?;
-                std::fs::read(&path).with_context(|| format!("reading {}", path.display()))
+                crate::images::read_file(&path)
+                    .with_context(|| format!("reading {}", path.display()))
             };
             let data = read().log_err(format_args!("read inline image {content_id}"))?;
             Some((content_id, attachment.mime_type.clone(), data))
@@ -110,13 +119,39 @@ fn page(html: &str, remote: RemoteContent, images: &[(String, String, Vec<u8>)])
         }
     };
     let mut body = html.to_string();
+    // Only embed image types. Neither header field may inject HTML into the replacement.
+    let mut remaining = 32 * 1024 * 1024;
     for (content_id, mime_type, data) in images {
-        let url = format!("data:{mime_type};base64,{}", base64(data));
-        body = body.replace(&format!("cid:{content_id}"), &url);
+        let Some(subtype) = mime_type.strip_prefix("image/") else {
+            continue;
+        };
+        if subtype.is_empty()
+            || !subtype
+                .bytes()
+                .all(|b| b.is_ascii_alphanumeric() || b"+.-".contains(&b))
+            || content_id.is_empty()
+            || content_id.contains(['"', '\'', '<', '>'])
+        {
+            continue;
+        }
+        for quote in ['"', '\''] {
+            let cid = format!("{quote}cid:{content_id}{quote}");
+            let count = body.matches(&cid).count();
+            if count == 0 {
+                continue;
+            }
+            let size = (data.len().div_ceil(3) * 4 + mime_type.len() + 15).saturating_mul(count);
+            if size > remaining {
+                continue;
+            }
+            remaining -= size;
+            let url = format!("{quote}data:{mime_type};base64,{}{quote}", base64(data));
+            body = body.replace(&cid, &url);
+        }
     }
     // Before anything in the HTML: the parser puts it in the head, whatever follows.
     format!(
-        "<meta http-equiv=\"Content-Security-Policy\" content=\"{policy}\">\
+        "<meta http-equiv=\"Content-Security-Policy\" content=\"{policy}; form-action 'none'; base-uri 'none'\">\
          <meta name=\"referrer\" content=\"no-referrer\">\n{body}"
     )
 }
@@ -149,9 +184,7 @@ fn allows(url: &str, link: bool) -> Option<bool> {
     if url == "about:blank" && !link {
         return Some(true);
     }
-    let opens = ["http://", "https://", "mailto:"]
-        .iter()
-        .any(|scheme| url.starts_with(scheme));
+    let opens = crate::rich::external_link(url);
     (link && opens).then_some(false)
 }
 
@@ -202,6 +235,7 @@ fn web_view(
     let mtm = MainThreadMarker::new().context("not on the main thread")?;
     let (web_view, navigation) = unsafe {
         let configuration = WKWebViewConfiguration::new(mtm);
+        configuration.setWebsiteDataStore(&WKWebsiteDataStore::nonPersistentDataStore(mtm));
         configuration
             .defaultWebpagePreferences()
             .setAllowsContentJavaScript(false);
@@ -349,6 +383,18 @@ mod tests {
         assert!(allowed.contains("img-src * data:"));
         assert!(!allowed.contains("script-src"));
         assert!(allowed.contains(r#"src="data:image/png;base64,UE5H""#));
+    }
+
+    #[test]
+    fn inline_images_do_not_replace_partial_ids_or_inject_attributes() {
+        let html = r#"<img src="cid:logo2"><img src="cid:bad">"#;
+        let images = [
+            ("logo".into(), "image/png".into(), vec![1]),
+            ("bad".into(), "image/png\" title=\"extra".into(), vec![1]),
+        ];
+        let rendered = page(html, RemoteContent::Allowed, &images);
+        assert!(rendered.ends_with(html));
+        assert!(rendered.contains("form-action 'none'"));
     }
 
     #[test]

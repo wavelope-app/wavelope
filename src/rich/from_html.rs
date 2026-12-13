@@ -182,10 +182,7 @@ impl Walker {
             }
             "a" => {
                 let href = value.attr("href").map(str::trim).unwrap_or("");
-                let scheme = href
-                    .split_once(':')
-                    .map(|(scheme, _)| scheme.to_lowercase());
-                if matches!(scheme.as_deref(), Some("http" | "https" | "mailto")) {
+                if super::external_link(href) {
                     self.builder.open(Style::Link(href.to_string()));
                     self.children(element);
                     self.builder.close(&Style::Link(String::new()));
