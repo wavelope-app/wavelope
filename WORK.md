@@ -50,9 +50,6 @@ Newest first within each section. See TASK.md for the brief.
 
 ### Phase 5.3 follow-ups
 
-- [ ] Cc and Bcc hidden till asked for: the operator picks a way from `references/cc-bcc.html`
-      (seven, light and dark; it recommends the keys shown in To, ⌥⌘C and ⌥⌘B, with a typed
-      `cc:` on top). Nothing's built yet: Cc and Bcc still always show.
 - [ ] Merging can't be undone (it asks first): an address taken off again in the editor is a
       contact of its own, its mail with it, but the name, picture and flags stay the first's.
 - [ ] A draft deleted, undone after the sync took its `destroy=`, is a new draft to the server
@@ -228,7 +225,7 @@ Phase 5 call it Phase 5.
       a newsletter's sender, or puts it back in the thread it was held out of
       (`mail::out_of_spam`); its envelope flies, ⌘Z undoes both.
 - [x] Cc and Bcc hidden till asked for: seven ways in `references/cc-bcc.html`, for the operator
-      to pick from (Pending above). Nothing built.
+      to pick from.
 - [x] One reply, to everyone: `r`/`⌘R` reply to all (`compose::reply_recipients`: the Reply-To
       or sender in To, everyone else it went to in Cc, me aside, each once); ⇧R and ⇧⌘R are
       gone. A follow-up to mine goes to its To and Cc, never its Bcc. Narrowing is taking
@@ -252,8 +249,21 @@ Phase 5 call it Phase 5.
 - [x] The memo's line fades into the sheet at its ends (the operator's ask): solid in the
       middle, fading over the outer fifth each side (`memo::hairline`, two gradient halves).
       Off screen 933, the VM's `core` 143 (`target/e2e-vm/20261213-110733/`, the dark thread).
+- [x] Cc and Bcc hidden till they're asked for, the operator's pick from the mockup (way 1, Cc Bcc
+      on To's row; ⌥⌘C ⌥⌘B; left empty, it hides again): quiet words at the right end of To, a
+      click on one showing its row with the cursor in it, its word gone; ⌥⌘C and ⌥⌘B from any
+      field (`ComposeView::toggle_copy`), in their row, empty, hiding it again, the cursor back
+      where it was, and with anyone in it shaking it (`shake::at`'s curve). A row with anyone in it
+      always shows (`ComposeView::shows`: a reply's Cc, a draft's Bcc); one asked for stays while
+      the cursor's in Cc or Bcc, and hides as it goes anywhere else. Tab, ⇧Tab and the arrows out
+      of a field skip what's hidden (`step_shown`). Off screen, `copies` (22 checks) and 960 in
+      all; in the VM, ⌥⌘B and ⌥⌘C by key code on the Slovak keyboard (`compose`, `contacts`):
+      `core` and `contacts` 186 (`target/e2e-vm/20261213-113044/`).
 - Decision: an address someone else has is refused, not moved: moving it took their mail
   without a word. Merging is the way to make two contacts one, and the refusal says so.
+- Decision: a Cc or Bcc asked for and left empty hides as soon as the cursor is in neither (To,
+  the subject, the text, or off the sheet), as the mockup's "Hides again" says; going between
+  Cc and Bcc keeps both.
 - Decision: a sender approved already isn't refused `q` in Spam: there's still the move to do.
 - Decision: no Reply and Reply all: the one reply is to everyone, and Cc is where the others
   go, so taking them out is one × each.
