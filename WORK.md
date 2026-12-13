@@ -46,10 +46,18 @@ entries.
       mouse's last pick, such as a result opened with a click. Whenever the field takes the
       keyboard, the results are deselected and the mouse's pick is cleared. A search no longer
       selects its first row by itself, so ⌘D in the field can't move a hidden message. Return
-      or ↓ selects the first result. The list logs `gold dot on email N` and `no gold dot`.
-- [x] The new off-screen check failed without the fix and passed with it. All 310 unit tests
-      and 1,052 off-screen checks passed. All 173 checks across `core` and `search` passed in
-      the VM. Reviewed the search screenshots in `target/e2e-vm/20261213-150544/`.
+      or ↓ selects the first result. The list logs `gold dot on email N` and
+      `no gold dot on an email`.
+- [x] The same applies to the contacts search. The index drew its dot on whichever card was
+      selected and reselected the first found on every keystroke. `/`, a click in the field
+      and coming back from a contact's page now deselect it, and Return or ↓ selects the first.
+      Root calls `deselect_results` where the field takes the keyboard: gpui's focus listener
+      only fires for an active window, which the off-screen window isn't. The index logs
+      `gold dot on contact N` and `no gold dot on a contact`.
+- [x] The new off-screen checks failed without the fixes and passed with them. All 310 unit
+      tests and 1,061 off-screen checks passed. All 218 checks across `core`, `search` and
+      `contacts` passed in the VM. Reviewed the screenshots in `target/e2e-vm/20261213-150544/`
+      and `target/e2e-vm/20261213-151536/`.
 
 ### 2026-12-13 — Code review
 
