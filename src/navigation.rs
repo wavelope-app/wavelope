@@ -146,11 +146,11 @@ impl Mailbox {
     }
 
     /// Tab (`forward`) or ⇧Tab from this mailbox: the next drawer of its tab's, or the one
-    /// before, around; from a tab with none, Sort through, the inbox itself.
+    /// before, around. Stay put on a tab without drawers.
     pub fn step_drawer(self, forward: bool) -> Mailbox {
         let drawers = Tab::of(self).drawers();
         let Some(index) = drawers.iter().position(|drawer| *drawer == self) else {
-            return Mailbox::Inbox;
+            return self;
         };
         let step = if forward { 1 } else { drawers.len() - 1 };
         drawers[(index + step) % drawers.len()]
@@ -234,9 +234,9 @@ mod tests {
         assert_eq!(Sent.step_drawer(true), Drafts);
         assert_eq!(Drafts.step_drawer(true), Sent);
         assert_eq!(Sent.step_drawer(false), Drafts);
-        // From News, either way to Sort through.
-        assert_eq!(Mailbox::News.step_drawer(true), Inbox);
-        assert_eq!(Mailbox::News.step_drawer(false), Inbox);
+        // No drawers in News.
+        assert_eq!(Mailbox::News.step_drawer(true), Mailbox::News);
+        assert_eq!(Mailbox::News.step_drawer(false), Mailbox::News);
     }
 
     #[test]

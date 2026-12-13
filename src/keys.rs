@@ -300,8 +300,7 @@ pub fn bind_keys(cx: &mut App) {
         // ⌥S and ⌥D open Writings' drawers, Sent and Drafts.
         show_binding("alt-s", Mailbox::Sent, tabs),
         show_binding("alt-d", Mailbox::Drafts, tabs),
-        // Tab and ⇧Tab go from drawer to drawer of the tab's, around (from News, to Sort
-        // through); ⌥Tab and ⇧⌥Tab from tab to tab of the toolbar's, around.
+        // Tab and ⇧Tab cycle the visible drawers. ⌥Tab and ⇧⌥Tab cycle the toolbar tabs.
         KeyBinding::new("tab", NextDrawer, tabs),
         KeyBinding::new("shift-tab", PreviousDrawer, tabs),
         KeyBinding::new("alt-tab", NextTab, tabs),

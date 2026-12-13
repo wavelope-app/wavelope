@@ -326,7 +326,8 @@ What it's for:
   from the bottom, alone, at its place in its own row: the page's drawers slide down first, out of
   sight (where there are none, its mist comes up with it). It takes the envelope in, stays up 3
   seconds after, and slides back down, the page's drawers rising back into place. Undone, it comes
-  up the same way first, to let the envelope out. It's the page's section's: another tab shown
+  up the same way first, to let the envelope out. If a second move needs a different drawer,
+  the first slides down before the next one rises. It's the page's section's: another tab shown
   while it's up (or a page with other drawers), it's gone at once, theirs in place.
 - **Mail in Waterway's own type.** A message shows in the app's font, size and colors, light and
   dark. Waterway keeps a subset of HTML (paragraphs, headings, lists, quotes, links, bold and
@@ -397,7 +398,7 @@ What it's for:
   list reads all of its thread, or marks its newest unread again. `g` and `G` go to the
   first and the last. Another tab open slides its pill over; `⌘1`–`⌘4` pick one, `⌥Tab` and
   `⇧⌥Tab` go from tab to tab, around, and `Tab` and `⇧Tab` from drawer to drawer of the tab's,
-  around (from News, to Sort through). The tabs have no counts: Sort through's and Get back to's
+  around (in News, both keys stay put). The tabs have no counts: Sort through's and Get back to's
   are on their drawers.
 - **The ⋮ menu by keyboard.** `0` opens it; `j`/`k`, `h`/`l` (group by group), `g`/`G` and
   Return work in it as in a list.
@@ -531,7 +532,7 @@ people with their face.
 | `m` | On the contacts' index: merges the contacts marked (or a count's, `3m`) into the first of them, once asked (Return, Escape): its name, primary address and switch for News stay, the others' addresses join it, their mail with them, and the others go. It can't be undone |
 | `⌘1`…`⌘4` | The tabs: Inbox, Writings (Sent and Drafts), News, Contacts (the number row by position, so on Slovak too); the inbox's drawers open with `⇧` and their keys |
 | `⌥Tab` / `⇧⌥Tab` | The next, previous tab, around (from a drawer, from the Inbox tab) |
-| `Tab` / `⇧Tab` | The tab's next, previous drawer, around: the inbox's, Writings' Sent and Drafts, or Contacts' Approved, New senders and Blocked (from News, Sort through) |
+| `Tab` / `⇧Tab` | The tab's next, previous drawer, around: the inbox's, Writings' Sent and Drafts, or Contacts' Approved, New senders and Blocked (no effect in News) |
 | `0` / `⌘0` | The ⋮ menu (`0` with no count before it); in it `j`/`k`, `h`/`l`, `g`/`G`, Return, Escape |
 | `/` / `⌘F`, `w` / `⌘N`, `⌘,`, `⌘/` | Search, new message, settings, these shortcuts |
 | `⌃Q`, `⇧O` | While reading: the quote at the end of a reply shown or hidden, the original in a window of its own |

@@ -1368,7 +1368,7 @@ impl Root {
 
     // MARK: Tabs
 
-    /// Tab, ⇧Tab: the tab's next drawer (or the one before), and around; from News, Sort through
+    /// Tab, ⇧Tab: the tab's next drawer (or the one before), and around. News has none
     /// (`Mailbox::step_drawer`). In Contacts, from the group pulled out (or the index's last).
     fn step_drawer(&mut self, forward: bool, window: &mut Window, cx: &mut Context<Self>) {
         if self.open_tab() == Tab::Contacts {
@@ -1379,7 +1379,16 @@ impl Root {
             self.show_contact_group(group.step_drawer(forward), window, cx);
             return;
         }
-        self.set_tab(self.tab.step_drawer(forward), window, cx);
+        // Search results have the Inbox drawers even when opened from News or Writings.
+        let current = if self.searching && Tab::of(self.tab) != Tab::Inbox {
+            Mailbox::Inbox
+        } else {
+            self.tab
+        };
+        let next = current.step_drawer(forward);
+        if next != current {
+            self.set_tab(next, window, cx);
+        }
     }
 
     /// ⌥Tab, ⇧⌥Tab: the toolbar's next tab (or the one before), and around, Contacts the last;

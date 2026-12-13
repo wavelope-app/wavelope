@@ -152,8 +152,10 @@ pub(super) struct Visit {
     started: Instant,
     /// The tab open as it came up, and the drawers the page showed (`Root::drawers_shown`).
     section: (Tab, Option<Tab>),
-    /// The page had drawers as it came up: they sink first, and it rises after.
-    over_drawers: bool,
+    /// The previous drawer and its position when another move interrupted it.
+    previous: Option<(Mailbox, f32)>,
+    /// How far down the page's drawers already were at the start of this visit.
+    home_start: f32,
     /// When the flight it came up for was over (another one, and it's on again).
     flown: Option<Instant>,
     /// It's said it's going back down (`drawer CODE went back down`).
@@ -169,17 +171,46 @@ impl Visit {
             drawer,
             started: now,
             section,
-            over_drawers: section.1.is_some(),
+            previous: None,
+            home_start: 0.,
             flown: None,
             leaving: false,
             woken: false,
         }
     }
 
-    /// When it's up: after the page's drawers have sunk, and it's risen.
+    fn replacing(mut self, previous: &Self) -> Self {
+        let (drawer, sunk) = previous.visible(self.started);
+        if sunk < 1. {
+            self.previous = Some((drawer, sunk));
+            debug_log(format_args!("drawer {} went back down", drawer.code()));
+        }
+        self.home_start = previous.home_sunk(self.started);
+        self
+    }
+
+    fn lead(&self) -> f32 {
+        if self.section.1.is_some() || self.previous.is_some() {
+            SINK
+        } else {
+            0.
+        }
+    }
+
+    /// The outgoing drawer finishes sinking before its replacement rises in another slot.
+    fn visible(&self, now: Instant) -> (Mailbox, f32) {
+        let elapsed = flight::elapsed(self.started, now);
+        if let Some((drawer, sunk)) = self.previous
+            && elapsed < SINK
+        {
+            return (drawer, sunk + (1. - sunk) * ease_in_out(elapsed / SINK));
+        }
+        (self.drawer, self.sunk(now))
+    }
+
+    /// When it's up, after the previous drawers have sunk and this one has risen.
     pub(super) fn up_at(&self) -> Instant {
-        let lead = if self.over_drawers { SINK + RISE } else { RISE };
-        self.started + Duration::from_millis(lead as u64)
+        self.started + Duration::from_millis((self.lead() + RISE) as u64)
     }
 
     /// When it starts back down: `VISIT_STAY` after the flight's over.
@@ -189,7 +220,7 @@ impl Visit {
 
     /// How far down it is at `now`: 1 out of sight, 0 up.
     pub(super) fn sunk(&self, now: Instant) -> f32 {
-        let lead = if self.over_drawers { SINK } else { 0. };
+        let lead = self.lead();
         let rising = 1. - ease_out((flight::elapsed(self.started, now) - lead) / RISE);
         let sinking = self
             .leaves_at()
@@ -204,7 +235,7 @@ impl Visit {
         let back = self
             .leaves_at()
             .map_or(0., |at| ease_out((flight::elapsed(at, now) - SINK) / RISE));
-        down * (1. - back)
+        (self.home_start + (1. - self.home_start) * down) * (1. - back)
     }
 
     fn is_over(&self, now: Instant) -> bool {
@@ -333,7 +364,11 @@ impl Root {
                 .as_ref()
                 .is_some_and(|visit| up_for(visit, mailbox))
         {
-            self.visit = Some(Visit::new(mailbox, section, now));
+            let mut next = Visit::new(mailbox, section, now);
+            if let Some(previous) = &self.visit {
+                next = next.replacing(previous);
+            }
+            self.visit = Some(next);
         }
         if let Some(visit) = &mut self.visit {
             if wanted.is_some_and(|mailbox| up_for(visit, mailbox)) {
@@ -407,9 +442,9 @@ impl Root {
         theme: &Theme,
         cx: &mut Context<Self>,
     ) -> AnyElement {
-        let sunk = visit.sunk(crate::now(cx));
-        let row = Tab::of(visit.drawer).drawers().iter().map(|&mailbox| {
-            let sit = (mailbox == visit.drawer).then_some(Sit::Level);
+        let (visible, sunk) = visit.visible(crate::now(cx));
+        let row = Tab::of(visible).drawers().iter().map(|&mailbox| {
+            let sit = (mailbox == visible).then_some(Sit::Level);
             (Drawer::Mail(mailbox), sit)
         });
         let mist = if over_drawers { 0. } else { 1. - sunk };
@@ -644,6 +679,24 @@ mod tests {
 
     fn at(start: Instant, ms: u64) -> Instant {
         start + Duration::from_millis(ms)
+    }
+
+    #[test]
+    fn a_second_move_sinks_the_visible_drawer_before_the_next_one_rises() {
+        let start = Instant::now();
+        for section in [(Tab::News, None), (Tab::Writings, Some(Tab::Writings))] {
+            let first = Visit::new(Mailbox::Later, section, start);
+            let now = first.up_at();
+            let next = Visit::new(Mailbox::Archive, section, now).replacing(&first);
+            assert_eq!(next.visible(now), (Mailbox::Later, 0.));
+            assert_eq!(next.home_sunk(now), first.home_sunk(now));
+            let midway = at(now, 100);
+            assert_eq!(next.visible(midway), (Mailbox::Later, 0.5));
+            let third = Visit::new(Mailbox::Trash, section, midway).replacing(&next);
+            assert_eq!(third.visible(midway), next.visible(midway));
+            assert_eq!(next.visible(at(now, 200)), (Mailbox::Archive, 1.));
+            assert_eq!(next.visible(next.up_at()), (Mailbox::Archive, 0.));
+        }
     }
 
     #[test]

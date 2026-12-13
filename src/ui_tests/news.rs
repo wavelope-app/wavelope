@@ -37,6 +37,10 @@ pub fn run(ui: &mut Ui) -> Checked {
         pulled_out.as_str(),
         "none",
     )?;
+    ui.log_mark();
+    ui.key("tab shift-tab");
+    let left = ui.log_since("showed tab") || ui.log_since("showed list");
+    ui.check("Tab and ⇧Tab keep the newsletter open", !left)?;
     let sticker = ui.log_has(&format!("labels of email {byte}: Newsletter"));
     ui.check("a sticker says it's a newsletter", sticker)?;
     let stuck = ui.stuck_by_sheet("Newsletter", byte);
@@ -144,5 +148,23 @@ pub fn run(ui: &mut Ui) -> Checked {
     let places = ui.sql(&format!(
         "select thread_mailbox || ',' || coalesce(also_in, '-') from {MAIL} where id = {kept}"
     ));
-    ui.equals("it's only in News again", places.as_str(), "news,-")
+    ui.equals("it's only in News again", places.as_str(), "news,-")?;
+    ui.log_mark();
+    ui.key("tab shift-tab");
+    let left = ui.log_since("showed tab");
+    ui.check("Tab and ⇧Tab stay on News", !left)?;
+    ui.key_logs(
+        "a",
+        "Archive while Get back to is up",
+        "drawer archive came up",
+    )?;
+    ui.wait(Duration::from_millis(100));
+    let sinking = ui.at_since("drawer later").is_some();
+    ui.check("Get back to sinks first", sinking)?;
+    ui.shot("previous-drawer-sinking");
+    ui.wait(Duration::from_millis(500));
+    let rose = ui.moved_smoothly("drawer archive");
+    ui.check("the archive rises in its own place", rose)?;
+    ui.shot("next-drawer-up");
+    Ok(())
 }
