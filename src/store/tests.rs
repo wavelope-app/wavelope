@@ -1791,6 +1791,21 @@ fn mail_sent_has_a_message_id_and_a_reply_the_references_of_what_it_answers() {
         .unwrap();
     assert!(message_id.starts_with('<') && message_id.ends_with("@example.com>"));
     assert_eq!(references, "<1@b.sk> <2@b.sk>");
+    // A reply still has its References if its parent is purged while editing.
+    let saved = store.save_draft(None, &reply, at(2)).unwrap();
+    move_thread(&store, original, Mailbox::Trash);
+    store.destroy_trash(Purge::All).unwrap();
+    assert!(store.email(original).unwrap().is_none());
+    store.send_draft(saved, "", at(3)).unwrap();
+    let preserved: String = store
+        .connection
+        .query_row(
+            "SELECT references_header FROM emails WHERE id = ?1",
+            [saved],
+            |row| row.get(0),
+        )
+        .unwrap();
+    assert_eq!(preserved, references);
     // Another one sent: another id.
     let new = store
         .save_draft(
@@ -2997,6 +3012,11 @@ fn an_imported_draft_restores_its_original_attachments_headers_and_pending_edits
     assert!(store.send_draft(id, "", at(3)).is_err());
     assert_eq!(store.pending_changes(id).unwrap(), ["seen=1", "draft"]);
     edit.subject = "Safe".into();
+    edit.bcc = "broken@@example.com".into();
+    store.save_draft(Some(id), &edit, at(4)).unwrap();
+    assert!(store.send_draft(id, "", at(5)).is_err());
+    assert_eq!(store.pending_changes(id).unwrap(), ["seen=1", "draft"]);
+    edit.bcc.clear();
     store.save_draft(Some(id), &edit, at(4)).unwrap();
     store.send_draft(id, "", at(5)).unwrap();
     assert_eq!(store.pending_changes(id).unwrap(), ["seen=1", "send"]);

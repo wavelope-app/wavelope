@@ -1603,17 +1603,8 @@ impl ComposeView {
             return;
         }
         let draft = self.draft(cx);
-        let recipients = address::parse_list(&format!("{}, {}, {}", draft.to, draft.cc, draft.bcc));
-        if address::parse_list(&draft.to).is_empty() {
-            self.error = Some("Who is it to? Add a recipient.".into());
-            cx.notify();
-            return;
-        }
-        if let Some(bad) = recipients
-            .iter()
-            .find(|recipient| !address::is_valid(&recipient.email))
-        {
-            self.error = Some(format!("“{}” isn't an e-mail address.", bad.email).into());
+        if let Err(error) = address::validate_recipients(&draft.to, &draft.cc, &draft.bcc) {
+            self.error = Some(error.into());
             cx.notify();
             return;
         }

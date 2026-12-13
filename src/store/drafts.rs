@@ -78,13 +78,19 @@ impl Store {
                     Some(original) if self.thread_of(original)?.is_some() => Some(original),
                     _ => None,
                 };
+                // A purge can clear the foreign key before this draft is sent.
+                let references = match in_reply_to {
+                    Some(original) => self.references_after(original)?,
+                    None => String::new(),
+                };
                 // A thread of its own until it's sent (`send_draft`).
                 let thread = self.new_thread(None)?;
                 self.connection.execute(
                     "INSERT INTO emails (thread_id, role, seen, from_name, from_address,
                                          to_addresses, cc_addresses, subject, body, language,
-                                         received_at, in_reply_to, preview, rich, bcc_addresses)
-                     VALUES (?1, 'draft', 1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13)",
+                                         received_at, in_reply_to, preview, rich, bcc_addresses,
+                                         references_header)
+                     VALUES (?1, 'draft', 1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14)",
                     params![
                         thread,
                         me.name,
@@ -99,6 +105,7 @@ impl Store {
                         preview(&draft.body),
                         draft.rich,
                         draft.bcc,
+                        references,
                     ],
                 )?;
                 Ok(EmailId(self.connection.last_insert_rowid()))
@@ -239,6 +246,8 @@ impl Store {
                     bail!("a message header contains a line break or null character");
                 }
             }
+            address::validate_recipients(&email.to, &email.cc, &email.bcc)
+                .map_err(anyhow::Error::msg)?;
             let message_id = new_message_id(&email.from.email, id, at);
             let references = match email.in_reply_to {
                 Some(original) => {

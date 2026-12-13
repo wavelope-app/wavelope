@@ -633,9 +633,11 @@ start (`BEGIN IMMEDIATE`), ready for the sync's own connection. Nested writes us
 Attachment and queue IDs never get reassigned, even after a purge or an empty queue.
 Incoming messages can carry a server Email ID, separate from the Message-ID header. The queue
 records filing rules applied on arrival, including both mailboxes for news in Get back to.
-Each draft save replaces the pending revision. Sending replaces it with a send. Undoing a
-discard restores attachments, headers and pending edits, even after emptying Trash. A reply joins the thread of what it
-answers when it's sent; `threads.jmap_id` is for the server's thread id. Everyone who has written
+Each draft save replaces the pending revision. The composer and store check To, Cc and Bcc
+separately before queuing a send in its place. Undoing a discard restores attachments, headers
+and pending edits, even after emptying Trash. A saved reply keeps its References header if the
+original is purged. If the original is still there, the reply joins its thread when sent.
+`threads.jmap_id` is for the server's thread id. Everyone who has written
 is a contact (`contacts`: a name, a picture, approved, in the news, blocked), with one address or
 more (`contact_addresses`, the primary first, each address one contact's: `UNIQUE`); a message
 that came in names the address it came from (`emails.from_address_id`), so its sender is that

@@ -296,16 +296,35 @@ pub fn domain(email: &str) -> String {
         .unwrap_or_default()
 }
 
-/// Good enough to send to: something before an `@`, and a dotted domain after it.
+/// The unquoted addresses the composer supports, including international names.
 pub fn is_valid(email: &str) -> bool {
-    let Some((local, domain)) = email.rsplit_once('@') else {
+    let Some((local, domain)) = email.split_once('@') else {
         return false;
     };
-    !local.is_empty()
-        && !email.chars().any(char::is_whitespace)
+    !email.chars().any(|c| c.is_whitespace() || c.is_control())
+        && !local.contains(['(', ')', '<', '>', '[', ']', ':', ';', ',', '"', '\\'])
+        && local.split('.').all(|part| !part.is_empty())
         && domain.contains('.')
-        && !domain.starts_with('.')
-        && !domain.ends_with('.')
+        && domain.split('.').all(|label| {
+            !label.is_empty()
+                && !label.starts_with('-')
+                && !label.ends_with('-')
+                && label.chars().all(|c| c == '-' || c.is_alphanumeric())
+        })
+}
+
+/// Validate each header separately so an unclosed quote cannot hide the next field.
+pub fn validate_recipients(to: &str, cc: &str, bcc: &str) -> Result<(), String> {
+    let to = parse_list(to);
+    if to.is_empty() {
+        return Err("Who is it to? Add a recipient.".into());
+    }
+    for recipient in to.into_iter().chain(parse_list(cc)).chain(parse_list(bcc)) {
+        if !is_valid(&recipient.email) {
+            return Err(format!("“{}” isn't an e-mail address.", recipient.email));
+        }
+    }
+    Ok(())
 }
 
 #[cfg(test)]
@@ -418,12 +437,19 @@ mod tests {
     fn domains_and_validity() {
         assert_eq!(domain("Jana@Mail.Example.SK"), "mail.example.sk");
         assert!(is_valid("jana@example.sk"));
+        assert!(is_valid("zoë+work@bücher.example"));
         for bad in [
             "jana",
             "@example.sk",
             "jana@sk",
             "jana @example.sk",
             "jana@example.",
+            "jana@@example.sk",
+            "jana@example..sk",
+            "ja..na@example.sk",
+            "jana@-example.sk",
+            "jana@example.sk,bob@example.sk",
+            "ja\0na@example.sk",
         ] {
             assert!(!is_valid(bad), "{bad}");
         }
