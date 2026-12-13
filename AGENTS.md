@@ -110,9 +110,12 @@ phases.
   `asked about merging N contacts`, `cancelled merging N contacts` (`confirm::ask`), `merged
   contacts N, M into K` (`mail.rs`); `asked about moving N emails to spam`,
   `asked about moving the senders of N emails to news`, `asked about blocking the senders of N
-  emails` (and `cancelled …`: `Ask::what_of_many`); `loaded N contacts`, `loaded N contacts for search "Q"` (in Contacts, the search's), `selected
+  emails` (and `cancelled …`: `Ask::what_of_many`); `loaded N contacts in GROUP` (one of
+  Contacts' drawers: `approved`, `new senders`, `blocked senders`), `loaded N contacts for search
+  "Q"` (in Contacts, the search's), `selected
   contact N` (`contact_list.rs`); `showed tab
-  contacts`, `showed contact N`, `showed contacts` (back to the index), `went back from contact N`
+  contacts`, `showed drawer GROUP` (one of Contacts' drawers picked), `showed contact N`, `showed
+  contacts` (back to the index), `went back from contact N`
   (to where it was opened from) (`root.rs`); `loaded N emails for contact N` (`mail_list.rs`);
   `moved contact N to news` (or `sort through`: `mail.rs`, the card's switch); `saved contact N`,
   `added contact N` (`mail.rs`), `couldn't save the contact: WHY`, `took a picture: W×H`,
@@ -178,9 +181,10 @@ attachment's path: `images.rs`);
   button at X,Y`, `delete thread button of email N at X,Y` (under a thread in the Trash), `label NAME at X,Y`
   (`labels.rs`: `label New sender`), `drawer MAILBOX at X,Y` and its sides, `drawer MAILBOX's
   left at X,Y` and `drawer MAILBOX's right at X,Y` (`root/drawers.rs`), `tab MAILBOX at X,Y`
-  (`root.rs`), `drawer MAILBOX pulled out` and `no drawer pulled out` (as that changes:
-  `root/drawers.rs`), `drawing of empty MAILBOX at X,Y` (`empty.rs`), `title MAILBOX at X,Y`, `empty
-  trash button at X,Y` (`mail_list.rs`: "Permanently delete all"; `title contacts at X,Y` too),
+  (`root.rs`), `drawer CODE pulled out` (a mailbox's, or a group's) and `no drawer pulled out`
+  (as that changes: `root/drawers.rs`), `drawing of empty MAILBOX at X,Y` (`empty.rs`), `title MAILBOX at X,Y`, `empty
+  trash button at X,Y` (`mail_list.rs`: "Permanently delete all"; `title GROUP at X,Y` too, a
+  group of Contacts', or `title contacts at X,Y`, its search),
   `contact N in the list at X,Y` (the selected one), `new contact button at X,Y`
   (`contact_list.rs`), `news switch at X,Y`,
   `sort through switch at X,Y`, `approve contact button at X,Y`, `block contact button at X,Y`,
@@ -207,20 +211,23 @@ attachment's path: `images.rs`);
   (`HEADERS`: the moodboard's Cc and Reply-To at Maria's domain, the invoice's Reply-To at
   Gmail; the cottage's To of three). Change them together.
 - The tabs and their digits: `navigation::Tab::ALL` are on the toolbar, the Inbox, Writings, News
-  and Contacts (no mailbox's: `Root::in_contacts`, the index `Page::Contacts`, no drawers there),
+  and Contacts (no mailbox's: `Root::in_contacts`, the index `Page::Contacts`, its drawers its
+  groups, `ContactStatus::DRAWERS`, `navigation::Drawer::Contacts`, each the index of its own),
   each opening on its first list (`Tab::mailbox`: Sort through, Sent, News). A tab's drawers
   (`Tab::drawers`) are along the bottom of its pages (`root/drawers.rs`,
   `Root::drawers_shown`; not while a reply's written in a thread): the inbox's,
   `Mailbox::DRAWERS` (Archive, Sort through, which is the inbox, and Get back to, by name,
-  `Mailbox::named_drawer`; Spam, Blocked and Trash, each an icon), over its pages, News's and
-  search results; Writings', `Mailbox::WRITINGS` (Sent and Drafts), over theirs and a message
-  being written on a page of its own (`Page::Compose`, under Writings: `Root::open_tab`). The
+  `Mailbox::named_drawer`; Spam, Blocked and Trash, each an icon), over its pages and search
+  results; Writings', `Mailbox::WRITINGS` (Sent and Drafts), over theirs and a message being
+  written on a page of its own (`Page::Compose`, under Writings: `Root::open_tab`); Contacts'
+  (`Tab::drawer_row`), over its index, a contact's page and a message opened from it, the
+  contact's pulled out; News has none. The
   tab open is `Tab::of` the list's mailbox; the pill slides to another as it's drawn (`open tab:
   CODE`). The ⌘ digits are the tabs alone, in `Tab::ALL`'s order (`keys::DIGITS`,
   `keys::tab_binding`; `Tab::numbered`): Inbox, Writings, News, Contacts `⌘1`–`⌘4`; the inbox's
   drawers open with `⇧` and their keys, and the View menu has only the tabs. ⌥Tab and
   ⇧⌥Tab go from tab to tab, around (`Tab::step`), Tab and ⇧Tab from drawer to drawer of the tab's
-  (`Mailbox::step_drawer`). `0` with no
+  (`Mailbox::step_drawer`, `ContactStatus::step_drawer`). `0` with no
   count before it, and `⌘0`, open
   the ⋮ menu (`MoreItem::GROUPS` are its rows, which the keys go through; while it's open it has the
   keyboard, in the `MoreMenu` context). The e2e script presses them by key code and clicks the ⋮

@@ -151,10 +151,11 @@ archive_balances_the_icons() {
   icons=$(($(side trash right) - $(side junk left)))
   ((archive - icons <= 2 && icons - archive <= 2)) || { echo "    $archive wide, the icons $icons"; return 1; }
 }
-# pulled_out_is <mailbox>|none: the drawer the app last said was pulled out, or none.
+# pulled_out_is <drawer>|none: the drawer the app last said was pulled out (a mailbox, or one of
+# Contacts' groups: "new senders"), or none.
 pulled_out_is() {
   local last
-  last=$(grep -oE 'drawer [a-z]+ pulled out|no drawer pulled out' "$log" | tail -1)
+  last=$(grep -oE 'drawer [a-z ]+ pulled out|no drawer pulled out' "$log" | tail -1)
   if [[ "$1" == none ]]; then
     [[ "$last" == "no drawer pulled out" ]]
   else
@@ -693,15 +694,24 @@ scenario_compose() {
 }
 
 scenario_contacts() {
-  # The index, a contact's page, editing, pictures, the suggestions under To and the card over a
-  # page are tested off screen (src/ui_tests/contacts.rs, edit_contact.rs, recipients.rs,
-  # hover_card.rs). Here, what's macOS's: ⇧Tab through the editor's fields, the arrow keys under a
+  # The index and its drawers, a contact's page, editing, pictures, the suggestions under To and the
+  # card over a page are tested off screen (src/ui_tests/contacts.rs, edit_contact.rs,
+  # recipients.rs, hover_card.rs). Here, what's macOS's: ⇧Tab through the editor's fields, the arrow keys under a
   # picture's circle, and ↓, ↑ and Escape in the suggestions (keys with no character of their
   # own), the open panel Choose… opens, and a contact's card over the page as macOS moves the
   # mouse onto their name.
-  step "In the editor, Tab and ⇧Tab go from field to field"
+  step "Contacts' drawers: Tab and ⇧Tab go from one to the next"
   key $KEY_4 cmd
   check "⌘4 shows the contacts" wait_for 3 log_has "showed tab contacts"
+  check "on Approved, its drawer pulled out" wait_for 3 pulled_out_is approved
+  key $KEY_TAB
+  check "Tab: New senders" wait_for 3 log_has "showed drawer new senders"
+  check "its drawer pulled out" wait_for 3 pulled_out_is "new senders"
+  log_mark
+  key $KEY_TAB shift
+  check "⇧Tab: back to Approved" wait_for 3 log_since "showed drawer approved"
+
+  step "In the editor, Tab and ⇧Tab go from field to field"
   key $KEY_RETURN
   check "Return opens the first one's page" wait_for 3 log_has "showed contact "
   contact=$(grep -o 'showed contact [0-9]*' "$log" | tail -1 | grep -o '[0-9]*$')

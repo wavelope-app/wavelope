@@ -9,12 +9,15 @@
 //! from there (`references/drawers-empty.html`): the drawers' lists, search results (the
 //! Inbox's), and a message's page from any of them; Writings' over a message being written on a
 //! page of its own; not while a reply's being written at the bottom of a thread. News has none.
+//! Contacts' are its groups, Approved, New senders and Blocked, as white, sharing the row: over
+//! the index, a contact's page and a message opened from it.
 //!
 //! They're level, in their full color, a little shadow under each ("Level"), but on a drawer's
 //! list, where that drawer is pulled out: taller, a shadow under it on the page; and on a
 //! message's page, where the drawer it's in is (a thread's newest message in one:
 //! `EmailView::drawer`), wherever it was opened from (under Writings, Sent, where it was opened
-//! from). The others stay as they are anywhere else, nothing darkened. On each, its name, how
+//! from; in Contacts, the group the index shows, or the contact's on their page). The others stay
+//! as they are anywhere else, nothing darkened. On each, its name, how
 //! many messages it holds, read or not (a check when it's empty; only Sort through's and Get
 //! back to's: `Mailbox::counted`), and on the Inbox's, on its right, the key that moves the
 //! selected message into it, in a keycap as wide on every one. A click opens it (Tab and ⇧Tab go
@@ -36,8 +39,8 @@ use super::{Anchor, Page, Root};
 use crate::debug_log;
 use crate::format;
 use crate::layout;
-use crate::navigation::Tab;
-use crate::store::Mailbox;
+use crate::navigation::{Drawer, Tab};
+use crate::store::{Contact, Mailbox};
 use crate::theme::{Theme, UI_SCALE, ui_px};
 use crate::ui::{self, icon};
 
@@ -120,47 +123,47 @@ enum Sit {
 
 thread_local! {
     /// The drawer pulled out (or none) as last logged.
-    static LOGGED_OUT: Cell<Option<Option<Mailbox>>> = const { Cell::new(None) };
+    static LOGGED_OUT: Cell<Option<Option<Drawer>>> = const { Cell::new(None) };
 }
 
-/// `drawer MAILBOX pulled out`, or `no drawer pulled out` (none showing, too), when that changes.
-pub(super) fn log_pulled_out(out: Option<Mailbox>) {
+/// `drawer CODE pulled out`, or `no drawer pulled out` (none showing, too), when that changes.
+pub(super) fn log_pulled_out(out: Option<Drawer>) {
     if LOGGED_OUT.replace(Some(out)) == Some(out) {
         return;
     }
     match out {
-        Some(mailbox) => debug_log(format_args!("drawer {} pulled out", mailbox.code())),
+        Some(drawer) => debug_log(format_args!("drawer {} pulled out", drawer.code())),
         None => debug_log(format_args!("no drawer pulled out")),
     }
 }
 
 impl Root {
     /// The tab whose drawers are over a list or a message's page here: the Inbox's over the
-    /// search's; else the tab it's under. None in News and Contacts (a contact's page, a message
-    /// opened from it), which have none.
+    /// search's; Contacts' over a contact's page and a message opened from it; else the tab it's
+    /// under. None in News, which has none.
     pub(super) fn drawers_over_mail(&self) -> Option<Tab> {
-        if self.in_contacts {
-            return None;
-        }
-        let tab = if self.searching {
+        let tab = if self.in_contacts {
+            Tab::Contacts
+        } else if self.searching {
             Tab::Inbox
         } else {
             Tab::of(self.tab)
         };
-        (!tab.drawers().is_empty()).then_some(tab)
+        (!tab.drawer_row().is_empty()).then_some(tab)
     }
 
     /// The tab whose drawers show along the bottom of the page: over every list and every
     /// message (`drawers_over_mail`), Writings' over a message being written on a page of its
-    /// own; but not while a reply's being written at the bottom of a thread: the keys go to the
-    /// reply then, not the mail.
+    /// own, Contacts' over its index (its search too); but not while a reply's being written at
+    /// the bottom of a thread: the keys go to the reply then, not the mail.
     pub(super) fn drawers_shown(&self, cx: &App) -> Option<Tab> {
         match &self.page {
             Page::List => self.drawers_over_mail(),
             Page::Email(view) if view.read(cx).writing_reply() => None,
             Page::Email(_) => self.drawers_over_mail(),
             Page::Compose { .. } => Some(Tab::Writings),
-            Page::Settings(_) | Page::Contacts | Page::EditContact { .. } => None,
+            Page::Contacts => Some(Tab::Contacts),
+            Page::Settings(_) | Page::EditContact { .. } => None,
         }
     }
 
@@ -168,10 +171,20 @@ impl Root {
         self.drawers_shown(cx).is_some()
     }
 
-    /// The drawer pulled out among `drawers`: a drawer's list open, it; a message's page, the
-    /// drawer its thread is in, or else the list it was opened from (Sent). The others, and
-    /// anywhere else all of them, are level.
-    fn pulled_out(&self, drawers: &[Mailbox], cx: &App) -> Option<Mailbox> {
+    /// The drawer pulled out among `tab`'s: a drawer's list open, it; a message's page, the
+    /// drawer its thread is in, or else the list it was opened from (Sent). In Contacts, the
+    /// group the index shows (not its search), or on a contact's page, and a message opened
+    /// from it, theirs. The others, and anywhere else all of them, are level.
+    pub(super) fn pulled_out(&self, tab: Tab, cx: &App) -> Option<Drawer> {
+        if tab == Tab::Contacts {
+            let group = match &self.page {
+                Page::Contacts if !self.searching => Some(self.contacts.read(cx).group()),
+                Page::List | Page::Email(_) => self.list.read(cx).contact().map(Contact::status),
+                _ => None,
+            };
+            return group.map(Drawer::Contacts);
+        }
+        let drawers = tab.drawers();
         let opened_from = (!self.searching).then_some(self.tab);
         let out = match &self.page {
             Page::List => opened_from,
@@ -184,6 +197,7 @@ impl Root {
             | Page::EditContact { .. } => None,
         };
         out.filter(|drawer| drawers.contains(drawer))
+            .map(Drawer::Mail)
     }
 
     /// The mist along the bottom of the page and `tab`'s drawers in it. While one swallows an
@@ -195,8 +209,7 @@ impl Root {
         theme: &Theme,
         cx: &mut Context<Self>,
     ) -> AnyElement {
-        let drawers = tab.drawers();
-        let out = self.pulled_out(drawers, cx);
+        let out = self.pulled_out(tab, cx);
         log_pulled_out(out);
         let mist = linear_gradient(
             180.,
@@ -223,16 +236,19 @@ impl Root {
                     .flex()
                     .items_start()
                     .gap(px(GAP))
-                    .children(drawers.iter().map(|&mailbox| {
+                    .children(tab.drawer_row().into_iter().map(|drawer| {
                         let pull = gulp
-                            .filter(|(anchor, ..)| *anchor == Anchor::Drawer(mailbox))
+                            .filter(|(anchor, ..)| match drawer {
+                                Drawer::Mail(mailbox) => *anchor == Anchor::Drawer(mailbox),
+                                Drawer::Contacts(_) => false,
+                            })
                             .map_or(0., |(_, scale, _)| ((scale - 1.) * GULP_PULL).max(0.));
-                        let sit = if out == Some(mailbox) {
+                        let sit = if out == Some(drawer) {
                             Sit::Out
                         } else {
                             Sit::Level
                         };
-                        self.render_drawer(mailbox, sit, pull, theme, cx)
+                        self.render_drawer(drawer, sit, pull, theme, cx)
                     })),
             )
             .into_any_element()
@@ -241,14 +257,21 @@ impl Root {
     /// One drawer: pulled out or level (`sit`), and `pull` further out than that.
     fn render_drawer(
         &self,
-        mailbox: Mailbox,
+        drawer: Drawer,
         sit: Sit,
         pull: f32,
         theme: &Theme,
         cx: &mut Context<Self>,
     ) -> AnyElement {
-        let count = self.counts.get(&mailbox).copied().unwrap_or(0);
-        let colors = theme.drawer_holding(mailbox, count);
+        let mailbox = match drawer {
+            Drawer::Mail(mailbox) => Some(mailbox),
+            Drawer::Contacts(_) => None,
+        };
+        let count = mailbox.map_or(0, |mailbox| self.counts.get(&mailbox).copied().unwrap_or(0));
+        let colors = match drawer {
+            Drawer::Mail(mailbox) => theme.drawer_holding(mailbox, count),
+            Drawer::Contacts(group) => theme.contacts_drawer(group),
+        };
         let lower = if sit == Sit::Out { 0. } else { LEVEL };
         let text = colors.text;
         let inset = |alpha: f32, y: f32, blur: f32, spread: f32, light: bool| BoxShadow {
@@ -283,7 +306,7 @@ impl Root {
                 under(3., 6., -3.),
             ],
         };
-        let how_many = if !mailbox.counted() {
+        let how_many = if !mailbox.is_some_and(Mailbox::counted) {
             None
         } else if count == 0 {
             Some(icon("icons/check-bold.svg", 17., colors.check).into_any_element())
@@ -298,7 +321,7 @@ impl Root {
             )
         };
         // Its key, in a keycap: it moves a message here.
-        let keycap = key(mailbox).map(|key| {
+        let keycap = mailbox.and_then(key).map(|key| {
             div()
                 .flex_none()
                 .w(ui_px(KEYCAP_WIDTH))
@@ -314,13 +337,14 @@ impl Root {
                 .font_weight(gpui::FontWeight::SEMIBOLD)
                 .child(key)
         });
-        let named = mailbox.named_drawer();
+        let named = mailbox.is_none_or(Mailbox::named_drawer);
+        let code = drawer.code();
         div()
-            .id(format!("drawer-{}", mailbox.code()))
+            .id(format!("drawer-{code}"))
             .relative()
             // Sort through and Get back to share what the others leave.
             .map(|this| match mailbox {
-                Mailbox::Archive => this.flex_none().w(px(archive_width())),
+                Some(Mailbox::Archive) => this.flex_none().w(px(archive_width())),
                 _ if named => this.flex_1().min_w_0(),
                 _ => this.flex_none().w(px(icon_drawer_width())),
             })
@@ -344,15 +368,17 @@ impl Root {
             .cursor_pointer()
             // The keyboard stays with the list.
             .on_mouse_down(MouseButton::Left, |_, window, _| window.prevent_default())
-            .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| {
-                this.set_tab(mailbox, window, cx)
-            }))
-            .child(self.record_anchor(Anchor::Drawer(mailbox)))
+            .on_click(
+                cx.listener(move |this, _: &ClickEvent, window, cx| match drawer {
+                    Drawer::Mail(mailbox) => this.set_tab(mailbox, window, cx),
+                    Drawer::Contacts(group) => this.show_contact_group(group, window, cx),
+                }),
+            )
+            .children(mailbox.map(|mailbox| self.record_anchor(Anchor::Drawer(mailbox))))
             // Where it is, for the e2e test to click, and its sides, to measure.
             .child(
                 canvas(
                     move |bounds, _, _| {
-                        let code = mailbox.code();
                         layout::log_position(format!("drawer {code}"), bounds.center());
                         let middle = bounds.center().y;
                         let left = point(bounds.left(), middle);
@@ -367,14 +393,16 @@ impl Root {
                 .left_0()
                 .size_full(),
             )
-            .map(|this| {
-                if named {
-                    this.child(div().min_w_0().truncate().child(mailbox.drawer_name()))
-                        .children(how_many)
-                        .child(div().flex_1())
-                } else {
-                    this.child(icon(drawer_icon(mailbox), ICON, text))
-                }
+            .map(|this| match (drawer, mailbox) {
+                (Drawer::Contacts(group), _) => this
+                    .child(div().min_w_0().truncate().child(group.drawer_name()))
+                    .child(div().flex_1()),
+                (_, Some(mailbox)) if named => this
+                    .child(div().min_w_0().truncate().child(mailbox.drawer_name()))
+                    .children(how_many)
+                    .child(div().flex_1()),
+                (_, Some(mailbox)) => this.child(icon(drawer_icon(mailbox), ICON, text)),
+                (_, None) => this,
             })
             .children(keycap)
             .into_any_element()

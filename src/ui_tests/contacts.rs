@@ -1,9 +1,10 @@
-//! Contacts: the toolbar's last tab (⌘4, ⌥Tab past News, the View menu), its index of
-//! everyone who has written, in alphabetical order under their letters, and the keys through it
-//! (⌃D and ⌃U gliding half a page);
-//! a contact's page (their card, the switch between Sort through and News, a new sender's
-//! Approve, their mail under it), opened from the index and from a message (its name, picture and
-//! band's address), and back from it; the search there, which finds contacts.
+//! Contacts: the toolbar's last tab (⌘4, ⌥Tab past News, the View menu), its drawers, its groups
+//! (Approved, where it opens, New senders, Blocked: Tab and ⇧Tab, a click), each an index in
+//! alphabetical order under their letters, and the keys through it (⌃D and ⌃U gliding half a
+//! page); a contact's page (their card, the switch between Sort through and News, a new sender's
+//! Approve, their mail under it, their group's drawer pulled out), opened from the index and from
+//! a message (its name, picture and band's address), and back from it; the search there, which
+//! finds anyone.
 
 use std::time::Duration;
 
@@ -16,50 +17,110 @@ pub fn run(ui: &mut Ui) -> Checked {
             "select contact_id from contact_addresses where address = '{address}'"
         ))
     };
-    // In alphabetical order, ignoring case and diacritics: Account Security (a spammer's name),
-    // then Denník Ráno, Dr. Williams, Emma from TalentHub, … Výhra Dnes the last.
-    let first = id_of(ui, "security@paypa1-verify.com");
-    let dennik = id_of(ui, "newsletter@dennikrano.sk");
+    // Approved, where Contacts opens, in alphabetical order, ignoring case: Denník Ráno, Forge,
+    // Jana Nováková, … The Weekly Byte, Tomáš Kováč the last.
+    let first = id_of(ui, "newsletter@dennikrano.sk");
+    let forge = id_of(ui, "notifications@forge.dev");
+    let weekly = id_of(ui, "hello@weeklybyte.news");
+    let last = id_of(ui, "tomas@kovac-uctovnictvo.sk");
     let emma = id_of(ui, "emma@talenthub.io");
-    let last = id_of(ui, "info@vyhra-dnes.sk");
+    let kevin = id_of(ui, "kevin@growthloop-mail.com");
     let jana = id_of(ui, "jana.novakova@zoznam.sk");
+    let in_group = |ui: &Ui, group: &str| -> String {
+        let flags = match group {
+            "approved" => "approved and not blocked",
+            "new senders" => "not approved and not blocked",
+            _ => "blocked",
+        };
+        let count = ui.sql(&format!("select count(*) from contacts where {flags}"));
+        format!("loaded {count} contacts in {group}")
+    };
     let dinner = ui.id_of("Večera v sobotu?");
     let photos = ui.id_of("Fotky z výletu");
     let recruiter = ui.id_of("5 Rust roles that match your profile");
 
-    ui.step("5 shows Contacts, the last tab: everyone who has written, in alphabetical order");
+    ui.step(
+        "⌘4 shows Contacts, the last tab, on its first drawer, Approved: everyone approved, in \
+         alphabetical order",
+    );
     ui.key_logs("cmd-4", "⌘4 shows the contacts", "showed tab contacts")?;
     let count = ui.sql("select count(*) from contacts");
     ui.equals("every sender is a contact", count.as_str(), "17")?;
-    let loaded = ui.log_since("loaded 17 contacts");
-    ui.check("all of them listed", loaded)?;
-    let title = ui.log_since("title contacts at ");
-    ui.check("its name over it", title)?;
+    let loaded = ui.log_since(&in_group(ui, "approved"));
+    ui.check("the approved listed", loaded)?;
+    let title = ui.log_since("title approved at ");
+    ui.check("its name over them", title)?;
+    let pulled_out = ui.pulled_out();
+    ui.equals(
+        "its drawer pulled out, along the bottom",
+        pulled_out.as_str(),
+        "approved",
+    )?;
+    let drawers = ["new senders", "blocked senders"]
+        .iter()
+        .all(|code| ui.at(&format!("drawer {code}")).is_some());
+    ui.check("New senders' and Blocked's beside it", drawers)?;
     let selected = ui.log_since(&format!("selected contact {first}"));
     ui.check("the first in alphabetical order selected", selected)?;
     ui.wait(Duration::from_millis(600));
     ui.shot("contacts");
 
+    ui.step("Tab and ⇧Tab go from drawer to drawer, around; a click opens one");
+    ui.key_logs("tab", "Tab: New senders", "showed drawer new senders")?;
+    let loaded = ui.log_since(&in_group(ui, "new senders"));
+    ui.check("who's written but isn't approved, the spammers too", loaded)?;
+    let title = ui.log_since("title new senders at ");
+    ui.check("its name over them", title)?;
+    let pulled_out = ui.pulled_out();
+    ui.equals("its drawer pulled out", pulled_out.as_str(), "new senders")?;
+    let selected = ui.log_since(&format!("selected contact {first}"));
+    ui.check("not Denník Ráno: someone of theirs", !selected)?;
+    ui.wait(Duration::from_millis(600));
+    ui.shot("contacts-new-senders");
+    ui.key_logs("tab", "Tab: Blocked", "showed drawer blocked senders")?;
+    let loaded = ui.log_since(&in_group(ui, "blocked senders"));
+    ui.check("who's blocked", loaded)?;
+    let selected = ui.log_since(&format!("selected contact {kevin}"));
+    ui.check("Kevin, the only one", selected)?;
+    ui.key_logs("tab", "Tab: around, to Approved", "showed drawer approved")?;
+    ui.key_logs(
+        "shift-tab",
+        "⇧Tab: back to Blocked",
+        "showed drawer blocked senders",
+    )?;
+    let approved = ui.at("drawer approved").expect("Approved's drawer");
+    ui.log_mark();
+    ui.click(approved);
+    let clicked = ui.log_since("showed drawer approved");
+    ui.check("a click on Approved's drawer opens it", clicked)?;
+    let selected = ui.log_since(&format!("selected contact {first}"));
+    ui.check("its first selected", selected)?;
+
     ui.step("The keys go through it as through a list, h and l from letter to letter");
     ui.key_logs(
         "j",
-        "j: the next, Denník Ráno (diacritics don't count)",
-        &format!("selected contact {dennik}"),
+        "j: the next, Forge",
+        &format!("selected contact {forge}"),
     )?;
     ui.key_logs(
         "l",
-        "l: the next letter's first, past Dr. Williams",
-        &format!("selected contact {emma}"),
+        "l: the next letter's first, Jana",
+        &format!("selected contact {jana}"),
     )?;
     ui.key_logs(
         "h",
-        "h: back to D's first",
-        &format!("selected contact {dennik}"),
+        "h: back to F's first",
+        &format!("selected contact {forge}"),
     )?;
     ui.key_logs(
         "shift-g",
         "G: the last",
         &format!("selected contact {last}"),
+    )?;
+    ui.key_logs(
+        "h",
+        "h: T's first, The Weekly Byte",
+        &format!("selected contact {weekly}"),
     )?;
     ui.key_logs("g", "g: the first", &format!("selected contact {first}"))?;
 
@@ -139,15 +200,17 @@ pub fn run(ui: &mut Ui) -> Checked {
     ui.step(
         "Return on a contact opens their page: their card, and their mail under it, wherever it is",
     );
-    ui.key_logs(
-        "g l l l l",
-        "l to J: Jana",
-        &format!("selected contact {jana}"),
-    )?;
+    ui.key_logs("g l l", "l to J: Jana", &format!("selected contact {jana}"))?;
     ui.key_logs(
         "enter",
         "Return opens her page",
         &format!("showed contact {jana}"),
+    )?;
+    let pulled_out = ui.pulled_out();
+    ui.equals(
+        "Contacts' drawers along the bottom, hers pulled out",
+        pulled_out.as_str(),
+        "approved",
     )?;
     let loaded = ui.log_since(&format!("loaded 2 emails for contact {jana}"));
     ui.check(
@@ -224,9 +287,9 @@ pub fn run(ui: &mut Ui) -> Checked {
     )?;
     let pulled_out = ui.pulled_out();
     ui.equals(
-        "no drawers over it, in Contacts",
+        "Contacts' drawers over it, hers pulled out",
         pulled_out.as_str(),
-        "none",
+        "approved",
     )?;
     ui.key_logs("escape", "Escape: back to her page", "showed list")?;
     let selected = ui.selected();
@@ -251,6 +314,12 @@ pub fn run(ui: &mut Ui) -> Checked {
     ui.check("a click on it shows their page", shown)?;
     let tab = ui.log_since("showed tab");
     ui.check("in the Contacts tab (no other tab shown)", !tab)?;
+    let pulled_out = ui.pulled_out();
+    ui.equals(
+        "New senders' drawer pulled out: theirs",
+        pulled_out.as_str(),
+        "new senders",
+    )?;
     ui.wait(Duration::from_millis(600));
     ui.shot("new-sender-contact");
     ui.key_logs(
@@ -282,6 +351,12 @@ pub fn run(ui: &mut Ui) -> Checked {
     ui.check("approved", approved)?;
     let known = ui.sql(&format!("select approved from contacts where id = {emma}"));
     ui.equals("known now", known.as_str(), "1")?;
+    let pulled_out = ui.pulled_out();
+    ui.equals(
+        "Approved's drawer pulled out now",
+        pulled_out.as_str(),
+        "approved",
+    )?;
     ui.wait(Duration::from_millis(300));
     ui.shot("approved-contact");
     ui.key_logs(
@@ -306,7 +381,14 @@ pub fn run(ui: &mut Ui) -> Checked {
     ui.key("cmd-a");
     ui.type_text("acme");
     let found = ui.log_since("loaded 2 contacts for search \"acme\"");
-    ui.check("acme finds both Maria Chens, by their addresses", found)?;
+    ui.check(
+        "acme finds both Maria Chens, by their addresses, from any drawer (one's a new sender)",
+        found,
+    )?;
+    let title = ui.log_since("title contacts at ");
+    ui.check("Contacts over them", title)?;
+    let pulled_out = ui.pulled_out();
+    ui.equals("no drawer pulled out", pulled_out.as_str(), "none")?;
     let mail = ui.log_since("emails for search");
     ui.check("no mail searched", !mail)?;
     ui.key("enter");
@@ -323,6 +405,8 @@ pub fn run(ui: &mut Ui) -> Checked {
     let listed = ui.at(&format!("contact {maria} in the list")).is_some();
     ui.check("her card, among them", listed)?;
     ui.key_logs("escape", "Escape closes the search", "showed contacts")?;
-    let everyone = ui.log_since("loaded 17 contacts");
-    ui.check("everyone again", everyone)
+    let approved = ui.log_since(&in_group(ui, "approved"));
+    ui.check("the approved again, Emma among them now", approved)?;
+    let pulled_out = ui.pulled_out();
+    ui.equals("Approved pulled out again", pulled_out.as_str(), "approved")
 }

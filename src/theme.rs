@@ -10,7 +10,7 @@ use gpui::{
 
 use crate::LogErr;
 use crate::color::oklch;
-use crate::store::{Mailbox, Store};
+use crate::store::{ContactStatus, Mailbox, Store};
 
 /// The font for everything: Atkinson Hyperlegible Next, compiled in (`fonts.rs`).
 pub const SANS: &str = crate::fonts::FAMILY;
@@ -287,6 +287,21 @@ impl Theme {
             | Mailbox::Blocked
             | Mailbox::Trash
             | Mailbox::News => plain(self.gray.stroke),
+        }
+    }
+
+    /// The colors of one of Contacts' drawers: as an empty drawer is (the page's own color, a
+    /// hairline round it), the line under its name the group's (the tab's rose, New sender's
+    /// purple, Blocked's).
+    pub fn contacts_drawer(&self, group: ContactStatus) -> DrawerColors {
+        let stroke = match group {
+            ContactStatus::Known => self.sections.contacts,
+            ContactStatus::New => self.new_sender,
+            ContactStatus::Blocked => self.sections.blocked,
+        };
+        DrawerColors {
+            stroke,
+            ..self.empty_drawer
         }
     }
 

@@ -46,9 +46,9 @@ use crate::layout;
 use crate::mail::{self, MailAction, MailEvent};
 use crate::mail_list::{self, COLUMN_WIDTH, ListMode, MailList, MailListEvent};
 use crate::marks;
-use crate::navigation::Tab;
+use crate::navigation::{Drawer, Tab};
 use crate::settings_page::SettingsPage;
-use crate::store::{Contact, ContactId, EmailId, Mailbox, Purge, Role, Store};
+use crate::store::{Contact, ContactId, ContactStatus, EmailId, Mailbox, Purge, Role, Store};
 use crate::tab_pill::{self, Slide};
 use crate::text_field::{self, TextField, TextFieldEvent};
 use crate::theme::{self, Theme, ThemeMode, theme, ui_px};
@@ -541,20 +541,46 @@ impl Root {
         }
     }
 
-    /// The Contacts tab (`⌘4`): its index, everyone in alphabetical order.
+    /// The Contacts tab (`⌘4`): its first drawer's index, the approved, in alphabetical order.
     fn show_contacts(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.open_contacts(ContactStatus::Known, window, cx) {
+            debug_log(format_args!("showed tab contacts"));
+        }
+    }
+
+    /// One of Contacts' drawers (a click, Tab and ⇧Tab): its group's index.
+    pub(super) fn show_contact_group(
+        &mut self,
+        group: ContactStatus,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if self.open_contacts(group, window, cx) {
+            debug_log(format_args!("showed drawer {}", group.code()));
+        }
+    }
+
+    /// The index of `group`'s contacts, in the Contacts tab; false if what was being written
+    /// couldn't be kept.
+    fn open_contacts(
+        &mut self,
+        group: ContactStatus,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> bool {
         if !save_before_leaving(Some(window), cx) {
-            return;
+            return false;
         }
         self.in_contacts = true;
         self.searching = false;
         self.open_menu = None;
         self.back.clear();
         self.page = Page::Contacts;
-        self.contacts.update(cx, |contacts, cx| contacts.show(cx));
+        self.contacts
+            .update(cx, |contacts, cx| contacts.show(group, cx));
         window.focus(&self.contacts.focus_handle(cx), cx);
-        debug_log(format_args!("showed tab contacts"));
         cx.notify();
+        true
     }
 
     /// Contact `id`'s page, in the Contacts tab: their card, and their mail under it (the main
@@ -677,12 +703,16 @@ impl Root {
         cx.notify();
     }
 
-    /// Back from a contact's page: to where it was opened from, or the index, the contact
-    /// selected there.
+    /// Back from a contact's page: to where it was opened from, or the index of their group (as
+    /// they are now: approved on their page, Approved), the contact selected there.
     fn leave_contact(&mut self, id: ContactId, window: &mut Window, cx: &mut Context<Self>) {
         let Some(back) = self.back.pop() else {
             self.page = Page::Contacts;
+            let group = self.list.read(cx).contact().map(Contact::status);
             self.contacts.update(cx, |contacts, cx| {
+                if let Some(group) = group {
+                    contacts.set_group(group, cx);
+                }
                 contacts.reload(cx);
                 contacts.select(id, cx);
             });
@@ -1310,8 +1340,16 @@ impl Root {
     // MARK: Tabs
 
     /// Tab, ⇧Tab: the tab's next drawer (or the one before), and around; from News, Sort through
-    /// (`Mailbox::step_drawer`).
+    /// (`Mailbox::step_drawer`). In Contacts, from the group pulled out (or the index's last).
     fn step_drawer(&mut self, forward: bool, window: &mut Window, cx: &mut Context<Self>) {
+        if self.open_tab() == Tab::Contacts {
+            let group = match self.pulled_out(Tab::Contacts, cx) {
+                Some(Drawer::Contacts(group)) => group,
+                _ => self.contacts.read(cx).group(),
+            };
+            self.show_contact_group(group.step_drawer(forward), window, cx);
+            return;
+        }
         self.set_tab(self.tab.step_drawer(forward), window, cx);
     }
 

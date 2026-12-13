@@ -28,8 +28,8 @@ pub fn run(ui: &mut Ui) -> Checked {
     );
     ui.key_logs("cmd-4", "⌘4 shows the contacts", "showed tab contacts")?;
     ui.key_logs(
-        "g l l l l",
-        "l to J: Jana",
+        "g l l",
+        "l to J, in Approved: Jana",
         &format!("selected contact {jana}"),
     )?;
     ui.key_logs(

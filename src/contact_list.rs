@@ -1,8 +1,10 @@
-//! The Contacts tab (the toolbar's last, `5`): everyone, in alphabetical order (`contacts::sort`),
-//! under their letters, headed by its name as a mailbox's list is. Everyone who has written is
-//! one. Each is on a card: their picture, their name (or address, without one) and their primary
-//! address under it, and on its right what they are if not simply known: a new sender, blocked,
-//! in the news. j/k (or ↓/↑) and the mouse move a selection, the gold dot beside the selected
+//! The Contacts tab (the toolbar's last, `⌘4`): its drawers are its groups
+//! (`ContactStatus::DRAWERS`), the approved (where it opens), the new senders and the blocked,
+//! each a list of its own, in alphabetical order (`contacts::sort`), under their letters, headed
+//! by its name as a mailbox's list is; its search finds anyone. Everyone who has written is one.
+//! Each is on a card: their picture, their name (or address, without one) and their primary
+//! address under it, and on its right whether their mail goes to News, and in a search's
+//! results, what they are if not simply known: a new sender, blocked. j/k (or ↓/↑) and the mouse move a selection, the gold dot beside the selected
 //! card; h/l go from letter to letter, g/G to the first and the last; Return or Space (or a click)
 //! opens their page (`ContactListEvent::Open`). As in a mail list (`marks.rs`), a count goes as
 //! far (`3j`, `5G`), and `v` marks cards, gold, Escape unmarking them. `m` merges the contacts
@@ -72,7 +74,8 @@ const ADDRESS_LINE_HEIGHT: f32 = 20. * UI_SCALE;
 const EMPTY_HEIGHT: f32 = 160.;
 /// New contact's row: a button with its key (`ui::key_button`), and a little room under it.
 const ADD_HEIGHT: f32 = 34. * UI_SCALE + 6.;
-const LIST_BOTTOM: f32 = 40.;
+/// Under the last card, room for the drawers.
+const LIST_BOTTOM: f32 = ui::DRAWERS_HEIGHT;
 
 pub enum ContactListEvent {
     Open(ContactId),
@@ -83,9 +86,9 @@ pub enum ContactListEvent {
 
 #[derive(Clone, Debug, PartialEq)]
 enum Row {
-    /// "Contacts", underlined in the tab's rose.
+    /// The group's name (or "Contacts", searching), underlined in its color.
     Title,
-    /// New contact (`n`), under it.
+    /// New contact (`n`), under it, in Approved (where one added goes).
     Add,
     /// The letter over the contacts whose names start with it.
     Letter(SharedString),
@@ -97,6 +100,8 @@ enum Row {
 }
 
 pub struct ContactList {
+    /// The drawer open: the contacts listed are its, but searching.
+    group: ContactStatus,
     /// In alphabetical order.
     contacts: Vec<Contact>,
     rows: Vec<Row>,
@@ -125,6 +130,7 @@ impl ContactList {
     /// Empty until it's shown (`show`).
     pub fn new(cx: &mut Context<Self>) -> Self {
         Self {
+            group: ContactStatus::Known,
             contacts: Vec::new(),
             rows: Vec::new(),
             selected: None,
@@ -139,8 +145,26 @@ impl ContactList {
         }
     }
 
-    /// The index opens: read again, its name's line drawn in again, from the top.
-    pub fn show(&mut self, cx: &mut Context<Self>) {
+    /// The group whose drawer is open (but searching, the one before).
+    pub fn group(&self) -> ContactStatus {
+        self.group
+    }
+
+    /// Lists `group`'s contacts from the next reload: another's, its name's line drawn in again,
+    /// from the top, its first selected.
+    pub fn set_group(&mut self, group: ContactStatus, cx: &App) {
+        if self.group == group {
+            return;
+        }
+        self.group = group;
+        self.selected = None;
+        self.title_shown = Some(crate::now(cx));
+        self.list_state.scroll_to(ListOffset::default());
+    }
+
+    /// `group`'s index opens: read again, its name's line drawn in again, from the top.
+    pub fn show(&mut self, group: ContactStatus, cx: &mut Context<Self>) {
+        self.set_group(group, cx);
         self.title_shown = Some(crate::now(cx));
         self.query.clear();
         self.marks.clear();
@@ -170,15 +194,22 @@ impl ContactList {
             .contacts()
             .log_err("load the contacts")
             .unwrap_or_default();
-        let query = self.query.trim();
-        self.contacts
-            .retain(|contact| contacts::matches(contact, query));
-        self.rows = rows(&self.contacts, query);
+        let (query, group) = (self.query.trim(), self.group);
+        // Searching, anyone; else the group's.
+        self.contacts.retain(|contact| match query {
+            "" => contact.status() == group,
+            query => contacts::matches(contact, query),
+        });
+        self.rows = rows(&self.contacts, query, group);
         self.list_state.reset(self.rows.len());
         self.list_state.scroll_to(scroll_top);
         self.glide = None;
         match query {
-            "" => log(format_args!("loaded {} contacts", self.contacts.len())),
+            "" => log(format_args!(
+                "loaded {} contacts in {}",
+                self.contacts.len(),
+                group.code()
+            )),
             query => log(format_args!(
                 "loaded {} contacts for search \"{query}\"",
                 self.contacts.len()
@@ -490,15 +521,17 @@ impl ContactList {
             Row::Title => {
                 let drawn = mail_list::title_drawn(self.title_shown, window, cx);
                 let theme = theme(cx);
-                mail_list::title(
-                    "Contacts".into(),
-                    "contacts",
-                    (theme.sections.contacts, None),
-                    drawn,
-                    theme,
-                )
-                .pb(px(TITLE_BOTTOM))
-                .into_any_element()
+                let (name, code, color) = match self.query.trim() {
+                    "" => (
+                        self.group.drawer_name(),
+                        self.group.code(),
+                        theme.contacts_drawer(self.group).stroke,
+                    ),
+                    _ => ("Contacts", "contacts", theme.sections.contacts),
+                };
+                mail_list::title(name.into(), code, (color, None), drawn, theme)
+                    .pb(px(TITLE_BOTTOM))
+                    .into_any_element()
             }
             Row::Add => {
                 let theme = theme(cx);
@@ -606,7 +639,7 @@ impl ContactList {
                     .child(name)
                     .children(address),
             )
-            .children(status_badges(contact, theme))
+            .children(status_badges(contact, !self.query.trim().is_empty(), theme))
             .when(selected, |this| {
                 this.child(
                     ui::selection_dot(theme)
@@ -635,11 +668,13 @@ impl ContactList {
     }
 }
 
-/// What a contact is, if not simply known: a new sender (not approved yet), blocked; and in the
-/// news (their mail goes to News).
-fn status_badges(contact: &Contact, theme: &Theme) -> Vec<gpui::Div> {
+/// What a contact is, if not simply known: a new sender (not approved yet), blocked (in a search's
+/// results, which are from every drawer: `searching`; a group's are all alike); and in the news
+/// (their mail goes to News).
+fn status_badges(contact: &Contact, searching: bool, theme: &Theme) -> Vec<gpui::Div> {
     let mut badges = Vec::new();
     match contact.status() {
+        _ if !searching => {}
         ContactStatus::New => badges.push(ui::badge(
             "New sender",
             theme.new_sender,
@@ -662,25 +697,34 @@ fn status_badges(contact: &Contact, theme: &Theme) -> Vec<gpui::Div> {
     badges
 }
 
-/// The index's rows: its name, New contact (not while searching: `query`), then each letter over
-/// its contacts; or, with none, what that means.
-fn rows(contacts: &[Contact], query: &str) -> Vec<Row> {
+/// The index's rows: its name, New contact (in Approved, not while searching: `query`), then
+/// each letter over its contacts; or, with none, what that means.
+fn rows(contacts: &[Contact], query: &str, group: ContactStatus) -> Vec<Row> {
     let mut rows = vec![Row::Title];
-    if query.is_empty() {
+    if query.is_empty() && group == ContactStatus::Known {
         rows.push(Row::Add);
     }
     if contacts.is_empty() {
-        rows.push(if query.is_empty() {
-            Row::Empty {
-                headline: "No contacts yet".into(),
-                detail: "Everyone who writes to you is one.".into(),
-            }
-        } else {
-            Row::Empty {
-                headline: "No one found".into(),
-                detail: format!("No name or address has “{query}” in it.").into(),
-            }
-        });
+        let (headline, detail) = match (query, group) {
+            ("", ContactStatus::Known) => (
+                "No one approved yet".into(),
+                "Approve a new sender, or add a contact, and they're here.".into(),
+            ),
+            ("", ContactStatus::New) => (
+                "No new senders".into(),
+                "Someone writing for the first time is here till they're approved or blocked."
+                    .into(),
+            ),
+            ("", ContactStatus::Blocked) => (
+                "No one blocked".into(),
+                "Whoever's blocked is here, their mail all in Blocked.".into(),
+            ),
+            (query, _) => (
+                "No one found".into(),
+                format!("No name or address has “{query}” in it.").into(),
+            ),
+        };
+        rows.push(Row::Empty { headline, detail });
         return rows;
     }
     let mut letter: Option<String> = None;
@@ -840,7 +884,7 @@ mod tests {
             contact(4, "Cyril"),
             contact(5, "Zoe"),
         ];
-        let rows = rows(&contacts, "");
+        let rows = rows(&contacts, "", ContactStatus::Known);
         let letters: Vec<_> = rows
             .iter()
             .filter_map(|row| match row {
@@ -860,9 +904,23 @@ mod tests {
         let last = rows.len() - 1;
         assert!(row_height(&rows, last) > row_height(&rows, last - 1));
         // Nobody yet: the index says so.
-        assert!(matches!(super::rows(&[], "")[2], Row::Empty { .. }));
+        let known = ContactStatus::Known;
+        assert!(matches!(super::rows(&[], "", known)[2], Row::Empty { .. }));
         // Searching: no New contact, and none found says so.
-        assert_eq!(super::rows(&contacts, "a")[1], Row::Letter("A".into()));
-        assert!(matches!(super::rows(&[], "zz")[1], Row::Empty { .. }));
+        assert_eq!(
+            super::rows(&contacts, "a", known)[1],
+            Row::Letter("A".into())
+        );
+        assert!(matches!(
+            super::rows(&[], "zz", known)[1],
+            Row::Empty { .. }
+        ));
+        // New contact only in Approved, where one added goes.
+        let new = super::rows(&contacts, "", ContactStatus::New);
+        assert_eq!(new[1], Row::Letter("A".into()));
+        assert!(matches!(
+            super::rows(&[], "", ContactStatus::Blocked)[1],
+            Row::Empty { .. }
+        ));
     }
 }

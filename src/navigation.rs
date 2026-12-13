@@ -1,9 +1,27 @@
 //! Where each mailbox is in the window: a drawer along the bottom of a tab's pages, or a tab of
 //! its own. The toolbar's tabs are the Inbox, whose drawers are the archive, Sort through (the
 //! inbox itself), Get back to, Spam, Blocked and the Trash; Writings, whose drawers are Sent and
-//! Drafts; News, with none; and Contacts, no mailbox's (`Tab`).
+//! Drafts; News, with none; and Contacts, no mailbox's, whose drawers are its groups: the
+//! approved, the new senders and the blocked (`ContactStatus::DRAWERS`).
 
-use crate::store::Mailbox;
+use crate::store::{ContactStatus, Mailbox};
+
+/// A drawer along the bottom of a tab's pages: a mailbox's, or one of Contacts' groups.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Drawer {
+    Mail(Mailbox),
+    Contacts(ContactStatus),
+}
+
+impl Drawer {
+    /// As the log has it: `drawer CODE at X,Y`.
+    pub fn code(self) -> &'static str {
+        match self {
+            Drawer::Mail(mailbox) => mailbox.code(),
+            Drawer::Contacts(group) => group.code(),
+        }
+    }
+}
 
 /// A tab on the toolbar. `⌘1`…`⌘4` show them (`keys::DIGITS`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -40,12 +58,22 @@ impl Tab {
         }
     }
 
-    /// The drawers along the bottom of its pages, in their order. News has none.
+    /// The mailboxes' drawers along the bottom of its pages, in their order. News has none, and
+    /// Contacts' are its groups (`drawer_row`).
     pub fn drawers(self) -> &'static [Mailbox] {
         match self {
             Tab::Inbox => &Mailbox::DRAWERS,
             Tab::Writings => &Mailbox::WRITINGS,
             Tab::News | Tab::Contacts => &[],
+        }
+    }
+
+    /// Every drawer along the bottom of its pages, in their order: its mailboxes', or Contacts'
+    /// groups.
+    pub fn drawer_row(self) -> Vec<Drawer> {
+        match self {
+            Tab::Contacts => ContactStatus::DRAWERS.map(Drawer::Contacts).to_vec(),
+            tab => tab.drawers().iter().copied().map(Drawer::Mail).collect(),
         }
     }
 
@@ -127,6 +155,43 @@ impl Mailbox {
             Mailbox::Inbox => "Sort through",
             mailbox => mailbox.name(),
         }
+    }
+}
+
+impl ContactStatus {
+    /// Contacts' drawers, its groups: who's approved, who's written but isn't yet (nothing remote
+    /// of theirs loads), who's blocked.
+    pub const DRAWERS: [ContactStatus; 3] = [
+        ContactStatus::Known,
+        ContactStatus::New,
+        ContactStatus::Blocked,
+    ];
+
+    /// The name on its drawer, and over its list.
+    pub fn drawer_name(self) -> &'static str {
+        match self {
+            ContactStatus::Known => "Approved",
+            ContactStatus::New => "New senders",
+            ContactStatus::Blocked => "Blocked",
+        }
+    }
+
+    /// As the log has it (`drawer CODE at X,Y`, `title CODE at X,Y`): not the Inbox's Blocked's.
+    pub fn code(self) -> &'static str {
+        match self {
+            ContactStatus::Known => "approved",
+            ContactStatus::New => "new senders",
+            ContactStatus::Blocked => "blocked senders",
+        }
+    }
+
+    /// Tab (`forward`) or ⇧Tab from this group: the next of Contacts' drawers, or the one before,
+    /// around.
+    pub fn step_drawer(self, forward: bool) -> ContactStatus {
+        let groups = Self::DRAWERS;
+        let index = groups.iter().position(|group| *group == self).unwrap_or(0);
+        let step = if forward { 1 } else { groups.len() - 1 };
+        groups[(index + step) % groups.len()]
     }
 }
 
@@ -221,5 +286,31 @@ mod tests {
         }
         assert_eq!(Tab::Writings.drawers(), [Sent, Drafts]);
         assert!(Tab::News.drawers().is_empty());
+    }
+
+    #[test]
+    fn contacts_drawers_are_its_groups_tab_going_through_them_around() {
+        use ContactStatus::{Blocked, Known, New};
+        assert_eq!(
+            Tab::Contacts.drawer_row(),
+            [Known, New, Blocked].map(Drawer::Contacts)
+        );
+        let names = ContactStatus::DRAWERS.map(ContactStatus::drawer_name);
+        assert_eq!(names, ["Approved", "New senders", "Blocked"]);
+        // Its codes are none of a mailbox's: the log tells their drawers apart.
+        for group in ContactStatus::DRAWERS {
+            let code = Drawer::Contacts(group).code();
+            assert!(Mailbox::ALL.iter().all(|mailbox| mailbox.code() != code));
+        }
+        assert_eq!(Known.step_drawer(true), New);
+        assert_eq!(New.step_drawer(true), Blocked);
+        assert_eq!(Blocked.step_drawer(true), Known);
+        assert_eq!(Known.step_drawer(false), Blocked);
+        // The others' row: their mailboxes.
+        assert_eq!(
+            Tab::Writings.drawer_row(),
+            [Mailbox::Sent, Mailbox::Drafts].map(Drawer::Mail)
+        );
+        assert!(Tab::News.drawer_row().is_empty());
     }
 }

@@ -29,7 +29,7 @@ pub fn run(ui: &mut Ui) -> Checked {
         ui.check(&format!("j down to contact {id}"), there)
     };
 
-    ui.step("On the index, m on a contact alone has nothing to merge it with");
+    ui.step("On the index (Approved: both are), m on a contact alone has nothing to merge it with");
     ui.key_logs("cmd-4", "⌘4 shows the contacts", "showed tab contacts")?;
     ui.key("g");
     go_to(ui, &jana)?;
@@ -96,8 +96,8 @@ pub fn run(ui: &mut Ui) -> Checked {
         place.as_str(),
         "inbox",
     )?;
-    let listed = ui.log_since("loaded 16 contacts");
-    ui.check("one contact fewer on the index", listed)?;
+    let listed = ui.log_since("loaded 9 contacts in approved");
+    ui.check("one contact fewer in Approved", listed)?;
     let unmarked = ui.log_since("marked contacts: none");
     ui.check("none marked any more", unmarked)?;
     let selected = ui.log_since(&format!("selected contact {jana}"));

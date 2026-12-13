@@ -52,12 +52,17 @@ What it's for:
   selected (the back button says Drafts once something's written).
 - **Contacts.** Everyone who has ever written is a contact, and their flags are the contact's
   (approved, in the news, blocked): one place for who someone is. The toolbar's last tab, Contacts
-  (`⌘4`), lists them in alphabetical order, case and diacritics aside (Čapek among the Cs), under
-  their letters, each on a card of their own: picture, name (or the address, without one), primary
-  address, and what they are if not simply known (New sender, Blocked, News). `j`/`k`, `h`/`l`
-  from letter to letter, `g`/`G`, `⌃D`/`⌃U` half a page, as on a list of mail; Return (or a
-  click) opens their page. New contact, under the title (or `n`), adds one by hand: known
-  (approved) from the start, their page shown once they're saved. Two or more marked with `v` (or a count, `3m`), `m` merges them into the first,
+  (`⌘4`), has three drawers along the bottom of its pages, as white as the archive, sharing the
+  row: Approved (where it opens), New senders (who's written but isn't approved yet) and Blocked;
+  Tab and ⇧Tab go from one to the next, around, and a click opens one. Each lists its contacts in
+  alphabetical order, case and diacritics aside (Čapek among the Cs), under their letters, each on
+  a card of their own: picture, name (or the address, without one), primary address, and News if
+  their mail goes there. The search finds anyone, whatever drawer they're in (none pulled out),
+  saying New sender or Blocked of those who are. `j`/`k`, `h`/`l` from letter to letter, `g`/`G`,
+  `⌃D`/`⌃U` half a page, as on a list of mail; Return (or a click) opens their page. New contact,
+  under Approved's title (or `n`), adds one by hand: known (approved) from the start, their page
+  shown once they're saved. Two or more marked with `v` (or a count, `3m`), `m` merges them into
+  the first,
   once asked (Return; Escape doesn't): it keeps its name, primary address, flags (known, News,
   blocked) and picture (where it has no name, company or picture, it takes the first of the
   others'), the others' addresses join its own after its primary, their mail with them, filed as
@@ -71,7 +76,9 @@ What it's for:
   band does. Under it, each thread they wrote in, by their latest message, wherever it is (a badge
   says where), under the dates, loading as it scrolls. A click on someone's name or picture beside
   their message, or on the band's address (a link), opens their page, in the Contacts tab; Escape
-  goes back to the message (from the index, to the index). No drawers in Contacts. A contact's name
+  goes back to the message (from the index, to their drawer's, the one they're in now: approved on
+  their page, Approved). Contacts' drawers are along the bottom of their page, theirs pulled out,
+  and of a message opened from it. A contact's name
   is the one their mail goes by, in lists and threads; mail coming in fills it in only when it's
   empty.
 - **Their card over the page.** The mouse resting on someone's name on a list's row, their name or
@@ -512,7 +519,7 @@ people with their face.
 | `m` | On the contacts' index: merges the contacts marked (or a count's, `3m`) into the first of them, once asked (Return, Escape): its name, primary address and switch for News stay, the others' addresses join it, their mail with them, and the others go. It can't be undone |
 | `⌘1`…`⌘4` | The tabs: Inbox, Writings (Sent and Drafts), News, Contacts (the number row by position, so on Slovak too); the inbox's drawers open with `⇧` and their keys |
 | `⌥Tab` / `⇧⌥Tab` | The next, previous tab, around (from a drawer, from the Inbox tab) |
-| `Tab` / `⇧Tab` | The tab's next, previous drawer, around: the inbox's, or Writings' Sent and Drafts (from News, Sort through) |
+| `Tab` / `⇧Tab` | The tab's next, previous drawer, around: the inbox's, Writings' Sent and Drafts, or Contacts' Approved, New senders and Blocked (from News, Sort through) |
 | `0` / `⌘0` | The ⋮ menu (`0` with no count before it); in it `j`/`k`, `h`/`l`, `g`/`G`, Return, Escape |
 | `/` / `⌘F`, `w` / `⌘N`, `⌘,`, `⌘/` | Search, new message, settings, these shortcuts |
 | `⌃Q`, `⇧O` | While reading: the quote at the end of a reply shown or hidden, the original in a window of its own |
@@ -541,7 +548,7 @@ and `q` have none (`⌘E` is monospaced while writing, `⌘Q` quits), nor has `w
 | `store/rows.rs` | the columns each query reads, and the structs made from them |
 | `store/contacts.rs` | contacts: everyone who has written (a contact each as their first message comes), their addresses (the primary first) and flags, a message's sender through the address it names, merged into one |
 | `store/held.rs` | messages held out of a thread into Spam or Blocked (or the Trash), each on a thread of its own, and put back in it |
-| `navigation.rs` | where each mailbox is in the window: the tabs (`Tab`: the Inbox, Writings, News, Contacts), each one's drawers (the inbox's; Writings', Sent and Drafts), their digits |
+| `navigation.rs` | where each mailbox is in the window: the tabs (`Tab`: the Inbox, Writings, News, Contacts), each one's drawers (`Drawer`: the inbox's; Writings', Sent and Drafts; Contacts' groups), their digits |
 | `sample.rs` | sample mail for a new database (Phase 2) |
 | `mail_file.rs` | mail from a JSON file for a new database instead (`--mail`) |
 | `sample/scenarios.rs` | threads for the preview at the top of Sort through, each subject what it shows of who a message went to (`--preview`) |
@@ -549,10 +556,10 @@ and `q` have none (`⌘E` is monospaced while writing, `⌘Q` quits), nor has `w
 | `mail.rs` | what the shortcuts do to mail (`apply`, in one transaction; a move to where it is already, nothing), and undoing it (`revert`); the events every window listens to |
 | `root.rs` | the main window: toolbar, tabs (the pill sliding to the one open), list or message, search, a contact's page (and back from it: `Back`) |
 | `root/more_menu.rs` | the ⋮ menu and its keys |
-| `root/drawers.rs` | a tab's drawers along the bottom of its pages, in a mist: the inbox's (Sort through, Get back to, the archive, Spam, Blocked, the Trash), Writings' (Sent, Drafts); pulled out (its list, or a message in it) or level; their counts and keys |
+| `root/drawers.rs` | a tab's drawers along the bottom of its pages, in a mist: the inbox's (Sort through, Get back to, the archive, Spam, Blocked, the Trash), Writings' (Sent, Drafts), Contacts' (Approved, New senders, Blocked); pulled out (its list, or a message in it) or level; their counts and keys |
 | `tab_pill.rs` | the open tab's pill sliding over to the next one |
 | `mail_list.rs` | the list of messages (a mailbox's, a search's, a contact's under their card): its name over it (the Trash's with how long it keeps mail; under its mail, "Permanently delete all"), and the dates over a mailbox's, paged; a row leaving shrinks into its envelope where it was, the rows under it rising into its room (and one coming back grows out of it) |
-| `contact_list.rs` | the Contacts tab's index: everyone, alphabetical, under their letters, on cards; `m` merging those marked |
+| `contact_list.rs` | the Contacts tab's index: a drawer's group (Approved, New senders, Blocked) or the search's, alphabetical, under their letters, on cards; `m` merging those marked |
 | `list_scroll.rs` | where a list is scrolled, in its rows' terms, and ⌃D/⌃U on it (the mail list's, the contacts' index): half a page, the selection going as far |
 | `marks.rs` | Vim's combos on a list: a count typed before a key (`Count`, ended by any other), and the rows marked with `v` (`Marks`) |
 | `contact_card.rs` | a contact's card (`ContactCard`, a view): over their mail on their page (`ListMode::Contact`, the list keeps it), or narrower over any page (`Kind::Hover`, `hover_card.rs`): who they are, their name, company and addresses to select, the switch between Sort through and News, Edit, a new sender's Approve and Block (on their page) |
@@ -716,13 +723,15 @@ drawer pulled out over the results, the one its thread is in over a message open
 thread in
 the Trash with the button under it and empties the Trash with the button under its last row (each
 clicked, in the middle; Escape at the question first, then Return), and shows the contacts (`⌘4`,
-from the search field too, ⌥Tab past News, a click on the tab, View → Contacts), everyone who has
-written in alphabetical order (diacritics aside), going through them with j, l, h, G and g (⌃D
+from the search field too, ⌥Tab past News, a click on the tab, View → Contacts) on Approved, going
+from drawer to drawer (New senders, Blocked) with Tab and ⇧Tab and a click, the approved in
+alphabetical order, going through them with j, l, h, G and g (⌃D
 and ⌃U gliding half a page down and back, the selection keeping its place on the page), opens
 Jana's page (her two threads, the archived one too) and switches her mail to News and back with
 clicks, opens a message from there and goes back to her page and the index with Escape, and opens a
 new sender's page from their message (a click on the name beside it, on the band's address, on the
-picture), approving them with the card's button. It edits Jana (`i`, the card's Edit, and `i` on the
+picture; New senders' drawer pulled out), approving them with the card's button (Approved's).
+It edits Jana (`i`, the card's Edit, and `i` on the
 index): her name, her company (on her card, under her name) and another address saved with Return,
 `⌘S` and `⌘Return`, the primary made another and one taken off, an address that isn't one refused
 and Escape leaving it, and Rust Digest's address refused (it's theirs: merging is for that); drops
