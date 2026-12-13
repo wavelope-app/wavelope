@@ -9,10 +9,10 @@
 //! picked by hand (⌘L, or its button). The keyboard switches to it too, and back to the one
 //! there was when writing ends. Sending remembers the language for the recipients.
 //!
-//! What's written is saved as a draft as you type. Closing it (Escape, ⌘W) keeps the draft; ⇧⌘⌫
-//! discards it: it goes to the trash, and ⌘Z brings it back. ⌘Return sends: the sheet folds into
-//! an envelope that flies to the Sent tab. Going elsewhere keeps the draft too (it's saved when
-//! the view goes).
+//! What's written is saved as a draft as you type. Closing it (Escape, ⌘W) keeps the draft (on a
+//! page of its own, under Writings, the page lands on the drafts' list); ⇧⌘⌫ discards it: it's
+//! deleted for good, and ⌘Z brings it back. ⌘Return sends: the sheet folds into an envelope that
+//! flies to the Sent drawer. Going elsewhere keeps the draft too (it's saved when the view goes).
 //!
 //! While writing, the mail actions' ⌘ keys don't act on the message answered (`Mail &&
 //! !Compose`): ⌘S, say, isn't spam there.
@@ -424,8 +424,8 @@ fn start(store: &Store, default: Language, kind: ComposeKind) -> anyhow::Result<
 /// What became of the message being written, for what shows it (the main window's page, or the
 /// thread a reply is at the bottom of), which then takes it away.
 pub enum ComposeEvent {
-    /// Closed: what's written is kept as a draft (or dropped, if there's nothing).
-    Closed,
+    /// Closed: what's written is kept as a draft, `kept` (or dropped, if there's nothing).
+    Closed { kept: Option<EmailId> },
     /// Discarded: its draft went to the trash.
     Discarded,
     /// Sent, as the message `id` (`MailEvent::Sent` says where its sheet was, for the
@@ -1533,6 +1533,12 @@ impl ComposeView {
         }
     }
 
+    /// Closed now, it would be kept as a draft: something's written in it (saved already, or
+    /// written since it opened).
+    pub fn keeps_draft(&self) -> bool {
+        self.draft_id.is_some() || self.touched
+    }
+
     /// Escape, ⌘W: closed, the draft kept.
     pub fn close(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if self.finished {
@@ -1542,7 +1548,9 @@ impl ComposeView {
             return;
         }
         debug_log(format_args!("closed compose"));
-        cx.emit(ComposeEvent::Closed);
+        cx.emit(ComposeEvent::Closed {
+            kept: self.draft_id,
+        });
     }
 
     /// Done here, quietly (another message is written in its place): the draft kept, and the

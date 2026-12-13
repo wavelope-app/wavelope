@@ -4,7 +4,7 @@
 //! A count is digits on the number row, plain, before a key (`Count`): `4a` archives the row the
 //! cursor's on and the three under it, `3j` goes three rows down, `5G` to the fifth. `0` alone is
 //! the ⋮ menu, and after a digit a digit (`10j`). Any other key ends it, used or not. The tabs are
-//! on `⌘1`…`⌘5`.
+//! on `⌘1`…`⌘4`.
 //!
 //! Marking (`Marks`): `v` starts at the row the cursor's on, and every row between it and the
 //! cursor is marked as the cursor moves (j and k, a count, the mouse); `v` again stops, those rows

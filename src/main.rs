@@ -261,13 +261,12 @@ fn main() {
                     MenuItem::separator(),
                     MenuItem::action("Find…", keys::Find),
                 ]),
-                // The tabs, ⌘1…⌘5. Not the drawers: their keys are ⇧ and a letter, which a menu
+                // The tabs, ⌘1…⌘4. Not the drawers: their keys are ⇧ and a letter, which a menu
                 // would take from every text field.
                 Menu::new("View").items([
                     MenuItem::action("Inbox", keys::ShowInbox),
-                    MenuItem::action("Sent", keys::ShowSent),
+                    MenuItem::action("Writings", keys::ShowWritings),
                     MenuItem::action("News", keys::ShowNews),
-                    MenuItem::action("Drafts", keys::ShowDrafts),
                     MenuItem::action("Contacts", keys::ShowContacts),
                 ]),
                 Menu::new("Window").items([

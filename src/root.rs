@@ -1,21 +1,21 @@
-//! The main window: a toolbar with the mailboxes as tabs (Inbox, Sent, News, Drafts) and Contacts
-//! last, and below it a mailbox's list, a message, the settings, a message being written, or the
-//! contacts' index (`contact_list.rs`). The
-//! inbox's drawers are along the bottom of the page (`drawers.rs`): the archive, Sort through (the
-//! inbox itself), Get back to, Spam, Blocked and the Trash, one of them open under the Inbox tab.
-//! Writing happens here: a new message (or a forward, or a draft) on a page of its own, a reply
-//! at the bottom of its thread (`write`). Other windows write here too (`write_in_main_window`).
+//! The main window: a toolbar with its tabs (the Inbox, Writings, News and Contacts:
+//! `navigation::Tab`), and below it a mailbox's list, a message, the settings, a message being
+//! written, or the contacts' index (`contact_list.rs`). A tab's drawers are along the bottom of
+//! its pages (`drawers.rs`): the Inbox's, the archive, Sort through (the inbox itself), Get back
+//! to, Spam, Blocked and the Trash; Writings', Sent and Drafts. Writing happens here, under
+//! Writings: a new message (or a forward, or a draft) on a page of its own; a reply at the bottom
+//! of its thread (`write`). Other windows write here too (`write_in_main_window`).
 //!
 //! A message that leaves for another mailbox flies there (`flight.rs`): it shrinks where it is into
 //! an envelope (a list's row in the list, the rows under it rising into its room; a sheet on the
-//! page), which flies to the mailbox's drawer (or the Inbox tab, with the drawers out of sight).
+//! page), which flies to the mailbox's drawer (or its tab, with its drawer out of sight).
 //! Undoing that flies it back out, to where the message shows again. Sorting the message open
 //! (moving it into another drawer or mailbox) goes on to the next one in the list it was opened
 //! from (`go_on`), its page sliding up into the place of the one sorted, which fades as its sheet
 //! shrinks (`WentOn`); undoing it goes back to it.
 //!
-//! Picking another tab slides the open tab's pill over to it (`tab_pill.rs`). Tab and ⇧Tab go
-//! from drawer to drawer. 0 opens the ⋮ menu, which the keys move through
+//! Another tab open slides the open tab's pill over to it (`tab_pill.rs`). Tab and ⇧Tab go
+//! from drawer to drawer of the tab's. 0 opens the ⋮ menu, which the keys move through
 //! as through a list: j and k, g and G, h and l from group to group, Return.
 
 use std::cell::{Cell, RefCell};
@@ -70,8 +70,8 @@ impl ToolbarMenu {
     }
 }
 
-/// What a flight can fly to: a tab, one of the inbox's drawers, or the ⋮ button (with nothing
-/// else to aim at). And the row of tabs, which the open tab's pill slides along.
+/// What a flight can fly to: a tab, a drawer, or the ⋮ button (with nothing else to aim at). And
+/// the row of tabs, which the open tab's pill slides along.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 enum Anchor {
     Tab(Tab),
@@ -201,6 +201,18 @@ impl Back {
     }
 }
 
+thread_local! {
+    /// The tab open as last logged.
+    static LOGGED_TAB: Cell<Option<Tab>> = const { Cell::new(None) };
+}
+
+/// `open tab: CODE`, as another tab's open (its pill drawn there).
+fn log_open_tab(tab: Tab) {
+    if LOGGED_TAB.replace(Some(tab)) != Some(tab) {
+        debug_log(format_args!("open tab: {}", tab.code()));
+    }
+}
+
 /// How long a flight back waits for its message to show before it lands in the middle.
 const RETURN_WAIT: Duration = Duration::from_millis(250);
 
@@ -296,6 +308,8 @@ pub struct Root {
     slide: Option<Slide>,
     /// Where the pill was drawn last, in the row of tabs: where the next slide starts.
     pill_at: Option<Bounds<Pixels>>,
+    /// The tab the pill was drawn on last: another open since, it slides over to it.
+    pill_tab: Option<Tab>,
     /// The ⋮ menu has the keyboard while it's open.
     more_menu_focus: FocusHandle,
     /// The ⋮ menu's row picked with the keyboard (or under the mouse), by its place in
@@ -389,6 +403,7 @@ impl Root {
             anchors: Rc::default(),
             slide: None,
             pill_at: None,
+            pill_tab: None,
             more_menu_focus: cx.focus_handle(),
             more_selection: None,
             asking: None,
@@ -475,8 +490,9 @@ impl Root {
     ) {
         window.focus(&view.focus_handle(cx), cx);
         let landing = self.landing.clone();
-        // The drawers are over every message's page here (`root/drawers.rs`), but in Contacts.
-        let under_drawers = !self.in_contacts;
+        // A tab's drawers are over its message's pages here (`root/drawers.rs`), but News's and
+        // Contacts', which have none.
+        let under_drawers = self.drawers_over_mail().is_some();
         view.update(cx, |view, _| {
             view.set_landing(landing);
             view.set_under_drawers(under_drawers);
@@ -501,7 +517,6 @@ impl Root {
         if !save_before_leaving(Some(window), cx) {
             return;
         }
-        self.slide_pill_to(Tab::of(mailbox), cx);
         self.tab = mailbox;
         self.in_contacts = false;
         self.searching = false;
@@ -514,33 +529,23 @@ impl Root {
         self.show_list(window, cx);
     }
 
-    /// The toolbar's tab open: a mailbox's, or Contacts.
+    /// The toolbar's tab open: the one the list open is under (from drawer to drawer, the
+    /// same), Contacts, or Writings, for a message being written on a page of its own.
     fn open_tab(&self) -> Tab {
-        if self.in_contacts {
+        if matches!(self.page, Page::Compose { .. }) {
+            Tab::Writings
+        } else if self.in_contacts {
             Tab::Contacts
         } else {
             Tab::of(self.tab)
         }
     }
 
-    /// The pill slides over from where it is (the tabs show unless searching), to another tab
-    /// (from drawer to drawer, it stays on the Inbox tab).
-    fn slide_pill_to(&mut self, tab: Tab, cx: &App) {
-        if tab != self.open_tab()
-            && !self.searching
-            && !cx.reduce_motion()
-            && let Some(from) = self.pill_at
-        {
-            self.slide = Some(Slide::new(from, crate::now(cx)));
-        }
-    }
-
-    /// The Contacts tab (`5`): its index, everyone in alphabetical order.
+    /// The Contacts tab (`⌘4`): its index, everyone in alphabetical order.
     fn show_contacts(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if !save_before_leaving(Some(window), cx) {
             return;
         }
-        self.slide_pill_to(Tab::Contacts, cx);
         self.in_contacts = true;
         self.searching = false;
         self.open_menu = None;
@@ -581,7 +586,6 @@ impl Root {
                 page,
             });
         }
-        self.slide_pill_to(Tab::Contacts, cx);
         self.in_contacts = true;
         self.searching = false;
         self.open_menu = None;
@@ -687,14 +691,6 @@ impl Root {
             cx.notify();
             return;
         };
-        self.slide_pill_to(
-            if back.in_contacts {
-                Tab::Contacts
-            } else {
-                Tab::of(back.tab)
-            },
-            cx,
-        );
         self.tab = back.tab;
         self.in_contacts = back.in_contacts;
         self.searching = back.searching;
@@ -715,11 +711,11 @@ impl Root {
         cx.notify();
     }
 
-    /// Shows a tab of the toolbar's.
+    /// Shows a tab of the toolbar's: its first list (Sort through, Sent, News), or the contacts.
     fn show_tab(&mut self, tab: Tab, window: &mut Window, cx: &mut Context<Self>) {
-        match tab {
-            Tab::Mailbox(mailbox) => self.set_tab(mailbox, window, cx),
-            Tab::Contacts => self.show_contacts(window, cx),
+        match tab.mailbox() {
+            Some(mailbox) => self.set_tab(mailbox, window, cx),
+            None => self.show_contacts(window, cx),
         }
     }
 
@@ -1024,18 +1020,14 @@ impl Root {
         }
     }
 
-    /// What the flight to `mailbox` aims at: its drawer or its tab if it's showing; a drawer out
-    /// of sight, the Inbox tab; else the ⋮ button.
+    /// What the flight to `mailbox` aims at: its drawer if it's showing, or the tab it's under;
+    /// else the ⋮ button.
     fn anchor_for(&self, mailbox: Mailbox) -> Anchor {
         let anchors = self.anchors.borrow();
-        [
-            Anchor::Drawer(mailbox),
-            Anchor::Tab(Tab::Mailbox(mailbox)),
-            Anchor::Tab(Tab::of(mailbox)),
-        ]
-        .into_iter()
-        .find(|anchor| anchors.contains_key(anchor))
-        .unwrap_or(Anchor::More)
+        [Anchor::Drawer(mailbox), Anchor::Tab(Tab::of(mailbox))]
+            .into_iter()
+            .find(|anchor| anchors.contains_key(anchor))
+            .unwrap_or(Anchor::More)
     }
 
     /// Draws an anchor's place as it's laid out, for the next frame's flight.
@@ -1216,11 +1208,14 @@ impl Root {
             &view,
             window,
             |this, _, event: &ComposeEvent, window, cx| match event {
-                // Sent too (its envelope on its way to the Sent tab), it's back to where it was
-                // written from.
-                ComposeEvent::Sent { .. } | ComposeEvent::Closed | ComposeEvent::Discarded => {
-                    this.close_compose_page(window, cx)
-                }
+                // Closed, its draft kept (its envelope on its way to the Drafts drawer): the
+                // drafts' list, it selected.
+                ComposeEvent::Closed { kept: Some(id) } => this.show_kept_draft(*id, window, cx),
+                // Sent too (its envelope on its way to the Sent drawer), it's back to where it
+                // was written from.
+                ComposeEvent::Sent { .. }
+                | ComposeEvent::Closed { kept: None }
+                | ComposeEvent::Discarded => this.close_compose_page(window, cx),
             },
         ));
         let back = match std::mem::replace(&mut self.page, Page::List) {
@@ -1232,7 +1227,13 @@ impl Root {
         cx.notify();
     }
 
-    /// Sent, closed or discarded: back to the page there was before.
+    /// Closed with its draft kept: the drafts' list, under Writings, where its envelope flies.
+    fn show_kept_draft(&mut self, id: EmailId, window: &mut Window, cx: &mut Context<Self>) {
+        self.set_tab(Mailbox::Drafts, window, cx);
+        self.list.update(cx, |list, cx| list.select(id, cx));
+    }
+
+    /// Sent, closed with nothing kept or discarded: back to the page there was before.
     fn close_compose_page(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let Page::Compose { back, .. } = std::mem::replace(&mut self.page, Page::List) else {
             return;
@@ -1308,14 +1309,14 @@ impl Root {
 
     // MARK: Tabs
 
-    /// Tab, ⇧Tab: the inbox's next drawer (or the one before), and around; from another tab,
-    /// Sort through (`Mailbox::step_drawer`).
+    /// Tab, ⇧Tab: the tab's next drawer (or the one before), and around; from News, Sort through
+    /// (`Mailbox::step_drawer`).
     fn step_drawer(&mut self, forward: bool, window: &mut Window, cx: &mut Context<Self>) {
         self.set_tab(self.tab.step_drawer(forward), window, cx);
     }
 
     /// ⌥Tab, ⇧⌥Tab: the toolbar's next tab (or the one before), and around, Contacts the last;
-    /// the Inbox is Sort through (`Tab::step`).
+    /// each opens on its first list (`Tab::step`, `Tab::mailbox`).
     fn step_tab(&mut self, forward: bool, window: &mut Window, cx: &mut Context<Self>) {
         self.show_tab(self.open_tab().step(forward), window, cx);
     }
@@ -1437,7 +1438,7 @@ impl Root {
     }
 
     /// A key no binding took: the digits, by position, as on a layout like Slovak the number row
-    /// types letters (+ ľ š …). `⌘1`…`⌘5` are the tabs (bound, but not on such a layout), `⌘0`
+    /// types letters (+ ľ š …). `⌘1`…`⌘4` are the tabs (bound, but not on such a layout), `⌘0`
     /// the ⋮ menu. Alone, on a list, a digit is a count, for the key after it (`marks.rs`), and
     /// `0` alone the ⋮ menu. Plain digits type in a text field.
     fn number_row(&mut self, event: &KeyDownEvent, window: &mut Window, cx: &mut Context<Self>) {
@@ -1562,6 +1563,10 @@ impl Root {
         let theme = theme(cx).clone();
         let contact_page = matches!(self.list.read(cx).mode(), ListMode::Contact(_));
         let back_label: Option<SharedString> = match (&self.page, self.searching) {
+            // Escape keeps what's written in Drafts, and shows them.
+            (Page::Compose { view, .. }, _) if view.read(cx).keeps_draft() => {
+                Some(Mailbox::Drafts.name().into())
+            }
             (Page::List, _) if contact_page => Some(
                 self.back
                     .last()
@@ -1596,6 +1601,7 @@ impl Root {
         let center = if self.searching {
             self.slide = None;
             self.pill_at = None;
+            self.pill_tab = None;
             self.render_search(&theme, window, cx)
         } else {
             self.render_tabs(gulp, drawn, &theme, window, cx)
@@ -1612,7 +1618,7 @@ impl Root {
                     .on_mouse_down_out(cx.listener(Self::close_menu_from_outside)),
             )
         });
-        // The ⋮ button swallows what flies to Drafts.
+        // The ⋮ button swallows what flies where nothing else shows.
         let more_scale = gulp
             .filter(|(anchor, ..)| *anchor == Anchor::More)
             .map(|(_, scale, _)| scale);
@@ -1720,6 +1726,18 @@ impl Root {
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let open = self.open_tab();
+        let now = crate::now(cx);
+        // Another tab open since the pill was drawn: it slides over from where it was.
+        log_open_tab(open);
+        if self.pill_tab != Some(open) {
+            if self.pill_tab.is_some()
+                && !cx.reduce_motion()
+                && let Some(from) = self.pill_at
+            {
+                self.slide = Some(Slide::new(from, now));
+            }
+            self.pill_tab = Some(open);
+        }
         // Where a tab was, in the row.
         let row = drawn.get(&Anchor::Tabs).copied();
         let in_row = |tab: Tab| {
@@ -1729,7 +1747,6 @@ impl Root {
                 .map(|(tab, row)| Bounds::new(tab.origin - row.origin, tab.size))
         };
         let target = in_row(open);
-        let now = crate::now(cx);
         let sliding = match &self.slide {
             Some(slide) if slide.is_over(now) => {
                 self.slide = None;
@@ -2239,6 +2256,9 @@ impl Render for Root {
             })
             .on_key_down(cx.listener(Self::number_row));
         on_show_actions(root, cx, Self::set_tab)
+            .on_action(cx.listener(|this, _: &ShowWritings, window, cx| {
+                this.show_tab(Tab::Writings, window, cx)
+            }))
             .on_action(
                 cx.listener(|this, _: &ShowContacts, window, cx| this.show_contacts(window, cx)),
             )
@@ -2325,8 +2345,8 @@ impl Render for Root {
                             .child(view)
                     }))
                     .children(
-                        self.shows_drawers(cx)
-                            .then(|| self.render_drawers(gulp, &theme, cx)),
+                        self.drawers_shown(cx)
+                            .map(|tab| self.render_drawers(tab, gulp, &theme, cx)),
                     )
                     .children(self.render_marks_status(&theme, cx))
                     .children(self.asking.as_ref().map(Asking::render)),

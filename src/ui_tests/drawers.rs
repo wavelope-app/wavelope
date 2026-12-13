@@ -1,5 +1,6 @@
-//! Going from mailbox to mailbox by keys: Tab and ⇧Tab through the inbox's drawers, ⇧ and the key
-//! that sorts a message into one, ⌥Tab and ⇧⌥Tab through the toolbar's tabs, and the digits.
+//! Going from mailbox to mailbox by keys: Tab and ⇧Tab through the inbox's drawers (and
+//! Writings', Sent and Drafts), ⇧ and the key that sorts a message into one, ⌥Tab and ⇧⌥Tab
+//! through the toolbar's tabs (the Inbox, Writings, News, Contacts), and the digits.
 //! (That macOS's text system lets ⇧⌥Tab through, `keys::let_shift_option_tab_through`, is the
 //! VM's to check.)
 
@@ -42,9 +43,12 @@ pub fn run(ui: &mut Ui) -> Checked {
     ui.key_logs("cmd-1", "⌘1 back to the inbox", "showed tab inbox")?;
 
     ui.step("⌥Tab and ⇧⌥Tab go from tab to tab of the toolbar's, and around; the digits are the tabs alone");
-    ui.key_logs("alt-tab", "⌥Tab from the inbox: Sent", "showed tab sent")?;
+    ui.key_logs(
+        "alt-tab",
+        "⌥Tab from the inbox: Writings, on Sent",
+        "showed tab sent",
+    )?;
     ui.key_logs("alt-tab", "then News", "showed tab news")?;
-    ui.key_logs("alt-tab", "then Drafts", "showed tab drafts")?;
     ui.key_logs("alt-tab", "then Contacts, the last", "showed tab contacts")?;
     ui.key_logs(
         "alt-tab",
@@ -56,7 +60,7 @@ pub fn run(ui: &mut Ui) -> Checked {
         "⇧⌥Tab back around to Contacts",
         "showed tab contacts",
     )?;
-    ui.key_logs("alt-shift-tab", "then Drafts", "showed tab drafts")?;
+    ui.key_logs("alt-shift-tab", "then News", "showed tab news")?;
     ui.key_logs(
         "shift-d",
         "⇧D shows Get back to, a drawer under the Inbox tab",
@@ -64,19 +68,31 @@ pub fn run(ui: &mut Ui) -> Checked {
     )?;
     ui.key_logs(
         "alt-tab",
-        "⌥Tab from there: Sent, the tab after the Inbox",
+        "⌥Tab from there: Writings, the tab after the Inbox",
         "showed tab sent",
     )?;
-    ui.key_logs("cmd-4", "⌘4 shows Drafts", "showed tab drafts")?;
+
+    ui.step("Writings' drawers, Sent and Drafts: Tab and ⇧Tab go from one to the other");
+    ui.key_logs("tab", "Tab from Sent: Drafts", "showed tab drafts")?;
+    ui.key_logs("tab", "then around to Sent", "showed tab sent")?;
+    ui.key_logs("shift-tab", "⇧Tab from Sent: Drafts", "showed tab drafts")?;
+    ui.wait(Duration::from_millis(800));
+    ui.equals("Drafts pulled out", ui.pulled_out().as_str(), "drafts")?;
+    let open = ui.log_has("open tab: writings");
+    ui.check("under Writings", open)?;
+    ui.shot("writings-drawers");
+
+    ui.key_logs("cmd-2", "⌘2 shows Writings, on Sent", "showed tab sent")?;
+    ui.key_logs("cmd-3", "⌘3 shows News", "showed tab news")?;
     ui.key_logs(
-        "cmd-5",
-        "⌘5 shows Contacts, the last tab",
+        "cmd-4",
+        "⌘4 shows Contacts, the last tab",
         "showed tab contacts",
     )?;
     ui.log_mark();
-    ui.key("cmd-6");
+    ui.key("cmd-5");
     let showed = ui.log_since("showed tab");
-    ui.check("⌘6 shows nothing", !showed)?;
+    ui.check("⌘5 shows nothing", !showed)?;
     ui.key_logs("4", "4 alone is a count", "count 4")?;
     let showed = ui.log_since("showed tab");
     ui.check("not a tab", !showed)?;

@@ -1,33 +1,55 @@
-//! Where each mailbox is in the window: a tab on the toolbar (with its digit), a drawer of the
-//! inbox's along the bottom of the page, or both (the inbox, whose drawer is Sort through). The
-//! toolbar's last tab is no mailbox's: Contacts (`Tab`).
+//! Where each mailbox is in the window: a drawer along the bottom of a tab's pages, or a tab of
+//! its own. The toolbar's tabs are the Inbox, whose drawers are the archive, Sort through (the
+//! inbox itself), Get back to, Spam, Blocked and the Trash; Writings, whose drawers are Sent and
+//! Drafts; News; and Contacts, no mailbox's (`Tab`).
 
 use crate::store::Mailbox;
 
-/// A tab on the toolbar: a mailbox's (`Mailbox::TABS`), or Contacts, the last. `1`…`5` show them
-/// (`keys::DIGITS`).
+/// A tab on the toolbar. `⌘1`…`⌘4` show them (`keys::DIGITS`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Tab {
-    Mailbox(Mailbox),
+    Inbox,
+    /// Sent and Drafts, drawers along the bottom of its pages, and a message being written on a
+    /// page of its own.
+    Writings,
+    News,
     Contacts,
 }
 
 impl Tab {
-    /// The toolbar's tabs, in their order: the mailboxes', then Contacts.
-    pub const ALL: [Tab; Mailbox::TABS.len() + 1] = [
-        Tab::Mailbox(Mailbox::TABS[0]),
-        Tab::Mailbox(Mailbox::TABS[1]),
-        Tab::Mailbox(Mailbox::TABS[2]),
-        Tab::Mailbox(Mailbox::TABS[3]),
-        Tab::Contacts,
-    ];
+    /// The toolbar's tabs, in their order.
+    pub const ALL: [Tab; 4] = [Tab::Inbox, Tab::Writings, Tab::News, Tab::Contacts];
 
-    /// The tab a mailbox shows under: the inbox's drawers, under the Inbox tab.
+    /// The tab a mailbox shows under: the inbox's drawers under the Inbox, Sent and Drafts under
+    /// Writings.
     pub fn of(mailbox: Mailbox) -> Tab {
-        Tab::Mailbox(mailbox.toolbar_tab())
+        match mailbox {
+            Mailbox::Sent | Mailbox::Drafts => Tab::Writings,
+            Mailbox::News => Tab::News,
+            _ => Tab::Inbox,
+        }
     }
 
-    /// The tab digit `digit` (1 to 5) shows.
+    /// The mailbox it opens on: Sort through, Sent, News. Contacts is no mailbox's.
+    pub fn mailbox(self) -> Option<Mailbox> {
+        match self {
+            Tab::Inbox => Some(Mailbox::Inbox),
+            Tab::Writings => Some(Mailbox::Sent),
+            Tab::News => Some(Mailbox::News),
+            Tab::Contacts => None,
+        }
+    }
+
+    /// The drawers along the bottom of its pages, in their order.
+    pub fn drawers(self) -> &'static [Mailbox] {
+        match self {
+            Tab::Inbox | Tab::News => &Mailbox::DRAWERS,
+            Tab::Writings => &Mailbox::WRITINGS,
+            Tab::Contacts => &[],
+        }
+    }
+
+    /// The tab digit `digit` (1 to 4) shows.
     pub fn numbered(digit: u32) -> Option<Tab> {
         let index = usize::try_from(digit).ok()?.checked_sub(1)?;
         Self::ALL.get(index).copied()
@@ -43,30 +65,26 @@ impl Tab {
 
     pub fn name(self) -> &'static str {
         match self {
-            Tab::Mailbox(mailbox) => mailbox.name(),
+            Tab::Inbox => "Inbox",
+            Tab::Writings => "Writings",
+            Tab::News => "News",
             Tab::Contacts => "Contacts",
         }
     }
 
-    /// As the log has it: `showed tab CODE`, `tab CODE at X,Y`.
+    /// As the log has it: `tab CODE at X,Y`.
     pub fn code(self) -> &'static str {
         match self {
-            Tab::Mailbox(mailbox) => mailbox.code(),
+            Tab::Inbox => "inbox",
+            Tab::Writings => "writings",
+            Tab::News => "news",
             Tab::Contacts => "contacts",
         }
     }
 }
 
 impl Mailbox {
-    /// The tabs on the toolbar, Drafts last; `1`…`4` show them (`keys::DIGITS`). The archive, Get
-    /// back to, Spam, Blocked and the Trash are drawers of the inbox's (`DRAWERS`).
-    pub const TABS: [Mailbox; 4] = [
-        Mailbox::Inbox,
-        Mailbox::Sent,
-        Mailbox::News,
-        Mailbox::Drafts,
-    ];
-    /// The inbox's drawers, along the bottom of its page, as their keys are along the keyboard
+    /// The inbox's drawers, along the bottom of its pages, as their keys are along the keyboard
     /// (`a`, `s`, `d`): the archive, Sort through (the inbox itself) and Get back to, by name;
     /// then Spam, Blocked and the Trash, each an icon.
     pub const DRAWERS: [Mailbox; 6] = [
@@ -77,31 +95,19 @@ impl Mailbox {
         Mailbox::Blocked,
         Mailbox::Trash,
     ];
+    /// Writings' drawers: what I've sent, and what I'm writing still.
+    pub const WRITINGS: [Mailbox; 2] = [Mailbox::Sent, Mailbox::Drafts];
 
-    /// One of the inbox's drawers (`DRAWERS`).
-    pub fn is_drawer(self) -> bool {
-        Self::DRAWERS.contains(&self)
-    }
-
-    /// The toolbar's tab it shows under: the inbox's drawers, under the Inbox tab.
-    pub fn toolbar_tab(self) -> Mailbox {
-        if self.is_drawer() {
-            Mailbox::Inbox
-        } else {
-            self
-        }
-    }
-
-    /// Its drawer has its name on it: the archive, Sort through and Get back to. Spam, Blocked
-    /// and the Trash have only an icon.
+    /// Its drawer has its name on it: all but Spam, Blocked and the Trash, which have only an
+    /// icon.
     pub fn named_drawer(self) -> bool {
-        matches!(self, Mailbox::Archive | Mailbox::Inbox | Mailbox::Later)
+        !matches!(self, Mailbox::Junk | Mailbox::Blocked | Mailbox::Trash)
     }
 
-    /// Tab (`forward`) or ⇧Tab from this mailbox: the next drawer, or the one before, around;
-    /// from anywhere else, Sort through, the inbox itself.
+    /// Tab (`forward`) or ⇧Tab from this mailbox: the next drawer of its tab's, or the one
+    /// before, around; from a tab with none, Sort through, the inbox itself.
     pub fn step_drawer(self, forward: bool) -> Mailbox {
-        let drawers = Self::DRAWERS;
+        let drawers = Tab::of(self).drawers();
         let Some(index) = drawers.iter().position(|drawer| *drawer == self) else {
             return Mailbox::Inbox;
         };
@@ -110,7 +116,7 @@ impl Mailbox {
     }
 
     /// Its drawer says how many messages it holds (a check when it's empty): Sort through and
-    /// Get back to, which are emptied. Not the archive, which only fills up.
+    /// Get back to, which are emptied. Not the archive, which only fills up, nor Writings'.
     pub fn counted(self) -> bool {
         matches!(self, Mailbox::Inbox | Mailbox::Later)
     }
@@ -129,8 +135,8 @@ mod tests {
     use super::*;
 
     #[test]
-    fn tab_and_shift_tab_go_from_drawer_to_drawer_around() {
-        use Mailbox::{Archive, Blocked, Inbox, Junk, Later, Trash};
+    fn tab_and_shift_tab_go_from_drawer_to_drawer_of_the_tab_s_around() {
+        use Mailbox::{Archive, Blocked, Drafts, Inbox, Junk, Later, Sent, Trash};
         assert_eq!(Archive.step_drawer(true), Inbox);
         assert_eq!(Inbox.step_drawer(true), Later);
         assert_eq!(Later.step_drawer(true), Junk);
@@ -140,78 +146,79 @@ mod tests {
         assert_eq!(Archive.step_drawer(false), Trash);
         assert_eq!(Inbox.step_drawer(false), Archive);
         assert_eq!(Junk.step_drawer(false), Later);
-        // From another tab, either way to Sort through.
-        for mailbox in [Mailbox::Sent, Mailbox::News, Mailbox::Drafts] {
-            assert_eq!(mailbox.step_drawer(true), Inbox);
-            assert_eq!(mailbox.step_drawer(false), Inbox);
-        }
+        // Writings': Sent and Drafts, around.
+        assert_eq!(Sent.step_drawer(true), Drafts);
+        assert_eq!(Drafts.step_drawer(true), Sent);
+        assert_eq!(Sent.step_drawer(false), Drafts);
+        // From News, either way to Sort through.
+        assert_eq!(Mailbox::News.step_drawer(true), Inbox);
+        assert_eq!(Mailbox::News.step_drawer(false), Inbox);
     }
 
     #[test]
     fn option_tab_goes_from_tab_to_tab_around_contacts_last() {
-        use Mailbox::{Archive, Drafts, Inbox, Junk, Later, News, Sent};
-        let tab = |mailbox| Tab::Mailbox(mailbox);
-        assert_eq!(tab(Inbox).step(true), tab(Sent));
-        assert_eq!(tab(Sent).step(true), tab(News));
-        assert_eq!(tab(News).step(true), tab(Drafts));
-        assert_eq!(tab(Drafts).step(true), Tab::Contacts);
-        assert_eq!(Tab::Contacts.step(true), tab(Inbox));
-        assert_eq!(tab(Inbox).step(false), Tab::Contacts);
-        assert_eq!(Tab::Contacts.step(false), tab(Drafts));
-        assert_eq!(tab(Sent).step(false), tab(Inbox));
-        // From a drawer, from the Inbox tab it's under.
+        use Mailbox::{Archive, Drafts, Junk, Later, Sent};
+        assert_eq!(Tab::Inbox.step(true), Tab::Writings);
+        assert_eq!(Tab::Writings.step(true), Tab::News);
+        assert_eq!(Tab::News.step(true), Tab::Contacts);
+        assert_eq!(Tab::Contacts.step(true), Tab::Inbox);
+        assert_eq!(Tab::Inbox.step(false), Tab::Contacts);
+        assert_eq!(Tab::Contacts.step(false), Tab::News);
+        assert_eq!(Tab::Writings.step(false), Tab::Inbox);
+        // From a drawer, from the tab it's under.
         for drawer in [Archive, Later, Junk] {
-            assert_eq!(Tab::of(drawer), tab(Inbox));
-            assert_eq!(Tab::of(drawer).step(true), tab(Sent));
+            assert_eq!(Tab::of(drawer), Tab::Inbox);
         }
-        // The digits: 1 to 4 the mailboxes', 5 Contacts.
-        let numbered: Vec<_> = (0..=6).map(Tab::numbered).collect();
+        assert_eq!(Tab::of(Sent), Tab::Writings);
+        assert_eq!(Tab::of(Drafts), Tab::Writings);
+        // The digits: 1 to 4.
+        let numbered: Vec<_> = (0..=5).map(Tab::numbered).collect();
         assert_eq!(
             numbered,
             [
                 None,
-                Some(tab(Inbox)),
-                Some(tab(Sent)),
-                Some(tab(News)),
-                Some(tab(Drafts)),
+                Some(Tab::Inbox),
+                Some(Tab::Writings),
+                Some(Tab::News),
                 Some(Tab::Contacts),
                 None
             ]
         );
+        // Each opens on its first list: Sort through, Sent, News.
+        let opens: Vec<_> = Tab::ALL.into_iter().map(Tab::mailbox).collect();
+        assert_eq!(
+            opens,
+            [Some(Mailbox::Inbox), Some(Sent), Some(Mailbox::News), None]
+        );
     }
 
     #[test]
-    fn the_archive_drawer_has_no_count() {
-        let counted: Vec<_> = Mailbox::DRAWERS
-            .into_iter()
+    fn only_sort_through_and_get_back_to_have_counts() {
+        let counted: Vec<_> = (Mailbox::ALL.into_iter())
             .filter(|mailbox| mailbox.counted())
             .collect();
         assert_eq!(counted, [Mailbox::Inbox, Mailbox::Later]);
     }
 
     #[test]
-    fn every_mailbox_is_a_tab_or_a_drawer() {
+    fn every_mailbox_is_a_tab_s_drawer_but_news() {
         use Mailbox::*;
-        // Spam, Blocked and the Trash are drawers, with an icon for a name; not tabs.
+        // Spam, Blocked and the Trash have an icon for a name.
         let named: Vec<_> = Mailbox::DRAWERS
             .into_iter()
             .filter(|mailbox| mailbox.named_drawer())
             .collect();
         assert_eq!(named, [Archive, Inbox, Later]);
-        for mailbox in [Junk, Blocked, Trash] {
-            assert!(mailbox.is_drawer() && !Mailbox::TABS.contains(&mailbox));
-            assert!(!mailbox.counted());
-        }
-        // Every mailbox is a tab or a drawer (the inbox both, Sort through under its tab), Drafts
-        // the last tab.
+        assert!(Sent.named_drawer() && Drafts.named_drawer());
         for mailbox in Mailbox::ALL {
-            let tab = Mailbox::TABS.contains(&mailbox);
-            assert!(tab || mailbox.is_drawer(), "{mailbox:?}");
-            assert!(
-                !(tab && mailbox.is_drawer()) || mailbox == Inbox,
-                "{mailbox:?}"
-            );
+            let tab = Tab::of(mailbox);
+            let drawer = tab.drawers().contains(&mailbox);
+            assert_eq!(drawer, mailbox != News, "{mailbox:?}");
+            // Each tab opens on a mailbox under it.
+            if let Some(opens) = tab.mailbox() {
+                assert_eq!(Tab::of(opens), tab);
+            }
         }
-        assert_eq!(Mailbox::TABS.last(), Some(&Drafts));
+        assert_eq!(Tab::Writings.drawers(), [Sent, Drafts]);
     }
 }

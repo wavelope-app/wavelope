@@ -64,7 +64,7 @@ const SECTIONS: &[Section] = &[
                 "Mark rows as you move (gold); v again keeps them, for more",
             ),
             (&["Esc"], "Unmark them (a key then acts on all marked)"),
-            (&["⌘1–5"], "Inbox, Sent, News, Drafts, Contacts"),
+            (&["⌘1–4"], "Inbox, Writings (Sent, Drafts), News, Contacts"),
             (&["i"], "In Contacts: edit the contact"),
             (&["n"], "In Contacts: add one"),
             (
@@ -72,7 +72,7 @@ const SECTIONS: &[Section] = &[
                 "In Contacts: merge those marked into the first (it asks first)",
             ),
             (&["⌥Tab", "⇧⌥Tab"], "Next, previous tab, around"),
-            (&["Tab", "⇧Tab"], "Next, previous drawer of the inbox's"),
+            (&["Tab", "⇧Tab"], "Next, previous drawer of the tab's"),
             (
                 &["0", "⌘0"],
                 "The ⋮ menu (0 with no count before it): j, k, h, l, g, G and Return in it",

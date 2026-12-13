@@ -1,24 +1,26 @@
-//! The inbox's drawers, along the bottom of the page over the mail (`references/inbox-mist.html`,
-//! "Mist"): the archive (white), Sort through (the inbox, yellow) and Get back to (red), each with
-//! its name, as their keys are along the keyboard (`a`, `s`, `d`); then Spam, Blocked and the
-//! Trash, as white as the archive, each with only an icon (a shield, a ban, a bin) and its key. All
-//! of them are as far apart, the archive as wide as those three together (balancing them at the
-//! other end of the row), Sort through and Get back to sharing the rest. They're over every page
-//! with mail, so a message goes into one from anywhere (`references/drawers-empty.html`): the
-//! drawers' lists, Sent, News, Drafts (a draft deleted flies into the Trash's), search results,
-//! and a message's page from any of them; not while a reply's being written at the bottom of a
-//! thread, nor over a message being written on a page of its own.
+//! The drawers along the bottom of a tab's pages, over the mail (`references/inbox-mist.html`,
+//! "Mist"). The Inbox's: the archive (white), Sort through (the inbox, yellow) and Get back to
+//! (red), each with its name, as their keys are along the keyboard (`a`, `s`, `d`); then Spam,
+//! Blocked and the Trash, as white as the archive, each with only an icon (a shield, a ban, a bin)
+//! and its key. All of them are as far apart, the archive as wide as those three together
+//! (balancing them at the other end of the row), Sort through and Get back to sharing the rest.
+//! Writings': Sent and Drafts, as white as the archive, sharing the row, with no key (none moves
+//! mail into them). They're over every page of their tab's with mail, so a message goes into one
+//! from anywhere (`references/drawers-empty.html`): the drawers' lists, News, search results (the
+//! Inbox's), and a message's page from any of them; Writings' over a message being written on a
+//! page of its own; not while a reply's being written at the bottom of a thread.
 //!
 //! They're level, in their full color, a little shadow under each ("Level"), but on a drawer's
 //! list, where that drawer is pulled out: taller, a shadow under it on the page; and on a
 //! message's page, where the drawer it's in is (a thread's newest message in one:
-//! `EmailView::drawer`), wherever it was opened from. The others stay as they are anywhere else,
-//! nothing darkened. On each, its name, how many messages it holds,
-//! read or not (a check when it's empty; not on the archive's, which only fills up:
-//! `Mailbox::counted`), and on its right the key that moves the selected message into it, in a
-//! keycap as wide on every one. A click opens it (Tab and ⇧Tab go from one to the next too). Empty, Sort through and Get back to are in the page's own color,
-//! a hairline round them, and only their check is green (`references/drawers-empty.html`, Empty);
-//! the archive, Spam, Blocked and the Trash look like that always, white (dark in the dark).
+//! `EmailView::drawer`), wherever it was opened from (under Writings, Sent, where it was opened
+//! from). The others stay as they are anywhere else, nothing darkened. On each, its name, how
+//! many messages it holds, read or not (a check when it's empty; only Sort through's and Get
+//! back to's: `Mailbox::counted`), and on the Inbox's, on its right, the key that moves the
+//! selected message into it, in a keycap as wide on every one. A click opens it (Tab and ⇧Tab go
+//! from one to the next too). Empty, Sort through and Get back to are in the page's own color, a
+//! hairline round them, and only their check is green (`references/drawers-empty.html`, Empty);
+//! the others look like that always, white (dark in the dark).
 //!
 //! They stand in a mist, the page's own color thickening from nothing at its top: the list fades
 //! into it as it scrolls under them, and stops there for the mouse but for scrolling.
@@ -34,6 +36,7 @@ use super::{Anchor, Page, Root};
 use crate::debug_log;
 use crate::format;
 use crate::layout;
+use crate::navigation::Tab;
 use crate::store::Mailbox;
 use crate::theme::{Theme, UI_SCALE, ui_px};
 use crate::ui::{self, icon};
@@ -82,16 +85,18 @@ fn archive_width() -> f32 {
     icons * icon_drawer_width() + (icons - 1.) * GAP
 }
 
-/// The key that moves a message into the drawer, left to right on the keyboard as the drawers
-/// are along the page (with ⇧, it opens the drawer: `keys.rs`).
-fn key(mailbox: Mailbox) -> &'static str {
+/// The key that moves a message into the drawer, left to right on the keyboard as the Inbox's
+/// drawers are along the page (with ⇧, it opens the drawer: `keys.rs`). None moves mail into
+/// Writings'.
+fn key(mailbox: Mailbox) -> Option<&'static str> {
     match mailbox {
-        Mailbox::Archive => "A",
-        Mailbox::Later => "D",
-        Mailbox::Junk => "X",
-        Mailbox::Blocked => "E",
-        Mailbox::Trash => "⌫",
-        _ => "S",
+        Mailbox::Archive => Some("A"),
+        Mailbox::Inbox => Some("S"),
+        Mailbox::Later => Some("D"),
+        Mailbox::Junk => Some("X"),
+        Mailbox::Blocked => Some("E"),
+        Mailbox::Trash => Some("⌫"),
+        Mailbox::Sent | Mailbox::Drafts | Mailbox::News => None,
     }
 }
 
@@ -130,48 +135,69 @@ fn log_pulled_out(out: Option<Mailbox>) {
 }
 
 impl Root {
-    /// The drawers show over every list and every message (the Drafts' too), but not while a
-    /// reply's being written at the bottom of a thread: the keys go to the reply then, not the
-    /// mail. Nor in the Contacts tab (a contact's page, a message opened from it), which isn't the
-    /// inbox's.
-    pub(super) fn shows_drawers(&self, cx: &App) -> bool {
+    /// The tab whose drawers are over a list or a message's page here: the Inbox's over the
+    /// search's; else the tab it's under. None in Contacts (a contact's page, a message opened
+    /// from it), which has none.
+    pub(super) fn drawers_over_mail(&self) -> Option<Tab> {
+        if self.in_contacts {
+            return None;
+        }
+        let tab = if self.searching {
+            Tab::Inbox
+        } else {
+            Tab::of(self.tab)
+        };
+        (!tab.drawers().is_empty()).then_some(tab)
+    }
+
+    /// The tab whose drawers show along the bottom of the page: over every list and every
+    /// message (`drawers_over_mail`), Writings' over a message being written on a page of its
+    /// own; but not while a reply's being written at the bottom of a thread: the keys go to the
+    /// reply then, not the mail.
+    pub(super) fn drawers_shown(&self, cx: &App) -> Option<Tab> {
         match &self.page {
-            Page::List => !self.in_contacts,
-            Page::Email(view) => !self.in_contacts && !view.read(cx).writing_reply(),
-            Page::Settings(_)
-            | Page::Compose { .. }
-            | Page::Contacts
-            | Page::EditContact { .. } => false,
+            Page::List => self.drawers_over_mail(),
+            Page::Email(view) if view.read(cx).writing_reply() => None,
+            Page::Email(_) => self.drawers_over_mail(),
+            Page::Compose { .. } => Some(Tab::Writings),
+            Page::Settings(_) | Page::Contacts | Page::EditContact { .. } => None,
         }
     }
 
-    /// A drawer's list open, its drawer is pulled out; a message's page, the drawer its thread
-    /// is in. The others, and anywhere else all of them, are level.
-    fn sit(&self, mailbox: Mailbox, cx: &App) -> Sit {
+    pub(super) fn shows_drawers(&self, cx: &App) -> bool {
+        self.drawers_shown(cx).is_some()
+    }
+
+    /// The drawer pulled out among `drawers`: a drawer's list open, it; a message's page, the
+    /// drawer its thread is in, or else the list it was opened from (Sent). The others, and
+    /// anywhere else all of them, are level.
+    fn pulled_out(&self, drawers: &[Mailbox], cx: &App) -> Option<Mailbox> {
+        let opened_from = (!self.searching).then_some(self.tab);
         let out = match &self.page {
-            Page::List => !self.searching && self.tab == mailbox,
-            Page::Email(view) => view.read(cx).drawer() == Some(mailbox),
+            Page::List => opened_from,
+            Page::Email(view) => (view.read(cx).drawer())
+                .filter(|drawer| drawers.contains(drawer))
+                .or(opened_from),
             Page::Settings(_)
             | Page::Compose { .. }
             | Page::Contacts
-            | Page::EditContact { .. } => false,
+            | Page::EditContact { .. } => None,
         };
-        if out { Sit::Out } else { Sit::Level }
+        out.filter(|drawer| drawers.contains(drawer))
     }
 
-    /// The mist along the bottom of the page and the drawers in it. While one swallows an
+    /// The mist along the bottom of the page and `tab`'s drawers in it. While one swallows an
     /// envelope (`gulp`), it comes out a little further.
     pub(super) fn render_drawers(
         &self,
+        tab: Tab,
         gulp: Option<(Anchor, f32, Bounds<Pixels>)>,
         theme: &Theme,
         cx: &mut Context<Self>,
     ) -> AnyElement {
-        log_pulled_out(
-            Mailbox::DRAWERS
-                .into_iter()
-                .find(|&mailbox| self.sit(mailbox, cx) == Sit::Out),
-        );
+        let drawers = tab.drawers();
+        let out = self.pulled_out(drawers, cx);
+        log_pulled_out(out);
         let mist = linear_gradient(
             180.,
             linear_color_stop(theme.background.opacity(0.), 0.),
@@ -197,11 +223,16 @@ impl Root {
                     .flex()
                     .items_start()
                     .gap(px(GAP))
-                    .children(Mailbox::DRAWERS.map(|mailbox| {
+                    .children(drawers.iter().map(|&mailbox| {
                         let pull = gulp
                             .filter(|(anchor, ..)| *anchor == Anchor::Drawer(mailbox))
                             .map_or(0., |(_, scale, _)| ((scale - 1.) * GULP_PULL).max(0.));
-                        self.render_drawer(mailbox, pull, theme, cx)
+                        let sit = if out == Some(mailbox) {
+                            Sit::Out
+                        } else {
+                            Sit::Level
+                        };
+                        self.render_drawer(mailbox, sit, pull, theme, cx)
                     })),
             )
             .into_any_element()
@@ -211,11 +242,11 @@ impl Root {
     fn render_drawer(
         &self,
         mailbox: Mailbox,
+        sit: Sit,
         pull: f32,
         theme: &Theme,
         cx: &mut Context<Self>,
     ) -> AnyElement {
-        let sit = self.sit(mailbox, cx);
         let count = self.counts.get(&mailbox).copied().unwrap_or(0);
         let colors = theme.drawer_holding(mailbox, count);
         let lower = if sit == Sit::Out { 0. } else { LEVEL };
@@ -267,20 +298,22 @@ impl Root {
             )
         };
         // Its key, in a keycap: it moves a message here.
-        let keycap = div()
-            .flex_none()
-            .w(ui_px(KEYCAP_WIDTH))
-            .h(ui_px(22.))
-            .flex()
-            .items_center()
-            .justify_center()
-            .rounded(px(5.))
-            .border_1()
-            .border_color(text.opacity(0.40))
-            .bg(text.opacity(0.10))
-            .text_size(ui_px(12.))
-            .font_weight(gpui::FontWeight::SEMIBOLD)
-            .child(key(mailbox));
+        let keycap = key(mailbox).map(|key| {
+            div()
+                .flex_none()
+                .w(ui_px(KEYCAP_WIDTH))
+                .h(ui_px(22.))
+                .flex()
+                .items_center()
+                .justify_center()
+                .rounded(px(5.))
+                .border_1()
+                .border_color(text.opacity(0.40))
+                .bg(text.opacity(0.10))
+                .text_size(ui_px(12.))
+                .font_weight(gpui::FontWeight::SEMIBOLD)
+                .child(key)
+        });
         let named = mailbox.named_drawer();
         div()
             .id(format!("drawer-{}", mailbox.code()))
@@ -343,7 +376,7 @@ impl Root {
                     this.child(icon(drawer_icon(mailbox), ICON, text))
                 }
             })
-            .child(keycap)
+            .children(keycap)
             .into_any_element()
     }
 }

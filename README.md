@@ -26,9 +26,9 @@ What it's for:
   `⌫`). The archive is as wide as those three together, balancing them at the other end of the
   row; Sort through and Get back to share the rest. Their keys are along the left of the keyboard
   as the drawers are along the page, and with `⇧` each opens its drawer (`⇧A`, `⇧S`, `⇧D`, `⇧X`,
-  `⇧E`, `⇧⌫`). They're wherever there's mail, so a message goes into one from anywhere: the
-  drawers' lists, Sent, News, Drafts, search results and a message's page (not while a reply's
-  being written). A draft deleted from Drafts flies into the Trash's. They're level, each in its full color, a little
+  `⇧E`, `⇧⌫`). They're over the Inbox's pages, News and search results, so a message goes into
+  one from there: the drawers' lists and a message's page (not while a reply's being written).
+  They're level, each in its full color, a little
   shadow under it; on a drawer's list, that one is pulled out, taller, and nothing else changes
   (the others aren't darkened); on a message's page, the one its thread is in, wherever it was
   opened from. On Sort through and Get back to,
@@ -41,13 +41,17 @@ What it's for:
   (the named drawers' own; Spam brown, Blocked purple, the Trash white, Sent green, News blue,
   Drafts teal) by a stroke thinning out to a point at its left end and to a soft, round tip at its
   right, a degree off, drawn in from the left as the list opens (`references/inbox-mist.html`,
-  Centered). The toolbar's tabs are the Inbox (with its drawers), Sent, News and Drafts, Drafts
-  with how many drafts there are in a gray circle (as the Inbox's count is in Sort through's
-  yellow), and Contacts last. Only archiving (or moving it elsewhere) takes a message out of the
-  inbox.
+  Centered). The toolbar's tabs are the Inbox (with its drawers), Writings, News and Contacts.
+  Only archiving (or moving it elsewhere) takes a message out of the inbox.
+- **Writings.** What I write, under a tab of its own (`⌘2`), in two drawers along the bottom of
+  its pages, as white as the archive and sharing the row: Sent (where the tab opens) and Drafts.
+  Tab and ⇧Tab go from one to the other, a click opens one. A new message, a forward or a draft
+  is written under Writings too, its drawers under the sheet (neither pulled out); Escape keeps
+  it in Drafts, its envelope flying into the drawer, and the page lands on the drafts' list, it
+  selected (the back button says Drafts once something's written).
 - **Contacts.** Everyone who has ever written is a contact, and their flags are the contact's
   (approved, in the news, blocked): one place for who someone is. The toolbar's last tab, Contacts
-  (`5`), lists them in alphabetical order, case and diacritics aside (Čapek among the Cs), under
+  (`⌘4`), lists them in alphabetical order, case and diacritics aside (Čapek among the Cs), under
   their letters, each on a card of their own: picture, name (or the address, without one), primary
   address, and what they are if not simply known (New sender, Blocked, News). `j`/`k`, `h`/`l`
   from letter to letter, `g`/`G`, `⌃D`/`⌃U` half a page, as on a list of mail; Return (or a
@@ -208,15 +212,18 @@ What it's for:
   `ĺ ŕ` only between consonants). Learned and ignored words are left as typed, and so is
   monospaced text and a link's. Settings turns it off (`spelling.rs`, `text_field.rs`).
 - **Writing in place.** A new message (`w`, `⌘N` anywhere), a forward or a draft is a page of its
-  own, a sheet like a message's with me beside it on the right, what it is under my name. A reply is
+  own under Writings, a sheet like a message's with me beside it on the right, what it is under my
+  name, Sent's and Drafts' drawers along the bottom of the page. A reply is
   written on a sheet at the bottom of the thread it answers (in a message's own window too), the
   page gliding to it as j and k go to a message, a little above its middle, the message it answers
   keeping its dot meanwhile. Along the bottom of the sheet, its buttons, led by their keys: the
   language, Close, Discard, and Send on the right. Escape or `⌘W` closes it and keeps the draft,
-  its sheet shrinking into an envelope that flies to the Drafts tab (as when another page is picked
-  meanwhile); a reply only opened, with nothing written, isn't kept. Sent, a new message's envelope
-  flies to the Sent tab, and the page goes back to where it was written from, as closing it does;
-  a reply stays in its thread, the current message. Drafts themselves cannot be replied to.
+  its sheet shrinking into an envelope that flies into the Drafts drawer (as when another page is
+  picked meanwhile), the page landing on the drafts' list (with nothing written, nothing's kept,
+  and the page goes back to where it was written from); a reply only opened, with nothing
+  written, isn't kept. Sent, a new message's envelope flies into the Sent drawer, and the page
+  goes back to where it was written from; a reply stays in its thread, the current message.
+  Drafts themselves cannot be replied to.
   There's one reply, to everyone: whoever it's answered to (its Reply-To, or its sender) in To,
   everyone else it was to or copied to in Cc, me aside, each once; a follow-up to my own goes to
   whom it went, its To and Cc (never its Bcc). Taking them out of To and Cc narrows it.
@@ -274,7 +281,7 @@ What it's for:
   `⌫` on one in Drafts, or discarding one being written (⇧⌘⌫), deletes it for good, nothing
   flying (it goes nowhere), and ⌘Z brings it back as it was. Undoing a move out of the Trash keeps the original deletion date and the
   place the thread came from. A reply sent into a thread in the Trash brings it back where it was.
-  The Trash is a drawer. Drafts is the last tab. The Trash keeps a thread 30 days, then
+  The Trash is a drawer; Drafts is one of Writings'. The Trash keeps a thread 30 days, then
   deletes it for good (as the app starts, and every hour while it runs); "Permanently delete
   all", outlined in red in the middle under its mail, deletes all of it for good, after asking
   (Return, Escape), and "Permanently delete this thread", the same under a thread open there, all
@@ -299,10 +306,10 @@ What it's for:
   red on the way. Undo plays it backwards: the drawer spits the envelope out, the rows part to make
   room for it, and it grows back into the message where it shows again (gone back to another list
   than the one on the page, it opens in the middle of the page, its paper fading as it grows). A
-  message sent shrinks the same way, from where it was written, and the Sent tab swallows it. A
+  message sent shrinks the same way, from where it was written, and the Sent drawer swallows it. A
   reply stays in its thread: the message sent shows at once where it was written, and the page
   glides to it, a little above its middle, as j and k go to a message.
-  Writing closed unsent, or left for another page, shrinks too, and the Drafts tab swallows it.
+  Writing closed unsent, or left for another page, shrinks too, and the Drafts drawer swallows it.
 - **Mail in Waterway's own type.** A message shows in the app's font, size and colors, light and
   dark, never the sender's layout: from its HTML, through a simple subset of it (paragraphs,
   headings, lists, quotes, links, bold, italics), or from its text part when it has no HTML,
@@ -370,10 +377,10 @@ What it's for:
   shadow following the fold. Read, the corner unfolds, turning over on the fold, standing up and
   then lying flat as a piece of paper does; marked unread, it folds back down. `m` on a sheet in a
   list reads all of its thread, or marks its newest unread again. `g` and `G` go to the
-  first and the last. Picking a tab slides its pill over; `1`–`5` pick one, `⌥Tab` and `⇧⌥Tab` go
-  from tab to tab, around, and `Tab` and `⇧Tab` from drawer to drawer of the inbox's, around (from
-  another tab, to Sort through). The tabs have no counts: Sort through's and Get back to's are on
-  their drawers.
+  first and the last. Another tab open slides its pill over; `⌘1`–`⌘4` pick one, `⌥Tab` and
+  `⇧⌥Tab` go from tab to tab, around, and `Tab` and `⇧Tab` from drawer to drawer of the tab's,
+  around (from News, to Sort through). The tabs have no counts: Sort through's and Get back to's
+  are on their drawers.
 - **The ⋮ menu by keyboard.** `0` opens it; `j`/`k`, `h`/`l` (group by group), `g`/`G` and
   Return work in it as in a list.
 - **Light and dark.** System, Light or Dark, in the ⋮ menu. The dark is "Warm graphite" from
@@ -501,9 +508,9 @@ people with their face.
 | `i` | In Contacts: edit the contact (on their page, or selected on the index) |
 | `n` | In Contacts: add one |
 | `m` | On the contacts' index: merges the contacts marked (or a count's, `3m`) into the first of them, once asked (Return, Escape): its name, primary address and switch for News stay, the others' addresses join it, their mail with them, and the others go. It can't be undone |
-| `⌘1`…`⌘5` | The tabs: Inbox, Sent, News, Drafts, Contacts (the number row by position, so on Slovak too); the drawers open with `⇧` and their keys |
+| `⌘1`…`⌘4` | The tabs: Inbox, Writings (Sent and Drafts), News, Contacts (the number row by position, so on Slovak too); the inbox's drawers open with `⇧` and their keys |
 | `⌥Tab` / `⇧⌥Tab` | The next, previous tab, around (from a drawer, from the Inbox tab) |
-| `Tab` / `⇧Tab` | The inbox's next, previous drawer, around (from another tab, Sort through) |
+| `Tab` / `⇧Tab` | The tab's next, previous drawer, around: the inbox's, or Writings' Sent and Drafts (from News, Sort through) |
 | `0` / `⌘0` | The ⋮ menu (`0` with no count before it); in it `j`/`k`, `h`/`l`, `g`/`G`, Return, Escape |
 | `/` / `⌘F`, `w` / `⌘N`, `⌘,`, `⌘/` | Search, new message, settings, these shortcuts |
 | `⌃Q`, `⇧O` | While reading: the quote at the end of a reply shown or hidden, the original in a window of its own |
@@ -532,15 +539,15 @@ and `q` have none (`⌘E` is monospaced while writing, `⌘Q` quits), nor has `w
 | `store/rows.rs` | the columns each query reads, and the structs made from them |
 | `store/contacts.rs` | contacts: everyone who has written (a contact each as their first message comes), their addresses (the primary first) and flags, a message's sender through the address it names, merged into one |
 | `store/held.rs` | messages held out of a thread into Spam or Blocked (or the Trash), each on a thread of its own, and put back in it |
-| `navigation.rs` | where each mailbox is in the window: the tabs (`Tab`, Contacts the last), the inbox's drawers, their digits |
+| `navigation.rs` | where each mailbox is in the window: the tabs (`Tab`: the Inbox, Writings, News, Contacts), each one's drawers (the inbox's; Writings', Sent and Drafts), their digits |
 | `sample.rs` | sample mail for a new database (Phase 2) |
 | `mail_file.rs` | mail from a JSON file for a new database instead (`--mail`) |
 | `sample/scenarios.rs` | threads for the preview at the top of Sort through, each subject what it shows of who a message went to (`--preview`) |
 | `sample/pictures.rs` | pictures for every other one of the preview's people and known contacts of a new database, macOS's own (`--preview`) |
 | `mail.rs` | what the shortcuts do to mail (`apply`, in one transaction; a move to where it is already, nothing), and undoing it (`revert`); the events every window listens to |
-| `root.rs` | the main window: toolbar, tabs, list or message, search, a contact's page (and back from it: `Back`) |
+| `root.rs` | the main window: toolbar, tabs (the pill sliding to the one open), list or message, search, a contact's page (and back from it: `Back`) |
 | `root/more_menu.rs` | the ⋮ menu and its keys |
-| `root/drawers.rs` | the inbox's drawers along the bottom of every page with mail, in a mist: Sort through, Get back to, the archive; pulled out (its list, or a message in it) or level; their counts and keys |
+| `root/drawers.rs` | a tab's drawers along the bottom of its pages, in a mist: the inbox's (Sort through, Get back to, the archive, Spam, Blocked, the Trash), Writings' (Sent, Drafts); pulled out (its list, or a message in it) or level; their counts and keys |
 | `tab_pill.rs` | the open tab's pill sliding over to the next one |
 | `mail_list.rs` | the list of messages (a mailbox's, a search's, a contact's under their card): its name over it (the Trash's with how long it keeps mail; under its mail, "Permanently delete all"), and the dates over a mailbox's, paged; a row leaving shrinks into its envelope where it was, the rows under it rising into its room (and one coming back grows out of it) |
 | `contact_list.rs` | the Contacts tab's index: everyone, alphabetical, under their letters, on cards; `m` merging those marked |
@@ -640,7 +647,8 @@ log say where); the checks read the same log lines (`WATERWAY_DEBUG`), the datab
 clipboard (the test platform's own). Between them, it moves through Sort through with j, k, g, G
 and l, copies a new sender's address with `c`, goes from drawer to drawer with Tab and ⇧Tab, opens
 each drawer with `⇧` and its key, goes from tab to tab with ⌥Tab and ⇧⌥Tab, shows the tabs by
-their digits with ⌘ (Contacts the fifth, none past it; a digit alone a count), goes as far as a
+their digits with ⌘ (Contacts the fourth, none past it; a digit alone a count), goes from Sent to
+Drafts and back with Tab and ⇧Tab, goes as far as a
 count says (`3j`, `2k`, `5G`, `1g`, Escape ending one), archives four rows with `4a` and puts them
 all back with one ⌘Z, marks rows with `v` (j and k taking the rows they pass, k one back; `v`
 again keeping them, another stretch after; Escape unmarking them), archives the rows marked
@@ -686,9 +694,11 @@ there shaking it, archived already; in the archive's list, m folding its corner 
 again), scrolls the archive with the mouse until it loads the next page and goes to its very end
 with G, glides half a page down and back up its list with ⌃D and ⌃U (the selection going as
 far, to the message nearest its place on the page, a date's heading or not, j going on to the one
-under it; a nudge of the mouse leaving it), writes a new message on a page of its own (the language following a `.sk`
+under it; a nudge of the mouse leaving it), writes a new message on a page of its own, under
+Writings (its drawers, Sent and Drafts, along the bottom; the language following a `.sk`
 address, the misspelled last word in the subject found with ⌘S on leaving it with Tab and ignored)
-and closes it as a draft (its envelope flying to Drafts), writes Slovak words without their
+and closes it as a draft (its envelope flying to the Drafts drawer, the page landing on the
+drafts' list, it selected), writes Slovak words without their
 diacritics (Tab out of the subject, a space, a period, a comma, a question mark and Return putting
 them on, ⌘Z taking them off and ⇧⌘Z back, `nas` left alone; turned off in Settings with a click on its switch, nothing
 changing then), goes on with it as rich text (a list,
@@ -703,8 +713,8 @@ diacritics, BM25 order, `⌘A` in the field selecting rather than archiving, the
 drawer pulled out over the results, the one its thread is in over a message opened), and deletes a
 thread in
 the Trash with the button under it and empties the Trash with the button under its last row (each
-clicked, in the middle; Escape at the question first, then Return), and shows the contacts (`5`,
-⌘5 from the search field, ⌥Tab past Drafts, a click on the tab, View → Contacts), everyone who has
+clicked, in the middle; Escape at the question first, then Return), and shows the contacts (`⌘4`,
+from the search field too, ⌥Tab past News, a click on the tab, View → Contacts), everyone who has
 written in alphabetical order (diacritics aside), going through them with j, l, h, G and g (⌃D
 and ⌃U gliding half a page down and back, the selection keeping its place on the page), opens
 Jana's page (her two threads, the archived one too) and switches her mail to News and back with

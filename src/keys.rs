@@ -34,6 +34,7 @@ use objc2_app_kit::{NSEvent, NSEventMask, NSEventModifierFlags, NSEventType};
 use objc2_foundation::NSString;
 
 use crate::mail::MailAction;
+use crate::navigation::Tab;
 use crate::store::Mailbox;
 use crate::{debug_log, debugging};
 use crate::{input_log, text_field};
@@ -81,6 +82,7 @@ actions!(
         ShowSpam,
         ShowTrash,
         ShowBlocked,
+        ShowWritings,
         ShowContacts,
         EditContact,
         NewContact,
@@ -170,11 +172,20 @@ show_actions!(
     ShowBlocked => Blocked,
 );
 
-/// ⌘1…⌘4: the mailboxes' tabs on the toolbar (`Mailbox::TABS`); ⌘5 the last, Contacts
-/// (`CONTACTS_DIGIT`). Nothing else: the drawers open with ⇧ and their keys. The digits alone are
-/// a count, as in Vim (`marks.rs`, read by `Root::number_row`), and `0` alone the ⋮ menu.
-const DIGITS: [&str; Mailbox::TABS.len()] = ["cmd-1", "cmd-2", "cmd-3", "cmd-4"];
-const CONTACTS_DIGIT: &str = "cmd-5";
+/// ⌘1…⌘4: the toolbar's tabs (`Tab::ALL`): the Inbox, Writings, News and Contacts. Nothing else:
+/// the drawers open with ⇧ and their keys. The digits alone are a count, as in Vim (`marks.rs`,
+/// read by `Root::number_row`), and `0` alone the ⋮ menu.
+const DIGITS: [&str; Tab::ALL.len()] = ["cmd-1", "cmd-2", "cmd-3", "cmd-4"];
+
+/// A key that shows `tab`: its first list (Sort through, Sent, News), or the contacts.
+fn tab_binding(keystrokes: &'static str, tab: Tab) -> KeyBinding {
+    match tab {
+        Tab::Inbox => KeyBinding::new(keystrokes, ShowInbox, None),
+        Tab::Writings => KeyBinding::new(keystrokes, ShowWritings, None),
+        Tab::News => KeyBinding::new(keystrokes, ShowNews, None),
+        Tab::Contacts => KeyBinding::new(keystrokes, ShowContacts, None),
+    }
+}
 
 /// With `WATERWAY_DEBUG`, every keystroke the app gets and the action it ran (`key enter:
 /// mail_list::OpenSelected`), or `nothing` when none took it: which of the e2e test's keys the
@@ -206,11 +217,14 @@ pub fn bind_keys(cx: &mut App) {
     let reading = Some("EmailView && !TextField");
     let tabs = Some("MainWindow && !TextField && !Modal");
     let menu = Some("MoreMenu");
-    // The tabs by their digits (`Mailbox::TABS`), with ⌘ (the View menu shows them).
-    let numbered = || Mailbox::TABS.into_iter().zip(DIGITS);
-    cx.bind_keys(numbered().map(|(mailbox, cmd)| show_binding(cmd, mailbox, None)));
+    // The tabs by their digits, with ⌘ (the View menu shows them).
+    cx.bind_keys(
+        DIGITS
+            .into_iter()
+            .zip(Tab::ALL)
+            .map(|(cmd, tab)| tab_binding(cmd, tab)),
+    );
     cx.bind_keys([
-        KeyBinding::new(CONTACTS_DIGIT, ShowContacts, None),
         // In the Contacts tab: the contact on its page, or the one selected on the index.
         KeyBinding::new("i", EditContact, Some("Contacts && !TextField && !Modal")),
         KeyBinding::new("n", NewContact, Some("Contacts && !TextField && !Modal")),
@@ -283,8 +297,8 @@ pub fn bind_keys(cx: &mut App) {
         show_binding("shift-x", Mailbox::Junk, tabs),
         show_binding("shift-e", Mailbox::Blocked, tabs),
         show_binding("shift-backspace", Mailbox::Trash, tabs),
-        // Tab and ⇧Tab go from drawer to drawer of the inbox's, around (from another tab, to
-        // Sort through); ⌥Tab and ⇧⌥Tab from tab to tab of the toolbar's, around.
+        // Tab and ⇧Tab go from drawer to drawer of the tab's, around (from News, to Sort
+        // through); ⌥Tab and ⇧⌥Tab from tab to tab of the toolbar's, around.
         KeyBinding::new("tab", NextDrawer, tabs),
         KeyBinding::new("shift-tab", PreviousDrawer, tabs),
         KeyBinding::new("alt-tab", NextTab, tabs),

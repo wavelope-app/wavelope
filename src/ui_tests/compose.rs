@@ -1,8 +1,10 @@
-//! Writing: a new message on a page of its own, its language following the recipient, its last
-//! misspelled word found with ⌘S and ignored, closed as a draft (its envelope flying to Drafts);
-//! going on with the draft, written as rich text (a list, bold), sent back to Drafts' list; the
-//! drawers over the drafts, ⌫ deleting a draft for good (nothing flies: it goes nowhere) and ⌘Z
-//! bringing it back; a message being written discarded, deleted for good too. Bcc, hidden till
+//! Writing: a new message on a page of its own, under Writings (its drawers, Sent and Drafts,
+//! along the bottom), its language following the recipient, its last misspelled word found with
+//! ⌘S and ignored, closed as a draft (its envelope flying to the Drafts drawer, the page landing
+//! on the drafts' list); going on with the draft, written as rich text (a list, bold), sent back
+//! to Drafts' list; Writings' drawers over the drafts, ⌫ deleting a draft for good (nothing
+//! flies: it goes nowhere) and ⌘Z bringing it back; a message being written discarded, deleted
+//! for good too. Bcc, hidden till
 //! asked for, shown with ⌥⌘B (`copies` has the rest). The keyboard switched to the message's
 //! language and back, typing through macOS's text system, and leaving a field (a blur, which gpui
 //! sends only to an active window: this one never is), are the VM's.
@@ -30,6 +32,14 @@ pub fn run(ui: &mut Ui) -> Checked {
     let windows = ui.windows();
     ui.equals("not a window of its own", windows, 1)?;
     ui.wait(ms(500));
+    let writings = ui.log_since("open tab: writings");
+    ui.check("under Writings, its tab open", writings)?;
+    let drawers = ui.at_since("drawer sent").is_some() && ui.at_since("drawer drafts").is_some();
+    ui.check(
+        "Writings' drawers along the bottom: Sent and Drafts",
+        drawers,
+    )?;
+    ui.equals("neither pulled out", ui.pulled_out().as_str(), "none")?;
     ui.log_mark();
     ui.type_text("peter@horvath.sk");
     let slovak = ui.log_since("compose language: sk_SK");
@@ -70,9 +80,9 @@ pub fn run(ui: &mut Ui) -> Checked {
     let closed = ui.log_since("closed compose");
     ui.check("⌘W leaves the unsaved draft open", !closed)?;
     ui.shot("save-failed");
-    let sent = ui.at("tab sent").unwrap();
-    ui.click(sent);
-    let left = ui.log_since("showed tab sent");
+    let inbox = ui.at("tab inbox").unwrap();
+    ui.click(inbox);
+    let left = ui.log_since("showed tab inbox");
     ui.check("switching tabs waits for the save too", !left)?;
     ui.key("cmd-shift-backspace");
     let left = ui.log_since("showed list");
@@ -80,8 +90,8 @@ pub fn run(ui: &mut Ui) -> Checked {
     db.execute_batch("DROP TRIGGER reject_draft; DROP TRIGGER reject_edit;")
         .unwrap();
     ui.key_logs("cmd-w", "⌘W retries and closes it", "closed compose")?;
-    let back = ui.log_since("showed list");
-    ui.check("back to the inbox", back)?;
+    let drafts = ui.log_since("showed tab drafts");
+    ui.check("landing on the drafts' list", drafts)?;
     let kept = ui.sql(&format!(
         "select language, body from {MAIL}
            where mailbox = 'drafts' and subject = 'Silvester na chatee'"
@@ -102,27 +112,27 @@ pub fn run(ui: &mut Ui) -> Checked {
     let silvester: i64 = draft_titled(ui, "Silvester na chatee").parse().unwrap();
     let flew = ui.log_since(&format!("flew email {silvester} to drafts"));
     ui.check(
-        "its sheet folds up into an envelope that flies to the Drafts tab",
+        "its sheet folds up into an envelope that flies to the Drafts drawer",
         flew,
     )?;
     ui.wait(ms(1000));
+    ui.equals(
+        "Drafts' drawer pulled out, its list open",
+        ui.pulled_out().as_str(),
+        "drafts",
+    )?;
+    let selected = ui.selected();
+    ui.equals("the one just written selected", selected, Some(silvester))?;
 
     ui.step("A new message sent goes back to where it was written from (Drafts here), not to Sent");
-    ui.key_logs(
-        "cmd-4",
-        "⌘4 shows the drafts, the last mailbox's tab",
-        "showed tab drafts",
-    )?;
     ui.log_mark();
     ui.key("r cmd-r");
     let opened = ui.log_since("opened compose");
     ui.check("neither r nor ⌘R answers a draft", !opened)?;
-    let tab = ui.log_has("tab drafts at ");
-    ui.check("its tab is on the toolbar, after News", tab)?;
+    let tab = ui.log_has("tab writings at ");
+    ui.check("Writings' tab is on the toolbar", tab)?;
     let title = ui.log_has("title drafts at ");
-    ui.check("its name over its list", title)?;
-    let selected = ui.selected();
-    ui.equals("the one just written first", selected, Some(silvester))?;
+    ui.check("Drafts' name over its list", title)?;
     ui.key_logs(
         "enter",
         "Return goes on with it",
@@ -175,7 +185,7 @@ pub fn run(ui: &mut Ui) -> Checked {
         ],
     )?;
     let flew = ui.log_since(&format!("flew email {silvester} to sent"));
-    ui.check("its sheet flies to the Sent tab", flew)?;
+    ui.check("its sheet flies to the Sent drawer", flew)?;
     let mailbox = ui.mailbox_of(silvester);
     ui.equals("it's in Sent", mailbox.as_str(), "sent")?;
     let list = ui.log_since("showed list");
@@ -250,16 +260,19 @@ pub fn run(ui: &mut Ui) -> Checked {
     ui.equals("selected", selected, Some(draft))?;
     ui.wait(ms(800));
     ui.shot("drafts-drawers");
-    // The drawers' places are logged as they change: they're where they were on every other page.
-    let drawer = ui.at("drawer trash").expect("the Trash's drawer drawn");
+    let drawer = ui.at("drawer sent").expect("Sent's drawer drawn");
     ui.log_mark();
     ui.click(drawer);
-    let shown = ui.log_since("showed tab trash");
+    let shown = ui.log_since("showed tab sent");
     ui.check(
-        "a click on the Trash's drawer, over the drafts, shows the Trash",
+        "a click on Sent's drawer, beside Drafts', shows Sent",
         shown,
     )?;
-    ui.key_logs("cmd-4", "⌘4 goes back to the drafts", "showed tab drafts")?;
+    ui.key_logs(
+        "tab",
+        "Tab goes on to the drawer after it, Drafts",
+        "showed tab drafts",
+    )?;
 
     ui.step("Discarding a message being written deletes its draft for good; ⌘Z brings it back");
     ui.key_logs("w", "w starts a new message", "opened compose (New)")?;

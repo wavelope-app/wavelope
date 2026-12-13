@@ -124,9 +124,10 @@ phases.
   `showed the card of contact N`, `hid the card of contact N` (`hover_card.rs`, the card over a
   page),
   `editing contact N`, `adding a contact`, `cancelled editing contact N`, `cancelled adding a contact`
-  (`root.rs`); `opened email N`, `showed list`, `showed tab MAILBOX`, `showed search`, `showed
-  compose`, `cleared the search`, `showed settings`, `flew email N to MAILBOX`, `flew email N back
-  from MAILBOX`, `opened the more menu`, `closed the menu`, `appearance: MODE` (`root.rs`); `more
+  (`root.rs`); `opened email N`, `showed list`, `showed tab MAILBOX` (a tab's first list, or a
+  drawer's), `open tab: TAB` (the pill drawn on another: `inbox`, `writings`, `news`, `contacts`),
+  `showed search`, `showed compose`, `cleared the search`, `showed settings`, `flew email N to
+  MAILBOX`, `flew email N back from MAILBOX`, `opened the more menu`, `closed the menu`, `appearance: MODE` (`root.rs`); `more
   menu: ROW` (`root/more_menu.rs`);
   `archived email N`, `moved email N to later` (`d`; from News, `moved email N to later, still in
   news`), `moved email N to inbox` (`s`), `marked email N read` (or `unread`), `moved email N to
@@ -205,16 +206,21 @@ attachment's path: `images.rs`);
   lookalike's invoice, written in that thread, is held out of it in Spam), and who some went to
   (`HEADERS`: the moodboard's Cc and Reply-To at Maria's domain, the invoice's Reply-To at
   Gmail; the cottage's To of three). Change them together.
-- The tabs and their digits: `navigation::Tab::ALL` are on the toolbar, `Mailbox::TABS` (Inbox,
-  Sent, News, Drafts) and Contacts last (no mailbox's: `Root::in_contacts`, the index
-  `Page::Contacts`, no drawers there); the inbox's drawers, `Mailbox::DRAWERS` (Archive, Sort through, which is the inbox, and Get back to,
-  by name, `Mailbox::named_drawer`; Spam, Blocked and Trash, each an icon), along the bottom of
-  every page with mail, the Drafts' too (`root/drawers.rs`, `Root::shows_drawers`; not while a
-  reply's written in a thread), the Inbox tab open with any of them (`Mailbox::toolbar_tab`).
-  The ⌘ digits are the tabs alone, in `Tab::ALL`'s order (`keys::DIGITS`, each mailbox's action in
-  `show_actions!`, and `CONTACTS_DIGIT`; `Tab::numbered`): Inbox, Sent, News, Drafts, Contacts
-  `⌘1`–`⌘5`; the drawers open with `⇧` and their keys, and the View menu has only the tabs. ⌥Tab and
-  ⇧⌥Tab go from tab to tab, around (`Tab::step`), Tab and ⇧Tab from drawer to drawer (`Mailbox::step_drawer`). `0` with no
+- The tabs and their digits: `navigation::Tab::ALL` are on the toolbar, the Inbox, Writings, News
+  and Contacts (no mailbox's: `Root::in_contacts`, the index `Page::Contacts`, no drawers there),
+  each opening on its first list (`Tab::mailbox`: Sort through, Sent, News). A tab's drawers
+  (`Tab::drawers`) are along the bottom of its pages (`root/drawers.rs`,
+  `Root::drawers_shown`; not while a reply's written in a thread): the inbox's,
+  `Mailbox::DRAWERS` (Archive, Sort through, which is the inbox, and Get back to, by name,
+  `Mailbox::named_drawer`; Spam, Blocked and Trash, each an icon), over its pages, News's and
+  search results; Writings', `Mailbox::WRITINGS` (Sent and Drafts), over theirs and a message
+  being written on a page of its own (`Page::Compose`, under Writings: `Root::open_tab`). The
+  tab open is `Tab::of` the list's mailbox; the pill slides to another as it's drawn (`open tab:
+  CODE`). The ⌘ digits are the tabs alone, in `Tab::ALL`'s order (`keys::DIGITS`,
+  `keys::tab_binding`; `Tab::numbered`): Inbox, Writings, News, Contacts `⌘1`–`⌘4`; the inbox's
+  drawers open with `⇧` and their keys, and the View menu has only the tabs. ⌥Tab and
+  ⇧⌥Tab go from tab to tab, around (`Tab::step`), Tab and ⇧Tab from drawer to drawer of the tab's
+  (`Mailbox::step_drawer`). `0` with no
   count before it, and `⌘0`, open
   the ⋮ menu (`MoreItem::GROUPS` are its rows, which the keys go through; while it's open it has the
   keyboard, in the `MoreMenu` context). The e2e script presses them by key code and clicks the ⋮
@@ -326,17 +332,19 @@ attachment's path: `images.rs`);
   (`Root::go_on`, `mail_list::next_after_sorting`); ⌘Z goes back to its page while the page is
   still where it went (`MovedOn`). A message's own window closes instead.
   Writing stopped without sending, the draft kept (closed, or left for another page:
-  `ComposeView::finish`), its sheet folds into an envelope that flies to the Drafts tab
-  (`MailEvent::DraftKept`), in the main window.
+  `ComposeView::finish`), its sheet folds into an envelope that flies to the Drafts drawer
+  (`MailEvent::DraftKept`), in the main window; closed on a page of its own, the page lands on
+  the drafts' list (`ComposeEvent::Closed`'s `kept`, `Root::show_kept_draft`).
   Sending a message written on a page of its own folds its sheet into an envelope that flies to
-  the Sent tab, from where `MailEvent::Sent` says the sheet was (`flight::Origin`). A reply
+  the Sent drawer, from where `MailEvent::Sent` says the sheet was (`flight::Origin`). A reply
   stays in its thread (`from` is `None`): the message sent shows at once in its place, with no
   animation, and the thread keeps the room the reply took below it (`EmailView::room_below`), so
   the page doesn't jump; once it's drawn, the column glides to it as j and k go to a message, a
   little above the middle of the page (`EmailView::follow_sent`). With Reduce Motion on, nothing
   flies.
 - Writing happens in the main window: a new message, a forward or a draft on a page of its own
-  (`Page::Compose`, which goes back to the page before, sent too), a reply at the bottom of the thread it
+  (`Page::Compose`, under Writings, which goes back to the page before, sent or closed with
+  nothing kept), a reply at the bottom of the thread it
   answers (`EmailView::reply`; a draft of one too), in a message's own window as well. Its
   buttons are along the bottom of its sheet (`ComposeView::render_buttons`). A `ComposeView` keeps
   its draft however it goes (`on_release`), and not before something's written in it. The ⌘

@@ -487,7 +487,7 @@ scenario_reply() {
   key $KEY_ESCAPE
   check "Escape: never mind" wait_for 3 log_since "count ended"
   key $KEY_2 cmd
-  check "⌘ and the key of 2 show Sent" wait_for 3 log_since "showed tab sent"
+  check "⌘ and the key of 2 show Writings, on Sent" wait_for 3 log_since "showed tab sent"
   check "the reply just sent first" wait_for 3 selected_is "$reply"
   sleep 0.5
   shot 09-sent-by-date
@@ -498,7 +498,7 @@ scenario_sent_thread() {
   step "A sent reply shows in its thread, every message in full; the mouse over another makes it the current one"
   log_mark
   key $KEY_2 cmd
-  check "⌘2 shows Sent" wait_for 3 log_since "showed tab sent"
+  check "⌘2 shows Writings, on Sent" wait_for 3 log_since "showed tab sent"
   key $KEY_G shift
   check "G: my reply to Maria's proposal, the oldest" wait_for 3 selected_is "$proposal_reply"
   log_mark
@@ -640,23 +640,20 @@ scenario_compose() {
   check "I ignores it; with none left, ⌘S says so" wait_for 3 log_since "next misspelling: none"
   key $KEY_W cmd
   check "⌘W closes it" wait_for 3 log_since "closed compose"
-  check "back to the inbox" wait_for 3 log_since "showed list"
+  check "landing on the drafts' list, under Writings" wait_for 3 log_since "showed tab drafts"
   check "with the keyboard it had: U.S." wait_for 3 keyboard_is en
   check "keeping the draft, in Slovak" \
     equals "$(sql "select language, body from $MAIL where mailbox = 'drafts' and subject = 'Silvester na chatee'")" "sk_SK|Beriem aj sánky."
   silvester=$(sql "select id from $MAIL where mailbox = 'drafts' and subject = 'Silvester na chatee'")
-  check "its sheet folds up into an envelope that flies to the Drafts tab" \
+  check "its sheet folds up into an envelope that flies to the Drafts drawer" \
     wait_for 3 log_since "flew email $silvester to drafts"
+  check "Drafts' drawer pulled out" wait_for 3 pulled_out_is drafts
 
   step "A new message sent goes back to where it was written from (Drafts here), not to Sent"
-  silvester=$(sql "select id from $MAIL where mailbox = 'drafts' and subject = 'Silvester na chatee'")
+  check "Writings' tab is on the toolbar" bash -c "grep -q 'tab writings at ' '$log'"
+  check "Drafts' name over its list" wait_for 3 log_has "title drafts at "
+  check "the one just written selected" wait_for 3 selected_is "$silvester"
   log_mark
-  key $KEY_4 cmd
-  check "⌘4 shows the drafts, the last mailbox's tab" wait_for 3 log_since "showed tab drafts"
-  check "its tab is on the toolbar, after News" \
-    bash -c "grep -q 'tab drafts at ' '$log'"
-  check "its name over its list" wait_for 3 log_has "title drafts at "
-  check "the one just written first" equals "$(selected)" "$silvester"
   key $KEY_RETURN
   check "Return goes on with it" wait_for 3 log_since "opened compose (Draft($silvester))"
   check "on its page" wait_for 3 log_since "showed compose"
@@ -684,7 +681,7 @@ scenario_compose() {
     bash -c "sqlite3 '$db' 'select html from emails where id = $silvester' | grep -q '</ul><p><b>Pozor</b> na cestu.</p>'"
   check "and its text part has them as text" \
     bash -c "sqlite3 '$db' 'select body from emails where id = $silvester' | head -4 | tr '\\n' '|' | grep -q '^Beriem aj sánky.|- chlieb|- mlieko|Pozor na cestu.|$'"
-  check "its sheet flies to the Sent tab" wait_for 3 log_since "flew email $silvester to sent"
+  check "its sheet flies to the Sent drawer" wait_for 3 log_since "flew email $silvester to sent"
   check "it's in Sent" equals "$(mailbox_of "$silvester")" sent
   check "and the page is the one it was written from: the drafts' list" \
     wait_for 3 log_since "showed list"
@@ -703,8 +700,8 @@ scenario_contacts() {
   # own), the open panel Choose… opens, and a contact's card over the page as macOS moves the
   # mouse onto their name.
   step "In the editor, Tab and ⇧Tab go from field to field"
-  key $KEY_5 cmd
-  check "⌘5 shows the contacts" wait_for 3 log_has "showed tab contacts"
+  key $KEY_4 cmd
+  check "⌘4 shows the contacts" wait_for 3 log_has "showed tab contacts"
   key $KEY_RETURN
   check "Return opens the first one's page" wait_for 3 log_has "showed contact "
   contact=$(grep -o 'showed contact [0-9]*' "$log" | tail -1 | grep -o '[0-9]*$')
@@ -958,7 +955,7 @@ scenario_dark() {
   shot 16a-dark-inbox
   log_mark
   key $KEY_2 cmd
-  check "⌘2 shows Sent" wait_for 3 log_since "showed tab sent"
+  check "⌘2 shows Writings, on Sent" wait_for 3 log_since "showed tab sent"
   key $KEY_G shift
   check "G: my reply to Maria's proposal, the oldest" wait_for 3 selected_is "$proposal_reply"
   key $KEY_RETURN

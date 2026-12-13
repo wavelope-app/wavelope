@@ -3,7 +3,7 @@
 //! marks rows as the cursor moves, `v` again keeps them for another stretch, Escape unmarks them;
 //! a key then does it to every row marked, and ⌘Z undoes all of it at once; a question asked once
 //! for all of them (Escape keeping them marked); refused for all, they stay marked. In the
-//! Contacts tab too, and in a search's results. The tabs are on ⌘1…⌘5.
+//! Contacts tab too, and in a search's results. The tabs are on ⌘1…⌘4.
 
 use std::time::Duration;
 
@@ -234,7 +234,7 @@ pub fn run(ui: &mut Ui) -> Checked {
     ui.key_logs("escape", "Escape unmarks them", "marked emails: none")?;
 
     ui.step("Contacts: v marks cards too, and a count goes as far");
-    ui.key_logs("cmd-5", "⌘5 shows the contacts", "showed tab contacts")?;
+    ui.key_logs("cmd-4", "⌘4 shows the contacts", "showed tab contacts")?;
     let contact = |ui: &Ui| {
         (ui.lines_since().iter().rev())
             .find_map(|line| line.strip_prefix("selected contact ")?.parse::<i64>().ok())

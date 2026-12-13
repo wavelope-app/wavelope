@@ -41,7 +41,7 @@ pub fn run(ui: &mut Ui) -> Checked {
     ui.equals("remembered", theme.as_str(), "dark")?;
     ui.wait(Duration::from_millis(600));
     ui.shot("dark-inbox");
-    ui.key_logs("cmd-2", "⌘2 shows Sent", "showed tab sent")?;
+    ui.key_logs("cmd-2", "⌘2 shows Writings, on Sent", "showed tab sent")?;
     let title = ui.log_since("title sent at ");
     ui.check("its name over it", title)?;
     ui.key("shift-g");
