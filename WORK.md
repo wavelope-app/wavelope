@@ -219,8 +219,9 @@ Phase 5 call it Phase 5.
 - [x] A contact's pill in To, Cc and Bcc has their picture or face at its left end
       (`pills::PICTURE`, as round as the pill, the room around it the same); an address no contact
       has, and what isn't one, none.
-- [x] The memo has it before each contact's name (`memo::PICTURE`, 20); you, and someone no
-      contact has, none.
+- [x] The memo had it before each contact's name (`memo::PICTURE`, 20); the operator found it
+      too busy, a picture by every name in three rows, and it's out again (reverted): the memo is
+      names alone, as before.
 - [x] `--preview` (in `--pictures`' place, which `script/preview` gives a new database) adds ten
       threads at the top of Sort through (`sample/scenarios.rs`), each subject what it shows of
       who a message went to: a group thread of three replying to all, Zuzana in Cc, my reply's
@@ -228,21 +229,22 @@ Phase 5 call it Phase 5.
       fourteen people; people no contact has; addresses with no names; a new sender writing to a
       group; to me alone. Made-up people at `.example`, written to the database's identity, with
       the sample mail or the operator's alike. Then the pictures: every other one of their people
-      first, then every other known contact, so a group's memo has pictures and faces.
+      first, then every other known contact, so a group's thread has pictures and faces.
 - Decision: the subjects in Sort through that say what they show are the preview's own threads,
   not the sample mail's renamed (the tests go by those subjects) nor the operator's mail.
 - A face's colors stay the contact's while they have a picture: removed, the same face comes
   back. A contact split off (an address taken off that has written) gets a face of its own.
-- Decision: my own messages still have no picture beside them (there's no picture of me yet), nor
-  "you" in a memo.
+- Decision: my own messages still have no picture beside them (there's no picture of me yet).
+- Decision: pictures beside a message, on the index, the cards, the suggestions and the pills; not
+  in the memo (the operator: too busy).
 - Tests: unit 282 (the sequence: thousands unique, the shoulders away from the background, the
   first twelve backgrounds 10° apart; a face's pixels; every contact a face of their own, the
   database refusing a second, a taken one going to the next, a version 14 database getting them;
-  the scenarios on top with their memos; those given pictures first). Off screen 886
+  the scenarios on top with their memos; those given pictures first). Off screen 882
   (`Ui::is_face` reads the head's cream in the window: `thread`, Maria's face; `edit-contact`,
   Jana's own picture not a face and, removed, her face; `contacts`, Emma's face clicked; `pills`,
-  Jana's pill's face, none on Marek's or jozef@firma; `memo`, Jana's face, none for Lucia or you;
-  a new scenario, `preview`, with the preview's threads). The VM's `core`, `contacts`, `window`,
+  Jana's pill's face, none on Marek's or jozef@firma; a new scenario, `preview`, with the
+  preview's threads: their memos, the fourteen wrapping, a stranger's name no card's). The VM's `core`, `contacts`, `window`,
   `sent-thread` and `new-sender` 231 (`target/e2e-vm/20261213-083419/`: faces in a real window,
   light and dark, in the narrow one and on the pills).
 
