@@ -20,6 +20,13 @@ Waterway from Phase 5.4 onward. See [TASK.md](TASK.md) for the brief and Git his
 
 ## Done
 
+### 2026-12-13 — White and dark green drawers, Drafts saying 0
+
+- [x] The drawers that were the page's off-white (the archive, Spam, Blocked, the Trash, Drafts, Contacts' Blocked, and Sort through and Get back to when empty) are white in the light theme. In the dark theme they stay the page's colour, since nothing there was off-white.
+- [x] Sent's and Approved's drawers are dark green with white letters, like New senders' purple and Get back to's red. The dark theme has a darker green with light letters. The field is renamed `Theme::green` from `light_green`.
+- [x] An empty Drafts drawer says 0. The rule is `Drawer::tally`: a counted drawer shows its count, 0 included, except that empty Sort through and Get back to show their check. Contacts' groups count the same way, so an empty Blocked says 0 too.
+- [x] A new unit test covers `Drawer::tally`, and the theme test checks white. The `drawers` scenario deletes the only draft, checks `drawer drafts holds 0`, takes a screenshot (`drafts-empty`) and undoes it. All 320 unit tests and 1,072 off-screen checks passed; the screenshots of the archive, Contacts, Writings and dark Sent look right. The VM's `core contacts` passed 197 checks (`target/e2e-vm/20261213-153817/`), its Sent, Inbox and dark screenshots showing the new colors.
+
 ### 2026-12-13 — OR in search
 
 - [x] Mail and contacts search take `OR` (in capitals only; `or` is a word), brackets to group and quoted phrases, as Gmail does without its curly braces. One parser, `src/query.rs`, reads what's typed; the store renders it as an FTS5 query with every term quoted, so FTS5's own syntax (`NOT`, `column:`) stays plain words, and contacts match it by substring as before. Straight, curly and Slovak `„…“` quotes all make a phrase. A query still being typed searches as far as it goes: a dangling `OR` is dropped, an open bracket or quote closes at the end, and an open phrase's last word is a prefix.
