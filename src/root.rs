@@ -292,6 +292,12 @@ pub struct Root {
     /// An undone action's message, to fly back to once it shows again (it's laid out in the
     /// next frame).
     returning: Option<Returning>,
+    /// A drawer the page doesn't show, come up for a flight to it or out of it
+    /// (`drawers::Visit`).
+    visit: Option<drawers::Visit>,
+    /// A flight begun, or one back asked for: whether its drawer comes up is up to the next
+    /// frame (`keep_visit`).
+    decide_visit: bool,
     /// The message `returning` or the flight back is for: hidden in the list or the open sheet
     /// until it lands.
     landing: Landing,
@@ -396,6 +402,8 @@ impl Root {
             title_bar: ui::TitleBar::default(),
             flight: None,
             returning: None,
+            visit: None,
+            decide_visit: false,
             landing: Landing::default(),
             moved_on: Vec::new(),
             went_on: None,
@@ -949,6 +957,7 @@ impl Root {
         // A flight back still on lands at once.
         self.returning = None;
         self.landing.set(None);
+        self.decide_visit = true;
         let started = crate::now(cx);
         self.start_flight(
             Flight {
@@ -973,6 +982,7 @@ impl Root {
             return;
         }
         self.flight = None;
+        self.decide_visit = true;
         self.returning = Some(Returning {
             id,
             from,
@@ -1014,7 +1024,11 @@ impl Root {
         match place {
             Some(place) => {
                 let to = returning.from;
-                let started = now;
+                // Out of a drawer that's coming up for it: once it's up.
+                let started = match &self.visit {
+                    Some(visit) if visit.drawer == to => visit.up_at().max(now),
+                    _ => now,
+                };
                 let nowhere = found.is_none();
                 if nowhere {
                     self.landing.set(None);
@@ -2187,7 +2201,8 @@ impl Render for Root {
         self.hover_card
             .update(cx, |card, cx| card.on_page(shows, cx));
         // A flight on: where the envelope is, and how big the tab swallowing it is, from where
-        // the tabs were last drawn.
+        // the tabs were last drawn. Its drawer not on the page, it comes up for it first.
+        self.keep_visit(window, cx);
         self.resolve_return(window, cx);
         let now = crate::now(cx);
         let mut flight_frame = None;
@@ -2205,11 +2220,12 @@ impl Render for Root {
                 },
                 |bounds| bounds.center(),
             );
-            flight_frame = flight.frame(to, now);
+            // Back out of a drawer coming up for it: nothing till it's up.
+            let waiting = now < flight.started;
+            flight_frame = flight.frame(to, now).filter(|_| !waiting);
             // Back to a message whose sheet is hidden till it lands, its paper grows under it.
             under = flight.direction == Direction::Back && self.landing.get().is_some();
-            gulp = flight
-                .gulp(now)
+            gulp = (flight.gulp(now).filter(|_| !waiting))
                 .zip(target)
                 .map(|(scale, bounds)| (anchor, scale, bounds));
             if flight.is_over(now) {
@@ -2271,6 +2287,9 @@ impl Render for Root {
             .left_0()
             .size_full()
         };
+        // The page's drawers, and how far they've sunk for one come up.
+        let home_drawers = self.drawers_shown(cx);
+        let home_sunk = (self.visit.as_ref()).map_or(0., |visit| visit.home_sunk(now));
         // Drawing the toolbar records where everything is again.
         let drawn = std::mem::take(&mut *self.anchors.borrow_mut());
         let content: AnyElement = match &self.page {
@@ -2382,13 +2401,16 @@ impl Render for Root {
                             .opacity(fading)
                             .child(view)
                     }))
-                    .children(match self.drawers_shown(cx) {
-                        Some(tab) => Some(self.render_drawers(tab, gulp, &theme, cx)),
+                    .children(match home_drawers {
+                        Some(tab) => Some(self.render_drawers(tab, home_sunk, gulp, &theme, cx)),
                         None => {
                             drawers::log_pulled_out(None);
                             None
                         }
                     })
+                    .children(self.visit.as_ref().map(|visit| {
+                        self.render_visitor(visit, home_drawers.is_some(), gulp, &theme, cx)
+                    }))
                     .children(self.render_marks_status(&theme, cx))
                     .children(self.asking.as_ref().map(Asking::render)),
             )

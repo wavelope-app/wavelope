@@ -82,6 +82,82 @@ pub fn run(ui: &mut Ui) -> Checked {
     ui.check("under Writings", open)?;
     ui.shot("writings-drawers");
 
+    ui.step(
+        "A message moved into a drawer the page doesn't show has it come up: Writings' drawers \
+         sink, the Trash's rises alone, at its place in the inbox's row, takes the envelope in, \
+         and goes back down 3 s after, Writings' rising back; undone, it comes up again first",
+    );
+    let ms = Duration::from_millis;
+    ui.key_logs("cmd-2", "⌘2: Sent", "showed tab sent")?;
+    ui.key("g");
+    ui.wait(ms(300));
+    let sent = ui.selected().expect("a message selected");
+    let home = ui.at("drawer sent").expect("Sent's drawer");
+    ui.key_logs(
+        "backspace",
+        "⌫ moves it to the Trash",
+        &format!("moved email {sent} to trash"),
+    )?;
+    let flew = ui.log_since(&format!("flew email {sent} to trash"));
+    ui.check("its envelope flies off", flew)?;
+    let came = ui.log_since("drawer trash came up");
+    ui.check("the Trash's drawer comes up for it", came)?;
+    ui.wait(ms(560));
+    let sunk = ui.at("drawer sent").is_some_and(|(_, y)| y > home.1 + 40);
+    ui.check("Writings' drawers have sunk out of sight", sunk)?;
+    let trash = ui.at("drawer trash");
+    ui.check(
+        &format!("the Trash's is up, at the end of the row ({trash:?})"),
+        trash.is_some_and(|(x, y)| x > home.0 && (y - home.1).abs() < 8),
+    )?;
+    let others = ui.log_since("drawer archive at ") || ui.log_since("drawer inbox at ");
+    ui.check("alone: none of the inbox's others drawn", !others)?;
+    ui.wait(ms(160));
+    ui.shot("trash-comes-up");
+    ui.wait(ms(600));
+    let flight = ui.at("drawer trash");
+    ui.check("it takes the envelope in", flight.is_some())?;
+    ui.log_mark();
+    ui.advance(ms(2_500));
+    let down = ui.log_since("drawer trash went back down");
+    ui.check("it stays up", !down)?;
+    ui.advance(ms(700));
+    let down = ui.log_since("drawer trash went back down");
+    ui.check("3 s after it took the envelope in, it goes back down", down)?;
+    ui.wait(ms(600));
+    let back = ui.at("drawer sent");
+    ui.equals("Writings' drawers back in their place", back, Some(home))?;
+    ui.key_logs(
+        "cmd-z",
+        "⌘Z puts it back",
+        &format!("undid Moved to Trash of email {sent}"),
+    )?;
+    let came = ui.log_since("drawer trash came up");
+    ui.check(
+        "the Trash's drawer comes up again, to let the envelope out",
+        came,
+    )?;
+    ui.wait(ms(1_800));
+    let place = ui.mailbox_of(sent);
+    ui.equals("back in Sent", place.as_str(), "sent")?;
+    ui.key_logs("cmd-1", "⌘1: the Inbox", "showed tab inbox")?;
+    ui.key("g");
+    ui.wait(ms(300));
+    let first = ui.selected().expect("a message selected");
+    ui.key_logs(
+        "a",
+        "a archives one, its drawer on the page",
+        &format!("archived email {first}"),
+    )?;
+    ui.wait(ms(100));
+    ui.key_logs("cmd-3", "⌘3: News, as it flies", "showed tab news")?;
+    ui.wait(ms(1_400));
+    let came = ui.log_since(" came up");
+    ui.check(
+        "no drawer comes up on the page gone to after it set off",
+        !came,
+    )?;
+
     ui.key_logs("cmd-2", "⌘2 shows Writings, on Sent", "showed tab sent")?;
     ui.key_logs("cmd-3", "⌘3 shows News", "showed tab news")?;
     ui.key_logs(

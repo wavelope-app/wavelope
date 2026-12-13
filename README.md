@@ -319,6 +319,12 @@ What it's for:
   reply stays in its thread: the message sent shows at once where it was written, and the page
   glides to it, a little above its middle, as j and k go to a message.
   Writing closed unsent, or left for another page, shrinks too, and the Drafts drawer swallows it.
+- **A drawer comes up for it.** Mail moved into a drawer the page doesn't show (from News, which
+  has none, or from Contacts; from Writings, into one of the inbox's) has that drawer slide up
+  from the bottom, alone, at its place in its own row: the page's drawers slide down first, out of
+  sight (where there are none, its mist comes up with it). It takes the envelope in, stays up 3
+  seconds after, and slides back down, the page's drawers rising back into place. Undone, it comes
+  up the same way first, to let the envelope out.
 - **Mail in Waterway's own type.** A message shows in the app's font, size and colors, light and
   dark, never the sender's layout: from its HTML, through a simple subset of it (paragraphs,
   headings, lists, quotes, links, bold, italics), or from its text part when it has no HTML,
@@ -657,7 +663,9 @@ clipboard (the test platform's own). Between them, it moves through Sort through
 and l, copies a new sender's address with `c`, goes from drawer to drawer with Tab and ⇧Tab, opens
 each drawer with `⇧` and its key, goes from tab to tab with ⌥Tab and ⇧⌥Tab, shows the tabs by
 their digits with ⌘ (Contacts the fourth, none past it; a digit alone a count), goes from Sent to
-Drafts and back with Tab and ⇧Tab, goes as far as a
+Drafts and back with Tab and ⇧Tab, moves a sent message to the Trash from Sent (Writings'
+drawers sinking, the Trash's coming up alone, going back down 3 seconds after, and again for ⌘Z;
+none coming up on a page gone to as an envelope flies), goes as far as a
 count says (`3j`, `2k`, `5G`, `1g`, Escape ending one), archives four rows with `4a` and puts them
 all back with one ⌘Z, marks rows with `v` (j and k taking the rows they pass, k one back; `v`
 again keeping them, another stretch after; Escape unmarking them), archives the rows marked
@@ -675,7 +683,9 @@ shaking it, `s` taking it out), moves a sender's mail to News with ⇧N (Edit �
 under the question, Escape at it first, then Return) and undoes it, asks before `x` moves an
 approved sender's message to Spam
 (Escape, then Return, then ⌘Z) and before `e` blocks them (Escape), shows News (no drawers
-along its bottom) and an HTML newsletter (its images drawn, a tracking pixel left out, the Newsletter sticker by the sheet; a click on a link
+along its bottom; put in Get back to, its drawer comes up for it, and goes back down 3 seconds
+after, and again for ⌘Z) and an HTML newsletter (its images drawn, a tracking pixel left out,
+the Newsletter sticker by the sheet; a click on a link
 and on a picture opening the link, logged only), puts it in Get back to (it stays in News too)
 and undoes that, reads through the new mail in its thread from the oldest unread (the quote at
 the end of a reply shown and hidden with ⌃Q and a click on its box, marked read 3 seconds after its
@@ -790,7 +800,8 @@ text system, the keyboard switched to Slovak for a `.sk` address and back to U.S
 misspelled last word in the subject underlined on leaving it with Tab; a word typed without its
 diacritics getting them as a period finishes it) and closes it as a draft,
 goes on with it from Drafts as rich text and sends it (back to Drafts after, not to Sent), shows a
-newsletter's picture (no drawers under it, nor its list) and opens its original in a window of
+newsletter's picture (no drawers under it, nor its list; put in Get back to, its drawer comes up
+for it, alone, and goes back down 3 seconds after) and opens its original in a window of
 its own (⇧O) and closes it, switches to
 dark mode from the ⋮ menu (a list and a thread in dark), and quits and relaunches, a message 30
 days in the Trash (by hand) deleted for good as it starts. `full`, every scenario (as with no

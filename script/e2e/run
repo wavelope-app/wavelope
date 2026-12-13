@@ -879,6 +879,20 @@ scenario_news() {
   check "none there either" wait_for 3 pulled_out_is none
   sleep 0.4
   shot 10c-news-without-drawers
+
+  step "Moved into a drawer from News, it comes up for it, alone, and goes back down 3 s after"
+  log_mark
+  key $KEY_D
+  check "d puts the newsletter in Get back to, in News too" \
+    wait_for 3 log_since "moved email $byte to later, still in news"
+  check "Get back to's drawer comes up for it" wait_for 3 log_since "drawer later came up"
+  sleep 0.5
+  shot 10d-get-back-to-comes-up
+  sleep 1.5
+  check "still up 2 s on" not_logged_since "drawer later went back down"
+  check "then it goes back down" wait_for 4 log_since "drawer later went back down"
+  sleep 0.6
+  shot 10e-gone-back-down
 }
 
 scenario_window() {

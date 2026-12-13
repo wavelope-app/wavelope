@@ -27,16 +27,24 @@
 //!
 //! They stand in a mist, the page's own color thickening from nothing at its top: the list fades
 //! into it as it scrolls under them, and stops there for the mouse but for scrolling.
+//!
+//! A message moved into a drawer the page doesn't show (from News, which has none; from Writings,
+//! into one of the inbox's) has it come up for it (`Visit`): the page's drawers sink out of sight
+//! first, and it rises alone, at its place in its own row, its mist with it where there was none.
+//! It takes the envelope in, stays up `VISIT_STAY` after, and sinks; then the page's drawers rise
+//! back. Undone, the drawer the message comes back out of comes up the same way first.
 
 use gpui::{
-    AnyElement, App, Bounds, BoxShadow, ClickEvent, Context, MouseButton, Pixels, canvas, div,
-    linear_color_stop, linear_gradient, point, prelude::*, px,
+    AnyElement, App, Bounds, BoxShadow, ClickEvent, Context, MouseButton, Pixels, Window, canvas,
+    div, linear_color_stop, linear_gradient, point, prelude::*, px,
 };
 
 use std::cell::Cell;
+use std::time::{Duration, Instant};
 
 use super::{Anchor, Page, Root};
 use crate::debug_log;
+use crate::flight::{self, ease_in_out, ease_out};
 use crate::format;
 use crate::layout;
 use crate::navigation::{Drawer, Tab};
@@ -103,6 +111,18 @@ fn key(mailbox: Mailbox) -> Option<&'static str> {
     }
 }
 
+/// A drawer's place in its row: the archive as wide as the icons' drawers together (Spam's,
+/// Blocked's, the Trash's, each its own width), the others sharing what's left.
+fn place<E: Styled>(this: E, drawer: Drawer) -> E {
+    match drawer {
+        Drawer::Mail(Mailbox::Archive) => this.flex_none().w(px(archive_width())),
+        Drawer::Mail(mailbox) if !mailbox.named_drawer() => {
+            this.flex_none().w(px(icon_drawer_width()))
+        }
+        _ => this.flex_1().min_w_0(),
+    }
+}
+
 /// What's on a drawer in place of its name (`Mailbox::named_drawer`): Spam's shield, Blocked's ban,
 /// the Trash's bin.
 fn drawer_icon(mailbox: Mailbox) -> &'static str {
@@ -110,6 +130,85 @@ fn drawer_icon(mailbox: Mailbox) -> &'static str {
         Mailbox::Junk => "icons/shield-alert.svg",
         Mailbox::Blocked => "icons/ban.svg",
         _ => "icons/trash-2.svg",
+    }
+}
+
+/// A row of drawers sinking out of sight, and rising back, in ms; and a drawer come up for a
+/// flight stays up this long after it.
+const SINK: f32 = 200.;
+const RISE: f32 = 260.;
+pub(super) const VISIT_STAY: Duration = Duration::from_secs(3);
+/// How far down a row of drawers goes to be out of sight, its shadows too.
+const SUNK: f32 = ROW_TOP + 16.;
+
+/// A drawer the page doesn't show, come up for a flight to it (or out of it, undone): the page's
+/// drawers sink, it rises alone, and once the flight's over it stays `VISIT_STAY`, sinks, and they
+/// rise back. All of it on one clock, from `started`.
+pub(super) struct Visit {
+    pub(super) drawer: Mailbox,
+    started: Instant,
+    /// The page had drawers as it came up: they sink first, and it rises after.
+    over_drawers: bool,
+    /// When the flight it came up for was over (another one, and it's on again).
+    flown: Option<Instant>,
+    /// It's said it's going back down (`drawer CODE went back down`).
+    leaving: bool,
+    /// A timer's on to draw it as it starts down, after its stay.
+    woken: bool,
+}
+
+impl Visit {
+    fn new(drawer: Mailbox, over_drawers: bool, now: Instant) -> Self {
+        debug_log(format_args!("drawer {} came up", drawer.code()));
+        Self {
+            drawer,
+            started: now,
+            over_drawers,
+            flown: None,
+            leaving: false,
+            woken: false,
+        }
+    }
+
+    /// When it's up: after the page's drawers have sunk, and it's risen.
+    pub(super) fn up_at(&self) -> Instant {
+        let lead = if self.over_drawers { SINK + RISE } else { RISE };
+        self.started + Duration::from_millis(lead as u64)
+    }
+
+    /// When it starts back down: `VISIT_STAY` after the flight's over.
+    fn leaves_at(&self) -> Option<Instant> {
+        self.flown.map(|flown| flown + VISIT_STAY)
+    }
+
+    /// How far down it is at `now`: 1 out of sight, 0 up.
+    pub(super) fn sunk(&self, now: Instant) -> f32 {
+        let lead = if self.over_drawers { SINK } else { 0. };
+        let rising = 1. - ease_out((flight::elapsed(self.started, now) - lead) / RISE);
+        let sinking = self
+            .leaves_at()
+            .map_or(0., |at| ease_in_out(flight::elapsed(at, now) / SINK));
+        rising.max(sinking)
+    }
+
+    /// How far down the page's drawers are at `now`: they sink as it comes up, and rise back once
+    /// it's gone.
+    pub(super) fn home_sunk(&self, now: Instant) -> f32 {
+        let down = ease_in_out(flight::elapsed(self.started, now) / SINK);
+        let back = self
+            .leaves_at()
+            .map_or(0., |at| ease_out((flight::elapsed(at, now) - SINK) / RISE));
+        down * (1. - back)
+    }
+
+    fn is_over(&self, now: Instant) -> bool {
+        self.leaves_at()
+            .is_some_and(|at| flight::elapsed(at, now) >= SINK + RISE)
+    }
+
+    /// Up and waiting for its stay to end: nothing moves.
+    fn still(&self, now: Instant) -> bool {
+        now >= self.up_at() && self.leaves_at().is_none_or(|at| now < at)
     }
 }
 
@@ -200,54 +299,177 @@ impl Root {
             .map(Drawer::Mail)
     }
 
-    /// The mist along the bottom of the page and `tab`'s drawers in it. While one swallows an
-    /// envelope (`gulp`), it comes out a little further.
+    /// Each frame: a flight just begun to a drawer the page doesn't show (or one about to come
+    /// back out of it, undone: `decide_visit`, as the page is in its first frame, gone on from
+    /// what was sorted, or back from writing) has it come up (`Visit`); another page after that
+    /// brings none. Once the flight's over, it goes back down after its stay. The page's own
+    /// drawers having it (another page), it's theirs again.
+    pub(super) fn keep_visit(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let now = crate::now(cx);
+        let home = self.drawers_shown(cx);
+        let for_drawer = (self.flight.as_ref().map(|flight| flight.to))
+            .or(self.returning.as_ref().map(|returning| returning.from))
+            .filter(|mailbox| Tab::of(*mailbox).drawers().contains(mailbox));
+        let at_home = |mailbox: Mailbox| home.is_some_and(|tab| tab.drawers().contains(&mailbox));
+        let wanted = for_drawer.filter(|mailbox| !at_home(*mailbox));
+        let up_for = |visit: &Visit, mailbox| visit.drawer == mailbox && !visit.leaving;
+        if std::mem::take(&mut self.decide_visit)
+            && let Some(mailbox) = wanted
+            && !self
+                .visit
+                .as_ref()
+                .is_some_and(|visit| up_for(visit, mailbox))
+        {
+            self.visit = Some(Visit::new(mailbox, home.is_some(), now));
+        }
+        // The page's drawers have it now: it's theirs.
+        if let Some(visit) = &self.visit
+            && for_drawer == Some(visit.drawer)
+            && at_home(visit.drawer)
+        {
+            self.visit = None;
+        }
+        if let Some(visit) = &mut self.visit {
+            if wanted.is_some_and(|mailbox| up_for(visit, mailbox)) {
+                visit.flown = None;
+                visit.woken = false;
+            } else if visit.flown.is_none() {
+                visit.flown = Some(now);
+            }
+        }
+        let Some(visit) = &mut self.visit else {
+            return;
+        };
+        if visit.is_over(now) {
+            self.visit = None;
+            return;
+        }
+        if !visit.leaving && visit.leaves_at().is_some_and(|at| now >= at) {
+            visit.leaving = true;
+            debug_log(format_args!(
+                "drawer {} went back down",
+                visit.drawer.code()
+            ));
+        }
+        if !visit.still(now) {
+            window.request_animation_frame();
+        } else if !visit.woken
+            && let Some(at) = visit.leaves_at()
+        {
+            // Up for its stay: nothing to draw till it starts back down.
+            visit.woken = true;
+            let wait = at.saturating_duration_since(now);
+            cx.spawn(async move |this, cx| {
+                cx.background_executor().timer(wait).await;
+                this.update(cx, |_, cx| cx.notify()).ok();
+            })
+            .detach();
+        }
+    }
+
+    /// The mist along the bottom of the page and `tab`'s drawers in it, `sunk` that far out of
+    /// sight (1: all the way) while a drawer of another tab's comes up in their place. While one
+    /// swallows an envelope (`gulp`), it comes out a little further.
     pub(super) fn render_drawers(
         &self,
         tab: Tab,
+        sunk: f32,
         gulp: Option<(Anchor, f32, Bounds<Pixels>)>,
         theme: &Theme,
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let out = self.pulled_out(tab, cx);
         log_pulled_out(out);
+        let row = tab.drawer_row().into_iter().map(|drawer| {
+            let sit = if out == Some(drawer) {
+                Sit::Out
+            } else {
+                Sit::Level
+            };
+            (drawer, Some(sit))
+        });
+        self.render_row("drawers", row.collect(), sunk, 1., gulp, theme, cx)
+    }
+
+    /// The drawer come up (`visit`), alone at its place in its tab's row (the others' room
+    /// empty), level, in a mist of its own where the page has no drawers (`over_drawers`).
+    pub(super) fn render_visitor(
+        &self,
+        visit: &Visit,
+        over_drawers: bool,
+        gulp: Option<(Anchor, f32, Bounds<Pixels>)>,
+        theme: &Theme,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let sunk = visit.sunk(crate::now(cx));
+        let row = Tab::of(visit.drawer).drawers().iter().map(|&mailbox| {
+            let sit = (mailbox == visit.drawer).then_some(Sit::Level);
+            (Drawer::Mail(mailbox), sit)
+        });
+        let mist = if over_drawers { 0. } else { 1. - sunk };
+        self.render_row(
+            "visiting drawer",
+            row.collect(),
+            sunk,
+            mist,
+            gulp,
+            theme,
+            cx,
+        )
+    }
+
+    /// A row of drawers in their mist (as thick as `mist`), each as it sits (`None`: only its
+    /// room), `sunk` that far out of sight. The page's (`"drawers"`) stop clicks in their mist; a
+    /// drawer come up lets them through around it.
+    #[allow(clippy::too_many_arguments)]
+    fn render_row(
+        &self,
+        id: &'static str,
+        drawers: Vec<(Drawer, Option<Sit>)>,
+        sunk: f32,
+        mist: f32,
+        gulp: Option<(Anchor, f32, Bounds<Pixels>)>,
+        theme: &Theme,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
         let mist = linear_gradient(
             180.,
             linear_color_stop(theme.background.opacity(0.), 0.),
-            linear_color_stop(theme.background.opacity(MIST_THICKNESS), MIST_THICK_FROM),
+            linear_color_stop(
+                theme.background.opacity(MIST_THICKNESS * mist),
+                MIST_THICK_FROM,
+            ),
         );
         div()
-            .id("drawers")
+            .id(id)
             .absolute()
             .left_0()
             .right_0()
             .bottom_0()
             .h(px(ui::DRAWERS_HEIGHT))
             // The list scrolls on under it; clicks stop at it.
-            .block_mouse_except_scroll()
+            .when(id == "drawers", |this| this.block_mouse_except_scroll())
             .bg(mist)
             .child(
                 div()
                     .absolute()
                     .left(px(SIDE))
                     .right(px(SIDE))
-                    .bottom(px(BOTTOM))
+                    .bottom(px(BOTTOM - sunk * SUNK))
                     .h(px(ROW_HEIGHT))
                     .flex()
                     .items_start()
                     .gap(px(GAP))
-                    .children(tab.drawer_row().into_iter().map(|drawer| {
+                    .children(drawers.into_iter().map(|(drawer, sit)| {
+                        let Some(sit) = sit else {
+                            return place(div(), drawer).into_any_element();
+                        };
                         let pull = gulp
                             .filter(|(anchor, ..)| match drawer {
                                 Drawer::Mail(mailbox) => *anchor == Anchor::Drawer(mailbox),
                                 Drawer::Contacts(_) => false,
                             })
                             .map_or(0., |(_, scale, _)| ((scale - 1.) * GULP_PULL).max(0.));
-                        let sit = if out == Some(drawer) {
-                            Sit::Out
-                        } else {
-                            Sit::Level
-                        };
                         self.render_drawer(drawer, sit, pull, theme, cx)
                     })),
             )
@@ -342,12 +564,7 @@ impl Root {
         div()
             .id(format!("drawer-{code}"))
             .relative()
-            // Sort through and Get back to share what the others leave.
-            .map(|this| match mailbox {
-                Some(Mailbox::Archive) => this.flex_none().w(px(archive_width())),
-                _ if named => this.flex_1().min_w_0(),
-                _ => this.flex_none().w(px(icon_drawer_width())),
-            })
+            .map(|this| place(this, drawer))
             .mt(px(lower - pull))
             .h(px(ROW_HEIGHT - lower + pull))
             .flex()
@@ -357,6 +574,9 @@ impl Root {
             .pl(px(if named { NAME_LEFT } else { ICON_LEFT }))
             .pr(px(RIGHT))
             .rounded(px(9.))
+            // A click on it is its, the list under it doesn't get it (a drawer come up over a page
+            // with none: the mist around it lets clicks through).
+            .block_mouse_except_scroll()
             // Every drawer's edge, so they all lay out alike: seen only round an empty one.
             .border(px(EDGE))
             .border_color(colors.edge.unwrap_or(gpui::transparent_black()))
@@ -406,5 +626,44 @@ impl Root {
             })
             .children(keycap)
             .into_any_element()
+    }
+}
+
+#[cfg(test)]
+#[allow(clippy::disallowed_methods)] // Instant::now: a time to start the tests' clocks from.
+mod tests {
+    use super::*;
+
+    fn at(start: Instant, ms: u64) -> Instant {
+        start + Duration::from_millis(ms)
+    }
+
+    #[test]
+    fn a_drawer_comes_up_once_the_page_s_have_sunk_and_goes_back_down_3_s_after_its_flight() {
+        let start = Instant::now();
+        let mut visit = Visit::new(Mailbox::Trash, true, start);
+        // The page's drawers sink first; it rises after, and is up at `up_at`.
+        assert_eq!(visit.sunk(start), 1.);
+        assert_eq!(visit.home_sunk(start), 0.);
+        assert_eq!(visit.sunk(at(start, SINK as u64)), 1.);
+        assert_eq!(visit.home_sunk(at(start, SINK as u64)), 1.);
+        assert_eq!(visit.up_at(), at(start, (SINK + RISE) as u64));
+        assert_eq!(visit.sunk(visit.up_at()), 0.);
+        // Its flight on, it stays up.
+        assert!(visit.still(at(start, 5_000)) && !visit.is_over(at(start, 60_000)));
+        // The flight over at 1.2 s: it stays 3 s more, then sinks, and the page's rise back.
+        visit.flown = Some(at(start, 1_200));
+        assert!(visit.still(at(start, 4_100)));
+        assert_eq!(visit.sunk(at(start, 4_200)), 0.);
+        assert!(!visit.still(at(start, 4_300)));
+        assert_eq!(visit.sunk(at(start, 4_200 + SINK as u64)), 1.);
+        assert_eq!(visit.home_sunk(at(start, 4_200 + SINK as u64)), 1.);
+        let over = at(start, 4_200 + (SINK + RISE) as u64);
+        assert_eq!(visit.home_sunk(over), 0.);
+        assert!(visit.is_over(over));
+        // With no drawers on the page, it rises at once.
+        let alone = Visit::new(Mailbox::Later, false, start);
+        assert_eq!(alone.up_at(), at(start, RISE as u64));
+        assert!(alone.sunk(at(start, 100)) < 1.);
     }
 }

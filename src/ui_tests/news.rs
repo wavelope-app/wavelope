@@ -106,6 +106,15 @@ pub fn run(ui: &mut Ui) -> Checked {
     )?;
     let flew = ui.log_since(&format!("flew email {kept} to later"));
     ui.check("its envelope flies to Get back to's drawer", flew)?;
+    let came = ui.log_since("drawer later came up");
+    ui.check(
+        "News has no drawers: Get back to's comes up for it, alone, in its mist",
+        came,
+    )?;
+    ui.wait(Duration::from_millis(700));
+    let up = ui.at("drawer later").is_some();
+    ui.check("it's up", up)?;
+    ui.shot("get-back-to-comes-up");
     let places = ui.sql(&format!(
         "select thread_mailbox || ',' || also_in from {MAIL} where id = {kept}"
     ));
@@ -118,13 +127,20 @@ pub fn run(ui: &mut Ui) -> Checked {
     ui.check("News still lists it", listed)?;
     let selected = ui.selected();
     ui.equals("still selected", selected, Some(kept))?;
-    ui.wait(Duration::from_millis(1000));
+    ui.wait(Duration::from_millis(600));
     ui.shot("news-in-get-back-to");
+    ui.advance(Duration::from_millis(3_200));
+    let down = ui.log_since("drawer later went back down");
+    ui.check("3 s after, it goes back down", down)?;
+    ui.wait(Duration::from_millis(600));
     ui.key_logs(
         "cmd-z",
         "⌘Z takes it out of Get back to",
         &format!("undid Moved to Get back to of email {kept}"),
     )?;
+    let came = ui.log_since("drawer later came up");
+    ui.check("Get back to's comes up again, to let it out", came)?;
+    ui.wait(Duration::from_millis(1_600));
     let places = ui.sql(&format!(
         "select thread_mailbox || ',' || coalesce(also_in, '-') from {MAIL} where id = {kept}"
     ));

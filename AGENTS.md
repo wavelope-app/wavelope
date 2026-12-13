@@ -182,7 +182,9 @@ attachment's path: `images.rs`);
   (`labels.rs`: `label New sender`), `drawer MAILBOX at X,Y` and its sides, `drawer MAILBOX's
   left at X,Y` and `drawer MAILBOX's right at X,Y` (`root/drawers.rs`), `tab MAILBOX at X,Y`
   (`root.rs`), `drawer CODE pulled out` (a mailbox's, or a group's) and `no drawer pulled out`
-  (as that changes: `root/drawers.rs`), `drawing of empty MAILBOX at X,Y` (`empty.rs`), `title MAILBOX at X,Y`, `empty
+  (as that changes: `root/drawers.rs`), `drawer MAILBOX came up`, `drawer MAILBOX went back down`
+  (a drawer the page doesn't show, for a flight: `drawers::Visit`), `drawing of empty MAILBOX at
+  X,Y` (`empty.rs`), `title MAILBOX at X,Y`, `empty
   trash button at X,Y` (`mail_list.rs`: "Permanently delete all"; `title GROUP at X,Y` too, a
   group of Contacts', or `title contacts at X,Y`, its search),
   `contact N in the list at X,Y` (the selected one), `new contact button at X,Y`
@@ -334,6 +336,10 @@ attachment's path: `images.rs`);
 - An action that moves a message out of sight says where it went (`mail::Done::to`), and the
   main window flies an envelope there (`flight.rs`); undoing it flies the envelope back out
   of that tab, to the message's row or sheet (hidden until it lands: `flight::Landing`).
+  A drawer the page doesn't show comes up for it, alone, at its place in its tab's row, the
+  page's drawers sinking first (`drawers::Visit`, `Root::keep_visit`, from the flight on each
+  frame), and goes back down `VISIT_STAY` after the flight; a flight back out of it starts once
+  it's up (`Visit::up_at`).
   Sorting the message open in the main window (an action that moves it, `Done::to`) goes on to
   the one under it in the list it was opened from, or the list's first, or the list, emptied
   (`Root::go_on`, `mail_list::next_after_sorting`); ⌘Z goes back to its page while the page is

@@ -2,15 +2,16 @@
 //! shrinks where it is into an envelope: its row in a list, drawn smaller and smaller (its text
 //! too), the rows under it rising into the room it leaves (`room`, `MailList`); or the sheet it's
 //! open on, its text fading off as the next message's page slides up into its place (`fading`,
-//! `rising`, `Root`). The envelope lifts off and flies to the mailbox's drawer (or tab), which
-//! swallows it: it grows and shrinks back, as if it just ate something.
+//! `rising`, `Root`). The envelope lifts off and flies to the mailbox's drawer (come up for it,
+//! if the page doesn't show it: `root::drawers::Visit`; or its tab), which swallows it: it grows
+//! and shrinks back, as if it just ate something.
 //!
 //! Undo plays it backwards: the drawer spits the envelope out, it flies back to where the message
 //! shows again (in a list, the rows parting to make room for it), and grows back into it. Spam
 //! turns the letter red as it shrinks.
 //!
 //! Sending (or keeping a draft) shrinks the sheet written on the same way, and its envelope flies
-//! to the Sent (or Drafts) tab. A reply, written at the bottom of its thread, stays there: the
+//! to the Sent (or Drafts) drawer. A reply, written at the bottom of its thread, stays there: the
 //! message sent shows in its place at once (`EmailView`), with nothing flying.
 //!
 //! All of it runs on one clock (`Flight::started`); `frame`, `room`, `gulp_scale` and the rest say
