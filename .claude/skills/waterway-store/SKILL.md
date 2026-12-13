@@ -1,0 +1,55 @@
+---
+name: waterway-store
+description: Change or review Waterway's SQLite schema, mail actions, thread filing, contacts, drafts, undo or pending sync changes.
+---
+
+# Change Waterway's mail store
+
+Start with README.md under Storage. Trace a mail action from `src/mail.rs` through `src/store.rs`
+and `src/store/`. Test the change and its undo against a scratch `Store` without gpui. Check
+what a list reads back and what the sync queue contains as well as the affected rows.
+
+## Writes and undo
+
+- Append schema changes to `MIGRATIONS` in `src/store/schema.rs`. Leave `SCHEMA` (v1), shipped
+  migrations and their comments untouched. Test upgrading from the previous version. Each step
+  runs with foreign keys disabled and must pass the foreign key check before commit. Refuse
+  databases newer than the code.
+- Keep typed IDs distinct. Never recycle an `EmailId` or `ThreadId`. Undo, pending changes and
+  replies refer to them. Return `Result` from store operations and use `LogErr::log_err` in
+  views that must continue after a failure.
+- Keep `apply` and `revert` atomic. `Store::in_transaction` uses `BEGIN IMMEDIATE` and nested
+  savepoints. Route moves, read state and sending through `set_thread_state`, `set_seen` and
+  `send_draft`. Queue changes per affected message in the same transaction, including on undo.
+  Keep `Change::code` and `FromStr` in sync in `store/changes.rs`.
+- A move to the current or a forbidden destination returns `Ok(None)` and changes nothing.
+  For counted or marked rows, confirm once, run `Mail::perform_all` in one transaction and
+  undo the group in reverse order. Keep refused rows marked. Shake only on total refusal.
+- Emit `MailEvent::Changed` for changes visible across windows. `Sent` also triggers a refresh.
+  `DraftChanged` and `DraftKept` refresh the drafts list and drawer counts.
+
+## Filing and senders
+
+- Move the whole thread from any message. Keep `Role::mailbox_in` and SQL `rows::MAILBOX_OF`
+  consistent. Sent and Drafts are message roles with their own mailboxes until the thread goes
+  to Trash. Only Get back to can also be in News. Check `file_new_mail` when changing incoming
+  filing, especially for Get back to and Spam.
+- Resolve senders through `emails.from_address_id` and `contact_addresses`. Use `ContactId` for
+  flags across all addresses and `contact_of` at import boundaries. Only fill an empty name
+  from mail. Use `contacts::theirs` for threads whose incoming mail all belongs to one contact.
+- Blocking affects all their mail outside Trash. Preserve `blocked_from`. For Spam or Blocked
+  in a mixed thread, isolate that sender's messages (`store/held.rs`, `held_out_of`). Keep the
+  original thread in place. Test putting the messages back and undoing that with the same IDs.
+- Enforce case-insensitive address uniqueness in the editor and database. Move address rows
+  when splitting or merging so mail follows. Split a removed address with mail into a contact
+  of its own. Confirm merges first, as there's no undo. Keep the first contact's primary address
+  and flags, fill missing details, and refile the combined mail.
+
+## Drafts and permanent deletion
+
+- A draft has its own thread. A reply points to its parent via `in_reply_to` and joins the
+  parent's thread on send. Preserve Message-ID and References for sync.
+- `delete_draft` bypasses Trash. Undo via `restore_draft` reuses the ID and withdraws a queued
+  destroy when possible. For other mail, keep `trashed_from` and `trashed_at`. Only
+  `destroy_trash` purges it. Protect queued sends and drop undo entries for purged messages.
+  Permanent deletion replaces pending changes with `destroy=<jmap id>` only for server mail.

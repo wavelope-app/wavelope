@@ -1,8 +1,8 @@
 # The e2e tests: input that gets there, and a suite that's quick
 
-A plan for the end-to-end tests: input the VM loses, found and sent again rather than cascading;
-other ways to get input into the app; and a smaller suite, most of it run without the VM. WORK.md
-keeps what's done.
+This is the original plan for the end-to-end tests. Its references to WORK.md and AGENTS.md
+describe those files at the time. See [Tests](README.md#tests) and the
+[UI testing skill](.claude/skills/waterway-ui-tests/SKILL.md) for the current workflow.
 
 ## Today
 

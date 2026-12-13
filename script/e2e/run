@@ -275,8 +275,8 @@ scenario_spam() {
 
 scenario_drawers() {
   # Going from drawer to drawer and from tab to tab is tested off screen (src/ui_tests/drawers.rs).
-  # Here, what macOS's text system has first, keys with no character of their own (AGENTS.md's
-  # gpui gotchas): it must let them through.
+  # Check that macOS's text system passes these keys through to gpui.
+  # See keys::let_shift_option_tab_through for the special case of ⇧⌥Tab.
   step "⇧Tab, ⇧⌥Tab, ⇧⌫, ⌥D and ⌥S get through macOS's text system"
   log_mark
   key $KEY_TAB shift

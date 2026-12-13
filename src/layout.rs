@@ -67,7 +67,7 @@ thread_local! {
 /// `WHAT at X,Y`, in the window's points, for the e2e test to click: `attachment N` (the
 /// middle of its row), `text of email N` (in the first word of the body), `date of email N`
 /// (the date beside the sheet), `email N in its thread` (the top margin of a sheet in a thread),
-/// and more (AGENTS.md lists them). Logged once per position.
+/// and more. See the callers for the labels. Logged once per position.
 pub fn log_position(what: String, at: gpui::Point<Pixels>) {
     let position = (at.x.as_f32() as i32, at.y.as_f32() as i32);
     let changed = LOGGED_POSITIONS

@@ -411,7 +411,7 @@ What it's for:
 
 - **Phase 1** (the logo): done, `references/logo.png`, made into the app icon by
   `script/make-icon`.
-- **Phase 2** (the app on a local database with sample mail, no JMAP yet): done. See `WORK.md`.
+- **Phase 2** (the app on a local database with sample mail, no JMAP yet): done.
 - **Phase 2.1** (the envelope animation, Trash, the archive's dates, the message on a sheet of
   paper with its buttons beside it): done, with the operator's picks from
   `references/frame.html` and `references/fonts.html`: the "Lagoon to sea" gradient around the
