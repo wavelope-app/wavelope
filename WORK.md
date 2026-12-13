@@ -249,6 +249,9 @@ Phase 5 call it Phase 5.
       ↩, as plain as To and Cc (its tooltip still says where the message came from, and to
       check one at another domain); writing a reply, its address in To is a pill as any other,
       with no ↩ to swap it for the sender's (`pills::ReplyToCue`, `swap_reply_to` gone).
+- [x] The memo's line fades into the sheet at its ends (the operator's ask): solid in the
+      middle, fading over the outer fifth each side (`memo::hairline`, two gradient halves).
+      Off screen 933, the VM's `core` 143 (`target/e2e-vm/20261213-110733/`, the dark thread).
 - Decision: an address someone else has is refused, not moved: moving it took their mail
   without a word. Merging is the way to make two contacts one, and the refusal says so.
 - Decision: a sender approved already isn't refused `q` in Spam: there's still the move to do.
