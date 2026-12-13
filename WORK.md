@@ -192,6 +192,19 @@ Phase 5 call it Phase 5.
 
 ## Done
 
+### 2026-12-13: The archive's ⌃D and ⌃U checks, whatever the date
+
+- [x] The off-screen `archive` failed on 2026-12-13 (on `main`), the app right: ⌃D selects the
+      message nearest half a page down, and that day November's heading was where the selected row
+      had been, so the nearest was 65 px from it, past the 50 the check allowed. The sample mail's
+      dates are from now, so where the headings fall changes with the day. The checks now allow
+      half the room between two messages' middles with a heading between (77); `j` is checked
+      against where the row it left is once the list has moved to show the next one whole; and
+      after ⌃U, the message nearest where the selection was on the page, which is the one selected
+      before ⌃D, back where it was, unless ⌃D's was more than half a row from it (a heading in the
+      way: then the one beside it can be nearer, and the scenario takes a picture of it).
+- Off screen 857 pass (`archive` 59).
+
 ### 2026-12-12: Vim's combos: a count before a key, rows marked with `v`; the tabs on ⌘1–⌘5
 
 - [x] The tabs are on `⌘1`…`⌘5` alone (`keys::DIGITS`); the View menu shows them. The digits

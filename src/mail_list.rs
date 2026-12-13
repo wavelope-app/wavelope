@@ -1645,7 +1645,7 @@ fn new_sender_mark(theme: &Theme, scale: f32) -> gpui::Div {
 const FOLD: f32 = 20.;
 
 /// A message's sheet lying flat: the subject's line and the preview's, and the room around them.
-const SHEET_HEIGHT: f32 =
+pub const SHEET_HEIGHT: f32 =
     2. * SHEET_PADDING_Y + SUBJECT_LINE_HEIGHT + LINE_GAP + PREVIEW_LINE_HEIGHT;
 
 /// The room at the bottom of the list, below its last row (at its top it's `ui::PAGE_TOP`): room
