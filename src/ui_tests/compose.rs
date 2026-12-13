@@ -2,9 +2,10 @@
 //! misspelled word found with ⌘S and ignored, closed as a draft (its envelope flying to Drafts);
 //! going on with the draft, written as rich text (a list, bold), sent back to Drafts' list; the
 //! drawers over the drafts, ⌫ deleting a draft for good (nothing flies: it goes nowhere) and ⌘Z
-//! bringing it back; a message being written discarded, deleted for good too. The keyboard switched to the message's language and back,
-//! typing through macOS's text system, and leaving a field (a blur, which gpui sends only to an
-//! active window: this one never is), are the VM's.
+//! bringing it back; a message being written discarded, deleted for good too. Bcc, hidden till
+//! asked for, shown with ⌥⌘B (`copies` has the rest). The keyboard switched to the message's
+//! language and back, typing through macOS's text system, and leaving a field (a blur, which gpui
+//! sends only to an active window: this one never is), are the VM's.
 
 use std::time::Duration;
 
@@ -33,7 +34,8 @@ pub fn run(ui: &mut Ui) -> Checked {
     ui.type_text("peter@horvath.sk");
     let slovak = ui.log_since("compose language: sk_SK");
     ui.check("a .sk recipient switches it to Slovak", slovak)?;
-    ui.key("tab tab");
+    // Bcc, hidden till asked for: ⌥⌘B shows it, the cursor in it.
+    ui.key_logs("alt-cmd-b", "⌥⌘B shows Bcc", "showed the bcc row")?;
     ui.type_text("mama@example.sk");
     ui.key("tab");
     ui.type_text("Silvester na chatee");
@@ -263,7 +265,8 @@ pub fn run(ui: &mut Ui) -> Checked {
     ui.key_logs("w", "w starts a new message", "opened compose (New)")?;
     ui.wait(ms(500));
     ui.type_text("nobody@example.com");
-    ui.key("tab tab tab");
+    // Past Cc and Bcc, hidden, to the subject.
+    ui.key("tab");
     ui.type_text("Not");
     // Saved as it's written, a moment after the last change: the first save, in the middle of the
     // subject, leaves the keyboard there (in the VM, what was typed after it once went missing).

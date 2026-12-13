@@ -111,6 +111,7 @@ const SECTIONS: &[Section] = &[
                 &["Tab", "⇧Tab"],
                 "Next, previous field; in a list, its level",
             ),
+            (&["⌥⌘C", "⌥⌘B"], "Cc, Bcc: show, or hide while empty"),
             (&["⌘B", "⌘I", "⌘⇧X"], "Bold, italic, struck through"),
             (&["⌘E", "⌘K"], "Monospaced, a link (to the URL copied)"),
             (&["⌘⌥1–3", "⌘⌥0"], "A heading, text again"),

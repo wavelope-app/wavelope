@@ -25,10 +25,17 @@
 //! a semicolon, Tab or Return (or leaving the field) makes one of what's typed. ⌫ or ← from the
 //! start of what's typed selects the last, ← and → go along them, ⌫ or ⌦ takes the one selected
 //! away (its × too), a double-click takes it out to edit, and ⌘Z takes the last of those back.
+//!
+//! Cc and Bcc are hidden till they're asked for (the operator's pick from
+//! `references/cc-bcc.html`, Cc Bcc on To's row): quiet words at the right end of To, Cc and
+//! Bcc, a click on one showing that row with the cursor in it, its word gone; ⌥⌘C and ⌥⌘B
+//! (macOS Mail's) do it from any field (`toggle_copy`). A row with anyone in it always shows (a
+//! reply's Cc, a draft's Bcc); one left empty, the cursor gone to To, the subject, the text or
+//! off the sheet, hides again (`shows`). Tab and ⇧Tab skip what's hidden.
 
 use std::cell::Cell;
 use std::rc::Rc;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use anyhow::{Context as _, Result};
 use chrono::Utc;
@@ -56,6 +63,7 @@ use crate::mail::{self, MailAction, MailEvent};
 use crate::margin::{self, Side, Who};
 use crate::pills;
 use crate::rich::Rich;
+use crate::shake;
 use crate::spelling::{self, Language};
 use crate::spelling_walk::{Direction, SpellingWalk};
 use crate::store::{Contact, Draft, Email, EmailId, Role, Store};
@@ -82,7 +90,9 @@ actions!(
         PillLeft,
         PillRight,
         PillEscape,
-        PillUndo
+        PillUndo,
+        ToggleCc,
+        ToggleBcc
     ]
 );
 
@@ -97,6 +107,9 @@ pub fn bind_keys(cx: &mut App) {
         KeyBinding::new("cmd-s", PreviousMisspelling, context),
         // A reply's quote, as ⌃Q shows and hides it while reading too.
         KeyBinding::new("ctrl-q", ToggleReplyQuote, context),
+        // Cc and Bcc, shown (and hidden again while empty) from any field.
+        KeyBinding::new("alt-cmd-c", ToggleCc, context),
+        KeyBinding::new("alt-cmd-b", ToggleBcc, context),
         // In a field, the field's own Escape runs first (and passes it on here).
         KeyBinding::new("escape", text_field::DismissMenu, context),
     ]);
@@ -263,6 +276,15 @@ impl Field {
     /// Addresses, shown as the app shows them (`TextField::address_list`).
     fn addresses(self) -> bool {
         matches!(self, Field::To | Field::Cc | Field::Bcc)
+    }
+
+    /// Its place in `ComposeView::asked`: Cc and Bcc, hidden till asked for.
+    fn copy(self) -> Option<usize> {
+        match self {
+            Field::Cc => Some(0),
+            Field::Bcc => Some(1),
+            _ => None,
+        }
     }
 
     /// Its pills' place in `ComposeView::pills`, a field of addresses.
@@ -472,6 +494,17 @@ pub struct ComposeView {
     /// The pill taken out to edit (a double-click): where it was, and as it was, for Escape.
     /// Finished, it goes back in its place.
     editing: Option<(Field, usize, Address)>,
+    /// Cc and Bcc asked for (`Field::copy`: their word on To's row, ⌥⌘C or ⌥⌘B), or with the
+    /// cursor in them: each shows while it's empty, till the cursor leaves them both (`shows`).
+    asked: [bool; 2],
+    /// Where the cursor was as Cc or Bcc was asked for: where it goes back to as the row goes
+    /// again (⌥⌘C or ⌥⌘B in it, empty).
+    came_from: Field,
+    /// Whether Cc and Bcc showed, as last logged (`showed the cc row`, `hid the cc row`).
+    rows_shown: [bool; 2],
+    /// Cc or Bcc shaking (its key in it, with someone in it: only taking them out hides it), and
+    /// since when.
+    shaking: Option<(Field, Instant)>,
     _save_task: Option<Task<()>>,
     _subscriptions: Vec<Subscription>,
 }
@@ -596,12 +629,12 @@ impl ComposeView {
                         this.edited(cx);
                     }
                     TextFieldEvent::ExitDown => {
-                        if let Some(below) = field.step(true) {
+                        if let Some(below) = this.step_shown(field, true, cx) {
                             this.focus_field(below, false, window, cx)
                         }
                     }
                     TextFieldEvent::ExitUp => {
-                        if let Some(above) = field.step(false) {
+                        if let Some(above) = this.step_shown(field, false, cx) {
                             this.focus_field(above, true, window, cx)
                         }
                     }
@@ -662,6 +695,10 @@ impl ComposeView {
             selected_pill: None,
             pill_edits: Vec::new(),
             editing: None,
+            asked: [false; 2],
+            came_from: Field::To,
+            rows_shown: [false; 2],
+            shaking: None,
             _save_task: None,
             _subscriptions: subscriptions,
         };
@@ -727,6 +764,90 @@ impl ComposeView {
         let field = self.field(field).clone();
         window.focus(&field.focus_handle(cx), cx);
         field.update(cx, |field, cx| field.move_cursor_to(at_end, window, cx));
+    }
+
+    /// Gives the keyboard back to `field`, its cursor where it was.
+    fn return_to(&mut self, field: Field, window: &mut Window, cx: &mut Context<Self>) {
+        self.last_field = field;
+        self.suggesting = None;
+        self.selected_pill = None;
+        window.focus(&self.field(field).focus_handle(cx), cx);
+    }
+
+    /// Whether `field` has anyone in it: its pills, or what's typed.
+    fn has_anyone(&self, field: Field, cx: &App) -> bool {
+        !self.pills(field).is_empty() || !self.field(field).read(cx).text().trim().is_empty()
+    }
+
+    /// Whether `field` shows: Cc and Bcc with anyone in them, or asked for; the others always.
+    fn shows(&self, field: Field, cx: &App) -> bool {
+        field
+            .copy()
+            .is_none_or(|copy| self.asked[copy] || self.has_anyone(field, cx))
+    }
+
+    /// The field after `field` (`forward`) or before it that shows, for Tab, ⇧Tab and the arrows
+    /// out of a field.
+    fn step_shown(&self, field: Field, forward: bool, cx: &App) -> Option<Field> {
+        let mut next = field.step(forward)?;
+        while !self.shows(next, cx) {
+            next = next.step(forward)?;
+        }
+        Some(next)
+    }
+
+    /// Cc or Bcc asked for (its word on To's row, or its key): it shows, the cursor in it.
+    fn show_copy(&mut self, field: Field, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(copy) = field.copy() else {
+            return;
+        };
+        self.asked[copy] = true;
+        self.came_from = (self.focused_field(window, cx))
+            .filter(|focused| *focused != field)
+            .unwrap_or(Field::To);
+        self.focus_field(field, true, window, cx);
+        cx.notify();
+    }
+
+    /// ⌥⌘C or ⌥⌘B: Cc or Bcc. Hidden, it shows, the cursor in it; showing, the cursor goes to
+    /// it; in it and empty, it goes again, the cursor back where it was; with anyone in it, it
+    /// shakes (only taking them out hides it).
+    fn toggle_copy(&mut self, field: Field, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(copy) = field.copy() else {
+            return;
+        };
+        if !self.shows(field, cx) {
+            return self.show_copy(field, window, cx);
+        }
+        if self.focused_field(window, cx) != Some(field) {
+            return self.focus_field(field, true, window, cx);
+        }
+        if self.has_anyone(field, cx) {
+            if !cx.reduce_motion() {
+                self.shaking = Some((field, crate::now(cx)));
+                debug_log(format_args!("shook the {} row", field.name()));
+            }
+            cx.notify();
+            return;
+        }
+        self.asked[copy] = false;
+        let back = Some(self.came_from)
+            .filter(|back| *back != field && self.shows(*back, cx))
+            .unwrap_or(Field::To);
+        self.return_to(back, window, cx);
+        cx.notify();
+    }
+
+    /// How far to the side the row shaking is now, asking for another frame while it shakes.
+    fn shaken(&mut self, window: &mut Window, cx: &App) -> Option<(Field, f32)> {
+        let (field, started) = self.shaking?;
+        let elapsed = crate::now(cx).saturating_duration_since(started);
+        if elapsed >= shake::DURATION {
+            self.shaking = None;
+            return None;
+        }
+        window.request_animation_frame();
+        Some((field, shake::at(elapsed)))
     }
 
     /// A field's pills: none for the subject and the text.
@@ -1229,12 +1350,10 @@ impl ComposeView {
         if let Some(field) = self.focused_field(window, cx) {
             self.finish_typing(field, window, cx);
         }
-        let next = match self.focused_field(window, cx) {
-            Some(Field::To) => Field::Cc,
-            Some(Field::Cc) => Field::Bcc,
-            Some(Field::Bcc) => Field::Subject,
-            _ => Field::Body,
-        };
+        // Past Cc and Bcc while they're hidden.
+        let next = (self.focused_field(window, cx))
+            .and_then(|field| self.step_shown(field, true, cx))
+            .unwrap_or(Field::Body);
         self.focus_field(next, next != Field::Body, window, cx);
     }
 
@@ -1248,12 +1367,9 @@ impl ComposeView {
         if let Some(field) = self.focused_field(window, cx) {
             self.finish_typing(field, window, cx);
         }
-        let previous = match self.focused_field(window, cx) {
-            Some(Field::Body) => Field::Subject,
-            Some(Field::Subject) => Field::Bcc,
-            Some(Field::Bcc) => Field::Cc,
-            _ => Field::To,
-        };
+        let previous = (self.focused_field(window, cx))
+            .and_then(|field| self.step_shown(field, false, cx))
+            .unwrap_or(Field::To);
         self.focus_field(previous, true, window, cx);
     }
 
@@ -1543,8 +1659,15 @@ impl ComposeView {
         label: &'static str,
         field: Field,
         suggesting: Option<Field>,
+        shaken: Option<(Field, f32)>,
         cx: &mut Context<Self>,
     ) -> AnyElement {
+        let shift = shaken
+            .filter(|(shaking, _)| *shaking == field)
+            .map_or(0., |(_, shift)| shift);
+        let copies = (field == Field::To)
+            .then(|| self.render_copy_words(cx))
+            .flatten();
         let menu = self
             .suggesting
             .as_ref()
@@ -1556,6 +1679,8 @@ impl ComposeView {
         div()
             // Its keys go through the suggestions (`bind_keys`).
             .when(menu.is_some(), |row| row.key_context("Suggesting"))
+            .relative()
+            .left(px(shift))
             .flex()
             .items_center()
             .gap(px(12.))
@@ -1620,7 +1745,69 @@ impl ComposeView {
                             )
                     })),
             )
+            .children(copies)
             .into_any_element()
+    }
+
+    /// At the right end of To, Cc and Bcc while they're hidden: quiet words, a click on one
+    /// showing its row, its key in its tooltip. Logged as `cc button at X,Y` (for the tests).
+    fn render_copy_words(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
+        let theme = theme(cx);
+        let (hover, text) = (theme.hover, theme.text);
+        let words: Vec<AnyElement> = [(Field::Cc, "Cc", "A copy (⌥⌘C)")]
+            .into_iter()
+            .chain([(Field::Bcc, "Bcc", "A blind copy (⌥⌘B)")])
+            .filter(|(field, ..)| !self.shows(*field, cx))
+            .map(|(field, label, tip)| {
+                let what = format!("{} button", field.name());
+                div()
+                    .id(SharedString::from(what.clone()))
+                    .relative()
+                    .h(ui_px(27.))
+                    .px(px(8.))
+                    .rounded(px(7.))
+                    .flex()
+                    .items_center()
+                    .text_size(ui_px(14.))
+                    .font_weight(gpui::FontWeight::MEDIUM)
+                    .text_color(theme.secondary_text)
+                    .cursor_pointer()
+                    .hover(move |style| style.bg(hover).text_color(text))
+                    .tooltip(ui::tooltip_text(tip))
+                    // The keyboard stays where it is till the row takes it.
+                    .on_mouse_down(
+                        MouseButton::Left,
+                        cx.listener(move |this, _, window, cx| {
+                            cx.stop_propagation();
+                            window.prevent_default();
+                            this.show_copy(field, window, cx);
+                        }),
+                    )
+                    .child(label)
+                    .child(
+                        canvas(
+                            move |bounds, _, _| layout::log_position(what.clone(), bounds.center()),
+                            |_, _, _, _| {},
+                        )
+                        .absolute()
+                        .top_0()
+                        .left_0()
+                        .size_full(),
+                    )
+                    .into_any_element()
+            })
+            .collect();
+        (!words.is_empty()).then(|| {
+            div()
+                .flex_none()
+                .h(ui_px(pills::HEIGHT))
+                .mr(px(-6.))
+                .flex()
+                .items_center()
+                .gap(px(2.))
+                .children(words)
+                .into_any_element()
+        })
     }
 
     /// A field's pills (`pills.rs`): a click selects one, a double-click takes it out to edit, its
@@ -1672,6 +1859,7 @@ impl ComposeView {
         &self,
         theme: &Theme,
         suggesting: Option<Field>,
+        shaken: Option<(Field, f32)>,
         cx: &mut Context<Self>,
     ) -> AnyElement {
         // Only shown: a failed read shows none (sending reads it again, and says so).
@@ -1707,7 +1895,7 @@ impl ComposeView {
                 .left_0()
                 .size_full(),
             )
-            .child(self.render_row("To", Field::To, suggesting, cx))
+            .child(self.render_row("To", Field::To, suggesting, shaken, cx))
             .children(self.error.clone().map(|error| {
                 div()
                     .pt(px(6.))
@@ -1715,9 +1903,16 @@ impl ComposeView {
                     .text_color(theme.danger)
                     .child(error)
             }))
-            .child(self.render_row("Cc", Field::Cc, suggesting, cx))
-            .child(self.render_row("Bcc", Field::Bcc, suggesting, cx))
-            .child(self.render_row("Subject", Field::Subject, suggesting, cx))
+            // Cc and Bcc while they're asked for, or have anyone in them.
+            .children(
+                (self.shows(Field::Cc, cx))
+                    .then(|| self.render_row("Cc", Field::Cc, suggesting, shaken, cx)),
+            )
+            .children(
+                (self.shows(Field::Bcc, cx))
+                    .then(|| self.render_row("Bcc", Field::Bcc, suggesting, shaken, cx)),
+            )
+            .child(self.render_row("Subject", Field::Subject, suggesting, shaken, cx))
             .child(
                 div()
                     .pt(px(22.))
@@ -1868,6 +2063,22 @@ impl Render for ComposeView {
             }
             self.last_field = field;
         }
+        // The cursor in Cc or Bcc keeps it, emptied too; left for To, the subject, the text or
+        // off the sheet, they hide again while they're empty.
+        match self.focused_field(window, cx).and_then(Field::copy) {
+            Some(copy) => self.asked[copy] = true,
+            None => self.asked = [false; 2],
+        }
+        for field in [Field::Cc, Field::Bcc] {
+            let shows = self.shows(field, cx);
+            let logged = &mut self.rows_shown[field.copy().unwrap_or_default()];
+            if shows != *logged {
+                *logged = shows;
+                let done = if shows { "showed" } else { "hid" };
+                debug_log(format_args!("{done} the {} row", field.name()));
+            }
+        }
+        let shaken = self.shaken(window, cx);
         // A pill is selected while its field has the keyboard.
         self.selected_pill = self.selected_pill(window, cx);
         let theme = theme(cx).clone();
@@ -1877,7 +2088,7 @@ impl Render for ComposeView {
             .as_ref()
             .map(|suggesting| suggesting.field)
             .filter(|field| self.field(*field).focus_handle(cx).is_focused(window));
-        let sheet = self.render_sheet(&theme, suggesting, cx);
+        let sheet = self.render_sheet(&theme, suggesting, shaken, cx);
         let view = div()
             .key_context("Compose")
             .track_focus(&self.focus_handle)
@@ -1888,6 +2099,14 @@ impl Render for ComposeView {
             .on_action(cx.listener(Self::discard))
             .on_action(cx.listener(Self::previous_misspelling))
             .on_action(cx.listener(Self::toggle_quote))
+            .on_action(
+                cx.listener(|this, _: &ToggleCc, window, cx| {
+                    this.toggle_copy(Field::Cc, window, cx)
+                }),
+            )
+            .on_action(cx.listener(|this, _: &ToggleBcc, window, cx| {
+                this.toggle_copy(Field::Bcc, window, cx)
+            }))
             .on_action(cx.listener(|this, _: &SuggestNext, _, cx| this.step_suggestion(1, cx)))
             .on_action(cx.listener(|this, _: &SuggestPrevious, _, cx| this.step_suggestion(-1, cx)))
             .on_action(cx.listener(|this, _: &PickSuggestion, window, cx| {

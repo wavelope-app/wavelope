@@ -2,9 +2,10 @@
 //! suggested for what was typed, if there is one), Tab the last; an address no contact has is a
 //! gray pill, what isn't an address a red one; ⌫ from what's typed selects the last, ⌫ again
 //! takes it away, ⌘Z puts it back; ← and ⌦; a click on a pill's × takes it away; a long list
-//! wraps. A reply to the lookalike's invoice, whose Reply-To is at Gmail, has its address in To,
-//! a pill as any other (the memo says where it asked for replies). A reply goes to everyone: the moodboard's has Sarah in Cc, and her × narrows it. A double-click
-//! to edit one is the VM's (macOS counts the clicks).
+//! wraps (in Bcc, shown by a click on its word). A reply to the lookalike's invoice, whose
+//! Reply-To is at Gmail, has its address in To, a pill as any other (the memo says where it asked
+//! for replies). A reply goes to everyone: the moodboard's has Sarah in Cc, its row showing, and
+//! her × narrows it. A double-click to edit one is the VM's (macOS counts the clicks).
 
 use std::time::Duration;
 
@@ -136,8 +137,12 @@ pub fn run(ui: &mut Ui) -> Checked {
     let to = draft_to(ui);
     ui.equals("the draft has the one left", to.as_str(), "jozef@firma")?;
 
-    ui.step("A long list wraps onto the lines it needs");
-    ui.key("tab tab");
+    ui.step("A long list wraps onto the lines it needs, in Bcc, shown by a click on its word");
+    let word = ui.at("bcc button").expect("Bcc's word at the end of To");
+    ui.log_mark();
+    ui.click(word);
+    let shown = ui.log_since("showed the bcc row");
+    ui.check("a click on Bcc shows its row", shown)?;
     let addresses: Vec<String> = (1..=9).map(|n| format!("guest{n}@example.com")).collect();
     ui.type_text(&format!("{},", addresses.join(", ")));
     ui.wait(ms(300));
@@ -197,6 +202,11 @@ pub fn run(ui: &mut Ui) -> Checked {
     )?;
     let sarah = ui.at("pill sarah@millerlabs.io in cc");
     ui.check("Cc has Sarah, who it was copied to", sarah.is_some())?;
+    let (cc, bcc) = (
+        ui.log_since("showed the cc row"),
+        ui.log_since("showed the bcc row"),
+    );
+    ui.check("its row shows, with her in it; Bcc's hidden", cc && !bcc)?;
     ui.shot("reply-to-all");
     let x = ui
         .at("remove sarah@millerlabs.io from cc")

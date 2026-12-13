@@ -162,7 +162,10 @@ attachment's path: `images.rs`);
   (the addresses, in order), `suggested nothing for "Q"`, `picked suggestion A`, `dismissed the
   suggestions`, `suggestion N at X,Y` (its place, from 0), `added A to FIELD` (a pill, FIELD `to`,
   `cc` or `bcc`), `selected pill A in FIELD`, `removed A from FIELD`, `editing A in FIELD`, `took
-  back A from FIELD`, `put back A in FIELD` (⌘Z) (`compose.rs`), `pill A in FIELD at X,Y`,
+  back A from FIELD`, `put back A in FIELD` (⌘Z), `showed the cc row`, `hid the cc row` (or
+  `bcc`: Cc and Bcc hidden till asked for, as that changes), `shook the cc row` (its key in it,
+  someone in it), `cc button at X,Y`, `bcc button at X,Y` (their words at the end of To)
+  (`compose.rs`), `pill A in FIELD at X,Y`,
   `remove A from FIELD at X,Y` (its ×), `picture on pill A in FIELD at X,Y` (`pills.rs`); `next
   misspelling: WORD`, `next misspelling: none` (`spelling_walk.rs`); `left a spellchecked field: N
   misspelled`, `added diacritics: WORD → FIXED` (`text_field.rs`); `diacritics as you type on` (or

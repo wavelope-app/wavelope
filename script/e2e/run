@@ -611,8 +611,15 @@ scenario_compose() {
   log_mark
   key $KEY_TAB
   check "Tab puts it back, a pill again" wait_for 3 log_since "added peter@horvath.sk to to"
-  key $KEY_TAB
-  key $KEY_TAB
+  # Tab went on past Cc and Bcc, hidden, to the subject. Their keys, by key code on the Slovak
+  # keyboard: ⌥⌘B shows Bcc, the cursor in it, and again, nobody in it, hides it, the cursor back
+  # in the subject (the rest is off screen: src/ui_tests/copies.rs).
+  key $KEY_B alt cmd
+  check "⌥⌘B shows Bcc" wait_for 3 log_since "showed the bcc row"
+  sleep 0.3
+  shot 08-bcc-shown
+  key $KEY_B alt cmd
+  check "⌥⌘B again, nobody in it, hides it" wait_for 3 log_since "hid the bcc row"
   type_text "Silvester na chatee"
   key $KEY_TAB
   check "Tab out of the subject checks its last word too" \
@@ -802,6 +809,9 @@ scenario_contacts() {
   peter_x=$(at "pill peter@horvath.sk in to" | cut -d, -f1)
   check "in its place, before Peter's" test "$jana_x" -lt "$peter_x"
   shot 19e-pills
+  # Tab went on to the subject, past Cc, hidden: ⌥⌘C shows it, the cursor in it.
+  key $KEY_C alt cmd
+  check "⌥⌘C shows Cc" wait_for 3 log_since "showed the cc row"
   type_text "mar"
   check "Maria is suggested" wait_for 3 log_since 'suggested for "mar": maria@acme-design.com'
   key $KEY_ESCAPE

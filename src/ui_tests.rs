@@ -8,15 +8,17 @@
 //!
 //! A test is scenarios (`SCENARIOS`), as the VM's is (`script/e2e/run`): each in a process of its
 //! own, on a new database with the sample mail (and the preview's threads, for `preview`),
-//! stopping at its first failed check; several at once. The checks read the same log lines as the VM's (`crate::debug_log`), the database and
-//! the clipboard; each scenario's output is in `target/ui-tests/<scenario>/` (its log, `app.log`,
-//! its database and pictures). What needs macOS's own path for input (the text system, keyboard
-//! layouts, the input sources), real windows or real time stays in the VM.
+//! stopping at its first failed check; several at once. The checks read the same log lines as the
+//! VM's (`crate::debug_log`), the database and the clipboard; each scenario's output is in
+//! `target/ui-tests/<scenario>/` (its log, `app.log`, its database and pictures). What needs
+//! macOS's own path for input (the text system, keyboard layouts, the input sources), real
+//! windows or real time stays in the VM.
 
 mod archive;
 mod block;
 mod compose;
 mod contacts;
+mod copies;
 mod delete;
 mod diacritics;
 mod drawers;
@@ -75,6 +77,7 @@ const SCENARIOS: &[(&str, Scenario)] = &[
     ("compose", compose::run),
     ("recipients", recipients::run),
     ("pills", pills::run),
+    ("copies", copies::run),
     ("diacritics", diacritics::run),
     ("reply", reply::run),
     ("search", search::run),

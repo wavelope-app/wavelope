@@ -28,7 +28,8 @@ pub fn run(ui: &mut Ui) -> Checked {
     ui.type_text("peter@horvath.sk");
     let slovak = ui.log_since("compose language: sk_SK");
     ui.check("a .sk recipient makes it Slovak", slovak)?;
-    ui.key("tab tab tab");
+    // Past Cc and Bcc, hidden, to the subject.
+    ui.key("tab");
     ui.type_text("Vecera v sobotu vecer");
     ui.log_mark();
     ui.key("tab");
@@ -113,7 +114,7 @@ pub fn run(ui: &mut Ui) -> Checked {
     ui.key_logs("cmd-n", "⌘N starts a new message", "opened compose (New)")?;
     ui.wait(ms(500));
     ui.type_text("peter@horvath.sk");
-    ui.key("tab tab tab");
+    ui.key("tab");
     ui.type_text("Obed");
     ui.key("tab");
     ui.log_mark();

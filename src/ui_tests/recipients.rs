@@ -75,7 +75,10 @@ pub fn run(ui: &mut Ui) -> Checked {
         "picked suggestion maria@acme-design.com",
     )?;
 
-    ui.step("In Cc (where Tab went on to), a click picks one; ⌘Z takes it back");
+    ui.step(
+        "In Cc (⌥⌘C shows it, Tab having gone on past it), a click picks one; ⌘Z takes it back",
+    );
+    ui.key_logs("alt-cmd-c", "⌥⌘C shows Cc", "showed the cc row")?;
     ui.type_text("horv");
     let peter = ui.log_since("suggested for \"horv\": peter@horvath.sk");
     ui.check("Peter Horváth, by his name without its diacritics", peter)?;
@@ -95,7 +98,7 @@ pub fn run(ui: &mut Ui) -> Checked {
     )?;
 
     ui.step("Bcc: Jana's other address typed whole is the one picked, not her primary");
-    ui.key("tab");
+    ui.key_logs("alt-cmd-b", "⌥⌘B shows Bcc", "showed the bcc row")?;
     ui.type_text("jana@praca.example");
     let both = ui.log_since(
         "suggested for \"jana@praca.example\": jana.novakova@zoznam.sk, jana@praca.example",

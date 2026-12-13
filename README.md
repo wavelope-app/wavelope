@@ -222,6 +222,12 @@ What it's for:
   whom it went, its To and Cc (never its Bcc). Taking them out of To and Cc narrows it.
   If a draft fails to save, the editor stays open with the error so you can retry. Its fields are
   To, Cc, Bcc (kept with the draft, and with the message sent) and Subject, Tab going down them.
+  Cc and Bcc are hidden till they're asked for (`references/cc-bcc.html`, Cc Bcc on To's row):
+  quiet words at the right end of To, a click on one showing its row with the cursor in it, its
+  word gone; ⌥⌘C and ⌥⌘B do it from any field (as in macOS Mail), and in their row, empty, hide it
+  again, the cursor back where it was (with anyone in it, it shakes). A row with anyone in it
+  always shows (a reply's Cc, a draft's Bcc); one left empty hides again as the cursor goes to
+  To, the subject or the text. Tab and ⇧Tab skip what's hidden.
   In To, Cc and Bcc, angle brackets inside a quoted name stay part of the name, and contacts are
   suggested as a name or an address is typed, in a menu under the field: known ones only (no new
   sender, nor a blocked one), whose name or address has every word typed, case and diacritics
@@ -560,7 +566,7 @@ and `q` have none (`⌘E` is monospaced while writing, `⌘Q` quits), nor has `w
 | `flight.rs` | a message shrinking into its envelope where it is (a list's room closing up, the next page rising), the envelope flying to its drawer or tab, which gulps it (and backwards, for undo) |
 | `shake.rs` | a message shaking its head at a move it refuses (to where it is already): its sheet or row from side to side, wherever it's drawn (`Shakes`) |
 | `email_window.rs` | a message in a window of its own |
-| `compose.rs` | writing a message, on a page of its own or at the bottom of a thread: drafts, language (and the keyboard), signature, sending, its buttons along the bottom of its sheet, contacts suggested under To, Cc and Bcc, and their recipients as pills (typed, picked, selected, taken away, taken back) |
+| `compose.rs` | writing a message, on a page of its own or at the bottom of a thread: drafts, language (and the keyboard), signature, sending, its buttons along the bottom of its sheet, Cc and Bcc hidden till asked for (their words at the end of To, ⌥⌘C and ⌥⌘B), contacts suggested under To, Cc and Bcc, and their recipients as pills (typed, picked, selected, taken away, taken back) |
 | `pills.rs` | a recipient's pill in To, Cc and Bcc: what it is (a contact's, an address no contact has, not an address), what it says and its tip (unit tested) |
 | `settings_page.rs` | identity, signatures, language rules, diacritics as you type (its switch) |
 | `help.rs` | the keyboard shortcuts panel |
@@ -722,7 +728,10 @@ Writing, it has contacts suggested in To, Cc and Bcc: Jana's primary address fir
 under it, ↓ ↑ Return, Tab and a click picking one, her other address typed whole picked as it is,
 Escape closing them, ⌘Z taking a pick back, and no new sender, blocked one or lookalike of a known
 one among them. The new message's recipient, a pill, is taken out to edit with a double-click
-(compose). The mouse resting on a new sender's name on her row shows her card after a moment
+(compose). Cc and Bcc are hidden on a new message, their words at the end of To, Tab going past
+them (copies): a click on Cc shows its row, ⌥⌘B Bcc's; one left empty hides again as the cursor
+leaves it, and ⌥⌘B in it, empty, hides it too, the cursor back at the end of the subject; ⌥⌘C in
+Cc with someone in it shakes it; a reply's Cc shows, with its recipients. The mouse resting on a new sender's name on her row shows her card after a moment
 (not at once): her name and address dragged across and copied, it staying while the mouse is on it,
 going a moment after it has left (at once with `k`, or a click beside it); on her name beside her
 message and the band's address the same, its switch sending her mail to News and back, its Edit

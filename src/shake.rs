@@ -13,9 +13,9 @@ use gpui::{App, Global, Pixels, Window, px};
 use crate::debug_log;
 use crate::store::EmailId;
 
-/// How long a shake takes, how far to the side it goes first, and how many times it goes there
-/// and back, less far each time.
-const DURATION: Duration = Duration::from_millis(450);
+/// How long a shake takes (a row of compose's shakes as long: `at`), how far to the side it goes
+/// first, and how many times it goes there and back, less far each time.
+pub const DURATION: Duration = Duration::from_millis(450);
 const AMPLITUDE: f32 = 10.;
 const SHAKES: f32 = 3.;
 
@@ -71,7 +71,7 @@ pub fn offset(id: EmailId, window: &mut Window, cx: &mut App) -> Pixels {
 
 /// How far to the side a shake is `elapsed` into it: `SHAKES` times there and back, less far each
 /// time, still at the start and at the end.
-fn at(elapsed: Duration) -> f32 {
+pub fn at(elapsed: Duration) -> f32 {
     let t = elapsed.as_secs_f32() / DURATION.as_secs_f32();
     if t >= 1. {
         return 0.;
