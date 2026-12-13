@@ -261,6 +261,18 @@ When in the contacts section, the search searches contacts only.
 - Reply should default to Reply all behavior. To opt out of Reply all one simply edits the To:, Cc: fields. Otherwise there is no distinction between Reply and Reply all.
 - Deleting a draft should be a permanent delete, no move to Trash.
 
+### Phase 5.4
+
+#### Drawers, Writings, Contacts
+
+Top navigation: Inbox becomes Drawers.
+
+Sent and Drafts is merged under Writings, and the new Writings section has got "Sent" and "Drafts" drawers. Writing a new email moves you to the Writings section and the Sent and Drafts drawers are on the bottom. Escaping from writing a new email animates into the Drafts drawer and lands you on the Draft inbox.
+
+News section should no longer have drawers.
+
+When an email is moved to a particular drawer, from a screen that doesn't have drawers, like Contacts or News, the particular drawer should slide up from the bottom, accept the animation (email moving into it) and then slide down again after 3 seconds.
+
 ## Phase 6
 
 - [Stalwart](https://stalw.art/) for local JMAP server to develop against. Test suite integration against it.
