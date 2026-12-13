@@ -61,7 +61,7 @@ pub(super) fn email_row(row: &Row) -> rusqlite::Result<Email> {
         bcc: row.get("bcc_addresses")?,
         subject: row.get("subject")?,
         body: row.get("body")?,
-        remote_images: row.get::<_, i64>("remote_images")? as usize,
+        remote_images: row.get("remote_images")?,
         language: row.get("language")?,
         received_at: timestamp_column(row, "received_at")?,
         in_reply_to: row.get("in_reply_to")?,
@@ -145,10 +145,10 @@ pub(super) fn summary_row(row: &Row) -> rusqlite::Result<EmailSummary> {
             ),
         },
         received_at: timestamp_column(row, "received_at")?,
-        attachments: row.get::<_, i64>("attachment_count")? as usize,
+        attachments: row.get("attachment_count")?,
         sender_approved: row.get("sender_approved")?,
         trashed_from: row.get("trashed_from")?,
-        thread_size: row.get::<_, i64>("thread_size")? as usize,
+        thread_size: row.get("thread_size")?,
     })
 }
 
@@ -159,7 +159,7 @@ pub(super) fn attachment_row(row: &Row) -> rusqlite::Result<Attachment> {
         email_id: row.get("email_id")?,
         name: row.get("name")?,
         mime_type: row.get("mime_type")?,
-        size: row.get::<_, i64>("size")? as u64,
+        size: row.get("size")?,
         blob_id: row.get("blob_id")?,
         path: path.map(PathBuf::from),
         content_id: row.get("content_id")?,

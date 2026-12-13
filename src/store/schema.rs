@@ -477,31 +477,52 @@ pub(super) const MIGRATIONS: &[&str] = &[
      WHERE role = 'received';
      DROP INDEX emails_by_sender;
      CREATE INDEX emails_by_sender ON emails (from_address_id);",
+    // 17: A stale download or sync acknowledgement must never name a different row.
+    "ALTER TABLE attachments RENAME TO old_attachments;
+     CREATE TABLE attachments (
+         id INTEGER PRIMARY KEY AUTOINCREMENT,
+         email_id INTEGER NOT NULL REFERENCES emails (id) ON DELETE CASCADE,
+         name TEXT NOT NULL,
+         mime_type TEXT NOT NULL,
+         size INTEGER NOT NULL CHECK (size >= 0),
+         blob_id TEXT,
+         path TEXT,
+         content_id TEXT
+     );
+     INSERT INTO attachments (id, email_id, name, mime_type, size, blob_id, path, content_id)
+     SELECT id, email_id, name, mime_type, size, blob_id, path, content_id FROM old_attachments;
+     DROP TABLE old_attachments;
+     CREATE INDEX attachments_by_email ON attachments (email_id);
+     ALTER TABLE pending_changes RENAME TO old_changes;
+     CREATE TABLE pending_changes (
+         id INTEGER PRIMARY KEY AUTOINCREMENT,
+         email_id INTEGER NOT NULL,
+         change TEXT NOT NULL,
+         created_at TEXT NOT NULL
+     );
+     INSERT INTO pending_changes (id, email_id, change, created_at)
+     SELECT id, email_id, change, created_at FROM old_changes;
+     DROP TABLE old_changes;
+     CREATE INDEX pending_changes_by_email ON pending_changes (email_id, id);",
 ];
 
 /// Takes the database to version `to` with `sql`, in one transaction, which it commits only if
 /// every foreign key still finds its row.
 pub(super) fn migrate(connection: &Connection, sql: &str, to: i64) -> Result<()> {
-    connection.execute_batch("BEGIN")?;
-    let result = connection
-        .execute_batch(&format!("{sql} PRAGMA user_version = {to};"))
-        .map_err(anyhow::Error::from)
-        .and_then(|()| {
-            let broken: i64 = connection.query_row(
-                "SELECT count(*) FROM pragma_foreign_key_check",
-                [],
-                |row| row.get(0),
-            )?;
-            if broken > 0 {
-                bail!("{broken} rows refer to rows that aren't there");
-            }
-            Ok(())
-        });
-    match result {
-        Ok(()) => Ok(connection.execute_batch("COMMIT")?),
-        Err(error) => {
-            connection.execute_batch("ROLLBACK").ok();
-            Err(error)
+    let tx =
+        rusqlite::Transaction::new_unchecked(connection, rusqlite::TransactionBehavior::Immediate)?;
+    // A second connection may have completed the step while we waited for the write lock.
+    let version: i64 = tx.pragma_query_value(None, "user_version", |row| row.get(0))?;
+    if version < to {
+        tx.execute_batch(sql)?;
+        tx.pragma_update(None, "user_version", to)?;
+        let broken: i64 =
+            tx.query_row("SELECT count(*) FROM pragma_foreign_key_check", [], |row| {
+                row.get(0)
+            })?;
+        if broken > 0 {
+            bail!("{broken} rows refer to rows that aren't there");
         }
     }
+    Ok(tx.commit()?)
 }

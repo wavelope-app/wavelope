@@ -5,7 +5,6 @@
 //! Timestamps are RFC 3339 UTC strings with milliseconds (`2026-11-29T15:04:05.123Z`), so they
 //! read well in `sqlite3` and sort as text.
 
-use std::cell::Cell;
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 use std::sync::LazyLock;
@@ -74,8 +73,6 @@ pub struct Store {
     connection: Connection,
     /// The database file; `None` in memory (tests).
     path: Option<PathBuf>,
-    /// How many `in_transaction`s are running, one inside the other.
-    depth: Cell<u32>,
 }
 
 impl Global for Store {}
@@ -119,11 +116,7 @@ impl Store {
             }
         }
         connection.pragma_update(None, "foreign_keys", "ON")?;
-        let store = Self {
-            connection,
-            path,
-            depth: Cell::new(0),
-        };
+        let store = Self { connection, path };
         store.give_faces()?;
         Ok(store)
     }
@@ -148,27 +141,40 @@ impl Store {
     /// it fail. One inside another is a savepoint (sending a draft while the sample mail is
     /// stored).
     pub fn in_transaction<T>(&self, f: impl FnOnce(&Self) -> Result<T>) -> Result<T> {
-        let (begin, commit, rollback) = if self.depth.get() == 0 {
-            ("BEGIN IMMEDIATE", "COMMIT", "ROLLBACK")
-        } else {
-            (
-                "SAVEPOINT store",
-                "RELEASE store",
-                "ROLLBACK TO store; RELEASE store",
-            )
-        };
-        self.connection.execute_batch(begin)?;
-        self.depth.set(self.depth.get() + 1);
-        let result = f(self);
-        self.depth.set(self.depth.get() - 1);
-        let result = result.and_then(|value| {
-            self.connection.execute_batch(commit)?;
-            Ok(value)
-        });
-        if result.is_err() {
-            self.connection.execute_batch(rollback).ok();
+        if self.connection.is_autocommit() {
+            let tx = rusqlite::Transaction::new_unchecked(
+                &self.connection,
+                rusqlite::TransactionBehavior::Immediate,
+            )?;
+            let result = f(self)?;
+            tx.commit()?;
+            return Ok(result);
         }
-        result
+
+        // rusqlite's Savepoint needs a mutable connection. Keep the same rollback-on-drop
+        // behavior with a shared one. SQLite resolves the name to the innermost savepoint.
+        struct Nested<'a> {
+            connection: &'a Connection,
+            released: bool,
+        }
+        impl Drop for Nested<'_> {
+            fn drop(&mut self) {
+                if !self.released {
+                    let _ = self
+                        .connection
+                        .execute_batch("ROLLBACK TO store; RELEASE store");
+                }
+            }
+        }
+        self.connection.execute_batch("SAVEPOINT store")?;
+        let mut guard = Nested {
+            connection: &self.connection,
+            released: false,
+        };
+        let result = f(self)?;
+        self.connection.execute_batch("RELEASE store")?;
+        guard.released = true;
+        Ok(result)
     }
 
     pub fn is_empty(&self) -> Result<bool> {
@@ -258,7 +264,7 @@ impl Store {
                     .as_ref()
                     .map(|shown| shown.preview(PREVIEW_CHARS))
                     .unwrap_or_default(),
-                email.remote_images as i64,
+                email.remote_images,
                 timestamp(email.received_at),
                 email.message_id,
                 email.references,
@@ -333,7 +339,7 @@ impl Store {
         self.connection.execute(
             "INSERT INTO attachments (email_id, name, mime_type, size, blob_id)
              VALUES (?1, ?2, ?3, ?4, ?5)",
-            params![email_id, name, mime_type, size as i64, blob_id],
+            params![email_id, name, mime_type, size, blob_id],
         )?;
         Ok(self.connection.last_insert_rowid())
     }
@@ -405,12 +411,11 @@ impl Store {
              FROM attachments a JOIN emails e ON e.id = a.email_id
              WHERE e.thread_id = ?1 ORDER BY a.id",
         )?;
+        let mut by_id: std::collections::HashMap<_, _> =
+            emails.iter_mut().map(|email| (email.id, email)).collect();
         for attachment in statement.query_map([thread], attachment_row)? {
             let attachment = attachment?;
-            if let Some(email) = emails
-                .iter_mut()
-                .find(|email| email.id == attachment.email_id)
-            {
+            if let Some(email) = by_id.get_mut(&attachment.email_id) {
                 email.attachments.push(attachment);
             }
         }

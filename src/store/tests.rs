@@ -2744,3 +2744,71 @@ fn a_version_14_database_gets_a_face_for_each_contact() {
     assert_eq!(jana, crate::faces::Face::candidate(1, 0));
     assert_ne!(jana, peter);
 }
+
+#[test]
+fn unwinding_rolls_back_the_current_transaction_or_savepoint() {
+    let store = Store::open_in_memory().unwrap();
+    let interrupted = || {
+        let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            store.in_transaction::<()>(|store| {
+                store.set_setting("test", "partial")?;
+                panic!("interrupted");
+            })
+        }));
+        assert!(result.is_err());
+    };
+    interrupted();
+    assert!(store.connection.is_autocommit());
+    assert_eq!(store.setting("test").unwrap(), None);
+    store
+        .in_transaction(|store| {
+            store.set_setting("test", "outer")?;
+            interrupted();
+            Ok(())
+        })
+        .unwrap();
+    assert_eq!(store.setting("test").unwrap().as_deref(), Some("outer"));
+}
+
+#[test]
+fn version_16_keeps_attachments_and_queue_order_and_never_recycles_their_ids() {
+    let connection = Connection::open_in_memory().unwrap();
+    connection
+        .execute_batch(&format!(
+            "{SCHEMA} {} PRAGMA user_version = 16;
+         INSERT INTO threads (id, mailbox) VALUES (1, 'inbox');
+         INSERT INTO emails (id, thread_id, role, received_at)
+         VALUES (1, 1, 'received', '2026-01-01T10:00:00Z');
+         INSERT INTO attachments (id, email_id, name, mime_type, size, blob_id, path, content_id)
+         VALUES (42, 1, 'logo.png', 'image/png', 123, 'B1', 'cache', 'cid1');
+         INSERT INTO pending_changes (id, email_id, change, created_at)
+         VALUES (15, 1, 'seen=1', '2026-01-01T10:00:00Z'),
+                (17, 1, 'seen=0', '2026-01-01T10:00:00Z');",
+            MIGRATIONS[..15].join(" ")
+        ))
+        .unwrap();
+    let store = Store::with_connection(connection, None).unwrap();
+    let id = EmailId(1);
+    let attachment = store.attachment(42).unwrap().unwrap();
+    assert_eq!(attachment.content_id.as_deref(), Some("cid1"));
+    assert_eq!(attachment.path, Some("cache".into()));
+    assert_eq!(attachment.blob_id.as_deref(), Some("B1"));
+    assert_eq!(store.pending_changes(id).unwrap(), ["seen=1", "seen=0"]);
+    store
+        .connection
+        .execute_batch("DELETE FROM attachments; DELETE FROM pending_changes;")
+        .unwrap();
+    assert!(
+        store
+            .add_attachment(id, "new", "text/plain", 5, None)
+            .unwrap()
+            > 42
+    );
+    assert!(
+        store
+            .add_attachment(id, "huge", "text/plain", u64::MAX, None)
+            .is_err()
+    );
+    store.set_seen(id, true).unwrap();
+    assert!(store.connection.last_insert_rowid() > 17);
+}
