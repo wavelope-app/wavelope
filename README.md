@@ -135,9 +135,9 @@ What it's for:
   (a message's own) the margins have only the picture, and the name and when are on a line above
   the sheet, on its side.
 - **Who it went to.** At the top of a message's sheet, as a memo's header, are To and Cc (and Bcc
-  on mine) in rows, as compose has them, a hairline under them: "you" first, in bold, then the
-  others by name, their card as the mouse rests on one (no contact: their address), the address
-  where there's no name. A Reply-To that isn't the sender is a row over them, "Reply to" and its
+  on mine) in rows, as compose has them, a hairline under them fading into the sheet at its
+  ends: "you" first, in bold, then the others by name, their card as the mouse rests on one (no
+  contact: their address), the address where there's no name. A Reply-To that isn't the sender is a row over them, "Reply to" and its
   address, as plain as the others; its tooltip says where the message came from, and where
   that's at another domain, to check it's theirs. Every message has one, to you alone ("To you")
   and yours to one person too (a reply to one of a group, or to a Reply-To, says whom). One

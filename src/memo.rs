@@ -1,5 +1,6 @@
 //! Who a message went to, at the top of its sheet, as a memo's header: To, Cc and, on mine, Bcc,
-//! in rows as compose has them, a hairline under them (`references/recipients.html`, Memo). Me
+//! in rows as compose has them, a hairline under them fading into the sheet at its ends
+//! (`references/recipients.html`, Memo). Me
 //! first, as "you", in bold; the others by name (their contact's, as their mail goes by), the
 //! mouse resting on one showing their card and a click their page (`margin::to_contact`), as
 //! beside a sheet; with no contact, the address in a tooltip; with no name, the address itself.
@@ -13,7 +14,9 @@
 //! answered) as much. One of theirs naming nobody, To and Cc empty, I had in Bcc: it says so,
 //! "Bcc you". Only mine naming nobody, unsent, has none.
 
-use gpui::{AnyElement, FontWeight, SharedString, div, prelude::*, px};
+use gpui::{
+    AnyElement, FontWeight, SharedString, div, linear_color_stop, linear_gradient, prelude::*, px,
+};
 
 use crate::address::{self, Address};
 use crate::margin;
@@ -32,6 +35,8 @@ const ROW_GAP: f32 = 5.;
 pub const PULL_UP: f32 = 10.;
 const ABOVE_LINE: f32 = 17.;
 const BELOW_LINE: f32 = 24.;
+/// How far into each half of the hairline it fades in from its end: a fifth of it, each side.
+const LINE_FADE: f32 = 0.4;
 
 /// Someone a message went to.
 #[derive(Clone, Debug, PartialEq)]
@@ -338,16 +343,37 @@ pub fn render(memo: &Memo, email: EmailId, theme: &Theme) -> AnyElement {
     div()
         .mt(px(-PULL_UP))
         .mb(px(BELOW_LINE))
-        .pb(px(ABOVE_LINE))
-        .border_b_1()
-        .border_color(theme.separator)
+        .child(
+            div()
+                .pb(px(ABOVE_LINE))
+                .flex()
+                .flex_col()
+                .gap(px(ROW_GAP))
+                .text_size(ui_px(SIZE))
+                .line_height(ui_px(LINE_HEIGHT))
+                .text_color(theme.text)
+                .children(rows),
+        )
+        .child(hairline(theme))
+        .into_any_element()
+}
+
+/// The line under the memo: the separator's color in the middle, fading into the sheet towards
+/// its ends (each half a gradient: gpui's go between two colors).
+fn hairline(theme: &Theme) -> AnyElement {
+    let (line, clear) = (theme.separator, theme.separator.opacity(0.));
+    let half = |from, to, start, end| {
+        div().flex_1().h_full().bg(linear_gradient(
+            90.,
+            linear_color_stop(from, start),
+            linear_color_stop(to, end),
+        ))
+    };
+    div()
+        .h(px(1.))
         .flex()
-        .flex_col()
-        .gap(px(ROW_GAP))
-        .text_size(ui_px(SIZE))
-        .line_height(ui_px(LINE_HEIGHT))
-        .text_color(theme.text)
-        .children(rows)
+        .child(half(clear, line, 0., LINE_FADE))
+        .child(half(line, clear, 1. - LINE_FADE, 1.))
         .into_any_element()
 }
 
