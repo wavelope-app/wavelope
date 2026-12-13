@@ -649,8 +649,8 @@ going on to the reply just above it; `a`
 there shaking it, archived already; in the archive's list, m folding its corner back down and up
 again), scrolls the archive with the mouse until it loads the next page and goes to its very end
 with G, glides half a page down and back up its list with ⌃D and ⌃U (the selection going as
-far, keeping its place on the page, j going on to the one under it; a nudge of the mouse leaving
-it), writes a new message on a page of its own (the language following a `.sk`
+far, to the message nearest its place on the page, a date's heading or not, j going on to the one
+under it; a nudge of the mouse leaving it), writes a new message on a page of its own (the language following a `.sk`
 address, the misspelled last word in the subject found with ⌘S on leaving it with Tab and ignored)
 and closes it as a draft (its envelope flying to Drafts), writes Slovak words without their
 diacritics (Tab out of the subject, a space, a period, a comma, a question mark and Return putting

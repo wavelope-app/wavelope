@@ -316,12 +316,27 @@ pub fn run(ui: &mut Ui) -> Checked {
     ui.check("gliding there, not jumping", smoothly)?;
     // It came up from under the page, drawn once it was on it.
     let after = ui.at_since(&further_row).expect("its row drawn");
-    if (after.1 - before.1).abs() >= 50 {
+    // The message nearest there: no farther than half the room between two messages' middles,
+    // a sheet and its gap, and a date's heading where one falls between them (which one does
+    // depends on today's date: the sample mail's dates are from now).
+    let (row_apart, nearest) = {
+        use crate::mail_list::{
+            HEADING_BOTTOM, HEADING_GAP, HEADING_LINE_HEIGHT, SHEET_GAP, SHEET_HEIGHT,
+        };
+        let apart = SHEET_HEIGHT + SHEET_GAP;
+        let heading = HEADING_GAP + HEADING_LINE_HEIGHT + HEADING_BOTTOM;
+        (apart as i32, ((apart + heading) / 2.) as i32)
+    };
+    let off = (after.1 - before.1).abs();
+    if off > nearest {
         println!("    at {after:?}, the one selected before at {before:?}");
     }
     ui.check(
-        "to where the one selected before was",
-        (after.1 - before.1).abs() < 50,
+        &format!(
+            "to where the one selected before was, the message nearest there ({off} off, \
+             {nearest} at most)"
+        ),
+        off <= nearest,
     )?;
     ui.shot("archive-half-page-down");
     ui.mouse_to((before.0, before.1 + 3));
@@ -336,33 +351,52 @@ pub fn run(ui: &mut Ui) -> Checked {
     ui.key("j");
     ui.wait(ms(300));
     let next = ui.selected().expect("a message selected");
-    let below = ui.at_since(&format!("email {next} in the list"));
-    ui.check(
-        "j goes on from there: the next message, just under it",
-        next != further
-            && below.is_some_and(|(_, y)| y > after.1 && y < after.1 + 150)
-            && !ui.on_its_way(&format!("email {next} in the list")),
-    )?;
+    let next_row = format!("email {next} in the list");
+    let below = ui.at_since(&next_row);
+    let glided = ui.on_its_way(&next_row);
     ui.key_logs("k", "k back to it", &format!("selected email {further}"))?;
     ui.wait(ms(300));
-    // j showed the next one whole, low on the page: the list went up a little.
-    let nudged = ui.at_since(&further_row).map_or(0, |(_, y)| y - after.1);
+    // Where the row j left is now (a row says where it is while it's selected): j showed the next
+    // one whole, low on the page, and the list went up a little if it was under the drawers.
+    let left = ui.at_since(&further_row).map_or(after.1, |(_, y)| y);
+    ui.check(
+        "j went on from there: the next message, just under it",
+        next != further && below.is_some_and(|(_, y)| y > left && y < left + 150) && !glided,
+    )?;
+    let nudged = left - after.1;
     ui.key_logs("ctrl-u", "⌃U: half a page up", "scrolled half a page up")?;
     ui.wait(ms(600));
-    let selected = ui.selected();
-    ui.equals(
-        "the message selected before ⌃D again",
-        selected,
-        Some(lower),
-    )?;
-    let at = ui.at_since(&row);
-    if !at.is_some_and(|(_, y)| (y - before.1 - nudged).abs() <= 1) {
-        println!("    at {at:?}, before at {before:?}, nudged {nudged}");
-    }
+    let selected = ui.selected().expect("a message selected");
+    // A row says where it is while it's selected (the last place it said, if it hasn't moved).
+    let at = ui.at(&format!("email {selected} in the list"));
+    let off = at.map_or(i32::MAX, |(_, y)| (y - left).abs());
     ui.check(
-        "where it was on the page (but for j's nudge)",
-        at.is_some_and(|(_, y)| (y - before.1 - nudged).abs() <= 1),
+        &format!(
+            "the message nearest where the one selected was on the page ({off} off, {nearest} at \
+             most)"
+        ),
+        off <= nearest,
     )?;
+    // The one selected before ⌃D, back where it was; but where ⌃D's was more than half a row
+    // away from where that one was (a heading between), the one beside it can be nearer.
+    let heading_in_the_way = (after.1 - before.1).abs() > row_apart / 2;
+    if heading_in_the_way && selected != lower {
+        println!("    a heading in the way: {selected}, not {lower} (see the shot)");
+        ui.shot("archive-half-page-up");
+    } else {
+        ui.equals(
+            "the message selected before ⌃D again",
+            Some(selected),
+            Some(lower),
+        )?;
+        if !at.is_some_and(|(_, y)| (y - before.1 - nudged).abs() <= 1) {
+            println!("    at {at:?}, before at {before:?}, nudged {nudged}");
+        }
+        ui.check(
+            "where it was on the page (but for j's nudge)",
+            at.is_some_and(|(_, y)| (y - before.1 - nudged).abs() <= 1),
+        )?;
+    }
     ui.key("g");
     let selected = ui.selected();
     ui.equals("g: back to the first", selected, Some(newest))

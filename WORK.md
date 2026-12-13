@@ -200,6 +200,19 @@ Phase 5 call it Phase 5.
 
 ## Done
 
+### 2026-12-13: The archive's ⌃D and ⌃U checks, whatever the date
+
+- [x] The off-screen `archive` failed on 2026-12-13 (on `main`), the app right: ⌃D selects the
+      message nearest half a page down, and that day November's heading was where the selected row
+      had been, so the nearest was 65 px from it, past the 50 the check allowed. The sample mail's
+      dates are from now, so where the headings fall changes with the day. The checks now allow
+      half the room between two messages' middles with a heading between (77); `j` is checked
+      against where the row it left is once the list has moved to show the next one whole; and
+      after ⌃U, the message nearest where the selection was on the page, which is the one selected
+      before ⌃D, back where it was, unless ⌃D's was more than half a row from it (a heading in the
+      way: then the one beside it can be nearer, and the scenario takes a picture of it).
+- Off screen 857 pass (`archive` 59).
+
 ### 2026-12-13: Phase 5.2, who wrote a message beside it; the preview's pictures; the card sooner (branch `phase-5.2`)
 
 - [x] Beside a message in a thread, the picture is 52 across (was 44) and level with the top of
@@ -224,8 +237,8 @@ Phase 5 call it Phase 5.
   a click on it her page; removed, her name in its place) and `contacts` (Emma's picture no
   longer clicked: she has none); 858 pass, and `archive`'s "to where the one selected before
   was" fails, on `main` too (65 px off where 50 is allowed: the sample's date headings as of
-  today; fixed on `main` after this). The VM's `core`, `contacts`, `window`, `sent-thread` and
-  `new-sender` 231 (`target/e2e-vm/20261213-075415/`).
+  today; fixed on `main` after this and merged in: all 865 pass). The VM's `core`, `contacts`,
+  `window`, `sent-thread` and `new-sender` 231 (`target/e2e-vm/20261213-075415/`).
 
 ### 2026-12-12: Vim's combos: a count before a key, rows marked with `v`; the tabs on ⌘1–⌘5
 
