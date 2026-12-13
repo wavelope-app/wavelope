@@ -40,6 +40,17 @@ entries.
 
 ## Done
 
+### 2026-12-13 — Search selection
+
+- [x] Triggering search leaves nothing selected and no gold dot. The dot had stayed on the
+      mouse's last pick, such as a result opened with a click. Whenever the field takes the
+      keyboard, the results are deselected and the mouse's pick is cleared. A search no longer
+      selects its first row by itself, so ⌘D in the field can't move a hidden message. Return
+      or ↓ selects the first result. The list logs `gold dot on email N` and `no gold dot`.
+- [x] The new off-screen check failed without the fix and passed with it. All 310 unit tests
+      and 1,052 off-screen checks passed. All 173 checks across `core` and `search` passed in
+      the VM. Reviewed the search screenshots in `target/e2e-vm/20261213-150544/`.
+
 ### 2026-12-13 — Code review
 
 - [x] Startup parses explicit paths and commits the seed, preview and initialized marker
