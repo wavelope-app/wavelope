@@ -168,17 +168,11 @@ Drafts should move as the last item in the top menu, and include a counter (neut
 
 New keyboard shortcuts to replace the old ones completely:
 
-a - Move to Sort through
-s - Move to Get back to
-d - Move to Archive
-x - Move to Spam (with confirmation if an approved sender)
-e - Move to Blocked (with confirmation if an approved sender)
-Backspace - Move to Trash
+a - Move to Sort through s - Move to Get back to d - Move to Archive x - Move to Spam (with confirmation if an approved sender) e - Move to Blocked (with confirmation if an approved sender) Backspace - Move to Trash
 
 shift+(one of the above) navigates to that drawer
 
-w - Write new email
-q - approve new sender
+w - Write new email q - approve new sender
 
 ### Phase 4.6
 
@@ -208,8 +202,7 @@ If an email is present in some drawer, when viewing that email, that drawer shou
 
 ### Phase 4.9
 
-We need a proper Thread database entity, on which the actions like Archive, Block, etc. will be taken, instead of individual messages. Because we never want a state where a thread has both Archived stamp and is in Sort through section as well, as an example. If 
-there's a new message in a thread, that makes it appear in Sort through for example, the whole thread moves out of Archived (and looses that Stamp). This should apply for all the states and drawers and sections. Let's model this properly.
+We need a proper Thread database entity, on which the actions like Archive, Block, etc. will be taken, instead of individual messages. Because we never want a state where a thread has both Archived stamp and is in Sort through section as well, as an example. If there's a new message in a thread, that makes it appear in Sort through for example, the whole thread moves out of Archived (and looses that Stamp). This should apply for all the states and drawers and sections. Let's model this properly.
 
 ### Phase 4.10
 
