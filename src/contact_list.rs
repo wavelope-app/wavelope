@@ -7,21 +7,24 @@
 //! opens their page (`ContactListEvent::Open`). As in a mail list (`marks.rs`), a count goes as
 //! far (`3j`, `5G`), and `v` marks cards, gold, Escape unmarking them. `m` merges the contacts
 //! marked (or a count's, from the selected one down: `3m`) into the first of them, once asked
-//! (`ContactListEvent::Merge`, `Store::merge_contacts`).
+//! (`ContactListEvent::Merge`, `Store::merge_contacts`). ⌃D/⌃U glide half a page down or up, the
+//! selection going as far, as in a mail list (`list_scroll`).
 
 use std::time::Instant;
 
 use gpui::{
     AnyElement, App, ClickEvent, Context, EventEmitter, FocusHandle, Focusable, KeyBinding,
-    ListAlignment, ListOffset, ListState, MouseButton, SharedString, Window, actions, canvas, div,
-    list, prelude::*, px,
+    ListAlignment, ListOffset, ListState, MouseButton, MouseMoveEvent, ScrollEvent, SharedString,
+    Window, actions, canvas, div, list, prelude::*, px,
 };
 
 use crate::LogErr;
 use crate::contacts;
 use crate::debug_log as log;
-use crate::keys::NewContact;
+use crate::glide::{Glide, StillMouse};
+use crate::keys::{HalfPageDown, HalfPageUp, NewContact};
 use crate::layout::{self, Layout};
+use crate::list_scroll;
 use crate::mail_list::{
     self, HEADING_BOTTOM, HEADING_GAP, HEADING_LINE_HEIGHT, HEADING_UNDER_TITLE, OpenSelected,
     SHEET_GAP, SHEET_PADDING_X, SelectFirst, SelectLast, SelectNext, SelectNextSection,
@@ -52,6 +55,8 @@ pub fn bind_keys(cx: &mut App) {
         KeyBinding::new("v", ToggleMarking, context),
         KeyBinding::new("escape", Unmark, context),
         KeyBinding::new("m", Merge, context),
+        KeyBinding::new("ctrl-d", HalfPageDown, context),
+        KeyBinding::new("ctrl-u", HalfPageUp, context),
     ]);
 }
 
@@ -106,6 +111,12 @@ pub struct ContactList {
     marks: Marks<ContactId>,
     /// The contacts marked as last logged (`marked contacts: …`).
     logged_marks: Vec<ContactId>,
+    /// ⌃D or ⌃U: the index on its way half a page down or up, to that far down
+    /// (`list_scroll::scroll_of`).
+    glide: Option<(Glide, f32)>,
+    /// Where the mouse was as ⌃D or ⌃U scrolled the index under it: it picks no card till it's
+    /// moved.
+    still_mouse: StillMouse,
 }
 
 impl EventEmitter<ContactListEvent> for ContactList {}
@@ -123,6 +134,8 @@ impl ContactList {
             query: String::new(),
             marks: Marks::default(),
             logged_marks: Vec::new(),
+            glide: None,
+            still_mouse: StillMouse::default(),
         }
     }
 
@@ -163,6 +176,7 @@ impl ContactList {
         self.rows = rows(&self.contacts, query);
         self.list_state.reset(self.rows.len());
         self.list_state.scroll_to(scroll_top);
+        self.glide = None;
         match query {
             "" => log(format_args!("loaded {} contacts", self.contacts.len())),
             query => log(format_args!(
@@ -307,16 +321,18 @@ impl ContactList {
         cx.notify();
     }
 
-    /// Scrolls row `row` into sight, by the rows' heights (all known: gpui's list knows only
-    /// those it has drawn, none just after a reload).
+    /// Where each row starts, and where the last one ends (`list_scroll::tops`), by the rows'
+    /// heights (all known: gpui's list knows only those it has drawn, none just after a reload).
+    fn tops(&self) -> Vec<f32> {
+        list_scroll::tops((0..self.rows.len()).map(|index| row_height(&self.rows, index)))
+    }
+
+    /// Scrolls row `row` into sight (stopping a glide on its way).
     fn reveal(&mut self, row: usize) {
-        let top: f32 = (0..row).map(|index| row_height(&self.rows, index)).sum();
-        let bottom = top + row_height(&self.rows, row);
-        let scroll_top = self.list_state.logical_scroll_top();
-        let scroll = (0..scroll_top.item_ix)
-            .map(|index| row_height(&self.rows, index))
-            .sum::<f32>()
-            + scroll_top.offset_in_item.as_f32();
+        self.glide = None;
+        let tops = self.tops();
+        let (top, bottom) = (tops[row], tops[row + 1]);
+        let scroll = list_scroll::scroll_of(&tops, self.list_state.logical_scroll_top());
         let viewport = self.list_state.viewport_bounds().size.height.as_f32();
         let to = if top < scroll || viewport <= 0. {
             top
@@ -325,7 +341,78 @@ impl ContactList {
         } else {
             return;
         };
-        self.list_state.scroll_to(offset_at(&self.rows, to));
+        self.list_state
+            .scroll_to(list_scroll::list_offset(&tops, to));
+    }
+
+    /// ⌃D and ⌃U: half a page down or up, the index gliding there, the selection going as far, so
+    /// it keeps its place on the page (`list_scroll`). Again on the way, it goes on from where it
+    /// was going. The mouse picks no card as they go by under it.
+    fn scroll_half_page(&mut self, down: bool, window: &Window, cx: &mut Context<Self>) {
+        let page = self.list_state.viewport_bounds().size.height.as_f32() - ui::PAGE_TOP;
+        if page <= 0. {
+            return;
+        }
+        let tops = self.tops();
+        let now = list_scroll::scroll_of(&tops, self.list_state.logical_scroll_top());
+        let from = self.glide.map_or(now, |(_, target)| target);
+        // The room under the last card is its own.
+        let to = list_scroll::half_page(&tops, from, page, 0., down);
+        log(format_args!(
+            "scrolled half a page {}",
+            if down { "down" } else { "up" }
+        ));
+        let place_of = |index: usize| self.rows.iter().position(|row| *row == Row::Contact(index));
+        let selected = self.selected_index().and_then(place_of);
+        let cards = (self.rows.iter().enumerate())
+            .filter(|(_, row)| matches!(row, Row::Contact(_)))
+            .map(|(place, _)| place);
+        let row = list_scroll::selected_after_half_page(
+            &tops,
+            cards,
+            CARD_HEIGHT,
+            selected,
+            from,
+            page,
+            down,
+        );
+        if let Some(Row::Contact(index)) = row.map(|row| &self.rows[row])
+            && let Some(contact) = self.contacts.get(*index)
+        {
+            self.set_selected(contact.id);
+        }
+        self.still_mouse.hold(window.mouse_position());
+        if cx.reduce_motion() {
+            self.glide = None;
+            self.list_state
+                .scroll_to(list_scroll::list_offset(&tops, to));
+        } else {
+            self.glide = Some((Glide::new(now, to, crate::now(cx)), to));
+        }
+        cx.notify();
+    }
+
+    fn half_page_down(&mut self, _: &HalfPageDown, window: &mut Window, cx: &mut Context<Self>) {
+        self.scroll_half_page(true, window, cx);
+    }
+
+    fn half_page_up(&mut self, _: &HalfPageUp, window: &mut Window, cx: &mut Context<Self>) {
+        self.scroll_half_page(false, window, cx);
+    }
+
+    /// On its way half a page down or up, the index goes on as far as it's got by now.
+    fn keep_gliding(&mut self, window: &mut Window, cx: &App) {
+        let Some((glide, target)) = self.glide else {
+            return;
+        };
+        let now = crate::now(cx);
+        let offset = list_scroll::list_offset(&self.tops(), glide.offset(target, now));
+        self.list_state.scroll_to(offset);
+        if glide.is_over(now) {
+            self.glide = None;
+        } else {
+            window.request_animation_frame();
+        }
     }
 
     /// j (`3j`: three).
@@ -498,8 +585,9 @@ impl ContactList {
             .bg(paper)
             .shadow(theme::card_shadow(theme))
             .cursor_pointer()
-            .on_mouse_move(cx.listener(move |this, _, _, cx| {
-                if this.selected != Some(id) {
+            .on_mouse_move(cx.listener(move |this, event: &MouseMoveEvent, _, cx| {
+                // Not if it's only been nudged since ⌃D or ⌃U.
+                if this.selected != Some(id) && this.still_mouse.moved(event.position) {
                     this.set_selected(id);
                     cx.notify();
                 }
@@ -629,25 +717,6 @@ fn row_height(rows: &[Row], index: usize) -> f32 {
     }
 }
 
-/// The list's place `scroll` down from its top: the row there, and how far into it.
-fn offset_at(rows: &[Row], scroll: f32) -> ListOffset {
-    let mut top = 0.;
-    for index in 0..rows.len() {
-        let height = row_height(rows, index);
-        if top + height > scroll {
-            return ListOffset {
-                item_ix: index,
-                offset_in_item: px(scroll - top),
-            };
-        }
-        top += height;
-    }
-    ListOffset {
-        item_ix: rows.len().saturating_sub(1),
-        offset_in_item: px(0.),
-    }
-}
-
 /// Where each letter starts: the first contact under it (by its place in the index).
 fn letter_starts(rows: &[Row]) -> Vec<usize> {
     let mut starts = Vec::new();
@@ -707,7 +776,8 @@ impl Focusable for ContactList {
 }
 
 impl Render for ContactList {
-    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        self.keep_gliding(window, cx);
         div()
             .key_context("ContactList")
             .track_focus(&self.focus_handle)
@@ -721,6 +791,10 @@ impl Render for ContactList {
             .on_action(cx.listener(Self::toggle_marking))
             .on_action(cx.listener(Self::unmark))
             .on_action(cx.listener(Self::merge))
+            .on_action(cx.listener(Self::half_page_down))
+            .on_action(cx.listener(Self::half_page_up))
+            // Scrolled by hand, it stops gliding.
+            .on_scroll(cx.listener(|this, _: &ScrollEvent, _, _| this.glide = None))
             .on_mouse_down(
                 MouseButton::Left,
                 cx.listener(|this, _, window, cx| window.focus(&this.focus_handle, cx)),

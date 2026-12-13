@@ -30,6 +30,7 @@ mod keys;
 mod labels;
 mod languages;
 mod layout;
+mod list_scroll;
 mod mail;
 mod mail_file;
 mod mail_list;

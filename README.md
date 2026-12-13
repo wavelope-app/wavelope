@@ -50,9 +50,9 @@ What it's for:
   (`5`), lists them in alphabetical order, case and diacritics aside (Čapek among the Cs), under
   their letters, each on a card of their own: picture, name (or the address, without one), primary
   address, and what they are if not simply known (New sender, Blocked, News). `j`/`k`, `h`/`l`
-  from letter to letter, `g`/`G`; Return (or a click) opens their page. New contact, under the
-  title (or `n`), adds one by hand: known (approved) from the start, their page shown once
-  they're saved. Two or more marked with `v` (or a count, `3m`), `m` merges them into the first,
+  from letter to letter, `g`/`G`, `⌃D`/`⌃U` half a page, as on a list of mail; Return (or a
+  click) opens their page. New contact, under the title (or `n`), adds one by hand: known
+  (approved) from the start, their page shown once they're saved. Two or more marked with `v` (or a count, `3m`), `m` merges them into the first,
   once asked (Return; Escape doesn't): it keeps its name, primary address, flags (known, News,
   blocked) and picture (where it has no name, company or picture, it takes the first of the
   others'), the others' addresses join its own after its primary, their mail with them, filed as
@@ -489,7 +489,7 @@ people with their face.
 | `h` / `l` | The previous, next section of a list (a mailbox's dates); while reading: the previous, next thread in the list |
 | `g` / `G` | The first, last message of a list or a thread |
 | Space / `⇧Space` | Scroll a message (in a list, Space opens the selected one) |
-| `⌃D` / `⌃U` | Half a page down, up, gliding there (as Neovim with smooth scrolling); again on the way, it adds up. The selection goes as far, as Neovim's cursor does, keeping its place on the page (in a thread, the current message is the one at the reading line, where j and k put one), so j and k go on from what's on the page; at the top or the end, it goes on to the first or the last. The mouse picks nothing as the page goes by under it, until it's moved |
+| `⌃D` / `⌃U` | On a list (the contacts' index too) or in a thread: half a page down, up, gliding there (as Neovim with smooth scrolling); again on the way, it adds up. The selection goes as far, as Neovim's cursor does, keeping its place on the page (in a thread, the current message is the one at the reading line, where j and k put one), so j and k go on from what's on the page; at the top or the end, it goes on to the first or the last. The mouse picks nothing as the page goes by under it, until it's moved |
 | Escape, `⌘[` | Back to the list; close the search |
 | `4j`, `4a`, `5G` | As in Vim, a count on a list (the number row, plain): `j`, `k` go that far, `g`, `G` to that row; a key that does something to a message does it to as many rows from the selected one down (`4a`, `3m`). Escape, or any other key, ends it |
 | `v` | On a list (a mailbox's, a search's, a contact's, the contacts' index): marks rows as the selection moves, gold; `v` again stops, keeping them, for another stretch elsewhere; Escape unmarks them. A key then does it to every row marked, once asked if any of them asks, `⌘Z` undoing all of it (the rows it refused stay marked; refused for all, the marks stay as they were); `m` leaves them all read, or all unread. On the contacts' index, `m` merges them |
@@ -539,6 +539,7 @@ and `q` have none (`⌘E` is monospaced while writing, `⌘Q` quits), nor has `w
 | `tab_pill.rs` | the open tab's pill sliding over to the next one |
 | `mail_list.rs` | the list of messages (a mailbox's, a search's, a contact's under their card): its name over it (the Trash's with how long it keeps mail; under its mail, "Permanently delete all"), and the dates over a mailbox's, paged; a row leaving shrinks into its envelope where it was, the rows under it rising into its room (and one coming back grows out of it) |
 | `contact_list.rs` | the Contacts tab's index: everyone, alphabetical, under their letters, on cards; `m` merging those marked |
+| `list_scroll.rs` | where a list is scrolled, in its rows' terms, and ⌃D/⌃U on it (the mail list's, the contacts' index): half a page, the selection going as far |
 | `marks.rs` | Vim's combos on a list: a count typed before a key (`Count`, ended by any other), and the rows marked with `v` (`Marks`) |
 | `contact_card.rs` | a contact's card (`ContactCard`, a view): over their mail on their page (`ListMode::Contact`, the list keeps it), or narrower over any page (`Kind::Hover`, `hover_card.rs`): who they are, their name, company and addresses to select, the switch between Sort through and News, Edit, a new sender's Approve and Block (on their page) |
 | `contact_editor.rs` | editing a contact, or adding one: name, addresses (the primary first), picture, saved through `Store::save_contact` |
@@ -699,7 +700,8 @@ thread in
 the Trash with the button under it and empties the Trash with the button under its last row (each
 clicked, in the middle; Escape at the question first, then Return), and shows the contacts (`5`,
 ⌘5 from the search field, ⌥Tab past Drafts, a click on the tab, View → Contacts), everyone who has
-written in alphabetical order (diacritics aside), going through them with j, l, h, G and g, opens
+written in alphabetical order (diacritics aside), going through them with j, l, h, G and g (⌃D
+and ⌃U gliding half a page down and back, the selection keeping its place on the page), opens
 Jana's page (her two threads, the archived one too) and switches her mail to News and back with
 clicks, opens a message from there and goes back to her page and the index with Escape, and opens a
 new sender's page from their message (a click on the name beside it, on the band's address, on the

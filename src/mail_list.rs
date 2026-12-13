@@ -50,6 +50,7 @@ use crate::format;
 use crate::glide::{Glide, StillMouse};
 use crate::keys::{HalfPageDown, HalfPageUp};
 use crate::layout::{self, Layout};
+use crate::list_scroll;
 use crate::marks::{self, Marks};
 use crate::shake;
 use crate::store::{
@@ -1732,52 +1733,27 @@ fn heading_above(rows: &[Row], index: usize) -> f32 {
 
 /// Where each row starts, down from the top of the first, and where the last one ends.
 fn row_tops(rows: &[Row]) -> Vec<f32> {
-    let mut tops = Vec::with_capacity(rows.len() + 1);
-    let mut top = 0.;
-    tops.push(top);
-    for index in 0..rows.len() {
-        top += row_height(rows, index);
-        tops.push(top);
-    }
-    tops
+    list_scroll::tops((0..rows.len()).map(|index| row_height(rows, index)))
 }
 
-/// How far down a list is scrolled, in the rows' terms (`row_tops`): from the top of the first
-/// row to the top of the page, under the room at its top. gpui's list keeps it as `offset`, a row
-/// and how far down into it (and draws that row's top `ui::PAGE_TOP` below the page's, less that).
+/// How far down a list is scrolled (`list_scroll::scroll_of`).
 fn scroll_of(rows: &[Row], offset: ListOffset) -> f32 {
-    row_tops(rows)[offset.item_ix.min(rows.len())] + offset.offset_in_item.as_f32()
+    list_scroll::scroll_of(&row_tops(rows), offset)
 }
 
 /// gpui's offset for a list scrolled `scroll` down (`scroll_of`).
 fn list_offset(rows: &[Row], scroll: f32) -> ListOffset {
-    let tops = row_tops(rows);
-    let item_ix = tops[..rows.len()]
-        .iter()
-        .rposition(|top| *top <= scroll)
-        .unwrap_or(0);
-    ListOffset {
-        item_ix,
-        offset_in_item: px((scroll - tops[item_ix]).max(0.)),
-    }
+    list_scroll::list_offset(&row_tops(rows), scroll)
 }
 
-/// ⌃D (`down`) or ⌃U: how far down (`scroll_of`) a list scrolled `scroll` down, on a `page` that
-/// tall (under the room at its top), with `bottom` under its last row, goes: half a page down or
-/// up, as far as it goes.
+/// ⌃D (`down`) or ⌃U: how far down the list goes (`list_scroll::half_page`).
 fn half_page(rows: &[Row], scroll: f32, page: f32, bottom: f32, down: bool) -> f32 {
-    let end = (row_tops(rows)[rows.len()] + bottom - page).max(0.);
-    let half = if down { page / 2. } else { -page / 2. };
-    (scroll + half).clamp(0., end)
+    list_scroll::half_page(&row_tops(rows), scroll, page, bottom, down)
 }
 
-/// ⌃D (`down`) or ⌃U: the message (its index in the list's emails) selected as a list scrolled
-/// `scroll` down (`scroll_of`) on a `page` that tall goes half a page down or up from there. The
-/// selection goes as far as the page does, as Neovim's cursor does, from the middle of the
-/// selected row (`selected`, its place in `rows`), to the message nearest there: it keeps its
-/// place on the page, and where the list can't go as far (at its top or end) it goes on towards
-/// the first or the last. A selection off the page (scrolled away from) goes from the page's
-/// nearest edge; none, from its top. None in a list with no messages.
+/// ⌃D (`down`) or ⌃U: the message (its index in the list's emails) selected as the list goes
+/// half a page from `scroll` (`list_scroll::selected_after_half_page`), from the selected row
+/// (`selected`, its place in `rows`). None in a list with no messages.
 fn selected_after_half_page(
     rows: &[Row],
     selected: Option<usize>,
@@ -1785,24 +1761,23 @@ fn selected_after_half_page(
     page: f32,
     down: bool,
 ) -> Option<usize> {
+    let messages = (rows.iter().enumerate())
+        .filter(|(_, row)| matches!(row, Row::Email(_)))
+        .map(|(place, _)| place);
     let tops = row_tops(rows);
-    let middle = |row: usize| tops[row] + SHEET_HEIGHT / 2.;
-    let from = selected
-        .map_or(scroll, middle)
-        .clamp(scroll, scroll + page.max(0.));
-    let to = if down {
-        from + page / 2.
-    } else {
-        from - page / 2.
-    };
-    rows.iter()
-        .enumerate()
-        .filter_map(|(row, kind)| match kind {
-            Row::Email(index) => Some((row, *index)),
-            _ => None,
-        })
-        .min_by(|(a, _), (b, _)| (middle(*a) - to).abs().total_cmp(&(middle(*b) - to).abs()))
-        .map(|(_, index)| index)
+    let row = list_scroll::selected_after_half_page(
+        &tops,
+        messages,
+        SHEET_HEIGHT,
+        selected,
+        scroll,
+        page,
+        down,
+    )?;
+    match rows[row] {
+        Row::Email(index) => Some(index),
+        _ => None,
+    }
 }
 
 /// How many messages a thread has, on a little stack of two cards: the count on the front one,

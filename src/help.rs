@@ -50,7 +50,10 @@ const SECTIONS: &[Section] = &[
             (&["k", "↑"], "Previous message"),
             (&["h", "l"], "Previous, next section (a mailbox's dates)"),
             (&["g", "G"], "First, last message"),
-            (&["⌃D", "⌃U"], "Half a page down, up, gliding"),
+            (
+                &["⌃D", "⌃U"],
+                "Half a page down, up, gliding (in Contacts too)",
+            ),
             (&["Return", "Space"], "Open the selected message"),
             (
                 &["4j", "4a", "5G"],

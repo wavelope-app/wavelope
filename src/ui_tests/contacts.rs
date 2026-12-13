@@ -1,5 +1,6 @@
 //! Contacts: the toolbar's last tab (5, ⌘5, ⌥Tab past Drafts, the View menu), its index of
-//! everyone who has written, in alphabetical order under their letters, and the keys through it;
+//! everyone who has written, in alphabetical order under their letters, and the keys through it
+//! (⌃D and ⌃U gliding half a page);
 //! a contact's page (their card, the switch between Sort through and News, a new sender's
 //! Approve, their mail under it), opened from the index and from a message (its name, picture and
 //! band's address), and back from it; the search there, which finds contacts.
@@ -61,6 +62,44 @@ pub fn run(ui: &mut Ui) -> Checked {
         &format!("selected contact {last}"),
     )?;
     ui.key_logs("g", "g: the first", &format!("selected contact {first}"))?;
+
+    ui.step("⌃D and ⌃U glide half a page down and up, the selection keeping its place on the page");
+    let ms = Duration::from_millis;
+    ui.wait(ms(300));
+    let card = |id: &str| format!("contact {id} in the list");
+    let before = ui.at(&card(&first)).expect("the first card drawn");
+    ui.key_logs(
+        "ctrl-d",
+        "⌃D: half a page down",
+        "scrolled half a page down",
+    )?;
+    let picked = ui
+        .lines_since()
+        .iter()
+        .rev()
+        .find_map(|line| line.strip_prefix("selected contact ").map(str::to_string));
+    ui.check(
+        "the selection goes as far, to another card",
+        picked.as_ref().is_some_and(|id| *id != first),
+    )?;
+    let picked = picked.unwrap();
+    ui.wait(ms(600));
+    let smoothly = ui.moved_smoothly(&card(&picked));
+    ui.check("its card glides up to where it goes", smoothly)?;
+    let after = ui.at(&card(&picked));
+    ui.check(
+        &format!("where the first was on the page ({before:?}, {after:?})"),
+        after.is_some_and(|(_, y)| (y - before.1).abs() < 60),
+    )?;
+    ui.shot("half-page-down");
+    ui.key_logs(
+        "ctrl-u",
+        "⌃U: back up, the first selected again",
+        &format!("selected contact {first}"),
+    )?;
+    ui.wait(ms(600));
+    let at = ui.at(&card(&first));
+    ui.equals("where it was", at, Some(before))?;
 
     ui.step("⌥Tab goes around the tabs, Contacts the last; the tab and the View menu show it");
     ui.key_logs(
