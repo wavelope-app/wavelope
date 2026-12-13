@@ -223,9 +223,7 @@ impl Store {
             Some(thread) if role == Role::Received => self.thread_for_incoming(
                 thread,
                 mailbox,
-                email.mailbox,
                 sender.as_ref().map(|sender| sender.contact_id),
-                approved,
             )?,
             Some(thread) => thread,
             None => {
@@ -274,7 +272,10 @@ impl Store {
             ],
         )?;
         let id = EmailId(self.connection.last_insert_rowid());
-        // Filing happened before the INSERT. set_thread_state only saw the older messages.
+        // Insert first so holding out every earlier message cannot delete the thread.
+        if role == Role::Received && joins == Some(thread) {
+            self.file_into(thread, id, mailbox, email.mailbox, approved)?;
+        }
         let state = self.thread_state(thread)?.context("the thread is gone")?;
         let filed = role.mailbox_in(state.mailbox);
         if filed != email.mailbox {
@@ -290,6 +291,7 @@ impl Store {
     fn file_into(
         &self,
         thread: ThreadId,
+        arriving: EmailId,
         to: Mailbox,
         came_for: Mailbox,
         approved: bool,
@@ -311,10 +313,25 @@ impl Store {
                     blocked_from,
                     ..ThreadState::at(Mailbox::Blocked)
                 };
-                self.set_thread_state(thread, state)?;
+                self.set_thread_state_except(thread, state, Some(arriving))?;
             }
         } else if let Some(to) = file_new_mail(before.mailbox, to, approved) {
-            self.set_thread_state(thread, ThreadState::at(to))?;
+            match before.mailbox {
+                Some(Mailbox::Trash) => {
+                    self.separate_blocked(thread, before)?;
+                }
+                Some(Mailbox::Blocked) => {
+                    self.separate_blocked(
+                        thread,
+                        ThreadState {
+                            blocked_from: Some(to),
+                            ..before
+                        },
+                    )?;
+                }
+                _ => {}
+            }
+            self.set_thread_state_except(thread, ThreadState::at(to), Some(arriving))?;
         }
         Ok(())
     }
@@ -728,6 +745,10 @@ impl Store {
                     }
                 }
             } else {
+                for thread in store.others_threads_with(contact, Mailbox::Blocked)? {
+                    let before = store.thread_state(thread)?.context("the thread is gone")?;
+                    refiled.extend(store.separate_blocked(thread, before)?);
+                }
                 for thread in store.threads_of(contact, Mailbox::Blocked)? {
                     if let Some((back, _)) = store.put_back(thread)? {
                         refiled.push(Refiled::PutBack(back));
@@ -829,20 +850,26 @@ impl Store {
             if email.thread_id == thread {
                 return Ok(());
             }
-            let into = match email.role {
-                Role::Received => {
-                    let sender = store.sender_of(id)?;
-                    store.thread_for_incoming(
-                        thread,
-                        email.mailbox,
-                        email.mailbox,
-                        sender.as_ref().map(|sender| sender.contact_id),
-                        sender.is_some_and(|sender| sender.approved),
-                    )?
-                }
-                _ => thread,
-            };
-            store.move_to_thread(id, into)
+            if email.role != Role::Received {
+                return store.move_to_thread(id, thread);
+            }
+            let sender = store.sender_of(id)?;
+            let into = store.thread_for_incoming(
+                thread,
+                email.mailbox,
+                sender.as_ref().map(|sender| sender.contact_id),
+            )?;
+            store.move_to_thread(id, into)?;
+            if into == thread {
+                store.file_into(
+                    thread,
+                    id,
+                    email.mailbox,
+                    email.mailbox,
+                    sender.is_some_and(|sender| sender.approved),
+                )?;
+            }
+            Ok(())
         })
     }
 

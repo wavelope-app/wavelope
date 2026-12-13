@@ -182,7 +182,9 @@ What it's for:
   ("Wrote in" the thread's subject; a click opens it there, after the message it came after). `s`
   puts it back in its thread (which comes to Sort through, as new mail would), and so does letting a
   blocked sender in (`q`), but for mail of theirs that was read already, which goes back as it was;
-  `e` holds a sender's mail out of others' threads wherever they are (but the Trash). A message in a
+  `e` holds a sender's mail out of others' threads wherever they are (but the Trash). A reply
+  from someone else or letting one sender in keeps the others' blocked mail in Blocked and
+  their deleted mail in the Trash. A message in a
   thread shows with the others, oldest first, every one in full on a sheet of its own, one under
   the other, close together. The thread's subject (its first message's) is a heading in the middle
   of the page above them all (a long one on more lines, no wider than a sheet), and the sheets

@@ -12,8 +12,8 @@ use super::changes::Change;
 use super::contacts::theirs;
 use super::rows::MAILBOX_OF;
 use super::{
-    ContactId, EmailId, HeldOut, Mailbox, Moved, PutBack, Role, Store, ThreadId, ThreadState,
-    file_new_mail,
+    ContactId, EmailId, HeldOut, Mailbox, Moved, PutBack, Refiled, Role, Store, ThreadId,
+    ThreadState, file_new_mail,
 };
 
 impl Store {
@@ -84,9 +84,7 @@ impl Store {
         &self,
         thread: ThreadId,
         to: Mailbox,
-        came_for: Mailbox,
         sender: Option<ContactId>,
-        approved: bool,
     ) -> Result<ThreadId> {
         let place = self.thread_state(thread)?.context("the thread is gone")?;
         let held_out = match sender {
@@ -98,7 +96,6 @@ impl Store {
             None => false,
         };
         let Some(sender) = sender.filter(|_| held_out) else {
-            self.file_into(thread, to, came_for, approved)?;
             return Ok(thread);
         };
         static SQL: LazyLock<String> = LazyLock::new(|| {
@@ -127,6 +124,22 @@ impl Store {
         let held = self.new_thread(Some(to))?;
         self.set_held_out_of(held, Some(thread))?;
         Ok(held)
+    }
+
+    /// A reply, or letting one of several blocked senders in, can take a conversation out of
+    /// Blocked. Keep the others out of it. A deleted message keeps its original expiry.
+    pub(super) fn separate_blocked(
+        &self,
+        thread: ThreadId,
+        state: ThreadState,
+    ) -> Result<Vec<Refiled>> {
+        let mut separated = Vec::new();
+        while let Some(sender) = self.blocked_sender_in(thread)? {
+            let ids = self.senders_emails_in(thread, sender.contact_id)?;
+            let (out, _) = self.hold_out(&ids, state, None)?;
+            separated.push(Refiled::HeldOut(out));
+        }
+        Ok(separated)
     }
 
     /// Holds a sender's messages (`emails`, all in one thread) out of their thread, on one of
@@ -186,6 +199,10 @@ impl Store {
                 return Ok(None);
             };
             let before = store.thread_state(into)?.context("the thread is gone")?;
+            // The original sender may have been blocked since this message was held out.
+            if store.blocked_sender_in(into)?.is_some() {
+                return Ok(None);
+            }
             let filed = if state.blocked_from.is_some() {
                 None
             } else {

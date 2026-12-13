@@ -119,6 +119,16 @@ impl Store {
     /// Drafts aren't places for a thread, and only Get back to has one in News too: refused.
     /// Returns the messages whose mailbox changed, oldest first. All of it happens, or none.
     pub fn set_thread_state(&self, id: ThreadId, state: ThreadState) -> Result<Vec<Moved>> {
+        self.set_thread_state_except(id, state, None)
+    }
+
+    // An arrival is compared to its mailbox on the server, not the thread's previous one.
+    pub(super) fn set_thread_state_except(
+        &self,
+        id: ThreadId,
+        state: ThreadState,
+        arriving: Option<EmailId>,
+    ) -> Result<Vec<Moved>> {
         if state.mailbox.is_some_and(Mailbox::is_outgoing) {
             bail!("thread {id} can't be in {:?}", state.mailbox);
         }
@@ -162,6 +172,9 @@ impl Store {
             )?;
             let mut moved = Vec::new();
             for (email, role) in store.roles_in(id)? {
+                if Some(email) == arriving {
+                    continue;
+                }
                 let (from, to) = (
                     role.mailbox_in(before.mailbox),
                     role.mailbox_in(state.mailbox),

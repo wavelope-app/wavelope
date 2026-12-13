@@ -520,6 +520,72 @@ fn new_mail_takes_its_thread_where_it_goes_but_from_get_back_to_and_spam() {
 }
 
 #[test]
+fn a_reply_does_not_release_blocked_mail_or_queue_a_spurious_move() {
+    use Mailbox::*;
+    for initial in [Blocked, Trash] {
+        let store = Store::open_in_memory().unwrap();
+        let first = store
+            .insert_incoming(&incoming("a@x.co", "Plans", "", 0))
+            .unwrap();
+        let thread = thread_of(&store, first);
+        let contact = id_of(&store, "a@x.co");
+        store.set_sender_blocked(contact, true).unwrap();
+        if initial == Trash {
+            move_thread(&store, first, Trash);
+        }
+        let reply = store
+            .insert_incoming(&Incoming {
+                thread: Some(thread),
+                ..incoming("b@x.co", "Re: Plans", "", 1)
+            })
+            .unwrap();
+        assert_eq!(place(&store, first), initial);
+        assert_eq!(thread_of(&store, reply), thread);
+        assert_eq!(place(&store, reply), Inbox);
+        assert!(store.pending_changes(reply).unwrap().is_empty());
+        if initial == Trash {
+            assert_eq!(
+                store.pending_changes(first).unwrap(),
+                ["mailbox=blocked", "mailbox=trash"]
+            );
+            continue;
+        }
+        assert_eq!(store.pending_changes(first).unwrap(), ["mailbox=blocked"]);
+        move_thread(&store, reply, Archive);
+        store.set_sender_blocked(contact, false).unwrap();
+        assert_eq!(thread_of(&store, first), thread);
+        assert_eq!(place(&store, first), Archive);
+    }
+}
+
+#[test]
+fn letting_one_sender_in_keeps_the_others_blocked() {
+    let store = Store::open_in_memory().unwrap();
+    let first = store
+        .insert_incoming(&incoming("a@x.co", "Plans", "", 0))
+        .unwrap();
+    let thread = thread_of(&store, first);
+    store
+        .insert_incoming(&incoming("b@x.co", "Other", "", 0))
+        .unwrap();
+    let a = id_of(&store, "a@x.co");
+    let b = id_of(&store, "b@x.co");
+    store.set_sender_blocked(a, true).unwrap();
+    store.set_sender_blocked(b, true).unwrap();
+    let reply = store
+        .insert_incoming(&Incoming {
+            thread: Some(thread),
+            ..incoming("b@x.co", "Re: Plans", "", 1)
+        })
+        .unwrap();
+    store.set_sender_blocked(b, false).unwrap();
+    assert_eq!(place(&store, reply), Mailbox::Inbox);
+    assert_eq!(place(&store, first), Mailbox::Blocked);
+    store.set_sender_blocked(a, false).unwrap();
+    assert_eq!(thread_of(&store, first), thread_of(&store, reply));
+}
+
+#[test]
 fn new_mail_bound_for_spam_or_blocked_is_held_out_of_someone_elses_thread() {
     use Mailbox::*;
     let store = Store::open_in_memory().unwrap();
