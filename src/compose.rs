@@ -54,7 +54,7 @@ use crate::layout;
 use crate::layout::Layout;
 use crate::mail::{self, MailAction, MailEvent};
 use crate::margin::{self, Side, Who};
-use crate::pills::{self, ReplyToCue};
+use crate::pills;
 use crate::rich::Rich;
 use crate::spelling::{self, Language};
 use crate::spelling_walk::{Direction, SpellingWalk};
@@ -302,20 +302,12 @@ enum PillEdit {
         address: Address,
         typed: String,
     },
-    /// A Reply-To's address at `index`, swapped for its sender's: `from`, to put back.
-    Swapped {
-        field: Field,
-        index: usize,
-        from: Address,
-    },
 }
 
 impl PillEdit {
     fn field(&self) -> Field {
         match self {
-            PillEdit::Added { field, .. }
-            | PillEdit::Removed { field, .. }
-            | PillEdit::Swapped { field, .. } => *field,
+            PillEdit::Added { field, .. } | PillEdit::Removed { field, .. } => *field,
         }
     }
 }
@@ -480,9 +472,6 @@ pub struct ComposeView {
     /// The pill taken out to edit (a double-click): where it was, and as it was, for Escape.
     /// Finished, it goes back in its place.
     editing: Option<(Field, usize, Address)>,
-    /// A reply to a message that asked for replies at another address than its sender's: that
-    /// address's pill has the cue (`pills::ReplyToCue`).
-    reply_to: Option<ReplyToCue>,
     _save_task: Option<Task<()>>,
     _subscriptions: Vec<Subscription>,
 }
@@ -573,11 +562,6 @@ impl ComposeView {
                 .log_err("read the contacts")
                 .unwrap_or_default(),
         );
-        // What a reply answers, if it asked for replies elsewhere.
-        let reply_to = draft
-            .in_reply_to
-            .and_then(|id| store.email(id).log_err("read what's answered").flatten())
-            .and_then(|email| ReplyToCue::of(&email));
         let subject = new_field(Field::Subject, &draft.subject, window, cx);
         let body = new_field(Field::Body, &draft.body, window, cx);
         // Written as rich text: a reply's quote, a draft's formatting.
@@ -678,7 +662,6 @@ impl ComposeView {
             selected_pill: None,
             pill_edits: Vec::new(),
             editing: None,
-            reply_to,
             _save_task: None,
             _subscriptions: subscriptions,
         };
@@ -915,37 +898,6 @@ impl ComposeView {
         }
     }
 
-    /// A click on the ↩ of the Reply-To's pill: the reply goes to the sender's address instead.
-    fn swap_reply_to(
-        &mut self,
-        field: Field,
-        index: usize,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
-        let Some(cue) = &self.reply_to else {
-            return;
-        };
-        let sender = cue.sender.clone();
-        let Some(pill) = field
-            .slot()
-            .and_then(|slot| self.pills[slot].get_mut(index))
-        else {
-            return;
-        };
-        let from = std::mem::replace(pill, sender.clone());
-        debug_log(format_args!(
-            "swapped {} for {} in {}",
-            from.email,
-            sender.email,
-            field.name()
-        ));
-        self.pill_edits
-            .push(PillEdit::Swapped { field, index, from });
-        self.selected_pill = None;
-        self.pills_changed(field, window, cx);
-    }
-
     /// ⌘Z, after a change to the pills: it's taken back, and what was typed then with it.
     fn undo_pills(&mut self, edit: PillEdit, window: &mut Window, cx: &mut Context<Self>) {
         let field = edit.field();
@@ -963,7 +915,7 @@ impl ComposeView {
                         field.name()
                     ));
                 }
-                Some(typed)
+                typed
             }
             PillEdit::Removed {
                 index,
@@ -978,20 +930,11 @@ impl ComposeView {
                     field.name()
                 ));
                 pills.insert(index.min(pills.len()), address);
-                Some(typed)
-            }
-            PillEdit::Swapped { index, from, .. } => {
-                debug_log(format_args!("put back {} in {}", from.email, field.name()));
-                if let Some(pill) = pills.get_mut(index) {
-                    *pill = from;
-                }
-                None
+                typed
             }
         };
-        if let Some(typed) = typed {
-            self.field(field)
-                .update(cx, |input, cx| input.set_text(&typed, typed.len(), cx));
-        }
+        self.field(field)
+            .update(cx, |input, cx| input.set_text(&typed, typed.len(), cx));
         self.selected_pill = None;
         self.pills_changed(field, window, cx);
         self.suggest(field, cx);
@@ -1681,7 +1624,7 @@ impl ComposeView {
     }
 
     /// A field's pills (`pills.rs`): a click selects one, a double-click takes it out to edit, its
-    /// × takes it away, the ↩ of a Reply-To's swaps it for the sender's address.
+    /// × takes it away.
     fn render_pills(&self, field: Field, cx: &mut Context<Self>) -> Vec<AnyElement> {
         let theme = theme(cx).clone();
         let selected = self
@@ -1691,8 +1634,6 @@ impl ComposeView {
         (self.pills(field).iter().enumerate())
             .map(|(index, address)| {
                 let (kind, label) = pills::label(address, &self.contacts);
-                let cue = (self.reply_to.as_ref())
-                    .filter(|cue| cue.address.eq_ignore_ascii_case(&address.email));
                 let picture = (kind == pills::Kind::Contact)
                     .then(|| pills::contact_of(address, &self.contacts))
                     .flatten()
@@ -1701,9 +1642,8 @@ impl ComposeView {
                     kind,
                     label,
                     address: address.email.clone(),
-                    tip: pills::tip(address, kind, &self.contacts, cue),
+                    tip: pills::tip(address, kind, &self.contacts),
                     selected: selected == Some(index),
-                    cue: cue.map(|cue| cue.elsewhere),
                     picture,
                 };
                 let down = cx.listener(move |this, event: &MouseDownEvent, window, cx| {
@@ -1722,13 +1662,7 @@ impl ComposeView {
                     this.focus_field(field, true, window, cx);
                     this.remove_pill(field, index, false, window, cx);
                 });
-                let swap = cx.listener(move |this, _: &MouseDownEvent, window, cx| {
-                    cx.stop_propagation();
-                    window.prevent_default();
-                    this.focus_field(field, true, window, cx);
-                    this.swap_reply_to(field, index, window, cx);
-                });
-                pills::render(field.name(), look, down, remove, swap, &theme)
+                pills::render(field.name(), look, down, remove, &theme)
             })
             .collect()
     }

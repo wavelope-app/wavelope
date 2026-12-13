@@ -140,7 +140,7 @@ const SCENARIOS: &[Scenario] = &[
         reply: None,
     },
     Scenario {
-        subject: "Reply-To at another domain: in red, over To",
+        subject: "Reply-To at another domain: a row over To",
         messages: &[Message {
             reply_to: "Tom Becker <t.becker@mailbox.example>",
             ..message(
@@ -153,7 +153,7 @@ const SCENARIOS: &[Scenario] = &[
         reply: None,
     },
     Scenario {
-        subject: "Reply-To at the sender's own domain: in gray, a Cc too",
+        subject: "Reply-To at the sender's own domain, a Cc too",
         messages: &[Message {
             reply_to: "Weber Office <office@weber.example>",
             cc: &[DANIEL],
@@ -386,7 +386,7 @@ mod tests {
         );
         let cc = memo("Only in Cc: you in the Cc row, Daniel in To").unwrap();
         assert_eq!(cc, "to Daniel Varga; cc you");
-        let elsewhere = memo("Reply-To at another domain: in red, over To").unwrap();
+        let elsewhere = memo("Reply-To at another domain: a row over To").unwrap();
         assert!(elsewhere.starts_with("reply to t.becker@mailbox.example (elsewhere)"));
         let lukas = store.sender("lukas@brandt.example").unwrap().unwrap();
         assert!(!lukas.approved, "a new sender");

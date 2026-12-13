@@ -1,17 +1,12 @@
 //! Recipients in To, Cc and Bcc as pills, the operator's pick from
-//! `references/address-pills.html` (Outlined, the Reply-To's cue on the pill alone, long lists
-//! wrapping), and since, a contact's picture at its left end (theirs or their face: `avatars.rs`):
+//! `references/address-pills.html` (Outlined, long lists wrapping), and since, a contact's picture
+//! at its left end (theirs or their face: `avatars.rs`):
 //! each a rounded outline in the accent's tint, with its contact's name, and an × to take it
 //! away. An address no contact has is a gray pill of the address (in mono); what
 //! isn't an address at all is red, a wavy line under it, to fix before sending. Selected (⌫, ←, a
 //! click), a pill fills with the tint and shows its address too, so which of a contact's it is
-//! shows before sending.
-//!
-//! A reply to a message asking for replies at another address than its sender's has that
-//! address in To with a ↩ on its pill, red (and a red ring) where its domain isn't the sender's,
-//! gray where it is; under the mouse it says where the message came from, and a click on the ↩
-//! replies there instead (`ComposeView::swap_reply_to`). The thread shows the same in its memo
-//! (`memo.rs`).
+//! shows before sending. A reply's Reply-To in To is a pill as any other: the thread's memo says
+//! where the message asked for replies (`memo.rs`).
 //!
 //! What's typed, picked and taken away is `ComposeView`'s; here, what a pill is and how it looks.
 
@@ -25,8 +20,7 @@ use gpui::{
 use crate::address::{self, Address};
 use crate::layout::log_position;
 use crate::margin;
-use crate::memo;
-use crate::store::{Contact, Email};
+use crate::store::Contact;
 use crate::theme::{self, Theme, UI_SCALE, ui_px};
 use crate::ui::{self, icon};
 
@@ -35,9 +29,8 @@ pub const HEIGHT: f32 = 28.5;
 /// The picture at its left end, across: the room around it inside the pill as on its left.
 pub const PICTURE: f32 = HEIGHT * UI_SCALE - 6.;
 const SIZE: f32 = 15.;
-/// The × at its end, and the ↩ at its start, across.
+/// The × at its end, across.
 const REMOVE: f32 = 22.;
-const CUE: f32 = 20.;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Kind {
@@ -47,27 +40,6 @@ pub enum Kind {
     Unknown,
     /// Not an address at all: red, to fix before sending.
     Invalid,
-}
-
-/// A reply to a message that asks for replies at another address than its sender's: that
-/// address, the sender's, and whether it's at another domain (red) or theirs (gray).
-#[derive(Clone, Debug, PartialEq)]
-pub struct ReplyToCue {
-    pub address: String,
-    pub sender: Address,
-    pub elsewhere: bool,
-}
-
-impl ReplyToCue {
-    /// For a reply to `email` (`memo::reply_to_of`, its first address).
-    pub fn of(email: &Email) -> Option<Self> {
-        let reply_to = memo::reply_to_of(email)?;
-        Some(ReplyToCue {
-            address: reply_to.addresses.first()?.email.clone(),
-            sender: email.from.clone(),
-            elsewhere: reply_to.elsewhere,
-        })
-    }
 }
 
 /// The contact among `contacts` whose `address` is.
@@ -101,20 +73,7 @@ pub fn label(address: &Address, contacts: &[Contact]) -> (Kind, String) {
 }
 
 /// What the mouse resting on a pill says.
-pub fn tip(
-    address: &Address,
-    kind: Kind,
-    contacts: &[Contact],
-    cue: Option<&ReplyToCue>,
-) -> String {
-    if let Some(cue) = cue {
-        let who = cue.sender.short();
-        return format!(
-            "{who}'s message asked for replies here (Reply-To).\nIt came from {}.\nClick ↩ to \
-             reply there instead.",
-            cue.sender.email
-        );
-    }
+pub fn tip(address: &Address, kind: Kind, contacts: &[Contact]) -> String {
     match kind {
         Kind::Invalid => "Not an address: double-click to fix it".into(),
         Kind::Unknown => format!("{}\nNo contact has this address", address.email),
@@ -143,22 +102,18 @@ pub struct Look {
     pub address: String,
     pub tip: String,
     pub selected: bool,
-    /// The Reply-To's ↩ on it: at another domain than the sender's (red), or not.
-    pub cue: Option<bool>,
     /// Its contact's picture (or face), at its left end: a contact's pill's.
     pub picture: Option<Arc<Image>>,
 }
 
-/// The pill `look`, logged as `pill A in FIELD`, its × as `remove A from FIELD`, its ↩ as
-/// `reply-to cue of A` and its picture as `picture on pill A in FIELD` (where they are, for the
-/// tests to click and look at). `down` runs as it's pressed (a
-/// click selects it, a double-click edits it), `remove` as its × is, `cue` as its ↩ is.
+/// The pill `look`, logged as `pill A in FIELD`, its × as `remove A from FIELD` and its picture
+/// as `picture on pill A in FIELD` (where they are, for the tests to click and look at). `down`
+/// runs as it's pressed (a click selects it, a double-click edits it), `remove` as its × is.
 pub fn render(
     field: &'static str,
     look: Look,
     down: impl Fn(&MouseDownEvent, &mut Window, &mut App) + 'static,
     remove: impl Fn(&MouseDownEvent, &mut Window, &mut App) + 'static,
-    cue: impl Fn(&MouseDownEvent, &mut Window, &mut App) + 'static,
     theme: &Theme,
 ) -> AnyElement {
     let Look {
@@ -167,11 +122,10 @@ pub fn render(
         address,
         tip,
         selected,
-        cue: reply_to,
         picture,
     } = look;
     let transparent = Hsla::transparent_black();
-    let (background, mut border, mut width, text) = match (kind, selected) {
+    let (background, border, width, text) = match (kind, selected) {
         (Kind::Invalid, selected) => (
             theme.danger_background,
             if selected { theme.danger } else { transparent },
@@ -182,9 +136,6 @@ pub fn render(
         (Kind::Contact, false) => (theme.sheet, theme.pill_line, 1., theme.text),
         (Kind::Unknown, false) => (theme.hover, theme.border, 1., theme.text),
     };
-    if reply_to == Some(true) && !selected {
-        (border, width) = (theme.danger, 1.5);
-    }
     let x_color = match (kind, selected) {
         (Kind::Invalid, _) => theme.danger,
         (_, true) => theme.pill_text,
@@ -220,28 +171,6 @@ pub fn render(
                 .text_decoration_wavy()
                 .text_decoration_color(theme.danger.opacity(0.7))
         });
-    let badge = reply_to.map(|elsewhere| {
-        let what = format!("reply-to cue of {address}");
-        div()
-            .id(SharedString::from(what.clone()))
-            .relative()
-            .flex_none()
-            .size(px(CUE))
-            .ml(px(-6.))
-            .rounded_full()
-            .bg(if elsewhere {
-                theme.danger
-            } else {
-                theme.secondary_text
-            })
-            .flex()
-            .items_center()
-            .justify_center()
-            .cursor_pointer()
-            .child(icon("icons/reply.svg", 12., theme.sheet))
-            .on_mouse_down(MouseButton::Left, cue)
-            .child(position(what))
-    });
     let remove_what = format!("remove {address} from {field}");
     let x = div()
         .id(SharedString::from(remove_what.clone()))
@@ -288,7 +217,6 @@ pub fn render(
         .tooltip(ui::tooltip_text(tip))
         .on_mouse_down(MouseButton::Left, down)
         .children(picture)
-        .children(badge)
         .child(shown)
         .child(x)
         .child(position(what))
@@ -348,23 +276,13 @@ mod tests {
     }
 
     #[test]
-    fn its_tip_says_which_address_and_where_a_reply_to_came_from() {
+    fn its_tip_says_which_address_of_theirs_it_is() {
         let contacts = [jana()];
         let other = Address::new("", "jana@praca.example");
         assert_eq!(
-            tip(&other, Kind::Contact, &contacts, None),
+            tip(&other, Kind::Contact, &contacts),
             "Jana Nováková · jana@praca.example\nAnother of their addresses (the first is \
              jana.novakova@zoznam.sk)"
-        );
-        let cue = ReplyToCue {
-            address: "maria.chen.payments@gmail.com".into(),
-            sender: Address::new("Maria Chen", "maria@acme-design.co"),
-            elsewhere: true,
-        };
-        let payments = Address::new("", "maria.chen.payments@gmail.com");
-        assert!(
-            tip(&payments, Kind::Unknown, &contacts, Some(&cue))
-                .starts_with("Maria Chen's message asked for replies here")
         );
     }
 }

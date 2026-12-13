@@ -11,7 +11,7 @@ What it's for:
 - **Spam review that shows who it is.** A new (or blocked) sender's whole address is in a band over
   their message, under its subject (purple for a new sender, as their name is in a list), with
   Approve and Block; `c` copies any sender's, and a Reply-To that differs from the sender is a row
-  of its own at the top of the sheet, red where it's at another domain than theirs.
+  of its own at the top of the sheet.
 - **No screener.** Mail from senders you haven't approved lands in the inbox anyway, among the
   rest by its date, the sender's name in purple with a glowing question mark in a circle before
   it until they're approved, and never loads remote images or other external content. `q`
@@ -138,8 +138,8 @@ What it's for:
   on mine) in rows, as compose has them, a hairline under them: "you" first, in bold, then the
   others by name, their card as the mouse rests on one (no contact: their address), the address
   where there's no name. A Reply-To that isn't the sender is a row over them, "Reply to" and its
-  address: red where its domain isn't the sender's (its tooltip saying where the message came
-  from); gray where it is (a company's hello@). Every message has one, to you alone ("To you")
+  address, as plain as the others; its tooltip says where the message came from, and where
+  that's at another domain, to check it's theirs. Every message has one, to you alone ("To you")
   and yours to one person too (a reply to one of a group, or to a Reply-To, says whom). One
   naming nobody, you had in Bcc: "Bcc you" (`references/recipients.html`, Memo).
 - **Labels, stamped on the page.** Where a thread is and who sent it are stamped in the top right
@@ -239,9 +239,7 @@ What it's for:
   again or ⌦ takes it away, ← and → go along them (past the last, back to typing), a double-click
   takes one out into what's typed to fix it, and ⌘Z takes the last of those back. The mouse
   resting on one says its address. A reply to a message that asks for replies at another address
-  than its sender's has that address in To with a ↩ on its pill: red, and a red ring, where it's at
-  another domain; gray at the sender's own. Resting on it says where the message came from, and a
-  click on the ↩ replies there instead (⌘Z, back).
+  than its sender's has that address in To, a pill as any other (the thread's memo says so).
 - **Writing in rich text**, with no markers: what's written looks as it will. `⌘B`, `⌘I`, `⌘⇧X`
   and `⌘E` make the selection (or what's typed next) bold, italic, struck through or monospaced;
   `⌘⌥1`–`⌘⌥3` a heading and `⌘⌥0` text again; `⌘⇧8` and `⌘⇧7` a bulleted or numbered list, as
@@ -553,7 +551,7 @@ and `q` have none (`⌘E` is monospaced while writing, `⌘Q` quits), nor has `w
 | `underline.rs` | the line under the open drawer's name, thinning out to a point on the left and a soft tip on the right, drawn in as it opens (its outline unit tested) |
 | `email_view.rs` | a message on its sheet: body, attachments, marking it read in its corner; the band over a new or blocked sender's (their address, what doesn't load, Approve and Block); its thread, every message in full, the current one with the gold dot; in the Trash, "Permanently delete this thread" under it |
 | `margin.rs` | who wrote a message, beside its sheet: their picture, name and when, theirs on the left, mine on the right; a click on theirs shows their contact's page |
-| `memo.rs` | who a message went to, at the top of its sheet: To, Cc, Bcc on mine, and a Reply-To that isn't the sender, red at another domain (what it says unit tested) |
+| `memo.rs` | who a message went to, at the top of its sheet: To, Cc, Bcc on mine, and a Reply-To that isn't the sender (what it says unit tested) |
 | `labels.rs` | a thread's labels (where it is, who sent it, a newsletter), stamped in the top right of its page (Newsletter stuck on it), staying there as it scrolls |
 | `labels/stamp.rs` | a label's stamp as SVG: its frame, icon and letters (the font's outlines), turned and rough at the edge; or a sticker, filled, clean cut, with a shadow (no gpui: unit tested) |
 | `fold.rs` | an unread message's folded corner, in a list and open, turning over as it's read or unread (shared by every view: `Folds`); the sheet's paper and shadow while it's folded |
@@ -563,7 +561,7 @@ and `q` have none (`⌘E` is monospaced while writing, `⌘Q` quits), nor has `w
 | `shake.rs` | a message shaking its head at a move it refuses (to where it is already): its sheet or row from side to side, wherever it's drawn (`Shakes`) |
 | `email_window.rs` | a message in a window of its own |
 | `compose.rs` | writing a message, on a page of its own or at the bottom of a thread: drafts, language (and the keyboard), signature, sending, its buttons along the bottom of its sheet, contacts suggested under To, Cc and Bcc, and their recipients as pills (typed, picked, selected, taken away, taken back) |
-| `pills.rs` | a recipient's pill in To, Cc and Bcc: what it is (a contact's, an address no contact has, not an address), what it says, its tip, and the Reply-To's ↩ on a reply's (what it says unit tested) |
+| `pills.rs` | a recipient's pill in To, Cc and Bcc: what it is (a contact's, an address no contact has, not an address), what it says and its tip (unit tested) |
 | `settings_page.rs` | identity, signatures, language rules, diacritics as you type (its switch) |
 | `help.rs` | the keyboard shortcuts panel |
 | `keys.rs` | the mail actions and their key bindings (`on_mail_actions` hooks them up in a window) |

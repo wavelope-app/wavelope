@@ -2,9 +2,8 @@
 //! suggested for what was typed, if there is one), Tab the last; an address no contact has is a
 //! gray pill, what isn't an address a red one; ⌫ from what's typed selects the last, ⌫ again
 //! takes it away, ⌘Z puts it back; ← and ⌦; a click on a pill's × takes it away; a long list
-//! wraps. A reply to the lookalike's invoice, whose Reply-To is at Gmail, has its address in To
-//! with the red ↩, and a click on that replies to the sender's address instead (⌘Z, back). A
-//! reply goes to everyone: the moodboard's has Sarah in Cc, and her × narrows it. A double-click
+//! wraps. A reply to the lookalike's invoice, whose Reply-To is at Gmail, has its address in To,
+//! a pill as any other (the memo says where it asked for replies). A reply goes to everyone: the moodboard's has Sarah in Cc, and her × narrows it. A double-click
 //! to edit one is the VM's (macOS counts the clicks).
 
 use std::time::Duration;
@@ -152,7 +151,7 @@ pub fn run(ui: &mut Ui) -> Checked {
     ui.key_logs("cmd-w", "⌘W closes it, kept", "closed compose")?;
 
     ui.step(
-        "A reply to the lookalike's invoice goes to its Reply-To at Gmail, its pill marked red",
+        "A reply to the lookalike's invoice goes to its Reply-To at Gmail, a pill as any other",
     );
     ui.key_logs("shift-x", "⇧X opens Spam", "showed tab junk")?;
     let found = select(ui, lookalike);
@@ -166,38 +165,9 @@ pub fn run(ui: &mut Ui) -> Checked {
     ui.wait(ms(500));
     let pill = ui.at("pill maria.chen.payments@gmail.com in to");
     ui.check("To has the address it asked for replies at", pill.is_some())?;
-    let cue = ui.at("reply-to cue of maria.chen.payments@gmail.com");
-    ui.check(
-        "with the ↩ on its pill, before its name",
-        matches!((cue, pill), (Some((cx, cy)), Some((px, py))) if cx < px && cy == py),
-    )?;
+    let cue = ui.log_has("reply-to cue of ");
+    ui.check("no ↩ on its pill", !cue)?;
     ui.shot("reply-to");
-
-    ui.step("A click on the ↩ replies to the sender's address instead; ⌘Z, back");
-    ui.log_mark();
-    ui.click(cue.unwrap());
-    let swapped =
-        ui.log_since("swapped maria.chen.payments@gmail.com for maria@acme-design.co in to");
-    ui.check("the sender's address in its place", swapped)?;
-    ui.wait(ms(300));
-    ui.shot("swapped");
-    let to = draft_to(ui);
-    ui.equals(
-        "the draft goes to where it came from",
-        to.as_str(),
-        "Maria Chen <maria@acme-design.co>",
-    )?;
-    ui.key_logs(
-        "cmd-z",
-        "⌘Z puts the Reply-To back",
-        "put back maria.chen.payments@gmail.com in to",
-    )?;
-    let to = draft_to(ui);
-    ui.equals(
-        "and the draft has it again",
-        to.as_str(),
-        "Maria Chen <maria.chen.payments@gmail.com>",
-    )?;
     ui.key_logs("cmd-w", "⌘W closes it, kept", "closed compose")?;
     // Its envelope lands in Drafts first.
     ui.wait(ms(1300));

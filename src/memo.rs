@@ -4,10 +4,9 @@
 //! mouse resting on one showing their card and a click their page (`margin::to_contact`), as
 //! beside a sheet; with no contact, the address in a tooltip; with no name, the address itself.
 //!
-//! A Reply-To that isn't the sender is a row of its own over them, "Reply to": in red where its
-//! domain isn't the sender's (the lookalike's invoice that wants its money elsewhere), its tooltip
-//! saying where the message came from, and gray where it is (a company's hello@ answering for its
-//! newsletter@). This was a red line under their name in the margin.
+//! A Reply-To that isn't the sender is a row of its own over them, "Reply to", its addresses, as
+//! plain as the others: its tooltip says where the message came from, and at another domain than
+//! the sender's (the lookalike's invoice that wants its money elsewhere), to check it's theirs.
 //!
 //! Every message has one, a message to me alone too ("To you"), and mine to one person: in a
 //! thread of several, that it went to them alone is worth seeing, and where it went (a Reply-To
@@ -52,7 +51,7 @@ pub struct ReplyTo {
     pub addresses: Vec<Address>,
     /// The address the message came from.
     pub sender: String,
-    /// One of them is at another domain than the sender's: red, with a word on checking it.
+    /// One of them is at another domain than the sender's: its tooltip says to check it.
     pub elsewhere: bool,
 }
 
@@ -273,11 +272,6 @@ fn names(people: &[Person], email: EmailId, theme: &Theme) -> AnyElement {
 pub fn render(memo: &Memo, email: EmailId, theme: &Theme) -> AnyElement {
     let mut rows: Vec<AnyElement> = Vec::new();
     if let Some(reply_to) = &memo.reply_to {
-        let (color, weight) = if reply_to.elsewhere {
-            (theme.danger, FontWeight::SEMIBOLD)
-        } else {
-            (theme.secondary_text, FontWeight::NORMAL)
-        };
         // The addresses themselves: what to check.
         let addresses: Vec<&str> = reply_to
             .addresses
@@ -299,18 +293,15 @@ pub fn render(memo: &Memo, email: EmailId, theme: &Theme) -> AnyElement {
         };
         rows.push(
             row(
-                label("Reply to", theme)
-                    .text_color(color)
-                    .font_weight(weight)
-                    .into_any_element(),
+                label("Reply to", theme).into_any_element(),
                 div()
                     .id(("reply to", email.0 as u64))
-                    .flex()
-                    .items_center()
-                    .gap(px(6.))
                     .tooltip(ui::tooltip_text(tip))
-                    .child(icon("icons/reply.svg", 16., color))
-                    .child(ui::text_with_addresses(addresses, color, weight)),
+                    .child(ui::text_with_addresses(
+                        addresses,
+                        theme.text,
+                        FontWeight::NORMAL,
+                    )),
             )
             .into_any_element(),
         );
@@ -455,7 +446,7 @@ mod tests {
     }
 
     #[test]
-    fn a_reply_to_elsewhere_is_red_and_at_the_same_domain_gray() {
+    fn a_reply_to_says_whether_its_at_another_domain() {
         let elsewhere = email(
             Role::Received,
             "Me <me@example.com>",

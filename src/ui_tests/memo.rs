@@ -1,7 +1,7 @@
 //! Who a message went to, at the top of its sheet (`memo.rs`): a group message names everyone,
-//! me first as "you", a name showing its contact's card as the mouse rests on it; a Reply-To at
-//! the same domain as the sender gray, and at another (the lookalike's invoice, in Spam) red,
-//! with a word on checking it; a message to me alone says so, and mine to one person.
+//! me first as "you", a name showing its contact's card as the mouse rests on it; a Reply-To,
+//! a row over them, at the same domain as the sender or at another (the lookalike's invoice, in
+//! Spam), its tooltip saying to check it; a message to me alone says so, and mine to one person.
 
 use std::time::Duration;
 
@@ -64,7 +64,7 @@ pub fn run(ui: &mut Ui) -> Checked {
     ui.mouse_to((at.0, at.1 + 400));
     ui.key_logs("escape", "Escape: the list", "showed list")?;
 
-    ui.step("A Reply-To at the sender's own domain is a gray row over the others");
+    ui.step("A Reply-To at the sender's own domain is a row over the others");
     let found = select(ui, moodboard);
     ui.check("Maria's moodboard", found)?;
     ui.key_logs(
@@ -79,7 +79,7 @@ pub fn run(ui: &mut Ui) -> Checked {
     ui.shot("reply-to-same-domain");
     ui.key_logs("escape", "Escape: the list", "showed list")?;
 
-    ui.step("A Reply-To at another domain is red: the lookalike's invoice, in Spam");
+    ui.step("A Reply-To at another domain: the lookalike's invoice, in Spam");
     ui.key_logs("shift-x", "⇧X shows Spam", "showed tab junk")?;
     let found = select(ui, lookalike);
     ui.check("the invoice", found)?;
