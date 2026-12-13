@@ -77,6 +77,20 @@ pub fn run(ui: &mut Ui) -> Checked {
     )?;
     let mailbox = ui.mailbox_of(contract);
     ui.equals("to the inbox", mailbox.as_str(), "inbox")?;
+    // The archive's drawer, come up for the undo, gone back down.
+    ui.wait(Duration::from_millis(1_500));
+    ui.advance(Duration::from_millis(3_200));
+    ui.wait(Duration::from_millis(600));
+    let down = ui.log_since("drawer archive went back down");
+    ui.check("the archive's drawer, come up for it, back down", down)?;
+    ui.shot("dark-sent");
+    ui.key_logs(
+        "cmd-4",
+        "⌘4: Contacts, its drawers dark",
+        "showed tab contacts",
+    )?;
+    ui.wait(Duration::from_millis(600));
+    ui.shot("dark-contacts");
     ui.key_logs(
         "0 enter",
         "back to the system's appearance, the ⋮ menu's first row",

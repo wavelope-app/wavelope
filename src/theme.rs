@@ -154,6 +154,10 @@ pub struct Theme {
     /// through and Get back to always look like an empty one (`Theme::drawer`).
     pub sort_through: DrawerColors,
     pub get_back_to: DrawerColors,
+    /// Sent's and Approved's drawers: a light green, the line under their names Sent's.
+    pub light_green: DrawerColors,
+    /// New senders' drawer: New sender's purple, its letters white.
+    pub purple: DrawerColors,
     pub empty_drawer: DrawerColors,
     /// A neutral gray: the line under the archive's name over its list (`stroke`).
     pub gray: DrawerColors,
@@ -270,8 +274,8 @@ impl Theme {
     }
 
     /// The colors of a drawer (`navigation::Tab::drawers`): Sort through's yellow, Get back to's
-    /// red; the others as an empty one is, full or not (the page's own color, a hairline round
-    /// it), the line under the archive's name gray, Sent's and Drafts' their own.
+    /// red, Sent's light green; the others as an empty one is, full or not (the page's own color,
+    /// a hairline round it), the line under the archive's name gray, Drafts' its own.
     pub fn drawer(&self, mailbox: Mailbox) -> DrawerColors {
         let plain = |stroke: Hsla| DrawerColors {
             stroke,
@@ -280,7 +284,7 @@ impl Theme {
         match mailbox {
             Mailbox::Inbox => self.sort_through,
             Mailbox::Later => self.get_back_to,
-            Mailbox::Sent => plain(self.sections.sent),
+            Mailbox::Sent => self.light_green,
             Mailbox::Drafts => plain(self.sections.drafts),
             Mailbox::Archive
             | Mailbox::Junk
@@ -290,18 +294,17 @@ impl Theme {
         }
     }
 
-    /// The colors of one of Contacts' drawers: as an empty drawer is (the page's own color, a
-    /// hairline round it), the line under its name the group's (the tab's rose, New sender's
-    /// purple, Blocked's).
+    /// The colors of one of Contacts' drawers: Approved's light green (Sent's), New senders'
+    /// purple (New sender's); Blocked's as an empty drawer is (the page's own color, a hairline
+    /// round it), the line under its name Blocked's.
     pub fn contacts_drawer(&self, group: ContactStatus) -> DrawerColors {
-        let stroke = match group {
-            ContactStatus::Known => self.sections.contacts,
-            ContactStatus::New => self.new_sender,
-            ContactStatus::Blocked => self.sections.blocked,
-        };
-        DrawerColors {
-            stroke,
-            ..self.empty_drawer
+        match group {
+            ContactStatus::Known => self.light_green,
+            ContactStatus::New => self.purple,
+            ContactStatus::Blocked => DrawerColors {
+                stroke: self.sections.blocked,
+                ..self.empty_drawer
+            },
         }
     }
 
@@ -369,6 +372,16 @@ impl Theme {
                 (0.880, 0.155, 93.),
                 (0.360, 0.080, 75.),
                 (0.840, 0.165, 88.),
+            ),
+            light_green: drawer(
+                (0.910, 0.075, 148.),
+                (0.360, 0.080, 150.),
+                (0.660, 0.160, 148.),
+            ),
+            purple: drawer(
+                (0.560, 0.190, 305.),
+                (0.990, 0.010, 305.),
+                (0.540, 0.200, 305.),
             ),
             get_back_to: drawer(
                 (0.635, 0.195, 27.),
@@ -466,6 +479,16 @@ impl Theme {
                 (0.760, 0.125, 90.),
                 (0.240, 0.045, 80.),
                 (0.740, 0.120, 90.),
+            ),
+            light_green: drawer(
+                (0.740, 0.095, 150.),
+                (0.230, 0.045, 150.),
+                (0.700, 0.140, 150.),
+            ),
+            purple: drawer(
+                (0.520, 0.150, 305.),
+                (0.950, 0.012, 305.),
+                (0.740, 0.150, 305.),
             ),
             get_back_to: drawer(
                 (0.580, 0.140, 27.),
