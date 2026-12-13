@@ -468,7 +468,8 @@ fn pictures(rich: &Rich, email: &Email, store: &Store) -> HashMap<String, ImageR
                 (attachments.iter())
                     .find(|attachment| attachment.content_id.as_deref() == Some(content_id))
                     .and_then(|attachment| {
-                        attachments::download(store, attachment)
+                        store
+                            .download(attachment)
                             .log_err(format_args!("download the inline image {source}"))
                     })
                     .map(|path| ImageRequest::File(path.into()))

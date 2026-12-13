@@ -556,6 +556,7 @@ and `q` have none (`⌘E` is monospaced while writing, `⌘Q` quits), nor has `w
 | `store/schema.rs` | the tables (`SCHEMA`) and every change to them since (`MIGRATIONS`) |
 | `store/model.rs` | what the rest of the app reads and writes: a message (whole, or as a list row), attachments, senders, drafts |
 | `store/mailbox.rs` | the mailboxes, as the database names them |
+| `store/cache.rs` | downloaded attachments, each in its own private folder beside the database |
 | `store/changes.rs` | moving a message and marking it read, the Trash emptied (or a thread in it deleted: `Purge`), and the changes the server's told of (`Change`, `pending_changes`) |
 | `store/settings.rs` | who mail is sent as, signatures, language rules, the spellchecker's words, settings |
 | `store/rows.rs` | the columns each query reads, and the structs made from them |

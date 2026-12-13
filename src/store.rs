@@ -16,6 +16,7 @@ use rusqlite::{Connection, OptionalExtension, params};
 
 use crate::rich;
 
+mod cache;
 mod changes;
 mod contacts;
 mod drafts;
@@ -85,7 +86,7 @@ impl Store {
             Connection::open(path).with_context(|| format!("opening {}", path.display()))?;
         connection.pragma_update(None, "journal_mode", "WAL")?;
         connection.pragma_update(None, "synchronous", "NORMAL")?;
-        Self::with_connection(connection, Some(path.to_path_buf()))
+        Self::with_connection(connection, Some(path.canonicalize()?))
     }
 
     #[cfg(test)]
@@ -614,7 +615,6 @@ impl Store {
         Ok(rows.collect::<rusqlite::Result<_>>()?)
     }
 
-    #[cfg(test)]
     pub fn attachment(&self, id: i64) -> Result<Option<Attachment>> {
         Ok(self
             .connection
@@ -636,14 +636,6 @@ impl Store {
                 |row| row.get(0),
             )
             .optional()?)
-    }
-
-    pub fn set_attachment_path(&self, id: i64, path: &Path) -> Result<()> {
-        self.connection.execute(
-            "UPDATE attachments SET path = ?2 WHERE id = ?1",
-            params![id, path.to_string_lossy()],
-        )?;
-        Ok(())
     }
 
     // MARK: Senders

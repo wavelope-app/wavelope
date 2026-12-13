@@ -397,7 +397,10 @@ scenario_attachment() {
   click "${position%,*}" "${position#*,}"
   check "a click downloads it" wait_for 5 log_has "downloaded attachment $attachment"
   check "and opens it" wait_for 3 log_has "opened attachment $attachment"
-  check "into the Attachments folder" test -s "$dir/Attachments/$attachment/faktura-2026-11.pdf"
+  downloaded=$(sql "select path from attachments where id = $attachment")
+  check "a nonempty download" test -s "$downloaded"
+  check "into the Attachments folder" equals "$(dirname "$(dirname "$downloaded")")" "$(cd "$dir" && pwd -P)/Attachments"
+  check "with its filename" equals "$(basename "$downloaded")" "faktura-2026-11.pdf"
   check "open for 3 seconds, the invoice is read" wait_for 5 log_has "email $invoice seen after 3 s"
   # It opened in the background (WATERWAY_OPEN_IN_BACKGROUND). (Don't click the toolbar to make
   # sure: next to the traffic lights is the back button.)

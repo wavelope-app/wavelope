@@ -58,12 +58,14 @@ data-url = "0.3"
 # gpui builds.
 image = { version = "0.25", default-features = false, features = ["png", "jpeg", "webp", "gif", "tiff", "bmp"] }
 
+# Private directories for downloaded mail attachments.
+tempfile = "3"
+
 [features]
 # The UI tested off screen on this Mac (ui_tests.rs, script/ui-test): gpui's test platform.
 ui-tests = ["gpui/test-support", "gpui_platform/test-support"]
 
 [dev-dependencies]
-tempfile = "3"
 # Draws a stamp as gpui does (labels/stamp.rs's tests): the version gpui builds.
 resvg = { version = "0.49", default-features = false }
 

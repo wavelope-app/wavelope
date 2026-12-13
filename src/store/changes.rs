@@ -262,13 +262,8 @@ impl Store {
             Ok(destroyed)
         })?;
         for (_, attachments) in &destroyed {
-            for attachment in attachments.iter().filter(|a| a.path.is_some()) {
-                let folder = self.attachments_dir().join(attachment.id.to_string());
-                if let Err(error) = std::fs::remove_dir_all(&folder)
-                    && error.kind() != std::io::ErrorKind::NotFound
-                {
-                    eprintln!("failed to remove {}: {error}", folder.display());
-                }
+            for attachment in attachments {
+                self.remove_download(attachment);
             }
         }
         Ok(destroyed.into_iter().map(|(id, _)| id).collect())

@@ -221,15 +221,13 @@ pub fn run(ui: &mut Ui) -> Checked {
     ui.check("a click downloads it", downloaded)?;
     let opened = ui.log_since(&format!("opened attachment {attachment}"));
     ui.check("and opens it", opened)?;
-    let file = ui
-        .dir
-        .join(format!("Attachments/{attachment}/faktura-2026-11.pdf"));
+    let file = std::path::PathBuf::from(path(ui));
     let kept = std::fs::metadata(&file).is_ok_and(|file| file.len() > 0);
-    ui.check("into the Attachments folder", kept)?;
-    ui.equals(
-        "the database knows where",
-        path(ui).as_str(),
-        file.to_string_lossy().as_ref(),
+    ui.check("the database names the downloaded file", kept)?;
+    ui.check(
+        "into the Attachments folder",
+        file.starts_with(ui.dir.canonicalize().unwrap().join("Attachments"))
+            && file.ends_with("faktura-2026-11.pdf"),
     )?;
     ui.advance(ms(3000));
     let seen = ui.log_has(&format!("email {invoice} seen after 3 s"));

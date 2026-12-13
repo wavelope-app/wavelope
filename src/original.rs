@@ -25,7 +25,6 @@ use objc2_web_kit::{
 };
 
 use crate::LogErr;
-use crate::attachments;
 use crate::debug_log;
 use crate::keys::CloseWindow;
 use crate::store::{Email, EmailId, RemoteContent, Store};
@@ -87,7 +86,7 @@ fn inline_images(store: &Store, email_id: EmailId) -> Vec<(String, String, Vec<u
         .filter_map(|attachment| {
             let content_id = attachment.content_id.clone()?;
             let read = || -> Result<Vec<u8>> {
-                let path = attachments::download(store, &attachment)?;
+                let path = store.download(&attachment)?;
                 std::fs::read(&path).with_context(|| format!("reading {}", path.display()))
             };
             let data = read().log_err(format_args!("read inline image {content_id}"))?;

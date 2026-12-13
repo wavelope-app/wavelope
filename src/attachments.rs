@@ -14,7 +14,7 @@ use crate::store::{Attachment, Store};
 
 /// Downloads the attachment if it isn't yet, then opens it in its app. Returns where it is.
 pub fn open(store: &Store, attachment: &Attachment) -> Result<PathBuf> {
-    let path = download(store, attachment)?;
+    let path = store.download(attachment)?.canonicalize()?;
     if crate::off_screen() {
         debug_log(format_args!("opened attachment {}", attachment.id));
         return Ok(path);
@@ -32,66 +32,11 @@ pub fn open(store: &Store, attachment: &Attachment) -> Result<PathBuf> {
     Ok(path)
 }
 
-/// The attachment on disk, downloaded now if it wasn't already.
-pub fn download(store: &Store, attachment: &Attachment) -> Result<PathBuf> {
-    if let Some(path) = &attachment.path
-        && path.exists()
-    {
-        return Ok(path.clone());
-    }
-    let blob_id = attachment
-        .blob_id
-        .as_deref()
-        .context("the attachment has no content on the server")?;
-    let data = store
-        .mock_blob(blob_id)?
-        .context("the server doesn't have the attachment")?;
-    let dir = store.attachments_dir().join(attachment.id.to_string());
-    std::fs::create_dir_all(&dir).with_context(|| format!("creating {}", dir.display()))?;
-    let path = dir.join(file_name(&attachment.name));
-    std::fs::write(&path, data).with_context(|| format!("writing {}", path.display()))?;
-    store.set_attachment_path(attachment.id, &path)?;
-    debug_log(format_args!(
-        "downloaded attachment {} to {}",
-        attachment.id,
-        path.display()
-    ));
-    Ok(path)
-}
-
-/// A name that stays inside its folder: no path separators, not empty, not hidden.
-fn file_name(name: &str) -> String {
-    let name: String = name
-        .chars()
-        .map(|c| {
-            if matches!(c, '/' | ':' | '\0') {
-                '_'
-            } else {
-                c
-            }
-        })
-        .collect();
-    let name = name.trim().trim_start_matches('.');
-    if name.is_empty() {
-        "attachment".into()
-    } else {
-        name.into()
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::sample;
     use crate::store::Mailbox;
-
-    #[test]
-    fn keeps_names_inside_the_folder() {
-        assert_eq!(file_name("../../etc/passwd"), "_.._etc_passwd");
-        assert_eq!(file_name(".hidden"), "hidden");
-        assert_eq!(file_name("  "), "attachment");
-        assert_eq!(file_name("faktúra 11.pdf"), "faktúra 11.pdf");
-    }
 
     #[test]
     fn downloads_on_demand_once() {
@@ -106,11 +51,11 @@ mod tests {
             .unwrap();
         let attachment = store.attachments(email.id).unwrap().remove(0);
         assert_eq!(attachment.path, None);
-        let path = download(&store, &attachment).unwrap();
+        let path = store.download(&attachment).unwrap();
         assert!(path.starts_with(dir.path().join("Attachments")));
         assert_eq!(std::fs::metadata(&path).unwrap().len(), attachment.size);
         let stored = store.attachment(attachment.id).unwrap().unwrap();
         assert_eq!(stored.path.as_deref(), Some(path.as_path()));
-        assert_eq!(download(&store, &stored).unwrap(), path);
+        assert_eq!(store.download(&stored).unwrap(), path);
     }
 }
