@@ -255,6 +255,7 @@ When in the contacts section, the search searches contacts only.
 
 ### Phase 5.3
 
+- Cc: and Bcc: should be hidden by default when writing/replying and toggleable somehow. Let's explore options in a HTML mockup.
 - Merging contacts: when selection is implemented (see VIM inspired combos), selecting multiple contacts and pressing "m" merges them under the first contacts name and primary email address and the rest of the email addresses are secondary.
 - Email addresses should be unique. i.e. adding an email to a contact which already belongs to another contact is denied.
 - Reply should default to Reply all behavior. To opt out of Reply all one simply edits the To:, Cc: fields. Otherwise there is no distinction between Reply and Reply all.
