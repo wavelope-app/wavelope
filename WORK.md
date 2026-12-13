@@ -52,9 +52,10 @@ Newest first within each section. See TASK.md for the brief.
 
 - [ ] In a message's own window (the narrow margin) the picture is as it was, 36 across beside the
       line with the name over the sheet, not level with the sheet's top: there's no room in that
-      margin for a bigger one. Only the silhouette went.
-- [ ] The preview's pictures are macOS's account pictures (animals, flowers), not faces: they
-      show where a picture goes and how big, not how a face reads at 52.
+      margin for a bigger one.
+- [ ] The preview's pictures are macOS's account pictures (animals, flowers), not photos of
+      faces: they show where a picture goes and how big, not how a photo of someone reads at 52.
+      The faces drawn for those without one (`faces.rs`) are in the preview too.
 
 ### Phase 5.1 follow-ups
 
@@ -199,6 +200,51 @@ Phase 5 call it Phase 5.
       Slovak reply marks its words as misspelled).
 
 ## Done
+
+### 2026-12-13: Phase 5.2, after the operator's look: faces, pictures on pills and in the memo, the preview's threads (branch `phase-5.2`)
+
+- [x] A face for every contact without a picture (`faces.rs`), in the mockups' style: a cream head
+      and dark shoulders on a gradient, light at the top left, deeper at the bottom right. Two
+      hues are the contact's alone: the background's and the shoulders' (90° to 270° round from
+      it), kept in `contacts.face_background` and `face_shirt` (migration 15, a UNIQUE index on
+      the pair), picked as a contact is added (`Store::give_face`) from a sequence that spreads
+      them (the background by the golden angle, the shoulders by R2's second step, the id its
+      place in it; one taken, the next tried further on): 65,160 of them. Contacts from before
+      get theirs as the store opens (`give_faces`). Drawn as a 192 px PNG in Display P3's values
+      (`color::p3` of a Lab color), cached by `avatars`.
+- [x] `avatars::of` gives the picture or the face: it's back beside a message in a thread (so
+      Phase 5.2's "no picture without one" is gone: the margin draws none only for mine), on
+      the index, the cards and the suggestions in the silhouette's place, and in the editor until
+      a picture is chosen.
+- [x] A contact's pill in To, Cc and Bcc has their picture or face at its left end
+      (`pills::PICTURE`, as round as the pill, the room around it the same); an address no contact
+      has, and what isn't one, none.
+- [x] The memo has it before each contact's name (`memo::PICTURE`, 20); you, and someone no
+      contact has, none.
+- [x] `--preview` (in `--pictures`' place, which `script/preview` gives a new database) adds ten
+      threads at the top of Sort through (`sample/scenarios.rs`), each subject what it shows of
+      who a message went to: a group thread of three replying to all, Zuzana in Cc, my reply's
+      Bcc; only in Cc; a mailing list; a Reply-To at another domain and at the sender's own;
+      fourteen people; people no contact has; addresses with no names; a new sender writing to a
+      group; to me alone. Made-up people at `.example`, written to the database's identity, with
+      the sample mail or the operator's alike. Then the pictures: every other one of their people
+      first, then every other known contact, so a group's memo has pictures and faces.
+- Decision: the subjects in Sort through that say what they show are the preview's own threads,
+  not the sample mail's renamed (the tests go by those subjects) nor the operator's mail.
+- A face's colors stay the contact's while they have a picture: removed, the same face comes
+  back. A contact split off (an address taken off that has written) gets a face of its own.
+- Decision: my own messages still have no picture beside them (there's no picture of me yet), nor
+  "you" in a memo.
+- Tests: unit 282 (the sequence: thousands unique, the shoulders away from the background, the
+  first twelve backgrounds 10° apart; a face's pixels; every contact a face of their own, the
+  database refusing a second, a taken one going to the next, a version 14 database getting them;
+  the scenarios on top with their memos; those given pictures first). Off screen 886
+  (`Ui::is_face` reads the head's cream in the window: `thread`, Maria's face; `edit-contact`,
+  Jana's own picture not a face and, removed, her face; `contacts`, Emma's face clicked; `pills`,
+  Jana's pill's face, none on Marek's or jozef@firma; `memo`, Jana's face, none for Lucia or you;
+  a new scenario, `preview`, with the preview's threads). The VM's `core`, `contacts`, `window`,
+  `sent-thread` and `new-sender` 231 (`target/e2e-vm/20261213-083419/`: faces in a real window,
+  light and dark, in the narrow one and on the pills).
 
 ### 2026-12-13: The archive's ⌃D and ⌃U checks, whatever the date
 
