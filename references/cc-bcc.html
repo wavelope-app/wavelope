@@ -1,0 +1,1447 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Waterway: Cc and Bcc, hidden till asked for</title>
+<!--
+  Phase 5.3, the first bullet: Cc and Bcc hidden by default while writing (a new message, a
+  reply, a draft), and a way to bring them out. compose.rs draws four rows now, To, Cc, Bcc and
+  Subject; here only To and Subject show till a copy is asked for. The pills are the app's
+  (address-pills.html's Outlined, a contact's picture or face at the left end).
+
+  Seven ways (the list on the left), each live in the sheet, clicks and keys:
+  1. Cc Bcc on To's row: quiet words at the right end of To (as Gmail has them); a click shows
+     that row with the cursor in it.
+  2. A chevron by To: one small chevron beside To's label unfolds Cc and Bcc together, and folds
+     them again while they're empty.
+  3. Keys, shown in To: nothing drawn but, while To has the cursor or the mouse, the keys at its
+     end in keycaps, as the app leads its buttons with theirs (a click on one works too).
+  4. Type cc: start what's typed in To with cc: or bcc: (or cc and a space) and that row appears,
+     what follows going there; to: goes back up.
+  5. Ghost rows: Tab out of To lands on a faint Cc row, then a faint Bcc; typing makes it real,
+     Tab on with nothing typed and it fades back.
+  6. Move a pill: everyone goes in To and a pill moves down to Cc or Bcc: ⌥↓ and ⌥↑ on a pill
+     selected, its menu (a right-click), or a drag, Cc and Bcc unfolding to drop it on.
+  7. Buttons at the bottom: Cc and Bcc beside Language, Close and Discard, led by their keys,
+     pressed in while their row shows.
+
+  The same rules in every way (the note under the sheet says them):
+  - The keys work in every way, from any field: ⌥⌘C and ⌥⌘B (macOS Mail's), or ⇧⌘C and ⇧⌘B (the
+    header's "Keys"). A hidden row shows, the cursor in it; pressed in it while it's empty, it
+    goes again, the cursor back where it was; with anyone in it, it shakes. What's taken while
+    writing: ⌘C copies and ⌘B is bold (so not ⌘ alone), ⌘E monospaced, ⌘L the language, ⌘S
+    the spelling, ⇧⌘X struck through, ⇧⌘Z redo, ⌥⌘0 to ⌥⌘3 the headings. ⌥⌘C and ⌥⌘B are
+    free; ⇧⌘C and ⇧⌘B are free too, but sit on the formatting keys' ⇧ (⇧⌘X, ⇧⌘7, ⇧⌘8), and
+    ⇧⌘B is a slip from bold. Both pairs stay put on the Slovak keyboard that writing switches to
+    (only Z and Y move). A browser may keep ⌥⌘C for its inspector: ⌃ in place of ⌘ does the
+    same here.
+  - A row with an address always shows (a reply's Cc, a draft's Bcc), and nothing hides it
+    but taking them out: the key, a button or the chevron only shake it. Recommended over a way
+    to fold a full row away: what's on the sheet is everyone it goes to, and a Bcc out of sight
+    is how a message reaches someone forgotten.
+  - Left empty, it goes: once the cursor leaves Cc and Bcc for To, Subject, the text or off the
+    sheet, a row with nobody in it folds away, one emptied too; one emptied by moving its last
+    pill to another row goes at once. Moving between Cc and Bcc keeps both. The header's "Left
+    empty: Stays open" is the other answer: it stays till the message is closed, an × at its
+    end to hide it while it's empty. Recommended: hides again, so nothing needs hiding by hand.
+  - Tab and ⇧Tab skip hidden rows: To, Subject, the text (Ghost rows: Tab goes through them,
+    faint, the path as it is today; ⇧Tab skips them).
+  - The scenes: a new message on a page of its own; a reply to all at the bottom of its thread,
+    Cc showing with the three Sarah copied (Phase 5.3 makes every reply a reply to all, so this is
+    the common case in a group thread); a draft saved with a Bcc.
+
+  Recommended: 3, Keys shown in To, with 4's typed cc: on top. Waterway is keyboard first (plain
+  letters for mail, ⌘ keys while writing, every button led by its key), and a copy is the rare
+  case: most mail goes to one person. So nothing is drawn for it on every sheet; while To has the
+  cursor (where a new message starts) or the mouse rests on it, the keys show in keycaps, which is
+  how the app teaches its keys, and a click on one does it. The keys work from any field, so a
+  reply, its cursor in the text, gets a Cc without going up to To. Typing cc: costs nothing drawn
+  and fits typing names in To, To's hint saying it. Not 1: words on every sheet for a rare need,
+  and they don't teach the key. Not 2: both rows when one was wanted, and a chevron is a guess
+  at what's under it. Not 5: the Tab path stays three long, and nothing for the mouse. Not 6:
+  nobody is typed straight into Cc, and a drag in a field of text is fiddly (⌥↓ on a selected
+  pill is a good extra to keep in mind). Not 7: the buttons are at the far end of the sheet from
+  the row they show, under a long text, and that row is for the message as a whole.
+
+  How to use: pick a way on the left (← → outside the sheet), a scene above the window (1 to 3),
+  Light or Dark (T), the keys and what an empty row does in the header; R starts the scene again.
+  In the sheet: type names in To, Cc and Bcc (ma, pe, ja, to, lu; Return, Tab or a comma makes a
+  pill), Tab and ⇧Tab, the keys, ⌫ and ← → on pills. The window is the app's (theme.rs's colors,
+  light and "Warm graphite", its sizes, Atkinson Hyperlegible Next from assets/fonts), the people
+  the sample mail's and made up alike, at .example addresses. What's picked is kept in
+  localStorage; a link can say it (#way=typed&scene=reply&theme=dark&keys=shift&left=stay).
+-->
+<style>
+  @font-face { font-family: 'Waterway Sans'; src: url('../assets/fonts/AtkinsonHyperlegibleNext-Regular.ttf'); font-weight: 400; }
+  @font-face { font-family: 'Waterway Sans'; src: url('../assets/fonts/AtkinsonHyperlegibleNext-Medium.ttf'); font-weight: 500; }
+  @font-face { font-family: 'Waterway Sans'; src: url('../assets/fonts/AtkinsonHyperlegibleNext-SemiBold.ttf'); font-weight: 600; }
+  @font-face { font-family: 'Waterway Sans'; src: url('../assets/fonts/AtkinsonHyperlegibleNext-Bold.ttf'); font-weight: 700; }
+
+  /* The page around the window: neutral grey, so it doesn't tint what's judged. */
+  :root {
+    color-scheme: light;
+    --bg: oklch(0.955 0 0);
+    --ink: oklch(0.250 0 0);
+    --muted: oklch(0.500 0 0);
+    --card: oklch(0.995 0 0);
+    --line: oklch(0.880 0 0);
+    --pick: oklch(0.580 0.160 250);
+    font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", system-ui, sans-serif;
+  }
+  body.dark-ui {
+    color-scheme: dark;
+    --bg: oklch(0.160 0 0);
+    --ink: oklch(0.880 0 0);
+    --muted: oklch(0.660 0 0);
+    --card: oklch(0.200 0 0);
+    --line: oklch(0.300 0 0);
+    --pick: oklch(0.720 0.140 240);
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--ink); }
+  header {
+    position: sticky; top: 0; z-index: 30;
+    display: flex; align-items: center; gap: 10px 14px; flex-wrap: wrap;
+    padding: 12px 24px; background: color-mix(in oklab, var(--bg) 90%, transparent);
+    backdrop-filter: blur(12px); -webkit-backdrop-filter: blur(12px); border-bottom: 1px solid var(--line);
+  }
+  header h1 { margin: 0 6px 0 0; font-size: 17px; font-weight: 650; }
+  .group { display: inline-flex; align-items: center; gap: 6px; }
+  .segmented { display: inline-flex; border: 1px solid var(--line); border-radius: 8px; overflow: hidden; }
+  .segmented button {
+    border: 0; background: transparent; color: var(--ink); font: inherit; font-size: 12.5px;
+    padding: 5px 10px; cursor: pointer; white-space: nowrap;
+  }
+  .segmented button + button { border-left: 1px solid var(--line); }
+  .segmented button.on { background: var(--ink); color: var(--bg); }
+  .label { font-size: 12.5px; color: var(--muted); }
+  .hint { font-size: 12.5px; color: var(--muted); display: flex; align-items: center; gap: 5px; flex-wrap: wrap; }
+  .hint kbd, #caption kbd {
+    font: inherit; font-size: 11.5px; font-weight: 600; color: var(--ink); min-width: 19px; height: 19px; padding: 0 4px;
+    display: inline-flex; align-items: center; justify-content: center; border: 1px solid var(--line); border-radius: 4px; background: var(--card);
+  }
+  .hint i { font-style: normal; margin: 0 4px; opacity: 0.5; }
+
+  main { display: flex; gap: 24px; padding: 20px 24px 60px; align-items: flex-start; }
+  nav {
+    flex: 0 0 290px; display: flex; flex-direction: column; gap: 7px;
+    position: sticky; top: calc(var(--header, 56px) + 20px);
+  }
+  nav p.intro { margin: 0 2px 4px; font-size: 13px; line-height: 1.5; color: var(--muted); }
+  nav p.intro b { color: var(--ink); font-weight: 600; }
+  .item {
+    text-align: left; font: inherit; color: inherit; background: var(--card);
+    border: 1px solid var(--line); border-radius: 12px; padding: 9px 13px 10px; cursor: pointer;
+  }
+  .item.on { border-color: var(--pick); box-shadow: 0 0 0 2px color-mix(in oklab, var(--pick) 35%, transparent); cursor: default; }
+  .item .top { display: flex; align-items: center; gap: 8px; }
+  .item .num { font-size: 12px; font-weight: 700; color: var(--muted); }
+  .item .name { flex: 1; font-size: 15px; line-height: 21px; font-weight: 600; }
+  .item .rec { flex: none; font-size: 11px; font-weight: 700; padding: 2px 7px; border-radius: 999px; color: var(--pick); background: color-mix(in oklab, var(--pick) 14%, transparent); }
+  .item p { display: none; margin: 4px 0 0; font-size: 12.5px; line-height: 1.45; color: var(--muted); }
+  .item.on p { display: block; }
+
+  #stage { flex: 1; min-width: 0; }
+  .cases { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin: 0 2px 12px; }
+  #caption { margin: 14px 2px 0; font-size: 13px; line-height: 1.55; color: var(--muted); max-width: 1100px; }
+  #caption p { margin: 0 0 6px; }
+  #caption ul { margin: 0 0 8px; padding-left: 18px; }
+  #caption li { margin: 0 0 3px; }
+  #caption b { color: var(--ink); font-weight: 600; }
+  #caption code { font: 12px ui-monospace, "SF Mono", Menlo, monospace; color: var(--ink); }
+
+  /* ---- The app's window (its colours are set on it: see THEMES) ---- */
+  .win {
+    position: relative; overflow: hidden; border-radius: 12px; flex: none;
+    display: flex; flex-direction: column;
+    background: linear-gradient(180deg in oklab, var(--frame-top), var(--frame-bottom));
+    color: var(--text);
+    font-family: 'Waterway Sans', 'Atkinson Hyperlegible Next', -apple-system, system-ui, sans-serif;
+    box-shadow: 0 0 0 0.5px oklch(0 0 0 / 0.6), 0 18px 50px oklch(0 0 0 / 0.30);
+  }
+  .win code { font: 400 0.94em ui-monospace, "SF Mono", Menlo, monospace; }
+  .bar { position: relative; flex: none; height: 56px; display: flex; align-items: center; justify-content: center; color: var(--toolbar-text); }
+  .lights { position: absolute; left: 20px; top: 50%; transform: translateY(-50%); display: flex; gap: 8px; }
+  .lights i { width: 12px; height: 12px; border-radius: 50%; display: block; }
+  .lights i:nth-child(1) { background: oklch(0.694 0.196 26); }
+  .lights i:nth-child(2) { background: oklch(0.835 0.161 81); }
+  .lights i:nth-child(3) { background: oklch(0.728 0.217 145); }
+  .back { position: absolute; left: 84px; top: 50%; transform: translateY(-50%); display: flex; align-items: center; gap: 4px; height: 31.5px; padding: 0 10px 0 4px; font-size: 15.75px; font-weight: 500; }
+  .back svg { width: 17px; height: 17px; }
+  .tabs { display: flex; gap: 4px; align-items: center; }
+  .tab { height: 31.5px; padding: 0 12px; border-radius: 999px; display: inline-flex; align-items: center; gap: 6px; font-size: 15.75px; font-weight: 600; white-space: nowrap; }
+  .tab.open { background: var(--tab-pill); color: var(--tab-pill-text); }
+  .icons { position: absolute; right: 12px; top: 0; bottom: 0; display: flex; align-items: center; gap: 4px; }
+  .icons span { width: 34px; height: 32px; display: grid; place-items: center; }
+  .icons svg { width: 18px; height: 18px; }
+  .page {
+    position: relative; flex: 1; min-height: 0; margin: 0 8px; border-radius: 14px 14px 0 0;
+    background: var(--background); overflow: hidden;
+  }
+  .scroll { position: absolute; inset: 0; overflow-y: auto; scrollbar-width: none; }
+  .scroll::-webkit-scrollbar { display: none; }
+  .col { position: relative; margin: 0 auto; padding: 40px 0 60px; width: 880px; }
+
+  /* A thread (email_view.rs): its subject over it, a message's sheet with its memo (memo.rs) */
+  .title { margin: 0 0 24px; text-align: center; font-size: 31.5px; line-height: 39.9px; font-weight: 700; color: var(--text); }
+  .sw { position: relative; margin-bottom: 16px; }
+  .msheet { position: relative; padding: 34px 44px 44px; background: var(--sheet); box-shadow: var(--shadow-card); font-size: 20px; line-height: 31px; }
+  .msheet p { margin: 0 0 16px; }
+  .msheet p:last-child { margin-bottom: 0; }
+  .memo {
+    display: grid; grid-template-columns: 67.2px 1fr; gap: 5px 12px; align-items: baseline;
+    margin: -10px 0 24px; padding-bottom: 17px; border-bottom: 1px solid var(--separator);
+    font-size: 16.8px; line-height: 24.15px; color: var(--text);
+  }
+  .memo .k { font-size: 14.7px; color: var(--secondary); }
+  .memo b { font-weight: 700; }
+
+  /* Compose's sheet (compose.rs): rows of To, (Cc, Bcc,) Subject, the text, the buttons */
+  .sheet { position: relative; padding: 18px 44px 44px; background: var(--sheet); box-shadow: var(--shadow-card); cursor: text; }
+  .who { position: absolute; top: 16px; left: calc(100% + 20px); width: 162px; display: flex; flex-direction: column; }
+  .who.theirs { left: auto; right: calc(100% + 20px); align-items: flex-end; text-align: right; }
+  .who b { font-size: 16.8px; line-height: 22px; font-weight: 600; color: var(--text); }
+  .who.theirs b { color: var(--heading); }
+  .who > span { margin-top: 2px; font-size: 14.7px; line-height: 21px; color: var(--secondary); }
+  .who .face { margin-bottom: 10px; }
+  .row { position: relative; display: flex; align-items: flex-start; gap: 12px; padding: 7px 0; border-bottom: 1px solid var(--separator); }
+  .row > .k { flex: none; width: 67.2px; height: 29.9px; display: flex; align-items: center; gap: 3px; font-size: 14.7px; color: var(--secondary); }
+  .row.subj { align-items: center; padding: 10px 0; }
+  .row.subj > .k { height: 24.15px; }
+  .row .fieldbox { flex: 1; min-width: 0; min-height: 29.9px; display: flex; flex-wrap: wrap; align-items: center; gap: 6px; font-size: 16.8px; line-height: 24.15px; }
+  input.typing {
+    flex: 1 0 40px; min-width: 40px; height: 29.9px; border: 0; outline: 0; padding: 0 2px; background: transparent; color: var(--text);
+    font: 400 16.8px/24.15px ui-monospace, "SF Mono", Menlo, monospace; caret-color: var(--accent);
+  }
+  input.typing::placeholder, input.subject::placeholder { color: var(--placeholder); font-family: 'Waterway Sans', sans-serif; }
+  input.subject {
+    flex: 1; min-width: 0; height: 24.15px; border: 0; outline: 0; padding: 0; background: transparent; color: var(--text);
+    font: 400 16.8px/24.15px 'Waterway Sans', sans-serif; caret-color: var(--accent);
+  }
+  .body { padding-top: 22px; min-height: 84px; font-size: 20px; line-height: 31px; outline: none; caret-color: var(--accent); }
+  .body:empty::before { content: attr(data-placeholder); color: var(--placeholder); }
+  .body p { margin: 0 0 16px; }
+  .body p:last-child { margin-bottom: 0; }
+  .signature { margin-top: 18px; font-size: 20px; line-height: 31px; color: var(--secondary); cursor: default; }
+  .buttons { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; margin-top: 30px; cursor: default; }
+  .buttons .spacer { flex: 1; }
+  /* ui::key_button: its key in a keycap, then its label */
+  .btn {
+    display: inline-flex; align-items: center; gap: 8px; height: 35.7px; padding: 0 12px 0 6px; border-radius: 9px;
+    border: 1px solid var(--border); background: var(--sheet); font: 500 15.75px/21px 'Waterway Sans', sans-serif; color: var(--text);
+    white-space: nowrap; cursor: pointer;
+  }
+  .btn:hover { background: var(--hover); }
+  .btn.discard { color: var(--danger); }
+  .btn.send { background: var(--accent); border-color: var(--accent); color: var(--accent-text); }
+  .btn.send:hover { background: color-mix(in oklab, var(--accent) 88%, transparent); }
+  kbd.cap {
+    flex: none; min-width: 23.1px; height: 23.1px; padding: 0 5px; display: inline-flex; align-items: center; justify-content: center; border-radius: 5px;
+    border: 1px solid var(--border); background: var(--sheet); font: 600 12.6px/1 'Waterway Sans', -apple-system, sans-serif; color: var(--secondary);
+  }
+  kbd.cap.long { padding: 0 3px; font-size: 9.98px; }
+  .btn.send kbd.cap { background: var(--accent); border-color: color-mix(in oklab, var(--accent-text) 45%, transparent); color: var(--accent-text); }
+  /* 7. A row's button, pressed in while the row shows */
+  .btn.tog.on { background: var(--pill); border-color: var(--pill-line); color: var(--pill-text); }
+  .btn.tog.on kbd.cap { background: transparent; border-color: var(--pill-line); color: var(--pill-text); }
+  .btn.tog.locked { cursor: default; }
+
+  /* Pictures: a contact's (a stand-in here: a head and shoulders on a colour), or the silhouette */
+  .face {
+    --s: 44px; flex: none; position: relative; width: var(--s); height: var(--s); border-radius: 50%;
+    background: var(--picture); color: var(--secondary); display: grid; place-items: center;
+  }
+  .face > svg { width: 59%; height: 59%; }
+  .face.photo {
+    background:
+      radial-gradient(circle at 50% 39%, var(--skin) 0 21%, transparent 22%),
+      radial-gradient(ellipse 46% 40% at 50% 100%, var(--shirt) 0 98%, transparent 100%),
+      linear-gradient(160deg in oklab, var(--p1), var(--p2));
+  }
+  .face.photo > svg { display: none; }
+
+  /* The pills (pills.rs, address-pills.html's Outlined): the picture or face at the left end */
+  .pl {
+    position: relative; flex: none; height: 29.9px; max-width: 100%; display: inline-flex; align-items: center; gap: 6px;
+    padding: 0 3px 0 11px; border-radius: 999px; font-size: 15.75px; font-weight: 500; line-height: 1; white-space: nowrap; cursor: default;
+    background: var(--sheet); color: var(--text); box-shadow: inset 0 0 0 1px var(--pill-line);
+  }
+  .pl.has-face { padding-left: 3px; }
+  .pl .lb { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+  .pl .lb .addr { font-size: 0.88em; opacity: 0.72; }
+  .pl .lb .dot { margin: 0 0.35em; opacity: 0.5; }
+  .pl .x {
+    flex: none; width: 22px; height: 22px; border: 0; padding: 0; border-radius: 50%; display: grid; place-items: center;
+    background: transparent; color: var(--secondary); opacity: 0.55; cursor: pointer;
+  }
+  .pl .x svg { width: 14px; height: 14px; }
+  .pl .x:hover { opacity: 1; background: color-mix(in oklab, currentColor 16%, transparent); }
+  .pl.sel { background: var(--pill); color: var(--pill-text); box-shadow: inset 0 0 0 1.5px var(--accent); }
+  .pl.unknown { background: var(--hover); box-shadow: inset 0 0 0 1px var(--border); }
+  .pl.invalid { background: var(--danger-background); color: var(--danger); box-shadow: none; }
+  .pl.invalid .lb { text-decoration: underline wavy color-mix(in oklab, var(--danger) 70%, transparent); text-underline-offset: 4px; text-decoration-thickness: 1.5px; }
+  .pl.gone { transform: scale(0.6); opacity: 0; transition: transform 0.12s ease, opacity 0.12s ease; }
+  .pl.lifted { opacity: 0.3; }
+  .way-pill .pl:not(.lifted) { cursor: grab; }
+  .drag-clone {
+    position: absolute; z-index: 60; pointer-events: none; cursor: grabbing;
+    background: var(--sheet) !important; box-shadow: inset 0 0 0 1.5px var(--accent), 0 10px 24px oklch(0 0 0 / 0.22) !important;
+    transform: rotate(-2deg);
+  }
+
+  /* What's at the end of a row: 1's words, 3's keys, 4's hint, 6's keys, an empty row's × */
+  .ends { flex: none; height: 29.9px; display: flex; align-items: center; gap: 2px; margin-right: -6px; cursor: default; }
+  .lnk {
+    height: 27px; padding: 0 8px; border: 0; border-radius: 7px; background: transparent; color: var(--secondary);
+    font: 500 14.7px 'Waterway Sans', sans-serif; cursor: pointer;
+  }
+  .lnk:hover { background: var(--hover); color: var(--text); }
+  .kc {
+    height: 29px; display: inline-flex; align-items: center; gap: 6px; padding: 0 8px 0 3px; border: 0; border-radius: 8px;
+    background: transparent; color: var(--secondary); font: 500 14.7px 'Waterway Sans', sans-serif; cursor: pointer; white-space: nowrap;
+  }
+  .kc:hover { background: var(--hover); color: var(--text); }
+  .kc.static { cursor: default; }
+  .kc.static:hover { background: transparent; color: var(--secondary); }
+  .ends.peek { opacity: 0; visibility: hidden; transition: opacity 0.15s, visibility 0s 0.15s; }
+  .row:hover .ends.peek, .row.focus .ends.peek { opacity: 1; visibility: visible; transition: opacity 0.15s; }
+  .ends.hint { font-size: 14.7px; color: var(--placeholder); margin-right: 0; white-space: nowrap; }
+  .ends.hint code { color: var(--secondary); }
+  .hide-x {
+    width: 27px; height: 27px; border: 0; padding: 0; border-radius: 50%; display: grid; place-items: center;
+    background: transparent; color: var(--secondary); opacity: 0.7; cursor: pointer;
+  }
+  .hide-x svg { width: 15px; height: 15px; }
+  .hide-x:hover { opacity: 1; background: var(--hover); }
+
+  /* 2. The chevron beside To */
+  .chev {
+    width: 22px; height: 22px; border: 0; padding: 0; border-radius: 6px; display: grid; place-items: center;
+    background: transparent; color: var(--secondary); cursor: pointer;
+  }
+  .chev svg { width: 15px; height: 15px; transform: rotate(-90deg); transition: transform 0.15s; }
+  .chev.open svg { transform: rotate(0deg); }
+  .chev:hover { background: var(--hover); color: var(--text); }
+
+  /* Cc and Bcc unfold under To, and fold away again */
+  .rowwrap { display: grid; grid-template-rows: 1fr; }
+  .rowin { min-height: 0; }
+  .rowwrap.appear { animation: row-in 0.2s ease-out; }
+  .rowwrap.going { animation: row-out 0.18s ease-in forwards; }
+  .rowwrap.appear > .rowin, .rowwrap.going > .rowin { overflow: hidden; }
+  .rowwrap.gone { display: none; }
+  @keyframes row-in { from { grid-template-rows: 0fr; opacity: 0; } to { grid-template-rows: 1fr; opacity: 1; } }
+  @keyframes row-out { from { grid-template-rows: 1fr; opacity: 1; } to { grid-template-rows: 0fr; opacity: 0; } }
+  /* 5. A ghost row: faint, dashed, till something's typed in it */
+  .row.ghost { border-bottom-style: dashed; border-bottom-color: var(--border); }
+  .row.ghost > .k { color: var(--placeholder); }
+  .row.ghost input.typing::placeholder { font-size: 14.7px; }
+  /* 6. Where a pill dragged can go */
+  .row.target { border-bottom-style: dashed; border-bottom-color: var(--border); }
+  .row.target > .k { color: var(--placeholder); }
+  .row.target .drophint { font-size: 14.7px; color: var(--placeholder); }
+  .row.drop { background: color-mix(in oklab, var(--pill) 70%, transparent); box-shadow: -10px 0 0 color-mix(in oklab, var(--pill) 70%, transparent), 10px 0 0 color-mix(in oklab, var(--pill) 70%, transparent); }
+  .row.drop > .k, .row.drop .drophint { color: var(--pill-text); }
+  /* A key that does nothing here shakes what it's about (shake.rs) */
+  .shake { animation: shake 0.34s ease-in-out; }
+  @keyframes shake { 20% { transform: translateX(-5px); } 40% { transform: translateX(5px); } 60% { transform: translateX(-3px); } 80% { transform: translateX(3px); } }
+  @media (prefers-reduced-motion: reduce) {
+    .rowwrap.appear, .rowwrap.going, .shake { animation: none; }
+  }
+
+  /* The suggestions under a field (compose.rs's), and 6's menu on a pill */
+  .menu, .pmenu {
+    position: absolute; z-index: 10; padding: 6px; border-radius: 10px; cursor: default;
+    background: var(--sheet); box-shadow: 0 0 0 1px var(--border), 0 10px 28px oklch(0.30 0.05 255 / 0.18); font-size: 15.75px;
+  }
+  .menu { top: calc(100% - 4px); left: 66px; min-width: 470px; }
+  .menu .opt { display: flex; align-items: center; gap: 10px; height: 38px; padding: 0 12px 0 6px; border-radius: 7px; white-space: nowrap; cursor: pointer; }
+  .menu .opt .gap { width: 28px; flex: none; }
+  .menu .opt b { font-weight: 600; }
+  .menu .opt .dot { opacity: 0.5; margin: 0 2px; }
+  .menu .opt code { font-size: 0.9em; }
+  .menu .opt.on { background: var(--accent); color: var(--accent-text); }
+  .menu .none { padding: 8px 12px; color: var(--secondary); font-size: 14.7px; }
+  .pmenu { z-index: 12; min-width: 230px; }
+  .pmenu .mh { padding: 6px 10px 6px; font-size: 13.65px; color: var(--secondary); }
+  .pmenu .mi { display: flex; align-items: center; gap: 10px; height: 34px; padding: 0 10px; border-radius: 7px; cursor: pointer; white-space: nowrap; }
+  .pmenu .mi .mark { width: 14px; color: var(--accent); }
+  .pmenu .mi .mk { margin-left: auto; font-size: 13.65px; color: var(--secondary); }
+  .pmenu .mi.cur { color: var(--secondary); cursor: default; }
+  .pmenu .mi:not(.cur):hover { background: var(--accent); color: var(--accent-text); }
+  .pmenu .mi:not(.cur):hover .mk, .pmenu .mi:not(.cur):hover .mark { color: var(--accent-text); }
+  .pmenu .mi.danger { color: var(--danger); }
+  .pmenu .sep { height: 1px; margin: 5px 4px; background: var(--separator); }
+
+  /* A tooltip, as the app's: the mouse resting on what has one */
+  [data-tip] { position: relative; }
+  [data-tip]::after {
+    content: attr(data-tip); position: absolute; z-index: 20; left: 50%; top: calc(100% + 7px); transform: translateX(-50%);
+    width: max-content; max-width: 360px; white-space: pre-line; text-align: left; padding: 7px 10px; border-radius: 8px;
+    background: var(--tip); color: var(--tip-text); font: 500 13.65px/1.4 'Waterway Sans', -apple-system, sans-serif;
+    box-shadow: 0 6px 18px oklch(0 0 0 / 0.22); pointer-events: none; opacity: 0; visibility: hidden;
+    transition: opacity 0.1s, visibility 0s 0.1s;
+  }
+  [data-tip]:hover::after { opacity: 1; visibility: visible; transition: opacity 0.1s 0.5s, visibility 0s 0.5s; }
+  .is-dragging [data-tip]::after { display: none; }
+</style>
+</head>
+<body>
+<header>
+  <h1>Cc and Bcc, hidden</h1>
+  <span class="segmented" id="theme"><button data-v="light">Light</button><button data-v="dark">Dark</button></span>
+  <span class="group"><span class="label">Keys:</span><span class="segmented" id="keys"><button data-v="alt">⌥⌘C ⌥⌘B</button><button data-v="shift">⇧⌘C ⇧⌘B</button></span></span>
+  <span class="group"><span class="label">Left empty:</span><span class="segmented" id="left"><button data-v="hide">Hides again</button><button data-v="stay">Stays open</button></span></span>
+  <span class="hint">
+    Outside the sheet: <kbd>←</kbd><kbd>→</kbd> ways <i>·</i> <kbd>1</kbd>–<kbd>3</kbd> scenes <i>·</i> <kbd>T</kbd> light, dark <i>·</i> <kbd>R</kbd> start again
+  </span>
+</header>
+<main>
+  <nav id="nav"></nav>
+  <section id="stage"></section>
+</main>
+<script>
+// MARK: Icons (Lucide, as assets/icons has them)
+
+const ICON = {
+  user: '<circle cx="12" cy="8" r="5"/><path d="M20 21a8 8 0 0 0-16 0"/>',
+  x: '<path d="M18 6 6 18"/><path d="m6 6 12 12"/>',
+  chevronLeft: '<path d="m15 18-6-6 6-6"/>',
+  chevronDown: '<path d="m6 9 6 6 6-6"/>',
+  search: '<path d="m21 21-4.34-4.34"/><circle cx="11" cy="11" r="8"/>',
+  pen: '<path d="M12 3H5a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"/><path d="M18.375 2.625a1 1 0 0 1 3 3l-9.013 9.014a2 2 0 0 1-.853.505l-2.873.84a.5.5 0 0 1-.62-.62l.84-2.873a2 2 0 0 1 .506-.852z"/>',
+  more: '<circle cx="12" cy="12" r="1"/><circle cx="12" cy="5" r="1"/><circle cx="12" cy="19" r="1"/>',
+};
+const svg = (name, width = 2) =>
+  `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="${width}" stroke-linecap="round" stroke-linejoin="round">${ICON[name]}</svg>`;
+
+// MARK: The app's colours (theme.rs), light and "Warm graphite"
+
+const THEMES = {
+  light: {
+    'frame-top': 'oklch(0.620 0.120 225)', 'frame-bottom': 'oklch(0.420 0.140 258)',
+    'toolbar-text': 'oklch(0.970 0.020 230)', 'tab-pill': 'oklch(0.970 0.020 230)', 'tab-pill-text': 'oklch(0.420 0.140 258)',
+    background: 'oklch(0.984 0.005 240)', sheet: 'oklch(1 0 0)', hover: 'oklch(0.950 0.010 240)',
+    text: 'oklch(0.250 0.020 255)', heading: 'oklch(0.440 0.020 252)', secondary: 'oklch(0.520 0.020 250)',
+    placeholder: 'oklch(0.700 0.015 245)', border: 'oklch(0.880 0.010 240)', separator: 'oklch(0.925 0.008 240)', picture: 'oklch(0.925 0.010 245)',
+    accent: 'oklch(0.580 0.160 250)', 'accent-text': 'oklch(1 0 0)', danger: 'oklch(0.560 0.190 25)', 'danger-background': 'oklch(0.955 0.025 25)',
+    pill: 'oklch(0.935 0.035 245)', 'pill-text': 'oklch(0.430 0.130 255)', 'pill-line': 'oklch(0.800 0.070 245)',
+    tip: 'oklch(0.300 0.020 255)', 'tip-text': 'oklch(0.970 0.005 240)',
+    shadowColor: [0.300, 0.050, 255, 0.10],
+  },
+  dark: {
+    'frame-top': 'oklch(0.420 0.070 225)', 'frame-bottom': 'oklch(0.290 0.080 258)',
+    'toolbar-text': 'oklch(0.910 0.018 230)', 'tab-pill': 'oklch(0.225 0.009 70)', 'tab-pill-text': 'oklch(0.910 0.018 230)',
+    background: 'oklch(0.215 0.005 70)', sheet: 'oklch(0.250 0.006 70)', hover: 'oklch(0.265 0.006 70)',
+    text: 'oklch(0.880 0.010 85)', heading: 'oklch(0.770 0.010 80)', secondary: 'oklch(0.705 0.011 75)',
+    placeholder: 'oklch(0.530 0.009 75)', border: 'oklch(0.355 0.007 70)', separator: 'oklch(0.295 0.006 70)', picture: 'oklch(0.320 0.007 70)',
+    accent: 'oklch(0.720 0.130 240)', 'accent-text': 'oklch(0.210 0.030 250)', danger: 'oklch(0.720 0.165 25)', 'danger-background': 'oklch(0.300 0.050 25)',
+    pill: 'oklch(0.330 0.050 245)', 'pill-text': 'oklch(0.870 0.060 240)', 'pill-line': 'oklch(0.470 0.075 245)',
+    tip: 'oklch(0.880 0.010 85)', 'tip-text': 'oklch(0.215 0.005 70)',
+    shadowColor: [0, 0, 0, 0.45],
+  },
+};
+const CARD_SHADOW = [[0.55, 0, 0, 0.5], [0.6, 1, 3, 0], [0.4, 3, 8, -2], [0, 24, 48, -12]];
+const shadow = (layers, [l, c, h, a]) => layers
+  .map(([alpha, y, blur, spread]) => `0 ${y}px ${blur * 2}px ${spread}px oklch(${l} ${c} ${h} / ${(a * alpha).toFixed(3)})`)
+  .join(', ');
+function themeVars(theme) {
+  const t = THEMES[theme];
+  return Object.entries(t).filter(([, v]) => typeof v === 'string').map(([k, v]) => `--${k}:${v}`).join(';') +
+    `;--shadow-card:${shadow(CARD_SHADOW, t.shadowColor)}`;
+}
+
+// MARK: The contacts (the sample mail's people, and more made up alike, at .example addresses):
+// their addresses, the primary first. `photo`: a hue for a stand-in picture; without one, the face.
+
+const CONTACTS = {
+  sarah: { name: 'Sarah Miller', addresses: ['sarah@millerlabs.io'], photo: 30 },
+  maria: { name: 'Maria Chen', addresses: ['maria@acme-design.example'], photo: 200 },
+  peter: { name: 'Peter Horváth', addresses: ['peter@horvath.example'] },
+  jana: { name: 'Jana Nováková', addresses: ['jana@example.sk', 'jana@praca.example'], photo: 330 },
+  lucia: { name: 'Lucia Urbanová', addresses: ['lucia@urbanova.example'] },
+  tomas: { name: 'Tomáš Kováč', addresses: ['tomas@kovac.example'], photo: 140 },
+  ondrej: { name: 'Ondrej Baláž', addresses: ['ondrej@balaz.example'], photo: 95 },
+  katarina: { name: 'Katarína Slováková', addresses: ['katarina@slovakova.example'], photo: 0 },
+  martin: { name: 'Martin Novotný', addresses: ['martin@novotny.example'] },
+  tom: { name: 'Tom Becker', addresses: ['tom@becker.example'], photo: 170 },
+  anna: { name: 'Anna Weber', addresses: ['anna@weber.example'] },
+};
+const byAddress = address => Object.entries(CONTACTS).find(([, c]) => c.addresses.includes(address.toLowerCase()))?.[0];
+
+function face(contact, size) {
+  const h = contact ? CONTACTS[contact].photo : undefined;
+  const style = [`--s:${size}px`];
+  if (h !== undefined) {
+    style.push(`--p1:oklch(0.80 0.08 ${h})`, `--p2:oklch(0.56 0.11 ${h + 35})`, `--skin:oklch(0.90 0.035 60)`, `--shirt:oklch(0.42 0.06 ${h + 180})`);
+  }
+  return `<span class="face${h !== undefined ? ' photo' : ''}" style="${style.join(';')}">${svg('user')}</span>`;
+}
+
+// A pill: a contact's address, an address no contact has, or what isn't an address.
+const isAddress = text => /^[^\s@,<>]+@[^\s@,<>]+\.[^\s@,<>]{2,}$/.test(text);
+function pillOf(text) {
+  const address = text.trim().replace(/^.*<(.+)>$/, '$1');
+  const contact = byAddress(address);
+  if (contact) return { contact, address: address.toLowerCase() };
+  return isAddress(address) ? { address, kind: 'unknown' } : { address: text.trim(), kind: 'invalid' };
+}
+const contactPill = (contact, index = 0) => ({ contact, address: CONTACTS[contact].addresses[index] });
+
+// MARK: The ways, the scenes, the keys
+
+const WAYS = [
+  {
+    id: 'row', name: "Cc Bcc on To's row",
+    tagline: "Cc and Bcc, quiet words at the right end of To, as Gmail has them: a click shows that row with the cursor in it, and its word goes. The mouse's way, in plain sight on every sheet; the keys only in their tooltips.",
+    try: 'Click <b>Cc</b> or <b>Bcc</b> at the end of To.',
+  },
+  {
+    id: 'chevron', name: 'A chevron by To',
+    tagline: "A small chevron beside To unfolds Cc and Bcc together, and folds them again while they're empty. The least drawn of the mouse's ways, one click for both; but both show when one was wanted, and what's under it is a guess till its tooltip says.",
+    try: "Click the chevron beside <b>To</b>; again to fold them (while they're empty).",
+  },
+  {
+    id: 'keys', name: 'Keys, shown in To', pick: true,
+    tagline: "Nothing drawn but, while To has the cursor or the mouse, the keys at its end in keycaps, as the app leads its buttons with theirs (a click on one works too). The keys work from any field: a reply, its cursor in the text, shows nothing and gets a Cc without going up to To.",
+    try: 'Click in To, or rest the mouse on it: the keys show at its end. Press them anywhere in the sheet.',
+  },
+  {
+    id: 'typed', name: 'Type cc:',
+    tagline: 'Start what\'s typed in To with cc: or bcc: (or cc and a space) and that row appears, the cursor in it, what follows going there and suggested as usual; to: goes back up. Nothing to reach for, and a pasted "cc: jana@example.sk" works; but it has to be known: To says it at its end while it has the cursor.',
+    try: 'In To, type <code>cc:ja</code> or <code>bcc pe</code>; in Cc, <code>to:</code> goes back up.',
+  },
+  {
+    id: 'ghost', name: 'Ghost rows',
+    tagline: "Tab out of To lands on a faint Cc row, Tab again on a faint Bcc: typing makes it a row; Tab on with nothing typed and it fades back. The Tab path stays as it is today (three Tabs from To to Subject), the rows drawn only as the cursor goes by. ⇧Tab skips them; the mouse has only the keys.",
+    try: 'Click in To and press Tab, Tab, Tab; or Tab and type <code>ja</code>.',
+  },
+  {
+    id: 'pill', name: 'Move a pill',
+    tagline: "Everyone goes in To, and a pill moves down to Cc or Bcc: selected (← or a click), ⌥↓ and ⌥↑; from its menu (a right-click); or dragged, Cc and Bcc unfolding to drop it on. A row appears as it gets one and goes as its last leaves. Nobody is typed straight into Cc but by the keys.",
+    try: 'Click a pill and press <b>⌥↓</b> (again for Bcc, <b>⌥↑</b> back up); right-click a pill; or drag one down.',
+  },
+  {
+    id: 'buttons', name: 'Buttons at the bottom',
+    tagline: "Cc and Bcc with the sheet's other buttons, led by their keys, as Language, Close and Discard are: pressed in while their row shows, a click on one shown and empty hiding it. Where the app says what can be done to a message, and it teaches the keys; but at the far end of the sheet from the row it shows, under a long text.",
+    try: 'Click <b>Cc</b> or <b>Bcc</b> along the bottom of the sheet; again to hide an empty one.',
+  },
+];
+
+const SCENES = [
+  {
+    id: 'new', short: 'New message', page: 'own', tab: 'Inbox', back: 'Sort through', margin: 'New message', subject: '',
+    note: 'A new message on a page of its own, the cursor in To: only To and Subject show. Type a name (<code>pe</code>, <code>ja</code>, <code>lu</code>, <code>to</code>).',
+    fields: () => ({ to: [contactPill('maria')], cc: [], bcc: [] }), body: '', focus: 'to',
+  },
+  {
+    id: 'reply', short: 'Reply with a Cc', page: 'thread', tab: 'Inbox', back: 'Sort through', margin: 'Reply', subject: 'Re: Planning day on Monday',
+    note: "A reply to all at the bottom of its thread, the cursor in its text: Sarah copied three, so Cc shows with them, and stays while it has anyone; Bcc is hidden. (Phase 5.3 makes every reply a reply to all, so this is the common case in a group thread.)",
+    fields: () => ({ to: [contactPill('sarah')], cc: [contactPill('maria'), contactPill('peter'), contactPill('jana')], bcc: [] }),
+    body: "<p>Hi Sarah,</p><p>Ten works for me. I'll bring the estimate printed.</p>", focus: 'body',
+  },
+  {
+    id: 'draft', short: 'Draft with a Bcc', page: 'own', tab: 'Drafts', back: 'Drafts', margin: 'Draft', subject: 'The estimate for the kitchen',
+    note: 'A draft opened again, saved with Tomáš in Bcc: Bcc shows in its place under To, Cc hidden.',
+    fields: () => ({ to: [contactPill('peter')], cc: [], bcc: [contactPill('tomas')] }),
+    body: '<p>Hi Peter,</p><p>Here is the estimate for the kitchen, as we said on Thursday: the cabinets and the worktop come to 4,800 €, fitting included.</p>', focus: 'body',
+  },
+];
+
+// The keys for Cc and Bcc. ⌃ does for ⌘ too, for a browser that keeps the key for itself.
+const KEYSETS = {
+  alt: { cc: '⌥⌘C', bcc: '⌥⌘B', match: e => e.altKey && !e.shiftKey && e.metaKey !== e.ctrlKey },
+  shift: { cc: '⇧⌘C', bcc: '⇧⌘B', match: e => e.shiftKey && !e.altKey && e.metaKey !== e.ctrlKey },
+};
+
+const ADDR = ['to', 'cc', 'bcc'];
+const ALL = ['to', 'cc', 'bcc', 'subject', 'body'];
+const LABEL = { to: 'To', cc: 'Cc', bcc: 'Bcc' };
+
+// MARK: State
+
+const SAVED = 'waterway-cc-bcc';
+const DEFAULTS = { theme: 'light', keys: 'alt', left: 'hide', way: 'keys', scene: 'new' };
+const state = Object.assign({}, DEFAULTS,
+  JSON.parse(localStorage.getItem(SAVED) || '{}'),
+  Object.fromEntries(new URLSearchParams(location.hash.slice(1))));
+if (!WAYS.some(w => w.id === state.way)) state.way = DEFAULTS.way;
+if (!SCENES.some(s => s.id === state.scene)) state.scene = DEFAULTS.scene;
+if (!KEYSETS[state.keys]) state.keys = DEFAULTS.keys;
+const save = () => localStorage.setItem(SAVED, JSON.stringify(state));
+const theScene = () => SCENES.find(s => s.id === state.scene);
+const theWay = () => WAYS.find(w => w.id === state.way);
+const reduced = () => matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+// What's being written: the fields' pills; the rows asked for (`shown`: a row with pills shows
+// anyway); the ghost row the cursor's on (5); the field with the cursor, and what's typed in it;
+// the pill selected, the suggestion picked; rows unfolding and folding away; 6's menu and drag.
+let draft;
+function startScene() {
+  const scene = theScene();
+  draft = {
+    fields: scene.fields(), shown: { cc: false, bcc: false }, ghost: null,
+    field: scene.focus, cameFrom: null, text: '', selected: null, suggestion: 0, editing: null,
+    subject: scene.subject, body: scene.body,
+    appearing: new Set(), going: new Map(), goneOnce: new Set(),
+    menu: null, drag: null, scrollToEnd: scene.page === 'thread',
+  };
+}
+
+const hasPills = f => draft.fields[f].length > 0;
+// A row that shows (and that Tab goes to): To always; Cc and Bcc with anyone in them, or asked for.
+const shows = f => f === 'to' || hasPills(f) || draft.shown[f];
+
+// MARK: Rendering
+
+const esc = text => text.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+const cap = key => `<kbd class="cap${[...key].filter(c => c.charCodeAt(0) > 127).length > 2 ? ' long' : ''}">${key}</kbd>`;
+
+function pillHtml(pill, field, index) {
+  const contact = pill.contact && CONTACTS[pill.contact];
+  const kind = pill.kind || 'contact';
+  const selected = draft.selected?.field === field && draft.selected.index === index;
+  const label = contact
+    ? (selected ? `${contact.name}<span class="dot">·</span><code class="addr">${pill.address}</code>` : contact.name)
+    : `<code>${esc(pill.address)}</code>`;
+  let tip;
+  if (contact) tip = `${contact.name} · ${pill.address}`;
+  else if (kind === 'unknown') tip = `${pill.address}\nNo contact has this address`;
+  else tip = 'Not an address: double-click to fix it';
+  if (state.way === 'pill') tip += '\n⌥↓ ⌥↑ or a drag moves it; a right-click, its menu';
+  const lifted = draft.drag && draft.drag.field === field && draft.drag.index === index;
+  const classes = ['pl', contact ? 'has-face' : kind, selected ? 'sel' : '', lifted ? 'lifted' : ''].filter(Boolean).join(' ');
+  return `<span class="${classes}" data-field="${field}" data-i="${index}" data-tip="${esc(tip)}">` +
+    `${contact ? face(pill.contact, 23.9) : ''}<span class="lb">${label}</span>` +
+    `<button class="x" tabindex="-1" aria-label="Remove">${svg('x', 2.4)}</button></span>`;
+}
+
+// Suggestions (compose.rs's): contacts whose name or address has what's typed, diacritics aside;
+// the primary address first, a contact's others under it; none already in the field.
+const plain = text => text.normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase();
+function suggestions(field, text) {
+  const q = plain(text.trim());
+  if (!q) return [];
+  const taken = new Set(draft.fields[field].map(p => p.address));
+  const rows = [];
+  for (const [id, c] of Object.entries(CONTACTS)) {
+    if (!plain(c.name).split(/\s+/).some(word => word.startsWith(q)) && !plain(c.name).startsWith(q) && !c.addresses.some(a => a.startsWith(q))) continue;
+    c.addresses.forEach((address, index) => { if (!taken.has(address)) rows.push({ contact: id, address, first: index === 0 }); });
+  }
+  return rows.slice(0, 6);
+}
+
+function menuHtml(field) {
+  if (draft.field !== field || !draft.text.trim() || draft.drag) return '';
+  const rows = suggestions(field, draft.text);
+  if (!rows.length) {
+    const what = isAddress(draft.text.trim()) ? 'No contact: Return adds the address as it is' : 'Not an address yet';
+    return `<div class="menu"><div class="none">${what}</div></div>`;
+  }
+  return `<div class="menu">${rows.map((row, i) => {
+    const c = CONTACTS[row.contact];
+    const who = row.first ? `${face(row.contact, 28)}<b>${c.name}</b><span class="dot">·</span>` : '<span class="gap"></span>';
+    return `<div class="opt${i === draft.suggestion ? ' on' : ''}" data-pick="${i}">${who}<code>${row.address}</code></div>`;
+  }).join('')}</div>`;
+}
+
+// 6: a pill's menu, under it.
+function pillMenuHtml(field) {
+  const m = draft.menu;
+  if (!m || m.field !== field) return '';
+  const pill = draft.fields[field][m.index];
+  if (!pill) return '';
+  const who = pill.contact ? CONTACTS[pill.contact].name : pill.address;
+  const at = ADDR.indexOf(field);
+  const items = ADDR.map((f, i) => {
+    const key = i === at + 1 ? '⌥↓' : i === at - 1 ? '⌥↑' : '';
+    const what = { to: 'To', cc: 'Cc, a copy', bcc: 'Bcc, a blind copy' }[f];
+    return f === field
+      ? `<div class="mi cur"><span class="mark">✓</span>${what}</div>`
+      : `<div class="mi" data-move="${f}"><span class="mark"></span>${what}<span class="mk">${key}</span></div>`;
+  });
+  return `<div class="pmenu" style="left:${m.x}px;top:${m.y}px"><div class="mh">${esc(who)} goes in</div>${items.join('')}` +
+    `<div class="sep"></div><div class="mi danger" data-take-out><span class="mark"></span>Remove<span class="mk">⌫</span></div></div>`;
+}
+
+// What's at the end of a row, by the way: 1's words, 3's keys, 4's hint, 6's keys for the pill
+// selected; and, when an empty row stays open, its ×.
+function endsHtml(field, kind) {
+  if (kind) return '';
+  const k = KEYSETS[state.keys];
+  const hidden = ['cc', 'bcc'].filter(f => !shows(f) && draft.ghost !== f);
+  const parts = [];
+  let cls = 'ends';
+  if (field === 'to') {
+    if (state.way === 'row') {
+      parts.push(...hidden.map(f => `<button class="lnk" data-show="${f}" data-tip="${f === 'cc' ? 'A copy' : 'A blind copy'} (${k[f]})">${LABEL[f]}</button>`));
+    } else if (state.way === 'keys' && hidden.length) {
+      cls += ' peek';
+      parts.push(...hidden.map(f => `<button class="kc" data-show="${f}">${cap(k[f])}${LABEL[f]}</button>`));
+    } else if (state.way === 'typed' && draft.field === 'to' && !draft.text) {
+      cls += ' hint';
+      parts.push('<span><code>cc:</code> or <code>bcc:</code> first, for a copy</span>');
+    }
+  }
+  if (state.way === 'pill' && draft.field === field && draft.selected?.field === field) {
+    const at = ADDR.indexOf(field);
+    if (at > 0) parts.push(`<span class="kc static">${cap('⌥↑')}${LABEL[ADDR[at - 1]]}</span>`);
+    if (at < 2) parts.push(`<span class="kc static">${cap('⌥↓')}${LABEL[ADDR[at + 1]]}</span>`);
+  }
+  if (field !== 'to' && state.left === 'stay' && shows(field) && !hasPills(field) && !(draft.field === field && draft.text.trim())) {
+    parts.push(`<button class="hide-x" data-hide="${field}" data-tip="Hide ${LABEL[field]}">${svg('x', 2.2)}</button>`);
+  }
+  return parts.length ? `<span class="${cls}">${parts.join('')}</span>` : '';
+}
+
+// A row of addresses; `kind` is '' (a row), 'ghost' (5) or 'target' (6, a pill dragged over it).
+function rowHtml(field, kind = '') {
+  const focused = draft.field === field;
+  let label = LABEL[field];
+  if (field === 'to' && state.way === 'chevron') {
+    const k = KEYSETS[state.keys];
+    const open = shows('cc') && shows('bcc');
+    label += `<button class="chev${open ? ' open' : ''}" data-chev data-tip="${open ? 'Fold Cc and Bcc (while empty)' : `Cc and Bcc (${k.cc}, ${k.bcc})`}">${svg('chevronDown', 2.4)}</button>`;
+  }
+  let inside;
+  if (kind === 'target') {
+    inside = `<span class="drophint">Drop here for ${field === 'cc' ? 'a copy' : 'a blind copy'}</span>`;
+  } else {
+    const pills = draft.fields[field].map((pill, i) => pillHtml(pill, field, i)).join('');
+    let placeholder = '';
+    if (field === 'to' && !hasPills('to')) placeholder = 'Recipients';
+    if (kind === 'ghost') placeholder = field === 'cc' ? 'Type to copy someone in; Tab to go on' : 'Type for a blind copy; Tab to go on';
+    const value = focused ? draft.text : '';
+    inside = `${pills}<input class="typing" data-f="${field}" value="${esc(value)}" placeholder="${placeholder}" autocomplete="off" spellcheck="false">`;
+  }
+  const classes = ['row', 'addr', kind, focused ? 'focus' : ''].filter(Boolean).join(' ');
+  return `<div class="${classes}" data-row="${field}"><span class="k">${label}</span><div class="fieldbox">${inside}</div>` +
+    `${endsHtml(field, kind)}${kind ? '' : menuHtml(field)}${pillMenuHtml(field)}</div>`;
+}
+
+// Cc or Bcc, in its place under To: shown, a ghost, a place to drop a pill, folding away, or none.
+function slotHtml(field) {
+  const going = draft.going.get(field);
+  const target = draft.drag && !shows(field);
+  const ghost = draft.ghost === field;
+  if (!shows(field) && !ghost && !going && !target) return '';
+  let anim = '';
+  let kind = ghost ? 'ghost' : target ? 'target' : '';
+  if (going && !shows(field) && !ghost && !target) {
+    anim = draft.goneOnce.has(field) ? 'gone' : 'going';
+    kind = going.ghost ? 'ghost' : '';
+  } else if (draft.appearing.has(field)) {
+    anim = 'appear';
+  }
+  return `<div class="rowwrap ${anim}" data-wrap="${field}"><div class="rowin">${rowHtml(field, kind)}</div></div>`;
+}
+
+function buttonsHtml() {
+  const k = KEYSETS[state.keys];
+  const button = (key, label, cls = '', attrs = '') => `<button class="btn ${cls}" tabindex="-1" ${attrs}>${cap(key)}${label}</button>`;
+  const parts = [button('⌘L', 'English')];
+  if (state.way === 'buttons') {
+    for (const f of ['cc', 'bcc']) {
+      const on = shows(f);
+      const locked = hasPills(f);
+      const tip = !on ? `Show ${LABEL[f]}` : locked ? `${LABEL[f]} has someone in it:\ntake them out to hide it` : `Hide ${LABEL[f]}`;
+      parts.push(button(k[f], LABEL[f], `tog${on ? ' on' : ''}${locked ? ' locked' : ''}`, `data-tog="${f}" data-tip="${tip}"`));
+    }
+  }
+  parts.push(button('Esc', 'Close'), button('⇧⌘⌫', 'Discard', 'discard'), '<span class="spacer"></span>', button('⌘↩', 'Send', 'send'));
+  return `<div class="buttons">${parts.join('')}</div>`;
+}
+
+function sheetHtml() {
+  const scene = theScene();
+  return `<div class="sheet" id="sheet">
+      <div class="who">${face(null, 44)}<b>Me</b><span>${scene.margin}</span></div>
+      ${rowHtml('to')}${slotHtml('cc')}${slotHtml('bcc')}
+      <div class="row subj${draft.field === 'subject' ? ' focus' : ''}" data-row="subject"><span class="k">Subject</span>` +
+        `<input class="subject" id="subject" data-f="subject" value="${esc(draft.subject)}" placeholder="Subject" autocomplete="off" spellcheck="false"></div>
+      <div class="body" id="body" data-f="body" contenteditable="true" spellcheck="false" data-placeholder="Write your message…">${draft.body}</div>
+      <div class="signature">--<br>Best regards,<br>Me</div>
+      ${buttonsHtml()}
+    </div>`;
+}
+
+// The thread a reply is written at the bottom of: its subject, the message answered, with its
+// memo (memo.rs: you first, in bold).
+function threadHtml() {
+  return `<div class="title">Planning day on Monday</div>
+    <div class="sw"><div class="who theirs">${face('sarah', 44)}<b>Sarah Miller</b><span>Yesterday, 16:20</span></div>
+      <div class="msheet"><div class="memo"><span class="k">To</span><span><b>you</b></span><span class="k">Cc</span><span>Maria Chen, Peter Horváth, Jana Nováková</span></div>
+        <p>Hi all,</p><p>Shall we start at ten on Monday? The meeting room is ours till one, with lunch after.</p><p>Sarah</p></div></div>`;
+}
+
+function windowHtml() {
+  const scene = theScene();
+  const tabs = ['Inbox', 'Sent', 'News', 'Drafts', 'Contacts'].map(t => `<span class="tab${t === scene.tab ? ' open' : ''}">${t}</span>`).join('');
+  return `<div class="win way-${state.way}${draft.drag ? ' is-dragging' : ''}" id="win" style="width:1280px;height:1050px;${themeVars(state.theme)}">
+    <div class="bar"><div class="lights"><i></i><i></i><i></i></div>
+      <div class="back">${svg('chevronLeft')}${scene.back}</div>
+      <div class="tabs">${tabs}</div>
+      <div class="icons"><span>${svg('search')}</span><span>${svg('pen')}</span><span>${svg('more')}</span></div></div>
+    <div class="page"><div class="scroll" id="scroll"><div class="col">
+      ${scene.page === 'thread' ? threadHtml() : ''}${sheetHtml()}
+    </div></div></div>
+  </div>`;
+}
+
+function captionHtml() {
+  const way = theWay();
+  const k = KEYSETS[state.keys];
+  const left = state.left === 'hide'
+    ? "<b>Left empty, it goes.</b> Once the cursor leaves Cc and Bcc (for To, Subject, the text, or off the sheet), a row with nobody in it folds away, one emptied too; one emptied by moving its last pill to another row goes at once. Going between Cc and Bcc keeps both."
+    : "<b>Left empty, it stays</b> till the message is closed, an × at its end to hide it while it's empty (the header's other answer; recommended: it hides again).";
+  return `<p><b>${WAYS.indexOf(way) + 1}. ${way.name}:</b> ${way.try}</p>
+    <ul>
+      <li><b>Hidden till asked for.</b> ${cap(k.cc)} and ${cap(k.bcc)} work in every way, from any field: a hidden row shows, the cursor in it; pressed in it while it's empty, it goes, the cursor back where it was. (If the browser takes the key, ⌃ for ⌘.)</li>
+      <li><b>An address keeps it.</b> A row with anyone in it always shows (a reply's Cc, a draft's Bcc), and nothing hides it but taking them out: the key, a button or the chevron shakes it.</li>
+      <li>${left}</li>
+      <li><b>Tab and ⇧Tab skip hidden rows</b>: To, Subject, the text${way.id === 'ghost' ? ' (here Tab goes through them as ghosts; ⇧Tab skips them)' : ''}.</li>
+    </ul>
+    <p>${theScene().note}</p>`;
+}
+
+function navHtml() {
+  const k = KEYSETS[state.keys];
+  return `<p class="intro">Phase 5.3: <b>Cc and Bcc hidden</b> while writing, till they're asked for. Seven ways to ask, each live in the sheet; <b>${k.cc}</b> and <b>${k.bcc}</b> work in every one.</p>` +
+    WAYS.map((w, i) => `<button class="item${w.id === state.way ? ' on' : ''}" data-way="${w.id}">
+      <div class="top"><span class="num">${i + 1}</span><span class="name">${w.name}</span>${w.pick ? '<span class="rec">Recommended</span>' : ''}</div><p>${w.tagline}</p></button>`).join('');
+}
+
+// Each part is replaced only when it's changed, so what's under the mouse stays the element that
+// was pressed, as a field loses the keyboard between a press and its click.
+function put(element, html) {
+  if (element && element.dataset.html !== html) {
+    element.innerHTML = html;
+    element.dataset.html = html;
+  }
+}
+
+let zoom = 1;
+function render() {
+  document.body.classList.toggle('dark-ui', state.theme === 'dark');
+  for (const id of ['theme', 'keys', 'left']) {
+    for (const b of document.querySelectorAll(`#${id} button`)) b.classList.toggle('on', b.dataset.v === state[id]);
+  }
+  put(document.getElementById('nav'), navHtml());
+  const stage = document.getElementById('stage');
+  put(stage, '<div class="cases" id="cases"></div><div id="fit"></div><div id="caption"></div>');
+  put(document.getElementById('cases'), `<span class="label">Scene:</span><span class="segmented" id="scene">${SCENES.map((x, i) =>
+    `<button data-v="${x.id}" class="${x.id === state.scene ? 'on' : ''}">${i + 1}. ${x.short}</button>`).join('')}</span>`);
+  const before = document.getElementById('scroll');
+  const keep = before ? before.scrollTop : 0;
+  put(document.getElementById('fit'), windowHtml());
+  put(document.getElementById('caption'), captionHtml());
+  const scroll = document.getElementById('scroll');
+  scroll.scrollTop = draft.scrollToEnd ? scroll.scrollHeight : keep;
+  draft.scrollToEnd = false;
+  // A row unfolds once, as it's first drawn; one folding away is drawn folded from then on.
+  draft.appearing.clear();
+  for (const f of draft.going.keys()) draft.goneOnce.add(f);
+  fit();
+  focusField();
+}
+
+function focusField() {
+  const f = draft.field;
+  if (!f) return;
+  const element = ADDR.includes(f) ? document.querySelector(`input.typing[data-f="${f}"]`) : document.getElementById(f);
+  if (!element) return;
+  // Newly focused, the cursor goes to the end (an address field's always: its value is drawn).
+  const fresh = document.activeElement !== element;
+  if (fresh) element.focus({ preventScroll: true });
+  if (element.tagName === 'INPUT') {
+    if (fresh || ADDR.includes(f)) element.setSelectionRange(element.value.length, element.value.length);
+  } else if (fresh) {
+    const range = document.createRange();
+    range.selectNodeContents(element);
+    range.collapse(false);
+    getSelection().removeAllRanges();
+    getSelection().addRange(range);
+  }
+}
+
+function fit() {
+  const win = document.getElementById('win');
+  if (!win) return;
+  const header = document.querySelector('header').offsetHeight;
+  document.documentElement.style.setProperty('--header', `${header}px`);
+  const width = document.getElementById('stage').clientWidth;
+  const height = window.innerHeight - header - 120;
+  zoom = Math.max(0.3, Math.min(1, width / 1280, height / 1050));
+  win.style.zoom = zoom;
+}
+
+// MARK: Showing and hiding the rows
+
+// The cursor goes to `field` (a ghost of it, for 5's Tab): what was typed in the field left becomes
+// a pill, a ghost left fades, and rows left empty fold away.
+function go(field, { ghost = false } = {}) {
+  const was = draft.field;
+  if (was !== field) {
+    if (ADDR.includes(was)) commit(was, { pick: false });
+    draft.text = '';
+    draft.editing = null;
+  }
+  if (draft.ghost && draft.ghost !== field) {
+    const left = draft.ghost;
+    draft.ghost = null;
+    if (!shows(left)) fadeOut(left, true);
+  }
+  if (ghost && !shows(field) && draft.ghost !== field) {
+    draft.ghost = field;
+    draft.going.delete(field);
+    if (!reduced()) draft.appearing.add(field);
+  }
+  draft.field = field;
+  draft.selected = null;
+  draft.suggestion = 0;
+  draft.menu = null;
+  tidy();
+  render();
+}
+
+// Shows a row, the cursor in it.
+function show(field) {
+  const appear = !shows(field) && draft.ghost !== field;
+  if (draft.field !== field) draft.cameFrom = draft.field || 'to';
+  draft.shown[field] = true;
+  draft.going.delete(field);
+  draft.goneOnce.delete(field);
+  if (draft.ghost === field) draft.ghost = null;
+  if (appear && !reduced()) draft.appearing.add(field);
+  go(field);
+}
+
+// Hides an empty row; the cursor, if it was in it, goes back where it came from.
+function hideRow(field) {
+  draft.shown[field] = false;
+  if (draft.ghost === field) draft.ghost = null;
+  fadeOut(field);
+  if (draft.field === field) {
+    draft.field = null;
+    draft.text = '';
+    draft.editing = null;
+    const back = draft.cameFrom;
+    go(back && back !== field && (!ADDR.includes(back) || shows(back)) ? back : 'to');
+  } else {
+    render();
+  }
+}
+
+// The way's key: shows the row; goes to it; in it and empty, hides it; with anyone in it, shakes.
+function toggleKey(field) {
+  if (!shows(field)) return show(field);
+  if (draft.field !== field) return go(field);
+  if (hasPills(field) || draft.text.trim()) return shake(field);
+  hideRow(field);
+}
+
+// 7: a row's button.
+function toggleButton(field) {
+  if (!shows(field)) return show(field);
+  if (hasPills(field) || (draft.field === field && draft.text.trim())) return shake(field);
+  hideRow(field);
+}
+
+// 2: the chevron unfolds whatever's hidden, or folds what's empty.
+function chevron() {
+  const hidden = ['cc', 'bcc'].filter(f => !shows(f));
+  if (hidden.length) {
+    if (!['cc', 'bcc'].includes(draft.field)) draft.cameFrom = draft.field || 'to';
+    for (const f of hidden) {
+      draft.shown[f] = true;
+      draft.going.delete(f);
+      draft.goneOnce.delete(f);
+      if (draft.ghost === f) draft.ghost = null;
+      if (!reduced()) draft.appearing.add(f);
+    }
+    return go(hidden[0]);
+  }
+  const empty = ['cc', 'bcc'].filter(f => !hasPills(f) && !(draft.field === f && draft.text.trim()));
+  if (!empty.length) {
+    shake('cc');
+    shake('bcc');
+    return;
+  }
+  for (const f of empty) {
+    draft.shown[f] = false;
+    fadeOut(f);
+  }
+  if (empty.includes(draft.field)) {
+    draft.field = null;
+    draft.text = '';
+    const back = draft.cameFrom;
+    go(back && !['cc', 'bcc'].includes(back) ? back : 'to');
+  } else {
+    render();
+  }
+}
+
+// Rows left empty fold away once the cursor is out of Cc and Bcc (unless they stay open).
+function tidy() {
+  if (state.left !== 'hide' || draft.field === 'cc' || draft.field === 'bcc') return;
+  for (const f of ['cc', 'bcc']) {
+    if (draft.shown[f] && !hasPills(f)) {
+      draft.shown[f] = false;
+      fadeOut(f);
+    }
+  }
+}
+
+// A row folds away: drawn folding once, then folded, then gone.
+function fadeOut(field, ghost = false) {
+  if (reduced()) return;
+  const token = {};
+  draft.going.set(field, { ghost, token });
+  draft.goneOnce.delete(field);
+  const scene = draft;
+  setTimeout(() => {
+    if (draft !== scene || draft.going.get(field)?.token !== token) return;
+    draft.going.delete(field);
+    draft.goneOnce.delete(field);
+    render();
+  }, 200);
+}
+
+// A key that does nothing here shakes the row (and its button), as a refused move shakes a message.
+function shake(field) {
+  for (const element of document.querySelectorAll(`.row[data-row="${field}"] > .k, [data-tog="${field}"], .row[data-row="to"] .chev`)) {
+    if (element.matches('.chev') && state.way !== 'chevron') continue;
+    element.classList.remove('shake');
+    void element.offsetWidth;
+    element.classList.add('shake');
+  }
+}
+
+// 4: `cc:` typed in To takes what follows to Cc, which shows.
+function moveTyping(from, to, rest) {
+  const appear = !shows(to) && draft.ghost !== to;
+  if (to !== 'to') {
+    draft.shown[to] = true;
+    draft.going.delete(to);
+    draft.goneOnce.delete(to);
+    if (draft.ghost === to) draft.ghost = null;
+    if (appear && !reduced()) draft.appearing.add(to);
+  }
+  draft.cameFrom = from;
+  draft.field = to;
+  draft.text = rest;
+  draft.selected = null;
+  draft.suggestion = 0;
+  tidy();
+  render();
+}
+
+// 6: a pill moves to another row, the cursor and the selection with it. A row emptied that way
+// goes at once (unless empty rows stay open).
+function movePill(from, index, to, { dropped = false } = {}) {
+  const [pill] = draft.fields[from].splice(index, 1);
+  if (!pill) return;
+  if (ADDR.includes(draft.field) && draft.field !== from && draft.field !== to) commit(draft.field, { pick: false });
+  const appear = !shows(to) && !dropped;
+  let at = draft.fields[to].findIndex(p => p.address === pill.address);
+  if (at < 0) {
+    draft.fields[to].push(pill);
+    at = draft.fields[to].length - 1;
+  }
+  draft.going.delete(to);
+  draft.goneOnce.delete(to);
+  if (appear && !reduced()) draft.appearing.add(to);
+  if (from !== 'to' && !hasPills(from)) {
+    if (state.left === 'hide') {
+      draft.shown[from] = false;
+      if (!dropped) fadeOut(from);
+    } else {
+      draft.shown[from] = true;
+    }
+  }
+  draft.field = to;
+  draft.text = '';
+  draft.selected = { field: to, index: at };
+  draft.menu = null;
+  tidy();
+  render();
+}
+
+// MARK: Editing the addresses (address-pills.html's, as compose.rs has them)
+
+function add(field, pill) {
+  const at = draft.editing?.field === field ? draft.editing.index : draft.fields[field].length;
+  draft.editing = null;
+  if (draft.fields[field].some(p => p.address === pill.address)) return;
+  draft.fields[field].splice(at, 0, pill);
+}
+
+// What's typed becomes a pill: the suggestion picked, or the text as it is.
+function commit(field, { pick = true } = {}) {
+  const text = draft.text.trim().replace(/[,;]$/, '');
+  if (!text) {
+    draft.editing = null;
+    return false;
+  }
+  const rows = pick ? suggestions(field, text) : [];
+  const row = rows[Math.min(draft.suggestion, rows.length - 1)];
+  add(field, row ? { contact: row.contact, address: row.address } : pillOf(text));
+  if (draft.ghost === field) {
+    draft.ghost = null;
+    draft.shown[field] = true;
+  }
+  draft.text = '';
+  draft.suggestion = 0;
+  return true;
+}
+
+// The pill at `index` of `field` shrinks away, then is gone; the cursor's in its field. An emptied
+// row stays while the cursor's in it.
+let removing = null;
+function finishRemoving() {
+  if (!removing) return;
+  clearTimeout(removing.timer);
+  const { done } = removing;
+  removing = null;
+  done();
+}
+function remove(field, index) {
+  finishRemoving();
+  const element = document.querySelector(`.pl[data-field="${field}"][data-i="${index}"]`);
+  const scene = draft;
+  const done = () => {
+    removing = null;
+    if (draft !== scene) return;
+    draft.fields[field].splice(index, 1);
+    if (field !== 'to' && !hasPills(field)) draft.shown[field] = true;
+    if (draft.field !== field) go(field);
+    else {
+      draft.selected = null;
+      draft.menu = null;
+      render();
+    }
+  };
+  if (element && !reduced()) {
+    element.classList.add('gone');
+    removing = { done, timer: setTimeout(done, 120) };
+  } else {
+    done();
+  }
+}
+
+function edit(field, index) {
+  if (draft.field !== field) {
+    if (ADDR.includes(draft.field)) commit(draft.field, { pick: false });
+  }
+  const [pill] = draft.fields[field].splice(index, 1);
+  if (field !== 'to' && !hasPills(field)) draft.shown[field] = true;
+  draft.editing = { field, index, pill };
+  draft.text = pill.contact ? `${CONTACTS[pill.contact].name} <${pill.address}>` : pill.address;
+  draft.field = field;
+  draft.selected = null;
+  render();
+}
+
+// Tab's next field: hidden rows skipped, or (5) gone through as ghosts on the way down.
+function step(from, back) {
+  let i = ALL.indexOf(from);
+  for (;;) {
+    i += back ? -1 : 1;
+    if (i < 0 || i >= ALL.length) return null;
+    const f = ALL[i];
+    if (!ADDR.includes(f) || shows(f)) return { field: f };
+    if (state.way === 'ghost' && !back) return { field: f, ghost: true };
+  }
+}
+
+function onFieldKey(event, field) {
+  // A pill still shrinking away is gone before the next key.
+  finishRemoving();
+  const pills = draft.fields[field];
+  const empty = !draft.text;
+  const sel = draft.selected?.field === field ? draft.selected.index : null;
+  const rows = suggestions(field, draft.text);
+  const key = event.key;
+  if (state.way === 'pill' && event.altKey && (key === 'ArrowDown' || key === 'ArrowUp') && sel !== null) {
+    event.preventDefault();
+    const to = ADDR[ADDR.indexOf(field) + (key === 'ArrowDown' ? 1 : -1)];
+    if (to) movePill(field, sel, to);
+    else shake(field);
+    return;
+  }
+  if (draft.menu && key === 'Escape') { draft.menu = null; }
+  else if (key === 'ArrowDown' && rows.length) { draft.suggestion = Math.min(rows.length - 1, draft.suggestion + 1); }
+  else if (key === 'ArrowUp' && rows.length) { draft.suggestion = Math.max(0, draft.suggestion - 1); }
+  else if ((key === 'Enter' || key === ',' || key === ';') && draft.text.trim()) { commit(field); }
+  else if (key === 'Tab') {
+    event.preventDefault();
+    commit(field);
+    const next = step(field, event.shiftKey);
+    if (next) go(next.field, { ghost: next.ghost });
+    else render();
+    return;
+  }
+  else if ((key === 'Backspace' || key === 'Delete') && sel !== null) { event.preventDefault(); remove(field, sel); return; }
+  else if (key === 'Backspace' && empty && pills.length) { draft.selected = { field, index: pills.length - 1 }; }
+  else if (key === 'ArrowLeft' && empty && pills.length) { draft.selected = { field, index: sel === null ? pills.length - 1 : Math.max(0, sel - 1) }; }
+  else if (key === 'ArrowRight' && sel !== null) { draft.selected = sel + 1 < pills.length ? { field, index: sel + 1 } : null; }
+  else if (key === 'Escape') {
+    // Escape while editing a pill puts it back as it was.
+    if (draft.editing) { add(field, draft.editing.pill); draft.text = ''; }
+    else if (draft.text) draft.text = '';
+    else draft.selected = null;
+  }
+  else if (key === 'Enter' && sel !== null) { event.preventDefault(); edit(field, sel); return; }
+  else { if (sel !== null && key.length === 1) draft.selected = null; return; }
+  event.preventDefault();
+  render();
+}
+
+// MARK: Input
+
+function toggleKeyOf(event) {
+  if (!KEYSETS[state.keys].match(event)) return null;
+  return event.code === 'KeyC' ? 'cc' : event.code === 'KeyB' ? 'bcc' : null;
+}
+
+document.querySelector('header').addEventListener('click', event => {
+  const b = event.target.closest('.segmented button');
+  if (!b) return;
+  state[b.parentElement.id] = b.dataset.v;
+  save();
+  if (b.parentElement.id === 'left') startScene();
+  render();
+});
+document.getElementById('nav').addEventListener('click', event => {
+  const item = event.target.closest('[data-way]');
+  if (!item) return;
+  state.way = item.dataset.way;
+  save();
+  startScene();
+  render();
+});
+
+const stage = document.getElementById('stage');
+let press = null;
+let clone = null;
+let swallowClick = false;
+
+stage.addEventListener('mousedown', event => {
+  const t = event.target;
+  if (state.way === 'pill' && event.button === 0) {
+    const pill = t.closest('.pl[data-i]');
+    if (pill && !t.closest('.x')) press = { field: pill.dataset.field, index: +pill.dataset.i, x: event.clientX, y: event.clientY };
+  }
+  if (t.closest('input, [contenteditable]')) return;
+  // Keep the keyboard where it is while a pill, a button or a suggestion is clicked.
+  if (t.closest('.pl, .menu, .pmenu, .ends, .btn, .chev, [data-row], .sheet')) event.preventDefault();
+});
+
+// 6: a pill dragged; Cc and Bcc unfold to drop it on.
+window.addEventListener('mousemove', event => {
+  if (!press) return;
+  if (!draft.drag) {
+    if (Math.hypot(event.clientX - press.x, event.clientY - press.y) < 5) return;
+    const source = document.querySelector(`.pl[data-field="${press.field}"][data-i="${press.index}"]`);
+    if (!source) { press = null; return; }
+    const r = source.getBoundingClientRect();
+    press.dx = event.clientX - r.left;
+    press.dy = event.clientY - r.top;
+    draft.drag = { field: press.field, index: press.index, over: null };
+    draft.menu = null;
+    draft.selected = null;
+    render();
+    clone = document.querySelector(`.pl[data-field="${press.field}"][data-i="${press.index}"]`).cloneNode(true);
+    clone.classList.remove('lifted', 'sel');
+    clone.classList.add('drag-clone');
+    clone.removeAttribute('data-tip');
+    document.getElementById('win').appendChild(clone);
+  }
+  const win = document.getElementById('win').getBoundingClientRect();
+  clone.style.left = `${(event.clientX - press.dx - win.left) / zoom}px`;
+  clone.style.top = `${(event.clientY - press.dy - win.top) / zoom}px`;
+  const row = document.elementFromPoint(event.clientX, event.clientY)?.closest?.('[data-row]');
+  const over = row && ADDR.includes(row.dataset.row) ? row.dataset.row : null;
+  for (const r of document.querySelectorAll('.row.drop')) r.classList.remove('drop');
+  if (over && over !== draft.drag.field) row.classList.add('drop');
+  draft.drag.over = over;
+});
+window.addEventListener('mouseup', () => {
+  if (!press) return;
+  press = null;
+  const drag = draft.drag;
+  if (!drag) return;
+  swallowClick = true;
+  setTimeout(() => { swallowClick = false; }, 0);
+  clone?.remove();
+  clone = null;
+  draft.drag = null;
+  if (drag.over && drag.over !== drag.field) movePill(drag.field, drag.index, drag.over, { dropped: true });
+  else render();
+});
+
+stage.addEventListener('contextmenu', event => {
+  if (state.way !== 'pill') return;
+  const pill = event.target.closest('.pl[data-i]');
+  if (!pill) return;
+  event.preventDefault();
+  const field = pill.dataset.field;
+  const index = +pill.dataset.i;
+  const row = pill.closest('.row').getBoundingClientRect();
+  const r = pill.getBoundingClientRect();
+  if (draft.field !== field && ADDR.includes(draft.field)) commit(draft.field, { pick: false });
+  draft.field = field;
+  draft.text = '';
+  draft.selected = { field, index };
+  draft.menu = { field, index, x: (r.left - row.left) / zoom, y: (r.bottom - row.top) / zoom + 6 };
+  render();
+});
+
+stage.addEventListener('click', event => {
+  if (swallowClick) return;
+  const t = event.target;
+  const choice = t.closest('#scene button');
+  if (choice) { state.scene = choice.dataset.v; save(); startScene(); render(); return; }
+  if (draft.menu && !t.closest('.pmenu')) { draft.menu = null; render(); return; }
+  const move = t.closest('[data-move]');
+  if (move) { movePill(draft.menu.field, draft.menu.index, move.dataset.move); return; }
+  if (t.closest('[data-take-out]')) { const { field, index } = draft.menu; draft.menu = null; remove(field, index); return; }
+  if (t.closest('.pmenu')) return;
+  const showing = t.closest('[data-show]');
+  if (showing) { show(showing.dataset.show); return; }
+  if (t.closest('[data-chev]')) { chevron(); return; }
+  const hiding = t.closest('[data-hide]');
+  if (hiding) { hideRow(hiding.dataset.hide); return; }
+  const tog = t.closest('[data-tog]');
+  if (tog) { toggleButton(tog.dataset.tog); return; }
+  if (t.closest('.btn, .ends, .signature')) return;
+  const x = t.closest('.pl .x');
+  if (x) { const pill = x.closest('.pl'); remove(pill.dataset.field, +pill.dataset.i); return; }
+  const pick = t.closest('[data-pick]');
+  if (pick) { draft.suggestion = +pick.dataset.pick; commit(draft.field); render(); return; }
+  const pill = t.closest('.pl[data-i]');
+  if (pill && event.detail === 2) {
+    // A double-click puts the pill back into the text to edit.
+    edit(pill.dataset.field, +pill.dataset.i);
+    return;
+  }
+  if (pill) {
+    const field = pill.dataset.field;
+    if (draft.field !== field) go(field);
+    draft.selected = { field, index: +pill.dataset.i };
+    render();
+    return;
+  }
+  const row = t.closest('[data-row]');
+  if (row) { if (draft.field !== row.dataset.row) go(row.dataset.row, { ghost: draft.ghost === row.dataset.row }); return; }
+  // A click on the sheet away from the fields goes to the text, as compose's does.
+  if (t.closest('.sheet') && !t.closest('[data-f]')) go('body');
+});
+
+stage.addEventListener('focusin', event => {
+  const f = event.target.closest?.('[data-f]')?.dataset.f;
+  if (f && draft.field !== f) go(f, { ghost: draft.ghost === f });
+});
+
+stage.addEventListener('input', event => {
+  const t = event.target;
+  if (t.matches('input.typing')) {
+    const field = t.dataset.f;
+    let text = t.value;
+    if (state.way === 'typed') {
+      const m = /^\s*(?:(to):|(b?cc)(?::|\s))\s*(.*)$/i.exec(text);
+      if (m) {
+        const target = (m[1] || m[2]).toLowerCase();
+        if (target !== field) { moveTyping(field, target, m[3]); return; }
+        text = m[3];
+      }
+    }
+    if (draft.ghost === field && text.trim()) {
+      // Typed in, a ghost is a row.
+      draft.ghost = null;
+      draft.shown[field] = true;
+    }
+    draft.field = field;
+    draft.text = text;
+    draft.suggestion = 0;
+    draft.selected = null;
+    render();
+  } else if (t.id === 'subject') {
+    draft.subject = t.value;
+  } else if (t.id === 'body') {
+    draft.body = t.innerHTML;
+  }
+});
+
+// The way's keys, from anywhere in the sheet (and with nothing focused).
+document.addEventListener('keydown', event => {
+  const field = toggleKeyOf(event);
+  if (!field) return;
+  event.preventDefault();
+  event.stopPropagation();
+  toggleKey(field);
+}, true);
+
+stage.addEventListener('keydown', event => {
+  const t = event.target;
+  if (t.matches?.('input.typing')) return onFieldKey(event, t.dataset.f);
+  if (t.id === 'subject' || t.id === 'body') {
+    if (event.key === 'Tab') {
+      event.preventDefault();
+      const next = step(t.id, event.shiftKey);
+      if (next) go(next.field, { ghost: next.ghost });
+    }
+  }
+});
+
+stage.addEventListener('focusout', event => {
+  // Leaving the sheet's fields (a click on the page beside them): what's typed stays as text, and
+  // the rows left empty fold away.
+  const element = event.target.closest?.('[data-f]');
+  if (!element) return;
+  setTimeout(() => {
+    if (document.activeElement?.closest?.('[data-f]')) return;
+    if (draft.field !== element.dataset.f || draft.drag) return;
+    if (ADDR.includes(draft.field)) commit(draft.field, { pick: false });
+    if (draft.ghost) {
+      const left = draft.ghost;
+      draft.ghost = null;
+      if (!shows(left)) fadeOut(left, true);
+    }
+    draft.field = null;
+    draft.selected = null;
+    draft.menu = null;
+    tidy();
+    render();
+  }, 0);
+});
+
+document.addEventListener('keydown', event => {
+  if (event.target.closest?.('input, [contenteditable]')) return;
+  if (event.metaKey || event.ctrlKey || event.altKey) return;
+  const ways = WAYS.map(w => w.id);
+  const at = ways.indexOf(state.way);
+  if (event.key === 'ArrowRight' || event.key === 'ArrowLeft') {
+    state.way = ways[(at + (event.key === 'ArrowRight' ? 1 : ways.length - 1)) % ways.length];
+    startScene();
+  } else if (/^[1-3]$/.test(event.key)) {
+    state.scene = SCENES[+event.key - 1].id;
+    startScene();
+  } else if (event.key === 't') {
+    state.theme = state.theme === 'light' ? 'dark' : 'light';
+  } else if (event.key === 'r') {
+    startScene();
+  } else {
+    return;
+  }
+  event.preventDefault();
+  save();
+  render();
+});
+window.addEventListener('resize', fit);
+startScene();
+render();
+</script>
+</body>
+</html>
