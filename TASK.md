@@ -283,6 +283,12 @@ Moving News to Get back to, for example, is problematic, because there is no way
 
 HTML mockup of the unread email corner also in the bottom left. Variations with email lists having it too vs. only thread view having it.
 
+### Phase 5.7
+
+Actions when within a Contact, like block, currently operate on a selected email. This is unintuitive. It should operate on and animate the contact movement between the contact drawers.
+
+When entering an email from Contact screen, the Contact drawers do not seem appropriate. Perhaps we should enter the Inbox drawers view when viewing a regular email thread (not Newsletter). That would make it more intuitive when taking an action on that particular email, like moving it to Get back to, etc.
+
 ## Phase 6
 
 - [Stalwart](https://stalw.art/) for local JMAP server to develop against. Test suite integration against it.
