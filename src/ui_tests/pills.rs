@@ -4,7 +4,8 @@
 //! takes it away, ⌘Z puts it back; ← and ⌦; a click on a pill's × takes it away; a long list
 //! wraps. A reply to the lookalike's invoice, whose Reply-To is at Gmail, has its address in To
 //! with the red ↩, and a click on that replies to the sender's address instead (⌘Z, back). A
-//! double-click to edit one is the VM's (macOS counts the clicks).
+//! reply goes to everyone: the moodboard's has Sarah in Cc, and her × narrows it. A double-click
+//! to edit one is the VM's (macOS counts the clicks).
 
 use std::time::Duration;
 
@@ -196,5 +197,47 @@ pub fn run(ui: &mut Ui) -> Checked {
         "and the draft has it again",
         to.as_str(),
         "Maria Chen <maria.chen.payments@gmail.com>",
-    )
+    )?;
+    ui.key_logs("cmd-w", "⌘W closes it, kept", "closed compose")?;
+    // Its envelope lands in Drafts first.
+    ui.wait(ms(1300));
+
+    ui.step(
+        "A reply goes to everyone: the moodboard's to its studio, Sarah in Cc; taking her out narrows it",
+    );
+    let moodboard = ui.id_of("Moodboard for the new site");
+    ui.key_logs("shift-s", "⇧S opens Sort through", "showed tab inbox")?;
+    let found = select(ui, moodboard);
+    ui.check("Maria's moodboard, in Sort through", found)?;
+    ui.key_logs(
+        "enter",
+        "Return opens it",
+        &format!("opened email {moodboard}"),
+    )?;
+    ui.key_logs(
+        "r",
+        "r starts a reply",
+        &format!("opened compose (Reply({moodboard}))"),
+    )?;
+    ui.wait(ms(500));
+    let studio = ui.at("pill hello@acme-design.com in to");
+    ui.check(
+        "To has the studio, where it asked for replies",
+        studio.is_some(),
+    )?;
+    let sarah = ui.at("pill sarah@millerlabs.io in cc");
+    ui.check("Cc has Sarah, who it was copied to", sarah.is_some())?;
+    ui.shot("reply-to-all");
+    let x = ui
+        .at("remove sarah@millerlabs.io from cc")
+        .expect("Sarah's ×");
+    ui.log_mark();
+    ui.click(x);
+    let removed = ui.log_since("removed sarah@millerlabs.io from cc");
+    ui.check("her × takes her out", removed)?;
+    ui.advance(ms(1000));
+    let cc = ui.sql(&format!(
+        "select cc_addresses from {MAIL} where mailbox = 'drafts' order by id desc limit 1"
+    ));
+    ui.equals("the reply goes to the studio alone", cc.as_str(), "")
 }

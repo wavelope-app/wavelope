@@ -243,7 +243,7 @@ fn page_middle(window: &Window) -> Bounds<Pixels> {
 /// The message a reply (or a draft of one) answers, if it's there to show it under.
 fn answered(kind: ComposeKind, store: &Store) -> Option<EmailId> {
     let original = match kind {
-        ComposeKind::Reply { id, .. } => id,
+        ComposeKind::Reply(id) => id,
         ComposeKind::Draft(id) => store.email(id).ok().flatten()?.in_reply_to?,
         ComposeKind::New | ComposeKind::Forward(_) => return None,
     };
@@ -1160,7 +1160,7 @@ impl Root {
         self.open_menu = None;
         match answered(kind, cx.global::<Store>()) {
             Some(original) => self.reply_in_thread(original, kind, window, cx),
-            None if matches!(kind, ComposeKind::Reply { .. }) => (),
+            None if matches!(kind, ComposeKind::Reply(_)) => (),
             None => self.show_compose_page(kind, window, cx),
         }
     }
@@ -1257,13 +1257,7 @@ impl Root {
 
     fn reply(&mut self, _: &Reply, window: &mut Window, cx: &mut Context<Self>) {
         if let Some(id) = self.target(cx) {
-            self.write(ComposeKind::Reply { id, all: false }, window, cx);
-        }
-    }
-
-    fn reply_all(&mut self, _: &ReplyAll, window: &mut Window, cx: &mut Context<Self>) {
-        if let Some(id) = self.target(cx) {
-            self.write(ComposeKind::Reply { id, all: true }, window, cx);
+            self.write(ComposeKind::Reply(id), window, cx);
         }
     }
 
@@ -2279,7 +2273,6 @@ impl Render for Root {
                     .on_action(cx.listener(Self::copy_sender_address))
                     .on_action(cx.listener(Self::open_in_new_window))
                     .on_action(cx.listener(Self::reply))
-                    .on_action(cx.listener(Self::reply_all))
                     .on_action(cx.listener(Self::forward))
                     .on_action(cx.listener(Self::next_thread))
                     .on_action(cx.listener(Self::previous_thread))
@@ -2381,11 +2374,7 @@ mod tests {
             .unwrap();
         let new = store.save_draft(None, &draft(None), Utc::now()).unwrap();
 
-        let all = false;
-        assert_eq!(
-            answered(ComposeKind::Reply { id: dinner, all }, &store),
-            Some(dinner)
-        );
+        assert_eq!(answered(ComposeKind::Reply(dinner), &store), Some(dinner));
         // A draft of a reply goes on under the message it answers; another draft on a page.
         assert_eq!(answered(ComposeKind::Draft(reply), &store), Some(dinner));
         assert_eq!(answered(ComposeKind::Draft(new), &store), None);

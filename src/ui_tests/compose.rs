@@ -112,9 +112,9 @@ pub fn run(ui: &mut Ui) -> Checked {
         "showed tab drafts",
     )?;
     ui.log_mark();
-    ui.key("r shift-r");
+    ui.key("r cmd-r");
     let opened = ui.log_since("opened compose");
-    ui.check("neither reply shortcut answers a draft", !opened)?;
+    ui.check("neither r nor ⌘R answers a draft", !opened)?;
     let tab = ui.log_has("tab drafts at ");
     ui.check("its tab is on the toolbar, after News", tab)?;
     let title = ui.log_has("title drafts at ");

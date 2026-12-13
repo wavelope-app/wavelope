@@ -54,7 +54,6 @@ actions!(
         CopySenderAddress,
         OpenInNewWindow,
         Reply,
-        ReplyAll,
         Forward,
         NextEmail,
         PreviousEmail,
@@ -243,8 +242,6 @@ pub fn bind_keys(cx: &mut App) {
         KeyBinding::new("o", OpenInNewWindow, plain),
         KeyBinding::new("cmd-r", Reply, any),
         KeyBinding::new("r", Reply, plain),
-        KeyBinding::new("cmd-shift-r", ReplyAll, any),
-        KeyBinding::new("shift-r", ReplyAll, plain),
         KeyBinding::new("f", Forward, plain),
         // Reading: j and k go from message to message of the thread, g and G to its first and
         // last; h and l to the previous and next thread (in the list).

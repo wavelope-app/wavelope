@@ -136,7 +136,7 @@ impl EmailWindow {
 
     /// A reply at the bottom of the thread here; anything else in the main window.
     fn write(&mut self, kind: ComposeKind, window: &mut Window, cx: &mut Context<Self>) {
-        if let ComposeKind::Reply { .. } = kind
+        if let ComposeKind::Reply(_) = kind
             && let Some(view) = &self.view
         {
             if let Err(error) = view.update(cx, |view, cx| view.reply(kind, window, cx)) {
@@ -211,10 +211,7 @@ impl Render for EmailWindow {
                 mail::copy_sender_address(id, cx);
             }))
             .on_action(cx.listener(move |this, _: &Reply, window, cx| {
-                this.write(ComposeKind::Reply { id, all: false }, window, cx)
-            }))
-            .on_action(cx.listener(move |this, _: &ReplyAll, window, cx| {
-                this.write(ComposeKind::Reply { id, all: true }, window, cx)
+                this.write(ComposeKind::Reply(id), window, cx)
             }))
             .on_action(cx.listener(move |this, _: &Forward, window, cx| {
                 this.write(ComposeKind::Forward(id), window, cx)

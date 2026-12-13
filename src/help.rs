@@ -35,8 +35,10 @@ const SECTIONS: &[Section] = &[
             (&["⇧N"], "The sender's mail to News (it asks first)"),
             (&["C", "⌘C"], "Copy the sender's address"),
             (&["O", "⌘O"], "Open in a new window (also ⌘-click)"),
-            (&["R", "⌘R"], "Reply"),
-            (&["⇧R", "⇧⌘R"], "Reply all"),
+            (
+                &["R", "⌘R"],
+                "Reply, to everyone (take them out of To and Cc to narrow it)",
+            ),
             (&["F"], "Forward"),
             (&["⌘Z"], "Undo the last of these"),
         ],

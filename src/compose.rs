@@ -161,13 +161,50 @@ const SAVE_DELAY: Duration = Duration::from_millis(600);
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum ComposeKind {
     New,
-    Reply {
-        id: EmailId,
-        all: bool,
-    },
+    /// A reply, to everyone (`reply_recipients`): narrowed by taking them out of To and Cc.
+    Reply(EmailId),
     Forward(EmailId),
     /// A draft, to go on writing.
     Draft(EmailId),
+}
+
+/// Who a reply to `email` goes to, `me` aside: everyone, as there's no other reply. In To,
+/// whoever it's answered to (its Reply-To, or its sender); in Cc, everyone else it was to or
+/// copied to, once each. Mine (a follow-up) goes to whom it went, its To and its Cc; its Bcc
+/// stays out of it. Taking someone out of To or Cc narrows it.
+fn reply_recipients(email: &Email, me: &Address) -> (Vec<Address>, Vec<Address>) {
+    let (to, others) = if email.is_outgoing() {
+        (
+            address::parse_list(&email.to),
+            address::parse_list(&email.cc),
+        )
+    } else {
+        let reply_to = address::parse_list(&email.reply_to);
+        let to = if reply_to.is_empty() {
+            vec![email.from.clone()]
+        } else {
+            reply_to
+        };
+        (
+            to,
+            address::parse_list(&format!("{}, {}", email.to, email.cc)),
+        )
+    };
+    let mut taken = vec![me.email.to_lowercase()];
+    let mut once = |addresses: Vec<Address>| -> Vec<Address> {
+        addresses
+            .into_iter()
+            .filter(|address| {
+                let email = address.email.to_lowercase();
+                let new = !taken.contains(&email);
+                taken.push(email);
+                new
+            })
+            .collect()
+    };
+    let to = once(to);
+    let cc = once(others);
+    (to, cc)
 }
 
 /// What writing starts with.
@@ -307,29 +344,10 @@ fn start(store: &Store, default: Language, kind: ComposeKind) -> anyhow::Result<
             language_fixed: false,
             focus: Field::To,
         },
-        ComposeKind::Reply { id, all } => {
+        ComposeKind::Reply(id) => {
             let email = original(id)?;
             anyhow::ensure!(email.role != Role::Draft, "can't reply to a draft");
-            let me = store.identity()?;
-            let reply_to = address::parse_list(&email.reply_to);
-            let to = if reply_to.is_empty() {
-                vec![email.from.clone()]
-            } else {
-                reply_to
-            };
-            let cc = if all {
-                address::parse_list(&format!("{}, {}", email.to, email.cc))
-                    .into_iter()
-                    .filter(|address| {
-                        !address.email.eq_ignore_ascii_case(&me.email)
-                            && !to
-                                .iter()
-                                .any(|to| to.email.eq_ignore_ascii_case(&address.email))
-                    })
-                    .collect()
-            } else {
-                Vec::new()
-            };
+            let (to, cc) = reply_recipients(&email, &store.identity()?);
             let language = match to.first() {
                 Some(to) => store.language_rule_for(&to.email)?.unwrap_or(default),
                 None => default,
@@ -677,8 +695,7 @@ impl ComposeView {
     pub fn heading(&self) -> &'static str {
         match self.kind {
             ComposeKind::New => "New message",
-            ComposeKind::Reply { all: false, .. } => "Reply",
-            ComposeKind::Reply { all: true, .. } => "Reply to all",
+            ComposeKind::Reply(_) => "Reply",
             ComposeKind::Forward(_) => "Forward",
             ComposeKind::Draft(_) => "Draft",
         }
@@ -2059,20 +2076,40 @@ mod tests {
     #[test]
     fn a_reply_goes_to_the_sender_and_to_all_but_me() {
         let (store, id) = store_with_message("");
-        let one = start(&store, Language::EnglishUs, reply(id, false)).unwrap();
-        assert_eq!(one.draft.to, "Jana <jana@example.com>");
-        assert_eq!(one.draft.cc, "");
-        assert_eq!(one.draft.subject, "Re: Lunch");
-        assert_eq!(one.draft.in_reply_to, Some(id));
-        assert_eq!(one.focus, Field::Body);
-
+        let answer = start(&store, Language::EnglishUs, ComposeKind::Reply(id)).unwrap();
+        assert_eq!(answer.draft.to, "Jana <jana@example.com>");
         // Everyone else it was to or copied to, but me and Jana (who it's to already).
-        let all = start(&store, Language::EnglishUs, reply(id, true)).unwrap();
-        assert_eq!(all.draft.to, "Jana <jana@example.com>");
         assert_eq!(
-            all.draft.cc,
+            answer.draft.cc,
             "Peter <peter@example.com>, Eva <eva@example.com>"
         );
+        assert_eq!(answer.draft.bcc, "");
+        assert_eq!(answer.draft.subject, "Re: Lunch");
+        assert_eq!(answer.draft.in_reply_to, Some(id));
+        assert_eq!(answer.focus, Field::Body);
+    }
+
+    #[test]
+    fn a_follow_up_to_mine_goes_to_whom_it_went_but_its_bcc() {
+        let (store, _) = store_with_message("");
+        let draft = Draft {
+            to: "Peter <peter@example.com>, Me <me@example.com>".into(),
+            cc: "Eva <eva@example.com>, PETER@example.com".into(),
+            bcc: "Zuzana <zuzana@example.sk>".into(),
+            subject: "Offsite".into(),
+            body: "Friday?".into(),
+            rich: None,
+            language: Language::EnglishUs,
+            in_reply_to: None,
+        };
+        let mine = store.save_draft(None, &draft, Utc::now()).unwrap();
+        store.send_draft(mine, "", Utc::now()).unwrap();
+        let follow_up = start(&store, Language::EnglishUs, ComposeKind::Reply(mine)).unwrap();
+        // Not to me, nor to Peter twice; the Bcc stays mine.
+        assert_eq!(follow_up.draft.to, "Peter <peter@example.com>");
+        assert_eq!(follow_up.draft.cc, "Eva <eva@example.com>");
+        assert_eq!(follow_up.draft.bcc, "");
+        assert_eq!(follow_up.draft.subject, "Re: Offsite");
     }
 
     #[test]
@@ -2081,8 +2118,12 @@ mod tests {
         store
             .set_language_rule("list@example.com", Language::Slovak)
             .unwrap();
-        let answer = start(&store, Language::EnglishUs, reply(id, false)).unwrap();
+        let answer = start(&store, Language::EnglishUs, ComposeKind::Reply(id)).unwrap();
         assert_eq!(answer.draft.to, "List <list@example.com>");
+        assert_eq!(
+            answer.draft.cc,
+            "Peter <peter@example.com>, Jana <jana@example.com>, Eva <eva@example.com>"
+        );
         assert_eq!(answer.draft.language, Language::Slovak);
         assert!(!answer.language_fixed);
     }
@@ -2101,9 +2142,7 @@ mod tests {
             in_reply_to: Some(id),
         };
         let draft_id = store.save_draft(None, &draft, Utc::now()).unwrap();
-        for all in [false, true] {
-            assert!(start(&store, Language::EnglishUs, reply(draft_id, all)).is_err());
-        }
+        assert!(start(&store, Language::EnglishUs, ComposeKind::Reply(draft_id)).is_err());
         let mut invalid = draft.clone();
         invalid.in_reply_to = Some(draft_id);
         let other = store.save_draft(None, &invalid, Utc::now()).unwrap();
@@ -2119,11 +2158,11 @@ mod tests {
         assert!(going_on.language_fixed);
         assert_eq!(going_on.focus, Field::Body);
 
-        let gone = start(&store, Language::EnglishUs, reply(EmailId(i64::MAX), false));
+        let gone = start(
+            &store,
+            Language::EnglishUs,
+            ComposeKind::Reply(EmailId(i64::MAX)),
+        );
         assert!(gone.is_err());
-    }
-
-    fn reply(id: EmailId, all: bool) -> ComposeKind {
-        ComposeKind::Reply { id, all }
     }
 }

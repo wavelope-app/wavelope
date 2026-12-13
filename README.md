@@ -216,6 +216,9 @@ What it's for:
   meanwhile); a reply only opened, with nothing written, isn't kept. Sent, a new message's envelope
   flies to the Sent tab, and the page goes back to where it was written from, as closing it does;
   a reply stays in its thread, the current message. Drafts themselves cannot be replied to.
+  There's one reply, to everyone: whoever it's answered to (its Reply-To, or its sender) in To,
+  everyone else it was to or copied to in Cc, me aside, each once; a follow-up to my own goes to
+  whom it went, its To and Cc (never its Bcc). Taking them out of To and Cc narrows it.
   If a draft fails to save, the editor stays open with the error so you can retry. Its fields are
   To, Cc, Bcc (kept with the draft, and with the message sent) and Subject, Tab going down them.
   In To, Cc and Bcc, angle brackets inside a quoted name stay part of the name, and contacts are
@@ -479,7 +482,7 @@ people with their face.
 | `⇧N` | The sender's mail to News (it asks first: Return, Escape) |
 | `c` / `⌘C` | Copy the sender's address (`⌘C` copies selected text instead, when there is some) |
 | `o` / `⌘O` | Open in a new window (also ⌘-click) |
-| `r` / `⌘R`, `⇧R` / `⇧⌘R`, `f` | Reply, reply all, forward |
+| `r` / `⌘R`, `f` | Reply (to everyone: take them out of To and Cc to narrow it), forward |
 | `⌘Z` | Undo the last of the above (not under a question: Edit → Undo is greyed out there); done to rows marked, all of them at once |
 | `j` / `k`, `↓` / `↑`, Return or Space | Move through a list, open; while reading: the thread's next, previous message |
 | `h` / `l` | The previous, next section of a list (a mailbox's dates); while reading: the previous, next thread in the list |
