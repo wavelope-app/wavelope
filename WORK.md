@@ -48,6 +48,13 @@ Newest first within each section. See TASK.md for the brief.
 - [ ] Images from the web are fetched again each launch (gpui's asset cache is in memory): a
       cache on disk, by URL, would save it (and say less to the sender about when it's read).
 
+### Phase 5.4 follow-ups
+
+- [ ] Tab and ⇧Tab from News, which has no drawers now, still go to Sort through.
+- [ ] A move into another drawer while one's up for the last (`x`, then `a` at once, on News)
+      swaps it for the new one at once, without its sinking.
+- [ ] New senders could count who's waiting to be approved, as Sort through counts its mail.
+
 ### Phase 5.3 follow-ups
 
 - [ ] Merging can't be undone (it asks first): an address taken off again in the editor is a
@@ -203,6 +210,52 @@ Phase 5 call it Phase 5.
       Slovak reply marks its words as misspelled).
 
 ## Done
+
+### 2026-12-13: Phase 5.4: Inbox, Writings, News, Contacts; drawers that come up (branch `phase-5.4`)
+
+- [x] The toolbar's tabs are the Inbox, Writings, News and Contacts (`navigation::Tab`, `⌘1`–`⌘4`,
+      the View menu, ⌥Tab around them). Writings holds Sent and Drafts as drawers along the
+      bottom of its pages, white like the archive, sharing the row, with neither counts nor keys
+      (nothing moves mail into them); it opens on Sent, Tab and ⇧Tab go between them. A message
+      written on a page of its own is under Writings (`Root::open_tab`), its drawers under the
+      sheet, none pulled out; closed with a draft kept, the envelope flies into the Drafts drawer
+      and the page lands on the drafts' list, the draft selected (`ComposeEvent::Closed`'s
+      `kept`, `Root::show_kept_draft`); the back button says Drafts once something's written.
+      The pill slides to whichever tab is open as it's drawn (`open tab: CODE`), not from each
+      place that changes it.
+- [x] News has no drawers: none over its list nor a message from it (`no drawer pulled out`).
+- [x] Contacts split into drawers, its groups (`ContactStatus::DRAWERS`, `navigation::Drawer`):
+      Approved (where it opens, New contact on its index), New senders and Blocked, each an index
+      of its own (`ContactList::group`, `loaded N contacts in GROUP`, `showed drawer GROUP`). The
+      search finds anyone, none pulled out, "Contacts" over it. A contact's page and a message
+      opened from it have the drawers too, theirs pulled out (approved on the card, it moves to
+      Approved); back from their page lands on their drawer as they are now.
+- [x] A drawer comes up for mail moved into it from a page that doesn't show it
+      (`drawers::Visit`, `Root::keep_visit`): the page's drawers sink (200 ms), it rises alone
+      at its place in its own row (260 ms; its mist with it where the page has none), takes the
+      envelope in, stays up 3 s after the flight (`VISIT_STAY`), sinks, and the page's drawers
+      rise back. Undone, it comes up first and the flight back starts once it's up
+      (`Visit::up_at`). Logged as `drawer CODE came up` and `went back down`.
+- Decision: Writings opens on Sent, its first drawer, as the Inbox opens on Sort through.
+- Decision: closing a draft lands on Drafts (the spec); closing with nothing written goes back to
+  the page before, and sending still goes back to the page it was written from (the operator's
+  earlier pick), the Sent drawer coming up there for the envelope if that page doesn't show it.
+- Decision: whether a drawer comes up is decided as the flight's first frame is drawn (the page
+  as it is after going on from what was sorted, or back from writing), never later: a page
+  changed mid-flight (⌘, to Settings, say) brought one up over the new page, under a click.
+- Decision: a drawer come up lets clicks through its mist (only the drawer itself takes them):
+  on News the list's bottom stays clickable for the 3-odd seconds it's up.
+- Decision: on Contacts' indexes, a card says New sender or Blocked only in a search's results,
+  where the groups mix; in a group's every card would say the same. News stays on the card.
+- Decision: Contacts' drawers have no counts, as Writings' haven't: Sort through and Get back
+  to are the only ones that are emptied.
+- Tests: unit 292; off screen 1008 (`drawers`: Writings' drawers, Tab between them, the Trash's
+  coming up from Sent and again for ⌘Z, none coming up on a page gone to mid-flight; `news`: no
+  drawers, Get back to's coming up; `contacts`: the three drawers, Tab, a click, a contact's
+  pulled out, the search; `compose`: landing on Drafts). The VM's full suite 282
+  (`target/e2e-vm/20261213-134737/`: `news` with Get back to's drawer coming up on the real clock
+  and going back down after 3 s, `contacts` Tab and ⇧Tab between its drawers, `compose` landing
+  on Drafts).
 
 ### 2026-12-13: Phase 5.3: merging contacts, an address one contact's, one reply, drafts deleted for good (branch `phase-5.3`)
 
