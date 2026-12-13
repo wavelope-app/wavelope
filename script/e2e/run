@@ -942,6 +942,8 @@ scenario_window() {
   # tested off screen (src/ui_tests/delete.rs).
   step "A question in a message's window: ⌘Z under it undoes nothing"
   build=$(id_of "[waterway] Build failed on main")
+  local build_thread
+  build_thread=$(sql "select thread_id from emails where id = $build")
   log_mark
   key $KEY_1 cmd
   check "⌘1 shows the inbox" wait_for 3 log_since "showed tab inbox"
@@ -966,7 +968,7 @@ scenario_window() {
   log_mark
   key $KEY_Z cmd
   check "⌘Z, the question gone, undoes m" \
-    wait_for 3 log_since_matching "undid Marked as (read|unread) of email $build\$"
+    wait_for 3 log_since_matching "undid Marked as (read|unread) of email $build in thread $build_thread\$"
   log_mark
   key $KEY_W cmd
   check "⌘W closes the window" wait_for 3 log_since "closed the window of email $build"
