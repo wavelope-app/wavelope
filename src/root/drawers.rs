@@ -4,12 +4,12 @@
 //! Blocked and the Trash, as white as the archive, each with only an icon (a shield, a ban, a bin)
 //! and its key. All of them are as far apart, the archive as wide as those three together
 //! (balancing them at the other end of the row), Sort through and Get back to sharing the rest.
-//! Writings': Sent (light green) and Drafts (white), sharing the row, with no key (none moves
+//! Writings': Sent (dark green) and Drafts (white), sharing the row, with no key (none moves
 //! mail into them; ⌥S and ⌥D open them). They're over every page of their tab's with mail, so a
 //! message goes into one from there (`references/drawers-empty.html`): the drawers' lists, search
 //! results (the Inbox's), and a message's page from any of them; Writings' over a message being
 //! written on a page of its own; not while a reply's being written at the bottom of a thread.
-//! News has none. Contacts' are its groups, Approved (light green), New senders (purple) and
+//! News has none. Contacts' are its groups, Approved (dark green), New senders (purple) and
 //! Blocked (white), sharing the row: over the index, a contact's page and a message opened from
 //! it.
 //!
@@ -19,13 +19,13 @@
 //! `EmailView::drawer`), wherever it was opened from (under Writings, Sent, where it was opened
 //! from; in Contacts, the group the index shows, or the contact's on their page). The others stay
 //! as they are anywhere else, nothing darkened. On each, its name, how many it holds (Sort
-//! through's and Get back to's, read or not, a check when they're empty; Drafts', nothing when it's
-//! empty; and Contacts' groups': `Drawer::counted`, `drawer CODE holds N` as one changes), and on
+//! through's and Get back to's, read or not, a check when they're empty; Drafts' and Contacts'
+//! groups', 0 too: `Drawer::tally`, `drawer CODE holds N` as one changes), and on
 //! the Inbox's, on its right, the key that moves the selected message into it, in a keycap as wide
 //! on every one. A click opens it (Tab and ⇧Tab go from one to the next too). Empty, Sort through
-//! and Get back to are in the page's own color, a hairline round them, and only their check is
-//! green (`references/drawers-empty.html`, Empty); the archive, Spam, Blocked, the Trash, Drafts
-//! and Contacts' Blocked look like that always, white (dark in the dark).
+//! and Get back to are white (the page's own color in the dark), a hairline round them, and only
+//! their check is green (`references/drawers-empty.html`, Empty); the archive, Spam, Blocked, the
+//! Trash, Drafts and Contacts' Blocked look like that always.
 //!
 //! They stand in a mist, the page's own color thickening from nothing at its top: the list fades
 //! into it as it scrolls under them, and stops there for the mouse but for scrolling.
@@ -49,7 +49,7 @@ use crate::debug_log;
 use crate::flight::{self, ease_in_out, ease_out};
 use crate::format;
 use crate::layout;
-use crate::navigation::{Drawer, Tab};
+use crate::navigation::{Drawer, Tab, Tally};
 use crate::store::{Contact, Mailbox};
 use crate::theme::{Theme, UI_SCALE, ui_px};
 use crate::ui::{self, icon};
@@ -569,21 +569,15 @@ impl Root {
                 under(3., 6., -3.),
             ],
         };
-        let how_many = if !drawer.counted() {
-            None
-        } else if count == 0 {
-            (mailbox.is_some_and(Mailbox::checked_when_empty))
-                .then(|| icon("icons/check-bold.svg", 17., colors.check).into_any_element())
-        } else {
-            Some(
-                div()
-                    .flex_none()
-                    .font_weight(gpui::FontWeight::SEMIBOLD)
-                    .text_color(text.opacity(0.75))
-                    .child(format::count(count))
-                    .into_any_element(),
-            )
-        };
+        let how_many = drawer.tally(count).map(|tally| match tally {
+            Tally::Check => icon("icons/check-bold.svg", 17., colors.check).into_any_element(),
+            Tally::Count(count) => div()
+                .flex_none()
+                .font_weight(gpui::FontWeight::SEMIBOLD)
+                .text_color(text.opacity(0.75))
+                .child(format::count(count))
+                .into_any_element(),
+        });
         // Its key, in a keycap: it moves a message here.
         let keycap = mailbox.and_then(key).map(|key| {
             div()

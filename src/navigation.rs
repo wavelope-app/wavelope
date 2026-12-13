@@ -30,10 +30,29 @@ impl Drawer {
         }
     }
 
+    /// What it says it holds, holding `count`: nothing if it isn't counted; empty, Sort
+    /// through's and Get back to's check (`Mailbox::checked_when_empty`); otherwise how many, 0
+    /// too (an empty Drafts, an empty group of contacts).
+    pub fn tally(self, count: usize) -> Option<Tally> {
+        let checked = matches!(self, Drawer::Mail(mailbox) if mailbox.checked_when_empty());
+        match count {
+            _ if !self.counted() => None,
+            0 if checked => Some(Tally::Check),
+            count => Some(Tally::Count(count)),
+        }
+    }
+
     /// Every tab's drawers, in the tabs' order, and each's.
     pub fn all() -> impl Iterator<Item = Drawer> {
         Tab::ALL.into_iter().flat_map(Tab::drawer_row)
     }
+}
+
+/// What a drawer says it holds (`Drawer::tally`): a check, done with, or how many.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Tally {
+    Check,
+    Count(usize),
 }
 
 /// A tab on the toolbar. `⌘1`…`⌘4` show them (`keys::DIGITS`).
@@ -163,7 +182,7 @@ impl Mailbox {
     }
 
     /// Empty, its drawer has a green check, and loses its color (`Theme::drawer_holding`): Sort
-    /// through and Get back to, done with. Drafts empty says nothing.
+    /// through and Get back to, done with. Drafts empty says 0.
     pub fn checked_when_empty(self) -> bool {
         matches!(self, Mailbox::Inbox | Mailbox::Later)
     }
@@ -237,6 +256,25 @@ mod tests {
         // No drawers in News.
         assert_eq!(Mailbox::News.step_drawer(true), Mailbox::News);
         assert_eq!(Mailbox::News.step_drawer(false), Mailbox::News);
+    }
+
+    #[test]
+    fn a_drawer_says_how_many_it_holds_0_too_but_sort_through_and_get_back_to_empty_a_check() {
+        use Mailbox::{Archive, Drafts, Inbox, Later, Sent};
+        for mailbox in [Inbox, Later] {
+            assert_eq!(Drawer::Mail(mailbox).tally(0), Some(Tally::Check));
+            assert_eq!(Drawer::Mail(mailbox).tally(3), Some(Tally::Count(3)));
+        }
+        assert_eq!(Drawer::Mail(Drafts).tally(0), Some(Tally::Count(0)));
+        assert_eq!(Drawer::Mail(Drafts).tally(2), Some(Tally::Count(2)));
+        for group in ContactStatus::DRAWERS {
+            assert_eq!(Drawer::Contacts(group).tally(0), Some(Tally::Count(0)));
+        }
+        // Not counted: the archive only fills up, Sent too.
+        for mailbox in [Archive, Sent] {
+            assert_eq!(Drawer::Mail(mailbox).tally(0), None);
+            assert_eq!(Drawer::Mail(mailbox).tally(7), None);
+        }
     }
 
     #[test]

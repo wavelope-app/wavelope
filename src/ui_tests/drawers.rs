@@ -1,6 +1,7 @@
 //! Going from mailbox to mailbox by keys: Tab and ⇧Tab through the inbox's drawers (and
-//! Writings', Sent and Drafts), ⇧ and the key that sorts a message into one, ⌥Tab and ⇧⌥Tab
-//! through the toolbar's tabs (the Inbox, Writings, News, Contacts), and the digits.
+//! Writings', Sent and Drafts, an empty Drafts saying 0), ⇧ and the key that sorts a message
+//! into one, ⌥Tab and ⇧⌥Tab through the toolbar's tabs (the Inbox, Writings, News, Contacts),
+//! and the digits.
 //! (That macOS's text system lets ⇧⌥Tab through, `keys::let_shift_option_tab_through`, is the
 //! VM's to check.)
 
@@ -88,6 +89,25 @@ pub fn run(ui: &mut Ui) -> Checked {
     let open = ui.log_has("open tab: writings");
     ui.check("under Writings", open)?;
     ui.shot("writings-drawers");
+
+    ui.step("Drafts empty says 0 (no check: that's Sort through's and Get back to's)");
+    let draft = ui.selected().expect("a draft selected");
+    ui.key_logs(
+        "backspace",
+        "⌫ deletes the only draft",
+        &format!("deleted draft {draft} for good"),
+    )?;
+    let empty = ui.log_since("drawer drafts holds 0");
+    ui.check("Drafts' drawer holds none", empty)?;
+    ui.wait(Duration::from_millis(400));
+    ui.shot("drafts-empty");
+    ui.key_logs(
+        "cmd-z",
+        "⌘Z brings it back",
+        &format!("undid Deleted the draft of email {draft}"),
+    )?;
+    let back = ui.log_since("drawer drafts holds 1");
+    ui.check("and Drafts' drawer counts it again", back)?;
 
     ui.step(
         "A message moved into a drawer the page doesn't show has it come up: Writings' drawers \
