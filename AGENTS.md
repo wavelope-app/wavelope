@@ -398,7 +398,8 @@ attachment's path: `images.rs`);
   being written too); no address there and no buttons beside a message. A new or blocked sender's
   address, with Approve and Block, is in a band under the subject (`EmailView::render_band`).
   Who a message went to, and a Reply-To that isn't its sender, are its memo, at the top of its
-  sheet (`memo.rs`): none for a message to me alone, or mine to one person. Where a thread is (its one place) and who sent it (all of its messages') are its labels
+  sheet (`memo.rs`): every message has one, to me alone too (only mine naming nobody, unsent,
+  none). Where a thread is (its one place) and who sent it (all of its messages') are its labels
   (`labels::of`), stamped
   in the top right of the page by the sheets, not scrolling (`labels.rs`); nothing of it under a
   name. A newsletter (in News, or a news sender's anywhere) has the Newsletter sticker, last.

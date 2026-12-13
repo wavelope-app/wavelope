@@ -1,7 +1,7 @@
 //! Who a message went to, at the top of its sheet (`memo.rs`): a group message names everyone,
 //! me first as "you", a name showing its contact's card as the mouse rests on it; a Reply-To at
 //! the same domain as the sender gray, and at another (the lookalike's invoice, in Spam) red,
-//! with a word on checking it; a message to me alone says nothing.
+//! with a word on checking it; a message to me alone says so, and mine to one person.
 
 use std::time::Duration;
 
@@ -28,16 +28,16 @@ pub fn run(ui: &mut Ui) -> Checked {
     let jana = ui
         .sql("select contact_id from contact_addresses where address = 'jana.novakova@zoznam.sk'");
 
-    ui.step("A message to me alone says nothing about who it went to");
+    ui.step("A message to me alone says so: the memo is always there");
     let found = select(ui, dinner);
     ui.check("Jana's dinner, in the inbox", found)?;
     ui.key_logs(
         "enter",
-        "Return opens it",
-        &format!("opened email {dinner}"),
+        "Return opens it: to you",
+        &format!("memo of email {dinner}: to you"),
     )?;
-    let memo = ui.log_has(&format!("memo of email {dinner}"));
-    ui.check("no memo: it's to me alone", !memo)?;
+    ui.wait(ms(500));
+    ui.shot("to-me-alone");
     ui.key_logs("escape", "Escape: the list", "showed list")?;
 
     ui.step("A group message names everyone it went to, me first, at the top of its sheet");

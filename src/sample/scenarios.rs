@@ -236,7 +236,7 @@ const SCENARIOS: &[Scenario] = &[
         reply: None,
     },
     Scenario {
-        subject: "To you alone: no memo at the top",
+        subject: "To you alone: the memo says so",
         messages: &[message(
             ONDREJ,
             &[ME],
@@ -380,7 +380,10 @@ mod tests {
             let email = store.email(found.id).unwrap().unwrap();
             Memo::read(&email, &store).map(|memo| memo.describe())
         };
-        assert_eq!(memo("To you alone: no memo at the top"), None);
+        assert_eq!(
+            memo("To you alone: the memo says so").as_deref(),
+            Some("to you")
+        );
         let cc = memo("Only in Cc: you in the Cc row, Daniel in To").unwrap();
         assert_eq!(cc, "to Daniel Varga; cc you");
         let elsewhere = memo("Reply-To at another domain: in red, over To").unwrap();

@@ -9,8 +9,10 @@
 //! saying where the message came from, and gray where it is (a company's hello@ answering for its
 //! newsletter@). This was a red line under their name in the margin.
 //!
-//! Most mail has nothing to say: a message to me alone, or mine to one person, or one with no To
-//! or Cc at all (a Bcc), has no memo (but for such a Reply-To).
+//! Every message has one, a message to me alone too ("To you"), and mine to one person: in a
+//! thread of several, that it went to them alone is worth seeing, and where it went (a Reply-To
+//! answered) as much. One of theirs naming nobody, To and Cc empty, I had in Bcc: it says so,
+//! "Bcc you". Only mine naming nobody, unsent, has none.
 
 use gpui::{AnyElement, FontWeight, SharedString, div, prelude::*, px};
 
@@ -60,7 +62,7 @@ pub struct Memo {
     pub reply_to: Option<ReplyTo>,
     pub to: Vec<Person>,
     pub cc: Vec<Person>,
-    /// Mine only: who else had it, unseen by the others.
+    /// Mine: who else had it, unseen by the others. Theirs naming nobody: me, who had it so.
     pub bcc: Vec<Person>,
 }
 
@@ -93,8 +95,8 @@ pub fn reply_to_of(email: &Email) -> Option<ReplyTo> {
 }
 
 impl Memo {
-    /// What `email` says about who it went to, or `None` with nothing to say. `me` is my address;
-    /// `contact` gives an address's contact, and their name.
+    /// What `email` says about who it went to, or `None` for mine naming nobody (unsent). `me` is
+    /// my address; `contact` gives an address's contact, and their name.
     pub fn of(
         email: &Email,
         me: Option<&str>,
@@ -128,13 +130,19 @@ impl Memo {
         let mine = email.is_outgoing();
         let to = people(&email.to);
         let cc = people(&email.cc);
-        let bcc = if mine { people(&email.bcc) } else { Vec::new() };
-        let named = to.iter().chain(&cc).any(|person| person.me);
+        let bcc = match (mine, me) {
+            (true, _) => people(&email.bcc),
+            // Theirs naming nobody: I had it in Bcc.
+            (false, Some(me)) if to.is_empty() && cc.is_empty() => vec![Person {
+                name: String::new(),
+                address: me.to_string(),
+                contact: None,
+                me: true,
+            }],
+            (false, _) => Vec::new(),
+        };
         let reply_to = reply_to_of(email);
-        // To one person: me (theirs), or them (mine); or to nobody it names. Nothing to say.
-        let plain = to.len() == 1 && cc.is_empty() && bcc.is_empty() && (mine || named);
-        let nobody = to.is_empty() && cc.is_empty() && bcc.is_empty();
-        if reply_to.is_none() && (plain || nobody) {
+        if reply_to.is_none() && to.is_empty() && cc.is_empty() && bcc.is_empty() {
             return None;
         }
         Some(Memo {
@@ -325,7 +333,13 @@ pub fn render(memo: &Memo, email: EmailId, theme: &Theme) -> AnyElement {
             .flex()
             .items_center()
             .gap(px(4.))
-            .tooltip(ui::tooltip_text("Only you see who was in Bcc"))
+            .tooltip(ui::tooltip_text(
+                if memo.bcc.iter().all(|person| person.me) {
+                    "You had it in Bcc: nobody else sees that you did"
+                } else {
+                    "Only you see who was in Bcc"
+                },
+            ))
             .child(icon("icons/eye-off.svg", 14., secondary))
             .into_any_element();
         rows.push(row(bcc, names(&memo.bcc, email, theme)).into_any_element());
@@ -390,12 +404,12 @@ mod tests {
     }
 
     #[test]
-    fn a_message_to_me_alone_or_mine_to_one_person_says_nothing() {
+    fn a_message_to_me_alone_or_mine_to_one_person_says_so_too() {
         let theirs = email(Role::Received, "Me <me@example.com>", "", "", "");
-        assert_eq!(memo(&theirs), None);
+        assert_eq!(memo(&theirs).unwrap().describe(), "to you");
         let mine = email(Role::Sent, "Jana <jana.novakova@zoznam.sk>", "", "", "");
-        assert_eq!(memo(&mine), None);
-        // Mine to nobody yet (a draft): nothing either.
+        assert_eq!(memo(&mine).unwrap().describe(), "to Jana N.");
+        // Mine to nobody yet (a draft): nothing to say.
         assert_eq!(memo(&email(Role::Draft, "", "", "", "")), None);
     }
 
@@ -419,14 +433,14 @@ mod tests {
     }
 
     #[test]
-    fn a_list_shows_who_it_went_to_a_bcc_nothing_and_bcc_is_only_mine() {
+    fn a_list_shows_who_it_went_to_and_bcc_is_mine_or_me_in_theirs_naming_nobody() {
         let list = email(Role::Received, "team@millerlabs.io", "", "x@y.sk", "");
         let memo = memo(&list).unwrap();
         assert_eq!(memo.describe(), "to team@millerlabs.io");
         assert!(memo.bcc.is_empty());
-        // Theirs, me in its Bcc, naming nobody: nothing to say.
+        // Theirs, naming nobody: I had it in Bcc.
         let bcc = email(Role::Received, "", "", "", "");
-        assert_eq!(self::memo(&bcc), None);
+        assert_eq!(self::memo(&bcc).unwrap().describe(), "bcc you");
         let mine = email(
             Role::Sent,
             "Peter <peter@horvath.sk>",
@@ -471,6 +485,9 @@ mod tests {
             "maria@acme-design.com",
         );
         assert_eq!(reply_to_of(&own), None);
-        assert_eq!(super::Memo::of(&own, ME, |_| None), None);
+        assert_eq!(
+            super::Memo::of(&own, ME, |_| None).unwrap().describe(),
+            "to you"
+        );
     }
 }

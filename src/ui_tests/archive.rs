@@ -194,24 +194,30 @@ pub fn run(ui: &mut Ui) -> Checked {
     )?;
     ui.wait(ms(800));
     ui.log_mark();
-    let mut current = None;
-    for _ in 0..6 {
+    // Each the one at the reading line as it goes by: the short reply too, if a ⌃D leaves it
+    // there (as the sheets' heights fall), on the way to the answer.
+    let mut currents = Vec::new();
+    for _ in 0..8 {
         ui.key("ctrl-d");
         ui.wait(ms(600));
-        current = ui.lines_since().iter().rev().find_map(|line| {
-            line.strip_prefix("showed email ")?
-                .strip_suffix(" in its thread")?
-                .parse::<i64>()
-                .ok()
-        });
-        if current.is_some() {
+        currents = (ui.lines_since().iter())
+            .filter_map(|line| {
+                line.strip_prefix("showed email ")?
+                    .strip_suffix(" in its thread")?
+                    .parse::<i64>()
+                    .ok()
+            })
+            .collect();
+        if currents.last() == Some(&answer) {
             break;
         }
     }
-    ui.equals(
-        "⌃D past the long roadmap: the answer, at the reading line now, is the current message",
-        current,
-        Some(answer),
+    ui.check(
+        &format!(
+            "⌃D past the long roadmap, down the thread ({currents:?}): the answer, at the reading \
+             line now, is the current message"
+        ),
+        currents == [answer] || currents == [question, answer],
     )?;
     let (at, reply) = (ui.sheet_at(answer), ui.sheet_at(question));
     ui.check(

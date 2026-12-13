@@ -139,8 +139,9 @@ What it's for:
   others by name, their card as the mouse rests on one (no contact: their address), the address
   where there's no name. A Reply-To that isn't the sender is a row over them, "Reply to" and its
   address: red where its domain isn't the sender's (its tooltip saying where the message came
-  from); gray where it is (a company's hello@). A message to you alone, yours to one person, or
-  one naming nobody (a Bcc) has none (`references/recipients.html`, Memo).
+  from); gray where it is (a company's hello@). Every message has one, to you alone ("To you")
+  and yours to one person too (a reply to one of a group, or to a Reply-To, says whom). One
+  naming nobody, you had in Bcc: "Bcc you" (`references/recipients.html`, Memo).
 - **Labels, stamped on the page.** Where a thread is and who sent it are stamped in the top right
   of its page, by the sheets, the first level with the subject, and stay there as the thread
   scrolls under them: Spam, Get back to, Archived, Deleted, New sender, Blocked, in capitals in
