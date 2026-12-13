@@ -90,7 +90,6 @@ pub struct Suggestion {
     pub address: String,
     /// Their primary address; the others are under it.
     pub primary: bool,
-    pub has_picture: bool,
 }
 
 impl Suggestion {
@@ -159,7 +158,6 @@ pub fn suggest(contacts: &[Contact], query: &str, taken: &[String]) -> Vec<Sugge
                 name: contact.name.clone(),
                 address: address.clone(),
                 primary: *address == contact.addresses[0],
-                has_picture: contact.has_picture,
             })
         })
         .take(SUGGESTIONS)

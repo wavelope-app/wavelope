@@ -427,10 +427,7 @@ impl ContactList {
         let theme = theme(cx);
         let contact = &self.contacts[index];
         let id = contact.id;
-        let picture = contact
-            .has_picture
-            .then(|| crate::avatars::of(id, cx))
-            .flatten();
+        let picture = crate::avatars::of(id, cx);
         let selected = self.selected == Some(id);
         let paper = if self.marked().contains(&id) {
             theme.marked_sheet

@@ -346,7 +346,14 @@ impl ContactEditor {
                     this.take_picture(path.clone(), window, cx);
                 }
             }))
-            .child(margin::picture_of(PICTURE, self.shown.clone(), theme))
+            // Without one of their own, their face (a contact being added has none yet).
+            .child(margin::picture_of(
+                PICTURE,
+                self.shown
+                    .clone()
+                    .or_else(|| avatars::face(self.contact.as_ref()?.id, cx)),
+                theme,
+            ))
             .child(position("contact picture".into()));
         let choose = small_button("choose picture".into(), "Choose…", theme).on_click(
             cx.listener(|this, _: &ClickEvent, window, cx| this.choose_picture(window, cx)),

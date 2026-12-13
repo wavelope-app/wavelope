@@ -13,6 +13,11 @@ use super::rows::{THREAD_SUBJECT, parse_timestamp, summary_columns, summary_row,
 use super::{Contact, ContactEdit, ContactId, EmailSummary, PictureEdit, Sender, Store};
 use crate::address::Address;
 use crate::contacts;
+use crate::faces::Face;
+
+/// How many faces a contact is offered (`Face::candidate`) before going without one: all but
+/// unreachable while there are fewer contacts than faces.
+const FACE_ATTEMPTS: u64 = 4096;
 
 /// A contact (`contact_row`), as `c`, with its addresses (the primary first), but not its picture
 /// (`Store::contact_picture`), which can be large.
@@ -174,6 +179,7 @@ impl Store {
                     params![from.name.trim(), at],
                 )?;
                 let id = ContactId(self.connection.last_insert_rowid());
+                self.give_face(id)?;
                 self.connection.execute(
                     "INSERT INTO contact_addresses (address, contact_id, position)
                      VALUES (?1, ?2, 0)",
@@ -246,7 +252,9 @@ impl Store {
                         "INSERT INTO contacts (name, company, approved) VALUES (?1, ?2, 1)",
                         [name, company],
                     )?;
-                    ContactId(store.connection.last_insert_rowid())
+                    let id = ContactId(store.connection.last_insert_rowid());
+                    store.give_face(id)?;
+                    id
                 }
             };
             match &edit.picture {
@@ -370,10 +378,62 @@ impl Store {
             params![id, name.trim(), first_seen],
         )?;
         let new = ContactId(self.connection.last_insert_rowid());
+        self.give_face(new)?;
         self.connection.execute(
             "INSERT INTO contact_addresses (address, contact_id, position) VALUES (?1, ?2, 0)",
             params![address, new],
         )?;
         Ok(())
+    }
+
+    /// Contact `id`'s face (`faces.rs`), if they have one: theirs alone.
+    pub fn contact_face(&self, id: ContactId) -> Result<Option<Face>> {
+        let face: Option<(Option<u16>, Option<u16>)> = self
+            .connection
+            .prepare_cached("SELECT face_background, face_shirt FROM contacts WHERE id = ?1")?
+            .query_row([id], |row| Ok((row.get(0)?, row.get(1)?)))
+            .optional()?;
+        Ok(match face {
+            Some((Some(background), Some(shirt))) => Some(Face { background, shirt }),
+            _ => None,
+        })
+    }
+
+    /// Gives contact `id` a face no one else has: theirs in the sequence (`Face::candidate`), or,
+    /// while that's taken, the next one tried. With every one tried taken, none.
+    fn give_face(&self, id: ContactId) -> Result<()> {
+        let mut taken = self.connection.prepare_cached(
+            "SELECT EXISTS (SELECT 1 FROM contacts WHERE face_background = ?1 AND face_shirt = ?2)",
+        )?;
+        for attempt in 0..FACE_ATTEMPTS {
+            let face = Face::candidate(id.0, attempt);
+            if !taken.query_row(params![face.background, face.shirt], |row| row.get(0))? {
+                self.connection.execute(
+                    "UPDATE contacts SET face_background = ?2, face_shirt = ?3 WHERE id = ?1",
+                    params![id, face.background, face.shirt],
+                )?;
+                return Ok(());
+            }
+        }
+        Ok(())
+    }
+
+    /// Gives every contact without a face one (those from before faces, `schema.rs`'s 15), in
+    /// the order they were added.
+    pub(super) fn give_faces(&self) -> Result<()> {
+        let ids: Vec<ContactId> = self
+            .connection
+            .prepare("SELECT id FROM contacts WHERE face_background IS NULL ORDER BY id")?
+            .query_map([], |row| row.get(0))?
+            .collect::<rusqlite::Result<_>>()?;
+        if ids.is_empty() {
+            return Ok(());
+        }
+        self.in_transaction(|store| {
+            for id in ids {
+                store.give_face(id)?;
+            }
+            Ok(())
+        })
     }
 }

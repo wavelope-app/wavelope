@@ -448,6 +448,11 @@ pub(super) const MIGRATIONS: &[&str] = &[
     // 14: Where a thread in Blocked goes back to as its sender is let in (Get back to, the
     // archive, Spam: where it was as they were blocked); none, Sort through.
     "ALTER TABLE threads ADD COLUMN blocked_from TEXT REFERENCES mailboxes (role);",
+    // 15: A contact's colors, for the picture drawn for them until they have one of their own
+    // (`faces.rs`): two hues, each contact's alone. `Store::give_faces` fills them in as it opens.
+    "ALTER TABLE contacts ADD COLUMN face_background INTEGER;
+     ALTER TABLE contacts ADD COLUMN face_shirt INTEGER;
+     CREATE UNIQUE INDEX contacts_by_face ON contacts (face_background, face_shirt);",
 ];
 
 /// Takes the database to version `to` with `sql`, in one transaction, which it commits only if

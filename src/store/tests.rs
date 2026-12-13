@@ -2363,3 +2363,109 @@ fn the_known_contacts_whose_mail_came_most_come_first() {
         "known contacts only (not in the news, blocked or new), most mail first, none last"
     );
 }
+
+#[test]
+fn every_contact_has_a_face_of_its_own() {
+    let store = sample_store();
+    let faces: Vec<(i64, Option<i64>, Option<i64>)> = store
+        .connection
+        .prepare("SELECT id, face_background, face_shirt FROM contacts")
+        .unwrap()
+        .query_map([], |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)))
+        .unwrap()
+        .collect::<rusqlite::Result<_>>()
+        .unwrap();
+    assert!(faces.len() > 10);
+    let mut seen = std::collections::HashSet::new();
+    for (id, background, shirt) in &faces {
+        let face = (background.expect("a face"), shirt.expect("a face"));
+        assert!(seen.insert(face), "contact {id}'s face is someone else's");
+    }
+    // Theirs in the sequence, each by their id.
+    let jana = contact_of(&store, "jana.novakova@zoznam.sk");
+    let face = store.contact_face(jana.id).unwrap().unwrap();
+    assert_eq!(face, crate::faces::Face::candidate(jana.id.0, 0));
+    // Added by hand, or split off another: a face too, someone else's never.
+    let zuzana = store
+        .save_contact(&ContactEdit {
+            id: None,
+            name: "Zuzana".into(),
+            addresses: vec!["zuzana@example.sk".into()],
+            ..Default::default()
+        })
+        .unwrap();
+    assert!(store.contact_face(zuzana).unwrap().is_some());
+    let mut edit = edit_of(&jana);
+    edit.addresses.push("digest@rustdigest.org".into());
+    store.save_contact(&edit).unwrap();
+    edit.addresses.pop();
+    store.save_contact(&edit).unwrap();
+    let digest = store.contact_of("digest@rustdigest.org").unwrap().unwrap();
+    let digest_face = store.contact_face(digest).unwrap().unwrap();
+    assert_ne!(digest_face, face, "split off Jana: a face of its own again");
+    // Two can't have the same: the database refuses it.
+    let same = store.connection.execute(
+        "UPDATE contacts SET face_background = ?2, face_shirt = ?3 WHERE id = ?1",
+        params![zuzana, face.background, face.shirt],
+    );
+    assert!(same.is_err());
+}
+
+#[test]
+fn a_face_taken_goes_to_the_next_one_tried() {
+    let store = Store::open_in_memory().unwrap();
+    let first = store
+        .save_contact(&ContactEdit {
+            id: None,
+            name: "First".into(),
+            addresses: vec!["first@example.sk".into()],
+            ..Default::default()
+        })
+        .unwrap();
+    // The next contact's face in the sequence, taken by the first.
+    let next = ContactId(first.0 + 1);
+    let theirs = crate::faces::Face::candidate(next.0, 0);
+    store
+        .connection
+        .execute(
+            "UPDATE contacts SET face_background = ?2, face_shirt = ?3 WHERE id = ?1",
+            params![first, theirs.background, theirs.shirt],
+        )
+        .unwrap();
+    let second = store
+        .save_contact(&ContactEdit {
+            id: None,
+            name: "Second".into(),
+            addresses: vec!["second@example.sk".into()],
+            ..Default::default()
+        })
+        .unwrap();
+    assert_eq!(second, next);
+    assert_eq!(
+        store.contact_face(second).unwrap(),
+        Some(crate::faces::Face::candidate(next.0, 1))
+    );
+}
+
+#[test]
+fn a_version_14_database_gets_a_face_for_each_contact() {
+    let connection = Connection::open_in_memory().unwrap();
+    connection
+        .execute_batch(&format!(
+            "{SCHEMA} {} PRAGMA user_version = 14;",
+            MIGRATIONS[..13].join(" ")
+        ))
+        .unwrap();
+    connection
+        .execute_batch(
+            "INSERT INTO contacts (id, name, approved) VALUES (1, 'Jana', 1), (2, 'Peter', 1);
+             INSERT INTO contact_addresses (address, contact_id)
+             VALUES ('jana@example.sk', 1), ('peter@example.sk', 2);",
+        )
+        .unwrap();
+    let store = Store::with_connection(connection, None).unwrap();
+    let jana = store.contact_face(ContactId(1)).unwrap().unwrap();
+    let peter = store.contact_face(ContactId(2)).unwrap().unwrap();
+    assert_eq!(jana, crate::faces::Face::candidate(1, 0));
+    assert_ne!(jana, peter);
+}

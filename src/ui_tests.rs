@@ -905,6 +905,33 @@ impl Ui {
         self.cx.read_from_clipboard().and_then(|item| item.text())
     }
 
+    /// The color the window has at `at` (in points), as the renderer draws it: Display P3's
+    /// values, as `Oklch::p3` gives them.
+    pub fn color_at(&mut self, at: (i32, i32)) -> [u8; 3] {
+        self.settle();
+        let scale = self
+            .cx
+            .update_window(self.window, |_, window, _| window.scale_factor())
+            .expect("the window");
+        let image = self
+            .cx
+            .capture_screenshot(self.window)
+            .expect("capture the window");
+        let pixel = image.get_pixel((at.0 as f32 * scale) as u32, (at.1 as f32 * scale) as u32);
+        [pixel[0], pixel[1], pixel[2]]
+    }
+
+    /// Whether the picture whose middle is at `at` (`picture of email N`, a picture
+    /// `margin::PICTURE` across) is a face (`faces.rs`): its head's cream above its middle.
+    pub fn is_face(&mut self, at: (i32, i32)) -> bool {
+        let head = crate::faces::HEAD
+            .p3()
+            .map(|value| (value * 255.).round() as u8);
+        let above = (crate::margin::PICTURE * 0.11).round() as i32;
+        let color = self.color_at((at.0, at.1 - above));
+        (0..3).all(|i| color[i].abs_diff(head[i]) <= 6)
+    }
+
     /// Saves a picture of the window as the renderer draws it (`<name>.png` in the scenario's
     /// folder; no title bar's buttons, which are AppKit's). Its pixels are Display P3, as the
     /// window's are (`use_display_p3`), and the file says so: without the profile, a viewer reads

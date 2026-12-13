@@ -304,6 +304,8 @@ pub fn run(ui: &mut Ui) -> Checked {
         "her name under it",
         name.1 - top > crate::margin::PICTURE as i32,
     )?;
+    let face = ui.is_face(picture);
+    ui.check("hers, not her face", !face)?;
     ui.log_mark();
     ui.click(picture);
     let shown = ui.log_since(&format!("showed contact {jana}"));
@@ -323,15 +325,15 @@ pub fn run(ui: &mut Ui) -> Checked {
         &format!("went back from contact {jana}"),
     )?;
     ui.wait(Duration::from_millis(300));
-    let top = sheet(ui);
-    let name = ui
-        .at_since(&format!("name of email {message}"))
-        .expect("her name, moved");
+    let picture = ui
+        .at(&format!("picture of email {message}"))
+        .expect("a picture beside it still");
+    let face = ui.is_face(picture);
     ui.check(
-        "no picture beside it now, not a silhouette: her name at the top of the sheet",
-        (0..20).contains(&(name.1 - top)),
+        "her face beside it now, in her colors (not a silhouette)",
+        face,
     )?;
-    ui.shot("no-picture-beside");
+    ui.shot("face-beside");
     ui.key_logs("escape", "back to her page", "showed list")?;
 
     ui.step("New contact on the index (or n) adds one by hand: known, their page shown");

@@ -343,14 +343,7 @@ fn render(card: &ContactCard, cx: &mut Context<ContactCard>) -> AnyElement {
                     .child(meaning),
             )
         });
-    let picture = margin::picture_of(
-        size.picture,
-        contact
-            .has_picture
-            .then(|| crate::avatars::of(contact.id, cx))
-            .flatten(),
-        theme,
-    );
+    let picture = margin::picture_of(size.picture, crate::avatars::of(contact.id, cx), theme);
     let picture = if hovering {
         // Over a page, their picture opens their page.
         let id = contact.id;

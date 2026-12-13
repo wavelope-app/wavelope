@@ -26,26 +26,12 @@ impl Oklch {
 
     /// Linear sRGB. Components outside 0–1 mean the color is outside sRGB.
     pub fn linear_srgb(self) -> [f32; 3] {
-        let [lightness, a, b] = self.lab();
-        let l = (lightness + 0.396_337_78 * a + 0.215_803_76 * b).powi(3);
-        let m = (lightness - 0.105_561_346 * a - 0.063_854_17 * b).powi(3);
-        let s = (lightness - 0.089_484_18 * a - 1.291_485_5 * b).powi(3);
-        [
-            4.076_741_7 * l - 3.307_711_6 * m + 0.230_969_94 * s,
-            -1.268_438 * l + 2.609_757_4 * m - 0.341_319_38 * s,
-            -0.004_196_086_3 * l - 0.703_418_6 * m + 1.707_614_7 * s,
-        ]
+        linear_srgb(self.lab())
     }
 
     /// Gamma-encoded Display P3, clamped to its gamut.
     pub fn p3(self) -> [f32; 3] {
-        let [r, g, b] = self.linear_srgb();
-        [
-            0.822_462_1 * r + 0.177_538 * g,
-            0.033_194_1 * r + 0.966_805_8 * g,
-            0.017_082_7 * r + 0.072_397_4 * g + 0.910_519_9 * b,
-        ]
-        .map(encode)
+        p3(self.lab())
     }
 
     pub fn hsla(self) -> Hsla {
@@ -58,6 +44,30 @@ impl From<Oklch> for Hsla {
     fn from(color: Oklch) -> Self {
         color.hsla()
     }
+}
+
+/// An OKLab color (lightness and the a/b axes: `Oklch::lab`) in linear sRGB.
+fn linear_srgb([lightness, a, b]: [f32; 3]) -> [f32; 3] {
+    let l = (lightness + 0.396_337_78 * a + 0.215_803_76 * b).powi(3);
+    let m = (lightness - 0.105_561_346 * a - 0.063_854_17 * b).powi(3);
+    let s = (lightness - 0.089_484_18 * a - 1.291_485_5 * b).powi(3);
+    [
+        4.076_741_7 * l - 3.307_711_6 * m + 0.230_969_94 * s,
+        -1.268_438 * l + 2.609_757_4 * m - 0.341_319_38 * s,
+        -0.004_196_086_3 * l - 0.703_418_6 * m + 1.707_614_7 * s,
+    ]
+}
+
+/// An OKLab color in gamma-encoded Display P3, clamped to its gamut: for pixels mixed in OKLab
+/// (a gradient), drawn as the window draws (`faces.rs`).
+pub fn p3([lightness, a, b]: [f32; 3]) -> [f32; 3] {
+    let [r, g, b] = linear_srgb([lightness, a, b]);
+    [
+        0.822_462_1 * r + 0.177_538 * g,
+        0.033_194_1 * r + 0.966_805_8 * g,
+        0.017_082_7 * r + 0.072_397_4 * g + 0.910_519_9 * b,
+    ]
+    .map(encode)
 }
 
 /// The sRGB transfer curve, which Display P3 shares.

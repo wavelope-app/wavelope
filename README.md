@@ -88,6 +88,14 @@ What it's for:
   (Return) keeps what's in the circle, 256 pixels across at most (never blown up), as they're
   saved; Cancel (Escape, or a click beside it) keeps nothing. Remove takes it off. It's their
   picture beside their messages, on their card and on the index's.
+- **A face for everyone without a picture.** A contact with no picture of their own has a face
+  drawn for them (`faces.rs`): a cream head and dark shoulders on a gradient, light at the top left
+  and deeper at the bottom right, as the mockups' stand-ins were. Its two colors are theirs alone:
+  the background's hue and the shoulders' (well round the wheel from it), kept with the contact,
+  unique together in the database, and picked as they're added from a sequence that spreads them
+  out (the background by the golden angle), so contacts added one after another differ most.
+  Whole degrees give 65,160 of them. It's their picture wherever theirs would be, and the editor's
+  until one's chosen.
 - **Sorting.** Moving a message into another drawer or mailbox is sorting it: `a`, `s` and `d`,
   spam, the Trash, News, blocking its sender. Moving an approved sender's message to Spam, or
   blocking them, asks first (Return, Escape), as moving a sender to News does. Sorted from its page,
@@ -113,12 +121,12 @@ What it's for:
   end of the text, a green ring fills up, "Marking as read"; then it's gone, and the folded corner
   unfolds. Going on sooner, or never getting to the end of a long one, leaves it unread.
 - **A conversation.** Who wrote a message is beside its sheet, as in Messages: their contact's
-  picture, level with the top of the sheet, and under it their name and when, in the margin on the
-  left of theirs; mine on the right of mine, and of what I'm writing. Without a picture there's
-  none (no silhouette): the name and when start at the top of the sheet. No address there, and no
-  buttons beside a message: the keys do it all (`⌘/` lists them). In a narrow window (a message's
-  own) the margins have only the picture (if there is one), and the name and when are on a line
-  above the sheet, on its side.
+  picture (or their face), level with the top of the sheet, and under it their name and when, in
+  the margin on the left of theirs; mine on the right of mine, and of what I'm writing, with no
+  picture (there's none of me yet): the name and when start at the top of the sheet. No address
+  there, and no buttons beside a message: the keys do it all (`⌘/` lists them). In a narrow window
+  (a message's own) the margins have only the picture, and the name and when are on a line above
+  the sheet, on its side.
 - **Who it went to.** At the top of a message's sheet, as a memo's header, are To and Cc (and Bcc
   on mine) in rows, as compose has them, a hairline under them: "you" first, in bold, then the
   others by name, their card as the mouse rests on one (no contact: their address), the address
@@ -519,7 +527,8 @@ and `q` have none (`⌘E` is monospaced while writing, `⌘Q` quits), nor has `w
 | `contact_picture.rs` | a picture chosen for a contact, read upright, and as it's kept: what's in its circle (`Crop`, moved and zoomed), square, small, a PNG |
 | `hover_card.rs` | a contact's card over the page (`contact_card::Kind::Hover`) as the mouse rests on their name, picture or address: one for each window, shown after a moment, hidden as the mouse leaves it, a key, a click beside it, another page (`HoverCard::on_page`) |
 | `picture_crop.rs` | a picture chosen, under a circle over the editor: dragged, zoomed with a slider, the scroll wheel or keys; Done keeps the circle |
-| `avatars.rs` | contacts' pictures as they're drawn, each read from the database once |
+| `avatars.rs` | contacts' pictures as they're drawn, each read from the database once: their own, or their face |
+| `faces.rs` | a contact's face, drawn until they have a picture: a head and shoulders in two hues of their own, picked from a sequence that spreads them out |
 | `contacts.rs` | contacts in alphabetical order, case and diacritics aside, and the letter each is under; those a search finds; those suggested as a recipient is typed (no gpui: unit tested) |
 | `underline.rs` | the line under the open drawer's name, thinning out to a point on the left and a soft tip on the right, drawn in as it opens (its outline unit tested) |
 | `email_view.rs` | a message on its sheet: body, attachments, marking it read in its corner; the band over a new or blocked sender's (their address, what doesn't load, Approve and Block); its thread, every message in full, the current one with the gold dot; in the Trash, "Permanently delete this thread" under it |
@@ -672,15 +681,15 @@ clicked, in the middle; Escape at the question first, then Return), and shows th
 written in alphabetical order (diacritics aside), going through them with j, l, h, G and g, opens
 Jana's page (her two threads, the archived one too) and switches her mail to News and back with
 clicks, opens a message from there and goes back to her page and the index with Escape, and opens a
-new sender's page from their message (a click on the name beside it, on the band's address; they
-have no picture there, not a silhouette), approving them with the card's button. It edits Jana (`i`, the card's Edit, and `i` on the
+new sender's page from their message (a click on the name beside it, on the band's address, on the
+picture), approving them with the card's button. It edits Jana (`i`, the card's Edit, and `i` on the
 index): her name, her company (on her card, under her name) and another address saved with Return,
 `⌘S` and `⌘Return`, the primary made another and one taken off, an address that isn't one refused
 and Escape leaving it, and Rust Digest's address moved to her, its issue out of News with it; drops
 a file that isn't a picture on hers (refused) and a landscape picture in three bands under a circle
 (Escape cancelling it; then zoomed in all the way with the slider and `=`, dragged onto the red,
 Done keeping that), saved and drawn on the index, her card and beside her message (level with the
-top of its sheet, a click on it her page), then removed (her name at the sheet's top in its place);
+top of its sheet, a click on it her page), then removed (her face in its place, its cream head);
 searches the contacts (`novak`, then `acme` for both Maria Chens, no mail searched), back from one's
 page to what was found; and adds Zuzana by hand (New contact refusing nothing written, then `n`),
 known, on her page, under Z.

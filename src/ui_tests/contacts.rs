@@ -199,7 +199,7 @@ pub fn run(ui: &mut Ui) -> Checked {
     let listed = ui.at(&format!("contact {jana} in the list")).is_some();
     ui.check("Jana selected there", listed)?;
 
-    ui.step("A new sender's name or address beside their message opens their page; back goes back to the message");
+    ui.step("A new sender's name, picture or address beside their message opens their page; back goes back to the message");
     ui.key_logs("cmd-1", "⌘1: the Inbox", "showed tab inbox")?;
     ui.key("g j j j");
     ui.key_logs(
@@ -230,12 +230,13 @@ pub fn run(ui: &mut Ui) -> Checked {
     let shown = ui.log_since(&format!("showed contact {emma}"));
     ui.check("a click on the band's address shows their page too", shown)?;
     ui.key("escape");
-    let picture = ui.at(&format!("picture of email {recruiter}"));
-    ui.check(
-        "no picture beside it: they have none (a picture's is edit-contact's)",
-        picture.is_none(),
-    )?;
-    ui.click(address);
+    let picture = ui
+        .at(&format!("picture of email {recruiter}"))
+        .expect("their picture: their face, with none of their own");
+    ui.log_mark();
+    ui.click(picture);
+    let shown = ui.log_since(&format!("showed contact {emma}"));
+    ui.check("and on their picture", shown)?;
 
     ui.step("Their card's Approve approves them, as the band's does");
     let approve = ui.at("approve contact button").expect("the card's Approve");

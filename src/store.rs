@@ -119,11 +119,13 @@ impl Store {
             }
         }
         connection.pragma_update(None, "foreign_keys", "ON")?;
-        Ok(Self {
+        let store = Self {
             connection,
             path,
             depth: Cell::new(0),
-        })
+        };
+        store.give_faces()?;
+        Ok(store)
     }
 
     /// `~/Library/Application Support/Waterway/mail.sqlite`

@@ -15,6 +15,7 @@ mod contacts;
 mod email_view;
 mod email_window;
 mod empty;
+mod faces;
 mod flight;
 mod fold;
 mod fonts;

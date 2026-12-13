@@ -1154,10 +1154,7 @@ impl ComposeView {
             } else {
                 (theme.text, theme.secondary_text)
             };
-            let picture = item
-                .has_picture
-                .then(|| avatars::of(item.contact, cx))
-                .flatten();
+            let picture = avatars::of(item.contact, cx);
             let address = div()
                 .font_family(theme::MONO)
                 .text_size(ui_px(13.))
