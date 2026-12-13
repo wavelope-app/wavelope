@@ -861,15 +861,14 @@ scenario_news() {
   key $KEY_W cmd
   check "⌘W closes it" wait_for 3 log_since "closed the original of email $byte"
   check "one window again" wait_for 3 windows_are 1
-  # The drawers are over a message from News too, level: a click where Get back to's was drawn
-  # last opens it, once the window has the focus back.
-  sleep 0.5
-  position=$(at "drawer later")
+  # News has no drawers: none over its list, nor over a message from it.
+  check "no drawers over the newsletter: none pulled out" wait_for 3 pulled_out_is none
   log_mark
-  click "${position%,*}" "${position#*,}"
-  check "the drawers are over the newsletter: a click on Get back to's opens it" \
-    wait_for 3 log_since "showed tab later"
-  check "its list" wait_for 3 log_since "showed list"
+  key $KEY_ESCAPE
+  check "Escape: its list" wait_for 3 log_since "showed list"
+  check "none there either" wait_for 3 pulled_out_is none
+  sleep 0.4
+  shot 10c-news-without-drawers
 }
 
 scenario_window() {

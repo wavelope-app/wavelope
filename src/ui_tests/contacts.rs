@@ -223,9 +223,10 @@ pub fn run(ui: &mut Ui) -> Checked {
         &format!("opened email {dinner}"),
     )?;
     let pulled_out = ui.pulled_out();
-    ui.check(
+    ui.equals(
         "no drawers over it, in Contacts",
-        !ui.log_since("drawer inbox pulled out") && !pulled_out.is_empty(),
+        pulled_out.as_str(),
+        "none",
     )?;
     ui.key_logs("escape", "Escape: back to her page", "showed list")?;
     let selected = ui.selected();

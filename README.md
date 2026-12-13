@@ -26,8 +26,9 @@ What it's for:
   `⌫`). The archive is as wide as those three together, balancing them at the other end of the
   row; Sort through and Get back to share the rest. Their keys are along the left of the keyboard
   as the drawers are along the page, and with `⇧` each opens its drawer (`⇧A`, `⇧S`, `⇧D`, `⇧X`,
-  `⇧E`, `⇧⌫`). They're over the Inbox's pages, News and search results, so a message goes into
-  one from there: the drawers' lists and a message's page (not while a reply's being written).
+  `⇧E`, `⇧⌫`). They're over the Inbox's pages and search results, so a message goes into one
+  from there: the drawers' lists and a message's page (not while a reply's being written). News
+  has none.
   They're level, each in its full color, a little
   shadow under it; on a drawer's list, that one is pulled out, taller, and nothing else changes
   (the others aren't darkened); on a message's page, the one its thread is in, wherever it was
@@ -274,7 +275,8 @@ What it's for:
   the sender out, their mail there back in the inbox, from now on too, without asking. A newsletter
   put in Get back to (`d`) stays in News too, a little red Get back to badge on its row there, until
   it goes anywhere else (archived, say): then it leaves both. At inbox zero, Sort through says so
-  and shows nothing else (not the news).
+  and shows nothing else (not the news). News has no drawers along the bottom of its pages: its
+  list and a message from it go down to the bottom of the window.
 - **Trash.** `⌫` moves a message's thread to the Trash, mine too (out of Sent until it's put
   back); there, `s` takes it to Sort through (`a` and `d` to the archive and Get back to), and a
   thread of only mine back where it was (in no drawer: Sent, Drafts). A draft doesn't go there:
@@ -665,8 +667,8 @@ puts it back from the Trash (a click on its drawer; opened there, it's stamped D
 shaking it, `s` taking it out), moves a sender's mail to News with ⇧N (Edit → Undo greyed out
 under the question, Escape at it first, then Return) and undoes it, asks before `x` moves an
 approved sender's message to Spam
-(Escape, then Return, then ⌘Z) and before `e` blocks them (Escape), shows an HTML newsletter (its
-images drawn, a tracking pixel left out, the Newsletter sticker by the sheet; a click on a link
+(Escape, then Return, then ⌘Z) and before `e` blocks them (Escape), shows News (no drawers
+along its bottom) and an HTML newsletter (its images drawn, a tracking pixel left out, the Newsletter sticker by the sheet; a click on a link
 and on a picture opening the link, logged only), puts it in Get back to (it stays in News too)
 and undoes that, reads through the new mail in its thread from the oldest unread (the quote at
 the end of a reply shown and hidden with ⌃Q and a click on its box, marked read 3 seconds after its
@@ -779,7 +781,8 @@ text system, the keyboard switched to Slovak for a `.sk` address and back to U.S
 misspelled last word in the subject underlined on leaving it with Tab; a word typed without its
 diacritics getting them as a period finishes it) and closes it as a draft,
 goes on with it from Drafts as rich text and sends it (back to Drafts after, not to Sent), shows a
-newsletter's picture and opens its original in a window of its own (⇧O) and closes it, switches to
+newsletter's picture (no drawers under it, nor its list) and opens its original in a window of
+its own (⇧O) and closes it, switches to
 dark mode from the ⋮ menu (a list and a thread in dark), and quits and relaunches, a message 30
 days in the Trash (by hand) deleted for good as it starts. `full`, every scenario (as with no
 names), before a phase is merged, adds what the off-screen test has too, but here with macOS's own

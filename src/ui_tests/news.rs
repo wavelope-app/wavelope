@@ -1,8 +1,9 @@
 //! News: an HTML newsletter through Waterway's own subset of HTML, its images drawn (its sender's
 //! approved; inline ones, attachments: nothing comes over the network), the Newsletter sticker, a
 //! link and a picture clicked (logged, not opened: `crate::off_screen`); and a newsletter put in
-//! Get back to, staying in News too. Its original (a web view, which needs the real run loop) and
-//! a message in a window of its own are the VM's.
+//! Get back to, staying in News too. No drawers in News: none along the bottom of its list, nor of
+//! a message from it. Its original (a web view, which needs the real run loop) and a message in a
+//! window of its own are the VM's.
 
 use std::time::Duration;
 
@@ -20,12 +21,19 @@ pub fn run(ui: &mut Ui) -> Checked {
     ui.key_logs("cmd-3", "⌘3 shows the news", "showed tab news")?;
     let title = ui.log_has("title news at ");
     ui.check("its name over it", title)?;
+    ui.equals(
+        "no drawers along the bottom: none pulled out",
+        ui.pulled_out().as_str(),
+        "none",
+    )?;
+    ui.wait(Duration::from_millis(400));
+    ui.shot("news-without-drawers");
     let selected = ui.selected();
     ui.equals("the newsletter is first", selected, Some(byte))?;
     ui.key_logs("enter", "Return opens it", &format!("opened email {byte}"))?;
     let pulled_out = ui.pulled_out();
     ui.equals(
-        "no drawer is pulled out: News isn't one",
+        "no drawers over it either: none pulled out",
         pulled_out.as_str(),
         "none",
     )?;

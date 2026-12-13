@@ -1,7 +1,7 @@
 //! Where each mailbox is in the window: a drawer along the bottom of a tab's pages, or a tab of
 //! its own. The toolbar's tabs are the Inbox, whose drawers are the archive, Sort through (the
 //! inbox itself), Get back to, Spam, Blocked and the Trash; Writings, whose drawers are Sent and
-//! Drafts; News; and Contacts, no mailbox's (`Tab`).
+//! Drafts; News, with none; and Contacts, no mailbox's (`Tab`).
 
 use crate::store::Mailbox;
 
@@ -40,12 +40,12 @@ impl Tab {
         }
     }
 
-    /// The drawers along the bottom of its pages, in their order.
+    /// The drawers along the bottom of its pages, in their order. News has none.
     pub fn drawers(self) -> &'static [Mailbox] {
         match self {
-            Tab::Inbox | Tab::News => &Mailbox::DRAWERS,
+            Tab::Inbox => &Mailbox::DRAWERS,
             Tab::Writings => &Mailbox::WRITINGS,
-            Tab::Contacts => &[],
+            Tab::News | Tab::Contacts => &[],
         }
     }
 
@@ -220,5 +220,6 @@ mod tests {
             }
         }
         assert_eq!(Tab::Writings.drawers(), [Sent, Drafts]);
+        assert!(Tab::News.drawers().is_empty());
     }
 }

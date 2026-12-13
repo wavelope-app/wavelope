@@ -2344,10 +2344,13 @@ impl Render for Root {
                             .opacity(fading)
                             .child(view)
                     }))
-                    .children(
-                        self.drawers_shown(cx)
-                            .map(|tab| self.render_drawers(tab, gulp, &theme, cx)),
-                    )
+                    .children(match self.drawers_shown(cx) {
+                        Some(tab) => Some(self.render_drawers(tab, gulp, &theme, cx)),
+                        None => {
+                            drawers::log_pulled_out(None);
+                            None
+                        }
+                    })
                     .children(self.render_marks_status(&theme, cx))
                     .children(self.asking.as_ref().map(Asking::render)),
             )

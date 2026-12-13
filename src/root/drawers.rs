@@ -6,9 +6,9 @@
 //! (balancing them at the other end of the row), Sort through and Get back to sharing the rest.
 //! Writings': Sent and Drafts, as white as the archive, sharing the row, with no key (none moves
 //! mail into them). They're over every page of their tab's with mail, so a message goes into one
-//! from anywhere (`references/drawers-empty.html`): the drawers' lists, News, search results (the
+//! from there (`references/drawers-empty.html`): the drawers' lists, search results (the
 //! Inbox's), and a message's page from any of them; Writings' over a message being written on a
-//! page of its own; not while a reply's being written at the bottom of a thread.
+//! page of its own; not while a reply's being written at the bottom of a thread. News has none.
 //!
 //! They're level, in their full color, a little shadow under each ("Level"), but on a drawer's
 //! list, where that drawer is pulled out: taller, a shadow under it on the page; and on a
@@ -123,8 +123,8 @@ thread_local! {
     static LOGGED_OUT: Cell<Option<Option<Mailbox>>> = const { Cell::new(None) };
 }
 
-/// `drawer MAILBOX pulled out`, or `no drawer pulled out`, when that changes.
-fn log_pulled_out(out: Option<Mailbox>) {
+/// `drawer MAILBOX pulled out`, or `no drawer pulled out` (none showing, too), when that changes.
+pub(super) fn log_pulled_out(out: Option<Mailbox>) {
     if LOGGED_OUT.replace(Some(out)) == Some(out) {
         return;
     }
@@ -136,8 +136,8 @@ fn log_pulled_out(out: Option<Mailbox>) {
 
 impl Root {
     /// The tab whose drawers are over a list or a message's page here: the Inbox's over the
-    /// search's; else the tab it's under. None in Contacts (a contact's page, a message opened
-    /// from it), which has none.
+    /// search's; else the tab it's under. None in News and Contacts (a contact's page, a message
+    /// opened from it), which have none.
     pub(super) fn drawers_over_mail(&self) -> Option<Tab> {
         if self.in_contacts {
             return None;
