@@ -5,12 +5,6 @@ entries.
 
 ## Pending
 
-### Phase 5.4 follow-ups
-
-- [ ] Tab and ⇧Tab from News, which has no drawers now, still go to Sort through.
-- [ ] A move into another drawer while one's up for the last (`x`, then `a` at once, on News)
-      swaps it for the new one at once, without its sinking.
-
 ### Phase 6 — JMAP
 
 - [ ] Set up Stalwart locally for integration tests. Discover the Fastmail session via
@@ -21,7 +15,7 @@ entries.
       each cursor with the changes it covers so a crash can't skip mail.
 - [ ] Use a separate `Store::open` connection and thread. Commit small batches to limit UI
       write stalls and send one `MailEvent::Changed` per batch via a channel drained by `cx.spawn`.
-- [ ] Upsert by `jmap_id` with typed server IDs. Store the message, attachments, raw blob ID and
+- [ ] Extend the typed `jmap_id` import to upsert. Store the message, attachments, raw blob ID and
       sent time together. Map server threads to `threads.jmap_id` and pass the local thread to
       `Incoming`. Test merging a local thread into an existing server thread. Keep held-out
       messages associated with their original server thread.
@@ -32,9 +26,9 @@ entries.
       Map News, Get back to and Blocked by name. Show unknown folders in the archive and leave
       them alone until sorted. Preserve News membership for news in Get back to.
 - [ ] Reconcile moves from another client with `threads.mailbox` using the newest incoming
-      message and the Spam and Blocked exceptions. Queue per-message changes when local filing
-      differs from the server, including sender rules applied on arrival.
-- [ ] Coalesce `pending_changes` per message. Test send ordering, last-write wins, undo and
+      message and the Spam and Blocked exceptions. Apply the same filing differences on
+      updates that insertion already queues on arrival.
+- [ ] Extend draft revision coalescing to other changes per message. Test send ordering, undo and
       protection of locally changed fields during import. Track attempts and errors so one
       failed message can't stall the queue. Retry offline work and clear acknowledged changes.
 - [ ] Use `Email/set` and `EmailSubmission/set`. Check Message-ID after a timeout before retrying
@@ -45,6 +39,38 @@ entries.
       when the drawer count exceeds `INBOX_LIMIT`.
 
 ## Done
+
+### 2026-12-13 — Code review
+
+- [x] Startup parses explicit paths and commits the seed, preview and initialized marker
+      together. Mail imports require regular files within the import folder. The identity
+      address no longer approves incoming mail automatically. Startup and import tests passed.
+- [x] Migration 17 keeps attachments and queue IDs from being reassigned. Transactions and
+      nested savepoints roll back on unwind. Typed server Email IDs are distinct from Message-ID.
+      Queue filing decisions on arrival and replace a pending draft revision on each save.
+- [x] Moved drafts into `store/drafts.rs`. Undo restores imported drafts including nullable
+      language, headers, HTML, attachments and pending edits. Purging other mail keeps the undo.
+      The 68 store tests and 92 off-screen Trash and compose checks passed.
+- [x] Downloads use a private, unique folder per attachment. A purge removes only the verified
+      file. Pre-upgrade downloads are left alone and fetched again on demand. Tests cover two
+      databases side by side, a replaced file and stale IDs. The 51 thread UI checks passed.
+- [x] Bound HTML nesting and image decoding. Disable nested SVG resources, isolate original
+      HTML browsing data, restrict external links and validate cached text ranges.
+- [x] Tab and ⇧Tab stay on News. A drawer sinks before the next rises on rapid moves.
+      All 1,044 off-screen checks passed. Updated the VM window test to check both IDs in
+      the undo log and reran all 24 window checks successfully.
+- [x] A reply or an unblock keeps other senders' blocked mail separate. Preserve the Trash
+      expiry and compare new messages with the server mailbox when queuing changes. Both
+      regressions reproduced before the fix and all 70 store tests passed afterward.
+- [x] Check To, Cc and Bcc in both the editor and store. A saved reply keeps References
+      after the original is purged. The final Rust run passed all 310 tests outside the
+      sandbox with macOS image decoding available. Formatting and both Clippy runs passed.
+      All 1,044 off-screen checks passed again. Reviewed the reply, recipients, draft and
+      interrupted drawer screenshots.
+- [x] All 286 checks across 18 macOS VM scenarios passed. Reviewed attachment, reply,
+      Bcc, newsletter, original, News, dark mode and recipient screenshots in
+      `target/e2e-vm/20261213-145008/`. Opened the preview once on its scratch database
+      and confirmed version 17, mail present and no foreign key errors.
 
 ### 2026-12-13 — Project instructions
 
