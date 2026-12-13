@@ -53,7 +53,6 @@ Newest first within each section. See TASK.md for the brief.
 - [ ] Tab and ⇧Tab from News, which has no drawers now, still go to Sort through.
 - [ ] A move into another drawer while one's up for the last (`x`, then `a` at once, on News)
       swaps it for the new one at once, without its sinking.
-- [ ] New senders could count who's waiting to be approved, as Sort through counts its mail.
 
 ### Phase 5.3 follow-ups
 
@@ -247,15 +246,28 @@ Phase 5 call it Phase 5.
   on News the list's bottom stays clickable for the 3-odd seconds it's up.
 - Decision: on Contacts' indexes, a card says New sender or Blocked only in a search's results,
   where the groups mix; in a group's every card would say the same. News stays on the card.
-- Decision: Contacts' drawers have no counts, as Writings' haven't: Sort through and Get back
-  to are the only ones that are emptied.
+- Decision (taken back after the operator's look, below): Contacts' drawers had no counts, as
+  Writings' hadn't.
+- [x] The operator's look: a drawer come up is its section's (the tab, and the drawers the page
+      showed): another tab shown while it's up, or a page with other drawers, it's gone at once
+      (`drawer MAILBOX gone`), theirs in place, not rising. Drafts' drawer counts the drafts
+      (nothing with none: no check, `Mailbox::checked_when_empty` is only Sort through's and Get
+      back to's), and each of Contacts' its contacts (`Store::contacts_in`), `drawer CODE holds
+      N` as a count changes (`Root::refresh_counts`, on a draft saved too). `⌥S` and `⌥D` open
+      Sent and Drafts from anywhere. Sent's and Approved's drawers are light green
+      (`Theme::light_green`), New senders' purple, its letters white (`Theme::purple`); Blocked
+      stays white (no color given for it).
 - Tests: unit 292; off screen 1008 (`drawers`: Writings' drawers, Tab between them, the Trash's
   coming up from Sent and again for ⌘Z, none coming up on a page gone to mid-flight; `news`: no
   drawers, Get back to's coming up; `contacts`: the three drawers, Tab, a click, a contact's
   pulled out, the search; `compose`: landing on Drafts). The VM's full suite 282
   (`target/e2e-vm/20261213-134737/`: `news` with Get back to's drawer coming up on the real clock
   and going back down after 3 s, `contacts` Tab and ⇧Tab between its drawers, `compose` landing
-  on Drafts).
+  on Drafts). After the operator's look: unit 293 (each group's count); off screen 1035
+  (`drawers`: ⌥S, ⌥D, a drawer come up gone at once on ⌘4 and ⌘2; `compose`: Drafts' count up
+  and down; `contacts`: each drawer's count, again as Emma's approved; `menu`: the drawers in the
+  dark); the VM's core and `contacts`, 197 (`target/e2e-vm/20261213-140043/`: ⌥D and ⌥S through
+  macOS's text system, Sent's drawer light green).
 
 ### 2026-12-13: Phase 5.3: merging contacts, an address one contact's, one reply, drafts deleted for good (branch `phase-5.3`)
 
