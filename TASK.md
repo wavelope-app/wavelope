@@ -273,6 +273,8 @@ News section should no longer have drawers.
 
 When an email is moved to a particular drawer, from a screen that doesn't have drawers, like Contacts or News, the particular drawer should slide up from the bottom, accept the animation (email moving into it) and then slide down again after 3 seconds.
 
+Contacts has drawers too: Approved, New senders, Blocked.
+
 ## Phase 6
 
 - [Stalwart](https://stalw.art/) for local JMAP server to develop against. Test suite integration against it.
