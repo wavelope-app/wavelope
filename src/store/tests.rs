@@ -61,6 +61,8 @@ fn incoming<'a>(from: &str, subject: &'a str, body: &'a str, minutes: i64) -> In
         format: TextFormat::default(),
         remote_images: 0,
         received_at: at(minutes),
+        jmap_id: None,
+        bcc: "",
         message_id: None,
         references: "",
         thread: None,
@@ -1763,12 +1765,19 @@ fn a_change_reads_back_as_it_was_written() {
         Change::Seen(true),
         Change::Seen(false),
         Change::Send,
-        Change::Destroy("M123".into()),
+        Change::Destroy("M123".parse().unwrap()),
     ];
     for change in changes {
         assert_eq!(change.code().parse::<Change>().unwrap(), change);
     }
-    for bad in ["mailbox=folder", "seen=2", "destroy=", "sent", ""] {
+    for bad in [
+        "mailbox=folder",
+        "also=sent",
+        "seen=2",
+        "destroy=",
+        "sent",
+        "",
+    ] {
         assert!(bad.parse::<Change>().is_err(), "{bad}");
     }
 }
@@ -2811,4 +2820,60 @@ fn version_16_keeps_attachments_and_queue_order_and_never_recycles_their_ids() {
     );
     store.set_seen(id, true).unwrap();
     assert!(store.connection.last_insert_rowid() > 17);
+}
+
+#[test]
+fn arriving_mail_queues_only_filing_differences_and_keeps_its_server_id() {
+    let store = Store::open_in_memory().unwrap();
+    let first = store
+        .insert_incoming(&incoming("ŽOFA@example.com", "First", "", 0))
+        .unwrap();
+    let sender = id_of(&store, "žofa@example.com");
+    store.set_sender_news(sender, true).unwrap();
+    let next = store
+        .insert_incoming(&Incoming {
+            jmap_id: Some("M99".parse().unwrap()),
+            ..incoming("Žofa@example.com", "Next", "", 1)
+        })
+        .unwrap();
+    assert_eq!(store.pending_changes(next).unwrap(), ["mailbox=news"]);
+    let thread = thread_of(&store, first);
+    store
+        .set_thread_state(
+            thread,
+            ThreadState {
+                also_in: Some(Mailbox::News),
+                ..ThreadState::at(Mailbox::Later)
+            },
+        )
+        .unwrap();
+    let reply = store
+        .insert_incoming(&Incoming {
+            thread: Some(thread),
+            ..incoming("a@example.com", "Reply", "", 2)
+        })
+        .unwrap();
+    assert_eq!(
+        store.pending_changes(reply).unwrap(),
+        ["mailbox=later", "also=news"]
+    );
+    assert_eq!(
+        store.emails_after(Mailbox::Later, None, 10).unwrap()[0].thread_size,
+        2
+    );
+    // A duplicate must also roll back changes to an existing thread and contact.
+    assert!(
+        store
+            .insert_incoming(&Incoming {
+                jmap_id: Some("M99".parse().unwrap()),
+                thread: Some(thread_of(&store, next)),
+                ..incoming("new@example.com", "Duplicate", "", 3)
+            })
+            .is_err()
+    );
+    assert_eq!(store.contact_of("new@example.com").unwrap(), None);
+    assert_eq!(place(&store, next), Mailbox::News);
+    move_thread(&store, next, Mailbox::Trash);
+    store.destroy_trash(Purge::All).unwrap();
+    assert_eq!(store.pending_changes(next).unwrap(), ["destroy=M99"]);
 }

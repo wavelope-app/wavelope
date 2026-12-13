@@ -172,7 +172,7 @@ impl Store {
         Ok(self
             .connection
             .prepare_cached("SELECT contact_id FROM contact_addresses WHERE address = ?1")?
-            .query_row([address.trim()], |row| row.get(0))
+            .query_row([address.trim().to_lowercase()], |row| row.get(0))
             .optional()?)
     }
 
@@ -188,7 +188,7 @@ impl Store {
         Ok(self
             .connection
             .prepare_cached(&SQL)?
-            .query_row([address.trim()], sender_row)
+            .query_row([address.trim().to_lowercase()], sender_row)
             .optional()?)
     }
 

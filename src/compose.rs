@@ -2213,6 +2213,8 @@ mod tests {
                 format: TextFormat::default(),
                 remote_images: 0,
                 received_at: Utc::now(),
+                jmap_id: None,
+                bcc: "",
                 message_id: None,
                 references: "",
             })

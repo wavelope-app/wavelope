@@ -61,6 +61,43 @@ id_type!(
     ThreadId
 );
 
+/// The server's opaque Email id, distinct from both a local row and a Message-ID header.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct JmapEmailId(String);
+
+impl std::str::FromStr for JmapEmailId {
+    type Err = anyhow::Error;
+
+    fn from_str(id: &str) -> anyhow::Result<Self> {
+        anyhow::ensure!(
+            !id.is_empty() && !id.chars().any(char::is_control),
+            "invalid server email id"
+        );
+        Ok(Self(id.to_owned()))
+    }
+}
+
+impl fmt::Display for JmapEmailId {
+    fn fmt(&self, f: &mut fmt::Formatter) -> fmt::Result {
+        f.write_str(&self.0)
+    }
+}
+
+impl ToSql for JmapEmailId {
+    fn to_sql(&self) -> rusqlite::Result<ToSqlOutput<'_>> {
+        self.0.to_sql()
+    }
+}
+
+impl FromSql for JmapEmailId {
+    fn column_result(value: ValueRef<'_>) -> FromSqlResult<Self> {
+        value
+            .as_str()?
+            .parse()
+            .map_err(|e: anyhow::Error| FromSqlError::Other(e.into()))
+    }
+}
+
 /// What a message is to me: mail that came in, mine sent, or mine being written. Where it is
 /// comes from its thread (`Role::mailbox_in`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -441,11 +478,13 @@ pub struct DeletedDraft {
     /// When it was saved last (`emails.received_at`).
     pub saved_at: DateTime<Utc>,
     /// The server's id for it, if it had one: told to destroy it (`Change::Destroy`).
-    pub jmap_id: Option<String>,
+    pub jmap_id: Option<JmapEmailId>,
 }
 
 /// A message coming in (sample mail now, the server's in Phase 6).
 pub struct Incoming<'a> {
+    pub jmap_id: Option<JmapEmailId>,
+    pub bcc: &'a str,
     /// Where it goes on its own: Sent and Drafts are mine; a blocked sender's or a news sender's
     /// mail goes to Blocked or News instead of the inbox.
     pub mailbox: Mailbox,

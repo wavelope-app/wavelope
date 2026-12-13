@@ -244,15 +244,16 @@ impl Store {
             "INSERT INTO emails (thread_id, role, seen, from_name, from_address, from_address_id,
                                  reply_to, to_addresses, cc_addresses, subject, body, html, rich,
                                  preview, remote_images, received_at, message_id,
-                                 references_header)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?18, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16,
-                     ?17)",
+                                 references_header, jmap_id, bcc_addresses)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16,
+                     ?17, ?18, ?19, ?20)",
             params![
                 thread,
                 role,
                 email.seen,
                 email.from.name,
                 email.from.email,
+                sender.as_ref().map(|sender| sender.address_id),
                 email.reply_to,
                 email.to,
                 email.cc,
@@ -268,10 +269,21 @@ impl Store {
                 timestamp(email.received_at),
                 email.message_id,
                 email.references,
-                sender.as_ref().map(|sender| sender.address_id),
+                email.jmap_id,
+                email.bcc,
             ],
         )?;
-        Ok(EmailId(self.connection.last_insert_rowid()))
+        let id = EmailId(self.connection.last_insert_rowid());
+        // Filing happened before the INSERT. set_thread_state only saw the older messages.
+        let state = self.thread_state(thread)?.context("the thread is gone")?;
+        let filed = role.mailbox_in(state.mailbox);
+        if filed != email.mailbox {
+            self.record_change(id, Change::Mailbox(filed))?;
+        }
+        if role == Role::Received && state.also_in.is_some() {
+            self.record_change(id, Change::AlsoIn(state.also_in))?;
+        }
+        Ok(id)
     }
 
     /// Takes `thread` where mail coming in to it goes (`file_new_mail`), if it goes anywhere.

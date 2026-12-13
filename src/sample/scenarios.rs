@@ -295,6 +295,8 @@ pub fn add(store: &Store, now: DateTime<Utc>) -> Result<Vec<ContactId>> {
                     format: TextFormat::default(),
                     remote_images: 0,
                     received_at: at,
+                    jmap_id: None,
+                    bcc: "",
                     message_id: None,
                     references: "",
                 })?;

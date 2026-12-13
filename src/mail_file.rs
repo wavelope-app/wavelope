@@ -82,6 +82,8 @@ struct Message {
     #[serde(default)]
     cc: String,
     #[serde(default)]
+    bcc: String,
+    #[serde(default)]
     subject: String,
     received_at: DateTime<Utc>,
     thread: Option<String>,
@@ -148,6 +150,8 @@ pub fn load(store: &Store, path: &Path) -> Result<usize> {
                 reply_to: &message.reply_to,
                 to: &message.to,
                 cc: &message.cc,
+                bcc: &message.bcc,
+                jmap_id: None,
                 subject: &message.subject,
                 text: message.text.as_deref().unwrap_or_default(),
                 html: message.html.as_deref().unwrap_or_default(),

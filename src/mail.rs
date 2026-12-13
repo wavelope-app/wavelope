@@ -1718,6 +1718,8 @@ mod tests {
                 format: Default::default(),
                 remote_images: 0,
                 received_at: chrono::Utc::now(),
+                jmap_id: None,
+                bcc: "",
                 message_id: None,
                 references: "",
             })

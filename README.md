@@ -625,7 +625,9 @@ Drafts or in the Trash with it (`Role::mailbox_in`). Each change to a message (i
 thread moves, read state, sending) is also written to `pending_changes` (`store::Change`), in the
 same transaction, for the sync to send to the server. A transaction takes the write lock from the
 start (`BEGIN IMMEDIATE`), ready for the sync's own connection. Nested writes use savepoints.
-Attachment and queue IDs never get reassigned, even after a purge or an empty queue. A reply joins the thread of what it
+Attachment and queue IDs never get reassigned, even after a purge or an empty queue.
+Incoming messages can carry a server Email ID, separate from the Message-ID header. The queue
+records filing rules applied on arrival, including both mailboxes for news in Get back to. A reply joins the thread of what it
 answers when it's sent; `threads.jmap_id` is for the server's thread id. Everyone who has written
 is a contact (`contacts`: a name, a picture, approved, in the news, blocked), with one address or
 more (`contact_addresses`, the primary first, each address one contact's: `UNIQUE`); a message

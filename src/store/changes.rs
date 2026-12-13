@@ -6,7 +6,9 @@ use anyhow::{Context as _, Result, bail};
 use chrono::Utc;
 use rusqlite::{OptionalExtension, params};
 
-use super::{EmailId, Mailbox, Moved, Purge, Role, Store, ThreadId, ThreadState, timestamp};
+use super::{
+    EmailId, JmapEmailId, Mailbox, Moved, Purge, Role, Store, ThreadId, ThreadState, timestamp,
+};
 
 /// A change made here that the server doesn't have yet: a row of `pending_changes`.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -21,7 +23,7 @@ pub(super) enum Change {
     Send,
     /// Deleted for good, from the Trash: the server's message, by its id there (the row is gone,
     /// so the change keeps it). JMAP's `Email/set` `destroy`.
-    Destroy(String),
+    Destroy(JmapEmailId),
 }
 
 impl Change {
@@ -49,12 +51,10 @@ impl std::str::FromStr for Change {
                 Mailbox::from_code(mailbox).with_context(|| format!("unknown change {code}"))?,
             ),
             Some(("also", "none")) => Change::AlsoIn(None),
-            Some(("also", mailbox)) => Change::AlsoIn(Some(
-                Mailbox::from_code(mailbox).with_context(|| format!("unknown change {code}"))?,
-            )),
+            Some(("also", "news")) => Change::AlsoIn(Some(Mailbox::News)),
             Some(("seen", "1")) => Change::Seen(true),
             Some(("seen", "0")) => Change::Seen(false),
-            Some(("destroy", jmap_id)) if !jmap_id.is_empty() => Change::Destroy(jmap_id.into()),
+            Some(("destroy", jmap_id)) if !jmap_id.is_empty() => Change::Destroy(jmap_id.parse()?),
             _ => bail!("unknown change {code}"),
         })
     }
@@ -205,7 +205,7 @@ impl Store {
     /// names (all of them, those there since before a time, or one), but what's waiting to be sent
     /// (its `Change::Send` still queued: the server needs it to send it). Each with its id on the
     /// server, if it has one.
-    pub(super) fn doomed(&self, purge: Purge) -> Result<Vec<(EmailId, Option<String>)>> {
+    pub(super) fn doomed(&self, purge: Purge) -> Result<Vec<(EmailId, Option<JmapEmailId>)>> {
         let (before, thread) = match purge {
             Purge::All => (None, None),
             Purge::Before(before) => (Some(timestamp(before)), None),

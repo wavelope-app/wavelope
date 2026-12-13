@@ -780,6 +780,8 @@ pub fn seed_at(store: &Store, now: DateTime<Utc>) -> Result<()> {
                 format: TextFormat::default(),
                 remote_images: sample.remote_images,
                 received_at: ago(sample.hours_ago),
+                jmap_id: None,
+                bcc: "",
                 message_id: None,
                 references: "",
             })?;
@@ -824,6 +826,8 @@ pub fn seed_at(store: &Store, now: DateTime<Utc>) -> Result<()> {
                 format: TextFormat::default(),
                 remote_images: 1,
                 received_at: ago(24. * (0.3 + index as f64 * NOTIFICATION_DAYS_APART)),
+                jmap_id: None,
+                bcc: "",
                 message_id: None,
                 references: "",
             })?;
@@ -844,6 +848,8 @@ pub fn seed_at(store: &Store, now: DateTime<Utc>) -> Result<()> {
             format: TextFormat::default(),
             remote_images: 0,
             received_at: ago(24. * 6.),
+            jmap_id: None,
+            bcc: "",
             message_id: None,
             references: "",
         })?;
@@ -869,6 +875,8 @@ pub fn seed_at(store: &Store, now: DateTime<Utc>) -> Result<()> {
             format: TextFormat::default(),
             remote_images: 0,
             received_at: ago(24. * 5.),
+            jmap_id: None,
+            bcc: "",
             message_id: None,
             references: "",
         })?;
