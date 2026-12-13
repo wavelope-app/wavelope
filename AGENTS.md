@@ -303,7 +303,7 @@ attachment's path: `images.rs`);
   email N`) and shakes the message for (`shake::start`), in either window; never a toggle back out.
   Out of a place is into another: `s` takes a thread out of the archive, Spam, Blocked and the
   Trash (from News and Blocked, the sender's too: `mail::let_in`), and `q` is the way out of being
-  blocked.
+  blocked, and of Spam (approving the sender, approved already or not: `mail::out_of_spam`).
 - Windows listen to `Mail`'s events: `MailEvent::Changed` reads lists, counts and threads
   again; `DraftChanged` (a draft saved as it's written, or emptied) only the drafts' list; `Sent`
   is a change too. Emit `Changed` for anything a list or a thread shows.

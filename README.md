@@ -15,7 +15,9 @@ What it's for:
 - **No screener.** Mail from senders you haven't approved lands in the inbox anyway, among the
   rest by its date, the sender's name in purple with a glowing question mark in a circle before
   it until they're approved, and never loads remote images or other external content. `q`
-  approves the sender; `e` blocks them instead.
+  approves the sender; `e` blocks them instead. In Spam, `q` takes the message out of it too, to
+  Sort through (to News, a newsletter's sender's; back in its thread, one held out of it), even
+  for a sender approved already.
 - **An inbox in drawers.** Along the bottom of the page, over the mail, are the drawers: the
   archive (white), where `a` puts a thread; Sort through (yellow), everything in the inbox, read or
   not, newest first (a message read stays where it is), where `s` puts one back; and Get back to
@@ -472,7 +474,7 @@ people with their face.
 | `e` | Block the sender (their threads to Blocked, from now on, and their messages out of others'; an approved one asks first) |
 | `⌫` / `⌘⌫` | Delete: the whole thread to the Trash, mine too |
 | `⇧A`, `⇧S`, `⇧D`, `⇧X`, `⇧E`, `⇧⌫` | Open that drawer: the archive, Sort through, Get back to, Spam, Blocked, the Trash |
-| `q` | Approve the sender (their remote content loads from then on; blocked, what of theirs was held out goes back in its thread) |
+| `q` | Approve the sender (their remote content loads from then on; blocked, what of theirs was held out goes back in its thread); in Spam, the message comes out of it |
 | `m` | Mark read or unread |
 | `⇧N` | The sender's mail to News (it asks first: Return, Escape) |
 | `c` / `⌘C` | Copy the sender's address (`⌘C` copies selected text instead, when there is some) |
@@ -663,7 +665,8 @@ corner unfolding), finds its date in the margin on the left of its sheet and swi
 (by key, and by the band's button), moves the message to spam without asking (the envelope flying
 to the Spam drawer, the page going on to the next), shows Spam (its drawer an icon), opens the sample's lookalike invoice, held out of
 Maria's thread into Spam, and clicks the band's "Wrote in" to her thread, puts it back with `s` and
-holds it out again with ⌘Z, jumps through the archive's dates, opens its thread of long messages and moves
+holds it out again with ⌘Z, approves the prize's sender in Spam with `q` (its message flying to
+Sort through) and undoes it, jumps through the archive's dates, opens its thread of long messages and moves
 through it with k and j (a short one a little above the middle of the page, the long ones at its
 top; the long unread answer marked read only once G has gone to its end, 3 seconds on gpui's clock;
 ⌃U and ⌃D gliding half a page up and back down, its label, Archived, staying where it is; from

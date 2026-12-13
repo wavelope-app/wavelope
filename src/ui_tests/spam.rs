@@ -1,6 +1,7 @@
 //! Spam, a drawer with an icon for a name; and the lookalike's invoice, written in Maria's thread
 //! and held out of it into Spam: the band says where it was written (a link to it), `s` puts it
-//! back, ⌘Z holds it out again. A message in Spam in a window of its own is the VM's.
+//! back, ⌘Z holds it out again. `q` approves a sender in Spam and takes their message out of it.
+//! A message in Spam in a window of its own is the VM's.
 
 use std::time::Duration;
 
@@ -103,5 +104,37 @@ pub fn run(ui: &mut Ui) -> Checked {
     let flew = ui.log_since(&format!("flew email {lookalike} back from inbox"));
     ui.check("its envelope flies back out of Sort through's drawer", flew)?;
     let listed = ui.log_since("loaded 4 emails in junk");
-    ui.check("listed there again", listed)
+    ui.check("listed there again", listed)?;
+
+    ui.step("q approves a new sender in Spam, and their message comes out of it to Sort through");
+    let prize = ui.id_of("You have won €1,000,000");
+    ui.key("g j");
+    let selected = ui.selected();
+    ui.equals("g j: the prize, the second", selected, Some(prize))?;
+    ui.key_logs(
+        "q",
+        "q approves its sender",
+        "approved sender claims@lottery-intl.biz",
+    )?;
+    let moved = ui.log_since(&format!("moved email {prize} to inbox"));
+    ui.check("and moves it to Sort through", moved)?;
+    let mailbox = ui.mailbox_of(prize);
+    ui.equals("in the inbox", mailbox.as_str(), "inbox")?;
+    let flew = ui.log_since(&format!("flew email {prize} to inbox"));
+    ui.check("its envelope flies to Sort through's drawer", flew)?;
+    let listed = ui.log_since("loaded 3 emails in junk");
+    ui.check("Spam lists 3 now", listed)?;
+    ui.wait(ms(1300));
+    ui.key_logs(
+        "cmd-z",
+        "⌘Z undoes it",
+        &format!("undid Approved claims@lottery-intl.biz of email {prize}"),
+    )?;
+    let mailbox = ui.mailbox_of(prize);
+    ui.equals("back in Spam", mailbox.as_str(), "junk")?;
+    let approved = ui.sql(
+        "select c.approved from contacts c join contact_addresses a on a.contact_id = c.id
+         where a.address = 'claims@lottery-intl.biz'",
+    );
+    ui.equals("its sender new again", approved.as_str(), "0")
 }

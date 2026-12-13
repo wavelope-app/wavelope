@@ -757,14 +757,16 @@ fn spam(store: &Store, email: &Email) -> Result<Option<Done>> {
 }
 
 /// Approves the sender (a blocked one let in, their mail back where it was). On mine in a blocked
-/// sender's thread (its row's message, my reply), theirs: it's the way out of Blocked.
+/// sender's thread (its row's message, my reply), theirs: it's the way out of Blocked. On a
+/// message in Spam, it comes out of it with them (`out_of_spam`), approved already or not.
 fn approve_sender(store: &Store, email: &Email) -> Result<Option<Done>> {
     let sender = match sender_of(store, email)? {
         Some(sender) => Some(sender),
         None if email.is_outgoing() => store.blocked_sender_in(email.thread_id)?,
         None => None,
     };
-    let Some(sender) = sender.filter(|sender| !sender.approved) else {
+    let in_spam = email.thread_mailbox == Some(Mailbox::Junk);
+    let Some(sender) = sender.filter(|sender| !sender.approved || in_spam) else {
         return Ok(None);
     };
     let address = &sender.address;
@@ -772,8 +774,14 @@ fn approve_sender(store: &Store, email: &Email) -> Result<Option<Done>> {
     // Blocked, they're let in: their threads go back to the inbox, and what was held out of a
     // thread back in it.
     let refiled = unblock(store, &sender, &mut revert)?;
-    store.set_sender_approved(sender.contact_id, true)?;
-    debug_log(format_args!("approved sender {address}"));
+    if !sender.approved {
+        store.set_sender_approved(sender.contact_id, true)?;
+        debug_log(format_args!("approved sender {address}"));
+    }
+    let label = format!("Approved {address}").into();
+    if in_spam {
+        return out_of_spam(store, email, &sender, label, revert);
+    }
     let put_back = refiled.iter().find_map(|refiled| match refiled {
         Refiled::PutBack(back) if back.emails.contains(&email.id) => Some((back.into, back.to)),
         _ => None,
@@ -795,12 +803,50 @@ fn approve_sender(store: &Store, email: &Email) -> Result<Option<Done>> {
     Ok(Some(Done {
         email_id: email.id,
         thread_id,
-        label: format!("Approved {address}").into(),
+        label,
         to,
         stayed: false,
         held_out: false,
         revert,
     }))
+}
+
+/// Takes a message in Spam out of it, its sender approved: held out of someone else's thread,
+/// back in it (`Store::put_back`, as `s` does); otherwise its thread to where their mail goes,
+/// News for a newsletter's sender, Sort through for anyone else's. Notes it in `revert`, after
+/// what the approval changed.
+fn out_of_spam(
+    store: &Store,
+    email: &Email,
+    sender: &Sender,
+    label: Cow<'static, str>,
+    mut revert: Vec<Revert>,
+) -> Result<Option<Done>> {
+    if email.held_out_of.is_some()
+        && let Some((back, moved)) = store.put_back(email.thread_id)?
+    {
+        log_moves(&moved, None);
+        log_put_back(&back);
+        undo_refiled(Refiled::PutBack(back.clone()), &mut revert);
+        return Ok(Some(Done {
+            email_id: email.id,
+            thread_id: back.into,
+            label,
+            to: back.to,
+            stayed: false,
+            held_out: false,
+            revert,
+        }));
+    }
+    let to = if sender.news {
+        Mailbox::News
+    } else {
+        Mailbox::Inbox
+    };
+    let moved = move_thread(store, email, ThreadState::at(to), Some(to), label)?
+        .context("the thread didn't move")?;
+    revert.extend(moved.revert);
+    Ok(Some(Done { revert, ..moved }))
 }
 
 /// The sender's threads to News, from now on (approving them): those in the inbox (or Blocked)
@@ -1772,6 +1818,88 @@ mod tests {
             .unwrap();
         assert_eq!(store.thread_of(invoice).unwrap(), Some(thread));
         assert_ne!(spam.thread_id, thread);
+    }
+
+    #[test]
+    fn approving_a_sender_in_spam_takes_their_message_out_of_it() {
+        let store = store();
+        let prize = first(&store, Mailbox::Junk, |email| {
+            email.subject == "You have won €1,000,000"
+        });
+        let sender = |store: &Store| store.sender_of(prize).unwrap().unwrap();
+        assert!(!sender(&store).approved);
+        // A new sender's: approved, and out to Sort through.
+        let approved = apply(&store, MailAction::ApproveSender, prize)
+            .unwrap()
+            .unwrap();
+        assert_eq!(approved.to, Some(Mailbox::Inbox));
+        assert_eq!(place(&store, prize), Mailbox::Inbox);
+        assert!(sender(&store).approved);
+        assert_eq!(
+            store.pending_changes(prize).unwrap().last().unwrap(),
+            "mailbox=inbox"
+        );
+        // ⌘Z: back in Spam, not approved.
+        revert(&store, &approved).unwrap();
+        assert_eq!(place(&store, prize), Mailbox::Junk);
+        assert!(!sender(&store).approved);
+        // Approved already (x on their mail since), q still takes it out; in Sort through,
+        // there's nothing more to do.
+        store
+            .set_sender_approved(sender(&store).contact_id, true)
+            .unwrap();
+        let out = apply(&store, MailAction::ApproveSender, prize)
+            .unwrap()
+            .unwrap();
+        assert_eq!(
+            (out.to, place(&store, prize)),
+            (Some(Mailbox::Inbox), Mailbox::Inbox)
+        );
+        assert!(
+            apply(&store, MailAction::ApproveSender, prize)
+                .unwrap()
+                .is_none()
+        );
+        // A newsletter's sender: out to News, where their mail goes.
+        revert(&store, &out).unwrap();
+        store
+            .set_sender_flags(sender(&store).contact_id, true, true, false)
+            .unwrap();
+        let out = apply(&store, MailAction::ApproveSender, prize)
+            .unwrap()
+            .unwrap();
+        assert_eq!(
+            (out.to, place(&store, prize)),
+            (Some(Mailbox::News), Mailbox::News)
+        );
+    }
+
+    #[test]
+    fn approving_the_lookalike_in_spam_puts_their_invoice_back_in_its_thread() {
+        let store = store();
+        let contract = contract(&store);
+        let thread = store.thread_of(contract).unwrap().unwrap();
+        let invoice = first(&store, Mailbox::Junk, |email| {
+            email.subject == "Invoice overdue - action required"
+        });
+        let held = store.email(invoice).unwrap().unwrap();
+        let approved = apply(&store, MailAction::ApproveSender, invoice)
+            .unwrap()
+            .unwrap();
+        assert_eq!(
+            (approved.thread_id, approved.to),
+            (thread, Some(Mailbox::Inbox))
+        );
+        assert_eq!(store.thread_of(invoice).unwrap(), Some(thread));
+        assert!(store.sender_of(invoice).unwrap().unwrap().approved);
+        // ⌘Z: held out again, in Spam, on the thread it was on, the sender new again.
+        revert(&store, &approved).unwrap();
+        let again = store.email(invoice).unwrap().unwrap();
+        assert_eq!(
+            (again.thread_id, again.mailbox, again.held_out_of),
+            (held.thread_id, Mailbox::Junk, Some(thread))
+        );
+        assert!(!store.sender_of(invoice).unwrap().unwrap().approved);
     }
 
     #[test]
