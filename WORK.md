@@ -267,7 +267,8 @@ Phase 5 call it Phase 5.
   (`drawers`: ⌥S, ⌥D, a drawer come up gone at once on ⌘4 and ⌘2; `compose`: Drafts' count up
   and down; `contacts`: each drawer's count, again as Emma's approved; `menu`: the drawers in the
   dark); the VM's core and `contacts`, 197 (`target/e2e-vm/20261213-140043/`: ⌥D and ⌥S through
-  macOS's text system, Sent's drawer light green).
+  macOS's text system, Sent's drawer light green); before merging, the VM's full suite 284
+  (`target/e2e-vm/20261213-141201/`).
 
 ### 2026-12-13: Phase 5.3: merging contacts, an address one contact's, one reply, drafts deleted for good (branch `phase-5.3`)
 
