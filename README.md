@@ -63,8 +63,8 @@ What it's for:
   is the one their mail goes by, in lists and threads; mail coming in fills it in only when it's
   empty.
 - **Their card over the page.** The mouse resting on someone's name on a list's row, their name or
-  picture beside their message, or the band's address shows their card, a narrower one, after a
-  quarter of a second: their picture, name, company and addresses (text to select and copy), what
+  picture beside their message, or the band's address shows their card, a narrower one, after an
+  eighth of a second: their picture, name, company and addresses (text to select and copy), what
   they are, the switch for where their mail goes, and Edit (the editor, over their page in the main
   window); a click on their picture opens their page. It stays while the mouse goes onto it, and
   goes a moment after the mouse has left both it and their name, at once with a key (not a ⌘ one: ⌘C

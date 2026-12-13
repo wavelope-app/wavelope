@@ -25,9 +25,9 @@ use crate::store::{ContactId, Store};
 use crate::ui;
 
 /// How long the mouse rests on a name before its card shows.
-pub const SHOW_AFTER: Duration = Duration::from_millis(250);
+pub const SHOW_AFTER: Duration = Duration::from_millis(125);
 /// How long the card stays once the mouse has left it and what it's for.
-pub const HIDE_AFTER: Duration = Duration::from_millis(300);
+pub const HIDE_AFTER: Duration = Duration::from_millis(150);
 /// Where the card is from the mouse: below it, its left edge a little to the left of it.
 const BELOW: f32 = 14.;
 const LEFT: f32 = 28.;

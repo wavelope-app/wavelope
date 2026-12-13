@@ -8,6 +8,7 @@
 use std::time::Duration;
 
 use super::{Checked, Ui};
+use crate::hover_card::{HIDE_AFTER, SHOW_AFTER};
 use crate::keys::ShowContacts;
 
 pub fn run(ui: &mut Ui) -> Checked {
@@ -31,10 +32,10 @@ pub fn run(ui: &mut Ui) -> Checked {
         .expect("who it's from, on its row");
     ui.log_mark();
     ui.mouse_to(sender);
-    ui.wait(ms(100));
+    ui.wait(SHOW_AFTER / 2);
     let early = ui.log_since(&shown);
-    ui.check("not at once", !early)?;
-    ui.wait(ms(250));
+    ui.check(&format!("not at once ({SHOW_AFTER:?} on)"), !early)?;
+    ui.wait(SHOW_AFTER);
     let card = ui.log_since(&shown);
     ui.check("after a moment, Emma's card", card)?;
     ui.wait(ms(300));
@@ -74,10 +75,13 @@ pub fn run(ui: &mut Ui) -> Checked {
     );
     ui.log_mark();
     ui.mouse_to((40, 700));
-    ui.wait(ms(150));
+    ui.wait(HIDE_AFTER / 2);
     let early = ui.log_since(&hid);
-    ui.check("not at once: time to come back to it", !early)?;
-    ui.wait(ms(300));
+    ui.check(
+        &format!("not at once: time to come back to it ({HIDE_AFTER:?} after)"),
+        !early,
+    )?;
+    ui.wait(HIDE_AFTER);
     let gone = ui.log_since(&hid);
     ui.check("then it goes", gone)?;
     ui.mouse_to(sender);
