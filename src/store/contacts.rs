@@ -314,6 +314,22 @@ impl Store {
         })
     }
 
+    /// The known contacts (approved, neither in the news nor blocked), those whose mail has come
+    /// most often first: the people written with most (`sample::pictures`, for the preview).
+    pub fn known_contacts_by_mail(&self) -> Result<Vec<ContactId>> {
+        let mut statement = self.connection.prepare_cached(
+            "SELECT c.id FROM contacts c
+             LEFT JOIN contact_addresses a ON a.contact_id = c.id
+             LEFT JOIN emails e
+               ON e.from_address = a.address COLLATE NOCASE AND e.role = 'received'
+             WHERE c.approved AND NOT c.news AND NOT c.blocked
+             GROUP BY c.id
+             ORDER BY count(e.id) DESC, c.id",
+        )?;
+        let ids = statement.query_map([], |row| row.get(0))?;
+        Ok(ids.collect::<rusqlite::Result<_>>()?)
+    }
+
     /// Contact `id`'s picture, as it's kept (a PNG: `contact_picture::cropped`), if they have one.
     pub fn contact_picture(&self, id: ContactId) -> Result<Option<Vec<u8>>> {
         Ok(self

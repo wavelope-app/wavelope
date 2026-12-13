@@ -2315,3 +2315,51 @@ fn a_version_12_database_gets_its_contacts_no_company() {
     let jana = store.contact(ContactId(1)).unwrap().unwrap();
     assert_eq!((jana.name.as_str(), jana.company.as_str()), ("Jana", ""));
 }
+
+#[test]
+fn the_known_contacts_whose_mail_came_most_come_first() {
+    let store = Store::open_in_memory().unwrap();
+    let mut minutes = 0;
+    let mut write = |from: &str, times: usize| {
+        for _ in 0..times {
+            minutes += 1;
+            store
+                .insert_incoming(&incoming(from, "Hello", "Text", minutes))
+                .unwrap();
+        }
+    };
+    write("one@example.sk", 1);
+    write("three@example.sk", 3);
+    write("two@example.sk", 2);
+    write("news@example.sk", 5);
+    write("blocked@example.sk", 5);
+    write("new@example.sk", 5);
+    for address in ["one@example.sk", "two@example.sk", "three@example.sk"] {
+        store.set_sender_flags(address, true, false, false).unwrap();
+    }
+    store
+        .set_sender_flags("news@example.sk", true, true, false)
+        .unwrap();
+    store
+        .set_sender_flags("blocked@example.sk", false, false, true)
+        .unwrap();
+    let zuzana = store
+        .save_contact(&ContactEdit {
+            id: None,
+            name: "Zuzana".into(),
+            addresses: vec!["zuzana@example.sk".into()],
+            ..Default::default()
+        })
+        .unwrap();
+    let id = |address: &str| store.contact_of(address).unwrap().unwrap();
+    assert_eq!(
+        store.known_contacts_by_mail().unwrap(),
+        vec![
+            id("three@example.sk"),
+            id("two@example.sk"),
+            id("one@example.sk"),
+            zuzana,
+        ],
+        "known contacts only (not in the news, blocked or new), most mail first, none last"
+    );
+}

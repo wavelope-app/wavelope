@@ -423,9 +423,11 @@ cargo run                         # the database in ~/Library/Application Suppor
 cargo run -- --db /tmp/mail.db    # another database; a new one starts with sample mail
 cargo run -- --db /tmp/mail.db --empty   # a new one without sample mail
 cargo run -- --db /tmp/mail.db --mail FILE.json   # a new one with the mail in a JSON file
+cargo run -- --db /tmp/mail.db --pictures   # a new one, some contacts with pictures (macOS's)
 WATERWAY_DEBUG=1 cargo run        # logs what it does to stderr (the e2e test reads this)
 script/bundle [--install]         # Waterway.app in target/release/bundle.noindex/
-script/preview [--keep]           # build Waterway.app and open it on a scratch database
+script/preview [--keep]           # build Waterway.app and open it on a scratch database (a new
+                                  # one with --pictures)
 script/preview --mail FILE.json   # the same, with the mail in a JSON file
 ```
 
@@ -435,7 +437,11 @@ trash and an archive
 going back more than a year. The newest in the archive is a thread of messages longer than the
 page (Sarah's roadmap for 2027, a question about it and her answer, unread). Or, with `--mail`,
 with the mail in a JSON file (its format is in `src/mail_file.rs`): real mail, say, kept
-outside the repo, each message in the mailbox the file gives it.
+outside the repo, each message in the mailbox the file gives it. `--pictures` (which
+`script/preview` gives a new database) gives every other known contact a picture, those written
+with most first: macOS's own account pictures, an owl, a sunflower, read from
+`/Library/User Pictures` (`src/sample/pictures.rs`), so threads show people with a picture and
+people without.
 
 ## Keyboard
 
@@ -499,6 +505,7 @@ and `q` have none (`⌘E` is monospaced while writing, `⌘Q` quits), nor has `w
 | `navigation.rs` | where each mailbox is in the window: the tabs (`Tab`, Contacts the last), the inbox's drawers, their digits |
 | `sample.rs` | sample mail for a new database (Phase 2) |
 | `mail_file.rs` | mail from a JSON file for a new database instead (`--mail`) |
+| `sample/pictures.rs` | pictures for every other known contact of a new database, macOS's own (`--pictures`, for the preview) |
 | `mail.rs` | what the shortcuts do to mail (`apply`, in one transaction; a move to where it is already, nothing), and undoing it (`revert`); the events every window listens to |
 | `root.rs` | the main window: toolbar, tabs, list or message, search, a contact's page (and back from it: `Back`) |
 | `root/more_menu.rs` | the ⋮ menu and its keys |

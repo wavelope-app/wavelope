@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # Builds Waterway.app and opens it on this Mac for a person to try, on a scratch database with the
 # sample mail (target/preview/mail.sqlite), never the real one. A preview already open is quit
-# first.
+# first. A fresh database gives every other known contact a picture, macOS's own account pictures
+# (--pictures: src/sample/pictures.rs), so threads show people with one and without.
 #   script/preview             a fresh database
 #   script/preview --keep      the database from the last preview, as it was left
 #   script/preview --no-build  the Waterway.app you have
@@ -42,11 +43,10 @@ mkdir -p "$(dirname "$db")"
 if ((!keep)); then
   rm -rf "$db" "$db-wal" "$db-shm" "$(dirname "$db")/Attachments"
 fi
-if [[ -n "$mail" ]]; then
-  open -n "$app" --args --db "$db" --mail "$mail"
-else
-  open -n "$app" --args --db "$db"
-fi
+args=(--db "$db")
+[[ -n "$mail" ]] && args+=(--mail "$mail")
+((keep)) || args+=(--pictures)
+open -n "$app" --args "${args[@]}"
 # Opening registers the build with Launch Services; only an installed Waterway.app should be.
 sleep 1
 /System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister -u "$app" >/dev/null 2>&1 || true

@@ -14,6 +14,8 @@ use crate::rich::TextFormat;
 use crate::spelling::Language;
 use crate::store::{Draft, EmailId, Incoming, Mailbox, Store, ThreadState};
 
+pub mod pictures;
+
 /// An attachment's content, made when the sample is stored (the mock blob store serves it).
 enum Content {
     Pdf(&'static str),
