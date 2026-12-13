@@ -1,8 +1,8 @@
 //! Writing: a new message on a page of its own, its language following the recipient, its last
 //! misspelled word found with ⌘S and ignored, closed as a draft (its envelope flying to Drafts);
 //! going on with the draft, written as rich text (a list, bold), sent back to Drafts' list; the
-//! drawers over the drafts, ⌫ flying a draft into the Trash's and ⌘Z bringing it back; a message
-//! being written discarded to the Trash. The keyboard switched to the message's language and back,
+//! drawers over the drafts, ⌫ deleting a draft for good (nothing flies: it goes nowhere) and ⌘Z
+//! bringing it back; a message being written discarded, deleted for good too. The keyboard switched to the message's language and back,
 //! typing through macOS's text system, and leaving a field (a blur, which gpui sends only to an
 //! active window: this one never is), are the VM's.
 
@@ -188,9 +188,7 @@ pub fn run(ui: &mut Ui) -> Checked {
     ui.wait(ms(600));
     ui.shot("new-message-sent");
 
-    ui.step(
-        "The drawers are over the drafts too: ⌫ flies a draft into the Trash's, ⌘Z brings it back",
-    );
+    ui.step("⌫ deletes a draft for good, not to the Trash: nothing flies; ⌘Z brings it back");
     let draft = ui.selected().expect("a draft selected");
     let mailbox = ui.mailbox_of(draft);
     ui.equals(
@@ -198,18 +196,32 @@ pub fn run(ui: &mut Ui) -> Checked {
         mailbox.as_str(),
         "drafts",
     )?;
+    let drafts: usize = ui
+        .sql(&format!(
+            "select count(*) from {MAIL} where mailbox = 'drafts'"
+        ))
+        .parse()
+        .unwrap();
+    let trashed = ui.sql(&format!(
+        "select count(*) from {MAIL} where mailbox = 'trash'"
+    ));
     ui.log_mark();
     ui.key("backspace");
     ui.wait(ms(350));
-    ui.shot("draft-flying-to-trash");
-    let moved = ui.log_since(&format!("moved email {draft} to trash"));
-    ui.check("⌫ moves it to the Trash, without asking", moved)?;
+    let deleted = ui.log_since(&format!("deleted draft {draft} for good"));
+    ui.check("⌫ deletes it for good, without asking", deleted)?;
     let asked = ui.log_since("asked about");
     ui.check("no question", !asked)?;
-    let mailbox = ui.mailbox_of(draft);
-    ui.equals("in the database", mailbox.as_str(), "trash")?;
-    let flew = ui.log_since(&format!("flew email {draft} to trash"));
-    ui.check("its envelope flies to the Trash", flew)?;
+    let gone = ui.sql(&format!("select count(*) from emails where id = {draft}"));
+    ui.equals("gone from the database", gone.as_str(), "0")?;
+    let now = ui.sql(&format!(
+        "select count(*) from {MAIL} where mailbox = 'trash'"
+    ));
+    ui.equals("not in the Trash", now, trashed)?;
+    let flew = ui.log_since(&format!("flew email {draft}"));
+    ui.check("nothing flies: it went nowhere", !flew)?;
+    let listed = ui.log_since(&format!("loaded {} emails in drafts", drafts - 1));
+    ui.check("the drafts' list doesn't list it", listed)?;
     let lines = ui.lines_since();
     let left = lines.iter().any(|line| {
         [
@@ -222,16 +234,18 @@ pub fn run(ui: &mut Ui) -> Checked {
         .any(|page| line.starts_with(page))
     });
     ui.check("the page stays on the drafts' list", !left)?;
-    ui.wait(ms(800));
+    ui.shot("draft-deleted");
     ui.key_logs(
         "cmd-z",
         "⌘Z puts it back",
-        &format!("undid Moved to Trash of email {draft}"),
+        &format!("undid Deleted the draft of email {draft}"),
     )?;
     let mailbox = ui.mailbox_of(draft);
-    ui.equals("in Drafts", mailbox.as_str(), "drafts")?;
-    let back = ui.log_since(&format!("flew email {draft} back from trash"));
-    ui.check("flying back out of the Trash", back)?;
+    ui.equals("in Drafts, as it was", mailbox.as_str(), "drafts")?;
+    let listed = ui.log_since(&format!("loaded {drafts} emails in drafts"));
+    ui.check("listed again", listed)?;
+    let selected = ui.selected();
+    ui.equals("selected", selected, Some(draft))?;
     ui.wait(ms(800));
     ui.shot("drafts-drawers");
     // The drawers' places are logged as they change: they're where they were on every other page.
@@ -245,7 +259,7 @@ pub fn run(ui: &mut Ui) -> Checked {
     )?;
     ui.key_logs("cmd-4", "⌘4 goes back to the drafts", "showed tab drafts")?;
 
-    ui.step("Discarding a message being written moves its draft to the Trash");
+    ui.step("Discarding a message being written deletes its draft for good; ⌘Z brings it back");
     ui.key_logs("w", "w starts a new message", "opened compose (New)")?;
     ui.wait(ms(500));
     ui.type_text("nobody@example.com");
@@ -271,13 +285,23 @@ pub fn run(ui: &mut Ui) -> Checked {
     )?;
     let back = ui.log_since("showed list");
     ui.check("back to the list", back)?;
+    let deleted = ui.log_since(&format!("deleted draft {discarded} for good"));
+    ui.check("deleted for good", deleted)?;
+    let gone = ui.sql(&format!(
+        "select count(*) from emails where id = {discarded}"
+    ));
+    ui.equals("not in the Trash, nor anywhere", gone.as_str(), "0")?;
+    ui.key_logs(
+        "cmd-z",
+        "⌘Z brings it back",
+        &format!("undid Deleted the draft of email {discarded}"),
+    )?;
     let mailbox = ui.mailbox_of(discarded);
-    ui.equals("the draft is in the Trash", mailbox.as_str(), "trash")?;
-    ui.key_logs("shift-backspace", "⇧⌫ shows the Trash", "showed tab trash")?;
+    ui.equals("in Drafts", mailbox.as_str(), "drafts")?;
+    let subject = ui.sql(&format!(
+        "select subject from emails where id = {discarded}"
+    ));
+    ui.equals("as it was", subject.as_str(), "Not this one")?;
     let selected = ui.selected();
-    ui.equals(
-        "the draft discarded last is first (a draft's date is when it was saved)",
-        selected,
-        Some(discarded),
-    )
+    ui.equals("selected in the drafts' list", selected, Some(discarded))
 }

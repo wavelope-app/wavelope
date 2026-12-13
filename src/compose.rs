@@ -1498,7 +1498,8 @@ impl ComposeView {
         true
     }
 
-    /// To the trash, with what's written since it was last saved.
+    /// Deletes the draft for good (`MailAction::Delete` on a draft: ⌘Z brings it back), with
+    /// what's written since it was last saved.
     fn discard(&mut self, _: &DiscardDraft, window: &mut Window, cx: &mut Context<Self>) {
         if self.finished {
             return;

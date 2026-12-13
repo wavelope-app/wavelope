@@ -24,7 +24,7 @@ const SECTIONS: &[Section] = &[
             ),
             (&["X", "⌘X"], "Spam (an approved sender's asks first)"),
             (&["E"], "Block the sender (an approved one asks first)"),
-            (&["⌫", "⌘⌫"], "Delete (to Trash)"),
+            (&["⌫", "⌘⌫"], "Delete (to Trash; a draft, for good)"),
             (
                 &["⇧A", "⇧S", "⇧D"],
                 "Open the archive, Sort through, Get back to",
@@ -113,7 +113,10 @@ const SECTIONS: &[Section] = &[
             (&["⌘⌥1–3", "⌘⌥0"], "A heading, text again"),
             (&["⌘⇧8", "⌘⇧7"], "A bulleted, numbered list"),
             (&["⌃Q"], "Show or hide a reply's quote"),
-            (&["⇧⌘⌫"], "Discard the draft (to Trash)"),
+            (
+                &["⇧⌘⌫"],
+                "Discard the draft (deleted for good; ⌘Z brings it back)",
+            ),
             (&["Esc", "⌘W"], "Close, keeping the draft"),
         ],
     },

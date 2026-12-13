@@ -15,8 +15,8 @@ use crate::address::Address;
 use crate::debug_log;
 use crate::shake;
 use crate::store::{
-    Contact, ContactEdit, ContactId, Email, EmailId, HeldOut, Mailbox, Moved, Purge, PutBack,
-    Refiled, Role, Sender, Store, TRASH_DAYS, ThreadId, ThreadState,
+    Contact, ContactEdit, ContactId, DeletedDraft, Email, EmailId, HeldOut, Mailbox, Moved, Purge,
+    PutBack, Refiled, Role, Sender, Store, TRASH_DAYS, ThreadId, ThreadState,
 };
 
 /// What's done to a message: a move is its whole thread's (`Store::set_thread_state`), from any
@@ -99,6 +99,8 @@ enum Revert {
         news: bool,
         blocked: bool,
     },
+    /// A draft deleted for good, back in Drafts.
+    Draft(Box<DeletedDraft>),
     /// Messages held out, back in the thread they were held out of.
     Rejoin {
         emails: Vec<EmailId>,
@@ -916,10 +918,26 @@ fn block(store: &Store, email: &Email) -> Result<Option<Done>> {
     }))
 }
 
-/// The thread to the Trash, mine too. Not one there already.
+/// The thread to the Trash, mine too; a draft is deleted for good instead
+/// (`Store::delete_draft`), nowhere to go, ⌘Z bringing it back. Not one there already.
 fn delete(store: &Store, email: &Email) -> Result<Option<Done>> {
     if email.thread_mailbox == Some(Mailbox::Trash) {
         return Ok(None);
+    }
+    if email.role == Role::Draft {
+        let Some(gone) = store.delete_draft(email.id)? else {
+            return Ok(None);
+        };
+        debug_log(format_args!("deleted draft {} for good", email.id));
+        return Ok(Some(Done {
+            email_id: email.id,
+            thread_id: email.thread_id,
+            label: "Deleted the draft".into(),
+            to: None,
+            stayed: false,
+            held_out: false,
+            revert: vec![Revert::Draft(Box::new(gone))],
+        }));
     }
     let to = ThreadState::at(Mailbox::Trash);
     move_thread(store, email, to, Some(Mailbox::Trash), "Moved to Trash")
@@ -1029,6 +1047,7 @@ pub fn revert(store: &Store, done: &Done) -> Result<()> {
                     news,
                     blocked,
                 } => store.set_sender_flags(*contact, *approved, *news, *blocked)?,
+                Revert::Draft(gone) => store.restore_draft(gone)?,
                 Revert::Rejoin { into, .. } if store.thread_state(*into)?.is_none() => {}
                 Revert::Rejoin { emails, into } => {
                     store.move_emails(&still_there(store, emails)?, *into)?;
@@ -2097,19 +2116,38 @@ mod tests {
         assert_eq!(place(&store, id), Mailbox::Inbox);
         assert!(!seen(&store, id));
 
-        // A draft (a thread of its own) can't be archived or marked as spam there; s puts it
-        // back in the drafts, and nothing of the thread it answers moves.
+        // A draft (a thread of its own) can't be archived or marked as spam; ⌫ deletes it for
+        // good, nothing of the thread it answers moving, and ⌘Z puts it back as it was.
         let draft = first(&store, Mailbox::Drafts, |_| true);
-        let answered = store.email(draft).unwrap().unwrap().in_reply_to.unwrap();
+        let before = store.email(draft).unwrap().unwrap();
+        let answered = before.in_reply_to.unwrap();
         let answered_before = place(&store, answered);
-        apply(&store, MailAction::Delete, draft).unwrap().unwrap();
-        assert_eq!(place(&store, answered), answered_before);
         for action in [MailAction::Archive, MailAction::GetBackTo, MailAction::Spam] {
             assert!(
                 apply(&store, action, draft).unwrap().is_none(),
                 "{action:?}"
             );
         }
+        let deleted = apply(&store, MailAction::Delete, draft).unwrap().unwrap();
+        assert_eq!(
+            (deleted.to, deleted.label.as_ref()),
+            (None, "Deleted the draft")
+        );
+        assert_eq!(store.email(draft).unwrap(), None);
+        assert_eq!(store.thread_state(before.thread_id).unwrap(), None);
+        assert_eq!(place(&store, answered), answered_before);
+        assert_eq!(
+            store.to_destroy(Purge::All).unwrap(),
+            2,
+            "nothing of it in the Trash"
+        );
+        revert(&store, &deleted).unwrap();
+        assert_eq!(store.email(draft).unwrap().unwrap(), before);
+        assert_eq!(place(&store, draft), Mailbox::Drafts);
+        // One in the Trash from before drafts were deleted for good: s puts it back in Drafts.
+        store
+            .set_thread_state(before.thread_id, ThreadState::at(Mailbox::Trash))
+            .unwrap();
         let back = apply(&store, MailAction::SortThrough, draft)
             .unwrap()
             .unwrap();

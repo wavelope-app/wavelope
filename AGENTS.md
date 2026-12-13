@@ -196,7 +196,7 @@ attachment's path: `images.rs`);
   sample mail` (`main.rs`); `asked about emptying the trash`, `cancelled emptying the trash`,
   `asked about deleting the thread of email N`, `cancelled deleting the thread of email N`
   (`confirm::ask`); `emptied the trash: N emails`, `deleted the thread of email N for good: K
-  emails`, `deleted N emails after 30 days in the trash` (`mail.rs`).
+  emails`, `deleted N emails after 30 days in the trash`, `deleted draft N for good` (`mail.rs`).
 - The e2e script relies on the sample mail (`sample.rs`): subjects, senders, which are new and
   unread, who's blocked, how many each mailbox holds (the archive has more than two pages of
   `PAGE`), and its threads (the contract follows the proposal and the reply to it; the
@@ -290,7 +290,10 @@ attachment's path: `images.rs`);
   `Purge`: a thread, its button under it; all of it, emptied; or after `TRASH_DAYS` there, from its
   `trashed_at`), but not what's waiting to be sent (a `send` still queued), queuing
   `destroy=<jmap id>` in place of anything else noted about it (nothing, if the server never had
-  it), and `Mail` drops its ⌘Z entries. A message's id
+  it), and `Mail` drops its ⌘Z entries; and a draft, which never goes to the Trash: `⌫` on it, or
+  discarding it, deletes it for good with its thread (`Store::delete_draft`, the same
+  `destroy=`), and ⌘Z puts it back under its own id (`Store::restore_draft`, the `destroy=`
+  withdrawn if it's still queued). A message's id
   (`EmailId`, not a bare `i64`) and a thread's (`ThreadId`) are never given to another
   (AUTOINCREMENT): changes, undo and `in_reply_to` (which a foreign key empties when its message
   goes) name them. Sending gives a message its Message-ID and a reply the References of what it

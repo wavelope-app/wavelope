@@ -265,8 +265,9 @@ What it's for:
   and shows nothing else (not the news).
 - **Trash.** `⌫` moves a message's thread to the Trash, mine too (out of Sent until it's put
   back); there, `s` takes it to Sort through (`a` and `d` to the archive and Get back to), and a
-  thread of only mine back where it was (in no drawer: Sent, Drafts). A discarded draft goes there
-  too, on its own. Undoing a move out of the Trash keeps the original deletion date and the
+  thread of only mine back where it was (in no drawer: Sent, Drafts). A draft doesn't go there:
+  `⌫` on one in Drafts, or discarding one being written (⇧⌘⌫), deletes it for good, nothing
+  flying (it goes nowhere), and ⌘Z brings it back as it was. Undoing a move out of the Trash keeps the original deletion date and the
   place the thread came from. A reply sent into a thread in the Trash brings it back where it was.
   The Trash is a drawer. Drafts is the last tab. The Trash keeps a thread 30 days, then
   deletes it for good (as the app starts, and every hour while it runs); "Permanently delete
@@ -501,7 +502,7 @@ people with their face.
 | `0` / `⌘0` | The ⋮ menu (`0` with no count before it); in it `j`/`k`, `h`/`l`, `g`/`G`, Return, Escape |
 | `/` / `⌘F`, `w` / `⌘N`, `⌘,`, `⌘/` | Search, new message, settings, these shortcuts |
 | `⌃Q`, `⇧O` | While reading: the quote at the end of a reply shown or hidden, the original in a window of its own |
-| `⌘Return`, `⌘L`, `⇧⌘⌫`, Escape | In a message being written: send, switch language, discard, close (the draft kept) |
+| `⌘Return`, `⌘L`, `⇧⌘⌫`, Escape | In a message being written: send, switch language, discard (deleted for good; ⌘Z brings it back), close (the draft kept) |
 | `⌃Q` | In a reply being written too: its quote shown (in the text) or hidden |
 | `⌘B`, `⌘I`, `⌘⇧X`, `⌘E`, `⌘K` | In a message being written: bold, italic, struck through, monospaced, a link |
 | `⌘⌥1`…`⌘⌥3`, `⌘⌥0`, `⌘⇧8`, `⌘⇧7` | In a message being written: a heading, text, a bulleted or numbered list (Tab and `⇧Tab` its level) |
@@ -685,9 +686,9 @@ and closes it as a draft (its envelope flying to Drafts), writes Slovak words wi
 diacritics (Tab out of the subject, a space, a period, a comma, a question mark and Return putting
 them on, ⌘Z taking them off and ⇧⌘Z back, `nas` left alone; turned off in Settings with a click on its switch, nothing
 changing then), goes on with it as rich text (a list,
-bold) and sends it back to Drafts' list, deletes a draft there with `⌫` (flying into the Trash's
-drawer, over the drafts too) and puts it back with ⌘Z, discards a message being written (⇧⌘⌫, to
-the Trash), replies in Slovak at the bottom of a thread (for a `.sk` address, with its signature,
+bold) and sends it back to Drafts' list, deletes a draft there for good with `⌫` (nothing flying,
+not in the Trash) and puts it back with ⌘Z, discards a message being written (⇧⌘⌫, deleted for
+good too, ⌘Z bringing it back), replies in Slovak at the bottom of a thread (for a `.sk` address, with its signature,
 saved as it's written, its quote shown and hidden with ⌃Q; sent in its place, nothing flying and the
 page not jumping, then gliding to it), archives the whole thread with `a` on my reply (going on to
 the next, ⌘Z bringing it back), goes from page to page with l and h, marks with m, opens the sent

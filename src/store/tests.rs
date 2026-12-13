@@ -609,6 +609,68 @@ fn search_ranks_subject_matches_first_and_ignores_diacritics() {
 }
 
 #[test]
+fn a_draft_deleted_for_good_goes_with_its_thread_and_comes_back_as_it_was() {
+    let store = Store::open_in_memory().unwrap();
+    let draft = Draft {
+        to: "Jana <jana@example.com>".into(),
+        cc: "Peter <peter@example.com>".into(),
+        bcc: "Eva <eva@example.com>".into(),
+        subject: "Ahoj".into(),
+        body: "Ako sa máš?".into(),
+        rich: Some("{}".into()),
+        language: Language::Slovak,
+        in_reply_to: None,
+    };
+    let id = store.save_draft(None, &draft, at(1)).unwrap();
+    let before = store.email(id).unwrap().unwrap();
+    // Not on the server yet: nothing to tell it.
+    let gone = store.delete_draft(id).unwrap().unwrap();
+    assert_eq!((gone.draft.clone(), gone.saved_at), (draft.clone(), at(1)));
+    assert_eq!(store.email(id).unwrap(), None);
+    assert_eq!(store.thread_state(before.thread_id).unwrap(), None);
+    assert!(store.pending_changes(id).unwrap().is_empty());
+    assert_eq!(store.count(Mailbox::Trash).unwrap(), 0);
+    assert_eq!(store.delete_draft(id).unwrap(), None, "gone already");
+    // Back as it was: its id, its thread, in Drafts.
+    store.restore_draft(&gone).unwrap();
+    assert_eq!(store.email(id).unwrap().unwrap(), before);
+    assert!(store.in_drafts(id).unwrap());
+    // On the server: it's told to destroy it; put back before it's told, the change is
+    // withdrawn and the draft is the server's still.
+    store
+        .connection
+        .execute("UPDATE emails SET jmap_id = 'M7' WHERE id = ?1", [id])
+        .unwrap();
+    let gone = store.delete_draft(id).unwrap().unwrap();
+    assert_eq!(store.pending_changes(id).unwrap(), ["destroy=M7"]);
+    store.restore_draft(&gone).unwrap();
+    assert!(store.pending_changes(id).unwrap().is_empty());
+    let jmap_id = |store: &Store| -> Option<String> {
+        store
+            .connection
+            .query_row("SELECT jmap_id FROM emails WHERE id = ?1", [id], |row| {
+                row.get(0)
+            })
+            .unwrap()
+    };
+    assert_eq!(jmap_id(&store).as_deref(), Some("M7"));
+    // Told already (the sync took the change): a new draft to the server.
+    let gone = store.delete_draft(id).unwrap().unwrap();
+    store
+        .connection
+        .execute("DELETE FROM pending_changes WHERE email_id = ?1", [id])
+        .unwrap();
+    store.restore_draft(&gone).unwrap();
+    assert_eq!(jmap_id(&store), None);
+    // Not from the Trash (one there from before: the Trash deletes it).
+    store
+        .set_thread_state(before.thread_id, ThreadState::at(Mailbox::Trash))
+        .unwrap();
+    assert_eq!(store.delete_draft(id).unwrap(), None);
+    assert!(store.email(id).unwrap().is_some());
+}
+
+#[test]
 fn drafts_are_saved_then_sent_with_the_signature_and_language_remembered() {
     let store = Store::open_in_memory().unwrap();
     store

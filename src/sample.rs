@@ -828,7 +828,7 @@ pub fn seed_at(store: &Store, now: DateTime<Utc>) -> Result<()> {
                 references: "",
             })?;
         }
-        // The trash: a message deleted, and a draft discarded.
+        // The trash: a message deleted, and one of mine (a draft discarded is deleted for good).
         let deleted = store.insert_incoming(&Incoming {
             mailbox: Mailbox::Inbox,
             thread: None,
@@ -853,21 +853,26 @@ pub fn seed_at(store: &Store, now: DateTime<Utc>) -> Result<()> {
             Ok(())
         };
         trash(deleted)?;
-        let discarded = store.save_draft(
-            None,
-            &Draft {
-                to: "Sarah Miller <sarah@millerlabs.io>".into(),
-                cc: String::new(),
-                bcc: String::new(),
-                subject: "Re: Q4 numbers".into(),
-                body: "Thanks Sarah, could you also".into(),
-                rich: None,
-                language: Language::EnglishUs,
-                in_reply_to: by_subject.get("Q4 numbers").copied(),
-            },
-            ago(2.),
-        )?;
-        trash(discarded)?;
+        // As the server has mine sent from elsewhere: nothing waiting to be sent.
+        let mine = store.insert_incoming(&Incoming {
+            mailbox: Mailbox::Sent,
+            thread: None,
+            seen: true,
+            from: Address::new("Me", "me@example.com"),
+            reply_to: "",
+            to: "Sarah Miller <sarah@millerlabs.io>",
+            cc: "",
+            subject: "Parking on Thursday",
+            text: "Hi Sarah,\n\nThe garage is closed on Thursday: park on the street, the blue \
+                   zone is free after noon.",
+            html: "",
+            format: TextFormat::default(),
+            remote_images: 0,
+            received_at: ago(24. * 5.),
+            message_id: None,
+            references: "",
+        })?;
+        trash(mine)?;
         let flag = |address: &str, approved, news, blocked| -> Result<()> {
             if let Some(contact) = store.contact_of(address)? {
                 store.set_sender_flags(contact, approved, news, blocked)?;

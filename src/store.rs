@@ -886,20 +886,109 @@ impl Store {
         }
     }
 
-    /// Deletes a draft for good (one emptied before it was closed), and what was noted for the
-    /// server about it. Discarding one moves it to the trash instead (`MailAction::Delete`).
-    pub fn delete_draft(&self, id: EmailId) -> Result<()> {
+    /// Deletes a draft for good (discarded, deleted, or emptied before it was closed), its thread
+    /// (its own) with it, and what was noted for the server about it; the server's copy, if it
+    /// has one, is to be destroyed (`Change::Destroy`). Not one in the Trash (from before drafts
+    /// were deleted for good: the Trash deletes those). Returns it as it was, for an undo
+    /// (`restore_draft`); `None` if it isn't a draft there.
+    pub fn delete_draft(&self, id: EmailId) -> Result<Option<DeletedDraft>> {
         self.in_transaction(|store| {
-            let deleted = store.connection.execute(
-                "DELETE FROM emails WHERE id = ?1 AND role = 'draft'
-                   AND (SELECT mailbox FROM threads WHERE id = thread_id) IS NOT 'trash'",
-                [id],
-            )?;
-            if deleted > 0 {
-                store
-                    .connection
-                    .execute("DELETE FROM pending_changes WHERE email_id = ?1", [id])?;
+            let gone = store
+                .connection
+                .prepare_cached(
+                    "SELECT e.thread_id, e.from_name, e.from_address, e.to_addresses,
+                            e.cc_addresses, e.bcc_addresses, e.subject, e.body, e.rich,
+                            e.language, e.in_reply_to, e.received_at, e.jmap_id
+                     FROM emails e JOIN threads t ON t.id = e.thread_id
+                     WHERE e.id = ?1 AND e.role = 'draft' AND t.mailbox IS NOT 'trash'",
+                )?
+                .query_row([id], |row| {
+                    let saved_at: String = row.get("received_at")?;
+                    Ok(DeletedDraft {
+                        id,
+                        thread_id: row.get("thread_id")?,
+                        from: address::Address::new(
+                            row.get::<_, String>("from_name")?,
+                            row.get::<_, String>("from_address")?,
+                        ),
+                        draft: Draft {
+                            to: row.get("to_addresses")?,
+                            cc: row.get("cc_addresses")?,
+                            bcc: row.get("bcc_addresses")?,
+                            subject: row.get("subject")?,
+                            body: row.get("body")?,
+                            rich: row.get("rich")?,
+                            language: row.get("language")?,
+                            in_reply_to: row.get("in_reply_to")?,
+                        },
+                        saved_at: parse_timestamp(&saved_at).unwrap_or_default(),
+                        jmap_id: row.get("jmap_id")?,
+                    })
+                })
+                .optional()?;
+            let Some(gone) = gone else {
+                return Ok(None);
+            };
+            store
+                .connection
+                .execute("DELETE FROM pending_changes WHERE email_id = ?1", [id])?;
+            if let Some(jmap_id) = &gone.jmap_id {
+                store.record_change(id, Change::Destroy(jmap_id.clone()))?;
             }
+            store
+                .connection
+                .execute("DELETE FROM emails WHERE id = ?1", [id])?;
+            Ok(Some(gone))
+        })
+    }
+
+    /// Puts a draft deleted for good back (an undo of `delete_draft`), as it was: under its own
+    /// id, in its own thread again, in Drafts. The server's copy is still its, if it hasn't been
+    /// told to destroy it yet (the change withdrawn); told, it's a new draft to the server.
+    pub fn restore_draft(&self, gone: &DeletedDraft) -> Result<()> {
+        self.in_transaction(|store| {
+            let withdrawn = match &gone.jmap_id {
+                Some(jmap_id) => {
+                    store.connection.execute(
+                        "DELETE FROM pending_changes WHERE email_id = ?1 AND change = ?2",
+                        params![gone.id, Change::Destroy(jmap_id.clone()).code()],
+                    )? > 0
+                }
+                None => false,
+            };
+            // What it answers may be gone meanwhile (deleted for good): then it answers none.
+            let in_reply_to = match gone.draft.in_reply_to {
+                Some(original) if store.thread_of(original)?.is_some() => Some(original),
+                _ => None,
+            };
+            store
+                .connection
+                .execute("INSERT INTO threads (id) VALUES (?1)", [gone.thread_id])?;
+            let draft = &gone.draft;
+            store.connection.execute(
+                "INSERT INTO emails (id, thread_id, role, seen, from_name, from_address,
+                                     to_addresses, cc_addresses, bcc_addresses, subject, body,
+                                     rich, preview, language, received_at, in_reply_to, jmap_id)
+                 VALUES (?1, ?2, 'draft', 1, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14,
+                         ?15)",
+                params![
+                    gone.id,
+                    gone.thread_id,
+                    gone.from.name,
+                    gone.from.email,
+                    draft.to,
+                    draft.cc,
+                    draft.bcc,
+                    draft.subject,
+                    draft.body,
+                    draft.rich,
+                    preview(&draft.body),
+                    draft.language,
+                    timestamp(gone.saved_at),
+                    in_reply_to,
+                    gone.jmap_id.as_ref().filter(|_| withdrawn),
+                ],
+            )?;
             Ok(())
         })
     }
