@@ -275,6 +275,10 @@ When an email is moved to a particular drawer, from a screen that doesn't have d
 
 Contacts is split into drawers: Approved, New senders, Blocked.
 
+### Phase 5.5
+
+Moving News to Get back to, for example, is problematic, because there is no way to remove it from there. I'm still leaning towards not allowing that, and rather have a different News categorization/drawers/pinning if necessary.
+
 ## Phase 6
 
 - [Stalwart](https://stalw.art/) for local JMAP server to develop against. Test suite integration against it.
