@@ -20,6 +20,10 @@ Waterway from Phase 5.4 onward. See [TASK.md](TASK.md) for the brief and Git his
 
 ## Done
 
+### 2026-12-13 — Markdown without a fixed line width
+
+- [x] Unwrapped every tracked Markdown file so each paragraph, list item and table row is one line. Front matter, code fences, tables and HTML are unchanged. Pandoc's GFM syntax tree, with soft breaks read as spaces, is the same for every file before and after. A copy with one word changed was reported as different. AGENTS.md now asks for Markdown without a fixed line width. `references/mail/README.md` is outside Git and was left alone.
+
 ### 2026-12-13 — Search selection
 
 - [x] Triggering search leaves nothing selected and no gold dot. The dot had stayed on the mouse's last pick, such as a result opened with a click. Whenever the field takes the keyboard, the results are deselected and the mouse's pick is cleared. A search no longer selects its first row by itself, so ⌘D in the field can't move a hidden message. Return or ↓ selects the first result. The list logs `gold dot on email N` and `no gold dot on an email`.
