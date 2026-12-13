@@ -17,8 +17,8 @@ use crate::store::{ContactId, EmailId};
 use crate::theme::{Theme, UI_SCALE, ui_px};
 use crate::ui::{self, icon};
 
-/// The picture beside a sheet, across.
-const PICTURE: f32 = 44.;
+/// The picture beside a sheet, across: its top the sheet's.
+pub const PICTURE: f32 = 52.;
 /// The line above a sheet, without room in the margin: its height, and the room under it.
 const LINE_HEIGHT: f32 = 24. * UI_SCALE;
 const LINE_GAP: f32 = 8.;
@@ -116,17 +116,10 @@ pub fn picture(size: f32, theme: &Theme) -> Div {
 }
 
 /// `sheet`, `width` wide, with who wrote it beside it on their side: in the margin (as wide as
-/// `layout` has it), the picture `top` down from the sheet's top, and under it the name and when;
-/// or, without room for names there, the picture alone in the margin and the name and
-/// when on a line above the sheet.
-pub fn beside(
-    sheet: AnyElement,
-    width: f32,
-    who: Who,
-    layout: Layout,
-    top: f32,
-    theme: &Theme,
-) -> Div {
+/// `layout` has it), the picture level with the sheet's top, and under it the name and when; or,
+/// without room for names there, the picture alone in the margin and the name and when on a
+/// line above the sheet.
+pub fn beside(sheet: AnyElement, width: f32, who: Who, layout: Layout, theme: &Theme) -> Div {
     let mine = who.side == Side::Mine;
     let link = who.contact;
     let hover = theme.text;
@@ -153,7 +146,7 @@ pub fn beside(
         };
         let column = div()
             .absolute()
-            .top(px(top))
+            .top_0()
             .left(px(left))
             .w(px(margin))
             .flex()

@@ -113,8 +113,8 @@ What it's for:
   end of the text, a green ring fills up, "Marking as read"; then it's gone, and the folded corner
   unfolds. Going on sooner, or never getting to the end of a long one, leaves it unread.
 - **A conversation.** Who wrote a message is beside its sheet, as in Messages: their picture (a
-  silhouette for now), name and when, in the margin on the left of theirs; mine on the right of
-  mine, and of what I'm writing. No address there, and no buttons beside a message: the keys do
+  silhouette for now), level with the top of the sheet, and under it their name and when, in the
+  margin on the left of theirs; mine on the right of mine, and of what I'm writing. No address there, and no buttons beside a message: the keys do
   it all (`⌘/` lists them). In a narrow window (a message's own) the margins have only the
   picture, and the name and when are on a line above the sheet, on its side.
 - **Who it went to.** At the top of a message's sheet, as a memo's header, are To and Cc (and Bcc

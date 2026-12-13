@@ -134,10 +134,6 @@ struct Suggesting {
     selected: usize,
 }
 
-/// Me, beside a message being written (on the right, as mine are in a thread): how far down from
-/// the top of its sheet.
-pub const MARGIN_TOP: f32 = 18.;
-
 /// A contact's picture in the suggestions, across.
 const SUGGESTION_PICTURE: f32 = 24.;
 
@@ -1999,7 +1995,6 @@ impl Render for ComposeView {
                                     layout.sheet_width,
                                     me(self.heading(), cx),
                                     layout,
-                                    MARGIN_TOP,
                                     &theme,
                                 )),
                         ),
