@@ -1,8 +1,9 @@
 //! Who a message went to, at the top of its sheet, as a memo's header: To, Cc and, on mine, Bcc,
 //! in rows as compose has them, a hairline under them (`references/recipients.html`, Memo). Me
-//! first, as "you", in bold; the others by name (their contact's, as their mail goes by), the
-//! mouse resting on one showing their card and a click their page (`margin::to_contact`), as
-//! beside a sheet; with no contact, the address in a tooltip; with no name, the address itself.
+//! first, as "you", in bold; the others by name (their contact's, as their mail goes by), a
+//! contact's picture (or face) before it as on their pill in compose, the mouse resting on one
+//! showing their card and a click their page (`margin::to_contact`), as beside a sheet; with no
+//! contact, no picture and the address in a tooltip; with no name, the address itself.
 //!
 //! A Reply-To that isn't the sender is a row of its own over them, "Reply to": in red where its
 //! domain isn't the sender's (the lookalike's invoice that wants its money elsewhere), its tooltip
@@ -12,9 +13,11 @@
 //! Most mail has nothing to say: a message to me alone, or mine to one person, or one with no To
 //! or Cc at all (a Bcc), has no memo (but for such a Reply-To).
 
-use gpui::{AnyElement, FontWeight, SharedString, div, prelude::*, px};
+use gpui::{AnyElement, App, FontWeight, SharedString, canvas, div, prelude::*, px};
 
 use crate::address::{self, Address};
+use crate::avatars;
+use crate::layout::log_position;
 use crate::margin;
 use crate::store::{ContactId, Email, EmailId, Store};
 use crate::theme::{self, Theme, ui_px};
@@ -26,6 +29,9 @@ pub const LABEL_WIDTH: f32 = 64.;
 const SIZE: f32 = 16.;
 pub const LINE_HEIGHT: f32 = 23.;
 const ROW_GAP: f32 = 5.;
+/// A contact's picture before their name, across; and the room between one name and the next.
+pub const PICTURE: f32 = 20.;
+const NAME_GAP: f32 = 9.;
 /// How far up into the sheet's padding it starts, and the room under it, before and after its
 /// hairline.
 pub const PULL_UP: f32 = 10.;
@@ -209,9 +215,10 @@ fn label(text: &'static str, theme: &Theme) -> gpui::Div {
         .child(text)
 }
 
-/// `people`, by name, "you" first, a comma between each: "you, Maria Chen, Peter Horváth". Each
-/// name is its own piece of the line, so a long list wraps between them.
-fn names(people: &[Person], email: EmailId, theme: &Theme) -> AnyElement {
+/// `people`, by name, "you" first, a comma between each: "you, Maria Chen, Peter Horváth", a
+/// contact's picture before their name. Each name is its own piece of the line, so a long list
+/// wraps between them. A picture is logged as `picture of recipient A of email N`.
+fn names(people: &[Person], email: EmailId, theme: &Theme, cx: &App) -> AnyElement {
     let count = people.len();
     let mut pieces: Vec<AnyElement> = Vec::new();
     for (index, person) in people.iter().enumerate() {
@@ -233,6 +240,21 @@ fn names(people: &[Person], email: EmailId, theme: &Theme) -> AnyElement {
             .flex()
             .child(name)
             .when(comma, |name| name.child(div().child(",")));
+        let picture = (person.contact)
+            .filter(|_| !person.me)
+            .and_then(|contact| avatars::of(contact, cx))
+            .map(|image| {
+                let what = format!("picture of recipient {} of email {email}", person.address);
+                margin::picture_of(PICTURE, Some(image), theme)
+                    .relative()
+                    .child(position(what))
+            });
+        let name = div()
+            .flex()
+            .items_center()
+            .gap(px(6.))
+            .children(picture)
+            .child(name);
         let what = format!("recipient {}", person.address);
         let piece = match (person.me, person.contact) {
             // Their card on a hover, their page on a click.
@@ -256,13 +278,26 @@ fn names(people: &[Person], email: EmailId, theme: &Theme) -> AnyElement {
     div()
         .flex()
         .flex_wrap()
-        .gap_x(px(5.))
+        .gap_x(px(NAME_GAP))
+        .gap_y(px(3.))
         .children(pieces)
         .into_any_element()
 }
 
+/// Logs where the element it's in is, as `what`, once it's drawn.
+fn position(what: String) -> impl IntoElement {
+    canvas(
+        move |bounds, _, _| log_position(what.clone(), bounds.center()),
+        |_, _, _, _| {},
+    )
+    .absolute()
+    .top_0()
+    .left_0()
+    .size_full()
+}
+
 /// The memo of message `email`, at the top of its sheet, before its text.
-pub fn render(memo: &Memo, email: EmailId, theme: &Theme) -> AnyElement {
+pub fn render(memo: &Memo, email: EmailId, theme: &Theme, cx: &App) -> AnyElement {
     let mut rows: Vec<AnyElement> = Vec::new();
     if let Some(reply_to) = &memo.reply_to {
         let (color, weight) = if reply_to.elsewhere {
@@ -312,7 +347,7 @@ pub fn render(memo: &Memo, email: EmailId, theme: &Theme) -> AnyElement {
             rows.push(
                 row(
                     label(title, theme).into_any_element(),
-                    names(people, email, theme),
+                    names(people, email, theme, cx),
                 )
                 .into_any_element(),
             );
@@ -328,7 +363,7 @@ pub fn render(memo: &Memo, email: EmailId, theme: &Theme) -> AnyElement {
             .tooltip(ui::tooltip_text("Only you see who was in Bcc"))
             .child(icon("icons/eye-off.svg", 14., secondary))
             .into_any_element();
-        rows.push(row(bcc, names(&memo.bcc, email, theme)).into_any_element());
+        rows.push(row(bcc, names(&memo.bcc, email, theme, cx)).into_any_element());
     }
     div()
         .mt(px(-PULL_UP))
