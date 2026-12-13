@@ -201,6 +201,14 @@ Phase 5 call it Phase 5.
 
 ## Done
 
+### 2026-12-13: No counts on the tabs
+
+- [x] The toolbar's tabs have no counts (the operator's ask): the Inbox tab's, Sort through's in
+      its yellow, and Drafts' are gone. Sort through and Get back to keep theirs on their drawers.
+      The drafts aren't counted at all now, so a draft saved as it's written reloads only the
+      drafts' list (`Root::mail_changed`).
+- Tests: unit 282, off screen 882; the VM's `core` 143 (`target/e2e-vm/20261213-085938/`).
+
 ### 2026-12-13: Phase 5.2, after the operator's look: faces, pictures on pills and in the memo, the preview's threads (branch `phase-5.2`)
 
 - [x] A face for every contact without a picture (`faces.rs`), in the mockups' style: a cream head
