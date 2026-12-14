@@ -97,6 +97,15 @@ impl Store {
         Ok(contacts)
     }
 
+    /// The spammers (`ContactStatus::Spammer`), whose picture is the spammer's (`avatars.rs`).
+    pub fn spammers(&self) -> Result<std::collections::HashSet<ContactId>> {
+        let mut statement = self.connection.prepare_cached(
+            "SELECT id FROM contacts WHERE spam AND NOT approved AND NOT blocked",
+        )?;
+        let rows = statement.query_map([], |row| row.get(0))?;
+        Ok(rows.collect::<rusqlite::Result<_>>()?)
+    }
+
     /// How many contacts a group holds (`Contact::status`), as its drawer counts them: those
     /// `contacts` lists, with an address.
     pub fn contacts_in(&self, group: ContactStatus) -> Result<usize> {

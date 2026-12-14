@@ -134,6 +134,19 @@ pub fn run(ui: &mut Ui) -> Checked {
     ui.check("stamped Spam", spam)?;
     let new = ui.labeled(prize, "New sender");
     ui.check("not New sender: spam goes first", !new)?;
+    let sender = ui.sql(&format!(
+        "{} and c.spam",
+        new_sender.replace("c.approved", "c.id")
+    ));
+    ui.check("its sender a spammer", !sender.is_empty())?;
+    let spammers = ui.log_has(&format!("picture of contact {sender} is a spammer's"));
+    ui.check(
+        "their picture the spammer's, the same for every spammer",
+        spammers,
+    )?;
+    let picture = ui.at(&format!("picture of email {prize}"));
+    let face = picture.is_some_and(|at| ui.is_face(at, crate::margin::PICTURE));
+    ui.check("not a face made for them", picture.is_some() && !face)?;
     ui.shot("spam-band");
 
     ui.step(
@@ -151,6 +164,8 @@ pub fn run(ui: &mut Ui) -> Checked {
     ui.equals("in the inbox", mailbox.as_str(), "inbox")?;
     let approved = ui.sql(new_sender);
     ui.equals("its sender still new", approved.as_str(), "0")?;
+    let unmarked = ui.log_since("marked sender claims@lottery-intl.biz not spammer");
+    ui.check("a new sender again, no spammer", unmarked)?;
     let flew = ui.log_since(&format!("flew email {prize} to inbox"));
     ui.check("its envelope flies to Sort through's drawer", flew)?;
     let went_on = ui.log_since(&format!("opened email {next}"));
@@ -163,6 +178,8 @@ pub fn run(ui: &mut Ui) -> Checked {
     )?;
     let mailbox = ui.mailbox_of(prize);
     ui.equals("back in Spam", mailbox.as_str(), "junk")?;
+    let spam = ui.sql(&new_sender.replace("c.approved", "c.spam"));
+    ui.equals("its sender a spammer again", spam.as_str(), "1")?;
 
     ui.step(
         "An approved sender's message archived, then moved to Spam: the band's Not spam takes it back to the archive",

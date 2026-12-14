@@ -348,12 +348,13 @@ impl ContactEditor {
                     this.take_picture(path.clone(), window, cx);
                 }
             }))
-            // Without one of their own, their face (a contact being added has none yet).
+            // Without one of their own, their stand-in: a spammer's, or their face (a contact
+            // being added has none yet).
             .child(margin::picture_of(
                 PICTURE,
                 self.shown
                     .clone()
-                    .or_else(|| avatars::face(self.contact.as_ref()?.id, cx)),
+                    .or_else(|| avatars::stand_in(self.contact.as_ref()?.id, cx)),
                 theme,
             ))
             .child(position("contact picture".into()));
