@@ -56,6 +56,7 @@ Waterway from Phase 5.4 onward. See [TASK.md](TASK.md) for the brief and Git his
 - Fixed: compose's note for a language without a signature pointed to Settings; it points to my card now.
 - Tests: unit 346 (`my_signatures_from_a_file_take_the_samples_place`, `signature_separator_only_with_a_signature_and_once`, `my_picture_and_signatures_are_given_with_the_sample_mail_or_a_files`). Off screen 1359 passed, 1 failed (`archive`'s, as before). VM core 160 (`target/e2e-vm/20261214-144118/`).
 - VM full before merging: 311 passed on `8ae050d` (`target/e2e-vm/20261214-143236/`; Settings' Sending as and My card checked in its picture). The commit after it adds only a unit test.
+- VM full before merging, again with the signatures, the picture 10 lower and the addresses: 311 passed on `861be80` (`target/e2e-vm/20261214-150052/`). A message's own window keeps its picture beside the line above the sheet: the offset is only where names fit in the margin.
 
 ### 2026-12-14 — The toolbar's type, larger (mockup)
 
