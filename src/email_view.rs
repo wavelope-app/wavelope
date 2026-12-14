@@ -1260,7 +1260,11 @@ impl EmailView {
     fn who(&self, index: usize, cx: &App) -> Who {
         let message = &self.messages[index];
         let email = &message.email;
-        let sender = message.sender.as_ref();
+        // Mine, me (`Contact::me`); theirs, its sender.
+        let contact = match email.is_outgoing() {
+            true => crate::avatars::me(cx),
+            false => message.sender.as_ref().map(|sender| sender.contact_id),
+        };
         Who {
             side: if email.is_outgoing() {
                 Side::Mine
@@ -1270,12 +1274,8 @@ impl EmailView {
             name: email.from.short().to_string().into(),
             when: self.render_date(index, cx),
             current: index == self.current,
-            contact: sender
-                .filter(|_| !email.is_outgoing())
-                .map(|sender| (sender.contact_id, email.id)),
-            picture: sender
-                .filter(|_| !email.is_outgoing())
-                .and_then(|sender| crate::avatars::of(sender.contact_id, cx)),
+            contact: contact.map(|contact| (contact, email.id)),
+            picture: contact.and_then(|contact| crate::avatars::of(contact, cx)),
         }
     }
 

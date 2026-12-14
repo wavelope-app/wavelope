@@ -259,7 +259,7 @@ pub fn add(store: &Store, now: DateTime<Utc>) -> Result<Vec<ContactId>> {
                 name: address.name.clone(),
                 company: String::new(),
                 addresses: vec![address.email],
-                picture: Default::default(),
+                ..ContactEdit::default()
             })?;
             people.push(id);
         }

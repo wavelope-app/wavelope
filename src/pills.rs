@@ -276,6 +276,7 @@ mod tests {
             spam: false,
             first_seen_at: None,
             has_picture: false,
+            me: false,
         }
     }
 

@@ -91,7 +91,9 @@ pub fn run(ui: &mut Ui) -> Checked {
     let left = format!("loaded {} contacts in new senders", new_senders(ui));
     let gone = ui.log_since(&left) && new_senders(ui) != before;
     ui.check(&format!("gone from the index: {left}"), gone)?;
-    let counted = ui.log_since(&format!("drawer approved holds {}", count(ui, "approved")));
+    // Me in Approved, but not counted there.
+    let approved = count(ui, "approved and not me");
+    let counted = ui.log_since(&format!("drawer approved holds {approved}"));
     ui.check("Approved's drawer counts her", counted)?;
     ui.shot("approved");
 
@@ -198,7 +200,8 @@ pub fn run(ui: &mut Ui) -> Checked {
          cursor's; one ⌘Z brings both back",
     );
     ui.key_logs("cmd-shift-a", "⌘⇧A: Approved", "showed drawer approved")?;
-    ui.key("g");
+    // Past me, the first.
+    ui.key("g j");
     ui.wait(ms(300));
     ui.log_mark();
     ui.key("v j");
@@ -241,7 +244,7 @@ pub fn run(ui: &mut Ui) -> Checked {
     ui.wait(ms(1300));
 
     ui.step("A count moves as many from the selected one down: 2s");
-    ui.key("g");
+    ui.key("g j");
     ui.log_mark();
     ui.key("2 s");
     let moved = (ui.lines_since().iter())

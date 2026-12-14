@@ -46,14 +46,15 @@ pub fn fold(text: &str) -> String {
     folded
 }
 
-/// What a contact is ordered by: its name (or address) folded, then as it's written.
-fn sort_key(contact: &Contact) -> (String, String, i64) {
+/// What a contact is ordered by: me first, then its name (or address) folded, then as it's
+/// written.
+fn sort_key(contact: &Contact) -> (bool, String, String, i64) {
     let name = contact.shown_name();
-    (fold(name), name.to_string(), contact.id.0)
+    (!contact.me, fold(name), name.to_string(), contact.id.0)
 }
 
 /// Puts contacts in alphabetical order: by name, or by address without one, ignoring case and
-/// diacritics.
+/// diacritics; me first, under Me (`letter`).
 pub fn sort(contacts: &mut [Contact]) {
     contacts.sort_by_cached_key(sort_key);
 }
@@ -72,8 +73,11 @@ pub fn neighbor(sorted: &[Contact], contact: &Contact, forward: bool) -> Option<
 }
 
 /// The letter a contact is listed under: its name's first (or its address's), without
-/// diacritics, in capitals; `#` for anything but a letter.
+/// diacritics, in capitals; `#` for anything but a letter. Me, Me.
 pub fn letter(contact: &Contact) -> String {
+    if contact.me {
+        return "Me".to_string();
+    }
     match fold(contact.shown_name())
         .chars()
         .find(|c| !c.is_whitespace())
@@ -229,6 +233,7 @@ mod tests {
             spam: false,
             first_seen_at: None,
             has_picture: false,
+            me: false,
         }
     }
 
@@ -331,6 +336,7 @@ mod tests {
             spam: false,
             first_seen_at: None,
             has_picture: false,
+            me: false,
         };
         assert!(matches(&jana, ""));
         assert!(matches(&jana, "novak"));
@@ -354,6 +360,7 @@ mod tests {
             spam: false,
             first_seen_at: None,
             has_picture: false,
+            me: false,
         };
         assert!(matches(&jana, "peter OR novak"));
         assert!(matches(&jana, "peter OR paul OR acme"));
@@ -384,6 +391,7 @@ mod tests {
             spam: false,
             first_seen_at: None,
             has_picture: false,
+            me: false,
         };
         let contacts = [
             person(1, "Adam Janík", &["adam@x.sk"], true, false),

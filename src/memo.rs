@@ -54,12 +54,14 @@ pub struct Person {
     pub blocked: bool,
 }
 
-/// What the store knows of an address: its contact, their name and whether they're blocked.
+/// What the store knows of an address: its contact, their name, whether they're blocked, and
+/// whether it's one of mine (`Contact::me`).
 #[derive(Clone, Debug, PartialEq)]
 pub struct Known {
     pub contact: ContactId,
     pub name: String,
     pub blocked: bool,
+    pub me: bool,
 }
 
 /// Where replies go, when it isn't the sender.
@@ -132,7 +134,7 @@ impl Memo {
                         .filter(|name| !name.is_empty())
                         .unwrap_or(address.name.trim())
                         .to_string();
-                    let me = is_me(&address.email);
+                    let me = is_me(&address.email) || found.as_ref().is_some_and(|known| known.me);
                     Person {
                         name,
                         me,
@@ -182,6 +184,7 @@ impl Memo {
                 contact: sender.contact_id,
                 name: sender.name,
                 blocked: sender.blocked,
+                me: sender.me,
             })
         })
     }
@@ -450,11 +453,13 @@ mod tests {
                 contact: ContactId(7),
                 name: "Jana N.".into(),
                 blocked: false,
+                me: false,
             }),
             "kevin@growthloop-mail.com" => Some(Known {
                 contact: ContactId(17),
                 name: "Kevin".into(),
                 blocked: true,
+                me: false,
             }),
             _ => None,
         })

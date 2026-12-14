@@ -1,12 +1,12 @@
-//! Settings: who mail is sent as, the signatures, the language rules, the words the
-//! spellchecker learned or ignores, and the rest (`settings`).
+//! Settings: who mail is sent as (me, a contact: `Contact::me`), my signatures, the language
+//! rules, the words the spellchecker learned or ignores, and the rest (`settings`).
 
 use std::collections::HashSet;
 
 use anyhow::{Context as _, Result};
 use rusqlite::{OptionalExtension, params};
 
-use super::Store;
+use super::{ContactEdit, Store};
 use crate::address::{self, Address};
 use crate::languages::{self, Rule};
 use crate::spelling::{Language, WordList};
@@ -61,6 +61,15 @@ impl Store {
         Ok(())
     }
 
+    /// My signatures (`Contact::me`), one for each language, in `Language::ALL`'s order: empty
+    /// where there's none.
+    pub fn signatures(&self) -> Result<Vec<(Language, String)>> {
+        Language::ALL
+            .into_iter()
+            .map(|language| Ok((language, self.signature(language)?)))
+            .collect()
+    }
+
     /// The signature for messages in `language`; empty when there's none.
     pub fn signature(&self, language: Language) -> Result<String> {
         Ok(self
@@ -83,14 +92,30 @@ impl Store {
         Ok(())
     }
 
-    /// Who mail is sent as. (Phase 6 takes it from the server's identities.)
+    /// Who mail is sent as: me (`Contact::me`), by my name and my primary address. (Phase 6
+    /// takes it from the server's identities.)
     pub fn identity(&self) -> Result<Address> {
-        Ok(Address::new(
-            self.setting("identity_name")?
-                .unwrap_or_else(|| "Me".into()),
-            self.setting("identity_email")?
-                .unwrap_or_else(|| "me@example.com".into()),
-        ))
+        let me = self.me()?.context("there's no contact for me")?;
+        Ok(Address::new(me.name.trim(), me.primary()))
+    }
+
+    /// Sends mail as `identity` (a mail file's: `mail_file.rs`): my name, and my primary address,
+    /// in place of the one I had (one mail came from stays a contact of its own). Not someone
+    /// else's address.
+    pub fn set_identity(&self, identity: &Address) -> Result<()> {
+        let me = self.me()?.context("there's no contact for me")?;
+        let email = identity.email.trim().to_lowercase();
+        let addresses = std::iter::once(email.clone())
+            .chain(me.addresses.iter().skip(1).cloned())
+            .collect();
+        self.save_contact(&ContactEdit {
+            id: Some(me.id),
+            name: identity.name.trim().to_string(),
+            company: me.company,
+            addresses,
+            ..ContactEdit::default()
+        })?;
+        Ok(())
     }
 
     // MARK: Settings

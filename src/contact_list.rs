@@ -2,16 +2,16 @@
 //! (`ContactStatus::DRAWERS`), the approved (where it opens), the new senders, the blocked and the
 //! spammers (new senders whose mail was marked spam), each a list of its own, in alphabetical order
 //! (`contacts::sort`), under their letters, headed by its name as a mailbox's list is; its search
-//! finds anyone. Everyone who has written is one. Each is on a card: their picture, their name (or
-//! address, without one) and their primary address under it, and on its right whether their mail
-//! goes to News, and in a search's results, what they are if not simply known: a new sender,
-//! blocked, a spammer. j/k (or ↓/↑) and the mouse move a selection, the gold dot beside the
-//! selected card; h/l go from letter to letter, g/G to the first and the last; Return or Space (or
-//! a click) opens their page (`ContactListEvent::Open`). As in a mail list (`marks.rs`), a count
-//! goes as far (`3j`, `5G`), and `v` marks cards, gold, Escape unmarking them. `m` merges the
-//! contacts marked (or a count's, from the selected one down: `3m`) into the first of them, once
-//! asked (`ContactListEvent::Merge`, `Store::merge_contacts`). ⌃D/⌃U glide half a page down or up,
-//! the selection going as far, as in a mail list (`list_scroll`).
+//! finds anyone. Everyone who has written is one. Approved has me first, under Me (`Contact::me`).
+//! Each is on a card: their picture, their name (or address, without one) and their primary address
+//! under it, and on its right whether their mail goes to News, and in a search's results, what they
+//! are if not simply known: a new sender, blocked, a spammer. j/k (or ↓/↑) and the mouse move a
+//! selection, the gold dot beside the selected card; h/l go from letter to letter, g/G to the first
+//! and the last; Return or Space (or a click) opens their page (`ContactListEvent::Open`). As in a
+//! mail list (`marks.rs`), a count goes as far (`3j`, `5G`), and `v` marks cards, gold, Escape
+//! unmarking them. `m` merges the contacts marked (or a count's, from the selected one down: `3m`)
+//! into the first of them, once asked (`ContactListEvent::Merge`, `Store::merge_contacts`). ⌃D/⌃U
+//! glide half a page down or up, the selection going as far, as in a mail list (`list_scroll`).
 //!
 //! `q`, `s` and `e` move the contacts marked (or a count's, or the selected one) to Approved, New
 //! senders or Blocked (`Root::move_contacts`): each card folds onto its picture, the selected
@@ -743,7 +743,26 @@ impl ContactList {
                     .into_any_element()
             }
             Row::Letter(letter) => {
-                mail_list::render_heading(letter_above(&self.rows, index), letter.clone(), cx)
+                let what = format!("letter {letter}");
+                div()
+                    .relative()
+                    .child(mail_list::render_heading(
+                        letter_above(&self.rows, index),
+                        letter.clone(),
+                        cx,
+                    ))
+                    // Where it is, for the tests: `letter Me`, `letter A`.
+                    .child(
+                        canvas(
+                            move |bounds, _, _| layout::log_position(what, bounds.center()),
+                            |_, _, _, _| {},
+                        )
+                        .absolute()
+                        .top_0()
+                        .left_0()
+                        .size_full(),
+                    )
+                    .into_any_element()
             }
             Row::Contact(contact) => {
                 if let Some(moving) = self.render_moving(index, *contact, width, window, cx) {
@@ -1158,6 +1177,7 @@ mod tests {
             spam: false,
             first_seen_at: None,
             has_picture: false,
+            me: false,
         }
     }
 

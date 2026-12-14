@@ -74,7 +74,7 @@ impl Root {
         let store = cx.global::<Store>();
         let blocking: Vec<_> = (ids.iter())
             .filter_map(|&id| store.contact(id).ok().flatten())
-            .filter(|contact| to == ContactStatus::Blocked && !contact.blocked)
+            .filter(|contact| to == ContactStatus::Blocked && !contact.blocked && !contact.me)
             .collect();
         let (question, what) = match &blocking[..] {
             [] => return self.moving_contacts(&ids, to, window, cx),

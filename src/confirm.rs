@@ -552,6 +552,7 @@ mod tests {
             spam: false,
             first_seen_at: None,
             has_picture: false,
+            me: false,
         };
         let two = Words::merge_contacts(&jana, 2, 1);
         assert_eq!(two.title, "Merge 2 contacts into Jana Nováková?");

@@ -54,6 +54,7 @@ use crate::list_scroll;
 use crate::margin;
 use crate::marks::{self, Marks};
 use crate::shake;
+use crate::spelling::Language;
 use crate::store::{
     Contact, ContactId, EmailId, EmailSummary, Mailbox, Store, TRASH_DAYS, ThreadId,
 };
@@ -265,6 +266,8 @@ pub struct MailList {
     /// The contact whose page it is (`ListMode::Contact`), and their card.
     contact: Option<Contact>,
     card: Option<gpui::Entity<ContactCard>>,
+    /// Mine (`Contact::me`): my signatures, on my card, as tall as they make it.
+    signatures: Vec<(Language, String)>,
     /// Their card folding onto their picture as it flies to another drawer, or back
     /// (`fold_card`): which way, since when, and where the picture is.
     card_moving: Option<(flight::Direction, Instant, Lift)>,
@@ -316,6 +319,7 @@ impl MailList {
             mode,
             contact: None,
             card: None,
+            signatures: Vec::new(),
             card_moving: None,
             emails: Vec::new(),
             rows: Vec::new(),
@@ -404,13 +408,22 @@ impl MailList {
                 (emails, rows, false)
             }
             ListMode::Mailbox(_) | ListMode::Contact(_) => {
-                let limit = self.emails.len().max(PAGE);
-                let emails = load(store, &self.mode, None, limit);
-                let has_more = emails.len() == limit;
                 self.contact = match self.mode {
                     ListMode::Contact(id) => store.contact(id).log_err("read a contact").flatten(),
                     _ => None,
                 };
+                // My page is my card alone: no mail under it.
+                let mine = self.contact.as_ref().is_some_and(|contact| contact.me);
+                self.signatures = match mine {
+                    true => (store.signatures().log_err("read the signatures")).unwrap_or_default(),
+                    false => Vec::new(),
+                };
+                let limit = self.emails.len().max(PAGE);
+                let emails = match mine {
+                    true => Vec::new(),
+                    false => load(store, &self.mode, None, limit),
+                };
+                let has_more = emails.len() == limit;
                 let rows = self.paged_rows(&emails, has_more);
                 (emails, rows, has_more)
             }
@@ -747,7 +760,7 @@ impl MailList {
             card.clone().into_any_element(),
             size(
                 px(self.column_width),
-                px(contact_card::sheet_height(contact)),
+                px(contact_card::sheet_height(contact, &self.signatures)),
             ),
             contact_card::RADIUS,
             contact_card::picture_bounds(),
@@ -766,7 +779,9 @@ impl MailList {
             (ListMode::Mailbox(mailbox), _) => {
                 mailbox_rows(*mailbox, emails, has_more, Local::now())
             }
-            (_, Some(contact)) => contact_rows(contact, emails, has_more, Local::now()),
+            (_, Some(contact)) => {
+                contact_rows(contact, &self.signatures, emails, has_more, Local::now())
+            }
             _ => Vec::new(),
         }
     }
@@ -2195,14 +2210,19 @@ fn mailbox_rows(
 }
 
 /// A contact's page: their card, then their mail under headings by date, and the end of what's
-/// loaded when there's more; with none (someone added by hand), what that means.
+/// loaded when there's more; with none (someone added by hand), what that means. Mine, my card
+/// alone, my `signatures` on it.
 fn contact_rows(
     contact: &Contact,
+    signatures: &[(Language, String)],
     emails: &[EmailSummary],
     has_more: bool,
     now: DateTime<Local>,
 ) -> Vec<Row> {
-    let mut rows = vec![Row::Card(contact_card::height(contact))];
+    let mut rows = vec![Row::Card(contact_card::height(contact, signatures))];
+    if contact.me {
+        return rows;
+    }
     if emails.is_empty() {
         rows.push(Row::Empty {
             headline: "Nothing from them yet".into(),

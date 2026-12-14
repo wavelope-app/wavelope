@@ -1724,6 +1724,99 @@ fn a_version_19_database_has_new_senders_with_mail_in_spam_as_spammers() {
 }
 
 #[test]
+fn a_version_20_database_has_me_as_a_contact_from_its_identity() {
+    // The identity in the settings; mail came from it once (a contact, a new sender, the
+    // address another's secondary), and from someone else.
+    let open = |identity: &str| {
+        let connection = Connection::open_in_memory().unwrap();
+        connection
+            .execute_batch(&format!(
+                "{SCHEMA} {} PRAGMA user_version = 20;
+                 {identity}
+                 INSERT INTO contacts (id, name, approved, spam)
+                 VALUES (1, 'Old me', 0, 1), (2, 'Jana', 1, 0);
+                 INSERT INTO contact_addresses (id, address, contact_id, position)
+                 VALUES (1, 'me@old.example', 1, 0), (2, 'robo@example.sk', 1, 1),
+                        (3, 'jana@example.sk', 2, 0);
+                 INSERT INTO threads (id, mailbox) VALUES (1, 'inbox');
+                 INSERT INTO emails (id, thread_id, role, subject, received_at, from_address_id)
+                 VALUES (1, 1, 'received', 'Note to self', '2026-01-01T09:00:00Z', 2);",
+                MIGRATIONS[..19].join(" ")
+            ))
+            .unwrap();
+        Store::with_connection(connection, None).unwrap()
+    };
+    // Mine, an address mail came from: that contact is me, known, the address my primary.
+    let store = open(
+        "INSERT INTO settings (key, value)
+         VALUES ('identity_name', 'Robo'), ('identity_email', 'Robo@Example.sk');",
+    );
+    let me = store.me().unwrap().unwrap();
+    assert_eq!(me.id, ContactId(1));
+    assert_eq!(me.name, "Robo");
+    assert_eq!(me.addresses, ["robo@example.sk", "me@old.example"]);
+    assert!(me.me && me.approved && !me.spam && !me.blocked && !me.news);
+    assert_eq!(me.status(), ContactStatus::Known);
+    assert_eq!(store.identity().unwrap().header(), "Robo <robo@example.sk>");
+    assert_eq!(store.setting("identity_email").unwrap(), None);
+    assert_eq!(store.my_addresses().unwrap(), me.addresses);
+    // First in Approved, but not counted there.
+    assert_eq!(store.contacts().unwrap()[0].id, me.id);
+    assert_eq!(store.contacts_in(ContactStatus::Known).unwrap(), 1);
+    assert_eq!(store.contacts_in(ContactStatus::Spammer).unwrap(), 0);
+    assert!(store.contact_face(me.id).unwrap().is_some());
+    // No identity: Me <me@example.com>, a contact of its own.
+    let store = open("");
+    let me = store.me().unwrap().unwrap();
+    assert_eq!((me.name.as_str(), me.primary()), ("Me", "me@example.com"));
+    assert_eq!(store.contacts().unwrap().len(), 3);
+    assert!(!store.contact(ContactId(1)).unwrap().unwrap().me);
+    // Only one is me.
+    let twice = store
+        .connection
+        .execute("UPDATE contacts SET me = 1 WHERE id = 2", []);
+    assert!(twice.is_err());
+}
+
+#[test]
+fn i_am_never_blocked_moved_out_of_approved_or_put_in_the_news_and_merging_makes_them_mine() {
+    let store = sample_store();
+    let me = store.me().unwrap().unwrap();
+    for to in [
+        ContactStatus::New,
+        ContactStatus::Blocked,
+        ContactStatus::Spammer,
+    ] {
+        let moved = store.in_transaction(|store| crate::mail::move_contact(store, me.id, to));
+        assert!(moved.unwrap().is_none(), "{to:?}");
+    }
+    assert_eq!(store.contact(me.id).unwrap().unwrap(), me);
+    // Merged with someone else, I'm who's left, whoever was first: their addresses are mine.
+    let jana = id_of(&store, "jana.novakova@zoznam.sk");
+    let into = store.merge_contacts(&[jana, me.id]).unwrap();
+    assert_eq!(into, me.id);
+    let merged = store.me().unwrap().unwrap();
+    assert_eq!(merged.name, "Me");
+    assert_eq!(merged.addresses[0], "me@example.com");
+    assert!(
+        merged
+            .addresses
+            .contains(&"jana.novakova@zoznam.sk".to_string())
+    );
+    assert!(store.contact(jana).unwrap().is_none());
+    assert_eq!(store.identity().unwrap().header(), "Me <me@example.com>");
+    // A mail file's identity: my name and primary address, the old one gone (no mail from it).
+    store
+        .set_identity(&Address::new("Robo", "Robo@Example.sk"))
+        .unwrap();
+    let me = store.me().unwrap().unwrap();
+    assert_eq!(me.name, "Robo");
+    assert_eq!(me.primary(), "robo@example.sk");
+    assert!(!me.addresses.contains(&"me@example.com".to_string()));
+    assert!(store.contact_of("me@example.com").unwrap().is_none());
+}
+
+#[test]
 fn a_version_8_database_has_its_mail_in_one_mailbox_each() {
     let connection = Connection::open_in_memory().unwrap();
     connection
@@ -2078,7 +2171,9 @@ fn my_own_mail_and_mail_without_an_address_make_no_sender() {
     let nobody = store
         .insert_incoming(&incoming("", "No one", "", 1))
         .unwrap();
-    assert!(store.sender("me@example.com").unwrap().is_none());
+    // My address is mine, as it was: my own mail makes no contact.
+    assert!(store.sender("me@example.com").unwrap().unwrap().me);
+    assert_eq!(store.contacts().unwrap().len(), 1);
     assert!(store.sender("").unwrap().is_none());
     // Listed as anyone approved's (nothing to approve), but nothing remote loads for it.
     assert!(store.summary(nobody).unwrap().unwrap().sender_approved);
@@ -2203,13 +2298,15 @@ fn a_version_10_database_has_a_contact_for_each_sender() {
     assert_eq!(
         summary,
         [
+            // Me first (`schema.rs`, 21).
+            ("Me", "me@example.com", ContactStatus::Known),
             ("bob@x.com", "bob@x.com", ContactStatus::Blocked),
             ("Maria", "maria@x.com", ContactStatus::Known),
             ("New", "new@x.com", ContactStatus::New),
             ("Weekly", "weekly@x.com", ContactStatus::Known),
         ]
     );
-    assert!(contacts[3].news);
+    assert!(contacts[4].news);
     // A sender is read by any case of the address, as before, with its contact.
     let maria = store.sender("Maria@X.com").unwrap().unwrap();
     assert!(maria.approved);
@@ -2250,7 +2347,8 @@ fn mail_from_a_new_address_makes_a_contact_and_keeps_a_name_given_it() {
     second.from = Address::new("Ana Nováková", "ana@example.com");
     store.insert_incoming(&second).unwrap();
     assert_eq!(contact(id).name, "Ana");
-    assert_eq!(store.contacts().unwrap().len(), 1);
+    let others = store.contacts().unwrap().into_iter().filter(|c| !c.me);
+    assert_eq!(others.count(), 1);
 }
 
 #[test]
@@ -2383,7 +2481,7 @@ fn an_address_is_one_contacts_another_cant_have_it_too() {
         ..Default::default()
     });
     assert!(added.is_err());
-    assert_eq!(store.contacts().unwrap().len(), 17);
+    assert_eq!(store.contacts().unwrap().len(), 18, "17, and me");
 
     // An address that never wrote, added and taken off again, is just gone.
     let mut edit = edit_of(&jana);
@@ -2523,7 +2621,10 @@ fn each_group_of_contacts_counts_those_its_list_shows() {
     let counts = |store: &Store| {
         ContactStatus::DRAWERS.map(|group| {
             let listed = store.contacts().unwrap();
-            let listed = listed.iter().filter(|c| c.status() == group).count();
+            // Me in Approved, but not counted.
+            let listed = (listed.iter())
+                .filter(|c| c.status() == group && !c.me)
+                .count();
             let counted = store.contacts_in(group).unwrap();
             assert_eq!(counted, listed, "{group:?}");
             counted

@@ -680,8 +680,12 @@ impl Store {
         if !matches!(in_spam, Ok(false)) {
             return RemoteContent::Blocked;
         }
+        // Mail that came in from an address of mine may not be mine: anyone can write my
+        // address on theirs (Phase 6 can tell from its signature).
         match self.sender_of(email.id) {
-            Ok(Some(sender)) if sender.approved && !sender.blocked => RemoteContent::Allowed,
+            Ok(Some(sender)) if sender.approved && !sender.blocked && !sender.me => {
+                RemoteContent::Allowed
+            }
             _ => RemoteContent::Blocked,
         }
     }

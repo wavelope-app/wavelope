@@ -28,7 +28,7 @@ const FACE_ATTEMPTS: u64 = 4096;
 /// (`Store::contact_picture`), which can be large.
 static CONTACT_SELECT: LazyLock<String> = LazyLock::new(|| {
     "SELECT c.id, c.name, c.company, c.approved, c.news, c.blocked, c.spam, c.first_seen_at,
-            c.picture IS NOT NULL AS has_picture,
+            c.picture IS NOT NULL AS has_picture, c.me,
             (SELECT group_concat(a.address, char(10) ORDER BY a.position, a.address)
              FROM contact_addresses a WHERE a.contact_id = c.id) AS addresses
      FROM contacts c"
@@ -37,7 +37,7 @@ static CONTACT_SELECT: LazyLock<String> = LazyLock::new(|| {
 
 /// A sender (`sender_row`): an address `a` with its contact `c`'s name and flags.
 const SENDER_COLUMNS: &str = "a.id AS address_id, a.address, c.name, c.approved, c.news, c.blocked,
-     c.spam, c.first_seen_at, c.id AS contact_id";
+     c.spam, c.first_seen_at, c.id AS contact_id, c.me";
 
 /// SQL: whether the message `email` (an alias of `emails`) came from the contact `contact` (an
 /// expression: a parameter), from any of its addresses. A thread is someone's when all the mail
@@ -61,6 +61,7 @@ fn sender_row(row: &Row) -> rusqlite::Result<Sender> {
         spam: row.get("spam")?,
         first_seen_at: first_seen.as_deref().and_then(parse_timestamp),
         contact_id: row.get("contact_id")?,
+        me: row.get("me")?,
     })
 }
 
@@ -82,6 +83,7 @@ fn contact_row(row: &Row) -> rusqlite::Result<Contact> {
         spam: row.get("spam")?,
         first_seen_at: first_seen.as_deref().and_then(parse_timestamp),
         has_picture: row.get("has_picture")?,
+        me: row.get("me")?,
     })
 }
 
@@ -107,12 +109,12 @@ impl Store {
     }
 
     /// How many contacts a group holds (`Contact::status`), as its drawer counts them: those
-    /// `contacts` lists, with an address.
+    /// `contacts` lists, with an address, but me (in Approved, not someone approved).
     pub fn contacts_in(&self, group: ContactStatus) -> Result<usize> {
         let sql = match group {
             ContactStatus::Known => {
                 "SELECT count(*) FROM contacts c
-                 WHERE c.approved AND NOT c.blocked
+                 WHERE c.approved AND NOT c.blocked AND NOT c.me
                    AND EXISTS (SELECT 1 FROM contact_addresses a WHERE a.contact_id = c.id)"
             }
             ContactStatus::New => {
@@ -136,6 +138,21 @@ impl Store {
             .prepare_cached(sql)?
             .query_row([], |row| row.get(0))?;
         Ok(count as usize)
+    }
+
+    /// Me (`Contact::me`): who mail is sent as.
+    pub fn me(&self) -> Result<Option<Contact>> {
+        static SQL: LazyLock<String> = LazyLock::new(|| format!("{} WHERE c.me", *CONTACT_SELECT));
+        Ok(self
+            .connection
+            .prepare_cached(&SQL)?
+            .query_row([], contact_row)
+            .optional()?)
+    }
+
+    /// My addresses, the primary first (`Contact::me`): mail to any of them is to me.
+    pub fn my_addresses(&self) -> Result<Vec<String>> {
+        Ok(self.me()?.map(|me| me.addresses).unwrap_or_default())
     }
 
     pub fn contact(&self, id: ContactId) -> Result<Option<Contact>> {
@@ -344,7 +361,7 @@ impl Store {
     /// (`contacts::clean_addresses`: an error says what's wrong with them), the first its primary.
     /// An address is one contact's: another's is refused, and nothing saved (merging makes two
     /// contacts one: `merge_contacts`). One taken off, that has written, is a contact of its own
-    /// again, as this one was. Returns its id.
+    /// again, as this one was. My signatures are saved with mine. Returns its id.
     pub fn save_contact(&self, edit: &ContactEdit) -> Result<ContactId> {
         let addresses =
             contacts::clean_addresses(&edit.addresses).map_err(|error| anyhow!(error))?;
@@ -416,13 +433,17 @@ impl Store {
                     }
                 }
             }
+            for (language, signature) in &edit.signatures {
+                store.set_signature(*language, signature)?;
+            }
             Ok(id)
         })
     }
 
     /// Merges contacts `ids` into the first of them, which keeps its name, company, picture and
     /// flags (where it has no name, company or picture, the first of the others' that has one)
-    /// and its primary address. The others' addresses are its own after it, in their order, their
+    /// and its primary address. Me among them, it's me they're merged into, wherever I am: their
+    /// addresses are mine then. The others' addresses are its own after it, in their order, their
     /// mail with them, filed as its is (`refile_contact`: into News, Sort through or Blocked);
     /// its first message is the earliest of theirs. The others go. Returns its id.
     pub fn merge_contacts(&self, ids: &[ContactId]) -> Result<ContactId> {
@@ -431,6 +452,12 @@ impl Store {
             if !unique.contains(&id) {
                 unique.push(id);
             }
+        }
+        if let Some(me) = self.me()?.map(|me| me.id)
+            && let Some(at) = unique.iter().position(|&id| id == me)
+        {
+            unique.remove(at);
+            unique.insert(0, me);
         }
         let [into, others @ ..] = &unique[..] else {
             bail!("no contacts to merge");
@@ -485,7 +512,7 @@ impl Store {
             "SELECT c.id FROM contacts c
              LEFT JOIN contact_addresses a ON a.contact_id = c.id
              LEFT JOIN emails e ON e.from_address_id = a.id
-             WHERE c.approved AND NOT c.news AND NOT c.blocked
+             WHERE c.approved AND NOT c.news AND NOT c.blocked AND NOT c.me
              GROUP BY c.id
              ORDER BY count(e.id) DESC, c.id",
         )?;

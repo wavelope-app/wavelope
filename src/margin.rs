@@ -1,6 +1,7 @@
 //! Who wrote a message, beside its sheet, as in a conversation: their picture (their contact's,
-//! or their face: `avatars.rs`; mine, none yet), their name and when it came, in the margin
-//! on the left of their sheet; mine on the right of mine (and of a message being written). The
+//! or their face: `avatars.rs`; mine, my card's: `Contact::me`), their name and when it came, in
+//! the margin on the left of their sheet; mine on the right of mine (and of a message being
+//! written). The
 //! address isn't there: a new or blocked sender's is in the band over the thread
 //! (`EmailView::render_band`). Where the margins have no room for a name (a message's own window),
 //! only the picture is in the margin, and the name and the date are on a line above the sheet, on
@@ -42,10 +43,10 @@ pub struct Who {
     pub when: AnyElement,
     /// The current message: its name in the text's color, the others' a little grayer.
     pub current: bool,
-    /// Who wrote it, as a contact (theirs, not mine), and the message: a click on the picture or
-    /// the name shows their page.
+    /// Who wrote it, as a contact (theirs, or mine: me), and the message: a click on the picture
+    /// or the name shows their page.
     pub contact: Option<(ContactId, EmailId)>,
-    /// Their contact's picture, or their face (`avatars::of`): none (mine), none is drawn.
+    /// Their contact's picture, or their face (`avatars::of`): none, none is drawn.
     pub picture: Option<Arc<Image>>,
 }
 

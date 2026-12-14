@@ -512,7 +512,7 @@ impl Mail {
         news: bool,
         cx: &mut Context<Self>,
     ) -> Result<bool> {
-        if contact.news == news || contact.blocked {
+        if contact.news == news || contact.blocked || contact.me {
             return Ok(false);
         }
         cx.global::<Store>().in_transaction(|store| {
@@ -710,8 +710,10 @@ impl From<(ThreadId, ThreadState)> for Revert {
 
 /// Its sender (`Store::sender_of`), to approve, block or send to the news: none for my own mail
 /// (sent, or a draft, in the trash too), nor for mail without an address.
+/// Who `email` came from, as a sender the keys act on: none for mine, nor for mail from me (an
+/// address of mine: I'm never blocked, a spammer or in the news).
 fn sender_of(store: &Store, email: &Email) -> Result<Option<Sender>> {
-    store.sender_of(email.id)
+    Ok(store.sender_of(email.id)?.filter(|sender| !sender.me))
 }
 
 /// The thread to the inbox (`file_thread`); a newsletter in News's drawers (or in the Trash from
@@ -1173,11 +1175,16 @@ fn log_moves(moved: &[Moved]) {
 /// blocked, as `q` on their mail does); a new sender again (no longer approved, their mail where
 /// it is; blocked, let in: `Store::set_sender_blocked`); or blocked, all their mail to Blocked
 /// (as `e` on their mail does). `None` if they're in that drawer already, or gone.
-fn move_contact(store: &Store, id: ContactId, to: ContactStatus) -> Result<Option<ContactMove>> {
+pub(crate) fn move_contact(
+    store: &Store,
+    id: ContactId,
+    to: ContactStatus,
+) -> Result<Option<ContactMove>> {
     let Some(contact) = store.contact(id)? else {
         return Ok(None);
     };
-    if contact.status() == to {
+    // Me, nowhere but Approved.
+    if contact.status() == to || contact.me {
         return Ok(None);
     }
     let mut revert = vec![Revert::Sender {

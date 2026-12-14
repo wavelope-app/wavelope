@@ -19,9 +19,10 @@ pub fn run(ui: &mut Ui) -> Checked {
             "select contact_id from contact_addresses where address = '{address}'"
         ))
     };
-    // Approved, where Contacts opens, in alphabetical order, ignoring case: Denník Ráno, Forge,
-    // Jana Nováková, … The Weekly Byte, Tomáš Kováč the last.
-    let first = id_of(ui, "newsletter@dennikrano.sk");
+    // Approved, where Contacts opens: me first, under Me, then in alphabetical order, ignoring
+    // case: Denník Ráno, Forge, Jana Nováková, … The Weekly Byte, Tomáš Kováč the last.
+    let first = id_of(ui, "me@example.com");
+    let dennik = id_of(ui, "newsletter@dennikrano.sk");
     let forge = id_of(ui, "notifications@forge.dev");
     let weekly = id_of(ui, "hello@weeklybyte.news");
     let last = id_of(ui, "tomas@kovac-uctovnictvo.sk");
@@ -31,9 +32,11 @@ pub fn run(ui: &mut Ui) -> Checked {
     let launchpad = id_of(ui, "daily@launchpad.example");
     let maria = id_of(ui, "maria@acme-design.com");
     let lukas = id_of(ui, "lukas@bergerconsulting.de");
+    // Approved lists me, but doesn't count me.
     let group_count = |ui: &Ui, group: &str| -> String {
         let flags = match group {
             "approved" => "approved and not blocked",
+            "approved but me" => "approved and not blocked and not me",
             "new senders" => "not approved and not blocked and not spam",
             "spammers" => "not approved and not blocked and spam",
             _ => "blocked",
@@ -45,7 +48,11 @@ pub fn run(ui: &mut Ui) -> Checked {
     };
     // What its drawer says it holds.
     let holds = |ui: &Ui, group: &str| -> String {
-        format!("drawer {group} holds {}", group_count(ui, group))
+        let counted = match group {
+            "approved" => "approved but me",
+            group => group,
+        };
+        format!("drawer {group} holds {}", group_count(ui, counted))
     };
     let dinner = ui.id_of("Večera v sobotu?");
     let photos = ui.id_of("Fotky z výletu");
@@ -56,8 +63,10 @@ pub fn run(ui: &mut Ui) -> Checked {
          alphabetical order",
     );
     ui.key_logs("cmd-4", "⌘4 shows the contacts", "showed tab contacts")?;
-    let count = ui.sql("select count(*) from contacts");
+    let count = ui.sql("select count(*) from contacts where not me");
     ui.equals("every sender is a contact", count.as_str(), "17")?;
+    let me = ui.sql("select count(*) from contacts where me and approved");
+    ui.equals("and I am one, approved", me.as_str(), "1")?;
     let loaded = ui.log_since(&in_group(ui, "approved"));
     ui.check("the approved listed", loaded)?;
     let title = ui.log_since("title approved at ");
@@ -91,7 +100,9 @@ pub fn run(ui: &mut Ui) -> Checked {
         spammers < blocked,
     )?;
     let selected = ui.log_since(&format!("selected contact {first}"));
-    ui.check("the first in alphabetical order selected", selected)?;
+    ui.check("me first, selected", selected)?;
+    let heading = ui.log_since("letter Me at ");
+    ui.check("under Me, over the letters", heading)?;
     ui.wait(Duration::from_millis(600));
     ui.shot("contacts");
 
@@ -203,6 +214,17 @@ pub fn run(ui: &mut Ui) -> Checked {
     ui.step("The keys go through it as through a list, h and l from letter to letter");
     ui.key_logs(
         "j",
+        "j: the next, the first in alphabetical order, Denník Ráno",
+        &format!("selected contact {dennik}"),
+    )?;
+    ui.key_logs("h", "h: back to Me", &format!("selected contact {first}"))?;
+    ui.key_logs(
+        "l",
+        "l: D, Denník Ráno",
+        &format!("selected contact {dennik}"),
+    )?;
+    ui.key_logs(
+        "j",
         "j: the next, Forge",
         &format!("selected contact {forge}"),
     )?;
@@ -226,7 +248,11 @@ pub fn run(ui: &mut Ui) -> Checked {
         "h: T's first, The Weekly Byte",
         &format!("selected contact {weekly}"),
     )?;
-    ui.key_logs("g", "g: the first", &format!("selected contact {first}"))?;
+    ui.key_logs(
+        "g",
+        "g: the first, me",
+        &format!("selected contact {first}"),
+    )?;
 
     ui.step("⌃D and ⌃U glide half a page down and up, the selection keeping its place on the page");
     let ms = Duration::from_millis;
@@ -304,7 +330,11 @@ pub fn run(ui: &mut Ui) -> Checked {
     ui.step(
         "Return on a contact opens their page: their card, and their mail under it, wherever it is",
     );
-    ui.key_logs("g l l", "l to J: Jana", &format!("selected contact {jana}"))?;
+    ui.key_logs(
+        "g l l l",
+        "l to J: Jana",
+        &format!("selected contact {jana}"),
+    )?;
     ui.key_logs(
         "enter",
         "Return opens her page",
@@ -495,8 +525,11 @@ pub fn run(ui: &mut Ui) -> Checked {
     ui.key_logs("escape", "Escape: the index", "showed contacts")?;
 
     ui.step("A newsletter opened from its sender's page is under News, its drawers over it");
-    let dennik = id_of(ui, "newsletter@dennikrano.sk");
-    ui.key_logs("g", "g: Denník Ráno", &format!("selected contact {dennik}"))?;
+    ui.key_logs(
+        "g j",
+        "g j: Denník Ráno, after me",
+        &format!("selected contact {dennik}"),
+    )?;
     ui.key_logs(
         "enter",
         "Return: their page",

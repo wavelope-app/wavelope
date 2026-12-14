@@ -1,7 +1,8 @@
 //! A contact's card: their picture, their name, the company they're with (if it's written on
 //! them) and their addresses (the primary first; text to select and copy, read-only
 //! `TextField`s), what they are (known, a new sender, blocked), and where their mail goes, the
-//! Inbox or News, a switch; Edit (`contact_editor.rs`).
+//! Inbox or News, a switch; Edit (`contact_editor.rs`). Mine (`Contact::me`) says it's me, and has
+//! my signatures in place of the switch.
 //!
 //! It heads their page (`Kind::Page`: the main list in `ListMode::Contact`, their mail under it),
 //! where a new sender's has Approve and Block too, a blocked one's Approve: `q` and `e` there,
@@ -11,8 +12,8 @@
 //! opening the editor on their page in the main window.
 
 use gpui::{
-    AnyElement, Bounds, ClickEvent, Context, Entity, Hsla, Pixels, Window, canvas, div, point,
-    prelude::*, px, size,
+    AnyElement, Bounds, ClickEvent, Context, Entity, Hsla, Pixels, SharedString, Window, canvas,
+    div, point, prelude::*, px, size,
 };
 
 use crate::LogErr;
@@ -21,7 +22,8 @@ use crate::layout;
 use crate::mail;
 use crate::mail_list::SHEET_PADDING_X;
 use crate::margin;
-use crate::store::{Contact, ContactId, ContactStatus};
+use crate::spelling::Language;
+use crate::store::{Contact, ContactId, ContactStatus, Store};
 use crate::text_field::TextField;
 use crate::theme::{self, Theme, UI_SCALE, theme, ui_px};
 use crate::ui::{self, ButtonKind, icon};
@@ -45,6 +47,14 @@ struct Measures {
     rule_gap: f32,
     switch_size: f32,
 }
+
+/// My signatures on my page's card: the room over them, a line of each, and between them.
+const SIGNATURES_TOP: f32 = 14.;
+const SIGNATURE_SIZE: f32 = 15. * UI_SCALE;
+const SIGNATURE_LINE_HEIGHT: f32 = 22. * UI_SCALE;
+const SIGNATURE_GAP: f32 = 12.;
+/// A signature's language, beside it, this wide.
+const SIGNATURE_LANGUAGE: f32 = 120.;
 
 const PAGE: Measures = Measures {
     padding_x: SHEET_PADDING_X,
@@ -102,13 +112,13 @@ pub fn picture_bounds() -> Bounds<Pixels> {
 }
 
 /// How tall a contact's card is on their page (`height`, but the room under it).
-pub fn sheet_height(contact: &Contact) -> f32 {
-    height(contact) - BELOW
+pub fn sheet_height(contact: &Contact, signatures: &[(Language, String)]) -> f32 {
+    height(contact, signatures) - BELOW
 }
 
 /// How tall a contact's card's row is on their page, the room under it too: taller with each
-/// address, and with a company.
-pub fn height(contact: &Contact) -> f32 {
+/// address, and with a company; mine, with each line of my `signatures`.
+pub fn height(contact: &Contact, signatures: &[(Language, String)]) -> f32 {
     let lines = contact.addresses.len() as f32;
     let company = if has_company(contact) {
         PAGE.company_line_height
@@ -120,7 +130,39 @@ pub fn height(contact: &Contact) -> f32 {
         + lines * PAGE.address_line_height
         + PAGE.status_gap
         + PAGE.status_line_height;
-    2. * PAGE.padding_y + who.max(PAGE.picture) + 2. * PAGE.rule_gap + 1. + CONTROLS_HEIGHT + BELOW
+    let signatures = if contact.me {
+        signatures_height(signatures)
+    } else {
+        0.
+    };
+    2. * PAGE.padding_y
+        + who.max(PAGE.picture)
+        + 2. * PAGE.rule_gap
+        + 1.
+        + CONTROLS_HEIGHT
+        + signatures
+        + BELOW
+}
+
+/// A signature's lines as the card shows them: an empty one, a line saying there's none.
+fn signature_lines(signature: &str) -> Vec<&str> {
+    match signature.trim_end() {
+        "" => vec![""],
+        text => text.lines().collect(),
+    }
+}
+
+/// How tall my signatures are on my card, under the line that heads them.
+fn signatures_height(signatures: &[(Language, String)]) -> f32 {
+    if signatures.is_empty() {
+        return 0.;
+    }
+    let lines: usize = (signatures.iter())
+        .map(|(_, signature)| signature_lines(signature).len())
+        .sum();
+    SIGNATURES_TOP
+        + lines as f32 * SIGNATURE_LINE_HEIGHT
+        + (signatures.len() - 1) as f32 * SIGNATURE_GAP
 }
 
 fn has_company(contact: &Contact) -> bool {
@@ -129,6 +171,14 @@ fn has_company(contact: &Contact) -> bool {
 
 /// What a contact is, on their card: an icon, a word, and what it means.
 fn status(contact: &Contact, theme: &Theme) -> (&'static str, &'static str, &'static str, Hsla) {
+    if contact.me {
+        return (
+            "icons/user-round.svg",
+            "Me",
+            "Your mail is sent from your primary address.",
+            theme.accent,
+        );
+    }
     match contact.status() {
         ContactStatus::Known => (
             "icons/check-bold.svg",
@@ -173,6 +223,8 @@ pub struct ContactCard {
     company: Entity<TextField>,
     /// One for each of their addresses, the primary first.
     addresses: Vec<Entity<TextField>>,
+    /// Mine, on my page: my signatures, in `Language::ALL`'s order.
+    signatures: Vec<(Language, String)>,
 }
 
 impl ContactCard {
@@ -195,6 +247,7 @@ impl ContactCard {
             name,
             company,
             addresses: Vec::new(),
+            signatures: Vec::new(),
         };
         card.set(card.contact.clone(), cx);
         card
@@ -224,6 +277,14 @@ impl ContactCard {
                 }
             }
         }
+        let store = cx.global::<Store>();
+        self.signatures = match (&self.kind, contact.me) {
+            (Kind::Page, true) => store
+                .signatures()
+                .log_err("read the signatures")
+                .unwrap_or_default(),
+            _ => Vec::new(),
+        };
         self.contact = contact;
         cx.notify();
     }
@@ -394,6 +455,16 @@ fn render(card: &ContactCard, cx: &mut Context<ContactCard>) -> AnyElement {
         .bg(theme.sheet)
         .child(who)
         .child(rule);
+    if hovering && contact.me {
+        // Mine: no switch, my mail goes nowhere.
+        return sheet
+            .w(px(HOVER_WIDTH))
+            .border_1()
+            .border_color(theme.border)
+            .shadow(theme::sheet_shadow(theme))
+            .child(div().flex().justify_end().child(hover_edit(card, theme)))
+            .into_any_element();
+    }
     if hovering {
         // The switch under what it's for, and Edit beside it: no room for both on a line.
         let controls = div()
@@ -418,30 +489,95 @@ fn render(card: &ContactCard, cx: &mut Context<ContactCard>) -> AnyElement {
             .child(controls)
             .into_any_element();
     }
+    // Mine, my signatures under the line, in place of where my mail goes.
+    let (heading, signatures) = if contact.me {
+        let heading = div()
+            .flex_none()
+            .text_size(ui_px(15.))
+            .text_color(theme.secondary_text)
+            .child("Signatures, under each message in its language")
+            .into_any_element();
+        (heading, Some(render_signatures(&card.signatures, theme)))
+    } else {
+        let heading = div()
+            .flex()
+            .items_center()
+            .gap(px(10.))
+            .child(
+                div()
+                    .flex_none()
+                    .text_size(ui_px(15.))
+                    .text_color(theme.secondary_text)
+                    .child("Their mail goes to"),
+            )
+            .child(switch(card, cx))
+            .into_any_element();
+        (heading, None)
+    };
     let controls = div()
         .h(px(CONTROLS_HEIGHT))
         .flex()
         .items_center()
         .justify_between()
         .gap(px(12.))
-        .child(
-            div()
-                .flex()
-                .items_center()
-                .gap(px(10.))
-                .child(
-                    div()
-                        .flex_none()
-                        .text_size(ui_px(15.))
-                        .text_color(theme.secondary_text)
-                        .child("Their mail goes to"),
-                )
-                .child(switch(card, cx)),
-        )
+        .child(heading)
         .child(buttons(card, cx));
     div()
         .pb(px(BELOW))
-        .child(sheet.shadow(theme::card_shadow(theme)).child(controls))
+        .child(
+            sheet
+                .shadow(theme::card_shadow(theme))
+                .child(controls)
+                .children(signatures),
+        )
+        .into_any_element()
+}
+
+/// My signatures, on my card: each language's name, and beside it its signature's lines, or
+/// that there's none.
+fn render_signatures(signatures: &[(Language, String)], theme: &Theme) -> AnyElement {
+    div()
+        .mt(px(SIGNATURES_TOP))
+        .flex()
+        .flex_col()
+        .gap(px(SIGNATURE_GAP))
+        .children(signatures.iter().map(|(language, signature)| {
+            let lines = signature_lines(signature);
+            let none = signature.trim().is_empty();
+            div()
+                .flex()
+                .text_size(px(SIGNATURE_SIZE))
+                .line_height(px(SIGNATURE_LINE_HEIGHT))
+                .child(
+                    div()
+                        .flex_none()
+                        .w(px(SIGNATURE_LANGUAGE))
+                        .text_color(theme.secondary_text)
+                        .child(language.label()),
+                )
+                .child(
+                    div()
+                        .flex_1()
+                        .min_w_0()
+                        .flex()
+                        .flex_col()
+                        .relative()
+                        .text_color(if none { theme.placeholder } else { theme.text })
+                        .children(lines.into_iter().map(|line| {
+                            div()
+                                .h(px(SIGNATURE_LINE_HEIGHT))
+                                .truncate()
+                                .child(SharedString::from(match none {
+                                    true => "No signature".to_string(),
+                                    false => line.to_string(),
+                                }))
+                        }))
+                        .child(position(format!(
+                            "{} signature on the card",
+                            language.code()
+                        ))),
+                )
+        }))
         .into_any_element()
 }
 
@@ -630,16 +766,45 @@ mod tests {
             spam: false,
             first_seen_at: None,
             has_picture: false,
+            me: false,
         };
-        let one = height(&contact);
+        let one = height(&contact, &[]);
         contact.addresses.push("jana@work.example".into());
-        let two = height(&contact);
+        let two = height(&contact, &[]);
         assert!((two - one - PAGE.address_line_height).abs() < 0.01);
         contact.company = "Acme".into();
-        let three = height(&contact);
+        let three = height(&contact, &[]);
         assert!((three - two - PAGE.company_line_height).abs() < 0.01);
         contact.addresses.clear();
         contact.company.clear();
-        assert!(height(&contact) >= 2. * PAGE.padding_y + PAGE.picture);
+        assert!(height(&contact, &[]) >= 2. * PAGE.padding_y + PAGE.picture);
+    }
+
+    #[test]
+    fn my_card_is_taller_with_each_line_of_my_signatures() {
+        let mut me = Contact {
+            id: ContactId(1),
+            name: "Me".into(),
+            company: String::new(),
+            addresses: vec!["me@example.com".into(), "me@work.example".into()],
+            approved: true,
+            news: false,
+            blocked: false,
+            spam: false,
+            first_seen_at: None,
+            has_picture: false,
+            me: false,
+        };
+        me.me = true;
+        let mine = height(&me, &[]);
+        let signatures = [
+            (Language::EnglishUs, "Best regards,\nMe\n".to_string()),
+            (Language::Slovak, String::new()),
+        ];
+        // Two lines and one saying there's none, a gap between them.
+        let signed = height(&me, &signatures);
+        let lines = 3. * SIGNATURE_LINE_HEIGHT + SIGNATURE_GAP + SIGNATURES_TOP;
+        assert!((signed - mine - lines).abs() < 0.01);
+        assert_eq!(signature_lines(" \n"), [""]);
     }
 }

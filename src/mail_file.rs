@@ -127,8 +127,7 @@ pub fn load(store: &Store, path: &Path) -> Result<usize> {
         .canonicalize()?;
     store.in_transaction(|store| {
         if let Some(identity) = &file.identity {
-            store.set_setting("identity_name", &identity.name)?;
-            store.set_setting("identity_email", &identity.email)?;
+            store.set_identity(&address::Address::new(&*identity.name, &*identity.email))?;
         }
         // Oldest first: the newest of a thread's messages that came in says where it is.
         let mut messages: Vec<(usize, &Message)> = file.messages.iter().enumerate().collect();
@@ -325,8 +324,8 @@ mod tests {
                 .approved
         );
         assert!(store.sender("nobody@example.com").unwrap().is_none());
-        // My own mail (here only sent) makes no sender to approve.
-        assert!(store.sender("me@example.com").unwrap().is_none());
+        // My own mail (here only sent) makes no sender to approve: my address is mine.
+        assert!(store.sender("me@example.com").unwrap().unwrap().me);
         assert_eq!(store.identity().unwrap().header(), "Me <me@example.com>");
     }
 
@@ -401,7 +400,7 @@ mod tests {
     }
 
     #[test]
-    fn incoming_mail_claiming_our_address_still_needs_approval() {
+    fn incoming_mail_claiming_my_address_is_mine_but_loads_nothing_remote() {
         let (_, folder) = loaded();
         let path = folder.path().join("mail.json");
         std::fs::write(
@@ -411,7 +410,17 @@ mod tests {
         .unwrap();
         let store = Store::open_in_memory().unwrap();
         load(&store, &path).unwrap();
-        assert!(!store.sender("me@example.com").unwrap().unwrap().approved);
+        // Anyone can write my address on their mail: nothing remote loads from it.
+        let claimed = (store.emails(Mailbox::Inbox, 10).unwrap().into_iter())
+            .find(|email| email.from.email == "me@example.com")
+            .unwrap();
+        assert!(store.sender_of(claimed.id).unwrap().unwrap().me);
+        let email = store.email(claimed.id).unwrap().unwrap();
+        assert_eq!(
+            store.remote_content(&email),
+            crate::store::RemoteContent::Blocked
+        );
+        assert_eq!(store.contacts().unwrap().iter().filter(|c| c.me).count(), 1);
     }
 
     #[test]

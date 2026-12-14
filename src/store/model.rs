@@ -257,6 +257,8 @@ pub struct Sender {
     pub first_seen_at: Option<DateTime<Utc>>,
     /// The contact the address is one of.
     pub contact_id: ContactId,
+    /// It's mine: the address is one of Me's (`Contact::me`).
+    pub me: bool,
 }
 
 id_type!(
@@ -294,6 +296,10 @@ pub struct Contact {
     pub first_seen_at: Option<DateTime<Utc>>,
     /// It has a picture (`Store::contact_picture`).
     pub has_picture: bool,
+    /// Me: who mail is sent as (`Store::identity`, its name and primary address), first in
+    /// Approved. Never a new sender, blocked, a spammer or in the news; their page is their card,
+    /// with my signatures, and no mail.
+    pub me: bool,
 }
 
 /// What a contact is to me: known (approved), a new sender (not approved yet: nothing remote of
@@ -342,6 +348,8 @@ pub struct ContactEdit {
     /// Its addresses as typed, the primary first (`contacts::clean_addresses` tidies them).
     pub addresses: Vec<String>,
     pub picture: PictureEdit,
+    /// Mine (`Contact::me`): my signature for each language, as written. Empty: as they are.
+    pub signatures: Vec<(crate::spelling::Language, String)>,
 }
 
 /// What's done to a contact's picture as it's saved.

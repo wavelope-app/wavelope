@@ -61,7 +61,7 @@ pub fn run(ui: &mut Ui) -> Checked {
     ui.wait(Duration::from_millis(300));
     ui.shot("asked");
     ui.key_logs("escape", "Escape: no", "cancelled merging 2 contacts")?;
-    let count = ui.sql("select count(*) from contacts");
+    let count = ui.sql("select count(*) from contacts where not me");
     ui.equals("nothing merged", count.as_str(), "17")?;
     let unmarked = ui.log_since("marked contacts: none");
     ui.check("both still marked", !unmarked)?;
@@ -96,8 +96,8 @@ pub fn run(ui: &mut Ui) -> Checked {
         place.as_str(),
         "inbox",
     )?;
-    let listed = ui.log_since("loaded 9 contacts in approved");
-    ui.check("one contact fewer in Approved", listed)?;
+    let listed = ui.log_since("loaded 10 contacts in approved");
+    ui.check("one contact fewer in Approved (me among them)", listed)?;
     let unmarked = ui.log_since("marked contacts: none");
     ui.check("none marked any more", unmarked)?;
     let selected = ui.log_since(&format!("selected contact {jana}"));
@@ -115,7 +115,7 @@ pub fn run(ui: &mut Ui) -> Checked {
     ui.key("g");
     ui.key_logs("2 m", "2m asks", "asked about merging 2 contacts")?;
     ui.key_logs("escape", "Escape: no", "cancelled merging 2 contacts")?;
-    let count = ui.sql("select count(*) from contacts");
+    let count = ui.sql("select count(*) from contacts where not me");
     ui.equals("nothing merged", count.as_str(), "16")?;
     Ok(())
 }

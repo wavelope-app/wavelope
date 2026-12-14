@@ -2,7 +2,9 @@
 //! addresses, the primary first (another made the primary, one taken off, one added in the empty
 //! field at the end). Return, ⌘S or ⌘Return saves it (or Save); Escape (or Cancel) leaves it,
 //! nothing saved. An address that's someone else's says so as it's typed, and isn't saved: an
-//! address is one contact's (merging makes two contacts one: `m` on the index).
+//! address is one contact's (merging makes two contacts one: `m` on the index). Mine
+//! (`Contact::me`) has my signatures, one for each language, Return a new line in them (⌘S
+//! saves).
 //! Their picture: chosen in macOS's panel (a click on it, or Choose…), or an image dropped on it,
 //! moved and zoomed under a circle (`picture_crop.rs`), what's in the circle kept small and
 //! square (`contact_picture.rs`) as they're saved; Remove takes it off.
@@ -16,6 +18,7 @@ use gpui::{
     ScrollHandle, SharedString, Subscription, Window, actions, canvas, div, prelude::*, px,
 };
 
+use crate::LogErr;
 use crate::address;
 use crate::avatars;
 use crate::contact_picture;
@@ -26,6 +29,7 @@ use crate::mail;
 use crate::mail_list::SHEET_PADDING_X;
 use crate::margin;
 use crate::picture_crop::{PictureCrop, PictureCropEvent};
+use crate::spelling::Language;
 use crate::store::{Contact, ContactEdit, ContactId, PictureEdit, Store};
 use crate::text_field::{self, TextField, TextFieldEvent};
 use crate::theme::{self, Theme, theme, ui_px};
@@ -68,6 +72,8 @@ pub struct ContactEditor {
     addresses: Vec<AddressField>,
     /// What's done to their picture as it's saved, and the picture shown (as it is, or chosen).
     picture: PictureEdit,
+    /// Mine: my signature for each language, being written.
+    signatures: Vec<(Language, Entity<TextField>)>,
     shown: Option<Arc<Image>>,
     /// What's wrong with what's written, as saving it said, or with the picture chosen.
     error: Option<SharedString>,
@@ -77,6 +83,30 @@ pub struct ContactEditor {
     focus_handle: FocusHandle,
     /// Writing in the name or the company clears what saving said was wrong.
     _changed: [Subscription; 2],
+}
+
+/// What the editor's fields ask for: someone else's, or mine.
+struct Placeholders {
+    name: &'static str,
+    company: &'static str,
+    address: &'static str,
+}
+
+impl Placeholders {
+    fn of(contact: Option<&Contact>) -> Self {
+        match contact.is_some_and(|contact| contact.me) {
+            true => Self {
+                name: "Your name",
+                company: "The company you're with",
+                address: "Your address",
+            },
+            false => Self {
+                name: "Their name",
+                company: "The company they're with",
+                address: "Their address",
+            },
+        }
+    }
 }
 
 impl EventEmitter<ContactEditorEvent> for ContactEditor {}
@@ -100,16 +130,41 @@ impl ContactEditor {
                 });
                 (field, changed)
             };
+        let placeholders = Placeholders::of(contact.as_ref());
         let (name, name_changed) = field(
-            "Their name",
+            placeholders.name,
             contact.as_ref().map(|contact| &contact.name),
             cx,
         );
         let (company, company_changed) = field(
-            "The company they're with",
+            placeholders.company,
             contact.as_ref().map(|contact| &contact.company),
             cx,
         );
+        let scroll = ScrollHandle::new();
+        let store = cx.global::<Store>();
+        // Mine: my signatures, each spellchecked in its language.
+        let signatures: Vec<(Language, String)> = match &contact {
+            Some(contact) if contact.me => store
+                .signatures()
+                .log_err("read the signatures")
+                .unwrap_or_default(),
+            _ => Vec::new(),
+        };
+        let signatures = signatures
+            .into_iter()
+            .map(|(language, text)| {
+                let scroll = scroll.clone();
+                let field = cx.new(|cx| {
+                    let mut field = TextField::new("No signature", window, cx)
+                        .multiline(scroll)
+                        .spellchecked(language);
+                    field.set_text(&text, text.len(), cx);
+                    field
+                });
+                (language, field)
+            })
+            .collect();
         window.focus(&name.focus_handle(cx), cx);
         let shown = contact
             .as_ref()
@@ -121,10 +176,11 @@ impl ContactEditor {
             company,
             addresses: Vec::new(),
             picture: PictureEdit::Keep,
+            signatures,
             shown,
             error: None,
             cropping: None,
-            scroll: ScrollHandle::new(),
+            scroll,
             focus_handle: cx.focus_handle(),
             _changed: [name_changed, company_changed],
         };
@@ -143,7 +199,7 @@ impl ContactEditor {
     fn push_address(&mut self, text: &str, window: &mut Window, cx: &mut Context<Self>) {
         let text = text.to_string();
         let placeholder = if self.addresses.is_empty() {
-            "Their address"
+            Placeholders::of(self.contact.as_ref()).address
         } else {
             "Another address"
         };
@@ -171,7 +227,13 @@ impl ContactEditor {
         [self.name.clone(), self.company.clone()]
             .into_iter()
             .chain(self.addresses.iter().map(|address| address.field.clone()))
+            .chain(self.signatures.iter().map(|(_, field)| field.clone()))
             .collect()
+    }
+
+    /// Whether it's mine (`Contact::me`).
+    fn mine(&self) -> bool {
+        self.contact.as_ref().is_some_and(|contact| contact.me)
     }
 
     fn step_field(&mut self, forward: bool, window: &mut Window, cx: &mut Context<Self>) {
@@ -230,6 +292,9 @@ impl ContactEditor {
                 .map(|address| address.field.read(cx).text().to_string())
                 .collect(),
             picture: self.picture.clone(),
+            signatures: (self.signatures.iter())
+                .map(|(language, field)| (*language, field.read(cx).text().to_string()))
+                .collect(),
         }
     }
 
@@ -463,6 +528,34 @@ impl ContactEditor {
             .into_any_element()
     }
 
+    /// My signatures, one for each language, under its name.
+    fn render_signatures(&self, theme: &Theme) -> AnyElement {
+        div()
+            .flex()
+            .flex_col()
+            .gap(px(12.))
+            .children(self.signatures.iter().map(|(language, field)| {
+                div()
+                    .flex()
+                    .flex_col()
+                    .gap(px(4.))
+                    .child(
+                        div()
+                            .text_size(ui_px(12.))
+                            .text_color(theme.placeholder)
+                            .child(language.label()),
+                    )
+                    .child(
+                        div()
+                            .flex()
+                            .relative()
+                            .child(field_box(field.clone().into_any_element(), theme))
+                            .child(position(format!("{} signature", language.code()))),
+                    )
+            }))
+            .into_any_element()
+    }
+
     fn render_buttons(&self, cx: &mut Context<Self>) -> AnyElement {
         let theme = &theme(cx).clone();
         div()
@@ -555,12 +648,23 @@ impl Focusable for ContactEditor {
 impl Render for ContactEditor {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let theme = theme(cx).clone();
-        let title = if self.contact.is_some() {
-            "Edit contact"
-        } else {
-            "New contact"
+        let mine = self.mine();
+        let title = match &self.contact {
+            Some(_) if mine => "Edit my card",
+            Some(_) => "Edit contact",
+            None => "New contact",
         };
         let addresses = self.render_addresses(&theme, cx);
+        // Mine, my signatures.
+        let last = mine.then(|| {
+            div()
+                .child(div().h(px(20.)))
+                .child(label(
+                    "Signatures, under each message in its language",
+                    &theme,
+                ))
+                .child(self.render_signatures(&theme))
+        });
         let picture = self.render_picture(&theme, cx);
         let buttons = self.render_buttons(cx);
         let sheet = div()
@@ -591,8 +695,16 @@ impl Render for ContactEditor {
                             .child(field_box(self.company.clone().into_any_element(), &theme)),
                     )
                     .child(div().h(px(20.)))
-                    .child(label("Addresses, the primary first", &theme))
+                    .child(label(
+                        if mine {
+                            "Addresses, the primary first: mail is sent from it"
+                        } else {
+                            "Addresses, the primary first"
+                        },
+                        &theme,
+                    ))
                     .child(addresses)
+                    .children(last)
                     .children(self.error.clone().map(|error| {
                         div()
                             .mt(px(14.))

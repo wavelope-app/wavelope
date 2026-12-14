@@ -295,6 +295,7 @@ mod tests {
             spam: false,
             first_seen_at: None,
             contact_id: crate::store::ContactId(1),
+            me: false,
         }
     }
 

@@ -32,6 +32,8 @@ struct Avatars {
     /// Those last drawn as one, for the log to say when that changes.
     drawn_as_spammers: RefCell<HashSet<ContactId>>,
     spammer: Arc<Image>,
+    /// Me (`Contact::me`), read once: I'm always the same contact.
+    me: RefCell<Option<Option<ContactId>>>,
 }
 
 impl Global for Avatars {}
@@ -43,7 +45,17 @@ pub fn init(cx: &mut App) {
         spammers: RefCell::default(),
         drawn_as_spammers: RefCell::default(),
         spammer: Arc::new(Image::from_bytes(ImageFormat::Svg, SPAMMER.to_vec())),
+        me: RefCell::default(),
     });
+}
+
+/// Me (`Contact::me`): my picture beside my messages is mine.
+pub fn me(cx: &App) -> Option<ContactId> {
+    let avatars = cx.try_global::<Avatars>()?;
+    *avatars.me.borrow_mut().get_or_insert_with(|| {
+        let me = cx.global::<Store>().me().log_err("read my card").flatten();
+        me.map(|me| me.id)
+    })
 }
 
 /// Contact `id`'s picture: their own, or without one their stand-in (none only for a contact

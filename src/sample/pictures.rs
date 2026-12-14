@@ -66,6 +66,7 @@ pub fn give(store: &Store, pictures: &[PathBuf], first: &[ContactId]) -> Result<
             company: contact.company,
             addresses: contact.addresses,
             picture: PictureEdit::Set(png),
+            ..ContactEdit::default()
         });
         if saved
             .log_err(format_args!("give contact {id} a picture"))

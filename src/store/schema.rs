@@ -533,6 +533,35 @@ pub(super) const MIGRATIONS: &[&str] = &[
                    JOIN threads t ON t.id = e.thread_id
                    WHERE a.contact_id = contacts.id AND e.role = 'received'
                      AND t.mailbox = 'junk');",
+    // 21: Me (Phase 5.9): who mail is sent as is a contact, flagged `me` (one at most), first in
+    // Approved: its name and primary address are the identity the settings had (Me
+    // <me@example.com> without one), its other addresses mine too. A contact with that address
+    // already (mail from myself) is me, known, its address made the primary; or a new one. The
+    // identity's settings go: the contact has them now. The signatures stay as they are, mine.
+    "ALTER TABLE contacts ADD COLUMN me INTEGER NOT NULL DEFAULT 0;
+     CREATE UNIQUE INDEX contacts_me ON contacts (me) WHERE me;
+     CREATE TEMP TABLE identity AS
+     SELECT coalesce(nullif(trim((SELECT value FROM settings WHERE key = 'identity_name')), ''),
+                     'Me') AS name,
+            coalesce(nullif(lower(trim((SELECT value FROM settings
+                                        WHERE key = 'identity_email'))), ''),
+                     'me@example.com') AS address,
+            (SELECT value FROM settings WHERE key = 'identity_name') IS NOT NULL AS named;
+     UPDATE contacts SET me = 1, approved = 1, news = 0, blocked = 0, spam = 0,
+         name = CASE WHEN (SELECT named FROM identity) OR trim(name) = ''
+                THEN (SELECT name FROM identity) ELSE name END
+     WHERE id = (SELECT contact_id FROM contact_addresses
+                 WHERE address = (SELECT address FROM identity));
+     UPDATE contact_addresses SET position = position + 1
+     WHERE contact_id = (SELECT id FROM contacts WHERE me);
+     UPDATE contact_addresses SET position = 0 WHERE address = (SELECT address FROM identity);
+     INSERT INTO contacts (name, approved, me)
+     SELECT name, 1, 1 FROM identity WHERE NOT EXISTS (SELECT 1 FROM contacts WHERE me);
+     INSERT INTO contact_addresses (address, contact_id, position)
+     SELECT address, (SELECT id FROM contacts WHERE me), 0 FROM identity
+     WHERE NOT EXISTS (SELECT 1 FROM contact_addresses WHERE address = identity.address);
+     DROP TABLE identity;
+     DELETE FROM settings WHERE key IN ('identity_name', 'identity_email');",
 ];
 
 /// Takes the database to version `to` with `sql`, in one transaction, which it commits only if

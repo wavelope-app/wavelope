@@ -29,6 +29,7 @@ mod hover_card;
 mod later;
 mod lists;
 mod marks;
+mod me;
 mod memo;
 mod menu;
 mod merge;
@@ -87,6 +88,7 @@ const SCENARIOS: &[(&str, Scenario)] = &[
     ("block", block::run),
     ("menu", menu::run),
     ("edit-contact", edit_contact::run),
+    ("me", me::run),
     ("hover-card", hover_card::run),
     ("delete", delete::run),
     ("news", news::run),

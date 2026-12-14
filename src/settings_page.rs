@@ -1,6 +1,6 @@
-//! Settings (⌘,): who mail is sent as, a signature for each language, the language rules
-//! that pick a message's language from its recipient, and whether Slovak words get their
-//! diacritics as they're typed.
+//! Settings (⌘,): the language rules that pick a message's language from its recipient, and
+//! whether Slovak words get their diacritics as they're typed. Who mail is sent as and my
+//! signatures are on my card, under Me in Contacts (`Contact::me`): a button opens it.
 
 use gpui::{
     AnyElement, App, AppContext, ClickEvent, Context, Entity, FocusHandle, Focusable, MouseButton,
@@ -8,20 +8,18 @@ use gpui::{
 };
 
 use crate::LogErr;
-use crate::address::Address;
 use crate::debug_log;
 use crate::languages::{self, Rule};
 use crate::layout::{self, Layout};
 use crate::spelling::{self, Language};
-use crate::store::Store;
+use crate::store::{Contact, Store};
 use crate::text_field::{self, TextField, TextFieldEvent};
 use crate::theme::{self, Theme, theme, ui_px};
 use crate::ui::{self, icon};
 
 pub struct SettingsPage {
-    name: Entity<TextField>,
-    email: Entity<TextField>,
-    signatures: Vec<(Language, Entity<TextField>)>,
+    /// Me, as mail is sent: my card in Contacts has the rest.
+    me: Option<Contact>,
     rules: Vec<Rule>,
     new_pattern: Entity<TextField>,
     new_language: Language,
@@ -35,23 +33,7 @@ impl SettingsPage {
     pub fn new(window: &mut Window, cx: &mut Context<Self>) -> Self {
         let scroll = ScrollHandle::new();
         let store = cx.global::<Store>();
-        let identity = store
-            .identity()
-            .log_err("read who mail is sent as")
-            .unwrap_or_else(|| Address::new("Me", "me@example.com"));
-        let signatures: Vec<(Language, String)> = Language::ALL
-            .into_iter()
-            .map(|language| {
-                let signature = store.signature(language).unwrap_or_else(|error| {
-                    eprintln!(
-                        "failed to read the {} signature: {error:#}",
-                        language.code()
-                    );
-                    String::new()
-                });
-                (language, signature)
-            })
-            .collect();
+        let me = store.me().log_err("read my card").flatten();
         let rules = store.language_rules().unwrap_or_default();
 
         // An address (or a rule's address or domain) is in the monospaced font, as it's typed.
@@ -70,67 +52,16 @@ impl SettingsPage {
                 field
             })
         };
-        let name = field("Your name", &identity.name, false, window, cx);
-        let email = field("you@example.com", &identity.email, true, window, cx);
         let new_pattern = field("jana@example.sk, example.com or .sk", "", true, window, cx);
-        let signatures: Vec<(Language, Entity<TextField>)> = signatures
-            .into_iter()
-            .map(|(language, text)| {
-                let scroll = scroll.clone();
-                let field = cx.new(|cx| {
-                    let mut field = TextField::new("No signature", window, cx)
-                        .multiline(scroll)
-                        .spellchecked(language);
-                    field.set_text(&text, text.len(), cx);
-                    field
-                });
-                (language, field)
-            })
-            .collect();
-
-        let mut subscriptions = vec![
-            cx.subscribe(&name, |_, field, event, cx| {
-                if let TextFieldEvent::Changed = event {
-                    let value = field.read(cx).text().trim().to_string();
-                    let store = cx.global::<Store>();
-                    store
-                        .set_setting("identity_name", &value)
-                        .log_err("save the name");
-                }
-            }),
-            cx.subscribe(&email, |_, field, event, cx| {
-                if let TextFieldEvent::Changed = event {
-                    let value = field.read(cx).text().trim().to_string();
-                    let store = cx.global::<Store>();
-                    store
-                        .set_setting("identity_email", &value)
-                        .log_err("save the address");
-                }
-            }),
-            cx.subscribe(&new_pattern, |this, _, event, cx| {
-                if let TextFieldEvent::Changed = event {
-                    this.error = None;
-                    cx.notify();
-                }
-            }),
-        ];
-        for (language, field) in &signatures {
-            let language = *language;
-            subscriptions.push(cx.subscribe(field, move |_, field, event, cx| {
-                if let TextFieldEvent::Changed = event {
-                    let text = field.read(cx).text().to_string();
-                    let store = cx.global::<Store>();
-                    store
-                        .set_signature(language, &text)
-                        .log_err("save the signature");
-                }
-            }));
-        }
+        let subscriptions = vec![cx.subscribe(&new_pattern, |this, _, event, cx| {
+            if let TextFieldEvent::Changed = event {
+                this.error = None;
+                cx.notify();
+            }
+        })];
 
         Self {
-            name,
-            email,
-            signatures,
+            me,
             rules,
             new_pattern,
             new_language: Language::Slovak,
@@ -139,6 +70,76 @@ impl SettingsPage {
             focus_handle: cx.focus_handle(),
             _subscriptions: subscriptions,
         }
+    }
+
+    /// Who mail is sent as, and a button to my card in Contacts, where that and my signatures
+    /// are edited.
+    fn render_me(&self, theme: &Theme) -> AnyElement {
+        let (name, address) = match &self.me {
+            Some(me) => (me.shown_name().to_string(), me.primary().to_string()),
+            None => Default::default(),
+        };
+        let id = self.me.as_ref().map(|me| me.id);
+        div()
+            .flex()
+            .items_center()
+            .gap(px(16.))
+            .px(px(12.))
+            .py(px(10.))
+            .rounded(px(10.))
+            .border_1()
+            .border_color(theme.separator)
+            .bg(theme.surface)
+            .child(
+                div()
+                    .flex_1()
+                    .min_w_0()
+                    .flex()
+                    .flex_col()
+                    .gap(px(3.))
+                    .child(
+                        div()
+                            .text_size(ui_px(14.))
+                            .font_weight(gpui::FontWeight::MEDIUM)
+                            .child(name),
+                    )
+                    .child(
+                        div()
+                            .truncate()
+                            .text_size(ui_px(13.))
+                            .font_family(theme::MONO)
+                            .text_color(theme.secondary_text)
+                            .child(address),
+                    ),
+            )
+            .child(
+                ui::action_button(
+                    "show my card",
+                    "icons/user-round.svg",
+                    "My card",
+                    None,
+                    theme,
+                )
+                .relative()
+                .on_click(move |_: &ClickEvent, _, cx| {
+                    if let Some(id) = id {
+                        crate::root::show_contact_in_main_window(id, cx);
+                    }
+                })
+                .child(
+                    canvas(
+                        |bounds, _, _| {
+                            layout::log_position("my card button".into(), bounds.center())
+                        },
+                        |_, _, _, _| {},
+                    )
+                    .absolute()
+                    .top_0()
+                    .left_0()
+                    .size_full(),
+                ),
+            )
+            .into_any_element()
     }
 
     fn reload_rules(&mut self, cx: &mut Context<Self>) {
@@ -428,34 +429,6 @@ fn section(title: &'static str, detail: &'static str, theme: &Theme) -> gpui::Di
         )
 }
 
-fn field_box(label: impl Into<SharedString>, field: AnyElement, theme: &Theme) -> AnyElement {
-    div()
-        .mb(px(10.))
-        .flex()
-        .flex_col()
-        .gap(px(5.))
-        .child(
-            div()
-                .text_size(ui_px(12.))
-                .font_weight(gpui::FontWeight::MEDIUM)
-                .text_color(theme.secondary_text)
-                .child(label.into()),
-        )
-        .child(
-            div()
-                .px(px(12.))
-                .py(px(8.))
-                .rounded(px(8.))
-                .border_1()
-                .border_color(theme.border)
-                .bg(theme.surface)
-                .text_size(ui_px(14.))
-                .line_height(ui_px(21.))
-                .child(field),
-        )
-        .into_any_element()
-}
-
 impl Focusable for SettingsPage {
     fn focus_handle(&self, _: &App) -> FocusHandle {
         self.focus_handle.clone()
@@ -467,6 +440,7 @@ impl Render for SettingsPage {
         let theme = theme(cx).clone();
         let rules = self.render_rules(&theme, cx);
         let diacritics = self.render_diacritics(&theme, cx);
+        let me = self.render_me(&theme);
         div()
             .id("settings")
             .key_context("Settings")
@@ -497,27 +471,11 @@ impl Render for SettingsPage {
                         )
                         .child(section(
                             "Sending as",
-                            "The name and address your messages come from.",
+                            "Your name, addresses, picture and signatures are on your card, \
+                             under Me in Contacts.",
                             &theme,
                         ))
-                        .child(field_box(
-                            "Name",
-                            self.name.clone().into_any_element(),
-                            &theme,
-                        ))
-                        .child(field_box(
-                            "Address",
-                            self.email.clone().into_any_element(),
-                            &theme,
-                        ))
-                        .child(section(
-                            "Signatures",
-                            "Added under each message, in the message's language.",
-                            &theme,
-                        ))
-                        .children(self.signatures.iter().map(|(language, field)| {
-                            field_box(language.label(), field.clone().into_any_element(), &theme)
-                        }))
+                        .child(me)
                         .child(section(
                             "Languages",
                             "A message starts in its first recipient's language: the rule for \

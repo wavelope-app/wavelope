@@ -150,8 +150,8 @@ struct Suggesting {
 /// A contact's picture in the suggestions, across.
 const SUGGESTION_PICTURE: f32 = 24.;
 
-/// Me, writing `what` ("Reply", "New message"), for the margin beside the sheet: my name, from
-/// the identity in the settings.
+/// Me, writing `what` ("Reply", "New message"), for the margin beside the sheet: my name and my
+/// picture (`Contact::me`).
 pub fn me(what: &'static str, cx: &App) -> Who {
     let name = cx
         .global::<Store>()
@@ -164,7 +164,7 @@ pub fn me(what: &'static str, cx: &App) -> Who {
         when: div().child(what).into_any_element(),
         current: true,
         contact: None,
-        picture: None,
+        picture: crate::avatars::me(cx).and_then(|me| crate::avatars::of(me, cx)),
     }
 }
 
@@ -181,14 +181,14 @@ pub enum ComposeKind {
     Draft(EmailId),
 }
 
-/// Who a reply to `email` goes to, `me` aside: everyone, as there's no other reply. In To,
-/// whoever it's answered to (its Reply-To, or its sender); in Cc, everyone else it was to or
-/// copied to, once each. Mine (a follow-up) goes to whom it went, its To and its Cc; its Bcc
-/// stays out of it. Taking someone out of To or Cc narrows it. Anyone `blocked` is left out:
-/// nothing's sent to them (`Store::blocked_recipients`).
+/// Who a reply to `email` goes to, `mine` (my addresses) aside: everyone, as there's no other
+/// reply. In To, whoever it's answered to (its Reply-To, or its sender); in Cc, everyone else it
+/// was to or copied to, once each. Mine (a follow-up) goes to whom it went, its To and its Cc;
+/// its Bcc stays out of it. Taking someone out of To or Cc narrows it. Anyone `blocked` is left
+/// out: nothing's sent to them (`Store::blocked_recipients`).
 fn reply_recipients(
     email: &Email,
-    me: &Address,
+    mine: &[String],
     blocked: impl Fn(&str) -> bool,
 ) -> (Vec<Address>, Vec<Address>) {
     let (to, others) = if email.is_outgoing() {
@@ -208,7 +208,7 @@ fn reply_recipients(
             address::parse_list(&format!("{}, {}", email.to, email.cc)),
         )
     };
-    let mut taken = vec![me.email.to_lowercase()];
+    let mut taken: Vec<String> = mine.iter().map(|mine| mine.to_lowercase()).collect();
     let mut once = |addresses: Vec<Address>| -> Vec<Address> {
         addresses
             .into_iter()
@@ -386,7 +386,7 @@ fn start(store: &Store, default: Language, kind: ComposeKind) -> anyhow::Result<
             let blocked = |address: &str| {
                 (store.sender(address).ok().flatten()).is_some_and(|sender| sender.blocked)
             };
-            let (to, cc) = reply_recipients(&email, &store.identity()?, blocked);
+            let (to, cc) = reply_recipients(&email, &store.my_addresses()?, blocked);
             let language = match to.first() {
                 Some(to) => store.language_rule_for(&to.email)?.unwrap_or(default),
                 None => default,
