@@ -1,0 +1,345 @@
+#!/usr/bin/env bash
+# A local JMAP server to develop and test against: Stalwart (https://stalw.art), in Docker, at
+# http://127.0.0.1:18080 on this Mac only. Its data is in two Docker volumes, so it keeps its mail
+# between runs until it's reset. The e2e run in the macos-dev VM reaches it through an SSH tunnel
+# (script/vm/e2e), at the same address.
+#
+#   script/stalwart up                  start it (set up on the first start), say where it is
+#   script/stalwart down                stop it, keeping its data
+#   script/stalwart reset               delete it and its data, and set it up again
+#   script/stalwart status              whether it runs, and its accounts
+#   script/stalwart key USER            USER's API key (what the app signs in with)
+#   script/stalwart clear USER          delete all of USER's mail and the mailboxes they made
+#   script/stalwart seed USER           clear USER's mail, then add the sample in script/jmap-mail/
+#   script/stalwart deliver USER FILE [MAILBOX] [KEYWORD...]
+#                                       add one message (RFC 5322) as if it had just come in:
+#                                       to the Inbox, or MAILBOX (a role, inbox, junk, …, or a
+#                                       name); `$seen` and other keywords as given
+#   script/stalwart run USER [--seed] [ARGS...]
+#                                       Waterway (cargo run) on a new database in target/jmap/,
+#                                       syncing with USER's account (seeded first with --seed)
+#   script/stalwart test [ARGS...]      the sync's live tests (cargo test), as test@example.com
+#
+# Its accounts, all at example.com: me (the preview's), e2e (the VM's test), test (cargo test's
+# live tests, `script/stalwart test`), friend (who they write to). Each has an API key, kept in the
+# Keychain as the app looks for one: service "Waterway: http://127.0.0.1:18080", account
+# USER@example.com. They're made readable by any app (-A), so a new build of Waterway can read them
+# without asking: they're keys to a server on this Mac's loopback, holding made-up mail. The
+# administrator's (admin@example.com) is under service "waterway-stalwart".
+#
+# It delivers mail to example.com's accounts only: everything else goes to a relay that isn't
+# there (127.0.0.1:9), so nothing sent while testing leaves this Mac.
+set -euo pipefail
+cd "$(dirname "$0")/.."
+
+image=stalwartlabs/stalwart:v1.2.4
+container=waterway-stalwart
+port=18080
+url="http://127.0.0.1:$port"
+users=(me e2e test friend)
+admin_service=waterway-stalwart
+key_service="Waterway: $url"
+
+usage() { sed -n '7,21p' "$0" | sed 's/^# \{0,1\}//' >&2; exit 2; }
+say() { echo "stalwart: $*" >&2; }
+die() { say "$*"; exit 1; }
+
+keychain_get() { security find-generic-password -s "$1" -a "$2" -w 2>/dev/null; }
+# -U replaces one that's there; -A lets any app read it (see above).
+keychain_set() { security add-generic-password -U -A -s "$1" -a "$2" -w "$3"; }
+keychain_delete() { security delete-generic-password -s "$1" -a "$2" >/dev/null 2>&1 || true; }
+
+healthy() { curl -fs -m 2 "$url/healthz/live" >/dev/null 2>&1; }
+wait_healthy() {
+  for _ in $(seq 1 60); do healthy && return 0; sleep 0.5; done
+  die "not answering at $url after 30 s (docker logs $container)"
+}
+
+# A JMAP request with Basic credentials (USER:PASSWORD) or a Bearer key, its methods as JSON.
+jmap_basic() { curl -fsS -u "$1" -H 'Content-Type: application/json' "$url/jmap/" -d "$2"; }
+jmap_key() {
+  curl -fsS -H "Authorization: Bearer $1" -H 'Content-Type: application/json' "$url/jmap/" -d "$2"
+}
+# Fails, saying what the server said, if a method answered with an error or left something not
+# created, updated or destroyed.
+check() {
+  local response=$1 what=$2
+  if jq -e '[.methodResponses[] | select(.[0] == "error" or (.[1] | has("notCreated") and
+      (.notCreated | length) > 0) or (.[1] | has("notUpdated") and (.notUpdated | length) > 0)
+      or (.[1] | has("notDestroyed") and (.notDestroyed | length) > 0))] | length > 0' \
+      <<<"$response" >/dev/null; then
+    die "$what failed: $response"
+  fi
+}
+account_of() { # the JMAP account id of whoever's key or credentials these are
+  if [[ "$1" == *:* ]]; then
+    curl -fsS -u "$1" "$url/jmap/session"
+  else
+    curl -fsS -H "Authorization: Bearer $1" "$url/jmap/session"
+  fi | jq -r '.primaryAccounts["urn:ietf:params:jmap:mail"]'
+}
+
+running() { [[ "$(docker inspect -f '{{.State.Running}}' "$container" 2>/dev/null)" == true ]]; }
+exists() { docker inspect "$container" >/dev/null 2>&1; }
+
+create_container() {
+  docker run -d --name "$container" \
+    -e STALWART_PUBLIC_URL="$url" \
+    -p "127.0.0.1:$port:8080" \
+    -v waterway-stalwart-data:/var/lib/stalwart \
+    -v waterway-stalwart-etc:/etc/stalwart \
+    "$image" >/dev/null
+}
+
+# The first start: the server is in its bootstrap mode, with a temporary administrator whose
+# password it logs once. Setting the Bootstrap object up through JMAP (as its web setup would)
+# makes it a server for example.com and gives a permanent administrator, and restarted, it's one.
+bootstrap() {
+  say "setting up a new server"
+  local temporary=""
+  for _ in $(seq 1 40); do
+    temporary=$(docker logs "$container" 2>&1 | sed -n 's/^ *password: *//p' | tail -1)
+    [[ -n "$temporary" ]] && break
+    sleep 0.5
+  done
+  [[ -n "$temporary" ]] || die "no temporary administrator in its log (docker logs $container)"
+  wait_healthy
+  local bootstrap='{"using":["urn:ietf:params:jmap:core","urn:stalwart:jmap"],"methodCalls":[
+    ["x:Bootstrap/set",{"accountId":"ACCOUNT","update":{"singleton":{
+      "defaultHostname":"mail.example.com","defaultDomain":"example.com",
+      "requestTlsCertificate":false,"generateDkimKeys":false}}},"0"]]}'
+  local account response
+  account=$(account_of "admin:$temporary")
+  response=$(jmap_basic "admin:$temporary" "${bootstrap/ACCOUNT/$account}")
+  check "$response" "setting it up"
+  keychain_set "$admin_service" admin@example.com \
+    "$(jq -r '.methodResponses[0][1].updated.singleton.secret' <<<"$response")"
+  docker restart "$container" >/dev/null
+  wait_healthy
+}
+
+# What the administrator sets up, each part again if it's missing: the route that keeps mail in,
+# and the accounts, each with a key in the Keychain (a new password for one without).
+configure() {
+  local secret admin account domain response
+  secret=$(keychain_get "$admin_service" admin@example.com) ||
+    die "no administrator in the Keychain: script/stalwart reset"
+  admin="admin@example.com:$secret"
+  account=$(account_of "$admin")
+  local sys='"using":["urn:ietf:params:jmap:core","urn:stalwart:jmap"]'
+  domain=$(jmap_basic "$admin" '{'"$sys"',"methodCalls":[["x:Domain/query",
+    {"accountId":"'"$account"'"},"0"]]}' | jq -r '.methodResponses[0][1].ids[0]')
+  # Mail to anywhere but example.com goes to a relay that isn't there: it never leaves.
+  if ! jmap_basic "$admin" '{'"$sys"',"methodCalls":[["x:MtaRoute/get",
+      {"accountId":"'"$account"'","properties":["name"]},"0"]]}' |
+      jq -e '.methodResponses[0][1].list | any(.name == "nowhere")' >/dev/null; then
+    response=$(jmap_basic "$admin" '{'"$sys"',"methodCalls":[["x:MtaRoute/set",
+      {"accountId":"'"$account"'","create":{"nowhere":{"@type":"Relay","name":"nowhere",
+      "description":"Keeps test mail on this Mac","host":"127.0.0.1","port":9}}},"0"]]}')
+    check "$response" "adding the route nowhere"
+  fi
+  response=$(jmap_basic "$admin" '{'"$sys"',"methodCalls":[["x:MtaOutboundStrategy/set",
+    {"accountId":"'"$account"'","update":{"singleton":{"route":{"match":{"0":{
+      "if":"is_local_domain(rcpt_domain)","then":"'"'local'"'"}},"else":"'"'nowhere'"'"}}}},
+    "0"]]}')
+  check "$response" "keeping mail in"
+  local existing
+  existing=$(jmap_basic "$admin" '{'"$sys"',"methodCalls":[["x:Account/get",
+    {"accountId":"'"$account"'","properties":["name"]},"0"]]}' |
+    jq -c '[.methodResponses[0][1].list[] | {(.name): .id}] | add')
+  local user
+  for user in "${users[@]}"; do
+    keychain_get "$key_service" "$user@example.com" >/dev/null && continue
+    local password id own
+    password=$(openssl rand -hex 16)
+    id=$(jq -r --arg u "$user" '.[$u] // empty' <<<"$existing")
+    local credentials='"credentials":{"0":{"@type":"Password","secret":"'"$password"'"}}'
+    if [[ -n "$id" ]]; then
+      response=$(jmap_basic "$admin" '{'"$sys"',"methodCalls":[["x:Account/set",
+        {"accountId":"'"$account"'","update":{"'"$id"'":{'"$credentials"'}}},"0"]]}')
+    else
+      response=$(jmap_basic "$admin" '{'"$sys"',"methodCalls":[["x:Account/set",
+        {"accountId":"'"$account"'","create":{"u":{"@type":"User","name":"'"$user"'",
+        "domainId":"'"$domain"'","description":"'"$user"'",'"$credentials"'}}},"0"]]}')
+    fi
+    check "$response" "adding $user@example.com"
+    own=$(account_of "$user@example.com:$password")
+    response=$(jmap_basic "$user@example.com:$password" '{'"$sys"',"methodCalls":[
+      ["x:ApiKey/set",{"accountId":"'"$own"'","create":{"k":{"description":"Waterway"}}},
+      "0"]]}')
+    check "$response" "making $user@example.com's key"
+    keychain_set "$key_service" "$user@example.com" \
+      "$(jq -r '.methodResponses[0][1].created.k.secret' <<<"$response")"
+    say "added $user@example.com"
+  done
+}
+
+up() {
+  if ! exists; then
+    docker image inspect "$image" >/dev/null 2>&1 || docker pull -q "$image" >/dev/null
+    create_container
+  elif ! running; then
+    docker start "$container" >/dev/null
+  fi
+  if [[ -z "$(docker exec "$container" sh -c 'ls /etc/stalwart/config.json 2>/dev/null')" ]]; then
+    bootstrap
+  fi
+  wait_healthy
+  configure
+  say "running at $url"
+}
+
+key() {
+  local user=${1:?$'which user?\n'}
+  [[ "$user" == *@* ]] || user="$user@example.com"
+  keychain_get "$key_service" "$user" || die "no key for $user: script/stalwart reset?"
+}
+
+usage_of() { [[ "$1" == *@* ]] && echo "$1" || echo "$1@example.com"; }
+
+# Every message of USER's destroyed, and the mailboxes they made (not those with a role, which
+# the server made: Inbox, Sent, …).
+clear_mail() {
+  local token account ids response
+  token=$(key "$1")
+  account=$(account_of "$token")
+  while :; do
+    ids=$(jmap_key "$token" '{"using":["urn:ietf:params:jmap:core","urn:ietf:params:jmap:mail"],
+      "methodCalls":[["Email/query",{"accountId":"'"$account"'","limit":500},"0"]]}' |
+      jq -c '.methodResponses[0][1].ids')
+    [[ "$ids" == "[]" ]] && break
+    response=$(jmap_key "$token" '{"using":["urn:ietf:params:jmap:core",
+      "urn:ietf:params:jmap:mail"],"methodCalls":[["Email/set",{"accountId":"'"$account"'",
+      "destroy":'"$ids"'},"0"]]}')
+    check "$response" "deleting $(usage_of "$1")'s mail"
+  done
+  ids=$(jmap_key "$token" '{"using":["urn:ietf:params:jmap:core","urn:ietf:params:jmap:mail"],
+    "methodCalls":[["Mailbox/get",{"accountId":"'"$account"'"},"0"]]}' |
+    jq -c '[.methodResponses[0][1].list[] | select(.role == null) | .id]')
+  if [[ "$ids" != "[]" ]]; then
+    response=$(jmap_key "$token" '{"using":["urn:ietf:params:jmap:core",
+      "urn:ietf:params:jmap:mail"],"methodCalls":[["Mailbox/set",{"accountId":"'"$account"'",
+      "destroy":'"$ids"',"onDestroyRemoveEmails":true},"0"]]}')
+    check "$response" "deleting $(usage_of "$1")'s mailboxes"
+  fi
+  # A mailbox with a role the app made (Archive) stays, emptied.
+  say "cleared $(usage_of "$1")'s mail"
+}
+
+# The id of USER's mailbox with this role or name, made (with the role, for archive) if there's
+# none.
+mailbox_id() {
+  local token=$1 account=$2 wanted=$3 id response
+  id=$(jmap_key "$token" '{"using":["urn:ietf:params:jmap:core","urn:ietf:params:jmap:mail"],
+    "methodCalls":[["Mailbox/get",{"accountId":"'"$account"'"},"0"]]}' |
+    jq -r --arg w "$wanted" '[.methodResponses[0][1].list[] |
+      select(.role == ($w | ascii_downcase) or (.name | ascii_downcase) == ($w | ascii_downcase))
+      ][0].id // empty')
+  if [[ -z "$id" ]]; then
+    local role=null
+    [[ "$wanted" == archive ]] && role='"archive"'
+    local name=$wanted
+    [[ "$wanted" == archive ]] && name=Archive
+    response=$(jmap_key "$token" '{"using":["urn:ietf:params:jmap:core",
+      "urn:ietf:params:jmap:mail"],"methodCalls":[["Mailbox/set",{"accountId":"'"$account"'",
+      "create":{"m":{"name":"'"$name"'","role":'"$role"'}}},"0"]]}')
+    check "$response" "making mailbox $wanted"
+    id=$(jq -r '.methodResponses[0][1].created.m.id' <<<"$response")
+  fi
+  echo "$id"
+}
+
+# Adds FILE to USER's MAILBOX with KEYWORDS, received at RECEIVED (RFC 3339; now without).
+import() {
+  local user=$1 file=$2 mailbox=${3:-inbox} received=${4:-} keywords=("${@:5}")
+  local token account blob mailbox_id response keywords_json
+  token=$(key "$user")
+  account=$(account_of "$token")
+  blob=$(curl -fsS -H "Authorization: Bearer $token" -H 'Content-Type: message/rfc822' \
+    --data-binary @"$file" "$url/jmap/upload/$account/" | jq -r .blobId)
+  mailbox_id=$(mailbox_id "$token" "$account" "$mailbox")
+  keywords_json=$(printf '%s\n' "${keywords[@]}" | jq -R . | jq -sc 'map(select(. != "")) |
+    map({(.): true}) | add // {}')
+  [[ -n "$received" ]] || received=$(date -u +%Y-%m-%dT%H:%M:%SZ)
+  response=$(jmap_key "$token" '{"using":["urn:ietf:params:jmap:core","urn:ietf:params:jmap:mail"],
+    "methodCalls":[["Email/import",{"accountId":"'"$account"'","emails":{"m":{
+      "blobId":"'"$blob"'","mailboxIds":{"'"$mailbox_id"'":true},"keywords":'"$keywords_json"',
+      "receivedAt":"'"$received"'"}}},"0"]]}')
+  check "$response" "adding $file"
+  jq -r '.methodResponses[0][1].created.m.id' <<<"$response"
+}
+
+# The sample in script/jmap-mail/: each line of its index is a file, its mailbox, how long ago it
+# came (as `date -v` takes it: 3H, 2d) and its keywords. `Date: {{when}}` in a file is that time.
+seed() {
+  local user=$1 dir=script/jmap-mail scratch
+  clear_mail "$user"
+  scratch=$(mktemp -d)
+  trap 'rm -rf "$scratch"' RETURN
+  local count=0
+  while read -r file mailbox ago keywords; do
+    [[ -z "$file" || "$file" == \#* ]] && continue
+    local received date
+    received=$(date -u -v-"$ago" +%Y-%m-%dT%H:%M:%SZ)
+    date=$(LC_ALL=C date -u -v-"$ago" '+%a, %d %b %Y %H:%M:%S +0000')
+    sed "s/{{when}}/$date/" "$dir/$file" | sed 's/$/\r/' >"$scratch/$file"
+    # shellcheck disable=SC2086
+    import "$user" "$scratch/$file" "$mailbox" "$received" $keywords >/dev/null
+    count=$((count + 1))
+  done <"$dir/index"
+  say "added $count messages to $(usage_of "$user")"
+}
+
+command=${1:-}
+(($#)) && shift
+case "$command" in
+  up) up ;;
+  down) exists && docker stop "$container" >/dev/null; say "stopped" ;;
+  reset)
+    docker rm -f -v "$container" >/dev/null 2>&1 || true
+    docker volume rm waterway-stalwart-data waterway-stalwart-etc >/dev/null 2>&1 || true
+    keychain_delete "$admin_service" admin@example.com
+    for user in "${users[@]}"; do keychain_delete "$key_service" "$user@example.com"; done
+    up
+    ;;
+  status)
+    if running && healthy; then
+      say "running at $url ($image)"
+      for user in "${users[@]}"; do
+        keychain_get "$key_service" "$user@example.com" >/dev/null && say "  $user@example.com"
+      done
+    else
+      say "not running (script/stalwart up)"
+      exit 1
+    fi
+    ;;
+  key) key "${1:-}" ;;
+  clear) clear_mail "${1:?which user?}" ;;
+  seed) seed "${1:?which user?}" ;;
+  deliver)
+    [[ $# -ge 2 && -f "$2" ]] || usage
+    import "$1" "$2" "${3:-inbox}" "" "${@:4}"
+    ;;
+  test)
+    # The sync's tests against the server (src/sync/tests.rs), as test@example.com, one at a
+    # time: they share the account.
+    healthy || up
+    WATERWAY_JMAP_SERVER=$url WATERWAY_JMAP_TOKEN=$(key test) \
+      WATERWAY_JMAP_FRIEND_TOKEN=$(key friend) \
+      exec cargo test --bin waterway sync::tests -- --ignored --test-threads=1 "$@"
+    ;;
+  run)
+    user=${1:?which user?}
+    shift
+    if [[ "${1:-}" == --seed ]]; then
+      seed "$user"
+      shift
+    fi
+    db="target/jmap/$user.sqlite"
+    mkdir -p target/jmap
+    rm -rf "$db" "$db-wal" "$db-shm" target/jmap/Attachments
+    WATERWAY_DEBUG=${WATERWAY_DEBUG:-1} exec cargo run -- --db "$db" --empty \
+      --server "$url" --user "$(usage_of "$user")" "$@"
+    ;;
+  *) usage ;;
+esac

@@ -1,0 +1,11 @@
+# The sample mail `script/stalwart seed USER` adds: a file, its mailbox (a role, or a name), how
+# long ago it came (as `date -v` takes it) and its keywords. Oldest first.
+maria-archived.eml     archive  40d  $seen
+jana-chata.eml         inbox    30H  $seen
+me-chata.eml           sent     29H  $seen
+digest.eml             inbox    5H
+jana-chata-re.eml      inbox    3H
+peter-plan.eml         inbox    2H
+lukas-flowed.eml       inbox    90M
+prize.eml              junk     1H
+me-draft.eml           drafts   20M  $seen $draft

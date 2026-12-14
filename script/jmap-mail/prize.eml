@@ -1,0 +1,9 @@
+From: Prize Desk <winner@prizes.example>
+To: me@example.com
+Subject: You won a prize
+Date: {{when}}
+Message-ID: <prize-1@prizes.example>
+MIME-Version: 1.0
+Content-Type: text/plain; charset=utf-8
+
+Click here to claim it.

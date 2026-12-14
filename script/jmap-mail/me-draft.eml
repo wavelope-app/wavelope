@@ -1,0 +1,9 @@
+From: Me <me@example.com>
+To: Maria Chen <maria@example.com>
+Subject: Lunch next week?
+Date: {{when}}
+Message-ID: <draft-1@example.com>
+MIME-Version: 1.0
+Content-Type: text/plain; charset=utf-8
+
+Are you free on Tuesday?

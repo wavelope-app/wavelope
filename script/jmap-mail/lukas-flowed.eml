@@ -1,0 +1,12 @@
+From: Lukas Berger <lukas@example.net>
+To: me@example.com
+Subject: Hello from a stranger
+Date: {{when}}
+Message-ID: <hello-1@example.net>
+MIME-Version: 1.0
+Content-Type: text/plain; charset=utf-8; format=flowed
+
+We met at the conference last week. This line is long and was wrapped by 
+my mail program, which wrote it as flowed text so it joins up again.
+
+Lukas

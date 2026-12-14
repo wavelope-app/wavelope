@@ -1,0 +1,46 @@
+From: Peter Horváth <peter@example.org>
+To: Me <me@example.com>
+Cc: Maria Chen <maria@example.com>
+Subject: The plan, attached
+Date: {{when}}
+Message-ID: <plan-1@example.org>
+MIME-Version: 1.0
+Content-Type: multipart/mixed; boundary="mixed"
+
+--mixed
+Content-Type: multipart/related; boundary="related"
+
+--related
+Content-Type: multipart/alternative; boundary="alt"
+
+--alt
+Content-Type: text/plain; charset=utf-8
+Content-Transfer-Encoding: 8bit
+
+Here's the plan, and our new logo.
+
+Peter
+--alt
+Content-Type: text/html; charset=utf-8
+Content-Transfer-Encoding: 8bit
+
+<p>Here's the plan, and our new logo:</p><p><img src="cid:logo@example.org" alt="Logo" width="48" height="32"></p><p>Peter</p>
+--alt--
+--related
+Content-Type: image/png
+Content-Transfer-Encoding: base64
+Content-ID: <logo@example.org>
+Content-Disposition: inline; filename="logo.png"
+
+iVBORw0KGgoAAAANSUhEUgAAADAAAAAgCAIAAADbtmxLAAAAN0lEQVR4nO3OQQ0AMAgEMJSgE4mT
+NRccjyYV0Op5p1R8ICQkJJQeCAkJCaUHQkJCQumBkJDQsg+xOTR5rVqVQAAAAABJRU5ErkJggg==
+--related--
+--mixed
+Content-Type: application/pdf; name="plan.pdf"
+Content-Transfer-Encoding: base64
+Content-Disposition: attachment; filename="plan.pdf"
+
+JVBERi0xLjQKMSAwIG9iajw8L1R5cGUvQ2F0YWxvZy9QYWdlcyAyIDAgUj4+ZW5kb2JqCjIgMCBv
+Ymo8PC9UeXBlL1BhZ2VzL0tpZHNbXS9Db3VudCAwPj5lbmRvYmoKdHJhaWxlcjw8L1Jvb3QgMSAw
+IFI+PgolJUVPRgo=
+--mixed--
