@@ -4,7 +4,7 @@
 //! its first message's, above them all: the sheets don't repeat it). When it came is under the
 //! name, "3 hours ago" (a click shows the date in full, everywhere, until clicked again). A new or
 //! blocked sender's whole address is in a band under the subject, with Approve and Block; in Spam,
-//! anyone's, in a red band, with Not spam and Block (`render_band`). What's done to a message is
+//! anyone's, in a red band, with Not spam alone (`render_band`). What's done to a message is
 //! done with the keys (⌘/ lists them): there are no buttons beside it. In the main window or a
 //! window of its own.
 //!
@@ -1331,8 +1331,9 @@ impl EmailView {
     /// subject: who it is, their whole address (the first thing to check on spam: C, or ⌘C with
     /// nothing selected, copies it), what of theirs doesn't load, and Approve and Block (blocked,
     /// Approve alone). In Spam, over anyone's, approved or not (spam goes before a sender being
-    /// new), in red: Spam, and Not spam and Block. A button acts on their message (it becomes the
-    /// current one). A Reply-To that isn't them is in red at the top of its sheet (`memo.rs`).
+    /// new), in red: Spam, and Not spam alone (`e` still blocks them). A button acts on their
+    /// message (it becomes the current one). A Reply-To that isn't them is in red at the top of
+    /// its sheet (`memo.rs`).
     fn render_band(&self, theme: &Theme, cx: &mut Context<Self>) -> Option<AnyElement> {
         let spam = (self.messages.first())
             .is_some_and(|message| message.email.thread_mailbox == Some(Mailbox::Junk));
@@ -1514,7 +1515,8 @@ impl EmailView {
                             )
                         })
                         // Blocked, Approve lets them in: there's no unblocking (e does nothing).
-                        .children((!blocked).then(|| {
+                        // In Spam, Not spam alone: `e` blocks them still, without a button.
+                        .children((!blocked && !spam).then(|| {
                             button("block", "Block", "E", ButtonKind::Danger, Box::new(Block))
                         })),
                 )

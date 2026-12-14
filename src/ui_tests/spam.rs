@@ -129,7 +129,7 @@ pub fn run(ui: &mut Ui) -> Checked {
     let approve = ui.at_since("approve button");
     ui.check("not a new sender's: no Approve", approve.is_none())?;
     let block = ui.at_since("block button");
-    ui.check("and Block", block.is_some())?;
+    ui.check("nor Block: Not spam alone", block.is_none())?;
     let spam = ui.labeled(prize, "Spam");
     ui.check("stamped Spam", spam)?;
     let new = ui.labeled(prize, "New sender");
