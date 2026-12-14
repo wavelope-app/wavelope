@@ -3,9 +3,10 @@
 //! on the right. Its subject is a heading in the middle of the page, above the sheet (a thread's,
 //! its first message's, above them all: the sheets don't repeat it). When it came is under the
 //! name, "3 hours ago" (a click shows the date in full, everywhere, until clicked again). A new or
-//! blocked sender's whole address is in a band under the subject, with Approve and Block
-//! (`render_band`). What's done to a message is done with the keys (⌘/ lists them): there are no
-//! buttons beside it. In the main window or a window of its own.
+//! blocked sender's whole address is in a band under the subject, with Approve and Block; in Spam,
+//! anyone's, in a red band, with Not spam and Block (`render_band`). What's done to a message is
+//! done with the keys (⌘/ lists them): there are no buttons beside it. In the main window or a
+//! window of its own.
 //!
 //! A message in a thread shows with the others, oldest first, each in full on a sheet of its
 //! own, one under the other (`GAP` apart).
@@ -1329,22 +1330,28 @@ impl EmailView {
     /// Over a thread with a message from a sender who isn't approved (new, or blocked), under its
     /// subject: who it is, their whole address (the first thing to check on spam: C, or ⌘C with
     /// nothing selected, copies it), what of theirs doesn't load, and Approve and Block (blocked,
-    /// Approve alone). A button acts on their message (it becomes the current one). A Reply-To
-    /// that isn't them is in red at the top of its sheet (`memo.rs`).
+    /// Approve alone). In Spam, over anyone's, approved or not (spam goes before a sender being
+    /// new), in red: Spam, and Not spam and Block. A button acts on their message (it becomes the
+    /// current one). A Reply-To that isn't them is in red at the top of its sheet (`memo.rs`).
     fn render_band(&self, theme: &Theme, cx: &mut Context<Self>) -> Option<AnyElement> {
+        let spam = (self.messages.first())
+            .is_some_and(|message| message.email.thread_mailbox == Some(Mailbox::Junk));
         let index = self.messages.iter().position(|message| {
             !message.email.is_outgoing()
-                && message
-                    .sender
-                    .as_ref()
-                    .is_some_and(|sender| !sender.approved)
+                && (spam
+                    || message
+                        .sender
+                        .as_ref()
+                        .is_some_and(|sender| !sender.approved))
         })?;
         let message = &self.messages[index];
         let email = &message.email;
         let id = email.id;
         let blocked = message.sender.as_ref().is_some_and(|sender| sender.blocked);
         // The same for every message: what isn't loaded isn't counted.
-        let note = if blocked {
+        let note = if spam {
+            "Nothing remote loads from mail in Spam."
+        } else if blocked {
             "Nothing remote loads from their mail: they're blocked."
         } else {
             "Nothing remote loads from their mail until you approve them."
@@ -1356,7 +1363,8 @@ impl EmailView {
                     this.select(index, false, cx);
                     window.dispatch_action(action.boxed_clone(), cx);
                 }))
-                // Where it is, for the e2e test to click: `approve button`, `block button`.
+                // Where it is, for the e2e test to click: `approve button`, `not spam button`,
+                // `block button`.
                 .child(
                     canvas(
                         move |bounds, _, _| log_position(format!("{id} button"), bounds.center()),
@@ -1368,7 +1376,15 @@ impl EmailView {
                     .size_full(),
                 )
         };
-        let (what_they_are, color, background, border, symbol) = if blocked {
+        let (what_they_are, color, background, border, symbol) = if spam {
+            (
+                "Spam",
+                theme.danger,
+                theme.danger_background,
+                Some(theme.danger_border),
+                "icons/shield-alert.svg",
+            )
+        } else if blocked {
             (
                 "Blocked",
                 theme.secondary_text,
@@ -1479,13 +1495,24 @@ impl EmailView {
                         .flex_none()
                         .flex()
                         .gap(px(8.))
-                        .child(button(
-                            "approve",
-                            "Approve",
-                            "Q",
-                            ButtonKind::Plain,
-                            Box::new(ApproveSender),
-                        ))
+                        // In Spam, q takes it out (`mail::not_spam`), approving no one.
+                        .child(if spam {
+                            button(
+                                "not spam",
+                                "Not spam",
+                                "Q",
+                                ButtonKind::Plain,
+                                Box::new(ApproveSender),
+                            )
+                        } else {
+                            button(
+                                "approve",
+                                "Approve",
+                                "Q",
+                                ButtonKind::Plain,
+                                Box::new(ApproveSender),
+                            )
+                        })
                         // Blocked, Approve lets them in: there's no unblocking (e does nothing).
                         .children((!blocked).then(|| {
                             button("block", "Block", "E", ButtonKind::Danger, Box::new(Block))
@@ -1749,8 +1776,8 @@ impl EmailView {
     }
 
     /// A message in the column: the room above it (the first: the subject, the thread's
-    /// heading, and the band about a sender who isn't approved; the others: the gap after the
-    /// sheet before), and its sheet, with who wrote it beside it.
+    /// heading, and the band about a sender who isn't approved, or about spam; the others: the gap
+    /// after the sheet before), and its sheet, with who wrote it beside it.
     fn render_message(
         &self,
         index: usize,

@@ -74,10 +74,16 @@ pub(super) fn read_state(row: &rusqlite::Row) -> rusqlite::Result<ThreadState> {
     } else {
         None
     };
+    let spam_from = if mailbox == Some(Mailbox::Junk) {
+        row.get("spam_from")?
+    } else {
+        None
+    };
     Ok(ThreadState {
         mailbox,
         trash,
         blocked_from,
+        spam_from,
     })
 }
 
@@ -89,7 +95,7 @@ impl Store {
         Ok(self
             .connection
             .prepare_cached(
-                "SELECT mailbox, trashed_from, trashed_at, blocked_from FROM threads
+                "SELECT mailbox, trashed_from, trashed_at, blocked_from, spam_from FROM threads
                  WHERE id = ?1",
             )?
             .query_row([id], read_state)
@@ -109,8 +115,9 @@ impl Store {
     /// mailbox changed (`Role::mailbox_in`: mine only into and out of the Trash). A thread moved
     /// to the Trash remembers where it was (`trashed_from`) and when (`trashed_at`); out of it, it
     /// has neither. In Blocked, it keeps where it goes back to (`blocked_from`, as `state` has
-    /// it); out of it, none. Sent and Drafts aren't places for a thread: refused.
-    /// Returns the messages whose mailbox changed, oldest first. All of it happens, or none.
+    /// it), and in Spam the same (`spam_from`); out of them, none. Sent and Drafts aren't places
+    /// for a thread: refused. Returns the messages whose mailbox changed, oldest first. All of
+    /// it happens, or none.
     pub fn set_thread_state(&self, id: ThreadId, state: ThreadState) -> Result<Vec<Moved>> {
         self.set_thread_state_except(id, state, None)
     }
@@ -141,16 +148,20 @@ impl Store {
             let blocked_from = state
                 .blocked_from
                 .filter(|_| state.mailbox == Some(Mailbox::Blocked));
+            let spam_from = state
+                .spam_from
+                .filter(|_| state.mailbox == Some(Mailbox::Junk));
             store.connection.execute(
                 "UPDATE threads SET trashed_from = ?3, trashed_at = ?4,
-                     mailbox = ?2, blocked_from = ?5
+                     mailbox = ?2, blocked_from = ?5, spam_from = ?6
                  WHERE id = ?1",
                 params![
                     id,
                     state.mailbox,
                     trash.and_then(|t| t.from),
                     trash.map(|t| timestamp(t.at)),
-                    blocked_from
+                    blocked_from,
+                    spam_from
                 ],
             )?;
             let mut moved = Vec::new();

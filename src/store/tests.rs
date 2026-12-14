@@ -11,7 +11,7 @@ fn at(minutes: i64) -> DateTime<Utc> {
 }
 
 #[test]
-fn remote_content_loads_only_for_my_own_mail_and_approved_senders() {
+fn remote_content_loads_only_for_my_own_mail_and_approved_senders_out_of_spam() {
     let store = Store::open_in_memory().unwrap();
     crate::sample::seed_at(&store, Utc::now()).unwrap();
     let from = |address: &str| {
@@ -46,6 +46,22 @@ fn remote_content_loads_only_for_my_own_mail_and_approved_senders() {
         remote(&store.email(sent).unwrap().unwrap()),
         RemoteContent::Allowed
     );
+    // In Spam, nothing loads, even an approved sender's; out of it, theirs does again.
+    let maria = from("maria@acme-design.com");
+    store
+        .set_thread_state(
+            maria.thread_id,
+            ThreadState {
+                spam_from: Some(Mailbox::Inbox),
+                ..ThreadState::at(Mailbox::Junk)
+            },
+        )
+        .unwrap();
+    assert_eq!(remote(&maria), RemoteContent::Blocked);
+    store
+        .set_thread_state(maria.thread_id, ThreadState::at(Mailbox::Inbox))
+        .unwrap();
+    assert_eq!(remote(&maria), RemoteContent::Allowed);
 }
 
 fn incoming<'a>(from: &str, subject: &'a str, body: &'a str, minutes: i64) -> Incoming<'a> {
@@ -1614,6 +1630,59 @@ fn a_version_17_database_has_news_kept_in_get_back_to_in_read_later() {
         )
         .unwrap();
     assert_eq!(also, 0);
+}
+
+#[test]
+fn a_version_18_database_remembers_where_a_thread_in_spam_was_from_now_on() {
+    let connection = Connection::open_in_memory().unwrap();
+    connection
+        .execute_batch(&format!(
+            "{SCHEMA} {} PRAGMA user_version = 18;
+             INSERT INTO threads (id, mailbox) VALUES (1, 'junk'), (2, 'archive');
+             INSERT INTO emails (id, thread_id, role, subject, received_at)
+             VALUES (1, 1, 'received', 'Prize', '2026-01-01T09:00:00Z'),
+                    (2, 2, 'received', 'Contract', '2026-01-01T10:00:00Z');",
+            MIGRATIONS[..17].join(" ")
+        ))
+        .unwrap();
+    let store = Store::with_connection(connection, None).unwrap();
+    // What's in Spam already came in as spam, as far as anyone knows: where new mail goes.
+    assert_eq!(
+        store.thread_state(ThreadId(1)).unwrap(),
+        Some(ThreadState::at(Mailbox::Junk))
+    );
+    // Moved there now, it remembers where it was; out of it again, it forgets.
+    let spam = ThreadState {
+        spam_from: Some(Mailbox::Archive),
+        ..ThreadState::at(Mailbox::Junk)
+    };
+    store.set_thread_state(ThreadId(2), spam).unwrap();
+    assert_eq!(store.thread_state(ThreadId(2)).unwrap(), Some(spam));
+    let spam_from = |store: &Store| -> Option<Mailbox> {
+        store
+            .connection
+            .query_row("SELECT spam_from FROM threads WHERE id = 2", [], |row| {
+                row.get(0)
+            })
+            .unwrap()
+    };
+    assert_eq!(spam_from(&store), Some(Mailbox::Archive));
+    store
+        .set_thread_state(ThreadId(2), ThreadState::at(Mailbox::Inbox))
+        .unwrap();
+    assert_eq!(spam_from(&store), None);
+    // Only in Spam: anywhere else it isn't kept.
+    let elsewhere = ThreadState {
+        spam_from: Some(Mailbox::Archive),
+        ..ThreadState::at(Mailbox::Later)
+    };
+    store.set_thread_state(ThreadId(2), elsewhere).unwrap();
+    assert_eq!(spam_from(&store), None);
+    // A mailbox there isn't is refused.
+    let refused = store
+        .connection
+        .execute("UPDATE threads SET spam_from = 'folder' WHERE id = 1", []);
+    assert!(refused.is_err());
 }
 
 #[test]

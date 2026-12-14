@@ -373,6 +373,10 @@ pub struct ThreadState {
     /// were blocked: put back, it stays where it is then (`Store::put_back`); `None`, mail that
     /// came in since, it goes where new mail takes it. `None` anywhere else.
     pub blocked_from: Option<Mailbox>,
+    /// In Spam, where it goes back to as it's marked not spam (`q`): the drawer it was moved
+    /// there from (`x`, `Mailbox::SPAM_FROM`); `None`, mail that came in as spam, which goes where
+    /// new mail from its sender goes. `None` anywhere else.
+    pub spam_from: Option<Mailbox>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -388,6 +392,7 @@ impl ThreadState {
             mailbox: Some(mailbox),
             trash: None,
             blocked_from: None,
+            spam_from: None,
         }
     }
 }

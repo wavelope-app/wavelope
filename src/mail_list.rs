@@ -1363,8 +1363,11 @@ impl MailList {
             .split_whitespace()
             .collect::<Vec<_>>()
             .join(" ");
-        // In Blocked, everyone's blocked: none of them is new.
-        let new_sender = !email.sender_approved && !outgoing && email.mailbox != Mailbox::Blocked;
+        // In Blocked, everyone's blocked: none of them is new. In Spam, spam goes before a
+        // sender being new: their name's as anyone's, as their band is Spam's (`email_view.rs`).
+        let new_sender = !email.sender_approved
+            && !outgoing
+            && !matches!(email.mailbox, Mailbox::Blocked | Mailbox::Junk);
         // In search results and on a contact's page, where each thread is.
         let searching = matches!(self.mode, ListMode::Search(_) | ListMode::Contact(_));
         // Where a search result's thread is (a thread of only mine: Sent, or Drafts).

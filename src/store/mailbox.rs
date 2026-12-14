@@ -48,6 +48,18 @@ impl Mailbox {
         Mailbox::ReadLater,
     ];
 
+    /// Where a thread moved to Spam goes back to as it's marked not spam, if it was there
+    /// (`ThreadState::spam_from`): every drawer but Spam, Blocked and the Trash. From anywhere
+    /// else (mail that came in as spam, or the Trash), where new mail from its sender goes.
+    pub const SPAM_FROM: [Mailbox; 6] = [
+        Mailbox::Inbox,
+        Mailbox::News,
+        Mailbox::Later,
+        Mailbox::Archive,
+        Mailbox::NewsArchive,
+        Mailbox::ReadLater,
+    ];
+
     /// Every mailbox.
     pub const ALL: [Mailbox; 11] = [
         Mailbox::Inbox,

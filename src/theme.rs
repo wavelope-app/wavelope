@@ -135,9 +135,11 @@ pub struct Theme {
     pub fold_lining_light: Hsla,
     pub fold_lining: Hsla,
     pub fold_shadow: Hsla,
-    /// Spam, and anything else that warns.
+    /// Spam, and anything else that warns; the band over mail in Spam on its background, inside
+    /// its border (as a new sender's is in purple).
     pub danger: Hsla,
     pub danger_background: Hsla,
+    pub danger_border: Hsla,
     /// Something done well: a message marked read after it's been open a while.
     pub success: Hsla,
     /// The frame around the page (the toolbar, and down the window's sides): a gradient from
@@ -384,6 +386,7 @@ impl Theme {
             fold_shadow: oklch(0.300, 0.050, 255.).hsla().alpha(0.30),
             danger: oklch(0.560, 0.190, 25.).into(),
             danger_background: oklch(0.955, 0.025, 25.).into(),
+            danger_border: oklch(0.780, 0.100, 25.).into(),
             success: oklch(0.560, 0.140, 150.).into(),
             frame_top: oklch(0.620, 0.120, 225.).into(),
             frame_bottom: oklch(0.420, 0.140, 258.).into(),
@@ -483,6 +486,7 @@ impl Theme {
             fold_shadow: oklch(0., 0., 0.).hsla().alpha(0.50),
             danger: oklch(0.720, 0.165, 25.).into(),
             danger_background: oklch(0.300, 0.050, 25.).into(),
+            danger_border: oklch(0.450, 0.110, 25.).into(),
             success: oklch(0.780, 0.135, 155.).into(),
             frame_top: oklch(0.420, 0.070, 225.).into(),
             frame_bottom: oklch(0.290, 0.080, 258.).into(),

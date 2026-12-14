@@ -1,7 +1,8 @@
 //! Spam, a drawer with an icon for a name; and the lookalike's invoice, written in Maria's thread
 //! and held out of it into Spam: the band says where it was written (a link to it), `s` puts it
-//! back, ⌘Z holds it out again. `q` approves a sender in Spam and takes their message out of it.
-//! A message in Spam in a window of its own is the VM's.
+//! back, ⌘Z holds it out again. A message in Spam has Spam's red band over it, a new sender's
+//! too, and isn't stamped New sender; `q` (or the band's Not spam) takes it out, back where it
+//! was, its sender as they were. A message in Spam in a window of its own is the VM's.
 
 use std::time::Duration;
 
@@ -106,35 +107,125 @@ pub fn run(ui: &mut Ui) -> Checked {
     let listed = ui.log_since("loaded 4 emails in junk");
     ui.check("listed there again", listed)?;
 
-    ui.step("q approves a new sender in Spam, and their message comes out of it to Sort through");
+    ui.step(
+        "A new sender's message in Spam has Spam's red band over it, not a new sender's, and is stamped Spam alone",
+    );
     let prize = ui.id_of("You have won €1,000,000");
+    let new_sender = "select c.approved from contacts c
+         join contact_addresses a on a.contact_id = c.id
+         where a.address = 'claims@lottery-intl.biz'";
     ui.key("g j");
     let selected = ui.selected();
     ui.equals("g j: the prize, the second", selected, Some(prize))?;
+    let approved = ui.sql(new_sender);
+    ui.equals("from a new sender", approved.as_str(), "0")?;
+    ui.log_mark();
+    ui.key_logs("enter", "Return opens it", &format!("opened email {prize}"))?;
+    ui.wait(ms(300));
+    let band = ui.at_since(&format!("band of email {prize}"));
+    ui.check("a band over it", band.is_some())?;
+    let not_spam = ui.at_since("not spam button");
+    ui.check("Spam's: with Not spam", not_spam.is_some())?;
+    let approve = ui.at_since("approve button");
+    ui.check("not a new sender's: no Approve", approve.is_none())?;
+    let block = ui.at_since("block button");
+    ui.check("and Block", block.is_some())?;
+    let spam = ui.labeled(prize, "Spam");
+    ui.check("stamped Spam", spam)?;
+    let new = ui.labeled(prize, "New sender");
+    ui.check("not New sender: spam goes first", !new)?;
+    ui.shot("spam-band");
+
+    ui.step(
+        "q: not spam. It comes out of Spam to Sort through, where it'd have gone, its sender still new; ⌘Z puts it back",
+    );
+    let next = ui.id_of("Vyhrali ste nový iPhone!");
     ui.key_logs(
         "q",
-        "q approves its sender",
-        "approved sender claims@lottery-intl.biz",
+        "q: not spam",
+        &format!("marked email {prize} not spam"),
     )?;
     let moved = ui.log_since(&format!("moved email {prize} to inbox"));
-    ui.check("and moves it to Sort through", moved)?;
+    ui.check("it moves to Sort through", moved)?;
     let mailbox = ui.mailbox_of(prize);
     ui.equals("in the inbox", mailbox.as_str(), "inbox")?;
+    let approved = ui.sql(new_sender);
+    ui.equals("its sender still new", approved.as_str(), "0")?;
     let flew = ui.log_since(&format!("flew email {prize} to inbox"));
     ui.check("its envelope flies to Sort through's drawer", flew)?;
-    let listed = ui.log_since("loaded 3 emails in junk");
-    ui.check("Spam lists 3 now", listed)?;
+    let went_on = ui.log_since(&format!("opened email {next}"));
+    ui.check("the page goes on to the message under it in Spam", went_on)?;
     ui.wait(ms(1300));
     ui.key_logs(
         "cmd-z",
         "⌘Z undoes it",
-        &format!("undid Approved claims@lottery-intl.biz of email {prize}"),
+        &format!("undid Not spam of email {prize}"),
     )?;
     let mailbox = ui.mailbox_of(prize);
     ui.equals("back in Spam", mailbox.as_str(), "junk")?;
+
+    ui.step(
+        "An approved sender's message archived, then moved to Spam: the band's Not spam takes it back to the archive",
+    );
+    let build = ui.id_of("[waterway] Build passed on main");
+    ui.key_logs("escape", "Escape: Spam's list", "showed list")?;
+    ui.key_logs("shift-a", "⇧A shows the archive", "showed tab archive")?;
+    let newer = ui.sql(&format!(
+        "select count(*) from threads where mailbox = 'archive' and latest_at >
+           (select t.latest_at from threads t join emails e on e.thread_id = t.id
+            where e.id = {build})"
+    ));
+    ui.key(&format!("g{}", " j".repeat(newer.parse().unwrap())));
+    let selected = ui.selected();
+    ui.equals("the forge's build passing selected", selected, Some(build))?;
+    ui.key_logs(
+        "x",
+        "x asks first: the forge is approved",
+        &format!("asked about moving email {build} to spam"),
+    )?;
+    ui.key_logs(
+        "enter",
+        "Return: to Spam",
+        &format!("moved email {build} to spam"),
+    )?;
+    let from = ui.sql(&format!(
+        "select t.spam_from from threads t join emails e on e.thread_id = t.id
+         where e.id = {build}"
+    ));
+    ui.equals(
+        "its thread remembers it was archived",
+        from.as_str(),
+        "archive",
+    )?;
+    ui.wait(ms(1300));
+    ui.key_logs("shift-x", "⇧X shows Spam", "showed tab junk")?;
+    ui.key("shift-g");
+    let selected = ui.selected();
+    ui.equals("G: the build's, the oldest in Spam", selected, Some(build))?;
+    ui.log_mark();
+    ui.key_logs("enter", "Return opens it", &format!("opened email {build}"))?;
+    ui.wait(ms(300));
+    let band = ui.at_since(&format!("band of email {build}"));
+    // Where the prize's was: its position isn't logged again.
+    let button = ui.at("not spam button");
+    ui.check(
+        "Spam's band is over an approved sender's message too, with Not spam",
+        band.is_some() && button.is_some(),
+    )?;
+    ui.shot("spam-band-approved");
+    ui.log_mark();
+    ui.click(button.unwrap());
+    let marked = ui.log_since(&format!("marked email {build} not spam"));
+    ui.check("a click on Not spam: not spam", marked)?;
+    let archived = ui.log_since(&format!("archived email {build}"));
+    ui.check("back in the archive", archived)?;
+    let mailbox = ui.mailbox_of(build);
+    ui.equals("in the database too", mailbox.as_str(), "archive")?;
+    let flew = ui.log_since(&format!("flew email {build} to archive"));
+    ui.check("its envelope flies to the archive's drawer", flew)?;
     let approved = ui.sql(
         "select c.approved from contacts c join contact_addresses a on a.contact_id = c.id
-         where a.address = 'claims@lottery-intl.biz'",
+         where a.address = 'notifications@forge.dev'",
     );
-    ui.equals("its sender new again", approved.as_str(), "0")
+    ui.equals("the forge still approved", approved.as_str(), "1")
 }

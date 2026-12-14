@@ -188,8 +188,9 @@ impl Store {
             let place: Option<(ThreadState, Option<ThreadId>)> = store
                 .connection
                 .prepare_cached(
-                    "SELECT mailbox, trashed_from, trashed_at, blocked_from, held_out_of
-                                 FROM threads WHERE id = ?1",
+                    "SELECT mailbox, trashed_from, trashed_at, blocked_from, spam_from,
+                            held_out_of
+                     FROM threads WHERE id = ?1",
                 )?
                 .query_row([held], |row| {
                     Ok((super::changes::read_state(row)?, row.get("held_out_of")?))

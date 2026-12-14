@@ -337,6 +337,7 @@ impl Store {
                     mailbox: back,
                     trash: None,
                     blocked_from: None,
+                    spam_from: None,
                 },
             )?;
         }

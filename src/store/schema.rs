@@ -518,6 +518,9 @@ pub(super) const MIGRATIONS: &[&str] = &[
      WHERE e.role = 'received' AND t.also_in IS NOT NULL
      ORDER BY e.id;
      UPDATE threads SET mailbox = 'read_later', also_in = NULL WHERE also_in IS NOT NULL;",
+    // 19: Where a thread in Spam goes back to as it's marked not spam (Phase 5.8): the drawer it
+    // was moved there from (`x`); none, mail that came in as spam, where new mail goes.
+    "ALTER TABLE threads ADD COLUMN spam_from TEXT REFERENCES mailboxes (role);",
 ];
 
 /// Takes the database to version `to` with `sql`, in one transaction, which it commits only if

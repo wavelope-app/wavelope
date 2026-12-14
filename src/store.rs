@@ -654,11 +654,23 @@ impl Store {
     // MARK: Senders
 
     /// Whether `email`'s remote content may load: only for my own mail, or a sender who's
-    /// approved and not blocked. Anything else blocks it: a new sender, no sender at all, an
-    /// error reading it.
+    /// approved and not blocked, out of Spam. Anything else blocks it: a new sender, no sender at
+    /// all, anything in Spam (spam goes before who sent it: a known sender's name on it may be
+    /// a lie), an error reading it.
     pub fn remote_content(&self, email: &Email) -> RemoteContent {
         if email.is_outgoing() {
             return RemoteContent::Allowed;
+        }
+        // Where its thread is now, not where it was as it was read.
+        let in_spam = self
+            .connection
+            .prepare_cached(
+                "SELECT t.mailbox IS 'junk' FROM emails e JOIN threads t ON t.id = e.thread_id
+                 WHERE e.id = ?1",
+            )
+            .and_then(|mut statement| statement.query_row([email.id], |row| row.get(0)));
+        if !matches!(in_spam, Ok(false)) {
+            return RemoteContent::Blocked;
         }
         match self.sender_of(email.id) {
             Ok(Some(sender)) if sender.approved && !sender.blocked => RemoteContent::Allowed,

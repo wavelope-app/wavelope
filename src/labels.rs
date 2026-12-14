@@ -115,9 +115,9 @@ impl Label {
 /// The labels of a thread (or of a message on its own) from where it is (`ThreadState::mailbox`)
 /// and who sent its messages (`None`: me, or no one on record): Spam, Get back to, Read later,
 /// the archives (the Inbox's and News's), the Trash or Blocked; someone not approved yet (as a
-/// list has them: not in Blocked), or blocked; a newsletter, in News's drawers or from a news
-/// sender, wherever it is. Each once, in `Label::ALL`'s order. Sort through, the latest news and
-/// no drawer (mine, in Sent) say nothing of where it is.
+/// list has them: not in Blocked, nor in Spam, which goes before it), or blocked; a newsletter,
+/// in News's drawers or from a news sender, wherever it is. Each once, in `Label::ALL`'s order.
+/// Sort through, the latest news and no drawer (mine, in Sent) say nothing of where it is.
 pub fn of<'a>(
     mailbox: Option<Mailbox>,
     senders: impl IntoIterator<Item = Option<&'a Sender>>,
@@ -139,7 +139,7 @@ pub fn of<'a>(
     for sender in senders.into_iter().flatten() {
         if sender.blocked {
             labels.push(Label::Blocked);
-        } else if !sender.approved && mailbox != Some(Mailbox::Blocked) {
+        } else if !sender.approved && !matches!(mailbox, Some(Mailbox::Blocked | Mailbox::Junk)) {
             labels.push(Label::NewSender);
         }
         if sender.news && !sender.blocked {
@@ -351,9 +351,11 @@ mod tests {
         );
         // Where it is first, then who sent it.
         assert_eq!(
-            of(Some(Mailbox::Junk), [Some(&new)]),
-            [Label::Spam, Label::NewSender]
+            of(Some(Mailbox::Trash), [Some(&new)]),
+            [Label::Deleted, Label::NewSender]
         );
+        // In Spam, spam goes before a sender being new (as in a list).
+        assert_eq!(of(Some(Mailbox::Junk), [Some(&new)]), [Label::Spam]);
         // Blocked: once, where it is and who sent it both; in Blocked, a sender not approved
         // isn't new there (as in a list).
         assert_eq!(
@@ -378,10 +380,13 @@ mod tests {
         assert_eq!(of(Some(Mailbox::Archive), thread), [Label::Archived]);
         let thread = [Some(&new), Some(&approved), Some(&new), None];
         assert_eq!(
-            of(Some(Mailbox::Junk), thread),
-            [Label::Spam, Label::NewSender]
+            of(Some(Mailbox::Later), thread),
+            [Label::GetBackTo, Label::NewSender]
         );
-        assert_eq!(names(&of(Some(Mailbox::Junk), thread)), "Spam, New sender");
+        assert_eq!(
+            names(&of(Some(Mailbox::Later), thread)),
+            "Get back to, New sender"
+        );
         assert_eq!(names(&[]), "none");
     }
 
