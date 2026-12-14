@@ -153,7 +153,7 @@ pub fn panel(max_height: Pixels, cx: &App) -> impl IntoElement {
     let theme = theme(cx);
     theme::menu_panel(cx)
         .id("help")
-        .w(px(460.))
+        .w(px(478.))
         .max_h(max_height)
         .overflow_y_scroll()
         .px(px(14.))
@@ -182,7 +182,7 @@ pub fn panel(max_height: Pixels, cx: &App) -> impl IntoElement {
                         .items_center()
                         .gap(px(12.))
                         .py(px(3.))
-                        .child(div().w(px(124.)).flex_none().flex().gap(px(4.)).children(
+                        .child(div().w(px(142.)).flex_none().flex().gap(px(4.)).children(
                             keys.iter().map(|key| {
                                 div()
                                     .px(px(5.))
