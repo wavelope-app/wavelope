@@ -328,11 +328,11 @@ pub fn run(ui: &mut Ui) -> Checked {
     let below_top = picture.1 - top;
     ui.check(
         &format!(
-            "her picture beside her message, {} across, level with the top of the sheet (its \
+            "her picture beside her message, {} across, centred on the sheet's first line (its \
              middle {below_top} down)",
             crate::margin::PICTURE
         ),
-        (below_top - (crate::margin::PICTURE / 2.) as i32).abs() <= 1,
+        (below_top - (crate::margin::PICTURE_TOP + crate::margin::PICTURE / 2.) as i32).abs() <= 1,
     )?;
     let name = ui
         .at(&format!("name of email {message}"))

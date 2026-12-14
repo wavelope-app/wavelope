@@ -72,11 +72,11 @@ pub fn run(ui: &mut Ui) -> Checked {
     let below_top = picture.1 - (sheet.1 - 14);
     ui.check(
         &format!(
-            "Maria's picture, {} across, level with the top of the sheet (its middle {below_top} \
+            "Maria's picture, {} across, centred on the sheet's first line (its middle {below_top} \
              down)",
             crate::margin::PICTURE
         ),
-        (below_top - (crate::margin::PICTURE / 2.) as i32).abs() <= 1,
+        (below_top - (crate::margin::PICTURE_TOP + crate::margin::PICTURE / 2.) as i32).abs() <= 1,
     )?;
     let face = ui.is_face(picture, crate::margin::PICTURE);
     ui.check(

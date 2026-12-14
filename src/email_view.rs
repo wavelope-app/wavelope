@@ -179,7 +179,7 @@ impl Render for DateTooltip {
 struct Message {
     email: Email,
     sender: Option<Sender>,
-    /// Who it went to, at the top of its sheet (`memo.rs`): `None` for most mail.
+    /// Who it went to, at the top of its sheet (`memo.rs`): `None` for mail naming no one.
     memo: Option<Memo>,
     /// The text to select and copy.
     texts: Texts,

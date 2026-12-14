@@ -1,8 +1,7 @@
-//! Who wrote a message, beside its sheet, as in a conversation: their picture (their contact's,
-//! or their face: `avatars.rs`; mine, my card's: `Contact::me`), their name and when it came, in
-//! the margin on the left of their sheet; mine on the right of mine (and of a message being
-//! written). The
-//! address isn't there: a new or blocked sender's is in the band over the thread
+//! Who wrote a message, beside its sheet, as in a conversation: their picture (their contact's, or
+//! their face: `avatars.rs`; mine, my card's: `Contact::me`), their name and when it came, in the
+//! margin on the left of their sheet; mine on the right of mine (and of a message being written).
+//! The address isn't there: a new or blocked sender's is in the band over the thread
 //! (`EmailView::render_band`). Where the margins have no room for a name (a message's own window),
 //! only the picture is in the margin, and the name and the date are on a line above the sheet, on
 //! its side.
@@ -19,8 +18,11 @@ use crate::store::{ContactId, EmailId};
 use crate::theme::{Theme, UI_SCALE, ui_px};
 use crate::ui::{self, icon};
 
-/// The picture beside a sheet, across: its top the sheet's.
+/// The picture beside a sheet, across.
 pub const PICTURE: f32 = 52.;
+/// How far below the sheet's top the picture is: centred on its first line, its memo's To (24 down,
+/// 24 high: `email_view.rs`, `memo.rs`), as the gold dot is (`references/picture-margin.html`).
+pub const PICTURE_TOP: f32 = 10.;
 /// The line above a sheet, without room in the margin: its height, and the room under it.
 const LINE_HEIGHT: f32 = 24. * UI_SCALE;
 const LINE_GAP: f32 = 8.;
@@ -119,10 +121,10 @@ pub fn picture(size: f32, theme: &Theme) -> Div {
 }
 
 /// `sheet`, `width` wide, with who wrote it beside it on their side: in the margin (as wide as
-/// `layout` has it), the picture level with the sheet's top, and under it the name and when; or,
-/// without room for names there, the picture alone in the margin and the name and when on a
-/// line above the sheet. Without a picture, the name and when start at the sheet's top (or the
-/// margin is empty).
+/// `layout` has it), the picture centred on the sheet's first line (`PICTURE_TOP`), and under it
+/// the name and when; or, without room for names there, the picture alone in the margin and the
+/// name and when on a line above the sheet. Without a picture, the name and when start at the
+/// sheet's top (or the margin is empty).
 pub fn beside(sheet: AnyElement, width: f32, who: Who, layout: Layout, theme: &Theme) -> Div {
     let mine = who.side == Side::Mine;
     let link = who.contact;
@@ -148,9 +150,14 @@ pub fn beside(sheet: AnyElement, width: f32, who: Who, layout: Layout, theme: &T
         } else {
             -(margin + MARGIN_GAP)
         };
+        let top = if who.picture.is_some() {
+            PICTURE_TOP
+        } else {
+            0.
+        };
         let column = div()
             .absolute()
-            .top_0()
+            .top(px(top))
             .left(px(left))
             .w(px(margin))
             .flex()
