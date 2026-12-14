@@ -3,9 +3,10 @@
 //! alphabetical order under their letters, and the keys through it (⌃D and ⌃U gliding half a
 //! page); a contact's page (their card, the switch between the Inbox and News, `q`, `s` and `e`
 //! moving them to another drawer, their picture flying there as their card folds, a new sender's
-//! Approve, their mail under it, their group's drawer pulled out), opened from the index and from
-//! a message (its name, picture and band's address), and back from it; the search there, which
-//! finds anyone (`OR`, in capitals, either), no card selected until Return or ↓.
+//! Approve, their mail under it, their group's drawer pulled out, `h` and `l` to the one before
+//! and after), opened from the index and from a message (its name, picture and band's address),
+//! and back from it; the search there, which finds anyone (`OR`, in capitals, either), no card
+//! selected until Return or ↓.
 
 use std::time::Duration;
 
@@ -27,6 +28,9 @@ pub fn run(ui: &mut Ui) -> Checked {
     let emma = id_of(ui, "emma@talenthub.io");
     let kevin = id_of(ui, "kevin@growthloop-mail.com");
     let jana = id_of(ui, "jana.novakova@zoznam.sk");
+    let launchpad = id_of(ui, "daily@launchpad.example");
+    let maria = id_of(ui, "maria@acme-design.com");
+    let lukas = id_of(ui, "lukas@bergerconsulting.de");
     let group_count = |ui: &Ui, group: &str| -> String {
         let flags = match group {
             "approved" => "approved and not blocked",
@@ -434,6 +438,62 @@ pub fn run(ui: &mut Ui) -> Checked {
     let listed = ui.at(&format!("contact {jana} in the list")).is_some();
     ui.check("Jana selected there", listed)?;
 
+    ui.step(
+        "On a contact's page, l and h open the next and the previous on the index, as they go \
+         from thread to thread while reading; back lands on the one open, selected there",
+    );
+    ui.key_logs(
+        "enter",
+        "Return: Jana's page again",
+        &format!("showed contact {jana}"),
+    )?;
+    ui.log_mark();
+    ui.key_logs(
+        "l",
+        "l: the next on the index, Launchpad Daily",
+        &format!("showed contact {launchpad}"),
+    )?;
+    let loaded = ui.log_since(&format!("emails for contact {launchpad}"));
+    ui.check("their mail under their card", loaded)?;
+    let pulled_out = ui.pulled_out();
+    ui.equals("their drawer pulled out", pulled_out.as_str(), "approved")?;
+    ui.key_logs(
+        "l",
+        "l again: Maria Chen",
+        &format!("showed contact {maria}"),
+    )?;
+    ui.key_logs(
+        "h",
+        "h: back to Launchpad Daily",
+        &format!("showed contact {launchpad}"),
+    )?;
+    ui.wait(ms(600));
+    ui.shot("next-contact");
+    ui.key_logs("escape", "Escape: the index", "showed contacts")?;
+    ui.wait(ms(100));
+    let dot = last_dot(ui);
+    let theirs = format!("gold dot on contact {launchpad}");
+    ui.equals(
+        "Launchpad Daily selected there, not Jana",
+        dot.as_deref(),
+        Some(theirs.as_str()),
+    )?;
+    ui.key_logs(
+        "shift-g",
+        "G: the last, Tomáš Kováč",
+        &format!("selected contact {last}"),
+    )?;
+    ui.key_logs(
+        "enter",
+        "Return: his page",
+        &format!("showed contact {last}"),
+    )?;
+    ui.log_mark();
+    ui.key("l");
+    let shown = ui.log_since("showed contact ");
+    ui.check("l on the last: no one after him, his page stays", !shown)?;
+    ui.key_logs("escape", "Escape: the index", "showed contacts")?;
+
     ui.step("A newsletter opened from its sender's page is under News, its drawers over it");
     let dennik = id_of(ui, "newsletter@dennikrano.sk");
     ui.key_logs("g", "g: Denník Ráno", &format!("selected contact {dennik}"))?;
@@ -456,6 +516,49 @@ pub fn run(ui: &mut Ui) -> Checked {
     ui.shot("contact-newsletter");
     ui.key_logs("escape", "Escape: back to their page", "showed list")?;
     ui.key_logs("escape", "and to the index", "showed contacts")?;
+
+    ui.step(
+        "Approved on her page, a new sender keeps her place on New senders' index: l goes on to \
+         the next new sender, as after sorting a message from its page",
+    );
+    ui.key_logs(
+        "cmd-shift-s",
+        "⌘⇧S: New senders, the first selected",
+        &format!("selected contact {emma}"),
+    )?;
+    ui.key_logs(
+        "enter",
+        "Return: Emma's page",
+        &format!("showed contact {emma}"),
+    )?;
+    ui.key_logs(
+        "q",
+        "q approves her",
+        &format!("moved contact {emma} to drawer approved"),
+    )?;
+    ui.wait(ms(1300));
+    ui.key_logs(
+        "l",
+        "l: the next new sender, Lukas Berger",
+        &format!("showed contact {lukas}"),
+    )?;
+    let pulled_out = ui.pulled_out();
+    ui.equals("his drawer pulled out", pulled_out.as_str(), "new senders")?;
+    ui.log_mark();
+    ui.key("h");
+    let shown = ui.log_since("showed contact ");
+    ui.check("h: no new sender before him now", !shown)?;
+    ui.key_logs(
+        "cmd-z",
+        "⌘Z: Emma a new sender again",
+        &format!("undid moving contact {emma} to drawer approved"),
+    )?;
+    ui.key_logs(
+        "h",
+        "h: her page, before his",
+        &format!("showed contact {emma}"),
+    )?;
+    ui.key_logs("escape", "Escape: New senders' index", "showed contacts")?;
 
     ui.step("A new sender's name, picture or address beside their message opens their page; back goes back to the message");
     ui.key_logs("cmd-1", "⌘1: the Inbox", "showed tab inbox")?;
@@ -501,6 +604,18 @@ pub fn run(ui: &mut Ui) -> Checked {
     ui.click(picture);
     let shown = ui.log_since(&format!("showed contact {emma}"));
     ui.check("and on their picture", shown)?;
+    // Opened from a message, h and l go through their drawer, the one pulled out; back still
+    // goes to the message (at the end of the next step).
+    ui.key_logs(
+        "l",
+        "l: the next in their drawer, New senders: Lukas Berger",
+        &format!("showed contact {lukas}"),
+    )?;
+    ui.key_logs(
+        "h",
+        "h: back to their page",
+        &format!("showed contact {emma}"),
+    )?;
 
     ui.step(
         "On their page, q approves them, not their message: their card folds onto their \
@@ -644,7 +759,6 @@ pub fn run(ui: &mut Ui) -> Checked {
         "In Contacts, the search finds contacts, by name or address, diacritics aside; \
          back from one goes back to them",
     );
-    let maria = id_of(ui, "maria@acme-design.com");
     ui.key_logs("cmd-4", "⌘4: the contacts", "showed tab contacts")?;
     ui.key_logs("/", "/ opens the search", "showed search")?;
     ui.wait(Duration::from_millis(100));

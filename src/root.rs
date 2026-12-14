@@ -36,6 +36,7 @@ use crate::compose::{ComposeEvent, ComposeKind, ComposeView, Place, save_before_
 use crate::confirm::{self, Asking, Asks, Words};
 use crate::contact_editor::{ContactEditor, ContactEditorEvent};
 use crate::contact_list::{ContactList, ContactListEvent};
+use crate::contacts;
 use crate::debug_log;
 use crate::email_view::EmailView;
 use crate::email_window;
@@ -1388,6 +1389,54 @@ impl Root {
         }
     }
 
+    /// l on a contact's page: the next contact's page.
+    fn next_contact(&mut self, _: &NextContact, window: &mut Window, cx: &mut Context<Self>) {
+        self.step_contact(true, window, cx);
+    }
+
+    /// h on a contact's page: the one before.
+    fn previous_contact(
+        &mut self,
+        _: &PreviousContact,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.step_contact(false, window, cx);
+    }
+
+    /// The page of the contact after (or before) the one whose page it is, as h and l go from
+    /// thread to thread while reading. Opened from the index (their drawer's, or the search's),
+    /// the one after them there, selected there for back to land on; moved to another drawer on
+    /// their page, the one after where they were. Opened from elsewhere (a message), the one
+    /// after them in their drawer, the one pulled out. Back still goes where it went.
+    fn step_contact(&mut self, forward: bool, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(contact) = self.list.read(cx).contact().cloned() else {
+            return;
+        };
+        let from_index = (self.back.last()).is_none_or(|back| matches!(back.page, Page::Contacts));
+        let next = if from_index {
+            // Read again: an edit on their page leaves it as it was.
+            self.contacts.update(cx, |contacts, cx| {
+                contacts.reload(cx);
+                contacts.neighbor(&contact, forward)
+            })
+        } else {
+            let mut theirs = (cx.global::<Store>().contacts())
+                .log_err("load the contacts")
+                .unwrap_or_default();
+            theirs.retain(|other| other.status() == contact.status());
+            contacts::neighbor(&theirs, &contact, forward)
+        };
+        let Some(next) = next else {
+            return;
+        };
+        if from_index {
+            self.contacts
+                .update(cx, |contacts, cx| contacts.select(next, cx));
+        }
+        self.show_contact(next, false, window, cx);
+    }
+
     // MARK: Tabs
 
     /// Tab, ⇧Tab: the tab's next drawer (or the one before), and around
@@ -2456,6 +2505,8 @@ impl Render for Root {
                     .on_action(cx.listener(Self::forward))
                     .on_action(cx.listener(Self::next_thread))
                     .on_action(cx.listener(Self::previous_thread))
+                    .on_action(cx.listener(Self::next_contact))
+                    .on_action(cx.listener(Self::previous_contact))
                     .on_action(cx.listener(Self::delete_thread))
             })
             // Only with something to undo and no question open: Edit → Undo is greyed out

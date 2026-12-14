@@ -58,6 +58,19 @@ pub fn sort(contacts: &mut [Contact]) {
     contacts.sort_by_cached_key(sort_key);
 }
 
+/// The contact after `contact` in `sorted` (in `sort`'s order), or before it: `h` and `l` on a
+/// contact's page. Whether or not they're among them: one moved to another drawer on their page
+/// still has their place, between those who were either side.
+pub fn neighbor(sorted: &[Contact], contact: &Contact, forward: bool) -> Option<ContactId> {
+    let key = sort_key(contact);
+    let mut others = (sorted.iter()).filter(|other| other.id != contact.id);
+    let found = match forward {
+        true => others.find(|other| sort_key(other) > key),
+        false => others.rfind(|other| sort_key(other) < key),
+    };
+    found.map(|other| other.id)
+}
+
 /// The letter a contact is listed under: its name's first (or its address's), without
 /// diacritics, in capitals; `#` for anything but a letter.
 pub fn letter(contact: &Contact) -> String {
@@ -255,6 +268,32 @@ mod tests {
         assert_eq!(letters, ["A", "B", "C", "C", "D", "Z"]);
         assert_eq!(letter(&contact(7, "", "1password@example.com")), "#");
         assert_eq!(letter(&contact(8, "Ľubo", "l@example.sk")), "L");
+    }
+
+    #[test]
+    fn a_contacts_neighbors_are_either_side_of_where_they_are_or_would_be() {
+        let mut contacts = vec![
+            contact(1, "Anna", "anna@example.com"),
+            contact(2, "Čestmír", "c@example.cz"),
+            contact(3, "Dana", "d@example.com"),
+        ];
+        sort(&mut contacts);
+        let next = |of: &Contact, forward| neighbor(&contacts, of, forward).map(|id| id.0);
+        assert_eq!(next(&contacts[1], true), Some(3));
+        assert_eq!(next(&contacts[1], false), Some(1));
+        assert_eq!(next(&contacts[2], true), None, "nothing after the last");
+        assert_eq!(next(&contacts[0], false), None, "nothing before the first");
+        // Moved out of the group on their page, Bob still has his place, between Anna and
+        // Čestmír; renamed there, he has the new name's.
+        let bob = contact(4, "Bob", "bob@example.com");
+        assert_eq!(next(&bob, true), Some(2));
+        assert_eq!(next(&bob, false), Some(1));
+        let renamed = contact(2, "Eva", "c@example.cz");
+        assert_eq!(next(&renamed, false), Some(3), "not their own old place");
+        assert_eq!(next(&renamed, true), None);
+        // The same name, in the order of their ids.
+        let twin = contact(5, "Dana", "dana@example.com");
+        assert_eq!(next(&twin, false), Some(3));
     }
 
     #[test]

@@ -83,6 +83,10 @@ const SECTIONS: &[Section] = &[
             ),
             (&["Esc"], "Unmark them (a key then acts on all marked)"),
             (&["⌘1–4"], "Inbox, Writings (Sent, Drafts), News, Contacts"),
+            (
+                &["h", "l"],
+                "On a contact's page: the previous, next contact",
+            ),
             (&["i"], "In Contacts: edit the contact"),
             (&["n"], "In Contacts: add one"),
             (

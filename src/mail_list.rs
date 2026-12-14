@@ -2290,8 +2290,13 @@ impl Render for MailList {
             .into_iter()
             .collect(),
         };
+        // A contact's page: h and l go from contact to contact there (`keys::NextContact`).
+        let context = match self.mode {
+            ListMode::Contact(_) => "MailList ContactPage",
+            _ => "MailList",
+        };
         div()
-            .key_context("MailList")
+            .key_context(context)
             .track_focus(&self.focus_handle)
             .on_action(cx.listener(Self::select_next))
             .on_action(cx.listener(Self::select_previous))

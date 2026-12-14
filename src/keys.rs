@@ -64,6 +64,8 @@ actions!(
         PreviousEmail,
         NextThread,
         PreviousThread,
+        NextContact,
+        PreviousContact,
         FirstEmail,
         LastEmail,
         ScrollDown,
@@ -278,6 +280,11 @@ pub fn bind_keys(cx: &mut App) {
         KeyBinding::new("shift-g", LastEmail, reading),
         KeyBinding::new("l", NextThread, reading),
         KeyBinding::new("h", PreviousThread, reading),
+        // On a contact's page, h and l to the contact before and after (on the index), as to
+        // threads while reading: in place of their mail list's dates (`mail_list.rs`, bound
+        // before these, at the same depth).
+        KeyBinding::new("l", NextContact, Some("ContactPage")),
+        KeyBinding::new("h", PreviousContact, Some("ContactPage")),
         KeyBinding::new("space", ScrollDown, reading),
         KeyBinding::new("shift-space", ScrollUp, reading),
         KeyBinding::new("down", ScrollDown, reading),

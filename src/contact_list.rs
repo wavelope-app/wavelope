@@ -492,6 +492,12 @@ impl ContactList {
         self.select_index(0, cx);
     }
 
+    /// The contact listed after `contact`, or before (`contacts::neighbor`): `h` and `l` on their
+    /// page, opened from here. Moved to another drawer there, from where they were.
+    pub fn neighbor(&self, contact: &Contact, forward: bool) -> Option<ContactId> {
+        contacts::neighbor(&self.contacts, contact, forward)
+    }
+
     /// Selects a contact's card, if it's listed.
     pub fn select(&mut self, id: ContactId, cx: &mut Context<Self>) {
         if let Some(index) = self.contacts.iter().position(|contact| contact.id == id) {
