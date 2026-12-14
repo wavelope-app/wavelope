@@ -82,19 +82,22 @@ struct Args {
     /// Fill a new database for the preview: threads that show who a message went to, at the top
     /// of Sort through (`sample::scenarios`), and pictures for some contacts (`sample::pictures`).
     preview: bool,
+    /// Give me this picture in a new database (`sample::pictures::give_me`): the preview's.
+    my_picture: Option<PathBuf>,
 }
 
 impl Args {
     /// `--db PATH` picks the database (default: Application Support); `--empty` leaves a new
     /// one without sample mail; `--mail FILE` fills a new one from a JSON file instead
     /// (`mail_file.rs`); `--preview` adds the preview's threads to it and gives some of its
-    /// contacts macOS's account pictures.
+    /// contacts macOS's account pictures; `--my-picture FILE` gives me that one.
     fn parse(args: impl Iterator<Item = std::ffi::OsString>) -> anyhow::Result<Self> {
         let mut options = Self {
             database: Store::default_path(),
             empty: false,
             mail: None,
             preview: false,
+            my_picture: None,
         };
         let mut args = args;
         while let Some(arg) = args.next() {
@@ -110,6 +113,7 @@ impl Args {
                 Some("--mail") => options.mail = Some(path()?),
                 Some("--empty") => options.empty = true,
                 Some("--preview") => options.preview = true,
+                Some("--my-picture") => options.my_picture = Some(path()?),
                 _ => anyhow::bail!("unknown argument {}", arg.to_string_lossy()),
             }
         }
@@ -130,6 +134,9 @@ impl Args {
                 if self.preview {
                     eprintln!("--preview fills only a new database");
                 }
+                if self.my_picture.is_some() {
+                    eprintln!("--my-picture is only for a new database");
+                }
                 return Ok(());
             }
             sample::seed_signatures(store)?;
@@ -146,6 +153,14 @@ impl Args {
                     let given = sample::pictures::give(store, &sample::pictures::macos(), &people)?;
                     debug_log(format_args!("gave {given} contacts pictures"));
                 }
+            }
+            // A picture that can't be read leaves me without: the database opens anyway.
+            if let Some(path) = &self.my_picture
+                && sample::pictures::give_me(store, path)
+                    .log_err(format_args!("give me {}", path.display()))
+                    .is_some()
+            {
+                debug_log(format_args!("gave me my picture"));
             }
             store.set_setting("initialized", "1")
         })?;
@@ -374,9 +389,47 @@ mod startup_tests {
             vec!["--db", "--empty"],
             vec!["--mail"],
             vec!["--db", ""],
+            vec!["--my-picture"],
         ] {
             assert!(Args::parse(args.into_iter().map(Into::into)).is_err());
         }
+    }
+
+    #[test]
+    fn my_picture_is_given_with_the_sample_mail_or_a_files() {
+        let dir = tempfile::tempdir().unwrap();
+        let picture = dir.path().join("avatar.jpg");
+        image::RgbImage::from_pixel(400, 300, image::Rgb([30, 120, 200]))
+            .save_with_format(&picture, image::ImageFormat::Jpeg)
+            .unwrap();
+        let file = dir.path().join("mail.json");
+        std::fs::write(
+            &file,
+            r#"{"format":1,"messages":[{"mailbox":"inbox",
+            "from":"a@example.com","received_at":"2026-01-01T10:00:00Z"}]}"#,
+        )
+        .unwrap();
+        let open = |name: &str, mail: Option<&PathBuf>, my_picture: &PathBuf| {
+            let args = Args {
+                database: dir.path().join(name),
+                empty: false,
+                mail: mail.cloned(),
+                preview: false,
+                my_picture: Some(my_picture.clone()),
+            };
+            let store = args.open().unwrap();
+            store.me().unwrap().unwrap().has_picture
+        };
+        assert!(
+            open("sample.sqlite", None, &picture),
+            "with the sample mail"
+        );
+        assert!(open("file.sqlite", Some(&file), &picture), "with a file's");
+        let none = dir.path().join("none.jpg");
+        assert!(
+            !open("none.sqlite", None, &none),
+            "none read: none, opened anyway"
+        );
     }
 
     #[test]
@@ -388,6 +441,7 @@ mod startup_tests {
             empty: false,
             mail: Some(file.clone()),
             preview: false,
+            my_picture: None,
         };
         assert!(args.open().is_err());
         let store = Store::open(&args.database).unwrap();

@@ -4,7 +4,8 @@
 # first. A fresh database (--preview) has threads at the top of Sort through whose subjects say
 # what they show, who a message went to (src/sample/scenarios.rs), and every other one of their
 # people and of the known contacts a picture, macOS's own account pictures
-# (src/sample/pictures.rs), so threads show people with one and with their face.
+# (src/sample/pictures.rs), so threads show people with one and with their face. Mine is
+# references/mail/avatar.jpg (outside Git), if it's there, whichever mail the database has.
 #   script/preview             a fresh database
 #   script/preview --keep      the database from the last preview, as it was left
 #   script/preview --no-build  the Waterway.app you have
@@ -48,6 +49,8 @@ fi
 args=(--db "$db")
 [[ -n "$mail" ]] && args+=(--mail "$mail")
 ((keep)) || args+=(--preview)
+me="$PWD/references/mail/avatar.jpg"
+((keep)) || [[ ! -f "$me" ]] || args+=(--my-picture "$me")
 open -n "$app" --args "${args[@]}"
 # Opening registers the build with Launch Services; only an installed Waterway.app should be.
 sleep 1

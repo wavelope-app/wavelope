@@ -3,7 +3,8 @@
 //! Mac it runs on, never kept in the repo. Every other one of the preview's people
 //! (`scenarios.rs`) gets one, then every other known contact, those written with most first, so
 //! the mail they're in has people with a picture and people with their face, with the sample
-//! mail or the mail from a file (`mail_file.rs`) alike.
+//! mail or the mail from a file (`mail_file.rs`) alike. And mine, from a file (`give_me`:
+//! `script/preview` gives the app `references/mail/avatar.jpg`, outside Git).
 
 use std::path::{Path, PathBuf};
 
@@ -78,6 +79,23 @@ pub fn give(store: &Store, pictures: &[PathBuf], first: &[ContactId]) -> Result<
     Ok(given)
 }
 
+/// Gives me (`Contact::me`) the picture in the file at `path` (the preview's,
+/// `references/mail/avatar.jpg`), as the editor keeps one.
+pub fn give_me(store: &Store, path: &Path) -> Result<()> {
+    let me = store
+        .me()?
+        .ok_or_else(|| anyhow!("there's no contact for me"))?;
+    store.save_contact(&ContactEdit {
+        id: Some(me.id),
+        name: me.name,
+        company: me.company,
+        addresses: me.addresses,
+        picture: PictureEdit::Set(kept(path)?),
+        ..ContactEdit::default()
+    })?;
+    Ok(())
+}
+
 /// The picture in the file at `path` as a contact's is kept: its middle, square, small, a PNG.
 fn kept(path: &Path) -> Result<Vec<u8>> {
     let bytes = std::fs::read(path)?;
@@ -135,6 +153,32 @@ mod tests {
             contact.has_picture && !contact.addresses.is_empty(),
             "kept as it was"
         );
+    }
+
+    #[test]
+    fn i_get_mine_from_a_file_and_no_one_else_does() {
+        let store = Store::open_in_memory().unwrap();
+        crate::sample::seed_at(&store, Utc::now()).unwrap();
+        let folder = tempfile::tempdir().unwrap();
+        let path = folder.path().join("avatar.jpg");
+        image::RgbImage::from_pixel(800, 600, image::Rgb([30, 120, 200]))
+            .save_with_format(&path, image::ImageFormat::Jpeg)
+            .unwrap();
+        give_me(&store, &path).unwrap();
+        let me = store.me().unwrap().unwrap();
+        assert!(me.has_picture);
+        assert_eq!((me.name.as_str(), me.primary()), ("Me", "me@example.com"));
+        let picture = store.contact_picture(me.id).unwrap().unwrap();
+        let picture = image::load_from_memory(&picture).unwrap();
+        let side = contact_picture::SIDE;
+        assert_eq!(picture.dimensions(), (side, side), "square, small");
+        let others = (store.contacts().unwrap().into_iter())
+            .filter(|contact| !contact.me && contact.has_picture)
+            .count();
+        assert_eq!(others, 0);
+        // Nor am I among the known contacts given macOS's pictures.
+        assert!(!store.known_contacts_by_mail().unwrap().contains(&me.id));
+        assert!(give_me(&store, &folder.path().join("none.jpg")).is_err());
     }
 
     #[test]
