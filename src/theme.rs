@@ -150,8 +150,10 @@ pub struct Theme {
     pub tab_pill: Hsla,
     pub tab_pill_text: Hsla,
     /// The drawers along the bottom of the page (`root/drawers.rs`), one with nothing in it
-    /// (`Theme::drawer_holding`), and the shadow one pulled out casts on the page. All but Sort
-    /// through and Get back to always look like an empty one (`Theme::drawer`).
+    /// (`Theme::drawer_holding`), and the shadow one pulled out casts on the page. Sort through
+    /// and Get back to (and the latest news and Read later, in theirs) lose their color empty;
+    /// the archives, Spam, Blocked and the Trash always look like an empty one
+    /// (`Theme::drawer`).
     pub sort_through: DrawerColors,
     pub get_back_to: DrawerColors,
     /// Sent's and Approved's drawers: a dark green, its letters white, the line under their
@@ -189,13 +191,12 @@ pub struct DrawerColors {
     pub stroke: Hsla,
 }
 
-/// The line under a list's name, a color of its own for each (the named drawers have theirs):
-/// Sent green, News blue, Drafts teal, Spam brown, Blocked purple, the Trash white, with a faint
-/// shadow under it where the page is nearly white too (`trash_shadow`).
+/// The line under a list's name, a color of its own for each of a tab's lists (the named drawers
+/// have theirs): Sent green, Drafts teal, Spam brown, Blocked purple, the Trash white, with a
+/// faint shadow under it where the page is nearly white too (`trash_shadow`).
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Sections {
     pub sent: Hsla,
-    pub news: Hsla,
     pub drafts: Hsla,
     pub spam: Hsla,
     pub blocked: Hsla,
@@ -252,14 +253,14 @@ fn empty_drawer(
 
 impl Theme {
     /// A list's own color: the line under its name over it, and its empty drawing's (`empty.rs`).
-    /// The named drawers' is their line's; the others' their own (`Sections`).
+    /// The named drawers' is their line's (News's as the inbox's: its archive gray, the latest
+    /// news yellow, Read later red); the others' their own (`Sections`).
     pub fn section(&self, mailbox: Mailbox) -> Hsla {
         match mailbox {
-            Mailbox::Inbox => self.sort_through.stroke,
-            Mailbox::Later => self.get_back_to.stroke,
-            Mailbox::Archive => self.gray.stroke,
+            Mailbox::Inbox | Mailbox::News => self.sort_through.stroke,
+            Mailbox::Later | Mailbox::ReadLater => self.get_back_to.stroke,
+            Mailbox::Archive | Mailbox::NewsArchive => self.gray.stroke,
             Mailbox::Sent => self.sections.sent,
-            Mailbox::News => self.sections.news,
             Mailbox::Drafts => self.sections.drafts,
             Mailbox::Junk => self.sections.spam,
             Mailbox::Blocked => self.sections.blocked,
@@ -275,23 +276,24 @@ impl Theme {
     }
 
     /// The colors of a drawer (`navigation::Tab::drawers`): Sort through's yellow, Get back to's
-    /// red, Sent's dark green; the others as an empty one is, full or not (white, a hairline round
-    /// it), the line under the archive's name gray, Drafts' its own.
+    /// red (and News's latest news and Read later the same), Sent's dark green; the others as an
+    /// empty one is, full or not (white, a hairline round it), the line under the archives' names
+    /// gray, Drafts' its own.
     pub fn drawer(&self, mailbox: Mailbox) -> DrawerColors {
         let plain = |stroke: Hsla| DrawerColors {
             stroke,
             ..self.empty_drawer
         };
         match mailbox {
-            Mailbox::Inbox => self.sort_through,
-            Mailbox::Later => self.get_back_to,
+            Mailbox::Inbox | Mailbox::News => self.sort_through,
+            Mailbox::Later | Mailbox::ReadLater => self.get_back_to,
             Mailbox::Sent => self.green,
             Mailbox::Drafts => plain(self.sections.drafts),
             Mailbox::Archive
+            | Mailbox::NewsArchive
             | Mailbox::Junk
             | Mailbox::Blocked
-            | Mailbox::Trash
-            | Mailbox::News => plain(self.gray.stroke),
+            | Mailbox::Trash => plain(self.gray.stroke),
         }
     }
 
@@ -405,7 +407,6 @@ impl Theme {
             ),
             sections: Sections {
                 sent: oklch(0.660, 0.160, 148.).into(),
-                news: oklch(0.640, 0.140, 240.).into(),
                 drafts: oklch(0.700, 0.110, 190.).into(),
                 spam: oklch(0.540, 0.085, 55.).into(),
                 blocked: oklch(0.580, 0.190, 305.).into(),
@@ -514,7 +515,6 @@ impl Theme {
             // A little darker and calmer on the dark page; the Trash's white as the text's.
             sections: Sections {
                 sent: oklch(0.700, 0.140, 150.).into(),
-                news: oklch(0.680, 0.120, 240.).into(),
                 drafts: oklch(0.720, 0.100, 190.).into(),
                 spam: oklch(0.620, 0.080, 60.).into(),
                 blocked: oklch(0.660, 0.150, 305.).into(),
@@ -706,8 +706,10 @@ macro_rules! icons {
 icons!(
     "alarm-clock",
     "archive",
+    "arrow-big-up",
     "building-2",
     "ban",
+    "bookmark",
     "check",
     "check-bold",
     "chevron-down",
@@ -722,6 +724,7 @@ icons!(
     "mail",
     "moon",
     "newspaper",
+    "option",
     "paperclip",
     "reply",
     "search",
@@ -752,21 +755,29 @@ mod tests {
     use super::*;
 
     #[test]
-    fn every_list_has_a_color_of_its_own() {
+    fn every_list_of_a_tab_s_has_a_color_of_its_own() {
+        use crate::navigation::Tab;
         for theme in [Theme::light(ThemeMode::Light), Theme::dark(ThemeMode::Dark)] {
-            let colors: Vec<Hsla> = Mailbox::ALL.map(|mailbox| theme.section(mailbox)).to_vec();
-            for (index, color) in colors.iter().enumerate() {
-                assert!(
-                    !colors[..index].contains(color),
-                    "{:?}",
-                    Mailbox::ALL[index]
-                );
+            for tab in Tab::ALL {
+                let lists = tab.drawers();
+                let colors: Vec<Hsla> = lists.iter().map(|list| theme.section(*list)).collect();
+                for (index, color) in colors.iter().enumerate() {
+                    assert!(!colors[..index].contains(color), "{:?}", lists[index]);
+                }
             }
-            // The named drawers' lines are theirs.
-            assert_eq!(
-                theme.section(Mailbox::Later),
-                theme.drawer(Mailbox::Later).stroke
-            );
+            // The named drawers' lines are theirs; News's are the inbox's.
+            for mailbox in [Mailbox::Later, Mailbox::ReadLater, Mailbox::News] {
+                assert_eq!(theme.section(mailbox), theme.drawer(mailbox).stroke);
+            }
+            let pairs = [
+                (Mailbox::NewsArchive, Mailbox::Archive),
+                (Mailbox::News, Mailbox::Inbox),
+                (Mailbox::ReadLater, Mailbox::Later),
+            ];
+            for (news, inbox) in pairs {
+                assert_eq!(theme.drawer(news), theme.drawer(inbox), "{news:?}");
+                assert_eq!(theme.section(news), theme.section(inbox), "{news:?}");
+            }
         }
         // White on the light page gets a shadow; nothing else needs one.
         let light = Theme::light(ThemeMode::Light);
@@ -797,7 +808,12 @@ mod tests {
                 ThemeMode::Dark => theme.background,
                 _ => theme.sheet,
             };
-            for mailbox in [Mailbox::Inbox, Mailbox::Later] {
+            for mailbox in [
+                Mailbox::Inbox,
+                Mailbox::Later,
+                Mailbox::News,
+                Mailbox::ReadLater,
+            ] {
                 let own = theme.drawer(mailbox);
                 assert_eq!(theme.drawer_holding(mailbox, 3), own);
                 let empty = theme.drawer_holding(mailbox, 0);
@@ -810,10 +826,11 @@ mod tests {
                 // Never green, its line: the drawer's own color.
                 assert_eq!(empty.stroke, own.stroke);
             }
-            // The archive, Spam, Blocked and the Trash look like that, full or not; the line
-            // under the archive's name stays gray.
+            // The archives, Spam, Blocked and the Trash look like that, full or not; the line
+            // under the archives' names stays gray.
             for mailbox in [
                 Mailbox::Archive,
+                Mailbox::NewsArchive,
                 Mailbox::Junk,
                 Mailbox::Blocked,
                 Mailbox::Trash,

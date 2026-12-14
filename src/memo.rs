@@ -391,7 +391,6 @@ mod tests {
             role,
             mailbox: Mailbox::Inbox,
             thread_mailbox: Some(Mailbox::Inbox),
-            also_in: None,
             seen: true,
             from: Address::new("Maria Chen", "maria@acme-design.com"),
             reply_to: reply_to.into(),

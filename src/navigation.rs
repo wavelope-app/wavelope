@@ -1,8 +1,9 @@
-//! Where each mailbox is in the window: a drawer along the bottom of a tab's pages, or a tab of
-//! its own. The toolbar's tabs are the Inbox, whose drawers are the archive, Sort through (the
-//! inbox itself), Get back to, Spam, Blocked and the Trash; Writings, whose drawers are Sent and
-//! Drafts; News, with none; and Contacts, no mailbox's, whose drawers are its groups: the
-//! approved, the new senders and the blocked (`ContactStatus::DRAWERS`).
+//! Where each mailbox is in the window: a drawer along the bottom of a tab's pages. The toolbar's
+//! tabs are the Inbox, whose drawers are the archive, Sort through (the inbox itself), Get back
+//! to, Spam, Blocked and the Trash; Writings, whose drawers are Sent and Drafts; News, whose
+//! drawers are its archive, the latest news (News itself) and Read later; and Contacts, no
+//! mailbox's, whose drawers are its groups: the approved, the new senders and the blocked
+//! (`ContactStatus::DRAWERS`).
 
 use crate::store::{ContactStatus, Mailbox};
 
@@ -71,16 +72,16 @@ impl Tab {
     pub const ALL: [Tab; 4] = [Tab::Inbox, Tab::Writings, Tab::News, Tab::Contacts];
 
     /// The tab a mailbox shows under: the inbox's drawers under the Inbox, Sent and Drafts under
-    /// Writings.
+    /// Writings, News's under News.
     pub fn of(mailbox: Mailbox) -> Tab {
         match mailbox {
             Mailbox::Sent | Mailbox::Drafts => Tab::Writings,
-            Mailbox::News => Tab::News,
+            mailbox if mailbox.is_news() => Tab::News,
             _ => Tab::Inbox,
         }
     }
 
-    /// The mailbox it opens on: Sort through, Sent, News. Contacts is no mailbox's.
+    /// The mailbox it opens on: Sort through, Sent, the latest news. Contacts is no mailbox's.
     pub fn mailbox(self) -> Option<Mailbox> {
         match self {
             Tab::Inbox => Some(Mailbox::Inbox),
@@ -90,13 +91,14 @@ impl Tab {
         }
     }
 
-    /// The mailboxes' drawers along the bottom of its pages, in their order. News has none, and
-    /// Contacts' are its groups (`drawer_row`).
+    /// The mailboxes' drawers along the bottom of its pages, in their order. Contacts' are its
+    /// groups (`drawer_row`).
     pub fn drawers(self) -> &'static [Mailbox] {
         match self {
             Tab::Inbox => &Mailbox::DRAWERS,
             Tab::Writings => &Mailbox::WRITINGS,
-            Tab::News | Tab::Contacts => &[],
+            Tab::News => &Mailbox::NEWS,
+            Tab::Contacts => &[],
         }
     }
 
@@ -157,6 +159,9 @@ impl Mailbox {
     ];
     /// Writings' drawers: what I've sent, and what I'm writing still.
     pub const WRITINGS: [Mailbox; 2] = [Mailbox::Sent, Mailbox::Drafts];
+    /// News's drawers, as the inbox's first three are, and their keys (`a`, `s`, `d` on a
+    /// newsletter): its archive, the latest news (News itself) and Read later.
+    pub const NEWS: [Mailbox; 3] = [Mailbox::NewsArchive, Mailbox::News, Mailbox::ReadLater];
 
     /// Its drawer has its name on it: all but Spam, Blocked and the Trash, which have only an
     /// icon.
@@ -165,7 +170,7 @@ impl Mailbox {
     }
 
     /// Tab (`forward`) or ⇧Tab from this mailbox: the next drawer of its tab's, or the one
-    /// before, around. Stay put on a tab without drawers.
+    /// before, around.
     pub fn step_drawer(self, forward: bool) -> Mailbox {
         let drawers = Tab::of(self).drawers();
         let Some(index) = drawers.iter().position(|drawer| *drawer == self) else {
@@ -175,22 +180,29 @@ impl Mailbox {
         drawers[(index + step) % drawers.len()]
     }
 
-    /// Its drawer says how many it holds: Sort through and Get back to, which are emptied, and
-    /// Drafts, what's still being written. Not the archive, which only fills up, nor Sent.
+    /// Its drawer says how many it holds: Sort through and Get back to, which are emptied, News's
+    /// as theirs are (the latest news, Read later), and Drafts, what's still being written. Not
+    /// the archives, which only fill up, nor Sent.
     pub fn counted(self) -> bool {
-        matches!(self, Mailbox::Inbox | Mailbox::Later | Mailbox::Drafts)
+        self.checked_when_empty() || self == Mailbox::Drafts
     }
 
     /// Empty, its drawer has a green check, and loses its color (`Theme::drawer_holding`): Sort
-    /// through and Get back to, done with. Drafts empty says 0.
+    /// through and Get back to, done with, and News's the same (the latest news, Read later).
+    /// Drafts empty says 0.
     pub fn checked_when_empty(self) -> bool {
-        matches!(self, Mailbox::Inbox | Mailbox::Later)
+        matches!(
+            self,
+            Mailbox::Inbox | Mailbox::Later | Mailbox::News | Mailbox::ReadLater
+        )
     }
 
-    /// The name on its drawer, and over its list: the inbox's is Sort through.
+    /// The name on its drawer, and over its list: the inbox's is Sort through, News's the latest
+    /// news.
     pub fn drawer_name(self) -> &'static str {
         match self {
             Mailbox::Inbox => "Sort through",
+            Mailbox::News => "Latest news",
             mailbox => mailbox.name(),
         }
     }
@@ -253,9 +265,13 @@ mod tests {
         assert_eq!(Sent.step_drawer(true), Drafts);
         assert_eq!(Drafts.step_drawer(true), Sent);
         assert_eq!(Sent.step_drawer(false), Drafts);
-        // No drawers in News.
-        assert_eq!(Mailbox::News.step_drawer(true), Mailbox::News);
-        assert_eq!(Mailbox::News.step_drawer(false), Mailbox::News);
+        // News's: its archive, the latest news and Read later, around.
+        use Mailbox::{News, NewsArchive, ReadLater};
+        assert_eq!(NewsArchive.step_drawer(true), News);
+        assert_eq!(News.step_drawer(true), ReadLater);
+        assert_eq!(ReadLater.step_drawer(true), NewsArchive);
+        assert_eq!(News.step_drawer(false), NewsArchive);
+        assert_eq!(NewsArchive.step_drawer(false), ReadLater);
     }
 
     #[test]
@@ -265,13 +281,18 @@ mod tests {
             assert_eq!(Drawer::Mail(mailbox).tally(0), Some(Tally::Check));
             assert_eq!(Drawer::Mail(mailbox).tally(3), Some(Tally::Count(3)));
         }
+        // News's latest news and Read later too.
+        for mailbox in [Mailbox::News, Mailbox::ReadLater] {
+            assert_eq!(Drawer::Mail(mailbox).tally(0), Some(Tally::Check));
+            assert_eq!(Drawer::Mail(mailbox).tally(12), Some(Tally::Count(12)));
+        }
         assert_eq!(Drawer::Mail(Drafts).tally(0), Some(Tally::Count(0)));
         assert_eq!(Drawer::Mail(Drafts).tally(2), Some(Tally::Count(2)));
         for group in ContactStatus::DRAWERS {
             assert_eq!(Drawer::Contacts(group).tally(0), Some(Tally::Count(0)));
         }
-        // Not counted: the archive only fills up, Sent too.
-        for mailbox in [Archive, Sent] {
+        // Not counted: the archives only fill up, Sent too.
+        for mailbox in [Archive, Mailbox::NewsArchive, Sent] {
             assert_eq!(Drawer::Mail(mailbox).tally(0), None);
             assert_eq!(Drawer::Mail(mailbox).tally(7), None);
         }
@@ -291,6 +312,9 @@ mod tests {
         for drawer in [Archive, Later, Junk] {
             assert_eq!(Tab::of(drawer), Tab::Inbox);
         }
+        for drawer in Mailbox::NEWS {
+            assert_eq!(Tab::of(drawer), Tab::News);
+        }
         assert_eq!(Tab::of(Sent), Tab::Writings);
         assert_eq!(Tab::of(Drafts), Tab::Writings);
         // The digits: 1 to 4.
@@ -306,7 +330,7 @@ mod tests {
                 None
             ]
         );
-        // Each opens on its first list: Sort through, Sent, News.
+        // Each opens on its first list: Sort through, Sent, the latest news.
         let opens: Vec<_> = Tab::ALL.into_iter().map(Tab::mailbox).collect();
         assert_eq!(
             opens,
@@ -315,20 +339,21 @@ mod tests {
     }
 
     #[test]
-    fn sort_through_get_back_to_and_drafts_have_counts() {
+    fn sort_through_get_back_to_their_news_drawers_and_drafts_have_counts() {
+        use Mailbox::{Drafts, Inbox, Later, News, ReadLater};
         let counted: Vec<_> = (Mailbox::ALL.into_iter())
             .filter(|mailbox| mailbox.counted())
             .collect();
-        assert_eq!(counted, [Mailbox::Inbox, Mailbox::Drafts, Mailbox::Later]);
+        assert_eq!(counted, [Inbox, News, Drafts, Later, ReadLater]);
         // Only those emptied get a check.
         let checked: Vec<_> = (Mailbox::ALL.into_iter())
             .filter(|mailbox| mailbox.checked_when_empty())
             .collect();
-        assert_eq!(checked, [Mailbox::Inbox, Mailbox::Later]);
+        assert_eq!(checked, [Inbox, News, Later, ReadLater]);
     }
 
     #[test]
-    fn every_mailbox_is_a_tab_s_drawer_but_news() {
+    fn every_mailbox_is_a_tab_s_drawer() {
         use Mailbox::*;
         // Spam, Blocked and the Trash have an icon for a name.
         let named: Vec<_> = Mailbox::DRAWERS
@@ -337,17 +362,19 @@ mod tests {
             .collect();
         assert_eq!(named, [Archive, Inbox, Later]);
         assert!(Sent.named_drawer() && Drafts.named_drawer());
+        assert!(Mailbox::NEWS.iter().all(|mailbox| mailbox.named_drawer()));
+        let names = Mailbox::NEWS.map(Mailbox::drawer_name);
+        assert_eq!(names, ["News archive", "Latest news", "Read later"]);
         for mailbox in Mailbox::ALL {
             let tab = Tab::of(mailbox);
-            let drawer = tab.drawers().contains(&mailbox);
-            assert_eq!(drawer, mailbox != News, "{mailbox:?}");
+            assert!(tab.drawers().contains(&mailbox), "{mailbox:?}");
             // Each tab opens on a mailbox under it.
             if let Some(opens) = tab.mailbox() {
                 assert_eq!(Tab::of(opens), tab);
             }
         }
         assert_eq!(Tab::Writings.drawers(), [Sent, Drafts]);
-        assert!(Tab::News.drawers().is_empty());
+        assert_eq!(Tab::News.drawers(), [NewsArchive, News, ReadLater]);
     }
 
     #[test]
@@ -373,6 +400,9 @@ mod tests {
             Tab::Writings.drawer_row(),
             [Mailbox::Sent, Mailbox::Drafts].map(Drawer::Mail)
         );
-        assert!(Tab::News.drawer_row().is_empty());
+        assert_eq!(
+            Tab::News.drawer_row(),
+            Mailbox::NEWS.map(Drawer::Mail).to_vec()
+        );
     }
 }

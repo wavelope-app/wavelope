@@ -706,6 +706,37 @@ const SENT: &[SentSample] = &[
 /// question about her roadmap. The first is one that came in; the second is the one sent, when
 /// both have it ("Re: Roadmap for 2027"). A lookalike of Maria's address wrote in her thread too,
 /// an invoice that came in as spam: it's held out of the thread, in Spam (`Store::hold_out`).
+/// News's archive and Read later: an older issue of two of the newsletters in each, put there
+/// after everything else, so the rest keep their ids.
+const NEWS_KEPT: &[Sample] = &[
+    Sample {
+        mailbox: Mailbox::NewsArchive,
+        seen: true,
+        from: ("Launchpad Daily", "daily@launchpad.example"),
+        to: ME,
+        subject: "Today's top launches: a habit tracker that forgives, and more",
+        body: "Top launches today:\n\n1. Streakless: habits without the guilt\n2. Pantry: \
+               what's in the fridge, before it's too late\n3. Slowcast: podcasts at the pace \
+               of a walk",
+        hours_ago: 24. * 4.,
+        remote_images: 12,
+        attachments: &[],
+    },
+    Sample {
+        mailbox: Mailbox::ReadLater,
+        seen: false,
+        from: ("Denník Ráno", "newsletter@dennikrano.sk"),
+        to: ME,
+        subject: "Víkendové čítanie: dlhé texty na pokojné ráno",
+        body: "Dobré ráno,\n\nna víkend sme vybrali tri dlhšie texty: o horských chatách, \
+               ktoré sa vracajú k životu, o vlakoch naprieč Európou a o tom, prečo nám chýba \
+               ticho.\n\nPríjemné čítanie želá redakcia.",
+        hours_ago: 24. * 2.,
+        remote_images: 5,
+        attachments: &[],
+    },
+];
+
 const THREADED: &[(&str, &str)] = &[
     (
         "Contract for the redesign",
@@ -933,6 +964,27 @@ pub fn seed_at(store: &Store, now: DateTime<Utc>) -> Result<()> {
             },
             ago(5.),
         )?;
+        for sample in NEWS_KEPT {
+            store.insert_incoming(&Incoming {
+                mailbox: sample.mailbox,
+                thread: None,
+                seen: sample.seen,
+                from: Address::new(sample.from.0, sample.from.1),
+                reply_to: "",
+                to: sample.to,
+                cc: "",
+                subject: sample.subject,
+                text: sample.body,
+                html: "",
+                format: TextFormat::default(),
+                remote_images: sample.remote_images,
+                received_at: ago(sample.hours_ago),
+                jmap_id: None,
+                bcc: "",
+                message_id: None,
+                references: "",
+            })?;
+        }
         Ok(())
     })
 }

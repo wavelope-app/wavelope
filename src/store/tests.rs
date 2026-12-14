@@ -492,17 +492,14 @@ fn new_mail_takes_its_thread_where_it_goes_but_from_get_back_to_and_spam() {
         store.pending_changes(first).unwrap(),
         ["mailbox=archive", "mailbox=inbox"]
     );
-    // In Get back to with News too, it stays as it is, the answer unread there.
-    let kept = ThreadState {
-        mailbox: Some(Later),
-        also_in: Some(News),
-        trash: None,
-        blocked_from: None,
-    };
-    store.set_thread_state(thread, kept).unwrap();
-    let waiting = answer(2);
-    assert_eq!(store.thread_state(thread).unwrap(), Some(kept));
-    assert!(!store.email(waiting).unwrap().unwrap().seen);
+    // In Get back to or Read later, it stays as it is, the answer unread there.
+    for waiting_in in [Later, ReadLater] {
+        let kept = ThreadState::at(waiting_in);
+        store.set_thread_state(thread, kept).unwrap();
+        let waiting = answer(2);
+        assert_eq!(store.thread_state(thread).unwrap(), Some(kept));
+        assert!(!store.email(waiting).unwrap().unwrap().seen);
+    }
     // In Spam, a new sender's answer leaves it there; once they're approved, it comes out.
     move_thread(&store, first, Junk);
     answer(3);
@@ -1475,7 +1472,7 @@ fn a_version_7_database_never_gives_an_id_again_and_checks_what_rows_name() {
 }
 
 #[test]
-fn only_get_back_to_has_a_thread_in_another_mailbox_too() {
+fn news_s_drawers_list_count_and_take_new_mail_as_the_inbox_s_do() {
     let store = Store::open_in_memory().unwrap();
     let id = store
         .insert_incoming(&Incoming {
@@ -1484,37 +1481,97 @@ fn only_get_back_to_has_a_thread_in_another_mailbox_too() {
         })
         .unwrap();
     let thread = thread_of(&store, id);
-    let kept = ThreadState {
-        mailbox: Some(Mailbox::Later),
-        also_in: Some(Mailbox::News),
-        trash: None,
-        blocked_from: None,
+    let sender = id_of(&store, "weekly@news.example");
+    store.set_sender_news(sender, true).unwrap();
+    for mailbox in [Mailbox::ReadLater, Mailbox::NewsArchive] {
+        store
+            .set_thread_state(thread, ThreadState::at(mailbox))
+            .unwrap();
+        assert_eq!(subjects(&store.emails(mailbox, 10).unwrap()), ["Issue 1"]);
+        assert_eq!(store.count(mailbox).unwrap(), 1);
+        assert_eq!(store.count(Mailbox::News).unwrap(), 0);
+    }
+    // Archived, the next issue in its thread takes it to the latest news; in Read later, it
+    // stays there.
+    let next = |minutes| {
+        store
+            .insert_incoming(&Incoming {
+                thread: Some(thread),
+                ..incoming("weekly@news.example", "Issue 1, again", "", minutes)
+            })
+            .unwrap()
     };
-    store.set_thread_state(thread, kept).unwrap();
-    assert_eq!(store.thread_state(thread).unwrap(), Some(kept));
-    assert_eq!(
-        subjects(&store.emails(Mailbox::News, 10).unwrap()),
-        ["Issue 1"]
-    );
-    assert_eq!(
-        subjects(&store.emails(Mailbox::Later, 10).unwrap()),
-        ["Issue 1"]
-    );
-    // Anywhere else, it's in its mailbox alone.
-    let archived = ThreadState {
-        mailbox: Some(Mailbox::Archive),
-        ..kept
-    };
-    assert!(store.set_thread_state(thread, archived).is_err());
-    assert_eq!(store.thread_state(thread).unwrap(), Some(kept));
+    next(1);
+    assert_eq!(place(&store, id), Mailbox::News);
     store
-        .set_thread_state(thread, ThreadState::at(Mailbox::Later))
+        .set_thread_state(thread, ThreadState::at(Mailbox::ReadLater))
         .unwrap();
-    assert!(store.emails(Mailbox::News, 10).unwrap().is_empty());
+    next(2);
+    assert_eq!(place(&store, id), Mailbox::ReadLater);
     assert_eq!(
         store.pending_changes(id).unwrap(),
-        ["mailbox=later", "also=news", "also=none"]
+        [
+            "mailbox=read_later",
+            "mailbox=news_archive",
+            "mailbox=news",
+            "mailbox=read_later"
+        ]
     );
+}
+
+#[test]
+fn a_version_17_database_has_news_kept_in_get_back_to_in_read_later() {
+    let connection = Connection::open_in_memory().unwrap();
+    connection
+        .execute_batch(&format!(
+            "{SCHEMA} {} PRAGMA user_version = 17;
+             INSERT INTO threads (id, mailbox, also_in) VALUES (1, 'later', 'news'),
+                                                              (2, 'later', NULL),
+                                                              (3, 'news', NULL);
+             INSERT INTO emails (id, thread_id, role, subject, received_at)
+             VALUES (1, 1, 'received', 'Issue 1', '2026-01-01T09:00:00Z'),
+                    (2, 1, 'sent', 'Re: Issue 1', '2026-01-01T10:00:00Z'),
+                    (3, 2, 'received', 'Later', '2026-01-01T11:00:00Z'),
+                    (4, 3, 'received', 'Issue 2', '2026-01-01T12:00:00Z');
+             INSERT INTO pending_changes (email_id, change, created_at)
+             VALUES (1, 'mailbox=later', '2026-01-02T09:00:00Z'),
+                    (1, 'also=news', '2026-01-02T09:00:00Z'),
+                    (3, 'mailbox=later', '2026-01-02T09:00:00Z'),
+                    (3, 'also=none', '2026-01-02T09:00:00Z');",
+            MIGRATIONS[..16].join(" ")
+        ))
+        .unwrap();
+    let store = Store::with_connection(connection, None).unwrap();
+    // News kept in Get back to is in Read later, there alone; the rest stays where it was.
+    assert_eq!(
+        store.thread_state(ThreadId(1)).unwrap(),
+        Some(ThreadState::at(Mailbox::ReadLater))
+    );
+    assert_eq!(
+        store.thread_state(ThreadId(2)).unwrap(),
+        Some(ThreadState::at(Mailbox::Later))
+    );
+    assert_eq!(place(&store, EmailId(4)), Mailbox::News);
+    assert_eq!(place(&store, EmailId(2)), Mailbox::Sent);
+    // The server's told where what came in went; what was noted of News too goes.
+    assert_eq!(
+        store.pending_changes(EmailId(1)).unwrap(),
+        ["mailbox=later", "mailbox=read_later"]
+    );
+    assert!(store.pending_changes(EmailId(2)).unwrap().is_empty());
+    assert_eq!(
+        store.pending_changes(EmailId(3)).unwrap(),
+        ["mailbox=later"]
+    );
+    let also: i64 = store
+        .connection
+        .query_row(
+            "SELECT count(*) FROM threads WHERE also_in IS NOT NULL",
+            [],
+            |row| row.get(0),
+        )
+        .unwrap();
+    assert_eq!(also, 0);
 }
 
 #[test]
@@ -1536,20 +1593,7 @@ fn a_version_8_database_has_its_mail_in_one_mailbox_each() {
     let thread = thread_of(&store, EmailId(1));
     let state = store.thread_state(thread).unwrap().unwrap();
     assert_eq!(state, ThreadState::at(Mailbox::Later));
-    store
-        .set_thread_state(
-            thread,
-            ThreadState {
-                also_in: Some(Mailbox::News),
-                ..state
-            },
-        )
-        .unwrap();
-    assert_eq!(
-        subjects(&store.emails(Mailbox::News, 10).unwrap()),
-        ["Issue 1"]
-    );
-    // A mailbox there isn't is refused there too.
+    // A mailbox there isn't is refused.
     let refused = store.connection.execute(
         "UPDATE threads SET also_in = 'folder' WHERE id = ?1",
         [thread],
@@ -1660,16 +1704,8 @@ fn a_version_9_database_has_each_thread_in_one_place() {
     // Mine on its own is in no drawer, in Sent.
     assert_eq!(state(6), ThreadState::default());
     assert_eq!(place(6), Mailbox::Sent);
-    // News in Get back to stays in both.
-    assert_eq!(
-        state(7),
-        ThreadState {
-            mailbox: Some(Mailbox::Later),
-            also_in: Some(Mailbox::News),
-            trash: None,
-            blocked_from: None,
-        }
-    );
+    // News in Get back to is in Read later (version 18).
+    assert_eq!(state(7), ThreadState::at(Mailbox::ReadLater));
     // What was deleted alone stays deleted, held out of its thread; the rest keeps the server's
     // id.
     assert_eq!(ids(8), [8]);
@@ -1933,7 +1969,17 @@ fn mailboxes_and_languages_are_stored_as_their_codes() {
     assert_eq!(
         codes,
         [
-            "inbox", "sent", "news", "archive", "junk", "drafts", "trash", "blocked", "later"
+            "inbox",
+            "sent",
+            "news",
+            "archive",
+            "junk",
+            "drafts",
+            "trash",
+            "blocked",
+            "later",
+            "news_archive",
+            "read_later"
         ]
     );
     let store = Store::open_in_memory().unwrap();
@@ -2983,13 +3029,7 @@ fn arriving_mail_queues_only_filing_differences_and_keeps_its_server_id() {
     assert_eq!(store.pending_changes(next).unwrap(), ["mailbox=news"]);
     let thread = thread_of(&store, first);
     store
-        .set_thread_state(
-            thread,
-            ThreadState {
-                also_in: Some(Mailbox::News),
-                ..ThreadState::at(Mailbox::Later)
-            },
-        )
+        .set_thread_state(thread, ThreadState::at(Mailbox::ReadLater))
         .unwrap();
     let reply = store
         .insert_incoming(&Incoming {
@@ -2999,10 +3039,10 @@ fn arriving_mail_queues_only_filing_differences_and_keeps_its_server_id() {
         .unwrap();
     assert_eq!(
         store.pending_changes(reply).unwrap(),
-        ["mailbox=later", "also=news"]
+        ["mailbox=read_later"]
     );
     assert_eq!(
-        store.emails_after(Mailbox::Later, None, 10).unwrap()[0].thread_size,
+        store.emails_after(Mailbox::ReadLater, None, 10).unwrap()[0].thread_size,
         2
     );
     // A duplicate must also roll back changes to an existing thread and contact.

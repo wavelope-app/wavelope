@@ -3,9 +3,12 @@
 //! One key does each thing to a message. Sorting it into a drawer is a key on the left of the
 //! keyboard each, as its drawer shows, in their order along the page: `a` the archive, `s` Sort
 //! through, `d` Get back to, `x` Spam, `e` Blocked (blocking its sender) and ⌫ the Trash; with
-//! ⇧, the same key opens that drawer (`⇧A`, `⇧S`, … `⇧⌫`). Moving an approved sender's mail to
-//! Spam, or blocking them, asks first. `q` approves a new sender, `w` writes a new message (⌘N
-//! anywhere), `⇧N` moves the sender's mail to News, after asking.
+//! ⇧, the same key opens that drawer (`⇧A`, `⇧S`, … `⇧⌫`). In News's drawers, `a`, `s` and `d`
+//! sort a newsletter into its archive, the latest news and Read later, and ⇧⌥ with them opens
+//! those from anywhere (`⇧⌥A`, `⇧⌥S`, `⇧⌥D`), as ⌥ with `s` and `d` opens Writings' Sent and
+//! Drafts. Moving an approved sender's mail to Spam, or blocking them, asks first. `q` approves a
+//! new sender, `w` writes a new message (⌘N anywhere), `⇧N` moves the sender's mail to News,
+//! after asking (and in News, takes them out of it).
 //!
 //! Plain letters work wherever the keyboard isn't in a text field. In a text field the letters
 //! type, so there the same keys with ⌘ do it (⌘S, ⌘D, …), except where the field uses that
@@ -82,6 +85,8 @@ actions!(
         ShowSpam,
         ShowTrash,
         ShowBlocked,
+        ShowNewsArchive,
+        ShowReadLater,
         ShowWritings,
         ShowContacts,
         EditContact,
@@ -170,6 +175,8 @@ show_actions!(
     ShowSpam => Junk,
     ShowTrash => Trash,
     ShowBlocked => Blocked,
+    ShowNewsArchive => NewsArchive,
+    ShowReadLater => ReadLater,
 );
 
 /// ⌘1…⌘4: the toolbar's tabs (`Tab::ALL`): the Inbox, Writings, News and Contacts. Nothing else:
@@ -297,9 +304,13 @@ pub fn bind_keys(cx: &mut App) {
         show_binding("shift-x", Mailbox::Junk, tabs),
         show_binding("shift-e", Mailbox::Blocked, tabs),
         show_binding("shift-backspace", Mailbox::Trash, tabs),
-        // ⌥S and ⌥D open Writings' drawers, Sent and Drafts.
+        // ⌥S and ⌥D open Writings' drawers, Sent and Drafts; ⇧⌥A, ⇧⌥S and ⇧⌥D News's, its
+        // archive, the latest news and Read later.
         show_binding("alt-s", Mailbox::Sent, tabs),
         show_binding("alt-d", Mailbox::Drafts, tabs),
+        show_binding("alt-shift-a", Mailbox::NewsArchive, tabs),
+        show_binding("alt-shift-s", Mailbox::News, tabs),
+        show_binding("alt-shift-d", Mailbox::ReadLater, tabs),
         // Tab and ⇧Tab cycle the visible drawers. ⌥Tab and ⇧⌥Tab cycle the toolbar tabs.
         KeyBinding::new("tab", NextDrawer, tabs),
         KeyBinding::new("shift-tab", PreviousDrawer, tabs),

@@ -464,7 +464,8 @@ impl Root {
     }
 
     /// The counts on the drawers: Sort through and Get back to count all they hold, read or not
-    /// (not the archive), Drafts its drafts, and Contacts' each of its groups. `drawer CODE holds
+    /// (not the archive), and News's latest news and Read later the same; Drafts its drafts, and
+    /// Contacts' each of its groups. `drawer CODE holds
     /// N`, as one changes.
     fn refresh_counts(&mut self, cx: &mut Context<Self>) {
         let store = cx.global::<Store>();
@@ -513,8 +514,7 @@ impl Root {
     ) {
         window.focus(&view.focus_handle(cx), cx);
         let landing = self.landing.clone();
-        // A tab's drawers are over its message's pages here (`root/drawers.rs`), but News's and
-        // Contacts', which have none.
+        // A tab's drawers are over its message's pages here (`root/drawers.rs`).
         let under_drawers = self.drawers_over_mail().is_some();
         view.update(cx, |view, _| {
             view.set_landing(landing);
@@ -990,9 +990,8 @@ impl Root {
     }
 
     /// After an undo: the envelope comes back out of `from`'s tab to the message, once it
-    /// shows again (where, `render` finds out in the next frames). Hidden until it lands, but
-    /// for a message that never left (`Done::stayed`).
-    fn fly_back(&mut self, id: EmailId, from: Mailbox, stayed: bool, cx: &mut Context<Self>) {
+    /// shows again (where, `render` finds out in the next frames). Hidden until it lands.
+    fn fly_back(&mut self, id: EmailId, from: Mailbox, cx: &mut Context<Self>) {
         if cx.reduce_motion() {
             return;
         }
@@ -1003,7 +1002,7 @@ impl Root {
             from,
             requested: crate::now(cx),
         });
-        self.landing.set((!stayed).then_some(Arrival {
+        self.landing.set(Some(Arrival {
             id,
             since: None,
             spam: from == Mailbox::Junk,
@@ -1128,7 +1127,7 @@ impl Root {
                 (first.and_then(|first| list.row_for(first, cx)), came_back)
             });
             if let (Page::List, Some(to), Some(from)) = (&self.page, first, came_back) {
-                self.fly_back(to, from, false, cx);
+                self.fly_back(to, from, cx);
             }
             return;
         };
@@ -1154,7 +1153,7 @@ impl Root {
             self.list.update(cx, |list, cx| list.reload(cx));
             self.open_email(id, window, cx);
             if let Some(from) = came_back {
-                self.fly_back(id, from, false, cx);
+                self.fly_back(id, from, cx);
             }
             return;
         }
@@ -1165,20 +1164,11 @@ impl Root {
             list.select(id, cx);
             list.row_for(id, cx)
         });
-        // Only when the list shows (another message may be open meanwhile), to its row, or, for
-        // one that stayed where it was too, its page.
-        let to = match &self.page {
-            Page::List => Some(row.unwrap_or(id)),
-            Page::Email(view) => (done.stayed && view.read(cx).shows(id)).then_some(id),
-            Page::Settings(_)
-            | Page::Compose { .. }
-            | Page::Contacts
-            | Page::EditContact { .. } => None,
-        };
+        // Only when the list shows (another message may be open meanwhile), to its row.
         if let Some(from) = came_back
-            && let Some(to) = to
+            && matches!(self.page, Page::List)
         {
-            self.fly_back(to, from, done.stayed, cx);
+            self.fly_back(row.unwrap_or(id), from, cx);
         }
     }
 
@@ -1368,7 +1358,7 @@ impl Root {
 
     // MARK: Tabs
 
-    /// Tab, ⇧Tab: the tab's next drawer (or the one before), and around. News has none
+    /// Tab, ⇧Tab: the tab's next drawer (or the one before), and around
     /// (`Mailbox::step_drawer`). In Contacts, from the group pulled out (or the index's last).
     fn step_drawer(&mut self, forward: bool, window: &mut Window, cx: &mut Context<Self>) {
         if self.open_tab() == Tab::Contacts {

@@ -1,13 +1,12 @@
 //! A thread's labels (Phase 4.8, `references/labels.html`: Stamps): where it is and who sent it
-//! (New sender, Spam, Blocked, Get back to, Archived, Deleted, Newsletter), stamped on the page in
-//! its top
-//! right, beside the sheets where my name is beside mine, the first level with the subject. They
-//! stay there as the thread scrolls under them. Who sent it is all of its messages', each once;
-//! none under a name in the margin. In a window without room for names in the margins (a
-//! message's own), each is its icon alone, its name in a tooltip.
+//! (New sender, Spam, Blocked, Get back to, Read later, Archived, Deleted, Newsletter), stamped on
+//! the page in its top right, beside the sheets where my name is beside mine, the first level
+//! with the subject. They stay there as the thread scrolls under them. Who sent it is all of its
+//! messages', each once; none under a name in the margin. In a window without room for names in
+//! the margins (a message's own), each is its icon alone, its name in a tooltip.
 //!
 //! Each is a stamp (`stamp.rs`), crooked one way and the next the other, in its ink: New sender
-//! purple, Get back to red, Spam brown, Archived, Deleted and Blocked gray
+//! purple, Get back to and Read later red, Spam brown, Archived, Deleted and Blocked gray
 //! (`theme::LabelColors`). Newsletter (Phase 4.11), on a news sender's thread, is a sticker
 //! instead, stuck on the page: News's blue, the letters light on it.
 
@@ -30,6 +29,7 @@ use stamp::{Stamp, TILTS};
 pub enum Label {
     Spam,
     GetBackTo,
+    ReadLater,
     Archived,
     Deleted,
     NewSender,
@@ -46,9 +46,10 @@ const FILL: f32 = 0.75;
 
 impl Label {
     #[cfg(test)]
-    const ALL: [Label; 7] = [
+    const ALL: [Label; 8] = [
         Label::Spam,
         Label::GetBackTo,
+        Label::ReadLater,
         Label::Archived,
         Label::Deleted,
         Label::NewSender,
@@ -60,6 +61,7 @@ impl Label {
         match self {
             Label::Spam => "Spam",
             Label::GetBackTo => "Get back to",
+            Label::ReadLater => "Read later",
             Label::Archived => "Archived",
             Label::Deleted => "Deleted",
             Label::NewSender => "New sender",
@@ -74,11 +76,13 @@ impl Label {
     }
 
     /// Its icon: Spam's shield, the Trash's bin and Blocked's ban, as on their drawers; an alarm
-    /// clock, an archive box, the band's person with a magnifying glass, and a newspaper.
+    /// clock, a bookmark, an archive box, the band's person with a magnifying glass, and a
+    /// newspaper.
     fn icon(self) -> &'static str {
         match self {
             Label::Spam => include_str!("../assets/icons/shield-alert.svg"),
             Label::GetBackTo => include_str!("../assets/icons/alarm-clock.svg"),
+            Label::ReadLater => include_str!("../assets/icons/bookmark.svg"),
             Label::Archived => include_str!("../assets/icons/archive.svg"),
             Label::Deleted => include_str!("../assets/icons/trash-2.svg"),
             Label::NewSender => include_str!("../assets/icons/user-round-search.svg"),
@@ -91,7 +95,7 @@ impl Label {
     fn ink(self, theme: &Theme) -> Hsla {
         match self {
             Label::Spam => theme.labels.spam,
-            Label::GetBackTo => theme.labels.get_back_to,
+            Label::GetBackTo | Label::ReadLater => theme.labels.get_back_to,
             Label::NewSender => theme.labels.new_sender,
             Label::Archived | Label::Deleted | Label::Blocked => theme.labels.gray,
             Label::Newsletter => theme.labels.newsletter_text,
@@ -109,10 +113,11 @@ impl Label {
 }
 
 /// The labels of a thread (or of a message on its own) from where it is (`ThreadState::mailbox`)
-/// and who sent its messages (`None`: me, or no one on record): Spam, Get back to, the archive,
-/// the Trash or Blocked; someone not approved yet (as a list has them: not in Blocked), or
-/// blocked; a newsletter, in News or from a news sender, wherever it is. Each once, in
-/// `Label::ALL`'s order. Sort through (the inbox) and no drawer (mine, in Sent) say nothing.
+/// and who sent its messages (`None`: me, or no one on record): Spam, Get back to, Read later,
+/// the archives (the Inbox's and News's), the Trash or Blocked; someone not approved yet (as a
+/// list has them: not in Blocked), or blocked; a newsletter, in News's drawers or from a news
+/// sender, wherever it is. Each once, in `Label::ALL`'s order. Sort through, the latest news and
+/// no drawer (mine, in Sent) say nothing of where it is.
 pub fn of<'a>(
     mailbox: Option<Mailbox>,
     senders: impl IntoIterator<Item = Option<&'a Sender>>,
@@ -120,14 +125,15 @@ pub fn of<'a>(
     let mut labels: Vec<Label> = match mailbox {
         Some(Mailbox::Junk) => Some(Label::Spam),
         Some(Mailbox::Later) => Some(Label::GetBackTo),
-        Some(Mailbox::Archive) => Some(Label::Archived),
+        Some(Mailbox::ReadLater) => Some(Label::ReadLater),
+        Some(Mailbox::Archive | Mailbox::NewsArchive) => Some(Label::Archived),
         Some(Mailbox::Trash) => Some(Label::Deleted),
         Some(Mailbox::Blocked) => Some(Label::Blocked),
         _ => None,
     }
     .into_iter()
     .collect();
-    if mailbox == Some(Mailbox::News) {
+    if mailbox.is_some_and(Mailbox::is_news) {
         labels.push(Label::Newsletter);
     }
     for sender in senders.into_iter().flatten() {
@@ -145,10 +151,10 @@ pub fn of<'a>(
     labels
 }
 
-/// The drawer a thread in `mailbox` is in, pulled out over its page (`root/drawers.rs`). None
-/// for News, and for a thread in no drawer (mine, in Sent).
+/// The drawer a thread in `mailbox` is in, pulled out over its page (`root/drawers.rs`): the
+/// Inbox's or News's. None for a thread in no drawer (mine, in Sent).
 pub fn drawer(mailbox: Option<Mailbox>) -> Option<Mailbox> {
-    mailbox.filter(|mailbox| Mailbox::DRAWERS.contains(mailbox))
+    mailbox.filter(|mailbox| Mailbox::DRAWERS.contains(mailbox) || mailbox.is_news())
 }
 
 /// The labels as the log has them: "Spam, New sender", or "none".
@@ -315,6 +321,15 @@ mod tests {
             of(Some(Mailbox::Later), [Some(&news)]),
             [Label::GetBackTo, Label::Newsletter]
         );
+        // News's other drawers: Read later and Archived, a newsletter whoever sent it.
+        assert_eq!(
+            of(Some(Mailbox::ReadLater), [Some(&approved)]),
+            [Label::ReadLater, Label::Newsletter]
+        );
+        assert_eq!(
+            of(Some(Mailbox::NewsArchive), [Some(&news)]),
+            [Label::Archived, Label::Newsletter]
+        );
         assert_eq!(
             of(Some(Mailbox::Archive), [Some(&news), None]),
             [Label::Archived, Label::Newsletter]
@@ -372,16 +387,15 @@ mod tests {
 
     #[test]
     fn a_thread_is_in_the_drawer_it_is_in() {
-        for mailbox in Mailbox::DRAWERS {
+        for mailbox in Mailbox::DRAWERS.into_iter().chain(Mailbox::NEWS) {
             assert_eq!(drawer(Some(mailbox)), Some(mailbox));
         }
-        // In none: News, or mine in no drawer.
-        assert_eq!(drawer(Some(Mailbox::News)), None);
+        // In none: mine in no drawer.
         assert_eq!(drawer(None), None);
     }
 
     #[test]
-    fn every_label_has_a_stamp_and_an_ink_of_its_own_but_the_grays() {
+    fn every_label_has_a_stamp_and_an_ink_of_its_own_but_the_grays_and_the_reds() {
         let theme = Theme::light(crate::theme::ThemeMode::Light);
         for label in Label::ALL {
             let stamp = stamp_of(label, false, 0);
@@ -401,6 +415,11 @@ mod tests {
             assert_eq!(ink(gray), theme.heading, "{gray:?} is gray");
         }
         assert_eq!(ink(Label::NewSender), theme.new_sender, "the band's purple");
+        assert_eq!(
+            ink(Label::ReadLater),
+            ink(Label::GetBackTo),
+            "Get back to's red"
+        );
         // The sticker in News's blue, its letters light on it.
         assert_ne!(Label::Newsletter.fill(&theme), Label::Archived.fill(&theme));
         assert!(ink(Label::Newsletter).l > Label::Newsletter.fill(&theme).l);

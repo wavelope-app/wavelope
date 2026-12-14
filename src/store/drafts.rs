@@ -329,7 +329,6 @@ impl Store {
                 thread,
                 ThreadState {
                     mailbox: back,
-                    also_in: None,
                     trash: None,
                     blocked_from: None,
                 },

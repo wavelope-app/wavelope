@@ -105,7 +105,7 @@ const WITH_PREVIEW: &[&str] = &["preview"];
 pub const MAIL: &str =
     "(select e.*, case when e.role = 'received' then coalesce(t.mailbox, 'inbox')
     when t.mailbox is 'trash' then 'trash' when e.role = 'sent' then 'sent' else 'drafts' end
-    as mailbox, t.mailbox as thread_mailbox, t.also_in, t.trashed_at
+    as mailbox, t.mailbox as thread_mailbox, t.trashed_at
   from emails e join threads t on t.id = e.thread_id)";
 
 /// A frame, as the window draws them while something moves.

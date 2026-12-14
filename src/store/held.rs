@@ -12,8 +12,8 @@ use super::changes::Change;
 use super::contacts::theirs;
 use super::rows::MAILBOX_OF;
 use super::{
-    ContactId, EmailId, HeldOut, Mailbox, Moved, PutBack, Refiled, Role, Store, ThreadId,
-    ThreadState, file_new_mail,
+    ContactId, EmailId, HeldOut, Mailbox, Moved, PutBack, Refiled, Store, ThreadId, ThreadState,
+    file_new_mail,
 };
 
 impl Store {
@@ -188,7 +188,7 @@ impl Store {
             let place: Option<(ThreadState, Option<ThreadId>)> = store
                 .connection
                 .prepare_cached(
-                    "SELECT mailbox, also_in, trashed_from, trashed_at, blocked_from, held_out_of
+                    "SELECT mailbox, trashed_from, trashed_at, blocked_from, held_out_of
                                  FROM threads WHERE id = ?1",
                 )?
                 .query_row([held], |row| {
@@ -230,22 +230,19 @@ impl Store {
         })
     }
 
-    /// Moves messages to another thread, noting for the server each one whose mailbox changed
-    /// (or its other one: `also_in`). Its own, emptied, goes (a trigger). Returns those moved.
+    /// Moves messages to another thread, noting for the server each one whose mailbox changed.
+    /// Its own, emptied, goes (a trigger). Returns those moved.
     pub fn move_emails(&self, emails: &[EmailId], into: ThreadId) -> Result<Vec<Moved>> {
         let mut moved = Vec::new();
         for &id in emails {
-            let Some((from, also_before, role)) = self.place_of(id)? else {
+            let Some(from) = self.place_of(id)? else {
                 continue;
             };
             self.move_to_thread(id, into)?;
-            let (to, also_after, _) = self.place_of(id)?.context("the message is gone")?;
+            let to = self.place_of(id)?.context("the message is gone")?;
             if from != to {
                 self.record_change(id, Change::Mailbox(to))?;
                 moved.push(Moved { id, from, to });
-            }
-            if role == Role::Received && also_before != also_after {
-                self.record_change(id, Change::AlsoIn(also_after))?;
             }
         }
         Ok(moved)
@@ -260,15 +257,15 @@ impl Store {
         Ok(())
     }
 
-    /// A message's mailbox, its thread's other one (`also_in`), and what it is.
-    fn place_of(&self, id: EmailId) -> Result<Option<(Mailbox, Option<Mailbox>, Role)>> {
+    /// A message's mailbox (`Role::mailbox_in`).
+    fn place_of(&self, id: EmailId) -> Result<Option<Mailbox>> {
         Ok(self
             .connection
             .prepare_cached(&format!(
-                "SELECT {MAILBOX_OF}, t.also_in, e.role
-                 FROM emails e JOIN threads t ON t.id = e.thread_id WHERE e.id = ?1"
+                "SELECT {MAILBOX_OF} FROM emails e JOIN threads t ON t.id = e.thread_id
+                 WHERE e.id = ?1"
             ))?
-            .query_row([id], |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)))
+            .query_row([id], |row| row.get(0))
             .optional()?)
     }
 

@@ -18,9 +18,9 @@
 //! }
 //! ```
 //!
-//! - `mailbox` is a mailbox's code (`inbox`, `later` (Get back to), `news`, `archive`, `sent`,
-//!   `junk` or `spam`, `drafts`, `trash`, `blocked`), and the message goes there as it is: a
-//!   sender's flags don't move it.
+//! - `mailbox` is a mailbox's code (`inbox`, `later` (Get back to), `news` (the latest news),
+//!   `news_archive`, `read_later`, `archive`, `sent`, `junk` or `spam`, `drafts`, `trash`,
+//!   `blocked`), and the message goes there as it is: a sender's flags don't move it.
 //! - Messages with the same `thread` are one thread (none: on its own), which is where the newest
 //!   of its messages that came in is (they're added oldest first: `Store::insert_incoming`); mine
 //!   sent go with it, and a draft or a message in the trash is on its own. `message_id` and

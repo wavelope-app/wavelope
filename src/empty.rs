@@ -2,11 +2,12 @@
 //! in it (an in-tray swept clean for Sort through, an alarm clock asleep for Get back to, a box for
 //! the archive…), a friendly line, and what puts mail there.
 //!
-//! A drawing is an SVG in `assets/empty/`, named after its mailbox (`Mailbox::code`), with a group
-//! for each ink: `paper`, `tint`, `accent`, `line` and `check`, in the order they're drawn. gpui
-//! draws an SVG in one color (as a mask), so each group is drawn on its own, in its color from the
-//! theme (`Ink::color`), one over the other: the drawings follow the light and the dark. The colors
-//! in the files are only for looking at them; how opaque a shape is counts.
+//! A drawing is an SVG in `assets/empty/`, named after its mailbox (`Mailbox::code`; News's
+//! archive and Read later have the archive's and Get back to's), with a group for each ink:
+//! `paper`, `tint`, `accent`, `line` and `check`, in the order they're drawn. gpui draws an SVG in
+//! one color (as a mask), so each group is drawn on its own, in its color from the theme
+//! (`Ink::color`), one over the other: the drawings follow the light and the dark. The colors in
+//! the files are only for looking at them; how opaque a shape is counts.
 
 use std::collections::HashMap;
 use std::sync::LazyLock;
@@ -71,8 +72,8 @@ fn accent(mailbox: Mailbox, theme: &Theme) -> Hsla {
 fn source(mailbox: Mailbox) -> &'static str {
     match mailbox {
         Mailbox::Inbox => include_str!("../assets/empty/inbox.svg"),
-        Mailbox::Later => include_str!("../assets/empty/later.svg"),
-        Mailbox::Archive => include_str!("../assets/empty/archive.svg"),
+        Mailbox::Later | Mailbox::ReadLater => include_str!("../assets/empty/later.svg"),
+        Mailbox::Archive | Mailbox::NewsArchive => include_str!("../assets/empty/archive.svg"),
         Mailbox::Sent => include_str!("../assets/empty/sent.svg"),
         Mailbox::News => include_str!("../assets/empty/news.svg"),
         Mailbox::Junk => include_str!("../assets/empty/junk.svg"),
@@ -175,6 +176,8 @@ pub fn words(mailbox: Mailbox) -> (&'static str, &'static str) {
             "No news",
             "⇧N on a message sends its sender's mail here from now on.",
         ),
+        Mailbox::NewsArchive => ("No news archived yet", "A on a newsletter puts it here."),
+        Mailbox::ReadLater => ("Nothing to read later", "D on a newsletter puts it here."),
         Mailbox::Junk => ("No spam", "X on a message moves it here."),
         Mailbox::Trash => (
             "The Trash is empty",

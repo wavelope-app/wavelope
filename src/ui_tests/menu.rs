@@ -1,5 +1,6 @@
 //! The ⋮ menu by keyboard (0 opens it, the keys move through it as through a list), and dark mode
-//! from it: the pages in dark, and `a` in Sent archiving a thread of mine with someone's in it.
+//! from it: the pages in dark (Sent's, Contacts' and News's drawers), and `a` in Sent archiving a
+//! thread of mine with someone's in it.
 
 use std::time::Duration;
 
@@ -91,6 +92,9 @@ pub fn run(ui: &mut Ui) -> Checked {
     )?;
     ui.wait(Duration::from_millis(600));
     ui.shot("dark-contacts");
+    ui.key_logs("cmd-3", "⌘3: News, its drawers dark", "showed tab news")?;
+    ui.wait(Duration::from_millis(600));
+    ui.shot("dark-news");
     ui.key_logs(
         "0 enter",
         "back to the system's appearance, the ⋮ menu's first row",

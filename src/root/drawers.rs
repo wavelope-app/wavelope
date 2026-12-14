@@ -4,14 +4,16 @@
 //! Blocked and the Trash, as white as the archive, each with only an icon (a shield, a ban, a bin)
 //! and its key. All of them are as far apart, the archive as wide as those three together
 //! (balancing them at the other end of the row), Sort through and Get back to sharing the rest.
-//! Writings': Sent (dark green) and Drafts (white), sharing the row, with no key (none moves
-//! mail into them; ⌥S and ⌥D open them). They're over every page of their tab's with mail, so a
-//! message goes into one from there (`references/drawers-empty.html`): the drawers' lists, search
-//! results (the Inbox's), and a message's page from any of them; Writings' over a message being
-//! written on a page of its own; not while a reply's being written at the bottom of a thread.
-//! News has none. Contacts' are its groups, Approved (dark green), New senders (purple) and
-//! Blocked (white), sharing the row: over the index, a contact's page and a message opened from
-//! it.
+//! Writings': Sent (dark green) and Drafts (white), sharing the row, each with the keys that
+//! open it from anywhere (⌥S and ⌥D: none moves mail into them). News's, as the Inbox's first
+//! three: its archive (white), the latest news (yellow) and Read later (red), sharing the row,
+//! each with the keys that open it from anywhere (⇧⌥A, ⇧⌥S, ⇧⌥D; on a newsletter, `a`, `s` and
+//! `d` move it into them, as into the Inbox's). They're over every page of their tab's with mail,
+//! so a message goes into one from there (`references/drawers-empty.html`): the drawers' lists,
+//! search results (the Inbox's), and a message's page from any of them; Writings' over a message
+//! being written on a page of its own; not while a reply's being written at the bottom of a
+//! thread. Contacts' are its groups, Approved (dark green), New senders (purple) and Blocked
+//! (white), sharing the row: over the index, a contact's page and a message opened from it.
 //!
 //! They're level, in their full color, a little shadow under each ("Level"), but on a drawer's
 //! list, where that drawer is pulled out: taller, a shadow under it on the page; and on a
@@ -19,22 +21,25 @@
 //! `EmailView::drawer`), wherever it was opened from (under Writings, Sent, where it was opened
 //! from; in Contacts, the group the index shows, or the contact's on their page). The others stay
 //! as they are anywhere else, nothing darkened. On each, its name, how many it holds (Sort
-//! through's and Get back to's, read or not, a check when they're empty; Drafts' and Contacts'
-//! groups', 0 too: `Drawer::tally`, `drawer CODE holds N` as one changes), and on
-//! the Inbox's, on its right, the key that moves the selected message into it, in a keycap as wide
-//! on every one. A click opens it (Tab and ⇧Tab go from one to the next too). Empty, Sort through
-//! and Get back to are white (the page's own color in the dark), a hairline round them, and only
-//! their check is green (`references/drawers-empty.html`, Empty); the archive, Spam, Blocked, the
-//! Trash, Drafts and Contacts' Blocked look like that always.
+//! through's and Get back to's, the latest news' and Read later's, read or not, a check when
+//! they're empty; Drafts' and Contacts' groups', 0 too: `Drawer::tally`, `drawer CODE holds N` as
+//! one changes), and on its right, in keycaps as wide on every one: on the Inbox's, the key that
+//! moves the selected message into it; on Writings' and News's, the keys that open it, ⇧ and ⌥
+//! each its icon (`Keys`). A click opens it (Tab and ⇧Tab go from one to the next too). Empty,
+//! Sort through and Get back to (and the latest news and Read later) are white (the page's own
+//! color in the dark), a hairline round them, and only their check is green
+//! (`references/drawers-empty.html`, Empty); the archives, Spam, Blocked and the Trash look like
+//! that always.
 //!
 //! They stand in a mist, the page's own color thickening from nothing at its top: the list fades
 //! into it as it scrolls under them, and stops there for the mouse but for scrolling.
 //!
-//! A message moved into a drawer the page doesn't show (from News, which has none; from Writings,
-//! into one of the inbox's) has it come up for it (`Visit`): the page's drawers sink out of sight
-//! first, and it rises alone, at its place in its own row, its mist with it where there was none.
-//! It takes the envelope in, stays up `VISIT_STAY` after, and sinks; then the page's drawers rise
-//! back. Undone, the drawer the message comes back out of comes up the same way first.
+//! A message moved into a drawer the page doesn't show (from News or Writings, into one of the
+//! inbox's; from the inbox, into News's) has it come up for it (`Visit`): the page's drawers sink
+//! out of sight first, and it rises alone, at its place in its own row, its mist with it where
+//! there was none. It takes the envelope in, stays up `VISIT_STAY` after, and sinks; then the
+//! page's drawers rise back. Undone, the drawer the message comes back out of comes up the same
+//! way first.
 
 use gpui::{
     AnyElement, App, Bounds, BoxShadow, ClickEvent, Context, MouseButton, Pixels, Window, canvas,
@@ -98,20 +103,59 @@ fn archive_width() -> f32 {
     icons * icon_drawer_width() + (icons - 1.) * GAP
 }
 
-/// The key that moves a message into the drawer, left to right on the keyboard as the Inbox's
-/// drawers are along the page (with ⇧, it opens the drawer: `keys.rs`). None moves mail into
-/// Writings'.
-fn key(mailbox: Mailbox) -> Option<&'static str> {
-    match mailbox {
-        Mailbox::Archive => Some("A"),
-        Mailbox::Inbox => Some("S"),
-        Mailbox::Later => Some("D"),
-        Mailbox::Junk => Some("X"),
-        Mailbox::Blocked => Some("E"),
-        Mailbox::Trash => Some("⌫"),
-        Mailbox::Sent | Mailbox::Drafts | Mailbox::News => None,
+/// The keys on a drawer, each in a keycap of its own: ⇧ and ⌥ (each its icon), then its key.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+struct Keys {
+    shift: bool,
+    option: bool,
+    key: &'static str,
+}
+
+impl Keys {
+    fn plain(key: &'static str) -> Self {
+        Keys {
+            shift: false,
+            option: false,
+            key,
+        }
+    }
+
+    /// The keycaps' icons and letters, left to right: `None` a letter, `Some` an icon and its
+    /// size, as tall as the letter looks (⇧'s arrow fills less of its square than ⌥ does).
+    fn caps(self) -> impl Iterator<Item = (Option<(&'static str, f32)>, &'static str)> {
+        let shift = (self.shift).then_some((Some(("icons/arrow-big-up.svg", 15.)), "⇧"));
+        let option = (self.option).then_some((Some(("icons/option.svg", 12.)), "⌥"));
+        shift.into_iter().chain(option).chain([(None, self.key)])
     }
 }
+
+/// The keys on a drawer (`Keys`). The Inbox's: the key that moves a message into it, left to
+/// right on the keyboard as they are along the page (with ⇧, it opens the drawer: `keys.rs`).
+/// Writings' and News's: the keys that open it from anywhere, ⌥ and ⇧⌥ with Writings' `s` and
+/// `d`, News's `a`, `s` and `d` (which, plain, move a newsletter into them, as into the Inbox's).
+fn keys(mailbox: Mailbox) -> Keys {
+    let open = |shift, key| Keys {
+        shift,
+        option: true,
+        key,
+    };
+    match mailbox {
+        Mailbox::Archive => Keys::plain("A"),
+        Mailbox::Inbox => Keys::plain("S"),
+        Mailbox::Later => Keys::plain("D"),
+        Mailbox::Junk => Keys::plain("X"),
+        Mailbox::Blocked => Keys::plain("E"),
+        Mailbox::Trash => Keys::plain("⌫"),
+        Mailbox::Sent => open(false, "S"),
+        Mailbox::Drafts => open(false, "D"),
+        Mailbox::NewsArchive => open(true, "A"),
+        Mailbox::News => open(true, "S"),
+        Mailbox::ReadLater => open(true, "D"),
+    }
+}
+
+/// Between one keycap and the next of a drawer's keys.
+const KEYCAP_GAP: f32 = 3.;
 
 /// A drawer's place in its row: the archive as wide as the icons' drawers together (Spam's,
 /// Blocked's, the Trash's, each its own width), the others sharing what's left.
@@ -276,7 +320,7 @@ pub(super) fn log_pulled_out(out: Option<Drawer>) {
 impl Root {
     /// The tab whose drawers are over a list or a message's page here: the Inbox's over the
     /// search's; Contacts' over a contact's page and a message opened from it; else the tab it's
-    /// under. None in News, which has none.
+    /// under.
     pub(super) fn drawers_over_mail(&self) -> Option<Tab> {
         let tab = if self.in_contacts {
             Tab::Contacts
@@ -578,22 +622,34 @@ impl Root {
                 .child(format::count(count))
                 .into_any_element(),
         });
-        // Its key, in a keycap: it moves a message here.
-        let keycap = mailbox.and_then(key).map(|key| {
+        // Its keys, each in a keycap: the Inbox's moves a message here, Writings' and News's
+        // open it.
+        let keycaps = mailbox.map(keys).map(|keys| {
+            let caps = keys.caps().map(|(glyph, key)| {
+                let keycap = div()
+                    .flex_none()
+                    .w(ui_px(KEYCAP_WIDTH))
+                    .h(ui_px(22.))
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .rounded(px(5.))
+                    .border_1()
+                    .border_color(text.opacity(0.40))
+                    .bg(text.opacity(0.10))
+                    .text_size(ui_px(12.))
+                    .font_weight(gpui::FontWeight::SEMIBOLD);
+                match glyph {
+                    Some((path, size)) => keycap.child(icon(path, size * UI_SCALE, text)),
+                    None => keycap.child(key),
+                }
+            });
             div()
                 .flex_none()
-                .w(ui_px(KEYCAP_WIDTH))
-                .h(ui_px(22.))
                 .flex()
                 .items_center()
-                .justify_center()
-                .rounded(px(5.))
-                .border_1()
-                .border_color(text.opacity(0.40))
-                .bg(text.opacity(0.10))
-                .text_size(ui_px(12.))
-                .font_weight(gpui::FontWeight::SEMIBOLD)
-                .child(key)
+                .gap(px(KEYCAP_GAP))
+                .children(caps)
         });
         let named = mailbox.is_none_or(Mailbox::named_drawer);
         let code = drawer.code();
@@ -661,7 +717,7 @@ impl Root {
                 (_, Some(mailbox)) => this.child(icon(drawer_icon(mailbox), ICON, text)),
                 (_, None) => this,
             })
-            .children(keycap)
+            .children(keycaps)
             .into_any_element()
     }
 }
@@ -673,6 +729,25 @@ mod tests {
 
     fn at(start: Instant, ms: u64) -> Instant {
         start + Duration::from_millis(ms)
+    }
+
+    #[test]
+    fn the_inbox_s_drawers_show_the_key_into_them_writings_and_news_s_the_keys_to_open_them() {
+        let caps = |mailbox| -> String { keys(mailbox).caps().map(|(_, key)| key).collect() };
+        let icons = |mailbox| {
+            keys(mailbox)
+                .caps()
+                .filter(|(icon, _)| icon.is_some())
+                .count()
+        };
+        let inbox = Mailbox::DRAWERS.map(caps);
+        assert_eq!(inbox, ["A", "S", "D", "X", "E", "⌫"]);
+        assert!(Mailbox::DRAWERS.iter().all(|mailbox| icons(*mailbox) == 0));
+        assert_eq!(Mailbox::WRITINGS.map(caps), ["⌥S", "⌥D"]);
+        assert_eq!(Mailbox::NEWS.map(caps), ["⇧⌥A", "⇧⌥S", "⇧⌥D"]);
+        // ⇧ and ⌥ are icons, each in a keycap of its own.
+        assert_eq!(icons(Mailbox::Drafts), 1);
+        assert_eq!(icons(Mailbox::ReadLater), 2);
     }
 
     #[test]

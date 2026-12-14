@@ -1,9 +1,12 @@
 //! News: an HTML newsletter through Waterway's own subset of HTML, its images drawn (its sender's
 //! approved; inline ones, attachments: nothing comes over the network), the Newsletter sticker, a
-//! link and a picture clicked (logged, not opened: `crate::off_screen`); and a newsletter put in
-//! Get back to, staying in News too. No drawers in News: none along the bottom of its list, nor of
-//! a message from it. Its original (a web view, which needs the real run loop) and a message in a
-//! window of its own are the VM's.
+//! link and a picture clicked (logged, not opened: `crate::off_screen`). News's drawers along the
+//! bottom of its pages, as the inbox's: its archive, the latest news (pulled out over its list and
+//! a message from it) and Read later; `a`, `s` and `d` sorting a newsletter among them, none
+//! coming up; ⇧⌥A, ⇧⌥S and ⇧⌥D opening them, Tab and ⇧Tab going round them. A newsletter deleted
+//! has the Trash's drawer come up (News's sinking first), and ⇧N on another, its sender out of the
+//! news, Sort through's after the Trash's has sunk. Its original (a web view, which needs the real
+//! run loop) and a message in a window of its own are the VM's.
 
 use std::time::Duration;
 
@@ -22,25 +25,30 @@ pub fn run(ui: &mut Ui) -> Checked {
     let title = ui.log_has("title news at ");
     ui.check("its name over it", title)?;
     ui.equals(
-        "no drawers along the bottom: none pulled out",
+        "News's drawers along the bottom, the latest news' pulled out",
         ui.pulled_out().as_str(),
-        "none",
+        "news",
+    )?;
+    for drawer in ["news_archive", "news", "read_later"] {
+        let shown = ui.at(&format!("drawer {drawer}")).is_some();
+        ui.check(&format!("{drawer}'s drawer"), shown)?;
+    }
+    let counted = ui.log_has("drawer news holds 4") && ui.log_has("drawer read_later holds 1");
+    ui.check(
+        "the latest news and Read later say how many they hold",
+        counted,
     )?;
     ui.wait(Duration::from_millis(400));
-    ui.shot("news-without-drawers");
+    ui.shot("news-drawers");
     let selected = ui.selected();
     ui.equals("the newsletter is first", selected, Some(byte))?;
     ui.key_logs("enter", "Return opens it", &format!("opened email {byte}"))?;
     let pulled_out = ui.pulled_out();
     ui.equals(
-        "no drawers over it either: none pulled out",
+        "the latest news' drawer pulled out over it too",
         pulled_out.as_str(),
-        "none",
+        "news",
     )?;
-    ui.log_mark();
-    ui.key("tab shift-tab");
-    let left = ui.log_since("showed tab") || ui.log_since("showed list");
-    ui.check("Tab and ⇧Tab keep the newsletter open", !left)?;
     let sticker = ui.log_has(&format!("labels of email {byte}: Newsletter"));
     ui.check("a sticker says it's a newsletter", sticker)?;
     let stuck = ui.stuck_by_sheet("Newsletter", byte);
@@ -98,73 +106,151 @@ pub fn run(ui: &mut Ui) -> Checked {
         opened,
     )?;
 
-    ui.step("News put in Get back to stays in News, saying so; ⌘Z takes it out of Get back to");
+    ui.step(
+        "d puts a newsletter in Read later, a in News's archive, s back in the latest news, each flying into its own drawer, none coming up; ⇧⌥D, ⇧⌥A and ⇧⌥S open them; ⌘Z puts it back",
+    );
     ui.key_logs("cmd-3", "⌘3 shows the news", "showed tab news")?;
     let loaded = ui.log_has("loaded 4 emails in news");
     ui.check("4 of them", loaded)?;
-    let kept = ui.selected().expect("a message selected");
+    let seen = |ui: &Ui| ui.sql(&format!("select seen from emails where id = {byte}"));
+    let unread = seen(ui);
+    let place = |ui: &Ui| {
+        ui.sql(&format!(
+            "select thread_mailbox from {MAIL} where id = {byte}"
+        ))
+    };
+    let selected = ui.selected();
+    ui.equals("the newsletter selected", selected, Some(byte))?;
     ui.key_logs(
         "d",
-        "d puts it in Get back to",
-        &format!("moved email {kept} to later, still in news"),
+        "d puts it in Read later",
+        &format!("moved email {byte} to read_later"),
     )?;
-    let flew = ui.log_since(&format!("flew email {kept} to later"));
-    ui.check("its envelope flies to Get back to's drawer", flew)?;
-    let came = ui.log_since("drawer later came up");
-    ui.check(
-        "News has no drawers: Get back to's comes up for it, alone, in its mist",
-        came,
-    )?;
+    let flew = ui.log_since(&format!("flew email {byte} to read_later"));
+    ui.check("its envelope flies to Read later's drawer", flew)?;
+    let came = ui.log_since("came up");
+    ui.check("no drawer comes up: it's on the page", !came)?;
+    ui.equals("it's in Read later", place(ui).as_str(), "read_later")?;
     ui.wait(Duration::from_millis(700));
-    let up = ui.at("drawer later").is_some();
-    ui.check("it's up", up)?;
-    ui.shot("get-back-to-comes-up");
-    let places = ui.sql(&format!(
-        "select thread_mailbox || ',' || also_in from {MAIL} where id = {kept}"
-    ));
-    ui.equals(
-        "it's in Get back to, and in News too",
-        places.as_str(),
-        "later,news",
+    let counted = ui.log_since("drawer read_later holds 2") && ui.log_since("drawer news holds 3");
+    ui.check("Read later holds 2, the latest news 3", counted)?;
+    ui.shot("news-into-read-later");
+    ui.key_logs(
+        "alt-shift-d",
+        "⇧⌥D opens Read later",
+        "showed tab read_later",
     )?;
-    let listed = ui.log_since("loaded 4 emails in news");
-    ui.check("News still lists it", listed)?;
+    ui.equals(
+        "its drawer pulled out",
+        ui.pulled_out().as_str(),
+        "read_later",
+    )?;
     let selected = ui.selected();
-    ui.equals("still selected", selected, Some(kept))?;
+    ui.equals("the newsletter first there", selected, Some(byte))?;
+    ui.wait(Duration::from_millis(400));
+    ui.shot("read-later");
+    ui.key_logs(
+        "a",
+        "a puts it in News's archive",
+        &format!("moved email {byte} to news_archive"),
+    )?;
+    let flew = ui.log_since(&format!("flew email {byte} to news_archive"));
+    ui.check("its envelope flies to News's archive's drawer", flew)?;
+    ui.equals("read, archived", seen(ui).as_str(), "1")?;
+    ui.key_logs(
+        "alt-shift-a",
+        "⇧⌥A opens News's archive",
+        "showed tab news_archive",
+    )?;
+    let selected = ui.selected();
+    ui.equals("the newsletter first there", selected, Some(byte))?;
+    ui.key_logs(
+        "s",
+        "s puts it back in the latest news",
+        &format!("moved email {byte} to news"),
+    )?;
+    ui.key_logs(
+        "alt-shift-s",
+        "⇧⌥S opens the latest news",
+        "showed tab news",
+    )?;
+    ui.key_logs(
+        "s",
+        "s there does nothing",
+        &format!("refused sort through of email {byte}"),
+    )?;
+    for (key, to) in [
+        ("tab", "read_later"),
+        ("tab", "news_archive"),
+        ("tab", "news"),
+        ("shift-tab", "news_archive"),
+        ("shift-tab", "read_later"),
+        ("shift-tab", "news"),
+    ] {
+        ui.key_logs(
+            key,
+            &format!("{key} goes round News's drawers, to {to}"),
+            &format!("showed tab {to}"),
+        )?;
+    }
+    for undone in ["Moved to Latest news", "Archived", "Moved to Read later"] {
+        ui.key_logs(
+            "cmd-z",
+            &format!("⌘Z undoes {undone}"),
+            &format!("undid {undone} of email {byte}"),
+        )?;
+        ui.wait(Duration::from_millis(1_200));
+    }
+    ui.equals("back in the latest news", place(ui).as_str(), "news")?;
+    ui.equals("read as it was", seen(ui), unread)?;
+
+    ui.step(
+        "⌫ on a newsletter: the Trash's drawer comes up for it, News's sinking first, and goes back down 3 s after; ⌘Z brings it up again; ⇧N on another, its sender out of the news, has Sort through's come up once the Trash's has sunk",
+    );
+    ui.key_logs("cmd-3", "⌘3 shows the news", "showed tab news")?;
+    let selected = ui.selected();
+    ui.equals("the newsletter selected", selected, Some(byte))?;
+    ui.key_logs("backspace", "⌫ deletes it", "drawer trash came up")?;
+    ui.wait(Duration::from_millis(700));
+    let up = ui.at("drawer trash").is_some();
+    ui.check("it's up", up)?;
+    ui.shot("trash-comes-up");
+    // Its stay counts from the end of the flight.
     ui.wait(Duration::from_millis(600));
-    ui.shot("news-in-get-back-to");
     ui.advance(Duration::from_millis(3_200));
-    let down = ui.log_since("drawer later went back down");
+    let down = ui.log_since("drawer trash went back down");
     ui.check("3 s after, it goes back down", down)?;
     ui.wait(Duration::from_millis(600));
     ui.key_logs(
         "cmd-z",
-        "⌘Z takes it out of Get back to",
-        &format!("undid Moved to Get back to of email {kept}"),
+        "⌘Z takes it out of the Trash",
+        &format!("undid Moved to Trash of email {byte}"),
     )?;
-    let came = ui.log_since("drawer later came up");
-    ui.check("Get back to's comes up again, to let it out", came)?;
+    let came = ui.log_since("drawer trash came up");
+    ui.check("the Trash's comes up again, to let it out", came)?;
     ui.wait(Duration::from_millis(1_600));
-    let places = ui.sql(&format!(
-        "select thread_mailbox || ',' || coalesce(also_in, '-') from {MAIL} where id = {kept}"
-    ));
-    ui.equals("it's only in News again", places.as_str(), "news,-")?;
-    ui.log_mark();
-    ui.key("tab shift-tab");
-    let left = ui.log_since("showed tab");
-    ui.check("Tab and ⇧Tab stay on News", !left)?;
+    ui.equals("it's in the latest news again", place(ui).as_str(), "news")?;
     ui.key_logs(
-        "a",
-        "Archive while Get back to is up",
-        "drawer archive came up",
+        "backspace",
+        "⌫ deletes it again, into the Trash's drawer still up",
+        &format!("flew email {byte} to trash"),
     )?;
+    ui.wait(Duration::from_millis(400));
+    let next = ui.selected().expect("the next newsletter selected");
+    ui.key_logs(
+        "shift-n",
+        "⇧N on the next takes its sender out of the news, it to Sort through",
+        &format!("flew email {next} to inbox"),
+    )?;
+    let came = ui.log_since("drawer inbox came up");
+    ui.check("Sort through's drawer comes up", came)?;
     ui.wait(Duration::from_millis(100));
-    let sinking = ui.at_since("drawer later").is_some();
-    ui.check("Get back to sinks first", sinking)?;
+    let sinking = ui.at_since("drawer trash").is_some();
+    ui.check("the Trash's sinks first", sinking)?;
     ui.shot("previous-drawer-sinking");
     ui.wait(Duration::from_millis(500));
-    let rose = ui.moved_smoothly("drawer archive");
-    ui.check("the archive rises in its own place", rose)?;
+    let rose = ui.moved_smoothly("drawer inbox");
+    ui.check("Sort through's rises in its own place", rose)?;
     ui.shot("next-drawer-up");
     Ok(())
 }

@@ -90,6 +90,22 @@ pub fn run(ui: &mut Ui) -> Checked {
     ui.check("under Writings", open)?;
     ui.shot("writings-drawers");
 
+    ui.step("⇧⌥A, ⇧⌥S and ⇧⌥D open News's drawers from anywhere: its archive, the latest news, Read later");
+    for (keys, what, code) in [
+        ("alt-shift-d", "⇧⌥D from Drafts: Read later", "read_later"),
+        ("alt-shift-a", "⇧⌥A: News's archive", "news_archive"),
+        ("alt-shift-s", "⇧⌥S: the latest news", "news"),
+    ] {
+        ui.key_logs(keys, what, &format!("showed tab {code}"))?;
+        ui.equals("its drawer pulled out", ui.pulled_out().as_str(), code)?;
+        if code == "read_later" {
+            let open = ui.log_since("open tab: news");
+            ui.check("under News", open)?;
+        }
+    }
+    ui.key_logs("alt-d", "⌥D back to Drafts", "showed tab drafts")?;
+    ui.wait(Duration::from_millis(800));
+
     ui.step("Drafts empty says 0 (no check: that's Sort through's and Get back to's)");
     let draft = ui.selected().expect("a draft selected");
     ui.key_logs(
@@ -197,15 +213,13 @@ pub fn run(ui: &mut Ui) -> Checked {
     )?;
     ui.key_logs("cmd-3", "⌘3: News", "showed tab news")?;
     ui.key_logs(
-        "d",
-        "d puts a newsletter in Get back to",
-        "to later, still in news",
+        "backspace",
+        "⌫ moves a newsletter to the Trash",
+        "drawer trash came up",
     )?;
     ui.wait(ms(400));
-    let up = ui.log_since("drawer later came up");
-    ui.check("Get back to's drawer comes up over News", up)?;
     ui.key_logs("cmd-2", "⌘2: Writings", "showed tab sent")?;
-    let gone = ui.log_since("drawer later gone");
+    let gone = ui.log_since("drawer trash gone");
     ui.check("it's gone at once", gone)?;
     ui.wait(ms(16));
     let sent_at = ui.at("drawer sent");

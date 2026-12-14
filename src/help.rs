@@ -13,14 +13,17 @@ const SECTIONS: &[Section] = &[
     Section {
         title: "A message (in a list or open)",
         shortcuts: &[
-            (&["A", "⌘A"], "Archive the whole thread (and mark read)"),
+            (
+                &["A", "⌘A"],
+                "Archive the whole thread (and mark read); news, in News's archive",
+            ),
             (
                 &["S", "⌘S"],
-                "Sort through: the whole thread; from News, the sender too",
+                "Sort through: the whole thread; news, in the latest news",
             ),
             (
                 &["D", "⌘D"],
-                "Get back to: the whole thread there, out of the inbox",
+                "Get back to: the whole thread there; news, in Read later",
             ),
             (&["X", "⌘X"], "Spam (an approved sender's asks first)"),
             (&["E"], "Block the sender (an approved one asks first)"),
@@ -31,9 +34,16 @@ const SECTIONS: &[Section] = &[
             ),
             (&["⇧X", "⇧E", "⇧⌫"], "Open Spam, Blocked, the Trash"),
             (&["⌥S", "⌥D"], "Open Sent, Drafts (Writings')"),
+            (
+                &["⇧⌥A", "⇧⌥S", "⇧⌥D"],
+                "Open News's archive, latest news, Read later",
+            ),
             (&["Q"], "Approve the sender (in Spam, out of it too)"),
             (&["M"], "Mark read, or unread"),
-            (&["⇧N"], "The sender's mail to News (it asks first)"),
+            (
+                &["⇧N"],
+                "The sender's mail to News (it asks first); in News, out of it",
+            ),
             (&["C", "⌘C"], "Copy the sender's address"),
             (&["O", "⌘O"], "Open in a new window (also ⌘-click)"),
             (

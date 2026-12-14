@@ -18,25 +18,38 @@ pub enum Mailbox {
     Blocked,
     /// Get back to: mail to deal with later, out of the inbox.
     Later,
+    /// News's archive: newsletters done with (`a` in News).
+    NewsArchive,
+    /// Read later: newsletters to come back to, out of the latest news (`d` in News).
+    ReadLater,
 }
 
 impl Mailbox {
-    /// Where a blocked sender's mail is taken from, to Blocked: every drawer and News but the
-    /// Trash (`Store::set_sender_blocked`; their mail coming in, `Store::insert_incoming`).
-    pub const BLOCKED_FROM: [Mailbox; 5] = [
+    /// Where a blocked sender's mail is taken from, to Blocked: every drawer, the Inbox's and
+    /// News's, but the Trash (`Store::set_sender_blocked`; their mail coming in,
+    /// `Store::insert_incoming`).
+    pub const BLOCKED_FROM: [Mailbox; 7] = [
         Mailbox::Inbox,
         Mailbox::News,
         Mailbox::Later,
         Mailbox::Archive,
         Mailbox::Junk,
+        Mailbox::NewsArchive,
+        Mailbox::ReadLater,
     ];
 
     /// Where a thread taken to Blocked goes back to as its sender is let in, if it was there
     /// (`ThreadState::blocked_from`): anywhere else, Sort through.
-    pub const GOES_BACK_TO: [Mailbox; 3] = [Mailbox::Later, Mailbox::Archive, Mailbox::Junk];
+    pub const GOES_BACK_TO: [Mailbox; 5] = [
+        Mailbox::Later,
+        Mailbox::Archive,
+        Mailbox::Junk,
+        Mailbox::NewsArchive,
+        Mailbox::ReadLater,
+    ];
 
     /// Every mailbox.
-    pub const ALL: [Mailbox; 9] = [
+    pub const ALL: [Mailbox; 11] = [
         Mailbox::Inbox,
         Mailbox::Sent,
         Mailbox::News,
@@ -46,7 +59,10 @@ impl Mailbox {
         Mailbox::Trash,
         Mailbox::Blocked,
         Mailbox::Later,
+        Mailbox::NewsArchive,
+        Mailbox::ReadLater,
     ];
+
     pub fn code(self) -> &'static str {
         match self {
             Mailbox::Inbox => "inbox",
@@ -58,6 +74,8 @@ impl Mailbox {
             Mailbox::Trash => "trash",
             Mailbox::Blocked => "blocked",
             Mailbox::Later => "later",
+            Mailbox::NewsArchive => "news_archive",
+            Mailbox::ReadLater => "read_later",
         }
     }
 
@@ -72,11 +90,21 @@ impl Mailbox {
             Mailbox::Trash => "Trash",
             Mailbox::Blocked => "Blocked",
             Mailbox::Later => "Get back to",
+            Mailbox::NewsArchive => "News archive",
+            Mailbox::ReadLater => "Read later",
         }
     }
 
     pub fn from_code(code: &str) -> Option<Self> {
         Self::ALL.into_iter().find(|mailbox| mailbox.code() == code)
+    }
+
+    /// One of News's drawers: the news archive, the latest news (News itself) or Read later.
+    pub fn is_news(self) -> bool {
+        matches!(
+            self,
+            Mailbox::NewsArchive | Mailbox::News | Mailbox::ReadLater
+        )
     }
 
     /// Sent mail and drafts are listed by whom they're to, not whom they're from.

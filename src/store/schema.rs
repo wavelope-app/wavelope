@@ -504,6 +504,20 @@ pub(super) const MIGRATIONS: &[&str] = &[
      SELECT id, email_id, change, created_at FROM old_changes;
      DROP TABLE old_changes;
      CREATE INDEX pending_changes_by_email ON pending_changes (email_id, id);",
+    // 18: News in drawers (Phase 5.5), as the inbox is: the news archive, the latest news (News
+    // itself) and Read later, each a mailbox of its own. News kept in Get back to (`also_in`) is
+    // in Read later now, there alone; `also_in` stays NULL from now on, and the server is told
+    // of the messages that moved. The `also=` changes noted for it go: a `mailbox=` one after
+    // them says where each message is.
+    "INSERT INTO mailboxes (role, name) VALUES
+         ('news_archive', 'News archive'), ('read_later', 'Read later');
+     DELETE FROM pending_changes WHERE change LIKE 'also=%';
+     INSERT INTO pending_changes (email_id, change, created_at)
+     SELECT e.id, 'mailbox=read_later', strftime('%Y-%m-%dT%H:%M:%fZ', 'now')
+     FROM emails e JOIN threads t ON t.id = e.thread_id
+     WHERE e.role = 'received' AND t.also_in IS NOT NULL
+     ORDER BY e.id;
+     UPDATE threads SET mailbox = 'read_later', also_in = NULL WHERE also_in IS NOT NULL;",
 ];
 
 /// Takes the database to version `to` with `sql`, in one transaction, which it commits only if

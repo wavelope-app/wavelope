@@ -13,10 +13,10 @@
 //! drawer's name, centered and underlined in its color (`underline.rs`, drawn in as the drawer
 //! opens). Sort through: everything in the inbox, read or not, newest first; a sender not approved
 //! yet is no different but for their name in purple, a question mark in a circle before it. Get
-//! back to: what `d` put there, newest first (news put there stays in News too, a badge there
-//! saying so). Archive: as the other mailboxes, by date. Empty, a drawer says so, and nothing
-//! more. The drawers are over every list (the Drafts' and search results too): it leaves room at
-//! its bottom for them.
+//! back to: what `d` put there, newest first. Archive: as the other mailboxes, by date. News's
+//! drawers are the same: Read later as Get back to; the latest news and the news archive by date.
+//! Empty, a drawer says so, and nothing more. The drawers are over every list (the Drafts' and
+//! search results too): it leaves room at its bottom for them.
 //!
 //! The other mailboxes load a page at a time as they scroll, under headings by date: Today,
 //! Yesterday, Last week, October 2025.
@@ -394,7 +394,7 @@ impl MailList {
         let scroll_top = self.list_state.logical_scroll_top();
         let store = cx.global::<Store>();
         let (emails, rows, has_more) = match &self.mode {
-            ListMode::Mailbox(mailbox @ (Mailbox::Inbox | Mailbox::Later)) => {
+            ListMode::Mailbox(mailbox @ (Mailbox::Inbox | Mailbox::Later | Mailbox::ReadLater)) => {
                 let (emails, rows) = whole_list(store, *mailbox);
                 (emails, rows, false)
             }
@@ -1296,12 +1296,6 @@ impl MailList {
         let new_sender = !email.sender_approved && !outgoing && email.mailbox != Mailbox::Blocked;
         // In search results and on a contact's page, where each thread is.
         let searching = matches!(self.mode, ListMode::Search(_) | ListMode::Contact(_));
-        // Listed in a mailbox its thread is in too (News, what's in Get back to from there), it
-        // says where else it is, in that drawer's colors.
-        let kept = match (&self.mode, email.also_in, email.thread_mailbox) {
-            (ListMode::Mailbox(list), Some(also), Some(place)) if *list == also => Some(place),
-            _ => None,
-        };
         // Where a search result's thread is (a thread of only mine: Sent, or Drafts).
         let place = email.thread_mailbox.unwrap_or(email.mailbox);
         // Read or not, every sheet's text is in full color: easier to read. What's unread has its
@@ -1357,10 +1351,6 @@ impl MailList {
                     theme.hover,
                     scale,
                 ))
-            })
-            .when_some(kept, |this, kept| {
-                let colors = theme.drawer(kept);
-                this.child(ui::badge(kept.name(), colors.text, colors.front, scale))
             });
         // Who it's from (a new sender's name purple, with a question mark before it), a faint
         // chevron and the start of its text. Every sheet has room for the line, so they're all
@@ -2278,7 +2268,6 @@ mod tests {
             },
             mailbox,
             thread_mailbox: Some(mailbox).filter(|mailbox| !mailbox.is_outgoing()),
-            also_in: None,
             seen: true,
             from,
             to: to.into(),

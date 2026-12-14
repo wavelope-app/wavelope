@@ -15,8 +15,6 @@ use super::{
 pub(super) enum Change {
     /// Moved to this mailbox.
     Mailbox(Mailbox),
-    /// In this mailbox too, or (`None`) only in its own: news put in Get back to stays in News.
-    AlsoIn(Option<Mailbox>),
     /// Marked read, or unread.
     Seen(bool),
     /// Save the current revision of the draft.
@@ -29,12 +27,11 @@ pub(super) enum Change {
 }
 
 impl Change {
-    /// As the table has it: `mailbox=archive`, `also=news` (`also=none`), `seen=1`, `send`,
-    /// `destroy=M123`. The sync reads it back (`FromStr`).
+    /// As the table has it: `mailbox=archive`, `seen=1`, `send`, `destroy=M123`. The sync reads it
+    /// back (`FromStr`).
     pub(super) fn code(&self) -> String {
         match self {
             Change::Mailbox(mailbox) => format!("mailbox={}", mailbox.code()),
-            Change::AlsoIn(also_in) => format!("also={}", also_in.map_or("none", Mailbox::code)),
             Change::Seen(seen) => format!("seen={}", u8::from(*seen)),
             Change::Draft => "draft".into(),
             Change::Send => "send".into(),
@@ -54,8 +51,6 @@ impl std::str::FromStr for Change {
             Some(("mailbox", mailbox)) => Change::Mailbox(
                 Mailbox::from_code(mailbox).with_context(|| format!("unknown change {code}"))?,
             ),
-            Some(("also", "none")) => Change::AlsoIn(None),
-            Some(("also", "news")) => Change::AlsoIn(Some(Mailbox::News)),
             Some(("seen", "1")) => Change::Seen(true),
             Some(("seen", "0")) => Change::Seen(false),
             Some(("destroy", jmap_id)) if !jmap_id.is_empty() => Change::Destroy(jmap_id.parse()?),
@@ -81,7 +76,6 @@ pub(super) fn read_state(row: &rusqlite::Row) -> rusqlite::Result<ThreadState> {
     };
     Ok(ThreadState {
         mailbox,
-        also_in: row.get("also_in")?,
         trash,
         blocked_from,
     })
@@ -95,7 +89,7 @@ impl Store {
         Ok(self
             .connection
             .prepare_cached(
-                "SELECT mailbox, also_in, trashed_from, trashed_at, blocked_from FROM threads
+                "SELECT mailbox, trashed_from, trashed_at, blocked_from FROM threads
                  WHERE id = ?1",
             )?
             .query_row([id], read_state)
@@ -111,12 +105,11 @@ impl Store {
             .optional()?)
     }
 
-    /// Moves a thread (in Get back to, maybe in News too: `also_in`), every message of it with
-    /// it, noting for the server each message whose mailbox changed (`Role::mailbox_in`: mine
-    /// only into and out of the Trash). A thread moved to the Trash remembers where it was
-    /// (`trashed_from`) and when (`trashed_at`); out of it, it has neither. In Blocked, it keeps
-    /// where it goes back to (`blocked_from`, as `state` has it); out of it, none. Sent and
-    /// Drafts aren't places for a thread, and only Get back to has one in News too: refused.
+    /// Moves a thread, every message of it with it, noting for the server each message whose
+    /// mailbox changed (`Role::mailbox_in`: mine only into and out of the Trash). A thread moved
+    /// to the Trash remembers where it was (`trashed_from`) and when (`trashed_at`); out of it, it
+    /// has neither. In Blocked, it keeps where it goes back to (`blocked_from`, as `state` has
+    /// it); out of it, none. Sent and Drafts aren't places for a thread: refused.
     /// Returns the messages whose mailbox changed, oldest first. All of it happens, or none.
     pub fn set_thread_state(&self, id: ThreadId, state: ThreadState) -> Result<Vec<Moved>> {
         self.set_thread_state_except(id, state, None)
@@ -131,15 +124,6 @@ impl Store {
     ) -> Result<Vec<Moved>> {
         if state.mailbox.is_some_and(Mailbox::is_outgoing) {
             bail!("thread {id} can't be in {:?}", state.mailbox);
-        }
-        if state.also_in.is_some()
-            && (state.mailbox != Some(Mailbox::Later) || state.also_in != Some(Mailbox::News))
-        {
-            bail!(
-                "thread {id} can't be in {:?} while in {:?}",
-                state.also_in,
-                state.mailbox
-            );
         }
         self.in_transaction(|store| {
             let Some(before) = store.thread_state(id)? else {
@@ -158,13 +142,12 @@ impl Store {
                 .blocked_from
                 .filter(|_| state.mailbox == Some(Mailbox::Blocked));
             store.connection.execute(
-                "UPDATE threads SET trashed_from = ?4, trashed_at = ?5,
-                     mailbox = ?2, also_in = ?3, blocked_from = ?6
+                "UPDATE threads SET trashed_from = ?3, trashed_at = ?4,
+                     mailbox = ?2, blocked_from = ?5
                  WHERE id = ?1",
                 params![
                     id,
                     state.mailbox,
-                    state.also_in,
                     trash.and_then(|t| t.from),
                     trash.map(|t| timestamp(t.at)),
                     blocked_from
@@ -186,9 +169,6 @@ impl Store {
                         from,
                         to,
                     });
-                }
-                if role == Role::Received && before.also_in != state.also_in {
-                    store.record_change(email, Change::AlsoIn(state.also_in))?;
                 }
             }
             Ok(moved)

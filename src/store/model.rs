@@ -160,8 +160,6 @@ pub struct EmailSummary {
     pub mailbox: Mailbox,
     /// Where its thread is (`ThreadState::mailbox`).
     pub thread_mailbox: Option<Mailbox>,
-    /// Its thread in Get back to, the mailbox it's in too (`ThreadState::also_in`).
-    pub also_in: Option<Mailbox>,
     pub seen: bool,
     pub from: Address,
     pub to: String,
@@ -193,8 +191,6 @@ pub struct Email {
     pub mailbox: Mailbox,
     /// Where its thread is (`ThreadState::mailbox`).
     pub thread_mailbox: Option<Mailbox>,
-    /// Its thread in Get back to, the mailbox it's in too (`ThreadState::also_in`).
-    pub also_in: Option<Mailbox>,
     pub seen: bool,
     pub from: Address,
     pub reply_to: String,
@@ -364,13 +360,11 @@ pub enum RemoteContent {
 /// drawer.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct ThreadState {
-    /// A drawer, or News: Sort through (the inbox), Get back to, the archive, Spam, Blocked, the
-    /// Trash. Never Sent or Drafts, which list mine. `None`: no mail came in it (one I started, a
-    /// draft's), so it's in no drawer (`Store::set_thread_state` refuses the others).
+    /// A drawer: the Inbox's (Sort through, Get back to, the archive, Spam, Blocked, the Trash)
+    /// or News's (the latest news, the news archive, Read later). Never Sent or Drafts, which
+    /// list mine. `None`: no mail came in it (one I started, a draft's), so it's in no drawer
+    /// (`Store::set_thread_state` refuses the others).
     pub mailbox: Option<Mailbox>,
-    /// In Get back to, the mailbox it's in too: News, for news put there (it stays in News).
-    /// `None` anywhere else (refused).
-    pub also_in: Option<Mailbox>,
     /// A snapshot for undo. A fresh move into Trash leaves this unset.
     pub trash: Option<TrashEntry>,
     /// In Blocked, where it goes back to as its sender is let in: Get back to, the archive or
@@ -392,7 +386,6 @@ impl ThreadState {
     pub fn at(mailbox: Mailbox) -> Self {
         ThreadState {
             mailbox: Some(mailbox),
-            also_in: None,
             trash: None,
             blocked_from: None,
         }

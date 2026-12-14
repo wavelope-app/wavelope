@@ -56,7 +56,7 @@ log_noise=' at -?[0-9]+,-?[0-9]+$'
 # with it: store/rows.rs's MAILBOX_OF) and its thread's place: select from "$MAIL".
 MAIL="(select e.*, case when e.role = 'received' then coalesce(t.mailbox, 'inbox')
     when t.mailbox is 'trash' then 'trash' when e.role = 'sent' then 'sent' else 'drafts' end
-    as mailbox, t.mailbox as thread_mailbox, t.also_in, t.trashed_at
+    as mailbox, t.mailbox as thread_mailbox, t.trashed_at
   from emails e join threads t on t.id = e.thread_id)"
 id_of() { sql "select id from emails where subject = '$1' order by id limit 1"; } # id_of <subject>
 mailbox_of() { sql "select mailbox from $MAIL where id = $1"; }
@@ -155,18 +155,19 @@ archive_balances_the_icons() {
 # Contacts' groups: "new senders"), or none.
 pulled_out_is() {
   local last
-  last=$(grep -oE 'drawer [a-z ]+ pulled out|no drawer pulled out' "$log" | tail -1)
+  last=$(grep -oE 'drawer [a-z_ ]+ pulled out|no drawer pulled out' "$log" | tail -1)
   if [[ "$1" == none ]]; then
     [[ "$last" == "no drawer pulled out" ]]
   else
     [[ "$last" == "drawer $1 pulled out" ]]
   fi
 }
-# drawer_of <id>: the drawer the message's thread is in, as its page has it (none: News, or a
-# thread of only mine).
+# drawer_of <id>: the drawer the message's thread is in, as its page has it (none: a thread of
+# only mine).
 drawer_of() {
   sql "select coalesce((select thread_mailbox from $MAIL where id = $1
-    and thread_mailbox in ('archive', 'inbox', 'later', 'junk', 'blocked', 'trash')), 'none')"
+    and thread_mailbox in ('archive', 'inbox', 'later', 'junk', 'blocked', 'trash',
+      'news_archive', 'news', 'read_later')), 'none')"
 }
 
 # MARK: Scenarios
@@ -277,7 +278,7 @@ scenario_drawers() {
   # Going from drawer to drawer and from tab to tab is tested off screen (src/ui_tests/drawers.rs).
   # Check that macOS's text system passes these keys through to gpui.
   # See keys::let_shift_option_tab_through for the special case of ⇧⌥Tab.
-  step "⇧Tab, ⇧⌥Tab, ⇧⌫, ⌥D and ⌥S get through macOS's text system"
+  step "⇧Tab, ⇧⌥Tab, ⇧⌫, ⌥D, ⌥S and ⇧⌥A, ⇧⌥S, ⇧⌥D get through macOS's text system"
   log_mark
   key $KEY_TAB shift
   check "⇧Tab from Sort through: the archive" wait_for 3 log_since "showed tab archive"
@@ -297,6 +298,19 @@ scenario_drawers() {
   check "⌥S shows Sent" wait_for 3 log_since "showed tab sent"
   sleep 0.6
   shot 04-sent-drawer
+  # With ⇧, ⌥ types yet another character (Í, Å), the text system's first too.
+  log_mark
+  key $KEY_D alt shift
+  check "⇧⌥D shows Read later" wait_for 3 log_since "showed tab read_later"
+  log_mark
+  key $KEY_A alt shift
+  check "⇧⌥A shows News's archive" wait_for 3 log_since "showed tab news_archive"
+  log_mark
+  key $KEY_S alt shift
+  check "⇧⌥S shows the latest news" wait_for 3 log_since "showed tab news"
+  check "its drawer pulled out" wait_for 3 pulled_out_is news
+  sleep 0.6
+  shot 04b-news-drawers
 }
 
 scenario_thread() {
@@ -859,8 +873,9 @@ scenario_contacts() {
 }
 
 scenario_news() {
-  # The newsletter's images, sticker and links, and news put in Get back to, are tested off screen
-  # (src/ui_tests/news.rs). Here, its picture in a real window, and its original's web view.
+  # The newsletter's images, sticker and links, and News's drawers, are tested off screen
+  # (src/ui_tests/news.rs). Here, its picture in a real window, its original's web view, and a
+  # drawer that comes up over News's, by the clock.
   step "A newsletter's original, its HTML as it came, in a window of its own"
   log_mark
   key $KEY_3 cmd
@@ -883,26 +898,31 @@ scenario_news() {
   key $KEY_W cmd
   check "⌘W closes it" wait_for 3 log_since "closed the original of email $byte"
   check "one window again" wait_for 3 windows_are 1
-  # News has no drawers: none over its list, nor over a message from it.
-  check "no drawers over the newsletter: none pulled out" wait_for 3 pulled_out_is none
+  check "the latest news' drawer pulled out over the newsletter" wait_for 3 pulled_out_is news
   log_mark
   key $KEY_ESCAPE
   check "Escape: its list" wait_for 3 log_since "showed list"
-  check "none there either" wait_for 3 pulled_out_is none
+  check "pulled out there too" wait_for 3 pulled_out_is news
   sleep 0.4
-  shot 10c-news-without-drawers
+  shot 10c-news-drawers
 
-  step "Moved into a drawer from News, it comes up for it, alone, and goes back down 3 s after"
+  step "d puts the newsletter in Read later, on the page; ⌫ the next in the Trash, whose drawer comes up for it, alone, and goes back down 3 s after"
   log_mark
   key $KEY_D
-  check "d puts the newsletter in Get back to, in News too" \
-    wait_for 3 log_since "moved email $byte to later, still in news"
-  check "Get back to's drawer comes up for it" wait_for 3 log_since "drawer later came up"
+  check "d puts the newsletter in Read later" \
+    wait_for 3 log_since "moved email $byte to read_later"
+  check "no drawer comes up: Read later's is on the page" not_logged_since "came up"
+  check "Read later holds 2" wait_for 3 log_since "drawer read_later holds 2"
+  next=$(selected)
+  log_mark
+  key $KEY_BACKSPACE
+  check "⌫ puts the next in the Trash" wait_for 3 log_since "moved email $next to trash"
+  check "the Trash's drawer comes up for it" wait_for 3 log_since "drawer trash came up"
   sleep 0.5
-  shot 10d-get-back-to-comes-up
+  shot 10d-trash-comes-up
   sleep 1.5
-  check "still up 2 s on" not_logged_since "drawer later went back down"
-  check "then it goes back down" wait_for 4 log_since "drawer later went back down"
+  check "still up 2 s on" not_logged_since "drawer trash went back down"
+  check "then it goes back down" wait_for 4 log_since "drawer trash went back down"
   sleep 0.6
   shot 10e-gone-back-down
 }
@@ -932,9 +952,10 @@ scenario_window() {
   check "nothing written, no draft kept" \
     equals "$(sql "select count(*) from $MAIL where mailbox = 'drafts' and in_reply_to = $news")" 0
   key $KEY_A
-  check "a in that window archives it" wait_for 3 log_since "archived email $news"
+  check "a in that window archives it, in News's archive" \
+    wait_for 3 log_since "moved email $news to news_archive"
   check "and closes the window" wait_for 3 log_since "closed the window of email $news"
-  check "it's archived" equals "$(mailbox_of "$news")" archive
+  check "it's in News's archive" equals "$(mailbox_of "$news")" news_archive
   check "the news list drops it" wait_for 3 log_since "loaded 3 emails in news"
 
   # Under a question, ⌘Z finds no binding and goes to macOS's Edit menu: its Undo is greyed out

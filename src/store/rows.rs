@@ -26,7 +26,7 @@ const FROM_NAME: &str = "coalesce(nullif(
 /// thread's.
 fn place_columns() -> String {
     format!(
-        "e.thread_id, e.role, {MAILBOX_OF} AS mailbox, t.mailbox AS thread_mailbox, t.also_in,
+        "e.thread_id, e.role, {MAILBOX_OF} AS mailbox, t.mailbox AS thread_mailbox,
          t.trashed_from, t.held_out_of"
     )
 }
@@ -49,7 +49,6 @@ pub(super) fn email_row(row: &Row) -> rusqlite::Result<Email> {
         role: row.get("role")?,
         mailbox: row.get("mailbox")?,
         thread_mailbox: row.get("thread_mailbox")?,
-        also_in: row.get("also_in")?,
         seen: row.get("seen")?,
         from: Address::new(
             row.get::<_, String>("from_name")?,
@@ -129,7 +128,6 @@ pub(super) fn summary_row(row: &Row) -> rusqlite::Result<EmailSummary> {
         role: row.get("role")?,
         mailbox: row.get("mailbox")?,
         thread_mailbox: row.get("thread_mailbox")?,
-        also_in: row.get("also_in")?,
         seen: row.get("seen")?,
         from: Address::new(
             row.get::<_, String>("from_name")?,

@@ -282,9 +282,6 @@ impl Store {
         if filed != email.mailbox {
             self.record_change(id, Change::Mailbox(filed))?;
         }
-        if role == Role::Received && state.also_in.is_some() {
-            self.record_change(id, Change::AlsoIn(state.also_in))?;
-        }
         Ok(id)
     }
 
@@ -465,15 +462,14 @@ impl Store {
             .optional()?)
     }
 
-    /// The messages in a mailbox, each on its own (mine in Sent or Drafts: `Role::mailbox_in`; in
-    /// News, what's in Get back to from it too), newest first. (The lists have a row for each
+    /// The messages in a mailbox, each on its own (mine in Sent or Drafts: `Role::mailbox_in`),
+    /// newest first. (The lists have a row for each
     /// thread: `emails_after`.)
     #[cfg(test)]
     pub fn emails(&self, mailbox: Mailbox, limit: usize) -> Result<Vec<EmailSummary>> {
         static SQL: LazyLock<String> = LazyLock::new(|| {
             format!(
                 "{} WHERE {MAILBOX_OF} = ?1
-                      OR (?1 = 'news' AND e.role = 'received' AND t.also_in = 'news')
                  ORDER BY e.received_at DESC, e.id DESC LIMIT ?2",
                 summary_select()
             )
@@ -487,9 +483,8 @@ impl Store {
     /// newest first, a row for each thread. A page starts where the last one ended, whatever came
     /// in meanwhile.
     ///
-    /// - A drawer, and News: its threads (News has those in Get back to from it too:
-    ///   `ThreadState::also_in`), each by its row's message (`thread_row_select`), in the order
-    ///   they were last written in.
+    /// - A drawer, the Inbox's or News's: its threads, each by its row's message
+    ///   (`thread_row_select`), in the order they were last written in.
     /// - Sent: each thread I've written in, by my latest message in it, but in the Trash.
     /// - Drafts: each draft (a thread of its own), but in the Trash.
     pub fn emails_after(
@@ -500,7 +495,7 @@ impl Store {
     ) -> Result<Vec<EmailSummary>> {
         static THREADS: LazyLock<String> = LazyLock::new(|| {
             format!(
-                "{} WHERE (t.mailbox = ?1 OR (?1 = 'news' AND t.also_in = 'news'))
+                "{} WHERE t.mailbox = ?1
                    AND (?2 IS NULL OR (t.latest_at, t.id) < (?2, ?3))
                  ORDER BY t.latest_at DESC, t.id DESC LIMIT ?4",
                 thread_row_select()
@@ -574,8 +569,7 @@ impl Store {
         Ok(count as usize)
     }
 
-    /// How many rows a mailbox's list has (`emails_after`'s, without News's from Get back to):
-    /// threads, or drafts.
+    /// How many rows a mailbox's list has (`emails_after`'s): threads, or drafts.
     pub fn count(&self, mailbox: Mailbox) -> Result<usize> {
         let sql = match mailbox {
             Mailbox::Sent => {
@@ -672,9 +666,10 @@ impl Store {
         }
     }
 
-    /// Puts a sender in the news, or takes them out: their threads (`threads_of`) in the inbox
-    /// move to News, or back (what's in Get back to from News leaves News). Returns the threads
-    /// moved, each as it was before (for an undo). Their later mail follows (`insert_incoming`).
+    /// Puts a sender in the news, or takes them out: their threads (`threads_of`) in Sort through
+    /// move to the latest news, or back (News's archive and Read later keep theirs). Returns the
+    /// threads moved, each as it was before (for an undo). Their later mail follows
+    /// (`insert_incoming`).
     pub fn set_sender_news(
         &self,
         contact: ContactId,
@@ -716,7 +711,6 @@ impl Store {
                 let mut moved = HashSet::new();
                 for place in Mailbox::BLOCKED_FROM {
                     for thread in store.threads_of(contact, place)? {
-                        // In Get back to and News too, it's found twice.
                         if !moved.insert(thread) {
                             continue;
                         }
@@ -769,14 +763,13 @@ impl Store {
         })
     }
 
-    /// A contact's threads in `mailbox` (or in it too: `also_in`): those where all the mail that
-    /// came in is theirs, from any of their addresses (`contacts::theirs`). (A thread of only
-    /// mine is nobody's.)
+    /// A contact's threads in `mailbox`: those where all the mail that came in is theirs, from any
+    /// of their addresses (`contacts::theirs`). (A thread of only mine is nobody's.)
     fn threads_of(&self, contact: ContactId, mailbox: Mailbox) -> Result<Vec<ThreadId>> {
         static SQL: LazyLock<String> = LazyLock::new(|| {
             format!(
                 "SELECT t.id FROM threads t
-                 WHERE (t.mailbox = ?2 OR t.also_in = ?2)
+                 WHERE t.mailbox = ?2
                    AND EXISTS (SELECT 1 FROM emails e
                                WHERE e.thread_id = t.id AND e.role = 'received')
                    AND NOT EXISTS (SELECT 1 FROM emails e
@@ -810,9 +803,8 @@ impl Store {
         Ok(())
     }
 
-    /// Moves a sender's threads in any of the mailboxes `from` to `to`; one in one of them too
-    /// (from Get back to: `also_in`) is only in Get back to after. Returns the threads moved, each
-    /// as it was before.
+    /// Moves a sender's threads in any of the mailboxes `from` to `to`. Returns the threads
+    /// moved, each as it was before.
     fn move_senders_threads(
         &self,
         contact: ContactId,
@@ -825,18 +817,7 @@ impl Store {
                 let Some(before) = self.thread_state(thread)? else {
                     continue;
                 };
-                let mailbox = if before.mailbox == Some(from) {
-                    Some(to)
-                } else {
-                    before.mailbox
-                };
-                let after = ThreadState {
-                    mailbox,
-                    trash: None,
-                    blocked_from: None,
-                    also_in: None,
-                };
-                self.set_thread_state(thread, after)?;
+                self.set_thread_state(thread, ThreadState::at(to))?;
                 moved.push((thread, before));
             }
         }
@@ -905,12 +886,12 @@ pub fn unblocked_place(was: Option<Mailbox>, came_for: Mailbox) -> Option<Mailbo
 
 /// Where a thread goes as a message comes in to it that goes to `to` on its own (Sort through,
 /// News or Blocked, by its sender; the archive or Spam, as it came): there, wherever the thread
-/// was (the archive, the Trash, Sort through, News, Blocked, or in no drawer, only mine), but
-/// from Get back to, where the thread is waiting (the message unread in it), and from Spam, unless
-/// the sender's approved. `None`: it stays where it is.
+/// was (the archive, News's archive, the Trash, Sort through, News, Blocked, or in no drawer,
+/// only mine), but from Get back to and Read later, where the thread is waiting (the message
+/// unread in it), and from Spam, unless the sender's approved. `None`: it stays where it is.
 pub fn file_new_mail(thread: Option<Mailbox>, to: Mailbox, approved: bool) -> Option<Mailbox> {
     match thread {
-        Some(Mailbox::Later) => None,
+        Some(Mailbox::Later | Mailbox::ReadLater) => None,
         Some(Mailbox::Junk) if !approved => None,
         Some(thread) if thread == to => None,
         _ => Some(to),
