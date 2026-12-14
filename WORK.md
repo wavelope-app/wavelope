@@ -20,6 +20,11 @@ Waterway from Phase 5.4 onward. See [TASK.md](TASK.md) for the brief and Git his
 
 ## Done
 
+### 2026-12-14 — The picture beside a message, lower (mockup)
+
+- [ ] `references/picture-margin.html`: the picture beside a message (margin.rs), today level with the sheet's top, brought down from that line, the name and when with it. Five ways and a slider (0 to 48): 0 as now; 10, centred on the sheet's first line (the memo's To, 24 down and 24 high, where the gold dot is); 16; 24, level with the first line's top; 34, level with the sheet's padding, where the text starts without a memo. Light and Warm graphite, guides for the sheet's top and the first line's middle. A message's own window, with its picture beside the line above the sheet, isn't in it. Waiting for the operator's pick.
+- Mockup checked in headless Chrome, light at 0 and 10 and dark at 16.
+
 ### 2026-12-14: Phase 5.9: Me, a contact's language, New contact (branch `phase-5.9`)
 
 - [x] Me in Contacts: who mail is sent as is a contact, flagged `contacts.me` (migration 21: one at most, a unique partial index). It comes first in Approved, under Me. My page is my card with my signatures under it, one for each language, and no mail ("loaded 0 emails"). `i` or Edit opens "Edit my card": my name, company, picture and addresses (the primary first, which mail is sent from), and a multiline field for each signature, spellchecked in its language, Return a new line and ⌘S saving. The card says Me, "Your mail is sent from your primary address", and the hover card over a page has only Edit.
