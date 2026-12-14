@@ -20,6 +20,11 @@ Waterway from Phase 5.4 onward. See [TASK.md](TASK.md) for the brief and Git his
 
 ## Done
 
+### 2026-12-14 — The picture beside a message, lower (mockup)
+
+- [ ] `references/picture-margin.html`: the picture beside a message (margin.rs), today level with the sheet's top, brought down from that line, the name and when with it. Five ways and a slider (0 to 48): 0 as now; 10, centred on the sheet's first line (the memo's To, 24 down and 24 high, where the gold dot is); 16; 24, level with the first line's top; 34, level with the sheet's padding, where the text starts without a memo. Light and Warm graphite, guides for the sheet's top and the first line's middle. A message's own window, with its picture beside the line above the sheet, isn't in it. Waiting for the operator's pick.
+- Mockup checked in headless Chrome, light at 0 and 10 and dark at 16.
+
 ### 2026-12-14 — The toolbar's type, larger (mockup)
 
 - [x] `references/toolbar-type.html`: the toolbar's type made larger. Today the tabs' names are 14 Medium on a pill 30 high, the back button's label 14, the search's text 15 and the icons 18, on a bar 56 high, under a page whose titles are 32 and whose message text is 20. Eight ways: as now; 15 with nothing else changed; 16 (pill 32); 17 (pill 34, buttons 36 × 34, icons 20, the bar still 56); 17 in today's pill; 18 on a bar 60 high (pill 36); 18 SemiBold; and 20, a message's size (pill 40, bar 64, icons 22). Shown at 1:1 in the app's font and `theme.rs` colors, light and dark, on a list, a message (with the back button) and a search, at 900 (the minimum width), 1280 (the default) or the width that fits. A second view stacks every bar. Under the window are the values to change in `root.rs`, `ui.rs` and, for a taller bar, the traffic lights' position, plus measured checks that the tabs fit. Sliders tune the size, weight, pill, bar, back button and icons.
