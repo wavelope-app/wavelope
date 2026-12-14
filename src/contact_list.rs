@@ -893,12 +893,10 @@ impl ContactList {
             .line_height(px(NAME_LINE_HEIGHT))
             .font_weight(gpui::FontWeight::SEMIBOLD)
             .text_color(theme.text)
-            .when(!named, |this| this.font_family(theme::MONO))
             .child(SharedString::from(contact.shown_name().to_string()));
         let address = named.then(|| {
             div()
                 .truncate()
-                .font_family(theme::MONO)
                 .text_size(px(ADDRESS_SIZE))
                 .line_height(px(ADDRESS_LINE_HEIGHT))
                 .text_color(theme.secondary_text)

@@ -360,13 +360,6 @@ pub struct TextField {
     drawn: HashSet<String>,
     /// The tiny ones not drawn (`pictures::is_tiny`), logged once too (`skipped image …`).
     skipped: HashSet<String>,
-    /// Has e-mail addresses: they're in the monospaced font (`theme::MONO`), and the dot
-    /// between a name and its address (`Jana · jana@example.sk`) is faint.
-    addresses: Option<Addresses>,
-    /// With `addresses`: where they are in the text, and the dots before them; kept up to date
-    /// with every change.
-    found_addresses: Vec<Range<usize>>,
-    name_dots: Vec<Range<usize>>,
     language: Language,
 
     selected_range: Range<usize>,
@@ -573,9 +566,6 @@ impl TextField {
             picture_states: HashMap::new(),
             drawn: HashSet::new(),
             skipped: HashSet::new(),
-            addresses: None,
-            found_addresses: Vec::new(),
-            name_dots: Vec::new(),
             muted: Vec::new(),
             paragraphs: Vec::new(),
             spans: Vec::new(),
@@ -651,23 +641,6 @@ impl TextField {
         self
     }
 
-    /// Has e-mail addresses in its text (a message's, a line about one): they're in the
-    /// monospaced font, and the dot between a name and its address is faint.
-    pub fn addresses(mut self) -> Self {
-        self.addresses = Some(Addresses::InText);
-        self.content_changed();
-        self
-    }
-
-    /// Is a list of addresses (To, Cc, Bcc), or one: as `addresses`, but what's being typed where
-    /// an address goes is one already (`address::list_spans`), so it doesn't change font when
-    /// it's whole.
-    pub fn address_list(mut self) -> Self {
-        self.addresses = Some(Addresses::List);
-        self.content_changed();
-        self
-    }
-
     /// Soft-wraps and grows with its text; Enter still bubbles up (for a title).
     pub fn wrapping(mut self, scroll_handle: ScrollHandle) -> Self {
         self.wrap = true;
@@ -738,19 +711,9 @@ impl TextField {
         result
     }
 
-    /// Finds the text's addresses again after a change, in a field that has them.
+    /// After a change to the text.
     fn content_changed(&mut self) {
         self.content_version += 1;
-        match self.addresses {
-            Some(Addresses::InText) => {
-                self.found_addresses = address::find(&self.content);
-                self.name_dots = address::name_dots(&self.content, &self.found_addresses);
-            }
-            Some(Addresses::List) => {
-                (self.found_addresses, self.name_dots) = address::list_spans(&self.content);
-            }
-            None => {}
-        }
     }
 
     pub fn selection(&self) -> Range<usize> {
@@ -2903,15 +2866,6 @@ impl BaseStyle {
     }
 }
 
-/// How a field finds the e-mail addresses in its text (`TextField::addresses`).
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum Addresses {
-    /// Wherever they are in text: `address::find`.
-    InText,
-    /// A list of them being written: `address::list_spans`.
-    List,
-}
-
 /// Colors for what rich text and spellchecking add to the text.
 struct MarkupColors {
     /// A list item's bullet or number.
@@ -2920,8 +2874,6 @@ struct MarkupColors {
     misspelling: Hsla,
     /// Muted text (quotes, a signature).
     muted: Hsla,
-    /// The dot between a name and its address.
-    name_dot: Hsla,
     /// A link, and the hairline under it.
     link: Hsla,
     link_line: Hsla,
@@ -2935,7 +2887,6 @@ impl MarkupColors {
             code_background: theme.hover,
             misspelling: theme.misspelling,
             muted: theme.secondary_text,
-            name_dot: theme.placeholder,
             link: theme.link,
             link_line: theme.link_line,
         }
@@ -3068,15 +3019,10 @@ fn layout_lines(
     let content = field.content.as_str();
     let marked = field.marked_range.as_ref();
 
-    // Where runs may change: around misspellings, composed text, rich text's spans and
-    // addresses.
+    // Where runs may change: around misspellings, composed text and rich text's spans.
     let mut boundaries = vec![0, content.len()];
-    let addresses = field.name_dots.iter().chain(&field.found_addresses);
     let spans = field.spans.iter().map(|span| &span.range);
-    for range in (field.misspelled.iter().chain(marked).chain(&field.muted))
-        .chain(addresses)
-        .chain(spans)
-    {
+    for range in (field.misspelled.iter().chain(marked).chain(&field.muted)).chain(spans) {
         boundaries.extend([range.start, range.end].map(|offset| offset.min(content.len())));
     }
     // An image's character is a run of its own (`shape`).
@@ -3523,8 +3469,8 @@ struct RunContext<'a> {
     drawn: &'a [Range<usize>],
 }
 
-/// The text runs over `range` of the field's text: its spans, misspellings, composed text,
-/// muted parts and addresses.
+/// The text runs over `range` of the field's text: its spans, misspellings, composed text and
+/// muted parts.
 fn runs(
     field: &TextField,
     boundaries: &[usize],
@@ -3589,8 +3535,6 @@ fn runs(
         let is_marked = marked.is_some_and(within);
         let is_misspelled = field.misspelled.iter().any(within);
         let is_muted = muted || style.image || field.muted.iter().any(within);
-        let is_name_dot = field.name_dots.iter().any(within);
-        let is_address = field.found_addresses.iter().any(within);
         // The em space an image's picture is drawn over: in the system's font, where it's an em
         // wide (the app's font has none).
         let is_picture = run.len() == rich::IMAGE.len_utf8()
@@ -3599,8 +3543,6 @@ fn runs(
             });
         let color = if style.link {
             colors.link
-        } else if is_name_dot {
-            colors.name_dot
         } else if is_muted {
             colors.muted
         } else {
@@ -3631,7 +3573,7 @@ fn runs(
         runs.push(TextRun {
             len: run.len(),
             font: Font {
-                family: if style.mono || is_address {
+                family: if style.mono {
                     theme::MONO.into()
                 } else if is_picture {
                     SYSTEM_FONT.into()

@@ -23,7 +23,7 @@ use crate::address::{self, Address};
 use crate::layout::log_position;
 use crate::margin;
 use crate::store::Contact;
-use crate::theme::{self, Theme, UI_SCALE, ui_px};
+use crate::theme::{Theme, UI_SCALE, ui_px};
 use crate::ui::{self, icon};
 
 /// A pill's height, and its text (in the interface's scale).
@@ -94,7 +94,7 @@ pub fn tip(address: &Address, kind: Kind, contacts: &[Contact]) -> String {
         Kind::Contact => {
             let contact = contact_of(address, contacts);
             let shown = match contact.map(|contact| contact.name.trim()) {
-                Some(name) if !name.is_empty() => format!("{name} · {}", address.email),
+                Some(name) if !name.is_empty() => format!("{name} <{}>", address.email),
                 _ => address.email.clone(),
             };
             let primary = (contact.and_then(|contact| contact.addresses.first()))
@@ -155,27 +155,21 @@ pub fn render(
         (_, true) => theme.pill_text,
         _ => theme.secondary_text,
     };
-    let mono = label == address;
-    let text_of = |text: String, mono: bool| {
-        div()
-            .when(mono, |this| {
-                this.font_family(theme::MONO)
-                    .font_weight(FontWeight::NORMAL)
-                    .text_size(ui_px(SIZE - 1.))
-            })
-            .child(text)
-    };
-    // Selected, a contact's shows which address of theirs it is.
-    let shown = if selected && kind == Kind::Contact && !mono {
+    // Selected, a contact's shows which address of theirs it is: `Jana <jana@example.sk>`.
+    let shown = if selected && kind == Kind::Contact && label != address {
         div()
             .flex()
             .items_center()
             .gap(px(5.))
-            .child(text_of(label, false))
-            .child(ui::name_dot(theme))
-            .child(text_of(address.clone(), true).opacity(0.75))
+            .child(div().child(label))
+            .child(
+                div()
+                    .font_weight(FontWeight::NORMAL)
+                    .opacity(0.75)
+                    .child(format!("<{address}>")),
+            )
     } else {
-        text_of(label, mono)
+        div().child(label)
     };
     let shown = shown
         .min_w_0()
@@ -315,7 +309,7 @@ mod tests {
         let other = Address::new("", "jana@praca.example");
         assert_eq!(
             tip(&other, Kind::Contact, &contacts),
-            "Jana Nováková · jana@praca.example\nAnother of their addresses (the first is \
+            "Jana Nováková <jana@praca.example>\nAnother of their addresses (the first is \
              jana.novakova@zoznam.sk)"
         );
     }

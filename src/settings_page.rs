@@ -36,23 +36,8 @@ impl SettingsPage {
         let me = store.me().log_err("read my card").flatten();
         let rules = store.language_rules().unwrap_or_default();
 
-        // An address (or a rule's address or domain) is in the monospaced font, as it's typed.
-        let field = |placeholder: &'static str,
-                     text: &str,
-                     address: bool,
-                     window: &mut Window,
-                     cx: &mut Context<Self>| {
-            let text = text.to_string();
-            cx.new(|cx| {
-                let mut field = TextField::new(placeholder, window, cx);
-                if address {
-                    field = field.address_list();
-                }
-                field.set_text(&text, text.len(), cx);
-                field
-            })
-        };
-        let new_pattern = field("jana@example.sk, example.com or .sk", "", true, window, cx);
+        let new_pattern =
+            cx.new(|cx| TextField::new("jana@example.sk, example.com or .sk", window, cx));
         let subscriptions = vec![cx.subscribe(&new_pattern, |this, _, event, cx| {
             if let TextFieldEvent::Changed = event {
                 this.error = None;
@@ -107,7 +92,6 @@ impl SettingsPage {
                         div()
                             .truncate()
                             .text_size(ui_px(13.))
-                            .font_family(theme::MONO)
                             .text_color(theme.secondary_text)
                             .child(address),
                     ),
@@ -266,12 +250,7 @@ impl SettingsPage {
                         .flex()
                         .flex_col()
                         // An address or a domain, as typed in the field.
-                        .child(
-                            div()
-                                .text_size(ui_px(14.))
-                                .font_family(theme::MONO)
-                                .child(pattern.clone()),
-                        )
+                        .child(div().text_size(ui_px(14.)).child(pattern.clone()))
                         .child(
                             div()
                                 .text_size(ui_px(12.))
@@ -488,11 +467,7 @@ impl Render for SettingsPage {
                             div()
                                 .mt(px(8.))
                                 .text_size(ui_px(13.))
-                                .child(ui::text_with_addresses(
-                                    error,
-                                    theme.danger,
-                                    gpui::FontWeight::NORMAL,
-                                ))
+                                .child(div().text_color(theme.danger).child(error))
                         }))
                         .child(section("Writing", "Help with what you type.", &theme))
                         .child(diacritics),

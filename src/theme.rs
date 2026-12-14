@@ -14,8 +14,7 @@ use crate::store::{ContactStatus, Mailbox, Store};
 
 /// The font for everything: Atkinson Hyperlegible Next, compiled in (`fonts.rs`).
 pub const SANS: &str = crate::fonts::FAMILY;
-/// For e-mail addresses, wherever they show (and code in a message being written): the
-/// system's monospaced font, SF Mono.
+/// For code in a message being written: the system's monospaced font, SF Mono.
 pub const MONO: &str = ".AppleSystemUIFontMonospaced";
 
 /// How big the interface is against the sizes the code gives it: everything but a message's

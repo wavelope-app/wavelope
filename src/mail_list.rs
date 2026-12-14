@@ -1643,8 +1643,6 @@ struct Who {
     to: bool,
     /// The name; without one, the address (`address`); "No recipients" for a draft without any.
     label: String,
-    /// The label is an address: in the monospaced font.
-    address: bool,
     /// How many more it's to.
     more: usize,
 }
@@ -1659,7 +1657,6 @@ fn who(email: &EmailSummary) -> Who {
             } else {
                 name.to_string()
             },
-            address: name.is_empty(),
             more,
         }
     };
@@ -1671,7 +1668,6 @@ fn who(email: &EmailSummary) -> Who {
         None => Who {
             to: false,
             label: "No recipients".into(),
-            address: false,
             more: 0,
         },
     }
@@ -1680,12 +1676,7 @@ fn who(email: &EmailSummary) -> Who {
 /// `who` it's from, at most `WHO_WIDTH` wide, the name cut short with an ellipsis; `scale` times
 /// its size.
 fn render_who(email: &EmailSummary, scale: f32) -> gpui::Div {
-    let Who {
-        to,
-        label,
-        address,
-        more,
-    } = who(email);
+    let Who { to, label, more } = who(email);
     let fixed = |text: String| div().flex_none().child(text);
     div()
         .flex_none()
@@ -1696,14 +1687,7 @@ fn render_who(email: &EmailSummary, scale: f32) -> gpui::Div {
         .items_center()
         .gap(px(5. * scale))
         .when(to, |this| this.child(fixed("To".into())))
-        .child(
-            div()
-                .flex_shrink(1.)
-                .min_w_0()
-                .truncate()
-                .when(address, |this| this.font_family(theme::MONO))
-                .child(label),
-        )
+        .child(div().flex_shrink(1.).min_w_0().truncate().child(label))
         .when(more > 0, |this| {
             this.child(fixed(format!("and {more} more")))
         })
@@ -2394,20 +2378,19 @@ mod tests {
         let jana = || address::Address::new("Jana Nováková", "jana@example.sk");
         let nameless = || address::Address::new("  ", "bob@example.com");
         let me = || address::Address::new("Me", "me@example.com");
-        let shown = |to, label: &str, address, more| Who {
+        let shown = |to, label: &str, more| Who {
             to,
             label: label.into(),
-            address,
             more,
         };
 
         assert_eq!(
             who_of(Mailbox::Inbox, jana(), "Me <me@example.com>"),
-            shown(false, "Jana Nováková", false, 0)
+            shown(false, "Jana Nováková", 0)
         );
         assert_eq!(
             who_of(Mailbox::Inbox, nameless(), "Me <me@example.com>"),
-            shown(false, "bob@example.com", true, 0)
+            shown(false, "bob@example.com", 0)
         );
         // Sent: whom it's to, the first of them.
         assert_eq!(
@@ -2416,15 +2399,15 @@ mod tests {
                 me(),
                 "Jana Nováková <jana@example.sk>, bob@example.com, c@example.com"
             ),
-            shown(true, "Jana Nováková", false, 2)
+            shown(true, "Jana Nováková", 2)
         );
         assert_eq!(
             who_of(Mailbox::Drafts, me(), "bob@example.com"),
-            shown(true, "bob@example.com", true, 0)
+            shown(true, "bob@example.com", 0)
         );
         assert_eq!(
             who_of(Mailbox::Drafts, me(), ""),
-            shown(false, "No recipients", false, 0)
+            shown(false, "No recipients", 0)
         );
     }
 

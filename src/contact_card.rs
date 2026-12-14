@@ -339,7 +339,6 @@ fn render(card: &ContactCard, cx: &mut Context<ContactCard>) -> AnyElement {
     let contact = &card.contact;
     let size = card.measures();
     let hovering = card.hovering();
-    let named = !contact.name.trim().is_empty();
     let (symbol, word, meaning, color) = status(contact, theme);
     // A field wraps: one too long for the card stays on its line, cut off.
     let name = div()
@@ -349,7 +348,6 @@ fn render(card: &ContactCard, cx: &mut Context<ContactCard>) -> AnyElement {
         .line_height(px(size.name_line_height))
         .font_weight(gpui::FontWeight::BOLD)
         .text_color(theme.text)
-        .when(!named, |this| this.font_family(theme::MONO))
         .relative()
         .child(card.name.clone())
         .child(start(card.spot("name on the card", "name")));
@@ -391,7 +389,6 @@ fn render(card: &ContactCard, cx: &mut Context<ContactCard>) -> AnyElement {
                     .min_w_0()
                     .h(px(size.address_line_height))
                     .overflow_hidden()
-                    .font_family(theme::MONO)
                     .text_size(px(size.address_size))
                     .line_height(px(size.address_line_height))
                     .text_color(theme.secondary_text)
@@ -778,7 +775,7 @@ fn buttons(card: &ContactCard, cx: &mut Context<ContactCard>) -> AnyElement {
 fn start(what: String) -> impl IntoElement {
     canvas(
         move |bounds, _, _| {
-            let at = gpui::point(bounds.left() + px(2.), bounds.center().y);
+            let at = gpui::point(bounds.left() + px(1.), bounds.center().y);
             layout::log_position(what, at)
         },
         |_, _, _, _| {},

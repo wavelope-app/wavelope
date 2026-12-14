@@ -213,7 +213,7 @@ impl ContactEditor {
             "Another address"
         };
         let field = cx.new(|cx| {
-            let mut field = TextField::new(placeholder, window, cx).address_list();
+            let mut field = TextField::new(placeholder, window, cx);
             field.set_text(&text, text.len(), cx);
             field
         });
@@ -546,11 +546,9 @@ impl ContactEditor {
                         .child(div().w(px(24.)).children(remove)),
                 )
                 .children(hint.map(|hint| {
-                    div().text_size(ui_px(12.)).child(ui::text_with_addresses(
-                        hint,
-                        theme.danger,
-                        gpui::FontWeight::NORMAL,
-                    ))
+                    div()
+                        .text_size(ui_px(12.))
+                        .child(div().text_color(theme.danger).child(hint))
                 }))
         });
         div()
@@ -792,11 +790,7 @@ impl Render for ContactEditor {
                         div()
                             .mt(px(14.))
                             .text_size(ui_px(14.))
-                            .child(ui::text_with_addresses(
-                                error,
-                                theme.danger,
-                                gpui::FontWeight::NORMAL,
-                            ))
+                            .child(div().text_color(theme.danger).child(error))
                     }))
                     .child(buttons),
             );

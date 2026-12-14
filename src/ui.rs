@@ -4,12 +4,10 @@ use std::cell::Cell;
 use std::rc::Rc;
 
 use gpui::{
-    Anchor, AnyElement, App, Div, EdgesRefinement, ElementId, Font, FontWeight, Hsla, MouseButton,
-    MouseDownEvent, MouseMoveEvent, SharedString, Stateful, StyledText, TextRun, anchored,
-    deferred, div, prelude::*, px, svg,
+    Anchor, AnyElement, App, Div, EdgesRefinement, ElementId, Hsla, MouseButton, MouseDownEvent,
+    MouseMoveEvent, SharedString, Stateful, anchored, deferred, div, prelude::*, px, svg,
 };
 
-use crate::address;
 use crate::theme::{self, Theme, UI_SCALE, ui_px};
 
 pub const TOOLBAR_HEIGHT: f32 = 56.;
@@ -186,43 +184,8 @@ pub fn dropdown(menu: impl IntoElement) -> impl IntoElement {
     )
 }
 
-/// Text with the e-mail addresses in it in the monospaced font (`theme::MONO`), the rest in
-/// `theme::SANS`, `color` and `weight` (its runs say so; its size is its element's): a question,
-/// a Reply-To, a signature.
-pub fn text_with_addresses(
-    text: impl Into<SharedString>,
-    color: Hsla,
-    weight: FontWeight,
-) -> StyledText {
-    let text = text.into();
-    let run = |len: usize, family: &'static str| TextRun {
-        len,
-        font: Font {
-            weight,
-            ..gpui::font(family)
-        },
-        color,
-        background_color: None,
-        underline: None,
-        strikethrough: None,
-    };
-    let mut runs = Vec::new();
-    let mut at = 0;
-    for found in address::find(&text) {
-        if found.start > at {
-            runs.push(run(found.start - at, theme::SANS));
-        }
-        runs.push(run(found.len(), theme::MONO));
-        at = found.end;
-    }
-    if at < text.len() {
-        runs.push(run(text.len() - at, theme::SANS));
-    }
-    StyledText::new(text).with_runs(runs)
-}
-
-/// The dot between a name and its address, where they're shown together on one line: faint,
-/// the space around it the gap of the row it's in.
+/// A faint dot between two things shown together on one line (a name and when, a status and
+/// what it means), the space around it the gap of the row it's in.
 pub fn name_dot(theme: &Theme) -> Div {
     div()
         .flex_none()

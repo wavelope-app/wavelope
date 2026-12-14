@@ -1,12 +1,8 @@
-//! E-mail addresses as people type and read them: `Jana Nováková <jana@example.sk>, bob@x.com`.
-//! The app shows a name and its address with a dot between them, `Jana Nováková ·
-//! jana@example.sk` (`display`); a message's header, and the database, has them the usual way
-//! (`header`). Both parse.
+//! E-mail addresses as people type and read them: `Jana Nováková <jana@example.sk>, bob@x.com`,
+//! the usual way, as the app shows a name with its address, a message's header has them and the
+//! database keeps them (`header`).
 
 use std::ops::Range;
-
-/// Between a name and its address, where they're shown together on one line.
-pub const DOT: char = '·';
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Address {
@@ -22,18 +18,9 @@ impl Address {
         }
     }
 
-    /// As the app shows it: `Name · email`, or just the address without a name. A name with a
-    /// comma (or anything else that would split it up) is quoted: `"Acme, Inc." ·
-    /// billing@acme.com`.
-    pub fn display(&self) -> String {
-        match self.quoted_name() {
-            Some(name) => format!("{name} {DOT} {}", self.email),
-            None => self.email.clone(),
-        }
-    }
-
-    /// As a message's header has it, and the database keeps it: `Name <email>` (quoted as
-    /// `display` quotes it).
+    /// As the app shows it, a message's header has it and the database keeps it: `Name <email>`,
+    /// or just the address without a name. A name with a comma (or anything else that would split
+    /// it up) is quoted: `"Acme, Inc." <billing@acme.com>`.
     pub fn header(&self) -> String {
         match self.quoted_name() {
             Some(name) => format!("{name} <{}>", self.email),
@@ -46,7 +33,7 @@ impl Address {
         let name = self.name.trim();
         if name.is_empty() {
             None
-        } else if name.contains([',', ';', '<', '>', '"', '\\', DOT]) {
+        } else if name.contains([',', ';', '<', '>', '"', '\\']) {
             let escaped = name.replace('\\', "\\\\").replace('"', "\\\"");
             Some(format!("\"{escaped}\""))
         } else {
@@ -62,8 +49,7 @@ impl Address {
 }
 
 /// Splits a list of addresses at commas and semicolons (not inside quotes or angle brackets).
-/// Each part is `Name <email>`, `Name · email` (as `display` has it), `"Name, Quoted" <email>`
-/// or a bare address. In quotes, `\"` is a quote and `\\` a backslash.
+/// Each part is `Name <email>`, `"Name, Quoted" <email>` or a bare address. In quotes, `\"` is a quote and `\\` a backslash.
 pub fn parse_list(text: &str) -> Vec<Address> {
     parts(text)
         .into_iter()
@@ -142,16 +128,6 @@ fn parse_one(part: &str) -> Option<Address> {
             email: part[open + 1..close].trim().to_string(),
         });
     }
-    // `Name · email`: what's after the last dot is an address (a name may have one, quoted).
-    if let Some(dot) = delimiter(part, DOT) {
-        let email = part[dot + DOT.len_utf8()..].trim();
-        if email.contains('@') && !email.contains(|c: char| c.is_whitespace() || c == '"') {
-            return Some(Address {
-                name: name_of(&part[..dot]),
-                email: email.to_string(),
-            });
-        }
-    }
     Some(Address::new("", part.trim_matches('"')))
 }
 
@@ -181,111 +157,14 @@ fn unescape(quoted: &str) -> String {
     text
 }
 
-/// A list as the app shows it: `Jana · jana@example.sk, bob@x.com` (what `parse_list` reads too).
-#[cfg(test)]
-pub fn display_list(addresses: &[Address]) -> String {
-    addresses
-        .iter()
-        .map(Address::display)
-        .collect::<Vec<_>>()
-        .join(", ")
-}
-
-/// A list as a message's header has it, and the database keeps it: `Jana <jana@example.sk>,
-/// bob@x.com`.
+/// A list as the app shows it, a message's header has it and the database keeps it: `Jana
+/// <jana@example.sk>, bob@x.com`.
 pub fn header_list(addresses: &[Address]) -> String {
     addresses
         .iter()
         .map(Address::header)
         .collect::<Vec<_>>()
         .join(", ")
-}
-
-/// Where the addresses in `text` are: `jana@example.sk` in "Write to jana@example.sk." (not
-/// the full stop after it): something before an `@`, and a dotted domain after it.
-pub fn find(text: &str) -> Vec<Range<usize>> {
-    let is_local = |c: char| c.is_alphanumeric() || matches!(c, '.' | '_' | '%' | '+' | '-');
-    let is_domain = |c: char| c.is_alphanumeric() || matches!(c, '.' | '-');
-    let mut found = Vec::new();
-    let mut from = 0;
-    while let Some(at) = text[from..].find('@').map(|index| from + index) {
-        let before = &text[..at];
-        let local = before.len() - before.trim_end_matches(is_local).len();
-        let start = at - local
-            + (text[at - local..at].len() - text[at - local..at].trim_start_matches('.').len());
-        let after = &text[at + 1..];
-        let domain = &after[..after.len() - after.trim_start_matches(is_domain).len()];
-        let domain = domain.trim_end_matches(['.', '-']);
-        let labels: Vec<&str> = domain.split('.').collect();
-        if start < at && labels.len() > 1 && labels.iter().all(|label| !label.is_empty()) {
-            let end = at + 1 + domain.len();
-            found.push(start..end);
-            from = end;
-        } else {
-            from = at + 1;
-        }
-    }
-    found
-}
-
-/// Where the addresses are in a list as a field has it, being written (`parse_list` reads it),
-/// and the dots between names and their addresses: each part's address, after its `<` or its
-/// dot; or all of a part without a name, a quote or a space (what's typed there is an address,
-/// before it's whole).
-pub fn list_spans(text: &str) -> (Vec<Range<usize>>, Vec<Range<usize>>) {
-    let trimmed = |range: Range<usize>| {
-        let part = &text[range.clone()];
-        let start = range.start + (part.len() - part.trim_start().len());
-        start..start + part.trim().len()
-    };
-    let mut addresses = Vec::new();
-    let mut dots = Vec::new();
-    for part in parts(text) {
-        let part = trimmed(part);
-        let words = &text[part.clone()];
-        if words.is_empty() {
-            continue;
-        }
-        let address = if let Some(open) = delimiter(words, '<') {
-            let after = part.start + open + 1;
-            let close = text[after..part.end]
-                .find('>')
-                .map_or(part.end, |close| after + close);
-            trimmed(after..close)
-        } else if let Some(dot) = delimiter(words, DOT) {
-            let dot = part.start + dot;
-            let address = trimmed(dot + DOT.len_utf8()..part.end);
-            let typed = &text[address.clone()];
-            if typed.is_empty() || typed.contains(|c: char| c.is_whitespace() || c == '"') {
-                continue;
-            }
-            dots.push(dot..dot + DOT.len_utf8());
-            address
-        } else if words.contains(|c: char| c.is_whitespace() || c == '"') {
-            continue;
-        } else {
-            part
-        };
-        if !address.is_empty() {
-            addresses.push(address);
-        }
-    }
-    (addresses, dots)
-}
-
-/// The dots between names and their addresses in `text` (`Jana · jana@example.sk`), given where
-/// its addresses are (`find`): a dot an address follows.
-pub fn name_dots(text: &str, addresses: &[Range<usize>]) -> Vec<Range<usize>> {
-    text.match_indices(DOT)
-        .filter_map(|(index, dot)| {
-            let end = index + dot.len();
-            let next = end + (text[end..].len() - text[end..].trim_start().len());
-            addresses
-                .iter()
-                .any(|address| address.start == next)
-                .then_some(index..end)
-        })
-        .collect()
 }
 
 /// The part after the `@`, lowercased: `example.sk`.
@@ -348,15 +227,13 @@ mod tests {
     fn quoted_brackets_never_change_the_recipient() {
         for name in [
             "Support <desk@example.org>",
-            r#"The "desk" <other@example.org> · team"#,
+            r#"The "desk" <other@example.org>, team"#,
         ] {
             let address = Address::new(name, "actual@example.com");
-            for text in [address.header(), address.display()] {
-                assert_eq!(parse_list(&text), std::slice::from_ref(&address));
-                let (spans, _) = list_spans(&text);
-                assert_eq!(spans.len(), 1);
-                assert_eq!(&text[spans[0].clone()], address.email);
-            }
+            assert_eq!(
+                parse_list(&address.header()),
+                std::slice::from_ref(&address)
+            );
         }
     }
 
@@ -369,18 +246,11 @@ mod tests {
         let text = header_list(&list);
         assert_eq!(text, "Jana <jana@example.sk>, b@y.org");
         assert_eq!(parse_list(&text), list);
-        let shown = display_list(&list);
-        assert_eq!(shown, "Jana · jana@example.sk, b@y.org");
-        assert_eq!(parse_list(&shown), list);
         assert_eq!(list[1].short(), "b@y.org");
-        // A dot that isn't before an address is part of the name, or of what's typed.
-        assert_eq!(
-            parse_list("Jana · Nováková · jana@example.sk, Bob ·"),
-            [
-                Address::new("Jana · Nováková", "jana@example.sk"),
-                Address::new("", "Bob ·"),
-            ]
-        );
+        // A dot is part of the name: it doesn't come between a name and its address.
+        let dotted = [Address::new("Café · Bar", "hi@cafe.sk")];
+        assert_eq!(header_list(&dotted), "Café · Bar <hi@cafe.sk>");
+        assert_eq!(parse_list(&header_list(&dotted)), dotted);
     }
 
     #[test]
@@ -396,41 +266,6 @@ mod tests {
             r#""Acme, Inc." <billing@acme.example>, "Peter \"Pete\" Novák" <pete@example.sk>, "Back\\slash; Co" <co@x.com>"#
         );
         assert_eq!(parse_list(&text), list);
-        assert_eq!(parse_list(&display_list(&list)), list);
-        let dotted = [Address::new("Café · Bar", "hi@cafe.sk")];
-        assert_eq!(display_list(&dotted), r#""Café · Bar" · hi@cafe.sk"#);
-        assert_eq!(parse_list(&display_list(&dotted)), dotted);
-    }
-
-    #[test]
-    fn finds_addresses_in_a_list_being_written() {
-        let text =
-            r#"Jana · jana@example.sk, Bob <bob@x.com>; "Doe, J" · j@d.org, kat, Ann Lee, Al <al@"#;
-        let (addresses, dots) = list_spans(text);
-        let found: Vec<&str> = addresses.iter().map(|range| &text[range.clone()]).collect();
-        assert_eq!(
-            found,
-            ["jana@example.sk", "bob@x.com", "j@d.org", "kat", "al@"]
-        );
-        assert_eq!(dots.len(), 2);
-        assert!(dots.iter().all(|dot| &text[dot.clone()] == "·"));
-        // A dot with no address after it yet isn't one.
-        assert_eq!(list_spans("Jana ·"), (vec![], vec![]));
-    }
-
-    #[test]
-    fn finds_addresses_in_text() {
-        let text = "Write to jana.n@example.sk. Or <bob+x@mail.y-z.org>, not @sk, a@b or x@.com.";
-        let found: Vec<&str> = find(text).into_iter().map(|range| &text[range]).collect();
-        assert_eq!(found, ["jana.n@example.sk", "bob+x@mail.y-z.org"]);
-        let text = "Ján Novák · ján@pošta.sk";
-        let addresses = find(text);
-        let found: Vec<&str> = addresses.iter().map(|range| &text[range.clone()]).collect();
-        assert_eq!(found, ["ján@pošta.sk"]);
-        let dots = name_dots(text, &addresses);
-        assert_eq!(dots.len(), 1);
-        assert_eq!(&text[dots[0].clone()], "·");
-        assert!(name_dots("Tea · coffee", &find("Tea · coffee")).is_empty());
     }
 
     #[test]
@@ -463,7 +298,7 @@ mod tests {
             (vec![Address::new("", "jana@x.sk")], "")
         );
         assert_eq!(
-            finished("Jana · jana@x.sk, bob@y.com; pe"),
+            finished("Jana <jana@x.sk>, bob@y.com; pe"),
             (
                 vec![
                     Address::new("Jana", "jana@x.sk"),

@@ -22,7 +22,7 @@ use gpui::{
 use crate::address::{self, Address};
 use crate::margin;
 use crate::store::{ContactId, Email, EmailId, Store};
-use crate::theme::{self, Theme, ui_px};
+use crate::theme::{Theme, ui_px};
 use crate::ui::{self, icon};
 
 /// The labels' column, as compose's rows have it.
@@ -261,10 +261,7 @@ fn names(people: &[Person], email: EmailId, theme: &Theme) -> AnyElement {
                 .font_weight(FontWeight::BOLD)
                 .child(SharedString::new_static("you"))
         } else if person.name.is_empty() {
-            div()
-                .font_family(theme::MONO)
-                .text_size(ui_px(SIZE - 1.))
-                .child(person.address.clone())
+            div().child(person.address.clone())
         } else {
             div().child(person.name.clone())
         };
@@ -336,11 +333,7 @@ pub fn render(memo: &Memo, email: EmailId, theme: &Theme) -> AnyElement {
                 div()
                     .id(("reply to", email.0 as u64))
                     .tooltip(ui::tooltip_text(tip))
-                    .child(ui::text_with_addresses(
-                        addresses,
-                        theme.text,
-                        FontWeight::NORMAL,
-                    )),
+                    .child(div().text_color(theme.text).child(addresses)),
             )
             .into_any_element(),
         );

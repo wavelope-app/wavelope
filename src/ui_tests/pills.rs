@@ -117,6 +117,9 @@ pub fn run(ui: &mut Ui) -> Checked {
         "← again, the one before",
         "selected pill jana.novakova@zoznam.sk in to",
     )?;
+    ui.wait(ms(300));
+    // Hers, a contact's: her name and which address of hers it is, `<jana.novakova@zoznam.sk>`.
+    ui.shot("selected-contact");
     ui.key_logs(
         "delete",
         "⌦ takes that one away",

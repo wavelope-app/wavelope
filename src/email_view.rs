@@ -344,7 +344,7 @@ const CONTACT_LINK: &str = "contact:";
 
 impl Texts {
     fn new(cx: &mut App) -> Self {
-        let mut field = || cx.new(|cx| TextField::read_only("", cx).addresses());
+        let mut field = || cx.new(|cx| TextField::read_only("", cx));
         let address = field();
         let body = field();
         let email_id = Rc::new(Cell::new(EmailId(0)));

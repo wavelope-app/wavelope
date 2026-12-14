@@ -446,6 +446,6 @@ mod tests {
         assert!(addresses("  ", &[]).is_empty());
         let jana = &suggest(&contacts, "nov", &[])[0];
         assert!(jana.primary);
-        assert_eq!(jana.recipient().display(), "Jana Nováková · jana@zoznam.sk");
+        assert_eq!(jana.recipient().header(), "Jana Nováková <jana@zoznam.sk>");
     }
 }

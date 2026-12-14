@@ -594,16 +594,10 @@ impl ComposeView {
             cx.new(|cx| {
                 let mut text_field = TextField::new(field.placeholder(), window, cx);
                 if field == Field::Body {
-                    // A quote's "Jana <jana@example.sk> wrote:", say: the address in mono.
-                    text_field = text_field.multiline(scroll).addresses().rich();
+                    text_field = text_field.multiline(scroll).rich();
                 }
                 if field.spellchecked() {
                     text_field = text_field.spellchecked(language);
-                }
-                // What's typed of a recipient, as the app shows them, `Jana · jana@example.sk`;
-                // the draft's are pills (`pills`).
-                if field.addresses() {
-                    text_field = text_field.address_list();
                 }
                 text_field.set_text(&text, text.len(), cx);
                 text_field
@@ -1024,10 +1018,7 @@ impl ComposeView {
             field.name()
         ));
         if edit {
-            let text = match address.name.trim() {
-                "" => address.email.clone(),
-                _ => address.display(),
-            };
+            let text = address.header();
             input.update(cx, |input, cx| input.set_text(&text, text.len(), cx));
             self.editing = Some((field, index, address.clone()));
         }
@@ -1179,8 +1170,8 @@ impl ComposeView {
         let entity = self.field(field).read(cx);
         let (text, selection) = (entity.text().to_string(), entity.selection());
         let query = text.trim();
-        // A whole recipient (`Name · email`, `Name <email>`) isn't looked for again.
-        if !selection.is_empty() || query.is_empty() || query.contains([address::DOT, '<']) {
+        // A whole recipient (`Name <email>`) isn't looked for again.
+        if !selection.is_empty() || query.is_empty() || query.contains('<') {
             self.suggesting = None;
             return;
         }
@@ -1261,11 +1252,13 @@ impl ComposeView {
                 (theme.text, theme.secondary_text)
             };
             let picture = avatars::of(item.contact, cx);
-            let address = div()
-                .font_family(theme::MONO)
-                .text_size(ui_px(13.))
-                .text_color(faint)
-                .child(item.address.clone());
+            // Beside their name, `<address>`, as a name and its address go together.
+            let bracketed = item.primary && !item.name.is_empty();
+            let address = div().text_color(faint).child(if bracketed {
+                format!("<{}>", item.address)
+            } else {
+                item.address.to_string()
+            });
             div()
                 .id(("suggestion", index))
                 .relative()
@@ -1286,7 +1279,6 @@ impl ComposeView {
                                     .font_weight(gpui::FontWeight::SEMIBOLD)
                                     .child(item.name.clone()),
                             )
-                            .child(ui::name_dot(&theme).when(selected, |dot| dot.text_color(faint)))
                         })
                 })
                 // Another address of theirs: under the primary, past its picture.
@@ -1977,13 +1969,11 @@ impl ComposeView {
                     })
                     .when(!signature.trim().is_empty(), |this| {
                         let color = theme.secondary_text;
-                        this.child("-- ").children(signature.lines().map(|line| {
-                            div().child(ui::text_with_addresses(
-                                line.to_string(),
-                                color,
-                                gpui::FontWeight::NORMAL,
-                            ))
-                        }))
+                        this.child("-- ").children(
+                            signature
+                                .lines()
+                                .map(|line| div().text_color(color).child(line.to_string())),
+                        )
                     }),
             )
             .child(self.render_buttons(theme))
