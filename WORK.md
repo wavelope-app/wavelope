@@ -21,6 +21,7 @@ Waterway from Phase 5.4 onward. See [TASK.md](TASK.md) for the brief and Git his
 - Decision: Not spam on one message doesn't take the sender's other mail out of Spam, as before (Phase 5.8). It makes them a new sender again, so their next mail comes in to Sort through.
 - Known: with several of a spammer's rows marked, `x` moves them all on the first. The rest are refused (`refused spam of email N`) as already in Spam and drop their marks when the list reloads.
 - Tests: unit 374 (`a_spammers_mail_in_sort_through_and_their_later_mail_go_to_spam`, `a_new_senders_mail_come_in_as_spam_takes_the_rest_of_theirs_in_sort_through_along`, `x_on_a_new_sender_s_mail_takes_the_rest_of_theirs_in_sort_through_to_spam`). Off screen 1376 passed. `spam` gained a step: a spammer's next message delivered while it runs (`Ui::deliver`) is in Spam, and `x` on a new sender's second message in Sort through takes the first along, ⌘Z both back (`spammer-gone` shows Sort through 12 → 10). VM core with `spam` 167 passed (`target/e2e-vm/20261214-170643/`).
+- VM full before merging Phase 6 into main: 328 passed on `7e8ed86` (`target/e2e-vm/20261214-171405/`; Spammers and the jmap scenario's moved-elsewhere checked in their pictures). Live sync tests against Stalwart (`script/stalwart test`): 8 passed.
 
 ### 2026-12-14 — /converse, and Stalwart sealed (branch `phase-6`)
 
