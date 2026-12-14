@@ -284,12 +284,6 @@ Writings drawers: let's add the "option+s" and "option+d" keyboard icons to the 
 
 ### Phase 5.6
 
-HTML mockup on improving the contrast and tint of the link color in email bodies.
-
-HTML mockup of the unread email corner also in the bottom left. Variations with email lists having it too vs. only thread view having it.
-
-### Phase 5.7
-
 Actions when within a Contact, like block, currently operate on a selected email. This is unintuitive. It should operate on and animate the contact movement between the contact drawers.
 
 On contact lists, "q" should approve the contact and animate the movement into the appropriate drawer, like email does, but with the profile picture instead of the envelope. "s" should move to "New senders" and "e" to blocked. Blocking requires confirmation. The same animation should be present when doing this from the contact details page, but it folds the contact card on top, instead of action on the email list item(s).
@@ -299,6 +293,13 @@ The Contact drawers should have the "a|s|d" keyboard icons on them, with cmd+shi
 "Their email goes to": rename "Sort through" to "Inbox".
 
 When entering an email from Contact screen, the Contact drawers do not seem appropriate. Perhaps we should enter the Inbox drawers view when viewing a regular email thread (not Newsletter). That would make it more intuitive when taking an action on that particular email, like moving it to Get back to, etc.
+
+### Phase 5.7
+
+HTML mockup on improving the contrast and tint of the link color in email bodies.
+
+HTML mockup of the unread email corner also in the bottom left. Variations with email lists having it too vs. only thread view having it.
+
 
 ## Phase 6
 
