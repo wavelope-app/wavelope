@@ -3,7 +3,8 @@
 //! what's wrong said and nothing saved, Escape leaving it; an address that's someone else's
 //! refused (an address is one contact's: merging is `merge`'s); her language, on her card and
 //! picked in the editor; her picture, an image dropped on it (choosing one is macOS's panel,
-//! which nothing reaches off screen), and taken off; a contact added by hand (New contact, `n`).
+//! which nothing reaches off screen), and taken off; a contact added by hand (New contact, at the
+//! top right of the index, or `n`).
 
 use std::time::Duration;
 
@@ -372,9 +373,19 @@ pub fn run(ui: &mut Ui) -> Checked {
     ui.shot("face-beside");
     ui.key_logs("escape", "back to her page", "showed list")?;
 
-    ui.step("New contact on the index (or n) adds one by hand: known, their page shown");
+    ui.step(
+        "New contact, at the top right of the index, on its title's line (or n), adds one by \
+         hand: known, their page shown",
+    );
     ui.key_logs("escape", "Escape: the index", "showed contacts")?;
     let button = ui.at("new contact button").expect("New contact");
+    // The title's position is its underline's, under its line.
+    let title = ui.at("title approved").expect("the index's title");
+    let above = title.1 - button.1;
+    ui.check(
+        "on the title's line, right of it",
+        (10..40).contains(&above) && button.0 > title.0 + 200,
+    )?;
     ui.log_mark();
     ui.click(button);
     let adding = ui.log_since("adding a contact");

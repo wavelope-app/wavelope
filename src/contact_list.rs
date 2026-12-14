@@ -2,16 +2,17 @@
 //! (`ContactStatus::DRAWERS`), the approved (where it opens), the new senders, the blocked and the
 //! spammers (new senders whose mail was marked spam), each a list of its own, in alphabetical order
 //! (`contacts::sort`), under their letters, headed by its name as a mailbox's list is; its search
-//! finds anyone. Everyone who has written is one. Approved has me first, under Me (`Contact::me`).
-//! Each is on a card: their picture, their name (or address, without one) and their primary address
-//! under it, and on its right whether their mail goes to News, and in a search's results, what they
-//! are if not simply known: a new sender, blocked, a spammer. j/k (or ↓/↑) and the mouse move a
-//! selection, the gold dot beside the selected card; h/l go from letter to letter, g/G to the first
-//! and the last; Return or Space (or a click) opens their page (`ContactListEvent::Open`). As in a
-//! mail list (`marks.rs`), a count goes as far (`3j`, `5G`), and `v` marks cards, gold, Escape
-//! unmarking them. `m` merges the contacts marked (or a count's, from the selected one down: `3m`)
-//! into the first of them, once asked (`ContactListEvent::Merge`, `Store::merge_contacts`). ⌃D/⌃U
-//! glide half a page down or up, the selection going as far, as in a mail list (`list_scroll`).
+//! finds anyone. Everyone who has written is one. Approved has me first, under Me (`Contact::me`),
+//! and New contact (`n`) at the right end of its title's line. Each is on a card: their picture,
+//! their name (or address, without one) and their primary address under it, and on its right
+//! whether their mail goes to News, and in a search's results, what they are if not simply known: a
+//! new sender, blocked, a spammer. j/k (or ↓/↑) and the mouse move a selection, the gold dot beside
+//! the selected card; h/l go from letter to letter, g/G to the first and the last; Return or Space
+//! (or a click) opens their page (`ContactListEvent::Open`). As in a mail list (`marks.rs`), a
+//! count goes as far (`3j`, `5G`), and `v` marks cards, gold, Escape unmarking them. `m` merges the
+//! contacts marked (or a count's, from the selected one down: `3m`) into the first of them, once
+//! asked (`ContactListEvent::Merge`, `Store::merge_contacts`). ⌃D/⌃U glide half a page down or up,
+//! the selection going as far, as in a mail list (`list_scroll`).
 //!
 //! `q`, `s` and `e` move the contacts marked (or a count's, or the selected one) to Approved, New
 //! senders or Blocked (`Root::move_contacts`): each card folds onto its picture, the selected
@@ -81,8 +82,6 @@ const ADDRESS_SIZE: f32 = 14. * UI_SCALE;
 const ADDRESS_LINE_HEIGHT: f32 = 20. * UI_SCALE;
 /// What an empty index (or search) says, and the room under the last card.
 const EMPTY_HEIGHT: f32 = 160.;
-/// New contact's row: a button with its key (`ui::key_button`), and a little room under it.
-const ADD_HEIGHT: f32 = 34. * UI_SCALE + 6.;
 /// Under the last card, room for the drawers.
 const LIST_BOTTOM: f32 = ui::DRAWERS_HEIGHT;
 
@@ -107,10 +106,9 @@ pub enum ContactListEvent {
 
 #[derive(Clone, Debug, PartialEq)]
 enum Row {
-    /// The group's name (or "Contacts", searching), underlined in its color.
+    /// The group's name (or "Contacts", searching), underlined in its color; in Approved (where
+    /// one added goes), New contact (`n`) at the column's right end, on its line.
     Title,
-    /// New contact (`n`), under it, in Approved (where one added goes).
-    Add,
     /// The letter over the contacts whose names start with it.
     Letter(SharedString),
     Contact(usize),
@@ -709,37 +707,14 @@ impl ContactList {
                     ),
                     _ => ("Contacts", "contacts", theme.sections.contacts),
                 };
-                mail_list::title(name.into(), code, (color, None), drawn, theme)
-                    .pb(px(TITLE_BOTTOM))
-                    .into_any_element()
-            }
-            Row::Add => {
-                let theme = theme(cx);
+                let adds = self.query.trim().is_empty() && self.group == ContactStatus::Known;
                 div()
-                    .flex()
-                    .justify_center()
+                    .relative()
                     .child(
-                        ui::key_button("new contact", "New contact", "N", ButtonKind::Plain, theme)
-                            .relative()
-                            .on_click(|_: &ClickEvent, window, cx| {
-                                window.dispatch_action(Box::new(NewContact), cx)
-                            })
-                            .child(
-                                canvas(
-                                    |bounds, _, _| {
-                                        layout::log_position(
-                                            "new contact button".into(),
-                                            bounds.center(),
-                                        )
-                                    },
-                                    |_, _, _, _| {},
-                                )
-                                .absolute()
-                                .top_0()
-                                .left_0()
-                                .size_full(),
-                            ),
+                        mail_list::title(name.into(), code, (color, None), drawn, theme)
+                            .pb(px(TITLE_BOTTOM)),
                     )
+                    .when(adds, |this| this.child(new_contact_button(theme)))
                     .into_any_element()
             }
             Row::Letter(letter) => {
@@ -995,13 +970,40 @@ fn status_badges(contact: &Contact, searching: bool, theme: &Theme) -> Vec<gpui:
     badges
 }
 
-/// The index's rows: its name, New contact (in Approved, not while searching: `query`), then
-/// each letter over its contacts; or, with none, what that means.
+/// New contact (`n`), on the index's title line at the column's right end (`Row::Title`).
+fn new_contact_button(theme: &Theme) -> gpui::Div {
+    div()
+        .absolute()
+        .top(px(TITLE_TOP))
+        .right_0()
+        .h(px(TITLE_LINE_HEIGHT))
+        .flex()
+        .items_center()
+        .child(
+            ui::key_button("new contact", "New contact", "N", ButtonKind::Plain, theme)
+                .relative()
+                .on_click(|_: &ClickEvent, window, cx| {
+                    window.dispatch_action(Box::new(NewContact), cx)
+                })
+                .child(
+                    canvas(
+                        |bounds, _, _| {
+                            layout::log_position("new contact button".into(), bounds.center())
+                        },
+                        |_, _, _, _| {},
+                    )
+                    .absolute()
+                    .top_0()
+                    .left_0()
+                    .size_full(),
+                ),
+        )
+}
+
+/// The index's rows: its name, then each letter over its contacts; or, with none, what that
+/// means (searching: `query`).
 fn rows(contacts: &[Contact], query: &str, group: ContactStatus) -> Vec<Row> {
     let mut rows = vec![Row::Title];
-    if query.is_empty() && group == ContactStatus::Known {
-        rows.push(Row::Add);
-    }
     if contacts.is_empty() {
         let (headline, detail) = match (query, group) {
             ("", ContactStatus::Known) => (
@@ -1046,7 +1048,7 @@ fn rows(contacts: &[Contact], query: &str, group: ContactStatus) -> Vec<Row> {
 fn letter_above(rows: &[Row], index: usize) -> f32 {
     match index.checked_sub(1).map(|before| &rows[before]) {
         None => 0.,
-        Some(Row::Title | Row::Add) => HEADING_UNDER_TITLE,
+        Some(Row::Title) => HEADING_UNDER_TITLE,
         Some(_) => HEADING_GAP,
     }
 }
@@ -1055,7 +1057,6 @@ fn row_height(rows: &[Row], index: usize) -> f32 {
     let last = index + 1 == rows.len();
     match &rows[index] {
         Row::Title => TITLE_TOP + TITLE_LINE_HEIGHT + TITLE_BOTTOM,
-        Row::Add => ADD_HEIGHT,
         Row::Letter(_) => letter_above(rows, index) + HEADING_LINE_HEIGHT + HEADING_BOTTOM,
         Row::Contact(_) if last => CARD_HEIGHT + SHEET_GAP + LIST_BOTTOM,
         Row::Contact(_) => CARD_HEIGHT + SHEET_GAP,
@@ -1211,8 +1212,8 @@ mod tests {
         assert!(row_height(&rows, last) > row_height(&rows, last - 1));
         // Nobody yet: the index says so.
         let known = ContactStatus::Known;
-        assert!(matches!(super::rows(&[], "", known)[2], Row::Empty { .. }));
-        // Searching: no New contact, and none found says so.
+        assert!(matches!(super::rows(&[], "", known)[1], Row::Empty { .. }));
+        // Searching: none found says so.
         assert_eq!(
             super::rows(&contacts, "a", known)[1],
             Row::Letter("A".into())
@@ -1221,7 +1222,6 @@ mod tests {
             super::rows(&[], "zz", known)[1],
             Row::Empty { .. }
         ));
-        // New contact only in Approved, where one added goes.
         let new = super::rows(&contacts, "", ContactStatus::New);
         assert_eq!(new[1], Row::Letter("A".into()));
         assert!(matches!(
