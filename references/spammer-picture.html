@@ -1,0 +1,305 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Mail: a spammer's picture</title>
+<!--
+  Ten stand-ins for the monkey (assets/pictures/spammer.svg): a steaming pile, five in grays,
+  five in color. Each is drawn as the monkey is, in a 96-unit box at 192 points on a transparent
+  ground, so the picture's circle (Theme::picture) shows through, light or dark. The app draws
+  them with resvg, so they use only what it reads: paths, circles, ellipses, linear gradients,
+  one mask, dashes; no CSS, text or filters. The chosen one's source replaces spammer.svg as is.
+
+  The circle and the pages around it are the theme's colours (src/theme.rs), in OKLCH. Pictures
+  are shown at the sizes the app draws them: 88 (a contact's page, the editor), 56 (a card),
+  52 (beside a message), 44 (the contact index), 36 (the narrow margin), 24 (suggestions, pills).
+-->
+<style>
+  :root {
+    color-scheme: light;
+    --bg: oklch(0.984 0.005 240);
+    --ink: oklch(0.250 0.020 255);
+    --muted: oklch(0.520 0.020 250);
+    --card: oklch(0.996 0.003 240);
+    --line: oklch(0.900 0.008 240);
+    --accent: oklch(0.580 0.160 250);
+    font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", system-ui, sans-serif;
+  }
+  body.dark-ui {
+    color-scheme: dark;
+    --bg: oklch(0.215 0.005 70);
+    --ink: oklch(0.880 0.010 85);
+    --muted: oklch(0.705 0.011 75);
+    --card: oklch(0.265 0.006 70);
+    --line: oklch(0.355 0.007 70);
+    --accent: oklch(0.720 0.130 240);
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--ink); }
+  header {
+    position: sticky; top: 0; z-index: 10;
+    display: flex; align-items: center; gap: 18px; flex-wrap: wrap;
+    padding: 14px 28px; background: color-mix(in oklab, var(--bg) 88%, transparent);
+    backdrop-filter: blur(12px); border-bottom: 1px solid var(--line);
+  }
+  header h1 { margin: 0; font-size: 18px; font-weight: 650; }
+  header p { margin: 0; color: var(--muted); font-size: 13px; flex: 1; min-width: 280px; }
+  .segmented { display: inline-flex; border: 1px solid var(--line); border-radius: 9px; overflow: hidden; }
+  .segmented button {
+    border: 0; background: transparent; color: var(--ink); font: inherit; font-size: 13px;
+    padding: 6px 12px; cursor: pointer;
+  }
+  .segmented button.on { background: var(--ink); color: var(--bg); }
+  main { padding: 24px 28px 80px; max-width: 1500px; margin: 0 auto; }
+  h2 { font-size: 15px; margin: 34px 0 4px; }
+  h2 + p { margin: 0 0 16px; color: var(--muted); font-size: 13px; max-width: 760px; line-height: 1.5; }
+  kbd {
+    font: 11px ui-monospace, "SF Mono", Menlo, monospace; padding: 1px 5px; border-radius: 4px;
+    border: 1px solid var(--line); background: var(--card);
+  }
+
+  /* The two themes the pictures sit in: the page, the circle, text, a pill. */
+  .light {
+    --page: oklch(0.984 0.005 240); --sheet: oklch(1 0 0); --surface: oklch(0.996 0.003 240);
+    --text: oklch(0.250 0.020 255); --secondary: oklch(0.520 0.020 250);
+    --separator: oklch(0.925 0.008 240); --picture: oklch(0.925 0.010 245);
+    --pill: oklch(0.935 0.035 245); --pill-line: oklch(0.800 0.070 245); --pill-text: oklch(0.430 0.130 255);
+    --shadow: oklch(0.300 0.050 255 / 0.10); --selected: oklch(0.935 0.030 240);
+  }
+  .dark {
+    --page: oklch(0.215 0.005 70); --sheet: oklch(0.250 0.006 70); --surface: oklch(0.265 0.006 70);
+    --text: oklch(0.880 0.010 85); --secondary: oklch(0.705 0.011 75);
+    --separator: oklch(0.295 0.006 70); --picture: oklch(0.320 0.007 70);
+    --pill: oklch(0.330 0.050 245); --pill-line: oklch(0.470 0.075 245); --pill-text: oklch(0.870 0.060 240);
+    --shadow: oklch(0 0 0 / 0.45); --selected: oklch(0.310 0.025 245);
+  }
+  .pic { flex: none; border-radius: 50%; background: var(--picture); overflow: hidden; display: block; }
+  .pic img { width: 100%; height: 100%; display: block; }
+
+  /* The chosen one, big and in place. */
+  #stage { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 18px; }
+  @media (max-width: 1100px) { #stage { grid-template-columns: 1fr; } }
+  .scene { background: var(--page); color: var(--text); border-radius: 14px; padding: 22px; border: 1px solid var(--line); }
+  .scene .top { display: flex; gap: 22px; align-items: center; margin-bottom: 20px; }
+  .scene .was { display: flex; flex-direction: column; align-items: center; gap: 6px; font-size: 11px; color: var(--secondary); }
+  .sheet {
+    background: var(--sheet); border-radius: 10px; padding: 18px 22px; margin-bottom: 14px;
+    box-shadow: 0 0 0 0.5px var(--shadow), 0 1px 3px var(--shadow), 0 8px 24px -4px var(--shadow);
+  }
+  .message { display: flex; gap: 14px; align-items: flex-start; }
+  .message b { display: block; font-size: 15px; }
+  .message .addr, .row .addr { font-size: 13px; color: var(--secondary); }
+  .message p { margin: 8px 0 0; font-size: 15px; line-height: 1.5; }
+  .pills { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; font-size: 14px; }
+  .pills .label { color: var(--secondary); margin-right: 2px; }
+  .pill {
+    display: inline-flex; align-items: center; gap: 7px; height: 30px; padding: 0 12px 0 3px;
+    border-radius: 999px; background: var(--pill); color: var(--pill-text);
+    box-shadow: inset 0 0 0 1px var(--pill-line); font-size: 14px; font-weight: 500;
+  }
+  .rows { border-radius: 10px; overflow: hidden; background: var(--surface); }
+  .row { display: flex; gap: 14px; align-items: center; padding: 10px 14px; border-bottom: 1px solid var(--separator); }
+  .row:last-child { border-bottom: 0; }
+  .row.selected { background: var(--selected); }
+  .row b { display: block; font-size: 14px; font-weight: 600; }
+  .row.small { gap: 10px; padding: 7px 14px; }
+  .row.small b { display: inline; font-weight: 500; margin-right: 6px; }
+  #source { margin-top: 18px; }
+  #source .bar { display: flex; align-items: center; gap: 12px; margin-bottom: 8px; font-size: 13px; color: var(--muted); }
+  #source .bar strong { color: var(--ink); font-size: 15px; }
+  #source button {
+    margin-left: auto; font: inherit; font-size: 13px; padding: 5px 12px; border-radius: 8px;
+    border: 1px solid var(--line); background: var(--card); color: var(--ink); cursor: pointer;
+  }
+  pre {
+    margin: 0; padding: 10px 12px; border-radius: 8px; background: var(--card); max-height: 260px; overflow: auto;
+    border: 1px solid var(--line); font: 11.5px/1.5 ui-monospace, "SF Mono", Menlo, monospace;
+    white-space: pre; color: var(--ink);
+  }
+
+  /* All ten. */
+  .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 520px), 1fr)); gap: 18px; }
+  .variant {
+    background: var(--card); border: 1px solid var(--line); border-radius: 14px; padding: 12px;
+    cursor: pointer; transition: border-color .15s, box-shadow .15s;
+  }
+  .variant:hover { box-shadow: 0 6px 24px oklch(0.3 0.05 255 / 0.12); }
+  .variant.on { border-color: var(--accent); box-shadow: 0 0 0 2px color-mix(in oklab, var(--accent) 40%, transparent); }
+  .variant .pair { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+  .variant .side { border-radius: 10px; background: var(--page); padding: 14px 12px; display: flex; flex-direction: column; align-items: center; gap: 12px; }
+  .variant .sizes { display: flex; align-items: center; gap: 10px; }
+  .variant h3 { margin: 12px 2px 2px; font-size: 14px; display: flex; align-items: center; gap: 8px; }
+  .variant h3 .n { color: var(--muted); font-weight: 500; font-variant-numeric: tabular-nums; }
+  .chip { font-size: 11px; font-weight: 600; padding: 1px 7px; border-radius: 999px; border: 1px solid var(--line); color: var(--muted); }
+  .chip.color { color: oklch(0.560 0.110 55); border-color: oklch(0.800 0.070 55); }
+  body.dark-ui .chip.color { color: oklch(0.760 0.100 60); border-color: oklch(0.450 0.070 55); }
+  .variant p { margin: 0 2px; color: var(--muted); font-size: 12.5px; line-height: 1.45; }
+</style>
+</head>
+<body>
+<header>
+  <h1>A spammer's picture</h1>
+  <p>Ten steaming piles to stand in for the monkey: 1–5 in grays, 6–10 in color. Click one, or <kbd>←</kbd> <kbd>→</kbd>, to see it in place and copy its SVG.</p>
+  <span class="segmented" id="ui">
+    <button data-ui="light" class="on">Light page</button>
+    <button data-ui="dark">Dark page</button>
+  </span>
+</header>
+<main>
+  <section id="stage"></section>
+  <section id="source">
+    <div class="bar"><strong id="source-name"></strong><span>for <code>assets/pictures/spammer.svg</code></span><button id="copy">Copy SVG</button></div>
+    <pre id="source-text"></pre>
+  </section>
+
+  <h2>All ten</h2>
+  <p>Each on the picture's circle, light and dark, at 88 points and then 56, 44, 36 and 24.</p>
+  <div class="grid" id="grid"></div>
+</main>
+<script>
+const MONKEY = "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"192\" height=\"192\" viewBox=\"0 0 96 96\" fill=\"none\" stroke=\"#858b93\" stroke-width=\"3\" stroke-linecap=\"round\" stroke-linejoin=\"round\">\n  <path d=\"M27.98 39.74 A9.5 9.5 0 1 0 26.36 56.18\"/>\n  <path d=\"M68.02 39.74 A9.5 9.5 0 1 1 69.64 56.18\"/>\n  <path d=\"M21.00 43.00 A4.5 4.5 0 0 0 21.00 52.00\" stroke-width=\"2.4\"/>\n  <path d=\"M75.00 43.00 A4.5 4.5 0 0 1 75.00 52.00\" stroke-width=\"2.4\"/>\n  <circle cx=\"48\" cy=\"50\" r=\"22.5\"/>\n  <path d=\"M48 41.5 C43.5 35.5 33.5 36.5 33.5 46 C33.5 50.5 35.5 53 37.5 55 C35 57.5 35 68 48 68 C61 68 61 57.5 58.5 55 C60.5 53 62.5 50.5 62.5 46 C62.5 36.5 52.5 35.5 48 41.5 Z\"/>\n  <circle cx=\"42\" cy=\"47.5\" r=\"2.2\" fill=\"#858b93\" stroke=\"none\"/>\n  <circle cx=\"54\" cy=\"47.5\" r=\"2.2\" fill=\"#858b93\" stroke=\"none\"/>\n  <circle cx=\"45.8\" cy=\"57.2\" r=\"1.1\" fill=\"#858b93\" stroke=\"none\"/>\n  <circle cx=\"50.2\" cy=\"57.2\" r=\"1.1\" fill=\"#858b93\" stroke=\"none\"/>\n  <path d=\"M43 62.2 Q48 65.2 53 62.2\" stroke-width=\"2.4\"/>\n<\/svg>\n";
+const VARIANTS = [
+ {
+  "name": "Line",
+  "kind": "gray",
+  "desc": "Drawn as the monkey is: #858b93, 3-unit line, nothing filled, so the circle shows through. Three wisps of steam.",
+  "svg": "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"192\" height=\"192\" viewBox=\"0 0 96 96\">\n  <g transform=\"translate(0 3)\">\n    <g fill=\"none\" stroke=\"#858b93\" stroke-width=\"3\" stroke-linecap=\"round\" stroke-linejoin=\"round\">\n      <path d=\"M29.5 61 C22.5 61 18.5 64.5 19.2 68.6 C19.8 72 23 74.5 28 74.5 H68 C73 74.5 76.2 72 76.8 68.6 C77.5 64.5 73.5 61 66.5 61\"/>\n      <path d=\"M35 49.5 C29 49.5 25.4 52.2 25.6 55.8 C25.8 59 28.6 61.2 32.5 61.2 C42.5 62.6 53.5 62.6 63.5 61.2 C67.4 61.2 70.2 59 70.4 55.8 C70.6 52.2 67 49.5 61 49.5\"/>\n      <path d=\"M37.5 49.6 C33.8 49.4 31.8 47.3 32 44.8 C32.3 41.6 35.5 39.6 40 39.4 C40.5 34.5 45 31.2 52.5 30.5 C50.6 32.4 50.6 35 52.8 36.6 C54.2 37.6 56.3 38.4 58.2 39 C62.2 40.3 64.4 42.4 64 45.2 C63.7 47.7 61.4 49.4 58.5 49.6 C51.5 50.6 44.5 50.6 37.5 49.6 Z\"/>\n    <\/g>\n    <path d=\"M38 27 C35.5 24.5 35.5 22 38 19.5 C40.5 17 40.5 14.5 38 12\" fill=\"none\" stroke=\"#858b93\" stroke-width=\"2.4\" stroke-linecap=\"round\"/>\n    <path d=\"M48 24 C45.5 21.5 45.5 19 48 16.5 C50.5 14 50.5 11.5 48 9\" fill=\"none\" stroke=\"#858b93\" stroke-width=\"2.4\" stroke-linecap=\"round\"/>\n    <path d=\"M58 27 C55.5 24.5 55.5 22 58 19.5 C60.5 17 60.5 14.5 58 12\" fill=\"none\" stroke=\"#858b93\" stroke-width=\"2.4\" stroke-linecap=\"round\"/>\n  <\/g>\n<\/svg>\n"
+ },
+ {
+  "name": "Line, smirking",
+  "kind": "gray",
+  "desc": "The line drawing with two dot eyes and a lopsided smirk on the bottom tier: pleased with what it sent you.",
+  "svg": "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"192\" height=\"192\" viewBox=\"0 0 96 96\">\n  <g transform=\"translate(0 3)\">\n    <g fill=\"none\" stroke=\"#858b93\" stroke-width=\"3\" stroke-linecap=\"round\" stroke-linejoin=\"round\">\n      <path d=\"M29.5 61 C22.5 61 18.5 64.5 19.2 68.6 C19.8 72 23 74.5 28 74.5 H68 C73 74.5 76.2 72 76.8 68.6 C77.5 64.5 73.5 61 66.5 61\"/>\n      <path d=\"M35 49.5 C29 49.5 25.4 52.2 25.6 55.8 C25.8 59 28.6 61.2 32.5 61.2 C42.5 62.6 53.5 62.6 63.5 61.2 C67.4 61.2 70.2 59 70.4 55.8 C70.6 52.2 67 49.5 61 49.5\"/>\n      <path d=\"M37.5 49.6 C33.8 49.4 31.8 47.3 32 44.8 C32.3 41.6 35.5 39.6 40 39.4 C40.5 34.5 45 31.2 52.5 30.5 C50.6 32.4 50.6 35 52.8 36.6 C54.2 37.6 56.3 38.4 58.2 39 C62.2 40.3 64.4 42.4 64 45.2 C63.7 47.7 61.4 49.4 58.5 49.6 C51.5 50.6 44.5 50.6 37.5 49.6 Z\"/>\n    <\/g>\n    <circle cx=\"42\" cy=\"55.6\" r=\"2.2\" fill=\"#858b93\"/>\n    <circle cx=\"54\" cy=\"55.6\" r=\"2.2\" fill=\"#858b93\"/>\n    <path d=\"M42 67 C45.5 69.6 50.5 69.6 55 66.2\" fill=\"none\" stroke=\"#858b93\" stroke-width=\"2.4\" stroke-linecap=\"round\"/>\n    <path d=\"M38 27 C35.5 24.5 35.5 22 38 19.5 C40.5 17 40.5 14.5 38 12\" fill=\"none\" stroke=\"#858b93\" stroke-width=\"2.4\" stroke-linecap=\"round\"/>\n    <path d=\"M48 24 C45.5 21.5 45.5 19 48 16.5 C50.5 14 50.5 11.5 48 9\" fill=\"none\" stroke=\"#858b93\" stroke-width=\"2.4\" stroke-linecap=\"round\"/>\n    <path d=\"M58 27 C55.5 24.5 55.5 22 58 19.5 C60.5 17 60.5 14.5 58 12\" fill=\"none\" stroke=\"#858b93\" stroke-width=\"2.4\" stroke-linecap=\"round\"/>\n  <\/g>\n<\/svg>\n"
+ },
+ {
+  "name": "Silhouette",
+  "kind": "gray",
+  "desc": "Solid #858b93, the tiers parted by thin gaps where the circle shows through. Heaviest of the grays: still clear at 24 points.",
+  "svg": "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"192\" height=\"192\" viewBox=\"0 0 96 96\">\n  <defs>\n    <mask id=\"creases\" maskUnits=\"userSpaceOnUse\" x=\"0\" y=\"0\" width=\"96\" height=\"96\">\n      <rect x=\"0\" y=\"0\" width=\"96\" height=\"96\" fill=\"#fff\"/>\n      <path d=\"M37.5 49.6 C44.5 50.6 51.5 50.6 58.5 49.6\" fill=\"none\" stroke=\"#000\" stroke-width=\"2.6\" stroke-linecap=\"round\"/>\n      <path d=\"M32.5 61.2 C42.5 62.6 53.5 62.6 63.5 61.2\" fill=\"none\" stroke=\"#000\" stroke-width=\"2.6\" stroke-linecap=\"round\"/>\n    <\/mask>\n  <\/defs>\n  <g transform=\"translate(0 3)\">\n    <g fill=\"#858b93\" mask=\"url(#creases)\">\n      <path d=\"M29.5 61 C22.5 61 18.5 64.5 19.2 68.6 C19.8 72 23 74.5 28 74.5 H68 C73 74.5 76.2 72 76.8 68.6 C77.5 64.5 73.5 61 66.5 61 Z\"/>\n      <path d=\"M35 49.5 C29 49.5 25.4 52.2 25.6 55.8 C25.8 59 28.6 61.2 32.5 61.2 C42.5 62.6 53.5 62.6 63.5 61.2 C67.4 61.2 70.2 59 70.4 55.8 C70.6 52.2 67 49.5 61 49.5 Z\"/>\n      <path d=\"M37.5 49.6 C33.8 49.4 31.8 47.3 32 44.8 C32.3 41.6 35.5 39.6 40 39.4 C40.5 34.5 45 31.2 52.5 30.5 C50.6 32.4 50.6 35 52.8 36.6 C54.2 37.6 56.3 38.4 58.2 39 C62.2 40.3 64.4 42.4 64 45.2 C63.7 47.7 61.4 49.4 58.5 49.6 C51.5 50.6 44.5 50.6 37.5 49.6 Z\"/>\n    <\/g>\n    <path d=\"M38 27 C35.5 24.5 35.5 22 38 19.5 C40.5 17 40.5 14.5 38 12\" fill=\"none\" stroke=\"#858b93\" stroke-width=\"2.6\" stroke-linecap=\"round\"/>\n    <path d=\"M48 24 C45.5 21.5 45.5 19 48 16.5 C50.5 14 50.5 11.5 48 9\" fill=\"none\" stroke=\"#858b93\" stroke-width=\"2.6\" stroke-linecap=\"round\"/>\n    <path d=\"M58 27 C55.5 24.5 55.5 22 58 19.5 C60.5 17 60.5 14.5 58 12\" fill=\"none\" stroke=\"#858b93\" stroke-width=\"2.6\" stroke-linecap=\"round\"/>\n  <\/g>\n<\/svg>\n"
+ },
+ {
+  "name": "Pewter",
+  "kind": "gray",
+  "desc": "Gray-filled tiers with a darker outline and a pale glint on each: an object, not a line drawing, without any color.",
+  "svg": "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"192\" height=\"192\" viewBox=\"0 0 96 96\">\n  <g transform=\"translate(0 3)\">\n    <path d=\"M29.5 61 C22.5 61 18.5 64.5 19.2 68.6 C19.8 72 23 74.5 28 74.5 H68 C73 74.5 76.2 72 76.8 68.6 C77.5 64.5 73.5 61 66.5 61 Z\" fill=\"#a7adb5\"/>\n    <path d=\"M29.5 61 C22.5 61 18.5 64.5 19.2 68.6 C19.8 72 23 74.5 28 74.5 H68 C73 74.5 76.2 72 76.8 68.6 C77.5 64.5 73.5 61 66.5 61\" fill=\"none\" stroke=\"#6a7078\" stroke-width=\"2.2\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/>\n    <path d=\"M35 49.5 C29 49.5 25.4 52.2 25.6 55.8 C25.8 59 28.6 61.2 32.5 61.2 C42.5 62.6 53.5 62.6 63.5 61.2 C67.4 61.2 70.2 59 70.4 55.8 C70.6 52.2 67 49.5 61 49.5 Z\" fill=\"#a7adb5\"/>\n    <path d=\"M35 49.5 C29 49.5 25.4 52.2 25.6 55.8 C25.8 59 28.6 61.2 32.5 61.2 C42.5 62.6 53.5 62.6 63.5 61.2 C67.4 61.2 70.2 59 70.4 55.8 C70.6 52.2 67 49.5 61 49.5\" fill=\"none\" stroke=\"#6a7078\" stroke-width=\"2.2\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/>\n    <path d=\"M37.5 49.6 C33.8 49.4 31.8 47.3 32 44.8 C32.3 41.6 35.5 39.6 40 39.4 C40.5 34.5 45 31.2 52.5 30.5 C50.6 32.4 50.6 35 52.8 36.6 C54.2 37.6 56.3 38.4 58.2 39 C62.2 40.3 64.4 42.4 64 45.2 C63.7 47.7 61.4 49.4 58.5 49.6 C51.5 50.6 44.5 50.6 37.5 49.6 Z\" fill=\"#a7adb5\"/>\n    <path d=\"M37.5 49.6 C33.8 49.4 31.8 47.3 32 44.8 C32.3 41.6 35.5 39.6 40 39.4 C40.5 34.5 45 31.2 52.5 30.5 C50.6 32.4 50.6 35 52.8 36.6 C54.2 37.6 56.3 38.4 58.2 39 C62.2 40.3 64.4 42.4 64 45.2 C63.7 47.7 61.4 49.4 58.5 49.6 C51.5 50.6 44.5 50.6 37.5 49.6 Z\" fill=\"none\" stroke=\"#6a7078\" stroke-width=\"2.2\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/>\n    <path d=\"M23.4 67.4 C23.8 65.6 25.5 64.4 28.2 64.1\" fill=\"none\" stroke=\"#d3d7dc\" stroke-width=\"1.8\" stroke-linecap=\"round\"/>\n    <path d=\"M29.6 55.4 C30 54 31.4 53.1 33.6 52.9\" fill=\"none\" stroke=\"#d3d7dc\" stroke-width=\"1.8\" stroke-linecap=\"round\"/>\n    <path d=\"M35.7 45.2 C36 43.9 37.3 43 39.3 42.8\" fill=\"none\" stroke=\"#d3d7dc\" stroke-width=\"1.8\" stroke-linecap=\"round\"/>\n    <path d=\"M44.6 36.9 C45.6 35.2 47.4 34 49.6 33.3\" fill=\"none\" stroke=\"#d3d7dc\" stroke-width=\"1.8\" stroke-linecap=\"round\"/>\n    <path d=\"M38 27 C35.5 24.5 35.5 22 38 19.5 C40.5 17 40.5 14.5 38 12\" fill=\"none\" stroke=\"#858b93\" stroke-width=\"2.4\" stroke-linecap=\"round\"/>\n    <path d=\"M48 24 C45.5 21.5 45.5 19 48 16.5 C50.5 14 50.5 11.5 48 9\" fill=\"none\" stroke=\"#858b93\" stroke-width=\"2.4\" stroke-linecap=\"round\"/>\n    <path d=\"M58 27 C55.5 24.5 55.5 22 58 19.5 C60.5 17 60.5 14.5 58 12\" fill=\"none\" stroke=\"#858b93\" stroke-width=\"2.4\" stroke-linecap=\"round\"/>\n  <\/g>\n<\/svg>\n"
+ },
+ {
+  "name": "Line, with a fly",
+  "kind": "gray",
+  "desc": "The line drawing with two wisps and a fly on a dotted lap round the top. Says \"stale\" as well as \"spam\".",
+  "svg": "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"192\" height=\"192\" viewBox=\"0 0 96 96\">\n  <g transform=\"translate(0 3)\">\n    <g fill=\"none\" stroke=\"#858b93\" stroke-width=\"3\" stroke-linecap=\"round\" stroke-linejoin=\"round\">\n      <path d=\"M29.5 61 C22.5 61 18.5 64.5 19.2 68.6 C19.8 72 23 74.5 28 74.5 H68 C73 74.5 76.2 72 76.8 68.6 C77.5 64.5 73.5 61 66.5 61\"/>\n      <path d=\"M35 49.5 C29 49.5 25.4 52.2 25.6 55.8 C25.8 59 28.6 61.2 32.5 61.2 C42.5 62.6 53.5 62.6 63.5 61.2 C67.4 61.2 70.2 59 70.4 55.8 C70.6 52.2 67 49.5 61 49.5\"/>\n      <path d=\"M37.5 49.6 C33.8 49.4 31.8 47.3 32 44.8 C32.3 41.6 35.5 39.6 40 39.4 C40.5 34.5 45 31.2 52.5 30.5 C50.6 32.4 50.6 35 52.8 36.6 C54.2 37.6 56.3 38.4 58.2 39 C62.2 40.3 64.4 42.4 64 45.2 C63.7 47.7 61.4 49.4 58.5 49.6 C51.5 50.6 44.5 50.6 37.5 49.6 Z\"/>\n    <\/g>\n    <path d=\"M43 26 C40.5 23.5 40.5 21 43 18.5 C45.5 16 45.5 13.5 43 11\" fill=\"none\" stroke=\"#858b93\" stroke-width=\"2.4\" stroke-linecap=\"round\"/>\n    <path d=\"M53 26 C50.5 23.5 50.5 21 53 18.5 C55.5 16 55.5 13.5 53 11\" fill=\"none\" stroke=\"#858b93\" stroke-width=\"2.4\" stroke-linecap=\"round\"/>\n    <path d=\"M62 37 C70 40 80 36 76 31\" fill=\"none\" stroke=\"#858b93\" stroke-width=\"1.4\" stroke-linecap=\"round\" stroke-dasharray=\"0.01 3.2\"/>\n    <g transform=\"translate(73 28)\" fill=\"none\" stroke=\"#858b93\" stroke-width=\"1.3\"><ellipse cx=\"-1.9\" cy=\"-2.3\" rx=\"1.7\" ry=\"2.3\" transform=\"rotate(-28 -1.9 -2.3)\"/><ellipse cx=\"1.9\" cy=\"-2.3\" rx=\"1.7\" ry=\"2.3\" transform=\"rotate(28 1.9 -2.3)\"/><ellipse cx=\"0\" cy=\"0.4\" rx=\"1.9\" ry=\"2.4\" fill=\"#858b93\" stroke=\"none\"/><\/g>\n  <\/g>\n<\/svg>\n"
+ },
+ {
+  "name": "Brown line",
+  "kind": "color",
+  "desc": "The monkey's line drawing in a muted brown (#9a6843), the steam left gray: the quietest of the colored ones.",
+  "svg": "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"192\" height=\"192\" viewBox=\"0 0 96 96\">\n  <g transform=\"translate(0 3)\">\n    <g fill=\"none\" stroke=\"#9a6843\" stroke-width=\"3\" stroke-linecap=\"round\" stroke-linejoin=\"round\">\n      <path d=\"M29.5 61 C22.5 61 18.5 64.5 19.2 68.6 C19.8 72 23 74.5 28 74.5 H68 C73 74.5 76.2 72 76.8 68.6 C77.5 64.5 73.5 61 66.5 61\"/>\n      <path d=\"M35 49.5 C29 49.5 25.4 52.2 25.6 55.8 C25.8 59 28.6 61.2 32.5 61.2 C42.5 62.6 53.5 62.6 63.5 61.2 C67.4 61.2 70.2 59 70.4 55.8 C70.6 52.2 67 49.5 61 49.5\"/>\n      <path d=\"M37.5 49.6 C33.8 49.4 31.8 47.3 32 44.8 C32.3 41.6 35.5 39.6 40 39.4 C40.5 34.5 45 31.2 52.5 30.5 C50.6 32.4 50.6 35 52.8 36.6 C54.2 37.6 56.3 38.4 58.2 39 C62.2 40.3 64.4 42.4 64 45.2 C63.7 47.7 61.4 49.4 58.5 49.6 C51.5 50.6 44.5 50.6 37.5 49.6 Z\"/>\n    <\/g>\n    <path d=\"M38 27 C35.5 24.5 35.5 22 38 19.5 C40.5 17 40.5 14.5 38 12\" fill=\"none\" stroke=\"#858b93\" stroke-width=\"2.4\" stroke-linecap=\"round\"/>\n    <path d=\"M48 24 C45.5 21.5 45.5 19 48 16.5 C50.5 14 50.5 11.5 48 9\" fill=\"none\" stroke=\"#858b93\" stroke-width=\"2.4\" stroke-linecap=\"round\"/>\n    <path d=\"M58 27 C55.5 24.5 55.5 22 58 19.5 C60.5 17 60.5 14.5 58 12\" fill=\"none\" stroke=\"#858b93\" stroke-width=\"2.4\" stroke-linecap=\"round\"/>\n  <\/g>\n<\/svg>\n"
+ },
+ {
+  "name": "Classic",
+  "kind": "color",
+  "desc": "Brown tiers (#9b6337) in a dark outline with a lighter glint on each, gray steam.",
+  "svg": "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"192\" height=\"192\" viewBox=\"0 0 96 96\">\n  <g transform=\"translate(0 3)\">\n    <path d=\"M29.5 61 C22.5 61 18.5 64.5 19.2 68.6 C19.8 72 23 74.5 28 74.5 H68 C73 74.5 76.2 72 76.8 68.6 C77.5 64.5 73.5 61 66.5 61 Z\" fill=\"#9b6337\"/>\n    <path d=\"M29.5 61 C22.5 61 18.5 64.5 19.2 68.6 C19.8 72 23 74.5 28 74.5 H68 C73 74.5 76.2 72 76.8 68.6 C77.5 64.5 73.5 61 66.5 61\" fill=\"none\" stroke=\"#5a361b\" stroke-width=\"2.2\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/>\n    <path d=\"M35 49.5 C29 49.5 25.4 52.2 25.6 55.8 C25.8 59 28.6 61.2 32.5 61.2 C42.5 62.6 53.5 62.6 63.5 61.2 C67.4 61.2 70.2 59 70.4 55.8 C70.6 52.2 67 49.5 61 49.5 Z\" fill=\"#9b6337\"/>\n    <path d=\"M35 49.5 C29 49.5 25.4 52.2 25.6 55.8 C25.8 59 28.6 61.2 32.5 61.2 C42.5 62.6 53.5 62.6 63.5 61.2 C67.4 61.2 70.2 59 70.4 55.8 C70.6 52.2 67 49.5 61 49.5\" fill=\"none\" stroke=\"#5a361b\" stroke-width=\"2.2\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/>\n    <path d=\"M37.5 49.6 C33.8 49.4 31.8 47.3 32 44.8 C32.3 41.6 35.5 39.6 40 39.4 C40.5 34.5 45 31.2 52.5 30.5 C50.6 32.4 50.6 35 52.8 36.6 C54.2 37.6 56.3 38.4 58.2 39 C62.2 40.3 64.4 42.4 64 45.2 C63.7 47.7 61.4 49.4 58.5 49.6 C51.5 50.6 44.5 50.6 37.5 49.6 Z\" fill=\"#9b6337\"/>\n    <path d=\"M37.5 49.6 C33.8 49.4 31.8 47.3 32 44.8 C32.3 41.6 35.5 39.6 40 39.4 C40.5 34.5 45 31.2 52.5 30.5 C50.6 32.4 50.6 35 52.8 36.6 C54.2 37.6 56.3 38.4 58.2 39 C62.2 40.3 64.4 42.4 64 45.2 C63.7 47.7 61.4 49.4 58.5 49.6 C51.5 50.6 44.5 50.6 37.5 49.6 Z\" fill=\"none\" stroke=\"#5a361b\" stroke-width=\"2.2\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/>\n    <path d=\"M23.4 67.4 C23.8 65.6 25.5 64.4 28.2 64.1\" fill=\"none\" stroke=\"#c99366\" stroke-width=\"1.8\" stroke-linecap=\"round\"/>\n    <path d=\"M29.6 55.4 C30 54 31.4 53.1 33.6 52.9\" fill=\"none\" stroke=\"#c99366\" stroke-width=\"1.8\" stroke-linecap=\"round\"/>\n    <path d=\"M35.7 45.2 C36 43.9 37.3 43 39.3 42.8\" fill=\"none\" stroke=\"#c99366\" stroke-width=\"1.8\" stroke-linecap=\"round\"/>\n    <path d=\"M44.6 36.9 C45.6 35.2 47.4 34 49.6 33.3\" fill=\"none\" stroke=\"#c99366\" stroke-width=\"1.8\" stroke-linecap=\"round\"/>\n    <path d=\"M38 27 C35.5 24.5 35.5 22 38 19.5 C40.5 17 40.5 14.5 38 12\" fill=\"none\" stroke=\"#858b93\" stroke-width=\"2.4\" stroke-linecap=\"round\"/>\n    <path d=\"M48 24 C45.5 21.5 45.5 19 48 16.5 C50.5 14 50.5 11.5 48 9\" fill=\"none\" stroke=\"#858b93\" stroke-width=\"2.4\" stroke-linecap=\"round\"/>\n    <path d=\"M58 27 C55.5 24.5 55.5 22 58 19.5 C60.5 17 60.5 14.5 58 12\" fill=\"none\" stroke=\"#858b93\" stroke-width=\"2.4\" stroke-linecap=\"round\"/>\n  <\/g>\n<\/svg>\n"
+ },
+ {
+  "name": "Toffee, flat",
+  "kind": "color",
+  "desc": "Flat caramel (#b27a48) with no outline, the tiers parted by gaps as in the silhouette; the steam in the same brown, faded.",
+  "svg": "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"192\" height=\"192\" viewBox=\"0 0 96 96\">\n  <defs>\n    <mask id=\"creases\" maskUnits=\"userSpaceOnUse\" x=\"0\" y=\"0\" width=\"96\" height=\"96\">\n      <rect x=\"0\" y=\"0\" width=\"96\" height=\"96\" fill=\"#fff\"/>\n      <path d=\"M37.5 49.6 C44.5 50.6 51.5 50.6 58.5 49.6\" fill=\"none\" stroke=\"#000\" stroke-width=\"2.6\" stroke-linecap=\"round\"/>\n      <path d=\"M32.5 61.2 C42.5 62.6 53.5 62.6 63.5 61.2\" fill=\"none\" stroke=\"#000\" stroke-width=\"2.6\" stroke-linecap=\"round\"/>\n    <\/mask>\n  <\/defs>\n  <g transform=\"translate(0 3)\">\n    <g fill=\"#b27a48\" mask=\"url(#creases)\">\n      <path d=\"M29.5 61 C22.5 61 18.5 64.5 19.2 68.6 C19.8 72 23 74.5 28 74.5 H68 C73 74.5 76.2 72 76.8 68.6 C77.5 64.5 73.5 61 66.5 61 Z\"/>\n      <path d=\"M35 49.5 C29 49.5 25.4 52.2 25.6 55.8 C25.8 59 28.6 61.2 32.5 61.2 C42.5 62.6 53.5 62.6 63.5 61.2 C67.4 61.2 70.2 59 70.4 55.8 C70.6 52.2 67 49.5 61 49.5 Z\"/>\n      <path d=\"M37.5 49.6 C33.8 49.4 31.8 47.3 32 44.8 C32.3 41.6 35.5 39.6 40 39.4 C40.5 34.5 45 31.2 52.5 30.5 C50.6 32.4 50.6 35 52.8 36.6 C54.2 37.6 56.3 38.4 58.2 39 C62.2 40.3 64.4 42.4 64 45.2 C63.7 47.7 61.4 49.4 58.5 49.6 C51.5 50.6 44.5 50.6 37.5 49.6 Z\"/>\n    <\/g>\n    <path d=\"M38 27 C35.5 24.5 35.5 22 38 19.5 C40.5 17 40.5 14.5 38 12\" fill=\"none\" stroke=\"#b27a48\" stroke-width=\"2.6\" stroke-linecap=\"round\" opacity=\"0.6\"/>\n    <path d=\"M48 24 C45.5 21.5 45.5 19 48 16.5 C50.5 14 50.5 11.5 48 9\" fill=\"none\" stroke=\"#b27a48\" stroke-width=\"2.6\" stroke-linecap=\"round\" opacity=\"0.6\"/>\n    <path d=\"M58 27 C55.5 24.5 55.5 22 58 19.5 C60.5 17 60.5 14.5 58 12\" fill=\"none\" stroke=\"#b27a48\" stroke-width=\"2.6\" stroke-linecap=\"round\" opacity=\"0.6\"/>\n  <\/g>\n<\/svg>\n"
+ },
+ {
+  "name": "Shifty",
+  "kind": "color",
+  "desc": "A cartoon: brown tiers, eyes sliding sideways under flat brows, a sly grin, and the steam turned green.",
+  "svg": "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"192\" height=\"192\" viewBox=\"0 0 96 96\">\n  <g transform=\"translate(0 3)\">\n    <path d=\"M29.5 61 C22.5 61 18.5 64.5 19.2 68.6 C19.8 72 23 74.5 28 74.5 H68 C73 74.5 76.2 72 76.8 68.6 C77.5 64.5 73.5 61 66.5 61 Z\" fill=\"#a06a3c\"/>\n    <path d=\"M29.5 61 C22.5 61 18.5 64.5 19.2 68.6 C19.8 72 23 74.5 28 74.5 H68 C73 74.5 76.2 72 76.8 68.6 C77.5 64.5 73.5 61 66.5 61\" fill=\"none\" stroke=\"#4a2b14\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/>\n    <path d=\"M35 49.5 C29 49.5 25.4 52.2 25.6 55.8 C25.8 59 28.6 61.2 32.5 61.2 C42.5 62.6 53.5 62.6 63.5 61.2 C67.4 61.2 70.2 59 70.4 55.8 C70.6 52.2 67 49.5 61 49.5 Z\" fill=\"#a06a3c\"/>\n    <path d=\"M35 49.5 C29 49.5 25.4 52.2 25.6 55.8 C25.8 59 28.6 61.2 32.5 61.2 C42.5 62.6 53.5 62.6 63.5 61.2 C67.4 61.2 70.2 59 70.4 55.8 C70.6 52.2 67 49.5 61 49.5\" fill=\"none\" stroke=\"#4a2b14\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/>\n    <path d=\"M37.5 49.6 C33.8 49.4 31.8 47.3 32 44.8 C32.3 41.6 35.5 39.6 40 39.4 C40.5 34.5 45 31.2 52.5 30.5 C50.6 32.4 50.6 35 52.8 36.6 C54.2 37.6 56.3 38.4 58.2 39 C62.2 40.3 64.4 42.4 64 45.2 C63.7 47.7 61.4 49.4 58.5 49.6 C51.5 50.6 44.5 50.6 37.5 49.6 Z\" fill=\"#a06a3c\"/>\n    <path d=\"M37.5 49.6 C33.8 49.4 31.8 47.3 32 44.8 C32.3 41.6 35.5 39.6 40 39.4 C40.5 34.5 45 31.2 52.5 30.5 C50.6 32.4 50.6 35 52.8 36.6 C54.2 37.6 56.3 38.4 58.2 39 C62.2 40.3 64.4 42.4 64 45.2 C63.7 47.7 61.4 49.4 58.5 49.6 C51.5 50.6 44.5 50.6 37.5 49.6 Z\" fill=\"none\" stroke=\"#4a2b14\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/>\n    <path d=\"M23.4 67.4 C23.8 65.6 25.5 64.4 28.2 64.1\" fill=\"none\" stroke=\"#cf9a6c\" stroke-width=\"1.7\" stroke-linecap=\"round\"/>\n    <path d=\"M29.6 55.4 C30 54 31.4 53.1 33.6 52.9\" fill=\"none\" stroke=\"#cf9a6c\" stroke-width=\"1.7\" stroke-linecap=\"round\"/>\n    <path d=\"M35.7 45.2 C36 43.9 37.3 43 39.3 42.8\" fill=\"none\" stroke=\"#cf9a6c\" stroke-width=\"1.7\" stroke-linecap=\"round\"/>\n    <path d=\"M44.6 36.9 C45.6 35.2 47.4 34 49.6 33.3\" fill=\"none\" stroke=\"#cf9a6c\" stroke-width=\"1.7\" stroke-linecap=\"round\"/>\n    <circle cx=\"42.4\" cy=\"55.4\" r=\"3.6\" fill=\"#fff\" stroke=\"#4a2b14\" stroke-width=\"1.3\"/>\n    <circle cx=\"43.8\" cy=\"55.9\" r=\"1.75\" fill=\"#2a1709\"/>\n    <circle cx=\"53.6\" cy=\"55.4\" r=\"3.6\" fill=\"#fff\" stroke=\"#4a2b14\" stroke-width=\"1.3\"/>\n    <circle cx=\"55.0\" cy=\"55.9\" r=\"1.75\" fill=\"#2a1709\"/>\n    <path d=\"M40.5 52 L44.5 51.6 M51.5 51.6 L55.5 52\" stroke=\"#4a2b14\" stroke-width=\"1.5\" stroke-linecap=\"round\" fill=\"none\"/>\n    <path d=\"M41.5 66.2 C45 69.8 51.5 70 55.2 65.4\" fill=\"none\" stroke=\"#3a2210\" stroke-width=\"2.2\" stroke-linecap=\"round\"/>\n    <path d=\"M38 27 C35.5 24.5 35.5 22 38 19.5 C40.5 17 40.5 14.5 38 12\" fill=\"none\" stroke=\"#7fa64e\" stroke-width=\"2.6\" stroke-linecap=\"round\"/>\n    <path d=\"M48 24 C45.5 21.5 45.5 19 48 16.5 C50.5 14 50.5 11.5 48 9\" fill=\"none\" stroke=\"#7fa64e\" stroke-width=\"2.6\" stroke-linecap=\"round\"/>\n    <path d=\"M58 27 C55.5 24.5 55.5 22 58 19.5 C60.5 17 60.5 14.5 58 12\" fill=\"none\" stroke=\"#7fa64e\" stroke-width=\"2.6\" stroke-linecap=\"round\"/>\n  <\/g>\n<\/svg>\n"
+ },
+ {
+  "name": "Glossy",
+  "kind": "color",
+  "desc": "Each tier shaded top to bottom, a white shine on it, a fine dark edge; the steam fades as it rises.",
+  "svg": "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"192\" height=\"192\" viewBox=\"0 0 96 96\">\n  <defs>\n    <linearGradient id=\"tier\" x1=\"0\" y1=\"0\" x2=\"0\" y2=\"1\">\n      <stop offset=\"0\" stop-color=\"#bd8452\"/>\n      <stop offset=\"1\" stop-color=\"#6d3f1e\"/>\n    <\/linearGradient>\n    <linearGradient id=\"steam\" x1=\"0\" y1=\"1\" x2=\"0\" y2=\"0\">\n      <stop offset=\"0\" stop-color=\"#9aa0a8\" stop-opacity=\"1\"/>\n      <stop offset=\"1\" stop-color=\"#9aa0a8\" stop-opacity=\"0.15\"/>\n    <\/linearGradient>\n  <\/defs>\n  <g transform=\"translate(0 3)\">\n    <path d=\"M29.5 61 C22.5 61 18.5 64.5 19.2 68.6 C19.8 72 23 74.5 28 74.5 H68 C73 74.5 76.2 72 76.8 68.6 C77.5 64.5 73.5 61 66.5 61 Z\" fill=\"url(#tier)\"/>\n    <path d=\"M29.5 61 C22.5 61 18.5 64.5 19.2 68.6 C19.8 72 23 74.5 28 74.5 H68 C73 74.5 76.2 72 76.8 68.6 C77.5 64.5 73.5 61 66.5 61\" fill=\"none\" stroke=\"#45260f\" stroke-width=\"1.6\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/>\n    <path d=\"M35 49.5 C29 49.5 25.4 52.2 25.6 55.8 C25.8 59 28.6 61.2 32.5 61.2 C42.5 62.6 53.5 62.6 63.5 61.2 C67.4 61.2 70.2 59 70.4 55.8 C70.6 52.2 67 49.5 61 49.5 Z\" fill=\"url(#tier)\"/>\n    <path d=\"M35 49.5 C29 49.5 25.4 52.2 25.6 55.8 C25.8 59 28.6 61.2 32.5 61.2 C42.5 62.6 53.5 62.6 63.5 61.2 C67.4 61.2 70.2 59 70.4 55.8 C70.6 52.2 67 49.5 61 49.5\" fill=\"none\" stroke=\"#45260f\" stroke-width=\"1.6\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/>\n    <path d=\"M37.5 49.6 C33.8 49.4 31.8 47.3 32 44.8 C32.3 41.6 35.5 39.6 40 39.4 C40.5 34.5 45 31.2 52.5 30.5 C50.6 32.4 50.6 35 52.8 36.6 C54.2 37.6 56.3 38.4 58.2 39 C62.2 40.3 64.4 42.4 64 45.2 C63.7 47.7 61.4 49.4 58.5 49.6 C51.5 50.6 44.5 50.6 37.5 49.6 Z\" fill=\"url(#tier)\"/>\n    <path d=\"M37.5 49.6 C33.8 49.4 31.8 47.3 32 44.8 C32.3 41.6 35.5 39.6 40 39.4 C40.5 34.5 45 31.2 52.5 30.5 C50.6 32.4 50.6 35 52.8 36.6 C54.2 37.6 56.3 38.4 58.2 39 C62.2 40.3 64.4 42.4 64 45.2 C63.7 47.7 61.4 49.4 58.5 49.6 C51.5 50.6 44.5 50.6 37.5 49.6 Z\" fill=\"none\" stroke=\"#45260f\" stroke-width=\"1.6\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/>\n    <path d=\"M23.4 67.4 C23.8 65.6 25.5 64.4 28.2 64.1\" fill=\"none\" stroke=\"#fff\" stroke-width=\"1.9\" stroke-linecap=\"round\" opacity=\"0.55\"/>\n    <path d=\"M29.6 55.4 C30 54 31.4 53.1 33.6 52.9\" fill=\"none\" stroke=\"#fff\" stroke-width=\"1.9\" stroke-linecap=\"round\" opacity=\"0.55\"/>\n    <path d=\"M35.7 45.2 C36 43.9 37.3 43 39.3 42.8\" fill=\"none\" stroke=\"#fff\" stroke-width=\"1.9\" stroke-linecap=\"round\" opacity=\"0.55\"/>\n    <path d=\"M44.6 36.9 C45.6 35.2 47.4 34 49.6 33.3\" fill=\"none\" stroke=\"#fff\" stroke-width=\"1.9\" stroke-linecap=\"round\" opacity=\"0.55\"/>\n    <path d=\"M38 27 C35.5 24.5 35.5 22 38 19.5 C40.5 17 40.5 14.5 38 12\" fill=\"none\" stroke=\"url(#steam)\" stroke-width=\"2.8\" stroke-linecap=\"round\"/>\n    <path d=\"M48 24 C45.5 21.5 45.5 19 48 16.5 C50.5 14 50.5 11.5 48 9\" fill=\"none\" stroke=\"url(#steam)\" stroke-width=\"2.8\" stroke-linecap=\"round\"/>\n    <path d=\"M58 27 C55.5 24.5 55.5 22 58 19.5 C60.5 17 60.5 14.5 58 12\" fill=\"none\" stroke=\"url(#steam)\" stroke-width=\"2.8\" stroke-linecap=\"round\"/>\n  <\/g>\n<\/svg>\n"
+ }
+];
+
+const url = svg => "data:image/svg+xml;charset=utf-8," + encodeURIComponent(svg);
+const pic = (svg, size) =>
+  `<span class="pic" style="width:${size}px;height:${size}px"><img src="${url(svg)}" alt=""></span>`;
+
+function scene(theme, v) {
+  const s = v.svg;
+  return `<div class="scene ${theme}">
+    <div class="top">
+      ${pic(s, 192)}
+      <div class="was">${pic(MONKEY, 56)}<span>now</span></div>
+    </div>
+    <div class="sheet">
+      <div class="message">
+        ${pic(s, 52)}
+        <div>
+          <b>Prize Department</b>
+          <span class="addr">winner@lucky-draw.example</span>
+          <p>Congratulations! You have been selected to receive a gift card. Claim it within 24 hours…</p>
+        </div>
+      </div>
+    </div>
+    <div class="sheet">
+      <div class="pills">
+        <span class="label">To</span>
+        <span class="pill">${pic(s, 24)}Prize Department</span>
+        <span class="pill">${pic(s, 24)}Crypto Desk</span>
+      </div>
+    </div>
+    <div class="rows">
+      <div class="row selected">${pic(s, 44)}<div><b>Prize Department</b><span class="addr">winner@lucky-draw.example</span></div></div>
+      <div class="row">${pic(s, 44)}<div><b>Crypto Desk</b><span class="addr">desk@coin-boost.example</span></div></div>
+      <div class="row small">${pic(s, 24)}<div><b>Pharmacy Online</b><span class="addr">deals@cheap-pills.example</span></div></div>
+    </div>
+  </div>`;
+}
+
+const grid = document.getElementById("grid");
+grid.innerHTML = VARIANTS.map((v, i) => {
+  const side = theme => `<div class="side ${theme}">
+      ${pic(v.svg, 88)}
+      <div class="sizes">${[56, 44, 36, 24].map(n => pic(v.svg, n)).join("")}</div>
+    </div>`;
+  return `<div class="variant" data-i="${i}">
+    <div class="pair">${side("light")}${side("dark")}</div>
+    <h3><span class="n">${i + 1}</span>${v.name}<span class="chip ${v.kind}">${v.kind === "gray" ? "Gray" : "Color"}</span></h3>
+    <p>${v.desc}</p>
+  </div>`;
+}).join("");
+
+let current = 0;
+function choose(i) {
+  current = (i + VARIANTS.length) % VARIANTS.length;
+  const v = VARIANTS[current];
+  document.getElementById("stage").innerHTML = scene("light", v) + scene("dark", v);
+  document.getElementById("source-name").textContent = `${current + 1}. ${v.name}`;
+  document.getElementById("source-text").textContent = v.svg;
+  document.querySelectorAll(".variant").forEach(el => el.classList.toggle("on", +el.dataset.i === current));
+  history.replaceState(null, "", "#" + (current + 1));
+}
+grid.addEventListener("click", e => {
+  const el = e.target.closest(".variant");
+  if (el) { choose(+el.dataset.i); window.scrollTo({ top: 0, behavior: "smooth" }); }
+});
+document.addEventListener("keydown", e => {
+  if (e.metaKey || e.ctrlKey || e.altKey) return;
+  if (e.key === "ArrowRight") choose(current + 1);
+  if (e.key === "ArrowLeft") choose(current - 1);
+});
+document.getElementById("copy").addEventListener("click", async e => {
+  await navigator.clipboard.writeText(VARIANTS[current].svg);
+  e.target.textContent = "Copied";
+  setTimeout(() => (e.target.textContent = "Copy SVG"), 1200);
+});
+document.querySelectorAll("#ui button").forEach(b => b.addEventListener("click", () => {
+  document.querySelectorAll("#ui button").forEach(x => x.classList.toggle("on", x === b));
+  document.body.classList.toggle("dark-ui", b.dataset.ui === "dark");
+}));
+choose((parseInt(location.hash.slice(1), 10) || 1) - 1);
+</script>
+</body>
+</html>
