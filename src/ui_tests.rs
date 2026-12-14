@@ -350,6 +350,9 @@ impl Ui {
             sample::scenarios::add(&store, chrono::Utc::now()).expect("add the preview's threads");
         }
         store.set_setting("initialized", "1").unwrap();
+        // Light, whatever the Mac's appearance (Auto turns it dark at sunset): the checks of
+        // colors are of the light theme, and the menu's own scenario switches to dark.
+        store.set_setting("theme", "light").unwrap();
 
         let mut cx = VisualTestAppContext::with_asset_source(
             gpui_platform::current_platform(false),
