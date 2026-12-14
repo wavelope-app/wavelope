@@ -292,6 +292,12 @@ HTML mockup of the unread email corner also in the bottom left. Variations with 
 
 Actions when within a Contact, like block, currently operate on a selected email. This is unintuitive. It should operate on and animate the contact movement between the contact drawers.
 
+On contact lists, "q" should approve the contact and animate the movement into the appropriate drawer, like email does, but with the profile picture instead of the envelope. "s" should move to "New senders" and "e" to blocked. Blocking requires confirmation. The same animation should be present when doing this from the contact details page, but it folds the contact card on top, instead of action on the email list item(s).
+
+The Contact drawers should have the "a|s|d" keyboard icons on them, with cmd+shift prefix (as icons).
+
+"Their email goes to": rename "Sort through" to "Inbox".
+
 When entering an email from Contact screen, the Contact drawers do not seem appropriate. Perhaps we should enter the Inbox drawers view when viewing a regular email thread (not Newsletter). That would make it more intuitive when taking an action on that particular email, like moving it to Get back to, etc.
 
 ## Phase 6
