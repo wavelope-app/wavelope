@@ -1,0 +1,590 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Waterway: the toolbar's type, larger</title>
+<!--
+  The toolbar's type now (root.rs: render_toolbar, render_tab, render_search; ui.rs: back_button,
+  toolbar_icon_button): the tabs' names 14 Medium on a pill 30 high, the back button's label 14,
+  the search field's text 15, its icons 18, all on a bar 56 high. The page under it is much
+  larger: the list's title 32 bold, a row's subject 19, a message's body 20. These variations
+  make the toolbar's type larger, one step at a time, and grow the pill, buttons and bar with it
+  (or, in one, keep the pill as it is).
+
+  Sizes are in the app's units, as the code writes them: text sizes and the pill's height go
+  through ui_px (× UI_SCALE, 1.05), the buttons, icons and bar are plain px. The font is the
+  app's, Atkinson Hyperlegible Next, from assets/fonts/. The colors are theme.rs's, OKLCH, the
+  frame's gradient drawn over a window as tall as the default (1050), so the bar's blue is the
+  app's. The window is drawn at 1:1, so the type is the size it is in the app.
+
+  Pick a variation on the left (or ← →); Tune changes one. The window shows the list, a message
+  (the back button beside the tabs) or a search, light or dark, at the minimum width (900), the
+  default (1280) or as wide as fits between them. "All bars" stacks every variation's toolbar at
+  the same width, for comparing. Under the window: what changes in the code, and whether the
+  tabs fit between the back button and the buttons on the right. #17, #17-dark open one, #all
+  every bar; ?shown=message (or search) and ?width=900 (or 1280) pick what the window shows.
+-->
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Atkinson+Hyperlegible+Next:wght@400..800&display=swap">
+<style>
+  @font-face { font-family: 'Waterway Sans'; src: url('../assets/fonts/AtkinsonHyperlegibleNext-Regular.ttf'); font-weight: 400; }
+  @font-face { font-family: 'Waterway Sans'; src: url('../assets/fonts/AtkinsonHyperlegibleNext-Medium.ttf'); font-weight: 500; }
+  @font-face { font-family: 'Waterway Sans'; src: url('../assets/fonts/AtkinsonHyperlegibleNext-SemiBold.ttf'); font-weight: 600; }
+  @font-face { font-family: 'Waterway Sans'; src: url('../assets/fonts/AtkinsonHyperlegibleNext-Bold.ttf'); font-weight: 700; }
+
+  /* The page around the window: neutral grey, so it doesn't tint what's judged. */
+  :root {
+    color-scheme: light;
+    --bg: oklch(0.955 0 0);
+    --ink: oklch(0.250 0 0);
+    --muted: oklch(0.500 0 0);
+    --card: oklch(0.995 0 0);
+    --line: oklch(0.880 0 0);
+    --pick: oklch(0.580 0.160 250);
+    --warn: oklch(0.560 0.190 25);
+    --ok: oklch(0.560 0.140 150);
+    font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", system-ui, sans-serif;
+  }
+  body.dark-ui {
+    color-scheme: dark;
+    --bg: oklch(0.160 0 0);
+    --ink: oklch(0.880 0 0);
+    --muted: oklch(0.660 0 0);
+    --card: oklch(0.200 0 0);
+    --line: oklch(0.300 0 0);
+    --pick: oklch(0.720 0.140 240);
+    --warn: oklch(0.720 0.165 25);
+    --ok: oklch(0.780 0.135 155);
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--ink); }
+  header {
+    position: sticky; top: 0; z-index: 10;
+    display: flex; align-items: center; gap: 10px 18px; flex-wrap: wrap;
+    padding: 12px 24px; background: color-mix(in oklab, var(--bg) 90%, transparent);
+    backdrop-filter: blur(12px); -webkit-backdrop-filter: blur(12px); border-bottom: 1px solid var(--line);
+  }
+  header h1 { margin: 0 6px 0 0; font-size: 17px; font-weight: 650; }
+  .control { display: inline-flex; align-items: center; gap: 7px; font-size: 12.5px; color: var(--muted); }
+  .segmented { display: inline-flex; border: 1px solid var(--line); border-radius: 8px; overflow: hidden; }
+  .segmented button {
+    border: 0; background: transparent; color: var(--ink); font: inherit; font-size: 12.5px;
+    padding: 5px 10px; cursor: pointer; white-space: nowrap;
+  }
+  .segmented button + button { border-left: 1px solid var(--line); }
+  .segmented button.on { background: var(--ink); color: var(--bg); }
+
+  main { display: flex; gap: 24px; padding: 20px 24px 60px; align-items: flex-start; }
+  nav {
+    flex: 0 0 280px; display: flex; flex-direction: column; gap: 7px;
+    position: sticky; top: calc(var(--header, 56px) + 20px); max-height: calc(100vh - var(--header, 56px) - 40px);
+    overflow-y: auto; padding: 2px 4px 20px 2px; scrollbar-width: thin;
+  }
+  #items { display: flex; flex-direction: column; gap: 7px; }
+  nav p.intro { margin: 0 2px 4px; font-size: 13px; line-height: 1.5; color: var(--muted); }
+  .item {
+    position: relative; text-align: left; font: inherit; color: inherit; background: var(--card);
+    border: 1px solid var(--line); border-radius: 12px; padding: 9px 13px 10px; cursor: pointer;
+  }
+  .item.on { border-color: var(--pick); box-shadow: 0 0 0 2px color-mix(in oklab, var(--pick) 35%, transparent); cursor: default; }
+  .item .top { display: flex; align-items: baseline; gap: 8px; }
+  .item .num { font-size: 12px; font-weight: 700; color: var(--muted); font-variant-numeric: tabular-nums; min-width: 14px; }
+  .item .name { font-size: 15px; line-height: 21px; font-weight: 600; }
+  .item .sample { margin-left: auto; font-family: 'Atkinson Hyperlegible Next', 'Waterway Sans', system-ui; color: var(--muted); white-space: nowrap; line-height: 21px; }
+  .item .tagline { display: none; margin: 4px 0 0; font-size: 12.5px; line-height: 1.45; color: var(--muted); }
+  .item.on .tagline { display: block; }
+
+  .tune { margin-top: 10px; padding: 11px 13px 12px; border: 1px solid var(--line); border-radius: 12px; background: var(--card); display: grid; gap: 8px; }
+  .tune h3 { margin: 0; font-size: 13px; font-weight: 650; display: flex; align-items: center; justify-content: space-between; }
+  .tune h3 button { font: inherit; font-size: 11.5px; font-weight: 500; color: var(--muted); background: none; border: 1px solid var(--line); border-radius: 6px; padding: 2px 7px; cursor: pointer; }
+  .tune label { display: grid; grid-template-columns: 76px 1fr 38px; align-items: center; gap: 8px; font-size: 12px; color: var(--muted); }
+  .tune input[type=range] { width: 100%; accent-color: var(--pick); }
+  .tune output { font-size: 12px; color: var(--ink); text-align: right; font-variant-numeric: tabular-nums; }
+  .tune .check { grid-template-columns: auto 1fr; }
+  .tune select { font: inherit; font-size: 12px; color: var(--ink); background: var(--bg); border: 1px solid var(--line); border-radius: 6px; padding: 2px 4px; }
+
+  #stage { flex: 1; min-width: 0; }
+  .stage-title { display: flex; align-items: baseline; gap: 10px; min-height: 28px; margin: 0 2px 12px; flex-wrap: wrap; }
+  .stage-title h2 { margin: 0; font-size: 19px; font-weight: 600; white-space: nowrap; }
+  .stage-title .by { font-size: 13px; line-height: 1.45; color: var(--muted); }
+  /* Room inside it for the window's shadow, which it would clip otherwise. */
+  .scroller { overflow-x: auto; padding: 6px 24px 40px; margin: -6px -24px -12px; }
+  .below { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 16px; margin-top: 2px; }
+  @media (max-width: 1300px) { .below { grid-template-columns: 1fr; } }
+  .panel h4 { margin: 0 2px 6px; font-size: 12px; font-weight: 600; letter-spacing: 0.04em; text-transform: uppercase; color: var(--muted); }
+  pre {
+    margin: 0; padding: 10px 12px; border-radius: 8px; background: var(--card);
+    border: 1px solid var(--line); font: 12px/1.55 ui-monospace, "SF Mono", Menlo, monospace;
+    white-space: pre-wrap; word-break: break-word; color: var(--ink);
+  }
+  pre .same { color: var(--muted); }
+  .fit { list-style: none; margin: 0; padding: 10px 12px; border-radius: 8px; background: var(--card); border: 1px solid var(--line); display: grid; gap: 6px; font-size: 13px; line-height: 1.4; }
+  .fit li { display: flex; gap: 8px; }
+  .fit b { font-weight: 600; font-variant-numeric: tabular-nums; }
+  .fit .dot { flex: none; width: 8px; height: 8px; border-radius: 50%; margin-top: 5px; background: var(--ok); }
+  .fit .dot.bad { background: var(--warn); }
+
+  /* All bars, one under another */
+  #ladder { display: none; flex-direction: column; gap: 14px; }
+  body.ladder #ladder { display: flex; }
+  body.ladder #single { display: none; }
+  .rung { display: flex; flex-direction: column; gap: 5px; cursor: pointer; }
+  .rung .label { font-size: 12.5px; color: var(--muted); margin-left: 2px; }
+  .rung .label b { color: var(--ink); font-weight: 600; margin-right: 6px; }
+  .rung.on .win { box-shadow: 0 0 0 2px var(--pick), 0 10px 28px oklch(0 0 0 / 0.24); }
+
+  /* ---- The app's window ---- */
+  .light {
+    --frame-top: oklch(0.620 0.120 225); --frame-bottom: oklch(0.420 0.140 258);
+    --toolbar-text: oklch(0.970 0.020 230); --toolbar-placeholder: oklch(0.970 0.020 230 / 0.62);
+    --toolbar-field: oklch(1 0 0 / 0.15); --toolbar-hover: oklch(1 0 0 / 0.14);
+    --tab-pill: oklch(0.970 0.020 230); --tab-pill-text: oklch(0.420 0.140 258);
+    --background: oklch(0.984 0.005 240); --sheet: oklch(1 0 0); --text: oklch(0.250 0.020 255);
+    --heading: oklch(0.440 0.020 252); --secondary: oklch(0.520 0.020 250); --separator: oklch(0.925 0.008 240);
+    --sheet-shadow: oklch(0.300 0.050 255 / 0.10); --picture: oklch(0.925 0.010 245);
+    --sort-through: oklch(0.840 0.165 88); --selection-dot: oklch(0.760 0.150 82);
+  }
+  .dark {
+    --frame-top: oklch(0.420 0.070 225); --frame-bottom: oklch(0.290 0.080 258);
+    --toolbar-text: oklch(0.910 0.018 230); --toolbar-placeholder: oklch(0.910 0.018 230 / 0.55);
+    --toolbar-field: oklch(1 0 0 / 0.10); --toolbar-hover: oklch(1 0 0 / 0.10);
+    --tab-pill: oklch(0.225 0.009 70); --tab-pill-text: oklch(0.910 0.018 230);
+    --background: oklch(0.215 0.005 70); --sheet: oklch(0.250 0.006 70); --text: oklch(0.880 0.010 85);
+    --heading: oklch(0.770 0.010 80); --secondary: oklch(0.705 0.011 75); --separator: oklch(0.295 0.006 70);
+    --sheet-shadow: oklch(0 0 0 / 0.45); --picture: oklch(0.320 0.007 70);
+    --sort-through: oklch(0.740 0.120 90); --selection-dot: oklch(0.820 0.140 86);
+  }
+  .win {
+    position: relative; overflow: hidden; border-radius: 12px; flex: none;
+    display: flex; flex-direction: column; height: 430px;
+    /* The frame's gradient over a window as tall as the default, so the bar is the app's blue. */
+    background: linear-gradient(180deg in oklab, var(--frame-top), var(--frame-bottom)) top / 100% 1050px no-repeat, var(--frame-bottom);
+    font-family: 'Atkinson Hyperlegible Next', 'Waterway Sans', -apple-system, system-ui, sans-serif;
+    box-shadow: 0 0 0 0.5px oklch(0 0 0 / 0.6), 0 10px 28px oklch(0 0 0 / 0.24);
+    user-select: none; -webkit-user-select: none;
+  }
+  .win.bar-only { height: auto; }
+  .bar {
+    position: relative; flex: none; height: var(--bar-h);
+    display: flex; align-items: center; justify-content: center;
+    padding: 0 194px; /* TRAFFIC_LIGHTS_WIDTH + 110 */
+    color: var(--toolbar-text); font-size: var(--back-size);
+  }
+  .lights { position: absolute; left: 20px; top: calc(var(--bar-h) / 2 - 6px); display: flex; gap: 8px; }
+  .lights i { width: 12px; height: 12px; border-radius: 50%; display: block; }
+  .lights i:nth-child(1) { background: oklch(0.694 0.196 26); }
+  .lights i:nth-child(2) { background: oklch(0.835 0.161 81); }
+  .lights i:nth-child(3) { background: oklch(0.728 0.217 145); }
+  .back { position: absolute; left: 84px; top: 0; bottom: 0; display: flex; align-items: center; }
+  .back span {
+    height: var(--btn-h); display: flex; align-items: center; gap: 2px; padding: 0 10px 0 4px;
+    border-radius: 8px; white-space: nowrap; font-size: var(--back-size);
+  }
+  .back svg { width: var(--chev); height: var(--chev); flex: none; }
+  .tabs { display: flex; align-items: center; gap: var(--tab-gap); }
+  .tab {
+    flex: none; height: var(--pill-h); padding: 0 var(--pill-px); border-radius: 999px;
+    display: inline-flex; align-items: center; white-space: nowrap;
+    font-size: var(--tab-size); font-weight: var(--tab-weight);
+  }
+  .tab.open { background: var(--tab-pill); color: var(--tab-pill-text); }
+  .icons { position: absolute; right: 12px; top: 0; bottom: 0; display: flex; align-items: center; gap: 4px; }
+  .icons span { width: var(--btn-w); height: var(--btn-h); border-radius: 8px; display: grid; place-items: center; }
+  .icons span.lit { background: var(--toolbar-hover); }
+  .icons svg { width: var(--icon); height: var(--icon); }
+  .field {
+    flex: 1; max-width: 720px; height: var(--field-h); display: flex; align-items: center; gap: 10px;
+    padding: 0 6px 0 12px; border-radius: 10px; background: var(--toolbar-field);
+    border: 1px solid color-mix(in oklab, var(--toolbar-text) 50%, transparent);
+  }
+  .field > svg { width: var(--search-icon); height: var(--search-icon); flex: none; }
+  .field .typed { flex: 1; min-width: 0; font-size: var(--search-size); line-height: 1.33; white-space: nowrap; overflow: hidden; }
+  .field .caret { display: inline-block; width: 1.5px; height: 1.1em; margin-left: 1px; vertical-align: -0.18em; background: var(--toolbar-text); animation: blink 1.06s steps(1) infinite; }
+  @keyframes blink { 50% { opacity: 0; } }
+  .field .clear { flex: none; width: 24px; height: 24px; border-radius: 50%; display: grid; place-items: center; }
+  .field .clear svg { width: 14px; height: 14px; }
+
+  .page {
+    position: relative; flex: 1; min-height: 0; margin: 0 8px; border-radius: 14px 14px 0 0;
+    background: var(--background); color: var(--text); overflow: hidden;
+  }
+  .col { width: 880px; max-width: calc(100% - 48px); margin: 0 auto; padding-top: 40px; }
+  .title { padding-top: 4px; display: flex; justify-content: center; margin-bottom: 26px; }
+  .title span { position: relative; font-size: 33.6px; line-height: 42px; font-weight: 700; color: var(--heading); }
+  .title svg { position: absolute; left: -3px; right: -3px; bottom: -8px; width: calc(100% + 6px); height: 11.5px; transform: rotate(-1deg); }
+  .row {
+    position: relative; margin-bottom: 8px; padding: 16px 28px; display: flex; flex-direction: column; gap: 2px;
+    background: var(--sheet); box-shadow: 0 1px 3px var(--sheet-shadow), 0 0 0 0.5px var(--sheet-shadow);
+  }
+  .row .subj { font-size: 19.95px; line-height: 28.35px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .row.unread .subj { font-weight: 600; }
+  .row .pv { font-size: 17.85px; line-height: 26.25px; color: var(--secondary); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .row .pv b { font-weight: 400; color: var(--heading); }
+  .row.sel::before { content: ""; position: absolute; left: 10px; top: 26px; width: 8px; height: 8px; border-radius: 50%; background: var(--selection-dot); }
+  .sheet { background: var(--sheet); box-shadow: 0 1px 3px var(--sheet-shadow), 0 0 0 0.5px var(--sheet-shadow); padding: 26px 56px 30px; }
+  .sheet .from { display: flex; align-items: center; gap: 14px; margin-bottom: 18px; }
+  .sheet .pic { width: 52px; height: 52px; border-radius: 50%; background: var(--picture); display: grid; place-items: center; font-size: 20px; font-weight: 600; color: var(--secondary); }
+  .sheet .who { font-size: 19.95px; font-weight: 600; line-height: 26px; }
+  .sheet .when { font-size: 15.75px; color: var(--secondary); }
+  .sheet p { margin: 0 0 14px; font-size: 20px; line-height: 31px; }
+  .subject { text-align: center; font-size: 29.4px; line-height: 37.8px; font-weight: 600; color: var(--text); margin: 4px 0 26px; }
+</style>
+</head>
+<body>
+<header>
+  <h1>The toolbar's type, larger</h1>
+  <span class="control">Appearance
+    <span class="segmented" id="seg-theme"><button data-v="light">Light</button><button data-v="dark">Dark</button></span>
+  </span>
+  <span class="control">Showing
+    <span class="segmented" id="seg-state"><button data-v="list">A list</button><button data-v="message">A message</button><button data-v="search">Search</button></span>
+  </span>
+  <span class="control">Window
+    <span class="segmented" id="seg-width"><button data-v="fit">Fit</button><button data-v="900">900, the least</button><button data-v="1280">1280, the default</button></span>
+  </span>
+  <span class="control">
+    <span class="segmented" id="seg-view"><button data-v="one">One</button><button data-v="ladder">All bars</button></span>
+  </span>
+</header>
+<main>
+  <nav>
+    <p class="intro">The tabs' names are 14 Medium now, on a page whose titles are 32 and whose message text is 20. Each variation below makes them larger and grows the pill, buttons and bar to match. <kbd>←</kbd> <kbd>→</kbd> step through them.</p>
+    <div id="items"></div>
+    <div class="tune">
+      <h3>Tune <button id="reset" title="Back to the variation picked">Reset</button></h3>
+      <label>Tab text <input type="range" id="t-tab" min="13" max="22" step="0.5"><output id="o-tab"></output></label>
+      <label>Weight <select id="t-weight"><option value="400">Regular</option><option value="500">Medium</option><option value="600">SemiBold</option><option value="700">Bold</option></select><span></span></label>
+      <label>Pill height <input type="range" id="t-pill" min="26" max="44" step="1"><output id="o-pill"></output></label>
+      <label>Bar height <input type="range" id="t-bar" min="52" max="72" step="2"><output id="o-bar"></output></label>
+      <label>Back, search <input type="range" id="t-back" min="13" max="21" step="0.5"><output id="o-back"></output></label>
+      <label>Icons <input type="range" id="t-icon" min="16" max="24" step="1"><output id="o-icon"></output></label>
+      <label class="check"><input type="checkbox" id="t-follow" checked> The rest follows the tab text</label>
+    </div>
+  </nav>
+  <section id="stage">
+    <div id="single">
+      <div class="stage-title"><h2 id="s-name"></h2><span class="by" id="s-by"></span></div>
+      <div class="scroller"><div id="s-win"></div></div>
+      <div class="below">
+        <div class="panel"><h4>In the code</h4><pre id="s-code"></pre></div>
+        <div class="panel"><h4>Does it fit?</h4><ul class="fit" id="s-fit"></ul></div>
+      </div>
+    </div>
+    <div id="ladder"></div>
+  </section>
+</main>
+<script>
+// The app's units: text sizes and the pill's height go through ui_px (× UI_SCALE); the bar,
+// buttons and icons are plain px.
+const UI_SCALE = 1.05;
+const NOW = {
+  tab: 14, weight: 500, pill: 30, padX: 12, gap: 4, bar: 56,
+  back: 14, chev: 20, icon: 18, btnW: 34, btnH: 32,
+  search: 15, field: 36, searchIcon: 16,
+};
+const VARIANTS = [
+  { id: "now", name: "Now", tagline: "What the app draws: 14 Medium on a pill 30 high, the back button 14, the search 15, icons 18 on a bar 56 high.", ...NOW },
+  { id: "15", name: "15", tagline: "One step up, nothing else moving: the names fill the pill a little more. The least change that still reads larger.", ...NOW, tab: 15, back: 15, search: 16 },
+  { id: "16", name: "16", tagline: "Two steps: the pill a little taller (32) and wider to keep its air, the back button and search with it, the icons 19.", ...NOW, tab: 16, pill: 32, padX: 13, back: 16, chev: 21, icon: 19, search: 16, field: 38, searchIcon: 17 },
+  { id: "17", name: "17", tagline: "Halfway to the subjects' 19: pill 34, buttons 36 × 34, icons 20, search 17 in a field 40 high. The bar stays 56.", ...NOW, tab: 17, pill: 34, padX: 14, gap: 5, back: 16, chev: 22, icon: 20, btnW: 36, btnH: 34, search: 17, field: 40, searchIcon: 17 },
+  { id: "17-tight", name: "17 in today's pill", tagline: "The names at 17, the pill, buttons and bar as they are now: denser, the pill hugging the name. Only the text changes in the code.", ...NOW, tab: 17, back: 16, search: 17 },
+  { id: "18", name: "18, a taller bar", tagline: "Tabs at 18 on a pill 36 high need room above and below: the bar grows to 60 (the page, and the traffic lights, 4 lower). Icons 20.", ...NOW, tab: 18, pill: 36, padX: 15, gap: 6, bar: 60, back: 17, chev: 22, icon: 20, btnW: 38, btnH: 36, search: 18, field: 42, searchIcon: 18 },
+  { id: "18-semi", name: "18 SemiBold", tagline: "As 18, in SemiBold: the names as heavy as an unread subject, the open one standing out less from the rest by weight than by its pill.", ...NOW, tab: 18, weight: 600, pill: 36, padX: 15, gap: 6, bar: 60, back: 17, chev: 22, icon: 20, btnW: 38, btnH: 36, search: 18, field: 42, searchIcon: 18 },
+  { id: "20", name: "20, a message's size", tagline: "The names as large as a message's body (20): pill 40, bar 64, icons 22. Close to the page's own scale; at 900 the back button comes near the first tab.", ...NOW, tab: 20, pill: 40, padX: 16, gap: 6, bar: 64, back: 18, chev: 24, icon: 22, btnW: 40, btnH: 38, search: 19, field: 44, searchIcon: 19 },
+];
+const TABS = ["Inbox", "Writings", "News", "Contacts"];
+const ICON = {
+  search: '<path d="m21 21-4.34-4.34"/><circle cx="11" cy="11" r="8"/>',
+  pen: '<path d="M12 3H5a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"/><path d="M18.375 2.625a1 1 0 0 1 3 3l-9.013 9.014a2 2 0 0 1-.853.505l-2.873.84a.5.5 0 0 1-.62-.62l.84-2.873a2 2 0 0 1 .506-.852z"/>',
+  more: '<circle cx="12" cy="12" r="1"/><circle cx="12" cy="5" r="1"/><circle cx="12" cy="19" r="1"/>',
+  back: '<path d="m15 18-6-6 6-6"/>',
+  x: '<path d="M18 6 6 18"/><path d="m6 6 12 12"/>',
+};
+const svg = (name) => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">${ICON[name]}</svg>`;
+
+const store = {
+  get(key, fallback) { try { return localStorage.getItem("toolbar-type:" + key) ?? fallback; } catch { return fallback; } },
+  set(key, value) { try { localStorage.setItem("toolbar-type:" + key, value); } catch {} },
+};
+const state = {
+  pick: store.get("pick", "17"),
+  theme: store.get("theme", "light"),
+  shown: store.get("shown", "list"),
+  width: store.get("width", "fit"),
+  view: store.get("view", "one"),
+  tuned: null, // a copy of the picked variation, changed by Tune
+};
+{
+  const hash = location.hash.slice(1);
+  if (hash) {
+    const dark = hash.endsWith("-dark");
+    const id = dark ? hash.slice(0, -5) : hash;
+    if (id === "all") state.view = "ladder";
+    else if (VARIANTS.some((v) => v.id === id)) { state.pick = id; state.view = "one"; }
+    if (dark) state.theme = "dark";
+  }
+}
+{
+  const query = new URLSearchParams(location.search);
+  if (["list", "message", "search"].includes(query.get("shown"))) state.shown = query.get("shown");
+  if (["fit", "900", "1280"].includes(query.get("width"))) state.width = query.get("width");
+}
+if (!VARIANTS.some((v) => v.id === state.pick)) state.pick = "17";
+
+const picked = () => VARIANTS.find((v) => v.id === state.pick);
+const current = () => state.tuned ?? picked();
+const ui = (n) => +(n * UI_SCALE).toFixed(2);
+
+function vars(v) {
+  return [
+    `--bar-h:${v.bar}px`, `--tab-size:${ui(v.tab)}px`, `--tab-weight:${v.weight}`,
+    `--pill-h:${ui(v.pill)}px`, `--pill-px:${v.padX}px`, `--tab-gap:${v.gap}px`,
+    `--back-size:${ui(v.back)}px`, `--chev:${v.chev}px`, `--icon:${v.icon}px`,
+    `--btn-w:${v.btnW}px`, `--btn-h:${v.btnH}px`,
+    `--search-size:${ui(v.search)}px`, `--field-h:${v.field}px`, `--search-icon:${v.searchIcon}px`,
+  ].join(";");
+}
+
+function windowWidth() {
+  if (state.width !== "fit") return +state.width;
+  const room = document.getElementById("stage").clientWidth;
+  return Math.max(900, Math.min(1280, Math.floor(room)));
+}
+
+function bar(v, shown) {
+  const searching = shown === "search";
+  // A message's page has the back button; a search's list has none (root.rs: back_label).
+  const back = shown === "message" ? `<div class="back"><span>${svg("back")}Sort through</span></div>` : "";
+  const center = searching
+    ? `<div class="field">${svg("search")}<div class="typed">proposal workshop<span class="caret"></span></div><span class="clear">${svg("x")}</span></div>`
+    : `<div class="tabs">${TABS.map((t, i) => `<span class="tab${i === 0 ? " open" : ""}">${t}</span>`).join("")}</div>`;
+  return `<div class="bar"><div class="lights"><i></i><i></i><i></i></div>${back}${center}`
+    + `<div class="icons"><span${searching ? ' class="lit"' : ""}>${svg("search")}</span><span>${svg("pen")}</span><span>${svg("more")}</span></div></div>`;
+}
+
+const UNDERLINE = `<svg viewBox="0 0 100 12" preserveAspectRatio="none"><path d="M0 9.6 C 22 2.4, 62 0.9, 99.2 7.6 C 100.4 7.9, 100.4 10, 99.2 10 C 64 5.2, 24 5.4, 0 9.6 Z" fill="var(--sort-through)"/></svg>`;
+
+function page(shown) {
+  if (shown === "message") {
+    return `<div class="page"><div class="col"><div class="subject">Proposal for the spring workshop</div>
+      <div class="sheet"><div class="from"><div class="pic">MN</div><div><div class="who">Maria Novak</div><div class="when">Today at 9:41</div></div></div>
+      <p>Hi! Here's the draft we talked about on Friday. I kept the morning for the talks and moved the walk by the river to the afternoon, when it's warmer.</p>
+      <p>Tell me what you think of the second day.</p></div></div></div>`;
+  }
+  const rows = [
+    ["unread sel", "Proposal for the spring workshop", "Maria Novak", "Here's the draft we talked about on Friday. I kept the morning for the talks"],
+    ["unread", "Your order has shipped", "Bookshop", "Two of your three books are on their way and should arrive by Thursday"],
+    ["", "Re: Saturday", "Peter Horváth", "Sounds good, I'll bring the bikes. Meet at the bridge at ten?"],
+  ];
+  const list = rows.map(([cls, subj, who, pv]) => `<div class="row ${cls}"><div class="subj">${subj}</div><div class="pv"><b>${who}</b> · ${pv}</div></div>`).join("");
+  const title = shown === "search" ? "" : `<div class="title"><span>Sort through${UNDERLINE}</span></div>`;
+  return `<div class="page"><div class="col">${title}${list}</div></div>`;
+}
+
+function win(v, shown, width, barOnly = false) {
+  return `<div class="win ${state.theme}${barOnly ? " bar-only" : ""}" style="${vars(v)};width:${width}px">${bar(v, shown)}${barOnly ? "" : page(shown)}</div>`;
+}
+
+// What changes in the code, from now.
+function code(v) {
+  const line = (text, same) => same ? `<span class="same">${text}</span>` : text;
+  const n = (x) => Number.isInteger(x) ? x + "." : String(x);
+  const weight = { 400: "NORMAL", 500: "MEDIUM", 600: "SEMIBOLD", 700: "BOLD" }[v.weight];
+  const out = [
+    line(`// root.rs: render_tab`, true),
+    line(`.h(ui_px(${n(v.pill)}))`, v.pill === NOW.pill),
+    line(`.px(px(${n(v.padX)}))`, v.padX === NOW.padX),
+    line(`.text_size(ui_px(${n(v.tab)}))`, v.tab === NOW.tab),
+    line(`.font_weight(FontWeight::${weight})`, v.weight === NOW.weight),
+    line(`// root.rs: render_tabs, the row`, true),
+    line(`.gap(px(${n(v.gap)}))`, v.gap === NOW.gap),
+    line(`// root.rs: render_toolbar (the back button's label)`, true),
+    line(`.text_size(ui_px(${n(v.back)}))`, v.back === NOW.back),
+    line(`// ui.rs`, true),
+    line(`TOOLBAR_HEIGHT = ${n(v.bar)}`, v.bar === NOW.bar),
+    line(`back_button: chevron ${n(v.chev)}`, v.chev === NOW.chev),
+    line(`toolbar_icon_button: .w(px(${n(v.btnW)})), icon ${n(v.icon)}`, v.btnW === NOW.btnW && v.icon === NOW.icon),
+    line(`nav_button: .h(px(${n(v.btnH)}))`, v.btnH === NOW.btnH),
+    line(`// root.rs: render_search`, true),
+    line(`.h(px(${n(v.field)})), icon ${n(v.searchIcon)}, .text_size(ui_px(${n(v.search)}))`, v.field === NOW.field && v.search === NOW.search && v.searchIcon === NOW.searchIcon),
+  ];
+  if (v.bar !== NOW.bar) {
+    out.push(line(`// main.rs, email_window.rs: the traffic lights, centered`, true));
+    out.push(`traffic_light_position: point(px(20.), px(${n(v.bar / 2 - 7)}))`);
+  }
+  return out.join("\n");
+}
+
+// Measures the drawn window: the tabs' width, the room between the side margins at 900, and
+// whether the back button clears the first tab at the window's width and at 900.
+function measure(v) {
+  const probe = document.createElement("div");
+  probe.style.cssText = "position:absolute;left:-99999px;top:0;visibility:hidden";
+  probe.innerHTML = win(v, "message", 900, true) + win(v, "message", windowWidth(), true);
+  document.body.appendChild(probe);
+  const [narrow, wide] = probe.querySelectorAll(".win");
+  const read = (w) => {
+    const tabs = w.querySelector(".tabs").getBoundingClientRect();
+    const back = w.querySelector(".back span").getBoundingClientRect();
+    const icons = w.querySelector(".icons").getBoundingClientRect();
+    return { tabs: tabs.width, clearLeft: tabs.left - back.right, clearRight: icons.left - tabs.right };
+  };
+  const a = read(narrow), b = read(wide);
+  probe.remove();
+  return { tabs: Math.round(a.tabs), at900: a, atWidth: b };
+}
+
+function renderFit(v) {
+  const m = measure(v);
+  const now = measure(NOW);
+  const room = 900 - 2 * 194;
+  const grew = m.tabs - now.tabs;
+  const items = [
+    [m.tabs <= room, `The tabs are <b>${m.tabs} px</b> wide${v === NOW ? "" : ` (<b>${grew >= 0 ? "+" : ""}${grew}</b> from now)`}, in the <b>${room} px</b> between the toolbar's side margins at 900.`],
+    [m.at900.clearLeft >= 12, `At 900, with “‹ Sort through” on a message, the back button clears the first tab by <b>${Math.round(m.at900.clearLeft)} px</b>${m.at900.clearLeft < 12 ? ": too close" : ""}.`],
+    [m.at900.clearRight >= 12, `At 900, the last tab clears the buttons on the right by <b>${Math.round(m.at900.clearRight)} px</b>.`],
+  ];
+  if (windowWidth() !== 900) {
+    items.push([m.atWidth.clearLeft >= 12, `At ${windowWidth()}, the back button clears the first tab by <b>${Math.round(m.atWidth.clearLeft)} px</b>.`]);
+  }
+  items.push([true, `Tab text <b>${ui(v.tab)} px</b> on screen (${v.tab} × ${UI_SCALE}); a row's subject is <b>19.95</b>, a message's text <b>20</b>, the list's title <b>33.6</b>.`]);
+  document.getElementById("s-fit").innerHTML = items.map(([ok, text]) => `<li><span class="dot${ok ? "" : " bad"}"></span><span>${text}</span></li>`).join("");
+}
+
+function renderItems() {
+  document.getElementById("items").innerHTML = VARIANTS.map((v, i) => `
+    <button class="item${v.id === state.pick && state.view === "one" ? " on" : ""}" data-id="${v.id}">
+      <div class="top"><span class="num">${i}</span><span class="name">${v.name}${state.tuned && v.id === state.pick ? " (tuned)" : ""}</span>
+        <span class="sample" style="font-size:${ui(v.tab)}px;font-weight:${v.weight}">Inbox</span></div>
+      <p class="tagline">${v.tagline}</p>
+    </button>`).join("");
+}
+
+function syncTune() {
+  const v = current();
+  const set = (id, value, out) => { document.getElementById(id).value = value; if (out) document.getElementById(out).textContent = value; };
+  set("t-tab", v.tab, "o-tab");
+  document.getElementById("t-weight").value = v.weight;
+  set("t-pill", v.pill, "o-pill");
+  set("t-bar", v.bar, "o-bar");
+  set("t-back", v.back, "o-back");
+  set("t-icon", v.icon, "o-icon");
+}
+
+function render() {
+  document.body.classList.toggle("dark-ui", state.theme === "dark");
+  document.body.classList.toggle("ladder", state.view === "ladder");
+  for (const [seg, value] of [["seg-theme", state.theme], ["seg-state", state.shown], ["seg-width", state.width], ["seg-view", state.view]]) {
+    document.querySelectorAll(`#${seg} button`).forEach((b) => b.classList.toggle("on", b.dataset.v === value));
+  }
+  renderItems();
+  const width = windowWidth();
+  if (state.view === "ladder") {
+    document.getElementById("ladder").innerHTML = VARIANTS.map((v, i) => {
+      const shown = v.id === state.pick && state.tuned ? state.tuned : v;
+      return `<div class="rung${v.id === state.pick ? " on" : ""}" data-id="${v.id}"><div class="label"><b>${i} · ${v.name}${shown !== v ? " (tuned)" : ""}</b>tabs ${shown.tab}, pill ${shown.pill}, bar ${shown.bar}</div>
+        <div class="scroller" style="padding-bottom:30px;margin-bottom:-26px">${win(shown, state.shown, width, true)}</div></div>`;
+    }).join("");
+  } else {
+    const v = current();
+    document.getElementById("s-name").textContent = picked().name + (state.tuned ? " (tuned)" : "");
+    document.getElementById("s-by").textContent = picked().tagline;
+    document.getElementById("s-win").innerHTML = win(v, state.shown, width);
+    document.getElementById("s-code").innerHTML = code(v);
+    renderFit(v);
+  }
+  syncTune();
+  const hash = (state.view === "ladder" ? "all" : state.pick) + (state.theme === "dark" ? "-dark" : "");
+  history.replaceState(null, "", "#" + hash);
+}
+
+function pick(id) {
+  state.pick = id;
+  state.tuned = null;
+  state.view = "one";
+  store.set("pick", id);
+  store.set("view", "one");
+  render();
+}
+
+function segment(id, key) {
+  document.getElementById(id).addEventListener("click", (event) => {
+    const button = event.target.closest("button");
+    if (!button) return;
+    state[key] = button.dataset.v;
+    store.set(key, state[key]);
+    render();
+  });
+}
+segment("seg-theme", "theme");
+segment("seg-state", "shown");
+segment("seg-width", "width");
+segment("seg-view", "view");
+
+document.getElementById("items").addEventListener("click", (event) => {
+  const item = event.target.closest(".item");
+  if (item) pick(item.dataset.id);
+});
+document.getElementById("ladder").addEventListener("click", (event) => {
+  const rung = event.target.closest(".rung");
+  if (rung) pick(rung.dataset.id);
+});
+
+// Tune: the tab text moves the rest with it (in proportion to the change from now), unless
+// unchecked; each other slider moves only its own.
+function tune(change) {
+  const base = state.tuned ?? { ...picked() };
+  state.tuned = change(base) ?? base;
+  render();
+}
+const follow = () => document.getElementById("t-follow").checked;
+document.getElementById("t-tab").addEventListener("input", (event) => tune((v) => {
+  const tab = +event.target.value;
+  v.tab = tab;
+  if (follow()) {
+    const k = tab / NOW.tab;
+    const round = (x, step = 1) => Math.round(x / step) * step;
+    v.pill = Math.max(NOW.pill, round(tab * 2));
+    v.padX = round(NOW.padX * Math.max(1, (k + 1) / 2));
+    v.gap = round(NOW.gap * k);
+    v.back = round(NOW.back * (1 + (k - 1) * 0.66), 0.5);
+    v.search = round(NOW.search * (1 + (k - 1) * 0.6), 0.5);
+    v.icon = round(NOW.icon * (1 + (k - 1) * 0.5));
+    v.chev = round(NOW.chev * (1 + (k - 1) * 0.5));
+    v.btnW = Math.max(NOW.btnW, v.icon + 16);
+    v.btnH = Math.max(NOW.btnH, round(ui(v.pill)));
+    v.field = Math.max(NOW.field, round(ui(v.search) * 2.2, 2));
+    v.searchIcon = round(NOW.searchIcon * (1 + (k - 1) * 0.5));
+    v.bar = Math.max(NOW.bar, round(ui(v.pill) + 20, 2));
+  }
+}));
+document.getElementById("t-weight").addEventListener("change", (event) => tune((v) => { v.weight = +event.target.value; }));
+document.getElementById("t-pill").addEventListener("input", (event) => tune((v) => { v.pill = +event.target.value; }));
+document.getElementById("t-bar").addEventListener("input", (event) => tune((v) => { v.bar = +event.target.value; }));
+document.getElementById("t-back").addEventListener("input", (event) => tune((v) => { v.back = +event.target.value; v.search = v.back + 1; }));
+document.getElementById("t-icon").addEventListener("input", (event) => tune((v) => {
+  v.icon = +event.target.value;
+  v.btnW = Math.max(NOW.btnW, v.icon + 16);
+}));
+document.getElementById("reset").addEventListener("click", () => { state.tuned = null; render(); });
+
+document.addEventListener("keydown", (event) => {
+  if (event.target.closest("input, select") || event.metaKey || event.ctrlKey || event.altKey) return;
+  const i = VARIANTS.findIndex((v) => v.id === state.pick);
+  if (event.key === "ArrowRight") { pick(VARIANTS[Math.min(VARIANTS.length - 1, i + 1)].id); event.preventDefault(); }
+  if (event.key === "ArrowLeft") { pick(VARIANTS[Math.max(0, i - 1)].id); event.preventDefault(); }
+});
+
+const header = document.querySelector("header");
+new ResizeObserver(() => document.documentElement.style.setProperty("--header", header.offsetHeight + "px")).observe(header);
+let resizing;
+window.addEventListener("resize", () => {
+  if (state.width !== "fit") return;
+  cancelAnimationFrame(resizing);
+  resizing = requestAnimationFrame(render);
+});
+document.fonts.ready.then(render);
+render();
+</script>
+</body>
+</html>
