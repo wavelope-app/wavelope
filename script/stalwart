@@ -7,7 +7,7 @@
 #   script/stalwart up                  start it (set up on the first start), say where it is
 #   script/stalwart down                stop it, keeping its data
 #   script/stalwart reset               delete it and its data, and set it up again
-#   script/stalwart status              whether it runs, and its accounts
+#   script/stalwart status              whether it runs (and is sealed), and its accounts
 #   script/stalwart key USER            USER's API key (what the app signs in with)
 #   script/stalwart clear USER          delete all of USER's mail and the mailboxes they made
 #   script/stalwart seed USER           clear USER's mail, then add the sample in script/jmap-mail/
@@ -19,6 +19,8 @@
 #                                       Waterway (cargo run) on a new database in target/jmap/,
 #                                       syncing with USER's account (seeded first with --seed)
 #   script/stalwart test [ARGS...]      the sync's live tests (cargo test), as test@example.com
+#   script/stalwart drop-queue          drop the mail waiting to go nowhere (sent outside
+#                                       example.com), before it sends a delay notice (a day on)
 #
 # Its accounts, all at example.com: me (the preview's), e2e (the VM's test), test (cargo test's
 # live tests, `script/stalwart test`), friend (who they write to). Each has an API key, kept in the
@@ -27,20 +29,30 @@
 # without asking: they're keys to a server on this Mac's loopback, holding made-up mail. The
 # administrator's (admin@example.com) is under service "waterway-stalwart".
 #
-# It delivers mail to example.com's accounts only: everything else goes to a relay that isn't
-# there (127.0.0.1:9), so nothing sent while testing leaves this Mac.
+# Nothing sent to it leaves this Mac, whatever address it's sent to, two ways over:
+# - Stalwart is on a Docker network of its own that's internal: no route off its subnet, no DNS.
+#   The only way in is a door, a container with socat on that network and Docker's bridge, which
+#   publishes 127.0.0.1:18080 and forwards it to Stalwart's 8080. The door goes nowhere else.
+# - Stalwart delivers mail to example.com's accounts only. Everything else goes to a relay that
+#   isn't there (127.0.0.1:9, inside its container), where it waits until it expires.
+# Every command that starts it or runs something against it (up, test, run, script/vm/e2e,
+# script/converse) seals it first and checks both: the network, its routes and the delivery
+# route read back from Docker, the container and Stalwart. One that's wrong stops it there.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
 image=stalwartlabs/stalwart:v1.2.4
 container=waterway-stalwart
+network=waterway-stalwart-net
+door=waterway-stalwart-door
+door_image=waterway-stalwart-door:alpine-3.24
 port=18080
 url="http://127.0.0.1:$port"
 users=(me e2e test friend)
 admin_service=waterway-stalwart
 key_service="Waterway: $url"
 
-usage() { sed -n '7,21p' "$0" | sed 's/^# \{0,1\}//' >&2; exit 2; }
+usage() { sed -n '7,23p' "$0" | sed 's/^# \{0,1\}//' >&2; exit 2; }
 say() { echo "stalwart: $*" >&2; }
 die() { say "$*"; exit 1; }
 
@@ -79,16 +91,87 @@ account_of() { # the JMAP account id of whoever's key or credentials these are
   fi | jq -r '.primaryAccounts["urn:ietf:params:jmap:mail"]'
 }
 
-running() { [[ "$(docker inspect -f '{{.State.Running}}' "$container" 2>/dev/null)" == true ]]; }
-exists() { docker inspect "$container" >/dev/null 2>&1; }
+running() { [[ "$(docker inspect -f '{{.State.Running}}' "${1:-$container}" 2>/dev/null)" == true ]]; }
+exists() { docker inspect "${1:-$container}" >/dev/null 2>&1; }
+# The networks a container is on, by name, one line each.
+networks_of() {
+  docker inspect -f '{{range $name, $_ := .NetworkSettings.Networks}}{{println $name}}{{end}}' \
+    "$1" | sed '/^$/d'
+}
 
+# Stalwart, on the internal network alone: no port of its own on this Mac (the door's is).
 create_container() {
   docker run -d --name "$container" \
+    --network "$network" \
     -e STALWART_PUBLIC_URL="$url" \
-    -p "127.0.0.1:$port:8080" \
     -v waterway-stalwart-data:/var/lib/stalwart \
     -v waterway-stalwart-etc:/etc/stalwart \
     "$image" >/dev/null
+}
+
+# The network, internal, the server on it alone (made again, keeping its volumes, if it's on
+# another), and the door to it.
+seal() {
+  if ! docker network inspect "$network" >/dev/null 2>&1; then
+    docker network create --internal "$network" >/dev/null
+  fi
+  [[ "$(docker network inspect -f '{{.Internal}}' "$network")" == true ]] ||
+    die "the network $network isn't internal: docker network rm $network, then again"
+  if exists && [[ "$(networks_of "$container")" != "$network" ]]; then
+    say "moving the server onto $network, where nothing leaves this Mac (its mail stays)"
+    # -v takes anonymous volumes only: the named ones, its mail and settings, stay.
+    docker rm -f -v "$container" >/dev/null
+  fi
+  if ! exists; then
+    docker image inspect "$image" >/dev/null 2>&1 || docker pull -q "$image" >/dev/null
+    create_container
+  elif ! running; then
+    docker start "$container" >/dev/null
+  fi
+  if ! docker image inspect "$door_image" >/dev/null 2>&1; then
+    docker build -q -t "$door_image" - >/dev/null <<'DOCKERFILE'
+FROM alpine:3.24
+RUN apk add --no-cache socat
+DOCKERFILE
+  fi
+  if ! exists "$door"; then
+    # A connection at a time, each to the server's name, looked up then (it may have moved).
+    docker run -d --name "$door" -p "127.0.0.1:$port:8080" "$door_image" \
+      socat TCP-LISTEN:8080,fork,reuseaddr "TCP:$container:8080" >/dev/null
+  elif ! running "$door"; then
+    docker start "$door" >/dev/null
+  fi
+  networks_of "$door" | grep -qx "$network" || docker network connect "$network" "$door"
+}
+
+# Whether nothing can leave, read back rather than assumed: dies saying what's wrong.
+check_sealed() {
+  [[ "$(docker network inspect -f '{{.Internal}}' "$network" 2>/dev/null)" == true ]] ||
+    die "not sealed: $network isn't an internal network"
+  [[ "$(networks_of "$container")" == "$network" ]] ||
+    die "not sealed: the server is on $(networks_of "$container" | paste -sd, -), not $network alone"
+  local routes
+  routes=$(docker exec "$container" cat /proc/net/route) ||
+    die "not sealed: can't read the server's routes"
+  # Destination 00000000 with a mask of 00000000: a default route, a way off its subnet.
+  if awk 'NR > 1 && $2 == "00000000" && $8 == "00000000"' <<<"$routes" | grep -q .; then
+    die "not sealed: the server has a default route"
+  fi
+  local secret admin account sys response
+  secret=$(keychain_get "$admin_service" admin@example.com) ||
+    die "no administrator in the Keychain: script/stalwart reset"
+  admin="admin@example.com:$secret"
+  account=$(account_of "$admin")
+  sys='"using":["urn:ietf:params:jmap:core","urn:stalwart:jmap"]'
+  response=$(jmap_basic "$admin" '{'"$sys"',"methodCalls":[
+    ["x:MtaOutboundStrategy/get",{"accountId":"'"$account"'","ids":["singleton"]},"0"],
+    ["x:MtaRoute/get",{"accountId":"'"$account"'"},"1"]]}')
+  jq -e '.methodResponses[0][1].list[0].route == {"match": {"0": {
+      "if": "is_local_domain(rcpt_domain)", "then": "'"'local'"'"}}, "else": "'"'nowhere'"'"}' \
+    <<<"$response" >/dev/null || die "not sealed: mail outside example.com isn't routed nowhere"
+  jq -e '[.methodResponses[1][1].list[] | select(.name == "nowhere")][0] |
+      .["@type"] == "Relay" and .host == "127.0.0.1" and .port == 9' <<<"$response" \
+    >/dev/null || die "not sealed: the route nowhere goes somewhere"
 }
 
 # The first start: the server is in its bootstrap mode, with a temporary administrator whose
@@ -175,18 +258,14 @@ configure() {
 }
 
 up() {
-  if ! exists; then
-    docker image inspect "$image" >/dev/null 2>&1 || docker pull -q "$image" >/dev/null
-    create_container
-  elif ! running; then
-    docker start "$container" >/dev/null
-  fi
+  seal
   if [[ -z "$(docker exec "$container" sh -c 'ls /etc/stalwart/config.json 2>/dev/null')" ]]; then
     bootstrap
   fi
   wait_healthy
   configure
-  say "running at $url"
+  check_sealed
+  say "running at $url, sealed: nothing sent leaves this Mac"
 }
 
 key() {
@@ -290,13 +369,37 @@ seed() {
   say "added $count messages to $(usage_of "$user")"
 }
 
+# Every message in the queue, waiting to go nowhere (or to an account here, for a moment): gone.
+drop_queue() {
+  local secret admin account sys ids response count=0
+  secret=$(keychain_get "$admin_service" admin@example.com) ||
+    die "no administrator in the Keychain: script/stalwart reset"
+  admin="admin@example.com:$secret"
+  account=$(account_of "$admin")
+  sys='"using":["urn:ietf:params:jmap:core","urn:stalwart:jmap"]'
+  while :; do
+    ids=$(jmap_basic "$admin" '{'"$sys"',"methodCalls":[["x:QueuedMessage/query",
+      {"accountId":"'"$account"'","limit":200},"0"]]}' | jq -c '.methodResponses[0][1].ids')
+    [[ "$ids" == "[]" ]] && break
+    response=$(jmap_basic "$admin" '{'"$sys"',"methodCalls":[["x:QueuedMessage/set",
+      {"accountId":"'"$account"'","destroy":'"$ids"'},"0"]]}')
+    check "$response" "dropping the queue"
+    count=$((count + $(jq length <<<"$ids")))
+  done
+  say "dropped $count queued messages"
+}
+
 command=${1:-}
 (($#)) && shift
 case "$command" in
   up) up ;;
-  down) exists && docker stop "$container" >/dev/null; say "stopped" ;;
+  down)
+    exists "$door" && docker stop "$door" >/dev/null
+    exists && docker stop "$container" >/dev/null
+    say "stopped"
+    ;;
   reset)
-    docker rm -f -v "$container" >/dev/null 2>&1 || true
+    docker rm -f -v "$door" "$container" >/dev/null 2>&1 || true
     docker volume rm waterway-stalwart-data waterway-stalwart-etc >/dev/null 2>&1 || true
     keychain_delete "$admin_service" admin@example.com
     for user in "${users[@]}"; do keychain_delete "$key_service" "$user@example.com"; done
@@ -304,7 +407,8 @@ case "$command" in
     ;;
   status)
     if running && healthy; then
-      say "running at $url ($image)"
+      check_sealed
+      say "running at $url ($image), sealed"
       for user in "${users[@]}"; do
         keychain_get "$key_service" "$user@example.com" >/dev/null && say "  $user@example.com"
       done
@@ -314,6 +418,7 @@ case "$command" in
     fi
     ;;
   key) key "${1:-}" ;;
+  drop-queue) drop_queue ;;
   clear) clear_mail "${1:?which user?}" ;;
   seed) seed "${1:?which user?}" ;;
   deliver)
@@ -323,7 +428,7 @@ case "$command" in
   test)
     # The sync's tests against the server (src/sync/tests.rs), as test@example.com, one at a
     # time: they share the account.
-    healthy || up
+    up
     WATERWAY_JMAP_SERVER=$url WATERWAY_JMAP_TOKEN=$(key test) \
       WATERWAY_JMAP_FRIEND_TOKEN=$(key friend) \
       exec cargo test --bin waterway sync::tests -- --ignored --test-threads=1 "$@"
@@ -331,6 +436,7 @@ case "$command" in
   run)
     user=${1:?which user?}
     shift
+    up
     if [[ "${1:-}" == --seed ]]; then
       seed "$user"
       shift
