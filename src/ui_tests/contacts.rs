@@ -30,7 +30,8 @@ pub fn run(ui: &mut Ui) -> Checked {
     let group_count = |ui: &Ui, group: &str| -> String {
         let flags = match group {
             "approved" => "approved and not blocked",
-            "new senders" => "not approved and not blocked",
+            "new senders" => "not approved and not blocked and not spam",
+            "spammers" => "not approved and not blocked and spam",
             _ => "blocked",
         };
         ui.sql(&format!("select count(*) from contacts where {flags}"))
@@ -63,15 +64,28 @@ pub fn run(ui: &mut Ui) -> Checked {
         pulled_out.as_str(),
         "approved",
     )?;
-    let drawers = ["new senders", "blocked senders"]
+    let drawers = ["new senders", "blocked senders", "spammers"]
         .iter()
         .all(|code| ui.at(&format!("drawer {code}")).is_some());
-    ui.check("New senders' and Blocked's beside it", drawers)?;
+    ui.check("New senders', Blocked's and Spammers' beside it", drawers)?;
     for group in ["approved", "new senders", "blocked senders"] {
         let line = holds(ui, group);
         let counted = ui.log_has(&line);
         ui.check(&format!("each counting its contacts: {line}"), counted)?;
     }
+    let counted = ui.log_has("drawer spammers holds");
+    ui.check(
+        "but Spammers, as Spam's drawer: a shield, no count",
+        !counted,
+    )?;
+    // As Spam's: its shield and keycaps, no wider than they need.
+    let side = |code: &str, end: &str| ui.at(&format!("drawer {code}'s {end}")).unwrap().0;
+    let spammers = side("spammers", "right") - side("spammers", "left");
+    let blocked = side("blocked senders", "right") - side("blocked senders", "left");
+    ui.check(
+        &format!("Spammers' drawer narrower than Blocked's ({spammers} < {blocked})"),
+        spammers < blocked,
+    )?;
     let selected = ui.log_since(&format!("selected contact {first}"));
     ui.check("the first in alphabetical order selected", selected)?;
     ui.wait(Duration::from_millis(600));
@@ -80,7 +94,9 @@ pub fn run(ui: &mut Ui) -> Checked {
     ui.step("Tab and ⇧Tab go from drawer to drawer, around; a click opens one");
     ui.key_logs("tab", "Tab: New senders", "showed drawer new senders")?;
     let loaded = ui.log_since(&in_group(ui, "new senders"));
-    ui.check("who's written but isn't approved, the spammers too", loaded)?;
+    ui.check("who's written but isn't approved, but the spammers", loaded)?;
+    let spammers = ui.sql("select count(*) from contacts where spam");
+    ui.equals("the sample's spammers", spammers.as_str(), "4")?;
     let title = ui.log_since("title new senders at ");
     ui.check("its name over them", title)?;
     let pulled_out = ui.pulled_out();
@@ -94,10 +110,48 @@ pub fn run(ui: &mut Ui) -> Checked {
     ui.check("who's blocked", loaded)?;
     let selected = ui.log_since(&format!("selected contact {kevin}"));
     ui.check("Kevin, the only one", selected)?;
+    ui.key_logs("tab", "Tab: Spammers", "showed drawer spammers")?;
+    let loaded = ui.log_since(&in_group(ui, "spammers"));
+    ui.check("new senders whose mail came in as spam", loaded)?;
+    let title = ui.log_since("title spammers at ");
+    ui.check("its name over them", title)?;
+    let pulled_out = ui.pulled_out();
+    ui.equals("its drawer pulled out", pulled_out.as_str(), "spammers")?;
+    ui.wait(Duration::from_millis(600));
+    ui.shot("contacts-spammers");
+    let spammer = id_of(ui, "security@paypa1-verify.com");
+    let selected = ui.log_since(&format!("selected contact {spammer}"));
+    ui.check("Account Security first", selected)?;
+    ui.key_logs(
+        "enter",
+        "Return opens their page: a spammer, Approve and Block",
+        &format!("showed contact {spammer}"),
+    )?;
+    let buttons =
+        ui.at("approve contact button").is_some() && ui.at("block contact button").is_some();
+    ui.check("Approve and Block on their card", buttons)?;
+    let pulled_out = ui.pulled_out();
+    ui.equals(
+        "Spammers' drawer pulled out",
+        pulled_out.as_str(),
+        "spammers",
+    )?;
+    ui.wait(Duration::from_millis(600));
+    ui.shot("spammer-contact");
+    ui.key_logs(
+        "escape",
+        "Escape: back to Spammers",
+        &in_group(ui, "spammers"),
+    )?;
     ui.key_logs("tab", "Tab: around, to Approved", "showed drawer approved")?;
     ui.key_logs(
         "shift-tab",
-        "⇧Tab: back to Blocked",
+        "⇧Tab: back to Spammers",
+        "showed drawer spammers",
+    )?;
+    ui.key_logs(
+        "shift-tab",
+        "⇧Tab: Blocked",
         "showed drawer blocked senders",
     )?;
     let approved = ui.at("drawer approved").expect("Approved's drawer");
@@ -108,7 +162,7 @@ pub fn run(ui: &mut Ui) -> Checked {
     let selected = ui.log_since(&format!("selected contact {first}"));
     ui.check("its first selected", selected)?;
 
-    ui.step("⌘⇧A, ⌘⇧S and ⌘⇧D open its drawers from anywhere, as their keycaps say");
+    ui.step("⌘⇧A, ⌘⇧S, ⌘⇧D and ⌘⇧X open its drawers from anywhere, as their keycaps say");
     ui.key_logs(
         "cmd-shift-s",
         "⌘⇧S: New senders",
@@ -127,6 +181,12 @@ pub fn run(ui: &mut Ui) -> Checked {
     )?;
     let pulled_out = ui.pulled_out();
     ui.equals("its drawer pulled out", pulled_out.as_str(), "new senders")?;
+    ui.key_logs("cmd-1", "⌘1: the Inbox again", "showed tab inbox")?;
+    ui.key_logs(
+        "cmd-shift-x",
+        "⌘⇧X from the Inbox: Spammers",
+        "showed drawer spammers",
+    )?;
     ui.key_logs("/", "/ opens the search", "showed search")?;
     ui.key_logs(
         "cmd-shift-a",
@@ -618,7 +678,7 @@ pub fn run(ui: &mut Ui) -> Checked {
     ui.type_text("acme");
     let found = ui.log_since("loaded 2 contacts for search \"acme\"");
     ui.check(
-        "acme finds both Maria Chens, by their addresses, from any drawer (one's a new sender)",
+        "acme finds both Maria Chens, by their addresses, from any drawer (one's a spammer)",
         found,
     )?;
     let title = ui.log_since("title contacts at ");

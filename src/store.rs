@@ -217,6 +217,14 @@ impl Store {
             Mailbox::Inbox if news => Mailbox::News,
             mailbox => mailbox,
         };
+        // A new sender's mail come in as spam makes them a spammer (`Contact::spam`).
+        if let Some(sender) = sender.as_ref().filter(|sender| !sender.spam)
+            && mailbox == Mailbox::Junk
+            && !approved
+            && !blocked
+        {
+            self.set_sender_spam(sender.contact_id, true)?;
+        }
         let joins = email
             .thread
             .filter(|_| role != Role::Draft && mailbox != Mailbox::Trash);

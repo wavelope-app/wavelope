@@ -148,6 +148,12 @@ fn status(contact: &Contact, theme: &Theme) -> (&'static str, &'static str, &'st
             "Their mail goes to Blocked, and nothing remote loads from it.",
             theme.secondary_text,
         ),
+        ContactStatus::Spammer => (
+            "icons/shield-alert.svg",
+            "Spammer",
+            "Their mail was marked spam, and nothing remote loads from it.",
+            theme.danger,
+        ),
     }
 }
 
@@ -546,8 +552,9 @@ fn hover_edit(card: &ContactCard, theme: &Theme) -> AnyElement {
         .into_any_element()
 }
 
-/// Edit (`i`); a new sender's Approve and Block, a blocked one's Approve: `q` and `e` on their
-/// page, which move them to Approved or Blocked (`Root::move_contacts`), their mail with them.
+/// Edit (`i`); a new sender's (or spammer's) Approve and Block, a blocked one's Approve: `q` and
+/// `e` on their page, which move them to Approved or Blocked (`Root::move_contacts`), their mail
+/// with them.
 fn buttons(card: &ContactCard, cx: &mut Context<ContactCard>) -> AnyElement {
     let theme = &theme(cx).clone();
     let contact = &card.contact;
@@ -620,6 +627,7 @@ mod tests {
             approved: true,
             news: false,
             blocked: false,
+            spam: false,
             first_seen_at: None,
             has_picture: false,
         };

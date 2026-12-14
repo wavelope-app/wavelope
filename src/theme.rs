@@ -196,7 +196,7 @@ pub struct DrawerColors {
 /// The line under a list's name, a color of its own for each of a tab's lists (the named drawers
 /// have theirs): Sent green, Drafts charcoal, Spam brown, Blocked purple, the Trash white, with
 /// a faint shadow under it where the page is nearly white too (`trash_shadow`); Contacts'
-/// Approved Sent's green, New senders New sender's purple, Blocked Blocked's.
+/// Approved Sent's green, New senders New sender's purple, Blocked Blocked's, Spammers Spam's.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Sections {
     pub sent: Hsla,
@@ -297,10 +297,10 @@ impl Theme {
         }
     }
 
-    /// The colors of one of Contacts' drawers: Approved and Blocked as an empty drawer is
-    /// (white, a hairline round it); New senders Sort through's yellow, there being someone to
-    /// sort out. The line under its name is its own: Approved's Sent's green, New senders' New
-    /// sender's purple, Blocked's Blocked's.
+    /// The colors of one of Contacts' drawers: Approved, Blocked and Spammers as an empty drawer
+    /// is (white, a hairline round it, as Spam's); New senders Sort through's yellow, there being
+    /// someone to sort out. The line under its name is its own: Approved's Sent's green, New
+    /// senders' New sender's purple, Blocked's Blocked's, Spammers' Spam's brown.
     pub fn contacts_drawer(&self, group: ContactStatus) -> DrawerColors {
         match group {
             ContactStatus::Known => self.plain_drawer(self.sections.sent),
@@ -309,6 +309,7 @@ impl Theme {
                 ..self.sort_through
             },
             ContactStatus::Blocked => self.plain_drawer(self.sections.blocked),
+            ContactStatus::Spammer => self.plain_drawer(self.sections.spam),
         }
     }
 
@@ -806,6 +807,7 @@ mod tests {
             let groups = [
                 (ContactStatus::Known, theme.sections.sent),
                 (ContactStatus::Blocked, theme.sections.blocked),
+                (ContactStatus::Spammer, theme.sections.spam),
             ];
             for (group, stroke) in groups {
                 plain(theme.contacts_drawer(group), stroke);

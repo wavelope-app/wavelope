@@ -685,7 +685,8 @@ scenario_compose() {
   check "Return goes on with it" wait_for 3 log_since "opened compose (Draft($silvester))"
   check "on its page" wait_for 3 log_since "showed compose"
   sleep 0.5
-  # Written as rich text: "- " starts a list, Return on its empty item ends it, ⌘B is bold.
+  # Written as rich text: "- " starts a list, Return on its empty item ends it, ⌘B is bold,
+  # ⌘⇧X strikes through (Contacts' Spammers' keys anywhere else).
   key $KEY_DOWN cmd
   key $KEY_RETURN
   type_text "- chlieb"
@@ -696,7 +697,10 @@ scenario_compose() {
   key $KEY_B cmd
   type_text "Pozor"
   key $KEY_B cmd
-  type_text " na cestu."
+  type_text " na cestu. "
+  key $KEY_X cmd shift
+  type_text "Teraz"
+  key $KEY_X cmd shift
   sleep 0.4
   shot 08f-written-rich
   drafts=$(sql "select count(*) from $MAIL where mailbox = 'drafts'")
@@ -705,9 +709,11 @@ scenario_compose() {
   check "with its HTML part: the list" \
     bash -c "sqlite3 '$db' 'select html from emails where id = $silvester' | grep -q '<p>Beriem aj sánky.</p><ul><li>chlieb</li><li>mlieko</li></ul>'"
   check "and what's bold, after it" \
-    bash -c "sqlite3 '$db' 'select html from emails where id = $silvester' | grep -q '</ul><p><b>Pozor</b> na cestu.</p>'"
+    bash -c "sqlite3 '$db' 'select html from emails where id = $silvester' | grep -q '</ul><p><b>Pozor</b> na cestu. <s>Teraz</s></p>'"
+  check "⌘⇧X struck it through, not opening Spammers" \
+    bash -c "! (tail -n +$log_start '$log' | grep -q 'showed drawer spammers')"
   check "and its text part has them as text" \
-    bash -c "sqlite3 '$db' 'select body from emails where id = $silvester' | head -4 | tr '\\n' '|' | grep -q '^Beriem aj sánky.|- chlieb|- mlieko|Pozor na cestu.|$'"
+    bash -c "sqlite3 '$db' 'select body from emails where id = $silvester' | head -4 | tr '\\n' '|' | grep -q '^Beriem aj sánky.|- chlieb|- mlieko|Pozor na cestu. Teraz|$'"
   check "its sheet flies to the Sent drawer" wait_for 3 log_since "flew email $silvester to sent"
   check "it's in Sent" equals "$(mailbox_of "$silvester")" sent
   check "and the page is the one it was written from: the drafts' list" \
@@ -726,7 +732,7 @@ scenario_contacts() {
   # picture's circle, and ↓, ↑ and Escape in the suggestions (keys with no character of their
   # own), the open panel Choose… opens, and a contact's card over the page as macOS moves the
   # mouse onto their name.
-  step "Contacts' drawers: Tab and ⇧Tab go from one to the next, ⌘⇧A, ⌘⇧S and ⌘⇧D open them"
+  step "Contacts' drawers: Tab and ⇧Tab go from one to the next, ⌘⇧A, ⌘⇧S, ⌘⇧D and ⌘⇧X open them"
   key $KEY_4 cmd
   check "⌘4 shows the contacts" wait_for 3 log_has "showed tab contacts"
   check "on Approved, its drawer pulled out" wait_for 3 pulled_out_is approved
@@ -739,6 +745,12 @@ scenario_contacts() {
   log_mark
   key $KEY_D cmd shift
   check "⌘⇧D: Blocked, as its keycaps say" wait_for 3 log_since "showed drawer blocked senders"
+  log_mark
+  key $KEY_X cmd shift
+  check "⌘⇧X: Spammers" wait_for 3 log_since "showed drawer spammers"
+  check "its drawer pulled out" wait_for 3 pulled_out_is spammers
+  sleep 0.6
+  shot 19-spammers
   log_mark
   key $KEY_A cmd shift
   check "⌘⇧A: back to Approved" wait_for 3 log_since "showed drawer approved"

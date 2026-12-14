@@ -104,6 +104,7 @@ enum Revert {
         approved: bool,
         news: bool,
         blocked: bool,
+        spam: bool,
     },
     /// A draft deleted for good, back in Drafts.
     Draft(Arc<DeletedDraft>),
@@ -622,7 +623,7 @@ fn change(store: &Store, action: MailAction, email_id: EmailId) -> Result<Option
         return Ok(None);
     }
     let as_news = files_as_news(&email);
-    match action {
+    let done = match action {
         MailAction::Archive if as_news => {
             file_thread(store, &email, Mailbox::NewsArchive, "Archived")
         }
@@ -639,6 +640,55 @@ fn change(store: &Store, action: MailAction, email_id: EmailId) -> Result<Option
         MailAction::News => news(store, &email),
         MailAction::Block => block(store, &email),
         MailAction::Delete => delete(store, &email),
+    }?;
+    match done {
+        Some(done) => mark_spammer(store, &email, done).map(Some),
+        None => Ok(None),
+    }
+}
+
+/// Its sender a spammer, or not (`Contact::spam`), as `done` moved it: into Spam, a new sender's
+/// (neither approved nor blocked) makes them one; out of it, into any drawer but the Trash and
+/// Blocked (`q`, Not spam, or `s`, `a`, `d`), makes them a new sender again. Blocking or
+/// approving them has made them no spammer already (`Store::set_sender_flags`).
+fn mark_spammer(store: &Store, email: &Email, mut done: Done) -> Result<Done> {
+    let into_spam = done.to == Some(Mailbox::Junk) && email.thread_mailbox != Some(Mailbox::Junk);
+    let out_of_spam = email.thread_mailbox == Some(Mailbox::Junk)
+        && done
+            .to
+            .is_some_and(|to| !matches!(to, Mailbox::Junk | Mailbox::Trash | Mailbox::Blocked));
+    if !into_spam && !out_of_spam {
+        return Ok(done);
+    }
+    let Some(sender) = their_sender(store, email)? else {
+        return Ok(done);
+    };
+    let spam = into_spam && !sender.approved && !sender.blocked;
+    if sender.spam == spam {
+        return Ok(done);
+    }
+    done.revert.push(sender_revert(&sender));
+    store.set_sender_spam(sender.contact_id, spam)?;
+    let address = &sender.address;
+    let word = if spam { "spammer" } else { "not spammer" };
+    debug_log(format_args!("marked sender {address} {word}"));
+    Ok(done)
+}
+
+/// The sender of `email`'s; on mine, of the newest message that came in its thread (`x` and `q`
+/// on mine move the thread of someone else's mail).
+fn their_sender(store: &Store, email: &Email) -> Result<Option<Sender>> {
+    if !email.is_outgoing() {
+        return sender_of(store, email);
+    }
+    let theirs = store
+        .thread(email.id)?
+        .into_iter()
+        .rev()
+        .find(|other| !other.is_outgoing());
+    match theirs {
+        Some(theirs) => store.sender_of(theirs.id),
+        None => Ok(None),
     }
 }
 
@@ -885,8 +935,9 @@ fn approve_sender(store: &Store, email: &Email) -> Result<Option<Done>> {
 /// `q` on a message in Spam: it isn't spam. Held out of someone else's thread, it's back in it
 /// (`Store::put_back`, as `s` does). Otherwise its thread goes back to the drawer it was moved to
 /// Spam from (`ThreadState::spam_from`); come in as spam, where its sender's mail goes: the
-/// latest news, a newsletter's sender's, Sort through anyone else's. Its sender stays as they
-/// are: a new sender is still new, and approving them is `q` again, out of Spam.
+/// latest news, a newsletter's sender's, Sort through anyone else's. Its sender is no spammer
+/// (`mark_spammer`) but otherwise as they were: a new sender is still new, and approving them is
+/// `q` again, out of Spam.
 fn not_spam(store: &Store, email: &Email) -> Result<Option<Done>> {
     let label: Cow<'static, str> = "Not spam".into();
     let done = if email.held_out_of.is_some()
@@ -911,18 +962,7 @@ fn not_spam(store: &Store, email: &Email) -> Result<Option<Done>> {
         let to = match state.spam_from {
             Some(from) => from,
             None => {
-                // Who sent it: the newest message that came in (mine has no sender).
-                let theirs = store
-                    .thread(email.id)?
-                    .into_iter()
-                    .rev()
-                    .find(|other| !other.is_outgoing());
-                let news = match theirs {
-                    Some(theirs) => store
-                        .sender_of(theirs.id)?
-                        .is_some_and(|sender| sender.news),
-                    None => false,
-                };
+                let news = their_sender(store, email)?.is_some_and(|sender| sender.news);
                 if news { Mailbox::News } else { Mailbox::Inbox }
             }
         };
@@ -1141,8 +1181,11 @@ fn move_contact(store: &Store, id: ContactId, to: ContactStatus) -> Result<Optio
         approved: contact.approved,
         news: contact.news,
         blocked: contact.blocked,
+        spam: contact.spam,
     }];
     match to {
+        // No key moves a contact there: their mail marked spam does.
+        ContactStatus::Spammer => return Ok(None),
         ContactStatus::Known | ContactStatus::New if contact.blocked => {
             unblock_contact(store, id, &mut revert)?;
             if to == ContactStatus::Known {
@@ -1150,7 +1193,11 @@ fn move_contact(store: &Store, id: ContactId, to: ContactStatus) -> Result<Optio
             }
         }
         ContactStatus::Known => store.set_sender_approved(id, true)?,
-        ContactStatus::New => store.set_sender_approved(id, false)?,
+        // A spammer made a new sender again is one.
+        ContactStatus::New => {
+            store.set_sender_approved(id, false)?;
+            store.set_sender_spam(id, false)?;
+        }
         ContactStatus::Blocked => {
             for refiled in store.set_sender_blocked(id, true)? {
                 if let Refiled::HeldOut(out) = &refiled {
@@ -1192,7 +1239,11 @@ fn revert_all(store: &Store, reverts: &[Revert]) -> Result<()> {
                     approved,
                     news,
                     blocked,
-                } => store.set_sender_flags(*contact, *approved, *news, *blocked)?,
+                    spam,
+                } => {
+                    store.set_sender_flags(*contact, *approved, *news, *blocked)?;
+                    store.set_sender_spam(*contact, *spam)?;
+                }
                 Revert::Draft(gone) => store.restore_draft(gone)?,
                 Revert::Rejoin { into, .. } if store.thread_state(*into)?.is_none() => {}
                 Revert::Rejoin { emails, into } => {
@@ -1231,6 +1282,7 @@ fn sender_revert(sender: &Sender) -> Revert {
         approved: sender.approved,
         news: sender.news,
         blocked: sender.blocked,
+        spam: sender.spam,
     }
 }
 
@@ -2046,6 +2098,73 @@ mod tests {
             (Some(Mailbox::News), Mailbox::News)
         );
         assert!(!sender(&store).approved);
+    }
+
+    #[test]
+    fn a_new_sender_s_mail_marked_spam_makes_them_a_spammer_till_it_s_not_spam() {
+        let store = store();
+        let status = |store: &Store, id: EmailId| {
+            let sender = store.sender_of(id).unwrap().unwrap();
+            store.contact(sender.contact_id).unwrap().unwrap().status()
+        };
+        // Come in as spam from a new sender: a spammer, in Spammers rather than New senders.
+        let prize = first(&store, Mailbox::Junk, |email| {
+            email.subject == "You have won €1,000,000"
+        });
+        assert_eq!(status(&store, prize), ContactStatus::Spammer);
+        // Not spam (`q`, or `s` out to Sort through): a new sender again. ⌘Z: a spammer.
+        for action in [MailAction::ApproveSender, MailAction::SortThrough] {
+            let out = apply(&store, action, prize).unwrap().unwrap();
+            assert_eq!(place(&store, prize), Mailbox::Inbox);
+            assert_eq!(status(&store, prize), ContactStatus::New, "{action:?}");
+            revert(&store, &out).unwrap();
+            assert_eq!(status(&store, prize), ContactStatus::Spammer, "{action:?}");
+        }
+        // Deleted from Spam, still one; blocked, they're blocked, and no spammer once let in.
+        let out = apply(&store, MailAction::Delete, prize).unwrap().unwrap();
+        assert_eq!(status(&store, prize), ContactStatus::Spammer);
+        revert(&store, &out).unwrap();
+        let out = apply(&store, MailAction::Block, prize).unwrap().unwrap();
+        assert_eq!(status(&store, prize), ContactStatus::Blocked);
+        revert(&store, &out).unwrap();
+        assert_eq!(status(&store, prize), ContactStatus::Spammer);
+        // A new sender's mail in Sort through marked spam (`x`): a spammer; ⌘Z, new again.
+        let new_sender = |email: &EmailSummary| {
+            (store.sender_of(email.id).unwrap())
+                .is_some_and(|sender| !sender.approved && !sender.blocked && !sender.spam)
+        };
+        let hello = first(&store, Mailbox::Inbox, new_sender);
+        let out = apply(&store, MailAction::Spam, hello).unwrap().unwrap();
+        assert_eq!(status(&store, hello), ContactStatus::Spammer);
+        revert(&store, &out).unwrap();
+        assert_eq!(status(&store, hello), ContactStatus::New);
+        // An approved sender's stays approved.
+        let approved = |email: &EmailSummary| {
+            (store.sender_of(email.id).unwrap()).is_some_and(|sender| sender.approved)
+        };
+        let known = first(&store, Mailbox::Inbox, approved);
+        apply(&store, MailAction::Spam, known).unwrap().unwrap();
+        assert_eq!(status(&store, known), ContactStatus::Known);
+        // Approved, or made a new sender again in Contacts: no spammer; ⌘Z, one again.
+        let spammer = store.sender_of(prize).unwrap().unwrap().contact_id;
+        for to in [ContactStatus::Known, ContactStatus::New] {
+            let moved = move_contact(&store, spammer, to).unwrap().unwrap();
+            assert_eq!(status(&store, prize), to);
+            revert_all(&store, &moved.revert).unwrap();
+            assert_eq!(status(&store, prize), ContactStatus::Spammer);
+        }
+        // Nothing moves a contact to Spammers but their mail.
+        assert!(
+            move_contact(&store, spammer, ContactStatus::Spammer)
+                .unwrap()
+                .is_none()
+        );
+        let new_contact = store.sender_of(hello).unwrap().unwrap().contact_id;
+        assert!(
+            move_contact(&store, new_contact, ContactStatus::Spammer)
+                .unwrap()
+                .is_none()
+        );
     }
 
     #[test]

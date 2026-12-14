@@ -1,16 +1,17 @@
 //! The Contacts tab (the toolbar's last, `⌘4`): its drawers are its groups
-//! (`ContactStatus::DRAWERS`), the approved (where it opens), the new senders and the blocked,
-//! each a list of its own, in alphabetical order (`contacts::sort`), under their letters, headed
-//! by its name as a mailbox's list is; its search finds anyone. Everyone who has written is one.
-//! Each is on a card: their picture, their name (or address, without one) and their primary
-//! address under it, and on its right whether their mail goes to News, and in a search's
-//! results, what they are if not simply known: a new sender, blocked. j/k (or ↓/↑) and the mouse move a selection, the gold dot beside the selected
-//! card; h/l go from letter to letter, g/G to the first and the last; Return or Space (or a click)
-//! opens their page (`ContactListEvent::Open`). As in a mail list (`marks.rs`), a count goes as
-//! far (`3j`, `5G`), and `v` marks cards, gold, Escape unmarking them. `m` merges the contacts
-//! marked (or a count's, from the selected one down: `3m`) into the first of them, once asked
-//! (`ContactListEvent::Merge`, `Store::merge_contacts`). ⌃D/⌃U glide half a page down or up, the
-//! selection going as far, as in a mail list (`list_scroll`).
+//! (`ContactStatus::DRAWERS`), the approved (where it opens), the new senders, the blocked and the
+//! spammers (new senders whose mail was marked spam), each a list of its own, in alphabetical order
+//! (`contacts::sort`), under their letters, headed by its name as a mailbox's list is; its search
+//! finds anyone. Everyone who has written is one. Each is on a card: their picture, their name (or
+//! address, without one) and their primary address under it, and on its right whether their mail
+//! goes to News, and in a search's results, what they are if not simply known: a new sender,
+//! blocked, a spammer. j/k (or ↓/↑) and the mouse move a selection, the gold dot beside the
+//! selected card; h/l go from letter to letter, g/G to the first and the last; Return or Space (or
+//! a click) opens their page (`ContactListEvent::Open`). As in a mail list (`marks.rs`), a count
+//! goes as far (`3j`, `5G`), and `v` marks cards, gold, Escape unmarking them. `m` merges the
+//! contacts marked (or a count's, from the selected one down: `3m`) into the first of them, once
+//! asked (`ContactListEvent::Merge`, `Store::merge_contacts`). ⌃D/⌃U glide half a page down or up,
+//! the selection going as far, as in a mail list (`list_scroll`).
 //!
 //! `q`, `s` and `e` move the contacts marked (or a count's, or the selected one) to Approved, New
 //! senders or Blocked (`Root::move_contacts`): each card folds onto its picture, the selected
@@ -934,9 +935,9 @@ impl ContactList {
     }
 }
 
-/// What a contact is, if not simply known: a new sender (not approved yet), blocked (in a search's
-/// results, which are from every drawer: `searching`; a group's are all alike); and in the news
-/// (their mail goes to News).
+/// What a contact is, if not simply known: a new sender (not approved yet), blocked, a spammer (in
+/// a search's results, which are from every drawer: `searching`; a group's are all alike); and in
+/// the news (their mail goes to News).
 fn status_badges(contact: &Contact, searching: bool, theme: &Theme) -> Vec<gpui::Div> {
     let mut badges = Vec::new();
     match contact.status() {
@@ -950,6 +951,12 @@ fn status_badges(contact: &Contact, searching: bool, theme: &Theme) -> Vec<gpui:
         ContactStatus::Blocked => {
             badges.push(ui::badge("Blocked", theme.labels.gray, theme.hover, 1.))
         }
+        ContactStatus::Spammer => badges.push(ui::badge(
+            "Spammer",
+            theme.danger,
+            theme.danger_background,
+            1.,
+        )),
         ContactStatus::Known => {}
     }
     if contact.news && !contact.blocked {
@@ -984,6 +991,10 @@ fn rows(contacts: &[Contact], query: &str, group: ContactStatus) -> Vec<Row> {
             ("", ContactStatus::Blocked) => (
                 "No one blocked".into(),
                 "Whoever's blocked is here, their mail all in Blocked.".into(),
+            ),
+            ("", ContactStatus::Spammer) => (
+                "No spammers".into(),
+                "A new sender whose mail you mark spam is here, till it's not spam.".into(),
             ),
             (query, _) => (
                 "No one found".into(),
@@ -1138,6 +1149,7 @@ mod tests {
             approved: true,
             news: false,
             blocked: false,
+            spam: false,
             first_seen_at: None,
             has_picture: false,
         }

@@ -2,8 +2,8 @@
 //! tabs are the Inbox, whose drawers are the archive, Sort through (the inbox itself), Get back
 //! to, Spam, Blocked and the Trash; Writings, whose drawers are Sent and Drafts; News, whose
 //! drawers are its archive, the latest news (News itself) and Read later; and Contacts, no
-//! mailbox's, whose drawers are its groups: the approved, the new senders and the blocked
-//! (`ContactStatus::DRAWERS`).
+//! mailbox's, whose drawers are its groups: the approved, the new senders, the blocked and the
+//! spammers (`ContactStatus::DRAWERS`).
 
 use crate::store::{ContactStatus, Mailbox};
 
@@ -23,11 +23,21 @@ impl Drawer {
         }
     }
 
-    /// It says how many it holds (`Mailbox::counted`; every one of Contacts' groups).
+    /// It says how many it holds (`Mailbox::counted`; every one of Contacts' groups but
+    /// Spammers, which is as Spam's is: `named`).
     pub fn counted(self) -> bool {
         match self {
             Drawer::Mail(mailbox) => mailbox.counted(),
-            Drawer::Contacts(_) => true,
+            Drawer::Contacts(group) => group.named_drawer(),
+        }
+    }
+
+    /// Its name is on it (`Mailbox::named_drawer`), or only an icon: Spam's, Blocked's, the
+    /// Trash's, and Contacts' Spammers, as Spam's.
+    pub fn named(self) -> bool {
+        match self {
+            Drawer::Mail(mailbox) => mailbox.named_drawer(),
+            Drawer::Contacts(group) => group.named_drawer(),
         }
     }
 
@@ -227,19 +237,26 @@ impl Mailbox {
 
 impl ContactStatus {
     /// Contacts' drawers, its groups: who's approved, who's written but isn't yet (nothing remote
-    /// of theirs loads), who's blocked.
-    pub const DRAWERS: [ContactStatus; 3] = [
+    /// of theirs loads), who's blocked, and the new senders whose mail was marked spam.
+    pub const DRAWERS: [ContactStatus; 4] = [
         ContactStatus::Known,
         ContactStatus::New,
         ContactStatus::Blocked,
+        ContactStatus::Spammer,
     ];
 
-    /// The name on its drawer.
+    /// Its name is on its drawer; Spammers' has only a shield, as Spam's has (`Drawer::named`).
+    pub fn named_drawer(self) -> bool {
+        self != ContactStatus::Spammer
+    }
+
+    /// The name on its drawer (Spammers' isn't on it: only over its list).
     pub fn drawer_name(self) -> &'static str {
         match self {
             ContactStatus::Known => "Approved",
             ContactStatus::New => "New senders",
             ContactStatus::Blocked => "Blocked",
+            ContactStatus::Spammer => "Spammers",
         }
     }
 
@@ -249,6 +266,7 @@ impl ContactStatus {
             ContactStatus::Known => "Approved Contacts",
             ContactStatus::New => "New senders",
             ContactStatus::Blocked => "Blocked Contacts",
+            ContactStatus::Spammer => "Spammers",
         }
     }
 
@@ -258,6 +276,7 @@ impl ContactStatus {
             ContactStatus::Known => "approved",
             ContactStatus::New => "new senders",
             ContactStatus::Blocked => "blocked senders",
+            ContactStatus::Spammer => "spammers",
         }
     }
 
@@ -409,19 +428,30 @@ mod tests {
 
     #[test]
     fn contacts_drawers_are_its_groups_tab_going_through_them_around() {
-        use ContactStatus::{Blocked, Known, New};
+        use ContactStatus::{Blocked, Known, New, Spammer};
         assert_eq!(
             Tab::Contacts.drawer_row(),
-            [Known, New, Blocked].map(Drawer::Contacts)
+            [Known, New, Blocked, Spammer].map(Drawer::Contacts)
         );
         let names = ContactStatus::DRAWERS.map(ContactStatus::drawer_name);
-        assert_eq!(names, ["Approved", "New senders", "Blocked"]);
+        assert_eq!(names, ["Approved", "New senders", "Blocked", "Spammers"]);
         // Over the index, the approved and the blocked are contacts.
         let headings = ContactStatus::DRAWERS.map(ContactStatus::heading);
         assert_eq!(
             headings,
-            ["Approved Contacts", "New senders", "Blocked Contacts"]
+            [
+                "Approved Contacts",
+                "New senders",
+                "Blocked Contacts",
+                "Spammers"
+            ]
         );
+        // Spammers is as Spam's drawer: a shield, no name, no count.
+        let named = Tab::Contacts.drawer_row().into_iter().map(Drawer::named);
+        assert_eq!(named.collect::<Vec<_>>(), [true, true, true, false]);
+        assert!(!Drawer::Contacts(Spammer).counted());
+        assert_eq!(Drawer::Contacts(Spammer).tally(3), None);
+        assert!(!Drawer::Mail(Mailbox::Junk).named() && !Drawer::Mail(Mailbox::Junk).counted());
         // Its codes are none of a mailbox's: the log tells their drawers apart.
         for group in ContactStatus::DRAWERS {
             let code = Drawer::Contacts(group).code();
@@ -429,8 +459,9 @@ mod tests {
         }
         assert_eq!(Known.step_drawer(true), New);
         assert_eq!(New.step_drawer(true), Blocked);
-        assert_eq!(Blocked.step_drawer(true), Known);
-        assert_eq!(Known.step_drawer(false), Blocked);
+        assert_eq!(Blocked.step_drawer(true), Spammer);
+        assert_eq!(Spammer.step_drawer(true), Known);
+        assert_eq!(Known.step_drawer(false), Spammer);
         // The others' row: their mailboxes.
         assert_eq!(
             Tab::Writings.drawer_row(),

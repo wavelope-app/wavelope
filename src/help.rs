@@ -39,8 +39,8 @@ const SECTIONS: &[Section] = &[
                 "Open News's archive, latest news, Read later",
             ),
             (
-                &["⌘⇧A", "⌘⇧S", "⌘⇧D"],
-                "Open Contacts' Approved, New senders, Blocked",
+                &["⌘⇧A", "⌘⇧S", "⌘⇧D", "⌘⇧X"],
+                "Open Contacts' Approved, New senders, Blocked, Spammers",
             ),
             (
                 &["Q"],

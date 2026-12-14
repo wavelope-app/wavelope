@@ -1686,6 +1686,44 @@ fn a_version_18_database_remembers_where_a_thread_in_spam_was_from_now_on() {
 }
 
 #[test]
+fn a_version_19_database_has_new_senders_with_mail_in_spam_as_spammers() {
+    let connection = Connection::open_in_memory().unwrap();
+    // A new sender with mail in Spam, one with mail elsewhere, an approved one and a blocked one
+    // with mail in Spam.
+    connection
+        .execute_batch(&format!(
+            "{SCHEMA} {} PRAGMA user_version = 19;
+             INSERT INTO contacts (id, name, approved, blocked)
+             VALUES (1, 'Prize', 0, 0), (2, 'Hello', 0, 0), (3, 'Forge', 1, 0), (4, 'Ads', 0, 1);
+             INSERT INTO contact_addresses (id, address, contact_id)
+             VALUES (1, 'prize@example.com', 1), (2, 'hello@example.com', 2),
+                    (3, 'forge@example.com', 3), (4, 'ads@example.com', 4);
+             INSERT INTO threads (id, mailbox)
+             VALUES (1, 'junk'), (2, 'inbox'), (3, 'junk'), (4, 'junk');
+             INSERT INTO emails (id, thread_id, role, subject, received_at, from_address_id)
+             VALUES (1, 1, 'received', 'Prize', '2026-01-01T09:00:00Z', 1),
+                    (2, 2, 'received', 'Hello', '2026-01-01T10:00:00Z', 2),
+                    (3, 3, 'received', 'Build', '2026-01-01T11:00:00Z', 3),
+                    (4, 4, 'received', 'Sale', '2026-01-01T12:00:00Z', 4);",
+            MIGRATIONS[..18].join(" ")
+        ))
+        .unwrap();
+    let store = Store::with_connection(connection, None).unwrap();
+    let status = |id| store.contact(ContactId(id)).unwrap().unwrap().status();
+    assert_eq!(status(1), ContactStatus::Spammer);
+    assert_eq!(status(2), ContactStatus::New);
+    assert_eq!(status(3), ContactStatus::Known);
+    assert_eq!(status(4), ContactStatus::Blocked);
+    assert_eq!(store.contacts_in(ContactStatus::New).unwrap(), 1);
+    assert_eq!(store.contacts_in(ContactStatus::Spammer).unwrap(), 1);
+    // Blocked, they're no spammer; let in again, a new sender.
+    store.set_sender_blocked(ContactId(1), true).unwrap();
+    assert!(!store.contact(ContactId(1)).unwrap().unwrap().spam);
+    store.set_sender_blocked(ContactId(1), false).unwrap();
+    assert_eq!(status(1), ContactStatus::New);
+}
+
+#[test]
 fn a_version_8_database_has_its_mail_in_one_mailbox_each() {
     let connection = Connection::open_in_memory().unwrap();
     connection
@@ -2491,12 +2529,25 @@ fn each_group_of_contacts_counts_those_its_list_shows() {
             counted
         })
     };
-    let [known, new, blocked] = counts(&store);
-    assert!(known > 0 && new > 0 && blocked > 0);
+    let [known, new, blocked, spammers] = counts(&store);
+    assert!(known > 0 && new > 0 && blocked > 0 && spammers > 0);
     // Blocking a known one: one fewer known, one more blocked.
     let jana = id_of(&store, "jana.novakova@zoznam.sk");
     store.set_sender_blocked(jana, true).unwrap();
-    assert_eq!(counts(&store), [known - 1, new, blocked + 1]);
+    assert_eq!(counts(&store), [known - 1, new, blocked + 1, spammers]);
+    // A new sender made a spammer: one fewer new sender, one more spammer; approved, known.
+    let new_sender = (store.contacts().unwrap().into_iter())
+        .find(|contact| contact.status() == ContactStatus::New)
+        .unwrap()
+        .id;
+    store.set_sender_spam(new_sender, true).unwrap();
+    assert_eq!(
+        counts(&store),
+        [known - 1, new - 1, blocked + 1, spammers + 1]
+    );
+    store.set_sender_approved(new_sender, true).unwrap();
+    assert_eq!(counts(&store), [known, new - 1, blocked + 1, spammers]);
+    assert!(!store.contact(new_sender).unwrap().unwrap().spam);
 }
 
 #[test]

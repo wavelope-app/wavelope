@@ -213,6 +213,7 @@ mod tests {
             approved: true,
             news: false,
             blocked: false,
+            spam: false,
             first_seen_at: None,
             has_picture: false,
         }
@@ -288,6 +289,7 @@ mod tests {
             approved: true,
             news: false,
             blocked: false,
+            spam: false,
             first_seen_at: None,
             has_picture: false,
         };
@@ -310,6 +312,7 @@ mod tests {
             approved: true,
             news: false,
             blocked: false,
+            spam: false,
             first_seen_at: None,
             has_picture: false,
         };
@@ -339,6 +342,7 @@ mod tests {
             approved,
             news: false,
             blocked,
+            spam: false,
             first_seen_at: None,
             has_picture: false,
         };

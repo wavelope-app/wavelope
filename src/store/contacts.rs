@@ -2,7 +2,8 @@
 //! added by hand. A contact has a name and one address or more, its primary first, and what was a
 //! sender's: approved, in the news, blocked. An address is a row of `contact_addresses`, one
 //! contact's; a message that came in names the one it came from (`emails.from_address_id`), so its
-//! sender is that address's contact (`schema.rs`, 16).
+//! sender is that address's contact (`schema.rs`, 16). A new sender whose mail was marked spam is
+//! a spammer (`Contact::spam`, `schema.rs`, 20).
 
 use std::sync::LazyLock;
 
@@ -26,7 +27,7 @@ const FACE_ATTEMPTS: u64 = 4096;
 /// A contact (`contact_row`), as `c`, with its addresses (the primary first), but not its picture
 /// (`Store::contact_picture`), which can be large.
 static CONTACT_SELECT: LazyLock<String> = LazyLock::new(|| {
-    "SELECT c.id, c.name, c.company, c.approved, c.news, c.blocked, c.first_seen_at,
+    "SELECT c.id, c.name, c.company, c.approved, c.news, c.blocked, c.spam, c.first_seen_at,
             c.picture IS NOT NULL AS has_picture,
             (SELECT group_concat(a.address, char(10) ORDER BY a.position, a.address)
              FROM contact_addresses a WHERE a.contact_id = c.id) AS addresses
@@ -36,7 +37,7 @@ static CONTACT_SELECT: LazyLock<String> = LazyLock::new(|| {
 
 /// A sender (`sender_row`): an address `a` with its contact `c`'s name and flags.
 const SENDER_COLUMNS: &str = "a.id AS address_id, a.address, c.name, c.approved, c.news, c.blocked,
-     c.first_seen_at, c.id AS contact_id";
+     c.spam, c.first_seen_at, c.id AS contact_id";
 
 /// SQL: whether the message `email` (an alias of `emails`) came from the contact `contact` (an
 /// expression: a parameter), from any of its addresses. A thread is someone's when all the mail
@@ -57,6 +58,7 @@ fn sender_row(row: &Row) -> rusqlite::Result<Sender> {
         approved: row.get("approved")?,
         news: row.get("news")?,
         blocked: row.get("blocked")?,
+        spam: row.get("spam")?,
         first_seen_at: first_seen.as_deref().and_then(parse_timestamp),
         contact_id: row.get("contact_id")?,
     })
@@ -77,6 +79,7 @@ fn contact_row(row: &Row) -> rusqlite::Result<Contact> {
         approved: row.get("approved")?,
         news: row.get("news")?,
         blocked: row.get("blocked")?,
+        spam: row.get("spam")?,
         first_seen_at: first_seen.as_deref().and_then(parse_timestamp),
         has_picture: row.get("has_picture")?,
     })
@@ -105,7 +108,12 @@ impl Store {
             }
             ContactStatus::New => {
                 "SELECT count(*) FROM contacts c
-                 WHERE NOT c.approved AND NOT c.blocked
+                 WHERE NOT c.approved AND NOT c.blocked AND NOT c.spam
+                   AND EXISTS (SELECT 1 FROM contact_addresses a WHERE a.contact_id = c.id)"
+            }
+            ContactStatus::Spammer => {
+                "SELECT count(*) FROM contacts c
+                 WHERE NOT c.approved AND NOT c.blocked AND c.spam
                    AND EXISTS (SELECT 1 FROM contact_addresses a WHERE a.contact_id = c.id)"
             }
             ContactStatus::Blocked => {
@@ -277,6 +285,7 @@ impl Store {
     }
 
     /// Sets contact `id`'s flags, without moving their mail (for the sample mail, and an undo).
+    /// Approved or blocked, they're no spammer (`set_sender_spam`).
     pub fn set_sender_flags(
         &self,
         id: ContactId,
@@ -285,16 +294,30 @@ impl Store {
         blocked: bool,
     ) -> Result<()> {
         self.connection.execute(
-            "UPDATE contacts SET approved = ?2, news = ?3, blocked = ?4 WHERE id = ?1",
+            "UPDATE contacts SET approved = ?2, news = ?3, blocked = ?4,
+                 spam = CASE WHEN ?2 OR ?4 THEN 0 ELSE spam END
+             WHERE id = ?1",
             params![id, approved, news, blocked],
         )?;
         Ok(())
     }
 
+    /// Approves contact `id`, or takes the approval back. Approved, they're no spammer.
     pub fn set_sender_approved(&self, id: ContactId, approved: bool) -> Result<()> {
         self.connection.execute(
-            "UPDATE contacts SET approved = ?2 WHERE id = ?1",
+            "UPDATE contacts SET approved = ?2, spam = CASE WHEN ?2 THEN 0 ELSE spam END
+             WHERE id = ?1",
             params![id, approved],
+        )?;
+        Ok(())
+    }
+
+    /// Whether contact `id` is a spammer (`Contact::spam`): in Spammers rather than New senders,
+    /// while they're neither approved nor blocked.
+    pub fn set_sender_spam(&self, id: ContactId, spam: bool) -> Result<()> {
+        self.connection.execute(
+            "UPDATE contacts SET spam = ?2 WHERE id = ?1",
+            params![id, spam],
         )?;
         Ok(())
     }
@@ -499,8 +522,8 @@ impl Store {
             return Ok(());
         };
         self.connection.execute(
-            "INSERT INTO contacts (name, approved, news, blocked, first_seen_at)
-             SELECT ?2, approved, news, blocked, ?3 FROM contacts WHERE id = ?1",
+            "INSERT INTO contacts (name, approved, news, blocked, spam, first_seen_at)
+             SELECT ?2, approved, news, blocked, spam, ?3 FROM contacts WHERE id = ?1",
             params![id, name.trim(), first_seen],
         )?;
         let new = ContactId(self.connection.last_insert_rowid());

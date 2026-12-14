@@ -26,7 +26,7 @@ pub fn run(ui: &mut Ui) -> Checked {
     let count = |ui: &Ui, flags: &str| -> String {
         ui.sql(&format!("select count(*) from contacts where {flags}"))
     };
-    let new_senders = |ui: &Ui| count(ui, "not approved and not blocked");
+    let new_senders = |ui: &Ui| count(ui, "not approved and not blocked and not spam");
     // From the top of the index (g), down with j to `id`'s card. The log marked as the index
     // showed, which selected its first: `g` there logs nothing.
     let go_to = |ui: &mut Ui, id: &str| -> Checked {

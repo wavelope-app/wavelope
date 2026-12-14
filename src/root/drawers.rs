@@ -13,8 +13,8 @@
 //! search results (the Inbox's), and a message's page from any of them; Writings' over a message
 //! being written on a page of its own; not while a reply's being written at the bottom of a
 //! thread. Contacts' are its groups, Approved, New senders and Blocked, white too, sharing the
-//! row, each with the keys that open it from anywhere (⌘⇧A, ⌘⇧S, ⌘⇧D): over the index and a
-//! contact's page. A message opened from a contact's page has its thread's tab's drawers instead
+//! row, each with the keys that open it from anywhere (⌘⇧A, ⌘⇧S, ⌘⇧D), then Spammers, as Spam's
+//! is, a shield and its keys (⌘⇧X), as wide as they need: over the index and a contact's page. A message opened from a contact's page has its thread's tab's drawers instead
 //! (the Inbox's, or News's for a newsletter), as a message opened from that tab would.
 //!
 //! They're level, in their full color, a little shadow under each ("Level"), but on a drawer's
@@ -24,7 +24,8 @@
 //! from; in Contacts, the group the index shows, or the contact's on their page). The others stay
 //! as they are anywhere else, nothing darkened. On each, its name, how many it holds (Sort
 //! through's and Get back to's, the latest news' and Read later's, read or not, and New
-//! senders', a check when they're empty; Drafts', Approved's and Blocked's, 0 too:
+//! senders', a check when they're empty; Drafts', Approved's and Blocked's, 0 too; Spammers'
+//! nothing, as Spam's:
 //! `Drawer::tally`, `drawer CODE holds N` as one changes), and on its right, in keycaps as wide
 //! on every one: on the Inbox's, the key that moves the selected message into it; on Writings',
 //! News's and Contacts', the keys that open it, ⌘, ⇧ and ⌥ each its icon (`Keys`). A click opens
@@ -90,10 +91,12 @@ const ICON: f32 = 18.;
 /// key (⌫).
 const KEYCAP_WIDTH: f32 = 22.;
 
-/// How wide Spam's, Blocked's and the Trash's drawers are: their icon and keycap, and the room
-/// around them.
-fn icon_drawer_width() -> f32 {
-    2. * EDGE + ICON_LEFT + ICON + INSIDE_GAP + KEYCAP_WIDTH * UI_SCALE + RIGHT
+/// How wide a drawer with only an icon is (`Drawer::named`): its icon and its `caps` keycaps
+/// (Spam's, Blocked's and the Trash's one, Contacts' Spammers' three), and the room around them.
+fn icon_drawer_width(caps: usize) -> f32 {
+    let caps = caps as f32;
+    let keys = caps * KEYCAP_WIDTH * UI_SCALE + (caps - 1.).max(0.) * KEYCAP_GAP;
+    2. * EDGE + ICON_LEFT + ICON + INSIDE_GAP + keys + RIGHT
 }
 
 /// How wide the archive's drawer is: as the ones with an icon together, from Spam's left side to
@@ -103,7 +106,7 @@ fn archive_width() -> f32 {
         .iter()
         .filter(|mailbox| !mailbox.named_drawer())
         .count() as f32;
-    icons * icon_drawer_width() + (icons - 1.) * GAP
+    icons * icon_drawer_width(1) + (icons - 1.) * GAP
 }
 
 /// The keys on a drawer, each in a keycap of its own: ⌘, ⇧ and ⌥ (each its icon), then its key.
@@ -139,7 +142,7 @@ impl Keys {
 /// right on the keyboard as they are along the page (with ⇧, it opens the drawer: `keys.rs`).
 /// Writings', News's and Contacts': the keys that open it from anywhere, ⌥ and ⇧⌥ with Writings'
 /// `s` and `d`, News's `a`, `s` and `d` (which, plain, move a newsletter into them, as into the
-/// Inbox's), ⌘⇧ with Contacts' `a`, `s` and `d`.
+/// Inbox's), ⌘⇧ with Contacts' `a`, `s`, `d` and `x` (Spammers, as Spam's `x`).
 fn keys(drawer: Drawer) -> Keys {
     let open = |command, shift, option, key| Keys {
         command,
@@ -152,6 +155,7 @@ fn keys(drawer: Drawer) -> Keys {
         Drawer::Contacts(ContactStatus::Known) => return open(true, true, false, "A"),
         Drawer::Contacts(ContactStatus::New) => return open(true, true, false, "S"),
         Drawer::Contacts(ContactStatus::Blocked) => return open(true, true, false, "D"),
+        Drawer::Contacts(ContactStatus::Spammer) => return open(true, true, false, "X"),
     };
     match mailbox {
         Mailbox::Archive => Keys::plain("A"),
@@ -172,24 +176,26 @@ fn keys(drawer: Drawer) -> Keys {
 const KEYCAP_GAP: f32 = 3.;
 
 /// A drawer's place in its row: the archive as wide as the icons' drawers together (Spam's,
-/// Blocked's, the Trash's, each its own width), the others sharing what's left.
+/// Blocked's, the Trash's, each its own width), a drawer with only an icon as wide as it and its
+/// keys (Contacts' Spammers), the others sharing what's left.
 fn place<E: Styled>(this: E, drawer: Drawer) -> E {
     match drawer {
         Drawer::Mail(Mailbox::Archive) => this.flex_none().w(px(archive_width())),
-        Drawer::Mail(mailbox) if !mailbox.named_drawer() => {
-            this.flex_none().w(px(icon_drawer_width()))
+        drawer if !drawer.named() => {
+            let caps = keys(drawer).caps().count();
+            this.flex_none().w(px(icon_drawer_width(caps)))
         }
         _ => this.flex_1().min_w_0(),
     }
 }
 
-/// What's on a drawer in place of its name (`Mailbox::named_drawer`): Spam's shield, Blocked's ban,
-/// the Trash's bin.
-fn drawer_icon(mailbox: Mailbox) -> &'static str {
-    match mailbox {
-        Mailbox::Junk => "icons/shield-alert.svg",
-        Mailbox::Blocked => "icons/ban.svg",
-        _ => "icons/trash-2.svg",
+/// What's on a drawer in place of its name (`Drawer::named`): Spam's shield (and Contacts'
+/// Spammers'), Blocked's ban, the Trash's bin.
+fn drawer_icon(drawer: Drawer) -> &'static str {
+    match drawer {
+        Drawer::Mail(Mailbox::Junk) | Drawer::Contacts(_) => "icons/shield-alert.svg",
+        Drawer::Mail(Mailbox::Blocked) => "icons/ban.svg",
+        Drawer::Mail(_) => "icons/trash-2.svg",
     }
 }
 
@@ -591,10 +597,6 @@ impl Root {
         theme: &Theme,
         cx: &mut Context<Self>,
     ) -> AnyElement {
-        let mailbox = match drawer {
-            Drawer::Mail(mailbox) => Some(mailbox),
-            Drawer::Contacts(_) => None,
-        };
         let count = self.counts.get(&drawer).copied().unwrap_or(0);
         let colors = match drawer {
             Drawer::Mail(mailbox) => theme.drawer_holding(mailbox, count),
@@ -669,7 +671,7 @@ impl Root {
             .items_center()
             .gap(px(KEYCAP_GAP))
             .children(caps);
-        let named = mailbox.is_none_or(Mailbox::named_drawer);
+        let named = drawer.named();
         let code = drawer.code();
         div()
             .id(format!("drawer-{code}"))
@@ -723,17 +725,16 @@ impl Root {
                 .left_0()
                 .size_full(),
             )
-            .map(|this| match (drawer, mailbox) {
-                (Drawer::Contacts(group), _) => this
+            .map(|this| match drawer {
+                _ if !named => this.child(icon(drawer_icon(drawer), ICON, text)),
+                Drawer::Contacts(group) => this
                     .child(div().min_w_0().truncate().child(group.drawer_name()))
                     .children(how_many)
                     .child(div().flex_1()),
-                (_, Some(mailbox)) if named => this
+                Drawer::Mail(mailbox) => this
                     .child(div().min_w_0().truncate().child(mailbox.drawer_name()))
                     .children(how_many)
                     .child(div().flex_1()),
-                (_, Some(mailbox)) => this.child(icon(drawer_icon(mailbox), ICON, text)),
-                (_, None) => this,
             })
             .child(keycaps)
             .into_any_element()
@@ -770,7 +771,7 @@ mod tests {
         assert_eq!(mail(&Mailbox::WRITINGS), ["⌥S", "⌥D"]);
         assert_eq!(mail(&Mailbox::NEWS), ["⇧⌥A", "⇧⌥S", "⇧⌥D"]);
         let contacts = Tab::Contacts.drawer_row().into_iter().map(caps);
-        assert_eq!(contacts.collect::<Vec<_>>(), ["⌘⇧A", "⌘⇧S", "⌘⇧D"]);
+        assert_eq!(contacts.collect::<Vec<_>>(), ["⌘⇧A", "⌘⇧S", "⌘⇧D", "⌘⇧X"]);
         // ⌘, ⇧ and ⌥ are icons, each in a keycap of its own.
         assert_eq!(icons(Drawer::Mail(Mailbox::Drafts)), 1);
         assert_eq!(icons(Drawer::Mail(Mailbox::ReadLater)), 2);

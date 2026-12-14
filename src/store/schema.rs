@@ -521,6 +521,18 @@ pub(super) const MIGRATIONS: &[&str] = &[
     // 19: Where a thread in Spam goes back to as it's marked not spam (Phase 5.8): the drawer it
     // was moved there from (`x`); none, mail that came in as spam, where new mail goes.
     "ALTER TABLE threads ADD COLUMN spam_from TEXT REFERENCES mailboxes (role);",
+    // 20: Spammers (Phase 5.8): a new sender whose mail was marked spam (`x`, or as it came) is
+    // one, in Contacts' Spammers rather than New senders, until it's not spam (`q` in Spam) or
+    // they're approved, blocked or made a new sender again. A new sender with mail in Spam now
+    // is one already.
+    "ALTER TABLE contacts ADD COLUMN spam INTEGER NOT NULL DEFAULT 0;
+     UPDATE contacts SET spam = 1
+     WHERE NOT approved AND NOT blocked
+       AND EXISTS (SELECT 1 FROM emails e
+                   JOIN contact_addresses a ON a.id = e.from_address_id
+                   JOIN threads t ON t.id = e.thread_id
+                   WHERE a.contact_id = contacts.id AND e.role = 'received'
+                     AND t.mailbox = 'junk');",
 ];
 
 /// Takes the database to version `to` with `sql`, in one transaction, which it commits only if

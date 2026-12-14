@@ -93,6 +93,7 @@ actions!(
         ShowApproved,
         ShowNewSenders,
         ShowBlockedSenders,
+        ShowSpammers,
         EditContact,
         NewContact,
         NextDrawer,
@@ -316,11 +317,13 @@ pub fn bind_keys(cx: &mut App) {
         show_binding("alt-shift-a", Mailbox::NewsArchive, tabs),
         show_binding("alt-shift-s", Mailbox::News, tabs),
         show_binding("alt-shift-d", Mailbox::ReadLater, tabs),
-        // ⌘⇧A, ⌘⇧S and ⌘⇧D open Contacts' drawers, Approved, New senders and Blocked, from a
-        // text field too: no field types with ⌘.
+        // ⌘⇧A, ⌘⇧S, ⌘⇧D and ⌘⇧X open Contacts' drawers, Approved, New senders, Blocked and
+        // Spammers, from a text field too: no field types with ⌘. (In a rich one being written,
+        // ⌘⇧X strikes through: `text_field.rs`, which lets it on anywhere else.)
         KeyBinding::new("cmd-shift-a", ShowApproved, contact_drawers),
         KeyBinding::new("cmd-shift-s", ShowNewSenders, contact_drawers),
         KeyBinding::new("cmd-shift-d", ShowBlockedSenders, contact_drawers),
+        KeyBinding::new("cmd-shift-x", ShowSpammers, contact_drawers),
         // Tab and ⇧Tab cycle the visible drawers. ⌥Tab and ⇧⌥Tab cycle the toolbar tabs.
         KeyBinding::new("tab", NextDrawer, tabs),
         KeyBinding::new("shift-tab", PreviousDrawer, tabs),

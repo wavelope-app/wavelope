@@ -154,8 +154,18 @@ pub fn run(ui: &mut Ui) -> Checked {
     ui.key("enter enter cmd-b");
     ui.type_text("Pozor");
     ui.key("cmd-b");
-    ui.type_text(" na cestu.");
+    ui.type_text(" na cestu. ");
+    // ⌘⇧X strikes through as it's written: Contacts' Spammers' keys anywhere else.
+    ui.log_mark();
+    ui.key("cmd-shift-x");
+    ui.type_text("Teraz");
+    ui.key("cmd-shift-x");
     ui.wait(ms(400));
+    let spammers = ui.log_since("showed drawer spammers");
+    ui.check(
+        "⌘⇧X in the message strikes through, not opening Spammers",
+        !spammers,
+    )?;
     ui.shot("written-rich");
     let drafts: i64 = ui
         .sql(&format!(
@@ -175,7 +185,7 @@ pub fn run(ui: &mut Ui) -> Checked {
     )?;
     ui.check(
         "and what's bold, after it",
-        html.contains("</ul><p><b>Pozor</b> na cestu.</p>"),
+        html.contains("</ul><p><b>Pozor</b> na cestu. <s>Teraz</s></p>"),
     )?;
     let body = ui.sql(&format!("select body from emails where id = {silvester}"));
     let text: Vec<&str> = body.lines().take(4).collect();
@@ -186,7 +196,7 @@ pub fn run(ui: &mut Ui) -> Checked {
             "Beriem aj sánky.",
             "- chlieb",
             "- mlieko",
-            "Pozor na cestu.",
+            "Pozor na cestu. Teraz",
         ],
     )?;
     let flew = ui.log_since(&format!("flew email {silvester} to sent"));
