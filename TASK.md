@@ -270,7 +270,17 @@ Contacts is split into drawers: Approved, New senders, Blocked.
 
 ### Phase 5.5
 
-Moving News to Get back to, for example, is problematic, because there is no way to remove it from there. I'm still leaning towards not allowing that, and rather have a different News categorization/drawers/pinning if necessary, sometime in the future.
+Let's split News into drawers, similar to inbox:
+
+News archive | Latest news | Read later
+
+Use the same background colors as Archive, Sort through and Get back to have in Inbox respectively.
+
+Action keys that move newsletters there: a | s | d
+
+shift+option+a/s/d takes you to the appropriate drawer (global navigation)
+
+Writings drawers: let's add the "option+s" and "option+d" keyboard icons to the drawers there. For "option" use the appropriate icon. The same for the new News drawers, with shift icon.
 
 ### Phase 5.6
 
