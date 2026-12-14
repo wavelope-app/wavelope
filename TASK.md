@@ -304,6 +304,12 @@ HTML mockup of the unread email corner also in the bottom left. Variations with 
 
 New senders and Spam. If an email is classified as Spam, it takes precendence over the new sender status. Within the Spam drawer and when viewing the Spam email, it should show a reddish spam dialog, instead of the new sender one. "q" should be be "Not spam", which moves the mail out of the Spam folder, and into Sort through, unless it was previously already in another drawer, like Archive. It's new sender status is retained (if it had it).
 
+### Phase 5.9
+
+Approved Contacts should have Me as the first letter/section and my profile card under it. When clicked it doesn't any emails, just the profile card, with Signatures as well. Editing my profile is similar to other contacts, with secondary email addresses, with the addition of signatures, which move from global settings page in there.
+
+All contacts: Show Language that is set for a contact and include it on the edit screen.
+
 ## Phase 6
 
 - [Stalwart](https://stalw.art/) for local JMAP server to develop against.
