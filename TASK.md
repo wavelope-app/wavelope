@@ -306,7 +306,7 @@ New senders and Spam. If an email is classified as Spam, it takes precendence ov
 
 ### Phase 5.9
 
-Approved Contacts should have Me as the first letter/section and my profile card under it. When clicked it doesn't any emails, just the profile card, with Signatures as well. Editing my profile is similar to other contacts, with secondary email addresses, with the addition of signatures, which move from global settings page in there.
+Approved Contacts should have Me as the first letter/section and my profile card under it. When clicked it doesn't show any emails, just the profile card, with Signatures as well. Editing my profile is similar to other contacts, with secondary email addresses, with the addition of signatures, which move from global settings page in there.
 
 All contacts: Show Language that is set for a contact and include it on the edit screen.
 
