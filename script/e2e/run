@@ -1283,7 +1283,7 @@ scenario_jmap() {
   check "it listens for the server's changes" \
     wait_for 10 log_has "sync: listening for the server's changes"
   sleep 1
-  shot 19a-synced
+  shot 20a-synced
 
   step "Mail that comes to the server comes in at once"
   log_mark
@@ -1294,7 +1294,7 @@ scenario_jmap() {
   check "in the inbox" equals "$(mailbox_of "$pushed")" inbox
   check "the list shows it" wait_for 5 log_since "loaded 5 emails in inbox"
   sleep 0.5
-  shot 19b-pushed
+  shot 20b-pushed
 
   step "Archived here, it's archived on the server"
   # The selection stayed on the row it was on: the newest is above it.
@@ -1315,7 +1315,13 @@ scenario_jmap() {
   check "the server's push brings the move" wait_for 15 log_since "sync: updated email $lukas"
   check "it's in the archive here" equals "$(mailbox_of "$lukas")" archive
   sleep 0.5
-  shot 19c-moved-elsewhere
+  shot 20c-moved-elsewhere
+
+  step "Settings says which account it syncs with"
+  key $KEY_COMMA cmd
+  check "⌘, shows the settings" wait_for 3 log_has "showed settings"
+  sleep 0.5
+  shot 20d-account
 }
 
 # MARK: Run
