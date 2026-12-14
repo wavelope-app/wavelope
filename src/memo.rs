@@ -4,6 +4,7 @@
 //! first, as "you", in bold; the others by name (their contact's, as their mail goes by), the
 //! mouse resting on one showing their card and a click their page (`margin::to_contact`), as
 //! beside a sheet; with no contact, the address in a tooltip; with no name, the address itself.
+//! A blocked contact has Blocked's icon before their name (a reply leaves them out).
 //!
 //! A Reply-To that isn't the sender is a row of its own over them, "Reply to", its addresses, as
 //! plain as the others: its tooltip says where the message came from, and at another domain than
@@ -30,6 +31,8 @@ pub const LABEL_WIDTH: f32 = 64.;
 const SIZE: f32 = 16.;
 pub const LINE_HEIGHT: f32 = 23.;
 const ROW_GAP: f32 = 5.;
+/// Blocked's icon before a blocked contact's name, across.
+const BAN: f32 = 14.;
 /// How far up into the sheet's padding it starts, and the room under it, before and after its
 /// hairline.
 pub const PULL_UP: f32 = 10.;
@@ -47,6 +50,16 @@ pub struct Person {
     pub contact: Option<ContactId>,
     /// It's me.
     pub me: bool,
+    /// Their contact is blocked.
+    pub blocked: bool,
+}
+
+/// What the store knows of an address: its contact, their name and whether they're blocked.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Known {
+    pub contact: ContactId,
+    pub name: String,
+    pub blocked: bool,
 }
 
 /// Where replies go, when it isn't the sender.
@@ -100,11 +113,11 @@ pub fn reply_to_of(email: &Email) -> Option<ReplyTo> {
 
 impl Memo {
     /// What `email` says about who it went to, or `None` for mine naming nobody (unsent). `me` is
-    /// my address; `contact` gives an address's contact, and their name.
+    /// my address; `contact` gives what's known of an address: its contact, and their name.
     pub fn of(
         email: &Email,
         me: Option<&str>,
-        contact: impl Fn(&str) -> Option<(ContactId, String)>,
+        contact: impl Fn(&str) -> Option<Known>,
     ) -> Option<Memo> {
         let is_me = |address: &str| me.is_some_and(|me| me.eq_ignore_ascii_case(address));
         // Me first, then as they were written.
@@ -115,14 +128,16 @@ impl Memo {
                     let found = contact(&address.email);
                     let name = found
                         .as_ref()
-                        .map(|(_, name)| name.trim())
+                        .map(|known| known.name.trim())
                         .filter(|name| !name.is_empty())
                         .unwrap_or(address.name.trim())
                         .to_string();
+                    let me = is_me(&address.email);
                     Person {
                         name,
-                        me: is_me(&address.email),
-                        contact: found.map(|(id, _)| id),
+                        me,
+                        blocked: !me && found.as_ref().is_some_and(|known| known.blocked),
+                        contact: found.map(|known| known.contact),
                         address: address.email,
                     }
                 })
@@ -142,6 +157,7 @@ impl Memo {
                 address: me.to_string(),
                 contact: None,
                 me: true,
+                blocked: false,
             }],
             (false, _) => Vec::new(),
         };
@@ -161,22 +177,31 @@ impl Memo {
     pub fn read(email: &Email, store: &Store) -> Option<Memo> {
         let me = store.identity().ok().map(|me| me.email);
         Memo::of(email, me.as_deref(), |address| {
-            let id = store.contact_of(address).ok()??;
-            let contact = store.contact(id).ok()??;
-            Some((id, contact.name))
+            let sender = store.sender(address).ok()??;
+            Some(Known {
+                contact: sender.contact_id,
+                name: sender.name,
+                blocked: sender.blocked,
+            })
         })
     }
 
     /// What it says, for the log: `reply to A (elsewhere); to you, Jana Nováková; cc
-    /// peter@horvath.sk; not to me by name`.
+    /// peter@horvath.sk, Kevin (blocked)`.
     pub fn describe(&self) -> String {
         let names = |people: &[Person]| {
             people
                 .iter()
-                .map(|person| match person {
-                    Person { me: true, .. } => "you".to_string(),
-                    Person { name, address, .. } if name.is_empty() => address.clone(),
-                    Person { name, .. } => name.clone(),
+                .map(|person| {
+                    let name = match person {
+                        Person { me: true, .. } => "you".to_string(),
+                        Person { name, address, .. } if name.is_empty() => address.clone(),
+                        Person { name, .. } => name.clone(),
+                    };
+                    match person.blocked {
+                        true => format!("{name} (blocked)"),
+                        false => name,
+                    }
                 })
                 .collect::<Vec<_>>()
                 .join(", ")
@@ -240,9 +265,15 @@ fn names(people: &[Person], email: EmailId, theme: &Theme) -> AnyElement {
         } else {
             div().child(person.name.clone())
         };
-        // The comma after it on its line, in the text's own weight.
+        // Blocked, Blocked's icon before it, as their card has it; the comma after it on its
+        // line, in the text's own weight.
         let name = div()
             .flex()
+            .items_center()
+            .when(person.blocked, |name| {
+                let ban = icon("icons/ban.svg", BAN, theme.secondary_text);
+                name.child(div().mr(px(4.)).child(ban))
+            })
             .child(name)
             .when(comma, |name| name.child(div().child(",")));
         let what = format!("recipient {}", person.address);
@@ -414,9 +445,34 @@ mod tests {
     const ME: Option<&str> = Some("me@example.com");
 
     fn memo(email: &Email) -> Option<Memo> {
-        Memo::of(email, ME, |address| {
-            (address == "jana.novakova@zoznam.sk").then(|| (ContactId(7), "Jana N.".into()))
+        Memo::of(email, ME, |address| match address {
+            "jana.novakova@zoznam.sk" => Some(Known {
+                contact: ContactId(7),
+                name: "Jana N.".into(),
+                blocked: false,
+            }),
+            "kevin@growthloop-mail.com" => Some(Known {
+                contact: ContactId(17),
+                name: "Kevin".into(),
+                blocked: true,
+            }),
+            _ => None,
         })
+    }
+
+    #[test]
+    fn a_blocked_contact_among_them_is_said_to_be() {
+        let group = email(
+            Role::Received,
+            "Me <me@example.com>, Jana <jana.novakova@zoznam.sk>",
+            "kevin@growthloop-mail.com",
+            "",
+            "",
+        );
+        let memo = memo(&group).unwrap();
+        assert_eq!(memo.describe(), "to you, Jana N.; cc Kevin (blocked)");
+        assert!(memo.cc[0].blocked && !memo.to[1].blocked);
+        assert_eq!(memo.cc[0].contact, Some(ContactId(17)));
     }
 
     #[test]

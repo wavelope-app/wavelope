@@ -224,8 +224,9 @@ impl Store {
     /// language it was written in is remembered for its recipients. A reply joins the thread of
     /// what it answers, which comes out of the Trash if it's there (back where it was). It gets a
     /// Message-ID of its own (so the sync can tell whether the server has it already, after a
-    /// send that timed out), and a reply the References of what it answers. (Phase 6 submits it
-    /// over JMAP.)
+    /// send that timed out), and a reply the References of what it answers. One to anyone
+    /// blocked is refused (`blocked_recipients`), and stays a draft. (Phase 6 submits it over
+    /// JMAP.)
     pub fn send_draft(&self, id: EmailId, signature: &str, at: DateTime<Utc>) -> Result<()> {
         self.in_transaction(|store| {
             let Some(email) = store.email(id)? else {
@@ -248,6 +249,11 @@ impl Store {
             }
             address::validate_recipients(&email.to, &email.cc, &email.bcc)
                 .map_err(anyhow::Error::msg)?;
+            // Nothing goes to anyone blocked.
+            let lists = [email.to.as_str(), email.cc.as_str(), email.bcc.as_str()];
+            if let Some(blocked) = store.blocked_recipients(&lists)?.first() {
+                bail!("{} is blocked", blocked.address);
+            }
             let message_id = new_message_id(&email.from.email, id, at);
             let references = match email.in_reply_to {
                 Some(original) => {

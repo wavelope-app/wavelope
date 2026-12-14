@@ -3,7 +3,9 @@
 //! at its left end (theirs or their face: `avatars.rs`):
 //! each a rounded outline in the accent's tint, with its contact's name, and an × to take it
 //! away. An address no contact has is a gray pill of the address (in mono); what
-//! isn't an address at all is red, a wavy line under it, to fix before sending. Selected (⌫, ←, a
+//! isn't an address at all is red, a wavy line under it, to fix before sending; a blocked
+//! contact's is red too, Blocked's icon in place of their picture, as nothing's sent to them
+//! (`Store::blocked_recipients`). Selected (⌫, ←, a
 //! click), a pill fills with the tint and shows its address too, so which of a contact's it is
 //! shows before sending. A reply's Reply-To in To is a pill as any other: the thread's memo says
 //! where the message asked for replies (`memo.rs`).
@@ -31,6 +33,8 @@ pub const PICTURE: f32 = HEIGHT * UI_SCALE - 6.;
 const SIZE: f32 = 15.;
 /// The × at its end, across.
 const REMOVE: f32 = 22.;
+/// Blocked's icon at a blocked contact's pill's left end, across.
+const BAN: f32 = 15.;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Kind {
@@ -40,6 +44,8 @@ pub enum Kind {
     Unknown,
     /// Not an address at all: red, to fix before sending.
     Invalid,
+    /// A blocked contact's address: red, their name after Blocked's icon; nothing's sent to them.
+    Blocked,
 }
 
 /// The contact among `contacts` whose `address` is.
@@ -63,7 +69,11 @@ pub fn label(address: &Address, contacts: &[Contact]) -> (Kind, String) {
     };
     match contact {
         Some(contact) => (
-            Kind::Contact,
+            if contact.blocked {
+                Kind::Blocked
+            } else {
+                Kind::Contact
+            },
             named(&contact.name)
                 .or_else(|| named(&address.name))
                 .unwrap_or_else(|| address.email.clone()),
@@ -77,6 +87,10 @@ pub fn tip(address: &Address, kind: Kind, contacts: &[Contact]) -> String {
     match kind {
         Kind::Invalid => "Not an address: double-click to fix it".into(),
         Kind::Unknown => format!("{}\nNo contact has this address", address.email),
+        Kind::Blocked => format!(
+            "{}\nBlocked: take them out, or unblock them, to send it",
+            address.email
+        ),
         Kind::Contact => {
             let contact = contact_of(address, contacts);
             let shown = match contact.map(|contact| contact.name.trim()) {
@@ -126,7 +140,7 @@ pub fn render(
     } = look;
     let transparent = Hsla::transparent_black();
     let (background, border, width, text) = match (kind, selected) {
-        (Kind::Invalid, selected) => (
+        (Kind::Invalid | Kind::Blocked, selected) => (
             theme.danger_background,
             if selected { theme.danger } else { transparent },
             1.5,
@@ -137,7 +151,7 @@ pub fn render(
         (Kind::Unknown, false) => (theme.hover, theme.border, 1., theme.text),
     };
     let x_color = match (kind, selected) {
-        (Kind::Invalid, _) => theme.danger,
+        (Kind::Invalid | Kind::Blocked, _) => theme.danger,
         (_, true) => theme.pill_text,
         _ => theme.secondary_text,
     };
@@ -187,6 +201,8 @@ pub fn render(
         .child(icon("icons/x.svg", 14., x_color))
         .on_mouse_down(MouseButton::Left, remove)
         .child(position(remove_what));
+    // Blocked, Blocked's icon at its left end; nothing's sent to them.
+    let ban = (kind == Kind::Blocked).then(|| icon("icons/ban.svg", BAN, theme.danger));
     // Its left end, as round as the pill, the room around it all the same.
     let picture = picture.map(|image| {
         let what = format!("picture on pill {address} in {field}");
@@ -204,7 +220,11 @@ pub fn render(
         .flex()
         .items_center()
         .gap(px(6.))
-        .pl(px(if picture.is_some() { 2. } else { 11. }))
+        .pl(px(match (&picture, &ban) {
+            (Some(_), _) => 2.,
+            (None, Some(_)) => 8.,
+            (None, None) => 11.,
+        }))
         .pr(px(3.))
         .rounded_full()
         .bg(background)
@@ -217,6 +237,7 @@ pub fn render(
         .tooltip(ui::tooltip_text(tip))
         .on_mouse_down(MouseButton::Left, down)
         .children(picture)
+        .children(ban)
         .child(shown)
         .child(x)
         .child(position(what))
@@ -273,6 +294,17 @@ mod tests {
             label("", "maria@acme-design"),
             (Kind::Invalid, "maria@acme-design".into())
         );
+        // Blocked, she's still by name, in a pill of its own.
+        let blocked = [Contact {
+            blocked: true,
+            ..jana()
+        }];
+        let address = Address::new("", "jana.novakova@zoznam.sk");
+        assert_eq!(
+            super::label(&address, &blocked),
+            (Kind::Blocked, "Jana Nováková".into())
+        );
+        assert!(tip(&address, Kind::Blocked, &blocked).contains("unblock them"));
     }
 
     #[test]

@@ -66,7 +66,7 @@ use crate::rich::Rich;
 use crate::shake;
 use crate::spelling::{self, Language};
 use crate::spelling_walk::{Direction, SpellingWalk};
-use crate::store::{Contact, Draft, Email, EmailId, Role, Store};
+use crate::store::{Contact, Draft, Email, EmailId, Role, Sender, Store};
 use crate::text_field::{self, TextField, TextFieldEvent};
 use crate::theme::{self, Theme, theme, ui_px};
 use crate::ui::{self, ButtonKind};
@@ -184,8 +184,13 @@ pub enum ComposeKind {
 /// Who a reply to `email` goes to, `me` aside: everyone, as there's no other reply. In To,
 /// whoever it's answered to (its Reply-To, or its sender); in Cc, everyone else it was to or
 /// copied to, once each. Mine (a follow-up) goes to whom it went, its To and its Cc; its Bcc
-/// stays out of it. Taking someone out of To or Cc narrows it.
-fn reply_recipients(email: &Email, me: &Address) -> (Vec<Address>, Vec<Address>) {
+/// stays out of it. Taking someone out of To or Cc narrows it. Anyone `blocked` is left out:
+/// nothing's sent to them (`Store::blocked_recipients`).
+fn reply_recipients(
+    email: &Email,
+    me: &Address,
+    blocked: impl Fn(&str) -> bool,
+) -> (Vec<Address>, Vec<Address>) {
     let (to, others) = if email.is_outgoing() {
         (
             address::parse_list(&email.to),
@@ -211,13 +216,30 @@ fn reply_recipients(email: &Email, me: &Address) -> (Vec<Address>, Vec<Address>)
                 let email = address.email.to_lowercase();
                 let new = !taken.contains(&email);
                 taken.push(email);
-                new
+                new && !blocked(&address.email)
             })
             .collect()
     };
     let to = once(to);
     let cc = once(others);
     (to, cc)
+}
+
+/// Why a message to `blocked` isn't sent: "You blocked Sarah Miller: take them out, or unblock
+/// them, to send it." (each by name, or address without one).
+fn blocked_words(blocked: &[Sender]) -> String {
+    let names: Vec<&str> = (blocked.iter())
+        .map(|sender| match sender.name.trim() {
+            "" => sender.address.as_str(),
+            name => name,
+        })
+        .collect();
+    let names = match names.split_last() {
+        Some((last, [])) => last.to_string(),
+        Some((last, rest)) => format!("{} and {last}", rest.join(", ")),
+        None => String::new(),
+    };
+    format!("You blocked {names}: take them out, or unblock them, to send it.")
 }
 
 /// What writing starts with.
@@ -361,7 +383,10 @@ fn start(store: &Store, default: Language, kind: ComposeKind) -> anyhow::Result<
         ComposeKind::Reply(id) => {
             let email = original(id)?;
             anyhow::ensure!(email.role != Role::Draft, "can't reply to a draft");
-            let (to, cc) = reply_recipients(&email, &store.identity()?);
+            let blocked = |address: &str| {
+                (store.sender(address).ok().flatten()).is_some_and(|sender| sender.blocked)
+            };
+            let (to, cc) = reply_recipients(&email, &store.identity()?, blocked);
             let language = match to.first() {
                 Some(to) => store.language_rule_for(&to.email)?.unwrap_or(default),
                 None => default,
@@ -1602,15 +1627,31 @@ impl ComposeView {
         if self.finished {
             return;
         }
+        // Saved first, as it is (sent as it started, all the same): a save still to come would
+        // take away what's said here.
+        self.touched = true;
+        if !self.try_save(cx) {
+            return;
+        }
         let draft = self.draft(cx);
         if let Err(error) = address::validate_recipients(&draft.to, &draft.cc, &draft.bcc) {
             self.error = Some(error.into());
             cx.notify();
             return;
         }
-        // Sent as it started, it's saved first all the same.
-        self.touched = true;
-        if !self.try_save(cx) {
+        // Nothing goes to anyone blocked: `refused sending to blocked A, B`.
+        let lists = [draft.to.as_str(), draft.cc.as_str(), draft.bcc.as_str()];
+        let blocked = (cx.global::<Store>().blocked_recipients(&lists))
+            .log_err("look for blocked recipients")
+            .unwrap_or_default();
+        if !blocked.is_empty() {
+            let addresses: Vec<&str> = blocked.iter().map(|b| b.address.as_str()).collect();
+            debug_log(format_args!(
+                "refused sending to blocked {}",
+                addresses.join(", ")
+            ));
+            self.error = Some(blocked_words(&blocked).into());
+            cx.notify();
             return;
         }
         let Some(id) = self.draft_id else {
@@ -2242,6 +2283,44 @@ mod tests {
         assert_eq!(answer.draft.subject, "Re: Lunch");
         assert_eq!(answer.draft.in_reply_to, Some(id));
         assert_eq!(answer.focus, Field::Body);
+    }
+
+    #[test]
+    fn a_reply_leaves_out_anyone_blocked() {
+        let (store, id) = store_with_message("");
+        // Eva has written too: a contact, blocked.
+        store
+            .insert_incoming(&Incoming {
+                mailbox: Mailbox::Inbox,
+                thread: None,
+                seen: false,
+                from: Address::new("Eva", "eva@example.com"),
+                reply_to: "",
+                to: "Me <me@example.com>",
+                cc: "",
+                subject: "Deal",
+                text: "",
+                html: "",
+                format: TextFormat::default(),
+                remote_images: 0,
+                received_at: Utc::now(),
+                jmap_id: None,
+                bcc: "",
+                message_id: None,
+                references: "",
+            })
+            .unwrap();
+        let eva = store.contact_of("eva@example.com").unwrap().unwrap();
+        store.set_sender_blocked(eva, true).unwrap();
+        let answer = start(&store, Language::EnglishUs, ComposeKind::Reply(id)).unwrap();
+        assert_eq!(answer.draft.to, "Jana <jana@example.com>");
+        assert_eq!(answer.draft.cc, "Peter <peter@example.com>");
+        // Jana blocked too: To is empty, to fill.
+        let jana = store.contact_of("jana@example.com").unwrap().unwrap();
+        store.set_sender_blocked(jana, true).unwrap();
+        let answer = start(&store, Language::EnglishUs, ComposeKind::Reply(id)).unwrap();
+        assert_eq!(answer.draft.to, "");
+        assert_eq!(answer.draft.cc, "Peter <peter@example.com>");
     }
 
     #[test]

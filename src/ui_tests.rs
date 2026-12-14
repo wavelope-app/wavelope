@@ -16,6 +16,7 @@
 
 mod archive;
 mod block;
+mod blocked_recipients;
 mod compose;
 mod contact_moves;
 mod contacts;
@@ -74,6 +75,7 @@ const SCENARIOS: &[(&str, Scenario)] = &[
     ("spam", spam::run),
     ("thread", thread::run),
     ("memo", memo::run),
+    ("blocked-recipients", blocked_recipients::run),
     ("later", later::run),
     ("compose", compose::run),
     ("recipients", recipients::run),

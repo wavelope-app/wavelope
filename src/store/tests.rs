@@ -341,6 +341,48 @@ fn a_blocked_sender_has_their_mail_filed_in_blocked() {
 }
 
 #[test]
+fn nothing_is_sent_to_anyone_blocked() {
+    let store = Store::open_in_memory().unwrap();
+    store
+        .insert_incoming(&incoming("offers@spammy.biz", "Deal", "", 0))
+        .unwrap();
+    store
+        .set_sender_blocked(id_of(&store, "offers@spammy.biz"), true)
+        .unwrap();
+    let draft = |bcc: &str| Draft {
+        to: "a@x.com".into(),
+        cc: String::new(),
+        bcc: bcc.into(),
+        subject: "Hi".into(),
+        body: "Hello".into(),
+        rich: None,
+        language: Language::EnglishUs,
+        in_reply_to: None,
+    };
+    // Even in Bcc, in other letters: refused, it stays a draft.
+    let id = store
+        .save_draft(None, &draft("Offers <OFFERS@spammy.biz>"), at(1))
+        .unwrap();
+    let blocked = store
+        .blocked_recipients(&[
+            "a@x.com",
+            "",
+            "offers@spammy.biz, Offers <offers@spammy.biz>",
+        ])
+        .unwrap();
+    assert_eq!(blocked.len(), 1, "once");
+    let refused = store.send_draft(id, "", at(2)).unwrap_err();
+    assert_eq!(refused.to_string(), "offers@spammy.biz is blocked");
+    assert!(store.in_drafts(id).unwrap());
+    // Unblocked, it goes.
+    store
+        .set_sender_blocked(id_of(&store, "offers@spammy.biz"), false)
+        .unwrap();
+    store.send_draft(id, "", at(3)).unwrap();
+    assert!(!store.in_drafts(id).unwrap());
+}
+
+#[test]
 fn a_list_has_a_row_for_each_thread_under_its_subject_by_when_it_was_last_written_in() {
     let store = Store::open_in_memory().unwrap();
     let plans = store

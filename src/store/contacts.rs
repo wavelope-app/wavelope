@@ -15,7 +15,7 @@ use super::{
     AddressId, Contact, ContactEdit, ContactId, ContactStatus, EmailId, EmailSummary, PictureEdit,
     Sender, Store, ThreadId,
 };
-use crate::address::Address;
+use crate::address::{self, Address};
 use crate::contacts;
 use crate::faces::Face;
 
@@ -190,6 +190,21 @@ impl Store {
             .prepare_cached(&SQL)?
             .query_row([address.trim().to_lowercase()], sender_row)
             .optional()?)
+    }
+
+    /// The blocked contacts among the recipients in `lists` (To, Cc and Bcc as written), each
+    /// once, in the order they're named: nothing is sent to them (`send_draft`).
+    pub fn blocked_recipients(&self, lists: &[&str]) -> Result<Vec<Sender>> {
+        let mut blocked: Vec<Sender> = Vec::new();
+        for recipient in lists.iter().flat_map(|list| address::parse_list(list)) {
+            if let Some(sender) = self.sender(&recipient.email)?
+                && sender.blocked
+                && !blocked.iter().any(|b| b.contact_id == sender.contact_id)
+            {
+                blocked.push(sender);
+            }
+        }
+        Ok(blocked)
     }
 
     /// Who message `id` came from: the address it names (`emails.from_address_id`), with its
