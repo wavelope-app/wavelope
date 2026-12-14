@@ -312,6 +312,8 @@ Preview, no matter the data source, should use `references/mail/avatar.jpg` (out
 
 All contacts: Show Language that is set for a contact and include it on the edit screen.
 
+New contact button moves to top right corner of the Approved Contacts page.
+
 ## Phase 6
 
 - [Stalwart](https://stalw.art/) for local JMAP server to develop against.
