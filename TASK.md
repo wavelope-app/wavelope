@@ -280,7 +280,7 @@ Action keys that move newsletters there: a | s | d
 
 shift+option+a/s/d takes you to the appropriate drawer (global navigation)
 
-Writings drawers: let's add the "option+s" and "option+d" keyboard icons to the drawers there. For "option" use the appropriate icon. The same for the new News drawers, with shift icon.
+Writings drawers: let's add the "option+s" and "option+d" keyboard icons to the drawers there. For "option" use the appropriate icon. The same for the new News drawers, with shift icon. Also let's make the Drafts drawer here with dark gray/black background, matching the feel of the dark green Sent one. Apply the same color to Blocked drawer on Contacts.
 
 ### Phase 5.6
 
