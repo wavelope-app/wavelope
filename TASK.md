@@ -300,6 +300,10 @@ HTML mockup on improving the contrast and tint of the link color in email bodies
 
 HTML mockup of the unread email corner also in the bottom left. Variations with email lists having it too vs. only thread view having it.
 
+### Phase 5.8
+
+New senders and Spam. If an email is classified as Spam, it takes precendence over the new sender status. Within the Spam drawer and when viewing the Spam email, it should show a reddish spam dialog, instead of the new sender one. "q" should be be "Not spam", which moves the mail out of the Spam folder, and into Sort through, unless it was previously already in another drawer, like Archive. It's new sender status is retained (if it had it).
+
 ## Phase 6
 
 - [Stalwart](https://stalw.art/) for local JMAP server to develop against.
