@@ -1,0 +1,414 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Waterway: the unread corner, at the bottom left too</title>
+<!--
+  Phase 5.7: an unread message's folded corner (fold.rs), today at the top right of its sheet
+  only, on a list's row (20 points) and on a message's page (24), also at the bottom left. On a
+  long message the top corner has scrolled away by the time you've read to its end; at the
+  bottom left, the other one is still there, where your eye ends up, and goes as it's read.
+
+  Three ways: as now (the top right only); a message's page only (its sheet folds both corners,
+  a list's rows keep the one); lists too (every unread sheet, rows as well, folds both). The
+  bottom left one is as big as the top right's, or smaller. The second corner is the first one
+  turned round: its lining light at the fold and deep at its tip, its shadow on the sheet.
+
+  The window is the app's (theme.rs's colors, light and "Warm graphite", its sizes and font).
+  j and k (or the mouse) pick a row, Return or a click opens it, Escape goes back; on a message's
+  page, j and k go from message to message. m marks the one picked read or unread: its corners
+  turn over, as the app's do (520 ms), the page showing where they're cut away until they lie
+  flat. What's picked is kept in localStorage; the address can say it too
+  (#way=3&theme=dark&view=thread&size=smaller).
+-->
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Atkinson+Hyperlegible+Next:wght@400..800&display=swap">
+<style>
+  @font-face { font-family: 'Waterway Sans'; src: url('../assets/fonts/AtkinsonHyperlegibleNext-Regular.ttf'); font-weight: 400; }
+  @font-face { font-family: 'Waterway Sans'; src: url('../assets/fonts/AtkinsonHyperlegibleNext-Medium.ttf'); font-weight: 500; }
+  @font-face { font-family: 'Waterway Sans'; src: url('../assets/fonts/AtkinsonHyperlegibleNext-SemiBold.ttf'); font-weight: 600; }
+  @font-face { font-family: 'Waterway Sans'; src: url('../assets/fonts/AtkinsonHyperlegibleNext-Bold.ttf'); font-weight: 700; }
+
+  :root {
+    color-scheme: light;
+    --bg: oklch(0.955 0 0); --ink: oklch(0.250 0 0); --muted: oklch(0.500 0 0);
+    --card: oklch(0.995 0 0); --line: oklch(0.880 0 0); --pick: oklch(0.580 0.160 250);
+    font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", system-ui, sans-serif;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--ink); }
+  header {
+    position: sticky; top: 0; z-index: 10; display: flex; align-items: center; gap: 10px 18px; flex-wrap: wrap;
+    padding: 12px 24px; background: color-mix(in oklab, var(--bg) 90%, transparent);
+    backdrop-filter: blur(12px); -webkit-backdrop-filter: blur(12px); border-bottom: 1px solid var(--line);
+  }
+  header h1 { margin: 0 6px 0 0; font-size: 17px; font-weight: 650; }
+  .segmented { display: inline-flex; border: 1px solid var(--line); border-radius: 8px; overflow: hidden; }
+  .segmented button { border: 0; background: transparent; color: var(--ink); font: inherit; font-size: 12.5px; padding: 5px 10px; cursor: pointer; white-space: nowrap; }
+  .segmented button + button { border-left: 1px solid var(--line); }
+  .segmented button.on { background: var(--ink); color: var(--bg); }
+  .label { font-size: 12.5px; color: var(--muted); }
+  .hint { font-size: 12.5px; color: var(--muted); }
+  .hint kbd { font: inherit; font-size: 11.5px; font-weight: 600; color: var(--ink); padding: 0 4px; border: 1px solid var(--line); border-radius: 4px; background: var(--card); }
+
+  main { display: flex; gap: 24px; padding: 20px 24px 60px; align-items: flex-start; }
+  nav { flex: 0 0 290px; display: flex; flex-direction: column; gap: 7px; position: sticky; top: 76px; }
+  nav p.intro { margin: 0 2px 4px; font-size: 13px; line-height: 1.5; color: var(--muted); }
+  nav p.intro b { color: var(--ink); font-weight: 600; }
+  .item { text-align: left; font: inherit; color: inherit; background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 9px 13px 10px; cursor: pointer; }
+  .item.on { border-color: var(--pick); box-shadow: 0 0 0 2px color-mix(in oklab, var(--pick) 35%, transparent); cursor: default; }
+  .item .top { display: flex; align-items: center; gap: 8px; }
+  .item .num { font-size: 12px; font-weight: 700; color: var(--muted); }
+  .item .name { flex: 1; font-size: 15px; line-height: 21px; font-weight: 600; }
+  .item .tagline { display: none; margin: 4px 0 0; font-size: 12.5px; line-height: 1.45; color: var(--muted); }
+  .item.on .tagline { display: block; }
+
+  #stage { flex: 1; min-width: 0; }
+  .stage-title { display: flex; align-items: baseline; gap: 10px; margin: 0 2px 12px; }
+  .stage-title h2 { margin: 0; font-size: 19px; font-weight: 600; white-space: nowrap; }
+  .stage-title .by { font-size: 13px; line-height: 1.45; color: var(--muted); }
+
+  /* ---- The app's window (its colors are set on it: see THEMES) ---- */
+  .win {
+    position: relative; overflow: hidden; border-radius: 12px; height: var(--win-h, 800px); display: flex; flex-direction: column;
+    background: linear-gradient(180deg in oklab, var(--frame-top), var(--frame-bottom)); color: var(--text);
+    font-family: 'Atkinson Hyperlegible Next', 'Waterway Sans', -apple-system, system-ui, sans-serif;
+    box-shadow: 0 0 0 0.5px oklch(0 0 0 / 0.6), 0 18px 50px oklch(0 0 0 / 0.30);
+    user-select: none; -webkit-user-select: none;
+  }
+  .bar { position: relative; flex: none; height: 56px; display: flex; align-items: center; justify-content: center; color: var(--toolbar-text); }
+  .lights { position: absolute; left: 20px; top: 50%; transform: translateY(-50%); display: flex; gap: 8px; }
+  .lights i { width: 12px; height: 12px; border-radius: 50%; display: block; }
+  .lights i:nth-child(1) { background: oklch(0.694 0.196 26); }
+  .lights i:nth-child(2) { background: oklch(0.835 0.161 81); }
+  .lights i:nth-child(3) { background: oklch(0.728 0.217 145); }
+  .back { position: absolute; left: 84px; top: 50%; transform: translateY(-50%); display: flex; align-items: center; gap: 4px; font-size: 15.75px; font-weight: 500; cursor: pointer; }
+  .back svg { width: 17px; height: 17px; }
+  .tabs { display: flex; gap: 4px; }
+  .tab { height: 31.5px; padding: 0 12px; border-radius: 999px; display: inline-flex; align-items: center; font-size: 15.75px; font-weight: 600; }
+  .tab.open { background: var(--tab-pill); color: var(--tab-pill-text); }
+  .page { --page-bg: var(--background); position: relative; flex: 1; min-height: 0; margin: 0 8px; border-radius: 14px 14px 0 0; background: var(--page-bg); overflow: hidden; }
+  .scroll { position: absolute; inset: 0; overflow-y: auto; scrollbar-width: none; }
+  .scroll::-webkit-scrollbar { display: none; }
+  .col { width: 820px; margin: 0 auto; padding: 40px 0 130px; }
+
+  /* A list's name over it, underlined in its color */
+  .sh { display: flex; justify-content: center; padding: 4px 0 30px; }
+  .sh h2 { position: relative; margin: 0; font-size: 33.6px; line-height: 42px; font-weight: 700; letter-spacing: -0.3px; color: var(--heading); }
+  .sh h2::after { content: ""; position: absolute; left: -3px; right: -3px; bottom: -6px; height: 4px; border-radius: 0 4px 4px 0; background: var(--stroke); transform: rotate(-0.6deg); }
+
+  /* The rows (mail_list.rs): a sheet for each message */
+  .row { position: relative; margin-bottom: 8px; padding: 16px 28px; display: flex; flex-direction: column; gap: 2px; background: var(--sheet); box-shadow: var(--shadow-card); cursor: pointer; }
+  .row .line { height: 28.35px; display: flex; align-items: center; gap: 8px; min-width: 0; }
+  .row .subj { min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-size: 19.95px; line-height: 28.35px; }
+  .row.unread .subj { font-weight: 600; }
+  .row .pv { height: 26.25px; display: flex; align-items: center; gap: 6px; min-width: 0; font-size: 17.85px; line-height: 26.25px; color: var(--secondary); }
+  .row .who { flex: none; color: var(--heading); }
+  .row .chev { flex: none; width: 15.75px; height: 15.75px; margin: 0 -2px; color: var(--placeholder); }
+  .row .who.new { color: var(--new-sender); }
+  .row .txt { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .row .n { flex: none; margin-left: 2px; min-width: 21px; height: 17.85px; padding: 0 5px; display: inline-flex; align-items: center; justify-content: center; border: 1px solid color-mix(in oklab, var(--secondary) 55%, transparent); border-radius: 5px; font-size: 11.55px; font-weight: 600; color: var(--secondary); }
+  .row.sel::before { content: ""; position: absolute; left: 10px; top: calc(16px + (28.35px - 8px) / 2); width: 8px; height: 8px; border-radius: 50%; background: var(--selection-dot); }
+
+  /* A message's page (email_view.rs): the subject over it, who wrote it in the margin */
+  .mp h1 { margin: 0 0 28px; text-align: center; font-size: 33.6px; line-height: 42px; font-weight: 700; letter-spacing: -0.3px; }
+  .sw { position: relative; margin-bottom: 22px; }
+  .sw .who { position: absolute; top: 14px; right: calc(100% + 20px); width: 140px; display: flex; flex-direction: column; align-items: flex-end; text-align: right; gap: 2px; }
+  .pic { width: 44px; height: 44px; margin-bottom: 8px; border-radius: 50%; position: relative; overflow: hidden; background: var(--face); }
+  .pic::before { content: ""; position: absolute; left: 50%; top: 9px; width: 16px; height: 16px; margin-left: -8px; border-radius: 50%; background: oklch(0.93 0.03 70); }
+  .pic::after { content: ""; position: absolute; left: 50%; bottom: -12px; width: 36px; height: 26px; margin-left: -18px; border-radius: 50%; background: var(--shoulders); }
+  .sw .who b { font-size: 16.8px; line-height: 23px; font-weight: 700; color: var(--heading); }
+  .sw .who span { font-size: 14.7px; line-height: 20px; color: var(--secondary); }
+  .sw.current .who b { color: var(--text); }
+  .sheet { position: relative; padding: 38px 44px 42px; background: var(--sheet); box-shadow: var(--shadow-card); font-size: 20px; line-height: 31px; cursor: pointer; }
+  .sheet p { margin: 0 0 15.5px; }
+  .sheet p:last-child { margin-bottom: 0; }
+  .sheet .sig { color: var(--secondary); }
+
+  /* An unread sheet's folded corner (fold.rs), at the top right or the bottom left: where it's
+     turned over the sheet is cut away (the page shows), and the corner lies on the sheet, its
+     lining from light at the fold to deep at its tip, its shadow under it. It turns over on
+     its fold, the diagonal, by `--turn` (0 folded down, 180 flat): drawn by turn(). */
+  .corner { position: absolute; z-index: 1; width: var(--s); height: var(--s); perspective: calc(var(--s) * 6); pointer-events: none; }
+  .corner.tr { top: 0; right: 0; }
+  .corner.bl { bottom: 0; left: 0; }
+  .corner .cut { position: absolute; inset: 0; background: var(--page-bg); }
+  .corner.tr .cut { clip-path: polygon(0 0, 100% 0, 100% 100%); }
+  .corner.bl .cut { clip-path: polygon(0 0, 0 100%, 100% 100%); }
+  .corner .shade { position: absolute; inset: 0; background: var(--fold-shadow); filter: blur(1.2px); }
+  .corner.tr .shade { clip-path: polygon(0 0, 100% 100%, 0 100%); transform: translate(-1px, 1.5px); }
+  .corner.bl .shade { clip-path: polygon(0 0, 100% 0, 100% 100%); transform: translate(1px, 1.5px); }
+  .corner .flap { position: absolute; inset: 0; transform-origin: 50% 50%; }
+  .corner.tr .flap { clip-path: polygon(0 0, 100% 100%, 0 100%); background: linear-gradient(225deg in oklab, var(--fold-light) 50%, var(--fold) 100%); }
+  .corner.bl .flap { clip-path: polygon(0 0, 100% 0, 100% 100%); background: linear-gradient(45deg in oklab, var(--fold-light) 50%, var(--fold) 100%); }
+  .corner .flap.front { background: var(--sheet); }
+
+  /* The drawers along the bottom (root/drawers.rs), Sort through pulled out on its list */
+  .mist {
+    position: absolute; z-index: 2; left: 0; right: 0; bottom: 0; height: 110px; pointer-events: none;
+    -webkit-backdrop-filter: blur(16px) saturate(1.6); backdrop-filter: blur(16px) saturate(1.6);
+    background: linear-gradient(to bottom, transparent, color-mix(in oklab, var(--background) 80%, transparent) 60%);
+    -webkit-mask-image: linear-gradient(to bottom, transparent, black 55%); mask-image: linear-gradient(to bottom, transparent, black 55%);
+  }
+  .drawers { position: absolute; z-index: 3; left: 14px; right: 14px; bottom: 10px; display: grid; grid-template-columns: 1.1fr 1.6fr 1.6fr; gap: 8px; align-items: end; }
+  .dr { height: 40px; display: flex; align-items: center; gap: 9px; padding: 0 9px 0 18px; border-radius: 9px; font-size: 16.8px; font-weight: 700; background: var(--bg); color: var(--on); box-shadow: 0 3px 6px -3px var(--drawer-shadow); outline: 1px solid var(--edge, transparent); outline-offset: -1px; }
+  .dr.out { height: 45px; box-shadow: 0 5px 9px -4px var(--drawer-shadow); }
+  .dr .cnt { font-weight: 600; opacity: 0.75; }
+</style>
+</head>
+<body>
+<header>
+  <h1>The unread corner, at the bottom left too</h1>
+  <span class="segmented" id="view"><button data-v="list">Sort through</button><button data-v="thread">A message's page</button></span>
+  <span class="segmented" id="theme"><button data-v="light">Light</button><button data-v="dark">Dark</button></span>
+  <span class="label">At the bottom left:</span>
+  <span class="segmented" id="size"><button data-v="same">As big</button><button data-v="smaller">Smaller</button></span>
+  <span class="hint"><kbd>J</kbd> <kbd>K</kbd> pick · <kbd>↩</kbd> open, <kbd>esc</kbd> back · <kbd>M</kbd> read or unread · <kbd>1</kbd>–<kbd>3</kbd> the ways · <kbd>T</kbd> light or dark</span>
+</header>
+<main>
+  <nav id="nav"></nav>
+  <section id="stage">
+    <div class="stage-title" id="title"></div>
+    <div id="win"></div>
+  </section>
+</main>
+<script>
+// MARK: The app's colors (theme.rs), light and "Warm graphite"
+
+const THEMES = {
+  light: {
+    'frame-top': 'oklch(0.620 0.120 225)', 'frame-bottom': 'oklch(0.420 0.140 258)',
+    'toolbar-text': 'oklch(0.970 0.020 230)', 'tab-pill': 'oklch(0.970 0.020 230)', 'tab-pill-text': 'oklch(0.420 0.140 258)',
+    background: 'oklch(0.984 0.005 240)', sheet: 'oklch(1 0 0)',
+    text: 'oklch(0.250 0.020 255)', secondary: 'oklch(0.520 0.020 250)', border: 'oklch(0.880 0.010 240)',
+    heading: 'oklch(0.440 0.020 252)', placeholder: 'oklch(0.700 0.015 245)', 'new-sender': 'oklch(0.540 0.200 305)', 'selection-dot': 'oklch(0.760 0.150 82)',
+    'fold-light': 'oklch(0.780 0.100 240)', fold: 'oklch(0.580 0.160 250)', 'fold-shadow': 'oklch(0.300 0.050 255 / 0.30)',
+    'drawer-shadow': 'oklch(0.300 0.050 255 / 0.40)', stroke: 'oklch(0.840 0.165 88)',
+    'shadow-card': '0 0 0 0.5px oklch(0.3 0.05 255 / 0.055), 0 1px 6px oklch(0.3 0.05 255 / 0.06), 0 3px 16px -2px oklch(0.3 0.05 255 / 0.04)',
+    drawers: { archive: ['oklch(1 0 0)', 'oklch(0.440 0.020 252)', 'oklch(0.880 0.010 240)'], sort: ['oklch(0.880 0.155 93)', 'oklch(0.360 0.080 75)'], back: ['oklch(0.635 0.195 27)', 'oklch(0.990 0.010 25)'] },
+  },
+  dark: {
+    'frame-top': 'oklch(0.420 0.070 225)', 'frame-bottom': 'oklch(0.290 0.080 258)',
+    'toolbar-text': 'oklch(0.910 0.018 230)', 'tab-pill': 'oklch(0.225 0.009 70)', 'tab-pill-text': 'oklch(0.910 0.018 230)',
+    background: 'oklch(0.215 0.005 70)', sheet: 'oklch(0.250 0.006 70)',
+    text: 'oklch(0.880 0.010 85)', secondary: 'oklch(0.705 0.011 75)', border: 'oklch(0.355 0.007 70)',
+    heading: 'oklch(0.770 0.010 80)', placeholder: 'oklch(0.530 0.009 75)', 'new-sender': 'oklch(0.740 0.150 305)', 'selection-dot': 'oklch(0.820 0.140 86)',
+    'fold-light': 'oklch(0.800 0.090 235)', fold: 'oklch(0.620 0.130 245)', 'fold-shadow': 'oklch(0 0 0 / 0.50)',
+    'drawer-shadow': 'oklch(0 0 0 / 0.45)', stroke: 'oklch(0.740 0.120 90)',
+    'shadow-card': '0 0 0 0.5px oklch(0 0 0 / 0.25), 0 1px 6px oklch(0 0 0 / 0.27), 0 3px 16px -2px oklch(0 0 0 / 0.18)',
+    drawers: { archive: ['oklch(0.250 0.006 70)', 'oklch(0.770 0.010 80)', 'oklch(0.355 0.007 70)'], sort: ['oklch(0.760 0.125 90)', 'oklch(0.240 0.045 80)'], back: ['oklch(0.580 0.140 27)', 'oklch(0.950 0.012 25)'] },
+  },
+};
+const themeVars = theme => Object.entries(THEMES[theme]).filter(([, v]) => typeof v === 'string').map(([k, v]) => `--${k}:${v}`).join(';');
+
+// MARK: The ways
+
+const WAYS = [
+  { n: 1, name: 'As now', rows: false, page: false,
+    short: 'the top right only',
+    note: 'Today’s: an unread sheet folds its top right corner down, on a list’s row (20 points) and on a message’s page (24). On a long message it’s scrolled away by the end.' },
+  { n: 2, name: 'A message’s page', rows: false, page: true,
+    short: 'both corners on a message’s page, one on a list',
+    note: 'On a message’s page an unread sheet folds its bottom left corner too: as you finish reading, the corner’s still in sight, at the end of the text where the eye ends up, and both turn over as it’s read. A list’s rows keep the one: short sheets, their corner always in sight.' },
+  { n: 3, name: 'Lists too', rows: true, page: true,
+    short: 'every unread sheet folds both',
+    note: 'Every unread sheet folds both corners, a list’s rows too: an unread row reads as one from either side, the left where the eye starts each line. The two corners frame the row, as a dog-eared letter both ways; more blue on a list with much unread.' },
+];
+// The corners' sizes: fold.rs's 20 on a row, 24 on a message's page; smaller at the bottom left.
+const SIZES = { row: 20, page: 24, smaller: { row: 14, page: 17 } };
+
+// MARK: The mail (sample.rs's)
+
+const FACES = [['oklch(0.80 0.08 60)', 'oklch(0.38 0.05 150)'], ['oklch(0.78 0.08 300)', 'oklch(0.36 0.06 120)'], ['oklch(0.80 0.07 200)', 'oklch(0.38 0.07 40)'], ['oklch(0.82 0.06 130)', 'oklch(0.36 0.06 280)']];
+const ROWS = [
+  { s: '[waterway] Build failed on main', who: 'Forge', p: 'The build for commit 232e3e1 on main failed. cargo test: 1 failed, 309 passed.', unread: true },
+  { s: 'Q4 numbers', who: 'Sarah Miller', p: 'Hey, here are the Q4 numbers so far. Revenue is up 12% on the quarter.' },
+  { s: 'Večera v sobotu?', who: 'Jana Nováková', p: 'Ahoj, máte v sobotu večer čas? Chceli by sme vás pozvať na večeru.', unread: true },
+  { s: '5 Rust roles that match your profile', who: 'Emma from TalentHub', p: 'Hi there! We found 5 new Rust roles that match your profile.', unread: true, new: true },
+  { s: 'Proposal: website redesign', who: 'Maria Chen', p: 'Here’s where we got to, and what I’d do next.', n: 3, unread: true, thread: true },
+  { s: 'Faktúra 2026/11', who: 'Tomáš Kováč', p: 'Dobrý deň, v prílohe posielam faktúru za vedenie účtovníctva.' },
+  { s: 'Partnership opportunity', who: 'Lukas Berger', p: 'Hello, I came across your work and I think there’s a good fit.', new: true },
+  { s: 'Chata cez Silvestra', who: 'Peter Horváth', p: 'Čau, chata je na Silvestra voľná, takže to platí.', unread: true },
+  { s: 'Moodboard for the new site', who: 'Maria Chen', p: 'I put together a first moodboard for the redesign: calm blues.' },
+];
+// The redesign's thread: the first read, the long one and my answer's reply unread.
+const THREAD = [
+  { who: 'Maria Chen', when: 'Mon', face: 0, unread: false,
+    body: ['Hi,', 'Attached is the proposal for the website redesign we talked about. Have a look when you have a minute, and tell me what you think.', 'Maria'] },
+  { who: 'Sarah Miller', when: 'Tue', face: 1, unread: true,
+    body: ['Hi both,', 'I went through the proposal last night. The structure is right, and I like that the first phase is only the reading experience: it’s the part people see every day, and it’s where we can learn the most before the rest.',
+      'Two things I’d change. The timeline puts the content migration in the same two weeks as the design review, and those always take longer than planned: I’d give the migration its own sprint, after the review, so a late review doesn’t push both.',
+      'The other is the budget for fonts. We’ve been paying for a licence per seat, which made sense with three of us; now that the site’s static, a web licence covers it, and it’s a third of the price. I can send the quote.',
+      'Otherwise, let’s go. I’d like to see the moodboard before the first review, if Maria has it by then, so we argue about colors early rather than late.',
+      'Sarah'] },
+  { who: 'Maria Chen', when: '10:42', face: 0, unread: true,
+    body: ['Good points, both. I’ll split the migration out and send the moodboard on Friday.', 'Maria'] },
+];
+
+// MARK: State
+
+const saved = JSON.parse(localStorage.getItem('waterway-unread-corners') || '{}');
+const state = Object.assign({ way: 2, theme: 'light', view: 'list', size: 'same', row: 0, message: 1 }, saved);
+for (const [k, v] of new URLSearchParams(location.hash.slice(1))) {
+  if (k in state) state[k] = ['way', 'row', 'message'].includes(k) ? +v : v;
+}
+const save = () => localStorage.setItem('waterway-unread-corners', JSON.stringify(state));
+// How far each corner has turned: 0 folded down, 180 flat. Keyed by the sheet.
+const turns = {};
+const way = () => WAYS.find(w => w.n === state.way);
+
+// MARK: Drawing
+
+const corner = (key, where, size) =>
+  `<div class="corner ${where}" data-key="${key}" style="--s:${size}px"><div class="cut"></div><div class="shade"></div><div class="flap"></div></div>`;
+// The corners of the sheet `key`, a row's or a message page's, as the way has them.
+function corners(key, kind) {
+  const w = way();
+  const both = kind === 'row' ? w.rows : w.page;
+  const size = SIZES[kind];
+  const small = state.size === 'smaller' ? SIZES.smaller[kind] : size;
+  return corner(key, 'tr', size) + (both ? corner(key, 'bl', small) : '');
+}
+
+const CHEV = '<svg class="chev" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m9 18 6-6-6-6"/></svg>';
+const BACK = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m15 18-6-6 6-6"/></svg>';
+
+function listHtml() {
+  const unread = ROWS.filter(r => r.unread).length;
+  return `<div class="sh"><h2>Sort through</h2></div>` + ROWS.map((r, i) => `
+    <div class="row ${r.unread || turns[`row${i}`] < 180 ? 'unread' : ''} ${i === state.row ? 'sel' : ''}" data-row="${i}">
+      ${r.unread || (turns[`row${i}`] ?? 180) < 180 ? corners(`row${i}`, 'row') : ''}
+      <div class="line"><span class="subj">${r.s}</span>${r.n ? `<span class="n">${r.n}</span>` : ''}</div>
+      <div class="pv"><span class="who ${r.new ? 'new' : ''}">${r.who}</span>${CHEV}<span class="txt">${r.p}</span></div>
+    </div>`).join('');
+}
+
+function threadHtml() {
+  return `<h1>Proposal: website redesign</h1>` + THREAD.map((m, i) => `
+    <div class="sw ${i === state.message ? 'current' : ''}" data-message="${i}">
+      <div class="who"><div class="pic" style="--face:${FACES[m.face][0]};--shoulders:${FACES[m.face][1]}"></div><b>${m.who}</b><span>${m.when}</span></div>
+      <div class="sheet">
+        ${m.unread || (turns[`msg${i}`] ?? 180) < 180 ? corners(`msg${i}`, 'page') : ''}
+        ${m.body.map((p, j) => `<p class="${j === m.body.length - 1 ? 'sig' : ''}">${p}</p>`).join('')}
+      </div>
+    </div>`).join('');
+}
+
+function render() {
+  for (const id of ['view', 'theme', 'size']) {
+    document.querySelectorAll(`#${id} button`).forEach(b => b.classList.toggle('on', b.dataset.v === state[id]));
+  }
+  document.getElementById('nav').innerHTML =
+    `<p class="intro">An unread sheet folds its <b>top right</b> corner today. On a long message it has scrolled away by the end. Three ways with a second one at the <b>bottom left</b>.</p>` +
+    WAYS.map(w => `<button class="item ${w.n === state.way ? 'on' : ''}" data-n="${w.n}">
+      <div class="top"><span class="num">${w.n}</span><span class="name">${w.name}</span></div>
+      <p class="tagline">${w.note}</p></button>`).join('');
+  const w = way();
+  document.getElementById('title').innerHTML = `<h2>${w.n}. ${w.name}</h2><span class="by">${w.short}</span>`;
+  const t = THEMES[state.theme];
+  const dr = t.drawers;
+  const drawer = ([bg, on, edge], name, extra = '', out = false) =>
+    `<div class="dr ${out ? 'out' : ''}" style="--bg:${bg};--on:${on};--edge:${edge || 'transparent'}">${name}${extra}</div>`;
+  const list = state.view === 'list';
+  const unread = ROWS.filter(r => r.unread).length;
+  const scroll = document.querySelector('#win .scroll');
+  const top = scroll ? scroll.scrollTop : 0;
+  const sameView = document.getElementById('win').dataset.view === state.view;
+  document.getElementById('win').dataset.view = state.view;
+  document.getElementById('win').innerHTML = `
+    <div class="win" style="${themeVars(state.theme)}">
+      <div class="bar">
+        <div class="lights"><i></i><i></i><i></i></div>
+        ${list ? '' : `<div class="back">${BACK}Sort through</div>`}
+        <div class="tabs"><span class="tab open">Inbox</span><span class="tab">Writings</span><span class="tab">News</span><span class="tab">Contacts</span></div>
+      </div>
+      <div class="page">
+        <div class="scroll"><div class="col ${list ? '' : 'mp'}">${list ? listHtml() : threadHtml()}</div></div>
+        <div class="mist"></div>
+        <div class="drawers">
+          ${drawer(dr.archive, 'Archive')}
+          ${drawer(dr.sort, 'Sort through', ` <span class="cnt">${ROWS.length}</span>`, true)}
+          ${drawer(dr.back, 'Get back to', ' <span class="cnt">1</span>')}
+        </div>
+      </div>
+    </div>`;
+  if (sameView) document.querySelector('#win .scroll').scrollTop = top;
+  document.querySelectorAll('.corner').forEach(paint);
+  document.querySelectorAll('.item').forEach(el => el.onclick = () => { state.way = +el.dataset.n; save(); render(); });
+  document.querySelectorAll('.row').forEach(el => el.onclick = () => { state.row = +el.dataset.row; open(); });
+  document.querySelectorAll('.sw').forEach(el => el.onclick = () => { state.message = +el.dataset.message; save(); render(); });
+  const back = document.querySelector('.back');
+  if (back) back.onclick = () => { state.view = 'list'; save(); render(); };
+  save();
+}
+
+// A corner as far as it's turned: the flap rotated on the fold, its lining or (past half way,
+// coming over) the paper's front showing; the shadow fading as it stands up; flat, nothing.
+function paint(el) {
+  const turn = turns[el.dataset.key] ?? 0;
+  const flap = el.querySelector('.flap');
+  flap.style.transform = `rotate3d(1, 1, 0, ${el.classList.contains('bl') ? -turn : turn}deg)`;
+  flap.classList.toggle('front', turn > 90);
+  el.querySelector('.shade').style.opacity = Math.max(0, 1 - turn / 60);
+  el.style.display = turn >= 180 ? 'none' : '';
+}
+
+// Read, the corners turn over (unread again, back down), as fold.rs's do: 520 ms, eased.
+const ease = t => t < 0.5 ? 4 * t * t * t : 1 - (-2 * t + 2) ** 3 / 2;
+function turnOver(key, read, done) {
+  const from = turns[key] ?? (read ? 0 : 180), to = read ? 180 : 0;
+  const start = performance.now(), length = 520 * Math.abs(to - from) / 180;
+  const step = now => {
+    const t = length ? Math.min(1, (now - start) / length) : 1;
+    turns[key] = from + (to - from) * ease(t);
+    document.querySelectorAll(`.corner[data-key="${key}"]`).forEach(paint);
+    if (t < 1) requestAnimationFrame(step); else done && done();
+  };
+  requestAnimationFrame(step);
+}
+
+function toggleRead() {
+  if (state.view === 'list') {
+    const r = ROWS[state.row], key = `row${state.row}`;
+    const read = r.unread;
+    if (!read) { r.unread = true; turns[key] = 180; render(); }
+    turnOver(key, read, () => { r.unread = !read; render(); });
+  } else {
+    const m = THREAD[state.message], key = `msg${state.message}`;
+    const read = m.unread;
+    if (!read) { m.unread = true; turns[key] = 180; render(); }
+    turnOver(key, read, () => { m.unread = !read; render(); });
+  }
+}
+
+function open() {
+  if (ROWS[state.row].thread) { state.view = 'thread'; state.message = 1; }
+  save(); render();
+}
+
+for (const id of ['view', 'theme', 'size']) {
+  document.querySelectorAll(`#${id} button`).forEach(b => b.onclick = () => { state[id] = b.dataset.v; save(); render(); });
+}
+document.addEventListener('keydown', e => {
+  if (e.metaKey || e.ctrlKey || e.altKey) return;
+  const k = e.key.toLowerCase();
+  const list = state.view === 'list';
+  if (k === 'j' || k === 'k') {
+    const d = k === 'j' ? 1 : -1;
+    if (list) state.row = Math.max(0, Math.min(ROWS.length - 1, state.row + d));
+    else state.message = Math.max(0, Math.min(THREAD.length - 1, state.message + d));
+    save(); render();
+    const el = document.querySelector(list ? '.row.sel' : '.sw.current');
+    el && el.scrollIntoView({ block: 'nearest' });
+  } else if (k === 'enter' && list) open();
+  else if (k === 'escape' && !list) { state.view = 'list'; save(); render(); }
+  else if (k === 'm') toggleRead();
+  else if (k === 't') { state.theme = state.theme === 'light' ? 'dark' : 'light'; save(); render(); }
+  else if (['1', '2', '3'].includes(k)) { state.way = +k; save(); render(); }
+  else return;
+  e.preventDefault();
+});
+render();
+</script>
+</body>
+</html>
