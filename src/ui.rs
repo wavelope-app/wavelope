@@ -13,6 +13,12 @@ use crate::address;
 use crate::theme::{self, Theme, UI_SCALE, ui_px};
 
 pub const TOOLBAR_HEIGHT: f32 = 56.;
+/// The toolbar's type, in the interface's scale (`ui_px`): the tabs' names, the back button's
+/// label, what's typed in the search, a message window's subject (`references/toolbar-type.html`,
+/// 16). Its menus keep the toolbar's own 14.
+pub const TOOLBAR_TEXT: f32 = 16.;
+/// The toolbar buttons' icons.
+pub const TOOLBAR_ICON: f32 = 19.;
 /// Room on the left for the traffic lights.
 pub const TRAFFIC_LIGHTS_WIDTH: f32 = 84.;
 /// The toolbar's blue on each side of the page, and the page's top corners.
@@ -108,7 +114,7 @@ pub fn toolbar_icon_button(id: &'static str, path: &'static str, theme: &Theme) 
     toolbar_button(id, theme)
         .w(px(34.))
         .justify_center()
-        .child(icon(path, 18., theme.toolbar_text))
+        .child(icon(path, TOOLBAR_ICON, theme.toolbar_text))
 }
 
 /// The toolbar's back button: a chevron and where it goes back to.
@@ -117,7 +123,8 @@ pub fn back_button(label: SharedString, theme: &Theme) -> Stateful<Div> {
         .gap(px(2.))
         .pl(px(4.))
         .pr(px(10.))
-        .child(icon("icons/chevron-left.svg", 20., theme.toolbar_text))
+        .text_size(ui_px(TOOLBAR_TEXT))
+        .child(icon("icons/chevron-left.svg", 21., theme.toolbar_text))
         .child(div().max_w(px(200.)).truncate().child(label))
 }
 

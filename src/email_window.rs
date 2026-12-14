@@ -238,7 +238,7 @@ impl Render for EmailWindow {
                     .items_center()
                     .justify_center()
                     .px(px(ui::TRAFFIC_LIGHTS_WIDTH))
-                    .text_size(ui_px(14.))
+                    .text_size(ui_px(ui::TOOLBAR_TEXT))
                     .font_weight(gpui::FontWeight::SEMIBOLD)
                     .text_color(theme.toolbar_text)
                     .map(|toolbar| self.title_bar.on(toolbar))

@@ -1795,7 +1795,7 @@ impl Root {
             })
             .child(icon(
                 "icons/ellipsis-vertical.svg",
-                18. * more_scale.unwrap_or(1.),
+                ui::TOOLBAR_ICON * more_scale.unwrap_or(1.),
                 theme.toolbar_text,
             ))
             .on_click(cx.listener(|this, event: &ClickEvent, window, cx| {
@@ -1978,12 +1978,12 @@ impl Root {
         let s = scale.map_or(1., |(scale, _)| scale);
         let pill = ui::nav_button(format!("tab-{}", tab.code()))
             .flex_none()
-            .h(ui_px(30. * s))
-            .px(px(12. * s))
+            .h(ui_px(32. * s))
+            .px(px(13. * s))
             .rounded_full()
             .when(own_pill, |this| this.bg(theme.tab_pill))
             .text_color(text)
-            .text_size(ui_px(14. * s))
+            .text_size(ui_px(ui::TOOLBAR_TEXT * s))
             .font_weight(gpui::FontWeight::MEDIUM)
             .child(tab.name())
             .on_click(
@@ -2022,7 +2022,7 @@ impl Root {
             .id("search")
             .flex_1()
             .max_w(px(COLUMN_WIDTH - 160.))
-            .h(px(36.))
+            .h(px(38.))
             .flex()
             .items_center()
             .gap(px(10.))
@@ -2051,13 +2051,13 @@ impl Root {
             .on_action(cx.listener(|this, _: &text_field::Newline, window, cx| {
                 this.focus_results(window, cx)
             }))
-            .child(icon("icons/search.svg", 16., theme.toolbar_text))
+            .child(icon("icons/search.svg", 17., theme.toolbar_text))
             .child(
                 div()
                     .flex_1()
                     .min_w_0()
-                    .text_size(ui_px(15.))
-                    .line_height(ui_px(20.))
+                    .text_size(ui_px(ui::TOOLBAR_TEXT))
+                    .line_height(ui_px(21.))
                     .text_color(theme.toolbar_text)
                     .child(self.search.clone()),
             )
