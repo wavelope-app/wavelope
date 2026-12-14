@@ -234,12 +234,21 @@ impl ContactStatus {
         ContactStatus::Blocked,
     ];
 
-    /// The name on its drawer, and over its list.
+    /// The name on its drawer.
     pub fn drawer_name(self) -> &'static str {
         match self {
             ContactStatus::Known => "Approved",
             ContactStatus::New => "New senders",
             ContactStatus::Blocked => "Blocked",
+        }
+    }
+
+    /// The name over its list, the index: what's approved or blocked is contacts there.
+    pub fn heading(self) -> &'static str {
+        match self {
+            ContactStatus::Known => "Approved Contacts",
+            ContactStatus::New => "New senders",
+            ContactStatus::Blocked => "Blocked Contacts",
         }
     }
 
