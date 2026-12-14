@@ -20,6 +20,12 @@ Waterway from Phase 5.4 onward. See [TASK.md](TASK.md) for the brief and Git his
 
 ## Done
 
+### 2026-12-14 — The toolbar's type, larger (mockup)
+
+- [x] `references/toolbar-type.html`: the toolbar's type made larger. Today the tabs' names are 14 Medium on a pill 30 high, the back button's label 14, the search's text 15 and the icons 18, on a bar 56 high, under a page whose titles are 32 and whose message text is 20. Eight ways: as now; 15 with nothing else changed; 16 (pill 32); 17 (pill 34, buttons 36 × 34, icons 20, the bar still 56); 17 in today's pill; 18 on a bar 60 high (pill 36); 18 SemiBold; and 20, a message's size (pill 40, bar 64, icons 22). Shown at 1:1 in the app's font and `theme.rs` colors, light and dark, on a list, a message (with the back button) and a search, at 900 (the minimum width), 1280 (the default) or the width that fits. A second view stacks every bar. Under the window are the values to change in `root.rs`, `ui.rs` and, for a taller bar, the traffic lights' position, plus measured checks that the tabs fit. Sliders tune the size, weight, pill, bar, back button and icons.
+- Measured at 900 with "‹ Sort through" on a message: the back button clears the first tab by 58 px at 17 and by 15 px at 20. The tabs grow from 296 px to 355 px at 17 and 414 px at 20, all within the 512 px between the toolbar's side margins.
+- Mockup checked in headless Chrome, light and dark, on a list, a message and a search, both views.
+
 ### 2026-12-14 — A steaming pile for a spammer
 
 - [x] The operator's pick: every spammer's picture is a steaming pile, not the monkey (`assets/pictures/spammer.svg`). It's Classic, one of ten (five in grays, five in color) in `references/spammer-picture.html`: brown tiers (#9b6337) in a dark outline (#5a361b), a lighter glint on each (#c99366), and three wisps of gray steam (#858b93). Its ground is transparent, so the picture's circle shows round it, light and dark. It's drawn with paths alone, as resvg reads them, and renders pixel for pixel as the mockup's.
