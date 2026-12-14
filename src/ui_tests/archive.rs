@@ -325,14 +325,15 @@ pub fn run(ui: &mut Ui) -> Checked {
     // The message nearest there: no farther than half the room between two messages' middles,
     // a sheet and its gap, and a date's heading where one falls between them (which one does
     // depends on today's date: the sample mail's dates are from now).
-    let (row_apart, nearest) = {
+    let (row_apart, with_heading) = {
         use crate::mail_list::{
             HEADING_BOTTOM, HEADING_GAP, HEADING_LINE_HEIGHT, SHEET_GAP, SHEET_HEIGHT,
         };
         let apart = SHEET_HEIGHT + SHEET_GAP;
         let heading = HEADING_GAP + HEADING_LINE_HEIGHT + HEADING_BOTTOM;
-        (apart as i32, ((apart + heading) / 2.) as i32)
+        (apart, apart + heading)
     };
+    let nearest = (with_heading / 2.).ceil() as i32;
     let off = (after.1 - before.1).abs();
     if off > nearest {
         println!("    at {after:?}, the one selected before at {before:?}");
@@ -367,7 +368,14 @@ pub fn run(ui: &mut Ui) -> Checked {
     let left = ui.at_since(&further_row).map_or(after.1, |(_, y)| y);
     ui.check(
         "j went on from there: the next message, just under it",
-        next != further && below.is_some_and(|(_, y)| y > left && y < left + 150) && !glided,
+        next != further
+            && below.is_some_and(|(_, y)| {
+                // The two centres round independently to whole points.
+                [row_apart, with_heading]
+                    .iter()
+                    .any(|gap| ((y - left) as f32 - gap).abs() <= 1.)
+            })
+            && !glided,
     )?;
     let nudged = left - after.1;
     ui.key_logs("ctrl-u", "⌃U: half a page up", "scrolled half a page up")?;
@@ -385,7 +393,7 @@ pub fn run(ui: &mut Ui) -> Checked {
     )?;
     // The one selected before ⌃D, back where it was; but where ⌃D's was more than half a row
     // away from where that one was (a heading between), the one beside it can be nearer.
-    let heading_in_the_way = (after.1 - before.1).abs() > row_apart / 2;
+    let heading_in_the_way = (after.1 - before.1).abs() > (row_apart / 2.) as i32;
     if heading_in_the_way && selected != lower {
         println!("    a heading in the way: {selected}, not {lower} (see the shot)");
         ui.shot("archive-half-page-up");
