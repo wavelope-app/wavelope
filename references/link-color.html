@@ -1,0 +1,486 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Waterway: links in a message's text</title>
+<!--
+  Phase 5.7: the color of links in a message's text (text_field.rs, MarkupColors::link), more
+  contrast and a better tint. Today a link is the accent (theme.rs `accent`): oklch(0.580 0.160
+  250) on the white sheet, oklch(0.720 0.130 240) on the dark one, with no underline. On white
+  that's under 4.5:1, and it's the same blue as the buttons, pills and the unread corner.
+
+  Each way below is a color for light and one for dark, and how a link is marked besides its
+  color: nothing (as now), a hairline underline in a lighter tint of it, or an underline only
+  under the mouse. The numbers under the window are what matters for reading: the link against
+  the sheet (4.5:1 for text, WCAG AA) and against the text around it (3:1, so a link without an
+  underline still stands out from its sentence). They're computed from the colors (OKLCH to
+  sRGB; the app draws in Display P3, where these all fit).
+
+  The window is the app's (theme.rs's colors, light and "Warm graphite", its sizes and font): a
+  message's page, its text with bare addresses, named links, links in a list, in the quote of the
+  message it answers and in the signature. The sliders change the picked way's color, in the
+  theme shown. "All" puts every way side by side, light and dark. What's picked is kept in
+  localStorage.
+-->
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Atkinson+Hyperlegible+Next:wght@400..800&family=Atkinson+Hyperlegible+Mono:wght@400..600&display=swap">
+<style>
+  @font-face { font-family: 'Waterway Sans'; src: url('../assets/fonts/AtkinsonHyperlegibleNext-Regular.ttf'); font-weight: 400; }
+  @font-face { font-family: 'Waterway Sans'; src: url('../assets/fonts/AtkinsonHyperlegibleNext-Medium.ttf'); font-weight: 500; }
+  @font-face { font-family: 'Waterway Sans'; src: url('../assets/fonts/AtkinsonHyperlegibleNext-SemiBold.ttf'); font-weight: 600; }
+  @font-face { font-family: 'Waterway Sans'; src: url('../assets/fonts/AtkinsonHyperlegibleNext-Bold.ttf'); font-weight: 700; }
+
+  /* The page around the window: neutral grey, so it doesn't tint what's judged. */
+  :root {
+    color-scheme: light;
+    --bg: oklch(0.955 0 0); --ink: oklch(0.250 0 0); --muted: oklch(0.500 0 0);
+    --card: oklch(0.995 0 0); --line: oklch(0.880 0 0); --pick: oklch(0.580 0.160 250);
+    --good: oklch(0.560 0.140 150); --bad: oklch(0.560 0.190 25);
+    font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", system-ui, sans-serif;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--ink); }
+  header {
+    position: sticky; top: 0; z-index: 10; display: flex; align-items: center; gap: 10px 18px; flex-wrap: wrap;
+    padding: 12px 24px; background: color-mix(in oklab, var(--bg) 90%, transparent);
+    backdrop-filter: blur(12px); -webkit-backdrop-filter: blur(12px); border-bottom: 1px solid var(--line);
+  }
+  header h1 { margin: 0 6px 0 0; font-size: 17px; font-weight: 650; }
+  .segmented { display: inline-flex; border: 1px solid var(--line); border-radius: 8px; overflow: hidden; }
+  .segmented button { border: 0; background: transparent; color: var(--ink); font: inherit; font-size: 12.5px; padding: 5px 10px; cursor: pointer; white-space: nowrap; }
+  .segmented button + button { border-left: 1px solid var(--line); }
+  .segmented button.on { background: var(--ink); color: var(--bg); }
+  .label { font-size: 12.5px; color: var(--muted); }
+  .slider { display: inline-flex; align-items: center; gap: 7px; font-size: 12.5px; }
+  .slider input { width: 100px; accent-color: var(--pick); }
+  .slider output { min-width: 38px; font-variant-numeric: tabular-nums; font-weight: 600; }
+  .hint { font-size: 12.5px; color: var(--muted); }
+  .hint kbd { font: inherit; font-size: 11.5px; font-weight: 600; color: var(--ink); padding: 0 4px; border: 1px solid var(--line); border-radius: 4px; background: var(--card); }
+
+  main { display: flex; gap: 24px; padding: 20px 24px 60px; align-items: flex-start; }
+  nav { flex: 0 0 290px; display: flex; flex-direction: column; gap: 7px; position: sticky; top: 76px; }
+  nav p.intro { margin: 0 2px 4px; font-size: 13px; line-height: 1.5; color: var(--muted); }
+  nav p.intro b { color: var(--ink); font-weight: 600; }
+  .item { text-align: left; font: inherit; color: inherit; background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 9px 13px 10px; cursor: pointer; }
+  .item.on { border-color: var(--pick); box-shadow: 0 0 0 2px color-mix(in oklab, var(--pick) 35%, transparent); cursor: default; }
+  .item .top { display: flex; align-items: center; gap: 8px; }
+  .item .num { font-size: 12px; font-weight: 700; color: var(--muted); }
+  .item .name { flex: 1; font-size: 15px; line-height: 21px; font-weight: 600; }
+  .item .chips { display: flex; gap: 4px; }
+  .item .chips i { width: 26px; height: 14px; border-radius: 4px; box-shadow: inset 0 0 0 0.5px oklch(0 0 0 / 0.15); }
+  .item .tagline { display: none; margin: 4px 0 0; font-size: 12.5px; line-height: 1.45; color: var(--muted); }
+  .item.on .tagline { display: block; }
+
+  #stage { flex: 1; min-width: 0; }
+  .stage-title { display: flex; align-items: baseline; gap: 10px; margin: 0 2px 12px; }
+  .stage-title h2 { margin: 0; font-size: 19px; font-weight: 600; white-space: nowrap; }
+  .stage-title .by { font-size: 13px; line-height: 1.45; color: var(--muted); }
+  .values { margin: 14px 2px 0; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+  .values .card { background: var(--card); border: 1px solid var(--line); border-radius: 10px; padding: 10px 12px; font-size: 12.5px; line-height: 1.7; }
+  .values .card h4 { margin: 0 0 2px; font-size: 12.5px; font-weight: 650; }
+  .values code { font: 11.5px ui-monospace, "SF Mono", Menlo, monospace; color: var(--ink); }
+  .values .sw { display: inline-block; width: 11px; height: 11px; border-radius: 3px; margin: 0 4px -1px 0; box-shadow: inset 0 0 0 0.5px oklch(0 0 0 / 0.2); }
+  .ratio { font-weight: 650; font-variant-numeric: tabular-nums; }
+  .ratio.ok { color: var(--good); }
+  .ratio.low { color: var(--bad); }
+
+  /* ---- The app's window (its colors are set on it: see THEMES) ---- */
+  .win {
+    position: relative; overflow: hidden; border-radius: 12px; height: 760px; display: flex; flex-direction: column;
+    background: linear-gradient(180deg in oklab, var(--frame-top), var(--frame-bottom)); color: var(--text);
+    font-family: 'Atkinson Hyperlegible Next', 'Waterway Sans', -apple-system, system-ui, sans-serif;
+    box-shadow: 0 0 0 0.5px oklch(0 0 0 / 0.6), 0 18px 50px oklch(0 0 0 / 0.30);
+  }
+  .bar { position: relative; flex: none; height: 56px; display: flex; align-items: center; justify-content: center; color: var(--toolbar-text); }
+  .lights { position: absolute; left: 20px; top: 50%; transform: translateY(-50%); display: flex; gap: 8px; }
+  .lights i { width: 12px; height: 12px; border-radius: 50%; display: block; }
+  .lights i:nth-child(1) { background: oklch(0.694 0.196 26); }
+  .lights i:nth-child(2) { background: oklch(0.835 0.161 81); }
+  .lights i:nth-child(3) { background: oklch(0.728 0.217 145); }
+  .back { position: absolute; left: 84px; top: 50%; transform: translateY(-50%); display: flex; align-items: center; gap: 4px; font-size: 15.75px; font-weight: 500; }
+  .back svg { width: 17px; height: 17px; }
+  .tabs { display: flex; gap: 4px; }
+  .tab { height: 31.5px; padding: 0 12px; border-radius: 999px; display: inline-flex; align-items: center; font-size: 15.75px; font-weight: 600; }
+  .tab.open { background: var(--tab-pill); color: var(--tab-pill-text); }
+  .page { position: relative; flex: 1; min-height: 0; margin: 0 8px; border-radius: 14px 14px 0 0; background: var(--background); overflow: hidden; }
+  .scroll { position: absolute; inset: 0; overflow-y: auto; scrollbar-width: none; }
+  .scroll::-webkit-scrollbar { display: none; }
+  .col { width: 760px; margin: 0 auto; padding: 40px 0 120px; }
+
+  /* A message's page (email_view.rs): the subject over it, who wrote it in the margin */
+  .mp h1 { margin: 0 0 28px; text-align: center; font-size: 33.6px; line-height: 42px; font-weight: 700; letter-spacing: -0.3px; color: var(--text); }
+  .sw { position: relative; margin-bottom: 22px; }
+  .sw .who { position: absolute; top: 14px; right: calc(100% + 20px); width: 140px; display: flex; flex-direction: column; align-items: flex-end; text-align: right; gap: 2px; }
+  .pic { width: 44px; height: 44px; margin-bottom: 8px; border-radius: 50%; background: linear-gradient(135deg, oklch(0.80 0.08 60), oklch(0.62 0.10 40)); position: relative; overflow: hidden; }
+  .pic::before { content: ""; position: absolute; left: 50%; top: 9px; width: 16px; height: 16px; margin-left: -8px; border-radius: 50%; background: oklch(0.93 0.03 70); }
+  .pic::after { content: ""; position: absolute; left: 50%; bottom: -12px; width: 36px; height: 26px; margin-left: -18px; border-radius: 50%; background: oklch(0.38 0.05 150); }
+  .sw .who b { font-size: 16.8px; line-height: 23px; font-weight: 700; color: var(--heading); }
+  .sw .who span { font-size: 14.7px; line-height: 20px; color: var(--secondary); }
+  .sheet { position: relative; padding: 38px 44px 42px; background: var(--sheet); box-shadow: var(--shadow-card); font-size: 20px; line-height: 31px; }
+  .memo { margin: -10px 0 24px; padding-bottom: 17px; position: relative; font-size: 16px; line-height: 23px; }
+  .memo::after { content: ""; position: absolute; left: 0; right: 0; bottom: 0; height: 1px; background: linear-gradient(90deg, transparent, var(--separator) 40%, var(--separator) 60%, transparent); }
+  .memo .r { display: flex; gap: 12px; }
+  .memo .r span:first-child { width: 64px; font-size: 14px; color: var(--secondary); }
+  .sheet p { margin: 0 0 15.5px; }
+  .sheet ul { margin: 0 0 15.5px; padding-left: 1.3em; }
+  .sheet li::marker { color: var(--secondary); }
+  .sheet .q { border-left: 2px solid var(--border); padding-left: 12px; color: var(--secondary); margin: 0 0 15.5px; }
+  .sheet .q p { margin: 0 0 8px; }
+  .sheet .sig { color: var(--secondary); }
+  .sheet .mono { font-family: 'Atkinson Hyperlegible Mono', ui-monospace, Menlo, monospace; font-size: 18.5px; }
+  .sheet b { font-weight: 700; }
+  /* A link: its color, and how it's marked besides (`data-mark` on the window) */
+  .sheet a { color: var(--link); text-decoration: none; cursor: pointer; border-radius: 3px; }
+  .win[data-mark="hairline"] .sheet a { text-decoration: underline; text-decoration-thickness: 1px; text-underline-offset: 4px; text-decoration-color: var(--link-line); }
+  .win[data-mark="hover"] .sheet a:hover { text-decoration: underline; text-decoration-thickness: 1.5px; text-underline-offset: 4px; }
+  .win[data-mark="tint"] .sheet a { background: var(--link-tint); padding: 0 3px; margin: 0 -1px; box-decoration-break: clone; -webkit-box-decoration-break: clone; }
+  .sheet a:hover { background: var(--link-tint); }
+
+  /* The drawers along the bottom, as on a message's page (root/drawers.rs) */
+  .mist {
+    position: absolute; z-index: 2; left: 0; right: 0; bottom: 0; height: 110px; pointer-events: none;
+    -webkit-backdrop-filter: blur(16px) saturate(1.6); backdrop-filter: blur(16px) saturate(1.6);
+    background: linear-gradient(to bottom, transparent, color-mix(in oklab, var(--background) 80%, transparent) 60%);
+    -webkit-mask-image: linear-gradient(to bottom, transparent, black 55%); mask-image: linear-gradient(to bottom, transparent, black 55%);
+  }
+  .drawers { position: absolute; z-index: 3; left: 14px; right: 14px; bottom: 10px; display: grid; grid-template-columns: 1.1fr 1.6fr 1.6fr repeat(3, 62px); gap: 8px; }
+  .dr { height: 40px; display: flex; align-items: center; gap: 9px; padding: 0 9px 0 18px; border-radius: 9px; font-size: 16.8px; font-weight: 700; background: var(--bg); color: var(--on); box-shadow: 0 3px 6px -3px var(--drawer-shadow); outline: 1px solid var(--edge, transparent); outline-offset: -1px; }
+  .dr .cnt { font-weight: 600; opacity: 0.75; }
+  .dr.icon { padding: 0; justify-content: center; }
+  .dr svg { width: 18px; height: 18px; }
+
+  /* ---- All: every way side by side ---- */
+  .board { display: grid; grid-template-columns: repeat(auto-fill, minmax(460px, 1fr)); gap: 12px; }
+  .tile { border-radius: 12px; overflow: hidden; box-shadow: 0 0 0 0.5px oklch(0 0 0 / 0.25); cursor: pointer; }
+  .tile:hover { box-shadow: 0 0 0 2px var(--pick); }
+  .tile h3 { margin: 0; padding: 8px 12px; display: flex; gap: 8px; align-items: baseline; font-size: 14px; font-weight: 600; background: var(--card); }
+  .tile h3 span { font-size: 12px; font-weight: 400; color: var(--muted); }
+  .tile .two { display: grid; grid-template-columns: 1fr 1fr; }
+  .tile .side { padding: 14px; background: var(--background); color: var(--text); font-family: 'Atkinson Hyperlegible Next', 'Waterway Sans', system-ui, sans-serif; }
+  .tile .side .sheet { padding: 16px 18px; font-size: 16px; line-height: 25px; }
+  .tile .side .nums { margin-top: 8px; font: 11.5px -apple-system, system-ui, sans-serif; color: var(--secondary); }
+</style>
+</head>
+<body>
+<header>
+  <h1>Links in a message's text</h1>
+  <span class="segmented" id="view"><button data-v="one">One</button><button data-v="all">All</button></span>
+  <span class="segmented" id="theme"><button data-v="light">Light</button><button data-v="dark">Dark</button></span>
+  <span class="label">Marked by:</span>
+  <span class="segmented" id="mark"><button data-v="none">Color only</button><button data-v="hairline">Hairline</button><button data-v="hover">Underline on hover</button><button data-v="tint">Tint behind</button></span>
+  <span class="label">Message:</span>
+  <span class="segmented" id="message"><button data-v="maria">Maria's</button><button data-v="byte">Weekly Byte</button></span>
+  <label class="slider" title="Lightness (OKLCH)">L <input type="range" id="L" min="0.30" max="0.90" step="0.005"><output id="L-out"></output></label>
+  <label class="slider" title="Chroma (OKLCH)">C <input type="range" id="C" min="0" max="0.25" step="0.005"><output id="C-out"></output></label>
+  <label class="slider" title="Hue (OKLCH)">H <input type="range" id="H" min="200" max="300" step="1"><output id="H-out"></output></label>
+  <span class="hint"><kbd>J</kbd> <kbd>K</kbd> the ways · <kbd>T</kbd> light or dark · <kbd>R</kbd> the way as it was</span>
+</header>
+<main>
+  <nav id="nav"></nav>
+  <section id="stage">
+    <div class="stage-title" id="title"></div>
+    <div id="win"></div>
+    <div class="values" id="values"></div>
+  </section>
+</main>
+<script>
+// MARK: OKLCH, to sRGB, and contrast
+
+const rad = d => d * Math.PI / 180;
+const css = ([L, C, h]) => `oklch(${L.toFixed(3)} ${C.toFixed(3)} ${h.toFixed(0)})`;
+const cssA = ([L, C, h], a) => `oklch(${L.toFixed(3)} ${C.toFixed(3)} ${h.toFixed(0)} / ${a})`;
+// Linear sRGB, and whether it's in sRGB's gamut.
+function linear([L, C, h]) {
+  const a = C * Math.cos(rad(h)), b = C * Math.sin(rad(h));
+  const l = (L + 0.3963377774 * a + 0.2158037573 * b) ** 3;
+  const m = (L - 0.1055613458 * a - 0.0638541728 * b) ** 3;
+  const s = (L - 0.0894841775 * a - 1.2914855480 * b) ** 3;
+  return [
+    4.0767416621 * l - 3.3077115913 * m + 0.2309699292 * s,
+    -1.2684380046 * l + 2.6097574011 * m - 0.3413193965 * s,
+    -0.0041960863 * l - 0.7034186147 * m + 1.7076147010 * s,
+  ];
+}
+const inGamut = c => linear(c).every(v => v >= -0.001 && v <= 1.001);
+const luminance = c => {
+  const [r, g, b] = linear(c).map(v => Math.min(1, Math.max(0, v)));
+  return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+};
+function contrast(x, y) {
+  const [a, b] = [luminance(x), luminance(y)].sort((p, q) => q - p);
+  return (a + 0.05) / (b + 0.05);
+}
+
+// MARK: The app's colors (theme.rs), light and "Warm graphite"
+
+const THEMES = {
+  light: {
+    vars: {
+      'frame-top': 'oklch(0.620 0.120 225)', 'frame-bottom': 'oklch(0.420 0.140 258)',
+      'toolbar-text': 'oklch(0.970 0.020 230)', 'tab-pill': 'oklch(0.970 0.020 230)', 'tab-pill-text': 'oklch(0.420 0.140 258)',
+      background: 'oklch(0.984 0.005 240)', sheet: 'oklch(1 0 0)', separator: 'oklch(0.925 0.008 240)',
+      text: 'oklch(0.250 0.020 255)', secondary: 'oklch(0.520 0.020 250)', border: 'oklch(0.880 0.010 240)',
+      heading: 'oklch(0.440 0.020 252)', 'drawer-shadow': 'oklch(0.300 0.050 255 / 0.40)',
+      'shadow-card': '0 0 0 0.5px oklch(0.3 0.05 255 / 0.055), 0 1px 6px oklch(0.3 0.05 255 / 0.06), 0 3px 16px -2px oklch(0.3 0.05 255 / 0.04)',
+    },
+    sheet: [1, 0, 0], text: [0.250, 0.020, 255], quote: [0.520, 0.020, 250],
+    accent: [0.580, 0.160, 250],
+    drawers: { archive: ['oklch(1 0 0)', 'oklch(0.440 0.020 252)', 'oklch(0.880 0.010 240)'], sort: ['oklch(0.880 0.155 93)', 'oklch(0.360 0.080 75)'], back: ['oklch(0.635 0.195 27)', 'oklch(0.990 0.010 25)'] },
+  },
+  dark: {
+    vars: {
+      'frame-top': 'oklch(0.420 0.070 225)', 'frame-bottom': 'oklch(0.290 0.080 258)',
+      'toolbar-text': 'oklch(0.910 0.018 230)', 'tab-pill': 'oklch(0.225 0.009 70)', 'tab-pill-text': 'oklch(0.910 0.018 230)',
+      background: 'oklch(0.215 0.005 70)', sheet: 'oklch(0.250 0.006 70)', separator: 'oklch(0.295 0.006 70)',
+      text: 'oklch(0.880 0.010 85)', secondary: 'oklch(0.705 0.011 75)', border: 'oklch(0.355 0.007 70)',
+      heading: 'oklch(0.770 0.010 80)', 'drawer-shadow': 'oklch(0 0 0 / 0.45)',
+      'shadow-card': '0 0 0 0.5px oklch(0 0 0 / 0.25), 0 1px 6px oklch(0 0 0 / 0.27), 0 3px 16px -2px oklch(0 0 0 / 0.18)',
+    },
+    sheet: [0.250, 0.006, 70], text: [0.880, 0.010, 85], quote: [0.705, 0.011, 75],
+    accent: [0.720, 0.130, 240],
+    drawers: { archive: ['oklch(0.250 0.006 70)', 'oklch(0.770 0.010 80)', 'oklch(0.355 0.007 70)'], sort: ['oklch(0.760 0.125 90)', 'oklch(0.240 0.045 80)'], back: ['oklch(0.580 0.140 27)', 'oklch(0.950 0.012 25)'] },
+  },
+};
+
+// MARK: The ways: a link color for each theme, and how it's marked besides by default
+
+const WAYS = [
+  { n: 1, name: 'As now: the accent', mark: 'none',
+    light: [0.580, 0.160, 250], dark: [0.720, 0.130, 240],
+    short: 'the buttons’ blue, nothing else marking it',
+    note: 'Today’s: the accent, as on the buttons, the pills and the unread corner. On white it’s just under 4.5:1; on the warm graphite it reads, but its cool blue sits apart from the warm page.' },
+  { n: 2, name: 'Deeper blue', mark: 'none',
+    light: [0.500, 0.160, 255], dark: [0.790, 0.110, 240],
+    short: 'the same blue, darker on white, lighter on graphite',
+    note: 'The accent’s hue, taken down on white (past 6:1) and up on graphite: a link reads as the app’s blue still, with the contrast of text. Against the near-black text it stands out less, so it may want the hairline.' },
+  { n: 3, name: 'Ink', mark: 'hairline',
+    light: [0.455, 0.155, 264], dark: [0.800, 0.090, 262],
+    short: 'a blue-violet ink, a hairline under it',
+    note: 'Fountain-pen ink: a little toward violet, less bright, so it sits in the text as if written there, a hairline in its lighter tint under it to tell it from the words. Apart from the buttons’ blue, so a link isn’t taken for a control.' },
+  { n: 4, name: 'Ocean', mark: 'none',
+    light: [0.505, 0.095, 226], dark: [0.810, 0.095, 222],
+    short: 'the toolbar’s ocean, toward teal',
+    note: 'The frame’s ocean blue, leaning to teal: calmer than the accent, still clearly a link. On the warm graphite it’s a cooler sea-glass. Its own hue, so the accent stays the buttons’.' },
+  { n: 5, name: 'Text, underlined', mark: 'hairline',
+    light: [0.330, 0.060, 255], dark: [0.860, 0.040, 240],
+    short: 'nearly the text’s color, the underline saying it',
+    note: 'A link nearly in the text’s own color, a touch of blue, the underline doing the telling: the most contrast there is, and the quietest page. Best for long letters full of links.' },
+  { n: 6, name: 'Tinted', mark: 'tint',
+    light: [0.480, 0.140, 252], dark: [0.820, 0.090, 245],
+    short: 'a deeper blue, its tint behind it',
+    note: 'A deeper blue with the faintest wash of its tint behind it, as a highlighter would leave: easy to spot when skimming, and a bigger target for the mouse. The wash shows on hover in the other ways.' },
+];
+
+// MARK: The messages
+
+const MESSAGES = {
+  maria: {
+    subject: 'Re: The redesign, second round', who: 'Maria Chen', when: '10:42',
+    body: `
+      <p>Hi,</p>
+      <p>The second round is up: <a>acme-design.com/waterway/round-2</a>. I followed your notes from Tuesday, and the drawers are now in the <a>style guide</a> too, with the colors you picked.</p>
+      <p>What changed:</p>
+      <ul>
+        <li>The logo’s wave is thinner (files on the <a>shared drive</a>)</li>
+        <li>Reading view: bigger type, see <a>the comparison</a></li>
+        <li>Dark mode is now warm graphite, as in <a>this board</a></li>
+      </ul>
+      <p>Sarah has the invoice for the first round, <span class="mono">sarah@millerlabs.io</span>, if you need it again. The fonts’ licenses are at <a>https://fonts.google.com/specimen/Atkinson+Hyperlegible+Next</a>.</p>
+      <div class="q">
+        <p>On Tuesday, you wrote:</p>
+        <p>The first round is great. Could the drawers be less loud? Something like <a>the mockup in the repo</a>.</p>
+      </div>
+      <p class="sig">-- <br>Maria Chen · Acme Design<br><a>acme-design.com</a></p>`,
+  },
+  byte: {
+    subject: 'Weekly Byte #142: Rust in the kernel, again', who: 'Weekly Byte', when: 'Mon',
+    body: `
+      <p><b>This week</b></p>
+      <p>The <a>second batch of Rust drivers</a> landed in 6.14, and <a>Asahi’s GPU driver</a> is on its way. Greg’s <a>talk at Kernel Recipes</a> explains why the bindings took so long.</p>
+      <ul>
+        <li><a>Zed’s new renderer</a>: Metal on macOS, Vulkan on Linux, the same gpui</li>
+        <li><a>SQLite 3.48</a> brings JSONB to the shell</li>
+        <li>An <a>interview with the JMAP authors</a>, ten years on</li>
+      </ul>
+      <p><b>Tool of the week</b>: <a>jj</a>, a Git-compatible VCS where the working copy is a commit. Start with <a>Steve’s tutorial</a>.</p>
+      <p class="sig">You’re getting this because you subscribed at <a>weeklybyte.dev</a>. <a>Unsubscribe</a> · <a>View in the browser</a></p>`,
+  },
+};
+
+// MARK: State
+
+const saved = JSON.parse(localStorage.getItem('waterway-link-color') || '{}');
+const state = Object.assign({ view: 'one', theme: 'light', way: 3, mark: null, message: 'maria', tweaks: {} }, saved);
+// The address can say what to show: #theme=dark&view=all&way=2&message=byte.
+for (const [k, v] of new URLSearchParams(location.hash.slice(1))) {
+  if (k in state) state[k] = k === 'way' ? +v : v;
+}
+const save = () => localStorage.setItem('waterway-link-color', JSON.stringify(state));
+const way = n => WAYS.find(w => w.n === n);
+// The way's color in `theme`, as tweaked.
+const colorOf = (n, theme) => (state.tweaks[n] && state.tweaks[n][theme]) || way(n)[theme];
+const markOf = n => (n === state.way && state.mark) || way(n).mark;
+
+function linkVars(n, theme) {
+  const c = colorOf(n, theme);
+  const t = THEMES[theme];
+  return `--link:${css(c)};--link-line:${cssA(c, 0.45)};--link-tint:${cssA(c, theme === 'light' ? 0.09 : 0.16)}`;
+}
+function themeVars(theme) {
+  const t = THEMES[theme];
+  const dr = t.drawers;
+  return Object.entries(t.vars).map(([k, v]) => `--${k}:${v}`).join(';');
+}
+
+// MARK: Drawing
+
+const ICON = {
+  back: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m15 18-6-6 6-6"/></svg>',
+  spam: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 13c0 5-3.5 7.5-7.66 8.95a1 1 0 0 1-.67-.01C7.5 20.5 4 18 4 13V6a1 1 0 0 1 1-1c2 0 4.5-1.2 6.24-2.72a1.17 1.17 0 0 1 1.52 0C14.51 3.81 17 5 19 5a1 1 0 0 1 1 1z"/><path d="M12 8v4"/><path d="M12 16h.01"/></svg>',
+  ban: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><path d="m4.9 4.9 14.2 14.2"/></svg>',
+  trash: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 6h18"/><path d="M19 6v14c0 1-1 2-2 2H7c-1 0-2-1-2-2V6"/><path d="M8 6V4c0-1 1-2 2-2h4c1 0 2 1 2 2v2"/></svg>',
+};
+
+function windowHtml(theme) {
+  const m = MESSAGES[state.message];
+  const dr = THEMES[theme].drawers;
+  const drawer = ([bg, on, edge], name, extra = '') =>
+    `<div class="dr" style="--bg:${bg};--on:${on};--edge:${edge || 'transparent'}">${name}${extra}</div>`;
+  const icon = svg => `<div class="dr icon" style="--bg:${dr.archive[0]};--on:${THEMES[theme].vars.secondary};--edge:${dr.archive[2]}">${svg}</div>`;
+  return `
+    <div class="win" data-mark="${markOf(state.way)}" style="${themeVars(theme)};${linkVars(state.way, theme)}">
+      <div class="bar">
+        <div class="lights"><i></i><i></i><i></i></div>
+        <div class="back">${ICON.back}Inbox</div>
+        <div class="tabs"><span class="tab open">Inbox</span><span class="tab">Writings</span><span class="tab">News</span><span class="tab">Contacts</span></div>
+      </div>
+      <div class="page">
+        <div class="scroll"><div class="col mp">
+          <h1>${m.subject}</h1>
+          <div class="sw">
+            <div class="who"><div class="pic"></div><b>${m.who}</b><span>${m.when}</span></div>
+            <div class="sheet">
+              <div class="memo"><div class="r"><span>To</span><span><b>you</b></span></div></div>
+              ${m.body}
+            </div>
+          </div>
+        </div></div>
+        <div class="mist"></div>
+        <div class="drawers">
+          ${drawer(dr.archive, 'Archive')}
+          ${drawer(dr.sort, 'Sort through', ' <span class="cnt">9</span>')}
+          ${drawer(dr.back, 'Get back to', ' <span class="cnt">1</span>')}
+          ${icon(ICON.spam)}${icon(ICON.ban)}${icon(ICON.trash)}
+        </div>
+      </div>
+    </div>`;
+}
+
+// The numbers: against the sheet and the text. Underlined or tinted, a link needn't differ
+// from the text by its color alone: that number's only for reading then.
+function numbers(n, theme) {
+  const c = colorOf(n, theme);
+  const t = THEMES[theme];
+  const r = (x, target) => {
+    const v = contrast(c, x);
+    const kind = target === null ? '' : v >= target ? 'ok' : 'low';
+    return `<span class="ratio ${kind}">${v.toFixed(2)}:1</span>`;
+  };
+  const gamut = inGamut(c) ? '' : ' <span class="ratio low">outside sRGB</span>';
+  const accent = contrast(t.accent, t.sheet);
+  const marked = markOf(n) === 'hairline' || markOf(n) === 'tint';
+  return { c, sheet: r(t.sheet, 4.5), text: r(t.text, marked ? null : 3), marked, gamut, accent };
+}
+
+function valuesHtml() {
+  return ['light', 'dark'].map(theme => {
+    const n = numbers(state.way, theme);
+    const t = THEMES[theme];
+    return `<div class="card">
+      <h4>${theme === 'light' ? 'Light' : 'Warm graphite'}</h4>
+      <span class="sw" style="background:${css(n.c)}"></span><code>link: oklch(${n.c[0].toFixed(3)}, ${n.c[1].toFixed(3)}, ${n.c[2].toFixed(0)}.).into(),</code>${n.gamut}<br>
+      on the sheet ${n.sheet} <span style="color:var(--muted)">(4.5:1 for text; the accent now ${n.accent.toFixed(2)}:1)</span><br>
+      against the text ${n.text} <span style="color:var(--muted)">(${n.marked ? 'marked besides its color: no need' : '3:1 for a link with nothing but its color'})</span>
+    </div>`;
+  }).join('');
+}
+
+function boardHtml() {
+  const m = MESSAGES.maria;
+  const side = (n, theme) => {
+    const num = numbers(n, theme);
+    return `<div class="side" data-mark="${markOf(n)}" style="${themeVars(theme)};${linkVars(n, theme)}">
+      <div class="win" data-mark="${markOf(n)}" style="height:auto;background:none;box-shadow:none;border-radius:0;${themeVars(theme)};${linkVars(n, theme)}">
+        <div class="sheet">
+          <p>The second round is up: <a>acme-design.com/waterway/round-2</a>. The drawers are in the <a>style guide</a> now, with the colors you picked.</p>
+          <div class="q"><p>Something like <a>the mockup in the repo</a>.</p></div>
+        </div>
+      </div>
+      <div class="nums">sheet ${num.sheet} · text ${num.text}${num.gamut}</div>
+    </div>`;
+  };
+  return `<div class="board">${WAYS.map(w => `
+    <div class="tile" data-n="${w.n}">
+      <h3>${w.n}. ${w.name} <span>${w.short}</span></h3>
+      <div class="two">${side(w.n, 'light')}${side(w.n, 'dark')}</div>
+    </div>`).join('')}</div>`;
+}
+
+function render() {
+  for (const id of ['view', 'theme', 'mark', 'message']) {
+    const v = id === 'mark' ? markOf(state.way) : state[id];
+    document.querySelectorAll(`#${id} button`).forEach(b => b.classList.toggle('on', b.dataset.v === v));
+  }
+  document.getElementById('nav').innerHTML =
+    `<p class="intro">A link is the accent now: <b>under 4.5:1 on white</b>, and the same blue as the buttons. Six ways, each a color for light and one for dark. <b>All</b> shows them side by side.</p>` +
+    WAYS.map(w => `<button class="item ${w.n === state.way ? 'on' : ''}" data-n="${w.n}">
+      <div class="top"><span class="num">${w.n}</span><span class="name">${w.name}</span>
+      <span class="chips"><i style="background:${css(colorOf(w.n, 'light'))}"></i><i style="background:${css(colorOf(w.n, 'dark'))}"></i></span></div>
+      <p class="tagline">${w.note}</p></button>`).join('');
+  const w = way(state.way);
+  const one = state.view === 'one';
+  document.getElementById('title').innerHTML = one
+    ? `<h2>${w.n}. ${w.name}</h2><span class="by">${w.short}</span>`
+    : `<h2>All</h2><span class="by">light and warm graphite; a click picks one</span>`;
+  document.getElementById('win').innerHTML = one ? windowHtml(state.theme) : boardHtml();
+  document.getElementById('values').innerHTML = one ? valuesHtml() : '';
+  const c = colorOf(state.way, state.theme);
+  ['L', 'C', 'H'].forEach((k, i) => {
+    const input = document.getElementById(k);
+    input.value = c[i];
+    document.getElementById(`${k}-out`).textContent = i === 2 ? c[i].toFixed(0) : c[i].toFixed(3);
+  });
+  document.querySelectorAll('.item, .tile').forEach(el => el.onclick = () => {
+    state.way = +el.dataset.n; state.mark = null; state.view = 'one'; save(); render();
+  });
+  save();
+}
+
+for (const id of ['view', 'theme', 'mark', 'message']) {
+  document.querySelectorAll(`#${id} button`).forEach(b => b.onclick = () => {
+    state[id] = b.dataset.v; save(); render();
+  });
+}
+['L', 'C', 'H'].forEach((k, i) => document.getElementById(k).oninput = e => {
+  const c = [...colorOf(state.way, state.theme)];
+  c[i] = +e.target.value;
+  state.tweaks[state.way] = Object.assign({}, state.tweaks[state.way], { [state.theme]: c });
+  save(); render();
+});
+document.addEventListener('keydown', e => {
+  if (e.metaKey || e.ctrlKey || e.altKey || e.target.tagName === 'INPUT') return;
+  const k = e.key.toLowerCase();
+  if (k === 'j' || k === 'k') {
+    state.way = ((state.way - 1 + (k === 'j' ? 1 : WAYS.length - 1)) % WAYS.length) + 1;
+    state.mark = null;
+  } else if (k === 't') {
+    state.theme = state.theme === 'light' ? 'dark' : 'light';
+  } else if (k === 'r') {
+    delete state.tweaks[state.way]; state.mark = null;
+  } else return;
+  e.preventDefault(); save(); render();
+});
+render();
+</script>
+</body>
+</html>
