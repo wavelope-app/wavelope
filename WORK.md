@@ -20,6 +20,14 @@ Waterway from Phase 5.4 onward. See [TASK.md](TASK.md) for the brief and Git his
 
 ## Done
 
+### 2026-12-14 — Blocked recipients
+
+- [x] The memo has Blocked's icon before a blocked contact's name (`memo::Known`, `Person::blocked`; the log says `Sarah Miller (blocked)`).
+- [x] A reply leaves blocked contacts out of To and Cc (`compose::reply_recipients`); replying to a blocked sender's own message leaves To empty, to fill.
+- [x] Nothing is sent to anyone blocked: `Store::send_draft` refuses a draft with one in To, Cc or Bcc (`Store::blocked_recipients`), and it stays a draft. Compose says why under To ("You blocked Sarah Miller: take them out, or unblock them, to send it."), logging `refused sending to blocked A`, and a blocked contact's pill is red, by name, Blocked's icon in place of their picture (`pills::Kind::Blocked`).
+- Decision: ⌘Return saves the draft before it checks the recipients. The save still pending from the last keystroke cancelled nothing before, and wiped the error 600 ms after typing ("Who is it to?" too).
+- Tests: unit 329 (the memo, the reply, the store's refusal, the blocked pill). Off screen 1231: a new `blocked-recipients` scenario (Sarah blocked from her name in the moodboard's memo, its icon; a reply without her; her red pill put in Cc by hand, ⌘Return refused, what it says still there after the autosave's delay; her × taking her out, then sent). The VM's core, 159 (`target/e2e-vm/20261214-100727/`).
+
 ### 2026-12-14: Phase 5.6: Contacts that move (branch `phase-5.6`)
 
 - [x] On a contact's card, "Their mail goes to" says Inbox, not Sort through; the switch logs `moved contact N to inbox` (or `news`).
