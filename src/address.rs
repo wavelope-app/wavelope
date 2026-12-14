@@ -33,7 +33,7 @@ impl Address {
         let name = self.name.trim();
         if name.is_empty() {
             None
-        } else if name.contains([',', ';', '<', '>', '"', '\\']) {
+        } else if name.contains(['@', ',', ';', '<', '>', '"', '\\']) {
             let escaped = name.replace('\\', "\\\\").replace('"', "\\\"");
             Some(format!("\"{escaped}\""))
         } else {
@@ -109,26 +109,25 @@ fn unquoted(text: &str) -> impl Iterator<Item = (usize, char)> + '_ {
     })
 }
 
-fn delimiter(text: &str, wanted: char) -> Option<usize> {
-    unquoted(text)
-        .filter_map(|(i, ch)| (ch == wanted).then_some(i))
-        .last()
-}
-
 fn parse_one(part: &str) -> Option<Address> {
     let part = part.trim();
     if part.is_empty() {
         return None;
     }
-    if let (Some(open), Some(close)) = (delimiter(part, '<'), delimiter(part, '>'))
-        && open < close
+    // Keep malformed input intact so editing or saving a pill cannot silently
+    // discard a recipient or turn an incomplete address into a valid one.
+    let mut brackets = unquoted(part).filter(|(_, c)| matches!(c, '<' | '>'));
+    if let (Some((open, '<')), Some((close, '>')), None) =
+        (brackets.next(), brackets.next(), brackets.next())
+        && close + 1 == part.len()
+        && !unquoted(&part[..open]).any(|(_, c)| c == '@')
     {
-        return Some(Address {
-            name: name_of(&part[..open]),
-            email: part[open + 1..close].trim().to_string(),
-        });
+        return Some(Address::new(
+            name_of(&part[..open]),
+            part[open + 1..close].trim(),
+        ));
     }
-    Some(Address::new("", part.trim_matches('"')))
+    Some(Address::new("", part))
 }
 
 /// The name before an address: unquoted, if it's in quotes.
@@ -235,6 +234,23 @@ mod tests {
                 std::slice::from_ref(&address)
             );
         }
+    }
+
+    #[test]
+    fn ambiguous_recipients_stay_invalid_even_after_editing_a_pill() {
+        for input in [
+            "A <a@example.com> b@example.com",
+            "A <a@example.com> B <b@example.com>",
+            "a@example.com <b@example.com>",
+            r#""a@example.com"#,
+            r#"a@example.com""#,
+        ] {
+            let saved = header_list(&parse_list(input));
+            assert_eq!(saved, input);
+            assert!(validate_recipients(&saved, "", "").is_err());
+        }
+        let address = Address::new("support@example.org", "desk@example.com");
+        assert_eq!(parse_list(&address.header()), [address]);
     }
 
     #[test]

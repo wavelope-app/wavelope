@@ -205,7 +205,8 @@ impl Store {
             _ => Role::Received,
         };
         // Mine (sent, a draft) has no sender to approve, nor has mail without an address.
-        let sender = if role != Role::Received || email.from.email.trim().is_empty() {
+        let sender = if role != Role::Received || !crate::address::is_valid(email.from.email.trim())
+        {
             None
         } else {
             Some(self.upsert_sender(&email.from, email.received_at)?)
@@ -667,26 +668,25 @@ impl Store {
     /// all, anything in Spam (spam goes before who sent it: a known sender's name on it may be
     /// a lie), an error reading it.
     pub fn remote_content(&self, email: &Email) -> RemoteContent {
-        if email.is_outgoing() {
-            return RemoteContent::Allowed;
-        }
-        // Where its thread is now, not where it was as it was read.
-        let in_spam = self
+        // Read role, filing and trust in one snapshot, even with a concurrent sync.
+        let allowed = self
             .connection
             .prepare_cached(
-                "SELECT t.mailbox IS 'junk' FROM emails e JOIN threads t ON t.id = e.thread_id
-                 WHERE e.id = ?1",
+                "SELECT e.role IN ('sent', 'draft') OR
+                    (e.role = 'received' AND t.mailbox IS NOT 'junk'
+                     AND c.approved AND NOT c.blocked AND NOT c.me)
+             FROM emails e JOIN threads t ON t.id = e.thread_id
+             LEFT JOIN contact_addresses a ON a.id = e.from_address_id
+             LEFT JOIN contacts c ON c.id = a.contact_id
+             WHERE e.id = ?1 AND e.from_address = ?2",
             )
-            .and_then(|mut statement| statement.query_row([email.id], |row| row.get(0)));
-        if !matches!(in_spam, Ok(false)) {
-            return RemoteContent::Blocked;
-        }
-        // Mail that came in from an address of mine may not be mine: anyone can write my
-        // address on theirs (Phase 6 can tell from its signature).
-        match self.sender_of(email.id) {
-            Ok(Some(sender)) if sender.approved && !sender.blocked && !sender.me => {
-                RemoteContent::Allowed
-            }
+            .and_then(|mut statement| {
+                statement.query_row(params![email.id, email.from.email], |row| {
+                    row.get::<_, bool>(0)
+                })
+            });
+        match allowed {
+            Ok(true) => RemoteContent::Allowed,
             _ => RemoteContent::Blocked,
         }
     }

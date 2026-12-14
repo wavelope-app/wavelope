@@ -247,6 +247,9 @@ impl Store {
                     bail!("a message header contains a line break or null character");
                 }
             }
+            if !address::is_valid(&email.from.email) {
+                bail!("invalid sender address");
+            }
             address::validate_recipients(&email.to, &email.cc, &email.bcc)
                 .map_err(anyhow::Error::msg)?;
             // Nothing goes to anyone blocked.

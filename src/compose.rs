@@ -199,13 +199,20 @@ fn reply_recipients(
     } else {
         let reply_to = address::parse_list(&email.reply_to);
         let to = if reply_to.is_empty() {
-            vec![email.from.clone()]
+            // A malformed From must never expand into several recipients on save.
+            address::is_valid(&email.from.email)
+                .then(|| email.from.clone())
+                .into_iter()
+                .collect()
         } else {
             reply_to
         };
         (
             to,
-            address::parse_list(&format!("{}, {}", email.to, email.cc)),
+            address::parse_list(&email.to)
+                .into_iter()
+                .chain(address::parse_list(&email.cc))
+                .collect(),
         )
     };
     let mut taken: Vec<String> = mine.iter().map(|mine| mine.to_lowercase()).collect();
@@ -2259,6 +2266,17 @@ mod tests {
         assert_eq!((forward.draft.to.as_str(), forward.focus), ("", Field::To));
         assert_eq!(forward.draft.language, Language::Slovak);
         assert_eq!(forward.draft.in_reply_to, None);
+    }
+
+    #[test]
+    fn a_malformed_sender_cannot_expand_into_reply_recipients() {
+        let (store, id) = store_with_message("");
+        let mut email = store.email(id).unwrap().unwrap();
+        email.from.email = "a@example.com,b@example.com".into();
+        email.to = r#""unfinished"#.into();
+        let (to, cc) = reply_recipients(&email, &[], |_| false);
+        assert!(to.is_empty());
+        assert!(cc.contains(&Address::new("Eva", "eva@example.com")));
     }
 
     #[test]

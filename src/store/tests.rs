@@ -46,6 +46,12 @@ fn remote_content_loads_only_for_my_own_mail_and_approved_senders_out_of_spam() 
         remote(&store.email(sent).unwrap().unwrap()),
         RemoteContent::Allowed
     );
+    let mut stale = from("maria@acme-design.com");
+    stale.from.email = "different@example.org".into();
+    assert_eq!(remote(&stale), RemoteContent::Blocked);
+    let mut forged = from("emma@talenthub.io");
+    forged.role = Role::Sent;
+    assert_eq!(remote(&forged), RemoteContent::Blocked);
     // In Spam, nothing loads, even an approved sender's; out of it, theirs does again.
     let maria = from("maria@acme-design.com");
     store
@@ -3463,4 +3469,33 @@ fn an_imported_draft_restores_its_original_attachments_headers_and_pending_edits
             .unwrap(),
         "<parent@example.com>"
     );
+}
+
+#[test]
+fn incoming_mail_cannot_name_my_identity_or_supply_multiple_from_addresses() {
+    let store = Store::open_in_memory().unwrap();
+    let me = Address::new("", "me@example.com");
+    store.set_identity(&me).unwrap();
+    let id = store
+        .insert_incoming(&Incoming {
+            from: Address::new("Forged", &me.email),
+            ..incoming("", "Hello", "", 0)
+        })
+        .unwrap();
+    assert_eq!(store.identity().unwrap(), me);
+    assert_eq!(
+        store.remote_content(&store.email(id).unwrap().unwrap()),
+        RemoteContent::Blocked
+    );
+    for bad in [
+        "a@example.com,b@example.com",
+        "a@example.com\nb@example.com",
+    ] {
+        let id = store.insert_incoming(&incoming(bad, "", "", 1)).unwrap();
+        assert_eq!(
+            store.remote_content(&store.email(id).unwrap().unwrap()),
+            RemoteContent::Blocked
+        );
+        assert_eq!(store.contact_of(bad).unwrap(), None);
+    }
 }

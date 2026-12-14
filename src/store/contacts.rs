@@ -288,7 +288,7 @@ impl Store {
                 self.connection.execute(
                     "UPDATE contacts SET
                          first_seen_at = min(coalesce(first_seen_at, ?2), ?2),
-                         name = CASE WHEN name = '' THEN ?3 ELSE name END
+                         name = CASE WHEN NOT me AND name = '' THEN ?3 ELSE name END
                      WHERE id = ?1",
                     params![id, at, from.name.trim()],
                 )?;
