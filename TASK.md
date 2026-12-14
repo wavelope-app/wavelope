@@ -274,6 +274,8 @@ Moving News to Get back to, for example, is problematic, because there is no way
 
 ### Phase 5.6
 
+HTML mockup on improving the contrast and tint of the link color in email bodies.
+
 HTML mockup of the unread email corner also in the bottom left. Variations with email lists having it too vs. only thread view having it.
 
 ### Phase 5.7
