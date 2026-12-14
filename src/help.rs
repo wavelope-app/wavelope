@@ -38,6 +38,10 @@ const SECTIONS: &[Section] = &[
                 &["⇧⌥A", "⇧⌥S", "⇧⌥D"],
                 "Open News's archive, latest news, Read later",
             ),
+            (
+                &["⌘⇧A", "⌘⇧S", "⌘⇧D"],
+                "Open Contacts' Approved, New senders, Blocked",
+            ),
             (&["Q"], "Approve the sender (in Spam, out of it too)"),
             (&["M"], "Mark read, or unread"),
             (

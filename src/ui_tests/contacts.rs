@@ -107,6 +107,34 @@ pub fn run(ui: &mut Ui) -> Checked {
     let selected = ui.log_since(&format!("selected contact {first}"));
     ui.check("its first selected", selected)?;
 
+    ui.step("⌘⇧A, ⌘⇧S and ⌘⇧D open its drawers from anywhere, as their keycaps say");
+    ui.key_logs(
+        "cmd-shift-s",
+        "⌘⇧S: New senders",
+        "showed drawer new senders",
+    )?;
+    ui.key_logs(
+        "cmd-shift-d",
+        "⌘⇧D: Blocked",
+        "showed drawer blocked senders",
+    )?;
+    ui.key_logs("cmd-1", "⌘1: the Inbox", "showed tab inbox")?;
+    ui.key_logs(
+        "cmd-shift-s",
+        "⌘⇧S from the Inbox: New senders",
+        "showed drawer new senders",
+    )?;
+    let pulled_out = ui.pulled_out();
+    ui.equals("its drawer pulled out", pulled_out.as_str(), "new senders")?;
+    ui.key_logs("/", "/ opens the search", "showed search")?;
+    ui.key_logs(
+        "cmd-shift-a",
+        "⌘⇧A from the search's field: Approved",
+        "showed drawer approved",
+    )?;
+    ui.wait(Duration::from_millis(600));
+    ui.shot("contacts-keycaps");
+
     ui.step("The keys go through it as through a list, h and l from letter to letter");
     ui.key_logs(
         "j",

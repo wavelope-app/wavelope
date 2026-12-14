@@ -6,7 +6,8 @@
 //! ⇧, the same key opens that drawer (`⇧A`, `⇧S`, … `⇧⌫`). In News's drawers, `a`, `s` and `d`
 //! sort a newsletter into its archive, the latest news and Read later, and ⇧⌥ with them opens
 //! those from anywhere (`⇧⌥A`, `⇧⌥S`, `⇧⌥D`), as ⌥ with `s` and `d` opens Writings' Sent and
-//! Drafts. Moving an approved sender's mail to Spam, or blocking them, asks first. `q` approves a
+//! Drafts, and ⌘⇧ with `a`, `s` and `d` Contacts' Approved, New senders and Blocked. Moving an
+//! approved sender's mail to Spam, or blocking them, asks first. `q` approves a
 //! new sender, `w` writes a new message (⌘N anywhere), `⇧N` moves the sender's mail to News,
 //! after asking (and in News, takes them out of it).
 //!
@@ -89,6 +90,9 @@ actions!(
         ShowReadLater,
         ShowWritings,
         ShowContacts,
+        ShowApproved,
+        ShowNewSenders,
+        ShowBlockedSenders,
         EditContact,
         NewContact,
         NextDrawer,
@@ -223,6 +227,7 @@ pub fn bind_keys(cx: &mut App) {
     let any = Some("Mail && !Compose && !Modal");
     let reading = Some("EmailView && !TextField");
     let tabs = Some("MainWindow && !TextField && !Modal");
+    let contact_drawers = Some("MainWindow && !Modal");
     let menu = Some("MoreMenu");
     // The tabs by their digits, with ⌘ (the View menu shows them).
     cx.bind_keys(
@@ -311,6 +316,11 @@ pub fn bind_keys(cx: &mut App) {
         show_binding("alt-shift-a", Mailbox::NewsArchive, tabs),
         show_binding("alt-shift-s", Mailbox::News, tabs),
         show_binding("alt-shift-d", Mailbox::ReadLater, tabs),
+        // ⌘⇧A, ⌘⇧S and ⌘⇧D open Contacts' drawers, Approved, New senders and Blocked, from a
+        // text field too: no field types with ⌘.
+        KeyBinding::new("cmd-shift-a", ShowApproved, contact_drawers),
+        KeyBinding::new("cmd-shift-s", ShowNewSenders, contact_drawers),
+        KeyBinding::new("cmd-shift-d", ShowBlockedSenders, contact_drawers),
         // Tab and ⇧Tab cycle the visible drawers. ⌥Tab and ⇧⌥Tab cycle the toolbar tabs.
         KeyBinding::new("tab", NextDrawer, tabs),
         KeyBinding::new("shift-tab", PreviousDrawer, tabs),

@@ -2350,6 +2350,16 @@ impl Render for Root {
             .on_action(
                 cx.listener(|this, _: &ShowContacts, window, cx| this.show_contacts(window, cx)),
             )
+            // ⌘⇧A, ⌘⇧S, ⌘⇧D: Contacts' drawers, from anywhere.
+            .on_action(cx.listener(|this, _: &ShowApproved, window, cx| {
+                this.show_contact_group(ContactStatus::Known, window, cx)
+            }))
+            .on_action(cx.listener(|this, _: &ShowNewSenders, window, cx| {
+                this.show_contact_group(ContactStatus::New, window, cx)
+            }))
+            .on_action(cx.listener(|this, _: &ShowBlockedSenders, window, cx| {
+                this.show_contact_group(ContactStatus::Blocked, window, cx)
+            }))
             .on_action(
                 cx.listener(|this, _: &EditContact, window, cx| this.edit_contact(window, cx)),
             )

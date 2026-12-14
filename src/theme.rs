@@ -698,6 +698,7 @@ icons!(
     "chevron-left",
     "chevron-right",
     "circle-help",
+    "command",
     "contrast",
     "ellipsis-vertical",
     "eye-off",

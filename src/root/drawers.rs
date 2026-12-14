@@ -13,7 +13,8 @@
 //! search results (the Inbox's), and a message's page from any of them; Writings' over a message
 //! being written on a page of its own; not while a reply's being written at the bottom of a
 //! thread. Contacts' are its groups, Approved, New senders and Blocked, white too, sharing the
-//! row: over the index, a contact's page and a message opened from it.
+//! row, each with the keys that open it from anywhere (⌘⇧A, ⌘⇧S, ⌘⇧D): over the index, a
+//! contact's page and a message opened from it.
 //!
 //! They're level, in their full color, a little shadow under each ("Level"), but on a drawer's
 //! list, where that drawer is pulled out: taller, a shadow under it on the page; and on a
@@ -24,10 +25,10 @@
 //! through's and Get back to's, the latest news' and Read later's, read or not, a check when
 //! they're empty; Drafts' and Contacts' groups', 0 too: `Drawer::tally`, `drawer CODE holds N` as
 //! one changes), and on its right, in keycaps as wide on every one: on the Inbox's, the key that
-//! moves the selected message into it; on Writings' and News's, the keys that open it, ⇧ and ⌥
-//! each its icon (`Keys`). A click opens it (Tab and ⇧Tab go from one to the next too). Empty,
-//! Sort through and Get back to (and the latest news and Read later) are white (the page's own
-//! color in the dark), a hairline round them, and only their check is green
+//! moves the selected message into it; on Writings', News's and Contacts', the keys that open it,
+//! ⌘, ⇧ and ⌥ each its icon (`Keys`). A click opens it (Tab and ⇧Tab go from one to the next
+//! too). Empty, Sort through and Get back to (and the latest news and Read later) are white (the
+//! page's own color in the dark), a hairline round them, and only their check is green
 //! (`references/drawers-empty.html`, Empty); the archives, Spam, Blocked and the Trash look like
 //! that always.
 //!
@@ -55,7 +56,7 @@ use crate::flight::{self, ease_in_out, ease_out};
 use crate::format;
 use crate::layout;
 use crate::navigation::{Drawer, Tab, Tally};
-use crate::store::{Contact, Mailbox};
+use crate::store::{Contact, ContactStatus, Mailbox};
 use crate::theme::{Theme, UI_SCALE, ui_px};
 use crate::ui::{self, icon};
 
@@ -103,9 +104,10 @@ fn archive_width() -> f32 {
     icons * icon_drawer_width() + (icons - 1.) * GAP
 }
 
-/// The keys on a drawer, each in a keycap of its own: ⇧ and ⌥ (each its icon), then its key.
+/// The keys on a drawer, each in a keycap of its own: ⌘, ⇧ and ⌥ (each its icon), then its key.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 struct Keys {
+    command: bool,
     shift: bool,
     option: bool,
     key: &'static str,
@@ -114,6 +116,7 @@ struct Keys {
 impl Keys {
     fn plain(key: &'static str) -> Self {
         Keys {
+            command: false,
             shift: false,
             option: false,
             key,
@@ -121,23 +124,32 @@ impl Keys {
     }
 
     /// The keycaps' icons and letters, left to right: `None` a letter, `Some` an icon and its
-    /// size, as tall as the letter looks (⇧'s arrow fills less of its square than ⌥ does).
+    /// size, as tall as the letter looks (⇧'s arrow fills less of its square than ⌘ and ⌥ do).
     fn caps(self) -> impl Iterator<Item = (Option<(&'static str, f32)>, &'static str)> {
+        let command = (self.command).then_some((Some(("icons/command.svg", 12.)), "⌘"));
         let shift = (self.shift).then_some((Some(("icons/arrow-big-up.svg", 15.)), "⇧"));
         let option = (self.option).then_some((Some(("icons/option.svg", 12.)), "⌥"));
-        shift.into_iter().chain(option).chain([(None, self.key)])
+        (command.into_iter().chain(shift).chain(option)).chain([(None, self.key)])
     }
 }
 
 /// The keys on a drawer (`Keys`). The Inbox's: the key that moves a message into it, left to
 /// right on the keyboard as they are along the page (with ⇧, it opens the drawer: `keys.rs`).
-/// Writings' and News's: the keys that open it from anywhere, ⌥ and ⇧⌥ with Writings' `s` and
-/// `d`, News's `a`, `s` and `d` (which, plain, move a newsletter into them, as into the Inbox's).
-fn keys(mailbox: Mailbox) -> Keys {
-    let open = |shift, key| Keys {
+/// Writings', News's and Contacts': the keys that open it from anywhere, ⌥ and ⇧⌥ with Writings'
+/// `s` and `d`, News's `a`, `s` and `d` (which, plain, move a newsletter into them, as into the
+/// Inbox's), ⌘⇧ with Contacts' `a`, `s` and `d`.
+fn keys(drawer: Drawer) -> Keys {
+    let open = |command, shift, option, key| Keys {
+        command,
         shift,
-        option: true,
+        option,
         key,
+    };
+    let mailbox = match drawer {
+        Drawer::Mail(mailbox) => mailbox,
+        Drawer::Contacts(ContactStatus::Known) => return open(true, true, false, "A"),
+        Drawer::Contacts(ContactStatus::New) => return open(true, true, false, "S"),
+        Drawer::Contacts(ContactStatus::Blocked) => return open(true, true, false, "D"),
     };
     match mailbox {
         Mailbox::Archive => Keys::plain("A"),
@@ -146,11 +158,11 @@ fn keys(mailbox: Mailbox) -> Keys {
         Mailbox::Junk => Keys::plain("X"),
         Mailbox::Blocked => Keys::plain("E"),
         Mailbox::Trash => Keys::plain("⌫"),
-        Mailbox::Sent => open(false, "S"),
-        Mailbox::Drafts => open(false, "D"),
-        Mailbox::NewsArchive => open(true, "A"),
-        Mailbox::News => open(true, "S"),
-        Mailbox::ReadLater => open(true, "D"),
+        Mailbox::Sent => open(false, false, true, "S"),
+        Mailbox::Drafts => open(false, false, true, "D"),
+        Mailbox::NewsArchive => open(false, true, true, "A"),
+        Mailbox::News => open(false, true, true, "S"),
+        Mailbox::ReadLater => open(false, true, true, "D"),
     }
 }
 
@@ -622,35 +634,32 @@ impl Root {
                 .child(format::count(count))
                 .into_any_element(),
         });
-        // Its keys, each in a keycap: the Inbox's moves a message here, Writings' and News's
-        // open it.
-        let keycaps = mailbox.map(keys).map(|keys| {
-            let caps = keys.caps().map(|(glyph, key)| {
-                let keycap = div()
-                    .flex_none()
-                    .w(ui_px(KEYCAP_WIDTH))
-                    .h(ui_px(22.))
-                    .flex()
-                    .items_center()
-                    .justify_center()
-                    .rounded(px(5.))
-                    .border_1()
-                    .border_color(text.opacity(0.40))
-                    .bg(text.opacity(0.10))
-                    .text_size(ui_px(12.))
-                    .font_weight(gpui::FontWeight::SEMIBOLD);
-                match glyph {
-                    Some((path, size)) => keycap.child(icon(path, size * UI_SCALE, text)),
-                    None => keycap.child(key),
-                }
-            });
-            div()
+        // Its keys, each in a keycap: the Inbox's moves a message here, the others' open it.
+        let caps = keys(drawer).caps().map(|(glyph, key)| {
+            let keycap = div()
                 .flex_none()
+                .w(ui_px(KEYCAP_WIDTH))
+                .h(ui_px(22.))
                 .flex()
                 .items_center()
-                .gap(px(KEYCAP_GAP))
-                .children(caps)
+                .justify_center()
+                .rounded(px(5.))
+                .border_1()
+                .border_color(text.opacity(0.40))
+                .bg(text.opacity(0.10))
+                .text_size(ui_px(12.))
+                .font_weight(gpui::FontWeight::SEMIBOLD);
+            match glyph {
+                Some((path, size)) => keycap.child(icon(path, size * UI_SCALE, text)),
+                None => keycap.child(key),
+            }
         });
+        let keycaps = div()
+            .flex_none()
+            .flex()
+            .items_center()
+            .gap(px(KEYCAP_GAP))
+            .children(caps);
         let named = mailbox.is_none_or(Mailbox::named_drawer);
         let code = drawer.code();
         div()
@@ -717,7 +726,7 @@ impl Root {
                 (_, Some(mailbox)) => this.child(icon(drawer_icon(mailbox), ICON, text)),
                 (_, None) => this,
             })
-            .children(keycaps)
+            .child(keycaps)
             .into_any_element()
     }
 }
@@ -732,22 +741,31 @@ mod tests {
     }
 
     #[test]
-    fn the_inbox_s_drawers_show_the_key_into_them_writings_and_news_s_the_keys_to_open_them() {
-        let caps = |mailbox| -> String { keys(mailbox).caps().map(|(_, key)| key).collect() };
-        let icons = |mailbox| {
-            keys(mailbox)
+    fn the_inbox_s_drawers_show_the_key_into_them_the_others_the_keys_to_open_them() {
+        let caps = |drawer| -> String { keys(drawer).caps().map(|(_, key)| key).collect() };
+        let icons = |drawer| {
+            keys(drawer)
                 .caps()
                 .filter(|(icon, _)| icon.is_some())
                 .count()
         };
-        let inbox = Mailbox::DRAWERS.map(caps);
-        assert_eq!(inbox, ["A", "S", "D", "X", "E", "⌫"]);
-        assert!(Mailbox::DRAWERS.iter().all(|mailbox| icons(*mailbox) == 0));
-        assert_eq!(Mailbox::WRITINGS.map(caps), ["⌥S", "⌥D"]);
-        assert_eq!(Mailbox::NEWS.map(caps), ["⇧⌥A", "⇧⌥S", "⇧⌥D"]);
-        // ⇧ and ⌥ are icons, each in a keycap of its own.
-        assert_eq!(icons(Mailbox::Drafts), 1);
-        assert_eq!(icons(Mailbox::ReadLater), 2);
+        let mail = |mailboxes: &[Mailbox]| -> Vec<String> {
+            mailboxes.iter().map(|&m| caps(Drawer::Mail(m))).collect()
+        };
+        assert_eq!(mail(&Mailbox::DRAWERS), ["A", "S", "D", "X", "E", "⌫"]);
+        assert!(
+            Mailbox::DRAWERS
+                .iter()
+                .all(|&m| icons(Drawer::Mail(m)) == 0)
+        );
+        assert_eq!(mail(&Mailbox::WRITINGS), ["⌥S", "⌥D"]);
+        assert_eq!(mail(&Mailbox::NEWS), ["⇧⌥A", "⇧⌥S", "⇧⌥D"]);
+        let contacts = Tab::Contacts.drawer_row().into_iter().map(caps);
+        assert_eq!(contacts.collect::<Vec<_>>(), ["⌘⇧A", "⌘⇧S", "⌘⇧D"]);
+        // ⌘, ⇧ and ⌥ are icons, each in a keycap of its own.
+        assert_eq!(icons(Drawer::Mail(Mailbox::Drafts)), 1);
+        assert_eq!(icons(Drawer::Mail(Mailbox::ReadLater)), 2);
+        assert_eq!(icons(Drawer::Contacts(ContactStatus::Blocked)), 2);
     }
 
     #[test]
