@@ -12,6 +12,16 @@ Waterway from Phase 5.4 onward. See [TASK.md](TASK.md) for the brief and Git his
 
 ## Done
 
+### 2026-12-14 — A spammer's mail goes to Spam (branch `phase-6`)
+
+- [x] The operator's ask, from `/converse`: the Croissant was a spammer, yet its next issue came in to Sort through. The spam flag only changed the sender's picture, their Contacts drawer and remote content, and filing went by where the server put the mail. Now a spammer's mail that comes in to the inbox goes to Spam (`Store::insert_incoming`), after Blocked and before News. The server is told (`mailbox=junk`). Mail the server filed elsewhere stays there.
+- [x] The operator's second ask: as a new sender becomes a spammer, the rest of their threads in Sort through go to Spam too (`Store::file_spammer`), each with `spam_from` Sort through. That's `x` (`mail::mark_spammer`, logged `moved thread N of spammer ADDRESS to spam`, undone with the sender), a message marked spam in another app (`reconcile`), and a new sender's mail that came in as spam. `x` on a spammer's message refiles the rest even when they were one already.
+- [x] The Spammer card says "Their mail goes to Spam, and nothing remote loads from it."
+- Decision: only threads that are all theirs move (`threads_of`), as News does. Their messages in someone else's thread in Sort through stay there.
+- Decision: Not spam on one message doesn't take the sender's other mail out of Spam, as before (Phase 5.8). It makes them a new sender again, so their next mail comes in to Sort through.
+- Known: with several of a spammer's rows marked, `x` moves them all on the first. The rest are refused (`refused spam of email N`) as already in Spam and drop their marks when the list reloads.
+- Tests: unit 374 (`a_spammers_mail_in_sort_through_and_their_later_mail_go_to_spam`, `a_new_senders_mail_come_in_as_spam_takes_the_rest_of_theirs_in_sort_through_along`, `x_on_a_new_sender_s_mail_takes_the_rest_of_theirs_in_sort_through_to_spam`). Off screen 1376 passed. `spam` gained a step: a spammer's next message delivered while it runs (`Ui::deliver`) is in Spam, and `x` on a new sender's second message in Sort through takes the first along, ⌘Z both back (`spammer-gone` shows Sort through 12 → 10). VM core with `spam` 167 passed (`target/e2e-vm/20261214-170643/`).
+
 ### 2026-12-14 — /converse, and Stalwart sealed (branch `phase-6`)
 
 - [x] Stalwart can't send anything off this Mac, whatever the address. It's on an internal Docker network (`waterway-stalwart-net`) with no default route and no DNS. A door container (alpine 3.24 with socat) on that network and the bridge publishes `127.0.0.1:18080`. The delivery route stays local for example.com and `nowhere` (127.0.0.1:9 in the container) for everything else. `script/stalwart up` seals it and then checks the network's Internal flag, that the container is on that network alone, that its route table has no default route, and the routes read back from Stalwart. It stops if any is wrong. `status`, `test`, `run`, `script/vm/e2e` and `script/converse` all go through it. An existing server is moved onto the network with its volumes.
