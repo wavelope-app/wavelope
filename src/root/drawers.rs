@@ -4,7 +4,7 @@
 //! Blocked and the Trash, as white as the archive, each with only an icon (a shield, a ban, a bin)
 //! and its key. All of them are as far apart, the archive as wide as those three together
 //! (balancing them at the other end of the row), Sort through and Get back to sharing the rest.
-//! Writings': Sent (dark green) and Drafts (charcoal), sharing the row, each with the keys that
+//! Writings': Sent and Drafts, white as the archive, sharing the row, each with the keys that
 //! open it from anywhere (⌥S and ⌥D: none moves mail into them). News's, as the Inbox's first
 //! three: its archive (white), the latest news (yellow) and Read later (red), sharing the row,
 //! each with the keys that open it from anywhere (⇧⌥A, ⇧⌥S, ⇧⌥D; on a newsletter, `a`, `s` and
@@ -12,8 +12,8 @@
 //! so a message goes into one from there (`references/drawers-empty.html`): the drawers' lists,
 //! search results (the Inbox's), and a message's page from any of them; Writings' over a message
 //! being written on a page of its own; not while a reply's being written at the bottom of a
-//! thread. Contacts' are its groups, Approved (dark green), New senders (purple) and Blocked
-//! (charcoal), sharing the row: over the index, a contact's page and a message opened from it.
+//! thread. Contacts' are its groups, Approved, New senders and Blocked, white too, sharing the
+//! row: over the index, a contact's page and a message opened from it.
 //!
 //! They're level, in their full color, a little shadow under each ("Level"), but on a drawer's
 //! list, where that drawer is pulled out: taller, a shadow under it on the page; and on a

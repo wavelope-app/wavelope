@@ -152,18 +152,10 @@ pub struct Theme {
     /// The drawers along the bottom of the page (`root/drawers.rs`), one with nothing in it
     /// (`Theme::drawer_holding`), and the shadow one pulled out casts on the page. Sort through
     /// and Get back to (and the latest news and Read later, in theirs) lose their color empty;
-    /// the archives, Spam, Blocked and the Trash always look like an empty one
-    /// (`Theme::drawer`).
+    /// the others always look like an empty one, but for the line under their names
+    /// (`Theme::drawer`, `Theme::contacts_drawer`).
     pub sort_through: DrawerColors,
     pub get_back_to: DrawerColors,
-    /// Sent's and Approved's drawers: a dark green, its letters white, the line under their
-    /// names Sent's.
-    pub green: DrawerColors,
-    /// New senders' drawer: New sender's purple, its letters white.
-    pub purple: DrawerColors,
-    /// Drafts' and Contacts' Blocked's drawers: a charcoal as dark as Sent's green, nearly black,
-    /// its letters white (the line under their names their own: `Theme::drawer`).
-    pub charcoal: DrawerColors,
     pub empty_drawer: DrawerColors,
     /// A neutral gray: the line under the archive's name over its list (`stroke`).
     pub gray: DrawerColors,
@@ -195,12 +187,14 @@ pub struct DrawerColors {
 }
 
 /// The line under a list's name, a color of its own for each of a tab's lists (the named drawers
-/// have theirs): Sent green, Drafts teal, Spam brown, Blocked purple, the Trash white, with a
-/// faint shadow under it where the page is nearly white too (`trash_shadow`).
+/// have theirs): Sent green, Drafts charcoal, Spam brown, Blocked purple, the Trash white, with
+/// a faint shadow under it where the page is nearly white too (`trash_shadow`); Contacts'
+/// Approved Sent's green, New senders New sender's purple, Blocked Blocked's.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Sections {
     pub sent: Hsla,
     pub drafts: Hsla,
+    pub new_senders: Hsla,
     pub spam: Hsla,
     pub blocked: Hsla,
     pub trash: Hsla,
@@ -279,40 +273,39 @@ impl Theme {
     }
 
     /// The colors of a drawer (`navigation::Tab::drawers`): Sort through's yellow, Get back to's
-    /// red (and News's latest news and Read later the same), Sent's dark green, Drafts' charcoal
-    /// (the line under its name its own teal); the others as an empty one is, full or not (white,
-    /// a hairline round it), the line under the archives' names gray.
+    /// red (and News's latest news and Read later the same); the others as an empty one is, full
+    /// or not (white, a hairline round it), the line under the archives' names gray, Sent's and
+    /// Drafts' their own.
     pub fn drawer(&self, mailbox: Mailbox) -> DrawerColors {
-        let plain = |stroke: Hsla| DrawerColors {
-            stroke,
-            ..self.empty_drawer
-        };
         match mailbox {
             Mailbox::Inbox | Mailbox::News => self.sort_through,
             Mailbox::Later | Mailbox::ReadLater => self.get_back_to,
-            Mailbox::Sent => self.green,
-            Mailbox::Drafts => DrawerColors {
-                stroke: self.sections.drafts,
-                ..self.charcoal
-            },
+            Mailbox::Sent => self.plain_drawer(self.sections.sent),
+            Mailbox::Drafts => self.plain_drawer(self.sections.drafts),
             Mailbox::Archive
             | Mailbox::NewsArchive
             | Mailbox::Junk
             | Mailbox::Blocked
-            | Mailbox::Trash => plain(self.gray.stroke),
+            | Mailbox::Trash => self.plain_drawer(self.gray.stroke),
         }
     }
 
-    /// The colors of one of Contacts' drawers: Approved's dark green (Sent's), New senders'
-    /// purple (New sender's), Blocked's charcoal (Drafts'), the line under its name Blocked's.
+    /// The colors of one of Contacts' drawers: as an empty drawer is (white, a hairline round
+    /// it), the line under its name its own: Approved's Sent's green, New senders' New sender's
+    /// purple, Blocked's Blocked's.
     pub fn contacts_drawer(&self, group: ContactStatus) -> DrawerColors {
-        match group {
-            ContactStatus::Known => self.green,
-            ContactStatus::New => self.purple,
-            ContactStatus::Blocked => DrawerColors {
-                stroke: self.sections.blocked,
-                ..self.charcoal
-            },
+        self.plain_drawer(match group {
+            ContactStatus::Known => self.sections.sent,
+            ContactStatus::New => self.sections.new_senders,
+            ContactStatus::Blocked => self.sections.blocked,
+        })
+    }
+
+    /// A drawer with no color of its own, as an empty one is, the line under its name `stroke`.
+    fn plain_drawer(&self, stroke: Hsla) -> DrawerColors {
+        DrawerColors {
+            stroke,
+            ..self.empty_drawer
         }
     }
 
@@ -382,23 +375,6 @@ impl Theme {
                 (0.360, 0.080, 75.),
                 (0.840, 0.165, 88.),
             ),
-            // Dark enough for white letters, as New senders' purple and Get back to's red are.
-            green: drawer(
-                (0.520, 0.125, 150.),
-                (0.990, 0.010, 150.),
-                (0.660, 0.160, 148.),
-            ),
-            purple: drawer(
-                (0.560, 0.190, 305.),
-                (0.990, 0.010, 305.),
-                (0.540, 0.200, 305.),
-            ),
-            // Nearly black, a trace of the page's blue in it: as dark as Sent's green looks.
-            charcoal: drawer(
-                (0.300, 0.012, 255.),
-                (0.985, 0.004, 255.),
-                (0.300, 0.012, 255.),
-            ),
             get_back_to: drawer(
                 (0.635, 0.195, 27.),
                 (0.990, 0.010, 25.),
@@ -418,7 +394,9 @@ impl Theme {
             ),
             sections: Sections {
                 sent: oklch(0.660, 0.160, 148.).into(),
-                drafts: oklch(0.700, 0.110, 190.).into(),
+                // Charcoal: nearly black, a trace of the page's blue in it.
+                drafts: oklch(0.300, 0.012, 255.).into(),
+                new_senders: oklch(0.540, 0.200, 305.).into(),
                 spam: oklch(0.540, 0.085, 55.).into(),
                 blocked: oklch(0.580, 0.190, 305.).into(),
                 trash: oklch(1., 0., 0.).into(),
@@ -495,25 +473,6 @@ impl Theme {
                 (0.240, 0.045, 80.),
                 (0.740, 0.120, 90.),
             ),
-            green: drawer(
-                (0.480, 0.100, 150.),
-                (0.950, 0.012, 150.),
-                (0.700, 0.140, 150.),
-            ),
-            purple: drawer(
-                (0.520, 0.150, 305.),
-                (0.950, 0.012, 305.),
-                (0.740, 0.150, 305.),
-            ),
-            // Darker than the page, nearly black, a hairline round it to lift it off the page.
-            charcoal: DrawerColors {
-                edge: Some(oklch(0.355, 0.007, 70.).into()),
-                ..drawer(
-                    (0.150, 0.004, 70.),
-                    (0.950, 0.005, 70.),
-                    (0.150, 0.004, 70.),
-                )
-            },
             get_back_to: drawer(
                 (0.580, 0.140, 27.),
                 (0.950, 0.012, 25.),
@@ -535,7 +494,10 @@ impl Theme {
             // A little darker and calmer on the dark page; the Trash's white as the text's.
             sections: Sections {
                 sent: oklch(0.700, 0.140, 150.).into(),
-                drafts: oklch(0.720, 0.100, 190.).into(),
+                // Charcoal would vanish into the dark page: a light warm gray, the Trash's white
+                // dimmed.
+                drafts: oklch(0.700, 0.006, 70.).into(),
+                new_senders: oklch(0.740, 0.150, 305.).into(),
                 spam: oklch(0.620, 0.080, 60.).into(),
                 blocked: oklch(0.660, 0.150, 305.).into(),
                 trash: oklch(0.960, 0.005, 70.).into(),
@@ -798,22 +760,29 @@ mod tests {
                 assert_eq!(theme.drawer(news), theme.drawer(inbox), "{news:?}");
                 assert_eq!(theme.section(news), theme.section(inbox), "{news:?}");
             }
-            // Drafts' drawer and Contacts' Blocked's are charcoal, their letters white, each
-            // with its own line.
-            let drafts = theme.drawer(Mailbox::Drafts);
-            let blocked = theme.contacts_drawer(ContactStatus::Blocked);
-            assert_eq!(
-                (drafts.front, drafts.text),
-                (theme.charcoal.front, theme.charcoal.text)
+            // Writings' and Contacts' drawers have no color of their own: each as an empty one
+            // is, but for the line under its name. Drafts' is charcoal in the light.
+            let plain = |colors: DrawerColors, stroke: Hsla| {
+                assert_eq!(colors, theme.plain_drawer(stroke));
+            };
+            plain(theme.drawer(Mailbox::Sent), theme.sections.sent);
+            plain(theme.drawer(Mailbox::Drafts), theme.sections.drafts);
+            plain(
+                theme.drawer_holding(Mailbox::Drafts, 0),
+                theme.sections.drafts,
             );
-            assert_eq!(
-                (blocked.front, blocked.text),
-                (theme.charcoal.front, theme.charcoal.text)
-            );
-            assert!(drafts.front.l < 0.25 && drafts.text.l > 0.9, "{drafts:?}");
-            assert_eq!(drafts.stroke, theme.sections.drafts);
-            assert_eq!(blocked.stroke, theme.sections.blocked);
-            assert_eq!(theme.drawer_holding(Mailbox::Drafts, 0), drafts);
+            let groups = [
+                (ContactStatus::Known, theme.sections.sent),
+                (ContactStatus::New, theme.sections.new_senders),
+                (ContactStatus::Blocked, theme.sections.blocked),
+            ];
+            for (group, stroke) in groups {
+                plain(theme.contacts_drawer(group), stroke);
+            }
+            let drafts = theme.section(Mailbox::Drafts);
+            if theme.mode == ThemeMode::Light {
+                assert!(drafts.l < 0.35 && drafts.s < 0.2, "charcoal: {drafts:?}");
+            }
         }
         // White on the light page gets a shadow; nothing else needs one.
         let light = Theme::light(ThemeMode::Light);
