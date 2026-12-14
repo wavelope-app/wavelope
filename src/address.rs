@@ -120,6 +120,8 @@ fn parse_one(part: &str) -> Option<Address> {
     if let (Some((open, '<')), Some((close, '>')), None) =
         (brackets.next(), brackets.next(), brackets.next())
         && close + 1 == part.len()
+        && !part[open + 1..close].trim().is_empty()
+        && !part[open + 1..close].contains([',', ';'])
         && !unquoted(&part[..open]).any(|(_, c)| c == '@')
     {
         return Some(Address::new(
@@ -239,6 +241,9 @@ mod tests {
     #[test]
     fn ambiguous_recipients_stay_invalid_even_after_editing_a_pill() {
         for input in [
+            "<a@example.com,b@example.com>",
+            "<a@example.com;b@example.com>",
+            "<>",
             "A <a@example.com> b@example.com",
             "A <a@example.com> B <b@example.com>",
             "a@example.com <b@example.com>",
