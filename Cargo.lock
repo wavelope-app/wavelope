@@ -5839,6 +5839,7 @@ name = "waterway"
 version = "0.1.0"
 dependencies = [
  "anyhow",
+ "async-channel",
  "block2 0.6.2",
  "chrono",
  "core-foundation",
@@ -5857,6 +5858,7 @@ dependencies = [
  "resvg",
  "rusqlite",
  "scraper",
+ "security-framework",
  "serde",
  "serde_json",
  "spellbook",

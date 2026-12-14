@@ -1,0 +1,568 @@
+//! The store's side of the sync, without a server: mail brought in and brought up to date, what
+//! the server deleted, and the queue of changes for it. (`sync/tests.rs` runs the sync against a
+//! real one.)
+
+use chrono::{DateTime, Duration, TimeZone, Utc};
+
+use super::*;
+use crate::spelling::Language;
+use crate::store::{Draft, ThreadState};
+
+fn at(minutes: i64) -> DateTime<Utc> {
+    Utc.with_ymd_and_hms(2026, 1, 1, 9, 0, 0).unwrap() + Duration::minutes(minutes)
+}
+
+/// A store whose mailboxes are the server's: I(nbox), A(rchive), S(ent), D(rafts), J(unk),
+/// T(rash), B(locked), and the map the sync reads back.
+fn store() -> (Store, HashMap<String, Mailbox>) {
+    let store = Store::open_in_memory().unwrap();
+    let ours: HashMap<Mailbox, String> = [
+        (Mailbox::Inbox, "I"),
+        (Mailbox::Archive, "A"),
+        (Mailbox::Sent, "S"),
+        (Mailbox::Drafts, "D"),
+        (Mailbox::Junk, "J"),
+        (Mailbox::Trash, "T"),
+        (Mailbox::Blocked, "B"),
+    ]
+    .into_iter()
+    .map(|(mailbox, id)| (mailbox, id.to_string()))
+    .collect();
+    store.set_server_mailboxes(&ours).unwrap();
+    let map = store.server_mailboxes().unwrap();
+    assert_eq!(map.len(), 7);
+    (store, map)
+}
+
+fn ids(list: &[&str]) -> Vec<String> {
+    list.iter().map(ToString::to_string).collect()
+}
+
+/// A message from `from` on the server as `id`, in its `thread` there, in `mailboxes`.
+fn server(id: &str, thread: &str, mailboxes: &[&str], from: &str, minutes: i64) -> ServerEmail {
+    ServerEmail {
+        jmap_id: id.parse().unwrap(),
+        thread: thread.into(),
+        blob_id: Some(format!("blob-{id}")),
+        mailboxes: ids(mailboxes),
+        keywords: Vec::new(),
+        from: Address::new("", from),
+        reply_to: String::new(),
+        to: "Me <me@example.com>".into(),
+        cc: String::new(),
+        bcc: String::new(),
+        subject: format!("Message {id}"),
+        text: format!("Text of {id}."),
+        html: String::new(),
+        format: TextFormat::default(),
+        remote_images: 0,
+        received_at: at(minutes),
+        sent_at: Some(at(minutes - 1)),
+        message_id: Some(format!("<{id}@example.com>")),
+        in_reply_to: None,
+        references: String::new(),
+        attachments: Vec::new(),
+    }
+}
+
+fn import(store: &Store, map: &HashMap<String, Mailbox>, email: &ServerEmail) -> EmailId {
+    match store.import_server_email(map, email).unwrap() {
+        Imported::Added(id) | Imported::Updated(id) | Imported::Adopted(id) => id,
+        Imported::Skipped => panic!("{} left out", email.jmap_id),
+    }
+}
+
+fn place(store: &Store, id: EmailId) -> Mailbox {
+    store.place_of(id).unwrap().unwrap()
+}
+
+#[test]
+fn where_a_message_is_comes_from_its_mailboxes_and_keywords() {
+    let (_, map) = store();
+    let place = |mailboxes: &[&str], keywords: &[&str]| {
+        place_on_server(&map, &ids(mailboxes), &ids(keywords))
+    };
+    assert_eq!(place(&["I"], &[]), (Role::Received, Mailbox::Inbox));
+    assert_eq!(place(&["I", "J"], &[]), (Role::Received, Mailbox::Junk));
+    assert_eq!(place(&["S"], &["$seen"]), (Role::Sent, Mailbox::Sent));
+    assert_eq!(place(&["S", "T"], &[]), (Role::Sent, Mailbox::Trash));
+    assert_eq!(place(&["D"], &[]), (Role::Draft, Mailbox::Drafts));
+    assert_eq!(place(&["I"], &["$draft"]), (Role::Draft, Mailbox::Drafts));
+    assert_eq!(place(&["T"], &["$draft"]), (Role::Draft, Mailbox::Trash));
+    // A folder of its own, the server's: in the archive here, left alone.
+    assert_eq!(
+        place(&["Projects"], &[]),
+        (Role::Received, Mailbox::Archive)
+    );
+    assert_eq!(
+        place(&["Projects", "I"], &[]),
+        (Role::Received, Mailbox::Inbox)
+    );
+    assert_eq!(
+        remote_images(r#"<p><IMG SRC="https://x.example/a.png"><img src=cid:b>"#),
+        1
+    );
+    assert_eq!(
+        remote_images("<img src='http://x.example/t.gif' width=1>"),
+        1
+    );
+}
+
+#[test]
+fn the_account_is_the_databases_for_good_and_its_state_kept() {
+    let (store, _) = store();
+    assert_eq!(store.sync_account().unwrap(), None);
+    let account = SyncAccount {
+        server: "https://api.example.com/".into(),
+        username: "me@example.com".into(),
+    };
+    store.set_sync_account(&account).unwrap();
+    let kept = store.sync_account().unwrap().unwrap();
+    assert_eq!(kept.server, "https://api.example.com");
+    store.set_sync_account(&kept).unwrap();
+    let other = SyncAccount {
+        username: "friend@example.com".into(),
+        ..kept.clone()
+    };
+    assert!(store.set_sync_account(&other).is_err());
+    store.set_sync_value("email_state", "s1").unwrap();
+    store.set_sync_value("email_state", "s2").unwrap();
+    assert_eq!(
+        store.sync_value("email_state").unwrap().as_deref(),
+        Some("s2")
+    );
+}
+
+#[test]
+fn mail_comes_in_to_its_server_threads_thread_here() {
+    let (store, map) = store();
+    let mut first = server("M1", "X", &["I"], "jana@example.sk", 0);
+    first.attachments = vec![
+        ServerAttachment {
+            blob_id: "B1".into(),
+            name: "plan.pdf".into(),
+            mime_type: "application/pdf".into(),
+            size: 1200,
+            content_id: None,
+        },
+        ServerAttachment {
+            blob_id: "B2".into(),
+            name: "logo.png".into(),
+            mime_type: "image/png".into(),
+            size: 80,
+            content_id: Some("logo@example.org".into()),
+        },
+    ];
+    let one = import(&store, &map, &first);
+    let thread = store.thread_of(one).unwrap().unwrap();
+    let jmap_thread: Option<String> = store
+        .connection
+        .query_row(
+            "SELECT jmap_id FROM threads WHERE id = ?1",
+            [thread],
+            |row| row.get(0),
+        )
+        .unwrap();
+    assert_eq!(jmap_thread.as_deref(), Some("X"));
+    let attachments = store.attachments(one).unwrap();
+    assert_eq!(attachments.len(), 2);
+    assert_eq!(attachments[0].blob_id.as_deref(), Some("B1"));
+    assert_eq!(
+        attachments[1].content_id.as_deref(),
+        Some("logo@example.org")
+    );
+    let copy = store.server_copy(one).unwrap().unwrap();
+    assert_eq!(copy.mailboxes, ["I"]);
+    assert_eq!(copy.jmap_id.unwrap().to_string(), "M1");
+
+    // Another in the thread, older (brought in after, newest first): it joins, and doesn't move
+    // the thread; it goes where its thread is, the server told.
+    let older = import(
+        &store,
+        &map,
+        &server("M0", "X", &["A"], "jana@example.sk", -60),
+    );
+    assert_eq!(store.thread_of(older).unwrap(), Some(thread));
+    assert_eq!(place(&store, one), Mailbox::Inbox);
+    assert_eq!(store.pending_changes(older).unwrap(), ["mailbox=inbox"]);
+    // Brought in again: brought up to date, the same.
+    assert_eq!(
+        store.import_server_email(&map, &first).unwrap(),
+        Imported::Updated(one)
+    );
+}
+
+#[test]
+fn mail_held_out_of_a_thread_leaves_the_server_thread_with_it() {
+    let (store, map) = store();
+    let jana = import(
+        &store,
+        &map,
+        &server("M1", "X", &["I"], "jana@example.sk", 0),
+    );
+    let thread = store.thread_of(jana).unwrap().unwrap();
+    // A spammer's reply in her thread is held out of it, on a thread of its own…
+    let spam = import(
+        &store,
+        &map,
+        &server("M2", "X", &["J"], "spam@example.net", 5),
+    );
+    let held = store.thread_of(spam).unwrap().unwrap();
+    assert_ne!(held, thread);
+    assert_eq!(place(&store, spam), Mailbox::Junk);
+    // …and her next message comes in to hers, the server's.
+    let next = import(
+        &store,
+        &map,
+        &server("M3", "X", &["I"], "jana@example.sk", 10),
+    );
+    assert_eq!(store.thread_of(next).unwrap(), Some(thread));
+}
+
+#[test]
+fn mine_sent_from_here_is_found_on_the_server_by_its_message_id() {
+    let (store, map) = store();
+    let jana = import(
+        &store,
+        &map,
+        &server("M1", "X", &["I"], "jana@example.sk", 0),
+    );
+    let draft = Draft {
+        to: "Jana <jana@example.sk>".into(),
+        cc: String::new(),
+        bcc: String::new(),
+        subject: "Re: Message M1".into(),
+        body: "Yes.".into(),
+        rich: None,
+        language: Language::EnglishUs,
+        in_reply_to: Some(jana),
+    };
+    let id = store.save_draft(None, &draft, at(5)).unwrap();
+    store.send_draft(id, "", at(6)).unwrap();
+    let outgoing = store.outgoing(id).unwrap().unwrap();
+    assert_eq!(outgoing.in_reply_to.as_deref(), Some("<M1@example.com>"));
+    assert!(outgoing.references.contains("<M1@example.com>"));
+    let mut copy = server("S1", "X", &["S"], "me@example.com", 6);
+    copy.message_id = Some(outgoing.message_id.clone());
+    assert_eq!(
+        store.import_server_email(&map, &copy).unwrap(),
+        Imported::Adopted(id)
+    );
+    assert_eq!(store.thread_of(id).unwrap(), store.thread_of(jana).unwrap());
+
+    // One I started here, in a thread of its own: the server's thread for it is another one
+    // here already, and it joins that.
+    let draft = Draft {
+        to: "Peter <peter@example.org>".into(),
+        subject: "Plan".into(),
+        in_reply_to: None,
+        ..draft
+    };
+    let mine = store.save_draft(None, &draft, at(10)).unwrap();
+    store.send_draft(mine, "", at(11)).unwrap();
+    let peter = import(
+        &store,
+        &map,
+        &server("M5", "Y", &["I"], "peter@example.org", 12),
+    );
+    let mut copy = server("S2", "Y", &["S"], "me@example.com", 11);
+    copy.message_id = Some(store.outgoing(mine).unwrap().unwrap().message_id);
+    assert_eq!(
+        store.import_server_email(&map, &copy).unwrap(),
+        Imported::Adopted(mine)
+    );
+    assert_eq!(
+        store.thread_of(mine).unwrap(),
+        store.thread_of(peter).unwrap()
+    );
+}
+
+#[test]
+fn those_i_write_to_are_known_when_mail_comes_from_the_server() {
+    let (store, map) = store();
+    // Peter wrote first, and is new; then mail I sent him comes from the server: he's known.
+    let peter = import(
+        &store,
+        &map,
+        &server("M1", "Y", &["I"], "peter@example.org", 0),
+    );
+    assert!(!store.sender_of(peter).unwrap().unwrap().approved);
+    let mut sent = server("S1", "X", &["S"], "me@example.com", 5);
+    sent.to = "Jana <jana@example.sk>, Peter <peter@example.org>".into();
+    import(&store, &map, &sent);
+    assert!(store.sender_of(peter).unwrap().unwrap().approved);
+    // Jana isn't a contact for it; mail from her comes, and she's known (I wrote to her).
+    assert_eq!(store.sender("jana@example.sk").unwrap(), None);
+    let jana = import(
+        &store,
+        &map,
+        &server("M2", "Z", &["I"], "jana@example.sk", 10),
+    );
+    assert!(store.sender_of(jana).unwrap().unwrap().approved);
+    let stranger = import(
+        &store,
+        &map,
+        &server("M3", "W", &["I"], "new@example.com", 11),
+    );
+    assert!(!store.sender_of(stranger).unwrap().unwrap().approved);
+}
+
+#[test]
+fn a_move_elsewhere_moves_the_thread_only_for_its_newest_message() {
+    let (store, map) = store();
+    let first = import(
+        &store,
+        &map,
+        &server("M1", "X", &["I"], "jana@example.sk", 0),
+    );
+    let last = import(
+        &store,
+        &map,
+        &server("M2", "X", &["I"], "jana@example.sk", 10),
+    );
+    let thread = store.thread_of(first).unwrap().unwrap();
+    // The older one archived elsewhere: put back with its thread, the server told.
+    store
+        .update_from_server(&map, first, &ids(&["A"]), &[])
+        .unwrap();
+    assert_eq!(place(&store, first), Mailbox::Inbox);
+    assert_eq!(store.pending_changes(first).unwrap(), ["mailbox=inbox"]);
+    // The newest archived: the thread goes, the older one told to follow.
+    store
+        .update_from_server(&map, last, &ids(&["A"]), &["$seen".into()])
+        .unwrap();
+    assert_eq!(
+        store.thread_state(thread).unwrap().unwrap().mailbox,
+        Some(Mailbox::Archive)
+    );
+    assert!(store.email(last).unwrap().unwrap().seen);
+    assert_eq!(store.pending_changes(first).unwrap(), ["mailbox=archive"]);
+    assert!(
+        store.pending_changes(last).unwrap().is_empty(),
+        "it's there already"
+    );
+    // To Spam, from a new sender: they're a spammer, and Not spam goes back to the archive.
+    store
+        .update_from_server(&map, last, &ids(&["J"]), &[])
+        .unwrap();
+    let state = store.thread_state(thread).unwrap().unwrap();
+    assert_eq!(state.mailbox, Some(Mailbox::Junk));
+    assert_eq!(state.spam_from, Some(Mailbox::Archive));
+    assert!(store.sender_of(last).unwrap().unwrap().spam);
+    // To the Trash: back where it was, as an undo here would.
+    store
+        .update_from_server(&map, last, &ids(&["T"]), &[])
+        .unwrap();
+    let state = store.thread_state(thread).unwrap().unwrap();
+    assert_eq!(state.mailbox, Some(Mailbox::Trash));
+    assert_eq!(state.trash.unwrap().from, Some(Mailbox::Junk));
+}
+
+#[test]
+fn a_blocked_senders_thread_stays_in_blocked() {
+    let (store, map) = store();
+    let id = import(
+        &store,
+        &map,
+        &server("M1", "X", &["I"], "pest@example.com", 0),
+    );
+    let sender = store.sender_of(id).unwrap().unwrap();
+    store.set_sender_blocked(sender.contact_id, true).unwrap();
+    let thread = store.thread_of(id).unwrap().unwrap();
+    assert_eq!(
+        store.thread_state(thread).unwrap().unwrap().mailbox,
+        Some(Mailbox::Blocked)
+    );
+    store
+        .connection
+        .execute("DELETE FROM pending_changes", [])
+        .unwrap();
+    store
+        .update_from_server(&map, id, &ids(&["I"]), &[])
+        .unwrap();
+    assert_eq!(place(&store, id), Mailbox::Blocked);
+    assert_eq!(store.pending_changes(id).unwrap(), ["mailbox=blocked"]);
+    // New mail from them comes in to Blocked, wherever the server put it.
+    let more = import(
+        &store,
+        &map,
+        &server("M2", "Y", &["I"], "pest@example.com", 5),
+    );
+    assert_eq!(place(&store, more), Mailbox::Blocked);
+}
+
+#[test]
+fn what_changed_here_and_isnt_sent_yet_isnt_undone_by_the_server() {
+    let (store, map) = store();
+    let id = import(
+        &store,
+        &map,
+        &server("M1", "X", &["I"], "jana@example.sk", 0),
+    );
+    let thread = store.thread_of(id).unwrap().unwrap();
+    store.set_seen(id, true).unwrap();
+    store
+        .set_thread_state(thread, ThreadState::at(Mailbox::Archive))
+        .unwrap();
+    store
+        .update_from_server(&map, id, &ids(&["T"]), &[])
+        .unwrap();
+    let email = store.email(id).unwrap().unwrap();
+    assert!(email.seen);
+    assert_eq!(email.mailbox, Mailbox::Archive);
+    // Its mailboxes and keywords are kept as the server has them, for the patch.
+    let copy = store.server_copy(id).unwrap().unwrap();
+    assert_eq!(copy.mailboxes, ["T"]);
+    assert!(copy.keywords.is_empty());
+}
+
+#[test]
+fn mail_deleted_here_and_not_yet_on_the_server_is_left_out() {
+    let (store, map) = store();
+    let id = import(
+        &store,
+        &map,
+        &server("M1", "X", &["T"], "jana@example.sk", 0),
+    );
+    let thread = store.thread_of(id).unwrap().unwrap();
+    store
+        .destroy_trash(crate::store::Purge::Thread(thread))
+        .unwrap();
+    assert!(store.email(id).unwrap().is_none());
+    assert_eq!(
+        store
+            .import_server_email(&map, &server("M1", "X", &["T"], "jana@example.sk", 0))
+            .unwrap(),
+        Imported::Skipped
+    );
+}
+
+#[test]
+fn what_the_server_deleted_goes_here_but_a_draft_being_written() {
+    let (store, map) = store();
+    let id = import(
+        &store,
+        &map,
+        &server("M1", "X", &["I"], "jana@example.sk", 0),
+    );
+    store.set_seen(id, true).unwrap();
+    assert!(store.server_destroyed(&"M1".parse().unwrap()).unwrap());
+    assert!(store.email(id).unwrap().is_none());
+    assert_eq!(store.pending_count().unwrap(), 0, "nothing left to tell it");
+    assert!(!store.server_destroyed(&"M1".parse().unwrap()).unwrap());
+
+    let mut draft = server("D1", "Y", &["D"], "me@example.com", 5);
+    draft.keywords = ids(&["$draft"]);
+    let draft_id = import(&store, &map, &draft);
+    assert_eq!(store.email(draft_id).unwrap().unwrap().role, Role::Draft);
+    // Edited here, deleted elsewhere: it stays, a new one to the server.
+    let edit = Draft {
+        to: "jana@example.sk".into(),
+        cc: String::new(),
+        bcc: String::new(),
+        subject: "Edited".into(),
+        body: "More.".into(),
+        rich: None,
+        language: Language::EnglishUs,
+        in_reply_to: None,
+    };
+    store.save_draft(Some(draft_id), &edit, at(6)).unwrap();
+    assert!(!store.server_destroyed(&"D1".parse().unwrap()).unwrap());
+    let copy = store.server_copy(draft_id).unwrap().unwrap();
+    assert_eq!(copy.jmap_id, None);
+    assert_eq!(store.pending_changes(draft_id).unwrap(), ["draft"]);
+
+    // Put in the Trash elsewhere, not being written: deleted here, the server's copy destroyed.
+    let mut other = server("D2", "Z", &["D"], "me@example.com", 7);
+    other.keywords = ids(&["$draft"]);
+    let other_id = import(&store, &map, &other);
+    store
+        .update_from_server(&map, other_id, &ids(&["T"]), &ids(&["$draft"]))
+        .unwrap();
+    assert!(store.email(other_id).unwrap().is_none());
+    assert!(store.pending_destroy(&"D2".parse().unwrap()).unwrap());
+}
+
+#[test]
+fn changes_for_the_server_are_tried_again_later_without_holding_up_the_rest() {
+    let (store, map) = store();
+    let one = import(
+        &store,
+        &map,
+        &server("M1", "X", &["I"], "jana@example.sk", 0),
+    );
+    let two = import(
+        &store,
+        &map,
+        &server("M2", "Y", &["I"], "peter@example.org", 1),
+    );
+    store.set_seen(one, true).unwrap();
+    store.set_seen(two, true).unwrap();
+    let now = at(0);
+    let due = store.due_changes(now, 10).unwrap();
+    assert_eq!(due.len(), 2);
+    assert_eq!(due[0].email, one);
+    assert_eq!(due[0].change, Change::Seen(true));
+    store.tried(due[0].id).unwrap();
+    store
+        .postpone(due[0].id, "forbidden", now + Duration::minutes(5))
+        .unwrap();
+    let due_now = store.due_changes(now, 10).unwrap();
+    assert_eq!(due_now.len(), 1);
+    assert_eq!(due_now[0].email, two);
+    assert_eq!(
+        store.next_retry().unwrap(),
+        Some(now + Duration::minutes(5))
+    );
+    store.acknowledge(due_now[0].id).unwrap();
+    let later = store.due_changes(now + Duration::minutes(6), 10).unwrap();
+    assert_eq!(later.len(), 1);
+    assert_eq!(later[0].attempts, 2);
+    // A newer change replaces it, fresh: the late acknowledgement can't take it.
+    store.set_seen(one, false).unwrap();
+    store.acknowledge(later[0].id).unwrap();
+    assert_eq!(store.pending_changes(one).unwrap(), ["seen=0"]);
+}
+
+#[test]
+fn a_draft_put_back_as_its_server_copy_was_destroyed_goes_to_the_server_again() {
+    let (store, map) = store();
+    let mut draft = server("D1", "Y", &["D"], "me@example.com", 5);
+    draft.keywords = ids(&["$draft"]);
+    let id = import(&store, &map, &draft);
+    let gone = store.delete_draft(id).unwrap().unwrap();
+    let destroy = store.due_changes(Utc::now(), 10).unwrap();
+    assert_eq!(destroy[0].change, Change::Destroy("D1".parse().unwrap()));
+    // The sync asks the server to destroy it; it's put back as the request goes.
+    store.restore_draft(&gone).unwrap();
+    store
+        .destroyed_on_server(destroy[0].id, &"D1".parse().unwrap())
+        .unwrap();
+    assert_eq!(store.server_copy(id).unwrap().unwrap().jmap_id, None);
+    assert_eq!(store.pending_changes(id).unwrap(), ["draft"]);
+}
+
+#[test]
+fn a_draft_gets_a_message_id_for_the_server_kept_for_its_revisions() {
+    let (store, _) = store();
+    let draft = Draft {
+        to: "jana@example.sk".into(),
+        cc: String::new(),
+        bcc: String::new(),
+        subject: "Hi".into(),
+        body: "Hi.".into(),
+        rich: None,
+        language: Language::EnglishUs,
+        in_reply_to: None,
+    };
+    let id = store.save_draft(None, &draft, at(0)).unwrap();
+    let first = store.outgoing(id).unwrap().unwrap();
+    assert!(first.message_id.starts_with('<') && first.message_id.ends_with("@example.com>"));
+    store.save_draft(Some(id), &draft, at(1)).unwrap();
+    assert_eq!(
+        store.outgoing(id).unwrap().unwrap().message_id,
+        first.message_id
+    );
+    assert_eq!(first.role, Role::Draft);
+    assert_eq!(first.mailbox, Mailbox::Drafts);
+}

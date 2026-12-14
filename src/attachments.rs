@@ -2,7 +2,8 @@
 //! type and size. The first open downloads it to the Attachments folder next to the database;
 //! later ones open that copy.
 //!
-//! Until Phase 6 the "server" is the sample's mock blob store; then the blob comes over JMAP.
+//! The sample's mail has its blobs in the database (`Store::mock_blob`); mail from the server has
+//! them there, downloaded in the background (`downloads.rs`).
 
 use std::path::PathBuf;
 use std::process::Command;
@@ -10,11 +11,11 @@ use std::process::Command;
 use anyhow::{Context as _, Result};
 
 use crate::debug_log;
-use crate::store::{Attachment, Store};
+use crate::store::Attachment;
 
-/// Downloads the attachment if it isn't yet, then opens it in its app. Returns where it is.
-pub fn open(store: &Store, attachment: &Attachment) -> Result<PathBuf> {
-    let path = store.download(attachment)?.canonicalize()?;
+/// Opens attachment `attachment`, downloaded to `path`, in its app. Returns where it is.
+pub fn open_file(path: PathBuf, attachment: &Attachment) -> Result<PathBuf> {
+    let path = path.canonicalize()?;
     if crate::off_screen() {
         debug_log(format_args!("opened attachment {}", attachment.id));
         return Ok(path);
@@ -34,9 +35,8 @@ pub fn open(store: &Store, attachment: &Attachment) -> Result<PathBuf> {
 
 #[cfg(test)]
 mod tests {
-    use super::*;
     use crate::sample;
-    use crate::store::Mailbox;
+    use crate::store::{Mailbox, Store};
 
     #[test]
     fn downloads_on_demand_once() {
@@ -51,7 +51,9 @@ mod tests {
             .unwrap();
         let attachment = store.attachments(email.id).unwrap().remove(0);
         assert_eq!(attachment.path, None);
+        assert_eq!(store.downloaded(&attachment), None);
         let path = store.download(&attachment).unwrap();
+        assert_eq!(store.downloaded(&attachment), Some(path.clone()));
         assert!(path.starts_with(dir.path().canonicalize().unwrap().join("Attachments")));
         assert_eq!(std::fs::metadata(&path).unwrap().len(), attachment.size);
         let stored = store.attachment(attachment.id).unwrap().unwrap();

@@ -126,6 +126,55 @@ impl SettingsPage {
             .into_any_element()
     }
 
+    /// The account this database syncs with (`sync.rs`), and how the sync is doing; or that it
+    /// syncs with none.
+    fn render_account(&self, theme: &Theme, cx: &App) -> AnyElement {
+        let (title, detail) = match cx.try_global::<crate::sync::Sync>() {
+            Some(sync) => {
+                let waiting = cx.global::<Store>().pending_count().unwrap_or_default();
+                let mut status = sync.status.describe();
+                if waiting > 0 {
+                    let changes = if waiting == 1 { "change" } else { "changes" };
+                    status.push_str(&format!(" · {waiting} {changes} to send"));
+                }
+                (
+                    format!("{} at {}", sync.account.username, sync.account.server),
+                    status,
+                )
+            }
+            None => (
+                "No account".to_string(),
+                "This mail is only on this Mac. Start Waterway once with --server URL --user \
+                 NAME, its token in the Keychain, to sync a new database with a JMAP server."
+                    .to_string(),
+            ),
+        };
+        div()
+            .flex()
+            .flex_col()
+            .gap(px(3.))
+            .px(px(12.))
+            .py(px(10.))
+            .rounded(px(10.))
+            .border_1()
+            .border_color(theme.separator)
+            .bg(theme.surface)
+            .child(
+                div()
+                    .truncate()
+                    .text_size(ui_px(14.))
+                    .font_weight(gpui::FontWeight::MEDIUM)
+                    .child(title),
+            )
+            .child(
+                div()
+                    .text_size(ui_px(13.))
+                    .text_color(theme.secondary_text)
+                    .child(detail),
+            )
+            .into_any_element()
+    }
+
     fn reload_rules(&mut self, cx: &mut Context<Self>) {
         self.rules = cx.global::<Store>().language_rules().unwrap_or_default();
         cx.notify();
@@ -420,6 +469,7 @@ impl Render for SettingsPage {
         let rules = self.render_rules(&theme, cx);
         let diacritics = self.render_diacritics(&theme, cx);
         let me = self.render_me(&theme);
+        let account = self.render_account(&theme, cx);
         div()
             .id("settings")
             .key_context("Settings")
@@ -455,6 +505,12 @@ impl Render for SettingsPage {
                             &theme,
                         ))
                         .child(me)
+                        .child(section(
+                            "Account",
+                            "Where your mail is: the server it syncs with.",
+                            &theme,
+                        ))
+                        .child(account)
                         .child(section(
                             "Languages",
                             "A message starts in its first recipient's language: the rule for \

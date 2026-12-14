@@ -27,14 +27,18 @@ mod model;
 mod rows;
 mod schema;
 mod settings;
+mod sync;
 #[cfg(test)]
 mod tests;
 
 pub use mailbox::Mailbox;
 pub use model::*;
 pub use settings::signature_text;
+pub use sync::{
+    Imported, Outgoing, Pending, ServerAttachment, ServerEmail, SyncAccount, remote_images,
+};
 
-use changes::Change;
+pub use changes::Change;
 use rows::*;
 use schema::{MIGRATIONS, SCHEMA, migrate};
 
@@ -78,6 +82,13 @@ pub struct Store {
 }
 
 impl Global for Store {}
+
+impl Store {
+    /// The database's file (`None`: in memory, under the tests).
+    pub fn path(&self) -> Option<&Path> {
+        self.path.as_deref()
+    }
+}
 
 impl Store {
     pub fn open(path: &Path) -> Result<Self> {
@@ -348,7 +359,9 @@ impl Store {
                 };
                 self.set_thread_state_except(thread, state, Some(arriving))?;
             }
-        } else if let Some(to) = file_new_mail(before.mailbox, to, approved) {
+        } else if let Some(to) = file_new_mail(before.mailbox, to, approved)
+            && !self.has_newer_mail(thread, arriving)?
+        {
             match before.mailbox {
                 Some(Mailbox::Trash) => {
                     self.separate_blocked(thread, before)?;
@@ -367,6 +380,20 @@ impl Store {
             self.set_thread_state_except(thread, ThreadState::at(to), Some(arriving))?;
         }
         Ok(())
+    }
+
+    /// Whether mail came in to `thread` after `arriving` did: then the thread stays where that
+    /// took it (older mail brought in from the server doesn't move it).
+    fn has_newer_mail(&self, thread: ThreadId, arriving: EmailId) -> Result<bool> {
+        Ok(self
+            .connection
+            .prepare_cached(
+                "SELECT EXISTS (SELECT 1 FROM emails
+                                WHERE thread_id = ?1 AND role = 'received' AND id <> ?2
+                                  AND received_at > (SELECT received_at FROM emails
+                                                     WHERE id = ?2))",
+            )?
+            .query_row(params![thread, arriving], |row| row.get(0))?)
     }
 
     /// Where a thread in Blocked goes as its sender is let in (`ThreadState::blocked_from`).

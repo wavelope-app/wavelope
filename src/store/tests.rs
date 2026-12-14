@@ -817,7 +817,8 @@ fn a_draft_deleted_for_good_goes_with_its_thread_and_comes_back_as_it_was() {
         .execute("DELETE FROM pending_changes WHERE email_id = ?1", [id])
         .unwrap();
     // On the server: it's told to destroy it; put back before it's told, the change is
-    // withdrawn and the draft is the server's still.
+    // withdrawn and the draft is the server's still, a new revision replacing its copy (which
+    // another app may have deleted meanwhile).
     store
         .connection
         .execute("UPDATE emails SET jmap_id = 'M7' WHERE id = ?1", [id])
@@ -825,7 +826,7 @@ fn a_draft_deleted_for_good_goes_with_its_thread_and_comes_back_as_it_was() {
     let gone = store.delete_draft(id).unwrap().unwrap();
     assert_eq!(store.pending_changes(id).unwrap(), ["destroy=M7"]);
     store.restore_draft(&gone).unwrap();
-    assert!(store.pending_changes(id).unwrap().is_empty());
+    assert_eq!(store.pending_changes(id).unwrap(), ["draft"]);
     let jmap_id = |store: &Store| -> Option<String> {
         store
             .connection
@@ -3416,7 +3417,7 @@ fn an_imported_draft_restores_its_original_attachments_headers_and_pending_edits
     store.restore_draft(&gone).unwrap();
     assert_eq!(store.email(id).unwrap(), before);
     assert_eq!(store.html(id).unwrap().as_deref(), Some("<b>hi</b>"));
-    assert_eq!(store.pending_changes(id).unwrap(), ["seen=1"]);
+    assert_eq!(store.pending_changes(id).unwrap(), ["seen=1", "draft"]);
     let mut edit = Draft {
         to: "a@example.com".into(),
         cc: String::new(),

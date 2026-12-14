@@ -27,7 +27,7 @@ use objc2_web_kit::{
 use crate::LogErr;
 use crate::debug_log;
 use crate::keys::CloseWindow;
-use crate::store::{Email, EmailId, RemoteContent, Store};
+use crate::store::{Attachment, Email, EmailId, RemoteContent, Store};
 use crate::theme::theme;
 
 /// The window's size when it opens: about as wide as mail is laid out for.
@@ -39,6 +39,23 @@ pub fn open(email: &Email, cx: &mut App) {
     if crate::off_screen() {
         return;
     }
+    // Its inline images first, from the server if they aren't here (in the background).
+    let store = cx.global::<Store>();
+    if store.remote_content(email) == RemoteContent::Allowed {
+        let wanted = inline_attachments(store, email.id);
+        if wanted
+            .iter()
+            .any(|attachment| store.downloaded(attachment).is_none())
+        {
+            let email = email.clone();
+            crate::downloads::fetch_all(wanted, cx, move |cx| show(&email, cx));
+            return;
+        }
+    }
+    show(email, cx);
+}
+
+fn show(email: &Email, cx: &mut App) {
     let store = cx.global::<Store>();
     let html = store.html(email.id).log_err("read the original");
     let Some(html) = html.flatten() else {
@@ -77,9 +94,9 @@ pub fn open(email: &Email, cx: &mut App) {
     }
 }
 
-/// The message's inline images (attachments with a content id), downloaded now if they weren't:
-/// their content id, type and bytes.
-fn inline_images(store: &Store, email_id: EmailId) -> Vec<(String, String, Vec<u8>)> {
+/// The message's inline images the original shows (attachments with a content id, images, 25 MB
+/// of them at most).
+fn inline_attachments(store: &Store, email_id: EmailId) -> Vec<Attachment> {
     let attachments = store
         .attachments(email_id)
         .log_err("read the attachments")
@@ -87,12 +104,26 @@ fn inline_images(store: &Store, email_id: EmailId) -> Vec<(String, String, Vec<u
     let mut remaining = 25 * 1024 * 1024;
     attachments
         .into_iter()
-        .filter_map(|attachment| {
-            let content_id = attachment.content_id.clone()?;
-            if !attachment.mime_type.starts_with("image/") || attachment.size > remaining {
-                return None;
+        .filter(|attachment| {
+            if attachment.content_id.is_none()
+                || !attachment.mime_type.starts_with("image/")
+                || attachment.size > remaining
+            {
+                return false;
             }
             remaining -= attachment.size;
+            true
+        })
+        .collect()
+}
+
+/// The message's inline images (`inline_attachments`), downloaded now if they weren't (the
+/// sample's; the server's are by now): their content id, type and bytes.
+fn inline_images(store: &Store, email_id: EmailId) -> Vec<(String, String, Vec<u8>)> {
+    inline_attachments(store, email_id)
+        .into_iter()
+        .filter_map(|attachment| {
+            let content_id = attachment.content_id.clone()?;
             let read = || -> Result<Vec<u8>> {
                 let path = store.download(&attachment)?;
                 crate::images::read_file(&path)

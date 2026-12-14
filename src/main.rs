@@ -12,6 +12,7 @@ mod contact_editor;
 mod contact_list;
 mod contact_picture;
 mod contacts;
+mod downloads;
 mod email_view;
 mod email_window;
 mod empty;
@@ -26,6 +27,7 @@ mod hover_card;
 mod images;
 mod input_log;
 mod input_source;
+mod jmap;
 mod keys;
 mod labels;
 mod languages;
@@ -51,6 +53,7 @@ mod shake;
 mod spelling;
 mod spelling_walk;
 mod store;
+mod sync;
 mod tab_pill;
 mod text_field;
 mod theme;
@@ -60,7 +63,7 @@ mod ui_tests;
 mod underline;
 mod window_state;
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::time::Instant;
 
 use gpui::{
@@ -87,6 +90,9 @@ struct Args {
     /// Give me the signatures in this JSON file in a new database (`sample::give_signatures`):
     /// the preview's.
     my_signatures: Option<PathBuf>,
+    /// Sync with this JMAP server (`sync.rs`), as `user`: a new database, without sample mail.
+    server: Option<String>,
+    user: Option<String>,
 }
 
 impl Args {
@@ -94,7 +100,8 @@ impl Args {
     /// one without sample mail; `--mail FILE` fills a new one from a JSON file instead
     /// (`mail_file.rs`); `--preview` adds the preview's threads to it and gives some of its
     /// contacts macOS's account pictures; `--my-picture FILE` gives me that one, and
-    /// `--my-signatures FILE` those.
+    /// `--my-signatures FILE` those. `--server URL --user NAME` syncs it with a JMAP server, its
+    /// token in the Keychain (`sync::token`).
     fn parse(args: impl Iterator<Item = std::ffi::OsString>) -> anyhow::Result<Self> {
         let mut options = Self {
             database: Store::default_path(),
@@ -103,6 +110,8 @@ impl Args {
             preview: false,
             my_picture: None,
             my_signatures: None,
+            server: None,
+            user: None,
         };
         let mut args = args;
         while let Some(arg) = args.next() {
@@ -120,6 +129,8 @@ impl Args {
                 Some("--preview") => options.preview = true,
                 Some("--my-picture") => options.my_picture = Some(path()?),
                 Some("--my-signatures") => options.my_signatures = Some(path()?),
+                Some("--server") => options.server = Some(path()?.to_string_lossy().into()),
+                Some("--user") => options.user = Some(path()?.to_string_lossy().into()),
                 _ => anyhow::bail!("unknown argument {}", arg.to_string_lossy()),
             }
         }
@@ -127,12 +138,27 @@ impl Args {
             !options.empty || options.mail.is_none(),
             "choose --empty or --mail"
         );
+        anyhow::ensure!(
+            options.server.is_some() == options.user.is_some(),
+            "--server and --user go together"
+        );
+        anyhow::ensure!(
+            options.server.is_none() || (options.mail.is_none() && !options.preview),
+            "a database that syncs has the server's mail: not --mail or --preview"
+        );
         Ok(options)
     }
 
     fn open(&self) -> anyhow::Result<Store> {
         let store = Store::open(&self.database)?;
         store.in_transaction(|store| {
+            if let Some((server, username)) = self.server.clone().zip(self.user.clone()) {
+                anyhow::ensure!(
+                    store.sync_account()?.is_some() || store.is_empty()?,
+                    "this database has mail of its own: syncing needs a new one (--db)"
+                );
+                store.set_sync_account(&store::SyncAccount { server, username })?;
+            }
             if store.setting("initialized")?.is_some() {
                 if self.mail.is_some() {
                     eprintln!("--mail fills only a new database: this one has mail already");
@@ -149,7 +175,7 @@ impl Args {
                 return Ok(());
             }
             sample::seed_signatures(store)?;
-            if !self.empty && store.is_empty()? {
+            if !self.empty && store.sync_account()?.is_none() && store.is_empty()? {
                 if let Some(path) = &self.mail {
                     let count = mail_file::load(store, path)?;
                     debug_log(format_args!("added {count} emails from {}", path.display()));
@@ -307,6 +333,9 @@ fn main() {
             ]);
 
             Spelling::load_in_background(cx);
+            if let Some(path) = cx.global::<Store>().path().map(Path::to_path_buf) {
+                sync::start(path, cx);
+            }
 
             let (display_id, window_bounds) = window_state::restore(cx);
             open_main_window(main_window_options(display_id, window_bounds), cx);
@@ -407,9 +436,60 @@ mod startup_tests {
             vec!["--db", ""],
             vec!["--my-picture"],
             vec!["--my-signatures"],
+            vec!["--server", "http://127.0.0.1:18080"],
+            vec!["--user", "me@example.com"],
+            vec!["--server", "--user", "me@example.com"],
         ] {
             assert!(Args::parse(args.into_iter().map(Into::into)).is_err());
         }
+    }
+
+    #[test]
+    fn a_database_that_syncs_is_new_without_sample_mail_and_keeps_its_account() {
+        let dir = tempfile::tempdir().unwrap();
+        let database = dir.path().join("mail.sqlite");
+        let args = |server: &str, user: &str, extra: &[&str]| {
+            let mut args = vec!["--db", database.to_str().unwrap(), "--server", server];
+            args.extend(["--user", user]);
+            args.extend(extra);
+            Args::parse(args.into_iter().map(Into::into))
+        };
+        assert!(args("http://127.0.0.1:18080", "me@example.com", &["--preview"]).is_err());
+        let store = args("http://127.0.0.1:18080/", "me@example.com", &[])
+            .unwrap()
+            .open()
+            .unwrap();
+        assert!(store.is_empty().unwrap(), "no sample mail");
+        let account = store::SyncAccount {
+            server: "http://127.0.0.1:18080".into(),
+            username: "me@example.com".into(),
+        };
+        assert_eq!(store.sync_account().unwrap(), Some(account));
+        drop(store);
+        let again = args("http://127.0.0.1:18080", "me@example.com", &[]).unwrap();
+        again.open().expect("the same account opens it again");
+        let other = args("http://127.0.0.1:18080", "friend@example.com", &[]).unwrap();
+        let error = other.open().err().expect("another account is refused");
+        assert!(format!("{error:#}").contains("syncs with me@example.com"));
+
+        let sample = dir.path().join("sample.sqlite");
+        let open = |extra: &[&str]| {
+            let mut args = vec!["--db", sample.to_str().unwrap()];
+            args.extend(extra);
+            Args::parse(args.into_iter().map(Into::into))
+                .unwrap()
+                .open()
+        };
+        open(&[]).unwrap();
+        let error = open(&[
+            "--server",
+            "http://127.0.0.1:18080",
+            "--user",
+            "me@example.com",
+        ])
+        .err()
+        .expect("a database with sample mail doesn't sync");
+        assert!(format!("{error:#}").contains("mail of its own"));
     }
 
     #[test]
@@ -437,6 +517,8 @@ mod startup_tests {
                 preview: false,
                 my_picture: Some(mine.0.clone()),
                 my_signatures: Some(mine.1.clone()),
+                server: None,
+                user: None,
             };
             let store = args.open().unwrap();
             let pictured = store.me().unwrap().unwrap().has_picture;
@@ -476,6 +558,8 @@ mod startup_tests {
             preview: false,
             my_picture: None,
             my_signatures: None,
+            server: None,
+            user: None,
         };
         assert!(args.open().is_err());
         let store = Store::open(&args.database).unwrap();

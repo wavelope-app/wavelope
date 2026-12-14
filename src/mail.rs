@@ -229,6 +229,13 @@ pub fn draft_changed(cx: &mut App) {
     }
 }
 
+/// Tells every window that the sync changed messages (`sync.rs`).
+pub fn changed_on_server(cx: &mut App) {
+    if let Some(MailGlobal(mail)) = cx.try_global::<MailGlobal>() {
+        mail.clone().update(cx, |_, cx| cx.emit(MailEvent::Changed));
+    }
+}
+
 /// Tells every window that writing stopped with draft `id` kept, its sheet at `from`.
 pub fn draft_kept(id: EmailId, from: Option<crate::flight::Origin>, cx: &mut App) {
     // As the app quits, maybe.

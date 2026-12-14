@@ -1,0 +1,701 @@
+//! The sync against a real JMAP server: the local Stalwart (`script/stalwart`), as
+//! test@example.com, its mail the fixtures in `script/jmap-mail/` (`script/stalwart seed test`)
+//! before each test. They're ignored without one: `script/stalwart test` starts the server, then
+//! runs them one at a time (they share the account), with WATERWAY_JMAP_SERVER and the tokens
+//! for test@ and friend@ (WATERWAY_JMAP_TOKEN, WATERWAY_JMAP_FRIEND_TOKEN).
+
+use std::path::PathBuf;
+use std::process::Command;
+
+use chrono::Utc;
+use rusqlite::{Connection, params};
+use serde_json::{Value, json};
+
+use super::*;
+use crate::spelling::Language;
+use crate::store::{Draft, ThreadState};
+
+struct Live {
+    _dir: tempfile::TempDir,
+    path: PathBuf,
+    engine: Engine,
+    /// The app's connection.
+    store: Store,
+    /// Another client: the server, as another app changes it.
+    other: Client,
+}
+
+/// The server and the test account's token, if they're given (else the test is skipped).
+fn server() -> Option<(String, String)> {
+    let server = std::env::var("WATERWAY_JMAP_SERVER").ok()?;
+    let token = std::env::var("WATERWAY_JMAP_TOKEN").ok()?;
+    Some((server, token))
+}
+
+/// test@example.com with the fixtures' mail, and a database synced with it once.
+fn live() -> Option<Live> {
+    let (server, token) = server()?;
+    let status = Command::new("script/stalwart")
+        .args(["seed", "test"])
+        .current_dir(env!("CARGO_MANIFEST_DIR"))
+        .status()
+        .expect("script/stalwart");
+    assert!(status.success(), "seeding test@example.com");
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("mail.sqlite");
+    let store = Store::open(&path).unwrap();
+    let account = SyncAccount {
+        server: server.clone(),
+        username: "test@example.com".into(),
+    };
+    store.set_sync_account(&account).unwrap();
+    let (mut engine, _heard) = Engine::new(path.clone(), account, token.clone());
+    engine.store = Some(Store::open(&path).unwrap());
+    let other = Client::connect(&server, &token).unwrap();
+    let mut live = Live {
+        _dir: dir,
+        path,
+        engine,
+        store,
+        other,
+    };
+    live.cycle();
+    Some(live)
+}
+
+impl Live {
+    /// A pass of the sync, as a push or a poll starts one.
+    fn cycle(&mut self) {
+        let client = self.engine.connect().unwrap();
+        if self.engine.mailboxes.is_empty() {
+            self.engine.refresh_mailboxes(&client).unwrap();
+        }
+        if self.store.sync_value("email_state").unwrap().is_none() {
+            self.engine.initial(&client).unwrap();
+        }
+        self.engine.pull(&client).unwrap();
+        self.engine.send_changes().unwrap();
+    }
+
+    fn db(&self) -> Connection {
+        Connection::open(&self.path).unwrap()
+    }
+
+    /// The message here with this subject (the first, oldest, with several).
+    #[track_caller]
+    fn email(&self, subject: &str, role: &str) -> EmailId {
+        self.db()
+            .query_row(
+                "SELECT id FROM emails WHERE subject = ?1 AND role = ?2 ORDER BY received_at",
+                params![subject, role],
+                |row| row.get(0),
+            )
+            .unwrap_or_else(|_| panic!("no {role} {subject:?} here"))
+    }
+
+    #[track_caller]
+    fn place(&self, id: EmailId) -> Mailbox {
+        self.store.email(id).unwrap().expect("here").mailbox
+    }
+
+    fn call(&self, name: &str, arguments: Value) -> Value {
+        let mut arguments = arguments;
+        arguments["accountId"] = json!(self.other.account);
+        let responses = self
+            .other
+            .request(vec![call(name, arguments, "0")])
+            .unwrap();
+        responses.value("0").unwrap().clone()
+    }
+
+    /// The server's mailbox with this role, or this name.
+    fn mailbox(&self, wanted: &str) -> String {
+        let got = self.call("Mailbox/get", json!({}));
+        (got["list"].as_array().unwrap().iter())
+            .find(|mailbox| mailbox["role"] == wanted || mailbox["name"] == wanted)
+            .and_then(|mailbox| mailbox["id"].as_str())
+            .unwrap_or_else(|| panic!("no mailbox {wanted}"))
+            .to_string()
+    }
+
+    /// The server's messages with this subject: their ids, mailboxes and keywords. (Not by a
+    /// filter: Stalwart indexes what's searched for a while after.)
+    fn on_server(&self, subject: &str) -> Vec<Value> {
+        let queried = self.call("Email/query", json!({"limit": 100}));
+        let got = self.call(
+            "Email/get",
+            json!({"ids": queried["ids"],
+                   "properties": ["id", "subject", "mailboxIds", "keywords", "messageId",
+                                  "inReplyTo", "references", "threadId"]}),
+        );
+        (got["list"].as_array().unwrap().iter())
+            .filter(|email| email["subject"] == subject)
+            .cloned()
+            .collect()
+    }
+
+    #[track_caller]
+    fn only_on_server(&self, subject: &str) -> Value {
+        let found = self.on_server(subject);
+        assert_eq!(found.len(), 1, "one {subject:?} on the server: {found:?}");
+        found.into_iter().next().unwrap()
+    }
+
+    fn jmap_id(&self, id: EmailId) -> String {
+        self.db()
+            .query_row("SELECT jmap_id FROM emails WHERE id = ?1", [id], |row| {
+                row.get(0)
+            })
+            .unwrap()
+    }
+
+    /// Updates a message on the server, as another app does.
+    fn update(&self, jmap_id: &str, patch: Value) {
+        let set = self.call("Email/set", json!({"update": {jmap_id: patch}}));
+        assert!(set["notUpdated"].is_null(), "{set}");
+    }
+
+    /// Delivers a message to the account, as mail comes in.
+    fn deliver(&self, message: &str, mailbox: &str) -> String {
+        let raw = message.replace('\n', "\r\n");
+        let blob = self.other.upload(raw.as_bytes(), "message/rfc822").unwrap();
+        let imported = self.call(
+            "Email/import",
+            json!({"emails": {"m": {"blobId": blob, "mailboxIds": {mailbox: true},
+                                    "receivedAt": Utc::now().to_rfc3339_opts(
+                                        chrono::SecondsFormat::Secs, true)}}}),
+        );
+        imported["created"]["m"]["id"]
+            .as_str()
+            .unwrap_or_else(|| panic!("{imported}"))
+            .to_string()
+    }
+}
+
+fn has(email: &Value, field: &str, id: &str) -> bool {
+    email[field][id] == true
+}
+
+#[test]
+#[ignore = "needs the local JMAP server: script/stalwart test"]
+fn the_first_sync_brings_in_the_mail_its_threads_and_places() {
+    let Some(live) = live() else { return };
+    let db = live.db();
+    let count: i64 = db
+        .query_row("SELECT count(*) FROM emails", [], |row| row.get(0))
+        .unwrap();
+    assert_eq!(count, 9, "every message");
+    let state = |key: &str| live.store.sync_value(key).unwrap();
+    for key in ["email_state", "mailbox_state", "account", "identity"] {
+        assert!(state(key).is_some(), "{key} kept");
+    }
+
+    // Jana's thread: hers, my answer, hers again, in one thread, the server's.
+    let chata = live.email("Chata cez víkend", "received");
+    let thread = live.store.thread_of(chata).unwrap().unwrap();
+    let in_thread: Vec<(String, String)> = {
+        let mut statement = db
+            .prepare("SELECT role, subject FROM emails WHERE thread_id = ?1 ORDER BY received_at")
+            .unwrap();
+        statement
+            .query_map([thread], |row| Ok((row.get(0)?, row.get(1)?)))
+            .unwrap()
+            .map(Result::unwrap)
+            .collect()
+    };
+    assert_eq!(
+        in_thread,
+        [
+            ("received".into(), "Chata cez víkend".into()),
+            ("sent".into(), "Re: Chata cez víkend".into()),
+            ("received".into(), "Re: Chata cez víkend".into()),
+        ]
+    );
+    let server_thread: Option<String> = db
+        .query_row(
+            "SELECT jmap_id FROM threads WHERE id = ?1",
+            [thread],
+            |row| row.get(0),
+        )
+        .unwrap();
+    assert!(server_thread.is_some(), "the thread is the server's");
+    assert_eq!(live.place(chata), Mailbox::Inbox);
+    let jana = live.store.sender("jana@example.sk").unwrap().unwrap();
+    assert!(jana.approved, "I wrote to her: she's known");
+
+    assert_eq!(
+        live.place(live.email("Contract signed", "received")),
+        Mailbox::Archive
+    );
+    assert_eq!(
+        live.place(live.email("Lunch next week?", "draft")),
+        Mailbox::Drafts
+    );
+    let prize = live.email("You won a prize", "received");
+    assert_eq!(live.place(prize), Mailbox::Junk);
+    let spammer = live.store.sender_of(prize).unwrap().unwrap();
+    assert!(spammer.spam, "a new sender's mail come in as spam");
+
+    // The flowed text is joined; the HTML-only newsletter has its HTML, its remote images
+    // counted; the inline image and the attachment are the server's blobs.
+    let lukas = live
+        .store
+        .email(live.email("Hello from a stranger", "received"))
+        .unwrap()
+        .unwrap();
+    assert!(
+        lukas.body.contains("wrapped by my mail program"),
+        "{:?}",
+        lukas.body
+    );
+    let digest = live
+        .store
+        .email(live.email("This week in Rust: 3 new crates", "received"))
+        .unwrap()
+        .unwrap();
+    assert!(digest.has_html && digest.remote_images >= 1);
+    assert!(!digest.seen);
+    let plan = live
+        .store
+        .email(live.email("The plan, attached", "received"))
+        .unwrap()
+        .unwrap();
+    let names: Vec<(&str, Option<&str>)> = (plan.attachments.iter())
+        .map(|attachment| (attachment.name.as_str(), attachment.content_id.as_deref()))
+        .collect();
+    assert!(names.contains(&("plan.pdf", None)), "{names:?}");
+    assert!(
+        names
+            .iter()
+            .any(|(_, cid)| *cid == Some("logo@example.org")),
+        "{names:?}"
+    );
+    assert!(
+        plan.attachments
+            .iter()
+            .all(|attachment| attachment.blob_id.is_some())
+    );
+    assert_eq!(
+        live.store.pending_count().unwrap(),
+        0,
+        "nothing to tell the server"
+    );
+}
+
+#[test]
+#[ignore = "needs the local JMAP server: script/stalwart test"]
+fn changes_here_go_to_the_server_keeping_its_other_mailboxes() {
+    let Some(mut live) = live() else { return };
+    let plan = live.email("The plan, attached", "received");
+    let jmap_id = live.jmap_id(plan);
+    // Another app filed it in a folder of its own too: that stays.
+    let projects = {
+        let made = live.call(
+            "Mailbox/set",
+            json!({"create": {"p": {"name": "Projects", "parentId": null}}}),
+        );
+        made["created"]["p"]["id"].as_str().unwrap().to_string()
+    };
+    live.update(&jmap_id, json!({format!("mailboxIds/{projects}"): true}));
+    live.cycle();
+
+    let thread = live.store.thread_of(plan).unwrap().unwrap();
+    live.store
+        .set_thread_state(thread, ThreadState::at(Mailbox::Archive))
+        .unwrap();
+    live.store.set_seen(plan, true).unwrap();
+    assert!(live.store.pending_count().unwrap() > 0);
+    live.cycle();
+    assert_eq!(live.store.pending_count().unwrap(), 0, "acknowledged");
+    let on_server = live.only_on_server("The plan, attached");
+    let archive = live.mailbox("archive");
+    let inbox = live.mailbox("inbox");
+    assert!(has(&on_server, "mailboxIds", &archive), "{on_server}");
+    assert!(has(&on_server, "mailboxIds", &projects), "{on_server}");
+    assert!(!has(&on_server, "mailboxIds", &inbox), "{on_server}");
+    assert!(has(&on_server, "keywords", "$seen"), "{on_server}");
+
+    // Spam, then not: $junk, then $notjunk.
+    live.store
+        .set_thread_state(thread, ThreadState::at(Mailbox::Junk))
+        .unwrap();
+    live.cycle();
+    let on_server = live.only_on_server("The plan, attached");
+    assert!(
+        has(&on_server, "mailboxIds", &live.mailbox("junk")),
+        "{on_server}"
+    );
+    assert!(has(&on_server, "keywords", "$junk"), "{on_server}");
+    live.store
+        .set_thread_state(thread, ThreadState::at(Mailbox::Inbox))
+        .unwrap();
+    live.cycle();
+    let on_server = live.only_on_server("The plan, attached");
+    assert!(has(&on_server, "mailboxIds", &inbox), "{on_server}");
+    assert!(has(&on_server, "keywords", "$notjunk"), "{on_server}");
+    assert!(!has(&on_server, "keywords", "$junk"), "{on_server}");
+
+    // A mailbox of ours the server hasn't got is made there: Get back to.
+    live.store
+        .set_thread_state(thread, ThreadState::at(Mailbox::Later))
+        .unwrap();
+    live.cycle();
+    let on_server = live.only_on_server("The plan, attached");
+    assert!(
+        has(&on_server, "mailboxIds", &live.mailbox("Get back to")),
+        "{on_server}"
+    );
+    assert_eq!(live.place(plan), Mailbox::Later);
+}
+
+#[test]
+#[ignore = "needs the local JMAP server: script/stalwart test"]
+fn changes_on_the_server_come_here() {
+    let Some(mut live) = live() else { return };
+    let lukas = live.email("Hello from a stranger", "received");
+    let digest = live.email("This week in Rust: 3 new crates", "received");
+    let archive = live.mailbox("archive");
+    let inbox = live.mailbox("inbox");
+    // Another app archives and reads Lukas's, deletes the digest, and new mail comes.
+    live.update(
+        &live.jmap_id(lukas),
+        json!({format!("mailboxIds/{inbox}"): null, format!("mailboxIds/{archive}"): true,
+               "keywords/$seen": true}),
+    );
+    let set = live.call("Email/set", json!({"destroy": [live.jmap_id(digest)]}));
+    assert!(set["notDestroyed"].is_null(), "{set}");
+    live.deliver(
+        "From: Nina Novak <nina@example.org>\nTo: test@example.com\nSubject: Hello there\n\
+         Message-ID: <nina-1@example.org>\nDate: Mon, 14 Dec 2026 09:00:00 +0000\n\n\
+         Just saying hello.\n",
+        &inbox,
+    );
+    live.cycle();
+    assert_eq!(live.place(lukas), Mailbox::Archive);
+    assert!(live.store.email(lukas).unwrap().unwrap().seen);
+    assert!(
+        live.store.email(digest).unwrap().is_none(),
+        "deleted elsewhere: gone here"
+    );
+    let hello = live.email("Hello there", "received");
+    assert_eq!(live.place(hello), Mailbox::Inbox);
+
+    // An older message of a thread moved elsewhere is put back with its thread: the newest
+    // says where a thread is.
+    let first = live.email("Chata cez víkend", "received");
+    let trash = live.mailbox("trash");
+    live.update(
+        &live.jmap_id(first),
+        json!({format!("mailboxIds/{inbox}"): null, format!("mailboxIds/{trash}"): true}),
+    );
+    live.cycle();
+    assert_eq!(live.place(first), Mailbox::Inbox, "with its thread");
+    let on_server = live.on_server("Chata cez víkend");
+    assert!(
+        has(&on_server[0], "mailboxIds", &inbox),
+        "put back: {on_server:?}"
+    );
+    assert!(!has(&on_server[0], "mailboxIds", &trash), "{on_server:?}");
+
+    // The newest moved moves the thread.
+    let newest = live.email("Re: Chata cez víkend", "received");
+    live.update(
+        &live.jmap_id(newest),
+        json!({format!("mailboxIds/{inbox}"): null, format!("mailboxIds/{archive}"): true}),
+    );
+    live.cycle();
+    assert_eq!(live.place(newest), Mailbox::Archive);
+    assert_eq!(
+        live.place(first),
+        Mailbox::Archive,
+        "the thread went with it"
+    );
+    let first_there = live.on_server("Chata cez víkend");
+    assert!(
+        has(&first_there[0], "mailboxIds", &archive),
+        "{first_there:?}"
+    );
+}
+
+#[test]
+#[ignore = "needs the local JMAP server: script/stalwart test"]
+fn what_changed_here_and_isnt_sent_yet_stays() {
+    let Some(mut live) = live() else { return };
+    let lukas = live.email("Hello from a stranger", "received");
+    let thread = live.store.thread_of(lukas).unwrap().unwrap();
+    // Read and archived here, not sent yet; another app moves it to the Trash, unread.
+    live.store.set_seen(lukas, true).unwrap();
+    live.store
+        .set_thread_state(thread, ThreadState::at(Mailbox::Archive))
+        .unwrap();
+    let (inbox, trash) = (live.mailbox("inbox"), live.mailbox("trash"));
+    live.update(
+        &live.jmap_id(lukas),
+        json!({format!("mailboxIds/{inbox}"): null, format!("mailboxIds/{trash}"): true,
+               "keywords/$seen": null}),
+    );
+    let client = live.engine.connect().unwrap();
+    live.engine.pull(&client).unwrap();
+    let email = live.store.email(lukas).unwrap().unwrap();
+    assert!(email.seen, "read here stays read");
+    assert_eq!(
+        email.mailbox,
+        Mailbox::Archive,
+        "archived here stays archived"
+    );
+    live.engine.send_changes().unwrap();
+    let on_server = live.only_on_server("Hello from a stranger");
+    assert!(
+        has(&on_server, "mailboxIds", &live.mailbox("archive")),
+        "{on_server}"
+    );
+    assert!(!has(&on_server, "mailboxIds", &trash), "{on_server}");
+    assert!(has(&on_server, "keywords", "$seen"), "{on_server}");
+}
+
+fn draft(to: &str, subject: &str, body: &str, in_reply_to: Option<EmailId>) -> Draft {
+    Draft {
+        to: to.into(),
+        cc: String::new(),
+        bcc: String::new(),
+        subject: subject.into(),
+        body: body.into(),
+        rich: None,
+        language: Language::EnglishUs,
+        in_reply_to,
+    }
+}
+
+#[test]
+#[ignore = "needs the local JMAP server: script/stalwart test"]
+fn drafts_are_saved_replaced_deleted_and_put_back() {
+    let Some(mut live) = live() else { return };
+    let to = "Friend <friend@example.com>";
+    let id = live
+        .store
+        .save_draft(None, &draft(to, "Plans", "First go.", None), Utc::now())
+        .unwrap();
+    live.cycle();
+    let first = live.only_on_server("Plans");
+    assert!(has(&first, "keywords", "$draft"), "{first}");
+    assert!(
+        has(&first, "mailboxIds", &live.mailbox("drafts")),
+        "{first}"
+    );
+
+    live.store
+        .save_draft(
+            Some(id),
+            &draft(to, "Plans", "Second go.", None),
+            Utc::now(),
+        )
+        .unwrap();
+    live.cycle();
+    let second = live.only_on_server("Plans");
+    assert_ne!(
+        first["id"], second["id"],
+        "a new revision replaces the last"
+    );
+    assert_eq!(first["messageId"], second["messageId"], "the same message");
+
+    let gone = live.store.delete_draft(id).unwrap().unwrap();
+    live.cycle();
+    assert!(live.on_server("Plans").is_empty(), "deleted there too");
+    live.store.restore_draft(&gone).unwrap();
+    live.cycle();
+    let back = live.only_on_server("Plans");
+    assert!(
+        has(&back, "keywords", "$draft"),
+        "put back there too: {back}"
+    );
+
+    // Deleted here, and by another app before the sync told it: put back, it's made again.
+    let gone = live.store.delete_draft(id).unwrap().unwrap();
+    let set = live.call("Email/set", json!({"destroy": [back["id"]]}));
+    assert!(set["notDestroyed"].is_null(), "{set}");
+    let client = live.engine.connect().unwrap();
+    live.engine.pull(&client).unwrap();
+    live.store.restore_draft(&gone).unwrap();
+    live.cycle();
+    assert!(live.store.email(id).unwrap().is_some());
+    let again = live.only_on_server("Plans");
+    assert!(has(&again, "keywords", "$draft"), "{again}");
+    assert_eq!(live.jmap_id(id), again["id"].as_str().unwrap());
+}
+
+#[test]
+#[ignore = "needs the local JMAP server: script/stalwart test"]
+fn mail_sent_here_is_sent_once_with_its_reply_headers() {
+    let Some(mut live) = live() else { return };
+    let jana = live.email("Re: Chata cez víkend", "received");
+    let id = live
+        .store
+        .save_draft(
+            None,
+            &draft(
+                "Friend <friend@example.com>",
+                "Re: Chata cez víkend",
+                "Sounds good.",
+                Some(jana),
+            ),
+            Utc::now(),
+        )
+        .unwrap();
+    live.store.send_draft(id, "", Utc::now()).unwrap();
+    live.cycle();
+    assert_eq!(live.store.pending_count().unwrap(), 0);
+    let sent: Vec<Value> = (live.on_server("Re: Chata cez víkend").into_iter())
+        .filter(|email| has(email, "mailboxIds", &live.mailbox("sent")))
+        .filter(|email| email["keywords"]["$draft"].is_null())
+        .collect();
+    assert_eq!(sent.len(), 2, "mine before, and this one: {sent:?}");
+    let mine = (sent.iter())
+        .find(|email| email["id"].as_str() == Some(live.jmap_id(id).as_str()))
+        .expect("the one sent here");
+    assert_eq!(mine["inReplyTo"], json!(["chata-3@example.sk"]), "{mine}");
+    let references = mine["references"].to_string();
+    assert!(references.contains("chata-1@example.sk"), "{references}");
+    assert!(references.contains("chata-3@example.sk"), "{references}");
+    assert_eq!(live.place(id), Mailbox::Sent);
+    assert_eq!(
+        live.store.thread_of(id).unwrap(),
+        live.store.thread_of(jana).unwrap(),
+        "in the thread it answers"
+    );
+    assert_eq!(delivered_to_friend(&mine["messageId"]), 1);
+    let answered = (live.on_server("Re: Chata cez víkend").into_iter())
+        .find(|email| email["messageId"] == json!(["chata-3@example.sk"]))
+        .unwrap();
+    assert!(has(&answered, "keywords", "$answered"), "{answered}");
+
+    // Sent, and the answer lost: tried again, the server has it already, and it isn't sent
+    // twice.
+    let id = live
+        .store
+        .save_draft(
+            None,
+            &draft("friend@example.com", "Once only", "One copy.", None),
+            Utc::now(),
+        )
+        .unwrap();
+    live.store.send_draft(id, "", Utc::now()).unwrap();
+    let pending = live.store.due_changes(Utc::now(), 10).unwrap();
+    let send = pending
+        .iter()
+        .find(|pending| pending.change == Change::Send)
+        .unwrap()
+        .clone();
+    let client = live.engine.connect().unwrap();
+    live.engine.send_mail(&client, &send).unwrap();
+    // As if the answer never came: the change is still there, tried once.
+    live.db()
+        .execute(
+            "INSERT INTO pending_changes (id, email_id, change, created_at, attempts)
+             VALUES (?1, ?2, 'send', '2026-01-01T00:00:00.000Z', 1)",
+            params![send.id, id],
+        )
+        .unwrap();
+    live.db()
+        .execute("UPDATE emails SET jmap_id = NULL WHERE id = ?1", [id])
+        .unwrap();
+    live.cycle();
+    assert_eq!(live.store.pending_count().unwrap(), 0);
+    let once = live.only_on_server("Once only");
+    assert_eq!(live.jmap_id(id), once["id"].as_str().unwrap(), "adopted");
+    assert_eq!(delivered_to_friend(&once["messageId"]), 1, "sent once");
+}
+
+/// How many messages friend@example.com has with this Message-ID, once one has come (by a
+/// listing: Stalwart indexes headers for search a while after).
+fn delivered_to_friend(message_id: &Value) -> usize {
+    let (server, _) = server().unwrap();
+    let token = std::env::var("WATERWAY_JMAP_FRIEND_TOKEN").expect("friend's token");
+    let friend = Client::connect(&server, &token).unwrap();
+    let count = || {
+        let responses = friend
+            .request(vec![
+                call(
+                    "Email/query",
+                    json!({"accountId": friend.account, "limit": 200}),
+                    "q",
+                ),
+                call(
+                    "Email/get",
+                    json!({"accountId": friend.account,
+                           "#ids": {"resultOf": "q", "name": "Email/query", "path": "/ids"},
+                           "properties": ["messageId"]}),
+                    "g",
+                ),
+            ])
+            .unwrap();
+        let got = responses.value("g").unwrap()["list"]
+            .as_array()
+            .unwrap()
+            .clone();
+        got.iter()
+            .filter(|email| email["messageId"] == *message_id)
+            .count()
+    };
+    for _ in 0..50 {
+        if count() > 0 {
+            // Time for a second copy to come too.
+            std::thread::sleep(std::time::Duration::from_secs(1));
+            return count();
+        }
+        std::thread::sleep(std::time::Duration::from_millis(100));
+    }
+    0
+}
+
+#[test]
+#[ignore = "needs the local JMAP server: script/stalwart test"]
+fn attachments_download_from_the_server_and_are_kept() {
+    let Some(mut live) = live() else { return };
+    let plan = live
+        .store
+        .email(live.email("The plan, attached", "received"))
+        .unwrap()
+        .unwrap();
+    let client = live.engine.connect().unwrap();
+    for attachment in &plan.attachments {
+        assert_eq!(live.store.downloaded(attachment), None);
+        let progress = std::sync::atomic::AtomicU64::new(0);
+        let blob = attachment.blob_id.as_deref().unwrap();
+        let data =
+            (client.download(blob, &attachment.name, &attachment.mime_type, &progress)).unwrap();
+        assert_eq!(progress.into_inner(), data.len() as u64);
+        let path = live.store.save_download(attachment, &data).unwrap();
+        assert_eq!(std::fs::read(&path).unwrap(), data);
+        assert_eq!(live.store.downloaded(attachment), Some(path));
+    }
+    let logo = (plan.attachments.iter())
+        .find(|attachment| attachment.content_id.as_deref() == Some("logo@example.org"))
+        .unwrap();
+    let png = std::fs::read(live.store.downloaded(logo).unwrap()).unwrap();
+    assert!(png.starts_with(b"\x89PNG"), "the inline image, decoded");
+    live.cycle();
+}
+
+#[test]
+#[ignore = "needs the local JMAP server: script/stalwart test"]
+fn the_server_pushes_its_changes() {
+    let Some(mut live) = live() else { return };
+    let client = live.engine.connect().unwrap();
+    let mut events = client.events("Email,Mailbox", 5).unwrap().expect("push");
+    live.deliver(
+        "From: Nina Novak <nina@example.org>\nTo: test@example.com\nSubject: Pushed\n\
+         Message-ID: <pushed-1@example.org>\n\nHello.\n",
+        &live.mailbox("inbox"),
+    );
+    // A ping every 5 s otherwise: six events, half a minute at most.
+    for _ in 0..6 {
+        let event = events.next().unwrap().expect("the stream goes on");
+        if let Some(change) = event
+            && change.changed.contains_key(&client.account)
+        {
+            assert!(change.changed[&client.account].contains_key("Email"));
+            return;
+        }
+    }
+    panic!("no change pushed");
+}

@@ -1,0 +1,970 @@
+//! The sync's side of the store (Phase 6, `sync.rs`): the account it syncs with and how far it has
+//! got (`sync_state`), which server mailbox each of ours is (`mailboxes.jmap_id`), messages
+//! brought in from the server or brought up to date with it, messages the server deleted, and the
+//! changes for the server (`pending_changes`), taken in turn, acknowledged or tried again later.
+//!
+//! The server is where mail comes from; this database is where it's sorted. A message comes in
+//! as any other (`insert_incoming`: its sender a contact, filed as their mail is, its thread taken
+//! along), the server's thread found by its id. A move made elsewhere moves its thread here only
+//! when it's the thread's newest message that came in (that one says where a thread is); an older
+//! one is put back with its thread, and a thread in Blocked stays there, as a blocked sender's mail
+//! does. A message changed here and not yet told to the server keeps what was done here: the
+//! server's read state or mailbox for it waits until the change has been sent.
+
+use std::collections::HashMap;
+
+use anyhow::{Context as _, Result};
+use chrono::{DateTime, Utc};
+use rusqlite::{OptionalExtension, params};
+
+use super::{
+    Change, EmailId, Incoming, JmapEmailId, Mailbox, Role, Store, ThreadId, ThreadState,
+    TrashEntry, parse_timestamp, timestamp,
+};
+use crate::address::{self, Address};
+use crate::rich::TextFormat;
+
+/// The account a database syncs with: one, for good (another needs another database).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct SyncAccount {
+    /// The server's address, as given: `https://api.fastmail.com`.
+    pub server: String,
+    /// Who signs in: the token's in the Keychain under it.
+    pub username: String,
+}
+
+/// A message as the server has it, to bring in (`Store::import_server_email`).
+#[derive(Clone, Debug)]
+pub struct ServerEmail {
+    pub jmap_id: JmapEmailId,
+    /// Its thread on the server.
+    pub thread: String,
+    /// The raw message's blob.
+    pub blob_id: Option<String>,
+    /// The ids of the server's mailboxes it's in.
+    pub mailboxes: Vec<String>,
+    pub keywords: Vec<String>,
+    pub from: Address,
+    pub reply_to: String,
+    pub to: String,
+    pub cc: String,
+    pub bcc: String,
+    pub subject: String,
+    pub text: String,
+    pub html: String,
+    pub format: TextFormat,
+    pub remote_images: usize,
+    pub received_at: DateTime<Utc>,
+    pub sent_at: Option<DateTime<Utc>>,
+    /// Its Message-ID, `<…@…>`.
+    pub message_id: Option<String>,
+    /// What it answers (In-Reply-To), `<…@…>`.
+    pub in_reply_to: Option<String>,
+    /// Its References, `<…> <…>`.
+    pub references: String,
+    pub attachments: Vec<ServerAttachment>,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct ServerAttachment {
+    pub blob_id: String,
+    pub name: String,
+    pub mime_type: String,
+    pub size: u64,
+    /// An inline image's content id, which its HTML refers to as `cid:`.
+    pub content_id: Option<String>,
+}
+
+/// What became of a message the server has (`Store::import_server_email`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Imported {
+    /// New here.
+    Added(EmailId),
+    /// It was here: its read state and place brought up to date.
+    Updated(EmailId),
+    /// Mine, written here: the server's copy is it (found by its Message-ID).
+    Adopted(EmailId),
+    /// Deleted here, and the server's not told yet: left out.
+    Skipped,
+}
+
+/// A change for the server, as the sync takes it (`Store::due_changes`).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Pending {
+    /// Its row: what's acknowledged.
+    pub id: i64,
+    pub email: EmailId,
+    pub change: Change,
+    pub attempts: u32,
+}
+
+/// What the server has of a message of ours (`Store::server_copy`): what a change to it is made
+/// from.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ServerCopy {
+    pub role: Role,
+    /// Where it is here (`Role::mailbox_in`).
+    pub mailbox: Mailbox,
+    pub seen: bool,
+    /// None: the server doesn't have it (written here, not sent yet).
+    pub jmap_id: Option<JmapEmailId>,
+    pub mailboxes: Vec<String>,
+    pub keywords: Vec<String>,
+}
+
+/// A draft or a message sent, whole, to write to the server (`Store::outgoing`).
+#[derive(Clone, Debug, PartialEq)]
+pub struct Outgoing {
+    pub role: Role,
+    pub mailbox: Mailbox,
+    pub from: Address,
+    pub to: String,
+    pub cc: String,
+    pub bcc: String,
+    pub subject: String,
+    pub body: String,
+    pub html: Option<String>,
+    pub at: DateTime<Utc>,
+    pub message_id: String,
+    /// The Message-ID of what it answers, if it's here.
+    pub in_reply_to: Option<String>,
+    pub references: String,
+    /// The server's copy so far (a draft's last revision), to replace.
+    pub jmap_id: Option<JmapEmailId>,
+    /// The server's copy of what it answers: answered (`$answered`) once it's sent.
+    pub answers: Option<JmapEmailId>,
+}
+
+/// Our mailboxes in the order a message in several of them is placed: where it is from the
+/// server's mailboxes (`place_on_server`). Sent and Drafts come before this, the archive after it.
+const PLACES: [Mailbox; 8] = [
+    Mailbox::Trash,
+    Mailbox::Junk,
+    Mailbox::Blocked,
+    Mailbox::Inbox,
+    Mailbox::Later,
+    Mailbox::News,
+    Mailbox::ReadLater,
+    Mailbox::NewsArchive,
+];
+
+/// Space-separated, as `server_mailboxes` and `keywords` keep them.
+fn joined(list: &[String]) -> String {
+    list.join(" ")
+}
+
+fn split(text: Option<String>) -> Vec<String> {
+    text.map(|text| {
+        text.split(' ')
+            .filter(|s| !s.is_empty())
+            .map(String::from)
+            .collect()
+    })
+    .unwrap_or_default()
+}
+
+/// What a message is and where, from what the server says: a draft (`$draft`, or in Drafts),
+/// mine sent (in Sent), or mail that came in; in the Trash if it's there, else in Drafts or Sent,
+/// or for mail that came in the first of our mailboxes it's in (`PLACES`), the archive if it's
+/// only in the server's others (a folder of its own: left alone until it's sorted here).
+pub fn place_on_server(
+    map: &HashMap<String, Mailbox>,
+    mailboxes: &[String],
+    keywords: &[String],
+) -> (Role, Mailbox) {
+    let ours: Vec<Mailbox> = mailboxes
+        .iter()
+        .filter_map(|id| map.get(id).copied())
+        .collect();
+    let role =
+        if keywords.iter().any(|keyword| keyword == "$draft") || ours.contains(&Mailbox::Drafts) {
+            Role::Draft
+        } else if ours.contains(&Mailbox::Sent) {
+            Role::Sent
+        } else {
+            Role::Received
+        };
+    let place = match role {
+        _ if ours.contains(&Mailbox::Trash) => Mailbox::Trash,
+        Role::Draft => Mailbox::Drafts,
+        Role::Sent => Mailbox::Sent,
+        Role::Received => PLACES
+            .into_iter()
+            .find(|place| ours.contains(place))
+            .unwrap_or(Mailbox::Archive),
+    };
+    (role, place)
+}
+
+/// How many remote images an HTML part asks for: `<img>`s whose source is on the web.
+pub fn remote_images(html: &str) -> usize {
+    let lower = html.to_ascii_lowercase();
+    lower
+        .split("<img")
+        .skip(1)
+        .filter(|tag| {
+            let tag = tag.split('>').next().unwrap_or_default();
+            ["src=\"http", "src='http", "src=http"]
+                .iter()
+                .any(|source| tag.contains(source))
+        })
+        .count()
+}
+
+impl Store {
+    // MARK: The account
+
+    pub fn sync_value(&self, key: &str) -> Result<Option<String>> {
+        Ok(self
+            .connection
+            .prepare_cached("SELECT value FROM sync_state WHERE key = ?1")?
+            .query_row([key], |row| row.get(0))
+            .optional()?)
+    }
+
+    pub fn set_sync_value(&self, key: &str, value: &str) -> Result<()> {
+        self.connection
+            .prepare_cached(
+                "INSERT INTO sync_state (key, value) VALUES (?1, ?2)
+                 ON CONFLICT (key) DO UPDATE SET value = excluded.value",
+            )?
+            .execute(params![key, value])?;
+        Ok(())
+    }
+
+    /// The account this database syncs with, if it does.
+    pub fn sync_account(&self) -> Result<Option<SyncAccount>> {
+        Ok(self
+            .sync_value("server")?
+            .zip(self.sync_value("username")?)
+            .map(|(server, username)| SyncAccount { server, username }))
+    }
+
+    /// Makes this database sync with `account`. One that syncs with another already is
+    /// refused: its messages are that account's (their ids are its server's).
+    pub fn set_sync_account(&self, account: &SyncAccount) -> Result<()> {
+        self.in_transaction(|store| {
+            if let Some(current) = store.sync_account()? {
+                anyhow::ensure!(
+                    current == *account,
+                    "this database syncs with {} at {}: use another one (--db)",
+                    current.username,
+                    current.server
+                );
+                return Ok(());
+            }
+            store.set_sync_value("server", account.server.trim_end_matches('/'))?;
+            store.set_sync_value("username", account.username.trim())
+        })
+    }
+
+    // MARK: Mailboxes
+
+    /// Which of the server's mailboxes is which of ours: by their ids there.
+    #[cfg(test)]
+    pub fn server_mailboxes(&self) -> Result<HashMap<String, Mailbox>> {
+        let mut statement = self
+            .connection
+            .prepare_cached("SELECT jmap_id, role FROM mailboxes WHERE jmap_id IS NOT NULL")?;
+        let rows = statement.query_map([], |row| Ok((row.get(0)?, row.get(1)?)))?;
+        Ok(rows.collect::<rusqlite::Result<_>>()?)
+    }
+
+    /// Sets which of the server's mailboxes each of ours is (`None`: it has none for it).
+    pub fn set_server_mailboxes(&self, map: &HashMap<Mailbox, String>) -> Result<()> {
+        self.in_transaction(|store| {
+            store
+                .connection
+                .execute("UPDATE mailboxes SET jmap_id = NULL", [])?;
+            for (mailbox, id) in map {
+                store.connection.execute(
+                    "UPDATE mailboxes SET jmap_id = ?2 WHERE role = ?1",
+                    params![mailbox, id],
+                )?;
+            }
+            Ok(())
+        })
+    }
+
+    // MARK: Mail from the server
+
+    /// The message the server has as `jmap_id`, if it's here.
+    pub fn email_by_jmap_id(&self, jmap_id: &JmapEmailId) -> Result<Option<EmailId>> {
+        Ok(self
+            .connection
+            .prepare_cached("SELECT id FROM emails WHERE jmap_id = ?1")?
+            .query_row([jmap_id], |row| row.get(0))
+            .optional()?)
+    }
+
+    /// The thread here for the server's `thread`: the one that's its, or the one its messages
+    /// here are in (not a draft's, or one held out of another: those are threads of their own).
+    fn local_thread_for(&self, thread: &str) -> Result<Option<ThreadId>> {
+        let named = self
+            .connection
+            .prepare_cached("SELECT id FROM threads WHERE jmap_id = ?1")?
+            .query_row([thread], |row| row.get(0))
+            .optional()?;
+        if named.is_some() {
+            return Ok(named);
+        }
+        Ok(self
+            .connection
+            .prepare_cached(
+                "SELECT e.thread_id FROM emails e JOIN threads t ON t.id = e.thread_id
+                 WHERE e.jmap_thread_id = ?1 AND e.role <> 'draft' AND t.held_out_of IS NULL
+                   AND NOT EXISTS (SELECT 1 FROM emails d
+                                   WHERE d.thread_id = t.id AND d.role = 'draft')
+                 ORDER BY e.id LIMIT 1",
+            )?
+            .query_row([thread], |row| row.get(0))
+            .optional()?)
+    }
+
+    /// Brings in a message the server has: new here, it comes in as mail does
+    /// (`insert_incoming`), in its server thread's thread here; here already, its read state and
+    /// place are brought up to date (`update_from_server`). Mine written here and sent, or a draft
+    /// of mine, is found by its Message-ID (after a send that timed out) and becomes the server's
+    /// copy. One deleted here, with the server not told yet, is left out. `map` is
+    /// `server_mailboxes`. In one transaction.
+    pub fn import_server_email(
+        &self,
+        map: &HashMap<String, Mailbox>,
+        email: &ServerEmail,
+    ) -> Result<Imported> {
+        self.in_transaction(|store| store.import_server_email_now(map, email))
+    }
+
+    fn import_server_email_now(
+        &self,
+        map: &HashMap<String, Mailbox>,
+        email: &ServerEmail,
+    ) -> Result<Imported> {
+        if let Some(id) = self.email_by_jmap_id(&email.jmap_id)? {
+            self.update_from_server(map, id, &email.mailboxes, &email.keywords)?;
+            return Ok(Imported::Updated(id));
+        }
+        if self.pending_destroy(&email.jmap_id)? {
+            return Ok(Imported::Skipped);
+        }
+        let (role, place) = place_on_server(map, &email.mailboxes, &email.keywords);
+        // A draft in the Trash: deleted elsewhere (drafts here are deleted for good).
+        if role == Role::Draft && place == Mailbox::Trash {
+            return Ok(Imported::Skipped);
+        }
+        let mailbox = match role {
+            Role::Sent => Mailbox::Sent,
+            _ => place,
+        };
+        if role != Role::Received
+            && let Some(message_id) = &email.message_id
+            && let Some(id) = self
+                .connection
+                .prepare_cached(
+                    "SELECT id FROM emails WHERE message_id = ?1 AND role = ?2
+                       AND jmap_id IS NULL ORDER BY id LIMIT 1",
+                )?
+                .query_row(params![message_id, role], |row| row.get::<_, EmailId>(0))
+                .optional()?
+        {
+            self.set_server_copy(id, &email.jmap_id, &email.mailboxes, &email.keywords)?;
+            self.connection.execute(
+                "UPDATE emails SET jmap_thread_id = ?2, blob_id = ?3 WHERE id = ?1",
+                params![id, email.thread, email.blob_id],
+            )?;
+            if role == Role::Sent {
+                self.adopt_thread(id, &email.thread)?;
+            }
+            return Ok(Imported::Adopted(id));
+        }
+        let thread = match role {
+            Role::Draft => None,
+            _ => self.local_thread_for(&email.thread)?,
+        };
+        let sender_was_known = self.contact_of(&email.from.email)?.is_some();
+        let id = self.insert_incoming_now(&Incoming {
+            jmap_id: Some(email.jmap_id.clone()),
+            bcc: &email.bcc,
+            mailbox,
+            thread,
+            seen: email.keywords.iter().any(|keyword| keyword == "$seen"),
+            from: email.from.clone(),
+            reply_to: &email.reply_to,
+            to: &email.to,
+            cc: &email.cc,
+            subject: &email.subject,
+            text: &email.text,
+            html: &email.html,
+            format: email.format,
+            remote_images: email.remote_images,
+            received_at: email.received_at,
+            message_id: email.message_id.as_deref(),
+            references: &email.references,
+        })?;
+        self.connection.execute(
+            "UPDATE emails SET jmap_thread_id = ?2, server_mailboxes = ?3, keywords = ?4,
+                 blob_id = ?5, sent_at = ?6
+             WHERE id = ?1",
+            params![
+                id,
+                email.thread,
+                joined(&email.mailboxes),
+                joined(&email.keywords),
+                email.blob_id,
+                email.sent_at.map(timestamp),
+            ],
+        )?;
+        if role == Role::Draft {
+            // A reply written elsewhere answers the message here it answers there.
+            if let Some(original) = &email.in_reply_to {
+                self.connection.execute(
+                    "UPDATE emails SET in_reply_to =
+                         (SELECT o.id FROM emails o WHERE o.message_id = ?2 AND o.role <> 'draft'
+                          ORDER BY o.id LIMIT 1)
+                     WHERE id = ?1",
+                    params![id, original],
+                )?;
+            }
+        } else {
+            // The thread here is the server's, unless it's someone's held out of it.
+            self.connection.execute(
+                "UPDATE threads SET jmap_id = ?2
+                 WHERE id = (SELECT thread_id FROM emails WHERE id = ?1)
+                   AND jmap_id IS NULL AND held_out_of IS NULL
+                   AND NOT EXISTS (SELECT 1 FROM threads WHERE jmap_id = ?2)",
+                params![id, email.thread],
+            )?;
+        }
+        for attachment in &email.attachments {
+            let attachment_id = self.add_attachment(
+                id,
+                &attachment.name,
+                &attachment.mime_type,
+                attachment.size,
+                Some(&attachment.blob_id),
+            )?;
+            if let Some(content_id) = &attachment.content_id {
+                self.set_content_id(attachment_id, content_id)?;
+            }
+        }
+        match role {
+            Role::Sent => {
+                let lists = [email.to.as_str(), email.cc.as_str(), email.bcc.as_str()];
+                self.approve_correspondents(&lists)?;
+                // Mine deleted elsewhere: a thread of only mine goes to the Trash with it.
+                let thread = self.thread_of(id)?.context("the message is gone")?;
+                let state = self.thread_state(thread)?.context("the thread is gone")?;
+                if place == Mailbox::Trash && state.mailbox.is_none() {
+                    let trash = ThreadState {
+                        trash: Some(TrashEntry {
+                            from: None,
+                            at: Utc::now(),
+                        }),
+                        ..ThreadState::at(Mailbox::Trash)
+                    };
+                    self.set_thread_state_except(thread, trash, Some(id))?;
+                }
+            }
+            Role::Received if !sender_was_known && self.wrote_to(&email.from.email)? => {
+                self.approve_correspondents(&[email.from.email.as_str()])?;
+            }
+            _ => {}
+        }
+        Ok(Imported::Added(id))
+    }
+
+    /// Message `id`, mine sent from here, is in the server's `thread`: its thread here is that
+    /// one, or, if another thread here is the server's already, it joins that one (a thread of
+    /// only mine merged into it; one with mail from others stays as it is).
+    fn adopt_thread(&self, id: EmailId, thread: &str) -> Result<()> {
+        let here = self.thread_of(id)?.context("the message is gone")?;
+        match self.local_thread_for(thread)? {
+            Some(theirs) if theirs != here => {
+                let others: bool = self.connection.query_row(
+                    "SELECT EXISTS (SELECT 1 FROM emails WHERE thread_id = ?1 AND role <> 'sent')",
+                    [here],
+                    |row| row.get(0),
+                )?;
+                if !others {
+                    let mine = self.thread_email_ids(here)?;
+                    self.move_emails(&mine, theirs)?;
+                }
+            }
+            _ => {
+                self.connection.execute(
+                    "UPDATE threads SET jmap_id = ?2
+                     WHERE id = ?1 AND jmap_id IS NULL AND held_out_of IS NULL
+                       AND NOT EXISTS (SELECT 1 FROM threads WHERE jmap_id = ?2)",
+                    params![here, thread],
+                )?;
+            }
+        }
+        Ok(())
+    }
+
+    fn thread_email_ids(&self, thread: ThreadId) -> Result<Vec<EmailId>> {
+        let mut statement = self
+            .connection
+            .prepare_cached("SELECT id FROM emails WHERE thread_id = ?1 ORDER BY id")?;
+        let rows = statement.query_map([thread], |row| row.get(0))?;
+        Ok(rows.collect::<rusqlite::Result<_>>()?)
+    }
+
+    /// Approves those I wrote to (in `lists` of addresses), new senders who are contacts: whoever
+    /// I've written to is known (Phase 6's decision for mail brought in from the server). Not a
+    /// blocked one.
+    fn approve_correspondents(&self, lists: &[&str]) -> Result<()> {
+        for list in lists {
+            for address in address::parse_list(list) {
+                if let Some(sender) = self.sender(&address.email)?
+                    && !sender.approved
+                    && !sender.blocked
+                    && !sender.me
+                {
+                    self.set_sender_approved(sender.contact_id, true)?;
+                }
+            }
+        }
+        Ok(())
+    }
+
+    /// Whether I've sent mail to `address` (in a message's To, Cc or Bcc).
+    fn wrote_to(&self, address: &str) -> Result<bool> {
+        let address = address.trim().to_lowercase();
+        if address.is_empty() {
+            return Ok(false);
+        }
+        let mut statement = self.connection.prepare_cached(
+            "SELECT to_addresses, cc_addresses, bcc_addresses FROM emails
+             WHERE role = 'sent' AND lower(to_addresses || ' ' || cc_addresses || ' '
+                                         || bcc_addresses) LIKE '%' || ?1 || '%'",
+        )?;
+        let rows = statement.query_map([&address], |row| {
+            Ok([row.get::<_, String>(0)?, row.get(1)?, row.get(2)?])
+        })?;
+        for lists in rows {
+            if lists?.iter().any(|list| {
+                address::parse_list(list)
+                    .iter()
+                    .any(|to| to.email.trim().eq_ignore_ascii_case(&address))
+            }) {
+                return Ok(true);
+            }
+        }
+        Ok(false)
+    }
+
+    /// Brings message `id` up to date with where the server has it: its mailboxes and keywords
+    /// kept, its read state (unless a change to it here isn't sent yet), and its place
+    /// (`reconcile`, unless a move of it here, its draft or its sending isn't sent yet).
+    pub fn update_from_server(
+        &self,
+        map: &HashMap<String, Mailbox>,
+        id: EmailId,
+        mailboxes: &[String],
+        keywords: &[String],
+    ) -> Result<()> {
+        self.in_transaction(|store| {
+            store.connection.execute(
+                "UPDATE emails SET server_mailboxes = ?2, keywords = ?3 WHERE id = ?1",
+                params![id, joined(mailboxes), joined(keywords)],
+            )?;
+            let queued = store.queued_changes(id)?;
+            if !queued
+                .iter()
+                .any(|change| matches!(change, Change::Seen(_)))
+            {
+                let seen = keywords.iter().any(|keyword| keyword == "$seen");
+                store.connection.execute(
+                    "UPDATE emails SET seen = ?2 WHERE id = ?1 AND seen <> ?2",
+                    params![id, seen],
+                )?;
+            }
+            // Moved here (its thread: each of its messages is told), written or sent here.
+            let thread = store.thread_of(id)?.context("the message is gone")?;
+            let moving = queued
+                .iter()
+                .any(|change| matches!(change, Change::Mailbox(_) | Change::Draft | Change::Send));
+            if !moving {
+                store.reconcile(map, id, thread, mailboxes, keywords)?;
+            }
+            Ok(())
+        })
+    }
+
+    /// Where the server has message `id` moved to (by another client), done here: its thread
+    /// moves with it if it's the newest message that came in it (the one that says where a
+    /// thread is), and otherwise it's put back with its thread (the server's told). A thread in
+    /// Blocked stays there: a blocked sender's mail is (the server's told again). Mine is put back
+    /// in Sent or Drafts, but a thread of only mine moves to the Trash with it.
+    fn reconcile(
+        &self,
+        map: &HashMap<String, Mailbox>,
+        id: EmailId,
+        thread: ThreadId,
+        mailboxes: &[String],
+        keywords: &[String],
+    ) -> Result<()> {
+        let (role, target) = place_on_server(map, mailboxes, keywords);
+        let here: Role = self
+            .connection
+            .prepare_cached("SELECT role FROM emails WHERE id = ?1")?
+            .query_row([id], |row| row.get(0))?;
+        let place = self.place_of(id)?.context("the message is gone")?;
+        // A message the server's never had any of our mailboxes for stays where it is.
+        if place == target || !mailboxes.iter().any(|mailbox| map.contains_key(mailbox)) {
+            return Ok(());
+        }
+        let state = self.thread_state(thread)?.context("the thread is gone")?;
+        let put_back = |store: &Self| store.record_change(id, Change::Mailbox(place));
+        if here == Role::Draft {
+            // A draft in the Trash elsewhere is deleted (here they're deleted for good, and the
+            // server's copy goes); anywhere else, it's put back in Drafts.
+            if target == Mailbox::Trash {
+                self.delete_draft(id)?;
+                return Ok(());
+            }
+            return put_back(self);
+        }
+        if here == Role::Sent {
+            let only_mine: bool = self.connection.query_row(
+                "SELECT NOT EXISTS (SELECT 1 FROM emails WHERE thread_id = ?1
+                                    AND role = 'received')",
+                [thread],
+                |row| row.get(0),
+            )?;
+            // A thread of only mine goes to the Trash with it, and out with it.
+            if only_mine && target == Mailbox::Trash && state.mailbox.is_none() {
+                let trash = ThreadState {
+                    trash: Some(TrashEntry {
+                        from: None,
+                        at: Utc::now(),
+                    }),
+                    ..ThreadState::at(Mailbox::Trash)
+                };
+                self.set_thread_state_except(thread, trash, Some(id))?;
+                return Ok(());
+            }
+            if only_mine && place == Mailbox::Trash && target == Mailbox::Sent {
+                let back = ThreadState {
+                    mailbox: state.trash.and_then(|trash| trash.from),
+                    ..ThreadState::default()
+                };
+                self.set_thread_state_except(thread, back, Some(id))?;
+                return Ok(());
+            }
+            return put_back(self);
+        }
+        if role != Role::Received {
+            return put_back(self);
+        }
+        if state.mailbox == Some(Mailbox::Blocked) && target != Mailbox::Trash {
+            return put_back(self);
+        }
+        let newest: Option<EmailId> = self
+            .connection
+            .prepare_cached(
+                "SELECT id FROM emails WHERE thread_id = ?1 AND role = 'received'
+                 ORDER BY received_at DESC, id DESC LIMIT 1",
+            )?
+            .query_row([thread], |row| row.get(0))
+            .optional()?;
+        if newest != Some(id) {
+            return put_back(self);
+        }
+        let to = match target {
+            Mailbox::Trash => ThreadState {
+                trash: Some(TrashEntry {
+                    from: state.mailbox,
+                    at: Utc::now(),
+                }),
+                ..ThreadState::at(Mailbox::Trash)
+            },
+            Mailbox::Junk => ThreadState {
+                spam_from: state
+                    .mailbox
+                    .filter(|mailbox| Mailbox::SPAM_FROM.contains(mailbox)),
+                ..ThreadState::at(Mailbox::Junk)
+            },
+            Mailbox::Blocked => ThreadState {
+                blocked_from: state
+                    .mailbox
+                    .filter(|mailbox| Mailbox::GOES_BACK_TO.contains(mailbox)),
+                ..ThreadState::at(Mailbox::Blocked)
+            },
+            other => ThreadState::at(other),
+        };
+        self.set_thread_state_except(thread, to, Some(id))?;
+        // Marked spam elsewhere, a new sender's mail makes them a spammer, as `x` here does.
+        if target == Mailbox::Junk
+            && let Some(sender) = self.sender_of(id)?
+            && !sender.approved
+            && !sender.blocked
+            && !sender.me
+        {
+            self.set_sender_spam(sender.contact_id, true)?;
+        }
+        Ok(())
+    }
+
+    /// The server deleted `jmap_id`: gone here too, with what was noted for the server about it
+    /// (and its downloads). A deletion of it noted here is done. A draft with changes the server
+    /// hasn't had yet stays: it's no longer the server's, and they go as a new one. Returns
+    /// whether it was deleted here.
+    pub fn server_destroyed(&self, jmap_id: &JmapEmailId) -> Result<bool> {
+        let gone = self.in_transaction(|store| {
+            store.connection.execute(
+                "DELETE FROM pending_changes WHERE change = ?1",
+                [Change::Destroy(jmap_id.clone()).code()],
+            )?;
+            let Some(id) = store.email_by_jmap_id(jmap_id)? else {
+                return Ok(None);
+            };
+            let queued = store.queued_changes(id)?;
+            if queued
+                .iter()
+                .any(|change| matches!(change, Change::Draft | Change::Send))
+            {
+                store.forget_server_copy(id)?;
+                return Ok(Some(None));
+            }
+            let attachments = store.attachments(id)?;
+            store
+                .connection
+                .execute("DELETE FROM pending_changes WHERE email_id = ?1", [id])?;
+            store
+                .connection
+                .execute("DELETE FROM emails WHERE id = ?1", [id])?;
+            Ok(Some(Some(attachments)))
+        })?;
+        let Some(Some(attachments)) = gone else {
+            return Ok(false);
+        };
+        for attachment in &attachments {
+            self.remove_download(attachment);
+        }
+        Ok(true)
+    }
+
+    /// Message `id` isn't the server's (any more): what's written here is all there is of it.
+    pub fn forget_server_copy(&self, id: EmailId) -> Result<()> {
+        self.connection.execute(
+            "UPDATE emails SET jmap_id = NULL, server_mailboxes = NULL, keywords = NULL
+             WHERE id = ?1",
+            [id],
+        )?;
+        Ok(())
+    }
+
+    /// The server destroyed `jmap_id`, as change `pending` asked: done. If the change was
+    /// withdrawn meanwhile (a draft deleted, then put back as the request went), the draft that's
+    /// back is no longer the server's: it goes to the server again, a new one.
+    pub fn destroyed_on_server(&self, pending: i64, jmap_id: &JmapEmailId) -> Result<()> {
+        self.in_transaction(|store| {
+            let acknowledged = store
+                .connection
+                .execute("DELETE FROM pending_changes WHERE id = ?1", [pending])?;
+            if acknowledged == 0
+                && let Some(id) = store.email_by_jmap_id(jmap_id)?
+            {
+                store.forget_server_copy(id)?;
+                store.record_change(id, Change::Draft)?;
+            }
+            Ok(())
+        })
+    }
+
+    /// The server's messages here, all of them (for a sync starting over: those it no longer
+    /// has are deleted).
+    pub fn jmap_ids(&self) -> Result<Vec<JmapEmailId>> {
+        let mut statement = self
+            .connection
+            .prepare_cached("SELECT jmap_id FROM emails WHERE jmap_id IS NOT NULL")?;
+        let rows = statement.query_map([], |row| row.get(0))?;
+        Ok(rows.collect::<rusqlite::Result<_>>()?)
+    }
+
+    // MARK: Changes for the server
+
+    /// The changes to send now, oldest first, up to `limit`: not those waiting to be tried again.
+    pub fn due_changes(&self, now: DateTime<Utc>, limit: usize) -> Result<Vec<Pending>> {
+        let mut statement = self.connection.prepare_cached(
+            "SELECT id, email_id, change, attempts FROM pending_changes
+             WHERE retry_at IS NULL OR retry_at <= ?1 ORDER BY id LIMIT ?2",
+        )?;
+        let rows = statement.query_map(params![timestamp(now), limit as i64], |row| {
+            Ok((
+                row.get::<_, i64>(0)?,
+                row.get::<_, EmailId>(1)?,
+                row.get::<_, String>(2)?,
+                row.get::<_, u32>(3)?,
+            ))
+        })?;
+        let mut due = Vec::new();
+        for row in rows {
+            let (id, email, change, attempts) = row?;
+            due.push(Pending {
+                id,
+                email,
+                change: change.parse()?,
+                attempts,
+            });
+        }
+        Ok(due)
+    }
+
+    /// When the next change waiting to be tried again is due, if one is.
+    pub fn next_retry(&self) -> Result<Option<DateTime<Utc>>> {
+        let next: Option<String> = self.connection.query_row(
+            "SELECT min(retry_at) FROM pending_changes WHERE retry_at IS NOT NULL",
+            [],
+            |row| row.get(0),
+        )?;
+        Ok(next.as_deref().and_then(parse_timestamp))
+    }
+
+    /// How many changes the server hasn't been told of yet.
+    pub fn pending_count(&self) -> Result<usize> {
+        Ok(self
+            .connection
+            .query_row("SELECT count(*) FROM pending_changes", [], |row| {
+                row.get::<_, i64>(0)
+            })? as usize)
+    }
+
+    /// The server has change `id`: it goes. (One replaced meanwhile by a newer change of its kind
+    /// is gone already, and the newer stays.)
+    pub fn acknowledge(&self, id: i64) -> Result<()> {
+        self.connection
+            .prepare_cached("DELETE FROM pending_changes WHERE id = ?1")?
+            .execute([id])?;
+        Ok(())
+    }
+
+    /// Change `id` is being tried: tried again, its answer may have been lost (a draft or a
+    /// message sent may be on the server already).
+    pub fn tried(&self, id: i64) -> Result<()> {
+        self.connection
+            .prepare_cached("UPDATE pending_changes SET attempts = attempts + 1 WHERE id = ?1")?
+            .execute([id])?;
+        Ok(())
+    }
+
+    /// Change `id` failed: it's tried again at `retry_at`, its error kept.
+    pub fn postpone(&self, id: i64, error: &str, retry_at: DateTime<Utc>) -> Result<()> {
+        self.connection
+            .prepare_cached(
+                "UPDATE pending_changes SET attempts = attempts + 1, last_error = ?2,
+                     retry_at = ?3
+                 WHERE id = ?1",
+            )?
+            .execute(params![id, error, timestamp(retry_at)])?;
+        Ok(())
+    }
+
+    /// What the server has of message `id`, and where it is here; `None` if it's gone.
+    pub fn server_copy(&self, id: EmailId) -> Result<Option<ServerCopy>> {
+        Ok(self
+            .connection
+            .prepare_cached(&format!(
+                "SELECT e.role, {} AS mailbox, e.seen, e.jmap_id, e.server_mailboxes,
+                        e.keywords
+                 FROM emails e JOIN threads t ON t.id = e.thread_id WHERE e.id = ?1",
+                super::rows::MAILBOX_OF
+            ))?
+            .query_row([id], |row| {
+                Ok(ServerCopy {
+                    role: row.get("role")?,
+                    mailbox: row.get("mailbox")?,
+                    seen: row.get("seen")?,
+                    jmap_id: row.get("jmap_id")?,
+                    mailboxes: split(row.get("server_mailboxes")?),
+                    keywords: split(row.get("keywords")?),
+                })
+            })
+            .optional()?)
+    }
+
+    /// The server has message `id` as `jmap_id`, in `mailboxes`, with `keywords`.
+    pub fn set_server_copy(
+        &self,
+        id: EmailId,
+        jmap_id: &JmapEmailId,
+        mailboxes: &[String],
+        keywords: &[String],
+    ) -> Result<()> {
+        self.connection
+            .prepare_cached(
+                "UPDATE emails SET jmap_id = ?2, server_mailboxes = ?3, keywords = ?4
+                 WHERE id = ?1",
+            )?
+            .execute(params![id, jmap_id, joined(mailboxes), joined(keywords)])?;
+        Ok(())
+    }
+
+    /// A draft or a message sent, as the server's to get it (`None` if it's gone). A draft
+    /// without a Message-ID gets one now, kept for its next revisions: the server's copy is
+    /// found by it.
+    pub fn outgoing(&self, id: EmailId) -> Result<Option<Outgoing>> {
+        self.in_transaction(|store| {
+            let Some(email) = store.email(id)? else {
+                return Ok(None);
+            };
+            let (message_id, references, jmap_id): (Option<String>, String, Option<JmapEmailId>) =
+                store.connection.query_row(
+                    "SELECT message_id, references_header, jmap_id FROM emails WHERE id = ?1",
+                    [id],
+                    |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
+                )?;
+            let message_id = match message_id {
+                Some(message_id) => message_id,
+                None => {
+                    let made = super::drafts::new_message_id(&email.from.email, id, Utc::now());
+                    store.connection.execute(
+                        "UPDATE emails SET message_id = ?2 WHERE id = ?1",
+                        params![id, made],
+                    )?;
+                    made
+                }
+            };
+            let (in_reply_to, answers) = match email.in_reply_to {
+                Some(original) => store
+                    .connection
+                    .query_row(
+                        "SELECT message_id, jmap_id FROM emails WHERE id = ?1",
+                        [original],
+                        |row| Ok((row.get(0)?, row.get(1)?)),
+                    )
+                    .optional()?
+                    .unwrap_or_default(),
+                None => (None, None),
+            };
+            let html = match email.role {
+                Role::Draft => (email.rich.as_deref())
+                    .and_then(crate::rich::Rich::from_json)
+                    .map(|rich| rich.to_html_document()),
+                _ => store.html(id)?,
+            };
+            Ok(Some(Outgoing {
+                role: email.role,
+                mailbox: email.mailbox,
+                from: email.from,
+                to: email.to,
+                cc: email.cc,
+                bcc: email.bcc,
+                subject: email.subject,
+                body: email.body,
+                html,
+                at: email.received_at,
+                message_id,
+                in_reply_to,
+                references,
+                jmap_id,
+                answers,
+            }))
+        })
+    }
+}
+
+#[cfg(test)]
+mod tests;

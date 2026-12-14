@@ -143,7 +143,9 @@ impl Store {
 
     /// Puts a draft deleted for good back (an undo of `delete_draft`), as it was: under its own
     /// id, in its own thread again, in Drafts. The server's copy is still its, if it hasn't been
-    /// told to destroy it yet (the change withdrawn); told, it's a new draft to the server.
+    /// told to destroy it yet (the change withdrawn); told, it's a new draft to the server. Either
+    /// way a revision goes to the server (`Change::Draft`): another app may have deleted its copy
+    /// meanwhile, which the server needn't say if it was made since the sync last asked.
     pub fn restore_draft(&self, gone: &DeletedDraft) -> Result<()> {
         self.in_transaction(|store| {
             let email = &gone.email;
@@ -204,9 +206,8 @@ impl Store {
                 for change in &gone.pending {
                     store.record_change(email.id, change.clone())?;
                 }
-            } else {
-                store.record_change(email.id, Change::Draft)?;
             }
+            store.record_change(email.id, Change::Draft)?;
             Ok(())
         })
     }
@@ -358,7 +359,7 @@ impl Store {
 
 /// A Message-ID for a message sent from `from`, unique without asking anyone: when, its id
 /// here and a random number, at the sender's domain.
-fn new_message_id(from: &str, id: EmailId, at: DateTime<Utc>) -> String {
+pub(super) fn new_message_id(from: &str, id: EmailId, at: DateTime<Utc>) -> String {
     use std::hash::{BuildHasher, RandomState};
     let random = RandomState::new().hash_one((id, at));
     let domain = match address::domain(from) {
