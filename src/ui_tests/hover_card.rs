@@ -146,11 +146,11 @@ pub fn run(ui: &mut Ui) -> Checked {
     let gone = ui.log_since(&hid);
     ui.check("the card stays, a click on it", !gone)?;
     let back = ui
-        .at("sort through switch on the hover card")
-        .expect("the switch's Sort through");
+        .at("inbox switch on the hover card")
+        .expect("the switch's Inbox");
     ui.click(back);
     let flag = ui.sql(&format!("select news from contacts where id = {emma}"));
-    ui.equals("back to Sort through", flag.as_str(), "0")?;
+    ui.equals("back to the Inbox", flag.as_str(), "0")?;
 
     ui.step("Its Edit: the editor over her page, in the main window");
     let edit = ui

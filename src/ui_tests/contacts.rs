@@ -1,7 +1,7 @@
 //! Contacts: the toolbar's last tab (⌘4, ⌥Tab past News, the View menu), its drawers, its groups
 //! (Approved, where it opens, New senders, Blocked: Tab and ⇧Tab, a click), each an index in
 //! alphabetical order under their letters, and the keys through it (⌃D and ⌃U gliding half a
-//! page); a contact's page (their card, the switch between Sort through and News, a new sender's
+//! page); a contact's page (their card, the switch between the Inbox and News, a new sender's
 //! Approve, their mail under it, their group's drawer pulled out), opened from the index and from
 //! a message (its name, picture and band's address), and back from it; the search there, which
 //! finds anyone (`OR`, in capitals, either), no card selected until Return or ↓.
@@ -265,7 +265,7 @@ pub fn run(ui: &mut Ui) -> Checked {
     ui.equals("k: the one above, as before", selected, Some(dinner))?;
     ui.key("j");
 
-    ui.step("The switch on her card sends her mail to News, and back to Sort through");
+    ui.step("The switch on her card sends her mail to News, and back to the Inbox");
     let switch = ui.at("news switch").expect("the switch's News");
     ui.log_mark();
     ui.click(switch);
@@ -279,13 +279,11 @@ pub fn run(ui: &mut Ui) -> Checked {
     ui.equals("what's archived stays", place.as_str(), "archive")?;
     let undo = ui.enabled(&crate::text_field::Undo);
     ui.check("not an action to undo: the switch goes back", !undo)?;
-    let switch = ui
-        .at("sort through switch")
-        .expect("the switch's Sort through");
+    let switch = ui.at("inbox switch").expect("the switch's Inbox");
     ui.log_mark();
     ui.click(switch);
-    let moved = ui.log_since(&format!("moved contact {jana} to sort through"));
-    ui.check("a click on Sort through: back", moved)?;
+    let moved = ui.log_since(&format!("moved contact {jana} to inbox"));
+    ui.check("a click on Inbox: back", moved)?;
     let place = ui.mailbox_of(dinner);
     ui.equals("her news back in the inbox", place.as_str(), "inbox")?;
 

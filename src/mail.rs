@@ -425,7 +425,7 @@ impl Mail {
     }
 
     /// The switch on a contact's page: their mail to News from now on, and what of theirs is in
-    /// the inbox now (approving them, as `⇧N` does), or back to Sort through, theirs in News back
+    /// the inbox now (approving them, as `⇧N` does), or back to the Inbox (Sort through), theirs in News back
     /// in the inbox (as `s` on their news does). Not an action to undo: the switch goes back. Not
     /// for someone blocked (their mail goes to Blocked). Whether anything changed.
     pub fn set_contact_news(
@@ -444,7 +444,7 @@ impl Mail {
             }
             Ok(())
         })?;
-        let to = if news { "news" } else { "sort through" };
+        let to = if news { "news" } else { "inbox" };
         debug_log(format_args!("moved contact {} to {to}", contact.id));
         cx.emit(MailEvent::Changed);
         Ok(true)

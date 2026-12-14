@@ -1,7 +1,7 @@
 //! A contact's card: their picture, their name, the company they're with (if it's written on
 //! them) and their addresses (the primary first; text to select and copy, read-only
-//! `TextField`s), what they are (known, a new sender, blocked), and where their mail goes, Sort
-//! through or News, a switch; Edit (`contact_editor.rs`).
+//! `TextField`s), what they are (known, a new sender, blocked), and where their mail goes, the
+//! Inbox or News, a switch; Edit (`contact_editor.rs`).
 //!
 //! It heads their page (`Kind::Page`: the main list in `ListMode::Contact`, their mail under it),
 //! where a new sender's has Approve and Block too, a blocked one's Approve, the band's buttons
@@ -432,7 +432,7 @@ fn render(card: &ContactCard, cx: &mut Context<ContactCard>) -> AnyElement {
         .into_any_element()
 }
 
-/// Where their mail goes: Sort through (the inbox) or News, a switch; blocked, Blocked.
+/// Where their mail goes: the Inbox (Sort through) or News, a switch; blocked, Blocked.
 fn switch(card: &ContactCard, cx: &mut Context<ContactCard>) -> AnyElement {
     let theme = &theme(cx).clone();
     let contact = &card.contact;
@@ -455,8 +455,8 @@ fn switch(card: &ContactCard, cx: &mut Context<ContactCard>) -> AnyElement {
             )
         } else {
             (
-                "Sort through",
-                "sort through",
+                "Inbox",
+                "inbox",
                 theme.sort_through.front,
                 theme.sort_through.text,
             )
@@ -488,7 +488,7 @@ fn switch(card: &ContactCard, cx: &mut Context<ContactCard>) -> AnyElement {
                 result.log_err("move a contact's mail");
             }))
             .child(name)
-            // Where it is, for the tests to click: `news switch`, `sort through switch` (`… on
+            // Where it is, for the tests to click: `news switch`, `inbox switch` (`… on
             // the hover card`).
             .child(position(
                 card.spot(&format!("{code} switch"), &format!("{code} switch")),
