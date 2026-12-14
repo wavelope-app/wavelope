@@ -2922,7 +2922,9 @@ struct MarkupColors {
     muted: Hsla,
     /// The dot between a name and its address.
     name_dot: Hsla,
+    /// A link, and the hairline under it.
     link: Hsla,
+    link_line: Hsla,
 }
 
 impl MarkupColors {
@@ -2934,7 +2936,8 @@ impl MarkupColors {
             misspelling: theme.misspelling,
             muted: theme.secondary_text,
             name_dot: theme.placeholder,
-            link: theme.accent,
+            link: theme.link,
+            link_line: theme.link_line,
         }
     }
 }
@@ -3614,6 +3617,13 @@ fn runs(
                 color: Some(colors.misspelling),
                 thickness: px(1.5),
                 wavy: true,
+            })
+        } else if style.link && !is_picture {
+            // A hairline under a link, to tell it from the words around it (not its picture's).
+            Some(UnderlineStyle {
+                color: Some(colors.link_line),
+                thickness: px(1.),
+                wavy: false,
             })
         } else {
             None

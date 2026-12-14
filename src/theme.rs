@@ -115,6 +115,11 @@ pub struct Theme {
     pub pill_text: Hsla,
     pub selection: Hsla,
     pub misspelling: Hsla,
+    /// A link in a message's text, and in what's written: ink, a little toward violet, apart
+    /// from the accent so it isn't taken for a control, with the contrast of text; and the
+    /// hairline under it, in its lighter tint.
+    pub link: Hsla,
+    pub link_line: Hsla,
     /// A sender who isn't approved yet, purple: their name in a list and the question mark in a
     /// circle before it, with its glow; the band over their mail, on its background, inside its
     /// border (darker, to stand out from the page around it).
@@ -367,6 +372,8 @@ impl Theme {
             pill_text: oklch(0.430, 0.130, 255.).into(),
             selection: oklch(0.580, 0.160, 250.).hsla().alpha(0.2),
             misspelling: oklch(0.641, 0.229, 23.).into(),
+            link: oklch(0.455, 0.155, 264.).into(),
+            link_line: oklch(0.455, 0.155, 264.).hsla().alpha(0.45),
             new_sender: oklch(0.540, 0.200, 305.).into(),
             new_sender_background: oklch(0.955, 0.035, 305.).into(),
             new_sender_border: oklch(0.760, 0.120, 305.).into(),
@@ -464,6 +471,8 @@ impl Theme {
             pill_text: oklch(0.870, 0.060, 240.).into(),
             selection: oklch(0.720, 0.130, 240.).hsla().alpha(0.25),
             misspelling: oklch(0.716, 0.210, 21.).into(),
+            link: oklch(0.800, 0.090, 262.).into(),
+            link_line: oklch(0.800, 0.090, 262.).hsla().alpha(0.45),
             new_sender: oklch(0.740, 0.150, 305.).into(),
             new_sender_background: oklch(0.300, 0.060, 305.).into(),
             new_sender_border: oklch(0.440, 0.110, 305.).into(),
