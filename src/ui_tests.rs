@@ -350,6 +350,9 @@ impl Ui {
             sample::scenarios::add(&store, chrono::Utc::now()).expect("add the preview's threads");
         }
         store.set_setting("initialized", "1").unwrap();
+        // Light, whatever the Mac's appearance (Auto turns it dark at sunset): the checks of
+        // colors are of the light theme, and the menu's own scenario switches to dark.
+        store.set_setting("theme", "light").unwrap();
 
         let mut cx = VisualTestAppContext::with_asset_source(
             gpui_platform::current_platform(false),
@@ -893,6 +896,39 @@ impl Ui {
             .expect("run the query");
         let rows: Vec<String> = rows.map(|row| row.unwrap().join("|")).collect();
         rows.join("\n")
+    }
+
+    /// A message from `from` with `subject` comes in to the inbox, as the sync brings one in
+    /// (`Store::insert_incoming`, then `mail::changed_on_server`). Returns its id.
+    pub fn deliver(&mut self, from: &str, subject: &str) -> i64 {
+        let id = self.cx.update(|cx| {
+            let id = cx
+                .global::<Store>()
+                .insert_incoming(&crate::store::Incoming {
+                    mailbox: crate::store::Mailbox::Inbox,
+                    thread: None,
+                    seen: false,
+                    from: crate::address::Address::new("", from),
+                    reply_to: "",
+                    to: "me@example.com",
+                    cc: "",
+                    subject,
+                    text: "Delivered while it runs.",
+                    html: "",
+                    format: Default::default(),
+                    remote_images: 0,
+                    received_at: chrono::Utc::now(),
+                    jmap_id: None,
+                    bcc: "",
+                    message_id: None,
+                    references: "",
+                })
+                .expect("deliver a message");
+            crate::mail::changed_on_server(cx);
+            id
+        });
+        self.settle();
+        id.0
     }
 
     /// The sample's message with `subject` (the first, if there are more).

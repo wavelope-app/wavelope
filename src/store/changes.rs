@@ -12,7 +12,7 @@ use super::{
 
 /// A change made here that the server doesn't have yet: a row of `pending_changes`.
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub(super) enum Change {
+pub enum Change {
     /// Moved to this mailbox.
     Mailbox(Mailbox),
     /// Marked read, or unread.
@@ -29,7 +29,7 @@ pub(super) enum Change {
 impl Change {
     /// As the table has it: `mailbox=archive`, `seen=1`, `send`, `destroy=M123`. The sync reads it
     /// back (`FromStr`).
-    pub(super) fn code(&self) -> String {
+    pub fn code(&self) -> String {
         match self {
             Change::Mailbox(mailbox) => format!("mailbox={}", mailbox.code()),
             Change::Seen(seen) => format!("seen={}", u8::from(*seen)),

@@ -1,0 +1,783 @@
+//! A JMAP client (RFC 8620, the core; RFC 8621, mail): what the sync (`sync.rs`) says to the
+//! server. Blocking, over ureq with macOS's TLS, on the sync's own threads (never gpui's).
+//!
+//! It finds the server's session from the address it's given (`/.well-known/jmap`, followed to
+//! the session on the same host), signs every request with a Bearer token (a Fastmail API token,
+//! a Stalwart API key), and resolves the session's URLs against where the session came from (a
+//! server may give them relative). The methods are JSON (`call`), their answers read into the
+//! types below (`Responses::get`); a method's error is a `MethodError`, its `type` kept.
+
+use std::collections::HashMap;
+use std::fmt;
+use std::io::{BufRead, BufReader, Read};
+use std::time::Duration;
+
+use anyhow::{Context as _, Result, anyhow, bail};
+use chrono::{DateTime, FixedOffset, Utc};
+use serde::Deserialize;
+use serde::de::DeserializeOwned;
+use serde_json::{Value, json};
+
+pub const CORE: &str = "urn:ietf:params:jmap:core";
+pub const MAIL: &str = "urn:ietf:params:jmap:mail";
+pub const SUBMISSION: &str = "urn:ietf:params:jmap:submission";
+
+/// What every request says it uses.
+pub const USING: [&str; 3] = [CORE, MAIL, SUBMISSION];
+
+/// How long a request, a download or an upload may take before it's given up (and tried again
+/// later: the sync goes offline).
+const TIMEOUT: Duration = Duration::from_secs(60);
+/// The most a download may be: a message's attachments together, at most, on Fastmail.
+const LARGEST_DOWNLOAD: u64 = 100 * 1024 * 1024;
+/// How many redirects finding the session follows.
+const REDIRECTS: usize = 5;
+
+/// The token was refused (401, 403): signing in again is what helps, not trying again.
+#[derive(Debug)]
+pub struct Unauthorized;
+
+impl fmt::Display for Unauthorized {
+    fn fmt(&self, f: &mut fmt::Formatter) -> fmt::Result {
+        f.write_str("the server refused the token")
+    }
+}
+
+impl std::error::Error for Unauthorized {}
+
+/// A method's error (`["error", {"type": …}, id]`): `kind` is its type, as RFC 8620 §3.6.2 and
+/// RFC 8621 name them (`notFound`, `cannotCalculateChanges`, `stateMismatch`, …).
+#[derive(Clone, Debug, Deserialize)]
+pub struct MethodError {
+    #[serde(rename = "type")]
+    pub kind: String,
+    pub description: Option<String>,
+}
+
+impl fmt::Display for MethodError {
+    fn fmt(&self, f: &mut fmt::Formatter) -> fmt::Result {
+        match &self.description {
+            Some(description) => write!(f, "{}: {description}", self.kind),
+            None => f.write_str(&self.kind),
+        }
+    }
+}
+
+impl std::error::Error for MethodError {}
+
+/// What `Foo/set` says it couldn't do to one object (`notCreated`, `notUpdated`,
+/// `notDestroyed`): a `SetError`.
+#[derive(Clone, Debug, Deserialize)]
+pub struct SetError {
+    #[serde(rename = "type")]
+    pub kind: String,
+    pub description: Option<String>,
+}
+
+impl fmt::Display for SetError {
+    fn fmt(&self, f: &mut fmt::Formatter) -> fmt::Result {
+        match &self.description {
+            Some(description) => write!(f, "{}: {description}", self.kind),
+            None => f.write_str(&self.kind),
+        }
+    }
+}
+
+/// The session (RFC 8620 §2), its URLs resolved against where it came from.
+#[derive(Clone, Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Session {
+    #[serde(default)]
+    pub capabilities: HashMap<String, Value>,
+    #[serde(default)]
+    pub primary_accounts: HashMap<String, String>,
+    pub username: String,
+    pub api_url: String,
+    pub download_url: String,
+    pub upload_url: String,
+    #[serde(default)]
+    pub event_source_url: String,
+}
+
+impl Session {
+    /// The core capability's limit, `name`, or `default` if it doesn't say.
+    fn core_limit(&self, name: &str, default: usize) -> usize {
+        (self.capabilities.get(CORE))
+            .and_then(|core| core.get(name))
+            .and_then(Value::as_u64)
+            .map_or(default, |limit| limit as usize)
+            .max(1)
+    }
+}
+
+pub struct Client {
+    agent: ureq::Agent,
+    /// For the push stream: no timeout for the whole of it, which goes on for as long as the app
+    /// runs.
+    stream: ureq::Agent,
+    authorization: String,
+    pub session: Session,
+    /// The account mail is in (the session's primary one for mail).
+    pub account: String,
+}
+
+/// Which of a template's variables (`{accountId}`) take which values: in a download's or the push
+/// stream's URL.
+fn fill(template: &str, values: &[(&str, &str)]) -> String {
+    let mut url = template.to_string();
+    for (name, value) in values {
+        url = url.replace(&format!("{{{name}}}"), &percent_encode(value));
+    }
+    url
+}
+
+/// `value` as a URL's path segment or query value: everything but letters, digits and `-._~`
+/// percent-encoded.
+fn percent_encode(value: &str) -> String {
+    let mut encoded = String::with_capacity(value.len());
+    for byte in value.bytes() {
+        if byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'.' | b'_' | b'~') {
+            encoded.push(byte as char);
+        } else {
+            encoded.push_str(&format!("%{byte:02X}"));
+        }
+    }
+    encoded
+}
+
+/// `url` resolved against `base`: as it is if it's absolute, from `base`'s origin if it starts
+/// with `/`, from `base`'s folder otherwise.
+pub fn resolve(base: &str, url: &str) -> String {
+    if url.starts_with("http://") || url.starts_with("https://") {
+        return url.to_string();
+    }
+    let origin_end = base
+        .find("://")
+        .and_then(|scheme| base[scheme + 3..].find('/').map(|path| scheme + 3 + path))
+        .unwrap_or(base.len());
+    if url.starts_with('/') {
+        format!("{}{url}", &base[..origin_end])
+    } else {
+        let folder = match base[origin_end..].rfind('/') {
+            Some(slash) => &base[..origin_end + slash + 1],
+            None => &base[..origin_end],
+        };
+        let separator = if folder.ends_with('/') { "" } else { "/" };
+        format!("{folder}{separator}{url}")
+    }
+}
+
+/// A URL's scheme and host (and port), to tell whether a redirect stays on the same server.
+fn origin(url: &str) -> &str {
+    let Some(scheme) = url.find("://") else {
+        return url;
+    };
+    match url[scheme + 3..].find('/') {
+        Some(path) => &url[..scheme + 3 + path],
+        None => url,
+    }
+}
+
+fn agent(timeout: Option<Duration>) -> ureq::Agent {
+    let tls = ureq::tls::TlsConfig::builder()
+        .provider(ureq::tls::TlsProvider::NativeTls)
+        .root_certs(ureq::tls::RootCerts::PlatformVerifier)
+        .build();
+    ureq::Agent::config_builder()
+        .tls_config(tls)
+        .timeout_global(timeout)
+        .timeout_connect(Some(Duration::from_secs(15)))
+        // Statuses are read here: 401 says the token's wrong, which isn't worth retrying.
+        .http_status_as_error(false)
+        // Followed here, keeping the token for the same server only.
+        .max_redirects(0)
+        .user_agent("Waterway")
+        .build()
+        .into()
+}
+
+fn status_error(status: u16, body: &str) -> anyhow::Error {
+    if matches!(status, 401 | 403) {
+        return Unauthorized.into();
+    }
+    let body: String = body.chars().take(300).collect();
+    anyhow!("the server answered {status}: {body}")
+}
+
+impl Client {
+    /// Finds the session for `server` (a server's address, `https://api.fastmail.com`, whose
+    /// `/.well-known/jmap` leads to it, or the session's own URL) and signs in with `token`.
+    pub fn connect(server: &str, token: &str) -> Result<Self> {
+        anyhow::ensure!(
+            !crate::off_screen(),
+            "no network while the UI's tested off screen"
+        );
+        let agent = agent(Some(TIMEOUT));
+        let authorization = format!("Bearer {}", token.trim());
+        let server = server.trim().trim_end_matches('/');
+        anyhow::ensure!(
+            server.starts_with("https://") || server.starts_with("http://"),
+            "the server's address starts with https://"
+        );
+        let has_path = server.len() > origin(server).len();
+        let mut url = if has_path {
+            server.to_string()
+        } else {
+            format!("{server}/.well-known/jmap")
+        };
+        for _ in 0..=REDIRECTS {
+            let mut response = agent
+                .get(&url)
+                .header("Authorization", &authorization)
+                .header("Accept", "application/json")
+                .call()
+                .with_context(|| format!("reaching {url}"))?;
+            let status = response.status().as_u16();
+            if (300..400).contains(&status) {
+                let location = (response.headers().get("location"))
+                    .and_then(|location| location.to_str().ok())
+                    .context("a redirect without a location")?;
+                let next = resolve(&url, location);
+                anyhow::ensure!(
+                    origin(&next) == origin(&url),
+                    "the session is at another server ({next}): give that address"
+                );
+                url = next;
+                continue;
+            }
+            let body = response.body_mut().read_to_string()?;
+            if status != 200 {
+                return Err(status_error(status, &body));
+            }
+            let mut session: Session =
+                serde_json::from_str(&body).context("reading the session")?;
+            for field in [
+                &mut session.api_url,
+                &mut session.download_url,
+                &mut session.upload_url,
+                &mut session.event_source_url,
+            ] {
+                if !field.is_empty() {
+                    *field = resolve(&url, field);
+                }
+            }
+            let account = (session.primary_accounts.get(MAIL))
+                .cloned()
+                .context("the session has no account for mail")?;
+            return Ok(Client {
+                agent,
+                stream: self::agent(None),
+                authorization,
+                session,
+                account,
+            });
+        }
+        bail!("too many redirects finding the session")
+    }
+
+    /// How many objects one `/get` may ask for (`maxObjectsInGet`).
+    pub fn max_get(&self) -> usize {
+        self.session.core_limit("maxObjectsInGet", 50)
+    }
+
+    /// How many objects one `/set` may change (`maxObjectsInSet`).
+    pub fn max_set(&self) -> usize {
+        self.session.core_limit("maxObjectsInSet", 50)
+    }
+
+    /// Whether the account can send (`urn:ietf:params:jmap:submission`).
+    pub fn can_submit(&self) -> bool {
+        self.session.capabilities.contains_key(SUBMISSION)
+    }
+
+    /// One request of `calls` (each `call(…)`), its answers by their ids.
+    pub fn request(&self, calls: Vec<Value>) -> Result<Responses> {
+        let body = json!({ "using": USING, "methodCalls": calls });
+        let mut response = self
+            .agent
+            .post(&self.session.api_url)
+            .header("Authorization", &self.authorization)
+            .header("Content-Type", "application/json")
+            .send(serde_json::to_vec(&body)?)
+            .context("reaching the server")?;
+        let status = response.status().as_u16();
+        let text = response.body_mut().read_to_string()?;
+        if status != 200 {
+            return Err(status_error(status, &text));
+        }
+        #[derive(Deserialize)]
+        #[serde(rename_all = "camelCase")]
+        struct Answer {
+            method_responses: Vec<(String, Value, String)>,
+        }
+        let answer: Answer = serde_json::from_str(&text).context("reading the answer")?;
+        Ok(Responses {
+            responses: answer.method_responses,
+        })
+    }
+
+    /// A blob's bytes (an attachment, an inline image), as `name` of `kind`, counting them in
+    /// `progress` as they come.
+    pub fn download(
+        &self,
+        blob: &str,
+        name: &str,
+        kind: &str,
+        progress: &std::sync::atomic::AtomicU64,
+    ) -> Result<Vec<u8>> {
+        let url = fill(
+            &self.session.download_url,
+            &[
+                ("accountId", &self.account),
+                ("blobId", blob),
+                ("name", if name.is_empty() { "file" } else { name }),
+                (
+                    "type",
+                    if kind.is_empty() {
+                        "application/octet-stream"
+                    } else {
+                        kind
+                    },
+                ),
+            ],
+        );
+        let mut response = self
+            .agent
+            .get(&url)
+            .header("Authorization", &self.authorization)
+            .call()
+            .context("reaching the server")?;
+        let status = response.status().as_u16();
+        if status != 200 {
+            let body = response.body_mut().read_to_string().unwrap_or_default();
+            return Err(status_error(status, &body));
+        }
+        let mut bytes = Vec::new();
+        let mut reader = response
+            .into_body()
+            .into_reader()
+            .take(LARGEST_DOWNLOAD + 1);
+        let mut chunk = vec![0; 64 * 1024];
+        loop {
+            let read = reader.read(&mut chunk)?;
+            if read == 0 {
+                break;
+            }
+            bytes.extend_from_slice(&chunk[..read]);
+            progress.store(bytes.len() as u64, std::sync::atomic::Ordering::Relaxed);
+        }
+        anyhow::ensure!(
+            bytes.len() as u64 <= LARGEST_DOWNLOAD,
+            "larger than {LARGEST_DOWNLOAD} bytes"
+        );
+        Ok(bytes)
+    }
+
+    /// Uploads `data` of `kind`, giving its blob's id. (The tests deliver mail with it: what's
+    /// written here has no attachments yet.)
+    #[cfg(test)]
+    pub fn upload(&self, data: &[u8], kind: &str) -> Result<String> {
+        let url = fill(&self.session.upload_url, &[("accountId", &self.account)]);
+        let mut response = self
+            .agent
+            .post(&url)
+            .header("Authorization", &self.authorization)
+            .header("Content-Type", kind)
+            .send(data)
+            .context("reaching the server")?;
+        let status = response.status().as_u16();
+        let text = response.body_mut().read_to_string()?;
+        if !(200..300).contains(&status) {
+            return Err(status_error(status, &text));
+        }
+        #[derive(Deserialize)]
+        #[serde(rename_all = "camelCase")]
+        struct Uploaded {
+            blob_id: String,
+        }
+        Ok(serde_json::from_str::<Uploaded>(&text)?.blob_id)
+    }
+
+    /// The server's push stream (RFC 8620 §7.3, EventSource) for changes to `types`
+    /// (`Email,Mailbox`), with a ping every `ping` seconds; `None` if the server has none.
+    pub fn events(&self, types: &str, ping: u32) -> Result<Option<Events>> {
+        if self.session.event_source_url.is_empty() {
+            return Ok(None);
+        }
+        let url = fill(
+            &self.session.event_source_url,
+            &[
+                ("types", types),
+                ("closeafter", "no"),
+                ("ping", &ping.to_string()),
+            ],
+        );
+        // `fill` encodes the comma between the types, which servers take either way.
+        let response = self
+            .stream
+            .get(&url)
+            .header("Authorization", &self.authorization)
+            .header("Accept", "text/event-stream")
+            .call()
+            .context("reaching the push stream")?;
+        let status = response.status().as_u16();
+        if status != 200 {
+            let mut response = response;
+            let body = response.body_mut().read_to_string().unwrap_or_default();
+            return Err(status_error(status, &body));
+        }
+        Ok(Some(Events {
+            lines: BufReader::new(Box::new(response.into_body().into_reader())),
+        }))
+    }
+}
+
+/// `[name, arguments, id]`: one of a request's method calls.
+pub fn call(name: &str, arguments: Value, id: &str) -> Value {
+    json!([name, arguments, id])
+}
+
+/// A request's answers.
+pub struct Responses {
+    responses: Vec<(String, Value, String)>,
+}
+
+impl Responses {
+    /// The answer to the call `id`: its arguments, or the method's error.
+    pub fn value(&self, id: &str) -> Result<&Value> {
+        let (name, arguments, _) = (self.responses.iter())
+            .find(|(_, _, call)| call == id)
+            .with_context(|| format!("no answer to {id}"))?;
+        if name == "error" {
+            let error: MethodError = serde_json::from_value(arguments.clone())?;
+            return Err(error.into());
+        }
+        Ok(arguments)
+    }
+
+    /// The answer to the call `id`, read as `T`.
+    pub fn get<T: DeserializeOwned>(&self, id: &str) -> Result<T> {
+        let value = self.value(id)?;
+        serde_json::from_value(value.clone()).with_context(|| format!("reading the answer to {id}"))
+    }
+}
+
+/// The push stream's events, as they come: each a `StateChange` (pings are skipped).
+pub struct Events {
+    lines: BufReader<Box<dyn Read + Send>>,
+}
+
+impl Events {
+    /// The next change the server pushes, waiting for it; `None` once the stream has ended.
+    /// Pings and other events are `Some(None)`, so the caller can tell the stream's alive.
+    pub fn next(&mut self) -> Result<Option<Option<StateChange>>> {
+        let mut event = String::new();
+        let mut data = String::new();
+        loop {
+            let mut line = String::new();
+            if self.lines.read_line(&mut line)? == 0 {
+                return Ok(None);
+            }
+            let line = line.trim_end_matches(['\r', '\n']);
+            if line.is_empty() {
+                if event.is_empty() && data.is_empty() {
+                    continue;
+                }
+                let change = (event == "state" || event.is_empty())
+                    .then(|| serde_json::from_str::<StateChange>(&data).ok())
+                    .flatten()
+                    .filter(|change| change.kind == "StateChange");
+                return Ok(Some(change));
+            }
+            if let Some(value) = line.strip_prefix("event:") {
+                event = value.trim().to_string();
+            } else if let Some(value) = line.strip_prefix("data:") {
+                if !data.is_empty() {
+                    data.push('\n');
+                }
+                data.push_str(value.strip_prefix(' ').unwrap_or(value));
+            }
+        }
+    }
+}
+
+/// What changed on the server (RFC 8620 §7.1): for each account, each type's new state.
+#[derive(Clone, Debug, Deserialize)]
+pub struct StateChange {
+    #[serde(rename = "@type")]
+    pub kind: String,
+    #[serde(default)]
+    pub changed: HashMap<String, HashMap<String, String>>,
+}
+
+// MARK: Mail's types (RFC 8621)
+
+#[derive(Clone, Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Mailbox {
+    pub id: String,
+    pub name: String,
+    pub parent_id: Option<String>,
+    pub role: Option<String>,
+}
+
+#[derive(Clone, Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Identity {
+    pub id: String,
+    #[serde(default)]
+    pub name: String,
+    pub email: String,
+}
+
+#[derive(Clone, Debug, Default, Deserialize)]
+pub struct EmailAddress {
+    pub name: Option<String>,
+    pub email: Option<String>,
+}
+
+#[derive(Clone, Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Header {
+    pub name: String,
+    pub value: String,
+}
+
+#[derive(Clone, Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct BodyPart {
+    pub part_id: Option<String>,
+    pub blob_id: Option<String>,
+    #[serde(default)]
+    pub size: u64,
+    pub name: Option<String>,
+    #[serde(rename = "type", default)]
+    pub kind: String,
+    pub cid: Option<String>,
+    #[serde(default)]
+    pub headers: Vec<Header>,
+}
+
+impl BodyPart {
+    /// Its Content-Type's parameter `name` (`format`, `delsp`), lowercase, if it has it.
+    pub fn content_type_parameter(&self, name: &str) -> Option<String> {
+        let header = (self.headers.iter())
+            .find(|header| header.name.eq_ignore_ascii_case("content-type"))?;
+        header.value.split(';').skip(1).find_map(|parameter| {
+            let (key, value) = parameter.split_once('=')?;
+            key.trim()
+                .eq_ignore_ascii_case(name)
+                .then(|| value.trim().trim_matches('"').to_ascii_lowercase())
+        })
+    }
+}
+
+#[derive(Clone, Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct BodyValue {
+    pub value: String,
+}
+
+#[derive(Clone, Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Email {
+    pub id: String,
+    pub blob_id: Option<String>,
+    pub thread_id: String,
+    #[serde(default)]
+    pub mailbox_ids: HashMap<String, bool>,
+    #[serde(default)]
+    pub keywords: HashMap<String, bool>,
+    pub received_at: Option<DateTime<Utc>>,
+    pub sent_at: Option<DateTime<FixedOffset>>,
+    pub message_id: Option<Vec<String>>,
+    pub in_reply_to: Option<Vec<String>>,
+    pub references: Option<Vec<String>>,
+    pub from: Option<Vec<EmailAddress>>,
+    pub to: Option<Vec<EmailAddress>>,
+    pub cc: Option<Vec<EmailAddress>>,
+    pub bcc: Option<Vec<EmailAddress>>,
+    pub reply_to: Option<Vec<EmailAddress>>,
+    pub subject: Option<String>,
+    #[serde(default)]
+    pub body_values: HashMap<String, BodyValue>,
+    #[serde(default)]
+    pub text_body: Vec<BodyPart>,
+    #[serde(default)]
+    pub html_body: Vec<BodyPart>,
+    #[serde(default)]
+    pub attachments: Vec<BodyPart>,
+}
+
+/// What `Email/get` asks for to bring a message in whole.
+pub const EMAIL_PROPERTIES: [&str; 21] = [
+    "id",
+    "blobId",
+    "threadId",
+    "mailboxIds",
+    "keywords",
+    "receivedAt",
+    "sentAt",
+    "messageId",
+    "references",
+    "from",
+    "to",
+    "cc",
+    "bcc",
+    "replyTo",
+    "subject",
+    "bodyValues",
+    "textBody",
+    "htmlBody",
+    "attachments",
+    "size",
+    "inReplyTo",
+];
+
+/// What it asks of each body part: enough to tell `format=flowed`, an inline image's content id
+/// and an attachment's name, type and size.
+pub const BODY_PROPERTIES: [&str; 7] =
+    ["partId", "blobId", "size", "name", "type", "cid", "headers"];
+
+/// What it asks for to see where a message is now: its mailboxes and keywords.
+pub const STATE_PROPERTIES: [&str; 4] = ["id", "threadId", "mailboxIds", "keywords"];
+
+/// `Foo/changes`' answer.
+#[derive(Clone, Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Changes {
+    pub new_state: String,
+    #[serde(default)]
+    pub has_more_changes: bool,
+    #[serde(default)]
+    pub created: Vec<String>,
+    #[serde(default)]
+    pub updated: Vec<String>,
+    #[serde(default)]
+    pub destroyed: Vec<String>,
+}
+
+/// `Foo/get`'s answer.
+#[derive(Clone, Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Got<T> {
+    pub state: String,
+    pub list: Vec<T>,
+}
+
+/// `Foo/query`'s answer.
+#[derive(Clone, Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Queried {
+    pub ids: Vec<String>,
+}
+
+/// `Foo/set`'s answer.
+#[derive(Clone, Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Set {
+    #[serde(default)]
+    pub created: HashMap<String, Value>,
+    #[serde(default)]
+    pub destroyed: Vec<String>,
+    #[serde(default)]
+    pub not_created: HashMap<String, SetError>,
+    #[serde(default)]
+    pub not_updated: HashMap<String, SetError>,
+    #[serde(default)]
+    pub not_destroyed: HashMap<String, SetError>,
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn relative_urls_resolve_against_the_session() {
+        let base = "http://127.0.0.1:18080/jmap/session";
+        assert_eq!(resolve(base, "/jmap/"), "http://127.0.0.1:18080/jmap/");
+        assert_eq!(
+            resolve(base, "upload/"),
+            "http://127.0.0.1:18080/jmap/upload/"
+        );
+        assert_eq!(
+            resolve(base, "https://api.example.com/jmap/api/"),
+            "https://api.example.com/jmap/api/"
+        );
+        assert_eq!(
+            resolve("https://api.example.com", "/jmap/session"),
+            "https://api.example.com/jmap/session"
+        );
+        assert_eq!(
+            origin("https://api.example.com/jmap"),
+            "https://api.example.com"
+        );
+    }
+
+    #[test]
+    fn templates_fill_in_encoded() {
+        let url = fill(
+            "https://x/download/{accountId}/{blobId}/{name}?accept={type}",
+            &[
+                ("accountId", "u1"),
+                ("blobId", "Gb1"),
+                ("name", "plán 1.pdf"),
+                ("type", "application/pdf"),
+            ],
+        );
+        assert_eq!(
+            url,
+            "https://x/download/u1/Gb1/pl%C3%A1n%201.pdf?accept=application%2Fpdf"
+        );
+    }
+
+    #[test]
+    fn a_body_parts_content_type_parameters() {
+        let part: BodyPart = serde_json::from_value(json!({
+            "type": "text/plain",
+            "headers": [{"name": "Content-Type",
+                         "value": "text/plain; charset=utf-8; format=\"Flowed\"; DelSp=yes"}]
+        }))
+        .unwrap();
+        assert_eq!(
+            part.content_type_parameter("format").as_deref(),
+            Some("flowed")
+        );
+        assert_eq!(part.content_type_parameter("delsp").as_deref(), Some("yes"));
+        assert_eq!(
+            part.content_type_parameter("charset").as_deref(),
+            Some("utf-8")
+        );
+        assert_eq!(part.content_type_parameter("name"), None);
+    }
+
+    #[test]
+    fn the_push_stream_gives_state_changes_and_pings() {
+        let stream = "event: ping\ndata: {\"interval\":30}\n\n\
+                      event: state\ndata: {\"@type\":\"StateChange\",\n\
+                      data: \"changed\":{\"c\":{\"Email\":\"s2\"}}}\n\n";
+        let mut events = Events {
+            lines: BufReader::new(Box::new(std::io::Cursor::new(stream.as_bytes().to_vec()))),
+        };
+        assert!(matches!(events.next().unwrap(), Some(None)), "a ping");
+        let change = events.next().unwrap().unwrap().unwrap();
+        assert_eq!(change.changed["c"]["Email"], "s2");
+        assert!(events.next().unwrap().is_none(), "the end");
+    }
+
+    #[test]
+    fn a_method_error_is_kept_with_its_type() {
+        let responses = Responses {
+            responses: vec![(
+                "error".into(),
+                json!({"type": "cannotCalculateChanges"}),
+                "0".into(),
+            )],
+        };
+        let error = responses.value("0").unwrap_err();
+        assert_eq!(
+            error.downcast_ref::<MethodError>().unwrap().kind,
+            "cannotCalculateChanges"
+        );
+    }
+}

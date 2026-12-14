@@ -1,0 +1,14 @@
+From: Jana Nováková <jana@example.sk>
+To: Me <me@example.com>
+Subject: Re: Chata cez víkend
+Date: {{when}}
+Message-ID: <chata-3@example.sk>
+In-Reply-To: <chata-2@example.com>
+References: <chata-1@example.sk> <chata-2@example.com>
+MIME-Version: 1.0
+Content-Type: text/plain; charset=utf-8
+Content-Transfer-Encoding: 8bit
+
+Super! Odchádzame v piatok o piatej.
+
+Jana

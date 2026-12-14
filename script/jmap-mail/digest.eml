@@ -1,0 +1,16 @@
+From: Rust Digest <digest@news.example>
+To: me@example.com
+Subject: This week in Rust: 3 new crates
+Date: {{when}}
+Message-ID: <issue-48@news.example>
+List-Unsubscribe: <https://news.example/unsubscribe>
+MIME-Version: 1.0
+Content-Type: text/html; charset=utf-8
+
+<html><body>
+<h1>This week in Rust</h1>
+<p>Three crates worth a look, and <a href="https://news.example/48">the full issue</a>.</p>
+<p><img src="https://news.example/banner.png" alt="Banner" width="600" height="120"></p>
+<ul><li>sqlite done right</li><li>gpui layouts</li><li>JMAP clients</li></ul>
+<img src="https://news.example/open.gif" width="1" height="1" alt="">
+</body></html>

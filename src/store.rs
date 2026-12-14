@@ -27,14 +27,18 @@ mod model;
 mod rows;
 mod schema;
 mod settings;
+mod sync;
 #[cfg(test)]
 mod tests;
 
 pub use mailbox::Mailbox;
 pub use model::*;
 pub use settings::signature_text;
+pub use sync::{
+    Imported, Outgoing, Pending, ServerAttachment, ServerEmail, SyncAccount, remote_images,
+};
 
-use changes::Change;
+pub use changes::Change;
 use rows::*;
 use schema::{MIGRATIONS, SCHEMA, migrate};
 
@@ -78,6 +82,13 @@ pub struct Store {
 }
 
 impl Global for Store {}
+
+impl Store {
+    /// The database's file (`None`: in memory, under the tests).
+    pub fn path(&self) -> Option<&Path> {
+        self.path.as_deref()
+    }
+}
 
 impl Store {
     pub fn open(path: &Path) -> Result<Self> {
@@ -188,7 +199,8 @@ impl Store {
     // MARK: Incoming mail
 
     /// Stores a message that came in, and its sender if they're new. Mail from a sender in the
-    /// news goes to News instead of the inbox; a blocked sender's, to Blocked, wherever it came
+    /// news goes to News instead of the inbox; a spammer's (`Contact::spam`), to Spam (where Not
+    /// spam takes it to Sort through); a blocked sender's, to Blocked, wherever it came
     /// (but the Trash), remembering where it goes as they're let in (`unblocked_place`). In a
     /// thread (`Incoming::thread`), mail that came in takes the thread where it goes
     /// (`file_new_mail`), or is held out of it, bound for Spam or Blocked (`thread_for_incoming`);
@@ -219,18 +231,21 @@ impl Store {
         let (blocked, news, approved) = sender.as_ref().map_or((false, false, false), |sender| {
             (sender.blocked, sender.news, sender.approved)
         });
+        let spammer = sender.as_ref().is_some_and(|sender| sender.spam) && !approved && !blocked;
         let mailbox = match email.mailbox {
             mailbox if blocked && Mailbox::BLOCKED_FROM.contains(&mailbox) => Mailbox::Blocked,
+            Mailbox::Inbox if spammer => Mailbox::Junk,
             Mailbox::Inbox if news => Mailbox::News,
             mailbox => mailbox,
         };
-        // A new sender's mail come in as spam makes them a spammer (`Contact::spam`).
-        if let Some(sender) = sender.as_ref().filter(|sender| !sender.spam)
-            && mailbox == Mailbox::Junk
-            && !approved
-            && !blocked
-        {
-            self.set_sender_spam(sender.contact_id, true)?;
+        // A new sender's mail come in as spam makes them a spammer (`Contact::spam`), the rest of
+        // theirs in Sort through going to Spam with it (`file_spammer`, once it's in).
+        let new_spammer = sender
+            .as_ref()
+            .filter(|sender| !sender.spam && mailbox == Mailbox::Junk && !approved && !blocked)
+            .map(|sender| sender.contact_id);
+        if let Some(contact) = new_spammer {
+            self.set_sender_spam(contact, true)?;
         }
         let joins = email
             .thread
@@ -296,6 +311,9 @@ impl Store {
             self.file_into(thread, id, mailbox, email.mailbox, approved)?;
         }
         self.queue_filing(id, email.mailbox)?;
+        if let Some(contact) = new_spammer {
+            self.file_spammer(contact)?;
+        }
         Ok(id)
     }
 
@@ -348,7 +366,9 @@ impl Store {
                 };
                 self.set_thread_state_except(thread, state, Some(arriving))?;
             }
-        } else if let Some(to) = file_new_mail(before.mailbox, to, approved) {
+        } else if let Some(to) = file_new_mail(before.mailbox, to, approved)
+            && !self.has_newer_mail(thread, arriving)?
+        {
             match before.mailbox {
                 Some(Mailbox::Trash) => {
                     self.separate_blocked(thread, before)?;
@@ -367,6 +387,20 @@ impl Store {
             self.set_thread_state_except(thread, ThreadState::at(to), Some(arriving))?;
         }
         Ok(())
+    }
+
+    /// Whether mail came in to `thread` after `arriving` did: then the thread stays where that
+    /// took it (older mail brought in from the server doesn't move it).
+    fn has_newer_mail(&self, thread: ThreadId, arriving: EmailId) -> Result<bool> {
+        Ok(self
+            .connection
+            .prepare_cached(
+                "SELECT EXISTS (SELECT 1 FROM emails
+                                WHERE thread_id = ?1 AND role = 'received' AND id <> ?2
+                                  AND received_at > (SELECT received_at FROM emails
+                                                     WHERE id = ?2))",
+            )?
+            .query_row(params![thread, arriving], |row| row.get(0))?)
     }
 
     /// Where a thread in Blocked goes as its sender is let in (`ThreadState::blocked_from`).
@@ -733,6 +767,28 @@ impl Store {
                 (Mailbox::News, Mailbox::Inbox)
             };
             store.move_senders_threads(contact, &[from], to)
+        })
+    }
+
+    /// A spammer's threads (`threads_of`) in Sort through, to Spam, each to go back there as it's
+    /// not spam (`ThreadState::spam_from`): one of their messages marked spam, here or elsewhere,
+    /// or come in as spam. Returns the threads moved, each as it was before (for an undo). Their
+    /// later mail follows (`insert_incoming`).
+    pub fn file_spammer(&self, contact: ContactId) -> Result<Vec<(ThreadId, ThreadState)>> {
+        self.in_transaction(|store| {
+            let mut moved = Vec::new();
+            for thread in store.threads_of(contact, Mailbox::Inbox)? {
+                let Some(before) = store.thread_state(thread)? else {
+                    continue;
+                };
+                let after = ThreadState {
+                    spam_from: Some(Mailbox::Inbox),
+                    ..ThreadState::at(Mailbox::Junk)
+                };
+                store.set_thread_state(thread, after)?;
+                moved.push((thread, before));
+            }
+            Ok(moved)
         })
     }
 

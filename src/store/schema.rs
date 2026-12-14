@@ -564,6 +564,27 @@ pub(super) const MIGRATIONS: &[&str] = &[
      DELETE FROM settings WHERE key IN ('identity_name', 'identity_email');",
     // 22. Check a server ID against pending deletions without scanning the offline queue.
     "CREATE INDEX pending_changes_by_change ON pending_changes (change);",
+    // 23: JMAP (Phase 6). `sync_state`: the account it syncs with and how far it has got (the
+    // server, the user, the session's account and identity, each type's state string, the push
+    // stream's last event), each committed with what it covers. A message on the server keeps
+    // its thread there (`jmap_thread_id`), its mailboxes and keywords as the server last said
+    // them (space-separated ids, `server_mailboxes`; none: not on the server), its raw message's
+    // blob and when it was sent. A change for the server counts its tries, its last error and
+    // when to try again, so one that fails doesn't hold up the rest.
+    "CREATE TABLE sync_state (
+         key   TEXT PRIMARY KEY,
+         value TEXT NOT NULL
+     );
+     ALTER TABLE emails ADD COLUMN jmap_thread_id TEXT;
+     ALTER TABLE emails ADD COLUMN server_mailboxes TEXT;
+     ALTER TABLE emails ADD COLUMN keywords TEXT;
+     ALTER TABLE emails ADD COLUMN blob_id TEXT;
+     ALTER TABLE emails ADD COLUMN sent_at TEXT;
+     CREATE INDEX emails_by_jmap_thread ON emails (jmap_thread_id);
+     CREATE INDEX emails_by_message_id ON emails (message_id);
+     ALTER TABLE pending_changes ADD COLUMN attempts INTEGER NOT NULL DEFAULT 0;
+     ALTER TABLE pending_changes ADD COLUMN last_error TEXT;
+     ALTER TABLE pending_changes ADD COLUMN retry_at TEXT;",
 ];
 
 /// Takes the database to version `to` with `sql`, in one transaction, which it commits only if

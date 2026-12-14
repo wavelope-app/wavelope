@@ -490,6 +490,14 @@ impl TextField {
         cx.notify();
     }
 
+    /// Draws one more image of its rich text, `source`, from `request` (one that came after the
+    /// rest: an inline image downloaded from the server).
+    pub fn add_picture(&mut self, source: String, request: ImageRequest, cx: &mut Context<Self>) {
+        let mut pictures = self.pictures.clone();
+        pictures.insert(source, request);
+        self.set_pictures(pictures, cx);
+    }
+
     /// How each of its images shows, in order: drawn, hidden, or a chip.
     fn shown_images(&self) -> Vec<(Range<usize>, &rich::Picture, Shown)> {
         let image = rich::IMAGE.len_utf8();

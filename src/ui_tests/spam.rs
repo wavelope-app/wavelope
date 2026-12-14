@@ -2,7 +2,9 @@
 //! and held out of it into Spam: the band says where it was written (a link to it), `s` puts it
 //! back, ⌘Z holds it out again. A message in Spam has Spam's red band over it, a new sender's
 //! too, and isn't stamped New sender; `q` (or the band's Not spam) takes it out, back where it
-//! was, its sender as they were. A message in Spam in a window of its own is the VM's.
+//! was, its sender as they were. A spammer's next message comes in to Spam, and `x` on a new
+//! sender's takes the rest of theirs in Sort through along (⌘Z, all back). A message in Spam in
+//! a window of its own is the VM's.
 
 use std::time::Duration;
 
@@ -244,5 +246,58 @@ pub fn run(ui: &mut Ui) -> Checked {
         "select c.approved from contacts c join contact_addresses a on a.contact_id = c.id
          where a.address = 'notifications@forge.dev'",
     );
-    ui.equals("the forge still approved", approved.as_str(), "1")
+    ui.equals("the forge still approved", approved.as_str(), "1")?;
+
+    ui.step(
+        "A spammer's next message comes in to Spam; x on a new sender's takes the rest of theirs in Sort through along, ⌘Z puts it all back",
+    );
+    let again = ui.deliver("claims@lottery-intl.biz", "Your claim expires today");
+    let mailbox = ui.mailbox_of(again);
+    ui.equals(
+        "the prize's sender, a spammer, has their next in Spam",
+        mailbox.as_str(),
+        "junk",
+    )?;
+    ui.key_logs("shift-s", "⇧S shows Sort through", "showed tab inbox")?;
+    let first = ui.deliver("offers@deals.example", "Limited offer");
+    let last = ui.deliver("offers@deals.example", "Last chance");
+    ui.key("g");
+    let selected = ui.selected();
+    ui.equals("g: a new sender's last, the newest", selected, Some(last))?;
+    ui.wait(ms(300));
+    ui.shot("new-sender-twice");
+    ui.key_logs(
+        "x",
+        "x: to Spam, nothing asked of a new sender",
+        &format!("moved email {last} to spam"),
+    )?;
+    let spammer = ui.log_since("marked sender offers@deals.example spammer");
+    ui.check("they're a spammer", spammer)?;
+    let along = ui.log_since("of spammer offers@deals.example to spam");
+    ui.check("their other thread goes along", along)?;
+    let mailbox = ui.mailbox_of(first);
+    ui.equals("their first in Spam too", mailbox.as_str(), "junk")?;
+    ui.wait(ms(1300));
+    ui.shot("spammer-gone");
+    let listed = ui.sql(&format!(
+        "select count(*) from {} where mailbox = 'inbox' and id in ({first}, {last})",
+        super::MAIL
+    ));
+    ui.equals("neither in Sort through", listed.as_str(), "0")?;
+    ui.key_logs(
+        "cmd-z",
+        "⌘Z undoes it",
+        &format!("undid Moved to Spam of email {last}"),
+    )?;
+    let mailboxes = (ui.mailbox_of(first), ui.mailbox_of(last));
+    ui.equals(
+        "both back in Sort through",
+        (mailboxes.0.as_str(), mailboxes.1.as_str()),
+        ("inbox", "inbox"),
+    )?;
+    let spam = ui.sql(
+        "select c.spam from contacts c join contact_addresses a on a.contact_id = c.id
+         where a.address = 'offers@deals.example'",
+    );
+    ui.equals("a new sender again", spam.as_str(), "0")
 }

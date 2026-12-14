@@ -413,13 +413,14 @@ impl Texts {
             let all = std::iter::once(0..note.text.len()).collect();
             (note, all)
         };
-        let pictures = match self.images_load {
-            true => pictures(&body, email, cx.global::<Store>()),
-            false => HashMap::new(),
+        let (pictures, coming) = match self.images_load {
+            true => pictures(&body, email, self.body.downgrade(), cx),
+            false => (HashMap::new(), Vec::new()),
         };
         self.drawn_inline = (pictures.keys())
             .filter_map(|source| source.strip_prefix("cid:"))
             .map(str::to_string)
+            .chain(coming)
             .collect();
         self.body.update(cx, |field, cx| {
             field.set_rich_text(&body, muted, cx);
@@ -436,11 +437,18 @@ fn images_load(store: &Store, email: &Email) -> bool {
 }
 
 /// What to load for each image of `rich`, the text of `email`, by its source: one from the web,
-/// an inline one (`cid:`) from its attachment, downloaded now if it wasn't (in Phase 6, from the
-/// server: that's to go off the main thread then), or one written into the HTML (`data:`) from
-/// itself, decoded as it loads. One with nothing to load stays a chip.
-fn pictures(rich: &Rich, email: &Email, store: &Store) -> HashMap<String, ImageRequest> {
+/// an inline one (`cid:`) from its attachment's file, or one written into the HTML (`data:`)
+/// from itself, decoded as it loads. One with nothing to load stays a chip. An inline one not
+/// downloaded yet comes from the server in the background (`downloads::fetch`), and is drawn in
+/// `body` once it has: their content ids are given too.
+fn pictures(
+    rich: &Rich,
+    email: &Email,
+    body: gpui::WeakEntity<TextField>,
+    cx: &mut App,
+) -> (HashMap<String, ImageRequest>, Vec<String>) {
     let mut pictures = HashMap::new();
+    let mut coming = Vec::new();
     let mut attachments: Option<Vec<Attachment>> = None;
     for span in &rich.spans {
         let rich::Style::Image(picture) = &span.style else {
@@ -462,18 +470,39 @@ fn pictures(rich: &Rich, email: &Email, store: &Store) -> HashMap<String, ImageR
             }
             Some((scheme, content_id)) if scheme == "cid" => {
                 let attachments = attachments.get_or_insert_with(|| {
-                    (store.attachments(email.id))
+                    (cx.global::<Store>().attachments(email.id))
                         .log_err("read the attachments")
                         .unwrap_or_default()
                 });
-                (attachments.iter())
+                let attachment = (attachments.iter())
                     .find(|attachment| attachment.content_id.as_deref() == Some(content_id))
-                    .and_then(|attachment| {
-                        store
-                            .download(attachment)
+                    .cloned();
+                // At once (downloaded, the sample's): here; from the server: drawn as it comes.
+                let now = Rc::new(std::cell::RefCell::new(None));
+                if let Some(attachment) = attachment {
+                    let asking = Rc::new(Cell::new(true));
+                    let (source, body) = (source.clone(), body.clone());
+                    let (slot, during) = (now.clone(), asking.clone());
+                    crate::downloads::fetch(&attachment, cx, move |result, cx| {
+                        let Some(path) = (result.as_ref())
                             .log_err(format_args!("download the inline image {source}"))
-                    })
-                    .map(|path| ImageRequest::File(path.into()))
+                        else {
+                            return;
+                        };
+                        let request = ImageRequest::File(path.clone().into());
+                        if during.get() {
+                            *slot.borrow_mut() = Some(request);
+                        } else {
+                            body.update(cx, |field, cx| field.add_picture(source, request, cx))
+                                .ok();
+                        }
+                    });
+                    asking.set(false);
+                    if crate::downloads::progress(attachment.id, cx).is_some() {
+                        coming.push(content_id.to_string());
+                    }
+                }
+                now.take()
             }
             _ => None,
         };
@@ -481,7 +510,7 @@ fn pictures(rich: &Rich, email: &Email, store: &Store) -> HashMap<String, ImageR
             pictures.insert(source.clone(), request);
         }
     }
-    pictures
+    (pictures, coming)
 }
 
 /// Opens a link clicked in a message: in the browser (in the background for the e2e test, which
@@ -506,8 +535,13 @@ fn open_link(email_id: EmailId, url: &str, cx: &mut App) {
         });
         match attachment {
             Some(attachment) => {
-                let result = attachments::open(store, &attachment);
-                result.log_err(format_args!("open {url}"));
+                let url = url.to_string();
+                crate::downloads::fetch(&attachment.clone(), cx, move |result, _| {
+                    let result = (result.clone())
+                        .map_err(anyhow::Error::msg)
+                        .and_then(|path| attachments::open_file(path, &attachment));
+                    result.log_err(format_args!("open {url}"));
+                });
             }
             None => eprintln!("no attachment for {url}"),
         }
@@ -1235,20 +1269,52 @@ impl EmailView {
         self.scroll_half_pages(-1., window, cx);
     }
 
+    /// Opens an attachment, downloaded first if it isn't (from the server, in the background:
+    /// its row shows how far it's come).
     fn open_attachment(&mut self, index: usize, attachment: Attachment, cx: &mut Context<Self>) {
         let Some(message) = self.messages.get_mut(index) else {
             return;
         };
         message.notice = None;
-        let store = cx.global::<Store>();
-        if let Err(error) = attachments::open(store, &attachment) {
-            eprintln!("failed to open {}: {error:#}", attachment.name);
-            message.notice = Some(format!("Couldn't open {}: {error:#}", attachment.name).into());
-        }
-        if let Ok(list) = store.attachments(message.email.id) {
-            message.email.attachments = list;
-        }
+        let email_id = message.email.id;
+        let view = cx.entity().downgrade();
+        crate::downloads::fetch(&attachment.clone(), cx, move |result, cx| {
+            let opened = (result.clone())
+                .map_err(anyhow::Error::msg)
+                .and_then(|path| attachments::open_file(path, &attachment));
+            // At once (downloaded, the sample's), this view is still being updated.
+            cx.defer(move |cx| Self::opened_attachment(view, email_id, &attachment, opened, cx));
+        });
         cx.notify();
+    }
+
+    /// What became of opening `attachment` of message `email_id`: a notice if it failed, and
+    /// its row as it is now (downloaded).
+    fn opened_attachment(
+        view: gpui::WeakEntity<Self>,
+        email_id: EmailId,
+        attachment: &Attachment,
+        opened: Result<std::path::PathBuf>,
+        cx: &mut App,
+    ) {
+        let updated = view.update(cx, |this, cx| {
+            let Some(message) =
+                (this.messages.iter_mut()).find(|message| message.email.id == email_id)
+            else {
+                return;
+            };
+            if let Err(error) = opened {
+                eprintln!("failed to open {}: {error:#}", attachment.name);
+                message.notice =
+                    Some(format!("Couldn't open {}: {error:#}", attachment.name).into());
+            }
+            if let Ok(list) = cx.global::<Store>().attachments(email_id) {
+                message.email.attachments = list;
+            }
+            cx.notify();
+        });
+        // Closed meanwhile: nothing to show it on.
+        updated.ok();
     }
 
     // MARK: Rendering
@@ -1907,10 +1973,13 @@ impl EmailView {
         let count = listed.len();
         let rows = listed.into_iter().map(|attachment| {
             let downloaded = attachment.path.as_ref().is_some_and(|path| path.exists());
-            let state = if downloaded {
-                "Downloaded"
-            } else {
-                "Not downloaded"
+            let state: SharedString = match crate::downloads::progress(attachment.id, cx) {
+                _ if downloaded => "Downloaded".into(),
+                Some(bytes) if attachment.size > 0 => {
+                    format!("Downloading… {}%", (bytes * 100 / attachment.size).min(99)).into()
+                }
+                Some(_) => "Downloading…".into(),
+                None => "Not downloaded".into(),
             };
             let attachment_for_click = attachment.clone();
             let attachment_id = attachment.id;

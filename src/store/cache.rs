@@ -13,15 +13,12 @@ use super::{Attachment, Store};
 use crate::debug_log;
 
 impl Store {
+    /// The attachment's file, downloaded now if it wasn't, from the sample's blobs
+    /// (`mock_blob`). One from the server comes in the background (`downloads.rs`), and is kept
+    /// with `save_download`.
     pub fn download(&self, attachment: &Attachment) -> Result<PathBuf> {
         self.in_transaction(|store| {
-            let current = store
-                .attachment(attachment.id)?
-                .context("attachment gone")?;
-            ensure!(
-                current.email_id == attachment.email_id && current.blob_id == attachment.blob_id,
-                "attachment changed"
-            );
+            let current = store.current_attachment(attachment)?;
             if let Some(path) = store.cached_file(&current) {
                 return Ok(path.to_owned());
             }
@@ -32,6 +29,47 @@ impl Store {
             let data = store
                 .mock_blob(blob_id)?
                 .context("missing attachment data")?;
+            store.write_download(&current, &data)
+        })
+    }
+
+    /// The attachment's file, if it's downloaded.
+    pub fn downloaded(&self, attachment: &Attachment) -> Option<PathBuf> {
+        let current = self.current_attachment(attachment).ok()?;
+        self.cached_file(&current).map(Path::to_path_buf)
+    }
+
+    /// Keeps `data`, the attachment's, downloaded from the server: its size is the server's.
+    pub fn save_download(&self, attachment: &Attachment, data: &[u8]) -> Result<PathBuf> {
+        self.in_transaction(|store| {
+            let mut current = store.current_attachment(attachment)?;
+            if let Some(path) = store.cached_file(&current) {
+                return Ok(path.to_owned());
+            }
+            if data.len() as u64 != current.size {
+                store.connection.execute(
+                    "UPDATE attachments SET size = ?2 WHERE id = ?1",
+                    params![current.id, data.len() as i64],
+                )?;
+                current.size = data.len() as u64;
+            }
+            store.write_download(&current, data)
+        })
+    }
+
+    /// The attachment as it is now: still the message's, and the same blob.
+    fn current_attachment(&self, attachment: &Attachment) -> Result<Attachment> {
+        let current = self.attachment(attachment.id)?.context("attachment gone")?;
+        ensure!(
+            current.email_id == attachment.email_id && current.blob_id == attachment.blob_id,
+            "attachment changed"
+        );
+        Ok(current)
+    }
+
+    fn write_download(&self, current: &Attachment, data: &[u8]) -> Result<PathBuf> {
+        {
+            let store = self;
             ensure!(
                 data.len() as u64 == current.size,
                 "attachment size mismatch"
@@ -48,7 +86,7 @@ impl Store {
                 .permissions(fs::Permissions::from_mode(0o700))
                 .tempdir_in(&root)?;
             let path = dir.path().join(file_name(&current.name));
-            fs::File::create_new(&path)?.write_all(&data)?;
+            fs::File::create_new(&path)?.write_all(data)?;
             store.connection.execute(
                 "UPDATE attachments SET path = ?2 WHERE id = ?1",
                 params![
@@ -63,7 +101,7 @@ impl Store {
                 path.display()
             ));
             Ok(path)
-        })
+        }
     }
 
     fn cached_file<'a>(&self, attachment: &'a Attachment) -> Option<&'a Path> {

@@ -209,7 +209,7 @@ fn status(contact: &Contact, theme: &Theme) -> (&'static str, &'static str, &'st
         ContactStatus::Spammer => (
             "icons/shield-alert.svg",
             "Spammer",
-            "Their mail was marked spam, and nothing remote loads from it.",
+            "Their mail goes to Spam, and nothing remote loads from it.",
             theme.danger,
         ),
     }

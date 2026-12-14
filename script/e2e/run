@@ -28,18 +28,30 @@ source script/e2e/kit/e2e.sh
 
 # Every scenario, in the order they run: the full tier.
 scenarios=(launch new-sender spam drawers thread attachment reply sent-thread later compose news
-  window dark search toolbar relaunch settings contacts)
+  window dark search toolbar relaunch settings contacts jmap)
 # The core tier: what only macOS's own input, windows and clock can show, and what the app can't
 # do without (launching, reading through, sorting, writing, quitting).
 core=(launch drawers thread reply later compose news dark relaunch)
 db_name=mail.sqlite
+# The JMAP server the jmap scenario syncs with, on the Mac, and e2e@example.com's key there:
+# script/vm/e2e writes them, and tunnels the server's port into the VM.
+jmap_server= jmap_token=
+[[ ! -f target/e2e/jmap.env ]] || source target/e2e/jmap.env
 # The app on the scenario's database ($db): the kit runs it in the background, its output to $log.
+# The jmap scenario's syncs with the server, on a database of its own (no sample mail).
 start_app() {
+  local token=() sync=()
+  if [[ "$scenario" == jmap ]]; then
+    token=(WATERWAY_JMAP_TOKEN="$jmap_token")
+    sync=(--server "$jmap_server" --user e2e@example.com)
+  fi
   exec env WATERWAY_DEBUG=1 WATERWAY_TICKS="$ticks" WATERWAY_OPEN_IN_BACKGROUND=1 \
-    "$app" --db "$db" "$@"
+    ${token[@]+"${token[@]}"} "$app" --db "$db" ${sync[@]+"${sync[@]}"} "$@"
 }
 # As each scenario starts, the app launched: the inbox loaded, and the sample's messages named.
+# (The jmap scenario has the server's mail, and waits for it itself.)
 scenario_start() {
+  [[ "$scenario" != jmap ]] || return 0
   wait_for 5 log_has "loaded 10 emails in inbox"
   sample_ids
 }
@@ -1204,6 +1216,112 @@ scenario_settings() {
   sleep 0.5
   shot 17b-shortcuts
   key $KEY_ESCAPE
+}
+
+# MARK: JMAP
+
+# jmap_call <method calls>: a request to the server as another app makes one, as
+# e2e@example.com: its answer.
+jmap_call() {
+  curl -fsS -m 10 -H "Authorization: Bearer $jmap_token" -H 'Content-Type: application/json' \
+    "$jmap_server/jmap/" -d '{"using": ["urn:ietf:params:jmap:core",
+      "urn:ietf:params:jmap:mail"], "methodCalls": '"$1"'}'
+}
+jmap_account() {
+  curl -fsS -m 10 -H "Authorization: Bearer $jmap_token" "$jmap_server/jmap/session" |
+    jq -r '.primaryAccounts["urn:ietf:params:jmap:mail"]'
+}
+jmap_id_of() { sql "select jmap_id from emails where id = $1"; } # jmap_id_of <id>
+# server_mailbox <role>: the id of the server's mailbox with that role.
+server_mailbox() {
+  jmap_call '[["Mailbox/get", {"accountId": "'"$(jmap_account)"'"}, "0"]]' |
+    jq -r --arg role "$1" '.methodResponses[0][1].list[] | select(.role == $role) | .id'
+}
+# server_roles <jmap id>: the roles of the server's mailboxes a message is in ("archive").
+server_roles() {
+  local account boxes
+  account=$(jmap_account)
+  boxes=$(jmap_call '[["Mailbox/get", {"accountId": "'"$account"'"}, "0"]]')
+  jmap_call '[["Email/get", {"accountId": "'"$account"'", "ids": ["'"$1"'"],
+      "properties": ["mailboxIds"]}, "0"]]' |
+    jq -r --argjson boxes "$boxes" '.methodResponses[0][1].list[0].mailboxIds | keys[] as $id |
+      $boxes.methodResponses[0][1].list[] | select(.id == $id) | .role // .name' |
+    sort | tr '\n' ' ' | sed 's/ $//'
+}
+# deliver_to_server <subject>: a message from Nina comes in to the server's inbox.
+deliver_to_server() {
+  local account message blob
+  account=$(jmap_account)
+  message=$(mktemp)
+  printf 'From: Nina Novak <nina@example.org>\r\nTo: e2e@example.com\r\nSubject: %s\r\n%s\r\n\r\n%s\r\n' \
+    "$1" "Message-ID: <$(date +%s).e2e@example.org>" "Pushed to the app as it came." >"$message"
+  blob=$(curl -fsS -m 10 -H "Authorization: Bearer $jmap_token" -H 'Content-Type: message/rfc822' \
+    --data-binary "@$message" "$jmap_server/jmap/upload/$account/" | jq -r .blobId)
+  rm -f "$message"
+  jmap_call '[["Email/import", {"accountId": "'"$account"'", "emails": {"m": {"blobId":
+      "'"$blob"'", "mailboxIds": {"'"$(server_mailbox inbox)"'": true}}}}, "0"]]' >/dev/null
+}
+# move_on_server <jmap id> <from role> <to role>: another app moves a message.
+move_on_server() {
+  jmap_call '[["Email/set", {"accountId": "'"$(jmap_account)"'", "update": {"'"$1"'": {
+      "mailboxIds/'"$(server_mailbox "$2")"'": null,
+      "mailboxIds/'"$(server_mailbox "$3")"'": true}}}, "0"]]' >/dev/null
+}
+
+scenario_jmap() {
+  # The sync's own tests (src/sync/tests.rs, script/stalwart test) go through what it does with
+  # the server. Here, the app on its own: its first sync, the server's push while it runs, and a
+  # move each way.
+  step "The first sync brings in the server's mail"
+  check "a server to sync with (script/vm/e2e starts it, and tunnels it here)" \
+    test -n "$jmap_token"
+  check "it connects" wait_for 20 log_has "sync: connected to $jmap_server as e2e@example.com"
+  check "it's in step with the server" wait_for 30 log_has "sync: Up to date"
+  check "with the server's 9 messages" equals "$(sql 'select count(*) from emails')" 9
+  check "the inbox shows them" \
+    wait_for 5 log_since_matching "loaded [1-9][0-9]* emails in inbox"
+  check "it listens for the server's changes" \
+    wait_for 10 log_has "sync: listening for the server's changes"
+  sleep 1
+  shot 20a-synced
+
+  step "Mail that comes to the server comes in at once"
+  log_mark
+  deliver_to_server "Pushed from the server"
+  check "the server's push brings it in" \
+    wait_for 15 log_since_matching "sync: added email [0-9]+"
+  pushed=$(id_of "Pushed from the server")
+  check "in the inbox" equals "$(mailbox_of "$pushed")" inbox
+  check "the list shows it" wait_for 5 log_since "loaded 5 emails in inbox"
+  sleep 0.5
+  shot 20b-pushed
+
+  step "Archived here, it's archived on the server"
+  # The selection stayed on the row it was on: the newest is above it.
+  key $KEY_K
+  check "k selects it, the newest" wait_for 3 selected_is "$pushed"
+  log_mark
+  key $KEY_A
+  check "a archives it" wait_for 3 log_since "archived email $pushed"
+  check "the change goes to the server" \
+    wait_for 15 log_since_matching "sync: sent change [0-9]+ for email $pushed"
+  check "it's in the server's archive" equals "$(server_roles "$(jmap_id_of "$pushed")")" archive
+  check "nothing's left to send" equals "$(sql 'select count(*) from pending_changes')" 0
+
+  step "Archived by another app, it's archived here"
+  lukas=$(id_of "Hello from a stranger")
+  log_mark
+  move_on_server "$(jmap_id_of "$lukas")" inbox archive
+  check "the server's push brings the move" wait_for 15 log_since "sync: updated email $lukas"
+  check "it's in the archive here" equals "$(mailbox_of "$lukas")" archive
+  sleep 0.5
+  shot 20c-moved-elsewhere
+
+  step "Settings says which account it syncs with"
+  key $KEY_COMMA cmd
+  check "⌘, shows the settings" wait_for 3 log_has "showed settings"
+  sleep 0.5
+  shot 20d-account
 }
 
 # MARK: Run

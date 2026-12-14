@@ -229,6 +229,13 @@ pub fn draft_changed(cx: &mut App) {
     }
 }
 
+/// Tells every window that the sync changed messages (`sync.rs`).
+pub fn changed_on_server(cx: &mut App) {
+    if let Some(MailGlobal(mail)) = cx.try_global::<MailGlobal>() {
+        mail.clone().update(cx, |_, cx| cx.emit(MailEvent::Changed));
+    }
+}
+
 /// Tells every window that writing stopped with draft `id` kept, its sheet at `from`.
 pub fn draft_kept(id: EmailId, from: Option<crate::flight::Origin>, cx: &mut App) {
     // As the app quits, maybe.
@@ -648,7 +655,8 @@ fn change(store: &Store, action: MailAction, email_id: EmailId) -> Result<Option
 }
 
 /// Its sender a spammer, or not (`Contact::spam`), as `done` moved it: into Spam, a new sender's
-/// (neither approved nor blocked) makes them one; out of it, into any drawer but the Trash and
+/// (neither approved nor blocked) makes them one, and the rest of their threads in Sort through
+/// go to Spam with it (`Store::file_spammer`); out of it, into any drawer but the Trash and
 /// Blocked (`q`, Not spam, or `s`, `a`, `d`), makes them a new sender again. Blocking or
 /// approving them has made them no spammer already (`Store::set_sender_flags`).
 fn mark_spammer(store: &Store, email: &Email, mut done: Done) -> Result<Done> {
@@ -664,14 +672,22 @@ fn mark_spammer(store: &Store, email: &Email, mut done: Done) -> Result<Done> {
         return Ok(done);
     };
     let spam = into_spam && !sender.approved && !sender.blocked;
-    if sender.spam == spam {
-        return Ok(done);
-    }
-    done.revert.push(sender_revert(&sender));
-    store.set_sender_spam(sender.contact_id, spam)?;
     let address = &sender.address;
-    let word = if spam { "spammer" } else { "not spammer" };
-    debug_log(format_args!("marked sender {address} {word}"));
+    if sender.spam != spam {
+        done.revert.push(sender_revert(&sender));
+        store.set_sender_spam(sender.contact_id, spam)?;
+        let word = if spam { "spammer" } else { "not spammer" };
+        debug_log(format_args!("marked sender {address} {word}"));
+    }
+    // The rest of a spammer's in Sort through goes with it (undone first, before the sender).
+    if spam {
+        for (thread, before) in store.file_spammer(sender.contact_id)? {
+            debug_log(format_args!(
+                "moved thread {thread} of spammer {address} to spam"
+            ));
+            done.revert.push(Revert::from((thread, before)));
+        }
+    }
     Ok(done)
 }
 
@@ -2171,6 +2187,67 @@ mod tests {
                 .unwrap()
                 .is_none()
         );
+    }
+
+    #[test]
+    fn x_on_a_new_sender_s_mail_takes_the_rest_of_theirs_in_sort_through_to_spam() {
+        let store = store();
+        let from_prince = |subject: &'static str, minutes: i64| {
+            store
+                .insert_incoming(&crate::store::Incoming {
+                    mailbox: Mailbox::Inbox,
+                    thread: None,
+                    seen: false,
+                    from: crate::address::Address::new("Prince", "prince@crypto.example"),
+                    reply_to: "",
+                    to: "me@example.com",
+                    cc: "",
+                    subject,
+                    text: "Royal business.",
+                    html: "",
+                    format: Default::default(),
+                    remote_images: 0,
+                    received_at: chrono::Utc::now() + chrono::Duration::minutes(minutes),
+                    jmap_id: None,
+                    bcc: "",
+                    message_id: None,
+                    references: "",
+                })
+                .unwrap()
+        };
+        let offer = from_prince("Royal offer", 0);
+        let reminder = from_prince("Royal reminder", 1);
+        let status = |store: &Store| {
+            let sender = store.sender_of(offer).unwrap().unwrap();
+            store.contact(sender.contact_id).unwrap().unwrap().status()
+        };
+        // `x` on one: a spammer, and the other goes to Spam with it. ⌘Z: both back, new again.
+        let done = apply(&store, MailAction::Spam, offer).unwrap().unwrap();
+        assert_eq!(status(&store), ContactStatus::Spammer);
+        assert_eq!(place(&store, offer), Mailbox::Junk);
+        assert_eq!(place(&store, reminder), Mailbox::Junk);
+        revert(&store, &done).unwrap();
+        assert_eq!(status(&store), ContactStatus::New);
+        assert_eq!(place(&store, offer), Mailbox::Inbox);
+        assert_eq!(place(&store, reminder), Mailbox::Inbox);
+        assert_eq!(
+            store.pending_changes(reminder).unwrap().last().unwrap(),
+            "mailbox=inbox"
+        );
+        // Both marked, `x`: the first takes the other along, which has nothing left to do.
+        let both = apply_all(&store, MailAction::Spam, &[offer, reminder]).unwrap();
+        assert!(both[0].1.is_some() && both[1].1.is_none());
+        assert_eq!(place(&store, reminder), Mailbox::Junk);
+        // Their next comes in to Spam. Not spam (`q`) on it: Sort through, and no spammer, so
+        // the one after stays there.
+        let again = from_prince("Royal again", 2);
+        assert_eq!(place(&store, again), Mailbox::Junk);
+        apply(&store, MailAction::ApproveSender, again)
+            .unwrap()
+            .unwrap();
+        assert_eq!(place(&store, again), Mailbox::Inbox);
+        assert_eq!(status(&store), ContactStatus::New);
+        assert_eq!(place(&store, from_prince("Royal later", 3)), Mailbox::Inbox);
     }
 
     #[test]
