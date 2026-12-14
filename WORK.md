@@ -4,21 +4,36 @@ Waterway from Phase 5.4 onward. See [TASK.md](TASK.md) for the brief and Git his
 
 ## Pending
 
-### Phase 6 — JMAP
+### After Phase 6
 
-- [ ] Set up Stalwart locally for integration tests. Discover the Fastmail session via `/.well-known/jmap` and keep the API token in Keychain.
-- [ ] Fetch mailboxes by role, recent mail (`Email/query` and `Email/get`), threads and senders' first-seen dates. Follow `Email/changes` and `Mailbox/changes` with push while running. Store account, session, identity, state strings and push cursor in `sync_state`. Commit each cursor with the changes it covers so a crash can't skip mail.
-- [ ] Use a separate `Store::open` connection and thread. Commit small batches to limit UI write stalls and send one `MailEvent::Changed` per batch via a channel drained by `cx.spawn`.
-- [ ] Extend the typed `jmap_id` import to upsert. Store the message, attachments, raw blob ID and sent time together. Map server threads to `threads.jmap_id` and pass the local thread to `Incoming`. Test merging a local thread into an existing server thread. Keep held-out messages associated with their original server thread.
-- [ ] Map the actual plain text and HTML parts into `insert_incoming`, including `format=flowed`. Handle HTML-only mail and inline content IDs. Replace `mock_blobs` with background downloads for attachments and inline images. Show download progress and preserve the log checks.
-- [ ] Keep the server's full mailbox set per message so a move preserves unrelated labels. Map News (and its archive and Read later), Get back to and Blocked by name. Show unknown folders in the archive and leave them alone until sorted.
-- [ ] Reconcile moves from another client with `threads.mailbox` using the newest incoming message and the Spam and Blocked exceptions. Apply the same filing differences on updates that insertion already queues on arrival.
-- [ ] Test send ordering, undo and protection of locally changed fields against the server during import. Treat pending deletions as skipped server records when implementing upsert. Track attempts and errors so one failed message can't stall the queue. Retry offline work and clear acknowledged changes.
-- [ ] Use `Email/set` and `EmailSubmission/set`. Check Message-ID after a timeout before retrying a send. Preserve reply headers. Sync drafts and test undo after the server deletes a draft.
-- [ ] Preserve keywords including `$seen`, `$answered`, `$forwarded`, `$flagged`, `$junk` and `$notjunk`. Not spam (`q` in Spam) should set `$notjunk` and clear `$junk`; `spam_from` and `contacts.spam` stay local. Decide how to sync contact flags and whether Sent recipients start approved.
-- [ ] Bound `MailList::reload` around the selection. Page Sort through and Get back to or show when the drawer count exceeds `INBOX_LIMIT`.
+- [ ] Bound `MailList::reload` around the selection. Page Sort through and Get back to or show when the drawer count exceeds `INBOX_LIMIT`. Matters more now that a synced account brings in 1,000 messages.
+- [ ] Set up an account from the app (server, user name, token into the Keychain) instead of `--server` and `--user` on a new database.
+- [ ] Try the sync against Fastmail itself. Only Stalwart has been tested.
 
 ## Done
+
+### 2026-12-14: Phase 6: JMAP (branch `phase-6`)
+
+- [x] Stalwart v1.2.4 in Docker on this Mac (`script/stalwart`), at `http://127.0.0.1:18080`, with accounts me, e2e, test and friend at example.com and their keys in the Keychain where the app looks. Seeded from `script/jmap-mail/`. Nothing is relayed past example.com.
+- [x] `--server URL --user NAME` on a new database. The session comes from `/.well-known/jmap`, following redirects only on the same host. The token comes from the Keychain (service `Waterway: URL`, account NAME) or `WATERWAY_JMAP_TOKEN`. The account, identity, Email and Mailbox states and push state are in `sync_state` (migration 23). The account can't be changed and a database with mail of its own is refused.
+- [x] The sync runs on its own thread and `Store` connection. It brings in the newest 1,000 messages in batches of 50, then follows `Email/changes` and `Mailbox/changes`. Pushes come over the event source, polling every 5 minutes with push or every 30 seconds without. The Email state is saved last, so a stopped sync starts again from the same place. `cannotCalculateChanges` starts again from scratch, deleting what the server no longer has. One `MailEvent::Changed` per batch goes through a channel drained on the main thread.
+- [x] A server message updates the one with its `jmap_id`, or adopts my local draft or sent message with its Message-ID, or comes in through `insert_incoming` into the local thread mapped to its server thread (`threads.jmap_id`, else `emails.jmap_thread_id`). A sent message from another app merges its thread into the server thread's. A held-out message keeps its server thread. Text and HTML parts, `format=flowed`, HTML-only mail, inline `cid:` images and attachments come with their blob IDs. `mock_blobs` only holds the sample's.
+- [x] Downloads run in the background (`downloads.rs`), with progress on the attachment's row, and inline images are fetched for the sheet and the original window. The log lines the tests read are unchanged.
+- [x] Each message keeps its server mailboxes. A move replaces only Waterway's mailbox, so another app's folders and labels stay. Get back to, News, News archive, Read later and Blocked are mailboxes of those names, created when first needed. Unknown folders show in the archive and are left alone on the server.
+- [x] Moves from another app: the thread follows only its newest incoming message (to Trash, Junk with `spam_from`, Blocked or another drawer). Older messages and moves in a Blocked thread are put back, queued as changes. A message with its own queued move, draft or send keeps the local state, and a queued Seen keeps its read state.
+- [x] The queue: due changes in order, `attempts` and `last_error` recorded before each request so a timeout counts, `retry_at` backing off from 2 seconds to 5 minutes, and a failure postponing only its own change. Acknowledged changes are cleared. Pending deletions skip the server's copy on import.
+- [x] Drafts are saved with `Email/set` as a new message, destroying the previous revision. Sending uses `EmailSubmission/set` with `onSuccessUpdateEmail` (into Sent, `$draft` off), then `$answered` on the message it replies to. A retry looks for the Message-ID in Drafts and Sent first, so a send that timed out isn't repeated. In-Reply-To and References are kept. A draft deleted on the server while being written is saved again, and one trashed by another app is deleted here.
+- [x] Keywords: `$seen` both ways, `$junk` and `$notjunk` (Not spam sets `$notjunk` and clears `$junk`), and the rest (`$answered`, `$forwarded`, `$flagged`) left as the server has them.
+- [x] Settings shows the account and status, with the number of changes waiting to be sent.
+- [x] e2e: the `jmap` scenario (in `full`) syncs with Stalwart on this Mac through an SSH tunnel that `script/vm/e2e` opens (`-R 18080:127.0.0.1:18080`). The VM needs no provisioning, and the key goes in the VM's `target/e2e/jmap.env`.
+- Decision: contact flags (approved, News, blocked, spammer), `spam_from` and `contacts.spam` stay local. JMAP has nowhere for them, and Fastmail's contacts are a separate thing.
+- Decision: recipients of my sent mail from another app are approved if they're already contacts. A new sender I've written to is approved as their first message arrives. Strangers stay new.
+- Decision: restoring a draft always queues it again. Stalwart leaves out of `Email/changes` an ID that was created and destroyed since the last state, so the server may have deleted it without the app knowing.
+- Decision: the Message-ID check lists Drafts and Sent instead of using a `header` filter. Stalwart indexes search asynchronously, so a filter misses mail just created. The live tests list mail for the same reason.
+- Decision: the Keychain keys for Stalwart's accounts are readable by any app (`-A`), so each new build can read them without a prompt. They unlock a loopback-only server holding made-up mail.
+- Fixed: opening an attachment that was already downloaded updated the email view while it was being updated (a crash in the off-screen `thread` scenario). The view is updated on the next turn now.
+- Fixed: the off-screen tests set the light theme, because with Auto appearance the Mac turns dark at sunset and the color checks failed.
+- Tests passed: 371 unit tests (14 for the sync's store side), 8 live sync tests against Stalwart (`script/stalwart test`), 1365 off-screen checks, and 327 VM checks across all scenarios in `target/e2e-vm/20261214-161629/`, then `jmap` again with Settings (17 checks) in `target/e2e-vm/20261214-161855/`. Inspected the synced, pushed, moved-elsewhere, Settings and attachment screenshots. Formatting and Clippy passed with and without UI test support.
 
 ### 2026-12-14 — Review before JMAP
 
