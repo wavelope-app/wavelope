@@ -5,7 +5,8 @@
 # what they show, who a message went to (src/sample/scenarios.rs), and every other one of their
 # people and of the known contacts a picture, macOS's own account pictures
 # (src/sample/pictures.rs), so threads show people with one and with their face. Mine is
-# references/mail/avatar.jpg (outside Git), if it's there, whichever mail the database has.
+# references/mail/avatar.jpg (outside Git), if it's there, whichever mail the database has, and
+# so are the signatures in references/mail/signatures.json ({"en_US": "…", "sk_SK": "…"}).
 #   script/preview             a fresh database
 #   script/preview --keep      the database from the last preview, as it was left
 #   script/preview --no-build  the Waterway.app you have
@@ -51,6 +52,8 @@ args=(--db "$db")
 ((keep)) || args+=(--preview)
 me="$PWD/references/mail/avatar.jpg"
 ((keep)) || [[ ! -f "$me" ]] || args+=(--my-picture "$me")
+signatures="$PWD/references/mail/signatures.json"
+((keep)) || [[ ! -f "$signatures" ]] || args+=(--my-signatures "$signatures")
 open -n "$app" --args "${args[@]}"
 # Opening registers the build with Launch Services; only an installed Waterway.app should be.
 sleep 1

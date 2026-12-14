@@ -511,7 +511,8 @@ impl Rich {
     }
 
     /// What's sent: this with `signature` at the end, after `-- `, in paragraphs of their own
-    /// (not in a list or a quote the text ends in). Blank lines at the end go.
+    /// (not in a list or a quote the text ends in; a `--` line it starts with not twice:
+    /// `store::signature_text`). Blank lines at the end go.
     pub fn with_signature(&self, signature: &str) -> Rich {
         let mut rich = self.clone();
         while rich.paragraphs.len() > 1
@@ -526,7 +527,7 @@ impl Rich {
             rich.paragraphs.pop();
         }
         rich.normalize();
-        let signature = signature.trim();
+        let signature = crate::store::signature_text(signature);
         if !signature.is_empty() {
             rich.append(&Rich::plain(&format!("\n-- \n{signature}")));
         }

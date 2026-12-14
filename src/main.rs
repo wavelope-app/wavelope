@@ -84,13 +84,17 @@ struct Args {
     preview: bool,
     /// Give me this picture in a new database (`sample::pictures::give_me`): the preview's.
     my_picture: Option<PathBuf>,
+    /// Give me the signatures in this JSON file in a new database (`sample::give_signatures`):
+    /// the preview's.
+    my_signatures: Option<PathBuf>,
 }
 
 impl Args {
     /// `--db PATH` picks the database (default: Application Support); `--empty` leaves a new
     /// one without sample mail; `--mail FILE` fills a new one from a JSON file instead
     /// (`mail_file.rs`); `--preview` adds the preview's threads to it and gives some of its
-    /// contacts macOS's account pictures; `--my-picture FILE` gives me that one.
+    /// contacts macOS's account pictures; `--my-picture FILE` gives me that one, and
+    /// `--my-signatures FILE` those.
     fn parse(args: impl Iterator<Item = std::ffi::OsString>) -> anyhow::Result<Self> {
         let mut options = Self {
             database: Store::default_path(),
@@ -98,6 +102,7 @@ impl Args {
             mail: None,
             preview: false,
             my_picture: None,
+            my_signatures: None,
         };
         let mut args = args;
         while let Some(arg) = args.next() {
@@ -114,6 +119,7 @@ impl Args {
                 Some("--empty") => options.empty = true,
                 Some("--preview") => options.preview = true,
                 Some("--my-picture") => options.my_picture = Some(path()?),
+                Some("--my-signatures") => options.my_signatures = Some(path()?),
                 _ => anyhow::bail!("unknown argument {}", arg.to_string_lossy()),
             }
         }
@@ -136,6 +142,9 @@ impl Args {
                 }
                 if self.my_picture.is_some() {
                     eprintln!("--my-picture is only for a new database");
+                }
+                if self.my_signatures.is_some() {
+                    eprintln!("--my-signatures is only for a new database");
                 }
                 return Ok(());
             }
@@ -161,6 +170,13 @@ impl Args {
                     .is_some()
             {
                 debug_log(format_args!("gave me my picture"));
+            }
+            // Signatures that can't be read leave the sample's: the database opens anyway.
+            if let Some(path) = &self.my_signatures
+                && let Some(count) = sample::give_signatures(store, path)
+                    .log_err(format_args!("give me {}", path.display()))
+            {
+                debug_log(format_args!("gave me {count} signatures"));
             }
             store.set_setting("initialized", "1")
         })?;
@@ -390,18 +406,21 @@ mod startup_tests {
             vec!["--mail"],
             vec!["--db", ""],
             vec!["--my-picture"],
+            vec!["--my-signatures"],
         ] {
             assert!(Args::parse(args.into_iter().map(Into::into)).is_err());
         }
     }
 
     #[test]
-    fn my_picture_is_given_with_the_sample_mail_or_a_files() {
+    fn my_picture_and_signatures_are_given_with_the_sample_mail_or_a_files() {
         let dir = tempfile::tempdir().unwrap();
         let picture = dir.path().join("avatar.jpg");
         image::RgbImage::from_pixel(400, 300, image::Rgb([30, 120, 200]))
             .save_with_format(&picture, image::ImageFormat::Jpeg)
             .unwrap();
+        let signatures = dir.path().join("signatures.json");
+        std::fs::write(&signatures, r#"{"en_US": "--\nMe"}"#).unwrap();
         let file = dir.path().join("mail.json");
         std::fs::write(
             &file,
@@ -409,26 +428,40 @@ mod startup_tests {
             "from":"a@example.com","received_at":"2026-01-01T10:00:00Z"}]}"#,
         )
         .unwrap();
-        let open = |name: &str, mail: Option<&PathBuf>, my_picture: &PathBuf| {
+        // Whether I have a picture, and my English signature.
+        let open = |name: &str, mail: Option<&PathBuf>, mine: (&PathBuf, &PathBuf)| {
             let args = Args {
                 database: dir.path().join(name),
                 empty: false,
                 mail: mail.cloned(),
                 preview: false,
-                my_picture: Some(my_picture.clone()),
+                my_picture: Some(mine.0.clone()),
+                my_signatures: Some(mine.1.clone()),
             };
             let store = args.open().unwrap();
-            store.me().unwrap().unwrap().has_picture
+            let pictured = store.me().unwrap().unwrap().has_picture;
+            (
+                pictured,
+                store.signature(spelling::Language::EnglishUs).unwrap(),
+            )
         };
-        assert!(
-            open("sample.sqlite", None, &picture),
+        let given = (true, "--\nMe".to_string());
+        let mine = (&picture, &signatures);
+        assert_eq!(
+            open("sample.sqlite", None, mine),
+            given,
             "with the sample mail"
         );
-        assert!(open("file.sqlite", Some(&file), &picture), "with a file's");
-        let none = dir.path().join("none.jpg");
-        assert!(
-            !open("none.sqlite", None, &none),
-            "none read: none, opened anyway"
+        assert_eq!(
+            open("file.sqlite", Some(&file), mine),
+            given,
+            "with a file's"
+        );
+        let none = (&dir.path().join("none.jpg"), &dir.path().join("none.json"));
+        assert_eq!(
+            open("none.sqlite", None, none),
+            (false, "Best regards,\nMe".to_string()),
+            "none read: the sample's, opened anyway"
         );
     }
 
@@ -442,6 +475,7 @@ mod startup_tests {
             mail: Some(file.clone()),
             preview: false,
             my_picture: None,
+            my_signatures: None,
         };
         assert!(args.open().is_err());
         let store = Store::open(&args.database).unwrap();

@@ -32,6 +32,7 @@ mod tests;
 
 pub use mailbox::Mailbox;
 pub use model::*;
+pub use settings::signature_text;
 
 use changes::Change;
 use rows::*;

@@ -1902,11 +1902,13 @@ impl ComposeView {
         shaken: Option<(Field, f32)>,
         cx: &mut Context<Self>,
     ) -> AnyElement {
-        // Only shown: a failed read shows none (sending reads it again, and says so).
+        // Only shown: a failed read shows none (sending reads it again, and says so). As it's
+        // sent, under one `-- `.
         let signature = cx
             .global::<Store>()
             .signature(self.language)
             .unwrap_or_default();
+        let signature = crate::store::signature_text(&signature).to_string();
         let sheet_bounds = self.sheet_bounds.clone();
         div()
             .id("compose-sheet")
@@ -1969,7 +1971,7 @@ impl ComposeView {
                     .text_color(theme.secondary_text)
                     .when(signature.trim().is_empty(), |this| {
                         this.text_color(theme.placeholder).child(format!(
-                            "No signature for {} (Settings, ⌘,)",
+                            "No signature for {} (on my card, under Me in Contacts)",
                             self.language.label()
                         ))
                     })

@@ -2335,9 +2335,17 @@ fn previews_leave_out_quotes_and_signatures() {
 }
 
 #[test]
-fn signature_separator_only_with_a_signature() {
+fn signature_separator_only_with_a_signature_and_once() {
     assert_eq!(with_signature("Hi\n\n", ""), "Hi");
     assert_eq!(with_signature("Hi", "Bob\n"), "Hi\n\n-- \nBob");
+    // A signature written with the separator in it: not twice.
+    assert_eq!(with_signature("Hi", "--\nBob"), "Hi\n\n-- \nBob");
+    assert_eq!(with_signature("Hi", "\n-- \nBob\n"), "Hi\n\n-- \nBob");
+    assert_eq!(with_signature("Hi", "--"), "Hi");
+    let rich = |signature| Rich::plain("Hi").with_signature(signature).to_text();
+    assert_eq!(rich("--\nBob"), rich("Bob"));
+    // A dash line further down is the signature's own.
+    assert_eq!(signature_text("Bob\n--\nCEO"), "Bob\n--\nCEO");
 }
 
 #[test]

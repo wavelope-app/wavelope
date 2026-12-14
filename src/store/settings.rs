@@ -215,10 +215,21 @@ impl Store {
     }
 }
 
+/// A signature as it goes under a message, after the `-- ` separator: without blank lines around
+/// it, and without a `--` line it starts with (the separator, written into it: not twice).
+pub fn signature_text(signature: &str) -> &str {
+    let signature = signature.trim();
+    match signature.split_once('\n') {
+        Some((first, rest)) if first.trim_end() == "--" => rest.trim(),
+        None if signature == "--" => "",
+        _ => signature,
+    }
+}
+
 /// The body with the signature under the usual `-- ` separator (none without a signature).
 pub(super) fn with_signature(body: &str, signature: &str) -> String {
     let body = body.trim_end();
-    let signature = signature.trim();
+    let signature = signature_text(signature);
     if signature.is_empty() {
         body.to_string()
     } else {

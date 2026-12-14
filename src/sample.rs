@@ -4,7 +4,8 @@
 //!
 //! The people and companies are made up.
 
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
+use std::path::Path;
 
 use anyhow::{Context as _, Result};
 use chrono::{DateTime, Duration, Utc};
@@ -1000,6 +1001,26 @@ pub fn seed_signatures(store: &Store) -> Result<()> {
     Ok(())
 }
 
+/// Gives me the signatures in the JSON file at `path` (the preview's,
+/// `references/mail/signatures.json`, outside Git), in place of the sample's: an object of
+/// language codes to signatures, `{"en_US": "--\nMe", "sk_SK": "--\nJa"}`. A language it
+/// doesn't name keeps its own. Nothing's given if any code isn't a language's. Returns how many.
+pub fn give_signatures(store: &Store, path: &Path) -> Result<usize> {
+    let file = std::fs::read_to_string(path).with_context(|| format!("read {}", path.display()))?;
+    let signatures: BTreeMap<String, String> =
+        serde_json::from_str(&file).with_context(|| format!("read {}", path.display()))?;
+    let signatures = (signatures.iter())
+        .map(|(code, signature)| match Language::from_code(code) {
+            Some(language) => Ok((language, signature)),
+            None => Err(anyhow::anyhow!("{code} isn't a language: en_US or sk_SK")),
+        })
+        .collect::<Result<Vec<_>>>()?;
+    for (language, signature) in &signatures {
+        store.set_signature(*language, signature)?;
+    }
+    Ok(signatures.len())
+}
+
 /// A one-page PDF with a line of text (ASCII), so a sample attachment opens in Preview.
 fn pdf(text: &str) -> Vec<u8> {
     let text: String = text
@@ -1044,6 +1065,30 @@ fn pdf(text: &str) -> Vec<u8> {
 mod tests {
     use super::*;
     use crate::rich;
+
+    #[test]
+    fn my_signatures_from_a_file_take_the_samples_place() {
+        let store = Store::open_in_memory().unwrap();
+        seed_signatures(&store).unwrap();
+        let folder = tempfile::tempdir().unwrap();
+        let path = folder.path().join("signatures.json");
+        std::fs::write(&path, r#"{"sk_SK": "--\nJa, Me"}"#).unwrap();
+        assert_eq!(give_signatures(&store, &path).unwrap(), 1);
+        assert_eq!(store.signature(Language::Slovak).unwrap(), "--\nJa, Me");
+        assert_eq!(
+            store.signature(Language::EnglishUs).unwrap(),
+            "Best regards,\nMe",
+            "not named: kept"
+        );
+        // A code that isn't a language's: nothing given.
+        std::fs::write(&path, r#"{"en_US": "Me", "de_DE": "Ich"}"#).unwrap();
+        assert!(give_signatures(&store, &path).is_err());
+        assert_eq!(
+            store.signature(Language::EnglishUs).unwrap(),
+            "Best regards,\nMe"
+        );
+        assert!(give_signatures(&store, &folder.path().join("none.json")).is_err());
+    }
 
     #[test]
     fn seeds_every_mailbox() {
