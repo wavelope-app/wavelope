@@ -2286,6 +2286,44 @@ mod tests {
     }
 
     #[test]
+    fn a_reply_leaves_out_every_address_of_mine() {
+        let (store, _) = store_with_message("");
+        let me = store.me().unwrap().unwrap();
+        store
+            .save_contact(&crate::store::ContactEdit {
+                id: Some(me.id),
+                name: me.name,
+                addresses: vec!["me@example.com".into(), "me@work.example".into()],
+                ..crate::store::ContactEdit::default()
+            })
+            .unwrap();
+        let id = store
+            .insert_incoming(&Incoming {
+                mailbox: Mailbox::Inbox,
+                thread: None,
+                seen: false,
+                from: Address::new("Jana", "jana@example.com"),
+                reply_to: "",
+                to: "Me <ME@work.example>, Peter <peter@example.com>",
+                cc: "Me <me@example.com>",
+                subject: "Budget",
+                text: "",
+                html: "",
+                format: TextFormat::default(),
+                remote_images: 0,
+                received_at: Utc::now(),
+                jmap_id: None,
+                bcc: "",
+                message_id: None,
+                references: "",
+            })
+            .unwrap();
+        let answer = start(&store, Language::EnglishUs, ComposeKind::Reply(id)).unwrap();
+        assert_eq!(answer.draft.to, "Jana <jana@example.com>");
+        assert_eq!(answer.draft.cc, "Peter <peter@example.com>");
+    }
+
+    #[test]
     fn a_reply_leaves_out_anyone_blocked() {
         let (store, id) = store_with_message("");
         // Eva has written too: a contact, blocked.
