@@ -1,6 +1,6 @@
 //! Contacts' pictures as they're drawn: their own, read from the database once
 //! (`Store::contact_picture`), or without one their stand-in (`stand_in`): a spammer's, the same
-//! for every spammer (a monkey's head in gray outline, `assets/pictures/spammer.svg`), or anyone
+//! for every spammer (a steaming pile, `assets/pictures/spammer.svg`), or anyone
 //! else's face (`faces.rs`, in their colors). Each is kept as gpui's image until it changes
 //! (`forget`, as a contact is saved); who's a spammer is read again after every change to the
 //! mail (`forget_spammers`). Drawn in a circle by `margin::picture_of`: beside their messages, on
@@ -17,8 +17,9 @@ use crate::debug_log;
 use crate::faces;
 use crate::store::{ContactId, Store};
 
-/// A spammer's picture: a monkey's head, outlined in a gray that reads on the picture's circle
-/// light or dark (`Theme::picture`), nothing filled. 192 points, as big as a face is drawn.
+/// A spammer's picture: a steaming pile, brown in a dark outline under gray steam, on a
+/// transparent ground so the picture's circle (`Theme::picture`) shows round it, light or
+/// dark (`references/spammer-picture.html`, Classic). 192 points, as big as a face is drawn.
 const SPAMMER: &[u8] = include_bytes!("../assets/pictures/spammer.svg");
 
 struct Avatars {
