@@ -57,7 +57,7 @@ use crate::attachments;
 use crate::compose::{self, ComposeEvent, ComposeKind, ComposeView, Place};
 use crate::debug_log;
 use crate::flight::Landing;
-use crate::fold::{self, Folding};
+use crate::fold::{self, Corner, Folding};
 use crate::format;
 use crate::glide::{Glide, StillMouse};
 use crate::images::ImageRequest;
@@ -1683,6 +1683,7 @@ impl EmailView {
         });
         let sheet_bounds = message.sheet_bounds.clone();
         let in_thread = self.messages.len() > 1;
+        let received = folding.is_some();
         // Hidden while an envelope flies back to it, its text fading in once the envelope's
         // grown back into its paper.
         let shown = self
@@ -1699,7 +1700,10 @@ impl EmailView {
             .px(px(SHEET_PADDING))
             .pt(px(SHEET_PADDING_TOP))
             .pb(px(SHEET_PADDING))
-            .map(|this| fold::sheet(this, folding, FOLD, theme::sheet_shadow(theme), theme))
+            .map(|this| {
+                let shadow = theme::sheet_shadow(theme);
+                fold::sheet(this, folding, Corner::BOTH, FOLD, shadow, theme)
+            })
             .left(shake)
             .when(in_thread, |this| {
                 this.on_mouse_move(cx.listener(move |this, event: &MouseMoveEvent, _, cx| {
@@ -1718,6 +1722,11 @@ impl EmailView {
                             let margin = point(bounds.center().x, bounds.top() + px(14.));
                             log_position(format!("email {id} in its thread"), margin);
                         }
+                        // Where its corner folds up from, unread, for the tests to look at.
+                        if received {
+                            let corner = bounds.bottom_left();
+                            log_position(format!("bottom left corner of email {id}"), corner);
+                        }
                     },
                     |_, _, _, _| {},
                 )
@@ -1732,7 +1741,10 @@ impl EmailView {
             .children(attachments)
             .children(countdown)
             .children(dot)
-            .children(folding.and_then(|folding| fold::corner(folding, FOLD, theme)))
+            .children(folding.into_iter().flat_map(|folding| {
+                (Corner::BOTH.iter())
+                    .filter_map(move |&corner| fold::corner(folding, corner, FOLD, theme))
+            }))
             .into_any_element()
     }
 

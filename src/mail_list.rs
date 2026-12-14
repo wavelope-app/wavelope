@@ -45,7 +45,7 @@ use crate::contact_card::{self, ContactCard};
 use crate::debug_log as log;
 use crate::empty;
 use crate::flight::{self, Lift};
-use crate::fold;
+use crate::fold::{self, Corner};
 use crate::format;
 use crate::glide::{Glide, StillMouse};
 use crate::keys::{HalfPageDown, HalfPageUp};
@@ -1287,7 +1287,17 @@ impl MailList {
             .py(px(SHEET_PADDING_Y))
             .flex()
             .flex_col()
-            .map(|this| fold::paper(this, Some(folding), FOLD, theme::card_shadow(theme), paper))
+            .map(|this| {
+                let shadow = theme::card_shadow(theme);
+                fold::paper(
+                    this,
+                    Some(folding),
+                    &[Corner::TopRight],
+                    FOLD,
+                    shadow,
+                    paper,
+                )
+            })
             .left(shake)
             .cursor_pointer()
             .on_mouse_move(cx.listener(move |this, event: &MouseMoveEvent, _, cx| {
@@ -1309,7 +1319,7 @@ impl MailList {
             }))
             .child(self.render_face(email, 1., Some(dotted), cx))
             .children(dotted.then(|| dot(SHEET_PADDING_Y, 1., theme)))
-            .children(fold::corner(folding, FOLD, theme))
+            .children(fold::corner(folding, Corner::TopRight, FOLD, theme))
             // Where the selected one is, for the e2e test (its middle, as it's drawn).
             .when(dotted, |this| {
                 this.child(
@@ -1543,13 +1553,25 @@ impl MailList {
             .rounded(px(flight::radius(shrunk)))
             .map(|this| {
                 let shadow = theme::lifting_shadow(theme, shrunk);
-                fold::sheet(this, Some(folding), FOLD * scale, shadow, &paper)
+                fold::sheet(
+                    this,
+                    Some(folding),
+                    &[Corner::TopRight],
+                    FOLD * scale,
+                    shadow,
+                    &paper,
+                )
             })
             .children(face)
             .children(
                 (moving.dotted && shows > 0.).then(|| dot(face_top, scale, theme).opacity(shows)),
             )
-            .children(fold::corner(folding, FOLD * scale, &paper))
+            .children(fold::corner(
+                folding,
+                Corner::TopRight,
+                FOLD * scale,
+                &paper,
+            ))
             .child(
                 div()
                     .absolute()

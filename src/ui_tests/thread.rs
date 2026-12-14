@@ -51,6 +51,18 @@ pub fn run(ui: &mut Ui) -> Checked {
     )?;
     ui.wait(ms(500));
     ui.shot("thread");
+    // Unread, its sheet's bottom left corner is folded up over it as well as its top right: the
+    // corner's tip at its square's top right (24 along each edge), lined blue.
+    let corner = |ui: &Ui| {
+        ui.at(&format!("bottom left corner of email {contract}"))
+            .expect("the contract's sheet's bottom left corner")
+    };
+    let (left, bottom) = corner(ui);
+    let lining = ui.color_at((left + 19, bottom - 19));
+    ui.check(
+        &format!("unread, its bottom left corner is folded up, lined blue: {lining:?}"),
+        lining[2] > lining[0] + 60,
+    )?;
     let sheet = ui
         .at(&format!("email {contract} in its thread"))
         .expect("the contract's sheet (14 down from its top)");
@@ -109,6 +121,13 @@ pub fn run(ui: &mut Ui) -> Checked {
     ui.advance(ms(3000));
     let seen = ui.log_has(&format!("email {contract} seen after 3 s"));
     ui.check("its end on the page 3 seconds, the contract is read", seen)?;
+    ui.wait(ms(650));
+    let (left, bottom) = corner(ui);
+    let paper = ui.color_at((left + 19, bottom - 19));
+    ui.check(
+        &format!("and its bottom left corner has unfolded, the sheet whole: {paper:?}"),
+        paper.iter().all(|&value| value >= 245),
+    )?;
 
     ui.step("In a thread, j and k go from message to message, g and G to the first and the last");
     ui.key_logs("k", "k: the reply before it", &in_thread(reply))?;
@@ -153,6 +172,8 @@ pub fn run(ui: &mut Ui) -> Checked {
     ui.key("m");
     let unread = ui.log_since(&format!("marked email {contract} unread"));
     ui.check("m marks it unread", unread)?;
+    ui.wait(ms(200));
+    ui.shot("corners-folding");
     ui.equals(
         "it stays in the inbox, unread",
         placed(ui).as_str(),

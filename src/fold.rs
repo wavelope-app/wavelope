@@ -1,5 +1,7 @@
 //! An unread message's sheet has its top right corner folded down over it, showing the paper's
-//! blue lining: in a list, and on the sheet of a message open. Read, the corner unfolds: it turns
+//! blue lining: in a list, and on the sheet of a message open, where its bottom left corner is
+//! folded up too (read to the end of a long message, the top one's out of sight, the bottom one
+//! where the eye ends up). Read, the corner unfolds: it turns
 //! over on the fold, as a piece of paper does, standing up and then lying flat, the paper's front
 //! showing as it comes over; marked unread again, it folds back down the same way. The paper
 //! curls a little as it goes, its tip leading and what's near the fold lagging behind, and it
@@ -62,12 +64,13 @@ impl Folding {
 
 /// Every message's corner as drawn last, by its id.
 #[derive(Debug, Default)]
-pub struct Folds(HashMap<EmailId, Corner>);
+pub struct Folds(HashMap<EmailId, State>);
 
 impl Global for Folds {}
 
+/// A message's corner (corners) as drawn last.
 #[derive(Clone, Copy, Debug)]
-struct Corner {
+struct State {
     /// Down (unread), or flat.
     folded: bool,
     /// On its way there.
@@ -81,7 +84,7 @@ struct Turn {
     started: Instant,
 }
 
-impl Corner {
+impl State {
     fn target(&self) -> f32 {
         if self.folded { 1. } else { 0. }
     }
@@ -119,7 +122,7 @@ impl Folds {
         now: Instant,
         reduce_motion: bool,
     ) -> (Folding, bool) {
-        let corner = self.0.entry(id).or_insert(Corner { folded, turn: None });
+        let corner = self.0.entry(id).or_insert(State { folded, turn: None });
         if corner.folded != folded {
             let from = corner.at(now);
             corner.folded = folded;
@@ -144,6 +147,19 @@ impl Folds {
     }
 }
 
+/// A sheet's corner that folds: its top right (on every unread sheet), or its bottom left (as
+/// well, on a message's page). The bottom left one is the top right turned half round.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Corner {
+    TopRight,
+    BottomLeft,
+}
+
+impl Corner {
+    /// A message's page's: both.
+    pub const BOTH: &[Corner] = &[Corner::TopRight, Corner::BottomLeft];
+}
+
 /// How far the corner of the sheet of `id` is folded now, as the message is unread (`folded`) or
 /// not (`Folds::update`), asking for another frame while it turns.
 pub fn folding(id: EmailId, folded: bool, window: &mut Window, cx: &mut App) -> Folding {
@@ -159,23 +175,25 @@ pub fn folding(id: EmailId, folded: bool, window: &mut Window, cx: &mut App) -> 
 }
 
 /// A sheet of paper (`sheet`, positioned relatively, before its children) with `shadow`: its
-/// corner flat (or without one), as its own background and shadow; its corner turned down or
-/// turning, its paper and shadow drawn under what's on it, the corner cut away where it's turned
-/// over, and the shadow following the paper's edge there.
+/// `corners` flat (or without any), as its own background and shadow; turned down or turning,
+/// its paper and shadow drawn under what's on it, each corner cut away where it's turned over,
+/// and the shadow following the paper's edge there.
 pub fn sheet<E: Styled + ParentElement>(
     sheet: E,
     folding: Option<Folding>,
+    corners: &'static [Corner],
     size: f32,
     shadow: Vec<BoxShadow>,
     theme: &Theme,
 ) -> E {
-    paper(sheet, folding, size, shadow, theme.sheet)
+    paper(sheet, folding, corners, size, shadow, theme.sheet)
 }
 
 /// As `sheet`, the paper `color` (a row marked: `Theme::marked_sheet`).
 pub fn paper<E: Styled + ParentElement>(
     sheet: E,
     folding: Option<Folding>,
+    corners: &'static [Corner],
     size: f32,
     shadow: Vec<BoxShadow>,
     color: Hsla,
@@ -187,15 +205,11 @@ pub fn paper<E: Styled + ParentElement>(
         canvas(
             |_, _, _| {},
             move |bounds, _, window, _| {
-                let fold = Fold::new(
-                    corner_bounds(bounds, size),
-                    folding.folded,
-                    folding.unfolding,
-                );
+                let flaps = Flaps::of(bounds, corners, size, folding);
                 let paints = paper::paints(
                     bounds,
-                    &fold.outline(bounds),
-                    fold.paper(bounds),
+                    &flaps.outline(bounds),
+                    flaps.paper(bounds),
                     &shadow,
                     color,
                     window.scale_factor(),
@@ -235,40 +249,115 @@ pub fn paper<E: Styled + ParentElement>(
 }
 
 /// The square of a sheet's (`sheet`) corner, `size` along each edge.
-fn corner_bounds(sheet: Bounds<Pixels>, side: f32) -> Bounds<Pixels> {
-    Bounds::new(
-        point(sheet.right() - px(side), sheet.top()),
-        size(px(side), px(side)),
-    )
+fn corner_bounds(sheet: Bounds<Pixels>, corner: Corner, side: f32) -> Bounds<Pixels> {
+    let origin = match corner {
+        Corner::TopRight => point(sheet.right() - px(side), sheet.top()),
+        Corner::BottomLeft => point(sheet.left(), sheet.bottom() - px(side)),
+    };
+    Bounds::new(origin, size(px(side), px(side)))
 }
 
-/// The corner, over the sheet's top right corner, `size` along each edge: its shadow on the
-/// sheet, and the corner turned over, its lining from light at the fold to deep at the tip, or
-/// its front as it comes over. `None` when it lies flat. The sheet is positioned relatively, and
-/// drawn with `sheet`, which cuts the corner away.
-pub fn corner(folding: Folding, size: f32, theme: &Theme) -> Option<impl IntoElement> {
+/// A sheet's corners turned over, each on its fold.
+struct Flaps(Vec<(Corner, Fold)>);
+
+impl Flaps {
+    /// The `corners` of `sheet`, `size` along each edge, folded as `folding` has them.
+    fn of(sheet: Bounds<Pixels>, corners: &[Corner], size: f32, folding: Folding) -> Self {
+        Self(
+            corners
+                .iter()
+                .map(|&corner| {
+                    let square = corner_bounds(sheet, corner, size);
+                    let fold = Fold::new(square, folding.folded, folding.unfolding);
+                    (corner, fold.at(square, corner))
+                })
+                .collect(),
+        )
+    }
+
+    fn get(&self, corner: Corner) -> Option<&Fold> {
+        self.0
+            .iter()
+            .find(|(each, _)| *each == corner)
+            .map(|(_, fold)| fold)
+    }
+
+    /// The sheet (`sheet`) as it's seen from above: its corners cut away along their folds, and
+    /// each corner turned over where it's beyond its fold, over the page. Convex (where the paper
+    /// curls, the line across it).
+    fn outline(&self, sheet: Bounds<Pixels>) -> Vec<Point<Pixels>> {
+        let mut points = vec![sheet.origin, sheet.bottom_right()];
+        if self.get(Corner::TopRight).is_none() {
+            points.push(sheet.top_right());
+        }
+        if self.get(Corner::BottomLeft).is_none() {
+            points.push(sheet.bottom_left());
+        }
+        for (_, fold) in &self.0 {
+            points.extend_from_slice(&fold.flap);
+        }
+        paper::hull(&points)
+    }
+
+    /// The sheet's paper under what's on it: all but its corners, cut away along their folds.
+    fn paper(&self, sheet: Bounds<Pixels>) -> Vec<Point<Pixels>> {
+        let mut corners = vec![sheet.origin];
+        match self.get(Corner::TopRight) {
+            Some(fold) => corners.extend(fold.cut()),
+            None => corners.push(sheet.top_right()),
+        }
+        corners.push(sheet.bottom_right());
+        match self.get(Corner::BottomLeft) {
+            Some(fold) => corners.extend(fold.cut()),
+            None => corners.push(sheet.bottom_left()),
+        }
+        corners
+    }
+}
+
+/// A corner of the sheet, `size` along each edge, over the sheet's top right corner or its bottom
+/// left: its shadow on the sheet, and the corner turned over, its lining from light at the fold
+/// to deep at the tip, or its front as it comes over. `None` when it lies flat. The sheet is
+/// positioned relatively, and drawn with `sheet`, which cuts the corner away.
+pub fn corner(
+    folding: Folding,
+    corner: Corner,
+    size: f32,
+    theme: &Theme,
+) -> Option<impl IntoElement> {
     if folding.is_flat() {
         return None;
     }
     let (front, shadow) = (theme.sheet, theme.fold_shadow);
+    // Toward the tip: the bottom left, or (turned half round) the top right.
+    let toward = match corner {
+        Corner::TopRight => 225.,
+        Corner::BottomLeft => 45.,
+    };
     let lining = linear_gradient(
-        225.,
+        toward,
         linear_color_stop(theme.fold_lining_light, 0.),
         linear_color_stop(theme.fold_lining, 1.),
     )
     .color_space(ColorSpace::Oklab);
+    // The light's from above: a corner's shadow falls down, and away from the sheet's edge it's
+    // on (the bottom left's to the right).
+    let away = match corner {
+        Corner::TopRight => 1.,
+        Corner::BottomLeft => -1.,
+    };
     Some(
         canvas(
             |_, _, _| {},
             move |bounds, _, window, _| {
-                let fold = Fold::new(bounds, folding.folded, folding.unfolding);
+                let fold = Fold::new(bounds, folding.folded, folding.unfolding).at(bounds, corner);
                 let (standing, lying) = (fold.angle.sin(), fold.angle.cos());
                 // Down on the sheet, it casts a shadow there; past standing up, it's over the
                 // page.
                 if lying > 0. {
                     let reach = 1. + SHADOW_REACH * standing;
                     for (x, y, alpha) in SHADOW {
-                        let offset = point(px(x * reach), px(y * reach));
+                        let offset = point(px(away * x * reach), px(y * reach));
                         paint_flap(&fold, offset, shadow.opacity(alpha * lying), window);
                     }
                 }
@@ -284,8 +373,10 @@ pub fn corner(folding: Folding, size: f32, theme: &Theme) -> Option<impl IntoEle
             },
         )
         .absolute()
-        .top_0()
-        .right_0()
+        .map(|this| match corner {
+            Corner::TopRight => this.top_0().right_0(),
+            Corner::BottomLeft => this.bottom_0().left_0(),
+        })
         .size(px(size)),
     )
 }
@@ -363,27 +454,33 @@ impl Fold {
         self.angle > PI / 2.
     }
 
-    /// The sheet (`sheet`, the corner's square at its top right) as it's seen from above: its
-    /// corner cut away along the fold, and the corner turned over, where it's beyond the fold,
-    /// over the page. Convex (where the paper curls, the line across it).
-    fn outline(&self, sheet: Bounds<Pixels>) -> Vec<Point<Pixels>> {
-        let mut points = vec![sheet.origin, sheet.bottom_left(), sheet.bottom_right()];
-        points.extend_from_slice(&self.flap);
-        paper::hull(&points)
+    /// As the top right corner of its square (`square`), or turned half round about the
+    /// square's middle, the bottom left.
+    fn at(mut self, square: Bounds<Pixels>, corner: Corner) -> Self {
+        if corner == Corner::BottomLeft {
+            let twice = square.origin + square.bottom_right();
+            for point in &mut self.flap {
+                *point = twice - *point;
+            }
+        }
+        self
     }
 
-    /// The sheet's paper under what's on it: all but the corner, cut away along the fold. Down
-    /// on the sheet, the corner turned over lies over the rest of the corner's square, so the
-    /// paper leaves that out too and only the corner's edge along the fold is drawn there (the
-    /// paper's would show a light line along it, where it isn't all covered).
-    fn paper(&self, sheet: Bounds<Pixels>) -> Vec<Point<Pixels>> {
+    /// Where the sheet's paper goes round the corner, going round the sheet clockwise: cut
+    /// along the fold. Down on the sheet, the corner turned over lies over the rest of the
+    /// corner's square, so the paper leaves that out too and only the corner's edge along the
+    /// fold is drawn there (the paper's would show a light line along it, where it isn't all
+    /// covered).
+    fn cut(&self) -> Vec<Point<Pixels>> {
         let (start, end) = (self.flap[0], self.flap[self.flap.len() - 1]);
-        let mut corners = vec![sheet.origin, start];
+        let mut cut = vec![start];
         if self.angle <= 0. {
-            corners.push(point(start.x, end.y));
+            // The square's corner under the corner turned over: its bottom left (the bottom left
+            // corner's, its top right).
+            cut.push(point(start.x, end.y));
         }
-        corners.extend([end, sheet.bottom_right(), sheet.bottom_left()]);
-        corners
+        cut.push(end);
+        cut
     }
 }
 
@@ -476,31 +573,40 @@ mod tests {
     /// A sheet with its corner's square at its top right.
     fn sheet() -> (Bounds<Pixels>, Bounds<Pixels>) {
         let sheet = Bounds::new(point(px(300.), px(40.)), size(px(580.), px(76.)));
-        (sheet, corner_bounds(sheet, SIZE))
+        (sheet, corner_bounds(sheet, Corner::TopRight, SIZE))
+    }
+
+    /// The corners of `sheet` folded `folded` of the way down.
+    fn flaps(sheet: Bounds<Pixels>, corners: &[Corner], folded: f32) -> Flaps {
+        let folding = Folding {
+            folded,
+            unfolding: true,
+        };
+        Flaps::of(sheet, corners, SIZE, folding)
+    }
+
+    fn ordered(mut points: Vec<Point<Pixels>>) -> Vec<Point<Pixels>> {
+        points.sort_by(|a, b| {
+            (a.x.as_f32().total_cmp(&b.x.as_f32())).then(a.y.as_f32().total_cmp(&b.y.as_f32()))
+        });
+        points
     }
 
     #[test]
     fn a_sheet_is_cut_away_where_its_corner_is_turned_over() {
         let (sheet, corner) = sheet();
+        let top_right = &[Corner::TopRight];
         assert_eq!(corner.top_right(), sheet.top_right());
         // Down: seen from above, the sheet's corner is cut away along the fold.
-        let down = Fold::new(corner, 1., false);
-        let mut outline = down.outline(sheet);
-        let mut pentagon = vec![
+        let down = flaps(sheet, top_right, 1.);
+        let pentagon = vec![
             sheet.origin,
             corner.origin,
             corner.bottom_right(),
             sheet.bottom_right(),
             sheet.bottom_left(),
         ];
-        let order = |points: &mut Vec<Point<Pixels>>| {
-            points.sort_by(|a, b| {
-                (a.x.as_f32().total_cmp(&b.x.as_f32())).then(a.y.as_f32().total_cmp(&b.y.as_f32()))
-            })
-        };
-        order(&mut outline);
-        order(&mut pentagon);
-        assert_eq!(outline, pentagon);
+        assert_eq!(ordered(down.outline(sheet)), ordered(pentagon));
         // Its paper leaves out the corner's whole square, the corner turned over lying on it.
         assert_eq!(
             down.paper(sheet),
@@ -514,30 +620,79 @@ mod tests {
             ]
         );
         // Turning, the paper is cut along the fold, the corner turned over drawn over it.
-        let turning = Fold::new(corner, 0.5, true);
-        assert_eq!(turning.paper(sheet).len(), 5);
+        assert_eq!(flaps(sheet, top_right, 0.5).paper(sheet).len(), 5);
         // Past standing up, the corner turned over is over the page: the outline takes it in, to
         // its tip.
-        let over = Fold::new(corner, 0.25, true);
-        assert!(over.shows_front());
+        let over = flaps(sheet, top_right, 0.25);
+        let fold = over.get(Corner::TopRight).unwrap();
+        assert!(fold.shows_front());
         let outline = over.outline(sheet);
-        assert!(outline.iter().any(|&p| near(p, over.tip())));
+        assert!(outline.iter().any(|&p| near(p, fold.tip())));
         assert!(outline.len() > 5);
         // Flat, it's the whole sheet.
-        let flat = Fold::new(corner, 0., true);
-        let mut outline = flat.outline(sheet);
-        order(&mut outline);
-        let mut whole = vec![
+        let outline = ordered(flaps(sheet, top_right, 0.).outline(sheet));
+        let whole = ordered(vec![
             sheet.origin,
             sheet.top_right(),
             sheet.bottom_right(),
             sheet.bottom_left(),
-        ];
-        order(&mut whole);
+        ]);
         assert_eq!(outline.len(), 4, "{outline:?}");
         for (a, b) in outline.iter().zip(&whole) {
             assert!(near(*a, *b), "{a:?} {b:?}");
         }
+    }
+
+    #[test]
+    fn a_message_pages_sheet_folds_its_bottom_left_corner_too() {
+        let (sheet, top) = sheet();
+        let bottom = corner_bounds(sheet, Corner::BottomLeft, SIZE);
+        assert_eq!(bottom.bottom_left(), sheet.bottom_left());
+        // Down: the bottom left corner is folded up over the sheet, its tip at its square's top
+        // right, the sheet cut away along both folds.
+        let down = flaps(sheet, Corner::BOTH, 1.);
+        let fold = down.get(Corner::BottomLeft).unwrap();
+        assert!(near(fold.tip(), bottom.top_right()));
+        let hexagon = vec![
+            sheet.origin,
+            top.origin,
+            top.bottom_right(),
+            sheet.bottom_right(),
+            bottom.bottom_right(),
+            bottom.origin,
+        ];
+        assert_eq!(ordered(down.outline(sheet)), ordered(hexagon));
+        // Its paper leaves out both corners' squares, going round the sheet.
+        assert_eq!(
+            down.paper(sheet),
+            vec![
+                sheet.origin,
+                top.origin,
+                top.bottom_left(),
+                top.bottom_right(),
+                sheet.bottom_right(),
+                bottom.bottom_right(),
+                bottom.top_right(),
+                bottom.origin,
+            ]
+        );
+        // As it turns, it's the top right corner turned half round about the sheet's middle.
+        let twice = sheet.origin + sheet.bottom_right();
+        for folded in [1., 0.75, 0.5, 0.25, 0.] {
+            let both = flaps(sheet, Corner::BOTH, folded);
+            let (top, bottom) = (
+                both.get(Corner::TopRight).unwrap(),
+                both.get(Corner::BottomLeft).unwrap(),
+            );
+            assert_eq!(top.flap.len(), bottom.flap.len());
+            for (&a, &b) in top.flap.iter().zip(&bottom.flap) {
+                assert!(near(b, twice - a), "{folded}: {a:?} {b:?}");
+            }
+            assert_eq!(top.angle, bottom.angle);
+        }
+        // Flat, the sheet's whole again.
+        assert_eq!(flaps(sheet, Corner::BOTH, 0.).paper(sheet).len(), 6);
+        assert_eq!(flaps(sheet, Corner::BOTH, 0.).outline(sheet).len(), 4);
     }
 
     #[test]

@@ -1,6 +1,7 @@
-//! A sheet with its corner folded: its paper, the shape of it seen from above (the corner cut
-//! away, and the corner turned over where it's over the page), and the shadow it casts on the
-//! page following that shape, the way gpui casts a box's.
+//! A sheet with its corner folded (its top right, its bottom left, or both): its paper, the
+//! shape of it seen from above (the corner cut away, and the corner turned over where it's over
+//! the page), and the shadow it casts on the page following that shape, the way gpui casts a
+//! box's. The bottom left corner is worked out as the top right, turned half round.
 //!
 //! gpui only blurs boxes. Away from the corner the shape is the sheet's box, so there each layer
 //! of its shadow is gpui's own, masked off around the corner. Around the corner it's drawn here:
@@ -16,6 +17,8 @@ use std::f32::consts::{PI, SQRT_2};
 use std::ops::{Add, Mul, Sub};
 
 use gpui::{Bounds, BoxShadow, Hsla, Pixels, Point, point, px};
+
+use super::Corner;
 
 /// How much a layer's shape is rounded at its corners, of its blur (sigma times √2): gpui's
 /// for a box (`r0` in its shader), the radius that makes a blurred square corner as light as
@@ -52,8 +55,8 @@ pub enum Paint {
 }
 
 /// The paper of a sheet (`sheet`, its bounds) and its shadows: `outline` is its shape seen from
-/// above, convex, inside the sheet's bounds and on its edges but for its top right corner;
-/// `body` is the paper under what's on it (`color`). `scale` is the display's.
+/// above, convex, inside the sheet's bounds and on its edges but for its top right corner and
+/// its bottom left; `body` is the paper under what's on it (`color`). `scale` is the display's.
 pub fn paints(
     sheet: Bounds<Pixels>,
     outline: &[Point<Pixels>],
@@ -65,7 +68,7 @@ pub fn paints(
     let snap = Snap(scale);
     let sheet = Rect::from(sheet);
     let outline: Vec<V> = outline.iter().map(|&p| V::from(p)).collect();
-    // The outline's edges other than the sheet's: the corner.
+    // The outline's edges other than the sheet's: the corners.
     let cuts: Vec<Plane> = planes(&outline)
         .into_iter()
         .filter(|plane| !sheet.has_edge(plane))
@@ -83,29 +86,62 @@ pub fn paints(
     paints
 }
 
-/// One layer of the shadow: gpui's where the cut corner doesn't change it, bands around it.
+/// One layer of the shadow: gpui's where the cut corners don't change it, bands around them.
 fn layer(sheet: Rect, cuts: &[Plane], shadow: &BoxShadow, snap: Snap, paints: &mut Vec<Paint>) {
-    let sigma = shadow.blur_radius.as_f32();
     let spread = shadow.spread_radius.as_f32();
     let offset = V::from(shadow.offset);
     // As gpui draws it: the sheet moved, grown by the spread, out to whole device pixels.
     let rect = snap.cover(sheet.moved(offset).grown(spread));
-    // The corner's edges, moved alike.
+    // The corners' edges, moved alike.
     let cuts: Vec<Plane> = cuts
         .iter()
         .map(|plane| plane.moved(spread + plane.n.dot(offset)))
         .collect();
-    let whole = |paints: &mut Vec<Paint>| {
-        paints.push(Paint::Shadow {
-            shadow: shadow.clone(),
-            mask: Rect::FAR.into(),
-        })
-    };
+    // Each corner as the top right: the bottom left turned half round about the box's middle,
+    // and what's drawn for it turned back.
+    let mut zones = Zones::default();
+    let mut bands = Vec::new();
+    for corner in [Corner::TopRight, Corner::BottomLeft] {
+        let turn = corner.turn(rect);
+        let cuts: Vec<Plane> = cuts
+            .iter()
+            .filter(|plane| corner.is_cut_by(plane))
+            .map(|&plane| turn.plane(plane))
+            .collect();
+        let mut drawn = Vec::new();
+        let Some(zone) = corner_bands(rect, &cuts, shadow, snap, &mut drawn) else {
+            continue;
+        };
+        // On a sheet too small for the two to be apart, the bottom left's left to gpui.
+        if zones.add(corner, zone, turn) {
+            bands.extend(drawn.into_iter().map(|paint| turn.paint(paint)));
+        }
+    }
+    zones.push_shadow(shadow, paints);
+    paints.extend(bands);
+}
+
+/// A corner's bands, worked out as the top right's: `rect` is the layer's box, `cuts` the
+/// corner's edges. Returns where they're drawn (gpui's shadow drawn elsewhere), and `None` where
+/// gpui's shadow is right as it is.
+fn corner_bands(
+    rect: Rect,
+    cuts: &[Plane],
+    shadow: &BoxShadow,
+    snap: Snap,
+    paints: &mut Vec<Paint>,
+) -> Option<Zone> {
+    let sigma = shadow.blur_radius.as_f32();
+    let spread = shadow.spread_radius.as_f32();
+    let offset = V::from(shadow.offset);
+    if cuts.is_empty() {
+        return None;
+    }
     if sigma <= 0. {
         // Not blurred: the shape itself, its edge hard.
-        let shape = rect.cut(&cuts);
-        if !rect.is_cut_by(&cuts) || shape.len() < 3 {
-            return whole(paints);
+        let shape = rect.cut(cuts);
+        if !rect.is_cut_by(cuts) || shape.len() < 3 {
+            return None;
         }
         let (top_end, right_end) = edge_ends(&shape, rect);
         let zone = Zone::new(
@@ -114,14 +150,13 @@ fn layer(sheet: Rect, cuts: &[Plane], shadow: &BoxShadow, snap: Snap, paints: &m
             rect,
             0.,
         );
-        zone.push_shadow(shadow, paints);
         paints.push(Paint::Fill {
             polygon: zone.clip(&shape),
             hole: None,
             color: shadow.color,
             mask: Some(zone.mask()),
         });
-        return;
+        return Some(zone);
     }
     let blur = sigma * SQRT_2;
     let (min_edge, max_edge) = (
@@ -134,11 +169,11 @@ fn layer(sheet: Rect, cuts: &[Plane], shadow: &BoxShadow, snap: Snap, paints: &m
     let inner_rect = rect.grown(-rounding);
     let inner_cuts: Vec<Plane> = cuts.iter().map(|plane| plane.moved(-rounding)).collect();
     if inner_rect.is_empty() || !inner_rect.is_cut_by(&inner_cuts) {
-        return whole(paints);
+        return None;
     }
     let core = inner_rect.cut(&inner_cuts);
     if core.len() < 3 {
-        return whole(paints);
+        return None;
     }
     // Where the bands differ from the edges' shadows (beside the corner, not along the edges)
     // and where gpui's box shadow does (nearer its corner than its own rounding).
@@ -150,8 +185,6 @@ fn layer(sheet: Rect, cuts: &[Plane], shadow: &BoxShadow, snap: Snap, paints: &m
         rect,
         gpui_rounding,
     );
-    zone.push_shadow(shadow, paints);
-
     // How dark the shadow is at each band's edge, `t` from the core.
     let darkness = |t: f32| blurred(t - rounding, blur, min_edge, max_edge);
     // Nothing that shows (off the paper) is nearer the core than this.
@@ -191,6 +224,7 @@ fn layer(sheet: Rect, cuts: &[Plane], shadow: &BoxShadow, snap: Snap, paints: &m
             mask: Some(zone.mask()),
         });
     }
+    Some(zone)
 }
 
 /// Where a shape's top edge ends on the right, and its right edge at the top: beyond them, it's
@@ -274,27 +308,6 @@ impl Zone {
         .into()
     }
 
-    /// The layer as gpui draws it, outside the zone: left of it, and below it.
-    fn push_shadow(&self, shadow: &BoxShadow, paints: &mut Vec<Paint>) {
-        let masks = [
-            Rect {
-                right: self.left,
-                ..Rect::FAR
-            },
-            Rect {
-                left: self.left,
-                top: self.bottom,
-                ..Rect::FAR
-            },
-        ];
-        for mask in masks.into_iter().filter(|mask| !mask.is_empty()) {
-            paints.push(Paint::Shadow {
-                shadow: shadow.clone(),
-                mask: mask.into(),
-            });
-        }
-    }
-
     /// A polygon cut down to (a little more than) the zone, so as not to draw more than it shows.
     fn clip(&self, polygon: &[V]) -> Vec<Point<Pixels>> {
         let left = Plane {
@@ -309,6 +322,153 @@ impl Zone {
             .into_iter()
             .map(Point::from)
             .collect()
+    }
+}
+
+/// Where a layer's corners are drawn as bands, the rest left to gpui: right of `right_of` and
+/// above `above` (the top right's zone), and left of `left_of` and below `below` (the bottom
+/// left's, turned back). Without a zone, those are where nothing is.
+struct Zones {
+    right_of: f32,
+    above: f32,
+    left_of: f32,
+    below: f32,
+}
+
+impl Default for Zones {
+    fn default() -> Self {
+        Self {
+            right_of: FAR,
+            above: -FAR,
+            left_of: -FAR,
+            below: FAR,
+        }
+    }
+}
+
+impl Zones {
+    /// `corner`'s zone, worked out as the top right's (`zone`, turned by `turn`), unless it would
+    /// overlap the other's. Returns whether it's added.
+    fn add(&mut self, corner: Corner, zone: Zone, turn: Turn) -> bool {
+        let mask = turn.rect(Rect::from(zone.mask()));
+        match corner {
+            Corner::TopRight => (self.right_of, self.above) = (mask.left, mask.bottom),
+            Corner::BottomLeft => {
+                if self.right_of < FAR && mask.right >= self.right_of {
+                    return false;
+                }
+                (self.left_of, self.below) = (mask.right, mask.top);
+            }
+        }
+        true
+    }
+
+    /// The layer as gpui draws it, outside the zones: left of the top right's and below it, and
+    /// right of the bottom left's and above it.
+    fn push_shadow(&self, shadow: &BoxShadow, paints: &mut Vec<Paint>) {
+        let masks = [
+            Rect {
+                right: self.left_of,
+                bottom: self.below,
+                ..Rect::FAR
+            },
+            Rect {
+                left: self.left_of,
+                right: self.right_of,
+                ..Rect::FAR
+            },
+            Rect {
+                left: self.right_of,
+                top: self.above,
+                ..Rect::FAR
+            },
+        ];
+        for mask in masks.into_iter().filter(|mask| !mask.is_empty()) {
+            paints.push(Paint::Shadow {
+                shadow: shadow.clone(),
+                mask: mask.into(),
+            });
+        }
+    }
+}
+
+impl Corner {
+    /// Whether an edge of the outline (not the sheet's) is this corner's: facing up or right,
+    /// the top right's; down or left, the bottom left's.
+    fn is_cut_by(self, plane: &Plane) -> bool {
+        let up_or_right = plane.n.x - plane.n.y > 0.;
+        up_or_right == (self == Corner::TopRight)
+    }
+
+    /// What turns it to the top right of `rect` (and back): half a turn about its middle, for
+    /// the bottom left.
+    fn turn(self, rect: Rect) -> Turn {
+        match self {
+            Corner::TopRight => Turn(None),
+            Corner::BottomLeft => {
+                Turn(Some(V::new(rect.left + rect.right, rect.top + rect.bottom)))
+            }
+        }
+    }
+}
+
+/// Half a turn about a point (twice it), or none. Turned twice, a thing's back where it was.
+#[derive(Clone, Copy, Debug)]
+struct Turn(Option<V>);
+
+impl Turn {
+    fn point(self, p: V) -> V {
+        match self.0 {
+            Some(twice) => twice - p,
+            None => p,
+        }
+    }
+
+    fn plane(self, plane: Plane) -> Plane {
+        match self.0 {
+            Some(twice) => Plane {
+                n: plane.n * -1.,
+                c: plane.c - plane.n.dot(twice),
+            },
+            None => plane,
+        }
+    }
+
+    fn rect(self, rect: Rect) -> Rect {
+        let (a, b) = (
+            self.point(V::new(rect.left, rect.top)),
+            self.point(V::new(rect.right, rect.bottom)),
+        );
+        Rect {
+            left: a.x.min(b.x),
+            top: a.y.min(b.y),
+            right: a.x.max(b.x),
+            bottom: a.y.max(b.y),
+        }
+    }
+
+    /// A band drawn (`Paint::Fill`), turned.
+    fn paint(self, paint: Paint) -> Paint {
+        let points = |polygon: Vec<Point<Pixels>>| -> Vec<Point<Pixels>> {
+            polygon
+                .into_iter()
+                .map(|p| self.point(V::from(p)).into())
+                .collect()
+        };
+        match paint {
+            Paint::Fill {
+                polygon,
+                hole,
+                color,
+                mask,
+            } => Paint::Fill {
+                polygon: points(polygon),
+                hole: hole.map(points),
+                color,
+                mask: mask.map(|mask| self.rect(Rect::from(mask)).into()),
+            },
+            shadow => shadow,
+        }
     }
 }
 
@@ -845,6 +1005,99 @@ mod tests {
             paints.last(),
             Some(Paint::Fill { mask: None, polygon, .. }) if *polygon == pentagon()
         ));
+    }
+
+    /// The sheet with both its top right and bottom left corners cut away along their folds.
+    fn hexagon() -> Vec<Point<Pixels>> {
+        let r = rect();
+        [
+            (r.left, r.top),
+            (r.right - FOLD, r.top),
+            (r.right, r.top + FOLD),
+            (r.right, r.bottom),
+            (r.left + FOLD, r.bottom),
+            (r.left, r.bottom - FOLD),
+        ]
+        .map(|(x, y)| point(px(x), px(y)))
+        .to_vec()
+    }
+
+    #[test]
+    fn a_sheet_with_its_bottom_left_corner_cut_too_has_its_shadow_follow_both() {
+        let shadows = card_shadow();
+        let r = rect();
+        for (index, shadow) in shadows.iter().enumerate() {
+            let paints = paints(
+                sheet(),
+                &hexagon(),
+                hexagon(),
+                &shadows[index..=index],
+                gpui::white(),
+                SCALE,
+            );
+            let alpha = shadow.color.a;
+            let sigma = shadow.blur_radius.as_f32();
+            let spread = shadow.spread_radius.as_f32();
+            let dy = shadow.offset.y.as_f32();
+            // Bands around each corner: every point's drawn once, by gpui or by the bands.
+            let mut zones: Vec<Bounds<Pixels>> = Vec::new();
+            for paint in &paints {
+                if let Paint::Fill {
+                    mask: Some(mask), ..
+                } = paint
+                    && !zones.contains(mask)
+                {
+                    zones.push(*mask);
+                }
+            }
+            assert_eq!(zones.len(), 2, "layer {index}");
+            let corners = [(r.right - 60., r.top - 30.), (r.left - 30., r.bottom - 30.)];
+            for (left, top) in corners {
+                for x in (0..120).map(|step| left + step as f32 * 0.75) {
+                    for y in (0..80).map(|step| top + step as f32 * 0.75) {
+                        let p = V::new(x, y);
+                        let banded = zones.iter().filter(|zone| masked(zone, p)).count();
+                        assert!(banded <= 1, "layer {index} at {p:?}");
+                        assert!(
+                            gpui_draws(&paints, p) != (banded == 1),
+                            "layer {index} at {p:?}"
+                        );
+                        assert!(bands_at(&paints, p) <= 1, "layer {index} at {p:?}");
+                    }
+                }
+            }
+            // Over each cut, the shadow is that of the edge along its fold: the top right's
+            // facing up and right, the bottom left's down and left, the shadow moved down.
+            let cuts = [
+                (
+                    V::new(r.right - FOLD / 2., r.top + FOLD / 2.),
+                    V::new(1., -1.),
+                ),
+                (
+                    V::new(r.left + FOLD / 2., r.bottom - FOLD / 2.),
+                    V::new(-1., 1.),
+                ),
+            ];
+            for (along, out) in cuts {
+                let out = out * (1. / SQRT_2);
+                for distance in [0.25, 1., 2., 4., 6.] {
+                    let p = along + out * distance;
+                    let d = distance - V::new(0., dy).dot(out) - spread;
+                    let expected = if sigma > 0. {
+                        alpha * blurred(d, sigma * SQRT_2, 76. + 2. * spread, 580. + 2. * spread)
+                    } else if d < 0. {
+                        alpha
+                    } else {
+                        0.
+                    };
+                    let drawn = bands(&paints, p);
+                    assert!(
+                        (drawn - expected).abs() < 0.003,
+                        "layer {index}, {out:?} {distance} out: {drawn} (expected {expected})"
+                    );
+                }
+            }
+        }
     }
 
     #[test]
