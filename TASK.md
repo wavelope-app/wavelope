@@ -300,11 +300,11 @@ HTML mockup on improving the contrast and tint of the link color in email bodies
 
 HTML mockup of the unread email corner also in the bottom left. Variations with email lists having it too vs. only thread view having it.
 
-
 ## Phase 6
 
 - [Stalwart](https://stalw.art/) for local JMAP server to develop against. Test suite integration against it.
 - JMAP integration.
+- e2e tests and the VM should ideally connect to the JMAP server running on the host, so that it doesn't have to be provisioned within the VM.
 
 ## Misc ideas
 
