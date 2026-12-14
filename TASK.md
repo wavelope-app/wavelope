@@ -308,16 +308,6 @@ HTML mockup of the unread email corner also in the bottom left. Variations with 
 
 ## Misc ideas
 
-### VIM inspired combos
-
-It would be nice to be able to do `4a` to archive the item under the cursor and the next 3 under it in the list. But that would clash with top navigation, so I have to figure different binds for that.
-
-The top nav can switch to cmd+1/2/3.
-
-I can also implement "v" for selecting, after pressing, the email under the cursor gets selected (the paper turn soft bright yellow/gold) and movement selects further emails in the path. Then action keys, like "a" moves all selected to archive, etc. Pressing "v" again after selecting something, exits the select mode, but leaves the selection. So that I can move somewhere else and start another selection. Esc cancels selection.
-
-Selection should work in email lists only (at least for now), not in threads. It should work on search results and contacts too.
-
 ### Forwarded messages style
 
 Forwarded messages blocks should render as their own sheet of paper attached to the main message, connected with a line to the mail message and a label "Forwarded".
@@ -328,6 +318,3 @@ Started in the `forwarded-sheets` branch (not merged): the forward found and sho
 
 Write to or forward messages to AI agents, configured in contacts. Only available to be done locally on the same machine as the AI. Stuff like, "improve this email for me", draft a response to this "...".
 
-### No profile photos?
-
-For the initial release, I guess I don't need this. It means more UI changes, it means finding and uploading photos to contacts, with very little return on investment. The interface looks cleaner and less cluttered without them anyway.
