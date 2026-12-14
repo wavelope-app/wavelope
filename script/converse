@@ -1,0 +1,427 @@
+#!/usr/bin/env bash
+# Mail from made-up people, coming in live, to try Waterway as mail comes and goes: the tool of
+# the /converse skill (.claude/skills/converse/). Waterway opens on a new database syncing with
+# me@example.com on the local Stalwart (script/stalwart: sealed, so nothing sent leaves this Mac),
+# and mail is delivered to that account as if it had just come in. What's done in the app (mail
+# sent, moved, read, marked spam, deleted) is read back from the server.
+#
+#   script/converse start [--no-build] [--no-open]
+#                                       seal Stalwart, clear me@example.com's mail and the queue,
+#                                       open Waterway (script/preview) on a new database syncing
+#                                       with it (not with --no-open: to try this script alone)
+#   script/converse send --from "NAME <ADDRESS>" [OPTIONS] < TEXT
+#                                       deliver a message to me@example.com, TEXT its body; says
+#                                       its id. OPTIONS:
+#     --subject TEXT                    its subject (a reply's: Re: and the subject it answers)
+#     --reply-to ID                     answering the message with this id (from wait or news)
+#     --to ADDRESS, --cc ADDRESS        another recipient beside me (again for more)
+#     --html FILE                       an HTML part, TEXT the plain text one
+#     --inline FILE                     an image the HTML shows as cid:NAME, NAME the file's name
+#     --attach FILE                     an attachment (again for more)
+#     --mailbox NAME                    where it lands: inbox (the default), junk, …
+#   script/converse wait [SECONDS]      wait for something done in the app (300 s, 900 at most),
+#                                       then say what
+#   script/converse news                say what's been done in the app since the last time
+#   script/converse check               compare the app's database with the server
+#   script/converse stop                quit Waterway
+#
+# The addresses it writes from, and to beside me, are all at domains kept for examples (RFC 2606:
+# example.net, example.org, *.example, *.test, *.invalid): never anyone's. Its state (where the
+# server's changes were read up to, and each message as it was then) is in target/converse/.
+set -euo pipefail
+cd "$(dirname "$0")/.."
+
+url=http://127.0.0.1:18080
+me=me@example.com
+dir=target/converse
+app="$PWD/target/release/bundle.noindex/Waterway.app"
+db="$PWD/target/preview/mail.sqlite"
+using='"using":["urn:ietf:params:jmap:core","urn:ietf:params:jmap:mail",
+  "urn:ietf:params:jmap:submission"]'
+properties='["id","mailboxIds","keywords","from","to","cc","subject","messageId","inReplyTo",
+  "references","textBody","bodyValues"]'
+
+say() { echo "converse: $*" >&2; }
+die() { say "$*"; exit 1; }
+usage() { sed -n '7,30p' "$0" | sed 's/^# \{0,1\}//' >&2; exit 2; }
+
+# Stalwart as it must be: up, sealed (script/stalwart says why not, and stops this).
+sealed() { script/stalwart status >/dev/null 2>"$dir/status" || { cat "$dir/status" >&2; exit 1; }; }
+
+token=""
+account=""
+connect() {
+  [[ -n "$token" ]] && return
+  token=$(script/stalwart key me)
+  account=$(curl -fsS -H "Authorization: Bearer $token" "$url/jmap/session" |
+    jq -r '.primaryAccounts["urn:ietf:params:jmap:mail"]')
+}
+jmap() {
+  curl -fsS -H "Authorization: Bearer $token" -H 'Content-Type: application/json' \
+    "$url/jmap/" -d "$1"
+}
+# Waterway's open (or was never to be: started with --no-open).
+running() { [[ -f "$dir/no-app" ]] || pgrep -qf "$app/Contents/MacOS/Waterway"; }
+
+# One at a time: a wait in the background and a send beside it both move the state on.
+lock() {
+  local tries=0
+  until mkdir "$dir/lock" 2>/dev/null; do
+    tries=$((tries + 1))
+    # One left by a process that was stopped (10 s: none holds it for long).
+    ((tries > 100)) && { rmdir "$dir/lock" 2>/dev/null || true; tries=0; }
+    sleep 0.1
+  done
+  trap 'rmdir "$dir/lock" 2>/dev/null || true' EXIT
+}
+unlock() { rmdir "$dir/lock" 2>/dev/null || true; trap - EXIT; }
+
+# Each message as the server has it, by id: where it is, its keywords, who and what it is.
+# (Email/get's answer and Mailbox/get's on stdin; the known messages' JSON out.)
+describe='
+  def addr: if . == null then "" elif (.name // "") != "" then "\(.name) <\(.email)>"
+    else .email end;
+  def addrs: (. // []) | map(addr) | join(", ");
+  (.methodResponses[1][1].list | map({(.id): {name, role}}) | add // {}) as $boxes
+  | [.methodResponses[0][1].list[] | . as $e | {key: .id, value: {
+      mailboxes: [.mailboxIds | keys[] | $boxes[.].name // .],
+      roles: [.mailboxIds | keys[] | $boxes[.].role // empty],
+      keywords: [.keywords | keys[]],
+      subject: (.subject // ""), from: (.from[0] | addr), to: (.to | addrs),
+      cc: (.cc | addrs), messageId: (.messageId[0] // null),
+      inReplyTo: (.inReplyTo[0] // null),
+      body: ([(.textBody // [])[] | $e.bodyValues[.partId].value // ""] | join("\n"))
+    }}] | from_entries'
+
+# The messages with these ids (a JSON array), described.
+fetch() {
+  jmap '{'"$using"',"methodCalls":[
+    ["Email/get",{"accountId":"'"$account"'","ids":'"$1"',"properties":'"$properties"',
+      "fetchTextBodyValues":true,"maxBodyValueBytes":6000},"0"],
+    ["Mailbox/get",{"accountId":"'"$account"'"},"1"]]}' | jq -c "$describe"
+}
+
+# Everything on the server as it is now, known, with nothing to say about it.
+snapshot() {
+  local state ids known='{}' position=0 page
+  state=$(jmap '{'"$using"',"methodCalls":[["Email/get",{"accountId":"'"$account"'",
+    "ids":[]},"0"]]}' | jq -r '.methodResponses[0][1].state')
+  while :; do
+    page=$(jmap '{'"$using"',"methodCalls":[["Email/query",{"accountId":"'"$account"'",
+      "position":'"$position"',"limit":200},"0"]]}' | jq -c '.methodResponses[0][1].ids')
+    [[ "$page" == "[]" ]] && break
+    ids=$(fetch "$page" | jq 'map_values(del(.body))')
+    known=$(jq -n --argjson a "$known" --argjson b "$ids" '$a + $b')
+    position=$((position + 200))
+  done
+  echo "$known" >"$dir/known.json"
+  echo "$state" >"$dir/cursor"
+}
+
+# What's happened on the server since the cursor, a line or a few for each thing done (none for
+# what's the same as it was known), and the cursor and what's known moved on.
+diff_events='
+  def holds($k): index($k) != null;
+  def draft: (.keywords | holds("$draft")) or (.roles | holds("drafts"));
+  def sent: (.roles | holds("sent")) and (draft | not);
+  def who: if .from == "" then "" else " from \(.from)" end;
+  def quote: "\"\(.subject)\"";
+  def text: .body | split("\n") | map(select(test("^\\s*>") | not))
+    | (if length > 40 then .[:40] + ["…"] else . end) | map("    | " + .) | join("\n");
+  def answering($known): .inReplyTo as $m
+    | [$known | to_entries[] | select($m != null and .value.messageId == $m)][0]
+    | if . == null then "" else "\n    answering \(.key), \(.value | quote)\(.value | who)" end;
+  $known[0] as $known
+  | [$now | to_entries[] | .key as $id | .value as $e | $known[$id] as $was
+      | if $was == null then
+          if ($e | draft) then empty
+          elif ($e | sent) then
+            "sent \($id) to \($e.to)\(if $e.cc != "" then ", cc \($e.cc)" else "" end): \($e | quote)\($e | answering($known))\n\($e | text)"
+          else "arrived \($id)\($e | who): \($e | quote), in \($e.mailboxes | join(" + "))"
+          end
+        elif ($e | sent) and ($was | sent | not) then
+          "sent \($id) to \($e.to)\(if $e.cc != "" then ", cc \($e.cc)" else "" end): \($e | quote)\($e | answering($known))\n\($e | text)"
+        elif ($e | draft) then empty
+        else
+          (if ($was.mailboxes | sort) != ($e.mailboxes | sort) then
+             "moved \($id) \($e | quote)\($e | who): \($was.mailboxes | join(" + ")) → \($e.mailboxes | join(" + "))"
+           else empty end),
+          (if ($e.keywords | holds("$seen")) and ($was.keywords | holds("$seen") | not) then
+             "read \($id) \($e | quote)\($e | who)"
+           elif ($was.keywords | holds("$seen")) and ($e.keywords | holds("$seen") | not) then
+             "marked unread \($id) \($e | quote)\($e | who)"
+           else empty end),
+          (if ($e.keywords | holds("$junk")) and ($was.keywords | holds("$junk") | not) then
+             "marked spam \($id) \($e | quote)\($e | who)"
+           else empty end),
+          (if ($e.keywords | holds("$notjunk")) and ($was.keywords | holds("$notjunk") | not) then
+             "marked not spam \($id) \($e | quote)\($e | who)"
+           else empty end),
+          (if ($e.keywords | holds("$flagged")) and ($was.keywords | holds("$flagged") | not) then
+             "flagged \($id) \($e | quote)\($e | who)"
+           else empty end)
+        end]
+  + [$gone[] | . as $id | $known[$id] | select(. != null and (draft | not))
+      | "deleted \($id) \(quote)\(who)"]
+  | .[]'
+
+changes() {
+  local cursor response ids gone state more now
+  cursor=$(<"$dir/cursor")
+  while :; do
+    response=$(jmap '{'"$using"',"methodCalls":[["Email/changes",{"accountId":"'"$account"'",
+      "sinceState":"'"$cursor"'","maxChanges":200},"0"]]}')
+    if jq -e '.methodResponses[0][0] == "error"' <<<"$response" >/dev/null; then
+      # cannotCalculateChanges: what's there now, from here on.
+      echo "lost track of the server's changes: taking its mail as it is now"
+      snapshot
+      return
+    fi
+    ids=$(jq -c '.methodResponses[0][1] | (.created + .updated) | unique' <<<"$response")
+    gone=$(jq -c '.methodResponses[0][1].destroyed' <<<"$response")
+    state=$(jq -r '.methodResponses[0][1].newState' <<<"$response")
+    more=$(jq -r '.methodResponses[0][1].hasMoreChanges' <<<"$response")
+    now='{}'
+    [[ "$ids" == "[]" ]] || now=$(fetch "$ids")
+    jq -r --slurpfile known "$dir/known.json" --argjson now "$now" --argjson gone "$gone" \
+      "$diff_events" <<<'null' | while IFS= read -r line; do
+      [[ "$line" == "    "* ]] && echo "$line" || echo "[$(date +%T)] $line"
+    done
+    jq --argjson now "$now" --argjson gone "$gone" \
+      '(. + ($now | map_values(del(.body)))) | delpaths($gone | map([.]))' \
+      "$dir/known.json" >"$dir/known.next"
+    mv "$dir/known.next" "$dir/known.json"
+    echo "$state" >"$dir/cursor"
+    cursor=$state
+    [[ "$more" == true ]] || break
+  done
+}
+
+start() {
+  local build=() open=1
+  while (($#)); do
+    case "$1" in
+      --no-build) build=(--no-build) ;;
+      --no-open) open=0 ;;
+      *) usage ;;
+    esac
+    shift
+  done
+  script/stalwart up
+  # The last one first, so it doesn't sync what's cleared.
+  pkill -f "$app/Contents/MacOS/Waterway" 2>/dev/null && sleep 0.5 || true
+  script/stalwart clear me
+  script/stalwart drop-queue
+  connect
+  # Mail is sent as Me (the account's own name is its user's, me).
+  local identity
+  identity=$(jmap '{'"$using"',"methodCalls":[["Identity/get",{"accountId":"'"$account"'"},
+    "0"]]}' | jq -r '.methodResponses[0][1].list[0].id')
+  jmap '{'"$using"',"methodCalls":[["Identity/set",{"accountId":"'"$account"'",
+    "update":{"'"$identity"'":{"name":"Me"}}},"0"]]}' >/dev/null
+  rm -rf "$dir"
+  mkdir -p "$dir"
+  snapshot
+  ((open)) || { touch "$dir/no-app"; say "ready, Waterway not opened"; return; }
+  script/preview ${build[@]+"${build[@]}"} --server "$url" --user "$me"
+  say "Waterway is syncing with $me, its mail empty: script/converse send delivers some"
+}
+
+send() {
+  local from="" subject="" reply="" html="" mailbox=inbox
+  local to=() cc=() inline=() attach=()
+  while (($#)); do
+    [[ $# -ge 2 ]] || usage
+    case "$1" in
+      --from) from=$2 ;;
+      --subject) subject=$2 ;;
+      --reply-to) reply=$2 ;;
+      --to) to+=("$2") ;;
+      --cc) cc+=("$2") ;;
+      --html) html=$2 ;;
+      --inline) inline+=("$2") ;;
+      --attach) attach+=("$2") ;;
+      --mailbox) mailbox=$2 ;;
+      *) usage ;;
+    esac
+    shift 2
+  done
+  [[ -n "$from" ]] || die "who is it from? (--from \"NAME <ADDRESS>\")"
+  local file
+  for file in "$html" ${inline[@]+"${inline[@]}"} ${attach[@]+"${attach[@]}"}; do
+    [[ -z "$file" || -f "$file" ]] || die "no file $file"
+  done
+  sealed
+  connect
+  local scratch
+  scratch=$(mktemp -d)
+  trap 'rm -rf "$scratch"' RETURN
+  cat >"$scratch/body.txt"
+  local answering=null
+  if [[ -n "$reply" ]]; then
+    answering=$(jmap '{'"$using"',"methodCalls":[["Email/get",{"accountId":"'"$account"'",
+      "ids":["'"$reply"'"],"properties":["messageId","references","subject"]},"0"]]}' |
+      jq -c '.methodResponses[0][1].list[0] // null')
+    [[ "$answering" != null ]] || die "no message $reply on the server"
+  fi
+  list() { (($#)) && printf '%s\n' "$@" | jq -R . | jq -sc . || echo '[]'; }
+  MESSAGE=$(jq -nc --arg from "$from" --arg subject "$subject" --arg html "$html" \
+    --arg body "$scratch/body.txt" --arg out "$scratch/message.eml" --arg me "$me" \
+    --argjson to "$(list ${to[@]+"${to[@]}"})" --argjson cc "$(list ${cc[@]+"${cc[@]}"})" \
+    --argjson inline "$(list ${inline[@]+"${inline[@]}"})" \
+    --argjson attach "$(list ${attach[@]+"${attach[@]}"})" --argjson answering "$answering" \
+    '$ARGS.named') python3 -I - <<'PYTHON' || exit 1
+import email.policy, email.utils, json, mimetypes, os, pathlib, sys
+from email.headerregistry import Address
+from email.message import EmailMessage
+
+m = json.loads(os.environ["MESSAGE"])
+KEPT = ("example.net", "example.org")
+KEPT_UNDER = tuple("." + d for d in KEPT + ("example", "test", "invalid"))
+
+def addresses(value, what):
+    found = []
+    for name, address in email.utils.getaddresses([value]):
+        domain = address.rpartition("@")[2].lower()
+        if "@" not in address or not (domain in KEPT or domain.endswith(KEPT_UNDER)):
+            sys.exit(f"converse: {what} {value!r}: only addresses at domains kept for examples"
+                     " (example.net, example.org, *.example, *.test, *.invalid)")
+        user, _, domain = address.rpartition("@")
+        found.append(Address(display_name=name, username=user, domain=domain))
+    return found
+
+sender = addresses(m["from"], "--from")
+if len(sender) != 1:
+    sys.exit("converse: --from is one address")
+message = EmailMessage(policy=email.policy.SMTP)
+message["From"] = sender
+me_user, _, me_domain = m["me"].partition("@")
+message["To"] = [Address("Me", me_user, me_domain)] + [
+    a for value in m["to"] for a in addresses(value, "--to")]
+cc = [a for value in m["cc"] for a in addresses(value, "--cc")]
+if cc:
+    message["Cc"] = cc
+answering = m["answering"]
+subject = m["subject"]
+if not subject:
+    if not answering:
+        sys.exit("converse: a new message needs --subject")
+    subject = answering.get("subject") or ""
+    while subject[:3].lower() == "re:":
+        subject = subject[3:].lstrip()
+    subject = "Re: " + subject
+message["Subject"] = subject
+message["Date"] = email.utils.formatdate(localtime=True)
+message["Message-ID"] = email.utils.make_msgid(domain=sender[0].domain)
+if answering and answering.get("messageId"):
+    parent = answering["messageId"][0]
+    message["In-Reply-To"] = f"<{parent}>"
+    chain = (answering.get("references") or []) + [parent]
+    message["References"] = " ".join(f"<{r}>" for r in chain)
+message.set_content(pathlib.Path(m["body"]).read_text())
+
+def kind(path):
+    guessed, _ = mimetypes.guess_type(path.name)
+    return (guessed or "application/octet-stream").split("/", 1)
+
+if m["html"]:
+    message.add_alternative(pathlib.Path(m["html"]).read_text(), subtype="html")
+    page = message.get_body(preferencelist=("html",))
+    for name in m["inline"]:
+        path = pathlib.Path(name)
+        main, sub = kind(path)
+        page.add_related(path.read_bytes(), main, sub, cid=f"<{path.name}>",
+                         filename=path.name, disposition="inline")
+elif m["inline"]:
+    sys.exit("converse: --inline is for an HTML part (--html)")
+for name in m["attach"]:
+    path = pathlib.Path(name)
+    main, sub = kind(path)
+    message.add_attachment(path.read_bytes(), main, sub, filename=path.name)
+pathlib.Path(m["out"]).write_bytes(message.as_bytes())
+PYTHON
+  local id described
+  id=$(script/stalwart deliver me "$scratch/message.eml" "$mailbox")
+  # Known as it came in, so wait and news say only what's done to it after.
+  lock
+  described=$(fetch "[\"$id\"]" | jq 'map_values(del(.body))')
+  jq --argjson d "$described" '. + $d' "$dir/known.json" >"$dir/known.next"
+  mv "$dir/known.next" "$dir/known.json"
+  unlock
+  echo "$id"
+}
+
+wait_news() {
+  local seconds=${1:-300} news
+  [[ "$seconds" =~ ^[0-9]+$ ]] || usage
+  ((seconds <= 900)) || seconds=900
+  sealed
+  connect
+  local deadline=$((SECONDS + seconds))
+  while ((SECONDS < deadline)); do
+    lock
+    news=$(changes)
+    unlock
+    if [[ -n "$news" ]]; then
+      echo "$news"
+      return
+    fi
+    running || { echo "[$(date +%T)] Waterway isn't running: it was quit"; return; }
+    sleep 2
+  done
+  echo "[$(date +%T)] nothing for $seconds s"
+}
+
+news() {
+  sealed
+  connect
+  lock
+  local news
+  news=$(changes)
+  unlock
+  echo "${news:-[$(date +%T)] nothing new}"
+}
+
+# The app's database against the server: messages either has that the other hasn't, and the
+# changes it has yet to send (with their errors).
+check() {
+  [[ -f "$db" ]] || die "no database at $db: script/converse start"
+  [[ "$(sqlite3 -readonly "$db" "SELECT value FROM sync_state WHERE key = 'username'")" == "$me" ]] ||
+    die "$db isn't Waterway's for $me (the preview opened since?): script/converse start"
+  connect
+  local server app
+  # The server as it is (not as known): a snapshot to compare, then put back as it was.
+  cp "$dir/known.json" "$dir/known.saved"
+  cp "$dir/cursor" "$dir/cursor.saved"
+  snapshot
+  server=$(jq -r 'to_entries[] | select(.value.roles | index("drafts") | not)
+    | "\(.key)\t\(.value.subject)"' "$dir/known.json" | sort)
+  mv "$dir/known.saved" "$dir/known.json"
+  mv "$dir/cursor.saved" "$dir/cursor"
+  app=$(sqlite3 -readonly -separator $'\t' "$db" \
+    "SELECT jmap_id, subject FROM emails WHERE jmap_id IS NOT NULL AND role != 'draft'" | sort)
+  echo "on the server: $(grep -c . <<<"$server" || true), in the app: $(grep -c . <<<"$app" || true)"
+  local missing extra
+  missing=$(comm -23 <(cut -f1 <<<"$server") <(cut -f1 <<<"$app"))
+  extra=$(comm -13 <(cut -f1 <<<"$server") <(cut -f1 <<<"$app"))
+  [[ -z "$missing" ]] || { echo "not in the app:"; grep -F -f <(echo "$missing") <<<"$server" |
+    sed 's/^/  /'; }
+  [[ -z "$extra" ]] || { echo "in the app, not on the server:"; grep -F -f <(echo "$extra") \
+    <<<"$app" | sed 's/^/  /'; }
+  sqlite3 -readonly "$db" "SELECT 'changes to send: ' || count(*) FROM pending_changes;
+    SELECT '  ' || change || ' for email ' || email_id || ', tried ' || attempts || ': '
+      || last_error FROM pending_changes WHERE last_error IS NOT NULL"
+}
+
+command=${1:-}
+(($#)) && shift
+case "$command" in
+  start) start "$@" ;;
+  send) [[ -d "$dir" ]] || die "script/converse start first"; send "$@" ;;
+  wait) [[ -d "$dir" ]] || die "script/converse start first"; wait_news "${1:-300}" ;;
+  news) [[ -d "$dir" ]] || die "script/converse start first"; news ;;
+  check) [[ -d "$dir" ]] || die "script/converse start first"; check ;;
+  stop) pkill -f "$app/Contents/MacOS/Waterway" 2>/dev/null && say "quit Waterway" ||
+    say "Waterway wasn't running" ;;
+  *) usage ;;
+esac

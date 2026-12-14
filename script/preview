@@ -12,6 +12,9 @@
 #   script/preview --no-build  the Waterway.app you have
 #   script/preview --mail FILE a fresh database with the mail in a JSON file instead of the
 #                              sample mail (src/mail_file.rs)
+#   script/preview --server URL --user NAME
+#                              a fresh database, empty, syncing with that JMAP account (its
+#                              token in the Keychain: script/stalwart's, for one of its own)
 set -euo pipefail
 cd "$(dirname "$0")/.."
 app="$PWD/target/release/bundle.noindex/Waterway.app"
@@ -19,7 +22,9 @@ db="$PWD/target/preview/mail.sqlite"
 build=1
 keep=0
 mail=""
-usage="usage: script/preview [--keep] [--no-build] [--mail FILE]"
+server=""
+user=""
+usage="usage: script/preview [--keep] [--no-build] [--mail FILE | --server URL --user NAME]"
 while (($#)); do
   case "$1" in
     --no-build) build=0 ;;
@@ -30,10 +35,19 @@ while (($#)); do
       mail="$(cd "$(dirname "$2")" && pwd)/$(basename "$2")"
       shift
       ;;
+    --server | --user)
+      [[ $# -ge 2 ]] || { echo "$usage" >&2; exit 2; }
+      if [[ "$1" == --server ]]; then server=$2; else user=$2; fi
+      shift
+      ;;
     *) echo "$usage" >&2; exit 2 ;;
   esac
   shift
 done
+if [[ -n "$server" || -n "$user" ]]; then
+  [[ -n "$server" && -n "$user" && -z "$mail" ]] && ((!keep)) ||
+    { echo "$usage: --server and --user together, for a fresh database" >&2; exit 2; }
+fi
 if ((keep)) && [[ -n "$mail" ]]; then
   echo "--mail fills only a new database: with --keep it's left out" >&2
   mail=""
@@ -49,7 +63,9 @@ if ((!keep)); then
 fi
 args=(--db "$db")
 [[ -n "$mail" ]] && args+=(--mail "$mail")
-((keep)) || args+=(--preview)
+[[ -n "$server" ]] && args+=(--server "$server" --user "$user")
+# The preview's threads are sample mail: a database that syncs has the server's alone.
+((keep)) || [[ -n "$server" ]] || args+=(--preview)
 me="$PWD/references/mail/avatar.jpg"
 ((keep)) || [[ ! -f "$me" ]] || args+=(--my-picture "$me")
 signatures="$PWD/references/mail/signatures.json"
