@@ -695,7 +695,8 @@ impl Store {
             other => ThreadState::at(other),
         };
         self.set_thread_state_except(thread, to, Some(id))?;
-        // Marked spam elsewhere, a new sender's mail makes them a spammer, as `x` here does.
+        // Marked spam elsewhere, a new sender's mail makes them a spammer, as `x` here does, the
+        // rest of theirs in Sort through going to Spam with it.
         if target == Mailbox::Junk
             && let Some(sender) = self.sender_of(id)?
             && !sender.approved
@@ -703,6 +704,7 @@ impl Store {
             && !sender.me
         {
             self.set_sender_spam(sender.contact_id, true)?;
+            self.file_spammer(sender.contact_id)?;
         }
         Ok(())
     }

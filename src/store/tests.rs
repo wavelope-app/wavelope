@@ -363,6 +363,118 @@ fn a_blocked_sender_has_their_mail_filed_in_blocked() {
 }
 
 #[test]
+fn a_spammers_mail_in_sort_through_and_their_later_mail_go_to_spam() {
+    let store = Store::open_in_memory().unwrap();
+    let prince = "prince@crypto.example";
+    let offer = store
+        .insert_incoming(&incoming(prince, "Royal offer", "", 0))
+        .unwrap();
+    let reminder = store
+        .insert_incoming(&incoming(prince, "Royal reminder", "", 5))
+        .unwrap();
+    let receipt = store
+        .insert_incoming(&incoming(prince, "Royal receipt", "", 6))
+        .unwrap();
+    move_thread(&store, receipt, Mailbox::Archive);
+    let iron = store
+        .insert_incoming(&incoming("kika@grapes.example", "Iron", "", 7))
+        .unwrap();
+
+    // A spammer: the rest of theirs in Sort through goes to Spam, to go back there as it's not
+    // spam. Theirs elsewhere stays, and so does anyone else's.
+    let contact = id_of(&store, prince);
+    store.set_sender_spam(contact, true).unwrap();
+    let moved = store.file_spammer(contact).unwrap();
+    assert_eq!(
+        moved,
+        [
+            (thread_of(&store, offer), ThreadState::at(Mailbox::Inbox)),
+            (thread_of(&store, reminder), ThreadState::at(Mailbox::Inbox)),
+        ]
+    );
+    let from_sort_through = ThreadState {
+        spam_from: Some(Mailbox::Inbox),
+        ..ThreadState::at(Mailbox::Junk)
+    };
+    assert_eq!(
+        store.thread_state(thread_of(&store, offer)).unwrap(),
+        Some(from_sort_through)
+    );
+    assert_eq!(
+        store.pending_changes(reminder).unwrap().last().unwrap(),
+        "mailbox=junk"
+    );
+    assert_eq!(place(&store, receipt), Mailbox::Archive);
+    assert_eq!(place(&store, iron), Mailbox::Inbox);
+    assert!(store.file_spammer(contact).unwrap().is_empty());
+
+    // Their later mail comes in to Spam, as spam does (Not spam takes it to Sort through), and
+    // the server's told. What the server filed elsewhere stays there.
+    let again = store
+        .insert_incoming(&incoming(prince, "Royal again", "", 10))
+        .unwrap();
+    assert_eq!(
+        store.thread_state(thread_of(&store, again)).unwrap(),
+        Some(ThreadState::at(Mailbox::Junk))
+    );
+    assert_eq!(store.pending_changes(again).unwrap(), ["mailbox=junk"]);
+    let archived = store
+        .insert_incoming(&Incoming {
+            mailbox: Mailbox::Archive,
+            ..incoming(prince, "Royal archive", "", 11)
+        })
+        .unwrap();
+    assert_eq!(place(&store, archived), Mailbox::Archive);
+
+    // No spammer any more, or approved: their mail comes in to Sort through again. Blocked, to
+    // Blocked.
+    store.set_sender_spam(contact, false).unwrap();
+    let later = store
+        .insert_incoming(&incoming(prince, "Royal later", "", 15))
+        .unwrap();
+    assert_eq!(place(&store, later), Mailbox::Inbox);
+    store.set_sender_spam(contact, true).unwrap();
+    store.set_sender_approved(contact, true).unwrap();
+    let known = store
+        .insert_incoming(&incoming(prince, "Royal known", "", 20))
+        .unwrap();
+    assert_eq!(place(&store, known), Mailbox::Inbox);
+    store.set_sender_blocked(contact, true).unwrap();
+    let blocked = store
+        .insert_incoming(&incoming(prince, "Royal blocked", "", 25))
+        .unwrap();
+    assert_eq!(place(&store, blocked), Mailbox::Blocked);
+}
+
+#[test]
+fn a_new_senders_mail_come_in_as_spam_takes_the_rest_of_theirs_in_sort_through_along() {
+    let store = Store::open_in_memory().unwrap();
+    let parcel = "notice@parcel.example";
+    let waiting = store
+        .insert_incoming(&incoming(parcel, "Your parcel is waiting", "", 0))
+        .unwrap();
+    let pay = store
+        .insert_incoming(&Incoming {
+            mailbox: Mailbox::Junk,
+            ..incoming(parcel, "Pay 1.99 €", "", 5)
+        })
+        .unwrap();
+    assert!(store.sender(parcel).unwrap().unwrap().spam);
+    assert_eq!(place(&store, pay), Mailbox::Junk);
+    assert_eq!(
+        store.thread_state(thread_of(&store, waiting)).unwrap(),
+        Some(ThreadState {
+            spam_from: Some(Mailbox::Inbox),
+            ..ThreadState::at(Mailbox::Junk)
+        })
+    );
+    assert_eq!(
+        store.pending_changes(waiting).unwrap().last().unwrap(),
+        "mailbox=junk"
+    );
+}
+
+#[test]
 fn nothing_is_sent_to_anyone_blocked() {
     let store = Store::open_in_memory().unwrap();
     store
