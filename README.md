@@ -105,7 +105,7 @@ Until there's a server, a new database is filled with sample mail (`src/sample.r
 | `⌥S`, `⌥D` | Open Writings' drawers: Sent, Drafts |
 | `⇧⌥A`, `⇧⌥S`, `⇧⌥D` | Open News's drawers: News archive, Latest news, Read later |
 | `⌘⇧A`, `⌘⇧S`, `⌘⇧D`, `⌘⇧X` | Open Contacts' drawers: Approved, New senders, Blocked, Spammers (from a text field too; `⌘⇧X` strikes through in a message being written) |
-| `q` | Approve the sender (their remote content loads from then on; blocked, what of theirs was held out goes back in its thread); in Spam, Not spam: the message comes out of it, back where it was (Sort through, come in as spam), its sender as they were |
+| `q` | Approve the sender (their remote content loads from then on; blocked, what of theirs was held out goes back in its thread). On my own message, a list's row too (a read thread's row is its newest message, my reply), the sender of the newest message that came in its thread; in Spam, Not spam: the message comes out of it, back where it was (Sort through, come in as spam), its sender as they were |
 | `m` | Mark read or unread |
 | `⇧N` | The sender's mail to News (it asks first: Return, Escape); on a newsletter in News's drawers, the sender out of the news, their latest news to Sort through |
 | `c` / `⌘C` | Copy the sender's address (`⌘C` copies selected text instead, when there is some) |

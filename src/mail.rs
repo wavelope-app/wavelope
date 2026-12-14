@@ -879,8 +879,9 @@ fn spam(store: &Store, email: &Email) -> Result<Option<Done>> {
     }))
 }
 
-/// Approves the sender (a blocked one let in, their mail back where it was). On mine in a blocked
-/// sender's thread (its row's message, my reply), theirs: it's the way out of Blocked. On a
+/// Approves the sender (a blocked one let in, their mail back where it was). On mine (a read
+/// thread's row is its newest message: my reply, say), the blocked sender's in its thread (it's
+/// the way out of Blocked), or else the sender of the newest message that came in it. On a
 /// message in Spam, it isn't spam (`not_spam`), and its sender isn't approved.
 fn approve_sender(store: &Store, email: &Email) -> Result<Option<Done>> {
     if email.thread_mailbox == Some(Mailbox::Junk) {
@@ -888,7 +889,10 @@ fn approve_sender(store: &Store, email: &Email) -> Result<Option<Done>> {
     }
     let sender = match sender_of(store, email)? {
         Some(sender) => Some(sender),
-        None if email.is_outgoing() => store.blocked_sender_in(email.thread_id)?,
+        None if email.is_outgoing() => match store.blocked_sender_in(email.thread_id)? {
+            Some(blocked) => Some(blocked),
+            None => their_sender(store, email)?,
+        },
         None => None,
     };
     let Some(sender) = sender.filter(|sender| !sender.approved) else {
@@ -2162,6 +2166,52 @@ mod tests {
         let new_contact = store.sender_of(hello).unwrap().unwrap().contact_id;
         assert!(
             move_contact(&store, new_contact, ContactStatus::Spammer)
+                .unwrap()
+                .is_none()
+        );
+    }
+
+    #[test]
+    fn q_on_my_reply_in_a_new_sender_s_thread_approves_them() {
+        let store = store();
+        // A new sender's message in Sort through, and my reply to it: the newest, the row's once
+        // the thread's read.
+        let theirs = first(&store, Mailbox::Inbox, |email| !email.sender_approved);
+        let thread = store.thread_of(theirs).unwrap().unwrap();
+        let mine = store
+            .insert_incoming(&crate::store::Incoming {
+                mailbox: Mailbox::Sent,
+                thread: Some(thread),
+                seen: true,
+                from: crate::address::Address::new("Me", "me@example.com"),
+                reply_to: "",
+                to: "",
+                cc: "",
+                subject: "Re: hello",
+                text: "Thanks.",
+                html: "",
+                format: Default::default(),
+                remote_images: 0,
+                received_at: chrono::Utc::now(),
+                jmap_id: None,
+                bcc: "",
+                message_id: None,
+                references: "",
+            })
+            .unwrap();
+        let sender = |store: &Store| store.sender_of(theirs).unwrap().unwrap();
+        assert!(!sender(&store).approved);
+        let done = apply(&store, MailAction::ApproveSender, mine)
+            .unwrap()
+            .unwrap();
+        assert!(sender(&store).approved);
+        assert_eq!(done.label, format!("Approved {}", sender(&store).address));
+        revert(&store, &done).unwrap();
+        assert!(!sender(&store).approved);
+        // Only mine in a thread: no one to approve.
+        let sent = first(&store, Mailbox::Sent, |email| email.thread_size == 1);
+        assert!(
+            apply(&store, MailAction::ApproveSender, sent)
                 .unwrap()
                 .is_none()
         );

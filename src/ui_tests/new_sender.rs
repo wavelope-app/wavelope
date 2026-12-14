@@ -2,12 +2,13 @@
 //! label stamped by the sheet, marked read 3 seconds (on gpui's clock) after its end is on the page,
 //! its corner unfolding; its date in the margin, a click showing it in full and back; approving the
 //! sender by key and by the band's button, ⌘Z after each; `x` moving it to Spam without asking, the
-//! page going on to the message under it. Selecting a word with a double-click (macOS counts the
-//! clicks) and copying it to the pasteboard are the VM's.
+//! page going on to the message under it, its sender a spammer; and `q` on the row of a thread
+//! replied to (my reply, once it's read) approving its new sender. Selecting a word with a
+//! double-click (macOS counts the clicks) and copying it to the pasteboard are the VM's.
 
 use std::time::Duration;
 
-use super::{Checked, Ui};
+use super::{Checked, MAIL, Ui};
 
 pub fn run(ui: &mut Ui) -> Checked {
     let ms = Duration::from_millis;
@@ -163,5 +164,67 @@ pub fn run(ui: &mut Ui) -> Checked {
         "the change waits to be sent to the server",
         change.as_str(),
         "mailbox=junk",
-    )
+    )?;
+    let spammer = ui.log_since("marked sender emma@talenthub.io spammer");
+    ui.check("a new sender's, she's a spammer now", spammer)?;
+
+    ui.step(
+        "Replied to, a new sender's thread is read, its row my reply: q on that row in Sort \
+         through approves them",
+    );
+    let partnership = ui.id_of("Partnership opportunity");
+    ui.key_logs("escape", "back to Sort through", "showed list")?;
+    ui.key("g");
+    for _ in 0..12 {
+        if ui.selected() == Some(partnership) {
+            break;
+        }
+        ui.key("j");
+    }
+    ui.equals(
+        "Lukas's, a new sender's, selected",
+        ui.selected(),
+        Some(partnership),
+    )?;
+    ui.key_logs(
+        "enter",
+        "Return opens it",
+        &format!("opened email {partnership}"),
+    )?;
+    ui.key_logs("r", "r starts a reply", "opened compose (Reply")?;
+    ui.wait(ms(300));
+    ui.type_text("Happy to talk.");
+    ui.log_mark();
+    ui.key("cmd-enter");
+    let mine: i64 = ui
+        .sql(&format!(
+            "select max(id) from {MAIL} where mailbox = 'sent' and subject like '%Partnership%'"
+        ))
+        .parse()
+        .unwrap_or(0);
+    let sent = ui.log_since(&format!("sent email {mine}"));
+    ui.check("⌘Return sends my reply", sent)?;
+    ui.key_logs("escape", "back to Sort through", "showed list")?;
+    ui.key_logs(
+        "m",
+        "m marks the thread read, as reading it would",
+        &format!("marked email {partnership} read"),
+    )?;
+    ui.wait(ms(300));
+    ui.equals("its row, my reply now, selected", ui.selected(), Some(mine))?;
+    let lukas = "select c.approved from contacts c join contact_addresses a on a.contact_id = c.id
+         where a.address = 'lukas@bergerconsulting.de'";
+    ui.equals("Lukas not approved yet", ui.sql(lukas).as_str(), "0")?;
+    ui.key_logs(
+        "q",
+        "q on the row approves him",
+        "approved sender lukas@bergerconsulting.de",
+    )?;
+    ui.equals("in the database", ui.sql(lukas).as_str(), "1")?;
+    ui.key_logs(
+        "cmd-z",
+        "⌘Z takes that back",
+        "undid Approved lukas@bergerconsulting.de",
+    )?;
+    ui.equals("a new sender again", ui.sql(lukas).as_str(), "0")
 }
