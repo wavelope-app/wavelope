@@ -20,9 +20,21 @@ Waterway from Phase 5.4 onward. See [TASK.md](TASK.md) for the brief and Git his
 
 ## Done
 
+### 2026-12-14 — Addresses in the app's font, Name <email> (branch `phase-5.9`)
+
+- [x] The operator's ask: no monospaced font for addresses, and a name with its address the usual way, `Jana Nováková <jana@example.sk>`, not `Jana Nováková · jana@example.sk`. Addresses are in the app's font everywhere: lists, cards, the memo, the band, Settings, pills, suggestions and the fields where they're typed. `theme::MONO` is only for code in a message being written. A selected contact's pill shows `Name <address>` (the address lighter), as do its tip, a suggestion (its primary address, beside the name) and a pill taken out to edit.
+- Decision: the dot form is gone, not only its display: `Address::display`, `display_list`, the dot's parsing, `address::find`, `list_spans` and `name_dots` are removed, as are `TextField::addresses`, `address_list`, the faint dot's color and `ui::text_with_addresses`. `parse_list` reads `Name <email>`, a quoted name and a bare address; a dot is part of a name now (`Café · Bar <hi@cafe.sk>`). The dot stays where it joins other things on a line: a name and when, a status and what it means, the band's "New sender" and the address.
+- Fixed: the card's `name on the card` and `address N on the card` spots are 1 in from the text's left, not 2. In the app's font a `j` is narrow enough that a drag from 2 in started after it.
+- Tests: unit 344 (the dot form's tests rewritten for `Name <email>`). Off screen 1359 passed, 1 failed (`archive`'s, as before); `pills` has a new picture, `selected-contact`, Jana's pill with `<jana.novakova@zoznam.sk>`. VM core with `contacts` and `settings` 219 (`target/e2e-vm/20261214-145410/`; `08-editing-a-pill` shows `Peter Horváth <peter@horvath.sk>`, `17a-settings` my address in the app's font).
+
+### 2026-12-14 — The picture beside a message, 10 below the sheet's top (branch `phase-5.9`)
+
+- [x] The operator's pick from the mockup: 10, the picture centred on the sheet's first line, the memo's To, level with the gold dot (`margin::PICTURE_TOP`). The name and when move down with it. Without a picture, they still start at the sheet's top.
+- Tests: `thread` and `edit-contact` check the picture's middle `PICTURE_TOP + PICTURE / 2` below the sheet's top. Off screen 1359 passed, 1 failed (`archive`'s, as before). VM core with `sent-thread` 173 (`target/e2e-vm/20261214-144822/`; Maria's picture and mine on the To line in their pictures).
+
 ### 2026-12-14 — The picture beside a message, lower (mockup)
 
-- [ ] `references/picture-margin.html`: the picture beside a message (margin.rs), today level with the sheet's top, brought down from that line, the name and when with it. Five ways and a slider (0 to 48): 0 as now; 10, centred on the sheet's first line (the memo's To, 24 down and 24 high, where the gold dot is); 16; 24, level with the first line's top; 34, level with the sheet's padding, where the text starts without a memo. Light and Warm graphite, guides for the sheet's top and the first line's middle. A message's own window, with its picture beside the line above the sheet, isn't in it. Waiting for the operator's pick.
+- [x] `references/picture-margin.html`: the picture beside a message (margin.rs), today level with the sheet's top, brought down from that line, the name and when with it. Five ways and a slider (0 to 48): 0 as now; 10, centred on the sheet's first line (the memo's To, 24 down and 24 high, where the gold dot is); 16; 24, level with the first line's top; 34, level with the sheet's padding, where the text starts without a memo. Light and Warm graphite, guides for the sheet's top and the first line's middle. A message's own window, with its picture beside the line above the sheet, isn't in it. The operator picked 10.
 - Mockup checked in headless Chrome, light at 0 and 10 and dark at 16.
 
 ### 2026-12-14: Phase 5.9: Me, a contact's language, New contact (branch `phase-5.9`)
