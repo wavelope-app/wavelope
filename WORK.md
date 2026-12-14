@@ -20,12 +20,16 @@ Waterway from Phase 5.4 onward. See [TASK.md](TASK.md) for the brief and Git his
 
 ## Done
 
-### 2026-12-14: Phase 5.7: mockups for links and the unread corner (branch `phase-5.7`)
+### 2026-12-14: Phase 5.7: links and the unread corner, from mockups (branch `phase-5.7`)
 
 - [x] `references/link-color.html`: the color of links in a message's text. Today a link is the accent, oklch(0.580 0.160 250) on white: 4.29:1, under the 4.5:1 text needs, and the same blue as the buttons, the pills and the unread corner. Six ways, each a color for light and one for warm graphite: as now, a deeper blue (6:1), a blue-violet ink with a hairline under it (7.5:1), the toolbar's ocean toward teal, nearly the text's color underlined (12:1), and a deeper blue with its tint behind it. A link can be marked by its color alone, a hairline, an underline on hover or a tint behind it. Each way gives its contrast against the sheet and against the text around it (3:1 when nothing but its color marks it), and its `theme.rs` value; the sliders tune it. On a message's page (Maria's letter, or a newsletter), or all side by side.
 - [x] `references/unread-corners.html`: an unread sheet's corner at the bottom left as well as the top right, so a long message's end still shows it's unread. Three ways: as now, a message's page only (a list's rows keep the one), and lists too; the bottom left corner as big or smaller (14 on a row, 17 on a page). In Sort through and on a thread's page, light and dark; `m` turns the corners over as `fold.rs` does.
 - Decision: the colors stay inside sRGB (checked in the page), so what's picked looks the same in the app's Display P3. A link's color would be a theme color of its own (`link`), apart from the accent.
-- Tests: none needed (no code changed). Both pages checked in headless Chrome, light and dark, both views.
+- Mockups checked in headless Chrome, light and dark, both views.
+- [x] Picked: links in Ink with the hairline, and nothing on hover. `Theme::link` oklch(0.455 0.155 264) on white (7.5:1) and oklch(0.800 0.090 262) on warm graphite (8.5:1), `Theme::link_line` the same at 45%, a 1-point underline at gpui's place for one (under the descenders, as the mockup's). In what's being written too; an image's picture isn't underlined. The pointer over a link is all that changes.
+- [x] Picked: the bottom left corner on a message's page only, as big as the top right (24). A list's rows keep the one. Both turn over together (one `Folding`); the countdown, at 44 from the left, clears it.
+- Decision: the bottom left corner is the top right turned half round. `Fold::at` turns its flap about its square's middle; `Flaps` cuts the paper at both corners and gives the outline; the lining's gradient goes to 45° and its shadow falls down and to the right, as the mockup's. In `paper.rs` each corner's bands are worked out as the top right's, turned half round about the layer's box, and `Zones` leaves gpui's box shadow to everything outside both zones (on a sheet too small for them to be apart, the bottom left's is left to gpui).
+- Tests: unit 331 (`a_message_pages_sheet_folds_its_bottom_left_corner_too`: its fold, outline and paper, the top right's turned half round at every stage; `a_sheet_with_its_bottom_left_corner_cut_too_has_its_shadow_follow_both`: each point drawn once, the bands along both cuts as dark as the edge's shadow); off screen 1233 (the thread scenario reads the corner's lining, blue, unread, and the paper, white, once read; `corners-folding.png` both mid-turn, mirrored); VM core 159 (`target/e2e-vm/20261214-103916/`; both corners on the contract and the links in the newsletter checked in its pictures).
 
 ### 2026-12-14 — Blocked recipients
 
