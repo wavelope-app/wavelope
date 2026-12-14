@@ -20,6 +20,13 @@ Waterway from Phase 5.4 onward. See [TASK.md](TASK.md) for the brief and Git his
 
 ## Done
 
+### 2026-12-14: Phase 5.7: mockups for links and the unread corner (branch `phase-5.7`)
+
+- [x] `references/link-color.html`: the color of links in a message's text. Today a link is the accent, oklch(0.580 0.160 250) on white: 4.29:1, under the 4.5:1 text needs, and the same blue as the buttons, the pills and the unread corner. Six ways, each a color for light and one for warm graphite: as now, a deeper blue (6:1), a blue-violet ink with a hairline under it (7.5:1), the toolbar's ocean toward teal, nearly the text's color underlined (12:1), and a deeper blue with its tint behind it. A link can be marked by its color alone, a hairline, an underline on hover or a tint behind it. Each way gives its contrast against the sheet and against the text around it (3:1 when nothing but its color marks it), and its `theme.rs` value; the sliders tune it. On a message's page (Maria's letter, or a newsletter), or all side by side.
+- [x] `references/unread-corners.html`: an unread sheet's corner at the bottom left as well as the top right, so a long message's end still shows it's unread. Three ways: as now, a message's page only (a list's rows keep the one), and lists too; the bottom left corner as big or smaller (14 on a row, 17 on a page). In Sort through and on a thread's page, light and dark; `m` turns the corners over as `fold.rs` does.
+- Decision: the colors stay inside sRGB (checked in the page), so what's picked looks the same in the app's Display P3. A link's color would be a theme color of its own (`link`), apart from the accent.
+- Tests: none needed (no code changed). Both pages checked in headless Chrome, light and dark, both views.
+
 ### 2026-12-14 — Blocked recipients
 
 - [x] The memo has Blocked's icon before a blocked contact's name (`memo::Known`, `Person::blocked`; the log says `Sarah Miller (blocked)`).
