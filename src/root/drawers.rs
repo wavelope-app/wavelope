@@ -23,15 +23,16 @@
 //! `EmailView::drawer`), wherever it was opened from (under Writings, Sent, where it was opened
 //! from; in Contacts, the group the index shows, or the contact's on their page). The others stay
 //! as they are anywhere else, nothing darkened. On each, its name, how many it holds (Sort
-//! through's and Get back to's, the latest news' and Read later's, read or not, a check when
-//! they're empty; Drafts' and Contacts' groups', 0 too: `Drawer::tally`, `drawer CODE holds N` as
-//! one changes), and on its right, in keycaps as wide on every one: on the Inbox's, the key that
-//! moves the selected message into it; on Writings', News's and Contacts', the keys that open it,
-//! ⌘, ⇧ and ⌥ each its icon (`Keys`). A click opens it (Tab and ⇧Tab go from one to the next
-//! too). Empty, Sort through and Get back to (and the latest news and Read later) are white (the
-//! page's own color in the dark), a hairline round them, and only their check is green
-//! (`references/drawers-empty.html`, Empty); the archives, Spam, Blocked and the Trash look like
-//! that always.
+//! through's and Get back to's, the latest news' and Read later's, read or not, and New
+//! senders', a check when they're empty; Drafts', Approved's and Blocked's, 0 too:
+//! `Drawer::tally`, `drawer CODE holds N` as one changes), and on its right, in keycaps as wide
+//! on every one: on the Inbox's, the key that moves the selected message into it; on Writings',
+//! News's and Contacts', the keys that open it, ⌘, ⇧ and ⌥ each its icon (`Keys`). A click opens
+//! it (Tab and ⇧Tab go from one to the next too). Empty, Sort through and Get back to (and the
+//! latest news, Read later and New senders, yellow as Sort through) are white (the page's own
+//! color in the dark), a hairline round them, and only their check is green
+//! (`references/drawers-empty.html`, Empty); the archives, Spam, Blocked and the Trash, Sent,
+//! Drafts, Approved and Blocked look like that always.
 //!
 //! They stand in a mist, the page's own color thickening from nothing at its top: the list fades
 //! into it as it scrolls under them, and stops there for the mouse but for scrolling.
@@ -597,7 +598,7 @@ impl Root {
         let count = self.counts.get(&drawer).copied().unwrap_or(0);
         let colors = match drawer {
             Drawer::Mail(mailbox) => theme.drawer_holding(mailbox, count),
-            Drawer::Contacts(group) => theme.contacts_drawer(group),
+            Drawer::Contacts(group) => theme.contacts_drawer_holding(group, count),
         };
         let lower = if sit == Sit::Out { 0. } else { LEVEL };
         let text = colors.text;

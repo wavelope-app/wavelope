@@ -151,9 +151,9 @@ pub struct Theme {
     pub tab_pill_text: Hsla,
     /// The drawers along the bottom of the page (`root/drawers.rs`), one with nothing in it
     /// (`Theme::drawer_holding`), and the shadow one pulled out casts on the page. Sort through
-    /// and Get back to (and the latest news and Read later, in theirs) lose their color empty;
-    /// the others always look like an empty one, but for the line under their names
-    /// (`Theme::drawer`, `Theme::contacts_drawer`).
+    /// and Get back to (and the latest news and Read later, in theirs, and New senders, yellow
+    /// in Contacts) lose their color empty; the others always look like an empty one, but for
+    /// the line under their names (`Theme::drawer`, `Theme::contacts_drawer`).
     pub sort_through: DrawerColors,
     pub get_back_to: DrawerColors,
     pub empty_drawer: DrawerColors,
@@ -290,15 +290,32 @@ impl Theme {
         }
     }
 
-    /// The colors of one of Contacts' drawers: as an empty drawer is (white, a hairline round
-    /// it), the line under its name its own: Approved's Sent's green, New senders' New sender's
-    /// purple, Blocked's Blocked's.
+    /// The colors of one of Contacts' drawers: Approved and Blocked as an empty drawer is
+    /// (white, a hairline round it); New senders Sort through's yellow, there being someone to
+    /// sort out. The line under its name is its own: Approved's Sent's green, New senders' New
+    /// sender's purple, Blocked's Blocked's.
     pub fn contacts_drawer(&self, group: ContactStatus) -> DrawerColors {
-        self.plain_drawer(match group {
-            ContactStatus::Known => self.sections.sent,
-            ContactStatus::New => self.sections.new_senders,
-            ContactStatus::Blocked => self.sections.blocked,
-        })
+        match group {
+            ContactStatus::Known => self.plain_drawer(self.sections.sent),
+            ContactStatus::New => DrawerColors {
+                stroke: self.sections.new_senders,
+                ..self.sort_through
+            },
+            ContactStatus::Blocked => self.plain_drawer(self.sections.blocked),
+        }
+    }
+
+    /// One of Contacts' drawers' colors, holding `count` contacts: New senders with none, as
+    /// an empty Sort through is (white, only its check green); otherwise its own.
+    pub fn contacts_drawer_holding(&self, group: ContactStatus, count: usize) -> DrawerColors {
+        let own = self.contacts_drawer(group);
+        if count > 0 || group != ContactStatus::New {
+            return own;
+        }
+        DrawerColors {
+            stroke: own.stroke,
+            ..self.empty_drawer
+        }
     }
 
     /// A drawer with no color of its own, as an empty one is, the line under its name `stroke`.
@@ -761,8 +778,9 @@ mod tests {
                 assert_eq!(theme.drawer(news), theme.drawer(inbox), "{news:?}");
                 assert_eq!(theme.section(news), theme.section(inbox), "{news:?}");
             }
-            // Writings' and Contacts' drawers have no color of their own: each as an empty one
-            // is, but for the line under its name. Drafts' is charcoal in the light.
+            // Writings' drawers, and Contacts' Approved and Blocked, have no color of their
+            // own: each as an empty one is, but for the line under its name. Drafts' is charcoal
+            // in the light. New senders is Sort through's yellow, its line purple.
             let plain = |colors: DrawerColors, stroke: Hsla| {
                 assert_eq!(colors, theme.plain_drawer(stroke));
             };
@@ -774,12 +792,16 @@ mod tests {
             );
             let groups = [
                 (ContactStatus::Known, theme.sections.sent),
-                (ContactStatus::New, theme.sections.new_senders),
                 (ContactStatus::Blocked, theme.sections.blocked),
             ];
             for (group, stroke) in groups {
                 plain(theme.contacts_drawer(group), stroke);
+                plain(theme.contacts_drawer_holding(group, 0), stroke);
             }
+            let new_senders = theme.contacts_drawer(ContactStatus::New);
+            assert_eq!(new_senders.front, theme.sort_through.front);
+            assert_eq!(new_senders.text, theme.sort_through.text);
+            assert_eq!(new_senders.stroke, theme.sections.new_senders);
             let drafts = theme.section(Mailbox::Drafts);
             if theme.mode == ThemeMode::Light {
                 assert!(drafts.l < 0.35 && drafts.s < 0.2, "charcoal: {drafts:?}");
@@ -849,6 +871,19 @@ mod tests {
                 }
             }
             assert_eq!(theme.section(Mailbox::Archive), theme.gray.stroke);
+            // New senders, none left: as an empty Sort through, its line still purple.
+            let own = theme.contacts_drawer(ContactStatus::New);
+            assert_eq!(theme.contacts_drawer_holding(ContactStatus::New, 2), own);
+            let empty = theme.contacts_drawer_holding(ContactStatus::New, 0);
+            let sort_through = theme.drawer_holding(Mailbox::Inbox, 0);
+            let stroke = own.stroke;
+            assert_eq!(
+                empty,
+                DrawerColors {
+                    stroke,
+                    ..sort_through
+                }
+            );
         }
     }
 }

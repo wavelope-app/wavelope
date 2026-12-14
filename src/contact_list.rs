@@ -696,7 +696,7 @@ impl ContactList {
                 let theme = theme(cx);
                 let (name, code, color) = match self.query.trim() {
                     "" => (
-                        self.group.drawer_name(),
+                        self.group.heading(),
                         self.group.code(),
                         theme.contacts_drawer(self.group).stroke,
                     ),

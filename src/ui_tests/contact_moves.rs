@@ -288,5 +288,35 @@ pub fn run(ui: &mut Ui) -> Checked {
     ui.wait(ms(60));
     ui.shot("search-fading");
     ui.wait(ms(1300));
+
+    ui.step(
+        "Every new sender approved (`9q` from the first), New senders' drawer has a check in \
+         place of its count, white as an empty Sort through; ⌘Z fills it again, yellow",
+    );
+    ui.key("escape");
+    ui.key_logs(
+        "cmd-shift-s",
+        "⌘⇧S: New senders",
+        "showed drawer new senders",
+    )?;
+    let before = new_senders(ui);
+    ui.key("g 9 q");
+    ui.wait(ms(1300));
+    let left = new_senders(ui);
+    ui.equals("none left", left.as_str(), "0")?;
+    let empty = ui.log_since("drawer new senders holds 0");
+    ui.check("its drawer says so", empty)?;
+    ui.shot("new-senders-empty");
+    ui.key("cmd-z");
+    ui.wait(ms(1300));
+    let again = new_senders(ui);
+    ui.equals(
+        "all of them new senders again",
+        again.as_str(),
+        before.as_str(),
+    )?;
+    let full = ui.log_since(&format!("drawer new senders holds {before}"));
+    ui.check("its drawer says how many", full)?;
+    ui.shot("new-senders-yellow");
     Ok(())
 }

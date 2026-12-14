@@ -31,15 +31,24 @@ impl Drawer {
         }
     }
 
-    /// What it says it holds, holding `count`: nothing if it isn't counted; empty, Sort
-    /// through's and Get back to's check (`Mailbox::checked_when_empty`); otherwise how many, 0
-    /// too (an empty Drafts, an empty group of contacts).
+    /// What it says it holds, holding `count`: nothing if it isn't counted; empty, a check
+    /// (`Drawer::checked_when_empty`); otherwise how many, 0 too (an empty Drafts, an empty
+    /// Approved or Blocked).
     pub fn tally(self, count: usize) -> Option<Tally> {
-        let checked = matches!(self, Drawer::Mail(mailbox) if mailbox.checked_when_empty());
         match count {
             _ if !self.counted() => None,
-            0 if checked => Some(Tally::Check),
+            0 if self.checked_when_empty() => Some(Tally::Check),
             count => Some(Tally::Count(count)),
+        }
+    }
+
+    /// Empty, it has a green check and loses its color: Sort through and Get back to, done with
+    /// (and News's the same, `Mailbox::checked_when_empty`), and New senders, every one of them
+    /// approved or blocked.
+    pub fn checked_when_empty(self) -> bool {
+        match self {
+            Drawer::Mail(mailbox) => mailbox.checked_when_empty(),
+            Drawer::Contacts(group) => group == ContactStatus::New,
         }
     }
 
@@ -296,7 +305,11 @@ mod tests {
         }
         assert_eq!(Drawer::Mail(Drafts).tally(0), Some(Tally::Count(0)));
         assert_eq!(Drawer::Mail(Drafts).tally(2), Some(Tally::Count(2)));
-        for group in ContactStatus::DRAWERS {
+        // New senders, none left, has its check; Approved and Blocked say 0.
+        let new_senders = Drawer::Contacts(ContactStatus::New);
+        assert_eq!(new_senders.tally(0), Some(Tally::Check));
+        assert_eq!(new_senders.tally(4), Some(Tally::Count(4)));
+        for group in [ContactStatus::Known, ContactStatus::Blocked] {
             assert_eq!(Drawer::Contacts(group).tally(0), Some(Tally::Count(0)));
         }
         // Not counted: the archives only fill up, Sent too.
@@ -394,6 +407,12 @@ mod tests {
         );
         let names = ContactStatus::DRAWERS.map(ContactStatus::drawer_name);
         assert_eq!(names, ["Approved", "New senders", "Blocked"]);
+        // Over the index, the approved and the blocked are contacts.
+        let headings = ContactStatus::DRAWERS.map(ContactStatus::heading);
+        assert_eq!(
+            headings,
+            ["Approved Contacts", "New senders", "Blocked Contacts"]
+        );
         // Its codes are none of a mailbox's: the log tells their drawers apart.
         for group in ContactStatus::DRAWERS {
             let code = Drawer::Contacts(group).code();
