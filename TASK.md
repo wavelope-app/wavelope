@@ -302,7 +302,7 @@ HTML mockup of the unread email corner also in the bottom left. Variations with 
 
 ## Phase 6
 
-- [Stalwart](https://stalw.art/) for local JMAP server to develop against. Test suite integration against it.
+- [Stalwart](https://stalw.art/) for local JMAP server to develop against.
 - JMAP integration.
 - e2e tests and the VM should ideally connect to the JMAP server running on the host, so that it doesn't have to be provisioned within the VM.
 
