@@ -20,6 +20,12 @@ Waterway from Phase 5.4 onward. See [TASK.md](TASK.md) for the brief and Git his
 
 ## Done
 
+### 2026-12-14 — A steaming pile for a spammer
+
+- [x] The operator's pick: every spammer's picture is a steaming pile, not the monkey (`assets/pictures/spammer.svg`). It's Classic, one of ten (five in grays, five in color) in `references/spammer-picture.html`: brown tiers (#9b6337) in a dark outline (#5a361b), a lighter glint on each (#c99366), and three wisps of gray steam (#858b93). Its ground is transparent, so the picture's circle shows round it, light and dark. It's drawn with paths alone, as resvg reads them, and renders pixel for pixel as the mockup's.
+- Decision: color, not gray. The filled piles stay clear at 24 points, where the line drawings fade.
+- Tests: unit 338. Off screen 1314 passed, 1 failed (`archive`'s "j went on from there", as before); `spam` and `contacts` show the pile beside the prize and on a spammer's page. VM core with `spam` and `contacts` 225 (`target/e2e-vm/20261214-134314/`; the pile beside the spam message and on the Spammers index checked in their pictures).
+
 ### 2026-12-14: Phase 5.8: spam before a new sender (branch `phase-5.8`)
 
 - [x] In Spam, spam goes before a sender being new: the band over the message is Spam's, red (`Theme::danger`, `danger_background` and a new `danger_border`, oklch(0.780 0.100 25) light and oklch(0.450 0.110 25) warm graphite), with the shield, the whole address, "Nothing remote loads from mail in Spam." and Not spam (`q`) alone. It's over anyone's mail there, an approved sender's too. Spam's rows have no purple name or question mark, and the page isn't stamped New sender, as Blocked's already weren't.
