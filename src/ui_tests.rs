@@ -17,6 +17,7 @@
 mod archive;
 mod block;
 mod compose;
+mod contact_moves;
 mod contacts;
 mod copies;
 mod delete;
@@ -91,6 +92,7 @@ const SCENARIOS: &[(&str, Scenario)] = &[
     ("marks", marks::run),
     ("trash", trash::run),
     ("contacts", contacts::run),
+    ("contact-moves", contact_moves::run),
     ("merge", merge::run),
     ("preview", preview::run),
 ];

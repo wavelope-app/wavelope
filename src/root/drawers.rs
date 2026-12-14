@@ -410,9 +410,17 @@ impl Root {
             debug_log(format_args!("drawer {} gone", visit.drawer.code()));
             self.visit = None;
         }
-        let for_drawer = (self.flight.as_ref().map(|flight| flight.to))
-            .or(self.returning.as_ref().map(|returning| returning.from))
-            .filter(|mailbox| Tab::of(*mailbox).drawers().contains(mailbox));
+        // Contacts' drawers show wherever a contact moves.
+        let mailbox_of = |drawer: Drawer| match drawer {
+            Drawer::Mail(mailbox) => Some(mailbox),
+            Drawer::Contacts(_) => None,
+        };
+        let for_drawer = (self
+            .flight
+            .as_ref()
+            .and_then(|flight| mailbox_of(flight.to)))
+        .or(self.returning.as_ref().map(|returning| returning.from))
+        .filter(|mailbox| Tab::of(*mailbox).drawers().contains(mailbox));
         let at_home = |mailbox: Mailbox| home.is_some_and(|tab| tab.drawers().contains(&mailbox));
         let wanted = for_drawer.filter(|mailbox| !at_home(*mailbox));
         let up_for = |visit: &Visit, mailbox| visit.drawer == mailbox && !visit.leaving;
@@ -565,10 +573,7 @@ impl Root {
                             return place(div(), drawer).into_any_element();
                         };
                         let pull = gulp
-                            .filter(|(anchor, ..)| match drawer {
-                                Drawer::Mail(mailbox) => *anchor == Anchor::Drawer(mailbox),
-                                Drawer::Contacts(_) => false,
-                            })
+                            .filter(|(anchor, ..)| *anchor == Anchor::Drawer(drawer))
                             .map_or(0., |(_, scale, _)| ((scale - 1.) * GULP_PULL).max(0.));
                         self.render_drawer(drawer, sit, pull, theme, cx)
                     })),
@@ -698,7 +703,7 @@ impl Root {
                     Drawer::Contacts(group) => this.show_contact_group(group, window, cx),
                 }),
             )
-            .children(mailbox.map(|mailbox| self.record_anchor(Anchor::Drawer(mailbox))))
+            .child(self.record_anchor(Anchor::Drawer(drawer)))
             // Where it is, for the e2e test to click, and its sides, to measure.
             .child(
                 canvas(

@@ -39,7 +39,7 @@ use crate::contact_list::{ContactList, ContactListEvent};
 use crate::debug_log;
 use crate::email_view::EmailView;
 use crate::email_window;
-use crate::flight::{self, Arrival, Direction, Flight, Landing, Lift};
+use crate::flight::{self, Arrival, Cargo, Direction, Flight, Landing, Lift};
 use crate::help;
 use crate::keys::*;
 use crate::layout;
@@ -54,6 +54,7 @@ use crate::text_field::{self, TextField, TextFieldEvent};
 use crate::theme::{self, Theme, ThemeMode, theme, ui_px};
 use crate::ui::{self, icon};
 
+mod contact_moves;
 mod drawers;
 mod more_menu;
 
@@ -75,7 +76,7 @@ impl ToolbarMenu {
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 enum Anchor {
     Tab(Tab),
-    Drawer(Mailbox),
+    Drawer(Drawer),
     More,
     Tabs,
 }
@@ -815,10 +816,17 @@ impl Root {
 
     /// Does `action` to the message the page is about (once asked, if it asks first:
     /// `confirm::act`); on a list, to every row marked, or with a count to as many from the
-    /// cursor down (`MailList::targets`), asked once for all of them.
+    /// cursor down (`MailList::targets`), asked once for all of them. On a contact's page, `q`,
+    /// `s` and `e` move the contact instead (`move_contacts`).
     fn act(&mut self, action: MailAction, window: &mut Window, cx: &mut Context<Self>) {
         self.open_menu = None;
         let count = marks::take(cx);
+        // On a contact's page, `q`, `s` and `e` move them, not their mail.
+        if let Some(to) = contact_moves::drawer_of(action)
+            && let Some(ids) = self.contacts_to_move(count, cx)
+        {
+            return self.move_contacts(ids, to, window, cx);
+        }
         // On a list's row, `m` is the thread's: all of it read, or its newest unread.
         let action = match (&self.page, action) {
             (Page::List, MailAction::ToggleRead) => MailAction::ToggleThreadRead,
@@ -993,7 +1001,8 @@ impl Root {
             Flight {
                 from,
                 in_list: None,
-                to,
+                to: Drawer::Mail(to),
+                cargo: Cargo::Envelope,
                 started,
                 direction: Direction::Away,
                 nowhere: false,
@@ -1081,7 +1090,8 @@ impl Root {
                     Flight {
                         from: place,
                         in_list,
-                        to,
+                        to: Drawer::Mail(to),
+                        cargo: Cargo::Envelope,
                         started,
                         direction: Direction::Back,
                         nowhere,
@@ -1093,11 +1103,11 @@ impl Root {
         }
     }
 
-    /// What the flight to `mailbox` aims at: its drawer if it's showing, or the tab it's under;
-    /// else the ⋮ button.
-    fn anchor_for(&self, mailbox: Mailbox) -> Anchor {
+    /// What the flight to `drawer` aims at: it if it's showing, or the tab it's under; else the ⋮
+    /// button.
+    fn anchor_for(&self, drawer: Drawer) -> Anchor {
         let anchors = self.anchors.borrow();
-        [Anchor::Drawer(mailbox), Anchor::Tab(Tab::of(mailbox))]
+        [Anchor::Drawer(drawer), Anchor::Tab(drawer.tab())]
             .into_iter()
             .find(|anchor| anchors.contains_key(anchor))
             .unwrap_or(Anchor::More)
@@ -1119,12 +1129,17 @@ impl Root {
     }
 
     /// ⌘Z (outside a text field): puts back what the last action changed, and shows that
-    /// message again: on its page, if it was sorted from there and the page went on.
+    /// message again: on its page, if it was sorted from there and the page went on. A contact
+    /// moved, back in their drawer (`undid_contact_moves`).
     fn undo(&mut self, _: &text_field::Undo, window: &mut Window, cx: &mut Context<Self>) {
         self.open_menu = None;
         let result = mail::mail(cx).update(cx, |mail, cx| mail.undo(cx));
-        let Some(Some(group)) = result.log_err("undo") else {
-            return;
+        let group = match result.log_err("undo") {
+            Some(Some(mail::Undo::Mail(group))) => group,
+            Some(Some(mail::Undo::Contacts(moves))) => {
+                return self.undid_contact_moves(&moves, window, cx);
+            }
+            _ => return,
         };
         // Done to many rows at once (marked): they're back in the list, the first selected, and
         // one envelope flies back, to it.
@@ -2314,10 +2329,20 @@ impl Render for Root {
         // The paper on the page, as it shrinks into its envelope (or grows back), in the page's
         // coordinates; flying, over everything.
         let page_origin = page_bounds.map_or(point(px(0.), px(0.)), |page| page.origin);
+        // Where a contact's picture flies, for the tests.
+        if let Some(frame) = flight_frame
+            && let Some(id) = frame.picture
+        {
+            let what = format!("picture of contact {id} flying");
+            layout::log_position(what, frame.bounds.center());
+        }
+        // A message's envelope, or a contact's picture.
+        let draw = |frame: flight::Frame, origin, cx: &App| match frame.picture {
+            Some(id) => flight::render_picture(frame, origin, crate::avatars::of(id, cx), &theme),
+            None => flight::render(frame, origin, &theme),
+        };
         let (on_page, in_air) = match flight_frame {
-            Some(frame) if !frame.in_air => {
-                (Some(flight::render(frame, page_origin, &theme)), None)
-            }
+            Some(frame) if !frame.in_air => (Some(draw(frame, page_origin, cx)), None),
             frame => (None, frame),
         };
         let (under_page, on_page) = if under {
@@ -2354,6 +2379,8 @@ impl Render for Root {
             self.page,
             Page::Settings(_) | Page::Compose { .. } | Page::Contacts | Page::EditContact { .. }
         );
+        // ⌘Z on the index too: a contact moved there goes back.
+        let undoes = on_mail || matches!(self.page, Page::Contacts);
         let root = div()
             .key_context(if self.in_contacts {
                 "Mail MainWindow Contacts"
@@ -2404,6 +2431,18 @@ impl Render for Root {
             .on_action(
                 cx.listener(|this, _: &PreviousTab, window, cx| this.step_tab(false, window, cx)),
             )
+            // On the index, `q`, `s` and `e` move the contacts (`contact_moves`).
+            .when(matches!(self.page, Page::Contacts), |this| {
+                this.on_action(cx.listener(|this, _: &ApproveSender, window, cx| {
+                    this.contact_key(MailAction::ApproveSender, window, cx)
+                }))
+                .on_action(cx.listener(|this, _: &SortThrough, window, cx| {
+                    this.contact_key(MailAction::SortThrough, window, cx)
+                }))
+                .on_action(cx.listener(|this, _: &Block, window, cx| {
+                    this.contact_key(MailAction::Block, window, cx)
+                }))
+            })
             .when(on_mail, |this| {
                 on_mail_actions(this, cx, Self::act)
                     .on_action(cx.listener(Self::copy_sender_address))
@@ -2418,7 +2457,7 @@ impl Render for Root {
             // otherwise (macOS asks gpui whether anything on the keyboard's path takes it). Under a
             // question, ⌘Z found no binding and went to that menu item, which changed the mail
             // behind the question.
-            .when(can_undo && on_mail && self.asking.is_none(), |this| {
+            .when(can_undo && undoes && self.asking.is_none(), |this| {
                 this.on_action(cx.listener(Self::undo))
             })
             .relative()
@@ -2475,7 +2514,7 @@ impl Render for Root {
             )
             .children(in_air.map(|frame| {
                 let origin = point(px(0.), px(0.));
-                deferred(flight::render(frame, origin, &theme)).priority(ui::layer::MENUS)
+                deferred(draw(frame, origin, cx)).priority(ui::layer::MENUS)
             }))
             .child(self.hover_card.clone())
     }

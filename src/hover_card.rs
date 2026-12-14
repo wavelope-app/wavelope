@@ -201,7 +201,7 @@ impl HoverCard {
             .log_err("read a contact")
             .flatten()
         {
-            Some(contact) => card.update(cx, |card, cx| card.set(contact, None, cx)),
+            Some(contact) => card.update(cx, |card, cx| card.set(contact, cx)),
             None => self.hide(cx),
         }
     }

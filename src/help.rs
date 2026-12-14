@@ -83,6 +83,10 @@ const SECTIONS: &[Section] = &[
             (&["i"], "In Contacts: edit the contact"),
             (&["n"], "In Contacts: add one"),
             (
+                &["q", "s", "e"],
+                "In Contacts: move to Approved, New senders, Blocked (e asks)",
+            ),
+            (
                 &["m"],
                 "In Contacts: merge those marked into the first (it asks first)",
             ),

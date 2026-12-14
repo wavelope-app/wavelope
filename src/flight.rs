@@ -14,6 +14,12 @@
 //! to the Sent (or Drafts) drawer. A reply, written at the bottom of its thread, stays there: the
 //! message sent shows in its place at once (`EmailView`), with nothing flying.
 //!
+//! A contact moved to another of Contacts' drawers (`q`, `s`, `e`) has their picture fly there
+//! instead (`Cargo::Picture`): their card folds onto it (`card`, `render_fold`), on the index or
+//! their page, and it lifts off as an envelope does. A card leaving the index gives up its room as
+//! a row does; one that stays (their page, a search's results) unfolds again once the picture's
+//! in the drawer. Undo flies the picture back, and the card unfolds out of it.
+//!
 //! All of it runs on one clock (`Flight::started`); `frame`, `room`, `gulp_scale` and the rest say
 //! where things are at a moment, and the main window (and its list) draws that each frame while a
 //! flight is on.
@@ -23,11 +29,13 @@ use std::rc::Rc;
 use std::time::{Duration, Instant};
 
 use gpui::{
-    AnyElement, AnyWindowHandle, Bounds, Hsla, Pixels, Point, Size, div, point, prelude::*, px,
-    size,
+    AnyElement, AnyWindowHandle, Bounds, Hsla, Pixels, Point, Size, canvas, div, point, prelude::*,
+    px, size,
 };
 
-use crate::store::{EmailId, Mailbox};
+use crate::margin;
+use crate::navigation::Drawer;
+use crate::store::{ContactId, EmailId, Mailbox};
 use crate::theme::{self, Theme};
 use crate::ui::icon;
 
@@ -57,6 +65,10 @@ const ENVELOPE_ARRIVING: (f32, f32) = (24., 18.);
 /// Its corners, rounder than a sheet's (square), and as it arrives.
 const ENVELOPE_RADIUS: f32 = 7.;
 const ENVELOPE_RADIUS_ARRIVING: f32 = 4.;
+/// A contact's picture as it arrives in their drawer (it lifts off as big as it was drawn).
+const PICTURE_ARRIVING: f32 = 24.;
+/// Back, a card that stays where it is fades out this fast before its picture comes back to it.
+const CARD_FADE: f32 = 120.;
 
 /// Where a message's envelope starts from: its sheet, where it was in a window.
 #[derive(Clone, Copy, Debug)]
@@ -116,14 +128,51 @@ pub enum Direction {
     Back,
 }
 
+/// What flies: a message's envelope, or a contact's picture (lifting off `size` across, as their
+/// card drew it).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Cargo {
+    Envelope,
+    Picture { contact: ContactId, size: f32 },
+}
+
+impl Cargo {
+    /// How big it is as it lifts off, and as it arrives, and its corners then.
+    fn sizes(self) -> ((f32, f32, f32), (f32, f32, f32)) {
+        match self {
+            Cargo::Envelope => (
+                (ENVELOPE.0, ENVELOPE.1, ENVELOPE_RADIUS),
+                (
+                    ENVELOPE_ARRIVING.0,
+                    ENVELOPE_ARRIVING.1,
+                    ENVELOPE_RADIUS_ARRIVING,
+                ),
+            ),
+            Cargo::Picture { size, .. } => (
+                (size, size, size / 2.),
+                (PICTURE_ARRIVING, PICTURE_ARRIVING, PICTURE_ARRIVING / 2.),
+            ),
+        }
+    }
+
+    fn picture(self) -> Option<ContactId> {
+        match self {
+            Cargo::Envelope => None,
+            Cargo::Picture { contact, .. } => Some(contact),
+        }
+    }
+}
+
 pub struct Flight {
-    /// Where the message is (or was), in the window: its sheet, or the part of it on the page.
+    /// Where the message is (or was), in the window: its sheet, or the part of it on the page; a
+    /// contact's picture.
     pub from: Bounds<Pixels>,
-    /// A row in a list, which draws it shrinking (or growing back) and says where the envelope
-    /// is; otherwise its paper shrinks on the page, from `from`.
+    /// A row in a list (or a contact's card), which draws it shrinking (or growing back) and says
+    /// where the envelope (or picture) is; otherwise its paper shrinks on the page, from `from`.
     pub in_list: Option<Lift>,
-    /// The mailbox whose drawer (or tab) it flies to (or back from).
-    pub to: Mailbox,
+    /// The drawer (or its tab) it flies to (or back from).
+    pub to: Drawer,
+    pub cargo: Cargo,
     pub started: Instant,
     pub direction: Direction,
     /// Back to a message that isn't on the page (it's gone back to another list): the envelope
@@ -143,6 +192,8 @@ pub struct Frame {
     pub spam: f32,
     /// Off the page, flying: drawn over everything. Otherwise on the page, under the drawers.
     pub in_air: bool,
+    /// A contact's picture, not an envelope (`render_picture`).
+    pub picture: Option<ContactId>,
 }
 
 /// How long it's been, in ms (the unit of the moves' times).
@@ -202,12 +253,28 @@ impl Flight {
     /// drawer). `None` while a list draws its row shrinking (or growing back), and once it's in.
     pub fn frame(&self, anchor: Point<Pixels>, now: Instant) -> Option<Frame> {
         let t = self.away(now)?;
-        let spam = redness(self.to == Mailbox::Junk, t);
+        let spam = redness(
+            self.to == Drawer::Mail(Mailbox::Junk) && self.cargo == Cargo::Envelope,
+            t,
+        );
+        let picture = self.cargo.picture();
         if t < SHRINK_END {
             if self.in_list.is_some() {
                 return None;
             }
-            let frame = shrink_frame(self.from, t);
+            // A picture with no card to fold: it sits where it is till it lifts off.
+            let frame = match self.cargo {
+                Cargo::Envelope => shrink_frame(self.from, t),
+                Cargo::Picture { size: across, .. } => Frame {
+                    bounds: Bounds::centered_at(self.from.center(), size(px(across), px(across))),
+                    shrunk: 1.,
+                    opacity: 1.,
+                    radius: across / 2.,
+                    spam: 0.,
+                    in_air: false,
+                    picture,
+                },
+            };
             return Some(Frame {
                 spam,
                 opacity: if self.nowhere { frame.shrunk } else { 1. },
@@ -219,7 +286,11 @@ impl Flight {
             .as_ref()
             .and_then(|lift| lift.get())
             .unwrap_or(self.from.center());
-        fly_frame(lift, anchor, t).map(|frame| Frame { spam, ..frame })
+        fly_frame(lift, anchor, t, self.cargo).map(|frame| Frame {
+            spam,
+            picture,
+            ..frame
+        })
     }
 
     /// How big the drawer is at `now`: it swallows the envelope as it arrives, or spits it out
@@ -270,12 +341,13 @@ fn shrink_frame(from: Bounds<Pixels>, t: f32) -> Frame {
         radius: radius(p),
         spam: 0.,
         in_air: false,
+        picture: None,
     }
 }
 
-/// The envelope flying from `lift` (where it lifted off) to `to` (the middle of the drawer), `t`
-/// ms in, or `None` once it's in.
-fn fly_frame(lift: Point<Pixels>, to: Point<Pixels>, t: f32) -> Option<Frame> {
+/// The envelope (or picture: `cargo`) flying from `lift` (where it lifted off) to `to` (the middle
+/// of the drawer), `t` ms in, or `None` once it's in.
+fn fly_frame(lift: Point<Pixels>, to: Point<Pixels>, t: f32, cargo: Cargo) -> Option<Frame> {
     if t >= FLY_END {
         return None;
     }
@@ -286,20 +358,85 @@ fn fly_frame(lift: Point<Pixels>, to: Point<Pixels>, t: f32) -> Option<Frame> {
     let control = (lerp(cx, tx, 0.35), cy.min(ty) - 90.);
     let (fx, fy) = quadratic_bezier((cx, cy), control, (tx, ty), p);
     let fade = ((p - 0.82) / 0.18).clamp(0., 1.);
+    let ((width, height, corner), (arriving_width, arriving_height, arriving_corner)) =
+        cargo.sizes();
     Some(Frame {
         bounds: Bounds::centered_at(
             point(px(fx), px(fy)),
             size(
-                px(lerp(ENVELOPE.0, ENVELOPE_ARRIVING.0, p)),
-                px(lerp(ENVELOPE.1, ENVELOPE_ARRIVING.1, p)),
+                px(lerp(width, arriving_width, p)),
+                px(lerp(height, arriving_height, p)),
             ),
         ),
         shrunk: 1.,
         opacity: 1. - fade,
-        radius: lerp(ENVELOPE_RADIUS, ENVELOPE_RADIUS_ARRIVING, p),
+        radius: lerp(corner, arriving_corner, p),
         spam: 1.,
         in_air: true,
+        picture: None,
     })
+}
+
+/// A contact's card as their picture flies from it, or back to it (`direction`), `t` ms in
+/// (`Flight::started`). `None` once it's over.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Card {
+    /// How much of its room in the list it takes, 1 all of it.
+    pub room: f32,
+    /// How far into its moves away it is, folding onto its picture (`shrunk`): `None` while it
+    /// isn't drawn, its picture away.
+    pub folded: Option<f32>,
+    /// How much of it shows.
+    pub opacity: f32,
+}
+
+/// The card at `t` ms. One that `stays` where it is (on their page, in a search's results) keeps
+/// its room: it folds onto its picture, which lifts off, and unfolds again (fading in) once the
+/// picture's in the drawer; back, it fades out, and unfolds out of the picture as it lands. One
+/// that leaves a group's index gives up its room as it folds (as a row does, `room`); back, the
+/// room opens again as the picture comes, and it unfolds out of it.
+pub fn card(direction: Direction, stays: bool, t: f32) -> Option<Card> {
+    let card = |room: f32, folded: Option<f32>, opacity: f32| {
+        Some(Card {
+            room,
+            folded,
+            opacity,
+        })
+    };
+    let room_at = |away: f32| 1. - smoothstep(away / CLOSE_END);
+    match (direction, stays) {
+        (Direction::Away, false) => {
+            (t < CLOSE_END).then_some(())?;
+            card(room_at(t), (t < SHRINK_END).then_some(t), 1.)
+        }
+        (Direction::Away, true) => {
+            let unfolded = FLY_END + SHRINK_END;
+            if t < SHRINK_END {
+                card(1., Some(t), 1.)
+            } else if t < FLY_END {
+                card(1., None, 0.)
+            } else if t < unfolded {
+                let away = unfolded - t;
+                card(1., Some(away), 1. - shrunk(away))
+            } else {
+                None
+            }
+        }
+        (Direction::Back, false) => {
+            let away = away_back(t)?;
+            card(room_at(away), (away < SHRINK_END).then_some(away), 1.)
+        }
+        (Direction::Back, true) => {
+            let away = away_back(t)?;
+            if t < CARD_FADE {
+                card(1., Some(0.), 1. - t / CARD_FADE)
+            } else if away >= SHRINK_END {
+                card(1., None, 0.)
+            } else {
+                card(1., Some(away), 1.)
+            }
+        }
+    }
 }
 
 /// A message's page gone on from (sorted), `t` ms after: how much of it shows still, as it
@@ -416,10 +553,107 @@ pub fn render(frame: Frame, origin: Point<Pixels>, theme: &Theme) -> AnyElement 
         .into_any_element()
 }
 
+/// A contact's picture flying, `image` theirs (`avatars::of`), in its parent's coordinates (as
+/// `render`).
+pub fn render_picture(
+    frame: Frame,
+    origin: Point<Pixels>,
+    image: Option<std::sync::Arc<gpui::Image>>,
+    theme: &Theme,
+) -> AnyElement {
+    let bounds = frame.bounds;
+    let across = bounds.size.width.as_f32().min(bounds.size.height.as_f32());
+    div()
+        .absolute()
+        .left(bounds.origin.x - origin.x)
+        .top(bounds.origin.y - origin.y)
+        .size(px(across))
+        .opacity(frame.opacity)
+        .rounded_full()
+        .shadow(theme::sheet_shadow(theme))
+        .child(margin::picture_of(across, image, theme))
+        .into_any_element()
+}
+
+/// A contact's card folding onto their picture, `card` big (its corners `radius`), the picture at
+/// `picture` on it: its paper shrinks from the card to the picture's circle (`folded` ms into the
+/// moves away), clipping what's on it (`on_it`), which fades; the picture (`image`) stays over it
+/// where it is. Not `folded`, only the room it takes. Either way the picture's middle goes to
+/// `lift`, in the window, for its flight. `opacity`: how much of all of it shows.
+#[allow(clippy::too_many_arguments)]
+pub fn render_fold(
+    on_it: AnyElement,
+    card: Size<Pixels>,
+    radius: f32,
+    picture: Bounds<Pixels>,
+    image: AnyElement,
+    folded: Option<f32>,
+    opacity: f32,
+    lift: Option<Lift>,
+    theme: &Theme,
+) -> AnyElement {
+    let record = lift.map(|lift| {
+        canvas(
+            move |bounds, _, _| lift.set(Some(bounds.center())),
+            |_, _, _, _| {},
+        )
+        .absolute()
+        .top_0()
+        .left_0()
+        .size_full()
+    });
+    let place = div()
+        .absolute()
+        .left(picture.origin.x)
+        .top(picture.origin.y)
+        .w(picture.size.width)
+        .h(picture.size.height)
+        .children(record);
+    let room = div()
+        .relative()
+        .w(card.width)
+        .h(card.height)
+        .opacity(opacity);
+    let Some(away) = folded else {
+        return room.child(place).into_any_element();
+    };
+    let shrunk = shrunk(away);
+    let edge = |from: Pixels, to: Pixels| px(lerp(from.as_f32(), to.as_f32(), shrunk));
+    let left = edge(px(0.), picture.left());
+    let top = edge(px(0.), picture.top());
+    let right = edge(card.width, picture.right());
+    let bottom = edge(card.height, picture.bottom());
+    let corner = lerp(radius, picture.size.width.as_f32() / 2., shrunk);
+    let paper = div()
+        .absolute()
+        .left(left)
+        .top(top)
+        .w(right - left)
+        .h(bottom - top)
+        .rounded(px(corner))
+        .bg(theme.sheet)
+        .shadow(theme::lifting_shadow(theme, shrunk))
+        .overflow_hidden()
+        .child(
+            div()
+                .absolute()
+                .left(-left)
+                .top(-top)
+                .w(card.width)
+                .h(card.height)
+                .opacity(face(shrunk))
+                .child(on_it),
+        );
+    room.child(paper)
+        .child(place.child(image))
+        .into_any_element()
+}
+
 #[cfg(test)]
 #[allow(clippy::disallowed_methods)] // Instant::now: a time to start the tests' clocks from.
 mod tests {
     use super::*;
+    use crate::store::ContactStatus;
 
     fn bounds(x: f32, y: f32, w: f32, h: f32) -> Bounds<Pixels> {
         Bounds::new(point(px(x), px(y)), size(px(w), px(h)))
@@ -433,7 +667,8 @@ mod tests {
         Flight {
             from,
             in_list,
-            to: Mailbox::Archive,
+            to: Drawer::Mail(Mailbox::Archive),
+            cargo: Cargo::Envelope,
             started: Instant::now(),
             direction,
             nowhere: false,
@@ -563,7 +798,7 @@ mod tests {
         let row = bounds(100., 200., 700., 90.);
         let tab = point(px(500.), px(28.));
         let spam = Flight {
-            to: Mailbox::Junk,
+            to: Drawer::Mail(Mailbox::Junk),
             ..flight(row, None, Direction::Away)
         };
         assert_eq!(spam.frame(tab, at(&spam, 0.)).unwrap().spam, 0.);
@@ -571,6 +806,72 @@ mod tests {
         assert_eq!(spam.frame(tab, at(&spam, 500.)).unwrap().spam, 1.);
         let archive = flight(row, None, Direction::Away);
         assert_eq!(archive.frame(tab, at(&archive, 500.)).unwrap().spam, 0.);
+    }
+
+    #[test]
+    fn a_contact_s_picture_flies_as_big_as_it_was_and_arrives_a_little_circle() {
+        let picture = bounds(100., 200., 44., 44.);
+        let drawer = point(px(500.), px(900.));
+        let lift: Lift = Rc::default();
+        let contact = ContactId(7);
+        let away = Flight {
+            cargo: Cargo::Picture { contact, size: 44. },
+            to: Drawer::Contacts(ContactStatus::Blocked),
+            ..flight(picture, Some(lift.clone()), Direction::Away)
+        };
+        // Their card folds onto it: nothing flies yet.
+        assert!(away.frame(drawer, at(&away, 0.)).is_none());
+        lift.set(Some(picture.center()));
+        let lifted = away.frame(drawer, at(&away, SHRINK_END)).unwrap();
+        assert!(lifted.in_air && lifted.picture == Some(contact));
+        assert!(close(lifted.bounds.size.width, 44.) && close(lifted.bounds.size.height, 44.));
+        assert_eq!((lifted.radius, lifted.spam), (22., 0.));
+        let arriving = away.frame(drawer, at(&away, FLY_END - 0.01)).unwrap();
+        assert!(close(arriving.bounds.size.width, PICTURE_ARRIVING));
+        assert!(close(arriving.bounds.center().y, 900.));
+        assert_eq!(arriving.radius, PICTURE_ARRIVING / 2.);
+    }
+
+    #[test]
+    fn a_card_leaving_the_index_folds_and_gives_up_its_room_one_staying_unfolds_again() {
+        // Leaving: folding as its room closes, gone once it's closed.
+        let start = card(Direction::Away, false, 0.).unwrap();
+        assert_eq!(
+            (start.room, start.folded, start.opacity),
+            (1., Some(0.), 1.)
+        );
+        let lifting = card(Direction::Away, false, SHRINK_END).unwrap();
+        assert!(lifting.folded.is_none() && lifting.room < 0.6);
+        assert!(card(Direction::Away, false, CLOSE_END).is_none());
+        // Staying: its room kept, hidden while the picture's away; unfolding once it's in,
+        // fading in.
+        let away = card(Direction::Away, true, (SHRINK_END + FLY_END) / 2.).unwrap();
+        assert_eq!((away.room, away.folded), (1., None));
+        let unfolding = card(Direction::Away, true, FLY_END + 10.).unwrap();
+        assert!(unfolding.folded.is_some() && unfolding.opacity < 0.1);
+        let unfolded = card(Direction::Away, true, FLY_END + SHRINK_END - 1.).unwrap();
+        assert!(unfolded.opacity > 0.99);
+        assert!(card(Direction::Away, true, FLY_END + SHRINK_END).is_none());
+    }
+
+    #[test]
+    fn back_a_card_unfolds_out_of_its_picture_as_it_lands() {
+        // Back on the index: no room till the picture's near, then it opens.
+        let leaving = card(Direction::Back, false, 0.).unwrap();
+        assert_eq!((leaving.room, leaving.folded), (0., None));
+        let near = card(Direction::Back, false, FLY_END - SHRINK_END + 1.).unwrap();
+        assert!(near.room > 0. && near.folded.is_some());
+        let home = card(Direction::Back, false, FLY_END + 1.).unwrap();
+        assert_eq!((home.room, home.folded), (1., Some(0.)));
+        assert!(card(Direction::Back, false, FLY_END + LAND_FADE).is_none());
+        // Staying: it fades out first, keeping its room, and unfolds as the picture lands.
+        let fading = card(Direction::Back, true, CARD_FADE / 2.).unwrap();
+        assert_eq!((fading.room, fading.folded), (1., Some(0.)));
+        assert!(fading.opacity < 0.6);
+        let away = card(Direction::Back, true, CARD_FADE + 1.).unwrap();
+        assert_eq!(away.folded, None);
+        let landing = card(Direction::Back, true, FLY_END - SHRINK_END / 2.).unwrap();
+        assert!(landing.folded.is_some() && landing.opacity == 1.);
     }
 
     #[test]

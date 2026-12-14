@@ -4,22 +4,24 @@
 //! Inbox or News, a switch; Edit (`contact_editor.rs`).
 //!
 //! It heads their page (`Kind::Page`: the main list in `ListMode::Contact`, their mail under it),
-//! where a new sender's has Approve and Block too, a blocked one's Approve, the band's buttons
-//! (`q`, `e`), on their newest message, and Edit is `i`. A narrower one shows over a page as the
-//! mouse rests on their name, picture or address (`Kind::Hover`, `hover_card.rs`), its Edit
+//! where a new sender's has Approve and Block too, a blocked one's Approve: `q` and `e` there,
+//! which move them to Approved or Blocked, the card folding onto their picture as it flies to the
+//! drawer (`Root::move_contacts`, `flight::card`); Edit is `i`. A narrower one shows over a page
+//! as the mouse rests on their name, picture or address (`Kind::Hover`, `hover_card.rs`), its Edit
 //! opening the editor on their page in the main window.
 
 use gpui::{
-    AnyElement, ClickEvent, Context, Entity, Hsla, WeakEntity, Window, canvas, div, prelude::*, px,
+    AnyElement, Bounds, ClickEvent, Context, Entity, Hsla, Pixels, Window, canvas, div, point,
+    prelude::*, px, size,
 };
 
 use crate::LogErr;
 use crate::keys::{ApproveSender, Block, EditContact};
 use crate::layout;
 use crate::mail;
-use crate::mail_list::{MailList, SHEET_PADDING_X};
+use crate::mail_list::SHEET_PADDING_X;
 use crate::margin;
-use crate::store::{Contact, ContactId, ContactStatus, EmailId};
+use crate::store::{Contact, ContactId, ContactStatus};
 use crate::text_field::TextField;
 use crate::theme::{self, Theme, UI_SCALE, theme, ui_px};
 use crate::ui::{self, ButtonKind, icon};
@@ -87,7 +89,22 @@ const CONTROLS_HEIGHT: f32 = 34. * UI_SCALE;
 /// Under the page's card, before their mail's first date.
 const BELOW: f32 = 26.;
 /// Its corners: a card, not a sheet of paper.
-const RADIUS: f32 = 12.;
+pub const RADIUS: f32 = 12.;
+/// Their picture on their page's card.
+pub const PICTURE: f32 = PAGE.picture;
+
+/// Where their picture is on their page's card, from its top left corner.
+pub fn picture_bounds() -> Bounds<Pixels> {
+    Bounds::new(
+        point(px(PAGE.padding_x), px(PAGE.padding_y)),
+        size(px(PAGE.picture), px(PAGE.picture)),
+    )
+}
+
+/// How tall a contact's card is on their page (`height`, but the room under it).
+pub fn sheet_height(contact: &Contact) -> f32 {
+    height(contact) - BELOW
+}
 
 /// How tall a contact's card's row is on their page, the room under it too: taller with each
 /// address, and with a company.
@@ -136,8 +153,8 @@ fn status(contact: &Contact, theme: &Theme) -> (&'static str, &'static str, &'st
 
 /// Where a card is.
 pub enum Kind {
-    /// Heading their page, the list's whose selection Approve and Block go to first.
-    Page(WeakEntity<MailList>),
+    /// Heading their page, with Approve and Block (`q`, `e`).
+    Page,
     /// Over a page, as the mouse rests on them.
     Hover,
 }
@@ -146,9 +163,6 @@ pub enum Kind {
 pub struct ContactCard {
     kind: Kind,
     contact: Contact,
-    /// Their newest message: what Approve and Block act on, as the band's buttons do on the
-    /// message open. None, nothing from them (or over a page): no Approve or Block.
-    newest: Option<EmailId>,
     name: Entity<TextField>,
     company: Entity<TextField>,
     /// One for each of their addresses, the primary first.
@@ -156,33 +170,27 @@ pub struct ContactCard {
 }
 
 impl ContactCard {
-    /// The card heading their page, in `list`.
-    pub fn page(
-        contact: Contact,
-        newest: Option<EmailId>,
-        list: WeakEntity<MailList>,
-        cx: &mut Context<Self>,
-    ) -> Self {
-        Self::new(Kind::Page(list), contact, newest, cx)
+    /// The card heading their page.
+    pub fn page(contact: Contact, cx: &mut Context<Self>) -> Self {
+        Self::new(Kind::Page, contact, cx)
     }
 
     /// The narrower card over a page.
     pub fn hover(contact: Contact, cx: &mut Context<Self>) -> Self {
-        Self::new(Kind::Hover, contact, None, cx)
+        Self::new(Kind::Hover, contact, cx)
     }
 
-    fn new(kind: Kind, contact: Contact, newest: Option<EmailId>, cx: &mut Context<Self>) -> Self {
+    fn new(kind: Kind, contact: Contact, cx: &mut Context<Self>) -> Self {
         let name = cx.new(|cx| TextField::read_only(contact.shown_name(), cx));
         let company = cx.new(|cx| TextField::read_only(contact.company.trim(), cx));
         let mut card = Self {
             kind,
             contact,
-            newest,
             name,
             company,
             addresses: Vec::new(),
         };
-        card.set(card.contact.clone(), newest, cx);
+        card.set(card.contact.clone(), cx);
         card
     }
 
@@ -191,7 +199,7 @@ impl ContactCard {
     }
 
     /// Shows `contact` as they are now: the selection stays in a field whose text is the same.
-    pub fn set(&mut self, contact: Contact, newest: Option<EmailId>, cx: &mut Context<Self>) {
+    pub fn set(&mut self, contact: Contact, cx: &mut Context<Self>) {
         self.name.update(cx, |field, cx| {
             field.set_read_only_text(contact.shown_name(), cx)
         });
@@ -211,7 +219,6 @@ impl ContactCard {
             }
         }
         self.contact = contact;
-        self.newest = newest;
         cx.notify();
     }
 
@@ -539,8 +546,8 @@ fn hover_edit(card: &ContactCard, theme: &Theme) -> AnyElement {
         .into_any_element()
 }
 
-/// Edit (`i`); a new sender's Approve and Block, a blocked one's Approve: on their newest
-/// message, as the band's are on the message open (`q`, `e`), selected first.
+/// Edit (`i`); a new sender's Approve and Block, a blocked one's Approve: `q` and `e` on their
+/// page, which move them to Approved or Blocked (`Root::move_contacts`), their mail with them.
 fn buttons(card: &ContactCard, cx: &mut Context<ContactCard>) -> AnyElement {
     let theme = &theme(cx).clone();
     let contact = &card.contact;
@@ -549,21 +556,13 @@ fn buttons(card: &ContactCard, cx: &mut Context<ContactCard>) -> AnyElement {
         .on_click(|_: &ClickEvent, window, cx| window.dispatch_action(Box::new(EditContact), cx))
         .child(position("edit contact button".into()));
     let row = div().flex().gap(px(8.)).child(edit);
-    let Some(newest) = card
-        .newest
-        .filter(|_| contact.status() != ContactStatus::Known)
-    else {
+    if contact.status() == ContactStatus::Known || card.hovering() {
         return row.into_any_element();
-    };
-    let Kind::Page(list) = &card.kind else {
-        return row.into_any_element();
-    };
+    }
     let button = |id: &'static str, label, key, kind, block: bool| {
-        let list = list.clone();
         ui::key_button(id, label, key, kind, theme)
             .relative()
             .on_click(move |_: &ClickEvent, window, cx| {
-                list.update(cx, |list, cx| list.select(newest, cx)).ok();
                 if block {
                     window.dispatch_action(Box::new(Block), cx);
                 } else {

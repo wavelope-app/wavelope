@@ -13,6 +13,7 @@ Start with README.md under Storage. Trace a mail action from `src/mail.rs` throu
 - Keep typed IDs distinct. Never recycle an `EmailId` or `ThreadId`. Undo, pending changes and replies refer to them. Return `Result` from store operations and use `LogErr::log_err` in views that must continue after a failure.
 - Keep `apply` and `revert` atomic. `Store::in_transaction` uses `BEGIN IMMEDIATE` and nested savepoints. Route moves, read state and sending through `set_thread_state`, `set_seen` and `send_draft`. Queue changes per affected message in the same transaction, including on undo. Keep `Change::code` and `FromStr` in sync in `store/changes.rs`.
 - A move to the current or a forbidden destination returns `Ok(None)` and changes nothing. For counted or marked rows, confirm once, run `Mail::perform_all` in one transaction and undo the group in reverse order. Keep refused rows marked. Shake only on total refusal.
+- Move contacts between Approved, New senders and Blocked with `Mail::move_contacts`. It pushes `Undo::Contacts` onto the same stack as mail, so ⌘Z undoes whichever came last. Blocking keeps its `Revert`s for the mail it refiled. A contact already in the drawer is refused.
 - Emit `MailEvent::Changed` for changes visible across windows. `Sent` also triggers a refresh. `DraftChanged` and `DraftKept` refresh the drafts list and drawer counts.
 
 ## Filing and senders

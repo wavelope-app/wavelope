@@ -2,7 +2,8 @@
 //! News files their mail there from now on (`⇧N`); moving an approved sender's message to spam
 //! (`x`), or blocking them (`e`), goes back on approving them (`mail::asks_first`); emptying the
 //! Trash deletes what's in it for good (its "Permanently delete all"), and a thread's "Permanently
-//! delete this thread" all of it; merging contacts (`m` on the index) makes them one for good.
+//! delete this thread" all of it; merging contacts (`m` on the index) makes them one for good;
+//! blocking a contact (`e` on the index or their page) sends all their mail to Blocked.
 //! Over the page, a sheet with the question and its two answers, each led by its key: Return does
 //! it, Escape doesn't (nor does a click beside the sheet, or the keyboard going elsewhere: another
 //! tab, ⌘N). While it's open it has the keyboard, in the `Modal` key context, where the mail
@@ -382,6 +383,32 @@ impl Words {
             ),
         };
         Words { title, detail, yes }
+    }
+
+    /// Whether to block `contact` (`e` on the index or their page): all their mail goes to
+    /// Blocked.
+    pub fn block_contact(contact: &Contact) -> Self {
+        let name = contact.shown_name();
+        let email = contact.primary();
+        Words {
+            title: format!("Block {name}?"),
+            detail: format!(
+                "All mail from {email} goes to Blocked, now and from now on, and none of it loads \
+                 from the web."
+            ),
+            yes: "Block",
+        }
+    }
+
+    /// Whether to block `count` contacts marked on the index.
+    pub fn block_contacts(count: usize) -> Self {
+        Words {
+            title: format!("Block {count} contacts?"),
+            detail: "All their mail goes to Blocked, now and from now on, and none of it loads \
+                     from the web."
+                .to_string(),
+            yes: "Block",
+        }
     }
 
     /// Whether to empty the Trash ("Permanently delete all", under its mail), `count` messages

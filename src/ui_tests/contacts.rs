@@ -1,7 +1,8 @@
 //! Contacts: the toolbar's last tab (⌘4, ⌥Tab past News, the View menu), its drawers, its groups
 //! (Approved, where it opens, New senders, Blocked: Tab and ⇧Tab, a click), each an index in
 //! alphabetical order under their letters, and the keys through it (⌃D and ⌃U gliding half a
-//! page); a contact's page (their card, the switch between the Inbox and News, a new sender's
+//! page); a contact's page (their card, the switch between the Inbox and News, `q`, `s` and `e`
+//! moving them to another drawer, their picture flying there as their card folds, a new sender's
 //! Approve, their mail under it, their group's drawer pulled out), opened from the index and from
 //! a message (its name, picture and band's address), and back from it; the search there, which
 //! finds anyone (`OR`, in capitals, either), no card selected until Return or ↓.
@@ -441,27 +442,137 @@ pub fn run(ui: &mut Ui) -> Checked {
     let shown = ui.log_since(&format!("showed contact {emma}"));
     ui.check("and on their picture", shown)?;
 
-    ui.step("Their card's Approve approves them, as the band's does");
-    let approve = ui.at("approve contact button").expect("the card's Approve");
+    ui.step(
+        "On their page, q approves them, not their message: their card folds onto their \
+         picture, which flies to Approved's drawer, and unfolds again; ⌘Z flies it back",
+    );
+    let ms = Duration::from_millis;
+    let flags = |ui: &Ui| {
+        ui.sql(&format!(
+            "select approved || ',' || blocked from contacts where id = {emma}"
+        ))
+    };
     ui.log_mark();
-    ui.click(approve);
-    let approved = ui.log_since("approved sender emma@talenthub.io");
-    ui.check("approved", approved)?;
-    let known = ui.sql(&format!("select approved from contacts where id = {emma}"));
-    ui.equals("known now", known.as_str(), "1")?;
+    ui.key("q");
+    let moved = ui.log_since(&format!("moved contact {emma} to drawer approved"));
+    ui.check("q moves them to Approved", moved)?;
+    let flew = ui.log_since(&format!("flew contact {emma} to approved"));
+    ui.check("their picture flies there", flew)?;
+    let now = flags(ui);
+    ui.equals("known now", now.as_str(), "1,0")?;
     for group in ["approved", "new senders"] {
         let line = holds(ui, group);
         let counted = ui.log_since(&line);
         ui.check(&format!("the drawers count again: {line}"), counted)?;
     }
+    ui.wait(ms(150));
+    ui.shot("contact-folding");
+    ui.wait(ms(450));
+    ui.shot("contact-picture-flying");
+    ui.wait(ms(650));
+    let flying = format!("picture of contact {emma} flying");
+    let on_its_way = ui.on_its_way(&flying);
+    ui.check("drawn on its way, frame by frame", on_its_way)?;
+    let (end, drawer) = (ui.at_since(&flying), ui.at("drawer approved"));
+    let into = end
+        .zip(drawer)
+        .is_some_and(|(end, at)| (end.0 - at.0).abs() < 30 && (end.1 - at.1).abs() < 30);
+    ui.check(
+        &format!("into Approved's drawer ({end:?}, {drawer:?})"),
+        into,
+    )?;
     let pulled_out = ui.pulled_out();
     ui.equals(
         "Approved's drawer pulled out now",
         pulled_out.as_str(),
         "approved",
     )?;
-    ui.wait(Duration::from_millis(300));
     ui.shot("approved-contact");
+    ui.log_mark();
+    ui.key_logs(
+        "cmd-z",
+        "⌘Z: a new sender again",
+        &format!("undid moving contact {emma} to drawer approved"),
+    )?;
+    let back = ui.log_since(&format!("flew contact {emma} back from approved"));
+    ui.check("their picture flies back", back)?;
+    let now = flags(ui);
+    ui.equals("not approved", now.as_str(), "0,0")?;
+    ui.wait(ms(450));
+    ui.shot("contact-picture-back");
+    ui.wait(ms(800));
+    let pulled_out = ui.pulled_out();
+    ui.equals(
+        "New senders' drawer pulled out again",
+        pulled_out.as_str(),
+        "new senders",
+    )?;
+
+    ui.step(
+        "Their card's Approve does as q does; s makes them a new sender again; e asks first, \
+         and blocks them, their mail to Blocked, ⌘Z letting them in; q approves them",
+    );
+    let approve = ui.at("approve contact button").expect("the card's Approve");
+    ui.log_mark();
+    ui.click(approve);
+    let approved = ui.log_since(&format!("moved contact {emma} to drawer approved"));
+    ui.check("the card's Approve moves them to Approved", approved)?;
+    ui.wait(ms(1300));
+    ui.key_logs(
+        "s",
+        "s: New senders",
+        &format!("moved contact {emma} to drawer new senders"),
+    )?;
+    let now = flags(ui);
+    ui.equals("a new sender", now.as_str(), "0,0")?;
+    let place = ui.mailbox_of(recruiter);
+    ui.equals("their message still in the inbox", place.as_str(), "inbox")?;
+    ui.wait(ms(1300));
+    ui.key_logs(
+        "e",
+        "e asks first",
+        &format!("asked about blocking contact {emma}"),
+    )?;
+    ui.wait(ms(200));
+    ui.shot("block-contact-question");
+    ui.key_logs(
+        "escape",
+        "Escape: no",
+        &format!("cancelled blocking contact {emma}"),
+    )?;
+    ui.key("e");
+    ui.log_mark();
+    ui.key_logs(
+        "enter",
+        "Return blocks them",
+        &format!("moved contact {emma} to drawer blocked senders"),
+    )?;
+    let flew = ui.log_since(&format!("flew contact {emma} to blocked senders"));
+    ui.check("their picture flies to Blocked", flew)?;
+    let place = ui.mailbox_of(recruiter);
+    ui.equals("their message in Blocked", place.as_str(), "blocked")?;
+    ui.wait(ms(1300));
+    let pulled_out = ui.pulled_out();
+    ui.equals(
+        "Blocked's drawer pulled out",
+        pulled_out.as_str(),
+        "blocked senders",
+    )?;
+    ui.shot("blocked-contact");
+    ui.key_logs(
+        "cmd-z",
+        "⌘Z lets them in",
+        &format!("undid moving contact {emma} to drawer blocked senders"),
+    )?;
+    let place = ui.mailbox_of(recruiter);
+    ui.equals("their message in the inbox again", place.as_str(), "inbox")?;
+    ui.wait(ms(1300));
+    ui.key_logs(
+        "q",
+        "q approves them",
+        &format!("moved contact {emma} to drawer approved"),
+    )?;
+    ui.wait(ms(1300));
     ui.key_logs(
         "escape",
         "back to the message",

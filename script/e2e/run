@@ -721,7 +721,7 @@ scenario_compose() {
 
 scenario_contacts() {
   # The index and its drawers, a contact's page, editing, pictures, the suggestions under To and the
-  # card over a page are tested off screen (src/ui_tests/contacts.rs, edit_contact.rs,
+  # card over a page are tested off screen (src/ui_tests/contacts.rs, contact_moves.rs, edit_contact.rs,
   # recipients.rs, hover_card.rs). Here, what's macOS's: ⇧Tab through the editor's fields, the arrow keys under a
   # picture's circle, and ↓, ↑ and Escape in the suggestions (keys with no character of their
   # own), the open panel Choose… opens, and a contact's card over the page as macOS moves the
@@ -742,6 +742,28 @@ scenario_contacts() {
   log_mark
   key $KEY_A cmd shift
   check "⌘⇧A: back to Approved" wait_for 3 log_since "showed drawer approved"
+
+  step "On New senders' index, q approves the one selected, their picture flying; ⌘Z brings them back"
+  log_mark
+  key $KEY_S cmd shift
+  check "⌘⇧S: New senders" wait_for 3 log_since "showed drawer new senders"
+  sender=$(tail -n "+$log_start" "$log" | grep -o 'selected contact [0-9]*' | tail -1 | grep -o '[0-9]*$')
+  check "the first selected" test -n "$sender"
+  log_mark
+  key $KEY_Q
+  check "q: to Approved" wait_for 3 log_since "moved contact $sender to drawer approved"
+  check "their picture flies there" wait_for 3 log_since "flew contact $sender to approved"
+  sleep 0.4
+  shot 19-contact-flying
+  check "approved" equals "$(sql "select approved from contacts where id = $sender")" 1
+  log_mark
+  key $KEY_Z cmd
+  check "⌘Z: a new sender again" wait_for 3 log_since "undid moving contact $sender to drawer approved"
+  check "flown back" wait_for 3 log_since "flew contact $sender back from approved"
+  check "not approved" equals "$(sql "select approved from contacts where id = $sender")" 0
+  log_mark
+  key $KEY_A cmd shift
+  check "⌘⇧A: Approved again" wait_for 3 log_since "showed drawer approved"
 
   step "In the editor, Tab and ⇧Tab go from field to field"
   key $KEY_RETURN

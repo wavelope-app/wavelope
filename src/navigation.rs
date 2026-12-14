@@ -43,6 +43,14 @@ impl Drawer {
         }
     }
 
+    /// The tab it's along the bottom of.
+    pub fn tab(self) -> Tab {
+        match self {
+            Drawer::Mail(mailbox) => Tab::of(mailbox),
+            Drawer::Contacts(_) => Tab::Contacts,
+        }
+    }
+
     /// Every tab's drawers, in the tabs' order, and each's.
     pub fn all() -> impl Iterator<Item = Drawer> {
         Tab::ALL.into_iter().flat_map(Tab::drawer_row)

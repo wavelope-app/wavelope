@@ -51,6 +51,7 @@ use crate::glide::{Glide, StillMouse};
 use crate::keys::{HalfPageDown, HalfPageUp};
 use crate::layout::{self, Layout};
 use crate::list_scroll;
+use crate::margin;
 use crate::marks::{self, Marks};
 use crate::shake;
 use crate::store::{
@@ -264,6 +265,9 @@ pub struct MailList {
     /// The contact whose page it is (`ListMode::Contact`), and their card.
     contact: Option<Contact>,
     card: Option<gpui::Entity<ContactCard>>,
+    /// Their card folding onto their picture as it flies to another drawer, or back
+    /// (`fold_card`): which way, since when, and where the picture is.
+    card_moving: Option<(flight::Direction, Instant, Lift)>,
     /// In the order they show, which is the order j and k go.
     emails: Vec<EmailSummary>,
     /// What the list shows: `listed`, with the rows leaving it among them.
@@ -312,6 +316,7 @@ impl MailList {
             mode,
             contact: None,
             card: None,
+            card_moving: None,
             emails: Vec::new(),
             rows: Vec::new(),
             listed: Vec::new(),
@@ -681,18 +686,77 @@ impl MailList {
     /// Shows the contact whose page it is on their card (as they are now: renamed, say), or
     /// none.
     fn update_card(&mut self, cx: &mut Context<Self>) {
-        let newest = self.emails.first().map(|email| email.id);
         match (&self.contact, &self.card) {
             (Some(contact), Some(card)) => {
                 let contact = contact.clone();
-                card.update(cx, |card, cx| card.set(contact, newest, cx));
+                card.update(cx, |card, cx| card.set(contact, cx));
             }
             (Some(contact), None) => {
-                let (contact, list) = (contact.clone(), cx.entity().downgrade());
-                self.card = Some(cx.new(|cx| ContactCard::page(contact, newest, list, cx)));
+                let contact = contact.clone();
+                self.card = Some(cx.new(|cx| ContactCard::page(contact, cx)));
             }
-            (None, _) => self.card = None,
+            (None, _) => {
+                self.card = None;
+                self.card_moving = None;
+            }
         }
+    }
+
+    /// The contact whose page it is moved to another drawer (or back, `direction`), their picture
+    /// flying from `started`: their card folds onto it where it is, and unfolds again
+    /// (`flight::card`). Returns where the picture is, for its flight; `None` without a card.
+    pub fn fold_card(
+        &mut self,
+        direction: flight::Direction,
+        started: Instant,
+        cx: &mut Context<Self>,
+    ) -> Option<Lift> {
+        self.card.as_ref()?;
+        let lift = Lift::default();
+        self.card_moving = Some((direction, started, lift.clone()));
+        cx.notify();
+        Some(lift)
+    }
+
+    /// The contact's card heading their page: as it is, or folding onto their picture as it
+    /// flies (`fold_card`), or unfolding again.
+    fn render_card(&mut self, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
+        let (Some(card), Some(contact)) = (&self.card, &self.contact) else {
+            return div().into_any_element();
+        };
+        let moment = self
+            .card_moving
+            .as_ref()
+            .and_then(|(direction, started, _)| {
+                let t = flight::elapsed(*started, crate::now(cx));
+                flight::card(*direction, true, t)
+            });
+        let Some(moment) = moment else {
+            self.card_moving = None;
+            return card.clone().into_any_element();
+        };
+        window.request_animation_frame();
+        let theme = theme(cx);
+        let lift = self.card_moving.as_ref().map(|(_, _, lift)| lift.clone());
+        let image = margin::picture_of(
+            contact_card::PICTURE,
+            crate::avatars::of(contact.id, cx),
+            theme,
+        );
+        flight::render_fold(
+            card.clone().into_any_element(),
+            size(
+                px(self.column_width),
+                px(contact_card::sheet_height(contact)),
+            ),
+            contact_card::RADIUS,
+            contact_card::picture_bounds(),
+            image.into_any_element(),
+            moment.folded,
+            moment.opacity,
+            lift,
+            theme,
+        )
     }
 
     /// A paged list's rows: a mailbox's (`mailbox_rows`), or a contact's, their card over their
@@ -1077,10 +1141,7 @@ impl MailList {
         }
         let content = match &self.rows[index] {
             Row::Title(mailbox) => self.render_title(*mailbox, window, cx),
-            Row::Card(_) => match &self.card {
-                Some(card) => card.clone().into_any_element(),
-                None => div().into_any_element(),
-            },
+            Row::Card(_) => self.render_card(window, cx),
             Row::Heading(title) => {
                 render_heading(heading_above(&self.rows, index), title.clone(), cx)
             }

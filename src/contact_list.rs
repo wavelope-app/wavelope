@@ -11,6 +11,12 @@
 //! marked (or a count's, from the selected one down: `3m`) into the first of them, once asked
 //! (`ContactListEvent::Merge`, `Store::merge_contacts`). ⌃D/⌃U glide half a page down or up, the
 //! selection going as far, as in a mail list (`list_scroll`).
+//!
+//! `q`, `s` and `e` move the contacts marked (or a count's, or the selected one) to Approved, New
+//! senders or Blocked (`Root::move_contacts`): each card folds onto its picture, the selected
+//! one's flying to the drawer (`send_off`, `flight::card`), and leaves the group's index, the
+//! cards under it rising into its room (in a search's results, it stays, and unfolds again).
+//! Undone, the picture flies back and the card unfolds out of it (`land`).
 
 use std::time::Instant;
 
@@ -23,6 +29,7 @@ use gpui::{
 use crate::LogErr;
 use crate::contacts;
 use crate::debug_log as log;
+use crate::flight::{self, Direction, Lift};
 use crate::glide::{Glide, StillMouse};
 use crate::keys::{HalfPageDown, HalfPageUp, NewContact};
 use crate::layout::{self, Layout};
@@ -64,7 +71,8 @@ pub fn bind_keys(cx: &mut App) {
 
 /// A contact's card: as tall as their picture and the room around it, the gap under it a list's.
 const CARD_HEIGHT: f32 = 76.;
-const PICTURE: f32 = 44.;
+/// Their picture on it, in the middle of its height.
+pub const PICTURE: f32 = 44.;
 const PICTURE_GAP: f32 = 16.;
 const NAME_SIZE: f32 = 18. * UI_SCALE;
 const NAME_LINE_HEIGHT: f32 = 24. * UI_SCALE;
@@ -76,6 +84,18 @@ const EMPTY_HEIGHT: f32 = 160.;
 const ADD_HEIGHT: f32 = 34. * UI_SCALE + 6.;
 /// Under the last card, room for the drawers.
 const LIST_BOTTOM: f32 = ui::DRAWERS_HEIGHT;
+
+/// A card whose picture is flying to another drawer (or back to it): it folds onto it, and
+/// leaves the index or stays (`flight::card`).
+struct Moving {
+    id: ContactId,
+    started: Instant,
+    direction: Direction,
+    /// Still listed after it moves (a search's results): it keeps its room.
+    stays: bool,
+    /// Where its picture is, for the flight to take it from (the lead's alone).
+    lift: Option<Lift>,
+}
 
 pub enum ContactListEvent {
     Open(ContactId),
@@ -128,6 +148,8 @@ pub struct ContactList {
     /// The card with the gold dot as last logged (`gold dot on contact N`, `no gold dot on a
     /// contact`).
     logged_dot: Option<ContactId>,
+    /// Cards whose pictures are flying, folding as they go, or unfolding as they come back.
+    moving: Vec<Moving>,
 }
 
 impl EventEmitter<ContactListEvent> for ContactList {}
@@ -150,6 +172,7 @@ impl ContactList {
             still_mouse: StillMouse::default(),
             waiting: false,
             logged_dot: None,
+            moving: Vec::new(),
         }
     }
 
@@ -222,9 +245,14 @@ impl ContactList {
             .log_err("load the contacts")
             .unwrap_or_default();
         let (query, group) = (self.query.trim(), self.group);
+        // A card leaving still has its place till its room's closed up.
+        let leaving: Vec<ContactId> = (self.moving.iter())
+            .filter(|moving| moving.direction == Direction::Away && !moving.stays)
+            .map(|moving| moving.id)
+            .collect();
         // Searching, anyone; else the group's.
         self.contacts.retain(|contact| match query {
-            "" => contact.status() == group,
+            "" => contact.status() == group || leaving.contains(&contact.id),
             query => contacts::matches(contact, query),
         });
         self.rows = rows(&self.contacts, query, group);
@@ -311,18 +339,116 @@ impl ContactList {
         cx.notify();
     }
 
-    /// `m`: the contacts marked, or a count's from the selected one down (`3m`), to merge into
-    /// the first of them, once asked. One alone has nothing to merge with.
-    fn merge(&mut self, _: &Merge, _: &mut Window, cx: &mut Context<Self>) {
-        let count = marks::take(cx);
-        let ids = match (self.marks.is_empty(), count, self.selected_index()) {
+    /// What a key does something to: the contacts marked, or `count` of them from the selected
+    /// one down (`3m`), or the selected one; none without one selected.
+    pub fn targets(&self, count: Option<usize>) -> Vec<ContactId> {
+        match (self.marks.is_empty(), count, self.selected_index()) {
             (false, _, _) => self.marked(),
             (true, count, Some(index)) => (self.contacts[index..].iter())
                 .take(count.unwrap_or(1))
                 .map(|contact| contact.id)
                 .collect(),
             _ => Vec::new(),
+        }
+    }
+
+    /// Done to the contacts marked but `ids` (refused): only those are marked still, `v` off.
+    pub fn keep_marked(&mut self, ids: &[ContactId], cx: &mut Context<Self>) {
+        let cursor = self.selected();
+        self.marks.narrow(ids, cursor.as_ref(), &self.ids());
+        self.note_marks();
+        cx.notify();
+    }
+
+    /// Contacts `ids` moved to another drawer, their pictures flying from `started`: each card
+    /// listed folds onto its picture, `lead`'s flying off, and leaves the group's index (its room
+    /// closing, the selection going on to the card under it), or stays in a search's results.
+    /// Returns where `lead`'s picture is, for its flight; `None` if it isn't listed.
+    pub fn send_off(
+        &mut self,
+        ids: &[ContactId],
+        lead: ContactId,
+        started: Instant,
+        cx: &mut Context<Self>,
+    ) -> Option<Lift> {
+        let listed = self.ids();
+        let stays = !self.query.trim().is_empty();
+        let lift = Lift::default();
+        for &id in ids.iter().filter(|id| listed.contains(id)) {
+            self.moving.retain(|moving| moving.id != id);
+            self.moving.push(Moving {
+                id,
+                started,
+                direction: Direction::Away,
+                stays,
+                lift: (id == lead).then(|| lift.clone()),
+            });
+        }
+        // The selection goes on to the card under it (or the one above), past those leaving.
+        if !stays && let Some(index) = self.selected_index() {
+            let leaving = |contact: &&Contact| ids.contains(&contact.id);
+            let next = (self.contacts[index..]
+                .iter()
+                .find(|contact| !leaving(contact)))
+            .or_else(|| self.contacts[..index].iter().rev().find(|c| !leaving(c)));
+            if let Some(next) = next.map(|contact| contact.id) {
+                self.set_selected(next);
+            }
+        }
+        self.reload(cx);
+        listed.contains(&lead).then_some(lift)
+    }
+
+    /// Undone, contact `id` moved back from another drawer, their picture flying back from
+    /// `started`: the index read again, their card selected and unfolding out of it as it lands,
+    /// its room opening for it (or, listed still, a search's, fading out first). Returns where
+    /// their picture goes, for its flight; `None` if they aren't listed.
+    pub fn land(
+        &mut self,
+        id: ContactId,
+        started: Instant,
+        cx: &mut Context<Self>,
+    ) -> Option<Lift> {
+        self.moving.retain(|moving| moving.id != id);
+        let before = self.ids();
+        self.reload(cx);
+        if !self.ids().contains(&id) {
+            return None;
+        }
+        self.select(id, cx);
+        let lift = Lift::default();
+        self.moving.push(Moving {
+            id,
+            started,
+            direction: Direction::Back,
+            stays: before.contains(&id),
+            lift: Some(lift.clone()),
+        });
+        Some(lift)
+    }
+
+    /// Cards done moving are as they are again; those that left the index are gone from it.
+    fn drop_moved(&mut self, cx: &mut Context<Self>) {
+        let now = crate::now(cx);
+        let over = |moving: &Moving| {
+            let t = flight::elapsed(moving.started, now);
+            flight::card(moving.direction, moving.stays, t).is_none()
         };
+        if !self.moving.iter().any(over) {
+            return;
+        }
+        let left = (self.moving.iter())
+            .any(|moving| over(moving) && moving.direction == Direction::Away && !moving.stays);
+        self.moving.retain(|moving| !over(moving));
+        if left {
+            self.reload(cx);
+        }
+    }
+
+    /// `m`: the contacts marked, or a count's from the selected one down (`3m`), to merge into
+    /// the first of them, once asked. One alone has nothing to merge with.
+    fn merge(&mut self, _: &Merge, _: &mut Window, cx: &mut Context<Self>) {
+        let ids = self.targets(marks::take(cx));
         match ids[..] {
             [] => {}
             [id] => log(format_args!("nothing to merge contact {id} with")),
@@ -559,6 +685,11 @@ impl ContactList {
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let width = Layout::for_window(window).sheet_width;
+        // A letter goes with the cards under it, if they're all leaving (or comes with them).
+        let letter_room = match &self.rows[index] {
+            Row::Letter(_) => self.letter_room(index, crate::now(cx)),
+            _ => None,
+        };
         let content = match &self.rows[index] {
             Row::Title => {
                 let drawn = mail_list::title_drawn(self.title_shown, window, cx);
@@ -607,25 +738,148 @@ impl ContactList {
             Row::Letter(letter) => {
                 mail_list::render_heading(letter_above(&self.rows, index), letter.clone(), cx)
             }
-            Row::Contact(contact) => self.render_contact(*contact, cx),
+            Row::Contact(contact) => {
+                if let Some(moving) = self.render_moving(index, *contact, width, window, cx) {
+                    return moving;
+                }
+                self.render_contact(*contact, cx)
+            }
             Row::Empty { headline, detail } => render_empty(headline.clone(), detail.clone(), cx),
         };
         div()
             .w_full()
             .flex()
             .justify_center()
-            .h(px(row_height(&self.rows, index)))
+            .h(px(row_height(&self.rows, index) * letter_room.unwrap_or(1.)))
+            .when_some(letter_room, |this, room| {
+                this.overflow_hidden().opacity(room)
+            })
             .child(div().w(px(width)).child(content))
             .into_any_element()
     }
 
+    /// Row `row`, a letter: how much of its room it takes while every card under it is leaving
+    /// the group's index, or coming back to it: as much as the most of theirs (`flight::card`).
+    /// `None` otherwise: all of it.
+    fn letter_room(&self, row: usize, now: Instant) -> Option<f32> {
+        let mut room: Option<f32> = None;
+        for under in &self.rows[row + 1..] {
+            let Row::Contact(index) = under else {
+                break;
+            };
+            let id = self.contacts[*index].id;
+            let moving = (self.moving.iter()).find(|moving| moving.id == id && !moving.stays)?;
+            let t = flight::elapsed(moving.started, now);
+            let card = flight::card(moving.direction, false, t)?;
+            room = Some(room.map_or(card.room, |room| room.max(card.room)));
+        }
+        room
+    }
+
+    /// Row `row`, contact `index`'s card, if its picture's flying: folding onto it, or unfolding
+    /// out of it, in what's left of its room (`flight::card`), the picture in the middle of that.
+    fn render_moving(
+        &self,
+        row: usize,
+        index: usize,
+        width: f32,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Option<AnyElement> {
+        let contact = &self.contacts[index];
+        let moving = self.moving.iter().find(|moving| moving.id == contact.id)?;
+        let t = flight::elapsed(moving.started, crate::now(cx));
+        let card = flight::card(moving.direction, moving.stays, t)?;
+        window.request_animation_frame();
+        let theme = theme(cx);
+        let full = CARD_HEIGHT + SHEET_GAP;
+        let room = full * card.room;
+        let bottom = if row + 1 == self.rows.len() {
+            LIST_BOTTOM
+        } else {
+            0.
+        };
+        // The picture stays in the middle of what's left of the room (but its gap).
+        let top = (room - SHEET_GAP) / 2. - CARD_HEIGHT / 2.;
+        let picture = gpui::Bounds::new(
+            gpui::point(px(SHEET_PADDING_X), px((CARD_HEIGHT - PICTURE) / 2.)),
+            gpui::size(px(PICTURE), px(PICTURE)),
+        );
+        let image = margin::picture_of(PICTURE, crate::avatars::of(contact.id, cx), theme);
+        let fold = flight::render_fold(
+            self.card_face(index, false, cx).into_any_element(),
+            gpui::size(px(width), px(CARD_HEIGHT)),
+            0.,
+            picture,
+            image.into_any_element(),
+            card.folded,
+            card.opacity,
+            moving.lift.clone(),
+            theme,
+        );
+        Some(
+            div()
+                .w_full()
+                .flex()
+                .justify_center()
+                .h(px(room + bottom))
+                .child(
+                    div()
+                        .relative()
+                        .w(px(width))
+                        .child(div().absolute().left_0().top(px(top)).child(fold)),
+                )
+                .into_any_element(),
+        )
+    }
+
     /// A contact's card: picture, name and primary address, and what they are on the right.
     fn render_contact(&self, index: usize, cx: &mut Context<Self>) -> AnyElement {
+        let id = self.contacts[index].id;
+        let selected = self.selected == Some(id);
+        let card = self
+            .card_face(index, selected, cx)
+            .id(("contact", id.0 as u64))
+            .cursor_pointer()
+            .on_mouse_move(cx.listener(move |this, event: &MouseMoveEvent, _, cx| {
+                // Not if it's only been nudged since ⌃D or ⌃U.
+                if this.selected != Some(id) && this.still_mouse.moved(event.position) {
+                    this.set_selected(id);
+                    cx.notify();
+                }
+            }))
+            .on_click(cx.listener(move |this, _, _, cx| {
+                this.set_selected(id);
+                cx.emit(ContactListEvent::Open(id));
+            }))
+            .when(selected, |this| {
+                // Where the selected one is, for the tests to click.
+                this.child(
+                    canvas(
+                        move |bounds, _, _| {
+                            layout::log_position(
+                                format!("contact {id} in the list"),
+                                bounds.center(),
+                            )
+                        },
+                        |_, _, _, _| {},
+                    )
+                    .absolute()
+                    .top_0()
+                    .left_0()
+                    .size_full(),
+                )
+            });
+        div().child(card).into_any_element()
+    }
+
+    /// What's on contact `index`'s card, on its paper (marked, gold), the gold dot beside it if
+    /// it's `dotted`.
+    fn card_face(&self, index: usize, dotted: bool, cx: &App) -> gpui::Div {
         let theme = theme(cx);
         let contact = &self.contacts[index];
         let id = contact.id;
         let picture = crate::avatars::of(id, cx);
-        let selected = self.selected == Some(id);
         let paper = if self.marked().contains(&id) {
             theme.marked_sheet
         } else {
@@ -649,8 +903,7 @@ impl ContactList {
                 .text_color(theme.secondary_text)
                 .child(SharedString::from(contact.primary().to_string()))
         });
-        let card = div()
-            .id(("contact", id.0 as u64))
+        div()
             .relative()
             .h(px(CARD_HEIGHT))
             .px(px(SHEET_PADDING_X))
@@ -659,18 +912,6 @@ impl ContactList {
             .gap(px(PICTURE_GAP))
             .bg(paper)
             .shadow(theme::card_shadow(theme))
-            .cursor_pointer()
-            .on_mouse_move(cx.listener(move |this, event: &MouseMoveEvent, _, cx| {
-                // Not if it's only been nudged since ⌃D or ⌃U.
-                if this.selected != Some(id) && this.still_mouse.moved(event.position) {
-                    this.set_selected(id);
-                    cx.notify();
-                }
-            }))
-            .on_click(cx.listener(move |this, _, _, cx| {
-                this.set_selected(id);
-                cx.emit(ContactListEvent::Open(id));
-            }))
             .child(margin::picture_of(PICTURE, picture, theme))
             .child(
                 div()
@@ -682,31 +923,14 @@ impl ContactList {
                     .children(address),
             )
             .children(status_badges(contact, !self.query.trim().is_empty(), theme))
-            .when(selected, |this| {
+            .when(dotted, |this| {
                 this.child(
                     ui::selection_dot(theme)
                         .absolute()
                         .left(px((SHEET_PADDING_X - ui::SELECTION_DOT) / 2.))
                         .top(px((CARD_HEIGHT - ui::SELECTION_DOT) / 2.)),
                 )
-                // Where the selected one is, for the tests to click.
-                .child(
-                    canvas(
-                        move |bounds, _, _| {
-                            layout::log_position(
-                                format!("contact {id} in the list"),
-                                bounds.center(),
-                            )
-                        },
-                        |_, _, _, _| {},
-                    )
-                    .absolute()
-                    .top_0()
-                    .left_0()
-                    .size_full(),
-                )
-            });
-        div().child(card).into_any_element()
+            })
     }
 }
 
@@ -864,6 +1088,7 @@ impl Focusable for ContactList {
 impl Render for ContactList {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         self.keep_gliding(window, cx);
+        self.drop_moved(cx);
         self.note_dot();
         div()
             .key_context("ContactList")

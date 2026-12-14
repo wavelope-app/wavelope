@@ -1,7 +1,8 @@
 //! What you do to mail (archive, put it in Get back to or back in the inbox, mark read, spam,
-//! delete, approve a sender, send a sender to the news, block a sender), and undoing it. Every
-//! window shares one `Mail`, and listens to it to stay up to date: a message archived in its own
-//! window disappears from the main window's list.
+//! delete, approve a sender, send a sender to the news, block a sender), and to contacts (moved
+//! from one of Contacts' drawers to another: `Mail::move_contacts`), and undoing it. Every window
+//! shares one `Mail`, and listens to it to stay up to date: a message archived in its own window
+//! disappears from the main window's list.
 
 use std::borrow::Cow;
 use std::sync::Arc;
@@ -16,8 +17,8 @@ use crate::address::Address;
 use crate::debug_log;
 use crate::shake;
 use crate::store::{
-    Contact, ContactEdit, ContactId, DeletedDraft, Email, EmailId, HeldOut, Mailbox, Moved, Purge,
-    PutBack, Refiled, Role, Sender, Store, TRASH_DAYS, ThreadId, ThreadState,
+    Contact, ContactEdit, ContactId, ContactStatus, DeletedDraft, Email, EmailId, HeldOut, Mailbox,
+    Moved, Purge, PutBack, Refiled, Role, Sender, Store, TRASH_DAYS, ThreadId, ThreadState,
 };
 
 /// What's done to a message: a move is its whole thread's (`Store::set_thread_state`), from any
@@ -142,6 +143,23 @@ impl Done {
     }
 }
 
+/// A contact moved from one of Contacts' drawers (`ContactStatus::DRAWERS`) to another, for its
+/// undo: their picture flies back out of `to`.
+#[derive(Clone, Debug)]
+pub struct ContactMove {
+    pub contact: ContactId,
+    pub to: ContactStatus,
+    revert: Vec<Revert>,
+}
+
+/// What one key did, for ⌘Z to undo all of it: to messages (one, or every row marked), or to
+/// contacts (one, or every card marked).
+#[derive(Clone, Debug)]
+pub enum Undo {
+    Mail(Vec<Done>),
+    Contacts(Vec<ContactMove>),
+}
+
 pub enum MailEvent {
     /// Messages or senders changed: lists and counts read the database again.
     Changed,
@@ -166,8 +184,8 @@ pub enum MailEvent {
 #[derive(Default)]
 pub struct Mail {
     /// Actions since launch, the last one last, each what one key did: to a message, or to every
-    /// row marked (`perform_all`). ⌘Z undoes them one at a time.
-    undo_stack: Vec<Vec<Done>>,
+    /// row marked (`perform_all`), or to contacts (`move_contacts`). ⌘Z undoes them one at a time.
+    undo_stack: Vec<Undo>,
 }
 
 impl EventEmitter<MailEvent> for Mail {}
@@ -301,7 +319,7 @@ impl Mail {
         let done = apply(cx.global::<Store>(), action, email_id)?;
         match &done {
             Some(done) => {
-                self.undo_stack.push(vec![done.clone()]);
+                self.undo_stack.push(Undo::Mail(vec![done.clone()]));
                 cx.emit(MailEvent::Changed);
             }
             None => {
@@ -341,33 +359,87 @@ impl Mail {
             }
         }
         if !done.is_empty() {
-            self.undo_stack.push(done.clone());
+            self.undo_stack.push(Undo::Mail(done.clone()));
             cx.emit(MailEvent::Changed);
         }
         Ok((done, refused))
     }
 
-    /// ⌘Z: puts back what the last action changed (to every message it was done to). Returns
-    /// it.
-    pub fn undo(&mut self, cx: &mut Context<Self>) -> Result<Option<Vec<Done>>> {
-        let Some(group) = self.undo_stack.pop() else {
+    /// Moves contacts `ids` to `to`'s drawer (`move_contact`), in one transaction, one thing for
+    /// ⌘Z to undo. Returns those moved, and those refused (in that drawer already, or gone), each
+    /// logged: `moved contact N to drawer CODE`, `refused moving contact N to drawer CODE`.
+    pub fn move_contacts(
+        &mut self,
+        ids: &[ContactId],
+        to: ContactStatus,
+        cx: &mut Context<Self>,
+    ) -> Result<(Vec<ContactMove>, Vec<ContactId>)> {
+        let results = cx.global::<Store>().in_transaction(|store| {
+            (ids.iter())
+                .map(|&id| Ok((id, move_contact(store, id, to)?)))
+                .collect::<Result<Vec<_>>>()
+        })?;
+        let mut moved = Vec::new();
+        let mut refused = Vec::new();
+        for (id, done) in results {
+            match done {
+                Some(done) => {
+                    debug_log(format_args!("moved contact {id} to drawer {}", to.code()));
+                    moved.push(done);
+                }
+                None => {
+                    debug_log(format_args!(
+                        "refused moving contact {id} to drawer {}",
+                        to.code()
+                    ));
+                    refused.push(id);
+                }
+            }
+        }
+        if !moved.is_empty() {
+            self.undo_stack.push(Undo::Contacts(moved.clone()));
+            cx.emit(MailEvent::Changed);
+        }
+        Ok((moved, refused))
+    }
+
+    /// ⌘Z: puts back what the last action changed (to every message, or contact, it was done
+    /// to). Returns it.
+    pub fn undo(&mut self, cx: &mut Context<Self>) -> Result<Option<Undo>> {
+        let Some(undo) = self.undo_stack.pop() else {
             return Ok(None);
         };
-        let reverted = cx
-            .global::<Store>()
-            .in_transaction(|store| group.iter().rev().try_for_each(|done| revert(store, done)));
+        let reverted = cx.global::<Store>().in_transaction(|store| match &undo {
+            Undo::Mail(group) => group.iter().rev().try_for_each(|done| revert(store, done)),
+            Undo::Contacts(moves) => {
+                (moves.iter().rev()).try_for_each(|moved| revert_all(store, &moved.revert))
+            }
+        });
         if let Err(error) = reverted {
-            self.undo_stack.push(group);
+            self.undo_stack.push(undo);
             return Err(error);
         }
-        for done in &group {
-            debug_log(format_args!(
-                "undid {} of email {} in thread {}",
-                done.label, done.email_id, done.thread_id
-            ));
+        match &undo {
+            Undo::Mail(group) => {
+                for done in group {
+                    debug_log(format_args!(
+                        "undid {} of email {} in thread {}",
+                        done.label, done.email_id, done.thread_id
+                    ));
+                }
+            }
+            Undo::Contacts(moves) => {
+                for moved in moves {
+                    debug_log(format_args!(
+                        "undid moving contact {} to drawer {}",
+                        moved.contact,
+                        moved.to.code()
+                    ));
+                }
+            }
         }
         cx.emit(MailEvent::Changed);
-        Ok(Some(group))
+        Ok(Some(undo))
     }
 
     /// Empties the Trash: everything in it deleted for good, after asking (`confirm.rs`).
@@ -416,9 +488,12 @@ impl Mail {
         // A missing thread can still be restored by undo (deleted drafts, held-out mail).
         // Only discard actions on the very messages this purge removed.
         let purged: std::collections::HashSet<_> = destroyed.iter().copied().collect();
-        self.undo_stack.retain_mut(|group| {
-            group.retain(|done| !purged.contains(&done.email_id));
-            !group.is_empty()
+        self.undo_stack.retain_mut(|undo| match undo {
+            Undo::Mail(group) => {
+                group.retain(|done| !purged.contains(&done.email_id));
+                !group.is_empty()
+            }
+            Undo::Contacts(_) => true,
         });
         cx.emit(MailEvent::Changed);
         Ok(destroyed.len())
@@ -1027,11 +1102,58 @@ fn log_moves(moved: &[Moved]) {
     }
 }
 
+/// Contact `id` to `to`'s drawer, their mail with them: approved (let in first if they're
+/// blocked, as `q` on their mail does); a new sender again (no longer approved, their mail where
+/// it is; blocked, let in: `Store::set_sender_blocked`); or blocked, all their mail to Blocked
+/// (as `e` on their mail does). `None` if they're in that drawer already, or gone.
+fn move_contact(store: &Store, id: ContactId, to: ContactStatus) -> Result<Option<ContactMove>> {
+    let Some(contact) = store.contact(id)? else {
+        return Ok(None);
+    };
+    if contact.status() == to {
+        return Ok(None);
+    }
+    let mut revert = vec![Revert::Sender {
+        contact: id,
+        approved: contact.approved,
+        news: contact.news,
+        blocked: contact.blocked,
+    }];
+    match to {
+        ContactStatus::Known | ContactStatus::New if contact.blocked => {
+            unblock_contact(store, id, &mut revert)?;
+            if to == ContactStatus::Known {
+                store.set_sender_approved(id, true)?;
+            }
+        }
+        ContactStatus::Known => store.set_sender_approved(id, true)?,
+        ContactStatus::New => store.set_sender_approved(id, false)?,
+        ContactStatus::Blocked => {
+            for refiled in store.set_sender_blocked(id, true)? {
+                if let Refiled::HeldOut(out) = &refiled {
+                    log_held_out(out, Mailbox::Blocked);
+                }
+                undo_refiled(refiled, &mut revert);
+            }
+        }
+    }
+    Ok(Some(ContactMove {
+        contact: id,
+        to,
+        revert,
+    }))
+}
+
 /// Puts back what an action changed, all of it or nothing.
 pub fn revert(store: &Store, done: &Done) -> Result<()> {
+    revert_all(store, &done.revert)
+}
+
+/// Puts back what changed (`reverts`, as it was before), all of it or nothing.
+fn revert_all(store: &Store, reverts: &[Revert]) -> Result<()> {
     store.in_transaction(|store| {
         // In reverse, so the messages a sender change moved go back after the sender.
-        for revert in done.revert.iter().rev() {
+        for revert in reverts.iter().rev() {
             match revert {
                 // Deleted for good since (from the Trash): nothing to put back.
                 Revert::Thread { id, .. } if store.thread_state(*id)?.is_none() => {}
@@ -1095,7 +1217,12 @@ fn unblock(store: &Store, sender: &Sender, revert: &mut Vec<Revert>) -> Result<V
     if !sender.blocked {
         return Ok(Vec::new());
     }
-    let refiled = store.set_sender_blocked(sender.contact_id, false)?;
+    unblock_contact(store, sender.contact_id, revert)
+}
+
+/// Unblocks contact `id` (`unblock`), noting what moved in `revert`. Returns what moved.
+fn unblock_contact(store: &Store, id: ContactId, revert: &mut Vec<Revert>) -> Result<Vec<Refiled>> {
+    let refiled = store.set_sender_blocked(id, false)?;
     for refiled in &refiled {
         if let Refiled::PutBack(back) = refiled {
             log_put_back(back);
@@ -1985,6 +2112,63 @@ mod tests {
         let sent = store.emails(Mailbox::Sent, 1).unwrap()[0].id;
         assert!(news(sent).is_none());
         assert!(news(EmailId(i64::MAX)).is_none());
+    }
+
+    #[test]
+    fn a_contact_moves_from_drawer_to_drawer_their_mail_with_them_and_back_on_undo() {
+        let store = store();
+        let id = first(&store, Mailbox::Inbox, |email| !email.sender_approved);
+        let address = store.email(id).unwrap().unwrap().from.email;
+        let contact = store.sender(&address).unwrap().unwrap().contact_id;
+        let status = |store: &Store| store.contact(contact).unwrap().unwrap().status();
+        let to = |status| move_contact(&store, contact, status).unwrap();
+        assert_eq!(status(&store), ContactStatus::New);
+        // Where they are already: nothing.
+        assert!(to(ContactStatus::New).is_none());
+        // Approved, their mail where it is; undone, a new sender again.
+        let approved = to(ContactStatus::Known).unwrap();
+        assert_eq!(approved.to, ContactStatus::Known);
+        assert_eq!(status(&store), ContactStatus::Known);
+        assert_eq!(place(&store, id), Mailbox::Inbox);
+        revert_all(&store, &approved.revert).unwrap();
+        assert_eq!(status(&store), ContactStatus::New);
+        // Blocked: their mail to Blocked.
+        let blocked = to(ContactStatus::Blocked).unwrap();
+        assert_eq!(status(&store), ContactStatus::Blocked);
+        assert_eq!(place(&store, id), Mailbox::Blocked);
+        // From there approved: let in, their mail back where it was; undone, blocked again.
+        let let_in = to(ContactStatus::Known).unwrap();
+        assert_eq!(status(&store), ContactStatus::Known);
+        assert_eq!(place(&store, id), Mailbox::Inbox);
+        revert_all(&store, &let_in.revert).unwrap();
+        assert_eq!(status(&store), ContactStatus::Blocked);
+        assert_eq!(place(&store, id), Mailbox::Blocked);
+        // Or a new sender: let in, not approved.
+        let new = to(ContactStatus::New).unwrap();
+        assert_eq!(status(&store), ContactStatus::New);
+        assert_eq!(place(&store, id), Mailbox::Inbox);
+        revert_all(&store, &new.revert).unwrap();
+        revert_all(&store, &blocked.revert).unwrap();
+        assert_eq!(status(&store), ContactStatus::New);
+        assert_eq!(place(&store, id), Mailbox::Inbox);
+
+        // An approved one a new sender again: not approved, their mail still in News.
+        let news = |store: &Store| store.sender("newsletter@dennikrano.sk").unwrap().unwrap();
+        let dennik = news(&store).contact_id;
+        let unapproved = move_contact(&store, dennik, ContactStatus::New)
+            .unwrap()
+            .unwrap();
+        let after = news(&store);
+        assert!(!after.approved && after.news && !after.blocked);
+        revert_all(&store, &unapproved.revert).unwrap();
+        assert!(news(&store).approved);
+        // One that's gone: nothing.
+        let gone = ContactId(i64::MAX);
+        assert!(
+            move_contact(&store, gone, ContactStatus::Known)
+                .unwrap()
+                .is_none()
+        );
     }
 
     #[test]
