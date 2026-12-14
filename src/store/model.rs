@@ -348,6 +348,9 @@ pub struct ContactEdit {
     /// Its addresses as typed, the primary first (`contacts::clean_addresses` tidies them).
     pub addresses: Vec<String>,
     pub picture: PictureEdit,
+    /// The language mail to them starts in, picked: a rule for each of their addresses
+    /// (`Store::set_contact_language`). None: the rules stay as they are.
+    pub language: Option<crate::spelling::Language>,
     /// Mine (`Contact::me`): my signature for each language, as written. Empty: as they are.
     pub signatures: Vec<(crate::spelling::Language, String)>,
 }

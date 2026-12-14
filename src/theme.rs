@@ -735,6 +735,7 @@ icons!(
     "eye-off",
     "file",
     "image-off",
+    "languages",
     "mail",
     "moon",
     "newspaper",

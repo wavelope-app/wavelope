@@ -1817,6 +1817,75 @@ fn i_am_never_blocked_moved_out_of_approved_or_put_in_the_news_and_merging_makes
 }
 
 #[test]
+fn a_language_picked_for_a_contact_is_where_mail_to_each_of_their_addresses_starts() {
+    let store = Store::open_in_memory().unwrap();
+    store.set_language_rule(".sk", Language::Slovak).unwrap();
+    store
+        .set_language_rule("jana@gmail.com", Language::Slovak)
+        .unwrap();
+    let id = store
+        .save_contact(&ContactEdit {
+            name: "Jana".into(),
+            addresses: vec!["jana@firma.sk".into(), "jana@gmail.com".into()],
+            ..Default::default()
+        })
+        .unwrap();
+    let jana = store.contact(id).unwrap().unwrap();
+    // Her primary's, .sk.
+    let rule = store.contact_language(&jana).unwrap().unwrap();
+    assert_eq!(
+        (rule.pattern.as_str(), rule.language),
+        (".sk", Language::Slovak)
+    );
+    assert_eq!(crate::languages::source(Some(&rule)), "for .sk");
+    // English picked: a rule for each address, the gmail one's changed.
+    let edit = |language| ContactEdit {
+        id: Some(id),
+        name: "Jana".into(),
+        addresses: jana.addresses.clone(),
+        language: Some(language),
+        ..Default::default()
+    };
+    store.save_contact(&edit(Language::EnglishUs)).unwrap();
+    for address in &jana.addresses {
+        assert_eq!(
+            store.language_rule_for(address).unwrap(),
+            Some(Language::EnglishUs),
+            "{address}"
+        );
+    }
+    let rule = store.contact_language(&jana).unwrap().unwrap();
+    assert_eq!(crate::languages::source(Some(&rule)), "for their address");
+    // Slovak again: the firma.sk address's rule goes (.sk has it), gmail's says Slovak.
+    store.save_contact(&edit(Language::Slovak)).unwrap();
+    let patterns: Vec<(String, Language)> = (store.language_rules().unwrap().into_iter())
+        .map(|rule| (rule.pattern, rule.language))
+        .collect();
+    assert_eq!(
+        patterns,
+        [
+            (".sk".to_string(), Language::Slovak),
+            ("jana@gmail.com".to_string(), Language::Slovak),
+        ]
+    );
+    // None picked, the rules stay as they are.
+    let mut kept = edit(Language::EnglishUs);
+    kept.language = None;
+    store.save_contact(&kept).unwrap();
+    assert_eq!(store.language_rules().unwrap().len(), 2);
+    // An address no rule has: none, the default.
+    let other = ContactEdit {
+        name: "Bob".into(),
+        addresses: vec!["bob@example.com".into()],
+        ..Default::default()
+    };
+    let bob = store.save_contact(&other).unwrap();
+    let bob = store.contact(bob).unwrap().unwrap();
+    assert_eq!(store.contact_language(&bob).unwrap(), None);
+    assert_eq!(crate::languages::source(None), "the default");
+}
+
+#[test]
 fn a_version_8_database_has_its_mail_in_one_mailbox_each() {
     let connection = Connection::open_in_memory().unwrap();
     connection

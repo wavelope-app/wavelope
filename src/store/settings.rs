@@ -6,7 +6,7 @@ use std::collections::HashSet;
 use anyhow::{Context as _, Result};
 use rusqlite::{OptionalExtension, params};
 
-use super::{ContactEdit, Store};
+use super::{Contact, ContactEdit, Store};
 use crate::address::{self, Address};
 use crate::languages::{self, Rule};
 use crate::spelling::{Language, WordList};
@@ -57,6 +57,29 @@ impl Store {
             .unwrap_or(Language::EnglishUs);
         if address::is_valid(&email) && was != language {
             self.set_language_rule(&email, language)?;
+        }
+        Ok(())
+    }
+
+    /// The language rule that gives mail to `contact` its language (`languages::rule_for`): the
+    /// one for their primary address. None: none does, the default.
+    pub fn contact_language(&self, contact: &Contact) -> Result<Option<Rule>> {
+        Ok(languages::rule_for(contact.primary(), &self.language_rules()?).cloned())
+    }
+
+    /// Mail to any of `addresses` (a contact's) starts in `language`: each address's own rule
+    /// goes, and where the others (a domain's, a top-level domain's) don't give it, an address
+    /// rule does.
+    pub(super) fn set_contact_language(
+        &self,
+        addresses: &[String],
+        language: Language,
+    ) -> Result<()> {
+        for address in addresses {
+            self.remove_language_rule(address)?;
+            if self.language_rule_for(address)? != Some(language) {
+                self.set_language_rule(address, language)?;
+            }
         }
         Ok(())
     }

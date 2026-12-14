@@ -40,6 +40,12 @@ pub fn normalize(pattern: &str) -> Option<String> {
 
 /// The language of the most specific rule matching `email`, if any.
 pub fn language_for(email: &str, rules: &[Rule]) -> Option<Language> {
+    rule_for(email, rules).map(|rule| rule.language)
+}
+
+/// The most specific rule matching `email`, if any: the address's own, else the longest
+/// matching domain's, else its top-level domain's.
+pub fn rule_for<'a>(email: &str, rules: &'a [Rule]) -> Option<&'a Rule> {
     let email = email.trim().to_lowercase();
     let domain = address::domain(&email);
     rules
@@ -54,10 +60,20 @@ pub fn language_for(email: &str, rules: &[Rule]) -> Option<Language> {
                 (domain == pattern || domain.ends_with(&format!(".{pattern}")))
                     .then_some(pattern.len() + 1)
             }?;
-            Some((specificity, rule.language))
+            Some((specificity, rule))
         })
         .max_by_key(|(specificity, _)| *specificity)
-        .map(|(_, language)| language)
+        .map(|(_, rule)| rule)
+}
+
+/// Where a contact's language comes from, on their card: `rule`'s pattern, matching their
+/// address (`for their address`, `for example.com`, `for .sk`); none, the default.
+pub fn source(rule: Option<&Rule>) -> String {
+    match rule {
+        Some(rule) if rule.pattern.contains('@') => "for their address".to_string(),
+        Some(rule) => format!("for {}", rule.pattern),
+        None => "the default".to_string(),
+    }
 }
 
 #[cfg(test)]

@@ -1,10 +1,10 @@
 //! Editing a contact (`i` on their page or on the index), or adding one: their name and their
 //! addresses, the primary first (another made the primary, one taken off, one added in the empty
-//! field at the end). Return, ⌘S or ⌘Return saves it (or Save); Escape (or Cancel) leaves it,
-//! nothing saved. An address that's someone else's says so as it's typed, and isn't saved: an
-//! address is one contact's (merging makes two contacts one: `m` on the index). Mine
-//! (`Contact::me`) has my signatures, one for each language, Return a new line in them (⌘S
-//! saves).
+//! field at the end), and the language mail to them starts in (a click picks the next one). Return,
+//! ⌘S or ⌘Return saves it (or Save); Escape (or Cancel) leaves it, nothing saved. An address
+//! that's someone else's says so as it's typed, and isn't saved: an address is one contact's
+//! (merging makes two contacts one: `m` on the index). Mine (`Contact::me`) has my signatures in
+//! place of a language, one for each, Return a new line in them (⌘S saves).
 //! Their picture: chosen in macOS's panel (a click on it, or Choose…), or an image dropped on it,
 //! moved and zoomed under a circle (`picture_crop.rs`), what's in the circle kept small and
 //! square (`contact_picture.rs`) as they're saved; Remove takes it off.
@@ -24,12 +24,13 @@ use crate::avatars;
 use crate::contact_picture;
 use crate::contacts;
 use crate::debug_log;
+use crate::languages;
 use crate::layout::{self, Layout};
 use crate::mail;
 use crate::mail_list::SHEET_PADDING_X;
 use crate::margin;
 use crate::picture_crop::{PictureCrop, PictureCropEvent};
-use crate::spelling::Language;
+use crate::spelling::{self, Language};
 use crate::store::{Contact, ContactEdit, ContactId, PictureEdit, Store};
 use crate::text_field::{self, TextField, TextFieldEvent};
 use crate::theme::{self, Theme, theme, ui_px};
@@ -72,6 +73,11 @@ pub struct ContactEditor {
     addresses: Vec<AddressField>,
     /// What's done to their picture as it's saved, and the picture shown (as it is, or chosen).
     picture: PictureEdit,
+    /// The language mail to them starts in, picked (a click on it); none, as the rules have it
+    /// for their primary address (as it's typed).
+    language: Option<Language>,
+    /// The language rules, as they were as it opened.
+    rules: Vec<languages::Rule>,
     /// Mine: my signature for each language, being written.
     signatures: Vec<(Language, Entity<TextField>)>,
     shown: Option<Arc<Image>>,
@@ -143,6 +149,7 @@ impl ContactEditor {
         );
         let scroll = ScrollHandle::new();
         let store = cx.global::<Store>();
+        let rules = store.language_rules().unwrap_or_default();
         // Mine: my signatures, each spellchecked in its language.
         let signatures: Vec<(Language, String)> = match &contact {
             Some(contact) if contact.me => store
@@ -176,6 +183,8 @@ impl ContactEditor {
             company,
             addresses: Vec::new(),
             picture: PictureEdit::Keep,
+            language: None,
+            rules,
             signatures,
             shown,
             error: None,
@@ -236,6 +245,29 @@ impl ContactEditor {
         self.contact.as_ref().is_some_and(|contact| contact.me)
     }
 
+    /// The language mail to them starts in, as it's shown: the one picked, or the rules' for
+    /// their primary address as it's typed (`None`: no rule has one, the default).
+    fn language(&self, cx: &App) -> (Language, Option<&languages::Rule>) {
+        if let Some(language) = self.language {
+            return (language, None);
+        }
+        let primary = (self.addresses.first())
+            .map(|address| address.field.read(cx).text().to_string())
+            .unwrap_or_default();
+        match languages::rule_for(&primary, &self.rules) {
+            Some(rule) => (rule.language, Some(rule)),
+            None => (spelling::default_language(cx), None),
+        }
+    }
+
+    /// A click on the language: the next one, mail to them starting in it once they're saved.
+    fn next_language(&mut self, cx: &mut Context<Self>) {
+        let next = self.language(cx).0.next();
+        self.language = Some(next);
+        debug_log(format_args!("picked {} for the contact", next.code()));
+        cx.notify();
+    }
+
     fn step_field(&mut self, forward: bool, window: &mut Window, cx: &mut Context<Self>) {
         let fields = self.fields();
         let at = fields
@@ -292,6 +324,7 @@ impl ContactEditor {
                 .map(|address| address.field.read(cx).text().to_string())
                 .collect(),
             picture: self.picture.clone(),
+            language: self.language,
             signatures: (self.signatures.iter())
                 .map(|(language, field)| (*language, field.read(cx).text().to_string()))
                 .collect(),
@@ -528,6 +561,51 @@ impl ContactEditor {
             .into_any_element()
     }
 
+    /// The language mail to them starts in: a button showing it, a click picking the next one,
+    /// and where it comes from while none's picked (`languages::source`).
+    fn render_language(&self, theme: &Theme, cx: &mut Context<Self>) -> AnyElement {
+        let (language, rule) = self.language(cx);
+        let note = match self.language {
+            Some(_) => "Mail to them starts in it.".to_string(),
+            None => format!("Mail to them starts in it: {}.", languages::source(rule)),
+        };
+        div()
+            .flex()
+            .items_center()
+            .gap(px(12.))
+            .child(
+                div()
+                    .id("contact language")
+                    .relative()
+                    .flex_none()
+                    .flex()
+                    .items_center()
+                    .gap(px(6.))
+                    .px(px(12.))
+                    .py(px(6.))
+                    .rounded(px(8.))
+                    .border_1()
+                    .border_color(theme.border)
+                    .bg(theme.surface)
+                    .cursor_pointer()
+                    .hover(|style| style.bg(theme.hover))
+                    .text_size(ui_px(15.))
+                    .on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.next_language(cx)))
+                    .child(icon("icons/languages.svg", 15., theme.icon))
+                    .child(language.label())
+                    .child(icon("icons/chevron-down.svg", 13., theme.icon))
+                    .child(position("contact language".into())),
+            )
+            .child(
+                div()
+                    .min_w_0()
+                    .text_size(ui_px(13.))
+                    .text_color(theme.secondary_text)
+                    .child(note),
+            )
+            .into_any_element()
+    }
+
     /// My signatures, one for each language, under its name.
     fn render_signatures(&self, theme: &Theme) -> AnyElement {
         div()
@@ -655,8 +733,8 @@ impl Render for ContactEditor {
             None => "New contact",
         };
         let addresses = self.render_addresses(&theme, cx);
-        // Mine, my signatures.
-        let last = mine.then(|| {
+        // Mine, my signatures; anyone else's, their language.
+        let last = if mine {
             div()
                 .child(div().h(px(20.)))
                 .child(label(
@@ -664,7 +742,12 @@ impl Render for ContactEditor {
                     &theme,
                 ))
                 .child(self.render_signatures(&theme))
-        });
+        } else {
+            div()
+                .child(div().h(px(20.)))
+                .child(label("Language", &theme))
+                .child(self.render_language(&theme, cx))
+        };
         let picture = self.render_picture(&theme, cx);
         let buttons = self.render_buttons(cx);
         let sheet = div()
@@ -704,7 +787,7 @@ impl Render for ContactEditor {
                         &theme,
                     ))
                     .child(addresses)
-                    .children(last)
+                    .child(last)
                     .children(self.error.clone().map(|error| {
                         div()
                             .mt(px(14.))

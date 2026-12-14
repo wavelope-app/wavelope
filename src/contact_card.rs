@@ -1,8 +1,8 @@
 //! A contact's card: their picture, their name, the company they're with (if it's written on
 //! them) and their addresses (the primary first; text to select and copy, read-only
-//! `TextField`s), what they are (known, a new sender, blocked), and where their mail goes, the
-//! Inbox or News, a switch; Edit (`contact_editor.rs`). Mine (`Contact::me`) says it's me, and has
-//! my signatures in place of the switch.
+//! `TextField`s), what they are (known, a new sender, blocked), the language mail to them starts
+//! in, and where their mail goes, the Inbox or News, a switch; Edit (`contact_editor.rs`). Mine
+//! (`Contact::me`) says it's me, and has my signatures in place of the switch and the language.
 //!
 //! It heads their page (`Kind::Page`: the main list in `ListMode::Contact`, their mail under it),
 //! where a new sender's has Approve and Block too, a blocked one's Approve: `q` and `e` there,
@@ -18,11 +18,12 @@ use gpui::{
 
 use crate::LogErr;
 use crate::keys::{ApproveSender, Block, EditContact};
+use crate::languages;
 use crate::layout;
 use crate::mail;
 use crate::mail_list::SHEET_PADDING_X;
 use crate::margin;
-use crate::spelling::Language;
+use crate::spelling::{self, Language};
 use crate::store::{Contact, ContactId, ContactStatus, Store};
 use crate::text_field::TextField;
 use crate::theme::{self, Theme, UI_SCALE, theme, ui_px};
@@ -125,11 +126,18 @@ pub fn height(contact: &Contact, signatures: &[(Language, String)]) -> f32 {
     } else {
         0.
     };
+    // Anyone else's, the language mail to them starts in, under what they are.
+    let language = if contact.me {
+        0.
+    } else {
+        PAGE.status_line_height
+    };
     let who = PAGE.name_line_height
         + company
         + lines * PAGE.address_line_height
         + PAGE.status_gap
-        + PAGE.status_line_height;
+        + PAGE.status_line_height
+        + language;
     let signatures = if contact.me {
         signatures_height(signatures)
     } else {
@@ -225,6 +233,9 @@ pub struct ContactCard {
     addresses: Vec<Entity<TextField>>,
     /// Mine, on my page: my signatures, in `Language::ALL`'s order.
     signatures: Vec<(Language, String)>,
+    /// Anyone else's: the language mail to them starts in, and where that comes from
+    /// (`languages::source`).
+    language: Option<(Language, String)>,
 }
 
 impl ContactCard {
@@ -248,6 +259,7 @@ impl ContactCard {
             company,
             addresses: Vec::new(),
             signatures: Vec::new(),
+            language: None,
         };
         card.set(card.contact.clone(), cx);
         card
@@ -285,6 +297,14 @@ impl ContactCard {
                 .unwrap_or_default(),
             _ => Vec::new(),
         };
+        self.language = (!contact.me).then(|| {
+            let rule = (store.contact_language(&contact))
+                .log_err("read the contact's language")
+                .flatten();
+            let language =
+                (rule.as_ref()).map_or_else(|| spelling::default_language(cx), |r| r.language);
+            (language, languages::source(rule.as_ref()))
+        });
         self.contact = contact;
         cx.notify();
     }
@@ -417,6 +437,37 @@ fn render(card: &ContactCard, cx: &mut Context<ContactCard>) -> AnyElement {
                     .child(meaning),
             )
         });
+    // Anyone else's, the language mail to them starts in, and on their page where that's from.
+    let language = card.language.as_ref().map(|(language, source)| {
+        div()
+            .h(px(size.status_line_height))
+            .flex()
+            .items_center()
+            .gap(px(7.))
+            .text_size(px(size.status_size))
+            .child(icon(
+                "icons/languages.svg",
+                size.status_size + 1.,
+                theme.secondary_text,
+            ))
+            .child(
+                div()
+                    .flex_none()
+                    .font_weight(gpui::FontWeight::MEDIUM)
+                    .text_color(theme.text)
+                    .child(language.label())
+                    .child(position(card.spot("language on the card", "language"))),
+            )
+            .when(!hovering, |this| {
+                this.child(ui::name_dot(theme)).child(
+                    div()
+                        .min_w_0()
+                        .truncate()
+                        .text_color(theme.secondary_text)
+                        .child(SharedString::from(source.clone())),
+                )
+            })
+    });
     let picture = margin::picture_of(size.picture, crate::avatars::of(contact.id, cx), theme);
     let picture = if hovering {
         // Over a page, their picture opens their page.
@@ -445,7 +496,8 @@ fn render(card: &ContactCard, cx: &mut Context<ContactCard>) -> AnyElement {
             .child(name)
             .children(company)
             .children(addresses)
-            .child(status_line),
+            .child(status_line)
+            .children(language),
     );
     let rule = div().my(px(size.rule_gap)).h(px(1.)).bg(theme.separator);
     let sheet = div()
@@ -781,7 +833,7 @@ mod tests {
     }
 
     #[test]
-    fn my_card_is_taller_with_each_line_of_my_signatures() {
+    fn my_card_has_no_language_and_is_taller_with_each_line_of_my_signatures() {
         let mut me = Contact {
             id: ContactId(1),
             name: "Me".into(),
@@ -795,8 +847,10 @@ mod tests {
             has_picture: false,
             me: false,
         };
+        let theirs = height(&me, &[]);
         me.me = true;
         let mine = height(&me, &[]);
+        assert!((theirs - mine - PAGE.status_line_height).abs() < 0.01);
         let signatures = [
             (Language::EnglishUs, "Best regards,\nMe\n".to_string()),
             (Language::Slovak, String::new()),

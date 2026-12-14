@@ -1,7 +1,8 @@
 //! Editing a contact: `i` on their page (or the card's Edit, or on the index), their name, another
 //! address (the empty field at the end grows another), the primary made another, one taken off,
 //! what's wrong said and nothing saved, Escape leaving it; an address that's someone else's
-//! refused (an address is one contact's: merging is `merge`'s); her picture, an image dropped on it (choosing one is macOS's panel,
+//! refused (an address is one contact's: merging is `merge`'s); her language, on her card and
+//! picked in the editor; her picture, an image dropped on it (choosing one is macOS's panel,
 //! which nothing reaches off screen), and taken off; a contact added by hand (New contact, `n`).
 
 use std::time::Duration;
@@ -157,6 +158,41 @@ pub fn run(ui: &mut Ui) -> Checked {
     )?;
     let listed = ui.at(&format!("contact {jana} in the list")).is_some();
     ui.check("Jana selected there", listed)?;
+
+    ui.step(
+        "Her language on her card: Slovenčina, for .sk; the editor's Language picks English, a \
+         rule for her address as she's saved, her card saying so",
+    );
+    let rule = "select language from language_rules where pattern = 'jana.novakova@zoznam.sk'";
+    ui.key_logs(
+        "enter",
+        "Return opens her page",
+        &format!("showed contact {jana}"),
+    )?;
+    ui.wait(Duration::from_millis(300));
+    let language = ui.at("language on the card");
+    let status = ui.at("address 0 on the card");
+    ui.check(
+        "her language on her card, under her address",
+        matches!((status, language), (Some(a), Some(l)) if a.1 < l.1),
+    )?;
+    ui.shot("language");
+    ui.key_logs("i", "i edits her", &format!("editing contact {jana}"))?;
+    let button = ui
+        .at("contact language")
+        .expect("her language in the editor");
+    ui.log_mark();
+    ui.click(button);
+    let picked = ui.log_since("picked en_US for the contact");
+    ui.check("a click picks the next: English", picked)?;
+    ui.wait(Duration::from_millis(300));
+    ui.shot("language-picked");
+    ui.key_logs("cmd-s", "⌘S saves it", &format!("saved contact {jana}"))?;
+    let saved = ui.sql(rule);
+    ui.equals("mail to her starts in English", saved.as_str(), "en_US")?;
+    ui.wait(Duration::from_millis(300));
+    ui.shot("language-saved");
+    ui.key_logs("escape", "Escape: the index", "showed contacts")?;
 
     ui.step(
         "Her picture: an image dropped on it, moved and zoomed under a circle, what's in it kept \

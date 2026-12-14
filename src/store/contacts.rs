@@ -361,7 +361,8 @@ impl Store {
     /// (`contacts::clean_addresses`: an error says what's wrong with them), the first its primary.
     /// An address is one contact's: another's is refused, and nothing saved (merging makes two
     /// contacts one: `merge_contacts`). One taken off, that has written, is a contact of its own
-    /// again, as this one was. My signatures are saved with mine. Returns its id.
+    /// again, as this one was. A language picked, mail to each of their addresses starts in it
+    /// (`set_contact_language`); my signatures, with mine. Returns its id.
     pub fn save_contact(&self, edit: &ContactEdit) -> Result<ContactId> {
         let addresses =
             contacts::clean_addresses(&edit.addresses).map_err(|error| anyhow!(error))?;
@@ -432,6 +433,9 @@ impl Store {
                         )?;
                     }
                 }
+            }
+            if let Some(language) = edit.language {
+                store.set_contact_language(&addresses, language)?;
             }
             for (language, signature) in &edit.signatures {
                 store.set_signature(*language, signature)?;
