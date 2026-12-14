@@ -315,8 +315,12 @@ pub fn run(ui: &mut Ui) -> Checked {
     let place = ui.mailbox_of(dinner);
     ui.equals("her news back in the inbox", place.as_str(), "inbox")?;
 
-    ui.step("A message opened from her page goes back to it, and the page back to the index");
+    ui.step(
+        "A message opened from her page is under the Inbox, its drawers over it, its own pulled \
+         out; what the keys do to it goes there",
+    );
     ui.key("g");
+    ui.log_mark();
     ui.key_logs(
         "enter",
         "Return opens her newest",
@@ -324,16 +328,73 @@ pub fn run(ui: &mut Ui) -> Checked {
     )?;
     let pulled_out = ui.pulled_out();
     ui.equals(
-        "Contacts' drawers over it, hers pulled out",
+        "the Inbox's drawers over it, Sort through pulled out",
         pulled_out.as_str(),
-        "approved",
+        "inbox",
     )?;
+    let tab = ui.log_since("open tab: inbox");
+    ui.check("the Inbox's tab open", tab)?;
+    ui.wait(Duration::from_millis(600));
+    ui.shot("contact-message");
+    ui.log_mark();
+    ui.key("d");
+    let flew = ui.log_since(&format!("flew email {dinner} to later"));
+    ui.check("d: into Get back to's drawer, there on the page", flew)?;
+    let came_up = ui.log_since("came up");
+    ui.check("no drawer coming up for it", !came_up)?;
+    let on = ui.log_since(&format!("opened email {photos}"));
+    ui.check("on to her next message, as from any list", on)?;
+    ui.wait(Duration::from_millis(1300));
+    let pulled_out = ui.pulled_out();
+    ui.equals(
+        "the archive's pulled out, its",
+        pulled_out.as_str(),
+        "archive",
+    )?;
+    ui.key_logs(
+        "cmd-z",
+        "⌘Z: back in Sort through, its page back",
+        &format!("opened email {dinner}"),
+    )?;
+    let place = ui.mailbox_of(dinner);
+    ui.equals("in the inbox again", place.as_str(), "inbox")?;
+    ui.wait(Duration::from_millis(1300));
+
+    ui.step("Back from it goes back to her page, in Contacts, and the page back to the index");
+    ui.log_mark();
     ui.key_logs("escape", "Escape: back to her page", "showed list")?;
+    let tab = ui.log_since("open tab: contacts");
+    ui.check("the Contacts tab open again", tab)?;
+    let pulled_out = ui.pulled_out();
+    ui.equals("her drawer pulled out", pulled_out.as_str(), "approved")?;
     let selected = ui.selected();
     ui.equals("her message still selected", selected, Some(dinner))?;
     ui.key_logs("escape", "Escape again: the index", "showed contacts")?;
     let listed = ui.at(&format!("contact {jana} in the list")).is_some();
     ui.check("Jana selected there", listed)?;
+
+    ui.step("A newsletter opened from its sender's page is under News, its drawers over it");
+    let dennik = id_of(ui, "newsletter@dennikrano.sk");
+    ui.key_logs("g", "g: Denník Ráno", &format!("selected contact {dennik}"))?;
+    ui.key_logs(
+        "enter",
+        "Return: their page",
+        &format!("showed contact {dennik}"),
+    )?;
+    ui.log_mark();
+    ui.key_logs("enter", "Return: their newest", "opened email ")?;
+    let pulled_out = ui.pulled_out();
+    ui.equals(
+        "News's drawers over it, the latest news pulled out",
+        pulled_out.as_str(),
+        "news",
+    )?;
+    let tab = ui.log_since("open tab: news");
+    ui.check("News's tab open", tab)?;
+    ui.wait(Duration::from_millis(600));
+    ui.shot("contact-newsletter");
+    ui.key_logs("escape", "Escape: back to their page", "showed list")?;
+    ui.key_logs("escape", "and to the index", "showed contacts")?;
 
     ui.step("A new sender's name, picture or address beside their message opens their page; back goes back to the message");
     ui.key_logs("cmd-1", "⌘1: the Inbox", "showed tab inbox")?;

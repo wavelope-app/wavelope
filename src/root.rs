@@ -515,7 +515,7 @@ impl Root {
         window.focus(&view.focus_handle(cx), cx);
         let landing = self.landing.clone();
         // A tab's drawers are over its message's pages here (`root/drawers.rs`).
-        let under_drawers = self.drawers_over_mail().is_some();
+        let under_drawers = self.drawers_over_mail(cx).is_some();
         view.update(cx, |view, _| {
             view.set_landing(landing);
             view.set_under_drawers(under_drawers);
@@ -553,14 +553,29 @@ impl Root {
     }
 
     /// The toolbar's tab open: the one the list open is under (from drawer to drawer, the
-    /// same), Contacts, or Writings, for a message being written on a page of its own.
-    fn open_tab(&self) -> Tab {
+    /// same), Contacts, or Writings, for a message being written on a page of its own; for a
+    /// message opened from a contact's page, the one its thread is under (`contact_message_tab`).
+    fn open_tab(&self, cx: &App) -> Tab {
         if matches!(self.page, Page::Compose { .. }) {
             Tab::Writings
+        } else if let Some(tab) = self.contact_message_tab(cx) {
+            tab
         } else if self.in_contacts {
             Tab::Contacts
         } else {
             Tab::of(self.tab)
+        }
+    }
+
+    /// A message opened from a contact's page is under the tab its thread is (the Inbox, or News
+    /// for a newsletter in News's drawers), with that tab's drawers over it, its own pulled out:
+    /// what the keys do to it goes there. Back (Escape) is still their page, in Contacts.
+    fn contact_message_tab(&self, cx: &App) -> Option<Tab> {
+        match &self.page {
+            Page::Email(view) if self.in_contacts => {
+                Some(view.read(cx).drawer().map_or(Tab::Inbox, Tab::of))
+            }
+            _ => None,
         }
     }
 
@@ -1359,9 +1374,11 @@ impl Root {
     // MARK: Tabs
 
     /// Tab, ⇧Tab: the tab's next drawer (or the one before), and around
-    /// (`Mailbox::step_drawer`). In Contacts, from the group pulled out (or the index's last).
+    /// (`Mailbox::step_drawer`). In Contacts, from the group pulled out (or the index's last); on
+    /// a message opened from a contact's page, from its thread's drawer.
     fn step_drawer(&mut self, forward: bool, window: &mut Window, cx: &mut Context<Self>) {
-        if self.open_tab() == Tab::Contacts {
+        let open = self.open_tab(cx);
+        if open == Tab::Contacts {
             let group = match self.pulled_out(Tab::Contacts, cx) {
                 Some(Drawer::Contacts(group)) => group,
                 _ => self.contacts.read(cx).group(),
@@ -1370,10 +1387,11 @@ impl Root {
             return;
         }
         // Search results have the Inbox drawers even when opened from News or Writings.
-        let current = if self.searching && Tab::of(self.tab) != Tab::Inbox {
-            Mailbox::Inbox
-        } else {
-            self.tab
+        let current = match self.pulled_out(open, cx) {
+            Some(Drawer::Mail(drawer)) if self.in_contacts => drawer,
+            _ if self.in_contacts => open.mailbox().unwrap_or(Mailbox::Inbox),
+            _ if self.searching && Tab::of(self.tab) != Tab::Inbox => Mailbox::Inbox,
+            _ => self.tab,
         };
         let next = current.step_drawer(forward);
         if next != current {
@@ -1384,7 +1402,7 @@ impl Root {
     /// ⌥Tab, ⇧⌥Tab: the toolbar's next tab (or the one before), and around, Contacts the last;
     /// each opens on its first list (`Tab::step`, `Tab::mailbox`).
     fn step_tab(&mut self, forward: bool, window: &mut Window, cx: &mut Context<Self>) {
-        self.show_tab(self.open_tab().step(forward), window, cx);
+        self.show_tab(self.open_tab(cx).step(forward), window, cx);
     }
 
     // MARK: Search, menus, going back
@@ -1805,7 +1823,7 @@ impl Root {
         window: &Window,
         cx: &mut Context<Self>,
     ) -> AnyElement {
-        let open = self.open_tab();
+        let open = self.open_tab(cx);
         let now = crate::now(cx);
         // Another tab open since the pill was drawn: it slides over from where it was.
         log_open_tab(open);

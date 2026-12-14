@@ -13,8 +13,9 @@
 //! search results (the Inbox's), and a message's page from any of them; Writings' over a message
 //! being written on a page of its own; not while a reply's being written at the bottom of a
 //! thread. Contacts' are its groups, Approved, New senders and Blocked, white too, sharing the
-//! row, each with the keys that open it from anywhere (⌘⇧A, ⌘⇧S, ⌘⇧D): over the index, a
-//! contact's page and a message opened from it.
+//! row, each with the keys that open it from anywhere (⌘⇧A, ⌘⇧S, ⌘⇧D): over the index and a
+//! contact's page. A message opened from a contact's page has its thread's tab's drawers instead
+//! (the Inbox's, or News's for a newsletter), as a message opened from that tab would.
 //!
 //! They're level, in their full color, a little shadow under each ("Level"), but on a drawer's
 //! list, where that drawer is pulled out: taller, a shadow under it on the page; and on a
@@ -331,10 +332,12 @@ pub(super) fn log_pulled_out(out: Option<Drawer>) {
 
 impl Root {
     /// The tab whose drawers are over a list or a message's page here: the Inbox's over the
-    /// search's; Contacts' over a contact's page and a message opened from it; else the tab it's
-    /// under.
-    pub(super) fn drawers_over_mail(&self) -> Option<Tab> {
-        let tab = if self.in_contacts {
+    /// search's; Contacts' over a contact's page, and over a message opened from it its thread's
+    /// tab's (`contact_message_tab`); else the tab it's under.
+    pub(super) fn drawers_over_mail(&self, cx: &App) -> Option<Tab> {
+        let tab = if let Some(tab) = self.contact_message_tab(cx) {
+            tab
+        } else if self.in_contacts {
             Tab::Contacts
         } else if self.searching {
             Tab::Inbox
@@ -350,9 +353,9 @@ impl Root {
     /// the bottom of a thread: the keys go to the reply then, not the mail.
     pub(super) fn drawers_shown(&self, cx: &App) -> Option<Tab> {
         match &self.page {
-            Page::List => self.drawers_over_mail(),
+            Page::List => self.drawers_over_mail(cx),
             Page::Email(view) if view.read(cx).writing_reply() => None,
-            Page::Email(_) => self.drawers_over_mail(),
+            Page::Email(_) => self.drawers_over_mail(cx),
             Page::Compose { .. } => Some(Tab::Writings),
             Page::Contacts => Some(Tab::Contacts),
             Page::Settings(_) | Page::EditContact { .. } => None,
@@ -364,20 +367,20 @@ impl Root {
     }
 
     /// The drawer pulled out among `tab`'s: a drawer's list open, it; a message's page, the
-    /// drawer its thread is in, or else the list it was opened from (Sent). In Contacts, the
-    /// group the index shows (not its search), or on a contact's page, and a message opened
-    /// from it, theirs. The others, and anywhere else all of them, are level.
+    /// drawer its thread is in, or else the list it was opened from (Sent; not a contact's page).
+    /// In Contacts, the group the index shows (not its search), or on a contact's page, theirs.
+    /// The others, and anywhere else all of them, are level.
     pub(super) fn pulled_out(&self, tab: Tab, cx: &App) -> Option<Drawer> {
         if tab == Tab::Contacts {
             let group = match &self.page {
                 Page::Contacts if !self.searching => Some(self.contacts.read(cx).group()),
-                Page::List | Page::Email(_) => self.list.read(cx).contact().map(Contact::status),
+                Page::List => self.list.read(cx).contact().map(Contact::status),
                 _ => None,
             };
             return group.map(Drawer::Contacts);
         }
         let drawers = tab.drawers();
-        let opened_from = (!self.searching).then_some(self.tab);
+        let opened_from = (!self.searching && !self.in_contacts).then_some(self.tab);
         let out = match &self.page {
             Page::List => opened_from,
             Page::Email(view) => (view.read(cx).drawer())
@@ -400,7 +403,7 @@ impl Root {
     pub(super) fn keep_visit(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let now = crate::now(cx);
         let home = self.drawers_shown(cx);
-        let section = (self.open_tab(), home);
+        let section = (self.open_tab(cx), home);
         if let Some(visit) = &self.visit
             && visit.section != section
         {
