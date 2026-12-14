@@ -13,12 +13,20 @@ Waterway from Phase 5.4 onward. See [TASK.md](TASK.md) for the brief and Git his
 - [ ] Map the actual plain text and HTML parts into `insert_incoming`, including `format=flowed`. Handle HTML-only mail and inline content IDs. Replace `mock_blobs` with background downloads for attachments and inline images. Show download progress and preserve the log checks.
 - [ ] Keep the server's full mailbox set per message so a move preserves unrelated labels. Map News (and its archive and Read later), Get back to and Blocked by name. Show unknown folders in the archive and leave them alone until sorted.
 - [ ] Reconcile moves from another client with `threads.mailbox` using the newest incoming message and the Spam and Blocked exceptions. Apply the same filing differences on updates that insertion already queues on arrival.
-- [ ] Extend draft revision coalescing to other changes per message. Test send ordering, undo and protection of locally changed fields during import. Track attempts and errors so one failed message can't stall the queue. Retry offline work and clear acknowledged changes.
+- [ ] Test send ordering, undo and protection of locally changed fields against the server during import. Treat pending deletions as skipped server records when implementing upsert. Track attempts and errors so one failed message can't stall the queue. Retry offline work and clear acknowledged changes.
 - [ ] Use `Email/set` and `EmailSubmission/set`. Check Message-ID after a timeout before retrying a send. Preserve reply headers. Sync drafts and test undo after the server deletes a draft.
 - [ ] Preserve keywords including `$seen`, `$answered`, `$forwarded`, `$flagged`, `$junk` and `$notjunk`. Not spam (`q` in Spam) should set `$notjunk` and clear `$junk`; `spam_from` and `contacts.spam` stay local. Decide how to sync contact flags and whether Sent recipients start approved.
 - [ ] Bound `MailList::reload` around the selection. Page Sort through and Get back to or show when the drawer count exceeds `INBOX_LIMIT`.
 
 ## Done
+
+### 2026-12-14 — Review before JMAP
+
+- [x] Preserve malformed recipient entries through editing and reject them on send. Parse To and Cc separately when replying. Keep imported messages with malformed senders readable without using those addresses for contacts or automatic replies. A claimed From address cannot fill an empty name on Me. Read remote content permissions from one database snapshot, including the stored role and sender.
+- [x] Check server Email IDs against [RFC 8620 §1.2](https://www.rfc-editor.org/rfc/rfc8620.html#section-1.2). Refuse reimport during a pending deletion. Migration 22 indexes the queue by change for that lookup. A new read-state, mailbox or draft revision replaces earlier pending values of that kind for the same message with a fresh ID. Existing queues are left intact until a replacement is written.
+- [x] Queue filing differences after joining a thread. Keep drafts on their own threads and roll back a whole batch of message moves on error. Clear the old HTML and remote image count on editing an imported draft.
+- [x] Reproduced the archive failure. A date heading made the adjacent rows 155 points apart, beyond the fixed 150-point limit. Check either valid spacing using the layout constants and allow for rounding both positions.
+- Tests passed with 351 unit tests, including the version 21 upgrade and two file-backed connections checking visibility and late acknowledgements, 1365 off-screen checks and 261 VM checks across core, sent-thread, spam, new-sender, contacts, settings and attachment. Inspected archive, recipient, reply, sent thread and spam screenshots. VM results are in `target/e2e-vm/20261214-151311/`. Formatting and Clippy passed with and without UI test support. Live server sync remains in Phase 6.
 
 ### 2026-12-14 — Addresses in the app's font, Name <email> (branch `phase-5.9`)
 
