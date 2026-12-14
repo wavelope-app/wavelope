@@ -1733,12 +1733,7 @@ mod tests {
         );
         assert_eq!(
             store.pending_changes(id).unwrap(),
-            [
-                "mailbox=read_later",
-                "mailbox=news_archive",
-                "seen=1",
-                "mailbox=news"
-            ]
+            ["seen=1", "mailbox=news"]
         );
         for done in [&latest, &archived, &later] {
             revert(&store, done).unwrap();

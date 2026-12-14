@@ -562,6 +562,8 @@ pub(super) const MIGRATIONS: &[&str] = &[
      WHERE NOT EXISTS (SELECT 1 FROM contact_addresses WHERE address = identity.address);
      DROP TABLE identity;
      DELETE FROM settings WHERE key IN ('identity_name', 'identity_email');",
+    // 22. Check a server ID against pending deletions without scanning the offline queue.
+    "CREATE INDEX pending_changes_by_change ON pending_changes (change);",
 ];
 
 /// Takes the database to version `to` with `sql`, in one transaction, which it commits only if

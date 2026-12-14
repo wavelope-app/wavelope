@@ -22,19 +22,9 @@ impl Store {
     ) -> Result<EmailId> {
         self.in_transaction(|store| {
             let id = store.write_draft(id, draft, at)?;
-            store.replace_draft_change(id, Change::Draft)?;
+            store.record_change(id, Change::Draft)?;
             Ok(id)
         })
-    }
-
-    // Give each revision a fresh queue ID. A late acknowledgement of an earlier save
-    // must leave this revision pending. Sending supersedes the last save too.
-    fn replace_draft_change(&self, id: EmailId, change: Change) -> Result<()> {
-        self.connection.execute(
-            "DELETE FROM pending_changes WHERE email_id = ?1 AND change = ?2",
-            params![id, Change::Draft.code()],
-        )?;
-        self.record_change(id, change)
     }
 
     fn write_draft(
@@ -49,7 +39,8 @@ impl Store {
                 let updated = self.connection.execute(
                     "UPDATE emails SET to_addresses = ?2, cc_addresses = ?3, subject = ?4,
                          body = ?5, language = ?6, received_at = ?7, from_name = ?8,
-                         from_address = ?9, preview = ?10, rich = ?11, bcc_addresses = ?12
+                         from_address = ?9, preview = ?10, rich = ?11, bcc_addresses = ?12,
+                         html = NULL, remote_images = 0
                      WHERE id = ?1 AND role = 'draft'
                        AND (SELECT mailbox FROM threads WHERE id = thread_id) IS NOT 'trash'",
                     params![
@@ -305,7 +296,7 @@ impl Store {
                     references
                 ],
             )?;
-            store.replace_draft_change(id, Change::Send)?;
+            store.record_change(id, Change::Send)?;
             if let Some(original) = email.in_reply_to {
                 store.join_thread_of(id, original)?;
             }

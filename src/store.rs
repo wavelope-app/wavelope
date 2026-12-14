@@ -199,6 +199,11 @@ impl Store {
     }
 
     fn insert_incoming_now(&self, email: &Incoming) -> Result<EmailId> {
+        if let Some(server_id) = &email.jmap_id
+            && self.pending_destroy(server_id)?
+        {
+            bail!("message is pending deletion");
+        }
         let role = match email.mailbox {
             Mailbox::Sent => Role::Sent,
             Mailbox::Drafts => Role::Draft,
@@ -230,6 +235,9 @@ impl Store {
         let joins = email
             .thread
             .filter(|_| role != Role::Draft && mailbox != Mailbox::Trash);
+        if let Some(thread) = joins {
+            self.check_join_target(thread)?;
+        }
         let thread = match joins {
             Some(thread) if role == Role::Received => self.thread_for_incoming(
                 thread,
@@ -287,12 +295,29 @@ impl Store {
         if role == Role::Received && joins == Some(thread) {
             self.file_into(thread, id, mailbox, email.mailbox, approved)?;
         }
-        let state = self.thread_state(thread)?.context("the thread is gone")?;
-        let filed = role.mailbox_in(state.mailbox);
-        if filed != email.mailbox {
+        self.queue_filing(id, email.mailbox)?;
+        Ok(id)
+    }
+
+    fn queue_filing(&self, id: EmailId, before: Mailbox) -> Result<()> {
+        let filed = self.place_of(id)?.context("the message is gone")?;
+        if filed != before {
             self.record_change(id, Change::Mailbox(filed))?;
         }
-        Ok(id)
+        Ok(())
+    }
+
+    fn check_join_target(&self, thread: ThreadId) -> Result<()> {
+        let draft: bool = self
+            .connection
+            .prepare_cached(
+                "SELECT EXISTS(SELECT 1 FROM emails WHERE thread_id = ?1 AND role = 'draft')",
+            )?
+            .query_row([thread], |row| row.get(0))?;
+        if draft {
+            bail!("a draft needs its own thread");
+        }
+        Ok(())
     }
 
     /// Takes `thread` where mail coming in to it goes (`file_new_mail`), if it goes anywhere.
@@ -858,8 +883,10 @@ impl Store {
             if email.thread_id == thread {
                 return Ok(());
             }
-            if email.role != Role::Received {
-                return store.move_to_thread(id, thread);
+            store.check_join_target(thread)?;
+            if email.role == Role::Sent {
+                store.move_to_thread(id, thread)?;
+                return store.queue_filing(id, email.mailbox);
             }
             let sender = store.sender_of(id)?;
             let into = store.thread_for_incoming(
@@ -877,17 +904,20 @@ impl Store {
                     sender.is_some_and(|sender| sender.approved),
                 )?;
             }
-            Ok(())
+            store.queue_filing(id, email.mailbox)
         })
     }
 
     /// Moves a message to another thread. Its own, emptied, goes (a trigger); nothing for the
     /// server, which works threads out from the headers.
     fn move_to_thread(&self, id: EmailId, thread: ThreadId) -> Result<()> {
-        self.connection.execute(
-            "UPDATE emails SET thread_id = ?2 WHERE id = ?1",
+        let moved = self.connection.execute(
+            "UPDATE emails SET thread_id = ?2 WHERE id = ?1 AND role <> 'draft'",
             params![id, thread],
         )?;
+        if moved == 0 {
+            bail!("cannot move a draft or missing message to another thread");
+        }
         Ok(())
     }
 }

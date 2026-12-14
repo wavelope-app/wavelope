@@ -273,7 +273,30 @@ impl Store {
         Ok(destroyed.into_iter().map(|(id, _)| id).collect())
     }
 
+    /// A server snapshot can still contain mail deleted while offline.
+    pub(super) fn pending_destroy(&self, id: &JmapEmailId) -> Result<bool> {
+        Ok(self
+            .connection
+            .prepare_cached("SELECT EXISTS(SELECT 1 FROM pending_changes WHERE change = ?1)")?
+            .query_row([Change::Destroy(id.clone()).code()], |row| row.get(0))?)
+    }
+
     pub(super) fn record_change(&self, email_id: EmailId, change: Change) -> Result<()> {
+        // Each replacement gets a fresh ID so a late acknowledgement cannot erase it.
+        // Draft saves are superseded by a send. Never replace the send itself.
+        let superseded = match change {
+            Change::Seen(_) => Some("seen=*"),
+            Change::Mailbox(_) => Some("mailbox=*"),
+            Change::Draft | Change::Send => Some("draft"),
+            Change::Destroy(_) => None,
+        };
+        if let Some(pattern) = superseded {
+            self.connection
+                .prepare_cached(
+                    "DELETE FROM pending_changes WHERE email_id = ?1 AND change GLOB ?2",
+                )?
+                .execute(params![email_id, pattern])?;
+        }
         self.connection.execute(
             "INSERT INTO pending_changes (email_id, change, created_at) VALUES (?1, ?2, ?3)",
             params![email_id, change.code(), timestamp(Utc::now())],

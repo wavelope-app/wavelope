@@ -177,7 +177,7 @@ fn state_changes_are_queued_for_the_server_and_can_be_put_back() {
     assert_eq!(store.thread_state(thread).unwrap(), Some(before));
     assert_eq!(
         store.pending_changes(id).unwrap(),
-        ["mailbox=archive", "seen=1", "mailbox=inbox", "seen=0"]
+        ["mailbox=inbox", "seen=0"]
     );
 }
 
@@ -238,7 +238,7 @@ fn a_thread_moves_whole_mine_only_into_and_out_of_the_trash() {
     assert_eq!(store.email(mine).unwrap().unwrap().trashed_from, None);
     assert_eq!(
         store.pending_changes(mine).unwrap(),
-        ["send", "mailbox=trash", "mailbox=sent"]
+        ["send", "mailbox=sent"]
     );
     // Sent and Drafts aren't places for a thread.
     for mailbox in [Mailbox::Sent, Mailbox::Drafts] {
@@ -552,10 +552,7 @@ fn new_mail_takes_its_thread_where_it_goes_but_from_get_back_to_and_spam() {
     move_thread(&store, first, Archive);
     answer(1);
     assert_eq!(place(&store, first), Inbox);
-    assert_eq!(
-        store.pending_changes(first).unwrap(),
-        ["mailbox=archive", "mailbox=inbox"]
-    );
+    assert_eq!(store.pending_changes(first).unwrap(), ["mailbox=inbox"]);
     // In Get back to or Read later, it stays as it is, the answer unread there.
     for waiting_in in [Later, ReadLater] {
         let kept = ThreadState::at(waiting_in);
@@ -605,10 +602,7 @@ fn a_reply_does_not_release_blocked_mail_or_queue_a_spurious_move() {
         assert_eq!(place(&store, reply), Inbox);
         assert!(store.pending_changes(reply).unwrap().is_empty());
         if initial == Trash {
-            assert_eq!(
-                store.pending_changes(first).unwrap(),
-                ["mailbox=blocked", "mailbox=trash"]
-            );
+            assert_eq!(store.pending_changes(first).unwrap(), ["mailbox=trash"]);
             continue;
         }
         assert_eq!(store.pending_changes(first).unwrap(), ["mailbox=blocked"]);
@@ -962,10 +956,7 @@ fn the_trash_remembers_where_a_thread_was() {
     let email = store.email(id).unwrap().unwrap();
     assert_eq!(email.trashed_from, Some(Mailbox::Later));
     assert!(!email.is_outgoing());
-    assert_eq!(
-        store.pending_changes(id).unwrap(),
-        ["mailbox=later", "mailbox=trash"]
-    );
+    assert_eq!(store.pending_changes(id).unwrap(), ["mailbox=trash"]);
 
     let draft = Draft {
         to: "b@y.com".into(),
@@ -1572,15 +1563,7 @@ fn news_s_drawers_list_count_and_take_new_mail_as_the_inbox_s_do() {
         .unwrap();
     next(2);
     assert_eq!(place(&store, id), Mailbox::ReadLater);
-    assert_eq!(
-        store.pending_changes(id).unwrap(),
-        [
-            "mailbox=read_later",
-            "mailbox=news_archive",
-            "mailbox=news",
-            "mailbox=read_later"
-        ]
-    );
+    assert_eq!(store.pending_changes(id).unwrap(), ["mailbox=read_later"]);
 }
 
 #[test]
@@ -3445,6 +3428,7 @@ fn an_imported_draft_restores_its_original_attachments_headers_and_pending_edits
         in_reply_to: None,
     };
     store.save_draft(Some(id), &edit, at(1)).unwrap();
+    assert_eq!(store.html(id).unwrap(), None);
     edit.subject.push_str("\r\nBcc: extra@example.com");
     store.save_draft(Some(id), &edit, at(2)).unwrap();
     assert!(store.send_draft(id, "", at(3)).is_err());
@@ -3498,4 +3482,129 @@ fn incoming_mail_cannot_name_my_identity_or_supply_multiple_from_addresses() {
         );
         assert_eq!(store.contact_of(bad).unwrap(), None);
     }
+}
+
+#[test]
+fn server_ids_follow_the_jmap_id_alphabet_and_octet_limit() {
+    for id in ["M_0-a", &"Z".repeat(255)] {
+        assert_eq!(id.parse::<JmapEmailId>().unwrap().to_string(), id);
+    }
+    for id in ["", "a b", "a/b", "bé", "x=", &"x".repeat(256)] {
+        assert!(id.parse::<JmapEmailId>().is_err());
+        assert!(format!("destroy={id}").parse::<Change>().is_err());
+    }
+}
+
+#[test]
+fn version_21_pending_deletes_prevent_reimport_until_acknowledged() {
+    let connection = Connection::open_in_memory().unwrap();
+    connection
+        .execute_batch(&format!(
+            "{SCHEMA} {} PRAGMA user_version = 21;
+         INSERT INTO pending_changes (email_id, change, created_at)
+         VALUES (1, 'destroy=M1', '2026-01-01T10:00:00Z');",
+            MIGRATIONS[..20].join(" ")
+        ))
+        .unwrap();
+    let store = Store::with_connection(connection, None).unwrap();
+    let message = Incoming {
+        jmap_id: Some("M1".parse().unwrap()),
+        ..incoming("a@example.com", "Deleted", "", 0)
+    };
+    assert!(store.insert_incoming(&message).is_err());
+    assert!(store.is_empty().unwrap());
+    assert_eq!(store.contact_of("a@example.com").unwrap(), None);
+    assert_eq!(store.pending_changes(EmailId(1)).unwrap(), ["destroy=M1"]);
+    store
+        .connection
+        .execute("DELETE FROM pending_changes WHERE email_id = 1", [])
+        .unwrap();
+    store.insert_incoming(&message).unwrap();
+}
+
+#[test]
+fn joining_a_kept_thread_queues_the_final_mailbox_and_drafts_stay_alone() {
+    let store = Store::open_in_memory().unwrap();
+    let first = store
+        .insert_incoming(&incoming("a@example.com", "First", "", 0))
+        .unwrap();
+    move_thread(&store, first, Mailbox::Later);
+    let thread = thread_of(&store, first);
+    let reply = store
+        .insert_incoming(&incoming("b@example.com", "Reply", "", 1))
+        .unwrap();
+    store.join_thread(reply, thread).unwrap();
+    assert_eq!(place(&store, reply), Mailbox::Later);
+    assert_eq!(store.pending_changes(reply).unwrap(), ["mailbox=later"]);
+    let draft = store
+        .insert_incoming(&Incoming {
+            mailbox: Mailbox::Drafts,
+            ..incoming("me@example.com", "Draft", "", 2)
+        })
+        .unwrap();
+    let own = thread_of(&store, draft);
+    assert!(store.join_thread(draft, thread).is_err());
+    assert!(store.join_thread(reply, own).is_err());
+    assert!(
+        store
+            .insert_incoming(&Incoming {
+                thread: Some(own),
+                ..incoming("a@example.com", "Reply", "", 3)
+            })
+            .is_err()
+    );
+    let other = store
+        .insert_incoming(&incoming("a@example.com", "Other", "", 4))
+        .unwrap();
+    let before = thread_of(&store, other);
+    assert!(store.move_emails(&[other, draft], thread).is_err());
+    assert_eq!(thread_of(&store, other), before);
+    assert!(store.pending_changes(other).unwrap().is_empty());
+    assert_eq!(thread_of(&store, draft), own);
+    assert_eq!(store.thread_emails(own).unwrap().len(), 1);
+}
+
+#[test]
+fn late_acknowledgements_cannot_clear_replacement_changes() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("mail.sqlite");
+    let store = Store::open(&path).unwrap();
+    let sync = Store::open(&path).unwrap();
+    let id = store
+        .insert_incoming(&incoming("a@example.com", "Hi", "", 0))
+        .unwrap();
+    store.set_seen(id, true).unwrap();
+    move_thread(&store, id, Mailbox::Archive);
+    let through: i64 = sync
+        .connection
+        .query_row(
+            "SELECT max(id) FROM pending_changes WHERE email_id = ?1",
+            [id],
+            |row| row.get(0),
+        )
+        .unwrap();
+    store
+        .in_transaction(|store| {
+            store.set_seen(id, false)?;
+            store.set_thread_state(thread_of(store, id), ThreadState::at(Mailbox::Inbox))?;
+            // A reader sees the previous committed state throughout this write.
+            assert_eq!(place(&sync, id), Mailbox::Archive);
+            assert_eq!(sync.pending_changes(id)?, ["seen=1", "mailbox=archive"]);
+            Ok(())
+        })
+        .unwrap();
+    assert_eq!(
+        sync.connection
+            .execute(
+                "DELETE FROM pending_changes WHERE email_id = ?1 AND id <= ?2",
+                params![id, through]
+            )
+            .unwrap(),
+        0
+    );
+    assert_eq!(place(&sync, id), Mailbox::Inbox);
+    assert_eq!(
+        sync.pending_changes(id).unwrap(),
+        ["seen=0", "mailbox=inbox"]
+    );
 }

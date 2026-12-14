@@ -234,19 +234,22 @@ impl Store {
     /// Moves messages to another thread, noting for the server each one whose mailbox changed.
     /// Its own, emptied, goes (a trigger). Returns those moved.
     pub fn move_emails(&self, emails: &[EmailId], into: ThreadId) -> Result<Vec<Moved>> {
-        let mut moved = Vec::new();
-        for &id in emails {
-            let Some(from) = self.place_of(id)? else {
-                continue;
-            };
-            self.move_to_thread(id, into)?;
-            let to = self.place_of(id)?.context("the message is gone")?;
-            if from != to {
-                self.record_change(id, Change::Mailbox(to))?;
-                moved.push(Moved { id, from, to });
+        self.in_transaction(|store| {
+            store.check_join_target(into)?;
+            let mut moved = Vec::new();
+            for &id in emails {
+                let Some(from) = store.place_of(id)? else {
+                    continue;
+                };
+                store.move_to_thread(id, into)?;
+                let to = store.place_of(id)?.context("the message is gone")?;
+                if from != to {
+                    store.record_change(id, Change::Mailbox(to))?;
+                    moved.push(Moved { id, from, to });
+                }
             }
-        }
-        Ok(moved)
+            Ok(moved)
+        })
     }
 
     /// The thread `thread` is held out of (`None`: it isn't).
@@ -259,7 +262,7 @@ impl Store {
     }
 
     /// A message's mailbox (`Role::mailbox_in`).
-    fn place_of(&self, id: EmailId) -> Result<Option<Mailbox>> {
+    pub(super) fn place_of(&self, id: EmailId) -> Result<Option<Mailbox>> {
         Ok(self
             .connection
             .prepare_cached(&format!(

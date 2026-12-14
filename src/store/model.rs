@@ -70,7 +70,11 @@ impl std::str::FromStr for JmapEmailId {
 
     fn from_str(id: &str) -> anyhow::Result<Self> {
         anyhow::ensure!(
-            !id.is_empty() && !id.chars().any(char::is_control),
+            // RFC 8620 §1.2. IDs are case sensitive and never padded.
+            (1..=255).contains(&id.len())
+                && id
+                    .bytes()
+                    .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_')),
             "invalid server email id"
         );
         Ok(Self(id.to_owned()))
