@@ -16,6 +16,7 @@ Waterway from Phase 5.4 onward. See [TASK.md](TASK.md) for the brief and Git his
 
 - [x] The operator picked `references/drawers-faint-pills.html`'s Ghosts of the open one, tuned: the drawers that aren't open on a sheet's color 55% of the way from the page (`Theme::drawer_field`: light oklch(0.986, 0.005, 88), dark oklch(0.234, 0.006, 70)), with the open pill's shadow at 55% (`theme::ghost_pill_shadow`), a sheet's color under the mouse (`drawer_field_hover`); 12 apart (`GAP`, was 4), 14 before a name and 11 before an icon (were 13 and 10). The toolbar's tabs stay bare, 4 apart.
 - Decisions: the hover is new (the module's doc said the toolbar's hover, but none was drawn). A drawer come up for a flight has its ghost pill too.
+- [x] Softer, as the operator asked: the field 40% of the way (light oklch(0.982, 0.006, 88), dark oklch(0.229, 0.005, 70)), the shadow 40% of the open pill's (`GHOST_SHADOW`). cargo test 372 passed; `script/ui-test` 1392 passed, 0 failed; `script/vm/e2e core` 164 passed, 0 failed (`target/e2e-vm/20261215-133551/`). In the dark the pills are faint, still there.
 - Tests: cargo test 372 passed; `script/ui-test` 1392 passed, 0 failed; `script/vm/e2e core` 164 passed, 0 failed (`target/e2e-vm/20261215-133107/`; the named drawers still centered, the icons 12 from the right). Screenshots checked: Get back to, the Trash come up over Sent, News's drawers, the dark inbox.
 
 ### 2026-12-15 — Pictures in the lists (mockup)
