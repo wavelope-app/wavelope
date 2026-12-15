@@ -178,7 +178,8 @@ pub struct EmailSummary {
     /// How many messages its thread has (`Store::thread`): 1 for a message on its own.
     pub thread_size: usize,
     /// Whose picture its row has: the contact its sender's address is, or, mine, its first
-    /// recipient's (`Store::with_recipients`); none without one.
+    /// recipient's (`Store::with_recipients`), as Writings' lists show it (anywhere else mine is
+    /// by me); none without one.
     pub contact: Option<ContactId>,
 }
 

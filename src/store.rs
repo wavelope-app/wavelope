@@ -532,9 +532,9 @@ impl Store {
         Ok(self.with_recipients(summary.into_iter().collect())?.pop())
     }
 
-    /// `rows` with mine by whom they're to: each one's contact its first recipient's
-    /// (`EmailSummary::contact`; a list's rows have the sender's from their query). None to
-    /// anyone, or to an address no contact has: none.
+    /// `rows` with mine by whom they're to, as Writings' lists show them: each one's contact its
+    /// first recipient's (`EmailSummary::contact`; a list's rows have the sender's from their
+    /// query). None to anyone, or to an address no contact has: none.
     fn with_recipients(&self, mut rows: Vec<EmailSummary>) -> Result<Vec<EmailSummary>> {
         for row in rows.iter_mut().filter(|row| row.is_outgoing()) {
             row.contact = match crate::address::parse_list(&row.to).first() {

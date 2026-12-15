@@ -1360,9 +1360,10 @@ impl MailList {
 
     /// What's on a message's sheet, `scale` times its size (shrinking into its envelope: then
     /// `selected` is none): on the first line its subject, how many messages its thread has, its
-    /// attachments; on the second who it's from, their picture before them, and the start of
-    /// its text. As it's listed, the mouse resting on who it's from (or, sent, to) shows their
-    /// card (`hover_card.rs`; not on their own page, where their card is).
+    /// attachments; on the second who it's from, their picture before them (mine in Writings':
+    /// whom it's to), and the start of its text. As it's listed, the mouse resting on who it's
+    /// from (or to) shows their card (`hover_card.rs`; not on their own page, where their card
+    /// is).
     fn render_face(
         &self,
         email: &EmailSummary,
@@ -1388,6 +1389,10 @@ impl MailList {
         let new_sender = !email.sender_approved
             && !outgoing
             && !matches!(email.mailbox, Mailbox::Blocked | Mailbox::Junk);
+        // Mine, in Writings' lists (Sent, Drafts): by whom it's to. Anywhere else, by me, as
+        // anyone's is by them.
+        let by_recipient = outgoing
+            && matches!(self.mode, ListMode::Mailbox(mailbox) if Mailbox::WRITINGS.contains(&mailbox));
         // In search results and on a contact's page, where each thread is.
         let searching = matches!(self.mode, ListMode::Search(_) | ListMode::Contact(_));
         // Where a search result's thread is (a thread of only mine: Sent, or Drafts).
@@ -1447,8 +1452,9 @@ impl MailList {
                 ))
             });
         // Who it's from (their picture before their name; a new sender's name purple, with a
-        // question mark in the picture's place), a faint chevron and the start of its text.
-        // Every sheet has room for the line, so they're all the same size.
+        // question mark in the picture's place; mine in Writings', "To", whom it's to), a faint
+        // chevron and the start of its text. Every sheet has room for the line, so they're all
+        // the same size.
         let preview_line = div()
             .h(z(PREVIEW_LINE_HEIGHT))
             .flex()
@@ -1462,7 +1468,7 @@ impl MailList {
                 // Listed, the mouse resting on who it is shows their card, but on their own
                 // page, where their card is.
                 let card = selected.filter(|_| !matches!(self.mode, ListMode::Contact(_)));
-                render_who(email, scale, card, new_sender, cx)
+                render_who(email, by_recipient, scale, card, new_sender, cx)
             })
             .when(!preview.is_empty(), |this| {
                 this.child(icon(
@@ -1618,7 +1624,7 @@ struct Who {
     more: usize,
 }
 
-fn who(email: &EmailSummary) -> Who {
+fn who(email: &EmailSummary, by_recipient: bool) -> Who {
     let of = |to: bool, address: &address::Address, more: usize| {
         let name = address.name.trim();
         Who {
@@ -1631,7 +1637,7 @@ fn who(email: &EmailSummary) -> Who {
             more,
         }
     };
-    if !email.is_outgoing() {
+    if !(by_recipient && email.is_outgoing()) {
         return of(false, &email.from, 0);
     }
     match address::parse_list(&email.to).split_first() {
@@ -1646,20 +1652,28 @@ fn who(email: &EmailSummary) -> Who {
 
 /// `who` it's from, at most `WHO_WIDTH` wide (and their picture), the name cut short with an
 /// ellipsis; `scale` times its size. Before it, their picture (`EmailSummary::contact`'s, as
-/// beside their messages; with none, the silhouette), or a new sender's mark in its place
-/// (`references/list-pictures.html`, Beside the name, tuned). Its name as dark as a heading (a
-/// little darker than the text after it), a new sender's purple. Listed (`card`: whether it's
-/// the selected row), the mouse resting on it shows its contact's card: the sender's, or, sent,
-/// the first recipient's.
+/// beside their messages; with none, the silhouette; mine, mine: `avatars::me`), or a new
+/// sender's mark in its place (`references/list-pictures.html`, Beside the name, tuned). Mine
+/// `by_recipient` (in Writings' lists), "To" and then whom it's to, their picture between. Its
+/// name as dark as a heading (a little darker than the text after it), a new sender's purple.
+/// Listed (`card`: whether it's the selected row), the mouse resting on it shows its contact's
+/// card: the sender's (mine, my own), or, by recipient, the first recipient's.
 fn render_who(
     email: &EmailSummary,
+    by_recipient: bool,
     scale: f32,
     card: Option<bool>,
     new_sender: bool,
     cx: &App,
 ) -> AnyElement {
     let theme = theme(cx);
-    let Who { to, label, more } = who(email);
+    let Who { to, label, more } = who(email, by_recipient);
+    // Whose picture and card: `EmailSummary::contact` is mine's first recipient's.
+    let contact = if email.is_outgoing() && !by_recipient {
+        crate::avatars::me(cx)
+    } else {
+        email.contact
+    };
     let fixed = |text: String| div().flex_none().child(text);
     let id = email.id;
     // Where the selected one's name and picture are, for the tests to rest the mouse on.
@@ -1677,7 +1691,7 @@ fn render_who(
         new_sender_mark(theme, scale).mr(px((MARK_GAP - WHO_GAP) * scale))
     } else {
         let size = PICTURE_SIZE * scale;
-        match email.contact {
+        match contact {
             Some(contact) => margin::picture_of(size, crate::avatars::of(contact, cx), theme),
             None => margin::picture(size, theme),
         }
@@ -1687,11 +1701,7 @@ fn render_who(
     .when(card == Some(true), |this| {
         this.child(logged(format!("picture of email {id} in the list")))
     });
-    let what = if email.is_outgoing() {
-        "recipient"
-    } else {
-        "sender"
-    };
+    let what = if by_recipient { "recipient" } else { "sender" };
     let name = div()
         .relative()
         .flex_shrink(1.)
@@ -1714,13 +1724,21 @@ fn render_who(
         } else {
             theme.heading
         })
+        .when(to, |this| {
+            this.child(
+                fixed("To".into())
+                    .relative()
+                    .when(card == Some(true), |this| {
+                        this.child(logged(format!("To of email {id} in the list")))
+                    }),
+            )
+        })
         .child(picture)
-        .when(to, |this| this.child(fixed("To".into())))
         .child(name)
         .when(more > 0, |this| {
             this.child(fixed(format!("and {more} more")))
         });
-    match (card, email.contact) {
+    match (card, contact) {
         (Some(_), Some(contact)) => who
             .id(SharedString::from(format!("{what} of email {id}")))
             .on_hover(move |hovered: &bool, window, cx| {
@@ -2418,7 +2436,13 @@ mod tests {
             thread_size: 1,
             contact: None,
         };
-        let who_of = |mailbox, from, to| who(&email(mailbox, from, to));
+        // Listed in its own mailbox: Sent and Drafts are Writings'.
+        let who_of = |mailbox, from, to| {
+            who(
+                &email(mailbox, from, to),
+                Mailbox::WRITINGS.contains(&mailbox),
+            )
+        };
         let jana = || address::Address::new("Jana Nováková", "jana@example.sk");
         let nameless = || address::Address::new("  ", "bob@example.com");
         let me = || address::Address::new("Me", "me@example.com");
@@ -2452,6 +2476,18 @@ mod tests {
         assert_eq!(
             who_of(Mailbox::Drafts, me(), ""),
             shown(false, "No recipients", 0)
+        );
+        // Mine anywhere else (a thread's row in the archive, a search's, the Trash): me, as
+        // anyone's is them.
+        let reply = email(
+            Mailbox::Sent,
+            me(),
+            "Jana Nováková <jana@example.sk>, bob@example.com",
+        );
+        assert_eq!(who(&reply, false), shown(false, "Me", 0));
+        assert_eq!(
+            who(&email(Mailbox::Drafts, me(), ""), false),
+            shown(false, "Me", 0)
         );
     }
 

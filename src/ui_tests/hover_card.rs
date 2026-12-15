@@ -1,10 +1,10 @@
-//! Someone's card over the page, as the mouse rests on their name on a list's row (sent, whom
-//! it's to), beside their message, in the band over it or on their pill in To: after a moment,
-//! not at once (an address no contact has, a pill of its own, has a tooltip instead); their name
-//! and address to select and copy, the switch for where their mail goes, Edit opening the editor
-//! on their page, their picture their page; staying while the mouse goes onto it, going once it has left both, with a
-//! key, with a click beside it, or with another page (and not showing over it: a click on her
-//! name before it has shown).
+//! Someone's card over the page, as the mouse rests on their name on a list's row (sent, in
+//! Writings, whom it's to; elsewhere, mine is me), beside their message, in the band over it or on
+//! their pill in To: after a moment, not at once (an address no contact has, a pill of its own, has
+//! a tooltip instead); their name and address to select and copy, the switch for where their mail
+//! goes, Edit opening the editor on their page, their picture their page; staying while the mouse
+//! goes onto it, going once it has left both, with a key, with a click beside it, or with another
+//! page (and not showing over it: a click on her name before it has shown).
 
 use std::time::Duration;
 
@@ -291,9 +291,15 @@ pub fn run(ui: &mut Ui) -> Checked {
     let picture = ui
         .at(&format!("picture of email {roadmap} in the list"))
         .expect("her picture on its row");
+    let to = ui
+        .at(&format!("To of email {roadmap} in the list"))
+        .expect("\"To\" on its row");
     ui.check(
-        "her picture before \"To\" and her name",
-        picture.0 + 30 < recipient.0 && picture.1.abs_diff(recipient.1) <= 2,
+        "\"To\", her picture, her name",
+        to.0 < picture.0
+            && picture.0 + 15 < recipient.0
+            && picture.1.abs_diff(recipient.1) <= 2
+            && to.1.abs_diff(recipient.1) <= 2,
     )?;
     ui.mouse_to((40, 700));
     ui.wait(ms(600));
@@ -302,6 +308,44 @@ pub fn run(ui: &mut Ui) -> Checked {
     ui.wait(ms(650));
     let card = ui.log_since(&format!("showed the card of contact {sarah}"));
     ui.check("on her picture: her card too", card)?;
+
+    ui.step("Mine outside Writings (a search's row): my picture and my name, as anyone's");
+    let me = ui.sql("select id from contacts where me");
+    let reply =
+        ui.sql("select id from emails where role = 'sent' and subject = 'Re: Fotky z výletu'");
+    ui.mouse_to((40, 700));
+    ui.key_logs("/", "/ opens the search", "showed search")?;
+    ui.type_text("krasne");
+    let found = ui.log_since("loaded 1 emails for search \"krasne\"");
+    ui.check("“krasne” finds my answer to Jana's photos", found)?;
+    ui.key_logs("down", "↓ selects it", &format!("selected email {reply}"))?;
+    ui.wait(ms(300));
+    let to = ui.at(&format!("To of email {reply} in the list"));
+    let recipient = ui.at(&format!("recipient of email {reply} in the list"));
+    ui.check("not whom it's to", to.is_none() && recipient.is_none())?;
+    let sender = ui
+        .at(&format!("sender of email {reply} in the list"))
+        .expect("me, on its row");
+    let picture = ui
+        .at(&format!("picture of email {reply} in the list"))
+        .expect("my picture on its row");
+    ui.check(
+        "my picture before my name",
+        picture.0 + 15 < sender.0 && picture.1.abs_diff(sender.1) <= 2,
+    )?;
+    ui.shot("mine-outside-writings");
+    ui.log_mark();
+    ui.mouse_to(sender);
+    ui.wait(ms(650));
+    let card = ui.log_since(&format!("showed the card of contact {me}"));
+    ui.check("on my name: my card", card)?;
+    ui.mouse_to((40, 700));
+    ui.wait(ms(600));
+    ui.log_mark();
+    ui.mouse_to(picture);
+    ui.wait(ms(650));
+    let card = ui.log_since(&format!("showed the card of contact {me}"));
+    ui.check("on my picture: my card too", card)?;
 
     ui.step("On a contact's pill in To: their card; on an address no contact has, none");
     let jana = ui
