@@ -12,6 +12,12 @@ Waterway from Phase 5.4 onward. See [TASK.md](TASK.md) for the brief and Git his
 
 ## Done
 
+### 2026-12-15 — A picture's edge fading into what it's on (branch `feathered-pictures`)
+
+- [x] The operator asked to try making a picture fit what it sits on better, its last pixel of radius blending with the background. Every picture now fades out over its last point (`feather::FEATHER`, 1: 2 device pixels at 2×), so a row, a selected row, a card's blue or a pill shows through its edge.
+- Decisions: blending with the background as an alpha that falls to none, not a ring of the background's color over the edge, so no caller has to know what's under it (a row's hover and selection, a flight over the page). gpui can only clip an image to its circle with one device pixel of soft edge, so the picture is made at the size it's drawn (`feather.rs`, a gpui asset off the main thread, keyed by the picture's id, its side in device pixels, the feather and its ground): cut square from the middle, on `Theme::picture` (a spammer's transparent pile on its gray), scaled with Lanczos, faded. That also fixed two things: the gray circle under the picture showed through its anti-aliased edge as a faint fringe (it's gone; the gray shows only while it's made and if it can't be), and the GPU's linear sampling of a 192-pixel face drawn at 48 left the 24-point pictures in the lists jagged. A flying picture changes size every frame, so it's made once at `contact_card::PICTURE` and scaled (`margin::picture_made`).
+- Tests: `feather`'s unit tests (the fade across the edge, 63 and 191 then whole; a wide picture cut square; a transparent one on its ground). cargo test 376 passed; `script/ui-test` 1403 passed, 0 failed; `script/vm/e2e core` 164 passed, 0 failed (`target/e2e-vm/20261215-141737/`). Screenshots checked against main's, magnified: beside a message, the hover card, a list's row, the flying picture; in the VM the inbox, a thread, dark mode.
+
 ### 2026-12-15 — Mine by me outside Writings (main)
 
 - [x] The operator asked for mine, in every list but Writings', to be shown as anyone's is: my picture and my name. Only Sent and Drafts begin the second line with "To", then the picture of whom it's to, then their name (the picture moved after "To").
