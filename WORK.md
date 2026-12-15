@@ -12,6 +12,14 @@ Waterway from Phase 5.4 onward. See [TASK.md](TASK.md) for the brief and Git his
 
 ## Done
 
+### 2026-12-15 — Headings nearer the top, a softer line under a list's name
+
+- [x] The operator asked for the section heading and the thread's subject a bit closer to the top. `references/heading-top.html`, seven ways (Now, A little closer, Level, At the fade, Closer and less under, Level and close, Close); the operator picked Level and close. A list's name is 20 under the toolbar (`ui::PAGE_TOP` 20, was 40; `TITLE_TOP` 0, was 4) and 26 over its rows (`TITLE_BOTTOM`, was 30). A thread's subject is `email_view::TOP` under it, worked out so its middle is level with a list name's (21.05), 20 over the first sheet (`HEADING_GAP`, was 24). The toolbar's fade is 14 (was 22), so it still ends above both.
+- Decision: the drawers' fade along the bottom keeps its 22 (`drawers::FADE`, no longer `TOOLBAR_FADE`), and `DRAWERS_HEIGHT` keeps 96 (`TOOLBAR_HEIGHT + 40`, no longer `+ PAGE_TOP`), so the room under a list's last row is as it was. Settings' and the contact editor's titles stay at `PAGE_TOP` (they padded `PAGE_TOP - 24` with a 24 margin on the title, now `PAGE_TOP` and none), so they come up with the lists; a new message's sheet comes up with the subject (`TOP`).
+- [x] The operator asked for a softer, rounder line under a list's name. `references/heading-underline.html`, nine ways (Now, Round at both ends, Felt tip, Brush, Smile, Pebble, Fading ends, Feathered, Highlighter); the operator picked Fading ends. `underline.rs`: a parabola 2 higher in the middle, 4.5 thick to round ends 3 across (`FULLNESS` 3), 8 past the name each side, turned 0.6°, its last 22% fading out each side. Its halves are filled under content masks, each with a two-stop gradient (gpui's gradients have two colors and lie over the path's own bounds), the stops placed over what's drawn, so while it's drawn in it's whole to its tip until it reaches the fade.
+- Fix: the archive scenario's ⌃U check assumed the list never reached its top; with the headings higher, j no longer nudges the list before ⌃D, so ⌃U now stops at the top. It now allows for that (`Ui::first_at`, the list's name back where it opened).
+- Tests: cargo test 377 passed; `script/ui-test` 1403 passed, 0 failed; `script/vm/e2e core window settings contacts` 247 passed, 0 failed (`target/e2e-vm/20261215-145534/`). Screenshots checked: the inbox and a thread level, the archive's and the Trash's lines up close (the white over its shadow), dark Sent, Settings, the contact editor, a new message.
+
 ### 2026-12-15 — Softer picture edges (branch `feathered-pictures`)
 
 - [x] The operator asked for softer: `feather::FEATHER` from 1 to 1.5 points (3 device pixels at 2×).
