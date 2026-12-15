@@ -15,20 +15,22 @@
 //! contact's page has its thread's tab's drawers instead (the Inbox's, or News's for a
 //! newsletter), as a message opened from that tab would.
 //!
-//! Each is a pill as a tab is, its name in the toolbar's type and color. The open one lies on
-//! the open tab's pill (`Theme::tab_pill`, `theme::pill_shadow`; "pulled out", as the log has
-//! it): on a drawer's list, and on a message's page the one the message is in (a thread's newest
-//! message in one: `EmailView::drawer`), wherever it was opened from (under Writings, Sent,
-//! where it was opened from; in Contacts, the group the index shows, or the contact's on their
-//! page). The others are bare, the toolbar's hover under the mouse. Their own colors are only on
-//! how many they hold, a circle with the number in it: Sort through's yellow and Get back to's
-//! red (the latest news and New senders the yellow, Read later the red), Drafts', Approved's and
-//! Blocked's gray (`Theme::drawer`); Sort through, Get back to, the latest news, Read later and
-//! New senders empty, a green check (`Drawer::tally`, `drawer CODE holds N` as one changes).
-//! Spammers say nothing, as Spam's, nor do the archives. On its right, its key in a keycap
-//! (`Drawer::key`): with ⇧, it opens it from a page of its section (`keys.rs`); plain, the
-//! Inbox's (but the Trash's: ⌫ deletes) and News's move a message into it. A click opens it (Tab
-//! and ⇧Tab go from one to the next too).
+//! Each is a pill as a tab is, its name in the toolbar's type and color. The open one lies on the
+//! open tab's pill (`Theme::tab_pill`, `theme::pill_shadow`; "pulled out", as the log has it): on a
+//! drawer's list, and on a message's page the one the message is in (a thread's newest message in
+//! one: `EmailView::drawer`), wherever it was opened from (under Writings, Sent, where it was
+//! opened from; in Contacts, the group the index shows, or the contact's on their page). The others
+//! are on a ghost of it (`Theme::drawer_field`, `theme::ghost_pill_shadow`:
+//! `references/drawers-faint-pills.html`, "Ghosts of the open one", tuned), a little over halfway
+//! from the page to the pill with a little over half its shadow, the pill itself under the mouse,
+//! 12 apart. Their own colors are only on how many they hold, a circle with the number in it: Sort
+//! through's yellow and Get back to's red (the latest news and New senders the yellow, Read later
+//! the red), Drafts', Approved's and Blocked's gray (`Theme::drawer`); Sort through, Get back to,
+//! the latest news, Read later and New senders empty, a green check (`Drawer::tally`, `drawer CODE
+//! holds N` as one changes). Spammers say nothing, as Spam's, nor do the archives. On its right,
+//! its key in a keycap (`Drawer::key`): with ⇧, it opens it from a page of its section (`keys.rs`);
+//! plain, the Inbox's (but the Trash's: ⌫ deletes) and News's move a message into it. A click opens
+//! it (Tab and ⇧Tab go from one to the next too).
 //!
 //! They stand on the page's own color along its bottom, the list fading into it over them where
 //! it scrolls under, as it does under the toolbar; it stops there for the mouse but for
@@ -60,11 +62,11 @@ use crate::theme::{self, Theme, ui_px};
 use crate::ui::{self, icon};
 
 /// The row of drawers: as tall as the toolbar, along the page's bottom, this far in from its
-/// sides (the icons' drawers ending where the toolbar's icons end above), the drawers as far
-/// apart as the tabs.
+/// sides (the icons' drawers ending where the toolbar's icons end above), the drawers further
+/// apart than the tabs, each on a pill of its own.
 const ROW_HEIGHT: f32 = ui::TOOLBAR_HEIGHT;
 const SIDE: f32 = 12.;
-const GAP: f32 = 4.;
+const GAP: f32 = 12.;
 /// How far up from the page's bottom edge the drawers' row reaches.
 pub(super) const ROW_TOP: f32 = ROW_HEIGHT;
 /// Over the row, the page fades in as it does under the toolbar (`theme::toolbar_fade`).
@@ -72,8 +74,8 @@ const FADE: f32 = ui::TOOLBAR_FADE;
 /// A drawer, as a tab: as tall, in the interface's scale; the room inside it on the left (before
 /// its name, or its icon), on the right (after its keycap), and between what's in it.
 const HEIGHT: f32 = 32.;
-const NAME_LEFT: f32 = 13.;
-const ICON_LEFT: f32 = 10.;
+const NAME_LEFT: f32 = 14.;
+const ICON_LEFT: f32 = 11.;
 const RIGHT: f32 = 7.;
 const INSIDE_GAP: f32 = 8.;
 /// How many it holds, in a circle this wide (and wider with more digits), and its check empty.
@@ -584,8 +586,16 @@ impl Root {
             .pl(px(if named { NAME_LEFT } else { ICON_LEFT } * s))
             .pr(px(RIGHT * s))
             .rounded_full()
-            .when(open, |this| {
-                this.bg(theme.tab_pill).shadow(theme::pill_shadow(theme))
+            // Open, on the tab's pill; not, on a ghost of it, and on the pill itself under the
+            // mouse.
+            .map(|this| {
+                if open {
+                    this.bg(theme.tab_pill).shadow(theme::pill_shadow(theme))
+                } else {
+                    this.bg(theme.drawer_field)
+                        .shadow(theme::ghost_pill_shadow(theme))
+                        .hover(|this| this.bg(theme.drawer_field_hover))
+                }
             })
             .text_color(text)
             .text_size(ui_px(ui::TOOLBAR_TEXT * s))
