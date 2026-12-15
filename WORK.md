@@ -12,6 +12,14 @@ Waterway from Phase 5.4 onward. See [TASK.md](TASK.md) for the brief and Git his
 
 ## Done
 
+### 2026-12-15 — A smooth mouse wheel (main)
+
+- [x] The operator's ask: smooth scrolling with the mouse wheel and the trackpad. macOS hands on a wheel's notch in lines (`ScrollDelta::Lines`, no precise deltas), and gpui scrolled what's under the mouse by all of them at once. Now each window's root holds a notch back (`wheel::Wheel::on`, a capture listener in a canvas) and replays it on the following frames (`Window::on_next_frame`) as fractional-line scrolls at the mouse, easing out over 150 ms. Notches in a row add up, one the other way drops what was left, and a key, a click or a trackpad scroll stops it. Reduce Motion jumps as before.
+- Decision: the steps stay in lines, not pixels, so each scroll keeps gpui's own distance per notch (a list 20 points a line, a div its line height), only spread out. The trackpad is left alone. It already comes in pixels with macOS's momentum, applied as they arrive.
+- Decision: a key stops a notch through `capture_key_down` on the root div. A key listener in the canvas would sit on a dispatch node off the focus path and never hear a key.
+- The off-screen harness now runs `Window::simulate_next_frame` before each frame it draws (`Ui::frame`), as the display would. All scenarios still pass with it.
+- Known: the VM's driver only posts pixel scrolls (`uihelper scroll`, `.pixel` units), so a real notch is only tested off screen. The preview with a real mouse is the check on macOS.
+- Tests: unit 377 (`a_notch_goes_as_far_over_frames_easing_out`, `notches_in_a_row_add_up`, `a_notch_the_other_way_drops_whats_left`). Off screen 1385: a new `wheel` scenario (a notch glides the list 60 points over frames, as far as Reduce Motion's jump; a trackpad's 60 pixels go at once; `y` stops a notch short; in the contract's thread a notch glides the page and a notch back with Reduce Motion lands where it was). VM core 160 passed (`target/e2e-vm/20261215-080958/`). No VM scenario scrolls.
 ### 2026-12-14 — A spammer's mail goes to Spam (branch `phase-6`)
 
 - [x] The operator's ask, from `/converse`: the Croissant was a spammer, yet its next issue came in to Sort through. The spam flag only changed the sender's picture, their Contacts drawer and remote content, and filing went by where the server put the mail. Now a spammer's mail that comes in to the inbox goes to Spam (`Store::insert_incoming`), after Blocked and before News. The server is told (`mailbox=junk`). Mail the server filed elsewhere stays there.
