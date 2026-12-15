@@ -12,6 +12,12 @@ Waterway from Phase 5.4 onward. See [TASK.md](TASK.md) for the brief and Git his
 
 ## Done
 
+### 2026-12-15 — The drawers off on ghost pills (main)
+
+- [x] The operator picked `references/drawers-faint-pills.html`'s Ghosts of the open one, tuned: the drawers that aren't open on a sheet's color 55% of the way from the page (`Theme::drawer_field`: light oklch(0.986, 0.005, 88), dark oklch(0.234, 0.006, 70)), with the open pill's shadow at 55% (`theme::ghost_pill_shadow`), a sheet's color under the mouse (`drawer_field_hover`); 12 apart (`GAP`, was 4), 14 before a name and 11 before an icon (were 13 and 10). The toolbar's tabs stay bare, 4 apart.
+- Decisions: the hover is new (the module's doc said the toolbar's hover, but none was drawn). A drawer come up for a flight has its ghost pill too.
+- Tests: cargo test 372 passed; `script/ui-test` 1392 passed, 0 failed; `script/vm/e2e core` 164 passed, 0 failed (`target/e2e-vm/20261215-133107/`; the named drawers still centered, the icons 12 from the right). Screenshots checked: Get back to, the Trash come up over Sent, News's drawers, the dark inbox.
+
 ### 2026-12-15 — Pictures in the lists (mockup)
 
 - [x] The operator's ask: small profile pictures next to the sender's name on the lists. `references/list-pictures.html`, ten ways: Now; Beside the name (22, a new sender keeps the mark in its place); The mark on their face (a new sender's face, the ? a badge on its corner); In the sheet's margin (18, nothing moves); By the subject (24, both lines in); A column of faces (38 in the middle of both lines, two overlapping for mine to several); Rounded squares (in a ring, a new sender's purple); Quiet once read (34, gray and faded once read); Initials (on the face's color, for those with no picture of their own); A purple ring (24, every picture ringed, a new sender's purple). Lists: Sort through, Sent (whom it's to, three people, addresses with no contact), Spam (the spammer's pile), the archive. Tune: where, size, gap, shape, outline, no picture, new senders, read, to several.
