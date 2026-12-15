@@ -83,24 +83,28 @@ pub fn to_contact(element: Div, link: Option<(ContactId, EmailId)>, what: &str) 
         .into_any_element()
 }
 
-/// A picture, `size` across, in a circle: `image`, or without one a silhouette (a contact being
-/// added, who has no face yet).
+/// A picture, `size` across, in a circle: `image`, its edge fading into what it's on
+/// (`feather.rs`), or without one a silhouette (a contact being added, who has no face yet).
 pub fn picture_of(size: f32, image: Option<Arc<Image>>, theme: &Theme) -> Div {
+    picture_made(size, size, image, theme)
+}
+
+/// `picture_of`, made `made` across and drawn `size`: a picture whose size changes as it moves
+/// (a flight's) is made once.
+pub fn picture_made(size: f32, made: f32, image: Option<Arc<Image>>, theme: &Theme) -> Div {
     let Some(image) = image else {
         return picture(size, theme);
     };
-    div()
-        .flex_none()
-        .size(px(size))
-        .rounded_full()
-        .overflow_hidden()
-        .bg(theme.picture)
-        .child(
-            img(image)
-                .size(px(size))
-                .rounded_full()
-                .object_fit(ObjectFit::Cover),
-        )
+    // Its grey till it's made (a moment), and if it can't be.
+    let grey = theme.picture;
+    let circle = move || div().size_full().rounded_full().bg(grey).into_any_element();
+    div().flex_none().size(px(size)).child(
+        img(crate::feather::circle(image, made, grey))
+            .size(px(size))
+            .object_fit(ObjectFit::Cover)
+            .with_loading(circle)
+            .with_fallback(circle),
+    )
 }
 
 /// A picture's placeholder, `size` across: a silhouette on a grey circle.

@@ -571,7 +571,13 @@ pub fn render_picture(
         .opacity(frame.opacity)
         .rounded_full()
         .shadow(theme::sheet_shadow(theme))
-        .child(margin::picture_of(across, image, theme))
+        // Made once, as big as it ever lifts off (from their page's card).
+        .child(margin::picture_made(
+            across,
+            crate::contact_card::PICTURE,
+            image,
+            theme,
+        ))
         .into_any_element()
 }
 
