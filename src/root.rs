@@ -31,6 +31,7 @@ use gpui::{
 
 use crate::LogErr;
 use crate::hover_card::HoverCard;
+use crate::wheel::Wheel;
 
 use crate::compose::{ComposeEvent, ComposeKind, ComposeView, Place, save_before_leaving};
 use crate::confirm::{self, Asking, Asks, Words};
@@ -277,6 +278,8 @@ pub struct Root {
     contacts: Entity<ContactList>,
     /// Someone's card over the page, as the mouse rests on their name (`hover_card.rs`).
     hover_card: Entity<HoverCard>,
+    /// The mouse wheel's notches, scrolled smoothly (`wheel.rs`).
+    wheel: Wheel,
     /// Where each contact's page open was opened from, the last last: back goes there. (Not from
     /// the index: back from there is the index.) Picking a tab forgets them.
     back: Vec<Back>,
@@ -395,6 +398,7 @@ impl Root {
             list,
             contacts,
             hover_card: cx.new(|cx| HoverCard::new(window, cx)),
+            wheel: Wheel::default(),
             back: Vec::new(),
             page: Page::List,
             search,
@@ -2432,7 +2436,9 @@ impl Render for Root {
         );
         // ⌘Z on the index too: a contact moved there goes back.
         let undoes = on_mail || matches!(self.page, Page::Contacts);
-        let root = div()
+        let root = self
+            .wheel
+            .on(div())
             .key_context(if self.in_contacts {
                 "Mail MainWindow Contacts"
             } else {

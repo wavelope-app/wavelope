@@ -61,6 +61,7 @@ mod ui;
 #[cfg(feature = "ui-tests")]
 mod ui_tests;
 mod underline;
+mod wheel;
 mod window_state;
 
 use std::path::{Path, PathBuf};

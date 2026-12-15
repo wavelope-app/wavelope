@@ -22,6 +22,7 @@ use crate::store::EmailId;
 use crate::text_field;
 use crate::theme::{self, theme, ui_px};
 use crate::ui;
+use crate::wheel::Wheel;
 
 /// A message's window: as wide as the widest sheet and a little room, with the buttons beside
 /// it by their keys only (`layout::Layout`).
@@ -64,6 +65,8 @@ pub struct EmailWindow {
     asking: Option<Asking>,
     /// Someone's card over the page, as the mouse rests on their name (`hover_card.rs`).
     hover_card: Entity<HoverCard>,
+    /// The mouse wheel's notches, scrolled smoothly (`wheel.rs`).
+    wheel: Wheel,
     _subscriptions: Vec<Subscription>,
 }
 
@@ -98,6 +101,7 @@ impl EmailWindow {
             title_bar: ui::TitleBar::default(),
             asking: None,
             hover_card: cx.new(|cx| HoverCard::new(window, cx)),
+            wheel: Wheel::default(),
             _subscriptions: subscriptions,
         }
     }
@@ -194,7 +198,8 @@ impl Render for EmailWindow {
         };
         let can_undo = mail::mail(cx).read(cx).can_undo();
         let id = self.current(cx);
-        div()
+        self.wheel
+            .on(div())
             .key_context("Mail EmailWindow")
             .on_action(cx.listener(Self::close))
             .on_action(

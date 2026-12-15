@@ -43,6 +43,7 @@ mod search;
 mod spam;
 mod thread;
 mod trash;
+mod wheel;
 
 use std::{
     collections::BTreeMap,
@@ -71,6 +72,7 @@ type Scenario = fn(&mut Ui) -> Checked;
 /// Every scenario, in the order they're listed.
 const SCENARIOS: &[(&str, Scenario)] = &[
     ("lists", lists::run),
+    ("wheel", wheel::run),
     ("new-sender", new_sender::run),
     ("drawers", drawers::run),
     ("spam", spam::run),
@@ -394,11 +396,20 @@ impl Ui {
     pub fn settle(&mut self) {
         for _ in 0..3 {
             self.cx.run_until_parked();
-            self.cx
-                .update_window(self.window, |_, window, cx| window.draw(cx).clear(cx))
-                .expect("draw the window");
+            self.frame();
         }
         self.cx.run_until_parked();
+    }
+
+    /// A frame, as the display's would be: what was asked of it first (`Window::on_next_frame`:
+    /// the wheel's steps, `wheel.rs`), then the window drawn.
+    fn frame(&mut self) {
+        self.cx
+            .update_window(self.window, |_, window, cx| {
+                window.simulate_next_frame(cx);
+                window.draw(cx).clear(cx)
+            })
+            .expect("draw the window");
     }
 
     /// Lets `duration` pass on gpui's clock, a frame drawn every `FRAME` as the window would, at
@@ -409,9 +420,7 @@ impl Ui {
         for _ in 0..duration.as_millis().div_ceil(FRAME.as_millis()) {
             self.cx.advance_clock(FRAME);
             self.cx.run_until_parked();
-            self.cx
-                .update_window(self.window, |_, window, cx| window.draw(cx).clear(cx))
-                .expect("draw the window");
+            self.frame();
         }
         self.settle();
     }
@@ -615,6 +624,24 @@ impl Ui {
             self.cx.simulate_event(self.window, event);
             self.wait(Duration::from_millis(ms));
         }
+    }
+
+    /// Turns the mouse's wheel a notch with the mouse at `x`,`y`: `lines` (less than 0: down the
+    /// page), as macOS hands on a wheel's notch, not a trackpad's pixels. Nothing drawn yet.
+    pub fn wheel(&mut self, (x, y): (i32, i32), lines: f32) {
+        let event = ScrollEvent {
+            position: point(px(x as f32), px(y as f32)),
+            delta: ScrollDelta::Lines(point(0., lines)),
+            modifiers: Modifiers::default(),
+            touch_phase: TouchPhase::Moved,
+            source: ScrollSource::Pointer,
+        };
+        self.cx.simulate_event(self.window, event);
+    }
+
+    /// Turns macOS's Reduce Motion on or off, as the app sees it.
+    pub fn reduce_motion(&mut self, on: bool) {
+        self.cx.update(|cx| cx.set_reduce_motion(on));
     }
 
     /// The window's height, in points.
