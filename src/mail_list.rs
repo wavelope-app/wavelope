@@ -110,12 +110,13 @@ pub const HEADING_GAP: f32 = 26.;
 pub const HEADING_BOTTOM: f32 = 10.;
 /// Between a heading and its line.
 const HEADING_LINE_GAP: f32 = 14.;
-/// The list's name over it: big, in the middle of the column, with room under it for its line
-/// (`underline.rs`); a date under it has a little more.
+/// The list's name over it: big, in the middle of the column, nothing over it but the page's own
+/// room (`ui::PAGE_TOP`), with room under it for its line (`underline.rs`); a date under it has a
+/// little more (`references/heading-top.html`, Level and close).
 const TITLE_SIZE: f32 = 32. * UI_SCALE;
 pub const TITLE_LINE_HEIGHT: f32 = 40. * UI_SCALE;
-pub const TITLE_TOP: f32 = 4.;
-pub const TITLE_BOTTOM: f32 = 30.;
+pub const TITLE_TOP: f32 = 0.;
+pub const TITLE_BOTTOM: f32 = 26.;
 pub const HEADING_UNDER_TITLE: f32 = 4.;
 /// What the Trash says under its name: a line in small type, closer to the name than the rows
 /// are, and room under it.

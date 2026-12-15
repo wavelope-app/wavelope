@@ -21,13 +21,14 @@ pub const TOOLBAR_ICON: f32 = 19.;
 pub const TRAFFIC_LIGHTS_WIDTH: f32 = 84.;
 /// How far the page fades into the toolbar, where it scrolls under it (`theme::toolbar_fade`):
 /// less than `PAGE_TOP`, so only what's scrolled fades.
-pub const TOOLBAR_FADE: f32 = 22.;
-/// The room between the top of the page (under the toolbar) and what's on it.
-pub const PAGE_TOP: f32 = 40.;
+pub const TOOLBAR_FADE: f32 = 14.;
+/// The room between the top of the page (under the toolbar) and what's on it: a list's name, a
+/// thread's subject, close under the toolbar (`references/heading-top.html`, Level and close).
+pub const PAGE_TOP: f32 = 20.;
 /// The room the drawers take along the bottom of the page (`root/drawers.rs`): as tall as the
-/// toolbar, and the room the page has under it at the top. A list they're over leaves that much
+/// toolbar, and 40 more over it, where the page fades in. A list they're over leaves that much
 /// under its last row, and a thread under its last sheet (`email_view::BOTTOM_ROOM`).
-pub const DRAWERS_HEIGHT: f32 = TOOLBAR_HEIGHT + PAGE_TOP;
+pub const DRAWERS_HEIGHT: f32 = TOOLBAR_HEIGHT + 40.;
 /// The ⋮ menu's labels and separators; its rows are 30 px high (in the interface's scale, as
 /// the labels are), as every menu item is.
 pub const MENU_LABEL_HEIGHT: f32 = 24. * UI_SCALE;

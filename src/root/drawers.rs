@@ -69,8 +69,9 @@ const SIDE: f32 = 12.;
 const GAP: f32 = 12.;
 /// How far up from the page's bottom edge the drawers' row reaches.
 pub(super) const ROW_TOP: f32 = ROW_HEIGHT;
-/// Over the row, the page fades in as it does under the toolbar (`theme::toolbar_fade`).
-const FADE: f32 = ui::TOOLBAR_FADE;
+/// Over the row, the page fades in as it does under the toolbar (`theme::toolbar_fade`), over
+/// a little more: nothing has to stay clear of it here, as the headings under the toolbar do.
+const FADE: f32 = 22.;
 /// A drawer, as a tab: as tall, in the interface's scale; the room inside it on the left (before
 /// its name, or its icon), on the right (after its keycap), and between what's in it.
 const HEIGHT: f32 = 32.;

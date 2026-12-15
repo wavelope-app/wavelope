@@ -397,9 +397,16 @@ pub fn run(ui: &mut Ui) -> Checked {
         if !at.is_some_and(|(_, y)| (y - before.1 - nudged).abs() <= 1) {
             println!("    at {at:?}, before at {before:?}, nudged {nudged}");
         }
+        // Half a page up from where j and k left the list, unless its top stopped it sooner: then
+        // its name is back where it was as it opened, and the row higher than half a page up
+        // would have put it.
+        let expected = before.1 + nudged;
+        let at_top = ui
+            .at_since("title archive")
+            .is_some_and(|title| Some(title) == ui.first_at("title archive"));
         ui.check(
-            "where it was on the page (but for j's nudge)",
-            at.is_some_and(|(_, y)| (y - before.1 - nudged).abs() <= 1),
+            "where it was on the page (but for j's nudge, and the list's top)",
+            at.is_some_and(|(_, y)| (y - expected).abs() <= 1 || (at_top && y < expected)),
         )?;
     }
     ui.key("g");

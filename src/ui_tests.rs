@@ -773,6 +773,16 @@ impl Ui {
         Some((x.parse().ok()?, y.parse().ok()?))
     }
 
+    /// Where `what` was drawn first, as the log says: a list's name, where it is at the list's
+    /// top.
+    pub fn first_at(&self, what: &str) -> Option<(i32, i32)> {
+        let prefix = format!("{what} at ");
+        let log = LOG.lock().unwrap();
+        let at = log.iter().find_map(|line| line.strip_prefix(&prefix))?;
+        let (x, y) = at.split_once(',')?;
+        Some((x.parse().ok()?, y.parse().ok()?))
+    }
+
     /// The window's width, in points.
     pub fn width(&mut self) -> i32 {
         let width = self

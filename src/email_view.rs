@@ -68,6 +68,7 @@ use crate::keys::{
 };
 use crate::layout::{Layout, log_position};
 use crate::mail;
+use crate::mail_list;
 use crate::margin::{self, Side, Who};
 use crate::memo::{self, Memo};
 use crate::original;
@@ -79,15 +80,17 @@ use crate::text_field::{TextField, TextFieldEvent};
 use crate::theme::{self, Theme, UI_SCALE, theme, ui_px};
 use crate::ui::{self, ButtonKind, icon};
 
-/// The space above the subject.
-pub const TOP: f32 = ui::PAGE_TOP;
+/// The space above the subject: its middle level with a list's name's, so going from a list to a
+/// thread and back the heading stays where it is (`references/heading-top.html`, Level and close).
+pub const TOP: f32 =
+    ui::PAGE_TOP + mail_list::TITLE_TOP + (mail_list::TITLE_LINE_HEIGHT - HEADING_LINE_HEIGHT) / 2.;
 /// The room under the last sheet: as much as the drawers take over it (in the main window).
 const BOTTOM_ROOM: f32 = ui::DRAWERS_HEIGHT;
 /// The subject, a heading above the sheets: its size and its line (in the interface's scale),
 /// and the room under it.
 const HEADING_SIZE: f32 = 30. * UI_SCALE;
 const HEADING_LINE_HEIGHT: f32 = 38. * UI_SCALE;
-const HEADING_GAP: f32 = 24.;
+const HEADING_GAP: f32 = 20.;
 /// How often "3 minutes ago" is brought up to date.
 const DATE_REFRESH: Duration = Duration::from_secs(30);
 /// How long a message is the current one before it's marked read.

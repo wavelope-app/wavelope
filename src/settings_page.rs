@@ -488,12 +488,11 @@ impl Render for SettingsPage {
                 div().w_full().flex().justify_center().child(
                     div()
                         .w(px(Layout::for_window(window).sheet_width))
-                        // With the title's own margin, the page's room at the top.
-                        .pt(px(ui::PAGE_TOP - 24.))
+                        // The page's room at the top, over the title.
+                        .pt(px(ui::PAGE_TOP))
                         .pb(px(120.))
                         .child(
                             div()
-                                .mt(px(24.))
                                 .text_size(ui_px(26.))
                                 .font_weight(gpui::FontWeight::BOLD)
                                 .child("Settings"),
