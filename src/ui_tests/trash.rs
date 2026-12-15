@@ -27,8 +27,6 @@ pub fn run(ui: &mut Ui) -> Checked {
     let selected = ui.selected();
     ui.equals("G: the lunch, the oldest", selected, Some(lunch))?;
     ui.key_logs("enter", "Return opens it", &format!("opened email {lunch}"))?;
-    let labeled = ui.labeled(lunch, "Deleted");
-    ui.check("stamped Deleted", labeled)?;
     let button = format!("delete thread button of email {lunch}");
     let shown = ui.log_since(&format!("{button} at "));
     ui.check("Permanently delete this thread is on the page", shown)?;

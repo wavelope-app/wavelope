@@ -5863,7 +5863,6 @@ dependencies = [
  "serde_json",
  "spellbook",
  "tempfile",
- "ttf-parser",
  "unicode-segmentation",
  "ureq",
 ]

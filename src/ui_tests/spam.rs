@@ -1,7 +1,7 @@
 //! Spam, a drawer with an icon for a name; and the lookalike's invoice, written in Maria's thread
 //! and held out of it into Spam: the band says where it was written (a link to it), `s` puts it
 //! back, ⌘Z holds it out again. A message in Spam has Spam's red band over it, a new sender's
-//! too, and isn't stamped New sender; `q` (or the band's Not spam) takes it out, back where it
+//! too; `q` (or the band's Not spam) takes it out, back where it
 //! was, its sender as they were. A spammer's next message comes in to Spam, and `x` on a new
 //! sender's takes the rest of theirs in Sort through along (⌘Z, all back). A message in Spam in
 //! a window of its own is the VM's.
@@ -109,9 +109,7 @@ pub fn run(ui: &mut Ui) -> Checked {
     let listed = ui.log_since("loaded 4 emails in junk");
     ui.check("listed there again", listed)?;
 
-    ui.step(
-        "A new sender's message in Spam has Spam's red band over it, not a new sender's, and is stamped Spam alone",
-    );
+    ui.step("A new sender's message in Spam has Spam's red band over it, not a new sender's");
     let prize = ui.id_of("You have won €1,000,000");
     let new_sender = "select c.approved from contacts c
          join contact_addresses a on a.contact_id = c.id
@@ -132,10 +130,6 @@ pub fn run(ui: &mut Ui) -> Checked {
     ui.check("not a new sender's: no Approve", approve.is_none())?;
     let block = ui.at_since("block button");
     ui.check("nor Block: Not spam alone", block.is_none())?;
-    let spam = ui.labeled(prize, "Spam");
-    ui.check("stamped Spam", spam)?;
-    let new = ui.labeled(prize, "New sender");
-    ui.check("not New sender: spam goes first", !new)?;
     let sender = ui.sql(&format!(
         "{} and c.spam",
         new_sender.replace("c.approved", "c.id")

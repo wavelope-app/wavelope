@@ -946,9 +946,7 @@ fn status_badges(contact: &Contact, searching: bool, theme: &Theme) -> Vec<gpui:
             theme.new_sender_background,
             1.,
         )),
-        ContactStatus::Blocked => {
-            badges.push(ui::badge("Blocked", theme.labels.gray, theme.hover, 1.))
-        }
+        ContactStatus::Blocked => badges.push(ui::badge("Blocked", theme.heading, theme.hover, 1.)),
         ContactStatus::Spammer => badges.push(ui::badge(
             "Spammer",
             theme.danger,
@@ -958,12 +956,7 @@ fn status_badges(contact: &Contact, searching: bool, theme: &Theme) -> Vec<gpui:
         ContactStatus::Known => {}
     }
     if contact.news && !contact.blocked {
-        badges.push(ui::badge(
-            "News",
-            theme.labels.newsletter_text,
-            theme.labels.newsletter,
-            1.,
-        ));
+        badges.push(ui::badge("News", theme.news_text, theme.news, 1.));
     }
     badges
 }

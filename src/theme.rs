@@ -167,8 +167,10 @@ pub struct Theme {
     pub gray: DrawerColors,
     /// The line under the name over each list that isn't a named drawer's (`Theme::section`).
     pub sections: Sections,
-    /// The inks a message's labels are stamped in (`labels.rs`).
-    pub labels: LabelColors,
+    /// News's blue, a little deeper than the accent, and the letters on it: a contact's News
+    /// badge, and the News side of their card's Inbox / News switch.
+    pub news: Hsla,
+    pub news_text: Hsla,
     pub drawer_shadow: Hsla,
     /// An image in a message's text (`text_field.rs`): the chip around its icon and alt text,
     /// and the icon, a little picture: sky, sun and a green hill.
@@ -207,21 +209,6 @@ pub struct Sections {
     pub trash_shadow: Option<Hsla>,
     /// The Contacts tab's: a rose, no mailbox's.
     pub contacts: Hsla,
-}
-
-/// The ink each of a message's labels is stamped in (`labels.rs`, `references/labels.html`): New
-/// sender's purple is the band's; Get back to's red its drawer's, as dark as text; Spam's brown
-/// the line under its list's name, darker; Archived, Deleted and Blocked in the headings' gray
-/// (Blocked's list's purple is New sender's; the Trash's drawer is white).
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub struct LabelColors {
-    pub new_sender: Hsla,
-    pub get_back_to: Hsla,
-    pub spam: Hsla,
-    pub gray: Hsla,
-    /// The Newsletter sticker: News's blue, a little deeper for the letters, and them.
-    pub newsletter: Hsla,
-    pub newsletter_text: Hsla,
 }
 
 /// A drawer's colors: its front's, what's written on it, and the line under its name.
@@ -433,14 +420,8 @@ impl Theme {
                 trash_shadow: Some(oklch(0.300, 0.040, 88.).hsla().alpha(0.30)),
                 contacts: oklch(0.640, 0.170, 5.).into(),
             },
-            labels: LabelColors {
-                new_sender: oklch(0.540, 0.200, 305.).into(),
-                get_back_to: oklch(0.560, 0.190, 27.).into(),
-                spam: oklch(0.500, 0.085, 55.).into(),
-                gray: oklch(0.440, 0.011, 78.).into(),
-                newsletter: oklch(0.560, 0.140, 240.).into(),
-                newsletter_text: oklch(0.985, 0.008, 240.).into(),
-            },
+            news: oklch(0.560, 0.140, 240.).into(),
+            news_text: oklch(0.985, 0.008, 240.).into(),
             drawer_shadow: oklch(0.300, 0.040, 88.).hsla().alpha(0.40),
             image_chip: oklch(0.950, 0.010, 88.).into(),
             image_sky: oklch(0.800, 0.095, 228.).into(),
@@ -536,14 +517,8 @@ impl Theme {
                 trash_shadow: None,
                 contacts: oklch(0.700, 0.140, 5.).into(),
             },
-            labels: LabelColors {
-                new_sender: oklch(0.740, 0.150, 305.).into(),
-                get_back_to: oklch(0.720, 0.165, 25.).into(),
-                spam: oklch(0.700, 0.080, 60.).into(),
-                gray: oklch(0.770, 0.010, 80.).into(),
-                newsletter: oklch(0.560, 0.120, 240.).into(),
-                newsletter_text: oklch(0.975, 0.008, 240.).into(),
-            },
+            news: oklch(0.560, 0.120, 240.).into(),
+            news_text: oklch(0.975, 0.008, 240.).into(),
             drawer_shadow: oklch(0., 0., 0.).hsla().alpha(0.45),
             image_chip: oklch(0.300, 0.008, 70.).into(),
             image_sky: oklch(0.620, 0.100, 232.).into(),
@@ -723,12 +698,9 @@ macro_rules! icons {
 }
 
 icons!(
-    "alarm-clock",
-    "archive",
     "arrow-big-up",
     "building-2",
     "ban",
-    "bookmark",
     "check",
     "check-bold",
     "chevron-down",
@@ -744,7 +716,6 @@ icons!(
     "languages",
     "mail",
     "moon",
-    "newspaper",
     "option",
     "paperclip",
     "reply",

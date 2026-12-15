@@ -66,7 +66,6 @@ use crate::keys::{
     ApproveSender, Block, DeleteThread, FirstEmail, HalfPageDown, HalfPageUp, LastEmail, NextEmail,
     OpenOriginal, PreviousEmail, ScrollDown, ScrollUp, ToggleQuote,
 };
-use crate::labels::{self, Label};
 use crate::layout::{Layout, log_position};
 use crate::mail;
 use crate::margin::{self, Side, Who};
@@ -308,8 +307,6 @@ pub struct EmailView {
     /// Where the mouse was as ⌃D or ⌃U scrolled the column under it: the messages going by under
     /// it don't become the current one.
     still_mouse: StillMouse,
-    /// The thread's labels as last logged (`labels of email N: …`).
-    logged_labels: Option<Vec<Label>>,
     /// The page went on from it (its thread sorted): it's only drawn now, fading out
     /// (`Root::went_on`), nothing on it marked read nor picked by the mouse.
     left: bool,
@@ -642,7 +639,6 @@ impl EmailView {
                 glide: None,
                 to_reply: None,
                 still_mouse: StillMouse::default(),
-                logged_labels: None,
                 left: false,
                 settling,
                 _reply_subscription: None,
@@ -683,9 +679,9 @@ impl EmailView {
         &self.messages[self.current].email
     }
 
-    /// The drawer the thread is in (`labels::drawer`), pulled out over it in the main window.
+    /// The drawer the thread is in (`drawer_of`), pulled out over it in the main window.
     pub fn drawer(&self) -> Option<Mailbox> {
-        labels::drawer(self.current().thread_mailbox)
+        drawer_of(self.current().thread_mailbox)
     }
 
     /// The messages shown, the thread's (or just the one).
@@ -1321,7 +1317,7 @@ impl EmailView {
 
     /// Who wrote the message at `index`, for the margin beside its sheet: theirs on the left,
     /// mine on the right; the name and when it came. Not the address: the band has a new or
-    /// blocked sender's. Nor where it is: that's the thread's labels (`render_labels`). Nor a
+    /// blocked sender's. Nor where it is: that's the drawer pulled out under it. Nor a
     /// Reply-To that isn't them: that's in its memo, at the top of its sheet (`memo.rs`).
     fn who(&self, index: usize, cx: &App) -> Who {
         let message = &self.messages[index];
@@ -1375,22 +1371,6 @@ impl EmailView {
                 .size_full(),
             )
             .into_any_element()
-    }
-
-    /// The thread's labels (where it is, and who sent its messages: `labels::of`), in the top
-    /// right of the page, level with the subject and staying there as the column scrolls. Logged
-    /// as they change.
-    fn render_labels(&mut self, layout: Layout, theme: &Theme) -> Option<AnyElement> {
-        let labels = labels::of(
-            self.current().thread_mailbox,
-            self.messages.iter().map(|message| message.sender.as_ref()),
-        );
-        if self.logged_labels.as_ref() != Some(&labels) {
-            let names = labels::names(&labels);
-            debug_log(format_args!("labels of email {}: {names}", self.opened));
-            self.logged_labels = Some(labels.clone());
-        }
-        labels::render(&labels, layout, TOP + HEADING_LINE_HEIGHT / 2., theme)
     }
 
     /// Over a thread with a message from a sender who isn't approved (new, or blocked), under its
@@ -2292,7 +2272,6 @@ impl Render for EmailView {
         let delete = (self.current().thread_mailbox == Some(Mailbox::Trash)
             && self.reply.is_none())
         .then(|| render_delete_thread(self.id(), &theme));
-        let labels = self.render_labels(layout, &theme);
         div()
             .id("email-view")
             .key_context("EmailView")
@@ -2340,8 +2319,7 @@ impl Render for EmailView {
                             .h(px(BOTTOM_ROOM + self.room_below + self.reply_room)),
                     ),
             )
-            // Over the column, out of its scrolling.
-            .children(labels)
+        // Over the column, out of its scrolling.
     }
 }
 
@@ -2498,9 +2476,24 @@ fn progress_ring(progress: f32, size: f32, color: Hsla) -> impl IntoElement {
     .size(px(size))
 }
 
+/// The drawer a thread in `mailbox` is in, pulled out over its page (`root/drawers.rs`): the
+/// Inbox's or News's. None for a thread in no drawer (mine, in Sent).
+fn drawer_of(mailbox: Option<Mailbox>) -> Option<Mailbox> {
+    mailbox.filter(|mailbox| Mailbox::DRAWERS.contains(mailbox) || mailbox.is_news())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_thread_is_in_the_drawer_it_is_in() {
+        for mailbox in Mailbox::DRAWERS.into_iter().chain(Mailbox::NEWS) {
+            assert_eq!(drawer_of(Some(mailbox)), Some(mailbox));
+        }
+        // In none: mine in no drawer.
+        assert_eq!(drawer_of(None), None);
+    }
     use crate::sample;
 
     #[test]

@@ -38,11 +38,6 @@ pub fn run(ui: &mut Ui) -> Checked {
         "in its thread: the proposal, the reply to it, then the contract",
         thread,
     )?;
-    let labels = ui.log_since(&format!("labels of email {contract}: none"));
-    ui.check(
-        "the thread is in one place, Sort through, the proposal too: no labels",
-        labels,
-    )?;
     let pulled_out = ui.pulled_out();
     ui.equals(
         "and its drawer, Sort through, still pulled out",

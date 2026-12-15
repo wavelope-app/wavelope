@@ -29,7 +29,6 @@ mod input_log;
 mod input_source;
 mod jmap;
 mod keys;
-mod labels;
 mod languages;
 mod layout;
 mod list_scroll;

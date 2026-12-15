@@ -14,9 +14,6 @@ use gpui::App;
 /// The family name the faces below register under.
 pub const FAMILY: &str = "Atkinson Hyperlegible Next";
 
-/// The bold face, whose outlines a label's stamp is lettered in too (`labels/stamp.rs`).
-pub const BOLD: &[u8] = include_bytes!("../assets/fonts/AtkinsonHyperlegibleNext-Bold.ttf");
-
 pub fn load(cx: &mut App) {
     let fonts = vec![
         Cow::Borrowed(
@@ -28,7 +25,9 @@ pub fn load(cx: &mut App) {
         Cow::Borrowed(
             include_bytes!("../assets/fonts/AtkinsonHyperlegibleNext-SemiBold.ttf").as_slice(),
         ),
-        Cow::Borrowed(BOLD),
+        Cow::Borrowed(
+            include_bytes!("../assets/fonts/AtkinsonHyperlegibleNext-Bold.ttf").as_slice(),
+        ),
     ];
     if let Err(error) = cx.text_system().add_fonts(fonts) {
         eprintln!("Waterway couldn't load its fonts: {error:#}");

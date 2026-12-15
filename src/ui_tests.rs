@@ -807,36 +807,6 @@ impl Ui {
         last.unwrap_or_default().to_string()
     }
 
-    /// Whether label `label` (a sticker) was drawn in the top right of message `id`'s page, right
-    /// of its sheet and above its text (as the VM's `stuck_by_sheet`).
-    pub fn stuck_by_sheet(&mut self, label: &str, id: i64) -> bool {
-        let width = self.width();
-        let (at, text) = (
-            self.at(&format!("label {label}")),
-            self.at(&format!("text of email {id}")),
-        );
-        let stuck = matches!((at, text), (Some((x, y)), Some((text_x, text_y)))
-            if x > width - text_x + 44 && y < text_y);
-        if !stuck {
-            println!("    label at {at:?}, text at {text:?}, the window {width} wide");
-        }
-        stuck
-    }
-
-    /// Whether label `label` (a stamp) was drawn in the top right of message `id`'s page, right of
-    /// its sheet and above the band over it (as the VM's `stamped_by_sheet`).
-    pub fn stamped_by_sheet(&self, label: &str, id: i64) -> bool {
-        let at = self.at(&format!("label {label}"));
-        let text = self.at(&format!("text of email {id}"));
-        let band = self.at(&format!("band of email {id}"));
-        let stamped = matches!((at, text, band), (Some((x, y)), Some((text_x, _)), Some((band_x, band_y)))
-            if x > 2 * band_x - text_x + 44 && y < band_y);
-        if !stamped {
-            println!("    label at {at:?}, text at {text:?}, band at {band:?}");
-        }
-        stamped
-    }
-
     /// Whether `what` was drawn above the text of message `id` (as the VM's `above`).
     pub fn above(&self, what: &str, id: i64) -> bool {
         let (at, text) = (self.at(what), self.at(&format!("text of email {id}")));
@@ -871,15 +841,6 @@ impl Ui {
             println!("    countdown at {countdown:?}, text at {text:?}");
         }
         corner
-    }
-
-    /// Whether, since `log_mark`, message `id`'s labels have had `label` among them.
-    pub fn labeled(&self, id: i64, label: &str) -> bool {
-        let prefix = format!("labels of email {id}: ");
-        LOG.lock().unwrap()[self.mark..].iter().any(|line| {
-            line.strip_prefix(&prefix)
-                .is_some_and(|labels| labels.split(", ").any(|l| l == label))
-        })
     }
 
     /// Whether a line of the log has `text` in it.

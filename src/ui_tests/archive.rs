@@ -65,8 +65,6 @@ pub fn run(ui: &mut Ui) -> Checked {
         "the newest in the archive is Sarah's answer, in its thread",
         thread,
     )?;
-    let stamped = ui.log_has(&format!("labels of email {answer}: Archived"));
-    ui.check("stamped Archived", stamped)?;
     // All of it archived: a does nothing (it doesn't go back to the inbox); the message shakes.
     ui.key_logs(
         "a",
@@ -145,7 +143,6 @@ pub fn run(ui: &mut Ui) -> Checked {
 
     ui.step("⌃U and ⌃D glide half a page up and down, as Neovim does with smooth scrolling");
     let before = ui.sheet_at(answer).expect("the answer drawn");
-    let stamp = ui.at("label Archived");
     let sheet = format!("email {answer} in its thread");
     ui.key_logs("ctrl-u", "⌃U: half a page up", "scrolled half a page up")?;
     ui.wait(ms(600));
@@ -159,12 +156,6 @@ pub fn run(ui: &mut Ui) -> Checked {
     ui.check(
         "by half the page",
         height / 4 < moved && moved < height * 3 / 4,
-    )?;
-    let label = ui.at("label Archived");
-    ui.equals(
-        "the label stays where it was, the thread going by under it",
-        label,
-        stamp,
     )?;
     ui.shot("half-page-up");
     ui.key_logs(

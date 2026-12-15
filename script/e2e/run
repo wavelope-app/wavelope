@@ -219,7 +219,7 @@ scenario_launch() {
 }
 
 scenario_new_sender() {
-  # The band, the label, marking read, the date, approving and x are tested off screen
+  # The band, marking read, the date, approving and x are tested off screen
   # (src/ui_tests/new_sender.rs). Here, text selected with a double-click (macOS counts the clicks)
   # and copied to the pasteboard, and a real click on the band's address, a link.
   step "The message's text can be selected; the shortcuts still work while it's selected"
@@ -262,7 +262,7 @@ scenario_new_sender() {
 scenario_spam() {
   # Spam's list, and a message held out of a thread into it, are tested off screen
   # (src/ui_tests/spam.rs). Here, a message in Spam in a window of its own.
-  step "A message in Spam in a window of its own: its labels are icons, in the margin on the right"
+  step "A message in Spam in a window of its own, Spam's band over it"
   key $KEY_X shift
   check "⇧X shows Spam" wait_for 3 log_has "showed tab junk"
   check "with the sample's four" wait_for 2 log_has "loaded 4 emails in junk"
@@ -270,16 +270,9 @@ scenario_spam() {
   log_mark
   key $KEY_O
   check "o opens one in a window of its own" wait_for 3 log_since "opened email $spam in a new window"
-  check "stamped Spam" wait_for 3 log_since "labels of email $spam: Spam"
-  # A narrow window: the margins have room for a picture, and each label is its icon alone, in the
-  # margin on the right.
-  check "its icon alone, in the margin on the right of the sheet" \
-    wait_for 3 bash -c "label=\$(tail -n +$log_start '$log' | grep -o 'label Spam at [0-9]*,[0-9]*' |
-      tail -1 | grep -o '[0-9]*,[0-9]*$') text=\$(tail -n +$log_start '$log' |
-      grep -o 'text of email $spam at [0-9]*,[0-9]*' | tail -1 | grep -o '[0-9]*,[0-9]*$')
-      [[ -n \$label && -n \$text ]] && ((\${label%,*} > \${text%,*} + 780))"
+  check "Spam's band over it" wait_for 3 log_since "band of email $spam at "
   sleep 0.5
-  shot_front 04a-spam-window-labels
+  shot_front 04a-spam-window
   log_mark
   key $KEY_W cmd
   check "⌘W closes it" wait_for 3 log_since "closed the window of email $spam"

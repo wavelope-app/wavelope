@@ -1,6 +1,5 @@
-//! A new sender's message: the band over it, its images chips until the sender's approved, its
-//! label stamped by the sheet, marked read 3 seconds (on gpui's clock) after its end is on the page,
-//! its corner unfolding; its date in the margin, a click showing it in full and back; approving the
+//! A new sender's message: the band over it, its images chips until the sender's approved,
+//! marked read 3 seconds (on gpui's clock) after its end is on the page, its corner unfolding; its date in the margin, a click showing it in full and back; approving the
 //! sender by key and by the band's button, ⌘Z after each; `x` moving it to Spam without asking, the
 //! page going on to the message under it, its sender a spammer; and `q` on the row of a thread
 //! replied to (my reply, once it's read) approving its new sender. Selecting a word with a
@@ -48,13 +47,6 @@ pub fn run(ui: &mut Ui) -> Checked {
     ui.check(
         "its logo isn't drawn: a chip, until its sender's approved",
         !logo,
-    )?;
-    let label = ui.log_has(&format!("labels of email {recruiter}: New sender"));
-    ui.check("its label, New sender, is stamped on the page", label)?;
-    let stamped = ui.stamped_by_sheet("New sender", recruiter);
-    ui.check(
-        "in the top right, by the sheet, level with the subject",
-        stamped,
     )?;
     let marking = ui.log_has(&format!("marking email {recruiter} as read"));
     ui.check(
@@ -111,8 +103,6 @@ pub fn run(ui: &mut Ui) -> Checked {
     )?;
     let flag = ui.sql(approved);
     ui.equals("in the database", flag.as_str(), "1")?;
-    let none = ui.log_since(&format!("labels of email {recruiter}: none"));
-    ui.check("no label now: approved, in Sort through", none)?;
     ui.wait(ms(400));
     let logo = ui.log_since("drew image cid:logo@talenthub.io");
     ui.check("its logo is drawn now, in its text", logo)?;
@@ -124,8 +114,6 @@ pub fn run(ui: &mut Ui) -> Checked {
     )?;
     let flag = ui.sql(approved);
     ui.equals("in the database too", flag.as_str(), "0")?;
-    let label = ui.log_since(&format!("labels of email {recruiter}: New sender"));
-    ui.check("New sender is stamped again", label)?;
     let button = ui.at("approve button");
     ui.check("the band's Approve button is on the page", button.is_some())?;
     ui.log_mark();

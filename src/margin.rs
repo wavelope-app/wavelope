@@ -39,8 +39,8 @@ pub enum Side {
 pub struct Who {
     pub side: Side,
     pub name: SharedString,
-    /// Under the name: when it came (or what's being written). (Where the message is, and
-    /// whether its sender's new, are its thread's labels, top right: `labels.rs`; who it went to,
+    /// Under the name: when it came (or what's being written). (Where the message is, its
+    /// drawer pulled out under it; whether its sender's new, the band over it; who it went to,
     /// and a Reply-To that isn't the sender, its memo at the top of its sheet: `memo.rs`.)
     pub when: AnyElement,
     /// The current message: its name in the text's color, the others' a little grayer.

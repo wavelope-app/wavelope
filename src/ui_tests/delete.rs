@@ -45,19 +45,15 @@ pub fn run(ui: &mut Ui) -> Checked {
     }
     let selected = ui.selected();
     ui.equals("then, by its date, the message", selected, Some(build))?;
-    // Opened from the Trash: its thread is the message alone there, stamped Deleted, the Trash's
-    // drawer pulled out.
+    // Opened from the Trash: its thread is the message alone there, the Trash's drawer pulled
+    // out.
     ui.key_logs("enter", "Return opens it", &format!("opened email {build}"))?;
-    let labeled = ui.labeled(build, "Deleted");
-    ui.check("stamped Deleted", labeled)?;
     let pulled_out = ui.pulled_out();
     ui.equals(
         "the Trash's drawer stays pulled out",
         pulled_out.as_str(),
         "trash",
     )?;
-    let stamp = ui.log_has("label Deleted at ");
-    ui.check("its stamp is on the page", stamp)?;
     ui.wait(Duration::from_millis(500));
     ui.shot("deleted");
     ui.key_logs("escape", "Escape: the Trash's list again", "showed list")?;

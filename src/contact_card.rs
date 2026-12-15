@@ -645,12 +645,7 @@ fn switch(card: &ContactCard, cx: &mut Context<ContactCard>) -> AnyElement {
     let segment = |news: bool, cx: &mut Context<ContactCard>| {
         let on = contact.news == news;
         let (name, code, fill, text) = if news {
-            (
-                "News",
-                "news",
-                theme.labels.newsletter,
-                theme.labels.newsletter_text,
-            )
+            ("News", "news", theme.news, theme.news_text)
         } else {
             (
                 "Inbox",

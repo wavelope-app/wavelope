@@ -1,6 +1,6 @@
 //! News: an HTML newsletter through Waterway's own subset of HTML, its images drawn (its sender's
-//! approved; inline ones, attachments: nothing comes over the network), the Newsletter sticker, a
-//! link and a picture clicked (logged, not opened: `crate::off_screen`). News's drawers along the
+//! approved; inline ones, attachments: nothing comes over the network), a link and a picture
+//! clicked (logged, not opened: `crate::off_screen`). News's drawers along the
 //! bottom of its pages, as the inbox's: its archive, the latest news (pulled out over its list and
 //! a message from it) and Read later; `a`, `s` and `d` sorting a newsletter among them, none
 //! coming up; ⇧⌥A, ⇧⌥S and ⇧⌥D opening them, Tab and ⇧Tab going round them. A newsletter deleted
@@ -19,7 +19,7 @@ pub fn run(ui: &mut Ui) -> Checked {
     );
 
     ui.step(
-        "An HTML newsletter shows through Waterway's own subset of HTML, its images drawn (its sender's approved), a Newsletter sticker on it; a click on a link opens it, and on a picture, the link it's in",
+        "An HTML newsletter shows through Waterway's own subset of HTML, its images drawn (its sender's approved); a click on a link opens it, and on a picture, the link it's in",
     );
     ui.key_logs("cmd-3", "⌘3 shows the news", "showed tab news")?;
     let title = ui.log_has("title news at ");
@@ -48,13 +48,6 @@ pub fn run(ui: &mut Ui) -> Checked {
         "the latest news' drawer pulled out over it too",
         pulled_out.as_str(),
         "news",
-    )?;
-    let sticker = ui.log_has(&format!("labels of email {byte}: Newsletter"));
-    ui.check("a sticker says it's a newsletter", sticker)?;
-    let stuck = ui.stuck_by_sheet("Newsletter", byte);
-    ui.check(
-        "stuck in the top right, by the sheet, level with the subject",
-        stuck,
     )?;
     let link = ui.log_has(&format!("link of email {byte} at "));
     ui.check("its first link is on the page", link)?;
