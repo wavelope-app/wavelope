@@ -12,6 +12,11 @@ Waterway from Phase 5.4 onward. See [TASK.md](TASK.md) for the brief and Git his
 
 ## Done
 
+### 2026-12-15 — No frame, a warmer page (mockup)
+
+- [x] `references/frameless.html`: the window without the blue frame. The toolbar's gradient and the blue down the sides are gone, and so is the rounded page lying on them: one page runs from the window's top edge to its bottom, in a warmer color than today's blue-grey (0.984 0.005 240). Six ways, each with a page color (light and dark), a toolbar edge and an open tab: Linen (0.976 0.009 80, a fade where the page scrolls under the toolbar, a white tab), Cream and ink (0.972 0.020 92, a hairline, the tab in blue-black ink), Oat band (0.966 0.013 75, the toolbar a step deeper, the tab the page itself), Parchment (0.952 0.024 82, a fade, the tab in the old frame's blue), Warm stone (0.958 0.005 60, a hairline, a white tab) and Apricot (0.968 0.016 55, a fade, a deeper tint, sheets with a trace of the page). "Now" is today's window. The grays (text, headings, borders, separators, the sheets' shadow) take the page's hue, so each way is complete. Shown at 1:1 in the app's font and sizes, light and dark, on Sort through and on a thread, at 900, 1280 or the width that fits. "All" shows every way, light and dark, side by side. Under the window are the `theme.rs` values and the layout changes (`frame` gone, `PAGE_INSET` and `PAGE_RADIUS` 0). Tune changes the page's lightness, chroma and hue, the edge, the tab, the ink and the sheets.
+- Mockup checked in headless Chrome: Linen light, Cream and ink dark, Parchment light, Oat band and Apricot on a thread, Parchment dark at 900, and All.
+
 ### 2026-12-15 — A smooth mouse wheel (main)
 
 - [x] The operator's ask: smooth scrolling with the mouse wheel and the trackpad. macOS hands on a wheel's notch in lines (`ScrollDelta::Lines`, no precise deltas), and gpui scrolled what's under the mouse by all of them at once. Now each window's root holds a notch back (`wheel::Wheel::on`, a capture listener in a canvas) and replays it on the following frames (`Window::on_next_frame`) as fractional-line scrolls at the mouse, easing out over 150 ms. Notches in a row add up, one the other way drops what was left, and a key, a click or a trackpad scroll stops it. Reduce Motion jumps as before.

@@ -1,0 +1,750 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Waterway: no frame, a warmer page</title>
+<!--
+  The window without the blue frame: no colored toolbar, no blue down the sides, no rounded page
+  lying on it. One page from the window's top edge to its bottom, the toolbar on it, in a warmer
+  color than today's blue-grey (theme.rs: background, 0.984 0.005 240).
+
+  Six ways, each a page color, how the toolbar meets the page (nothing, a hairline, a fade where
+  the page scrolls under it, or a band a step deeper), and the open tab's pill (a sheet of paper,
+  ink, the old frame's blue, a deeper tint of the page, or the page itself on the band). "Now" is
+  today's window, for comparison.
+
+  The window is the app's at 1:1: theme.rs's colors in OKLCH, its font (Atkinson Hyperlegible
+  Next, from assets/fonts/), the toolbar's sizes (ui.rs: TOOLBAR_HEIGHT 56, TOOLBAR_TEXT 16, the
+  pill ui_px(32)), the list's and a message's (sample mail, src/sample.rs). The grays (text,
+  headings, borders, shadows) follow the page's hue, so each variation's colors are complete.
+
+  ← → step through them; Tune changes the one picked (page lightness, chroma and hue in the
+  appearance shown, the edge, the pill, the ink). "All" shows every one, light and dark, side by
+  side. Under the window: what would change in theme.rs and the layout. #cream, #cream-dark and
+  ?shown=message open one directly. What's picked is kept in localStorage.
+-->
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Atkinson+Hyperlegible+Next:wght@400..800&display=swap">
+<style>
+  @font-face { font-family: 'Waterway Sans'; src: url('../assets/fonts/AtkinsonHyperlegibleNext-Regular.ttf'); font-weight: 400; }
+  @font-face { font-family: 'Waterway Sans'; src: url('../assets/fonts/AtkinsonHyperlegibleNext-Medium.ttf'); font-weight: 500; }
+  @font-face { font-family: 'Waterway Sans'; src: url('../assets/fonts/AtkinsonHyperlegibleNext-SemiBold.ttf'); font-weight: 600; }
+  @font-face { font-family: 'Waterway Sans'; src: url('../assets/fonts/AtkinsonHyperlegibleNext-Bold.ttf'); font-weight: 700; }
+
+  /* The page around the window: neutral grey, so it doesn't tint what's judged. */
+  :root {
+    color-scheme: light;
+    --bg: oklch(0.935 0 0); --ink: oklch(0.250 0 0); --muted: oklch(0.500 0 0);
+    --card: oklch(0.990 0 0); --line: oklch(0.860 0 0); --pick: oklch(0.580 0.160 250);
+    font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", system-ui, sans-serif;
+  }
+  body.dark-ui {
+    color-scheme: dark;
+    --bg: oklch(0.150 0 0); --ink: oklch(0.880 0 0); --muted: oklch(0.640 0 0);
+    --card: oklch(0.195 0 0); --line: oklch(0.300 0 0); --pick: oklch(0.720 0.140 240);
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--ink); }
+  header {
+    position: sticky; top: 0; z-index: 20;
+    display: flex; align-items: center; gap: 10px 18px; flex-wrap: wrap;
+    padding: 12px 24px; background: color-mix(in oklab, var(--bg) 90%, transparent);
+    backdrop-filter: blur(12px); -webkit-backdrop-filter: blur(12px); border-bottom: 1px solid var(--line);
+  }
+  header h1 { margin: 0 6px 0 0; font-size: 17px; font-weight: 650; }
+  .control { display: inline-flex; align-items: center; gap: 7px; font-size: 12.5px; color: var(--muted); }
+  .segmented { display: inline-flex; border: 1px solid var(--line); border-radius: 8px; overflow: hidden; }
+  .segmented button {
+    border: 0; background: transparent; color: var(--ink); font: inherit; font-size: 12.5px;
+    padding: 5px 10px; cursor: pointer; white-space: nowrap;
+  }
+  .segmented button + button { border-left: 1px solid var(--line); }
+  .segmented button.on { background: var(--ink); color: var(--bg); }
+
+  main { display: flex; gap: 24px; padding: 20px 24px 60px; align-items: flex-start; }
+  nav {
+    flex: 0 0 270px; display: flex; flex-direction: column; gap: 7px;
+    position: sticky; top: calc(var(--header, 56px) + 20px); max-height: calc(100vh - var(--header, 56px) - 40px);
+    overflow-y: auto; padding: 2px 4px 20px 2px; scrollbar-width: thin;
+  }
+  nav p.intro { margin: 0 2px 4px; font-size: 13px; line-height: 1.5; color: var(--muted); }
+  #items { display: flex; flex-direction: column; gap: 7px; }
+  .item {
+    text-align: left; font: inherit; color: inherit; background: var(--card);
+    border: 1px solid var(--line); border-radius: 12px; padding: 9px 12px 10px; cursor: pointer;
+  }
+  .item.on { border-color: var(--pick); box-shadow: 0 0 0 2px color-mix(in oklab, var(--pick) 35%, transparent); cursor: default; }
+  .item .top { display: flex; align-items: center; gap: 9px; }
+  .item .num { font-size: 12px; font-weight: 700; color: var(--muted); min-width: 10px; }
+  .item .name { font-size: 14.5px; font-weight: 600; flex: 1; }
+  .swatch { display: flex; border-radius: 6px; overflow: hidden; box-shadow: 0 0 0 1px oklch(0 0 0 / 0.14); }
+  .swatch i { width: 17px; height: 17px; display: block; }
+  .item .tagline { display: none; margin: 5px 0 0; font-size: 12.5px; line-height: 1.45; color: var(--muted); }
+  .item.on .tagline { display: block; }
+
+  .tune { margin-top: 10px; padding: 11px 12px 12px; border: 1px solid var(--line); border-radius: 12px; background: var(--card); display: grid; gap: 8px; }
+  .tune h3 { margin: 0; font-size: 13px; font-weight: 650; display: flex; align-items: center; justify-content: space-between; }
+  .tune h3 small { font-weight: 400; color: var(--muted); font-size: 11.5px; margin-left: 6px; }
+  .tune h3 button { font: inherit; font-size: 11.5px; font-weight: 500; color: var(--muted); background: none; border: 1px solid var(--line); border-radius: 6px; padding: 2px 7px; cursor: pointer; }
+  .tune label { display: grid; grid-template-columns: 70px 1fr 42px; align-items: center; gap: 8px; font-size: 12px; color: var(--muted); }
+  .tune label.pick { grid-template-columns: 70px 1fr; }
+  .tune input[type=range] { width: 100%; accent-color: var(--pick); }
+  .tune output { font-size: 12px; color: var(--ink); text-align: right; font-variant-numeric: tabular-nums; }
+  .tune select { font: inherit; font-size: 12px; color: var(--ink); background: var(--bg); border: 1px solid var(--line); border-radius: 6px; padding: 2px 4px; }
+
+  #stage { flex: 1; min-width: 0; }
+  .stage-title { display: flex; align-items: baseline; gap: 10px; min-height: 40px; margin: 0 2px 12px; flex-wrap: wrap; }
+  .stage-title h2 { margin: 0; font-size: 19px; font-weight: 600; white-space: nowrap; }
+  .stage-title .by { font-size: 13px; line-height: 1.45; color: var(--muted); max-width: 900px; }
+  .scroller { overflow-x: auto; padding: 6px 24px 40px; margin: -6px -24px -16px; }
+  .below { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 16px; }
+  @media (max-width: 1300px) { .below { grid-template-columns: 1fr; } }
+  .panel h4 { margin: 0 2px 6px; font-size: 12px; font-weight: 600; letter-spacing: 0.04em; text-transform: uppercase; color: var(--muted); }
+  pre {
+    margin: 0; padding: 10px 12px; border-radius: 8px; background: var(--card);
+    border: 1px solid var(--line); font: 12px/1.55 ui-monospace, "SF Mono", Menlo, monospace;
+    white-space: pre-wrap; word-break: break-word; color: var(--ink);
+  }
+  pre .c { color: var(--muted); }
+  pre .chip { display: inline-block; width: 10px; height: 10px; border-radius: 3px; vertical-align: -1px; margin-right: 6px; box-shadow: 0 0 0 1px oklch(0 0 0 / 0.2); }
+
+  /* All: every variation, light and dark */
+  #all { display: none; }
+  body.all #all { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 640px), 1fr)); gap: 22px; }
+  body.all #single { display: none; }
+  .card { background: var(--card); border: 1px solid var(--line); border-radius: 14px; padding: 12px; cursor: pointer; }
+  .card:hover { border-color: color-mix(in oklab, var(--pick) 60%, var(--line)); }
+  .card.on { border-color: var(--pick); box-shadow: 0 0 0 2px color-mix(in oklab, var(--pick) 35%, transparent); }
+  .card .pair { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+  .card h3 { margin: 10px 2px 2px; font-size: 14px; }
+  .card p { margin: 0 2px; font-size: 12.5px; line-height: 1.45; color: var(--muted); }
+  .thumb { overflow: hidden; border-radius: 7px; }
+  .thumb .win { box-shadow: none; border-radius: 0; }
+
+  /* ---- The app's window ---- */
+  .win {
+    --s: 1;
+    position: relative; overflow: hidden; border-radius: 12px; flex: none;
+    display: flex; flex-direction: column;
+    background: var(--background); color: var(--text);
+    font-family: 'Atkinson Hyperlegible Next', 'Waterway Sans', -apple-system, system-ui, sans-serif;
+    box-shadow: 0 0 0 0.5px oklch(0 0 0 / 0.55), 0 10px 30px oklch(0 0 0 / 0.22);
+    user-select: none; -webkit-user-select: none;
+  }
+  .win.now { background: linear-gradient(180deg in oklab, var(--frame-top), var(--frame-bottom)) top / 100% 1050px no-repeat, var(--frame-bottom); }
+  .bar {
+    position: relative; z-index: 5; flex: none; height: 56px;
+    display: flex; align-items: center; justify-content: center; padding: 0 194px;
+    background: var(--bar-bg, transparent); color: var(--bar-text);
+  }
+  .edge-line .bar { box-shadow: 0 1px 0 var(--border); }
+  .lights { position: absolute; left: 20px; top: 22px; display: flex; gap: 8px; }
+  .lights i { width: 12px; height: 12px; border-radius: 50%; display: block; box-shadow: inset 0 0 0 0.5px oklch(0 0 0 / 0.15); }
+  .lights i:nth-child(1) { background: oklch(0.694 0.196 26); }
+  .lights i:nth-child(2) { background: oklch(0.835 0.161 81); }
+  .lights i:nth-child(3) { background: oklch(0.728 0.217 145); }
+  .back { position: absolute; left: 84px; top: 0; bottom: 0; display: flex; align-items: center; }
+  .back span { height: 32px; display: flex; align-items: center; gap: 2px; padding: 0 10px 0 4px; border-radius: 8px; white-space: nowrap; font-size: 16.8px; }
+  .back svg { width: 20px; height: 20px; }
+  .tabs { display: flex; align-items: center; gap: 4px; }
+  .tab {
+    flex: none; height: 33.6px; padding: 0 13px; border-radius: 999px;
+    display: inline-flex; align-items: center; white-space: nowrap; font-size: 16.8px; font-weight: 500;
+  }
+  .tab.open { background: var(--pill); color: var(--pill-text); box-shadow: var(--pill-shadow, none); }
+  .icons { position: absolute; right: 12px; top: 0; bottom: 0; display: flex; align-items: center; gap: 4px; }
+  .icons span { width: 34px; height: 32px; border-radius: 8px; display: grid; place-items: center; }
+  .icons svg { width: 19px; height: 19px; }
+
+  .page { position: relative; flex: 1; min-height: 0; background: var(--background); overflow: hidden; }
+  .now .page { margin: 0 8px; border-radius: 14px 14px 0 0; }
+  .band .bar { background: var(--band); }
+  /* The page scrolling under the toolbar fades out into it. */
+  .edge-fade .page::before {
+    content: ""; position: absolute; z-index: 4; left: 0; right: 0; top: 0; height: 22px; pointer-events: none;
+    background: linear-gradient(to bottom, var(--background), color-mix(in oklab, var(--background) 0%, transparent));
+  }
+  .col { width: 880px; max-width: calc(100% - 48px); margin: 0 auto; padding-top: 40px; }
+  .title { padding-top: 4px; display: flex; justify-content: center; margin-bottom: 26px; }
+  .title span { position: relative; font-size: 33.6px; line-height: 42px; font-weight: 700; color: var(--heading); }
+  .title svg { position: absolute; left: -3px; right: -3px; bottom: -8px; width: calc(100% + 6px); height: 11.5px; transform: rotate(-1deg); }
+  .row {
+    position: relative; margin-bottom: 8px; padding: 16px 28px 15px; display: flex; flex-direction: column; gap: 2px;
+    background: var(--sheet); box-shadow: var(--card-shadow);
+  }
+  .row.unread { clip-path: polygon(0 0, calc(100% - 20px) 0, 100% 20px, 100% 100%, 0 100%); }
+  .fold { position: absolute; right: 0; top: 0; width: 20px; height: 20px; }
+  .fold::before {
+    content: ""; position: absolute; inset: 0; clip-path: polygon(0 0, 0 100%, 100% 100%);
+    background: linear-gradient(225deg in oklab, var(--fold-light), var(--fold));
+  }
+  .row .subj { display: flex; align-items: center; gap: 8px; font-size: 19.95px; line-height: 28.35px; white-space: nowrap; overflow: hidden; }
+  .row.unread .subj { font-weight: 600; }
+  .row .subj .n { font-size: 13px; font-weight: 600; line-height: 1; padding: 3px 6px; border-radius: 6px; border: 1.5px solid var(--secondary); color: var(--secondary); }
+  .row .subj svg { width: 17px; height: 17px; color: var(--secondary); flex: none; }
+  .row .pv { display: flex; align-items: center; gap: 7px; font-size: 17.85px; line-height: 26.25px; color: var(--secondary); white-space: nowrap; overflow: hidden; }
+  .row .pv b { font-weight: 400; color: var(--heading); flex: none; }
+  .row .pv b.new { color: var(--new-sender); display: inline-flex; align-items: center; gap: 6px; }
+  .row .pv b.new svg { width: 20px; height: 20px; }
+  .row .pv > svg { width: 13px; height: 13px; flex: none; color: var(--placeholder); }
+  .row .pv span { overflow: hidden; text-overflow: ellipsis; }
+  .row.read .subj, .row.read .pv { opacity: 1; }
+  .row.sel::before { content: ""; position: absolute; left: 13px; top: 27px; width: 8px; height: 8px; border-radius: 50%; background: var(--selection-dot); }
+
+  /* A message's page */
+  .thread { position: relative; width: 880px; max-width: calc(100% - 300px); margin: 0 auto; }
+  .sheet { position: relative; background: var(--sheet); box-shadow: var(--sheet-shadow); padding: 30px 44px 36px; }
+  .sheet.earlier { margin-top: -110px; padding-top: 0; }
+  .sheet p { margin: 0 0 18px; font-size: 20px; line-height: 31px; }
+  .sheet p.sig { color: var(--secondary); }
+  .msg { position: relative; margin-top: 26px; }
+  .sheet.current { clip-path: polygon(0 0, calc(100% - 24px) 0, 100% 24px, 100% 100%, 0 100%); }
+  .sheet.current .fold { width: 24px; height: 24px; }
+  .to { display: flex; align-items: center; gap: 0; font-size: 15.75px; padding-bottom: 16px; margin-bottom: 26px; border-bottom: 1px solid var(--separator); }
+  .to .k { color: var(--secondary); width: 110px; }
+  .to b { font-weight: 600; font-size: 16.8px; }
+  .to::before { content: ""; width: 8px; height: 8px; border-radius: 50%; background: var(--selection-dot); margin: 0 14px 0 -30px; }
+  .margin { position: absolute; right: calc(100% + 20px); top: 18px; width: 180px; text-align: right; }
+  .margin .pic { width: 52px; height: 52px; border-radius: 50%; margin: 0 21px 12px auto; background: radial-gradient(circle at 50% 38%, oklch(0.870 0.050 60) 0 26%, transparent 27%), radial-gradient(ellipse at 50% 100%, oklch(0.420 0.060 120) 0 46%, transparent 47%), linear-gradient(oklch(0.640 0.110 290), oklch(0.560 0.120 280)); }
+  .margin b { display: block; font-size: 16.8px; font-weight: 600; }
+  .margin span { font-size: 14.7px; color: var(--secondary); }
+  .buttons { display: flex; justify-content: space-between; margin: 6px 0 22px; }
+  .btn { display: inline-flex; align-items: center; gap: 10px; height: 34px; padding: 0 10px 0 13px; border-radius: 7px; background: var(--hover); color: var(--heading); font-size: 15.75px; }
+  .key { display: inline-grid; place-items: center; min-width: 22px; height: 22px; padding: 0 4px; border-radius: 5px; border: 1px solid color-mix(in oklab, currentColor 45%, transparent); font-size: 12.5px; font-weight: 600; line-height: 1; }
+  .attach { display: flex; align-items: center; gap: 14px; border: 1px solid var(--border); border-radius: 10px; padding: 14px 16px; font-size: 15.75px; }
+  .attach svg { width: 22px; height: 22px; color: var(--icon); }
+  .attach b { display: block; font-weight: 600; }
+  .attach small { color: var(--secondary); font-size: 14px; }
+  .attach .dl { margin-left: auto; color: var(--accent); }
+
+  /* The drawers along the bottom (root/drawers.rs), in the mist */
+  .mist {
+    position: absolute; z-index: 2; left: 0; right: 0; bottom: 0; height: 120px; pointer-events: none;
+    background: linear-gradient(to bottom, color-mix(in oklab, var(--background) 0%, transparent), color-mix(in oklab, var(--background) 85%, transparent) 50%, var(--background) 78%);
+  }
+  .float { position: absolute; z-index: 3; left: 14px; right: 14px; bottom: 10px; }
+  .now .float { left: 14px; right: 14px; }
+  .drawers { display: grid; grid-template-columns: minmax(0, 235fr) minmax(0, 370fr) minmax(0, 370fr) 72px 72px 72px; gap: 8px; height: 45px; align-items: start; }
+  .dr {
+    min-width: 0; display: flex; align-items: center; gap: 9px; white-space: nowrap;
+    margin-top: 5px; height: 40px; padding: 0 9px 0 18px; border-radius: 9px;
+    font-size: 16.8px; font-weight: 700; background: var(--front); color: var(--on);
+    box-shadow: inset 0 1px 0 oklch(1 0 0 / 0.30), inset 0 -2px 0 oklch(0 0 0 / 0.10), 0 3px 6px -3px var(--drawer-shadow);
+    outline: 1px solid var(--edge, transparent); outline-offset: -1px;
+  }
+  .dr.on { margin-top: 0; height: 45px; box-shadow: inset 0 1px 0 oklch(1 0 0 / 0.40), inset 0 -2px 0 oklch(0 0 0 / 0.10), 0 5px 9px -4px var(--drawer-shadow); }
+  .dr.small { padding: 0 9px 0 12px; justify-content: space-between; }
+  .dr.small svg { width: 19px; height: 19px; }
+  .dr .name { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+  .dr .cnt { font-weight: 600; opacity: 0.8; }
+  .dr .key { margin-left: auto; background: color-mix(in oklab, var(--on) 8%, transparent); }
+</style>
+</head>
+<body>
+<header>
+  <h1>No frame, a warmer page</h1>
+  <span class="control">Appearance
+    <span class="segmented" id="seg-theme"><button data-v="light">Light</button><button data-v="dark">Dark</button></span>
+  </span>
+  <span class="control">Showing
+    <span class="segmented" id="seg-shown"><button data-v="list">The inbox</button><button data-v="message">A message</button></span>
+  </span>
+  <span class="control">Window
+    <span class="segmented" id="seg-width"><button data-v="fit">Fit</button><button data-v="900">900</button><button data-v="1280">1280</button></span>
+  </span>
+  <span class="control">
+    <span class="segmented" id="seg-view"><button data-v="one">One</button><button data-v="all">All</button></span>
+  </span>
+</header>
+<main>
+  <nav>
+    <p class="intro">The blue toolbar and the blue down the window's sides gone: one page from the top edge to the bottom, in a warmer color. <kbd>←</kbd> <kbd>→</kbd> step through.</p>
+    <div id="items"></div>
+    <div class="tune">
+      <h3><span>Tune<small id="tune-mode"></small></span><button id="reset" title="Back to the variation picked">Reset</button></h3>
+      <label>Lightness <input type="range" id="t-l" step="0.001"><output id="o-l"></output></label>
+      <label>Chroma <input type="range" id="t-c" min="0" max="0.045" step="0.001"><output id="o-c"></output></label>
+      <label>Hue <input type="range" id="t-h" min="20" max="120" step="1"><output id="o-h"></output></label>
+      <label class="pick">Edge <select id="t-edge">
+        <option value="none">None: the page just ends</option>
+        <option value="line">A hairline</option>
+        <option value="fade">A fade</option>
+        <option value="band">A deeper band</option>
+      </select></label>
+      <label class="pick">Open tab <select id="t-pill">
+        <option value="sheet">A sheet of paper</option>
+        <option value="ink">Ink</option>
+        <option value="blue">The old frame's blue</option>
+        <option value="tint">A deeper tint</option>
+        <option value="page">The page (on a band)</option>
+      </select></label>
+      <label class="pick">Ink <select id="t-ink">
+        <option value="warm">Warm, the page's hue</option>
+        <option value="blue">Blue-black, as now</option>
+      </select></label>
+      <label class="pick">Sheets <select id="t-sheet">
+        <option value="white">White</option>
+        <option value="warm">A trace of the page</option>
+      </select></label>
+    </div>
+  </nav>
+  <section id="stage">
+    <div id="single">
+      <div class="stage-title"><h2 id="s-name"></h2><span class="by" id="s-by"></span></div>
+      <div class="scroller"><div id="s-win"></div></div>
+      <div class="below">
+        <div class="panel"><h4>theme.rs, light</h4><pre id="s-light"></pre></div>
+        <div class="panel"><h4>theme.rs, dark, and the layout</h4><pre id="s-dark"></pre></div>
+      </div>
+    </div>
+    <div id="all"></div>
+  </section>
+</main>
+<script>
+// Each variation: the page's color, light and dark (OKLCH: lightness, chroma, hue); how the
+// toolbar meets the page; the open tab's pill; the ink the grays are mixed from (warm: the page's
+// hue; blue: today's blue-black); and the sheets (white, or a trace of the page).
+const VARIANTS = [
+  { id: 'now', name: 'Now', now: true,
+    tagline: 'Today’s window: the blue frame (lagoon to sea) along the top and 8 px down each side, the blue-grey page lying on it with its top corners rounded.' },
+  { id: 'linen', name: 'Linen',
+    tagline: 'The least change: an off-white with a little warmth, the toolbar on it with nothing between them but a fade where the page scrolls under. The open tab a white sheet, lying on the page as the messages do.',
+    light: [0.976, 0.009, 80], dark: [0.215, 0.006, 70], edge: 'fade', pill: 'sheet', ink: 'warm', sheet: 'white' },
+  { id: 'cream', name: 'Cream and ink',
+    tagline: 'A yellower cream, a hairline under the toolbar, and the open tab in ink: blue-black, as the text is now, the strongest mark in the bar now that the blue is gone.',
+    light: [0.972, 0.020, 92], dark: [0.218, 0.010, 85], edge: 'line', pill: 'ink', ink: 'blue', sheet: 'white' },
+  { id: 'oat', name: 'Oat band',
+    tagline: 'The toolbar a step deeper than the page, in its own hue: a quiet band where the blue was, and the open tab a window onto the page under it (as the dark theme’s pill is now).',
+    light: [0.966, 0.013, 75], dark: [0.218, 0.006, 70], edge: 'band', pill: 'page', ink: 'warm', sheet: 'white' },
+  { id: 'parchment', name: 'Parchment, a blue tab',
+    tagline: 'A deeper, more paper-like page, and the frame’s blue kept in one place: the open tab. Fades into the toolbar. The white sheets stand out most here.',
+    light: [0.952, 0.024, 82], dark: [0.222, 0.012, 78], edge: 'fade', pill: 'blue', ink: 'warm', sheet: 'white' },
+  { id: 'stone', name: 'Warm stone',
+    tagline: 'Hardly any color: a warm grey, nearer neutral than cream, so the drawers’ yellow and red and the folded corners’ blue carry the color. A hairline; a white tab.',
+    light: [0.958, 0.005, 60], dark: [0.205, 0.004, 60], edge: 'line', pill: 'sheet', ink: 'warm', sheet: 'white' },
+  { id: 'apricot', name: 'Apricot',
+    tagline: 'Toward peach: the warmest, a blush in it. The open tab a deeper tint of the page; sheets with a trace of it, softer than white. Fades into the toolbar.',
+    light: [0.968, 0.016, 55], dark: [0.215, 0.010, 45], edge: 'fade', pill: 'tint', ink: 'warm', sheet: 'warm' },
+];
+
+// Today's colors, theme.rs.
+const NOW = {
+  light: {
+    frameTop: [0.620, 0.120, 225], frameBottom: [0.420, 0.140, 258],
+    background: [0.984, 0.005, 240], sheet: [1, 0, 0], text: [0.250, 0.020, 255], heading: [0.440, 0.020, 252],
+    secondary: [0.520, 0.020, 250], placeholder: [0.700, 0.015, 245], icon: [0.560, 0.022, 250],
+    separator: [0.925, 0.008, 240], border: [0.880, 0.010, 240], hover: [0.950, 0.010, 240],
+    shadow: [0.300, 0.050, 255, 0.10], barText: [0.970, 0.020, 230], pill: [0.970, 0.020, 230], pillText: [0.420, 0.140, 258],
+  },
+  dark: {
+    frameTop: [0.420, 0.070, 225], frameBottom: [0.290, 0.080, 258],
+    background: [0.215, 0.005, 70], sheet: [0.250, 0.006, 70], text: [0.880, 0.010, 85], heading: [0.770, 0.010, 80],
+    secondary: [0.705, 0.011, 75], placeholder: [0.530, 0.009, 75], icon: [0.680, 0.010, 75],
+    separator: [0.295, 0.006, 70], border: [0.355, 0.007, 70], hover: [0.265, 0.006, 70],
+    shadow: [0, 0, 0, 0.45], barText: [0.910, 0.018, 230], pill: [0.225, 0.009, 70], pillText: [0.910, 0.018, 230],
+  },
+};
+
+const r3 = (x) => Math.round(x * 1000) / 1000;
+const css = (c) => `oklch(${c[0].toFixed(3)} ${c[1].toFixed(3)} ${Math.round(c[2])}${c[3] != null ? ` / ${c[3]}` : ''})`;
+const rust = (c) => `oklch(${c[0].toFixed(3)}, ${c[1].toFixed(3)}, ${Math.round(c[2])}.)` + (c[3] != null ? `.hsla().alpha(${c[3]})` : '.into()');
+const clampC = (c) => Math.max(0, r3(c));
+
+// A variation's colors in one appearance. The grays follow the page: the light ones a warm ink
+// (or today's blue-black), borders and separators the page a few steps darker in its own hue.
+function palette(v, mode) {
+  if (v.now) return { ...NOW[mode], now: true };
+  const [L, C, H] = v[mode];
+  const blueInk = v.ink === 'blue';
+  let p;
+  if (mode === 'light') {
+    const ic = blueInk ? 0.020 : clampC(Math.min(0.016, C * 0.6 + 0.006));
+    const ih = blueInk ? 255 : H - 10;
+    p = {
+      background: [L, C, H],
+      sheet: v.sheet === 'warm' ? [0.996, clampC(C * 0.3), H] : [1, 0, 0],
+      text: [0.250, ic, ih], heading: [0.440, ic, ih], secondary: [0.520, ic, ih],
+      placeholder: [0.700, clampC(ic * 0.8), ih], icon: [0.560, clampC(ic * 1.1), ih],
+      separator: [r3(L - 0.050), clampC(C + 0.004), H], border: [r3(L - 0.098), clampC(C + 0.006), H],
+      hover: [r3(L - 0.028), clampC(C + 0.004), H],
+      shadow: [0.300, 0.040, H, 0.11], band: [r3(L - 0.032), clampC(C + 0.008), H],
+    };
+  } else {
+    const ic = blueInk ? 0.014 : 0.010;
+    const ih = blueInk ? 240 : H + 12;
+    p = {
+      background: [L, C, H],
+      sheet: [r3(L + 0.035), clampC(C + 0.001), H],
+      text: [0.880, ic, ih], heading: [0.770, ic, ih], secondary: [0.705, clampC(ic + 0.001), ih],
+      placeholder: [0.530, clampC(ic - 0.001), ih], icon: [0.680, ic, ih],
+      separator: [r3(L + 0.080), clampC(C + 0.001), H], border: [r3(L + 0.140), clampC(C + 0.002), H],
+      hover: [r3(L + 0.050), clampC(C + 0.001), H],
+      shadow: [0, 0, 0, 0.45], band: [r3(L - 0.040), C, H],
+    };
+  }
+  p.barText = p.heading;
+  // The open tab's pill.
+  const [bl, bc, bh] = p.background;
+  switch (v.pill) {
+    case 'sheet':
+      p.pill = mode === 'light' ? p.sheet : [r3(bl + 0.075), clampC(bc + 0.002), bh];
+      p.pillText = p.text; p.pillLift = true; break;
+    case 'ink':
+      p.pill = p.text; p.pillText = p.background; break;
+    case 'blue':
+      p.pill = mode === 'light' ? [0.470, 0.140, 255] : [0.540, 0.115, 250];
+      p.pillText = [0.975, 0.015, 230]; break;
+    case 'tint':
+      p.pill = mode === 'light' ? [r3(bl - 0.070), clampC(bc + 0.024), bh] : [r3(bl + 0.090), clampC(bc + 0.012), bh];
+      p.pillText = p.text; break;
+    case 'page':
+      p.pill = p.background; p.pillText = p.text; p.pillLift = v.edge !== 'band'; break;
+  }
+  return p;
+}
+
+// The colors that don't change: the drawers, the folded corner, the accent, a new sender's purple.
+const FIXED = {
+  light: {
+    sortFront: [0.880, 0.155, 93], sortText: [0.360, 0.080, 75], sortLine: [0.840, 0.165, 88],
+    backFront: [0.635, 0.195, 27], backText: [0.990, 0.010, 25],
+    foldLight: [0.780, 0.100, 240], fold: [0.580, 0.160, 250], accent: [0.580, 0.160, 250],
+    newSender: [0.540, 0.200, 305], dot: [0.760, 0.150, 82],
+  },
+  dark: {
+    sortFront: [0.760, 0.125, 90], sortText: [0.240, 0.045, 80], sortLine: [0.740, 0.120, 90],
+    backFront: [0.580, 0.140, 27], backText: [0.950, 0.012, 25],
+    foldLight: [0.800, 0.090, 235], fold: [0.620, 0.130, 245], accent: [0.720, 0.130, 240],
+    newSender: [0.740, 0.150, 305], dot: [0.820, 0.140, 86],
+  },
+};
+
+function vars(p, mode) {
+  const f = FIXED[mode];
+  const sh = p.shadow;
+  const shadow = (a) => css([sh[0], sh[1], sh[2], r3(sh[3] * a)]);
+  const out = {
+    '--background': css(p.background), '--sheet': css(p.sheet), '--text': css(p.text), '--heading': css(p.heading),
+    '--secondary': css(p.secondary), '--placeholder': css(p.placeholder), '--icon': css(p.icon),
+    '--separator': css(p.separator), '--border': css(p.border), '--hover': css(p.hover),
+    '--bar-text': css(p.barText), '--pill': css(p.pill), '--pill-text': css(p.pillText),
+    '--sheet-shadow': `0 0 0 0.5px ${shadow(0.55)}, 0 1px 3px ${shadow(0.6)}, 0 8px 24px -4px ${shadow(0.5)}, 0 24px 48px -12px ${shadow(0.35)}`,
+    '--card-shadow': `0 0 0 0.5px ${shadow(0.55)}, 0 1px 3px ${shadow(0.6)}, 0 3px 8px -2px ${shadow(0.4)}`,
+    '--drawer-shadow': css([sh[0], sh[1], sh[2], mode === 'light' ? 0.40 : 0.45]),
+    '--fold-light': css(f.foldLight), '--fold': css(f.fold), '--accent': css(f.accent),
+    '--new-sender': css(f.newSender), '--selection-dot': css(f.dot), '--sort-line': css(f.sortLine),
+  };
+  if (p.band) out['--band'] = css(p.band);
+  if (p.pillLift) out['--pill-shadow'] = `0 0 0 0.5px ${shadow(0.55)}, 0 1px 3px ${shadow(0.6)}`;
+  if (p.now) {
+    out['--frame-top'] = css(p.frameTop); out['--frame-bottom'] = css(p.frameBottom);
+    // The open tab draws its own pill; the rest of the toolbar is light on the blue.
+  }
+  // The drawers: Sort through's yellow, Get back to's red, the others as an empty one is (white
+  // on the light page, the page's own color in the dark, a hairline round it).
+  out['--empty-front'] = css(mode === 'light' ? p.sheet : p.background);
+  return Object.entries(out).map(([k, val]) => `${k}:${val}`).join(';');
+}
+
+const ICON = {
+  search: '<path d="m21 21-4.34-4.34"/><circle cx="11" cy="11" r="8"/>',
+  pen: '<path d="M12 3H5a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"/><path d="M18.375 2.625a1 1 0 0 1 3 3l-9.013 9.014a2 2 0 0 1-.853.505l-2.873.84a.5.5 0 0 1-.62-.62l.84-2.873a2 2 0 0 1 .506-.852z"/>',
+  more: '<circle cx="12" cy="12" r="1"/><circle cx="12" cy="5" r="1"/><circle cx="12" cy="19" r="1"/>',
+  back: '<path d="m15 18-6-6 6-6"/>',
+  chev: '<path d="m9 18 6-6-6-6"/>',
+  clip: '<path d="m16 6-8.414 8.586a2 2 0 0 0 2.829 2.829l8.414-8.586a4 4 0 1 0-5.657-5.657l-8.379 8.551a6 6 0 1 0 8.485 8.485l8.379-8.551"/>',
+  help: '<circle cx="12" cy="12" r="10"/><path d="M9.09 9a3 3 0 0 1 5.83 1c0 2-3 3-3 3"/><path d="M12 17h.01"/>',
+  shield: '<path d="M20 13c0 5-3.5 7.5-7.66 8.95a1 1 0 0 1-.67-.01C7.5 20.5 4 18 4 13V6a1 1 0 0 1 1-1c2 0 4.5-1.2 6.24-2.72a1.17 1.17 0 0 1 1.52 0C14.51 3.81 17 5 19 5a1 1 0 0 1 1 1z"/><path d="M12 8v4"/><path d="M12 16h.01"/>',
+  ban: '<circle cx="12" cy="12" r="10"/><path d="m4.9 4.9 14.2 14.2"/>',
+  trash: '<path d="M3 6h18"/><path d="M19 6v14c0 1-1 2-2 2H7c-1 0-2-1-2-2V6"/><path d="M8 6V4c0-1 1-2 2-2h4c1 0 2 1 2 2v2"/><path d="M10 11v6"/><path d="M14 11v6"/>',
+  file: '<path d="M15 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7Z"/><path d="M14 2v4a2 2 0 0 0 2 2h4"/>',
+};
+const svg = (name, w = 2) => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="${w}" stroke-linecap="round" stroke-linejoin="round">${ICON[name]}</svg>`;
+
+const TABS = ['Inbox', 'Writings', 'News', 'Contacts'];
+
+function bar(shown) {
+  const back = shown === 'message' ? `<div class="back"><span>${svg('back')}Inbox</span></div>` : '';
+  return `<div class="bar"><div class="lights"><i></i><i></i><i></i></div>${back}`
+    + `<div class="tabs">${TABS.map((t, i) => `<span class="tab${i === 0 ? ' open' : ''}">${t}</span>`).join('')}</div>`
+    + `<div class="icons"><span>${svg('search')}</span><span>${svg('pen')}</span><span>${svg('more')}</span></div></div>`;
+}
+
+const UNDERLINE = `<svg viewBox="0 0 100 12" preserveAspectRatio="none"><path d="M0 9.6 C 22 2.4, 62 0.9, 99.2 7.6 C 100.4 7.9, 100.4 10, 99.2 10 C 64 5.2, 24 5.4, 0 9.6 Z" fill="var(--sort-line)"/></svg>`;
+
+// The sample inbox (src/sample.rs): subject, sender, preview, and what's on the row.
+const ROWS = [
+  ['[waterway] Build failed on main', 'Forge', 'The build for commit 232e3e1 on main failed. cargo test: 1 failed, 41 passed store::tests::search…', 'unread sel'],
+  ['Q4 numbers', 'Sarah Miller', 'Hey, Here are the Q4 numbers so far. Revenue is up 12% on Q3, mostly from the annual…', 'unread clip'],
+  ['Večera v sobotu?', 'Jana Nováková', 'Ahoj, máte v sobotu večer čas? Chceli by sme vás pozvať na večeru, konečne sme dok…', 'unread'],
+  ['5 Rust roles that match your profile', 'Emma from TalentHub', 'Hi there! We found 5 new Rust roles that match your profile: Senior Rust En…', 'unread clip new'],
+  ['Faktúra 2026/11', 'Tomáš Kováč', 'Dobrý deň, v prílohe posielam faktúru za vedenie účtovníctva za november. Splatnosť je…', 'unread clip'],
+  ['Partnership opportunity', 'Lukas Berger', 'Hello, I came across your work and I think there’s a good fit with a client of ours wh…', 'unread new'],
+  ['Proposal: website redesign', 'Maria Chen', 'Hi, Attached is the contract for the website redesign we talked about on Tuesday. The sc…', 'unread clip three'],
+  ['Chata cez Silvestra', 'Peter Horváth', 'Čau, chata je na Silvestra voľná, takže to platí. Kľúče si vyzdvihnem v piatok. Mapu s ce…', 'read clip'],
+  ['Moodboard for the new site', 'Maria Chen', 'Some pictures for the mood of the new site: light, a lot of air, the river in the morning…', 'read clip'],
+];
+
+function rowHtml([subj, who, pv, flags]) {
+  const f = new Set(flags.split(' '));
+  const cls = ['row', f.has('unread') ? 'unread' : 'read', f.has('sel') ? 'sel' : ''].join(' ');
+  const sender = f.has('new') ? `<b class="new">${svg('help')}${who}</b>` : `<b>${who}</b>`;
+  return `<div class="${cls}"><div class="subj">${subj}${f.has('three') ? '<span class="n">3</span>' : ''}${f.has('clip') ? svg('clip') : ''}</div>`
+    + `<div class="pv">${sender}${svg('chev')}<span>${pv}</span></div>${f.has('unread') ? '<div class="fold"></div>' : ''}</div>`;
+}
+
+function page(shown) {
+  if (shown === 'message') {
+    return `<div class="thread">
+      <div class="sheet earlier">
+        <p>Thanks, Maria. I read it through on the train this morning and it looks right to me.</p>
+        <p>Thanks, this looks great. Let’s go with all three phases.</p>
+        <p class="sig">--<br>Best regards,<br>Me</p>
+      </div>
+      <div class="msg"><div class="margin"><div class="pic"></div><b>Maria Chen</b><span>Yesterday</span></div>
+      <div class="sheet current">
+        <div class="to"><span class="k">To</span><b>you</b></div>
+        <p>Hi,</p>
+        <p>Attached is the contract for the website redesign we talked about on Tuesday. The scope is the same as in the proposal: the marketing site, the documentation and the new pricing page.</p>
+        <p>Could you sign it by Friday? Then we can start on the 14th.</p>
+        <p>Thanks,<br>Maria</p>
+        <div class="buttons"><span class="btn">Reveal quoted text <span class="key">⌃Q</span></span><span class="btn">Original <span class="key">⇧O</span></span></div>
+        <div class="attach">${svg('file', 1.6)}<div><b>Contract-Redesign-2026.pdf</b><small>625 bytes · Not downloaded</small></div><span class="dl">Download and open</span></div>
+        <div class="fold"></div>
+      </div></div>
+    </div>`;
+  }
+  return `<div class="col"><div class="title"><span>Sort through${UNDERLINE}</span></div>${ROWS.map(rowHtml).join('')}</div>`;
+}
+
+function drawers(mode) {
+  const f = FIXED[mode];
+  const empty = `--front:var(--empty-front);--on:var(--heading);--edge:var(--border)`;
+  const dr = (style, inner, cls = '') => `<div class="dr ${cls}" style="${style}">${inner}</div>`;
+  return `<div class="mist"></div><div class="float"><div class="drawers">`
+    + dr(empty, `<span class="name">Archive</span><span class="key">A</span>`)
+    + dr(`--front:${css(f.sortFront)};--on:${css(f.sortText)}`, `<span class="name">Sort through</span><span class="cnt">10</span><span class="key">S</span>`, 'on')
+    + dr(`--front:${css(f.backFront)};--on:${css(f.backText)}`, `<span class="name">Get back to</span><span class="cnt">1</span><span class="key">D</span>`)
+    + dr(empty, `${svg('shield')}<span class="key">X</span>`, 'small')
+    + dr(empty, `${svg('ban')}<span class="key">E</span>`, 'small')
+    + dr(empty, `${svg('trash')}<span class="key">⌫</span>`, 'small')
+    + `</div></div>`;
+}
+
+function win(v, mode, shown, width, height) {
+  const p = palette(v, mode);
+  const edge = v.now ? 'now' : `edge-${v.edge}${v.edge === 'band' ? ' band' : ''}`;
+  return `<div class="win ${edge}" style="${vars(p, mode)};width:${width}px;height:${height}px">`
+    + `${bar(shown)}<div class="page">${page(shown)}${drawers(mode)}</div></div>`;
+}
+
+// ---- What changes in the code ----
+function code(v, mode) {
+  if (v.now) {
+    return mode === 'light'
+      ? '<span class="c">// Today: theme.rs as it is.</span>'
+      : '<span class="c">// Today: frame_top and frame_bottom on the window (theme::frame),\n// the page inset ui::PAGE_INSET (8) with ui::PAGE_RADIUS (14) corners.</span>';
+  }
+  const p = palette(v, mode);
+  const chip = (c) => `<span class="chip" style="background:${css(c)}"></span>`;
+  const line = (name, c, note = '') => `${chip(c)}${name}: ${rust(c)},${note ? ` <span class="c">// ${note}</span>` : ''}`;
+  const out = [
+    `<span class="c">// Theme::${mode}</span>`,
+    line('background', p.background),
+    line('sheet', p.sheet),
+    line('sheet_shadow', p.shadow),
+    line('text', p.text),
+    line('heading', p.heading),
+    line('secondary_text', p.secondary),
+    line('placeholder', p.placeholder),
+    line('icon', p.icon),
+    line('separator', p.separator),
+    line('border', p.border),
+    line('hover', p.hover),
+    line('picture', p.separator),
+    line('toolbar_text', p.barText, 'on the page now'),
+    line('toolbar_field', p.hover),
+    line('toolbar_hover', p.hover),
+    line('tab_pill', p.pill),
+    line('tab_pill_text', p.pillText),
+  ];
+  if (v.edge === 'band') out.push(line('toolbar', p.band, 'new: the band'));
+  out.push(line('drawer_shadow', [p.shadow[0], p.shadow[1], p.shadow[2], mode === 'light' ? 0.40 : 0.45]));
+  out.push(line('empty_drawer front', mode === 'light' ? p.sheet : p.background));
+  out.push(line('empty_drawer edge', p.border));
+  if (mode === 'dark') {
+    const edge = {
+      none: 'nothing: the page ends at the toolbar',
+      line: 'a hairline, Theme::border, under the toolbar',
+      fade: 'a fade, 22 px of the background to clear, over the page under the toolbar',
+      band: 'the toolbar on Theme::toolbar, the page straight under it',
+    }[v.edge];
+    out.push('', '<span class="c">// The layout</span>',
+      '<span class="c">// frame_top, frame_bottom, theme::frame: gone; Root::render .bg(theme.background)</span>',
+      'ui::PAGE_INSET = 0., ui::PAGE_RADIUS = 0.',
+      `<span class="c">// The edge: ${edge}</span>`);
+    if (p.pillLift) out.push('<span class="c">// The open tab: theme::card_shadow under its pill</span>');
+  }
+  return out.join('\n');
+}
+
+// ---- State ----
+const store = {
+  get(key, fallback) { try { return localStorage.getItem('frameless:' + key) ?? fallback; } catch { return fallback; } },
+  set(key, value) { try { localStorage.setItem('frameless:' + key, value); } catch {} },
+};
+const state = {
+  pick: store.get('pick', 'linen'),
+  theme: store.get('theme', 'light'),
+  shown: store.get('shown', 'list'),
+  width: store.get('width', 'fit'),
+  view: store.get('view', 'one'),
+  tuned: null,
+};
+{
+  const hash = location.hash.slice(1);
+  if (hash) {
+    const dark = hash.endsWith('-dark');
+    const id = dark ? hash.slice(0, -5) : hash;
+    if (id === 'all') state.view = 'all';
+    else if (VARIANTS.some((v) => v.id === id)) { state.pick = id; state.view = 'one'; }
+    state.theme = dark ? 'dark' : 'light';
+  }
+  const query = new URLSearchParams(location.search);
+  if (['list', 'message'].includes(query.get('shown'))) state.shown = query.get('shown');
+}
+if (!VARIANTS.some((v) => v.id === state.pick)) state.pick = 'linen';
+
+const picked = () => VARIANTS.find((v) => v.id === state.pick);
+const current = () => state.tuned ?? picked();
+
+function windowWidth() {
+  if (state.width !== 'fit') return +state.width;
+  return Math.max(900, Math.min(1280, Math.floor(document.getElementById('stage').clientWidth)));
+}
+
+function renderItems() {
+  document.getElementById('items').innerHTML = VARIANTS.map((v, i) => {
+    const light = palette(v, 'light'), dark = palette(v, 'dark');
+    const sw = v.now
+      ? `<i style="background:linear-gradient(${css(light.frameTop)},${css(light.frameBottom)})"></i><i style="background:${css(light.background)}"></i><i style="background:${css(dark.background)}"></i>`
+      : `<i style="background:${css(light.background)}"></i><i style="background:${css(light.pill)}"></i><i style="background:${css(dark.background)}"></i>`;
+    const on = v.id === state.pick && state.view === 'one';
+    return `<button class="item${on ? ' on' : ''}" data-id="${v.id}"><div class="top"><span class="num">${i}</span>`
+      + `<span class="name">${v.name}${state.tuned && v.id === state.pick ? ' (tuned)' : ''}</span><span class="swatch">${sw}</span></div>`
+      + `<p class="tagline">${v.tagline}</p></button>`;
+  }).join('');
+}
+
+function syncTune() {
+  const v = current();
+  const tune = document.querySelector('.tune');
+  tune.style.opacity = v.now ? 0.45 : 1;
+  tune.style.pointerEvents = v.now ? 'none' : '';
+  document.getElementById('tune-mode').textContent = state.theme === 'dark' ? 'the dark page' : 'the light page';
+  if (v.now) return;
+  const [l, c, h] = v[state.theme];
+  const L = document.getElementById('t-l');
+  L.min = state.theme === 'dark' ? 0.15 : 0.90;
+  L.max = state.theme === 'dark' ? 0.30 : 0.995;
+  L.value = l; document.getElementById('o-l').textContent = l.toFixed(3);
+  document.getElementById('t-c').value = c; document.getElementById('o-c').textContent = c.toFixed(3);
+  document.getElementById('t-h').value = h; document.getElementById('o-h').textContent = Math.round(h);
+  document.getElementById('t-edge').value = v.edge;
+  document.getElementById('t-pill').value = v.pill;
+  document.getElementById('t-ink').value = v.ink;
+  document.getElementById('t-sheet').value = v.sheet;
+}
+
+function fit() {
+  document.querySelectorAll('.thumb').forEach((thumb) => {
+    thumb.firstElementChild.style.zoom = thumb.clientWidth / 1280;
+  });
+}
+
+function render() {
+  document.body.classList.toggle('dark-ui', state.theme === 'dark');
+  document.body.classList.toggle('all', state.view === 'all');
+  for (const [seg, value] of [['seg-theme', state.theme], ['seg-shown', state.shown], ['seg-width', state.width], ['seg-view', state.view]]) {
+    document.querySelectorAll(`#${seg} button`).forEach((b) => b.classList.toggle('on', b.dataset.v === value));
+  }
+  renderItems();
+  if (state.view === 'all') {
+    document.getElementById('all').innerHTML = VARIANTS.map((v) => {
+      const shown = v.id === state.pick && state.tuned ? state.tuned : v;
+      return `<div class="card${v.id === state.pick ? ' on' : ''}" data-id="${v.id}"><div class="pair">`
+        + `<div class="thumb">${win(shown, 'light', state.shown, 1280, 820)}</div><div class="thumb">${win(shown, 'dark', state.shown, 1280, 820)}</div></div>`
+        + `<h3>${v.name}${shown !== v ? ' (tuned)' : ''}</h3><p>${v.tagline}</p></div>`;
+    }).join('');
+    fit();
+  } else {
+    const v = current();
+    document.getElementById('s-name').textContent = picked().name + (state.tuned ? ' (tuned)' : '');
+    document.getElementById('s-by').textContent = picked().tagline;
+    document.getElementById('s-win').innerHTML = win(v, state.theme, state.shown, windowWidth(), 780);
+    document.getElementById('s-light').innerHTML = code(v, 'light');
+    document.getElementById('s-dark').innerHTML = code(v, 'dark');
+  }
+  syncTune();
+  history.replaceState(null, '', (state.view === 'all' ? '#all' : '#' + state.pick) + (state.theme === 'dark' ? '-dark' : '') + location.search);
+}
+
+function pick(id) {
+  state.pick = id; state.tuned = null; state.view = 'one';
+  store.set('pick', id); store.set('view', 'one');
+  render();
+  window.scrollTo({ top: 0, behavior: 'smooth' });
+}
+
+for (const [id, key] of [['seg-theme', 'theme'], ['seg-shown', 'shown'], ['seg-width', 'width'], ['seg-view', 'view']]) {
+  document.getElementById(id).addEventListener('click', (event) => {
+    const button = event.target.closest('button');
+    if (!button) return;
+    state[key] = button.dataset.v;
+    store.set(key, state[key]);
+    render();
+  });
+}
+document.getElementById('items').addEventListener('click', (event) => {
+  const item = event.target.closest('.item');
+  if (item) pick(item.dataset.id);
+});
+document.getElementById('all').addEventListener('click', (event) => {
+  const card = event.target.closest('.card');
+  if (card) pick(card.dataset.id);
+});
+
+function tune(change) {
+  const base = state.tuned ?? structuredClone(picked());
+  change(base);
+  state.tuned = base;
+  render();
+}
+const setPage = (i) => (event) => tune((v) => { v[state.theme] = v[state.theme].map((x, j) => j === i ? +event.target.value : x); });
+document.getElementById('t-l').addEventListener('input', setPage(0));
+document.getElementById('t-c').addEventListener('input', setPage(1));
+document.getElementById('t-h').addEventListener('input', setPage(2));
+for (const [id, key] of [['t-edge', 'edge'], ['t-pill', 'pill'], ['t-ink', 'ink'], ['t-sheet', 'sheet']]) {
+  document.getElementById(id).addEventListener('change', (event) => tune((v) => { v[key] = event.target.value; }));
+}
+document.getElementById('reset').addEventListener('click', () => { state.tuned = null; render(); });
+
+document.addEventListener('keydown', (event) => {
+  if (event.target.closest('input, select') || event.metaKey || event.ctrlKey || event.altKey) return;
+  const i = VARIANTS.findIndex((v) => v.id === state.pick);
+  if (event.key === 'ArrowRight') { pick(VARIANTS[Math.min(VARIANTS.length - 1, i + 1)].id); event.preventDefault(); }
+  if (event.key === 'ArrowLeft') { pick(VARIANTS[Math.max(0, i - 1)].id); event.preventDefault(); }
+});
+
+const header = document.querySelector('header');
+new ResizeObserver(() => document.documentElement.style.setProperty('--header', header.offsetHeight + 'px')).observe(header);
+let resizing;
+window.addEventListener('resize', () => {
+  cancelAnimationFrame(resizing);
+  resizing = requestAnimationFrame(() => (state.view === 'all' ? fit() : state.width === 'fit' && render()));
+});
+document.fonts.ready.then(render);
+render();
+</script>
+</body>
+</html>
