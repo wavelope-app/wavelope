@@ -1958,6 +1958,7 @@ impl Root {
                     .h(pill.size.height)
                     .rounded_full()
                     .bg(theme.tab_pill)
+                    .shadow(theme::pill_shadow(theme))
             }))
             .children(Tab::ALL.map(|tab| render_tab(tab, cx)))
             .into_any_element()
@@ -1976,7 +1977,7 @@ impl Root {
         theme: &Theme,
         cx: &mut Context<Self>,
     ) -> AnyElement {
-        // Off the pill, on the frame's blue; on it, the pill's colors.
+        // Off the pill, on the page; on it, the pill's colors.
         let on_pill = |off: gpui::Hsla, on: gpui::Hsla| off.blend(on.opacity(cover));
         let text = on_pill(theme.toolbar_text, theme.tab_pill_text);
         let s = scale.map_or(1., |(scale, _)| scale);
@@ -1985,7 +1986,9 @@ impl Root {
             .h(ui_px(32. * s))
             .px(px(13. * s))
             .rounded_full()
-            .when(own_pill, |this| this.bg(theme.tab_pill))
+            .when(own_pill, |this| {
+                this.bg(theme.tab_pill).shadow(theme::pill_shadow(theme))
+            })
             .text_color(text)
             .text_size(ui_px(ui::TOOLBAR_TEXT * s))
             .font_weight(gpui::FontWeight::MEDIUM)
@@ -2526,8 +2529,8 @@ impl Render for Root {
             .size_full()
             .flex()
             .flex_col()
-            // The toolbar's blue runs down the sides, and the page lies on it.
-            .bg(theme::frame(&theme))
+            // One page from the top edge down, the toolbar on it.
+            .bg(theme.background)
             .text_color(theme.text)
             .child(self.render_toolbar(gulp, &drawn, window, cx))
             .child(
@@ -2535,8 +2538,6 @@ impl Render for Root {
                     .relative()
                     .flex_1()
                     .min_h_0()
-                    .mx(px(ui::PAGE_INSET))
-                    .rounded_t(px(ui::PAGE_RADIUS))
                     .overflow_hidden()
                     .bg(theme.background)
                     .child(record_page)
@@ -2561,6 +2562,7 @@ impl Render for Root {
                             .opacity(fading)
                             .child(view)
                     }))
+                    .child(ui::toolbar_fade(&theme))
                     .children(match home_drawers {
                         Some(tab) => Some(self.render_drawers(tab, home_sunk, gulp, &theme, cx)),
                         None => {

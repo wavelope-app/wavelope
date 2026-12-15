@@ -231,7 +231,7 @@ impl Render for EmailWindow {
             .size_full()
             .flex()
             .flex_col()
-            .bg(theme::frame(&theme))
+            .bg(theme.background)
             .font_family(theme::SANS)
             .text_color(theme.text)
             .child(
@@ -254,11 +254,10 @@ impl Render for EmailWindow {
                     .relative()
                     .flex_1()
                     .min_h_0()
-                    .mx(px(ui::PAGE_INSET))
-                    .rounded_t(px(ui::PAGE_RADIUS))
                     .overflow_hidden()
                     .bg(theme.background)
                     .child(content)
+                    .child(ui::toolbar_fade(&theme))
                     .children(self.asking.as_ref().map(Asking::render))
                     .child(self.hover_card.clone()),
             )

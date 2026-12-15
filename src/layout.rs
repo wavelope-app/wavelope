@@ -8,7 +8,6 @@ use std::collections::HashMap;
 use gpui::{Pixels, Window};
 
 use crate::debug_log;
-use crate::ui;
 
 /// The sheet's width, at most.
 pub const SHEET_WIDTH: f32 = 880.;
@@ -34,9 +33,9 @@ pub struct Layout {
 }
 
 impl Layout {
-    /// For a window: its page is the window less the frame's blue down its sides.
+    /// For a window: its page is as wide as it is.
     pub fn for_window(window: &Window) -> Self {
-        Self::for_width(window.viewport_size().width.as_f32() - 2. * ui::PAGE_INSET)
+        Self::for_width(window.viewport_size().width.as_f32())
     }
 
     pub fn for_width(available: f32) -> Self {
@@ -90,16 +89,16 @@ mod tests {
         assert!(wide.names);
         assert!(wide.margin > MARGIN_WIDTH);
         // The default window: the widest sheet, with names.
-        let default = Layout::for_width(window_state::DEFAULT_SIZE.0 - 2. * ui::PAGE_INSET);
+        let default = Layout::for_width(window_state::DEFAULT_SIZE.0);
         assert_eq!(default.sheet_width, SHEET_WIDTH);
         assert!(default.names && default.margin >= MARGIN_WIDTH);
         // A little narrower: a narrower sheet, names still, as wide as they get at least.
-        let smaller = Layout::for_width(1200. - 2. * ui::PAGE_INSET);
+        let smaller = Layout::for_width(1200.);
         assert!(smaller.names);
         assert!(smaller.sheet_width >= SHEET_MIN_WIDTH && smaller.sheet_width < SHEET_WIDTH);
         assert_eq!(smaller.margin, MARGIN_WIDTH);
         // Narrower still: the names go before the sheet gets narrower than that.
-        let pictures_only = Layout::for_width(1080. - 2. * ui::PAGE_INSET);
+        let pictures_only = Layout::for_width(1080.);
         assert_eq!(
             pictures_only,
             Layout {
@@ -109,7 +108,7 @@ mod tests {
             }
         );
         // Narrow (a message's own window): pictures only, and the sheet keeps its room.
-        let narrow = Layout::for_width(email_window::SIZE.0 - 2. * ui::PAGE_INSET);
+        let narrow = Layout::for_width(email_window::SIZE.0);
         assert!(!narrow.names);
         assert!(narrow.sheet_width > SHEET_MIN_WIDTH);
     }

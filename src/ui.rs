@@ -19,10 +19,10 @@ pub const TOOLBAR_TEXT: f32 = 16.;
 pub const TOOLBAR_ICON: f32 = 19.;
 /// Room on the left for the traffic lights.
 pub const TRAFFIC_LIGHTS_WIDTH: f32 = 84.;
-/// The toolbar's blue on each side of the page, and the page's top corners.
-pub const PAGE_INSET: f32 = 8.;
-pub const PAGE_RADIUS: f32 = 14.;
-/// The room between the top of the page (where the frame ends) and what's on it.
+/// How far the page fades into the toolbar, where it scrolls under it (`theme::toolbar_fade`):
+/// less than `PAGE_TOP`, so only what's scrolled fades.
+pub const TOOLBAR_FADE: f32 = 22.;
+/// The room between the top of the page (under the toolbar) and what's on it.
 pub const PAGE_TOP: f32 = 40.;
 /// The room the inbox's drawers take along the bottom of the page, the mist they stand in
 /// included (`root/drawers.rs`): a list they're over leaves that much under its last row, and a
@@ -83,6 +83,18 @@ pub fn icon(path: &'static str, size: f32, color: Hsla) -> impl IntoElement {
         .size(px(size))
         .flex_none()
         .text_color(color)
+}
+
+/// The page fading into the toolbar along its top, where it scrolls under it: over what's on
+/// the page, under the drawers, menus and questions. It takes no clicks.
+pub fn toolbar_fade(theme: &Theme) -> Div {
+    div()
+        .absolute()
+        .top_0()
+        .left_0()
+        .right_0()
+        .h(px(TOOLBAR_FADE))
+        .bg(theme::toolbar_fade(theme))
 }
 
 /// A button on the toolbar, lit up under the mouse. A click on it isn't the start of a window

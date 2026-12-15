@@ -74,8 +74,10 @@ impl ThemeMode {
     }
 }
 
-/// Every color is OKLCH (lightness, chroma, hue; see `color.rs`), drawn in Display P3. The blues
-/// come from the app icon: a deep ocean blue for the toolbar, a brighter one for the accent.
+/// Every color is OKLCH (lightness, chroma, hue; see `color.rs`), drawn in Display P3. No frame:
+/// one page from the window's top edge to its bottom, the toolbar on it. In the light, "Linen"
+/// (`references/frameless.html`, tuned): an off-white with a little warmth, its grays (text,
+/// headings, borders, shadows) in its hue. The blue, from the app icon, is the accent's.
 #[derive(Clone, Debug)]
 pub struct Theme {
     pub mode: ThemeMode,
@@ -141,18 +143,16 @@ pub struct Theme {
     pub danger_border: Hsla,
     /// Something done well: a message marked read after it's been open a while.
     pub success: Hsla,
-    /// The frame around the page (the toolbar, and down the window's sides): a gradient from
-    /// lagoon cyan at the top to deep sea blue at the bottom (`frame`).
-    pub frame_top: Hsla,
-    pub frame_bottom: Hsla,
-    /// Icons, labels, typed text and the caret on the toolbar.
+    /// Icons, labels, typed text and the caret on the toolbar, which is on the page: the
+    /// headings' color.
     pub toolbar_text: Hsla,
     pub toolbar_placeholder: Hsla,
     /// The search field's fill.
     pub toolbar_field: Hsla,
     /// A toolbar button under the mouse.
     pub toolbar_hover: Hsla,
-    /// The open tab's pill, and its name on it: light on the frame's blue, or dark in the dark.
+    /// The open tab's pill, and its name on it: a sheet of paper lying on the page, its shadow a
+    /// sheet's in a list (`pill_shadow`), the text on it.
     pub tab_pill: Hsla,
     pub tab_pill_text: Hsla,
     /// The drawers along the bottom of the page (`root/drawers.rs`), one with nothing in it
@@ -351,20 +351,23 @@ impl Theme {
     pub(crate) fn light(mode: ThemeMode) -> Self {
         Self {
             mode,
-            background: oklch(0.984, 0.005, 240.).into(),
-            surface: oklch(0.996, 0.003, 240.).into(),
-            sheet: oklch(1., 0., 0.).into(),
+            // Linen: the page, and the sheets with a trace of it.
+            background: oklch(0.973, 0.008, 88.).into(),
+            surface: oklch(0.996, 0.002, 88.).into(),
+            sheet: oklch(0.996, 0.002, 88.).into(),
             marked_sheet: oklch(0.950, 0.075, 92.).into(),
-            sheet_shadow: oklch(0.300, 0.050, 255.).hsla().alpha(0.10),
-            text: oklch(0.250, 0.020, 255.).into(),
-            heading: oklch(0.440, 0.020, 252.).into(),
-            secondary_text: oklch(0.520, 0.020, 250.).into(),
-            placeholder: oklch(0.700, 0.015, 245.).into(),
-            disabled: oklch(0.760, 0.012, 245.).into(),
-            icon: oklch(0.560, 0.022, 250.).into(),
-            separator: oklch(0.925, 0.008, 240.).into(),
-            border: oklch(0.880, 0.010, 240.).into(),
-            hover: oklch(0.950, 0.010, 240.).into(),
+            sheet_shadow: oklch(0.300, 0.040, 88.).hsla().alpha(0.11),
+            // Warm ink, a little redder than the page.
+            text: oklch(0.250, 0.011, 78.).into(),
+            heading: oklch(0.440, 0.011, 78.).into(),
+            secondary_text: oklch(0.520, 0.011, 78.).into(),
+            placeholder: oklch(0.700, 0.009, 78.).into(),
+            disabled: oklch(0.760, 0.008, 78.).into(),
+            icon: oklch(0.560, 0.012, 78.).into(),
+            // The page a few steps darker, in its hue.
+            separator: oklch(0.923, 0.012, 88.).into(),
+            border: oklch(0.875, 0.014, 88.).into(),
+            hover: oklch(0.945, 0.012, 88.).into(),
             selected_row: oklch(0.935, 0.030, 240.).into(),
             selection_dot: oklch(0.760, 0.150, 82.).into(),
             accent: oklch(0.580, 0.160, 250.).into(),
@@ -380,22 +383,22 @@ impl Theme {
             new_sender_background: oklch(0.955, 0.035, 305.).into(),
             new_sender_border: oklch(0.760, 0.120, 305.).into(),
             new_sender_glow: oklch(0.620, 0.230, 305.).hsla().alpha(0.55),
-            picture: oklch(0.925, 0.010, 245.).into(),
+            picture: oklch(0.923, 0.012, 88.).into(),
             fold_lining_light: oklch(0.780, 0.100, 240.).into(),
             fold_lining: oklch(0.580, 0.160, 250.).into(),
-            fold_shadow: oklch(0.300, 0.050, 255.).hsla().alpha(0.30),
+            fold_shadow: oklch(0.300, 0.040, 88.).hsla().alpha(0.30),
             danger: oklch(0.560, 0.190, 25.).into(),
             danger_background: oklch(0.955, 0.025, 25.).into(),
             danger_border: oklch(0.780, 0.100, 25.).into(),
             success: oklch(0.560, 0.140, 150.).into(),
-            frame_top: oklch(0.620, 0.120, 225.).into(),
-            frame_bottom: oklch(0.420, 0.140, 258.).into(),
-            toolbar_text: oklch(0.970, 0.020, 230.).into(),
-            toolbar_placeholder: oklch(0.970, 0.020, 230.).hsla().alpha(0.62),
-            toolbar_field: oklch(1., 0., 0.).hsla().alpha(0.15),
-            toolbar_hover: oklch(1., 0., 0.).hsla().alpha(0.14),
-            tab_pill: oklch(0.970, 0.020, 230.).into(),
-            tab_pill_text: oklch(0.420, 0.140, 258.).into(),
+            // The toolbar on the page: `heading`, `placeholder`, `hover`; the open tab a `sheet`
+            // with the `text` on it.
+            toolbar_text: oklch(0.440, 0.011, 78.).into(),
+            toolbar_placeholder: oklch(0.700, 0.009, 78.).into(),
+            toolbar_field: oklch(0.945, 0.012, 88.).into(),
+            toolbar_hover: oklch(0.945, 0.012, 88.).into(),
+            tab_pill: oklch(0.996, 0.002, 88.).into(),
+            tab_pill_text: oklch(0.250, 0.011, 78.).into(),
             // From `references/inbox-mist.html`.
             sort_through: drawer(
                 (0.880, 0.155, 93.),
@@ -408,46 +411,46 @@ impl Theme {
                 (0.635, 0.195, 27.),
             ),
             gray: drawer(
-                (0.790, 0.012, 250.),
-                (0.280, 0.015, 250.),
-                (0.740, 0.014, 250.),
+                (0.790, 0.010, 78.),
+                (0.280, 0.012, 78.),
+                (0.740, 0.012, 78.),
             ),
-            // White (a `sheet`'s), the `heading`s' text and the `border`.
+            // A `sheet`'s white, the `heading`s' text and the `border`.
             empty_drawer: empty_drawer(
-                (1., 0., 0.),
-                (0.440, 0.020, 252.),
+                (0.996, 0.002, 88.),
+                (0.440, 0.011, 78.),
                 (0.600, 0.170, 142.),
-                (0.880, 0.010, 240.),
+                (0.875, 0.014, 88.),
             ),
             sections: Sections {
                 sent: oklch(0.660, 0.160, 148.).into(),
-                // Charcoal: nearly black, a trace of the page's blue in it.
-                drafts: oklch(0.300, 0.012, 255.).into(),
+                // Charcoal: nearly black, a trace of the page's warmth in it.
+                drafts: oklch(0.300, 0.010, 78.).into(),
                 new_senders: oklch(0.540, 0.200, 305.).into(),
                 spam: oklch(0.540, 0.085, 55.).into(),
                 blocked: oklch(0.580, 0.190, 305.).into(),
                 trash: oklch(1., 0., 0.).into(),
-                trash_shadow: Some(oklch(0.300, 0.050, 255.).hsla().alpha(0.30)),
+                trash_shadow: Some(oklch(0.300, 0.040, 88.).hsla().alpha(0.30)),
                 contacts: oklch(0.640, 0.170, 5.).into(),
             },
             labels: LabelColors {
                 new_sender: oklch(0.540, 0.200, 305.).into(),
                 get_back_to: oklch(0.560, 0.190, 27.).into(),
                 spam: oklch(0.500, 0.085, 55.).into(),
-                gray: oklch(0.440, 0.020, 252.).into(),
+                gray: oklch(0.440, 0.011, 78.).into(),
                 newsletter: oklch(0.560, 0.140, 240.).into(),
                 newsletter_text: oklch(0.985, 0.008, 240.).into(),
             },
-            drawer_shadow: oklch(0.300, 0.050, 255.).hsla().alpha(0.40),
-            image_chip: oklch(0.955, 0.012, 240.).into(),
+            drawer_shadow: oklch(0.300, 0.040, 88.).hsla().alpha(0.40),
+            image_chip: oklch(0.950, 0.010, 88.).into(),
             image_sky: oklch(0.800, 0.095, 228.).into(),
             image_sun: oklch(0.880, 0.165, 92.).into(),
             image_hill: oklch(0.640, 0.165, 148.).into(),
         }
     }
 
-    /// "Warm graphite" (`references/dark.html`): a neutral grey with a trace of warmth in place
-    /// of the blue-grey, the blue left to the frame.
+    /// "Warm graphite" (`references/dark.html`): a neutral grey with a trace of warmth, Linen's
+    /// dark (`references/frameless.html`), the toolbar on it as on the light page.
     pub(crate) fn dark(mode: ThemeMode) -> Self {
         Self {
             mode,
@@ -488,15 +491,14 @@ impl Theme {
             danger_background: oklch(0.300, 0.050, 25.).into(),
             danger_border: oklch(0.450, 0.110, 25.).into(),
             success: oklch(0.780, 0.135, 155.).into(),
-            frame_top: oklch(0.420, 0.070, 225.).into(),
-            frame_bottom: oklch(0.290, 0.080, 258.).into(),
-            toolbar_text: oklch(0.910, 0.018, 230.).into(),
-            toolbar_placeholder: oklch(0.910, 0.018, 230.).hsla().alpha(0.55),
-            toolbar_field: oklch(1., 0., 0.).hsla().alpha(0.10),
-            toolbar_hover: oklch(1., 0., 0.).hsla().alpha(0.10),
-            // Nearly the page's own dark: the open tab is a window onto it.
-            tab_pill: oklch(0.225, 0.009, 70.).into(),
-            tab_pill_text: oklch(0.910, 0.018, 230.).into(),
+            // The toolbar on the page: `heading`, `placeholder`, `hover`; the open tab a sheet a
+            // step lighter than a message's, with the `text` on it.
+            toolbar_text: oklch(0.770, 0.010, 80.).into(),
+            toolbar_placeholder: oklch(0.530, 0.009, 75.).into(),
+            toolbar_field: oklch(0.265, 0.006, 70.).into(),
+            toolbar_hover: oklch(0.265, 0.006, 70.).into(),
+            tab_pill: oklch(0.290, 0.008, 70.).into(),
+            tab_pill_text: oklch(0.880, 0.010, 85.).into(),
             // The mockup's, toned down: a little darker and less bright on the dark page.
             sort_through: drawer(
                 (0.760, 0.125, 90.),
@@ -611,13 +613,13 @@ fn native_appearance(mode: ThemeMode) -> Option<WindowAppearance> {
     }
 }
 
-/// The frame's background, for a window's outermost element: "Lagoon to sea", top to bottom,
-/// blended in Oklab (`references/frame.html`).
-pub fn frame(theme: &Theme) -> Background {
+/// Where the page scrolls under the toolbar, it fades into it: the page's color at the top,
+/// clear at the bottom (`ui::TOOLBAR_FADE` high), blended in Oklab.
+pub fn toolbar_fade(theme: &Theme) -> Background {
     linear_gradient(
         180.,
-        linear_color_stop(theme.frame_top, 0.),
-        linear_color_stop(theme.frame_bottom, 1.),
+        linear_color_stop(theme.background, 0.),
+        linear_color_stop(theme.background.opacity(0.), 1.),
     )
     .color_space(ColorSpace::Oklab)
 }
@@ -643,6 +645,11 @@ const CARD_SHADOW: [ShadowLayer; 3] = [(0.55, 0., 0., 0.5), (0.6, 1., 3., 0.), (
 /// A message's sheet in a list: lying close to the page, all of them alike.
 pub fn card_shadow(theme: &Theme) -> Vec<BoxShadow> {
     shadow(theme, &CARD_SHADOW)
+}
+
+/// The open tab's pill: a list's sheet's hairline and close shadow, flatter still.
+pub fn pill_shadow(theme: &Theme) -> Vec<BoxShadow> {
+    shadow(theme, &CARD_SHADOW[..2])
 }
 
 /// A list's sheet lifting off the page, `lifted` of the way (0 to 1) from its own shadow
