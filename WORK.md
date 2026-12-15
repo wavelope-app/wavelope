@@ -12,6 +12,12 @@ Waterway from Phase 5.4 onward. See [TASK.md](TASK.md) for the brief and Git his
 
 ## Done
 
+### 2026-12-15 — Mine by me outside Writings (main)
+
+- [x] The operator asked for mine, in every list but Writings', to be shown as anyone's is: my picture and my name. Only Sent and Drafts begin the second line with "To", then the picture of whom it's to, then their name (the picture moved after "To").
+- Decisions: mine names no address of its own (`from_address_id` is only for mail that came in), so outside Writings the picture and the card are `avatars::me`, as beside my messages in a thread; the name is the message's own From, as the thread's margin has it. `EmailSummary::contact` stays the first recipient's for mine; only Writings' rows use it. The Trash counts as not Writings': a deleted draft or sent message there is by me.
+- Tests: `who`'s unit test (mine outside Writings: me, to anyone or no one); `script/ui-test hover-card`: "To", her picture, her name in Sent (`To of email N in the list`); a search for my answer to Jana's photos shows me, my picture before my name, my card on either. cargo test 373 passed; `script/ui-test` 1403 passed, 0 failed; `script/vm/e2e core` 164 passed and `contacts sent-thread` 71 passed, 0 failed (`target/e2e-vm/20261215-140117/`, `20261215-140230/`). Screenshots checked: Sent, the search row, the Trash, Get back to.
+
 ### 2026-12-15 — Pictures in the lists (main)
 
 - [x] The operator picked `references/list-pictures.html`'s Beside the name, tuned: on each row's second line, a picture before who it's from, 24 across, 6 from the name, a circle with no outline, as beside their messages (`margin::picture_of`, `avatars::of`: their own, their face, a spammer's pile); the gray silhouette for an address no contact has (and a draft to no one). A new sender keeps the question mark, in the picture's place. Read rows the same; mine to several, the first recipient's.
