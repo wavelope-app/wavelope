@@ -1,0 +1,558 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Waterway: softer lines under the lists' names</title>
+<!--
+  The line under a list's name (underline.rs, drawn by mail_list.rs `title` and Contacts' index),
+  softer and rounder.
+
+  Now it's the top edge of a flattened ellipse, 3.5 thick in the middle, thinning to a point at
+  its left end and to a 1.8 round tip at its right, hooking down at both ends as an ellipse's edge
+  does, turned a degree, 3 past the name each side, in the drawer's color; drawn in from the left
+  over 550 ms, its end round as it goes. "Now" here is underline.rs `outline` ported as it is.
+
+  Nine ways, presets of what Tune changes: its curve (the ellipse's edge, hooking down at its
+  ends, or a gentle arc, a smile with a negative bow), how thick it is in the middle and at each
+  end (both ends round; 0 is a point), how full it stays towards them, how far along the name it
+  goes, its turn, where it sits, its opacity, whether it's behind the name (a highlighter), its
+  ends fading out and its edge feathered (as the pictures' are now, feather.rs).
+
+  The page is Linen (theme.rs, OKLCH), the names in Atkinson Hyperlegible Next Bold from
+  assets/fonts/ at 32 × UI_SCALE on 40 × UI_SCALE, the drawers' colors as theme.rs has them
+  (`Theme::section`), the Trash's white over its shadow 1 under it.
+
+  ← → step through the ways; Space draws the lines in again. Under the window: every drawer's
+  name, one up close, every way side by side, what would change. What's picked is kept in
+  localStorage.
+-->
+<style>
+  @font-face { font-family: 'Waterway Sans'; src: url('../assets/fonts/AtkinsonHyperlegibleNext-Regular.ttf'); font-weight: 400; }
+  @font-face { font-family: 'Waterway Sans'; src: url('../assets/fonts/AtkinsonHyperlegibleNext-Medium.ttf'); font-weight: 500; }
+  @font-face { font-family: 'Waterway Sans'; src: url('../assets/fonts/AtkinsonHyperlegibleNext-SemiBold.ttf'); font-weight: 600; }
+  @font-face { font-family: 'Waterway Sans'; src: url('../assets/fonts/AtkinsonHyperlegibleNext-Bold.ttf'); font-weight: 700; }
+
+  :root {
+    color-scheme: light;
+    --bg: oklch(0.935 0 0); --ink: oklch(0.250 0 0); --muted: oklch(0.500 0 0);
+    --card: oklch(0.990 0 0); --line: oklch(0.860 0 0); --pick: oklch(0.580 0.160 250);
+    font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", system-ui, sans-serif;
+  }
+  body.dark-ui {
+    color-scheme: dark;
+    --bg: oklch(0.150 0 0); --ink: oklch(0.880 0 0); --muted: oklch(0.640 0 0);
+    --card: oklch(0.195 0 0); --line: oklch(0.300 0 0); --pick: oklch(0.720 0.140 240);
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--ink); }
+  header {
+    position: sticky; top: 0; z-index: 20;
+    display: flex; align-items: center; gap: 10px 18px; flex-wrap: wrap;
+    padding: 12px 24px; background: color-mix(in oklab, var(--bg) 90%, transparent);
+    backdrop-filter: blur(12px); -webkit-backdrop-filter: blur(12px); border-bottom: 1px solid var(--line);
+  }
+  header h1 { margin: 0 6px 0 0; font-size: 17px; font-weight: 650; }
+  .control { display: inline-flex; align-items: center; gap: 7px; font-size: 12.5px; color: var(--muted); }
+  .segmented { display: inline-flex; border: 1px solid var(--line); border-radius: 8px; overflow: hidden; }
+  .segmented button, .btn {
+    border: 0; background: transparent; color: var(--ink); font: inherit; font-size: 12.5px;
+    padding: 5px 10px; cursor: pointer; white-space: nowrap;
+  }
+  .btn { border: 1px solid var(--line); border-radius: 8px; }
+  .segmented button + button { border-left: 1px solid var(--line); }
+  .segmented button.on { background: var(--ink); color: var(--bg); }
+  kbd { font: 11px ui-monospace, Menlo, monospace; border: 1px solid var(--line); border-radius: 4px; padding: 0 4px; }
+
+  main { display: flex; gap: 24px; padding: 20px 24px 60px; align-items: flex-start; }
+  nav {
+    flex: 0 0 290px; display: flex; flex-direction: column; gap: 7px;
+    position: sticky; top: calc(var(--header, 56px) + 20px); max-height: calc(100vh - var(--header, 56px) - 40px);
+    overflow-y: auto; padding: 2px 4px 20px 2px; scrollbar-width: thin;
+  }
+  nav p.intro { margin: 0 2px 4px; font-size: 13px; line-height: 1.5; color: var(--muted); }
+  #items { display: flex; flex-direction: column; gap: 7px; }
+  .item {
+    text-align: left; font: inherit; color: inherit; background: var(--card);
+    border: 1px solid var(--line); border-radius: 12px; padding: 9px 12px 10px; cursor: pointer;
+  }
+  .item.on { border-color: var(--pick); box-shadow: 0 0 0 2px color-mix(in oklab, var(--pick) 35%, transparent); cursor: default; }
+  .item .top { display: flex; align-items: center; gap: 9px; }
+  .item .num { font-size: 12px; font-weight: 700; color: var(--muted); min-width: 10px; }
+  .item .name { font-size: 14.5px; font-weight: 600; flex: 1; }
+  .item .tagline { display: none; margin: 5px 0 0; font-size: 12.5px; line-height: 1.45; color: var(--muted); }
+  .item.on .tagline { display: block; }
+
+  .tune { margin-top: 10px; padding: 11px 12px 12px; border: 1px solid var(--line); border-radius: 12px; background: var(--card); display: grid; gap: 7px; }
+  .tune h3 { margin: 0; font-size: 13px; font-weight: 650; display: flex; align-items: center; justify-content: space-between; }
+  .tune h3 button { font: inherit; font-size: 11.5px; font-weight: 500; color: var(--muted); background: none; border: 1px solid var(--line); border-radius: 6px; padding: 2px 7px; cursor: pointer; }
+  .tune label { display: grid; grid-template-columns: 86px 1fr 36px; align-items: center; gap: 8px; font-size: 12px; color: var(--muted); }
+  .tune label.pick { grid-template-columns: 86px 1fr; }
+  .tune input[type=range] { width: 100%; accent-color: var(--pick); }
+  .tune output { font-size: 12px; color: var(--ink); text-align: right; font-variant-numeric: tabular-nums; }
+  .tune select { font: inherit; font-size: 12px; color: var(--ink); background: var(--bg); border: 1px solid var(--line); border-radius: 6px; padding: 2px 4px; min-width: 0; }
+
+  #stage { flex: 1; min-width: 0; }
+  .stage-title { display: flex; align-items: baseline; gap: 10px; min-height: 40px; margin: 0 2px 12px; flex-wrap: wrap; }
+  .stage-title h2 { margin: 0; font-size: 19px; font-weight: 600; white-space: nowrap; }
+  .stage-title .by { font-size: 13px; line-height: 1.45; color: var(--muted); max-width: 900px; }
+  h4.sub { margin: 24px 2px 8px; font-size: 12px; font-weight: 600; letter-spacing: 0.04em; text-transform: uppercase; color: var(--muted); }
+  pre {
+    margin: 0; padding: 10px 12px; border-radius: 8px; background: var(--card);
+    border: 1px solid var(--line); font: 12px/1.55 ui-monospace, "SF Mono", Menlo, monospace;
+    white-space: pre-wrap; word-break: break-word; color: var(--ink);
+  }
+  pre .c { color: var(--muted); }
+
+  /* ---- The app's page (Linen) ---- */
+  .app { font-family: 'Waterway Sans', -apple-system, system-ui, sans-serif; background: var(--background); color: var(--text); user-select: none; -webkit-user-select: none; }
+  .fit { position: relative; overflow: hidden; border-radius: 10px; box-shadow: 0 0 0 0.5px oklch(0 0 0 / 0.45), 0 6px 18px oklch(0 0 0 / 0.14); }
+  .fit > .win { position: absolute; left: 0; top: 0; transform-origin: 0 0; }
+  .win { display: flex; flex-direction: column; overflow: hidden; }
+  .bar { position: relative; flex: none; height: 56px; display: flex; align-items: center; justify-content: center; color: var(--toolbar-text); }
+  .lights { position: absolute; left: 20px; top: 22px; display: flex; gap: 8px; }
+  .lights i { width: 12px; height: 12px; border-radius: 50%; display: block; box-shadow: inset 0 0 0 0.5px oklch(0 0 0 / 0.15); }
+  .lights i:nth-child(1) { background: oklch(0.694 0.196 26); }
+  .lights i:nth-child(2) { background: oklch(0.835 0.161 81); }
+  .lights i:nth-child(3) { background: oklch(0.728 0.217 145); }
+  .tabs { display: flex; align-items: center; gap: 4px; }
+  .tab { flex: none; height: 33.6px; padding: 0 13px; border-radius: 999px; display: inline-flex; align-items: center; white-space: nowrap; font-size: 16.8px; font-weight: 500; }
+  .tab.open { background: var(--pill); color: var(--pill-text); box-shadow: var(--pill-shadow); }
+  .col { width: 880px; margin: 0 auto; padding-top: 40px; }
+  .row {
+    position: relative; margin-bottom: 8px; padding: 16px 28px 15px; display: flex; flex-direction: column; gap: 2px;
+    background: var(--sheet); box-shadow: var(--card-shadow);
+  }
+  .row .subj { height: 28.35px; font-size: 19.95px; line-height: 28.35px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .row .pv { height: 26.25px; font-size: 17.85px; line-height: 26.25px; color: var(--secondary); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .row .pv b { font-weight: 400; color: var(--heading); }
+  .row.sel::before { content: ""; position: absolute; left: 13px; top: 27px; width: 8px; height: 8px; border-radius: 50%; background: var(--selection-dot); }
+  .row.unread { clip-path: polygon(0 0, calc(100% - 20px) 0, 100% 20px, 100% 100%, 0 100%); }
+  .fold { position: absolute; right: 0; top: 0; width: 20px; height: 20px; }
+  .fold::before { content: ""; position: absolute; inset: 0; clip-path: polygon(0 0, 0 100%, 100% 100%); background: linear-gradient(225deg in oklab, var(--fold-light), var(--fold)); }
+
+  /* A list's name over it, and its line. */
+  .title { position: relative; padding-top: 4px; margin-bottom: 30px; display: flex; justify-content: center; }
+  .nm { position: relative; isolation: isolate; font-size: 33.6px; line-height: 42px; font-weight: 700; color: var(--heading); white-space: nowrap; }
+  .nm > svg { position: absolute; overflow: visible; pointer-events: none; }
+
+  /* Every drawer's name on the page. */
+  .names { display: grid; grid-template-columns: repeat(auto-fill, minmax(250px, 1fr)); gap: 0; border-radius: 10px; overflow: hidden; box-shadow: 0 0 0 0.5px oklch(0 0 0 / 0.35); }
+  .names > div { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 6px; padding: 22px 10px 20px; }
+  .names small { font: 11.5px system-ui, sans-serif; color: var(--secondary); }
+
+  .zoom { position: relative; overflow: hidden; border-radius: 10px; box-shadow: 0 0 0 0.5px oklch(0 0 0 / 0.35); display: grid; place-items: center; height: 230px; }
+  .zoom > div { transform: scale(3.2); }
+
+  #all { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 480px), 1fr)); gap: 14px; }
+  .card { background: var(--card); border: 1px solid var(--line); border-radius: 14px; padding: 10px; cursor: pointer; }
+  .card:hover { border-color: color-mix(in oklab, var(--pick) 60%, var(--line)); }
+  .card.on { border-color: var(--pick); box-shadow: 0 0 0 2px color-mix(in oklab, var(--pick) 35%, transparent); }
+  .card .strip { border-radius: 7px; display: grid; grid-template-columns: 1fr 1fr; justify-items: center; gap: 10px 16px; padding: 14px 10px 22px; box-shadow: 0 0 0 0.5px oklch(0 0 0 / 0.3); }
+  .card h3 { margin: 9px 2px 2px; font-size: 14px; }
+  .card p { margin: 0 2px; font-size: 12.5px; line-height: 1.45; color: var(--muted); }
+</style>
+</head>
+<body>
+<header>
+  <h1>Softer lines under the names</h1>
+  <span class="control">Appearance
+    <span class="segmented" id="seg-theme"><button data-v="light">Light</button><button data-v="dark">Dark</button></span>
+  </span>
+  <span class="control">Name
+    <span class="segmented" id="seg-name"></span>
+  </span>
+  <button class="btn" id="redraw" title="Space">Draw in again</button>
+</header>
+<main>
+  <nav>
+    <p class="intro">The line under a list’s name, softer and rounder. <kbd>←</kbd> <kbd>→</kbd> step through; <kbd>Space</kbd> draws it in again.</p>
+    <div id="items"></div>
+    <div class="tune">
+      <h3><span>Tune</span><button id="reset" title="Back to the way picked">Reset</button></h3>
+      <label class="pick">Curve <select id="t-curve">
+        <option value="ellipse">An ellipse’s edge, as now</option>
+        <option value="arc">A gentle arc</option>
+      </select></label>
+      <label>Bow <input type="range" id="t-bow" min="-6" max="6" step="0.25"><output id="o-bow"></output></label>
+      <label>Thick <input type="range" id="t-thick" min="1.5" max="16" step="0.1"><output id="o-thick"></output></label>
+      <label>Left end <input type="range" id="t-endL" min="0" max="16" step="0.1"><output id="o-endL"></output></label>
+      <label>Right end <input type="range" id="t-endR" min="0" max="16" step="0.1"><output id="o-endR"></output></label>
+      <label>Fullness <input type="range" id="t-full" min="1.5" max="10" step="0.5"><output id="o-full"></output></label>
+      <label>Length <input type="range" id="t-span" min="0.2" max="1" step="0.02"><output id="o-span"></output></label>
+      <label>Overhang <input type="range" id="t-overhang" min="-6" max="12" step="1"><output id="o-overhang"></output></label>
+      <label>Turn <input type="range" id="t-tilt" min="-3" max="3" step="0.1"><output id="o-tilt"></output></label>
+      <label>Sits at <input type="range" id="t-at" min="-16" max="8" step="0.25"><output id="o-at"></output></label>
+      <label>Opacity <input type="range" id="t-opacity" min="0.15" max="1" step="0.05"><output id="o-opacity"></output></label>
+      <label>Ends fade <input type="range" id="t-fade" min="0" max="0.45" step="0.01"><output id="o-fade"></output></label>
+      <label>Feather <input type="range" id="t-feather" min="0" max="2" step="0.1"><output id="o-feather"></output></label>
+      <label class="pick">Where <select id="t-behind">
+        <option value="front">Over the name, as now</option>
+        <option value="behind">Behind the name</option>
+      </select></label>
+    </div>
+  </nav>
+  <section id="stage">
+    <div class="stage-title"><h2 id="s-name"></h2><span class="by" id="s-by"></span></div>
+    <div id="s-win"></div>
+    <h4 class="sub">Every drawer’s name</h4>
+    <div class="names app" id="s-names"></div>
+    <h4 class="sub">Up close, 3.2×</h4>
+    <div class="zoom app" id="s-zoom"></div>
+    <h4 class="sub">What would change in underline.rs</h4>
+    <pre id="s-code"></pre>
+    <h4 class="sub">Every way</h4>
+    <div id="all"></div>
+  </section>
+</main>
+<script>
+// Each way: its curve and bow (how far its middle rises over its ends; negative, a smile), how
+// thick it is in the middle and at its ends (round; 0, a point), how full it stays towards them
+// (2, an ellipse's), its length (of the name and the overhang each side), its turn in degrees,
+// where its middle sits (from the bottom of the name's line, up negative), its opacity, how much
+// of each end fades out, its feather (blur), and whether it's behind the name.
+// Now: `outline` as underline.rs has it, its offsets straight down, as the code's are.
+const NOW = { curve: 'ellipse', bow: 4, thick: 3.5, endL: 0, endR: 1.8, full: 2, span: 1, overhang: 3, tilt: -1, at: -1.75, opacity: 1, fade: 0, feather: 0, behind: 'front' };
+const SOFT = { ...NOW, curve: 'arc' };
+const VARIANTS = [
+  { id: 'now', name: 'Now',
+    tagline: 'As it is: the top edge of a flattened ellipse, 3.5 thick, a point on the left, a 1.8 tip on the right, both ends hooking down; turned a degree.',
+    ...NOW },
+  { id: 'round', name: 'Round at both ends',
+    tagline: 'The same line on a gentle arc: no hook at its ends, which are round, 2.2 across, the left one too. A little thicker, 3.8.',
+    ...SOFT, bow: 3, thick: 3.8, endL: 2.2, endR: 2.2, full: 2.5 },
+  { id: 'felt', name: 'Felt tip',
+    tagline: 'Even and full, 5 thick to round ends 3.6 across, on a shallow arc: a marker drawn once under the name.',
+    ...SOFT, bow: 2.25, thick: 5, endL: 3.6, endR: 3.4, full: 5, tilt: -0.8, at: -1 },
+  { id: 'brush', name: 'Brush',
+    tagline: 'Heavier where it starts, 5.5, lifting to a round 1.8 on the right, the left end round too: the stroke as now, its point and hooks softened.',
+    ...SOFT, bow: 3, thick: 5.5, endL: 4.2, endR: 1.8, full: 2.5, tilt: -1.2, at: -1.25 },
+  { id: 'smile', name: 'Smile',
+    tagline: 'Curving up at its ends instead of down, 4 thick to round 2.4 ends, level: friendlier, as a smile under the name.',
+    ...SOFT, bow: -3, thick: 4, endL: 2.4, endR: 2.4, full: 3, tilt: 0, at: 1.25 },
+  { id: 'pebble', name: 'Pebble',
+    tagline: 'A short capsule in the middle under the name, 6 thick, its ends half circles; two fifths of the name long, whatever its length.',
+    ...SOFT, bow: 0, thick: 6, endL: 6, endR: 6, span: 0.4, tilt: 0, at: 1 },
+  { id: 'fading', name: 'Fading ends',
+    tagline: 'A round 4.5 line on a shallow arc whose last fifth fades out each side, so it has no ends to see.',
+    ...SOFT, bow: 2, thick: 4.5, endL: 3, endR: 3, full: 3, fade: 0.22, overhang: 8, tilt: -0.6, at: -1 },
+  { id: 'soft', name: 'Feathered',
+    tagline: 'The felt tip with its edge feathered, as the pictures’ last point and a half fades now (feather.rs): soft as a highlighter’s ink in paper.',
+    ...SOFT, bow: 2.25, thick: 5.5, endL: 4, endR: 3.8, full: 5, tilt: -0.8, at: -1, feather: 0.9, opacity: 0.95 },
+  { id: 'highlighter', name: 'Highlighter',
+    tagline: 'A broad band 13 across with round ends behind the bottom of the name, the drawer’s color at 45%: the name marked rather than underlined.',
+    ...SOFT, bow: 1.5, thick: 13, endL: 13, endR: 13, overhang: 6, tilt: -0.6, at: -9, opacity: 0.45, behind: 'behind', full: 2 },
+];
+
+// Linen, theme.rs as it is; each drawer's line (`Theme::section`).
+const THEME = {
+  light: {
+    background: [0.973, 0.008, 88], sheet: [0.996, 0.002, 88], shadow: [0.300, 0.040, 88, 0.11],
+    text: [0.250, 0.011, 78], heading: [0.440, 0.011, 78], secondary: [0.520, 0.011, 78],
+    dot: [0.760, 0.150, 82], toolbarText: [0.440, 0.011, 78], pill: [0.996, 0.002, 88], pillText: [0.250, 0.011, 78],
+    foldLight: [0.780, 0.100, 240], fold: [0.580, 0.160, 250],
+    lines: {
+      sort: [0.840, 0.165, 88], later: [0.635, 0.195, 27], gray: [0.740, 0.012, 78], sent: [0.660, 0.160, 148],
+      drafts: [0.300, 0.010, 78], newSenders: [0.540, 0.200, 305], spam: [0.540, 0.085, 55], blocked: [0.580, 0.190, 305],
+      trash: [1, 0, 0],
+    },
+    trashShadow: [0.300, 0.040, 88, 0.30],
+  },
+  dark: {
+    background: [0.215, 0.005, 70], sheet: [0.250, 0.006, 70], shadow: [0, 0, 0, 0.45],
+    text: [0.880, 0.010, 85], heading: [0.770, 0.010, 80], secondary: [0.705, 0.011, 75],
+    dot: [0.820, 0.140, 86], toolbarText: [0.770, 0.010, 80], pill: [0.290, 0.008, 70], pillText: [0.880, 0.010, 85],
+    foldLight: [0.800, 0.090, 235], fold: [0.620, 0.130, 245],
+    lines: {
+      sort: [0.740, 0.120, 90], later: [0.600, 0.145, 27], gray: [0.540, 0.009, 70], sent: [0.700, 0.140, 150],
+      drafts: [0.700, 0.006, 70], newSenders: [0.740, 0.150, 305], spam: [0.620, 0.080, 60], blocked: [0.660, 0.150, 305],
+      trash: [0.960, 0.005, 70],
+    },
+    trashShadow: null,
+  },
+};
+const NAMES = [
+  { name: 'Sort through', line: 'sort', where: 'the Inbox, News' },
+  { name: 'Get back to', line: 'later', where: 'Read later too' },
+  { name: 'Archive', line: 'gray', where: 'News archive too' },
+  { name: 'Sent', line: 'sent', where: 'Writings; Approved' },
+  { name: 'Drafts', line: 'drafts', where: 'Writings' },
+  { name: 'Spam', line: 'spam', where: 'Spammers too' },
+  { name: 'Blocked', line: 'blocked', where: 'the Inbox, Contacts' },
+  { name: 'New senders', line: 'newSenders', where: 'Contacts' },
+  { name: 'Trash', line: 'trash', where: 'over its shadow' },
+];
+const css = (c) => `oklch(${c[0].toFixed(3)} ${c[1].toFixed(3)} ${Math.round(c[2])}${c[3] != null ? ` / ${c[3]}` : ''})`;
+
+function vars(mode) {
+  const t = THEME[mode];
+  const sh = t.shadow;
+  const shadow = (a) => css([sh[0], sh[1], sh[2], Math.round(sh[3] * a * 1000) / 1000]);
+  const map = {
+    '--background': t.background, '--sheet': t.sheet, '--text': t.text, '--heading': t.heading, '--secondary': t.secondary,
+    '--selection-dot': t.dot, '--toolbar-text': t.toolbarText, '--pill': t.pill, '--pill-text': t.pillText,
+    '--fold-light': t.foldLight, '--fold': t.fold,
+  };
+  const style = Object.entries(map).map(([k, c]) => `${k}:${css(c)}`);
+  style.push(`--card-shadow:0 0 0 0.5px ${shadow(0.55)}, 0 1px 3px ${shadow(0.6)}, 0 3px 8px -2px ${shadow(0.4)}`);
+  style.push(`--pill-shadow:0 0 0 0.5px ${shadow(0.55)}, 0 1px 3px ${shadow(0.6)}`);
+  return style.join(';');
+}
+
+// ---- The line ----
+const NAME_FONT = '700 33.6px "Waterway Sans"';
+const LINE_HEIGHT = 42;
+const measure = document.createElement('canvas').getContext('2d');
+function textWidth(text) { measure.font = NAME_FONT; return measure.measureText(text).width; }
+
+// Its outline, `width` across (the name and its overhang each side), drawn as far as `drawn` of
+// it from the left, about its middle line at height `base` (where its ends are, before the bow):
+// along its top edge, round its right end, back along its bottom one and round its left end;
+// turned about the middle of its ends. With `p.curve` 'ellipse', underline.rs's `outline` as it is (the
+// middle an ellipse's top edge by its angle, the edges straight above and under it).
+function outline(width, drawn, p, base) {
+  const steps = 64, cap = 10;
+  const rx = width / 2, cx = width / 2;
+  const ellipse = p.curve === 'ellipse';
+  // Along it, -1 at its left end to 1 at its right.
+  const end = -1 + 2 * Math.max(0, Math.min(1, drawn));
+  const us = [];
+  if (ellipse) {
+    const last = Math.acos(Math.max(-1, Math.min(1, -end)));
+    for (let s = 0; s <= steps; s++) us.push(-Math.cos(last * s / steps));
+  } else {
+    for (let s = 0; s <= steps; s++) us.push(-1 + (end + 1) * s / steps);
+  }
+  const rise = (u) => (ellipse ? Math.sqrt(Math.max(0, 1 - u * u)) : 1 - u * u);
+  const mid = (u) => [cx + u * rx, base - p.bow * rise(u)];
+  const thick = (u) => {
+    const e = u < 0 ? p.endL : p.endR;
+    return e + (p.thick - e) * Math.pow(Math.max(0, 1 - Math.pow(Math.abs(u), p.full)), 0.5);
+  };
+  // Which way it goes there, and across it (down, on the screen).
+  const frame = (u) => {
+    if (ellipse) return [[1, 0], [0, 1]];
+    const d = 0.001, [x0, y0] = mid(u - d), [x1, y1] = mid(u + d);
+    const len = Math.hypot(x1 - x0, y1 - y0);
+    const tx = (x1 - x0) / len, ty = (y1 - y0) / len;
+    return [[tx, ty], [-ty, tx]];
+  };
+  const at = (u, side) => {
+    const [x, y] = mid(u), [, n] = frame(u), r = thick(u) / 2;
+    return [x + side * n[0] * r, y + side * n[1] * r];
+  };
+  const round = (u, back) => {
+    const [x, y] = mid(u), [t, n] = frame(u), r = thick(u) / 2, out = [];
+    for (let s = 1; s < cap; s++) {
+      const a = Math.PI * s / cap - Math.PI / 2, k = back ? -1 : 1;
+      out.push([x + k * r * (Math.cos(a) * t[0] + Math.sin(a) * n[0]), y + k * r * (Math.cos(a) * t[1] + Math.sin(a) * n[1])]);
+    }
+    return out;
+  };
+  const pts = [
+    ...us.map((u) => at(u, -1)),
+    ...round(us[us.length - 1], false),
+    ...us.slice().reverse().map((u) => at(u, 1)),
+    ...(p.endL > 0 ? round(us[0], true) : []),
+  ];
+  const turn = p.tilt * Math.PI / 180, sin = Math.sin(turn), cos = Math.cos(turn);
+  // Turned about its ends' height in the middle, as underline.rs turns it about its box's.
+  const cy = base;
+  return pts.map(([x, y]) => { const dx = x - cx, dy = y - cy; return [cx + dx * cos - dy * sin, cy + dx * sin + dy * cos]; });
+}
+const pathOf = (pts, dx, dy) => 'M' + pts.map(([x, y]) => `${(x + dx).toFixed(2)} ${(y + dy).toFixed(2)}`).join(' L') + ' Z';
+
+// The line under `name` in `color`, as an SVG over (or behind) it; its box `PAD` round the name.
+const PAD = 24;
+let uid = 0;
+function lineSvg(name, color, shadow, p, drawn = 1) {
+  const nameW = textWidth(name);
+  const full = nameW + 2 * p.overhang;
+  const width = full * p.span;
+  const left = (nameW - width) / 2;
+  // Where its middle sits at the middle (from the line's bottom): `at`, its ends `bow` lower.
+  const base = LINE_HEIGHT + p.at + p.bow;
+  const id = 'u' + (++uid);
+  const W = nameW + 2 * PAD + 2 * Math.max(0, p.overhang), H = LINE_HEIGHT + 2 * PAD;
+  const ox = (W - nameW) / 2 + left, oy = PAD;
+  const pts = outline(width, drawn, p, base);
+  const defs = [];
+  let fill = color;
+  if (p.fade > 0) {
+    defs.push(`<linearGradient id="${id}g" gradientUnits="userSpaceOnUse" x1="${ox}" x2="${ox + width}" y1="0" y2="0">`
+      + `<stop offset="0" stop-color="${color}" stop-opacity="0"/><stop offset="${p.fade}" stop-color="${color}"/>`
+      + `<stop offset="${1 - p.fade}" stop-color="${color}"/><stop offset="1" stop-color="${color}" stop-opacity="0"/></linearGradient>`);
+    fill = `url(#${id}g)`;
+  }
+  if (p.feather > 0) defs.push(`<filter id="${id}f" x="-10%" y="-200%" width="120%" height="500%"><feGaussianBlur stdDeviation="${p.feather}"/></filter>`);
+  const filter = p.feather > 0 ? ` filter="url(#${id}f)"` : '';
+  const shadowPath = shadow ? `<path d="${pathOf(pts, ox, oy + 1)}" fill="${shadow}"${filter}/>` : '';
+  const data = encodeURIComponent(JSON.stringify({ p, width, base, ox, oy }));
+  return `<svg width="${W}" height="${H}" style="left:${-(W - nameW) / 2}px;top:${-PAD}px;z-index:${p.behind === 'behind' ? -1 : 1}" data-line="${data}">`
+    + `<defs>${defs.join('')}</defs><g opacity="${p.opacity}">${shadowPath}<path class="main" d="${pathOf(pts, ox, oy)}" fill="${fill}"${filter}/></g></svg>`;
+}
+
+function named(n, p, mode) {
+  const t = THEME[mode];
+  const shadow = n.line === 'trash' && t.trashShadow ? css(t.trashShadow) : null;
+  return `<span class="nm">${n.name}${lineSvg(n.name, css(t.lines[n.line]), shadow, p)}</span>`;
+}
+
+// ---- Drawing it in: underline.rs `drawn_in`, CSS's cubic-bezier(.3, .7, .3, 1) over 550 ms ----
+function bezier(x) {
+  const b = (a, c, t) => 3 * (1 - t) ** 2 * t * a + 3 * (1 - t) * t * t * c + t ** 3;
+  let lo = 0, hi = 1;
+  for (let i = 0; i < 32; i++) { const m = (lo + hi) / 2; if (b(0.3, 0.3, m) < x) lo = m; else hi = m; }
+  return b(0.7, 1, (lo + hi) / 2);
+}
+let anim = 0;
+function drawIn(...roots) {
+  const svgs = roots.flatMap((root) => [...root.querySelectorAll('svg[data-line]')]).map((el) => ({ el, d: JSON.parse(decodeURIComponent(el.dataset.line)), paths: el.querySelectorAll('path') }));
+  const run = ++anim, start = performance.now();
+  const frame = (now) => {
+    if (run !== anim) return;
+    const drawn = bezier(Math.min(1, (now - start) / 550));
+    for (const { d, paths } of svgs) {
+      const pts = outline(d.width, drawn, d.p, d.base);
+      paths.forEach((path) => {
+        const shadow = !path.classList.contains('main');
+        path.setAttribute('d', drawn <= 0 ? '' : pathOf(pts, d.ox, d.oy + (shadow ? 1 : 0)));
+      });
+    }
+    if (drawn < 1) requestAnimationFrame(frame);
+  };
+  requestAnimationFrame(frame);
+}
+
+// ---- The window: the toolbar, the list's name and its first rows ----
+const ROWS = [
+  { from: 'GitHub', subj: '[waterway] Build failed on main', pv: 'The build for commit 232e3e1 on main failed. cargo test: 1 failed, 41 passed store::tests::search…', sel: true },
+  { from: 'Sarah Novak', subj: 'Q4 numbers', pv: 'Hey, Here are the Q4 numbers so far. Revenue is up 12% on Q3, mostly from the annual…' },
+  { from: 'Jana Kováčová', subj: 'Večera v sobotu?', pv: 'Ahoj, máte v sobotu večer čas? Chceli by sme vás pozvať na večeru, konečne sme dok…' },
+];
+const TABS = { sort: 0, later: 0, gray: 0, spam: 0, blocked: 0, trash: 0, sent: 1, drafts: 1, newSenders: 3 };
+function win(p, mode, n, width, height) {
+  const tabs = ['Inbox', 'Writings', 'News', 'Contacts'];
+  const open = TABS[n.line] ?? 0;
+  return `<div class="win app" style="${vars(mode)};width:${width}px;height:${height}px">`
+    + `<div class="bar"><div class="lights"><i></i><i></i><i></i></div><div class="tabs">${tabs.map((x, i) => `<span class="tab${i === open ? ' open' : ''}">${x}</span>`).join('')}</div></div>`
+    + `<div class="col"><div class="title">${named(n, p, mode)}</div>`
+    + ROWS.map((r) => `<div class="row unread${r.sel ? ' sel' : ''}"><div class="subj">${r.subj}</div><div class="pv"><b>${r.from}</b> › ${r.pv}</div><div class="fold"></div></div>`).join('')
+    + `</div></div>`;
+}
+
+// ---- State ----
+const KEY = 'waterway-heading-underline';
+const saved = JSON.parse(localStorage.getItem(KEY) || '{}');
+const state = {
+  mode: saved.mode || (matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light'),
+  name: saved.name || 'sort', pick: saved.pick || 'round', tune: saved.tune || null,
+};
+const save = () => localStorage.setItem(KEY, JSON.stringify(state));
+const base = () => VARIANTS.find((v) => v.id === state.pick) || VARIANTS[0];
+const variant = () => (state.tune ? { ...base(), ...state.tune } : base());
+const TUNE = ['curve', 'bow', 'thick', 'endL', 'endR', 'full', 'span', 'overhang', 'tilt', 'at', 'opacity', 'fade', 'feather', 'behind'];
+
+function renderItems() {
+  document.getElementById('items').innerHTML = VARIANTS.map((v, i) =>
+    `<button class="item${v.id === state.pick ? ' on' : ''}" data-id="${v.id}"><div class="top"><span class="num">${i + 1}</span>`
+    + `<span class="name">${v.name}</span></div><p class="tagline">${v.tagline}</p></button>`).join('');
+}
+function renderTune(v) {
+  for (const k of TUNE) {
+    document.getElementById('t-' + k).value = v[k];
+    const o = document.getElementById('o-' + k);
+    if (o) o.value = v[k];
+  }
+}
+
+function code(v) {
+  const c = (s) => `<span class="c">// ${s}</span>`;
+  const n = (x) => (Number.isInteger(x) ? `${x}.` : `${+x.toFixed(2)}`);
+  const L = [];
+  const changed = (k) => v[k] !== NOW[k];
+  L.push(`pub const OVERHANG: f32 = ${n(v.overhang)};  ${c('now 3.')}`);
+  L.push(`const THICKNESS: f32 = ${n(v.thick)};  ${c('now 3.5, in the middle')}`);
+  L.push(`const LEFT_END: f32 = ${n(v.endL)};  ${c('new: now a point')}`);
+  L.push(`const TIP: f32 = ${n(v.endR)};  ${c('now 1.8, the right end')}`);
+  if (changed('full')) L.push(`const FULLNESS: f32 = ${n(v.full)};  ${c('new: (1 - |u|^FULLNESS)^½ of the way from the end to THICKNESS (now sin, 2)')}`);
+  L.push(`const BOW: f32 = ${n(v.bow)};  ${c('new name for ry, now HEIGHT / 2 - THICKNESS / 2 = 4.')}`);
+  L.push(`const TURN: f32 = ${n(v.tilt)} * PI / 180.;  ${c('now -1°')}`);
+  if (changed('span')) L.push(`const LENGTH: f32 = ${n(v.span)};  ${c('new: of the name and its overhang, in the middle (title sets left and right)')}`);
+  if (changed('at')) L.push(`${c(`its middle ${Math.abs(v.at)} ${v.at < 0 ? 'above' : 'below'} the bottom of the name’s line (now 1.75 above): BELOW and HEIGHT to match`)}`);
+  if (changed('opacity')) L.push(`${c(`its color at ${Math.round(v.opacity * 100)}%: theme.section(mailbox).opacity(${v.opacity}) in render_title`)}`);
+  L.push('');
+  if (v.curve === 'arc') {
+    L.push(c('outline: the middle a parabola, y = -BOW·(1 - u²), sampled evenly along x (not an'));
+    L.push(c('ellipse by its angle: no hook at the ends); the edges along its normal, not straight down.'));
+  }
+  if (v.endL > 0) L.push(c('outline: round its left end too, CAP points from the bottom edge to the top one.'));
+  if (v.fade > 0) L.push(c(`paint: gpui's paths take a Background; its linear_gradient has two stops, so the line is filled as two halves, each fading out over its outer ${Math.round(v.fade * 100)}%.`));
+  if (v.feather > 0) L.push(c(`paint: gpui has no blur for paths: fill it three times, ${(v.feather * 2).toFixed(1)}, ${v.feather.toFixed(1)} and 0 wider, at a third the alpha each, or draw it once into an image as feather.rs does the pictures.`));
+  if (v.behind === 'behind') L.push(c('title: the canvas before the name’s text, so it’s painted under it.'));
+  if (v.curve === 'ellipse' && v.endL === 0 && v.fade === 0 && v.feather === 0 && v.behind === 'front' && !changed('span')) L.push(c('outline as it is; only its numbers.'));
+  return L.join('\n');
+}
+
+function render() {
+  document.body.classList.toggle('dark-ui', state.mode === 'dark');
+  document.querySelectorAll('#seg-theme button').forEach((b) => b.classList.toggle('on', b.dataset.v === state.mode));
+  document.getElementById('seg-name').innerHTML = NAMES.slice(0, 7).map((n) => `<button data-v="${n.line}" class="${n.line === state.name ? 'on' : ''}">${n.name}</button>`).join('')
+    + `<button data-v="trash" class="${state.name === 'trash' ? 'on' : ''}">Trash</button>`;
+  const v = variant(), mode = state.mode, t = THEME[mode];
+  const n = NAMES.find((x) => x.line === state.name) || NAMES[0];
+  renderItems();
+  renderTune(v);
+  document.getElementById('s-name').textContent = base().name + (state.tune ? ' (tuned)' : '');
+  document.getElementById('s-by').textContent = base().tagline;
+  const stage = document.getElementById('s-win');
+  const W = 1280, H = 300, s = Math.min(1, (stage.clientWidth || 1000) / W);
+  stage.innerHTML = `<div class="fit" style="width:${W * s}px;height:${H * s}px">`
+    + win(v, mode, n, W, H).replace('<div class="win app" style="', `<div class="win app" style="transform:scale(${s});`) + '</div>';
+  const names = document.getElementById('s-names');
+  names.setAttribute('style', vars(mode));
+  names.innerHTML = NAMES.map((x) => `<div>${named(x, v, mode)}<small>${x.where}</small></div>`).join('');
+  const zoom = document.getElementById('s-zoom');
+  zoom.setAttribute('style', vars(mode));
+  zoom.innerHTML = `<div>${named(n, v, mode)}</div>`;
+  document.getElementById('s-code').innerHTML = code(v);
+  const bg = css(t.background);
+  document.getElementById('all').innerHTML = VARIANTS.map((x) => `<div class="card${x.id === state.pick ? ' on' : ''}" data-id="${x.id}">`
+    + `<div class="strip app" style="${vars(mode)};background:${bg}">${['sort', 'later', 'sent', 'trash'].map((l) => named(NAMES.find((y) => y.line === l), x, mode)).join('')}</div>`
+    + `<h3>${x.name}</h3><p>${x.tagline}</p></div>`).join('');
+  save();
+}
+
+function redraw() { drawIn(document.getElementById('s-win'), document.getElementById('s-zoom')); }
+function pick(id) { state.pick = id; state.tune = null; render(); redraw(); }
+
+document.getElementById('items').addEventListener('click', (e) => { const b = e.target.closest('.item'); if (b) pick(b.dataset.id); });
+document.getElementById('all').addEventListener('click', (e) => { const c = e.target.closest('.card'); if (c) { pick(c.dataset.id); window.scrollTo({ top: 0, behavior: 'smooth' }); } });
+document.getElementById('seg-theme').addEventListener('click', (e) => { const b = e.target.closest('button'); if (b) { state.mode = b.dataset.v; render(); } });
+document.getElementById('seg-name').addEventListener('click', (e) => { const b = e.target.closest('button'); if (b) { state.name = b.dataset.v; render(); redraw(); } });
+document.getElementById('redraw').addEventListener('click', redraw);
+for (const k of TUNE) {
+  document.getElementById('t-' + k).addEventListener('input', (e) => {
+    const val = e.target.tagName === 'SELECT' ? e.target.value : +e.target.value;
+    state.tune = { ...(state.tune || {}), [k]: val };
+    render();
+  });
+}
+document.getElementById('reset').addEventListener('click', () => { state.tune = null; render(); redraw(); });
+document.addEventListener('keydown', (e) => {
+  if (e.target.matches('input, select')) return;
+  const i = VARIANTS.findIndex((v) => v.id === state.pick);
+  if (e.key === 'ArrowRight' || e.key === 'ArrowDown') { e.preventDefault(); pick(VARIANTS[(i + 1) % VARIANTS.length].id); }
+  else if (e.key === 'ArrowLeft' || e.key === 'ArrowUp') { e.preventDefault(); pick(VARIANTS[(i - 1 + VARIANTS.length) % VARIANTS.length].id); }
+  else if (e.key === ' ') { e.preventDefault(); redraw(); }
+});
+const header = document.querySelector('header');
+new ResizeObserver(() => document.documentElement.style.setProperty('--header', header.offsetHeight + 'px')).observe(header);
+let resizeTimer;
+addEventListener('resize', () => { clearTimeout(resizeTimer); resizeTimer = setTimeout(render, 120); });
+render();
+// The lines are measured in the app's font: again once it's loaded, and drawn in.
+document.fonts.load(NAME_FONT).then(() => { render(); redraw(); });
+</script>
+</body>
+</html>
