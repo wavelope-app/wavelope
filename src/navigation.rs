@@ -1,6 +1,6 @@
 //! Where each mailbox is in the window: a drawer along the bottom of a tab's pages. The toolbar's
 //! tabs are the Inbox, whose drawers are the archive, Sort through (the inbox itself), Get back
-//! to, Spam, Blocked and the Trash; Writings, whose drawers are Sent and Drafts; News, whose
+//! to, Blocked, Spam and the Trash; Writings, whose drawers are Sent and Drafts; News, whose
 //! drawers are its archive, the latest news (News itself) and Read later; and Contacts, no
 //! mailbox's, whose drawers are its groups: the approved, the new senders, the blocked and the
 //! spammers (`ContactStatus::DRAWERS`).
@@ -29,6 +29,25 @@ impl Drawer {
         match self {
             Drawer::Mail(mailbox) => mailbox.counted(),
             Drawer::Contacts(group) => group.named_drawer(),
+        }
+    }
+
+    /// Its key: with ⇧, it opens it from a page of its section (`keys.rs`), and it's on it, in a
+    /// keycap. Along the keyboard's left as the drawers are along the page: `a`, `s`, `d` the
+    /// first three of the Inbox's, News's and Contacts', Writings' `s` and `d`; the Inbox's
+    /// Blocked `e`, Spam `x` (Contacts' Spammers too) and the Trash `t`. Plain, the Inbox's move a
+    /// message into them (all but the Trash's: ⌫ deletes), and News's a newsletter.
+    pub fn key(self) -> char {
+        match self {
+            Drawer::Mail(Mailbox::Archive | Mailbox::NewsArchive)
+            | Drawer::Contacts(ContactStatus::Known) => 'a',
+            Drawer::Mail(Mailbox::Inbox | Mailbox::Sent | Mailbox::News)
+            | Drawer::Contacts(ContactStatus::New) => 's',
+            Drawer::Mail(Mailbox::Later | Mailbox::Drafts | Mailbox::ReadLater)
+            | Drawer::Contacts(ContactStatus::Blocked) => 'd',
+            Drawer::Mail(Mailbox::Blocked) => 'e',
+            Drawer::Mail(Mailbox::Junk) | Drawer::Contacts(ContactStatus::Spammer) => 'x',
+            Drawer::Mail(Mailbox::Trash) => 't',
         }
     }
 
@@ -175,13 +194,13 @@ impl Tab {
 impl Mailbox {
     /// The inbox's drawers, along the bottom of its pages, as their keys are along the keyboard
     /// (`a`, `s`, `d`): the archive, Sort through (the inbox itself) and Get back to, by name;
-    /// then Spam, Blocked and the Trash, each an icon.
+    /// then Blocked, Spam and the Trash, each an icon.
     pub const DRAWERS: [Mailbox; 6] = [
         Mailbox::Archive,
         Mailbox::Inbox,
         Mailbox::Later,
-        Mailbox::Junk,
         Mailbox::Blocked,
+        Mailbox::Junk,
         Mailbox::Trash,
     ];
     /// Writings' drawers: what I've sent, and what I'm writing still.
@@ -299,13 +318,14 @@ mod tests {
         use Mailbox::{Archive, Blocked, Drafts, Inbox, Junk, Later, Sent, Trash};
         assert_eq!(Archive.step_drawer(true), Inbox);
         assert_eq!(Inbox.step_drawer(true), Later);
-        assert_eq!(Later.step_drawer(true), Junk);
-        assert_eq!(Junk.step_drawer(true), Blocked);
-        assert_eq!(Blocked.step_drawer(true), Trash);
+        assert_eq!(Later.step_drawer(true), Blocked);
+        assert_eq!(Blocked.step_drawer(true), Junk);
+        assert_eq!(Junk.step_drawer(true), Trash);
         assert_eq!(Trash.step_drawer(true), Archive);
         assert_eq!(Archive.step_drawer(false), Trash);
         assert_eq!(Inbox.step_drawer(false), Archive);
-        assert_eq!(Junk.step_drawer(false), Later);
+        assert_eq!(Blocked.step_drawer(false), Later);
+        assert_eq!(Trash.step_drawer(false), Junk);
         // Writings': Sent and Drafts, around.
         assert_eq!(Sent.step_drawer(true), Drafts);
         assert_eq!(Drafts.step_drawer(true), Sent);
@@ -471,5 +491,22 @@ mod tests {
             Tab::News.drawer_row(),
             Mailbox::NEWS.map(Drawer::Mail).to_vec()
         );
+    }
+
+    #[test]
+    fn each_drawer_has_a_key_of_its_own_in_its_section_as_along_the_keyboard() {
+        let keys = |tab: Tab| {
+            tab.drawer_row()
+                .into_iter()
+                .map(Drawer::key)
+                .collect::<String>()
+        };
+        assert_eq!(keys(Tab::Inbox), "asdext");
+        assert_eq!(keys(Tab::Writings), "sd");
+        assert_eq!(keys(Tab::News), "asd");
+        assert_eq!(keys(Tab::Contacts), "asdx");
+        // The Inbox's and News's first three are the keys that move mail into them.
+        assert_eq!(Drawer::Mail(Mailbox::Later).key(), 'd');
+        assert_eq!(Drawer::Mail(Mailbox::ReadLater).key(), 'd');
     }
 }

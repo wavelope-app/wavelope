@@ -30,17 +30,20 @@ const SECTIONS: &[Section] = &[
             (&["⌫", "⌘⌫"], "Delete (to Trash; a draft, for good)"),
             (
                 &["⇧A", "⇧S", "⇧D"],
-                "Open the archive, Sort through, Get back to",
-            ),
-            (&["⇧X", "⇧E", "⇧⌫"], "Open Spam, Blocked, the Trash"),
-            (&["⌥S", "⌥D"], "Open Sent, Drafts (Writings')"),
-            (
-                &["⇧⌥A", "⇧⌥S", "⇧⌥D"],
-                "Open News's archive, latest news, Read later",
+                "In the Inbox: open the archive, Sort through, Get back to",
             ),
             (
-                &["⌘⇧A", "⌘⇧S", "⌘⇧D", "⌘⇧X"],
-                "Open Contacts' Approved, New senders, Blocked, Spammers",
+                &["⇧E", "⇧X", "⇧T"],
+                "In the Inbox: open Blocked, Spam, the Trash",
+            ),
+            (&["⇧S", "⇧D"], "In Writings: open Sent, Drafts"),
+            (
+                &["⇧A", "⇧S", "⇧D"],
+                "In News: open its archive, latest news, Read later",
+            ),
+            (
+                &["⇧A", "⇧S", "⇧D", "⇧X"],
+                "In Contacts: open Approved, New senders, Blocked, Spammers",
             ),
             (
                 &["Q"],

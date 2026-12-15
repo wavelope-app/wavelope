@@ -161,6 +161,7 @@ pub fn run(ui: &mut Ui) -> Checked {
     ui.step(
         "A reply to the lookalike's invoice goes to its Reply-To at Gmail, a pill as any other",
     );
+    ui.key_logs("cmd-1", "⌘1: the Inbox", "showed tab inbox")?;
     ui.key_logs("shift-x", "⇧X opens Spam", "showed tab junk")?;
     let found = select(ui, lookalike);
     ui.check("the lookalike's invoice, in Spam", found)?;

@@ -145,7 +145,7 @@ at() { grep -o "$1 at [0-9]*,[0-9]*" "$log" | tail -1 | grep -o '[0-9]*,[0-9]*$'
 # side <mailbox> left|right: where that side of its drawer is, x in the window.
 side() { at "drawer $1's $2" | cut -d, -f1; }
 # The drawers along the bottom, left to right.
-drawers=(archive inbox later junk blocked trash)
+drawers=(archive inbox later blocked junk trash)
 # drawers_in_order: each drawer to the right of the one before it, none over another.
 drawers_in_order() {
   local index
@@ -216,7 +216,7 @@ scenario_launch() {
   check "in their order, left to right" wait_for 3 drawers_in_order
   check "the archive, Sort through and Get back to in the middle, as the tabs" \
     wait_for 3 named_drawers_centered
-  check "Spam, Blocked and the Trash at the window's right end" wait_for 3 icons_at_the_right
+  check "Blocked, Spam and the Trash at the window's right end" wait_for 3 icons_at_the_right
   check "Sort through's is pulled out, its list open" wait_for 3 pulled_out_is inbox
   sleep 0.6
   shot 01-inbox
@@ -288,36 +288,43 @@ scenario_drawers() {
   # Going from drawer to drawer and from tab to tab is tested off screen (src/ui_tests/drawers.rs).
   # Check that macOS's text system passes these keys through to gpui.
   # See keys::let_shift_option_tab_through for the special case of ⇧⌥Tab.
-  step "⇧Tab, ⇧⌥Tab, ⇧⌫, ⌥D, ⌥S and ⇧⌥A, ⇧⌥S, ⇧⌥D get through macOS's text system"
+  step "⇧Tab, ⇧⌥Tab and ⇧ with a drawer's key get through macOS's text system, each section's own"
   log_mark
   key $KEY_TAB shift
   check "⇧Tab from Sort through: the archive" wait_for 3 log_since "showed tab archive"
+  log_mark
+  key $KEY_T shift
+  check "⇧T shows the Trash" wait_for 3 log_since "showed tab trash"
   log_mark
   key $KEY_TAB alt shift
   check "⇧⌥Tab from there, under the Inbox tab: around to Contacts, the last tab" \
     wait_for 3 log_since "showed tab contacts"
   log_mark
-  key $KEY_BACKSPACE shift
-  check "⇧⌫ shows the Trash" wait_for 3 log_since "showed tab trash"
-  # An ⌥ letter types a character of its own (ß), which the text system has first.
+  key $KEY_S shift
+  check "⇧S there: New senders, Contacts' own" wait_for 3 log_since "showed drawer new senders"
   log_mark
-  key $KEY_D alt
-  check "⌥D shows Drafts" wait_for 3 log_since "showed tab drafts"
+  key $KEY_2 cmd
+  check "⌘2: Writings, on Sent" wait_for 3 log_since "showed tab sent"
   log_mark
-  key $KEY_S alt
-  check "⌥S shows Sent" wait_for 3 log_since "showed tab sent"
+  key $KEY_D shift
+  check "⇧D shows Drafts" wait_for 3 log_since "showed tab drafts"
+  log_mark
+  key $KEY_S shift
+  check "⇧S shows Sent" wait_for 3 log_since "showed tab sent"
   sleep 0.6
   shot 04-sent-drawer
-  # With ⇧, ⌥ types yet another character (Í, Å), the text system's first too.
   log_mark
-  key $KEY_D alt shift
-  check "⇧⌥D shows Read later" wait_for 3 log_since "showed tab read_later"
+  key $KEY_3 cmd
+  check "⌘3: News" wait_for 3 log_since "showed tab news"
   log_mark
-  key $KEY_A alt shift
-  check "⇧⌥A shows News's archive" wait_for 3 log_since "showed tab news_archive"
+  key $KEY_D shift
+  check "⇧D shows Read later" wait_for 3 log_since "showed tab read_later"
   log_mark
-  key $KEY_S alt shift
-  check "⇧⌥S shows the latest news" wait_for 3 log_since "showed tab news"
+  key $KEY_A shift
+  check "⇧A shows News's archive" wait_for 3 log_since "showed tab news_archive"
+  log_mark
+  key $KEY_S shift
+  check "⇧S shows the latest news" wait_for 3 log_since "showed tab news"
   check "its drawer pulled out" wait_for 3 pulled_out_is news
   sleep 0.6
   shot 04b-news-drawers
@@ -696,7 +703,7 @@ scenario_compose() {
   check "on its page" wait_for 3 log_since "showed compose"
   sleep 0.5
   # Written as rich text: "- " starts a list, Return on its empty item ends it, ⌘B is bold,
-  # ⌘⇧X strikes through (Contacts' Spammers' keys anywhere else).
+  # ⌘⇧X strikes through.
   key $KEY_DOWN cmd
   key $KEY_RETURN
   type_text "- chlieb"
@@ -742,7 +749,7 @@ scenario_contacts() {
   # picture's circle, and ↓, ↑ and Escape in the suggestions (keys with no character of their
   # own), the open panel Choose… opens, and a contact's card over the page as macOS moves the
   # mouse onto their name.
-  step "Contacts' drawers: Tab and ⇧Tab go from one to the next, ⌘⇧A, ⌘⇧S, ⌘⇧D and ⌘⇧X open them"
+  step "Contacts' drawers: Tab and ⇧Tab go from one to the next, ⇧A, ⇧S, ⇧D and ⇧X open them"
   key $KEY_4 cmd
   check "⌘4 shows the contacts" wait_for 3 log_has "showed tab contacts"
   check "on Approved, its drawer pulled out" wait_for 3 pulled_out_is approved
@@ -753,22 +760,22 @@ scenario_contacts() {
   key $KEY_TAB shift
   check "⇧Tab: back to Approved" wait_for 3 log_since "showed drawer approved"
   log_mark
-  key $KEY_D cmd shift
-  check "⌘⇧D: Blocked, as its keycaps say" wait_for 3 log_since "showed drawer blocked senders"
+  key $KEY_D shift
+  check "⇧D: Blocked, as its keycap says" wait_for 3 log_since "showed drawer blocked senders"
   log_mark
-  key $KEY_X cmd shift
-  check "⌘⇧X: Spammers" wait_for 3 log_since "showed drawer spammers"
+  key $KEY_X shift
+  check "⇧X: Spammers" wait_for 3 log_since "showed drawer spammers"
   check "its drawer pulled out" wait_for 3 pulled_out_is spammers
   sleep 0.6
   shot 19-spammers
   log_mark
-  key $KEY_A cmd shift
-  check "⌘⇧A: back to Approved" wait_for 3 log_since "showed drawer approved"
+  key $KEY_A shift
+  check "⇧A: back to Approved" wait_for 3 log_since "showed drawer approved"
 
   step "On New senders' index, q approves the one selected, their picture flying; ⌘Z brings them back"
   log_mark
-  key $KEY_S cmd shift
-  check "⌘⇧S: New senders" wait_for 3 log_since "showed drawer new senders"
+  key $KEY_S shift
+  check "⇧S: New senders" wait_for 3 log_since "showed drawer new senders"
   sender=$(tail -n "+$log_start" "$log" | grep -o 'selected contact [0-9]*' | tail -1 | grep -o '[0-9]*$')
   check "the first selected" test -n "$sender"
   log_mark
@@ -784,8 +791,8 @@ scenario_contacts() {
   check "flown back" wait_for 3 log_since "flew contact $sender back from approved"
   check "not approved" equals "$(sql "select approved from contacts where id = $sender")" 0
   log_mark
-  key $KEY_A cmd shift
-  check "⌘⇧A: Approved again" wait_for 3 log_since "showed drawer approved"
+  key $KEY_A shift
+  check "⇧A: Approved again" wait_for 3 log_since "showed drawer approved"
 
   step "In the editor, Tab and ⇧Tab go from field to field"
   key $KEY_RETURN

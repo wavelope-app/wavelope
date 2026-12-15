@@ -3,10 +3,10 @@
 //! clicked (logged, not opened: `crate::off_screen`). News's drawers along the
 //! bottom of its pages, as the inbox's: its archive, the latest news (pulled out over its list and
 //! a message from it) and Read later; `a`, `s` and `d` sorting a newsletter among them, none
-//! coming up; ⇧⌥A, ⇧⌥S and ⇧⌥D opening them, Tab and ⇧Tab going round them. A newsletter deleted
-//! has the Trash's drawer come up (News's sinking first), and ⇧N on another, its sender out of the
-//! news, Sort through's after the Trash's has sunk. Its original (a web view, which needs the real
-//! run loop) and a message in a window of its own are the VM's.
+//! coming up; ⇧A, ⇧S and ⇧D on its pages opening them, Tab and ⇧Tab going round them. A
+//! newsletter deleted has the Trash's drawer come up (News's sinking first), and ⇧N on another,
+//! its sender out of the news, Sort through's after the Trash's has sunk. Its original (a web
+//! view, which needs the real run loop) and a message in a window of its own are the VM's.
 
 use std::time::Duration;
 
@@ -100,7 +100,7 @@ pub fn run(ui: &mut Ui) -> Checked {
     )?;
 
     ui.step(
-        "d puts a newsletter in Read later, a in News's archive, s back in the latest news, each flying into its own drawer, none coming up; ⇧⌥D, ⇧⌥A and ⇧⌥S open them; ⌘Z puts it back",
+        "d puts a newsletter in Read later, a in News's archive, s back in the latest news, each flying into its own drawer, none coming up; ⇧D, ⇧A and ⇧S open them; ⌘Z puts it back",
     );
     ui.key_logs("cmd-3", "⌘3 shows the news", "showed tab news")?;
     let loaded = ui.log_has("loaded 4 emails in news");
@@ -128,11 +128,7 @@ pub fn run(ui: &mut Ui) -> Checked {
     let counted = ui.log_since("drawer read_later holds 2") && ui.log_since("drawer news holds 3");
     ui.check("Read later holds 2, the latest news 3", counted)?;
     ui.shot("news-into-read-later");
-    ui.key_logs(
-        "alt-shift-d",
-        "⇧⌥D opens Read later",
-        "showed tab read_later",
-    )?;
+    ui.key_logs("shift-d", "⇧D opens Read later", "showed tab read_later")?;
     ui.equals(
         "its drawer pulled out",
         ui.pulled_out().as_str(),
@@ -151,8 +147,8 @@ pub fn run(ui: &mut Ui) -> Checked {
     ui.check("its envelope flies to News's archive's drawer", flew)?;
     ui.equals("read, archived", seen(ui).as_str(), "1")?;
     ui.key_logs(
-        "alt-shift-a",
-        "⇧⌥A opens News's archive",
+        "shift-a",
+        "⇧A opens News's archive",
         "showed tab news_archive",
     )?;
     let selected = ui.selected();
@@ -162,11 +158,7 @@ pub fn run(ui: &mut Ui) -> Checked {
         "s puts it back in the latest news",
         &format!("moved email {byte} to news"),
     )?;
-    ui.key_logs(
-        "alt-shift-s",
-        "⇧⌥S opens the latest news",
-        "showed tab news",
-    )?;
+    ui.key_logs("shift-s", "⇧S opens the latest news", "showed tab news")?;
     ui.key_logs(
         "s",
         "s there does nothing",

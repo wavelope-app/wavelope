@@ -1,21 +1,19 @@
 //! The drawers along the bottom of a tab's pages, over the mail, as the toolbar's tabs are along
 //! its top (`references/drawers-tabs.html`, "A toolbar along the bottom", tuned). The Inbox's:
 //! the archive, Sort through (the inbox) and Get back to, each with its name, as their keys are
-//! along the keyboard (`a`, `s`, `d`), centered in the window as the tabs are; then Spam, Blocked
-//! and the Trash at its right end, where the toolbar's icons are above, each only an icon (a
-//! shield, a ban, a bin) and its key. Writings': Sent and Drafts, each with the keys that open it
-//! from anywhere (⌥S and ⌥D: none moves mail into them). News's, as the Inbox's first three: its
-//! archive, the latest news and Read later, each with the keys that open it from anywhere (⇧⌥A,
-//! ⇧⌥S, ⇧⌥D; on a newsletter, `a`, `s` and `d` move it into them, as into the Inbox's). They're
+//! along the keyboard (`a`, `s`, `d`), centered in the window as the tabs are; then Blocked, Spam
+//! and the Trash at its right end, where the toolbar's icons are above, each only an icon (a ban,
+//! a shield, a bin) and its key (`e`, `x`, `t`). Writings': Sent and Drafts (`s`, `d`: none moves
+//! mail into them). News's, as the Inbox's first three: its archive, the latest news and Read
+//! later (`a`, `s`, `d`; on a newsletter, they move it into them, as into the Inbox's). They're
 //! over every page of their tab's with mail, so a message goes into one from there
 //! (`references/drawers-empty.html`): the drawers' lists, search results (the Inbox's), and a
 //! message's page from any of them; Writings' over a message being written on a page of its own;
 //! not while a reply's being written at the bottom of a thread. Contacts' are its groups,
-//! Approved, New senders and Blocked, each with the keys that open it from anywhere (⌘⇧A, ⌘⇧S,
-//! ⌘⇧D), then Spammers at the right end, as Spam's is, a shield and its keys (⌘⇧X): over the
-//! index and a contact's page. A message opened from a contact's page has its thread's tab's
-//! drawers instead (the Inbox's, or News's for a newsletter), as a message opened from that tab
-//! would.
+//! Approved, New senders and Blocked (`a`, `s`, `d`), then Spammers at the right end, as Spam's
+//! is, a shield and its key (`x`): over the index and a contact's page. A message opened from a
+//! contact's page has its thread's tab's drawers instead (the Inbox's, or News's for a
+//! newsletter), as a message opened from that tab would.
 //!
 //! Each is a pill as a tab is, its name in the toolbar's type and color. The open one lies on
 //! the open tab's pill (`Theme::tab_pill`, `theme::pill_shadow`; "pulled out", as the log has
@@ -27,10 +25,10 @@
 //! red (the latest news and New senders the yellow, Read later the red), Drafts', Approved's and
 //! Blocked's gray (`Theme::drawer`); Sort through, Get back to, the latest news, Read later and
 //! New senders empty, a green check (`Drawer::tally`, `drawer CODE holds N` as one changes).
-//! Spammers say nothing, as Spam's, nor do the archives. On its right, in keycaps: on the Inbox's,
-//! the key that moves the selected message into it; on Writings', News's and Contacts', the keys
-//! that open it, ⌘, ⇧ and ⌥ each its icon (`Keys`). A click opens it (Tab and ⇧Tab go from one
-//! to the next too).
+//! Spammers say nothing, as Spam's, nor do the archives. On its right, its key in a keycap
+//! (`Drawer::key`): with ⇧, it opens it from a page of its section (`keys.rs`); plain, the
+//! Inbox's (but the Trash's: ⌫ deletes) and News's move a message into it. A click opens it (Tab
+//! and ⇧Tab go from one to the next too).
 //!
 //! They stand on the page's own color along its bottom, the list fading into it over them where
 //! it scrolls under, as it does under the toolbar; it stops there for the mouse but for
@@ -57,8 +55,8 @@ use crate::flight::{self, ease_in_out, ease_out};
 use crate::format;
 use crate::layout;
 use crate::navigation::{Drawer, Tab, Tally};
-use crate::store::{Contact, ContactStatus, Mailbox};
-use crate::theme::{self, Theme, UI_SCALE, ui_px};
+use crate::store::{Contact, Mailbox};
+use crate::theme::{self, Theme, ui_px};
 use crate::ui::{self, icon};
 
 /// The row of drawers: as tall as the toolbar, along the page's bottom, this far in from its
@@ -72,7 +70,7 @@ pub(super) const ROW_TOP: f32 = ROW_HEIGHT;
 /// Over the row, the page fades in as it does under the toolbar (`theme::toolbar_fade`).
 const FADE: f32 = ui::TOOLBAR_FADE;
 /// A drawer, as a tab: as tall, in the interface's scale; the room inside it on the left (before
-/// its name, or its icon), on the right (after its keycaps), and between what's in it.
+/// its name, or its icon), on the right (after its keycap), and between what's in it.
 const HEIGHT: f32 = 32.;
 const NAME_LEFT: f32 = 13.;
 const ICON_LEFT: f32 = 10.;
@@ -81,74 +79,15 @@ const INSIDE_GAP: f32 = 8.;
 /// How many it holds, in a circle this wide (and wider with more digits), and its check empty.
 const COUNT: f32 = 22.;
 const CHECK: f32 = 17.;
-/// A keycap, in the interface's scale: square, wider for ⌫.
+/// A keycap, in the interface's scale: square.
 const KEYCAP: f32 = 19.;
 
-/// The keys on a drawer, each in a keycap of its own: ⌘, ⇧ and ⌥ (each its icon), then its key.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-struct Keys {
-    command: bool,
-    shift: bool,
-    option: bool,
-    key: &'static str,
+/// What's in a drawer's keycap: its key (`Drawer::key`), as a keyboard has it. With ⇧, it opens the
+/// drawer from a page of its section; plain, the Inbox's (but the Trash's) and News's move a
+/// message into it.
+fn keycap(drawer: Drawer) -> String {
+    drawer.key().to_ascii_uppercase().to_string()
 }
-
-impl Keys {
-    fn plain(key: &'static str) -> Self {
-        Keys {
-            command: false,
-            shift: false,
-            option: false,
-            key,
-        }
-    }
-
-    /// The keycaps' icons and letters, left to right: `None` a letter, `Some` an icon and its
-    /// size, as tall as the letter looks (⇧'s arrow fills less of its square than ⌘ and ⌥ do).
-    fn caps(self) -> impl Iterator<Item = (Option<(&'static str, f32)>, &'static str)> {
-        let command = (self.command).then_some((Some(("icons/command.svg", 12.)), "⌘"));
-        let shift = (self.shift).then_some((Some(("icons/arrow-big-up.svg", 15.)), "⇧"));
-        let option = (self.option).then_some((Some(("icons/option.svg", 12.)), "⌥"));
-        (command.into_iter().chain(shift).chain(option)).chain([(None, self.key)])
-    }
-}
-
-/// The keys on a drawer (`Keys`). The Inbox's: the key that moves a message into it, left to
-/// right on the keyboard as they are along the page (with ⇧, it opens the drawer: `keys.rs`).
-/// Writings', News's and Contacts': the keys that open it from anywhere, ⌥ and ⇧⌥ with Writings'
-/// `s` and `d`, News's `a`, `s` and `d` (which, plain, move a newsletter into them, as into the
-/// Inbox's), ⌘⇧ with Contacts' `a`, `s`, `d` and `x` (Spammers, as Spam's `x`).
-fn keys(drawer: Drawer) -> Keys {
-    let open = |command, shift, option, key| Keys {
-        command,
-        shift,
-        option,
-        key,
-    };
-    let mailbox = match drawer {
-        Drawer::Mail(mailbox) => mailbox,
-        Drawer::Contacts(ContactStatus::Known) => return open(true, true, false, "A"),
-        Drawer::Contacts(ContactStatus::New) => return open(true, true, false, "S"),
-        Drawer::Contacts(ContactStatus::Blocked) => return open(true, true, false, "D"),
-        Drawer::Contacts(ContactStatus::Spammer) => return open(true, true, false, "X"),
-    };
-    match mailbox {
-        Mailbox::Archive => Keys::plain("A"),
-        Mailbox::Inbox => Keys::plain("S"),
-        Mailbox::Later => Keys::plain("D"),
-        Mailbox::Junk => Keys::plain("X"),
-        Mailbox::Blocked => Keys::plain("E"),
-        Mailbox::Trash => Keys::plain("⌫"),
-        Mailbox::Sent => open(false, false, true, "S"),
-        Mailbox::Drafts => open(false, false, true, "D"),
-        Mailbox::NewsArchive => open(false, true, true, "A"),
-        Mailbox::News => open(false, true, true, "S"),
-        Mailbox::ReadLater => open(false, true, true, "D"),
-    }
-}
-
-/// Between one keycap and the next of a drawer's keys.
-const KEYCAP_GAP: f32 = 3.;
 
 /// What's on a drawer in place of its name (`Drawer::named`): Spam's shield (and Contacts'
 /// Spammers'), Blocked's ban, the Trash's bin.
@@ -328,6 +267,17 @@ impl Root {
             Page::Contacts => Some(Tab::Contacts),
             Page::Settings(_) | Page::EditContact { .. } => None,
         }
+    }
+
+    /// The section whose drawers ⇧ and their keys open (`keys::drawer_bindings`): the one whose
+    /// drawers are on the page, or with none there (settings, the contact editor, a reply being
+    /// written), the tab's.
+    pub(super) fn drawer_keys(&self, cx: &App) -> Tab {
+        self.drawers_shown(cx).unwrap_or(if self.in_contacts {
+            Tab::Contacts
+        } else {
+            Tab::of(self.tab)
+        })
     }
 
     pub(super) fn shows_drawers(&self, cx: &App) -> bool {
@@ -606,36 +556,23 @@ impl Root {
                     .into_any_element()
             }
         });
-        // Its keys, each in a keycap: the Inbox's moves a message here, the others' open it.
-        let caps = keys(drawer).caps().map(|(glyph, key)| {
-            let keycap = div()
-                .flex_none()
-                .min_w(ui_px(KEYCAP * s))
-                .h(ui_px(KEYCAP * s))
-                .px(px(3. * s))
-                .flex()
-                .items_center()
-                .justify_center()
-                .rounded(px(5. * s))
-                .border_1()
-                .border_color(text.opacity(0.30))
-                .bg(text.opacity(0.06))
-                .text_color(text.opacity(0.80))
-                .text_size(ui_px(11. * s))
-                .font_weight(gpui::FontWeight::SEMIBOLD);
-            match glyph {
-                Some((path, size)) => {
-                    keycap.child(icon(path, size * 0.9 * UI_SCALE * s, text.opacity(0.80)))
-                }
-                None => keycap.child(key),
-            }
-        });
-        let keycaps = div()
+        // Its key, in a keycap: with ⇧, it opens it.
+        let keycap = div()
             .flex_none()
+            .min_w(ui_px(KEYCAP * s))
+            .h(ui_px(KEYCAP * s))
+            .px(px(3. * s))
             .flex()
             .items_center()
-            .gap(px(KEYCAP_GAP * s))
-            .children(caps);
+            .justify_center()
+            .rounded(px(5. * s))
+            .border_1()
+            .border_color(text.opacity(0.30))
+            .bg(text.opacity(0.06))
+            .text_color(text.opacity(0.80))
+            .text_size(ui_px(11. * s))
+            .font_weight(gpui::FontWeight::SEMIBOLD)
+            .child(keycap(drawer));
         let named = drawer.named();
         let name = |name: &'static str| div().flex_none().child(name);
         let pill = div()
@@ -660,7 +597,7 @@ impl Root {
                 Drawer::Mail(mailbox) => this.child(name(mailbox.drawer_name())),
             })
             .children(how_many)
-            .child(keycaps);
+            .child(keycap);
         if sit.is_none() {
             return pill.invisible().into_any_element();
         }
@@ -721,31 +658,12 @@ mod tests {
     }
 
     #[test]
-    fn the_inbox_s_drawers_show_the_key_into_them_the_others_the_keys_to_open_them() {
-        let caps = |drawer| -> String { keys(drawer).caps().map(|(_, key)| key).collect() };
-        let icons = |drawer| {
-            keys(drawer)
-                .caps()
-                .filter(|(icon, _)| icon.is_some())
-                .count()
-        };
-        let mail = |mailboxes: &[Mailbox]| -> Vec<String> {
-            mailboxes.iter().map(|&m| caps(Drawer::Mail(m))).collect()
-        };
-        assert_eq!(mail(&Mailbox::DRAWERS), ["A", "S", "D", "X", "E", "⌫"]);
-        assert!(
-            Mailbox::DRAWERS
-                .iter()
-                .all(|&m| icons(Drawer::Mail(m)) == 0)
-        );
-        assert_eq!(mail(&Mailbox::WRITINGS), ["⌥S", "⌥D"]);
-        assert_eq!(mail(&Mailbox::NEWS), ["⇧⌥A", "⇧⌥S", "⇧⌥D"]);
-        let contacts = Tab::Contacts.drawer_row().into_iter().map(caps);
-        assert_eq!(contacts.collect::<Vec<_>>(), ["⌘⇧A", "⌘⇧S", "⌘⇧D", "⌘⇧X"]);
-        // ⌘, ⇧ and ⌥ are icons, each in a keycap of its own.
-        assert_eq!(icons(Drawer::Mail(Mailbox::Drafts)), 1);
-        assert_eq!(icons(Drawer::Mail(Mailbox::ReadLater)), 2);
-        assert_eq!(icons(Drawer::Contacts(ContactStatus::Blocked)), 2);
+    fn each_drawer_shows_its_key_in_a_keycap() {
+        let caps = |tab: Tab| tab.drawer_row().into_iter().map(keycap).collect::<Vec<_>>();
+        assert_eq!(caps(Tab::Inbox), ["A", "S", "D", "E", "X", "T"]);
+        assert_eq!(caps(Tab::Writings), ["S", "D"]);
+        assert_eq!(caps(Tab::News), ["A", "S", "D"]);
+        assert_eq!(caps(Tab::Contacts), ["A", "S", "D", "X"]);
     }
 
     #[test]

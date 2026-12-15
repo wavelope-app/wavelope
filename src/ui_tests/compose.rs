@@ -155,7 +155,7 @@ pub fn run(ui: &mut Ui) -> Checked {
     ui.type_text("Pozor");
     ui.key("cmd-b");
     ui.type_text(" na cestu. ");
-    // ⌘⇧X strikes through as it's written: Contacts' Spammers' keys anywhere else.
+    // ⌘⇧X strikes through as it's written, opening nothing.
     ui.log_mark();
     ui.key("cmd-shift-x");
     ui.type_text("Teraz");
@@ -163,7 +163,7 @@ pub fn run(ui: &mut Ui) -> Checked {
     ui.wait(ms(400));
     let spammers = ui.log_since("showed drawer spammers");
     ui.check(
-        "⌘⇧X in the message strikes through, not opening Spammers",
+        "⌘⇧X in the message strikes through, not opening Spammers' drawer",
         !spammers,
     )?;
     ui.shot("written-rich");

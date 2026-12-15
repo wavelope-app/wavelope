@@ -177,37 +177,28 @@ pub fn run(ui: &mut Ui) -> Checked {
     let selected = ui.log_since(&format!("selected contact {first}"));
     ui.check("its first selected", selected)?;
 
-    ui.step("⌘⇧A, ⌘⇧S, ⌘⇧D and ⌘⇧X open its drawers from anywhere, as their keycaps say");
-    ui.key_logs(
-        "cmd-shift-s",
-        "⌘⇧S: New senders",
-        "showed drawer new senders",
-    )?;
-    ui.key_logs(
-        "cmd-shift-d",
-        "⌘⇧D: Blocked",
-        "showed drawer blocked senders",
-    )?;
+    ui.step("⇧A, ⇧S, ⇧D and ⇧X open its drawers on its pages, as their keycaps say; not elsewhere");
+    ui.key_logs("shift-s", "⇧S: New senders", "showed drawer new senders")?;
+    ui.key_logs("shift-d", "⇧D: Blocked", "showed drawer blocked senders")?;
+    ui.key_logs("shift-x", "⇧X: Spammers", "showed drawer spammers")?;
     ui.key_logs("cmd-1", "⌘1: the Inbox", "showed tab inbox")?;
-    ui.key_logs(
-        "cmd-shift-s",
-        "⌘⇧S from the Inbox: New senders",
-        "showed drawer new senders",
-    )?;
+    ui.log_mark();
+    ui.key("shift-s");
+    let contacts = ui.log_since("showed drawer new senders");
+    ui.check("⇧S on the Inbox's pages: not New senders", !contacts)?;
     let pulled_out = ui.pulled_out();
-    ui.equals("its drawer pulled out", pulled_out.as_str(), "new senders")?;
-    ui.key_logs("cmd-1", "⌘1: the Inbox again", "showed tab inbox")?;
-    ui.key_logs(
-        "cmd-shift-x",
-        "⌘⇧X from the Inbox: Spammers",
-        "showed drawer spammers",
+    ui.equals(
+        "Sort through pulled out, the Inbox's",
+        pulled_out.as_str(),
+        "inbox",
     )?;
-    ui.key_logs("/", "/ opens the search", "showed search")?;
     ui.key_logs(
-        "cmd-shift-a",
-        "⌘⇧A from the search's field: Approved",
-        "showed drawer approved",
+        "shift-x",
+        "⇧X there: the Inbox's Spam, not Spammers",
+        "showed tab junk",
     )?;
+    ui.key_logs("cmd-4", "⌘4: Contacts", "showed tab contacts")?;
+    ui.key_logs("shift-a", "⇧A: Approved", "showed drawer approved")?;
     ui.wait(Duration::from_millis(600));
     ui.shot("contacts-keycaps");
 
@@ -555,8 +546,8 @@ pub fn run(ui: &mut Ui) -> Checked {
          the next new sender, as after sorting a message from its page",
     );
     ui.key_logs(
-        "cmd-shift-s",
-        "⌘⇧S: New senders, the first selected",
+        "shift-s",
+        "⇧S: New senders, the first selected",
         &format!("selected contact {emma}"),
     )?;
     ui.key_logs(

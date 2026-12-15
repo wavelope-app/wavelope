@@ -2,7 +2,7 @@
 //! `navigation::Tab`), and below it a mailbox's list, a message, the settings, a message being
 //! written, or the contacts' index (`contact_list.rs`). A tab's drawers are along the bottom of
 //! its pages (`drawers.rs`): the Inbox's, the archive, Sort through (the inbox itself), Get back
-//! to, Spam, Blocked and the Trash; Writings', Sent and Drafts. Writing happens here, under
+//! to, Blocked, Spam and the Trash; Writings', Sent and Drafts. Writing happens here, under
 //! Writings: a new message (or a forward, or a draft) on a page of its own; a reply at the bottom
 //! of its thread (`write`). Other windows write here too (`write_in_main_window`).
 //!
@@ -25,8 +25,9 @@ use std::time::{Duration, Instant};
 
 use gpui::{
     AnyElement, App, Bounds, ClickEvent, Context, Entity, FocusHandle, Focusable, Global,
-    KeyDownEvent, MouseButton, MouseDownEvent, Pixels, Point, SharedString, Subscription, Window,
-    WindowHandle, canvas, deferred, div, point, prelude::*, px, size, transparent_black,
+    KeyContext, KeyDownEvent, MouseButton, MouseDownEvent, Pixels, Point, SharedString,
+    Subscription, Window, WindowHandle, canvas, deferred, div, point, prelude::*, px, size,
+    transparent_black,
 };
 
 use crate::LogErr;
@@ -2439,14 +2440,17 @@ impl Render for Root {
         );
         // ⌘Z on the index too: a contact moved there goes back.
         let undoes = on_mail || matches!(self.page, Page::Contacts);
+        let mut context = KeyContext::default();
+        context.add("Mail");
+        context.add("MainWindow");
+        if self.in_contacts {
+            context.add("Contacts");
+        }
+        context.set("drawers", self.drawer_keys(cx).code());
         let root = self
             .wheel
             .on(div())
-            .key_context(if self.in_contacts {
-                "Mail MainWindow Contacts"
-            } else {
-                "Mail MainWindow"
-            })
+            .key_context(context)
             .on_key_down(cx.listener(Self::number_row));
         on_show_actions(root, cx, Self::set_tab)
             .on_action(cx.listener(|this, _: &ShowWritings, window, cx| {
@@ -2455,7 +2459,7 @@ impl Render for Root {
             .on_action(
                 cx.listener(|this, _: &ShowContacts, window, cx| this.show_contacts(window, cx)),
             )
-            // ⌘⇧A, ⌘⇧S, ⌘⇧D, ⌘⇧X: Contacts' drawers, from anywhere.
+            // ⇧A, ⇧S, ⇧D, ⇧X on Contacts' pages: its drawers (`keys::drawer_bindings`).
             .on_action(cx.listener(|this, _: &ShowApproved, window, cx| {
                 this.show_contact_group(ContactStatus::Known, window, cx)
             }))

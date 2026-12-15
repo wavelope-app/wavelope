@@ -60,11 +60,8 @@ pub fn run(ui: &mut Ui) -> Checked {
         "On New senders' index, q approves the one selected: their card folds onto their \
          picture, which flies to Approved's drawer, and the card under it rises into its room",
     );
-    ui.key_logs(
-        "cmd-shift-s",
-        "⌘⇧S: New senders",
-        "showed drawer new senders",
-    )?;
+    ui.key_logs("cmd-4", "⌘4: Contacts", "showed tab contacts")?;
+    ui.key_logs("shift-s", "⇧S: New senders", "showed drawer new senders")?;
     go_to(ui, &emma)?;
     ui.wait(ms(300));
     let before = new_senders(ui);
@@ -162,11 +159,7 @@ pub fn run(ui: &mut Ui) -> Checked {
         "On Blocked's index, q approves her (her mail back in the inbox), ⌘Z blocks her again, \
          and s lets her in as a new sender",
     );
-    ui.key_logs(
-        "cmd-shift-d",
-        "⌘⇧D: Blocked",
-        "showed drawer blocked senders",
-    )?;
+    ui.key_logs("shift-d", "⇧D: Blocked", "showed drawer blocked senders")?;
     go_to(ui, &emma)?;
     ui.key_logs(
         "q",
@@ -199,7 +192,7 @@ pub fn run(ui: &mut Ui) -> Checked {
         "Marked with v on Approved, two move together to New senders, one picture flying, the \
          cursor's; one ⌘Z brings both back",
     );
-    ui.key_logs("cmd-shift-a", "⌘⇧A: Approved", "showed drawer approved")?;
+    ui.key_logs("shift-a", "⇧A: Approved", "showed drawer approved")?;
     // Past me, the first.
     ui.key("g j");
     ui.wait(ms(300));
@@ -297,11 +290,7 @@ pub fn run(ui: &mut Ui) -> Checked {
          place of its count, white as an empty Sort through; ⌘Z fills it again, yellow",
     );
     ui.key("escape");
-    ui.key_logs(
-        "cmd-shift-s",
-        "⌘⇧S: New senders",
-        "showed drawer new senders",
-    )?;
+    ui.key_logs("shift-s", "⇧S: New senders", "showed drawer new senders")?;
     let before = new_senders(ui);
     ui.key("g 9 q");
     ui.wait(ms(1300));

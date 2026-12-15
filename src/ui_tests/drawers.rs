@@ -1,7 +1,7 @@
 //! Going from mailbox to mailbox by keys: Tab and ⇧Tab through the inbox's drawers (and
-//! Writings', Sent and Drafts, an empty Drafts saying 0), ⇧ and the key that sorts a message
-//! into one, ⌥Tab and ⇧⌥Tab through the toolbar's tabs (the Inbox, Writings, News, Contacts),
-//! and the digits.
+//! Writings', Sent and Drafts, an empty Drafts saying 0), ⇧ and a drawer's key, among the
+//! section's drawers only, ⌥Tab and ⇧⌥Tab through the toolbar's tabs (the Inbox, Writings, News,
+//! Contacts), and the digits.
 //! (That macOS's text system lets ⇧⌥Tab through, `keys::let_shift_option_tab_through`, is the
 //! VM's to check.)
 
@@ -11,8 +11,8 @@ use super::{Checked, Ui};
 
 pub fn run(ui: &mut Ui) -> Checked {
     ui.step("Tab and ⇧Tab go from drawer to drawer of the inbox's, and around");
-    ui.key_logs("shift-x", "⇧X shows Spam", "showed tab junk")?;
-    ui.key_logs("tab", "Tab from Spam: Blocked", "showed tab blocked")?;
+    ui.key_logs("shift-e", "⇧E shows Blocked", "showed tab blocked")?;
+    ui.key_logs("tab", "Tab from Blocked: Spam", "showed tab junk")?;
     ui.key_logs("tab", "then the Trash", "showed tab trash")?;
     ui.key_logs(
         "tab",
@@ -29,18 +29,23 @@ pub fn run(ui: &mut Ui) -> Checked {
     ui.key_logs("shift-tab", "then the archive", "showed tab archive")?;
     ui.key_logs("shift-tab", "then around to the Trash", "showed tab trash")?;
 
-    ui.step("⇧ and the key that moves a message into a drawer opens it: ⇧A ⇧S ⇧D ⇧X ⇧E ⇧⌫");
+    ui.step("⇧ and a drawer's key, on it in a keycap, opens it: ⇧A ⇧S ⇧D ⇧E ⇧X ⇧T");
     for (key, mailbox) in [
         ("shift-a", "archive"),
         ("shift-s", "inbox"),
         ("shift-d", "later"),
-        ("shift-x", "junk"),
         ("shift-e", "blocked"),
-        ("shift-backspace", "trash"),
+        ("shift-x", "junk"),
+        ("shift-t", "trash"),
     ] {
         let line = format!("showed tab {mailbox}");
         ui.key_logs(key, &format!("shows {mailbox}"), &line)?;
     }
+    ui.log_mark();
+    ui.key("shift-backspace");
+    ui.wait(Duration::from_millis(300));
+    let showed = ui.log_since("showed tab");
+    ui.check("⇧⌫ opens nothing now: ⇧T is the Trash's", !showed)?;
     ui.key_logs("cmd-1", "⌘1 back to the inbox", "showed tab inbox")?;
 
     ui.step("⌥Tab and ⇧⌥Tab go from tab to tab of the toolbar's, and around; the digits are the tabs alone");
@@ -64,7 +69,13 @@ pub fn run(ui: &mut Ui) -> Checked {
     ui.key_logs("alt-shift-tab", "then News", "showed tab news")?;
     ui.key_logs(
         "shift-d",
-        "⇧D shows Get back to, a drawer under the Inbox tab",
+        "⇧D on News's pages: its Read later, not Get back to",
+        "showed tab read_later",
+    )?;
+    ui.key_logs("cmd-1", "⌘1: the Inbox", "showed tab inbox")?;
+    ui.key_logs(
+        "shift-d",
+        "⇧D on the Inbox's: Get back to",
         "showed tab later",
     )?;
     ui.key_logs(
@@ -77,33 +88,42 @@ pub fn run(ui: &mut Ui) -> Checked {
     ui.key_logs("tab", "Tab from Sent: Drafts", "showed tab drafts")?;
     ui.key_logs("tab", "then around to Sent", "showed tab sent")?;
     ui.key_logs("shift-tab", "⇧Tab from Sent: Drafts", "showed tab drafts")?;
-    ui.key_logs("alt-s", "⌥S opens Sent", "showed tab sent")?;
-    ui.key_logs("cmd-1", "⌘1: the Inbox", "showed tab inbox")?;
     ui.key_logs(
-        "alt-d",
-        "⌥D opens Drafts, from anywhere",
-        "showed tab drafts",
+        "shift-s",
+        "⇧S on Writings' pages opens Sent",
+        "showed tab sent",
     )?;
+    ui.log_mark();
+    ui.key("shift-a");
+    ui.wait(Duration::from_millis(300));
+    let showed = ui.log_since("showed tab");
+    ui.check(
+        "⇧A opens nothing there: Writings has no drawer under A",
+        !showed,
+    )?;
+    ui.key_logs("shift-d", "⇧D opens Drafts", "showed tab drafts")?;
     ui.wait(Duration::from_millis(800));
     ui.equals("Drafts pulled out", ui.pulled_out().as_str(), "drafts")?;
     let open = ui.log_has("open tab: writings");
     ui.check("under Writings", open)?;
     ui.shot("writings-drawers");
 
-    ui.step("⇧⌥A, ⇧⌥S and ⇧⌥D open News's drawers from anywhere: its archive, the latest news, Read later");
+    ui.step(
+        "⇧A, ⇧S and ⇧D on News's pages open its drawers: its archive, the latest news, Read later",
+    );
+    ui.key_logs("cmd-3", "⌘3: News", "showed tab news")?;
     for (keys, what, code) in [
-        ("alt-shift-d", "⇧⌥D from Drafts: Read later", "read_later"),
-        ("alt-shift-a", "⇧⌥A: News's archive", "news_archive"),
-        ("alt-shift-s", "⇧⌥S: the latest news", "news"),
+        ("shift-d", "⇧D: Read later", "read_later"),
+        ("shift-a", "⇧A: News's archive", "news_archive"),
+        ("shift-s", "⇧S: the latest news", "news"),
     ] {
         ui.key_logs(keys, what, &format!("showed tab {code}"))?;
         ui.equals("its drawer pulled out", ui.pulled_out().as_str(), code)?;
-        if code == "read_later" {
-            let open = ui.log_since("open tab: news");
-            ui.check("under News", open)?;
-        }
+        let open = ui.log_has("open tab: news");
+        ui.check("under News", open)?;
     }
-    ui.key_logs("alt-d", "⌥D back to Drafts", "showed tab drafts")?;
+    ui.key_logs("cmd-2", "⌘2: Writings, on Sent", "showed tab sent")?;
+    ui.key_logs("shift-d", "⇧D back to Drafts", "showed tab drafts")?;
     ui.wait(Duration::from_millis(800));
 
     ui.step("Drafts empty says 0 (no check: that's Sort through's and Get back to's)");

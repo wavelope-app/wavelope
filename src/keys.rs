@@ -1,12 +1,13 @@
 //! Actions and their keys.
 //!
 //! One key does each thing to a message. Sorting it into a drawer is a key on the left of the
-//! keyboard each, as its drawer shows, in their order along the page: `a` the archive, `s` Sort
-//! through, `d` Get back to, `x` Spam, `e` Blocked (blocking its sender) and ⌫ the Trash; with
-//! ⇧, the same key opens that drawer (`⇧A`, `⇧S`, … `⇧⌫`). In News's drawers, `a`, `s` and `d`
-//! sort a newsletter into its archive, the latest news and Read later, and ⇧⌥ with them opens
-//! those from anywhere (`⇧⌥A`, `⇧⌥S`, `⇧⌥D`), as ⌥ with `s` and `d` opens Writings' Sent and
-//! Drafts, and ⌘⇧ with `a`, `s` and `d` Contacts' Approved, New senders and Blocked. Moving an
+//! keyboard each, as its drawer shows: `a` the archive, `s` Sort through, `d` Get back to, `e`
+//! Blocked (blocking its sender), `x` Spam, and ⌫ the Trash. In News's drawers, `a`, `s` and `d`
+//! sort a newsletter into its archive, the latest news and Read later. ⇧ and a drawer's key
+//! (`Drawer::key`, on it in a keycap) opens it, among the drawers of the section the page is in
+//! (`drawers = CODE` in the main window's key context): ⇧A, ⇧S, ⇧D, ⇧E, ⇧X and ⇧T the Inbox's
+//! (the Trash's is `t`: ⌫ deletes); ⇧S and ⇧D Writings' Sent and Drafts; ⇧A, ⇧S and ⇧D News's;
+//! ⇧A, ⇧S, ⇧D and ⇧X Contacts' Approved, New senders, Blocked and Spammers. Moving an
 //! approved sender's mail to Spam, or blocking them, asks first. `q` approves a
 //! new sender, `w` writes a new message (⌘N anywhere), `⇧N` moves the sender's mail to News,
 //! after asking (and in News, takes them out of it).
@@ -38,8 +39,8 @@ use objc2_app_kit::{NSEvent, NSEventMask, NSEventModifierFlags, NSEventType};
 use objc2_foundation::NSString;
 
 use crate::mail::MailAction;
-use crate::navigation::Tab;
-use crate::store::Mailbox;
+use crate::navigation::{Drawer, Tab};
+use crate::store::{ContactStatus, Mailbox};
 use crate::{debug_log, debugging};
 use crate::{input_log, text_field};
 
@@ -230,7 +231,6 @@ pub fn bind_keys(cx: &mut App) {
     let any = Some("Mail && !Compose && !Modal");
     let reading = Some("EmailView && !TextField");
     let tabs = Some("MainWindow && !TextField && !Modal");
-    let contact_drawers = Some("MainWindow && !Modal");
     let menu = Some("MoreMenu");
     // The tabs by their digits, with ⌘ (the View menu shows them).
     cx.bind_keys(
@@ -310,27 +310,6 @@ pub fn bind_keys(cx: &mut App) {
         KeyBinding::new("/", Find, tabs),
         KeyBinding::new("cmd-,", ShowSettings, None),
         KeyBinding::new("cmd-/", ToggleHelp, Some("MainWindow")),
-        // ⇧ and a drawer's key opens it.
-        show_binding("shift-a", Mailbox::Archive, tabs),
-        show_binding("shift-s", Mailbox::Inbox, tabs),
-        show_binding("shift-d", Mailbox::Later, tabs),
-        show_binding("shift-x", Mailbox::Junk, tabs),
-        show_binding("shift-e", Mailbox::Blocked, tabs),
-        show_binding("shift-backspace", Mailbox::Trash, tabs),
-        // ⌥S and ⌥D open Writings' drawers, Sent and Drafts; ⇧⌥A, ⇧⌥S and ⇧⌥D News's, its
-        // archive, the latest news and Read later.
-        show_binding("alt-s", Mailbox::Sent, tabs),
-        show_binding("alt-d", Mailbox::Drafts, tabs),
-        show_binding("alt-shift-a", Mailbox::NewsArchive, tabs),
-        show_binding("alt-shift-s", Mailbox::News, tabs),
-        show_binding("alt-shift-d", Mailbox::ReadLater, tabs),
-        // ⌘⇧A, ⌘⇧S, ⌘⇧D and ⌘⇧X open Contacts' drawers, Approved, New senders, Blocked and
-        // Spammers, from a text field too: no field types with ⌘. (In a rich one being written,
-        // ⌘⇧X strikes through: `text_field.rs`, which lets it on anywhere else.)
-        KeyBinding::new("cmd-shift-a", ShowApproved, contact_drawers),
-        KeyBinding::new("cmd-shift-s", ShowNewSenders, contact_drawers),
-        KeyBinding::new("cmd-shift-d", ShowBlockedSenders, contact_drawers),
-        KeyBinding::new("cmd-shift-x", ShowSpammers, contact_drawers),
         // Tab and ⇧Tab cycle the visible drawers. ⌥Tab and ⇧⌥Tab cycle the toolbar tabs.
         KeyBinding::new("tab", NextDrawer, tabs),
         KeyBinding::new("shift-tab", PreviousDrawer, tabs),
@@ -353,6 +332,56 @@ pub fn bind_keys(cx: &mut App) {
         KeyBinding::new("cmd-w", CloseWindow, None),
         KeyBinding::new("cmd-m", Minimize, None),
     ]);
+    cx.bind_keys(drawer_bindings());
+}
+
+/// ⇧ and a drawer's key (`Drawer::key`) opens it, among the drawers of the section the page is
+/// in: the main window says which in its key context (`drawers = inbox`, `Root::drawer_keys`),
+/// so ⇧S is Sort through on the Inbox's pages, Sent on Writings', the latest news on News's and
+/// New senders on Contacts'. Not in a text field (it types the capital) or under a question.
+fn drawer_bindings() -> Vec<KeyBinding> {
+    let mut bindings = Vec::new();
+    for tab in Tab::ALL {
+        let context = format!(
+            "MainWindow && drawers == {} && !TextField && !Modal",
+            tab.code()
+        );
+        for drawer in tab.drawer_row() {
+            let Some(keystrokes) = shifted(drawer.key()) else {
+                continue;
+            };
+            bindings.push(match drawer {
+                Drawer::Mail(mailbox) => show_binding(keystrokes, mailbox, Some(&context)),
+                Drawer::Contacts(group) => {
+                    let context = Some(context.as_str());
+                    match group {
+                        ContactStatus::Known => KeyBinding::new(keystrokes, ShowApproved, context),
+                        ContactStatus::New => KeyBinding::new(keystrokes, ShowNewSenders, context),
+                        ContactStatus::Blocked => {
+                            KeyBinding::new(keystrokes, ShowBlockedSenders, context)
+                        }
+                        ContactStatus::Spammer => {
+                            KeyBinding::new(keystrokes, ShowSpammers, context)
+                        }
+                    }
+                }
+            });
+        }
+    }
+    bindings
+}
+
+/// A drawer's key with ⇧, as a binding has it (`KeyBinding::new` keeps it for good).
+fn shifted(key: char) -> Option<&'static str> {
+    Some(match key {
+        'a' => "shift-a",
+        's' => "shift-s",
+        'd' => "shift-d",
+        'e' => "shift-e",
+        'x' => "shift-x",
+        't' => "shift-t",
+        _ => return None,
+    })
 }
 
 /// The digit a number-row key is, by position, plain or with ⌘ alone: the digit itself, or what
@@ -443,6 +472,32 @@ fn is_shift_option_tab(key_code: u16, flags: NSEventModifierFlags) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn every_drawer_opens_with_shift_and_its_key_in_its_own_section_only() {
+        let bindings = drawer_bindings();
+        assert_eq!(bindings.len(), Drawer::all().count());
+        let keys = |tab: Tab| -> Vec<String> {
+            let context = format!("drawers == {}", tab.code());
+            (bindings.iter())
+                .filter(|binding| {
+                    let predicate = binding.predicate().map(|p| p.to_string());
+                    predicate.is_some_and(|p| p.contains(&context))
+                })
+                .map(|binding| binding.keystrokes()[0].unparse(OperatingSystem::Mac))
+                .collect()
+        };
+        let inbox = [
+            "shift-a", "shift-s", "shift-d", "shift-e", "shift-x", "shift-t",
+        ];
+        assert_eq!(keys(Tab::Inbox), inbox);
+        assert_eq!(keys(Tab::Writings), ["shift-s", "shift-d"]);
+        assert_eq!(keys(Tab::News), ["shift-a", "shift-s", "shift-d"]);
+        assert_eq!(
+            keys(Tab::Contacts),
+            ["shift-a", "shift-s", "shift-d", "shift-x"]
+        );
+    }
 
     #[test]
     fn only_shift_option_tab_gets_tab_s_character() {
