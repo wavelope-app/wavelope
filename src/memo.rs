@@ -10,8 +10,9 @@
 //! plain as the others: its tooltip says where the message came from, and at another domain than
 //! the sender's (the lookalike's invoice that wants its money elsewhere), to check it's theirs.
 //!
-//! The labels' column is as wide as the widest label it has, so the names start right after
-//! "To" and "Cc", and after "Reply to" only when there's one.
+//! The labels' column is as wide as "Bcc", the widest of To, Cc and Bcc, in every memo, so the
+//! names line up from message to message down a thread; a Reply-To's row widens it to "Reply
+//! to".
 //!
 //! Every message has one, a message to me alone too ("To you"), and mine to one person: in a
 //! thread of several, that it went to them alone is worth seeing, and where it went (a Reply-To
@@ -31,7 +32,7 @@ use crate::theme::{Theme, ui_px};
 use crate::ui::{self, icon};
 
 /// From the labels' column to the names.
-const LABEL_GAP: f32 = 12.;
+const LABEL_GAP: f32 = 16.;
 /// A row's text and its line (in the interface's scale), and the room between rows.
 const SIZE: f32 = 16.;
 pub const LINE_HEIGHT: f32 = 23.;
@@ -256,24 +257,17 @@ impl Label {
         }
     }
 
-    /// What it shows: its word, Bcc's after its icon.
     fn render(self, theme: &Theme) -> gpui::Div {
         div()
-            .flex()
-            .items_center()
-            .gap(px(4.))
             .text_size(ui_px(14.))
             .text_color(theme.secondary_text)
-            .when(self == Label::Bcc, |label| {
-                label.child(icon("icons/eye-off.svg", 14., theme.secondary_text))
-            })
             .child(self.text())
     }
 }
 
-/// A row: its label in the labels' column, and what it says beside it. The column holds every
-/// label of the memo (`labels`), the others with no height, so it's as wide as the widest of
-/// them in every row, and the names line up.
+/// A row: its label in the labels' column, and what it says beside it. The column holds the
+/// other labels (`labels`) with no height, so it's as wide as the widest of them in every row,
+/// and the names line up.
 fn row(
     label: Label,
     shown: AnyElement,
@@ -379,15 +373,11 @@ fn names(people: &[Person], email: EmailId, theme: &Theme) -> AnyElement {
 
 /// The memo of message `email`, at the top of its sheet, before its text.
 pub fn render(memo: &Memo, email: EmailId, theme: &Theme) -> AnyElement {
-    let labels: Vec<Label> = [
-        (Label::ReplyTo, memo.reply_to.is_some()),
-        (Label::To, !memo.to.is_empty()),
-        (Label::Cc, !memo.cc.is_empty()),
-        (Label::Bcc, !memo.bcc.is_empty()),
-    ]
-    .into_iter()
-    .filter_map(|(label, shown)| shown.then_some(label))
-    .collect();
+    // To, Cc and Bcc always, shown or not: a thread's memos the same width. "Reply to" only
+    // with a Reply-To.
+    let labels: Vec<Label> = (memo.reply_to.as_ref().map(|_| Label::ReplyTo).into_iter())
+        .chain([Label::To, Label::Cc, Label::Bcc])
+        .collect();
     let mut rows: Vec<AnyElement> = Vec::new();
     if let Some(reply_to) = &memo.reply_to {
         // The addresses themselves: what to check.

@@ -1,5 +1,6 @@
 //! The preview's threads (`sample::scenarios`, what `script/preview` adds): at the top of Sort
-//! through, their subjects saying what they show; the group thread's memos, mine with a Bcc;
+//! through, their subjects saying what they show; the group thread's memos, mine with a Bcc,
+//! their names in line from message to message;
 //! fourteen people wrapping onto more lines; people no contact has, no card for them.
 
 use std::time::Duration;
@@ -74,6 +75,16 @@ pub fn run(ui: &mut Ui) -> Checked {
         let logged = ui.log_has(&format!("memo of email {id}: {memo}"));
         ui.check(&format!("email {id}: {memo}"), logged)?;
     }
+    let names: Vec<Option<i32>> = (thread.iter())
+        .map(|id| {
+            ui.at(&format!("memo's To names of email {id}"))
+                .map(|at| at.0)
+        })
+        .collect();
+    ui.check(
+        &format!("everyone's names in line, mine with a Bcc too: {names:?}"),
+        names[0].is_some() && names.iter().all(|x| *x == names[0]),
+    )?;
     ui.shot("group-thread");
     ui.key_logs("escape", "Escape: the list", "showed list")?;
 
