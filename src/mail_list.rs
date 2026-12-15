@@ -1360,9 +1360,9 @@ impl MailList {
 
     /// What's on a message's sheet, `scale` times its size (shrinking into its envelope: then
     /// `selected` is none): on the first line its subject, how many messages its thread has, its
-    /// attachments; on the second who it's from and the start of its text. As it's listed, the
-    /// mouse resting on the name of who it's from (or, sent, to) shows their card
-    /// (`hover_card.rs`; not on their own page, where their card is).
+    /// attachments; on the second who it's from, their picture before them, and the start of
+    /// its text. As it's listed, the mouse resting on who it's from (or, sent, to) shows their
+    /// card (`hover_card.rs`; not on their own page, where their card is).
     fn render_face(
         &self,
         email: &EmailSummary,
@@ -1446,9 +1446,9 @@ impl MailList {
                     scale,
                 ))
             });
-        // Who it's from (a new sender's name purple, with a question mark before it), a faint
-        // chevron and the start of its text. Every sheet has room for the line, so they're all
-        // the same size.
+        // Who it's from (their picture before their name; a new sender's name purple, with a
+        // question mark in the picture's place), a faint chevron and the start of its text.
+        // Every sheet has room for the line, so they're all the same size.
         let preview_line = div()
             .h(z(PREVIEW_LINE_HEIGHT))
             .flex()
@@ -1458,19 +1458,11 @@ impl MailList {
             .text_size(z(PREVIEW_SIZE))
             .line_height(z(PREVIEW_LINE_HEIGHT))
             .text_color(preview_color)
-            .when(new_sender, |this| {
-                this.child(new_sender_mark(theme, scale).mr(z(MARK_GAP - CHEVRON_GAP)))
-            })
-            // A little darker than the text after it, as dark as a heading.
             .child({
-                // Listed, the mouse resting on the name shows its card, but on their own page,
-                // where their card is.
+                // Listed, the mouse resting on who it is shows their card, but on their own
+                // page, where their card is.
                 let card = selected.filter(|_| !matches!(self.mode, ListMode::Contact(_)));
-                render_who(email, scale, card).text_color(if new_sender {
-                    theme.new_sender
-                } else {
-                    theme.heading
-                })
+                render_who(email, scale, card, new_sender, cx)
             })
             .when(!preview.is_empty(), |this| {
                 this.child(icon(
@@ -1652,72 +1644,108 @@ fn who(email: &EmailSummary) -> Who {
     }
 }
 
-/// `who` it's from, at most `WHO_WIDTH` wide, the name cut short with an ellipsis; `scale` times
-/// its size. Listed (`card`: whether it's the selected row), the mouse resting on the name shows
-/// its contact's card: the sender's, or, sent, the first recipient's.
-fn render_who(email: &EmailSummary, scale: f32, card: Option<bool>) -> gpui::Div {
+/// `who` it's from, at most `WHO_WIDTH` wide (and their picture), the name cut short with an
+/// ellipsis; `scale` times its size. Before it, their picture (`EmailSummary::contact`'s, as
+/// beside their messages; with none, the silhouette), or a new sender's mark in its place
+/// (`references/list-pictures.html`, Beside the name, tuned). Its name as dark as a heading (a
+/// little darker than the text after it), a new sender's purple. Listed (`card`: whether it's
+/// the selected row), the mouse resting on it shows its contact's card: the sender's, or, sent,
+/// the first recipient's.
+fn render_who(
+    email: &EmailSummary,
+    scale: f32,
+    card: Option<bool>,
+    new_sender: bool,
+    cx: &App,
+) -> AnyElement {
+    let theme = theme(cx);
     let Who { to, label, more } = who(email);
     let fixed = |text: String| div().flex_none().child(text);
-    let name = div().flex_shrink(1.).min_w_0().truncate().child(label);
-    let (what, address) = if email.is_outgoing() {
-        let first = address::parse_list(&email.to).into_iter().next();
-        ("recipient", first.map(|first| first.email))
+    let id = email.id;
+    // Where the selected one's name and picture are, for the tests to rest the mouse on.
+    let logged = |what: String| {
+        canvas(
+            move |bounds, _, _| layout::log_position(what, bounds.center()),
+            |_, _, _, _| {},
+        )
+        .absolute()
+        .top_0()
+        .left_0()
+        .size_full()
+    };
+    let picture = if new_sender {
+        new_sender_mark(theme, scale).mr(px((MARK_GAP - WHO_GAP) * scale))
     } else {
-        ("sender", Some(email.from.email.clone()))
-    };
-    let name = match (card, address) {
-        (Some(selected), Some(address)) => {
-            let id = email.id;
-            name.id(SharedString::from(format!("{what} of email {id}")))
-                .relative()
-                .on_hover(move |hovered: &bool, window, cx| {
-                    crate::hover_card::over_address(&address, *hovered, window, cx)
-                })
-                // The selected one's, for the tests to rest the mouse on.
-                .when(selected, |this| {
-                    this.child(
-                        canvas(
-                            move |bounds, _, _| {
-                                let what = format!("{what} of email {id} in the list");
-                                layout::log_position(what, bounds.center())
-                            },
-                            |_, _, _, _| {},
-                        )
-                        .absolute()
-                        .top_0()
-                        .left_0()
-                        .size_full(),
-                    )
-                })
-                .into_any_element()
+        let size = PICTURE_SIZE * scale;
+        match email.contact {
+            Some(contact) => margin::picture_of(size, crate::avatars::of(contact, cx), theme),
+            None => margin::picture(size, theme),
         }
-        _ => name.into_any_element(),
+        .mr(px((PICTURE_GAP - WHO_GAP) * scale))
+    }
+    .relative()
+    .when(card == Some(true), |this| {
+        this.child(logged(format!("picture of email {id} in the list")))
+    });
+    let what = if email.is_outgoing() {
+        "recipient"
+    } else {
+        "sender"
     };
-    div()
+    let name = div()
+        .relative()
+        .flex_shrink(1.)
+        .min_w_0()
+        .truncate()
+        .child(label)
+        .when(card == Some(true), |this| {
+            this.child(logged(format!("{what} of email {id} in the list")))
+        });
+    let who = div()
         .flex_none()
-        .max_w(px(WHO_WIDTH * scale))
+        .max_w(px((WHO_WIDTH + PICTURE_SIZE + PICTURE_GAP) * scale))
         .min_w_0()
         .overflow_hidden()
         .flex()
         .items_center()
-        .gap(px(5. * scale))
+        .gap(px(WHO_GAP * scale))
+        .text_color(if new_sender {
+            theme.new_sender
+        } else {
+            theme.heading
+        })
+        .child(picture)
         .when(to, |this| this.child(fixed("To".into())))
         .child(name)
         .when(more > 0, |this| {
             this.child(fixed(format!("and {more} more")))
-        })
+        });
+    match (card, email.contact) {
+        (Some(_), Some(contact)) => who
+            .id(SharedString::from(format!("{what} of email {id}")))
+            .on_hover(move |hovered: &bool, window, cx| {
+                crate::hover_card::over(contact, *hovered, window, cx)
+            })
+            .into_any_element(),
+        _ => who.into_any_element(),
+    }
 }
 
 /// Who a message in a list is from (or to), at the start of the line under its subject: at most
-/// this wide.
+/// this wide, their picture before it this big, this far from the name (between the rest, as
+/// "To" and the name, `WHO_GAP`).
 const WHO_WIDTH: f32 = 300.;
+const PICTURE_SIZE: f32 = 24.;
+const PICTURE_GAP: f32 = 6.;
+const WHO_GAP: f32 = 5.;
 /// The faint chevron between who it's from and the start of its text, and the room on each side
 /// of it (the icon's own blank sides, about 6 px, add to it).
 const CHEVRON_SIZE: f32 = 15. * UI_SCALE;
 const CHEVRON_GAP: f32 = 2.;
-/// A new sender's question mark in a circle, before their name: the circle about as tall as the
-/// name's letters from the tops of the capitals to the bottoms of the descenders, the line no
-/// taller for it (the line is taller still, and its glow takes no room).
+/// A new sender's question mark in a circle, before their name in their picture's place: the
+/// circle about as tall as the name's letters from the tops of the capitals to the bottoms of
+/// the descenders, the line no taller for it (the line is taller still, and its glow takes no
+/// room).
 const MARK_SIZE: f32 = 18. * UI_SCALE;
 /// From the mark to the name.
 const MARK_GAP: f32 = 6.;
@@ -2388,6 +2416,7 @@ mod tests {
             sender_approved: true,
             trashed_from: None,
             thread_size: 1,
+            contact: None,
         };
         let who_of = |mailbox, from, to| who(&email(mailbox, from, to));
         let jana = || address::Address::new("Jana Nováková", "jana@example.sk");

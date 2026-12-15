@@ -116,6 +116,8 @@ pub(super) fn summary_columns(subject: &str, received_at: &str) -> String {
                    JOIN contacts c ON c.id = ca.contact_id
                    WHERE ca.id = e.from_address_id), 1) AS sender_approved,
          (SELECT count(*) FROM emails c WHERE c.thread_id = e.thread_id) AS thread_size,
+         (SELECT ca.contact_id FROM contact_addresses ca WHERE ca.id = e.from_address_id)
+             AS from_contact,
          e.preview",
         place_columns()
     )
@@ -147,6 +149,7 @@ pub(super) fn summary_row(row: &Row) -> rusqlite::Result<EmailSummary> {
         sender_approved: row.get("sender_approved")?,
         trashed_from: row.get("trashed_from")?,
         thread_size: row.get("thread_size")?,
+        contact: row.get("from_contact")?,
     })
 }
 

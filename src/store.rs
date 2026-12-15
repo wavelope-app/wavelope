@@ -521,14 +521,28 @@ impl Store {
     /// A message as a list shows it (whether its sender's approved, too).
     #[cfg(test)]
     pub fn summary(&self, id: EmailId) -> Result<Option<EmailSummary>> {
-        Ok(self
+        let summary = self
             .connection
             .query_row(
                 &format!("{} WHERE e.id = ?1", summary_select()),
                 [id],
                 summary_row,
             )
-            .optional()?)
+            .optional()?;
+        Ok(self.with_recipients(summary.into_iter().collect())?.pop())
+    }
+
+    /// `rows` with mine by whom they're to: each one's contact its first recipient's
+    /// (`EmailSummary::contact`; a list's rows have the sender's from their query). None to
+    /// anyone, or to an address no contact has: none.
+    fn with_recipients(&self, mut rows: Vec<EmailSummary>) -> Result<Vec<EmailSummary>> {
+        for row in rows.iter_mut().filter(|row| row.is_outgoing()) {
+            row.contact = match crate::address::parse_list(&row.to).first() {
+                Some(first) => self.contact_of(&first.email)?,
+                None => None,
+            };
+        }
+        Ok(rows)
     }
 
     /// The messages in a mailbox, each on its own (mine in Sent or Drafts: `Role::mailbox_in`),
@@ -545,7 +559,7 @@ impl Store {
         });
         let mut statement = self.connection.prepare_cached(&SQL)?;
         let rows = statement.query_map(params![mailbox, limit as i64], summary_row)?;
-        Ok(rows.collect::<rusqlite::Result<_>>()?)
+        self.with_recipients(rows.collect::<rusqlite::Result<_>>()?)
     }
 
     /// The next page of a mailbox's list: up to `limit` rows after `after` (one already listed),
@@ -606,7 +620,7 @@ impl Store {
             ],
             summary_row,
         )?;
-        Ok(rows.collect::<rusqlite::Result<_>>()?)
+        self.with_recipients(rows.collect::<rusqlite::Result<_>>()?)
     }
 
     /// The messages in the thread of the message with `id`, oldest first: just it when it's on
@@ -621,7 +635,7 @@ impl Store {
         });
         let mut statement = self.connection.prepare_cached(&SQL)?;
         let rows = statement.query_map([id], summary_row)?;
-        Ok(rows.collect::<rusqlite::Result<_>>()?)
+        self.with_recipients(rows.collect::<rusqlite::Result<_>>()?)
     }
 
     #[cfg(test)]
@@ -685,7 +699,7 @@ impl Store {
         });
         let mut statement = self.connection.prepare_cached(&SQL)?;
         let rows = statement.query_map(params![expression, limit as i64], summary_row)?;
-        Ok(rows.collect::<rusqlite::Result<_>>()?)
+        self.with_recipients(rows.collect::<rusqlite::Result<_>>()?)
     }
 
     pub fn attachments(&self, email_id: EmailId) -> Result<Vec<Attachment>> {

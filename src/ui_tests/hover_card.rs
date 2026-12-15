@@ -100,6 +100,22 @@ pub fn run(ui: &mut Ui) -> Checked {
     ui.click((40, 700));
     let gone = ui.log_since(&hid);
     ui.check("a click beside it hides it", gone)?;
+    let mark = ui
+        .at(&format!("picture of email {recruiter} in the list"))
+        .expect("the mark in her picture's place");
+    ui.check(
+        "a new sender's mark in her picture's place, before her name",
+        mark.0 < sender.0 && mark.1.abs_diff(sender.1) <= 2,
+    )?;
+    ui.mouse_to((40, 700));
+    ui.wait(ms(600));
+    ui.log_mark();
+    ui.mouse_to(mark);
+    ui.wait(ms(650));
+    let card = ui.log_since(&shown);
+    ui.check("on the mark: her card too", card)?;
+    ui.log_mark();
+    ui.click((40, 700));
 
     ui.step("Beside her message, and on the band's address, the same");
     ui.mouse_to((40, 700));
@@ -272,6 +288,20 @@ pub fn run(ui: &mut Ui) -> Checked {
     ui.check("Sarah's card", card)?;
     ui.wait(ms(300));
     ui.shot("on-a-sent-row");
+    let picture = ui
+        .at(&format!("picture of email {roadmap} in the list"))
+        .expect("her picture on its row");
+    ui.check(
+        "her picture before \"To\" and her name",
+        picture.0 + 30 < recipient.0 && picture.1.abs_diff(recipient.1) <= 2,
+    )?;
+    ui.mouse_to((40, 700));
+    ui.wait(ms(600));
+    ui.log_mark();
+    ui.mouse_to(picture);
+    ui.wait(ms(650));
+    let card = ui.log_since(&format!("showed the card of contact {sarah}"));
+    ui.check("on her picture: her card too", card)?;
 
     ui.step("On a contact's pill in To: their card; on an address no contact has, none");
     let jana = ui

@@ -198,7 +198,7 @@ impl Store {
             ],
             summary_row,
         )?;
-        Ok(rows.collect::<rusqlite::Result<_>>()?)
+        self.with_recipients(rows.collect::<rusqlite::Result<_>>()?)
     }
 
     /// The contact `address` is one of, if any (ignoring case).

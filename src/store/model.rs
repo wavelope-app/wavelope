@@ -177,6 +177,9 @@ pub struct EmailSummary {
     pub trashed_from: Option<Mailbox>,
     /// How many messages its thread has (`Store::thread`): 1 for a message on its own.
     pub thread_size: usize,
+    /// Whose picture its row has: the contact its sender's address is, or, mine, its first
+    /// recipient's (`Store::with_recipients`); none without one.
+    pub contact: Option<ContactId>,
 }
 
 impl EmailSummary {

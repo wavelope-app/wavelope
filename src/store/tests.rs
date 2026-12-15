@@ -114,6 +114,47 @@ fn subjects(emails: &[EmailSummary]) -> Vec<&str> {
 }
 
 #[test]
+fn a_row_has_its_senders_contact_and_mine_their_first_recipients() {
+    let store = Store::open_in_memory().unwrap();
+    store
+        .insert_incoming(&incoming("a@x.com", "Hello", "one", 0))
+        .unwrap();
+    let a = id_of(&store, "a@x.com");
+    let inbox = store.emails_after(Mailbox::Inbox, None, 10).unwrap();
+    assert_eq!(inbox[0].contact, Some(a));
+
+    let draft = |to: &str, minutes| {
+        let draft = Draft {
+            to: to.into(),
+            cc: String::new(),
+            bcc: String::new(),
+            subject: to.into(),
+            body: "Hi".into(),
+            rich: None,
+            language: Language::EnglishUs,
+            in_reply_to: None,
+        };
+        store.save_draft(None, &draft, at(minutes)).unwrap();
+    };
+    draft("A <A@x.com>, nobody@z.org", 1);
+    draft("nobody@z.org, a@x.com", 2);
+    draft("", 3);
+    let drafts = store.emails_after(Mailbox::Drafts, None, 10).unwrap();
+    let contacts: Vec<_> = drafts
+        .iter()
+        .map(|draft| (draft.to.as_str(), draft.contact))
+        .collect();
+    assert_eq!(
+        contacts,
+        [
+            ("", None),
+            ("nobody@z.org, a@x.com", None),
+            ("A <A@x.com>, nobody@z.org", Some(a)),
+        ]
+    );
+}
+
+#[test]
 fn lists_a_mailbox_newest_first_with_attachments_and_sender_state() {
     let store = Store::open_in_memory().unwrap();
     let first = store

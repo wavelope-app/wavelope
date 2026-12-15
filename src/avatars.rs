@@ -4,7 +4,8 @@
 //! else's face (`faces.rs`, in their colors). Each is kept as gpui's image until it changes
 //! (`forget`, as a contact is saved); who's a spammer is read again after every change to the
 //! mail (`forget_spammers`). Drawn in a circle by `margin::picture_of`: beside their messages, on
-//! their card, on the index's, in the suggestions, on their pills and in the memo.
+//! their rows in a list, on their card, on the index's, in the suggestions, on their pills and in
+//! the memo.
 
 use std::cell::RefCell;
 use std::collections::{HashMap, HashSet};
