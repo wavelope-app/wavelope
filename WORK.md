@@ -12,6 +12,17 @@ Waterway from Phase 5.4 onward. See [TASK.md](TASK.md) for the brief and Git his
 
 ## Done
 
+### 2026-12-15 — Pictures in the lists (mockup)
+
+- [x] The operator's ask: small profile pictures next to the sender's name on the lists. `references/list-pictures.html`, ten ways: Now; Beside the name (22, a new sender keeps the mark in its place); The mark on their face (a new sender's face, the ? a badge on its corner); In the sheet's margin (18, nothing moves); By the subject (24, both lines in); A column of faces (38 in the middle of both lines, two overlapping for mine to several); Rounded squares (in a ring, a new sender's purple); Quiet once read (34, gray and faded once read); Initials (on the face's color, for those with no picture of their own); A purple ring (24, every picture ringed, a new sender's purple). Lists: Sort through, Sent (whom it's to, three people, addresses with no contact), Spam (the spammer's pile), the archive. Tune: where, size, gap, shape, outline, no picture, new senders, read, to several.
+- To check before building: gpui's grayscale image (Quiet once read), a corner radius on `margin::picture_of` (Rounded squares), two theme colors for initials (by eye), and a contact on `EmailSummary` (the sender, or mine's first recipient). Initials read better from about 28. The own pictures are stand-ins for macOS's (`sample/pictures.rs`).
+- Checks: its script parses (node), every way and Tune combination drawn in all four lists with no undefined or NaN, screenshots in headless Chrome, light and dark.
+
+### 2026-12-15 — The drawers off, on faint pills (mockup)
+
+- [x] The operator's ask: the drawers that aren't open on a faint pill, a little further apart. `references/drawers-faint-pills.html`, ten ways on all four tabs: Now (bare, 4 apart); A whisper of a field (half a step under the page, 10 apart); A field, a little deeper (as deep as the hover now); A hairline; A field and a hairline (holds on the dark page); Pressed in (a soft shadow inside along the top); Ghosts of the open one (its sheet half there with half its shadow, 12 apart); Their own tint (Sort through and Get back to faintly in their counts' colors); The tabs too (the toolbar's tabs the same, as far apart); Bare, only roomier (14 apart, 15 inside). Tune: what's under (field, sheet, own color), strength, edge (hairline, pressed in, shadow), apart (GAP), inside (NAME_LEFT), the tabs. Under the window, the drawers.rs constants and the theme.rs colors (`drawer_field`, `drawer_field_hover`, mixed through OKLab), light and dark.
+- Checks: its script parses (node); screenshots in headless Chrome: A whisper of a field, A field and a hairline in the dark, Ghosts of the open one, The tabs too.
+
 ### 2026-12-15 — The memo's names in line, a contact's card on their pill (main)
 
 - [x] The operator's ask, during /converse: too much room between "To" and the names in a message's memo. Its labels' column was compose's, 64 wide for Subject. It's now as wide as the widest label the memo shows: each row's column holds every label there, the others with no height (`memo::row`), so the names start 28 px after "To" and line up after "Reply to" when there's one. Compose keeps its 64 for Subject.
