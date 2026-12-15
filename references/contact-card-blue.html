@@ -1,0 +1,904 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Waterway: a soft blue contact card</title>
+<!--
+  A contact's card on a soft blue instead of a sheet's white: the floating one (contact_card.rs,
+  Kind::Hover, hover_card.rs) shown over the inbox as the mouse rests on a sender's name, and the
+  one heading a contact's page (Kind::Page, the list in ListMode::Contact), over their mail.
+  Today both are on Theme::sheet (oklch 0.996 0.002 88 in the light, 0.250 0.006 70 in the dark),
+  the same paper as the messages around them: the floating one with Theme::border round it and a
+  sheet's shadow (theme::sheet_shadow), their page's with a list sheet's (theme::card_shadow) and
+  no edge. "Now" shows that, for comparison.
+
+  Seven blues, each a color for the light page and one for the dark (OKLCH: lightness, chroma,
+  hue), how it fills the card (flat, a gradient, or a band behind who they are), its edge, what
+  the buttons and the switch's outline are on it (the white of today, a tint of the blue, or
+  clear), the ink (the page's warm ink, or a blue-black on the blue), and its shadow's hue. One
+  is blue on the floating card only.
+
+  The window is the app's at 1:1: theme.rs's colors ("Linen", tuned), its font (Atkinson
+  Hyperlegible Next, from assets/fonts/), the toolbar (ui.rs), the card's measures
+  (contact_card.rs: PAGE and HOVER, HOVER_WIDTH 400, RADIUS 12, the switch and buttons), the card
+  placed as hover_card.rs places it (14 under the mouse, its left edge 28 left of it), a face as
+  faces.rs draws one, today's drawers (root/drawers.rs), and the people of the sample mail
+  (src/sample.rs).
+
+  ← → step through the variations; Tune changes the one picked (the blue's lightness, chroma and
+  hue in the appearance shown, and the rest). "All" shows every one, light and dark, side by side.
+  Under the window: the colors theme.rs would gain, light and dark. #sky, #sky-dark and
+  ?shown=page open one directly. What's picked is kept in localStorage.
+-->
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Atkinson+Hyperlegible+Next:wght@400..800&display=swap">
+<style>
+  @font-face { font-family: 'Waterway Sans'; src: url('../assets/fonts/AtkinsonHyperlegibleNext-Regular.ttf'); font-weight: 400; }
+  @font-face { font-family: 'Waterway Sans'; src: url('../assets/fonts/AtkinsonHyperlegibleNext-Medium.ttf'); font-weight: 500; }
+  @font-face { font-family: 'Waterway Sans'; src: url('../assets/fonts/AtkinsonHyperlegibleNext-SemiBold.ttf'); font-weight: 600; }
+  @font-face { font-family: 'Waterway Sans'; src: url('../assets/fonts/AtkinsonHyperlegibleNext-Bold.ttf'); font-weight: 700; }
+
+  /* The page around the window: neutral grey, so it doesn't tint what's judged. */
+  :root {
+    color-scheme: light;
+    --bg: oklch(0.935 0 0); --ink: oklch(0.250 0 0); --muted: oklch(0.500 0 0);
+    --card: oklch(0.990 0 0); --line: oklch(0.860 0 0); --pick: oklch(0.580 0.160 250);
+    font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", system-ui, sans-serif;
+  }
+  body.dark-ui {
+    color-scheme: dark;
+    --bg: oklch(0.150 0 0); --ink: oklch(0.880 0 0); --muted: oklch(0.640 0 0);
+    --card: oklch(0.195 0 0); --line: oklch(0.300 0 0); --pick: oklch(0.720 0.140 240);
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--ink); }
+  header {
+    position: sticky; top: 0; z-index: 20;
+    display: flex; align-items: center; gap: 10px 18px; flex-wrap: wrap;
+    padding: 12px 24px; background: color-mix(in oklab, var(--bg) 90%, transparent);
+    backdrop-filter: blur(12px); -webkit-backdrop-filter: blur(12px); border-bottom: 1px solid var(--line);
+  }
+  header h1 { margin: 0 6px 0 0; font-size: 17px; font-weight: 650; }
+  .control { display: inline-flex; align-items: center; gap: 7px; font-size: 12.5px; color: var(--muted); }
+  .segmented { display: inline-flex; border: 1px solid var(--line); border-radius: 8px; overflow: hidden; }
+  .segmented button {
+    border: 0; background: transparent; color: var(--ink); font: inherit; font-size: 12.5px;
+    padding: 5px 10px; cursor: pointer; white-space: nowrap;
+  }
+  .segmented button + button { border-left: 1px solid var(--line); }
+  .segmented button.on { background: var(--ink); color: var(--bg); }
+
+  main { display: flex; gap: 24px; padding: 20px 24px 60px; align-items: flex-start; }
+  nav {
+    flex: 0 0 270px; display: flex; flex-direction: column; gap: 7px;
+    position: sticky; top: calc(var(--header, 56px) + 20px); max-height: calc(100vh - var(--header, 56px) - 40px);
+    overflow-y: auto; padding: 2px 4px 20px 2px; scrollbar-width: thin;
+  }
+  nav p.intro { margin: 0 2px 4px; font-size: 13px; line-height: 1.5; color: var(--muted); }
+  #items { display: flex; flex-direction: column; gap: 7px; }
+  .item {
+    text-align: left; font: inherit; color: inherit; background: var(--card);
+    border: 1px solid var(--line); border-radius: 12px; padding: 9px 12px 10px; cursor: pointer;
+  }
+  .item.on { border-color: var(--pick); box-shadow: 0 0 0 2px color-mix(in oklab, var(--pick) 35%, transparent); cursor: default; }
+  .item .top { display: flex; align-items: center; gap: 9px; }
+  .item .num { font-size: 12px; font-weight: 700; color: var(--muted); min-width: 10px; }
+  .item .name { font-size: 14.5px; font-weight: 600; flex: 1; }
+  .swatch { display: flex; border-radius: 6px; overflow: hidden; box-shadow: 0 0 0 1px oklch(0 0 0 / 0.14); }
+  .swatch i { width: 17px; height: 17px; display: block; }
+  .item .tagline { display: none; margin: 5px 0 0; font-size: 12.5px; line-height: 1.45; color: var(--muted); }
+  .item.on .tagline { display: block; }
+
+  .tune { margin-top: 10px; padding: 11px 12px 12px; border: 1px solid var(--line); border-radius: 12px; background: var(--card); display: grid; gap: 8px; }
+  .tune h3 { margin: 0; font-size: 13px; font-weight: 650; display: flex; align-items: center; justify-content: space-between; }
+  .tune h3 small { font-weight: 400; color: var(--muted); font-size: 11.5px; margin-left: 6px; }
+  .tune h3 button { font: inherit; font-size: 11.5px; font-weight: 500; color: var(--muted); background: none; border: 1px solid var(--line); border-radius: 6px; padding: 2px 7px; cursor: pointer; }
+  .tune label { display: grid; grid-template-columns: 70px 1fr 42px; align-items: center; gap: 8px; font-size: 12px; color: var(--muted); }
+  .tune label.pick { grid-template-columns: 70px 1fr; }
+  .tune input[type=range] { width: 100%; accent-color: var(--pick); }
+  .tune output { font-size: 12px; color: var(--ink); text-align: right; font-variant-numeric: tabular-nums; }
+  .tune select { font: inherit; font-size: 12px; color: var(--ink); background: var(--bg); border: 1px solid var(--line); border-radius: 6px; padding: 2px 4px; min-width: 0; }
+
+  #stage { flex: 1; min-width: 0; }
+  .stage-title { display: flex; align-items: baseline; gap: 10px; min-height: 40px; margin: 0 2px 12px; flex-wrap: wrap; }
+  .stage-title h2 { margin: 0; font-size: 19px; font-weight: 600; white-space: nowrap; }
+  .stage-title .by { font-size: 13px; line-height: 1.45; color: var(--muted); max-width: 900px; }
+  .scroller { overflow-x: auto; padding: 6px 24px 40px; margin: -6px -24px -16px; }
+  .below { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 16px; }
+  @media (max-width: 1300px) { .below { grid-template-columns: 1fr; } }
+  .panel h4 { margin: 0 2px 6px; font-size: 12px; font-weight: 600; letter-spacing: 0.04em; text-transform: uppercase; color: var(--muted); }
+  pre {
+    margin: 0; padding: 10px 12px; border-radius: 8px; background: var(--card);
+    border: 1px solid var(--line); font: 12px/1.55 ui-monospace, "SF Mono", Menlo, monospace;
+    white-space: pre-wrap; word-break: break-word; color: var(--ink);
+  }
+  pre .c { color: var(--muted); }
+  pre .chip { display: inline-block; width: 10px; height: 10px; border-radius: 3px; vertical-align: -1px; margin-right: 6px; box-shadow: 0 0 0 1px oklch(0 0 0 / 0.2); }
+
+  /* All: every variation, light and dark */
+  #all { display: none; }
+  body.all #all { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 640px), 1fr)); gap: 22px; }
+  body.all #single { display: none; }
+  .card { background: var(--card); border: 1px solid var(--line); border-radius: 14px; padding: 12px; cursor: pointer; }
+  .card:hover { border-color: color-mix(in oklab, var(--pick) 60%, var(--line)); }
+  .card.on { border-color: var(--pick); box-shadow: 0 0 0 2px color-mix(in oklab, var(--pick) 35%, transparent); }
+  .card .pair { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+  .card h3 { margin: 10px 2px 2px; font-size: 14px; }
+  .card p { margin: 0 2px; font-size: 12.5px; line-height: 1.45; color: var(--muted); }
+  .thumb { overflow: hidden; border-radius: 7px; position: relative; }
+  .thumb .win { box-shadow: none; border-radius: 0; transform-origin: 0 0; }
+
+  /* ---- The app's window ---- */
+  .win {
+    position: relative; overflow: hidden; border-radius: 12px; flex: none;
+    display: flex; flex-direction: column;
+    background: var(--background); color: var(--text);
+    font-family: 'Atkinson Hyperlegible Next', 'Waterway Sans', -apple-system, system-ui, sans-serif;
+    box-shadow: 0 0 0 0.5px oklch(0 0 0 / 0.55), 0 10px 30px oklch(0 0 0 / 0.22);
+    user-select: none; -webkit-user-select: none;
+  }
+  .bar {
+    position: relative; z-index: 5; flex: none; height: 56px;
+    display: flex; align-items: center; justify-content: center; padding: 0 194px; color: var(--heading);
+  }
+  .lights { position: absolute; left: 20px; top: 22px; display: flex; gap: 8px; }
+  .lights i { width: 12px; height: 12px; border-radius: 50%; display: block; box-shadow: inset 0 0 0 0.5px oklch(0 0 0 / 0.15); }
+  .lights i:nth-child(1) { background: oklch(0.694 0.196 26); }
+  .lights i:nth-child(2) { background: oklch(0.835 0.161 81); }
+  .lights i:nth-child(3) { background: oklch(0.728 0.217 145); }
+  .back { position: absolute; left: 84px; top: 0; bottom: 0; display: flex; align-items: center; }
+  .back span { height: 32px; display: flex; align-items: center; gap: 2px; padding: 0 10px 0 4px; border-radius: 8px; white-space: nowrap; font-size: 16.8px; }
+  .back svg { width: 20px; height: 20px; }
+  .tabs { display: flex; align-items: center; gap: 4px; }
+  .tab { flex: none; height: 33.6px; padding: 0 13px; border-radius: 999px; display: inline-flex; align-items: center; white-space: nowrap; font-size: 16.8px; font-weight: 500; }
+  .tab.open { background: var(--pill); color: var(--text); box-shadow: var(--pill-shadow); }
+  .icons { position: absolute; right: 12px; top: 0; bottom: 0; display: flex; align-items: center; gap: 4px; }
+  .icons span { width: 34px; height: 32px; border-radius: 8px; display: grid; place-items: center; }
+  .icons svg { width: 19px; height: 19px; }
+
+  .page { position: relative; flex: 1; min-height: 0; background: var(--background); overflow: hidden; }
+  /* The page scrolling under the toolbar fades out into it (ui::TOOLBAR_FADE). */
+  .page::before {
+    content: ""; position: absolute; z-index: 4; left: 0; right: 0; top: 0; height: 22px; pointer-events: none;
+    background: linear-gradient(to bottom, var(--background), color-mix(in oklab, var(--background) 0%, transparent));
+  }
+  .col { width: 880px; max-width: calc(100% - 48px); margin: 0 auto; padding-top: 40px; }
+  .title { padding-top: 4px; display: flex; justify-content: center; margin-bottom: 26px; }
+  .title span { position: relative; font-size: 33.6px; line-height: 42px; font-weight: 700; color: var(--heading); }
+  .title svg { position: absolute; left: -3px; right: -3px; bottom: -8px; width: calc(100% + 6px); height: 11.5px; transform: rotate(-1deg); }
+  .row {
+    position: relative; margin-bottom: 8px; padding: 16px 28px 15px; display: flex; flex-direction: column; gap: 2px;
+    background: var(--sheet); box-shadow: var(--card-shadow);
+  }
+  .row.unread { clip-path: polygon(0 0, calc(100% - 20px) 0, 100% 20px, 100% 100%, 0 100%); }
+  .fold { position: absolute; right: 0; top: 0; width: 20px; height: 20px; }
+  .fold::before {
+    content: ""; position: absolute; inset: 0; clip-path: polygon(0 0, 0 100%, 100% 100%);
+    background: linear-gradient(225deg in oklab, var(--fold-light), var(--fold));
+  }
+  .row .subj { display: flex; align-items: center; gap: 8px; font-size: 19.95px; line-height: 28.35px; white-space: nowrap; overflow: hidden; }
+  .row.unread .subj { font-weight: 600; }
+  .row .subj .n { font-size: 13px; font-weight: 600; line-height: 1; padding: 3px 6px; border-radius: 6px; border: 1.5px solid var(--secondary); color: var(--secondary); }
+  .row .subj svg { width: 13.65px; height: 13.65px; color: var(--icon); flex: none; }
+  .row .subj .badge { margin-left: auto; font-size: 12.6px; line-height: 18px; font-weight: 500; padding: 1px 6px; border-radius: 5px; background: var(--hover); color: var(--secondary); }
+  .row .pv { display: flex; align-items: center; gap: 7px; font-size: 17.85px; line-height: 26.25px; color: var(--secondary); white-space: nowrap; overflow: hidden; }
+  .row .pv b { font-weight: 400; color: var(--heading); flex: none; }
+  .row .pv b.new { color: var(--new-sender); display: inline-flex; align-items: center; gap: 6px; }
+  .row .pv b.new svg { width: 20px; height: 20px; }
+  .row .pv > svg { width: 13px; height: 13px; flex: none; color: var(--placeholder); }
+  .row .pv span { overflow: hidden; text-overflow: ellipsis; }
+  .row.sel::before { content: ""; position: absolute; left: 13px; top: 27px; width: 8px; height: 8px; border-radius: 50%; background: var(--selection-dot); }
+  .heading { display: flex; align-items: center; gap: 12px; padding: 0 0 10px 28px; font-size: 15.75px; line-height: 23.1px; color: var(--heading); }
+  .heading::after { content: ""; flex: 1; height: 1px; background: var(--separator); }
+  .heading.later { padding-top: 26px; }
+
+  /* The drawers along the bottom (root/drawers.rs), today's, in the mist */
+  .mist {
+    position: absolute; z-index: 2; left: 0; right: 0; bottom: 0; height: 120px; pointer-events: none;
+    background: linear-gradient(to bottom, color-mix(in oklab, var(--background) 0%, transparent), color-mix(in oklab, var(--background) 94%, transparent) 60%);
+  }
+  .float { position: absolute; z-index: 3; left: 14px; right: 14px; bottom: 10px; }
+  .drawers { display: flex; gap: 8px; height: 45px; align-items: flex-start; }
+  .dr {
+    min-width: 0; flex: 1; display: flex; align-items: center; gap: 9px; white-space: nowrap;
+    margin-top: 5px; height: 40px; padding: 0 8px 0 17px; border-radius: 9px;
+    font-size: 16.8px; font-weight: 700; background: var(--front); color: var(--on);
+    box-shadow: inset 0 1px 0 oklch(1 0 0 / 0.32), inset 0 -2px 0 oklch(0 0 0 / 0.10), 0 3px 6px -3px var(--drawer-shadow);
+    border: 1px solid var(--edge, transparent);
+  }
+  .dr.on { margin-top: 0; height: 45px; box-shadow: inset 0 1px 0 oklch(1 0 0 / 0.40), inset 0 -2px 0 oklch(0 0 0 / 0.10), 0 5px 9px -4px var(--drawer-shadow); }
+  .dr.small { flex: none; padding: 0 8px 0 13px; }
+  .dr.small > svg { width: 18px; height: 18px; flex: none; }
+  .dr.fixed { flex: none; }
+  .dr .name { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+  .dr .cnt { font-weight: 600; opacity: 0.75; }
+  .dr .caps { margin-left: auto; display: flex; gap: 3px; }
+  .dr .cap {
+    width: 23.1px; height: 23.1px; display: grid; place-items: center; border-radius: 5px; font-size: 12.6px; font-weight: 600;
+    border: 1px solid color-mix(in oklab, var(--on) 40%, transparent); background: color-mix(in oklab, var(--on) 10%, transparent);
+  }
+
+  /* ---- A contact's card (contact_card.rs) ---- */
+  .cc {
+    position: relative; border-radius: 12px; overflow: hidden; color: var(--cc-text);
+    background: var(--cc-fill); border: 1px solid var(--cc-edge, transparent);
+  }
+  .cc.k-hover { position: absolute; z-index: 8; width: 400px; box-shadow: var(--cc-sheet-shadow); }
+  .cc.k-page { box-shadow: var(--cc-card-shadow); margin-bottom: 26px; }
+  .cc .up { padding: var(--py) var(--px) var(--rg); background: var(--cc-up, transparent); }
+  .cc .rule { height: 1px; margin: 0 var(--px); background: var(--cc-rule); }
+  .cc.banded .rule { display: none; }
+  .cc .low { padding: var(--rg) var(--px) var(--py); background: var(--cc-low, transparent); color: var(--cc-text); }
+  .cc .who { display: flex; gap: var(--pg); }
+  .cc .face { flex: none; width: var(--pic); height: var(--pic); border-radius: 50%; overflow: hidden; }
+  .cc .face svg { display: block; width: 100%; height: 100%; }
+  .cc .lines { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+  .cc .nm { height: var(--nl); font-size: var(--ns); line-height: var(--nl); font-weight: 700; color: var(--cc-text); white-space: nowrap; overflow: hidden; }
+  .cc .co { height: var(--cl); display: flex; align-items: center; gap: 7px; font-size: var(--cs); line-height: var(--cl); font-weight: 500; color: var(--cc-sec); }
+  .cc .co svg { width: var(--cs); height: var(--cs); flex: none; }
+  .cc .ad { height: var(--al); display: flex; align-items: center; gap: 8px; font-size: var(--as); line-height: var(--al); color: var(--cc-sec); }
+  .cc .ad small { font-size: 12.6px; color: var(--cc-ph); }
+  .cc .st { height: var(--sl); display: flex; align-items: center; gap: 7px; font-size: var(--ss); white-space: nowrap; overflow: hidden; }
+  .cc .st.first { margin-top: var(--sg); }
+  .cc .st svg { flex: none; }
+  .cc .st b { font-weight: 600; }
+  .cc .st .lang { font-weight: 500; color: var(--cc-text); }
+  .cc .st .dot { color: var(--cc-ph); }
+  .cc .st .means { color: var(--cc-sec); overflow: hidden; text-overflow: ellipsis; }
+  .cc .goes { margin-bottom: 8px; font-size: 12.6px; color: var(--cc-sec); }
+  .cc .ctl { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+  .cc.k-page .ctl { height: 35.7px; }
+  .cc .ctl .left { display: flex; align-items: center; gap: 10px; font-size: 15.75px; color: var(--cc-sec); }
+  .switch { flex: none; display: flex; height: 33.6px; padding: 3px; border-radius: 999px; border: 1px solid var(--cc-btn-edge); }
+  .k-hover .switch { height: 31.5px; }
+  .switch span { height: 100%; display: flex; align-items: center; padding: 0 14px; border-radius: 999px; font-size: 14.7px; font-weight: 500; color: var(--cc-sec); }
+  .k-hover .switch span { padding: 0 12px; font-size: 13.65px; }
+  .switch span.inbox.on { background: var(--sort-front); color: var(--sort-text); }
+  .switch span.news.on { background: var(--news); color: var(--news-text); }
+  .switch span:not(.on):hover { background: var(--cc-hover); }
+  .edit { flex: none; height: 31.5px; padding: 0 12px; display: flex; align-items: center; gap: 6px; border-radius: 9px; border: 1px solid var(--cc-btn-edge); background: var(--cc-btn); font-size: 14.7px; font-weight: 500; color: var(--cc-text); }
+  .edit svg { width: 14px; height: 14px; color: var(--cc-icon); }
+  .buttons { display: flex; gap: 8px; }
+  .kb { flex: none; height: 35.7px; display: flex; align-items: center; gap: 8px; padding: 0 12px 0 6px; border-radius: 9px; border: 1px solid var(--cc-btn-edge); background: var(--cc-btn); font-size: 15.75px; line-height: 21px; font-weight: 500; color: var(--cc-text); }
+  .kb.danger { color: var(--danger); }
+  .kb i { font-style: normal; min-width: 23.1px; height: 23.1px; padding: 0 5px; display: grid; place-items: center; border-radius: 5px; border: 1px solid var(--cc-btn-edge); background: var(--cc-btn); font-size: 12.6px; font-weight: 600; color: var(--cc-sec); }
+  .edit:hover, .kb:hover { background: var(--cc-hover); }
+
+  /* The mouse, resting on a sender's name. */
+  .cursor { position: absolute; z-index: 9; width: 22px; height: 26px; pointer-events: none; filter: drop-shadow(0 1px 1.5px oklch(0 0 0 / 0.35)); }
+</style>
+</head>
+<body>
+<header>
+  <h1>A soft blue contact card</h1>
+  <span class="control">Appearance
+    <span class="segmented" id="seg-theme"><button data-v="light">Light</button><button data-v="dark">Dark</button></span>
+  </span>
+  <span class="control">Showing
+    <span class="segmented" id="seg-shown"><button data-v="hover">The floating card</button><button data-v="hover-new">A new sender’s</button><button data-v="page">Their page</button><button data-v="page-new">A new sender’s page</button></span>
+  </span>
+  <span class="control">Window
+    <span class="segmented" id="seg-width"><button data-v="fit">Fit</button><button data-v="900">900</button><button data-v="1280">1280</button></span>
+  </span>
+  <span class="control">
+    <span class="segmented" id="seg-view"><button data-v="one">One</button><button data-v="all">All</button></span>
+  </span>
+</header>
+<main>
+  <nav>
+    <p class="intro">The contact’s card on a soft blue, so it reads as a card about someone and not as another sheet of mail: floating over a page, and heading their page. <kbd>←</kbd> <kbd>→</kbd> step through.</p>
+    <div id="items"></div>
+    <div class="tune">
+      <h3><span>Tune<small id="tune-mode"></small></span><button id="reset" title="Back to the variation picked">Reset</button></h3>
+      <label>Lightness <input type="range" id="t-l" step="0.001"><output id="o-l"></output></label>
+      <label>Chroma <input type="range" id="t-c" min="0" max="0.060" step="0.001"><output id="o-c"></output></label>
+      <label>Hue <input type="range" id="t-h" min="200" max="290" step="1"><output id="o-h"></output></label>
+      <label class="pick">Fill <select id="t-fill">
+        <option value="flat">Flat</option>
+        <option value="gradient">A gradient, deeper at the bottom</option>
+        <option value="band">A band behind who they are</option>
+      </select></label>
+      <label class="pick">Edge <select id="t-edge">
+        <option value="soft">As now: the floating card’s, a soft one</option>
+        <option value="blue">A deeper blue hairline on both</option>
+        <option value="none">None, the shadow alone</option>
+      </select></label>
+      <label class="pick">Buttons <select id="t-buttons">
+        <option value="white">White, as now</option>
+        <option value="tint">A tint of the blue</option>
+        <option value="clear">Clear, outlined in blue</option>
+      </select></label>
+      <label class="pick">Ink <select id="t-ink">
+        <option value="warm">Warm, the page’s</option>
+        <option value="blue">Blue-black</option>
+      </select></label>
+      <label class="pick">Shadow <select id="t-shadow">
+        <option value="warm">Warm, the page’s</option>
+        <option value="blue">Blue</option>
+      </select></label>
+      <label class="pick">Where <select id="t-where">
+        <option value="both">Both cards</option>
+        <option value="hover">The floating card only</option>
+      </select></label>
+    </div>
+  </nav>
+  <section id="stage">
+    <div id="single">
+      <div class="stage-title"><h2 id="s-name"></h2><span class="by" id="s-by"></span></div>
+      <div class="scroller"><div id="s-win"></div></div>
+      <div class="below">
+        <div class="panel"><h4>theme.rs, light</h4><pre id="s-light"></pre></div>
+        <div class="panel"><h4>theme.rs, dark, and contact_card.rs</h4><pre id="s-dark"></pre></div>
+      </div>
+    </div>
+    <div id="all"></div>
+  </section>
+</main>
+<script>
+// Each variation: the card's blue, light and dark (OKLCH: lightness, chroma, hue); how it fills
+// the card; its edge; the buttons and the switch's outline on it; the ink; the shadow's hue; and
+// which cards it's on.
+const VARIANTS = [
+  { id: 'now', name: 'Now', now: true,
+    tagline: 'Today’s cards: a sheet’s white (Theme::sheet, 0.996 0.002 88; in the dark 0.250 0.006 70), the same paper as the mail around them. The floating one has the page’s border round it and a sheet’s shadow; their page’s a list sheet’s shadow and no edge.' },
+  { id: 'mist', name: 'Mist',
+    tagline: 'Hardly blue: a sheet’s lightness with a breath of the accent’s hue in it. Beside the warm white sheets it reads cool, not colored. Nothing else changes; the edge as now, in the blue.',
+    light: [0.982, 0.012, 240], dark: [0.262, 0.013, 245], fill: 'flat', edge: 'soft', buttons: 'white', ink: 'warm', shadow: 'warm', where: 'both' },
+  { id: 'sky', name: 'Sky',
+    tagline: 'The app icon’s blue, softened: about the tint of a selected recipient’s pill (Theme::pill), a step lighter, with a hairline a few steps deeper round both cards. White buttons stand on it.',
+    light: [0.958, 0.028, 245], dark: [0.290, 0.032, 248], fill: 'flat', edge: 'blue', buttons: 'white', ink: 'warm', shadow: 'warm', where: 'both' },
+  { id: 'periwinkle', name: 'Periwinkle',
+    tagline: 'Cooler, toward violet, so it’s apart from News’s blue in the switch and the accent. The buttons a tint of it, the ink blue-black, the shadow blue.',
+    light: [0.955, 0.030, 275], dark: [0.288, 0.034, 278], fill: 'flat', edge: 'blue', buttons: 'tint', ink: 'blue', shadow: 'blue', where: 'both' },
+  { id: 'steel', name: 'Steel',
+    tagline: 'A grey blue, slate in daylight: the least color of the blues but a little deeper, so it stands off the white sheets without an edge. Clear buttons, outlined in its blue.',
+    light: [0.948, 0.015, 232], dark: [0.278, 0.016, 234], fill: 'flat', edge: 'none', buttons: 'clear', ink: 'blue', shadow: 'warm', where: 'both' },
+  { id: 'ice', name: 'Ice, a gradient',
+    tagline: 'Nearly white at the top, a little deeper and bluer at the bottom (two stops, in Oklab, as gpui draws them), like light on ice. A blue hairline, a blue shadow, white buttons.',
+    light: [0.980, 0.014, 232], dark: [0.288, 0.022, 240], fill: 'gradient', edge: 'blue', buttons: 'white', ink: 'warm', shadow: 'blue', where: 'both' },
+  { id: 'band', name: 'A blue band',
+    tagline: 'Who they are on the blue, where their mail goes and the buttons on a sheet’s white under it: the card stays paper, its head colored, the rule between them the band’s edge.',
+    light: [0.955, 0.030, 245], dark: [0.292, 0.034, 247], fill: 'band', edge: 'soft', buttons: 'white', ink: 'warm', shadow: 'warm', where: 'both' },
+  { id: 'floating', name: 'The floating card only',
+    tagline: 'Sky on the card over a page, where it has to stand apart from the sheets under it; their page’s card stays a sheet, heading their mail as paper. Switch to “Their page” to see it.',
+    light: [0.958, 0.028, 245], dark: [0.290, 0.032, 248], fill: 'flat', edge: 'blue', buttons: 'white', ink: 'warm', shadow: 'warm', where: 'hover' },
+];
+
+// Linen, theme.rs as it is.
+const PAGE = {
+  light: {
+    background: [0.973, 0.008, 88], sheet: [0.996, 0.002, 88], text: [0.250, 0.011, 78], heading: [0.440, 0.011, 78],
+    secondary: [0.520, 0.011, 78], placeholder: [0.700, 0.009, 78], icon: [0.560, 0.012, 78],
+    separator: [0.923, 0.012, 88], border: [0.875, 0.014, 88], hover: [0.945, 0.012, 88],
+    shadow: [0.300, 0.040, 88, 0.11], success: [0.560, 0.140, 150], newSender: [0.540, 0.200, 305],
+    danger: [0.560, 0.190, 25], news: [0.560, 0.140, 240], newsText: [0.985, 0.008, 240],
+    sortFront: [0.880, 0.155, 93], sortText: [0.360, 0.080, 75], sortLine: [0.840, 0.165, 88],
+    backFront: [0.635, 0.195, 27], backText: [0.990, 0.010, 25],
+    foldLight: [0.780, 0.100, 240], fold: [0.580, 0.160, 250], dot: [0.760, 0.150, 82],
+    drawerShadow: [0.300, 0.040, 88, 0.40], emptyFront: [0.996, 0.002, 88],
+  },
+  dark: {
+    background: [0.215, 0.005, 70], sheet: [0.250, 0.006, 70], text: [0.880, 0.010, 85], heading: [0.770, 0.010, 80],
+    secondary: [0.705, 0.011, 75], placeholder: [0.530, 0.009, 75], icon: [0.680, 0.010, 75],
+    separator: [0.295, 0.006, 70], border: [0.355, 0.007, 70], hover: [0.265, 0.006, 70],
+    shadow: [0, 0, 0, 0.45], success: [0.780, 0.135, 155], newSender: [0.740, 0.150, 305],
+    danger: [0.720, 0.165, 25], news: [0.560, 0.120, 240], newsText: [0.975, 0.008, 240],
+    sortFront: [0.760, 0.125, 90], sortText: [0.240, 0.045, 80], sortLine: [0.740, 0.120, 90],
+    backFront: [0.580, 0.140, 27], backText: [0.950, 0.012, 25],
+    foldLight: [0.800, 0.090, 235], fold: [0.620, 0.130, 245], dot: [0.820, 0.140, 86],
+    drawerShadow: [0, 0, 0, 0.45], emptyFront: [0.215, 0.005, 70],
+  },
+};
+// Today's tab pill: a sheet in the light, a step lighter than one in the dark.
+const TAB_PILL = { light: [0.996, 0.002, 88], dark: [0.290, 0.008, 70] };
+
+const r3 = (x) => Math.round(x * 1000) / 1000;
+const clampC = (c) => Math.max(0, r3(c));
+const css = (c) => `oklch(${c[0].toFixed(3)} ${c[1].toFixed(3)} ${Math.round(c[2])}${c[3] != null ? ` / ${c[3]}` : ''})`;
+const rust = (c) => `oklch(${c[0].toFixed(3)}, ${c[1].toFixed(3)}, ${Math.round(c[2])}.)` + (c[3] != null ? `.hsla().alpha(${c[3]})` : '.into()');
+
+// What a card is drawn with: today's (a sheet, the page's ink) or a variation's blue, and the
+// colors on it that follow from the blue. `kind`: 'hover' or 'page'.
+function cardPalette(v, mode, kind) {
+  const p = PAGE[mode];
+  const today = v.now || (v.where === 'hover' && kind === 'page');
+  if (today) {
+    return {
+      today: true, card: p.sheet, edge: kind === 'hover' ? p.border : null, rule: p.separator, hover: p.hover,
+      button: p.sheet, buttonEdge: p.border, text: p.text, secondary: p.secondary, placeholder: p.placeholder,
+      icon: p.icon, shadow: p.shadow,
+    };
+  }
+  const [L, C, H] = v[mode];
+  const light = mode === 'light';
+  // Steps from the blue, deeper in the light and lighter in the dark, in its hue.
+  const step = (dl, dc, dh = 0) => [r3(light ? L - dl : L + dl * 1.15), clampC(C + dc), H + dh];
+  const out = {
+    card: [L, C, H],
+    bottom: light ? [r3(L - 0.040), clampC(C + 0.016), H + 8] : [r3(L - 0.030), clampC(C + 0.008), H + 6],
+    softEdge: step(0.080, 0.018),
+    blueEdge: step(0.115, 0.040),
+    rule: step(0.050, 0.012),
+    hover: step(0.028, 0.010),
+    tint: step(0.022, 0.012),
+  };
+  out.edge = { soft: kind === 'hover' ? out.softEdge : null, blue: out.blueEdge, none: null }[v.edge];
+  // The buttons and the switch's outline on the card.
+  switch (v.buttons) {
+    case 'white': out.button = p.sheet; out.buttonEdge = light ? out.softEdge : step(0.080, 0.010); break;
+    case 'tint': out.button = out.tint; out.buttonEdge = out.blueEdge; break;
+    case 'clear': out.button = null; out.buttonEdge = out.blueEdge; break;
+  }
+  // The ink: the page's, or a blue-black in the card's hue.
+  if (v.ink === 'blue') {
+    Object.assign(out, light
+      ? { text: [0.250, 0.025, H + 8], secondary: [0.490, 0.032, H + 6], placeholder: [0.660, 0.028, H + 4], icon: [0.530, 0.035, H + 6] }
+      : { text: [0.905, 0.014, H], secondary: [0.740, 0.024, H], placeholder: [0.565, 0.024, H], icon: [0.715, 0.024, H] });
+  } else {
+    Object.assign(out, { text: p.text, secondary: p.secondary, placeholder: p.placeholder, icon: p.icon });
+  }
+  out.shadow = v.shadow === 'blue' ? (light ? [0.300, 0.070, 255, 0.13] : [0.080, 0.030, 255, 0.55]) : p.shadow;
+  out.fill = v.fill;
+  if (v.fill === 'band') {
+    // Under the band, the controls on a sheet as now.
+    out.low = { card: p.sheet, button: p.sheet, buttonEdge: p.border, hover: p.hover, text: p.text, secondary: p.secondary, placeholder: p.placeholder, icon: p.icon };
+    out.bandEdge = out.edge && kind === 'hover' ? out.edge : null;
+  }
+  return out;
+}
+
+const shadows = (sh) => {
+  const s = (a) => css([sh[0], sh[1], sh[2], r3(sh[3] * a)]);
+  return {
+    sheet: `0 0 0 0.5px ${s(0.55)}, 0 1px 3px ${s(0.6)}, 0 8px 24px -4px ${s(0.5)}, 0 24px 48px -12px ${s(0.35)}`,
+    card: `0 0 0 0.5px ${s(0.55)}, 0 1px 3px ${s(0.6)}, 0 3px 8px -2px ${s(0.4)}`,
+    pill: `0 0 0 0.5px ${s(0.55)}, 0 1px 3px ${s(0.6)}`,
+  };
+};
+
+function pageVars(mode) {
+  const p = PAGE[mode];
+  const sh = shadows(p.shadow);
+  const out = {
+    '--background': p.background, '--sheet': p.sheet, '--text': p.text, '--heading': p.heading,
+    '--secondary': p.secondary, '--placeholder': p.placeholder, '--icon': p.icon, '--separator': p.separator,
+    '--border': p.border, '--hover': p.hover, '--new-sender': p.newSender, '--danger': p.danger,
+    '--news': p.news, '--news-text': p.newsText, '--sort-front': p.sortFront, '--sort-text': p.sortText,
+    '--sort-line': p.sortLine, '--fold-light': p.foldLight, '--fold': p.fold, '--selection-dot': p.dot,
+    '--drawer-shadow': p.drawerShadow,
+  };
+  const vars = Object.entries(out).map(([k, c]) => `${k}:${css(c)}`);
+  vars.push(`--card-shadow:${sh.card}`, `--pill-shadow:${sh.pill}`);
+  return vars.join(';');
+}
+
+function cardVars(c) {
+  const sh = shadows(c.shadow);
+  const fill = c.fill === 'gradient' ? `linear-gradient(180deg in oklab, ${css(c.card)}, ${css(c.bottom)})`
+    : c.fill === 'band' ? css(c.low.card) : css(c.card);
+  const vars = [
+    `--cc-fill:${fill}`, `--cc-rule:${css(c.rule)}`, `--cc-hover:${css(c.hover)}`,
+    `--cc-btn:${c.button ? css(c.button) : 'transparent'}`, `--cc-btn-edge:${css(c.buttonEdge)}`,
+    `--cc-text:${css(c.text)}`, `--cc-sec:${css(c.secondary)}`, `--cc-ph:${css(c.placeholder)}`, `--cc-icon:${css(c.icon)}`,
+    `--cc-sheet-shadow:${sh.sheet}`, `--cc-card-shadow:${sh.card}`,
+  ];
+  const edge = c.fill === 'band' ? c.bandEdge : c.edge;
+  if (edge) vars.push(`--cc-edge:${css(edge)}`);
+  if (c.fill === 'band') vars.push(`--cc-up:${css(c.card)}`);
+  return vars.join(';');
+}
+
+// The band's lower part: a sheet's colors, as now.
+function lowVars(c) {
+  if (c.fill !== 'band') return '';
+  const l = c.low;
+  return [`--cc-btn:${css(l.button)}`, `--cc-btn-edge:${css(l.buttonEdge)}`, `--cc-hover:${css(l.hover)}`,
+    `--cc-text:${css(l.text)}`, `--cc-sec:${css(l.secondary)}`, `--cc-ph:${css(l.placeholder)}`, `--cc-icon:${css(l.icon)}`].join(';');
+}
+
+const ICON = {
+  search: '<path d="m21 21-4.34-4.34"/><circle cx="11" cy="11" r="8"/>',
+  pen: '<path d="M12 3H5a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"/><path d="M18.375 2.625a1 1 0 0 1 3 3l-9.013 9.014a2 2 0 0 1-.853.505l-2.873.84a.5.5 0 0 1-.62-.62l.84-2.873a2 2 0 0 1 .506-.852z"/>',
+  more: '<circle cx="12" cy="12" r="1"/><circle cx="12" cy="5" r="1"/><circle cx="12" cy="19" r="1"/>',
+  back: '<path d="m15 18-6-6 6-6"/>',
+  chev: '<path d="m9 18 6-6-6-6"/>',
+  clip: '<path d="m16 6-8.414 8.586a2 2 0 0 0 2.829 2.829l8.414-8.586a4 4 0 1 0-5.657-5.657l-8.379 8.551a6 6 0 1 0 8.485 8.485l8.379-8.551"/>',
+  help: '<circle cx="12" cy="12" r="10"/><path d="M9.09 9a3 3 0 0 1 5.83 1c0 2-3 3-3 3"/><path d="M12 17h.01"/>',
+  shield: '<path d="M20 13c0 5-3.5 7.5-7.66 8.95a1 1 0 0 1-.67-.01C7.5 20.5 4 18 4 13V6a1 1 0 0 1 1-1c2 0 4.5-1.2 6.24-2.72a1.17 1.17 0 0 1 1.52 0C14.51 3.81 17 5 19 5a1 1 0 0 1 1 1z"/><path d="M12 8v4"/><path d="M12 16h.01"/>',
+  ban: '<path d="M4.929 4.929 19.07 19.071"/><circle cx="12" cy="12" r="10"/>',
+  trash: '<path d="M3 6h18"/><path d="M19 6v14c0 1-1 2-2 2H7c-1 0-2-1-2-2V6"/><path d="M8 6V4c0-1 1-2 2-2h4c1 0 2 1 2 2v2"/><path d="M10 11v6"/><path d="M14 11v6"/>',
+  building: '<path d="M6 22V4a2 2 0 0 1 2-2h8a2 2 0 0 1 2 2v18Z"/><path d="M6 12H4a2 2 0 0 0-2 2v6a2 2 0 0 0 2 2h2"/><path d="M18 9h2a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2h-2"/><path d="M10 6h4"/><path d="M10 10h4"/><path d="M10 14h4"/><path d="M10 18h4"/>',
+  check: '<path d="M20 6 9 17l-5-5"/>',
+  search_user: '<circle cx="10" cy="8" r="5"/><path d="M2 21a8 8 0 0 1 10.434-7.62"/><circle cx="18" cy="18" r="3"/><path d="m22 22-1.9-1.9"/>',
+  languages: '<path d="m5 8 6 6"/><path d="m4 14 6-6 2-3"/><path d="M2 5h12"/><path d="M7 2h1"/><path d="m22 22-5-10-5 10"/><path d="M14 18h6"/>',
+};
+const svg = (name, w = 2, style = '') => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="${w}" stroke-linecap="round" stroke-linejoin="round"${style ? ` style="${style}"` : ''}>${ICON[name]}</svg>`;
+
+// A face, as faces.rs draws one: a gradient at 160° from light to deeper (35° on), shoulders, a
+// cream head.
+let faceId = 0;
+function face([bg, shirt]) {
+  const id = `face${faceId++}`;
+  return `<div class="face"><svg viewBox="0 0 100 100"><defs><linearGradient id="${id}" x1="0.33" y1="0.03" x2="0.67" y2="0.97">`
+    + `<stop offset="0" style="stop-color:${css([0.80, 0.08, bg])}"/><stop offset="1" style="stop-color:${css([0.56, 0.11, bg + 35])}"/></linearGradient></defs>`
+    + `<rect width="100" height="100" fill="url(#${id})"/><ellipse cx="50" cy="100" rx="46" ry="40" style="fill:${css([0.42, 0.06, shirt])}"/>`
+    + `<circle cx="50" cy="39" r="17" style="fill:${css([0.90, 0.035, 60])}"/></svg></div>`;
+}
+
+// The people (src/sample.rs).
+const PEOPLE = {
+  maria: { name: 'Maria Chen', company: 'Acme Design Studio', addresses: ['maria@acme-design.com'], status: 'known',
+    language: ['English', 'the default'], news: false, face: [292, 148] },
+  lukas: { name: 'Lukas Berger', company: 'Berger Consulting GmbH', addresses: ['lukas@bergerconsulting.de'], status: 'new',
+    language: ['English', 'the default'], news: false, face: [28, 214] },
+};
+
+// contact_card.rs: PAGE and HOVER, in the interface's scale (1.05).
+const MEASURES = {
+  page: { px: 28, py: 26, pic: 88, pg: 24, ns: 29.4, nl: 37.8, cs: 16.8, cl: 27.3, as: 15.75, al: 23.1, sg: 10, ss: 14.7, sl: 23.1, rg: 20 },
+  hover: { px: 20, py: 18, pic: 56, pg: 16, ns: 19.95, nl: 27.3, cs: 14.7, cl: 22.05, as: 14.175, al: 21, sg: 6, ss: 13.65, sl: 21, rg: 14 },
+};
+
+function contactCard(kind, who, c, mode) {
+  const m = MEASURES[kind];
+  const p = PAGE[mode];
+  const person = PEOPLE[who];
+  const sizes = Object.entries(m).map(([k, v]) => `--${k}:${v}px`).join(';');
+  const status = person.status === 'new'
+    ? { icon: 'search_user', word: 'New sender', means: 'Nothing remote loads from their mail until you approve them.', color: p.newSender, w: 2 }
+    : { icon: 'check', word: 'Known', means: 'Their pictures and links load.', color: p.success, w: 3 };
+  const several = person.addresses.length > 1;
+  const page = kind === 'page';
+  const iconSize = (s) => `width:${s}px;height:${s}px`;
+  const lines = `<div class="nm">${person.name}</div>`
+    + (person.company ? `<div class="co">${svg('building')}<span>${person.company}</span></div>` : '')
+    + person.addresses.map((a, i) => `<div class="ad"><span>${a}</span>${several && i === 0 ? '<small>primary</small>' : ''}</div>`).join('')
+    + `<div class="st first" style="color:${css(status.color)}">${svg(status.icon, status.w, iconSize(m.ss + 2))}<b>${status.word}</b>`
+    + (page ? `<span class="dot">·</span><span class="means">${status.means}</span>` : '') + `</div>`
+    + `<div class="st" style="color:var(--cc-sec)">${svg('languages', 2, iconSize(m.ss + 1))}<span class="lang">${person.language[0]}</span>`
+    + (page ? `<span class="dot">·</span><span class="means">${person.language[1]}</span>` : '') + `</div>`;
+  const sw = `<div class="switch"><span class="inbox${person.news ? '' : ' on'}">Inbox</span><span class="news${person.news ? ' on' : ''}">News</span></div>`;
+  let low;
+  if (page) {
+    const approve = person.status === 'new'
+      ? `<span class="kb"><i>Q</i>Approve</span><span class="kb danger"><i>E</i>Block</span>` : '';
+    low = `<div class="ctl"><div class="left">Their mail goes to${sw}</div><div class="buttons"><span class="kb"><i>I</i>Edit</span>${approve}</div></div>`;
+  } else {
+    low = `<div class="goes">Their mail goes to</div><div class="ctl">${sw}<span class="edit">${svg('pen')}Edit</span></div>`;
+  }
+  return `<div class="cc k-${kind}${c.fill === 'band' ? ' banded' : ''}" style="${sizes};${cardVars(c)}">`
+    + `<div class="up"><div class="who">${face(person.face)}<div class="lines">${lines}</div></div></div>`
+    + `<div class="rule"></div><div class="low" style="${lowVars(c)}">${low}</div></div>`;
+}
+
+const TABS = ['Inbox', 'Writings', 'News', 'Contacts'];
+
+function bar(open, back) {
+  const b = back ? `<div class="back"><span>${svg('back')}${back}</span></div>` : '';
+  return `<div class="bar"><div class="lights"><i></i><i></i><i></i></div>${b}`
+    + `<div class="tabs">${TABS.map((t) => `<span class="tab${t === open ? ' open' : ''}">${t}</span>`).join('')}</div>`
+    + `<div class="icons"><span>${svg('search')}</span><span>${svg('pen')}</span><span>${svg('more')}</span></div></div>`;
+}
+
+const UNDERLINE = `<svg viewBox="0 0 100 12" preserveAspectRatio="none"><path d="M0 9.6 C 22 2.4, 62 0.9, 99.2 7.6 C 100.4 7.9, 100.4 10, 99.2 10 C 64 5.2, 24 5.4, 0 9.6 Z" fill="var(--sort-line)"/></svg>`;
+
+// The sample inbox (src/sample.rs): subject, sender, preview, what's on the row, no badge, and
+// whose card it is.
+const ROWS = [
+  ['[waterway] Build failed on main', 'Forge', 'The build for commit 232e3e1 on main failed. cargo test: 1 failed, 41 passed store::tests::search…', 'unread sel'],
+  ['Contract for the redesign', 'Maria Chen', 'Hi, Attached is the contract for the website redesign we talked about on Tuesday. The sc…', 'unread clip', null, 'maria'],
+  ['Q4 numbers', 'Sarah Miller', 'Hey, Here are the Q4 numbers so far. Revenue is up 12% on Q3, mostly from the annual…', 'unread clip'],
+  ['Večera v sobotu?', 'Jana Nováková', 'Ahoj, máte v sobotu večer čas? Chceli by sme vás pozvať na večeru, konečne sme dok…', 'unread'],
+  ['5 Rust roles that match your profile', 'Emma from TalentHub', 'Hi there! We found 5 new Rust roles that match your profile: Senior Rust En…', 'unread clip new'],
+  ['Faktúra 2026/11', 'Tomáš Kováč', 'Dobrý deň, v prílohe posielam faktúru za vedenie účtovníctva za november. Splatnosť je…', 'unread clip'],
+  ['Partnership opportunity', 'Lukas Berger', 'Hello, I came across your work and I think there’s a good fit with a client of ours wh…', 'unread new', null, 'lukas'],
+  ['Chata cez Silvestra', 'Peter Horváth', 'Čau, chata je na Silvestra voľná, takže to platí. Kľúče si vyzdvihnem v piatok. Mapu s ce…', 'read clip'],
+  ['Moodboard for the new site', 'Maria Chen', 'Hi, I put together a first moodboard for the redesign: calm blues, lots of white space, a…', 'read clip'],
+];
+
+// Their mail on their page, under its dates, each with the drawer it's in.
+const THEIRS = {
+  maria: [
+    ['Yesterday'],
+    ['Contract for the redesign', 'Maria Chen', ROWS[1][2], 'unread clip sel', 'Inbox'],
+    ['Last week'],
+    ['Moodboard for the new site', 'Maria Chen', ROWS[8][2], 'read clip', 'Inbox'],
+    ['December 2026'],
+    ['Proposal: website redesign', 'Maria Chen', 'Hi, As promised, here’s our proposal for the redesign. It covers the marketing site, the…', 'read clip three', 'Archive'],
+  ],
+  lukas: [
+    ['Yesterday'],
+    ['Partnership opportunity', 'Lukas Berger', ROWS[6][2], 'unread new sel', 'Inbox'],
+  ],
+};
+
+function rowHtml([subj, who, pv, flags, badge], target) {
+  const f = new Set(flags.split(' '));
+  const cls = ['row', f.has('unread') ? 'unread' : 'read', f.has('sel') ? 'sel' : ''].join(' ');
+  const t = target ? ' hover-target' : '';
+  const sender = f.has('new') ? `<b class="new${t}">${svg('help')}${who}</b>` : `<b class="${t.trim()}">${who}</b>`;
+  return `<div class="${cls}"><div class="subj">${subj}${f.has('three') ? '<span class="n">3</span>' : ''}${f.has('clip') ? svg('clip') : ''}`
+    + `${badge ? `<span class="badge">${badge}</span>` : ''}</div>`
+    + `<div class="pv">${sender}${svg('chev')}<span>${pv}</span></div>${f.has('unread') ? '<div class="fold"></div>' : ''}</div>`;
+}
+
+// The mouse: macOS's arrow.
+const CURSOR = `<svg class="cursor" viewBox="0 0 22 26"><path d="M2 1.5 L2 20 L6.6 15.8 L9.6 22.8 L13 21.3 L10 14.4 L16.2 14.4 Z" fill="black" stroke="white" stroke-width="1.6" stroke-linejoin="round"/></svg>`;
+
+function page(shown, v, mode) {
+  const who = shown.endsWith('-new') ? 'lukas' : 'maria';
+  if (shown.startsWith('hover')) {
+    // The row of whoever it is second from the top, the mouse on their name.
+    const rows = ROWS.filter((r) => r[5] !== who);
+    rows.splice(1, 0, ROWS.find((r) => r[5] === who));
+    const c = cardPalette(v, mode, 'hover');
+    return `<div class="col"><div class="title"><span>Sort through${UNDERLINE}</span></div>`
+      + rows.map((r, i) => rowHtml(r, i === 1)).join('') + `</div>${contactCard('hover', who, c, mode)}${CURSOR}`;
+  }
+  const c = cardPalette(v, mode, 'page');
+  const list = THEIRS[who].map((r, i) => r.length === 1 ? `<div class="heading${i ? ' later' : ''}">${r[0].toUpperCase()}</div>` : rowHtml(r, false)).join('');
+  return `<div class="col">${contactCard('page', who, c, mode)}${list}</div>`;
+}
+
+// Today's drawers: the Inbox's, or Contacts' (Approved pulled out on Maria's page, New senders
+// on Lukas's).
+function drawers(shown, mode) {
+  const p = PAGE[mode];
+  const empty = `--front:${css(p.emptyFront)};--on:${css(p.heading)};--edge:${css(p.border)}`;
+  const sort = `--front:${css(p.sortFront)};--on:${css(p.sortText)}`;
+  const caps = (keys) => `<span class="caps">${keys.map((k) => `<span class="cap">${k}</span>`).join('')}</span>`;
+  const dr = (style, inner, cls = '', width = '') => `<div class="dr ${cls}" style="${style}${width ? `;width:${width}px` : ''}">${inner}</div>`;
+  let row;
+  if (shown.startsWith('hover')) {
+    row = dr(empty, `<span class="name">Archive</span>${caps(['A'])}`, 'fixed', 235.3)
+      + dr(sort, `<span class="name">Sort through</span><span class="cnt">10</span>${caps(['S'])}`, 'on')
+      + dr(`--front:${css(p.backFront)};--on:${css(p.backText)}`, `<span class="name">Get back to</span><span class="cnt">1</span>${caps(['D'])}`)
+      + dr(empty, `${svg('shield')}${caps(['X'])}`, 'small', 73.1)
+      + dr(empty, `${svg('ban')}${caps(['E'])}`, 'small', 73.1)
+      + dr(empty, `${svg('trash')}${caps(['⌫'])}`, 'small', 73.1);
+  } else {
+    const news = shown.endsWith('-new');
+    row = dr(empty, `<span class="name">Approved</span><span class="cnt">14</span>${caps(['⌘', '⇧', 'A'])}`, news ? '' : 'on')
+      + dr(sort, `<span class="name">New senders</span><span class="cnt">2</span>${caps(['⌘', '⇧', 'S'])}`, news ? 'on' : '')
+      + dr(empty, `<span class="name">Blocked</span><span class="cnt">1</span>${caps(['⌘', '⇧', 'D'])}`)
+      + dr(empty, `${svg('shield')}${caps(['⌘', '⇧', 'X'])}`, 'small', 125.3);
+  }
+  return `<div class="mist"></div><div class="float"><div class="drawers">${row}</div></div>`;
+}
+
+function win(v, mode, shown, width, height) {
+  const contacts = shown.startsWith('page');
+  return `<div class="win" style="${pageVars(mode)};--pill:${css(TAB_PILL[mode])};width:${width}px;height:${height}px">`
+    + `${bar(contacts ? 'Contacts' : 'Inbox', contacts ? 'Contacts' : '')}`
+    + `<div class="page">${page(shown, v, mode)}${drawers(shown, mode)}</div></div>`;
+}
+
+// The card over a page, where hover_card.rs puts it: 14 under the mouse, its left edge 28 to the
+// left of it. The mouse rests on the name a little way in.
+function placeCards(root) {
+  root.querySelectorAll('.win').forEach((w) => {
+    const pageEl = w.querySelector(':scope > .page');
+    const target = w.querySelector('.hover-target');
+    const card = w.querySelector('.cc.k-hover');
+    const cursor = w.querySelector('.cursor');
+    if (!pageEl || !target || !card || !cursor) return;
+    const pr = pageEl.getBoundingClientRect();
+    const scale = pr.width / pageEl.offsetWidth || 1;
+    const tr = target.getBoundingClientRect();
+    const x = (tr.left - pr.left) / scale + Math.min(46, tr.width / scale * 0.55);
+    const y = (tr.top - pr.top) / scale + tr.height / scale * 0.5;
+    cursor.style.left = `${x - 2}px`;
+    cursor.style.top = `${y - 1.5}px`;
+    const left = Math.max(8, Math.min(pageEl.offsetWidth - 408, x - 28));
+    card.style.left = `${left}px`;
+    card.style.top = `${y + 14}px`;
+  });
+}
+
+// ---- What changes in the code ----
+function code(v, mode) {
+  if (v.now) {
+    return mode === 'light'
+      ? '<span class="c">// Today: both cards on Theme::sheet, oklch(0.996, 0.002, 88.);\n// the floating one with Theme::border and theme::sheet_shadow,\n// their page\'s with theme::card_shadow and no edge.</span>'
+      : '<span class="c">// Today: Theme::sheet, oklch(0.250, 0.006, 70.), in the dark.</span>';
+  }
+  const chip = (c) => `<span class="chip" style="background:${css(c)}"></span>`;
+  const line = (name, c, note = '') => `${chip(c)}${name}: ${rust(c)},${note ? ` <span class="c">// ${note}</span>` : ''}`;
+  const kind = v.where === 'hover' ? 'hover' : 'page';
+  const c = cardPalette(v, mode, 'hover');
+  const out = [`<span class="c">// Theme::${mode}, new: the contact's card (contact_card.rs)</span>`];
+  out.push(line('contact_card', c.card, v.fill === 'band' ? 'the band behind who they are' : v.fill === 'gradient' ? 'its top' : ''));
+  if (v.fill === 'gradient') out.push(line('contact_card_bottom', c.bottom, 'its bottom, in Oklab'));
+  if (v.edge === 'blue') out.push(line('contact_card_edge', c.blueEdge, 'round both'));
+  if (v.edge === 'soft') out.push(line('contact_card_edge', c.softEdge, 'round the floating one'));
+  if (v.fill !== 'band') out.push(line('contact_card_rule', c.rule, 'the line between who and where'));
+  out.push(line('contact_card_hover', c.hover, 'a switch segment, a button, under the mouse'));
+  if (v.fill !== 'band') {
+    if (v.buttons === 'tint') out.push(line('contact_card_button', c.button, 'Edit, Approve, Block, their keycaps'));
+    if (v.buttons === 'clear') out.push('<span class="c">// the buttons: no fill</span>');
+    out.push(line('contact_card_button_edge', c.buttonEdge, 'their outline, and the switch\'s'));
+    if (v.ink === 'blue') {
+      out.push(line('contact_card_text', c.text, 'the name, the language'));
+      out.push(line('contact_card_secondary', c.secondary, 'company, addresses, what it means'));
+      out.push(line('contact_card_placeholder', c.placeholder, '"primary", the dots'));
+      out.push(line('contact_card_icon', c.icon, 'Edit\'s pen'));
+    }
+  }
+  if (v.shadow === 'blue') out.push(line('contact_card_shadow', c.shadow, 'for sheet_shadow and card_shadow on it'));
+  if (mode === 'dark') {
+    out.push('', '<span class="c">// contact_card.rs</span>');
+    const fill = v.fill === 'gradient'
+      ? 'linear_gradient(180., stop(contact_card, 0.), stop(contact_card_bottom, 1.))'
+      : v.fill === 'band' ? 'theme.sheet; who they are on a div .bg(theme.contact_card), no rule' : 'theme.contact_card';
+    out.push(`<span class="c">// sheet .bg(${fill})</span>`);
+    if (kind === 'hover') out.push('<span class="c">// Kind::Hover only: their page\'s card stays .bg(theme.sheet)</span>');
+    out.push(`<span class="c">// edge: ${{ soft: 'the floating card\'s border_color(contact_card_edge)', blue: 'border_1() on both, contact_card_edge', none: 'none: the floating card loses its border_1()' }[v.edge]}</span>`);
+    if (v.fill !== 'band') out.push('<span class="c">// switch, hover_edit, ui::key_button: the card\'s colors in place of\n// sheet, border, hover (a ButtonKind or key_button\'s colors passed in)</span>');
+  }
+  return out.join('\n');
+}
+
+// ---- State ----
+const store = {
+  get(key, fallback) { try { return localStorage.getItem('cardblue:' + key) ?? fallback; } catch { return fallback; } },
+  set(key, value) { try { localStorage.setItem('cardblue:' + key, value); } catch {} },
+};
+const SHOWN = ['hover', 'hover-new', 'page', 'page-new'];
+const state = {
+  pick: store.get('pick', 'sky'),
+  theme: store.get('theme', 'light'),
+  shown: store.get('shown', 'hover'),
+  width: store.get('width', 'fit'),
+  view: store.get('view', 'one'),
+  tuned: null,
+};
+{
+  const hash = location.hash.slice(1);
+  if (hash) {
+    const dark = hash.endsWith('-dark');
+    const id = dark ? hash.slice(0, -5) : hash;
+    if (id === 'all') state.view = 'all';
+    else if (VARIANTS.some((v) => v.id === id)) { state.pick = id; state.view = 'one'; }
+    state.theme = dark ? 'dark' : 'light';
+  }
+  const query = new URLSearchParams(location.search);
+  if (SHOWN.includes(query.get('shown'))) state.shown = query.get('shown');
+}
+if (!VARIANTS.some((v) => v.id === state.pick)) state.pick = 'sky';
+if (!SHOWN.includes(state.shown)) state.shown = 'hover';
+
+const picked = () => VARIANTS.find((v) => v.id === state.pick);
+const current = () => state.tuned ?? picked();
+
+function windowWidth() {
+  if (state.width !== 'fit') return +state.width;
+  return Math.max(900, Math.min(1280, Math.floor(document.getElementById('stage').clientWidth)));
+}
+
+function renderItems() {
+  document.getElementById('items').innerHTML = VARIANTS.map((v, i) => {
+    const light = cardPalette(v, 'light', 'hover'), dark = cardPalette(v, 'dark', 'hover');
+    const sw = `<i style="background:${css(PAGE.light.background)}"></i><i style="background:${css(light.card)}"></i><i style="background:${css(dark.card)}"></i>`;
+    const on = v.id === state.pick && state.view === 'one';
+    return `<button class="item${on ? ' on' : ''}" data-id="${v.id}"><div class="top"><span class="num">${i}</span>`
+      + `<span class="name">${v.name}${state.tuned && v.id === state.pick ? ' (tuned)' : ''}</span><span class="swatch">${sw}</span></div>`
+      + `<p class="tagline">${v.tagline}</p></button>`;
+  }).join('');
+}
+
+function syncTune() {
+  const v = current();
+  const tune = document.querySelector('.tune');
+  tune.style.opacity = v.now ? 0.45 : 1;
+  tune.style.pointerEvents = v.now ? 'none' : '';
+  document.getElementById('tune-mode').textContent = state.theme === 'dark' ? 'the dark card' : 'the light card';
+  if (v.now) return;
+  const [l, c, h] = v[state.theme];
+  const L = document.getElementById('t-l');
+  L.min = state.theme === 'dark' ? 0.22 : 0.90;
+  L.max = state.theme === 'dark' ? 0.36 : 0.995;
+  L.value = l; document.getElementById('o-l').textContent = l.toFixed(3);
+  document.getElementById('t-c').value = c; document.getElementById('o-c').textContent = c.toFixed(3);
+  document.getElementById('t-h').value = h; document.getElementById('o-h').textContent = Math.round(h);
+  for (const key of ['fill', 'edge', 'buttons', 'ink', 'shadow', 'where']) document.getElementById('t-' + key).value = v[key];
+}
+
+function fit() {
+  document.querySelectorAll('.thumb').forEach((thumb) => {
+    const w = thumb.firstElementChild;
+    const s = thumb.clientWidth / 1280;
+    w.style.transform = `scale(${s})`;
+    thumb.style.height = `${820 * s}px`;
+  });
+  placeCards(document.getElementById('all'));
+}
+
+function render() {
+  faceId = 0;
+  document.body.classList.toggle('dark-ui', state.theme === 'dark');
+  document.body.classList.toggle('all', state.view === 'all');
+  for (const [seg, value] of [['seg-theme', state.theme], ['seg-shown', state.shown], ['seg-width', state.width], ['seg-view', state.view]]) {
+    document.querySelectorAll(`#${seg} button`).forEach((b) => b.classList.toggle('on', b.dataset.v === value));
+  }
+  renderItems();
+  if (state.view === 'all') {
+    document.getElementById('all').innerHTML = VARIANTS.map((v) => {
+      const shown = v.id === state.pick && state.tuned ? state.tuned : v;
+      return `<div class="card${v.id === state.pick ? ' on' : ''}" data-id="${v.id}"><div class="pair">`
+        + `<div class="thumb">${win(shown, 'light', state.shown, 1280, 820)}</div><div class="thumb">${win(shown, 'dark', state.shown, 1280, 820)}</div></div>`
+        + `<h3>${v.name}${shown !== v ? ' (tuned)' : ''}</h3><p>${v.tagline}</p></div>`;
+    }).join('');
+    fit();
+  } else {
+    const v = current();
+    document.getElementById('s-name').textContent = picked().name + (state.tuned ? ' (tuned)' : '');
+    document.getElementById('s-by').textContent = picked().tagline;
+    document.getElementById('s-win').innerHTML = win(v, state.theme, state.shown, windowWidth(), 780);
+    placeCards(document.getElementById('s-win'));
+    document.getElementById('s-light').innerHTML = code(v, 'light');
+    document.getElementById('s-dark').innerHTML = code(v, 'dark');
+  }
+  syncTune();
+  const query = state.shown === 'hover' ? '' : `?shown=${state.shown}`;
+  history.replaceState(null, '', location.pathname + query + (state.view === 'all' ? '#all' : '#' + state.pick) + (state.theme === 'dark' ? '-dark' : ''));
+}
+
+function pick(id) {
+  state.pick = id; state.tuned = null; state.view = 'one';
+  store.set('pick', id); store.set('view', 'one');
+  render();
+  window.scrollTo({ top: 0, behavior: 'smooth' });
+}
+
+for (const [id, key] of [['seg-theme', 'theme'], ['seg-shown', 'shown'], ['seg-width', 'width'], ['seg-view', 'view']]) {
+  document.getElementById(id).addEventListener('click', (event) => {
+    const button = event.target.closest('button');
+    if (!button) return;
+    state[key] = button.dataset.v;
+    store.set(key, state[key]);
+    render();
+  });
+}
+document.getElementById('items').addEventListener('click', (event) => {
+  const item = event.target.closest('.item');
+  if (item) pick(item.dataset.id);
+});
+document.getElementById('all').addEventListener('click', (event) => {
+  const card = event.target.closest('.card');
+  if (card) pick(card.dataset.id);
+});
+
+function tune(change) {
+  const base = state.tuned ?? structuredClone(picked());
+  change(base);
+  state.tuned = base;
+  render();
+}
+const setBlue = (i) => (event) => tune((v) => { v[state.theme] = v[state.theme].map((x, j) => j === i ? +event.target.value : x); });
+document.getElementById('t-l').addEventListener('input', setBlue(0));
+document.getElementById('t-c').addEventListener('input', setBlue(1));
+document.getElementById('t-h').addEventListener('input', setBlue(2));
+for (const key of ['fill', 'edge', 'buttons', 'ink', 'shadow', 'where']) {
+  document.getElementById('t-' + key).addEventListener('change', (event) => tune((v) => { v[key] = event.target.value; }));
+}
+document.getElementById('reset').addEventListener('click', () => { state.tuned = null; render(); });
+
+document.addEventListener('keydown', (event) => {
+  if (event.target.closest('input, select') || event.metaKey || event.ctrlKey || event.altKey) return;
+  const i = VARIANTS.findIndex((v) => v.id === state.pick);
+  if (event.key === 'ArrowRight') { pick(VARIANTS[Math.min(VARIANTS.length - 1, i + 1)].id); event.preventDefault(); }
+  if (event.key === 'ArrowLeft') { pick(VARIANTS[Math.max(0, i - 1)].id); event.preventDefault(); }
+});
+
+const header = document.querySelector('header');
+new ResizeObserver(() => document.documentElement.style.setProperty('--header', header.offsetHeight + 'px')).observe(header);
+let resizing;
+window.addEventListener('resize', () => {
+  cancelAnimationFrame(resizing);
+  resizing = requestAnimationFrame(() => (state.view === 'all' ? fit() : state.width === 'fit' && render()));
+});
+document.fonts.ready.then(render);
+render();
+</script>
+</body>
+</html>
