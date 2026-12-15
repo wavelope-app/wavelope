@@ -1,0 +1,872 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Waterway: the drawers off, on faint pills</title>
+<!--
+  The drawers along the bottom of the page (root/drawers.rs) as they are now: each a pill as a
+  tab is (ui_px(32) high, TOOLBAR_TEXT 16, medium, toolbar_text), the open one on the open tab's
+  pill (tab_pill, theme::pill_shadow), the others bare, GAP 4 apart; their colors only on their
+  counts, a circle each; the key in a keycap. The operator's ask: the drawers that aren't open
+  on a faint pill of their own, and perhaps a little more room between them.
+
+  Nine ways, presets of what Tune changes: what's under a drawer that isn't open (nothing, a
+  faint field a step under the page, a ghost of the open one's sheet, or a faint tint of its own
+  count's color), how strong, its edge (none, a hairline, pressed in, a soft shadow), how far
+  apart they are, the room inside them, and whether the toolbar's tabs get the same. "Now" is
+  the drawers as they are, for comparison.
+
+  The window is the app's at 1:1, Linen (theme.rs, OKLCH), Atkinson Hyperlegible Next from
+  assets/fonts/, the toolbar (ui.rs: TOOLBAR_HEIGHT 56, the tabs' pill ui_px(32), 13 either side,
+  4 apart), the lists (sample mail, src/sample.rs) and Contacts' index. The drawers are each
+  tab's (navigation.rs `drawer_row`) with their keys (`Drawer::key`), laid out as `render_row`
+  has them: the named ones centered, the icons at the right end, 12 in, 18 between the groups.
+
+  ← → step through; Tune changes the one picked. The tabs in the window's toolbar switch the
+  page; a click on a drawer opens it there; the mouse over one shows its hover. Under the
+  window: the four tabs' drawers side by side, then what would change in the code. "All" shows
+  every way's drawers. #whisper, #whisper-dark, ?tab=news and ?counts=done open one directly;
+  what's picked is kept in localStorage.
+-->
+<style>
+  @font-face { font-family: 'Waterway Sans'; src: url('../assets/fonts/AtkinsonHyperlegibleNext-Regular.ttf'); font-weight: 400; }
+  @font-face { font-family: 'Waterway Sans'; src: url('../assets/fonts/AtkinsonHyperlegibleNext-Medium.ttf'); font-weight: 500; }
+  @font-face { font-family: 'Waterway Sans'; src: url('../assets/fonts/AtkinsonHyperlegibleNext-SemiBold.ttf'); font-weight: 600; }
+  @font-face { font-family: 'Waterway Sans'; src: url('../assets/fonts/AtkinsonHyperlegibleNext-Bold.ttf'); font-weight: 700; }
+
+  /* The page around the window: neutral grey, so it doesn't tint what's judged. */
+  :root {
+    color-scheme: light;
+    --bg: oklch(0.935 0 0); --ink: oklch(0.250 0 0); --muted: oklch(0.500 0 0);
+    --card: oklch(0.990 0 0); --line: oklch(0.860 0 0); --pick: oklch(0.580 0.160 250);
+    font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", system-ui, sans-serif;
+  }
+  body.dark-ui {
+    color-scheme: dark;
+    --bg: oklch(0.150 0 0); --ink: oklch(0.880 0 0); --muted: oklch(0.640 0 0);
+    --card: oklch(0.195 0 0); --line: oklch(0.300 0 0); --pick: oklch(0.720 0.140 240);
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--ink); }
+  header {
+    position: sticky; top: 0; z-index: 20;
+    display: flex; align-items: center; gap: 10px 18px; flex-wrap: wrap;
+    padding: 12px 24px; background: color-mix(in oklab, var(--bg) 90%, transparent);
+    backdrop-filter: blur(12px); -webkit-backdrop-filter: blur(12px); border-bottom: 1px solid var(--line);
+  }
+  header h1 { margin: 0 6px 0 0; font-size: 17px; font-weight: 650; }
+  .control { display: inline-flex; align-items: center; gap: 7px; font-size: 12.5px; color: var(--muted); }
+  .segmented { display: inline-flex; border: 1px solid var(--line); border-radius: 8px; overflow: hidden; }
+  .segmented button {
+    border: 0; background: transparent; color: var(--ink); font: inherit; font-size: 12.5px;
+    padding: 5px 10px; cursor: pointer; white-space: nowrap;
+  }
+  .segmented button + button { border-left: 1px solid var(--line); }
+  .segmented button.on { background: var(--ink); color: var(--bg); }
+
+  main { display: flex; gap: 24px; padding: 20px 24px 60px; align-items: flex-start; }
+  nav {
+    flex: 0 0 290px; display: flex; flex-direction: column; gap: 7px;
+    position: sticky; top: calc(var(--header, 56px) + 20px); max-height: calc(100vh - var(--header, 56px) - 40px);
+    overflow-y: auto; padding: 2px 4px 20px 2px; scrollbar-width: thin;
+  }
+  nav p.intro { margin: 0 2px 4px; font-size: 13px; line-height: 1.5; color: var(--muted); }
+  #items { display: flex; flex-direction: column; gap: 7px; }
+  .item {
+    text-align: left; font: inherit; color: inherit; background: var(--card);
+    border: 1px solid var(--line); border-radius: 12px; padding: 9px 12px 10px; cursor: pointer;
+  }
+  .item.on { border-color: var(--pick); box-shadow: 0 0 0 2px color-mix(in oklab, var(--pick) 35%, transparent); cursor: default; }
+  .item .top { display: flex; align-items: center; gap: 9px; }
+  .item .num { font-size: 12px; font-weight: 700; color: var(--muted); min-width: 10px; }
+  .item .name { font-size: 14.5px; font-weight: 600; flex: 1; }
+  .item .tagline { display: none; margin: 5px 0 0; font-size: 12.5px; line-height: 1.45; color: var(--muted); }
+  .item.on .tagline { display: block; }
+  .mini { display: inline-flex; gap: 3px; align-items: center; padding: 3px; border-radius: 7px; }
+  .mini i { display: block; width: 16px; height: 9px; border-radius: 99px; }
+
+  .tune { margin-top: 10px; padding: 11px 12px 12px; border: 1px solid var(--line); border-radius: 12px; background: var(--card); display: grid; gap: 8px; }
+  .tune h3 { margin: 0; font-size: 13px; font-weight: 650; display: flex; align-items: center; justify-content: space-between; }
+  .tune h3 button { font: inherit; font-size: 11.5px; font-weight: 500; color: var(--muted); background: none; border: 1px solid var(--line); border-radius: 6px; padding: 2px 7px; cursor: pointer; }
+  .tune label { display: grid; grid-template-columns: 78px 1fr 34px; align-items: center; gap: 8px; font-size: 12px; color: var(--muted); }
+  .tune label.pick { grid-template-columns: 78px 1fr; }
+  .tune input[type=range] { width: 100%; accent-color: var(--pick); }
+  .tune output { font-size: 12px; color: var(--ink); text-align: right; font-variant-numeric: tabular-nums; }
+  .tune select { font: inherit; font-size: 12px; color: var(--ink); background: var(--bg); border: 1px solid var(--line); border-radius: 6px; padding: 2px 4px; min-width: 0; }
+  .tune label.off { opacity: 0.4; pointer-events: none; }
+
+  #stage { flex: 1; min-width: 0; }
+  .stage-title { display: flex; align-items: baseline; gap: 10px; min-height: 40px; margin: 0 2px 12px; flex-wrap: wrap; }
+  .stage-title h2 { margin: 0; font-size: 19px; font-weight: 600; white-space: nowrap; }
+  .stage-title .by { font-size: 13px; line-height: 1.45; color: var(--muted); max-width: 900px; }
+  .scroller { overflow-x: auto; padding: 6px 24px 30px; margin: -6px -24px -10px; }
+  h4.sub { margin: 18px 2px 8px; font-size: 12px; font-weight: 600; letter-spacing: 0.04em; text-transform: uppercase; color: var(--muted); }
+  .strips { display: grid; gap: 10px; }
+  .strip-label { font-size: 12.5px; color: var(--muted); margin: 0 2px 4px; }
+  .strip { position: relative; overflow: hidden; border-radius: 9px; box-shadow: 0 0 0 0.5px oklch(0 0 0 / 0.45), 0 6px 18px oklch(0 0 0 / 0.14); }
+  .strip > .win { position: absolute; left: 0; bottom: 0; box-shadow: none; border-radius: 0; }
+  .strip.top > .win { top: 0; bottom: auto; }
+  .below { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 16px; margin-top: 8px; }
+  @media (max-width: 1300px) { .below { grid-template-columns: 1fr; } }
+  .panel h4 { margin: 0 2px 6px; font-size: 12px; font-weight: 600; letter-spacing: 0.04em; text-transform: uppercase; color: var(--muted); }
+  pre {
+    margin: 0; padding: 10px 12px; border-radius: 8px; background: var(--card);
+    border: 1px solid var(--line); font: 12px/1.55 ui-monospace, "SF Mono", Menlo, monospace;
+    white-space: pre-wrap; word-break: break-word; color: var(--ink);
+  }
+  pre .c { color: var(--muted); }
+  pre .chip { display: inline-block; width: 10px; height: 10px; border-radius: 50%; vertical-align: -1px; margin-right: 6px; box-shadow: 0 0 0 1px oklch(0 0 0 / 0.2); }
+
+  /* All: every way's drawers */
+  #all { display: none; }
+  body.all #all { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 560px), 1fr)); gap: 22px; }
+  body.all #single { display: none; }
+  .card { background: var(--card); border: 1px solid var(--line); border-radius: 14px; padding: 12px; cursor: pointer; }
+  .card:hover { border-color: color-mix(in oklab, var(--pick) 60%, var(--line)); }
+  .card.on { border-color: var(--pick); box-shadow: 0 0 0 2px color-mix(in oklab, var(--pick) 35%, transparent); }
+  .card .strips { gap: 7px; }
+  .card .strip { border-radius: 6px; box-shadow: 0 0 0 0.5px oklch(0 0 0 / 0.35); }
+  .card h3 { margin: 10px 2px 2px; font-size: 14px; }
+  .card p { margin: 0 2px; font-size: 12.5px; line-height: 1.45; color: var(--muted); }
+
+  /* ---- The app's window (Linen) ---- */
+  .win {
+    position: relative; overflow: hidden; border-radius: 12px; flex: none;
+    display: flex; flex-direction: column;
+    background: var(--background); color: var(--text);
+    font-family: 'Waterway Sans', -apple-system, system-ui, sans-serif;
+    box-shadow: 0 0 0 0.5px oklch(0 0 0 / 0.55), 0 10px 30px oklch(0 0 0 / 0.22);
+    user-select: none; -webkit-user-select: none;
+  }
+  .bar {
+    position: relative; z-index: 5; flex: none; height: 56px;
+    display: flex; align-items: center; justify-content: center; padding: 0 194px; color: var(--toolbar-text);
+  }
+  .lights { position: absolute; left: 20px; top: 22px; display: flex; gap: 8px; }
+  .lights i { width: 12px; height: 12px; border-radius: 50%; display: block; box-shadow: inset 0 0 0 0.5px oklch(0 0 0 / 0.15); }
+  .lights i:nth-child(1) { background: oklch(0.694 0.196 26); }
+  .lights i:nth-child(2) { background: oklch(0.835 0.161 81); }
+  .lights i:nth-child(3) { background: oklch(0.728 0.217 145); }
+  .tabs { display: flex; align-items: center; gap: var(--tabgap, 4px); }
+  .tab {
+    flex: none; height: 33.6px; padding: 0 13px; border-radius: 999px; cursor: pointer;
+    display: inline-flex; align-items: center; white-space: nowrap; font-size: 16.8px; font-weight: 500;
+  }
+  .tab.open { background: var(--pill); color: var(--pill-text); box-shadow: var(--pill-shadow); }
+  .icons { position: absolute; right: 12px; top: 0; bottom: 0; display: flex; align-items: center; gap: 4px; }
+  .icons span { width: 34px; height: 32px; border-radius: 8px; display: grid; place-items: center; color: var(--toolbar-text); }
+  .icons svg { width: 19px; height: 19px; }
+
+  .page { position: relative; flex: 1; min-height: 0; background: var(--background); overflow: hidden; }
+  .page::before {
+    content: ""; position: absolute; z-index: 4; left: 0; right: 0; top: 0; height: 22px; pointer-events: none;
+    background: linear-gradient(to bottom in oklab, var(--background), color-mix(in oklab, var(--background) 0%, transparent));
+  }
+  .col { width: 880px; max-width: calc(100% - 48px); margin: 0 auto; padding-top: 40px; }
+  .title { position: relative; padding-top: 4px; display: flex; justify-content: center; margin-bottom: 26px; }
+  .title span { position: relative; font-size: 33.6px; line-height: 42px; font-weight: 700; color: var(--heading); white-space: nowrap; }
+  .title svg { position: absolute; left: -3px; right: -3px; bottom: -8px; width: calc(100% + 6px); height: 11.5px; transform: rotate(-1deg); overflow: visible; }
+
+  .dates { display: flex; align-items: center; gap: 14px; padding: 4px 0 14px 28px; font-size: 16.8px; line-height: 23.1px; color: var(--secondary); text-transform: uppercase; }
+  .dates::after { content: ""; flex: 1; height: 1px; background: var(--separator); }
+  .row {
+    position: relative; margin-bottom: 8px; padding: 16px 28px 15px; display: flex; flex-direction: column; gap: 2px;
+    background: var(--sheet); box-shadow: var(--card-shadow);
+  }
+  .row.unread { clip-path: polygon(0 0, calc(100% - 20px) 0, 100% 20px, 100% 100%, 0 100%); }
+  .fold { position: absolute; right: 0; top: 0; width: 20px; height: 20px; }
+  .fold::before {
+    content: ""; position: absolute; inset: 0; clip-path: polygon(0 0, 0 100%, 100% 100%);
+    background: linear-gradient(225deg in oklab, var(--fold-light), var(--fold));
+  }
+  .row .subj { display: flex; align-items: center; gap: 8px; font-size: 19.95px; line-height: 28.35px; white-space: nowrap; overflow: hidden; }
+  .row .subj > span:first-child { overflow: hidden; text-overflow: ellipsis; }
+  .row.unread .subj { font-weight: 600; }
+  .row .subj .n { font-size: 13px; font-weight: 600; line-height: 1; padding: 3px 6px; border-radius: 6px; border: 1.5px solid var(--secondary); color: var(--secondary); }
+  .row .subj svg { width: 17px; height: 17px; color: var(--secondary); flex: none; }
+  .row .pv { display: flex; align-items: center; gap: 7px; font-size: 17.85px; line-height: 26.25px; color: var(--secondary); white-space: nowrap; overflow: hidden; }
+  .row .pv b { font-weight: 400; color: var(--heading); flex: none; }
+  .row .pv b.new { color: var(--new-sender); display: inline-flex; align-items: center; gap: 6px; }
+  .row .pv b.new svg { width: 20px; height: 20px; }
+  .row .pv > svg { width: 13px; height: 13px; flex: none; color: var(--placeholder); }
+  .row .pv span { overflow: hidden; text-overflow: ellipsis; }
+  .row.sel::before { content: ""; position: absolute; left: 13px; top: 27px; width: 8px; height: 8px; border-radius: 50%; background: var(--selection-dot); }
+
+  .letter { display: flex; align-items: center; gap: 14px; padding: 26px 0 10px 28px; font-size: 15.75px; line-height: 23.1px; color: var(--heading); }
+  .letter.first { padding-top: 4px; }
+  .letter::after { content: ""; flex: 1; height: 1px; background: var(--separator); }
+  .ccard { position: relative; height: 76px; margin-bottom: 8px; padding: 0 28px; display: flex; align-items: center; gap: 16px; background: var(--sheet); box-shadow: var(--card-shadow); }
+  .ccard.sel::before { content: ""; position: absolute; left: 10px; top: 34px; width: 8px; height: 8px; border-radius: 50%; background: var(--selection-dot); }
+  .ccard .face { flex: none; width: 44px; height: 44px; border-radius: 50%; }
+  .ccard .who { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+  .ccard .who b { font-size: 18.9px; line-height: 25.2px; font-weight: 600; color: var(--text); }
+  .ccard .who span { font-size: 14.7px; line-height: 21px; color: var(--secondary); }
+  .badge { flex: none; padding: 1px 6px; border-radius: 5px; font-size: 11.55px; line-height: 16.8px; font-weight: 600; background: var(--news); color: var(--news-text); }
+
+  /* ---- The drawers (root/drawers.rs `render_row`, `render_drawer`) ---- */
+  /* Over the row the page fades in, as under the toolbar: FADE 22, then the page, 56. */
+  .backdrop {
+    position: absolute; z-index: 2; left: 0; right: 0; bottom: 0; height: 78px; pointer-events: none;
+    background: linear-gradient(to bottom in oklab, color-mix(in oklab, var(--background) 0%, transparent), var(--background) 22px);
+  }
+  .drow {
+    position: absolute; z-index: 3; left: 12px; right: 12px; bottom: 0; height: 56px;
+    display: flex; align-items: center; gap: 18px;
+  }
+  .drow .side { flex: 1; }
+  .grp { display: flex; align-items: center; gap: var(--gap); flex: none; }
+  .grp.lone { flex: 1; justify-content: flex-end; }
+
+  .dw {
+    position: relative; flex: none; height: 33.6px; border-radius: 999px; cursor: pointer;
+    display: inline-flex; align-items: center; gap: 8px; white-space: nowrap;
+    padding: 0 7px 0 var(--pad); font-size: 16.8px; font-weight: 500; color: var(--toolbar-text);
+    transition: background-color 120ms ease, box-shadow 120ms ease;
+  }
+  .dw.icon { padding-left: var(--ipad); }
+  .dw > svg.i { width: 19px; height: 19px; flex: none; }
+  /* Off: what Tune puts under it, and under the mouse a step more (as the toolbar's hover). */
+  .dw:not(.open) { background: var(--off-bg, transparent); box-shadow: var(--off-edge, none); }
+  .dw:not(.open):hover { background: var(--off-hover); box-shadow: var(--off-edge-hover, var(--off-edge, none)); }
+  .dw.open { background: var(--pill); color: var(--pill-text); box-shadow: var(--pill-shadow); }
+  /* The toolbar's tabs, the same, when Tune says so. */
+  .same .tab:not(.open) { background: var(--off-bg, transparent); box-shadow: var(--off-edge, none); }
+  .same .tab:not(.open):hover { background: var(--off-hover); }
+  .bare .tab:not(.open):hover { background: var(--hover); }
+
+  .cnt {
+    flex: none; display: inline-grid; place-items: center; min-width: 22px; height: 22px; padding: 0;
+    border-radius: 999px; font-size: 12.3px; font-weight: 700; line-height: 1;
+    font-variant-numeric: tabular-nums; background: var(--cbg); color: var(--cfg);
+  }
+  .cnt.wide { padding: 0 6px; }
+  .ck { flex: none; display: grid; place-items: center; color: var(--check); }
+  .ck svg { width: 17px; height: 17px; display: block; }
+  .cap {
+    flex: none; display: inline-grid; place-items: center; min-width: 19.95px; height: 19.95px; padding: 0 3px; border-radius: 5px;
+    border: 1px solid color-mix(in oklab, currentColor 30%, transparent); background: color-mix(in oklab, currentColor 6%, transparent);
+    font-size: 11.55px; font-weight: 600; color: color-mix(in oklab, currentColor 80%, transparent);
+  }
+</style>
+</head>
+<body>
+<header>
+  <h1>The drawers off, on faint pills</h1>
+  <span class="control">Appearance
+    <span class="segmented" id="seg-theme"><button data-v="light">Light</button><button data-v="dark">Dark</button></span>
+  </span>
+  <span class="control">Tab
+    <span class="segmented" id="seg-tab"><button data-v="inbox">Inbox</button><button data-v="writings">Writings</button><button data-v="news">News</button><button data-v="contacts">Contacts</button></span>
+  </span>
+  <span class="control">Drawers
+    <span class="segmented" id="seg-counts"><button data-v="some">Holding some</button><button data-v="done">Done with</button></span>
+  </span>
+  <span class="control">Window
+    <span class="segmented" id="seg-width"><button data-v="fit">Fit</button><button data-v="900">900</button><button data-v="1280">1280</button></span>
+  </span>
+  <span class="control">
+    <span class="segmented" id="seg-view"><button data-v="one">One</button><button data-v="all">All</button></span>
+  </span>
+</header>
+<main>
+  <nav>
+    <p class="intro">The drawers that aren't open on a pill of their own, faint, so the row reads as a set of drawers and the open one still stands out on its white pill; and a little more room between them. <kbd>←</kbd> <kbd>→</kbd> step through.</p>
+    <div id="items"></div>
+    <div class="tune">
+      <h3><span>Tune</span><button id="reset" title="Back to the way picked">Reset</button></h3>
+      <label class="pick">Under it <select id="t-fill">
+        <option value="none">Nothing, as now</option>
+        <option value="field">A field, a step under the page</option>
+        <option value="sheet">A ghost of the open one’s sheet</option>
+        <option value="own">Its count’s own color, faint</option>
+      </select></label>
+      <label id="l-strength">Strength <input type="range" id="t-strength" min="5" max="100" step="5"><output id="o-strength"></output></label>
+      <label class="pick">Edge <select id="t-edge">
+        <option value="none">None</option>
+        <option value="line">A hairline</option>
+        <option value="inset">Pressed in</option>
+        <option value="shadow">A soft shadow, as the open one’s</option>
+      </select></label>
+      <label id="l-edge">Edge <input type="range" id="t-edgeStrength" min="10" max="100" step="5"><output id="o-edgeStrength"></output></label>
+      <label>Apart <input type="range" id="t-gap" min="2" max="20" step="1"><output id="o-gap"></output></label>
+      <label>Inside <input type="range" id="t-pad" min="11" max="18" step="1"><output id="o-pad"></output></label>
+      <label class="pick">Tabs <select id="t-tabs">
+        <option value="bare">Bare, as now</option>
+        <option value="same">The same pills, as far apart</option>
+      </select></label>
+    </div>
+  </nav>
+  <section id="stage">
+    <div id="single">
+      <div class="stage-title"><h2 id="s-name"></h2><span class="by" id="s-by"></span></div>
+      <div class="scroller"><div id="s-win"></div></div>
+      <h4 class="sub">The four tabs’ drawers</h4>
+      <div class="strips" id="s-strips"></div>
+      <div class="below">
+        <div class="panel"><h4>root/drawers.rs</h4><pre id="s-layout"></pre></div>
+        <div class="panel"><h4>theme.rs, light and dark</h4><pre id="s-theme"></pre></div>
+      </div>
+    </div>
+    <div id="all"></div>
+  </section>
+</main>
+<script>
+// Each way: what's under a drawer that isn't open (none, field, sheet, own) and how strong (0 to
+// 100: from the page to the color it goes towards), its edge (none, line, inset, shadow) and how
+// strong, how far apart the drawers are (GAP), the room inside before a name (NAME_LEFT; an
+// icon's 3 less, as ICON_LEFT is now), and whether the toolbar's tabs get the same.
+const BASE = { fill: 'field', strength: 50, edge: 'none', edgeStrength: 50, gap: 10, pad: 13, tabs: 'bare' };
+const VARIANTS = [
+  { id: 'now', name: 'Now',
+    tagline: 'The drawers as they are: the open one on the tab’s white pill, the others bare (the toolbar’s hover under the mouse), 4 apart, 13 inside before a name.',
+    ...BASE, fill: 'none', gap: 4 },
+  { id: 'whisper', name: 'A whisper of a field',
+    tagline: 'Each drawer off on a field half a step under the page, no edge: the row reads as a set of drawers, the white pill of the open one stands out of it. 10 apart.',
+    ...BASE },
+  { id: 'deeper', name: 'A field, a little deeper',
+    tagline: 'The same field, as deep as the toolbar’s hover is now (hover goes a step deeper again). The pills are plainly there; the counts’ colors still lead. 10 apart.',
+    ...BASE, strength: 85 },
+  { id: 'hairline', name: 'A hairline',
+    tagline: 'No fill, a faint hairline round each, as an outlined button: the lightest way to show the pill’s shape. 10 apart.',
+    ...BASE, fill: 'none', edge: 'line', edgeStrength: 55 },
+  { id: 'both', name: 'A field and a hairline',
+    tagline: 'A very faint field with a fainter hairline round it: a shape that holds on the dark page too, where a field alone gets lost. 10 apart, a little more room inside.',
+    ...BASE, strength: 35, edge: 'line', edgeStrength: 35, pad: 14 },
+  { id: 'pressed', name: 'Pressed in',
+    tagline: 'A field with a soft shadow inside along its top, as if each drawer were set into the page; the open one lies on top of the page instead. 10 apart.',
+    ...BASE, strength: 60, edge: 'inset', edgeStrength: 55 },
+  { id: 'ghost', name: 'Ghosts of the open one',
+    tagline: 'Each drawer off on the open one’s own sheet, half there, with half its shadow: the same kind of pill, the open one fully lifted. 12 apart.',
+    ...BASE, fill: 'sheet', strength: 55, edge: 'shadow', edgeStrength: 40, gap: 12 },
+  { id: 'own', name: 'Their own tint',
+    tagline: 'Each drawer off faintly in its count’s color: Sort through a pale yellow, Get back to a pale red, the rest the gray field. Brings some of the old fronts back, very quietly. 10 apart.',
+    ...BASE, fill: 'own', strength: 30 },
+  { id: 'tabs', name: 'The tabs too',
+    tagline: 'The whisper of a field on the drawers and on the toolbar’s tabs that aren’t open, both rows as far apart: the top and the bottom of the window match.',
+    ...BASE, tabs: 'same' },
+  { id: 'roomy', name: 'Bare, only roomier',
+    tagline: 'No pill, for comparison: only more room, 14 apart and 15 inside, to see how much of the ask the room alone answers.',
+    ...BASE, fill: 'none', gap: 14, pad: 15 },
+];
+
+// Linen, theme.rs as it is.
+const THEME = {
+  light: {
+    background: [0.973, 0.008, 88], sheet: [0.996, 0.002, 88], shadow: [0.300, 0.040, 88, 0.11],
+    text: [0.250, 0.011, 78], heading: [0.440, 0.011, 78], secondary: [0.520, 0.011, 78],
+    placeholder: [0.700, 0.009, 78], separator: [0.923, 0.012, 88], border: [0.875, 0.014, 88],
+    hover: [0.945, 0.012, 88], dot: [0.760, 0.150, 82], toolbarText: [0.440, 0.011, 78],
+    pill: [0.996, 0.002, 88], pillText: [0.250, 0.011, 78], newSender: [0.540, 0.200, 305],
+    news: [0.560, 0.140, 240], newsText: [0.985, 0.008, 240], foldLight: [0.780, 0.100, 240], fold: [0.580, 0.160, 250],
+    yellow: [0.880, 0.155, 93], yellowText: [0.360, 0.080, 75], red: [0.635, 0.195, 27], redText: [0.990, 0.010, 25],
+    count: [0.905, 0.012, 88], countText: [0.400, 0.011, 78], check: [0.600, 0.170, 142],
+    strokes: { yellow: [0.840, 0.165, 88], red: [0.635, 0.195, 27], gray: [0.740, 0.012, 78], sent: [0.660, 0.160, 148], drafts: [0.300, 0.010, 78], newSenders: [0.540, 0.200, 305], spam: [0.540, 0.085, 55], blocked: [0.580, 0.190, 305], trash: [1, 0, 0] },
+    // What a field goes towards at 100: a step deeper than the toolbar's hover.
+    field: [0.925, 0.014, 88],
+  },
+  dark: {
+    background: [0.215, 0.005, 70], sheet: [0.250, 0.006, 70], shadow: [0, 0, 0, 0.45],
+    text: [0.880, 0.010, 85], heading: [0.770, 0.010, 80], secondary: [0.705, 0.011, 75],
+    placeholder: [0.530, 0.009, 75], separator: [0.295, 0.006, 70], border: [0.355, 0.007, 70],
+    hover: [0.265, 0.006, 70], dot: [0.820, 0.140, 86], toolbarText: [0.770, 0.010, 80],
+    pill: [0.290, 0.008, 70], pillText: [0.880, 0.010, 85], newSender: [0.740, 0.150, 305],
+    news: [0.560, 0.120, 240], newsText: [0.975, 0.008, 240], foldLight: [0.800, 0.090, 235], fold: [0.620, 0.130, 245],
+    yellow: [0.760, 0.125, 90], yellowText: [0.240, 0.045, 80], red: [0.580, 0.140, 27], redText: [0.950, 0.012, 25],
+    count: [0.340, 0.007, 70], countText: [0.880, 0.010, 85], check: [0.760, 0.150, 142],
+    strokes: { yellow: [0.740, 0.120, 90], red: [0.600, 0.145, 27], gray: [0.540, 0.009, 70], sent: [0.700, 0.140, 150], drafts: [0.700, 0.006, 70], newSenders: [0.740, 0.150, 305], spam: [0.620, 0.080, 60], blocked: [0.660, 0.150, 305], trash: [0.960, 0.005, 70] },
+    // On the dark page a field goes up, towards the light: a step above the hover.
+    field: [0.285, 0.007, 70],
+  },
+};
+
+const css = (c) => `oklch(${c[0].toFixed(3)} ${c[1].toFixed(3)} ${Math.round(c[2])}${c[3] != null ? ` / ${+c[3].toFixed(3)}` : ''})`;
+const rust = (c) => `oklch(${c[0].toFixed(3)}, ${c[1].toFixed(3)}, ${Math.round(c[2])}.)` + (c[3] != null ? `.hsla().alpha(${+c[3].toFixed(3)})` : '.into()');
+
+// Mixing two OKLCH colors as gpui would see the result: through OKLab, `t` of the way.
+function mix(a, b, t) {
+  const lab = ([l, c, h]) => [l, c * Math.cos(h * Math.PI / 180), c * Math.sin(h * Math.PI / 180)];
+  const [la, aa, ba] = lab(a), [lb, ab, bb] = lab(b);
+  const l = la + (lb - la) * t, x = aa + (ab - aa) * t, y = ba + (bb - ba) * t;
+  const c = Math.hypot(x, y);
+  let h = Math.atan2(y, x) * 180 / Math.PI;
+  if (h < 0) h += 360;
+  return [l, c, c < 0.0005 ? b[2] : h];
+}
+
+function vars(mode) {
+  const t = THEME[mode];
+  const sh = t.shadow;
+  const shadow = (a) => css([sh[0], sh[1], sh[2], sh[3] * a]);
+  const out = {
+    '--background': t.background, '--sheet': t.sheet, '--text': t.text, '--heading': t.heading,
+    '--secondary': t.secondary, '--placeholder': t.placeholder, '--separator': t.separator,
+    '--border': t.border, '--hover': t.hover, '--selection-dot': t.dot, '--toolbar-text': t.toolbarText,
+    '--pill': t.pill, '--pill-text': t.pillText, '--new-sender': t.newSender, '--news': t.news, '--news-text': t.newsText,
+    '--fold-light': t.foldLight, '--fold': t.fold, '--check': t.check,
+  };
+  const style = Object.entries(out).map(([k, c]) => `${k}:${css(c)}`);
+  style.push(`--card-shadow:0 0 0 0.5px ${shadow(0.55)}, 0 1px 3px ${shadow(0.6)}, 0 3px 8px -2px ${shadow(0.4)}`);
+  style.push(`--pill-shadow:0 0 0 0.5px ${shadow(0.55)}, 0 1px 3px ${shadow(0.6)}`);
+  return style.join(';');
+}
+
+// What a drawer off has under it, at rest and under the mouse; its edge. `own`: the count's
+// color it's tinted with (null: the field). Colors as arrays, for theme.rs; CSS from them.
+function offLook(v, mode, own) {
+  const t = THEME[mode];
+  const s = v.strength / 100;
+  let rest = null, hover = t.hover;
+  if (v.fill === 'field' || (v.fill === 'own' && !own)) {
+    rest = mix(t.background, t.field, s);
+    hover = mix(t.background, t.field, Math.min(1, s + 0.45));
+  } else if (v.fill === 'sheet') {
+    rest = mix(t.background, t.sheet, s);
+    hover = mix(t.background, t.sheet, Math.min(1, s + 0.45));
+  } else if (v.fill === 'own') {
+    // Its count's color, faint: at 100 a quarter of the way from the page to it.
+    rest = mix(t.background, own, s * 0.25);
+    hover = mix(t.background, own, Math.min(1, s * 0.25 + 0.1));
+  }
+  const e = v.edgeStrength / 100;
+  const sh = t.shadow;
+  let edge = null;
+  if (v.edge === 'line') edge = { css: `inset 0 0 0 1px ${css([...t.border, e])}`, line: [...t.border, e] };
+  if (v.edge === 'inset') {
+    const a = Math.min(1, sh[3] * (mode === 'dark' ? 0.9 : 3.2) * e);
+    edge = { css: `inset 0 1.5px 2.5px ${css([sh[0], sh[1], sh[2], a])}, inset 0 0 0 0.5px ${css([sh[0], sh[1], sh[2], a * 0.6])}`, inset: [sh[0], sh[1], sh[2], a] };
+  }
+  if (v.edge === 'shadow') {
+    const a = (k) => css([sh[0], sh[1], sh[2], sh[3] * k * e]);
+    edge = { css: `0 0 0 0.5px ${a(0.55)}, 0 1px 3px ${a(0.6)}`, shadow: e };
+  }
+  return { rest, hover, edge };
+}
+
+const offStyle = (look) => [
+  look.rest ? `--off-bg:${css(look.rest)}` : '',
+  `--off-hover:${css(look.hover)}`,
+  look.edge ? `--off-edge:${look.edge.css}` : '',
+].filter(Boolean).join(';');
+
+const ICON = {
+  search: '<path d="m21 21-4.34-4.34"/><circle cx="11" cy="11" r="8"/>',
+  pen: '<path d="M12 3H5a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"/><path d="M18.375 2.625a1 1 0 0 1 3 3l-9.013 9.014a2 2 0 0 1-.853.505l-2.873.84a.5.5 0 0 1-.62-.62l.84-2.873a2 2 0 0 1 .506-.852z"/>',
+  more: '<circle cx="12" cy="12" r="1"/><circle cx="12" cy="5" r="1"/><circle cx="12" cy="19" r="1"/>',
+  chev: '<path d="m9 18 6-6-6-6"/>',
+  clip: '<path d="m16 6-8.414 8.586a2 2 0 0 0 2.829 2.829l8.414-8.586a4 4 0 1 0-5.657-5.657l-8.379 8.551a6 6 0 1 0 8.485 8.485l8.379-8.551"/>',
+  help: '<circle cx="12" cy="12" r="10"/><path d="M9.09 9a3 3 0 0 1 5.83 1c0 2-3 3-3 3"/><path d="M12 17h.01"/>',
+  shield: '<path d="M20 13c0 5-3.5 7.5-7.66 8.95a1 1 0 0 1-.67-.01C7.5 20.5 4 18 4 13V6a1 1 0 0 1 1-1c2 0 4.5-1.2 6.24-2.72a1.17 1.17 0 0 1 1.52 0C14.51 3.81 17 5 19 5a1 1 0 0 1 1 1z"/><path d="M12 8v4"/><path d="M12 16h.01"/>',
+  ban: '<circle cx="12" cy="12" r="10"/><path d="m4.9 4.9 14.2 14.2"/>',
+  trash: '<path d="M3 6h18"/><path d="M19 6v14c0 1-1 2-2 2H7c-1 0-2-1-2-2V6"/><path d="M8 6V4c0-1 1-2 2-2h4c1 0 2 1 2 2v2"/><path d="M10 11v6"/><path d="M14 11v6"/>',
+  check: '<path d="M20 6 9 17l-5-5"/>',
+};
+const svg = (name, w = 2, cls = '') => `<svg class="${cls}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="${w}" stroke-linecap="round" stroke-linejoin="round">${ICON[name]}</svg>`;
+
+// Each tab's drawers (navigation.rs `drawer_row`), in order, with their key (`Drawer::key`), what
+// they hold and their count's color (`Drawer::tally`): none for the archives, Sent and the icons;
+// `checked`, a green check once it's empty.
+const DRAWERS = {
+  inbox: [
+    { id: 'archive', name: 'Archive', key: 'A', stroke: 'gray' },
+    { id: 'sort', name: 'Sort through', key: 'S', count: 10, color: 'yellow', checked: true, stroke: 'yellow' },
+    { id: 'later', name: 'Get back to', key: 'D', count: 1, color: 'red', checked: true, stroke: 'red' },
+    { id: 'blocked', icon: 'ban', title: 'Blocked', key: 'E', stroke: 'blocked' },
+    { id: 'spam', icon: 'shield', title: 'Spam', key: 'X', stroke: 'spam' },
+    { id: 'trash', icon: 'trash', title: 'Trash', key: 'T', stroke: 'trash' },
+  ],
+  writings: [
+    { id: 'sent', name: 'Sent', key: 'S', stroke: 'sent' },
+    { id: 'drafts', name: 'Drafts', key: 'D', count: 2, color: 'plain', stroke: 'drafts' },
+  ],
+  news: [
+    { id: 'newsarchive', name: 'News archive', key: 'A', stroke: 'gray' },
+    { id: 'latest', name: 'Latest news', key: 'S', count: 4, color: 'yellow', checked: true, stroke: 'yellow' },
+    { id: 'readlater', name: 'Read later', key: 'D', count: 2, color: 'red', checked: true, stroke: 'red' },
+  ],
+  contacts: [
+    { id: 'approved', name: 'Approved', title: 'Approved Contacts', key: 'A', count: 11, color: 'plain', stroke: 'sent' },
+    { id: 'newsenders', name: 'New senders', key: 'S', count: 3, color: 'yellow', checked: true, stroke: 'newSenders' },
+    { id: 'blockedc', name: 'Blocked', title: 'Blocked Contacts', key: 'D', count: 1, color: 'plain', stroke: 'blocked' },
+    { id: 'spammers', icon: 'shield', title: 'Spammers', key: 'X', stroke: 'spam' },
+  ],
+};
+const TABS = [['inbox', 'Inbox'], ['writings', 'Writings'], ['news', 'News'], ['contacts', 'Contacts']];
+const OPEN = { inbox: 'sort', writings: 'sent', news: 'latest', contacts: 'approved' };
+
+// How many a drawer holds: "done with" empties the ones that are emptied (and Drafts).
+const held = (d) => (state.counts === 'done' && (d.checked || d.id === 'drafts') ? 0 : d.count);
+
+function countHtml(d, mode) {
+  if (d.count == null) return '';
+  const t = THEME[mode];
+  const n = held(d);
+  if (n === 0 && d.checked) return `<span class="ck">${svg('check', 3.4)}</span>`;
+  const [bg, fg] = { yellow: [t.yellow, t.yellowText], red: [t.red, t.redText], plain: [t.count, t.countText] }[d.color];
+  const text = n.toLocaleString('en');
+  return `<span class="cnt${text.length > 2 ? ' wide' : ''}" style="--cbg:${css(bg)};--cfg:${css(fg)}">${text}</span>`;
+}
+
+// The color a drawer off is tinted with, Their own tint: its count's, while it holds some.
+function ownColor(d, mode) {
+  const t = THEME[mode];
+  if (d.count == null || held(d) === 0) return null;
+  return { yellow: t.yellow, red: t.red, plain: null }[d.color];
+}
+
+function drawerHtml(d, v, mode, tab, open) {
+  const inner = d.icon ? svg(d.icon, 2, 'i') : `<span>${d.name}</span>`;
+  const isOpen = d.id === open;
+  const look = offLook(v, mode, ownColor(d, mode));
+  return `<div class="dw${d.icon ? ' icon' : ''}${isOpen ? ' open' : ''}" data-drawer="${d.id}" data-tab="${tab}" style="${offStyle(look)}" title="${d.title ?? d.name}">`
+    + `${inner}${countHtml(d, mode)}<span class="cap">${d.key}</span></div>`;
+}
+
+function drawersHtml(tab, v, mode, open) {
+  const named = DRAWERS[tab].filter((d) => !d.icon).map((d) => drawerHtml(d, v, mode, tab, open)).join('');
+  const icons = DRAWERS[tab].filter((d) => d.icon).map((d) => drawerHtml(d, v, mode, tab, open)).join('');
+  return `<div class="backdrop"></div>`
+    + `<div class="drow" style="--gap:${v.gap}px;--pad:${v.pad}px;--ipad:${v.pad - 3}px">`
+    + `<div class="side"></div><div class="grp named">${named}</div><div class="grp lone">${icons}</div></div>`;
+}
+
+// ---- The page ----
+const UNDERLINE = (c, shadow) => `<svg viewBox="0 0 100 12" preserveAspectRatio="none"${shadow ? ` style="filter:drop-shadow(0 0.5px 0.6px ${shadow})"` : ''}><path d="M0 9.6 C 22 2.4, 62 0.9, 99.2 7.6 C 100.4 7.9, 100.4 10, 99.2 10 C 64 5.2, 24 5.4, 0 9.6 Z" fill="${c}"/></svg>`;
+
+const INBOX = [
+  ['[waterway] Build failed on main', 'Forge', 'The build for commit 232e3e1 on main failed. cargo test: 1 failed, 41 passed store::tests::search…', 'unread'],
+  ['Q4 numbers', 'Sarah Miller', 'Hey, Here are the Q4 numbers so far. Revenue is up 12% on Q3, mostly from the annual…', 'unread clip'],
+  ['Večera v sobotu?', 'Jana Nováková', 'Ahoj, máte v sobotu večer čas? Chceli by sme vás pozvať na večeru, konečne sme dok…', 'unread'],
+  ['5 Rust roles that match your profile', 'Emma from TalentHub', 'Hi there! We found 5 new Rust roles that match your profile: Senior Rust En…', 'unread clip new sel'],
+  ['Faktúra 2026/11', 'Tomáš Kováč', 'Dobrý deň, v prílohe posielam faktúru za vedenie účtovníctva za november. Splatnosť je…', 'unread clip'],
+  ['Partnership opportunity', 'Lukas Berger', 'Hello, I came across your work and I think there’s a good fit with a client of ours wh…', 'unread new'],
+  ['Proposal: website redesign', 'Maria Chen', 'Hi, Attached is the contract for the website redesign we talked about on Tuesday. The sc…', 'unread clip three'],
+  ['Chata cez Silvestra', 'Peter Horváth', 'Čau, chata je na Silvestra voľná, takže to platí. Kľúče si vyzdvihnem v piatok. Mapu s ce…', 'read clip'],
+  ['Moodboard for the new site', 'Maria Chen', 'Hi, I put together a first moodboard for the redesign: calm blues, lots of white space, and the…', 'read'],
+];
+const SENT = [
+  ['Yesterday'],
+  ['Roadmap for 2027', 'To Sarah Miller', 'Hi Sarah, Thanks, that’s a lot to take in, in a good way. Two quick questions before I r…', 'read three sel'],
+  ['Last week'],
+  ['Annual plans', 'To Sarah Miller', 'Hi Sarah, Could you check how many of the annual plans renew in January?', 'read'],
+  ['Fotky z výletu', 'To Jana Nováková', 'Ďakujeme, sú krásne! Ten kamzík je super.', 'read'],
+  ['Earlier this month'],
+  ['Proposal: website redesign', 'To Maria Chen', 'Hi Maria, Thanks, this looks great. Let’s go with all three phases.', 'read three'],
+];
+const NEWS = [
+  ['Issue #212: Local-first software, five years on, where sync still hurts, and three libraries worth a look', 'The Weekly Byte', 'This week: what local-first apps got right, where sync still hurts, and three libraries worth a look. 1. CRDTs in…', 'unread sel'],
+  ['This week in Rust: GPU-rendered UIs and faster builds', 'Rust Digest', 'Highlights: A look at immediate-mode versus retained UI frameworks in Rust. Incremental compilation got 15%…', 'unread'],
+  ['Ranný prehľad: čo sa deje doma a vo svete', 'Denník Ráno', 'Dobré ráno, prinášame prehľad najdôležitejších správ dňa. V Bratislave dnes začína vianočný trh, meteorológ…', 'unread'],
+  ['Today’s top launches: a calmer email client, and more', 'Launchpad Daily', 'Top launches today: 1. Tidewater: an email client that hides the noise 2. Shelf: a bookmark manager for people…', 'read'],
+];
+const CONTACTS = [
+  ['Me', 'Me', 'me@example.com', false, [250, 200]],
+  ['D', 'Denník Ráno', 'newsletter@dennikrano.sk', true, [20, 230]],
+  ['F', 'Forge', 'notifications@forge.dev', false, [150, 40]],
+  ['J', 'Jana Nováková', 'jana.novakova@zoznam.sk', false, [330, 180]],
+  ['L', 'Launchpad Daily', 'daily@launchpad.example', true, [60, 280]],
+  ['M', 'Maria Chen', 'maria@acme-design.com', false, [290, 120]],
+  ['P', 'Peter Horváth', 'peter@horvath.sk', false, [200, 30]],
+  ['S', 'Sarah Miller', 'sarah@millerlabs.io', false, [180, 340]],
+];
+
+function face([h1, h2], mode) {
+  const l = mode === 'dark' ? 0.06 : 0;
+  return `background:radial-gradient(circle at 50% 40%, oklch(${0.84 - l} 0.06 ${h1 > 180 ? 50 : 60}) 0 23%, transparent 24%),`
+    + `radial-gradient(ellipse at 50% 104%, oklch(${0.52 - l} 0.11 ${h2}) 0 44%, transparent 45%),`
+    + `linear-gradient(oklch(${0.78 - l} 0.08 ${h1}), oklch(${0.70 - l} 0.10 ${h1}))`;
+}
+
+function rowHtml([subj, who, pv, flags]) {
+  if (who == null) return `<div class="dates">${subj}</div>`;
+  const f = new Set(flags.split(' '));
+  const cls = ['row', f.has('unread') ? 'unread' : 'read', f.has('sel') ? 'sel' : ''].join(' ');
+  const sender = f.has('new') ? `<b class="new">${svg('help')}${who}</b>` : `<b>${who}</b>`;
+  return `<div class="${cls}"><div class="subj"><span>${subj}</span>${f.has('three') ? '<span class="n">3</span>' : ''}${f.has('clip') ? svg('clip') : ''}</div>`
+    + `<div class="pv">${sender}${svg('chev')}<span>${pv}</span></div>${f.has('unread') ? '<div class="fold"></div>' : ''}</div>`;
+}
+
+function page(tab, mode, open) {
+  const t = THEME[mode];
+  const d = DRAWERS[tab].find((x) => x.id === open) ?? DRAWERS[tab][0];
+  const stroke = css(t.strokes[d.stroke]);
+  const shadow = d.stroke === 'trash' && mode === 'light' ? css([0.300, 0.040, 88, 0.30]) : null;
+  const title = `<div class="title"><span>${d.title ?? d.name}${UNDERLINE(stroke, shadow)}</span></div>`;
+  if (tab === 'contacts') {
+    let last = null, first = true;
+    const cards = CONTACTS.map(([letter, name, address, news, hues], i) => {
+      const head = letter !== last ? `<div class="letter${first ? ' first' : ''}">${letter.toUpperCase()}</div>` : '';
+      last = letter; first = false;
+      return head + `<div class="ccard${i === 0 ? ' sel' : ''}"><div class="face" style="${face(hues, mode)}"></div>`
+        + `<div class="who"><b>${name}</b><span>${address}</span></div>${news ? '<span class="badge">News</span>' : ''}</div>`;
+    }).join('');
+    return `<div class="col">${title}${cards}</div>`;
+  }
+  const rows = { inbox: INBOX, writings: SENT, news: NEWS }[tab];
+  return `<div class="col">${title}${rows.map(rowHtml).join('')}</div>`;
+}
+
+function bar(tab, v, mode) {
+  // The tabs off take what the drawers off have (their own tint aside: the field).
+  const look = offLook(v.fill === 'own' ? { ...v, fill: 'field' } : v, mode, null);
+  const tabs = v.tabs === 'same' ? ` style="--tabgap:${v.gap}px;${offStyle(look)}"` : '';
+  return `<div class="bar ${v.tabs === 'same' ? 'same' : 'bare'}"><div class="lights"><i></i><i></i><i></i></div>`
+    + `<div class="tabs"${tabs}>${TABS.map(([id, name]) => `<span class="tab${id === tab ? ' open' : ''}" data-tabto="${id}">${name}</span>`).join('')}</div>`
+    + `<div class="icons"><span>${svg('search')}</span><span>${svg('pen')}</span><span>${svg('more')}</span></div></div>`;
+}
+
+function win(v, mode, tab, width, height) {
+  const open = state.open[tab] ?? OPEN[tab];
+  return `<div class="win" style="${vars(mode)};width:${width}px;height:${height}px">`
+    + `${bar(tab, v, mode)}<div class="page">${page(tab, mode, open)}${drawersHtml(tab, v, mode, open)}</div></div>`;
+}
+
+// The bottom of a window: its drawers, and the page under them; with the tabs the same, its top
+// too.
+const STRIP = 118;
+function strips(v, mode) {
+  const top = v.tabs === 'same'
+    ? `<div><div class="strip-label">The toolbar</div><div class="strip top" data-tab="inbox">${win(v, mode, 'inbox', 1280, 780)}</div></div>`
+    : '';
+  return top + TABS.map(([tab, name]) => `<div><div class="strip-label">${name}</div>`
+    + `<div class="strip" data-tab="${tab}">${win(v, mode, tab, 1280, 780)}</div></div>`).join('');
+}
+
+// ---- What changes in the code ----
+function layoutSpec(v) {
+  const c = (s) => `<span class="c">// ${s}</span>`;
+  const now = VARIANTS[0];
+  const out = [];
+  out.push(`const GAP: f32 = ${v.gap}.;  ${c(v.gap === now.gap ? 'as now' : `was ${now.gap}: between the drawers in a group`)}`);
+  out.push(`const NAME_LEFT: f32 = ${v.pad}.;  ${c(v.pad === now.pad ? 'as now' : `was ${now.pad}`)}`);
+  out.push(`const ICON_LEFT: f32 = ${v.pad - 3}.;  ${c(v.pad === now.pad ? 'as now' : `was ${now.pad - 3}`)}`);
+  out.push('');
+  out.push(c('render_drawer: the pill, off'));
+  if (v.fill === 'none' && v.edge === 'none') {
+    out.push(c('nothing under it, as now; under the mouse theme.toolbar_hover'));
+    out.push(`.when(!open, |this| this.hover(|s| s.bg(theme.toolbar_hover)))`);
+  } else {
+    const bg = { field: 'theme.drawer_field', sheet: 'theme.drawer_field', own: 'colors.off  // DrawerColors::off, new' }[v.fill];
+    if (v.fill !== 'none') {
+      out.push(`.when(!open, |this| {`);
+      out.push(`    this.bg(${bg.split('  ')[0]})`);
+      out.push(`        .hover(|s| s.bg(${v.fill === 'own' ? 'colors.off_hover' : 'theme.drawer_field_hover'}))`);
+    } else {
+      out.push(`.when(!open, |this| {`);
+      out.push(`    this.hover(|s| s.bg(theme.toolbar_hover))`);
+    }
+    if (v.edge === 'line') out.push(`        .border_1().border_color(theme.drawer_edge)`);
+    if (v.edge === 'inset') out.push(`        .shadow(theme::pressed_shadow(theme))  ${c('new: inset, y 1.5, blur 2.5')}`);
+    if (v.edge === 'shadow') out.push(`        .shadow(theme::faint_pill_shadow(theme))  ${c(`pill_shadow at ${v.edgeStrength}%`)}`);
+    out.push(`})`);
+    if (v.fill === 'own') out.push(c('Their own tint: Sort through’s and Get back to’s while they hold some; the rest the field'));
+  }
+  if (v.edge === 'inset') out.push(c('gpui has no inset shadow: draw it as a gradient along the pill’s top inside it'));
+  out.push('');
+  if (v.tabs === 'same') {
+    out.push(c('ui.rs / root.rs `render_tab`: the tabs off, the same'));
+    out.push(`.gap(px(${v.gap}.))  ${c('was 4, between the tabs')}`);
+    out.push(`.when(!open, |this| this.bg(theme.drawer_field))`);
+  } else {
+    out.push(c('The toolbar’s tabs: as now, bare, 4 apart'));
+  }
+  return out.join('\n');
+}
+
+function themeSpec(v) {
+  const chip = (col) => `<span class="chip" style="background:${css(col)}"></span>`;
+  const out = [];
+  if (v.fill === 'none' && v.edge === 'none') return '<span class="c">// Nothing new: theme.rs as it is.</span>';
+  for (const mode of ['light', 'dark']) {
+    const t = THEME[mode];
+    const line = (name, col, note = '') => `${chip(col)}${name}: ${rust(col)},${note ? ` <span class="c">// ${note}</span>` : ''}`;
+    out.push(`<span class="c">// Theme::${mode}</span>`);
+    const look = offLook(v, mode, null);
+    if (v.fill !== 'none') {
+      out.push(line('drawer_field', look.rest, v.fill === 'sheet' ? `${v.strength}% of the way to the sheet` : `${v.strength}% of the way to ${css(t.field)}`));
+      out.push(line('drawer_field_hover', look.hover, 'under the mouse'));
+    }
+    if (v.fill === 'own') {
+      const y = offLook(v, mode, t.yellow), r = offLook(v, mode, t.red);
+      out.push(line('sort_through.off', y.rest, 'new: its drawer off, holding some'));
+      out.push(line('get_back_to.off', r.rest, 'new'));
+    }
+    if (v.edge === 'line') out.push(line('drawer_edge', look.edge.line, `theme.border at ${v.edgeStrength}%`));
+    if (v.edge === 'inset') out.push(line('drawer_pressed', look.edge.inset, 'the shadow inside'));
+    if (mode === 'light') out.push('');
+  }
+  return out.join('\n');
+}
+
+// ---- State ----
+const store = {
+  get(key, fallback) { try { return localStorage.getItem('drawers-faint-pills:' + key) ?? fallback; } catch { return fallback; } },
+  set(key, value) { try { localStorage.setItem('drawers-faint-pills:' + key, value); } catch {} },
+};
+const state = {
+  pick: store.get('pick', 'whisper'),
+  theme: store.get('theme', 'light'),
+  tab: store.get('tab', 'inbox'),
+  counts: store.get('counts', 'some'),
+  width: store.get('width', 'fit'),
+  view: store.get('view', 'one'),
+  open: { ...OPEN },
+  tuned: null,
+};
+{
+  const hash = location.hash.slice(1);
+  if (hash) {
+    const dark = hash.endsWith('-dark');
+    const id = dark ? hash.slice(0, -5) : hash;
+    if (id === 'all') state.view = 'all';
+    else if (VARIANTS.some((v) => v.id === id)) { state.pick = id; state.view = 'one'; }
+    state.theme = dark ? 'dark' : 'light';
+  }
+  const query = new URLSearchParams(location.search);
+  if (DRAWERS[query.get('tab')]) state.tab = query.get('tab');
+  if (['some', 'done'].includes(query.get('counts'))) state.counts = query.get('counts');
+}
+if (!VARIANTS.some((v) => v.id === state.pick)) state.pick = 'whisper';
+if (!DRAWERS[state.tab]) state.tab = 'inbox';
+
+const picked = () => VARIANTS.find((v) => v.id === state.pick);
+const current = () => state.tuned ?? picked();
+
+function windowWidth() {
+  if (state.width !== 'fit') return +state.width;
+  return Math.max(900, Math.min(1280, Math.floor(document.getElementById('stage').clientWidth)));
+}
+
+// A way at a glance: three drawers off and the open one, on the page's color.
+function mini(v) {
+  const mode = state.theme;
+  const t = THEME[mode];
+  const look = offLook(v, mode, null);
+  const off = `background:${look.rest ? css(look.rest) : 'transparent'};box-shadow:${look.edge ? look.edge.css : `inset 0 0 0 1px ${css([...t.border, 0.25])}`}`;
+  return `<span class="mini" style="background:${css(t.background)};gap:${Math.max(2, v.gap / 3)}px">`
+    + `<i style="${off}"></i><i style="background:${css(t.pill)};box-shadow:0 0 0 0.5px ${css([...t.shadow.slice(0, 3), t.shadow[3] * 2])}"></i><i style="${off}"></i></span>`;
+}
+
+function renderItems() {
+  document.getElementById('items').innerHTML = VARIANTS.map((v, i) => {
+    const on = v.id === state.pick && state.view === 'one';
+    return `<button class="item${on ? ' on' : ''}" data-id="${v.id}"><div class="top"><span class="num">${i}</span>`
+      + `<span class="name">${v.name}${state.tuned && v.id === state.pick ? ' (tuned)' : ''}</span>${mini(v)}</div>`
+      + `<p class="tagline">${v.tagline}</p></button>`;
+  }).join('');
+}
+
+const SELECTS = [['t-fill', 'fill'], ['t-edge', 'edge'], ['t-tabs', 'tabs']];
+const RANGES = [['t-strength', 'strength', 'o-strength', '%'], ['t-edgeStrength', 'edgeStrength', 'o-edgeStrength', '%'], ['t-gap', 'gap', 'o-gap', ''], ['t-pad', 'pad', 'o-pad', '']];
+function syncTune() {
+  const v = current();
+  for (const [id, key] of SELECTS) document.getElementById(id).value = v[key];
+  for (const [id, key, output, unit] of RANGES) {
+    document.getElementById(id).value = v[key];
+    document.getElementById(output).textContent = v[key] + unit;
+  }
+  document.getElementById('l-strength').classList.toggle('off', v.fill === 'none');
+  document.getElementById('l-edge').classList.toggle('off', v.edge === 'none');
+}
+
+// Strips show a window's bottom (or its top), zoomed to fit across.
+function fit() {
+  document.querySelectorAll('.strip').forEach((strip) => {
+    const zoom = strip.clientWidth / 1280;
+    strip.firstElementChild.style.zoom = zoom;
+    strip.style.height = Math.round((strip.classList.contains('top') ? 64 : STRIP) * zoom) + 'px';
+  });
+}
+
+function render() {
+  document.body.classList.toggle('dark-ui', state.theme === 'dark');
+  document.body.classList.toggle('all', state.view === 'all');
+  for (const [seg, value] of [['seg-theme', state.theme], ['seg-tab', state.tab], ['seg-counts', state.counts], ['seg-width', state.width], ['seg-view', state.view]]) {
+    document.querySelectorAll(`#${seg} button`).forEach((b) => b.classList.toggle('on', b.dataset.v === value));
+  }
+  renderItems();
+  if (state.view === 'all') {
+    document.getElementById('all').innerHTML = VARIANTS.map((v) => {
+      const shown = v.id === state.pick && state.tuned ? state.tuned : v;
+      return `<div class="card${v.id === state.pick ? ' on' : ''}" data-id="${v.id}"><div class="strips">${strips(shown, state.theme)}</div>`
+        + `<h3>${v.name}${shown !== v ? ' (tuned)' : ''}</h3><p>${v.tagline}</p></div>`;
+    }).join('');
+  } else {
+    const v = current();
+    document.getElementById('s-name').textContent = picked().name + (state.tuned ? ' (tuned)' : '');
+    document.getElementById('s-by').textContent = picked().tagline;
+    document.getElementById('s-win').innerHTML = win(v, state.theme, state.tab, windowWidth(), 780);
+    document.getElementById('s-strips').innerHTML = strips(v, state.theme);
+    document.getElementById('s-layout').innerHTML = layoutSpec(v);
+    document.getElementById('s-theme').innerHTML = themeSpec(v);
+  }
+  fit();
+  syncTune();
+  history.replaceState(null, '', (state.view === 'all' ? '#all' : '#' + state.pick) + (state.theme === 'dark' ? '-dark' : '') + location.search);
+}
+
+function pick(id) {
+  state.pick = id; state.tuned = null; state.view = 'one';
+  store.set('pick', id); store.set('view', 'one');
+  render();
+  window.scrollTo({ top: 0, behavior: 'smooth' });
+}
+
+for (const [id, key] of [['seg-theme', 'theme'], ['seg-tab', 'tab'], ['seg-counts', 'counts'], ['seg-width', 'width'], ['seg-view', 'view']]) {
+  document.getElementById(id).addEventListener('click', (event) => {
+    const button = event.target.closest('button');
+    if (!button) return;
+    state[key] = button.dataset.v;
+    store.set(key, state[key]);
+    render();
+  });
+}
+document.getElementById('items').addEventListener('click', (event) => {
+  const item = event.target.closest('.item');
+  if (item) pick(item.dataset.id);
+});
+document.getElementById('all').addEventListener('click', (event) => {
+  const card = event.target.closest('.card');
+  if (card) pick(card.dataset.id);
+});
+// In the window: a tab shows its page; a drawer opens there.
+document.getElementById('single').addEventListener('click', (event) => {
+  const tab = event.target.closest('[data-tabto]');
+  if (tab && DRAWERS[tab.dataset.tabto]) { state.tab = tab.dataset.tabto; store.set('tab', state.tab); render(); return; }
+  const drawer = event.target.closest('[data-drawer]');
+  if (drawer) { state.open[drawer.dataset.tab] = drawer.dataset.drawer; render(); }
+});
+
+function tune(change) {
+  const base = state.tuned ?? structuredClone(picked());
+  change(base);
+  state.tuned = base;
+  render();
+}
+for (const [id, key] of SELECTS) {
+  document.getElementById(id).addEventListener('change', (event) => tune((v) => { v[key] = event.target.value; }));
+}
+for (const [id, key] of RANGES) {
+  document.getElementById(id).addEventListener('input', (event) => tune((v) => { v[key] = +event.target.value; }));
+}
+document.getElementById('reset').addEventListener('click', () => { state.tuned = null; render(); });
+
+document.addEventListener('keydown', (event) => {
+  if (event.target.closest('input, select') || event.metaKey || event.ctrlKey || event.altKey) return;
+  const i = VARIANTS.findIndex((v) => v.id === state.pick);
+  if (event.key === 'ArrowRight') { pick(VARIANTS[Math.min(VARIANTS.length - 1, i + 1)].id); event.preventDefault(); }
+  if (event.key === 'ArrowLeft') { pick(VARIANTS[Math.max(0, i - 1)].id); event.preventDefault(); }
+});
+
+const header = document.querySelector('header');
+new ResizeObserver(() => document.documentElement.style.setProperty('--header', header.offsetHeight + 'px')).observe(header);
+let resizing;
+window.addEventListener('resize', () => {
+  cancelAnimationFrame(resizing);
+  resizing = requestAnimationFrame(() => (state.width === 'fit' && state.view === 'one' ? render() : fit()));
+});
+document.fonts.ready.then(render);
+render();
+</script>
+</body>
+</html>
