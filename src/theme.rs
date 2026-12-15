@@ -155,10 +155,10 @@ pub struct Theme {
     /// sheet's in a list (`pill_shadow`), the text on it.
     pub tab_pill: Hsla,
     pub tab_pill_text: Hsla,
-    /// A drawer that isn't open: a ghost of the open one's pill, a sheet's color a little over
-    /// halfway there from the page (`references/drawers-faint-pills.html`, Ghosts of the open
-    /// one, tuned), with a little over half its shadow (`ghost_pill_shadow`); under the mouse, a
-    /// sheet's color itself.
+    /// A drawer that isn't open: a ghost of the open one's pill, a sheet's color two fifths of
+    /// the way there from the page (`references/drawers-faint-pills.html`, Ghosts of the open
+    /// one, tuned, then softer), with two fifths of its shadow (`ghost_pill_shadow`); under the
+    /// mouse, a sheet's color itself.
     pub drawer_field: Hsla,
     pub drawer_field_hover: Hsla,
     /// The drawers along the bottom of the page (`root/drawers.rs`): their colors are on how
@@ -354,7 +354,7 @@ impl Theme {
             toolbar_hover: oklch(0.945, 0.012, 88.).into(),
             tab_pill: oklch(0.996, 0.002, 88.).into(),
             tab_pill_text: oklch(0.250, 0.011, 78.).into(),
-            drawer_field: oklch(0.986, 0.005, 88.).into(),
+            drawer_field: oklch(0.982, 0.006, 88.).into(),
             drawer_field_hover: oklch(0.996, 0.002, 88.).into(),
             // From `references/inbox-mist.html`.
             sort_through: drawer(
@@ -451,7 +451,7 @@ impl Theme {
             toolbar_hover: oklch(0.265, 0.006, 70.).into(),
             tab_pill: oklch(0.290, 0.008, 70.).into(),
             tab_pill_text: oklch(0.880, 0.010, 85.).into(),
-            drawer_field: oklch(0.234, 0.006, 70.).into(),
+            drawer_field: oklch(0.229, 0.005, 70.).into(),
             drawer_field_hover: oklch(0.250, 0.006, 70.).into(),
             // The mockup's, toned down: a little darker and less bright on the dark page.
             sort_through: drawer(
@@ -602,7 +602,7 @@ pub fn pill_shadow(theme: &Theme) -> Vec<BoxShadow> {
 }
 
 /// How much of the open pill's shadow a drawer that isn't open has.
-const GHOST_SHADOW: f32 = 0.55;
+const GHOST_SHADOW: f32 = 0.4;
 
 /// A drawer that isn't open (`Theme::drawer_field`): the open pill's shadow, faint.
 pub fn ghost_pill_shadow(theme: &Theme) -> Vec<BoxShadow> {

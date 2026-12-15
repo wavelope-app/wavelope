@@ -21,16 +21,16 @@
 //! one: `EmailView::drawer`), wherever it was opened from (under Writings, Sent, where it was
 //! opened from; in Contacts, the group the index shows, or the contact's on their page). The others
 //! are on a ghost of it (`Theme::drawer_field`, `theme::ghost_pill_shadow`:
-//! `references/drawers-faint-pills.html`, "Ghosts of the open one", tuned), a little over halfway
-//! from the page to the pill with a little over half its shadow, the pill itself under the mouse,
-//! 12 apart. Their own colors are only on how many they hold, a circle with the number in it: Sort
-//! through's yellow and Get back to's red (the latest news and New senders the yellow, Read later
-//! the red), Drafts', Approved's and Blocked's gray (`Theme::drawer`); Sort through, Get back to,
-//! the latest news, Read later and New senders empty, a green check (`Drawer::tally`, `drawer CODE
-//! holds N` as one changes). Spammers say nothing, as Spam's, nor do the archives. On its right,
-//! its key in a keycap (`Drawer::key`): with ⇧, it opens it from a page of its section (`keys.rs`);
-//! plain, the Inbox's (but the Trash's: ⌫ deletes) and News's move a message into it. A click opens
-//! it (Tab and ⇧Tab go from one to the next too).
+//! `references/drawers-faint-pills.html`, "Ghosts of the open one", tuned, then softer), two fifths
+//! of the way from the page to the pill with two fifths of its shadow, the pill itself under the
+//! mouse, 12 apart. Their own colors are only on how many they hold, a circle with the number in
+//! it: Sort through's yellow and Get back to's red (the latest news and New senders the yellow,
+//! Read later the red), Drafts', Approved's and Blocked's gray (`Theme::drawer`); Sort through, Get
+//! back to, the latest news, Read later and New senders empty, a green check (`Drawer::tally`,
+//! `drawer CODE holds N` as one changes). Spammers say nothing, as Spam's, nor do the archives. On
+//! its right, its key in a keycap (`Drawer::key`): with ⇧, it opens it from a page of its section
+//! (`keys.rs`); plain, the Inbox's (but the Trash's: ⌫ deletes) and News's move a message into it.
+//! A click opens it (Tab and ⇧Tab go from one to the next too).
 //!
 //! They stand on the page's own color along its bottom, the list fading into it over them where
 //! it scrolls under, as it does under the toolbar; it stops there for the mouse but for
