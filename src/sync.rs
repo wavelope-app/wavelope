@@ -292,8 +292,17 @@ fn header_list(list: &Option<Vec<jmap::EmailAddress>>) -> String {
         .flatten()
         .filter_map(|address| {
             let email = address.email.as_deref()?.trim();
-            (!email.is_empty())
-                .then(|| Address::new(address.name.clone().unwrap_or_default(), email))
+            if email.is_empty() {
+                return None;
+            }
+            // One structured address must never expand into several recipients when parsed.
+            if !address::is_valid(email) {
+                return Some(Address::new(email, "invalid-address"));
+            }
+            Some(Address::new(
+                address.name.clone().unwrap_or_default(),
+                email,
+            ))
         })
         .collect();
     address::header_list(&addresses)
@@ -312,6 +321,29 @@ fn unbracketed(id: &str) -> String {
         .trim_start_matches('<')
         .trim_end_matches('>')
         .to_string()
+}
+
+/// Account for each requested id exactly once before applying a batch or advancing sync state.
+fn check_results<'a>(
+    ids: &[String],
+    found: impl Iterator<Item = &'a String>,
+    missing: &'a [String],
+) -> Result<()> {
+    let mut expected: HashSet<_> = ids.iter().collect();
+    for id in found.chain(missing) {
+        anyhow::ensure!(expected.remove(id), "unexpected or repeated Email/get id");
+    }
+    anyhow::ensure!(expected.is_empty(), "incomplete Email/get response");
+    Ok(())
+}
+
+fn enabled_keys(map: &HashMap<String, bool>) -> Vec<String> {
+    let mut keys: Vec<String> = (map.iter())
+        .filter(|(_, on)| **on)
+        .map(|(key, _)| key.clone())
+        .collect();
+    keys.sort();
+    keys
 }
 
 /// A message from the server as the store brings it in.
@@ -361,20 +393,12 @@ fn server_email(email: jmap::Email) -> Result<ServerEmail> {
             })
         })
         .collect();
-    let keys = |map: &HashMap<String, bool>| -> Vec<String> {
-        let mut keys: Vec<String> = (map.iter())
-            .filter(|(_, on)| **on)
-            .map(|(key, _)| key.clone())
-            .collect();
-        keys.sort();
-        keys
-    };
     Ok(ServerEmail {
         jmap_id,
         thread: email.thread_id.clone(),
         blob_id: email.blob_id.clone(),
-        mailboxes: keys(&email.mailbox_ids),
-        keywords: keys(&email.keywords),
+        mailboxes: enabled_keys(&email.mailbox_ids),
+        keywords: enabled_keys(&email.keywords),
         from,
         reply_to: header_list(&email.reply_to),
         to: header_list(&email.to),
@@ -669,6 +693,17 @@ impl Engine {
             "sync: bringing in {} of the server's messages",
             queried.ids.len()
         ));
+        // A changing query can skip rows between pages. Only delete a known id when
+        // Email/get explicitly reports it missing, and refresh older mail as well.
+        let known: Vec<String> = self
+            .store()
+            .jmap_ids()?
+            .iter()
+            .map(ToString::to_string)
+            .collect();
+        for ids in known.chunks(BATCH.min(client.max_get())) {
+            self.bring_in(client, &[], ids)?;
+        }
         for ids in queried.ids.chunks(BATCH.min(client.max_get())) {
             self.bring_in(client, ids, &[])?;
         }
@@ -676,42 +711,8 @@ impl Engine {
         Ok(())
     }
 
-    /// Syncing again from the start, when the server can't say what changed since the state
-    /// kept: what it no longer has goes here too, then its newest mail is brought in (or up to
-    /// date) as the first time.
-    fn resync(&mut self, client: &Client) -> Result<()> {
-        let mut all = HashSet::new();
-        loop {
-            let responses = client.request(vec![call(
-                "Email/query",
-                json!({"accountId": client.account, "position": all.len(), "limit": 1000}),
-                "0",
-            )])?;
-            let page: jmap::Queried = responses.get("0")?;
-            if page.ids.is_empty() {
-                break;
-            }
-            all.extend(page.ids);
-        }
-        let store = self.store();
-        let gone: Vec<JmapEmailId> = (store.jmap_ids()?.into_iter())
-            .filter(|id| !all.contains(&id.to_string()))
-            .collect();
-        store.in_transaction(|store| {
-            for id in &gone {
-                store.server_destroyed(id)?;
-            }
-            Ok(())
-        })?;
-        debug_log(format_args!(
-            "sync: {} messages gone from the server",
-            gone.len()
-        ));
-        self.initial(client)
-    }
-
     /// Brings in the messages `ids` from the server (whole), then those `updated` (their place
-    /// and keywords), in one transaction; tells the app.
+    /// and keywords). Missing copies are removed before the batch is applied.
     fn bring_in(&mut self, client: &Client, ids: &[String], updated: &[String]) -> Result<usize> {
         let mut calls = Vec::new();
         if !ids.is_empty() {
@@ -738,7 +739,11 @@ impl Engine {
         let responses = client.request(calls)?;
         let whole: Vec<jmap::Email> = match ids.is_empty() {
             true => Vec::new(),
-            false => responses.get::<jmap::Got<jmap::Email>>("whole")?.list,
+            false => {
+                let got: jmap::Got<jmap::Email> = responses.get("whole")?;
+                check_results(ids, got.list.iter().map(|email| &email.id), &got.not_found)?;
+                got.list
+            }
         };
         #[derive(serde::Deserialize)]
         #[serde(rename_all = "camelCase")]
@@ -749,9 +754,21 @@ impl Engine {
             #[serde(default)]
             keywords: HashMap<String, bool>,
         }
-        let states: Vec<State> = match updated.is_empty() {
-            true => Vec::new(),
-            false => responses.get::<jmap::Got<State>>("state")?.list,
+        let states = if updated.is_empty() {
+            Vec::new()
+        } else {
+            let got: jmap::Got<State> = responses.get("state")?;
+            check_results(
+                updated,
+                got.list.iter().map(|state| &state.id),
+                &got.not_found,
+            )?;
+            for missing in got.not_found {
+                if self.store().server_destroyed(&missing.parse()?)? {
+                    self.tell(Event::Changed);
+                }
+            }
+            got.list
         };
         let emails = (whole.into_iter())
             .map(server_email)
@@ -771,16 +788,12 @@ impl Engine {
                 let Some(id) = store.email_by_jmap_id(&jmap_id)? else {
                     continue;
                 };
-                let on = |map: &HashMap<String, bool>| -> Vec<String> {
-                    let mut keys: Vec<String> = map
-                        .iter()
-                        .filter(|(_, on)| **on)
-                        .map(|(k, _)| k.clone())
-                        .collect();
-                    keys.sort();
-                    keys
-                };
-                store.update_from_server(map, id, &on(&state.mailbox_ids), &on(&state.keywords))?;
+                store.update_from_server(
+                    map,
+                    id,
+                    &enabled_keys(&state.mailbox_ids),
+                    &enabled_keys(&state.keywords),
+                )?;
                 log.push((Imported::Updated(id), state.id.clone()));
             }
             Ok(())
@@ -806,7 +819,7 @@ impl Engine {
     }
 
     /// What changed on the server since the state kept: mailboxes (all read again), then mail,
-    /// a page at a time, each page in one transaction with the state it brings us to.
+    /// a page at a time. Advance the state only after all batches on the page succeed.
     fn pull(&mut self, client: &Client) -> Result<()> {
         loop {
             let store = self.store();
@@ -848,10 +861,14 @@ impl Engine {
                     debug_log(format_args!(
                         "sync: the server can't say what changed: again"
                     ));
-                    return self.resync(client);
+                    return self.initial(client);
                 }
                 Err(error) => return Err(error),
             };
+            anyhow::ensure!(
+                !changes.has_more_changes || changes.new_state != since,
+                "Email/changes returned more pages without advancing"
+            );
             // What's gone first: a draft replaced elsewhere is its new revision then.
             let store = self.store();
             let gone: Vec<String> = store.in_transaction(|store| {
@@ -1000,14 +1017,14 @@ impl Engine {
         destroys: &[&Pending],
     ) -> Result<()> {
         // What each message on the server is patched with, and becomes.
-        struct Patch {
+        struct Patch<'a> {
             email: EmailId,
-            pending: Vec<i64>,
+            pending: Vec<&'a Pending>,
             patch: Map<String, Value>,
             mailboxes: Vec<String>,
             keywords: Vec<String>,
         }
-        let mut patches: HashMap<String, Patch> = HashMap::new();
+        let mut patches: HashMap<String, Patch<'_>> = HashMap::new();
         for pending in updates {
             let copy = self.store().server_copy(pending.email)?;
             let Some((copy, jmap_id)) = copy.and_then(|copy| {
@@ -1019,28 +1036,15 @@ impl Engine {
                 self.store().acknowledge(pending.id)?;
                 continue;
             };
-            let key = jmap_id.to_string();
-            if !patches.contains_key(&key) {
-                patches.insert(
-                    key.clone(),
-                    Patch {
-                        email: pending.email,
-                        pending: Vec::new(),
-                        patch: Map::new(),
-                        mailboxes: copy.mailboxes.clone(),
-                        keywords: copy.keywords.clone(),
-                    },
-                );
-            }
-            let target = match &pending.change {
-                Change::Mailbox(mailbox) => Some(self.mailbox_id(client, *mailbox)?),
-                _ => None,
-            };
-            let junk = self.ours.get(&Mailbox::Junk).cloned();
-            let map = self.map.clone();
-            let entry = patches.get_mut(&key).expect("inserted");
-            entry.pending.push(pending.id);
-            let keyword = |entry: &mut Patch, name: &str, on: bool| {
+            let entry = patches.entry(jmap_id.to_string()).or_insert_with(|| Patch {
+                email: pending.email,
+                pending: Vec::new(),
+                patch: Map::new(),
+                mailboxes: copy.mailboxes,
+                keywords: copy.keywords,
+            });
+            entry.pending.push(pending);
+            let keyword = |entry: &mut Patch<'_>, name: &str, on: bool| {
                 entry.patch.insert(
                     format!("keywords/{name}"),
                     if on { json!(true) } else { Value::Null },
@@ -1053,10 +1057,10 @@ impl Engine {
             match &pending.change {
                 Change::Seen(seen) => keyword(entry, "$seen", *seen),
                 Change::Mailbox(mailbox) => {
-                    let target = target.expect("a mailbox");
-                    let was_junk = junk
-                        .as_ref()
-                        .is_some_and(|junk| entry.mailboxes.contains(junk));
+                    let target = self.mailbox_id(client, *mailbox)?;
+                    let map = &self.map;
+                    let junk = self.ours.get(&Mailbox::Junk);
+                    let was_junk = junk.is_some_and(|junk| entry.mailboxes.contains(junk));
                     if entry.mailboxes.is_empty() {
                         entry
                             .patch
@@ -1084,17 +1088,16 @@ impl Engine {
                 _ => {}
             }
         }
-        let mut destroy_ids = Vec::new();
-        let mut destroy_pending: HashMap<String, Vec<i64>> = HashMap::new();
+        let mut destroy_pending: HashMap<String, Vec<&Pending>> = HashMap::new();
         for pending in destroys {
             if let Change::Destroy(jmap_id) = &pending.change {
-                destroy_ids.push(jmap_id.to_string());
                 destroy_pending
                     .entry(jmap_id.to_string())
                     .or_default()
-                    .push(pending.id);
+                    .push(pending);
             }
         }
+        let destroy_ids: Vec<_> = destroy_pending.keys().collect();
         if patches.is_empty() && destroy_ids.is_empty() {
             return Ok(());
         }
@@ -1112,14 +1115,15 @@ impl Engine {
         store.in_transaction(|store| {
             for (jmap_id, patch) in &patches {
                 match set.not_updated.get(jmap_id) {
-                    None => {
+                    None if set.updated.contains_key(jmap_id) => {
                         let parsed: JmapEmailId = jmap_id.parse()?;
                         let mut keywords = patch.keywords.clone();
                         keywords.sort();
                         keywords.dedup();
                         store.set_server_copy(patch.email, &parsed, &patch.mailboxes, &keywords)?;
-                        for id in &patch.pending {
-                            store.acknowledge(*id)?;
+                        for pending in &patch.pending {
+                            let id = pending.id;
+                            store.acknowledge(id)?;
                             debug_log(format_args!(
                                 "sync: sent change {id} for email {}",
                                 patch.email
@@ -1128,16 +1132,17 @@ impl Engine {
                     }
                     // Gone from the server: its deletion comes with the next changes.
                     Some(error) if error.kind == "notFound" => {
-                        for id in &patch.pending {
-                            store.acknowledge(*id)?;
+                        for pending in &patch.pending {
+                            let id = pending.id;
+                            store.acknowledge(id)?;
                         }
                     }
-                    Some(error) => {
-                        for id in &patch.pending {
-                            let attempts = (updates.iter())
-                                .find(|pending| pending.id == *id)
-                                .map_or(0, |pending| pending.attempts);
-                            store.postpone(*id, &error.to_string(), now + retry_after(attempts))?;
+                    error => {
+                        let error = error
+                            .map_or_else(|| "missing update result".into(), ToString::to_string);
+                        for pending in &patch.pending {
+                            let id = pending.id;
+                            store.postpone(pending, &error, now + retry_after(pending.attempts))?;
                             debug_log(format_args!(
                                 "sync: the server refused change {id} for email {}: {error}",
                                 patch.email
@@ -1152,14 +1157,14 @@ impl Engine {
                         .not_destroyed
                         .get(jmap_id)
                         .is_some_and(|error| error.kind == "notFound");
-                for id in pending {
+                for change in pending {
                     if done {
-                        store.destroyed_on_server(*id, &jmap_id.parse()?)?;
+                        store.destroyed_on_server(change.id, &jmap_id.parse()?)?;
                         debug_log(format_args!("sync: destroyed {jmap_id} on the server"));
                     } else {
                         let error = (set.not_destroyed.get(jmap_id))
                             .map_or("not destroyed".to_string(), ToString::to_string);
-                        store.postpone(*id, &error, now + retry_after(0))?;
+                        store.postpone(change, &error, now + retry_after(change.attempts))?;
                     }
                 }
             }
@@ -1214,23 +1219,15 @@ impl Engine {
         let conditions: Vec<Value> = (mailboxes.iter())
             .map(|mailbox| json!({"inMailbox": mailbox}))
             .collect();
-        let responses = client.request(vec![
-            call(
-                "Email/query",
-                json!({"accountId": client.account,
-                       "filter": {"operator": "OR", "conditions": conditions},
-                       "sort": [{"property": "receivedAt", "isAscending": false}],
-                       "limit": 200}),
-                "q",
-            ),
-            call(
-                "Email/get",
-                json!({"accountId": client.account,
-                       "#ids": {"resultOf": "q", "name": "Email/query", "path": "/ids"},
-                       "properties": ["id", "keywords", "messageId"]}),
-                "g",
-            ),
-        ])?;
+        let responses = client.request(vec![call(
+            "Email/query",
+            json!({"accountId": client.account,
+                   "filter": {"operator": "OR", "conditions": conditions},
+                   "sort": [{"property": "receivedAt", "isAscending": false}],
+                   "limit": 200}),
+            "q",
+        )])?;
+        let queried: jmap::Queried = responses.get("q")?;
         #[derive(serde::Deserialize)]
         #[serde(rename_all = "camelCase")]
         struct Found {
@@ -1239,15 +1236,29 @@ impl Engine {
             keywords: HashMap<String, bool>,
             message_id: Option<Vec<String>>,
         }
-        let found: jmap::Got<Found> = responses.get("g")?;
         let wanted = unbracketed(message_id);
-        Ok((found.list.into_iter())
-            .filter(|found| found.message_id.iter().flatten().any(|id| *id == wanted))
-            .map(|found| {
-                let draft = found.keywords.get("$draft").copied().unwrap_or(false);
-                (found.id, draft)
-            })
-            .collect())
+        let mut matches = Vec::new();
+        for ids in queried.ids.chunks(client.max_get()) {
+            let responses = client.request(vec![call(
+                "Email/get",
+                json!({"accountId": client.account, "ids": ids,
+                       "properties": ["id", "keywords", "messageId"]}),
+                "g",
+            )])?;
+            let found: jmap::Got<Found> = responses.get("g")?;
+            check_results(
+                ids,
+                found.list.iter().map(|email| &email.id),
+                &found.not_found,
+            )?;
+            for email in found.list {
+                if email.message_id.iter().flatten().any(|id| *id == wanted) {
+                    let draft = email.keywords.get("$draft").copied().unwrap_or(false);
+                    matches.push((email.id, draft));
+                }
+            }
+        }
+        Ok(matches)
     }
 
     /// A draft's revision to the server: made there (in Drafts, `$draft`), and its last revision
@@ -1263,18 +1274,18 @@ impl Engine {
         }
         let drafts = self.mailbox_id(client, Mailbox::Drafts)?;
         let email = self.email_object(&outgoing, &drafts, &["$draft", "$seen"]);
-        let mut destroy: Vec<String> = outgoing.jmap_id.iter().map(ToString::to_string).collect();
+        let mut obsolete: Vec<_> = outgoing.jmap_id.into_iter().collect();
         if pending.attempts > 0 {
-            for (id, _) in self.find_by_message_id(client, &outgoing.message_id, &[&drafts])? {
-                if !destroy.contains(&id) {
-                    destroy.push(id);
+            for (id, draft) in self.find_by_message_id(client, &outgoing.message_id, &[&drafts])? {
+                if draft {
+                    obsolete.push(id.parse()?);
                 }
             }
         }
         self.store().tried(pending.id)?;
         let responses = client.request(vec![call(
             "Email/set",
-            json!({"accountId": client.account, "create": {"d": email}, "destroy": destroy}),
+            json!({"accountId": client.account, "create": {"d": email}}),
             "0",
         )])?;
         let set: jmap::Set = responses.get("0")?;
@@ -1286,7 +1297,7 @@ impl Engine {
                 pending.email
             ));
             return self.store().postpone(
-                pending.id,
+                pending,
                 &error,
                 Utc::now() + retry_after(pending.attempts),
             );
@@ -1307,6 +1318,12 @@ impl Engine {
                     std::slice::from_ref(&drafts),
                     &keywords,
                 )?;
+                for old in &obsolete {
+                    store.retire_draft(pending.email, old)?;
+                }
+            } else {
+                // Deleted or sent while the save was in flight.
+                store.retire_draft(pending.email, &jmap_id)?;
             }
             store.acknowledge(pending.id)?;
             Ok(here)
@@ -1316,13 +1333,6 @@ impl Engine {
                 "sync: saved draft {} as {jmap_id}",
                 pending.email
             ));
-        } else {
-            // Deleted (or sent) while it went: the server's copy goes too.
-            client.request(vec![call(
-                "Email/set",
-                json!({"accountId": client.account, "destroy": [jmap_id.to_string()]}),
-                "0",
-            )])?;
         }
         Ok(())
     }
@@ -1343,7 +1353,7 @@ impl Engine {
             debug_log(format_args!("sync: {error}"));
             return self
                 .store()
-                .postpone(pending.id, error, Utc::now() + retry_after(7));
+                .postpone(pending, error, Utc::now() + retry_after(7));
         }
         let identity = match self.store().sync_value("identity")? {
             Some(identity) => identity,
@@ -1373,11 +1383,9 @@ impl Engine {
         // Tried before, and its answer lost? The server may have it.
         let mut existing: Option<(String, bool)> = None;
         if pending.attempts > 0 {
-            let old = old_draft.as_ref().map(ToString::to_string);
             existing = self
                 .find_by_message_id(client, &outgoing.message_id, &[&drafts, &place])?
                 .into_iter()
-                .filter(|(id, _)| Some(id) != old.as_ref())
                 // One sent first.
                 .min_by_key(|(_, draft)| *draft);
         }
@@ -1391,6 +1399,9 @@ impl Engine {
                     std::slice::from_ref(&place),
                     &["$seen".into()],
                 )?;
+                if let Some(old) = &old_draft {
+                    store.retire_draft(pending.email, old)?;
+                }
                 store.acknowledge(pending.id)
             })?;
             debug_log(format_args!(
@@ -1416,22 +1427,12 @@ impl Engine {
         on_success.insert(format!("mailboxIds/{drafts}"), Value::Null);
         on_success.insert(format!("mailboxIds/{place}"), json!(true));
         on_success.insert("keywords/$draft".into(), Value::Null);
-        let mut submission_args = json!({
+        let submission_args = json!({
             "accountId": client.account,
             "create": {"s": {"identityId": identity, "emailId": email_ref}},
             "onSuccessUpdateEmail": {"#s": on_success},
         });
-        if let Some(old) = &old_draft {
-            submission_args["onSuccessDestroyEmail"] = json!([]);
-            calls.push(call("EmailSubmission/set", submission_args, "s"));
-            calls.push(call(
-                "Email/set",
-                json!({"accountId": client.account, "destroy": [old.to_string()]}),
-                "d",
-            ));
-        } else {
-            calls.push(call("EmailSubmission/set", submission_args, "s"));
-        }
+        calls.push(call("EmailSubmission/set", submission_args, "s"));
         let responses = client.request(calls)?;
         let created_id = match &existing {
             Some((id, true)) => Some(id.clone()),
@@ -1447,7 +1448,7 @@ impl Engine {
                             pending.email
                         ));
                         return self.store().postpone(
-                            pending.id,
+                            pending,
                             &error,
                             Utc::now() + retry_after(pending.attempts),
                         );
@@ -1465,6 +1466,9 @@ impl Engine {
                     std::slice::from_ref(&place),
                     &["$seen".into()],
                 )?;
+                if let Some(old) = &old_draft {
+                    store.retire_draft(pending.email, old)?;
+                }
                 store.acknowledge(pending.id)
             })?;
             debug_log(format_args!(
@@ -1492,11 +1496,10 @@ impl Engine {
                     std::slice::from_ref(&drafts),
                     &["$draft".into(), "$seen".into()],
                 )?;
-                store.postpone(
-                    pending.id,
-                    &error,
-                    Utc::now() + retry_after(pending.attempts),
-                )
+                if let Some(old) = &old_draft {
+                    store.retire_draft(pending.email, old)?;
+                }
+                store.postpone(pending, &error, Utc::now() + retry_after(pending.attempts))
             })?;
             debug_log(format_args!(
                 "sync: the server didn't send email {}: {error}",

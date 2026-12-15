@@ -259,6 +259,10 @@ impl Store {
                 );
                 return Ok(());
             }
+            anyhow::ensure!(
+                store.is_empty()? && store.pending_count()? == 0,
+                "this database has mail of its own or pending changes: syncing needs a new one (--db)"
+            );
             store.set_sync_value("server", &account.server)?;
             store.set_sync_value("username", &account.username)
         })
@@ -737,9 +741,7 @@ impl Store {
                 return Ok(Some(None));
             }
             let attachments = store.attachments(id)?;
-            store
-                .connection
-                .execute("DELETE FROM pending_changes WHERE email_id = ?1", [id])?;
+            store.discard_edits(id)?;
             store
                 .connection
                 .execute("DELETE FROM emails WHERE id = ?1", [id])?;
@@ -858,15 +860,20 @@ impl Store {
         Ok(())
     }
 
-    /// Change `id` failed: it's tried again at `retry_at`, its error kept.
-    pub fn postpone(&self, id: i64, error: &str, retry_at: DateTime<Utc>) -> Result<()> {
+    /// Count this attempt once, even when `tried` recorded it before a non-idempotent request.
+    pub fn postpone(&self, pending: &Pending, error: &str, retry_at: DateTime<Utc>) -> Result<()> {
         self.connection
             .prepare_cached(
-                "UPDATE pending_changes SET attempts = attempts + 1, last_error = ?2,
+                "UPDATE pending_changes SET attempts = ?4, last_error = ?2,
                      retry_at = ?3
                  WHERE id = ?1",
             )?
-            .execute(params![id, error, timestamp(retry_at)])?;
+            .execute(params![
+                pending.id,
+                error,
+                timestamp(retry_at),
+                pending.attempts.saturating_add(1)
+            ])?;
         Ok(())
     }
 
@@ -907,6 +914,15 @@ impl Store {
                  WHERE id = ?1",
             )?
             .execute(params![id, jmap_id, joined(mailboxes), joined(keywords)])?;
+        Ok(())
+    }
+
+    /// Queue cleanup only after a replacement exists. The server may reject a create
+    /// independently of a destroy in the same request.
+    pub fn retire_draft(&self, id: EmailId, old: &JmapEmailId) -> Result<()> {
+        if !self.pending_destroy(old)? && self.email_by_jmap_id(old)?.is_none() {
+            self.record_change(id, Change::Destroy(old.clone()))?;
+        }
         Ok(())
     }
 

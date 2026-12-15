@@ -503,6 +503,8 @@ pub struct DeletedDraft {
     pub(super) message_id: Option<String>,
     pub(super) references: String,
     pub(super) jmap_id: Option<JmapEmailId>,
+    pub(super) server_mailboxes: Option<String>,
+    pub(super) keywords: Option<String>,
     pub(super) pending: Vec<super::Change>,
 }
 

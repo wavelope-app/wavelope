@@ -251,9 +251,7 @@ impl Store {
             let mut destroyed = Vec::with_capacity(doomed.len());
             for (id, jmap_id) in doomed {
                 let attachments = store.attachments(id)?;
-                store
-                    .connection
-                    .execute("DELETE FROM pending_changes WHERE email_id = ?1", [id])?;
+                store.discard_edits(id)?;
                 // Never on the server (written here, not sent): nothing to tell it.
                 if let Some(jmap_id) = jmap_id {
                     store.record_change(id, Change::Destroy(jmap_id))?;
@@ -271,6 +269,15 @@ impl Store {
             }
         }
         Ok(destroyed.into_iter().map(|(id, _)| id).collect())
+    }
+
+    /// Drop edits, preserving deletions of older draft revisions still on the server.
+    pub(super) fn discard_edits(&self, id: EmailId) -> Result<()> {
+        self.connection.execute(
+            "DELETE FROM pending_changes WHERE email_id = ?1 AND change NOT GLOB 'destroy=*'",
+            [id],
+        )?;
+        Ok(())
     }
 
     /// A server snapshot can still contain mail deleted while offline.

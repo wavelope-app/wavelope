@@ -704,6 +704,8 @@ pub struct Changes {
 pub struct Got<T> {
     pub state: String,
     pub list: Vec<T>,
+    #[serde(default, deserialize_with = "null_default")]
+    pub not_found: Vec<String>,
 }
 
 /// `Foo/query`'s answer.
@@ -713,25 +715,48 @@ pub struct Queried {
     pub ids: Vec<String>,
 }
 
+// A server can omit an unused result collection or send it as JSON null.
+fn null_default<'de, D, T>(deserializer: D) -> Result<T, D::Error>
+where
+    D: serde::Deserializer<'de>,
+    T: Deserialize<'de> + Default,
+{
+    Ok(Option::<T>::deserialize(deserializer)?.unwrap_or_default())
+}
+
 /// `Foo/set`'s answer.
 #[derive(Clone, Debug, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Set {
-    #[serde(default)]
+    #[serde(default, deserialize_with = "null_default")]
+    pub updated: HashMap<String, Value>,
+    #[serde(default, deserialize_with = "null_default")]
     pub created: HashMap<String, Value>,
-    #[serde(default)]
+    #[serde(default, deserialize_with = "null_default")]
     pub destroyed: Vec<String>,
-    #[serde(default)]
+    #[serde(default, deserialize_with = "null_default")]
     pub not_created: HashMap<String, SetError>,
-    #[serde(default)]
+    #[serde(default, deserialize_with = "null_default")]
     pub not_updated: HashMap<String, SetError>,
-    #[serde(default)]
+    #[serde(default, deserialize_with = "null_default")]
     pub not_destroyed: HashMap<String, SetError>,
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn set_accepts_null_collections_and_keeps_per_message_null_successes() {
+        let set: Set = serde_json::from_value(json!({
+            "created": null, "updated": {"M1": null}, "destroyed": null,
+            "notCreated": null, "notUpdated": null, "notDestroyed": null
+        }))
+        .unwrap();
+        assert!(set.updated.contains_key("M1"));
+        assert!(!set.updated.contains_key("M2"));
+        assert!(set.not_updated.is_empty());
+    }
 
     #[test]
     fn credentials_require_secure_transport_except_for_local_testing() {

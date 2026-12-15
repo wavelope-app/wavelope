@@ -712,3 +712,37 @@ fn a_failed_push_stream_waits_for_the_next_poll() {
     assert!(push.should_wait(100 + POLL.as_secs() as i64));
     assert!(!push.should_wait(100 + 3 * i64::from(PING)));
 }
+
+#[test]
+fn incomplete_or_unrelated_get_results_cannot_remove_mail() {
+    let ids = ["M1".to_string(), "M2".to_string()];
+    assert!(check_results(&ids, ids[..1].iter(), &ids[1..]).is_ok());
+    assert!(check_results(&ids, ids[..1].iter(), &[]).is_err());
+    assert!(check_results(&ids, ids.iter(), &ids[..1]).is_err());
+    assert!(check_results(&ids, ids.iter(), &["M3".into()]).is_err());
+}
+
+#[test]
+fn malformed_structured_addresses_cannot_add_recipients() {
+    let list = Some(vec![jmap::EmailAddress {
+        name: None,
+        email: Some("first@example.com, second@example.com".into()),
+    }]);
+    let header = header_list(&list);
+    assert_eq!(address::parse_list(&header).len(), 1);
+    assert!(address::validate_recipients(&header, "", "").is_err());
+}
+
+#[test]
+#[ignore = "needs the local JMAP server: script/stalwart test"]
+fn restarting_sync_rechecks_the_messages_already_here() {
+    let Some(mut live) = live() else { return };
+    let gone = live.email("This week in Rust: 3 new crates", "received");
+    let kept = live.email("Hello from a stranger", "received");
+    live.call("Email/set", json!({"destroy": [live.jmap_id(gone)]}));
+    live.update(&live.jmap_id(kept), json!({"keywords/$seen": true}));
+    let client = live.engine.connect().unwrap();
+    live.engine.initial(&client).unwrap();
+    assert!(live.store.email(gone).unwrap().is_none());
+    assert!(live.store.email(kept).unwrap().unwrap().seen);
+}

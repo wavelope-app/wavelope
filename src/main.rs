@@ -1,5 +1,5 @@
 //! Waterway: a JMAP email client for macOS. Everything works against the local SQLite database,
-//! which starts with sample mail; syncing with a JMAP server comes in Phase 6.
+//! which starts with sample mail; syncing with a JMAP server is optional.
 
 mod address;
 mod attachments;
@@ -154,10 +154,6 @@ impl Args {
         let store = Store::open(&self.database)?;
         store.in_transaction(|store| {
             if let Some((server, username)) = self.server.clone().zip(self.user.clone()) {
-                anyhow::ensure!(
-                    store.sync_account()?.is_some() || store.is_empty()?,
-                    "this database has mail of its own: syncing needs a new one (--db)"
-                );
                 store.set_sync_account(&store::SyncAccount { server, username })?;
             }
             if store.setting("initialized")?.is_some() {

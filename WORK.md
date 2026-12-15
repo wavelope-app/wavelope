@@ -4,7 +4,7 @@ Waterway from Phase 5.4 onward. See [TASK.md](TASK.md) for the brief and Git his
 
 ## Pending
 
-- [ ] Review sync acknowledgments, recovery and recipient handling.
+- [ ] Bound search parser recursion.
 
 ### After Phase 6
 
@@ -13,6 +13,12 @@ Waterway from Phase 5.4 onward. See [TASK.md](TASK.md) for the brief and Git his
 - [ ] Try the sync against Fastmail itself. Only Stalwart has been tested.
 
 ## Done
+
+### 2026-12-15 — Sync recovery and draft integrity (main)
+
+- [x] Check requested IDs against each response and recover by checking known IDs directly. Require update confirmation, handle nullable results, bound retry lookups by the server's batch size, and count a failed request once. Keep malformed structured addresses from expanding into multiple recipients.
+- [x] Queue deletion of old draft revisions after creating their replacement. Preserve cleanup and server flags through discard and undo. Refuse attaching a new account to a database with pending changes. No migration needed.
+- [x] Formatting, both Clippy checks, 384 Rust tests and all nine local Stalwart integration tests passed.
 
 ### 2026-12-15 — JMAP transport review (main)
 

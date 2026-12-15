@@ -517,7 +517,7 @@ fn changes_for_the_server_are_tried_again_later_without_holding_up_the_rest() {
     assert_eq!(due[0].change, Change::Seen(true));
     store.tried(due[0].id).unwrap();
     store
-        .postpone(due[0].id, "forbidden", now + Duration::minutes(5))
+        .postpone(&due[0], "forbidden", now + Duration::minutes(5))
         .unwrap();
     let due_now = store.due_changes(now, 10).unwrap();
     assert_eq!(due_now.len(), 1);
@@ -529,7 +529,7 @@ fn changes_for_the_server_are_tried_again_later_without_holding_up_the_rest() {
     store.acknowledge(due_now[0].id).unwrap();
     let later = store.due_changes(now + Duration::minutes(6), 10).unwrap();
     assert_eq!(later.len(), 1);
-    assert_eq!(later[0].attempts, 2);
+    assert_eq!(later[0].attempts, 1);
     // A newer change replaces it, fresh: the late acknowledgement can't take it.
     store.set_seen(one, false).unwrap();
     store.acknowledge(later[0].id).unwrap();
@@ -577,4 +577,43 @@ fn a_draft_gets_a_message_id_for_the_server_kept_for_its_revisions() {
     );
     assert_eq!(first.role, Role::Draft);
     assert_eq!(first.mailbox, Mailbox::Drafts);
+}
+
+#[test]
+fn replacing_a_draft_keeps_cleanup_separate_from_discard_and_undo() {
+    let (store, map) = store();
+    let mut draft = server("D1", "Y", &["D"], "me@example.com", 5);
+    draft.keywords = ids(&["$draft", "$seen"]);
+    let id = import(&store, &map, &draft);
+    let old = "D1".parse().unwrap();
+    store.retire_draft(id, &old).unwrap();
+    assert!(store.pending_changes(id).unwrap().is_empty());
+    store
+        .set_server_copy(
+            id,
+            &"D2".parse().unwrap(),
+            &draft.mailboxes,
+            &draft.keywords,
+        )
+        .unwrap();
+    store.retire_draft(id, &old).unwrap();
+    store.retire_draft(id, &old).unwrap();
+    let before = store.server_copy(id).unwrap();
+    let gone = store.delete_draft(id).unwrap().unwrap();
+    assert_eq!(
+        store.pending_changes(id).unwrap(),
+        ["destroy=D1", "destroy=D2"]
+    );
+    assert!(store.is_empty().unwrap());
+    assert!(
+        store
+            .set_sync_account(&SyncAccount {
+                server: "https://example.com".into(),
+                username: "me@example.com".into(),
+            })
+            .is_err()
+    );
+    store.restore_draft(&gone).unwrap();
+    assert_eq!(store.server_copy(id).unwrap(), before);
+    assert_eq!(store.pending_changes(id).unwrap(), ["destroy=D1", "draft"]);
 }

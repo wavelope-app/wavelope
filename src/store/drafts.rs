@@ -111,26 +111,32 @@ impl Store {
     /// (`restore_draft`); `None` if it isn't a draft there.
     pub fn delete_draft(&self, id: EmailId) -> Result<Option<DeletedDraft>> {
         self.in_transaction(|store| {
-            let Some(email) = store.email(id)?.filter(|email| email.mailbox == Mailbox::Drafts)
+            let Some(email) = store
+                .email(id)?
+                .filter(|email| email.mailbox == Mailbox::Drafts)
             else {
                 return Ok(None);
             };
             let pending = store.queued_changes(id)?;
             let gone = store.connection.query_row(
-                "SELECT html, preview, message_id, references_header, jmap_id FROM emails WHERE id = ?1",
-                [id], |row| Ok(DeletedDraft {
-                    email,
-                    html: row.get("html")?,
-                    preview: row.get("preview")?,
-                    message_id: row.get("message_id")?,
-                    references: row.get("references_header")?,
-                    jmap_id: row.get("jmap_id")?,
-                    pending,
-                })
+                "SELECT html, preview, message_id, references_header, jmap_id,
+                        server_mailboxes, keywords FROM emails WHERE id = ?1",
+                [id],
+                |row| {
+                    Ok(DeletedDraft {
+                        email,
+                        html: row.get("html")?,
+                        preview: row.get("preview")?,
+                        message_id: row.get("message_id")?,
+                        references: row.get("references_header")?,
+                        jmap_id: row.get("jmap_id")?,
+                        server_mailboxes: row.get("server_mailboxes")?,
+                        keywords: row.get("keywords")?,
+                        pending,
+                    })
+                },
             )?;
-            store
-                .connection
-                .execute("DELETE FROM pending_changes WHERE email_id = ?1", [id])?;
+            store.discard_edits(id)?;
             if let Some(jmap_id) = &gone.jmap_id {
                 store.record_change(id, Change::Destroy(jmap_id.clone()))?;
             }
@@ -170,9 +176,10 @@ impl Store {
                 "INSERT INTO emails (id, thread_id, role, seen, from_name, from_address,
                                      to_addresses, cc_addresses, bcc_addresses, subject, body,
                                      rich, preview, language, received_at, in_reply_to, jmap_id,
-                                     html, reply_to, remote_images, message_id, references_header)
+                                     html, reply_to, remote_images, message_id, references_header,
+                                     server_mailboxes, keywords)
                  VALUES (?1, ?2, 'draft', ?21, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14,
-                         ?15, ?16, ?17, ?18, ?19, ?20)",
+                         ?15, ?16, ?17, ?18, ?19, ?20, ?22, ?23)",
                 params![
                     email.id,
                     email.thread_id,
@@ -191,6 +198,8 @@ impl Store {
                     gone.jmap_id.as_ref().filter(|_| withdrawn),
                     gone.html, email.reply_to, email.remote_images, gone.message_id,
                     gone.references, email.seen,
+                    gone.server_mailboxes.as_ref().filter(|_| withdrawn),
+                    gone.keywords.as_ref().filter(|_| withdrawn),
                 ],
             )?;
             for attachment in &email.attachments {
@@ -204,6 +213,7 @@ impl Store {
             }
             if withdrawn {
                 for change in &gone.pending {
+                    if matches!(change, Change::Destroy(_)) { continue; }
                     store.record_change(email.id, change.clone())?;
                 }
             }
