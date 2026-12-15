@@ -334,8 +334,21 @@ impl Render for ContactCard {
     }
 }
 
+/// The theme a card is drawn with: the line across it, what's under the mouse, the outline of its
+/// switch and buttons and its shadow in its blue (`Theme::contact_card`); its buttons still a
+/// sheet's white.
+pub fn on_card(theme: &Theme) -> Theme {
+    Theme {
+        separator: theme.contact_card_rule,
+        hover: theme.contact_card_hover,
+        border: theme.contact_card_button_edge,
+        sheet_shadow: theme.contact_card_shadow,
+        ..theme.clone()
+    }
+}
+
 fn render(card: &ContactCard, cx: &mut Context<ContactCard>) -> AnyElement {
-    let theme = &theme(cx).clone();
+    let theme = &on_card(theme(cx));
     let contact = &card.contact;
     let size = card.measures();
     let hovering = card.hovering();
@@ -501,15 +514,13 @@ fn render(card: &ContactCard, cx: &mut Context<ContactCard>) -> AnyElement {
         .px(px(size.padding_x))
         .py(px(size.padding_y))
         .rounded(px(RADIUS))
-        .bg(theme.sheet)
+        .bg(theme.contact_card)
         .child(who)
         .child(rule);
     if hovering && contact.me {
         // Mine: no switch, my mail goes nowhere.
         return sheet
             .w(px(HOVER_WIDTH))
-            .border_1()
-            .border_color(theme.border)
             .shadow(theme::sheet_shadow(theme))
             .child(div().flex().justify_end().child(hover_edit(card, theme)))
             .into_any_element();
@@ -525,8 +536,6 @@ fn render(card: &ContactCard, cx: &mut Context<ContactCard>) -> AnyElement {
             .child(hover_edit(card, theme));
         return sheet
             .w(px(HOVER_WIDTH))
-            .border_1()
-            .border_color(theme.border)
             .shadow(theme::sheet_shadow(theme))
             .child(
                 div()
@@ -632,7 +641,7 @@ fn render_signatures(signatures: &[(Language, String)], theme: &Theme) -> AnyEle
 
 /// Where their mail goes: the Inbox (Sort through) or News, a switch; blocked, Blocked.
 fn switch(card: &ContactCard, cx: &mut Context<ContactCard>) -> AnyElement {
-    let theme = &theme(cx).clone();
+    let theme = &on_card(theme(cx));
     let contact = &card.contact;
     let size = card.measures();
     if contact.blocked {
@@ -736,7 +745,7 @@ fn hover_edit(card: &ContactCard, theme: &Theme) -> AnyElement {
 /// `e` on their page, which move them to Approved or Blocked (`Root::move_contacts`), their mail
 /// with them.
 fn buttons(card: &ContactCard, cx: &mut Context<ContactCard>) -> AnyElement {
-    let theme = &theme(cx).clone();
+    let theme = &on_card(theme(cx));
     let contact = &card.contact;
     let edit = ui::key_button("edit contact", "Edit", "I", ButtonKind::Plain, theme)
         .relative()

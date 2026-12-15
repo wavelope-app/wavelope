@@ -175,6 +175,16 @@ pub struct Theme {
     /// badge, and the News side of their card's Inbox / News switch.
     pub news: Hsla,
     pub news_text: Hsla,
+    /// A contact's card, floating over a page or over their mail on their page
+    /// (`contact_card.rs`, `references/contact-card-blue.html`, Mist, tuned): a soft blue, barely
+    /// off the sheets, with no edge; the line across it, a switch segment or button under the
+    /// mouse, the outline of its switch and buttons (white, as a sheet) in its blue; and its
+    /// shadow, blue too.
+    pub contact_card: Hsla,
+    pub contact_card_rule: Hsla,
+    pub contact_card_hover: Hsla,
+    pub contact_card_button_edge: Hsla,
+    pub contact_card_shadow: Hsla,
     /// An image in a message's text (`text_field.rs`): the chip around its icon and alt text,
     /// and the icon, a little picture: sky, sun and a green hill.
     pub image_chip: Hsla,
@@ -371,6 +381,11 @@ impl Theme {
             },
             news: oklch(0.560, 0.140, 240.).into(),
             news_text: oklch(0.985, 0.008, 240.).into(),
+            contact_card: oklch(0.995, 0.014, 244.).into(),
+            contact_card_rule: oklch(0.945, 0.026, 244.).into(),
+            contact_card_hover: oklch(0.967, 0.024, 244.).into(),
+            contact_card_button_edge: oklch(0.915, 0.032, 244.).into(),
+            contact_card_shadow: oklch(0.300, 0.070, 255.).hsla().alpha(0.13),
             image_chip: oklch(0.950, 0.010, 88.).into(),
             image_sky: oklch(0.800, 0.095, 228.).into(),
             image_sun: oklch(0.880, 0.165, 92.).into(),
@@ -464,6 +479,11 @@ impl Theme {
             },
             news: oklch(0.560, 0.120, 240.).into(),
             news_text: oklch(0.975, 0.008, 240.).into(),
+            contact_card: oklch(0.262, 0.013, 245.).into(),
+            contact_card_rule: oklch(0.320, 0.025, 245.).into(),
+            contact_card_hover: oklch(0.294, 0.023, 245.).into(),
+            contact_card_button_edge: oklch(0.354, 0.023, 245.).into(),
+            contact_card_shadow: oklch(0.080, 0.030, 255.).hsla().alpha(0.55),
             image_chip: oklch(0.300, 0.008, 70.).into(),
             image_sky: oklch(0.620, 0.100, 232.).into(),
             image_sun: oklch(0.860, 0.150, 92.).into(),

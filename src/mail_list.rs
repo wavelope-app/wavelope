@@ -756,6 +756,11 @@ impl MailList {
             crate::avatars::of(contact.id, cx),
             theme,
         );
+        // Its paper the card's blue, its shadow the card's (`contact_card::on_card`).
+        let paper = Theme {
+            sheet: theme.contact_card,
+            ..contact_card::on_card(theme)
+        };
         flight::render_fold(
             card.clone().into_any_element(),
             size(
@@ -768,7 +773,7 @@ impl MailList {
             moment.folded,
             moment.opacity,
             lift,
-            theme,
+            &paper,
         )
     }
 
