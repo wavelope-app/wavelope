@@ -52,7 +52,7 @@ impl Drawer {
         }
     }
 
-    /// Empty, it has a green check and loses its color: Sort through and Get back to, done with
+    /// Empty, it has a green check in place of its count: Sort through and Get back to, done with
     /// (and News's the same, `Mailbox::checked_when_empty`), and New senders, every one of them
     /// approved or blocked.
     pub fn checked_when_empty(self) -> bool {
@@ -214,7 +214,7 @@ impl Mailbox {
         self.checked_when_empty() || self == Mailbox::Drafts
     }
 
-    /// Empty, its drawer has a green check, and loses its color (`Theme::drawer_holding`): Sort
+    /// Empty, its drawer has a green check in place of its count (`Theme::drawer_check`): Sort
     /// through and Get back to, done with, and News's the same (the latest news, Read later).
     /// Drafts empty says 0.
     pub fn checked_when_empty(self) -> bool {

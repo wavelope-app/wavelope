@@ -2274,7 +2274,7 @@ impl Root {
                 .child(ui::key_hint(key, theme))
                 .child(div().text_color(theme.secondary_text).child(then))
         });
-        // In the mist over the drawers, above their row.
+        // Over the drawers, where the page fades in above their row.
         let bottom = if self.shows_drawers(cx) {
             drawers::ROW_TOP + 12.
         } else {

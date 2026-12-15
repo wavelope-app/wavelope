@@ -1,53 +1,51 @@
-//! The drawers along the bottom of a tab's pages, over the mail (`references/inbox-mist.html`,
-//! "Mist"). The Inbox's: the archive (white), Sort through (the inbox, yellow) and Get back to
-//! (red), each with its name, as their keys are along the keyboard (`a`, `s`, `d`); then Spam,
-//! Blocked and the Trash, as white as the archive, each with only an icon (a shield, a ban, a bin)
-//! and its key. All of them are as far apart, the archive as wide as those three together
-//! (balancing them at the other end of the row), Sort through and Get back to sharing the rest.
-//! Writings': Sent and Drafts, white as the archive, sharing the row, each with the keys that
-//! open it from anywhere (⌥S and ⌥D: none moves mail into them). News's, as the Inbox's first
-//! three: its archive (white), the latest news (yellow) and Read later (red), sharing the row,
-//! each with the keys that open it from anywhere (⇧⌥A, ⇧⌥S, ⇧⌥D; on a newsletter, `a`, `s` and
-//! `d` move it into them, as into the Inbox's). They're over every page of their tab's with mail,
-//! so a message goes into one from there (`references/drawers-empty.html`): the drawers' lists,
-//! search results (the Inbox's), and a message's page from any of them; Writings' over a message
-//! being written on a page of its own; not while a reply's being written at the bottom of a
-//! thread. Contacts' are its groups, Approved, New senders and Blocked, white too, sharing the
-//! row, each with the keys that open it from anywhere (⌘⇧A, ⌘⇧S, ⌘⇧D), then Spammers, as Spam's
-//! is, a shield and its keys (⌘⇧X), as wide as they need: over the index and a contact's page. A message opened from a contact's page has its thread's tab's drawers instead
-//! (the Inbox's, or News's for a newsletter), as a message opened from that tab would.
+//! The drawers along the bottom of a tab's pages, over the mail, as the toolbar's tabs are along
+//! its top (`references/drawers-tabs.html`, "A toolbar along the bottom", tuned). The Inbox's:
+//! the archive, Sort through (the inbox) and Get back to, each with its name, as their keys are
+//! along the keyboard (`a`, `s`, `d`), centered in the window as the tabs are; then Spam, Blocked
+//! and the Trash at its right end, where the toolbar's icons are above, each only an icon (a
+//! shield, a ban, a bin) and its key. Writings': Sent and Drafts, each with the keys that open it
+//! from anywhere (⌥S and ⌥D: none moves mail into them). News's, as the Inbox's first three: its
+//! archive, the latest news and Read later, each with the keys that open it from anywhere (⇧⌥A,
+//! ⇧⌥S, ⇧⌥D; on a newsletter, `a`, `s` and `d` move it into them, as into the Inbox's). They're
+//! over every page of their tab's with mail, so a message goes into one from there
+//! (`references/drawers-empty.html`): the drawers' lists, search results (the Inbox's), and a
+//! message's page from any of them; Writings' over a message being written on a page of its own;
+//! not while a reply's being written at the bottom of a thread. Contacts' are its groups,
+//! Approved, New senders and Blocked, each with the keys that open it from anywhere (⌘⇧A, ⌘⇧S,
+//! ⌘⇧D), then Spammers at the right end, as Spam's is, a shield and its keys (⌘⇧X): over the
+//! index and a contact's page. A message opened from a contact's page has its thread's tab's
+//! drawers instead (the Inbox's, or News's for a newsletter), as a message opened from that tab
+//! would.
 //!
-//! They're level, in their full color, a little shadow under each ("Level"), but on a drawer's
-//! list, where that drawer is pulled out: taller, a shadow under it on the page; and on a
-//! message's page, where the drawer it's in is (a thread's newest message in one:
-//! `EmailView::drawer`), wherever it was opened from (under Writings, Sent, where it was opened
-//! from; in Contacts, the group the index shows, or the contact's on their page). The others stay
-//! as they are anywhere else, nothing darkened. On each, its name, how many it holds (Sort
-//! through's and Get back to's, the latest news' and Read later's, read or not, and New
-//! senders', a check when they're empty; Drafts', Approved's and Blocked's, 0 too; Spammers'
-//! nothing, as Spam's:
-//! `Drawer::tally`, `drawer CODE holds N` as one changes), and on its right, in keycaps as wide
-//! on every one: on the Inbox's, the key that moves the selected message into it; on Writings',
-//! News's and Contacts', the keys that open it, ⌘, ⇧ and ⌥ each its icon (`Keys`). A click opens
-//! it (Tab and ⇧Tab go from one to the next too). Empty, Sort through and Get back to (and the
-//! latest news, Read later and New senders, yellow as Sort through) are white (the page's own
-//! color in the dark), a hairline round them, and only their check is green
-//! (`references/drawers-empty.html`, Empty); the archives, Spam, Blocked and the Trash, Sent,
-//! Drafts, Approved and Blocked look like that always.
+//! Each is a pill as a tab is, its name in the toolbar's type and color. The open one lies on
+//! the open tab's pill (`Theme::tab_pill`, `theme::pill_shadow`; "pulled out", as the log has
+//! it): on a drawer's list, and on a message's page the one the message is in (a thread's newest
+//! message in one: `EmailView::drawer`), wherever it was opened from (under Writings, Sent,
+//! where it was opened from; in Contacts, the group the index shows, or the contact's on their
+//! page). The others are bare, the toolbar's hover under the mouse. Their own colors are only on
+//! how many they hold, a circle with the number in it: Sort through's yellow and Get back to's
+//! red (the latest news and New senders the yellow, Read later the red), Drafts', Approved's and
+//! Blocked's gray (`Theme::drawer`); Sort through, Get back to, the latest news, Read later and
+//! New senders empty, a green check (`Drawer::tally`, `drawer CODE holds N` as one changes).
+//! Spammers say nothing, as Spam's, nor do the archives. On its right, in keycaps: on the Inbox's,
+//! the key that moves the selected message into it; on Writings', News's and Contacts', the keys
+//! that open it, ⌘, ⇧ and ⌥ each its icon (`Keys`). A click opens it (Tab and ⇧Tab go from one
+//! to the next too).
 //!
-//! They stand in a mist, the page's own color thickening from nothing at its top: the list fades
-//! into it as it scrolls under them, and stops there for the mouse but for scrolling.
+//! They stand on the page's own color along its bottom, the list fading into it over them where
+//! it scrolls under, as it does under the toolbar; it stops there for the mouse but for
+//! scrolling.
 //!
 //! A message moved into a drawer the page doesn't show (from News or Writings, into one of the
 //! inbox's; from the inbox, into News's) has it come up for it (`Visit`): the page's drawers sink
-//! out of sight first, and it rises alone, at its place in its own row, its mist with it where
-//! there was none. It takes the envelope in, stays up `VISIT_STAY` after, and sinks; then the
-//! page's drawers rise back. Undone, the drawer the message comes back out of comes up the same
-//! way first.
+//! out of sight first, and it rises alone, at its place in its own row, the page's color under it
+//! where there was none. It takes the envelope in, stays up `VISIT_STAY` after, and sinks; then
+//! the page's drawers rise back. Undone, the drawer the message comes back out of comes up the
+//! same way first. A drawer taking an envelope in grows, as a tab does.
 
 use gpui::{
-    AnyElement, App, Bounds, BoxShadow, ClickEvent, Context, MouseButton, Pixels, Window, canvas,
-    div, linear_color_stop, linear_gradient, point, prelude::*, px,
+    AnyElement, App, Bounds, ClickEvent, ColorSpace, Context, MouseButton, Pixels, Window, canvas,
+    div, linear_color_stop, linear_gradient, prelude::*, px,
 };
 
 use std::cell::Cell;
@@ -60,54 +58,31 @@ use crate::format;
 use crate::layout;
 use crate::navigation::{Drawer, Tab, Tally};
 use crate::store::{Contact, ContactStatus, Mailbox};
-use crate::theme::{Theme, UI_SCALE, ui_px};
+use crate::theme::{self, Theme, UI_SCALE, ui_px};
 use crate::ui::{self, icon};
 
-/// The row of drawers: as tall as the open one, this far in from the page's sides and up from its
-/// bottom, this far apart.
-const ROW_HEIGHT: f32 = 45.;
-const SIDE: f32 = 14.;
-const BOTTOM: f32 = 10.;
-const GAP: f32 = 8.;
-/// How much lower (and shorter) a drawer level is than one pulled out.
-const LEVEL: f32 = 5.;
-/// How far up from the page's bottom edge the drawers' row reaches (the one pulled out).
-pub(super) const ROW_TOP: f32 = BOTTOM + ROW_HEIGHT;
-/// How much a drawer swallowing an envelope comes out, at most (`flight::gulp_scale`'s growth,
-/// 0.26 at most, times this): about as far as from level to pulled out.
-const GULP_PULL: f32 = 20.;
-/// The mist is clear at its top, and as thick as it gets from this far down it on.
-const MIST_THICK_FROM: f32 = 0.6;
-const MIST_THICKNESS: f32 = 0.94;
-/// In a drawer: its edge, the room inside it on the left (before its name, or its icon) and on the
-/// right, between what's in it, and its icon.
-const EDGE: f32 = 1.;
-const NAME_LEFT: f32 = 17.;
-const ICON_LEFT: f32 = 13.;
-const RIGHT: f32 = 8.;
-const INSIDE_GAP: f32 = 9.;
-const ICON: f32 = 18.;
-/// A keycap, in the interface's scale: square, as wide on every drawer, with room for the widest
-/// key (⌫).
-const KEYCAP_WIDTH: f32 = 22.;
-
-/// How wide a drawer with only an icon is (`Drawer::named`): its icon and its `caps` keycaps
-/// (Spam's, Blocked's and the Trash's one, Contacts' Spammers' three), and the room around them.
-fn icon_drawer_width(caps: usize) -> f32 {
-    let caps = caps as f32;
-    let keys = caps * KEYCAP_WIDTH * UI_SCALE + (caps - 1.).max(0.) * KEYCAP_GAP;
-    2. * EDGE + ICON_LEFT + ICON + INSIDE_GAP + keys + RIGHT
-}
-
-/// How wide the archive's drawer is: as the ones with an icon together, from Spam's left side to
-/// the Trash's right, so it balances them at the other end of the row.
-fn archive_width() -> f32 {
-    let icons = Mailbox::DRAWERS
-        .iter()
-        .filter(|mailbox| !mailbox.named_drawer())
-        .count() as f32;
-    icons * icon_drawer_width(1) + (icons - 1.) * GAP
-}
+/// The row of drawers: as tall as the toolbar, along the page's bottom, this far in from its
+/// sides (the icons' drawers ending where the toolbar's icons end above), the drawers as far
+/// apart as the tabs.
+const ROW_HEIGHT: f32 = ui::TOOLBAR_HEIGHT;
+const SIDE: f32 = 12.;
+const GAP: f32 = 4.;
+/// How far up from the page's bottom edge the drawers' row reaches.
+pub(super) const ROW_TOP: f32 = ROW_HEIGHT;
+/// Over the row, the page fades in as it does under the toolbar (`theme::toolbar_fade`).
+const FADE: f32 = ui::TOOLBAR_FADE;
+/// A drawer, as a tab: as tall, in the interface's scale; the room inside it on the left (before
+/// its name, or its icon), on the right (after its keycaps), and between what's in it.
+const HEIGHT: f32 = 32.;
+const NAME_LEFT: f32 = 13.;
+const ICON_LEFT: f32 = 10.;
+const RIGHT: f32 = 7.;
+const INSIDE_GAP: f32 = 8.;
+/// How many it holds, in a circle this wide (and wider with more digits), and its check empty.
+const COUNT: f32 = 22.;
+const CHECK: f32 = 17.;
+/// A keycap, in the interface's scale: square, wider for ⌫.
+const KEYCAP: f32 = 19.;
 
 /// The keys on a drawer, each in a keycap of its own: ⌘, ⇧ and ⌥ (each its icon), then its key.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -175,20 +150,6 @@ fn keys(drawer: Drawer) -> Keys {
 /// Between one keycap and the next of a drawer's keys.
 const KEYCAP_GAP: f32 = 3.;
 
-/// A drawer's place in its row: the archive as wide as the icons' drawers together (Spam's,
-/// Blocked's, the Trash's, each its own width), a drawer with only an icon as wide as it and its
-/// keys (Contacts' Spammers), the others sharing what's left.
-fn place<E: Styled>(this: E, drawer: Drawer) -> E {
-    match drawer {
-        Drawer::Mail(Mailbox::Archive) => this.flex_none().w(px(archive_width())),
-        drawer if !drawer.named() => {
-            let caps = keys(drawer).caps().count();
-            this.flex_none().w(px(icon_drawer_width(caps)))
-        }
-        _ => this.flex_1().min_w_0(),
-    }
-}
-
 /// What's on a drawer in place of its name (`Drawer::named`): Spam's shield (and Contacts'
 /// Spammers'), Blocked's ban, the Trash's bin.
 fn drawer_icon(drawer: Drawer) -> &'static str {
@@ -205,7 +166,7 @@ const SINK: f32 = 200.;
 const RISE: f32 = 260.;
 pub(super) const VISIT_STAY: Duration = Duration::from_secs(3);
 /// How far down a row of drawers goes to be out of sight, its shadows too.
-const SUNK: f32 = ROW_TOP + 16.;
+const SUNK: f32 = ROW_HEIGHT + 16.;
 
 /// A drawer the page doesn't show, come up for a flight to it (or out of it, undone): the page's
 /// drawers sink, it rises alone, and once the flight's over it stays `VISIT_STAY`, sinks, and they
@@ -482,9 +443,9 @@ impl Root {
         }
     }
 
-    /// The mist along the bottom of the page and `tab`'s drawers in it, `sunk` that far out of
-    /// sight (1: all the way) while a drawer of another tab's comes up in their place. While one
-    /// swallows an envelope (`gulp`), it comes out a little further.
+    /// `tab`'s drawers along the bottom of the page, `sunk` that far out of sight (1: all the
+    /// way) while a drawer of another tab's comes up in their place. While one swallows an
+    /// envelope (`gulp`), it grows.
     pub(super) fn render_drawers(
         &self,
         tab: Tab,
@@ -507,7 +468,7 @@ impl Root {
     }
 
     /// The drawer come up (`visit`), alone at its place in its tab's row (the others' room
-    /// empty), level, in a mist of its own where the page has no drawers (`over_drawers`).
+    /// empty), the page's color under it where the page has no drawers (`over_drawers`).
     pub(super) fn render_visitor(
         &self,
         visit: &Visit,
@@ -521,20 +482,22 @@ impl Root {
             let sit = (mailbox == visible).then_some(Sit::Level);
             (Drawer::Mail(mailbox), sit)
         });
-        let mist = if over_drawers { 0. } else { 1. - sunk };
+        let ground = if over_drawers { 0. } else { 1. - sunk };
         self.render_row(
             "visiting drawer",
             row.collect(),
             sunk,
-            mist,
+            ground,
             gulp,
             theme,
             cx,
         )
     }
 
-    /// A row of drawers in their mist (as thick as `mist`), each as it sits (`None`: only its
-    /// room), `sunk` that far out of sight. The page's (`"drawers"`) stop clicks in their mist; a
+    /// A row of drawers on the page's color, fading in over them (as much as `ground`), each as
+    /// it sits (`None`: only its room), `sunk` that far out of sight. The named drawers are in
+    /// the middle of the window, as the tabs are, the icons' at its right end; where there's no
+    /// room for both, the named ones move left. The page's (`"drawers"`) stop clicks there; a
     /// drawer come up lets them through around it.
     #[allow(clippy::too_many_arguments)]
     fn render_row(
@@ -542,126 +505,128 @@ impl Root {
         id: &'static str,
         drawers: Vec<(Drawer, Option<Sit>)>,
         sunk: f32,
-        mist: f32,
+        ground: f32,
         gulp: Option<(Anchor, f32, Bounds<Pixels>)>,
         theme: &Theme,
         cx: &mut Context<Self>,
     ) -> AnyElement {
-        let mist = linear_gradient(
+        let fade = linear_gradient(
             180.,
             linear_color_stop(theme.background.opacity(0.), 0.),
-            linear_color_stop(
-                theme.background.opacity(MIST_THICKNESS * mist),
-                MIST_THICK_FROM,
-            ),
-        );
+            linear_color_stop(theme.background.opacity(ground), FADE / (FADE + ROW_HEIGHT)),
+        )
+        .color_space(ColorSpace::Oklab);
+        let (mut named, mut icons) = (Vec::new(), Vec::new());
+        for (drawer, sit) in drawers {
+            let grows = gulp
+                .filter(|(anchor, ..)| *anchor == Anchor::Drawer(drawer))
+                .map(|(_, scale, bounds)| (scale, bounds));
+            let element = self.render_drawer(drawer, sit, grows, theme, cx);
+            if drawer.named() {
+                named.push(element);
+            } else {
+                icons.push(element);
+            }
+        }
+        let group = || div().flex().items_center().gap(px(GAP));
         div()
             .id(id)
             .absolute()
             .left_0()
             .right_0()
             .bottom_0()
-            .h(px(ui::DRAWERS_HEIGHT))
+            .h(px(FADE + ROW_HEIGHT))
             // The list scrolls on under it; clicks stop at it.
             .when(id == "drawers", |this| this.block_mouse_except_scroll())
-            .bg(mist)
+            .bg(fade)
             .child(
                 div()
                     .absolute()
                     .left(px(SIDE))
                     .right(px(SIDE))
-                    .bottom(px(BOTTOM - sunk * SUNK))
+                    .bottom(px(-sunk * SUNK))
                     .h(px(ROW_HEIGHT))
                     .flex()
-                    .items_start()
-                    .gap(px(GAP))
-                    .children(drawers.into_iter().map(|(drawer, sit)| {
-                        let Some(sit) = sit else {
-                            return place(div(), drawer).into_any_element();
-                        };
-                        let pull = gulp
-                            .filter(|(anchor, ..)| *anchor == Anchor::Drawer(drawer))
-                            .map_or(0., |(_, scale, _)| ((scale - 1.) * GULP_PULL).max(0.));
-                        self.render_drawer(drawer, sit, pull, theme, cx)
-                    })),
+                    .items_center()
+                    .gap(px(18.))
+                    // As much room either side of the named drawers, the icons' at the end of
+                    // the right side's, which keeps room for them.
+                    .child(div().flex_1())
+                    .child(group().flex_none().children(named))
+                    .child(group().flex_1().justify_end().children(icons)),
             )
             .into_any_element()
     }
 
-    /// One drawer: pulled out or level (`sit`), and `pull` further out than that.
+    /// One drawer, as a tab: open (`Sit::Out`) on the open tab's pill, or not; `None`, only its
+    /// room. Swallowing an envelope, it's drawn `grows`' scale times as big, in a box as big as
+    /// it was (those bounds), so the others don't move.
     fn render_drawer(
         &self,
         drawer: Drawer,
-        sit: Sit,
-        pull: f32,
+        sit: Option<Sit>,
+        grows: Option<(f32, Bounds<Pixels>)>,
         theme: &Theme,
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let count = self.counts.get(&drawer).copied().unwrap_or(0);
         let colors = match drawer {
-            Drawer::Mail(mailbox) => theme.drawer_holding(mailbox, count),
-            Drawer::Contacts(group) => theme.contacts_drawer_holding(group, count),
+            Drawer::Mail(mailbox) => theme.drawer(mailbox),
+            Drawer::Contacts(group) => theme.contacts_drawer(group),
         };
-        let lower = if sit == Sit::Out { 0. } else { LEVEL };
-        let text = colors.text;
-        let inset = |alpha: f32, y: f32, blur: f32, spread: f32, light: bool| BoxShadow {
-            color: if light {
-                gpui::white().opacity(alpha)
-            } else {
-                gpui::black().opacity(alpha)
-            },
-            offset: point(px(0.), px(y)),
-            blur_radius: px(blur),
-            spread_radius: px(spread),
-            inset: true,
+        let open = sit == Some(Sit::Out);
+        let text = if open {
+            theme.tab_pill_text
+        } else {
+            theme.toolbar_text
         };
-        let under = |y: f32, blur: f32, spread: f32| BoxShadow {
-            color: theme.drawer_shadow,
-            offset: point(px(0.), px(y)),
-            blur_radius: px(blur),
-            spread_radius: px(spread),
-            inset: false,
-        };
-        // Lit along its top edge, a darker line along its bottom; pulled out, a shadow under it
-        // on the page; level, a little shadow under it.
-        let shadows = match sit {
-            Sit::Out => vec![
-                inset(0.40, 1., 0., 0., true),
-                inset(0.10, -2., 0., 0., false),
-                under(5., 9., -4.),
-            ],
-            Sit::Level => vec![
-                inset(0.32, 1., 0., 0., true),
-                inset(0.10, -2., 0., 0., false),
-                under(3., 6., -3.),
-            ],
-        };
+        let s = grows.map_or(1., |(scale, _)| scale);
+        // How many it holds, in a circle of its color; empty, a green check.
         let how_many = drawer.tally(count).map(|tally| match tally {
-            Tally::Check => icon("icons/check-bold.svg", 17., colors.check).into_any_element(),
-            Tally::Count(count) => div()
-                .flex_none()
-                .font_weight(gpui::FontWeight::SEMIBOLD)
-                .text_color(text.opacity(0.75))
-                .child(format::count(count))
-                .into_any_element(),
+            Tally::Check => {
+                icon("icons/check-bold.svg", CHECK * s, theme.drawer_check).into_any_element()
+            }
+            Tally::Count(count) => {
+                let number = format::count(count);
+                let wide = number.chars().count() > 2;
+                div()
+                    .flex_none()
+                    .h(px(COUNT * s))
+                    .min_w(px(COUNT * s))
+                    .when(wide, |this| this.px(px(6. * s)))
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .rounded_full()
+                    .bg(colors.front)
+                    .text_color(colors.text)
+                    .text_size(ui_px(11.7 * s))
+                    .font_weight(gpui::FontWeight::BOLD)
+                    .child(number)
+                    .into_any_element()
+            }
         });
         // Its keys, each in a keycap: the Inbox's moves a message here, the others' open it.
         let caps = keys(drawer).caps().map(|(glyph, key)| {
             let keycap = div()
                 .flex_none()
-                .w(ui_px(KEYCAP_WIDTH))
-                .h(ui_px(22.))
+                .min_w(ui_px(KEYCAP * s))
+                .h(ui_px(KEYCAP * s))
+                .px(px(3. * s))
                 .flex()
                 .items_center()
                 .justify_center()
-                .rounded(px(5.))
+                .rounded(px(5. * s))
                 .border_1()
-                .border_color(text.opacity(0.40))
-                .bg(text.opacity(0.10))
-                .text_size(ui_px(12.))
+                .border_color(text.opacity(0.30))
+                .bg(text.opacity(0.06))
+                .text_color(text.opacity(0.80))
+                .text_size(ui_px(11. * s))
                 .font_weight(gpui::FontWeight::SEMIBOLD);
             match glyph {
-                Some((path, size)) => keycap.child(icon(path, size * UI_SCALE, text)),
+                Some((path, size)) => {
+                    keycap.child(icon(path, size * 0.9 * UI_SCALE * s, text.opacity(0.80)))
+                }
                 None => keycap.child(key),
             }
         });
@@ -669,34 +634,50 @@ impl Root {
             .flex_none()
             .flex()
             .items_center()
-            .gap(px(KEYCAP_GAP))
+            .gap(px(KEYCAP_GAP * s))
             .children(caps);
         let named = drawer.named();
+        let name = |name: &'static str| div().flex_none().child(name);
+        let pill = div()
+            .flex_none()
+            .h(ui_px(HEIGHT * s))
+            .flex()
+            .items_center()
+            .gap(px(INSIDE_GAP * s))
+            .pl(px(if named { NAME_LEFT } else { ICON_LEFT } * s))
+            .pr(px(RIGHT * s))
+            .rounded_full()
+            .when(open, |this| {
+                this.bg(theme.tab_pill).shadow(theme::pill_shadow(theme))
+            })
+            .text_color(text)
+            .text_size(ui_px(ui::TOOLBAR_TEXT * s))
+            .font_weight(gpui::FontWeight::MEDIUM)
+            .whitespace_nowrap()
+            .map(|this| match drawer {
+                _ if !named => this.child(icon(drawer_icon(drawer), ui::TOOLBAR_ICON * s, text)),
+                Drawer::Contacts(group) => this.child(name(group.drawer_name())),
+                Drawer::Mail(mailbox) => this.child(name(mailbox.drawer_name())),
+            })
+            .children(how_many)
+            .child(keycaps);
+        if sit.is_none() {
+            return pill.invisible().into_any_element();
+        }
         let code = drawer.code();
         div()
             .id(format!("drawer-{code}"))
             .relative()
-            .map(|this| place(this, drawer))
-            .mt(px(lower - pull))
-            .h(px(ROW_HEIGHT - lower + pull))
+            .flex_none()
             .flex()
             .items_center()
-            .gap(px(INSIDE_GAP))
-            // 18 and 9 from its sides, inside its edge (an icon 14).
-            .pl(px(if named { NAME_LEFT } else { ICON_LEFT }))
-            .pr(px(RIGHT))
-            .rounded(px(9.))
+            .justify_center()
+            .when_some(grows, |this, (_, bounds)| {
+                this.w(bounds.size.width).h(bounds.size.height)
+            })
             // A click on it is its, the list under it doesn't get it (a drawer come up over a page
-            // with none: the mist around it lets clicks through).
+            // with none: around it, clicks go through).
             .block_mouse_except_scroll()
-            // Every drawer's edge, so they all lay out alike: seen only round an empty one.
-            .border(px(EDGE))
-            .border_color(colors.edge.unwrap_or(gpui::transparent_black()))
-            .bg(colors.front)
-            .shadow(shadows)
-            .text_color(text)
-            .text_size(ui_px(16.))
-            .font_weight(gpui::FontWeight::BOLD)
             .cursor_pointer()
             // The keyboard stays with the list.
             .on_mouse_down(MouseButton::Left, |_, window, _| window.prevent_default())
@@ -713,9 +694,9 @@ impl Root {
                     move |bounds, _, _| {
                         layout::log_position(format!("drawer {code}"), bounds.center());
                         let middle = bounds.center().y;
-                        let left = point(bounds.left(), middle);
+                        let left = gpui::point(bounds.left(), middle);
                         layout::log_position(format!("drawer {code}'s left"), left);
-                        let right = point(bounds.right(), middle);
+                        let right = gpui::point(bounds.right(), middle);
                         layout::log_position(format!("drawer {code}'s right"), right);
                     },
                     |_, _, _, _| {},
@@ -725,18 +706,7 @@ impl Root {
                 .left_0()
                 .size_full(),
             )
-            .map(|this| match drawer {
-                _ if !named => this.child(icon(drawer_icon(drawer), ICON, text)),
-                Drawer::Contacts(group) => this
-                    .child(div().min_w_0().truncate().child(group.drawer_name()))
-                    .children(how_many)
-                    .child(div().flex_1()),
-                Drawer::Mail(mailbox) => this
-                    .child(div().min_w_0().truncate().child(mailbox.drawer_name()))
-                    .children(how_many)
-                    .child(div().flex_1()),
-            })
-            .child(keycaps)
+            .child(pill)
             .into_any_element()
     }
 }

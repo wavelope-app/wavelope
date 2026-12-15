@@ -55,7 +55,7 @@ impl Ink {
             Ink::Paper => theme.sheet,
             Ink::Tint | Ink::Accent => accent(mailbox, theme),
             Ink::Line => theme.icon,
-            Ink::Check => theme.empty_drawer.check,
+            Ink::Check => theme.drawer_check,
         }
     }
 }

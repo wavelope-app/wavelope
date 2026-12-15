@@ -146,22 +146,26 @@ at() { grep -o "$1 at [0-9]*,[0-9]*" "$log" | tail -1 | grep -o '[0-9]*,[0-9]*$'
 side() { at "drawer $1's $2" | cut -d, -f1; }
 # The drawers along the bottom, left to right.
 drawers=(archive inbox later junk blocked trash)
-# drawers_equally_apart: every drawer as far from the next as the first from the second.
-drawers_equally_apart() {
-  local gap="" index this
+# drawers_in_order: each drawer to the right of the one before it, none over another.
+drawers_in_order() {
+  local index
   for ((index = 1; index < ${#drawers[@]}; index++)); do
-    this=$(($(side "${drawers[index]}" left) - $(side "${drawers[index - 1]}" right)))
-    [[ -z "$gap" ]] || close_to "$this" "$gap" || return 1
-    gap=$this
+    (($(side "${drawers[index]}" left) >= $(side "${drawers[index - 1]}" right))) ||
+      { echo "    ${drawers[index]} over ${drawers[index - 1]}"; return 1; }
   done
 }
-# archive_balances_the_icons: the archive's drawer as wide as Spam's, Blocked's and the Trash's
-# together, from Spam's left side to the Trash's right (within the pixels lost to rounding).
-archive_balances_the_icons() {
-  local archive icons
-  archive=$(($(side archive right) - $(side archive left)))
-  icons=$(($(side trash right) - $(side junk left)))
-  ((archive - icons <= 2 && icons - archive <= 2)) || { echo "    $archive wide, the icons $icons"; return 1; }
+# named_drawers_centered: the archive, Sort through and Get back to in the middle of the window, as
+# the toolbar's tabs are (within the pixels lost to rounding).
+named_drawers_centered() {
+  local middle=$((($(side archive left) + $(side later right)) / 2))
+  ((middle - WW / 2 <= 2 && WW / 2 - middle <= 2)) ||
+    { echo "    their middle at $middle, the window's at $((WW / 2))"; return 1; }
+}
+# icons_at_the_right: the Trash's drawer at the window's right end, where the toolbar's icons are,
+# 12 from it.
+icons_at_the_right() {
+  local room=$((WW - $(side trash right)))
+  ((room >= 10 && room <= 14)) || { echo "    $room from the window's right"; return 1; }
 }
 # pulled_out_is <drawer>|none: the drawer the app last said was pulled out (a mailbox, or one of
 # Contacts' groups: "new senders"), or none.
@@ -209,9 +213,10 @@ scenario_launch() {
   check "in Sort through, the newest is selected" \
     equals "$(selected_subject)" "[waterway] Build failed on main"
   check "the drawers are along the bottom of the page" wait_for 3 log_has "drawer archive at "
-  check "all of them as far apart" wait_for 3 drawers_equally_apart
-  check "the archive's as wide as Spam's, Blocked's and the Trash's together" \
-    wait_for 3 archive_balances_the_icons
+  check "in their order, left to right" wait_for 3 drawers_in_order
+  check "the archive, Sort through and Get back to in the middle, as the tabs" \
+    wait_for 3 named_drawers_centered
+  check "Spam, Blocked and the Trash at the window's right end" wait_for 3 icons_at_the_right
   check "Sort through's is pulled out, its list open" wait_for 3 pulled_out_is inbox
   sleep 0.6
   shot 01-inbox

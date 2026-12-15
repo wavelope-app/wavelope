@@ -24,10 +24,10 @@ pub const TRAFFIC_LIGHTS_WIDTH: f32 = 84.;
 pub const TOOLBAR_FADE: f32 = 22.;
 /// The room between the top of the page (under the toolbar) and what's on it.
 pub const PAGE_TOP: f32 = 40.;
-/// The room the inbox's drawers take along the bottom of the page, the mist they stand in
-/// included (`root/drawers.rs`): a list they're over leaves that much under its last row, and a
-/// thread under its last sheet (`email_view::BOTTOM_ROOM`).
-pub const DRAWERS_HEIGHT: f32 = 120.;
+/// The room the drawers take along the bottom of the page (`root/drawers.rs`): as tall as the
+/// toolbar, and the room the page has under it at the top. A list they're over leaves that much
+/// under its last row, and a thread under its last sheet (`email_view::BOTTOM_ROOM`).
+pub const DRAWERS_HEIGHT: f32 = TOOLBAR_HEIGHT + PAGE_TOP;
 /// The ⋮ menu's labels and separators; its rows are 30 px high (in the interface's scale, as
 /// the labels are), as every menu item is.
 pub const MENU_LABEL_HEIGHT: f32 = 24. * UI_SCALE;

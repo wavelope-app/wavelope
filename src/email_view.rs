@@ -1654,7 +1654,7 @@ impl EmailView {
         };
         let counting = reading.countdown.is_some();
         let waiting = watch && !counting;
-        // The drawers and their mist cover the bottom of the page, if they're there.
+        // The drawers and the page under them cover its bottom, if they're there.
         let covered = if self.under_drawers && !self.writing_reply() {
             px(ui::DRAWERS_HEIGHT)
         } else {

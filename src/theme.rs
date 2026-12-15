@@ -155,14 +155,18 @@ pub struct Theme {
     /// sheet's in a list (`pill_shadow`), the text on it.
     pub tab_pill: Hsla,
     pub tab_pill_text: Hsla,
-    /// The drawers along the bottom of the page (`root/drawers.rs`), one with nothing in it
-    /// (`Theme::drawer_holding`), and the shadow one pulled out casts on the page. Sort through
-    /// and Get back to (and the latest news and Read later, in theirs, and New senders, yellow
-    /// in Contacts) lose their color empty; the others always look like an empty one, but for
-    /// the line under their names (`Theme::drawer`, `Theme::contacts_drawer`).
+    /// The drawers along the bottom of the page (`root/drawers.rs`): their colors are on how
+    /// many each holds, a circle, Sort through's yellow and Get back to's red (and the latest
+    /// news and Read later, in theirs, and New senders, yellow in Contacts); the others' that
+    /// count (Drafts, Approved, Blocked) gray (`drawer_count`, its number `drawer_count_text`).
+    /// Empty, Sort through, Get back to and theirs have a green check (`drawer_check`), as the
+    /// list of one does. Each has its line under its name too (`Theme::drawer`,
+    /// `Theme::contacts_drawer`).
     pub sort_through: DrawerColors,
     pub get_back_to: DrawerColors,
-    pub empty_drawer: DrawerColors,
+    pub drawer_count: Hsla,
+    pub drawer_count_text: Hsla,
+    pub drawer_check: Hsla,
     /// A neutral gray: the line under the archive's name over its list (`stroke`).
     pub gray: DrawerColors,
     /// The line under the name over each list that isn't a named drawer's (`Theme::section`).
@@ -171,7 +175,6 @@ pub struct Theme {
     /// badge, and the News side of their card's Inbox / News switch.
     pub news: Hsla,
     pub news_text: Hsla,
-    pub drawer_shadow: Hsla,
     /// An image in a message's text (`text_field.rs`): the chip around its icon and alt text,
     /// and the icon, a little picture: sky, sun and a green hill.
     pub image_chip: Hsla,
@@ -182,15 +185,13 @@ pub struct Theme {
 
 impl Global for Theme {}
 
-/// One of the inbox's drawers, in its color (yellow, red, or the page's own): its front, pulled
-/// out (the open one) or level; what's written on it, and the check on it when it's empty; a
-/// hairline round it, if it has one; and the line under its name over its list.
+/// A drawer's colors (`references/drawers-tabs.html`): its own (yellow, red, or a gray), on the
+/// circle round how many it holds (`front`), and the number in it (`text`); and the line under
+/// its name over its list.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct DrawerColors {
     pub front: Hsla,
     pub text: Hsla,
-    pub check: Hsla,
-    pub edge: Option<Hsla>,
     pub stroke: Hsla,
 }
 
@@ -211,33 +212,12 @@ pub struct Sections {
     pub contacts: Hsla,
 }
 
-/// A drawer's colors: its front's, what's written on it, and the line under its name.
+/// A drawer's colors: its own, the number on it, and the line under its name.
 fn drawer(front: (f32, f32, f32), text: (f32, f32, f32), stroke: (f32, f32, f32)) -> DrawerColors {
-    let (l, c, h) = front;
-    let text: Hsla = oklch(text.0, text.1, text.2).into();
     DrawerColors {
-        front: oklch(l, c, h).into(),
-        text,
-        check: text.opacity(0.9),
-        edge: None,
+        front: oklch(front.0, front.1, front.2).into(),
+        text: oklch(text.0, text.1, text.2).into(),
         stroke: oklch(stroke.0, stroke.1, stroke.2).into(),
-    }
-}
-
-/// An empty drawer (`references/drawers-empty.html`, Empty): white on the light page, the page's
-/// own color in the dark (`front`), a hairline round it (`edge`), its name and key in the
-/// headings' color (`text`), and only its check green. The line under its name isn't its: a
-/// drawer's own stays (`Theme::drawer_holding`).
-fn empty_drawer(
-    front: (f32, f32, f32),
-    text: (f32, f32, f32),
-    check: (f32, f32, f32),
-    edge: (f32, f32, f32),
-) -> DrawerColors {
-    DrawerColors {
-        check: oklch(check.0, check.1, check.2).into(),
-        edge: Some(oklch(edge.0, edge.1, edge.2).into()),
-        ..drawer(front, text, front)
     }
 }
 
@@ -266,9 +246,8 @@ impl Theme {
     }
 
     /// The colors of a drawer (`navigation::Tab::drawers`): Sort through's yellow, Get back to's
-    /// red (and News's latest news and Read later the same); the others as an empty one is, full
-    /// or not (white, a hairline round it), the line under the archives' names gray, Sent's and
-    /// Drafts' their own.
+    /// red (and News's latest news and Read later the same); the others gray, the line under the
+    /// archives' names gray too, Sent's and Drafts' their own.
     pub fn drawer(&self, mailbox: Mailbox) -> DrawerColors {
         match mailbox {
             Mailbox::Inbox | Mailbox::News => self.sort_through,
@@ -283,10 +262,10 @@ impl Theme {
         }
     }
 
-    /// The colors of one of Contacts' drawers: Approved, Blocked and Spammers as an empty drawer
-    /// is (white, a hairline round it, as Spam's); New senders Sort through's yellow, there being
-    /// someone to sort out. The line under its name is its own: Approved's Sent's green, New
-    /// senders' New sender's purple, Blocked's Blocked's, Spammers' Spam's brown.
+    /// The colors of one of Contacts' drawers: Approved, Blocked and Spammers gray, as Spam's;
+    /// New senders Sort through's yellow, there being someone to sort out. The line under its
+    /// name is its own: Approved's Sent's green, New senders' New sender's purple, Blocked's
+    /// Blocked's, Spammers' Spam's brown.
     pub fn contacts_drawer(&self, group: ContactStatus) -> DrawerColors {
         match group {
             ContactStatus::Known => self.plain_drawer(self.sections.sent),
@@ -299,39 +278,12 @@ impl Theme {
         }
     }
 
-    /// One of Contacts' drawers' colors, holding `count` contacts: New senders with none, as
-    /// an empty Sort through is (white, only its check green); otherwise its own.
-    pub fn contacts_drawer_holding(&self, group: ContactStatus, count: usize) -> DrawerColors {
-        let own = self.contacts_drawer(group);
-        if count > 0 || group != ContactStatus::New {
-            return own;
-        }
-        DrawerColors {
-            stroke: own.stroke,
-            ..self.empty_drawer
-        }
-    }
-
-    /// A drawer with no color of its own, as an empty one is, the line under its name `stroke`.
+    /// A drawer with no color of its own: its count gray, the line under its name `stroke`.
     fn plain_drawer(&self, stroke: Hsla) -> DrawerColors {
         DrawerColors {
+            front: self.drawer_count,
+            text: self.drawer_count_text,
             stroke,
-            ..self.empty_drawer
-        }
-    }
-
-    /// A drawer's colors as it is, holding `count` messages: its own; or, Sort through or Get
-    /// back to with nothing in it, white (the page's color in the dark), only its check green.
-    /// The line under its name keeps its own color, empty or not. The others look like that
-    /// always.
-    pub fn drawer_holding(&self, mailbox: Mailbox, count: usize) -> DrawerColors {
-        let own = self.drawer(mailbox);
-        if count > 0 || !mailbox.checked_when_empty() {
-            return own;
-        }
-        DrawerColors {
-            stroke: own.stroke,
-            ..self.empty_drawer
         }
     }
 
@@ -402,13 +354,10 @@ impl Theme {
                 (0.280, 0.012, 78.),
                 (0.740, 0.012, 78.),
             ),
-            // A `sheet`'s white, the `heading`s' text and the `border`.
-            empty_drawer: empty_drawer(
-                (0.996, 0.002, 88.),
-                (0.440, 0.011, 78.),
-                (0.600, 0.170, 142.),
-                (0.875, 0.014, 88.),
-            ),
+            // A count with no color of its own: the page a step deeper, the warm ink on it.
+            drawer_count: oklch(0.905, 0.012, 88.).into(),
+            drawer_count_text: oklch(0.400, 0.011, 78.).into(),
+            drawer_check: oklch(0.600, 0.170, 142.).into(),
             sections: Sections {
                 sent: oklch(0.660, 0.160, 148.).into(),
                 // Charcoal: nearly black, a trace of the page's warmth in it.
@@ -422,7 +371,6 @@ impl Theme {
             },
             news: oklch(0.560, 0.140, 240.).into(),
             news_text: oklch(0.985, 0.008, 240.).into(),
-            drawer_shadow: oklch(0.300, 0.040, 88.).hsla().alpha(0.40),
             image_chip: oklch(0.950, 0.010, 88.).into(),
             image_sky: oklch(0.800, 0.095, 228.).into(),
             image_sun: oklch(0.880, 0.165, 92.).into(),
@@ -496,14 +444,11 @@ impl Theme {
                 (0.940, 0.005, 70.),
                 (0.540, 0.009, 70.),
             ),
-            // The page's `background`, the `heading`s' text and the `border`; the check lighter
-            // on the dark page.
-            empty_drawer: empty_drawer(
-                (0.215, 0.005, 70.),
-                (0.770, 0.010, 80.),
-                (0.760, 0.150, 142.),
-                (0.355, 0.007, 70.),
-            ),
+            // A count with no color of its own: a step above the page, the text on it; the
+            // check lighter on the dark page.
+            drawer_count: oklch(0.340, 0.007, 70.).into(),
+            drawer_count_text: oklch(0.880, 0.010, 85.).into(),
+            drawer_check: oklch(0.760, 0.150, 142.).into(),
             // A little darker and calmer on the dark page; the Trash's white as the text's.
             sections: Sections {
                 sent: oklch(0.700, 0.140, 150.).into(),
@@ -519,7 +464,6 @@ impl Theme {
             },
             news: oklch(0.560, 0.120, 240.).into(),
             news_text: oklch(0.975, 0.008, 240.).into(),
-            drawer_shadow: oklch(0., 0., 0.).hsla().alpha(0.45),
             image_chip: oklch(0.300, 0.008, 70.).into(),
             image_sky: oklch(0.620, 0.100, 232.).into(),
             image_sun: oklch(0.860, 0.150, 92.).into(),
@@ -771,17 +715,13 @@ mod tests {
                 assert_eq!(theme.section(news), theme.section(inbox), "{news:?}");
             }
             // Writings' drawers, and Contacts' Approved and Blocked, have no color of their
-            // own: each as an empty one is, but for the line under its name. Drafts' is charcoal
-            // in the light. New senders is Sort through's yellow, its line purple.
+            // own: their counts gray, the line under each name its own. Drafts' is charcoal in
+            // the light. New senders is Sort through's yellow, its line purple.
             let plain = |colors: DrawerColors, stroke: Hsla| {
                 assert_eq!(colors, theme.plain_drawer(stroke));
             };
             plain(theme.drawer(Mailbox::Sent), theme.sections.sent);
             plain(theme.drawer(Mailbox::Drafts), theme.sections.drafts);
-            plain(
-                theme.drawer_holding(Mailbox::Drafts, 0),
-                theme.sections.drafts,
-            );
             let groups = [
                 (ContactStatus::Known, theme.sections.sent),
                 (ContactStatus::Blocked, theme.sections.blocked),
@@ -789,7 +729,6 @@ mod tests {
             ];
             for (group, stroke) in groups {
                 plain(theme.contacts_drawer(group), stroke);
-                plain(theme.contacts_drawer_holding(group, 0), stroke);
             }
             let new_senders = theme.contacts_drawer(ContactStatus::New);
             assert_eq!(new_senders.front, theme.sort_through.front);
@@ -822,33 +761,16 @@ mod tests {
     }
 
     #[test]
-    fn an_empty_drawer_is_white_its_check_green_and_its_line_its_own() {
+    fn the_drawers_colors_are_on_their_counts_gray_without_their_own_the_check_green() {
         for theme in [Theme::light(ThemeMode::Light), Theme::dark(ThemeMode::Dark)] {
-            // White on the light page; the page's own color in the dark.
-            let white = match theme.mode {
-                ThemeMode::Dark => theme.background,
-                _ => theme.sheet,
-            };
-            for mailbox in [
-                Mailbox::Inbox,
-                Mailbox::Later,
-                Mailbox::News,
-                Mailbox::ReadLater,
-            ] {
-                let own = theme.drawer(mailbox);
-                assert_eq!(theme.drawer_holding(mailbox, 3), own);
-                let empty = theme.drawer_holding(mailbox, 0);
-                assert_eq!(empty.front, white);
-                assert_eq!(empty.text, theme.heading);
-                assert_eq!(empty.edge, Some(theme.border));
-                // Green: about a third of the way round (OKLCH's 142° is HSL's 106°).
-                let hue = empty.check.h * 360.;
-                assert!((90. ..150.).contains(&hue), "green: {:?}", empty.check);
-                // Never green, its line: the drawer's own color.
-                assert_eq!(empty.stroke, own.stroke);
-            }
-            // The archives, Spam, Blocked and the Trash look like that, full or not; the line
-            // under the archives' names stays gray.
+            // Sort through's yellow, Get back to's red, the latest news and Read later the same.
+            let yellow = theme.drawer(Mailbox::Inbox);
+            let red = theme.drawer(Mailbox::Later);
+            assert_eq!(theme.drawer(Mailbox::News).front, yellow.front);
+            assert_eq!(theme.drawer(Mailbox::ReadLater).front, red.front);
+            assert!(yellow.front.s > 0.3 && red.front.s > 0.3);
+            // The archives, Spam, Blocked and the Trash, a gray count if any; the line under the
+            // archives' names stays gray.
             for mailbox in [
                 Mailbox::Archive,
                 Mailbox::NewsArchive,
@@ -856,26 +778,18 @@ mod tests {
                 Mailbox::Blocked,
                 Mailbox::Trash,
             ] {
-                for count in [0, 5] {
-                    let colors = theme.drawer_holding(mailbox, count);
-                    assert_eq!(colors.front, white);
-                    assert_eq!(colors.text, theme.heading);
-                    assert_eq!(colors.edge, Some(theme.border));
-                }
+                let colors = theme.drawer(mailbox);
+                assert_eq!(colors.front, theme.drawer_count, "{mailbox:?}");
+                assert_eq!(colors.text, theme.drawer_count_text, "{mailbox:?}");
+                assert!(colors.front.s < 0.2, "gray: {:?}", colors.front);
             }
             assert_eq!(theme.section(Mailbox::Archive), theme.gray.stroke);
-            // New senders, none left: as an empty Sort through, its line still purple.
-            let own = theme.contacts_drawer(ContactStatus::New);
-            assert_eq!(theme.contacts_drawer_holding(ContactStatus::New, 2), own);
-            let empty = theme.contacts_drawer_holding(ContactStatus::New, 0);
-            let sort_through = theme.drawer_holding(Mailbox::Inbox, 0);
-            let stroke = own.stroke;
-            assert_eq!(
-                empty,
-                DrawerColors {
-                    stroke,
-                    ..sort_through
-                }
+            // Green: about a third of the way round (OKLCH's 142° is HSL's 106°).
+            let hue = theme.drawer_check.h * 360.;
+            assert!(
+                (90. ..150.).contains(&hue),
+                "green: {:?}",
+                theme.drawer_check
             );
         }
     }

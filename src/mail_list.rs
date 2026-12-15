@@ -1993,7 +1993,7 @@ fn render_empty(
     let theme = theme(cx);
     let check = drawing
         .filter(|mailbox| empty::checked(*mailbox))
-        .map(|_| icon("icons/check-bold.svg", 22., theme.empty_drawer.check));
+        .map(|_| icon("icons/check-bold.svg", 22., theme.drawer_check));
     div()
         .pt(px(if drawing.is_some() { 30. } else { 50. }))
         .pb(px(30.))
