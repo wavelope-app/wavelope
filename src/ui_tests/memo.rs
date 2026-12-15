@@ -1,5 +1,6 @@
 //! Who a message went to, at the top of its sheet (`memo.rs`): a group message names everyone,
-//! me first as "you", a name showing its contact's card as the mouse rests on it; a Reply-To,
+//! me first as "you", right after "To", a name showing its contact's card as the mouse
+//! rests on it; a Reply-To, its names and the others' lined up after "Reply to",
 //! a row over them, at the same domain as the sender or at another (the lookalike's invoice, in
 //! Spam), its tooltip saying to check it; a message to me alone says so, and mine to one person.
 
@@ -50,6 +51,15 @@ pub fn run(ui: &mut Ui) -> Checked {
     )?;
     ui.wait(ms(500));
     ui.shot("group");
+    let start = |ui: &Ui, what: &str, label: &str| {
+        ui.at(&format!("memo's {label} {what} of email {chata}"))
+    };
+    let (to, names) = (start(ui, "label", "To"), start(ui, "names", "To"));
+    let gap = names.zip(to).map(|(names, to)| names.0 - to.0);
+    ui.check(
+        &format!("the names close after To ({gap:?} px from its start)"),
+        gap.is_some_and(|gap| gap > 12 && gap < 45),
+    )?;
     let name = format!("recipient jana.novakova@zoznam.sk of email {chata}");
     let at = ui.at(&name).expect("Jana's name in it");
     let text = ui.at(&format!("text of email {chata}")).expect("its text");
@@ -77,6 +87,19 @@ pub fn run(ui: &mut Ui) -> Checked {
     )?;
     ui.wait(ms(500));
     ui.shot("reply-to-same-domain");
+    let start = |ui: &Ui, label: &str| ui.at(&format!("memo's {label} names of email {moodboard}"));
+    let (reply_to, to, cc) = (start(ui, "Reply to"), start(ui, "To"), start(ui, "Cc"));
+    let gap = names.zip(reply_to).map(|(group, here)| here.0 - group.0);
+    ui.check(
+        &format!("further in after Reply to ({gap:?} px more than the group's)"),
+        gap.is_some_and(|gap| gap > 20),
+    )?;
+    ui.check(
+        "To's and Cc's lined up with it",
+        [to, cc]
+            .iter()
+            .all(|other| other.is_some() && other.map(|o| o.0) == reply_to.map(|r| r.0)),
+    )?;
     ui.key_logs("escape", "Escape: the list", "showed list")?;
 
     ui.step("A Reply-To at another domain: the lookalike's invoice, in Spam");

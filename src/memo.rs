@@ -10,23 +10,28 @@
 //! plain as the others: its tooltip says where the message came from, and at another domain than
 //! the sender's (the lookalike's invoice that wants its money elsewhere), to check it's theirs.
 //!
+//! The labels' column is as wide as the widest label it has, so the names start right after
+//! "To" and "Cc", and after "Reply to" only when there's one.
+//!
 //! Every message has one, a message to me alone too ("To you"), and mine to one person: in a
 //! thread of several, that it went to them alone is worth seeing, and where it went (a Reply-To
 //! answered) as much. One of theirs naming nobody, To and Cc empty, I had in Bcc: it says so,
 //! "Bcc you". Only mine naming nobody, unsent, has none.
 
 use gpui::{
-    AnyElement, FontWeight, SharedString, div, linear_color_stop, linear_gradient, prelude::*, px,
+    AnyElement, Bounds, FontWeight, Pixels, SharedString, canvas, div, linear_color_stop,
+    linear_gradient, prelude::*, px,
 };
 
 use crate::address::{self, Address};
+use crate::layout::log_position;
 use crate::margin;
 use crate::store::{ContactId, Email, EmailId, Store};
 use crate::theme::{Theme, ui_px};
 use crate::ui::{self, icon};
 
-/// The labels' column, as compose's rows have it.
-pub const LABEL_WIDTH: f32 = 64.;
+/// From the labels' column to the names.
+const LABEL_GAP: f32 = 12.;
 /// A row's text and its line (in the interface's scale), and the room between rows.
 const SIZE: f32 = 16.;
 pub const LINE_HEIGHT: f32 = 23.;
@@ -232,21 +237,89 @@ impl Memo {
     }
 }
 
-/// A row: its label in the labels' column, and what it says beside it.
-fn row(label: AnyElement, value: impl IntoElement) -> gpui::Div {
+/// A row's label.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Label {
+    ReplyTo,
+    To,
+    Cc,
+    Bcc,
+}
+
+impl Label {
+    fn text(self) -> &'static str {
+        match self {
+            Label::ReplyTo => "Reply to",
+            Label::To => "To",
+            Label::Cc => "Cc",
+            Label::Bcc => "Bcc",
+        }
+    }
+
+    /// What it shows: its word, Bcc's after its icon.
+    fn render(self, theme: &Theme) -> gpui::Div {
+        div()
+            .flex()
+            .items_center()
+            .gap(px(4.))
+            .text_size(ui_px(14.))
+            .text_color(theme.secondary_text)
+            .when(self == Label::Bcc, |label| {
+                label.child(icon("icons/eye-off.svg", 14., theme.secondary_text))
+            })
+            .child(self.text())
+    }
+}
+
+/// A row: its label in the labels' column, and what it says beside it. The column holds every
+/// label of the memo (`labels`), the others with no height, so it's as wide as the widest of
+/// them in every row, and the names line up.
+fn row(
+    label: Label,
+    shown: AnyElement,
+    labels: &[Label],
+    value: impl IntoElement,
+    email: EmailId,
+    theme: &Theme,
+) -> AnyElement {
+    let ghosts = (labels.iter())
+        .filter(|other| **other != label)
+        .map(|other| other.render(theme).h(px(0.)).overflow_hidden());
+    // Where the label and the names start, for the tests to compare.
+    let start = |what: String| {
+        canvas(
+            move |bounds: Bounds<Pixels>, _, _| log_position(what.clone(), bounds.origin),
+            |_, _, _, _| {},
+        )
+        .absolute()
+        .top_0()
+        .left_0()
+        .size_full()
+    };
+    let name = label.text();
     div()
         .flex()
         .items_start()
-        .gap(px(12.))
-        .child(div().flex_none().w(ui_px(LABEL_WIDTH)).child(label))
-        .child(div().flex_1().min_w_0().child(value))
-}
-
-fn label(text: &'static str, theme: &Theme) -> gpui::Div {
-    div()
-        .text_size(ui_px(14.))
-        .text_color(theme.secondary_text)
-        .child(text)
+        .gap(px(LABEL_GAP))
+        .child(
+            div()
+                .relative()
+                .flex_none()
+                .flex()
+                .flex_col()
+                .child(shown)
+                .children(ghosts)
+                .child(start(format!("memo's {name} label of email {email}"))),
+        )
+        .child(
+            div()
+                .relative()
+                .flex_1()
+                .min_w_0()
+                .child(value)
+                .child(start(format!("memo's {name} names of email {email}"))),
+        )
+        .into_any_element()
 }
 
 /// `people`, by name, "you" first, a comma between each: "you, Maria Chen, Peter Horváth". Each
@@ -306,6 +379,15 @@ fn names(people: &[Person], email: EmailId, theme: &Theme) -> AnyElement {
 
 /// The memo of message `email`, at the top of its sheet, before its text.
 pub fn render(memo: &Memo, email: EmailId, theme: &Theme) -> AnyElement {
+    let labels: Vec<Label> = [
+        (Label::ReplyTo, memo.reply_to.is_some()),
+        (Label::To, !memo.to.is_empty()),
+        (Label::Cc, !memo.cc.is_empty()),
+        (Label::Bcc, !memo.bcc.is_empty()),
+    ]
+    .into_iter()
+    .filter_map(|(label, shown)| shown.then_some(label))
+    .collect();
     let mut rows: Vec<AnyElement> = Vec::new();
     if let Some(reply_to) = &memo.reply_to {
         // The addresses themselves: what to check.
@@ -327,35 +409,34 @@ pub fn render(memo: &Memo, email: EmailId, theme: &Theme) -> AnyElement {
                 domain(&reply_to.sender)
             )
         };
-        rows.push(
-            row(
-                label("Reply to", theme).into_any_element(),
-                div()
-                    .id(("reply to", email.0 as u64))
-                    .tooltip(ui::tooltip_text(tip))
-                    .child(div().text_color(theme.text).child(addresses)),
-            )
-            .into_any_element(),
-        );
+        rows.push(row(
+            Label::ReplyTo,
+            Label::ReplyTo.render(theme).into_any_element(),
+            &labels,
+            div()
+                .id(("reply to", email.0 as u64))
+                .tooltip(ui::tooltip_text(tip))
+                .child(div().text_color(theme.text).child(addresses)),
+            email,
+            theme,
+        ));
     }
-    for (title, people) in [("To", &memo.to), ("Cc", &memo.cc)] {
+    for (label, people) in [(Label::To, &memo.to), (Label::Cc, &memo.cc)] {
         if !people.is_empty() {
-            rows.push(
-                row(
-                    label(title, theme).into_any_element(),
-                    names(people, email, theme),
-                )
-                .into_any_element(),
-            );
+            rows.push(row(
+                label,
+                label.render(theme).into_any_element(),
+                &labels,
+                names(people, email, theme),
+                email,
+                theme,
+            ));
         }
     }
     if !memo.bcc.is_empty() {
-        let secondary = theme.secondary_text;
-        let bcc = label("Bcc", theme)
+        let bcc = Label::Bcc
+            .render(theme)
             .id(("bcc", email.0 as u64))
-            .flex()
-            .items_center()
-            .gap(px(4.))
             .tooltip(ui::tooltip_text(
                 if memo.bcc.iter().all(|person| person.me) {
                     "You had it in Bcc: nobody else sees that you did"
@@ -363,9 +444,15 @@ pub fn render(memo: &Memo, email: EmailId, theme: &Theme) -> AnyElement {
                     "Only you see who was in Bcc"
                 },
             ))
-            .child(icon("icons/eye-off.svg", 14., secondary))
             .into_any_element();
-        rows.push(row(bcc, names(&memo.bcc, email, theme)).into_any_element());
+        rows.push(row(
+            Label::Bcc,
+            bcc,
+            &labels,
+            names(&memo.bcc, email, theme),
+            email,
+            theme,
+        ));
     }
     div()
         .mt(px(-PULL_UP))
