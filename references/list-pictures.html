@@ -1,0 +1,935 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Waterway: pictures in the lists</title>
+<!--
+  A small picture of who a message is from on its sheet in a list (mail_list.rs `render_face`,
+  `render_who`), as beside a message in a thread (margin.rs `picture_of`): their own (here
+  stand-ins for macOS's account pictures, an owl, a sunflower, a leaf, the Earth), or their face
+  (faces.rs: a head and shoulders in their two hues, `Face::nth` of their id), or a spammer's
+  steaming pile (avatars.rs, assets/pictures/spammer.svg). On mine in Sent, whom it's to: the
+  first, or a little stack of them; an address no contact has, the gray silhouette
+  (margin::picture).
+
+  Ten ways, presets of what Tune changes: where the picture sits (before the name, as the new
+  sender's mark is now; in the sheet's own left margin, the text where it is; or in a column of
+  its own beside the subject's line, the name's, or both lines, the text moved in), how big, how
+  far from the text, its shape, an outline, what stands in without a picture of their own (their
+  face, their initials, the silhouette), what a new sender gets (the mark in the picture's place,
+  the mark as a badge on their face, or a purple ring round it), whether a read message's picture
+  goes quiet (gray, faded), and mine to several (the first, or a stack). "Now" is the list as it
+  is, for comparison.
+
+  The window is the app's at 1:1, Linen (theme.rs, OKLCH), Atkinson Hyperlegible Next from
+  assets/fonts/, the toolbar and the drawers as they are (root/drawers.rs), the list's sheets
+  (mail_list.rs: padding 16 / 28, the subject 19 × UI_SCALE on 27, the second line 17 on 25,
+  2 between, sheets 8 apart, the folded corner 20, the gold dot at 13, 27) and the sample mail
+  (src/sample.rs). Sort through, Sent (under Writings), Spam and the archive, its people a mix:
+  pictures, faces, new senders, spammers, no name, no contact.
+
+  ← → step through; Tune changes the one picked; a click on a sheet selects it. Under the
+  window: the four lists' tops, then what would change. "All" shows every way's Sort through and
+  Sent. #column, #column-dark and ?list=sent open one directly; what's picked is kept in
+  localStorage.
+-->
+<style>
+  @font-face { font-family: 'Waterway Sans'; src: url('../assets/fonts/AtkinsonHyperlegibleNext-Regular.ttf'); font-weight: 400; }
+  @font-face { font-family: 'Waterway Sans'; src: url('../assets/fonts/AtkinsonHyperlegibleNext-Medium.ttf'); font-weight: 500; }
+  @font-face { font-family: 'Waterway Sans'; src: url('../assets/fonts/AtkinsonHyperlegibleNext-SemiBold.ttf'); font-weight: 600; }
+  @font-face { font-family: 'Waterway Sans'; src: url('../assets/fonts/AtkinsonHyperlegibleNext-Bold.ttf'); font-weight: 700; }
+
+  /* The page around the window: neutral grey, so it doesn't tint what's judged. */
+  :root {
+    color-scheme: light;
+    --bg: oklch(0.935 0 0); --ink: oklch(0.250 0 0); --muted: oklch(0.500 0 0);
+    --card: oklch(0.990 0 0); --line: oklch(0.860 0 0); --pick: oklch(0.580 0.160 250);
+    font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", system-ui, sans-serif;
+  }
+  body.dark-ui {
+    color-scheme: dark;
+    --bg: oklch(0.150 0 0); --ink: oklch(0.880 0 0); --muted: oklch(0.640 0 0);
+    --card: oklch(0.195 0 0); --line: oklch(0.300 0 0); --pick: oklch(0.720 0.140 240);
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--ink); }
+  header {
+    position: sticky; top: 0; z-index: 20;
+    display: flex; align-items: center; gap: 10px 18px; flex-wrap: wrap;
+    padding: 12px 24px; background: color-mix(in oklab, var(--bg) 90%, transparent);
+    backdrop-filter: blur(12px); -webkit-backdrop-filter: blur(12px); border-bottom: 1px solid var(--line);
+  }
+  header h1 { margin: 0 6px 0 0; font-size: 17px; font-weight: 650; }
+  .control { display: inline-flex; align-items: center; gap: 7px; font-size: 12.5px; color: var(--muted); }
+  .segmented { display: inline-flex; border: 1px solid var(--line); border-radius: 8px; overflow: hidden; }
+  .segmented button {
+    border: 0; background: transparent; color: var(--ink); font: inherit; font-size: 12.5px;
+    padding: 5px 10px; cursor: pointer; white-space: nowrap;
+  }
+  .segmented button + button { border-left: 1px solid var(--line); }
+  .segmented button.on { background: var(--ink); color: var(--bg); }
+
+  main { display: flex; gap: 24px; padding: 20px 24px 60px; align-items: flex-start; }
+  nav {
+    flex: 0 0 280px; display: flex; flex-direction: column; gap: 7px;
+    position: sticky; top: calc(var(--header, 56px) + 20px); max-height: calc(100vh - var(--header, 56px) - 40px);
+    overflow-y: auto; padding: 2px 4px 20px 2px; scrollbar-width: thin;
+  }
+  nav p.intro { margin: 0 2px 4px; font-size: 13px; line-height: 1.5; color: var(--muted); }
+  #items { display: flex; flex-direction: column; gap: 7px; }
+  .item {
+    text-align: left; font: inherit; color: inherit; background: var(--card);
+    border: 1px solid var(--line); border-radius: 12px; padding: 9px 12px 10px; cursor: pointer;
+  }
+  .item.on { border-color: var(--pick); box-shadow: 0 0 0 2px color-mix(in oklab, var(--pick) 35%, transparent); cursor: default; }
+  .item .top { display: flex; align-items: center; gap: 9px; }
+  .item .num { font-size: 12px; font-weight: 700; color: var(--muted); min-width: 10px; }
+  .item .name { font-size: 14.5px; font-weight: 600; flex: 1; }
+  .item .tagline { display: none; margin: 5px 0 0; font-size: 12.5px; line-height: 1.45; color: var(--muted); }
+  .item.on .tagline { display: block; }
+
+  .tune { margin-top: 10px; padding: 11px 12px 12px; border: 1px solid var(--line); border-radius: 12px; background: var(--card); display: grid; gap: 8px; }
+  .tune h3 { margin: 0; font-size: 13px; font-weight: 650; display: flex; align-items: center; justify-content: space-between; }
+  .tune h3 button { font: inherit; font-size: 11.5px; font-weight: 500; color: var(--muted); background: none; border: 1px solid var(--line); border-radius: 6px; padding: 2px 7px; cursor: pointer; }
+  .tune label { display: grid; grid-template-columns: 84px 1fr 34px; align-items: center; gap: 8px; font-size: 12px; color: var(--muted); }
+  .tune label.pick { grid-template-columns: 84px 1fr; }
+  .tune input[type=range] { width: 100%; accent-color: var(--pick); }
+  .tune output { font-size: 12px; color: var(--ink); text-align: right; font-variant-numeric: tabular-nums; }
+  .tune select { font: inherit; font-size: 12px; color: var(--ink); background: var(--bg); border: 1px solid var(--line); border-radius: 6px; padding: 2px 4px; min-width: 0; }
+
+  #stage { flex: 1; min-width: 0; }
+  .stage-title { display: flex; align-items: baseline; gap: 10px; min-height: 40px; margin: 0 2px 12px; flex-wrap: wrap; }
+  .stage-title h2 { margin: 0; font-size: 19px; font-weight: 600; white-space: nowrap; }
+  .stage-title .by { font-size: 13px; line-height: 1.45; color: var(--muted); max-width: 900px; }
+  .scroller { overflow-x: auto; padding: 6px 24px 30px; margin: -6px -24px -10px; }
+  h4.sub { margin: 18px 2px 8px; font-size: 12px; font-weight: 600; letter-spacing: 0.04em; text-transform: uppercase; color: var(--muted); }
+  .strips { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+  @media (max-width: 1300px) { .strips { grid-template-columns: 1fr; } }
+  .strip-label { font-size: 12.5px; color: var(--muted); margin: 0 2px 4px; }
+  .strip { position: relative; overflow: hidden; border-radius: 9px; box-shadow: 0 0 0 0.5px oklch(0 0 0 / 0.45), 0 6px 18px oklch(0 0 0 / 0.14); }
+  .strip > .win { position: absolute; left: 0; top: 0; box-shadow: none; border-radius: 0; }
+  .below { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 16px; margin-top: 14px; }
+  @media (max-width: 1300px) { .below { grid-template-columns: 1fr; } }
+  .panel h4 { margin: 0 2px 6px; font-size: 12px; font-weight: 600; letter-spacing: 0.04em; text-transform: uppercase; color: var(--muted); }
+  pre {
+    margin: 0; padding: 10px 12px; border-radius: 8px; background: var(--card);
+    border: 1px solid var(--line); font: 12px/1.55 ui-monospace, "SF Mono", Menlo, monospace;
+    white-space: pre-wrap; word-break: break-word; color: var(--ink);
+  }
+  pre .c { color: var(--muted); }
+  pre .chip { display: inline-block; width: 10px; height: 10px; border-radius: 50%; vertical-align: -1px; margin-right: 6px; box-shadow: 0 0 0 1px oklch(0 0 0 / 0.2); }
+
+  /* All: every way, its Sort through and Sent */
+  #all { display: none; }
+  body.all #all { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 560px), 1fr)); gap: 22px; }
+  body.all #single { display: none; }
+  .card { background: var(--card); border: 1px solid var(--line); border-radius: 14px; padding: 12px; cursor: pointer; }
+  .card:hover { border-color: color-mix(in oklab, var(--pick) 60%, var(--line)); }
+  .card.on { border-color: var(--pick); box-shadow: 0 0 0 2px color-mix(in oklab, var(--pick) 35%, transparent); }
+  .card .strips { grid-template-columns: 1fr; gap: 7px; }
+  .card .strip { border-radius: 6px; box-shadow: 0 0 0 0.5px oklch(0 0 0 / 0.35); }
+  .card h3 { margin: 10px 2px 2px; font-size: 14px; }
+  .card p { margin: 0 2px; font-size: 12.5px; line-height: 1.45; color: var(--muted); }
+
+  /* ---- The app's window (Linen) ---- */
+  .win {
+    position: relative; overflow: hidden; border-radius: 12px; flex: none;
+    display: flex; flex-direction: column;
+    background: var(--background); color: var(--text);
+    font-family: 'Waterway Sans', -apple-system, system-ui, sans-serif;
+    box-shadow: 0 0 0 0.5px oklch(0 0 0 / 0.55), 0 10px 30px oklch(0 0 0 / 0.22);
+    user-select: none; -webkit-user-select: none;
+  }
+  .bar {
+    position: relative; z-index: 5; flex: none; height: 56px;
+    display: flex; align-items: center; justify-content: center; padding: 0 194px; color: var(--toolbar-text);
+  }
+  .lights { position: absolute; left: 20px; top: 22px; display: flex; gap: 8px; }
+  .lights i { width: 12px; height: 12px; border-radius: 50%; display: block; box-shadow: inset 0 0 0 0.5px oklch(0 0 0 / 0.15); }
+  .lights i:nth-child(1) { background: oklch(0.694 0.196 26); }
+  .lights i:nth-child(2) { background: oklch(0.835 0.161 81); }
+  .lights i:nth-child(3) { background: oklch(0.728 0.217 145); }
+  .tabs { display: flex; align-items: center; gap: 4px; }
+  .tab {
+    flex: none; height: 33.6px; padding: 0 13px; border-radius: 999px;
+    display: inline-flex; align-items: center; white-space: nowrap; font-size: 16.8px; font-weight: 500;
+  }
+  .tab.open { background: var(--pill); color: var(--pill-text); box-shadow: var(--pill-shadow); }
+  .icons { position: absolute; right: 12px; top: 0; bottom: 0; display: flex; align-items: center; gap: 4px; }
+  .icons span { width: 34px; height: 32px; border-radius: 8px; display: grid; place-items: center; color: var(--toolbar-text); }
+  .icons svg { width: 19px; height: 19px; }
+
+  .page { position: relative; flex: 1; min-height: 0; background: var(--background); overflow: hidden; }
+  /* The page scrolling under the toolbar fades out into it. */
+  .page::before {
+    content: ""; position: absolute; z-index: 4; left: 0; right: 0; top: 0; height: 22px; pointer-events: none;
+    background: linear-gradient(to bottom in oklab, var(--background), color-mix(in oklab, var(--background) 0%, transparent));
+  }
+  .col { width: 880px; max-width: calc(100% - 48px); margin: 0 auto; padding-top: 40px; }
+  .title { position: relative; padding-top: 4px; display: flex; justify-content: center; margin-bottom: 30px; }
+  .title span { position: relative; font-size: 33.6px; line-height: 42px; font-weight: 700; color: var(--heading); white-space: nowrap; }
+  .title svg { position: absolute; left: -3px; right: -3px; bottom: -8px; width: calc(100% + 6px); height: 11.5px; transform: rotate(-1deg); overflow: visible; }
+
+  /* The dates over a mailbox's list: capitals, the interface's size, a faint line on. */
+  .date { display: flex; align-items: center; gap: 14px; padding: 26px 0 10px 28px; font-size: 15.75px; line-height: 23.1px; color: var(--secondary); text-transform: uppercase; }
+  .date.first { padding-top: 4px; }
+  .date::after { content: ""; flex: 1; height: 1px; background: var(--separator); }
+
+  .row {
+    position: relative; margin-bottom: 8px; padding: 16px 28px 15px; display: flex; flex-direction: column; gap: 2px;
+    background: var(--sheet); box-shadow: var(--card-shadow); cursor: default;
+  }
+  .row.unread { clip-path: polygon(0 0, calc(100% - 20px) 0, 100% 20px, 100% 100%, 0 100%); }
+  .fold { position: absolute; right: 0; top: 0; width: 20px; height: 20px; }
+  .fold::before {
+    content: ""; position: absolute; inset: 0; clip-path: polygon(0 0, 0 100%, 100% 100%);
+    background: linear-gradient(225deg in oklab, var(--fold-light), var(--fold));
+  }
+  .row .subj { display: flex; align-items: center; gap: 8px; height: 28.35px; font-size: 19.95px; line-height: 28.35px; white-space: nowrap; overflow: hidden; }
+  .row .subj > span:first-child { overflow: hidden; text-overflow: ellipsis; }
+  .row.unread .subj { font-weight: 600; }
+  .row .subj > svg { width: 17px; height: 17px; color: var(--secondary); flex: none; }
+  /* How many messages its thread has, on a little stack (mail_list.rs `thread_stack`). */
+  .stk { position: relative; flex: none; padding: 3px 3px 0 0; margin-top: -3px; }
+  .stk i, .stk b { display: block; min-width: 21px; height: 17.85px; padding: 0 5px; border-radius: 5px; border: 1px solid color-mix(in oklab, var(--secondary) 55%, transparent); }
+  .stk i { position: absolute; top: 0; right: 0; bottom: 3px; left: 3px; }
+  .stk b { position: relative; background: var(--sheet); font-size: 11.55px; line-height: 15.75px; font-weight: 600; color: var(--secondary); text-align: center; }
+  .row .pv { display: flex; align-items: center; gap: 7px; height: 26.25px; font-size: 17.85px; line-height: 26.25px; color: var(--secondary); white-space: nowrap; overflow: hidden; }
+  .row .pv b { font-weight: 400; color: var(--heading); flex: none; display: inline-flex; align-items: center; gap: 6px; }
+  .row .pv b.new { color: var(--new-sender); }
+  .row .pv > svg { width: 13px; height: 13px; flex: none; color: var(--placeholder); }
+  .row .pv > span { overflow: hidden; text-overflow: ellipsis; }
+  .row .who { flex: none; display: inline-flex; align-items: center; }
+  .row.sel::before { content: ""; position: absolute; left: 13px; top: 27px; width: 8px; height: 8px; border-radius: 50%; background: var(--selection-dot); z-index: 1; }
+  .row .gut { position: absolute; display: block; }
+
+  /* A picture: theirs, their face, their initials, the silhouette or a spammer's pile. */
+  .pic { position: relative; flex: none; display: block; overflow: hidden; background: var(--picture); }
+  .pic > svg { display: block; width: 100%; height: 100%; }
+  .pic.initials { display: grid; place-items: center; font-weight: 600; letter-spacing: 0.01em; line-height: 1; }
+  .pic.quiet { filter: grayscale(1); opacity: 0.6; }
+  .pw { position: relative; flex: none; display: block; }
+  .badge {
+    position: absolute; right: -3px; bottom: -3px; border-radius: 50%; background: var(--sheet); color: var(--new-sender);
+    box-shadow: 0 0 0 1.5px var(--sheet);
+  }
+  .badge svg { display: block; width: 100%; height: 100%; }
+  /* Mine to several: overlapping, each cut out of the one under it by the sheet's color. */
+  .stack { display: inline-flex; align-items: center; }
+  .pair { position: relative; display: block; }
+  .pair > .pw { position: absolute; }
+  /* A new sender's mark, as now: a question mark in a circle, glowing a little at its edge. */
+  .mark { position: relative; flex: none; display: block; }
+  .mark i { position: absolute; border-radius: 50%; background: var(--sheet); box-shadow: 0 0 3px var(--new-sender-glow), inset 0 0 3px color-mix(in oklab, var(--new-sender-glow) 50%, transparent); }
+  .mark svg { position: relative; display: block; width: 100%; height: 100%; color: var(--new-sender); }
+
+  /* ---- The drawers, as they are (root/drawers.rs) ---- */
+  .backdrop { position: absolute; z-index: 2; left: 0; right: 0; bottom: 0; height: 78px; pointer-events: none; background: linear-gradient(to bottom in oklab, color-mix(in oklab, var(--background) 0%, transparent), var(--background) 22px); }
+  .drow { position: absolute; z-index: 3; left: 12px; right: 12px; bottom: 0; height: 56px; display: flex; align-items: center; gap: 18px; }
+  .drow .spacer { flex: 1; }
+  .grp { display: flex; align-items: center; gap: 4px; }
+  .grp.lone { flex: 1; justify-content: flex-end; }
+  .dw {
+    flex: none; height: 33.6px; padding: 0 7px 0 13px; border-radius: 999px;
+    display: inline-flex; align-items: center; gap: 8px; white-space: nowrap;
+    font-size: 16.8px; font-weight: 500; color: var(--toolbar-text);
+  }
+  .dw.icon { padding-left: 10px; }
+  .dw > svg { width: 19px; height: 19px; flex: none; }
+  .dw.open { background: var(--pill); color: var(--pill-text); box-shadow: var(--pill-shadow); }
+  .cnt { flex: none; display: inline-grid; place-items: center; min-width: 22px; height: 22px; border-radius: 999px; font-size: 12.3px; font-weight: 700; line-height: 1; font-variant-numeric: tabular-nums; }
+  .cap {
+    display: inline-grid; place-items: center; min-width: 19.95px; height: 19.95px; padding: 0 3px; border-radius: 5px;
+    border: 1px solid color-mix(in oklab, currentColor 30%, transparent); background: color-mix(in oklab, currentColor 6%, transparent);
+    font-size: 11.55px; font-weight: 600; color: color-mix(in oklab, currentColor 80%, transparent);
+  }
+</style>
+</head>
+<body>
+<header>
+  <h1>Pictures in the lists</h1>
+  <span class="control">Appearance
+    <span class="segmented" id="seg-theme"><button data-v="light">Light</button><button data-v="dark">Dark</button></span>
+  </span>
+  <span class="control">List
+    <span class="segmented" id="seg-list"><button data-v="sort">Sort through</button><button data-v="sent">Sent</button><button data-v="spam">Spam</button><button data-v="archive">Archive</button></span>
+  </span>
+  <span class="control">Window
+    <span class="segmented" id="seg-width"><button data-v="fit">Fit</button><button data-v="900">900</button><button data-v="1280">1280</button></span>
+  </span>
+  <span class="control">
+    <span class="segmented" id="seg-view"><button data-v="one">One</button><button data-v="all">All</button></span>
+  </span>
+</header>
+<main>
+  <nav>
+    <p class="intro">A small picture of who a message is from on its sheet in a list, as beside it in a thread: theirs, their face, a spammer’s pile; on mine, whom it’s to. <kbd>←</kbd> <kbd>→</kbd> step through.</p>
+    <div id="items"></div>
+    <div class="tune">
+      <h3><span>Tune</span><button id="reset" title="Back to the way picked">Reset</button></h3>
+      <label class="pick">Where <select id="t-place">
+        <option value="none">Nowhere, as now</option>
+        <option value="inline">Before the name</option>
+        <option value="margin">In the sheet’s margin</option>
+        <option value="subject">A column, by the subject</option>
+        <option value="name">A column, by the name</option>
+        <option value="both">A column, both lines</option>
+      </select></label>
+      <label>Size <input type="range" id="t-size" min="16" max="44" step="1"><output id="o-size"></output></label>
+      <label>Gap <input type="range" id="t-gap" min="4" max="18" step="1"><output id="o-gap"></output></label>
+      <label class="pick">Shape <select id="t-shape">
+        <option value="circle">A circle, as everywhere</option>
+        <option value="square">A rounded square</option>
+      </select></label>
+      <label class="pick">Outline <select id="t-outline">
+        <option value="none">None</option>
+        <option value="hairline">A hairline</option>
+        <option value="ring">A ring, a gap in it</option>
+      </select></label>
+      <label class="pick">No picture <select id="t-stand">
+        <option value="face">Their face, as now</option>
+        <option value="initials">Their initials</option>
+        <option value="silhouette">The silhouette</option>
+      </select></label>
+      <label class="pick">New senders <select id="t-newsenders">
+        <option value="mark">The mark in its place</option>
+        <option value="badge">The mark on their face</option>
+        <option value="ring">A purple ring</option>
+      </select></label>
+      <label class="pick">Read <select id="t-read">
+        <option value="same">The same</option>
+        <option value="quiet">Gray, faded</option>
+      </select></label>
+      <label class="pick">To several <select id="t-several">
+        <option value="first">The first</option>
+        <option value="stack">A stack</option>
+      </select></label>
+    </div>
+  </nav>
+  <section id="stage">
+    <div id="single">
+      <div class="stage-title"><h2 id="s-name"></h2><span class="by" id="s-by"></span></div>
+      <div class="scroller"><div id="s-win"></div></div>
+      <h4 class="sub">The four lists</h4>
+      <div class="strips" id="s-strips"></div>
+      <div class="below">
+        <div class="panel"><h4>mail_list.rs</h4><pre id="s-layout"></pre></div>
+        <div class="panel"><h4>theme.rs, light and dark</h4><pre id="s-theme"></pre></div>
+      </div>
+    </div>
+    <div id="all"></div>
+  </section>
+</main>
+<script>
+// Each way: where the picture sits (none, inline, margin, or a column by the subject, the name
+// or both lines), its size, the gap to the text, its shape, an outline, what stands in without a
+// picture of their own, a new sender's, a read message's, and mine to several.
+const BASE = { place: 'inline', size: 22, gap: 7, shape: 'circle', outline: 'none', stand: 'face', newSenders: 'mark', read: 'same', several: 'first' };
+const VARIANTS = [
+  { id: 'now', name: 'Now',
+    tagline: 'The list as it is: who it’s from by name, a new sender’s in purple after the question mark in its glowing circle; no pictures.',
+    ...BASE, place: 'none' },
+  { id: 'inline', name: 'Beside the name',
+    tagline: 'A circle 22 across before the name, about as tall as the line’s letters, where a new sender’s mark is now; a new sender keeps the mark there, in the picture’s place. The sheet and its text don’t move.',
+    ...BASE },
+  { id: 'badge', name: 'The mark on their face',
+    tagline: 'Before the name as above, and a new sender has their face too, the question mark a little badge on its corner, cut out of it by the sheet’s color. Their name still purple.',
+    ...BASE, newSenders: 'badge' },
+  { id: 'margin', name: 'In the sheet’s margin',
+    tagline: 'A smaller circle, 18, in the sheet’s left padding by the name’s line, the gold dot over it by the subject’s: nothing in the text moves. Tight against the sheet’s edge.',
+    ...BASE, place: 'margin', size: 18 },
+  { id: 'subject', name: 'By the subject',
+    tagline: 'A column of its own, the picture 24 across by the subject’s line, both lines moved in to make room; a new sender’s badge on it.',
+    ...BASE, place: 'subject', size: 24, gap: 12, newSenders: 'badge' },
+  { id: 'column', name: 'A column of faces',
+    tagline: 'The picture 38 across, in the middle of the sheet’s two lines, as most mail apps have it: the list reads as people first. Mine to several, two of them, one over the other’s corner.',
+    ...BASE, place: 'both', size: 38, gap: 14, newSenders: 'badge', several: 'stack' },
+  { id: 'squares', name: 'Rounded squares',
+    tagline: 'The column, the pictures rounded squares with a ring round them a gap away, so they read as pictures on the paper; a new sender’s ring purple.',
+    ...BASE, place: 'both', size: 38, gap: 14, shape: 'square', outline: 'ring', newSenders: 'ring', several: 'stack' },
+  { id: 'quiet', name: 'Quiet once read',
+    tagline: 'The column, 34 across; once a message is read its picture goes gray and fades, so what’s unread stands out by its faces as by its folded corner.',
+    ...BASE, place: 'both', size: 34, gap: 14, read: 'quiet', newSenders: 'badge', several: 'stack' },
+  { id: 'initials', name: 'Initials',
+    tagline: 'Before the name, those without a picture of their own by their initials on their face’s color instead of a head and shoulders; a hairline round each, a new sender’s ring purple.',
+    ...BASE, stand: 'initials', outline: 'hairline', newSenders: 'ring' },
+  { id: 'ringed', name: 'A purple ring',
+    tagline: 'A column by the name’s line, 24 across, a ring round every picture a gap away, a new sender’s purple in place of the mark; their name purple as now.',
+    ...BASE, place: 'name', size: 24, gap: 12, outline: 'ring', newSenders: 'ring' },
+];
+
+// Linen, theme.rs as it is.
+const THEME = {
+  light: {
+    background: [0.973, 0.008, 88], sheet: [0.996, 0.002, 88], shadow: [0.300, 0.040, 88, 0.11],
+    text: [0.250, 0.011, 78], heading: [0.440, 0.011, 78], secondary: [0.520, 0.011, 78],
+    placeholder: [0.700, 0.009, 78], icon: [0.560, 0.012, 78], separator: [0.923, 0.012, 88],
+    border: [0.875, 0.014, 88], hover: [0.945, 0.012, 88], dot: [0.760, 0.150, 82],
+    toolbarText: [0.440, 0.011, 78], pill: [0.996, 0.002, 88], pillText: [0.250, 0.011, 78],
+    newSender: [0.540, 0.200, 305], newSenderGlow: [0.620, 0.230, 305, 0.55], picture: [0.923, 0.012, 88],
+    foldLight: [0.780, 0.100, 240], fold: [0.580, 0.160, 250],
+    yellow: [0.880, 0.155, 93], yellowText: [0.360, 0.080, 75], red: [0.635, 0.195, 27], redText: [0.990, 0.010, 25],
+    plainCount: [0.905, 0.012, 88], plainCountText: [0.400, 0.011, 78],
+    strokes: { yellow: [0.840, 0.165, 88], gray: [0.740, 0.012, 78], sent: [0.660, 0.160, 148], spam: [0.540, 0.085, 55] },
+    hairline: [0, 0, 0, 0.16],
+    // New: initials on their face's background hue, in a deeper one.
+    initials: [0.870, 0.050], initialsText: [0.400, 0.090],
+  },
+  dark: {
+    background: [0.215, 0.005, 70], sheet: [0.250, 0.006, 70], shadow: [0, 0, 0, 0.45],
+    text: [0.880, 0.010, 85], heading: [0.770, 0.010, 80], secondary: [0.705, 0.011, 75],
+    placeholder: [0.530, 0.009, 75], icon: [0.680, 0.010, 75], separator: [0.295, 0.006, 70],
+    border: [0.355, 0.007, 70], hover: [0.265, 0.006, 70], dot: [0.820, 0.140, 86],
+    toolbarText: [0.770, 0.010, 80], pill: [0.290, 0.008, 70], pillText: [0.880, 0.010, 85],
+    newSender: [0.740, 0.150, 305], newSenderGlow: [0.680, 0.200, 305, 0.60], picture: [0.320, 0.007, 70],
+    foldLight: [0.800, 0.090, 235], fold: [0.620, 0.130, 245],
+    yellow: [0.760, 0.125, 90], yellowText: [0.240, 0.045, 80], red: [0.580, 0.140, 27], redText: [0.950, 0.012, 25],
+    plainCount: [0.340, 0.007, 70], plainCountText: [0.880, 0.010, 85],
+    strokes: { yellow: [0.740, 0.120, 90], gray: [0.540, 0.009, 70], sent: [0.700, 0.140, 150], spam: [0.620, 0.080, 60] },
+    hairline: [1, 0, 0, 0.14],
+    initials: [0.430, 0.050], initialsText: [0.920, 0.040],
+  },
+};
+
+const css = (c) => `oklch(${c[0].toFixed(3)} ${c[1].toFixed(3)} ${Math.round(c[2])}${c[3] != null ? ` / ${c[3]}` : ''})`;
+const rust = (c) => `oklch(${c[0].toFixed(3)}, ${c[1].toFixed(3)}, ${Math.round(c[2])}.)` + (c[3] != null ? `.hsla().alpha(${c[3]})` : '.into()');
+
+function vars(mode) {
+  const t = THEME[mode];
+  const sh = t.shadow;
+  const shadow = (a) => css([sh[0], sh[1], sh[2], Math.round(sh[3] * a * 1000) / 1000]);
+  const out = {
+    '--background': t.background, '--sheet': t.sheet, '--text': t.text, '--heading': t.heading,
+    '--secondary': t.secondary, '--placeholder': t.placeholder, '--icon': t.icon, '--separator': t.separator,
+    '--border': t.border, '--hover': t.hover, '--selection-dot': t.dot, '--toolbar-text': t.toolbarText,
+    '--pill': t.pill, '--pill-text': t.pillText, '--new-sender': t.newSender, '--new-sender-glow': t.newSenderGlow,
+    '--picture': t.picture, '--fold-light': t.foldLight, '--fold': t.fold, '--hairline': t.hairline,
+  };
+  const style = Object.entries(out).map(([k, c]) => `${k}:${css(c)}`);
+  style.push(`--card-shadow:0 0 0 0.5px ${shadow(0.55)}, 0 1px 3px ${shadow(0.6)}, 0 3px 8px -2px ${shadow(0.4)}`);
+  style.push(`--pill-shadow:0 0 0 0.5px ${shadow(0.55)}, 0 1px 3px ${shadow(0.6)}`);
+  return style.join(';');
+}
+
+const ICON = {
+  search: '<path d="m21 21-4.34-4.34"/><circle cx="11" cy="11" r="8"/>',
+  pen: '<path d="M12 3H5a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"/><path d="M18.375 2.625a1 1 0 0 1 3 3l-9.013 9.014a2 2 0 0 1-.853.505l-2.873.84a.5.5 0 0 1-.62-.62l.84-2.873a2 2 0 0 1 .506-.852z"/>',
+  more: '<circle cx="12" cy="12" r="1"/><circle cx="12" cy="5" r="1"/><circle cx="12" cy="19" r="1"/>',
+  chev: '<path d="m9 18 6-6-6-6"/>',
+  clip: '<path d="m16 6-8.414 8.586a2 2 0 0 0 2.829 2.829l8.414-8.586a4 4 0 1 0-5.657-5.657l-8.379 8.551a6 6 0 1 0 8.485 8.485l8.379-8.551"/>',
+  help: '<circle cx="12" cy="12" r="10"/><path d="M9.09 9a3 3 0 0 1 5.83 1c0 2-3 3-3 3"/><path d="M12 17h.01"/>',
+  shield: '<path d="M20 13c0 5-3.5 7.5-7.66 8.95a1 1 0 0 1-.67-.01C7.5 20.5 4 18 4 13V6a1 1 0 0 1 1-1c2 0 4.5-1.2 6.24-2.72a1.17 1.17 0 0 1 1.52 0C14.51 3.81 17 5 19 5a1 1 0 0 1 1 1z"/><path d="M12 8v4"/><path d="M12 16h.01"/>',
+  ban: '<circle cx="12" cy="12" r="10"/><path d="m4.9 4.9 14.2 14.2"/>',
+  trash: '<path d="M3 6h18"/><path d="M19 6v14c0 1-1 2-2 2H7c-1 0-2-1-2-2V6"/><path d="M8 6V4c0-1 1-2 2-2h4c1 0 2 1 2 2v2"/><path d="M10 11v6"/><path d="M14 11v6"/>',
+  user: '<circle cx="12" cy="8" r="5"/><path d="M20 21a8 8 0 0 0-16 0"/>',
+};
+const svg = (name, w = 2) => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="${w}" stroke-linecap="round" stroke-linejoin="round">${ICON[name]}</svg>`;
+
+// ---- Pictures ----
+// Each SVG's gradients need ids of their own.
+let uid = 0;
+const frac = (x) => x - Math.floor(x);
+// faces.rs `Face::nth`: the background's hue round by the golden angle, the shoulders' by R2's
+// second step, at least 90° from it.
+function faceHues(n) {
+  const background = Math.min(359, Math.floor(frac(0.5 + n * 0.6180339887498948) * 360));
+  const offset = Math.min(180, Math.floor(frac(0.5 + n * 0.5698402909980532) * 181));
+  return [background, (background + 90 + offset) % 360];
+}
+
+function faceSvg(n) {
+  const [bg, shirt] = faceHues(n);
+  const g = 'g' + (++uid);
+  return `<svg viewBox="0 0 100 100"><defs><linearGradient id="${g}" x1="0.33" y1="0.03" x2="0.67" y2="0.97">`
+    + `<stop offset="0" stop-color="oklch(0.80 0.08 ${bg})"/><stop offset="1" stop-color="oklch(0.56 0.11 ${bg + 35})"/></linearGradient></defs>`
+    + `<rect width="100" height="100" fill="url(#${g})"/><ellipse cx="50" cy="100" rx="45.5" ry="39.6" fill="oklch(0.42 0.06 ${shirt})"/>`
+    + `<circle cx="50" cy="39" r="17" fill="oklch(0.90 0.035 60)"/></svg>`;
+}
+
+// Stand-ins for macOS's account pictures (sample/pictures.rs): an owl, a sunflower, a leaf, the
+// Earth.
+const OWN = {
+  owl: (g) => `<svg viewBox="0 0 100 100"><defs><linearGradient id="${g}" x1="0" y1="0" x2="0.4" y2="1"><stop offset="0" stop-color="oklch(0.62 0.07 70)"/><stop offset="1" stop-color="oklch(0.34 0.05 50)"/></linearGradient></defs>`
+    + `<rect width="100" height="100" fill="url(#${g})"/><path d="M24 30 L30 14 L40 26 Z M76 30 L70 14 L60 26 Z" fill="oklch(0.50 0.07 55)"/>`
+    + `<ellipse cx="50" cy="66" rx="33" ry="40" fill="oklch(0.56 0.08 58)"/><ellipse cx="50" cy="80" rx="20" ry="22" fill="oklch(0.78 0.05 75)"/>`
+    + `<circle cx="37" cy="44" r="13" fill="oklch(0.96 0.02 90)"/><circle cx="63" cy="44" r="13" fill="oklch(0.96 0.02 90)"/>`
+    + `<circle cx="38" cy="45" r="6.5" fill="oklch(0.22 0.03 60)"/><circle cx="62" cy="45" r="6.5" fill="oklch(0.22 0.03 60)"/>`
+    + `<path d="M45 54 L55 54 L50 63 Z" fill="oklch(0.76 0.15 70)"/></svg>`,
+  sunflower: (g) => `<svg viewBox="0 0 100 100"><defs><linearGradient id="${g}" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="oklch(0.82 0.08 230)"/><stop offset="1" stop-color="oklch(0.60 0.12 245)"/></linearGradient></defs>`
+    + `<rect width="100" height="100" fill="url(#${g})"/>`
+    + Array.from({ length: 12 }, (_, i) => `<ellipse cx="50" cy="27" rx="8.5" ry="17" transform="rotate(${i * 30} 50 50)" fill="oklch(0.86 0.16 92)"/>`).join('')
+    + `<circle cx="50" cy="50" r="15" fill="oklch(0.38 0.07 55)"/><circle cx="50" cy="50" r="10" fill="oklch(0.30 0.06 50)"/></svg>`,
+  leaf: (g) => `<svg viewBox="0 0 100 100"><defs><linearGradient id="${g}" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="oklch(0.74 0.12 135)"/><stop offset="1" stop-color="oklch(0.44 0.10 150)"/></linearGradient></defs>`
+    + `<rect width="100" height="100" fill="url(#${g})"/><path d="M50 12 C78 28 82 64 50 90 C18 64 22 28 50 12 Z" fill="oklch(0.86 0.15 128)"/>`
+    + `<path d="M50 18 L50 86 M50 40 L36 30 M50 40 L64 30 M50 58 L34 46 M50 58 L66 46" stroke="oklch(0.62 0.13 140)" stroke-width="2.4" fill="none" stroke-linecap="round"/></svg>`,
+  earth: (g) => `<svg viewBox="0 0 100 100"><defs><radialGradient id="${g}" cx="0.38" cy="0.34" r="0.7"><stop offset="0" stop-color="oklch(0.66 0.13 235)"/><stop offset="1" stop-color="oklch(0.42 0.13 255)"/></radialGradient></defs>`
+    + `<rect width="100" height="100" fill="oklch(0.20 0.04 265)"/><circle cx="50" cy="50" r="36" fill="url(#${g})"/>`
+    + `<path d="M30 34 C38 26 50 30 48 40 C46 48 36 46 34 56 C32 62 24 58 22 50 C20 42 24 38 30 34 Z M58 52 C66 48 76 52 74 62 C72 72 62 78 56 70 C52 64 52 56 58 52 Z M56 22 C62 20 68 24 66 30 C62 32 56 30 56 22 Z" fill="oklch(0.72 0.14 145)"/></svg>`,
+};
+
+// avatars.rs: a spammer's picture, the same for every spammer (assets/pictures/spammer.svg).
+const PILE = `<svg viewBox="0 0 96 96" fill="none" stroke-linecap="round" stroke-linejoin="round"><g transform="translate(0 3)"><g stroke="#5a361b" stroke-width="2.2">`
+  + `<path d="M29.5 61 C22.5 61 18.5 64.5 19.2 68.6 C19.8 72 23 74.5 28 74.5 H68 C73 74.5 76.2 72 76.8 68.6 C77.5 64.5 73.5 61 66.5 61 Z" fill="#9b6337" stroke="none"/>`
+  + `<path d="M29.5 61 C22.5 61 18.5 64.5 19.2 68.6 C19.8 72 23 74.5 28 74.5 H68 C73 74.5 76.2 72 76.8 68.6 C77.5 64.5 73.5 61 66.5 61"/>`
+  + `<path d="M35 49.5 C29 49.5 25.4 52.2 25.6 55.8 C25.8 59 28.6 61.2 32.5 61.2 C42.5 62.6 53.5 62.6 63.5 61.2 C67.4 61.2 70.2 59 70.4 55.8 C70.6 52.2 67 49.5 61 49.5 Z" fill="#9b6337" stroke="none"/>`
+  + `<path d="M35 49.5 C29 49.5 25.4 52.2 25.6 55.8 C25.8 59 28.6 61.2 32.5 61.2 C42.5 62.6 53.5 62.6 63.5 61.2 C67.4 61.2 70.2 59 70.4 55.8 C70.6 52.2 67 49.5 61 49.5"/>`
+  + `<path d="M37.5 49.6 C33.8 49.4 31.8 47.3 32 44.8 C32.3 41.6 35.5 39.6 40 39.4 C40.5 34.5 45 31.2 52.5 30.5 C50.6 32.4 50.6 35 52.8 36.6 C54.2 37.6 56.3 38.4 58.2 39 C62.2 40.3 64.4 42.4 64 45.2 C63.7 47.7 61.4 49.4 58.5 49.6 C51.5 50.6 44.5 50.6 37.5 49.6 Z" fill="#9b6337"/></g>`
+  + `<g stroke="#c99366" stroke-width="1.8"><path d="M23.4 67.4 C23.8 65.6 25.5 64.4 28.2 64.1"/><path d="M29.6 55.4 C30 54 31.4 53.1 33.6 52.9"/><path d="M35.7 45.2 C36 43.9 37.3 43 39.3 42.8"/><path d="M44.6 36.9 C45.6 35.2 47.4 34 49.6 33.3"/></g>`
+  + `<g stroke="#858b93" stroke-width="2.4"><path d="M38 27 C35.5 24.5 35.5 22 38 19.5 C40.5 17 40.5 14.5 38 12"/><path d="M48 24 C45.5 21.5 45.5 19 48 16.5 C50.5 14 50.5 11.5 48 9"/><path d="M58 27 C55.5 24.5 55.5 22 58 19.5 C60.5 17 60.5 14.5 58 12"/></g></g></svg>`;
+
+// The sample's people (src/sample.rs): contact ids in the order they wrote, every other known
+// one with a picture of their own (sample/pictures.rs). `id: null`: an address no contact has.
+const PEOPLE = {
+  maria: { name: 'Maria Chen', id: 1, own: 'owl' },
+  tomas: { name: 'Tomáš Kováč', id: 2 },
+  jana: { name: 'Jana Nováková', id: 3, own: 'sunflower' },
+  sarah: { name: 'Sarah Miller', id: 4 },
+  forge: { name: 'Forge', id: 5, own: 'earth' },
+  lukas: { name: 'Lukas Berger', id: 6, fresh: true },
+  emma: { name: 'Emma from TalentHub', id: 7, fresh: true },
+  peter: { name: 'Peter Horváth', id: 8, own: 'leaf' },
+  lucia: { name: 'Lucia Urbanová', id: 9 },
+  security: { name: 'Account Security', id: 10, spammer: true },
+  williams: { name: 'Dr. Williams', id: 11, spammer: true },
+  vyhra: { name: 'Výhra Dnes', id: 12, spammer: true },
+  lookalike: { name: 'Maria Chen', id: 13, spammer: true },
+  billing: { name: '', address: 'billing@cloudhost.example', id: 14 },
+  marek: { name: '', address: 'marek@vesely.sk', id: null },
+  team: { name: '', address: 'team@millerlabs.io', id: null },
+};
+
+// A list: its name over it, its line's color, its tab and drawer, its sheets (`from` theirs, `to`
+// mine; flags: unread, sel, clip, three) and its dates.
+const LISTS = {
+  sort: { title: 'Sort through', stroke: 'yellow', tab: 'inbox', drawer: 'sort', rows: [
+    { from: 'forge', subj: '[waterway] Build failed on main', pv: 'The build for commit 232e3e1 on main failed. cargo test: 1 failed, 41 passed store::tests::search…', flags: 'unread sel' },
+    { from: 'sarah', subj: 'Q4 numbers', pv: 'Hey, Here are the Q4 numbers so far. Revenue is up 12% on Q3, mostly from the annual…', flags: 'unread clip' },
+    { from: 'jana', subj: 'Večera v sobotu?', pv: 'Ahoj, máte v sobotu večer čas? Chceli by sme vás pozvať na večeru, konečne sme dok…', flags: 'unread' },
+    { from: 'emma', subj: '5 Rust roles that match your profile', pv: 'Hi there! We found 5 new Rust roles that match your profile: Senior Rust En…', flags: 'unread clip' },
+    { from: 'tomas', subj: 'Faktúra 2026/11', pv: 'Dobrý deň, v prílohe posielam faktúru za vedenie účtovníctva za november. Splatnosť je…', flags: 'unread clip' },
+    { from: 'lukas', subj: 'Partnership opportunity', pv: 'Hello, I came across your work and I think there’s a good fit with a client of ours wh…', flags: 'unread' },
+    { from: 'maria', subj: 'Proposal: website redesign', pv: 'Hi, Attached is the contract for the website redesign we talked about on Tuesday. The sc…', flags: 'unread clip three' },
+    { from: 'peter', subj: 'Chata cez Silvestra', pv: 'Čau, chata je na Silvestra voľná, takže to platí. Kľúče si vyzdvihnem v piatok. Mapu s ce…', flags: 'read clip' },
+    { from: 'maria', subj: 'Moodboard for the new site', pv: 'Hi, I put together a first moodboard for the redesign: calm blues, lots of white space…', flags: 'read' },
+  ] },
+  sent: { title: 'Sent', stroke: 'sent', tab: 'writings', drawer: 'sent', rows: [
+    { date: 'Yesterday' },
+    { to: ['sarah'], subj: 'Roadmap for 2027', pv: 'Hi Sarah, Thanks, that’s a lot to take in, in a good way. Two quick questions before I r…', flags: 'read sel three' },
+    { date: 'Last week' },
+    { to: ['sarah'], subj: 'Annual plans', pv: 'Hi Sarah, Could you check how many of the annual plans renew in January?', flags: 'read' },
+    { to: ['peter', 'jana', 'lucia'], subj: 'Chata cez Silvestra', pv: 'Super, ideme! Zoberieme sánky aj tú veľkú termosku.', flags: 'read' },
+    { to: ['jana'], subj: 'Fotky z výletu', pv: 'Ďakujeme, sú krásne! Ten kamzík je super.', flags: 'read' },
+    { date: 'Earlier this month' },
+    { to: ['marek', 'team'], subj: 'Parking on Thursday', pv: 'Hi both, The garage is closed on Thursday, so park on the street behind the office…', flags: 'read' },
+    { to: ['maria'], subj: 'Proposal: website redesign', pv: 'Hi Maria, Thanks, this looks great. Let’s go with all three phases.', flags: 'read three' },
+  ] },
+  spam: { title: 'Spam', stroke: 'spam', tab: 'inbox', drawer: 'spam', rows: [
+    { date: 'Today' },
+    { from: 'lookalike', subj: 'Invoice overdue - action required', pv: 'Hi, our records show invoice #4471 is 30 days overdue. Please transfer the amount to our new…', flags: 'unread sel clip' },
+    { date: 'This week' },
+    { from: 'security', subj: 'Your account has been suspended', pv: 'We noticed unusual activity on your account. Verify your details within 24 hours or…', flags: 'unread' },
+    { from: 'williams', subj: 'You have won €1,000,000', pv: 'Dear winner, your email address was selected in our international draw. To claim…', flags: 'read' },
+    { from: 'vyhra', subj: 'Vyhrali ste nový iPhone!', pv: 'Gratulujeme! Ste náš 1 000 000. návštevník. Kliknite sem a vyzdvihnite si…', flags: 'read' },
+  ] },
+  archive: { title: 'Archive', stroke: 'gray', tab: 'inbox', drawer: 'archive', rows: [
+    { date: 'Yesterday' },
+    { from: 'sarah', subj: 'Roadmap for 2027', pv: 'Hi, here’s the roadmap for next year: the storage migration first, then pricing, then…', flags: 'read sel three' },
+    { date: 'Last week' },
+    { from: 'billing', subj: 'Your invoice for November', pv: 'Your invoice for November is ready: 3 servers, 2 volumes, 41.20 €. It will be charged…', flags: 'read clip' },
+    { from: 'jana', subj: 'Fotky z výletu', pv: 'Ahoj, posielam fotky z nedele. Na tej tretej je kamzík, prisahám.', flags: 'read clip' },
+    { from: 'forge', subj: '[self] Pull request merged: Spelling page', pv: 'Pull request #48 was merged into main by its author. 3 commits, 6 files changed…', flags: 'read' },
+    { date: 'Earlier this month' },
+    { from: 'sarah', subj: 'Q3 numbers', pv: 'Hi, Q3 is closed. Revenue up 8%, churn down a little, the annual plans doing most of it…', flags: 'read clip' },
+    { from: 'maria', subj: 'Proposal: website redesign', pv: 'Hi, attached is our proposal for the redesign in three phases: the marketing site, the…', flags: 'read clip three' },
+  ] },
+};
+
+// Each tab's drawers (root/drawers.rs), with what they hold and their keys.
+const DRAWERS = {
+  inbox: [
+    { id: 'archive', name: 'Archive', key: 'A' },
+    { id: 'sort', name: 'Sort through', key: 'S', count: 7, color: 'yellow' },
+    { id: 'later', name: 'Get back to', key: 'D', count: 1, color: 'red' },
+    { id: 'blocked', icon: 'ban', key: 'E' },
+    { id: 'spam', icon: 'shield', key: 'X' },
+    { id: 'trash', icon: 'trash', key: 'T' },
+  ],
+  writings: [
+    { id: 'sent', name: 'Sent', key: 'S' },
+    { id: 'drafts', name: 'Drafts', key: 'D', count: 2, color: 'plain' },
+  ],
+};
+const TABS = [['inbox', 'Inbox'], ['writings', 'Writings'], ['news', 'News'], ['contacts', 'Contacts']];
+
+// ---- A picture ----
+const RADIUS = { circle: '50%', square: '28%' };
+
+// A person's picture, `size` across: theirs, a spammer's pile, the silhouette (no contact), or
+// what stands in without one of their own.
+function pictureBody(p, v, size, mode) {
+  if (p.spammer) return { cls: '', html: PILE };
+  if (p.id == null) return { cls: '', html: `<span style="display:grid;place-items:center;width:100%;height:100%;color:var(--secondary)"><span style="display:block;width:${Math.round(size * 0.58)}px;height:${Math.round(size * 0.58)}px">${svg('user', 2)}</span></span>` };
+  if (p.own) return { cls: '', html: OWN[p.own]('g' + (++uid)) };
+  if (v.stand === 'face') return { cls: '', html: faceSvg(p.id) };
+  if (v.stand === 'initials') {
+    const t = THEME[mode];
+    const [bg, shirt] = faceHues(p.id);
+    const letters = (p.name || p.address).split(/[\s@.]+/).filter(Boolean).slice(0, 2).map((w) => w[0].toUpperCase()).join('');
+    return { cls: ' initials', html: letters, style: `background:${css([t.initials[0], t.initials[1], bg])};color:${css([t.initialsText[0], t.initialsText[1], shirt])};font-size:${(size * 0.4).toFixed(1)}px` };
+  }
+  return { cls: '', html: `<span style="display:grid;place-items:center;width:100%;height:100%;color:var(--secondary)"><span style="display:block;width:${Math.round(size * 0.58)}px;height:${Math.round(size * 0.58)}px">${svg('user', 2)}</span></span>` };
+}
+
+// The picture with its outline, a new sender's badge or ring, quiet once read; `cut`, the
+// sheet's color round it, over another's in a stack.
+function picHtml(p, v, size, mode, { fresh = false, quiet = false, cut = false } = {}) {
+  const body = pictureBody(p, v, size, mode);
+  const radius = RADIUS[v.shape];
+  const shadows = [];
+  if (fresh && v.newSenders === 'ring') {
+    shadows.push('0 0 0 1.5px var(--sheet)', '0 0 0 3.5px var(--new-sender)');
+  } else if (v.outline === 'ring') {
+    shadows.push('0 0 0 1.5px var(--sheet)', '0 0 0 2.5px var(--border)');
+  } else if (cut) {
+    shadows.push('0 0 0 1.5px var(--sheet)');
+  }
+  if (v.outline === 'hairline' && !(fresh && v.newSenders === 'ring')) shadows.push('inset 0 0 0 0.5px var(--hairline)');
+  const style = `width:${size}px;height:${size}px;border-radius:${radius};${body.style ?? ''}`;
+  // An inset hairline is drawn under an SVG child: put it on a layer over it.
+  const over = v.outline === 'hairline' && !(fresh && v.newSenders === 'ring')
+    ? `<span style="position:absolute;inset:0;border-radius:${radius};box-shadow:inset 0 0 0 0.5px var(--hairline)"></span>` : '';
+  const outer = shadows.filter((s) => !s.startsWith('inset')).join(', ');
+  const pic = `<span class="pic${body.cls}${quiet ? ' quiet' : ''}" style="${style}">${body.html}${over}</span>`;
+  const badge = fresh && v.newSenders === 'badge'
+    ? `<span class="badge" style="width:${Math.max(11, Math.round(size * 0.46))}px;height:${Math.max(11, Math.round(size * 0.46))}px">${svg('help', 2.4)}</span>` : '';
+  return `<span class="pw" style="width:${size}px;height:${size}px;border-radius:${radius};box-shadow:${outer || 'none'}">${pic}${badge}</span>`;
+}
+
+// A new sender's mark (mail_list.rs `new_sender_mark`): the icon's circle 20 of its 24 across.
+function markHtml(size) {
+  const circle = size * 20 / 24, inset = (size - circle) / 2;
+  return `<span class="mark" style="width:${size}px;height:${size}px"><i style="left:${inset}px;top:${inset}px;width:${circle}px;height:${circle}px"></i>${svg('help', 2)}</span>`;
+}
+
+const MARK = 18.9;
+
+// The pictures of a sheet: theirs (or the mark), or mine's recipients, one or a stack.
+function picturesHtml(people, v, mode, fresh, quiet, inline) {
+  if (fresh && v.newSenders === 'mark') return markHtml(inline ? MARK : v.size);
+  const several = v.several === 'stack' && people.length > 1;
+  if (!several) return picHtml(people[0], v, v.size, mode, { fresh, quiet });
+  if (inline) {
+    // In a row, each over the one before's right side.
+    const shown = people.slice(0, 3);
+    return `<span class="stack">${shown.map((p, i) => `<span style="margin-left:${i ? -Math.round(v.size * 0.38) : 0}px;z-index:${shown.length - i};position:relative;display:block">${picHtml(p, v, v.size, mode, { quiet, cut: i > 0 || shown.length > 1 })}</span>`).join('')}</span>`;
+  }
+  // In a column: two, one over the other's corner, in the picture's square.
+  const small = Math.round(v.size * 0.7);
+  const [a, b] = people;
+  return `<span class="pair" style="width:${v.size}px;height:${v.size}px">`
+    + `<span style="position:absolute;left:0;top:0">${picHtml(a, v, small, mode, { quiet })}</span>`
+    + `<span style="position:absolute;right:0;bottom:0">${picHtml(b, v, small, mode, { quiet, cut: true })}</span></span>`;
+}
+
+// ---- A sheet ----
+const UNDERLINE = (c) => `<svg viewBox="0 0 100 12" preserveAspectRatio="none"><path d="M0 9.6 C 22 2.4, 62 0.9, 99.2 7.6 C 100.4 7.9, 100.4 10, 99.2 10 C 64 5.2, 24 5.4, 0 9.6 Z" fill="${c}"/></svg>`;
+
+// Where each line's middle is, down from the sheet's top: padding 16, the subject's 28.35, 2, the
+// name's 26.25.
+const MIDDLE = { subject: 16 + 28.35 / 2, name: 16 + 28.35 + 2 + 26.25 / 2, both: 16 + (28.35 + 2 + 26.25) / 2, margin: 16 + 28.35 + 2 + 26.25 / 2 };
+
+function rowHtml(r, v, mode, list, index, selected) {
+  if (r.date) return `<div class="date${index === 0 ? ' first' : ''}">${r.date}</div>`;
+  const f = new Set(r.flags.split(' '));
+  const unread = f.has('unread');
+  const mine = !!r.to;
+  const people = mine ? r.to.map((k) => PEOPLE[k]) : [PEOPLE[r.from]];
+  const first = people[0];
+  // In Spam, spam goes before a new sender: their name's as anyone's.
+  const fresh = !mine && !!first.fresh && list !== 'spam';
+  const quiet = v.read === 'quiet' && !unread;
+  const label = first.name || first.address;
+  const more = people.length - 1;
+  const nameText = mine ? `To ${label}${more ? ` and ${more} more` : ''}` : label;
+  const sel = selected === index;
+  const cls = ['row', unread ? 'unread' : 'read', sel ? 'sel' : ''].join(' ');
+  const stack = f.has('three') ? '<span class="stk"><i></i><b>3</b></span>' : '';
+  const subj = `<div class="subj"><span>${r.subj}</span>${stack}${f.has('clip') ? svg('clip') : ''}</div>`;
+  let who, gutter = '', indent = 28;
+  if (v.place === 'none') {
+    who = `<b class="${fresh ? 'new' : ''}">${fresh ? markHtml(MARK) : ''}${nameText}</b>`;
+  } else if (v.place === 'inline') {
+    who = `<span class="who" style="gap:${v.gap}px">${picturesHtml(people, v, mode, fresh, quiet, true)}<b class="${fresh ? 'new' : ''}">${nameText}</b></span>`;
+  } else {
+    who = `<b class="${fresh ? 'new' : ''}">${nameText}</b>`;
+    const top = MIDDLE[v.place] - v.size / 2;
+    const left = v.place === 'margin' ? Math.max(2, (28 - v.size) / 2) : 28;
+    if (v.place !== 'margin') indent = 28 + v.size + v.gap;
+    gutter = `<span class="gut" style="left:${left}px;top:${top}px">${picturesHtml(people, v, mode, fresh, quiet, false)}</span>`;
+  }
+  const pv = `<div class="pv">${who}${svg('chev')}<span>${r.pv}</span></div>`;
+  return `<div class="${cls}" data-row="${index}" style="padding-left:${indent}px">${gutter}${subj}${pv}${unread ? '<div class="fold"></div>' : ''}</div>`;
+}
+
+// ---- The window ----
+function drawersHtml(tab, open, mode) {
+  const t = THEME[mode];
+  const drawers = DRAWERS[tab] ?? [];
+  const one = (d) => {
+    let count = '';
+    if (d.count != null) {
+      const [bg, fg] = { yellow: [t.yellow, t.yellowText], red: [t.red, t.redText], plain: [t.plainCount, t.plainCountText] }[d.color];
+      count = `<span class="cnt" style="background:${css(bg)};color:${css(fg)}">${d.count}</span>`;
+    }
+    const inner = d.icon ? svg(d.icon) : `<span>${d.name}</span>`;
+    return `<span class="dw${d.icon ? ' icon' : ''}${d.id === open ? ' open' : ''}">${inner}${count}<span class="cap">${d.key}</span></span>`;
+  };
+  return `<div class="backdrop"></div><div class="drow"><span class="spacer"></span>`
+    + `<span class="grp">${drawers.filter((d) => !d.icon).map(one).join('')}</span>`
+    + `<span class="grp lone">${drawers.filter((d) => d.icon).map(one).join('')}</span></div>`;
+}
+
+function bar(tab) {
+  return `<div class="bar"><div class="lights"><i></i><i></i><i></i></div>`
+    + `<div class="tabs">${TABS.map(([id, name]) => `<span class="tab${id === tab ? ' open' : ''}">${name}</span>`).join('')}</div>`
+    + `<div class="icons"><span>${svg('search')}</span><span>${svg('pen')}</span><span>${svg('more')}</span></div></div>`;
+}
+
+function win(v, mode, listId, width, height, { drawers = true } = {}) {
+  const list = LISTS[listId];
+  const t = THEME[mode];
+  const selected = state.selected[listId] ?? list.rows.findIndex((r) => r.flags && r.flags.split(' ').includes('sel'));
+  const rows = list.rows.map((r, i) => rowHtml(r, v, mode, listId, i, selected)).join('');
+  const title = `<div class="title"><span>${list.title}${UNDERLINE(css(t.strokes[list.stroke]))}</span></div>`;
+  return `<div class="win" data-list="${listId}" style="${vars(mode)};width:${width}px;height:${height}px">`
+    + `${bar(list.tab)}<div class="page"><div class="col">${title}${rows}</div>${drawers ? drawersHtml(list.tab, list.drawer, mode) : ''}</div></div>`;
+}
+
+// The top of each list, zoomed to fit across.
+const STRIP_W = 1280, STRIP_H = 400;
+function strips(v, mode, lists) {
+  const names = { sort: 'Sort through', sent: 'Sent', spam: 'Spam', archive: 'Archive' };
+  return lists.map((id) => `<div><div class="strip-label">${names[id]}</div>`
+    + `<div class="strip">${win(v, mode, id, STRIP_W, STRIP_H, { drawers: false })}</div></div>`).join('');
+}
+
+// ---- What changes in the code ----
+function layoutSpec(v) {
+  const c = (s) => `<span class="c">// ${s}</span>`;
+  if (v.place === 'none') return c('Now: no picture in a list; a new sender’s mark before their name (MARK_SIZE 18).');
+  const out = [];
+  out.push(c('Whose: the sender’s contact, or on mine my first recipient’s (none: no contact)'));
+  out.push(`EmailSummary::contact: Option&lt;ContactId&gt;  ${c('store/rows.rs, from_address_id’s')}`);
+  out.push(`const PICTURE: f32 = ${v.size}.;  const PICTURE_GAP: f32 = ${v.gap}.;`);
+  out.push(c('Drawn as beside a message: margin::picture_of(PICTURE * scale, avatars::of(contact, cx),'));
+  out.push(c('theme) (the silhouette, margin::picture, with no contact); `scale` as the row shrinks'));
+  out.push('');
+  out.push(c({
+    inline: 'Where: in render_who, before the name, PICTURE_GAP from it, in the middle of its line',
+    margin: 'Where: in the sheet’s left padding, its middle (SHEET_PADDING_X - PICTURE) / 2 in, by the\n// name’s line; the text where it is (PICTURE at most 24)',
+    subject: 'Where: a column, the text .pl(SHEET_PADDING_X + PICTURE + PICTURE_GAP), the picture\n// .absolute().left(SHEET_PADDING_X), in the middle of the subject’s line',
+    name: 'Where: a column, the text .pl(SHEET_PADDING_X + PICTURE + PICTURE_GAP), the picture\n// .absolute().left(SHEET_PADDING_X), in the middle of the name’s line',
+    both: 'Where: a column, the text .pl(SHEET_PADDING_X + PICTURE + PICTURE_GAP), the picture\n// .absolute().left(SHEET_PADDING_X), in the middle of both lines (SHEET_HEIGHT stays)',
+  }[v.place]));
+  out.push(c(v.shape === 'circle' ? 'Shape: rounded_full, as everywhere' : 'Shape: .rounded(px(PICTURE * 0.28)): picture_of takes a radius'));
+  out.push(c({
+    none: 'Outline: none',
+    hairline: 'Outline: a hairline over it, theme.picture_hairline (new), inset',
+    ring: 'Outline: the sheet’s color 1.5 round it, then theme.border 1 (box shadows, spread)',
+  }[v.outline]));
+  out.push(c({
+    face: 'No picture of their own: their face (faces.rs), as everywhere',
+    initials: 'No picture of their own: their initials on their face’s background hue (new:\n// avatars::initials, theme.initials and initials_text at that hue)',
+    silhouette: 'No picture of their own: the silhouette (margin::picture), faces only in a thread',
+  }[v.stand]));
+  out.push(c({
+    mark: 'A new sender: the mark (new_sender_mark) in the picture’s place, PICTURE across',
+    badge: 'A new sender: their face, the mark a badge on its corner, PICTURE * 0.46 across, cut\n// out of it by the sheet’s color',
+    ring: 'A new sender: their face, a ring theme.new_sender 2 round it, 1.5 away; no mark',
+  }[v.newSenders]));
+  if (v.read === 'quiet') out.push(c('Read: img(...).grayscale(true), .opacity(0.6); unread, in color'));
+  out.push(c(v.several === 'stack'
+    ? (v.place === 'inline' ? 'Mine to several: up to three, each over the one before by PICTURE * 0.38' : 'Mine to several: two, PICTURE * 0.7 each, the second over the first’s corner')
+    : 'Mine to several: the first one’s, as the name is'));
+  out.push(c('The mouse on it: their card (hover_card::over), as on the name; a click, their page'));
+  return out.join('\n');
+}
+
+function themeSpec(v) {
+  const chip = (col) => `<span class="chip" style="background:${css(col)}"></span>`;
+  const out = [];
+  for (const mode of ['light', 'dark']) {
+    const t = THEME[mode];
+    const line = (name, col, note = '') => `${chip(col)}${name}: ${rust(col)},${note ? ` <span class="c">// ${note}</span>` : ''}`;
+    out.push(`<span class="c">// Theme::${mode}</span>`);
+    out.push(line('picture', t.picture, 'as it is: under a picture, the silhouette’s circle'));
+    if (v.outline === 'ring') out.push(line('border', t.border, 'as it is: the ring'));
+    if (v.outline === 'hairline') out.push(line('picture_hairline', t.hairline, 'new'));
+    if (v.newSenders !== 'mark') out.push(line('new_sender', t.newSender, `as it is: ${v.newSenders === 'ring' ? 'the ring' : 'the badge’s mark'}`));
+    if (v.stand === 'initials') {
+      out.push(`<span class="c">// new: initials (L, C at their face's background hue), initials_text (at its shoulders')</span>`);
+      out.push(`initials: (${t.initials[0].toFixed(3)}, ${t.initials[1].toFixed(3)}),  initials_text: (${t.initialsText[0].toFixed(3)}, ${t.initialsText[1].toFixed(3)}),`);
+    }
+    if (mode === 'light') out.push('');
+  }
+  if (v.place === 'none') return '<span class="c">// Now: theme.rs as it is.</span>';
+  return out.join('\n');
+}
+
+// ---- State ----
+const store = {
+  get(key, fallback) { try { return localStorage.getItem('list-pictures:' + key) ?? fallback; } catch { return fallback; } },
+  set(key, value) { try { localStorage.setItem('list-pictures:' + key, value); } catch {} },
+};
+const state = {
+  pick: store.get('pick', 'column'),
+  theme: store.get('theme', 'light'),
+  list: store.get('list', 'sort'),
+  width: store.get('width', 'fit'),
+  view: store.get('view', 'one'),
+  selected: {},
+  tuned: null,
+};
+{
+  const hash = location.hash.slice(1);
+  if (hash) {
+    const dark = hash.endsWith('-dark');
+    const id = dark ? hash.slice(0, -5) : hash;
+    if (id === 'all') state.view = 'all';
+    else if (VARIANTS.some((v) => v.id === id)) { state.pick = id; state.view = 'one'; }
+    state.theme = dark ? 'dark' : 'light';
+  }
+  const query = new URLSearchParams(location.search);
+  if (LISTS[query.get('list')]) state.list = query.get('list');
+}
+if (!VARIANTS.some((v) => v.id === state.pick)) state.pick = 'column';
+if (!LISTS[state.list]) state.list = 'sort';
+
+const picked = () => VARIANTS.find((v) => v.id === state.pick);
+const current = () => state.tuned ?? picked();
+
+function windowWidth() {
+  if (state.width !== 'fit') return +state.width;
+  return Math.max(900, Math.min(1280, Math.floor(document.getElementById('stage').clientWidth)));
+}
+
+function renderItems() {
+  document.getElementById('items').innerHTML = VARIANTS.map((v, i) => {
+    const on = v.id === state.pick && state.view === 'one';
+    return `<button class="item${on ? ' on' : ''}" data-id="${v.id}"><div class="top"><span class="num">${i}</span>`
+      + `<span class="name">${v.name}${state.tuned && v.id === state.pick ? ' (tuned)' : ''}</span></div>`
+      + `<p class="tagline">${v.tagline}</p></button>`;
+  }).join('');
+}
+
+const TUNE = [['t-place', 'place'], ['t-shape', 'shape'], ['t-outline', 'outline'], ['t-stand', 'stand'], ['t-newsenders', 'newSenders'], ['t-read', 'read'], ['t-several', 'several']];
+function syncTune() {
+  const v = current();
+  for (const [id, key] of TUNE) document.getElementById(id).value = v[key];
+  for (const key of ['size', 'gap']) {
+    document.getElementById('t-' + key).value = v[key];
+    document.getElementById('o-' + key).textContent = v[key];
+  }
+}
+
+function fit() {
+  document.querySelectorAll('.strip').forEach((strip) => {
+    const zoom = strip.clientWidth / STRIP_W;
+    strip.firstElementChild.style.zoom = zoom;
+    strip.style.height = Math.round(STRIP_H * zoom) + 'px';
+  });
+}
+
+function render() {
+  uid = 0;
+  document.body.classList.toggle('dark-ui', state.theme === 'dark');
+  document.body.classList.toggle('all', state.view === 'all');
+  for (const [seg, value] of [['seg-theme', state.theme], ['seg-list', state.list], ['seg-width', state.width], ['seg-view', state.view]]) {
+    document.querySelectorAll(`#${seg} button`).forEach((b) => b.classList.toggle('on', b.dataset.v === value));
+  }
+  renderItems();
+  if (state.view === 'all') {
+    document.getElementById('all').innerHTML = VARIANTS.map((v) => {
+      const shown = v.id === state.pick && state.tuned ? state.tuned : v;
+      return `<div class="card${v.id === state.pick ? ' on' : ''}" data-id="${v.id}"><div class="strips">${strips(shown, state.theme, ['sort', 'sent'])}</div>`
+        + `<h3>${v.name}${shown !== v ? ' (tuned)' : ''}</h3><p>${v.tagline}</p></div>`;
+    }).join('');
+  } else {
+    const v = current();
+    document.getElementById('s-name').textContent = picked().name + (state.tuned ? ' (tuned)' : '');
+    document.getElementById('s-by').textContent = picked().tagline;
+    document.getElementById('s-win').innerHTML = win(v, state.theme, state.list, windowWidth(), 780);
+    document.getElementById('s-strips').innerHTML = strips(v, state.theme, ['sort', 'sent', 'spam', 'archive']);
+    document.getElementById('s-layout').innerHTML = layoutSpec(v);
+    document.getElementById('s-theme').innerHTML = themeSpec(v);
+  }
+  fit();
+  syncTune();
+  history.replaceState(null, '', (state.view === 'all' ? '#all' : '#' + state.pick) + (state.theme === 'dark' ? '-dark' : '') + location.search);
+}
+
+function pick(id) {
+  state.pick = id; state.tuned = null; state.view = 'one';
+  store.set('pick', id); store.set('view', 'one');
+  render();
+  window.scrollTo({ top: 0, behavior: 'smooth' });
+}
+
+for (const [id, key] of [['seg-theme', 'theme'], ['seg-list', 'list'], ['seg-width', 'width'], ['seg-view', 'view']]) {
+  document.getElementById(id).addEventListener('click', (event) => {
+    const button = event.target.closest('button');
+    if (!button) return;
+    state[key] = button.dataset.v;
+    store.set(key, state[key]);
+    render();
+  });
+}
+document.getElementById('items').addEventListener('click', (event) => {
+  const item = event.target.closest('.item');
+  if (item) pick(item.dataset.id);
+});
+document.getElementById('all').addEventListener('click', (event) => {
+  const card = event.target.closest('.card');
+  if (card) pick(card.dataset.id);
+});
+// In the window: a click on a sheet selects it.
+document.getElementById('single').addEventListener('click', (event) => {
+  const row = event.target.closest('[data-row]');
+  const w = event.target.closest('[data-list]');
+  if (row && w) { state.selected[w.dataset.list] = +row.dataset.row; render(); }
+});
+
+function tune(change) {
+  const base = state.tuned ?? structuredClone(picked());
+  change(base);
+  state.tuned = base;
+  render();
+}
+for (const [id, key] of TUNE) {
+  document.getElementById(id).addEventListener('change', (event) => tune((v) => { v[key] = event.target.value; }));
+}
+for (const key of ['size', 'gap']) {
+  document.getElementById('t-' + key).addEventListener('input', (event) => tune((v) => { v[key] = +event.target.value; }));
+}
+document.getElementById('reset').addEventListener('click', () => { state.tuned = null; render(); });
+
+document.addEventListener('keydown', (event) => {
+  if (event.target.closest('input, select') || event.metaKey || event.ctrlKey || event.altKey) return;
+  const i = VARIANTS.findIndex((v) => v.id === state.pick);
+  if (event.key === 'ArrowRight') { pick(VARIANTS[Math.min(VARIANTS.length - 1, i + 1)].id); event.preventDefault(); }
+  if (event.key === 'ArrowLeft') { pick(VARIANTS[Math.max(0, i - 1)].id); event.preventDefault(); }
+});
+
+const header = document.querySelector('header');
+new ResizeObserver(() => document.documentElement.style.setProperty('--header', header.offsetHeight + 'px')).observe(header);
+let resizing;
+window.addEventListener('resize', () => {
+  cancelAnimationFrame(resizing);
+  resizing = requestAnimationFrame(() => (state.width === 'fit' && state.view === 'one' ? render() : fit()));
+});
+document.fonts.ready.then(render);
+render();
+</script>
+</body>
+</html>
