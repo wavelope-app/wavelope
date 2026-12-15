@@ -12,6 +12,11 @@ Waterway from Phase 5.4 onward. See [TASK.md](TASK.md) for the brief and Git his
 
 ## Done
 
+### 2026-12-15 — Softer picture edges (branch `feathered-pictures`)
+
+- [x] The operator asked for softer: `feather::FEATHER` from 1 to 1.5 points (3 device pixels at 2×).
+- Tests: cargo test 376 passed; `script/ui-test` 1403 passed, 0 failed; `script/vm/e2e core` 164 passed, 0 failed (`target/e2e-vm/20261215-142452/`). Screenshots checked: beside a message and a list's row against main's, magnified; the dark inbox in the VM.
+
 ### 2026-12-15 — A picture's edge fading into what it's on (branch `feathered-pictures`)
 
 - [x] The operator asked to try making a picture fit what it sits on better, its last pixel of radius blending with the background. Every picture now fades out over its last point (`feather::FEATHER`, 1: 2 device pixels at 2×), so a row, a selected row, a card's blue or a pill shows through its edge.
