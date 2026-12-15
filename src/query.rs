@@ -34,12 +34,15 @@ enum Token {
 }
 
 /// Reads `typed` as a search; `None` if there's nothing in it to look for (nothing typed, or
-/// only `OR`s and empty brackets or quotes).
+/// only `OR`s and empty brackets or quotes), or the groups are too deeply nested.
 pub fn parse(typed: &str) -> Option<Query> {
-    alternatives(&mut tokens(typed).into_iter(), false)
+    alternatives(&mut tokens(typed)?.into_iter(), false)
 }
 
-fn tokens(typed: &str) -> Vec<Token> {
+fn tokens(typed: &str) -> Option<Vec<Token>> {
+    // Bound recursive parsing, matching, FTS conversion and drop for pasted searches.
+    const MAX_DEPTH: usize = 64;
+    let mut depth = 0usize;
     let mut tokens = Vec::new();
     let mut word = String::new();
     let end_word = |word: &mut String, tokens: &mut Vec<Token>| {
@@ -58,7 +61,16 @@ fn tokens(typed: &str) -> Vec<Token> {
             c if c.is_whitespace() => end_word(&mut word, &mut tokens),
             '(' | ')' => {
                 end_word(&mut word, &mut tokens);
-                tokens.push(if c == '(' { Token::Open } else { Token::Close });
+                if c == '(' {
+                    depth += 1;
+                    if depth > MAX_DEPTH {
+                        return None;
+                    }
+                    tokens.push(Token::Open);
+                } else {
+                    depth = depth.saturating_sub(1);
+                    tokens.push(Token::Close);
+                }
             }
             c if QUOTES.contains(&c) => {
                 end_word(&mut word, &mut tokens);
@@ -80,7 +92,7 @@ fn tokens(typed: &str) -> Vec<Token> {
         }
     }
     end_word(&mut word, &mut tokens);
-    tokens
+    Some(tokens)
 }
 
 /// `a b OR c d`: the alternatives, each all of its parts, up to the end, or the `)` closing the
@@ -127,6 +139,13 @@ impl Query {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn only_nested_groups_count_toward_the_depth_limit() {
+        assert!(parse(&format!("{}x", "(".repeat(100_000))).is_none());
+        assert_eq!(parse(&format!("{}x", "()".repeat(1000))), Some(word("x")));
+        assert!(parse(&format!("\"{}\"", "(".repeat(1000))).is_some());
+    }
 
     fn word(word: &str) -> Query {
         Query::Word(word.into())

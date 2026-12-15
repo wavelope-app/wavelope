@@ -300,54 +300,52 @@ pub(crate) fn short_url(url: &str) -> String {
 fn tidy_line(line: &str) -> (String, Vec<(Range<usize>, Style)>) {
     let (text, links) = links(line);
     // Each character of the text, and the link it's in.
-    let chars: Vec<(char, Option<usize>)> = text
+    let mut next = 0;
+    let chars = text
         .char_indices()
         .map(|(at, c)| {
-            let link = links.iter().position(|(range, _)| range.contains(&at));
+            while next < links.len() && links[next].0.end <= at {
+                next += 1;
+            }
+            let link = links
+                .get(next)
+                .filter(|(range, _)| range.contains(&at))
+                .map(|_| next);
             (c, link)
         })
         .collect();
     let (chars, bold) = bold(chars);
-    let mut out = String::new();
+    let mut out = String::with_capacity(text.len());
     let mut spans: Vec<(Range<usize>, Style)> = Vec::new();
-    let mut run: Option<(usize, Option<usize>, bool)> = None;
-    let flush = |out: &String, run: Option<(usize, Option<usize>, bool)>, spans: &mut Vec<_>| {
-        if let Some((start, link, is_bold)) = run {
-            if let Some(link) = link {
-                spans.push((start..out.len(), Style::Link(links[link].1.clone())));
+    // Track the two styles independently so bold inside a link never splits the link.
+    let mut active_link: Option<(usize, usize)> = None;
+    let mut active_bold: Option<usize> = None;
+    for ((c, link), is_bold) in chars.into_iter().zip(bold) {
+        let start = out.len();
+        out.push(c);
+        if let Some(id) = link {
+            match active_link {
+                Some((previous, span)) if previous == id => spans[span].0.end = out.len(),
+                _ => {
+                    active_link = Some((id, spans.len()));
+                    spans.push((start..out.len(), Style::Link(links[id].1.clone())));
+                }
             }
-            if is_bold {
+        } else {
+            active_link = None;
+        }
+        if is_bold {
+            if let Some(span) = active_bold {
+                spans[span].0.end = out.len();
+            } else {
+                active_bold = Some(spans.len());
                 spans.push((start..out.len(), Style::Bold));
             }
-        }
-    };
-    for ((c, link), is_bold) in chars.into_iter().zip(bold) {
-        match run {
-            Some((_, run_link, run_bold)) if run_link == link && run_bold == is_bold => {}
-            _ => {
-                flush(&out, run, &mut spans);
-                run = Some((out.len(), link, is_bold));
-            }
-        }
-        out.push(c);
-    }
-    flush(&out, run, &mut spans);
-    spans.retain(|(range, style)| *style == Style::Bold || !range.is_empty());
-    // A link and the bold in it: one span each, merged where a run broke them.
-    let mut merged: Vec<(Range<usize>, Style)> = Vec::new();
-    for (range, style) in spans {
-        match merged
-            .iter_mut()
-            .find(|(last, other)| *other == style && last.end == range.start)
-        {
-            Some((last, _)) => last.end = range.end,
-            None => merged.push((range, style)),
+        } else {
+            active_bold = None;
         }
     }
-    merged.retain(|(range, style)| {
-        !matches!(style, Style::Link(_) | Style::Bold) || !range.is_empty()
-    });
-    (out, merged)
+    (out, spans)
 }
 
 /// Where `**` marks bold: a pair around text that doesn't start or end with a space, not inside
@@ -356,8 +354,7 @@ fn tidy_line(line: &str) -> (String, Vec<(Range<usize>, Style)>) {
 fn bold(chars: Vec<(char, Option<usize>)>) -> (Vec<(char, Option<usize>)>, Vec<bool>) {
     let char_at = |index: Option<usize>| index.and_then(|index| chars.get(index)).map(|&(c, _)| c);
     let star = |index: Option<usize>| char_at(index) == Some('*');
-    let mut markers = vec![false; chars.len()];
-    let mut bold = vec![false; chars.len()];
+    let mut markers = vec![0i8; chars.len()];
     let mut openers: Vec<usize> = Vec::new();
     for index in 0..chars.len().saturating_sub(1) {
         let pair = star(Some(index)) && star(Some(index + 1));
@@ -372,18 +369,25 @@ fn bold(chars: Vec<(char, Option<usize>)>) -> (Vec<(char, Option<usize>)>, Vec<b
         let can_open = after.is_some_and(|c| !c.is_whitespace())
             && before.is_none_or(|c| !c.is_alphanumeric());
         if can_close && let Some(start) = openers.pop() {
-            markers[start..start + 2].fill(true);
-            markers[index..index + 2].fill(true);
-            bold[start + 2..index].fill(true);
+            markers[start] = 1;
+            markers[index] = -1;
         } else if can_open {
             openers.push(index);
         }
     }
-    let kept: Vec<usize> = (0..chars.len()).filter(|&index| !markers[index]).collect();
-    (
-        kept.iter().map(|&index| chars[index]).collect(),
-        kept.iter().map(|&index| bold[index]).collect(),
-    )
+    // Visit each character once, even when many bold pairs nest.
+    let mut depth = 0isize;
+    let mut kept = Vec::with_capacity(chars.len());
+    let mut bold = Vec::new();
+    for (index, ch) in chars.into_iter().enumerate() {
+        if markers[index] != 0 {
+            depth += isize::from(markers[index]);
+        } else if index == 0 || markers[index - 1] == 0 {
+            kept.push(ch);
+            bold.push(depth > 0);
+        }
+    }
+    (kept, bold)
 }
 
 /// Finds the URLs in a line: the text with the ones in brackets after their text taken out,
@@ -406,9 +410,10 @@ fn links(line: &str) -> (String, Vec<(Range<usize>, String)>) {
         let mut end = url_text
             .find(|c: char| c.is_whitespace() || matches!(c, '<' | '>' | '"') || Some(c) == closer)
             .unwrap_or(url_text.len());
+        let has_open_paren = url_text[..end].contains('(');
         while end > 0 {
             let last = url_text[..end].chars().last().unwrap();
-            let unbalanced = last == ')' && !url_text[..end].contains('(');
+            let unbalanced = last == ')' && !has_open_paren;
             if matches!(last, '.' | ',' | ';' | ':' | '!' | '?' | '\'') || unbalanced {
                 end -= last.len_utf8();
             } else {
@@ -457,20 +462,21 @@ fn links(line: &str) -> (String, Vec<(Range<usize>, String)>) {
 
 /// Where a URL starts in `text`, at the start of a word: `http://`, `https://` or `mailto:`.
 fn find_url(text: &str) -> Option<usize> {
-    let lower = text.to_ascii_lowercase();
-    ["https://", "http://", "mailto:"]
-        .iter()
-        .flat_map(|scheme| lower.match_indices(scheme).map(|(at, _)| at))
-        .filter(|&at| {
-            let before = text[..at].chars().last();
-            before.is_none_or(|c| c.is_whitespace() || matches!(c, '(' | '<' | '[' | '"' | '\''))
-        })
-        .filter(|&at| {
-            text[at..]
-                .find(':')
-                .is_some_and(|colon| text.len() > at + colon + 3)
-        })
-        .min()
+    text.char_indices().find_map(|(at, c)| {
+        if !matches!(c, 'h' | 'H' | 'm' | 'M') {
+            return None;
+        }
+        let rest = &text.as_bytes()[at..];
+        let scheme = ["https://", "http://", "mailto:"].iter().find(|scheme| {
+            rest.get(..scheme.len())
+                .is_some_and(|prefix| prefix.eq_ignore_ascii_case(scheme.as_bytes()))
+        })?;
+        let before = text[..at].chars().next_back();
+        (rest.len() > scheme.len()
+            && before
+                .is_none_or(|c| c.is_whitespace() || matches!(c, '(' | '<' | '[' | '"' | '\'')))
+        .then_some(at)
+    })
 }
 
 /// Where the text of a link written before its URL starts: after the last link, or after the
@@ -592,6 +598,16 @@ mod tests {
             rich.to_text(),
             format!("Go to https://x.sk/a, then {long}.")
         );
+    }
+
+    #[test]
+    fn long_lines_keep_each_link_and_nested_bold_range() {
+        let line = "Čítaj **toto** (HTTPS://example.org) | ".repeat(5000);
+        let (_, spans) = tidy_line(&line);
+        assert_eq!(spans.len(), 10_000);
+        let (text, spans) = tidy_line("**one **two** three**");
+        assert_eq!(text, "one two three");
+        assert_eq!(spans, [(0..text.len(), Style::Bold)]);
     }
 
     #[test]

@@ -4,8 +4,6 @@ Waterway from Phase 5.4 onward. See [TASK.md](TASK.md) for the brief and Git his
 
 ## Pending
 
-- [ ] Bound search parser recursion.
-
 ### After Phase 6
 
 - [ ] Bound `MailList::reload` around the selection. Page Sort through and Get back to or show when the drawer count exceeds `INBOX_LIMIT`. Matters more now that a synced account brings in 1,000 messages.
@@ -13,6 +11,11 @@ Waterway from Phase 5.4 onward. See [TASK.md](TASK.md) for the brief and Git his
 - [ ] Try the sync against Fastmail itself. Only Stalwart has been tested.
 
 ## Done
+
+### 2026-12-15 — Search and plain-text parsing review (main)
+
+- [x] Limit mail and contact searches to 64 nested groups so pasted input cannot exhaust the stack. Scan plain-text links in order, track bold and link spans independently and avoid repeatedly marking nested bold ranges. Added large input regression tests.
+- [x] Formatting, both Clippy checks, 386 Rust tests and 1,403 off-screen checks passed. The nine live tests passed separately on local Stalwart. VM search and JMAP passed 39 checks (`target/e2e-vm/20261215-151137/`), core passed 164 (`target/e2e-vm/20261215-151159/`). Inspected grouped search, pushed and moved mail, a thread, a quoted reply and rich composition.
 
 ### 2026-12-15 — Sync recovery and draft integrity (main)
 
