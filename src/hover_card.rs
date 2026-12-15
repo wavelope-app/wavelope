@@ -1,6 +1,7 @@
 //! A contact's card over a page (`contact_card::Kind::Hover`), as the mouse rests on someone's
-//! name, picture or address: beside their message in a thread (`margin.rs`), the band's address
-//! (`email_view.rs`), the name on a list's row (`mail_list.rs`). It shows `SHOW_AFTER` the mouse
+//! name, picture or address: beside their message in a thread (`margin.rs`), in its memo
+//! (`memo.rs`), the band's address (`email_view.rs`), the name on a list's row, whom a sent one's
+//! to (`mail_list.rs`), their pill in To, Cc and Bcc (`pills.rs`). It shows `SHOW_AFTER` the mouse
 //! has come onto one, under it, and goes `HIDE_AFTER` it has left both the card and what it's
 //! for (time to get onto the card), or at once with a click beside it, a key (but a ⌘ one: ⌘C
 //! copies from it), the page scrolling or another page (`HoverCard::on_page`). A click before it

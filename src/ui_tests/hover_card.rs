@@ -1,7 +1,8 @@
-//! Someone's card over the page, as the mouse rests on their name on a list's row, beside their
-//! message or in the band over it: after a moment, not at once; their name and address to select
-//! and copy, the switch for where their mail goes, Edit opening the editor on their page, their
-//! picture their page; staying while the mouse goes onto it, going once it has left both, with a
+//! Someone's card over the page, as the mouse rests on their name on a list's row (sent, whom
+//! it's to), beside their message, in the band over it or on their pill in To: after a moment,
+//! not at once (an address no contact has, a pill of its own, has a tooltip instead); their name
+//! and address to select and copy, the switch for where their mail goes, Edit opening the editor
+//! on their page, their picture their page; staying while the mouse goes onto it, going once it has left both, with a
 //! key, with a click beside it, or with another page (and not showing over it: a click on her
 //! name before it has shown).
 
@@ -245,5 +246,56 @@ pub fn run(ui: &mut Ui) -> Checked {
     let tab = ui.log_since("showed tab contacts");
     ui.check("the Contacts tab", tab)?;
     let gone = ui.log_since(&hid);
-    ui.check("the card goes with the page it was over", gone)
+    ui.check("the card goes with the page it was over", gone)?;
+
+    ui.step("On a sent message's row, whom it's to: their card");
+    let sarah =
+        ui.sql("select contact_id from contact_addresses where address = 'sarah@millerlabs.io'");
+    let roadmap =
+        ui.sql("select id from emails where role = 'sent' and subject = 'Re: Roadmap for 2027'");
+    ui.mouse_to((40, 700));
+    ui.key_logs("cmd-2", "⌘2: Writings, Sent", "showed tab sent")?;
+    ui.key("g");
+    let selected = ui.selected().map(|id| id.to_string());
+    ui.equals(
+        "my answer to Sarah's roadmap first",
+        selected.as_deref(),
+        Some(roadmap.as_str()),
+    )?;
+    let recipient = ui
+        .at(&format!("recipient of email {roadmap} in the list"))
+        .expect("whom it's to, on its row");
+    ui.log_mark();
+    ui.mouse_to(recipient);
+    ui.wait(ms(650));
+    let card = ui.log_since(&format!("showed the card of contact {sarah}"));
+    ui.check("Sarah's card", card)?;
+    ui.wait(ms(300));
+    ui.shot("on-a-sent-row");
+
+    ui.step("On a contact's pill in To: their card; on an address no contact has, none");
+    let jana = ui
+        .sql("select contact_id from contact_addresses where address = 'jana.novakova@zoznam.sk'");
+    ui.mouse_to((40, 700));
+    ui.key_logs("cmd-n", "⌘N starts a new message", "opened compose (New)")?;
+    ui.wait(ms(500));
+    ui.type_text("jan,marek@vesely.sk,");
+    ui.wait(ms(300));
+    let pill = ui
+        .at("pill jana.novakova@zoznam.sk in to")
+        .expect("Jana's pill");
+    ui.log_mark();
+    ui.mouse_to(pill);
+    ui.wait(ms(650));
+    let card = ui.log_since(&format!("showed the card of contact {jana}"));
+    ui.check("Jana's card", card)?;
+    ui.wait(ms(300));
+    ui.shot("on-a-pill");
+    let marek = ui.at("pill marek@vesely.sk in to").expect("Marek's pill");
+    ui.mouse_to(marek);
+    ui.wait(ms(400));
+    ui.log_mark();
+    ui.wait(ms(650));
+    let card = ui.log_since("showed the card of contact");
+    ui.check("Marek's: no card (he's no contact)", !card)
 }

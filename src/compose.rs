@@ -1860,15 +1860,19 @@ impl ComposeView {
         (self.pills(field).iter().enumerate())
             .map(|(index, address)| {
                 let (kind, label) = pills::label(address, &self.contacts);
-                let picture = (kind == pills::Kind::Contact)
+                let contact = matches!(kind, pills::Kind::Contact | pills::Kind::Blocked)
                     .then(|| pills::contact_of(address, &self.contacts))
                     .flatten()
-                    .and_then(|contact| avatars::of(contact.id, cx));
+                    .map(|contact| contact.id);
+                let picture = contact
+                    .filter(|_| kind == pills::Kind::Contact)
+                    .and_then(|contact| avatars::of(contact, cx));
                 let look = pills::Look {
                     kind,
                     label,
                     address: address.email.clone(),
-                    tip: pills::tip(address, kind, &self.contacts),
+                    contact,
+                    tip: pills::tip(address, kind),
                     selected: selected == Some(index),
                     picture,
                 };

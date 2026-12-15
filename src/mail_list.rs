@@ -1361,8 +1361,8 @@ impl MailList {
     /// What's on a message's sheet, `scale` times its size (shrinking into its envelope: then
     /// `selected` is none): on the first line its subject, how many messages its thread has, its
     /// attachments; on the second who it's from and the start of its text. As it's listed, the
-    /// mouse resting on the name of who it's from shows their card (`hover_card.rs`; not on
-    /// their own page, where their card is).
+    /// mouse resting on the name of who it's from (or, sent, to) shows their card
+    /// (`hover_card.rs`; not on their own page, where their card is).
     fn render_face(
         &self,
         email: &EmailSummary,
@@ -1463,40 +1463,14 @@ impl MailList {
             })
             // A little darker than the text after it, as dark as a heading.
             .child({
-                let who = render_who(email, scale).text_color(if new_sender {
+                // Listed, the mouse resting on the name shows its card, but on their own page,
+                // where their card is.
+                let card = selected.filter(|_| !matches!(self.mode, ListMode::Contact(_)));
+                render_who(email, scale, card).text_color(if new_sender {
                     theme.new_sender
                 } else {
                     theme.heading
-                });
-                let theirs = !outgoing && !matches!(self.mode, ListMode::Contact(_));
-                match selected.filter(|_| theirs) {
-                    Some(selected) => {
-                        let (id, address) = (email.id, email.from.email.clone());
-                        who.id(SharedString::from(format!("sender of email {id}")))
-                            .relative()
-                            .on_hover(move |hovered: &bool, window, cx| {
-                                crate::hover_card::over_address(&address, *hovered, window, cx)
-                            })
-                            // The selected one's, for the tests to rest the mouse on.
-                            .when(selected, |this| {
-                                this.child(
-                                    canvas(
-                                        move |bounds, _, _| {
-                                            let what = format!("sender of email {id} in the list");
-                                            layout::log_position(what, bounds.center())
-                                        },
-                                        |_, _, _, _| {},
-                                    )
-                                    .absolute()
-                                    .top_0()
-                                    .left_0()
-                                    .size_full(),
-                                )
-                            })
-                            .into_any_element()
-                    }
-                    None => who.into_any_element(),
-                }
+                })
             })
             .when(!preview.is_empty(), |this| {
                 this.child(icon(
@@ -1679,10 +1653,46 @@ fn who(email: &EmailSummary) -> Who {
 }
 
 /// `who` it's from, at most `WHO_WIDTH` wide, the name cut short with an ellipsis; `scale` times
-/// its size.
-fn render_who(email: &EmailSummary, scale: f32) -> gpui::Div {
+/// its size. Listed (`card`: whether it's the selected row), the mouse resting on the name shows
+/// its contact's card: the sender's, or, sent, the first recipient's.
+fn render_who(email: &EmailSummary, scale: f32, card: Option<bool>) -> gpui::Div {
     let Who { to, label, more } = who(email);
     let fixed = |text: String| div().flex_none().child(text);
+    let name = div().flex_shrink(1.).min_w_0().truncate().child(label);
+    let (what, address) = if email.is_outgoing() {
+        let first = address::parse_list(&email.to).into_iter().next();
+        ("recipient", first.map(|first| first.email))
+    } else {
+        ("sender", Some(email.from.email.clone()))
+    };
+    let name = match (card, address) {
+        (Some(selected), Some(address)) => {
+            let id = email.id;
+            name.id(SharedString::from(format!("{what} of email {id}")))
+                .relative()
+                .on_hover(move |hovered: &bool, window, cx| {
+                    crate::hover_card::over_address(&address, *hovered, window, cx)
+                })
+                // The selected one's, for the tests to rest the mouse on.
+                .when(selected, |this| {
+                    this.child(
+                        canvas(
+                            move |bounds, _, _| {
+                                let what = format!("{what} of email {id} in the list");
+                                layout::log_position(what, bounds.center())
+                            },
+                            |_, _, _, _| {},
+                        )
+                        .absolute()
+                        .top_0()
+                        .left_0()
+                        .size_full(),
+                    )
+                })
+                .into_any_element()
+        }
+        _ => name.into_any_element(),
+    };
     div()
         .flex_none()
         .max_w(px(WHO_WIDTH * scale))
@@ -1692,7 +1702,7 @@ fn render_who(email: &EmailSummary, scale: f32) -> gpui::Div {
         .items_center()
         .gap(px(5. * scale))
         .when(to, |this| this.child(fixed("To".into())))
-        .child(div().flex_shrink(1.).min_w_0().truncate().child(label))
+        .child(name)
         .when(more > 0, |this| {
             this.child(fixed(format!("and {more} more")))
         })

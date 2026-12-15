@@ -7,8 +7,10 @@
 //! contact's is red too, Blocked's icon in place of their picture, as nothing's sent to them
 //! (`Store::blocked_recipients`). Selected (⌫, ←, a
 //! click), a pill fills with the tint and shows its address too, so which of a contact's it is
-//! shows before sending. A reply's Reply-To in To is a pill as any other: the thread's memo says
-//! where the message asked for replies (`memo.rs`).
+//! shows before sending. The mouse resting on a contact's pill (a blocked one's too) shows their
+//! card (`hover_card.rs`), as on their name anywhere else; on any other, a tooltip says what it
+//! is. A reply's Reply-To in To is a pill as any other: the thread's memo says where the message
+//! asked for replies (`memo.rs`).
 //!
 //! What's typed, picked and taken away is `ComposeView`'s; here, what a pill is and how it looks.
 
@@ -22,7 +24,7 @@ use gpui::{
 use crate::address::{self, Address};
 use crate::layout::log_position;
 use crate::margin;
-use crate::store::Contact;
+use crate::store::{Contact, ContactId};
 use crate::theme::{Theme, UI_SCALE, ui_px};
 use crate::ui::{self, icon};
 
@@ -82,30 +84,12 @@ pub fn label(address: &Address, contacts: &[Contact]) -> (Kind, String) {
     }
 }
 
-/// What the mouse resting on a pill says.
-pub fn tip(address: &Address, kind: Kind, contacts: &[Contact]) -> String {
+/// What the mouse resting on a pill says, if it isn't a contact's: theirs shows their card.
+pub fn tip(address: &Address, kind: Kind) -> Option<String> {
     match kind {
-        Kind::Invalid => "Not an address: double-click to fix it".into(),
-        Kind::Unknown => format!("{}\nNo contact has this address", address.email),
-        Kind::Blocked => format!(
-            "{}\nBlocked: take them out, or unblock them, to send it",
-            address.email
-        ),
-        Kind::Contact => {
-            let contact = contact_of(address, contacts);
-            let shown = match contact.map(|contact| contact.name.trim()) {
-                Some(name) if !name.is_empty() => format!("{name} <{}>", address.email),
-                _ => address.email.clone(),
-            };
-            let primary = (contact.and_then(|contact| contact.addresses.first()))
-                .filter(|primary| !primary.eq_ignore_ascii_case(&address.email));
-            match primary {
-                Some(primary) => {
-                    format!("{shown}\nAnother of their addresses (the first is {primary})")
-                }
-                None => shown,
-            }
-        }
+        Kind::Invalid => Some("Not an address: double-click to fix it".into()),
+        Kind::Unknown => Some(format!("{}\nNo contact has this address", address.email)),
+        Kind::Contact | Kind::Blocked => None,
     }
 }
 
@@ -114,7 +98,10 @@ pub struct Look {
     pub kind: Kind,
     pub label: String,
     pub address: String,
-    pub tip: String,
+    /// Its contact, whose card shows as the mouse rests on it (a contact's, a blocked one's).
+    pub contact: Option<ContactId>,
+    /// What the mouse resting on it says, with no contact.
+    pub tip: Option<String>,
     pub selected: bool,
     /// Its contact's picture (or face), at its left end: a contact's pill's.
     pub picture: Option<Arc<Image>>,
@@ -134,6 +121,7 @@ pub fn render(
         kind,
         label,
         address,
+        contact,
         tip,
         selected,
         picture,
@@ -228,7 +216,13 @@ pub fn render(
         .font_weight(FontWeight::MEDIUM)
         .text_color(text)
         .cursor_default()
-        .tooltip(ui::tooltip_text(tip))
+        .map(|pill| match (contact, tip) {
+            (Some(contact), _) => pill.on_hover(move |hovered: &bool, window, cx| {
+                crate::hover_card::over(contact, *hovered, window, cx)
+            }),
+            (None, Some(tip)) => pill.tooltip(ui::tooltip_text(tip)),
+            (None, None) => pill,
+        })
         .on_mouse_down(MouseButton::Left, down)
         .children(picture)
         .children(ban)
@@ -300,17 +294,18 @@ mod tests {
             super::label(&address, &blocked),
             (Kind::Blocked, "Jana Nováková".into())
         );
-        assert!(tip(&address, Kind::Blocked, &blocked).contains("unblock them"));
     }
 
     #[test]
-    fn its_tip_says_which_address_of_theirs_it_is() {
-        let contacts = [jana()];
-        let other = Address::new("", "jana@praca.example");
+    fn a_contacts_pill_has_their_card_and_any_other_a_tip() {
+        let jana = Address::new("", "jana@praca.example");
+        assert_eq!(tip(&jana, Kind::Contact), None);
+        assert_eq!(tip(&jana, Kind::Blocked), None);
+        let marek = Address::new("", "marek@vesely.sk");
         assert_eq!(
-            tip(&other, Kind::Contact, &contacts),
-            "Jana Nováková <jana@praca.example>\nAnother of their addresses (the first is \
-             jana.novakova@zoznam.sk)"
+            tip(&marek, Kind::Unknown).as_deref(),
+            Some("marek@vesely.sk\nNo contact has this address")
         );
+        assert!(tip(&marek, Kind::Invalid).unwrap().contains("double-click"));
     }
 }
