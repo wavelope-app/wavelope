@@ -178,14 +178,53 @@ fn origin(url: &str) -> &str {
     }
 }
 
-fn agent(timeout: Option<Duration>) -> ureq::Agent {
+/// Check the authority before attaching credentials. The local test server uses HTTP.
+/// A session can delegate to another HTTPS host, but never downgrade its connection.
+pub fn validate_server(server: &str) -> Result<()> {
+    anyhow::ensure!(
+        server.starts_with("https://") || server.starts_with("http://"),
+        "invalid JMAP URL scheme"
+    );
+    let uri: ureq::http::Uri = server.parse().context("invalid JMAP server URL")?;
+    let authority = uri.authority().context("missing JMAP server host")?;
+    anyhow::ensure!(
+        !authority.as_str().contains(['@', '{', '}']) && !authority.host().is_empty(),
+        "invalid JMAP server host"
+    );
+    anyhow::ensure!(
+        uri.scheme_str() == Some("https")
+            || (uri.scheme_str() == Some("http")
+                && matches!(authority.host(), "127.0.0.1" | "[::1]" | "localhost")),
+        "JMAP requires HTTPS except on loopback"
+    );
+    Ok(())
+}
+
+fn session_endpoint(base: &str, endpoint: &str) -> Result<String> {
+    let url = resolve(base, endpoint);
+    validate_server(&url)?;
+    anyhow::ensure!(
+        url.starts_with("https://") || origin(&url) == origin(base),
+        "refusing an insecure JMAP endpoint"
+    );
+    Ok(url)
+}
+
+fn agent(server: &str, timeout: Option<Duration>) -> ureq::Agent {
     let tls = ureq::tls::TlsConfig::builder()
         .provider(ureq::tls::TlsProvider::NativeTls)
         .root_certs(ureq::tls::RootCerts::PlatformVerifier)
         .build();
-    ureq::Agent::config_builder()
+    let mut config = ureq::Agent::config_builder();
+    // Never pass a loopback test token through an environment-configured HTTP proxy.
+    if server.starts_with("http://") {
+        config = config.proxy(None);
+    }
+    config
         .tls_config(tls)
         .timeout_global(timeout)
+        .timeout_per_read(Some(Duration::from_secs(90)))
+        .timeout_per_write(Some(TIMEOUT))
         .timeout_connect(Some(Duration::from_secs(15)))
         // Statuses are read here: 401 says the token's wrong, which isn't worth retrying.
         .http_status_as_error(false)
@@ -212,13 +251,10 @@ impl Client {
             !crate::off_screen(),
             "no network while the UI's tested off screen"
         );
-        let agent = agent(Some(TIMEOUT));
         let authorization = format!("Bearer {}", token.trim());
         let server = server.trim().trim_end_matches('/');
-        anyhow::ensure!(
-            server.starts_with("https://") || server.starts_with("http://"),
-            "the server's address starts with https://"
-        );
+        validate_server(server)?;
+        let agent = agent(server, Some(TIMEOUT));
         let has_path = server.len() > origin(server).len();
         let mut url = if has_path {
             server.to_string()
@@ -258,7 +294,7 @@ impl Client {
                 &mut session.event_source_url,
             ] {
                 if !field.is_empty() {
-                    *field = resolve(&url, field);
+                    *field = session_endpoint(&url, field)?;
                 }
             }
             let account = (session.primary_accounts.get(MAIL))
@@ -266,7 +302,7 @@ impl Client {
                 .context("the session has no account for mail")?;
             return Ok(Client {
                 agent,
-                stream: self::agent(None),
+                stream: self::agent(server, None),
                 authorization,
                 session,
                 account,
@@ -471,16 +507,21 @@ impl Events {
     /// The next change the server pushes, waiting for it; `None` once the stream has ended.
     /// Pings and other events are `Some(None)`, so the caller can tell the stream's alive.
     pub fn next(&mut self) -> Result<Option<Option<StateChange>>> {
+        // Bound both a single unterminated line and the sum of all lines in one event.
+        const MAX_EVENT: u64 = 1024 * 1024;
+        let mut input = self.lines.by_ref().take(MAX_EVENT + 1);
         let mut event = String::new();
         let mut data = String::new();
         loop {
             let mut line = String::new();
-            if self.lines.read_line(&mut line)? == 0 {
+            if input.read_line(&mut line)? == 0 {
                 return Ok(None);
             }
+            anyhow::ensure!(input.limit() > 0, "oversized JMAP push event");
             let line = line.trim_end_matches(['\r', '\n']);
             if line.is_empty() {
                 if event.is_empty() && data.is_empty() {
+                    input.set_limit(MAX_EVENT + 1);
                     continue;
                 }
                 let change = (event == "state" || event.is_empty())
@@ -691,6 +732,35 @@ pub struct Set {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn credentials_require_secure_transport_except_for_local_testing() {
+        let local = "http://127.0.0.1:18080";
+        let server = "https://api.example.com";
+        assert!(validate_server(local).is_ok());
+        assert!(session_endpoint(local, "/download/{blobId}/{name}").is_ok());
+        assert!(session_endpoint(server, "https://files.example.com/{accountId}").is_ok());
+        assert!(session_endpoint(server, local).is_err());
+        for url in [
+            "http://example.com",
+            "http://localhost.example.com",
+            "http://localhost@example.com",
+            "https://{name}.example.com",
+        ] {
+            assert!(validate_server(url).is_err());
+            assert!(session_endpoint(server, url).is_err());
+        }
+    }
+
+    #[test]
+    fn push_events_have_a_size_limit() {
+        for data in ["x".repeat(1_100_000), "data: 1234567890\n".repeat(65000)] {
+            let mut events = Events {
+                lines: BufReader::new(Box::new(std::io::Cursor::new(data))),
+            };
+            assert!(events.next().is_err());
+        }
+    }
 
     #[test]
     fn relative_urls_resolve_against_the_session() {

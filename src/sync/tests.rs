@@ -699,3 +699,16 @@ fn the_server_pushes_its_changes() {
     }
     panic!("no change pushed");
 }
+
+#[test]
+fn a_failed_push_stream_waits_for_the_next_poll() {
+    let push = Push {
+        running: Arc::new(AtomicBool::new(false)),
+        heard: Arc::new(AtomicI64::new(100)),
+    };
+    assert!(push.should_wait(101));
+    assert!(!push.should_wait(100 + POLL.as_secs() as i64));
+    push.running.store(true, Ordering::Relaxed);
+    assert!(push.should_wait(100 + POLL.as_secs() as i64));
+    assert!(!push.should_wait(100 + 3 * i64::from(PING)));
+}

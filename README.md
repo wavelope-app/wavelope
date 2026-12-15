@@ -103,7 +103,7 @@ Without a server (`--server`), a new database is filled with sample mail (`src/s
 
 ### Syncing with a JMAP server
 
-`--server URL --user NAME` syncs a new database with the JMAP account NAME at URL (Fastmail's is `https://api.fastmail.com`): it says so in Settings, under Account, and keeps syncing with it each time it opens, `--server` not needed again. It won't sync a database that has mail of its own (the sample's, a file's), nor change the account a database syncs with. It signs in with an API token (Fastmail makes them under Settings → Privacy & Security), kept in the Keychain under the server's address and the account's name, never in a file:
+`--server URL --user NAME` syncs a new database with the JMAP account NAME at URL (Fastmail's is `https://api.fastmail.com`): it says so in Settings, under Account, and keeps syncing with it each time it opens, `--server` not needed again. It won't sync a database that has mail of its own (the sample's, a file's), nor change the account a database syncs with. Waterway requires HTTPS for the server and its session endpoints. For local testing it also accepts HTTP on loopback, with HTTP endpoints restricted to the same origin. It signs in with an API token (Fastmail makes them under Settings → Privacy & Security), kept in the Keychain under the server's address and the account's name, never in a file:
 
 ```sh
 security add-generic-password -s "Waterway: https://api.fastmail.com" -a you@fastmail.com -w

@@ -403,6 +403,18 @@ fn retry_after(attempts: u32) -> chrono::Duration {
     chrono::Duration::seconds(seconds.min(60 * 60))
 }
 
+impl Push {
+    fn should_wait(&self, now: i64) -> bool {
+        // A failed stream wakes the sync. Let polling take over before reconnecting.
+        let quiet = now - self.heard.load(Ordering::Relaxed);
+        if self.running.load(Ordering::Relaxed) {
+            quiet < 3 * i64::from(PING)
+        } else {
+            quiet < POLL.as_secs() as i64
+        }
+    }
+}
+
 impl Engine {
     /// A sync of the database at `path` with `account`, and what it tells the app.
     fn new(
@@ -896,9 +908,8 @@ impl Engine {
     /// quiet.
     fn listen(&mut self, client: &Arc<Client>) {
         let now = Utc::now().timestamp();
-        if let Some(push) = &self.push
-            && push.running.load(Ordering::Relaxed)
-            && now - push.heard.load(Ordering::Relaxed) < 3 * i64::from(PING)
+        if client.session.event_source_url.is_empty()
+            || self.push.as_ref().is_some_and(|push| push.should_wait(now))
         {
             return;
         }

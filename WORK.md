@@ -4,6 +4,8 @@ Waterway from Phase 5.4 onward. See [TASK.md](TASK.md) for the brief and Git his
 
 ## Pending
 
+- [ ] Review sync acknowledgments, recovery and recipient handling.
+
 ### After Phase 6
 
 - [ ] Bound `MailList::reload` around the selection. Page Sort through and Get back to or show when the drawer count exceeds `INBOX_LIMIT`. Matters more now that a synced account brings in 1,000 messages.
@@ -11,6 +13,11 @@ Waterway from Phase 5.4 onward. See [TASK.md](TASK.md) for the brief and Git his
 - [ ] Try the sync against Fastmail itself. Only Stalwart has been tested.
 
 ## Done
+
+### 2026-12-15 — JMAP transport review (main)
+
+- [x] Validate account details before saving and before connecting. Require HTTPS except for local testing, bypass proxies for loopback HTTP and prevent HTTPS sessions from downgrading. Bound push reads and event sizes and fall back to polling when push is absent or fails.
+- [x] Formatting and both Clippy checks passed. Rust tests passed (380, 8 live tests ignored) with access to macOS image services. The sandbox alone failed the existing TIFF test.
 
 ### 2026-12-15 — Headings nearer the top, a softer line under a list's name
 

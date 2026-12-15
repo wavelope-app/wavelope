@@ -116,6 +116,18 @@ fn the_account_is_the_databases_for_good_and_its_state_kept() {
         server: "https://api.example.com/".into(),
         username: "me@example.com".into(),
     };
+    for (server, username) in [("http://example.com", "me"), ("https://example.com", " ")] {
+        assert!(
+            store
+                .set_sync_account(&SyncAccount {
+                    server: server.into(),
+                    username: username.into(),
+                })
+                .is_err()
+        );
+        assert_eq!(store.sync_account().unwrap(), None);
+    }
+    store.set_sync_account(&account).unwrap();
     store.set_sync_account(&account).unwrap();
     let kept = store.sync_account().unwrap().unwrap();
     assert_eq!(kept.server, "https://api.example.com");

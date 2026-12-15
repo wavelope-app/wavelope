@@ -243,18 +243,24 @@ impl Store {
     /// Makes this database sync with `account`. One that syncs with another already is
     /// refused: its messages are that account's (their ids are its server's).
     pub fn set_sync_account(&self, account: &SyncAccount) -> Result<()> {
+        let account = SyncAccount {
+            server: account.server.trim().trim_end_matches('/').to_owned(),
+            username: account.username.trim().to_owned(),
+        };
+        crate::jmap::validate_server(&account.server)?;
+        anyhow::ensure!(!account.username.is_empty(), "missing JMAP username");
         self.in_transaction(|store| {
             if let Some(current) = store.sync_account()? {
                 anyhow::ensure!(
-                    current == *account,
+                    current == account,
                     "this database syncs with {} at {}: use another one (--db)",
                     current.username,
                     current.server
                 );
                 return Ok(());
             }
-            store.set_sync_value("server", account.server.trim_end_matches('/'))?;
-            store.set_sync_value("username", account.username.trim())
+            store.set_sync_value("server", &account.server)?;
+            store.set_sync_value("username", &account.username)
         })
     }
 
