@@ -1,9 +1,9 @@
 //! A contact's picture in its circle, made at the size it's drawn (`margin::picture_of`): scaled
 //! down there once (Lanczos, not the GPU's linear sampling of a bigger texture), on the picture's
-//! grey (`Theme::picture`, which shows through a transparent one: a spammer's), its last point
-//! fading out (`FEATHER`), so its edge blends into whatever it sits on (a list's row, a selected
-//! one, a card, a pill) rather than ending on a cut. Made off the main thread, as gpui's own
-//! pictures are; each size once.
+//! grey (`Theme::picture`, which shows through a transparent one: a spammer's), its last point and
+//! a half fading out (`FEATHER`), so its edge blends into whatever it sits on (a list's row, a
+//! selected one, a card, a pill) rather than ending on a cut. Made off the main thread, as gpui's
+//! own pictures are; each size once.
 
 use std::hash::{Hash, Hasher};
 use std::io::Cursor;
@@ -13,7 +13,7 @@ use gpui::{App, Asset, Hsla, Image, ImageCacheError, ImageFormat, ImageSource, R
 use image::{ImageReader, RgbaImage, imageops};
 
 /// How far in from a picture's edge it fades, from what's under it to all of it, in points.
-pub const FEATHER: f32 = 1.;
+pub const FEATHER: f32 = 1.5;
 
 /// The largest side a picture is decoded from (a contact's own is a few hundred).
 const LARGEST: u32 = 4096;
