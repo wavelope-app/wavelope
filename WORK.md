@@ -12,6 +12,12 @@ Waterway from Phase 5.4 onward. See [TASK.md](TASK.md) for the brief and Git his
 
 ## Done
 
+### 2026-12-15 — Pictures in the lists (main)
+
+- [x] The operator picked `references/list-pictures.html`'s Beside the name, tuned: on each row's second line, a picture before who it's from, 24 across, 6 from the name, a circle with no outline, as beside their messages (`margin::picture_of`, `avatars::of`: their own, their face, a spammer's pile); the gray silhouette for an address no contact has (and a draft to no one). A new sender keeps the question mark, in the picture's place. Read rows the same; mine to several, the first recipient's.
+- Decisions: each row carries its contact (`EmailSummary::contact`): the sender's from the list's query (`from_address_id`), mine's first recipient's looked up after it (`Store::with_recipients`; there's no recipients table to join). The picture goes before "To" on mine, so the pictures line up down every list. The name's room (`WHO_WIDTH`) grows by the picture's, so names cut off where they did. The card now shows over the whole of who it is (picture, "To", name, "and N more"), by the row's contact rather than a lookup of the address on hover. On a contact's own page, their rows have pictures too.
+- Tests: a store test (the sender's contact; a draft's first recipient's, none for an unknown address or no one); `script/ui-test hover-card`: the mark in Emma's picture's place, before her name, her card on it; Sarah's picture before "To" on a sent row, her card on it (`picture of email N in the list`). cargo test 373 passed; `script/ui-test` 1396 passed, 0 failed; `script/vm/e2e core new-sender spam` 181 passed, 0 failed (`target/e2e-vm/20261215-134620/`). Screenshots checked: Sort through, Sent (light and dark), Spam (the piles), a row shrinking into its envelope.
+
 ### 2026-12-15 — The drawers off on ghost pills (main)
 
 - [x] The operator picked `references/drawers-faint-pills.html`'s Ghosts of the open one, tuned: the drawers that aren't open on a sheet's color 55% of the way from the page (`Theme::drawer_field`: light oklch(0.986, 0.005, 88), dark oklch(0.234, 0.006, 70)), with the open pill's shadow at 55% (`theme::ghost_pill_shadow`), a sheet's color under the mouse (`drawer_field_hover`); 12 apart (`GAP`, was 4), 14 before a name and 11 before an icon (were 13 and 10). The toolbar's tabs stay bare, 4 apart.
