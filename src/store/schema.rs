@@ -585,6 +585,11 @@ pub(super) const MIGRATIONS: &[&str] = &[
      ALTER TABLE pending_changes ADD COLUMN attempts INTEGER NOT NULL DEFAULT 0;
      ALTER TABLE pending_changes ADD COLUMN last_error TEXT;
      ALTER TABLE pending_changes ADD COLUMN retry_at TEXT;",
+    // 24: Whether the server said a message that came in passed DMARC for its From's domain
+    // (`dmarc.rs`): 1, 0, or none, not asked (brought in before, or not from a server). Mail from
+    // an address of mine loads remote content only with 1; the sync asks again for what it has
+    // of mine with none.
+    "ALTER TABLE emails ADD COLUMN dmarc_pass INTEGER;",
 ];
 
 /// Takes the database to version `to` with `sql`, in one transaction, which it commits only if

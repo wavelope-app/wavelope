@@ -6,7 +6,7 @@ use chrono::{DateTime, Duration, TimeZone, Utc};
 
 use super::*;
 use crate::spelling::Language;
-use crate::store::{Draft, EmailSummary, ThreadState, Unsent};
+use crate::store::{Draft, EmailSummary, RemoteContent, ThreadState, Unsent};
 
 fn at(minutes: i64) -> DateTime<Utc> {
     Utc.with_ymd_and_hms(2026, 1, 1, 9, 0, 0).unwrap() + Duration::minutes(minutes)
@@ -62,6 +62,7 @@ fn server(id: &str, thread: &str, mailboxes: &[&str], from: &str, minutes: i64) 
         in_reply_to: None,
         references: String::new(),
         attachments: Vec::new(),
+        dmarc_pass: false,
     }
 }
 
@@ -837,4 +838,96 @@ fn what_a_message_not_sent_says_of_itself() {
         refused("the token is read-only", None).describe(now),
         "Not sent: the token is read-only."
     );
+}
+
+#[test]
+fn mail_from_my_address_loads_remote_content_only_when_the_server_said_it_passed_dmarc() {
+    let (store, map) = store();
+    store
+        .set_identity(&Address::new("", "me@example.com"))
+        .unwrap();
+    let remote = |id: EmailId| store.remote_content(&store.email(id).unwrap().unwrap());
+    let dmarc_pass = |id: EmailId| -> Option<bool> {
+        store
+            .connection
+            .query_row("SELECT dmarc_pass FROM emails WHERE id = ?1", [id], |row| {
+                row.get(0)
+            })
+            .unwrap()
+    };
+    let mine = |id: &str, thread: &str, dmarc_pass: bool| ServerEmail {
+        dmarc_pass,
+        ..server(id, thread, &["I"], "me@example.com", 0)
+    };
+    // Mine, passed: it loads.
+    let passed = import(&store, &map, &mine("M1", "X", true));
+    assert_eq!(dmarc_pass(passed), Some(true));
+    assert_eq!(remote(passed), RemoteContent::Allowed);
+    // Mine, not passed: nothing loads, as a stranger's doesn't.
+    let not = import(&store, &map, &mine("M2", "Y", false));
+    assert_eq!(dmarc_pass(not), Some(false));
+    assert_eq!(remote(not), RemoteContent::Blocked);
+    // Brought in again, what the server says now.
+    assert_eq!(
+        store
+            .import_server_email(&map, &mine("M2", "Y", true))
+            .unwrap(),
+        Imported::Updated(not)
+    );
+    assert_eq!(remote(not), RemoteContent::Allowed);
+    // In Spam, nothing loads, passed or not.
+    store
+        .set_thread_state(
+            store.thread_of(not).unwrap().unwrap(),
+            ThreadState::at(Mailbox::Junk),
+        )
+        .unwrap();
+    assert_eq!(remote(not), RemoteContent::Blocked);
+    // A new sender's, passed: nothing either. Approving them is what loads theirs.
+    let stranger = ServerEmail {
+        dmarc_pass: true,
+        ..server("M3", "Z", &["I"], "kevin@example.org", 0)
+    };
+    let stranger = import(&store, &map, &stranger);
+    assert_eq!(remote(stranger), RemoteContent::Blocked);
+
+    // Brought in before the server was asked: nothing loads, and it's mine the sync asks about,
+    // from the server (not a stranger's, nor mine that's here alone).
+    store
+        .connection
+        .execute(
+            "UPDATE emails SET dmarc_pass = NULL WHERE id IN (?1, ?2)",
+            [passed, stranger],
+        )
+        .unwrap();
+    let here_alone = store
+        .insert_incoming(&Incoming {
+            jmap_id: None,
+            bcc: "",
+            mailbox: Mailbox::Inbox,
+            thread: None,
+            seen: false,
+            from: Address::new("", "me@example.com"),
+            reply_to: "",
+            to: "me@example.com",
+            cc: "",
+            subject: "Note to self",
+            text: "",
+            html: "",
+            format: TextFormat::default(),
+            remote_images: 0,
+            received_at: at(10),
+            message_id: None,
+            references: "",
+        })
+        .unwrap();
+    assert_eq!(dmarc_pass(here_alone), None);
+    assert_eq!(remote(passed), RemoteContent::Blocked);
+    assert_eq!(
+        store.unasked_dmarc_mine(10).unwrap(),
+        [(passed, "M1".parse().unwrap())]
+    );
+    store.set_dmarc_pass(passed, true).unwrap();
+    assert_eq!(remote(passed), RemoteContent::Allowed);
+    assert_eq!(store.unasked_dmarc_mine(10).unwrap(), []);
 }

@@ -3895,3 +3895,33 @@ fn connecting_an_account_replaces_the_mail_here_and_keeps_me_and_my_settings() {
         "a server checked as set_sync_account checks it"
     );
 }
+
+#[test]
+fn a_version_23_database_asks_the_server_whether_my_mail_passed_dmarc() {
+    let connection = Connection::open_in_memory().unwrap();
+    connection
+        .execute_batch(&format!(
+            "{SCHEMA} {} PRAGMA user_version = 23;
+             INSERT INTO contacts (id, name, approved) VALUES (10, 'Jana', 1);
+             INSERT INTO contact_addresses (id, address, contact_id, position)
+             VALUES (10, 'jana@example.sk', 10, 0);
+             INSERT INTO threads (id, mailbox) VALUES (1, 'inbox');
+             INSERT INTO emails (id, thread_id, role, subject, received_at, from_address,
+                                 from_address_id, jmap_id)
+             VALUES (1, 1, 'received', 'Note to self', '2026-01-01T09:00:00Z', 'me@example.com',
+                     (SELECT id FROM contact_addresses WHERE address = 'me@example.com'), 'M1'),
+                    (2, 1, 'received', 'Hi', '2026-01-01T10:00:00Z', 'jana@example.sk', 10,
+                     'M2');",
+            MIGRATIONS[..22].join(" ")
+        ))
+        .unwrap();
+    let store = Store::with_connection(connection, None).unwrap();
+    let remote = |id: i64| store.remote_content(&store.email(EmailId(id)).unwrap().unwrap());
+    // Mine, not asked yet: nothing loads till the sync has asked. Jana's loads as it did.
+    assert_eq!(remote(1), RemoteContent::Blocked);
+    assert_eq!(remote(2), RemoteContent::Allowed);
+    assert_eq!(
+        store.unasked_dmarc_mine(10).unwrap(),
+        [(EmailId(1), "M1".parse().unwrap())]
+    );
+}

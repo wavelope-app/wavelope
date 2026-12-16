@@ -17,6 +17,7 @@ mod contact_editor;
 mod contact_list;
 mod contact_picture;
 mod contacts;
+mod dmarc;
 mod dock;
 mod downloads;
 mod email_view;

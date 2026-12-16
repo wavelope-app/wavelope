@@ -33,6 +33,7 @@ use serde_json::{Map, Value, json};
 
 use crate::LogErr as _;
 use crate::address::{self, Address};
+use crate::dmarc::{self, Dmarc};
 use crate::format;
 use crate::jmap::{self, Client, call};
 use crate::rich::TextFormat;
@@ -303,6 +304,9 @@ struct Engine {
     /// How many ids such a page lists, and how many messages are brought in at once.
     listing: usize,
     batch: usize,
+    /// Whose Authentication-Results, at the top of a message, are the server's word that it
+    /// passed DMARC (`dmarc::authserv_of`): Fastmail's. None: the server's word isn't taken.
+    authserv: Option<&'static str>,
 }
 
 /// What the sync does next (`Engine::run`).
@@ -431,8 +435,9 @@ fn enabled_keys(map: &HashMap<String, bool>) -> Vec<String> {
     keys
 }
 
-/// A message from the server as the store brings it in.
-fn server_email(email: jmap::Email) -> Result<ServerEmail> {
+/// A message from the server as the store brings it in, and whether it passed DMARC by the word
+/// of `authserv` (`Engine::authserv`).
+fn server_email(email: jmap::Email, authserv: Option<&str>) -> Result<(ServerEmail, Dmarc)> {
     let jmap_id: JmapEmailId = email.id.parse()?;
     let parts = |parts: &[jmap::BodyPart], kind: &str| -> String {
         (parts.iter())
@@ -463,6 +468,7 @@ fn server_email(email: jmap::Email) -> Result<ServerEmail> {
             )
         })
         .unwrap_or_else(|| Address::new("", ""));
+    let dmarc = dmarc_of(&email.authentication_results, &from, authserv);
     let attachments = (email.attachments.iter())
         .filter_map(|part| {
             Some(ServerAttachment {
@@ -478,7 +484,7 @@ fn server_email(email: jmap::Email) -> Result<ServerEmail> {
             })
         })
         .collect();
-    Ok(ServerEmail {
+    let server_email = ServerEmail {
         jmap_id,
         thread: email.thread_id.clone(),
         blob_id: email.blob_id.clone(),
@@ -503,7 +509,31 @@ fn server_email(email: jmap::Email) -> Result<ServerEmail> {
             .collect::<Vec<_>>()
             .join(" "),
         attachments,
-    })
+        dmarc_pass: dmarc == Dmarc::Pass,
+    };
+    Ok((server_email, dmarc))
+}
+
+/// Logs whether message `id`, from an address of mine, passed DMARC: whether it loads anything
+/// remote.
+fn log_dmarc(id: EmailId, dmarc: &Dmarc) {
+    match dmarc {
+        Dmarc::Pass => log::info!("sync: email {id} from my address passed DMARC"),
+        Dmarc::Not(why) => log::info!("sync: email {id} from my address: no DMARC pass ({why})"),
+    }
+}
+
+/// Whether a message from `from` with these Authentication-Results passed DMARC, by the word of
+/// `authserv`, if it's taken.
+fn dmarc_of(headers: &Option<Vec<String>>, from: &Address, authserv: Option<&str>) -> Dmarc {
+    match authserv {
+        Some(authserv) => dmarc::check(
+            headers.as_deref().unwrap_or_default(),
+            authserv,
+            &from.email,
+        ),
+        None => Dmarc::Not("the server's word isn't taken".into()),
+    }
 }
 
 /// Why messages written here aren't sent with a read-only token (`Store::hold_sends`).
@@ -548,6 +578,7 @@ impl Engine {
     ) -> (Self, async_channel::Receiver<Event>) {
         let (wake, woken) = channel();
         let (events, heard) = async_channel::unbounded();
+        let authserv = dmarc::authserv_of(&account.server);
         let engine = Engine {
             store: None,
             path,
@@ -566,6 +597,7 @@ impl Engine {
             page: None,
             listing: backfill::PAGE,
             batch: BATCH,
+            authserv,
         };
         (engine, heard)
     }
@@ -728,6 +760,7 @@ impl Engine {
             self.initial(&client)?;
         }
         self.pull(&client)?;
+        self.ask_dmarc_of_mine(&client)?;
         self.send_changes()?;
         self.listen(&client);
         Ok(())
@@ -979,14 +1012,24 @@ impl Engine {
             got.list
         };
         let emails = (whole.into_iter())
-            .map(server_email)
+            .map(|email| server_email(email, self.authserv))
             .collect::<Result<Vec<_>>>()?;
         let store = self.store.as_ref().expect("opened");
         let map = &self.map;
         let mut log = Vec::new();
+        // Mail from an address of mine: whether it passed DMARC, which decides if it loads
+        // anything remote.
+        let mut mine = Vec::new();
         store.in_transaction(|store| {
-            for email in &emails {
+            let my_addresses = store.my_addresses()?;
+            for (email, dmarc) in &emails {
                 let imported = store.import_server_email(map, email)?;
+                if let Imported::Added(id) | Imported::Updated(id) = &imported
+                    && (my_addresses.iter())
+                        .any(|mine| mine.eq_ignore_ascii_case(&email.from.email))
+                {
+                    mine.push((*id, dmarc));
+                }
                 log.push((imported, email.jmap_id.to_string()));
             }
             for state in &states {
@@ -1020,11 +1063,76 @@ impl Engine {
                 Imported::Skipped => log::debug!("sync: left out {jmap_id}"),
             }
         }
+        for (id, dmarc) in mine {
+            log_dmarc(id, dmarc);
+        }
         if !log.is_empty() {
             self.tell(Event::Changed);
         }
         let added = |(imported, _): &&(Imported, String)| matches!(imported, Imported::Added(_));
         Ok(log.iter().filter(added).count())
+    }
+
+    /// Asks the server whether mail here that came in from an address of mine before it was asked
+    /// (`Store::unasked_dmarc_mine`: brought in by an older Waterway) passed DMARC, a batch at a
+    /// time: it decides whether the mail loads anything remote. One the server doesn't have any
+    /// more hasn't.
+    fn ask_dmarc_of_mine(&mut self, client: &Client) -> Result<()> {
+        #[derive(serde::Deserialize)]
+        struct Asked {
+            id: String,
+            from: Option<Vec<jmap::EmailAddress>>,
+            #[serde(rename = "header:Authentication-Results:all", default)]
+            authentication_results: Option<Vec<String>>,
+        }
+        loop {
+            self.go_on()?;
+            let unasked = (self.store()).unasked_dmarc_mine(self.batch.min(client.max_get()))?;
+            if unasked.is_empty() {
+                return Ok(());
+            }
+            let ids: Vec<String> = (unasked.iter())
+                .map(|(_, jmap_id)| jmap_id.to_string())
+                .collect();
+            let responses = client.request(vec![call(
+                "Email/get",
+                json!({"accountId": client.account, "ids": ids,
+                       "properties": ["id", "from", jmap::AUTHENTICATION_RESULTS]}),
+                "a",
+            )])?;
+            let got: jmap::Got<Asked> = responses.get("a")?;
+            let said: Vec<(EmailId, Dmarc)> = (unasked.iter())
+                .map(|(id, jmap_id)| {
+                    let jmap_id = jmap_id.to_string();
+                    let dmarc = match got.list.iter().find(|asked| asked.id == jmap_id) {
+                        Some(asked) => {
+                            let from = (asked.from.iter().flatten().next())
+                                .and_then(|from| from.email.clone())
+                                .unwrap_or_default();
+                            dmarc_of(
+                                &asked.authentication_results,
+                                &Address::new("", from),
+                                self.authserv,
+                            )
+                        }
+                        None => Dmarc::Not("not on the server".into()),
+                    };
+                    (*id, dmarc)
+                })
+                .collect();
+            self.store().in_transaction(|store| {
+                for (id, dmarc) in &said {
+                    store.set_dmarc_pass(*id, *dmarc == Dmarc::Pass)?;
+                }
+                Ok(())
+            })?;
+            for (id, dmarc) in &said {
+                log_dmarc(*id, dmarc);
+            }
+            if said.iter().any(|(_, dmarc)| *dmarc == Dmarc::Pass) {
+                self.tell(Event::Changed);
+            }
+        }
     }
 
     /// What changed on the server since the state kept: mailboxes (all read again), then mail,

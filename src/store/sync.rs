@@ -89,6 +89,8 @@ pub struct ServerEmail {
     /// Its References, `<…> <…>`.
     pub references: String,
     pub attachments: Vec<ServerAttachment>,
+    /// Whether the server says it passed DMARC for its From's domain (`dmarc.rs`).
+    pub dmarc_pass: bool,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -413,6 +415,7 @@ impl Store {
     ) -> Result<Imported> {
         if let Some(id) = self.email_by_jmap_id(&email.jmap_id)? {
             self.update_from_server(map, id, &email.mailboxes, &email.keywords)?;
+            self.set_dmarc_pass(id, email.dmarc_pass)?;
             return Ok(Imported::Updated(id));
         }
         if self.pending_destroy(&email.jmap_id)? {
@@ -474,7 +477,7 @@ impl Store {
         })?;
         self.connection.execute(
             "UPDATE emails SET jmap_thread_id = ?2, server_mailboxes = ?3, keywords = ?4,
-                 blob_id = ?5, sent_at = ?6
+                 blob_id = ?5, sent_at = ?6, dmarc_pass = ?7
              WHERE id = ?1",
             params![
                 id,
@@ -483,6 +486,7 @@ impl Store {
                 joined(&email.keywords),
                 email.blob_id,
                 email.sent_at.map(timestamp),
+                email.dmarc_pass,
             ],
         )?;
         if role == Role::Draft {
@@ -661,6 +665,30 @@ impl Store {
             }
             Ok(())
         })
+    }
+
+    /// Keeps whether the server says message `id` passed DMARC for its From's domain.
+    pub fn set_dmarc_pass(&self, id: EmailId, pass: bool) -> Result<()> {
+        self.connection
+            .prepare_cached("UPDATE emails SET dmarc_pass = ?2 WHERE id = ?1")?
+            .execute(params![id, pass])?;
+        Ok(())
+    }
+
+    /// Up to `limit` messages that came in from an address of mine, from the server, that it
+    /// hasn't been asked of yet whether they passed DMARC (brought in before it was asked), by
+    /// their ids here and there, the newest first.
+    pub fn unasked_dmarc_mine(&self, limit: usize) -> Result<Vec<(EmailId, JmapEmailId)>> {
+        let mut statement = self.connection.prepare_cached(
+            "SELECT e.id, e.jmap_id FROM emails e
+             JOIN contact_addresses a ON a.id = e.from_address_id
+             JOIN contacts c ON c.id = a.contact_id
+             WHERE c.me AND e.role = 'received' AND e.jmap_id IS NOT NULL
+               AND e.dmarc_pass IS NULL
+             ORDER BY e.received_at DESC, e.id DESC LIMIT ?1",
+        )?;
+        let rows = statement.query_map([limit as i64], |row| Ok((row.get(0)?, row.get(1)?)))?;
+        Ok(rows.collect::<rusqlite::Result<_>>()?)
     }
 
     /// Where the server has message `id` moved to (by another client), done here: its thread
