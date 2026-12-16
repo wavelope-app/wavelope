@@ -1,7 +1,8 @@
 //! Waterway: a JMAP email client for macOS. Everything works against the local SQLite database;
 //! syncing with a JMAP server is optional. My database, in Application Support, starts empty and
-//! is never given anything I didn't put there. One named with `--db` is for trying the app and
-//! for its tests, and starts with sample mail.
+//! is never given anything I didn't put there, and only the installed app opens it
+//! (`installed`): a build run from the checkout has to name another. One named with `--db` is
+//! for trying the app and for its tests, and starts with sample mail.
 
 mod account;
 mod address;
@@ -84,10 +85,11 @@ use store::Store;
 
 struct Args {
     database: PathBuf,
-    /// The database was named with `--db`: one for trying the app and for its tests. A new one
-    /// is given the sample's signatures and, unless it's `empty` or syncs, the sample mail.
-    /// Otherwise it's mine, in Application Support: a new one starts with nothing in it, no
-    /// mail and no signatures, and only what I do fills it (an account, or `--mail`).
+    /// The database was named with `--db`, somewhere other than my own's folder: one for trying
+    /// the app and for its tests. A new one is given the sample's signatures and, unless it's
+    /// `empty` or syncs, the sample mail. Otherwise it's mine, in Application Support: a new
+    /// one starts with nothing in it, no mail and no signatures, only what I do fills it (an
+    /// account, or `--mail`), and only the installed app opens it (`only_installed_opens_mine`).
     scratch: bool,
     /// Start a new database named with `--db` without the sample mail.
     empty: bool,
@@ -136,6 +138,7 @@ impl Args {
     /// --user NAME` syncs it with a JMAP server, its token in the Keychain (`account::token`).
     fn parse(args: impl Iterator<Item = std::ffi::OsString>) -> anyhow::Result<Self> {
         let mut options = Self::mine(Store::default_path());
+        let mut named = false;
         let mut args = args;
         while let Some(arg) = args.next() {
             let mut path = || -> anyhow::Result<PathBuf> {
@@ -148,7 +151,7 @@ impl Args {
             match arg.to_str() {
                 Some("--db") => {
                     options.database = path()?;
-                    options.scratch = true;
+                    named = true;
                 }
                 Some("--mail") => options.mail = Some(path()?),
                 Some("--empty") => options.empty = true,
@@ -172,11 +175,32 @@ impl Args {
             options.server.is_none() || (options.mail.is_none() && !options.preview),
             "a database that syncs has the server's mail: not --mail or --preview"
         );
+        // Mine named is mine all the same, however its path is written: never the sample's,
+        // and logged where mine is.
+        let mine = Store::default_path();
+        options.scratch = named && !within_folder_of(&options.database, &mine);
+        if resolved(&options.database) == resolved(&mine) {
+            options.database = mine;
+        }
         anyhow::ensure!(
             options.scratch || !options.preview,
             "--preview fills a database named with --db: your own starts empty"
         );
         Ok(options)
+    }
+
+    /// Only the installed app opens my own database, or anything in its folder (its
+    /// attachments are beside it). A build run from the checkout, `cargo run` or the bundle in
+    /// `target/`, is refused before it opens or logs anything, and told to name another: what's
+    /// being worked on, a migration half written, never touches my mail.
+    fn only_installed_opens_mine(self, installed: bool) -> anyhow::Result<Self> {
+        anyhow::ensure!(
+            self.scratch || installed,
+            "only the installed app (script/install puts it in /Applications) opens your own \
+             database, {}. Name another to run this build on: --db PATH",
+            self.database.display()
+        );
+        Ok(self)
     }
 
     fn open(&self) -> anyhow::Result<Store> {
@@ -250,6 +274,66 @@ impl Args {
         })?;
         Ok(store)
     }
+}
+
+/// `path` as the file system has it, whether or not it's there yet: absolute, and through what
+/// there is of it (its symbolic links, each name's own capitals), `..` taken out.
+fn resolved(path: &Path) -> PathBuf {
+    let path = std::path::absolute(path).unwrap_or_else(|_| path.to_path_buf());
+    let mut real = PathBuf::new();
+    for part in path.components() {
+        match part {
+            std::path::Component::CurDir => {}
+            // What's before it is real by now, or isn't there: either way its parent is this.
+            std::path::Component::ParentDir => {
+                real.pop();
+            }
+            part => {
+                real.push(part);
+                if let Ok(there) = real.canonicalize() {
+                    real = there;
+                }
+            }
+        }
+    }
+    real
+}
+
+/// Whether `database` is in the folder `mine` is in, or under it, however its path is written.
+/// Capitals don't tell two apart (they don't on a Mac's disk, usually): when in doubt, it is.
+fn within_folder_of(database: &Path, mine: &Path) -> bool {
+    let lower = |path: &Path| PathBuf::from(path.to_string_lossy().to_lowercase());
+    let mine = resolved(mine);
+    let folder = mine.parent().unwrap_or(&mine);
+    lower(&resolved(database)).starts_with(lower(folder))
+}
+
+/// Whether the app at `exe` is the installed one: in an app bundle that's in an Applications
+/// folder, the Mac's (where `script/install` puts it) or mine, in `home`.
+fn installed_at(exe: &Path, home: &Path) -> bool {
+    let mut up = exe.ancestors().skip(1);
+    let named = |folder: Option<&Path>, name: &str| {
+        folder
+            .and_then(Path::file_name)
+            .is_some_and(|its| its == name)
+    };
+    named(up.next(), "MacOS")
+        && named(up.next(), "Contents")
+        && up
+            .next()
+            .is_some_and(|bundle| bundle.extension().is_some_and(|its| its == "app"))
+        && up.next().is_some_and(|folder| {
+            folder == Path::new("/Applications") || folder == home.join("Applications")
+        })
+}
+
+/// Whether this is the installed app running. One that can't tell isn't.
+fn installed() -> bool {
+    let Ok(exe) = std::env::current_exe().and_then(|exe| exe.canonicalize()) else {
+        return false;
+    };
+    let home = PathBuf::from(std::env::var_os("HOME").unwrap_or_default());
+    installed_at(&exe, &home.canonicalize().unwrap_or(home))
 }
 
 /// Whether the UI runs off screen, under its tests (`ui_tests.rs`): then nothing reaches past the
@@ -329,6 +413,7 @@ fn main() {
     }
     let overrides = account::Overrides::from_env();
     let store = Args::parse(std::env::args_os().skip(1))
+        .and_then(|args| args.only_installed_opens_mine(installed()))
         .and_then(|mut args| {
             app_log::start(&app_log::path_for(&args.database));
             log::info!(
@@ -579,6 +664,114 @@ mod startup_tests {
             store.signature(spelling::Language::EnglishUs).unwrap(),
             "Best regards,\nMe"
         );
+    }
+
+    #[test]
+    fn only_the_installed_app_opens_my_own_database() {
+        let parse = |args: &[&str]| Args::parse(args.iter().map(Into::into));
+        let home = Path::new("/Users/me");
+        for (exe, installed) in [
+            ("/Applications/Waterway.app/Contents/MacOS/Waterway", true),
+            (
+                "/Users/me/Applications/Waterway.app/Contents/MacOS/Waterway",
+                true,
+            ),
+            ("/Applications/Waterway 2.app/Contents/MacOS/Waterway", true),
+            // What cargo builds, and the bundle made of it.
+            ("/Users/me/projects/waterway/target/debug/waterway", false),
+            ("/Users/me/projects/waterway/target/release/waterway", false),
+            (
+                "/Users/me/projects/waterway/target/release/bundle.noindex/Waterway.app/Contents/MacOS/Waterway",
+                false,
+            ),
+            // Not an app in an Applications folder itself.
+            ("/Applications/waterway", false),
+            ("/Applications/MacOS/Waterway", false),
+            (
+                "/Applications/Waterway.app/Contents/Helpers/Waterway",
+                false,
+            ),
+            (
+                "/tmp/Applications/Waterway.app/Contents/MacOS/Waterway",
+                false,
+            ),
+            (
+                "/Users/other/Applications/Waterway.app/Contents/MacOS/Waterway",
+                false,
+            ),
+            (
+                "/Users/me/Desktop/Waterway.app/Contents/MacOS/Waterway",
+                false,
+            ),
+        ] {
+            assert_eq!(installed_at(Path::new(exe), home), installed, "{exe}");
+        }
+        assert!(!installed(), "the tests aren't: they're cargo's");
+
+        // With no --db, as `cargo run` starts: refused, unless it's the installed app.
+        let refused = parse(&[]).unwrap().only_installed_opens_mine(false);
+        let error = format!("{:#}", refused.err().expect("refused"));
+        assert!(error.contains("only the installed app"), "{error}");
+        assert!(error.contains("--db PATH"), "{error}");
+        assert!(parse(&[]).unwrap().only_installed_opens_mine(true).is_ok());
+
+        // Mine named is mine all the same, however it's written, and so is what's beside it.
+        let mine = Store::default_path();
+        let folder = mine.parent().unwrap();
+        let beside = folder.join("other.sqlite");
+        let around = folder.join("Attachments/../mail.sqlite");
+        let capitals = PathBuf::from(mine.to_str().unwrap().to_uppercase());
+        for named in [&mine, &beside, &around, &capitals] {
+            let args = parse(&["--db", named.to_str().unwrap()]).unwrap();
+            assert!(!args.scratch, "never the sample's: {}", named.display());
+            let refused = args.only_installed_opens_mine(false);
+            assert!(refused.is_err(), "{}", named.display());
+        }
+        let args = parse(&["--db", around.to_str().unwrap()]).unwrap();
+        assert_eq!(args.database, mine, "and logged where mine is");
+
+        // Another is any build's.
+        let dir = tempfile::tempdir().unwrap();
+        let scratch = dir.path().join("mail.sqlite");
+        let args = parse(&["--db", scratch.to_str().unwrap()]).unwrap();
+        assert!(args.scratch);
+        assert!(args.only_installed_opens_mine(false).is_ok());
+    }
+
+    #[test]
+    fn a_database_in_a_folder_is_told_however_its_path_is_written() {
+        let dir = tempfile::tempdir().unwrap();
+        let folder = dir.path().join("Mine");
+        std::fs::create_dir(&folder).unwrap();
+        let mine = folder.join("mail.sqlite");
+        std::os::unix::fs::symlink(&folder, dir.path().join("link")).unwrap();
+        let elsewhere = dir.path().join("Elsewhere");
+        std::fs::create_dir(&elsewhere).unwrap();
+        for (path, within) in [
+            ("Mine/mail.sqlite", true),
+            ("Mine/other.sqlite", true),
+            ("Mine/Attachments/7/file.pdf", true),
+            ("Mine/../Mine/mail.sqlite", true),
+            ("Elsewhere/../Mine/mail.sqlite", true),
+            ("none/../Mine/mail.sqlite", true),
+            ("link/mail.sqlite", true),
+            ("link/new/mail.sqlite", true),
+            ("MINE/MAIL.SQLITE", true),
+            ("mine/new/mail.sqlite", true),
+            ("Elsewhere/mail.sqlite", false),
+            ("Mine2/mail.sqlite", false),
+            ("mail.sqlite", false),
+            ("Mine/../mail.sqlite", false),
+        ] {
+            let path = dir.path().join(path);
+            assert_eq!(within_folder_of(&path, &mine), within, "{}", path.display());
+        }
+        // A folder that isn't there yet, as mine isn't before the first launch.
+        let later = dir.path().join("Later/mail.sqlite");
+        assert!(within_folder_of(&dir.path().join("later/x.sqlite"), &later));
+        assert!(!within_folder_of(&elsewhere.join("x.sqlite"), &later));
+        // A relative path is from where the app runs.
+        assert!(!within_folder_of(Path::new("target/mail.sqlite"), &mine));
     }
 
     #[test]

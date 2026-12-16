@@ -28,7 +28,7 @@ source script/e2e/kit/e2e.sh
 
 # Every scenario, in the order they run: the full tier.
 scenarios=(launch new-sender spam drawers thread attachment reply sent-thread later compose news
-  window dark search toolbar relaunch settings contacts jmap)
+  window dark search toolbar relaunch installed settings contacts jmap)
 # The core tier: what only macOS's own input, windows and clock can show, and what the app can't
 # do without (launching, reading through, sorting, writing, quitting).
 core=(launch drawers thread reply later compose news dark relaunch)
@@ -41,13 +41,15 @@ jmap_server= jmap_token=
 # The jmap scenario's syncs with the server, the account the environment names (Settings shows
 # it, not to be changed), on a database of its own (no sample mail).
 start_app() {
-  local account=()
+  local account=() database=(--db "$db")
   if [[ "$scenario" == jmap ]]; then
     account=(WATERWAY_JMAP_SERVER="$jmap_server" WATERWAY_JMAP_USER=e2e@example.com
       WATERWAY_JMAP_TOKEN="$jmap_token")
   fi
+  # The installed scenario's app, once installed, is given no database: it opens its own.
+  [[ -z "${own:-}" ]] || database=()
   exec env WATERWAY_DEBUG=1 WATERWAY_TICKS="$ticks" WATERWAY_OPEN_IN_BACKGROUND=1 \
-    ${account[@]+"${account[@]}"} "$app" --db "$db" "$@"
+    ${account[@]+"${account[@]}"} "$app" ${database[@]+"${database[@]}"} "$@"
 }
 # As each scenario starts, the app launched: the inbox loaded, and the sample's messages named.
 # (The jmap scenario has the server's mail, and waits for it itself.)
@@ -57,8 +59,14 @@ scenario_start() {
   sample_ids
 }
 # What the app opened: Preview (an attachment), Safari (a link), which would stay open, and come
-# back at the next boot.
-after_scenario() { killall Preview Safari 2>/dev/null; }
+# back at the next boot. And what the installed scenario made in the VM's own folders, where it
+# found nothing of Waterway's before it began ($dir/own says where it installed the app).
+after_scenario() {
+  killall Preview Safari 2>/dev/null
+  [[ -s "$dir/own" ]] || return 0
+  rm -rf "$(cat "$dir/own")/Waterway.app" "$HOME/Library/Application Support/Waterway" \
+    "$HOME/Library/Logs/Waterway"
+}
 after_run() { killall Preview Safari 2>/dev/null; }
 # What fail leaves out of the end of the app log it shows: where things were drawn.
 log_noise=' at -?[0-9]+,-?[0-9]+$'
@@ -1224,6 +1232,75 @@ scenario_relaunch() {
     file_log_has " INFO  mail +deleted 1 emails after 30 days in the trash$"
   check "quitting, both times" \
     equals "$(grep -cE ' INFO  app +quit$' "$(dirname "$db")/Waterway.log")" 2
+}
+
+# Only the installed app opens my own database, the one in Application Support (main.rs's
+# `installed`), which starts empty and stays as it is from one build to the next. Here the app is
+# installed in the VM's own Applications folder by script/install, as on the Mac, and opens the
+# VM account's own database: only in a VM, and only where nothing of Waterway's was before. What
+# it makes is removed after (after_scenario).
+scenario_installed() {
+  local built=$app applications=/Applications
+  local mine="$HOME/Library/Application Support/Waterway" logs="$HOME/Library/Logs/Waterway"
+  [[ -w "$applications" ]] || applications="$HOME/Applications"
+  # A command given 20 seconds: one that isn't refused would open a window and stay.
+  briefly() { perl -e 'alarm 20; exec @ARGV' "$@"; }
+
+  step "A build run from where it was built is refused my own database"
+  key $KEY_Q cmd
+  check "⌘Q quits the one on the scenario's database" wait_for 5 app_exited
+  check "this is a VM: the app is installed in its account" \
+    equals "$(sysctl -n kern.hv_vmm_present 2>/dev/null)" 1
+  check "nothing of Waterway's own is here yet" bash -c \
+    "[[ ! -e '$mine' && ! -e '$logs' && ! -e '$applications/Waterway.app' ]]"
+  mkdir -p "$applications"
+  echo "$applications" >"$dir/own"
+  briefly "$built" >"$dir/refused.txt" 2>&1
+  check "with no database named, it exits" equals "$?" 1
+  check "saying only the installed app opens mine, and to name another" \
+    grep -q "only the installed app .* opens your own database, $mine/mail.sqlite. .*--db PATH" \
+    "$dir/refused.txt"
+  briefly "$built" --db "$mine/../Waterway/mail.sqlite" >"$dir/refused-named.txt" 2>&1
+  check "mine named, however it's written, is refused too" equals "$?" 1
+  briefly "$built" --db "$mine/other.sqlite" >>"$dir/refused-named.txt" 2>&1
+  check "and so is another beside it" equals "$?" 1
+  check "nothing's made and nothing's logged" bash -c "[[ ! -e '$mine' && ! -e '$logs' ]]"
+
+  step "Installed, it opens my own database, which starts empty"
+  check "script/install puts it in $applications" \
+    script/install --no-build --to "$applications"
+  app="$applications/Waterway.app/Contents/MacOS/Waterway" db="$mine/mail.sqlite" own=1
+  log_mark
+  launch
+  check "its window is up, with nothing to sort through" \
+    wait_for 10 log_since "loaded 0 emails in inbox"
+  check "on my own database, by its log" \
+    grep -qE " INFO  app +Waterway .* started on $mine/mail.sqlite" "$logs/Waterway.log"
+  check "made new" grep -q "made a new database" "$logs/Waterway.log"
+  check "without the sample mail" bash -c "! grep -q 'added sample mail' '$logs/Waterway.log'"
+  check "no mail" equals "$(sql "select count(*) from emails")" 0
+  check "no one but me" equals "$(sql "select count(*) from contacts where not me")" 0
+  check "no signature" equals "$(sql "select count(*) from signatures")" 0
+  shot 18b-installed
+  key $KEY_Q cmd
+  check "⌘Q quits it" wait_for 5 app_exited
+
+  step "What I put there is there for the next build installed"
+  sqlite3 -cmd ".timeout 3000" "$db" \
+    "insert into signatures (language, body) values ('en_US', 'Mine, kept')"
+  check "script/install puts the next one in, over it" \
+    script/install --no-build --to "$applications"
+  log_mark
+  launch
+  check "its window is up" wait_for 10 log_since "loaded 0 emails in inbox"
+  check "the same database, opened a second time" \
+    equals "$(grep -c " started on $mine/mail.sqlite" "$logs/Waterway.log")" 2
+  check "not made again" equals "$(grep -c "made a new database" "$logs/Waterway.log")" 1
+  check "my signature is still there" \
+    equals "$(sql "select body from signatures where language = 'en_US'")" "Mine, kept"
+  check "and nothing was added" equals "$(sql "select count(*) from emails")" 0
+  key $KEY_Q cmd
+  check "⌘Q quits it" wait_for 5 app_exited
 }
 
 scenario_settings() {
