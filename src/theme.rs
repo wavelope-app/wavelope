@@ -199,7 +199,7 @@ pub struct Theme {
     pub image_hill: Hsla,
     /// A message forwarded in another, folded under it on the same sheet (`email_view.rs`,
     /// `references/forwarded.html`, Folded): its part of the paper, cream; its ink, the label on
-    /// the crease; and the crease, a shadow along it fading out on both sides.
+    /// the crease; and the crease, a shadow along it on the side over it.
     pub forward_paper: Hsla,
     pub forward_ink: Hsla,
     pub crease_shadow: Hsla,
