@@ -336,11 +336,9 @@ Implement macos dock icon badge with the count of unread messages in Sort throug
 
 ## Misc ideas
 
-### Forwarded messages style
+### DMARC (an other sender checks)
 
-Forwarded messages blocks should render as their own sheet of paper attached to the main message, connected with a line to the mail message and a label "Forwarded".
-
-Started in the `forwarded-sheets` branch (not merged): the forward found and shown on a sheet of its own. It needs more work: the styling, and the handling of the forwarded message's signature.
+Review whether we should perform additional checks on senders, depending on what Fastmail supports, and render a warning sign if a sender fails some.
 
 ### Local AIs
 
