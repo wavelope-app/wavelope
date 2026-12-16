@@ -326,6 +326,10 @@ Install script that installs the latest build into MacOS's Applications.
 
 Log into a file (standard MacOS location) actions, like server sync, user actions, like moving emails around and anything else useful for monitoring and debugging the application under real use. Should be colored and viewable by `script/watch-log` (automatically follows). Include reasonable logrotate (whatever is macos or rust idiomatic) so the file doesn't grow too large over time.
 
+## Phase 7.1
+
+Remove the "Show original" button from emails. The keyboard shortcut should still work.
+
 ## Misc ideas
 
 ### Forwarded messages style
