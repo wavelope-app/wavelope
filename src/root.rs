@@ -60,6 +60,7 @@ use crate::ui::{self, icon};
 
 mod contact_moves;
 mod drawers;
+mod history;
 mod more_menu;
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -87,6 +88,7 @@ enum Anchor {
 
 type Anchors = HashMap<Anchor, Bounds<Pixels>>;
 
+#[derive(Clone)]
 enum Page {
     List,
     /// The Contacts tab's index (`contact_list.rs`).
@@ -210,6 +212,7 @@ pub fn show_contact_in_main_window(id: ContactId, cx: &mut App) {
 
 /// Where a contact's page was opened from (but the Contacts index), for back to go to: the tab,
 /// the list as it was, and the page.
+#[derive(Clone)]
 struct Back {
     tab: Mailbox,
     in_contacts: bool,
@@ -312,6 +315,9 @@ pub struct Root {
     /// Where each contact's page open was opened from, the last last: back goes there. (Not from
     /// the index: back from there is the index.) Picking a tab forgets them.
     back: Vec<Back>,
+    /// The pages shown, one after another, for the mouse's side buttons, ⌘[ and ⌘] to go back
+    /// and forward through (`history.rs`).
+    history: history::History<history::Place>,
     page: Page,
     search: Entity<TextField>,
     searching: bool,
@@ -431,6 +437,7 @@ impl Root {
             hover_card: cx.new(|cx| HoverCard::new(window, cx)),
             wheel: Wheel::default(),
             back: Vec::new(),
+            history: history::History::default(),
             page: Page::List,
             search,
             searching: false,
@@ -498,6 +505,7 @@ impl Root {
         if let Page::Email(view) = &self.page {
             let present = view.update(cx, |view, cx| view.reload(cx));
             if !present {
+                self.history.replace_next();
                 self.show_list(window, cx);
             }
         }
@@ -993,6 +1001,8 @@ impl Root {
         self.list.update(cx, |list, cx| list.reload(cx));
         let now = self.list.read(cx).ids();
         let to = mail_list::next_after_sorting(listed, &now, thread, at);
+        // The page gone on to takes the sorted message's place in the history.
+        self.history.replace_next();
         match to {
             Some(next) => self.open_email(next, window, cx),
             None => self.show_list(window, cx),
@@ -1029,6 +1039,7 @@ impl Root {
             let result = mail::mail(cx).update(cx, |mail, cx| mail.delete_thread(id, cx));
             if result.log_err("delete a thread").is_some() {
                 this.list.update(cx, |list, cx| list.reload(cx));
+                this.history.replace_next();
                 this.show_list(window, cx);
             }
         });
@@ -1260,6 +1271,10 @@ impl Root {
             };
         if moved_on || back_in_page {
             self.list.update(cx, |list, cx| list.reload(cx));
+            // Back in the place the page went on from it to, as it was before.
+            if moved_on {
+                self.history.replace_next();
+            }
             self.open_email(id, window, cx);
             if let Some(from) = came_back {
                 self.fly_back(id, from, cx);
@@ -2399,6 +2414,7 @@ impl Render for Root {
         };
         self.hover_card
             .update(cx, |card, cx| card.on_page(shows, cx));
+        self.note_place(cx);
         // A flight on: where the envelope is, and how big the tab swallowing it is, from where
         // the tabs were last drawn. Its drawer not on the page, it comes up for it first.
         self.keep_visit(window, cx);
@@ -2485,6 +2501,26 @@ impl Render for Root {
         } else {
             (None, on_page)
         };
+        // The mouse's side buttons, wherever it is over the window, before anything under it.
+        let side_buttons = {
+            let root = cx.entity().downgrade();
+            canvas(
+                |_, _, _| {},
+                move |_, _, window, _| {
+                    window.on_mouse_event(move |event: &MouseDownEvent, phase, window, cx| {
+                        if phase != gpui::DispatchPhase::Capture {
+                            return;
+                        }
+                        let took = root.update(cx, |root, cx| root.side_button(event, window, cx));
+                        if took.unwrap_or(false) {
+                            cx.stop_propagation();
+                        }
+                    });
+                },
+            )
+            .absolute()
+            .size_0()
+        };
         let record_page = {
             let page_bounds = self.page_bounds.clone();
             canvas(
@@ -2559,6 +2595,12 @@ impl Render for Root {
             }))
             .on_action(cx.listener(Self::dismiss))
             .on_action(cx.listener(Self::go_back))
+            .on_action(cx.listener(|this, _: &HistoryBack, window, cx| {
+                this.go_through_history(false, window, cx)
+            }))
+            .on_action(cx.listener(|this, _: &HistoryForward, window, cx| {
+                this.go_through_history(true, window, cx)
+            }))
             .on_action(cx.listener(Self::find))
             .on_action(cx.listener(Self::toggle_help))
             .on_action(cx.listener(Self::show_settings))
@@ -2612,6 +2654,7 @@ impl Render for Root {
             // One page from the top edge down, the toolbar on it.
             .bg(theme.background)
             .text_color(theme.text)
+            .child(side_buttons)
             .child(self.render_toolbar(gulp, &drawn, window, cx))
             .child(
                 div()

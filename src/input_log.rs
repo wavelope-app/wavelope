@@ -64,6 +64,8 @@ pub fn start(cx: &mut App) {
         | NSEventMask::LeftMouseUp
         | NSEventMask::RightMouseDown
         | NSEventMask::RightMouseUp
+        | NSEventMask::OtherMouseDown
+        | NSEventMask::OtherMouseUp
         | NSEventMask::LeftMouseDragged
         | NSEventMask::MouseMoved
         | NSEventMask::ScrollWheel;
@@ -153,6 +155,8 @@ fn name(kind: NSEventType) -> Option<&'static str> {
         NSEventType::LeftMouseUp => "mouse-up",
         NSEventType::RightMouseDown => "right-mouse-down",
         NSEventType::RightMouseUp => "right-mouse-up",
+        NSEventType::OtherMouseDown => "other-mouse-down",
+        NSEventType::OtherMouseUp => "other-mouse-up",
         NSEventType::LeftMouseDragged => "mouse-dragged",
         NSEventType::MouseMoved => "mouse-moved",
         NSEventType::ScrollWheel => "scroll",

@@ -9,6 +9,9 @@
 //   uihelper type <text>                types text, including characters like ď ľ ô
 //   uihelper click <x> <y> [2]          clicks at a point on screen (2: a double-click)
 //   uihelper rightclick <x> <y>         clicks there with the right button
+//   uihelper sidebutton back|forward <x> <y>
+//                                       presses the mouse's back or forward side button there
+//                                       (buttons 4 and 5, as an MX Master's come)
 //   uihelper move <x> <y>...            moves the mouse to each point in turn
 //   uihelper drag <x> <y> <x> <y>...    presses at the first point, drags through the rest, and
 //                                       lets go at the last
@@ -43,7 +46,7 @@ let args = CommandLine.arguments
 let environment = ProcessInfo.processInfo.environment
 /// The kit's version (its VERSION file): the driver answers `hello <version>` with ok only for its
 /// own, so a helper built from another copy of the kit says so before the run starts.
-let kitVersion = "1"
+let kitVersion = "2"
 
 // MARK: Logs
 
@@ -68,6 +71,8 @@ func name(_ type: CGEventType) -> String {
     case .leftMouseUp: return "mouse-up"
     case .rightMouseDown: return "right-mouse-down"
     case .rightMouseUp: return "right-mouse-up"
+    case .otherMouseDown: return "other-mouse-down"
+    case .otherMouseUp: return "other-mouse-up"
     case .leftMouseDragged: return "mouse-dragged"
     case .mouseMoved: return "mouse-moved"
     case .scrollWheel: return "scroll"
@@ -229,6 +234,20 @@ func steps(_ command: String, _ rest: String) -> [Step]? {
         return [Step(event: mouse(.mouseMoved, point), pause: mouseLead, ack: .session),
                 Step(event: mouse(.rightMouseDown, point, button: .right), pause: buttonHeld, ack: .app),
                 Step(event: mouse(.rightMouseUp, point, button: .right), pause: 0, ack: .app)]
+    case "sidebutton":
+        // A mouse's back and forward buttons, on its side: buttons 4 and 5, numbered 3 and 4 from
+        // the left button's 0, as a Logitech MX Master's come with nothing remapping them (and as
+        // Chrome takes them). Moved there first, as for a click.
+        let number: Int64 = words[0] == "forward" ? 4 : 3
+        let point = CGPoint(x: Double(words[1])!, y: Double(words[2])!)
+        let press = { (type: CGEventType) -> CGEvent in
+            let event = mouse(type, point, button: .center)
+            event.setIntegerValueField(.mouseEventButtonNumber, value: number)
+            return event
+        }
+        return [Step(event: mouse(.mouseMoved, point), pause: mouseLead, ack: .session),
+                Step(event: press(.otherMouseDown), pause: buttonHeld, ack: .app),
+                Step(event: press(.otherMouseUp), pause: 0, ack: .app)]
     case "move":
         return points.map { Step(event: mouse(.mouseMoved, $0), pause: mouseLead, ack: .session) }
     case "drag":
@@ -329,8 +348,8 @@ final class Follower {
 var tap: CFMachPort?
 var sessionLog: String?
 let watched: [CGEventType] = [.keyDown, .keyUp, .flagsChanged, .leftMouseDown, .leftMouseUp,
-                              .rightMouseDown, .rightMouseUp, .leftMouseDragged, .mouseMoved,
-                              .scrollWheel]
+                              .rightMouseDown, .rightMouseUp, .otherMouseDown, .otherMouseUp,
+                              .leftMouseDragged, .mouseMoved, .scrollWheel]
 /// A tap at the session level, where an event is once it's through the HID system, logging each
 /// with its tag to `log`. Listening needs Input Monitoring, which the VM's Terminal may not have; a
 /// tap that passes every event on as it came needs only Accessibility, which it does. Never ask
@@ -590,6 +609,6 @@ case "permissions":
     if request && !screenRecording { screenRecording = CGRequestScreenCaptureAccess() }
     print("accessibility \(accessibility ? "yes" : "no") screen-recording \(screenRecording ? "yes" : "no")")
 default:
-    FileHandle.standardError.write("usage: uihelper serve <prefix> <ticks> <session log> | key <code> [modifiers] | type <text> | click <x> <y> [2] | rightclick <x> <y> | move <x> <y>... | drag <x> <y> <x> <y>... | scroll <pixels> [n] [ms] | release | watch <file> | window <pid> [front] | windows | count <pid> | screen | keyboard [id] | permissions [--request]\n".data(using: .utf8)!)
+    FileHandle.standardError.write("usage: uihelper serve <prefix> <ticks> <session log> | key <code> [modifiers] | type <text> | click <x> <y> [2] | rightclick <x> <y> | sidebutton back|forward <x> <y> | move <x> <y>... | drag <x> <y> <x> <y>... | scroll <pixels> [n] [ms] | release | watch <file> | window <pid> [front] | windows | count <pid> | screen | keyboard [id] | permissions [--request]\n".data(using: .utf8)!)
     exit(2)
 }

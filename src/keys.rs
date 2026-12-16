@@ -76,6 +76,8 @@ actions!(
         ToggleQuote,
         OpenOriginal,
         GoBack,
+        HistoryBack,
+        HistoryForward,
         NewMessage,
         Find,
         ShowSettings,
@@ -297,7 +299,20 @@ pub fn bind_keys(cx: &mut App) {
         KeyBinding::new("ctrl-q", ToggleQuote, reading),
         // The original: the message's HTML as it came, in a window of its own.
         KeyBinding::new("shift-o", OpenOriginal, reading),
-        KeyBinding::new("cmd-[", GoBack, any),
+        // ⌘[ and ⌘], as in a browser (and Finder): back and forward through the main window's
+        // history (`root/history.rs`), as the mouse's side buttons go. Not while writing: they
+        // don't take a message being written away. In a message's own window, ⌘[ closes it.
+        KeyBinding::new("cmd-[", GoBack, Some("EmailWindow && !Compose && !Modal")),
+        KeyBinding::new(
+            "cmd-[",
+            HistoryBack,
+            Some("MainWindow && !Compose && !Modal"),
+        ),
+        KeyBinding::new(
+            "cmd-]",
+            HistoryForward,
+            Some("MainWindow && !Compose && !Modal"),
+        ),
         // ⌘Z outside a text field undoes the last thing done to a message. In a field the
         // field's own binding runs, and undoes typing.
         KeyBinding::new("cmd-z", text_field::Undo, any),

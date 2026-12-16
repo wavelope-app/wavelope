@@ -863,6 +863,11 @@ impl EmailView {
         self.reading = None;
     }
 
+    /// The page went on from it (`leave`): only drawn as it fades out.
+    pub fn has_left(&self) -> bool {
+        self.left
+    }
+
     pub fn set_landing(&mut self, landing: Landing) {
         self.landing = Some(landing);
     }

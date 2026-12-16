@@ -119,7 +119,7 @@ const SECTIONS: &[Section] = &[
             (&["⌃D", "⌃U"], "Half a page down, up, gliding"),
             (&["⌃Q"], "Show or hide the quote at the end of a reply"),
             (&["⇧O"], "The original, as it came, in a window of its own"),
-            (&["Esc", "⌘["], "Back to the list"),
+            (&["Esc"], "Back to the list"),
         ],
     },
     Section {
@@ -156,6 +156,10 @@ const SECTIONS: &[Section] = &[
     Section {
         title: "Anywhere",
         shortcuts: &[
+            (
+                &["⌘[", "⌘]"],
+                "Back, forward through the pages shown (the mouse's side buttons too)",
+            ),
             (&["⌘,"], "Settings: signatures, languages"),
             (&["⌘/"], "These shortcuts"),
         ],

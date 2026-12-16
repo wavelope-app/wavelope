@@ -27,11 +27,11 @@ source script/e2e/config.sh
 source script/e2e/kit/e2e.sh
 
 # Every scenario, in the order they run: the full tier.
-scenarios=(launch new-sender spam drawers thread attachment reply sent-thread later compose news
-  window dark search toolbar relaunch installed settings contacts jmap)
+scenarios=(launch new-sender spam drawers thread history attachment reply sent-thread later compose
+  news window dark search toolbar relaunch installed settings contacts jmap)
 # The core tier: what only macOS's own input, windows and clock can show, and what the app can't
 # do without (launching, reading through, sorting, writing, quitting).
-core=(launch drawers thread reply later compose news dark relaunch)
+core=(launch drawers thread history reply later compose news dark relaunch)
 db_name=mail.sqlite
 # The JMAP server the jmap scenario syncs with, on the Mac, and e2e@example.com's key there:
 # script/vm/e2e writes them, and tunnels the server's port into the VM.
@@ -493,6 +493,52 @@ scenario_thread() {
   log_mark
   key $KEY_ESCAPE
   check "Escape: the list" wait_for 3 log_since "showed list"
+}
+
+scenario_history() {
+  # The history itself is tested off screen (src/ui_tests/history.rs): what's kept, what's dropped,
+  # Escape, contacts, the search. Here, the mouse's side buttons as macOS hands them over (buttons 4
+  # and 5, as an MX Master's come), pressed beside the column where nothing's under them, and ⌘[
+  # and ⌘] through its text system.
+  local first
+  step "The mouse's back button: from a message to the list it was opened from, its row selected"
+  key $KEY_J
+  check "the second row selected" wait_for 3 selected_subject_is "Q4 numbers"
+  first=$(selected)
+  log_mark
+  key $KEY_RETURN
+  check "Return opens it" wait_for 3 log_since "opened email $first"
+  sleep 0.5
+  log_mark
+  side_button back $((WW - 40)) $((WH / 2))
+  check "the back button gets to the app" wait_for 3 log_since "mouse's back button"
+  check "back: Sort through's list" wait_for 3 log_since "went back to list inbox"
+  check "its row selected" selected_is "$first"
+  sleep 0.6
+  shot 21a-history-back
+  log_mark
+  side_button forward $((WW - 40)) $((WH / 2))
+  check "the forward button: the message again" \
+    wait_for 3 log_since "went forward to email $first"
+
+  step "⌘[ and ⌘] get through macOS's text system: back and forward, a tab between"
+  log_mark
+  key $KEY_3 cmd
+  check "⌘3: News" wait_for 3 log_since "showed tab news"
+  log_mark
+  key $KEY_LEFT_BRACKET cmd
+  check "⌘[: back to the message" wait_for 3 log_since "went back to email $first"
+  log_mark
+  key $KEY_LEFT_BRACKET cmd
+  check "⌘[ again: the list" wait_for 3 log_since "went back to list inbox"
+  log_mark
+  key $KEY_RIGHT_BRACKET cmd
+  check "⌘]: the message" wait_for 3 log_since "went forward to email $first"
+  log_mark
+  key $KEY_RIGHT_BRACKET cmd
+  check "⌘] again: News" wait_for 3 log_since "went forward to list news"
+  sleep 0.6
+  shot 21b-history-forward
 }
 
 scenario_attachment() {
