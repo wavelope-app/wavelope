@@ -1,0 +1,831 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Waterway: a forwarded message, on a sheet of its own</title>
+<!--
+  Phase 7.1, the second bullet: a forwarded message shown as another message in the thread, on a
+  sheet of its own, in a style of its own, joined to the message it came in. Today it's text in
+  that message: Gmail's "Forwarded message" line, its From, Date, Subject and To as plain lines,
+  then its text (Now, the first way, to compare). TASK.md's idea under Misc ("its own sheet of
+  paper attached to the main message, connected with a line, a label Forwarded") is Line and
+  label; the `forwarded-sheets` branch (not merged) finds the forward in the text
+  (rich/forward.rs) and drew that one.
+
+  Seven ways it's joined to the message it came in (the list on the left), each with the
+  forward's header as a memo (memo.rs, references/recipients.html's Memo): rows, a label column,
+  a hairline fading into the sheet at its ends. What goes with them, in the header:
+  - Case: a forward with a note (Maria sends me Tom's notes on the moodboard, after I'd asked
+    her for them), one with nothing written over it, a forward of a forward (the printer's quote,
+    through Tom, then Maria), mine (I send Jana Peter's way to the cabin: mine is on the right),
+    and one with its attachment (the accountant's invoice, which reached Jana instead of me).
+  - Paper: the forward's own (a cream like a memo pad's, or a blue like a carbon copy's), or
+    white, as a message's.
+  - Text: 20, a message's, or 18, a step down, as what's quoted.
+  - Memo: full (From, Sent, To, Cc, the subject where it isn't the thread's), or short (what the
+    margin doesn't say already: who it went to, the subject).
+  - Margin: its writer beside it (picture, name, when), as a message's, or nobody (the memo says
+    who). Enclosed and Elbow have their own.
+  - Window: the main one (1280 × 1050) or a message's own (1000 × 820), where the margin has
+    room for a picture only, the name and when on a line over the sheet.
+  J and K move the current message (the gold dot) through the thread: a forward is a stop of its
+  own, as a message is.
+
+  The window is the app's as it is today (theme.rs's colours, light and Warm graphite; its sizes:
+  the toolbar's, a sheet's padding 44 and 34, body 20/31, margin.rs's picture 52, the memo's
+  16/23 rows; Atkinson Hyperlegible Next from assets/fonts). The mail is the sample's and the
+  forwarded-sheets branch's (Maria's forward of Tom's notes), the rest made up; the pictures are
+  stand-ins. What's picked is kept in localStorage; a link can say it (#way=tab&case=deep).
+-->
+<style>
+  @font-face { font-family: 'Waterway Sans'; src: url('../assets/fonts/AtkinsonHyperlegibleNext-Regular.ttf'); font-weight: 400; }
+  @font-face { font-family: 'Waterway Sans'; src: url('../assets/fonts/AtkinsonHyperlegibleNext-Medium.ttf'); font-weight: 500; }
+  @font-face { font-family: 'Waterway Sans'; src: url('../assets/fonts/AtkinsonHyperlegibleNext-SemiBold.ttf'); font-weight: 600; }
+  @font-face { font-family: 'Waterway Sans'; src: url('../assets/fonts/AtkinsonHyperlegibleNext-Bold.ttf'); font-weight: 700; }
+
+  /* The page around the window: neutral grey, so it doesn't tint what's judged. */
+  :root {
+    color-scheme: light;
+    --bg: oklch(0.945 0 0); --ink: oklch(0.250 0 0); --muted: oklch(0.500 0 0);
+    --card: oklch(0.995 0 0); --line: oklch(0.870 0 0); --pick: oklch(0.580 0.160 250);
+    font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", system-ui, sans-serif;
+  }
+  body.dark-ui {
+    color-scheme: dark;
+    --bg: oklch(0.160 0 0); --ink: oklch(0.880 0 0); --muted: oklch(0.660 0 0);
+    --card: oklch(0.200 0 0); --line: oklch(0.300 0 0); --pick: oklch(0.720 0.140 240);
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--ink); }
+  header {
+    position: sticky; top: 0; z-index: 30; display: flex; align-items: center; gap: 10px 14px; flex-wrap: wrap;
+    padding: 12px 24px; background: color-mix(in oklab, var(--bg) 90%, transparent);
+    backdrop-filter: blur(12px); -webkit-backdrop-filter: blur(12px); border-bottom: 1px solid var(--line);
+  }
+  header h1 { margin: 0 6px 0 0; font-size: 17px; font-weight: 650; }
+  .group { display: inline-flex; align-items: center; gap: 6px; }
+  .segmented { display: inline-flex; border: 1px solid var(--line); border-radius: 8px; overflow: hidden; }
+  .segmented button { border: 0; background: transparent; color: var(--ink); font: inherit; font-size: 12.5px; padding: 5px 10px; cursor: pointer; white-space: nowrap; }
+  .segmented button + button { border-left: 1px solid var(--line); }
+  .segmented button.on { background: var(--ink); color: var(--bg); }
+  .label { font-size: 12.5px; color: var(--muted); }
+  .hint { font-size: 12.5px; color: var(--muted); display: flex; align-items: center; gap: 5px; flex-wrap: wrap; }
+  .hint kbd {
+    font: inherit; font-size: 11.5px; font-weight: 600; color: var(--ink); min-width: 19px; height: 19px; padding: 0 4px;
+    display: inline-flex; align-items: center; justify-content: center; border: 1px solid var(--line); border-radius: 4px; background: var(--card);
+  }
+  .hint i { font-style: normal; margin: 0 4px; opacity: 0.5; }
+
+  main { display: flex; gap: 24px; padding: 20px 24px 60px; align-items: flex-start; }
+  nav { flex: 0 0 280px; display: flex; flex-direction: column; gap: 7px; position: sticky; top: calc(var(--header, 92px) + 20px); }
+  nav p.intro { margin: 0 2px 4px; font-size: 13px; line-height: 1.5; color: var(--muted); }
+  nav p.intro b { color: var(--ink); font-weight: 600; }
+  .item { text-align: left; font: inherit; color: inherit; background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 9px 13px 10px; cursor: pointer; }
+  .item.on { border-color: var(--pick); box-shadow: 0 0 0 2px color-mix(in oklab, var(--pick) 35%, transparent); cursor: default; }
+  .item .top { display: flex; align-items: center; gap: 8px; }
+  .item .num { font-size: 12px; font-weight: 700; color: var(--muted); min-width: 10px; }
+  .item .name { flex: 1; font-size: 15px; line-height: 21px; font-weight: 600; }
+  .item p { display: none; margin: 4px 0 0; font-size: 12.5px; line-height: 1.45; color: var(--muted); }
+  .item.on p { display: block; }
+
+  #stage { flex: 1; min-width: 0; }
+  .cases { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin: 0 2px 12px; }
+  .fit { position: relative; }
+  #caption { margin: 14px 2px 0; font-size: 13px; line-height: 1.55; color: var(--muted); max-width: 1120px; }
+  #caption b { color: var(--ink); font-weight: 600; }
+  #caption ul { margin: 6px 0 0; padding-left: 18px; }
+  #caption li { margin: 2px 0; }
+
+  /* ---- The app's window (its colours are set on it: see THEMES) ---- */
+  .win {
+    position: absolute; left: 0; top: 0; transform-origin: 0 0; overflow: hidden; border-radius: 12px;
+    display: flex; flex-direction: column; background: var(--background); color: var(--text);
+    font-family: 'Waterway Sans', 'Atkinson Hyperlegible Next', -apple-system, system-ui, sans-serif;
+    box-shadow: 0 0 0 0.5px oklch(0 0 0 / 0.5), 0 18px 50px oklch(0 0 0 / 0.28);
+  }
+  .bar { position: relative; z-index: 8; flex: none; height: 56px; display: flex; align-items: center; justify-content: center; color: var(--toolbar-text); }
+  .bar::after { content: ""; position: absolute; left: 0; right: 0; top: 100%; height: 14px; background: linear-gradient(var(--background), transparent); pointer-events: none; }
+  .lights { position: absolute; left: 20px; top: 21px; display: flex; gap: 8px; }
+  .lights i { width: 12px; height: 12px; border-radius: 50%; display: block; }
+  .lights i:nth-child(1) { background: oklch(0.694 0.196 26); }
+  .lights i:nth-child(2) { background: oklch(0.835 0.161 81); }
+  .lights i:nth-child(3) { background: oklch(0.728 0.217 145); }
+  .back { position: absolute; left: 92px; top: 50%; transform: translateY(-50%); display: flex; align-items: center; gap: 3px; font-size: 16.8px; font-weight: 500; }
+  .back svg { width: 19px; height: 19px; }
+  .tabs { display: flex; gap: 6px; }
+  .tab { height: 33.6px; padding: 0 13px; border-radius: 999px; display: inline-flex; align-items: center; font-size: 16.8px; font-weight: 600; white-space: nowrap; }
+  .tab.open { background: var(--tab-pill); color: var(--tab-pill-text); box-shadow: 0 1px 3px var(--pill-shadow), 0 0 0 0.5px var(--pill-shadow); }
+  .icons { position: absolute; right: 14px; top: 0; bottom: 0; display: flex; align-items: center; gap: 12px; }
+  .icons span { width: 34px; height: 32px; display: grid; place-items: center; }
+  .icons svg { width: 19px; height: 19px; }
+
+  .page { position: relative; flex: 1; min-height: 0; }
+  .scroll { position: absolute; inset: 0; overflow-y: auto; scrollbar-width: none; scroll-behavior: smooth; }
+  .scroll::-webkit-scrollbar { display: none; }
+  .col { position: relative; margin: 0 auto; padding: 20px 0 140px; }
+  .subject { margin: 0 0 20px; text-align: center; font-size: 31.5px; line-height: 39.9px; font-weight: 700; color: var(--text); text-wrap: balance; }
+
+  /* A message: who wrote it in the margin, its sheet */
+  .sw { position: relative; margin-bottom: 16px; }
+  .who { position: absolute; top: 10px; right: calc(100% + 20px); width: 170px; display: flex; flex-direction: column; align-items: flex-end; text-align: right; }
+  .mine > .who { right: auto; left: calc(100% + 20px); align-items: flex-start; text-align: left; }
+  .who b { font-size: 16.8px; line-height: 22px; font-weight: 600; color: var(--text); }
+  .who > span { margin-top: 2px; font-size: 14.7px; line-height: 21px; color: var(--secondary); }
+  .who .face { margin-bottom: 10px; }
+  .who .via { margin-top: 6px; display: inline-flex; align-items: center; gap: 5px; font-size: 13.65px; color: var(--placeholder); }
+  .who .via svg { width: 14px; height: 14px; }
+  /* A message's own window: the picture alone in the margin, the name and when over the sheet */
+  .line { display: none; min-height: 25px; margin-bottom: 8px; padding: 0 2px; align-items: center; gap: 7px; }
+  .mine > .line { justify-content: flex-end; }
+  .line b { font-size: 16.8px; font-weight: 600; }
+  .line i { font-style: normal; color: var(--placeholder); }
+  .line > span { font-size: 14.7px; color: var(--secondary); }
+  .pic-at { display: none; position: absolute; top: 28px; left: -50px; }
+  .mine > .pic-at { left: auto; right: -50px; }
+  .own .who { display: none; }
+  .own .line { display: flex; }
+  .own .pic-at { display: block; }
+
+  .sheet {
+    position: relative; padding: 34px 44px 44px; background: var(--sheet); box-shadow: var(--shadow);
+    font-size: 20px; line-height: 31px; color: var(--text);
+  }
+  .sheet p { margin: 0 0 16px; }
+  .sheet p:last-child, .sheet ol:last-child { margin-bottom: 0; }
+  .sheet ol { margin: 0 0 16px; padding-left: 28px; }
+  .sheet .sig { color: var(--secondary); white-space: pre-line; }
+  .small { font-size: 18px; line-height: 28px; }
+  .small p { margin-bottom: 14px; }
+  /* The current message: the gold dot beside its first line */
+  .dot-at { position: absolute; left: 18px; width: 8px; height: 8px; border-radius: 50%; background: var(--selection-dot); }
+  .fwd-paper { background: var(--fwd-paper); }
+
+  /* Pictures: a contact's (a stand-in: a head and shoulders on a colour), or the silhouette */
+  .face { --s: 52px; flex: none; position: relative; width: var(--s); height: var(--s); border-radius: 50%; background: var(--picture); color: var(--placeholder); display: grid; place-items: center; }
+  .face > svg { width: 56%; height: 56%; }
+  .face.photo {
+    background:
+      radial-gradient(circle at 50% 38%, var(--skin) 0 20%, transparent 21%),
+      radial-gradient(ellipse 46% 40% at 50% 100%, var(--shirt) 0 98%, transparent 100%),
+      linear-gradient(160deg in oklab, var(--p1), var(--p2));
+  }
+  .face.photo > svg { display: none; }
+
+  /* The memo (memo.rs): rows, a label column, a hairline fading into the sheet at its ends */
+  .memo { margin: -10px 0 24px; padding-bottom: 17px; position: relative; font-size: 16.8px; line-height: 24.15px; }
+  .memo::after {
+    content: ""; position: absolute; left: 0; right: 0; bottom: 0; height: 1px;
+    background: linear-gradient(90deg, transparent, var(--separator) 20%, var(--separator) 80%, transparent);
+  }
+  .memo.alone { margin-bottom: -10px; padding-bottom: 0; }
+  .memo.alone::after { display: none; }
+  .memo .rows { display: grid; grid-template-columns: max-content 1fr; gap: 5px 16px; align-items: baseline; }
+  .memo .k { font-size: 15.2px; color: var(--secondary); white-space: nowrap; }
+  .memo .v { min-width: 0; }
+  .memo .v .addr { color: var(--secondary); }
+  .memo .v .mini { --s: 22px; display: inline-grid; vertical-align: -5px; margin-right: 7px; }
+  .you { font-weight: 700; }
+  .memo .head {
+    display: flex; align-items: center; gap: 7px; margin-bottom: 10px;
+    font-size: 12.6px; line-height: 18px; font-weight: 700; letter-spacing: 0.12em; text-transform: uppercase; color: var(--fwd-ink);
+  }
+  .memo .head svg { width: 15px; height: 15px; }
+
+  /* Attachments, as the app lists them */
+  .att-title { display: flex; align-items: center; gap: 6px; margin: 28px 0 12px; font-size: 15.2px; font-weight: 600; color: var(--secondary); }
+  .att-title svg { width: 15px; height: 15px; }
+  .att { display: flex; align-items: center; gap: 14px; padding: 13px 18px; border: 1px solid var(--border); border-radius: 10px; background: var(--sheet); }
+  .att svg { flex: none; width: 22px; height: 22px; color: var(--secondary); }
+  .att .n { font-size: 16.8px; line-height: 22px; font-weight: 600; }
+  .att .s { font-size: 14.7px; line-height: 20px; color: var(--secondary); }
+  .att .go { margin-left: auto; font-size: 15.75px; color: var(--accent); }
+
+  /* ---- Now: the forward in the text, as rich/ shows it ---- */
+  .as-text { color: var(--secondary); }
+
+  /* ---- 1. Line and label ---- */
+  .join-line { position: relative; height: 46px; }
+  .join-line::before { content: ""; position: absolute; left: 47px; top: 0; bottom: 0; width: 2px; border-radius: 1px; background: var(--fwd-line); }
+  .join-line .lbl { position: absolute; left: 62px; top: 50%; transform: translateY(-50%); display: inline-flex; align-items: center; gap: 6px; font-size: 14.7px; font-weight: 600; color: var(--fwd-ink); }
+  .join-line .lbl svg { width: 16px; height: 16px; }
+  .join-line + .sw { margin-top: 0; }
+
+  /* ---- 2. Stapled: tucked under hers, a little narrower, a staple across the join ---- */
+  .stapled { margin-top: -26px; }
+  .stapled > .sheet { margin: 0 26px; transform: rotate(-0.35deg); transform-origin: 30% 0; padding-top: 50px; }
+  .sw.over { z-index: 1; }
+  .staple { position: absolute; z-index: 3; bottom: -7px; width: 42px; height: 10px; border-radius: 2px; border: 3px solid var(--staple); border-bottom-color: transparent; transform: rotate(-7deg); }
+  .staple::after { content: ""; position: absolute; left: -2px; right: -2px; top: -1px; height: 3px; border-radius: 2px; background: var(--staple-shadow); filter: blur(1.5px); transform: translateY(3px); z-index: -1; }
+  .tag-corner { position: absolute; right: 22px; top: 18px; display: inline-flex; align-items: center; gap: 6px; font-size: 13.65px; font-weight: 600; color: var(--fwd-ink); }
+  .tag-corner svg { width: 15px; height: 15px; }
+
+  /* ---- 3. Tab: hanging from hers by a tab that tucks under her sheet ---- */
+  .tabbed { margin-top: 0; padding-top: 42px; }
+  .tabbed > .tab-fwd {
+    position: absolute; left: 0; top: 0; height: 46px; padding: 6px 16px 0 14px; display: inline-flex; align-items: center; gap: 7px;
+    z-index: 1; background: var(--fwd-paper); border-radius: 10px 10px 0 0; box-shadow: var(--shadow); clip-path: inset(-20px -20px 0 -20px);
+    font-size: 14.7px; font-weight: 600; color: var(--fwd-ink);
+  }
+  .tabbed > .tab-fwd svg { width: 16px; height: 16px; }
+  .tabbed > .tab-fwd .face { --s: 20px; }
+  .tabbed > .sheet { border-top-left-radius: 0; }
+  .tabbed > .who { top: 52px; }
+
+  /* ---- 4. Memo slip: narrower, its memo headed Forwarded, pinned to hers by a short thread ---- */
+  .slip > .sheet { margin: 0 44px; }
+  .pin { position: relative; height: 40px; }
+  .pin::before { content: ""; position: absolute; left: 50%; top: 0; bottom: 0; width: 2px; margin-left: -1px; background: var(--fwd-line); }
+  .pin i { position: absolute; left: 50%; width: 9px; height: 9px; margin-left: -4.5px; border-radius: 50%; background: var(--fwd-line); }
+  .pin i:first-child { top: -4.5px; }
+  .pin i:last-child { bottom: -4.5px; }
+  .slip .memo .rows { padding-left: 0; }
+
+  /* ---- 5. Elbow: indented, a line from her picture down and across to it ---- */
+  .elbowed { margin-left: 72px; }
+  .elbow { position: absolute; border-left: 2px solid var(--fwd-line); border-bottom: 2px solid var(--fwd-line); border-bottom-left-radius: 14px; pointer-events: none; }
+  .elbow-pic { position: absolute; top: 27px; left: -54px; }
+  .elbow-pic .face { --s: 38px; }
+  .elbowed > .line { display: flex; }
+  .elbowed > .who { display: none; }
+  .elbowed > .line .lbl { display: inline-flex; align-items: center; gap: 5px; font-size: 14.7px; font-weight: 600; color: var(--fwd-ink); }
+  .elbowed > .line .lbl svg { width: 15px; height: 15px; }
+
+  /* ---- 6. Enclosed: a smaller sheet lying on hers ---- */
+  .insert { position: relative; margin: 30px -12px 0; padding: 30px 32px 32px; background: var(--fwd-paper); box-shadow: var(--shadow-small); }
+  .insert .memo { margin-top: -6px; }
+  .insert .dot-at { left: 12px; }
+
+  /* ---- 7. One sheet, folded: the forward under a crease in her paper ---- */
+  .folded-sheet { position: relative; box-shadow: var(--shadow); }
+  .folded-sheet > .sheet { box-shadow: none; }
+  .folded-sheet > .sheet.top { padding-bottom: 40px; }
+  .crease { position: relative; height: 0; }
+  .crease::before {
+    content: ""; position: absolute; left: 0; right: 0; top: -10px; height: 20px;
+    background: linear-gradient(transparent, var(--crease) 48%, var(--crease-light) 52%, transparent);
+  }
+  .crease .lbl {
+    position: absolute; left: 50%; top: 0; transform: translate(-50%, -50%); z-index: 1; display: inline-flex; align-items: center; gap: 6px;
+    height: 28px; padding: 0 12px; border-radius: 999px; background: var(--fwd-paper); box-shadow: 0 0 0 1px var(--border);
+    font-size: 13.65px; font-weight: 600; color: var(--fwd-ink);
+  }
+  .crease .lbl svg { width: 15px; height: 15px; }
+  .folded-sheet > .sheet.bottom { padding-top: 40px; }
+  .folded-sheet > .who-fwd { position: absolute; right: calc(100% + 20px); width: 170px; display: flex; flex-direction: column; align-items: flex-end; text-align: right; }
+
+  /* ---- The drawers (root/drawers.rs), along the bottom ---- */
+  .mist {
+    position: absolute; z-index: 6; left: 0; right: 0; bottom: 0; height: 110px; pointer-events: none;
+    background: linear-gradient(to bottom, transparent, var(--background) 62%);
+  }
+  .drawers { position: absolute; z-index: 7; left: 0; right: 12px; bottom: 11px; height: 34px; }
+  .dr {
+    position: absolute; top: 0; height: 34px; display: flex; align-items: center; gap: 9px; padding: 0 9px 0 18px; border-radius: 999px;
+    white-space: nowrap; font-size: 16.8px; font-weight: 500; color: var(--toolbar-text);
+    background: var(--drawer-field); box-shadow: 0 1px 2px var(--pill-shadow);
+  }
+  .dr.open { background: var(--tab-pill); color: var(--text); box-shadow: 0 1px 3px var(--pill-shadow), 0 0 0 0.5px var(--pill-shadow); }
+  .dr.ic { padding: 0 9px 0 13px; }
+  .dr.ic > svg { width: 19px; height: 19px; color: var(--icon); }
+  .dr .cnt { min-width: 22px; height: 22px; padding: 0 6px; border-radius: 999px; display: inline-grid; place-items: center; font-size: 13.65px; font-weight: 700; }
+  .dr .cnt.yellow { background: var(--sort-front); color: var(--sort-on); }
+  .dr .cnt.red { background: var(--later-front); color: var(--later-on); }
+  .dr kbd { min-width: 21px; height: 21px; padding: 0 4px; display: inline-grid; place-items: center; border-radius: 5px; border: 1px solid var(--border); font: 600 11.55px/1 'Waterway Sans', sans-serif; color: var(--secondary); }
+</style>
+</head>
+<body>
+<header>
+  <h1>A forwarded message</h1>
+  <span class="segmented" id="theme"><button data-v="light">Light</button><button data-v="dark">Dark</button></span>
+  <span class="group"><span class="label">Window:</span><span class="segmented" id="size"><button data-v="main">Main</button><button data-v="own">A message's own</button></span></span>
+  <span class="group"><span class="label">Paper:</span><span class="segmented" id="paper"><button data-v="cream">Cream</button><button data-v="blue">Blue</button><button data-v="white">White</button></span></span>
+  <span class="group"><span class="label">Text:</span><span class="segmented" id="text"><button data-v="20">20</button><button data-v="18">18</button></span></span>
+  <span class="group"><span class="label">Memo:</span><span class="segmented" id="memo"><button data-v="full">Full</button><button data-v="short">Short</button></span></span>
+  <span class="group"><span class="label">Margin:</span><span class="segmented" id="margin"><button data-v="writer">Its writer</button><button data-v="nobody">Nobody</button></span></span>
+  <span class="hint">
+    <kbd>←</kbd><kbd>→</kbd> ways <i>·</i> <kbd>1</kbd>–<kbd>5</kbd> cases <i>·</i>
+    <kbd>J</kbd><kbd>K</kbd> the current message <i>·</i> <kbd>P</kbd> paper <i>·</i> <kbd>T</kbd> light, dark
+  </span>
+</header>
+<main>
+  <nav id="nav"></nav>
+  <section id="stage">
+    <div class="cases" id="cases"></div>
+    <div class="fit" id="fit"></div>
+    <div id="caption"></div>
+  </section>
+</main>
+<script>
+// MARK: Icons (Lucide, as assets/icons has them; forward, corner-down-right and file-text are new)
+
+const ICON = {
+  chevronLeft: '<path d="m15 18-6-6 6-6"/>',
+  search: '<path d="m21 21-4.34-4.34"/><circle cx="11" cy="11" r="8"/>',
+  pen: '<path d="M12 3H5a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"/><path d="M18.375 2.625a1 1 0 0 1 3 3l-9.013 9.014a2 2 0 0 1-.853.505l-2.873.84a.5.5 0 0 1-.62-.62l.84-2.873a2 2 0 0 1 .506-.852z"/>',
+  more: '<circle cx="12" cy="12" r="1"/><circle cx="12" cy="5" r="1"/><circle cx="12" cy="19" r="1"/>',
+  ban: '<path d="M4.929 4.929 19.07 19.071"/><circle cx="12" cy="12" r="10"/>',
+  shield: '<path d="M20 13c0 5-3.5 7.5-7.66 8.95a1 1 0 0 1-.67-.01C7.5 20.5 4 18 4 13V6a1 1 0 0 1 1-1c2 0 4.5-1.2 6.24-2.72a1.17 1.17 0 0 1 1.52 0C14.51 3.81 17 5 19 5a1 1 0 0 1 1 1z"/><path d="M12 8v4"/><path d="M12 16h.01"/>',
+  trash: '<path d="M10 11v6"/><path d="M14 11v6"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6"/><path d="M3 6h18"/><path d="M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/>',
+  forward: '<path d="m15 17 5-5-5-5"/><path d="M4 18v-2a4 4 0 0 1 4-4h12"/>',
+  corner: '<path d="m15 10 5 5-5 5"/><path d="M4 4v7a4 4 0 0 0 4 4h12"/>',
+  user: '<circle cx="12" cy="8" r="5"/><path d="M20 21a8 8 0 0 0-16 0"/>',
+  paperclip: '<path d="m16 6-8.414 8.586a2 2 0 0 0 2.829 2.829l8.414-8.586a4 4 0 1 0-5.657-5.657l-8.379 8.551a6 6 0 1 0 8.485 8.485l8.379-8.551"/>',
+  file: '<path d="M15 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7Z"/><path d="M14 2v4a2 2 0 0 0 2 2h4"/><path d="M10 9H8"/><path d="M16 13H8"/><path d="M16 17H8"/>',
+};
+const svg = (name, width = 2) =>
+  `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="${width}" stroke-linecap="round" stroke-linejoin="round">${ICON[name]}</svg>`;
+
+// MARK: The app's colours (theme.rs), light and "Warm graphite"; the forward's, new
+
+const THEMES = {
+  light: {
+    background: 'oklch(0.973 0.008 88)', sheet: 'oklch(0.996 0.002 88)', text: 'oklch(0.250 0.011 78)',
+    heading: 'oklch(0.440 0.011 78)', secondary: 'oklch(0.520 0.011 78)', placeholder: 'oklch(0.700 0.009 78)',
+    icon: 'oklch(0.560 0.012 78)', separator: 'oklch(0.923 0.012 88)', border: 'oklch(0.875 0.014 88)',
+    picture: 'oklch(0.923 0.012 88)', accent: 'oklch(0.580 0.160 250)', 'selection-dot': 'oklch(0.760 0.150 82)',
+    'toolbar-text': 'oklch(0.440 0.011 78)', 'tab-pill': 'oklch(0.996 0.002 88)', 'tab-pill-text': 'oklch(0.250 0.011 78)',
+    'pill-shadow': 'oklch(0.300 0.040 88 / 0.16)', 'drawer-field': 'oklch(0.982 0.006 88)',
+    'sort-front': 'oklch(0.880 0.155 93)', 'sort-on': 'oklch(0.360 0.080 75)',
+    'later-front': 'oklch(0.635 0.195 27)', 'later-on': 'oklch(0.990 0.010 25)',
+    shadow: '0 0 0 0.5px oklch(0.300 0.040 88 / 0.07), 0 1px 3px oklch(0.300 0.040 88 / 0.07), 0 8px 22px -8px oklch(0.300 0.040 88 / 0.14), 0 24px 60px -16px oklch(0.300 0.040 88 / 0.11)',
+    'shadow-small': '0 0 0 0.5px oklch(0.300 0.040 88 / 0.10), 0 1px 2px oklch(0.300 0.040 88 / 0.10), 0 6px 14px -6px oklch(0.300 0.040 88 / 0.18)',
+    // New: the forward's papers, its ink (the label, the memo's heading) and its line.
+    cream: 'oklch(0.982 0.020 92)', blue: 'oklch(0.982 0.013 240)',
+    'ink-cream': 'oklch(0.520 0.070 80)', 'ink-blue': 'oklch(0.500 0.080 245)', 'ink-white': 'oklch(0.520 0.011 78)',
+    'line-cream': 'oklch(0.850 0.060 88)', 'line-blue': 'oklch(0.820 0.050 240)', 'line-white': 'oklch(0.850 0.014 88)',
+    staple: 'oklch(0.700 0.006 250)', 'staple-shadow': 'oklch(0.300 0.040 88 / 0.25)',
+    crease: 'oklch(0.300 0.040 88 / 0.07)', 'crease-light': 'oklch(1 0 0 / 0.9)',
+  },
+  dark: {
+    background: 'oklch(0.215 0.005 70)', sheet: 'oklch(0.250 0.006 70)', text: 'oklch(0.880 0.010 85)',
+    heading: 'oklch(0.770 0.010 80)', secondary: 'oklch(0.705 0.011 75)', placeholder: 'oklch(0.530 0.009 75)',
+    icon: 'oklch(0.680 0.010 75)', separator: 'oklch(0.295 0.006 70)', border: 'oklch(0.355 0.007 70)',
+    picture: 'oklch(0.320 0.007 70)', accent: 'oklch(0.720 0.130 240)', 'selection-dot': 'oklch(0.820 0.140 86)',
+    'toolbar-text': 'oklch(0.770 0.010 80)', 'tab-pill': 'oklch(0.290 0.008 70)', 'tab-pill-text': 'oklch(0.880 0.010 85)',
+    'pill-shadow': 'oklch(0 0 0 / 0.40)', 'drawer-field': 'oklch(0.229 0.005 70)',
+    'sort-front': 'oklch(0.760 0.125 90)', 'sort-on': 'oklch(0.240 0.045 80)',
+    'later-front': 'oklch(0.580 0.140 27)', 'later-on': 'oklch(0.950 0.012 25)',
+    shadow: '0 0 0 0.5px oklch(0 0 0 / 0.35), 0 1px 3px oklch(0 0 0 / 0.30), 0 10px 26px -8px oklch(0 0 0 / 0.45)',
+    'shadow-small': '0 0 0 0.5px oklch(0 0 0 / 0.40), 0 1px 2px oklch(0 0 0 / 0.30), 0 6px 14px -6px oklch(0 0 0 / 0.50)',
+    cream: 'oklch(0.272 0.016 85)', blue: 'oklch(0.266 0.016 245)',
+    'ink-cream': 'oklch(0.780 0.075 85)', 'ink-blue': 'oklch(0.770 0.070 240)', 'ink-white': 'oklch(0.705 0.011 75)',
+    'line-cream': 'oklch(0.420 0.040 85)', 'line-blue': 'oklch(0.420 0.040 245)', 'line-white': 'oklch(0.400 0.007 70)',
+    staple: 'oklch(0.600 0.006 250)', 'staple-shadow': 'oklch(0 0 0 / 0.45)',
+    crease: 'oklch(0 0 0 / 0.22)', 'crease-light': 'oklch(1 0 0 / 0.05)',
+  },
+};
+
+// MARK: People (stand-in pictures; none for those who aren't contacts)
+
+const PEOPLE = {
+  me: { name: 'Me', p1: 'oklch(0.78 0.08 200)', p2: 'oklch(0.62 0.10 230)', skin: 'oklch(0.86 0.05 60)', shirt: 'oklch(0.38 0.06 250)' },
+  maria: { name: 'Maria Chen', addr: 'maria@acme-design.com', p1: 'oklch(0.74 0.10 290)', p2: 'oklch(0.58 0.12 280)', skin: 'oklch(0.88 0.04 65)', shirt: 'oklch(0.36 0.05 120)' },
+  tom: { name: 'Tom Baker', addr: 'tom@acme-design.com', p1: 'oklch(0.80 0.09 150)', p2: 'oklch(0.60 0.11 170)', skin: 'oklch(0.80 0.06 55)', shirt: 'oklch(0.40 0.08 30)' },
+  lukas: { name: 'Lukas Horák', addr: 'lukas@tlaciaren-horak.sk', stranger: true },
+  jana: { name: 'Jana Nováková', addr: 'jana.novakova@centrum.sk', p1: 'oklch(0.82 0.09 70)', p2: 'oklch(0.66 0.13 45)', skin: 'oklch(0.87 0.04 60)', shirt: 'oklch(0.42 0.10 15)' },
+  peter: { name: 'Peter Horváth', addr: 'peter.horvath@gmail.com', p1: 'oklch(0.78 0.08 40)', p2: 'oklch(0.60 0.10 25)', skin: 'oklch(0.86 0.05 60)', shirt: 'oklch(0.36 0.06 230)' },
+  office: { name: 'Účtovníctvo Kováč', addr: 'faktury@kovac-uctovnictvo.sk', stranger: true },
+};
+
+const face = (who, size = 52, cls = '') => {
+  const p = PEOPLE[who];
+  const style = p.stranger ? `--s:${size}px` :
+    `--s:${size}px;--p1:${p.p1};--p2:${p.p2};--skin:${p.skin};--shirt:${p.shirt}`;
+  return `<span class="face ${p.stranger ? '' : 'photo'} ${cls}" style="${style}">${svg('user')}</span>`;
+};
+const named = (who, me) => who === 'me' ? '<span class="you">you</span>' : PEOPLE[who].name;
+
+// MARK: The cases: a thread, the forward in the newest message
+
+const TOM = {
+  who: 'tom', when: '9 days ago', sent: 'Monday, 7 December 2026, 16:12', to: ['maria'],
+  body: [['p', 'Maria,'], ['p', 'I had a look at the moodboard. Three things:'],
+    ['ol', ['The blues are great, but the darkest one fights with the logo.', 'More white space around the headings.', 'The wave works best small, as a divider.']],
+    ['p', 'Tom']],
+};
+const CASES = {
+  note: {
+    label: 'With a note', subject: 'Moodboard for the new site',
+    thread: [
+      { who: 'me', when: '5 days ago', to: ['maria'], body: [['p', 'Hi Maria,'], ['p', 'Could you ask Tom to look at the moodboard before Friday? He knows the print side best.'], ['sig', 'Best regards,\nMe']] },
+      { who: 'maria', when: '3 days ago', to: ['me'], body: [['p', 'Hi,'], ['p', "Tom's notes on the moodboard, below. I agree with all three: shall we go with them?"], ['p', 'Maria']], forward: TOM },
+    ],
+  },
+  bare: {
+    label: 'Nothing written over it', subject: 'Moodboard for the new site',
+    thread: [
+      { who: 'me', when: '5 days ago', to: ['maria'], body: [['p', 'Hi Maria,'], ['p', 'Could you ask Tom to look at the moodboard before Friday? He knows the print side best.'], ['sig', 'Best regards,\nMe']] },
+      { who: 'maria', when: '3 days ago', to: ['me'], body: [], forward: TOM },
+    ],
+  },
+  deep: {
+    label: 'A forward of a forward', subject: 'Brochures for the launch',
+    thread: [
+      { who: 'maria', when: '2 days ago', to: ['me'], cc: ['tom'], body: [['p', "Tom's forward of the printer's quote, below. It's more than we planned for: could we do 300?"], ['p', 'Maria']],
+        forward: { who: 'tom', when: '3 days ago', sent: 'Sunday, 13 December 2026, 09:40', to: ['maria'], subject: 'Fwd: Quote: brochures A5',
+          body: [['p', 'Maria,'], ['p', "The printer's quote, below. Higher than last year's: the paper, mostly."], ['p', 'Tom']],
+          forward: { who: 'lukas', when: '4 days ago', sent: 'Saturday, 12 December 2026, 14:05', to: ['tom'], subject: 'Quote: brochures A5',
+            body: [['p', 'Hello Tom,'], ['p', 'As promised: 500 brochures, A5, 24 pages on 150 g matt paper, €1,240 without VAT, ready ten working days after the proofs are approved.'], ['sig', 'Best regards,\nLukas Horák\nTlačiareň Horák']] } } },
+    ],
+  },
+  mine: {
+    label: 'Mine', subject: 'Chata cez Silvestra',
+    thread: [
+      { who: 'jana', when: '2 days ago', to: ['me'], body: [['p', 'Ahoj, nemáš cestu na chatu? Peter mi ju neposlal.'], ['p', 'J.']] },
+      { who: 'me', when: 'Yesterday', to: ['jana'], body: [['p', 'Ahoj Jana,'], ['p', 'posielam Petrovu správu s cestou, posledný úsek je bez signálu.'], ['sig', 'S pozdravom,\nMe']],
+        forward: { who: 'peter', when: '4 days ago', sent: 'Saturday, 12 December 2026, 19:22', to: ['me', 'jana'], cc: [], subject: 'Chata cez Silvestra',
+          body: [['p', 'Čau,'], ['p', 'chata je na Silvestra voľná, takže to platí. Kľúče si vyzdvihnem v piatok. Za Ždiarom doľava, potom 3 km po lesnej ceste až k rampe.'], ['p', 'Zober si snežnice!'], ['p', 'Peter']] } },
+    ],
+  },
+  attachment: {
+    label: 'With its attachment', subject: 'Faktúra 2026/11',
+    thread: [
+      { who: 'jana', when: 'Today', to: ['me'], body: [['p', 'This came to me, but it’s yours: they mixed up our addresses.'], ['p', 'Jana']],
+        forward: { who: 'office', when: '2 days ago', sent: 'Monday, 14 December 2026, 08:00', to: ['jana'], subject: 'Faktúra 2026/11',
+          body: [['p', 'Dobrý deň,'], ['p', 'v prílohe Vám posielame faktúru za november so splatnosťou 14 dní.'], ['sig', 'S pozdravom,\nÚčtovníctvo Kováč']],
+          attachment: { name: 'faktura-2026-11.pdf', size: '84 KB · Not downloaded' } } },
+    ],
+  },
+};
+
+// MARK: The ways
+
+const WAYS = [
+  { key: 'now', name: 'Now', blurb: 'As the app is: the forward in her text, its header lines as text, then its words, as hers are.',
+    caption: '<b>Now.</b> The forward is part of Maria’s text: Gmail’s “Forwarded message” line and the header’s lines, muted, then Tom’s words in her type. Nothing says where her message ends and his begins but those lines, and a thread’s keys see one message.' },
+  { key: 'line', name: 'Line and label', blurb: 'TASK.md’s idea: its own sheet under hers, a line from hers down to it and “Forwarded” beside the line.',
+    caption: '<b>Line and label.</b> Tom’s message on a sheet of its own, as wide as hers, its writer in the margin as a message’s is. A short line runs down from her sheet to his, in line with the text, “Forwarded” beside it. The gap is wider than between two messages (46, not 16), so it reads as a join, not a reply.' },
+  { key: 'stapled', name: 'Stapled', blurb: 'Tucked a little under hers, narrower and a hair askew, a staple across the join.',
+    caption: '<b>Stapled.</b> The forward is a sheet stapled behind hers: a step narrower (26 in each side), its top tucked under her sheet’s bottom edge, turned a third of a degree, a staple across the join. Read as paper, it’s plainly hers, carried along; the slant is the one place the app’s paper isn’t square.' },
+  { key: 'tab', name: 'Tab', blurb: 'Hanging from hers by a tab, as a folder’s: “Forwarded by Maria” on the tab, the tab tucked under her sheet.',
+    caption: '<b>Tab.</b> The forward’s sheet has a tab at its top left, as a folder’s, in its own paper, that rises to her sheet and tucks under it: “Forwarded by Maria” on the tab says what it is and whose it was. No line to draw, and the tab is where a click could fold the forward away.' },
+  { key: 'slip', name: 'Memo slip', blurb: 'A narrower slip, its memo headed “Forwarded”, pinned to hers by a short thread in the middle.',
+    caption: '<b>Memo slip.</b> The forward as an office memo: a slip narrower than her sheet (44 in each side), its memo headed FORWARDED in spaced capitals over the rows (From, Sent, To, the subject), the rows and hairline as every memo’s. A short thread with a pin at each end joins the middle of her sheet’s bottom to the slip’s top.' },
+  { key: 'elbow', name: 'Elbow', blurb: 'Indented a step, a line from her picture down the margin and across to his: a branch off her message.',
+    caption: '<b>Elbow.</b> The forward is a branch of her message: indented 72, a line from under her picture down the margin, turning into it at its first line, where Tom’s picture (smaller) is. His name and when are over the sheet, after “Forwarded”. Two deep, the second branch steps in again: the depth is drawn, not just said.' },
+  { key: 'enclosed', name: 'Enclosed', blurb: 'Inside her sheet: a smaller sheet lying on hers, under her text, its memo with his picture.',
+    caption: '<b>Enclosed.</b> The forward is inside her message, a smaller sheet lying on hers under her text (as a letter’s enclosure), with a shadow of its own. Who wrote it is in its memo, his picture before his name, since the margin is hers. The thread’s column has one message where there is one; j and k still stop on the enclosure.' },
+  { key: 'folded', name: 'Folded', blurb: 'One sheet with a crease across it: hers above, the forward below in its own paper, “Forwarded” on the crease.',
+    caption: '<b>Folded.</b> Her message and the forward are one sheet folded across: hers above the crease, his below it in its own paper, “Forwarded” on a label over the crease. Joined as closely as paper can be, so nothing needs a line; his writer is in the margin beside his part.' },
+];
+
+// MARK: State
+
+const DEFAULTS = { way: 'line', theme: 'light', size: 'main', paper: 'cream', text: '20', memo: 'full', margin: 'writer', case: 'note', cur: -1 };
+const state = Object.assign({}, DEFAULTS, JSON.parse(localStorage.getItem('forwarded') || '{}'));
+for (const part of location.hash.slice(1).split('&')) {
+  const [k, v] = part.split('=');
+  if (k in DEFAULTS && v) state[k] = v;
+}
+const save = () => {
+  localStorage.setItem('forwarded', JSON.stringify(state));
+  history.replaceState(null, '', `#way=${state.way}&case=${state.case}`);
+};
+
+// MARK: Pieces
+
+function body(parts, small) {
+  if (!parts.length) return '';
+  const html = parts.map(([kind, v]) =>
+    kind === 'ol' ? `<ol>${v.map(x => `<li>${x}</li>`).join('')}</ol>` :
+    kind === 'sig' ? `<p class="sig">--\n${v}</p>` : `<p>${v}</p>`).join('');
+  return small ? `<div class="small">${html}</div>` : html;
+}
+
+// A message's memo, as the app has it: To and Cc ("you" first).
+function memo(m, alone) {
+  const order = list => [...list].sort((a, b) => (b === 'me') - (a === 'me'));
+  const row = (k, list) => list && list.length ? `<span class="k">${k}</span><span class="v">${order(list).map(named).join(', ')}</span>` : '';
+  return `<div class="memo ${alone ? 'alone' : ''}"><div class="rows">${row('To', m.to)}${row('Cc', m.cc)}</div></div>`;
+}
+
+// The forward's memo: its rows, as a message's memo; the heading for the memo slip.
+function fwdMemo(f, subject, opts = {}) {
+  const p = PEOPLE[f.who];
+  const full = state.memo === 'full' || state.margin === 'nobody' || opts.from;
+  const rows = [];
+  if (full) {
+    const pic = opts.picture ? face(f.who, 22, 'mini') : '';
+    const addr = p.stranger ? ` <span class="addr">${p.addr}</span>` : '';
+    rows.push(['From', `${pic}${p.name}${addr}`]);
+    rows.push(['Sent', f.sent]);
+  }
+  rows.push(['To', [...f.to].sort((a, b) => (b === 'me') - (a === 'me')).map(named).join(', ')]);
+  if (f.cc && f.cc.length) rows.push(['Cc', f.cc.map(named).join(', ')]);
+  if (f.subject && f.subject !== subject) rows.push(['Subject', f.subject]);
+  const head = opts.head ? `<div class="head">${svg('forward', 2.2)}Forwarded</div>` : '';
+  return `<div class="memo">${head}<div class="rows">${rows.map(([k, v]) => `<span class="k">${k}</span><span class="v">${v}</span>`).join('')}</div></div>`;
+}
+
+function attachment(a) {
+  if (!a) return '';
+  return `<div class="att-title">${svg('paperclip')}1 attachment</div>
+    <div class="att">${svg('file', 1.8)}<div><div class="n">${a.name}</div><div class="s">${a.size}</div></div><span class="go">Download and open</span></div>`;
+}
+
+// Who wrote it, beside its sheet (the main window), or over it with the picture alone in the
+// margin (a message's own window).
+function who(person, when, extra = '') {
+  const p = PEOPLE[person];
+  return `<div class="who">${face(person)}<b>${person === 'me' ? 'Me' : p.name}</b><span>${when}</span>${extra}</div>
+    <div class="line"><b>${person === 'me' ? 'Me' : p.name}</b><i>·</i><span>${when}</span></div>
+    <div class="pic-at">${face(person, 36)}</div>`;
+}
+
+// The gold dot beside the first line of the current message: its memo's (pulled up 10 into the
+// sheet's padding), or its text's.
+const dot = (top = 34 - 10 + (24.15 - 8) / 2) => `<span class="dot-at" style="top:${top}px"></span>`;
+
+// MARK: The thread, each way
+
+function render() {
+  const c = CASES[state.case];
+  const small = state.text === '18';
+  const nobody = state.margin === 'nobody';
+  // The stops j and k make: each message, then each forward in it.
+  const stops = [];
+  c.thread.forEach((m, i) => {
+    stops.push(`m${i}`);
+    let f = m.forward, depth = 0;
+    while (f) { stops.push(`m${i}f${depth}`); f = f.forward; depth++; }
+  });
+  if (state.way === 'now') for (let i = stops.length - 1; i >= 0; i--) if (stops[i].includes('f')) stops.splice(i, 1);
+  let cur = Number(state.cur);
+  if (!(cur >= 0 && cur < stops.length)) cur = stops.findIndex(s => s === `m${c.thread.length - 1}`);
+  state.cur = cur;
+  const isCur = id => stops[cur] === id;
+
+  const out = [];
+  c.thread.forEach((m, i) => {
+    const mine = m.who === 'me';
+    const id = `m${i}`;
+    const alone = !m.body.length && state.way !== 'now';
+    const own = memo(m, alone) + body(m.body);
+    if (state.way === 'now') {
+      out.push(`<div class="sw ${mine ? 'mine' : ''}" data-stop="${id}">${who(m.who, m.when)}
+        <div class="sheet">${isCur(id) ? dot() : ''}${own}${m.forward ? asText(m.forward, c.subject) : ''}</div></div>`);
+      return;
+    }
+    if (!m.forward) {
+      out.push(`<div class="sw ${mine ? 'mine' : ''}" data-stop="${id}">${who(m.who, m.when)}<div class="sheet">${isCur(id) ? dot() : ''}${own}</div></div>`);
+      return;
+    }
+    out.push(WAY_RENDER[state.way](m, i, { c, small, nobody, isCur, mine, own }));
+  });
+  return out.join('');
+}
+
+// Now: the forward as text in her message (rich/from_html.rs keeps Gmail's header lines).
+function asText(f, subject) {
+  const p = PEOPLE[f.who];
+  const lines = [`---------- Forwarded message ---------`, `From: ${p.name} &lt;${p.addr}&gt;`, `Date: ${f.sent}`,
+    `Subject: ${f.subject || subject}`, `To: ${f.to.map(w => w === 'me' ? 'Me &lt;me@example.com&gt;' : `${PEOPLE[w].name} &lt;${PEOPLE[w].addr}&gt;`).join(', ')}`];
+  return `<p class="as-text" style="margin-top:16px">${lines.join('<br>')}</p>${body(f.body)}${attachment(f.attachment)}${f.forward ? asText(f.forward, subject) : ''}`;
+}
+
+// The forward's own sheet: its memo, its text, its attachment, and the dot when it's current.
+function fwdSheet(f, id, x, opts = {}) {
+  const paper = 'fwd-paper';
+  return `<div class="sheet ${paper} ${opts.cls || ''}">${x.isCur(id) ? dot(opts.dotTop) : ''}${opts.before || ''}${fwdMemo(f, x.c.subject, opts)}${body(f.body, x.small)}${attachment(f.attachment)}${opts.after || ''}</div>`;
+}
+const writer = (f, x, extra) => x.nobody ? '' : who(f.who, f.when, extra);
+const fwdIcon = () => svg('forward', 2.2);
+
+const WAY_RENDER = {
+  line(m, i, x) {
+    let html = `<div class="sw ${x.mine ? 'mine' : ''}" data-stop="m${i}">${who(m.who, m.when)}<div class="sheet">${x.isCur(`m${i}`) ? dot() : ''}${x.own}</div></div>`;
+    let f = m.forward, d = 0, by = m.who;
+    while (f) {
+      html += `<div class="join-line"><span class="lbl">${fwdIcon()}Forwarded${by !== 'me' && x.c.thread.length ? ` by ${PEOPLE[by].name.split(' ')[0]}` : ''}</span></div>
+        <div class="sw" data-stop="m${i}f${d}">${writer(f, x)}${fwdSheet(f, `m${i}f${d}`, x)}</div>`;
+      by = f.who; f = f.forward; d++;
+    }
+    return html;
+  },
+  stapled(m, i, x) {
+    const staple = d => `<span class="staple" style="left:${100 + d * 12}px"></span>`;
+    let html = `<div class="sw over ${x.mine ? 'mine' : ''}" data-stop="m${i}" style="z-index:9">${who(m.who, m.when)}<div class="sheet">${x.isCur(`m${i}`) ? dot() : ''}${x.own}</div>${staple(0)}</div>`;
+    let f = m.forward, d = 0;
+    while (f) {
+      const next = f.forward ? staple(d + 1) : '';
+      html += `<div class="sw stapled" data-stop="m${i}f${d}" style="z-index:${8 - d};margin-left:${d * 26}px;margin-right:${d * 26}px">${writer(f, x)}
+        ${fwdSheet(f, `m${i}f${d}`, x, { dotTop: 50 - 10 + (24.15 - 8) / 2, before: `<span class="tag-corner">${fwdIcon()}Forwarded</span>` })}${next}</div>`;
+      f = f.forward; d++;
+    }
+    return html;
+  },
+  tab(m, i, x) {
+    let html = `<div class="sw over ${x.mine ? 'mine' : ''}" data-stop="m${i}" style="z-index:9">${who(m.who, m.when)}<div class="sheet">${x.isCur(`m${i}`) ? dot() : ''}${x.own}</div></div>`;
+    let f = m.forward, d = 0, by = m.who;
+    while (f) {
+      const byName = by === 'me' ? 'me' : PEOPLE[by].name.split(' ')[0];
+      html += `<div class="sw tabbed" data-stop="m${i}f${d}" style="z-index:${8 - d};margin-top:${-16 - 8}px">
+        <span class="tab-fwd">${fwdIcon()}Forwarded by ${byName}</span>${writer(f, x)}${fwdSheet(f, `m${i}f${d}`, x)}</div>`;
+      by = f.who; f = f.forward; d++;
+    }
+    return html;
+  },
+  slip(m, i, x) {
+    let html = `<div class="sw ${x.mine ? 'mine' : ''}" data-stop="m${i}">${who(m.who, m.when)}<div class="sheet">${x.isCur(`m${i}`) ? dot() : ''}${x.own}</div></div>`;
+    let f = m.forward, d = 0;
+    while (f) {
+      html += `<div class="pin" style="margin-top:-16px"><i></i><i></i></div>
+        <div class="sw slip" data-stop="m${i}f${d}" style="margin-left:${d * 44}px;margin-right:${d * 44}px">${writer(f, x)}${fwdSheet(f, `m${i}f${d}`, x, { head: true, dotTop: 34 - 10 + (18 - 8) / 2 })}</div>`;
+      f = f.forward; d++;
+    }
+    return html;
+  },
+  elbow(m, i, x) {
+    let html = `<div class="sw ${x.mine ? 'mine' : ''}" data-stop="m${i}">${who(m.who, m.when)}<div class="sheet">${x.isCur(`m${i}`) ? dot() : ''}${x.own}</div></div>`;
+    let f = m.forward, d = 0, by = m.who;
+    while (f) {
+      const byName = by === 'me' ? 'me' : PEOPLE[by].name.split(' ')[0];
+      const p = PEOPLE[f.who];
+      html += `<div class="sw elbowed" data-stop="m${i}f${d}" data-elbow="1" style="margin-left:${72 * (d + 1)}px">
+        <div class="line"><span class="lbl">${svg('corner', 2.2)}Forwarded by ${byName}</span><i>·</i><b>${p.name}</b><i>·</i><span>${f.when}</span></div>
+        <div class="elbow-pic">${face(f.who, 38)}</div>
+        ${fwdSheet(f, `m${i}f${d}`, x, { from: true })}</div>`;
+      by = f.who; f = f.forward; d++;
+    }
+    return html;
+  },
+  enclosed(m, i, x) {
+    const inner = (f, d) => {
+      if (!f) return '';
+      const id = `m${i}f${d}`;
+      return `<div class="insert" data-stop="${id}">${x.isCur(id) ? dot(30 - 6 + (24.15 - 8) / 2) : ''}
+        ${fwdMemo(f, x.c.subject, { from: true, picture: true })}${body(f.body, x.small)}${attachment(f.attachment)}${inner(f.forward, d + 1)}</div>`;
+    };
+    return `<div class="sw ${x.mine ? 'mine' : ''}" data-stop="m${i}">${who(m.who, m.when)}
+      <div class="sheet">${x.isCur(`m${i}`) ? dot() : ''}${x.own}${inner(m.forward, 0)}</div></div>`;
+  },
+  folded(m, i, x) {
+    let parts = `<div class="sheet top">${x.isCur(`m${i}`) ? dot() : ''}${x.own}</div>`;
+    let f = m.forward, d = 0;
+    while (f) {
+      parts += `<div class="crease"><span class="lbl">${fwdIcon()}Forwarded</span></div>
+        <div class="fwd-part" data-stop="m${i}f${d}" style="position:relative">${x.nobody ? '' : `<div class="who" style="top:50px">${face(f.who)}<b>${PEOPLE[f.who].name}</b><span>${f.when}</span></div>`}
+        ${fwdSheet(f, `m${i}f${d}`, x, { cls: 'bottom', dotTop: 40 - 10 + (24.15 - 8) / 2 })}</div>`;
+      f = f.forward; d++;
+    }
+    return `<div class="sw ${x.mine ? 'mine' : ''}" data-stop="m${i}">${who(m.who, m.when)}<div class="folded-sheet">${parts}</div></div>`;
+  },
+};
+
+// MARK: The window
+
+function windowHtml() {
+  const c = CASES[state.case];
+  const main = state.size === 'main';
+  const [w, h] = main ? [1280, 1050] : [1000, 820];
+  const col = main ? 880 : 820;
+  const bar = main
+    ? `<div class="lights"><i></i><i></i><i></i></div>
+       <span class="back">${svg('chevronLeft')}Inbox</span>
+       <div class="tabs"><span class="tab open">Inbox</span><span class="tab">Writings</span><span class="tab">News</span><span class="tab">Contacts</span></div>
+       <div class="icons"><span>${svg('search')}</span><span>${svg('pen')}</span><span>${svg('more')}</span></div>`
+    : `<div class="lights"><i></i><i></i><i></i></div>`;
+  const drawers = main ? `<div class="mist"></div><div class="drawers">
+      <span class="dr" style="left:404px">Archive <kbd>A</kbd></span>
+      <span class="dr open" style="left:521px">Sort through <span class="cnt yellow">10</span><kbd>S</kbd></span>
+      <span class="dr" style="left:709px">Get back to <span class="cnt red">1</span><kbd>D</kbd></span>
+      <span class="dr ic" style="right:156px">${svg('ban')}<kbd>E</kbd></span>
+      <span class="dr ic" style="right:78px">${svg('shield')}<kbd>X</kbd></span>
+      <span class="dr ic" style="right:0">${svg('trash')}<kbd>T</kbd></span></div>` : '';
+  return { w, h, html: `<div class="win ${main ? '' : 'own'}" style="width:${w}px;height:${h}px">
+    <div class="bar">${bar}</div>
+    <div class="page"><div class="scroll"><div class="col" style="width:${col}px">
+      <h1 class="subject">${c.subject}</h1>${render()}</div></div>${drawers}</div></div>` };
+}
+
+function apply() {
+  const t = THEMES[state.theme];
+  document.body.classList.toggle('dark-ui', state.theme === 'dark');
+  const { w, h, html } = windowHtml();
+  const fit = document.getElementById('fit');
+  fit.innerHTML = html;
+  const win = fit.firstElementChild;
+  for (const [k, v] of Object.entries(t)) win.style.setProperty(`--${k}`, v);
+  win.style.setProperty('--fwd-paper', state.paper === 'white' ? t.sheet : t[state.paper]);
+  win.style.setProperty('--fwd-ink', t[`ink-${state.paper}`]);
+  win.style.setProperty('--fwd-line', t[`line-${state.paper}`]);
+  const scale = Math.min(1, fit.clientWidth / w);
+  win.style.transform = `scale(${scale})`;
+  fit.style.height = `${h * scale}px`;
+  apartInMargin(win);
+  drawElbows(win);
+  // The current message a little above the middle of the page, as the app glides to it.
+  const scroll = win.querySelector('.scroll');
+  scroll.style.scrollBehavior = 'auto';
+  const current = win.querySelector('.dot-at');
+  if (current) {
+    const top = current.getBoundingClientRect().top - scroll.getBoundingClientRect().top;
+    scroll.scrollTop = Math.max(0, scroll.scrollTop + top / scale - 220);
+  }
+  scroll.style.scrollBehavior = '';
+
+  for (const id of ['theme', 'size', 'paper', 'text', 'memo', 'margin'])
+    for (const b of document.querySelectorAll(`#${id} button`)) b.classList.toggle('on', b.dataset.v === state[id]);
+  document.getElementById('nav').innerHTML = `<p class="intro">A forward as <b>another message in the thread</b>, on a sheet of its own, in a style of its own: seven ways it’s joined to the message it came in.</p>` +
+    WAYS.map((way, n) => `<button class="item ${way.key === state.way ? 'on' : ''}" data-way="${way.key}">
+      <div class="top"><span class="num">${n === 0 ? '·' : n}</span><span class="name">${way.name}</span></div><p>${way.blurb}</p></button>`).join('');
+  document.getElementById('cases').innerHTML = `<span class="label">Case:</span><span class="segmented" id="case">${Object.entries(CASES).map(([k, c], n) =>
+    `<button data-v="${k}" class="${k === state.case ? 'on' : ''}">${n + 1} ${c.label}</button>`).join('')}</span>`;
+  document.getElementById('caption').innerHTML = WAYS.find(w => w.key === state.way).caption + NOTES;
+  save();
+}
+
+// Who wrote each message, in the margin, kept 16 apart: a forward joined close under a short
+// message would put its writer over the message's.
+function apartInMargin(win) {
+  const scale = win.getBoundingClientRect().width / win.offsetWidth;
+  let bottom = -Infinity;
+  for (const block of win.querySelectorAll('.who')) {
+    const box = block.getBoundingClientRect();
+    if (!box.width || block.closest('.mine')) continue;
+    const top = box.top / scale;
+    if (top < bottom + 16) block.style.marginTop = `${bottom + 16 - top}px`;
+    bottom = block.getBoundingClientRect().bottom / scale;
+  }
+}
+
+// Elbows: from under the picture of the message it came in (or of the forward it's in) down the
+// margin to the forward's first line.
+function drawElbows(win) {
+  for (const sw of win.querySelectorAll('[data-elbow]')) {
+    const prev = sw.previousElementSibling;
+    const pic = [...prev.querySelectorAll('.elbow-pic .face, .who .face, .pic-at .face')]
+      .find(face => face.getBoundingClientRect().width > 0);
+    if (!pic) continue;
+    // Under the whole of who wrote it, in the main window; under the picture alone otherwise.
+    const block = pic.closest('.who') && getComputedStyle(pic.closest('.who')).display !== 'none'
+      ? pic.closest('.who') : pic;
+    const scale = win.getBoundingClientRect().width / win.offsetWidth;
+    const swBox = sw.getBoundingClientRect(), picBox = pic.getBoundingClientRect();
+    const own = sw.querySelector('.elbow-pic').getBoundingClientRect();
+    const x = (picBox.left + picBox.width / 2 - swBox.left) / scale;
+    const top = (block.getBoundingClientRect().bottom + 10 - swBox.top) / scale;
+    const y = (own.top + own.height / 2 - swBox.top) / scale;
+    const right = (own.left - 6 - swBox.left) / scale;
+    const e = document.createElement('div');
+    e.className = 'elbow';
+    Object.assign(e.style, { left: `${x - 1}px`, top: `${top}px`, width: `${right - x + 1}px`, height: `${y - top + 1}px` });
+    sw.appendChild(e);
+  }
+}
+
+const NOTES = `<ul>
+  <li><b>In every way</b> the forward is a stop for j and k (the gold dot), as a message is, and r, f, a and the rest act on the message it came in: it isn’t a message of its own, here or on the server. Its writer’s picture and name come from Contacts when the address is a contact’s (Tom’s), and the address shows when it isn’t (the printer’s, the accountant’s).</li>
+  <li><b>Found</b> as the forwarded-sheets branch finds it (rich/forward.rs): Gmail’s, HEY’s and ours, Thunderbird’s, Apple Mail’s in English and Slovak, Outlook’s headers when the subject says Fw:, and never inside what a reply quotes. Her list row’s preview is her own words, not the forward’s header.</li>
+  <li><b>Mine</b> (case 4): my note is on the right, as mine is; Peter’s words on the left, as his, in every way that has a margin for him.</li>
+  <li><b>The subject</b> row shows only where the forward’s isn’t the thread’s (“Fwd: Quote: brochures A5” under “Brochures for the launch”).</li>
+</ul>`;
+
+// MARK: Input
+
+document.querySelector('header').addEventListener('click', e => {
+  const b = e.target.closest('button');
+  if (!b) return;
+  const group = b.parentElement.id;
+  if (group in DEFAULTS) { state[group] = b.dataset.v; apply(); }
+});
+document.getElementById('cases').addEventListener('click', e => {
+  const b = e.target.closest('button');
+  if (b) { state.case = b.dataset.v; state.cur = -1; apply(); }
+});
+document.getElementById('nav').addEventListener('click', e => {
+  const b = e.target.closest('[data-way]');
+  if (b) { state.way = b.dataset.way; state.cur = -1; apply(); }
+});
+document.addEventListener('keydown', e => {
+  if (e.metaKey || e.ctrlKey || e.altKey) return;
+  const ways = WAYS.map(w => w.key), cases = Object.keys(CASES);
+  const k = e.key.toLowerCase();
+  if (k === 'arrowright' || k === 'arrowleft') {
+    const n = ways.indexOf(state.way) + (k === 'arrowright' ? 1 : -1);
+    state.way = ways[(n + ways.length) % ways.length]; state.cur = -1;
+  } else if (/^[1-5]$/.test(k)) { state.case = cases[Number(k) - 1]; state.cur = -1; }
+  else if (k === 'j' || k === 'k') {
+    const stops = document.querySelectorAll('#fit [data-stop]').length;
+    state.cur = Math.max(0, Math.min(stops - 1, Number(state.cur) + (k === 'j' ? 1 : -1)));
+  } else if (k === 'p') { const p = ['cream', 'blue', 'white']; state.paper = p[(p.indexOf(state.paper) + 1) % 3]; }
+  else if (k === 't') state.theme = state.theme === 'light' ? 'dark' : 'light';
+  else return;
+  e.preventDefault();
+  apply();
+});
+document.getElementById('fit').addEventListener('click', e => {
+  const stop = e.target.closest('[data-stop]');
+  if (!stop) return;
+  const all = [...document.querySelectorAll('#fit [data-stop]')];
+  const n = all.indexOf(stop);
+  if (n >= 0 && n !== Number(state.cur)) { state.cur = n; apply(); }
+});
+addEventListener('resize', apply);
+new ResizeObserver(() => document.documentElement.style.setProperty('--header', `${document.querySelector('header').offsetHeight}px`)).observe(document.querySelector('header'));
+document.fonts.ready.then(apply);
+apply();
+</script>
+</body>
+</html>

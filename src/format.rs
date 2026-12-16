@@ -100,6 +100,25 @@ pub fn forward_subject(subject: &str) -> String {
     prefixed("Fwd:", subject)
 }
 
+/// A subject without the `Re:` and `Fwd:` before it (as many as there are, in the languages mail
+/// comes in here: `Fw:`, `AW:`, `WG:`, `PD:`, `TR:`, `SV:`), trimmed.
+pub fn bare_subject(subject: &str) -> &str {
+    let mut subject = subject.trim();
+    'strip: loop {
+        let lowercase = subject.to_lowercase();
+        for prefix in ["re", "fwd", "fw", "aw", "wg", "pd", "tr", "sv"] {
+            if let Some(rest) = lowercase.strip_prefix(prefix)
+                && rest.trim_start().starts_with(':')
+            {
+                let colon = subject.len() - rest.trim_start().len();
+                subject = subject[colon + 1..].trim_start();
+                continue 'strip;
+            }
+        }
+        return subject;
+    }
+}
+
 fn prefixed(prefix: &str, subject: &str) -> String {
     let subject = subject.trim();
     let lowercase = subject.to_lowercase();
@@ -282,6 +301,17 @@ mod tests {
         assert_eq!(size(999), "999 bytes");
         assert_eq!(size(12_400), "12 KB");
         assert_eq!(size(1_450_000), "1.4 MB");
+    }
+
+    #[test]
+    fn a_bare_subject_has_no_re_or_fwd() {
+        assert_eq!(
+            bare_subject("Fwd: Quote: brochures A5"),
+            "Quote: brochures A5"
+        );
+        assert_eq!(bare_subject(" RE : Fw: AW:Ahoj "), "Ahoj");
+        assert_eq!(bare_subject("Refund"), "Refund");
+        assert_eq!(bare_subject("Trip: Wien"), "Trip: Wien");
     }
 
     #[test]

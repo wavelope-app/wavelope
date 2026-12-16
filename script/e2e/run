@@ -89,8 +89,41 @@ same_thread() {
 selected() { grep -o 'selected email [0-9]*' "$log" | tail -1 | grep -o '[0-9]*$'; }
 selected_is() { [[ "$(selected)" == "$1" ]]; }
 selected_subject() { sql "select subject from emails where id = $(selected)"; }
+# selection_moved_from <id>: the list selected another message since <id>.
+selection_moved_from() { [[ "$(selected)" != "$1" ]]; }
+# select_down <id>: g, then j down the list shown until message <id> is selected (15 rows at most).
+select_down() {
+  local before row
+  key $KEY_G
+  sleep 0.3
+  for ((row = 0; row < 15; row++)); do
+    selected_is "$1" && return 0
+    before=$(selected)
+    key $KEY_J
+    wait_for 2 selection_moved_from "$before" || return 1
+  done
+  selected_is "$1"
+}
 selected_subject_is() { [[ "$(selected_subject)" == "$1" ]]; }
 not_logged_since() { ! log_since "$1"; }
+# The app's badge in the Dock (dock.rs), as LaunchServices has it: nothing for none. What
+# lsappinfo said each time is kept beside the scenario's log (dock.txt). `-only StatusLabel`
+# gives nothing, so it's the whole of the app's info, then its line:
+# `"StatusLabel"={ "label"="5" }`.
+dock_badge() {
+  local asn info
+  asn=$(lsappinfo find pid="$app_pid" | grep -oE 'ASN:0x[0-9a-f]+-0x[0-9a-f]+')
+  info=$(lsappinfo info -long "$asn" | grep '^"StatusLabel"=')
+  printf '%s %s\n' "$asn" "${info:-(no StatusLabel)}" >>"$dir/dock.txt"
+  grep -oE '"label"="[^"]*"' <<<"$info" | cut -d'"' -f4
+}
+dock_badge_is() { [[ "$(dock_badge)" == "$1" ]]; }
+# What the badge counts: unread messages that came in to Sort through, but new senders'.
+unread_to_sort() {
+  sql "select count(*) from $MAIL e where e.mailbox = 'inbox' and e.role = 'received'
+    and not e.seen and not exists (select 1 from contact_addresses a
+      join contacts c on c.id = a.contact_id where a.id = e.from_address_id and not c.approved)"
+}
 log_since_matching() { tail -n "+$log_start" "$log" | grep -qE -- "$1"; } # an extended regex
 # glided <id>: since the mark, a message of the thread was drawn on its way up the page (in two
 # frames or more well below where it ended up), not where it ended up at once.
@@ -154,6 +187,14 @@ close_to() { local d=$(($1 - $2)); ((d <= 1 && d >= -1)) || { echo "    at $1, w
 file_log_has() { grep -qE "$1" "$(dirname "$db")/Waterway.log"; }
 # at <what>: where the app last logged it was drawn, "x,y" in the window ("date of email 3").
 at() { grep -o "$1 at [0-9]*,[0-9]*" "$log" | tail -1 | grep -o '[0-9]*,[0-9]*$'; }
+# drawn_below <what> <other>: the app last drew <what> below <other> (both logged where they
+# are).
+drawn_below() {
+  local thing other
+  thing=$(at "$1") other=$(at "$2")
+  [[ -n "$thing" && -n "$other" ]] && ((${thing#*,} > ${other#*,})) ||
+    { echo "    $1 at $thing, $2 at $other"; return 1; }
+}
 # side <mailbox> left|right: where that side of its drawer is, x in the window.
 side() { at "drawer $1's $2" | cut -d, -f1; }
 # The drawers along the bottom, left to right.
@@ -222,6 +263,9 @@ scenario_launch() {
   check "2 of them from senders not approved yet" \
     equals "$(sql "select count(*) from $MAIL e join contact_addresses a on a.id = e.from_address_id
       join contacts c on c.id = a.contact_id where e.mailbox = 'inbox' and not c.approved")" 2
+  check "5 unread in Sort through, the new senders' left out" equals "$(unread_to_sort)" 5
+  check "the Dock's badge says 5" wait_for 3 dock_badge_is 5
+  shot_screen 01a-dock-badge
   check "in Sort through, the newest is selected" \
     equals "$(selected_subject)" "[waterway] Build failed on main"
   check "the drawers are along the bottom of the page" wait_for 3 log_has "drawer archive at "
@@ -370,6 +414,7 @@ scenario_thread() {
   shot 05-thread
   check "its end on the page 3 seconds, the contract is read" \
     wait_for 5 log_has "email $contract seen after 3 s"
+  check "the Dock's badge one fewer, 4" wait_for 3 dock_badge_is 4
 
   step "In a thread, the column glides from message to message"
   key $KEY_K
@@ -417,6 +462,34 @@ scenario_thread() {
   check "its envelope flying back out of the Archive drawer" \
     wait_for 3 log_since "flew email $invoice back from archive"
   sleep 0.5
+  log_mark
+  key $KEY_ESCAPE
+  check "Escape: the list" wait_for 3 log_since "showed list"
+
+  step "What Maria forwards is folded under her note, on her sheet; j stops on it"
+  # Tested off screen too, with the mouse, m and a forward of a forward (src/ui_tests/forward.rs).
+  # Here, the column gliding to it in a real window.
+  moodboard=$(id_of "Moodboard for the new site")
+  check "g, then j down to Maria's moodboard" select_down "$moodboard"
+  log_mark
+  key $KEY_RETURN
+  check "Return opens it" wait_for 3 log_since "opened email $moodboard"
+  check "Tom's notes on a part of the sheet of their own" \
+    wait_for 3 log_has "part of forward 1 of email $moodboard at "
+  check "under her text" \
+    drawn_below "part of forward 1 of email $moodboard" "text of email $moodboard"
+  check "his text under its top" \
+    drawn_below "text of forward 1 of email $moodboard" "part of forward 1 of email $moodboard"
+  sleep 0.5
+  shot 05c-forward
+  log_mark
+  key $KEY_J
+  check "j: Tom's notes" wait_for 3 log_since "showed forward 1 of email $moodboard"
+  sleep 0.6
+  shot 05d-forward-current
+  log_mark
+  key $KEY_K
+  check "k: her note again" wait_for 3 log_since "showed email $moodboard in its thread"
   log_mark
   key $KEY_ESCAPE
   check "Escape: the list" wait_for 3 log_since "showed list"
@@ -1091,6 +1164,19 @@ scenario_dark() {
   check "in its thread" wait_for 3 log_since "showed thread of email $proposal_reply: 3 messages"
   sleep 0.6
   shot 16b-dark-thread
+  log_mark
+  key $KEY_ESCAPE
+  check "Escape: the list" wait_for 3 log_since "showed list"
+  key $KEY_1 cmd
+  check "⌘1, the inbox" wait_for 3 log_since "showed tab inbox"
+  moodboard=$(id_of "Moodboard for the new site")
+  check "g, then j down to Maria's moodboard" select_down "$moodboard"
+  log_mark
+  key $KEY_RETURN
+  check "Tom's notes, folded under hers, in the dark" \
+    wait_for 3 log_since "part of forward 1 of email $moodboard at "
+  sleep 0.6
+  shot 16c-dark-forward
 }
 
 scenario_search() {

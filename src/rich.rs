@@ -9,6 +9,7 @@
 //! in a browser; a line break in a paragraph is a line of its own, of the same kind.
 
 mod edit;
+mod forward;
 mod from_html;
 mod from_text;
 
@@ -18,6 +19,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::store::Email;
 
+pub use forward::Forward;
 pub use from_html::from_html;
 pub use from_text::{TextFormat, from_text};
 
