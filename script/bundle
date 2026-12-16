@@ -1,10 +1,8 @@
 #!/usr/bin/env bash
 # Builds a release Waterway.app in target/release/bundle.noindex/. The `.noindex` suffix keeps
-# Spotlight from listing the build next to the installed app. The build is the commit it's from
-# (`git describe`, `-dirty` with changes not committed), which the log's first line says
-# (src/app_log.rs).
-#   script/bundle            build the bundle
-#   script/bundle --install  also copy it to ~/Applications
+# Spotlight from listing the build next to the installed app. script/install puts it in
+# /Applications. The build is the commit it's from (`git describe`, `-dirty` with changes not
+# committed), which the log's first line says (src/app_log.rs).
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
@@ -45,10 +43,3 @@ codesign --force --sign - "$app" >/dev/null
 # Nor should "Open With" or Launch Services pick the build over the installed app.
 /System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister -u "$app" >/dev/null 2>&1 || true
 echo "built $app"
-
-if [[ "${1:-}" == "--install" ]]; then
-  mkdir -p "$HOME/Applications"
-  rm -rf "$HOME/Applications/Waterway.app"
-  cp -R "$app" "$HOME/Applications/"
-  echo "installed ~/Applications/Waterway.app"
-fi
