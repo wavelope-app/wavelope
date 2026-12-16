@@ -9,6 +9,8 @@
 //! (`Store::remote_content`): anyone can write my address on theirs, but only my domain's servers
 //! can make it pass DMARC. Only Fastmail's word is taken for now (`authserv_of`).
 
+use crate::headers;
+
 /// What the topmost Authentication-Results says of a message's From (`check`).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Dmarc {
@@ -30,12 +32,24 @@ pub fn authserv_of(server: &str) -> Option<&'static str> {
     (host == "fastmail.com" || host.ends_with(".fastmail.com")).then_some("messagingengine.com")
 }
 
+/// Whether a message from `from` with this header section (`headers.rs`) passed DMARC for its
+/// domain, by the word of the account's server at `server` (`authserv_of`), if it's taken.
+pub fn verdict(section: &str, server: &str, from: &str) -> Dmarc {
+    match authserv_of(server) {
+        Some(authserv) => check(
+            &headers::values(section, "Authentication-Results"),
+            authserv,
+            from,
+        ),
+        None => Dmarc::Not(format!("{server}'s word isn't taken")),
+    }
+}
+
 /// Whether a message from `from` passed DMARC for its domain: its `headers`, its
-/// Authentication-Results as they are in it (raw, topmost first, as JMAP's
-/// `header:Authentication-Results:all` gives them), the topmost written by `authserv` (the
-/// domain, or a host in it) and saying `dmarc=pass` for `from`'s domain, and no other DMARC
-/// result in it.
-pub fn check(headers: &[String], authserv: &str, from: &str) -> Dmarc {
+/// Authentication-Results as they are in it (raw, topmost first), the topmost written by
+/// `authserv` (the domain, or a host in it) and saying `dmarc=pass` for `from`'s domain, and no
+/// other DMARC result in it.
+pub fn check(headers: &[&str], authserv: &str, from: &str) -> Dmarc {
     let Some(top) = headers.first() else {
         return Dmarc::Not("no Authentication-Results".into());
     };
@@ -211,8 +225,7 @@ mod tests {
         state=0";
 
     fn checked(headers: &[&str], from: &str) -> Dmarc {
-        let headers: Vec<String> = headers.iter().map(ToString::to_string).collect();
-        check(&headers, "messagingengine.com", from)
+        check(headers, "messagingengine.com", from)
     }
 
     #[test]

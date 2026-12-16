@@ -590,6 +590,12 @@ pub(super) const MIGRATIONS: &[&str] = &[
     // an address of mine loads remote content only with 1; the sync asks again for what it has
     // of mine with none.
     "ALTER TABLE emails ADD COLUMN dmarc_pass INTEGER;",
+    // 25: A message's header section, as the server gave it (`headers.rs`): every field, in
+    // order, raw. None: not asked for yet (brought in before, or not from a server), which the
+    // sync asks for; empty: the server had none. What 24 kept is read from it now, as a message
+    // shows (`dmarc.rs`), so a rule that changes needs nothing asked again.
+    "ALTER TABLE emails DROP COLUMN dmarc_pass;
+     ALTER TABLE emails ADD COLUMN headers TEXT;",
 ];
 
 /// Takes the database to version `to` with `sql`, in one transaction, which it commits only if

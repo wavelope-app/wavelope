@@ -30,6 +30,7 @@ mod fold;
 mod fonts;
 mod format;
 mod glide;
+mod headers;
 mod help;
 mod hover_card;
 mod images;

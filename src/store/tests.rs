@@ -3897,31 +3897,45 @@ fn connecting_an_account_replaces_the_mail_here_and_keeps_me_and_my_settings() {
 }
 
 #[test]
-fn a_version_23_database_asks_the_server_whether_my_mail_passed_dmarc() {
+fn a_version_24_database_asks_the_server_for_its_mails_headers() {
     let connection = Connection::open_in_memory().unwrap();
     connection
         .execute_batch(&format!(
-            "{SCHEMA} {} PRAGMA user_version = 23;
+            "{SCHEMA} {} PRAGMA user_version = 24;
+             INSERT INTO sync_state (key, value) VALUES ('server', 'https://api.fastmail.com');
              INSERT INTO contacts (id, name, approved) VALUES (10, 'Jana', 1);
              INSERT INTO contact_addresses (id, address, contact_id, position)
              VALUES (10, 'jana@example.sk', 10, 0);
              INSERT INTO threads (id, mailbox) VALUES (1, 'inbox');
              INSERT INTO emails (id, thread_id, role, subject, received_at, from_address,
-                                 from_address_id, jmap_id)
-             VALUES (1, 1, 'received', 'Note to self', '2026-01-01T09:00:00Z', 'me@example.com',
-                     (SELECT id FROM contact_addresses WHERE address = 'me@example.com'), 'M1'),
-                    (2, 1, 'received', 'Hi', '2026-01-01T10:00:00Z', 'jana@example.sk', 10,
-                     'M2');",
-            MIGRATIONS[..22].join(" ")
+                                 from_address_id, jmap_id, dmarc_pass)
+             VALUES (1, 1, 'received', 'Hi', '2026-01-01T10:00:00Z', 'jana@example.sk', 10,
+                     'M2', NULL),
+                    (2, 1, 'received', 'Note to self', '2026-01-01T09:00:00Z', 'me@example.com',
+                     (SELECT id FROM contact_addresses WHERE address = 'me@example.com'), 'M1',
+                     0);",
+            MIGRATIONS[..23].join(" ")
         ))
         .unwrap();
     let store = Store::with_connection(connection, None).unwrap();
     let remote = |id: i64| store.remote_content(&store.email(EmailId(id)).unwrap().unwrap());
-    // Mine, not asked yet: nothing loads till the sync has asked. Jana's loads as it did.
-    assert_eq!(remote(1), RemoteContent::Blocked);
-    assert_eq!(remote(2), RemoteContent::Allowed);
+    // Mine: nothing loads till its headers are here. Jana's loads as it did.
+    assert_eq!(remote(2), RemoteContent::Blocked);
+    assert_eq!(remote(1), RemoteContent::Allowed);
+    // Asked for, mine first.
     assert_eq!(
-        store.unasked_dmarc_mine(10).unwrap(),
-        [(EmailId(1), "M1".parse().unwrap())]
+        store.without_headers(10).unwrap(),
+        [
+            (EmailId(2), "M1".parse().unwrap()),
+            (EmailId(1), "M2".parse().unwrap())
+        ]
     );
+    store
+        .set_headers(
+            EmailId(2),
+            "Authentication-Results: phl-mx-02.messagingengine.com; dmarc=pass \
+             header.from=example.com\r\n",
+        )
+        .unwrap();
+    assert_eq!(remote(2), RemoteContent::Allowed);
 }

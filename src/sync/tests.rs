@@ -123,7 +123,7 @@ impl Live {
             self.engine.initial(&client).unwrap();
         }
         self.engine.pull(&client).unwrap();
-        self.engine.ask_dmarc_of_mine(&client).unwrap();
+        self.engine.fetch_headers(&client).unwrap();
         self.engine.send_changes().unwrap();
     }
 
@@ -1301,78 +1301,54 @@ fn without_an_identity_to_read_the_username_is_my_address() {
 
 #[test]
 #[ignore = "needs the local JMAP server: script/stalwart test"]
-fn mail_from_my_address_loads_remote_content_only_when_the_server_says_it_passed_dmarc() {
-    let Some(mut live) = seeded() else { return };
-    // The server's word taken as Fastmail's is: the topmost Authentication-Results by a host
-    // under trusted.test (Stalwart writes none on mail imported, so the test's are the top).
-    live.engine.authserv = Some("trusted.test");
-    live.cycle();
+fn each_messages_headers_are_kept_and_asked_for_where_theyre_missing() {
+    let Some(mut live) = live() else { return };
     let inbox = live.mailbox("inbox");
-    let from_me = |subject: &str, results: &[&str]| {
-        let results: String = (results.iter())
-            .map(|result| format!("Authentication-Results: {result}\n"))
-            .collect();
-        format!(
-            "{results}From: Test <test@example.com>\nTo: test@example.com\nSubject: {subject}\n\
-             Message-ID: <{subject}@example.com>\nDate: Mon, 14 Dec 2026 09:00:00 +0000\n\n\
-             A note to myself.\n"
-        )
-    };
+    // Mail from me, with Fastmail's word that it passed at the top, a sender's own under it.
     live.deliver(
-        &from_me(
-            "Passed",
-            &[
-                "mx1.trusted.test;\n    dkim=pass header.d=example.com;\n    dmarc=pass \
-               (p=none) header.from=example.com",
-            ],
-        ),
-        &inbox,
-    );
-    live.deliver(
-        &from_me(
-            "Failed",
-            &["mx1.trusted.test; dmarc=fail header.from=example.com"],
-        ),
-        &inbox,
-    );
-    // Passed, says one under another server's: the sender's own, a lie.
-    live.deliver(
-        &from_me(
-            "Forged",
-            &[
-                "mx.example.org; dmarc=none",
-                "mx1.trusted.test; dmarc=pass header.from=example.com",
-            ],
-        ),
+        "Authentication-Results: phl-mx-02.messagingengine.com;\n    dkim=pass \
+         header.d=example.com;\n    dmarc=pass (p=none) header.from=example.com\n\
+         Authentication-Results: mx.example.org; dmarc=fail header.from=example.com\n\
+         From: Test <test@example.com>\nTo: test@example.com\nSubject: Passed\n\
+         Message-ID: <passed@example.com>\nDate: Mon, 14 Dec 2026 09:00:00 +0000\n\n\
+         A note to myself.\n",
         &inbox,
     );
     live.pass();
-    let remote = |live: &Live, subject: &str| {
-        let email = live.store.email(live.email(subject, "received")).unwrap();
-        live.store.remote_content(&email.unwrap())
-    };
-    assert_eq!(remote(&live, "Passed"), RemoteContent::Allowed);
-    assert_eq!(remote(&live, "Failed"), RemoteContent::Blocked);
-    assert_eq!(remote(&live, "Forged"), RemoteContent::Blocked);
-
-    // Brought in by an older Waterway, the server not asked: nothing loads until the sync asks,
-    // which it does as it goes on.
-    let forget = |live: &Live| {
+    let passed = live.email("Passed", "received");
+    let headers = |live: &Live| -> Option<String> {
         live.db()
-            .execute("UPDATE emails SET dmarc_pass = NULL", [])
-            .unwrap();
+            .query_row(
+                "SELECT headers FROM emails WHERE id = ?1",
+                [passed],
+                |row| row.get(0),
+            )
+            .unwrap()
     };
-    forget(&live);
-    assert_eq!(remote(&live, "Passed"), RemoteContent::Blocked);
+    // Kept as the server gave them, in order, folded as they were.
+    let kept = headers(&live).expect("kept");
+    assert_eq!(
+        crate::headers::values(&kept, "Authentication-Results"),
+        [
+            " phl-mx-02.messagingengine.com;\r\n    dkim=pass header.d=example.com;\r\n    \
+             dmarc=pass (p=none) header.from=example.com",
+            " mx.example.org; dmarc=fail header.from=example.com",
+        ]
+    );
+    assert_eq!(crate::headers::values(&kept, "Subject"), [" Passed"]);
+    // This server's word isn't taken, Fastmail's name at the top or not: nothing loads.
+    let remote = |live: &Live| {
+        let email = live.store.email(passed).unwrap().unwrap();
+        live.store.remote_content(&email)
+    };
+    assert_eq!(remote(&live), RemoteContent::Blocked);
+    // Brought in by an older Waterway, none kept: the sync asks for them as it goes on, the
+    // fixtures' too.
+    live.db()
+        .execute("UPDATE emails SET headers = NULL", [])
+        .unwrap();
+    assert!(!live.store.without_headers(100).unwrap().is_empty());
     live.pass();
-    assert_eq!(remote(&live, "Passed"), RemoteContent::Allowed);
-    assert_eq!(remote(&live, "Failed"), RemoteContent::Blocked);
-    assert_eq!(live.store.unasked_dmarc_mine(10).unwrap(), []);
-
-    // Another server's word isn't taken: nothing from my address loads.
-    live.engine.authserv = None;
-    forget(&live);
-    live.pass();
-    assert_eq!(remote(&live, "Passed"), RemoteContent::Blocked);
-    assert_eq!(live.store.unasked_dmarc_mine(10).unwrap(), []);
+    assert_eq!(headers(&live), Some(kept));
+    assert_eq!(live.store.without_headers(100).unwrap(), []);
 }

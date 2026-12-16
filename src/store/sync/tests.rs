@@ -62,7 +62,7 @@ fn server(id: &str, thread: &str, mailboxes: &[&str], from: &str, minutes: i64) 
         in_reply_to: None,
         references: String::new(),
         attachments: Vec::new(),
-        dmarc_pass: false,
+        headers: String::new(),
     }
 }
 
@@ -840,64 +840,99 @@ fn what_a_message_not_sent_says_of_itself() {
     );
 }
 
+/// A header section with Fastmail's Authentication-Results at its top, saying `dmarc` for
+/// `domain`, and a sender's own under it.
+fn fastmail_said(dmarc: &str, domain: &str) -> String {
+    format!(
+        "Received: from mx by compute\r\n\
+         Authentication-Results: phl-mx-02.messagingengine.com;\r\n    dkim=pass \
+         header.d={domain};\r\n    dmarc={dmarc} (p=none) header.from={domain};\r\n    \
+         spf=pass smtp.mailfrom=me@{domain}\r\n\
+         Authentication-Results: mx.example.org; dmarc=pass header.from={domain}\r\n\
+         From: me@{domain}\r\n"
+    )
+}
+
 #[test]
-fn mail_from_my_address_loads_remote_content_only_when_the_server_said_it_passed_dmarc() {
+fn mail_from_my_address_loads_remote_content_only_when_fastmail_said_it_passed_dmarc() {
     let (store, map) = store();
     store
         .set_identity(&Address::new("", "me@example.com"))
         .unwrap();
+    store
+        .set_sync_account(&SyncAccount::new(
+            "https://api.fastmail.com",
+            "me@example.com",
+        ))
+        .unwrap();
     let remote = |id: EmailId| store.remote_content(&store.email(id).unwrap().unwrap());
-    let dmarc_pass = |id: EmailId| -> Option<bool> {
+    let headers = |id: EmailId| -> Option<String> {
         store
             .connection
-            .query_row("SELECT dmarc_pass FROM emails WHERE id = ?1", [id], |row| {
+            .query_row("SELECT headers FROM emails WHERE id = ?1", [id], |row| {
                 row.get(0)
             })
             .unwrap()
     };
-    let mine = |id: &str, thread: &str, dmarc_pass: bool| ServerEmail {
-        dmarc_pass,
+    let mine = |id: &str, thread: &str, headers: String| ServerEmail {
+        headers,
         ..server(id, thread, &["I"], "me@example.com", 0)
     };
-    // Mine, passed: it loads.
-    let passed = import(&store, &map, &mine("M1", "X", true));
-    assert_eq!(dmarc_pass(passed), Some(true));
+    // Mine, passed: it loads. Its header section is kept as it came.
+    let passed = import(
+        &store,
+        &map,
+        &mine("M1", "X", fastmail_said("pass", "example.com")),
+    );
+    assert_eq!(headers(passed), Some(fastmail_said("pass", "example.com")));
     assert_eq!(remote(passed), RemoteContent::Allowed);
-    // Mine, not passed: nothing loads, as a stranger's doesn't.
-    let not = import(&store, &map, &mine("M2", "Y", false));
-    assert_eq!(dmarc_pass(not), Some(false));
-    assert_eq!(remote(not), RemoteContent::Blocked);
+    // Mine, not passed, or passed for another domain, or no word at all: nothing loads, as a
+    // stranger's doesn't.
+    let failed = import(
+        &store,
+        &map,
+        &mine("M2", "Y", fastmail_said("fail", "example.com")),
+    );
+    assert_eq!(remote(failed), RemoteContent::Blocked);
+    let other = import(
+        &store,
+        &map,
+        &mine("M3", "Z", fastmail_said("pass", "example.org")),
+    );
+    assert_eq!(remote(other), RemoteContent::Blocked);
+    let none = import(&store, &map, &mine("M4", "W", String::new()));
+    assert_eq!(remote(none), RemoteContent::Blocked);
     // Brought in again, what the server says now.
     assert_eq!(
         store
-            .import_server_email(&map, &mine("M2", "Y", true))
+            .import_server_email(&map, &mine("M2", "Y", fastmail_said("pass", "example.com")))
             .unwrap(),
-        Imported::Updated(not)
+        Imported::Updated(failed)
     );
-    assert_eq!(remote(not), RemoteContent::Allowed);
+    assert_eq!(remote(failed), RemoteContent::Allowed);
     // In Spam, nothing loads, passed or not.
     store
         .set_thread_state(
-            store.thread_of(not).unwrap().unwrap(),
+            store.thread_of(failed).unwrap().unwrap(),
             ThreadState::at(Mailbox::Junk),
         )
         .unwrap();
-    assert_eq!(remote(not), RemoteContent::Blocked);
+    assert_eq!(remote(failed), RemoteContent::Blocked);
     // A new sender's, passed: nothing either. Approving them is what loads theirs.
     let stranger = ServerEmail {
-        dmarc_pass: true,
-        ..server("M3", "Z", &["I"], "kevin@example.org", 0)
+        headers: fastmail_said("pass", "example.org"),
+        ..server("M5", "V", &["I"], "kevin@example.org", 0)
     };
     let stranger = import(&store, &map, &stranger);
     assert_eq!(remote(stranger), RemoteContent::Blocked);
 
-    // Brought in before the server was asked: nothing loads, and it's mine the sync asks about,
-    // from the server (not a stranger's, nor mine that's here alone).
+    // Brought in before its headers were kept: nothing loads till they're here. The sync asks
+    // for mine first, from the server (not mine that's here alone).
     store
         .connection
         .execute(
-            "UPDATE emails SET dmarc_pass = NULL WHERE id IN (?1, ?2)",
-            [passed, stranger],
+            "UPDATE emails SET headers = NULL WHERE id IN (?1, ?2)",
+            [stranger, passed],
         )
         .unwrap();
     let here_alone = store
@@ -921,13 +956,19 @@ fn mail_from_my_address_loads_remote_content_only_when_the_server_said_it_passed
             references: "",
         })
         .unwrap();
-    assert_eq!(dmarc_pass(here_alone), None);
+    assert_eq!(headers(here_alone), None);
     assert_eq!(remote(passed), RemoteContent::Blocked);
     assert_eq!(
-        store.unasked_dmarc_mine(10).unwrap(),
-        [(passed, "M1".parse().unwrap())]
+        store.without_headers(10).unwrap(),
+        [
+            (passed, "M1".parse().unwrap()),
+            (stranger, "M5".parse().unwrap())
+        ]
     );
-    store.set_dmarc_pass(passed, true).unwrap();
+    store
+        .set_headers(passed, &fastmail_said("pass", "example.com"))
+        .unwrap();
     assert_eq!(remote(passed), RemoteContent::Allowed);
-    assert_eq!(store.unasked_dmarc_mine(10).unwrap(), []);
+    store.set_headers(stranger, "").unwrap();
+    assert_eq!(store.without_headers(10).unwrap(), []);
 }

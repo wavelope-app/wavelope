@@ -740,10 +740,9 @@ pub struct Email {
     pub html_body: Vec<BodyPart>,
     #[serde(default)]
     pub attachments: Vec<BodyPart>,
-    /// What the servers it came through found of who sent it (RFC 8601), as written, topmost
-    /// (the last server's: ours) first (`dmarc.rs`).
-    #[serde(rename = "header:Authentication-Results:all", default)]
-    pub authentication_results: Option<Vec<String>>,
+    /// Its header section: every field, raw, in the order they're in it (`headers.rs`).
+    #[serde(default, deserialize_with = "null_default")]
+    pub headers: Vec<Header>,
 }
 
 /// What `Email/get` asks for to bring a message in whole.
@@ -769,11 +768,8 @@ pub const EMAIL_PROPERTIES: [&str; 22] = [
     "attachments",
     "size",
     "inReplyTo",
-    AUTHENTICATION_RESULTS,
+    "headers",
 ];
-
-/// Its Authentication-Results, all of them, raw, in the order they're in it (RFC 8621 §4.1.3).
-pub const AUTHENTICATION_RESULTS: &str = "header:Authentication-Results:all";
 
 /// What it asks of each body part: enough to tell `format=flowed`, an inline image's content id
 /// and an attachment's name, type and size.

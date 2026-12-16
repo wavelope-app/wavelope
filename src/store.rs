@@ -14,6 +14,7 @@ use chrono::Utc;
 use gpui::Global;
 use rusqlite::{Connection, OptionalExtension, params};
 
+use crate::dmarc::{self, Dmarc};
 use crate::query::{self, Query};
 use crate::rich;
 
@@ -757,16 +758,19 @@ impl Store {
     /// approved and not blocked, out of Spam. Anything else blocks it: a new sender, no sender at
     /// all, anything in Spam (spam goes before who sent it: a known sender's name on it may be
     /// a lie), an error reading it. Mail that came in from an address of mine only when the
-    /// server said it passed DMARC for its domain (`dmarc.rs`): anyone can write my address on
-    /// theirs.
+    /// account's server said, at the top of its header section, that it passed DMARC for its
+    /// domain (`dmarc::verdict`): anyone can write my address on theirs.
     pub fn remote_content(&self, email: &Email) -> RemoteContent {
-        // Read role, filing and trust in one snapshot, even with a concurrent sync.
-        let allowed = self
+        // Read role, filing, trust, the headers and the server in one snapshot, even with a
+        // concurrent sync.
+        let read = self
             .connection
             .prepare_cached(
-                "SELECT e.role IN ('sent', 'draft') OR
-                    (e.role = 'received' AND t.mailbox IS NOT 'junk'
-                     AND c.approved AND NOT c.blocked AND (NOT c.me OR e.dmarc_pass IS 1))
+                "SELECT e.role IN ('sent', 'draft'),
+                    coalesce(e.role = 'received' AND t.mailbox IS NOT 'junk'
+                             AND c.approved AND NOT c.blocked, 0),
+                    coalesce(c.me, 0), e.headers,
+                    (SELECT value FROM sync_state WHERE key = 'server')
              FROM emails e JOIN threads t ON t.id = e.thread_id
              LEFT JOIN contact_addresses a ON a.id = e.from_address_id
              LEFT JOIN contacts c ON c.id = a.contact_id
@@ -774,12 +778,29 @@ impl Store {
             )
             .and_then(|mut statement| {
                 statement.query_row(params![email.id, email.from.email], |row| {
-                    row.get::<_, bool>(0)
+                    Ok((
+                        row.get::<_, bool>(0)?,
+                        row.get::<_, bool>(1)?,
+                        row.get::<_, bool>(2)?,
+                        row.get::<_, Option<String>>(3)?,
+                        row.get::<_, Option<String>>(4)?,
+                    ))
                 })
             });
+        let allowed = match read {
+            Ok((true, ..)) => true,
+            Ok((false, trusted, me, headers, server)) => {
+                trusted
+                    && (!me
+                        || headers.zip(server).is_some_and(|(headers, server)| {
+                            dmarc::verdict(&headers, &server, &email.from.email) == Dmarc::Pass
+                        }))
+            }
+            Err(_) => false,
+        };
         match allowed {
-            Ok(true) => RemoteContent::Allowed,
-            _ => RemoteContent::Blocked,
+            true => RemoteContent::Allowed,
+            false => RemoteContent::Blocked,
         }
     }
 
