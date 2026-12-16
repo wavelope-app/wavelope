@@ -26,6 +26,7 @@ mod delete;
 mod diacritics;
 mod drawers;
 mod edit_contact;
+mod first_launch;
 mod hover_card;
 mod later;
 mod lists;
@@ -73,6 +74,7 @@ type Scenario = fn(&mut Ui) -> Checked;
 /// Every scenario, in the order they're listed.
 const SCENARIOS: &[(&str, Scenario)] = &[
     ("lists", lists::run),
+    ("first-launch", first_launch::run),
     ("account", account::run),
     ("wheel", wheel::run),
     ("new-sender", new_sender::run),
@@ -105,9 +107,26 @@ const SCENARIOS: &[(&str, Scenario)] = &[
     ("preview", preview::run),
 ];
 
-/// The scenarios that start with the preview's threads too (`sample::scenarios`), at the top of
-/// Sort through.
-const WITH_PREVIEW: &[&str] = &["preview"];
+/// What a scenario's database starts with.
+#[derive(Clone, Copy, PartialEq)]
+enum With {
+    /// The sample mail and its signatures, as a database named with `--db` has.
+    Sample,
+    /// The preview's threads too (`sample::scenarios`), at the top of Sort through.
+    Preview,
+    /// Nothing: my own, as the app opens it with no arguments (`Args::mine`).
+    Nothing,
+}
+
+impl With {
+    fn scenario(name: &str) -> Self {
+        match name {
+            "preview" => Self::Preview,
+            "first-launch" => Self::Nothing,
+            _ => Self::Sample,
+        }
+    }
+}
 
 /// The messages, each with the mailbox it's in (its thread's, mine in Sent or Drafts or the Trash
 /// with it: `store/rows.rs`'s `MAILBOX_OF`) and its thread's place, as the VM's `$MAIL` has them:
@@ -347,7 +366,7 @@ fn scenario(name: &str, dir: &Path) -> i32 {
     // The app's lines reach the checks through the logger, and the scenario's log is its own.
     crate::app_log::start(&dir.join("Waterway.log"));
     let run = find(name).expect("a scenario");
-    let mut ui = Ui::start(dir, WITH_PREVIEW.contains(&name));
+    let mut ui = Ui::start(dir, With::scenario(name));
     match run(&mut ui) {
         Ok(()) => 0,
         Err(Failed) => 1,
@@ -371,17 +390,24 @@ pub struct Ui {
 }
 
 impl Ui {
-    /// The app on a new database with the sample mail (and the preview's threads), its main
-    /// window open on the inbox.
-    fn start(dir: &Path, preview: bool) -> Self {
+    /// The app on a new database with what the scenario starts `with`, its main window open on
+    /// the inbox.
+    fn start(dir: &Path, with: With) -> Self {
         let db = dir.join("mail.sqlite");
-        let store = Store::open(&db).expect("open the database");
-        sample::seed_signatures(&store).expect("add the signatures");
-        sample::seed(&store).expect("add the sample mail");
-        if preview {
-            sample::scenarios::add(&store, chrono::Utc::now()).expect("add the preview's threads");
-        }
-        store.set_setting("initialized", "1").unwrap();
+        let store = if with == With::Nothing {
+            let mine = crate::Args::mine(db.clone());
+            mine.open().expect("open a database of my own")
+        } else {
+            let store = Store::open(&db).expect("open the database");
+            sample::seed_signatures(&store).expect("add the signatures");
+            sample::seed(&store).expect("add the sample mail");
+            if with == With::Preview {
+                sample::scenarios::add(&store, chrono::Utc::now())
+                    .expect("add the preview's threads");
+            }
+            store.set_setting("initialized", "1").unwrap();
+            store
+        };
         // Light, whatever the Mac's appearance (Auto turns it dark at sunset): the checks of
         // colors are of the light theme, and the menu's own scenario switches to dark.
         store.set_setting("theme", "light").unwrap();
@@ -409,12 +435,11 @@ impl Ui {
             mark: 0,
         };
         ui.settle();
-        let threads = 10
-            + if preview {
-                sample::scenarios::THREADS
-            } else {
-                0
-            };
+        let threads = match with {
+            With::Sample => 10,
+            With::Preview => 10 + sample::scenarios::THREADS,
+            With::Nothing => 0,
+        };
         assert!(
             ui.log_has(&format!("loaded {threads} emails in inbox")),
             "the inbox didn't load its {threads} threads"

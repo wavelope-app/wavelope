@@ -1,5 +1,7 @@
-//! Waterway: a JMAP email client for macOS. Everything works against the local SQLite database,
-//! which starts with sample mail; syncing with a JMAP server is optional.
+//! Waterway: a JMAP email client for macOS. Everything works against the local SQLite database;
+//! syncing with a JMAP server is optional. My database, in Application Support, starts empty and
+//! is never given anything I didn't put there. One named with `--db` is for trying the app and
+//! for its tests, and starts with sample mail.
 
 mod account;
 mod address;
@@ -82,7 +84,12 @@ use store::Store;
 
 struct Args {
     database: PathBuf,
-    /// Start a new database without the sample mail.
+    /// The database was named with `--db`: one for trying the app and for its tests. A new one
+    /// is given the sample's signatures and, unless it's `empty` or syncs, the sample mail.
+    /// Otherwise it's mine, in Application Support: a new one starts with nothing in it, no
+    /// mail and no signatures, and only what I do fills it (an account, or `--mail`).
+    scratch: bool,
+    /// Start a new database named with `--db` without the sample mail.
     empty: bool,
     /// Fill a new database from this JSON file instead of the sample mail.
     mail: Option<PathBuf>,
@@ -104,15 +111,11 @@ struct Args {
 }
 
 impl Args {
-    /// `--db PATH` picks the database (default: Application Support); `--empty` leaves a new
-    /// one without sample mail; `--mail FILE` fills a new one from a JSON file instead
-    /// (`mail_file.rs`); `--preview` adds the preview's threads to it and gives some of its
-    /// contacts macOS's account pictures; `--my-picture FILE` gives me that one, and
-    /// `--my-signatures FILE` those. `--server URL --user NAME` syncs it with a JMAP server, its
-    /// token in the Keychain (`account::token`).
-    fn parse(args: impl Iterator<Item = std::ffi::OsString>) -> anyhow::Result<Self> {
-        let mut options = Self {
-            database: Store::default_path(),
+    /// My own database at `database`, as the app opens it with no arguments.
+    fn mine(database: PathBuf) -> Self {
+        Self {
+            database,
+            scratch: false,
             empty: false,
             mail: None,
             preview: false,
@@ -121,7 +124,18 @@ impl Args {
             server: None,
             user: None,
             env_account: None,
-        };
+        }
+    }
+
+    /// Without `--db` the database is mine, in Application Support: a new one starts empty.
+    /// `--db PATH` names another, which starts with the sample mail and its signatures;
+    /// `--empty` leaves a new one without the mail; `--mail FILE` fills a new one from a JSON
+    /// file instead (`mail_file.rs`), mine too; `--preview` adds the preview's threads to one
+    /// named with `--db` and gives some of its contacts macOS's account pictures;
+    /// `--my-picture FILE` gives me that one, and `--my-signatures FILE` those. `--server URL
+    /// --user NAME` syncs it with a JMAP server, its token in the Keychain (`account::token`).
+    fn parse(args: impl Iterator<Item = std::ffi::OsString>) -> anyhow::Result<Self> {
+        let mut options = Self::mine(Store::default_path());
         let mut args = args;
         while let Some(arg) = args.next() {
             let mut path = || -> anyhow::Result<PathBuf> {
@@ -132,7 +146,10 @@ impl Args {
                 Ok(value.into())
             };
             match arg.to_str() {
-                Some("--db") => options.database = path()?,
+                Some("--db") => {
+                    options.database = path()?;
+                    options.scratch = true;
+                }
                 Some("--mail") => options.mail = Some(path()?),
                 Some("--empty") => options.empty = true,
                 Some("--preview") => options.preview = true,
@@ -154,6 +171,10 @@ impl Args {
         anyhow::ensure!(
             options.server.is_none() || (options.mail.is_none() && !options.preview),
             "a database that syncs has the server's mail: not --mail or --preview"
+        );
+        anyhow::ensure!(
+            options.scratch || !options.preview,
+            "--preview fills a database named with --db: your own starts empty"
         );
         Ok(options)
     }
@@ -191,12 +212,16 @@ impl Args {
                 }
                 return Ok(());
             }
-            sample::seed_signatures(store)?;
+            // The sample's signatures and mail are only for a database named with `--db`: mine
+            // starts with nothing in it.
+            if self.scratch {
+                sample::seed_signatures(store)?;
+            }
             if !self.empty && store.sync_account()?.is_none() && store.is_empty()? {
                 if let Some(path) = &self.mail {
                     let count = mail_file::load(store, path)?;
                     log::info!("added {count} emails from {}", path.display());
-                } else {
+                } else if self.scratch {
                     sample::seed(store)?;
                     log::info!("added sample mail");
                 }
@@ -493,6 +518,70 @@ mod startup_tests {
     }
 
     #[test]
+    fn my_own_database_starts_empty_and_only_one_named_gets_the_sample() {
+        let parse = |args: &[&str]| Args::parse(args.iter().map(Into::into));
+        let dir = tempfile::tempdir().unwrap();
+        let named = dir.path().join("scratch.sqlite");
+
+        // With no arguments, as the installed app starts: mine, in Application Support.
+        let mine = parse(&[]).unwrap();
+        assert_eq!(mine.database, Store::default_path());
+        assert!(!mine.scratch, "the sample is never for it");
+        assert!(parse(&["--db", named.to_str().unwrap()]).unwrap().scratch);
+        // Whatever else is asked for, only --db makes a database the sample's.
+        for args in [&["--empty"][..], &["--my-signatures", "/none.json"]] {
+            assert!(!parse(args).unwrap().scratch, "{args:?}");
+        }
+        assert!(parse(&["--preview"]).is_err(), "the preview's threads");
+        assert!(parse(&["--db", named.to_str().unwrap(), "--preview"]).is_ok());
+
+        // Mine, at a path of the test's: nothing in it. No mail, no one, no signature.
+        let args = Args::mine(dir.path().join("mine.sqlite"));
+        let store = args.open().unwrap();
+        assert!(store.is_empty().unwrap(), "no sample mail");
+        assert!(store.mail_here().unwrap().is_empty(), "nor its contacts");
+        for (language, signature) in store.signatures().unwrap() {
+            assert_eq!(signature, "", "no sample signature ({language:?})");
+        }
+        assert_eq!(store.setting("initialized").unwrap().as_deref(), Some("1"));
+
+        // What I put there is there for the next build that opens it, and nothing's added:
+        // not if it has mail, and not if I've emptied it again.
+        store
+            .set_signature(spelling::Language::EnglishUs, "Mine")
+            .unwrap();
+        let file = dir.path().join("mail.json");
+        std::fs::write(
+            &file,
+            r#"{"format":1,"messages":[{"mailbox":"inbox",
+            "from":"a@example.com","received_at":"2026-01-01T10:00:00Z"}]}"#,
+        )
+        .unwrap();
+        mail_file::load(&store, &file).unwrap();
+        drop(store);
+        let store = args.open().unwrap();
+        assert_eq!(store.count(store::Mailbox::Inbox).unwrap(), 1);
+        assert_eq!(
+            store.signature(spelling::Language::EnglishUs).unwrap(),
+            "Mine"
+        );
+        assert_eq!(
+            store.signature(spelling::Language::Slovak).unwrap(),
+            "",
+            "none is given later either"
+        );
+
+        // The one named has the sample's mail and signatures, as before.
+        let scratch = parse(&["--db", named.to_str().unwrap()]).unwrap();
+        let store = scratch.open().unwrap();
+        assert!(!store.is_empty().unwrap());
+        assert_eq!(
+            store.signature(spelling::Language::EnglishUs).unwrap(),
+            "Best regards,\nMe"
+        );
+    }
+
+    #[test]
     fn a_database_that_syncs_is_new_without_sample_mail_and_keeps_its_account() {
         let dir = tempfile::tempdir().unwrap();
         let database = dir.path().join("mail.sqlite");
@@ -590,15 +679,11 @@ mod startup_tests {
         // Whether I have a picture, and my English signature.
         let open = |name: &str, mail: Option<&PathBuf>, mine: (&PathBuf, &PathBuf)| {
             let args = Args {
-                database: dir.path().join(name),
-                empty: false,
+                scratch: true,
                 mail: mail.cloned(),
-                preview: false,
                 my_picture: Some(mine.0.clone()),
                 my_signatures: Some(mine.1.clone()),
-                server: None,
-                user: None,
-                env_account: None,
+                ..Args::mine(dir.path().join(name))
             };
             let store = args.open().unwrap();
             let pictured = store.me().unwrap().unwrap().has_picture;
@@ -632,15 +717,9 @@ mod startup_tests {
         let dir = tempfile::tempdir().unwrap();
         let file = dir.path().join("mail.json");
         let args = Args {
-            database: dir.path().join("mail.sqlite"),
-            empty: false,
+            scratch: true,
             mail: Some(file.clone()),
-            preview: false,
-            my_picture: None,
-            my_signatures: None,
-            server: None,
-            user: None,
-            env_account: None,
+            ..Args::mine(dir.path().join("mail.sqlite"))
         };
         assert!(args.open().is_err());
         let store = Store::open(&args.database).unwrap();

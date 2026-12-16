@@ -1,9 +1,11 @@
 #!/usr/bin/env bash
 # Builds Waterway from this checkout (script/bundle) and installs it in /Applications, over the
 # one there. Installed, it opens on the database in ~/Library/Application Support/Waterway/
-# (made at its first launch) and logs to ~/Library/Logs/Waterway/Waterway.log, which
-# script/watch-log follows. A Waterway open from there is waited for to quit (⌘Q, which saves
-# what's being written), and opened again once the new build is in.
+# (made at its first launch, empty) and logs to ~/Library/Logs/Waterway/Waterway.log, which
+# script/watch-log follows. Only the app is replaced: the database, its attachments, the log and
+# the token in the Keychain are never touched, so what's there stays from one build to the next.
+# A Waterway open from there is waited for to quit (⌘Q, which saves what's being written), and
+# opened again once the new build is in.
 #   script/install             build and install
 #   script/install --no-build  install the build there is (target/release/bundle.noindex/)
 #   script/install --to DIR    install in DIR instead of /Applications, to try the script:
