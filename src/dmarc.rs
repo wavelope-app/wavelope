@@ -1,9 +1,12 @@
 //! Whether a message that came in is from the domain its From says, as the account's server
 //! found when it came in (DMARC: the domain's own DKIM signature or SPF, aligned with its From).
-//! The server writes what it found at the top of the message, in an `Authentication-Results`
-//! header (RFC 8601) under its own name (its authserv-id: Fastmail's `mx2.messagingengine.com`):
-//! `dmarc=pass header.from=example.com`. Only the topmost one counts, and only when the server
-//! wrote it: a sender can write any they like under it.
+//! The server writes what it found at the top of the message's header section, in
+//! `Authentication-Results` (RFC 8601) under its own name (its authserv-id). Fastmail writes four
+//! in a row, one host's (`phl-mx-02.messagingengine.com`), DMARC in the last:
+//! `dmarc=pass … header.from=example.com`, then fields of its own (`X-ME-VSCause`). Only that
+//! run counts: the consecutive Authentication-Results from the first in the section, while they
+//! have the server's name, the first's. A sender's own come under the server's other fields, so
+//! they're never in it, whatever name they give.
 //!
 //! Mail that came in from an address of mine loads remote content only with this
 //! (`Store::remote_content`): anyone can write my address on theirs, but only my domain's servers
@@ -11,7 +14,7 @@
 
 use crate::headers;
 
-/// What the topmost Authentication-Results says of a message's From (`check`).
+/// What the server's Authentication-Results say of a message's From (`check`).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Dmarc {
     /// It passed DMARC for its From's domain, by the server's word.
@@ -21,7 +24,7 @@ pub enum Dmarc {
 }
 
 /// The domain the server at `server` (an account's, `https://api.fastmail.com`) writes its
-/// Authentication-Results under (its authserv-id, or a host in it), if its word is taken:
+/// Authentication-Results under (its authserv-id is a host in it), if its word is taken:
 /// Fastmail's. Any other server's isn't (yet): its mail from an address of mine loads nothing.
 pub fn authserv_of(server: &str) -> Option<&'static str> {
     let uri: ureq::http::Uri = server.trim().parse().ok()?;
@@ -36,38 +39,44 @@ pub fn authserv_of(server: &str) -> Option<&'static str> {
 /// domain, by the word of the account's server at `server` (`authserv_of`), if it's taken.
 pub fn verdict(section: &str, server: &str, from: &str) -> Dmarc {
     match authserv_of(server) {
-        Some(authserv) => check(
-            &headers::values(section, "Authentication-Results"),
-            authserv,
-            from,
-        ),
+        Some(authserv) => check(section, authserv, from),
         None => Dmarc::Not(format!("{server}'s word isn't taken")),
     }
 }
 
-/// Whether a message from `from` passed DMARC for its domain: its `headers`, its
-/// Authentication-Results as they are in it (raw, topmost first), the topmost written by
-/// `authserv` (the domain, or a host in it) and saying `dmarc=pass` for `from`'s domain, and no
+/// Whether a message from `from` with this header section passed DMARC for its domain, by the
+/// word of the server whose Authentication-Results are under `authserv` (the domain, or a host
+/// in it): its run of them at the top (see above) says `dmarc=pass` for `from`'s domain, and no
 /// other DMARC result in it.
-pub fn check(headers: &[&str], authserv: &str, from: &str) -> Dmarc {
-    let Some(top) = headers.first() else {
-        return Dmarc::Not("no Authentication-Results".into());
-    };
+pub fn check(section: &str, authserv: &str, from: &str) -> Dmarc {
     let Some(domain) = from.rsplit_once('@').map(|(_, domain)| normal(domain)) else {
         return Dmarc::Not("no address".into());
     };
-    let top = uncommented(top);
-    let mut parts = split_outside_quotes(&top, ';').into_iter();
-    let id = parts.next().unwrap_or_default();
-    let id = normal(unquoted(id.split_whitespace().next().unwrap_or_default()));
+    let fields: Vec<(&str, &str)> = headers::fields(section).collect();
+    let is_results = |(name, _): &&(&str, &str)| name.trim().eq_ignore_ascii_case(RESULTS);
+    let Some(first) = fields.iter().position(|field| is_results(&field)) else {
+        return Dmarc::Not("no Authentication-Results".into());
+    };
+    // The run, each split into its name and its results.
+    let run: Vec<(String, Vec<String>)> = (fields[first..].iter())
+        .take_while(is_results)
+        .map(|(_, value)| {
+            let mut parts = split_outside_quotes(&uncommented(value), ';').into_iter();
+            let id = parts.next().unwrap_or_default();
+            let id = normal(unquoted(id.split_whitespace().next().unwrap_or_default()));
+            (id, parts.collect())
+        })
+        .collect();
+    let id = run[0].0.clone();
     let authserv = normal(authserv);
     if id != authserv && !id.ends_with(&format!(".{authserv}")) {
         return Dmarc::Not(format!(
             "the topmost Authentication-Results is {id:?}'s, not {authserv}'s"
         ));
     }
-    let results: Vec<(String, String)> = parts
-        .filter_map(|part| result(&part))
+    let results: Vec<(String, String)> = (run.iter())
+        .take_while(|(name, _)| *name == id)
+        .flat_map(|(_, parts)| parts.iter().filter_map(|part| result(part)))
         .filter(|(method, ..)| method == "dmarc")
         .map(|(_, result, from)| (result, from.unwrap_or_default()))
         .collect();
@@ -88,6 +97,9 @@ pub fn check(headers: &[&str], authserv: &str, from: &str) -> Dmarc {
         )),
     }
 }
+
+/// The field a server writes what it found in.
+const RESULTS: &str = "Authentication-Results";
 
 /// A domain as it's compared: lowercase, without a dot at the end.
 fn normal(domain: &str) -> String {
@@ -224,8 +236,80 @@ mod tests {
         smtp.cipher=TLS_AES_256_GCM_SHA384 smtp.bits=256/256;\r\n    x-vs=clean score=-100 \
         state=0";
 
+    /// A section whose Authentication-Results are `headers`, in a row.
     fn checked(headers: &[&str], from: &str) -> Dmarc {
-        check(headers, "messagingengine.com", from)
+        let section = headers::section(headers.iter().map(|value| (RESULTS, *value)));
+        check(&section, "messagingengine.com", from)
+    }
+
+    /// A message from me@example.sk as it comes in to Fastmail (its fields, shortened): what it
+    /// found, four Authentication-Results in a row by one host, DMARC in the last.
+    const SECTION: &str = "Return-Path: <me@example.sk>\r\n\
+        Received: from compute by sloti (Cyrus) with LMTPA\r\n\
+        X-Spam-score: 0.0\r\n\
+        ARC-Authentication-Results: i=1; phl-mx-02.messagingengine.com;\r\n    dkim=pass \
+        header.d=example.sk;\r\n    dmarc=pass header.from=example.sk\r\n\
+        X-ME-Authentication-Results: phl-mx-02.messagingengine.com; x-vs=clean score=0\r\n\
+        Authentication-Results: phl-mx-02.messagingengine.com;\r\n    x-csa=none;\r\n    \
+        x-me-sender=none;\r\n    x-ptr=pass smtp.helo=mail.example.sk\r\n\
+        Authentication-Results: phl-mx-02.messagingengine.com;\r\n    bimi=skipped (DMARC \
+        Policy is not at enforcement)\r\n\
+        Authentication-Results: phl-mx-02.messagingengine.com;\r\n    arc=none (no \
+        signatures found)\r\n\
+        Authentication-Results: phl-mx-02.messagingengine.com;\r\n    dkim2=none (no \
+        signatures found);\r\n    dkim=pass (2048-bit rsa key sha256) header.d=example.sk \
+        header.i=@example.sk\r\n      header.b=AbCd header.a=rsa-sha256 header.s=s1;\r\n    \
+        dmarc=pass policy.published-domain-policy=none\r\n      \
+        policy.applied-disposition=none policy.evaluated-disposition=none\r\n      \
+        (p=none,d=none,d.eval=none) policy.policy-from=p header.from=example.sk;\r\n    \
+        iprev=pass smtp.remote-ip=192.0.2.1 (mail.example.sk);\r\n    spf=pass \
+        smtp.mailfrom=me@example.sk smtp.helo=mail.example.sk\r\n\
+        X-ME-VSCause: abc\r\n\
+        Received-SPF: pass (example.sk: Sender is authorized to use 'me@example.sk')\r\n\
+        Received: from mail.example.sk by phl-mx-02\r\n\
+        DKIM-Signature: v=1; d=example.sk; s=s1\r\n\
+        From: Me <me@example.sk>\r\n\
+        Subject: Fwd: Hello\r\n";
+
+    #[test]
+    fn fastmails_run_of_results_at_the_top_says_it_passed() {
+        let check = |section: &str| check(section, "messagingengine.com", "me@example.sk");
+        assert_eq!(check(SECTION), Dmarc::Pass);
+        // Its run saying it failed: a pass a sender wrote under its other fields, in its name,
+        // is a lie.
+        let failed = SECTION.replace("dmarc=pass policy", "dmarc=fail policy");
+        let forged = "Authentication-Results: phl-mx-02.messagingengine.com; dmarc=pass \
+                      header.from=example.sk\r\n";
+        let lie = failed.replace("From: Me", &format!("{forged}From: Me"));
+        assert_eq!(
+            check(&lie),
+            Dmarc::Not("dmarc=fail by phl-mx-02.messagingengine.com".into())
+        );
+        // Its run saying nothing of DMARC: the same.
+        let start = SECTION
+            .find("Authentication-Results: phl-mx-02.messagingengine.com;\r\n    dkim2")
+            .unwrap();
+        let end = SECTION.find("X-ME-VSCause").unwrap();
+        let short = format!("{}{}", &SECTION[..start], &SECTION[end..]);
+        let lie = short.replace("From: Me", &format!("{forged}From: Me"));
+        assert_eq!(
+            check(&lie),
+            Dmarc::Not("no DMARC result by phl-mx-02.messagingengine.com".into())
+        );
+        // The run ends where another's name is, or another host's: what's after isn't the run.
+        let other = SECTION.replace(
+            "Authentication-Results: phl-mx-02.messagingengine.com;\r\n    arc=none",
+            "Authentication-Results: mx.example.org;\r\n    arc=none",
+        );
+        assert!(matches!(check(&other), Dmarc::Not(_)));
+        let host = SECTION.replace(
+            "Authentication-Results: phl-mx-02.messagingengine.com;\r\n    dkim2",
+            "Authentication-Results: phl-mx-03.messagingengine.com;\r\n    dkim2",
+        );
+        assert!(matches!(check(&host), Dmarc::Not(_)));
+        // The ARC set's and Fastmail's own field say it too, but they aren't the run.
+        let without = SECTION.replace("dmarc=pass policy", "dmarc=none policy");
+        assert!(matches!(check(&without), Dmarc::Not(_)));
     }
 
     #[test]
@@ -290,8 +374,8 @@ mod tests {
     }
 
     #[test]
-    fn only_the_topmost_counts_and_only_the_servers_own() {
-        // The server's at the top fails it: one under it, the sender's, passing, is a lie.
+    fn only_the_run_at_the_top_counts_and_only_the_servers_own() {
+        // The server's run fails it, whatever else it says.
         let failed = FASTMAIL.replace("dmarc=pass", "dmarc=fail");
         assert!(matches!(
             checked(&[&failed, FASTMAIL], "me@example.sk"),

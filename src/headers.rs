@@ -17,6 +17,7 @@ pub fn section<'a>(fields: impl IntoIterator<Item = (&'a str, &'a str)>) -> Stri
 
 /// The raw values of the fields named `name` (case aside) in `section`, in order: the topmost
 /// first.
+#[cfg(test)]
 pub fn values<'a>(section: &'a str, name: &str) -> Vec<&'a str> {
     fields(section)
         .filter(|(field, _)| field.trim().eq_ignore_ascii_case(name))
@@ -24,9 +25,9 @@ pub fn values<'a>(section: &'a str, name: &str) -> Vec<&'a str> {
         .collect()
 }
 
-/// Each field in `section`: its name and its raw value (a line of its own, and the lines that
-/// fold it, starting with white space).
-fn fields(section: &str) -> impl Iterator<Item = (&str, &str)> {
+/// Each field in `section`, in order: its name and its raw value (a line of its own, and the
+/// lines that fold it, starting with white space).
+pub fn fields(section: &str) -> impl Iterator<Item = (&str, &str)> {
     // Where each field starts: the first line, and each line that doesn't fold the one before.
     let starts: Vec<usize> = (section.match_indices('\n'))
         .map(|(at, _)| at + 1)
