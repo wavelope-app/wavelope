@@ -137,12 +137,25 @@ where
     )
 }
 
-/// The app's lines at any level, the other crates' warnings and errors.
+/// The app's lines at any level, the other crates' warnings and errors: not those of the crates
+/// that read a message's HTML or SVG, which warn of every flaw in it (a newsletter's table, a
+/// thousand times over a mailbox), not of anything wrong in the app.
 struct Logger;
+
+/// The crates that read what's in a message, whose warnings are about it.
+const READ_MAIL: &[&str] = &[
+    "html5ever",
+    "markup5ever",
+    "scraper",
+    "selectors",
+    "usvg",
+    "resvg",
+];
 
 impl Log for Logger {
     fn enabled(&self, metadata: &Metadata) -> bool {
-        ours(metadata.target()) || metadata.level() <= Level::Warn
+        let target = metadata.target();
+        ours(target) || (metadata.level() <= Level::Warn && !READ_MAIL.contains(&area(target)))
     }
 
     fn log(&self, record: &Record) {
@@ -299,6 +312,16 @@ mod tests {
             line(at, Level::Error, "panic", "main panicked: no\n  0: here\n"),
             "2026-12-16 09:12:03.456 ERROR panic        main panicked: no\n      0: here\n"
         );
+    }
+
+    #[test]
+    fn the_crates_reading_mail_say_nothing_of_its_flaws() {
+        let at = |target, level| Metadata::builder().target(target).level(level).build();
+        assert!(LOGGER.enabled(&at("waterway::sync", Level::Debug)));
+        assert!(LOGGER.enabled(&at("gpui::window", Level::Warn)));
+        assert!(!LOGGER.enabled(&at("gpui::window", Level::Info)));
+        assert!(!LOGGER.enabled(&at("html5ever::tree_builder", Level::Warn)));
+        assert!(!LOGGER.enabled(&at("usvg::parser", Level::Error)));
     }
 
     #[test]
