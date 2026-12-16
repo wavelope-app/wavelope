@@ -29,6 +29,7 @@ mod drawers;
 mod edit_contact;
 mod first_launch;
 mod forward;
+mod history;
 mod hover_card;
 mod later;
 mod lists;
@@ -64,8 +65,8 @@ use std::{
 
 use gpui::{
     Action, AnyWindowHandle, Bounds, ExternalPaths, FileDropEvent, Modifiers, MouseButton,
-    ScrollDelta, ScrollEvent, ScrollSource, TouchPhase, VisualTestAppContext, WindowBounds, point,
-    px, size,
+    NavigationDirection, ScrollDelta, ScrollEvent, ScrollSource, TouchPhase, VisualTestAppContext,
+    WindowBounds, point, px, size,
 };
 
 use crate::{keys, sample, store::Store, theme, window_state};
@@ -85,6 +86,7 @@ const SCENARIOS: &[(&str, Scenario)] = &[
     ("drawers", drawers::run),
     ("spam", spam::run),
     ("thread", thread::run),
+    ("history", history::run),
     ("memo", memo::run),
     ("blocked-recipients", blocked_recipients::run),
     ("later", later::run),
@@ -579,6 +581,24 @@ impl Ui {
         self.settle();
     }
 
+    /// The mouse's back button (`forward`: its forward button), pressed and let go over the
+    /// middle of the page, as a mouse's buttons 4 and 5 come (gpui's `MouseButton::Navigate`).
+    /// The mouse isn't moved there: it would pick the row under it.
+    pub fn side_button(&mut self, forward: bool) {
+        let direction = match forward {
+            true => NavigationDirection::Forward,
+            false => NavigationDirection::Back,
+        };
+        let button = MouseButton::Navigate(direction);
+        let middle = point(px(self.width() as f32 / 2.), px(self.height() as f32 / 2.));
+        let modifiers = Modifiers::default();
+        self.cx
+            .simulate_mouse_down(self.window, middle, button, modifiers);
+        self.cx
+            .simulate_mouse_up(self.window, middle, button, modifiers);
+        self.settle();
+    }
+
     /// Drags with the mouse from `from` to `to`, its button down all the way, in a few moves.
     pub fn drag(&mut self, from: (i32, i32), to: (i32, i32)) {
         let at = |(x, y): (i32, i32)| point(px(x as f32), px(y as f32));
@@ -1027,6 +1047,15 @@ impl Ui {
             .rev()
             .find_map(|line| line.strip_prefix("selected email "))
             .and_then(|id| id.parse().ok())
+    }
+
+    /// The contact selected last on the contacts' index (`selected contact N`).
+    pub fn selected_contact(&self) -> Option<String> {
+        let log = LOG.lock().unwrap();
+        log.iter()
+            .rev()
+            .find_map(|line| line.strip_prefix("selected contact "))
+            .map(str::to_string)
     }
 
     /// The subject of the message selected last.
