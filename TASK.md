@@ -330,6 +330,8 @@ Log into a file (standard MacOS location) actions, like server sync, user action
 
 Remove the "Show original" button from emails. The keyboard shortcut should still work.
 
+HTML mockups on rendering a forwarded message as another message in the thread, connected to the message it came from, with it's own style. Variations on it being connected to the message it came with, memo style.
+
 ## Misc ideas
 
 ### Forwarded messages style
