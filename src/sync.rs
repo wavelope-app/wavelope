@@ -464,6 +464,21 @@ fn server_email(email: jmap::Email) -> Result<ServerEmail> {
     })
 }
 
+/// Why messages written here aren't sent with a read-only token (`Store::hold_sends`).
+const READ_ONLY: &str = "the token is read-only";
+
+/// A method's answer, or, if the server refused the method (`MethodError`), why, to say of what
+/// it was for (a message not sent); any other failure stays one (the request's, the answer's).
+fn refusal<T>(answer: Result<T>) -> Result<std::result::Result<T, String>> {
+    match answer {
+        Ok(answer) => Ok(Ok(answer)),
+        Err(error) => match error.downcast_ref::<jmap::MethodError>() {
+            Some(refused) => Ok(Err(refused.to_string())),
+            None => Err(error),
+        },
+    }
+}
+
 /// How long a change that failed `attempts` times waits before it's tried again.
 fn retry_after(attempts: u32) -> chrono::Duration {
     let seconds = 30i64.saturating_mul(1 << attempts.min(7));
@@ -1081,11 +1096,27 @@ impl Engine {
     /// acknowledged once the server has it; one it refuses is tried again later, its error kept.
     fn send_changes(&mut self) -> Result<()> {
         let client = self.connect()?;
-        // A read-only account takes none of them: they wait here, untried, for another token.
+        // A read-only account takes none of them: they wait here, untried, for another token,
+        // and the messages among them say they aren't sent, and why.
         if client.read_only() {
+            let held = self.store().hold_sends(READ_ONLY)?;
+            if held > 0 {
+                log::warn!("sync: didn't send {held} messages: {READ_ONLY}");
+                self.tell(Event::Changed);
+            }
             return Ok(());
         }
         let mut sent_any = false;
+        let sent = self.send_due(&client, &mut sent_any);
+        // What was sent, refused or put off before anything failed is shown as it is now.
+        if sent_any {
+            self.tell(Event::Changed);
+        }
+        sent
+    }
+
+    /// The changes due, in batches, till none is left: `sent_any` once a batch is done.
+    fn send_due(&mut self, client: &Client, sent_any: &mut bool) -> Result<()> {
         let mut tried: HashSet<i64> = HashSet::new();
         loop {
             self.go_on()?;
@@ -1096,7 +1127,7 @@ impl Engine {
                 .filter(|pending| !tried.contains(&pending.id))
                 .collect();
             if due.is_empty() {
-                break;
+                return Ok(());
             }
             tried.extend(due.iter().map(|pending| pending.id));
             let mut updates: Vec<&Pending> = Vec::new();
@@ -1105,17 +1136,16 @@ impl Engine {
                 match &pending.change {
                     Change::Seen(_) | Change::Mailbox(_) => updates.push(pending),
                     Change::Destroy(_) => destroys.push(pending),
-                    Change::Draft => self.send_draft(&client, pending)?,
-                    Change::Send => self.send_mail(&client, pending)?,
+                    Change::Draft => self.send_draft(client, pending)?,
+                    Change::Send => {
+                        self.send_mail(client, pending)?;
+                        *sent_any = true;
+                    }
                 }
             }
-            self.send_updates(&client, &updates, &destroys)?;
-            sent_any = true;
+            self.send_updates(client, &updates, &destroys)?;
+            *sent_any = true;
         }
-        if sent_any {
-            self.tell(Event::Changed);
-        }
-        Ok(())
     }
 
     /// Moves, read state and deletions for good, in one `Email/set`: a message's changes patched
@@ -1465,11 +1495,25 @@ impl Engine {
                     json!({"accountId": client.account}),
                     "0",
                 )])?;
-                let identities: jmap::Got<jmap::Identity> = responses.get("0")?;
-                let identity = (identities.list.iter())
-                    .find(|identity| identity.email.eq_ignore_ascii_case(&outgoing.from.email))
-                    .or(identities.list.first())
-                    .context("the account has no identity to send as")?;
+                let identities = refusal(responses.get::<jmap::Got<jmap::Identity>>("0"))?;
+                let identity = identities.as_ref().ok().and_then(|identities| {
+                    (identities.list.iter())
+                        .find(|identity| identity.email.eq_ignore_ascii_case(&outgoing.from.email))
+                        .or(identities.list.first())
+                });
+                let Some(identity) = identity else {
+                    // Not this message's fault, but it can't go till the account has one.
+                    let error = match identities {
+                        Err(error) => format!("the account's identities can't be read ({error})"),
+                        Ok(_) => "the account has no identity to send as".to_string(),
+                    };
+                    log::warn!("sync: didn't send email {}: {error}", pending.email);
+                    return self.store().postpone(
+                        pending,
+                        &error,
+                        Utc::now() + retry_after(pending.attempts),
+                    );
+                };
                 self.store().set_sync_value("identity", &identity.id)?;
                 identity.id.clone()
             }
@@ -1539,12 +1583,17 @@ impl Engine {
         let created_id = match &existing {
             Some((id, true)) => Some(id.clone()),
             _ => {
-                let set: jmap::Set = responses.get("e")?;
-                match set.created.get("m") {
-                    Some(created) => created["id"].as_str().map(String::from),
-                    None => {
-                        let error = (set.not_created.get("m"))
-                            .map_or("not created".into(), ToString::to_string);
+                // Refused: the message (`notCreated`), or the method (its error).
+                let created = refusal(responses.get::<jmap::Set>("e"))?.and_then(|set| {
+                    match set.created.get("m") {
+                        Some(created) => Ok(created["id"].as_str().map(String::from)),
+                        None => Err((set.not_created.get("m"))
+                            .map_or("not created".into(), ToString::to_string)),
+                    }
+                });
+                match created {
+                    Ok(id) => id,
+                    Err(error) => {
                         log::warn!("sync: the server refused email {}: {error}", pending.email);
                         return self.store().postpone(
                             pending,
@@ -1556,51 +1605,60 @@ impl Engine {
             }
         };
         let jmap_id: JmapEmailId = created_id.context("a message without an id")?.parse()?;
-        let submitted: jmap::Set = responses.get("s")?;
-        if submitted.created.contains_key("s") {
-            self.store().in_transaction(|store| {
-                store.set_server_copy(
-                    pending.email,
-                    &jmap_id,
-                    std::slice::from_ref(&place),
-                    &["$seen".into()],
-                )?;
-                if let Some(old) = &old_draft {
-                    store.retire_draft(pending.email, old)?;
+        // Not sent: the submission refused (`notCreated`), or the method (its error).
+        let submitted =
+            refusal(responses.get::<jmap::Set>("s"))?.and_then(|submitted| {
+                match submitted.created.contains_key("s") {
+                    true => Ok(()),
+                    false => Err((submitted.not_created.get("s"))
+                        .map_or("not sent".into(), ToString::to_string)),
                 }
-                store.acknowledge(pending.id)
-            })?;
-            log::info!("sync: sent email {} as {jmap_id}", pending.email);
-            // What it answers is answered (best done: it's sent either way).
-            if let Some(original) = &outgoing.answers {
-                let answered = client.request(vec![call(
-                    "Email/set",
-                    json!({"accountId": client.account,
-                           "update": {original.to_string(): {"keywords/$answered": true}}}),
-                    "0",
-                )]);
-                answered.log_err("mark the original answered");
+            });
+        match submitted {
+            Ok(()) => {
+                self.store().in_transaction(|store| {
+                    store.set_server_copy(
+                        pending.email,
+                        &jmap_id,
+                        std::slice::from_ref(&place),
+                        &["$seen".into()],
+                    )?;
+                    if let Some(old) = &old_draft {
+                        store.retire_draft(pending.email, old)?;
+                    }
+                    store.acknowledge(pending.id)
+                })?;
+                log::info!("sync: sent email {} as {jmap_id}", pending.email);
+                // What it answers is answered (best done: it's sent either way).
+                if let Some(original) = &outgoing.answers {
+                    let answered = client.request(vec![call(
+                        "Email/set",
+                        json!({"accountId": client.account,
+                               "update": {original.to_string(): {"keywords/$answered": true}}}),
+                        "0",
+                    )]);
+                    answered.log_err("mark the original answered");
+                }
             }
-        } else {
-            // Made, not sent: it's there as a draft, which the next try submits.
-            let error =
-                (submitted.not_created.get("s")).map_or("not sent".into(), ToString::to_string);
-            self.store().in_transaction(|store| {
-                store.set_server_copy(
-                    pending.email,
-                    &jmap_id,
-                    std::slice::from_ref(&drafts),
-                    &["$draft".into(), "$seen".into()],
-                )?;
-                if let Some(old) = &old_draft {
-                    store.retire_draft(pending.email, old)?;
-                }
-                store.postpone(pending, &error, Utc::now() + retry_after(pending.attempts))
-            })?;
-            log::warn!(
-                "sync: the server didn't send email {}: {error}",
-                pending.email
-            );
+            Err(error) => {
+                // Made, not sent: it's there as a draft, which the next try submits.
+                self.store().in_transaction(|store| {
+                    store.set_server_copy(
+                        pending.email,
+                        &jmap_id,
+                        std::slice::from_ref(&drafts),
+                        &["$draft".into(), "$seen".into()],
+                    )?;
+                    if let Some(old) = &old_draft {
+                        store.retire_draft(pending.email, old)?;
+                    }
+                    store.postpone(pending, &error, Utc::now() + retry_after(pending.attempts))
+                })?;
+                log::warn!(
+                    "sync: the server didn't send email {}: {error}",
+                    pending.email
+                );
+            }
         }
         Ok(())
     }

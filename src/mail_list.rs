@@ -808,6 +808,13 @@ impl MailList {
                 self.emails.len()
             )),
         }
+        // Mine not sent yet, as their rows say: `email N in the list: not sent`.
+        for email in &self.emails {
+            if let Some(unsent) = &email.unsent {
+                let state = unsent.short().to_lowercase();
+                log(format_args!("email {} in the list: {state}", email.id));
+            }
+        }
     }
 
     /// The next page of a paged mailbox, added below what's there.
@@ -1452,6 +1459,18 @@ impl MailList {
                     scale,
                 ))
             });
+        // Mine, not sent yet (a database that syncs: `Unsent`): said before the start of its
+        // text, in the color of what warns, a faint dot between them; its sheet says why.
+        let unsent = email.unsent.as_ref().map(|unsent| {
+            div()
+                .flex_none()
+                .flex()
+                .gap(z(CHEVRON_GAP))
+                .child(div().text_color(theme.danger).child(unsent.short()))
+                .when(!preview.is_empty(), |this| {
+                    this.child(div().text_color(theme.placeholder).child("·"))
+                })
+        });
         // Who it's from (their picture before their name; a new sender's name purple, with a
         // question mark in the picture's place; mine in Writings', "To", whom it's to), a faint
         // chevron and the start of its text. Every sheet has room for the line, so they're all
@@ -1471,13 +1490,16 @@ impl MailList {
                 let card = selected.filter(|_| !matches!(self.mode, ListMode::Contact(_)));
                 render_who(email, by_recipient, scale, card, new_sender, cx)
             })
-            .when(!preview.is_empty(), |this| {
+            .when(!preview.is_empty() || unsent.is_some(), |this| {
                 this.child(icon(
                     "icons/chevron-right.svg",
                     CHEVRON_SIZE * scale,
                     theme.placeholder,
                 ))
-                .child(div().flex_1().min_w_0().truncate().child(preview))
+            })
+            .children(unsent)
+            .when(!preview.is_empty(), |this| {
+                this.child(div().flex_1().min_w_0().truncate().child(preview))
             });
         div()
             .flex()
@@ -2436,6 +2458,7 @@ mod tests {
             trashed_from: None,
             thread_size: 1,
             contact: None,
+            unsent: None,
         };
         // Listed in its own mailbox: Sent and Drafts are Writings'.
         let who_of = |mailbox, from, to| {

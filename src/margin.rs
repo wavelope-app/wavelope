@@ -199,7 +199,8 @@ pub fn beside(sheet: AnyElement, width: f32, who: Who, layout: Layout, theme: &T
             .line_height(px(LINE_HEIGHT))
             .child(to_contact(name.min_w_0().truncate(), link, "name"))
             .child(ui::name_dot(theme))
-            .child(when.flex_none().text_size(ui_px(14.)));
+            // Cut short only if it's long (a message not sent saying why: `email_view.rs`).
+            .child(when.min_w_0().truncate().text_size(ui_px(14.)));
         place
             .child(line)
             .child(sheet)

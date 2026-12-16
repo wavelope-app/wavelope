@@ -930,6 +930,39 @@ impl Store {
         Ok(())
     }
 
+    /// How many messages of mine weren't sent: their `send` refused (`postpone`), or held
+    /// (`hold_sends`), and waiting to be tried again (Settings says so).
+    pub fn refused_sends(&self) -> Result<usize> {
+        Ok(self.connection.query_row(
+            "SELECT count(*) FROM pending_changes
+             WHERE change = 'send' AND last_error IS NOT NULL",
+            [],
+            |row| row.get::<_, i64>(0),
+        )? as usize)
+    }
+
+    /// The messages waiting to be sent can't be, untried (a read-only token): each says
+    /// `reason`, till a token that may tries them (none is due later than now). How many weren't
+    /// saying so yet.
+    pub fn hold_sends(&self, reason: &str) -> Result<usize> {
+        Ok(self
+            .connection
+            .prepare_cached(
+                "UPDATE pending_changes SET last_error = ?1, retry_at = NULL
+                 WHERE change = 'send' AND last_error IS NOT ?1",
+            )?
+            .execute([reason])?)
+    }
+
+    /// Every change waiting to be tried again is due now: a new token may do what the last
+    /// couldn't. How many were waiting.
+    pub fn retry_now(&self) -> Result<usize> {
+        Ok(self.connection.execute(
+            "UPDATE pending_changes SET retry_at = NULL WHERE retry_at IS NOT NULL",
+            [],
+        )?)
+    }
+
     /// What the server has of message `id`, and where it is here; `None` if it's gone.
     pub fn server_copy(&self, id: EmailId) -> Result<Option<ServerCopy>> {
         Ok(self

@@ -13,7 +13,7 @@ use serde_json::{Value, json};
 
 use super::*;
 use crate::spelling::Language;
-use crate::store::{Draft, ThreadState};
+use crate::store::{Draft, ThreadState, Unsent};
 
 struct Live {
     _dir: tempfile::TempDir,
@@ -633,6 +633,48 @@ fn mail_sent_here_is_sent_once_with_its_reply_headers() {
     assert_eq!(delivered_to_friend(&once["messageId"]), 1, "sent once");
 }
 
+#[test]
+#[ignore = "needs the local JMAP server: script/stalwart test"]
+fn a_message_the_server_refuses_says_why_till_its_sent() {
+    let Some(mut live) = live() else { return };
+    // Sent as an identity the account hasn't: the server won't send it.
+    live.store.set_sync_value("identity", "nobody").unwrap();
+    let id = live
+        .store
+        .save_draft(
+            None,
+            &draft("friend@example.com", "Not yet", "Held up.", None),
+            Utc::now(),
+        )
+        .unwrap();
+    live.store.send_draft(id, "", Utc::now()).unwrap();
+    let unsent = |live: &Live| live.store.email(id).unwrap().unwrap().unsent;
+    assert_eq!(unsent(&live), Some(Unsent::Waiting));
+    live.cycle();
+    let Some(Unsent::Refused { reason, retry_at }) = unsent(&live) else {
+        panic!("not sent: {:?}", unsent(&live));
+    };
+    assert!(!reason.is_empty());
+    assert!(
+        retry_at.is_some_and(|at| at > Utc::now()),
+        "tried again later"
+    );
+    assert_eq!(live.store.refused_sends().unwrap(), 1);
+    assert_eq!(live.place(id), Mailbox::Sent, "in Sent here still");
+
+    // Its identity put right, and tried again now: sent, once, and it says nothing more.
+    live.db()
+        .execute("DELETE FROM sync_state WHERE key = 'identity'", [])
+        .unwrap();
+    assert_eq!(live.store.retry_now().unwrap(), 1);
+    live.cycle();
+    assert_eq!(unsent(&live), None);
+    assert_eq!(live.store.pending_count().unwrap(), 0);
+    let sent = live.only_on_server("Not yet");
+    assert!(has(&sent, "mailboxIds", &live.mailbox("sent")), "{sent}");
+    assert_eq!(delivered_to_friend(&sent["messageId"]), 1, "sent once");
+}
+
 /// How many messages friend@example.com has with this Message-ID, once one has come (by a
 /// listing: Stalwart indexes headers for search a while after).
 fn delivered_to_friend(message_id: &Value) -> usize {
@@ -776,17 +818,35 @@ fn restarting_sync_rechecks_the_messages_already_here() {
 }
 
 /// A new database syncing with me@example.com, and a sync of it signed in to nothing with
-/// `session`: for what it decides before a request (one that went would fail).
-fn offline(session: jmap::Session) -> (tempfile::TempDir, Store, Engine) {
+/// `session`: for what it decides before a request (one that went would fail). And what it
+/// tells the app.
+fn offline(
+    session: jmap::Session,
+) -> (
+    tempfile::TempDir,
+    Store,
+    Engine,
+    async_channel::Receiver<Event>,
+) {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("mail.sqlite");
     let store = Store::open(&path).unwrap();
     let account = SyncAccount::new("http://127.0.0.1:9", "me@example.com");
     store.set_sync_account(&account).unwrap();
-    let (mut engine, _heard) = Engine::new(path.clone(), account, String::new());
+    let (mut engine, heard) = Engine::new(path.clone(), account, String::new());
     engine.store = Some(Store::open(&path).unwrap());
     engine.client = Some(Arc::new(Client::offline(session)));
-    (dir, store, engine)
+    (dir, store, engine, heard)
+}
+
+/// Whether the sync told the app its messages changed (and nothing else) since it was asked
+/// last.
+fn told_changed(heard: &async_channel::Receiver<Event>) -> bool {
+    let mut changed = false;
+    while let Ok(event) = heard.try_recv() {
+        changed |= matches!(event, Event::Changed);
+    }
+    changed
 }
 
 /// A message written here and sent to friend@example.com: what's queued for the server.
@@ -815,29 +875,46 @@ fn queue(path: &std::path::Path) -> Vec<(String, u32, Option<String>, bool)> {
 
 #[test]
 fn a_read_only_account_tries_none_of_the_changes_made_here() {
-    let (dir, store, mut engine) = offline(jmap::test_session(
+    let (dir, store, mut engine, heard) = offline(jmap::test_session(
         &[jmap::CORE, jmap::MAIL, jmap::SUBMISSION],
         true,
     ));
-    sent_here(&store);
+    let id = sent_here(&store);
     let before = queue(&dir.path().join("mail.sqlite"));
     assert!(!before.is_empty());
+    assert_eq!(
+        store.email(id).unwrap().unwrap().unsent,
+        Some(Unsent::Waiting)
+    );
     // A request would fail (nothing's on loopback's port 9): none goes.
     engine.send_changes().unwrap();
     let after = queue(&dir.path().join("mail.sqlite"));
-    assert_eq!(after, before, "all still queued, untried");
-    assert!(
-        after
-            .iter()
-            .all(|(_, attempts, error, retry)| { *attempts == 0 && error.is_none() && !retry })
-    );
+    assert_eq!(after.len(), before.len(), "all still queued");
+    for (change, attempts, error, retry) in &after {
+        assert_eq!((*attempts, *retry), (0, false), "{change}: untried");
+        let held = (change == "send").then_some("the token is read-only");
+        assert_eq!(error.as_deref(), held, "{change}");
+    }
     assert_eq!(store.next_retry().unwrap(), None, "nothing to wake it");
+    // The message says it isn't sent, and why; the views are told, once.
+    assert_eq!(
+        store.email(id).unwrap().unwrap().unsent,
+        Some(Unsent::Refused {
+            reason: "the token is read-only".into(),
+            retry_at: None
+        })
+    );
+    assert_eq!(store.refused_sends().unwrap(), 1);
+    assert!(told_changed(&heard));
+    engine.send_changes().unwrap();
+    assert!(!told_changed(&heard), "nothing new to say");
 }
 
 #[test]
 fn a_token_that_cant_send_keeps_the_message_saying_why() {
-    let (dir, store, mut engine) = offline(jmap::test_session(&[jmap::CORE, jmap::MAIL], false));
-    sent_here(&store);
+    let (dir, store, mut engine, heard) =
+        offline(jmap::test_session(&[jmap::CORE, jmap::MAIL], false));
+    let id = sent_here(&store);
     engine.send_changes().unwrap();
     let queued = queue(&dir.path().join("mail.sqlite"));
     let send = (queued.iter())
@@ -850,13 +927,25 @@ fn a_token_that_cant_send_keeps_the_message_saying_why() {
         retry > Utc::now() + chrono::Duration::minutes(59),
         "in an hour"
     );
+    // The message reads as not sent, saying why and when it's tried again; the views are told.
+    let Some(Unsent::Refused { reason, retry_at }) = store.email(id).unwrap().unwrap().unsent
+    else {
+        panic!("not sent");
+    };
+    assert_eq!(reason, "the token can't send mail");
+    assert_eq!(retry_at, Some(retry));
+    assert!(told_changed(&heard));
+    // A new token may: it's due now.
+    assert_eq!(store.retry_now().unwrap(), 1);
+    assert_eq!(store.next_retry().unwrap(), None);
+    assert_eq!(store.due_changes(Utc::now(), 10).unwrap().len(), 1);
 }
 
 #[test]
 fn without_an_identity_to_read_the_username_is_my_address() {
     let mut session = jmap::test_session(&[jmap::CORE, jmap::MAIL], false);
     session.username = "test@example.com".into();
-    let (_dir, store, engine) = offline(session.clone());
+    let (_dir, store, engine, _heard) = offline(session.clone());
     let client = Client::offline(session);
     let me = store.identity().unwrap();
     assert_eq!(me.email, "me@example.com");

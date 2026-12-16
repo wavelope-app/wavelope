@@ -70,6 +70,8 @@ pub struct SettingsPage {
     account_error: Option<SharedString>,
     /// What it says of the token the account syncs with, as it was logged last (for the tests).
     said: Option<&'static str>,
+    /// The account's status line, as it was logged last (for the tests).
+    status: String,
     /// The check with the server, or connecting.
     _connecting: Option<Task<()>>,
     rules: Vec<Rule>,
@@ -154,6 +156,7 @@ impl SettingsPage {
             progress: Progress::Idle,
             account_error: None,
             said: None,
+            status: String::new(),
             _connecting: None,
             rules,
             new_pattern,
@@ -335,10 +338,18 @@ impl SettingsPage {
         }
         if let Some((_, status)) = crate::sync::status(cx) {
             let mut line = status.describe();
-            let waiting = cx.global::<Store>().pending_count().unwrap_or_default();
+            let store = cx.global::<Store>();
+            let waiting = store.pending_count().unwrap_or_default();
             if waiting > 0 {
                 let changes = if waiting == 1 { "change" } else { "changes" };
                 line.push_str(&format!(" · {waiting} {changes} to send"));
+            }
+            // Mail written here the server refused (or a token that can't send): each says why
+            // beside its sheet.
+            let refused = store.refused_sends().unwrap_or_default();
+            if refused > 0 {
+                let messages = if refused == 1 { "message" } else { "messages" };
+                line.push_str(&format!(" · {refused} {messages} not sent"));
             }
             return line;
         }
@@ -372,6 +383,11 @@ impl SettingsPage {
             Some(_) => given("•".repeat(12), "WATERWAY_JMAP_TOKEN", theme),
             None => field_box(self.token.clone().into_any_element(), theme),
         };
+        let line = self.status_line(cx);
+        if line != self.status {
+            debug_log(format_args!("settings: {line}"));
+            self.status = line.clone();
+        }
         let status = div()
             .flex_1()
             .min_w_0()
@@ -379,9 +395,7 @@ impl SettingsPage {
             .line_height(ui_px(18.))
             .map(|this| match error.clone() {
                 Some(error) => this.text_color(theme.danger).child(error),
-                None => this
-                    .text_color(theme.secondary_text)
-                    .child(self.status_line(cx)),
+                None => this.text_color(theme.secondary_text).child(line),
             });
         // What the token can't do, and what to make instead: under the status, on its own line.
         let access = account::access(cx);

@@ -270,6 +270,17 @@ fn take_over(connecting: &Connecting, cx: &mut App) -> Result<()> {
             store.set_sync_account(account)?;
         }
         log::info!("connected to {} as {}", account.server, account.username);
+        // What the last token couldn't do (a message it couldn't send), this one may: now, not
+        // when it was to be tried again.
+        let due = store.retry_now()?;
+        if due > 0 {
+            let changes = if due == 1 {
+                "change put off is"
+            } else {
+                "changes put off are"
+            };
+            log::info!("{due} {changes} due now, for the new token");
+        }
         return Ok(());
     };
     store.replace_account(account)?;

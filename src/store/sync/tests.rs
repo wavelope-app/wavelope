@@ -6,7 +6,7 @@ use chrono::{DateTime, Duration, TimeZone, Utc};
 
 use super::*;
 use crate::spelling::Language;
-use crate::store::{Draft, ThreadState};
+use crate::store::{Draft, EmailSummary, ThreadState, Unsent};
 
 fn at(minutes: i64) -> DateTime<Utc> {
     Utc.with_ymd_and_hms(2026, 1, 1, 9, 0, 0).unwrap() + Duration::minutes(minutes)
@@ -654,4 +654,185 @@ fn replacing_a_draft_keeps_cleanup_separate_from_discard_and_undo() {
     store.restore_draft(&gone).unwrap();
     assert_eq!(store.server_copy(id).unwrap(), before);
     assert_eq!(store.pending_changes(id).unwrap(), ["destroy=D1", "draft"]);
+}
+
+/// A reply to Jana's message M1 sent here at `minutes`, and what it answers.
+fn reply_sent(store: &Store, map: &HashMap<String, Mailbox>, minutes: i64) -> (EmailId, EmailId) {
+    let jana = import(store, map, &server("M1", "X", &["I"], "jana@example.sk", 0));
+    let draft = Draft {
+        to: "Jana <jana@example.sk>".into(),
+        cc: String::new(),
+        bcc: String::new(),
+        subject: "Re: Message M1".into(),
+        body: "Yes.".into(),
+        rich: None,
+        language: Language::EnglishUs,
+        in_reply_to: Some(jana),
+    };
+    let id = store.save_draft(None, &draft, at(minutes)).unwrap();
+    store.send_draft(id, "", at(minutes + 1)).unwrap();
+    (id, jana)
+}
+
+/// What every list showing message `id` says of its sending: the Sent list, its thread's row
+/// in the inbox (once it's the thread's newest, read), the thread, a search; and its sheet.
+fn unsent_everywhere(store: &Store, id: EmailId) -> Vec<Option<Unsent>> {
+    let sent = store.emails_after(Mailbox::Sent, None, 50).unwrap();
+    let inbox = store.emails_after(Mailbox::Inbox, None, 50).unwrap();
+    let thread = store.thread(id).unwrap();
+    let found = store.search("Yes", 50).unwrap();
+    let of = |rows: &[EmailSummary]| {
+        let row = rows.iter().find(|row| row.id == id);
+        row.unwrap_or_else(|| panic!("{id} listed: {rows:?}"))
+            .unsent
+            .clone()
+    };
+    vec![
+        of(&sent),
+        of(&inbox),
+        of(&thread),
+        of(&found),
+        store.email(id).unwrap().unwrap().unsent,
+    ]
+}
+
+#[test]
+fn mail_sent_here_reads_as_not_sent_till_the_server_has_sent_it() {
+    // Without an account, nothing queued is ever sent: nothing's marked.
+    let (alone, map) = store();
+    let (id, jana) = reply_sent(&alone, &map, 5);
+    alone.set_seen(jana, true).unwrap();
+    assert!(
+        alone
+            .pending_changes(id)
+            .unwrap()
+            .contains(&"send".to_string())
+    );
+    assert_eq!(unsent_everywhere(&alone, id), vec![None; 5]);
+    assert_eq!(alone.refused_sends().unwrap(), 0);
+
+    // Syncing: waiting, in every list that shows it, and on its sheet.
+    let (store, map) = store();
+    store
+        .set_sync_account(&SyncAccount::new(
+            "https://jmap.example.com",
+            "me@example.com",
+        ))
+        .unwrap();
+    let (id, jana) = reply_sent(&store, &map, 5);
+    store.set_seen(jana, true).unwrap();
+    assert_eq!(
+        unsent_everywhere(&store, id),
+        vec![Some(Unsent::Waiting); 5]
+    );
+    // Jana's isn't mine; nor is a draft, which isn't sent.
+    assert_eq!(store.email(jana).unwrap().unwrap().unsent, None);
+    let draft = Draft {
+        to: "Peter <peter@example.org>".into(),
+        cc: String::new(),
+        bcc: String::new(),
+        subject: "Later".into(),
+        body: "Not yet.".into(),
+        rich: None,
+        language: Language::EnglishUs,
+        in_reply_to: None,
+    };
+    let kept = store.save_draft(None, &draft, at(20)).unwrap();
+    assert_eq!(store.email(kept).unwrap().unwrap().unsent, None);
+
+    // Tried, and no answer (offline): waiting still.
+    let send = (store.due_changes(at(10), 10).unwrap().into_iter())
+        .find(|pending| pending.email == id && pending.change == Change::Send)
+        .unwrap();
+    store.tried(send.id).unwrap();
+    assert_eq!(
+        unsent_everywhere(&store, id),
+        vec![Some(Unsent::Waiting); 5]
+    );
+
+    // Refused: not sent, why, and when it's tried again.
+    let again = at(15);
+    store
+        .postpone(&send, "forbiddenFrom: not yours", again)
+        .unwrap();
+    let refused = Unsent::Refused {
+        reason: "forbiddenFrom: not yours".into(),
+        retry_at: Some(again),
+    };
+    assert_eq!(
+        unsent_everywhere(&store, id),
+        vec![Some(refused.clone()); 5]
+    );
+    assert_eq!(store.refused_sends().unwrap(), 1);
+
+    // A new token: due now, and not sent till it's sent.
+    assert_eq!(store.retry_now().unwrap(), 1);
+    let refused_now = Unsent::Refused {
+        reason: "forbiddenFrom: not yours".into(),
+        retry_at: None,
+    };
+    assert_eq!(store.email(id).unwrap().unwrap().unsent, Some(refused_now));
+
+    // Sent: nothing more to say, anywhere.
+    store.acknowledge(send.id).unwrap();
+    assert_eq!(unsent_everywhere(&store, id), vec![None; 5]);
+    assert_eq!(store.refused_sends().unwrap(), 0);
+}
+
+#[test]
+fn a_read_only_token_holds_what_waits_to_be_sent_saying_why() {
+    let (store, map) = store();
+    store
+        .set_sync_account(&SyncAccount::new(
+            "https://jmap.example.com",
+            "me@example.com",
+        ))
+        .unwrap();
+    let (id, jana) = reply_sent(&store, &map, 5);
+    store.set_seen(jana, true).unwrap();
+    assert_eq!(store.hold_sends("the token is read-only").unwrap(), 1);
+    assert_eq!(
+        store.hold_sends("the token is read-only").unwrap(),
+        0,
+        "once"
+    );
+    assert_eq!(
+        store.email(id).unwrap().unwrap().unsent,
+        Some(Unsent::Refused {
+            reason: "the token is read-only".into(),
+            retry_at: None,
+        })
+    );
+    // Only the message: Jana's read state waits as it was, and both are due for a token that may.
+    let due = store.due_changes(at(6), 10).unwrap();
+    assert_eq!(due.len(), 2, "{due:?}");
+    assert!(due.iter().all(|pending| pending.attempts == 0));
+    assert_eq!(store.next_retry().unwrap(), None);
+}
+
+#[test]
+fn what_a_message_not_sent_says_of_itself() {
+    let now = at(0);
+    assert_eq!(Unsent::Waiting.short(), "Waiting to be sent");
+    assert_eq!(Unsent::Waiting.describe(now), "Waiting to be sent");
+    let refused = |reason: &str, retry_at| Unsent::Refused {
+        reason: reason.into(),
+        retry_at,
+    };
+    let later = now + Duration::minutes(30);
+    let local = later.with_timezone(&chrono::Local).format("%H:%M");
+    assert_eq!(refused("x", Some(later)).short(), "Not sent");
+    assert_eq!(
+        refused("the token can't send mail", Some(later)).describe(now),
+        format!("Not sent: the token can't send mail. Trying again at {local}.")
+    );
+    // Its own full stop once; due already, tried again as the sync can; or not till a token may.
+    assert_eq!(
+        refused("Rate limit exceeded.", Some(now)).describe(now),
+        "Not sent: Rate limit exceeded. Trying again."
+    );
+    assert_eq!(
+        refused("the token is read-only", None).describe(now),
+        "Not sent: the token is read-only."
+    );
 }

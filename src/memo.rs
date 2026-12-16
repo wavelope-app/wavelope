@@ -512,6 +512,7 @@ mod tests {
             attachments: Vec::new(),
             trashed_from: None,
             held_out_of: None,
+            unsent: None,
         }
     }
 

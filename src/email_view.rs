@@ -75,7 +75,9 @@ use crate::original;
 use crate::rich::{self, Rich};
 use crate::root;
 use crate::shake;
-use crate::store::{Attachment, Email, EmailId, Mailbox, RemoteContent, Sender, Store, ThreadId};
+use crate::store::{
+    Attachment, Email, EmailId, Mailbox, RemoteContent, Sender, Store, ThreadId, Unsent,
+};
 use crate::text_field::{TextField, TextFieldEvent};
 use crate::theme::{self, Theme, UI_SCALE, theme, ui_px};
 use crate::ui::{self, ButtonKind, icon};
@@ -199,6 +201,7 @@ impl Message {
     fn new(email: Email, cx: &mut App) -> Self {
         let sender = sender_of(cx.global::<Store>(), &email);
         let memo = read_memo(&email, None, cx);
+        log_unsent(&email, None);
         let mut texts = Texts::new(cx);
         let has_quote = texts.show(&email, false, cx);
         Self {
@@ -219,6 +222,8 @@ impl Message {
         self.sender = sender_of(cx.global::<Store>(), &email);
         // A contact's name edited, say.
         self.memo = read_memo(&email, self.memo.as_ref(), cx);
+        // Sent meanwhile, or refused.
+        log_unsent(&email, Some(&self.email.unsent));
         // Its text again only if what it says changed: read, or moved, it stays as it was (and
         // what's selected in it, selected).
         // Or if its images load now, or don't: its sender approved, or blocked.
@@ -583,6 +588,24 @@ fn read_memo(email: &Email, before: Option<&Memo>, cx: &App) -> Option<Memo> {
         ));
     }
     memo
+}
+
+/// Mine not sent yet, as the time beside its sheet says it (`EmailView::render_date`), logged as
+/// it shows first and as it changes from `before`: `date of email N: Waiting to be sent`, `…:
+/// Not sent: why. Trying again at 15:04.`, and `date of email N: sent` once it is.
+fn log_unsent(email: &Email, before: Option<&Option<Unsent>>) {
+    if before.is_some_and(|before| *before == email.unsent) {
+        return;
+    }
+    match (&email.unsent, before) {
+        (Some(unsent), _) => debug_log(format_args!(
+            "date of email {}: {}",
+            email.id,
+            unsent.describe(Utc::now())
+        )),
+        (None, Some(_)) => debug_log(format_args!("date of email {}: sent", email.id)),
+        (None, None) => {}
+    }
 }
 
 /// A message's signature, muted: from its `-- ` line to the end.
@@ -1339,18 +1362,26 @@ impl EmailView {
     }
 
     /// When it came, in the margin under the name: "3 hours ago", or in full. A click switches
-    /// between the two (for every message); the mouse over it shows the other.
+    /// between the two (for every message); the mouse over it shows the other. Mine not sent yet
+    /// (`Unsent`, a database that syncs) says that there instead, in the color of what warns:
+    /// waiting to be sent, or not sent, why, and when it's tried again.
     fn render_date(&self, index: usize, cx: &App) -> AnyElement {
         let email = &self.messages[index].email;
         let id = email.id;
         let received = email.received_at;
-        let shown = date_text(received, full_dates(cx));
-        let hover = theme(cx).text;
+        let unsent = (email.unsent.as_ref()).map(|unsent| unsent.describe(Utc::now()));
+        let warns = unsent.is_some();
+        let shown = unsent.unwrap_or_else(|| date_text(received, full_dates(cx)));
+        let theme = theme(cx);
+        let hover = theme.text;
         div()
             .id(("date", id.0 as u64))
             .relative()
             .cursor_pointer()
-            .hover(move |style| style.text_color(hover))
+            .when(warns, |this| this.text_color(theme.danger))
+            .when(!warns, |this| {
+                this.hover(move |style| style.text_color(hover))
+            })
             .on_click(|_: &ClickEvent, _, cx| toggle_full_dates(cx))
             .tooltip(move |_, cx| cx.new(|_| DateTooltip(received)).into())
             .child(shown)

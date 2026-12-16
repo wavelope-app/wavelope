@@ -4,15 +4,21 @@
 //! (me, my signatures and the language rules staying), kept in the Keychain (the tests' own, off
 //! screen); another account asked about and left as it was; a token that can't read mail refused,
 //! one that can't send and one that's read-only taken, Settings saying so under the fields and
-//! what to make instead; what the environment gives shown and not typed in. The log file
-//! (`app_log.rs`) has what happened, and no token.
+//! what to make instead; mail written here waiting to be sent (the sync stays connecting off
+//! screen), refused (through the store, as the sync does), and sent, its row in Sent and the time
+//! beside its sheet saying so (light and dark), Settings counting it, a new token making it due
+//! now; what the environment gives shown and not typed in. The log file (`app_log.rs`) has what
+//! happened, and no token.
 
 use std::time::Duration;
 
 use gpui::ClipboardItem;
 
+use chrono::{Local, Utc};
+
 use super::{Checked, GOOD_TOKEN, NO_MAIL_TOKEN, READ_ONLY_TOKEN, UNSENDING_TOKEN, Ui};
 use crate::account::Overrides;
+use crate::store::{Change, Store};
 
 pub fn run(ui: &mut Ui) -> Checked {
     let ms = Duration::from_millis;
@@ -182,6 +188,92 @@ pub fn run(ui: &mut Ui) -> Checked {
     ui.check("the account's own: nothing asked", !asked)?;
     ui.shot("unsending");
 
+    ui.step(
+        "Mail written here waits to be sent (the sync's still connecting): its row in Sent, and the time beside its sheet, say so",
+    );
+    ui.key_logs("escape", "Escape leaves Settings", "showed list")?;
+    ui.key_logs("cmd-n", "⌘N starts a new message", "opened compose (New)")?;
+    ui.wait(ms(500));
+    ui.type_text("friend@example.com");
+    ui.key("tab");
+    ui.type_text("Plans");
+    ui.key("tab");
+    ui.type_text("Saturday?");
+    ui.key_logs("cmd-enter", "⌘Return sends it", "sent email")?;
+    let plans = ui.id_of("Plans");
+    let queued = ui.sql(&format!(
+        "select change from pending_changes where email_id = {plans}"
+    ));
+    ui.equals("its sending queued", queued.as_str(), "send")?;
+    ui.log_mark();
+    ui.key_logs("cmd-2", "⌘2 shows Writings, on Sent", "showed tab sent")?;
+    let row = ui.log_since(&format!("email {plans} in the list: waiting to be sent"));
+    ui.check("its row: waiting to be sent", row)?;
+    ui.wait(ms(600));
+    ui.shot("waiting-row");
+    ui.key_logs(
+        "enter",
+        "Return opens it",
+        &format!("date of email {plans}: Waiting to be sent"),
+    )?;
+    ui.wait(ms(600));
+    ui.shot("waiting");
+
+    ui.step(
+        "Refused (as the sync does with a token that can't send): not sent, why, and when it's tried again, as it happens",
+    );
+    let retry = ui.cx.update(|cx| {
+        let store = cx.global::<Store>();
+        let due = store.due_changes(Utc::now(), 10).unwrap_or_default();
+        let send = due
+            .into_iter()
+            .find(|pending| pending.email.0 == plans && pending.change == Change::Send)
+            .expect("its send");
+        let retry = Utc::now() + chrono::Duration::hours(1);
+        store
+            .postpone(&send, "the token can't send mail", retry)
+            .expect("put off");
+        crate::mail::changed_on_server(cx);
+        retry
+    });
+    let at = retry.with_timezone(&Local).format("%H:%M");
+    ui.wait(ms(300));
+    let said = ui.log_since(&format!(
+        "date of email {plans}: Not sent: the token can't send mail. Trying again at {at}."
+    ));
+    ui.check(
+        "beside its sheet: not sent, why, and when it's tried again",
+        said,
+    )?;
+    let row = ui.log_since(&format!("email {plans} in the list: not sent"));
+    ui.check("and Sent under it, read again: its row, not sent", row)?;
+    ui.wait(ms(300));
+    ui.shot("not-sent");
+    ui.key_logs("escape", "Escape: back to Sent", "showed list")?;
+    ui.wait(ms(600));
+    ui.shot("not-sent-row");
+
+    ui.step("Dark, the same, in dark's color for what warns");
+    ui.key_logs("0 j j", "the ⋮ menu's Dark row", "more menu: dark")?;
+    ui.key_logs("enter", "Return switches to dark", "appearance: dark")?;
+    ui.wait(ms(600));
+    ui.shot("not-sent-row-dark");
+    ui.key_logs("enter", "Return opens it", &format!("opened email {plans}"))?;
+    ui.wait(ms(600));
+    ui.shot("not-sent-dark");
+    ui.key_logs("0 j", "the ⋮ menu's Light row", "more menu: light")?;
+    ui.key_logs("enter", "Return switches back", "appearance: light")?;
+
+    ui.step("Settings counts it among what's to send, and says it isn't sent");
+    ui.key_logs(
+        "cmd-,",
+        "⌘, shows Settings",
+        "settings: Connecting… · 1 change to send · 1 message not sent",
+    )?;
+    ui.key_logs("tab", "Tab: the server", "settings field: server")?;
+    ui.key_logs("tab", "the username", "settings field: user")?;
+    ui.key_logs("tab", "the token", "settings field: token")?;
+
     ui.step("A read-only one: nothing done here reaches the server");
     ui.type_text(READ_ONLY_TOKEN);
     ui.log_mark();
@@ -190,6 +282,8 @@ pub fn run(ui: &mut Ui) -> Checked {
     for line in [
         "the token for me@example.com is read-only",
         "connected to https://api.fastmail.com as me@example.com",
+        // A new token: what the last couldn't do is due now (the sync holds it, read-only).
+        "1 change put off is due now, for the new token",
         "settings: the token is read-only",
     ] {
         let logged = ui.log_since(line);
@@ -197,13 +291,42 @@ pub fn run(ui: &mut Ui) -> Checked {
     }
     ui.shot("read-only");
 
-    ui.step("One that may do it all again: Settings says nothing more");
+    ui.step("One that may do it all again: Settings says nothing more, the message due now");
     ui.type_text(GOOD_TOKEN);
     ui.log_mark();
     ui.key("enter");
     ui.wait(ms(300));
     let said = ui.log_since("settings: the token may do it all");
     ui.check("the line's gone", said)?;
+    let retry = ui.sql(&format!(
+        "select retry_at is null from pending_changes where email_id = {plans}"
+    ));
+    ui.equals("no later time for the message", retry.as_str(), "1")?;
+
+    ui.step("Sent (as the sync does): its sheet and its row say when it was written again");
+    ui.key_logs("escape", "Escape leaves Settings", "showed list")?;
+    ui.key_logs("enter", "Return opens it", &format!("opened email {plans}"))?;
+    ui.log_mark();
+    ui.cx.update(|cx| {
+        let store = cx.global::<Store>();
+        let due = store.due_changes(Utc::now(), 10).unwrap_or_default();
+        for pending in due.iter().filter(|pending| pending.email.0 == plans) {
+            store.acknowledge(pending.id).expect("acknowledged");
+        }
+        crate::mail::changed_on_server(cx);
+    });
+    ui.wait(ms(300));
+    let sent = ui.log_since(&format!("date of email {plans}: sent"));
+    ui.check("beside its sheet: sent", sent)?;
+    let loaded = ui.log_since("loaded 1 emails in sent");
+    let row = ui.log_since(&format!("email {plans} in the list:"));
+    ui.check(
+        "Sent read again, its row saying nothing more",
+        loaded && !row,
+    )?;
+    ui.shot("sent");
+    ui.key_logs("escape", "Escape: back to Sent", "showed list")?;
+    ui.key_logs("cmd-,", "⌘, shows Settings", "settings: Connecting…")?;
 
     ui.step("What the environment gives is shown, and can't be typed in");
     ui.key_logs("escape", "Escape leaves Settings", "showed list")?;

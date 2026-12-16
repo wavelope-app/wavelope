@@ -1388,10 +1388,72 @@ scenario_jmap() {
   check "her reminder still in the server's inbox" \
     equals "$(server_roles "$(jmap_id_of "$reminder")")" inbox
 
+  step "Refused by the server: its row in Sent, and the time beside its sheet, say it isn't sent, and why"
+  # Sent as an identity the account hasn't: Stalwart won't send it (and says so). The rest is off
+  # screen (src/ui_tests/account.rs) and in the sync's tests.
+  sqlite3 -cmd ".timeout 5000" "$db" \
+    "insert or replace into sync_state (key, value) values ('identity', 'nobody')"
+  log_mark
+  key $KEY_N cmd
+  check "⌘N starts a new message" wait_for 3 log_since "opened compose (New)"
+  sleep 0.5
+  type_text "friend@example.com"
+  key $KEY_TAB
+  type_text "Plans for Saturday"
+  key $KEY_TAB
+  type_text "Are you in?"
+  key $KEY_RETURN cmd
+  check "⌘Return sends it" wait_for 3 log_since_matching "sent email [0-9]+"
+  plans=$(id_of "Plans for Saturday")
+  check "the server doesn't send it" \
+    wait_for 15 log_since "sync: the server didn't send email $plans: invalidProperties"
+  log_mark
+  key $KEY_2 cmd
+  check "⌘2 shows Sent" wait_for 3 log_since "showed tab sent"
+  check "its row: not sent" wait_for 3 log_since "email $plans in the list: not sent"
+  sleep 0.6
+  shot 20e-not-sent-row
+  log_mark
+  key $KEY_RETURN
+  check "Return opens it" wait_for 3 log_since "opened email $plans"
+  check "beside its sheet: not sent, why, and when it's tried again" wait_for 3 \
+    log_since_matching "date of email $plans: Not sent: invalidProperties: Identity not found\. Trying again at [0-9]{2}:[0-9]{2}\.$"
+  sleep 0.6
+  shot 20f-not-sent
+  key $KEY_ESCAPE
+  check "Escape: back to Sent" wait_for 3 log_since "showed list"
+  log_mark
+  key $KEY_O
+  check "o opens it in a window of its own" \
+    wait_for 3 log_since "opened email $plans in a new window"
+  check "where the time goes there too: not sent, why" wait_for 3 \
+    log_since_matching "date of email $plans: Not sent: invalidProperties: Identity not found\."
+  sleep 0.6
+  shot_front 20g-not-sent-window
+  log_mark
+  key $KEY_W cmd
+  check "⌘W closes it" wait_for 3 log_since "closed the window of email $plans"
+
+  step "Its identity put right, the sync sends it when it tries again, and it says nothing more"
+  sqlite3 -cmd ".timeout 5000" "$db" "delete from sync_state where key = 'identity'"
+  check "tried again (half a minute on), it's sent" \
+    wait_for 60 log_since_matching "sync: sent email $plans as "
+  check "nothing's left to send" equals "$(sql 'select count(*) from pending_changes')" 0
+  check "in the server's Sent" equals "$(server_roles "$(jmap_id_of "$plans")")" sent
+  log_mark
+  key $KEY_RETURN
+  check "Return opens it" wait_for 3 log_since "opened email $plans"
+  sleep 0.6
+  check "beside its sheet, when it was written" not_logged_since "date of email $plans: Not sent"
+  shot 20h-sent
+
   step "The log file has the sync"
   check "connected" file_log_has " INFO  sync +connected to $jmap_server as e2e@example.com"
   check "each message brought in" file_log_has " DEBUG sync +added email [0-9]+ "
   check "the change sent" file_log_has " INFO  sync +sent change [0-9]+ for email $pushed$"
+  check "the message refused" \
+    file_log_has " WARN  sync +the server didn't send email $plans: invalidProperties"
+  check "and sent" file_log_has " INFO  sync +sent email $plans as "
   check "and no token" bash -c "! grep -qF '$jmap_token' '$(dirname "$db")/Waterway.log'"
 
   step "Settings says which account it syncs with, the environment's, not to be changed"
