@@ -94,7 +94,13 @@ pub fn run(ui: &mut Ui) -> Checked {
         &format!("showed the quote of email {contract}"),
     )?;
     ui.wait(ms(400));
+    // No Original button beside the box (the picture shows it): ⇧O alone opens the original.
     ui.shot("quote-shown");
+    ui.key_logs(
+        "shift-o",
+        "⇧O opens Maria's reply's original, with no button for it",
+        &format!("would open the original of email {contract}"),
+    )?;
     ui.key_logs(
         "ctrl-q",
         "⌃Q again hides it",

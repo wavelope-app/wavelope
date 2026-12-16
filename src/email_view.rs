@@ -409,12 +409,14 @@ impl Texts {
             Some(body) => body,
             None => shown,
         };
-        // Nothing in it shows as text (a picture, say): its original has it.
+        // Nothing in it shows as text (a picture, say): its original has it, and with no button
+        // for it, the note says its key.
         let (body, muted) = if body.has_text() || !email.has_html {
             let muted = signature(&body);
             (body, muted)
         } else {
-            let note = Rich::plain("Nothing in this message shows as text: its original has it.");
+            let note =
+                Rich::plain("Nothing in this message shows as text: its original has it (⇧O).");
             let all = std::iter::once(0..note.text.len()).collect();
             (note, all)
         };
@@ -1754,18 +1756,15 @@ impl EmailView {
         let id = message.email.id;
         let memo = (message.memo.as_ref()).map(|memo| memo::render(memo, id, theme));
         let body = render_body(message);
-        let quote = message
-            .has_quote
-            .then(|| render_quote_button(index, id, message.quote_shown, theme, cx));
-        let original = has_original(message).then(|| render_original_button(index, id, theme, cx));
-        let footer = (quote.is_some() || original.is_some()).then(|| {
-            div()
-                .flex()
-                .items_center()
-                .justify_between()
-                .mt(px(14.))
-                .child(div().flex().children(quote))
-                .children(original)
+        // The original has no button: `⇧O` opens it.
+        let footer = message.has_quote.then(|| {
+            div().flex().mt(px(14.)).child(render_quote_button(
+                index,
+                id,
+                message.quote_shown,
+                theme,
+                cx,
+            ))
         });
         let attachments = self.render_attachments(index, theme, cx);
         let countdown = self.render_countdown(index, watch, theme, cx);
@@ -2121,22 +2120,6 @@ fn render_quote_button(
 /// isn't blocked.
 fn has_original(message: &Message) -> bool {
     message.email.has_html && !message.sender.as_ref().is_some_and(|sender| sender.blocked)
-}
-
-/// Under the text, on the right: the button that opens the message's original, or `⇧O`.
-fn render_original_button(
-    index: usize,
-    id: EmailId,
-    theme: &Theme,
-    cx: &mut Context<EmailView>,
-) -> AnyElement {
-    footer_button(("original", id.0 as u64), "Original", "⇧O", theme)
-        .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
-            if let Some(message) = this.messages.get(index) {
-                original::open(&message.email, cx);
-            }
-        }))
-        .into_any_element()
 }
 
 /// A quiet button under a message's text (or a reply's being written), with its key.

@@ -37,6 +37,10 @@ const SIZE: (f32, f32) = (820., 900.);
 /// message with no HTML part.
 pub fn open(email: &Email, cx: &mut App) {
     if crate::off_screen() {
+        debug_log(format_args!(
+            "would open the original of email {}",
+            email.id
+        ));
         return;
     }
     // Its inline images first, from the server if they aren't here (in the background).
