@@ -2773,11 +2773,11 @@ fn forward_first_line() -> f32 {
     FOLD_PADDING - memo::PULL_UP + memo::LINE_HEIGHT * UI_SCALE / 2.
 }
 
-/// The crease across a sheet over a forward's part of it, at the part's top: a shadow along it
-/// on the side over it and the light on the side under it, and "Forwarded" on a label over it,
-/// in the middle, in the forward's paper and ink.
+/// The crease across a sheet over a forward's part of it, at the part's top: a groove, a shadow
+/// along it fading out on both sides (a light on the cream showed as a white gap), and
+/// "Forwarded" on a label over it, in the middle, in the forward's paper and ink.
 fn crease(theme: &Theme) -> AnyElement {
-    let (shadow, light) = (theme.crease_shadow, theme.crease_light);
+    let shadow = theme.crease_shadow;
     let band = |from: Hsla, to: Hsla| {
         div()
             .absolute()
@@ -2812,7 +2812,7 @@ fn crease(theme: &Theme) -> AnyElement {
         .w_full()
         .h(px(0.))
         .child(band(shadow.opacity(0.), shadow).top(px(-CREASE)))
-        .child(band(light, light.opacity(0.)).top_0())
+        .child(band(shadow, shadow.opacity(0.)).top_0())
         .child(
             div()
                 .absolute()

@@ -199,11 +199,10 @@ pub struct Theme {
     pub image_hill: Hsla,
     /// A message forwarded in another, folded under it on the same sheet (`email_view.rs`,
     /// `references/forwarded.html`, Folded): its part of the paper, cream; its ink, the label on
-    /// the crease; and the crease, a shadow along it with the light on its far side.
+    /// the crease; and the crease, a shadow along it fading out on both sides.
     pub forward_paper: Hsla,
     pub forward_ink: Hsla,
     pub crease_shadow: Hsla,
-    pub crease_light: Hsla,
 }
 
 impl Global for Theme {}
@@ -411,7 +410,6 @@ impl Theme {
             forward_paper: oklch(0.982, 0.020, 92.).into(),
             forward_ink: oklch(0.520, 0.070, 80.).into(),
             crease_shadow: oklch(0.300, 0.040, 88.).hsla().alpha(0.07),
-            crease_light: oklch(1., 0., 0.).hsla().alpha(0.9),
         }
     }
 
@@ -516,7 +514,6 @@ impl Theme {
             forward_paper: oklch(0.272, 0.016, 85.).into(),
             forward_ink: oklch(0.780, 0.075, 85.).into(),
             crease_shadow: oklch(0., 0., 0.).hsla().alpha(0.22),
-            crease_light: oklch(1., 0., 0.).hsla().alpha(0.05),
         }
     }
 
