@@ -557,8 +557,17 @@ impl Engine {
                                 < 3 * i64::from(PING)
                     });
                     let poll = if pushing { POLL_WITH_PUSH } else { POLL };
-                    // A change waiting to be tried again wakes it when it's due.
-                    match self.store().next_retry().ok().flatten() {
+                    // A change waiting to be tried again wakes it when it's due (not for a
+                    // read-only account, which tries none).
+                    let read_only = self
+                        .client
+                        .as_ref()
+                        .is_some_and(|client| client.read_only());
+                    let retry = match read_only {
+                        true => None,
+                        false => self.store().next_retry().ok().flatten(),
+                    };
+                    match retry {
                         Some(at) => (at - Utc::now())
                             .to_std()
                             .unwrap_or(Duration::ZERO)
@@ -634,6 +643,11 @@ impl Engine {
             client.session.username,
             client.account
         );
+        if client.read_only() {
+            log::warn!("sync: the account is read-only: what's done here stays here");
+        } else if !client.can_submit() {
+            log::warn!("sync: the token can't send mail");
+        }
         let store = self.store();
         if let Some(account) = store.sync_value("account")?
             && account != client.account
@@ -709,8 +723,7 @@ impl Engine {
     /// first, `BATCH` to a transaction. The state it's from is kept last: what changed since comes
     /// next (`pull`), what's here already is brought up to date then.
     fn initial(&mut self, client: &Client) -> Result<()> {
-        let responses = client.request(vec![
-            call("Identity/get", json!({"accountId": client.account}), "i"),
+        let mut calls = vec![
             call(
                 "Email/get",
                 json!({"accountId": client.account, "ids": []}),
@@ -723,26 +736,16 @@ impl Engine {
                        "limit": INITIAL}),
                 "q",
             ),
-        ])?;
-        if let Ok(identities) = responses.get::<jmap::Got<jmap::Identity>>("i") {
-            let username = &client.session.username;
-            let mine = (identities.list.iter())
-                .find(|identity| identity.email.eq_ignore_ascii_case(username))
-                .or(identities.list.first());
-            if let Some(identity) = mine {
-                let store = self.store();
-                store.set_sync_value("identity", &identity.id)?;
-                let me = store.identity()?;
-                if !me.email.eq_ignore_ascii_case(&identity.email) || me.name.is_empty() {
-                    let name = if identity.name.trim().is_empty() {
-                        me.name.clone()
-                    } else {
-                        identity.name.clone()
-                    };
-                    store.set_identity(&Address::new(name, identity.email.clone()))?;
-                }
-            }
+        ];
+        // Identities are sending's (RFC 8621 §6): a token that can't send has none to read.
+        if client.can_submit() {
+            calls.insert(
+                0,
+                call("Identity/get", json!({"accountId": client.account}), "i"),
+            );
         }
+        let responses = client.request(calls)?;
+        self.who_i_am(client, &responses)?;
         let state: jmap::Got<Value> = responses.get("s")?;
         let queried: jmap::Queried = responses.get("q")?;
         log::info!(
@@ -764,6 +767,48 @@ impl Engine {
             self.bring_in(client, ids, &[])?;
         }
         self.store().set_sync_value("email_state", &state.state)?;
+        Ok(())
+    }
+
+    /// Who I am there, from the first sync's answers: the identity mail is sent as (its name and
+    /// address mine, here), or, with none to read (a token that can't send, or a failed
+    /// `Identity/get`), the session's username, if it's an address, so my own mail is mine.
+    fn who_i_am(&self, client: &Client, responses: &jmap::Responses) -> Result<()> {
+        let identities = responses.get::<jmap::Got<jmap::Identity>>("i").ok();
+        let username = client.session.username.trim();
+        let identity = (identities.iter().flat_map(|got| &got.list))
+            .find(|identity| identity.email.eq_ignore_ascii_case(username))
+            .or(identities.iter().flat_map(|got| &got.list).next());
+        let store = self.store();
+        let mine = match identity {
+            Some(identity) => {
+                store.set_sync_value("identity", &identity.id)?;
+                Address::new(identity.name.clone(), identity.email.clone())
+            }
+            None if address::is_valid(username) => {
+                log::info!("sync: no identity to read: {username} is my address");
+                Address::new("", username)
+            }
+            None => {
+                log::warn!("sync: no identity to read, and {username} isn't an address");
+                return Ok(());
+            }
+        };
+        let me = store.identity()?;
+        if !me.email.eq_ignore_ascii_case(&mine.email) || me.name.is_empty() {
+            let name = if mine.name.trim().is_empty() {
+                me.name.clone()
+            } else {
+                mine.name.clone()
+            };
+            let set = store.set_identity(&Address::new(name, mine.email.clone()));
+            if identity.is_some() {
+                set?;
+            } else {
+                // A username that's another contact's address here: mine stays as it is.
+                set.log_err(format_args!("make {} my address", mine.email));
+            }
+        }
         Ok(())
     }
 
@@ -1036,6 +1081,10 @@ impl Engine {
     /// acknowledged once the server has it; one it refuses is tried again later, its error kept.
     fn send_changes(&mut self) -> Result<()> {
         let client = self.connect()?;
+        // A read-only account takes none of them: they wait here, untried, for another token.
+        if client.read_only() {
+            return Ok(());
+        }
         let mut sent_any = false;
         let mut tried: HashSet<i64> = HashSet::new();
         loop {
@@ -1402,8 +1451,8 @@ impl Engine {
             return self.store().acknowledge(pending.id);
         }
         if !client.can_submit() {
-            let error = "the account can't send mail";
-            log::warn!("sync: {error}");
+            let error = "the token can't send mail";
+            log::warn!("sync: didn't send email {}: {error}", pending.email);
             return self
                 .store()
                 .postpone(pending, error, Utc::now() + retry_after(7));

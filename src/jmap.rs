@@ -22,8 +22,10 @@ pub const CORE: &str = "urn:ietf:params:jmap:core";
 pub const MAIL: &str = "urn:ietf:params:jmap:mail";
 pub const SUBMISSION: &str = "urn:ietf:params:jmap:submission";
 
-/// What every request says it uses.
-pub const USING: [&str; 3] = [CORE, MAIL, SUBMISSION];
+/// What every request says it uses, whatever the session offers: the core and mail. Sending
+/// (`SUBMISSION`) is said only when the session offers it (`Session::using`): a server refuses a
+/// whole request that names one it doesn't (`unknownCapability`, RFC 8620 §3.6.1).
+const ALWAYS: [&str; 2] = [CORE, MAIL];
 
 /// How long a request, a download or an upload may take before it's given up (and tried again
 /// later: the sync goes offline).
@@ -44,6 +46,19 @@ impl fmt::Display for Unauthorized {
 }
 
 impl std::error::Error for Unauthorized {}
+
+/// The session has no account for mail: the token wasn't given access to it (on Fastmail, a
+/// token made without Email).
+#[derive(Debug)]
+pub struct NoMail;
+
+impl fmt::Display for NoMail {
+    fn fmt(&self, f: &mut fmt::Formatter) -> fmt::Result {
+        f.write_str("the token can't read mail")
+    }
+}
+
+impl std::error::Error for NoMail {}
 
 /// A method's error (`["error", {"type": …}, id]`): `kind` is its type, as RFC 8620 §3.6.2 and
 /// RFC 8621 name them (`notFound`, `cannotCalculateChanges`, `stateMismatch`, …).
@@ -91,6 +106,9 @@ pub struct Session {
     pub capabilities: HashMap<String, Value>,
     #[serde(default)]
     pub primary_accounts: HashMap<String, String>,
+    /// The accounts the token may use, by their ids (RFC 8620 §2).
+    #[serde(default)]
+    pub accounts: HashMap<String, SessionAccount>,
     pub username: String,
     pub api_url: String,
     pub download_url: String,
@@ -99,7 +117,68 @@ pub struct Session {
     pub event_source_url: String,
 }
 
+/// One of the session's accounts: whether the token may change it, and what it may do there.
+#[derive(Clone, Debug, Default, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SessionAccount {
+    #[serde(default)]
+    pub is_read_only: bool,
+    #[serde(default)]
+    pub account_capabilities: HashMap<String, Value>,
+}
+
+/// What a token may do with its account, from its session: what Settings says of it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Access {
+    /// Who the session says it is.
+    pub username: String,
+    /// It may send mail (`urn:ietf:params:jmap:submission`).
+    pub can_send: bool,
+    /// Nothing may be changed on the server (`isReadOnly`): moves, drafts and sending stay here.
+    pub read_only: bool,
+}
+
 impl Session {
+    /// The account mail is in: the session's primary one for mail, or `NoMail`.
+    pub fn mail_account(&self) -> Result<String> {
+        Ok(self.primary_accounts.get(MAIL).cloned().ok_or(NoMail)?)
+    }
+
+    /// What a request says it uses: the core and mail, and sending if the session offers it.
+    pub fn using(&self) -> Vec<&'static str> {
+        let mut using = ALWAYS.to_vec();
+        if self.capabilities.contains_key(SUBMISSION) {
+            using.push(SUBMISSION);
+        }
+        using
+    }
+
+    /// Whether `account` can send: the session offers it, and the account (if it lists what it
+    /// can do) has it.
+    pub fn can_submit(&self, account: &str) -> bool {
+        self.capabilities.contains_key(SUBMISSION)
+            && self.accounts.get(account).is_none_or(|account| {
+                account.account_capabilities.is_empty()
+                    || account.account_capabilities.contains_key(SUBMISSION)
+            })
+    }
+
+    /// Whether `account` can't be changed (`isReadOnly`).
+    pub fn read_only(&self, account: &str) -> bool {
+        self.accounts
+            .get(account)
+            .is_some_and(|account| account.is_read_only)
+    }
+
+    /// What the token may do with `account`.
+    pub fn access(&self, account: &str) -> Access {
+        Access {
+            username: self.username.clone(),
+            can_send: self.can_submit(account),
+            read_only: self.read_only(account),
+        }
+    }
+
     /// The core capability's limit, `name`, or `default` if it doesn't say.
     fn core_limit(&self, name: &str, default: usize) -> usize {
         (self.capabilities.get(CORE))
@@ -297,9 +376,7 @@ impl Client {
                     *field = session_endpoint(&url, field)?;
                 }
             }
-            let account = (session.primary_accounts.get(MAIL))
-                .cloned()
-                .context("the session has no account for mail")?;
+            let account = session.mail_account()?;
             return Ok(Client {
                 agent,
                 stream: self::agent(server, None),
@@ -323,12 +400,22 @@ impl Client {
 
     /// Whether the account can send (`urn:ietf:params:jmap:submission`).
     pub fn can_submit(&self) -> bool {
-        self.session.capabilities.contains_key(SUBMISSION)
+        self.session.can_submit(&self.account)
+    }
+
+    /// Whether the account can't be changed (`isReadOnly`): changes made here stay here.
+    pub fn read_only(&self) -> bool {
+        self.session.read_only(&self.account)
+    }
+
+    /// What the token may do with the account.
+    pub fn access(&self) -> Access {
+        self.session.access(&self.account)
     }
 
     /// One request of `calls` (each `call(…)`), its answers by their ids.
     pub fn request(&self, calls: Vec<Value>) -> Result<Responses> {
-        let body = json!({ "using": USING, "methodCalls": calls });
+        let body = request_body(&self.session, calls);
         let mut response = self
             .agent
             .post(&self.session.api_url)
@@ -466,6 +553,11 @@ impl Client {
             lines: BufReader::new(Box::new(response.into_body().into_reader())),
         }))
     }
+}
+
+/// A request's body: what it uses, as far as `session` offers it, and its calls.
+fn request_body(session: &Session, calls: Vec<Value>) -> Value {
+    json!({ "using": session.using(), "methodCalls": calls })
 }
 
 /// `[name, arguments, id]`: one of a request's method calls.
@@ -742,9 +834,123 @@ pub struct Set {
     pub not_destroyed: HashMap<String, SetError>,
 }
 
+/// A session as Fastmail gives one, for the tests: a token made with `capabilities`, its account
+/// (`u1`) `read_only` or not (none for mail without `MAIL` among them). Its URLs are on loopback,
+/// at a port nothing answers on.
+#[cfg(test)]
+pub fn test_session(capabilities: &[&str], read_only: bool) -> Session {
+    use serde_json::Map;
+    let offered: Map<String, Value> = (capabilities.iter())
+        .map(|capability| (capability.to_string(), json!({})))
+        .collect();
+    let primary: Map<String, Value> = (capabilities.iter())
+        .filter(|capability| **capability != CORE)
+        .map(|capability| (capability.to_string(), json!("u1")))
+        .collect();
+    let account_capabilities: Map<String, Value> = (primary.keys())
+        .map(|capability| (capability.clone(), json!({})))
+        .collect();
+    serde_json::from_value(json!({
+        "capabilities": offered,
+        "accounts": {"u1": {
+            "name": "me@example.com", "isPersonal": true, "isReadOnly": read_only,
+            "accountCapabilities": account_capabilities,
+        }},
+        "primaryAccounts": primary,
+        "username": "me@example.com",
+        "apiUrl": "http://127.0.0.1:9/jmap/api/",
+        "downloadUrl": "http://127.0.0.1:9/jmap/download/{accountId}/{blobId}/{name}",
+        "uploadUrl": "http://127.0.0.1:9/jmap/upload/{accountId}/",
+        "eventSourceUrl": "",
+        "state": "s1",
+    }))
+    .unwrap()
+}
+
+#[cfg(test)]
+impl Client {
+    /// A client for `session` that has signed in to nothing: for what's decided before a request
+    /// goes (one that went would find nothing on loopback's port 9).
+    pub fn offline(session: Session) -> Self {
+        let server = "http://127.0.0.1:9";
+        Client {
+            agent: agent(server, Some(TIMEOUT)),
+            stream: agent(server, None),
+            authorization: String::new(),
+            account: session.mail_account().expect("a session with mail"),
+            session,
+        }
+    }
+}
+
+#[cfg(test)]
+impl Responses {
+    /// Answers as a server gives them: `[name, arguments, id]` each.
+    pub fn of(responses: Vec<(String, Value, String)>) -> Self {
+        Self { responses }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_request_uses_sending_only_when_the_session_offers_it() {
+        let full = test_session(&[CORE, MAIL, SUBMISSION], false);
+        assert_eq!(full.using(), [CORE, MAIL, SUBMISSION]);
+        let body = request_body(&full, vec![call("Mailbox/get", json!({}), "0")]);
+        assert_eq!(body["using"], json!([CORE, MAIL, SUBMISSION]));
+        assert_eq!(body["methodCalls"][0][0], "Mailbox/get");
+
+        // A token made without Email submission: its session doesn't offer it, and a request
+        // that named it would be refused whole (`unknownCapability`).
+        let no_sending = test_session(&[CORE, MAIL], false);
+        assert_eq!(no_sending.using(), [CORE, MAIL]);
+        let body = request_body(&no_sending, Vec::new());
+        assert_eq!(body["using"], json!([CORE, MAIL]));
+    }
+
+    #[test]
+    fn the_session_says_what_the_token_may_do() {
+        let full = test_session(&[CORE, MAIL, SUBMISSION], false);
+        assert_eq!(full.mail_account().unwrap(), "u1");
+        assert_eq!(
+            full.access("u1"),
+            Access {
+                username: "me@example.com".into(),
+                can_send: true,
+                read_only: false,
+            }
+        );
+        let no_sending = test_session(&[CORE, MAIL], false);
+        assert!(!no_sending.can_submit("u1"));
+        assert!(!no_sending.access("u1").can_send);
+        let read_only = test_session(&[CORE, MAIL, SUBMISSION], true);
+        assert!(read_only.read_only("u1"));
+        assert!(read_only.access("u1").read_only);
+        // Offered, but not for the account: it can't send from it.
+        let mut elsewhere = test_session(&[CORE, MAIL, SUBMISSION], false);
+        (elsewhere
+            .accounts
+            .get_mut("u1")
+            .unwrap()
+            .account_capabilities)
+            .remove(SUBMISSION);
+        assert!(!elsewhere.can_submit("u1"));
+        // A session that lists no accounts goes by what it offers.
+        let mut unlisted = test_session(&[CORE, MAIL, SUBMISSION], false);
+        unlisted.accounts.clear();
+        assert!(unlisted.can_submit("u1") && !unlisted.read_only("u1"));
+    }
+
+    #[test]
+    fn a_session_without_mail_is_a_token_that_cant_read_it() {
+        let contacts_only = test_session(&[CORE, "urn:ietf:params:jmap:contacts"], false);
+        let error = contacts_only.mail_account().unwrap_err();
+        assert!(error.downcast_ref::<NoMail>().is_some());
+        assert_eq!(error.to_string(), "the token can't read mail");
+    }
 
     #[test]
     fn set_accepts_null_collections_and_keeps_per_message_null_successes() {

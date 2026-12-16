@@ -17,6 +17,7 @@ use anyhow::{Context as _, Result};
 use gpui::{App, Global, Task};
 
 use crate::LogErr as _;
+use crate::jmap::Access;
 use crate::store::{MailHere, Store, SyncAccount};
 
 /// What the environment says of the account, each read once as the app starts: they win over
@@ -139,16 +140,58 @@ pub fn token(account: &SyncAccount, cx: &App) -> Result<String> {
 
 // MARK: Connecting
 
-/// Signs in to `server` with `token`, as the sync does: the session's username, or why not
-/// (`jmap::Unauthorized`, the token refused). It waits for the network: off the main thread.
-/// Off screen, the tests' server answers (`ui_tests::check_account`).
-pub fn check(server: &str, token: &str) -> Result<String> {
+/// Signs in to `server` with `token`, as the sync does: what the token may do there (its
+/// session's username, whether it can send, whether it's read-only), or why not
+/// (`jmap::Unauthorized`, the token refused; `jmap::NoMail`, it can't read mail). It waits for
+/// the network: off the main thread. Off screen, the tests' server answers
+/// (`ui_tests::check_account`).
+pub fn check(server: &str, token: &str) -> Result<Access> {
     #[cfg(feature = "ui-tests")]
     if crate::off_screen() {
         return crate::ui_tests::check_account(server, token);
     }
     let client = crate::jmap::Client::connect(server, token)?;
-    Ok(client.session.username.clone())
+    Ok(client.access())
+}
+
+/// What the token checked last may do with the account it was for (`check`): Settings says so
+/// until the sync has a session of its own to say it (`access`).
+struct Checked {
+    account: SyncAccount,
+    access: Access,
+}
+
+impl Global for Checked {}
+
+/// What the token the database syncs with may do: as the sync's session has it once it's
+/// connected, or as it was checked in Settings till then. None without an account, or before
+/// either has said.
+pub fn access(cx: &App) -> Option<Access> {
+    let account = syncs_with(cx).ok().flatten()?;
+    if let Some(client) = crate::sync::client(cx) {
+        return Some(client.access());
+    }
+    let checked = cx.try_global::<Checked>()?;
+    (checked.account == account).then(|| checked.access.clone())
+}
+
+/// What Settings says of a token that can't do all it should, and what to make instead: one that
+/// can't change the account (read-only), or can't send. None for one that can.
+pub fn limits(access: &Access) -> Option<&'static str> {
+    if access.read_only {
+        Some(
+            "This token is read-only: nothing done here reaches the server, and nothing \
+             written here is sent. Make one without read-only access, with Email and Email \
+             submission.",
+        )
+    } else if !access.can_send {
+        Some(
+            "This token can't send mail: what's written here stays in Sent, not sent. Make \
+             one with Email submission too.",
+        )
+    } else {
+        None
+    }
 }
 
 /// Connecting `account`, its token checked with the server.
@@ -157,6 +200,8 @@ pub struct Connecting {
     pub account: SyncAccount,
     /// The token typed, to keep in the Keychain (none: the one there, or the environment's).
     pub token: Option<String>,
+    /// What the server said the token may do (`check`).
+    pub access: Access,
     /// The account the database syncs with now, if another.
     pub previous: Option<SyncAccount>,
     /// What's here that `account`'s mail replaces, asked about first: none for the account it
@@ -165,7 +210,12 @@ pub struct Connecting {
 }
 
 impl Connecting {
-    pub fn new(store: &Store, account: SyncAccount, token: Option<String>) -> Result<Self> {
+    pub fn new(
+        store: &Store,
+        account: SyncAccount,
+        token: Option<String>,
+        access: Access,
+    ) -> Result<Self> {
         let stored = store.sync_account()?;
         let here = store.mail_here()?;
         let replaces = match &stored {
@@ -177,6 +227,7 @@ impl Connecting {
             previous: stored.filter(|stored| *stored != account),
             account,
             token,
+            access,
             replaces,
         })
     }
@@ -209,6 +260,10 @@ pub fn connect(connecting: Connecting, cx: &mut App) -> Task<Result<()>> {
 /// The database syncs with `connecting`'s account from now on, the sync stopped.
 fn take_over(connecting: &Connecting, cx: &mut App) -> Result<()> {
     let account = &connecting.account;
+    cx.set_global(Checked {
+        account: account.clone(),
+        access: connecting.access.clone(),
+    });
     let store = cx.global::<Store>();
     let Some(here) = connecting.replaces else {
         if store.sync_account()?.is_none() {

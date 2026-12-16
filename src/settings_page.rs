@@ -68,6 +68,8 @@ pub struct SettingsPage {
     token: Entity<SecretField>,
     progress: Progress,
     account_error: Option<SharedString>,
+    /// What it says of the token the account syncs with, as it was logged last (for the tests).
+    said: Option<&'static str>,
     /// The check with the server, or connecting.
     _connecting: Option<Task<()>>,
     rules: Vec<Rule>,
@@ -151,6 +153,7 @@ impl SettingsPage {
             token,
             progress: Progress::Idle,
             account_error: None,
+            said: None,
             _connecting: None,
             rules,
             new_pattern,
@@ -253,26 +256,35 @@ impl SettingsPage {
         &mut self,
         account: SyncAccount,
         save: Option<String>,
-        result: anyhow::Result<String>,
+        result: anyhow::Result<crate::jmap::Access>,
         cx: &mut Context<Self>,
     ) {
         self.progress = Progress::Idle;
-        if let Err(error) = result {
-            log::warn!(
-                "the server didn't take the token for {}: {error:#}",
-                account.username
-            );
-            let refused = error.downcast_ref::<crate::jmap::Unauthorized>().is_some();
-            self.account_error = Some(if refused {
-                "The server refused the token.".into()
-            } else {
-                format!("Couldn't reach the server: {error:#}.").into()
-            });
-            cx.notify();
-            return;
-        }
+        let access = match result {
+            Ok(access) => access,
+            Err(error) => {
+                log::warn!(
+                    "the server didn't take the token for {}: {error:#}",
+                    account.username
+                );
+                self.account_error = Some(if error.is::<crate::jmap::Unauthorized>() {
+                    "The server refused the token.".into()
+                } else if error.is::<crate::jmap::NoMail>() {
+                    "This token can't read mail: make one with Email access.".into()
+                } else {
+                    format!("Couldn't reach the server: {error:#}.").into()
+                });
+                cx.notify();
+                return;
+            }
+        };
         log::info!("the server took the token for {}", account.username);
-        let connecting = Connecting::new(cx.global::<Store>(), account, save);
+        if access.read_only {
+            log::warn!("the token for {} is read-only", account.username);
+        } else if !access.can_send {
+            log::warn!("the token for {} can't send mail", account.username);
+        }
+        let connecting = Connecting::new(cx.global::<Store>(), account, save, access);
         let Some(connecting) = connecting.log_err("read what's here") else {
             return;
         };
@@ -343,7 +355,7 @@ impl SettingsPage {
     }
 
     /// The account's fields, its status and Connect, in a box.
-    fn render_account(&self, theme: &Theme, cx: &mut Context<Self>) -> AnyElement {
+    fn render_account(&mut self, theme: &Theme, cx: &mut Context<Self>) -> AnyElement {
         let overrides = account::overrides(cx).clone();
         let can_connect = self.can_connect(cx);
         let error = self.account_error.clone();
@@ -365,12 +377,33 @@ impl SettingsPage {
             .min_w_0()
             .text_size(ui_px(13.))
             .line_height(ui_px(18.))
-            .map(|this| match error {
+            .map(|this| match error.clone() {
                 Some(error) => this.text_color(theme.danger).child(error),
                 None => this
                     .text_color(theme.secondary_text)
                     .child(self.status_line(cx)),
             });
+        // What the token can't do, and what to make instead: under the status, on its own line.
+        let access = account::access(cx);
+        let limits = access.as_ref().and_then(account::limits);
+        let said = access.as_ref().map(|access| match access {
+            _ if access.read_only => "is read-only",
+            _ if !access.can_send => "can't send mail",
+            _ => "may do it all",
+        });
+        if said != self.said {
+            self.said = said;
+            if let Some(said) = said {
+                debug_log(format_args!("settings: the token {said}"));
+            }
+        }
+        let limits = limits.map(|limits| {
+            div()
+                .mt(px(2.))
+                .text_size(ui_px(13.))
+                .line_height(ui_px(18.))
+                .child(limits)
+        });
         let connect = can_connect.then(|| {
             ui::key_button("connect", "Connect", "↩", ButtonKind::Primary, theme)
                 .on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.connect(cx)))
@@ -406,7 +439,8 @@ impl SettingsPage {
                             .min_h(ui_px(34.))
                             .child(status)
                             .children(connect),
-                    ),
+                    )
+                    .children(limits),
             )
             .into_any_element()
     }

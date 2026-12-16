@@ -2,14 +2,16 @@
 //! under no tab; Tab and ⇧Tab through the fields; a token the server refuses, never copied out of
 //! its field; a pasted one it takes, which replaces the sample mail with the account's once asked
 //! (me, my signatures and the language rules staying), kept in the Keychain (the tests' own, off
-//! screen); another account asked about and left as it was; what the environment gives shown and
-//! not typed in. The log file (`app_log.rs`) has what happened, and no token.
+//! screen); another account asked about and left as it was; a token that can't read mail refused,
+//! one that can't send and one that's read-only taken, Settings saying so under the fields and
+//! what to make instead; what the environment gives shown and not typed in. The log file
+//! (`app_log.rs`) has what happened, and no token.
 
 use std::time::Duration;
 
 use gpui::ClipboardItem;
 
-use super::{Checked, GOOD_TOKEN, Ui};
+use super::{Checked, GOOD_TOKEN, NO_MAIL_TOKEN, READ_ONLY_TOKEN, UNSENDING_TOKEN, Ui};
 use crate::account::Overrides;
 
 pub fn run(ui: &mut Ui) -> Checked {
@@ -123,6 +125,8 @@ pub fn run(ui: &mut Ui) -> Checked {
         rules,
     )?;
     ui.equals("my signatures stay", count(ui, "signatures"), signatures)?;
+    let said = ui.log_since("settings: the token may do it all");
+    ui.check("a token that may do it all: no line about it", said)?;
     ui.shot("connected");
 
     ui.step("Another account asks first too; Escape keeps this one's");
@@ -143,6 +147,63 @@ pub fn run(ui: &mut Ui) -> Checked {
         username,
         "me@example.com".to_string(),
     )?;
+
+    ui.step("A token that can't read mail is refused, saying what to make");
+    ui.key_logs("cmd-,", "⌘, shows Settings afresh", "showed settings")?;
+    ui.key_logs("tab", "Tab: the server", "settings field: server")?;
+    ui.key_logs("tab", "the username", "settings field: user")?;
+    ui.key_logs("tab", "the token", "settings field: token")?;
+    ui.type_text(NO_MAIL_TOKEN);
+    ui.key_logs(
+        "enter",
+        "refused: it can't read mail",
+        "the server didn't take the token for me@example.com: the token can't read mail",
+    )?;
+    let connected = ui.log_since("connected to https://api.fastmail.com");
+    ui.check("not connected with it", !connected)?;
+    ui.shot("no-mail");
+
+    ui.step("One that can't send connects, and Settings says what to make");
+    ui.key("cmd-a backspace");
+    ui.type_text(UNSENDING_TOKEN);
+    ui.log_mark();
+    ui.key("enter");
+    ui.wait(ms(300));
+    for line in [
+        "the token for me@example.com can't send mail",
+        "saved the token for me@example.com in the Keychain",
+        "connected to https://api.fastmail.com as me@example.com",
+        "settings: the token can't send mail",
+    ] {
+        let logged = ui.log_since(line);
+        ui.check(line, logged)?;
+    }
+    let asked = ui.log_since("asked about replacing");
+    ui.check("the account's own: nothing asked", !asked)?;
+    ui.shot("unsending");
+
+    ui.step("A read-only one: nothing done here reaches the server");
+    ui.type_text(READ_ONLY_TOKEN);
+    ui.log_mark();
+    ui.key("enter");
+    ui.wait(ms(300));
+    for line in [
+        "the token for me@example.com is read-only",
+        "connected to https://api.fastmail.com as me@example.com",
+        "settings: the token is read-only",
+    ] {
+        let logged = ui.log_since(line);
+        ui.check(line, logged)?;
+    }
+    ui.shot("read-only");
+
+    ui.step("One that may do it all again: Settings says nothing more");
+    ui.type_text(GOOD_TOKEN);
+    ui.log_mark();
+    ui.key("enter");
+    ui.wait(ms(300));
+    let said = ui.log_since("settings: the token may do it all");
+    ui.check("the line's gone", said)?;
 
     ui.step("What the environment gives is shown, and can't be typed in");
     ui.key_logs("escape", "Escape leaves Settings", "showed list")?;

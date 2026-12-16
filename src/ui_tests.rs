@@ -129,17 +129,30 @@ const TIMEOUT: Duration = Duration::from_secs(60);
 static RUNNING: AtomicBool = AtomicBool::new(false);
 static LOG: Mutex<Vec<String>> = Mutex::new(Vec::new());
 
-/// The token the tests' server takes (`check_account`).
+/// The token the tests' server takes (`check_account`): it may do everything.
 pub const GOOD_TOKEN: &str = "fmu1-good-token";
+/// Tokens it takes that may do less: one made without Email submission, one read-only, and one
+/// without Email (it has no account for mail, and is refused).
+pub const UNSENDING_TOKEN: &str = "fmu1-no-submission";
+pub const READ_ONLY_TOKEN: &str = "fmu1-read-only";
+pub const NO_MAIL_TOKEN: &str = "fmu1-no-mail";
 
 /// The tests' JMAP server, off screen, where nothing reaches the network (`account::check`): any
-/// server it would sign in to, with `GOOD_TOKEN` alone, as me@example.com.
-pub fn check_account(server: &str, token: &str) -> anyhow::Result<String> {
+/// server it would sign in to, as me@example.com, with `GOOD_TOKEN` or one that may do less.
+pub fn check_account(server: &str, token: &str) -> anyhow::Result<crate::jmap::Access> {
     crate::jmap::validate_server(server)?;
-    if token != GOOD_TOKEN {
-        return Err(crate::jmap::Unauthorized.into());
-    }
-    Ok("me@example.com".to_string())
+    let (can_send, read_only) = match token {
+        GOOD_TOKEN => (true, false),
+        UNSENDING_TOKEN => (false, false),
+        READ_ONLY_TOKEN => (false, true),
+        NO_MAIL_TOKEN => return Err(crate::jmap::NoMail.into()),
+        _ => return Err(crate::jmap::Unauthorized.into()),
+    };
+    Ok(crate::jmap::Access {
+        username: "me@example.com".to_string(),
+        can_send,
+        read_only,
+    })
 }
 
 /// Whether this process runs a scenario: the UI off screen (`crate::off_screen`).

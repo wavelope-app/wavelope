@@ -746,3 +746,120 @@ fn restarting_sync_rechecks_the_messages_already_here() {
     assert!(live.store.email(gone).unwrap().is_none());
     assert!(live.store.email(kept).unwrap().unwrap().seen);
 }
+
+/// A new database syncing with me@example.com, and a sync of it signed in to nothing with
+/// `session`: for what it decides before a request (one that went would fail).
+fn offline(session: jmap::Session) -> (tempfile::TempDir, Store, Engine) {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("mail.sqlite");
+    let store = Store::open(&path).unwrap();
+    let account = SyncAccount::new("http://127.0.0.1:9", "me@example.com");
+    store.set_sync_account(&account).unwrap();
+    let (mut engine, _heard) = Engine::new(path.clone(), account, String::new());
+    engine.store = Some(Store::open(&path).unwrap());
+    engine.client = Some(Arc::new(Client::offline(session)));
+    (dir, store, engine)
+}
+
+/// A message written here and sent to friend@example.com: what's queued for the server.
+fn sent_here(store: &Store) -> EmailId {
+    let to = "Friend <friend@example.com>";
+    let id = store
+        .save_draft(None, &draft(to, "Plans", "Saturday?", None), Utc::now())
+        .unwrap();
+    store.send_draft(id, "", Utc::now()).unwrap();
+    id
+}
+
+/// The queue's rows: their attempts, errors and next tries.
+fn queue(path: &std::path::Path) -> Vec<(String, u32, Option<String>, bool)> {
+    let db = Connection::open(path).unwrap();
+    let mut statement = db
+        .prepare("SELECT change, attempts, last_error, retry_at IS NOT NULL FROM pending_changes")
+        .unwrap();
+    let rows = statement
+        .query_map([], |row| {
+            Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?))
+        })
+        .unwrap();
+    rows.map(Result::unwrap).collect()
+}
+
+#[test]
+fn a_read_only_account_tries_none_of_the_changes_made_here() {
+    let (dir, store, mut engine) = offline(jmap::test_session(
+        &[jmap::CORE, jmap::MAIL, jmap::SUBMISSION],
+        true,
+    ));
+    sent_here(&store);
+    let before = queue(&dir.path().join("mail.sqlite"));
+    assert!(!before.is_empty());
+    // A request would fail (nothing's on loopback's port 9): none goes.
+    engine.send_changes().unwrap();
+    let after = queue(&dir.path().join("mail.sqlite"));
+    assert_eq!(after, before, "all still queued, untried");
+    assert!(
+        after
+            .iter()
+            .all(|(_, attempts, error, retry)| { *attempts == 0 && error.is_none() && !retry })
+    );
+    assert_eq!(store.next_retry().unwrap(), None, "nothing to wake it");
+}
+
+#[test]
+fn a_token_that_cant_send_keeps_the_message_saying_why() {
+    let (dir, store, mut engine) = offline(jmap::test_session(&[jmap::CORE, jmap::MAIL], false));
+    sent_here(&store);
+    engine.send_changes().unwrap();
+    let queued = queue(&dir.path().join("mail.sqlite"));
+    let send = (queued.iter())
+        .find(|(change, ..)| change == "send")
+        .expect("the send still queued");
+    assert_eq!(send.2.as_deref(), Some("the token can't send mail"));
+    assert!(send.3, "tried again later");
+    let retry = store.next_retry().unwrap().expect("a next try");
+    assert!(
+        retry > Utc::now() + chrono::Duration::minutes(59),
+        "in an hour"
+    );
+}
+
+#[test]
+fn without_an_identity_to_read_the_username_is_my_address() {
+    let mut session = jmap::test_session(&[jmap::CORE, jmap::MAIL], false);
+    session.username = "test@example.com".into();
+    let (_dir, store, engine) = offline(session.clone());
+    let client = Client::offline(session);
+    let me = store.identity().unwrap();
+    assert_eq!(me.email, "me@example.com");
+    // A token that can't send asks for none (`Identity/get` is sending's).
+    engine
+        .who_i_am(&client, &jmap::Responses::of(Vec::new()))
+        .unwrap();
+    let me = store.identity().unwrap();
+    assert_eq!(me.email, "test@example.com", "mine: my own mail is");
+    assert_eq!(engine.store().sync_value("identity").unwrap(), None);
+
+    // A username that isn't an address leaves me as I am.
+    let mut session = jmap::test_session(&[jmap::CORE, jmap::MAIL], false);
+    session.username = "test".into();
+    engine
+        .who_i_am(&Client::offline(session), &jmap::Responses::of(Vec::new()))
+        .unwrap();
+    assert_eq!(store.identity().unwrap().email, "test@example.com");
+
+    // An identity read is who I am, its name too.
+    let identities = json!({"state": "1", "list": [
+        {"id": "i1", "name": "Me", "email": "me@example.com"}]});
+    let answers = jmap::Responses::of(vec![("Identity/get".into(), identities, "i".into())]);
+    engine.who_i_am(&client, &answers).unwrap();
+    let me = store.identity().unwrap();
+    assert_eq!(
+        (me.name.as_str(), me.email.as_str()),
+        ("Me", "me@example.com")
+    );
+    assert_eq!(
+        engine.store().sync_value("identity").unwrap().as_deref(),
+        Some("i1")
+    );
+}
