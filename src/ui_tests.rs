@@ -28,6 +28,7 @@ mod dock;
 mod drawers;
 mod edit_contact;
 mod first_launch;
+mod forward;
 mod hover_card;
 mod later;
 mod lists;
@@ -80,6 +81,7 @@ const SCENARIOS: &[(&str, Scenario)] = &[
     ("wheel", wheel::run),
     ("new-sender", new_sender::run),
     ("dock", dock::run),
+    ("forward", forward::run),
     ("drawers", drawers::run),
     ("spam", spam::run),
     ("thread", thread::run),
@@ -962,6 +964,17 @@ impl Ui {
     /// A message from `from` with `subject` comes in to `mailbox`, as the sync brings in one the
     /// server has there (Junk: its spam filter's). Returns its id.
     pub fn deliver_to(&mut self, mailbox: crate::store::Mailbox, from: &str, subject: &str) -> i64 {
+        self.deliver_written(mailbox, from, subject, "Delivered while it runs.")
+    }
+
+    /// `deliver_to`, the message saying `text`.
+    pub fn deliver_written(
+        &mut self,
+        mailbox: crate::store::Mailbox,
+        from: &str,
+        subject: &str,
+        text: &str,
+    ) -> i64 {
         let id = self.cx.update(|cx| {
             let id = cx
                 .global::<Store>()
@@ -974,7 +987,7 @@ impl Ui {
                     to: "me@example.com",
                     cc: "",
                     subject,
-                    text: "Delivered while it runs.",
+                    text,
                     html: "",
                     format: Default::default(),
                     remote_images: 0,

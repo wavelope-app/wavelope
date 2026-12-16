@@ -297,7 +297,7 @@ impl Store {
                 shown.as_ref().map(rich::Rich::to_json),
                 shown
                     .as_ref()
-                    .map(|shown| shown.preview(PREVIEW_CHARS))
+                    .map(|shown| shown.message_preview(email.subject, PREVIEW_CHARS))
                     .unwrap_or_default(),
                 email.remote_images,
                 timestamp(email.received_at),

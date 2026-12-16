@@ -337,9 +337,14 @@ const SAMPLES: &[Sample] = &[
         from: ("Maria Chen", "maria@acme-design.com"),
         to: ME,
         subject: "Moodboard for the new site",
-        body: "Hi,\n\nI put together a first moodboard for the redesign: calm blues, lots of \
-               white space, and the wave from your new logo as the main motif.\n\nHave a look \
-               when you have a minute.\n\nMaria",
+        // Tom's notes, forwarded as Gmail does: on a part of the sheet of their own.
+        body: "Hi,\n\nTom's notes on the moodboard for the redesign, below. I agree with all \
+               three: shall we go with them?\n\nMaria\n\n---------- Forwarded message ---------\nFrom: Tom \
+               Baker <tom@acme-design.com>\nDate: Mon, Dec 7, 2026 at 4:12 PM\nSubject: \
+               Moodboard for the new site\nTo: Maria Chen <maria@acme-design.com>\n\n\n\
+               Maria,\n\nI had a look at the moodboard. Three things:\n\n1. The blues are \
+               great, but the darkest one fights with the logo.\n2. More white space around \
+               the headings.\n3. The wave works best small, as a divider.\n\nTom",
         hours_ago: 76.,
         remote_images: 12,
         attachments: &[],
@@ -1238,6 +1243,24 @@ mod tests {
             summary
                 .preview
                 .starts_with("View in the browser Local-first software")
+        );
+        // Maria forwards Tom's notes: they're apart from what she wrote, and its preview is hers.
+        let moodboard = email("Moodboard for the new site");
+        let (own, forwards) = rich::shown(&moodboard).split_forwards(&moodboard.subject);
+        assert!(
+            own.text.ends_with("shall we go with them?\n\nMaria"),
+            "{}",
+            own.text
+        );
+        assert_eq!(forwards.len(), 1);
+        assert_eq!(forwards[0].from, "Tom Baker <tom@acme-design.com>");
+        assert_eq!(forwards[0].to, "Maria Chen <maria@acme-design.com>");
+        assert!(forwards[0].body.text.starts_with("Maria,\n\nI had a look"));
+        let summary = store.summary(moodboard.id).unwrap().unwrap();
+        assert_eq!(
+            summary.preview,
+            "Hi, Tom's notes on the moodboard for the redesign, below. I agree with all three: \
+             shall we go with them? Maria"
         );
     }
 
