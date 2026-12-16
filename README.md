@@ -77,6 +77,7 @@ What it's for:
 - **Phase 5.8** (spam before a new sender: in Spam, a red band with Not spam alone, no purple name, question mark or New sender stamp, nothing remote loading; `q` there is Not spam, back to the drawer it came from, its sender as they were; a new sender whose mail is marked spam a spammer, in Contacts' Spammers, `⌘⇧X`, not New senders): done.
 - **Phase 6** (a local JMAP server to develop against, Stalwart in Docker, `script/stalwart`; JMAP sync: the server's mail brought in and followed as it changes, pushed, and every change made here sent to it, drafts and sending too, kept through being offline; attachments downloaded from it as they're opened; the e2e run in the VM syncing with the server on this Mac through a tunnel): done.
 - **Phase 7** (`script/install` puts the latest build in /Applications; the app's log, a file in `~/Library/Logs/Waterway/` that `script/watch-log` follows in color, rotated at 5 MiB): done.
+- **Phase 7.1** (no Original button under a message, `⇧O` alone; mockups of a forwarded message on a sheet of its own, joined to the message it came in, its header a memo, `references/forwarded.html`, for the operator to pick from; the Dock's badge, Sort through's unread but a new sender's): done.
 
 ## Running
 
