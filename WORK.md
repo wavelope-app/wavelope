@@ -17,10 +17,18 @@ Waterway from Phase 5.4 onward. See [TASK.md](TASK.md) for the brief and Git his
 
 ### After Phase 7.1
 
+- [ ] Check what Fastmail writes on the operator's forward: the installed app's log after its next sync says whether email 12 passed DMARC, and why not if it didn't (a domain with no DMARC record gets `dmarc=none`, and its mail from me loads nothing).
 - [ ] A forward's date in another language (Gmail in Slovak: `po 29. 9. 2025 o 10:30`) shows as written, and its writer's margin has no "when": read the Slovak and Czech forms too.
 - [ ] A forward's inline images and its own attachments aren't told apart from the message's: all the attachments are listed at the end of the last forward.
 
 ## Done
+
+### 2026-12-16 — Mail from my address loads remote content once Fastmail says it passed DMARC (main)
+
+- [x] The operator's forward "Fwd: Newsletter" showed its logo as a chip. The forward was parsed right (its `<img alt="logo">` in the forward's text, `Rich::slice` keeping it), but it came in from me@…, an address of mine, and `Store::remote_content` refused remote content for any mail that came in from me (`NOT c.me`): anyone can write my address on theirs. An approved sender's forward would have loaded it.
+- [x] Decision: take Fastmail's word for it. The sync asks for `header:Authentication-Results:all` with each message (raw, topmost first), and `dmarc.rs` reads the topmost alone, which must be Fastmail's own (authserv-id `messagingengine.com` or a host under it) and say `dmarc=pass` with `header.from` the From's domain, no other DMARC result failing (comments and quoted strings aside). The answer is kept in `emails.dmarc_pass` (migration 24; none: not asked), and mail from an address of mine loads remote content only with 1, out of Spam. Another server's word isn't taken (`authserv_of`: Fastmail's alone, over HTTPS). Mail of mine brought in before is asked about at the next sync (`Engine::ask_dmarc_of_mine`, a batch at a time, after the server's changes), and each message from me logs what it got (`sync: email N from my address passed DMARC`, or `…: no DMARC pass (why)`).
+- [x] It trusts that Fastmail writes its own Authentication-Results at the top of every message that comes in (and drops one a sender wrote under its name, as RFC 8601 says it must). A message that reached the mailbox without passing Fastmail's MX (imported, say) could carry a forged one at the top.
+- [x] Checks: formatting and both Clippy runs clean, 429 Rust tests (`dmarc.rs`'s five, the store's import and version 23 upgrade), 1,554 off-screen checks, `script/stalwart test` 13 passed, the new one delivering mail from me with a passing, a failing and a forged result (Stalwart answers the header property, topmost first). No UI changed, so no VM run.
 
 ### 2026-12-16 — No white gap under a forward's crease (main)
 
