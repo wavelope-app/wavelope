@@ -11,8 +11,19 @@ Waterway from Phase 5.4 onward. See [TASK.md](TASK.md) for the brief and Git his
 - [ ] Raise the local Stalwart's hourly limits in `script/stalwart`'s setup. An account may upload 1,000 blobs or 50 MB an hour, and friend@ is delivered 25 messages an hour from example.com: about eight runs of `script/stalwart test` in an hour, and seeding answers 429 or a sent message never arrives, until the hour is over.
 - [ ] Mine in a mailbox other than Sent reads as mail that came in, from me (`place_on_server` goes by the mailbox alone), and approves no one I wrote to. An import of another service's export into one folder (HEY's mbox into Fastmail) puts it there: move it to Sent on the server first, or tell mine by its From.
 - [ ] A message the server refused can't be taken back or edited here: it's tried again until it's sent.
+- [ ] Sign the app with an identity that stays the same from build to build (`script/bundle` signs ad hoc, and this Mac has no code-signing identity). The Keychain goes by the signature, so each new build is asked about once before it reads the account's token: the token stays, but macOS wants the login password again.
+- [ ] `cargo run` with no `--db` opens my own database with whatever the checkout is, a migration half written included. Have a debug build refuse it, or copy the database aside before a migration changes it.
+- [ ] An empty Sort through on a database with no account says "All sorted": say where the account goes (Settings, ⌘,) instead.
 
 ## Done
+
+### 2026-12-16 — My own database starts empty (main)
+
+- [x] The database the app opens with no `--db`, in Application Support, starts with nothing in it (0eab44a): no sample mail, no one in Contacts but me, no sample signature ("Best regards, Me" would have signed the first real message). `Args::scratch` is set by `--db` alone, and only such a database is given the sample's mail and signatures. `--preview` without `--db` is refused. `--mail FILE` still fills my own when I name one.
+- [x] Decided by the path, not by a new `--sample` option, so every script and test that names a database goes on as it was, and the installed app needs no arguments to be safe. Nothing's added to mine later either: a database that has been opened once is `initialized`, and the sample is never for it, emptied or not.
+- [x] What stays between builds, checked and written into the README and `script/install`: installing swaps the app and touches nothing else, so the database, its attachments and the log stay, and the token stays in the Keychain. A newer build migrates the database as it opens it, each step in a transaction that's kept only if every foreign key holds, and an older build refuses a database a newer one changed. `script/preview` quits and replaces only its own app and scratch database.
+- [x] The operator's first launch (build 9c32c72, 23 seconds, nothing done in it by its log) had made the database with the sample mail: 254 messages, none from a server, no account. Moved to the Trash ("Waterway sample database 2026-12-16"), so the next launch makes an empty one.
+- [x] Checks: formatting and both Clippy runs clean. 408 Rust tests (1 new: no arguments means my own database and never the sample, a new one of mine has no mail, contacts or signatures, what I put there is there when it's opened again and nothing's added, one named with `--db` has the sample as before). 1,514 off-screen checks: `first-launch`, 17 new, opens a database as the app opens mine (`Args::mine`) and looks at Sort through's drawing, Settings ("Not connected"), my card ("No signature" twice) and a new message ("No signature for English"), pictures looked at. VM core and settings 176 passed, 0 failed (`target/e2e-vm/20261216-113620/`): a database named with `--db` still starts with the sample mail (`01-inbox.png`).
 
 ### 2026-12-16 — All of the server's mail, in the background (branch `phase-7`)
 
