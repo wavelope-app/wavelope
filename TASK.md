@@ -338,6 +338,12 @@ Implement macos dock icon badge with the count of unread messages in Sort throug
 
 Make my Logitech MX Master side buttons work for back and forth for navigating the app, just like they do in Google Chrome.
 
+## Phase 7.3
+
+Change cmd+1/2/3 to shift+1/2/3 to navigate between top menu items.
+
+In email threads, the popup contact card should only show the email address of the contact where the email came from, not all the other emails. This should apply everywhere where the entity the contact is displayed next to comes from a specific email address of that contact.
+
 ## Misc ideas
 
 ### DMARC (an other sender checks)
