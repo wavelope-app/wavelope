@@ -22,6 +22,10 @@ Waterway from Phase 5.4 onward. See [TASK.md](TASK.md) for the brief and Git his
 
 ## Done
 
+### 2026-12-16 — No white gap under a forward's crease (main)
+
+- [x] The operator saw a white strip along the top of a forward's cream paper: the crease's light, 10 px of white at 90% fading down (the mockup's, which read as light on a fold there but as a gap on cream). The crease is a groove now, its shadow fading out on both sides; `crease_light` is gone from the theme. Checks: formatting and both Clippy runs clean, 422 Rust tests, 1,554 off-screen checks, VM core and dark 195 passed (`target/e2e-vm/20261216-141108/`), the crease looked at in light and dark.
+
 ### 2026-12-16 — Phase 7.1: no Original button, a forward folded under its message (mockups, then Folded built), the Dock's badge (branch `phase-7.1`, merged)
 
 - [x] No Original button under a message's text (3b13129): `⇧O` alone opens the original, in the thread and in a message's own window, and Help still lists it. The footer under the text is the quote's box alone, or nothing. A message with nothing in it that shows as text now says "its original has it (⇧O)", since nothing else points there. Off screen, `original::open` logs `would open the original of email N` (it opens nothing there), so the thread scenario checks ⇧O reaches it with the button gone; the VM's core opens the newsletter's original with ⇧O as before.
