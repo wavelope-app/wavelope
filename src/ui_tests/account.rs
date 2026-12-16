@@ -7,8 +7,8 @@
 //! what to make instead; mail written here waiting to be sent (the sync stays connecting off
 //! screen), refused (through the store, as the sync does), and sent, its row in Sent and the time
 //! beside its sheet saying so (light and dark), Settings counting it, a new token making it due
-//! now; what the environment gives shown and not typed in. The log file (`app_log.rs`) has what
-//! happened, and no token.
+//! now; how far the server's mail has come in, as the sync would say it; what the environment
+//! gives shown and not typed in. The log file (`app_log.rs`) has what happened, and no token.
 
 use std::time::Duration;
 
@@ -19,6 +19,7 @@ use chrono::{Local, Utc};
 use super::{Checked, GOOD_TOKEN, NO_MAIL_TOKEN, READ_ONLY_TOKEN, UNSENDING_TOKEN, Ui};
 use crate::account::Overrides;
 use crate::store::{Change, Store};
+use crate::sync::Status;
 
 pub fn run(ui: &mut Ui) -> Checked {
     let ms = Duration::from_millis;
@@ -327,6 +328,41 @@ pub fn run(ui: &mut Ui) -> Checked {
     ui.shot("sent");
     ui.key_logs("escape", "Escape: back to Sent", "showed list")?;
     ui.key_logs("cmd-,", "⌘, shows Settings", "settings: Connecting…")?;
+
+    ui.step("As the server's mail comes in, Settings says how far it has got");
+    let says = |ui: &mut Ui, status: Status, line: &str| {
+        ui.log_mark();
+        ui.cx.update(|cx| crate::sync::set_status(status, cx));
+        ui.wait(ms(100));
+        let said = ui.log_since(&format!("settings: {line}"));
+        ui.check(line, said)
+    };
+    let bringing = |here, checking| Status::BringingIn {
+        here,
+        total: Some(2255),
+        checking,
+    };
+    says(
+        ui,
+        bringing(1250, false),
+        "Bringing in mail: 1,250 of 2,255 messages",
+    )?;
+    ui.shot("bringing-in");
+    let logged = ui.log_since("sync: Bringing in mail: 1,250 of 2,255 messages");
+    ui.check("logged as it begins", logged)?;
+    says(
+        ui,
+        bringing(1300, false),
+        "Bringing in mail: 1,300 of 2,255 messages",
+    )?;
+    let logged = ui.log_since("sync: Bringing in mail");
+    ui.check("and not with each batch", !logged)?;
+    says(
+        ui,
+        bringing(2255, true),
+        "Checking that all the mail is here…",
+    )?;
+    says(ui, Status::Connecting, "Connecting…")?;
 
     ui.step("What the environment gives is shown, and can't be typed in");
     ui.key_logs("escape", "Escape leaves Settings", "showed list")?;

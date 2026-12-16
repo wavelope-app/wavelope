@@ -11,6 +11,7 @@ use chrono::Utc;
 use rusqlite::{Connection, params};
 use serde_json::{Value, json};
 
+use super::backfill::{Backfill, Pass};
 use super::*;
 use crate::spelling::Language;
 use crate::store::{Draft, ThreadState, Unsent};
@@ -23,6 +24,7 @@ struct Live {
     store: Store,
     /// Another client: the server, as another app changes it.
     other: Client,
+    token: String,
 }
 
 /// The server and the test account's token, if they're given (else the test is skipped).
@@ -32,8 +34,16 @@ fn server() -> Option<(String, String)> {
     Some((server, token))
 }
 
-/// test@example.com with the fixtures' mail, and a database synced with it once.
+/// test@example.com with the fixtures' mail, and a database synced with it once, all its mail
+/// brought in.
 fn live() -> Option<Live> {
+    let mut live = seeded()?;
+    live.cycle();
+    Some(live)
+}
+
+/// test@example.com with the fixtures' mail, and a new database that's to sync with it.
+fn seeded() -> Option<Live> {
     let (server, token) = server()?;
     let status = Command::new("script/stalwart")
         .args(["seed", "test"])
@@ -52,20 +62,59 @@ fn live() -> Option<Live> {
     let (mut engine, _heard) = Engine::new(path.clone(), account, token.clone());
     engine.store = Some(Store::open(&path).unwrap());
     let other = Client::connect(&server, &token).unwrap();
-    let mut live = Live {
+    Some(Live {
         _dir: dir,
         path,
         engine,
         store,
         other,
-    };
-    live.cycle();
-    Some(live)
+        token,
+    })
 }
 
 impl Live {
-    /// A pass of the sync, as a push or a poll starts one.
+    /// A pass of the sync, as a push or a poll starts one, then all of the server's mail that
+    /// isn't here yet, as the sync brings it in between passes.
     fn cycle(&mut self) {
+        self.pass();
+        self.rest();
+    }
+
+    /// The rest of the server's mail, a step at a time till it's all here: how many steps.
+    fn rest(&mut self) -> usize {
+        let mut steps = 0;
+        while self.engine.backfilling().unwrap().is_some() {
+            self.engine.backfill().unwrap();
+            steps += 1;
+            assert!(steps < 200, "it ends");
+        }
+        steps
+    }
+
+    /// The app quit and opened again: a new sync of the same database, as large in its steps.
+    fn restart(&mut self) {
+        let account = self.store.sync_account().unwrap().unwrap();
+        let (mut engine, _heard) = Engine::new(self.path.clone(), account, self.token.clone());
+        engine.store = Some(Store::open(&self.path).unwrap());
+        (engine.listing, engine.batch) = (self.engine.listing, self.engine.batch);
+        self.engine = engine;
+    }
+
+    /// The subjects of the server's messages here, newest first.
+    fn subjects(&self) -> Vec<String> {
+        let db = self.db();
+        let mut statement = db
+            .prepare(
+                "SELECT subject FROM emails WHERE jmap_id IS NOT NULL
+                 ORDER BY received_at DESC, id DESC",
+            )
+            .unwrap();
+        let rows = statement.query_map([], |row| row.get(0)).unwrap();
+        rows.map(Result::unwrap).collect()
+    }
+
+    /// A pass of the sync alone, as a push or a poll starts one.
+    fn pass(&mut self) {
         let client = self.engine.connect().unwrap();
         if self.engine.mailboxes.is_empty() {
             self.engine.refresh_mailboxes(&client).unwrap();
@@ -282,6 +331,269 @@ fn the_first_sync_brings_in_the_mail_its_threads_and_places() {
         live.store.pending_count().unwrap(),
         0,
         "nothing to tell the server"
+    );
+}
+
+#[test]
+#[ignore = "needs the local JMAP server: script/stalwart test"]
+fn all_the_mail_comes_in_a_batch_at_a_time_the_front_drawers_first_and_goes_on_after_a_quit() {
+    let Some(mut live) = seeded() else { return };
+    (live.engine.listing, live.engine.batch) = (4, 2);
+    // The first pass keeps the server's state and how much mail it has, and brings in none.
+    live.pass();
+    assert!(live.store.sync_value("email_state").unwrap().is_some());
+    assert_eq!(live.subjects(), [""; 0]);
+    assert_eq!(
+        Backfill::read(&live.store).unwrap(),
+        Backfill::start(Some(9))
+    );
+    let status = live.engine.bringing_in().unwrap();
+    assert_eq!(status.describe(), "Bringing in mail: 0 of 9 messages");
+
+    // The front drawers' first (the inbox's and the drafts), newest first, two to a step.
+    live.engine.backfill().unwrap();
+    assert_eq!(
+        live.subjects(),
+        ["Lunch next week?", "Hello from a stranger"],
+        "the newest two"
+    );
+    live.engine.backfill().unwrap();
+    live.engine.backfill().unwrap();
+    assert_eq!(
+        live.subjects(),
+        [
+            "Lunch next week?",
+            "Hello from a stranger",
+            "The plan, attached",
+            "Re: Chata cez víkend",
+            "This week in Rust: 3 new crates",
+            "Chata cez víkend",
+        ]
+    );
+    let at = |pass, position, found| Backfill {
+        pass,
+        position,
+        found,
+        total: Some(9),
+        done: false,
+    };
+    assert_eq!(
+        Backfill::read(&live.store).unwrap(),
+        at(Pass::Front, 6, true)
+    );
+    // Its end found (an empty page): all of the mail next, from its newest.
+    live.engine.backfill().unwrap();
+    assert_eq!(
+        Backfill::read(&live.store).unwrap(),
+        at(Pass::All, 0, false)
+    );
+    // A page of four, three of them here already: the one that isn't comes in.
+    live.engine.backfill().unwrap();
+    assert_eq!(Backfill::read(&live.store).unwrap(), at(Pass::All, 4, true));
+    assert_eq!(live.subjects().len(), 7);
+    assert!(live.subjects().contains(&"You won a prize".to_string()));
+    let status = live.engine.bringing_in().unwrap();
+    assert_eq!(status.describe(), "Bringing in mail: 7 of 9 messages");
+
+    // Quit, and opened again: it goes on from where it had got to.
+    live.restart();
+    assert_eq!(Backfill::read(&live.store).unwrap(), at(Pass::All, 4, true));
+    live.engine.backfill().unwrap();
+    assert_eq!(Backfill::read(&live.store).unwrap(), at(Pass::All, 8, true));
+    assert_eq!(live.subjects().len(), 8, "my answer to Jana, from Sent");
+    live.engine.backfill().unwrap();
+    assert_eq!(live.subjects().len(), 9, "the oldest, from the archive");
+    // The end of it all, then all of it gone through again: nothing was passed over.
+    live.engine.backfill().unwrap();
+    assert_eq!(
+        Backfill::read(&live.store).unwrap(),
+        at(Pass::Check, 0, false)
+    );
+    let status = live.engine.bringing_in().unwrap();
+    assert_eq!(status.describe(), "Checking that all the mail is here…");
+    assert_eq!(live.rest(), 4, "three pages and their end");
+    assert!(Backfill::read(&live.store).unwrap().done);
+    assert_eq!(live.engine.bringing_in(), None);
+    assert_eq!(live.subjects().len(), 9);
+
+    // As the first sync had it at once before: my answer in Jana's thread, she known for it,
+    // and nothing to tell the server.
+    let chata = live.email("Chata cez víkend", "received");
+    let mine = live.email("Re: Chata cez víkend", "sent");
+    assert_eq!(
+        live.store.thread_of(mine).unwrap(),
+        live.store.thread_of(chata).unwrap()
+    );
+    assert_eq!(live.place(chata), Mailbox::Inbox);
+    assert!(
+        live.store
+            .sender("jana@example.sk")
+            .unwrap()
+            .unwrap()
+            .approved
+    );
+    assert_eq!(live.store.pending_count().unwrap(), 0);
+    // A pass of the sync after it's done begins none of it again.
+    live.pass();
+    assert_eq!(live.engine.backfilling().unwrap(), None);
+}
+
+#[test]
+#[ignore = "needs the local JMAP server: script/stalwart test"]
+fn mail_passed_over_as_the_server_deletes_some_is_found_by_the_check() {
+    let Some(mut live) = seeded() else { return };
+    (live.engine.listing, live.engine.batch) = (2, 2);
+    live.pass();
+    // The front drawers' mail, then the first six of all of it: the prize among them, my
+    // answer to Jana and the oldest still to come.
+    let through = |live: &mut Live, pass: Pass, position: usize| {
+        for _ in 0..50 {
+            let progress = live
+                .engine
+                .backfilling()
+                .unwrap()
+                .expect("more to bring in");
+            if progress.pass == pass && progress.position == position {
+                return;
+            }
+            live.engine.backfill().unwrap();
+        }
+        panic!("never at {pass:?} {position}");
+    };
+    through(&mut live, Pass::All, 6);
+    assert_eq!(live.subjects().len(), 7);
+    let prize = live.email("You won a prize", "received");
+    // Deleted on the server, the prize moves every message after it up a place: my answer, the
+    // next to come, to where the pass has been.
+    live.call("Email/set", json!({"destroy": [live.jmap_id(prize)]}));
+    through(&mut live, Pass::Check, 0);
+    let sent = |live: &Live| {
+        let count: i64 = live
+            .db()
+            .query_row(
+                "SELECT count(*) FROM emails WHERE role = 'sent'",
+                [],
+                |row| row.get(0),
+            )
+            .unwrap();
+        count
+    };
+    assert_eq!(sent(&live), 0, "passed over");
+    assert!(
+        live.subjects().contains(&"Contract signed".to_string()),
+        "the oldest came"
+    );
+    // The check finds it, and is done again, finding no more.
+    live.rest();
+    assert_eq!(sent(&live), 1, "found by the check");
+    assert!(Backfill::read(&live.store).unwrap().done);
+    // What the server deleted goes with its changes, as ever.
+    live.pass();
+    assert!(live.store.email(prize).unwrap().is_none());
+    assert_eq!(live.subjects().len(), 8);
+}
+
+#[test]
+fn how_far_the_mail_has_come_in_is_kept_and_a_database_without_it_begins() {
+    let (_dir, store, engine, _heard) =
+        offline(jmap::test_session(&[jmap::CORE, jmap::MAIL], false));
+    // Before the first sync has kept its state, there's nothing to go on from.
+    assert_eq!(engine.backfilling().unwrap(), None);
+    assert_eq!(engine.bringing_in(), None);
+    // Synced before all of the mail was brought in (the newest 1,000 then): it begins.
+    store.set_sync_value("email_state", "s1").unwrap();
+    assert_eq!(engine.backfilling().unwrap(), Some(Backfill::start(None)));
+    assert_eq!(
+        engine.bringing_in().unwrap().describe(),
+        "Bringing in mail: 0 messages so far"
+    );
+
+    // Kept as it goes, and read back.
+    let mut progress = Backfill::start(Some(2255));
+    progress.position = 500;
+    progress.found = true;
+    progress.save(&store).unwrap();
+    assert_eq!(
+        store.sync_value("backfill").unwrap().unwrap(),
+        r#"{"pass":"front","position":500,"found":true,"total":2255,"done":false}"#
+    );
+    assert_eq!(engine.backfilling().unwrap(), Some(progress.clone()));
+    // What can't be read begins again (everything here is passed by, not fetched again).
+    store.set_sync_value("backfill", "half").unwrap();
+    assert_eq!(engine.backfilling().unwrap(), Some(Backfill::start(None)));
+
+    // The front drawers' pass is followed by all of it, whatever it found.
+    progress.pass_done();
+    let at = |pass, found| Backfill {
+        pass,
+        position: 0,
+        found,
+        total: Some(2255),
+        done: false,
+    };
+    assert_eq!(progress, at(Pass::All, false));
+    // All of it, having brought some in, is checked; a check that finds more is done again.
+    progress.found = true;
+    progress.position = 2255;
+    progress.pass_done();
+    assert_eq!(progress, at(Pass::Check, false));
+    progress.found = true;
+    progress.pass_done();
+    assert_eq!(progress, at(Pass::Check, false));
+    // A check that finds nothing ends it.
+    progress.pass_done();
+    assert!(progress.done);
+    progress.save(&store).unwrap();
+    assert_eq!(engine.backfilling().unwrap(), None);
+    assert_eq!(engine.bringing_in(), None, "up to date from then on");
+    // With everything here already (the server had no more), all of it gone through once is
+    // enough.
+    let mut progress = at(Pass::All, false);
+    progress.pass_done();
+    assert!(progress.done);
+}
+
+#[test]
+fn what_settings_says_while_the_mail_comes_in() {
+    let bringing = |here, total, checking| Status::BringingIn {
+        here,
+        total,
+        checking,
+    };
+    assert_eq!(
+        bringing(1250, Some(2255), false).describe(),
+        "Bringing in mail: 1,250 of 2,255 messages"
+    );
+    // More here than the server said (mail come in since): never more than there is.
+    assert_eq!(
+        bringing(12, Some(9), false).describe(),
+        "Bringing in mail: 9 of 9 messages"
+    );
+    assert_eq!(
+        bringing(50, None, false).describe(),
+        "Bringing in mail: 50 messages so far"
+    );
+    assert_eq!(
+        bringing(2255, Some(2255), true).describe(),
+        "Checking that all the mail is here…"
+    );
+}
+
+#[test]
+fn the_front_drawers_mail_is_asked_for_by_the_mailboxes_the_server_has() {
+    let (_dir, _store, mut engine, _heard) =
+        offline(jmap::test_session(&[jmap::CORE, jmap::MAIL], false));
+    assert_eq!(engine.front_filter(), None, "a server with none of them");
+    engine.ours.insert(Mailbox::Archive, "a".into());
+    engine.ours.insert(Mailbox::Inbox, "i".into());
+    assert_eq!(engine.front_filter(), Some(json!({"inMailbox": "i"})));
+    engine.ours.insert(Mailbox::Drafts, "d".into());
+    engine.ours.insert(Mailbox::Later, "l".into());
+    engine.ours.insert(Mailbox::Junk, "j".into());
+    assert_eq!(
+        engine.front_filter(),
+        Some(json!({"operator": "OR", "conditions": [
+            {"inMailbox": "i"}, {"inMailbox": "l"}, {"inMailbox": "d"}]}))
     );
 }
 

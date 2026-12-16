@@ -1325,8 +1325,16 @@ scenario_jmap() {
   check "a server to sync with (script/vm/e2e starts it, and tunnels it here)" \
     test -n "$jmap_token"
   check "it connects" wait_for 20 log_has "sync: connected to $jmap_server as e2e@example.com"
+  # All of its mail comes in behind the first sync (src/sync/backfill.rs): the front drawers',
+  # the rest, then the server's list gone through again, and only then is it up to date.
+  check "it says how much there is to bring in" \
+    wait_for 20 log_has "sync: the server has 9 messages to bring in"
+  check "and that it's bringing it in" wait_for 20 log_has "sync: Bringing in mail"
+  check "all of it comes" wait_for 30 log_has "sync: all of the server's mail is here (9 messages)"
   check "it's in step with the server" wait_for 30 log_has "sync: Up to date"
   check "with the server's 9 messages" equals "$(sql 'select count(*) from emails')" 9
+  check "none of it left to bring in" equals \
+    "$(sql "select json_extract(value, '$.done') from sync_state where key = 'backfill'")" 1
   check "the inbox shows them" \
     wait_for 5 log_since_matching "loaded [1-9][0-9]* emails in inbox"
   check "it listens for the server's changes" \

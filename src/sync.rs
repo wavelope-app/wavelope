@@ -3,13 +3,14 @@
 //!
 //! It runs on a thread of its own with a connection of its own (`Store::open`), each pass a
 //! cycle: the server's mailboxes (which of them is which of ours, those we need made there as
-//! they're needed), its recent mail the first time (`INITIAL`, newest first, a batch to a
-//! transaction), then what changed on the server since (`Email/changes`, each page committed with
-//! the state it brings us to, so a crash can't skip mail), then what changed here
-//! (`pending_changes`: moves, read state, drafts, sending, deletions), each acknowledged once the
-//! server has it, and one that fails tried again later without holding up the rest. A second
-//! thread listens to the server's push stream (EventSource) and wakes it; the app wakes it after
-//! anything it does (`poke`); without either, it looks every few minutes.
+//! they're needed), the state its mail is in the first time (`initial`), then what changed on the
+//! server since (`Email/changes`, each page committed with the state it brings us to, so a crash
+//! can't skip mail), then what changed here (`pending_changes`: moves, read state, drafts,
+//! sending, deletions), each acknowledged once the server has it, and one that fails tried again
+//! later without holding up the rest. A second thread listens to the server's push stream
+//! (EventSource) and wakes it; the app wakes it after anything it does (`poke`); without either,
+//! it looks every few minutes. The mail itself, all the server has, comes in between cycles, a
+//! batch at a time, newest first (`backfill.rs`), until it's all here.
 //!
 //! The app hears of it through a channel drained on the main thread (`start`): one
 //! `MailEvent::Changed` for each batch, and the sync's status for Settings. The account is the
@@ -32,6 +33,7 @@ use serde_json::{Map, Value, json};
 
 use crate::LogErr as _;
 use crate::address::{self, Address};
+use crate::format;
 use crate::jmap::{self, Client, call};
 use crate::rich::TextFormat;
 use crate::store::{
@@ -39,8 +41,6 @@ use crate::store::{
     ServerEmail, Store, SyncAccount,
 };
 
-/// How much of the server's mail the first sync brings in: the newest messages.
-const INITIAL: usize = 1000;
 /// How many messages are brought in to a transaction, and a `MailEvent::Changed`.
 const BATCH: usize = 50;
 /// How many changes `Email/changes` gives at once.
@@ -60,6 +60,14 @@ pub enum Status {
     Connecting,
     /// Bringing mail in or sending changes.
     Syncing,
+    /// In step with what changes, the rest of the server's mail still coming in
+    /// (`backfill.rs`): `here` of the `total` it has, or, all of it gone through once, being
+    /// checked.
+    BringingIn {
+        here: usize,
+        total: Option<usize>,
+        checking: bool,
+    },
     /// In step with the server, as of then.
     Synced(DateTime<Utc>),
     /// The server can't be reached: trying again.
@@ -73,6 +81,21 @@ impl Status {
         match self {
             Status::Connecting => "Connecting…".into(),
             Status::Syncing => "Syncing…".into(),
+            Status::BringingIn { checking: true, .. } => {
+                "Checking that all the mail is here…".into()
+            }
+            Status::BringingIn {
+                here,
+                total: Some(total),
+                ..
+            } => format!(
+                "Bringing in mail: {} of {} messages",
+                format::count(*here.min(total)),
+                format::count(*total)
+            ),
+            Status::BringingIn { here, .. } => {
+                format!("Bringing in mail: {} messages so far", format::count(*here))
+            }
             Status::Synced(at) => format!(
                 "Up to date, {}",
                 at.with_timezone(&chrono::Local).format("%H:%M")
@@ -175,19 +198,7 @@ pub fn start(path: PathBuf, cx: &mut App) {
         while let Ok(event) = heard.recv().await {
             cx.update(|cx| match event {
                 Event::Changed => crate::mail::changed_on_server(cx),
-                Event::Status(status) => {
-                    if let Some(sync) = cx.try_global::<Sync>()
-                        && sync.status != status
-                    {
-                        // Logged as it changes kind (not each time it's up to date again).
-                        let kind = std::mem::discriminant(&status);
-                        if std::mem::discriminant(&sync.status) != kind {
-                            log::info!("sync: {}", status.describe());
-                        }
-                        cx.global_mut::<Sync>().status = status;
-                        cx.refresh_windows();
-                    }
-                }
+                Event::Status(status) => set_status(status, cx),
             });
         }
     });
@@ -201,6 +212,22 @@ pub fn start(path: PathBuf, cx: &mut App) {
         _heard: heard,
         _poke: poke,
     });
+}
+
+/// Where the sync says it is now, for Settings to show (the off-screen tests say it for it:
+/// there, nothing reaches a server).
+pub(crate) fn set_status(status: Status, cx: &mut App) {
+    if let Some(sync) = cx.try_global::<Sync>()
+        && sync.status != status
+    {
+        // Logged as it changes kind (not each time it's up to date again, or further on).
+        let kind = std::mem::discriminant(&status);
+        if std::mem::discriminant(&sync.status) != kind {
+            log::info!("sync: {}", status.describe());
+        }
+        cx.global_mut::<Sync>().status = status;
+        cx.refresh_windows();
+    }
 }
 
 /// Stops the sync, if it's running: it finishes the request or batch it's in, and does nothing
@@ -271,6 +298,21 @@ struct Engine {
     ours: HashMap<Mailbox, String>,
     /// All the server's mailboxes.
     mailboxes: Vec<jmap::Mailbox>,
+    /// The page of the server's mail being brought in (`backfill.rs`): what of it is left.
+    page: Option<backfill::Page>,
+    /// How many ids such a page lists, and how many messages are brought in at once.
+    listing: usize,
+    batch: usize,
+}
+
+/// What the sync does next (`Engine::run`).
+enum Work {
+    /// A whole pass (`Engine::cycle`).
+    Cycle,
+    /// Only what was done here (`Engine::send_changes`).
+    Send,
+    /// More of the server's mail (`Engine::backfill`).
+    Backfill,
 }
 
 /// Which of ours a server's mailbox is: by its role (Inbox, Archive, Sent, Drafts, Spam, the
@@ -521,6 +563,9 @@ impl Engine {
             map: HashMap::new(),
             ours: HashMap::new(),
             mailboxes: Vec::new(),
+            page: None,
+            listing: backfill::PAGE,
+            batch: BATCH,
         };
         (engine, heard)
     }
@@ -553,42 +598,61 @@ impl Engine {
         }
         let mut backoff = BACKOFF.0;
         let mut wake = Some(Wake::Server);
+        // When the last whole pass was: while the rest of the server's mail comes in, nothing
+        // waits, so its changes are asked for as often as an idle sync would.
+        let mut cycled = Utc::now();
+        // The retry it last sent the queue for, between two batches of that mail: once each.
+        let mut retried = None;
         loop {
             if self.go_on().is_err() {
                 return;
             }
-            let result = match wake {
+            let work = match wake {
                 // Only what was done here: the server's changes come with a push or a poll.
-                Some(Wake::Local) if self.client.is_some() => self.send_changes(),
-                _ => self.cycle(),
+                Some(Wake::Local) if self.client.is_some() => Work::Send,
+                // Nothing woke it: more of the server's mail, while there is any, unless a
+                // change is due to be tried again or it's time to ask the server what changed.
+                None if self.client.is_some()
+                    && (Utc::now() - cycled).to_std().unwrap_or_default() < self.poll()
+                    && self.backfilling().ok().flatten().is_some() =>
+                {
+                    match self.next_retry() {
+                        Some(at) if at <= Utc::now() && retried != Some(at) => {
+                            retried = Some(at);
+                            Work::Send
+                        }
+                        _ => Work::Backfill,
+                    }
+                }
+                _ => Work::Cycle,
+            };
+            let result = match work {
+                Work::Send => self.send_changes(),
+                Work::Backfill => self.backfill(),
+                Work::Cycle => self.cycle().inspect(|_| cycled = Utc::now()),
             };
             let timeout = match result {
                 Ok(()) => {
                     backoff = BACKOFF.0;
-                    self.tell(Event::Status(Status::Synced(Utc::now())));
-                    let pushing = self.push.as_ref().is_some_and(|push| {
-                        push.running.load(Ordering::Relaxed)
-                            && Utc::now().timestamp() - push.heard.load(Ordering::Relaxed)
-                                < 3 * i64::from(PING)
-                    });
-                    let poll = if pushing { POLL_WITH_PUSH } else { POLL };
-                    // A change waiting to be tried again wakes it when it's due (not for a
-                    // read-only account, which tries none).
-                    let read_only = self
-                        .client
-                        .as_ref()
-                        .is_some_and(|client| client.read_only());
-                    let retry = match read_only {
-                        true => None,
-                        false => self.store().next_retry().ok().flatten(),
-                    };
-                    match retry {
-                        Some(at) => (at - Utc::now())
-                            .to_std()
-                            .unwrap_or(Duration::ZERO)
-                            .max(Duration::from_secs(1))
-                            .min(poll),
-                        None => poll,
+                    match self.bringing_in() {
+                        // More of the server's mail to bring in: at once, if nothing wakes it.
+                        Some(status) => {
+                            self.tell(Event::Status(status));
+                            Duration::ZERO
+                        }
+                        None => {
+                            self.tell(Event::Status(Status::Synced(Utc::now())));
+                            let poll = self.poll();
+                            // A change waiting to be tried again wakes it when it's due.
+                            match self.next_retry() {
+                                Some(at) => (at - Utc::now())
+                                    .to_std()
+                                    .unwrap_or(Duration::ZERO)
+                                    .max(Duration::from_secs(1))
+                                    .min(poll),
+                                None => poll,
+                            }
+                        }
                     }
                 }
                 Err(error) if error.downcast_ref::<Stopped>().is_some() => return,
@@ -596,6 +660,7 @@ impl Engine {
                     let unauthorized = error.downcast_ref::<jmap::Unauthorized>().is_some();
                     log::error!("sync: failed: {error:#}");
                     self.client = None;
+                    self.page = None;
                     if let Ok(mut shared) = self.shared.lock() {
                         *shared = None;
                     }
@@ -629,7 +694,30 @@ impl Engine {
         }
     }
 
-    /// A whole pass: connected, the mailboxes, the first mail, the server's changes, ours.
+    /// How long it waits for a wake before looking anyway: longer while the push stream is
+    /// heard from.
+    fn poll(&self) -> Duration {
+        let pushing = self.push.as_ref().is_some_and(|push| {
+            push.running.load(Ordering::Relaxed)
+                && Utc::now().timestamp() - push.heard.load(Ordering::Relaxed) < 3 * i64::from(PING)
+        });
+        if pushing { POLL_WITH_PUSH } else { POLL }
+    }
+
+    /// When the first of the changes waiting to be tried again is due (none for a read-only
+    /// account, which tries none).
+    fn next_retry(&self) -> Option<DateTime<Utc>> {
+        let read_only = self
+            .client
+            .as_ref()
+            .is_some_and(|client| client.read_only());
+        match read_only {
+            true => None,
+            false => self.store().next_retry().ok().flatten(),
+        }
+    }
+
+    /// A whole pass: connected, the mailboxes, the first sync, the server's changes, ours.
     fn cycle(&mut self) -> Result<()> {
         let client = self.connect()?;
         if self.mailboxes.is_empty() {
@@ -734,9 +822,11 @@ impl Engine {
             .with_context(|| format!("the server has no {} after making it", mailbox.name()))
     }
 
-    /// The first sync: who I am there, and the newest mail, `INITIAL` messages of it, newest
-    /// first, `BATCH` to a transaction. The state it's from is kept last: what changed since comes
-    /// next (`pull`), what's here already is brought up to date then.
+    /// The first sync: who I am there, the state the server's mail is in and how much of it
+    /// there is. What's here already (a sync starting over) is brought up to date, `BATCH` to a
+    /// transaction, and the state is kept last, with the mail itself to come from its newest on
+    /// (`backfill.rs`): what changed since that state comes next (`pull`), so nothing that
+    /// happens while the mail comes in is missed.
     fn initial(&mut self, client: &Client) -> Result<()> {
         let mut calls = vec![
             call(
@@ -746,9 +836,7 @@ impl Engine {
             ),
             call(
                 "Email/query",
-                json!({"accountId": client.account,
-                       "sort": [{"property": "receivedAt", "isAscending": false}],
-                       "limit": INITIAL}),
+                json!({"accountId": client.account, "limit": 1, "calculateTotal": true}),
                 "q",
             ),
         ];
@@ -762,13 +850,15 @@ impl Engine {
         let responses = client.request(calls)?;
         self.who_i_am(client, &responses)?;
         let state: jmap::Got<Value> = responses.get("s")?;
-        let queried: jmap::Queried = responses.get("q")?;
-        log::info!(
-            "sync: bringing in {} of the server's messages",
-            queried.ids.len()
-        );
-        // A changing query can skip rows between pages. Only delete a known id when
-        // Email/get explicitly reports it missing, and refresh older mail as well.
+        // How much there is, for Settings to say how far it has got (a server that can't count
+        // it is asked again with each page).
+        let total = (responses.get::<jmap::Queried>("q").ok()).and_then(|queried| queried.total);
+        match total {
+            Some(total) => log::info!("sync: the server has {total} messages to bring in"),
+            None => log::info!("sync: the server's mail is to bring in"),
+        }
+        // Only delete a known id when Email/get explicitly reports it missing, and refresh
+        // what's here as well: what changed before this state isn't told again.
         let known: Vec<String> = self
             .store()
             .jmap_ids()?
@@ -778,11 +868,11 @@ impl Engine {
         for ids in known.chunks(BATCH.min(client.max_get())) {
             self.bring_in(client, &[], ids)?;
         }
-        for ids in queried.ids.chunks(BATCH.min(client.max_get())) {
-            self.bring_in(client, ids, &[])?;
-        }
-        self.store().set_sync_value("email_state", &state.state)?;
-        Ok(())
+        self.page = None;
+        self.store().in_transaction(|store| {
+            backfill::Backfill::start(total).save(store)?;
+            store.set_sync_value("email_state", &state.state)
+        })
     }
 
     /// Who I am there, from the first sync's answers: the identity mail is sent as (its name and
@@ -828,7 +918,8 @@ impl Engine {
     }
 
     /// Brings in the messages `ids` from the server (whole), then those `updated` (their place
-    /// and keywords). Missing copies are removed before the batch is applied.
+    /// and keywords). Missing copies are removed before the batch is applied. Returns how many
+    /// were new here.
     fn bring_in(&mut self, client: &Client, ids: &[String], updated: &[String]) -> Result<usize> {
         self.go_on()?;
         let mut calls = Vec::new();
@@ -932,7 +1023,8 @@ impl Engine {
         if !log.is_empty() {
             self.tell(Event::Changed);
         }
-        Ok(log.len())
+        let added = |(imported, _): &&(Imported, String)| matches!(imported, Imported::Added(_));
+        Ok(log.iter().filter(added).count())
     }
 
     /// What changed on the server since the state kept: mailboxes (all read again), then mail,
@@ -1664,5 +1756,6 @@ impl Engine {
     }
 }
 
+mod backfill;
 #[cfg(test)]
 mod tests;

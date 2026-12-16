@@ -805,6 +805,9 @@ pub struct Got<T> {
 #[serde(rename_all = "camelCase")]
 pub struct Queried {
     pub ids: Vec<String>,
+    /// How many the query finds in all, asked for with `calculateTotal`.
+    #[serde(default)]
+    pub total: Option<usize>,
 }
 
 // A server can omit an unused result collection or send it as JSON null.

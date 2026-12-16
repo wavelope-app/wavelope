@@ -847,6 +847,16 @@ impl Store {
         Ok(rows.collect::<rusqlite::Result<_>>()?)
     }
 
+    /// How many of the server's messages are here (as the rest of them come in: Settings says
+    /// how far that has got).
+    pub fn server_messages(&self) -> Result<usize> {
+        Ok(self.connection.query_row(
+            "SELECT count(*) FROM emails WHERE jmap_id IS NOT NULL",
+            [],
+            |row| row.get::<_, i64>(0),
+        )? as usize)
+    }
+
     // MARK: Changes for the server
 
     /// The changes to send now, oldest first, up to `limit`: not those waiting to be tried again.
