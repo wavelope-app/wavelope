@@ -12,10 +12,18 @@ Waterway from Phase 5.4 onward. See [TASK.md](TASK.md) for the brief and Git his
 - [ ] Mine in a mailbox other than Sent reads as mail that came in, from me (`place_on_server` goes by the mailbox alone), and approves no one I wrote to. An import of another service's export into one folder (HEY's mbox into Fastmail) puts it there: move it to Sent on the server first, or tell mine by its From.
 - [ ] A message the server refused can't be taken back or edited here: it's tried again until it's sent.
 - [ ] Sign the app with an identity that stays the same from build to build (`script/bundle` signs ad hoc, and this Mac has no code-signing identity). The Keychain goes by the signature, so each new build is asked about once before it reads the account's token: the token stays, but macOS wants the login password again.
-- [ ] `cargo run` with no `--db` opens my own database with whatever the checkout is, a migration half written included. Have a debug build refuse it, or copy the database aside before a migration changes it.
+- [ ] Copy my database aside before a migration changes it, so a migration that's wrong can be gone back on (the mail comes from the server again, but who's approved, the signatures and the settings are only here).
 - [ ] An empty Sort through on a database with no account says "All sorted": say where the account goes (Settings, ⌘,) instead.
 
 ## Done
+
+### 2026-12-16 — Only the installed app opens my own database (main)
+
+- [x] A build run from the checkout can't touch my mail (`installed`, `Args::only_installed_opens_mine` in `src/main.rs`). My own database opens only for the app in a bundle in /Applications or `~/Applications`, where `script/install` puts it. Anything else, `cargo run`, the binary or the bundle in `target/`, is refused before it opens or logs anything, exits 1 and says to name another with `--db`. Before, only AGENTS.md stood in the way, and the README's first line under Running was `cargo run` on the real one.
+- [x] Naming mine doesn't get around it: `--db` with a path in my database's folder (its attachments are beside it), however it's written (`..`, a symbolic link, other capitals, a folder not there yet: `resolved`, `within_folder_of`), is mine all the same, refused to a build and never given the sample.
+- [x] Decided by where the app is, not by `debug_assertions` or the checkout's path built in: `cargo run --release` and the bundle in `target/` are builds too, and a list of where the installed app can be fails closed. An app that can't tell where it is isn't installed.
+- [x] The operator's own database was in use by then (connected and syncing from the installed app), so the refusal was tried on this Mac only with `HOME` in the scratchpad: refused three ways, nothing made, the real folder and log untouched.
+- [x] Checks: formatting and both Clippy runs clean. 410 Rust tests (2 new: where the installed app is and isn't, the refusal with none named and with mine named four ways, another database any build's; a folder told through `..`, a link, capitals and what's not there yet). 1,514 off-screen checks. VM core and the new `installed` scenario 193 passed, 0 failed (`target/e2e-vm/20261216-115052/`): the build run from where it was built refused with none named, mine named and one beside it, nothing made; `script/install` into the VM's /Applications, where it opens the VM account's own database, new and empty (`18b-installed.png`); a signature put there still there after the next install, the database not made again. The scenario runs only in a VM where nothing of Waterway's was, and what it made was gone after (looked).
 
 ### 2026-12-16 — My own database starts empty (main)
 
