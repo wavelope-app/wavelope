@@ -24,7 +24,7 @@
 # and what was lost, and where: kit/inputs), the logs of each event's way (input.log,
 # session.log), screenshots, and with --record a screen recording.
 
-KIT_VERSION=1
+KIT_VERSION=2
 kit=script/e2e/kit
 
 # MARK: Checks
@@ -91,13 +91,13 @@ not_app_in_front() { ! app_in_front; }
 
 # MARK: Input
 
-# drive <command> [args...]: an input (key, type, click, rightclick, move, drag, scroll), posted by
-# the driver, which answers once it's arrived in the app. It says so here when an event had to be
-# posted again, or never arrived (and why: the app stopped ticking, something else has the
-# keyboard), and fails. `drive session <command>` is for another process's window (a system
-# dialog): posted once at a hand's pace, nothing seeing it arrive (a password field's secure input
-# hides keys even from the session tap), the keyboard not checked, what's typed kept out of the
-# logs. Wait for the dialog to have the keyboard first (`wait_for 10 not_app_in_front`).
+# drive <command> [args...]: an input (key, type, click, rightclick, sidebutton, move, drag,
+# scroll), posted by the driver, which answers once it's arrived in the app. It says so here when
+# an event had to be posted again, or never arrived (and why: the app stopped ticking, something
+# else has the keyboard), and fails. `drive session <command>` is for another process's window (a
+# system dialog): posted once at a hand's pace, nothing seeing it arrive (a password field's secure
+# input hides keys even from the session tap), the keyboard not checked, what's typed kept out of
+# the logs. Wait for the dialog to have the keyboard first (`wait_for 10 not_app_in_front`).
 drive() {
   local reply again shown="$*"
   [[ "$1 ${2:-}" != "session type" ]] || shown="session type (${#3} characters)"
@@ -122,6 +122,9 @@ type_text() { drive type "$1"; }
 # click <x> <y> [2]: a click (or a double-click) at a point in the window.
 click() { drive click "$((WX + $1))" "$((WY + $2))" ${3:+"$3"}; }
 right_click() { drive rightclick "$((WX + $1))" "$((WY + $2))"; }
+# side_button back|forward <x> <y>: the mouse's back or forward side button (buttons 4 and 5),
+# pressed at a point in the window.
+side_button() { drive sidebutton "$1" "$((WX + $2))" "$((WY + $3))"; }
 # move_to <x> <y>...: the mouse moved through points in the window.
 move_to() {
   local -a screen=()
