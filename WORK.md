@@ -17,11 +17,16 @@ Waterway from Phase 5.4 onward. See [TASK.md](TASK.md) for the brief and Git his
 
 ### After Phase 7.1
 
-- [ ] Check what Fastmail writes on the operator's forward: the installed app's log after its next sync says whether email 12 passed DMARC, and why not if it didn't (a domain with no DMARC record gets `dmarc=none`, and its mail from me loads nothing).
 - [ ] A forward's date in another language (Gmail in Slovak: `po 29. 9. 2025 o 10:30`) shows as written, and its writer's margin has no "when": read the Slovak and Czech forms too.
 - [ ] A forward's inline images and its own attachments aren't told apart from the message's: all the attachments are listed at the end of the last forward.
 
 ## Done
+
+### 2026-12-16 — Each message's headers kept; the DMARC check reads Fastmail's whole run (main)
+
+- [x] Installed (08f3a9f's work), the check passed nothing: Fastmail's topmost Authentication-Results had no DMARC result. The operator asked whether the raw messages shouldn't be kept here. Decision: keep each message's header section (`emails.headers`, `headers.rs`: JMAP's `headers`, every field raw and in order, in the same `Email/get`, a few KB a message), not the whole message (one download each, attachments in it; its blob's id is kept for a source view or an export later). Migration 25 drops 24's `dmarc_pass` and adds it; the DMARC check runs on the stored section as a message shows (`Store::remote_content` reads it and the account's server in one snapshot), so a rule that changes needs nothing asked of the server again. The sync asks for the headers of mail brought in before (`Engine::fetch_headers`, mine first, a batch at a time; empty for one the server no longer has), replacing 24's re-ask (2639767).
+- [x] Installed (2639767): all 16 messages got their headers. Fastmail writes four Authentication-Results in a row by one host (`phl-mx-0N.messagingengine.com`): `x-csa`, `x-me-sender`, `x-ptr`; `bimi`; `arc`; then `dkim2`, `dkim`, `dmarc`, `iprev`, `spf`; `X-ME-VSCause` after them. example.com passes (`dmarc=pass … header.from=example.com`), from HEY's servers. The check reads the run: the consecutive Authentication-Results from the first in the section, while they have the first's name; a sender's own come under Fastmail's other fields, so never in it. On a copy of the operator's database every message from an address of mine passes and loads (the forward, email 12, among them).
+- [x] Checks: formatting and both Clippy runs clean, 431 Rust tests (`dmarc.rs` on a section shaped as Fastmail's, a lie under it in its name; `headers.rs`; the store's; the version 24 upgrade), 1,554 off-screen checks, `script/stalwart test` 13 passed (the headers kept in order and asked for where they're missing). No UI changed, so no VM run.
 
 ### 2026-12-16 — Mail from my address loads remote content once Fastmail says it passed DMARC (main)
 
