@@ -6,7 +6,8 @@
 # people and of the known contacts a picture, macOS's own account pictures
 # (src/sample/pictures.rs), so threads show people with one and with their face. Mine is
 # references/mail/avatar.jpg (outside Git), if it's there, whichever mail the database has, and
-# so are the signatures in references/mail/signatures.json ({"en_US": "…", "sk_SK": "…"}).
+# so are the signatures in references/mail/signatures.json ({"en_US": "…", "sk_SK": "…"}). Its
+# log is beside the database, target/preview/Waterway.log: script/watch-log --preview.
 #   script/preview             a fresh database
 #   script/preview --keep      the database from the last preview, as it was left
 #   script/preview --no-build  the Waterway.app you have
@@ -59,7 +60,7 @@ fi
 pkill -f "$app/Contents/MacOS/Waterway" 2>/dev/null && sleep 0.5 || true
 mkdir -p "$(dirname "$db")"
 if ((!keep)); then
-  rm -rf "$db" "$db-wal" "$db-shm" "$(dirname "$db")/Attachments"
+  rm -rf "$db" "$db-wal" "$db-shm" "$(dirname "$db")/Attachments" "$(dirname "$db")"/Waterway.log*
 fi
 args=(--db "$db")
 [[ -n "$mail" ]] && args+=(--mail "$mail")

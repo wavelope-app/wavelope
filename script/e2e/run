@@ -141,6 +141,9 @@ reply_above_middle() {
 }
 # close_to <y> <y before>: within a pixel of where it was (positions are logged in whole pixels).
 close_to() { local d=$(($1 - $2)); ((d <= 1 && d >= -1)) || { echo "    at $1, was $2"; return 1; }; }
+# file_log_has <regex>: a line of the app's log file (src/app_log.rs), beside the scenario's
+# database, matches (grep -E): "INFO  mail +archived email 7".
+file_log_has() { grep -qE "$1" "$(dirname "$db")/Waterway.log"; }
 # at <what>: where the app last logged it was drawn, "x,y" in the window ("date of email 3").
 at() { grep -o "$1 at [0-9]*,[0-9]*" "$log" | tail -1 | grep -o '[0-9]*,[0-9]*$'; }
 # side <mailbox> left|right: where that side of its drawer is, x in the window.
@@ -1209,6 +1212,16 @@ scenario_relaunch() {
   shot 18-relaunched
   key $KEY_Q cmd
   wait_for 5 app_exited
+
+  step "The log file beside the database has both runs, in a line each, and the move"
+  check "started by a build named by its commit" \
+    file_log_has "^[0-9-]+ [0-9:.]+ INFO  app +Waterway [0-9.]+ \([0-9a-f]{7,}(-dirty)?\) started on $db"
+  check "twice" equals "$(grep -c " started on $db" "$(dirname "$db")/Waterway.log")" 2
+  check "the move to the Trash" file_log_has " INFO  mail +moved email $aged to trash$"
+  check "the old mail deleted as it started" \
+    file_log_has " INFO  mail +deleted 1 emails after 30 days in the trash$"
+  check "quitting, both times" \
+    equals "$(grep -cE ' INFO  app +quit$' "$(dirname "$db")/Waterway.log")" 2
 }
 
 scenario_settings() {
@@ -1348,6 +1361,12 @@ scenario_jmap() {
   check "it's in the archive here" equals "$(mailbox_of "$lukas")" archive
   sleep 0.5
   shot 20c-moved-elsewhere
+
+  step "The log file has the sync"
+  check "connected" file_log_has " INFO  sync +connected to $jmap_server as e2e@example.com"
+  check "each message brought in" file_log_has " DEBUG sync +added email [0-9]+ "
+  check "the change sent" file_log_has " INFO  sync +sent change [0-9]+ for email $pushed$"
+  check "and no token" bash -c "! grep -qF '$jmap_token' '$(dirname "$db")/Waterway.log'"
 
   step "Settings says which account it syncs with, the environment's, not to be changed"
   key $KEY_COMMA cmd

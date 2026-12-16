@@ -1,0 +1,87 @@
+#!/usr/bin/env bash
+# Follows Waterway's log as it's written (src/app_log.rs), in color: the time dim, the level
+# (DEBUG gray, INFO green, WARN yellow, ERROR red), where in the app (each area its own color),
+# and the message, a warning's or failure's in its level's color, the messages and contacts it
+# names in bold. It goes on across the log's rotation, and waits for a log not written yet.
+# ⌃C stops it.
+#   script/watch-log                the installed app's: ~/Library/Logs/Waterway/Waterway.log
+#   script/watch-log --preview      the preview's: target/preview/Waterway.log
+#   script/watch-log FILE           another: a test's, beside its database
+#   script/watch-log -n 200         the last 200 lines first (40 without)
+#   script/watch-log --only REGEX   only the lines that match (`--only 'sync|ERROR'`)
+#   script/watch-log --problems     only warnings and errors
+set -euo pipefail
+cd "$(dirname "$0")/.."
+usage="usage: script/watch-log [--preview | FILE] [-n LINES] [--only REGEX] [--problems]"
+file="$HOME/Library/Logs/Waterway/Waterway.log"
+lines=40
+only=""
+while (($#)); do
+  case "$1" in
+    --preview) file="$PWD/target/preview/Waterway.log" ;;
+    -n)
+      [[ $# -ge 2 && "$2" =~ ^[0-9]+$ ]] || { echo "$usage" >&2; exit 2; }
+      lines=$2
+      shift
+      ;;
+    --only)
+      [[ $# -ge 2 ]] || { echo "$usage" >&2; exit 2; }
+      only=$2
+      shift
+      ;;
+    --problems) only='^[0-9-]+ [0-9:.]+ (WARN|ERROR) ' ;;
+    -h | --help) sed -n '2,13s/^# \{0,1\}//p' "$0"; exit 0 ;;
+    -*) echo "$usage" >&2; exit 2 ;;
+    *) file=$1 ;;
+  esac
+  shift
+done
+
+[[ -f "$file" ]] || echo "waiting for $file (Waterway hasn't logged there yet)" >&2
+# Color only on a terminal (NO_COLOR turns it off there too): piped, the lines as they are.
+color=1
+[[ -t 1 && -z "${NO_COLOR:-}" ]] || color=0
+
+# -F: the log under its name, a new one after a rotation, and one that isn't there yet.
+tail -n "$lines" -F "$file" 2>/dev/null | awk -v color="$color" -v only="$only" '
+  function paint(code, text) { return color ? "\033[" code "m" text "\033[0m" : text }
+  # An area of the app has a color of its own; another (a crate: gpui…) one from the rest.
+  function area_color(area,    n, i, palette) {
+    if (area in fixed) return fixed[area]
+    n = 0
+    for (i = 1; i <= length(area); i++) n += index("abcdefghijklmnopqrstuvwxyz_", substr(area, i, 1))
+    split("36 35 34 33 32 96 95 94", palette, " ")
+    return palette[n % 8 + 1]
+  }
+  BEGIN {
+    fixed["app"] = "1;37"; fixed["panic"] = "1;31"; fixed["sync"] = "36"; fixed["mail"] = "35"
+    fixed["compose"] = "34"; fixed["account"] = "33"; fixed["settings"] = "33"
+    fixed["store"] = "32"; fixed["root"] = "94"; fixed["gpui"] = "90"
+    level_color["DEBUG"] = "90"; level_color["INFO"] = "32"
+    level_color["WARN"] = "1;33"; level_color["ERROR"] = "1;31"
+    message_color["WARN"] = "33"; message_color["ERROR"] = "31"
+  }
+  # A line under a line (a panic'"'"'s backtrace): as that one was, dim.
+  /^    / {
+    if (shown) { print paint("2", $0); fflush() }
+    next
+  }
+  {
+    shown = (only == "" || $0 ~ only)
+    if (!shown) next
+    if ($3 in level_color) {
+      level = $3; area = $4
+      # The message: what follows the area and the spaces that line it up.
+      message = $0
+      sub(/^[^ ]+ [^ ]+ [A-Z]+ +[^ ]+ +/, "", message)
+      if (color) {
+        gsub(/(email|thread|contact|draft|change) [0-9]+/, "\033[1m&\033[22m", message)
+        if (level in message_color) message = paint(message_color[level], message)
+      }
+      printf "%s %s %s %s\n", paint("2", $1 " " $2), paint(level_color[level], sprintf("%-5s", level)),
+        paint(area_color(area), sprintf("%-12s", area)), message
+    } else {
+      print $0
+    }
+    fflush()
+  }'

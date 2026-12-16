@@ -84,13 +84,13 @@ fn show(email: &Email, cx: &mut App) {
         |window, cx| cx.new(|cx| OriginalWindow::new(id, &page, window, cx)),
     );
     if result.log_err("open the original").is_some() {
-        debug_log(format_args!(
+        log::info!(
             "opened the original of email {id} (remote content {})",
             match remote {
                 RemoteContent::Allowed => "allowed",
                 RemoteContent::Blocked => "blocked",
             }
-        ));
+        );
     }
 }
 
@@ -251,7 +251,7 @@ impl OriginalWindow {
     }
 
     fn close(&mut self, _: &CloseWindow, window: &mut Window, _: &mut Context<Self>) {
-        debug_log(format_args!("closed the original of email {}", self.id));
+        log::debug!("closed the original of email {}", self.id);
         window.remove_window();
     }
 }
@@ -342,10 +342,7 @@ define_class!(
 
         #[unsafe(method(webView:didFinishNavigation:))]
         fn did_finish(&self, _web_view: &WKWebView, _navigation: Option<&WKNavigation>) {
-            debug_log(format_args!(
-                "loaded the original of email {}",
-                self.ivars()
-            ));
+            log::debug!("loaded the original of email {}", self.ivars());
         }
 
         #[unsafe(method(webView:didFailProvisionalNavigation:withError:))]
@@ -355,7 +352,7 @@ define_class!(
             _navigation: Option<&WKNavigation>,
             error: &NSError,
         ) {
-            eprintln!("the original's web view failed to load: {error:?}");
+            log::warn!("the original's web view failed to load: {error:?}");
         }
 
         #[unsafe(method(webView:didFailNavigation:withError:))]
@@ -365,12 +362,12 @@ define_class!(
             _navigation: Option<&WKNavigation>,
             error: &NSError,
         ) {
-            eprintln!("the original's web view failed: {error:?}");
+            log::warn!("the original's web view failed: {error:?}");
         }
 
         #[unsafe(method(webViewWebContentProcessDidTerminate:))]
         fn content_process_terminated(&self, _web_view: &WKWebView) {
-            eprintln!("the original's web view: its content process ended");
+            log::warn!("the original's web view: its content process ended");
         }
     }
 );

@@ -32,7 +32,6 @@ use serde_json::{Map, Value, json};
 
 use crate::LogErr as _;
 use crate::address::{self, Address};
-use crate::debug_log;
 use crate::jmap::{self, Client, call};
 use crate::rich::TextFormat;
 use crate::store::{
@@ -139,7 +138,7 @@ pub fn start(path: PathBuf, cx: &mut App) {
         Ok(Some(account)) => account,
         Ok(None) => return,
         Err(error) => {
-            eprintln!("failed to read the account: {error:#}");
+            log::error!("failed to read the account: {error:#}");
             return;
         }
     };
@@ -160,14 +159,15 @@ pub fn start(path: PathBuf, cx: &mut App) {
             Status::Connecting
         }
         Err(error) => {
-            debug_log(format_args!("sync: {error:#}"));
+            log::warn!("sync: {error:#}");
             Status::SignIn(format!("{error:#}"))
         }
     };
-    debug_log(format_args!(
+    log::info!(
         "sync: started for {} at {}",
-        account.username, account.server
-    ));
+        account.username,
+        account.server
+    );
     // Anything done here may have changes for the server.
     let mail = crate::mail::mail(cx);
     let poke = cx.subscribe(&mail, |_, _: &crate::mail::MailEvent, cx| poke(cx));
@@ -182,7 +182,7 @@ pub fn start(path: PathBuf, cx: &mut App) {
                         // Logged as it changes kind (not each time it's up to date again).
                         let kind = std::mem::discriminant(&status);
                         if std::mem::discriminant(&sync.status) != kind {
-                            debug_log(format_args!("sync: {}", status.describe()));
+                            log::info!("sync: {}", status.describe());
                         }
                         cx.global_mut::<Sync>().status = status;
                         cx.refresh_windows();
@@ -215,7 +215,7 @@ pub fn stop(cx: &mut App) -> Task<()> {
     if let Ok(mut shared) = sync.client.lock() {
         *shared = None;
     }
-    debug_log(format_args!("sync: stopping for {}", sync.account.username));
+    log::info!("sync: stopping for {}", sync.account.username);
     let thread = sync.thread;
     cx.background_spawn(async move {
         if let Some(thread) = thread {
@@ -570,7 +570,7 @@ impl Engine {
                 Err(error) if error.downcast_ref::<Stopped>().is_some() => return,
                 Err(error) => {
                     let unauthorized = error.downcast_ref::<jmap::Unauthorized>().is_some();
-                    debug_log(format_args!("sync: failed: {error:#}"));
+                    log::error!("sync: failed: {error:#}");
                     self.client = None;
                     if let Ok(mut shared) = self.shared.lock() {
                         *shared = None;
@@ -628,10 +628,12 @@ impl Engine {
         self.go_on()?;
         self.tell(Event::Status(Status::Connecting));
         let client = Arc::new(Client::connect(&self.account.server, &self.token)?);
-        debug_log(format_args!(
+        log::info!(
             "sync: connected to {} as {} (account {})",
-            self.account.server, client.session.username, client.account
-        ));
+            self.account.server,
+            client.session.username,
+            client.account
+        );
         let store = self.store();
         if let Some(account) = store.sync_value("account")?
             && account != client.account
@@ -695,10 +697,7 @@ impl Engine {
         if let Some(error) = set.not_created.get("m") {
             bail!("couldn't make the mailbox {}: {error}", mailbox.name());
         }
-        debug_log(format_args!(
-            "sync: made mailbox {} on the server",
-            mailbox.name()
-        ));
+        log::info!("sync: made mailbox {} on the server", mailbox.name());
         self.refresh_mailboxes(client)?;
         self.ours
             .get(&mailbox)
@@ -746,10 +745,10 @@ impl Engine {
         }
         let state: jmap::Got<Value> = responses.get("s")?;
         let queried: jmap::Queried = responses.get("q")?;
-        debug_log(format_args!(
+        log::info!(
             "sync: bringing in {} of the server's messages",
             queried.ids.len()
-        ));
+        );
         // A changing query can skip rows between pages. Only delete a known id when
         // Email/get explicitly reports it missing, and refresh older mail as well.
         let known: Vec<String> = self
@@ -859,15 +858,15 @@ impl Engine {
         for (imported, jmap_id) in &log {
             match imported {
                 Imported::Added(id) => {
-                    debug_log(format_args!("sync: added email {id} ({jmap_id})"))
+                    log::debug!("sync: added email {id} ({jmap_id})")
                 }
                 Imported::Updated(id) => {
-                    debug_log(format_args!("sync: updated email {id} ({jmap_id})"))
+                    log::debug!("sync: updated email {id} ({jmap_id})")
                 }
                 Imported::Adopted(id) => {
-                    debug_log(format_args!("sync: email {id} is {jmap_id} on the server"))
+                    log::debug!("sync: email {id} is {jmap_id} on the server")
                 }
-                Imported::Skipped => debug_log(format_args!("sync: left out {jmap_id}")),
+                Imported::Skipped => log::debug!("sync: left out {jmap_id}"),
             }
         }
         if !log.is_empty() {
@@ -917,9 +916,7 @@ impl Engine {
                         .downcast_ref::<jmap::MethodError>()
                         .is_some_and(|error| error.kind == "cannotCalculateChanges") =>
                 {
-                    debug_log(format_args!(
-                        "sync: the server can't say what changed: again"
-                    ));
+                    log::warn!("sync: the server can't say what changed: again");
                     return self.initial(client);
                 }
                 Err(error) => return Err(error),
@@ -942,7 +939,7 @@ impl Engine {
                 Ok(gone)
             })?;
             for id in &gone {
-                debug_log(format_args!("sync: deleted {id}, gone from the server"));
+                log::debug!("sync: deleted {id}, gone from the server");
             }
             if !gone.is_empty() {
                 self.tell(Event::Changed);
@@ -1002,7 +999,7 @@ impl Engine {
                     let Some(mut events) = client.events("Email,Mailbox", PING)? else {
                         return Ok(());
                     };
-                    debug_log(format_args!("sync: listening for the server's changes"));
+                    log::info!("sync: listening for the server's changes");
                     while let Some(event) = events.next()? {
                         // Stopped: the stream goes with the sync (within a ping).
                         if stop.load(Ordering::Relaxed) {
@@ -1021,7 +1018,7 @@ impl Engine {
                     Ok(())
                 })();
                 if let Err(error) = result {
-                    debug_log(format_args!("sync: the push stream ended: {error:#}"));
+                    log::warn!("sync: the push stream ended: {error:#}");
                 }
                 thread_running.store(false, Ordering::Relaxed);
                 // Tell the sync, so it starts it again (or looks without it).
@@ -1189,10 +1186,7 @@ impl Engine {
                         for pending in &patch.pending {
                             let id = pending.id;
                             store.acknowledge(id)?;
-                            debug_log(format_args!(
-                                "sync: sent change {id} for email {}",
-                                patch.email
-                            ));
+                            log::info!("sync: sent change {id} for email {}", patch.email);
                         }
                     }
                     // Gone from the server: its deletion comes with the next changes.
@@ -1208,10 +1202,10 @@ impl Engine {
                         for pending in &patch.pending {
                             let id = pending.id;
                             store.postpone(pending, &error, now + retry_after(pending.attempts))?;
-                            debug_log(format_args!(
+                            log::warn!(
                                 "sync: the server refused change {id} for email {}: {error}",
                                 patch.email
-                            ));
+                            );
                         }
                     }
                 }
@@ -1225,7 +1219,7 @@ impl Engine {
                 for change in pending {
                     if done {
                         store.destroyed_on_server(change.id, &jmap_id.parse()?)?;
-                        debug_log(format_args!("sync: destroyed {jmap_id} on the server"));
+                        log::debug!("sync: destroyed {jmap_id} on the server");
                     } else {
                         let error = (set.not_destroyed.get(jmap_id))
                             .map_or("not destroyed".to_string(), ToString::to_string);
@@ -1357,10 +1351,7 @@ impl Engine {
         let Some(created) = set.created.get("d") else {
             let error =
                 (set.not_created.get("d")).map_or("not created".into(), ToString::to_string);
-            debug_log(format_args!(
-                "sync: the server refused draft {}: {error}",
-                pending.email
-            ));
+            log::warn!("sync: the server refused draft {}: {error}", pending.email);
             return self.store().postpone(
                 pending,
                 &error,
@@ -1394,10 +1385,7 @@ impl Engine {
             Ok(here)
         })?;
         if still_here {
-            debug_log(format_args!(
-                "sync: saved draft {} as {jmap_id}",
-                pending.email
-            ));
+            log::debug!("sync: saved draft {} as {jmap_id}", pending.email);
         }
         Ok(())
     }
@@ -1415,7 +1403,7 @@ impl Engine {
         }
         if !client.can_submit() {
             let error = "the account can't send mail";
-            debug_log(format_args!("sync: {error}"));
+            log::warn!("sync: {error}");
             return self
                 .store()
                 .postpone(pending, error, Utc::now() + retry_after(7));
@@ -1469,10 +1457,10 @@ impl Engine {
                 }
                 store.acknowledge(pending.id)
             })?;
-            debug_log(format_args!(
+            log::info!(
                 "sync: email {} was sent already, as {jmap_id}",
                 pending.email
-            ));
+            );
             return Ok(());
         }
         let mut calls = Vec::new();
@@ -1508,10 +1496,7 @@ impl Engine {
                     None => {
                         let error = (set.not_created.get("m"))
                             .map_or("not created".into(), ToString::to_string);
-                        debug_log(format_args!(
-                            "sync: the server refused email {}: {error}",
-                            pending.email
-                        ));
+                        log::warn!("sync: the server refused email {}: {error}", pending.email);
                         return self.store().postpone(
                             pending,
                             &error,
@@ -1536,10 +1521,7 @@ impl Engine {
                 }
                 store.acknowledge(pending.id)
             })?;
-            debug_log(format_args!(
-                "sync: sent email {} as {jmap_id}",
-                pending.email
-            ));
+            log::info!("sync: sent email {} as {jmap_id}", pending.email);
             // What it answers is answered (best done: it's sent either way).
             if let Some(original) = &outgoing.answers {
                 let answered = client.request(vec![call(
@@ -1566,10 +1548,10 @@ impl Engine {
                 }
                 store.postpone(pending, &error, Utc::now() + retry_after(pending.attempts))
             })?;
-            debug_log(format_args!(
+            log::warn!(
                 "sync: the server didn't send email {}: {error}",
                 pending.email
-            ));
+            );
         }
         Ok(())
     }

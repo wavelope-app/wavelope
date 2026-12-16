@@ -331,6 +331,8 @@ fn find(name: &str) -> Option<Scenario> {
 /// This process runs scenario `name`, in `dir`: 0 if every check passed.
 fn scenario(name: &str, dir: &Path) -> i32 {
     RUNNING.store(true, Ordering::Relaxed);
+    // The app's lines reach the checks through the logger, and the scenario's log is its own.
+    crate::app_log::start(&dir.join("Waterway.log"));
     let run = find(name).expect("a scenario");
     let mut ui = Ui::start(dir, WITH_PREVIEW.contains(&name));
     match run(&mut ui) {

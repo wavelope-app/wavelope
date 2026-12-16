@@ -93,6 +93,7 @@ script/stalwart run me --seed     # Waterway syncing with its me@example.com, th
 script/preview --server URL --user NAME  # the preview on a fresh database syncing with that account
 script/converse start             # the preview syncing with me@example.com, empty, for /converse
 script/bundle [--install]         # Waterway.app in target/release/bundle.noindex/
+script/watch-log                  # follow the installed app's log, in color (--preview: the preview's)
 script/preview [--keep]           # build Waterway.app and open it on a scratch database (a new
                                   # one with --preview)
 script/preview --mail FILE.json   # the same, with the mail in a JSON file
@@ -101,6 +102,18 @@ script/preview --mail FILE.json   # the same, with the mail in a JSON file
 ```
 
 Without a server (`--server`), a new database is filled with sample mail (`src/sample.rs`): an inbox with two messages from new senders, a message to get back to, news (one archived, one in Read later), spam, sent mail, a draft, the trash and an archive going back more than a year. The newest in the archive is a thread of messages longer than the page (Sarah's roadmap for 2027, a question about it and her answer, unread). Or, with `--mail`, with the mail in a JSON file (its format is in `src/mail_file.rs`): real mail, say, kept outside the repo, each message in the mailbox the file gives it. Attachment files must be relative to the JSON file and stay inside its folder. A failed import leaves the database ready to retry. Incoming mail from one of your own addresses is yours, under Me, but loads nothing remote. `--preview` (which `script/preview` gives a new database) adds threads at the top of Sort through, each subject saying what it shows of who a message went to (`src/sample/scenarios.rs`: a group thread of three replying to all, with my reply's Bcc; only in Cc; a mailing list; a Reply-To at another domain and at the sender's own; fourteen people; people no contact has; addresses with no names; a new sender writing to a group; to me alone), written by made-up people to me (my card). Then it gives every other one of their people, and of the known contacts (those written with most first), a picture: macOS's own account pictures, an owl, a sunflower, read from `/Library/User Pictures` (`src/sample/pictures.rs`), so threads show people with a picture and people with their face. `--my-picture` gives me one, and `--my-signatures` my signatures, from a JSON file of language codes to signatures (`{"en_US": "--\nMe", "sk_SK": "--\nJa"}`, a language it doesn't name keeping the sample's). `script/preview` gives a new database `references/mail/avatar.jpg` and `references/mail/signatures.json`, outside Git, if they're there, whichever mail it has.
+
+### Its log
+
+The app logs to `~/Library/Logs/Waterway/Waterway.log`, where Console finds it (`src/app_log.rs`). Each line is the time, the level, where in the app, and what happened: it started (the version, and the build's commit from `git describe`, `-dirty` with changes not committed), the database made or updated, what the sync does (connecting, what it brings in, each change it sends, what the server refuses, the push stream ending), what's done to mail and contacts and undone, a question asked and its answer, a message sent or a draft discarded, settings and the account changed, attachments opened and downloaded, the original opened, failures (`LogErr::log_err`), gpui's warnings and errors, panics with their backtrace, and quitting. The lines a test reads are the same words (`WATERWAY_DEBUG=1`). Addresses and attachment names are logged, but no message's text or subject, no search, no token and no link: a remote image that fails is logged by its server alone. Past 5 MiB the log is rotated, as `newsyslog` does but by the app itself, since newsyslog needs root to configure: `Waterway.log` becomes `Waterway.log.1`, the older ones `.2` and `.3`, and the oldest is dropped, so it never takes more than 20 MiB. A database elsewhere (`--db`) logs to `Waterway.log` beside it: the preview's is `target/preview/Waterway.log`, a test's is in its folder, and neither writes in the installed app's.
+
+```text
+2026-12-16 09:12:03.456 INFO  sync         connected to https://api.fastmail.com as me@example.com (account u1)
+2026-12-16 09:12:41.020 INFO  mail         archived email 7
+2026-12-16 09:12:44.871 WARN  sync         the server refused change 4 for email 12: …
+```
+
+`script/watch-log` follows it as it's written (`tail -F`, through rotations, waiting for a log not written yet): the time dim, the level colored (DEBUG gray, INFO green, WARN yellow, ERROR red), each area in a color of its own, a warning's or failure's message in its level's color, and the messages, threads, contacts and changes it names in bold. `--preview` follows the preview's, `FILE` another's, `-n 200` starts with the last 200 lines, `--only 'sync|ERROR'` shows only the lines that match, and `--problems` only warnings and errors. Piped, or with `NO_COLOR`, the lines are left as they are.
 
 ### Syncing with a JMAP server
 
@@ -172,6 +185,7 @@ Letters work when no text field has the keyboard. In a text field, the `⌘` ver
 | File | |
 |---|---|
 | `main.rs` | arguments, globals, key bindings, menus, the main window; `off_screen` and `place_window`, for the UI tested off screen |
+| `app_log.rs` | the app's log file, a line each (time, level, area, message), in `~/Library/Logs/Waterway/` or beside another database, rotated past 5 MiB; the `log` crate's logger, the app's lines on to `debug_log` for the tests; panics logged |
 | `ui_tests.rs`, `ui_tests/` | the UI tested off screen on this Mac (`script/ui-test`, the `ui-tests` feature): the runner, `Ui` (what a scenario drives and checks) and the scenarios, an area each |
 | `store.rs` | the SQLite database: opening it, mail coming in (its text, its HTML as it came, what its sheet shows, its preview), threads, senders, search |
 | `store/drafts.rs` | saving, discarding, restoring and sending drafts |

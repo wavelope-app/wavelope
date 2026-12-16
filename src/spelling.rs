@@ -184,7 +184,7 @@ impl Spelling {
                     match Dictionary::new(aff, dic) {
                         Ok(dictionary) => Some((language, Arc::new(dictionary))),
                         Err(error) => {
-                            eprintln!("failed to load {} dictionary: {error}", language.code());
+                            log::error!("failed to load {} dictionary: {error}", language.code());
                             None
                         }
                     }

@@ -20,7 +20,6 @@ use objc2_app_kit::{NSTextInputContext, NSView};
 use objc2_foundation::NSString;
 use raw_window_handle::{HasWindowHandle, RawWindowHandle};
 
-use crate::debug_log;
 use crate::spelling::Language;
 
 /// `f` with the window's text input context, where its keyboard layout is.
@@ -56,7 +55,7 @@ pub fn restore(id: &str, window: &Window) {
     with_input_context(window, |context| {
         if selected(context).as_deref() != Some(id) {
             context.setSelectedKeyboardInputSource(Some(&NSString::from_str(id)));
-            debug_log(format_args!("keyboard back to {id}"));
+            log::debug!("keyboard back to {id}");
         }
     });
 }
@@ -73,9 +72,9 @@ pub fn select_for(language: Language, window: &Window) {
                 if current.as_deref() != Some(id) {
                     context.setSelectedKeyboardInputSource(Some(&NSString::from_str(id)));
                 }
-                debug_log(format_args!("keyboard for {}: {id}", language.code()));
+                log::debug!("keyboard for {}: {id}", language.code());
             }
-            None => debug_log(format_args!("no keyboard enabled for {}", language.code())),
+            None => log::debug!("no keyboard enabled for {}", language.code()),
         }
     });
 }

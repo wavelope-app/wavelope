@@ -130,6 +130,13 @@ impl Store {
             }
         }
         connection.pragma_update(None, "foreign_keys", "ON")?;
+        match version {
+            0 => log::info!("made a new database, version {latest}"),
+            _ if version < latest => {
+                log::info!("updated the database from version {version} to {latest}")
+            }
+            _ => {}
+        }
         let store = Self { connection, path };
         store.give_faces()?;
         Ok(store)

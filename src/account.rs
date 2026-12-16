@@ -16,8 +16,8 @@ use std::sync::{LazyLock, Mutex};
 use anyhow::{Context as _, Result};
 use gpui::{App, Global, Task};
 
+use crate::LogErr as _;
 use crate::store::{MailHere, Store, SyncAccount};
-use crate::{LogErr as _, debug_log};
 
 /// What the environment says of the account, each read once as the app starts: they win over
 /// what Settings has, which shows them and doesn't let them be changed.
@@ -120,10 +120,7 @@ fn save_token(account: &SyncAccount, token: &str) -> Result<()> {
         )
         .with_context(|| format!("save the token in the Keychain (\"{service}\")"))?;
     }
-    debug_log(format_args!(
-        "saved the token for {} in the Keychain",
-        account.username
-    ));
+    log::info!("saved the token for {} in the Keychain", account.username);
     Ok(())
 }
 
@@ -217,10 +214,7 @@ fn take_over(connecting: &Connecting, cx: &mut App) -> Result<()> {
         if store.sync_account()?.is_none() {
             store.set_sync_account(account)?;
         }
-        debug_log(format_args!(
-            "connected to {} as {}",
-            account.server, account.username
-        ));
+        log::info!("connected to {} as {}", account.server, account.username);
         return Ok(());
     };
     store.replace_account(account)?;
@@ -230,14 +224,13 @@ fn take_over(connecting: &Connecting, cx: &mut App) -> Result<()> {
         let removed = std::fs::remove_dir_all(&attachments);
         removed.log_err(format_args!("remove {}", attachments.display()));
     }
-    debug_log(format_args!(
+    log::info!(
         "replaced {} messages and {} contacts with {}'s mail",
-        here.messages, here.contacts, account.username
-    ));
-    debug_log(format_args!(
-        "connected to {} as {}",
-        account.server, account.username
-    ));
+        here.messages,
+        here.contacts,
+        account.username
+    );
+    log::info!("connected to {} as {}", account.server, account.username);
     crate::mail::mail(cx).update(cx, |mail, _| mail.forget_undo());
     crate::root::start_over_in_main_window(cx);
     Ok(())

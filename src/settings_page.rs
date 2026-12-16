@@ -142,10 +142,7 @@ impl SettingsPage {
         .filter_map(|(what, given)| given.then_some(what))
         .collect();
         if !given.is_empty() {
-            debug_log(format_args!(
-                "the environment gives the account's {}",
-                given.join(", ")
-            ));
+            log::info!("the environment gives the account's {}", given.join(", "));
         }
 
         Self {
@@ -218,10 +215,11 @@ impl SettingsPage {
             cx.notify();
             return;
         };
-        debug_log(format_args!(
+        log::info!(
             "checking the token for {} at {}",
-            account.username, account.server
-        ));
+            account.username,
+            account.server
+        );
         self.progress = Progress::Checking;
         self.account_error = None;
         let server = account.server.clone();
@@ -260,10 +258,10 @@ impl SettingsPage {
     ) {
         self.progress = Progress::Idle;
         if let Err(error) = result {
-            debug_log(format_args!(
+            log::warn!(
                 "the server didn't take the token for {}: {error:#}",
                 account.username
-            ));
+            );
             let refused = error.downcast_ref::<crate::jmap::Unauthorized>().is_some();
             self.account_error = Some(if refused {
                 "The server refused the token.".into()
@@ -273,10 +271,7 @@ impl SettingsPage {
             cx.notify();
             return;
         }
-        debug_log(format_args!(
-            "the server took the token for {}",
-            account.username
-        ));
+        log::info!("the server took the token for {}", account.username);
         let connecting = Connecting::new(cx.global::<Store>(), account, save);
         let Some(connecting) = connecting.log_err("read what's here") else {
             return;
@@ -483,10 +478,7 @@ impl SettingsPage {
             cx.notify();
             return;
         }
-        debug_log(format_args!(
-            "added language rule {pattern} {}",
-            language.code()
-        ));
+        log::info!("added language rule {pattern} {}", language.code());
         self.new_pattern
             .update(cx, |field, cx| field.set_text("", 0, cx));
         window.focus(&self.new_pattern.focus_handle(cx), cx);
@@ -503,17 +495,14 @@ impl SettingsPage {
     fn remove_rule(&mut self, pattern: String, cx: &mut Context<Self>) {
         let result = cx.global::<Store>().remove_language_rule(&pattern);
         result.log_err(format_args!("remove the rule for {pattern}"));
-        debug_log(format_args!("removed language rule {pattern}"));
+        log::info!("removed language rule {pattern}");
         self.reload_rules(cx);
     }
 
     fn toggle_diacritics(&mut self, _: &ClickEvent, _: &mut Window, cx: &mut Context<Self>) {
         let on = !spelling::adds_diacritics(cx);
         spelling::set_adds_diacritics(on, cx);
-        debug_log(format_args!(
-            "diacritics as you type {}",
-            if on { "on" } else { "off" }
-        ));
+        log::info!("diacritics as you type {}", if on { "on" } else { "off" });
         cx.notify();
     }
 

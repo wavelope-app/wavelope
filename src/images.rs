@@ -40,6 +40,14 @@ impl ImageRequest {
     }
 }
 
+/// A URL's server (`https://example.com/a/b?c` → `example.com`), or the URL if it has none.
+fn host(url: &str) -> &str {
+    let rest = url.split_once("://").map_or(url, |(_, rest)| rest);
+    let host = rest.split(['/', '?', '#']).next().unwrap_or(rest);
+    // Past any user name and password.
+    host.rsplit_once('@').map_or(host, |(_, host)| host)
+}
+
 /// An image's source as the log has it: a `data:` URL (the whole image, often thousands of
 /// characters) cut after its first few, with how long it is.
 pub fn short(source: &str) -> Cow<'_, str> {
@@ -106,11 +114,27 @@ async fn load_image(source: ImageRequest) -> Loaded {
             Ok(image)
         }
         Err(error) => {
+            let error = format!("{error:#}");
             debug_log(format_args!(
-                "failed to load image {}: {error:#}",
+                "failed to load image {}: {error}",
                 source.describe()
             ));
-            Err(format!("{error:#}").into())
+            // The log file has the server alone: a remote image's URL often says who it was
+            // sent to (a tracking pixel's).
+            let (from, said) = match source {
+                ImageRequest::Web(url) => {
+                    let host = host(url.as_ref());
+                    (host.to_string(), error.replace(url.as_ref(), host))
+                }
+                ImageRequest::Data(_) => ("a data: URL".to_string(), error.clone()),
+                ImageRequest::File(_) => ("an attachment".to_string(), error.clone()),
+            };
+            crate::app_log::write(
+                log::Level::Warn,
+                "images",
+                &format_args!("failed to load an image from {from}: {said}"),
+            );
+            Err(error.into())
         }
     }
 }
@@ -321,6 +345,20 @@ pub fn release<'a>(requests: impl IntoIterator<Item = &'a ImageRequest>, cx: &mu
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_log_file_has_an_images_server_not_its_url() {
+        assert_eq!(
+            host("https://t.example.com/open/abc?to=me%40example.com"),
+            "t.example.com"
+        );
+        assert_eq!(
+            host("http://user:pass@example.com:8080/x"),
+            "example.com:8080"
+        );
+        assert_eq!(host("https://example.com"), "example.com");
+        assert_eq!(host("https://example.com#x"), "example.com");
+    }
 
     #[test]
     fn limits_expanded_images_and_ignores_local_svg_references() {

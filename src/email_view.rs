@@ -543,7 +543,7 @@ fn open_link(email_id: EmailId, url: &str, cx: &mut App) {
                     result.log_err(format_args!("open {url}"));
                 });
             }
-            None => eprintln!("no attachment for {url}"),
+            None => log::warn!("no attachment for {url}"),
         }
     } else if std::env::var_os("WATERWAY_OPEN_IN_BACKGROUND").is_some() {
         std::process::Command::new("open")
@@ -604,15 +604,12 @@ impl EmailView {
         let (thread, emails) = match thread {
             Ok(thread) => thread.filter(|(_, emails)| !emails.is_empty())?,
             Err(error) => {
-                eprintln!("failed to load message {id}: {error:#}");
+                log::error!("failed to load message {id}: {error:#}");
                 return None;
             }
         };
         if emails.len() > 1 {
-            debug_log(format_args!(
-                "showed thread of email {id}: {} messages",
-                emails.len()
-            ));
+            log::debug!("showed thread of email {id}: {} messages", emails.len());
         }
         let current = emails.iter().position(|email| email.id == id).unwrap_or(0);
         let messages: Vec<Message> = emails
@@ -734,16 +731,16 @@ impl EmailView {
             Ok(emails) if emails.is_empty() => return false,
             Ok(emails) => emails,
             Err(error) => {
-                eprintln!("failed to reload message {}: {error:#}", self.opened);
+                log::error!("failed to reload message {}: {error:#}", self.opened);
                 return true;
             }
         };
         if emails.len() != self.messages.len() && emails.len() > 1 {
-            debug_log(format_args!(
+            log::debug!(
                 "showed thread of email {}: {} messages",
                 self.opened,
                 emails.len()
-            ));
+            );
         }
         let current_id = self.id();
         let mut kept: HashMap<EmailId, Message> = self
@@ -824,10 +821,10 @@ impl EmailView {
                 },
             ));
             self.reply = Some(reply);
-            debug_log(format_args!(
+            log::debug!(
                 "replying at the bottom of the thread of email {}",
                 self.id()
-            ));
+            );
         }
         // The column glides to it once it's been laid out (`ToReply`).
         self.room_below = 0.;
@@ -1162,7 +1159,7 @@ impl EmailView {
         else {
             return;
         };
-        debug_log(format_args!("marking email {id} as read"));
+        log::debug!("marking email {id} as read");
         let timer = cx.spawn(async move |this, cx| {
             cx.background_executor().timer(MARK_READ_AFTER).await;
             this.update(cx, |this, cx| this.finish_reading(id, cx)).ok();
@@ -1187,10 +1184,7 @@ impl EmailView {
         if let Some(index) = self.position(id) {
             self.messages[index].email.seen = true;
         }
-        debug_log(format_args!(
-            "email {id} seen after {} s",
-            MARK_READ_AFTER.as_secs()
-        ));
+        log::debug!("email {id} seen after {} s", MARK_READ_AFTER.as_secs());
         cx.defer(move |cx| mail::mail(cx).update(cx, |mail, cx| mail.mark_seen(id, cx)));
         cx.notify();
     }
@@ -1303,7 +1297,7 @@ impl EmailView {
                 return;
             };
             if let Err(error) = opened {
-                eprintln!("failed to open {}: {error:#}", attachment.name);
+                log::error!("failed to open {}: {error:#}", attachment.name);
                 message.notice =
                     Some(format!("Couldn't open {}: {error:#}", attachment.name).into());
             }

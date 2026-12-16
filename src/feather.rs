@@ -70,10 +70,11 @@ impl Asset for Feathered {
 
 async fn load(circle: Circle) -> Result<Arc<RenderImage>, ImageCacheError> {
     let mut pixels = make(&circle).map_err(|error| {
-        crate::debug_log(format_args!(
+        log::warn!(
             "failed to make picture {} {} across: {error:#}",
-            circle.image.id, circle.side
-        ));
+            circle.image.id,
+            circle.side
+        );
         ImageCacheError::Other(Arc::new(error))
     })?;
     for pixel in pixels.pixels_mut() {

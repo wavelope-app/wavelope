@@ -3,7 +3,7 @@
 //! its field; a pasted one it takes, which replaces the sample mail with the account's once asked
 //! (me, my signatures and the language rules staying), kept in the Keychain (the tests' own, off
 //! screen); another account asked about and left as it was; what the environment gives shown and
-//! not typed in.
+//! not typed in. The log file (`app_log.rs`) has what happened, and no token.
 
 use std::time::Duration;
 
@@ -161,5 +161,25 @@ pub fn run(ui: &mut Ui) -> Checked {
     ui.wait(ms(600));
     ui.key_logs("tab", "Tab goes past them", "settings field: rule")?;
     ui.shot("given");
+
+    ui.step("The log file has the account, and none of its tokens");
+    let log = std::fs::read_to_string(ui.file("Waterway.log")).unwrap_or_default();
+    ui.check(
+        "the token saved, in the Keychain",
+        log.contains(" INFO  account      saved the token for me@example.com in the Keychain"),
+    )?;
+    ui.check(
+        "the token refused",
+        log.contains(" WARN  settings     the server didn't take the token for me@example.com"),
+    )?;
+    ui.check(
+        "the mail replaced",
+        log.lines()
+            .any(|line| line.contains(" INFO  account      replaced 254 messages and ")),
+    )?;
+    ui.check(
+        "no token, typed, pasted or the environment's",
+        !log.contains("fmu1-"),
+    )?;
     Ok(())
 }

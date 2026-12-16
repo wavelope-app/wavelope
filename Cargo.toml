@@ -60,6 +60,10 @@ security-framework = "3"
 # The sync's news for the main thread (`sync.rs`): gpui's own dependency.
 async-channel = "2"
 
+# The app's log (app_log.rs): the logger gpui and its crates log to as well, the version they
+# build.
+log = "0.4"
+
 # Private directories for downloaded mail attachments.
 tempfile = "3"
 
