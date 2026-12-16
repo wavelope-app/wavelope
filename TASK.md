@@ -332,6 +332,8 @@ Remove the "Show original" button from emails. The keyboard shortcut should stil
 
 HTML mockups on rendering a forwarded message as another message in the thread, connected to the message it came from, with it's own style. Variations on it being connected to the message it came with, memo style.
 
+Implement macos dock icon badge with the count of unread messages in Sort through. New senders are not counted.
+
 ## Misc ideas
 
 ### Forwarded messages style
