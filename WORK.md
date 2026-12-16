@@ -7,10 +7,17 @@ Waterway from Phase 5.4 onward. See [TASK.md](TASK.md) for the brief and Git his
 ### After Phase 6
 
 - [ ] Bound `MailList::reload` around the selection. Page Sort through and Get back to or show when the drawer count exceeds `INBOX_LIMIT`. Matters more now that a synced account brings in 1,000 messages.
-- [ ] Set up an account from the app (server, user name, token into the Keychain) instead of `--server` and `--user` on a new database.
 - [ ] Try the sync against Fastmail itself. Only Stalwart has been tested.
 
 ## Done
+
+### 2026-12-16 — The account in Settings (main)
+
+- [x] Settings → Account has the server (Fastmail's to start with), the username and the API token. The token is in a field of its own (`secret_field.rs`): dots, no copying or cutting, its own undo. Connect, or Return in a field, checks the token with the server, then saves it in the Keychain under `Waterway: SERVER` and the username (as script/stalwart does). Off screen, the Keychain is a map in memory and the server check is faked, so tests touch neither.
+- [x] Decided with the operator: a database with mail of its own, or a different server or username, asks first (`confirm::Words::replace_mail`, Return or Escape), then replaces it. `Store::replace_account` removes the mail, threads, contacts but me, pending changes, sync state and the mailboxes' server ids in one transaction, and keeps my card, signatures, language rules, settings and learned words. AUTOINCREMENT keeps the old ids unused. The sync is stopped and its thread joined before anything is removed (`sync::stop`). Then the main window starts over on Settings, the other windows close, undo is forgotten, and the sync starts with the new account.
+- [x] `WATERWAY_JMAP_SERVER`, `WATERWAY_JMAP_USER` and `WATERWAY_JMAP_TOKEN` override Settings, read once at launch. Their fields are grayed, each naming its variable. A new database syncs with their account. A database with mail of its own, or another account, isn't synced until Connect replaces it. The e2e's jmap scenario now uses them instead of `--server` and `--user`, which still work for a new database.
+- [x] Settings' title matches a list's, with a turquoise line (`Sections::settings`). The section headings are larger. No tab is highlighted on Settings (`open tab: none`). Sending as is gone: it's on my card under Contacts → Me.
+- [x] Formatting, both Clippy checks, 388 Rust tests and 1,439 off-screen checks passed (the new `account` scenario has 38). VM core, settings and jmap passed 189 (`target/e2e-vm/20261216-085905/`). The token typed through macOS showed as dots, ⌘C copied nothing, and an unreachable server was reported. Inspected Settings, the question, the refused and unreachable token, the connected state and the environment's fields.
 
 ### 2026-12-15 — Search and plain-text parsing review (main)
 
