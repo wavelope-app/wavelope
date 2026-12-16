@@ -24,6 +24,7 @@ Waterway from Phase 5.4 onward. See [TASK.md](TASK.md) for the brief and Git his
 
 ### 2026-12-16 — No white gap under a forward's crease (main)
 
+- [x] Then the shadow I'd put there instead (60b67ad, fading down onto the cream) bled onto where the cream starts: the operator wanted it gone too. The cream starts clean under the crease now (c3862b8), the crease's shadow only over it, on the message's part. Checks: formatting and both Clippy runs clean, 422 Rust tests, 1,554 off-screen checks, installed (c3862b8) before the VM ran, as the operator wanted it at once; VM core and dark 195 passed after (`target/e2e-vm/20261216-142221/`), the crease looked at in light and dark.
 - [x] The operator saw a white strip along the top of a forward's cream paper: the crease's light, 10 px of white at 90% fading down (the mockup's, which read as light on a fold there but as a gap on cream). The crease is a groove now, its shadow fading out on both sides; `crease_light` is gone from the theme. Checks: formatting and both Clippy runs clean, 422 Rust tests, 1,554 off-screen checks, VM core and dark 195 passed (`target/e2e-vm/20261216-141108/`), the crease looked at in light and dark.
 
 ### 2026-12-16 — Phase 7.1: no Original button, a forward folded under its message (mockups, then Folded built), the Dock's badge (branch `phase-7.1`, merged)
