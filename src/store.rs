@@ -672,6 +672,24 @@ impl Store {
         Ok(count as usize)
     }
 
+    /// The Dock's badge (`dock.rs`): how many messages that came in are unread in Sort through,
+    /// a new sender's left out (the question mark before their name says it). Messages, not
+    /// threads, as Mail's badge counts them; a message whose sender has no contact (its address
+    /// malformed) counts, as its row isn't a new sender's either.
+    pub fn unread_to_sort(&self) -> Result<usize> {
+        let count: i64 = self
+            .connection
+            .prepare_cached(
+                "SELECT count(*) FROM threads t JOIN emails e ON e.thread_id = t.id
+                 WHERE t.mailbox = ?1 AND e.role = 'received' AND NOT e.seen
+                   AND coalesce((SELECT c.approved FROM contact_addresses ca
+                                 JOIN contacts c ON c.id = ca.contact_id
+                                 WHERE ca.id = e.from_address_id), 1)",
+            )?
+            .query_row([Mailbox::Inbox], |row| row.get(0))?;
+        Ok(count as usize)
+    }
+
     /// Threads with messages matching `query` (`search_expression`: every word's start, ignoring
     /// case and diacritics; phrases in quotes, `OR`, brackets), a row for each by its best match,
     /// best first by BM25: the subject weighs most, then the sender, the recipients, and the body.

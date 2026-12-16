@@ -189,6 +189,55 @@ fn lists_a_mailbox_newest_first_with_attachments_and_sender_state() {
 }
 
 #[test]
+fn the_dock_counts_unread_messages_in_sort_through_but_a_new_senders() {
+    let store = Store::open_in_memory().unwrap();
+    let plans = store
+        .insert_incoming(&incoming("a@x.com", "Plans", "", 0))
+        .unwrap();
+    store
+        .insert_incoming(&Incoming {
+            thread: Some(thread_of(&store, plans)),
+            ..incoming("a@x.com", "Re: Plans", "", 1)
+        })
+        .unwrap();
+    let new = store
+        .insert_incoming(&incoming("b@y.sk", "Hello", "", 2))
+        .unwrap();
+    let later = store
+        .insert_incoming(&incoming("c@z.org", "Later", "", 3))
+        .unwrap();
+    let read = store
+        .insert_incoming(&incoming("d@w.net", "Read", "", 4))
+        .unwrap();
+    for address in ["a@x.com", "c@z.org", "d@w.net"] {
+        store
+            .set_sender_approved(id_of(&store, address), true)
+            .unwrap();
+    }
+    move_thread(&store, later, Mailbox::Later);
+    store.set_seen(read, true).unwrap();
+    // Both of the thread's messages, not the thread: not the new sender's, not Get back to's,
+    // not one read.
+    assert_eq!(store.unread_to_sort().unwrap(), 2);
+
+    // A sender with no contact (the address malformed) isn't a new sender.
+    store
+        .insert_incoming(&incoming("", "No address", "", 5))
+        .unwrap();
+    assert_eq!(store.unread_to_sort().unwrap(), 3);
+    // Approved, theirs counts.
+    store
+        .set_sender_approved(id_of(&store, "b@y.sk"), true)
+        .unwrap();
+    assert_eq!(store.unread_to_sort().unwrap(), 4);
+    // Read, it doesn't; archived, nor does what's left of it.
+    store.set_seen(new, true).unwrap();
+    assert_eq!(store.unread_to_sort().unwrap(), 3);
+    move_thread(&store, plans, Mailbox::Archive);
+    assert_eq!(store.unread_to_sort().unwrap(), 1);
+}
+
+#[test]
 fn state_changes_are_queued_for_the_server_and_can_be_put_back() {
     let store = Store::open_in_memory().unwrap();
     let id = store

@@ -91,6 +91,24 @@ selected_is() { [[ "$(selected)" == "$1" ]]; }
 selected_subject() { sql "select subject from emails where id = $(selected)"; }
 selected_subject_is() { [[ "$(selected_subject)" == "$1" ]]; }
 not_logged_since() { ! log_since "$1"; }
+# The app's badge in the Dock (dock.rs), as LaunchServices has it: nothing for none. What
+# lsappinfo said each time is kept beside the scenario's log (dock.txt). `-only StatusLabel`
+# gives nothing, so it's the whole of the app's info, then its line:
+# `"StatusLabel"={ "label"="5" }`.
+dock_badge() {
+  local asn info
+  asn=$(lsappinfo find pid="$app_pid" | grep -oE 'ASN:0x[0-9a-f]+-0x[0-9a-f]+')
+  info=$(lsappinfo info -long "$asn" | grep '^"StatusLabel"=')
+  printf '%s %s\n' "$asn" "${info:-(no StatusLabel)}" >>"$dir/dock.txt"
+  grep -oE '"label"="[^"]*"' <<<"$info" | cut -d'"' -f4
+}
+dock_badge_is() { [[ "$(dock_badge)" == "$1" ]]; }
+# What the badge counts: unread messages that came in to Sort through, but new senders'.
+unread_to_sort() {
+  sql "select count(*) from $MAIL e where e.mailbox = 'inbox' and e.role = 'received'
+    and not e.seen and not exists (select 1 from contact_addresses a
+      join contacts c on c.id = a.contact_id where a.id = e.from_address_id and not c.approved)"
+}
 log_since_matching() { tail -n "+$log_start" "$log" | grep -qE -- "$1"; } # an extended regex
 # glided <id>: since the mark, a message of the thread was drawn on its way up the page (in two
 # frames or more well below where it ended up), not where it ended up at once.
@@ -222,6 +240,9 @@ scenario_launch() {
   check "2 of them from senders not approved yet" \
     equals "$(sql "select count(*) from $MAIL e join contact_addresses a on a.id = e.from_address_id
       join contacts c on c.id = a.contact_id where e.mailbox = 'inbox' and not c.approved")" 2
+  check "5 unread in Sort through, the new senders' left out" equals "$(unread_to_sort)" 5
+  check "the Dock's badge says 5" wait_for 3 dock_badge_is 5
+  shot_screen 01a-dock-badge
   check "in Sort through, the newest is selected" \
     equals "$(selected_subject)" "[waterway] Build failed on main"
   check "the drawers are along the bottom of the page" wait_for 3 log_has "drawer archive at "
@@ -370,6 +391,7 @@ scenario_thread() {
   shot 05-thread
   check "its end on the page 3 seconds, the contract is read" \
     wait_for 5 log_has "email $contract seen after 3 s"
+  check "the Dock's badge one fewer, 4" wait_for 3 dock_badge_is 4
 
   step "In a thread, the column glides from message to message"
   key $KEY_K

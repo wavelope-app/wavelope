@@ -24,6 +24,7 @@ mod contacts;
 mod copies;
 mod delete;
 mod diacritics;
+mod dock;
 mod drawers;
 mod edit_contact;
 mod first_launch;
@@ -78,6 +79,7 @@ const SCENARIOS: &[(&str, Scenario)] = &[
     ("account", account::run),
     ("wheel", wheel::run),
     ("new-sender", new_sender::run),
+    ("dock", dock::run),
     ("drawers", drawers::run),
     ("spam", spam::run),
     ("thread", thread::run),

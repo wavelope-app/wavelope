@@ -17,6 +17,7 @@ mod contact_editor;
 mod contact_list;
 mod contact_picture;
 mod contacts;
+mod dock;
 mod downloads;
 mod email_view;
 mod email_window;
@@ -508,6 +509,7 @@ fn init(store: Store, cx: &mut App) {
     avatars::init(cx);
     spelling::init(cx);
     mail::init(cx);
+    dock::init(cx);
     email_view::init(cx);
     marks::init(cx);
     text_field::bind_keys(cx);
