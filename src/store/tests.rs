@@ -488,31 +488,49 @@ fn a_spammers_mail_in_sort_through_and_their_later_mail_go_to_spam() {
 }
 
 #[test]
-fn a_new_senders_mail_come_in_as_spam_takes_the_rest_of_theirs_in_sort_through_along() {
+fn a_new_senders_mail_come_in_as_spam_leaves_them_new_and_the_rest_of_theirs_in_place() {
     let store = Store::open_in_memory().unwrap();
     let parcel = "notice@parcel.example";
     let waiting = store
         .insert_incoming(&incoming(parcel, "Your parcel is waiting", "", 0))
         .unwrap();
+    let thread = thread_of(&store, waiting);
+    // The server's filter put it in Junk: it's in Spam, and that's all.
     let pay = store
         .insert_incoming(&Incoming {
             mailbox: Mailbox::Junk,
             ..incoming(parcel, "Pay 1.99 €", "", 5)
         })
         .unwrap();
-    assert!(store.sender(parcel).unwrap().unwrap().spam);
     assert_eq!(place(&store, pay), Mailbox::Junk);
     assert_eq!(
-        store.thread_state(thread_of(&store, waiting)).unwrap(),
-        Some(ThreadState {
-            spam_from: Some(Mailbox::Inbox),
-            ..ThreadState::at(Mailbox::Junk)
-        })
+        store.thread_state(thread_of(&store, pay)).unwrap(),
+        Some(ThreadState::at(Mailbox::Junk)),
+        "come in as spam: Not spam takes it to Sort through"
     );
+    let sender = store.sender(parcel).unwrap().unwrap();
+    assert!(!sender.spam && !sender.approved, "a new sender still");
     assert_eq!(
-        store.pending_changes(waiting).unwrap().last().unwrap(),
-        "mailbox=junk"
+        store.thread_state(thread).unwrap(),
+        Some(ThreadState::at(Mailbox::Inbox)),
+        "the rest of theirs stays in Sort through"
     );
+    assert!(store.pending_changes(waiting).unwrap().is_empty());
+    assert!(
+        store.pending_changes(pay).unwrap().is_empty(),
+        "the server has it there"
+    );
+    // Their next comes in to Sort through, as a new sender's does.
+    let next = store
+        .insert_incoming(&incoming(parcel, "Delivery today", "", 10))
+        .unwrap();
+    assert_eq!(place(&store, next), Mailbox::Inbox);
+    // Marked a spammer (as `x` does), their later mail goes to Spam: that stays.
+    store.set_sender_spam(sender.contact_id, true).unwrap();
+    let later = store
+        .insert_incoming(&incoming(parcel, "Last chance", "", 15))
+        .unwrap();
+    assert_eq!(place(&store, later), Mailbox::Junk);
 }
 
 #[test]

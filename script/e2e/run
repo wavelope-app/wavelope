@@ -141,6 +141,9 @@ reply_above_middle() {
 }
 # close_to <y> <y before>: within a pixel of where it was (positions are logged in whole pixels).
 close_to() { local d=$(($1 - $2)); ((d <= 1 && d >= -1)) || { echo "    at $1, was $2"; return 1; }; }
+# file_log_has <regex>: a line of the app's log file (src/app_log.rs), beside the scenario's
+# database, matches (grep -E): "INFO  mail +archived email 7".
+file_log_has() { grep -qE "$1" "$(dirname "$db")/Waterway.log"; }
 # at <what>: where the app last logged it was drawn, "x,y" in the window ("date of email 3").
 at() { grep -o "$1 at [0-9]*,[0-9]*" "$log" | tail -1 | grep -o '[0-9]*,[0-9]*$'; }
 # side <mailbox> left|right: where that side of its drawer is, x in the window.
@@ -767,6 +770,8 @@ scenario_contacts() {
   key $KEY_X shift
   check "⇧X: Spammers" wait_for 3 log_since "showed drawer spammers"
   check "its drawer pulled out" wait_for 3 pulled_out_is spammers
+  check "the sample's four, marked so (spam come in makes none)" \
+    equals "$(sql 'select count(*) from contacts where spam')" 4
   sleep 0.6
   shot 19-spammers
   log_mark
@@ -1209,6 +1214,16 @@ scenario_relaunch() {
   shot 18-relaunched
   key $KEY_Q cmd
   wait_for 5 app_exited
+
+  step "The log file beside the database has both runs, in a line each, and the move"
+  check "started by a build named by its commit" \
+    file_log_has "^[0-9-]+ [0-9:.]+ INFO  app +Waterway [0-9.]+ \([0-9a-f]{7,}(-dirty)?\) started on $db"
+  check "twice" equals "$(grep -c " started on $db" "$(dirname "$db")/Waterway.log")" 2
+  check "the move to the Trash" file_log_has " INFO  mail +moved email $aged to trash$"
+  check "the old mail deleted as it started" \
+    file_log_has " INFO  mail +deleted 1 emails after 30 days in the trash$"
+  check "quitting, both times" \
+    equals "$(grep -cE ' INFO  app +quit$' "$(dirname "$db")/Waterway.log")" 2
 }
 
 scenario_settings() {
@@ -1264,6 +1279,7 @@ jmap_account() {
     jq -r '.primaryAccounts["urn:ietf:params:jmap:mail"]'
 }
 jmap_id_of() { sql "select jmap_id from emails where id = $1"; } # jmap_id_of <id>
+both_here() { [[ -n "$(id_of "$1")" && -n "$(id_of "$2")" ]]; } # both_here <subject> <subject>
 # server_mailbox <role>: the id of the server's mailbox with that role.
 server_mailbox() {
   jmap_call '[["Mailbox/get", {"accountId": "'"$(jmap_account)"'"}, "0"]]' |
@@ -1286,7 +1302,8 @@ deliver_to_server() {
   account=$(jmap_account)
   message=$(mktemp)
   printf 'From: Nina Novak <nina@example.org>\r\nTo: e2e@example.com\r\nSubject: %s\r\n%s\r\n\r\n%s\r\n' \
-    "$1" "Message-ID: <$(date +%s).e2e@example.org>" "Pushed to the app as it came." >"$message"
+    "$1" "Message-ID: <$(date +%s).$RANDOM.e2e@example.org>" "Pushed to the app as it came." \
+    >"$message"
   blob=$(curl -fsS -m 10 -H "Authorization: Bearer $jmap_token" -H 'Content-Type: message/rfc822' \
     --data-binary "@$message" "$jmap_server/jmap/upload/$account/" | jq -r .blobId)
   rm -f "$message"
@@ -1308,8 +1325,16 @@ scenario_jmap() {
   check "a server to sync with (script/vm/e2e starts it, and tunnels it here)" \
     test -n "$jmap_token"
   check "it connects" wait_for 20 log_has "sync: connected to $jmap_server as e2e@example.com"
+  # All of its mail comes in behind the first sync (src/sync/backfill.rs): the front drawers',
+  # the rest, then the server's list gone through again, and only then is it up to date.
+  check "it says how much there is to bring in" \
+    wait_for 20 log_has "sync: the server has 9 messages to bring in"
+  check "and that it's bringing it in" wait_for 20 log_has "sync: Bringing in mail"
+  check "all of it comes" wait_for 30 log_has "sync: all of the server's mail is here (9 messages)"
   check "it's in step with the server" wait_for 30 log_has "sync: Up to date"
   check "with the server's 9 messages" equals "$(sql 'select count(*) from emails')" 9
+  check "none of it left to bring in" equals \
+    "$(sql "select json_extract(value, '$.done') from sync_state where key = 'backfill'")" 1
   check "the inbox shows them" \
     wait_for 5 log_since_matching "loaded [1-9][0-9]* emails in inbox"
   check "it listens for the server's changes" \
@@ -1348,6 +1373,96 @@ scenario_jmap() {
   check "it's in the archive here" equals "$(mailbox_of "$lukas")" archive
   sleep 0.5
   shot 20c-moved-elsewhere
+
+  step "Moved to Junk by another app, it's in Spam here, and that's all: Nina's a new sender still"
+  # Spam the server's filter (or another app) found makes no spammer: only x here does.
+  check "the prize, come in as spam, made no spammer" equals "$(sql "select c.spam from contacts c
+    join contact_addresses a on a.contact_id = c.id where a.address = 'winner@prizes.example'")" 0
+  log_mark
+  deliver_to_server "An offer from Nina"
+  deliver_to_server "A reminder from Nina"
+  check "both come in" wait_for 15 both_here "An offer from Nina" "A reminder from Nina"
+  offer=$(id_of "An offer from Nina")
+  reminder=$(id_of "A reminder from Nina")
+  log_mark
+  move_on_server "$(jmap_id_of "$offer")" inbox junk
+  check "the server's push brings the move" wait_for 15 log_since "sync: updated email $offer"
+  check "it's in Spam here" equals "$(mailbox_of "$offer")" junk
+  check "her other mail stays in Sort through" equals "$(mailbox_of "$reminder")" inbox
+  check "she's no spammer" equals "$(sql "select c.spam || c.approved from contacts c
+    join contact_addresses a on a.contact_id = c.id where a.address = 'nina@example.org'")" 00
+  check "nothing marked" not_logged_since "marked sender nina@example.org"
+  check "nothing to tell the server" equals "$(sql 'select count(*) from pending_changes')" 0
+  check "her reminder still in the server's inbox" \
+    equals "$(server_roles "$(jmap_id_of "$reminder")")" inbox
+
+  step "Refused by the server: its row in Sent, and the time beside its sheet, say it isn't sent, and why"
+  # Sent as an identity the account hasn't: Stalwart won't send it (and says so). The rest is off
+  # screen (src/ui_tests/account.rs) and in the sync's tests.
+  sqlite3 -cmd ".timeout 5000" "$db" \
+    "insert or replace into sync_state (key, value) values ('identity', 'nobody')"
+  log_mark
+  key $KEY_N cmd
+  check "⌘N starts a new message" wait_for 3 log_since "opened compose (New)"
+  sleep 0.5
+  type_text "friend@example.com"
+  key $KEY_TAB
+  type_text "Plans for Saturday"
+  key $KEY_TAB
+  type_text "Are you in?"
+  key $KEY_RETURN cmd
+  check "⌘Return sends it" wait_for 3 log_since_matching "sent email [0-9]+"
+  plans=$(id_of "Plans for Saturday")
+  check "the server doesn't send it" \
+    wait_for 15 log_since "sync: the server didn't send email $plans: invalidProperties"
+  log_mark
+  key $KEY_2 cmd
+  check "⌘2 shows Sent" wait_for 3 log_since "showed tab sent"
+  check "its row: not sent" wait_for 3 log_since "email $plans in the list: not sent"
+  sleep 0.6
+  shot 20e-not-sent-row
+  log_mark
+  key $KEY_RETURN
+  check "Return opens it" wait_for 3 log_since "opened email $plans"
+  check "beside its sheet: not sent, why, and when it's tried again" wait_for 3 \
+    log_since_matching "date of email $plans: Not sent: invalidProperties: Identity not found\. Trying again at [0-9]{2}:[0-9]{2}\.$"
+  sleep 0.6
+  shot 20f-not-sent
+  key $KEY_ESCAPE
+  check "Escape: back to Sent" wait_for 3 log_since "showed list"
+  log_mark
+  key $KEY_O
+  check "o opens it in a window of its own" \
+    wait_for 3 log_since "opened email $plans in a new window"
+  check "where the time goes there too: not sent, why" wait_for 3 \
+    log_since_matching "date of email $plans: Not sent: invalidProperties: Identity not found\."
+  sleep 0.6
+  shot_front 20g-not-sent-window
+  log_mark
+  key $KEY_W cmd
+  check "⌘W closes it" wait_for 3 log_since "closed the window of email $plans"
+
+  step "Its identity put right, the sync sends it when it tries again, and it says nothing more"
+  sqlite3 -cmd ".timeout 5000" "$db" "delete from sync_state where key = 'identity'"
+  check "tried again (half a minute on), it's sent" \
+    wait_for 60 log_since_matching "sync: sent email $plans as "
+  check "nothing's left to send" equals "$(sql 'select count(*) from pending_changes')" 0
+  check "in the server's Sent" equals "$(server_roles "$(jmap_id_of "$plans")")" sent
+  log_mark
+  key $KEY_RETURN
+  check "Return opens it" wait_for 3 log_since "opened email $plans"
+  sleep 0.6
+  check "beside its sheet, when it was written" not_logged_since "date of email $plans: Not sent"
+  shot 20h-sent
+
+  step "The log file has the sync"
+  check "connected" file_log_has " INFO  sync +connected to $jmap_server as e2e@example.com"
+  check "each message brought in" file_log_has " DEBUG sync +added email [0-9]+ "
+  check "the change sent" file_log_has " INFO  sync +sent change [0-9]+ for email $pushed$"
+  check "the message refused" \
+    file_log_has " WARN  sync +the server didn't send email $plans: invalidProperties"
+  check "and sent" file_log_has " INFO  sync +sent email $plans as "
+  check "and no token" bash -c "! grep -qF '$jmap_token' '$(dirname "$db")/Waterway.log'"
 
   step "Settings says which account it syncs with, the environment's, not to be changed"
   key $KEY_COMMA cmd

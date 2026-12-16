@@ -3,6 +3,7 @@
 
 mod account;
 mod address;
+mod app_log;
 mod attachments;
 mod avatars;
 mod color;
@@ -194,15 +195,15 @@ impl Args {
             if !self.empty && store.sync_account()?.is_none() && store.is_empty()? {
                 if let Some(path) = &self.mail {
                     let count = mail_file::load(store, path)?;
-                    debug_log(format_args!("added {count} emails from {}", path.display()));
+                    log::info!("added {count} emails from {}", path.display());
                 } else {
                     sample::seed(store)?;
-                    debug_log(format_args!("added sample mail"));
+                    log::info!("added sample mail");
                 }
                 if self.preview {
                     let people = sample::scenarios::add(store, chrono::Utc::now())?;
                     let given = sample::pictures::give(store, &sample::pictures::macos(), &people)?;
-                    debug_log(format_args!("gave {given} contacts pictures"));
+                    log::info!("gave {given} contacts pictures");
                 }
             }
             // A picture that can't be read leaves me without: the database opens anyway.
@@ -211,14 +212,14 @@ impl Args {
                     .log_err(format_args!("give me {}", path.display()))
                     .is_some()
             {
-                debug_log(format_args!("gave me my picture"));
+                log::info!("gave me my picture");
             }
             // Signatures that can't be read leave the sample's: the database opens anyway.
             if let Some(path) = &self.my_signatures
                 && let Some(count) = sample::give_signatures(store, path)
                     .log_err(format_args!("give me {}", path.display()))
             {
-                debug_log(format_args!("gave me {count} signatures"));
+                log::info!("gave me {count} signatures");
             }
             store.set_setting("initialized", "1")
         })?;
@@ -263,15 +264,26 @@ pub fn debugging() -> bool {
 }
 
 /// A failure there's nothing to do about but go on: `result.log_err("save the draft")` prints
-/// `failed to save the draft: …` (with what caused it) to stderr, and gives `None`.
+/// `failed to save the draft: …` (with what caused it) to stderr, and the log (`app_log`) has
+/// it, of the caller's module; it gives `None`.
 pub trait LogErr<T> {
+    #[track_caller]
     fn log_err(self, what: impl std::fmt::Display) -> Option<T>;
 }
 
 impl<T, E: std::fmt::Display> LogErr<T> for Result<T, E> {
+    #[track_caller]
     fn log_err(self, what: impl std::fmt::Display) -> Option<T> {
-        self.map_err(|error| eprintln!("failed to {what}: {error:#}"))
-            .ok()
+        let caller = std::panic::Location::caller();
+        self.map_err(|error| {
+            eprintln!("failed to {what}: {error:#}");
+            app_log::write(
+                log::Level::Error,
+                app_log::area_of_file(caller.file()),
+                &format_args!("failed to {what}: {error:#}"),
+            );
+        })
+        .ok()
     }
 }
 
@@ -293,11 +305,24 @@ fn main() {
     let overrides = account::Overrides::from_env();
     let store = Args::parse(std::env::args_os().skip(1))
         .and_then(|mut args| {
+            app_log::start(&app_log::path_for(&args.database));
+            log::info!(
+                "Waterway {} ({}) started on {}, pid {}",
+                env!("CARGO_PKG_VERSION"),
+                option_env!("WATERWAY_BUILD").unwrap_or("dev"),
+                args.database.display(),
+                std::process::id()
+            );
             args.env_account = overrides.account();
             args.open()
         })
         .unwrap_or_else(|error| {
             eprintln!("Waterway can't start: {error:#}");
+            app_log::write(
+                log::Level::Error,
+                "app",
+                &format_args!("can't start: {error:#}"),
+            );
             std::process::exit(1);
         });
 
@@ -411,6 +436,7 @@ fn quit(cx: &mut App) -> bool {
     if !compose::save_before_leaving(None, cx) {
         return false;
     }
+    log::info!("quit");
     cx.quit();
     true
 }

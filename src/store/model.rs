@@ -181,6 +181,8 @@ pub struct EmailSummary {
     /// recipient's (`Store::with_recipients`), as Writings' lists show it (anywhere else mine is
     /// by me); none without one.
     pub contact: Option<ContactId>,
+    /// Mine, not sent yet: its sending still queued for the server (`Unsent`).
+    pub unsent: Option<Unsent>,
 }
 
 impl EmailSummary {
@@ -224,6 +226,56 @@ pub struct Email {
     /// The thread it was written in, while it's held out of it on a thread of its own (Spam
     /// and Blocked are about who sent a message: `Store::hold_out`).
     pub held_out_of: Option<ThreadId>,
+    /// Mine, not sent yet: its sending still queued for the server (`Unsent`).
+    pub unsent: Option<Unsent>,
+}
+
+/// A message of mine the server hasn't sent yet: sent here (`Store::send_draft`), its `send`
+/// still in `pending_changes`. Only in a database that syncs (`Store::sync_account`): one that
+/// doesn't never sends what's queued, and none of its mail is marked.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Unsent {
+    /// Not tried yet, or tried without an answer (offline, say): it's sent as the sync can.
+    Waiting,
+    /// Not sent: the server refused it, or the token can't send. Why (`last_error`), and when
+    /// it's tried again (`retry_at`; none: once the sync may, with another token).
+    Refused {
+        reason: String,
+        retry_at: Option<DateTime<Utc>>,
+    },
+}
+
+impl Unsent {
+    /// What a list's row says of it, before the start of its text.
+    pub fn short(&self) -> &'static str {
+        match self {
+            Unsent::Waiting => "Waiting to be sent",
+            Unsent::Refused { .. } => "Not sent",
+        }
+    }
+
+    /// Whether it warns: refused, which wants something done about it. One that only waits (a
+    /// moment, as a rule: every message sent is, till the sync has sent it) says so quietly.
+    pub fn warns(&self) -> bool {
+        matches!(self, Unsent::Refused { .. })
+    }
+
+    /// What its sheet says of it where the time it was written is, at `now`: waiting, or not
+    /// sent, why, and when it's tried again (the time here).
+    pub fn describe(&self, now: DateTime<Utc>) -> String {
+        let Unsent::Refused { reason, retry_at } = self else {
+            return self.short().to_string();
+        };
+        let reason = reason.trim().trim_end_matches('.');
+        match retry_at {
+            Some(at) if *at > now => format!(
+                "Not sent: {reason}. Trying again at {}.",
+                at.with_timezone(&chrono::Local).format("%H:%M")
+            ),
+            Some(_) => format!("Not sent: {reason}. Trying again."),
+            None => format!("Not sent: {reason}."),
+        }
+    }
 }
 
 impl Email {
@@ -260,7 +312,7 @@ pub struct Sender {
     pub news: bool,
     /// Blocked: their mail goes to Blocked. (Never approved nor in the news meanwhile.)
     pub blocked: bool,
-    /// A spammer: a new sender whose mail was marked spam (`Contact::spam`).
+    /// A spammer: a new sender whose mail I marked spam (`Contact::spam`).
     pub spam: bool,
     pub first_seen_at: Option<DateTime<Utc>>,
     /// The contact the address is one of.
@@ -296,9 +348,10 @@ pub struct Contact {
     /// Their mail goes to News, not Sort through.
     pub news: bool,
     pub blocked: bool,
-    /// A spammer: a new sender whose mail was marked spam (`x`, or as it came), in Spammers rather
-    /// than New senders (`status`). Approving them, blocking them, making them a new sender
-    /// again or their mail not spam (`q` in Spam) clears it.
+    /// A spammer: a new sender whose mail I marked spam (`x`, here: not mail that came in as
+    /// spam, nor moved to Junk by another app), in Spammers rather than New senders (`status`).
+    /// Approving them, blocking them, making them a new sender again or their mail not spam (`q`
+    /// in Spam) clears it.
     pub spam: bool,
     /// When their first message came (none: added by hand, and nothing from them yet).
     pub first_seen_at: Option<DateTime<Utc>>,
@@ -311,7 +364,7 @@ pub struct Contact {
 }
 
 /// What a contact is to me: known (approved), a new sender (not approved yet: nothing remote of
-/// theirs loads), blocked, or a spammer (a new sender whose mail was marked spam).
+/// theirs loads), blocked, or a spammer (a new sender whose mail I marked spam, `x`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum ContactStatus {
     Known,

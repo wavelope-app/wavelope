@@ -203,7 +203,7 @@ impl PictureCrop {
             this.update(cx, |this, cx| match cropped {
                 Ok((png, side)) => cx.emit(PictureCropEvent::Done(png, side)),
                 Err(error) => {
-                    debug_log(format_args!("couldn't take the picture: {error}"));
+                    log::warn!("couldn't take the picture: {error}");
                     this.done = false;
                 }
             })

@@ -338,10 +338,7 @@ impl Mail {
                 cx.emit(MailEvent::Changed);
             }
             None => {
-                debug_log(format_args!(
-                    "refused {} of email {email_id}",
-                    action.code()
-                ));
+                log::info!("refused {} of email {email_id}", action.code());
                 shake::start(email_id, cx);
             }
         }
@@ -368,7 +365,7 @@ impl Mail {
             .map(|(id, _)| *id)
             .collect();
         for &id in &refused {
-            debug_log(format_args!("refused {} of email {id}", action.code()));
+            log::info!("refused {} of email {id}", action.code());
             if done.is_empty() {
                 shake::start(id, cx);
             }
@@ -399,14 +396,11 @@ impl Mail {
         for (id, done) in results {
             match done {
                 Some(done) => {
-                    debug_log(format_args!("moved contact {id} to drawer {}", to.code()));
+                    log::info!("moved contact {id} to drawer {}", to.code());
                     moved.push(done);
                 }
                 None => {
-                    debug_log(format_args!(
-                        "refused moving contact {id} to drawer {}",
-                        to.code()
-                    ));
+                    log::info!("refused moving contact {id} to drawer {}", to.code());
                     refused.push(id);
                 }
             }
@@ -437,19 +431,21 @@ impl Mail {
         match &undo {
             Undo::Mail(group) => {
                 for done in group {
-                    debug_log(format_args!(
+                    log::info!(
                         "undid {} of email {} in thread {}",
-                        done.label, done.email_id, done.thread_id
-                    ));
+                        done.label,
+                        done.email_id,
+                        done.thread_id
+                    );
                 }
             }
             Undo::Contacts(moves) => {
                 for moved in moves {
-                    debug_log(format_args!(
+                    log::info!(
                         "undid moving contact {} to drawer {}",
                         moved.contact,
                         moved.to.code()
-                    ));
+                    );
                 }
             }
         }
@@ -461,7 +457,7 @@ impl Mail {
     /// Returns how many messages went.
     pub fn empty_trash(&mut self, cx: &mut Context<Self>) -> Result<usize> {
         let destroyed = self.destroy_trash(Purge::All, cx)?;
-        debug_log(format_args!("emptied the trash: {destroyed} emails"));
+        log::info!("emptied the trash: {destroyed} emails");
         Ok(destroyed)
     }
 
@@ -473,9 +469,7 @@ impl Mail {
             return Ok(0);
         };
         let destroyed = self.destroy_trash(Purge::Thread(thread), cx)?;
-        debug_log(format_args!(
-            "deleted the thread of email {id} for good: {destroyed} emails"
-        ));
+        log::info!("deleted the thread of email {id} for good: {destroyed} emails");
         Ok(destroyed)
     }
 
@@ -487,9 +481,9 @@ impl Mail {
             .log_err("clear the trash")
         {
             None | Some(0) => {}
-            Some(destroyed) => debug_log(format_args!(
-                "deleted {destroyed} emails after {TRASH_DAYS} days in the trash"
-            )),
+            Some(destroyed) => {
+                log::info!("deleted {destroyed} emails after {TRASH_DAYS} days in the trash")
+            }
         }
     }
 
@@ -535,7 +529,7 @@ impl Mail {
             Ok(())
         })?;
         let to = if news { "news" } else { "inbox" };
-        debug_log(format_args!("moved contact {} to {to}", contact.id));
+        log::info!("moved contact {} to {to}", contact.id);
         cx.emit(MailEvent::Changed);
         Ok(true)
     }
@@ -550,8 +544,8 @@ impl Mail {
         let id = cx.global::<Store>().save_contact(edit)?;
         crate::avatars::forget(id, cx);
         match edit.id {
-            Some(_) => debug_log(format_args!("saved contact {id}")),
-            None => debug_log(format_args!("added contact {id}")),
+            Some(_) => log::info!("saved contact {id}"),
+            None => log::info!("added contact {id}"),
         }
         cx.emit(MailEvent::Changed);
         Ok(id)
@@ -573,10 +567,7 @@ impl Mail {
             .filter(|&&id| id != into)
             .map(ToString::to_string)
             .collect();
-        debug_log(format_args!(
-            "merged contacts {} into {into}",
-            merged.join(", ")
-        ));
+        log::info!("merged contacts {} into {into}", merged.join(", "));
         cx.emit(MailEvent::Changed);
         Ok(into)
     }
@@ -682,14 +673,12 @@ fn mark_spammer(store: &Store, email: &Email, mut done: Done) -> Result<Done> {
         done.revert.push(sender_revert(&sender));
         store.set_sender_spam(sender.contact_id, spam)?;
         let word = if spam { "spammer" } else { "not spammer" };
-        debug_log(format_args!("marked sender {address} {word}"));
+        log::info!("marked sender {address} {word}");
     }
     // The rest of a spammer's in Sort through goes with it (undone first, before the sender).
     if spam {
         for (thread, before) in store.file_spammer(sender.contact_id)? {
-            debug_log(format_args!(
-                "moved thread {thread} of spammer {address} to spam"
-            ));
+            log::info!("moved thread {thread} of spammer {address} to spam");
             done.revert.push(Revert::from((thread, before)));
         }
     }
@@ -790,7 +779,7 @@ fn let_in(store: &Store, email: &Email, sender: &Sender) -> Result<Option<Done>>
     let address = &sender.address;
     let mut revert = vec![sender_revert(sender)];
     unblock(store, sender, &mut revert)?;
-    debug_log(format_args!("unblocked sender {address}"));
+    log::info!("unblocked sender {address}");
     let email = store.email(email.id)?.context("the message is gone")?;
     if email.held_out_of.is_none()
         && let Some(filed) = file_thread(store, &email, Mailbox::Inbox, "")?
@@ -814,7 +803,7 @@ fn toggle_read(store: &Store, email: &Email) -> Result<Done> {
     let seen = !email.seen;
     store.set_seen(email.id, seen)?;
     let word = if seen { "read" } else { "unread" };
-    debug_log(format_args!("marked email {} {word}", email.id));
+    log::info!("marked email {} {word}", email.id);
     Ok(Done {
         email_id: email.id,
         thread_id: email.thread_id,
@@ -853,7 +842,7 @@ fn toggle_thread_read(store: &Store, email: &Email) -> Result<Done> {
     let mut revert = Vec::new();
     for id in changed {
         if store.set_seen(id, seen)? {
-            debug_log(format_args!("marked email {id} {word}"));
+            log::info!("marked email {id} {word}");
             revert.push(Revert::Seen { id, seen: !seen });
         }
     }
@@ -928,7 +917,7 @@ fn approve_sender(store: &Store, email: &Email) -> Result<Option<Done>> {
     let refiled = unblock(store, &sender, &mut revert)?;
     if !sender.approved {
         store.set_sender_approved(sender.contact_id, true)?;
-        debug_log(format_args!("approved sender {address}"));
+        log::info!("approved sender {address}");
     }
     let label = format!("Approved {address}").into();
     let put_back = refiled.iter().find_map(|refiled| match refiled {
@@ -996,7 +985,7 @@ fn not_spam(store: &Store, email: &Email) -> Result<Option<Done>> {
         move_thread(store, email, ThreadState::at(to), Some(to), label)?
             .context("the thread didn't move")?
     };
-    debug_log(format_args!("marked email {} not spam", email.id));
+    log::info!("marked email {} not spam", email.id);
     Ok(Some(done))
 }
 
@@ -1023,7 +1012,7 @@ fn news(store: &Store, email: &Email) -> Result<Option<Done>> {
     let thread_id = store.thread_of(email.id)?.unwrap_or(email.thread_id);
     let moved = refiled.iter().any(|(id, _)| *id == thread_id);
     revert.extend(refiled.into_iter().map(Revert::from));
-    debug_log(format_args!("moved sender {address} to news"));
+    log::info!("moved sender {address} to news");
     Ok(Some(Done {
         email_id: email.id,
         thread_id,
@@ -1044,7 +1033,7 @@ fn out_of_news(store: &Store, email: &Email, sender: &Sender) -> Result<Option<D
     let refiled = store.set_sender_news(sender.contact_id, false)?;
     let mut moved = refiled.iter().any(|(id, _)| *id == email.thread_id);
     revert.extend(refiled.into_iter().map(Revert::from));
-    debug_log(format_args!("moved sender {address} to inbox"));
+    log::info!("moved sender {address} to inbox");
     if !moved
         && email.thread_mailbox == Some(Mailbox::News)
         && let Some(filed) = file_thread(store, email, Mailbox::Inbox, "")?
@@ -1086,7 +1075,7 @@ fn block(store: &Store, email: &Email) -> Result<Option<Done>> {
         }
         undo_refiled(refiled, &mut revert);
     }
-    debug_log(format_args!("blocked sender {address}"));
+    log::info!("blocked sender {address}");
     Ok(Some(Done {
         email_id: email.id,
         thread_id: went.map_or(email.thread_id, |(id, _)| id),
@@ -1107,7 +1096,7 @@ fn delete(store: &Store, email: &Email) -> Result<Option<Done>> {
         let Some(gone) = store.delete_draft(email.id)? else {
             return Ok(None);
         };
-        debug_log(format_args!("deleted draft {} for good", email.id));
+        log::info!("deleted draft {} for good", email.id);
         return Ok(Some(Done {
             email_id: email.id,
             thread_id: email.thread_id,
@@ -1185,9 +1174,9 @@ fn log_moves(moved: &[Moved]) {
         let id = moved.id;
         let to = log_name(moved.to);
         match (moved.to, moved.from) {
-            (Mailbox::Archive, _) => debug_log(format_args!("archived email {id}")),
-            (_, Mailbox::Trash) => debug_log(format_args!("restored email {id} to {to}")),
-            _ => debug_log(format_args!("moved email {id} to {to}")),
+            (Mailbox::Archive, _) => log::info!("archived email {id}"),
+            (_, Mailbox::Trash) => log::info!("restored email {id} to {to}"),
+            _ => log::info!("moved email {id} to {to}"),
         }
     }
 }
@@ -1216,7 +1205,7 @@ pub(crate) fn move_contact(
         spam: contact.spam,
     }];
     match to {
-        // No key moves a contact there: their mail marked spam does.
+        // No key moves a contact there: `x` on their mail does.
         ContactStatus::Spammer => return Ok(None),
         ContactStatus::Known | ContactStatus::New if contact.blocked => {
             unblock_contact(store, id, &mut revert)?;
@@ -1365,10 +1354,7 @@ fn undo_refiled(refiled: Refiled, revert: &mut Vec<Revert>) {
 /// `held email N out of its thread into MAILBOX`, each.
 fn log_held_out(out: &HeldOut, to: Mailbox) {
     for id in &out.emails {
-        debug_log(format_args!(
-            "held email {id} out of its thread into {}",
-            log_name(to)
-        ));
+        log::info!("held email {id} out of its thread into {}", log_name(to));
     }
 }
 
@@ -1376,9 +1362,7 @@ fn log_held_out(out: &HeldOut, to: Mailbox) {
 fn log_put_back(back: &PutBack) {
     let place = back.to.map_or("no drawer", log_name);
     for id in &back.emails {
-        debug_log(format_args!(
-            "put email {id} back in its thread, in {place}"
-        ));
+        log::info!("put email {id} back in its thread, in {place}");
     }
 }
 
@@ -2134,7 +2118,7 @@ mod tests {
             let sender = store.sender_of(id).unwrap().unwrap();
             store.contact(sender.contact_id).unwrap().unwrap().status()
         };
-        // Come in as spam from a new sender: a spammer, in Spammers rather than New senders.
+        // The sample's spammer (marked with `x` before): in Spammers rather than New senders.
         let prize = first(&store, Mailbox::Junk, |email| {
             email.subject == "You have won €1,000,000"
         });

@@ -14,7 +14,6 @@ use std::time::Duration;
 
 use gpui::{App, AppContext as _, Global};
 
-use crate::debug_log;
 use crate::store::{Attachment, Store};
 
 /// What `fetch` gives back: the file, or why there's none.
@@ -70,10 +69,7 @@ pub fn fetch(
     }
     let bytes = Arc::new(AtomicU64::new(0));
     (downloads.active).insert(attachment.id, (bytes.clone(), vec![Box::new(done)]));
-    debug_log(format_args!(
-        "downloading attachment {} from the server",
-        attachment.id
-    ));
+    log::info!("downloading attachment {} from the server", attachment.id);
     let (name, kind) = (attachment.name.clone(), attachment.mime_type.clone());
     let download = cx.background_spawn(async move {
         client
@@ -89,10 +85,7 @@ pub fn fetch(
                     .map_err(|error| format!("{error:#}"))
             });
             if let Err(error) = &result {
-                debug_log(format_args!(
-                    "failed to download attachment {}: {error}",
-                    attachment.id
-                ));
+                log::warn!("failed to download attachment {}: {error}", attachment.id);
             }
             let waiters = (cx
                 .default_global::<Downloads>()
@@ -145,7 +138,7 @@ pub fn fetch_all(
         let id = attachment.id;
         fetch(&attachment, cx, move |result, cx| {
             if let Err(error) = result {
-                eprintln!("failed to fetch attachment {id}: {error}");
+                log::warn!("failed to fetch attachment {id}: {error}");
             }
             left.set(left.get() - 1);
             if left.get() == 0

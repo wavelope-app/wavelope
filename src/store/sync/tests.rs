@@ -6,7 +6,7 @@ use chrono::{DateTime, Duration, TimeZone, Utc};
 
 use super::*;
 use crate::spelling::Language;
-use crate::store::{Draft, ThreadState};
+use crate::store::{Draft, EmailSummary, ThreadState, Unsent};
 
 fn at(minutes: i64) -> DateTime<Utc> {
     Utc.with_ymd_and_hms(2026, 1, 1, 9, 0, 0).unwrap() + Duration::minutes(minutes)
@@ -353,14 +353,14 @@ fn a_move_elsewhere_moves_the_thread_only_for_its_newest_message() {
         store.pending_changes(last).unwrap().is_empty(),
         "it's there already"
     );
-    // To Spam, from a new sender: they're a spammer, and Not spam goes back to the archive.
+    // To Spam: in Spam here, Not spam going back to the archive; its sender, new, stays new.
     store
         .update_from_server(&map, last, &ids(&["J"]), &[])
         .unwrap();
     let state = store.thread_state(thread).unwrap().unwrap();
     assert_eq!(state.mailbox, Some(Mailbox::Junk));
     assert_eq!(state.spam_from, Some(Mailbox::Archive));
-    assert!(store.sender_of(last).unwrap().unwrap().spam);
+    assert!(!store.sender_of(last).unwrap().unwrap().spam);
     // To the Trash: back where it was, as an undo here would.
     store
         .update_from_server(&map, last, &ids(&["T"]), &[])
@@ -368,6 +368,44 @@ fn a_move_elsewhere_moves_the_thread_only_for_its_newest_message() {
     let state = store.thread_state(thread).unwrap().unwrap();
     assert_eq!(state.mailbox, Some(Mailbox::Trash));
     assert_eq!(state.trash.unwrap().from, Some(Mailbox::Junk));
+}
+
+#[test]
+fn spam_from_the_server_makes_no_spammer_nor_moves_the_rest_of_theirs() {
+    let (store, map) = store();
+    let new_sender = "promo@shop.example";
+    let hello = import(&store, &map, &server("M1", "X", &["I"], new_sender, 0));
+    let offer = import(&store, &map, &server("M2", "Y", &["I"], new_sender, 5));
+    let unmoved = |store: &Store| {
+        let sender = store.sender_of(hello).unwrap().unwrap();
+        assert!(!sender.spam && !sender.approved, "a new sender still");
+        assert_eq!(
+            place(store, hello),
+            Mailbox::Inbox,
+            "theirs in Sort through stays"
+        );
+        assert!(
+            store.pending_changes(hello).unwrap().is_empty(),
+            "nothing queued for it"
+        );
+    };
+    // Come in in the server's Junk (its filter): in Spam here, and that's all.
+    let junk = import(&store, &map, &server("M3", "Z", &["J"], new_sender, 10));
+    assert_eq!(place(&store, junk), Mailbox::Junk);
+    assert!(store.pending_changes(junk).unwrap().is_empty());
+    unmoved(&store);
+    // Moved to Junk by another app: in Spam here too, the same.
+    store
+        .update_from_server(&map, offer, &ids(&["J"]), &[])
+        .unwrap();
+    assert_eq!(place(&store, offer), Mailbox::Junk);
+    assert!(
+        store.pending_changes(offer).unwrap().is_empty(),
+        "it's there already"
+    );
+    unmoved(&store);
+    // Nothing else is queued for the server, for any of theirs.
+    assert_eq!(store.pending_count().unwrap(), 0);
 }
 
 #[test]
@@ -616,4 +654,187 @@ fn replacing_a_draft_keeps_cleanup_separate_from_discard_and_undo() {
     store.restore_draft(&gone).unwrap();
     assert_eq!(store.server_copy(id).unwrap(), before);
     assert_eq!(store.pending_changes(id).unwrap(), ["destroy=D1", "draft"]);
+}
+
+/// A reply to Jana's message M1 sent here at `minutes`, and what it answers.
+fn reply_sent(store: &Store, map: &HashMap<String, Mailbox>, minutes: i64) -> (EmailId, EmailId) {
+    let jana = import(store, map, &server("M1", "X", &["I"], "jana@example.sk", 0));
+    let draft = Draft {
+        to: "Jana <jana@example.sk>".into(),
+        cc: String::new(),
+        bcc: String::new(),
+        subject: "Re: Message M1".into(),
+        body: "Yes.".into(),
+        rich: None,
+        language: Language::EnglishUs,
+        in_reply_to: Some(jana),
+    };
+    let id = store.save_draft(None, &draft, at(minutes)).unwrap();
+    store.send_draft(id, "", at(minutes + 1)).unwrap();
+    (id, jana)
+}
+
+/// What every list showing message `id` says of its sending: the Sent list, its thread's row
+/// in the inbox (once it's the thread's newest, read), the thread, a search; and its sheet.
+fn unsent_everywhere(store: &Store, id: EmailId) -> Vec<Option<Unsent>> {
+    let sent = store.emails_after(Mailbox::Sent, None, 50).unwrap();
+    let inbox = store.emails_after(Mailbox::Inbox, None, 50).unwrap();
+    let thread = store.thread(id).unwrap();
+    let found = store.search("Yes", 50).unwrap();
+    let of = |rows: &[EmailSummary]| {
+        let row = rows.iter().find(|row| row.id == id);
+        row.unwrap_or_else(|| panic!("{id} listed: {rows:?}"))
+            .unsent
+            .clone()
+    };
+    vec![
+        of(&sent),
+        of(&inbox),
+        of(&thread),
+        of(&found),
+        store.email(id).unwrap().unwrap().unsent,
+    ]
+}
+
+#[test]
+fn mail_sent_here_reads_as_not_sent_till_the_server_has_sent_it() {
+    // Without an account, nothing queued is ever sent: nothing's marked.
+    let (alone, map) = store();
+    let (id, jana) = reply_sent(&alone, &map, 5);
+    alone.set_seen(jana, true).unwrap();
+    assert!(
+        alone
+            .pending_changes(id)
+            .unwrap()
+            .contains(&"send".to_string())
+    );
+    assert_eq!(unsent_everywhere(&alone, id), vec![None; 5]);
+    assert_eq!(alone.refused_sends().unwrap(), 0);
+
+    // Syncing: waiting, in every list that shows it, and on its sheet.
+    let (store, map) = store();
+    store
+        .set_sync_account(&SyncAccount::new(
+            "https://jmap.example.com",
+            "me@example.com",
+        ))
+        .unwrap();
+    let (id, jana) = reply_sent(&store, &map, 5);
+    store.set_seen(jana, true).unwrap();
+    assert_eq!(
+        unsent_everywhere(&store, id),
+        vec![Some(Unsent::Waiting); 5]
+    );
+    // Jana's isn't mine; nor is a draft, which isn't sent.
+    assert_eq!(store.email(jana).unwrap().unwrap().unsent, None);
+    let draft = Draft {
+        to: "Peter <peter@example.org>".into(),
+        cc: String::new(),
+        bcc: String::new(),
+        subject: "Later".into(),
+        body: "Not yet.".into(),
+        rich: None,
+        language: Language::EnglishUs,
+        in_reply_to: None,
+    };
+    let kept = store.save_draft(None, &draft, at(20)).unwrap();
+    assert_eq!(store.email(kept).unwrap().unwrap().unsent, None);
+
+    // Tried, and no answer (offline): waiting still.
+    let send = (store.due_changes(at(10), 10).unwrap().into_iter())
+        .find(|pending| pending.email == id && pending.change == Change::Send)
+        .unwrap();
+    store.tried(send.id).unwrap();
+    assert_eq!(
+        unsent_everywhere(&store, id),
+        vec![Some(Unsent::Waiting); 5]
+    );
+
+    // Refused: not sent, why, and when it's tried again.
+    let again = at(15);
+    store
+        .postpone(&send, "forbiddenFrom: not yours", again)
+        .unwrap();
+    let refused = Unsent::Refused {
+        reason: "forbiddenFrom: not yours".into(),
+        retry_at: Some(again),
+    };
+    assert_eq!(
+        unsent_everywhere(&store, id),
+        vec![Some(refused.clone()); 5]
+    );
+    assert_eq!(store.refused_sends().unwrap(), 1);
+
+    // A new token: due now, and not sent till it's sent.
+    assert_eq!(store.retry_now().unwrap(), 1);
+    let refused_now = Unsent::Refused {
+        reason: "forbiddenFrom: not yours".into(),
+        retry_at: None,
+    };
+    assert_eq!(store.email(id).unwrap().unwrap().unsent, Some(refused_now));
+
+    // Sent: nothing more to say, anywhere.
+    store.acknowledge(send.id).unwrap();
+    assert_eq!(unsent_everywhere(&store, id), vec![None; 5]);
+    assert_eq!(store.refused_sends().unwrap(), 0);
+}
+
+#[test]
+fn a_read_only_token_holds_what_waits_to_be_sent_saying_why() {
+    let (store, map) = store();
+    store
+        .set_sync_account(&SyncAccount::new(
+            "https://jmap.example.com",
+            "me@example.com",
+        ))
+        .unwrap();
+    let (id, jana) = reply_sent(&store, &map, 5);
+    store.set_seen(jana, true).unwrap();
+    assert_eq!(store.hold_sends("the token is read-only").unwrap(), 1);
+    assert_eq!(
+        store.hold_sends("the token is read-only").unwrap(),
+        0,
+        "once"
+    );
+    assert_eq!(
+        store.email(id).unwrap().unwrap().unsent,
+        Some(Unsent::Refused {
+            reason: "the token is read-only".into(),
+            retry_at: None,
+        })
+    );
+    // Only the message: Jana's read state waits as it was, and both are due for a token that may.
+    let due = store.due_changes(at(6), 10).unwrap();
+    assert_eq!(due.len(), 2, "{due:?}");
+    assert!(due.iter().all(|pending| pending.attempts == 0));
+    assert_eq!(store.next_retry().unwrap(), None);
+}
+
+#[test]
+fn what_a_message_not_sent_says_of_itself() {
+    let now = at(0);
+    assert_eq!(Unsent::Waiting.short(), "Waiting to be sent");
+    assert!(!Unsent::Waiting.warns(), "it only waits");
+    assert_eq!(Unsent::Waiting.describe(now), "Waiting to be sent");
+    let refused = |reason: &str, retry_at| Unsent::Refused {
+        reason: reason.into(),
+        retry_at,
+    };
+    let later = now + Duration::minutes(30);
+    let local = later.with_timezone(&chrono::Local).format("%H:%M");
+    assert_eq!(refused("x", Some(later)).short(), "Not sent");
+    assert!(refused("x", Some(later)).warns());
+    assert_eq!(
+        refused("the token can't send mail", Some(later)).describe(now),
+        format!("Not sent: the token can't send mail. Trying again at {local}.")
+    );
+    // Its own full stop once; due already, tried again as the sync can; or not till a token may.
+    assert_eq!(
+        refused("Rate limit exceeded.", Some(now)).describe(now),
+        "Not sent: Rate limit exceeded. Trying again."
+    );
+    assert_eq!(
+        refused("the token is read-only", None).describe(now),
+        "Not sent: the token is read-only."
+    );
 }

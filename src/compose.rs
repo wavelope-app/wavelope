@@ -574,7 +574,7 @@ impl ComposeView {
         cx: &mut App,
     ) -> Result<Entity<Self>> {
         let start = start(cx.global::<Store>(), spelling::default_language(cx), kind)?;
-        debug_log(format_args!("opened compose ({kind:?})"));
+        log::debug!("opened compose ({kind:?})");
         let editor = cx.new(|cx| Self::new(kind, start, place, window, cx));
         let editors = &mut cx.default_global::<Editors>().0;
         editors.retain(|e| e.upgrade().is_some());
@@ -1458,7 +1458,7 @@ impl ComposeView {
             field.update(cx, |field, cx| field.set_language(language, cx));
         }
         input_source::select_for(language, window);
-        debug_log(format_args!("compose language: {}", language.code()));
+        log::debug!("compose language: {}", language.code());
         self.edited(cx);
         cx.notify();
     }
@@ -1511,7 +1511,7 @@ impl ComposeView {
             .save_draft(self.draft_id, &draft, Utc::now())
             .context("Couldn't save the draft")?;
         if self.draft_id.is_none() {
-            debug_log(format_args!("saved draft {id}"));
+            log::debug!("saved draft {id}");
         }
         self.draft_id = Some(id);
         self.saved = Some(draft);
@@ -1571,7 +1571,7 @@ impl ComposeView {
         if !self.leave(window, cx) {
             return;
         }
-        debug_log(format_args!("closed compose"));
+        log::debug!("closed compose");
         cx.emit(ComposeEvent::Closed {
             kept: self.draft_id,
         });
@@ -1608,7 +1608,7 @@ impl ComposeView {
                 }
             });
             match result {
-                Ok(Some(_)) => debug_log(format_args!("discarded draft {id}")),
+                Ok(Some(_)) => log::info!("discarded draft {id}"),
                 Ok(None) => {}
                 Err(error) => {
                     self.error = Some(format!("Couldn't discard the draft: {error:#}").into());
@@ -1645,10 +1645,7 @@ impl ComposeView {
             .unwrap_or_default();
         if !blocked.is_empty() {
             let addresses: Vec<&str> = blocked.iter().map(|b| b.address.as_str()).collect();
-            debug_log(format_args!(
-                "refused sending to blocked {}",
-                addresses.join(", ")
-            ));
+            log::info!("refused sending to blocked {}", addresses.join(", "));
             self.error = Some(blocked_words(&blocked).into());
             cx.notify();
             return;
@@ -1665,7 +1662,7 @@ impl ComposeView {
             cx.notify();
             return;
         }
-        debug_log(format_args!("sent email {id}"));
+        log::info!("sent email {id}");
         self.finished = true;
         // On a page of its own, its sheet folds up into an envelope that flies to Sent, from where
         // it is. A reply stays in its thread: the thread folds it up and unfolds it in place.

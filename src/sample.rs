@@ -178,6 +178,15 @@ const SENDERS: &[(&str, bool)] = &[
 /// Blocked senders: their mail is in Blocked.
 const BLOCKED: &[&str] = &["kevin@growthloop-mail.com"];
 
+/// Spammers: new senders I marked so (`x`), each with mail in Spam. Mail come in as spam alone
+/// makes no one a spammer; the sample says who was.
+const SPAMMERS: &[&str] = &[
+    "security@paypa1-verify.com",
+    "claims@lottery-intl.biz",
+    "info@vyhra-dnes.sk",
+    "maria@acme-design.co",
+];
+
 const ME: &str = "Me <me@example.com>";
 
 const SAMPLES: &[Sample] = &[
@@ -924,6 +933,10 @@ pub fn seed_at(store: &Store, now: DateTime<Utc>) -> Result<()> {
         }
         for &address in BLOCKED {
             flag(address, false, false, true)?;
+        }
+        for &address in SPAMMERS {
+            let contact = store.contact_of(address)?.context("a spammer who wrote")?;
+            store.set_sender_spam(contact, true)?;
         }
         let came_in = by_subject.clone();
 

@@ -16,12 +16,12 @@ use gpui::{
 
 use anyhow::Context as _;
 
+use crate::LogErr;
 use crate::address::Address;
 use crate::mail::{self, Ask, MailAction};
 use crate::store::{Contact, EmailId, MailHere, Purge, Store, SyncAccount};
 use crate::theme::{self, theme, ui_px};
 use crate::ui;
-use crate::{LogErr, debug_log};
 
 actions!(confirm, [Yes, No]);
 
@@ -244,8 +244,8 @@ pub fn act_all<T: Asks>(
     });
 }
 
-/// Asks `question` over the page, with the keyboard, and logs `asked about WHAT`. Yes calls
-/// `yes`; no logs `cancelled WHAT`. Either way the question goes, and the keyboard back to the
+/// Asks `question` over the page, with the keyboard, and logs `asked about WHAT`. Yes logs
+/// `went ahead with WHAT` and calls `yes`; no logs `cancelled WHAT`. Either way the question goes, and the keyboard back to the
 /// page if the question still had it (no if something else took it).
 pub fn ask<T: Asks>(
     this: &mut T,
@@ -255,7 +255,7 @@ pub fn ask<T: Asks>(
     cx: &mut Context<T>,
     yes: impl Fn(&mut T, &mut Window, &mut Context<T>) + 'static,
 ) {
-    debug_log(format_args!("asked about {what}"));
+    log::info!("asked about {what}");
     let Words {
         title,
         detail,
@@ -274,8 +274,11 @@ pub fn ask<T: Asks>(
                 this.focus_page(window, cx);
             }
             match answer {
-                Answer::Yes => yes(this, window, cx),
-                Answer::No => debug_log(format_args!("cancelled {what}")),
+                Answer::Yes => {
+                    log::info!("went ahead with {what}");
+                    yes(this, window, cx)
+                }
+                Answer::No => log::info!("cancelled {what}"),
             }
             cx.notify();
         },

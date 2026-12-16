@@ -75,7 +75,9 @@ use crate::original;
 use crate::rich::{self, Rich};
 use crate::root;
 use crate::shake;
-use crate::store::{Attachment, Email, EmailId, Mailbox, RemoteContent, Sender, Store, ThreadId};
+use crate::store::{
+    Attachment, Email, EmailId, Mailbox, RemoteContent, Sender, Store, ThreadId, Unsent,
+};
 use crate::text_field::{TextField, TextFieldEvent};
 use crate::theme::{self, Theme, UI_SCALE, theme, ui_px};
 use crate::ui::{self, ButtonKind, icon};
@@ -199,6 +201,7 @@ impl Message {
     fn new(email: Email, cx: &mut App) -> Self {
         let sender = sender_of(cx.global::<Store>(), &email);
         let memo = read_memo(&email, None, cx);
+        log_unsent(&email, None);
         let mut texts = Texts::new(cx);
         let has_quote = texts.show(&email, false, cx);
         Self {
@@ -219,6 +222,8 @@ impl Message {
         self.sender = sender_of(cx.global::<Store>(), &email);
         // A contact's name edited, say.
         self.memo = read_memo(&email, self.memo.as_ref(), cx);
+        // Sent meanwhile, or refused.
+        log_unsent(&email, Some(&self.email.unsent));
         // Its text again only if what it says changed: read, or moved, it stays as it was (and
         // what's selected in it, selected).
         // Or if its images load now, or don't: its sender approved, or blocked.
@@ -543,7 +548,7 @@ fn open_link(email_id: EmailId, url: &str, cx: &mut App) {
                     result.log_err(format_args!("open {url}"));
                 });
             }
-            None => eprintln!("no attachment for {url}"),
+            None => log::warn!("no attachment for {url}"),
         }
     } else if std::env::var_os("WATERWAY_OPEN_IN_BACKGROUND").is_some() {
         std::process::Command::new("open")
@@ -585,6 +590,24 @@ fn read_memo(email: &Email, before: Option<&Memo>, cx: &App) -> Option<Memo> {
     memo
 }
 
+/// Mine not sent yet, as the time beside its sheet says it (`EmailView::render_date`), logged as
+/// it shows first and as it changes from `before`: `date of email N: Waiting to be sent`, `…:
+/// Not sent: why. Trying again at 15:04.`, and `date of email N: sent` once it is.
+fn log_unsent(email: &Email, before: Option<&Option<Unsent>>) {
+    if before.is_some_and(|before| *before == email.unsent) {
+        return;
+    }
+    match (&email.unsent, before) {
+        (Some(unsent), _) => debug_log(format_args!(
+            "date of email {}: {}",
+            email.id,
+            unsent.describe(Utc::now())
+        )),
+        (None, Some(_)) => debug_log(format_args!("date of email {}: sent", email.id)),
+        (None, None) => {}
+    }
+}
+
 /// A message's signature, muted: from its `-- ` line to the end.
 fn signature(rich: &Rich) -> Vec<Range<usize>> {
     rich.lines()
@@ -604,15 +627,12 @@ impl EmailView {
         let (thread, emails) = match thread {
             Ok(thread) => thread.filter(|(_, emails)| !emails.is_empty())?,
             Err(error) => {
-                eprintln!("failed to load message {id}: {error:#}");
+                log::error!("failed to load message {id}: {error:#}");
                 return None;
             }
         };
         if emails.len() > 1 {
-            debug_log(format_args!(
-                "showed thread of email {id}: {} messages",
-                emails.len()
-            ));
+            log::debug!("showed thread of email {id}: {} messages", emails.len());
         }
         let current = emails.iter().position(|email| email.id == id).unwrap_or(0);
         let messages: Vec<Message> = emails
@@ -734,16 +754,16 @@ impl EmailView {
             Ok(emails) if emails.is_empty() => return false,
             Ok(emails) => emails,
             Err(error) => {
-                eprintln!("failed to reload message {}: {error:#}", self.opened);
+                log::error!("failed to reload message {}: {error:#}", self.opened);
                 return true;
             }
         };
         if emails.len() != self.messages.len() && emails.len() > 1 {
-            debug_log(format_args!(
+            log::debug!(
                 "showed thread of email {}: {} messages",
                 self.opened,
                 emails.len()
-            ));
+            );
         }
         let current_id = self.id();
         let mut kept: HashMap<EmailId, Message> = self
@@ -824,10 +844,10 @@ impl EmailView {
                 },
             ));
             self.reply = Some(reply);
-            debug_log(format_args!(
+            log::debug!(
                 "replying at the bottom of the thread of email {}",
                 self.id()
-            ));
+            );
         }
         // The column glides to it once it's been laid out (`ToReply`).
         self.room_below = 0.;
@@ -1162,7 +1182,7 @@ impl EmailView {
         else {
             return;
         };
-        debug_log(format_args!("marking email {id} as read"));
+        log::debug!("marking email {id} as read");
         let timer = cx.spawn(async move |this, cx| {
             cx.background_executor().timer(MARK_READ_AFTER).await;
             this.update(cx, |this, cx| this.finish_reading(id, cx)).ok();
@@ -1187,10 +1207,7 @@ impl EmailView {
         if let Some(index) = self.position(id) {
             self.messages[index].email.seen = true;
         }
-        debug_log(format_args!(
-            "email {id} seen after {} s",
-            MARK_READ_AFTER.as_secs()
-        ));
+        log::debug!("email {id} seen after {} s", MARK_READ_AFTER.as_secs());
         cx.defer(move |cx| mail::mail(cx).update(cx, |mail, cx| mail.mark_seen(id, cx)));
         cx.notify();
     }
@@ -1303,7 +1320,7 @@ impl EmailView {
                 return;
             };
             if let Err(error) = opened {
-                eprintln!("failed to open {}: {error:#}", attachment.name);
+                log::error!("failed to open {}: {error:#}", attachment.name);
                 message.notice =
                     Some(format!("Couldn't open {}: {error:#}", attachment.name).into());
             }
@@ -1345,18 +1362,26 @@ impl EmailView {
     }
 
     /// When it came, in the margin under the name: "3 hours ago", or in full. A click switches
-    /// between the two (for every message); the mouse over it shows the other.
+    /// between the two (for every message); the mouse over it shows the other. Mine not sent yet
+    /// (`Unsent`, a database that syncs) says that there instead: waiting to be sent, as a time
+    /// is said, or, in the color of what warns, not sent, why, and when it's tried again.
     fn render_date(&self, index: usize, cx: &App) -> AnyElement {
         let email = &self.messages[index].email;
         let id = email.id;
         let received = email.received_at;
-        let shown = date_text(received, full_dates(cx));
-        let hover = theme(cx).text;
+        let unsent = (email.unsent.as_ref()).map(|unsent| unsent.describe(Utc::now()));
+        let warns = email.unsent.as_ref().is_some_and(Unsent::warns);
+        let shown = unsent.unwrap_or_else(|| date_text(received, full_dates(cx)));
+        let theme = theme(cx);
+        let hover = theme.text;
         div()
             .id(("date", id.0 as u64))
             .relative()
             .cursor_pointer()
-            .hover(move |style| style.text_color(hover))
+            .when(warns, |this| this.text_color(theme.danger))
+            .when(!warns, |this| {
+                this.hover(move |style| style.text_color(hover))
+            })
             .on_click(|_: &ClickEvent, _, cx| toggle_full_dates(cx))
             .tooltip(move |_, cx| cx.new(|_| DateTooltip(received)).into())
             .child(shown)

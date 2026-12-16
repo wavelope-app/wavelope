@@ -130,6 +130,13 @@ impl Store {
             }
         }
         connection.pragma_update(None, "foreign_keys", "ON")?;
+        match version {
+            0 => log::info!("made a new database, version {latest}"),
+            _ if version < latest => {
+                log::info!("updated the database from version {version} to {latest}")
+            }
+            _ => {}
+        }
         let store = Self { connection, path };
         store.give_faces()?;
         Ok(store)
@@ -200,8 +207,9 @@ impl Store {
     // MARK: Incoming mail
 
     /// Stores a message that came in, and its sender if they're new. Mail from a sender in the
-    /// news goes to News instead of the inbox; a spammer's (`Contact::spam`), to Spam (where Not
-    /// spam takes it to Sort through); a blocked sender's, to Blocked, wherever it came
+    /// news goes to News instead of the inbox; a spammer's (`Contact::spam`, someone `x` was
+    /// pressed on), to Spam (where Not spam takes it to Sort through); mail that came in as spam
+    /// is in Spam, its sender left as they were; a blocked sender's, to Blocked, wherever it came
     /// (but the Trash), remembering where it goes as they're let in (`unblocked_place`). In a
     /// thread (`Incoming::thread`), mail that came in takes the thread where it goes
     /// (`file_new_mail`), or is held out of it, bound for Spam or Blocked (`thread_for_incoming`);
@@ -239,15 +247,8 @@ impl Store {
             Mailbox::Inbox if news => Mailbox::News,
             mailbox => mailbox,
         };
-        // A new sender's mail come in as spam makes them a spammer (`Contact::spam`), the rest of
-        // theirs in Sort through going to Spam with it (`file_spammer`, once it's in).
-        let new_spammer = sender
-            .as_ref()
-            .filter(|sender| !sender.spam && mailbox == Mailbox::Junk && !approved && !blocked)
-            .map(|sender| sender.contact_id);
-        if let Some(contact) = new_spammer {
-            self.set_sender_spam(contact, true)?;
-        }
+        // Mail come in as spam (the server's filter, `Mailbox::Junk`) is in Spam, and that's all:
+        // its sender stays as they were. Only `x` here makes a spammer (`mail::mark_spammer`).
         let joins = email
             .thread
             .filter(|_| role != Role::Draft && mailbox != Mailbox::Trash);
@@ -312,9 +313,6 @@ impl Store {
             self.file_into(thread, id, mailbox, email.mailbox, approved)?;
         }
         self.queue_filing(id, email.mailbox)?;
-        if let Some(contact) = new_spammer {
-            self.file_spammer(contact)?;
-        }
         Ok(id)
     }
 
@@ -786,9 +784,9 @@ impl Store {
     }
 
     /// A spammer's threads (`threads_of`) in Sort through, to Spam, each to go back there as it's
-    /// not spam (`ThreadState::spam_from`): one of their messages marked spam, here or elsewhere,
-    /// or come in as spam. Returns the threads moved, each as it was before (for an undo). Their
-    /// later mail follows (`insert_incoming`).
+    /// not spam (`ThreadState::spam_from`): one of their messages marked spam here (`x`; not by
+    /// the server's filter, nor by another app). Returns the threads moved, each as it was before
+    /// (for an undo). Their later mail follows (`insert_incoming`).
     pub fn file_spammer(&self, contact: ContactId) -> Result<Vec<(ThreadId, ThreadState)>> {
         self.in_transaction(|store| {
             let mut moved = Vec::new();

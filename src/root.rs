@@ -191,7 +191,7 @@ pub fn start_over_in_main_window(cx: &mut App) {
         root.update(cx, |root, cx| root.show_settings(&ShowSettings, window, cx));
     })
     .ok();
-    debug_log(format_args!("started the main window over"));
+    log::info!("started the main window over");
 }
 
 pub fn show_contact_in_main_window(id: ContactId, cx: &mut App) {
@@ -543,7 +543,7 @@ impl Root {
         // It's marked read once it's been open a while (`EmailView::start_reading`).
         self.show_email_view(view, window, cx);
         self.list.update(cx, |list, cx| list.select(id, cx));
-        debug_log(format_args!("opened email {id}"));
+        log::debug!("opened email {id}");
     }
 
     fn show_email_view(
@@ -572,7 +572,7 @@ impl Root {
         self.page = Page::List;
         self.open_menu = None;
         window.focus(&self.list.focus_handle(cx), cx);
-        debug_log(format_args!("showed list"));
+        log::debug!("showed list");
         cx.notify();
     }
 
@@ -588,7 +588,7 @@ impl Root {
             list.set_mode(ListMode::Mailbox(mailbox), cx);
             list.select_first(cx);
         });
-        debug_log(format_args!("showed tab {}", mailbox.code()));
+        log::debug!("showed tab {}", mailbox.code());
         self.show_list(window, cx);
     }
 
@@ -622,7 +622,7 @@ impl Root {
     /// The Contacts tab (`⌘4`): its first drawer's index, the approved, in alphabetical order.
     fn show_contacts(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if self.open_contacts(ContactStatus::Known, window, cx) {
-            debug_log(format_args!("showed tab contacts"));
+            log::debug!("showed tab contacts");
         }
     }
 
@@ -634,7 +634,7 @@ impl Root {
         cx: &mut Context<Self>,
     ) {
         if self.open_contacts(group, window, cx) {
-            debug_log(format_args!("showed drawer {}", group.code()));
+            log::debug!("showed drawer {}", group.code());
         }
     }
 
@@ -699,7 +699,7 @@ impl Root {
             list.select_first(cx);
         });
         window.focus(&self.list.focus_handle(cx), cx);
-        debug_log(format_args!("showed contact {id}"));
+        log::debug!("showed contact {id}");
         cx.notify();
     }
 
@@ -717,7 +717,7 @@ impl Root {
         let Some(contact) = contact else {
             return;
         };
-        debug_log(format_args!("editing contact {}", contact.id));
+        log::debug!("editing contact {}", contact.id);
         self.open_editor(Some(contact), window, cx);
     }
 
@@ -758,8 +758,8 @@ impl Root {
         let editing = view.read(cx).id();
         self.page = *back;
         match (saved, editing) {
-            (None, Some(id)) => debug_log(format_args!("cancelled editing contact {id}")),
-            (None, None) => debug_log(format_args!("cancelled adding a contact")),
+            (None, Some(id)) => log::debug!("cancelled editing contact {id}"),
+            (None, None) => log::debug!("cancelled adding a contact"),
             _ => {}
         }
         match (saved, &self.page) {
@@ -795,7 +795,7 @@ impl Root {
                 contacts.select(id, cx);
             });
             window.focus(&self.contacts.focus_handle(cx), cx);
-            debug_log(format_args!("showed contacts"));
+            log::debug!("showed contacts");
             cx.notify();
             return;
         };
@@ -844,7 +844,7 @@ impl Root {
             },
         ));
         self.page = Page::Settings(page);
-        debug_log(format_args!("showed settings"));
+        log::debug!("showed settings");
         cx.notify();
     }
 
@@ -1381,7 +1381,7 @@ impl Root {
             page => Box::new(page),
         };
         self.page = Page::Compose { view, back };
-        debug_log(format_args!("showed compose"));
+        log::debug!("showed compose");
         cx.notify();
     }
 
@@ -1578,7 +1578,7 @@ impl Root {
         window.focus(&self.search.focus_handle(cx), cx);
         self.search
             .update(cx, |search, cx| search.select_all_text(window, cx));
-        debug_log(format_args!("showed search"));
+        log::debug!("showed search");
         cx.notify();
     }
 
@@ -1619,7 +1619,7 @@ impl Root {
             self.contacts
                 .update(cx, |contacts, cx| contacts.end_search(cx));
             window.focus(&self.contacts.focus_handle(cx), cx);
-            debug_log(format_args!("showed contacts"));
+            log::debug!("showed contacts");
             cx.notify();
             return;
         }
@@ -1787,7 +1787,7 @@ impl Root {
     fn set_theme_mode(&mut self, mode: ThemeMode, window: &mut Window, cx: &mut Context<Self>) {
         self.open_menu = None;
         theme::set_mode(mode, window, cx);
-        debug_log(format_args!("appearance: {}", mode.code()));
+        log::info!("appearance: {}", mode.code());
         cx.notify();
     }
 
@@ -2553,7 +2553,7 @@ impl Render for Root {
             )
             .on_action(cx.listener(|this, _: &NewContact, window, cx| {
                 if this.in_contacts && !matches!(this.page, Page::EditContact { .. }) {
-                    debug_log(format_args!("adding a contact"));
+                    log::debug!("adding a contact");
                     this.open_editor(None, window, cx);
                 }
             }))

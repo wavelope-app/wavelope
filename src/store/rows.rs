@@ -5,7 +5,7 @@ use std::path::PathBuf;
 use chrono::{DateTime, SecondsFormat, Utc};
 use rusqlite::Row;
 
-use super::{Attachment, Email, EmailSummary, PREVIEW_SOURCE_CHARS, preview};
+use super::{Attachment, Email, EmailSummary, PREVIEW_SOURCE_CHARS, Unsent, preview};
 use crate::address::Address;
 
 /// The mailbox the message `e` is in, in its thread `t`, as `Role::mailbox_in` has it: mail that
@@ -31,14 +31,45 @@ fn place_columns() -> String {
     )
 }
 
+/// Whether the message `e` is mine and its sending still queued, in a database that syncs
+/// (`Unsent`, read by `unsent`): `unsent_error`, '' while it waits and why once it's refused,
+/// and `unsent_retry`, when it's tried again. A database without an account (both `server` and
+/// `username`, as `Store::sync_account` reads them) never sends what's queued: none.
+fn unsent_columns() -> String {
+    let queued = "FROM pending_changes p
+         WHERE p.email_id = e.id AND p.change = 'send' AND e.role = 'sent'
+           AND (SELECT count(*) FROM sync_state WHERE key IN ('server', 'username')) = 2
+         ORDER BY p.id DESC LIMIT 1";
+    format!(
+        "(SELECT coalesce(p.last_error, '') {queued}) AS unsent_error,
+         (SELECT p.retry_at {queued}) AS unsent_retry"
+    )
+}
+
+/// What `unsent_columns` say of a message's sending: none once it's sent (or never to be).
+fn unsent(row: &Row) -> rusqlite::Result<Option<Unsent>> {
+    let Some(error) = row.get::<_, Option<String>>("unsent_error")? else {
+        return Ok(None);
+    };
+    if error.is_empty() {
+        return Ok(Some(Unsent::Waiting));
+    }
+    let retry_at = row.get::<_, Option<String>>("unsent_retry")?;
+    Ok(Some(Unsent::Refused {
+        reason: error,
+        retry_at: retry_at.as_deref().and_then(parse_timestamp),
+    }))
+}
+
 /// A whole message (`email_row`), as `e` in its thread `t`, without its attachments.
 pub(super) fn email_select() -> String {
     format!(
         "SELECT e.id, {}, e.seen, {FROM_NAME}, e.from_address, e.reply_to, e.to_addresses,
                 e.cc_addresses, e.bcc_addresses, e.subject, e.body, e.remote_images, e.language,
-                e.received_at, e.in_reply_to, e.html IS NOT NULL AS has_html, e.rich
+                e.received_at, e.in_reply_to, e.html IS NOT NULL AS has_html, e.rich, {}
          FROM emails e JOIN threads t ON t.id = e.thread_id",
-        place_columns()
+        place_columns(),
+        unsent_columns()
     )
 }
 
@@ -69,6 +100,7 @@ pub(super) fn email_row(row: &Row) -> rusqlite::Result<Email> {
         held_out_of: row.get("held_out_of")?,
         has_html: row.get("has_html")?,
         rich: row.get("rich")?,
+        unsent: unsent(row)?,
     })
 }
 
@@ -118,8 +150,9 @@ pub(super) fn summary_columns(subject: &str, received_at: &str) -> String {
          (SELECT count(*) FROM emails c WHERE c.thread_id = e.thread_id) AS thread_size,
          (SELECT ca.contact_id FROM contact_addresses ca WHERE ca.id = e.from_address_id)
              AS from_contact,
-         e.preview",
-        place_columns()
+         e.preview, {}",
+        place_columns(),
+        unsent_columns()
     )
 }
 
@@ -150,6 +183,7 @@ pub(super) fn summary_row(row: &Row) -> rusqlite::Result<EmailSummary> {
         trashed_from: row.get("trashed_from")?,
         thread_size: row.get("thread_size")?,
         contact: row.get("from_contact")?,
+        unsent: unsent(row)?,
     })
 }
 

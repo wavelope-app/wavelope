@@ -10,14 +10,13 @@ use std::process::Command;
 
 use anyhow::{Context as _, Result};
 
-use crate::debug_log;
 use crate::store::Attachment;
 
 /// Opens attachment `attachment`, downloaded to `path`, in its app. Returns where it is.
 pub fn open_file(path: PathBuf, attachment: &Attachment) -> Result<PathBuf> {
     let path = path.canonicalize()?;
     if crate::off_screen() {
-        debug_log(format_args!("opened attachment {}", attachment.id));
+        log::info!("opened attachment {}", attachment.id);
         return Ok(path);
     }
     // The e2e test opens attachments without taking the keyboard away from Waterway.
@@ -29,7 +28,7 @@ pub fn open_file(path: PathBuf, attachment: &Attachment) -> Result<PathBuf> {
         .arg(&path)
         .spawn()
         .with_context(|| format!("opening {}", path.display()))?;
-    debug_log(format_args!("opened attachment {}", attachment.id));
+    log::info!("opened attachment {}", attachment.id);
     Ok(path)
 }
 

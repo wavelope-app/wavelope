@@ -10,7 +10,6 @@ use anyhow::{Context as _, Result, ensure};
 use rusqlite::params;
 
 use super::{Attachment, Store};
-use crate::debug_log;
 
 impl Store {
     /// The attachment's file, downloaded now if it wasn't, from the sample's blobs
@@ -95,11 +94,7 @@ impl Store {
                 ],
             )?;
             let _ = dir.keep();
-            debug_log(format_args!(
-                "downloaded attachment {} to {}",
-                current.id,
-                path.display()
-            ));
+            log::debug!("downloaded attachment {} to {}", current.id, path.display());
             Ok(path)
         }
     }
@@ -125,7 +120,7 @@ impl Store {
             return;
         };
         if let Err(error) = fs::remove_file(path) {
-            eprintln!("failed to remove {}: {error}", path.display());
+            log::warn!("failed to remove {}: {error}", path.display());
         } else if let Some(dir) = path.parent() {
             // Never recursively delete other files that may have been saved beside it.
             let _ = fs::remove_dir(dir);

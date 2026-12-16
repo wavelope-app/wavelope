@@ -2,8 +2,8 @@
 //! added by hand. A contact has a name and one address or more, its primary first, and what was a
 //! sender's: approved, in the news, blocked. An address is a row of `contact_addresses`, one
 //! contact's; a message that came in names the one it came from (`emails.from_address_id`), so its
-//! sender is that address's contact (`schema.rs`, 16). A new sender whose mail was marked spam is
-//! a spammer (`Contact::spam`, `schema.rs`, 20).
+//! sender is that address's contact (`schema.rs`, 16). A new sender whose mail I marked spam
+//! (`x`) is a spammer (`Contact::spam`, `schema.rs`, 20); the server's spam filter makes none.
 
 use std::sync::LazyLock;
 

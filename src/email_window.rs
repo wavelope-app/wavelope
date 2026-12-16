@@ -12,7 +12,6 @@ use gpui::{
 use crate::LogErr;
 use crate::compose::{ComposeKind, save_before_leaving};
 use crate::confirm::{self, Asking, Asks};
-use crate::debug_log;
 use crate::email_view::EmailView;
 use crate::hover_card::HoverCard;
 use crate::keys::*;
@@ -52,7 +51,7 @@ pub fn open(id: EmailId, cx: &mut App) {
         },
     );
     if result.log_err("open a window").is_some() {
-        debug_log(format_args!("opened email {id} in a new window"));
+        log::debug!("opened email {id} in a new window");
     }
 }
 
@@ -134,7 +133,7 @@ impl EmailWindow {
         if !save_before_leaving(Some(window), cx) {
             return;
         }
-        debug_log(format_args!("closed the window of email {}", self.id));
+        log::debug!("closed the window of email {}", self.id);
         window.remove_window();
     }
 
@@ -144,7 +143,7 @@ impl EmailWindow {
             && let Some(view) = &self.view
         {
             if let Err(error) = view.update(cx, |view, cx| view.reply(kind, window, cx)) {
-                eprintln!("can't write that reply: {error:#}");
+                log::error!("can't write that reply: {error:#}");
             }
             return;
         }

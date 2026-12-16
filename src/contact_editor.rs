@@ -336,7 +336,7 @@ impl ContactEditor {
         match mail::mail(cx).update(cx, |mail, cx| mail.save_contact(&edit, cx)) {
             Ok(id) => cx.emit(ContactEditorEvent::Saved(id)),
             Err(error) => {
-                crate::debug_log(format_args!("couldn't save the contact: {error}"));
+                log::warn!("couldn't save the contact: {error}");
                 self.error = Some(error.to_string().into());
                 cx.notify();
             }
@@ -380,7 +380,7 @@ impl ContactEditor {
                 match read {
                     Ok(image) => this.crop(image, window, cx),
                     Err(error) => {
-                        debug_log(format_args!("couldn't take the picture: {error}"));
+                        log::warn!("couldn't take the picture: {error}");
                         this.error = Some(error.into());
                     }
                 }
@@ -397,7 +397,7 @@ impl ContactEditor {
         let subscription = cx.subscribe_in(&crop, window, |this, _, event, window, cx| {
             match event {
                 PictureCropEvent::Done(png, side) => {
-                    debug_log(format_args!("took a picture: {side}×{side}"));
+                    log::info!("took a picture: {side}×{side}");
                     this.shown = Some(Arc::new(Image::from_bytes(ImageFormat::Png, png.clone())));
                     this.picture = PictureEdit::Set(png.clone());
                     this.error = None;
@@ -418,7 +418,7 @@ impl ContactEditor {
     fn remove_picture(&mut self, cx: &mut Context<Self>) {
         self.shown = None;
         self.picture = PictureEdit::Remove;
-        debug_log(format_args!("took the picture off"));
+        log::info!("took the picture off");
         cx.notify();
     }
 

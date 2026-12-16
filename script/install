@@ -1,0 +1,60 @@
+#!/usr/bin/env bash
+# Builds Waterway from this checkout (script/bundle) and installs it in /Applications, over the
+# one there. Installed, it opens on the database in ~/Library/Application Support/Waterway/
+# (made at its first launch) and logs to ~/Library/Logs/Waterway/Waterway.log, which
+# script/watch-log follows. A Waterway open from there is waited for to quit (⌘Q, which saves
+# what's being written), and opened again once the new build is in.
+#   script/install             build and install
+#   script/install --no-build  install the build there is (target/release/bundle.noindex/)
+#   script/install --to DIR    install in DIR instead of /Applications, to try the script:
+#                              nothing's opened again
+set -euo pipefail
+cd "$(dirname "$0")/.."
+usage="usage: script/install [--no-build] [--to DIR]"
+build=1
+to=/Applications
+reopen=1
+while (($#)); do
+  case "$1" in
+    --no-build) build=0 ;;
+    --to)
+      [[ $# -ge 2 && -d "$2" ]] || { echo "$usage: no folder ${2:-}" >&2; exit 2; }
+      to=$(cd "$2" && pwd)
+      reopen=0
+      shift
+      ;;
+    *) echo "$usage" >&2; exit 2 ;;
+  esac
+  shift
+done
+
+app="$PWD/target/release/bundle.noindex/Waterway.app"
+installed="$to/Waterway.app"
+[[ -w "$to" ]] || { echo "can't write in $to: an administrator's account can" >&2; exit 1; }
+((build)) && script/bundle
+[[ -d "$app" ]] || { echo "no $app: run without --no-build" >&2; exit 1; }
+
+# The installed Waterway's process, if it's running (its executable's path starts its command).
+running() { pgrep -f "$installed/Contents/MacOS/Waterway" >/dev/null; }
+was_open=0
+if running; then
+  was_open=1
+  echo "Waterway is open: quit it (⌘Q) and the new build goes in."
+  while running; do sleep 0.5; done
+fi
+
+# Copied beside it first, then swapped in, so a failed copy leaves the one there as it was.
+next="$to/.Waterway.app.installing"
+rm -rf "$next"
+ditto "$app" "$next"
+rm -rf "$installed"
+mv "$next" "$installed"
+/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister -f "$installed" >/dev/null 2>&1 || true
+plist="$installed/Contents/Info.plist"
+version=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "$plist" 2>/dev/null || echo "?")
+build=$(/usr/libexec/PlistBuddy -c 'Print :WaterwayBuild' "$plist" 2>/dev/null || echo "?")
+echo "installed $installed: $version, $build"
+if ((was_open && reopen)); then
+  open "$installed"
+  echo "opened it again"
+fi

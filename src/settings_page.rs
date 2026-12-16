@@ -68,6 +68,10 @@ pub struct SettingsPage {
     token: Entity<SecretField>,
     progress: Progress,
     account_error: Option<SharedString>,
+    /// What it says of the token the account syncs with, as it was logged last (for the tests).
+    said: Option<&'static str>,
+    /// The account's status line, as it was logged last (for the tests).
+    status: String,
     /// The check with the server, or connecting.
     _connecting: Option<Task<()>>,
     rules: Vec<Rule>,
@@ -142,10 +146,7 @@ impl SettingsPage {
         .filter_map(|(what, given)| given.then_some(what))
         .collect();
         if !given.is_empty() {
-            debug_log(format_args!(
-                "the environment gives the account's {}",
-                given.join(", ")
-            ));
+            log::info!("the environment gives the account's {}", given.join(", "));
         }
 
         Self {
@@ -154,6 +155,8 @@ impl SettingsPage {
             token,
             progress: Progress::Idle,
             account_error: None,
+            said: None,
+            status: String::new(),
             _connecting: None,
             rules,
             new_pattern,
@@ -218,10 +221,11 @@ impl SettingsPage {
             cx.notify();
             return;
         };
-        debug_log(format_args!(
+        log::info!(
             "checking the token for {} at {}",
-            account.username, account.server
-        ));
+            account.username,
+            account.server
+        );
         self.progress = Progress::Checking;
         self.account_error = None;
         let server = account.server.clone();
@@ -255,29 +259,35 @@ impl SettingsPage {
         &mut self,
         account: SyncAccount,
         save: Option<String>,
-        result: anyhow::Result<String>,
+        result: anyhow::Result<crate::jmap::Access>,
         cx: &mut Context<Self>,
     ) {
         self.progress = Progress::Idle;
-        if let Err(error) = result {
-            debug_log(format_args!(
-                "the server didn't take the token for {}: {error:#}",
-                account.username
-            ));
-            let refused = error.downcast_ref::<crate::jmap::Unauthorized>().is_some();
-            self.account_error = Some(if refused {
-                "The server refused the token.".into()
-            } else {
-                format!("Couldn't reach the server: {error:#}.").into()
-            });
-            cx.notify();
-            return;
+        let access = match result {
+            Ok(access) => access,
+            Err(error) => {
+                log::warn!(
+                    "the server didn't take the token for {}: {error:#}",
+                    account.username
+                );
+                self.account_error = Some(if error.is::<crate::jmap::Unauthorized>() {
+                    "The server refused the token.".into()
+                } else if error.is::<crate::jmap::NoMail>() {
+                    "This token can't read mail: make one with Email access.".into()
+                } else {
+                    format!("Couldn't reach the server: {error:#}.").into()
+                });
+                cx.notify();
+                return;
+            }
+        };
+        log::info!("the server took the token for {}", account.username);
+        if access.read_only {
+            log::warn!("the token for {} is read-only", account.username);
+        } else if !access.can_send {
+            log::warn!("the token for {} can't send mail", account.username);
         }
-        debug_log(format_args!(
-            "the server took the token for {}",
-            account.username
-        ));
-        let connecting = Connecting::new(cx.global::<Store>(), account, save);
+        let connecting = Connecting::new(cx.global::<Store>(), account, save, access);
         let Some(connecting) = connecting.log_err("read what's here") else {
             return;
         };
@@ -328,10 +338,18 @@ impl SettingsPage {
         }
         if let Some((_, status)) = crate::sync::status(cx) {
             let mut line = status.describe();
-            let waiting = cx.global::<Store>().pending_count().unwrap_or_default();
+            let store = cx.global::<Store>();
+            let waiting = store.pending_count().unwrap_or_default();
             if waiting > 0 {
                 let changes = if waiting == 1 { "change" } else { "changes" };
                 line.push_str(&format!(" · {waiting} {changes} to send"));
+            }
+            // Mail written here the server refused (or a token that can't send): each says why
+            // beside its sheet.
+            let refused = store.refused_sends().unwrap_or_default();
+            if refused > 0 {
+                let messages = if refused == 1 { "message" } else { "messages" };
+                line.push_str(&format!(" · {refused} {messages} not sent"));
             }
             return line;
         }
@@ -348,7 +366,7 @@ impl SettingsPage {
     }
 
     /// The account's fields, its status and Connect, in a box.
-    fn render_account(&self, theme: &Theme, cx: &mut Context<Self>) -> AnyElement {
+    fn render_account(&mut self, theme: &Theme, cx: &mut Context<Self>) -> AnyElement {
         let overrides = account::overrides(cx).clone();
         let can_connect = self.can_connect(cx);
         let error = self.account_error.clone();
@@ -365,17 +383,41 @@ impl SettingsPage {
             Some(_) => given("•".repeat(12), "WATERWAY_JMAP_TOKEN", theme),
             None => field_box(self.token.clone().into_any_element(), theme),
         };
+        let line = self.status_line(cx);
+        if line != self.status {
+            debug_log(format_args!("settings: {line}"));
+            self.status = line.clone();
+        }
         let status = div()
             .flex_1()
             .min_w_0()
             .text_size(ui_px(13.))
             .line_height(ui_px(18.))
-            .map(|this| match error {
+            .map(|this| match error.clone() {
                 Some(error) => this.text_color(theme.danger).child(error),
-                None => this
-                    .text_color(theme.secondary_text)
-                    .child(self.status_line(cx)),
+                None => this.text_color(theme.secondary_text).child(line),
             });
+        // What the token can't do, and what to make instead: under the status, on its own line.
+        let access = account::access(cx);
+        let limits = access.as_ref().and_then(account::limits);
+        let said = access.as_ref().map(|access| match access {
+            _ if access.read_only => "is read-only",
+            _ if !access.can_send => "can't send mail",
+            _ => "may do it all",
+        });
+        if said != self.said {
+            self.said = said;
+            if let Some(said) = said {
+                debug_log(format_args!("settings: the token {said}"));
+            }
+        }
+        let limits = limits.map(|limits| {
+            div()
+                .mt(px(2.))
+                .text_size(ui_px(13.))
+                .line_height(ui_px(18.))
+                .child(limits)
+        });
         let connect = can_connect.then(|| {
             ui::key_button("connect", "Connect", "↩", ButtonKind::Primary, theme)
                 .on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.connect(cx)))
@@ -411,7 +453,8 @@ impl SettingsPage {
                             .min_h(ui_px(34.))
                             .child(status)
                             .children(connect),
-                    ),
+                    )
+                    .children(limits),
             )
             .into_any_element()
     }
@@ -483,10 +526,7 @@ impl SettingsPage {
             cx.notify();
             return;
         }
-        debug_log(format_args!(
-            "added language rule {pattern} {}",
-            language.code()
-        ));
+        log::info!("added language rule {pattern} {}", language.code());
         self.new_pattern
             .update(cx, |field, cx| field.set_text("", 0, cx));
         window.focus(&self.new_pattern.focus_handle(cx), cx);
@@ -503,17 +543,14 @@ impl SettingsPage {
     fn remove_rule(&mut self, pattern: String, cx: &mut Context<Self>) {
         let result = cx.global::<Store>().remove_language_rule(&pattern);
         result.log_err(format_args!("remove the rule for {pattern}"));
-        debug_log(format_args!("removed language rule {pattern}"));
+        log::info!("removed language rule {pattern}");
         self.reload_rules(cx);
     }
 
     fn toggle_diacritics(&mut self, _: &ClickEvent, _: &mut Window, cx: &mut Context<Self>) {
         let on = !spelling::adds_diacritics(cx);
         spelling::set_adds_diacritics(on, cx);
-        debug_log(format_args!(
-            "diacritics as you type {}",
-            if on { "on" } else { "off" }
-        ));
+        log::info!("diacritics as you type {}", if on { "on" } else { "off" });
         cx.notify();
     }
 

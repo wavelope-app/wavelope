@@ -129,17 +129,30 @@ const TIMEOUT: Duration = Duration::from_secs(60);
 static RUNNING: AtomicBool = AtomicBool::new(false);
 static LOG: Mutex<Vec<String>> = Mutex::new(Vec::new());
 
-/// The token the tests' server takes (`check_account`).
+/// The token the tests' server takes (`check_account`): it may do everything.
 pub const GOOD_TOKEN: &str = "fmu1-good-token";
+/// Tokens it takes that may do less: one made without Email submission, one read-only, and one
+/// without Email (it has no account for mail, and is refused).
+pub const UNSENDING_TOKEN: &str = "fmu1-no-submission";
+pub const READ_ONLY_TOKEN: &str = "fmu1-read-only";
+pub const NO_MAIL_TOKEN: &str = "fmu1-no-mail";
 
 /// The tests' JMAP server, off screen, where nothing reaches the network (`account::check`): any
-/// server it would sign in to, with `GOOD_TOKEN` alone, as me@example.com.
-pub fn check_account(server: &str, token: &str) -> anyhow::Result<String> {
+/// server it would sign in to, as me@example.com, with `GOOD_TOKEN` or one that may do less.
+pub fn check_account(server: &str, token: &str) -> anyhow::Result<crate::jmap::Access> {
     crate::jmap::validate_server(server)?;
-    if token != GOOD_TOKEN {
-        return Err(crate::jmap::Unauthorized.into());
-    }
-    Ok("me@example.com".to_string())
+    let (can_send, read_only) = match token {
+        GOOD_TOKEN => (true, false),
+        UNSENDING_TOKEN => (false, false),
+        READ_ONLY_TOKEN => (false, true),
+        NO_MAIL_TOKEN => return Err(crate::jmap::NoMail.into()),
+        _ => return Err(crate::jmap::Unauthorized.into()),
+    };
+    Ok(crate::jmap::Access {
+        username: "me@example.com".to_string(),
+        can_send,
+        read_only,
+    })
 }
 
 /// Whether this process runs a scenario: the UI off screen (`crate::off_screen`).
@@ -331,6 +344,8 @@ fn find(name: &str) -> Option<Scenario> {
 /// This process runs scenario `name`, in `dir`: 0 if every check passed.
 fn scenario(name: &str, dir: &Path) -> i32 {
     RUNNING.store(true, Ordering::Relaxed);
+    // The app's lines reach the checks through the logger, and the scenario's log is its own.
+    crate::app_log::start(&dir.join("Waterway.log"));
     let run = find(name).expect("a scenario");
     let mut ui = Ui::start(dir, WITH_PREVIEW.contains(&name));
     match run(&mut ui) {
@@ -914,11 +929,17 @@ impl Ui {
     /// A message from `from` with `subject` comes in to the inbox, as the sync brings one in
     /// (`Store::insert_incoming`, then `mail::changed_on_server`). Returns its id.
     pub fn deliver(&mut self, from: &str, subject: &str) -> i64 {
+        self.deliver_to(crate::store::Mailbox::Inbox, from, subject)
+    }
+
+    /// A message from `from` with `subject` comes in to `mailbox`, as the sync brings in one the
+    /// server has there (Junk: its spam filter's). Returns its id.
+    pub fn deliver_to(&mut self, mailbox: crate::store::Mailbox, from: &str, subject: &str) -> i64 {
         let id = self.cx.update(|cx| {
             let id = cx
                 .global::<Store>()
                 .insert_incoming(&crate::store::Incoming {
-                    mailbox: crate::store::Mailbox::Inbox,
+                    mailbox,
                     thread: None,
                     seen: false,
                     from: crate::address::Address::new("", from),

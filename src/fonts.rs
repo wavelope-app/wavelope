@@ -30,6 +30,6 @@ pub fn load(cx: &mut App) {
         ),
     ];
     if let Err(error) = cx.text_system().add_fonts(fonts) {
-        eprintln!("Waterway couldn't load its fonts: {error:#}");
+        log::error!("Waterway couldn't load its fonts: {error:#}");
     }
 }

@@ -11,9 +11,10 @@ use chrono::Utc;
 use rusqlite::{Connection, params};
 use serde_json::{Value, json};
 
+use super::backfill::{Backfill, Pass};
 use super::*;
 use crate::spelling::Language;
-use crate::store::{Draft, ThreadState};
+use crate::store::{Draft, ThreadState, Unsent};
 
 struct Live {
     _dir: tempfile::TempDir,
@@ -23,6 +24,7 @@ struct Live {
     store: Store,
     /// Another client: the server, as another app changes it.
     other: Client,
+    token: String,
 }
 
 /// The server and the test account's token, if they're given (else the test is skipped).
@@ -32,8 +34,16 @@ fn server() -> Option<(String, String)> {
     Some((server, token))
 }
 
-/// test@example.com with the fixtures' mail, and a database synced with it once.
+/// test@example.com with the fixtures' mail, and a database synced with it once, all its mail
+/// brought in.
 fn live() -> Option<Live> {
+    let mut live = seeded()?;
+    live.cycle();
+    Some(live)
+}
+
+/// test@example.com with the fixtures' mail, and a new database that's to sync with it.
+fn seeded() -> Option<Live> {
     let (server, token) = server()?;
     let status = Command::new("script/stalwart")
         .args(["seed", "test"])
@@ -52,20 +62,59 @@ fn live() -> Option<Live> {
     let (mut engine, _heard) = Engine::new(path.clone(), account, token.clone());
     engine.store = Some(Store::open(&path).unwrap());
     let other = Client::connect(&server, &token).unwrap();
-    let mut live = Live {
+    Some(Live {
         _dir: dir,
         path,
         engine,
         store,
         other,
-    };
-    live.cycle();
-    Some(live)
+        token,
+    })
 }
 
 impl Live {
-    /// A pass of the sync, as a push or a poll starts one.
+    /// A pass of the sync, as a push or a poll starts one, then all of the server's mail that
+    /// isn't here yet, as the sync brings it in between passes.
     fn cycle(&mut self) {
+        self.pass();
+        self.rest();
+    }
+
+    /// The rest of the server's mail, a step at a time till it's all here: how many steps.
+    fn rest(&mut self) -> usize {
+        let mut steps = 0;
+        while self.engine.backfilling().unwrap().is_some() {
+            self.engine.backfill().unwrap();
+            steps += 1;
+            assert!(steps < 200, "it ends");
+        }
+        steps
+    }
+
+    /// The app quit and opened again: a new sync of the same database, as large in its steps.
+    fn restart(&mut self) {
+        let account = self.store.sync_account().unwrap().unwrap();
+        let (mut engine, _heard) = Engine::new(self.path.clone(), account, self.token.clone());
+        engine.store = Some(Store::open(&self.path).unwrap());
+        (engine.listing, engine.batch) = (self.engine.listing, self.engine.batch);
+        self.engine = engine;
+    }
+
+    /// The subjects of the server's messages here, newest first.
+    fn subjects(&self) -> Vec<String> {
+        let db = self.db();
+        let mut statement = db
+            .prepare(
+                "SELECT subject FROM emails WHERE jmap_id IS NOT NULL
+                 ORDER BY received_at DESC, id DESC",
+            )
+            .unwrap();
+        let rows = statement.query_map([], |row| row.get(0)).unwrap();
+        rows.map(Result::unwrap).collect()
+    }
+
+    /// A pass of the sync alone, as a push or a poll starts one.
+    fn pass(&mut self) {
         let client = self.engine.connect().unwrap();
         if self.engine.mailboxes.is_empty() {
             self.engine.refresh_mailboxes(&client).unwrap();
@@ -233,8 +282,11 @@ fn the_first_sync_brings_in_the_mail_its_threads_and_places() {
     );
     let prize = live.email("You won a prize", "received");
     assert_eq!(live.place(prize), Mailbox::Junk);
-    let spammer = live.store.sender_of(prize).unwrap().unwrap();
-    assert!(spammer.spam, "a new sender's mail come in as spam");
+    let sender = live.store.sender_of(prize).unwrap().unwrap();
+    assert!(
+        !sender.spam && !sender.approved,
+        "come in as spam, a new sender still: only x here makes a spammer"
+    );
 
     // The flowed text is joined; the HTML-only newsletter has its HTML, its remote images
     // counted; the inline image and the attachment are the server's blobs.
@@ -279,6 +331,274 @@ fn the_first_sync_brings_in_the_mail_its_threads_and_places() {
         live.store.pending_count().unwrap(),
         0,
         "nothing to tell the server"
+    );
+}
+
+#[test]
+#[ignore = "needs the local JMAP server: script/stalwart test"]
+fn all_the_mail_comes_in_a_batch_at_a_time_the_front_drawers_first_and_goes_on_after_a_quit() {
+    let Some(mut live) = seeded() else { return };
+    (live.engine.listing, live.engine.batch) = (4, 2);
+    // The first pass keeps the server's state and how much mail it has, and brings in none.
+    live.pass();
+    assert!(live.store.sync_value("email_state").unwrap().is_some());
+    assert_eq!(live.subjects(), [""; 0]);
+    assert_eq!(
+        Backfill::read(&live.store).unwrap(),
+        Backfill::start(Some(9))
+    );
+    let status = live.engine.bringing_in().unwrap();
+    assert_eq!(status.describe(), "Bringing in mail: 0 of 9 messages");
+
+    // The front drawers' first (the inbox's and the drafts), newest first, two to a step.
+    live.engine.backfill().unwrap();
+    assert_eq!(
+        live.subjects(),
+        ["Lunch next week?", "Hello from a stranger"],
+        "the newest two"
+    );
+    live.engine.backfill().unwrap();
+    live.engine.backfill().unwrap();
+    assert_eq!(
+        live.subjects(),
+        [
+            "Lunch next week?",
+            "Hello from a stranger",
+            "The plan, attached",
+            "Re: Chata cez víkend",
+            "This week in Rust: 3 new crates",
+            "Chata cez víkend",
+        ]
+    );
+    let at = |pass, position, found| Backfill {
+        pass,
+        position,
+        found,
+        total: Some(9),
+        done: false,
+    };
+    assert_eq!(
+        Backfill::read(&live.store).unwrap(),
+        at(Pass::Front, 6, true)
+    );
+    // Its end found (an empty page): all of the mail next, from its newest.
+    live.engine.backfill().unwrap();
+    assert_eq!(
+        Backfill::read(&live.store).unwrap(),
+        at(Pass::All, 0, false)
+    );
+    // A page of four, three of them here already: the one that isn't comes in.
+    live.engine.backfill().unwrap();
+    assert_eq!(Backfill::read(&live.store).unwrap(), at(Pass::All, 4, true));
+    assert_eq!(live.subjects().len(), 7);
+    assert!(live.subjects().contains(&"You won a prize".to_string()));
+    let status = live.engine.bringing_in().unwrap();
+    assert_eq!(status.describe(), "Bringing in mail: 7 of 9 messages");
+
+    // Quit, and opened again: it goes on from where it had got to.
+    live.restart();
+    assert_eq!(Backfill::read(&live.store).unwrap(), at(Pass::All, 4, true));
+    live.engine.backfill().unwrap();
+    assert_eq!(Backfill::read(&live.store).unwrap(), at(Pass::All, 8, true));
+    assert_eq!(live.subjects().len(), 8, "my answer to Jana, from Sent");
+    live.engine.backfill().unwrap();
+    assert_eq!(live.subjects().len(), 9, "the oldest, from the archive");
+    // The end of it all, then all of it gone through again: nothing was passed over.
+    live.engine.backfill().unwrap();
+    assert_eq!(
+        Backfill::read(&live.store).unwrap(),
+        at(Pass::Check, 0, false)
+    );
+    let status = live.engine.bringing_in().unwrap();
+    assert_eq!(status.describe(), "Checking that all the mail is here…");
+    assert_eq!(live.rest(), 4, "three pages and their end");
+    assert!(Backfill::read(&live.store).unwrap().done);
+    assert_eq!(live.engine.bringing_in(), None);
+    assert_eq!(live.subjects().len(), 9);
+
+    // As the first sync had it at once before: my answer in Jana's thread, she known for it,
+    // and nothing to tell the server.
+    let chata = live.email("Chata cez víkend", "received");
+    let mine = live.email("Re: Chata cez víkend", "sent");
+    assert_eq!(
+        live.store.thread_of(mine).unwrap(),
+        live.store.thread_of(chata).unwrap()
+    );
+    assert_eq!(live.place(chata), Mailbox::Inbox);
+    assert!(
+        live.store
+            .sender("jana@example.sk")
+            .unwrap()
+            .unwrap()
+            .approved
+    );
+    assert_eq!(live.store.pending_count().unwrap(), 0);
+    // A pass of the sync after it's done begins none of it again.
+    live.pass();
+    assert_eq!(live.engine.backfilling().unwrap(), None);
+}
+
+#[test]
+#[ignore = "needs the local JMAP server: script/stalwart test"]
+fn mail_passed_over_as_the_server_deletes_some_is_found_by_the_check() {
+    let Some(mut live) = seeded() else { return };
+    (live.engine.listing, live.engine.batch) = (2, 2);
+    live.pass();
+    // The front drawers' mail, then the first six of all of it: the prize among them, my
+    // answer to Jana and the oldest still to come.
+    let through = |live: &mut Live, pass: Pass, position: usize| {
+        for _ in 0..50 {
+            let progress = live
+                .engine
+                .backfilling()
+                .unwrap()
+                .expect("more to bring in");
+            if progress.pass == pass && progress.position == position {
+                return;
+            }
+            live.engine.backfill().unwrap();
+        }
+        panic!("never at {pass:?} {position}");
+    };
+    through(&mut live, Pass::All, 6);
+    assert_eq!(live.subjects().len(), 7);
+    let prize = live.email("You won a prize", "received");
+    // Deleted on the server, the prize moves every message after it up a place: my answer, the
+    // next to come, to where the pass has been.
+    live.call("Email/set", json!({"destroy": [live.jmap_id(prize)]}));
+    through(&mut live, Pass::Check, 0);
+    let sent = |live: &Live| {
+        let count: i64 = live
+            .db()
+            .query_row(
+                "SELECT count(*) FROM emails WHERE role = 'sent'",
+                [],
+                |row| row.get(0),
+            )
+            .unwrap();
+        count
+    };
+    assert_eq!(sent(&live), 0, "passed over");
+    assert!(
+        live.subjects().contains(&"Contract signed".to_string()),
+        "the oldest came"
+    );
+    // The check finds it, and is done again, finding no more.
+    live.rest();
+    assert_eq!(sent(&live), 1, "found by the check");
+    assert!(Backfill::read(&live.store).unwrap().done);
+    // What the server deleted goes with its changes, as ever.
+    live.pass();
+    assert!(live.store.email(prize).unwrap().is_none());
+    assert_eq!(live.subjects().len(), 8);
+}
+
+#[test]
+fn how_far_the_mail_has_come_in_is_kept_and_a_database_without_it_begins() {
+    let (_dir, store, engine, _heard) =
+        offline(jmap::test_session(&[jmap::CORE, jmap::MAIL], false));
+    // Before the first sync has kept its state, there's nothing to go on from.
+    assert_eq!(engine.backfilling().unwrap(), None);
+    assert_eq!(engine.bringing_in(), None);
+    // Synced before all of the mail was brought in (the newest 1,000 then): it begins.
+    store.set_sync_value("email_state", "s1").unwrap();
+    assert_eq!(engine.backfilling().unwrap(), Some(Backfill::start(None)));
+    assert_eq!(
+        engine.bringing_in().unwrap().describe(),
+        "Bringing in mail: 0 messages so far"
+    );
+
+    // Kept as it goes, and read back.
+    let mut progress = Backfill::start(Some(2255));
+    progress.position = 500;
+    progress.found = true;
+    progress.save(&store).unwrap();
+    assert_eq!(
+        store.sync_value("backfill").unwrap().unwrap(),
+        r#"{"pass":"front","position":500,"found":true,"total":2255,"done":false}"#
+    );
+    assert_eq!(engine.backfilling().unwrap(), Some(progress.clone()));
+    // What can't be read begins again (everything here is passed by, not fetched again), and
+    // is kept so.
+    store.set_sync_value("backfill", "half").unwrap();
+    assert_eq!(engine.backfilling().unwrap(), Some(Backfill::start(None)));
+    assert_eq!(
+        store.sync_value("backfill").unwrap().unwrap(),
+        r#"{"pass":"front","position":0,"found":false,"total":null,"done":false}"#
+    );
+
+    // The front drawers' pass is followed by all of it, whatever it found.
+    progress.pass_done();
+    let at = |pass, found| Backfill {
+        pass,
+        position: 0,
+        found,
+        total: Some(2255),
+        done: false,
+    };
+    assert_eq!(progress, at(Pass::All, false));
+    // All of it, having brought some in, is checked; a check that finds more is done again.
+    progress.found = true;
+    progress.position = 2255;
+    progress.pass_done();
+    assert_eq!(progress, at(Pass::Check, false));
+    progress.found = true;
+    progress.pass_done();
+    assert_eq!(progress, at(Pass::Check, false));
+    // A check that finds nothing ends it.
+    progress.pass_done();
+    assert!(progress.done);
+    progress.save(&store).unwrap();
+    assert_eq!(engine.backfilling().unwrap(), None);
+    assert_eq!(engine.bringing_in(), None, "up to date from then on");
+    // With everything here already (the server had no more), all of it gone through once is
+    // enough.
+    let mut progress = at(Pass::All, false);
+    progress.pass_done();
+    assert!(progress.done);
+}
+
+#[test]
+fn what_settings_says_while_the_mail_comes_in() {
+    let bringing = |here, total, checking| Status::BringingIn {
+        here,
+        total,
+        checking,
+    };
+    assert_eq!(
+        bringing(1250, Some(2255), false).describe(),
+        "Bringing in mail: 1,250 of 2,255 messages"
+    );
+    // More here than the server said (mail come in since): never more than there is.
+    assert_eq!(
+        bringing(12, Some(9), false).describe(),
+        "Bringing in mail: 9 of 9 messages"
+    );
+    assert_eq!(
+        bringing(50, None, false).describe(),
+        "Bringing in mail: 50 messages so far"
+    );
+    assert_eq!(
+        bringing(2255, Some(2255), true).describe(),
+        "Checking that all the mail is here…"
+    );
+}
+
+#[test]
+fn the_front_drawers_mail_is_asked_for_by_the_mailboxes_the_server_has() {
+    let (_dir, _store, mut engine, _heard) =
+        offline(jmap::test_session(&[jmap::CORE, jmap::MAIL], false));
+    assert_eq!(engine.front_filter(), None, "a server with none of them");
+    engine.ours.insert(Mailbox::Archive, "a".into());
+    engine.ours.insert(Mailbox::Inbox, "i".into());
+    assert_eq!(engine.front_filter(), Some(json!({"inMailbox": "i"})));
+    engine.ours.insert(Mailbox::Drafts, "d".into());
+    engine.ours.insert(Mailbox::Later, "l".into());
+    engine.ours.insert(Mailbox::Junk, "j".into());
+    assert_eq!(
+        engine.front_filter(),
+        Some(json!({"operator": "OR", "conditions": [
+            {"inMailbox": "i"}, {"inMailbox": "l"}, {"inMailbox": "d"}]}))
     );
 }
 
@@ -415,6 +735,31 @@ fn changes_on_the_server_come_here() {
         has(&first_there[0], "mailboxIds", &archive),
         "{first_there:?}"
     );
+
+    // Moved to Junk by another app (Nina's hello): in Spam here, and that's all. She's a new
+    // sender still, and her other mail stays in Sort through, here and on the server.
+    live.deliver(
+        "From: Nina Novak <nina@example.org>\nTo: test@example.com\nSubject: Hello again\n\
+         Message-ID: <nina-2@example.org>\nDate: Mon, 14 Dec 2026 09:30:00 +0000\n\n\
+         Saying hello again.\n",
+        &inbox,
+    );
+    live.cycle();
+    let again = live.email("Hello again", "received");
+    let junk = live.mailbox("junk");
+    live.update(
+        &live.jmap_id(hello),
+        json!({format!("mailboxIds/{inbox}"): null, format!("mailboxIds/{junk}"): true}),
+    );
+    live.cycle();
+    assert_eq!(live.place(hello), Mailbox::Junk);
+    let nina = live.store.sender_of(hello).unwrap().unwrap();
+    assert!(!nina.spam && !nina.approved, "a new sender still");
+    assert_eq!(live.place(again), Mailbox::Inbox, "her other mail stays");
+    assert_eq!(live.store.pending_count().unwrap(), 0, "nothing to tell");
+    let again_there = live.only_on_server("Hello again");
+    assert!(has(&again_there, "mailboxIds", &inbox), "{again_there}");
+    assert!(!has(&again_there, "mailboxIds", &junk), "{again_there}");
 }
 
 #[test]
@@ -605,6 +950,48 @@ fn mail_sent_here_is_sent_once_with_its_reply_headers() {
     assert_eq!(delivered_to_friend(&once["messageId"]), 1, "sent once");
 }
 
+#[test]
+#[ignore = "needs the local JMAP server: script/stalwart test"]
+fn a_message_the_server_refuses_says_why_till_its_sent() {
+    let Some(mut live) = live() else { return };
+    // Sent as an identity the account hasn't: the server won't send it.
+    live.store.set_sync_value("identity", "nobody").unwrap();
+    let id = live
+        .store
+        .save_draft(
+            None,
+            &draft("friend@example.com", "Not yet", "Held up.", None),
+            Utc::now(),
+        )
+        .unwrap();
+    live.store.send_draft(id, "", Utc::now()).unwrap();
+    let unsent = |live: &Live| live.store.email(id).unwrap().unwrap().unsent;
+    assert_eq!(unsent(&live), Some(Unsent::Waiting));
+    live.cycle();
+    let Some(Unsent::Refused { reason, retry_at }) = unsent(&live) else {
+        panic!("not sent: {:?}", unsent(&live));
+    };
+    assert!(!reason.is_empty());
+    assert!(
+        retry_at.is_some_and(|at| at > Utc::now()),
+        "tried again later"
+    );
+    assert_eq!(live.store.refused_sends().unwrap(), 1);
+    assert_eq!(live.place(id), Mailbox::Sent, "in Sent here still");
+
+    // Its identity put right, and tried again now: sent, once, and it says nothing more.
+    live.db()
+        .execute("DELETE FROM sync_state WHERE key = 'identity'", [])
+        .unwrap();
+    assert_eq!(live.store.retry_now().unwrap(), 1);
+    live.cycle();
+    assert_eq!(unsent(&live), None);
+    assert_eq!(live.store.pending_count().unwrap(), 0);
+    let sent = live.only_on_server("Not yet");
+    assert!(has(&sent, "mailboxIds", &live.mailbox("sent")), "{sent}");
+    assert_eq!(delivered_to_friend(&sent["messageId"]), 1, "sent once");
+}
+
 /// How many messages friend@example.com has with this Message-ID, once one has come (by a
 /// listing: Stalwart indexes headers for search a while after).
 fn delivered_to_friend(message_id: &Value) -> usize {
@@ -745,4 +1132,168 @@ fn restarting_sync_rechecks_the_messages_already_here() {
     live.engine.initial(&client).unwrap();
     assert!(live.store.email(gone).unwrap().is_none());
     assert!(live.store.email(kept).unwrap().unwrap().seen);
+}
+
+/// A new database syncing with me@example.com, and a sync of it signed in to nothing with
+/// `session`: for what it decides before a request (one that went would fail). And what it
+/// tells the app.
+fn offline(
+    session: jmap::Session,
+) -> (
+    tempfile::TempDir,
+    Store,
+    Engine,
+    async_channel::Receiver<Event>,
+) {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("mail.sqlite");
+    let store = Store::open(&path).unwrap();
+    let account = SyncAccount::new("http://127.0.0.1:9", "me@example.com");
+    store.set_sync_account(&account).unwrap();
+    let (mut engine, heard) = Engine::new(path.clone(), account, String::new());
+    engine.store = Some(Store::open(&path).unwrap());
+    engine.client = Some(Arc::new(Client::offline(session)));
+    (dir, store, engine, heard)
+}
+
+/// Whether the sync told the app its messages changed (and nothing else) since it was asked
+/// last.
+fn told_changed(heard: &async_channel::Receiver<Event>) -> bool {
+    let mut changed = false;
+    while let Ok(event) = heard.try_recv() {
+        changed |= matches!(event, Event::Changed);
+    }
+    changed
+}
+
+/// A message written here and sent to friend@example.com: what's queued for the server.
+fn sent_here(store: &Store) -> EmailId {
+    let to = "Friend <friend@example.com>";
+    let id = store
+        .save_draft(None, &draft(to, "Plans", "Saturday?", None), Utc::now())
+        .unwrap();
+    store.send_draft(id, "", Utc::now()).unwrap();
+    id
+}
+
+/// The queue's rows: their attempts, errors and next tries.
+fn queue(path: &std::path::Path) -> Vec<(String, u32, Option<String>, bool)> {
+    let db = Connection::open(path).unwrap();
+    let mut statement = db
+        .prepare("SELECT change, attempts, last_error, retry_at IS NOT NULL FROM pending_changes")
+        .unwrap();
+    let rows = statement
+        .query_map([], |row| {
+            Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?))
+        })
+        .unwrap();
+    rows.map(Result::unwrap).collect()
+}
+
+#[test]
+fn a_read_only_account_tries_none_of_the_changes_made_here() {
+    let (dir, store, mut engine, heard) = offline(jmap::test_session(
+        &[jmap::CORE, jmap::MAIL, jmap::SUBMISSION],
+        true,
+    ));
+    let id = sent_here(&store);
+    let before = queue(&dir.path().join("mail.sqlite"));
+    assert!(!before.is_empty());
+    assert_eq!(
+        store.email(id).unwrap().unwrap().unsent,
+        Some(Unsent::Waiting)
+    );
+    // A request would fail (nothing's on loopback's port 9): none goes.
+    engine.send_changes().unwrap();
+    let after = queue(&dir.path().join("mail.sqlite"));
+    assert_eq!(after.len(), before.len(), "all still queued");
+    for (change, attempts, error, retry) in &after {
+        assert_eq!((*attempts, *retry), (0, false), "{change}: untried");
+        let held = (change == "send").then_some("the token is read-only");
+        assert_eq!(error.as_deref(), held, "{change}");
+    }
+    assert_eq!(store.next_retry().unwrap(), None, "nothing to wake it");
+    // The message says it isn't sent, and why; the views are told, once.
+    assert_eq!(
+        store.email(id).unwrap().unwrap().unsent,
+        Some(Unsent::Refused {
+            reason: "the token is read-only".into(),
+            retry_at: None
+        })
+    );
+    assert_eq!(store.refused_sends().unwrap(), 1);
+    assert!(told_changed(&heard));
+    engine.send_changes().unwrap();
+    assert!(!told_changed(&heard), "nothing new to say");
+}
+
+#[test]
+fn a_token_that_cant_send_keeps_the_message_saying_why() {
+    let (dir, store, mut engine, heard) =
+        offline(jmap::test_session(&[jmap::CORE, jmap::MAIL], false));
+    let id = sent_here(&store);
+    engine.send_changes().unwrap();
+    let queued = queue(&dir.path().join("mail.sqlite"));
+    let send = (queued.iter())
+        .find(|(change, ..)| change == "send")
+        .expect("the send still queued");
+    assert_eq!(send.2.as_deref(), Some("the token can't send mail"));
+    assert!(send.3, "tried again later");
+    let retry = store.next_retry().unwrap().expect("a next try");
+    assert!(
+        retry > Utc::now() + chrono::Duration::minutes(59),
+        "in an hour"
+    );
+    // The message reads as not sent, saying why and when it's tried again; the views are told.
+    let Some(Unsent::Refused { reason, retry_at }) = store.email(id).unwrap().unwrap().unsent
+    else {
+        panic!("not sent");
+    };
+    assert_eq!(reason, "the token can't send mail");
+    assert_eq!(retry_at, Some(retry));
+    assert!(told_changed(&heard));
+    // A new token may: it's due now.
+    assert_eq!(store.retry_now().unwrap(), 1);
+    assert_eq!(store.next_retry().unwrap(), None);
+    assert_eq!(store.due_changes(Utc::now(), 10).unwrap().len(), 1);
+}
+
+#[test]
+fn without_an_identity_to_read_the_username_is_my_address() {
+    let mut session = jmap::test_session(&[jmap::CORE, jmap::MAIL], false);
+    session.username = "test@example.com".into();
+    let (_dir, store, engine, _heard) = offline(session.clone());
+    let client = Client::offline(session);
+    let me = store.identity().unwrap();
+    assert_eq!(me.email, "me@example.com");
+    // A token that can't send asks for none (`Identity/get` is sending's).
+    engine
+        .who_i_am(&client, &jmap::Responses::of(Vec::new()))
+        .unwrap();
+    let me = store.identity().unwrap();
+    assert_eq!(me.email, "test@example.com", "mine: my own mail is");
+    assert_eq!(engine.store().sync_value("identity").unwrap(), None);
+
+    // A username that isn't an address leaves me as I am.
+    let mut session = jmap::test_session(&[jmap::CORE, jmap::MAIL], false);
+    session.username = "test".into();
+    engine
+        .who_i_am(&Client::offline(session), &jmap::Responses::of(Vec::new()))
+        .unwrap();
+    assert_eq!(store.identity().unwrap().email, "test@example.com");
+
+    // An identity read is who I am, its name too.
+    let identities = json!({"state": "1", "list": [
+        {"id": "i1", "name": "Me", "email": "me@example.com"}]});
+    let answers = jmap::Responses::of(vec![("Identity/get".into(), identities, "i".into())]);
+    engine.who_i_am(&client, &answers).unwrap();
+    let me = store.identity().unwrap();
+    assert_eq!(
+        (me.name.as_str(), me.email.as_str()),
+        ("Me", "me@example.com")
+    );
+    assert_eq!(
+        engine.store().sync_value("identity").unwrap().as_deref(),
+        Some("i1")
+    );
 }
