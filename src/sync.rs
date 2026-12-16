@@ -13,19 +13,21 @@
 //!
 //! The app hears of it through a channel drained on the main thread (`start`): one
 //! `MailEvent::Changed` for each batch, and the sync's status for Settings. The account is the
-//! database's (`Store::sync_account`), its token in the Keychain (`token`), or
-//! `WATERWAY_JMAP_TOKEN` (the e2e test's).
+//! database's (`Store::sync_account`), its token in the Keychain, or the environment's
+//! (`account.rs`). Connecting another account in Settings, or another token, stops it (`stop`:
+//! its thread finishes what it's doing, and nothing after) and starts it again.
 
 use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, AtomicI64, Ordering};
 use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender, channel};
 use std::sync::{Arc, Mutex};
+use std::thread::JoinHandle;
 use std::time::Duration;
 
 use anyhow::{Context as _, Result, bail};
 use chrono::{DateTime, Utc};
-use gpui::{App, Global};
+use gpui::{App, AppContext as _, Global, Subscription, Task};
 use serde_json::{Map, Value, json};
 
 use crate::LogErr as _;
@@ -95,7 +97,21 @@ enum Wake {
     Local,
     /// The server pushed a change.
     Server,
+    /// It's to stop (`stop`).
+    Stop,
 }
+
+/// The sync was stopped (`stop`) while it worked: it does nothing more.
+#[derive(Debug)]
+struct Stopped;
+
+impl std::fmt::Display for Stopped {
+    fn fmt(&self, f: &mut std::fmt::Formatter) -> std::fmt::Result {
+        f.write_str("the sync was stopped")
+    }
+}
+
+impl std::error::Error for Stopped {}
 
 /// The app's hold on the sync: a gpui global.
 pub struct Sync {
@@ -104,34 +120,22 @@ pub struct Sync {
     pub status: Status,
     /// The session, once it's connected: for downloads (`client`).
     client: Arc<Mutex<Option<Arc<Client>>>>,
+    /// Set to stop its thread (`stop`), which is joined then. None off screen, where nothing
+    /// reaches the network.
+    stop: Arc<AtomicBool>,
+    thread: Option<JoinHandle<()>>,
+    /// What hears from it, and what pokes it after anything done here: gone with it.
+    _heard: Task<()>,
+    _poke: Subscription,
 }
 
 impl Global for Sync {}
 
-/// The token for `account`: `WATERWAY_JMAP_TOKEN`, or the Keychain's (service "Waterway:
-/// SERVER", account USERNAME, as `script/stalwart` and README.md put it there).
-pub fn token(account: &SyncAccount) -> Result<String> {
-    if let Some(token) = std::env::var_os("WATERWAY_JMAP_TOKEN") {
-        return Ok(token.to_string_lossy().into_owned());
-    }
-    let service = format!("Waterway: {}", account.server);
-    let bytes = security_framework::passwords::get_generic_password(&service, &account.username)
-        .with_context(|| {
-            format!(
-                "no token in the Keychain for {} (service \"{service}\")",
-                account.username
-            )
-        })?;
-    String::from_utf8(bytes).context("the token in the Keychain isn't text")
-}
-
-/// Starts syncing the database at `path` with its account, if it has one (not off screen, where
-/// nothing reaches the network).
+/// Starts syncing the database at `path` with its account, if it has one
+/// (`account::syncs_with`). Off screen, where nothing reaches the network, it only says so: it's
+/// connecting, for good.
 pub fn start(path: PathBuf, cx: &mut App) {
-    if crate::off_screen() {
-        return;
-    }
-    let account = match cx.global::<Store>().sync_account() {
+    let account = match crate::account::syncs_with(cx) {
         Ok(Some(account)) => account,
         Ok(None) => return,
         Err(error) => {
@@ -142,13 +146,17 @@ pub fn start(path: PathBuf, cx: &mut App) {
     let (engine, heard) = Engine::new(path, account.clone(), String::new());
     let wake = engine.wake.clone();
     let client = engine.shared.clone();
-    let status = match token(&account) {
+    let stop = engine.stop.clone();
+    let mut thread = None;
+    let status = match crate::account::token(&account, cx) {
+        Ok(_) if crate::off_screen() => Status::Connecting,
         Ok(token) => {
             let engine = Engine { token, ..engine };
-            std::thread::Builder::new()
+            let started = std::thread::Builder::new()
                 .name("sync".into())
                 .spawn(move || engine.run())
                 .expect("failed to start the sync");
+            thread = Some(started);
             Status::Connecting
         }
         Err(error) => {
@@ -156,17 +164,14 @@ pub fn start(path: PathBuf, cx: &mut App) {
             Status::SignIn(format!("{error:#}"))
         }
     };
-    cx.set_global(Sync {
-        wake,
-        account,
-        status,
-        client,
-    });
+    debug_log(format_args!(
+        "sync: started for {} at {}",
+        account.username, account.server
+    ));
     // Anything done here may have changes for the server.
     let mail = crate::mail::mail(cx);
-    cx.subscribe(&mail, |_, _: &crate::mail::MailEvent, cx| poke(cx))
-        .detach();
-    cx.spawn(async move |cx| {
+    let poke = cx.subscribe(&mail, |_, _: &crate::mail::MailEvent, cx| poke(cx));
+    let heard = cx.spawn(async move |cx| {
         while let Ok(event) = heard.recv().await {
             cx.update(|cx| match event {
                 Event::Changed => crate::mail::changed_on_server(cx),
@@ -185,8 +190,44 @@ pub fn start(path: PathBuf, cx: &mut App) {
                 }
             });
         }
+    });
+    cx.set_global(Sync {
+        wake,
+        account,
+        status,
+        client,
+        stop,
+        thread,
+        _heard: heard,
+        _poke: poke,
+    });
+}
+
+/// Stops the sync, if it's running: it finishes the request or batch it's in, and does nothing
+/// after. The task is done once its thread is, and nothing of it writes to the database then.
+pub fn stop(cx: &mut App) -> Task<()> {
+    if !cx.has_global::<Sync>() {
+        return Task::ready(());
+    }
+    let sync = cx.remove_global::<Sync>();
+    sync.stop.store(true, Ordering::Relaxed);
+    sync.wake.send(Wake::Stop).ok();
+    if let Ok(mut shared) = sync.client.lock() {
+        *shared = None;
+    }
+    debug_log(format_args!("sync: stopping for {}", sync.account.username));
+    let thread = sync.thread;
+    cx.background_spawn(async move {
+        if let Some(thread) = thread {
+            thread.join().ok();
+        }
     })
-    .detach();
+}
+
+/// Where the sync is, for Settings: none without one.
+pub fn status(cx: &App) -> Option<(&SyncAccount, &Status)> {
+    cx.try_global::<Sync>()
+        .map(|sync| (&sync.account, &sync.status))
 }
 
 /// Wakes the sync: something was done here.
@@ -222,6 +263,8 @@ struct Engine {
     events: async_channel::Sender<Event>,
     wake: Sender<Wake>,
     woken: Receiver<Wake>,
+    /// Set when it's to stop (`stop`): checked between requests and batches.
+    stop: Arc<AtomicBool>,
     push: Option<Push>,
     /// The server's mailboxes that are ours, by their ids there, and ours by theirs.
     map: HashMap<String, Mailbox>,
@@ -458,6 +501,7 @@ impl Engine {
             events,
             wake,
             woken,
+            stop: Arc::new(AtomicBool::new(false)),
             push: None,
             map: HashMap::new(),
             ours: HashMap::new(),
@@ -476,6 +520,14 @@ impl Engine {
         self.events.send_blocking(event).ok();
     }
 
+    /// Fails once it's to stop (`stop`): what it's doing goes no further.
+    fn go_on(&self) -> Result<()> {
+        if self.stop.load(Ordering::Relaxed) {
+            return Err(Stopped.into());
+        }
+        Ok(())
+    }
+
     fn run(mut self) {
         match Store::open(&self.path) {
             Ok(store) => self.store = Some(store),
@@ -487,6 +539,9 @@ impl Engine {
         let mut backoff = BACKOFF.0;
         let mut wake = Some(Wake::Server);
         loop {
+            if self.go_on().is_err() {
+                return;
+            }
             let result = match wake {
                 // Only what was done here: the server's changes come with a push or a poll.
                 Some(Wake::Local) if self.client.is_some() => self.send_changes(),
@@ -512,6 +567,7 @@ impl Engine {
                         None => poll,
                     }
                 }
+                Err(error) if error.downcast_ref::<Stopped>().is_some() => return,
                 Err(error) => {
                     let unauthorized = error.downcast_ref::<jmap::Unauthorized>().is_some();
                     debug_log(format_args!("sync: failed: {error:#}"));
@@ -569,6 +625,7 @@ impl Engine {
         if let Some(client) = &self.client {
             return Ok(client.clone());
         }
+        self.go_on()?;
         self.tell(Event::Status(Status::Connecting));
         let client = Arc::new(Client::connect(&self.account.server, &self.token)?);
         debug_log(format_args!(
@@ -714,6 +771,7 @@ impl Engine {
     /// Brings in the messages `ids` from the server (whole), then those `updated` (their place
     /// and keywords). Missing copies are removed before the batch is applied.
     fn bring_in(&mut self, client: &Client, ids: &[String], updated: &[String]) -> Result<usize> {
+        self.go_on()?;
         let mut calls = Vec::new();
         if !ids.is_empty() {
             calls.push(call(
@@ -822,6 +880,7 @@ impl Engine {
     /// a page at a time. Advance the state only after all batches on the page succeed.
     fn pull(&mut self, client: &Client) -> Result<()> {
         loop {
+            self.go_on()?;
             let store = self.store();
             let since = store
                 .sync_value("email_state")?
@@ -933,6 +992,7 @@ impl Engine {
         let running = Arc::new(AtomicBool::new(true));
         let heard = Arc::new(AtomicI64::new(now));
         let wake = self.wake.clone();
+        let stop = self.stop.clone();
         let client = client.clone();
         let (thread_running, thread_heard) = (running.clone(), heard.clone());
         let started = std::thread::Builder::new()
@@ -944,6 +1004,10 @@ impl Engine {
                     };
                     debug_log(format_args!("sync: listening for the server's changes"));
                     while let Some(event) = events.next()? {
+                        // Stopped: the stream goes with the sync (within a ping).
+                        if stop.load(Ordering::Relaxed) {
+                            return Ok(());
+                        }
                         thread_heard.store(Utc::now().timestamp(), Ordering::Relaxed);
                         if let Some(change) = event
                             && change.changed.get(&client.account).is_some_and(|types| {
@@ -978,6 +1042,7 @@ impl Engine {
         let mut sent_any = false;
         let mut tried: HashSet<i64> = HashSet::new();
         loop {
+            self.go_on()?;
             let due: Vec<Pending> = self
                 .store()
                 .due_changes(Utc::now(), client.max_set().min(BATCH))?

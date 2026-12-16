@@ -1,6 +1,7 @@
 //! Waterway: a JMAP email client for macOS. Everything works against the local SQLite database,
 //! which starts with sample mail; syncing with a JMAP server is optional.
 
+mod account;
 mod address;
 mod attachments;
 mod avatars;
@@ -48,6 +49,7 @@ mod query;
 mod rich;
 mod root;
 mod sample;
+mod secret_field;
 mod settings_page;
 mod shake;
 mod spelling;
@@ -94,6 +96,10 @@ struct Args {
     /// Sync with this JMAP server (`sync.rs`), as `user`: a new database, without sample mail.
     server: Option<String>,
     user: Option<String>,
+    /// The account the environment names (`account::Overrides`): a new database syncs with it,
+    /// as with `server` and `user`; one with mail or another account is left as it is (Settings
+    /// says so).
+    env_account: Option<store::SyncAccount>,
 }
 
 impl Args {
@@ -102,7 +108,7 @@ impl Args {
     /// (`mail_file.rs`); `--preview` adds the preview's threads to it and gives some of its
     /// contacts macOS's account pictures; `--my-picture FILE` gives me that one, and
     /// `--my-signatures FILE` those. `--server URL --user NAME` syncs it with a JMAP server, its
-    /// token in the Keychain (`sync::token`).
+    /// token in the Keychain (`account::token`).
     fn parse(args: impl Iterator<Item = std::ffi::OsString>) -> anyhow::Result<Self> {
         let mut options = Self {
             database: Store::default_path(),
@@ -113,6 +119,7 @@ impl Args {
             my_signatures: None,
             server: None,
             user: None,
+            env_account: None,
         };
         let mut args = args;
         while let Some(arg) = args.next() {
@@ -153,10 +160,22 @@ impl Args {
     fn open(&self) -> anyhow::Result<Store> {
         let store = Store::open(&self.database)?;
         store.in_transaction(|store| {
+            let new = store.setting("initialized")?.is_none();
             if let Some((server, username)) = self.server.clone().zip(self.user.clone()) {
                 store.set_sync_account(&store::SyncAccount { server, username })?;
+            } else if let Some(account) = &self.env_account
+                && new
+                && store.sync_account()?.is_none()
+                && store.mail_here()?.is_empty()
+            {
+                // A server the account can't have leaves the database as it is: Settings says.
+                let set = store.set_sync_account(account);
+                set.log_err(format_args!(
+                    "sync with {} at {}",
+                    account.username, account.server
+                ));
             }
-            if store.setting("initialized")?.is_some() {
+            if !new {
                 if self.mail.is_some() {
                     eprintln!("--mail fills only a new database: this one has mail already");
                 }
@@ -271,8 +290,12 @@ fn main() {
     if std::env::args().nth(1).as_deref() == Some("--ui-tests") {
         std::process::exit(ui_tests::run(std::env::args().skip(2).collect()));
     }
+    let overrides = account::Overrides::from_env();
     let store = Args::parse(std::env::args_os().skip(1))
-        .and_then(|args| args.open())
+        .and_then(|mut args| {
+            args.env_account = overrides.account();
+            args.open()
+        })
         .unwrap_or_else(|error| {
             eprintln!("Waterway can't start: {error:#}");
             std::process::exit(1);
@@ -281,6 +304,7 @@ fn main() {
     gpui_platform::application()
         .with_assets(theme::Assets)
         .run(move |cx: &mut App| {
+            cx.set_global(overrides);
             init(store, cx);
             keys::let_shift_option_tab_through();
             input_log::start(cx);
@@ -355,6 +379,7 @@ fn init(store: Store, cx: &mut App) {
     mail_list::bind_keys(cx);
     contact_list::bind_keys(cx);
     contact_editor::bind_keys(cx);
+    settings_page::bind_keys(cx);
     picture_crop::bind_keys(cx);
     compose::bind_keys(cx);
     confirm::bind_keys(cx);
@@ -490,6 +515,37 @@ mod startup_tests {
     }
 
     #[test]
+    fn the_environments_account_syncs_a_new_database_and_leaves_others_as_they_are() {
+        let dir = tempfile::tempdir().unwrap();
+        let account = store::SyncAccount::new("http://127.0.0.1:18080", "e2e@example.com");
+        let open = |name: &str, env_account: Option<&store::SyncAccount>| {
+            let mut args = Args::parse(
+                ["--db", dir.path().join(name).to_str().unwrap()]
+                    .into_iter()
+                    .map(Into::into),
+            )
+            .unwrap();
+            args.env_account = env_account.cloned();
+            args.open().unwrap()
+        };
+        let synced = open("new.sqlite", Some(&account));
+        assert_eq!(synced.sync_account().unwrap(), Some(account.clone()));
+        assert!(synced.is_empty().unwrap(), "no sample mail");
+        drop(synced);
+        let again = open("new.sqlite", Some(&account));
+        assert_eq!(again.sync_account().unwrap(), Some(account.clone()));
+
+        drop(open("sample.sqlite", None));
+        let sample = open("sample.sqlite", Some(&account));
+        assert_eq!(sample.sync_account().unwrap(), None, "its mail stays");
+        assert!(!sample.is_empty().unwrap());
+
+        let bad = store::SyncAccount::new("ftp://example.com", "e2e@example.com");
+        let refused = open("bad.sqlite", Some(&bad));
+        assert_eq!(refused.sync_account().unwrap(), None, "opened anyway");
+    }
+
+    #[test]
     fn my_picture_and_signatures_are_given_with_the_sample_mail_or_a_files() {
         let dir = tempfile::tempdir().unwrap();
         let picture = dir.path().join("avatar.jpg");
@@ -516,6 +572,7 @@ mod startup_tests {
                 my_signatures: Some(mine.1.clone()),
                 server: None,
                 user: None,
+                env_account: None,
             };
             let store = args.open().unwrap();
             let pictured = store.me().unwrap().unwrap().has_picture;
@@ -557,6 +614,7 @@ mod startup_tests {
             my_signatures: None,
             server: None,
             user: None,
+            env_account: None,
         };
         assert!(args.open().is_err());
         let store = Store::open(&args.database).unwrap();

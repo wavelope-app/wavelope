@@ -35,7 +35,8 @@ pub use mailbox::Mailbox;
 pub use model::*;
 pub use settings::signature_text;
 pub use sync::{
-    Imported, Outgoing, Pending, ServerAttachment, ServerEmail, SyncAccount, remote_images,
+    Imported, MailHere, Outgoing, Pending, ServerAttachment, ServerEmail, SyncAccount,
+    remote_images,
 };
 
 pub use changes::Change;

@@ -1,0 +1,244 @@
+//! The account the database syncs with, as Settings' Account sets it (`settings_page.rs`): the
+//! JMAP server, the username, and an API token, kept in the Keychain (service "Waterway: SERVER",
+//! account USERNAME), never in a file. `WATERWAY_JMAP_SERVER`, `WATERWAY_JMAP_USER` and
+//! `WATERWAY_JMAP_TOKEN` override them, for the tests (`Overrides`): Settings shows what they
+//! give and doesn't let it be changed.
+//!
+//! Connecting checks the token with the server first (`check`), then saves it, stops the sync
+//! (`sync::stop`) and starts it again with the account. A database with mail of its own (the
+//! sample's, a file's, another account's) has it replaced (`Store::replace_account`), once the
+//! question over the page is answered (`Connecting::replaces`, `confirm::Words::replace_mail`):
+//! the main window starts over then, on Settings, and the others close.
+
+use std::collections::HashMap;
+use std::sync::{LazyLock, Mutex};
+
+use anyhow::{Context as _, Result};
+use gpui::{App, Global, Task};
+
+use crate::store::{MailHere, Store, SyncAccount};
+use crate::{LogErr as _, debug_log};
+
+/// What the environment says of the account, each read once as the app starts: they win over
+/// what Settings has, which shows them and doesn't let them be changed.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Overrides {
+    /// `WATERWAY_JMAP_SERVER`.
+    pub server: Option<String>,
+    /// `WATERWAY_JMAP_USER`.
+    pub user: Option<String>,
+    /// `WATERWAY_JMAP_TOKEN`: signs in instead of the Keychain's.
+    pub token: Option<String>,
+}
+
+impl Global for Overrides {}
+
+static NONE: Overrides = Overrides {
+    server: None,
+    user: None,
+    token: None,
+};
+
+impl Overrides {
+    pub fn from_env() -> Self {
+        let var = |name: &str| {
+            let value = std::env::var(name).ok()?;
+            let value = value.trim();
+            (!value.is_empty()).then(|| value.to_string())
+        };
+        Self {
+            server: var("WATERWAY_JMAP_SERVER"),
+            user: var("WATERWAY_JMAP_USER"),
+            token: var("WATERWAY_JMAP_TOKEN"),
+        }
+    }
+
+    /// The account they name: the server and the user, together.
+    pub fn account(&self) -> Option<SyncAccount> {
+        Some(SyncAccount::new(self.server.as_ref()?, self.user.as_ref()?))
+    }
+}
+
+/// The app's (none without the global: off screen, until a test gives some).
+pub fn overrides(cx: &App) -> &Overrides {
+    cx.try_global::<Overrides>().unwrap_or(&NONE)
+}
+
+/// The account the database syncs with now: its own; but if the environment names another, none
+/// (Settings says so, and Connect replaces its mail with that account's).
+pub fn syncs_with(cx: &App) -> Result<Option<SyncAccount>> {
+    let stored = cx.global::<Store>().sync_account()?;
+    Ok(match overrides(cx).account() {
+        Some(named) => stored.filter(|stored| *stored == named),
+        None => stored,
+    })
+}
+
+// MARK: The Keychain
+
+/// The Keychain's code for an item that isn't there.
+const NOT_FOUND: i32 = -25300;
+
+/// Off screen, the Keychain is this: the tests never touch the Mac's.
+static OFF_SCREEN: LazyLock<Mutex<HashMap<(String, String), String>>> =
+    LazyLock::new(Default::default);
+
+/// Where `account`'s token is: the service, as `script/stalwart` and README.md have it too.
+fn service(account: &SyncAccount) -> String {
+    format!("Waterway: {}", account.server)
+}
+
+/// The token kept for `account`, if there is one.
+fn saved_token(account: &SyncAccount) -> Result<Option<String>> {
+    if crate::off_screen() {
+        let saved = OFF_SCREEN.lock().unwrap();
+        return Ok(saved
+            .get(&(service(account), account.username.clone()))
+            .cloned());
+    }
+    let service = service(account);
+    match security_framework::passwords::get_generic_password(&service, &account.username) {
+        Ok(bytes) => Ok(Some(
+            String::from_utf8(bytes).context("the token in the Keychain isn't text")?,
+        )),
+        Err(error) if error.code() == NOT_FOUND => Ok(None),
+        Err(error) => Err(error).with_context(|| format!("read the Keychain's \"{service}\"")),
+    }
+}
+
+/// Keeps `token` for `account`, in place of one there.
+fn save_token(account: &SyncAccount, token: &str) -> Result<()> {
+    if crate::off_screen() {
+        let key = (service(account), account.username.clone());
+        OFF_SCREEN.lock().unwrap().insert(key, token.to_string());
+    } else {
+        let service = service(account);
+        security_framework::passwords::set_generic_password(
+            &service,
+            &account.username,
+            token.as_bytes(),
+        )
+        .with_context(|| format!("save the token in the Keychain (\"{service}\")"))?;
+    }
+    debug_log(format_args!(
+        "saved the token for {} in the Keychain",
+        account.username
+    ));
+    Ok(())
+}
+
+/// The token to sign in to `account` with: the environment's, or the Keychain's.
+pub fn token(account: &SyncAccount, cx: &App) -> Result<String> {
+    if let Some(token) = &overrides(cx).token {
+        return Ok(token.clone());
+    }
+    saved_token(account)?.with_context(|| {
+        format!(
+            "No token in the Keychain for {}: paste one here",
+            account.username
+        )
+    })
+}
+
+// MARK: Connecting
+
+/// Signs in to `server` with `token`, as the sync does: the session's username, or why not
+/// (`jmap::Unauthorized`, the token refused). It waits for the network: off the main thread.
+/// Off screen, the tests' server answers (`ui_tests::check_account`).
+pub fn check(server: &str, token: &str) -> Result<String> {
+    #[cfg(feature = "ui-tests")]
+    if crate::off_screen() {
+        return crate::ui_tests::check_account(server, token);
+    }
+    let client = crate::jmap::Client::connect(server, token)?;
+    Ok(client.session.username.clone())
+}
+
+/// Connecting `account`, its token checked with the server.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Connecting {
+    pub account: SyncAccount,
+    /// The token typed, to keep in the Keychain (none: the one there, or the environment's).
+    pub token: Option<String>,
+    /// The account the database syncs with now, if another.
+    pub previous: Option<SyncAccount>,
+    /// What's here that `account`'s mail replaces, asked about first: none for the account it
+    /// syncs with already, or a new database.
+    pub replaces: Option<MailHere>,
+}
+
+impl Connecting {
+    pub fn new(store: &Store, account: SyncAccount, token: Option<String>) -> Result<Self> {
+        let stored = store.sync_account()?;
+        let here = store.mail_here()?;
+        let replaces = match &stored {
+            Some(stored) if *stored == account => None,
+            None if here.is_empty() => None,
+            _ => Some(here),
+        };
+        Ok(Self {
+            previous: stored.filter(|stored| *stored != account),
+            account,
+            token,
+            replaces,
+        })
+    }
+}
+
+/// Connects: keeps the token in the Keychain (failing there, nothing else happens), stops the
+/// sync, and once it has stopped makes the database sync with the account, its mail replaced if
+/// it must be (`Connecting::replaces`, asked already), and starts the sync again: the account's,
+/// or the one there was if that failed. The task is done then.
+pub fn connect(connecting: Connecting, cx: &mut App) -> Task<Result<()>> {
+    if let Some(token) = &connecting.token
+        && let Err(error) = save_token(&connecting.account, token)
+    {
+        return Task::ready(Err(error));
+    }
+    let stopped = crate::sync::stop(cx);
+    cx.spawn(async move |cx| {
+        stopped.await;
+        cx.update(|cx| {
+            let result = take_over(&connecting, cx);
+            if let Some(path) = cx.global::<Store>().path().map(|path| path.to_path_buf()) {
+                crate::sync::start(path, cx);
+            }
+            cx.refresh_windows();
+            result
+        })
+    })
+}
+
+/// The database syncs with `connecting`'s account from now on, the sync stopped.
+fn take_over(connecting: &Connecting, cx: &mut App) -> Result<()> {
+    let account = &connecting.account;
+    let store = cx.global::<Store>();
+    let Some(here) = connecting.replaces else {
+        if store.sync_account()?.is_none() {
+            store.set_sync_account(account)?;
+        }
+        debug_log(format_args!(
+            "connected to {} as {}",
+            account.server, account.username
+        ));
+        return Ok(());
+    };
+    store.replace_account(account)?;
+    // What was downloaded of the mail that went.
+    let attachments = store.attachments_dir();
+    if attachments.exists() {
+        let removed = std::fs::remove_dir_all(&attachments);
+        removed.log_err(format_args!("remove {}", attachments.display()));
+    }
+    debug_log(format_args!(
+        "replaced {} messages and {} contacts with {}'s mail",
+        here.messages, here.contacts, account.username
+    ));
+    debug_log(format_args!(
+        "connected to {} as {}",
+        account.server, account.username
+    ));
+    crate::mail::mail(cx).update(cx, |mail, _| mail.forget_undo());
+    crate::root::start_over_in_main_window(cx);
+    Ok(())
+}

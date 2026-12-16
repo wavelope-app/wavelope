@@ -33,6 +33,32 @@ pub struct SyncAccount {
     pub username: String,
 }
 
+impl SyncAccount {
+    /// As it's kept: the server without spaces or a slash at the end, the username trimmed.
+    pub fn new(server: &str, username: &str) -> Self {
+        Self {
+            server: server.trim().trim_end_matches('/').to_owned(),
+            username: username.trim().to_owned(),
+        }
+    }
+}
+
+/// What's in a database that connecting another account replaces (`Store::replace_account`).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct MailHere {
+    pub messages: usize,
+    /// Everyone but me.
+    pub contacts: usize,
+    /// Changes not sent to the server yet.
+    pub pending: usize,
+}
+
+impl MailHere {
+    pub fn is_empty(&self) -> bool {
+        self.messages == 0 && self.pending == 0
+    }
+}
+
 /// A message as the server has it, to bring in (`Store::import_server_email`).
 #[derive(Clone, Debug)]
 pub struct ServerEmail {
@@ -243,10 +269,7 @@ impl Store {
     /// Makes this database sync with `account`. One that syncs with another already is
     /// refused: its messages are that account's (their ids are its server's).
     pub fn set_sync_account(&self, account: &SyncAccount) -> Result<()> {
-        let account = SyncAccount {
-            server: account.server.trim().trim_end_matches('/').to_owned(),
-            username: account.username.trim().to_owned(),
-        };
+        let account = SyncAccount::new(&account.server, &account.username);
         crate::jmap::validate_server(&account.server)?;
         anyhow::ensure!(!account.username.is_empty(), "missing JMAP username");
         self.in_transaction(|store| {
@@ -265,6 +288,44 @@ impl Store {
             );
             store.set_sync_value("server", &account.server)?;
             store.set_sync_value("username", &account.username)
+        })
+    }
+
+    /// What connecting another account would replace (`replace_account`).
+    pub fn mail_here(&self) -> Result<MailHere> {
+        let count = |sql: &str| -> Result<usize> {
+            Ok(self
+                .connection
+                .query_row(sql, [], |row| row.get::<_, i64>(0))? as usize)
+        };
+        Ok(MailHere {
+            messages: count("SELECT count(*) FROM emails")?,
+            contacts: count("SELECT count(*) FROM contacts WHERE NOT me")?,
+            pending: self.pending_count()?,
+        })
+    }
+
+    /// Makes this database sync with `account` in place of its mail, whatever it had: the sample
+    /// mail, a file's, or another account's. The messages, their threads and attachments, the
+    /// contacts but me (my addresses stay mine), the changes not sent yet, how far the last
+    /// account's sync had got and which of its server's mailboxes were ours all go. My card, my
+    /// signatures, the language rules, the spellchecker's words and the settings stay. No id is
+    /// given again (AUTOINCREMENT). The sync writes too: stop it first (`sync::stop`).
+    pub fn replace_account(&self, account: &SyncAccount) -> Result<()> {
+        self.in_transaction(|store| {
+            store.connection.execute_batch(
+                "DELETE FROM pending_changes;
+                 DELETE FROM attachments;
+                 DELETE FROM emails;
+                 DELETE FROM threads;
+                 DELETE FROM mock_blobs;
+                 DELETE FROM contact_addresses
+                 WHERE contact_id NOT IN (SELECT id FROM contacts WHERE me);
+                 DELETE FROM contacts WHERE NOT me;
+                 DELETE FROM sync_state;
+                 UPDATE mailboxes SET jmap_id = NULL;",
+            )?;
+            store.set_sync_account(account)
         })
     }
 

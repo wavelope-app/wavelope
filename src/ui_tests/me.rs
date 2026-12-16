@@ -1,12 +1,11 @@
 //! Me (`Contact::me`): first in Approved, under Me; my page, my card alone (no mail under it),
 //! my signatures on it in place of where my mail goes, and no key moving me out of Approved;
 //! editing my card (another address of mine, my signatures, Return a new line in them); my picture
-//! beside my message, a click on it showing my page; Settings' button to my card.
+//! beside my message, a click on it showing my page. (Settings has none of it: my card is here.)
 
 use std::time::Duration;
 
 use super::{Checked, Ui};
-use crate::keys::ShowSettings;
 
 pub fn run(ui: &mut Ui) -> Checked {
     let me = ui.sql("select id from contacts where me");
@@ -146,16 +145,5 @@ pub fn run(ui: &mut Ui) -> Checked {
         &format!("went back from contact {me}"),
     )?;
 
-    ui.step("Settings has no signatures any more: a button shows my card");
-    ui.log_mark();
-    ui.menu(&ShowSettings);
-    ui.wait(ms(300));
-    let button = ui.at("my card button");
-    ui.check("My card in Settings", button.is_some())?;
-    ui.shot("settings");
-    ui.log_mark();
-    ui.click(button.unwrap());
-    let shown = ui.log_since(&format!("showed contact {me}"));
-    ui.check("a click on it shows my page", shown)?;
     Ok(())
 }

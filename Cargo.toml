@@ -55,7 +55,7 @@ data-url = "0.3"
 # gpui builds.
 image = { version = "0.25", default-features = false, features = ["png", "jpeg", "webp", "gif", "tiff", "bmp"] }
 
-# The JMAP account's token, in the Keychain (sync.rs): the version native-tls already builds.
+# The JMAP account's token, in the Keychain (account.rs): the version native-tls already builds.
 security-framework = "3"
 # The sync's news for the main thread (`sync.rs`): gpui's own dependency.
 async-channel = "2"

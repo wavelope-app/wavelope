@@ -24,8 +24,8 @@ use std::rc::Rc;
 use std::time::{Duration, Instant};
 
 use gpui::{
-    AnyElement, App, Bounds, ClickEvent, Context, Entity, FocusHandle, Focusable, Global,
-    KeyContext, KeyDownEvent, MouseButton, MouseDownEvent, Pixels, Point, SharedString,
+    AnyElement, AnyWindowHandle, App, Bounds, ClickEvent, Context, Entity, FocusHandle, Focusable,
+    Global, KeyContext, KeyDownEvent, MouseButton, MouseDownEvent, Pixels, Point, SharedString,
     Subscription, Window, WindowHandle, canvas, deferred, div, point, prelude::*, px, size,
     transparent_black,
 };
@@ -34,6 +34,7 @@ use crate::LogErr;
 use crate::hover_card::HoverCard;
 use crate::wheel::Wheel;
 
+use crate::account::{self, Connecting};
 use crate::compose::{ComposeEvent, ComposeKind, ComposeView, Place, save_before_leaving};
 use crate::confirm::{self, Asking, Asks, Words};
 use crate::contact_editor::{ContactEditor, ContactEditorEvent};
@@ -50,7 +51,7 @@ use crate::mail::{self, MailAction, MailEvent};
 use crate::mail_list::{self, COLUMN_WIDTH, ListMode, MailList, MailListEvent};
 use crate::marks;
 use crate::navigation::{Drawer, Tab};
-use crate::settings_page::SettingsPage;
+use crate::settings_page::{SettingsEvent, SettingsPage};
 use crate::store::{Contact, ContactId, ContactStatus, EmailId, Mailbox, Purge, Role, Store};
 use crate::tab_pill::{self, Slide};
 use crate::text_field::{self, TextField, TextFieldEvent};
@@ -166,6 +167,33 @@ pub fn edit_contact_in_main_window(id: ContactId, cx: &mut App) {
 /// Shows contact `id`'s page in the main window, from another window or its own (a click on a
 /// name, a picture or the band's address): back (Escape) goes to where it was. Once what's being
 /// done in a window now is done: the main window can't be updated from inside its own update.
+/// Starts the main window over, on Settings, and closes the others: the mail they showed is gone,
+/// another account's in its place (`account::connect`).
+pub fn start_over_in_main_window(cx: &mut App) {
+    let Some(main) = cx
+        .try_global::<MainWindow>()
+        .map(|main| AnyWindowHandle::from(main.0))
+    else {
+        return;
+    };
+    for window in cx.windows() {
+        if window.window_id() != main.window_id() {
+            window
+                .update(cx, |_, window, _| window.remove_window())
+                .ok();
+        }
+    }
+    cx.update_window(main, |_, window, cx| {
+        let root = window.replace_root(cx, |window, cx| {
+            crate::window_state::remember(window, cx);
+            Root::new(window, cx)
+        });
+        root.update(cx, |root, cx| root.show_settings(&ShowSettings, window, cx));
+    })
+    .ok();
+    debug_log(format_args!("started the main window over"));
+}
+
 pub fn show_contact_in_main_window(id: ContactId, cx: &mut App) {
     let Some(handle) = cx.try_global::<MainWindow>().map(|main| main.0) else {
         return;
@@ -207,13 +235,13 @@ impl Back {
 
 thread_local! {
     /// The tab open as last logged.
-    static LOGGED_TAB: Cell<Option<Tab>> = const { Cell::new(None) };
+    static LOGGED_TAB: Cell<Option<Option<Tab>>> = const { Cell::new(None) };
 }
 
 /// `open tab: CODE`, as another tab's open (its pill drawn there).
-fn log_open_tab(tab: Tab) {
+fn log_open_tab(tab: Option<Tab>) {
     if LOGGED_TAB.replace(Some(tab)) != Some(tab) {
-        debug_log(format_args!("open tab: {}", tab.code()));
+        debug_log(format_args!("open tab: {}", tab.map_or("none", Tab::code)));
     }
 }
 
@@ -332,6 +360,8 @@ pub struct Root {
     asking: Option<Asking>,
     /// The compose page's events (`Page::Compose`).
     _compose_subscription: Option<Subscription>,
+    /// Settings' (`Page::Settings`): connecting an account asks here.
+    _settings_subscription: Option<Subscription>,
     _subscriptions: Vec<Subscription>,
 }
 
@@ -424,6 +454,7 @@ impl Root {
             more_selection: None,
             asking: None,
             _compose_subscription: None,
+            _settings_subscription: None,
             _subscriptions: subscriptions,
         };
         let landing = this.landing.clone();
@@ -803,9 +834,49 @@ impl Root {
         self.open_menu = None;
         let page = cx.new(|cx| SettingsPage::new(window, cx));
         window.focus(&page.focus_handle(cx), cx);
+        self._settings_subscription = Some(cx.subscribe_in(
+            &page,
+            window,
+            |this, _, event: &SettingsEvent, window, cx| match event {
+                SettingsEvent::Replace(connecting) => {
+                    this.ask_replace_mail(connecting.clone(), window, cx)
+                }
+            },
+        ));
         self.page = Page::Settings(page);
         debug_log(format_args!("showed settings"));
         cx.notify();
+    }
+
+    /// Connecting an account in Settings, its mail replacing what's here
+    /// (`account::Connecting::replaces`): it asks first, over the page; yes connects, and the
+    /// window starts over (`start_over_in_main_window`).
+    fn ask_replace_mail(
+        &mut self,
+        connecting: Connecting,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let Some(here) = connecting.replaces else {
+            return;
+        };
+        let question = Words::replace_mail(&connecting.account, connecting.previous.as_ref(), here);
+        let what = format!("replacing the mail with {}'s", connecting.account.username);
+        confirm::ask(self, question, what, window, cx, move |_, _, cx| {
+            let connected = account::connect(connecting.clone(), cx);
+            // Failing, the page is still this one (the window starts over once it's done).
+            cx.spawn(async move |this, cx| {
+                if let Err(error) = connected.await {
+                    this.update(cx, |this, cx| {
+                        if let Page::Settings(page) = &this.page {
+                            page.update(cx, |page, cx| page.failed(&error, cx));
+                        }
+                    })
+                    .ok();
+                }
+            })
+            .detach();
+        });
     }
 
     /// The message an action is about: the one open, or the one selected in the list.
@@ -1894,18 +1965,23 @@ impl Root {
         window: &Window,
         cx: &mut Context<Self>,
     ) -> AnyElement {
-        let open = self.open_tab(cx);
+        // Settings is under no tab: none has the pill.
+        let open = (!matches!(self.page, Page::Settings(_))).then(|| self.open_tab(cx));
         let now = crate::now(cx);
-        // Another tab open since the pill was drawn: it slides over from where it was.
         log_open_tab(open);
-        if self.pill_tab != Some(open) {
+        if open.is_none() {
+            self.slide = None;
+        }
+        // Another tab open since the pill was drawn: it slides over from where it was.
+        if self.pill_tab != open {
             if self.pill_tab.is_some()
+                && open.is_some()
                 && !cx.reduce_motion()
                 && let Some(from) = self.pill_at
             {
                 self.slide = Some(Slide::new(from, now));
             }
-            self.pill_tab = Some(open);
+            self.pill_tab = open;
         }
         // Where a tab was, in the row.
         let row = drawn.get(&Anchor::Tabs).copied();
@@ -1915,7 +1991,7 @@ impl Root {
                 .zip(row)
                 .map(|(tab, row)| Bounds::new(tab.origin - row.origin, tab.size))
         };
-        let target = in_row(open);
+        let target = open.and_then(in_row);
         let sliding = match &self.slide {
             Some(slide) if slide.is_over(now) => {
                 self.slide = None;
@@ -1934,14 +2010,14 @@ impl Root {
         // How dark a tab's text is: as much as the pill is under it.
         let cover = |tab: Tab| match sliding {
             Some(pill) => in_row(tab).map_or(0., |bounds| tab_pill::coverage(pill, bounds)),
-            None if tab == open => 1.,
+            None if Some(tab) == open => 1.,
             None => 0.,
         };
         let render_tab = |tab: Tab, cx: &mut Context<Self>| {
             let scale = gulp
                 .filter(|(anchor, ..)| *anchor == Anchor::Tab(tab))
                 .map(|(_, scale, bounds)| (scale, bounds));
-            let own_pill = sliding.is_none() && tab == open;
+            let own_pill = sliding.is_none() && Some(tab) == open;
             self.render_tab(tab, scale, cover(tab), own_pill, theme, cx)
         };
         div()

@@ -38,15 +38,16 @@ db_name=mail.sqlite
 jmap_server= jmap_token=
 [[ ! -f target/e2e/jmap.env ]] || source target/e2e/jmap.env
 # The app on the scenario's database ($db): the kit runs it in the background, its output to $log.
-# The jmap scenario's syncs with the server, on a database of its own (no sample mail).
+# The jmap scenario's syncs with the server, the account the environment names (Settings shows
+# it, not to be changed), on a database of its own (no sample mail).
 start_app() {
-  local token=() sync=()
+  local account=()
   if [[ "$scenario" == jmap ]]; then
-    token=(WATERWAY_JMAP_TOKEN="$jmap_token")
-    sync=(--server "$jmap_server" --user e2e@example.com)
+    account=(WATERWAY_JMAP_SERVER="$jmap_server" WATERWAY_JMAP_USER=e2e@example.com
+      WATERWAY_JMAP_TOKEN="$jmap_token")
   fi
   exec env WATERWAY_DEBUG=1 WATERWAY_TICKS="$ticks" WATERWAY_OPEN_IN_BACKGROUND=1 \
-    ${token[@]+"${token[@]}"} "$app" --db "$db" ${sync[@]+"${sync[@]}"} "$@"
+    ${account[@]+"${account[@]}"} "$app" --db "$db" "$@"
 }
 # As each scenario starts, the app launched: the inbox loaded, and the sample's messages named.
 # (The jmap scenario has the server's mail, and waits for it itself.)
@@ -1214,8 +1215,34 @@ scenario_settings() {
   step "Settings and shortcuts"
   key $KEY_COMMA cmd
   check "⌘, shows the settings" wait_for 3 log_has "showed settings"
+  check "under no tab" wait_for 3 log_has "open tab: none"
   sleep 0.5
   shot 17a-settings
+
+  step "The account's token, typed through macOS, shows as dots and isn't copied"
+  # A port nothing listens on, on the VM itself: nothing leaves it.
+  local position
+  position=$(at "server field")
+  click "${position%,*}" "${position#*,}"
+  key $KEY_A cmd
+  type_text "http://127.0.0.1:9"
+  key $KEY_TAB
+  check "Tab: the username" wait_for 3 log_has "settings field: user"
+  type_text "me@example.com"
+  key $KEY_TAB
+  check "Tab: the token" wait_for 3 log_has "settings field: token"
+  type_text "fmu1-typed"
+  printf before | pbcopy
+  key $KEY_A cmd
+  key $KEY_C cmd
+  check "⌘C copies nothing out of it" equals "$(pbpaste)" before
+  log_mark
+  key $KEY_RETURN
+  check "Return checks it with the server" \
+    wait_for 3 log_since "checking the token for me@example.com at http://127.0.0.1:9"
+  check "which isn't there" wait_for 10 log_since "the server didn't take the token for me@"
+  sleep 0.5
+  shot 17c-token
   key $KEY_ESCAPE
   key $KEY_SLASH cmd
   sleep 0.5
@@ -1322,9 +1349,11 @@ scenario_jmap() {
   sleep 0.5
   shot 20c-moved-elsewhere
 
-  step "Settings says which account it syncs with"
+  step "Settings says which account it syncs with, the environment's, not to be changed"
   key $KEY_COMMA cmd
   check "⌘, shows the settings" wait_for 3 log_has "showed settings"
+  check "the environment gives it all" \
+    wait_for 3 log_has "the environment gives the account's server, user, token"
   sleep 0.5
   shot 20d-account
 }

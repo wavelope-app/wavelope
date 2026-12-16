@@ -18,7 +18,7 @@ use anyhow::Context as _;
 
 use crate::address::Address;
 use crate::mail::{self, Ask, MailAction};
-use crate::store::{Contact, EmailId, Purge, Store};
+use crate::store::{Contact, EmailId, MailHere, Purge, Store, SyncAccount};
 use crate::theme::{self, theme, ui_px};
 use crate::ui;
 use crate::{LogErr, debug_log};
@@ -408,6 +408,44 @@ impl Words {
                      from the web."
                 .to_string(),
             yes: "Block",
+        }
+    }
+
+    /// Whether to connect `account` (Settings' Account), its mail replacing what's here
+    /// (`Store::replace_account`): `previous`'s, if the database synced with another account.
+    pub fn replace_mail(
+        account: &SyncAccount,
+        previous: Option<&SyncAccount>,
+        here: MailHere,
+    ) -> Self {
+        let plural = |count: usize, one: &str, many: &str| match count {
+            1 => format!("1 {one}"),
+            _ => format!("{count} {many}"),
+        };
+        let messages = plural(here.messages, "message", "messages");
+        let whose = match (previous, here.messages) {
+            (Some(previous), 0) => format!("{}'s here", previous.username),
+            (Some(previous), _) => format!("{}'s {messages} here", previous.username),
+            (None, _) => format!("the {messages} here"),
+        };
+        let mut detail = format!("{}'s mail replaces {whose}", account.username);
+        if here.contacts > 0 {
+            let contacts = plural(here.contacts, "contact", "contacts");
+            detail.push_str(&format!(", and the {contacts} but you"));
+        }
+        detail.push('.');
+        if here.pending > 0 {
+            let changes = plural(here.pending, "change", "changes");
+            let are = if here.pending == 1 { "is" } else { "are" };
+            detail.push_str(&format!(
+                " {changes} not sent to the server yet {are} lost."
+            ));
+        }
+        detail.push_str(" Your card, signatures and language rules stay.");
+        Words {
+            title: "Replace the mail on this Mac?".to_string(),
+            detail,
+            yes: "Replace",
         }
     }
 

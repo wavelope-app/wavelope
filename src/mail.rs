@@ -313,6 +313,11 @@ pub fn copy_sender_address(id: EmailId, cx: &mut App) -> Option<String> {
 }
 
 impl Mail {
+    /// Forgets what ⌘Z would undo: the mail it was done to is gone (`account::connect`).
+    pub fn forget_undo(&mut self) {
+        self.undo_stack.clear();
+    }
+
     pub fn can_undo(&self) -> bool {
         !self.undo_stack.is_empty()
     }

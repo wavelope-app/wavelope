@@ -14,6 +14,7 @@
 //! macOS's own path for input (the text system, keyboard layouts, the input sources), real
 //! windows or real time stays in the VM.
 
+mod account;
 mod archive;
 mod block;
 mod blocked_recipients;
@@ -72,6 +73,7 @@ type Scenario = fn(&mut Ui) -> Checked;
 /// Every scenario, in the order they're listed.
 const SCENARIOS: &[(&str, Scenario)] = &[
     ("lists", lists::run),
+    ("account", account::run),
     ("wheel", wheel::run),
     ("new-sender", new_sender::run),
     ("drawers", drawers::run),
@@ -126,6 +128,19 @@ const TIMEOUT: Duration = Duration::from_secs(60);
 
 static RUNNING: AtomicBool = AtomicBool::new(false);
 static LOG: Mutex<Vec<String>> = Mutex::new(Vec::new());
+
+/// The token the tests' server takes (`check_account`).
+pub const GOOD_TOKEN: &str = "fmu1-good-token";
+
+/// The tests' JMAP server, off screen, where nothing reaches the network (`account::check`): any
+/// server it would sign in to, with `GOOD_TOKEN` alone, as me@example.com.
+pub fn check_account(server: &str, token: &str) -> anyhow::Result<String> {
+    crate::jmap::validate_server(server)?;
+    if token != GOOD_TOKEN {
+        return Err(crate::jmap::Unauthorized.into());
+    }
+    Ok("me@example.com".to_string())
+}
 
 /// Whether this process runs a scenario: the UI off screen (`crate::off_screen`).
 pub fn running() -> bool {

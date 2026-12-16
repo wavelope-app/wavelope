@@ -3762,3 +3762,69 @@ fn late_acknowledgements_cannot_clear_replacement_changes() {
         ["seen=0", "mailbox=inbox"]
     );
 }
+
+#[test]
+fn connecting_an_account_replaces_the_mail_here_and_keeps_me_and_my_settings() {
+    let store = sample_store();
+    let sample = store.mail_here().unwrap();
+    assert!(sample.messages > 0 && sample.contacts > 0, "{sample:?}");
+    let last = store
+        .insert_incoming(&incoming("a@example.org", "Last", "", 0))
+        .unwrap();
+    store.set_seen(last, true).unwrap();
+    assert!(store.pending_count().unwrap() > 0);
+    store
+        .set_language_rule("example.org", Language::Slovak)
+        .unwrap();
+    store.set_signature(Language::EnglishUs, "--\nMe").unwrap();
+    store.set_setting("theme", "dark").unwrap();
+    let me = store.me().unwrap().unwrap();
+    let account = SyncAccount::new("https://api.example.com/ ", " me@example.com");
+    assert!(store.set_sync_account(&account).is_err(), "mail of its own");
+
+    store.replace_account(&account).unwrap();
+    assert_eq!(store.mail_here().unwrap(), MailHere::default());
+    assert!(store.mail_here().unwrap().is_empty());
+    assert_eq!(store.count(Mailbox::Inbox).unwrap(), 0);
+    let kept = SyncAccount::new("https://api.example.com", "me@example.com");
+    assert_eq!(store.sync_account().unwrap(), Some(kept.clone()));
+    assert_eq!(store.me().unwrap().unwrap(), me, "my card");
+    assert!(store.contact_of("a@example.org").unwrap().is_none());
+    assert!(
+        store
+            .language_rules()
+            .unwrap()
+            .iter()
+            .any(|rule| rule.pattern == "example.org")
+    );
+    assert_eq!(store.signature(Language::EnglishUs).unwrap(), "--\nMe");
+    assert_eq!(store.setting("theme").unwrap().as_deref(), Some("dark"));
+    let mapped: i64 = (store.connection)
+        .query_row(
+            "SELECT count(*) FROM mailboxes WHERE jmap_id IS NOT NULL",
+            [],
+            |row| row.get(0),
+        )
+        .unwrap();
+    assert_eq!(mapped, 0);
+    // A message's id is never given to another.
+    let next = store
+        .insert_incoming(&incoming("b@example.org", "Next", "", 1))
+        .unwrap();
+    assert!(next.0 > last.0, "{next:?} after {last:?}");
+
+    // Another account replaces this one's mail, and the sync's state with it.
+    store.set_sync_value("email_state", "s1").unwrap();
+    let other = SyncAccount::new("https://api.example.com", "other@example.com");
+    assert!(store.set_sync_account(&other).is_err(), "syncs with me@");
+    store.replace_account(&other).unwrap();
+    assert_eq!(store.sync_account().unwrap(), Some(other));
+    assert_eq!(store.sync_value("email_state").unwrap(), None);
+    assert_eq!(store.mail_here().unwrap(), MailHere::default());
+    assert!(
+        store
+            .replace_account(&SyncAccount::new("ftp://x", "a"))
+            .is_err(),
+        "a server checked as set_sync_account checks it"
+    );
+}

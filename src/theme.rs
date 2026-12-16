@@ -226,6 +226,8 @@ pub struct Sections {
     pub trash_shadow: Option<Hsla>,
     /// The Contacts tab's: a rose, no mailbox's.
     pub contacts: Hsla,
+    /// Settings': a turquoise, under no tab.
+    pub settings: Hsla,
 }
 
 /// A drawer's colors: its own, the number on it, and the line under its name.
@@ -386,6 +388,7 @@ impl Theme {
                 trash: oklch(1., 0., 0.).into(),
                 trash_shadow: Some(oklch(0.300, 0.040, 88.).hsla().alpha(0.30)),
                 contacts: oklch(0.640, 0.170, 5.).into(),
+                settings: oklch(0.700, 0.125, 192.).into(),
             },
             news: oklch(0.560, 0.140, 240.).into(),
             news_text: oklch(0.985, 0.008, 240.).into(),
@@ -486,6 +489,7 @@ impl Theme {
                 trash: oklch(0.960, 0.005, 70.).into(),
                 trash_shadow: None,
                 contacts: oklch(0.700, 0.140, 5.).into(),
+                settings: oklch(0.740, 0.115, 192.).into(),
             },
             news: oklch(0.560, 0.120, 240.).into(),
             news_text: oklch(0.975, 0.008, 240.).into(),
