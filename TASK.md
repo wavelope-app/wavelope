@@ -320,6 +320,12 @@ New contact button moves to top right corner of the Approved Contacts page.
 - JMAP integration.
 - e2e tests and the VM should ideally connect to the JMAP server running on the host, so that it doesn't have to be provisioned within the VM.
 
+## Phase 7
+
+Install script that installs the latest build into MacOS's Applications.
+
+Log into a file (standard MacOS location) actions, like server sync, user actions, like moving emails around and anything else useful for monitoring and debugging the application under real use. Should be colored and viewable by `script/watch-log` (automatically follows). Include reasonable logrotate (whatever is macos or rust idiomatic) so the file doesn't grow too large over time.
+
 ## Misc ideas
 
 ### Forwarded messages style
