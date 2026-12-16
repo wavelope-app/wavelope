@@ -334,6 +334,10 @@ HTML mockups on rendering a forwarded message as another message in the thread, 
 
 Implement macos dock icon badge with the count of unread messages in Sort through. New senders are not counted.
 
+## Phase 7.2
+
+Make my Logitech MX Master side buttons work for back and forth for navigating the app, just like they do in Google Chrome.
+
 ## Misc ideas
 
 ### DMARC (an other sender checks)
