@@ -80,15 +80,21 @@ impl Backfill {
     }
 
     /// As the database has it. One that has none begins: a new account's, or one synced before
-    /// all of the mail was brought in (its newest 1,000 messages then).
+    /// all of the mail was brought in (its newest 1,000 messages then). What can't be read
+    /// begins again too, and is kept so (what's here is passed by, not asked for again).
     pub fn read(store: &Store) -> Result<Self> {
         let Some(kept) = store.sync_value(KEY)? else {
             return Ok(Self::start(None));
         };
-        Ok(serde_json::from_str(&kept).unwrap_or_else(|error| {
-            log::warn!("sync: how far the mail had come in can't be read ({error}): again");
-            Self::start(None)
-        }))
+        match serde_json::from_str(&kept) {
+            Ok(progress) => Ok(progress),
+            Err(error) => {
+                log::warn!("sync: how far the mail had come in can't be read ({error}): again");
+                let again = Self::start(None);
+                again.save(store)?;
+                Ok(again)
+            }
+        }
     }
 
     pub fn save(&self, store: &Store) -> Result<()> {
@@ -202,10 +208,13 @@ impl Engine {
         }
         let responses = client.request(vec![call("Email/query", arguments, "q")])?;
         let queried: jmap::Queried = responses.get("q")?;
+        // How much the server has now, kept at once for Settings to go by.
         if progress.pass != Pass::Front
-            && let Some(total) = queried.total
+            && queried.total.is_some()
+            && queried.total != progress.total
         {
-            progress.total = Some(total);
+            progress.total = queried.total;
+            progress.save(self.store())?;
         }
         if queried.ids.is_empty() {
             self.pass_done(progress)?;

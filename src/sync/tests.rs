@@ -518,9 +518,14 @@ fn how_far_the_mail_has_come_in_is_kept_and_a_database_without_it_begins() {
         r#"{"pass":"front","position":500,"found":true,"total":2255,"done":false}"#
     );
     assert_eq!(engine.backfilling().unwrap(), Some(progress.clone()));
-    // What can't be read begins again (everything here is passed by, not fetched again).
+    // What can't be read begins again (everything here is passed by, not fetched again), and
+    // is kept so.
     store.set_sync_value("backfill", "half").unwrap();
     assert_eq!(engine.backfilling().unwrap(), Some(Backfill::start(None)));
+    assert_eq!(
+        store.sync_value("backfill").unwrap().unwrap(),
+        r#"{"pass":"front","position":0,"found":false,"total":null,"done":false}"#
+    );
 
     // The front drawers' pass is followed by all of it, whatever it found.
     progress.pass_done();
