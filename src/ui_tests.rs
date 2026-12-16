@@ -929,11 +929,17 @@ impl Ui {
     /// A message from `from` with `subject` comes in to the inbox, as the sync brings one in
     /// (`Store::insert_incoming`, then `mail::changed_on_server`). Returns its id.
     pub fn deliver(&mut self, from: &str, subject: &str) -> i64 {
+        self.deliver_to(crate::store::Mailbox::Inbox, from, subject)
+    }
+
+    /// A message from `from` with `subject` comes in to `mailbox`, as the sync brings in one the
+    /// server has there (Junk: its spam filter's). Returns its id.
+    pub fn deliver_to(&mut self, mailbox: crate::store::Mailbox, from: &str, subject: &str) -> i64 {
         let id = self.cx.update(|cx| {
             let id = cx
                 .global::<Store>()
                 .insert_incoming(&crate::store::Incoming {
-                    mailbox: crate::store::Mailbox::Inbox,
+                    mailbox,
                     thread: None,
                     seen: false,
                     from: crate::address::Address::new("", from),

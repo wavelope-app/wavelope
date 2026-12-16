@@ -770,6 +770,8 @@ scenario_contacts() {
   key $KEY_X shift
   check "⇧X: Spammers" wait_for 3 log_since "showed drawer spammers"
   check "its drawer pulled out" wait_for 3 pulled_out_is spammers
+  check "the sample's four, marked so (spam come in makes none)" \
+    equals "$(sql 'select count(*) from contacts where spam')" 4
   sleep 0.6
   shot 19-spammers
   log_mark
@@ -1277,6 +1279,7 @@ jmap_account() {
     jq -r '.primaryAccounts["urn:ietf:params:jmap:mail"]'
 }
 jmap_id_of() { sql "select jmap_id from emails where id = $1"; } # jmap_id_of <id>
+both_here() { [[ -n "$(id_of "$1")" && -n "$(id_of "$2")" ]]; } # both_here <subject> <subject>
 # server_mailbox <role>: the id of the server's mailbox with that role.
 server_mailbox() {
   jmap_call '[["Mailbox/get", {"accountId": "'"$(jmap_account)"'"}, "0"]]' |
@@ -1299,7 +1302,8 @@ deliver_to_server() {
   account=$(jmap_account)
   message=$(mktemp)
   printf 'From: Nina Novak <nina@example.org>\r\nTo: e2e@example.com\r\nSubject: %s\r\n%s\r\n\r\n%s\r\n' \
-    "$1" "Message-ID: <$(date +%s).e2e@example.org>" "Pushed to the app as it came." >"$message"
+    "$1" "Message-ID: <$(date +%s).$RANDOM.e2e@example.org>" "Pushed to the app as it came." \
+    >"$message"
   blob=$(curl -fsS -m 10 -H "Authorization: Bearer $jmap_token" -H 'Content-Type: message/rfc822' \
     --data-binary "@$message" "$jmap_server/jmap/upload/$account/" | jq -r .blobId)
   rm -f "$message"
@@ -1361,6 +1365,28 @@ scenario_jmap() {
   check "it's in the archive here" equals "$(mailbox_of "$lukas")" archive
   sleep 0.5
   shot 20c-moved-elsewhere
+
+  step "Moved to Junk by another app, it's in Spam here, and that's all: Nina's a new sender still"
+  # Spam the server's filter (or another app) found makes no spammer: only x here does.
+  check "the prize, come in as spam, made no spammer" equals "$(sql "select c.spam from contacts c
+    join contact_addresses a on a.contact_id = c.id where a.address = 'winner@prizes.example'")" 0
+  log_mark
+  deliver_to_server "An offer from Nina"
+  deliver_to_server "A reminder from Nina"
+  check "both come in" wait_for 15 both_here "An offer from Nina" "A reminder from Nina"
+  offer=$(id_of "An offer from Nina")
+  reminder=$(id_of "A reminder from Nina")
+  log_mark
+  move_on_server "$(jmap_id_of "$offer")" inbox junk
+  check "the server's push brings the move" wait_for 15 log_since "sync: updated email $offer"
+  check "it's in Spam here" equals "$(mailbox_of "$offer")" junk
+  check "her other mail stays in Sort through" equals "$(mailbox_of "$reminder")" inbox
+  check "she's no spammer" equals "$(sql "select c.spam || c.approved from contacts c
+    join contact_addresses a on a.contact_id = c.id where a.address = 'nina@example.org'")" 00
+  check "nothing marked" not_logged_since "marked sender nina@example.org"
+  check "nothing to tell the server" equals "$(sql 'select count(*) from pending_changes')" 0
+  check "her reminder still in the server's inbox" \
+    equals "$(server_roles "$(jmap_id_of "$reminder")")" inbox
 
   step "The log file has the sync"
   check "connected" file_log_has " INFO  sync +connected to $jmap_server as e2e@example.com"

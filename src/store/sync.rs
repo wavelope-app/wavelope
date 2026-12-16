@@ -765,18 +765,10 @@ impl Store {
             },
             other => ThreadState::at(other),
         };
+        // Moved to Junk elsewhere (another app, or the server's filter), it's in Spam here, and
+        // that's all: its sender isn't made a spammer, and the rest of theirs stays where it is.
+        // Only `x` here does that (`mail::mark_spammer`).
         self.set_thread_state_except(thread, to, Some(id))?;
-        // Marked spam elsewhere, a new sender's mail makes them a spammer, as `x` here does, the
-        // rest of theirs in Sort through going to Spam with it.
-        if target == Mailbox::Junk
-            && let Some(sender) = self.sender_of(id)?
-            && !sender.approved
-            && !sender.blocked
-            && !sender.me
-        {
-            self.set_sender_spam(sender.contact_id, true)?;
-            self.file_spammer(sender.contact_id)?;
-        }
         Ok(())
     }
 

@@ -233,8 +233,11 @@ fn the_first_sync_brings_in_the_mail_its_threads_and_places() {
     );
     let prize = live.email("You won a prize", "received");
     assert_eq!(live.place(prize), Mailbox::Junk);
-    let spammer = live.store.sender_of(prize).unwrap().unwrap();
-    assert!(spammer.spam, "a new sender's mail come in as spam");
+    let sender = live.store.sender_of(prize).unwrap().unwrap();
+    assert!(
+        !sender.spam && !sender.approved,
+        "come in as spam, a new sender still: only x here makes a spammer"
+    );
 
     // The flowed text is joined; the HTML-only newsletter has its HTML, its remote images
     // counted; the inline image and the attachment are the server's blobs.
@@ -415,6 +418,31 @@ fn changes_on_the_server_come_here() {
         has(&first_there[0], "mailboxIds", &archive),
         "{first_there:?}"
     );
+
+    // Moved to Junk by another app (Nina's hello): in Spam here, and that's all. She's a new
+    // sender still, and her other mail stays in Sort through, here and on the server.
+    live.deliver(
+        "From: Nina Novak <nina@example.org>\nTo: test@example.com\nSubject: Hello again\n\
+         Message-ID: <nina-2@example.org>\nDate: Mon, 14 Dec 2026 09:30:00 +0000\n\n\
+         Saying hello again.\n",
+        &inbox,
+    );
+    live.cycle();
+    let again = live.email("Hello again", "received");
+    let junk = live.mailbox("junk");
+    live.update(
+        &live.jmap_id(hello),
+        json!({format!("mailboxIds/{inbox}"): null, format!("mailboxIds/{junk}"): true}),
+    );
+    live.cycle();
+    assert_eq!(live.place(hello), Mailbox::Junk);
+    let nina = live.store.sender_of(hello).unwrap().unwrap();
+    assert!(!nina.spam && !nina.approved, "a new sender still");
+    assert_eq!(live.place(again), Mailbox::Inbox, "her other mail stays");
+    assert_eq!(live.store.pending_count().unwrap(), 0, "nothing to tell");
+    let again_there = live.only_on_server("Hello again");
+    assert!(has(&again_there, "mailboxIds", &inbox), "{again_there}");
+    assert!(!has(&again_there, "mailboxIds", &junk), "{again_there}");
 }
 
 #[test]

@@ -3,8 +3,9 @@
 //! back, ⌘Z holds it out again. A message in Spam has Spam's red band over it, a new sender's
 //! too; `q` (or the band's Not spam) takes it out, back where it
 //! was, its sender as they were. A spammer's next message comes in to Spam, and `x` on a new
-//! sender's takes the rest of theirs in Sort through along (⌘Z, all back). A message in Spam in
-//! a window of its own is the VM's.
+//! sender's takes the rest of theirs in Sort through along (⌘Z, all back). Mail the server put in
+//! Junk is in Spam, its sender a new sender still, the rest of theirs where it was. A message in
+//! Spam in a window of its own is the VM's.
 
 use std::time::Duration;
 
@@ -293,5 +294,40 @@ pub fn run(ui: &mut Ui) -> Checked {
         "select c.spam from contacts c join contact_addresses a on a.contact_id = c.id
          where a.address = 'offers@deals.example'",
     );
-    ui.equals("a new sender again", spam.as_str(), "0")
+    ui.equals("a new sender again", spam.as_str(), "0")?;
+
+    ui.step(
+        "Mail the server's filter put in Junk is in Spam, and that's all: its sender a new sender still, the rest of theirs in Sort through",
+    );
+    let hello = ui.deliver("promo@shop.example", "Hello from the shop");
+    ui.log_mark();
+    let sale = ui.deliver_to(
+        crate::store::Mailbox::Junk,
+        "promo@shop.example",
+        "Spring sale",
+    );
+    let mailbox = ui.mailbox_of(sale);
+    ui.equals("in Spam", mailbox.as_str(), "junk")?;
+    let flags = ui.sql(
+        "select c.approved || c.spam from contacts c
+           join contact_addresses a on a.contact_id = c.id
+         where a.address = 'promo@shop.example'",
+    );
+    ui.equals("its sender a new sender, no spammer", flags.as_str(), "00")?;
+    let marked = ui.log_since("marked sender promo@shop.example");
+    ui.check("nothing said of them", !marked)?;
+    let mailbox = ui.mailbox_of(hello);
+    ui.equals(
+        "their hello still in Sort through",
+        mailbox.as_str(),
+        "inbox",
+    )?;
+    let queued = ui.sql(&format!(
+        "select count(*) from pending_changes where email_id in ({hello}, {sale})"
+    ));
+    ui.equals("nothing for the server", queued.as_str(), "0")?;
+    // The undo before it lands first.
+    ui.wait(ms(1500));
+    ui.shot("spam-from-the-server");
+    Ok(())
 }

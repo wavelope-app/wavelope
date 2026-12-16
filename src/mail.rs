@@ -1205,7 +1205,7 @@ pub(crate) fn move_contact(
         spam: contact.spam,
     }];
     match to {
-        // No key moves a contact there: their mail marked spam does.
+        // No key moves a contact there: `x` on their mail does.
         ContactStatus::Spammer => return Ok(None),
         ContactStatus::Known | ContactStatus::New if contact.blocked => {
             unblock_contact(store, id, &mut revert)?;
@@ -2118,7 +2118,7 @@ mod tests {
             let sender = store.sender_of(id).unwrap().unwrap();
             store.contact(sender.contact_id).unwrap().unwrap().status()
         };
-        // Come in as spam from a new sender: a spammer, in Spammers rather than New senders.
+        // The sample's spammer (marked with `x` before): in Spammers rather than New senders.
         let prize = first(&store, Mailbox::Junk, |email| {
             email.subject == "You have won €1,000,000"
         });

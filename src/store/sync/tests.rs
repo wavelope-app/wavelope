@@ -353,14 +353,14 @@ fn a_move_elsewhere_moves_the_thread_only_for_its_newest_message() {
         store.pending_changes(last).unwrap().is_empty(),
         "it's there already"
     );
-    // To Spam, from a new sender: they're a spammer, and Not spam goes back to the archive.
+    // To Spam: in Spam here, Not spam going back to the archive; its sender, new, stays new.
     store
         .update_from_server(&map, last, &ids(&["J"]), &[])
         .unwrap();
     let state = store.thread_state(thread).unwrap().unwrap();
     assert_eq!(state.mailbox, Some(Mailbox::Junk));
     assert_eq!(state.spam_from, Some(Mailbox::Archive));
-    assert!(store.sender_of(last).unwrap().unwrap().spam);
+    assert!(!store.sender_of(last).unwrap().unwrap().spam);
     // To the Trash: back where it was, as an undo here would.
     store
         .update_from_server(&map, last, &ids(&["T"]), &[])
@@ -368,6 +368,44 @@ fn a_move_elsewhere_moves_the_thread_only_for_its_newest_message() {
     let state = store.thread_state(thread).unwrap().unwrap();
     assert_eq!(state.mailbox, Some(Mailbox::Trash));
     assert_eq!(state.trash.unwrap().from, Some(Mailbox::Junk));
+}
+
+#[test]
+fn spam_from_the_server_makes_no_spammer_nor_moves_the_rest_of_theirs() {
+    let (store, map) = store();
+    let new_sender = "promo@shop.example";
+    let hello = import(&store, &map, &server("M1", "X", &["I"], new_sender, 0));
+    let offer = import(&store, &map, &server("M2", "Y", &["I"], new_sender, 5));
+    let unmoved = |store: &Store| {
+        let sender = store.sender_of(hello).unwrap().unwrap();
+        assert!(!sender.spam && !sender.approved, "a new sender still");
+        assert_eq!(
+            place(store, hello),
+            Mailbox::Inbox,
+            "theirs in Sort through stays"
+        );
+        assert!(
+            store.pending_changes(hello).unwrap().is_empty(),
+            "nothing queued for it"
+        );
+    };
+    // Come in in the server's Junk (its filter): in Spam here, and that's all.
+    let junk = import(&store, &map, &server("M3", "Z", &["J"], new_sender, 10));
+    assert_eq!(place(&store, junk), Mailbox::Junk);
+    assert!(store.pending_changes(junk).unwrap().is_empty());
+    unmoved(&store);
+    // Moved to Junk by another app: in Spam here too, the same.
+    store
+        .update_from_server(&map, offer, &ids(&["J"]), &[])
+        .unwrap();
+    assert_eq!(place(&store, offer), Mailbox::Junk);
+    assert!(
+        store.pending_changes(offer).unwrap().is_empty(),
+        "it's there already"
+    );
+    unmoved(&store);
+    // Nothing else is queued for the server, for any of theirs.
+    assert_eq!(store.pending_count().unwrap(), 0);
 }
 
 #[test]
