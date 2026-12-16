@@ -254,6 +254,12 @@ impl Unsent {
         }
     }
 
+    /// Whether it warns: refused, which wants something done about it. One that only waits (a
+    /// moment, as a rule: every message sent is, till the sync has sent it) says so quietly.
+    pub fn warns(&self) -> bool {
+        matches!(self, Unsent::Refused { .. })
+    }
+
     /// What its sheet says of it where the time it was written is, at `now`: waiting, or not
     /// sent, why, and when it's tried again (the time here).
     pub fn describe(&self, now: DateTime<Utc>) -> String {

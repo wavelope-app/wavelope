@@ -1460,13 +1460,17 @@ impl MailList {
                 ))
             });
         // Mine, not sent yet (a database that syncs: `Unsent`): said before the start of its
-        // text, in the color of what warns, a faint dot between them; its sheet says why.
+        // text, a faint dot between them; refused, in the color of what warns (its sheet says
+        // why), and only waiting, in its text's own.
         let unsent = email.unsent.as_ref().map(|unsent| {
+            let says = div()
+                .when(unsent.warns(), |this| this.text_color(theme.danger))
+                .child(unsent.short());
             div()
                 .flex_none()
                 .flex()
                 .gap(z(CHEVRON_GAP))
-                .child(div().text_color(theme.danger).child(unsent.short()))
+                .child(says)
                 .when(!preview.is_empty(), |this| {
                     this.child(div().text_color(theme.placeholder).child("·"))
                 })

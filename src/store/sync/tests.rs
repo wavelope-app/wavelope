@@ -814,6 +814,7 @@ fn a_read_only_token_holds_what_waits_to_be_sent_saying_why() {
 fn what_a_message_not_sent_says_of_itself() {
     let now = at(0);
     assert_eq!(Unsent::Waiting.short(), "Waiting to be sent");
+    assert!(!Unsent::Waiting.warns(), "it only waits");
     assert_eq!(Unsent::Waiting.describe(now), "Waiting to be sent");
     let refused = |reason: &str, retry_at| Unsent::Refused {
         reason: reason.into(),
@@ -822,6 +823,7 @@ fn what_a_message_not_sent_says_of_itself() {
     let later = now + Duration::minutes(30);
     let local = later.with_timezone(&chrono::Local).format("%H:%M");
     assert_eq!(refused("x", Some(later)).short(), "Not sent");
+    assert!(refused("x", Some(later)).warns());
     assert_eq!(
         refused("the token can't send mail", Some(later)).describe(now),
         format!("Not sent: the token can't send mail. Trying again at {local}.")

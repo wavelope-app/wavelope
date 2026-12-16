@@ -1363,14 +1363,14 @@ impl EmailView {
 
     /// When it came, in the margin under the name: "3 hours ago", or in full. A click switches
     /// between the two (for every message); the mouse over it shows the other. Mine not sent yet
-    /// (`Unsent`, a database that syncs) says that there instead, in the color of what warns:
-    /// waiting to be sent, or not sent, why, and when it's tried again.
+    /// (`Unsent`, a database that syncs) says that there instead: waiting to be sent, as a time
+    /// is said, or, in the color of what warns, not sent, why, and when it's tried again.
     fn render_date(&self, index: usize, cx: &App) -> AnyElement {
         let email = &self.messages[index].email;
         let id = email.id;
         let received = email.received_at;
         let unsent = (email.unsent.as_ref()).map(|unsent| unsent.describe(Utc::now()));
-        let warns = unsent.is_some();
+        let warns = email.unsent.as_ref().is_some_and(Unsent::warns);
         let shown = unsent.unwrap_or_else(|| date_text(received, full_dates(cx)));
         let theme = theme(cx);
         let hover = theme.text;
