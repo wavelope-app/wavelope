@@ -25,6 +25,7 @@ use gpui::{
 };
 
 use crate::address::{self, Address};
+use crate::hover_card::Of;
 use crate::layout::log_position;
 use crate::margin;
 use crate::rich::Forward;
@@ -444,9 +445,10 @@ fn names(people: &[Person], email: EmailId, of: &str, theme: &Theme) -> AnyEleme
             // Their card on a hover, their page on a click.
             (false, Some(contact)) => {
                 let hover = theme.accent;
+                let of = Of::new(contact, person.address.clone());
                 margin::to_contact(
                     name.hover(move |style| style.text_color(hover)),
-                    Some((contact, email)),
+                    Some(margin::Link { of, email }),
                     &what,
                 )
             }
@@ -646,11 +648,12 @@ fn writer(person: &Person, email: EmailId, within: &str, theme: &Theme) -> AnyEl
     match person.contact {
         Some(contact) if !person.me => {
             let hover = theme.accent;
+            let of = Of::new(contact, person.address.clone());
             margin::to_contact(
                 div()
                     .child(person.name.clone())
                     .hover(move |style| style.text_color(hover)),
-                Some((contact, email)),
+                Some(margin::Link { of, email }),
                 &what,
             )
         }

@@ -217,9 +217,12 @@ pub fn render(
         .text_color(text)
         .cursor_default()
         .map(|pill| match (contact, tip) {
-            (Some(contact), _) => pill.on_hover(move |hovered: &bool, window, cx| {
-                crate::hover_card::over(contact, *hovered, window, cx)
-            }),
+            (Some(contact), _) => {
+                let of = crate::hover_card::Of::new(contact, address.clone());
+                pill.on_hover(move |hovered: &bool, window, cx| {
+                    crate::hover_card::over(of.clone(), *hovered, window, cx)
+                })
+            }
             (None, Some(tip)) => pill.tooltip(ui::tooltip_text(tip)),
             (None, None) => pill,
         })

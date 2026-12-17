@@ -11,6 +11,7 @@ use std::time::Duration;
 use super::{Checked, Ui};
 use crate::hover_card::{HIDE_AFTER, SHOW_AFTER};
 use crate::keys::ShowContacts;
+use crate::store::{ContactId, EmailId, Mailbox, Store};
 
 pub fn run(ui: &mut Ui) -> Checked {
     let ms = Duration::from_millis;
@@ -371,5 +372,97 @@ pub fn run(ui: &mut Ui) -> Checked {
     ui.log_mark();
     ui.wait(ms(650));
     let card = ui.log_since("showed the card of contact");
-    ui.check("Marek's: no card (he's no contact)", !card)
+    ui.check("Marek's: no card (he's no contact)", !card)?;
+
+    ui.step(
+        "Two addresses of hers: beside each of her messages, her card has the one it came from \
+         alone; her page has both",
+    );
+    let dinner = ui.id_of("Večera v sobotu?");
+    ui.mouse_to((40, 700));
+    ui.key_logs(
+        "escape",
+        "Escape keeps the message in Drafts",
+        "closed compose",
+    )?;
+    let work = ui.deliver_written(
+        Mailbox::Inbox,
+        "jana@praca.sk",
+        "Re: Večera v sobotu?",
+        "Píšem z práce: v sobotu o siedmej.",
+    );
+    let other = ui.sql("select contact_id from contact_addresses where address = 'jana@praca.sk'");
+    ui.check("a new contact for that address", other != jana)?;
+    let (id, other_id) = (jana.parse().unwrap(), other.parse().unwrap());
+    ui.cx.update(|cx| {
+        let store = cx.global::<Store>();
+        let thread = (store.thread_of(EmailId(dinner)).unwrap()).expect("the dinner's thread");
+        store.join_thread(EmailId(work), thread).unwrap();
+        crate::mail::mail(cx).update(cx, |mail, cx| {
+            let ids = [ContactId(id), ContactId(other_id)];
+            mail.merge_contacts(&ids, cx).expect("merge them");
+        });
+    });
+    ui.settle();
+    let hers = ui.sql(&format!(
+        "select group_concat(address, ' ') from contact_addresses where contact_id = {jana}"
+    ));
+    ui.equals(
+        "merged into Jana: both are hers",
+        hers.as_str(),
+        "jana.novakova@zoznam.sk jana@praca.sk",
+    )?;
+    ui.key_logs("!", "⇧1: the Inbox", "showed tab inbox")?;
+    ui.key("g");
+    for _ in 0..12 {
+        if ui.selected() == Some(dinner) {
+            break;
+        }
+        ui.key("j");
+    }
+    let selected = ui.selected();
+    ui.equals("her dinner's row", selected, Some(dinner))?;
+    ui.key_logs(
+        "enter",
+        "Return: her two messages",
+        &format!("showed thread of email {dinner}: 2 messages"),
+    )?;
+    ui.wait(ms(300));
+    for (email, address) in [(dinner, "jana.novakova@zoznam.sk"), (work, "jana@praca.sk")] {
+        let name = ui
+            .at(&format!("name of email {email}"))
+            .expect("her name beside it");
+        ui.mouse_to((40, 700));
+        ui.wait(ms(500));
+        ui.log_mark();
+        ui.mouse_to(name);
+        ui.wait(ms(650));
+        let card = ui.log_since(&format!("showed the card of contact {jana} for {address}"));
+        ui.check(
+            &format!("beside email {email}: her card, for {address}"),
+            card,
+        )?;
+        let field = ui.at("address 0 on the hover card").expect("its address");
+        ui.drag(field, (field.0 + 250, field.1));
+        ui.key("cmd-c");
+        let copied = ui.clipboard();
+        ui.equals("that address on it", copied.as_deref(), Some(address))?;
+        let another = ui.at("address 1 on the hover card");
+        ui.check("and no other", another.is_none())?;
+        if email == work {
+            ui.wait(ms(300));
+            ui.shot("one-of-two-addresses");
+        }
+    }
+    let picture = ui
+        .at("picture on the hover card")
+        .expect("her picture on the card");
+    ui.mouse_to(picture);
+    ui.wait(ms(100));
+    ui.click(picture);
+    ui.wait(ms(300));
+    let page = ui.log_since(&format!("showed contact {jana}"));
+    ui.check("its picture: her page", page)?;
+    let both = ui.at("address 1 on the card");
+    ui.check("her page's card has both addresses", both.is_some())
 }

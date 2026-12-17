@@ -1,7 +1,9 @@
 //! A contact's card over a page (`contact_card::Kind::Hover`), as the mouse rests on someone's
 //! name, picture or address: beside their message in a thread (`margin.rs`), in its memo
 //! (`memo.rs`), the band's address (`email_view.rs`), the name on a list's row, whom a sent one's
-//! to (`mail_list.rs`), their pill in To, Cc and Bcc (`pills.rs`). It shows `SHOW_AFTER` the mouse
+//! to (`mail_list.rs`), their pill in To, Cc and Bcc (`pills.rs`). Each of those is one of their
+//! addresses (the one a message came from, went to, a pill's), and the card shows that one
+//! alone (`Of`), not the others they have: their page has them all. It shows `SHOW_AFTER` the mouse
 //! has come onto one, under it, and goes `HIDE_AFTER` it has left both the card and what it's
 //! for (time to get onto the card), or at once with a click beside it, a key (but a ⌘ one: ⌘C
 //! copies from it), the page scrolling or another page (`HoverCard::on_page`). A click before it
@@ -14,8 +16,8 @@ use std::time::Duration;
 
 use gpui::{
     App, Context, Entity, Global, HoverListenerMode, MouseDownEvent, Pixels, Point, ScrollEvent,
-    Subscription, Task, WeakEntity, Window, WindowId, anchored, canvas, deferred, div, point,
-    prelude::*, px,
+    SharedString, Subscription, Task, WeakEntity, Window, WindowId, anchored, canvas, deferred,
+    div, point, prelude::*, px,
 };
 
 use crate::LogErr;
@@ -33,6 +35,28 @@ pub const HIDE_AFTER: Duration = Duration::from_millis(150);
 const BELOW: f32 = 14.;
 const LEFT: f32 = 28.;
 
+/// Whose card: a contact, as one of their addresses, the one what the mouse rests on is of (the
+/// address a message came from, went to, a pill's). The card shows that address alone.
+#[derive(Clone, Debug)]
+pub struct Of {
+    pub contact: ContactId,
+    pub address: SharedString,
+}
+
+impl Of {
+    pub fn new(contact: ContactId, address: impl Into<SharedString>) -> Self {
+        Self {
+            contact,
+            address: address.into(),
+        }
+    }
+
+    /// The same contact and address (its case aside, as the store has it).
+    fn is(&self, other: &Of) -> bool {
+        self.contact == other.contact && self.address.eq_ignore_ascii_case(&other.address)
+    }
+}
+
 /// Each window's card, by the window's id.
 #[derive(Default)]
 struct Cards(HashMap<WindowId, WeakEntity<HoverCard>>);
@@ -43,7 +67,7 @@ impl Global for Cards {}
 pub struct HoverCard {
     shown: Option<Shown>,
     /// Whose name (picture, address) the mouse is on, if anyone's.
-    over: Option<ContactId>,
+    over: Option<Of>,
     /// The mouse is on the card.
     over_card: bool,
     /// Showing a card, or hiding it, once it's time.
@@ -55,6 +79,7 @@ pub struct HoverCard {
 }
 
 struct Shown {
+    of: Of,
     card: Entity<ContactCard>,
     /// Where the mouse was as it came onto what it's for.
     at: Point<Pixels>,
@@ -94,28 +119,34 @@ impl HoverCard {
         }
     }
 
-    fn shown_contact(&self, cx: &App) -> Option<ContactId> {
-        self.shown.as_ref().map(|shown| shown.card.read(cx).id())
+    /// Whether the card shown is `of`'s.
+    fn showing(&self, of: &Of) -> bool {
+        self.shown.as_ref().is_some_and(|shown| shown.of.is(of))
     }
 
-    /// The mouse came onto (`hovered`) or left contact `id`'s name (picture, address), at `at`.
-    fn over(&mut self, id: ContactId, hovered: bool, at: Point<Pixels>, cx: &mut Context<Self>) {
+    /// Whether the mouse is on `of`'s name (picture, address).
+    fn is_over(&self, of: &Of) -> bool {
+        self.over.as_ref().is_some_and(|over| over.is(of))
+    }
+
+    /// The mouse came onto (`hovered`) or left `of`'s name (picture, address), at `at`.
+    fn over(&mut self, of: Of, hovered: bool, at: Point<Pixels>, cx: &mut Context<Self>) {
         if hovered {
-            self.over = Some(id);
-            if self.shown_contact(cx) == Some(id) {
+            self.over = Some(of.clone());
+            if self.showing(&of) {
                 self.timer = None;
                 return;
             }
             self.timer = Some(cx.spawn(async move |this, cx| {
                 cx.background_executor().timer(SHOW_AFTER).await;
                 this.update(cx, |this, cx| {
-                    if this.over == Some(id) {
-                        this.show(id, at, cx);
+                    if this.is_over(&of) {
+                        this.show(of, at, cx);
                     }
                 })
                 .ok();
             }));
-        } else if self.over == Some(id) {
+        } else if self.is_over(&of) {
             self.over = None;
             self.hide_later(cx);
         }
@@ -145,24 +176,26 @@ impl HoverCard {
         }));
     }
 
-    fn show(&mut self, id: ContactId, at: Point<Pixels>, cx: &mut Context<Self>) {
+    fn show(&mut self, of: Of, at: Point<Pixels>, cx: &mut Context<Self>) {
         let store = cx.global::<Store>();
-        let Some(contact) = store.contact(id).log_err("read a contact").flatten() else {
+        let Some(contact) = (store.contact(of.contact).log_err("read a contact")).flatten() else {
             return;
         };
         self.hide(cx);
-        let card = cx.new(|cx| ContactCard::hover(contact, cx));
-        self.shown = Some(Shown { card, at });
-        debug_log(format_args!("showed the card of contact {id}"));
+        let card = cx.new(|cx| ContactCard::hover(contact, of.address.clone(), cx));
+        debug_log(format_args!(
+            "showed the card of contact {} for {}",
+            of.contact, of.address
+        ));
+        self.shown = Some(Shown { of, card, at });
         cx.notify();
     }
 
     pub fn hide(&mut self, cx: &mut Context<Self>) {
         self.timer = None;
         self.over_card = false;
-        if let Some(id) = self.shown_contact(cx) {
-            self.shown = None;
-            debug_log(format_args!("hid the card of contact {id}"));
+        if let Some(shown) = self.shown.take() {
+            debug_log(format_args!("hid the card of contact {}", shown.of.contact));
             cx.notify();
         }
     }
@@ -195,7 +228,7 @@ impl HoverCard {
             return;
         };
         let card = shown.card.clone();
-        let id = card.read(cx).id();
+        let id = shown.of.contact;
         match cx
             .global::<Store>()
             .contact(id)
@@ -278,14 +311,14 @@ fn of(window: &Window, cx: &App) -> Option<Entity<HoverCard>> {
     cards.0.get(&window.window_handle().window_id())?.upgrade()
 }
 
-/// The mouse came onto (`hovered`) or left contact `id`'s name, picture or address in `window`:
-/// after a moment, their card shows there (or goes).
-pub fn over(id: ContactId, hovered: bool, window: &mut Window, cx: &mut App) {
+/// The mouse came onto (`hovered`) or left the name, picture or address in `window` of `whose`
+/// (a contact, as one of their addresses): after a moment, their card shows there (or goes).
+pub fn over(whose: Of, hovered: bool, window: &mut Window, cx: &mut App) {
     let Some(card) = of(window, cx) else {
         return;
     };
     let at = window.mouse_position();
-    card.update(cx, |card, cx| card.over(id, hovered, at, cx));
+    card.update(cx, |card, cx| card.over(whose, hovered, at, cx));
 }
 
 /// The same, for an address: its contact's, if it has one.
@@ -296,7 +329,7 @@ pub fn over_address(address: &str, hovered: bool, window: &mut Window, cx: &mut 
         .log_err("find a contact")
         .flatten()
     {
-        over(id, hovered, window, cx);
+        over(Of::new(id, address.to_string()), hovered, window, cx);
     }
 }
 

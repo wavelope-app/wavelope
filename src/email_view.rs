@@ -71,6 +71,7 @@ use crate::flight::Landing;
 use crate::fold::{self, Corner, Folding};
 use crate::format;
 use crate::glide::{Glide, StillMouse};
+use crate::hover_card::Of;
 use crate::images::ImageRequest;
 use crate::keys::{
     ApproveSender, Block, DeleteThread, FirstEmail, HalfPageDown, HalfPageUp, LastEmail, NextEmail,
@@ -1580,7 +1581,10 @@ impl EmailView {
             name: email.from.short().to_string().into(),
             when: self.render_date(index, cx),
             current: index == self.current,
-            contact: contact.map(|contact| (contact, email.id)),
+            contact: contact.map(|contact| margin::Link {
+                of: Of::new(contact, email.from.email.clone()),
+                email: email.id,
+            }),
             picture: contact.and_then(|contact| crate::avatars::of(contact, cx)),
         }
     }
@@ -2222,7 +2226,10 @@ impl EmailView {
             name: name.into(),
             when: div().child(when).into_any_element(),
             current: index == self.current && self.part == number,
-            contact: (from.contact).map(|contact| (contact, self.messages[index].email.id)),
+            contact: (from.contact).map(|contact| margin::Link {
+                of: Of::new(contact, from.address.clone()),
+                email: self.messages[index].email.id,
+            }),
             picture: (from.contact).and_then(|contact| crate::avatars::of(contact, cx)),
         })
     }
