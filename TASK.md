@@ -344,6 +344,8 @@ Change cmd+1/2/3 to shift+1/2/3 to navigate between top menu items.
 
 In email threads, the popup contact card should only show the email address of the contact where the email came from, not all the other emails. This should apply everywhere where the entity the contact is displayed next to comes from a specific email address of that contact.
 
+The app should remember it's window size and position.
+
 ## Misc ideas
 
 ### DMARC (an other sender checks)
