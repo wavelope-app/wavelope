@@ -26,7 +26,7 @@ Waterway from Phase 5.4 onward. See [TASK.md](TASK.md) for the brief and Git his
 
 ## Done
 
-### 2026-12-17 — Phase 7.3: the tabs on ⇧ and a digit, a contact's card with the one address, the window where it was (branch `phase-7.3`)
+### 2026-12-17 — Phase 7.3: the tabs on ⇧ and a digit, a contact's card with the one address, the window where it was (branch `phase-7.3`, merged)
 
 - [x] The tabs are `⇧1`…`⇧4`, not `⌘1`…`⌘4` (46fc78f). Read in `Root::number_row` by the key's place on the number row (`keys::number_row`, through gpui's key equivalents), so on Slovak too, where ⇧ and those keys type the digits; not bound, since a binding would put `!` (or, on Slovak, `1`) in the View menu, which would take it from every text field. In a text field they type. Decisions: `⌘1`…`⌘4` do nothing now (the menu's tabs have no key; `⌘N` is still a new message); `⇧5`…`⇧9` and `⇧0` do nothing; the counts and `0` for the ⋮ menu are as they were.
 - [x] A contact's card over the page shows the one address what it's beside is of, not their others (52e7c55): a message's sender's in a thread, each recipient's in the memo, a forward's writer's, a pill's, a list row's sender's (or first recipient's under Writings). `hover_card::Of` is the contact and that address; the card shows it as the contact has it, or as the mail has it if it's no longer theirs (split off since). Their page still lists them all, "primary" only when there are several. The address on the card selects and copies, as before.
