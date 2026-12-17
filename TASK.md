@@ -348,6 +348,10 @@ The app should remember it's window size and position.
 
 ## Misc ideas
 
+### In page search
+
+I just wanted to find something within a specific long email I was looking at.
+
 ### DMARC (an other sender checks)
 
 Review whether we should perform additional checks on senders, depending on what Fastmail supports, and render a warning sign if a sender fails some.
