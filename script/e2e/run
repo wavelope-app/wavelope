@@ -1326,7 +1326,7 @@ scenario_toolbar() {
 scenario_relaunch() {
   # Deleting a thread in the Trash for good, and emptying it, are tested off screen
   # (src/ui_tests/trash.rs). Here, what takes the app quitting and starting again.
-  step "Quit and relaunch: everything stays as it was, and what's been in the Trash 30 days goes"
+  step "Quit and relaunch: everything stays as it was (the window where it was put, too), and what's been in the Trash 30 days goes"
   # A message in the Trash for 31 days (its time there set back by hand).
   key $KEY_G
   check "g: the build, the newest" wait_for 3 selected_is "$build"
@@ -1338,12 +1338,33 @@ scenario_relaunch() {
     "update threads set trashed_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now', '-31 days')
      where id = (select thread_id from emails where id = $aged)"
   in_trash=$(sql "select count(*) from $MAIL where mailbox = 'trash'")
+  # Moved by its toolbar, then zoomed by a double-click on it (as the VM has macOS's setting, by
+  # default; a drag at its corner goes to the window server, which the driver can't see arrive),
+  # its place is saved once it has settled.
+  check "the first time, it opened at the default size" \
+    log_has "window: opened at the default size, the first time"
+  log_mark
+  drag 200 28 206 30 230 50 260 68
+  check "dragged by its toolbar, the window's place is saved" \
+    wait_for 5 log_since "window: remembered on display "
+  read -r WX WY WW WH <<<"$("$helper" window "$app_pid")"
+  moved="$WX $WY $WW $WH"
+  log_mark
+  click 200 28 2
+  check "zoomed by a double-click there, again" wait_for 5 log_since "window: remembered on display "
+  sleep 0.5
+  read -r WX WY WW WH <<<"$("$helper" window "$app_pid")"
+  check "larger" test "$WW $WH" != "${moved#* * }"
+  placed="$WX $WY $WW $WH"
+  echo "    (the window at $placed)"
   key $KEY_Q cmd
   check "⌘Q quits" wait_for 5 app_exited
   # The inbox lists everything in it, a row for each thread.
   inbox_count=$(sql "select count(*) from threads where mailbox = 'inbox'")
   log_mark
   launch
+  check "the window opens where it was, as large" equals "$WX $WY $WW $WH" "$placed"
+  check "saying so" log_since "window: opened where it was on display "
   check "no sample mail added twice" bash -c "! (tail -n +$log_start '$log' | grep -q 'added sample mail')"
   check "the inbox is as it was" wait_for 5 log_since "loaded $inbox_count emails in inbox"
   check "what's been in the Trash 30 days is deleted for good as it starts" \
