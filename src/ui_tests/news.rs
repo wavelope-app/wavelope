@@ -21,7 +21,7 @@ pub fn run(ui: &mut Ui) -> Checked {
     ui.step(
         "An HTML newsletter shows through Waterway's own subset of HTML, its images drawn (its sender's approved); a click on a link opens it, and on a picture, the link it's in",
     );
-    ui.key_logs("cmd-3", "⌘3 shows the news", "showed tab news")?;
+    ui.key_logs("#", "⇧3 shows the news", "showed tab news")?;
     let title = ui.log_has("title news at ");
     ui.check("its name over it", title)?;
     ui.equals(
@@ -102,7 +102,7 @@ pub fn run(ui: &mut Ui) -> Checked {
     ui.step(
         "d puts a newsletter in Read later, a in News's archive, s back in the latest news, each flying into its own drawer, none coming up; ⇧D, ⇧A and ⇧S open them; ⌘Z puts it back",
     );
-    ui.key_logs("cmd-3", "⌘3 shows the news", "showed tab news")?;
+    ui.key_logs("#", "⇧3 shows the news", "showed tab news")?;
     let loaded = ui.log_has("loaded 4 emails in news");
     ui.check("4 of them", loaded)?;
     let seen = |ui: &Ui| ui.sql(&format!("select seen from emails where id = {byte}"));
@@ -192,7 +192,7 @@ pub fn run(ui: &mut Ui) -> Checked {
     ui.step(
         "⌫ on a newsletter: the Trash's drawer comes up for it, News's sinking first, and goes back down 3 s after; ⌘Z brings it up again; ⇧N on another, its sender out of the news, has Sort through's come up once the Trash's has sunk",
     );
-    ui.key_logs("cmd-3", "⌘3 shows the news", "showed tab news")?;
+    ui.key_logs("#", "⇧3 shows the news", "showed tab news")?;
     let selected = ui.selected();
     ui.equals("the newsletter selected", selected, Some(byte))?;
     ui.key_logs("backspace", "⌫ deletes it", "drawer trash came up")?;

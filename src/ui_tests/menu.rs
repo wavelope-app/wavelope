@@ -35,14 +35,14 @@ pub fn run(ui: &mut Ui) -> Checked {
     ui.key_logs("j", "and the keys are the list's again", "selected email")?;
 
     ui.step("Dark mode, from the ⋮ menu");
-    ui.key_logs("cmd-1", "⌘1 shows the inbox", "showed tab inbox")?;
+    ui.key_logs("!", "⇧1 shows the inbox", "showed tab inbox")?;
     ui.key_logs("0 j j", "the Dark row", "more menu: dark")?;
     ui.key_logs("enter", "Return switches to dark", "appearance: dark")?;
     let theme = ui.sql("select value from settings where key = 'theme'");
     ui.equals("remembered", theme.as_str(), "dark")?;
     ui.wait(Duration::from_millis(600));
     ui.shot("dark-inbox");
-    ui.key_logs("cmd-2", "⌘2 shows Writings, on Sent", "showed tab sent")?;
+    ui.key_logs("@", "⇧2 shows Writings, on Sent", "showed tab sent")?;
     let title = ui.log_since("title sent at ");
     ui.check("its name over it", title)?;
     ui.key("shift-g");
@@ -85,17 +85,13 @@ pub fn run(ui: &mut Ui) -> Checked {
     let down = ui.log_since("drawer archive went back down");
     ui.check("the archive's drawer, come up for it, back down", down)?;
     ui.shot("dark-sent");
-    ui.key_logs(
-        "cmd-4",
-        "⌘4: Contacts, its drawers dark",
-        "showed tab contacts",
-    )?;
+    ui.key_logs("$", "⇧4: Contacts, its drawers dark", "showed tab contacts")?;
     ui.wait(Duration::from_millis(600));
     ui.shot("dark-contacts");
-    ui.key_logs("cmd-3", "⌘3: News, its drawers dark", "showed tab news")?;
+    ui.key_logs("#", "⇧3: News, its drawers dark", "showed tab news")?;
     ui.wait(Duration::from_millis(600));
     ui.shot("dark-news");
-    ui.key_logs("cmd-1", "⌘1: the inbox", "showed tab inbox")?;
+    ui.key_logs("!", "⇧1: the inbox", "showed tab inbox")?;
     ui.key_logs("shift-x", "⇧X: Spam", "showed tab junk")?;
     ui.key_logs(
         "enter",

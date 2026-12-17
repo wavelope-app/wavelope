@@ -1,4 +1,4 @@
-//! Contacts: the toolbar's last tab (⌘4, ⌥Tab past News, the View menu), its drawers, its groups
+//! Contacts: the toolbar's last tab (⇧4, ⌥Tab past News, the View menu), its drawers, its groups
 //! (Approved, where it opens, New senders, Blocked: Tab and ⇧Tab, a click), each an index in
 //! alphabetical order under their letters, and the keys through it (⌃D and ⌃U gliding half a
 //! page); a contact's page (their card, the switch between the Inbox and News, `q`, `s` and `e`
@@ -59,10 +59,10 @@ pub fn run(ui: &mut Ui) -> Checked {
     let recruiter = ui.id_of("5 Rust roles that match your profile");
 
     ui.step(
-        "⌘4 shows Contacts, the last tab, on its first drawer, Approved: everyone approved, in \
+        "⇧4 shows Contacts, the last tab, on its first drawer, Approved: everyone approved, in \
          alphabetical order",
     );
-    ui.key_logs("cmd-4", "⌘4 shows the contacts", "showed tab contacts")?;
+    ui.key_logs("$", "⇧4 shows the contacts", "showed tab contacts")?;
     let count = ui.sql("select count(*) from contacts where not me");
     ui.equals("every sender is a contact", count.as_str(), "17")?;
     let me = ui.sql("select count(*) from contacts where me and approved");
@@ -181,7 +181,7 @@ pub fn run(ui: &mut Ui) -> Checked {
     ui.key_logs("shift-s", "⇧S: New senders", "showed drawer new senders")?;
     ui.key_logs("shift-d", "⇧D: Blocked", "showed drawer blocked senders")?;
     ui.key_logs("shift-x", "⇧X: Spammers", "showed drawer spammers")?;
-    ui.key_logs("cmd-1", "⌘1: the Inbox", "showed tab inbox")?;
+    ui.key_logs("!", "⇧1: the Inbox", "showed tab inbox")?;
     ui.log_mark();
     ui.key("shift-s");
     let contacts = ui.log_since("showed drawer new senders");
@@ -197,7 +197,7 @@ pub fn run(ui: &mut Ui) -> Checked {
         "⇧X there: the Inbox's Spam, not Spammers",
         "showed tab junk",
     )?;
-    ui.key_logs("cmd-4", "⌘4: Contacts", "showed tab contacts")?;
+    ui.key_logs("$", "⇧4: Contacts", "showed tab contacts")?;
     ui.key_logs("shift-a", "⇧A: Approved", "showed drawer approved")?;
     ui.wait(Duration::from_millis(600));
     ui.shot("contacts-keycaps");
@@ -294,29 +294,19 @@ pub fn run(ui: &mut Ui) -> Checked {
         "⇧⌥Tab from the Inbox: Contacts",
         "showed tab contacts",
     )?;
-    ui.key_logs("cmd-3", "⌘3: News", "showed tab news")?;
+    ui.key_logs("#", "⇧3: News", "showed tab news")?;
     ui.key_logs("alt-tab", "⌥Tab from News: Contacts", "showed tab contacts")?;
-    ui.key_logs("cmd-2", "⌘2: Writings, on Sent", "showed tab sent")?;
+    ui.key_logs("@", "⇧2: Writings, on Sent", "showed tab sent")?;
     let tab = ui.at("tab contacts").expect("the Contacts tab");
     ui.log_mark();
     ui.click(tab);
     let clicked = ui.log_since("showed tab contacts");
     ui.check("a click on its tab shows it", clicked)?;
-    ui.key_logs("cmd-1", "⌘1: the Inbox", "showed tab inbox")?;
+    ui.key_logs("!", "⇧1: the Inbox", "showed tab inbox")?;
     ui.log_mark();
     let picked = ui.menu(&ShowContacts);
     let shown = ui.log_since("showed tab contacts");
     ui.check("View → Contacts shows it", picked && shown)?;
-    ui.key_logs(
-        "/",
-        "/ opens the search, its field with the keyboard",
-        "showed search",
-    )?;
-    ui.key_logs(
-        "cmd-4",
-        "⌘4 from the search field shows the contacts",
-        "showed tab contacts",
-    )?;
 
     ui.step(
         "Return on a contact opens their page: their card, and their mail under it, wherever it is",
@@ -585,7 +575,7 @@ pub fn run(ui: &mut Ui) -> Checked {
     ui.key_logs("escape", "Escape: New senders' index", "showed contacts")?;
 
     ui.step("A new sender's name, picture or address beside their message opens their page; back goes back to the message");
-    ui.key_logs("cmd-1", "⌘1: the Inbox", "showed tab inbox")?;
+    ui.key_logs("!", "⇧1: the Inbox", "showed tab inbox")?;
     ui.key("g j j j");
     ui.key_logs(
         "enter",
@@ -783,7 +773,7 @@ pub fn run(ui: &mut Ui) -> Checked {
         "In Contacts, the search finds contacts, by name or address, diacritics aside; \
          back from one goes back to them",
     );
-    ui.key_logs("cmd-4", "⌘4: the contacts", "showed tab contacts")?;
+    ui.key_logs("$", "⇧4: the contacts", "showed tab contacts")?;
     ui.key_logs("/", "/ opens the search", "showed search")?;
     ui.wait(Duration::from_millis(100));
     let dot = last_dot(ui);

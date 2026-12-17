@@ -105,7 +105,7 @@ pub fn run(ui: &mut Ui) -> Checked {
         "went forward to list archive",
     )?;
     side_button_logs(ui, false, "back", "went back to list inbox")?;
-    ui.key_logs("cmd-3", "⌘3: News", "showed tab news")?;
+    ui.key_logs("#", "⇧3: News", "showed tab news")?;
     side_button_logs(
         ui,
         true,
@@ -153,7 +153,7 @@ pub fn run(ui: &mut Ui) -> Checked {
     ui.check("not the message archived", !archived)?;
 
     ui.step("Contacts: back from a contact's page to the index, forward to it again");
-    ui.key_logs("cmd-4", "⌘4: the contacts' index", "showed tab contacts")?;
+    ui.key_logs("$", "⇧4: the contacts' index", "showed tab contacts")?;
     ui.key("j");
     ui.key_logs(
         "enter",
@@ -179,7 +179,7 @@ pub fn run(ui: &mut Ui) -> Checked {
         "A contact's page opened from a message, then Settings: back on their page, Escape still \
          goes to the message",
     );
-    ui.key_logs("cmd-1", "⌘1: the Inbox", "showed tab inbox")?;
+    ui.key_logs("!", "⇧1: the Inbox", "showed tab inbox")?;
     select(ui, recruiter)?;
     ui.key_logs(
         "enter",
@@ -260,7 +260,7 @@ pub fn run(ui: &mut Ui) -> Checked {
 
     ui.step("Under a question, the buttons do nothing");
     let build = ui.id_of("[waterway] Build failed on main");
-    ui.key_logs("cmd-1", "⌘1: the Inbox", "showed tab inbox")?;
+    ui.key_logs("!", "⇧1: the Inbox", "showed tab inbox")?;
     select(ui, build)?;
     ui.key_logs(
         "x",

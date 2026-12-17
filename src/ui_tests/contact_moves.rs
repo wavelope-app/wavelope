@@ -60,7 +60,7 @@ pub fn run(ui: &mut Ui) -> Checked {
         "On New senders' index, q approves the one selected: their card folds onto their \
          picture, which flies to Approved's drawer, and the card under it rises into its room",
     );
-    ui.key_logs("cmd-4", "⌘4: Contacts", "showed tab contacts")?;
+    ui.key_logs("$", "⇧4: Contacts", "showed tab contacts")?;
     ui.key_logs("shift-s", "⇧S: New senders", "showed drawer new senders")?;
     go_to(ui, &emma)?;
     ui.wait(ms(300));

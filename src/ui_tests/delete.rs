@@ -80,7 +80,7 @@ pub fn run(ui: &mut Ui) -> Checked {
     ui.equals("it's in the inbox again", mailbox.as_str(), "inbox")?;
 
     ui.step("⇧N moves a sender's mail to News from now on, after asking");
-    ui.key_logs("cmd-1", "⌘1 shows the inbox", "showed tab inbox")?;
+    ui.key_logs("!", "⇧1 shows the inbox", "showed tab inbox")?;
     ui.key("g");
     let selected = ui.selected();
     ui.equals("g: the build, the newest", selected, Some(build))?;

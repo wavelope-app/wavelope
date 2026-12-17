@@ -270,7 +270,7 @@ pub fn run(ui: &mut Ui) -> Checked {
     let roadmap =
         ui.sql("select id from emails where role = 'sent' and subject = 'Re: Roadmap for 2027'");
     ui.mouse_to((40, 700));
-    ui.key_logs("cmd-2", "⌘2: Writings, Sent", "showed tab sent")?;
+    ui.key_logs("@", "⇧2: Writings, Sent", "showed tab sent")?;
     ui.key("g");
     let selected = ui.selected().map(|id| id.to_string());
     ui.equals(

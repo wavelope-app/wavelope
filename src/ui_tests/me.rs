@@ -21,7 +21,7 @@ pub fn run(ui: &mut Ui) -> Checked {
     let ms = Duration::from_millis;
 
     ui.step("Approved has me first, under Me; Return opens my page, my card alone");
-    ui.key_logs("cmd-4", "⌘4 shows the contacts", "showed tab contacts")?;
+    ui.key_logs("$", "⇧4 shows the contacts", "showed tab contacts")?;
     let first = ui.log_since(&format!("selected contact {me}"));
     ui.check("me first, selected", first)?;
     let letter = ui.at("letter Me").zip(ui.at("letter D"));
@@ -125,7 +125,7 @@ pub fn run(ui: &mut Ui) -> Checked {
     let sent = ui.sql(
         "select id from emails where role = 'sent' order by received_at desc, id desc limit 1",
     );
-    ui.key_logs("cmd-2", "⌘2: Writings, on Sent", "showed tab sent")?;
+    ui.key_logs("@", "⇧2: Writings, on Sent", "showed tab sent")?;
     ui.key_logs(
         "enter",
         "Return opens my newest",

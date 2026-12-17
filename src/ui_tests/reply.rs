@@ -253,7 +253,7 @@ pub fn run(ui: &mut Ui) -> Checked {
     ui.step(
         "A sent reply shows in its thread, every message in full; the mouse over another makes it the current one",
     );
-    ui.key_logs("cmd-2", "⌘2 shows Sent", "showed tab sent")?;
+    ui.key_logs("@", "⇧2 shows Sent", "showed tab sent")?;
     let selected = ui.selected();
     ui.equals("the reply just sent is first", selected, Some(reply))?;
     ui.key_logs("enter", "Return opens it", &format!("opened email {reply}"))?;
@@ -296,5 +296,5 @@ pub fn run(ui: &mut Ui) -> Checked {
     let clicked = ui.log_since(&in_thread(reply));
     ui.check("a click on the reply makes it the current one too", clicked)?;
     ui.key_logs("escape", "Escape goes back", "showed list")?;
-    ui.key_logs("cmd-1", "⌘1, the inbox", "showed tab inbox")
+    ui.key_logs("!", "⇧1, the inbox", "showed tab inbox")
 }

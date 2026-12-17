@@ -189,21 +189,6 @@ show_actions!(
     ShowReadLater => ReadLater,
 );
 
-/// ⌘1…⌘4: the toolbar's tabs (`Tab::ALL`): the Inbox, Writings, News and Contacts. Nothing else:
-/// the drawers open with ⇧ and their keys. The digits alone are a count, as in Vim (`marks.rs`,
-/// read by `Root::number_row`), and `0` alone the ⋮ menu.
-const DIGITS: [&str; Tab::ALL.len()] = ["cmd-1", "cmd-2", "cmd-3", "cmd-4"];
-
-/// A key that shows `tab`: its first list (Sort through, Sent, News), or the contacts.
-fn tab_binding(keystrokes: &'static str, tab: Tab) -> KeyBinding {
-    match tab {
-        Tab::Inbox => KeyBinding::new(keystrokes, ShowInbox, None),
-        Tab::Writings => KeyBinding::new(keystrokes, ShowWritings, None),
-        Tab::News => KeyBinding::new(keystrokes, ShowNews, None),
-        Tab::Contacts => KeyBinding::new(keystrokes, ShowContacts, None),
-    }
-}
-
 /// With `WATERWAY_DEBUG`, every keystroke the app gets and the action it ran (`key enter:
 /// mail_list::OpenSelected`), or `nothing` when none took it: which of the e2e test's keys the
 /// VM dropped, and which got here but did nothing. What's typed in a text field stays out.
@@ -234,13 +219,8 @@ pub fn bind_keys(cx: &mut App) {
     let reading = Some("EmailView && !TextField");
     let tabs = Some("MainWindow && !TextField && !Modal");
     let menu = Some("MoreMenu");
-    // The tabs by their digits, with ⌘ (the View menu shows them).
-    cx.bind_keys(
-        DIGITS
-            .into_iter()
-            .zip(Tab::ALL)
-            .map(|(cmd, tab)| tab_binding(cmd, tab)),
-    );
+    // The tabs are ⇧ and their digits, read by position (`Root::number_row`), not bound: a
+    // binding would put its key in the View menu, which would take `!` from every text field.
     cx.bind_keys([
         // In the Contacts tab: the contact on its page, or the one selected on the index.
         KeyBinding::new("i", EditContact, Some("Contacts && !TextField && !Modal")),
@@ -399,28 +379,47 @@ fn shifted(key: char) -> Option<&'static str> {
     })
 }
 
-/// The digit a number-row key is, by position, plain or with ⌘ alone: the digit itself, or what
-/// the key in its place types on the current layout (Slovak types + ľ š č ť ž ý á í é there, so
-/// the bindings for "0"…"7" never match). `key_equivalents` maps US characters to what the
-/// same keys type now (gpui's keyboard mapper).
-pub fn number_row_digit(
+/// What the U.S. layout's number row types with ⇧, by digit: `)` is ⇧0's, `!` ⇧1's.
+const SHIFTED_DIGITS: [char; 10] = [')', '!', '@', '#', '$', '%', '^', '&', '*', '('];
+
+/// A key on the number row, by its place on the keyboard.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct NumberKey {
+    pub digit: u32,
+    /// With ⇧: the toolbar's tabs, `⇧1`…`⇧4` (`Tab::numbered`).
+    pub shifted: bool,
+}
+
+/// The number-row key `keystroke` is, by position, plain, with ⇧ or with ⌘ (`None` for any
+/// other key, or with ⌃ or ⌥). gpui gives a key with ⇧ as what it types (`!` on the U.S.
+/// layout, no ⇧), and on a layout like Slovak the row types + ľ š č ť ž ý á í é, and with ⇧ the
+/// digits themselves, so the digit alone can't say which. `key_equivalents` maps U.S.
+/// characters to what the same keys type now (gpui's keyboard mapper): what's typed is read as
+/// the U.S. layout would have it in the same place, then as the digit or the digit with ⇧.
+pub fn number_row(
     keystroke: &Keystroke,
     key_equivalents: impl IntoIterator<Item = (char, char)>,
-) -> Option<u32> {
+) -> Option<NumberKey> {
     let modifiers = &keystroke.modifiers;
-    if modifiers.control || modifiers.alt || modifiers.shift || modifiers.function {
+    if modifiers.control || modifiers.alt || modifiers.function {
         return None;
     }
     let mut chars = keystroke.key.chars();
     let (Some(key), None) = (chars.next(), chars.next()) else {
         return None;
     };
-    key.to_digit(10).or_else(|| {
-        key_equivalents
-            .into_iter()
-            .find(|&(us, local)| local == key && us.is_ascii_digit())
-            .and_then(|(us, _)| us.to_digit(10))
-    })
+    let us = key_equivalents
+        .into_iter()
+        .find(|&(_, local)| local == key)
+        .map_or(key, |(us, _)| us);
+    let (digit, shifted) = match us.to_digit(10) {
+        Some(digit) => (digit, modifiers.shift),
+        None => {
+            let digit = SHIFTED_DIGITS.iter().position(|&shifted| shifted == us)?;
+            (digit as u32, true)
+        }
+    };
+    Some(NumberKey { digit, shifted })
 }
 
 /// Lets ⇧⌥Tab through to the key bindings, from now on (`PreviousTab`).
@@ -532,27 +531,54 @@ mod tests {
 
     #[test]
     fn the_number_row_goes_by_position_on_any_layout() {
+        // gpui's Slovak key equivalents, those of the number row and one beside it: ⇧ and the
+        // key of 1 types 1 there, where the U.S. layout types !; ! is ⇧ and the key of ' there.
         let slovak = [
             ('1', '+'),
             ('2', 'ľ'),
             ('5', 'ť'),
             ('7', 'ý'),
             ('0', 'é'),
+            ('!', '1'),
             ('@', '2'),
+            ('#', '3'),
+            ('$', '4'),
+            ('"', '!'),
         ];
-        let digit = |source, pairs: &[(char, char)]| {
-            number_row_digit(&Keystroke::parse(source).unwrap(), pairs.iter().copied())
+        let key = |source, pairs: &[(char, char)]| {
+            number_row(&Keystroke::parse(source).unwrap(), pairs.iter().copied())
         };
-        assert_eq!(digit("2", &[]), Some(2));
-        assert_eq!(digit("ľ", &slovak), Some(2));
-        assert_eq!(digit("cmd-ť", &slovak), Some(5));
-        assert_eq!(digit("ý", &slovak), Some(7));
+        let plain = |digit| {
+            Some(NumberKey {
+                digit,
+                shifted: false,
+            })
+        };
+        let shifted = |digit| {
+            Some(NumberKey {
+                digit,
+                shifted: true,
+            })
+        };
+        assert_eq!(key("2", &[]), plain(2));
+        assert_eq!(key("ľ", &slovak), plain(2));
+        assert_eq!(key("cmd-ť", &slovak), plain(5));
+        assert_eq!(key("ý", &slovak), plain(7));
         // 0 opens the ⋮ menu.
-        assert_eq!(digit("é", &slovak), Some(0));
-        // Letters, other layouts' keys, and other modifiers aren't digits.
-        assert_eq!(digit("a", &slovak), None);
-        assert_eq!(digit("ľ", &[]), None);
-        assert_eq!(digit("ctrl-2", &[]), None);
-        assert_eq!(digit("shift-ľ", &slovak), None);
+        assert_eq!(key("é", &slovak), plain(0));
+        // With ⇧, as gpui gives it: what the key types then, on the U.S. layout and on Slovak.
+        assert_eq!(key("!", &[]), shifted(1));
+        assert_eq!(key("$", &[]), shifted(4));
+        assert_eq!(key(")", &[]), shifted(0));
+        assert_eq!(key("1", &slovak), shifted(1));
+        assert_eq!(key("2", &slovak), shifted(2));
+        assert_eq!(key("4", &slovak), shifted(4));
+        assert_eq!(key("shift-3", &[]), shifted(3));
+        // Letters, other layouts' keys, other modifiers, and ! where it isn't ⇧1's aren't.
+        assert_eq!(key("a", &slovak), None);
+        assert_eq!(key("ľ", &[]), None);
+        assert_eq!(key("ctrl-2", &[]), None);
+        assert_eq!(key("alt-!", &[]), None);
+        assert_eq!(key("!", &slovak), None);
     }
 }
