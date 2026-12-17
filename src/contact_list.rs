@@ -1,4 +1,4 @@
-//! The Contacts tab (the toolbar's last, `⌘4`): its drawers are its groups
+//! The Contacts tab (the toolbar's last, `⇧4`): its drawers are its groups
 //! (`ContactStatus::DRAWERS`), the approved (where it opens), the new senders, the blocked and the
 //! spammers (new senders whose mail I marked spam), each a list of its own, in alphabetical order
 //! (`contacts::sort`), under their letters, headed by its name as a mailbox's list is; its search

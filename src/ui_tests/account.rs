@@ -207,7 +207,7 @@ pub fn run(ui: &mut Ui) -> Checked {
     ));
     ui.equals("its sending queued", queued.as_str(), "send")?;
     ui.log_mark();
-    ui.key_logs("cmd-2", "⌘2 shows Writings, on Sent", "showed tab sent")?;
+    ui.key_logs("@", "⇧2 shows Writings, on Sent", "showed tab sent")?;
     let row = ui.log_since(&format!("email {plans} in the list: waiting to be sent"));
     ui.check("its row: waiting to be sent", row)?;
     ui.wait(ms(600));

@@ -102,7 +102,7 @@ pub enum Tally {
     Count(usize),
 }
 
-/// A tab on the toolbar. `⌘1`…`⌘4` show them (`keys::DIGITS`).
+/// A tab on the toolbar. `⇧1`…`⇧4` show them (`Root::number_row`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Tab {
     Inbox,

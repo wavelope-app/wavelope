@@ -627,7 +627,7 @@ impl Root {
         }
     }
 
-    /// The Contacts tab (`⌘4`): its first drawer's index, the approved, in alphabetical order.
+    /// The Contacts tab (`⇧4`): its first drawer's index, the approved, in alphabetical order.
     fn show_contacts(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if self.open_contacts(ContactStatus::Known, window, cx) {
             log::debug!("showed tab contacts");
@@ -1692,10 +1692,10 @@ impl Root {
         }
     }
 
-    /// A key no binding took: the digits, by position, as on a layout like Slovak the number row
-    /// types letters (+ ľ š …). `⌘1`…`⌘4` are the tabs (bound, but not on such a layout), `⌘0`
-    /// the ⋮ menu. Alone, on a list, a digit is a count, for the key after it (`marks.rs`), and
-    /// `0` alone the ⋮ menu. Plain digits type in a text field.
+    /// A key no binding took: the number row, by position, as on a layout like Slovak it types
+    /// letters (+ ľ š …), and with ⇧ the digits (`keys::number_row`). `⇧1`…`⇧4` are the tabs,
+    /// as ⇧ and a drawer's key open the drawer. Alone, on a list, a digit is a count, for the
+    /// key after it (`marks.rs`), and `0` alone (or `⌘0`) the ⋮ menu. In a text field they type.
     fn number_row(&mut self, event: &KeyDownEvent, window: &mut Window, cx: &mut Context<Self>) {
         // A question over the page keeps the keys.
         if self.asking.is_some() {
@@ -1705,7 +1705,8 @@ impl Root {
             .context_stack()
             .iter()
             .any(|context| context.contains("TextField"));
-        if in_text_field && !event.keystroke.modifiers.platform {
+        let command = event.keystroke.modifiers.platform;
+        if in_text_field && !command {
             return;
         }
         let key_equivalents: Vec<(char, char)> = cx
@@ -1715,11 +1716,19 @@ impl Root {
             .flatten()
             .map(|(&us, &local)| (us, local))
             .collect();
-        let Some(digit) = number_row_digit(&event.keystroke, key_equivalents) else {
+        let Some(NumberKey { digit, shifted }) = number_row(&event.keystroke, key_equivalents)
+        else {
             return;
         };
+        if shifted {
+            let Some(tab) = Tab::numbered(digit).filter(|_| !command) else {
+                return;
+            };
+            cx.stop_propagation();
+            return self.show_tab(tab, window, cx);
+        }
         let on_list = matches!(self.page, Page::List | Page::Contacts) && self.open_menu.is_none();
-        if !event.keystroke.modifiers.platform && on_list && marks::type_digit(digit, cx) {
+        if !command && on_list && marks::type_digit(digit, cx) {
             cx.stop_propagation();
             cx.notify();
             return;
@@ -1727,13 +1736,8 @@ impl Root {
         // 0 is the ⋮ menu.
         if digit == 0 {
             cx.stop_propagation();
-            return self.toggle_more_menu(&ToggleMoreMenu, window, cx);
+            self.toggle_more_menu(&ToggleMoreMenu, window, cx);
         }
-        let Some(tab) = Tab::numbered(digit).filter(|_| event.keystroke.modifiers.platform) else {
-            return;
-        };
-        cx.stop_propagation();
-        self.show_tab(tab, window, cx);
     }
 
     fn toggle_help(&mut self, _: &ToggleHelp, window: &mut Window, cx: &mut Context<Self>) {

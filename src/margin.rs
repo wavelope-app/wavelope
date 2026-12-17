@@ -13,8 +13,9 @@ use gpui::{
     prelude::*, px,
 };
 
+use crate::hover_card;
 use crate::layout::{Layout, MARGIN_COMPACT_GAP, MARGIN_COMPACT_WIDTH, MARGIN_GAP, log_position};
-use crate::store::{ContactId, EmailId};
+use crate::store::EmailId;
 use crate::theme::{Theme, UI_SCALE, ui_px};
 use crate::ui::{self, icon};
 
@@ -53,18 +54,27 @@ pub struct Who {
     pub current: bool,
     /// Who wrote it, as a contact (theirs, or mine: me), and the message: a click on the picture
     /// or the name shows their page.
-    pub contact: Option<(ContactId, EmailId)>,
+    pub contact: Option<Link>,
     /// Their contact's picture, or their face (`avatars::of`): none, none is drawn.
     pub picture: Option<Arc<Image>>,
 }
 
-/// Makes `element` (a picture, a name) show contact `id`'s page when it's clicked, and their card
-/// as the mouse rests on it (`hover_card.rs`); where it is logged as `what` (`picture of email
-/// N`), for the tests to click.
-pub fn to_contact(element: Div, link: Option<(ContactId, EmailId)>, what: &str) -> AnyElement {
-    let Some((contact, email)) = link else {
+/// A name or picture of a contact, in a message (`email`): whose, as the address it's of (the
+/// message's sender's, a recipient's), whose card shows that address alone.
+#[derive(Clone)]
+pub struct Link {
+    pub of: hover_card::Of,
+    pub email: EmailId,
+}
+
+/// Makes `element` (a picture, a name) show the contact's page when it's clicked, and their card
+/// (`link.of`: for the address it's of) as the mouse rests on it (`hover_card.rs`); where it is
+/// logged as `what` (`picture of email N`), for the tests to click.
+pub fn to_contact(element: Div, link: Option<Link>, what: &str) -> AnyElement {
+    let Some(Link { of, email }) = link else {
         return element.into_any_element();
     };
+    let contact = of.contact;
     let what = format!("{what} of email {email}");
     element
         .id(SharedString::from(what.clone()))
@@ -74,7 +84,7 @@ pub fn to_contact(element: Div, link: Option<(ContactId, EmailId)>, what: &str) 
             crate::root::show_contact_in_main_window(contact, cx)
         })
         .on_hover(move |hovered: &bool, window, cx| {
-            crate::hover_card::over(contact, *hovered, window, cx)
+            hover_card::over(of.clone(), *hovered, window, cx)
         })
         .child(
             canvas(
@@ -195,7 +205,7 @@ fn column(
     picture: Option<Div>,
     name: Div,
     when: Div,
-    link: Option<(ContactId, EmailId)>,
+    link: Option<Link>,
     width: f32,
     layout: Layout,
 ) -> Div {
@@ -213,7 +223,7 @@ fn column(
         .flex_col()
         .when(mine, |this| this.items_start())
         .when(!mine, |this| this.items_end().text_right())
-        .children(picture.map(|picture| to_contact(picture.mb(px(10.)), link, "picture")))
+        .children(picture.map(|picture| to_contact(picture.mb(px(10.)), link.clone(), "picture")))
         .child(to_contact(name.line_height(ui_px(21.)), link, "name"))
         .child(
             when.mt(px(2.))
@@ -276,7 +286,7 @@ pub fn beside(sheet: AnyElement, width: f32, who: Who, layout: Layout, theme: &T
             .gap(px(7.))
             .when(mine, |this| this.justify_end())
             .line_height(px(LINE_HEIGHT))
-            .child(to_contact(name.min_w_0().truncate(), link, "name"))
+            .child(to_contact(name.min_w_0().truncate(), link.clone(), "name"))
             .child(ui::name_dot(theme))
             // Cut short only if it's long (a message not sent saying why: `email_view.rs`).
             .child(when.min_w_0().truncate().text_size(ui_px(14.)));

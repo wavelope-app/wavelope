@@ -7,7 +7,7 @@ use std::time::Duration;
 use super::{Checked, MAIL, Ui};
 
 pub fn run(ui: &mut Ui) -> Checked {
-    ui.key_logs("cmd-2", "Writings, on Sent", "showed tab sent")?;
+    ui.key_logs("@", "Writings, on Sent", "showed tab sent")?;
     ui.key_logs("shift-d", "⇧D: Drafts", "showed tab drafts")?;
     let draft = ui.selected().expect("a draft");
     ui.key_logs(
@@ -21,7 +21,7 @@ pub fn run(ui: &mut Ui) -> Checked {
     ui.step(
         "Permanently delete this thread, under a thread in the Trash, deletes it for good, after asking",
     );
-    ui.key_logs("cmd-1", "⌘1: the Inbox", "showed tab inbox")?;
+    ui.key_logs("!", "⇧1: the Inbox", "showed tab inbox")?;
     ui.key_logs("shift-t", "⇧T shows the Trash", "showed tab trash")?;
     let mailbox = ui.mailbox_of(lunch);
     ui.equals("the sample's lunch is there", mailbox.as_str(), "trash")?;

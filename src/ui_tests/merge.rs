@@ -30,7 +30,7 @@ pub fn run(ui: &mut Ui) -> Checked {
     };
 
     ui.step("On the index (Approved: both are), m on a contact alone has nothing to merge it with");
-    ui.key_logs("cmd-4", "⌘4 shows the contacts", "showed tab contacts")?;
+    ui.key_logs("$", "⇧4 shows the contacts", "showed tab contacts")?;
     ui.key("g");
     go_to(ui, &jana)?;
     ui.key_logs(

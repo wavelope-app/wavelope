@@ -40,7 +40,7 @@ pub fn run(ui: &mut Ui) -> Checked {
 
     ui.step("Contacts has me alone, my card with no signature on it");
     let me = ui.sql("select id from contacts where me");
-    ui.key_logs("cmd-4", "⌘4 shows the contacts", "showed tab contacts")?;
+    ui.key_logs("$", "⇧4 shows the contacts", "showed tab contacts")?;
     let selected = ui.log_since(&format!("selected contact {me}"));
     ui.check("me, selected", selected)?;
     ui.key_logs(

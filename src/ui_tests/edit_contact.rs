@@ -28,7 +28,7 @@ pub fn run(ui: &mut Ui) -> Checked {
         "i on her page edits her: her name, the company she's with, and another address in the \
          empty field at the end",
     );
-    ui.key_logs("cmd-4", "⌘4 shows the contacts", "showed tab contacts")?;
+    ui.key_logs("$", "⇧4 shows the contacts", "showed tab contacts")?;
     ui.key_logs(
         "g l l l",
         "l to J, in Approved: Jana",

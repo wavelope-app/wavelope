@@ -476,8 +476,8 @@ fn main() {
                     MenuItem::separator(),
                     MenuItem::action("Find…", keys::Find),
                 ]),
-                // The tabs, ⌘1…⌘4. Not the drawers: their keys are ⇧ and a letter, which a menu
-                // would take from every text field.
+                // The tabs, with no key: theirs are ⇧ and a digit (`Root::number_row`), and the
+                // drawers' ⇧ and a letter, which a menu would take from every text field.
                 Menu::new("View").items([
                     MenuItem::action("Inbox", keys::ShowInbox),
                     MenuItem::action("Writings", keys::ShowWritings),

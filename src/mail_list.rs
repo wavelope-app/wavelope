@@ -1647,6 +1647,9 @@ struct Who {
     to: bool,
     /// The name; without one, the address (`address`); "No recipients" for a draft without any.
     label: String,
+    /// Whose name it is: the sender's address, or the first recipient's (empty with none). Their
+    /// card shows that one (`hover_card::Of`).
+    address: String,
     /// How many more it's to.
     more: usize,
 }
@@ -1661,6 +1664,7 @@ fn who(email: &EmailSummary, by_recipient: bool) -> Who {
             } else {
                 name.to_string()
             },
+            address: address.email.clone(),
             more,
         }
     };
@@ -1672,6 +1676,7 @@ fn who(email: &EmailSummary, by_recipient: bool) -> Who {
         None => Who {
             to: false,
             label: "No recipients".into(),
+            address: String::new(),
             more: 0,
         },
     }
@@ -1694,7 +1699,12 @@ fn render_who(
     cx: &App,
 ) -> AnyElement {
     let theme = theme(cx);
-    let Who { to, label, more } = who(email, by_recipient);
+    let Who {
+        to,
+        label,
+        address,
+        more,
+    } = who(email, by_recipient);
     // Whose picture and card: `EmailSummary::contact` is mine's first recipient's.
     let contact = if email.is_outgoing() && !by_recipient {
         crate::avatars::me(cx)
@@ -1766,12 +1776,14 @@ fn render_who(
             this.child(fixed(format!("and {more} more")))
         });
     match (card, contact) {
-        (Some(_), Some(contact)) => who
-            .id(SharedString::from(format!("{what} of email {id}")))
-            .on_hover(move |hovered: &bool, window, cx| {
-                crate::hover_card::over(contact, *hovered, window, cx)
-            })
-            .into_any_element(),
+        (Some(_), Some(contact)) => {
+            let of = crate::hover_card::Of::new(contact, address);
+            who.id(SharedString::from(format!("{what} of email {id}")))
+                .on_hover(move |hovered: &bool, window, cx| {
+                    crate::hover_card::over(of.clone(), *hovered, window, cx)
+                })
+                .into_any_element()
+        }
         _ => who.into_any_element(),
     }
 }
@@ -2474,19 +2486,20 @@ mod tests {
         let jana = || address::Address::new("Jana Nováková", "jana@example.sk");
         let nameless = || address::Address::new("  ", "bob@example.com");
         let me = || address::Address::new("Me", "me@example.com");
-        let shown = |to, label: &str, more| Who {
+        let shown = |to, label: &str, address: &str, more| Who {
             to,
             label: label.into(),
+            address: address.into(),
             more,
         };
 
         assert_eq!(
             who_of(Mailbox::Inbox, jana(), "Me <me@example.com>"),
-            shown(false, "Jana Nováková", 0)
+            shown(false, "Jana Nováková", "jana@example.sk", 0)
         );
         assert_eq!(
             who_of(Mailbox::Inbox, nameless(), "Me <me@example.com>"),
-            shown(false, "bob@example.com", 0)
+            shown(false, "bob@example.com", "bob@example.com", 0)
         );
         // Sent: whom it's to, the first of them.
         assert_eq!(
@@ -2495,15 +2508,15 @@ mod tests {
                 me(),
                 "Jana Nováková <jana@example.sk>, bob@example.com, c@example.com"
             ),
-            shown(true, "Jana Nováková", 2)
+            shown(true, "Jana Nováková", "jana@example.sk", 2)
         );
         assert_eq!(
             who_of(Mailbox::Drafts, me(), "bob@example.com"),
-            shown(true, "bob@example.com", 0)
+            shown(true, "bob@example.com", "bob@example.com", 0)
         );
         assert_eq!(
             who_of(Mailbox::Drafts, me(), ""),
-            shown(false, "No recipients", 0)
+            shown(false, "No recipients", "", 0)
         );
         // Mine anywhere else (a thread's row in the archive, a search's, the Trash): me, as
         // anyone's is them.
@@ -2512,10 +2525,10 @@ mod tests {
             me(),
             "Jana Nováková <jana@example.sk>, bob@example.com",
         );
-        assert_eq!(who(&reply, false), shown(false, "Me", 0));
+        assert_eq!(who(&reply, false), shown(false, "Me", "me@example.com", 0));
         assert_eq!(
             who(&email(Mailbox::Drafts, me(), ""), false),
-            shown(false, "Me", 0)
+            shown(false, "Me", "me@example.com", 0)
         );
     }
 

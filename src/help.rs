@@ -85,7 +85,7 @@ const SECTIONS: &[Section] = &[
                 "Mark rows as you move (gold); v again keeps them, for more",
             ),
             (&["Esc"], "Unmark them (a key then acts on all marked)"),
-            (&["⌘1–4"], "Inbox, Writings (Sent, Drafts), News, Contacts"),
+            (&["⇧1–4"], "Inbox, Writings (Sent, Drafts), News, Contacts"),
             (
                 &["h", "l"],
                 "On a contact's page: the previous, next contact",

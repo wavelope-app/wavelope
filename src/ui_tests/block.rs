@@ -80,7 +80,7 @@ pub fn run(ui: &mut Ui) -> Checked {
     ui.wait(Duration::from_millis(600));
     ui.shot("blocked-message");
     ui.key_logs("escape", "Escape goes back", "showed list")?;
-    ui.key_logs("cmd-1", "⌘1 back to the inbox", "showed tab inbox")?;
+    ui.key_logs("!", "⇧1 back to the inbox", "showed tab inbox")?;
 
     ui.step(
         "All of a blocked sender's mail goes to Blocked, from the archive too, each thread \

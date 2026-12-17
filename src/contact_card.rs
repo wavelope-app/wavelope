@@ -8,7 +8,8 @@
 //! where a new sender's has Approve and Block too, a blocked one's Approve: `q` and `e` there,
 //! which move them to Approved or Blocked, the card folding onto their picture as it flies to the
 //! drawer (`Root::move_contacts`, `flight::card`); Edit is `i`. A narrower one shows over a page
-//! as the mouse rests on their name, picture or address (`Kind::Hover`, `hover_card.rs`), its Edit
+//! as the mouse rests on their name, picture or address (`Kind::Hover`, `hover_card.rs`), with the
+//! one address that's of (a message's sender's, a recipient's) and not their others, its Edit
 //! opening the editor on their page in the main window.
 
 use gpui::{
@@ -24,7 +25,7 @@ use crate::mail;
 use crate::mail_list::SHEET_PADDING_X;
 use crate::margin;
 use crate::spelling::{self, Language};
-use crate::store::{Contact, ContactId, ContactStatus, Store};
+use crate::store::{Contact, ContactStatus, Store};
 use crate::text_field::TextField;
 use crate::theme::{self, Theme, UI_SCALE, theme, ui_px};
 use crate::ui::{self, ButtonKind, icon};
@@ -217,10 +218,28 @@ fn status(contact: &Contact, theme: &Theme) -> (&'static str, &'static str, &'st
 
 /// Where a card is.
 pub enum Kind {
-    /// Heading their page, with Approve and Block (`q`, `e`).
+    /// Heading their page, with Approve and Block (`q`, `e`): all their addresses.
     Page,
-    /// Over a page, as the mouse rests on them.
-    Hover,
+    /// Over a page, as the mouse rests on them: `address` alone, the one what's under the mouse
+    /// is of (a message's sender's, a recipient's, a pill's).
+    Hover { address: SharedString },
+}
+
+impl Kind {
+    /// Which of `contact`'s addresses a card of this kind shows: all of them on their page, the
+    /// primary first; over a page the one it's for, as they have it (its case), and as it was
+    /// given if they don't (no longer) have it.
+    fn addresses<'a>(&'a self, contact: &'a Contact) -> Vec<&'a str> {
+        match self {
+            Kind::Page => contact.addresses.iter().map(String::as_str).collect(),
+            Kind::Hover { address } => {
+                let theirs = (contact.addresses.iter())
+                    .find(|theirs| theirs.eq_ignore_ascii_case(address))
+                    .map_or(address.as_ref(), String::as_str);
+                vec![theirs]
+            }
+        }
+    }
 }
 
 /// A contact's card: theirs as it was read last, its name and addresses in fields to select from.
@@ -229,7 +248,7 @@ pub struct ContactCard {
     contact: Contact,
     name: Entity<TextField>,
     company: Entity<TextField>,
-    /// One for each of their addresses, the primary first.
+    /// One for each of their addresses shown (`Kind::addresses`), the primary first.
     addresses: Vec<Entity<TextField>>,
     /// Mine, on my page: my signatures, in `Language::ALL`'s order.
     signatures: Vec<(Language, String)>,
@@ -244,9 +263,9 @@ impl ContactCard {
         Self::new(Kind::Page, contact, cx)
     }
 
-    /// The narrower card over a page.
-    pub fn hover(contact: Contact, cx: &mut Context<Self>) -> Self {
-        Self::new(Kind::Hover, contact, cx)
+    /// The narrower card over a page, with `address` alone: the one of theirs it's for.
+    pub fn hover(contact: Contact, address: SharedString, cx: &mut Context<Self>) -> Self {
+        Self::new(Kind::Hover { address }, contact, cx)
     }
 
     fn new(kind: Kind, contact: Contact, cx: &mut Context<Self>) -> Self {
@@ -265,10 +284,6 @@ impl ContactCard {
         card
     }
 
-    pub fn id(&self) -> ContactId {
-        self.contact.id
-    }
-
     /// Shows `contact` as they are now: the selection stays in a field whose text is the same.
     pub fn set(&mut self, contact: Contact, cx: &mut Context<Self>) {
         self.name.update(cx, |field, cx| {
@@ -277,8 +292,9 @@ impl ContactCard {
         self.company.update(cx, |field, cx| {
             field.set_read_only_text(contact.company.trim(), cx)
         });
-        self.addresses.truncate(contact.addresses.len());
-        for (index, address) in contact.addresses.iter().enumerate() {
+        let addresses = self.kind.addresses(&contact);
+        self.addresses.truncate(addresses.len());
+        for (index, &address) in addresses.iter().enumerate() {
             match self.addresses.get(index) {
                 Some(field) => {
                     field.update(cx, |field, cx| field.set_read_only_text(address, cx));
@@ -310,7 +326,7 @@ impl ContactCard {
     }
 
     fn hovering(&self) -> bool {
-        matches!(self.kind, Kind::Hover)
+        matches!(self.kind, Kind::Hover { .. })
     }
 
     fn measures(&self) -> &'static Measures {
@@ -390,7 +406,8 @@ fn render(card: &ContactCard, cx: &mut Context<ContactCard>) -> AnyElement {
                     .child(start(card.spot("company on the card", "company"))),
             )
     });
-    let several = contact.addresses.len() > 1;
+    // "primary" by the first of several (over a page, the one shown is alone).
+    let several = card.addresses.len() > 1;
     let addresses = card.addresses.iter().enumerate().map(|(index, address)| {
         div()
             .h(px(size.address_line_height))
@@ -805,6 +822,7 @@ fn position(what: String) -> impl IntoElement {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::store::ContactId;
 
     #[test]
     fn a_card_is_taller_with_each_address_and_a_company_but_never_shorter_than_its_picture() {
@@ -831,6 +849,43 @@ mod tests {
         contact.addresses.clear();
         contact.company.clear();
         assert!(height(&contact, &[]) >= 2. * PAGE.padding_y + PAGE.picture);
+    }
+
+    #[test]
+    fn their_page_shows_all_their_addresses_and_their_card_over_a_page_the_one_it_is_for() {
+        let jana = Contact {
+            id: ContactId(1),
+            name: "Jana".into(),
+            company: String::new(),
+            addresses: vec!["jana@example.sk".into(), "Jana@Work.example".into()],
+            approved: true,
+            news: false,
+            blocked: false,
+            spam: false,
+            first_seen_at: None,
+            has_picture: false,
+            me: false,
+        };
+        let hover = |address: &'static str| Kind::Hover {
+            address: address.into(),
+        };
+        assert_eq!(
+            Kind::Page.addresses(&jana),
+            ["jana@example.sk", "Jana@Work.example"]
+        );
+        assert_eq!(
+            hover("jana@example.sk").addresses(&jana),
+            ["jana@example.sk"]
+        );
+        // As she has it, whatever the message wrote; one she no longer has, as it was given.
+        assert_eq!(
+            hover("jana@work.example").addresses(&jana),
+            ["Jana@Work.example"]
+        );
+        assert_eq!(
+            hover("jana@old.example").addresses(&jana),
+            ["jana@old.example"]
+        );
     }
 
     #[test]

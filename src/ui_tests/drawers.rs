@@ -46,7 +46,7 @@ pub fn run(ui: &mut Ui) -> Checked {
     ui.wait(Duration::from_millis(300));
     let showed = ui.log_since("showed tab");
     ui.check("⇧⌫ opens nothing now: ⇧T is the Trash's", !showed)?;
-    ui.key_logs("cmd-1", "⌘1 back to the inbox", "showed tab inbox")?;
+    ui.key_logs("!", "⇧1 back to the inbox", "showed tab inbox")?;
 
     ui.step("⌥Tab and ⇧⌥Tab go from tab to tab of the toolbar's, and around; the digits are the tabs alone");
     ui.key_logs(
@@ -72,7 +72,7 @@ pub fn run(ui: &mut Ui) -> Checked {
         "⇧D on News's pages: its Read later, not Get back to",
         "showed tab read_later",
     )?;
-    ui.key_logs("cmd-1", "⌘1: the Inbox", "showed tab inbox")?;
+    ui.key_logs("!", "⇧1: the Inbox", "showed tab inbox")?;
     ui.key_logs(
         "shift-d",
         "⇧D on the Inbox's: Get back to",
@@ -111,7 +111,7 @@ pub fn run(ui: &mut Ui) -> Checked {
     ui.step(
         "⇧A, ⇧S and ⇧D on News's pages open its drawers: its archive, the latest news, Read later",
     );
-    ui.key_logs("cmd-3", "⌘3: News", "showed tab news")?;
+    ui.key_logs("#", "⇧3: News", "showed tab news")?;
     for (keys, what, code) in [
         ("shift-d", "⇧D: Read later", "read_later"),
         ("shift-a", "⇧A: News's archive", "news_archive"),
@@ -122,7 +122,7 @@ pub fn run(ui: &mut Ui) -> Checked {
         let open = ui.log_has("open tab: news");
         ui.check("under News", open)?;
     }
-    ui.key_logs("cmd-2", "⌘2: Writings, on Sent", "showed tab sent")?;
+    ui.key_logs("@", "⇧2: Writings, on Sent", "showed tab sent")?;
     ui.key_logs("shift-d", "⇧D back to Drafts", "showed tab drafts")?;
     ui.wait(Duration::from_millis(800));
 
@@ -151,7 +151,7 @@ pub fn run(ui: &mut Ui) -> Checked {
          and goes back down 3 s after, Writings' rising back; undone, it comes up again first",
     );
     let ms = Duration::from_millis;
-    ui.key_logs("cmd-2", "⌘2: Sent", "showed tab sent")?;
+    ui.key_logs("@", "⇧2: Sent", "showed tab sent")?;
     ui.key("g");
     ui.wait(ms(300));
     let sent = ui.selected().expect("a message selected");
@@ -222,7 +222,7 @@ pub fn run(ui: &mut Ui) -> Checked {
     ui.wait(ms(560));
     let up = ui.log_since("drawer trash came up");
     ui.check("the Trash's drawer is up", up)?;
-    ui.key_logs("cmd-4", "⌘4: Contacts, as it's up", "showed tab contacts")?;
+    ui.key_logs("$", "⇧4: Contacts, as it's up", "showed tab contacts")?;
     let gone = ui.log_since("drawer trash gone");
     ui.check("it's gone at once", gone)?;
     ui.wait(ms(16));
@@ -231,14 +231,14 @@ pub fn run(ui: &mut Ui) -> Checked {
         &format!("Contacts' drawers in their place at once ({approved:?})"),
         approved.is_some_and(|(_, y)| (y - home.1).abs() < 8),
     )?;
-    ui.key_logs("cmd-3", "⌘3: News", "showed tab news")?;
+    ui.key_logs("#", "⇧3: News", "showed tab news")?;
     ui.key_logs(
         "backspace",
         "⌫ moves a newsletter to the Trash",
         "drawer trash came up",
     )?;
     ui.wait(ms(400));
-    ui.key_logs("cmd-2", "⌘2: Writings", "showed tab sent")?;
+    ui.key_logs("@", "⇧2: Writings", "showed tab sent")?;
     let gone = ui.log_since("drawer trash gone");
     ui.check("it's gone at once", gone)?;
     ui.wait(ms(16));
@@ -248,7 +248,7 @@ pub fn run(ui: &mut Ui) -> Checked {
         sent_at,
         Some(home),
     )?;
-    ui.key_logs("cmd-1", "⌘1: the Inbox", "showed tab inbox")?;
+    ui.key_logs("!", "⇧1: the Inbox", "showed tab inbox")?;
     ui.key("g");
     ui.wait(ms(300));
     let first = ui.selected().expect("a message selected");
@@ -258,7 +258,7 @@ pub fn run(ui: &mut Ui) -> Checked {
         &format!("archived email {first}"),
     )?;
     ui.wait(ms(100));
-    ui.key_logs("cmd-3", "⌘3: News, as it flies", "showed tab news")?;
+    ui.key_logs("#", "⇧3: News, as it flies", "showed tab news")?;
     ui.wait(ms(1_400));
     let came = ui.log_since(" came up");
     ui.check(
@@ -266,19 +266,22 @@ pub fn run(ui: &mut Ui) -> Checked {
         !came,
     )?;
 
-    ui.key_logs("cmd-2", "⌘2 shows Writings, on Sent", "showed tab sent")?;
-    ui.key_logs("cmd-3", "⌘3 shows News", "showed tab news")?;
+    ui.key_logs("@", "⇧2 shows Writings, on Sent", "showed tab sent")?;
+    ui.key_logs("#", "⇧3 shows News", "showed tab news")?;
     ui.key_logs(
-        "cmd-4",
-        "⌘4 shows Contacts, the last tab",
+        "$",
+        "⇧4 shows Contacts, the last tab",
         "showed tab contacts",
     )?;
     ui.log_mark();
-    ui.key("cmd-5");
+    ui.key("%");
     let showed = ui.log_since("showed tab");
-    ui.check("⌘5 shows nothing", !showed)?;
+    ui.check("⇧5 shows nothing", !showed)?;
+    ui.key("cmd-1");
+    let showed = ui.log_since("showed tab");
+    ui.check("nor ⌘1, now", !showed)?;
     ui.key_logs("4", "4 alone is a count", "count 4")?;
     let showed = ui.log_since("showed tab");
     ui.check("not a tab", !showed)?;
-    ui.key_logs("cmd-1", "⌘1 back to the inbox", "showed tab inbox")
+    ui.key_logs("!", "⇧1 back to the inbox", "showed tab inbox")
 }

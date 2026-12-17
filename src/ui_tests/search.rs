@@ -14,7 +14,7 @@ pub fn run(ui: &mut Ui) -> Checked {
     let ms = Duration::from_millis;
 
     ui.step("Search ranks with BM25, ignoring diacritics");
-    ui.key_logs("cmd-3", "⌘3 shows the news", "showed tab news")?;
+    ui.key_logs("#", "⇧3 shows the news", "showed tab news")?;
     ui.key_logs("/", "/ opens the search", "showed search")?;
     ui.type_text("faktura");
     let found = ui.log_since("loaded 1 emails for search \"faktura\"");
@@ -28,6 +28,12 @@ pub fn run(ui: &mut Ui) -> Checked {
     ui.check("2 in the search field types a 2", typed)?;
     let tab = ui.log_since("showed tab");
     ui.check("instead of showing a tab", !tab)?;
+    ui.log_mark();
+    ui.key("@");
+    let typed = ui.log_since("emails for search \"faktura2@\"");
+    ui.check("⇧2 types an @ there too", typed)?;
+    let tab = ui.log_since("showed tab");
+    ui.check("not Writings", !tab)?;
 
     ui.step("OR finds either (in capitals only), brackets group, quotes make a phrase");
     ui.key("cmd-a");

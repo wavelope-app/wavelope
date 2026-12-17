@@ -359,8 +359,8 @@ scenario_drawers() {
   key $KEY_S shift
   check "⇧S there: New senders, Contacts' own" wait_for 3 log_since "showed drawer new senders"
   log_mark
-  key $KEY_2 cmd
-  check "⌘2: Writings, on Sent" wait_for 3 log_since "showed tab sent"
+  key $KEY_2 shift
+  check "⇧2: Writings, on Sent" wait_for 3 log_since "showed tab sent"
   log_mark
   key $KEY_D shift
   check "⇧D shows Drafts" wait_for 3 log_since "showed tab drafts"
@@ -370,8 +370,8 @@ scenario_drawers() {
   sleep 0.6
   shot 04-sent-drawer
   log_mark
-  key $KEY_3 cmd
-  check "⌘3: News" wait_for 3 log_since "showed tab news"
+  key $KEY_3 shift
+  check "⇧3: News" wait_for 3 log_since "showed tab news"
   log_mark
   key $KEY_D shift
   check "⇧D shows Read later" wait_for 3 log_since "showed tab read_later"
@@ -523,8 +523,8 @@ scenario_history() {
 
   step "⌘[ and ⌘] get through macOS's text system: back and forward, a tab between"
   log_mark
-  key $KEY_3 cmd
-  check "⌘3: News" wait_for 3 log_since "showed tab news"
+  key $KEY_3 shift
+  check "⇧3: News" wait_for 3 log_since "showed tab news"
   log_mark
   key $KEY_LEFT_BRACKET cmd
   check "⌘[: back to the message" wait_for 3 log_since "went back to email $first"
@@ -649,7 +649,7 @@ scenario_reply() {
   key $KEY_ESCAPE
   check "Escape: the list" wait_for 3 log_since "showed list"
 
-  step "On the Slovak keyboard the number row types ľ, š, č…, and still counts, and shows the tabs with ⌘"
+  step "On the Slovak keyboard the number row types ľ, š, č…, and still counts, and shows the tabs with ⇧"
   "$helper" keyboard "$slovak_keyboard" >/dev/null 2>&1
   check "the keyboard is Slovak" wait_for 3 keyboard_is sk
   log_mark
@@ -661,8 +661,8 @@ scenario_reply() {
   check "the key of 3 alone is a count" wait_for 3 log_since "count 3"
   key $KEY_ESCAPE
   check "Escape: never mind" wait_for 3 log_since "count ended"
-  key $KEY_2 cmd
-  check "⌘ and the key of 2 show Writings, on Sent" wait_for 3 log_since "showed tab sent"
+  key $KEY_2 shift
+  check "⇧ and the key of 2 (it types 2 there) show Writings, on Sent" wait_for 3 log_since "showed tab sent"
   check "the reply just sent first" wait_for 3 selected_is "$reply"
   sleep 0.5
   shot 09-sent-by-date
@@ -672,8 +672,8 @@ scenario_sent_thread() {
   # Tested off screen too (src/ui_tests/reply.rs, thread.rs); here, with the real mouse.
   step "A sent reply shows in its thread, every message in full; the mouse over another makes it the current one"
   log_mark
-  key $KEY_2 cmd
-  check "⌘2 shows Writings, on Sent" wait_for 3 log_since "showed tab sent"
+  key $KEY_2 shift
+  check "⇧2 shows Writings, on Sent" wait_for 3 log_since "showed tab sent"
   key $KEY_G shift
   check "G: my reply to Maria's proposal, the oldest" wait_for 3 selected_is "$proposal_reply"
   log_mark
@@ -881,8 +881,8 @@ scenario_contacts() {
   # own), the open panel Choose… opens, and a contact's card over the page as macOS moves the
   # mouse onto their name.
   step "Contacts' drawers: Tab and ⇧Tab go from one to the next, ⇧A, ⇧S, ⇧D and ⇧X open them"
-  key $KEY_4 cmd
-  check "⌘4 shows the contacts" wait_for 3 log_has "showed tab contacts"
+  key $KEY_4 shift
+  check "⇧4 shows the contacts" wait_for 3 log_has "showed tab contacts"
   check "on Approved, its drawer pulled out" wait_for 3 pulled_out_is approved
   key $KEY_TAB
   check "Tab: New senders" wait_for 3 log_has "showed drawer new senders"
@@ -1043,8 +1043,8 @@ scenario_contacts() {
   check "Escape again closes the message, kept" wait_for 3 log_since "closed compose"
 
   step "The mouse resting on a row's sender shows their card; moved away, it goes"
-  key $KEY_1 cmd
-  check "⌘1: the Inbox" wait_for 3 log_since "showed tab inbox"
+  key $KEY_1 shift
+  check "⇧1: the Inbox" wait_for 3 log_since "showed tab inbox"
   key $KEY_G
   key $KEY_J
   key $KEY_J
@@ -1068,8 +1068,8 @@ scenario_news() {
   # drawer that comes up over News's, by the clock.
   step "A newsletter's original, its HTML as it came, in a window of its own"
   log_mark
-  key $KEY_3 cmd
-  check "⌘3 shows the news" wait_for 3 log_since "showed tab news"
+  key $KEY_3 shift
+  check "⇧3 shows the news" wait_for 3 log_since "showed tab news"
   byte=$(id_of "Issue #212: Local-first software, five years on, where sync still hurts, and three libraries worth a look")
   check "the newsletter is first" selected_is "$byte"
   key $KEY_RETURN
@@ -1121,8 +1121,8 @@ scenario_window() {
   # A window of its own is real windows: only here (spam's too).
   step "News: open a message in its own window, and archive it there"
   log_mark
-  key $KEY_3 cmd
-  check "⌘3 shows the news" wait_for 3 log_since "showed tab news"
+  key $KEY_3 shift
+  check "⇧3 shows the news" wait_for 3 log_since "showed tab news"
   news=$(selected)
   key $KEY_O
   check "o opens it in a new window" wait_for 3 log_since "opened email $news in a new window"
@@ -1156,8 +1156,8 @@ scenario_window() {
   local build_thread
   build_thread=$(sql "select thread_id from emails where id = $build")
   log_mark
-  key $KEY_1 cmd
-  check "⌘1 shows the inbox" wait_for 3 log_since "showed tab inbox"
+  key $KEY_1 shift
+  check "⇧1 shows the inbox" wait_for 3 log_since "showed tab inbox"
   key $KEY_G
   check "g: the build, the newest" wait_for 3 selected_is "$build"
   key $KEY_O
@@ -1202,8 +1202,8 @@ scenario_dark() {
   sleep 0.6
   shot 16a-dark-inbox
   log_mark
-  key $KEY_2 cmd
-  check "⌘2 shows Writings, on Sent" wait_for 3 log_since "showed tab sent"
+  key $KEY_2 shift
+  check "⇧2 shows Writings, on Sent" wait_for 3 log_since "showed tab sent"
   key $KEY_G shift
   check "G: my reply to Maria's proposal, the oldest" wait_for 3 selected_is "$proposal_reply"
   key $KEY_RETURN
@@ -1213,8 +1213,8 @@ scenario_dark() {
   log_mark
   key $KEY_ESCAPE
   check "Escape: the list" wait_for 3 log_since "showed list"
-  key $KEY_1 cmd
-  check "⌘1, the inbox" wait_for 3 log_since "showed tab inbox"
+  key $KEY_1 shift
+  check "⇧1, the inbox" wait_for 3 log_since "showed tab inbox"
   moodboard=$(id_of "Moodboard for the new site")
   check "g, then j down to Maria's moodboard" select_down "$moodboard"
   log_mark
@@ -1228,8 +1228,8 @@ scenario_dark() {
 scenario_search() {
   # Tested off screen too (src/ui_tests/search.rs); here, typed through macOS's text system.
   step "Search ranks with BM25, ignoring diacritics"
-  key $KEY_3 cmd
-  check "⌘3 shows the news" wait_for 3 log_has "showed tab news"
+  key $KEY_3 shift
+  check "⇧3 shows the news" wait_for 3 log_has "showed tab news"
   log_mark
   key $KEY_SLASH
   check "/ opens the search" wait_for 3 log_since "showed search"
@@ -1326,7 +1326,7 @@ scenario_toolbar() {
 scenario_relaunch() {
   # Deleting a thread in the Trash for good, and emptying it, are tested off screen
   # (src/ui_tests/trash.rs). Here, what takes the app quitting and starting again.
-  step "Quit and relaunch: everything stays as it was, and what's been in the Trash 30 days goes"
+  step "Quit and relaunch: everything stays as it was (the window where it was put, too), and what's been in the Trash 30 days goes"
   # A message in the Trash for 31 days (its time there set back by hand).
   key $KEY_G
   check "g: the build, the newest" wait_for 3 selected_is "$build"
@@ -1338,12 +1338,33 @@ scenario_relaunch() {
     "update threads set trashed_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now', '-31 days')
      where id = (select thread_id from emails where id = $aged)"
   in_trash=$(sql "select count(*) from $MAIL where mailbox = 'trash'")
+  # Moved by its toolbar, then zoomed by a double-click on it (as the VM has macOS's setting, by
+  # default; a drag at its corner goes to the window server, which the driver can't see arrive),
+  # its place is saved once it has settled.
+  check "the first time, it opened at the default size" \
+    log_has "window: opened at the default size, the first time"
+  log_mark
+  drag 200 28 206 30 230 50 260 68
+  check "dragged by its toolbar, the window's place is saved" \
+    wait_for 5 log_since "window: remembered on display "
+  read -r WX WY WW WH <<<"$("$helper" window "$app_pid")"
+  moved="$WX $WY $WW $WH"
+  log_mark
+  click 200 28 2
+  check "zoomed by a double-click there, again" wait_for 5 log_since "window: remembered on display "
+  sleep 0.5
+  read -r WX WY WW WH <<<"$("$helper" window "$app_pid")"
+  check "larger" test "$WW $WH" != "${moved#* * }"
+  placed="$WX $WY $WW $WH"
+  echo "    (the window at $placed)"
   key $KEY_Q cmd
   check "⌘Q quits" wait_for 5 app_exited
   # The inbox lists everything in it, a row for each thread.
   inbox_count=$(sql "select count(*) from threads where mailbox = 'inbox'")
   log_mark
   launch
+  check "the window opens where it was, as large" equals "$WX $WY $WW $WH" "$placed"
+  check "saying so" log_since "window: opened where it was on display "
   check "no sample mail added twice" bash -c "! (tail -n +$log_start '$log' | grep -q 'added sample mail')"
   check "the inbox is as it was" wait_for 5 log_since "loaded $inbox_count emails in inbox"
   check "what's been in the Trash 30 days is deleted for good as it starts" \
@@ -1625,8 +1646,8 @@ scenario_jmap() {
   check "the server doesn't send it" \
     wait_for 15 log_since "sync: the server didn't send email $plans: invalidProperties"
   log_mark
-  key $KEY_2 cmd
-  check "⌘2 shows Sent" wait_for 3 log_since "showed tab sent"
+  key $KEY_2 shift
+  check "⇧2 shows Sent" wait_for 3 log_since "showed tab sent"
   check "its row: not sent" wait_for 3 log_since "email $plans in the list: not sent"
   sleep 0.6
   shot 20e-not-sent-row
