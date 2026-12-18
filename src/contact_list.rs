@@ -31,6 +31,7 @@ use gpui::{
 use crate::LogErr;
 use crate::contacts;
 use crate::debug_log as log;
+use crate::empty;
 use crate::flight::{self, Direction, Lift};
 use crate::glide::{Glide, StillMouse};
 use crate::keys::{HalfPageDown, HalfPageUp, NewContact};
@@ -45,7 +46,7 @@ use crate::mail_list::{
 use crate::margin;
 use crate::marks::{self, Marks};
 use crate::store::{Contact, ContactId, ContactStatus, Store};
-use crate::theme::{self, Theme, UI_SCALE, theme, ui_px};
+use crate::theme::{self, Theme, UI_SCALE, theme};
 use crate::ui::{self, ButtonKind};
 
 actions!(contact_list, [Merge]);
@@ -81,7 +82,6 @@ const NAME_LINE_HEIGHT: f32 = 24. * UI_SCALE;
 const ADDRESS_SIZE: f32 = 14. * UI_SCALE;
 const ADDRESS_LINE_HEIGHT: f32 = 20. * UI_SCALE;
 /// What an empty index (or search) says, and the room under the last card.
-const EMPTY_HEIGHT: f32 = 160.;
 /// Under the last card, room for the drawers.
 const LIST_BOTTOM: f32 = ui::DRAWERS_HEIGHT;
 
@@ -112,8 +112,12 @@ enum Row {
     /// The letter over the contacts whose names start with it.
     Letter(SharedString),
     Contact(usize),
-    /// What an empty index (or search) says, in one line.
-    Empty(SharedString),
+    /// What an empty index (or search) says, in one line, under its drawer's drawing (none,
+    /// searching); in Approved with only me in it, under my card.
+    Empty {
+        words: SharedString,
+        drawing: Option<ContactStatus>,
+    },
 }
 
 pub struct ContactList {
@@ -743,7 +747,9 @@ impl ContactList {
                 }
                 self.render_contact(*contact, cx)
             }
-            Row::Empty(words) => render_empty(words.clone(), cx),
+            Row::Empty { words, drawing } => {
+                mail_list::render_empty(words.clone(), drawing.map(empty::Drawn::Contacts), cx)
+            }
         };
         div()
             .w_full()
@@ -990,18 +996,19 @@ fn new_contact_button(theme: &Theme) -> gpui::Div {
 }
 
 /// The index's rows: its name, then each letter over its contacts; or, with none, what that
-/// means (searching: `query`).
+/// means (searching: `query`), under the drawer's drawing (`empty.rs`). Approved, with only me
+/// in it, has that under my card, allowing for me.
 fn rows(contacts: &[Contact], query: &str, group: ContactStatus) -> Vec<Row> {
     let mut rows = vec![Row::Title];
     if contacts.is_empty() {
-        let words = match (query, group) {
-            ("", ContactStatus::Known) => "No one approved yet.".into(),
-            ("", ContactStatus::New) => "No new senders.".into(),
-            ("", ContactStatus::Blocked) => "No one blocked.".into(),
-            ("", ContactStatus::Spammer) => "No spammers.".into(),
-            (query, _) => format!("No one matches “{query}”.").into(),
+        let (words, drawing) = match (query, group) {
+            ("", ContactStatus::Known) => ("No one approved yet.".into(), Some(group)),
+            ("", ContactStatus::New) => ("No new senders.".into(), Some(group)),
+            ("", ContactStatus::Blocked) => ("No one blocked.".into(), Some(group)),
+            ("", ContactStatus::Spammer) => ("No spammers.".into(), Some(group)),
+            (query, _) => (format!("No one matches “{query}”.").into(), None),
         };
-        rows.push(Row::Empty(words));
+        rows.push(Row::Empty { words, drawing });
         return rows;
     }
     let mut letter: Option<String> = None;
@@ -1012,6 +1019,13 @@ fn rows(contacts: &[Contact], query: &str, group: ContactStatus) -> Vec<Row> {
             letter = Some(this);
         }
         rows.push(Row::Contact(index));
+    }
+    if query.is_empty() && group == ContactStatus::Known && contacts.iter().all(|c| c.me) {
+        let words = "No one else yet.".into();
+        rows.push(Row::Empty {
+            words,
+            drawing: Some(group),
+        });
     }
     rows
 }
@@ -1033,7 +1047,8 @@ fn row_height(rows: &[Row], index: usize) -> f32 {
         Row::Letter(_) => letter_above(rows, index) + HEADING_LINE_HEIGHT + HEADING_BOTTOM,
         Row::Contact(_) if last => CARD_HEIGHT + SHEET_GAP + LIST_BOTTOM,
         Row::Contact(_) => CARD_HEIGHT + SHEET_GAP,
-        Row::Empty(_) => EMPTY_HEIGHT,
+        Row::Empty { drawing: None, .. } => mail_list::EMPTY_HEIGHT,
+        Row::Empty { .. } => mail_list::EMPTY_DRAWN_HEIGHT,
     }
 }
 
@@ -1062,21 +1077,6 @@ fn letter_neighbor(starts: &[usize], index: usize, forward: bool) -> Option<usiz
     } else {
         starts.iter().rev().find(|start| **start < index).copied()
     }
-}
-
-/// What an empty index says, in one line, as an empty mail list does (`mail_list.rs`).
-fn render_empty(words: SharedString, cx: &App) -> AnyElement {
-    let theme = theme(cx);
-    div()
-        .pt(px(50.))
-        .flex()
-        .justify_center()
-        .text_size(ui_px(22.))
-        .line_height(ui_px(30.))
-        .font_weight(gpui::FontWeight::SEMIBOLD)
-        .text_color(theme.text)
-        .child(words)
-        .into_any_element()
 }
 
 impl Focusable for ContactList {
@@ -1173,26 +1173,49 @@ mod tests {
         // The last card has room under it.
         let last = rows.len() - 1;
         assert!(row_height(&rows, last) > row_height(&rows, last - 1));
-        // Nobody yet: the index says so, in one line.
+        // Nobody yet: the index says so, in one line, under its drawer's drawing.
         let known = ContactStatus::Known;
+        let empty = |words: &str, drawing| Row::Empty {
+            words: words.into(),
+            drawing,
+        };
         assert_eq!(
             super::rows(&[], "", known)[1],
-            Row::Empty("No one approved yet.".into())
+            empty("No one approved yet.", Some(known))
         );
-        // Searching: none found says so.
+        // Searching: none found says so, with no drawing.
         assert_eq!(
             super::rows(&contacts, "a", known)[1],
             Row::Letter("A".into())
         );
         assert_eq!(
             super::rows(&[], "zz", known)[1],
-            Row::Empty("No one matches “zz”.".into())
+            empty("No one matches “zz”.", None)
         );
         let new = super::rows(&contacts, "", ContactStatus::New);
         assert_eq!(new[1], Row::Letter("A".into()));
+        let blocked = ContactStatus::Blocked;
         assert_eq!(
-            super::rows(&[], "", ContactStatus::Blocked)[1],
-            Row::Empty("No one blocked.".into())
+            super::rows(&[], "", blocked)[1],
+            empty("No one blocked.", Some(blocked))
         );
+        // Approved with only me in it: the drawing under my card, allowing for me.
+        let me = Contact {
+            me: true,
+            ..contact(9, "Me")
+        };
+        let only_me = super::rows(std::slice::from_ref(&me), "", known);
+        assert_eq!(
+            only_me.last(),
+            Some(&empty("No one else yet.", Some(known)))
+        );
+        assert!(!matches!(
+            super::rows(&[me.clone(), contact(1, "Anna")], "", known).last(),
+            Some(Row::Empty { .. })
+        ));
+        assert!(!matches!(
+            super::rows(&[me], "m", known).last(),
+            Some(Row::Empty { .. })
+        ));
     }
 }

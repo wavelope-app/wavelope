@@ -1,6 +1,6 @@
 //! Every list, empty, says so in one line (`empty.rs`): each drawer's and mailbox's under its
-//! drawing, a search's and the contacts' index's alone. On my own database, as it starts, with
-//! nothing in it; a picture of each.
+//! drawing (Contacts' drawers' too, Approved's under my card), a search's alone. On my own
+//! database, as it starts, with nothing in it; a picture of each.
 
 use std::time::Duration;
 
@@ -17,7 +17,7 @@ pub fn run(ui: &mut Ui) -> Checked {
             &format!("{code}'s drawing, over its line"),
             drawing.is_some(),
         )?;
-        ui.shot(&format!("empty-{code}"));
+        ui.shot(&format!("empty-{}", code.replace(' ', "-")));
         Ok(())
     };
 
@@ -58,21 +58,22 @@ pub fn run(ui: &mut Ui) -> Checked {
     ui.shot("empty-search-none");
     ui.key_logs("escape", "Escape closes it", "showed list")?;
 
-    ui.step("Contacts' drawers but Approved (where I am), and their search finding no one");
+    ui.step("Contacts' drawers: Approved has only me, the rest no one, each under its drawing");
     ui.key_logs("$", "⇧4: Contacts", "showed tab contacts")?;
-    for (key, what, line, name) in [
-        ("shift-s", "⇧S: New senders", "new senders", "new-senders"),
-        (
-            "shift-d",
-            "⇧D: Blocked",
-            "blocked senders",
-            "blocked-senders",
-        ),
-        ("shift-x", "⇧X: Spammers", "spammers", "spammers"),
+    ui.wait(ms(300));
+    let me = ui.at("letter Me");
+    let drawing = ui.at("drawing of empty approved");
+    ui.check(
+        "Approved: its drawing under me, my card between",
+        matches!((me, drawing), (Some(me), Some(drawing)) if drawing.1 > me.1 + 100),
+    )?;
+    ui.shot("empty-approved");
+    for (key, what, line) in [
+        ("shift-s", "⇧S: New senders", "new senders"),
+        ("shift-d", "⇧D: Blocked", "blocked senders"),
+        ("shift-x", "⇧X: Spammers", "spammers"),
     ] {
-        ui.key_logs(key, what, &format!("showed drawer {line}"))?;
-        ui.wait(ms(300));
-        ui.shot(&format!("empty-{name}"));
+        drawn(ui, key, what, &format!("showed drawer {line}"), line)?;
     }
     ui.key_logs("/", "/ searches them", "showed search")?;
     ui.type_text("zzz");

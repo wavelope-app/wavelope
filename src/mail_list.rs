@@ -1174,7 +1174,9 @@ impl MailList {
                 render_heading(heading_above(&self.rows, index), title.clone(), cx)
             }
             Row::Email(email) => self.render_email(*email, window, cx),
-            Row::Empty { words, drawing } => render_empty(words.clone(), *drawing, cx),
+            Row::Empty { words, drawing } => {
+                render_empty(words.clone(), drawing.map(empty::Drawn::Mailbox), cx)
+            }
             Row::More => {
                 // Shown (or about to be: the list draws ahead of the scroll): load the next page.
                 if !self.loading_more {
@@ -1856,8 +1858,8 @@ pub const LIST_BOTTOM: f32 = ui::DRAWERS_HEIGHT;
 /// About how tall an empty list's line is (with its drawing, or without, the search's), and
 /// "Loading more…": they're alone at the start or the end, so being out by a little doesn't move
 /// the messages around them.
-const EMPTY_HEIGHT: f32 = 110.;
-const EMPTY_DRAWN_HEIGHT: f32 = EMPTY_HEIGHT + empty::HEIGHT + EMPTY_DRAWING_GAP - 20.;
+pub const EMPTY_HEIGHT: f32 = 110.;
+pub const EMPTY_DRAWN_HEIGHT: f32 = EMPTY_HEIGHT + empty::HEIGHT + EMPTY_DRAWING_GAP - 20.;
 /// The room between an empty list's drawing and its line.
 const EMPTY_DRAWING_GAP: f32 = 14.;
 const MORE_HEIGHT: f32 = 54.;
@@ -2078,9 +2080,9 @@ pub fn title(
     )
 }
 
-/// What an empty list says, in one line, under a drawing of its mailbox's (`empty.rs`), if it has
-/// one.
-fn render_empty(words: SharedString, drawing: Option<Mailbox>, cx: &App) -> AnyElement {
+/// What an empty list says, in one line, under a drawing of its mailbox's or Contacts' drawer's
+/// (`empty.rs`), if it has one.
+pub fn render_empty(words: SharedString, drawing: Option<empty::Drawn>, cx: &App) -> AnyElement {
     let theme = theme(cx);
     div()
         .pt(px(if drawing.is_some() { 30. } else { 50. }))
@@ -2089,7 +2091,7 @@ fn render_empty(words: SharedString, drawing: Option<Mailbox>, cx: &App) -> AnyE
         .flex_col()
         .items_center()
         .gap(px(EMPTY_DRAWING_GAP))
-        .children(drawing.map(|mailbox| empty::drawing(mailbox, theme)))
+        .children(drawing.map(|drawn| empty::drawing(drawn, theme)))
         .child(
             div()
                 .text_size(ui_px(22.))

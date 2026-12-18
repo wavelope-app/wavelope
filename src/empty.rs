@@ -1,9 +1,13 @@
 //! What an empty drawer's or mailbox's list says: a little drawing of what it's for, with nothing
 //! in it (an in-tray swept clean for Sort through, an alarm clock asleep for Get back to, a box for
-//! the archive…) over a line saying so (`words`).
+//! the archive…) over a line saying so (`words`). Contacts' drawers have theirs too (`Drawn`): a
+//! guest list none of whose boxes are ticked for Approved, a name tag left blank for New senders,
+//! a velvet rope with no one behind it for Blocked, and Spam's shield for Spammers
+//! (`references/contacts-empty.html`).
 //!
 //! A drawing is an SVG in `assets/empty/`, named after its mailbox (`Mailbox::code`; News's
-//! archive and Read later have the archive's and Get back to's), with a group for each ink:
+//! archive and Read later have the archive's and Get back to's) or its drawer of Contacts
+//! (`ContactStatus::code`, a space an underscore), with a group for each ink:
 //! `paper`, `tint`, `accent`, `line` and `check`, in the order they're drawn. gpui draws an SVG in
 //! one color (as a mask), so each group is drawn on its own, in its color from the theme
 //! (`Ink::color`), one over the other: the drawings follow the light and the dark. The colors in
@@ -15,8 +19,30 @@ use std::sync::LazyLock;
 use gpui::{AnyElement, Hsla, IntoElement, ParentElement, Styled, canvas, div, px, svg};
 
 use crate::layout;
-use crate::store::Mailbox;
+use crate::store::{ContactStatus, Mailbox};
 use crate::theme::Theme;
+
+/// What's empty, and drawn so: a mailbox's list, or one of Contacts' drawers.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum Drawn {
+    Mailbox(Mailbox),
+    Contacts(ContactStatus),
+}
+
+impl Drawn {
+    fn all() -> impl Iterator<Item = Drawn> {
+        let mailboxes = Mailbox::ALL.into_iter().map(Drawn::Mailbox);
+        mailboxes.chain(ContactStatus::DRAWERS.into_iter().map(Drawn::Contacts))
+    }
+
+    /// As the log has it: `drawing of empty CODE at X,Y`.
+    fn code(self) -> &'static str {
+        match self {
+            Drawn::Mailbox(mailbox) => mailbox.code(),
+            Drawn::Contacts(group) => group.code(),
+        }
+    }
+}
 
 /// How big a drawing is: its SVG's `viewBox`, in pixels.
 pub const WIDTH: f32 = 160.;
@@ -50,10 +76,10 @@ impl Ink {
         }
     }
 
-    fn color(self, mailbox: Mailbox, theme: &Theme) -> Hsla {
+    fn color(self, drawn: Drawn, theme: &Theme) -> Hsla {
         match self {
             Ink::Paper => theme.sheet,
-            Ink::Tint | Ink::Accent => accent(mailbox, theme),
+            Ink::Tint | Ink::Accent => accent(drawn, theme),
             Ink::Line => theme.icon,
             Ink::Check => theme.drawer_check,
         }
@@ -61,15 +87,30 @@ impl Ink {
 }
 
 /// A mailbox's own color, the line's under its name (`Theme::section`); but the Trash's white,
-/// which wouldn't show on the paper, is the archive's gray.
-fn accent(mailbox: Mailbox, theme: &Theme) -> Hsla {
-    match mailbox {
-        Mailbox::Trash => theme.gray.stroke,
-        mailbox => theme.section(mailbox),
+/// which wouldn't show on the paper, is the archive's gray. A drawer of Contacts', its line's
+/// (`Theme::contacts_drawer`).
+fn accent(drawn: Drawn, theme: &Theme) -> Hsla {
+    match drawn {
+        Drawn::Mailbox(Mailbox::Trash) => theme.gray.stroke,
+        Drawn::Mailbox(mailbox) => theme.section(mailbox),
+        Drawn::Contacts(group) => theme.contacts_drawer(group).stroke,
     }
 }
 
-fn source(mailbox: Mailbox) -> &'static str {
+fn source(drawn: Drawn) -> &'static str {
+    let mailbox = match drawn {
+        Drawn::Mailbox(mailbox) => mailbox,
+        Drawn::Contacts(ContactStatus::Known) => {
+            return include_str!("../assets/empty/approved.svg");
+        }
+        Drawn::Contacts(ContactStatus::New) => {
+            return include_str!("../assets/empty/new_senders.svg");
+        }
+        Drawn::Contacts(ContactStatus::Blocked) => {
+            return include_str!("../assets/empty/blocked_senders.svg");
+        }
+        Drawn::Contacts(ContactStatus::Spammer) => Mailbox::Junk,
+    };
     match mailbox {
         Mailbox::Inbox => include_str!("../assets/empty/inbox.svg"),
         Mailbox::Later | Mailbox::ReadLater => include_str!("../assets/empty/later.svg"),
@@ -84,10 +125,9 @@ fn source(mailbox: Mailbox) -> &'static str {
 }
 
 /// Each drawing's layers, split once.
-static LAYERS: LazyLock<HashMap<Mailbox, Vec<(Ink, String)>>> = LazyLock::new(|| {
-    Mailbox::ALL
-        .into_iter()
-        .map(|mailbox| (mailbox, layers(source(mailbox))))
+static LAYERS: LazyLock<HashMap<Drawn, Vec<(Ink, String)>>> = LazyLock::new(|| {
+    Drawn::all()
+        .map(|drawn| (drawn, layers(source(drawn))))
         .collect()
 });
 
@@ -130,9 +170,9 @@ fn attribute<'a>(tag: &'a str, name: &str) -> Option<&'a str> {
     Some(&head[at..at + len])
 }
 
-/// The drawing for an empty `mailbox`, its layers one over the other.
-pub fn drawing(mailbox: Mailbox, theme: &Theme) -> AnyElement {
-    let layers = LAYERS.get(&mailbox).map(Vec::as_slice).unwrap_or_default();
+/// The drawing for what's empty, its layers one over the other.
+pub fn drawing(drawn: Drawn, theme: &Theme) -> AnyElement {
+    let layers = LAYERS.get(&drawn).map(Vec::as_slice).unwrap_or_default();
     div()
         .relative()
         .flex_none()
@@ -145,13 +185,13 @@ pub fn drawing(mailbox: Mailbox, theme: &Theme) -> AnyElement {
                 .top_0()
                 .left_0()
                 .size_full()
-                .text_color(ink.color(mailbox, theme))
+                .text_color(ink.color(drawn, theme))
         }))
         // Where it is, for the e2e test to see it's there.
         .child(
             canvas(
                 move |bounds, _, _| {
-                    let what = format!("drawing of empty {}", mailbox.code());
+                    let what = format!("drawing of empty {}", drawn.code());
                     layout::log_position(what, bounds.center());
                 },
                 |_, _, _, _| {},
@@ -186,29 +226,31 @@ mod tests {
     use super::*;
 
     #[test]
-    fn every_mailbox_has_a_drawing_of_paper_and_lines_in_known_inks() {
-        for mailbox in Mailbox::ALL {
-            let source = source(mailbox);
+    fn every_mailbox_and_drawer_of_contacts_has_a_drawing_of_paper_and_lines_in_known_inks() {
+        for drawn in Drawn::all() {
+            let source = source(drawn);
             let layers = layers(source);
             let inks: Vec<Ink> = layers.iter().map(|(ink, _)| *ink).collect();
-            assert!(inks.contains(&Ink::Paper), "{mailbox:?}");
-            assert!(inks.contains(&Ink::Line), "{mailbox:?}");
+            assert!(inks.contains(&Ink::Paper), "{drawn:?}");
+            assert!(inks.contains(&Ink::Line), "{drawn:?}");
             // Every group is one of the inks: none is left out.
             let groups = source.matches("<g ").count();
-            let drawn: usize = layers
+            let in_layers: usize = layers
                 .iter()
                 .map(|(_, layer)| layer.matches("<g ").count())
                 .sum();
-            assert_eq!(groups, drawn, "{mailbox:?}");
+            assert_eq!(groups, in_layers, "{drawn:?}");
             for (_, layer) in &layers {
-                assert!(layer.starts_with("<svg "), "{mailbox:?}");
-                assert!(layer.trim_end().ends_with("</svg>"), "{mailbox:?}");
-                assert_eq!(layer.matches("<svg").count(), 1, "{mailbox:?}");
+                assert!(layer.starts_with("<svg "), "{drawn:?}");
+                assert!(layer.trim_end().ends_with("</svg>"), "{drawn:?}");
+                assert_eq!(layer.matches("<svg").count(), 1, "{drawn:?}");
             }
             // One sentence.
-            let words = words(mailbox);
-            assert!(words.ends_with('.'), "{mailbox:?}");
-            assert_eq!(words.matches('.').count(), 1, "{mailbox:?}");
+            if let Drawn::Mailbox(mailbox) = drawn {
+                let words = words(mailbox);
+                assert!(words.ends_with('.'), "{mailbox:?}");
+                assert_eq!(words.matches('.').count(), 1, "{mailbox:?}");
+            }
         }
     }
 
