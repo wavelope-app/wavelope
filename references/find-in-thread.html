@@ -1,0 +1,828 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Waterway: finding words in the thread open</title>
+<!--
+  TASK.md, Misc ideas, In page search: "I just wanted to find something within a specific long
+  email I was looking at." Search (/, ⌘F today) looks through all the mail; this finds words in
+  the thread that's open, as a browser's ⌘F finds them in a page, and marks every one.
+
+  Three ways the field comes up (the list on the left), each the same underneath:
+  - ⌘F on a thread's page finds in it (as Apple Mail's ⌘F finds in the message open); / still
+    searches all the mail, and ⌘F anywhere else too. ⌘F again in the field goes to all the mail
+    with the words typed.
+  - As it's typed, every match is marked and the first one in view (or after it) is the current
+    one, as a browser's; the page glides to put it at the reading line. Return and ⇧Return, ⌘G and ⇧⌘G,
+    or the field's arrows go to the next and previous, around the end with a word that says so.
+    Matching ignores case and diacritics, as Search does ("kod" finds kód), anywhere in a word.
+  - The current one is marked more strongly, with a little lift as it becomes current. The gold
+    dot (the current message) goes with it, so Escape leaves you on that message, the page where
+    it is, the marks fading out.
+  - Matches in the hidden quote at the end of a reply count too: the box says how many, and the
+    quote opens as the current match gets there.
+
+  What goes with them, in the header:
+  - Case: one long message (the cabin's directions, the case TASK.md has in mind; "code" finds
+    the key box's, the gate's, the thermostat's…) and a long thread (a kitchen being rebuilt,
+    "tiles" through five messages and a hidden quote).
+  - Highlight: Marker (a highlighter's stroke in Sort through's yellow), Underline (a drawn
+    line, as a list's name has, in that yellow) or Pill (a tinted box, Safari's way).
+  - Rest: the text with no match as it is, faded, or the messages with none folded to a line.
+  - Marks: where the matches are, as ticks along the window's right edge (the page has no
+    scroll bar), and a count in the margin under each message's writer.
+
+  The window is the app's as it is today (theme.rs's colours, light and Warm graphite; its
+  sizes: the toolbar's, a sheet's padding 44 and 34, body 20/31, margin.rs's picture 52;
+  Atkinson Hyperlegible Next from assets/fonts). The mail is made up. What's picked is kept in
+  localStorage; a link can say it (#way=float&case=thread).
+-->
+<style>
+  @font-face { font-family: 'Waterway Sans'; src: url('../assets/fonts/AtkinsonHyperlegibleNext-Regular.ttf'); font-weight: 400; }
+  @font-face { font-family: 'Waterway Sans'; src: url('../assets/fonts/AtkinsonHyperlegibleNext-Medium.ttf'); font-weight: 500; }
+  @font-face { font-family: 'Waterway Sans'; src: url('../assets/fonts/AtkinsonHyperlegibleNext-SemiBold.ttf'); font-weight: 600; }
+  @font-face { font-family: 'Waterway Sans'; src: url('../assets/fonts/AtkinsonHyperlegibleNext-Bold.ttf'); font-weight: 700; }
+
+  /* The page around the window: neutral grey, so it doesn't tint what's judged. */
+  :root {
+    color-scheme: light;
+    --bg: oklch(0.945 0 0); --ink: oklch(0.250 0 0); --muted: oklch(0.500 0 0);
+    --card: oklch(0.995 0 0); --line: oklch(0.870 0 0); --pick: oklch(0.580 0.160 250);
+    font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", system-ui, sans-serif;
+  }
+  body.dark-ui {
+    color-scheme: dark;
+    --bg: oklch(0.160 0 0); --ink: oklch(0.880 0 0); --muted: oklch(0.660 0 0);
+    --card: oklch(0.200 0 0); --line: oklch(0.300 0 0); --pick: oklch(0.720 0.140 240);
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--ink); }
+  header {
+    position: sticky; top: 0; z-index: 30; display: flex; align-items: center; gap: 10px 14px; flex-wrap: wrap;
+    padding: 12px 24px; background: color-mix(in oklab, var(--bg) 90%, transparent);
+    backdrop-filter: blur(12px); -webkit-backdrop-filter: blur(12px); border-bottom: 1px solid var(--line);
+  }
+  header h1 { margin: 0 6px 0 0; font-size: 17px; font-weight: 650; }
+  .group { display: inline-flex; align-items: center; gap: 6px; }
+  .segmented { display: inline-flex; border: 1px solid var(--line); border-radius: 8px; overflow: hidden; }
+  .segmented button { border: 0; background: transparent; color: var(--ink); font: inherit; font-size: 12.5px; padding: 5px 10px; cursor: pointer; white-space: nowrap; }
+  .segmented button + button { border-left: 1px solid var(--line); }
+  .segmented button.on { background: var(--ink); color: var(--bg); }
+  .label { font-size: 12.5px; color: var(--muted); }
+  .hint { font-size: 12.5px; color: var(--muted); display: flex; align-items: center; gap: 5px; flex-wrap: wrap; }
+  .hint kbd, #caption kbd {
+    font: inherit; font-size: 11.5px; font-weight: 600; color: var(--ink); min-width: 19px; height: 19px; padding: 0 4px;
+    display: inline-flex; align-items: center; justify-content: center; border: 1px solid var(--line); border-radius: 4px; background: var(--card);
+  }
+  .hint i { font-style: normal; margin: 0 4px; opacity: 0.5; }
+
+  main { display: flex; gap: 24px; padding: 20px 24px 60px; align-items: flex-start; }
+  nav { flex: 0 0 280px; display: flex; flex-direction: column; gap: 7px; position: sticky; top: calc(var(--header, 92px) + 20px); }
+  nav p.intro { margin: 0 2px 4px; font-size: 13px; line-height: 1.5; color: var(--muted); }
+  nav p.intro b { color: var(--ink); font-weight: 600; }
+  .item { text-align: left; font: inherit; color: inherit; background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 9px 13px 10px; cursor: pointer; }
+  .item.on { border-color: var(--pick); box-shadow: 0 0 0 2px color-mix(in oklab, var(--pick) 35%, transparent); cursor: default; }
+  .item .top { display: flex; align-items: center; gap: 8px; }
+  .item .num { font-size: 12px; font-weight: 700; color: var(--muted); min-width: 10px; }
+  .item .name { flex: 1; font-size: 15px; line-height: 21px; font-weight: 600; }
+  .item p { display: none; margin: 4px 0 0; font-size: 12.5px; line-height: 1.45; color: var(--muted); }
+  .item.on p { display: block; }
+
+  #stage { flex: 1; min-width: 0; }
+  .above { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin: 0 2px 12px; font-size: 12.5px; color: var(--muted); }
+  .above button { font: inherit; font-size: 12.5px; color: var(--ink); background: var(--card); border: 1px solid var(--line); border-radius: 8px; padding: 5px 10px; cursor: pointer; }
+  .fit { position: relative; }
+  #caption { margin: 14px 2px 0; font-size: 13px; line-height: 1.55; color: var(--muted); max-width: 1120px; }
+  #caption b { color: var(--ink); font-weight: 600; }
+  #caption ul { margin: 6px 0 0; padding-left: 18px; }
+  #caption li { margin: 3px 0; }
+
+  /* ---- The app's window (its colours are set on it: see THEMES) ---- */
+  .win {
+    position: absolute; left: 0; top: 0; transform-origin: 0 0; overflow: hidden; border-radius: 12px;
+    display: flex; flex-direction: column; background: var(--background); color: var(--text);
+    font-family: 'Waterway Sans', 'Atkinson Hyperlegible Next', -apple-system, system-ui, sans-serif;
+    box-shadow: 0 0 0 0.5px oklch(0 0 0 / 0.5), 0 18px 50px oklch(0 0 0 / 0.28);
+  }
+  .bar { position: relative; z-index: 8; flex: none; height: 56px; display: flex; align-items: center; justify-content: center; color: var(--toolbar-text); }
+  .bar::after { content: ""; position: absolute; left: 0; right: 0; top: 100%; height: 14px; background: linear-gradient(var(--background), transparent); pointer-events: none; }
+  .lights { position: absolute; left: 20px; top: 21px; display: flex; gap: 8px; }
+  .lights i { width: 12px; height: 12px; border-radius: 50%; display: block; }
+  .lights i:nth-child(1) { background: oklch(0.694 0.196 26); }
+  .lights i:nth-child(2) { background: oklch(0.835 0.161 81); }
+  .lights i:nth-child(3) { background: oklch(0.728 0.217 145); }
+  .back { position: absolute; left: 92px; top: 50%; transform: translateY(-50%); display: flex; align-items: center; gap: 3px; font-size: 16.8px; font-weight: 500; }
+  .back svg { width: 19px; height: 19px; }
+  .tabs { display: flex; gap: 6px; transition: opacity 160ms; }
+  .tab { height: 33.6px; padding: 0 13px; border-radius: 999px; display: inline-flex; align-items: center; font-size: 16.8px; font-weight: 600; white-space: nowrap; }
+  .tab.open { background: var(--tab-pill); color: var(--tab-pill-text); box-shadow: 0 1px 3px var(--pill-shadow), 0 0 0 0.5px var(--pill-shadow); }
+  .icons { position: absolute; right: 14px; top: 0; bottom: 0; display: flex; align-items: center; gap: 12px; }
+  .icons span { width: 34px; height: 32px; display: grid; place-items: center; border-radius: 8px; }
+  .icons span.lit { background: var(--toolbar-field); color: var(--text); }
+  .icons svg { width: 19px; height: 19px; }
+
+  .page { position: relative; flex: 1; min-height: 0; }
+  .scroll { position: absolute; inset: 0; overflow-y: auto; scrollbar-width: none; }
+  .scroll::-webkit-scrollbar { display: none; }
+  .col { position: relative; margin: 0 auto; padding: 20px 0 160px; }
+  .subject { margin: 0 0 20px; text-align: center; font-size: 31.5px; line-height: 39.9px; font-weight: 700; color: var(--text); text-wrap: balance; }
+
+  /* A message: who wrote it in the margin, its sheet */
+  .sw { position: relative; margin-bottom: 16px; }
+  .who { position: absolute; top: 10px; right: calc(100% + 20px); width: 170px; display: flex; flex-direction: column; align-items: flex-end; text-align: right; }
+  .mine > .who { right: auto; left: calc(100% + 20px); align-items: flex-start; text-align: left; }
+  .who b { font-size: 16.8px; line-height: 22px; font-weight: 600; color: var(--text); }
+  .who > span { margin-top: 2px; font-size: 14.7px; line-height: 21px; color: var(--secondary); }
+  .who .face { margin-bottom: 10px; }
+  .who > .found {
+    display: none; margin-top: 10px; height: 24px; padding: 0 9px; border-radius: 999px; align-items: center; gap: 5px;
+    font-size: 13.65px; font-weight: 600; color: var(--hit-text); background: var(--hit-chip);
+  }
+  .who > .found svg { width: 13px; height: 13px; }
+  .counts .who > .found.some { display: inline-flex; }
+
+  .sheet {
+    position: relative; padding: 34px 44px 44px; background: var(--sheet); box-shadow: var(--shadow);
+    font-size: 20px; line-height: 31px; color: var(--text);
+  }
+  .sheet p { margin: 0 0 16px; }
+  .sheet > p:last-of-type { margin-bottom: 0; }
+  .sheet h3 { margin: 30px 0 8px; font-size: 23px; line-height: 31px; font-weight: 650; }
+  .sheet ul { margin: 0 0 16px; padding-left: 26px; }
+  .sheet li { margin: 0 0 4px; }
+  .sheet .sig { color: var(--secondary); white-space: pre-line; }
+  .dot-at { display: none; position: absolute; left: 18px; top: 45.5px; width: 8px; height: 8px; border-radius: 50%; background: var(--selection-dot); }
+  .sw.current .dot-at { display: block; }
+  .fold-line { display: none; }
+
+  /* The quote at the end of a reply, hidden under its box */
+  .reveal {
+    margin-top: 26px; display: inline-flex; align-items: center; gap: 10px; height: 40px; padding: 0 16px; border: 1px solid var(--border);
+    border-radius: 10px; font-size: 15.75px; color: var(--secondary); cursor: pointer; user-select: none;
+  }
+  .reveal .qfound { display: none; height: 22px; padding: 0 8px; border-radius: 999px; align-items: center; font-size: 13.65px; font-weight: 600; color: var(--hit-text); background: var(--hit-chip); }
+  .reveal .qfound.some { display: inline-flex; }
+  .quote { display: none; margin-top: 18px; padding-left: 18px; border-left: 3px solid var(--separator); color: var(--secondary); font-size: 18px; line-height: 28px; }
+  .quote.open { display: block; }
+  .quote p { margin: 0 0 12px; }
+  .quote .qhead { font-style: italic; }
+
+  /* ---- The matches ---- */
+  mark.hit { color: inherit; background: none; transition: background-color 300ms, box-shadow 300ms, color 300ms; }
+  @keyframes lift { 0% { transform: scale(1); } 35% { transform: scale(1.2); } 100% { transform: scale(1); } }
+  mark.hit.now.lift { display: inline-block; animation: lift 300ms cubic-bezier(.3, .7, .4, 1); }
+  .hl-marker mark.hit {
+    background: linear-gradient(100deg, transparent 0 1%, var(--hit-soft) 3% 96%, transparent 99%);
+    border-radius: 0.35em 0.18em 0.42em 0.22em; padding: 0.02em 0.14em; margin: 0 -0.14em;
+    box-decoration-break: clone; -webkit-box-decoration-break: clone;
+  }
+  .hl-marker mark.hit.now { background: linear-gradient(100deg, transparent 0 1%, var(--hit) 3% 96%, transparent 99%); color: var(--hit-now-text); }
+  .hl-underline mark.hit { background: var(--hit-line) no-repeat 0 96% / 100% 0.3em; padding-bottom: 0.08em; }
+  .hl-underline mark.hit.now { background: var(--hit-line-now) no-repeat 0 96% / 100% 0.36em, linear-gradient(var(--hit-soft), var(--hit-soft)); border-radius: 3px; color: var(--hit-now-text); }
+  .hl-pill mark.hit { background: var(--hit-soft); border-radius: 4px; padding: 0 2px; margin: 0 -2px; box-decoration-break: clone; -webkit-box-decoration-break: clone; }
+  .hl-pill mark.hit.now { background: var(--hit); color: var(--hit-now-text); box-shadow: 0 1px 3px var(--hit-shadow), 0 0 0 1px var(--hit-ring); }
+  .fading mark.hit, .fading mark.hit.now { background: transparent; box-shadow: none; color: inherit; }
+
+  /* The rest: faded, or the messages with no match folded to a line */
+  .sheet .faded, .subject.faded { opacity: 0.32; transition: opacity 200ms; }
+  .sw.folded .sheet { padding-top: 16px; padding-bottom: 16px; }
+  .sw.folded .sheet > :not(.fold-line) { display: none; }
+  .sw.folded .fold-line { display: block; font-size: 16.8px; line-height: 24px; color: var(--secondary); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .sw.folded .who { top: 10px; flex-direction: row; align-items: center; gap: 10px; width: auto; white-space: nowrap; }
+  .sw.folded.mine .who { flex-direction: row-reverse; }
+  .sw.folded .who .face { width: 30px; height: 30px; margin: 0; }
+  .sw.folded .who > span:not(.found):not(.face) { display: none; }
+
+  /* Where they are: ticks along the window's right edge, the part in view a shade behind them */
+  .rail { display: none; position: absolute; z-index: 5; right: 5px; top: 8px; bottom: 58px; width: 7px; }
+  .rails.finding .rail.some { display: block; }
+  .rail .view { position: absolute; left: -1px; right: -1px; border-radius: 4px; background: var(--rail-view); }
+  .rail .tick { position: absolute; left: 0; right: 0; height: 3px; margin-top: -1.5px; border-radius: 2px; background: var(--hit-tick); cursor: pointer; }
+  .rail .tick.hidden { background: none; box-shadow: inset 0 0 0 1px var(--hit-tick); }
+  .rail .tick.now { left: -2px; right: -2px; height: 5px; margin-top: -2.5px; background: var(--selection-dot); }
+
+  /* ---- The find field: in the toolbar, floating at the page's top, or along its bottom ---- */
+  .find { display: none; align-items: center; gap: 6px; color: var(--toolbar-text); }
+  .finding .find { display: flex; }
+  .find > svg { flex: none; width: 19px; height: 19px; color: var(--icon); }
+  .find input {
+    flex: 1; min-width: 0; height: 100%; border: 0; outline: none; background: transparent; padding: 0 4px;
+    font: 500 17.85px 'Waterway Sans', sans-serif; color: var(--text);
+  }
+  .find input::placeholder { color: var(--toolbar-placeholder); font-weight: 400; }
+  .find .count { flex: none; padding: 0 4px; font-size: 14.7px; color: var(--secondary); white-space: nowrap; font-variant-numeric: tabular-nums; }
+  .find .count.none { color: var(--danger); }
+  .find .count .around { color: var(--text); font-weight: 600; }
+  .find .nb { flex: none; width: 30px; height: 30px; border: 0; border-radius: 8px; background: transparent; color: var(--icon); display: grid; place-items: center; cursor: pointer; }
+  .find .nb:hover { background: var(--hover); color: var(--text); }
+  .find .nb:disabled { opacity: 0.35; cursor: default; background: transparent; }
+  .find .nb svg { width: 19px; height: 19px; }
+  .find .sep { flex: none; width: 1px; height: 20px; background: var(--border); margin: 0 2px; }
+  /* 1. In the toolbar, in the tabs' place, as Search's field is */
+  .find.in-bar { position: absolute; left: 50%; top: 10px; width: 560px; height: 36px; transform: translateX(-50%); padding: 0 4px 0 12px; border-radius: 10px; background: var(--toolbar-field); }
+  .finding.way-toolbar .tabs { opacity: 0; pointer-events: none; }
+  /* 2. Floating at the page's top right, over the margin */
+  .find.on-page { position: absolute; z-index: 9; top: 6px; right: 22px; width: 420px; height: 46px; padding: 0 6px 0 14px; border-radius: 12px; background: var(--sheet); box-shadow: var(--shadow-small), 0 10px 30px -10px var(--pill-shadow); }
+  /* 3. Along the bottom, where the drawers are: they go down while it's open */
+  .find.at-bottom { position: absolute; z-index: 9; left: 50%; bottom: 9px; width: 540px; height: 40px; transform: translateX(-50%); padding: 0 5px 0 15px; border-radius: 999px; background: var(--tab-pill); box-shadow: 0 1px 3px var(--pill-shadow), 0 0 0 0.5px var(--pill-shadow), 0 8px 24px -8px var(--pill-shadow); }
+  .find.at-bottom .nb { border-radius: 999px; }
+  .drawers { transition: transform 220ms cubic-bezier(.3, .7, .4, 1), opacity 180ms; }
+  .finding.way-bottom .drawers { transform: translateY(56px); opacity: 0; }
+
+  /* Pictures: a contact's (a stand-in: a head and shoulders on a colour), or the silhouette */
+  .face { --s: 52px; flex: none; position: relative; width: var(--s); height: var(--s); border-radius: 50%; background: var(--picture); color: var(--placeholder); display: grid; place-items: center; }
+  .face > svg { width: 56%; height: 56%; }
+  .face.photo {
+    background:
+      radial-gradient(circle at 50% 38%, var(--skin) 0 20%, transparent 21%),
+      radial-gradient(ellipse 46% 40% at 50% 100%, var(--shirt) 0 98%, transparent 100%),
+      linear-gradient(160deg in oklab, var(--p1), var(--p2));
+  }
+  .face.photo > svg { display: none; }
+
+  /* ---- The drawers (root/drawers.rs), along the bottom ---- */
+  .mist {
+    position: absolute; z-index: 6; left: 0; right: 0; bottom: 0; height: 110px; pointer-events: none;
+    background: linear-gradient(to bottom, transparent, var(--background) 62%);
+  }
+  .drawers { position: absolute; z-index: 7; left: 0; right: 12px; bottom: 11px; height: 34px; }
+  .dr {
+    position: absolute; top: 0; height: 34px; display: flex; align-items: center; gap: 9px; padding: 0 9px 0 18px; border-radius: 999px;
+    white-space: nowrap; font-size: 16.8px; font-weight: 500; color: var(--toolbar-text);
+    background: var(--drawer-field); box-shadow: 0 1px 2px var(--pill-shadow);
+  }
+  .dr.open { background: var(--tab-pill); color: var(--text); box-shadow: 0 1px 3px var(--pill-shadow), 0 0 0 0.5px var(--pill-shadow); }
+  .dr.ic { padding: 0 9px 0 13px; }
+  .dr.ic > svg { width: 19px; height: 19px; color: var(--icon); }
+  .dr .cnt { min-width: 22px; height: 22px; padding: 0 6px; border-radius: 999px; display: inline-grid; place-items: center; font-size: 13.65px; font-weight: 700; }
+  .dr .cnt.yellow { background: var(--sort-front); color: var(--sort-on); }
+  .dr .cnt.red { background: var(--later-front); color: var(--later-on); }
+  .dr kbd { min-width: 21px; height: 21px; padding: 0 4px; display: inline-grid; place-items: center; border-radius: 5px; border: 1px solid var(--border); font: 600 11.55px/1 'Waterway Sans', sans-serif; color: var(--secondary); }
+</style>
+</head>
+<body>
+<header>
+  <h1>Find in the thread</h1>
+  <span class="segmented" id="theme"><button data-v="light">Light</button><button data-v="dark">Dark</button></span>
+  <span class="group"><span class="label">Case:</span><span class="segmented" id="case"><button data-v="message">1 A long message</button><button data-v="thread">2 A long thread</button></span></span>
+  <span class="group"><span class="label">Highlight:</span><span class="segmented" id="hl"><button data-v="marker">Marker</button><button data-v="underline">Underline</button><button data-v="pill">Pill</button></span></span>
+  <span class="group"><span class="label">Rest:</span><span class="segmented" id="rest"><button data-v="asis">As is</button><button data-v="faded">Faded</button><button data-v="folded">Folded</button></span></span>
+  <span class="group"><span class="label">Marks:</span><span class="segmented" id="marks"><button data-v="both">Rail and counts</button><button data-v="rail">Rail</button><button data-v="counts">Counts</button><button data-v="none">Neither</button></span></span>
+  <span class="hint">
+    <kbd>⌘F</kbd> find <i>·</i> <kbd>↩</kbd><kbd>⇧↩</kbd> or <kbd>⌘G</kbd><kbd>⇧⌘G</kbd> next, previous <i>·</i> <kbd>esc</kbd> close <i>·</i>
+    <kbd>←</kbd><kbd>→</kbd> ways <i>·</i> <kbd>1</kbd><kbd>2</kbd> cases <i>·</i> <kbd>H</kbd> highlight <i>·</i> <kbd>T</kbd> light, dark
+  </span>
+</header>
+<main>
+  <nav id="nav"></nav>
+  <section id="stage">
+    <div class="above" id="above"></div>
+    <div class="fit" id="fit"></div>
+    <div id="caption"></div>
+  </section>
+</main>
+<script>
+// MARK: Icons (Lucide, as assets/icons has them; text-search, chevron-up and chevron-down are new)
+
+const ICON = {
+  chevronLeft: '<path d="m15 18-6-6 6-6"/>',
+  chevronUp: '<path d="m18 15-6-6-6 6"/>',
+  chevronDown: '<path d="m6 9 6 6 6-6"/>',
+  x: '<path d="M18 6 6 18"/><path d="m6 6 12 12"/>',
+  search: '<path d="m21 21-4.34-4.34"/><circle cx="11" cy="11" r="8"/>',
+  textSearch: '<path d="M21 6H3"/><path d="M10 12H3"/><path d="M10 18H3"/><circle cx="17" cy="15" r="3"/><path d="m21 19-1.9-1.9"/>',
+  pen: '<path d="M12 3H5a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"/><path d="M18.375 2.625a1 1 0 0 1 3 3l-9.013 9.014a2 2 0 0 1-.853.505l-2.873.84a.5.5 0 0 1-.62-.62l.84-2.873a2 2 0 0 1 .506-.852z"/>',
+  more: '<circle cx="12" cy="12" r="1"/><circle cx="12" cy="5" r="1"/><circle cx="12" cy="19" r="1"/>',
+  ban: '<path d="M4.929 4.929 19.07 19.071"/><circle cx="12" cy="12" r="10"/>',
+  shield: '<path d="M20 13c0 5-3.5 7.5-7.66 8.95a1 1 0 0 1-.67-.01C7.5 20.5 4 18 4 13V6a1 1 0 0 1 1-1c2 0 4.5-1.2 6.24-2.72a1.17 1.17 0 0 1 1.52 0C14.51 3.81 17 5 19 5a1 1 0 0 1 1 1z"/><path d="M12 8v4"/><path d="M12 16h.01"/>',
+  trash: '<path d="M10 11v6"/><path d="M14 11v6"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6"/><path d="M3 6h18"/><path d="M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/>',
+  user: '<circle cx="12" cy="8" r="5"/><path d="M20 21a8 8 0 0 0-16 0"/>',
+};
+const svg = (name, width = 2) =>
+  `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="${width}" stroke-linecap="round" stroke-linejoin="round">${ICON[name]}</svg>`;
+
+// MARK: The app's colours (theme.rs), light and "Warm graphite"; the matches', new (Sort through's
+// yellow, and the gold dot's for the current one's tick)
+
+const THEMES = {
+  light: {
+    background: 'oklch(0.973 0.008 88)', sheet: 'oklch(0.996 0.002 88)', text: 'oklch(0.250 0.011 78)',
+    heading: 'oklch(0.440 0.011 78)', secondary: 'oklch(0.520 0.011 78)', placeholder: 'oklch(0.700 0.009 78)',
+    icon: 'oklch(0.560 0.012 78)', separator: 'oklch(0.923 0.012 88)', border: 'oklch(0.875 0.014 88)', hover: 'oklch(0.945 0.012 88)',
+    picture: 'oklch(0.923 0.012 88)', accent: 'oklch(0.580 0.160 250)', 'selection-dot': 'oklch(0.760 0.150 82)', danger: 'oklch(0.560 0.190 25)',
+    'toolbar-text': 'oklch(0.440 0.011 78)', 'toolbar-placeholder': 'oklch(0.700 0.009 78)', 'toolbar-field': 'oklch(0.945 0.012 88)',
+    'tab-pill': 'oklch(0.996 0.002 88)', 'tab-pill-text': 'oklch(0.250 0.011 78)',
+    'pill-shadow': 'oklch(0.300 0.040 88 / 0.16)', 'drawer-field': 'oklch(0.982 0.006 88)',
+    'sort-front': 'oklch(0.880 0.155 93)', 'sort-on': 'oklch(0.360 0.080 75)',
+    'later-front': 'oklch(0.635 0.195 27)', 'later-on': 'oklch(0.990 0.010 25)',
+    shadow: '0 0 0 0.5px oklch(0.300 0.040 88 / 0.07), 0 1px 3px oklch(0.300 0.040 88 / 0.07), 0 8px 22px -8px oklch(0.300 0.040 88 / 0.14), 0 24px 60px -16px oklch(0.300 0.040 88 / 0.11)',
+    'shadow-small': '0 0 0 0.5px oklch(0.300 0.040 88 / 0.10), 0 1px 2px oklch(0.300 0.040 88 / 0.10), 0 6px 14px -6px oklch(0.300 0.040 88 / 0.18)',
+    // New: a match, the current one, the stroke under one, their ticks, the part in view.
+    'hit-soft': 'oklch(0.925 0.115 95 / 0.62)', hit: 'oklch(0.835 0.175 84)', 'hit-now-text': 'oklch(0.230 0.030 70)',
+    'hit-ring': 'oklch(0.760 0.150 82 / 0.7)', 'hit-shadow': 'oklch(0.300 0.040 88 / 0.30)',
+    'hit-stroke': 'oklch(0.820 0.165 88)', 'hit-stroke-now': 'oklch(0.740 0.160 80)',
+    'hit-chip': 'oklch(0.930 0.100 93)', 'hit-text': 'oklch(0.400 0.070 75)',
+    'hit-tick': 'oklch(0.800 0.140 90)', 'rail-view': 'oklch(0.300 0.040 88 / 0.07)',
+  },
+  dark: {
+    background: 'oklch(0.215 0.005 70)', sheet: 'oklch(0.250 0.006 70)', text: 'oklch(0.880 0.010 85)',
+    heading: 'oklch(0.770 0.010 80)', secondary: 'oklch(0.705 0.011 75)', placeholder: 'oklch(0.530 0.009 75)',
+    icon: 'oklch(0.680 0.010 75)', separator: 'oklch(0.295 0.006 70)', border: 'oklch(0.355 0.007 70)', hover: 'oklch(0.265 0.006 70)',
+    picture: 'oklch(0.320 0.007 70)', accent: 'oklch(0.720 0.130 240)', 'selection-dot': 'oklch(0.820 0.140 86)', danger: 'oklch(0.720 0.165 25)',
+    'toolbar-text': 'oklch(0.770 0.010 80)', 'toolbar-placeholder': 'oklch(0.530 0.009 75)', 'toolbar-field': 'oklch(0.265 0.006 70)',
+    'tab-pill': 'oklch(0.290 0.008 70)', 'tab-pill-text': 'oklch(0.880 0.010 85)',
+    'pill-shadow': 'oklch(0 0 0 / 0.40)', 'drawer-field': 'oklch(0.229 0.005 70)',
+    'sort-front': 'oklch(0.760 0.125 90)', 'sort-on': 'oklch(0.240 0.045 80)',
+    'later-front': 'oklch(0.580 0.140 27)', 'later-on': 'oklch(0.950 0.012 25)',
+    shadow: '0 0 0 0.5px oklch(0 0 0 / 0.35), 0 1px 3px oklch(0 0 0 / 0.30), 0 10px 26px -8px oklch(0 0 0 / 0.45)',
+    'shadow-small': '0 0 0 0.5px oklch(0 0 0 / 0.40), 0 1px 2px oklch(0 0 0 / 0.30), 0 6px 14px -6px oklch(0 0 0 / 0.50)',
+    'hit-soft': 'oklch(0.680 0.100 88 / 0.26)', hit: 'oklch(0.830 0.145 88)', 'hit-now-text': 'oklch(0.200 0.040 80)',
+    'hit-ring': 'oklch(0.820 0.140 86 / 0.8)', 'hit-shadow': 'oklch(0 0 0 / 0.50)',
+    'hit-stroke': 'oklch(0.700 0.120 88)', 'hit-stroke-now': 'oklch(0.820 0.140 88)',
+    'hit-chip': 'oklch(0.340 0.050 85)', 'hit-text': 'oklch(0.860 0.090 88)',
+    'hit-tick': 'oklch(0.640 0.100 88)', 'rail-view': 'oklch(1 0 0 / 0.07)',
+  },
+};
+
+// The Underline's stroke, as a list's name has (underline.rs): a little bowed, round at its ends.
+const stroke = (color, width) => `url("data:image/svg+xml,${encodeURIComponent(
+  `<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 10' preserveAspectRatio='none'><path d='M2 6.2 C 22 4.4, 48 5.2, 64 4.8 S 90 4, 98 4.4' fill='none' stroke='${color}' stroke-width='${width}' stroke-linecap='round' vector-effect='non-scaling-stroke'/></svg>`)}")`;
+
+// MARK: People (stand-in pictures)
+
+const PEOPLE = {
+  me: { name: 'Me', p1: 'oklch(0.78 0.08 200)', p2: 'oklch(0.62 0.10 230)', skin: 'oklch(0.86 0.05 60)', shirt: 'oklch(0.38 0.06 250)' },
+  zuzana: { name: 'Zuzana Malá', p1: 'oklch(0.80 0.08 130)', p2: 'oklch(0.58 0.09 160)', skin: 'oklch(0.87 0.04 60)', shirt: 'oklch(0.40 0.08 250)' },
+  martin: { name: 'Martin Šimko', p1: 'oklch(0.80 0.07 60)', p2: 'oklch(0.62 0.09 40)', skin: 'oklch(0.82 0.06 55)', shirt: 'oklch(0.40 0.06 140)' },
+  jana: { name: 'Jana Nováková', p1: 'oklch(0.82 0.09 70)', p2: 'oklch(0.66 0.13 45)', skin: 'oklch(0.87 0.04 60)', shirt: 'oklch(0.42 0.10 15)' },
+};
+const face = (who, size = 52) => {
+  const p = PEOPLE[who];
+  return `<span class="face photo" style="--s:${size}px;--p1:${p.p1};--p2:${p.p2};--skin:${p.skin};--shirt:${p.shirt}">${svg('user')}</span>`;
+};
+
+// MARK: The cases
+
+const ASK = [['p', 'Hi Zuzana,'], ['p', 'We’re arriving on the 27th, around six. Could you send me the key box code and the directions again? I can’t find your first email.'], ['sig', 'Thanks,\nMe']];
+const QUOTE_MARTIN = [
+  ['p', 'Hello,'], ['p', 'As promised after Tuesday’s visit, the quote for the kitchen:'],
+  ['ul', ['Taking out the old units and tiles, and the rubble away: €480', 'Electrics: four new sockets, the cooker’s line, lights under the wall units: €620',
+    'Plumbing: the sink and dishwasher moved 60 cm to the left: €390', 'Floor tiles, 14 m², levelling, laying and grout: €910',
+    'Wall tiles behind the worktop, about 3 m²: €260', 'Fitting the units and the worktop: €700']],
+  ['p', 'All of it €3,360, without the units, the worktop and the tiles, which you buy. It takes about three weeks. We could start on Monday 11 January, if the tiles are on site by Friday the 8th.'],
+  ['sig', 'Best regards,\nMartin Šimko'],
+];
+
+const CASES = {
+  message: {
+    subject: 'Your stay at Chata pod Lipou, 27–31 December', from: 'Sort through', q: 'code', current: 1,
+    thread: [
+      { who: 'me', when: '2 days ago', body: ASK },
+      { who: 'zuzana', when: 'Yesterday', body: [
+        ['p', 'Hi,'],
+        ['p', 'Of course: here’s everything in one place, so you don’t have to look for it again. Save it on your phone before you set off, as the last three kilometres have no signal.'],
+        ['h', 'Getting there'],
+        ['p', 'From Ždiar, take the road towards Lysá Poľana. After the church, turn left at the sign for Monkova dolina and follow the forest road for 3 km, up to the barrier. The barrier opens with the gate code 2580#; if it doesn’t, the small key on the ring opens it too.'],
+        ['p', 'In snow, the forest road is ploughed by eight in the morning. Chains are in the shed by the barrier, in the box with the red lid.'],
+        ['h', 'Keys'],
+        ['p', 'The key box is on the left of the front door, under the lantern. Its code is 4718: turn the four wheels, then push the button down. Please scramble the code again when you close it.'],
+        ['p', 'There are two keys on the ring: the long one is the front door’s, the short one opens the sauna and the shed.'],
+        ['h', 'Parking'],
+        ['p', 'Park on the gravel under the lime tree, nose to the fence, so the snow plough can turn. Not on the grass by the stream: it’s soft even in winter.'],
+        ['h', 'Heating and the stove'],
+        ['p', 'The heating is on low (16 °C) and comes up to 21 in about two hours from the thermostat in the hall. The code that unlocks its settings is 0000. Please leave it on 16 when you go.'],
+        ['p', 'The stove in the living room is the cosiest. Dry wood is in the shed, kindling in the basket by the stove. Open the air vent fully to light it, then half.'],
+        ['h', 'Wi-Fi'],
+        ['p', 'The network is Chata-pod-Lipou, and the password is on the fridge, under the magnet with the bear. It’s slow when it snows: the antenna is on the roof.'],
+        ['h', 'Sauna'],
+        ['p', 'The sauna takes about 45 minutes to warm up. The timer by its door asks for a code too, 1212. Please switch it off at the fuse box afterwards.'],
+        ['h', 'Rubbish'],
+        ['p', 'Glass and plastic go in the green and yellow bins by the barrier, everything else in the black one. They’re emptied on Tuesdays.'],
+        ['h', 'Leaving'],
+        ['p', 'Check-out is by 11 on the 31st. Strip the beds and leave the sheets in the bathroom; no need to wash up after the last breakfast. Put the keys back in the key box, scramble the code, and pull the front door until it clicks.'],
+        ['h', 'If something goes wrong'],
+        ['p', 'Call me on +421 900 000 000, any time. Our neighbour Ondrej, in the blue house before the barrier, has a spare key, and speaks a little English.'],
+        ['p', 'Pre istotu aj po slovensky: kód od schránky s kľúčmi je 4718, kód od rampy 2580#.'],
+        ['p', 'Have a lovely time, and a happy new year!'],
+        ['sig', 'Zuzana'],
+      ], quote: { head: 'On Tue, 15 Dec 2026 at 19:04, Me wrote:', body: ASK } },
+    ],
+  },
+  thread: {
+    subject: 'Kitchen: the quote, the tiles and the dates', from: 'Get back to', q: 'tiles', current: 0,
+    thread: [
+      { who: 'martin', when: '12 days ago', body: QUOTE_MARTIN },
+      { who: 'me', when: '11 days ago', body: [
+        ['p', 'Hi Martin,'], ['p', 'Thank you, that’s fine with us: we’ll order the tiles this week.'],
+        ['p', 'One question: do the floor tiles need a few days before the units go in? Then we know when to have the kitchen delivered.'],
+        ['sig', 'Best regards,\nMe']], quote: { head: 'On Mon, 7 Dec 2026 at 17:12, Martin Šimko wrote:', body: QUOTE_MARTIN } },
+      { who: 'martin', when: '10 days ago', body: [
+        ['p', 'Hello,'], ['p', 'Yes, two days for the floor to set, then the units. The wall tiles go last, once the worktop is measured and fitted: count on Thursday and Friday of the third week.'],
+        ['p', 'Have the kitchen delivered on Wednesday the 13th, in the morning. We’ll carry it in.'],
+        ['sig', 'Martin']] },
+      { who: 'jana', when: '6 days ago', body: [
+        ['p', 'The tiles we liked at the showroom are out of stock until February. There’s a similar one, Atelier Sand, 30 × 60, a little warmer, and the same price.'],
+        ['p', 'Shall I order 16 m² tomorrow? They’d deliver on the 7th.'], ['p', 'J.']] },
+      { who: 'martin', when: 'Today', body: [
+        ['p', 'Hello both,'],
+        ['p', 'Atelier Sand is fine: it’s the same thickness, so the levelling doesn’t change. 16 m² covers the floor with the cuts; for the wall behind the worktop you’ll need about 3 m² more, or a mosaic if you’d like it to stand out.'],
+        ['p', 'Delivery on the 7th is ideal. Someone will be there from seven to take it in, and we’ll stack the boxes in the hall.'],
+        ['sig', 'Martin']] },
+    ],
+  },
+};
+
+// MARK: The ways
+
+const WAYS = [
+  { key: 'toolbar', name: 'In the toolbar', blurb: 'The tabs give way to a field, as they do for Search: “Find in this thread”, how many, the arrows, ×.',
+    caption: '<b>In the toolbar.</b> ⌘F on a thread puts a field where the tabs are, as / puts Search’s there: the same place and shape, so it reads as “search”, but it says “Find in this thread” and has the count and the arrows at its end. The back button stays. Escape gives the tabs back.' },
+  { key: 'float', name: 'Floating on the page', blurb: 'A small card at the page’s top right, over the margin, as a browser’s find box: the toolbar and drawers stay as they are.',
+    caption: '<b>Floating on the page.</b> A card at the top right of the page, under the toolbar, as Chrome’s find box: white as a sheet, with a sheet’s small shadow, over the right margin (over the sheet’s edge in a narrow window). Nothing else on the page moves, so it feels the lightest; it’s the one that isn’t the app’s own shape.' },
+  { key: 'bottom', name: 'Along the bottom', blurb: 'Where the drawers are, as Vim’s / is at the bottom: the drawers go down while it’s open and come back after.',
+    caption: '<b>Along the bottom.</b> The field takes the drawers’ row, a pill as the open drawer is: the drawers slide down out of the way (finding is reading, not sorting) and come back with Escape. Low on the page, the eye goes between the words found and the field less than with the others, and it’s where Vim’s / types.' },
+];
+
+const NOTES = `<ul>
+  <li><b>Keys.</b> <kbd>⌘F</kbd> on a thread (in a message’s own window too) finds in it; <kbd>/</kbd> still searches all the mail, and <kbd>⌘F</kbd> does wherever no thread is open. <kbd>⌘F</kbd> again in the field goes on to Search with the words typed. <kbd>↩</kbd> and <kbd>⇧↩</kbd>, <kbd>⌘G</kbd> and <kbd>⇧⌘G</kbd> (with the field or without) the next and previous, round the end (“from the top”).</li>
+  <li><b>Matching</b> ignores case and diacritics, as Search does: try “kod” in the first case, which finds the two kód. Anywhere in a word, as a browser finds, not only at its start as Search does: you’re looking for what you saw.</li>
+  <li><b>The current one</b> is the first match in view or after it as you type, as a browser’s, then wherever the arrows take it; the page glides to put it at the reading line, and the gold dot goes to its message. <kbd>esc</kbd> closes the field and leaves you there, the marks fading.</li>
+  <li><b>Hidden quotes</b> are found too: “Reveal quoted text” says how many it holds, and opens as the current match gets there (it stays open after). A forward folded under its message would open the same way.</li>
+  <li><b>From a search.</b> A thread opened from Search’s results could open with its words already found here, so <kbd>⌘G</kbd> goes through them at once.</li>
+</ul>`;
+
+// MARK: State
+
+const DEFAULTS = { way: 'toolbar', theme: 'light', case: 'message', hl: 'marker', rest: 'asis', marks: 'both' };
+const state = Object.assign({}, DEFAULTS, JSON.parse(localStorage.getItem('find-in-thread') || '{}'));
+for (const part of location.hash.slice(1).split('&')) {
+  const [k, v] = part.split('=');
+  if (k in DEFAULTS && v) state[k] = v;
+}
+const save = () => {
+  localStorage.setItem('find-in-thread', JSON.stringify(state));
+  history.replaceState(null, '', `#way=${state.way}&case=${state.case}`);
+};
+// What's being found: open or not, the words, the matches in order, the current one.
+const find = { open: true, q: CASES[state.case].q, hits: [], cur: -1, revealed: new Set(), current: CASES[state.case].current };
+
+// MARK: The thread
+
+function body(parts) {
+  return parts.map(([kind, v]) =>
+    kind === 'ul' ? `<ul>${v.map(x => `<li>${x}</li>`).join('')}</ul>` :
+    kind === 'h' ? `<h3>${v}</h3>` :
+    kind === 'sig' ? `<p class="sig">--\n${v}</p>` : `<p>${v}</p>`).join('');
+}
+
+function message(m, i) {
+  const p = PEOPLE[m.who];
+  const line = m.body.filter(([k]) => k === 'p').map(([, v]) => v).join(' ');
+  const quote = m.quote ? `<div class="reveal" data-q="${i}"><span class="lbl">Reveal quoted text</span><span class="qfound"></span></div>
+    <div class="quote" data-q="${i}"><p class="qhead">${m.quote.head}</p>${body(m.quote.body)}</div>` : '';
+  return `<div class="sw ${m.who === 'me' ? 'mine' : ''}" data-m="${i}">
+    <div class="who">${face(m.who)}<b>${p.name}</b><span>${m.when}</span><span class="found"></span></div>
+    <div class="sheet"><span class="dot-at"></span><div class="fold-line">${line}</div>${body(m.body)}${quote}</div></div>`;
+}
+
+const threadHtml = () => {
+  const c = CASES[state.case];
+  return `<h1 class="subject">${c.subject}</h1>${c.thread.map(message).join('')}`;
+};
+
+// MARK: The window
+
+const W = 1280, H = 1050, COL = 880;
+
+function field(kind) {
+  return `<div class="find ${kind}">${svg('textSearch')}
+    <input id="q" placeholder="Find in this thread" spellcheck="false" autocomplete="off" value="${find.q.replace(/"/g, '&quot;')}">
+    <span class="count" id="count"></span><span class="sep"></span>
+    <button class="nb" data-go="-1" title="Previous (⇧↩, ⇧⌘G)">${svg('chevronUp')}</button>
+    <button class="nb" data-go="1" title="Next (↩, ⌘G)">${svg('chevronDown')}</button>
+    <button class="nb" data-close title="Close (esc)">${svg('x')}</button></div>`;
+}
+
+function windowHtml() {
+  const c = CASES[state.case];
+  const open = c.from === 'Get back to' ? 2 : 1;
+  return `<div class="win way-${state.way} hl-${state.hl} ${state.marks === 'both' || state.marks === 'rail' ? 'rails' : ''} ${state.marks === 'both' || state.marks === 'counts' ? 'counts' : ''}" style="width:${W}px;height:${H}px">
+    <div class="bar"><div class="lights"><i></i><i></i><i></i></div>
+      <span class="back">${svg('chevronLeft')}${c.from}</span>
+      <div class="tabs"><span class="tab open">Inbox</span><span class="tab">Writings</span><span class="tab">News</span><span class="tab">Contacts</span></div>
+      ${state.way === 'toolbar' ? field('in-bar') : ''}
+      <div class="icons"><span>${svg('search')}</span><span>${svg('pen')}</span><span>${svg('more')}</span></div></div>
+    <div class="page"><div class="scroll"><div class="col" style="width:${COL}px"></div></div>
+      <div class="rail"></div>
+      ${state.way === 'float' ? field('on-page') : ''}
+      <div class="mist"></div>
+      <div class="drawers">
+        <span class="dr" style="left:404px">Archive <kbd>A</kbd></span>
+        <span class="dr ${open === 1 ? 'open' : ''}" style="left:521px">Sort through <span class="cnt yellow">10</span><kbd>S</kbd></span>
+        <span class="dr ${open === 2 ? 'open' : ''}" style="left:709px">Get back to <span class="cnt red">2</span><kbd>D</kbd></span>
+        <span class="dr ic" style="right:156px">${svg('ban')}<kbd>E</kbd></span>
+        <span class="dr ic" style="right:78px">${svg('shield')}<kbd>X</kbd></span>
+        <span class="dr ic" style="right:0">${svg('trash')}<kbd>T</kbd></span></div>
+      ${state.way === 'bottom' ? field('at-bottom') : ''}
+    </div></div>`;
+}
+
+let win, scroll, col, scale = 1;
+
+function apply() {
+  const t = THEMES[state.theme];
+  document.body.classList.toggle('dark-ui', state.theme === 'dark');
+  const fit = document.getElementById('fit');
+  const was = scroll ? scroll.scrollTop : 0;
+  fit.innerHTML = windowHtml();
+  win = fit.firstElementChild;
+  for (const [k, v] of Object.entries(t)) win.style.setProperty(`--${k}`, v);
+  win.style.setProperty('--hit-line', stroke(t['hit-stroke'], 3.2));
+  win.style.setProperty('--hit-line-now', stroke(t['hit-stroke-now'], 4.2));
+  scroll = win.querySelector('.scroll');
+  col = win.querySelector('.col');
+  win.classList.toggle('finding', find.open);
+  rescale();
+  scroll.addEventListener('scroll', drawRail, { passive: true });
+  col.innerHTML = threadHtml();
+  scroll.scrollTop = was;
+  run({ instant: true });
+
+  for (const id of Object.keys(DEFAULTS))
+    for (const b of document.querySelectorAll(`#${id} button`)) b.classList.toggle('on', b.dataset.v === state[id]);
+  document.getElementById('nav').innerHTML = `<p class="intro"><b>Finding words in the thread open</b>, every match marked, the current one most: three places for the field. Type in it; the window is live.</p>` +
+    WAYS.map((way, n) => `<button class="item ${way.key === state.way ? 'on' : ''}" data-way="${way.key}">
+      <div class="top"><span class="num">${n + 1}</span><span class="name">${way.name}</span></div><p>${way.blurb}</p></button>`).join('');
+  document.getElementById('above').innerHTML = `<button id="toggle">${find.open ? 'Close the field (esc)' : 'Find (⌘F)'}</button>
+    <span>Try “${CASES[state.case].q}”, ${state.case === 'message' ? '“kod” (diacritics aside), “4718”, “key box”' : '“floor”, “friday”, “simko”'}, or nothing found: “sauna oil”.</span>`;
+  document.getElementById('caption').innerHTML = WAYS.find(w => w.key === state.way).caption + NOTES;
+  save();
+  if (find.open) focusField();
+}
+
+function rescale() {
+  const fit = document.getElementById('fit');
+  scale = Math.min(1, fit.clientWidth / W);
+  win.style.transform = `scale(${scale})`;
+  fit.style.height = `${H * scale}px`;
+}
+
+const focusField = () => {
+  const input = win.querySelector('#q');
+  if (input) { input.focus(); input.select(); }
+};
+
+// MARK: Finding
+
+// Lower case, the diacritics off, each character's place in the original kept.
+function folded(text) {
+  let out = '';
+  const at = [];
+  for (let i = 0; i < text.length; i++) {
+    const f = text[i].normalize('NFD').replace(/\p{M}/gu, '').toLowerCase();
+    for (const ch of f) { out += ch; at.push(i); }
+  }
+  return { out, at };
+}
+
+// Marks every match in the subject and the sheets' text, and returns them in order.
+function mark(root, q) {
+  const needle = folded(q.trim()).out;
+  if (!needle) return [];
+  const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT, {
+    acceptNode: n => n.parentElement.closest('.subject, .sheet') && !n.parentElement.closest('.fold-line, .reveal, .dot-at')
+      ? NodeFilter.FILTER_ACCEPT : NodeFilter.FILTER_REJECT,
+  });
+  const nodes = [];
+  while (walker.nextNode()) nodes.push(walker.currentNode);
+  for (const node of nodes) {
+    const text = node.nodeValue, { out, at } = folded(text);
+    const found = [];
+    for (let from = 0; (from = out.indexOf(needle, from)) !== -1; from += needle.length)
+      found.push([at[from], at[from + needle.length - 1] + 1]);
+    if (!found.length) continue;
+    const frag = document.createDocumentFragment();
+    let last = 0;
+    for (const [s, e] of found) {
+      if (s > last) frag.append(text.slice(last, s));
+      const m = document.createElement('mark');
+      m.className = 'hit';
+      m.textContent = text.slice(s, e);
+      frag.append(m);
+      last = e;
+    }
+    if (last < text.length) frag.append(text.slice(last));
+    node.replaceWith(frag);
+  }
+  return [...root.querySelectorAll('mark.hit')];
+}
+
+const hidden = hit => { const q = hit.closest('.quote'); return q && !q.classList.contains('open'); };
+const topOf = el => (el.getBoundingClientRect().top - scroll.getBoundingClientRect().top) / scale + scroll.scrollTop;
+const readingLine = () => scroll.clientHeight * 0.3;
+
+// Finds again: as it's typed (`typed`: the current one is the first in view or after it, as a
+// browser's), or as an option changes (the current one kept).
+function run({ typed = false, instant = false } = {}) {
+  const keep = scroll.scrollTop;
+  col.innerHTML = threadHtml();
+  for (const q of find.revealed) reveal(q, true);
+  find.hits = find.open ? mark(col, find.q) : [];
+  const q = find.q.trim();
+
+  // How many in each message, and in each hidden quote.
+  for (const sw of col.querySelectorAll('.sw')) {
+    const all = sw.querySelectorAll('mark.hit').length;
+    const chip = sw.querySelector('.found');
+    chip.classList.toggle('some', all > 0);
+    chip.innerHTML = `${all} found`;
+    const box = sw.querySelector('.reveal .qfound');
+    if (box) {
+      const n = sw.querySelectorAll('.quote mark.hit').length;
+      box.classList.toggle('some', n > 0);
+      box.textContent = `${n} found`;
+    }
+  }
+
+  // The rest: faded, or folded.
+  const some = find.open && q && find.hits.length > 0;
+  if (some && state.rest === 'faded')
+    for (const block of col.querySelectorAll('.subject, .sheet > p, .sheet > h3, .sheet li, .quote p'))
+      block.classList.toggle('faded', !block.querySelector('mark.hit'));
+  if (some && state.rest === 'folded')
+    for (const sw of col.querySelectorAll('.sw')) sw.classList.toggle('folded', !sw.querySelector('mark.hit'));
+
+  scroll.scrollTop = keep;
+  if (!find.hits.length) { find.cur = -1; setDot(); count(); drawRail(); return; }
+  if (typed || find.cur < 0) {
+    const line = scroll.scrollTop + 10;
+    const shown = find.hits.map((h, i) => [h, i]).filter(([h]) => !hidden(h));
+    const after = shown.find(([h]) => topOf(h) >= line);
+    find.cur = after ? after[1] : (shown[0] ? shown[0][1] : 0);
+  }
+  find.cur = Math.min(find.cur, find.hits.length - 1);
+  current(find.cur, { lift: !instant, instant });
+}
+
+function reveal(i, open) {
+  const box = col.querySelector(`.reveal[data-q="${i}"]`), quote = col.querySelector(`.quote[data-q="${i}"]`);
+  if (!box) return;
+  quote.classList.toggle('open', open);
+  box.querySelector('.lbl').textContent = open ? 'Hide quoted text' : 'Reveal quoted text';
+  if (open) find.revealed.add(String(i)); else find.revealed.delete(String(i));
+}
+
+// Makes match `i` the current one: its quote open, the gold dot on its message, the page gliding
+// to put it at the reading line.
+function current(i, { lift = true, instant = false, around = '' } = {}) {
+  for (const h of find.hits) h.classList.remove('now', 'lift');
+  find.cur = i;
+  const hit = find.hits[i];
+  if (!hit) return;
+  const quote = hit.closest('.quote');
+  if (quote && !quote.classList.contains('open')) reveal(quote.dataset.q, true);
+  hit.classList.add('now');
+  if (lift) {
+    void hit.offsetWidth;
+    hit.classList.add('lift');
+    hit.addEventListener('animationend', () => hit.classList.remove('lift'), { once: true });
+  }
+  find.current = Number(hit.closest('.sw')?.dataset.m ?? find.current);
+  setDot();
+  const target = Math.max(0, topOf(hit) - readingLine());
+  scroll.scrollTo({ top: target, behavior: instant ? 'auto' : 'smooth' });
+  count(around);
+  drawRail();
+}
+
+function setDot() {
+  for (const sw of col.querySelectorAll('.sw')) sw.classList.toggle('current', Number(sw.dataset.m) === find.current);
+}
+
+function go(by) {
+  if (!find.open || !find.hits.length) return;
+  let i = find.cur + by, around = '';
+  if (i >= find.hits.length) { i = 0; around = 'from the top'; }
+  if (i < 0) { i = find.hits.length - 1; around = 'from the end'; }
+  current(i, { around });
+}
+
+let aroundTimer;
+function count(around = '') {
+  const el = win.querySelector('#count');
+  if (!el) return;
+  const q = find.q.trim();
+  el.classList.toggle('none', !!q && !find.hits.length);
+  clearTimeout(aroundTimer);
+  if (!q) el.textContent = '';
+  else if (!find.hits.length) el.textContent = 'No matches';
+  else {
+    el.innerHTML = `${find.cur + 1} of ${find.hits.length}${around ? ` <span class="around">· ${around}</span>` : ''}`;
+    if (around) aroundTimer = setTimeout(() => count(), 1400);
+  }
+  for (const b of win.querySelectorAll('.find [data-go]')) b.disabled = find.hits.length < 2;
+}
+
+// The ticks: each match's place down the whole page (a hidden one's, at its quote's box), hollow
+// while hidden; the current one gold; the part in view behind them.
+function drawRail() {
+  const rail = win.querySelector('.rail');
+  if (!rail) return;
+  rail.classList.toggle('some', find.open && find.hits.length > 0);
+  const total = scroll.scrollHeight, h = rail.clientHeight;
+  const ticks = find.hits.map((hit, i) => {
+    const el = hidden(hit) ? hit.closest('.sw').querySelector('.reveal') : hit;
+    const y = (topOf(el) + 12) / total * h;
+    return `<span class="tick ${i === find.cur ? 'now' : ''} ${hidden(hit) ? 'hidden' : ''}" data-i="${i}" style="top:${y.toFixed(1)}px"></span>`;
+  });
+  const view = `<span class="view" style="top:${(scroll.scrollTop / total * h).toFixed(1)}px;height:${(scroll.clientHeight / total * h).toFixed(1)}px"></span>`;
+  rail.innerHTML = view + ticks.join('');
+}
+
+function openFind() {
+  if (find.open) { focusField(); return; }
+  find.open = true;
+  win.classList.add('finding');
+  document.getElementById('toggle').textContent = 'Close the field (esc)';
+  run({ typed: true });
+  focusField();
+}
+
+function closeFind() {
+  if (!find.open) return;
+  find.open = false;
+  win.classList.remove('finding');
+  win.classList.add('fading');
+  document.getElementById('toggle').textContent = 'Find (⌘F)';
+  document.activeElement?.blur();
+  setTimeout(() => { win.classList.remove('fading'); run(); }, 320);
+}
+
+// MARK: Input
+
+window.addEventListener('resize', () => { rescale(); drawRail(); });
+document.querySelector('header').addEventListener('click', e => {
+  const b = e.target.closest('button');
+  if (!b) return;
+  const group = b.parentElement.id;
+  if (!(group in DEFAULTS)) return;
+  state[group] = b.dataset.v;
+  if (group === 'case') { scroll = null; find.q = CASES[state.case].q; find.revealed.clear(); find.cur = -1; find.current = CASES[state.case].current; }
+  apply();
+});
+document.getElementById('nav').addEventListener('click', e => {
+  const b = e.target.closest('[data-way]');
+  if (b) { state.way = b.dataset.way; apply(); }
+});
+document.getElementById('above').addEventListener('click', e => {
+  if (e.target.id === 'toggle') find.open ? closeFind() : openFind();
+});
+document.getElementById('fit').addEventListener('input', e => {
+  if (e.target.id !== 'q') return;
+  find.q = e.target.value;
+  run({ typed: true });
+});
+document.getElementById('fit').addEventListener('mousedown', e => {
+  const go_ = e.target.closest('[data-go]'), close = e.target.closest('[data-close]'), tick = e.target.closest('.tick');
+  const box = e.target.closest('.reveal');
+  if (go_ || close) e.preventDefault();
+  if (go_) go(Number(go_.dataset.go));
+  else if (close) closeFind();
+  else if (tick) { e.preventDefault(); current(Number(tick.dataset.i)); }
+  else if (box) { e.preventDefault(); reveal(box.dataset.q, !col.querySelector(`.quote[data-q="${box.dataset.q}"]`).classList.contains('open')); drawRail(); }
+});
+document.addEventListener('keydown', e => {
+  const k = e.key.toLowerCase();
+  const typing = e.target.id === 'q';
+  if (e.metaKey && k === 'f') { e.preventDefault(); openFind(); return; }
+  if (e.metaKey && k === 'g') { e.preventDefault(); go(e.shiftKey ? -1 : 1); return; }
+  if (typing) {
+    if (k === 'enter') { e.preventDefault(); go(e.shiftKey ? -1 : 1); }
+    else if (k === 'escape') { e.preventDefault(); closeFind(); }
+    return;
+  }
+  if (e.metaKey || e.ctrlKey || e.altKey) return;
+  const ways = WAYS.map(w => w.key);
+  if (k === 'escape') closeFind();
+  else if (k === 'enter' && find.open) go(e.shiftKey ? -1 : 1);
+  else if (k === 'arrowright' || k === 'arrowleft') {
+    const n = ways.indexOf(state.way) + (k === 'arrowright' ? 1 : -1);
+    state.way = ways[(n + ways.length) % ways.length]; apply();
+  } else if (k === '1' || k === '2') {
+    state.case = k === '1' ? 'message' : 'thread';
+    scroll = null; find.q = CASES[state.case].q; find.revealed.clear(); find.cur = -1; find.current = CASES[state.case].current; apply();
+  } else if (k === 'h') { const h = ['marker', 'underline', 'pill']; state.hl = h[(h.indexOf(state.hl) + 1) % 3]; apply(); }
+  else if (k === 't') { state.theme = state.theme === 'light' ? 'dark' : 'light'; apply(); }
+  else return;
+  e.preventDefault();
+});
+
+document.fonts.ready.then(apply);
+apply();
+const headerHeight = () => document.documentElement.style.setProperty('--header', `${document.querySelector('header').offsetHeight}px`);
+headerHeight();
+window.addEventListener('resize', headerHeight);
+</script>
+</body>
+</html>
