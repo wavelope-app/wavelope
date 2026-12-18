@@ -26,6 +26,12 @@ Waterway from Phase 5.4 onward. See [TASK.md](TASK.md) for the brief and Git his
 
 ## Done
 
+### 2026-12-18 — Empty lists say so in one line (main)
+
+- [x] Sort through, empty, says "All sorted." under its drawing: no line under it, no green check beside it. Get back to says "Nothing to get back to.", with no word on how mail gets there. Every other empty list the same: one sentence, ending in a period, and nothing more. The mailboxes keep their drawings ("Nothing archived yet.", "Nothing sent yet.", "No drafts.", "No news.", "No news archived yet.", "Nothing to read later.", "No spam.", "The Trash is empty.", "Nothing blocked."); the search ("Search all mail.", "Nothing matches “…”."), a contact's page with no mail ("Nothing from them yet.") and Contacts' drawers ("No one approved yet.", "No new senders.", "No one blocked.", "No spammers.", "No one matches “…”.") have none. `empty::checked` is gone; `Row::Empty` holds one line in both lists.
+- [x] Decisions: the drawings stay, since only the words were asked about. The drawer pills' green checks for an empty Sort through or Get back to stay, as does the check in Spam's shield drawing, which belongs to the picture. Contacts' search with no match said "No one found" over the query; one line now names the query, as mail's search does.
+- [x] Checks: formatting and both Clippy runs clean. 441 Rust tests (the words, one sentence each; Get back to's, the contacts' index's). 1,658 off-screen checks: `empty`, 30 new, opens my own database with nothing in it and shows every empty list in turn, each mailbox's drawing, the search before and after typing, Contacts' drawers but Approved (where I am) and their search, a picture of each, looked at; the contact page with no mail looked at in `edit-contact`'s.
+
 ### 2026-12-17 — Phase 7.3: the tabs on ⇧ and a digit, a contact's card with the one address, the window where it was (branch `phase-7.3`, merged)
 
 - [x] The tabs are `⇧1`…`⇧4`, not `⌘1`…`⌘4` (46fc78f). Read in `Root::number_row` by the key's place on the number row (`keys::number_row`, through gpui's key equivalents), so on Slovak too, where ⇧ and those keys type the digits; not bound, since a binding would put `!` (or, on Slovak, `1`) in the View menu, which would take it from every text field. In a text field they type. Decisions: `⌘1`…`⌘4` do nothing now (the menu's tabs have no key; `⌘N` is still a new message); `⇧5`…`⇧9` and `⇧0` do nothing; the counts and `0` for the ⋮ menu are as they were.
