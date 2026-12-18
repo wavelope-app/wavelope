@@ -181,6 +181,8 @@ pub(super) struct Place {
     page: Page,
     /// Where Escape goes from a contact's page (`Root::back`), as it was.
     back: Vec<Back>,
+    /// The thread the search was opened over (`Root::search_over`), for closing it to go back to.
+    search_over: Option<Back>,
 }
 
 impl SamePlace for Place {
@@ -257,6 +259,7 @@ impl Root {
             picked: contacts.selected(),
             page,
             back: self.back.iter().map(Back::settled).collect(),
+            search_over: self.search_over.clone(),
         }
     }
 
@@ -354,6 +357,8 @@ impl Root {
         self.in_contacts = place.in_contacts;
         self.searching = place.searching;
         self.back = place.back;
+        self.search_over = place.search_over;
+        self.result_over = None;
         if place.searching {
             let placeholder = match place.in_contacts {
                 true => "Search contacts",
@@ -404,7 +409,7 @@ impl Root {
 
 /// A thread as it was left, read again; opened again from its message if its page went on from
 /// it meanwhile (it was sorted there, and its view only fades out now). `None` if it's gone.
-fn thread_again(view: &Entity<EmailView>, cx: &mut App) -> Option<Entity<EmailView>> {
+pub(super) fn thread_again(view: &Entity<EmailView>, cx: &mut App) -> Option<Entity<EmailView>> {
     let view = match view.read(cx).has_left() {
         true => EmailView::open(view.read(cx).id(), cx)?,
         false => view.clone(),

@@ -3,8 +3,9 @@
 //! (BM25, as the store ranks), no drawer pulled out over the results and the one its thread is in
 //! over it opened, `/` again leaving no gold dot (not even on the result a click opened) and
 //! Return selecting the first result, a click in the field deselecting it again, the × emptying
-//! the search with the keyboard still in it. Also the VM's (`full`), typed through macOS's text
-//! system.
+//! the search with the keyboard still in it. Escape closing the search goes back to the thread it
+//! was opened over; from the field, `/` pressed on a result, back to that result, the search's
+//! words as they were. Also the VM's (`full`), typed through macOS's text system.
 
 use std::time::Duration;
 
@@ -179,6 +180,63 @@ pub fn run(ui: &mut Ui) -> Checked {
         "escape",
         "Escape: back to the news",
         "loaded 4 emails in news",
+    )?;
+
+    ui.step("Escape from the search goes back to the thread it was opened over");
+    ui.key_logs("!", "⇧1: Sort through", "showed tab inbox")?;
+    let reading = ui.selected();
+    ui.check("a thread selected", reading.is_some())?;
+    let reading = reading.unwrap();
+    ui.key_logs(
+        "enter",
+        "Return opens it",
+        &format!("opened email {reading}"),
+    )?;
+    ui.key_logs("/", "/ opens the search over it", "showed search")?;
+    ui.key_logs(
+        "escape",
+        "Escape goes back to it",
+        &format!("back to email {reading}"),
+    )?;
+    ui.wait(ms(300));
+    ui.shot("search-closed-to-thread");
+    ui.key_logs("escape", "Escape from it: Sort through", "showed list")?;
+    let selected = ui.selected();
+    ui.equals("its row still selected", selected, Some(reading))?;
+
+    ui.step("From one of its results too, with the search's words as they were");
+    ui.key_logs(
+        "enter",
+        "Return opens it again",
+        &format!("opened email {reading}"),
+    )?;
+    ui.key_logs("/", "/ searches", "showed search")?;
+    ui.type_text("faktura");
+    ui.key_logs("enter", "Return: on to the results", "selected email")?;
+    let result = ui.selected();
+    ui.check(
+        "the result selected",
+        result.is_some_and(|id| id != reading),
+    )?;
+    let result = result.unwrap();
+    ui.key_logs(
+        "enter",
+        "Return opens it",
+        &format!("opened email {result}"),
+    )?;
+    ui.key_logs("/", "/ on the result's page", "showed search")?;
+    ui.type_text("redesign");
+    ui.log_mark();
+    ui.key("escape");
+    let back = ui.log_since(&format!("back to email {result}"));
+    ui.check("Escape from the field goes back to the result", back)?;
+    let words = ui.log_since("loaded 1 emails for search \"faktura\"");
+    ui.check("its search's words as they were", words)?;
+    ui.key_logs("escape", "Escape: the results", "showed list")?;
+    ui.key_logs(
+        "escape",
+        "Escape closes the search, back to the thread it was opened over",
+        &format!("back to email {reading}"),
     )
 }
 

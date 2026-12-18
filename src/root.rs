@@ -211,8 +211,8 @@ pub fn show_contact_in_main_window(id: ContactId, cx: &mut App) {
     });
 }
 
-/// Where a contact's page was opened from (but the Contacts index), for back to go to: the tab,
-/// the list as it was, and the page.
+/// Where a contact's page was opened from (but the Contacts index), or the thread the search was
+/// opened over, for back to go to: the tab, the list as it was, and the page.
 #[derive(Clone)]
 struct Back {
     tab: Mailbox,
@@ -322,6 +322,12 @@ pub struct Root {
     page: Page,
     search: Entity<TextField>,
     searching: bool,
+    /// The thread the search was opened over (`/` on its page), as it was: closing the search
+    /// goes back to it. Opened over a list, none: closing it shows the list.
+    search_over: Option<Back>,
+    /// One of the search's results, `/` pressed on its page: Escape from the field goes back to
+    /// it, the search's words as they were then, until the results take the keyboard.
+    result_over: Option<Back>,
     /// The field for finding words in the thread open (⌘F, `find.rs`), and the thread it's open
     /// on (its view's): shown in the toolbar while that's the page.
     find: Entity<TextField>,
@@ -447,6 +453,8 @@ impl Root {
             page: Page::List,
             search,
             searching: false,
+            search_over: None,
+            result_over: None,
             find,
             finding: None,
             counts: HashMap::new(),
@@ -569,6 +577,7 @@ impl Root {
         cx: &mut Context<Self>,
     ) {
         window.focus(&view.focus_handle(cx), cx);
+        self.result_over = None;
         let landing = self.landing.clone();
         // A tab's drawers are over its message's pages here (`root/drawers.rs`).
         let under_drawers = self.drawers_over_mail(cx).is_some();
@@ -694,17 +703,7 @@ impl Root {
             return;
         }
         if from_elsewhere {
-            let list = self.list.read(cx);
-            let (mode, selected) = (list.mode().clone(), list.selected());
-            let page = std::mem::replace(&mut self.page, Page::List);
-            self.back.push(Back {
-                tab: self.tab,
-                in_contacts: self.in_contacts,
-                searching: self.searching,
-                mode,
-                selected,
-                page,
-            });
+            self.back.push(self.back_here(cx));
         }
         self.in_contacts = true;
         self.searching = false;
@@ -1577,6 +1576,15 @@ impl Root {
             return;
         }
         self.open_menu = None;
+        // A thread's page, for Escape to go back to (`close_search`, `back_to_result`).
+        let here = match &self.page {
+            Page::Email(_) if !self.in_contacts => Some(self.back_here(cx)),
+            _ => None,
+        };
+        match self.searching {
+            true => self.result_over = here,
+            false => (self.search_over, self.result_over) = (here, None),
+        }
         self.searching = true;
         let query = self.search.read(cx).text().to_string();
         if self.in_contacts {
@@ -1632,11 +1640,20 @@ impl Root {
         cx.notify();
     }
 
+    /// Closes the search: back to the thread it was opened over (if it's still there), or the
+    /// list; in Contacts, the index.
     fn close_search(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if !save_before_leaving(Some(window), cx) {
             return;
         }
         self.searching = false;
+        self.result_over = None;
+        if let Some(over) = self.search_over.take()
+            && !self.in_contacts
+            && self.back_over_search(over, window, cx)
+        {
+            return;
+        }
         if self.in_contacts {
             self.page = Page::Contacts;
             self.contacts
@@ -1652,8 +1669,63 @@ impl Root {
         self.show_list(window, cx);
     }
 
+    /// Where the window is, for back to go to: the tab, the list (its row selected), the page.
+    fn back_here(&self, cx: &App) -> Back {
+        let list = self.list.read(cx);
+        Back {
+            tab: self.tab,
+            in_contacts: self.in_contacts,
+            searching: self.searching,
+            mode: list.mode().clone(),
+            selected: list.selected(),
+            page: self.page.clone(),
+        }
+    }
+
+    /// Escape from the search's field, `/` having been pressed on one of its results: back to
+    /// it, the search's words as they were then. False if it wasn't so, or the thread's gone.
+    fn back_to_result(&mut self, window: &mut Window, cx: &mut Context<Self>) -> bool {
+        let Some(result) = self.result_over.take() else {
+            return false;
+        };
+        self.search.focus_handle(cx).is_focused(window) && self.back_over_search(result, window, cx)
+    }
+
+    /// Back to the thread `over` was left on, the list under it as it was then (a mailbox's, or
+    /// the search's, its words in the field again). False if the thread's gone.
+    fn back_over_search(
+        &mut self,
+        over: Back,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> bool {
+        let Page::Email(view) = &over.page else {
+            return false;
+        };
+        let Some(view) = history::thread_again(view, cx) else {
+            return false;
+        };
+        self.tab = over.tab;
+        self.searching = over.searching;
+        if let ListMode::Search(query) = &over.mode {
+            self.search
+                .update(cx, |search, cx| search.set_text(query, query.len(), cx));
+        }
+        self.list.update(cx, |list, cx| {
+            list.set_mode(over.mode, cx);
+            if let Some(id) = over.selected {
+                list.select(id, cx);
+            }
+        });
+        let id = view.read(cx).id();
+        self.show_email_view(view, window, cx);
+        log::debug!("back to email {id}");
+        true
+    }
+
     /// Return or ↓ in the search: on to the results.
     fn focus_results(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.result_over = None;
         if self.in_contacts {
             window.focus(&self.contacts.focus_handle(cx), cx);
             self.contacts
@@ -1693,7 +1765,11 @@ impl Root {
             }
             Page::Email(_) | Page::Settings(_) => self.show_list(window, cx),
             Page::EditContact { .. } => self.leave_editor(None, window, cx),
-            Page::List | Page::Contacts if self.searching => self.close_search(window, cx),
+            Page::List | Page::Contacts if self.searching => {
+                if !self.back_to_result(window, cx) {
+                    self.close_search(window, cx);
+                }
+            }
             Page::List if let ListMode::Contact(id) = *self.list.read(cx).mode() => {
                 self.leave_contact(id, window, cx)
             }
