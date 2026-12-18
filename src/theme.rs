@@ -173,6 +173,18 @@ pub struct Theme {
     pub drawer_count: Hsla,
     pub drawer_count_text: Hsla,
     pub drawer_check: Hsla,
+    /// Finding in a thread (`find.rs`): a word found, marked behind it in a soft yellow; the one
+    /// gone to a deeper gold (`found_current`), its text darker (`found_current_text`). A
+    /// message's count under its writer, a chip (`found_chip`, `found_chip_text`); the ticks
+    /// along the window's right edge (`found_tick`, the one gone to `selection_dot`), the part in
+    /// view a shade behind them (`found_view`).
+    pub found: Hsla,
+    pub found_current: Hsla,
+    pub found_current_text: Hsla,
+    pub found_chip: Hsla,
+    pub found_chip_text: Hsla,
+    pub found_tick: Hsla,
+    pub found_view: Hsla,
     /// A neutral gray: the line under the archive's name over its list (`stroke`).
     pub gray: DrawerColors,
     /// The line under the name over each list that isn't a named drawer's (`Theme::section`).
@@ -384,6 +396,13 @@ impl Theme {
             drawer_count: oklch(0.905, 0.012, 88.).into(),
             drawer_count_text: oklch(0.400, 0.011, 78.).into(),
             drawer_check: oklch(0.600, 0.170, 142.).into(),
+            found: oklch(0.925, 0.115, 95.).hsla().alpha(0.62),
+            found_current: oklch(0.835, 0.175, 84.).into(),
+            found_current_text: oklch(0.230, 0.030, 70.).into(),
+            found_chip: oklch(0.930, 0.100, 93.).into(),
+            found_chip_text: oklch(0.400, 0.070, 75.).into(),
+            found_tick: oklch(0.800, 0.140, 90.).into(),
+            found_view: oklch(0.300, 0.040, 88.).hsla().alpha(0.07),
             sections: Sections {
                 sent: oklch(0.660, 0.160, 148.).into(),
                 // Charcoal: nearly black, a trace of the page's warmth in it.
@@ -486,6 +505,13 @@ impl Theme {
             drawer_count: oklch(0.340, 0.007, 70.).into(),
             drawer_count_text: oklch(0.880, 0.010, 85.).into(),
             drawer_check: oklch(0.760, 0.150, 142.).into(),
+            found: oklch(0.680, 0.100, 88.).hsla().alpha(0.26),
+            found_current: oklch(0.830, 0.145, 88.).into(),
+            found_current_text: oklch(0.200, 0.040, 80.).into(),
+            found_chip: oklch(0.340, 0.050, 85.).into(),
+            found_chip_text: oklch(0.860, 0.090, 88.).into(),
+            found_tick: oklch(0.640, 0.100, 88.).into(),
+            found_view: oklch(1., 0., 0.).hsla().alpha(0.07),
             // A little darker and calmer on the dark page; the Trash's white as the text's.
             sections: Sections {
                 sent: oklch(0.700, 0.140, 150.).into(),

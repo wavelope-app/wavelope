@@ -30,7 +30,15 @@ const MARKED: &[(&str, char)] = &[
 /// `Straße` → `strasse`).
 pub fn fold(text: &str) -> String {
     let mut folded = String::with_capacity(text.len());
-    for letter in text.chars().flat_map(char::to_lowercase) {
+    for letter in text.chars() {
+        fold_char(letter, &mut folded);
+    }
+    folded
+}
+
+/// `letter` folded as `fold` folds it, onto the end of `folded`.
+pub fn fold_char(letter: char, folded: &mut String) {
+    for letter in letter.to_lowercase() {
         match letter {
             'ß' => folded.push_str("ss"),
             'æ' => folded.push_str("ae"),
@@ -43,7 +51,6 @@ pub fn fold(text: &str) -> String {
             ),
         }
     }
-    folded
 }
 
 /// What a contact is ordered by: me first, then its name (or address) folded, then as it's

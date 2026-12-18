@@ -27,7 +27,7 @@ source script/e2e/config.sh
 source script/e2e/kit/e2e.sh
 
 # Every scenario, in the order they run: the full tier.
-scenarios=(launch new-sender spam drawers thread history attachment reply sent-thread later compose
+scenarios=(launch new-sender spam drawers thread find history attachment reply sent-thread later compose
   news window dark search toolbar relaunch installed settings contacts jmap)
 # The core tier: what only macOS's own input, windows and clock can show, and what the app can't
 # do without (launching, reading through, sorting, writing, quitting).
@@ -493,6 +493,76 @@ scenario_thread() {
   log_mark
   key $KEY_ESCAPE
   check "Escape: the list" wait_for 3 log_since "showed list"
+}
+
+scenario_find() {
+  # Tested off screen too, with the ticks, the counts, nothing found and the dark
+  # (src/ui_tests/find.rs). Here, macOS's own keys in its field: ⌘F, typing, Return, ⇧Return, ⌘G,
+  # ⇧⌘G and Escape, none of them taken by the text system or the menu bar on the way.
+  step "⌘F on the contract's thread: its field in the toolbar, every match found as it's typed"
+  contract=$(id_of "Contract for the redesign")
+  proposal_reply=$(id_of "Re: Proposal: website redesign")
+  key $KEY_G shift
+  sleep 0.3
+  for _ in 1 2 3; do
+    key $KEY_K
+  done
+  wait_for 3 selected_subject_is "Contract for the redesign"
+  log_mark
+  key $KEY_RETURN
+  check "Return opens the contract's thread" \
+    wait_for 3 log_since "showed thread of email $contract: 3 messages"
+  sleep 0.6
+  log_mark
+  key $KEY_F cmd
+  check "⌘F finds in the thread" wait_for 3 log_since "showed find in the thread"
+  log_mark
+  type_text "phases"
+  check "phases: 3, one in the contract's hidden quote" \
+    wait_for 3 log_since 'found 3 in the thread for "phases"'
+  check "the first from the page, my reply's" \
+    wait_for 3 log_since "went to match 2 of 3 in email $proposal_reply"
+  check "the letters went to the field, not to the thread" not_logged_since "archived"
+  sleep 0.5
+  shot find-typed
+
+  step "From match to match: Return, ⇧Return, ⌘G, ⇧⌘G"
+  log_mark
+  key $KEY_RETURN
+  check "Return: the next, in the contract's quote" \
+    wait_for 3 log_since "went to match 3 of 3 in email $contract"
+  check "its quote shown" log_since "showed the quote of email $contract"
+  sleep 0.6
+  shot find-in-quote
+  log_mark
+  key $KEY_RETURN shift
+  check "⇧Return: the one before" \
+    wait_for 3 log_since "went to match 2 of 3 in email $proposal_reply"
+  log_mark
+  key $KEY_G cmd
+  check "⌘G: the next" wait_for 3 log_since "went to match 3 of 3 in email $contract"
+  log_mark
+  key $KEY_G cmd shift
+  check "⇧⌘G: the one before" \
+    wait_for 3 log_since "went to match 2 of 3 in email $proposal_reply"
+
+  step "⌘F again selects the words to type over; Escape closes it, and then goes back"
+  log_mark
+  key $KEY_F cmd
+  check "⌘F selects the words" wait_for 3 log_since "selected the words to find"
+  log_mark
+  type_text "tuesday"
+  check "typed over: tuesday, the contract's" \
+    wait_for 3 log_since 'found 1 in the thread for "tuesday"'
+  log_mark
+  key $KEY_ESCAPE
+  check "Escape closes it" wait_for 3 log_since "closed find in the thread"
+  sleep 0.5
+  check "and stays on the thread" not_logged_since "showed list"
+  shot find-closed
+  log_mark
+  key $KEY_ESCAPE
+  check "Escape again: back to the list" wait_for 3 log_since "showed list"
 }
 
 scenario_history() {

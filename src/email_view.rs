@@ -98,6 +98,7 @@ use crate::ui::{self, ButtonKind, icon};
 pub const TOP: f32 =
     ui::PAGE_TOP + mail_list::TITLE_TOP + (mail_list::TITLE_LINE_HEIGHT - HEADING_LINE_HEIGHT) / 2.;
 /// The room under the last sheet: as much as the drawers take over it (in the main window).
+mod finding;
 const BOTTOM_ROOM: f32 = ui::DRAWERS_HEIGHT;
 /// The subject, a heading above the sheets: its size and its line (in the interface's scale),
 /// and the room under it.
@@ -337,6 +338,10 @@ pub struct EmailView {
     /// A reply opened (or gone back to), which the column glides to once it's been laid out: as
     /// j and k put a message, a little above the middle of the page.
     to_reply: Option<ToReply>,
+    /// Words being found in the thread (⌘F, `finding.rs`), and where they are.
+    finding: Option<finding::Finding>,
+    /// Where the column goes to show the match gone to, as it was laid out last.
+    found_target: Option<Pixels>,
     /// Where the mouse was as ⌃D or ⌃U scrolled the column under it: the messages going by under
     /// it don't become the current one.
     still_mouse: StillMouse,
@@ -368,6 +373,9 @@ struct Texts {
     forwards: Vec<ForwardText>,
     /// Nothing's written in it but what it forwards: its part of the sheet is its memo alone.
     only_forwards: bool,
+    /// Its own text with the quote at its end, while the quote's hidden (`body` is without it):
+    /// what's found there is counted (`finding.rs`).
+    with_quote: Option<String>,
     _links: Subscription,
     _contact: Subscription,
 }
@@ -441,6 +449,7 @@ impl Texts {
             drawn_inline: Vec::new(),
             forwards: Vec::new(),
             only_forwards: false,
+            with_quote: None,
             _links,
             _contact,
         }
@@ -492,8 +501,14 @@ impl Texts {
         let without = shown.without_end_quote();
         let has_quote = without.is_some();
         let body = match without.filter(|_| !quote) {
-            Some(body) => body,
-            None => shown,
+            Some(body) => {
+                self.with_quote = Some(shown.text);
+                body
+            }
+            None => {
+                self.with_quote = None;
+                shown
+            }
         };
         self.only_forwards = !forwards.is_empty() && !body.has_text();
         // Nothing in it shows as text (a picture, say): its original has it, and with no button
@@ -792,6 +807,8 @@ impl EmailView {
                 reply_focused: false,
                 glide: None,
                 to_reply: None,
+                finding: None,
+                found_target: None,
                 still_mouse: StillMouse::default(),
                 left: false,
                 settling,
@@ -940,6 +957,7 @@ impl EmailView {
         {
             self.reading = None;
         }
+        self.find_again(cx);
         cx.notify();
         true
     }
@@ -1080,6 +1098,7 @@ impl EmailView {
         let target = match destination {
             Destination::End => -end,
             Destination::Offset(offset) => offset,
+            Destination::Found => self.found_target?,
             Destination::Current if self.part > 0 => self.offset_of_part()?,
             Destination::Current if self.current == 0 => px(0.),
             Destination::Current | Destination::Reply => {
@@ -1253,7 +1272,10 @@ impl EmailView {
             target => {
                 self.glide = None;
                 let at = match (destination, target) {
-                    (Destination::Offset(_) | Destination::Reply, Some(target)) => Some(target),
+                    (
+                        Destination::Offset(_) | Destination::Reply | Destination::Found,
+                        Some(target),
+                    ) => Some(target),
                     // A forward: where it is on its sheet (its message's top wouldn't show it).
                     (Destination::Current, Some(target)) if self.part > 0 => Some(target),
                     _ => None,
@@ -1586,6 +1608,7 @@ impl EmailView {
                 email: email.id,
             }),
             picture: contact.and_then(|contact| crate::avatars::of(contact, cx)),
+            found: self.found_in(index),
         }
     }
 
@@ -2231,6 +2254,7 @@ impl EmailView {
                 email: self.messages[index].email.id,
             }),
             picture: (from.contact).and_then(|contact| crate::avatars::of(contact, cx)),
+            found: None,
         })
     }
 
@@ -2626,6 +2650,7 @@ impl Render for EmailView {
             Some(_) if self.reply.is_none() => self.to_reply = None,
             _ => {}
         }
+        self.follow_found(cx);
         if self.settle() || self.keep_gliding(crate::now(cx)) {
             window.request_animation_frame();
         }
@@ -2719,7 +2744,8 @@ impl Render for EmailView {
                             .h(px(BOTTOM_ROOM + self.room_below + self.reply_room)),
                     ),
             )
-        // Over the column, out of its scrolling.
+            // Over the column, out of its scrolling: where what's found is.
+            .children(self.render_ticks(&theme, cx))
     }
 }
 
@@ -2897,6 +2923,8 @@ enum Destination {
     /// The reply being written, as the current message: a little above the middle of the page
     /// (or at its top).
     Reply,
+    /// The match gone to in a find (`finding.rs`), as a message is put.
+    Found,
 }
 
 /// A reply opened, on its way to being glided to: in the column drawn next, then laid out (its

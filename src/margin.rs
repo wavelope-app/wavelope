@@ -57,6 +57,9 @@ pub struct Who {
     pub contact: Option<Link>,
     /// Their contact's picture, or their face (`avatars::of`): none, none is drawn.
     pub picture: Option<Arc<Image>>,
+    /// Finding words in the thread (`email_view/finding.rs`): how many are in the message, in a
+    /// chip under when it came. None, none.
+    pub found: Option<usize>,
 }
 
 /// A name or picture of a contact, in a message (`email`): whose, as the address it's of (the
@@ -143,6 +146,7 @@ pub fn beside_part(
         current,
         contact: link,
         picture,
+        found: _,
     } = who;
     let mine = side == Side::Mine;
     let size = if layout.names {
@@ -157,7 +161,7 @@ pub fn beside_part(
     let top = px(first_line - size / 2.);
     if layout.names {
         let (name, when) = name_and_when(name, when, current, link.is_some(), theme);
-        let column = column(mine, Some(picture), name, when, link, width, layout).top(top);
+        let column = column(mine, Some(picture), name, when, None, link, width, layout).top(top);
         part.child(column)
     } else {
         let left = if mine {
@@ -200,11 +204,13 @@ fn name_and_when(
 
 /// The margin's column beside a sheet `width` wide, on its side (`mine`: the right), positioned
 /// at its top by the caller: the picture, then the name and `when` under it.
+#[allow(clippy::too_many_arguments)]
 fn column(
     mine: bool,
     picture: Option<Div>,
     name: Div,
     when: Div,
+    found: Option<Div>,
     link: Option<Link>,
     width: f32,
     layout: Layout,
@@ -230,6 +236,29 @@ fn column(
                 .text_size(ui_px(14.))
                 .line_height(ui_px(20.)),
         )
+        .children(found)
+}
+
+/// Under who wrote a message, while finding words in the thread: how many are in it ("5 found"),
+/// in a soft yellow chip.
+fn found_chip(count: usize, theme: &Theme) -> Div {
+    let what = if count == 1 {
+        "1 found".to_string()
+    } else {
+        format!("{count} found")
+    };
+    div()
+        .mt(px(10.))
+        .h(ui_px(24.))
+        .px(px(9.))
+        .flex()
+        .items_center()
+        .rounded_full()
+        .bg(theme.found_chip)
+        .text_color(theme.found_chip_text)
+        .text_size(ui_px(13.))
+        .font_weight(gpui::FontWeight::SEMIBOLD)
+        .child(what)
 }
 
 /// A picture's placeholder, `size` across: a silhouette on a grey circle.
@@ -262,6 +291,7 @@ pub fn beside(sheet: AnyElement, width: f32, who: Who, layout: Layout, theme: &T
         current,
         contact: link,
         picture,
+        found,
     } = who;
     let mine = side == Side::Mine;
     let (name, when) = name_and_when(name, when, current, link.is_some(), theme);
@@ -269,7 +299,8 @@ pub fn beside(sheet: AnyElement, width: f32, who: Who, layout: Layout, theme: &T
     if layout.names {
         let top = if picture.is_some() { PICTURE_TOP } else { 0. };
         let picture = picture.map(|image| picture_of(PICTURE, Some(image), theme));
-        let column = column(mine, picture, name, when, link, width, layout).top(px(top));
+        let found = found.map(|count| found_chip(count, theme));
+        let column = column(mine, picture, name, when, found, link, width, layout).top(px(top));
         place.child(sheet).child(column)
     } else {
         let left = if mine {

@@ -60,6 +60,7 @@ use crate::ui::{self, icon};
 
 mod contact_moves;
 mod drawers;
+mod find;
 mod history;
 mod more_menu;
 
@@ -321,6 +322,10 @@ pub struct Root {
     page: Page,
     search: Entity<TextField>,
     searching: bool,
+    /// The field for finding words in the thread open (⌘F, `find.rs`), and the thread it's open
+    /// on (its view's): shown in the toolbar while that's the page.
+    find: Entity<TextField>,
+    finding: Option<gpui::EntityId>,
     /// The counts on the drawers: what's in Sort through and Get back to, the drafts, and each of
     /// Contacts' groups. (The tabs have none.)
     counts: HashMap<Drawer, usize>,
@@ -376,6 +381,7 @@ impl Root {
         let list = cx.new(|cx| MailList::new(ListMode::Mailbox(Mailbox::Inbox), cx));
         let contacts = cx.new(ContactList::new);
         let search = cx.new(|cx| TextField::new("Search all mail", window, cx).on_toolbar());
+        let find = Self::new_find(window, cx);
         let subscriptions = vec![
             cx.subscribe_in(&list, window, |this, _, event, window, cx| match event {
                 MailListEvent::Open(id) => this.open_email(*id, window, cx),
@@ -441,6 +447,8 @@ impl Root {
             page: Page::List,
             search,
             searching: false,
+            find,
+            finding: None,
             counts: HashMap::new(),
             open_menu: None,
             closed_menu: None,
@@ -1670,6 +1678,8 @@ impl Root {
             debug_log(format_args!("closed the menu"));
             self.focus_page(window, cx);
             cx.notify();
+        } else if self.finding_view().is_some() {
+            self.close_find(window, cx);
         } else {
             self.go_back(&GoBack, window, cx);
         }
@@ -1857,7 +1867,12 @@ impl Root {
                 cx.listener(|this, _: &ClickEvent, window, cx| this.go_back(&GoBack, window, cx)),
             )
         });
-        let center = if self.searching {
+        let center = if let Some(view) = self.finding_view() {
+            self.slide = None;
+            self.pill_at = None;
+            self.pill_tab = None;
+            self.render_find(&view, &theme, window, cx)
+        } else if self.searching {
             self.slide = None;
             self.pill_at = None;
             self.pill_tab = None;
@@ -2606,6 +2621,9 @@ impl Render for Root {
                 this.go_through_history(true, window, cx)
             }))
             .on_action(cx.listener(Self::find))
+            .on_action(cx.listener(Self::find_here))
+            .on_action(cx.listener(Self::find_next))
+            .on_action(cx.listener(Self::find_previous))
             .on_action(cx.listener(Self::toggle_help))
             .on_action(cx.listener(Self::show_settings))
             .on_action(cx.listener(Self::new_message))

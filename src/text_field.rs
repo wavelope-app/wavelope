@@ -380,6 +380,12 @@ pub struct TextField {
 
     content_version: usize,
     misspelled: Vec<Range<usize>>,
+    /// Words found in it (a thread's find, `find.rs`), marked behind the text; the one gone to
+    /// (`found_current`, an index into them) more strongly, its text darker.
+    found: Vec<Range<usize>>,
+    found_current: Option<usize>,
+    /// The text `layout` was laid out for (its `content_version`).
+    laid_out: usize,
     spell_key: Option<SpellKey>,
     /// Where the user is typing. The word ending here isn't flagged until they move on,
     /// like native spellchecking, so half-typed words don't flash red.
@@ -461,6 +467,8 @@ impl TextField {
             self.content = rich.text.clone();
             self.selected_range = 0..0;
             self.selection_reversed = false;
+            self.found.clear();
+            self.found_current = None;
             self.content_changed();
         }
         self.paragraphs = rich.paragraphs.clone();
@@ -531,6 +539,40 @@ impl TextField {
         Some(layout.text_origin + at + point(px(4.), height / 2.))
     }
 
+    /// Marks `found` (byte ranges of its text, in order), `current` (an index into them) more
+    /// strongly than the rest.
+    pub fn set_found(
+        &mut self,
+        found: Vec<Range<usize>>,
+        current: Option<usize>,
+        cx: &mut Context<Self>,
+    ) {
+        let len = self.content.len();
+        let found: Vec<_> = (found.into_iter())
+            .filter(|range| range.start < range.end && range.end <= len)
+            .collect();
+        let current = current.filter(|index| *index < found.len());
+        if (&found, current) != (&self.found, self.found_current) {
+            self.found = found;
+            self.found_current = current;
+            cx.notify();
+        }
+    }
+
+    /// Where `range` of its text is (in the window), as it was drawn last: from the top of its
+    /// first row to the bottom of its last, as wide as its widest. None before it's drawn, or
+    /// while the text drawn last isn't its text now.
+    pub fn range_bounds(&self, range: Range<usize>) -> Option<Bounds<Pixels>> {
+        let layout = self.layout.as_ref()?;
+        if self.laid_out != self.content_version {
+            return None;
+        }
+        let rects = layout.selection_rects(range.start..range.end.min(self.content.len()));
+        let first = rects.first()?;
+        let bounds = rects.iter().fold(*first, |all, rect| all.union(rect));
+        Some(bounds + layout.text_origin)
+    }
+
     /// Whether it has a link.
     pub fn has_link(&self) -> bool {
         self.first_link().is_some()
@@ -594,6 +636,9 @@ impl TextField {
             autoscroll: false,
             content_version: 0,
             misspelled: Vec::new(),
+            found: Vec::new(),
+            found_current: None,
+            laid_out: 0,
             spell_key: None,
             typing_offset: None,
             context_menu: None,
@@ -2885,6 +2930,8 @@ struct MarkupColors {
     /// A link, and the hairline under it.
     link: Hsla,
     link_line: Hsla,
+    /// The text of the word found that's gone to, on its strong marker.
+    found_text: Hsla,
 }
 
 impl MarkupColors {
@@ -2897,6 +2944,7 @@ impl MarkupColors {
             muted: theme.secondary_text,
             link: theme.link,
             link_line: theme.link_line,
+            found_text: theme.found_current_text,
         }
     }
 }
@@ -3030,7 +3078,9 @@ fn layout_lines(
     // Where runs may change: around misspellings, composed text and rich text's spans.
     let mut boundaries = vec![0, content.len()];
     let spans = field.spans.iter().map(|span| &span.range);
-    for range in (field.misspelled.iter().chain(marked).chain(&field.muted)).chain(spans) {
+    let current = field.found_current.and_then(|index| field.found.get(index));
+    let marks = field.misspelled.iter().chain(marked).chain(current);
+    for range in marks.chain(&field.muted).chain(spans) {
         boundaries.extend([range.start, range.end].map(|offset| offset.min(content.len())));
     }
     // An image's character is a run of its own (`shape`).
@@ -3300,6 +3350,21 @@ impl ChipColors {
     }
 }
 
+/// A word found (`range`): a marker's stroke behind it on each row it's on, as tall as the
+/// text, a little wider than the word.
+fn paint_found(layout: &FieldLayout, range: Range<usize>, color: Hsla, window: &mut Window) {
+    let line = layout.line_for_offset(range.start);
+    let height = (line.font_size * 1.3).min(line.line_height);
+    for rect in layout.selection_rects(range) {
+        let top = rect.origin.y + (rect.size.height - height) / 2.;
+        let marker = Bounds::from_corners(
+            point(rect.left() - px(2.), top),
+            point(rect.right() + px(2.), top + height),
+        );
+        window.paint_quad(fill(marker + layout.text_origin, color).corner_radii(px(4.)));
+    }
+}
+
 /// An image in rich text (`rich::IMAGE` and its alt text, `range`): a chip around it, and a
 /// little picture where the image's character is (shaped as an em space: `shape`), sky, sun and
 /// a green hill.
@@ -3549,7 +3614,11 @@ fn runs(
             && field.spans.iter().any(|span| {
                 matches!(span.style, rich::Style::Image(_)) && span.range.start == run.start
             });
-        let color = if style.link {
+        let is_found =
+            (field.found_current.and_then(|index| field.found.get(index))).is_some_and(within);
+        let color = if is_found {
+            colors.found_text
+        } else if style.link {
             colors.link
         } else if is_muted {
             colors.muted
@@ -3879,6 +3948,11 @@ impl Element for TextFieldElement {
             .filter(|(_, _, shown)| shown.is_chip())
             .map(|(range, _, _)| range)
             .collect();
+        let (found, found_current) = {
+            let field = self.field.read(cx);
+            (field.found.clone(), field.found_current)
+        };
+        let found_colors = (theme(cx).found, theme(cx).found_current);
         let layout = prepaint.layout.take().unwrap();
         let mut drawn = Vec::new();
         // Let the selection, cursor, and descenders spill slightly past the field (and an image's
@@ -3904,6 +3978,13 @@ impl Element for TextFieldElement {
                         )
                         .ok();
                 }
+            }
+            for (index, range) in found.iter().enumerate() {
+                let color = match found_current == Some(index) {
+                    true => found_colors.1,
+                    false => found_colors.0,
+                };
+                paint_found(&layout, range.clone(), color, window);
             }
             for chip in &chips {
                 paint_chip(&layout, chip.clone(), &chip_colors, window);
@@ -3986,6 +4067,7 @@ impl Element for TextFieldElement {
         });
         self.field.update(cx, |field, _| {
             field.layout = Some(layout);
+            field.laid_out = field.content_version;
             for (source, bounds) in drawn {
                 // Where it is, for the e2e test to click: `image cid:hero@weeklybyte.news`.
                 let logged = images::short(&source);

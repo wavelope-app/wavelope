@@ -28,6 +28,7 @@ mod dock;
 mod drawers;
 mod edit_contact;
 mod empty;
+mod find;
 mod first_launch;
 mod forward;
 mod history;
@@ -88,6 +89,7 @@ const SCENARIOS: &[(&str, Scenario)] = &[
     ("drawers", drawers::run),
     ("spam", spam::run),
     ("thread", thread::run),
+    ("find", find::run),
     ("history", history::run),
     ("memo", memo::run),
     ("blocked-recipients", blocked_recipients::run),

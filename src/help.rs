@@ -106,7 +106,7 @@ const SECTIONS: &[Section] = &[
                 &["0", "⌘0"],
                 "The ⋮ menu (0 with no count before it): j, k, h, l, g, G and Return in it",
             ),
-            (&["/", "⌘F"], "Search all mail"),
+            (&["/"], "Search all mail (⌘F too, but on a thread)"),
         ],
     },
     Section {
@@ -119,7 +119,11 @@ const SECTIONS: &[Section] = &[
             (&["⌃D", "⌃U"], "Half a page down, up, gliding"),
             (&["⌃Q"], "Show or hide the quote at the end of a reply"),
             (&["⇧O"], "The original, as it came, in a window of its own"),
-            (&["Esc"], "Back to the list"),
+            (
+                &["⌘F"],
+                "Find in the thread: Return, ⌘G next; ⇧Return, ⇧⌘G previous",
+            ),
+            (&["Esc"], "Back to the list (closing a find first)"),
         ],
     },
     Section {

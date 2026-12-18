@@ -80,6 +80,9 @@ actions!(
         HistoryForward,
         NewMessage,
         Find,
+        FindHere,
+        FindNext,
+        FindPrevious,
         ShowSettings,
         ToggleHelp,
         ShowInbox,
@@ -301,8 +304,13 @@ pub fn bind_keys(cx: &mut App) {
         KeyBinding::new("escape", text_field::DismissMenu, any),
         KeyBinding::new("cmd-n", NewMessage, None),
         KeyBinding::new("w", NewMessage, plain),
-        KeyBinding::new("cmd-f", Find, Some("MainWindow")),
+        // ⌘F finds in the thread open (`Root::find_here`), and elsewhere searches, as `/` does
+        // everywhere. ⌘G and ⇧⌘G go from match to match, as Return and ⇧Return do in its field.
+        KeyBinding::new("cmd-f", FindHere, Some("MainWindow")),
         KeyBinding::new("/", Find, tabs),
+        KeyBinding::new("cmd-g", FindNext, Some("MainWindow")),
+        KeyBinding::new("cmd-shift-g", FindPrevious, Some("MainWindow")),
+        KeyBinding::new("shift-enter", FindPrevious, Some("FindInThread")),
         KeyBinding::new("cmd-,", ShowSettings, None),
         KeyBinding::new("cmd-/", ToggleHelp, Some("MainWindow")),
         // Tab and ⇧Tab cycle the visible drawers. ⌥Tab and ⇧⌥Tab cycle the toolbar tabs.

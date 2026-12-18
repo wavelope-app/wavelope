@@ -25,6 +25,7 @@ mod email_window;
 mod empty;
 mod faces;
 mod feather;
+mod find;
 mod flight;
 mod fold;
 mod fonts;
@@ -474,7 +475,9 @@ fn main() {
                     MenuItem::os_action("Paste", text_field::Paste, OsAction::Paste),
                     MenuItem::os_action("Select All", text_field::SelectAll, OsAction::SelectAll),
                     MenuItem::separator(),
-                    MenuItem::action("Find…", keys::Find),
+                    // ⌘F: on a thread, find in it; elsewhere, Search (`Root::find_here`). Not
+                    // `Find`, whose key, `/`, a menu would take from every text field.
+                    MenuItem::action("Find…", keys::FindHere),
                 ]),
                 // The tabs, with no key: theirs are ⇧ and a digit (`Root::number_row`), and the
                 // drawers' ⇧ and a letter, which a menu would take from every text field.
