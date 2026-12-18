@@ -1,0 +1,1267 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Waterway: the compose toolbar, apart from the text</title>
+<!--
+  The operator: "Let's work on the write/reply/forward email form, via HTML mockups. I want to
+  improve the toolbar, with language switcher, send buttons and I want to add text formatting
+  toolbar. … I want the toolbar to be better isolated from the text area. Maybe a floating, etc."
+
+  Today (compose.rs, render_buttons) one row of ui::key_buttons sits along the bottom of the
+  sheet, 30 under the signature, in the sheet's white: [⌘L English] [Esc Close] [⇧⌘⌫ Discard]
+  and, on the right, a blue [⌘↩ Send]. It reads as the text's last paragraph. Formatting has
+  keys (text_field.rs) and no buttons at all.
+
+  Eight ways (the list on the left), each live: type in the sheet, select words, use the keys
+  or the buttons, and the buttons follow the cursor (Bold pressed while it's in bold text).
+  1. Now: today's row, to compare.
+  2. A floating pill: one pill at the window's bottom, over the page, in the open tab's paper and
+     shadow (the drawers' shape, Find's bottom field's): formatting, the language as a small menu,
+     Close, Discard (a red bin), Send. Writings' drawers sink while it's up and come up for the
+     envelope as it flies (as a drawer the page doesn't show already does). In To and Subject its
+     formatting folds away; a reply's pill sinks as the reply leaves the page.
+  3. A band at the sheet's foot: the sheet's last part in the drawers' paper under a hairline,
+     edge to edge; formatting left, the language as two segments, Close, a red bin, Send right.
+     Sticky: it stays at the window's bottom while the text runs past, a shadow over the text.
+  4. A strip under Subject: formatting and the language in a tinted strip between Subject and
+     the text, as a document editor's, sticking under the toolbar as a long text scrolls; Close,
+     Discard and Send at the sheet's foot under a hairline.
+  5. Over the words selected: nothing on the sheet; a selection brings the formatting up over it
+     (a quiet Aa beside the cursor's line opens it with nothing selected). The message's buttons
+     are a bar under the sheet, on the page, not the paper.
+  6. In the margins: compose's left margin is empty (me on the right), so the formatting is a
+     slim rail there, beside the text; under my name, the message's side buttons (ui::side_button:
+     the key in its column, then the label), Send first in blue. Both stick as the page scrolls.
+  7. In the window's toolbar: while writing, the tabs give way to the formatting (in the field
+     Find and Search use), Close takes Back's place, the language, Discard and Send are on the
+     right in place of search, write and ⋮. The sheet is only paper.
+  8. Split, a tab and a pill: the message's buttons on a tab of the sheet's paper hanging from
+     its bottom right corner; the formatting and the language in a small pill floating above the
+     drawers (at the bottom for a reply, which has none).
+  Each nav entry says what happens with the cursor in To or Subject (the header's Caret shows it):
+  formatting dimmed, folded away or sunk; the language and the message's buttons stay.
+
+  Recommended: 2, the floating pill, with 3 as the runner-up. The pill is the app's own shape
+  (the drawers, the open tab, Find's bottom field), clearly apart from the paper, always in reach
+  under a long text, in the same place for a new message, a reply and a forward, and it fits a
+  message's own window (1000 wide) as it is. It costs Writings' drawers their place while
+  writing, which suits the flight: they come up for the envelope. 3 keeps the buttons on the
+  sheet they act on, which is clearest in a thread, but makes the sheet a form. 6 is the calmest
+  sheet but has no room in a message's own window (36-wide margins). 7 costs the tabs.
+
+  From the code (what's real): the window 1280 × 1050, toolbar 56 (ui.rs), its back button,
+  tabs, icons; the page's sheet 880 (layout.rs) 21 under the toolbar (email_view::TOP), me in the
+  right margin 20 off it, picture 52 at 10 (margin.rs); compose's sheet padding 18 / 44 / 44, its
+  rows (label 64 × 1.05, pills 28.5 × 1.05 Outlined with the picture, Cc Bcc quiet at To's end),
+  body 20/31 (email_view::BODY_SIZE, BODY_LINE_HEIGHT) 22 under Subject, the signature 18 under
+  it in secondary, "Reveal quoted text ⌃Q" (email_view::footer_button) in a reply; the key buttons
+  (ui::key_button: 34 high, radius 9, keycap 22, label 15, Send in accent, Discard in danger);
+  side buttons (ui::side_button); the rich text the editor keeps (rich.rs: bold, italic, struck,
+  monospaced, links, headings 1–3 at 1.45, 1.25 and 1.1 em in bold, lists indented 1.5 em,
+  quotes with a 2-wide bar in border, 12 in); Writings' drawers (Sent S, Drafts D with its
+  count, 33.6 high, 11 off the bottom, the mist over the page under them); no drawers while a
+  reply is written (root/drawers.rs). Colours: theme.rs's oklch, light and Warm graphite, and its
+  shadows (SHEET_SHADOW for the sheet, CARD_SHADOW's first two for a pill, two fifths of that
+  for a drawer). Type: Atkinson Hyperlegible Next from assets/fonts; interface sizes × 1.05
+  (theme::UI_SCALE). Icons: Lucide, stroke 2 on 24, as assets/icons has them (bold, italic,
+  strikethrough, code, heading 1–3, list, list-ordered, text-quote, link, remove-formatting,
+  a-large-small are new; languages, send, trash-2, chevron-down are the app's).
+
+  The keys (text_field.rs, compose.rs): ⌘B bold, ⌘I italic, ⇧⌘X struck through, ⌘E monospaced,
+  ⌘K a link (to the URL on the clipboard; here example.com), ⌥⌘1–3 a heading, ⌥⌘0 text, ⇧⌘8 and
+  ⇧⌘7 a bulleted and a numbered list; ⌘L the language, ⌘↩ send, Esc close, ⇧⌘⌫ discard.
+  Proposed, not bound today: ⇧⌘9 a quote (Slack's, beside its ⇧⌘7 and ⇧⌘8, which the app's lists
+  already are; read on the number row by position, so it works on Slovak; today a quote is only
+  typed as "> "), and ⌘\ plain text, the selection's bold, italic, struck, monospaced and links
+  taken off (Google Docs' Clear formatting; the paragraph's kind stays). Holding ⌘ shows what's left
+  to press on every button at once (B, ⇧X, ⌥1–3; an idea for any of the ways). Compose has no attachments yet, so there's
+  no paperclip; each way has room for one beside the language.
+
+  The mail is made up (Maria Chen, Tom Baker, Jana Nováková at .example addresses; me as Me
+  <me@example.com>, signing "Best, Me" and "S pozdravom, Ja"); the pictures are stand-ins.
+  How to use: pick a way on the left (← → with the focus outside the sheet), a case above the
+  window (1 to 3), Light or Dark (T), the caret's place (C), the language (or ⌘L / ⌃L in the
+  sheet). Edits are kept per case till R. What's picked is kept in localStorage; a link can say
+  it (#way=pill&case=reply&theme=dark&caret=text&lang=sk).
+-->
+<style>
+  @font-face { font-family: 'Waterway Sans'; src: url('../assets/fonts/AtkinsonHyperlegibleNext-Regular.ttf'); font-weight: 400; }
+  @font-face { font-family: 'Waterway Sans'; src: url('../assets/fonts/AtkinsonHyperlegibleNext-Medium.ttf'); font-weight: 500; }
+  @font-face { font-family: 'Waterway Sans'; src: url('../assets/fonts/AtkinsonHyperlegibleNext-SemiBold.ttf'); font-weight: 600; }
+  @font-face { font-family: 'Waterway Sans'; src: url('../assets/fonts/AtkinsonHyperlegibleNext-Bold.ttf'); font-weight: 700; }
+
+  /* The page around the window: neutral grey, so it doesn't tint what's judged. */
+  :root {
+    color-scheme: light;
+    --bg: oklch(0.945 0 0); --ink: oklch(0.250 0 0); --muted: oklch(0.500 0 0);
+    --card: oklch(0.995 0 0); --line: oklch(0.870 0 0); --pick: oklch(0.580 0.160 250);
+    font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", system-ui, sans-serif;
+  }
+  body.dark-ui {
+    color-scheme: dark;
+    --bg: oklch(0.160 0 0); --ink: oklch(0.880 0 0); --muted: oklch(0.660 0 0);
+    --card: oklch(0.200 0 0); --line: oklch(0.300 0 0); --pick: oklch(0.720 0.140 240);
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--ink); }
+  header {
+    position: sticky; top: 0; z-index: 30; display: flex; align-items: center; gap: 10px 14px; flex-wrap: wrap;
+    padding: 12px 24px; background: color-mix(in oklab, var(--bg) 90%, transparent);
+    backdrop-filter: blur(12px); -webkit-backdrop-filter: blur(12px); border-bottom: 1px solid var(--line);
+  }
+  header h1 { margin: 0 6px 0 0; font-size: 17px; font-weight: 650; }
+  .group { display: inline-flex; align-items: center; gap: 6px; }
+  .segmented { display: inline-flex; border: 1px solid var(--line); border-radius: 8px; overflow: hidden; }
+  .segmented button { border: 0; background: transparent; color: var(--ink); font: inherit; font-size: 12.5px; padding: 5px 10px; cursor: pointer; white-space: nowrap; }
+  .segmented button + button { border-left: 1px solid var(--line); }
+  .segmented button.on { background: var(--ink); color: var(--bg); }
+  .label { font-size: 12.5px; color: var(--muted); }
+  .hint { font-size: 12.5px; color: var(--muted); display: flex; align-items: center; gap: 5px; flex-wrap: wrap; }
+  .hint kbd, #caption kbd, .above kbd {
+    font: inherit; font-size: 11.5px; font-weight: 600; color: var(--ink); min-width: 19px; height: 19px; padding: 0 4px;
+    display: inline-flex; align-items: center; justify-content: center; border: 1px solid var(--line); border-radius: 4px; background: var(--card);
+  }
+  .hint i { font-style: normal; margin: 0 4px; opacity: 0.5; }
+
+  main { display: flex; gap: 24px; padding: 20px 24px 60px; align-items: flex-start; }
+  nav { flex: 0 0 290px; display: flex; flex-direction: column; gap: 7px; position: sticky; top: calc(var(--header, 92px) + 20px); }
+  nav p.intro { margin: 0 2px 4px; font-size: 13px; line-height: 1.5; color: var(--muted); }
+  nav p.intro b { color: var(--ink); font-weight: 600; }
+  .item { text-align: left; font: inherit; color: inherit; background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 9px 13px 10px; cursor: pointer; }
+  .item:hover:not(.on) { border-color: color-mix(in oklab, var(--line), var(--ink) 25%); }
+  .item.on { border-color: var(--pick); box-shadow: 0 0 0 2px color-mix(in oklab, var(--pick) 35%, transparent); cursor: default; }
+  .item .top { display: flex; align-items: center; gap: 8px; }
+  .item .num { font-size: 12px; font-weight: 700; color: var(--muted); min-width: 10px; }
+  .item .name { flex: 1; font-size: 15px; line-height: 21px; font-weight: 600; }
+  .item .rec { flex: none; font-size: 11px; font-weight: 700; padding: 2px 7px; border-radius: 999px; color: var(--pick); background: color-mix(in oklab, var(--pick) 14%, transparent); }
+  .item p { margin: 3px 0 0; font-size: 12.5px; line-height: 1.45; color: var(--muted); }
+  .item p.fields { display: none; margin-top: 6px; }
+  .item p.fields b { color: var(--ink); font-weight: 600; }
+  .item.on p.fields { display: block; }
+
+  #stage { flex: 1; min-width: 0; }
+  .above { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin: 0 2px 12px; min-height: 26px; font-size: 12.5px; color: var(--muted); }
+  .above .said { color: var(--ink); font-weight: 500; }
+  .above .said:empty { display: none; }
+  .fit { position: relative; }
+  #caption { margin: 14px 2px 0; font-size: 13px; line-height: 1.55; color: var(--muted); max-width: 1120px; }
+  #caption b { color: var(--ink); font-weight: 600; }
+  #caption code { font: 12px ui-monospace, "SF Mono", Menlo, monospace; color: var(--ink); }
+  #caption ul { margin: 6px 0 0; padding-left: 18px; }
+  #caption li { margin: 3px 0; }
+
+  /* ---- The app's window (its colours are set on it: see THEMES) ---- */
+  .win {
+    position: absolute; left: 0; top: 0; transform-origin: 0 0; overflow: hidden; border-radius: 12px;
+    display: flex; flex-direction: column; background: var(--background); color: var(--text);
+    font-family: 'Waterway Sans', 'Atkinson Hyperlegible Next', -apple-system, system-ui, sans-serif;
+    box-shadow: 0 0 0 0.5px oklch(0 0 0 / 0.5), 0 18px 50px oklch(0 0 0 / 0.28);
+  }
+  .win ::selection { background: var(--selection); }
+  .bar { position: relative; z-index: 8; flex: none; height: 56px; display: flex; align-items: center; justify-content: center; color: var(--toolbar-text); }
+  .bar::after { content: ""; position: absolute; left: 0; right: 0; top: 100%; height: 14px; background: linear-gradient(var(--background), transparent); pointer-events: none; }
+  .lights { position: absolute; left: 20px; top: 21px; display: flex; gap: 8px; }
+  .lights i { width: 12px; height: 12px; border-radius: 50%; display: block; }
+  .lights i:nth-child(1) { background: oklch(0.694 0.196 26); }
+  .lights i:nth-child(2) { background: oklch(0.835 0.161 81); }
+  .lights i:nth-child(3) { background: oklch(0.728 0.217 145); }
+  .back { position: absolute; left: 88px; top: 50%; transform: translateY(-50%); height: 32px; padding: 0 10px 0 4px; border-radius: 8px; display: flex; align-items: center; gap: 2px; font-size: 16.8px; font-weight: 500; }
+  .back svg { width: 21px; height: 21px; }
+  .tabs { display: flex; gap: 6px; }
+  .tab { height: 33.6px; padding: 0 13px; border-radius: 999px; display: inline-flex; align-items: center; font-size: 16.8px; font-weight: 600; white-space: nowrap; }
+  .tab.open { background: var(--tab-pill); color: var(--tab-pill-text); box-shadow: var(--pill-sh); }
+  .icons { position: absolute; right: 12px; top: 0; bottom: 0; display: flex; align-items: center; gap: 4px; }
+  .icons span { width: 34px; height: 32px; display: grid; place-items: center; border-radius: 8px; }
+  .icons svg { width: 19px; height: 19px; }
+
+  .page { position: relative; flex: 1; min-height: 0; }
+  .scroll { position: absolute; inset: 0; overflow-y: auto; scrollbar-width: none; }
+  .scroll::-webkit-scrollbar { display: none; }
+  .col { position: relative; margin: 0 auto; width: 880px; padding: 21px 0 160px; }
+  /* A thread keeps room under a reply, to glide it a little above the page's middle. */
+  .case-reply .col { padding-bottom: 560px; }
+  .title { margin: 0 0 20px; text-align: center; font-size: 31.5px; line-height: 39.9px; font-weight: 700; color: var(--text); }
+
+  /* A message, and who wrote it in the margin (margin.rs) */
+  .sw { position: relative; margin-bottom: 16px; }
+  .who { position: absolute; top: 10px; right: calc(100% + 20px); width: 170px; display: flex; flex-direction: column; align-items: flex-end; text-align: right; }
+  .sw.mine > .who { right: auto; left: calc(100% + 20px); align-items: flex-start; text-align: left; }
+  .who b { font-size: 16.8px; line-height: 22px; font-weight: 600; color: var(--text); }
+  .who > span { margin-top: 2px; font-size: 14.7px; line-height: 21px; color: var(--secondary); }
+  .who .face { margin-bottom: 10px; }
+  .msg { position: relative; padding: 34px 44px 44px; background: var(--sheet); box-shadow: var(--sheet-sh); font-size: 20px; line-height: 31px; }
+  .msg p { margin: 0 0 16px; }
+  .msg p:last-child { margin-bottom: 0; }
+
+  .face { --s: 52px; flex: none; position: relative; width: var(--s); height: var(--s); border-radius: 50%; background: var(--picture); color: var(--placeholder); display: grid; place-items: center; }
+  .face > svg { width: 56%; height: 56%; }
+  .face.photo {
+    background:
+      radial-gradient(circle at 50% 38%, var(--skin) 0 20%, transparent 21%),
+      radial-gradient(ellipse 46% 40% at 50% 100%, var(--shirt) 0 98%, transparent 100%),
+      linear-gradient(160deg in oklab, var(--p1), var(--p2));
+  }
+  .face.photo > svg { display: none; }
+
+  /* ---- Compose's sheet (compose.rs): To, Subject, the text, the signature ---- */
+  .cs { position: relative; padding: 18px 44px 44px; background: var(--sheet); box-shadow: var(--sheet-sh); cursor: text; }
+  .row { position: relative; display: flex; align-items: flex-start; gap: 12px; padding: 7px 0; border-bottom: 1px solid var(--separator); }
+  .row > .k { flex: none; width: 67.2px; height: 29.9px; display: flex; align-items: center; font-size: 14.7px; color: var(--secondary); cursor: default; }
+  .row.subj { align-items: center; padding: 10px 0; }
+  .row.subj > .k { height: 24.15px; }
+  .fieldbox { flex: 1; min-width: 0; min-height: 29.9px; display: flex; flex-wrap: wrap; align-items: center; gap: 6px; font-size: 16.8px; line-height: 24.15px; }
+  .row.subj .fieldbox { min-height: 24.15px; }
+  input.f {
+    flex: 1 0 60px; min-width: 60px; height: 24.15px; border: 0; outline: 0; padding: 0; background: transparent; color: var(--text);
+    font: 400 16.8px/24.15px 'Waterway Sans', sans-serif; caret-color: var(--accent);
+  }
+  input.f::placeholder { color: var(--placeholder); }
+  .pl {
+    position: relative; flex: none; height: 29.9px; display: inline-flex; align-items: center; gap: 6px; padding: 0 3px 0 3px; border-radius: 999px;
+    font-size: 15.75px; font-weight: 500; line-height: 1; white-space: nowrap; cursor: default; background: var(--sheet); color: var(--text); box-shadow: inset 0 0 0 1px var(--pill-line);
+  }
+  .pl .x { flex: none; width: 22px; height: 22px; border-radius: 50%; display: grid; place-items: center; color: var(--secondary); opacity: 0.55; }
+  .pl .x svg { width: 14px; height: 14px; }
+  .pl .x:hover { opacity: 1; background: color-mix(in oklab, currentColor 16%, transparent); }
+  .ends { flex: none; height: 29.9px; display: flex; align-items: center; gap: 2px; margin-right: -6px; cursor: default; }
+  .lnk { height: 28.35px; padding: 0 8px; border: 0; border-radius: 7px; background: transparent; color: var(--secondary); font: 500 14.7px 'Waterway Sans', sans-serif; cursor: pointer; }
+  .lnk:hover { background: var(--hover); color: var(--text); }
+
+  /* The text: rich.rs's subset, as the editor draws it (text_field.rs) */
+  .body { padding-top: 22px; min-height: 84px; font-size: 20px; line-height: 31px; outline: none; caret-color: var(--accent); color: var(--text); }
+  .body p, .body div { margin: 0; }
+  .body ul, .body ol { margin: 0; padding-left: 30px; }
+  .body li::marker { color: var(--secondary); }
+  .body h1, .body h2, .body h3 { margin: 0; font-weight: 700; }
+  .body h1 { font-size: 29px; line-height: 39.15px; }
+  .body h2 { font-size: 25px; line-height: 33.75px; }
+  .body h3 { font-size: 22px; line-height: 31px; }
+  .body blockquote { margin: 0; padding-left: 12px; color: var(--secondary); box-shadow: inset 2px 0 0 var(--border); }
+  .body code { font: 400 0.9em ui-monospace, "SF Mono", Menlo, monospace; background: var(--hover); border-radius: 4px; padding: 0 3px; }
+  .body a { color: var(--link); text-decoration: underline; text-decoration-color: var(--link-line); text-decoration-thickness: 1px; text-underline-offset: 4px; }
+  .body s { text-decoration-thickness: 1.5px; }
+  .reveal {
+    margin-top: 14px; display: inline-flex; align-items: center; gap: 8px; padding: 4px 10px; border-radius: 6px; background: var(--hover);
+    font-size: 13.65px; line-height: 20px; color: var(--secondary); cursor: pointer; user-select: none;
+  }
+  .reveal:hover { color: var(--text); }
+  .reveal kbd { padding: 0 4px; border-radius: 4px; border: 1px solid var(--border); font: 400 11.55px/15.75px 'Waterway Sans', sans-serif; color: var(--secondary); }
+  .quoted { display: none; margin-top: 14px; font-size: 20px; line-height: 31px; color: var(--secondary); cursor: default; }
+  .quoted.open { display: block; }
+  .quoted .qb { padding-left: 12px; box-shadow: inset 2px 0 0 var(--border); }
+  .sig { margin-top: 18px; font-size: 20px; line-height: 31px; color: var(--secondary); white-space: pre-line; cursor: default; }
+
+  /* ---- Buttons ---- */
+  /* ui::key_button: its key on a keycap, then its label */
+  .kb {
+    position: relative; flex: none; display: inline-flex; align-items: center; gap: 8px; height: 35.7px; padding: 0 12px 0 6px; border-radius: 9px;
+    border: 1px solid var(--border); background: var(--sheet); font: 500 15.75px/21px 'Waterway Sans', sans-serif; color: var(--text);
+    white-space: nowrap; cursor: pointer;
+  }
+  .kb:hover { background: var(--hover); }
+  .kb.danger { color: var(--danger); }
+  .kb.primary { background: var(--accent); border-color: var(--accent); color: var(--accent-text); }
+  .kb.primary:hover { background: color-mix(in oklab, var(--accent) 88%, var(--sheet)); }
+  .kb.q { border-color: transparent; background: transparent; }
+  .kb.q:hover { background: var(--hover); }
+  .kb.round { height: 34px; border-radius: 999px; }
+  .kb:active, .kb.pressed, .ib.pressed { transform: translateY(0.5px); filter: brightness(0.95); }
+  kbd.cap {
+    flex: none; min-width: 23.1px; height: 23.1px; padding: 0 5px; display: inline-flex; align-items: center; justify-content: center; border-radius: 5px;
+    border: 1px solid var(--border); background: var(--sheet); font: 600 12.6px/1 'Waterway Sans', -apple-system, sans-serif; color: var(--secondary);
+  }
+  kbd.cap.long { padding: 0 3px; font-size: 9.98px; }
+  .kb.primary kbd.cap { background: var(--accent); border-color: color-mix(in oklab, var(--accent-text) 45%, transparent); color: var(--accent-text); }
+  .kb.q kbd.cap { background: transparent; }
+
+  /* A formatting button: an icon, pressed in while the cursor's text has it */
+  .fb {
+    position: relative; flex: none; width: 32px; height: 32px; border: 0; padding: 0; border-radius: 7px; background: transparent;
+    color: var(--icon); display: inline-flex; align-items: center; justify-content: center; cursor: pointer;
+    transition: background-color 120ms, color 120ms, opacity 160ms;
+  }
+  .fb svg { width: 18px; height: 18px; flex: none; }
+  .fb:hover { background: var(--fb-hover, var(--hover)); color: var(--text); }
+  .fb.on { background: var(--pill); color: var(--pill-text); }
+  .fb.on:hover { background: color-mix(in oklab, var(--pill) 75%, var(--pill-line)); color: var(--pill-text); }
+  .fb.menu { width: auto; padding: 0 3px 0 7px; gap: 1px; }
+  .fb.menu .mini { display: inline-grid; opacity: 0.7; }
+  .fb.menu .mini svg { width: 12px; height: 12px; }
+  .vert .fb.menu { width: 32px; padding: 0; }
+  .vert .fb.menu .mini { display: none; }
+  .fmt-off .fb { opacity: 0.32; pointer-events: none; }
+  .sep { flex: none; width: 1px; height: 18px; background: var(--border); margin: 0 5px; }
+  .vert .sep { width: 18px; height: 1px; margin: 4px 0; }
+  .fmt { display: flex; align-items: center; gap: 2px; }
+  .fmt.vert { flex-direction: column; }
+  /* An icon-only button: the bin for Discard */
+  .ib { position: relative; flex: none; width: 34px; height: 34px; border: 0; padding: 0; border-radius: 999px; background: transparent; color: var(--icon); display: inline-grid; place-items: center; cursor: pointer; }
+  .ib svg { width: 18px; height: 18px; }
+  .ib:hover { background: var(--fb-hover, var(--hover)); color: var(--text); }
+  .ib.danger { color: var(--danger); }
+  .ib.danger:hover { background: var(--danger-bg); color: var(--danger); }
+  /* The language as a small menu: its icon, its name, a chevron */
+  .lm {
+    position: relative; flex: none; height: 34px; padding: 0 8px 0 10px; border: 0; border-radius: 999px; background: transparent; display: inline-flex; align-items: center; gap: 6px;
+    font: 500 15.75px 'Waterway Sans', sans-serif; color: var(--text); white-space: nowrap; cursor: pointer;
+  }
+  .lm > svg { flex: none; }
+  .lm > svg:nth-of-type(1) { width: 17px; height: 17px; color: var(--icon); }
+  .lm > svg:nth-of-type(2) { width: 14px; height: 14px; color: var(--secondary); }
+  .lm:hover { background: var(--fb-hover, var(--hover)); }
+  .lm.open { background: var(--fb-hover, var(--hover)); }
+  /* The language as two segments */
+  .seg { position: relative; flex: none; display: inline-flex; padding: 2px; border-radius: 9px; background: color-mix(in oklab, var(--text) 6%, transparent); }
+  .seg button { height: 30px; padding: 0 11px; border: 0; border-radius: 7px; background: transparent; color: var(--secondary); font: 500 14.7px 'Waterway Sans', sans-serif; cursor: pointer; white-space: nowrap; }
+  .seg button.on { background: var(--tab-pill); color: var(--text); box-shadow: var(--pill-sh); cursor: default; }
+  .seg button:not(.on):hover { color: var(--text); }
+
+  /* Holding ⌘: every button's key, as a keycap */
+  .hk {
+    display: none; position: absolute; z-index: 6; left: 50%; top: calc(100% + 5px); transform: translateX(-50%); white-space: nowrap;
+    padding: 0 4px; border-radius: 4px; border: 1px solid var(--border); background: var(--sheet);
+    font: 600 11.55px/17px 'Waterway Sans', sans-serif; color: var(--secondary); pointer-events: none; box-shadow: var(--pill-sh);
+  }
+  .keys .hk { display: block; }
+  .up .hk { top: auto; bottom: calc(100% + 5px); }
+  .vert .hk { top: 50%; left: auto; right: calc(100% + 8px); transform: translateY(-50%); }
+
+  /* A tooltip, as the app's (ui::tooltip_body): the label, then the key */
+  [data-tip]::after {
+    content: attr(data-tip) "   " attr(data-key); position: absolute; z-index: 20; left: 50%; top: calc(100% + 8px); transform: translateX(-50%);
+    width: max-content; max-width: 320px; white-space: pre; text-align: left; padding: 4px 8px; border-radius: 6px;
+    background: var(--text); color: var(--background); font: 500 12.6px/16.8px 'Waterway Sans', -apple-system, sans-serif;
+    box-shadow: 0 6px 18px oklch(0 0 0 / 0.22); pointer-events: none; opacity: 0; visibility: hidden; transition: opacity 0.1s, visibility 0s 0.1s;
+  }
+  [data-tip]:hover::after { opacity: 1; visibility: visible; transition: opacity 0.1s 0.45s, visibility 0s 0.45s; }
+  [data-tip-pos="up"]::after { top: auto; bottom: calc(100% + 8px); }
+  [data-tip-pos="right"]::after { top: 50%; left: calc(100% + 10px); transform: translateY(-50%); }
+  .keys [data-tip]::after, .menu-open [data-tip]::after { display: none; }
+
+  /* A menu (the language's, the heading's), as the app's: the sheet's paper, its rows lit */
+  .menu-layer { position: absolute; inset: 0; z-index: 40; pointer-events: none; }
+  .wmenu {
+    position: absolute; pointer-events: auto; min-width: 210px; padding: 6px; border-radius: 10px; background: var(--sheet);
+    box-shadow: 0 0 0 1px var(--border), 0 10px 28px var(--menu-shadow); font-size: 15.75px; cursor: default;
+  }
+  .wmenu .mi { display: flex; align-items: center; gap: 8px; min-height: 31.5px; padding: 3px 8px; border-radius: 6px; cursor: pointer; white-space: nowrap; color: var(--text); }
+  .wmenu .mi:hover { background: var(--selected-row); }
+  .wmenu .mi .mark { width: 16px; flex: none; color: var(--accent); display: grid; place-items: center; }
+  .wmenu .mi .mark svg { width: 15px; height: 15px; }
+  .wmenu .mi .mk { margin-left: auto; padding-left: 18px; font-size: 13.65px; color: var(--secondary); }
+  .wmenu .mi.h1 { font-size: 22.8px; font-weight: 700; } .wmenu .mi.h2 { font-size: 19.7px; font-weight: 700; } .wmenu .mi.h3 { font-size: 17.3px; font-weight: 700; }
+  .wmenu .sepm { height: 1px; margin: 5px 4px; background: var(--separator); }
+  .wmenu .note { padding: 4px 8px 3px; font-size: 13.65px; line-height: 19px; color: var(--secondary); white-space: normal; max-width: 240px; }
+
+  /* ---- The drawers (root/drawers.rs): Writings' Sent and Drafts; none while a reply is written ---- */
+  .mist { position: absolute; z-index: 6; left: 0; right: 0; bottom: 0; height: 110px; pointer-events: none; background: linear-gradient(to bottom, transparent, var(--background) 62%); transition: opacity 200ms; }
+  .drawers { position: absolute; z-index: 7; left: 0; right: 0; bottom: 11.2px; height: 33.6px; display: flex; justify-content: center; gap: 12px; transition: transform 240ms cubic-bezier(.3, .7, .4, 1), opacity 200ms; }
+  .drawers.sunk { transform: translateY(60px); opacity: 0; }
+  .dr { height: 33.6px; display: flex; align-items: center; gap: 8px; padding: 0 7px 0 14px; border-radius: 999px; white-space: nowrap; font-size: 16.8px; font-weight: 500; color: var(--toolbar-text); background: var(--drawer-field); box-shadow: var(--ghost-sh); }
+  .dr .cnt { min-width: 22px; height: 22px; padding: 0 6px; border-radius: 999px; display: inline-grid; place-items: center; font-size: 13.65px; font-weight: 700; background: var(--drawer-count); color: var(--drawer-count-text); }
+  .dr kbd { min-width: 20px; height: 20px; padding: 0 4px; display: inline-grid; place-items: center; border-radius: 5px; border: 1px solid var(--border); font: 600 11.55px/1 'Waterway Sans', sans-serif; color: var(--secondary); }
+
+  /* ---- 1. Now: compose.rs's row ---- */
+  .now-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 30px; cursor: default; }
+  .spacer { flex: 1; }
+
+  /* ---- 2. A floating pill at the window's bottom ---- */
+  .fpill {
+    position: absolute; z-index: 9; left: 50%; bottom: 14px; height: 46px; padding: 0 6px; display: flex; align-items: center; gap: 4px;
+    border-radius: 999px; background: var(--tab-pill); box-shadow: var(--pill-sh), 0 12px 30px -10px var(--pill-shadow);
+    transform: translateX(-50%); transition: transform 240ms cubic-bezier(.3, .7, .4, 1), opacity 200ms; cursor: default;
+  }
+  .fpill .fb { border-radius: 999px; }
+  /* Clipped sideways only, so the keys and tooltips over it still show. */
+  .fpill .fold { display: flex; align-items: center; gap: 4px; max-width: 460px; overflow-x: clip; overflow-y: visible; transition: max-width 260ms cubic-bezier(.3, .7, .4, 1), opacity 180ms, margin 260ms; }
+  .fpill .fold .sep { margin: 0 3px; }
+  .way-pill.fmt-off .fpill .fold { max-width: 0; opacity: 0; }
+  .way-pill.fmt-off .fpill .fb { opacity: 1; }
+  .fpill.away, .spill.away { transform: translate(-50%, 80px); opacity: 0; }
+  .way-pill.fmt-off .fpill .fold { margin-right: -4px; }
+
+  /* ---- 3. A band at the sheet's foot, sticky ---- */
+  .way-band .cs { padding-bottom: 0; }
+  .band {
+    position: sticky; bottom: 0; z-index: 3; margin: 30px -44px 0; padding: 10px 12px; display: flex; align-items: center; gap: 6px;
+    background: var(--drawer-field); border-top: 1px solid var(--separator); cursor: default; transition: box-shadow 160ms;
+  }
+  .band.stuck { box-shadow: 0 -12px 22px -16px var(--pill-shadow); }
+
+  /* ---- 4. A strip under Subject, sticky; the message's buttons at the foot ---- */
+  .strip {
+    position: sticky; top: 0; z-index: 3; margin: 0 -44px; padding: 7px 37px; display: flex; align-items: center; gap: 2px;
+    background: var(--drawer-field); border-bottom: 1px solid var(--separator); cursor: default; transition: box-shadow 160ms;
+  }
+  .strip.stuck { box-shadow: 0 12px 22px -16px var(--pill-shadow); }
+  .strip .lq { margin-left: auto; }
+  .lq {
+    position: relative; flex: none; height: 32px; padding: 0 5px 0 8px; border: 0; border-radius: 8px; background: transparent; display: inline-flex; align-items: center; gap: 7px;
+    font: 500 15.75px 'Waterway Sans', sans-serif; color: var(--text); cursor: pointer; white-space: nowrap;
+  }
+  .lq > svg { flex: none; width: 17px; height: 17px; color: var(--icon); }
+  .lq:hover { background: var(--hover); }
+  .way-strip .cs { padding-bottom: 16px; }
+  .foot { margin: 30px -44px 0; padding: 16px 44px 0; border-top: 1px solid var(--separator); display: flex; align-items: center; gap: 8px; cursor: default; }
+
+  /* ---- 5. Over the words selected; the message's buttons under the sheet, on the page ---- */
+  .pop {
+    position: absolute; z-index: 12; display: none; align-items: center; gap: 2px; padding: 4px; border-radius: 10px; background: var(--sheet);
+    box-shadow: 0 0 0 1px var(--border), 0 10px 26px var(--menu-shadow); cursor: default;
+  }
+  .pop.open { display: flex; }
+  .pop::before {
+    content: ""; position: absolute; left: var(--arrow, 50%); bottom: -6px; width: 11px; height: 11px; margin-left: -5.5px; transform: rotate(45deg);
+    background: var(--sheet); box-shadow: 1px 1px 0 0 var(--border); border-radius: 0 0 2px 0;
+  }
+  .pop.below::before { bottom: auto; top: -6px; box-shadow: -1px -1px 0 0 var(--border); border-radius: 2px 0 0 0; }
+  .handle {
+    position: absolute; left: 10px; z-index: 2; width: 26px; height: 26px; border: 0; padding: 0; border-radius: 7px; background: transparent;
+    color: var(--placeholder); display: none; place-items: center; cursor: pointer; transition: top 90ms;
+  }
+  .handle svg { width: 17px; height: 17px; }
+  .handle.show { display: grid; }
+  .handle:hover, .handle.lit { background: var(--hover); color: var(--text); }
+  .under { display: flex; align-items: center; gap: 4px; margin-top: 12px; cursor: default; }
+  .under .kb.q:hover { background: var(--toolbar-hover); }
+  .under .kb.q kbd.cap { background: var(--background); }
+
+  /* ---- 6. In the margins: a rail of formatting, my side buttons ---- */
+  .rail-track { position: absolute; top: 126px; bottom: 0; right: calc(100% + 20px); width: 42px; }
+  .rail { position: sticky; top: 16px; display: flex; flex-direction: column; align-items: center; padding: 5px; border-radius: 21px; background: var(--drawer-field); box-shadow: var(--ghost-sh), 0 8px 20px -12px var(--pill-shadow); cursor: default; }
+  .rail .fb { border-radius: 999px; }
+  .side-track { position: absolute; top: 132px; bottom: 0; left: calc(100% + 20px); width: 170px; }
+  .side { position: sticky; top: 16px; display: flex; flex-direction: column; gap: 2px; cursor: default; }
+  .sb {
+    position: relative; height: 35.7px; display: flex; align-items: center; gap: 10px; padding: 0 10px 0 5px; border: 0; border-radius: 8px; background: transparent;
+    color: var(--text); font: 400 15.75px 'Waterway Sans', sans-serif; cursor: pointer; text-align: left; white-space: nowrap;
+  }
+  .sb .kcol { flex: none; width: 35.7px; display: flex; justify-content: center; }
+  .sb kbd.cap { background: var(--background); }
+  .sb:hover { background: var(--hover); }
+  .sb.danger { color: var(--danger); }
+  .sb.primary { margin-bottom: 10px; background: var(--accent); color: var(--accent-text); font-weight: 500; }
+  .sb.primary:hover { background: color-mix(in oklab, var(--accent) 88%, var(--background)); }
+  .sb.primary kbd.cap { background: var(--accent); border-color: color-mix(in oklab, var(--accent-text) 45%, transparent); color: var(--accent-text); }
+
+  /* ---- 7. In the window's toolbar ---- */
+  .bar.writing .tabs, .bar.writing .icons, .bar.writing .back { display: none; }
+  .tb-left { position: absolute; left: 88px; top: 50%; transform: translateY(-50%); }
+  .tb-left .kb { height: 32px; border: 0; background: transparent; color: var(--toolbar-text); font-size: 16.8px; border-radius: 8px; }
+  .tb-left .kb:hover { background: var(--toolbar-hover); }
+  .tb-left .kb kbd.cap { background: transparent; }
+  .tb-fmt { height: 38px; padding: 0 3px; border-radius: 10px; background: var(--toolbar-field); --fb-hover: color-mix(in oklab, var(--text) 8%, var(--toolbar-field)); }
+  .tb-right { position: absolute; right: 12px; top: 0; bottom: 0; display: flex; align-items: center; gap: 6px; --fb-hover: var(--toolbar-hover); }
+  .tb-right .lm { color: var(--toolbar-text); height: 32px; border-radius: 8px; }
+  .tb-right .ib { width: 34px; height: 32px; border-radius: 8px; }
+  .tb-right .kb.primary { height: 32px; border-radius: 8px; margin-left: 4px; }
+
+  /* ---- 8. Split: a tab under the sheet's corner, a pill for the text ---- */
+  .spill {
+    position: absolute; z-index: 9; left: 50%; bottom: 14px; height: 44px; padding: 0 5px; display: flex; align-items: center; gap: 2px;
+    border-radius: 999px; background: var(--tab-pill); box-shadow: var(--pill-sh), 0 12px 30px -10px var(--pill-shadow);
+    transform: translateX(-50%); transition: transform 260ms cubic-bezier(.3, .7, .4, 1), opacity 200ms; cursor: default;
+  }
+  .spill .fb { border-radius: 999px; }
+  .spill.over-drawers { bottom: 57px; }
+  .way-split.fmt-off .spill { transform: translate(-50%, 110px); opacity: 0; }
+  .way-split.fmt-off .spill .fb { opacity: 1; }
+  .tabx {
+    position: absolute; top: 100%; right: 0; z-index: 2; display: flex; align-items: center; gap: 4px; padding: 4px 8px 9px 10px;
+    background: var(--sheet); border-radius: 0 0 13px 13px; box-shadow: var(--sheet-sh); clip-path: inset(0 -80px -80px -80px); cursor: default;
+  }
+  .tabx::before {
+    content: ""; position: absolute; top: 0; left: -12px; width: 12px; height: 12px;
+    background: radial-gradient(circle at 0 100%, transparent 11.5px, var(--sheet) 12px);
+  }
+  .tabx .kb.q:hover { background: var(--hover); }
+</style>
+</head>
+<body>
+<header>
+  <h1>Compose's toolbar</h1>
+  <span class="segmented" id="theme"><button data-v="light">Light</button><button data-v="dark">Dark</button></span>
+  <span class="group"><span class="label">Case:</span><span class="segmented" id="case"><button data-v="new">1 New message</button><button data-v="reply">2 Reply</button><button data-v="forward">3 Forward</button></span></span>
+  <span class="group"><span class="label">Caret:</span><span class="segmented" id="caret"><button data-v="text">In the text</button><button data-v="subject">In Subject</button></span></span>
+  <span class="group"><span class="label">Language:</span><span class="segmented" id="lang"><button data-v="en">English</button><button data-v="sk">Slovenčina</button></span></span>
+  <span class="hint">
+    Outside the sheet: <kbd>←</kbd><kbd>→</kbd> ways <i>·</i> <kbd>1</kbd>–<kbd>3</kbd> cases <i>·</i> <kbd>T</kbd> light, dark <i>·</i> <kbd>C</kbd> caret <i>·</i> <kbd>R</kbd> start again
+  </span>
+</header>
+<main>
+  <nav id="nav"></nav>
+  <section id="stage">
+    <div class="above" id="above"></div>
+    <div class="fit" id="fit"></div>
+    <div id="caption"></div>
+  </section>
+</main>
+<script>
+// MARK: Icons (Lucide, stroke 2 on 24, as assets/icons has them)
+
+const ICON = {
+  chevronLeft: '<path d="m15 18-6-6 6-6"/>',
+  chevronDown: '<path d="m6 9 6 6 6-6"/>',
+  x: '<path d="M18 6 6 18"/><path d="m6 6 12 12"/>',
+  check: '<path d="M20 6 9 17l-5-5"/>',
+  search: '<path d="m21 21-4.34-4.34"/><circle cx="11" cy="11" r="8"/>',
+  pen: '<path d="M12 3H5a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"/><path d="M18.375 2.625a1 1 0 0 1 3 3l-9.013 9.014a2 2 0 0 1-.853.505l-2.873.84a.5.5 0 0 1-.62-.62l.84-2.873a2 2 0 0 1 .506-.852z"/>',
+  more: '<circle cx="12" cy="12" r="1"/><circle cx="12" cy="5" r="1"/><circle cx="12" cy="19" r="1"/>',
+  user: '<circle cx="12" cy="8" r="5"/><path d="M20 21a8 8 0 0 0-16 0"/>',
+  // The app's (assets/icons): languages, send, trash-2
+  languages: '<path d="m5 8 6 6"/><path d="m4 14 6-6 2-3"/><path d="M2 5h12"/><path d="M7 2h1"/><path d="m22 22-5-10-5 10"/><path d="M14 18h6"/>',
+  send: '<path d="M10.03 15.76a3 3 0 0 0-1.8-1.8l-5.71-2.08a1 1 0 0 1 .1-1.8l17-7a1 1 0 0 1 1.3 1.3l-7 17a1 1 0 0 1-1.86-.04z"/><path d="M20.7 3.3 9.34 14.66"/>',
+  trash: '<path d="M10 11v6"/><path d="M14 11v6"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6"/><path d="M3 6h18"/><path d="M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/>',
+  // New: the formatting's
+  bold: '<path d="M6 12h9a4 4 0 0 1 0 8H7a1 1 0 0 1-1-1V5a1 1 0 0 1 1-1h7a4 4 0 0 1 0 8"/>',
+  italic: '<line x1="19" x2="10" y1="4" y2="4"/><line x1="14" x2="5" y1="20" y2="20"/><line x1="15" x2="9" y1="4" y2="20"/>',
+  strike: '<path d="M16 4H9a3 3 0 0 0-2.83 4"/><path d="M14 12a4 4 0 0 1 0 8H6"/><line x1="4" x2="20" y1="12" y2="12"/>',
+  code: '<path d="m16 18 6-6-6-6"/><path d="m8 6-6 6 6 6"/>',
+  heading: '<path d="M6 12h12"/><path d="M6 20V4"/><path d="M18 20V4"/>',
+  heading1: '<path d="M4 12h8"/><path d="M4 18V6"/><path d="M12 18V6"/><path d="m17 12 3-2v8"/>',
+  heading2: '<path d="M4 12h8"/><path d="M4 18V6"/><path d="M12 18V6"/><path d="M21 18h-4c0-4 4-3 4-6 0-1.5-2-2.5-4-1"/>',
+  heading3: '<path d="M4 12h8"/><path d="M4 18V6"/><path d="M12 18V6"/><path d="M17.5 10.5c1.7-1 3.5 0 3.5 1.5a2 2 0 0 1-2 2"/><path d="M17 17.5c2 1.5 4 .3 4-1.5a2 2 0 0 0-2-2"/>',
+  list: '<path d="M3 12h.01"/><path d="M3 18h.01"/><path d="M3 6h.01"/><path d="M8 12h13"/><path d="M8 18h13"/><path d="M8 6h13"/>',
+  listOrdered: '<path d="M10 12h11"/><path d="M10 18h11"/><path d="M10 6h11"/><path d="M4 10h2"/><path d="M4 6h1v4"/><path d="M6 18H4c0-1 2-2 2-3s-1-1.5-2-1"/>',
+  quote: '<path d="M17 6H3"/><path d="M21 12H8"/><path d="M21 18H8"/><path d="M3 12v6"/>',
+  link: '<path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"/><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"/>',
+  clear: '<path d="M4 7V4h16v3"/><path d="M5 20h6"/><path d="M13 4 8 20"/><path d="m15 15 5 5"/><path d="m20 15-5 5"/>',
+  aa: '<path d="M21 14h-5"/><path d="M16 16v-3.5a2.5 2.5 0 0 1 5 0V16"/><path d="M4.5 13h6"/><path d="m3 16 4.5-9 4.5 9"/>',
+};
+const svg = (name, width = 2) =>
+  `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="${width}" stroke-linecap="round" stroke-linejoin="round">${ICON[name]}</svg>`;
+
+// MARK: The app's colours (theme.rs), light and "Warm graphite", and its shadows
+
+const THEMES = {
+  light: {
+    background: 'oklch(0.973 0.008 88)', sheet: 'oklch(0.996 0.002 88)', text: 'oklch(0.250 0.011 78)',
+    secondary: 'oklch(0.520 0.011 78)', placeholder: 'oklch(0.700 0.009 78)', icon: 'oklch(0.560 0.012 78)',
+    separator: 'oklch(0.923 0.012 88)', border: 'oklch(0.875 0.014 88)', hover: 'oklch(0.945 0.012 88)',
+    'selected-row': 'oklch(0.935 0.030 240)', picture: 'oklch(0.923 0.012 88)',
+    accent: 'oklch(0.580 0.160 250)', 'accent-text': 'oklch(1 0 0)', danger: 'oklch(0.560 0.190 25)', 'danger-bg': 'oklch(0.955 0.025 25)',
+    pill: 'oklch(0.935 0.035 245)', 'pill-text': 'oklch(0.430 0.130 255)', 'pill-line': 'oklch(0.800 0.070 245)',
+    selection: 'oklch(0.580 0.160 250 / 0.2)', link: 'oklch(0.455 0.155 264)', 'link-line': 'oklch(0.455 0.155 264 / 0.45)',
+    'toolbar-text': 'oklch(0.440 0.011 78)', 'toolbar-field': 'oklch(0.945 0.012 88)', 'toolbar-hover': 'oklch(0.945 0.012 88)',
+    'tab-pill': 'oklch(0.996 0.002 88)', 'tab-pill-text': 'oklch(0.250 0.011 78)',
+    'drawer-field': 'oklch(0.982 0.006 88)', 'drawer-count': 'oklch(0.905 0.012 88)', 'drawer-count-text': 'oklch(0.400 0.011 78)',
+    'pill-shadow': 'oklch(0.300 0.040 88 / 0.16)', 'menu-shadow': 'oklch(0.300 0.040 88 / 0.16)',
+    shadowColor: [0.300, 0.040, 88, 0.11],
+  },
+  dark: {
+    background: 'oklch(0.215 0.005 70)', sheet: 'oklch(0.250 0.006 70)', text: 'oklch(0.880 0.010 85)',
+    secondary: 'oklch(0.705 0.011 75)', placeholder: 'oklch(0.530 0.009 75)', icon: 'oklch(0.680 0.010 75)',
+    separator: 'oklch(0.295 0.006 70)', border: 'oklch(0.355 0.007 70)', hover: 'oklch(0.265 0.006 70)',
+    'selected-row': 'oklch(0.310 0.025 245)', picture: 'oklch(0.320 0.007 70)',
+    accent: 'oklch(0.720 0.130 240)', 'accent-text': 'oklch(0.210 0.030 250)', danger: 'oklch(0.720 0.165 25)', 'danger-bg': 'oklch(0.300 0.050 25)',
+    pill: 'oklch(0.330 0.050 245)', 'pill-text': 'oklch(0.870 0.060 240)', 'pill-line': 'oklch(0.470 0.075 245)',
+    selection: 'oklch(0.720 0.130 240 / 0.25)', link: 'oklch(0.800 0.090 262)', 'link-line': 'oklch(0.800 0.090 262 / 0.45)',
+    'toolbar-text': 'oklch(0.770 0.010 80)', 'toolbar-field': 'oklch(0.265 0.006 70)', 'toolbar-hover': 'oklch(0.265 0.006 70)',
+    'tab-pill': 'oklch(0.290 0.008 70)', 'tab-pill-text': 'oklch(0.880 0.010 85)',
+    'drawer-field': 'oklch(0.229 0.005 70)', 'drawer-count': 'oklch(0.340 0.007 70)', 'drawer-count-text': 'oklch(0.880 0.010 85)',
+    'pill-shadow': 'oklch(0 0 0 / 0.40)', 'menu-shadow': 'oklch(0 0 0 / 0.45)',
+    shadowColor: [0, 0, 0, 0.45],
+  },
+};
+// theme.rs: a shadow's layers, (how dark of `sheet_shadow`, how far down, blur, spread).
+const SHEET_SHADOW = [[0.55, 0, 0, 0.5], [0.6, 1, 3, 0], [0.5, 8, 24, -4], [0.35, 24, 48, -12]];
+const PILL_SHADOW = [[0.55, 0, 0, 0.5], [0.6, 1, 3, 0]];
+const shadow = (layers, [l, c, h, a], times = 1) => layers
+  .map(([alpha, y, blur, spread]) => `0 ${y}px ${blur * 2}px ${spread}px oklch(${l} ${c} ${h} / ${(a * alpha * times).toFixed(3)})`)
+  .join(', ');
+
+// MARK: People (stand-in pictures)
+
+const PEOPLE = {
+  me: { name: 'Me', p1: 'oklch(0.78 0.08 200)', p2: 'oklch(0.62 0.10 230)', skin: 'oklch(0.86 0.05 60)', shirt: 'oklch(0.38 0.06 250)' },
+  maria: { name: 'Maria Chen', p1: 'oklch(0.80 0.08 150)', p2: 'oklch(0.58 0.10 185)', skin: 'oklch(0.88 0.04 65)', shirt: 'oklch(0.42 0.08 20)' },
+  jana: { name: 'Jana Nováková', p1: 'oklch(0.82 0.09 70)', p2: 'oklch(0.66 0.13 45)', skin: 'oklch(0.87 0.04 60)', shirt: 'oklch(0.42 0.10 15)' },
+};
+const face = (who, size = 52) => {
+  const p = PEOPLE[who];
+  return `<span class="face photo" style="--s:${size}px;--p1:${p.p1};--p2:${p.p2};--skin:${p.skin};--shirt:${p.shirt}">${svg('user')}</span>`;
+};
+
+// MARK: The cases
+
+const LANGS = { en: 'English', sk: 'Slovenčina' };
+const SIGNATURES = { en: 'Best,\nMe', sk: 'S pozdravom\nJa' };
+
+const CASES = {
+  new: {
+    name: 'New message', tab: 'Writings', back: 'Inbox', what: 'New message', lang: 'en', to: ['maria'], subject: 'Notes for Thursday',
+    body: `<p>Hi Maria,</p>
+<p>The samples came this morning, thank you. A few notes before <b id="here">Thursday</b>:</p>
+<ul><li>The oak veneer works; the walnut is too dark next to the tiles.</li><li>Could we see the linen in the lighter grey?</li><li>Tom would like the paper lamps from the second board.</li></ul>
+<p>The photos are in <a href="https://example.com/studio">the shared folder</a>.</p>`,
+  },
+  reply: {
+    name: 'Reply', tab: 'Inbox', back: 'Inbox', what: 'Reply', lang: 'sk', to: ['jana'], subject: 'Re: Večera v sobotu?', thread: true,
+    body: `<p>Ahoj Jana,</p>
+<p>ďakujeme, prídeme radi! Môžeme doniesť aj dezert, čo by ste si dali?</p>
+<ul><li>jablkový závin</li><li>tvarohový koláč</li></ul>
+<p>Budeme tam o <b id="here">siedmej</b>, ak vám to vyhovuje.</p>
+<p><br></p>`,
+  },
+  forward: {
+    name: 'Forward', tab: 'Writings', back: 'Inbox', what: 'Forward', lang: 'en', to: ['maria'], subject: 'Fwd: Notes on the moodboard',
+    body: `<p>Maria, Tom’s notes from Friday’s visit. <b id="here">The second board</b> is the one we liked; the rest is for your list.</p>
+<p><br></p>
+<p>---------- Forwarded message ----------</p>
+<p>From: Tom Baker &lt;tom@baker.example&gt;</p>
+<p>Date: Fri, 11 Dec 2026 at 16:40</p>
+<p>Subject: Notes on the moodboard</p>
+<p>To: Me &lt;me@example.com&gt;</p>
+<p><br></p>
+<p>Hi,</p>
+<p>As promised, my notes from walking through the studio with both boards.</p>
+<h2>What works</h2>
+<ul><li>The oak floor and the linen curtains: warm without being yellow.</li><li>The second board’s lamps, the paper ones, over the long table.</li><li>Keeping the north wall white, so the light from the courtyard carries.</li></ul>
+<h2>What I’d change</h2>
+<ol><li>The walnut shelving reads almost black in the evening.</li><li>Two greens is one too many: I’d keep the sage and drop the olive.</li><li>The rug is lovely but too small for the table; 240 × 340 at least.</li></ol>
+<blockquote>“A room should feel like it was put together slowly.” Maria said it in October, and I keep coming back to it.</blockquote>
+<p>Happy to go through it on a call next week. The full set of photos is <a href="https://example.com/boards">on the boards page</a>.</p>
+<p>Tom</p>`,
+  },
+};
+
+const JANA = {
+  title: 'Večera v sobotu?', when: 'Yesterday',
+  body: ['Ahoj,', 'máte v sobotu večer čas? Chceli by sme vás pozvať na večeru, konečne sme dokončili tú terasu.', 'Prineste len dobrú náladu, o víno sa postaráme.', 'Jana'],
+};
+
+// MARK: The ways
+
+const WAYS = [
+  { key: 'now', name: 'Now',
+    blurb: 'Today’s row under the signature, on the sheet’s white: the language, Close, Discard, Send. No formatting buttons.',
+    fields: 'Nothing changes: the same row in To, Subject and the text.',
+    caption: '<b>Now.</b> compose.rs’s <code>render_buttons</code>: <code>ui::key_button</code>s 34 high, 30 under the signature, each led by its key: the language’s name (⌘L), Close (Esc), Discard in red (⇧⌘⌫) and, on the right, Send in the accent’s blue (⌘↩). In the sheet’s white, the row reads as the text’s last paragraph, and moves down the page as the text grows. There’s nothing for formatting but the keys, which nobody finds by looking.' },
+  { key: 'pill', name: 'A floating pill', pick: true,
+    blurb: 'One pill floating over the page at the window’s bottom, as the drawers do: formatting, the language, Close, Discard, Send.',
+    fields: 'The formatting folds away and the pill narrows to the language and the message’s buttons; back in the text it unfolds.',
+    caption: '<b>A floating pill.</b> Everything for the message in one pill at the window’s bottom, over the page: the open tab’s paper and its shadow, and a soft one under it, the shape of the drawers and of Find’s bottom field. Formatting first; the language as a small menu (English, Slovenčina; ⌘L switches); then Close, Discard as a red bin (its key in its tooltip) and Send. It floats over the text, not on it, and the page leaves room under the sheet to scroll its end clear. Writings’ drawers sink while it’s up and come up for the envelope as it flies to Sent or Drafts, as a drawer the page doesn’t show already does. A reply’s pill sinks as the reply leaves the page (reading up the thread) and comes back with it. It fits a message’s own window (1000 wide) as it is.' },
+  { key: 'band', name: 'A band at the sheet’s foot',
+    blurb: 'The sheet’s foot in the drawers’ paper under a hairline: formatting left, the message’s buttons right. It sticks to the window’s bottom while the text runs past.',
+    fields: 'The formatting dims; the language, Close, Discard and Send stay.',
+    caption: '<b>A band at the sheet’s foot.</b> The sheet’s last part is a band edge to edge, in the drawers’ paper (a step darker than the sheet, in Warm graphite too) under a hairline: formatting on the left; the language as two segments, English and Slovenčina (⌘L), Close, a red bin for Discard and Send on the right. It belongs to its sheet (a reply’s band is the reply’s), and while the text runs past the window’s bottom it sticks there with a shadow over the text under it, coming to rest at the sheet’s end (try the forward). Writings’ drawers sink while writing, as in 2. It reads as a form’s footer: less like paper than the others.' },
+  { key: 'strip', name: 'A strip under Subject',
+    blurb: 'As a document editor’s: formatting and the language in a tinted strip between Subject and the text, sticking under the toolbar; Close, Discard, Send at the foot.',
+    fields: 'The strip stays with its formatting dimmed; the language at its end stays live.',
+    caption: '<b>A strip under Subject.</b> As in a document editor, the formatting is at the top of the text, in a strip in the drawers’ paper between Subject’s line and the first line, with the language at its right end (it’s the text’s: its spelling, its signature). It sticks under the toolbar as a long text scrolls (try the forward). What’s done to the message, Close, Discard and Send, is at the sheet’s foot under a hairline, as now. The formatting is where the eye starts, not where the hand ends; Send is still under a long text.' },
+  { key: 'popover', name: 'Over the words selected',
+    blurb: 'Nothing on the paper: selected words bring the formatting up over them. The message’s buttons are a bar under the sheet, on the page.',
+    fields: 'Nothing comes up, and the Aa by the line goes; the bar under the sheet stays.',
+    caption: '<b>Over the words selected.</b> The sheet stays paper. Selecting words brings the formatting up over them, in a menu’s paper with its shadow and a point at the words; with nothing selected, a quiet Aa beside the cursor’s line brings it up for that paragraph (a heading, a list, a quote). The message’s buttons are a bar under the sheet on the page, not on the paper: the language quiet on the left, Close, Discard and Send on the right, as wide as the sheet. The keys do it all as ever. Formatting takes a selection first, and under a long text the bar is at its end.' },
+  { key: 'margins', name: 'In the margins',
+    blurb: 'Formatting a slim rail in the empty left margin, beside the text; Send, the language, Close, Discard under me on the right, as side buttons.',
+    fields: 'The rail dims; my buttons stay.',
+    caption: '<b>In the margins.</b> Compose’s left margin is empty (me on the right), so the formatting is a slim rail there, in a drawer’s ghost paper, level with the text’s first line and sticking 16 under the toolbar as the page scrolls. Under my name, the message’s side buttons as a question’s are (<code>ui::side_button</code>: the key in its column, then the label): Send in the blue first, then the language, Close and Discard; they stick too. The sheet is only paper and both stay in view. A message’s own window has 36-wide margins (pictures only): there the rail would have to go back on the sheet.' },
+  { key: 'toolbar', name: 'In the window’s toolbar',
+    blurb: 'While writing, the tabs give way to the formatting, as Find puts its field there; Close in Back’s place; the language, Discard, Send on the right.',
+    fields: 'The formatting dims in its field; Close, the language, Discard and Send stay.',
+    caption: '<b>In the window’s toolbar.</b> While a message is written, the toolbar is its toolbar: the tabs give way to the formatting, in the field Find and Search use; Close (Esc) takes Back’s place (Back closes it anyway); the language, Discard and Send are on the right, in place of search, write and ⋮. The sheet is only paper, the toolbar is never scrolled away, and Send at the top right is where Mail has it. The tabs are gone while writing (⇧1–4 still go), and a reply’s toolbar works for a sheet at the page’s bottom, far from it.' },
+  { key: 'split', name: 'Split: a tab and a pill',
+    blurb: 'The message’s buttons on a tab of paper under the sheet’s corner; the formatting and the language in a small pill above the drawers.',
+    fields: 'The pill sinks out of sight; the tab stays on the sheet.',
+    caption: '<b>Split: a tab and a pill.</b> What’s done to the message hangs from it: a tab of the sheet’s paper under its bottom right corner, its shadow the sheet’s, with Close, Discard and Send. What’s done to the text floats: a small pill with the formatting and the language, centred over the page just above Writings’ drawers (at the bottom for a reply, which has none). With the cursor in To or Subject the pill sinks. Two places to learn, and Send is at a long text’s end.' },
+];
+
+const NOTES = `<ul>
+  <li><b>Keys</b> (text_field.rs, compose.rs): <kbd>⌘B</kbd> bold, <kbd>⌘I</kbd> italic, <kbd>⇧⌘X</kbd> struck through, <kbd>⌘E</kbd> monospaced, <kbd>⌘K</kbd> a link (to the URL on the clipboard; here example.com) or none, <kbd>⌥⌘1</kbd>–<kbd>⌥⌘3</kbd> a heading, <kbd>⌥⌘0</kbd> text, <kbd>⇧⌘8</kbd> <kbd>⇧⌘7</kbd> a bulleted, a numbered list; <kbd>⌘L</kbd> the language (<kbd>⌃L</kbd> here, if the browser keeps ⌘L), <kbd>⌘↩</kbd> send, <kbd>esc</kbd> close, <kbd>⇧⌘⌫</kbd> discard.</li>
+  <li><b>Proposed</b>, bound nowhere today: <kbd>⇧⌘9</kbd> a quote (Slack’s, beside its ⇧⌘7 and ⇧⌘8, which the app’s lists already are; the number row read by position, so on Slovak too; today a quote is only typed as “&gt; ”), and <kbd>⌘\\</kbd> plain text: the selection’s bold, italic, struck, monospaced and links off (Google Docs’ Clear formatting; the paragraph’s kind stays).</li>
+  <li><b>On</b>: a button whose formatting the cursor is in is pressed in, in the pills’ blue tint (a To pill selected); the heading’s icon says its level (H1–H3). <b>Hold ⌘</b> and every icon shows what’s left to press, as a keycap (B, I, ⇧X…), as iPadOS shows its keys; the tooltips say them one by one.</li>
+  <li><b>No attachments</b>: compose has none yet, so there’s no paperclip; each way has room for one beside the language.</li>
+</ul>`;
+
+const FMT = [
+  [{ cmd: 'bold', icon: 'bold', label: 'Bold', key: '⌘B' },
+   { cmd: 'italic', icon: 'italic', label: 'Italic', key: '⌘I' },
+   { cmd: 'strike', icon: 'strike', label: 'Struck through', key: '⇧⌘X' },
+   { cmd: 'mono', icon: 'code', label: 'Monospaced', key: '⌘E' }],
+  [{ cmd: 'heading', icon: 'heading', label: 'Heading', key: '⌥⌘1–3', menu: true }],
+  [{ cmd: 'bullets', icon: 'list', label: 'Bulleted list', key: '⇧⌘8' },
+   { cmd: 'numbers', icon: 'listOrdered', label: 'Numbered list', key: '⇧⌘7' },
+   { cmd: 'quote', icon: 'quote', label: 'Quote', key: '⇧⌘9 (proposed)' }],
+  [{ cmd: 'link', icon: 'link', label: 'Link to the URL copied', key: '⌘K' },
+   { cmd: 'clear', icon: 'clear', label: 'Plain text', key: '⌘\\ (proposed)' }],
+];
+const HEADINGS = [
+  { cmd: 'h1', label: 'Heading 1', key: '⌥⌘1' }, { cmd: 'h2', label: 'Heading 2', key: '⌥⌘2' },
+  { cmd: 'h3', label: 'Heading 3', key: '⌥⌘3' }, { cmd: 'h0', label: 'Text', key: '⌥⌘0' },
+];
+
+// MARK: State
+
+const DEFAULTS = { way: 'now', theme: 'light', case: 'new', caret: 'text', lang: 'en' };
+const state = Object.assign({}, DEFAULTS, JSON.parse(localStorage.getItem('compose-toolbar') || '{}'));
+let hashLang = false;
+for (const part of location.hash.slice(1).split('&')) {
+  const [k, v] = part.split('=');
+  if (k in DEFAULTS && v) { state[k] = decodeURIComponent(v); if (k === 'lang') hashLang = true; }
+}
+if (!WAYS.some(w => w.key === state.way)) state.way = DEFAULTS.way;
+if (!(state.case in CASES)) state.case = DEFAULTS.case;
+if (!(state.lang in LANGS)) state.lang = CASES[state.case].lang;
+const save = () => {
+  localStorage.setItem('compose-toolbar', JSON.stringify(state));
+  history.replaceState(null, '', `#way=${state.way}&case=${state.case}&theme=${state.theme}&caret=${state.caret}&lang=${state.lang}`);
+};
+// What's been written in each case, kept across ways till R.
+const edits = {};
+// Where the cursor is: in the text, or in a field (To, Cc, Bcc, Subject).
+let where = state.caret === 'text' ? 'text' : 'field';
+
+// MARK: Pieces
+
+const nonAscii = key => [...key].filter(ch => ch.charCodeAt(0) > 127).length;
+const cap = key => `<kbd class="cap ${nonAscii(key) > 2 ? 'long' : ''}">${key}</kbd>`;
+// With ⌘ held, what's left to press: B, ⇧X, ⌥1–3.
+const hk = key => `<kbd class="hk">${key.replace(/ \(proposed\)/, '').replace('⌘', '')}</kbd>`;
+const tip = (label, key, pos = 'down') => `data-tip="${label}" data-key="${key || ''}" data-tip-pos="${pos}"`;
+
+// The formatting, in groups with a hairline between them.
+function fmt({ vert = false, pos = 'down' } = {}) {
+  return `<div class="fmt ${vert ? 'vert' : ''}">` + FMT.map(group => group.map(b =>
+    `<button class="fb ${b.menu ? 'menu' : ''}" data-cmd="${b.cmd}" ${tip(b.label, b.key, pos)}><span class="ico">${svg(b.icon)}</span>${b.menu ? `<span class="mini">${svg('chevronDown', 2.5)}</span>` : ''}${hk(b.key)}</button>`
+  ).join('')).join('<span class="sep"></span>') + '</div>';
+}
+
+const lang = () => LANGS[state.lang];
+const keyButton = (act, label, key, kind = '') => `<button class="kb ${kind}" data-act="${act}">${cap(key)}<span class="${act === 'lang' ? 'ln' : ''}">${label}</span></button>`;
+const langKey = (kind = '') => keyButton('lang', lang(), '⌘L', kind);
+const langMenu = (pos = 'up') => `<button class="lm" data-act="langmenu" data-dir="${pos}" ${tip('The language: spelling, signature, keyboard', '⌘L', pos)}>${svg('languages')}<span class="ln">${lang()}</span>${svg('chevronDown')}${hk('⌘L')}</button>`;
+const langSeg = (pos = 'up') => `<span class="seg" ${tip('The language: spelling, signature, keyboard', '⌘L', pos)}>${Object.entries(LANGS).map(([k, v]) =>
+  `<button data-act="lang-${k}" class="${k === state.lang ? 'on' : ''}">${v}</button>`).join('')}${hk('⌘L')}</span>`;
+const langQuiet = (pos = 'down') => `<button class="lq" data-act="lang" ${tip('The language: spelling, signature, keyboard', '', pos)}>${svg('languages')}<span class="ln">${lang()}</span>${cap('⌘L')}</button>`;
+const bin = (pos = 'up') => `<button class="ib danger" data-act="discard" ${tip('Discard (⌘Z brings it back)', '⇧⌘⌫', pos)}>${svg('trash')}${hk('⇧⌘⌫')}</button>`;
+const closeKey = (kind = '') => keyButton('close', 'Close', 'Esc', kind);
+const discardKey = (kind = '') => keyButton('discard', 'Discard', '⇧⌘⌫', `danger ${kind}`);
+const sendKey = (kind = '') => keyButton('send', 'Send', '⌘↩', `primary ${kind}`);
+
+function rowTo(c) {
+  const pills = c.to.map(p => `<span class="pl">${face(p, 23.9)}<span class="lb">${PEOPLE[p].name}</span><span class="x">${svg('x')}</span></span>`).join('');
+  return `<div class="row"><span class="k">To</span><div class="fieldbox">${pills}<input class="f" id="to" spellcheck="false" autocomplete="off"></div>
+    <div class="ends"><button class="lnk" ${tip('A copy', '⌥⌘C')}>Cc</button><button class="lnk" ${tip('A blind copy', '⌥⌘B')}>Bcc</button></div></div>`;
+}
+const rowSubject = c => `<div class="row subj"><span class="k">Subject</span><div class="fieldbox"><input class="f" id="subject" spellcheck="false" autocomplete="off" value="${c.subject}"></div></div>`;
+const signature = () => `-- \n${SIGNATURES[state.lang]}`;
+
+function composeHtml() {
+  const c = CASES[state.case], w = state.way;
+  const quote = c.thread ? `<div class="reveal" data-act="quote">Reveal quoted text <kbd>⌃Q</kbd></div>
+    <div class="quoted"><div>On Thu, 17 Dec 2026 at 18:20, Jana Nováková &lt;jana@example.sk&gt; wrote:</div><div class="qb">${JANA.body.join('<br>')}</div></div>` : '';
+  const sheet = `<div class="cs" id="cs">
+    ${rowTo(c)}${rowSubject(c)}
+    ${w === 'strip' ? `<div class="strip" id="strip">${fmt()}${langQuiet()}</div>` : ''}
+    <div class="body" id="body" contenteditable="true" spellcheck="false">${edits[state.case] ?? c.body}</div>
+    ${quote}
+    <div class="sig" id="sig">${signature()}</div>
+    ${w === 'now' ? `<div class="now-row">${langKey()}${closeKey()}${discardKey()}<span class="spacer"></span>${sendKey()}</div>` : ''}
+    ${w === 'band' ? `<div class="band up" id="band">${fmt({ pos: 'up' })}<span class="spacer"></span>${langSeg()}${closeKey('q')}${bin()}${sendKey()}</div>` : ''}
+    ${w === 'strip' ? `<div class="foot">${closeKey()}${discardKey()}<span class="spacer"></span>${sendKey()}</div>` : ''}
+    ${w === 'split' ? `<div class="tabx">${closeKey('q')}${discardKey('q')}${sendKey()}</div>` : ''}
+    ${w === 'popover' ? `<button class="handle" id="handle" ${tip('Format this paragraph (or select words)', '', 'up')}>${svg('aa')}</button>` : ''}
+  </div>`;
+  const me = `<div class="who">${face('me')}<b>Me</b><span>${c.what}</span></div>`;
+  const margins = w === 'margins' ? `<div class="rail-track"><div class="rail">${fmt({ vert: true, pos: 'right' })}</div></div>
+    <div class="side-track"><div class="side">
+      ${[['send', 'Send', '⌘↩', 'primary'], ['lang', lang(), '⌘L', ''], ['close', 'Close', 'Esc', ''], ['discard', 'Discard', '⇧⌘⌫', 'danger']]
+        .map(([act, label, key, kind]) => `<button class="sb ${kind}" data-act="${act}"><span class="kcol">${cap(key)}</span><span class="${act === 'lang' ? 'ln' : ''}">${label}</span></button>`).join('')}
+    </div></div>` : '';
+  const under = w === 'popover' ? `<div class="under">${langKey('q')}<span class="spacer"></span>${closeKey('q')}${discardKey('q')}${sendKey()}</div>` : '';
+  return `<div class="sw mine" id="compose">${sheet}${me}${margins}</div>${under}`;
+}
+
+function threadAbove() {
+  return `<h1 class="title">${JANA.title}</h1>
+    <div class="sw"><div class="who">${face('jana')}<b>Jana Nováková</b><span>${JANA.when}</span></div>
+    <div class="msg">${JANA.body.map(p => `<p>${p}</p>`).join('')}</div></div>`;
+}
+
+function barHtml() {
+  const c = CASES[state.case];
+  if (state.way === 'toolbar') {
+    return `<div class="bar writing"><div class="lights"><i></i><i></i><i></i></div>
+      <div class="tb-left">${keyButton('close', 'Close', 'Esc', 'q')}</div>
+      <div class="tb-fmt">${fmt()}</div>
+      <div class="tb-right">${langMenu('down')}${bin('down')}${sendKey()}</div></div>`;
+  }
+  return `<div class="bar"><div class="lights"><i></i><i></i><i></i></div>
+    <span class="back">${svg('chevronLeft')}${c.back}</span>
+    <div class="tabs">${['Inbox', 'Writings', 'News', 'Contacts'].map(t => `<span class="tab ${t === c.tab ? 'open' : ''}">${t}</span>`).join('')}</div>
+    <div class="icons"><span>${svg('search')}</span><span>${svg('pen')}</span><span>${svg('more')}</span></div></div>`;
+}
+
+// MARK: The window
+
+const W = 1280, H = 1050;
+
+function windowHtml() {
+  const c = CASES[state.case], w = state.way;
+  const writings = !c.thread;
+  const sunk = writings && (w === 'pill' || w === 'band');
+  const mist = (writings && w !== 'band') || w === 'pill' || w === 'split';
+  return `<div class="win way-${w} case-${state.case}" style="width:${W}px;height:${H}px">
+    ${barHtml()}
+    <div class="page" id="page"><div class="scroll" id="scroll"><div class="col">${c.thread ? threadAbove() : ''}${composeHtml()}</div></div>
+      ${mist ? '<div class="mist"></div>' : ''}
+      ${writings ? `<div class="drawers ${sunk ? 'sunk' : ''}"><span class="dr">Sent <kbd>S</kbd></span><span class="dr">Drafts <span class="cnt">1</span><kbd>D</kbd></span></div>` : ''}
+      ${w === 'pill' ? `<div class="fpill up" id="fpill"><div class="fold">${fmt({ pos: 'up' })}<span class="sep"></span></div>${langMenu('up')}<span class="sep"></span>${closeKey('q round')}${bin()}${sendKey('round')}</div>` : ''}
+      ${w === 'split' ? `<div class="spill up ${writings ? 'over-drawers' : ''}" id="spill">${fmt({ pos: 'up' })}<span class="sep"></span>${langMenu('up')}</div>` : ''}
+      ${w === 'popover' ? `<div class="pop" id="pop">${fmt({ pos: 'up' })}</div>` : ''}
+    </div>
+    <div class="menu-layer" id="menus"></div>
+  </div>`;
+}
+
+let win, scroll, body, scale = 1;
+const $ = sel => win.querySelector(sel);
+
+function apply() {
+  const t = THEMES[state.theme];
+  document.body.classList.toggle('dark-ui', state.theme === 'dark');
+  const fit = document.getElementById('fit');
+  fit.innerHTML = windowHtml();
+  win = fit.firstElementChild;
+  for (const [k, v] of Object.entries(t)) if (typeof v === 'string') win.style.setProperty(`--${k}`, v);
+  win.style.setProperty('--sheet-sh', shadow(SHEET_SHADOW, t.shadowColor));
+  win.style.setProperty('--pill-sh', shadow(PILL_SHADOW, t.shadowColor));
+  win.style.setProperty('--ghost-sh', shadow(PILL_SHADOW, t.shadowColor, 0.4));
+  scroll = $('#scroll');
+  body = $('#body');
+  rescale();
+  scroll.addEventListener('scroll', onScroll, { passive: true });
+  body.addEventListener('input', () => { edits[state.case] = body.innerHTML; });
+
+  // A reply at the bottom of its thread, the page glided to it: its sheet a little above the
+  // middle, the message it answers above it.
+  if (CASES[state.case].thread) scroll.scrollTop = Math.max(0, $('#compose').offsetTop - 214);
+  else scroll.scrollTop = 0;
+
+  for (const id of Object.keys(DEFAULTS))
+    for (const b of document.querySelectorAll(`#${id} button`)) b.classList.toggle('on', b.dataset.v === state[id]);
+  document.getElementById('nav').innerHTML = `<p class="intro"><b>The toolbar of a message being written</b>, apart from its text: the language, Send, Close, Discard, and formatting. Eight ways; the sheet is live: type, select, use the keys.</p>` +
+    WAYS.map((way, n) => `<button class="item ${way.key === state.way ? 'on' : ''}" data-way="${way.key}">
+      <div class="top"><span class="num">${n + 1}</span><span class="name">${way.name}</span>${way.pick ? '<span class="rec">Pick</span>' : ''}</div>
+      <p>${way.blurb}</p><p class="fields"><b>In To or Subject:</b> ${way.fields}</p></button>`).join('');
+  document.getElementById('above').innerHTML = `<span class="said" id="said"></span>
+    <span id="try">Try: select words and <kbd>⌘B</kbd>, <kbd>⌥⌘2</kbd> for a heading, <kbd>⇧⌘8</kbd> a list; click in Subject; hold <kbd>⌘</kbd> for the keys.</span>`;
+  document.getElementById('caption').innerHTML = WAYS.find(w => w.key === state.way).caption + NOTES;
+  save();
+  placeCaret();
+  onScroll();
+}
+
+function rescale() {
+  const fit = document.getElementById('fit');
+  scale = Math.min(1, fit.clientWidth / W);
+  win.style.transform = `scale(${scale})`;
+  fit.style.height = `${H * scale}px`;
+}
+
+// The cursor where the case has it: in the text, in its bold word (selected, for 5), or at
+// Subject's end.
+function placeCaret() {
+  const s = getSelection();
+  if (state.caret === 'subject') {
+    const input = $('#subject');
+    input.focus();
+    input.setSelectionRange(input.value.length, input.value.length);
+    where = 'field';
+  } else {
+    body.focus({ preventScroll: true });
+    const here = body.querySelector('#here');
+    if (here && here.firstChild) {
+      if (state.way === 'popover') s.selectAllChildren(here);
+      else s.collapse(here.firstChild, Math.min(3, here.firstChild.length));
+    } else {
+      s.selectAllChildren(body);
+      s.collapseToEnd();
+    }
+    where = 'text';
+  }
+  const keep = scroll.scrollTop;
+  refresh();
+  scroll.scrollTop = keep;
+}
+
+// MARK: The formatting where the cursor is
+
+function inBody(node) { return !!(node && body && body.contains(node)); }
+
+function fmtState() {
+  const s = getSelection();
+  if (where !== 'text' || !s.rangeCount || !inBody(s.focusNode)) return null;
+  const st = { bold: false, italic: false, strike: false, mono: false, link: false, heading: 0, bullets: false, numbers: false, quote: false };
+  let list = false;
+  for (let e = s.focusNode.nodeType === 3 ? s.focusNode.parentNode : s.focusNode; e && e !== body; e = e.parentNode) {
+    const t = e.tagName;
+    if (t === 'B' || t === 'STRONG') st.bold = true;
+    else if (t === 'I' || t === 'EM') st.italic = true;
+    else if (t === 'S' || t === 'STRIKE' || t === 'DEL') st.strike = true;
+    else if (t === 'CODE') st.mono = true;
+    else if (t === 'A') st.link = true;
+    else if (/^H[1-3]$/.test(t)) st.heading = Number(t[1]);
+    else if ((t === 'UL' || t === 'OL') && !list) { list = true; st[t === 'UL' ? 'bullets' : 'numbers'] = true; }
+    else if (t === 'BLOCKQUOTE') st.quote = true;
+  }
+  // What's typed next (⌘B with nothing selected), as the browser keeps it.
+  try {
+    if (!st.heading) st.bold = document.queryCommandState('bold');
+    st.italic = document.queryCommandState('italic');
+    st.strike = document.queryCommandState('strikeThrough');
+  } catch (e) { /* the ancestors' answer stands */ }
+  return st;
+}
+
+function refresh() {
+  if (!win) return;
+  const st = fmtState();
+  win.classList.toggle('fmt-off', !st);
+  for (const b of win.querySelectorAll('.fb')) {
+    const cmd = b.dataset.cmd;
+    const on = !!(st && (cmd === 'heading' ? st.heading > 0 : st[cmd]));
+    b.classList.toggle('on', on);
+    if (cmd === 'heading') {
+      const icon = st && st.heading ? `heading${st.heading}` : 'heading';
+      if (b.dataset.icon !== icon) { b.dataset.icon = icon; b.querySelector('.ico').innerHTML = svg(icon); }
+    }
+  }
+  for (const b of document.querySelectorAll('#caret button')) b.classList.toggle('on', b.dataset.v === (where === 'text' ? 'text' : 'subject'));
+  placePopover(st);
+}
+
+// MARK: 5. The popover over the words selected, and the Aa by the cursor's line
+
+let popByHandle = false;
+function placePopover(st) {
+  if (state.way !== 'popover') return;
+  const pop = $('#pop'), handle = $('#handle'), page = $('#page'), cs = $('#cs');
+  const s = getSelection();
+  const ok = st && s.rangeCount;
+  const range = ok ? s.getRangeAt(0) : null;
+  const pr = page.getBoundingClientRect();
+  // The Aa: at the cursor's line, in the sheet's left padding.
+  let line = null;
+  if (ok) {
+    const rects = range.getClientRects();
+    line = rects.length ? rects[rects.length - 1] : (range.startContainer.nodeType === 1 ? range.startContainer.getBoundingClientRect() : null);
+  }
+  if (ok && s.isCollapsed && line) {
+    const cr = cs.getBoundingClientRect();
+    handle.style.top = `${((line.top + line.bottom) / 2 - cr.top) / scale - 13}px`;
+    handle.classList.add('show');
+  } else handle.classList.remove('show');
+  handle.classList.toggle('lit', popByHandle);
+
+  const show = ok && (!s.isCollapsed || popByHandle);
+  pop.classList.toggle('open', !!show);
+  if (!show) return;
+  const r = popByHandle ? handle.getBoundingClientRect() : range.getBoundingClientRect();
+  const pw = pop.offsetWidth, ph = pop.offsetHeight;
+  const cx = popByHandle ? (r.left - pr.left) / scale - 10 + pw / 2 : (r.left + r.width / 2 - pr.left) / scale;
+  const left = Math.max(12, Math.min(W - pw - 12, cx - pw / 2));
+  let top = (r.top - pr.top) / scale - ph - 12;
+  const below = top < 8;
+  if (below) top = (r.bottom - pr.top) / scale + 12;
+  pop.classList.toggle('below', below);
+  pop.style.left = `${left}px`;
+  pop.style.top = `${top}px`;
+  pop.style.setProperty('--arrow', `${Math.max(16, Math.min(pw - 16, (popByHandle ? (r.left + r.width / 2 - pr.left) / scale : cx) - left))}px`);
+}
+
+// MARK: What the buttons and keys do
+
+function saveSel() { const s = getSelection(); return [s.anchorNode, s.anchorOffset, s.focusNode, s.focusOffset]; }
+function restoreSel(saved) { try { getSelection().setBaseAndExtent(...saved); } catch (e) { /* gone */ } }
+function closestIn(tag) {
+  const s = getSelection();
+  for (let e = s.focusNode; e && e !== body; e = e.parentNode) if (e.tagName === tag) return e;
+  return null;
+}
+function unwrap(el) {
+  while (el.firstChild) el.parentNode.insertBefore(el.firstChild, el);
+  el.remove();
+}
+
+function format(cmd) {
+  if (where !== 'text') return;
+  const s = getSelection();
+  if (!s.rangeCount || !inBody(s.focusNode)) return;
+  switch (cmd) {
+    case 'bold': document.execCommand('bold'); break;
+    case 'italic': document.execCommand('italic'); break;
+    case 'strike': document.execCommand('strikeThrough'); break;
+    case 'mono': {
+      const code = closestIn('CODE');
+      if (code) { const keep = saveSel(); unwrap(code); restoreSel(keep); }
+      else if (!s.isCollapsed) {
+        const range = s.getRangeAt(0), el = document.createElement('code');
+        el.appendChild(range.extractContents());
+        range.insertNode(el);
+        s.selectAllChildren(el);
+      } else say('⌘E: what’s typed next is monospaced (select words to make them so)');
+      break;
+    }
+    case 'h0': case 'h1': case 'h2': case 'h3': {
+      const level = Number(cmd[1]), now = fmtState().heading;
+      document.execCommand('formatBlock', false, level && level !== now ? `h${level}` : 'p');
+      break;
+    }
+    case 'bullets': document.execCommand('insertUnorderedList'); break;
+    case 'numbers': document.execCommand('insertOrderedList'); break;
+    case 'quote': {
+      const quote = closestIn('BLOCKQUOTE');
+      if (quote) {
+        const keep = saveSel();
+        const blocks = [...quote.childNodes].some(n => n.nodeType === 1 && /^(P|DIV|UL|OL|H[1-3])$/.test(n.tagName));
+        if (!blocks) { const p = document.createElement('p'); quote.before(p); while (quote.firstChild) p.appendChild(quote.firstChild); quote.remove(); }
+        else unwrap(quote);
+        restoreSel(keep);
+      } else document.execCommand('formatBlock', false, 'blockquote');
+      break;
+    }
+    case 'link': {
+      const a = closestIn('A');
+      if (a) { const keep = saveSel(); unwrap(a); restoreSel(keep); say('⌘K: the link taken off'); }
+      else {
+        if (s.isCollapsed) { s.modify('move', 'backward', 'word'); s.modify('extend', 'forward', 'word'); }
+        document.execCommand('createLink', false, 'https://example.com/moodboard');
+        say('⌘K: linked to the URL on the clipboard (here https://example.com/moodboard)');
+      }
+      break;
+    }
+    case 'clear': {
+      document.execCommand('removeFormat');
+      document.execCommand('unlink');
+      for (const code of [...body.querySelectorAll('code')]) if (s.containsNode(code, true)) unwrap(code);
+      break;
+    }
+  }
+  edits[state.case] = body.innerHTML;
+  refresh();
+}
+
+let saidTimer;
+function say(text) {
+  const el = document.getElementById('said');
+  if (!el) return;
+  el.textContent = text;
+  clearTimeout(saidTimer);
+  saidTimer = setTimeout(() => { el.textContent = ''; }, 4200);
+}
+
+function setLang(code) {
+  if (!(code in LANGS) || code === state.lang) return;
+  state.lang = code;
+  for (const el of win.querySelectorAll('.ln')) el.textContent = lang();
+  for (const b of win.querySelectorAll('.seg button')) b.classList.toggle('on', b.dataset.act === `lang-${code}`);
+  for (const b of document.querySelectorAll('#lang button')) b.classList.toggle('on', b.dataset.v === code);
+  $('#sig').textContent = signature();
+  save();
+  say(`⌘L: ${lang()}. The spelling, the signature and the keyboard follow.`);
+}
+
+function act(name, button) {
+  if (button) { button.classList.add('pressed'); setTimeout(() => button.classList.remove('pressed'), 180); }
+  const c = CASES[state.case];
+  if (name === 'lang') setLang(state.lang === 'en' ? 'sk' : 'en');
+  else if (name.startsWith('lang-')) setLang(name.slice(5));
+  else if (name === 'send') say(c.thread ? '⌘↩ Send: the reply folds into an envelope and flies off; it stays in its thread, the current message.' : '⌘↩ Send: the sheet folds into an envelope, Sent’s drawer comes up for it, and the page goes back to where it was written from.');
+  else if (name === 'close') say('Esc Close: the draft is kept; the sheet shrinks into an envelope that flies into the Drafts drawer.');
+  else if (name === 'discard') say('⇧⌘⌫ Discard: deleted for good; ⌘Z brings it back.');
+  else if (name === 'quote') {
+    const open = $('.quoted').classList.toggle('open');
+    $('.reveal').firstChild.textContent = open ? 'Hide quoted text ' : 'Reveal quoted text ';
+  }
+}
+
+// MARK: Menus (the heading's, the language's)
+
+function closeMenu() {
+  const layer = win && $('#menus');
+  if (layer) layer.innerHTML = '';
+  win?.classList.remove('menu-open');
+  for (const b of win?.querySelectorAll('.lm.open, .fb.open') || []) b.classList.remove('open');
+}
+function openMenu(anchor, html, dir) {
+  closeMenu();
+  const layer = $('#menus');
+  layer.innerHTML = `<div class="wmenu">${html}</div>`;
+  const m = layer.firstElementChild;
+  const wr = win.getBoundingClientRect(), ar = anchor.getBoundingClientRect();
+  const x = (ar.left - wr.left) / scale, y = (ar.top - wr.top) / scale, h = ar.height / scale;
+  let left = Math.min(Math.max(8, x - 6), W - m.offsetWidth - 8);
+  let top = dir === 'up' ? y - m.offsetHeight - 6 : dir === 'right' ? y - 6 : y + h + 6;
+  if (dir === 'right') left = x + ar.width / scale + 8;
+  m.style.left = `${left}px`;
+  m.style.top = `${Math.max(8, top)}px`;
+  anchor.classList.add('open');
+  win.classList.add('menu-open');
+}
+function headingMenu(anchor) {
+  const now = fmtState()?.heading ?? -1;
+  const dir = anchor.closest('.up') ? 'up' : anchor.closest('.vert') ? 'right' : 'down';
+  openMenu(anchor, HEADINGS.map(h => `<div class="mi ${h.cmd !== 'h0' ? h.cmd : ''}" data-menu="${h.cmd}"><span class="mark">${Number(h.cmd[1]) === now ? svg('check', 2.5) : ''}</span>${h.label}<span class="mk">${h.key}</span></div>`).join(''), dir);
+}
+function langMenuOpen(anchor) {
+  openMenu(anchor, Object.entries(LANGS).map(([k, v]) => `<div class="mi" data-menu="lang-${k}"><span class="mark">${k === state.lang ? svg('check', 2.5) : ''}</span>${v}</div>`).join('') +
+    `<div class="sepm"></div><div class="note">⌘L switches. The spelling, the signature and the keyboard follow it.</div>`, anchor.dataset.dir || 'up');
+}
+
+// MARK: Scrolling: what sticks, what goes
+
+function onScroll() {
+  if (!win) return;
+  const pr = $('#page').getBoundingClientRect(), cr = $('#cs').getBoundingClientRect();
+  const band = $('#band');
+  if (band) band.classList.toggle('stuck', cr.bottom > pr.bottom + 1);
+  const strip = $('#strip');
+  if (strip) strip.classList.toggle('stuck', strip.getBoundingClientRect().top <= pr.top + 0.5 && cr.top < pr.top);
+  // A reply's floating bars go as its sheet leaves the page.
+  const gone = cr.bottom < pr.top + 120 || cr.top > pr.bottom - 60;
+  $('#fpill')?.classList.toggle('away', gone);
+  $('#spill')?.classList.toggle('away', gone);
+  placePopover(fmtState());
+}
+
+// MARK: Input
+
+window.addEventListener('resize', () => { rescale(); refresh(); });
+document.addEventListener('selectionchange', () => {
+  const a = document.activeElement;
+  if (a === body) where = 'text';
+  else if (a?.matches?.('input.f')) where = 'field';
+  refresh();
+});
+document.querySelector('header').addEventListener('click', e => {
+  const b = e.target.closest('button');
+  if (!b) return;
+  const group = b.parentElement.id;
+  if (!(group in DEFAULTS)) return;
+  if (group === 'lang') { if (win) setLang(b.dataset.v); return; }
+  state[group] = b.dataset.v;
+  if (group === 'case') state.lang = CASES[state.case].lang;
+  if (group === 'caret') { save(); placeCaret(); return; }
+  apply();
+});
+document.getElementById('nav').addEventListener('click', e => {
+  const b = e.target.closest('[data-way]');
+  if (b && b.dataset.way !== state.way) { state.way = b.dataset.way; popByHandle = false; apply(); }
+});
+
+const fit = document.getElementById('fit');
+// Buttons in the window keep the keyboard where it is (as the app's: `prevent_default`).
+fit.addEventListener('mousedown', e => {
+  const item = e.target.closest('[data-menu]');
+  if (item) {
+    e.preventDefault();
+    const v = item.dataset.menu;
+    closeMenu();
+    if (v.startsWith('lang-')) setLang(v.slice(5)); else format(v);
+    return;
+  }
+  if (!e.target.closest('.wmenu')) closeMenu();
+  const handle = e.target.closest('#handle');
+  if (handle) { e.preventDefault(); popByHandle = !popByHandle; refresh(); return; }
+  const fb = e.target.closest('.fb');
+  if (fb) {
+    e.preventDefault();
+    if (fb.dataset.cmd === 'heading') { if (!fb.classList.contains('open')) headingMenu(fb); }
+    else format(fb.dataset.cmd);
+    return;
+  }
+  const button = e.target.closest('[data-act]');
+  if (button) {
+    e.preventDefault();
+    if (button.dataset.act === 'langmenu') { if (!button.classList.contains('open')) langMenuOpen(button); }
+    else act(button.dataset.act, button);
+    return;
+  }
+  if (e.target.closest('.lnk, .pl, .ends')) { e.preventDefault(); return; }
+  // A click on the sheet away from its fields goes to the end of the text.
+  const cs = e.target.closest('.cs');
+  if (cs && !e.target.closest('.body, input')) {
+    e.preventDefault();
+    body.focus({ preventScroll: true });
+    const s = getSelection();
+    s.selectAllChildren(body);
+    s.collapseToEnd();
+    where = 'text';
+  }
+  if (e.target.closest('.body')) popByHandle = false;
+});
+
+// Holding ⌘ a moment shows every button's key.
+let keysTimer;
+const keysOff = () => { clearTimeout(keysTimer); win?.classList.remove('keys'); };
+document.addEventListener('keyup', e => { if (e.key === 'Meta' || e.key === 'Control') keysOff(); });
+window.addEventListener('blur', keysOff);
+
+document.addEventListener('keydown', e => {
+  if (e.key === 'Meta' || e.key === 'Control') {
+    if (!e.repeat) { clearTimeout(keysTimer); keysTimer = setTimeout(() => win?.classList.add('keys'), 450); }
+    return;
+  }
+  clearTimeout(keysTimer);
+  const inSheet = !!e.target.closest?.('.cs');
+  const mod = e.metaKey || e.ctrlKey;
+  if (inSheet) {
+    if (e.key === 'Escape') {
+      e.preventDefault();
+      if (win.classList.contains('menu-open')) closeMenu();
+      else if (popByHandle) { popByHandle = false; refresh(); }
+      else act('close');
+      return;
+    }
+    if (!mod) { popByHandle = false; return; }
+    const code = e.code, shift = e.shiftKey, alt = e.altKey;
+    let done = true;
+    if (code === 'KeyB' && !shift && !alt) format('bold');
+    else if (code === 'KeyI' && !shift && !alt) format('italic');
+    else if (code === 'KeyX' && shift) format('strike');
+    else if (code === 'KeyE' && !shift) format('mono');
+    else if (code === 'KeyK' && !shift) format('link');
+    else if (alt && /^Digit[0-3]$/.test(code)) format(`h${code.slice(5)}`);
+    else if (shift && code === 'Digit8') format('bullets');
+    else if (shift && code === 'Digit7') format('numbers');
+    else if (shift && code === 'Digit9') format('quote');
+    else if (code === 'Backslash') format('clear');
+    else if (code === 'KeyL') act('lang');
+    else if (code === 'Enter') act('send');
+    else if (shift && code === 'Backspace') act('discard');
+    else if (e.ctrlKey && code === 'KeyQ') act('quote');
+    else done = false;
+    if (done) e.preventDefault();
+    return;
+  }
+  const typing = e.target.closest?.('input, [contenteditable="true"]');
+  if (typing || mod || e.altKey) return;
+  const k = e.key.toLowerCase();
+  const ways = WAYS.map(w => w.key);
+  if (k === 'arrowright' || k === 'arrowleft') {
+    const n = ways.indexOf(state.way) + (k === 'arrowright' ? 1 : -1);
+    state.way = ways[(n + ways.length) % ways.length]; popByHandle = false; apply();
+  } else if (k === '1' || k === '2' || k === '3') {
+    state.case = ['new', 'reply', 'forward'][Number(k) - 1]; state.lang = CASES[state.case].lang; apply();
+  } else if (k === 't') { state.theme = state.theme === 'light' ? 'dark' : 'light'; apply(); }
+  else if (k === 'c') { state.caret = where === 'text' ? 'subject' : 'text'; save(); placeCaret(); }
+  else if (k === 'r') { delete edits[state.case]; state.lang = CASES[state.case].lang; apply(); }
+  else return;
+  e.preventDefault();
+});
+
+document.execCommand('styleWithCSS', false, false);
+document.execCommand('defaultParagraphSeparator', false, 'p');
+if (!hashLang && !localStorage.getItem('compose-toolbar')) state.lang = CASES[state.case].lang;
+apply();
+document.fonts.ready.then(() => { rescale(); onScroll(); refresh(); });
+const headerHeight = () => document.documentElement.style.setProperty('--header', `${document.querySelector('header').offsetHeight}px`);
+headerHeight();
+window.addEventListener('resize', headerHeight);
+</script>
+</body>
+</html>
