@@ -27,6 +27,7 @@ mod diacritics;
 mod dock;
 mod drawers;
 mod edit_contact;
+mod empty;
 mod first_launch;
 mod forward;
 mod history;
@@ -78,6 +79,7 @@ type Scenario = fn(&mut Ui) -> Checked;
 const SCENARIOS: &[(&str, Scenario)] = &[
     ("lists", lists::run),
     ("first-launch", first_launch::run),
+    ("empty", empty::run),
     ("account", account::run),
     ("wheel", wheel::run),
     ("new-sender", new_sender::run),
@@ -128,7 +130,7 @@ impl With {
     fn scenario(name: &str) -> Self {
         match name {
             "preview" => Self::Preview,
-            "first-launch" => Self::Nothing,
+            "first-launch" | "empty" => Self::Nothing,
             _ => Self::Sample,
         }
     }

@@ -1,6 +1,6 @@
 //! What an empty drawer's or mailbox's list says: a little drawing of what it's for, with nothing
 //! in it (an in-tray swept clean for Sort through, an alarm clock asleep for Get back to, a box for
-//! the archive…), a friendly line, and what puts mail there.
+//! the archive…) over a line saying so (`words`).
 //!
 //! A drawing is an SVG in `assets/empty/`, named after its mailbox (`Mailbox::code`; News's
 //! archive and Read later have the archive's and Get back to's), with a group for each ink:
@@ -164,39 +164,21 @@ pub fn drawing(mailbox: Mailbox, theme: &Theme) -> AnyElement {
         .into_any_element()
 }
 
-/// What an empty `mailbox` says: its headline, and what puts mail there. Sort through's ends in a
-/// check (`checked`).
-pub fn words(mailbox: Mailbox) -> (&'static str, &'static str) {
+/// What an empty `mailbox` says, in one line, and nothing else: no word on what puts mail there.
+pub fn words(mailbox: Mailbox) -> &'static str {
     match mailbox {
-        Mailbox::Inbox => ("All sorted", "Nothing left to sort through."),
-        Mailbox::Later => ("Nothing to get back to", "D on a message puts it here."),
-        Mailbox::Archive => ("Nothing archived yet", "A on a message puts it here."),
-        Mailbox::Sent => ("Nothing sent yet", "⌘N writes a new message."),
-        Mailbox::News => (
-            "No news",
-            "⇧N on a message sends its sender's mail here from now on.",
-        ),
-        Mailbox::NewsArchive => ("No news archived yet", "A on a newsletter puts it here."),
-        Mailbox::ReadLater => ("Nothing to read later", "D on a newsletter puts it here."),
-        Mailbox::Junk => ("No spam", "X on a message moves it here."),
-        Mailbox::Trash => (
-            "The Trash is empty",
-            "⌫ on a message, or ⇧⌘⌫ on a draft, moves it here.",
-        ),
-        Mailbox::Blocked => (
-            "Nothing blocked",
-            "E on a message blocks its sender: their mail comes here, and none of it loads.",
-        ),
-        Mailbox::Drafts => (
-            "No drafts",
-            "Messages you start writing are kept here until you send them.",
-        ),
+        Mailbox::Inbox => "All sorted.",
+        Mailbox::Later => "Nothing to get back to.",
+        Mailbox::Archive => "Nothing archived yet.",
+        Mailbox::Sent => "Nothing sent yet.",
+        Mailbox::News => "No news.",
+        Mailbox::NewsArchive => "No news archived yet.",
+        Mailbox::ReadLater => "Nothing to read later.",
+        Mailbox::Junk => "No spam.",
+        Mailbox::Trash => "The Trash is empty.",
+        Mailbox::Blocked => "Nothing blocked.",
+        Mailbox::Drafts => "No drafts.",
     }
-}
-
-/// Sort through, emptied, ends its headline in a check: all sorted.
-pub fn checked(mailbox: Mailbox) -> bool {
-    mailbox == Mailbox::Inbox
 }
 
 #[cfg(test)]
@@ -223,8 +205,10 @@ mod tests {
                 assert!(layer.trim_end().ends_with("</svg>"), "{mailbox:?}");
                 assert_eq!(layer.matches("<svg").count(), 1, "{mailbox:?}");
             }
-            let (headline, detail) = words(mailbox);
-            assert!(!headline.is_empty() && detail.ends_with('.'), "{mailbox:?}");
+            // One sentence.
+            let words = words(mailbox);
+            assert!(words.ends_with('.'), "{mailbox:?}");
+            assert_eq!(words.matches('.').count(), 1, "{mailbox:?}");
         }
     }
 

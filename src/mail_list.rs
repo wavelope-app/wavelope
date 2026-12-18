@@ -172,10 +172,10 @@ enum Row {
     /// 2025), small and in capitals, a faint line after it.
     Heading(SharedString),
     Email(usize),
-    /// What an empty list says: a drawing of its mailbox's, if it's one's (not the search's).
+    /// What an empty list says, in one line: under a drawing of its mailbox's, if it's one's (not
+    /// the search's or a contact's).
     Empty {
-        headline: SharedString,
-        detail: SharedString,
+        words: SharedString,
         drawing: Option<Mailbox>,
     },
     /// The end of what's loaded, with more to come: showing it loads the next page.
@@ -1174,11 +1174,7 @@ impl MailList {
                 render_heading(heading_above(&self.rows, index), title.clone(), cx)
             }
             Row::Email(email) => self.render_email(*email, window, cx),
-            Row::Empty {
-                headline,
-                detail,
-                drawing,
-            } => render_empty(headline.clone(), detail.clone(), *drawing, cx),
+            Row::Empty { words, drawing } => render_empty(words.clone(), *drawing, cx),
             Row::More => {
                 // Shown (or about to be: the list draws ahead of the scroll): load the next page.
                 if !self.loading_more {
@@ -1857,12 +1853,12 @@ pub const SHEET_HEIGHT: f32 =
 /// The room at the bottom of the list, below its last row (at its top it's `ui::PAGE_TOP`): room
 /// for the drawers, which are over every list (`root/drawers.rs`).
 pub const LIST_BOTTOM: f32 = ui::DRAWERS_HEIGHT;
-/// About how tall an empty list's message is (with its drawing, or without, the search's), and
+/// About how tall an empty list's line is (with its drawing, or without, the search's), and
 /// "Loading more…": they're alone at the start or the end, so being out by a little doesn't move
 /// the messages around them.
-const EMPTY_HEIGHT: f32 = 140.;
+const EMPTY_HEIGHT: f32 = 110.;
 const EMPTY_DRAWN_HEIGHT: f32 = EMPTY_HEIGHT + empty::HEIGHT + EMPTY_DRAWING_GAP - 20.;
-/// The room between an empty list's drawing and its headline.
+/// The room between an empty list's drawing and its line.
 const EMPTY_DRAWING_GAP: f32 = 14.;
 const MORE_HEIGHT: f32 = 54.;
 
@@ -2030,8 +2026,6 @@ fn thread_stack(count: usize, color: gpui::Hsla, scale: f32, cx: &App) -> AnyEle
         .into_any_element()
 }
 
-/// What an empty list says, under a drawing of its mailbox's (`empty.rs`), if it has one: Sort
-/// through's headline ends in a green check (`empty::checked`).
 /// How far a list's line under its name is drawn in, the list open since `shown` (`None`: drawn
 /// whole).
 pub fn title_drawn(shown: Option<Instant>, window: &mut Window, cx: &App) -> f32 {
@@ -2084,45 +2078,25 @@ pub fn title(
     )
 }
 
-fn render_empty(
-    headline: SharedString,
-    detail: SharedString,
-    drawing: Option<Mailbox>,
-    cx: &App,
-) -> AnyElement {
+/// What an empty list says, in one line, under a drawing of its mailbox's (`empty.rs`), if it has
+/// one.
+fn render_empty(words: SharedString, drawing: Option<Mailbox>, cx: &App) -> AnyElement {
     let theme = theme(cx);
-    let check = drawing
-        .filter(|mailbox| empty::checked(*mailbox))
-        .map(|_| icon("icons/check-bold.svg", 22., theme.drawer_check));
     div()
         .pt(px(if drawing.is_some() { 30. } else { 50. }))
         .pb(px(30.))
         .flex()
         .flex_col()
         .items_center()
-        .gap(px(6.))
-        .children(drawing.map(|mailbox| {
-            div()
-                .pb(px(EMPTY_DRAWING_GAP - 6.))
-                .child(empty::drawing(mailbox, theme))
-        }))
+        .gap(px(EMPTY_DRAWING_GAP))
+        .children(drawing.map(|mailbox| empty::drawing(mailbox, theme)))
         .child(
             div()
-                .flex()
-                .items_center()
-                .gap(px(8.))
                 .text_size(ui_px(22.))
                 .line_height(ui_px(30.))
                 .font_weight(gpui::FontWeight::SEMIBOLD)
                 .text_color(theme.text)
-                .child(headline)
-                .children(check),
-        )
-        .child(
-            div()
-                .text_size(ui_px(14.))
-                .text_color(theme.secondary_text)
-                .child(detail),
+                .child(words),
         )
         .into_any_element()
 }
@@ -2260,10 +2234,8 @@ fn whole_list(store: &Store, mailbox: Mailbox) -> (Vec<EmailSummary>, Vec<Row>) 
 
 /// What an empty mailbox's list says, under its drawing (`empty.rs`).
 fn empty_row(mailbox: Mailbox) -> Row {
-    let (headline, detail) = empty::words(mailbox);
     Row::Empty {
-        headline: headline.into(),
-        detail: detail.into(),
+        words: empty::words(mailbox).into(),
         drawing: Some(mailbox),
     }
 }
@@ -2309,8 +2281,7 @@ fn contact_rows(
     }
     if emails.is_empty() {
         rows.push(Row::Empty {
-            headline: "Nothing from them yet".into(),
-            detail: "Their mail shows here as it comes.".into(),
+            words: "Nothing from them yet.".into(),
             drawing: None,
         });
         return rows;
@@ -2342,8 +2313,7 @@ fn search_rows(store: &Store, query: &str) -> (Vec<EmailSummary>, Vec<Row>) {
         return (
             Vec::new(),
             vec![Row::Empty {
-                headline: "Search all mail".into(),
-                detail: "Subjects, senders, recipients and text; the best matches first.".into(),
+                words: "Search all mail.".into(),
                 drawing: None,
             }],
         );
@@ -2354,8 +2324,7 @@ fn search_rows(store: &Store, query: &str) -> (Vec<EmailSummary>, Vec<Row>) {
         .unwrap_or_default();
     let rows = if emails.is_empty() {
         vec![Row::Empty {
-            headline: format!("Nothing matches “{}”", query.trim()).into(),
-            detail: "Search looks for words starting with what you type.".into(),
+            words: format!("Nothing matches “{}”.", query.trim()).into(),
             drawing: None,
         }]
     } else {
@@ -2568,8 +2537,8 @@ mod tests {
         assert_eq!(zero_rows.len(), 2);
         assert_eq!(zero_rows[0], Row::Title(Mailbox::Inbox));
         assert!(
-            matches!(&zero_rows[1], Row::Empty { headline, drawing: Some(Mailbox::Inbox), .. }
-                if headline.as_ref() == "All sorted")
+            matches!(&zero_rows[1], Row::Empty { words, drawing: Some(Mailbox::Inbox) }
+                if words.as_ref() == "All sorted.")
         );
         // All of it is in Get back to now, newest first, under its drawer's name.
         let (later_emails, later_rows) = whole_list(&store, Mailbox::Later);
@@ -2583,16 +2552,15 @@ mod tests {
     }
 
     #[test]
-    fn get_back_to_empty_says_how_to_put_something_there() {
+    fn get_back_to_empty_says_so_and_nothing_more() {
         let store = Store::open_in_memory().unwrap();
         let (emails, rows) = whole_list(&store, Mailbox::Later);
         assert!(emails.is_empty());
         assert_eq!(rows[0], Row::Title(Mailbox::Later));
         assert!(matches!(
             &rows[1],
-            Row::Empty { headline, detail, drawing: Some(Mailbox::Later) }
-                if headline.as_ref() == "Nothing to get back to"
-                    && detail.as_ref() == "D on a message puts it here."
+            Row::Empty { words, drawing: Some(Mailbox::Later) }
+                if words.as_ref() == "Nothing to get back to."
         ));
     }
 

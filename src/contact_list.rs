@@ -112,10 +112,8 @@ enum Row {
     /// The letter over the contacts whose names start with it.
     Letter(SharedString),
     Contact(usize),
-    Empty {
-        headline: SharedString,
-        detail: SharedString,
-    },
+    /// What an empty index (or search) says, in one line.
+    Empty(SharedString),
 }
 
 pub struct ContactList {
@@ -745,7 +743,7 @@ impl ContactList {
                 }
                 self.render_contact(*contact, cx)
             }
-            Row::Empty { headline, detail } => render_empty(headline.clone(), detail.clone(), cx),
+            Row::Empty(words) => render_empty(words.clone(), cx),
         };
         div()
             .w_full()
@@ -996,30 +994,14 @@ fn new_contact_button(theme: &Theme) -> gpui::Div {
 fn rows(contacts: &[Contact], query: &str, group: ContactStatus) -> Vec<Row> {
     let mut rows = vec![Row::Title];
     if contacts.is_empty() {
-        let (headline, detail) = match (query, group) {
-            ("", ContactStatus::Known) => (
-                "No one approved yet".into(),
-                "Approve a new sender, or add a contact, and they're here.".into(),
-            ),
-            ("", ContactStatus::New) => (
-                "No new senders".into(),
-                "Someone writing for the first time is here till they're approved or blocked."
-                    .into(),
-            ),
-            ("", ContactStatus::Blocked) => (
-                "No one blocked".into(),
-                "Whoever's blocked is here, their mail all in Blocked.".into(),
-            ),
-            ("", ContactStatus::Spammer) => (
-                "No spammers".into(),
-                "A new sender whose mail you mark spam is here, till it's not spam.".into(),
-            ),
-            (query, _) => (
-                "No one found".into(),
-                format!("No name or address has “{query}” in it.").into(),
-            ),
+        let words = match (query, group) {
+            ("", ContactStatus::Known) => "No one approved yet.".into(),
+            ("", ContactStatus::New) => "No new senders.".into(),
+            ("", ContactStatus::Blocked) => "No one blocked.".into(),
+            ("", ContactStatus::Spammer) => "No spammers.".into(),
+            (query, _) => format!("No one matches “{query}”.").into(),
         };
-        rows.push(Row::Empty { headline, detail });
+        rows.push(Row::Empty(words));
         return rows;
     }
     let mut letter: Option<String> = None;
@@ -1051,7 +1033,7 @@ fn row_height(rows: &[Row], index: usize) -> f32 {
         Row::Letter(_) => letter_above(rows, index) + HEADING_LINE_HEIGHT + HEADING_BOTTOM,
         Row::Contact(_) if last => CARD_HEIGHT + SHEET_GAP + LIST_BOTTOM,
         Row::Contact(_) => CARD_HEIGHT + SHEET_GAP,
-        Row::Empty { .. } => EMPTY_HEIGHT,
+        Row::Empty(_) => EMPTY_HEIGHT,
     }
 }
 
@@ -1082,28 +1064,18 @@ fn letter_neighbor(starts: &[usize], index: usize, forward: bool) -> Option<usiz
     }
 }
 
-fn render_empty(headline: SharedString, detail: SharedString, cx: &App) -> AnyElement {
+/// What an empty index says, in one line, as an empty mail list does (`mail_list.rs`).
+fn render_empty(words: SharedString, cx: &App) -> AnyElement {
     let theme = theme(cx);
     div()
         .pt(px(50.))
         .flex()
-        .flex_col()
-        .items_center()
-        .gap(px(6.))
-        .child(
-            div()
-                .text_size(ui_px(22.))
-                .line_height(ui_px(30.))
-                .font_weight(gpui::FontWeight::SEMIBOLD)
-                .text_color(theme.text)
-                .child(headline),
-        )
-        .child(
-            div()
-                .text_size(ui_px(14.))
-                .text_color(theme.secondary_text)
-                .child(detail),
-        )
+        .justify_center()
+        .text_size(ui_px(22.))
+        .line_height(ui_px(30.))
+        .font_weight(gpui::FontWeight::SEMIBOLD)
+        .text_color(theme.text)
+        .child(words)
         .into_any_element()
 }
 
@@ -1201,23 +1173,26 @@ mod tests {
         // The last card has room under it.
         let last = rows.len() - 1;
         assert!(row_height(&rows, last) > row_height(&rows, last - 1));
-        // Nobody yet: the index says so.
+        // Nobody yet: the index says so, in one line.
         let known = ContactStatus::Known;
-        assert!(matches!(super::rows(&[], "", known)[1], Row::Empty { .. }));
+        assert_eq!(
+            super::rows(&[], "", known)[1],
+            Row::Empty("No one approved yet.".into())
+        );
         // Searching: none found says so.
         assert_eq!(
             super::rows(&contacts, "a", known)[1],
             Row::Letter("A".into())
         );
-        assert!(matches!(
+        assert_eq!(
             super::rows(&[], "zz", known)[1],
-            Row::Empty { .. }
-        ));
+            Row::Empty("No one matches “zz”.".into())
+        );
         let new = super::rows(&contacts, "", ContactStatus::New);
         assert_eq!(new[1], Row::Letter("A".into()));
-        assert!(matches!(
+        assert_eq!(
             super::rows(&[], "", ContactStatus::Blocked)[1],
-            Row::Empty { .. }
-        ));
+            Row::Empty("No one blocked.".into())
+        );
     }
 }
