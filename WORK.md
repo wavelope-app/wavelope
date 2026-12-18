@@ -17,7 +17,7 @@ Waterway from Phase 5.4 onward. See [TASK.md](TASK.md) for the brief and Git his
 
 ### After Phase 7.1
 
-- [ ] A forward's date in another language (Gmail in Slovak: `po 29. 9. 2025 o 10:30`) shows as written, and its writer's margin has no "when": read the Slovak and Czech forms too.
+- [ ] A forward's date in another language (Gmail in Slovak: `po 29. 9. 2025 o 10:30`) shows as written in its memo's Sent: read the Slovak and Czech forms too.
 - [ ] A forward's inline images and its own attachments aren't told apart from the message's: all the attachments are listed at the end of the last forward.
 
 ### After Phase 7.3
@@ -25,6 +25,13 @@ Waterway from Phase 5.4 onward. See [TASK.md](TASK.md) for the brief and Git his
 - [ ] Self's `window_state.rs`, which Waterway's came from, likely has the same two faults: a move to another display saved under the old one, and macOS's moves as displays come and go remembered. Not changed there.
 
 ## Done
+
+### 2026-12-18 — A forward in a box under the message it came in, Bead (main)
+
+- [x] The operator picked Bead from `references/forwarded-outline.html`, with forwards one under another (In turn) and no writers beside them in the margin. Built in `email_view.rs`'s `render_forward`: a hairline box (`Theme::forward_line`, a step darker than `border`; Warm graphite's 0.405) let out into the sheet's padding, its line 22 in from the sheet's sides, rounded 10, the forward's text where the message's is (44 in); "Forwarded" in the forward's ink on its top line, parting it, its icon over the text's edge; 36 under her text, 28 between boxes. On a forward the gold dot sits on its box's line, level with its memo's first row, the sheet round it parting the line. The cream (`forward_paper`), the crease and its shadow (`crease_shadow`) are gone, and so are the forwards' writers in the margin (`margin::beside_part`, the room made for them): who wrote a forward is its memo's From.
+- [x] Decision: the last box ends 44 above the sheet's bottom, not 22 as the mockup had it: "Marking as read" is centred in the sheet's bottom padding and the line ran through it. The mockup's Bead says so now.
+- [x] A div's border is drawn over its children in gpui, so the line is a child of its own drawn first, and "Forwarded" and the dot's ring paint over it.
+- [x] Checks: `src/ui_tests/forward.rs` checks his text starts where hers does, that hers is the only picture in the margin, and that the gold dot is on the line (gold, the line darker than the sheet below it, the sheet round it), level with the memo's first row, for Tom's forward and the printer's in his. Formatting and both Clippy runs clean; `cargo test` 445 passed; `script/ui-test` 1711 passed; `script/vm/e2e core` 201 passed (`thread` and `dark` show the forward: its pictures checked, light and dark).
 
 ### 2026-12-18 — Debug builds no longer pile up objects; old VM runs can be pruned (main)
 
